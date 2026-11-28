@@ -269,6 +269,8 @@ fn services() -> Services {
         })),
         pick_pdf: Some(Box::new(|| file_dialog(&Pick::Pdf).pick_file().map(|p| p.to_string_lossy().to_string()))),
         pick_image: Some(Box::new(|| file_dialog(&Pick::Image).pick_file().map(|p| p.to_string_lossy().to_string()))),
+        // Recent files are paths here.
+        open_recent: None,
     }
 }
 
