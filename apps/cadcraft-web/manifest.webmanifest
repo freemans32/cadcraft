@@ -1,0 +1,20 @@
+{
+  "name": "CADCraft",
+  "short_name": "CADCraft",
+  "description": "2D drafting and HVAC design",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#22282f",
+  "theme_color": "#22282f",
+  "icons": [
+    { "src": "artcraft-mark.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "artcraft-mark.png", "sizes": "1024x1024", "type": "image/png" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": { "image/vnd.dwg": [".dwg"], "image/vnd.dxf": [".dxf"] }
+    }
+  ]
+}

@@ -3929,3 +3929,12 @@ echo	{layers} layer(s) and {pipes} pipe(s) redrawn.	{layers} calque(s) et {pipes
 	Gooseneck	Col de cygne
 	Roof cap	Chapeau de toiture
 	hood	Capot
+echo	Saved {a}.	{a} enregistré.
+echo	{a}: the Save As dialog was cancelled; the drawing was downloaded instead.	{a} : enregistrement annulé ; le dessin a été téléchargé à la place.
+echo	{a} could not be written ({b}); it was downloaded instead.	{a} n'a pas pu être écrit ({b}) ; il a été téléchargé à la place.
+echo	{a} could not be saved: {b}	{a} n'a pas pu être enregistré : {b}
+	writing the file was not allowed	l'écriture du fichier n'a pas été autorisée
+echo	{a}: the browser no longer knows this file; open it with File > Open.	{a} : le navigateur ne connaît plus ce fichier ; ouvre-le avec Fichier > Ouvrir.
+echo	{a}: access to the file was not allowed.	{a} : l'accès au fichier n'a pas été autorisé.
+echo	{a} could not be read: {b}	{a} n'a pas pu être lu : {b}
+echo	A file could not be read: {a}	Un fichier n'a pas pu être lu : {a}

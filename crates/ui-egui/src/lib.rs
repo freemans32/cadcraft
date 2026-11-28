@@ -269,6 +269,9 @@ pub struct Services {
     pub pick_pdf: Option<Box<dyn Fn() -> Option<String>>>,
     /// Choose a picture file (the logos and the picture of a title block).
     pub pick_image: Option<Box<dyn Fn() -> Option<String>>>,
+    /// Open a recent file the host keeps by its name (the web, which has no paths): `true` when it
+    /// is opening it (it arrives later), `false` to open the name as a path.
+    pub open_recent: Option<Box<dyn Fn(&str) -> bool>>,
 }
 
 /// The file dialog to show: Open, Save with the suggested file name, APPLOAD's `.lsp` picker or
@@ -1095,7 +1098,8 @@ impl CadApp {
     }
 
     /// Put `path` first in File ▸ Open Recent and on the Start page.
-    fn remember_recent(&mut self, path: String) {
+    /// Put `path` first in File ▸ Open Recent.
+    pub fn remember_recent(&mut self, path: String) {
         let recent = &mut self.ui.recent_files;
         recent.retain(|p| *p != path);
         recent.insert(0, path);

@@ -200,6 +200,9 @@ fn run_recent_file_command(app: &mut CadApp, id: &str) -> Option<Result<Value, S
     }
     if let Some(i) = id.strip_prefix(RECENT_ITEM).and_then(|n| n.parse::<usize>().ok()) {
         let Some(path) = app.ui.recent_files.get(i).cloned() else { return Some(Err(format!("no recent file {i}"))) };
+        if app.services.open_recent.as_ref().is_some_and(|open| open(&path)) {
+            return Some(Ok(Value::Null));
+        }
         app.open_path(std::path::Path::new(&path));
         return Some(Ok(Value::Null));
     }

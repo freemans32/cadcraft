@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CADCraft</title>
+  <!-- Installable as an application (Chrome, Edge): its own window, and .dwg / .dxf files opened from the system's file manager. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link data-trunk rel="copy-file" href="manifest.webmanifest" />
+  <link data-trunk rel="copy-file" href="../../docs/brand/artcraft-mark.png" />
+  <link data-trunk rel="copy-file" href="../../docs/brand/artcraft-mark.svg" />
   <link data-trunk rel="rust" data-bin="cadcraft-web" data-wasm-opt="z" data-weak-refs />
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #22282f; }

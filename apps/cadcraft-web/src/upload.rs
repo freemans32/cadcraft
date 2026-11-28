@@ -85,6 +85,37 @@ impl Inbox {
         }
     }
 
+    /// Show the system's Open dialog where the browser has one ([`crate::files`]): the drawings
+    /// chosen are kept, so Save writes them back. Elsewhere, or when the browser refuses it, the
+    /// page's own picker ([`Self::pick`]).
+    pub fn open_with_dialog(&self) {
+        let inbox = self.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::files::open_dialog(ACCEPT, true).await {
+                Ok(Some(handles)) => {
+                    let (taken, skipped) = handles.split_at(handles.len().min(MAX_PICKED as usize));
+                    for handle in taken {
+                        match crate::files::file_of(handle).await {
+                            Ok(file) => {
+                                crate::files::remember(&file.name(), handle.clone(), false);
+                                inbox.read(file);
+                            }
+                            Err(e) => inbox.push(Upload::picked(String::new(), Err(format!("Open: a file could not be read ({})", js_error(e))))),
+                        }
+                    }
+                    if !skipped.is_empty() {
+                        inbox.push(Upload::picked(
+                            String::new(),
+                            Err(format!("Open: at most {MAX_PICKED} files at a time; the others were not opened")),
+                        ));
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => inbox.pick(),
+            }
+        });
+    }
+
     /// Show the picker of the Title Block dialog's pictures; the file chosen reaches the dialog through [`Self::drain`].
     pub fn pick_image(&self) {
         if let Err(e) = self.show_picker(ACCEPT_IMAGE, false) {
@@ -154,6 +185,10 @@ impl Inbox {
 
     /// Read `file` in the background; it arrives through [`Self::drain`]. A file too large to
     /// open is refused before it is read.
+    pub fn read_file(&self, file: web_sys::File) {
+        self.read(file);
+    }
+
     fn read(&self, file: web_sys::File) {
         let name = file.name();
         // `File.size` is a whole number of bytes; anything else counts as too large.
@@ -237,7 +272,17 @@ impl Inbox {
             }
             let opened = match upload.bytes {
                 Ok(bytes) if upload.pdf.is_some() || is_pdf(&upload.name) => attach_pdf(app, &upload.name, &bytes, upload.pdf),
-                Ok(bytes) => app.open_bytes(&upload.name, &bytes),
+                Ok(bytes) => {
+                    let opened = app.open_bytes(&upload.name, &bytes);
+                    // A file the user gave (the system's Open dialog, Open Recent): Save writes it back.
+                    if opened.is_ok()
+                        && crate::files::given(&upload.name)
+                        && let Ok(st) = app.session.state_mut()
+                    {
+                        st.path = Some(upload.name.clone());
+                    }
+                    opened
+                }
                 Err(e) => {
                     app.open_failed(e.clone());
                     Err(e)

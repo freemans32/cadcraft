@@ -15,6 +15,8 @@ mod api;
 #[cfg(target_arch = "wasm32")]
 pub mod download;
 #[cfg(target_arch = "wasm32")]
+mod files;
+#[cfg(target_arch = "wasm32")]
 mod host;
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -45,6 +47,12 @@ mod web {
             // Background reads are consume-based and run on hidden ticks too. Dropped files are
             // input and are read from `ui` only.
             self.1.drain(&mut self.0);
+            for notice in crate::files::take_notices() {
+                self.0.set_status(notice);
+            }
+            for name in crate::files::take_recent() {
+                self.0.remember_recent(name);
+            }
             self.0.system_animations = self.3.as_ref().map(|reduced| !reduced.matches());
             self.0.logic(ctx);
             let drawing = self.0.session.state().ok();
@@ -218,6 +226,8 @@ mod web {
                 bridge.install();
                 cadcraft_engine::cmd::file::set_deliver(crate::host::deliver);
             }
+            // Chrome, Edge…: saving writes the file the user opened or chose, as on the desktop.
+            None if crate::files::supported() => cadcraft_engine::cmd::file::set_deliver(crate::files::deliver),
             None => cadcraft_engine::cmd::file::set_deliver(crate::download::download),
         }
         let app_bridge = bridge.clone();
@@ -286,6 +296,14 @@ mod web {
                             image_picker.pick_image();
                             None
                         }));
+                        // The system's Open and Save As dialogs, where the browser has them and no
+                        // embedding page stores the files.
+                        if app_bridge.is_none() && crate::files::supported() {
+                            app.services.start_pick = Some(crate::files::start_pick(inbox.clone()));
+                            crate::files::take_launched_files(inbox.clone());
+                            let recent = inbox.clone();
+                            app.services.open_recent = Some(Box::new(move |name| crate::files::open_recent(recent.clone(), name)));
+                        }
                         let host = app_bridge.inspect(|bridge| {
                             bridge.listen(inbox.clone());
                             bridge.post_ready();
