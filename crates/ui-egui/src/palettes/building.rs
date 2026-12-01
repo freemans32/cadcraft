@@ -477,6 +477,17 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         if row_tip(
             ui,
+            crate::i18n::t("Air-conditioning trunking"),
+            crate::i18n::t("Trunking along a wall for the refrigerant links (80×60…): its elbows, tees and end caps are drawn by themselves, a coupler every 2 m. Vertical: a length rising or dropping at the last point."),
+            Some("Trunking"),
+            false,
+            thumbs::paint_trunking,
+        ) {
+            use_trunking(&mut app.session.last_used.trunking, cadcraft_doc::TrunkingUsage::Clim);
+            start = Some("trunkingadd");
+        }
+        if row_tip(
+            ui,
             crate::i18n::t("Size Pipes"),
             crate::i18n::t("Mark the run that starts at the source of each network, type the load (kW; l/h for a drain) at the free ends, then size: the flow comes from the load, the size from the flow."),
             Some("Size Pipes"),
@@ -1103,6 +1114,13 @@ fn echo_networks(app: &mut CadApp, r: &serde_json::Value) {
             length = format!("{:.0}", n["length"].as_f64().unwrap_or(0.0)),
             color = n["color"].as_str().unwrap_or("")
         ));
+    }
+}
+
+/// Makes `usage` TRUNKINGADD's use, at its usual size when it changes.
+pub(super) fn use_trunking(last: &mut cadcraft_engine::cmd::TrunkingLastUsed, usage: cadcraft_doc::TrunkingUsage) {
+    if last.usage != usage {
+        (last.usage, last.size) = (usage, None);
     }
 }
 

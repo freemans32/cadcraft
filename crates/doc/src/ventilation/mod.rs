@@ -52,6 +52,7 @@ mod takeoff;
 mod takeoff_cost;
 mod terminal;
 mod titleblock;
+mod trunking;
 mod upright;
 pub(crate) mod xdata;
 mod xlsx;
@@ -103,6 +104,7 @@ pub use takeoff::*;
 pub use takeoff_cost::*;
 pub use terminal::*;
 pub use titleblock::*;
+pub use trunking::*;
 pub use xlsx::{SheetCell, Workbook};
 pub use zone::*;
 

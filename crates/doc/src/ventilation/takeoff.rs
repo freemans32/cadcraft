@@ -278,6 +278,9 @@ pub struct Takeoff {
     /// The sub-networks of pipes, each with its length (its runs are also in `pipes`).
     #[serde(default)]
     pub subnetworks: Vec<SubnetworkQuantity>,
+    /// The trunking laid for the air conditioning, by size.
+    #[serde(default)]
+    pub trunking: Vec<super::TrunkingQuantity>,
     pub fittings: Vec<CountQuantity>,
     pub accessories: Vec<CountQuantity>,
     /// The parts of the pipework (valves, pumps, vessels, refrigerant branches and boxes), by model and size.
@@ -481,6 +484,7 @@ impl crate::Drawing {
         t.risers.sort_by(|a, b| a.name.cmp(&b.name));
         t.pipes = self.pipe_quantities();
         t.subnetworks = self.subnetwork_quantities();
+        t.trunking = self.trunking_quantities(super::TrunkingUsage::Clim);
         // Totals, and lengths to the centimetre.
         for d in &mut t.ducts {
             d.length_m = (d.length_m * 100.0).round() / 100.0;
@@ -633,6 +637,13 @@ fn tr(lang: &str, key: &str) -> String {
         "Pipes" => "Tuyauteries",
         "Cables" => "Câbles",
         "Sub-networks" => "Sous-réseaux",
+        "Trunking" => "Goulottes",
+        "2 m lengths" => "Barres de 2 m",
+        "Couplers" => "Manchons",
+        "Flat elbows" => "Coudes plats",
+        "Tees" => "Tés",
+        "End caps" => "Embouts",
+        "Vertical lengths" => "Montées et descentes",
         "Sub-network" => "Sous-réseau",
         "Sizes" => "Tailles",
         "Network" => "Réseau",
@@ -745,6 +756,14 @@ fn tr(lang: &str, key: &str) -> String {
 }
 
 impl Takeoff {
+    /// The sheet of the trunking, when there is some.
+    fn trunking_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
+        if self.trunking.is_empty() {
+            return Ok(());
+        }
+        wb.sheet(&tr(lang, "Trunking"), super::trunking::trunking_sheet_rows(&self.trunking, |k| tr(lang, k)))
+    }
+
     /// The sheet of the sub-networks of pipes, when there are some.
     fn subnetwork_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
         use SheetCell as C;
@@ -871,6 +890,7 @@ impl Takeoff {
         ]);
         wb.sheet(&t("Pipes"), rows)?;
         self.subnetwork_sheet(&mut wb, lang)?;
+        self.trunking_sheet(&mut wb, lang)?;
         // Fittings and accessories.
         let mut rows = Vec::new();
         for (title, list) in [("Fittings", &self.fittings), ("Accessories", &self.accessories), ("Pipework parts", &self.parts)] {
@@ -1144,6 +1164,16 @@ impl Takeoff {
                 row(&[subnetwork_kind(&q.kind).into(), q.network.clone(), q.name.clone(), q.sizes.join(" + "), q.count.to_string(), num(q.length_m)]);
             }
         }
+        if !self.trunking.is_empty() {
+            row(&[]);
+            row(&["Trunking".into()]);
+            row(&super::TRUNKING_COLUMNS.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+            for q in &self.trunking {
+                let mut r = vec![q.size.clone()];
+                r.extend(q.numbers().into_iter().map(num));
+                row(&r);
+            }
+        }
         for (title, list) in
             [("Fittings", &self.fittings), ("Accessories", &self.accessories), ("Pipework parts", &self.parts), ("Equipment", &self.equipment)]
         {
@@ -1253,6 +1283,7 @@ pub fn subnetwork_kind(kind: &str) -> &'static str {
     match kind {
         "duct" => "Ducts",
         "cable" => "Cables",
+        "trunking" => "Trunking",
         _ => "Pipes",
     }
 }
@@ -1296,6 +1327,8 @@ impl crate::Drawing {
                 add_subnetwork(&mut out, "pipe", &p.network, &p.subnetwork, p.size_text(), p.length_m());
             } else if let Some(p) = super::duct_of(e) {
                 add_subnetwork(&mut out, "duct", p.air.name(), &p.subnetwork, p.size_label(), p.length_m());
+            } else if let Some(p) = super::trunking_of(e).filter(|p| p.usage == super::TrunkingUsage::Clim) {
+                add_subnetwork(&mut out, "trunking", "", &p.subnetwork, format!("GT {}", p.size_text()), p.length_m());
             }
         }
         sorted_subnetworks(out)

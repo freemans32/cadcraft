@@ -92,7 +92,10 @@ impl GripEdit {
             self.hot.iter().any(|(h, i)| {
                 matches!(i, 0 | 2)
                     && d.entity(*h).is_some_and(|e| {
-                        cadcraft_doc::duct_of(e).is_some() || cadcraft_doc::pipe_of(e).is_some() || cadcraft_doc::cable_of(e).is_some()
+                        cadcraft_doc::duct_of(e).is_some()
+                            || cadcraft_doc::pipe_of(e).is_some()
+                            || cadcraft_doc::cable_of(e).is_some()
+                            || cadcraft_doc::trunking_of(e).is_some_and(|t| t.rise_mm.is_none())
                     })
             })
         })

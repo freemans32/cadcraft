@@ -83,6 +83,10 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     if !pipes.is_empty() && pipes.len() == sel.len() {
         return pipe_section(ui, sel, &pipes, &d.network_styles, len, bad);
     }
+    let trunking: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| cadcraft_doc::trunking_of(e))).collect();
+    if !trunking.is_empty() && trunking.len() == sel.len() {
+        return trunking_section(ui, sel, &trunking, len, bad);
+    }
     let pipe_risers: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| pipe_riser_of(e))).collect();
     if !pipe_risers.is_empty() && pipe_risers.len() == sel.len() {
         return pipe_riser_section(ui, sel, &pipe_risers, bad);
@@ -982,6 +986,95 @@ pub(crate) fn pipe_service_label(s: PipeService) -> &'static str {
 }
 
 /// The Properties group of pipes: their service, size, insulation, altitude and load, and what sizing found.
+/// The Properties group of trunking: its use, its size (typed, or chosen among the sizes sold), how high it is laid, how far a vertical length goes,
+/// its couplers, label, extra length and sub-network.
+fn trunking_section(
+    ui: &mut egui::Ui,
+    sel: &[Handle],
+    ts: &[cadcraft_doc::TrunkingParams],
+    len: &dyn Fn(f64) -> String,
+    bad: &mut Option<String>,
+) -> Action {
+    const CMD: &str = "trunkingedit";
+    let ids = handles(sel);
+    let mut action: Action = None;
+    let edit = |key: &str, value: Value| Some((CMD, json!({ "handles": ids, key: value })));
+    group(ui, "Trunking");
+    let shown = ts.iter().all(|t| !t.hide_label);
+    prop_row(ui, "Show the label", |ui| {
+        let mut on = shown;
+        if ui.checkbox(&mut on, "").changed() {
+            action = edit("label", json!(on));
+        }
+    });
+    let usage = shared(&ts.iter().map(|t| t.usage).collect::<Vec<_>>());
+    prop_row(ui, "Use", |ui| {
+        let shown = usage.map_or(VARIES, cadcraft_doc::TrunkingUsage::label);
+        if let Some(k) = choice(ui, shown, &[("clim", "Air conditioning"), ("electric", "Electrical")]) {
+            action = edit("usage", json!(k));
+        }
+    });
+    // The size as it is written ("80x60"), typed, or chosen among the sizes the trade sells for this use.
+    let size = shared(&ts.iter().map(|t| format!("{}x{}", t.width_mm, t.height_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Size (width x height, mm)", |ui| {
+        ui.scope(|ui| {
+            ui.set_max_width((ui.available_width() - 30.0).max(60.0));
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("trunking_size", &ids)), size.clone()).filter(|t| t != VARIES && t.trim() != size) {
+                if cadcraft_engine::cmd::parse_trunking_size(&t).is_some() {
+                    action = edit("size", json!(t.trim()));
+                } else {
+                    *bad = Some(crate::i18n::t("Enter the size as width x height, mm: 80x60.").to_string());
+                }
+            }
+        });
+        ui.menu_button("▾", |ui| {
+            for (w, h) in usage.unwrap_or_default().catalogue() {
+                if ui.button(format!("{w}×{h}")).clicked() {
+                    action = edit("size", json!(format!("{w}x{h}")));
+                    ui.close();
+                }
+            }
+        });
+    });
+    let vertical = ts.iter().all(|t| t.rise_mm.is_some());
+    if vertical {
+        elec_number(
+            ui,
+            (CMD, "Rise (m, negative: down)", "rise", false),
+            &ids,
+            ts.iter().map(|t| t.rise_mm.map(|r| r / 1000.0)).collect(),
+            bad,
+            &mut action,
+        );
+    } else if ts.iter().all(|t| t.rise_mm.is_none()) {
+        elec_number(
+            ui,
+            (CMD, "Laying height (m)", "level", true),
+            &ids,
+            ts.iter().map(|t| t.level_mm.map(|l| l / 1000.0)).collect(),
+            bad,
+            &mut action,
+        );
+        let couplers = ts.iter().all(|t| !t.hide_couplers);
+        prop_row(ui, "Show the couplers", |ui| {
+            let mut on = couplers;
+            if ui.checkbox(&mut on, "").changed() {
+                action = edit("couplers", json!(on));
+            }
+        });
+    }
+    elec_number(ui, (CMD, "Extra length (m)", "extra", false), &ids, ts.iter().map(|t| Some(t.extra_m)).collect(), bad, &mut action);
+    subnetwork_rows(ui, CMD, &ids, ts.iter().map(|t| (t.subnetwork.clone(), t.subnetwork_colour.clone())).collect(), &mut action);
+    if let [t] = ts {
+        if t.rise_mm.is_none() {
+            prop_row(ui, "Length", |ui| read_only(ui, &len(t.length)));
+            prop_row(ui, "Couplers", |ui| read_only(ui, &t.couplers().to_string()));
+        }
+        prop_row(ui, "Length counted (m)", |ui| read_only(ui, &format!("{:.2}", t.length_m())));
+    }
+    action
+}
+
 fn pipe_section(
     ui: &mut egui::Ui,
     sel: &[Handle],

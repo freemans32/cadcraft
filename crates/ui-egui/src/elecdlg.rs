@@ -206,6 +206,22 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                             .collect(),
                     );
                 }
+                if !t.trunking.is_empty() {
+                    table(
+                        ui,
+                        "trunking",
+                        "Trunking",
+                        &cadcraft_doc::TRUNKING_COLUMNS,
+                        t.trunking
+                            .iter()
+                            .map(|q| {
+                                let mut r = vec![q.size.clone()];
+                                r.extend(q.numbers().into_iter().map(num));
+                                r
+                            })
+                            .collect(),
+                    );
+                }
                 table(
                     ui,
                     "devices",

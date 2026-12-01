@@ -221,6 +221,9 @@ pub struct ElecTakeoff {
     /// The sub-networks of cables, each with its length (its cables are also in `cables`).
     #[serde(default)]
     pub subnetworks: Vec<super::SubnetworkQuantity>,
+    /// The trunking laid for cables, by size.
+    #[serde(default)]
+    pub trunking: Vec<super::TrunkingQuantity>,
     pub devices: Vec<DeviceQuantity>,
     pub panels: Vec<String>,
     pub hvac: Vec<HvacLoad>,
@@ -296,7 +299,11 @@ impl crate::Drawing {
             q.length_m = round2(q.length_m);
         }
         t.cables.sort_by(|a, b| a.usage.cmp(&b.usage).then(a.size.cmp(&b.size)));
+        for p in self.model.iter().filter_map(|e| super::trunking_of(e)).filter(|p| p.usage == super::TrunkingUsage::Electric) {
+            super::takeoff::add_subnetwork(&mut t.subnetworks, "trunking", "", &p.subnetwork, format!("GT {}", p.size_text()), p.length_m());
+        }
         t.subnetworks = super::takeoff::sorted_subnetworks(std::mem::take(&mut t.subnetworks));
+        t.trunking = self.trunking_quantities(super::TrunkingUsage::Electric);
         t.devices.sort_by(|a, b| a.name.cmp(&b.name));
         t.panels.sort();
         t.hvac.sort_by(|a, b| a.name.cmp(&b.name));
@@ -369,6 +376,9 @@ impl ElecTakeoff {
                 vec![C::text(q.network.clone()), C::text(q.name.clone()), C::text(q.sizes.join(" + ")), C::Num(q.count as f64), num(q.length_m)]
             }));
             wb.sheet("Sub-networks", rows)?;
+        }
+        if !self.trunking.is_empty() {
+            wb.sheet("Trunking", super::trunking::trunking_sheet_rows(&self.trunking, str::to_string))?;
         }
         let mut rows = vec![head(&["Device", "Count", "Power (W)", "Flux (lm)"])];
         rows.extend(self.devices.iter().map(|q| vec![C::text(q.name.clone()), C::Num(q.count as f64), num(q.power_w), num(q.flux_lm)]));

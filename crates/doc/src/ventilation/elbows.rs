@@ -107,6 +107,29 @@ impl RunParams for super::PipeParams {
     }
 }
 
+impl RunParams for super::TrunkingParams {
+    // A flat elbow: the corner is mitred, within what a bend of this radius takes.
+    const ELBOW_RADIUS_PER_WIDTH: f64 = 0.6;
+    fn units_per_mm(&self) -> f64 {
+        1.0 / self.units.mm_per_unit
+    }
+    fn width_mm(&self) -> f64 {
+        self.width_mm
+    }
+    fn length_mm(&self) -> f64 {
+        self.length * self.units.mm_per_unit
+    }
+    fn elbow(&self) -> Option<DuctElbow> {
+        self.elbow
+    }
+    fn reducer(&self) -> Option<DuctReducer> {
+        None
+    }
+    fn same_network(&self, other: &Self) -> bool {
+        self.usage == other.usage
+    }
+}
+
 /// One run: its handle, its data and its two ends.
 struct Run<P = DuctParams> {
     handle: Handle,
@@ -581,6 +604,89 @@ impl crate::Drawing {
             let mut p = r.params.clone();
             (p.elbow, p.trim_start_mm, p.trim_end_mm, p.reducer) = (elbow, trim_start, trim_end, reducer);
             self.regenerate_pipe(r.handle, &p)?;
+            redrawn += 1;
+        }
+        Ok(redrawn)
+    }
+
+    /// Whether a trunking of `space` was added, changed or removed since `before` (an older state of this drawing).
+    pub fn trunking_touched_since(&self, before: &crate::Drawing, space: &Space) -> bool {
+        let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
+        let relevant = |e: &std::sync::Arc<crate::Entity>| matches!(e.kind, EntityKind::Insert(_)) && super::trunking_of(e).is_some();
+        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
+            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+    }
+
+    /// Gives the trunking runs of `space` their fittings: a flat elbow where two of one use meet end to end and turn, a tee where one ends on the side
+    /// of another (the run stops at that side), an end cap at a free end (not at a vertical length). Returns how many runs were redrawn.
+    pub fn draw_trunking_fittings(&mut self, space: &Space) -> Result<usize> {
+        let tol = HvacUnits::of(self).to_units(MEET_MM);
+        let mut rises: Vec<Vec2> = Vec::new();
+        let mut runs: Vec<Run<super::TrunkingParams>> = Vec::new();
+        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+            let Some((params, a, b)) = self.trunking_ends(e.handle) else { continue };
+            if params.rise_mm.is_some() {
+                rises.push(a);
+            } else {
+                runs.push(Run { handle: e.handle, params, a, b });
+            }
+            if runs.len() > MAX_DUCTS {
+                return Ok(0);
+            }
+        }
+        let joints: Vec<[(usize, bool); 2]> = joints(&runs, tol)
+            .into_iter()
+            .filter(|j| match (runs.get(j[0].0), runs.get(j[1].0)) {
+                (Some(a), Some(b)) => a.params.same_network(&b.params),
+                _ => false,
+            })
+            .collect();
+        let next = plan_elbows(&runs, &joints);
+        // A vertical length is near an end when it is within the trunking's width of it.
+        let at_rise = |p: Vec2, r: &Run<super::TrunkingParams>| {
+            let reach = r.params.units.to_units(r.params.width_mm.max(r.params.height_mm)) + tol;
+            rises.iter().any(|q| q.dist(p) <= reach)
+        };
+        let mut redrawn = 0;
+        for (k, (r, (elbow, trim_start, trim_end))) in runs.iter().zip(next).enumerate() {
+            let mut trims = [trim_start, trim_end];
+            let mut tees = [false, false];
+            let mut caps = [false, false];
+            for at_end in [false, true] {
+                let i = usize::from(at_end);
+                let p = r.end(at_end);
+                if joints.iter().flatten().any(|(j, e)| *j == k && *e == at_end) {
+                    continue;
+                }
+                let met = runs.iter().enumerate().any(|(o, x)| o != k && (x.a.dist(p) <= tol || x.b.dist(p) <= tol));
+                // The side of another run (of either use) that this end is on: the run stops at that side.
+                let side = runs
+                    .iter()
+                    .enumerate()
+                    .find(|(o, x)| *o != k && !met && near_segment(p, x.a, x.b, tol) && x.a.dist(p) > tol && x.b.dist(p) > tol);
+                if let Some((_, x)) = side {
+                    let sin = r.away(at_end).cross((x.b - x.a).normalized()).abs().max(0.2);
+                    let trim = (x.params.width_mm / 2.0 / sin).min(0.4 * r.params.length_mm());
+                    (trims[i], tees[i]) = (trim, true);
+                } else if !met && !at_rise(p, r) {
+                    caps[i] = true;
+                }
+            }
+            let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+            let q = &r.params;
+            if q.elbow == elbow
+                && same(q.trim_start_mm, trims[0])
+                && same(q.trim_end_mm, trims[1])
+                && [q.tee_start, q.tee_end] == tees
+                && [q.cap_start, q.cap_end] == caps
+            {
+                continue;
+            }
+            let mut p = q.clone();
+            (p.elbow, p.trim_start_mm, p.trim_end_mm) = (elbow, trims[0], trims[1]);
+            [p.tee_start, p.tee_end] = tees;
+            [p.cap_start, p.cap_end] = caps;
+            self.regenerate_trunking(r.handle, &p)?;
             redrawn += 1;
         }
         Ok(redrawn)

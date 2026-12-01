@@ -233,6 +233,7 @@ enum RunKind {
     Duct,
     Pipe,
     Cable,
+    Trunking,
     Wall,
     TitleBlock,
     /// A space (room): its grip 1 moves its label alone.
@@ -248,6 +249,8 @@ fn run_kind(e: &Entity) -> Option<RunKind> {
         Some(RunKind::Pipe)
     } else if cadcraft_doc::cable_of(e).is_some() {
         Some(RunKind::Cable)
+    } else if cadcraft_doc::trunking_of(e).is_some() {
+        Some(RunKind::Trunking)
     } else if cadcraft_doc::wall_of(e).is_some() {
         Some(RunKind::Wall)
     } else if cadcraft_doc::titleblock_of(e).is_some() {
@@ -270,6 +273,7 @@ fn stretch_run_grip(d: &mut cadcraft_doc::Drawing, kind: RunKind, h: Handle, ind
         RunKind::Duct => d.stretch_duct_grip(h, index, to)?,
         RunKind::Pipe => d.stretch_pipe_grip(h, index, to)?,
         RunKind::Cable => d.stretch_cable_grip(h, index, to)?,
+        RunKind::Trunking => d.stretch_trunking_grip(h, index, to)?,
         RunKind::Wall => d.stretch_wall_grip(h, index, to)?,
         RunKind::TitleBlock => d.stretch_titleblock_grip(h, index, to)?,
         RunKind::Space => d.stretch_space_grip(h, index, to)?,
@@ -311,18 +315,19 @@ fn stretch_runs(s: &mut Session, hot: &[(Handle, usize)], others: &[Handle], del
                 _ => vec![from],
             };
             // The runs of the same kind in the drawing that meet the dragged end: they follow it, unless asked not to.
-            let joined: Vec<Handle> = if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable) && !points.is_empty() {
-                d.space_of(h)
-                    .and_then(|sp| d.space(&sp))
-                    .into_iter()
-                    .flat_map(|st| st.iter())
-                    .filter(|e| e.handle != h && run_kind(e) == Some(kind))
-                    .map(|e| e.handle)
-                    .take(MAX_GRIPS)
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let joined: Vec<Handle> =
+                if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable | RunKind::Trunking) && !points.is_empty() {
+                    d.space_of(h)
+                        .and_then(|sp| d.space(&sp))
+                        .into_iter()
+                        .flat_map(|st| st.iter())
+                        .filter(|e| e.handle != h && run_kind(e) == Some(kind))
+                        .map(|e| e.handle)
+                        .take(MAX_GRIPS)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
             for at in points {
                 let tol = 1e-9 * (1.0 + at.len());
                 for &o in others.iter().take(MAX_GRIPS).chain(&joined) {

@@ -265,6 +265,13 @@ pub(super) fn paint_duct(p: &Painter, r: Rect) {
     t.dot(2.0, 15.0);
 }
 
+/// A trunking run seen from above: its band, a coupler across it and an end cap.
+pub(super) fn paint_trunking(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(2.0, 9.0), (22.0, 9.0), (22.0, 15.0), (2.0, 15.0)], false, t.base);
+    t.l((12.0, 7.0), (12.0, 17.0), t.acc);
+}
+
 /// A zone where ducts have less height: a dashed outline with its height.
 pub(super) fn paint_zone(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

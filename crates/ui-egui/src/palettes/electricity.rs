@@ -152,6 +152,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let usage = app.session.last_used.cable.usage;
     let mut chosen_device: Option<DeviceKind> = None;
     let mut chosen_usage: Option<CableUsage> = None;
+    let mut trunking = false;
     let mut start: Option<&'static str> = None;
     let (mut check, mut size, mut lighting, mut emergency) = (false, false, false, false);
     let mut rack: Option<cadcraft_doc::EquipmentKind> = None;
@@ -213,6 +214,16 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                 chosen_usage = Some(u);
             }
         }
+        if row_tip(
+            ui,
+            crate::i18n::t("Cable trunking"),
+            crate::i18n::t("Trunking along a wall for the cables (60×40…): its elbows, tees and end caps are drawn by themselves, a coupler every 2 m. Vertical: a length rising or dropping at the last point."),
+            Some("Trunking"),
+            false,
+            super::thumbs::paint_trunking,
+        ) {
+            trunking = true;
+        }
         ui.add_space(6.0);
         separator(ui);
         header(ui, "Circuits");
@@ -270,6 +281,10 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model: String::new() };
         app.cmd.buffer.clear();
         app.start("equipmentadd");
+    } else if trunking {
+        super::building::use_trunking(&mut app.session.last_used.trunking, cadcraft_doc::TrunkingUsage::Electric);
+        app.cmd.buffer.clear();
+        app.start("trunkingadd");
     } else if let Some(u) = chosen_usage {
         app.session.last_used.cable.usage = u;
         app.cmd.buffer.clear();

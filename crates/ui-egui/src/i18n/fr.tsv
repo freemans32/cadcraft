@@ -3938,3 +3938,34 @@ echo	{a}: the browser no longer knows this file; open it with File > Open.	{a} :
 echo	{a}: access to the file was not allowed.	{a} : l'accès au fichier n'a pas été autorisé.
 echo	{a} could not be read: {b}	{a} n'a pas pu être lu : {b}
 echo	A file could not be read: {a}	Un fichier n'a pas pu être lu : {a}
+	Trunking	Goulotte
+	Edit Trunking	Modifier la goulotte
+	Usage	Usage
+	Clim	Clim
+	Electric	Electrique
+	Air conditioning	Climatisation
+	Electrical	Électrique
+	Couplers	Manchons
+	Tees	Tés
+	Flat elbows	Coudes plats
+	End caps	Embouts
+	2 m lengths	Barres de 2 m
+	Vertical lengths	Montées et descentes
+	Size (width x height, mm)	Dimensions (largeur x hauteur, mm)
+	Laying height (m)	Hauteur de pose (m)
+	Rise (m, negative: down)	Montée (m, négatif : descente)
+	Show the couplers	Afficher les manchons
+	Air-conditioning trunking	Goulotte de climatisation
+	Cable trunking	Goulotte électrique
+	Trunking along a wall for the refrigerant links (80×60…): its elbows, tees and end caps are drawn by themselves, a coupler every 2 m. Vertical: a length rising or dropping at the last point.	Goulotte le long d'un mur pour les liaisons frigorifiques (80×60…) : coudes, tés et embouts se dessinent seuls, un manchon tous les 2 m. Verticale : une montée ou une descente au dernier point.
+	Trunking along a wall for the cables (60×40…): its elbows, tees and end caps are drawn by themselves, a coupler every 2 m. Vertical: a length rising or dropping at the last point.	Goulotte le long d'un mur pour les câbles (60×40…) : coudes, tés et embouts se dessinent seuls, un manchon tous les 2 m. Verticale : une montée ou une descente au dernier point.
+	Enter the size as width x height, mm: 80x60.	Saisissez les dimensions en largeur x hauteur, mm : 80x60.
+	Enter trunking use	Saisissez l'usage de la goulotte
+	Enter trunking size (width x height, mm)	Saisissez les dimensions de la goulotte (largeur x hauteur, mm)
+	Enter height of the vertical length (m, negative: down)	Saisissez la hauteur de la partie verticale (m, négatif : descente)
+	Specify start point of trunking	Spécifiez le point de départ de la goulotte
+	Enter Clim or Electric.	Saisissez Clim ou Electrique.
+	Requires a height in metres, not 0.	Il faut une hauteur en mètres, différente de 0.
+	A trunking needs two different points.	Une goulotte a besoin de deux points différents.
+	Select trunking only.	Ne sélectionnez que des goulottes.
+echo	Current settings: Usage = {a}, Size = {b}	Paramètres actuels : Usage = {a}, Dimensions = {b}
