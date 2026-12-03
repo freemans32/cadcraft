@@ -1,0 +1,31 @@
+# Plan : onglet Électricité et normes (tertiaire)
+
+> Fichier du fork (branche `perso` uniquement), lu à la demande. Index et règles : [`FORK.md`](../../FORK.md).
+
+- **Onglet Électricité (proposition, à valider avec Guillaume avant de coder)** :
+  1. *Appareillage et luminaires* : prises (2P+T, spécialisées, 32 A), interrupteurs (simple, double, va-et-vient, poussoir, variateur), détecteurs, luminaires (plafonnier, applique, spot, réglette, hublot, projecteur), éclairage de sécurité (BAES), RJ45/TV, avec hauteur de pose.
+  2. *Tableaux et protections* : TGBT, tableaux divisionnaires, coffret de communication, avec leurs départs (disjoncteur, différentiel, calibre, courbe).
+  3. *Cheminements* : chemins de câbles, goulottes, tubes, colonnes montantes par trémie (comme les colonnes de tuyauterie), avec altitude et croisements.
+  4. *Circuits comme les réseaux de tuyaux* : un circuit nommé par départ (TD1-C3), une couleur et un type de ligne par circuit, légende, repérage sur le plan.
+  5. *Courants faibles* : VDI, contrôle d'accès, interphone, alarme, vidéosurveillance, détection incendie (SSI), sonorisation.
+  6. *Lien avec le CVC* : départs des CTA, groupes VRV, pompes, avec puissance et intensité lues sur les équipements, sectionneurs de proximité, sondes et régulation (GTB).
+  7. *Calculs* : bilan de puissance avec foisonnement, section des câbles (courant admissible, chute de tension), calibre des protections, selon la NF C 15-100.
+  8. *Métré* : câbles par section et type, appareillage, cheminements, avec prix et total par niveau, comme le métré CVC.
+  9. *Contrôles* : nombre de prises par pièce, volumes de salle d'eau, hauteurs d'accessibilité.
+  Symboles dessinés dans le code, jamais copiés (règle des ressources).
+
+- **Normes : audit de ce qui est fait et cadre de l'onglet Électricité (tertiaire)** (recherche du 15/11/2026, sources secondaires : à confirmer sur Légifrance et auprès de l'AFNOR avant tout usage contractuel)
+  - *Électricité, tertiaire* : il n'y a pas de norme tertiaire à part de la NF C 15-100, qui s'applique à toute installation basse tension (le tableau minimal de prises par pièce de la partie logement ne s'applique pas au tertiaire : le nombre de prises vient du programme). S'y ajoutent : le Code du travail pour les lieux de travail (R4215 : conception ; R4226 : utilisation), pour les ERP l'arrêté du 25 juin 1980 (chapitre EL, éclairage de sécurité, et CH, ventilation et chauffage), NF C 14-100 (branchement), NF C 13-100 / 13-200 (poste haute tension), NF C 18-510 (habilitations), les guides UTE C 15-105 (méthodes de calcul des sections), éclairage de sécurité NF C 71-800 (évacuation) et 71-801 (ambiance), NF EN 1838 ; SSI série NF S 61-9xx ; foudre NF EN 62305. Accessibilité (arrêté du 20 avril 2017, ERP neufs) : commandes entre 0,90 m et 1,30 m, prises au plus à 1,30 m. À vérifier : NF EN 12464-1 (niveaux d'éclairement), valeurs en lux de la NF EN 1838, textes exacts.
+  - *Déjà fait, conforme* : débits d'air neuf par occupant du Code du travail R4222-6 (25 / 30 / 45 / 60 m³/h), vérifiés.
+  - *Déjà fait, indicatif seulement (pas une norme)* : vitesses et pertes de charge maximales des tuyaux (0,7 à 2 m/s, 300 Pa/m) ; condensats (Manning, plus petit tube 20 mm, pente 1 %) ; épaisseurs de tôle du poids des gaines (0,6 / 0,8 / 1,0 / 1,2 mm) : la NF EN 1507 (gaines rectangulaires) et la NF EN 12237 (circulaires) règlent la résistance et l'étanchéité, la table réelle d'épaisseurs est à prendre dans ces textes ou chez le fabricant ; surface et épaisseur d'isolant : rien n'est contrôlé.
+  - *Déjà fait, données de fabricant* : les tailles de liaisons frigorifiques (R410A) sont celles de la notice du fabricant ; elles ne remplacent pas la notice du modèle posé. Non traité : charge maximale de fluide selon la taille des locaux (NF EN 378, annexe C ; ERP CH 35 / CH 36), détection de fuite et coupure pour les fluides A2L (R32). Le R410A est classé A1.
+  - *À vérifier* : le débit des locaux sanitaires (article cité dans le code : R4212-6 ; le texte exact est à confirmer), le règlement sanitaire départemental et les débits propres aux ERP, la largeur de passage des portes (accessibilité), la GTB : décret BACS 2020-887 modifié (seuils 290 kW puis 70 kW ; l'échéance des 70 kW semble repoussée à 2030, à confirmer).
+  - *Onglet Électricité, ajustements* : retirer le contrôle « nombre de prises par pièce » du logement ; mettre en tête les contrôles tertiaires : hauteurs de commandes accessibles, éclairage de sécurité (évacuation et ambiance), distances et volumes des salles d'eau (partie 701), sections et chutes de tension (UTE C 15-105), repérage des circuits, alimentation des équipements CVC.
+
+- **Cadre retenu : tertiaire non public (lieux de travail, pas des ERP)** (Guillaume, 15/11/2026) : ce sont le Code du travail et la NF C 15-100 qui s'appliquent ; les règles ERP (arrêté du 25 juin 1980, CH 35 / CH 36, accessibilité ERP) passent au second plan. À retenir (sources secondaires, à confirmer sur Légifrance) :
+  - Électricité : conception R4215-1 à R4215-17 ; utilisation R4226-1 à R4226-21 ; vérification initiale à la mise en service et après modification de structure, par un organisme accrédité (COFRAC), vérifications périodiques par l'employeur, contenu des rapports fixé par l'arrêté du 26 décembre 2011.
+  - Éclairement (R4223-4) : 40 lux pour les circulations intérieures, 60 lux pour les escaliers et entrepôts, 120 lux pour les locaux de travail, vestiaires et sanitaires, mesurés au plan de travail (certaines pages donnent d'autres valeurs : vérifier le texte). La NF EN 12464-1 recommande davantage (par exemple 500 lux en bureau, à vérifier).
+  - Ventilation : R4222-6 (déjà appliqué) ; l'INRS recommande 50 m³/h par occupant en tertiaire.
+  - Éclairage de sécurité et incendie des lieux de travail (R4227, arrêté du 5 août 1992 ?) : non vérifié, à chercher avant de coder le contrôle.
+  - Frigorigènes : la notice du fabricant et la NF EN 378 restent la référence ; règles ERP en moins.
+  - Contrôles à coder en premier pour l'onglet Électricité : éclairement minimal par local (R4223-4), repérage et liste des circuits pour le rapport de vérification, hauteurs d'implantation, sections et chutes de tension.
