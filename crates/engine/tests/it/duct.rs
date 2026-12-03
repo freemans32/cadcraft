@@ -2017,7 +2017,7 @@ fn the_label_of_any_object_moves_by_its_grip_and_stays_where_it_was_put_when_the
 }
 
 #[test]
-fn a_hood_takes_a_model_and_a_unit_can_have_hoods_on_its_fresh_and_exhaust_collars() {
+fn a_hood_takes_a_model_and_a_unit_has_one_on_its_fresh_or_its_exhaust_collar() {
     let mut s = metric();
     // A hood of each model, free: each drawn its own way, counted under its model.
     let mut shapes = Vec::new();
@@ -2041,9 +2041,18 @@ fn a_hood_takes_a_model_and_a_unit_can_have_hoods_on_its_fresh_and_exhaust_colla
     let bare = pieces(&s);
     s.execute("ahuedit", &json!({"handles": [unit], "hoods": "gooseneck"})).unwrap();
     assert!(pieces(&s) > bare, "the hoods are drawn on the unit");
-    let t = s.execute("hvactakeoff", &json!({})).unwrap();
-    let geese: u64 = t["accessories"].as_array().unwrap().iter().filter(|c| c["name"] == "Gooseneck").map(|c| c["count"].as_u64().unwrap()).sum();
-    assert_eq!(geese, 3, "the free one and the unit's two (fresh and exhaust air)");
+    // One hood, on the air chosen (fresh by default), never on both.
+    let hood_airs = |s: &mut Session| -> Vec<String> {
+        let t = s.execute("hvactakeoff", &json!({})).unwrap();
+        t["accessories"].as_array().unwrap().iter().filter(|c| c["name"] == "Gooseneck").map(|c| c["size"].to_string()).collect()
+    };
+    let fresh = hood_airs(&mut s);
+    assert_eq!(fresh.len(), 2, "the free one and the unit's one: {fresh:?}");
+    s.execute("ahuedit", &json!({"handles": [unit], "hoodAir": "exhaust"})).unwrap();
+    let exhaust = hood_airs(&mut s);
+    assert_eq!(exhaust.len(), 2, "still one on the unit: {exhaust:?}");
+    assert_ne!(fresh, exhaust, "the unit's hood moved to the other air");
+    assert!(s.execute("ahuedit", &json!({"handles": [unit], "hoodAir": "supply"})).is_err(), "a hood goes on fresh or exhaust air only");
     s.execute("ahuedit", &json!({"handles": [unit], "hoods": "none"})).unwrap();
     assert_eq!(pieces(&s), bare);
     assert!(s.execute("ahuedit", &json!({"handles": [unit], "hoods": "chimney"})).is_err());

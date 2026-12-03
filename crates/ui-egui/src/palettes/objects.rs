@@ -2109,9 +2109,9 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("ahuedit", json!({ "handles": ids, key: value })));
     group(ui, "Air Handling Unit");
-    // Hoods drawn on the collars of fresh and exhaust air (a unit outdoors), of the model chosen.
+    // A hood drawn on the collar of one air (a unit outdoors), of the model chosen, and the air that takes it: fresh or exhaust, never both.
     let hood = shared(&units.iter().map(|u| u.hood).collect::<Vec<_>>());
-    prop_row(ui, "Hoods on fresh and exhaust air", |ui| {
+    prop_row(ui, "Hood", |ui| {
         let shown = match hood {
             None => VARIES,
             Some(None) => "None",
@@ -2123,6 +2123,19 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
             action = edit("hoods", json!(k));
         }
     });
+    if hood != Some(None) {
+        let on = shared(&units.iter().map(|u| u.hood_on()).collect::<Vec<_>>());
+        prop_row(ui, "Hood location", |ui| {
+            let shown = match on {
+                None => VARIES,
+                Some(AirDirection::Exhaust) => "Exhaust air",
+                Some(_) => "Fresh air",
+            };
+            if let Some(k) = choice(ui, shown, &[("fresh", "Fresh air"), ("exhaust", "Exhaust air")]) {
+                action = edit("hoodAir", json!(k));
+            }
+        });
+    }
     // The altitude of each connection, in metres, in the order of the collars, separated by commas ("2.7, 2.7, 3, "): an empty one has none.
     prop_row(ui, "Connection altitudes (m, one per collar)", |ui| {
         let text = shared(

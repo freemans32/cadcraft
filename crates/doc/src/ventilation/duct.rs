@@ -303,10 +303,13 @@ pub struct AhuParams {
     pub extract_flow_m3h: Option<f64>,
     #[serde(default)]
     pub extract_pressure_pa: Option<f64>,
-    /// Hoods of this model drawn on the collars of fresh air and exhaust air (a unit outdoors, on a roof): they go with the unit and count in the
-    /// take-off; none when the collars are ducted.
+    /// A hood of this model drawn on the collar(s) of one air, fresh or exhaust ([`AhuParams::hood_air`]), never both (a unit outdoors, on a
+    /// roof): it goes with the unit and counts in the take-off; none when the collars are ducted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hood: Option<super::HoodModel>,
+    /// The air whose collar takes the hood: fresh or exhaust; none is fresh air.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hood_air: Option<AirDirection>,
     /// And for the fresh air (air neuf) coming in and the exhaust air (rejet) going out.
     #[serde(default)]
     pub fresh_flow_m3h: Option<f64>,
@@ -350,15 +353,22 @@ impl AhuParams {
         }
     }
 
-    /// The hoods the unit has on its collars of fresh and exhaust air ([`AhuParams::hood`]): where each starts, the way it points out and the hood.
+    /// The air whose collar takes the hood ([`AhuParams::hood_air`]): fresh unless exhaust is chosen.
+    pub fn hood_on(&self) -> AirDirection {
+        self.hood_air.unwrap_or(AirDirection::Fresh)
+    }
+
+    /// The hoods the unit has on its collars of the one air chosen ([`AhuParams::hood`], [`AhuParams::hood_on`]): where each starts, the way it
+    /// points out and the hood.
     pub fn hoods(&self) -> Vec<(Vec2, Vec2, super::AccessoryParams)> {
         let Some(model) = self.hood else { return Vec::new() };
+        let on = self.hood_on();
         let roles = self.roles();
         self.port_tips()
             .into_iter()
             .enumerate()
             .filter_map(|(i, (tip, normal))| {
-                let air = roles.get(i).copied().filter(|a| matches!(a, AirDirection::Fresh | AirDirection::Exhaust))?;
+                let air = roles.get(i).copied().filter(|a| *a == on)?;
                 let size = self.port_sizes.get(i).copied().flatten();
                 let height_mm = match size {
                     Some(super::RiserSize::Rectangular { height_mm, .. }) => Some(height_mm),
@@ -513,6 +523,9 @@ impl AhuParams {
         }
         check_label_height(self.label_height_mm)?;
         self.units.validate()?;
+        if self.hood_air.is_some_and(|a| !matches!(a, AirDirection::Fresh | AirDirection::Exhaust)) {
+            return Err(invalid("A unit's hood goes on its fresh air or its exhaust air."));
+        }
         if self.typed_flows.iter().any(|a| !self.typed_flow(*a).is_some_and(|f| f.is_finite() && f > 0.0 && f <= 10_000_000.0)) {
             return Err(invalid("A unit's typed flow is more than 0 and at most 10 000 000 m\u{b3}/h."));
         }

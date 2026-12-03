@@ -4,8 +4,9 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
-## Travaux terminés (jusqu'au 1er décembre 2026)
+## Travaux terminés (jusqu'au 3 décembre 2026)
 
+- **Capot de la CTA (3 décembre, demandé par Guillaume)** : un seul capot, sur l'air neuf ou sur le rejet, jamais les deux. Champ `AhuParams::hood_air` (air neuf par défaut, donc une CTA déjà dessinée garde son capot côté air neuf seulement), `AHUEDIT hoodAir: fresh|exhaust` (autre valeur refusée), ligne « Emplacement du capot » dans les Propriétés. Test `a_hood_takes_a_model_and_a_unit_has_one_on_its_fresh_or_its_exhaust_collar`.
 - **Goulottes (1er décembre, demandé par Guillaume)** : nouvel objet `TrunkingParams` (`ventilation/trunking.rs`, XDATA `CADCRAFT_TRUNKING`), commandes `TRUNKINGADD` / `TRUNKINGEDIT` (`engine/src/cmd/trunking.rs`), dans la palette CVC (« Goulotte de climatisation », section Tuyauterie) et la palette Électricité (« Goulotte électrique »).
   - **Usage** clim (calque `M-HVAC-TRUNK`) ou électrique (`E-TRUNK`). **Tailles du commerce** proposées (menu ▾ des Propriétés) : clim 60×60, 80×60, 90×60, 110×75, 140×90 ; électrique 40×16, 60×40, 80×40, 100×40, 80×50 (Artiplastic, Autogyre, Rehau, Legrand, Hager ; le 60×45 n'existe chez personne). Taille libre tapée « 80x60 » ou largeur/hauteur ; redessinée tout de suite.
   - **Raccords dessinés seuls** (`draw_trunking_fittings` dans `elbows.rs`, passe de `arch::after_command`) : **coude plat** en onglet là où deux goulottes du même usage se rejoignent en tournant (machinerie des coudes de gaines/tuyaux, rayon 0,6 × largeur pour la place prise), **té** quand une goulotte finit sur le côté d'une autre (elle s'arrête au bord), **embout** sur un bout libre.

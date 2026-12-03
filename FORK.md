@@ -60,10 +60,11 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ## Où nous en sommes (reprise de session)
 
-*Dernière mise à jour : 1er décembre 2026 (base 0.20.1). Réorganisation : l'historique et les plans détaillés sont passés dans `docs/fork/`.*
+*Dernière mise à jour : 3 décembre 2026 (base 0.20.1). Réorganisation : l'historique et les plans détaillés sont passés dans `docs/fork/`.*
 
 ### Derniers travaux (détail dans le journal)
 
+- Capot de la CTA : sur l'air neuf ou sur le rejet, jamais les deux (3 décembre)
 - Goulottes clim et électriques : `TRUNKINGADD` / `TRUNKINGEDIT`, raccords, manchons, métré (1er décembre)
 - Version web : enregistrer comme sur PC, avec Chrome, Edge, Chromium ou Brave (28 novembre)
 - Sortie couverte, modèles de capot et capots sur la CTA (28 novembre)

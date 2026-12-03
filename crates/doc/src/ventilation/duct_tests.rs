@@ -16,6 +16,7 @@ fn ahu() -> AhuParams {
         extract_flow_m3h: None,
         extract_pressure_pa: None,
         hood: None,
+        hood_air: None,
         fresh_flow_m3h: None,
         fresh_pressure_pa: None,
         exhaust_flow_m3h: None,

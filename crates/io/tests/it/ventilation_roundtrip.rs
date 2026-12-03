@@ -80,6 +80,7 @@ fn ducted() -> Drawing {
         extract_flow_m3h: Some(450.0),
         extract_pressure_pa: Some(90.0),
         hood: None,
+        hood_air: None,
         fresh_flow_m3h: None,
         fresh_pressure_pa: None,
         exhaust_flow_m3h: None,
