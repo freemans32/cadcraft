@@ -206,8 +206,20 @@ pub(super) fn stretched(s: &Session, hot: &[(Handle, usize)], others: &[Handle],
             continue;
         }
         let Some(e) = d.entity(h) else { continue };
-        // Duct and pipe runs are redrawn as a whole ([`stretch_runs`]), not by their block reference.
-        if run_kind(e).is_some() {
+        // Duct and pipe runs are redrawn as a whole ([`stretch_runs`]), not by their block reference. An object moved by its point is shown
+        // where it goes (a door or a window, slid in its wall).
+        if let Some(kind) = run_kind(e) {
+            if kind == RunKind::Labelled
+                && let (Some((_, to)), EntityKind::Insert(i)) = (mv.iter().find(|(i, _)| *i == 0), &e.kind)
+            {
+                let place = if cadcraft_doc::opening_of(e).is_some() { d.opening_slid(h, *to) } else { Some((*to, i.rotation)) };
+                if let Some((at, rotation)) = place {
+                    let mut i = i.clone();
+                    i.insert = cadcraft_geom::Vec3::new(at.x, at.y, i.insert.z);
+                    i.rotation = rotation;
+                    out.push((h, EntityKind::Insert(i)));
+                }
+            }
             continue;
         }
         let mut k = e.kind.clone();
@@ -283,6 +295,8 @@ fn stretch_run_grip(d: &mut cadcraft_doc::Drawing, kind: RunKind, h: Handle, ind
         RunKind::Wall => d.stretch_wall_grip(h, index, to)?,
         RunKind::TitleBlock => d.stretch_titleblock_grip(h, index, to)?,
         RunKind::Outline => d.stretch_outline_grip(h, index, to)?,
+        // A door or a window stays in a wall: it slides along it, or goes onto the wall it is dragged to.
+        RunKind::Labelled if d.entity(h).and_then(|e| cadcraft_doc::opening_of(e)).is_some() => index == 0 && d.slide_opening(h, to)?,
         RunKind::Labelled => index == 0 && d.move_insert_to(h, to)?,
     })
 }

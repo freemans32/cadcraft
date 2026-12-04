@@ -511,6 +511,29 @@ impl Interactive for OpeningAddM {
         self.settings(s);
         Ok(Step::Continue)
     }
+    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
+        // Tab goes round the ways a door opens: its swing side and, for a single door, the end of its hinge (the four quarters).
+        if self.ask != Ask::Location {
+            return None;
+        }
+        let turns = s.doc().ok().map_or((false, false), |d| params_of(&self.last, units_of(d)).turns());
+        let l = &mut self.last;
+        (l.flip_side, l.flip_hand) = match (turns, l.flip_side, l.flip_hand) {
+            ((true, true), false, false) => (false, true),
+            ((true, true), false, true) => (true, true),
+            ((true, true), true, true) => (true, false),
+            ((true, true), true, false) => (false, false),
+            ((true, false), side, hand) => (!side, hand),
+            ((false, true), side, hand) => (side, !hand),
+            _ => return Some(format!("A {} {} has no way of opening to change", self.last.style.name(), self.last.kind.name())),
+        };
+        s.last_used.opening = self.last.clone();
+        Some(format!(
+            "Swing = {}, Hinge = {}",
+            if self.last.flip_side { "right" } else { "left" },
+            if self.last.flip_hand { "end" } else { "start" }
+        ))
+    }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             Ask::Location => Prompt::new("Specify the place of the opening on a wall", Accept::POINT)

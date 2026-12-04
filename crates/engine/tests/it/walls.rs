@@ -1365,3 +1365,61 @@ fn the_elevation_of_a_wall_shows_the_equipment_terminals_and_devices_that_stand_
     // (The socket is in the thickness of the wall: it is seen from both faces.)
     assert!(names.contains(&"UI2".to_string()) && !names.contains(&"UI1".to_string()), "{names:?}");
 }
+
+#[test]
+fn a_door_dragged_by_its_point_shows_as_it_goes_and_stays_in_a_wall() {
+    let mut s = metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000]], "style": PARTITION})).unwrap();
+    let door = h(&s.execute("openingadd", &json!({"type": "door", "at": [2000, 0]})).unwrap());
+    let at = |s: &Session| match &s.doc().unwrap().entity(door).unwrap().kind {
+        EntityKind::Insert(i) => (i.insert, i.rotation),
+        k => panic!("{k:?}"),
+    };
+    let grip = s.grips_of(door).unwrap()[0];
+    assert!((grip.x - at(&s).0.x).abs() < 1e-6, "its first grip is its point");
+    // While its grip is dragged the door is drawn where it goes, still in its wall.
+    s.start_grip_edit(&[(door, 0)]).unwrap();
+    let shown = s.preview(cadcraft_geom::Vec2::new(3000.0, 700.0));
+    let moved = shown.iter().find_map(|e| match &e.kind {
+        EntityKind::Insert(i) => Some(i.insert),
+        _ => None,
+    });
+    assert!(moved.is_some_and(|p| (p.x - 3000.0).abs() < 1e-6 && p.y.abs() < 1e-6), "slid along its wall: {moved:?}");
+    s.cmdline("3000,700").unwrap();
+    let (p, _) = at(&s);
+    assert!((p.x - 3000.0).abs() < 1e-6 && p.y.abs() < 1e-6, "it stays in its wall: {p:?}");
+    // Dragged onto the other wall it goes into it and turns with it; past the end of its wall it stops whole within it.
+    s.execute("grip.stretch", &json!({"handle": door.hex(), "index": 0, "to": [6050, 2000]})).unwrap();
+    let (p, r) = at(&s);
+    assert!((p.x - 6000.0).abs() < 1e-6 && (p.y - 2000.0).abs() < 1e-6, "{p:?}");
+    assert!((r - std::f64::consts::FRAC_PI_2).abs() < 1e-6, "{r}");
+    s.execute("grip.stretch", &json!({"handle": door.hex(), "index": 0, "to": [6000, 9000]})).unwrap();
+    let (p, _) = at(&s);
+    assert!(p.y < 4000.0 && p.y > 2000.0, "within its wall: {p:?}");
+}
+
+#[test]
+fn tab_turns_the_door_being_placed_round_the_ways_it_can_open() {
+    let mut s = metric();
+    s.cmdline("openingadd").unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..4 {
+        assert!(s.cycle_alignment());
+        let o = s.last_used.opening.clone();
+        seen.insert((o.flip_side, o.flip_hand));
+    }
+    assert_eq!(seen.len(), 4, "the four quarters a single door can open to");
+    s.cmdline("").unwrap();
+    // A casement window turns the same way; a fixed one has nothing to turn.
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": PARTITION})).unwrap();
+    let w = h(&s.execute("openingadd", &json!({"type": "window", "style": "casement", "at": [3000, 0]})).unwrap());
+    let o = |s: &Session| cadcraft_doc::opening_of(s.doc().unwrap().entity(w).unwrap()).unwrap();
+    assert_eq!(o(&s).turns(), (true, true));
+    let before = s.doc().unwrap().entity(w).unwrap().kind.clone();
+    s.execute("openingedit", &json!({"handle": w.hex(), "flipSide": true})).unwrap();
+    assert!(o(&s).flip_side);
+    assert_ne!(s.doc().unwrap().entity(w).unwrap().kind, before, "the window is drawn opening to the other side");
+    let mut fixed = o(&s);
+    fixed.style = cadcraft_doc::OpeningStyle::Fixed;
+    assert_eq!(fixed.turns(), (false, false));
+}

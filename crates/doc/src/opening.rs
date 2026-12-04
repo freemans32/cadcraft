@@ -229,6 +229,17 @@ impl OpeningParams {
     }
 
     /// The symbol across the wall, in the block's coordinates.
+    /// What can be turned on this opening: the side its leaves swing to (`flip_side`) and the end of its hinge (`flip_hand`). A door or
+    /// a window with leaves swinging takes the side; one with a single leaf, or a pocket door, takes the hinge.
+    pub fn turns(&self) -> (bool, bool) {
+        match (self.style, self.kind) {
+            (OpeningStyle::Standard, OpeningKind::Door) | (OpeningStyle::Casement, _) => (true, true),
+            (OpeningStyle::Standard, OpeningKind::DoubleDoor) | (OpeningStyle::DoubleCasement, _) => (true, false),
+            (OpeningStyle::Pocket, _) => (false, true),
+            _ => (false, false),
+        }
+    }
+
     pub fn generate(&self) -> Result<Vec<HvacPiece>> {
         self.validate()?;
         let u = |mm: f64| self.units.to_units(mm);
@@ -686,6 +697,42 @@ impl crate::Drawing {
         let p = opening_of(e)?;
         let hit = self.wall_under(Vec2::new(i.insert.x, i.insert.y), 1e-6)?;
         Some((p, hit))
+    }
+
+    /// Where opening `h` goes when it is dragged to `to`, kept in a wall: on the wall under `to` (within 500 mm of its path), or else along
+    /// its own wall at the place nearest `to`; always whole within the part of the wall it may take. Its centre and its direction (that
+    /// of the wall there); `None` when it is in no wall and none is under `to`, or it fits in neither.
+    pub fn opening_slid(&self, h: crate::Handle, to: Vec2) -> Option<(Vec2, f64)> {
+        let e = self.entity(h)?;
+        let p = opening_of(e)?;
+        if !to.is_finite() {
+            return None;
+        }
+        let under = self.wall_under(to, 500.0 / p.units.mm_per_unit);
+        // Along its own wall: the foot of `to` on the segment (on an arc, along its tangent where the opening is).
+        // ponytail: on an arc wall the slide follows the tangent at the opening, not the arc itself; exact enough for short drags.
+        let own = self.opening_host(h).map(|(_, host)| {
+            let dir = Vec2::from_angle(host.angle);
+            let along = host.along + (to - host.foot).dot(dir);
+            WallHit { along, foot: host.foot + dir * (along - host.along), ..host }
+        });
+        let half = p.width() / 2.0;
+        [under, own].into_iter().flatten().find_map(|hit| {
+            let (lo, hi) = hit.room();
+            (hi - lo >= 2.0 * half).then(|| hit.at(hit.along.clamp(lo + half, hi - half)))
+        })
+    }
+
+    /// Moves opening `h` to where [`Self::opening_slid`] puts it for `to`. `Ok(false)` when it stays where it is.
+    pub fn slide_opening(&mut self, h: crate::Handle, to: Vec2) -> Result<bool> {
+        let Some((at, angle)) = self.opening_slid(h, to) else { return Ok(false) };
+        self.modify_entity(h, |e| {
+            if let EntityKind::Insert(i) = &mut e.kind {
+                i.insert = v3(at);
+                i.rotation = angle;
+            }
+        })?;
+        Ok(true)
     }
 
     /// Adds opening `p` with its centre at `at`, on a wall's path, turned `rotation` radians along it.

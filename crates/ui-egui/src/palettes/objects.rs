@@ -1637,7 +1637,8 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             });
         }
     }
-    if openings.iter().any(|o| matches!(o.kind, OpeningKind::Door | OpeningKind::DoubleDoor)) {
+    // Every door and window whose leaves swing (its model says so) takes the side; one with a single leaf, the hinge too.
+    if openings.iter().any(|o| o.turns().0) {
         let side = shared(&openings.iter().map(|o| o.flip_side).collect::<Vec<_>>());
         prop_row(ui, "Swing", |ui| {
             let shown = side.map_or(VARIES, |f| if f { "Right" } else { "Left" });
@@ -1645,6 +1646,8 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
                 action = edit("flipSide", json!(v == "right"));
             }
         });
+    }
+    if openings.iter().any(|o| o.turns().1) {
         let hand = shared(&openings.iter().map(|o| o.flip_hand).collect::<Vec<_>>());
         prop_row(ui, "Hinge", |ui| {
             let shown = hand.map_or(VARIES, |f| if f { "End" } else { "Start" });
