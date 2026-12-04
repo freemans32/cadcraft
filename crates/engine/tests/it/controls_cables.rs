@@ -340,3 +340,17 @@ fn an_equipment_takes_the_colour_given_to_it_and_keeps_it_when_changed() {
     assert_eq!(s.doc().unwrap().entity(h).unwrap().common.color, cadcraft_color::Color::Index(1));
     assert!(pieces_by_block(&s));
 }
+
+#[test]
+fn undo_in_cableadd_takes_the_last_length_of_cable_away() {
+    let mut s = metric();
+    let cables = |s: &Session| s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::cable_of(e).is_some()).count();
+    s.cmdline("cableadd").unwrap();
+    s.cmdline("0,0").unwrap();
+    s.cmdline("3000,0").unwrap();
+    s.cmdline("3000,3000").unwrap();
+    assert_eq!(cables(&s), 2);
+    s.cmdline("u").unwrap();
+    assert_eq!(cables(&s), 1);
+    s.cmdline("").unwrap();
+}

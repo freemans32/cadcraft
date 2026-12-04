@@ -168,6 +168,10 @@ pub struct StructParams {
     pub label_height_mm: f64,
     #[serde(default)]
     pub units: HvacUnits,
+    /// A beam drawn by one of its faces: +1 when the line it was drawn on is its left face (as it runs), -1 its right face. Changing its
+    /// section keeps that face on the line; `None`, drawn by its axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_edge: Option<f64>,
 }
 
 fn yes() -> bool {
@@ -199,6 +203,7 @@ impl StructParams {
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
+            kept_edge: None,
         }
     }
 
@@ -216,6 +221,7 @@ impl StructParams {
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
+            kept_edge: None,
         }
     }
 
@@ -339,6 +345,18 @@ impl StructParams {
             StructKind::Column => Some((s.b_mm / 2.0, s.h_mm / 2.0)),
             StructKind::Beam => Some((self.length_mm() / 2.0, s.b_mm / 2.0)),
         }
+    }
+
+    /// A beam from `a` to `b` as it will look; empty when it can't be drawn.
+    pub fn preview_beam(&self, a: Vec2, b: Vec2) -> Vec<crate::Entity> {
+        let rotation = (b - a).angle();
+        let p = StructParams { length: a.dist(b), trim_start_mm: 0.0, trim_end_mm: 0.0, ..self.clone() };
+        p.generate(super::duct::reads_upside_down(rotation)).map(|pieces| super::preview_entities(pieces, a, rotation)).unwrap_or_default()
+    }
+
+    /// A column at `at` turned `rotation` radians as it will look; empty when it can't be drawn.
+    pub fn preview_column(&self, at: Vec2, rotation: f64) -> Vec<crate::Entity> {
+        self.generate(false).map(|pieces| super::preview_entities(pieces, at, rotation)).unwrap_or_default()
     }
 
     /// The drawing: a column's section, filled; a beam's band with the lines of its web, and the label.
@@ -629,6 +647,55 @@ impl crate::Drawing {
         self.ensure_layer(p.kind.layer());
         let insert = crate::Insert { block, insert: v3(a), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))
+    }
+
+    /// Beam `h` with its data and the two ends of its axis in drawing coordinates.
+    pub fn beam_ends(&self, h: crate::Handle) -> Option<(StructParams, Vec2, Vec2)> {
+        let e = self.entity(h)?;
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        let p = struct_of(e).filter(|p| p.kind == StructKind::Beam)?;
+        let a = Vec2::new(i.insert.x, i.insert.y);
+        Some((p.clone(), a, a + Vec2::from_angle(i.rotation) * (p.length * i.scale.x)))
+    }
+
+    /// Drags grip `index` of beam `h` (0 and 2 the ends of its axis, 1 its middle: the beam moves) to `to`. Where it stops at a column or a
+    /// beam is found again by [`Self::cleanup_structure`]. `Ok(false)` when `h` is not a beam, the grip does not exist or the beam would be
+    /// shorter than a millimetre.
+    pub fn stretch_beam_grip(&mut self, h: crate::Handle, index: usize, to: Vec2) -> Result<bool> {
+        let Some((_, a, b)) = self.beam_ends(h) else { return Ok(false) };
+        let Some(EntityKind::Insert(i)) = self.entity(h).map(|e| e.kind.clone()) else { return Ok(false) };
+        if !to.is_finite() || (i.scale.x - 1.0).abs() > 1e-9 {
+            return Ok(false);
+        }
+        let d = to - a.mid(b);
+        let (na, nb) = match index {
+            0 => (to, b),
+            1 => (a + d, b + d),
+            2 => (a, to),
+            _ => return Ok(false),
+        };
+        self.set_beam_axis(h, na, nb)
+    }
+
+    /// Lays beam `h` on the axis from `a` to `b`, its data kept; where it stops at the structure is found again by
+    /// [`Self::cleanup_structure`]. `Ok(false)` when `h` is not a beam or the beam would be shorter than a millimetre.
+    pub fn set_beam_axis(&mut self, h: crate::Handle, a: Vec2, b: Vec2) -> Result<bool> {
+        let Some((mut p, ..)) = self.beam_ends(h) else { return Ok(false) };
+        let len = a.dist(b);
+        if !a.is_finite() || !b.is_finite() || len * p.units.mm_per_unit < 1.0 {
+            return Ok(false);
+        }
+        p.length = len;
+        (p.trim_start_mm, p.trim_end_mm) = (0.0, 0.0);
+        self.modify_entity(h, |e| {
+            if let EntityKind::Insert(ins) = &mut e.kind {
+                ins.insert = v3(a);
+                ins.rotation = (b - a).angle();
+                ins.scale.x = 1.0;
+            }
+        })?;
+        self.regenerate_struct(h, &p)?;
+        Ok(true)
     }
 
     /// Gives structural object `h` the parameters `p` (a beam's length as it is now), redrawing it in place.

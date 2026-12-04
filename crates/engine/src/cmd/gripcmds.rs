@@ -234,6 +234,8 @@ enum RunKind {
     Pipe,
     Cable,
     Trunking,
+    /// A beam: its ends and middle, as a duct's; where it stops at the structure is found again after.
+    Beam,
     Wall,
     TitleBlock,
     /// A space (room): its grip 1 moves its label alone.
@@ -251,6 +253,8 @@ fn run_kind(e: &Entity) -> Option<RunKind> {
         Some(RunKind::Cable)
     } else if cadcraft_doc::trunking_of(e).is_some() {
         Some(RunKind::Trunking)
+    } else if cadcraft_doc::struct_of(e).is_some_and(|p| p.kind == cadcraft_doc::StructKind::Beam) {
+        Some(RunKind::Beam)
     } else if cadcraft_doc::wall_of(e).is_some() {
         Some(RunKind::Wall)
     } else if cadcraft_doc::titleblock_of(e).is_some() {
@@ -274,6 +278,7 @@ fn stretch_run_grip(d: &mut cadcraft_doc::Drawing, kind: RunKind, h: Handle, ind
         RunKind::Pipe => d.stretch_pipe_grip(h, index, to)?,
         RunKind::Cable => d.stretch_cable_grip(h, index, to)?,
         RunKind::Trunking => d.stretch_trunking_grip(h, index, to)?,
+        RunKind::Beam => d.stretch_beam_grip(h, index, to)?,
         RunKind::Wall => d.stretch_wall_grip(h, index, to)?,
         RunKind::TitleBlock => d.stretch_titleblock_grip(h, index, to)?,
         RunKind::Space => d.stretch_space_grip(h, index, to)?,
@@ -316,7 +321,7 @@ fn stretch_runs(s: &mut Session, hot: &[(Handle, usize)], others: &[Handle], del
             };
             // The runs of the same kind in the drawing that meet the dragged end: they follow it, unless asked not to.
             let joined: Vec<Handle> =
-                if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable | RunKind::Trunking) && !points.is_empty() {
+                if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable | RunKind::Trunking | RunKind::Beam) && !points.is_empty() {
                     d.space_of(h)
                         .and_then(|sp| d.space(&sp))
                         .into_iter()
@@ -359,6 +364,15 @@ fn stretch_runs(s: &mut Session, hot: &[(Handle, usize)], others: &[Handle], del
         .collect();
     for space in spaces.iter().enumerate().filter(|(k, sp)| !spaces[..*k].contains(sp)).map(|(_, sp)| sp) {
         let _ = s.doc_mut()?.cleanup_walls(space);
+    }
+    // The beams moved stop again where they meet a column or another beam.
+    let spaces: Vec<_> = out
+        .iter()
+        .filter(|h| s.doc().ok().and_then(|d| d.beam_ends(**h)).is_some())
+        .filter_map(|h| s.doc().ok().and_then(|d| d.space_of(*h)))
+        .collect();
+    for space in spaces.iter().enumerate().filter(|(k, sp)| !spaces[..*k].contains(sp)).map(|(_, sp)| sp) {
+        let _ = s.doc_mut()?.cleanup_structure(space);
     }
     Ok(out)
 }

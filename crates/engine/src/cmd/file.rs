@@ -381,7 +381,10 @@ fn restore_cable_colours(s: &mut Session, i: usize) {
 /// The objects drawn before their pieces followed the colour given to them are made to follow it (nothing changes on screen while they are
 /// ByLayer).
 fn let_objects_take_their_colour(s: &mut Session, i: usize) {
-    if let Some(st) = s.docs.get_mut(i) {
+    // Checked first: a drawing already right is not touched (it stays as saved).
+    if let Some(st) = s.docs.get_mut(i)
+        && !st.doc.objects_left_in_their_layer_colour().is_empty()
+    {
         std::sync::Arc::make_mut(&mut st.doc).let_objects_take_their_colour();
     }
 }

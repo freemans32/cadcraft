@@ -766,7 +766,7 @@ struct DuctAddM {
 
 /// The axis of run `k` along the clicked line `pts`, each run moved sideways by its offset; where two runs meet with the same offset their axes meet at the
 /// corner of the offset lines.
-fn shifted(pts: &[Vec2], offs: &[f64], k: usize) -> (Vec2, Vec2) {
+pub(super) fn shifted(pts: &[Vec2], offs: &[f64], k: usize) -> (Vec2, Vec2) {
     let n = |i: usize| (pts[i + 1] - pts[i]).normalized().perp();
     let same = |i: usize, j: usize| (offs[i] - offs[j]).abs() < 1e-9;
     let (nk, o) = (n(k), offs[k]);

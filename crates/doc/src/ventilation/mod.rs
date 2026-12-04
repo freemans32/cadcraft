@@ -398,6 +398,28 @@ impl crate::Drawing {
     /// ByLayer nothing changes on screen; an object given a colour shows it. Returns how many blocks changed.
     pub fn let_objects_take_their_colour(&mut self) -> usize {
         use cadcraft_color::Color;
+        let todo = self.objects_left_in_their_layer_colour();
+        for (name, layer) in &todo {
+            let Some(key) = self.blocks.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned() else { continue };
+            let Some(b) = self.blocks.get_mut(&key) else { continue };
+            let b = std::sync::Arc::make_mut(b);
+            let handles: Vec<crate::Handle> = b
+                .entities
+                .iter()
+                .filter(|x| x.common.color == Color::ByLayer && x.common.layer.eq_ignore_ascii_case(layer))
+                .map(|x| x.handle)
+                .collect();
+            for h in handles {
+                b.entities.modify(h, |x| x.common.color = Color::ByBlock);
+            }
+        }
+        todo.len()
+    }
+
+    /// The blocks of objects [`Self::let_objects_take_their_colour`] would change, with the layer of their object: none when the drawing is
+    /// already right (it can be checked without touching the drawing).
+    pub fn objects_left_in_their_layer_colour(&self) -> Vec<(String, String)> {
+        use cadcraft_color::Color;
         // Tagged as ours, or a section or an elevation picture (they carry no tag).
         let ours = |e: &crate::Entity| {
             e.common.xdata.iter().any(|t| t.code == 1001 && t.value.trim().to_ascii_uppercase().starts_with("CADCRAFT_"))
@@ -416,21 +438,7 @@ impl crate::Drawing {
                 todo.push((i.block.clone(), e.common.layer.clone()));
             }
         }
-        for (name, layer) in &todo {
-            let Some(key) = self.blocks.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned() else { continue };
-            let Some(b) = self.blocks.get_mut(&key) else { continue };
-            let b = std::sync::Arc::make_mut(b);
-            let handles: Vec<crate::Handle> = b
-                .entities
-                .iter()
-                .filter(|x| x.common.color == Color::ByLayer && x.common.layer.eq_ignore_ascii_case(layer))
-                .map(|x| x.handle)
-                .collect();
-            for h in handles {
-                b.entities.modify(h, |x| x.common.color = Color::ByBlock);
-            }
-        }
-        todo.len()
+        todo
     }
 }
 

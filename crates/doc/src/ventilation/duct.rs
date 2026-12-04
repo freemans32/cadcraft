@@ -1980,6 +1980,9 @@ impl crate::Drawing {
         if let Some((_, a, b)) = self.cable_ends(e.handle) {
             return vec![a, a.mid(b), b];
         }
+        if let Some((_, a, b)) = self.beam_ends(e.handle) {
+            return vec![a, a.mid(b), b];
+        }
         if let Some((p, a, b)) = self.trunking_ends(e.handle) {
             return if p.rise_mm.is_some() { vec![a] } else { vec![a, a.mid(b), b] };
         }

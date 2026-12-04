@@ -714,12 +714,14 @@ enum CableAsk {
 struct CableAddM {
     last: CableLastUsed,
     pts: Vec<Vec2>,
+    /// The cable laid between each point and the next.
+    handles: Vec<Handle>,
     ask: CableAsk,
 }
 
 impl CableAddM {
     fn new(s: &Session) -> Self {
-        CableAddM { last: s.last_used.cable.clone(), pts: Vec::new(), ask: CableAsk::Point }
+        CableAddM { last: s.last_used.cable.clone(), pts: Vec::new(), handles: Vec::new(), ask: CableAsk::Point }
     }
     fn settings(&self, s: &mut Session) {
         let l = &self.last;
@@ -827,16 +829,23 @@ impl Interactive for CableAddM {
                 "Protection" => self.ask = CableAsk::Protection,
                 "Label" => self.ask = CableAsk::Label,
                 "Undo" => {
+                    // The last length of cable goes with its point.
                     self.pts.pop();
+                    if let Some(h) = self.handles.pop() {
+                        s.doc_mut()?.remove_entity(h);
+                    }
                 }
                 _ => {}
             },
             Input::Point(p) => {
                 if let Some(prev) = self.pts.last().copied() {
                     let params = cable_params(s, &self.last)?;
-                    if let Err(e) = add_run(s, &params, prev, p) {
-                        s.echo(e.to_string());
-                        return Ok(Step::Continue);
+                    match add_run(s, &params, prev, p) {
+                        Ok(h) => self.handles.push(h),
+                        Err(e) => {
+                            s.echo(e.to_string());
+                            return Ok(Step::Continue);
+                        }
                     }
                     s.last_used.cable = self.last.clone();
                 }

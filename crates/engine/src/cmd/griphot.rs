@@ -86,7 +86,7 @@ impl GripEdit {
         s.doc().is_ok_and(|d| d.entity(*h).is_some_and(|e| (*i == 1 && cadcraft_doc::space_of(e).is_some()) || d.label_grip_index(e) == Some(*i)))
     }
 
-    /// Whether a hot grip is an end of a duct, a pipe or a cable (its grip 0 or 2).
+    /// Whether a hot grip is an end of a duct, a pipe, a cable, a trunking or a beam (its grip 0 or 2).
     fn stretches_a_duct_end(&self, s: &Session) -> bool {
         s.doc().is_ok_and(|d| {
             self.hot.iter().any(|(h, i)| {
@@ -96,6 +96,7 @@ impl GripEdit {
                             || cadcraft_doc::pipe_of(e).is_some()
                             || cadcraft_doc::cable_of(e).is_some()
                             || cadcraft_doc::trunking_of(e).is_some_and(|t| t.rise_mm.is_none())
+                            || d.beam_ends(*h).is_some()
                     })
             })
         })

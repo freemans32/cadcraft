@@ -64,6 +64,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
+- Poutres/poteaux : poignées d'étirement, aperçu au tracé, Tab (justification, coin) ; suite du plan : goulottes et murs-rideaux, objets à contour, escalier (4 décembre)
 - Couleur des objets : tout objet tracé prend la couleur donnée dans les Propriétés, poutres comprises (4 décembre)
 - Capot de la CTA : sur l'air neuf ou sur le rejet, jamais les deux (3 décembre)
 - Goulottes clim et électriques : `TRUNKINGADD` / `TRUNKINGEDIT`, raccords, manchons, métré (1er décembre)

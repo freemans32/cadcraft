@@ -235,3 +235,77 @@ fn concrete_columns_and_beams_of_any_size_are_drawn_edited_and_counted_in_cubic_
     s.execute("structedit", &json!({"handle": col["handles"][0], "section": "BA 40x40"})).unwrap();
     assert!(s.execute("structedit", &json!({"handle": col["handles"][0], "section": "nonsense"})).is_err());
 }
+
+/// The ends of the axis of beam `h`.
+fn beam(s: &Session, h: Handle) -> (Vec2, Vec2) {
+    let (_, a, b) = s.doc().unwrap().beam_ends(h).expect("a beam");
+    (a, b)
+}
+
+#[test]
+fn a_beam_stretches_by_its_end_grips_and_the_beam_joined_to_it_follows() {
+    let mut s = metric();
+    let r = s.execute("beamadd", &json!({"points": [[0, 0], [5000, 0], [5000, 4000]], "section": "IPE 240"})).unwrap();
+    let (b1, b2) = (hd(&r["handles"][0]), hd(&r["handles"][1]));
+    // Its far end, shared with the second beam, goes 1 m further: both follow.
+    s.execute("grip.stretch", &json!({"handle": b1.hex(), "index": 2, "to": [6000, 0]})).unwrap();
+    assert!(beam(&s, b1).1.near(Vec2::new(6000.0, 0.0), 1e-6), "{:?}", beam(&s, b1));
+    assert!(beam(&s, b2).0.near(Vec2::new(6000.0, 0.0), 1e-6), "the joined beam follows: {:?}", beam(&s, b2));
+    assert!(object(&s, b1).length > 5500.0, "the beam is longer");
+    // Its middle grip moves it whole, alone.
+    let before = beam(&s, b2);
+    s.execute("grip.stretch", &json!({"handle": b2.hex(), "index": 1, "to": [7000, 2000]})).unwrap();
+    let after = beam(&s, b2);
+    assert!((after.0.dist(after.1) - before.0.dist(before.1)).abs() < 1e-6, "same length");
+    assert!(after.0.x > before.0.x, "moved");
+}
+
+#[test]
+fn a_beam_drawn_by_a_face_keeps_it_on_the_line_when_its_section_changes() {
+    let mut s = metric();
+    let r = s.execute("beamadd", &json!({"points": [[0, 0], [6000, 0]], "section": "IPE 240", "justification": "left"})).unwrap();
+    let h = hd(&r["handles"][0]);
+    // Drawn to the right, by its left face: the beam lies below the line, its face on it.
+    let face = |s: &Session| {
+        let half = object(s, h).half_extent_mm().unwrap().1;
+        beam(s, h).0.y + half
+    };
+    assert!(beam(&s, h).0.y < 0.0, "below the line");
+    assert!(face(&s).abs() < 1e-6, "the left face on the line: {}", face(&s));
+    s.execute("structedit", &json!({"handle": h.hex(), "section": "IPE 400"})).unwrap();
+    assert!(face(&s).abs() < 1e-6, "still on the line with a wider section: {}", face(&s));
+    assert!(s.execute("beamadd", &json!({"points": [[0, 0], [1000, 0]], "justification": "up"})).is_err());
+}
+
+#[test]
+fn a_column_lands_by_the_corner_chosen() {
+    let mut s = metric();
+    let r = s.execute("columnadd", &json!({"at": [1000, 1000], "section": "HEA 200", "anchor": "bottomLeft"})).unwrap();
+    let h = hd(&r["handles"][0]);
+    let (hx, hy) = object(&s, h).half_extent_mm().unwrap();
+    assert!(at(&s, h).near(Vec2::new(1000.0 + hx, 1000.0 + hy), 1e-6), "its bottom left corner on the point: {:?}", at(&s, h));
+    assert!(s.execute("columnadd", &json!({"at": [0, 0], "anchor": "side"})).is_err());
+}
+
+#[test]
+fn beamadd_shows_the_beam_takes_tab_and_undo_takes_the_last_beam_away() {
+    let mut s = metric();
+    s.cmdline("beamadd").unwrap();
+    assert!(!s.preview(Vec2::new(0.0, 0.0)).is_empty(), "a length of beam on the cursor before the first point");
+    s.cmdline("0,0").unwrap();
+    let shown = s.preview(Vec2::new(4000.0, 0.0));
+    assert!(shown.iter().any(|e| matches!(e.kind, EntityKind::LwPolyline(_))), "the beam under way, as wide as its section");
+    assert!(s.cycle_alignment(), "Tab chooses the face that follows the line");
+    s.cmdline("4000,0").unwrap();
+    s.cmdline("4000,3000").unwrap();
+    assert_eq!(count(&s), 2);
+    s.cmdline("u").unwrap();
+    assert_eq!(count(&s), 1, "Undo takes the last beam away with its point");
+    s.cmdline("").unwrap();
+    assert_eq!(count(&s), 1);
+    // Tab with COLUMNADD goes round the points of the column that land on the cursor.
+    s.cmdline("columnadd").unwrap();
+    assert!(!s.preview(Vec2::new(0.0, 0.0)).is_empty());
+    assert!(s.cycle_alignment());
+    s.cmdline("").unwrap();
+}

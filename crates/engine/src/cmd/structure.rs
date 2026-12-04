@@ -23,6 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Column"])
             .params(
                 "{at ([x, y]) | points ([[x, y]…]: one column at each), section? (\"HEA 200\": IPN, IPE, HEA, HEB or UPN with its size), name? (the tag; default C1, C2…), \
+                 anchor? (center|bottomLeft|bottomRight|topRight|topLeft: the point of the column on the point given, before rotation; center by default), \
                  height? (mm), elevation? (m, the foot), rotation? (degrees), snap? (mm: land on the centre of a column, the end of a beam or the corner of two walls within this distance), \
                  labelHeight? (mm)} → {handles}",
             )
@@ -31,6 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Beam"])
             .params(
                 "{points (2 or more: one beam per segment), section? (\"IPE 240\"), name? (the tag; default B1, B2…), elevation? (m, the underside), snap? (mm, as COLUMNADD), \
+                 justification? (center|left|right: the line given is the beam's axis, its left face or its right face as it runs; a face stays on the line when the section changes), \
                  labelHeight? (mm)} → {handles, trimmed (beams cut at a column or a beam)}",
             )
             .interactive(|s| Ok(Box::new(BeamAddM::new(s)))),
@@ -59,12 +61,114 @@ pub struct StructLastUsed {
     pub column_elevation_mm: f64,
     /// A new beam's underside, mm.
     pub beam_elevation_mm: f64,
+    /// Which line a beam is drawn on: its axis or a face (Tab).
+    pub beam_justification: RunJust,
+    /// The point of a column on the point clicked (Tab): 0 its centre, 1 to 4 the corners of its footprint.
+    pub column_anchor: usize,
 }
 
 impl Default for StructLastUsed {
     fn default() -> Self {
-        StructLastUsed { section: "HEA 200".into(), column_height_mm: 3000.0, column_elevation_mm: 0.0, beam_elevation_mm: 3000.0 }
+        StructLastUsed {
+            section: "HEA 200".into(),
+            column_height_mm: 3000.0,
+            column_elevation_mm: 0.0,
+            beam_elevation_mm: 3000.0,
+            beam_justification: RunJust::Center,
+            column_anchor: 0,
+        }
     }
+}
+
+/// Which line an object drawn along points follows (Tab while it is drawn): its axis, its left face or its right face, as it runs (the
+/// object then lies to the right, or to the left, of the line).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RunJust {
+    #[default]
+    Center,
+    Left,
+    Right,
+}
+
+impl RunJust {
+    pub(super) fn next(self) -> RunJust {
+        match self {
+            RunJust::Center => RunJust::Left,
+            RunJust::Left => RunJust::Right,
+            RunJust::Right => RunJust::Center,
+        }
+    }
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            RunJust::Center => "Center",
+            RunJust::Left => "Left",
+            RunJust::Right => "Right",
+        }
+    }
+    pub(super) fn parse(t: &str) -> Option<RunJust> {
+        match t.trim().to_ascii_lowercase().as_str() {
+            "center" | "centre" | "middle" | "axis" => Some(RunJust::Center),
+            "left" => Some(RunJust::Left),
+            "right" => Some(RunJust::Right),
+            _ => None,
+        }
+    }
+    /// The face on the line: +1 the left one, -1 the right one, `None` the axis.
+    pub(super) fn edge(self) -> Option<f64> {
+        match self {
+            RunJust::Center => None,
+            RunJust::Left => Some(1.0),
+            RunJust::Right => Some(-1.0),
+        }
+    }
+    /// How far to the left of the line the axis lies, for an object `half` wide on each side.
+    pub(super) fn offset(self, half: f64) -> f64 {
+        -self.edge().unwrap_or(0.0) * half
+    }
+    /// `justification` in a call: `None` when it is not given.
+    pub(super) fn param(cmd: &str, p: &Value) -> Result<Option<RunJust>> {
+        match str_param(p, "justification") {
+            None => Ok(None),
+            Some(t) => RunJust::parse(t).map(Some).ok_or_else(|| bad(cmd, "`justification` must be center, left or right")),
+        }
+    }
+}
+
+/// The names of the points of a column's footprint that land on the point given (Tab): its centre, then its corners.
+const ANCHORS: [&str; 5] = ["Center", "Bottom left", "Bottom right", "Top right", "Top left"];
+
+fn anchor_param(cmd: &str, p: &Value) -> Result<usize> {
+    match str_param(p, "anchor").map(|t| t.trim().to_ascii_lowercase()) {
+        None => Ok(0),
+        Some(t) => ["center", "bottomleft", "bottomright", "topright", "topleft"]
+            .iter()
+            .position(|n| *n == t.replace([' ', '_', '-'], "").as_str() || (t == "centre" && *n == "center"))
+            .ok_or_else(|| bad(cmd, "`anchor` must be center, bottomLeft, bottomRight, topRight or topLeft")),
+    }
+}
+
+/// Where a column goes for its point `anchor` (see [`ANCHORS`]) to be on `at`, turned `rotation` radians.
+fn column_centre(s: &Session, section: &str, anchor: usize, at: Vec2, rotation: f64) -> Result<Vec2> {
+    if anchor == 0 {
+        return Ok(at);
+    }
+    let units = HvacUnits::of(s.doc()?);
+    let p = StructParams::column_of("", section_of(section)?, units);
+    let (hx, hy) = p.half_extent_mm().map_or((0.0, 0.0), |(x, y)| (units.to_units(x), units.to_units(y)));
+    let corner = match anchor {
+        1 => Vec2::new(-hx, -hy),
+        2 => Vec2::new(hx, -hy),
+        3 => Vec2::new(hx, hy),
+        _ => Vec2::new(-hx, hy),
+    };
+    Ok(at - corner.rotate(rotation))
+}
+
+/// Half the width of a beam of `section` in plan, drawing units.
+fn beam_half(s: &Session, section: &str) -> Result<f64> {
+    let units = HvacUnits::of(s.doc()?);
+    let p = StructParams::beam_of("", section_of(section)?, 1.0, units);
+    Ok(p.half_extent_mm().map_or(0.0, |(_, y)| units.to_units(y)))
 }
 
 fn other(m: impl Into<String>) -> EngineError {
@@ -153,6 +257,7 @@ fn add_beam(s: &mut Session, last: &StructLastUsed, a: Vec2, b: Vec2, name: Opti
     };
     let mut p = StructParams::beam_of(&tag, section_of(&last.section)?, a.dist(b), HvacUnits::of(s.doc()?));
     p.elevation_mm = last.beam_elevation_mm;
+    p.kept_edge = last.beam_justification.edge();
     p.validate().map_err(doc_err)?;
     let (space, common) = (s.space(), s.current_common());
     let h = s.doc_mut()?.add_beam(&space, common, p, a, b).map_err(doc_err)?;
@@ -189,11 +294,13 @@ fn run_columnadd(s: &mut Session, p: &Value) -> Result<Value> {
     last.column_height_mm = number(CMD, p, "height")?.unwrap_or(last.column_height_mm);
     last.column_elevation_mm = number(CMD, p, "elevation")?.map_or(last.column_elevation_mm, |m| m * 1000.0);
     let rotation = number(CMD, p, "rotation")?.unwrap_or(0.0).to_radians();
+    let anchor = anchor_param(CMD, p)?;
     let tol = snap_tolerance(s, number(CMD, p, "snap")?)?;
     let label = number(CMD, p, "labelHeight")?;
     let mut handles = Vec::new();
     for at in pts {
         let at = snapped(s, at, tol)?;
+        let at = column_centre(s, &last.section, anchor, at, rotation)?;
         let (h, _) = add_column(s, &last, at, rotation, str_param(p, "name").filter(|_| handles.is_empty()))?;
         if let Some(l) = label {
             set_label_height(s, h, l)?;
@@ -226,11 +333,15 @@ fn run_beamadd(s: &mut Session, p: &Value) -> Result<Value> {
     last.beam_elevation_mm = number(CMD, p, "elevation")?.map_or(last.beam_elevation_mm, |m| m * 1000.0);
     let tol = snap_tolerance(s, number(CMD, p, "snap")?)?;
     let label = number(CMD, p, "labelHeight")?;
+    last.beam_justification = RunJust::param(CMD, p)?.unwrap_or_default();
     let pts: Vec<Vec2> = pts.into_iter().map(|q| snapped(s, q, tol)).collect::<Result<_>>()?;
+    let off = last.beam_justification.offset(beam_half(s, &last.section)?);
+    let offs = vec![off; pts.len() - 1];
     let mut handles = Vec::new();
-    for w in pts.windows(2) {
-        if let [a, b] = w {
-            let (h, _) = add_beam(s, &last, *a, *b, str_param(p, "name").filter(|_| handles.is_empty()))?;
+    for k in 0..offs.len() {
+        {
+            let (a, b) = super::duct::shifted(&pts, &offs, k);
+            let (h, _) = add_beam(s, &last, a, b, str_param(p, "name").filter(|_| handles.is_empty()))?;
             if let Some(l) = label {
                 set_label_height(s, h, l)?;
             }
@@ -254,10 +365,18 @@ fn run_structedit(s: &mut Session, p: &Value) -> Result<Value> {
     let label = number(CMD, p, "labelHeight")?;
     let show = p.get("showLabel").and_then(Value::as_bool);
     let mut next: Vec<(Handle, StructParams)> = Vec::with_capacity(hs.len());
+    let mut shifts: Vec<(Handle, f64)> = Vec::new();
     for h in &hs {
         let mut o = s.doc()?.entity(*h).and_then(|e| struct_of(e)).ok_or_else(|| other("Select structural objects only."))?;
+        let before = o.half_extent_mm();
         if let Some(sec) = &section {
             o.section = sec.clone();
+        }
+        // A beam drawn by a face keeps that face where it was: its axis moves by what its half width gained.
+        if let (Some(edge), Some((_, old)), Some((_, new))) = (o.kept_edge, before, o.half_extent_mm())
+            && (new - old).abs() > 1e-9
+        {
+            shifts.push((*h, -edge * o.units.to_units(new - old)));
         }
         if let Some(n) = str_param(p, "name") {
             o.name = n.trim().to_string();
@@ -289,6 +408,16 @@ fn run_structedit(s: &mut Session, p: &Value) -> Result<Value> {
             })
             .map_err(doc_err)?;
         }
+    }
+    for (h, by) in shifts {
+        d.modify_entity(h, |e| {
+            if let cadcraft_doc::EntityKind::Insert(i) = &mut e.kind {
+                let left = Vec2::from_angle(i.rotation).perp() * by;
+                i.insert.x += left.x;
+                i.insert.y += left.y;
+            }
+        })
+        .map_err(doc_err)?;
     }
     cleanup(s)?;
     Ok(json!({ "changed": next.len() }))
@@ -365,11 +494,12 @@ impl ColumnAddM {
     }
     fn settings(&self, s: &mut Session) {
         s.echo(format!(
-            "Current settings: Section = {}, Height = {:.0} mm, Elevation = {:.2} m, Rotation = {:.0}",
+            "Current settings: Section = {}, Height = {:.0} mm, Elevation = {:.2} m, Rotation = {:.0}, Point = {}",
             self.last.section,
             self.last.column_height_mm,
             self.last.column_elevation_mm / 1000.0,
-            self.rotation_deg
+            self.rotation_deg,
+            ANCHORS[self.last.column_anchor.min(ANCHORS.len() - 1)]
         ));
     }
 }
@@ -443,6 +573,7 @@ impl Interactive for ColumnAddM {
             Input::Point(p) => {
                 let tol = snap_tolerance(s, None)?;
                 let at = snapped(s, p, tol)?;
+                let at = column_centre(s, &self.last.section, self.last.column_anchor, at, self.rotation_deg.to_radians())?;
                 match add_column(s, &self.last, at, self.rotation_deg.to_radians(), None) {
                     Ok((_, tag)) => {
                         s.last_used.structure = self.last.clone();
@@ -457,38 +588,34 @@ impl Interactive for ColumnAddM {
             _ => Ok(Step::Continue),
         }
     }
-    fn preview(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
-        let outline: Vec<(f64, f64)> = if let Some(x) = parse_section(&self.last.section) {
-            StructParams::section_outline_mm(x)
-        } else if let Some(c) = parse_concrete(&self.last.section) {
-            let (hx, hy) = (c.width_mm / 2.0, c.height_mm / 2.0);
-            vec![(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
-        } else {
+    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
+        if self.ask != Ask::Point {
+            return None;
+        }
+        self.last.column_anchor = (self.last.column_anchor + 1) % ANCHORS.len();
+        s.last_used.structure.column_anchor = self.last.column_anchor;
+        Some(format!("Point = {}", ANCHORS[self.last.column_anchor]))
+    }
+    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        // The column as it will stand, filled, with the point Tab chose on the cursor.
+        if self.ask != Ask::Point {
             return Vec::new();
-        };
-        let Ok(d) = s.doc() else { return Vec::new() };
-        let units = HvacUnits::of(d);
-        let (c0, s0) = (self.rotation_deg.to_radians().cos(), self.rotation_deg.to_radians().sin());
-        let vertices = outline
-            .into_iter()
-            .map(|(px, py)| {
-                let (u, v) = (units.to_units(px), units.to_units(py));
-                cadcraft_geom::PolyVertex { p: Vec2::new(c.x + u * c0 - v * s0, c.y + u * s0 + v * c0), bulge: 0.0, start_width: 0.0, end_width: 0.0 }
-            })
-            .collect();
-        vec![cadcraft_doc::EntityKind::LwPolyline(cadcraft_doc::LwPolyline {
-            vertices,
-            closed: true,
-            const_width: 0.0,
-            elevation: 0.0,
-            plinegen: false,
-        })]
+        }
+        let (Ok(d), Ok(section)) = (s.doc(), section_of(&self.last.section)) else { return Vec::new() };
+        let mut p = StructParams::column_of("C", section, HvacUnits::of(d));
+        p.show_label = false;
+        let rotation = self.rotation_deg.to_radians();
+        let Ok(at) = column_centre(s, &self.last.section, self.last.column_anchor, c, rotation) else { return Vec::new() };
+        p.preview_column(at, rotation)
     }
 }
 
 struct BeamAddM {
     last: StructLastUsed,
+    /// The points clicked, and for each beam laid the offset of its axis to the left of the line and the beam.
     pts: Vec<Vec2>,
+    offs: Vec<f64>,
+    handles: Vec<Handle>,
     ask: Ask,
 }
 
@@ -496,13 +623,38 @@ impl BeamAddM {
     fn new(s: &Session) -> Self {
         let mut last = s.last_used.structure.clone();
         // A beam is an IPE or an IPN, not the HEA the columns start with: a column's section is kept only when it was chosen.
-        if last == StructLastUsed::default() {
+        if last.section == StructLastUsed::default().section {
             last.section = "IPE 240".into();
         }
-        BeamAddM { last, pts: Vec::new(), ask: Ask::Point }
+        BeamAddM { last, pts: Vec::new(), offs: Vec::new(), handles: Vec::new(), ask: Ask::Point }
     }
     fn settings(&self, s: &mut Session) {
-        s.echo(format!("Current settings: Section = {}, Underside = {:.2} m", self.last.section, self.last.beam_elevation_mm / 1000.0));
+        s.echo(format!(
+            "Current settings: Section = {}, Underside = {:.2} m, Justification = {}",
+            self.last.section,
+            self.last.beam_elevation_mm / 1000.0,
+            self.last.beam_justification.name()
+        ));
+    }
+    /// How far to the left of the line clicked the axis of a beam laid now lies.
+    fn offset(&self, s: &Session) -> f64 {
+        beam_half(s, &self.last.section).map_or(0.0, |h| self.last.beam_justification.offset(h))
+    }
+    /// Lays beam `k` again on its axis (its corner with the next one, or its own end when there is none).
+    fn relay(&self, s: &mut Session, k: usize) -> Result<()> {
+        if let Some(h) = self.handles.get(k).copied() {
+            let (a, b) = super::duct::shifted(&self.pts, &self.offs, k);
+            s.doc_mut()?.set_beam_axis(h, a, b).map_err(doc_err)?;
+        }
+        Ok(())
+    }
+    /// The beam as it will be laid from the last point to `c`.
+    fn axis_to(&self, s: &Session, c: Vec2) -> Option<(Vec2, Vec2)> {
+        self.pts.last().filter(|l| !l.near(c, 1e-9))?;
+        let (mut pts, mut offs) = (self.pts.clone(), self.offs.clone());
+        pts.push(c);
+        offs.push(self.offset(s));
+        Some(super::duct::shifted(&pts, &offs, offs.len() - 1))
     }
 }
 
@@ -513,6 +665,14 @@ impl Interactive for BeamAddM {
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         self.settings(s);
         Ok(Step::Continue)
+    }
+    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
+        if self.ask != Ask::Point {
+            return None;
+        }
+        self.last.beam_justification = self.last.beam_justification.next();
+        s.last_used.structure.beam_justification = self.last.beam_justification;
+        Some(format!("Justification = {}", self.last.beam_justification.name()))
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
@@ -555,7 +715,16 @@ impl Interactive for BeamAddM {
                     "Section" => self.ask = Ask::Section,
                     "Elevation" => self.ask = Ask::Elevation,
                     "Undo" => {
+                        // The last beam goes with its point, and the one before it gets its own end back.
                         self.pts.pop();
+                        if let Some(h) = self.handles.pop() {
+                            s.doc_mut()?.remove_entity(h);
+                            self.offs.pop();
+                            if let Some(k) = self.handles.len().checked_sub(1) {
+                                self.relay(s, k)?;
+                            }
+                            cleanup(s)?;
+                        }
                     }
                     _ => {}
                 }
@@ -565,19 +734,33 @@ impl Interactive for BeamAddM {
                 let tol = snap_tolerance(s, None)?;
                 let p = snapped(s, p, tol)?;
                 if let Some(prev) = self.pts.last().copied() {
-                    match add_beam(s, &self.last, prev, p, None) {
-                        Ok((_, tag)) => {
+                    if prev.near(p, 1e-9) {
+                        return Ok(Step::Continue);
+                    }
+                    self.pts.push(p);
+                    self.offs.push(self.offset(s));
+                    let k = self.offs.len() - 1;
+                    let (a, b) = super::duct::shifted(&self.pts, &self.offs, k);
+                    match add_beam(s, &self.last, a, b, None) {
+                        Ok((h, tag)) => {
+                            self.handles.push(h);
+                            // The beam before meets this one at the corner of their faces.
+                            if k > 0 {
+                                self.relay(s, k - 1)?;
+                            }
                             s.last_used.structure = self.last.clone();
                             cleanup(s)?;
                             s.echo(format!("Beam {tag} {}", self.last.section));
                         }
                         Err(e) => {
+                            self.pts.pop();
+                            self.offs.pop();
                             s.echo(e.to_string());
-                            return Ok(Step::Continue);
                         }
                     }
+                } else {
+                    self.pts.push(p);
                 }
-                self.pts.push(p);
                 Ok(Step::Continue)
             }
             Input::Enter | Input::Cancel => Ok(Step::Done),
@@ -589,5 +772,25 @@ impl Interactive for BeamAddM {
             Some(p) => vec![cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: p.to3(0.0), b: c.to3(0.0) })],
             None => Vec::new(),
         }
+    }
+    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        // The beam under way, as wide as its section, on the line Tab chose; before the first point, a length of it on the cursor.
+        if self.ask != Ask::Point {
+            return Vec::new();
+        }
+        let Ok(d) = s.doc() else { return Vec::new() };
+        let units = HvacUnits::of(d);
+        let Ok(section) = section_of(&self.last.section) else { return Vec::new() };
+        let mut p = StructParams::beam_of("B", section, 1.0, units);
+        p.show_label = false;
+        let (a, b) = match self.axis_to(s, c) {
+            Some(ab) => ab,
+            None if self.pts.is_empty() => {
+                let at = c + Vec2::new(0.0, self.offset(s));
+                (at, at + Vec2::new(units.to_units(1000.0), 0.0))
+            }
+            None => return Vec::new(),
+        };
+        p.preview_beam(a, b)
     }
 }
