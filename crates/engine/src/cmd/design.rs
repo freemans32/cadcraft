@@ -616,6 +616,17 @@ impl Interactive for StairAddM {
             _ => Ok(Step::Continue),
         }
     }
+    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        // The flight with its treads: on the cursor going right before the first riser, then from it towards the cursor.
+        let (at, angle) = match (self.ask, self.start) {
+            (StairAsk::Start, _) => (c, 0.0),
+            (StairAsk::Direction, Some(start)) if !start.near(c, 1e-9) => (start, (c - start).angle()),
+            _ => return Vec::new(),
+        };
+        let Ok(mut st) = stair_from(s, &self.last, "E") else { return Vec::new() };
+        st.show_label = false;
+        st.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, angle)).unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

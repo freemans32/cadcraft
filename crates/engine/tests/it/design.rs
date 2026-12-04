@@ -313,3 +313,14 @@ fn trunking_and_curtain_walls_follow_the_side_tab_chose_and_their_corners_stay_j
     assert!(g[1].y > 10000.0 && g[2].y > 10000.0, "{g:?}");
     assert!(s.execute("curtainadd", &json!({"points": [[0, 0], [1000, 0]], "justification": "outside"})).is_err());
 }
+
+#[test]
+fn stairadd_shows_the_flight_with_its_treads_while_it_is_placed() {
+    let mut s = metric();
+    s.cmdline("stairadd").unwrap();
+    let before = s.preview(Vec2::new(0.0, 0.0));
+    assert!(before.len() > 2, "the flight and its treads on the cursor: {}", before.len());
+    s.cmdline("0,0").unwrap();
+    assert!(s.preview(Vec2::new(0.0, 3000.0)).len() > 2, "then towards the way up");
+    s.cmdline("").unwrap();
+}
