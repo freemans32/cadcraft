@@ -64,6 +64,8 @@ pub struct DesignLastUsed {
     pub roof_kind: cadcraft_doc::RoofKind,
     /// How far the last roof stood out beyond its walls, mm.
     pub roof_overhang_mm: f64,
+    /// Which line a curtain wall's points are (Tab): the middle of its frame or a face.
+    pub curtain_justification: super::structure::RunJust,
 }
 
 impl Default for DesignLastUsed {
@@ -80,6 +82,7 @@ impl Default for DesignLastUsed {
             roof_pitch_deg: 30.0,
             roof_kind: cadcraft_doc::RoofKind::Gable,
             roof_overhang_mm: 0.0,
+            curtain_justification: super::structure::RunJust::Center,
         }
     }
 }

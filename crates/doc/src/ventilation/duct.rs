@@ -1986,7 +1986,7 @@ impl crate::Drawing {
         if let Some((p, a, b)) = self.trunking_ends(e.handle) {
             return if p.rise_mm.is_some() { vec![a] } else { vec![a, a.mid(b), b] };
         }
-        if let Some(g) = self.space_grips(e) {
+        if let Some(g) = self.outline_grips(e) {
             return g;
         }
         if let Some(g) = self.wall_grips(e) {

@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (2 or more: one run per segment; or 1 with `rise`), usage?: clim|electric (default clim), size? (\"80x60\", width × height mm) | width? and height? (mm; default 80×60 for clim, 60×40 electric), \
                  level? (m: how high it is laid, written on it), rise? (m, above 0 up, below 0 down: a vertical length at the last point, its width along the last segment, or along `angle`, degrees), \
-                 angle?, labelHeight? (mm)} → {handles}",
+                 angle?, labelHeight? (mm), justification? (center|left|right: the points are the axis, the left side or the right side of the run as it goes)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(TrunkingAddM::new(s)))),
         CommandSpec::new("trunkingedit", "Edit Trunking", run_trunkingedit).params(
@@ -36,12 +36,21 @@ pub struct TrunkingLastUsed {
     pub usage: TrunkingUsage,
     /// The size typed, (width, height) mm; `None`: the usage's usual one.
     pub size: Option<(f64, f64)>,
+    /// Which line the points are (Tab): the axis or a side.
+    pub justification: RunJust,
 }
 
 impl TrunkingLastUsed {
     fn size(&self) -> (f64, f64) {
         self.size.unwrap_or_else(|| self.usage.default_size())
     }
+}
+
+use super::structure::RunJust;
+
+/// How far to the left of the points clicked the axis of a run `width_mm` wide lies.
+fn offset(just: RunJust, p: &TrunkingParams) -> f64 {
+    just.offset(p.width_mm / 2.0 / p.units.mm_per_unit)
 }
 
 fn other(m: impl Into<String>) -> EngineError {
@@ -129,11 +138,12 @@ fn run_trunkingadd(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(h) = number(CMD, p, "labelHeight")? {
         tp.label_height_mm = h;
     }
+    let just = RunJust::param(CMD, p)?.unwrap_or_default();
+    let offs = vec![offset(just, &tp); pts.len().saturating_sub(1)];
     let mut handles = Vec::new();
-    for w in pts.windows(2) {
-        if let [a, b] = w {
-            handles.push(add_run(s, &tp, *a, *b)?.hex());
-        }
+    for k in 0..offs.len() {
+        let (a, b) = super::duct::shifted(&pts, &offs, k);
+        handles.push(add_run(s, &tp, a, b)?.hex());
     }
     if let (Some(r), Some(at)) = (rise, pts.last().copied()) {
         let angle = match number(CMD, p, "angle")? {
@@ -246,12 +256,15 @@ struct TrunkingAddM {
     last: TrunkingLastUsed,
     pts: Vec<Vec2>,
     handles: Vec<Handle>,
+    /// The runs laid between the points, and the offset of each one's axis to the left of the points.
+    runs: Vec<Handle>,
+    offs: Vec<f64>,
     ask: Ask,
 }
 
 impl TrunkingAddM {
     fn new(s: &Session) -> Self {
-        TrunkingAddM { last: s.last_used.trunking.clone(), pts: Vec::new(), handles: Vec::new(), ask: Ask::Point }
+        TrunkingAddM { last: s.last_used.trunking.clone(), pts: Vec::new(), handles: Vec::new(), runs: Vec::new(), offs: Vec::new(), ask: Ask::Point }
     }
 
     fn size_text(&self) -> String {
@@ -260,7 +273,12 @@ impl TrunkingAddM {
     }
 
     fn settings(&self, s: &mut Session) {
-        s.echo(format!("Current settings: Usage = {}, Size = {}", self.last.usage.name(), self.size_text()));
+        s.echo(format!(
+            "Current settings: Usage = {}, Size = {}, Justification = {}",
+            self.last.usage.name(),
+            self.size_text(),
+            self.last.justification.name()
+        ));
     }
 
     fn params(&self, s: &Session) -> Result<TrunkingParams> {
@@ -272,20 +290,37 @@ impl TrunkingAddM {
             if last.near(p, 1e-9) {
                 return Ok(Step::Continue);
             }
-            match self.params(s).and_then(|tp| add_run(s, &tp, last, p)) {
+            let tp = self.params(s)?;
+            let (mut pts, mut offs) = (self.pts.clone(), self.offs.clone());
+            pts.push(p);
+            offs.push(offset(self.last.justification, &tp));
+            let (a, b) = super::duct::shifted(&pts, &offs, offs.len() - 1);
+            match add_run(s, &tp, a, b) {
                 Ok(h) => {
                     self.handles.push(h);
+                    self.runs.push(h);
+                    (self.pts, self.offs) = (pts, offs);
+                    // The run before meets this one at the corner of their sides.
+                    self.relay(s, self.runs.len().saturating_sub(2))?;
                     s.last_used.trunking = self.last.clone();
                 }
-                Err(e) => {
-                    s.echo(e.to_string());
-                    return Ok(Step::Continue);
-                }
+                Err(e) => s.echo(e.to_string()),
             }
+            s.last_point = p;
+            return Ok(Step::Continue);
         }
         self.pts.push(p);
         s.last_point = p;
         Ok(Step::Continue)
+    }
+
+    /// Puts the end of run `k` back on the corner of its line with the next one (its own end when it is the last).
+    fn relay(&self, s: &mut Session, k: usize) -> Result<()> {
+        if let Some(h) = self.runs.get(k).copied() {
+            let (_, b) = super::duct::shifted(&self.pts, &self.offs, k);
+            s.doc_mut()?.stretch_trunking_grip(h, 2, b).map_err(doc_err)?;
+        }
+        Ok(())
     }
 
     /// The vertical length at the last point, its width along the last segment.
@@ -366,10 +401,15 @@ impl Interactive for TrunkingAddM {
                     "Vertical" if !self.pts.is_empty() => self.ask = Ask::Rise,
                     "Undo" => {
                         if let Some(h) = self.handles.pop() {
-                            let was_run = s.doc()?.trunking_ends(h).is_some_and(|(tp, ..)| tp.rise_mm.is_none());
+                            let was_run = self.runs.last() == Some(&h);
                             s.doc_mut()?.remove_entity(h);
                             if was_run {
                                 self.pts.pop();
+                                self.runs.pop();
+                                self.offs.pop();
+                                if let Some(k) = self.runs.len().checked_sub(1) {
+                                    self.relay(s, k)?;
+                                }
                             }
                         } else {
                             self.pts.pop();
@@ -387,13 +427,25 @@ impl Interactive for TrunkingAddM {
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<EntityKind> {
         self.pts.last().map(|l| vec![EntityKind::Line(cadcraft_doc::Line { a: l.to3(0.0), b: c.to3(0.0) })]).unwrap_or_default()
     }
+    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
+        if self.ask != Ask::Point {
+            return None;
+        }
+        self.last.justification = self.last.justification.next();
+        s.last_used.trunking.justification = self.last.justification;
+        Some(format!("Justification = {}", self.last.justification.name()))
+    }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
-        // The run under way, as wide as it will be.
+        // The run under way, as wide as it will be, on the side Tab chose.
         let (Ask::Point, Some(last), Ok(p)) = (self.ask, self.pts.last().copied(), self.params(s)) else { return Vec::new() };
         if last.near(c, 1e-9) {
             return Vec::new();
         }
-        let p = TrunkingParams { length: last.dist(c), ..p };
-        p.generate(false).map(|pieces| cadcraft_doc::preview_entities(pieces, last, (c - last).angle())).unwrap_or_default()
+        let (mut pts, mut offs) = (self.pts.clone(), self.offs.clone());
+        pts.push(c);
+        offs.push(offset(self.last.justification, &p));
+        let (a, b) = super::duct::shifted(&pts, &offs, offs.len() - 1);
+        let p = TrunkingParams { length: a.dist(b), ..p };
+        p.generate(false).map(|pieces| cadcraft_doc::preview_entities(pieces, a, (b - a).angle())).unwrap_or_default()
     }
 }

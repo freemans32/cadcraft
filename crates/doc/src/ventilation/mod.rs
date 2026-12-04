@@ -31,6 +31,7 @@ mod labels;
 mod library;
 mod network;
 mod network_legend;
+mod outline_grips;
 mod part;
 mod part_library;
 mod pipe;
@@ -80,6 +81,7 @@ pub use label_grip::ventilation_labelled;
 pub use library::standard_air_terminal_models;
 pub use network::{DEFAULT_MARGIN_MM, DuctNetwork, FLEX_ROUGHNESS_MM, MAX_DUCTS};
 pub use network_legend::*;
+pub use outline_grips::outlined;
 pub use part::*;
 pub use part_library::{
     MAX_USER_PART_MODELS, PartEntry, PartModel, PartTemplate, branch_box_outlet_counts, branch_box_with_outlets, short_part_name,

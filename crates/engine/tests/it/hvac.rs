@@ -260,7 +260,7 @@ fn the_label_of_a_space_moves_by_its_grip_alone_and_stays_where_it_was_put() {
     let (room, hd) = (r["handle"].clone(), h(&r));
     let grips = |s: &Session| s.grips_of(hd).unwrap();
     let outline = |s: &Session| s.doc().unwrap().space_outline(hd).unwrap().1;
-    assert_eq!(grips(&s).len(), 2, "the space's point and the middle of its label");
+    assert_eq!(grips(&s).len(), 6, "the space's point, the middle of its label, then its four corners");
     assert!(grips(&s)[1].dist(cadcraft_geom::Vec2::new(3000.0, 2000.0)) < 1e-6, "the label in the middle at first");
     // Its grip dragged: the label moves, the outline does not.
     let before = outline(&s);

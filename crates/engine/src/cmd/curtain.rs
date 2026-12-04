@@ -12,19 +12,34 @@ use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 const MAX_OBJECTS: usize = 10_000;
 const MAX_POINTS: usize = cadcraft_doc::MAX_DESIGN_VERTICES;
 
+use super::structure::RunJust;
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("curtainadd", "Curtain Wall", run_curtainadd)
             .menu(&["Draw", "Architecture", "Curtain Wall"])
             .params(
                 "{points (2 or more), height? (mm, default 3000), panel? (mm: the mullions, default 1500), transom? (mm: the transoms, default 1200), depth? (mm: the frame, default 100), \
-                 elevation? (m: the foot), name?, labelHeight? (mm)} → {handle, panels, mullions, transoms, area (m²), length (m)}",
+                 elevation? (m: the foot), name?, labelHeight? (mm), justification? (center|left|right: the points are the middle of the frame, its left face or its right face as it runs)} → {handle, panels, mullions, transoms, area (m²), length (m)}",
             )
             .interactive(|s| Ok(Box::new(CurtainAddM::new(s)))),
         CommandSpec::new("curtainedit", "Edit Curtain Wall", run_curtainedit).params(
             "{handle | handles: curtain walls, name?, height?, panel?, transom?, depth?, elevation? (m), showLabel?} → {changed}",
         ),
     ]
+}
+
+/// The path of a curtain wall `depth_mm` deep whose points clicked are the line `just` says: its middle, its corners at the corners of
+/// the shifted segments.
+fn justified(s: &Session, pts: &[Vec2], just: RunJust, depth_mm: f64) -> Result<Vec<Vec2>> {
+    let off = just.offset(HvacUnits::of(s.doc()?).to_units(depth_mm) / 2.0);
+    if off == 0.0 || pts.len() < 2 {
+        return Ok(pts.to_vec());
+    }
+    let offs = vec![off; pts.len() - 1];
+    let mut out = vec![super::duct::shifted(pts, &offs, 0).0];
+    out.extend((0..offs.len()).map(|k| super::duct::shifted(pts, &offs, k).1));
+    Ok(out)
 }
 
 fn add_curtain(s: &mut Session, p: CurtainParams) -> Result<(Handle, cadcraft_doc::CurtainCount, f64)> {
@@ -54,6 +69,8 @@ fn run_curtainadd(s: &mut Session, p: &Value) -> Result<Value> {
     c.depth_mm = number(CMD, p, "depth")?.unwrap_or(c.depth_mm);
     c.elevation_mm = number(CMD, p, "elevation")?.map_or(0.0, |m| m * 1000.0);
     c.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(c.label_height_mm);
+    let just = RunJust::param(CMD, p)?.unwrap_or_default();
+    c.path = justified(s, &c.path, just, c.depth_mm)?;
     let (h, n, length) = add_curtain(s, c)?;
     Ok(json!({ "handle": h.hex(), "panels": n.panels, "mullions": n.mullions, "transoms": n.transoms, "area": n.area_m2, "length": length }))
 }
@@ -109,6 +126,7 @@ impl CurtainAddM {
         let name = next_name(s, "MR", |e| curtain_of(e).is_some())?;
         let mut c = CurtainParams::new(&name, self.pts.clone(), HvacUnits::of(s.doc()?));
         c.height_mm = self.last.curtain_height_mm;
+        c.path = justified(s, &c.path, self.last.curtain_justification, c.depth_mm)?;
         match add_curtain(s, c) {
             Ok((_, n, length)) => {
                 s.last_used.design = self.last.clone();
@@ -168,6 +186,30 @@ impl Interactive for CurtainAddM {
             Input::Enter | Input::Cancel => Ok(Step::Cancel),
             _ => Ok(Step::Continue),
         }
+    }
+    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
+        if self.asking_height {
+            return None;
+        }
+        self.last.curtain_justification = self.last.curtain_justification.next();
+        s.last_used.design.curtain_justification = self.last.curtain_justification;
+        Some(format!("Justification = {}", self.last.curtain_justification.name()))
+    }
+    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        // The façade as it will be drawn, its frame on the side Tab chose.
+        let mut pts = self.pts.clone();
+        if self.asking_height || pts.is_empty() || pts.last().is_some_and(|l| l.near(c, 1e-9)) {
+            return Vec::new();
+        }
+        pts.push(c);
+        let Ok(d) = s.doc() else { return Vec::new() };
+        let mut p = CurtainParams::new("MR", pts, HvacUnits::of(d));
+        p.height_mm = self.last.curtain_height_mm;
+        p.show_label = false;
+        let Ok(path) = justified(s, &p.path, self.last.curtain_justification, p.depth_mm) else { return Vec::new() };
+        let at = path[0];
+        p.path = path.iter().map(|v| *v - at).collect();
+        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, 0.0)).unwrap_or_default()
     }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
         let mut pts = self.pts.clone();

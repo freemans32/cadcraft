@@ -249,3 +249,67 @@ fn a_roof_stands_out_beyond_its_walls_by_its_overhang_given_edited_or_asked_at_t
     let last = s.doc().unwrap().model.iter().filter_map(|e| roof_of(e)).find(|r| r.overhang_mm == 400.0);
     assert!(last.is_some(), "a roof with the overhang typed");
 }
+
+/// The handle a drawing command returned: `handle`, or the first of `handles`.
+fn made(r: &Value) -> Handle {
+    hd(if r["handle"].is_string() { &r["handle"] } else { &r["handles"][0] })
+}
+
+#[test]
+fn objects_drawn_by_an_outline_or_a_path_are_reshaped_by_their_vertex_grips_and_moved_by_their_middle() {
+    let mut s = metric();
+    let square = json!([[0, 0], [4000, 0], [4000, 4000], [0, 4000]]);
+    let slab = made(&s.execute("slabadd", &json!({"points": square})).unwrap());
+    let g = s.grips_of(slab).unwrap();
+    // The middle first, then each corner.
+    assert!(g[0].near(Vec2::new(2000.0, 2000.0), 1e-6), "{g:?}");
+    assert!(g[3].near(Vec2::new(4000.0, 4000.0), 1e-6), "{g:?}");
+    s.execute("grip.stretch", &json!({"handle": slab.hex(), "index": 3, "to": [6000, 5000]})).unwrap();
+    let g = s.grips_of(slab).unwrap();
+    assert!(g[3].near(Vec2::new(6000.0, 5000.0), 1e-6), "the corner went where it was dragged: {g:?}");
+    assert!(g[1].near(Vec2::new(0.0, 0.0), 1e-6), "the other corners stay: {g:?}");
+    // The middle moves it whole.
+    let before = s.grips_of(slab).unwrap();
+    s.execute("grip.stretch", &json!({"handle": slab.hex(), "index": 0, "to": [before[0].x + 1000.0, before[0].y]})).unwrap();
+    let after = s.grips_of(slab).unwrap();
+    assert!(after[1].near(before[1] + Vec2::new(1000.0, 0.0), 1e-6), "{after:?}");
+    // A curtain wall's first point moves and the rest of its path stays where it was.
+    let wall = made(&s.execute("curtainadd", &json!({"points": [[0, 10000], [5000, 10000], [5000, 14000]]})).unwrap());
+    s.execute("grip.stretch", &json!({"handle": wall.hex(), "index": 1, "to": [-1000, 9000]})).unwrap();
+    let g = s.grips_of(wall).unwrap();
+    assert!(g[1].near(Vec2::new(-1000.0, 9000.0), 1e-6), "{g:?}");
+    assert!(g[2].near(Vec2::new(5000.0, 10000.0), 1e-6) && g[3].near(Vec2::new(5000.0, 14000.0), 1e-6), "{g:?}");
+    // A shape that is no shape leaves the slab as it was.
+    let before = s.grips_of(slab).unwrap();
+    let _ = s.execute("grip.stretch", &json!({"handle": slab.hex(), "index": 2, "to": [before[1].x, before[1].y]}));
+    let _ = s.execute("grip.stretch", &json!({"handle": slab.hex(), "index": 3, "to": [before[1].x, before[1].y]}));
+    assert!(s.grips_of(slab).unwrap().len() == before.len());
+}
+
+#[test]
+fn trunking_and_curtain_walls_follow_the_side_tab_chose_and_their_corners_stay_joined() {
+    let mut s = metric();
+    // Drawn to the right by its left side, the 80 mm run lies below the line; the two runs meet at the corner of their sides.
+    let r = s.execute("trunkingadd", &json!({"points": [[0, 0], [3000, 0], [3000, 3000]], "size": "80x60", "justification": "left"})).unwrap();
+    let ends = |s: &Session, k: usize| {
+        let (_, a, b) = s.doc().unwrap().trunking_ends(hd(&r["handles"][k])).unwrap();
+        (a, b)
+    };
+    let (a0, b0) = ends(&s, 0);
+    let (a1, _) = ends(&s, 1);
+    assert!(a0.y < 0.0 && (a0.y + 40.0).abs() < 1e-6, "{a0:?}");
+    assert!(b0.near(a1, 1e-6), "the runs meet: {b0:?} {a1:?}");
+    // The same with the command line and Tab.
+    s.cmdline("trunkingadd").unwrap();
+    s.cmdline("0,5000").unwrap();
+    assert!(s.cycle_alignment());
+    assert!(!s.preview(Vec2::new(3000.0, 5000.0)).is_empty());
+    s.cmdline("3000,5000").unwrap();
+    s.cmdline("u").unwrap();
+    s.cmdline("").unwrap();
+    // A curtain wall drawn by its right face stands to the left of its points.
+    let wall = made(&s.execute("curtainadd", &json!({"points": [[0, 10000], [5000, 10000]], "justification": "right"})).unwrap());
+    let g = s.grips_of(wall).unwrap();
+    assert!(g[1].y > 10000.0 && g[2].y > 10000.0, "{g:?}");
+    assert!(s.execute("curtainadd", &json!({"points": [[0, 0], [1000, 0]], "justification": "outside"})).is_err());
+}
