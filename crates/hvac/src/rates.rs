@@ -1,6 +1,8 @@
 //! Minimum flow rates of rooms in workplaces, from the French labour code: fresh air per
 //! occupant in rooms where people are the only pollution (article R4222-6, mechanical
-//! ventilation), and air per room in sanitary rooms (article R4212-6).
+//! ventilation), and air per room in sanitary rooms (article R4212-6). In dwellings, the air
+//! extracted from the service rooms at peak, from the order of 24 March 1982 on the ventilation of
+//! dwellings (article 3), by the number of main rooms of the dwelling.
 
 use serde::{Deserialize, Serialize};
 
@@ -31,9 +33,24 @@ pub enum RoomUse {
     GroupedSanitary { fixtures: u32 },
     /// Grouped washbasins: 10 + 5 m³/h per washbasin.
     GroupedWashbasins { fixtures: u32 },
+    /// In a dwelling, a kitchen: 75 to 135 m³/h by the dwelling's main rooms.
+    Kitchen,
+    /// In a dwelling, a bathroom or shower room, with a toilet or not: 15 m³/h, 30 from 3 main rooms.
+    Bathroom,
+    /// In a dwelling, another wet room (a laundry…): 15 m³/h.
+    OtherWetRoom,
+    /// In a dwelling, a toilet: 15 m³/h, 30 when it is the only one of a dwelling of 4 main rooms or more.
+    Wc,
+    /// In a dwelling, a main room (living room, bedroom): the air comes in there, none is extracted.
+    MainRoom,
 }
 
 impl RoomUse {
+    /// Whether the room is in a dwelling (its flow by the order of 1982) rather than a workplace (by the labour code).
+    pub fn is_dwelling(self) -> bool {
+        matches!(self, RoomUse::Kitchen | RoomUse::Bathroom | RoomUse::OtherWetRoom | RoomUse::Wc | RoomUse::MainRoom)
+    }
+
     /// Fresh air per occupant, m³/h, for a room whose rate depends on its occupants.
     pub fn per_occupant(self) -> Option<f64> {
         match self {
@@ -63,5 +80,32 @@ pub fn fresh_air_rate(room: RoomUse, occupants: u32, collective: bool) -> Result
         RoomUse::GroupedSanitary { fixtures } => 30.0 + 15.0 * count(fixtures, "fixtures")?,
         RoomUse::GroupedWashbasins { fixtures } => 10.0 + 5.0 * count(fixtures, "washbasins")?,
         _ => 0.0,
+    })
+}
+
+/// The air extracted at peak from a room of a dwelling, m³/h (order of 24 March 1982, article 3): `main_rooms` counts the dwelling's
+/// main rooms (5 and more give the same), `multiple_wc` says it has two toilets or more (one in a wet room counts). `None` for a
+/// room of a workplace (see [`fresh_air_rate`]).
+pub fn dwelling_extract_rate(room: RoomUse, main_rooms: u32, multiple_wc: bool) -> Option<f64> {
+    let n = main_rooms.clamp(1, 5);
+    Some(match room {
+        RoomUse::Kitchen => [75.0, 90.0, 105.0, 120.0, 135.0].get((n - 1) as usize).copied().unwrap_or(135.0),
+        RoomUse::Bathroom => {
+            if n >= 3 {
+                30.0
+            } else {
+                15.0
+            }
+        }
+        RoomUse::OtherWetRoom => 15.0,
+        RoomUse::Wc => {
+            if n >= 4 && !multiple_wc {
+                30.0
+            } else {
+                15.0
+            }
+        }
+        RoomUse::MainRoom => 0.0,
+        _ => return None,
     })
 }

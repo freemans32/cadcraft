@@ -2,7 +2,7 @@
 //! the fresh air it needs follows (or a flow the user sets).
 
 use cadcraft_geom::{PolyVertex, Vec2, point_in_polygon, polygon_centroid, shoelace};
-use cadcraft_hvac::{RoomUse, fresh_air_rate};
+use cadcraft_hvac::{RoomUse, dwelling_extract_rate, fresh_air_rate};
 use serde::{Deserialize, Serialize};
 
 use super::{HvacPiece, HvacUnits, check_label_height, check_name, invalid, label, v3, xdata};
@@ -57,7 +57,42 @@ pub struct SpaceParams {
     pub label_at: Option<Vec2>,
     #[serde(default)]
     pub units: HvacUnits,
+    /// What a room of a dwelling needs, what its label shows and the area given to it.
+    #[serde(flatten)]
+    pub options: SpaceOptions,
 }
+
+/// The settings of a space past its use: the dwelling it is in (for the flows of a dwelling's rooms), whether its label shows its flow,
+/// and an area given by hand.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceOptions {
+    /// The main rooms (living room, bedrooms) of the dwelling the room is in.
+    #[serde(default = "three")]
+    pub main_rooms: u32,
+    /// Whether the dwelling has two toilets or more.
+    #[serde(default)]
+    pub multiple_wc: bool,
+    /// Whether the label shows the flow.
+    #[serde(default = "yes")]
+    pub show_flow: bool,
+    /// The area given by hand, m² (the habitable area, say); `None`: that of the outline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area_m2: Option<f64>,
+}
+
+fn three() -> u32 {
+    3
+}
+
+impl Default for SpaceOptions {
+    fn default() -> Self {
+        SpaceOptions { main_rooms: 3, multiple_wc: false, show_flow: true, area_m2: None }
+    }
+}
+
+/// Most main rooms a dwelling is given.
+pub const MAX_MAIN_ROOMS: u32 = 50;
 
 impl SpaceParams {
     /// Checks parameters from a file, a command or a script.
@@ -67,6 +102,12 @@ impl SpaceParams {
         self.units.validate()?;
         if self.void_height_mm.is_some_and(|h| !(h.is_finite() && (20.0..=super::MAX_VOID_MM).contains(&h))) {
             return Err(invalid(format!("The height available is 20 to {} mm.", super::MAX_VOID_MM)));
+        }
+        if !(1..=MAX_MAIN_ROOMS).contains(&self.options.main_rooms) {
+            return Err(invalid(format!("A dwelling has 1 to {MAX_MAIN_ROOMS} main rooms.")));
+        }
+        if self.options.area_m2.is_some_and(|a| !(a.is_finite() && a > 0.0 && a <= 1.0e7)) {
+            return Err(invalid("A space's area is more than 0 m² and a usable number."));
         }
         if self.occupants > MAX_OCCUPANTS {
             return Err(invalid(format!("A space has at most {MAX_OCCUPANTS} occupants.")));
@@ -88,14 +129,22 @@ impl SpaceParams {
         Ok(())
     }
 
-    /// The floor area, m².
+    /// The floor area, m²: the one given by hand, else the outline's.
     pub fn area_m2(&self) -> f64 {
+        self.options.area_m2.unwrap_or_else(|| self.drawn_area_m2())
+    }
+
+    /// The area of the outline, m².
+    pub fn drawn_area_m2(&self) -> f64 {
         self.units.area_m2(shoelace(&self.outline).abs())
     }
 
-    /// The fresh air the space needs, m³/h: the flow the user set, else the labour code's.
+    /// The air the space needs, m³/h: the flow the user set, else the labour code's (a workplace) or the order of 1982's (a dwelling).
     pub fn flow(&self) -> Result<f64> {
-        match self.flow_m3h {
+        if let Some(f) = self.flow_m3h {
+            return Ok(f);
+        }
+        match dwelling_extract_rate(self.room, self.options.main_rooms, self.options.multiple_wc) {
             Some(f) => Ok(f),
             None => fresh_air_rate(self.room, self.occupants, self.collective).map_err(|e| invalid(e.to_string())),
         }
@@ -137,7 +186,10 @@ impl SpaceParams {
         let h = self.units.to_units(self.label_height_mm);
         let at = self.label_at.unwrap_or_else(|| self.label_point());
         let step = Vec2::new(0.0, 1.6 * h);
-        let lines = [self.name.clone(), format!("{:.1} m²", self.area_m2()), format!("{flow:.0} m³/h")];
+        let mut lines = vec![self.name.clone(), format!("{:.1} m²", self.area_m2())];
+        if self.options.show_flow {
+            lines.push(format!("{flow:.0} m³/h"));
+        }
         let mut pieces = vec![HvacPiece { layer: SPACE_LAYER, kind: EntityKind::LwPolyline(outline) }];
         for (k, text) in lines.into_iter().enumerate() {
             let at = at + step * (1.0 - k as f64);

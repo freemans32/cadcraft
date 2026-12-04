@@ -65,7 +65,7 @@ fn spaceadd_refuses_what_it_cannot_draw() {
     assert!(bad(&mut s, json!({})));
     assert!(bad(&mut s, json!({"points": [[0, 0], [1, 0]]})));
     assert!(bad(&mut s, json!({"points": [[0, 0], [1, 0], [2, 0]]})), "no area");
-    assert!(bad(&mut s, json!({"points": ROOM, "use": "kitchen"})));
+    assert!(bad(&mut s, json!({"points": ROOM, "use": "castle"})));
     assert!(bad(&mut s, json!({"points": ROOM, "occupants": -1})));
     assert!(bad(&mut s, json!({"points": ROOM, "flow": 0})));
     let open = s.execute("pline", &json!({"points": ROOM})).unwrap();
@@ -186,7 +186,7 @@ fn spaceedit_turns_an_office_into_a_1200_m3h_gym() {
     // Fixtures alone change a grouped sanitary room's count.
     let wc = s.execute("spaceadd", &json!({"points": ROOM, "use": "sanitary", "fixtures": 2})).unwrap();
     assert_eq!(s.execute("spaceedit", &json!({"handle": wc["handle"], "fixtures": 5})).unwrap()["flow"], 105.0);
-    assert!(s.execute("spaceedit", &json!({"handle": sp["handle"], "use": "kitchen"})).is_err());
+    assert!(s.execute("spaceedit", &json!({"handle": sp["handle"], "use": "castle"})).is_err());
     assert!(s.execute("spaceedit", &json!({"handle": sp["handle"], "flow": -3})).is_err());
     s.execute("undo", &json!({})).unwrap();
 }
@@ -278,4 +278,43 @@ fn the_label_of_a_space_moves_by_its_grip_alone_and_stays_where_it_was_put() {
     assert!(grips(&s)[1].dist(cadcraft_geom::Vec2::new(1500.0, 2500.0)) < 1e-6);
     s.execute("move", &json!({"handles": [room], "delta": [100, 0]})).unwrap();
     assert!(grips(&s)[1].dist(cadcraft_geom::Vec2::new(1600.0, 2500.0)) < 1e-6);
+}
+
+#[test]
+fn rooms_of_a_dwelling_get_the_flows_of_the_1982_order_and_a_space_can_hide_its_flow_and_take_an_area() {
+    let mut s = metric();
+    let sq = json!([[0, 0], [4000, 0], [4000, 3000], [0, 3000]]);
+    let flow = |s: &mut Session, p: Value| s.execute("spaceadd", &p).unwrap()["flow"].as_f64().unwrap();
+    // The kitchen's flow grows with the dwelling's main rooms; a bathroom's from three; a lone toilet's from four.
+    let k1 = flow(&mut s, json!({"points": sq, "use": "kitchen", "mainRooms": 1}));
+    let k5 = flow(&mut s, json!({"points": sq, "use": "kitchen", "mainRooms": 6}));
+    assert!(k5 > k1, "{k1} {k5}");
+    assert!(flow(&mut s, json!({"points": sq, "use": "bathroom", "mainRooms": 3})) > flow(&mut s, json!({"points": sq, "use": "bathroom", "mainRooms": 2})));
+    let lone = flow(&mut s, json!({"points": sq, "use": "wc", "mainRooms": 4}));
+    let one_of_two = flow(&mut s, json!({"points": sq, "use": "wc", "mainRooms": 4, "multipleWc": true}));
+    assert!(lone > one_of_two);
+    assert_eq!(flow(&mut s, json!({"points": sq, "use": "mainRoom"})), 0.0, "the air comes in there");
+    // Choosing the building changes the use to one of it, and back.
+    let r = s.execute("spaceadd", &json!({"points": sq, "use": "office", "occupants": 4})).unwrap();
+    let hd = h(&r);
+    s.execute("spaceedit", &json!({"handle": r["handle"], "building": "dwelling"})).unwrap();
+    let p = |s: &Session| space_of(s.doc().unwrap().entity(hd).unwrap()).unwrap();
+    assert!(p(&s).room.is_dwelling());
+    s.execute("spaceedit", &json!({"handle": r["handle"], "building": "tertiary", "occupants": 0})).unwrap();
+    assert!(!p(&s).room.is_dwelling() && p(&s).occupants == 0 && p(&s).flow().unwrap() == 0.0, "no one in it: no air");
+    // The label drops the flow when asked, and shows the area given by hand.
+    let lines = |s: &Session| {
+        let d = s.doc().unwrap();
+        let cadcraft_doc::EntityKind::Insert(i) = &d.entity(hd).unwrap().kind else { return Vec::new() };
+        d.block(&i.block).unwrap().entities.iter().filter_map(|e| if let cadcraft_doc::EntityKind::Text(t) = &e.kind { Some(t.value.clone()) } else { None }).collect::<Vec<_>>()
+    };
+    assert!(lines(&s).iter().any(|t| t.contains("m³/h")));
+    s.execute("spaceedit", &json!({"handle": r["handle"], "showFlow": false, "area": 10.5})).unwrap();
+    let t = lines(&s);
+    assert!(!t.iter().any(|t| t.contains("m³/h")), "{t:?}");
+    assert!(t.iter().any(|t| t.contains("10.5")), "{t:?}");
+    s.execute("spaceedit", &json!({"handle": r["handle"], "area": null})).unwrap();
+    assert!(lines(&s).iter().any(|t| t.contains("12.0")), "the outline's again");
+    assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "area": -3})).is_err());
+    assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "building": "castle"})).is_err());
 }

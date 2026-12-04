@@ -1387,6 +1387,15 @@ const USES: &[(&str, &str)] = &[
     ("washbasins", "Grouped washbasins"),
 ];
 
+/// The uses of a room in a dwelling, with the air extracted from it (order of 24 March 1982).
+const DWELLING_USES: &[(&str, &str)] = &[
+    ("mainRoom", "Main room (living room, bedroom)"),
+    ("kitchen", "Kitchen"),
+    ("bathroom", "Bathroom or shower room"),
+    ("wetRoom", "Other wet room"),
+    ("wc", "WC"),
+];
+
 fn use_key(r: RoomUse) -> &'static str {
     match r {
         RoomUse::Office => "office",
@@ -1398,11 +1407,16 @@ fn use_key(r: RoomUse) -> &'static str {
         RoomUse::ShowerWithToilet => "showerToilet",
         RoomUse::GroupedSanitary { .. } => "sanitary",
         RoomUse::GroupedWashbasins { .. } => "washbasins",
+        RoomUse::Kitchen => "kitchen",
+        RoomUse::Bathroom => "bathroom",
+        RoomUse::OtherWetRoom => "wetRoom",
+        RoomUse::Wc => "wc",
+        RoomUse::MainRoom => "mainRoom",
     }
 }
 
 fn use_label(key: &str) -> &'static str {
-    USES.iter().find(|(k, _)| *k == key).map_or(VARIES, |(_, l)| l)
+    USES.iter().chain(DWELLING_USES).find(|(k, _)| *k == key).map_or(VARIES, |(_, l)| l)
 }
 
 /// A menu of `items` (value, label) showing `current`; returns the value clicked.
@@ -1450,12 +1464,38 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
             action = edit("name", json!(n));
         }
     });
+    // A workplace (flows of the labour code) or a dwelling (flows of the order of 1982): the uses offered follow.
+    let dwelling = shared(&spaces.iter().map(|p| p.room.is_dwelling()).collect::<Vec<_>>());
+    prop_row(ui, "Building", |ui| {
+        let shown = dwelling.map_or(VARIES, |d| if d { "Dwelling" } else { "Tertiary" });
+        if let Some(v) = choice(ui, shown, &[("tertiary", "Tertiary"), ("dwelling", "Dwelling")]) {
+            action = edit("building", json!(v));
+        }
+    });
     let key = shared(&spaces.iter().map(|p| use_key(p.room)).collect::<Vec<_>>());
     prop_row(ui, "Use", |ui| {
-        if let Some(k) = choice(ui, key.map_or(VARIES, use_label), USES) {
+        let uses = if dwelling == Some(true) { DWELLING_USES } else { USES };
+        if let Some(k) = choice(ui, key.map_or(VARIES, use_label), uses) {
             action = edit("use", json!(k));
         }
     });
+    // A room of a dwelling: its flow follows the dwelling's main rooms, and a toilet whether there are others.
+    if spaces.iter().any(|p| matches!(p.room, RoomUse::Kitchen | RoomUse::Bathroom | RoomUse::Wc)) {
+        let n = shared(&spaces.iter().map(|p| p.options.main_rooms.to_string()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Main rooms of the dwelling", |ui| {
+            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("space_main_rooms", &ids)), n).filter(|t| t != VARIES), bad) {
+                action = edit("mainRooms", json!(v.round().max(1.0)));
+            }
+        });
+    }
+    if spaces.iter().any(|p| p.room == RoomUse::Wc) {
+        let mut on = spaces.iter().all(|p| p.options.multiple_wc);
+        prop_row(ui, "Two toilets or more", |ui| {
+            if ui.checkbox(&mut on, "").changed() {
+                action = edit("multipleWc", json!(on));
+            }
+        });
+    }
     let per_occupant = spaces.iter().all(|p| p.room.per_occupant().is_some());
     if per_occupant {
         let occ = shared(&spaces.iter().map(|p| p.occupants.to_string()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
@@ -1512,17 +1552,37 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
             }
         }
     });
-    let origin = shared(&spaces.iter().map(|p| p.flow_m3h.is_some()).collect::<Vec<_>>());
-    let origin = origin.map_or(VARIES, |set| if set { "Set by hand" } else { "Labour code" });
+    let origin = shared(&spaces.iter().map(|p| if p.flow_m3h.is_some() { 0 } else if p.room.is_dwelling() { 1 } else { 2 }).collect::<Vec<_>>());
+    let origin = origin.map_or(VARIES, |k| ["Set by hand", "Dwelling order of 1982", "Labour code"][k.min(2)]);
     prop_row(ui, "Flow from", |ui| read_only(ui, origin));
-    if let ([p], [h]) = (spaces, sel) {
-        prop_row(ui, "Area", |ui| read_only(ui, &format!("{:.1} m²", p.area_m2())));
-        if let Some((n, supplied)) = terminals_in(d, *h) {
-            group(ui, "Air terminals in the space");
-            prop_row(ui, "Supply terminals", |ui| read_only(ui, &n.to_string()));
-            let need = p.flow().unwrap_or(0.0);
-            prop_row(ui, "Supplied / needed", |ui| read_only(ui, &format!("{supplied:.0} / {need:.0} m³/h")));
+    let mut shown = spaces.iter().all(|p| p.options.show_flow);
+    prop_row(ui, "Show the flow", |ui| {
+        if ui.checkbox(&mut shown, "").changed() {
+            action = edit("showFlow", json!(shown));
         }
+    });
+    // The area written on the space: typing one sets it by hand (a habitable area, say); empty or 0 goes back to the outline's.
+    let area = shared(&spaces.iter().map(|p| format!("{:.2}", p.area_m2())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Area (m²)", |ui| {
+        if let Some(t) = edit_field(ui, ui.scope_id().with(("space_area", &ids)), area).filter(|t| t != VARIES) {
+            if t.trim().is_empty() || t.trim() == "0" {
+                action = edit("area", Value::Null);
+            } else if let Some(a) = number(Some(t), bad) {
+                action = edit("area", json!(a));
+            }
+        }
+    });
+    if spaces.iter().any(|p| p.options.area_m2.is_some()) {
+        let drawn = shared(&spaces.iter().map(|p| format!("{:.2} m²", p.drawn_area_m2())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Area of the outline", |ui| read_only(ui, &drawn));
+    }
+    if let ([p], [h]) = (spaces, sel)
+        && let Some((n, supplied)) = terminals_in(d, *h)
+    {
+        group(ui, "Air terminals in the space");
+        prop_row(ui, "Supply terminals", |ui| read_only(ui, &n.to_string()));
+        let need = p.flow().unwrap_or(0.0);
+        prop_row(ui, "Supplied / needed", |ui| read_only(ui, &format!("{supplied:.0} / {need:.0} m³/h")));
     }
     action
 }

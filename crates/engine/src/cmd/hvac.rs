@@ -21,8 +21,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Space"])
             .params(
                 "{points | handle (closed polyline), name?, use?: office|meeting|lightWorkshop|workshop|toilet|shower|\
-                 showerToilet|sanitary|washbasins, occupants?, fixtures?, collective?, flow? (m³/h), voidHeight? (mm available above the false ceiling \
-                 for ducts), labelHeight? (mm)} \
+                 showerToilet|sanitary|washbasins (a workplace) | kitchen|bathroom|wetRoom|wc|mainRoom (a dwelling), building?: tertiary|dwelling (the use \
+                 becomes one of that building when it is not), occupants? (0 or more), fixtures?, collective?, mainRooms? (of the dwelling, for its flows), \
+                 multipleWc? (the dwelling has two toilets or more), flow? (m³/h), showFlow? (false: the label does not show the flow), area? (m², \
+                 given by hand; null: the outline's), voidHeight? (mm available above the false ceiling for ducts), labelHeight? (mm)} \
                  → {handle, area (m²), flow (m³/h)}",
             )
             .interactive(|s| Ok(Box::new(SpaceAddM::new(s)))),
@@ -36,7 +38,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(TerminalAddM::new(s)))),
         CommandSpec::new("spaceedit", "Edit Space", run_spaceedit)
             .params(
-                "{handle | handles, name?, use?, occupants?, fixtures?, collective?, flow? (m³/h; null: the labour code's), \
+                "{handle | handles, name?, use?, building?: tertiary|dwelling, occupants?, fixtures?, collective?, mainRooms?, multipleWc?, showFlow?, \
+                 area? (m²; null: the outline's), flow? (m³/h; null: the labour code's or the dwelling order's), \
                  voidHeight? (mm available above the false ceiling for ducts; null: the unit's)} \
                  → {regenerated, flow}",
             )
@@ -93,6 +96,11 @@ fn room_use(text: &str, fixtures: u32) -> Option<RoomUse> {
         "showertoilet" => RoomUse::ShowerWithToilet,
         "sanitary" => RoomUse::GroupedSanitary { fixtures },
         "washbasins" => RoomUse::GroupedWashbasins { fixtures },
+        "kitchen" => RoomUse::Kitchen,
+        "bathroom" => RoomUse::Bathroom,
+        "wetroom" | "otherwetroom" => RoomUse::OtherWetRoom,
+        "wc" => RoomUse::Wc,
+        "mainroom" | "living" | "bedroom" => RoomUse::MainRoom,
         _ => return None,
     })
 }
@@ -108,10 +116,69 @@ fn room_name(r: RoomUse) -> &'static str {
         RoomUse::ShowerWithToilet => "ShowerToilet",
         RoomUse::GroupedSanitary { .. } => "SAnitary",
         RoomUse::GroupedWashbasins { .. } => "WAshbasins",
+        RoomUse::Kitchen => "Kitchen",
+        RoomUse::Bathroom => "Bathroom",
+        RoomUse::OtherWetRoom => "WEtroom",
+        RoomUse::Wc => "WC",
+        RoomUse::MainRoom => "MAinroom",
     }
 }
 
-const ROOM_KEYWORDS: &[&str] = &["Office", "Meeting", "LIght", "Workshop", "Toilet", "SHower", "ShowerToilet", "SAnitary", "WAshbasins"];
+const ROOM_KEYWORDS: &[&str] = &[
+    "Office",
+    "Meeting",
+    "LIght",
+    "Workshop",
+    "Toilet",
+    "SHower",
+    "ShowerToilet",
+    "SAnitary",
+    "WAshbasins",
+    "Kitchen",
+    "Bathroom",
+    "WEtroom",
+    "WC",
+    "MAinroom",
+];
+
+/// The room a space of `building` (tertiary: a workplace, dwelling: a home) takes when it changes building: its own when it is of
+/// that building, else the first use of it.
+fn in_building(room: RoomUse, dwelling: bool) -> RoomUse {
+    match (room.is_dwelling(), dwelling) {
+        (a, b) if a == b => room,
+        (_, true) => RoomUse::MainRoom,
+        (_, false) => RoomUse::Office,
+    }
+}
+
+/// `building` in a call: `Some(true)` for a dwelling.
+fn building_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
+    match str_param(p, "building").map(|t| t.trim().to_ascii_lowercase()) {
+        None => Ok(None),
+        Some(t) if t == "tertiary" || t == "workplace" => Ok(Some(false)),
+        Some(t) if t == "dwelling" || t == "housing" || t == "residential" => Ok(Some(true)),
+        Some(_) => Err(bad(cmd, "`building` must be tertiary or dwelling")),
+    }
+}
+
+/// The options of a space a call gives (`mainRooms`, `multipleWc`, `showFlow`, `area` with null for the outline's) over `o`.
+fn space_options(cmd: &str, p: &Value, mut o: cadcraft_doc::SpaceOptions) -> Result<cadcraft_doc::SpaceOptions> {
+    if p.get("mainRooms").is_some_and(|v| !v.is_null()) {
+        o.main_rooms = u32_param(cmd, p, "mainRooms", 3)?;
+    }
+    if let Some(v) = p.get("multipleWc").and_then(Value::as_bool) {
+        o.multiple_wc = v;
+    }
+    if let Some(v) = p.get("showFlow").and_then(Value::as_bool) {
+        o.show_flow = v;
+    }
+    match p.get("area") {
+        None => {}
+        Some(Value::Null) => o.area_m2 = None,
+        Some(_) => o.area_m2 = positive_param(cmd, p, "area")?,
+    }
+    Ok(o)
+}
 
 fn spaces_count(d: &Drawing) -> usize {
     d.model.iter().filter(|e| space_of(e).is_some()).count()
@@ -180,6 +247,8 @@ fn run_spaceadd(s: &mut Session, p: &Value) -> Result<Value> {
         Some(t) => room_use(t, fixtures).ok_or_else(|| bad(CMD, "unknown `use`"))?,
         None => RoomUse::Office,
     };
+    let room = building_param(CMD, p)?.map_or(room, |dwelling| in_building(room, dwelling));
+    let options = space_options(CMD, p, cadcraft_doc::SpaceOptions::default())?;
     let d = s.doc()?;
     let name = str_param(p, "name").map(str::to_string).unwrap_or_else(|| format!("Space {}", spaces_count(d) + 1));
     let space = SpaceParams {
@@ -192,6 +261,7 @@ fn run_spaceadd(s: &mut Session, p: &Value) -> Result<Value> {
         outline,
         label_height_mm: positive_param(CMD, p, "labelHeight")?.unwrap_or(200.0),
         label_at: None,
+        options,
         units: HvacUnits::of(d),
     };
     let (h, area, flow) = add_space(s, space)?;
@@ -235,6 +305,7 @@ impl SpaceAddM {
             outline,
             label_height_mm: 200.0,
             label_at: None,
+            options: Default::default(),
             units: HvacUnits::of(s.doc()?),
         })
     }
@@ -788,6 +859,10 @@ struct SpaceChange {
     flow: Option<Option<f64>>,
     /// The height available above the false ceiling, mm; `Some(None)` leaves it to the unit's.
     void_height: Option<Option<f64>>,
+    /// `Some(true)`: the spaces go into a dwelling (their use one of a dwelling), `Some(false)` a workplace.
+    dwelling: Option<bool>,
+    /// The options given (`mainRooms`, `multipleWc`, `showFlow`, `area`), as JSON, laid over each space's own.
+    options: Option<Value>,
 }
 
 /// Most objects one edit changes.
@@ -821,6 +896,12 @@ fn edit_spaces(s: &mut Session, hs: &[Handle], c: &SpaceChange) -> Result<Vec<f6
         }
         if let Some(v) = c.void_height {
             p.void_height_mm = v;
+        }
+        if let Some(dw) = c.dwelling {
+            p.room = in_building(p.room, dw);
+        }
+        if let Some(o) = &c.options {
+            p.options = space_options("spaceedit", o, p.options.clone())?;
         }
         p.validate().map_err(doc_err)?;
         next.push((h, p));
@@ -859,6 +940,8 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
             Some(Value::Null) => Some(None),
             Some(_) => Some(positive_param(CMD, p, "voidHeight")?),
         },
+        dwelling: building_param(CMD, p)?,
+        options: ["mainRooms", "multipleWc", "showFlow", "area"].iter().any(|k| p.get(*k).is_some()).then(|| p.clone()),
     };
     // `fixtures` alone changes the count of the spaces' grouped sanitary rooms or washbasins.
     if c.room.is_none() && p.get("fixtures").is_some_and(|v| !v.is_null()) {

@@ -356,3 +356,30 @@ fn a_section_typed_for_a_duct_that_is_taller_than_the_height_available_is_kept_w
     });
     assert!(warnings.iter().all(|w| !w.contains("imposed")), "{warnings:?}");
 }
+
+#[test]
+fn the_rooms_of_a_dwelling_get_the_peak_extract_flows_of_the_1982_order() {
+    use crate::rates::{RoomUse, dwelling_extract_rate};
+    // Article 3, by the dwelling's main rooms 1 to 5 and more: kitchen, bathroom, other wet room, lone toilet, one of several toilets.
+    let table = [
+        [75.0, 15.0, 15.0, 15.0, 15.0],
+        [90.0, 15.0, 15.0, 15.0, 15.0],
+        [105.0, 30.0, 15.0, 15.0, 15.0],
+        [120.0, 30.0, 15.0, 30.0, 15.0],
+        [135.0, 30.0, 15.0, 30.0, 15.0],
+    ];
+    for (k, row) in table.iter().enumerate() {
+        let n = k as u32 + 1;
+        let got = [
+            dwelling_extract_rate(RoomUse::Kitchen, n, false),
+            dwelling_extract_rate(RoomUse::Bathroom, n, false),
+            dwelling_extract_rate(RoomUse::OtherWetRoom, n, false),
+            dwelling_extract_rate(RoomUse::Wc, n, false),
+            dwelling_extract_rate(RoomUse::Wc, n, true),
+        ];
+        assert_eq!(got, row.map(Some), "{n} main rooms");
+    }
+    assert_eq!(dwelling_extract_rate(RoomUse::Kitchen, 9, false), Some(135.0), "5 and more");
+    assert_eq!(dwelling_extract_rate(RoomUse::MainRoom, 3, false), Some(0.0));
+    assert_eq!(dwelling_extract_rate(RoomUse::Office, 3, false), None);
+}

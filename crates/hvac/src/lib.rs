@@ -36,7 +36,7 @@ pub use pipe::{
     DRAIN_PIPES, PipeCriteria, PipeGoverning, PipeSizing, STEEL_PIPES, STEEL_ROUGHNESS_MM, WaterTemperature, check_water_pipe, drain_capacity_lph,
     max_flow_m3h, max_velocity_ms, size_condensate_drain, size_water_pipe, steel_inner_diameter_mm, water_flow_m3h,
 };
-pub use rates::{RoomUse, fresh_air_rate};
+pub use rates::{RoomUse, dwelling_extract_rate, fresh_air_rate};
 pub use refrigerant::{
     BOX_LINK, HP_BRANCH, HP_MAIN, HR_BRANCH, HR_MAIN, LinkSize, MIN_WALL, UNIT_LINK, VrvSystem, box_link, branch_link, liquid_size_up, main_link,
     min_wall_mm, unit_link,
