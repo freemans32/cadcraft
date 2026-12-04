@@ -918,6 +918,20 @@ fn slab_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[SlabParams], bad: &mut 
             action = edit("elevation", json!(m));
         }
     });
+    // A free text on the label (a balcony, a terrace…), and whether the name, thickness and elevation are written too.
+    let text = shared(&ss.iter().map(|p| p.text.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Text", |ui| {
+        if let Some(t) = edit_field(ui, ui.scope_id().with(("slab_text", &ids)), text).filter(|t| t != VARIES) {
+            action = edit("text", json!(t));
+        }
+    });
+    let details = ss.iter().all(|p| p.details);
+    prop_row(ui, "Name, thickness and elevation", |ui| {
+        let mut on = details;
+        if ui.checkbox(&mut on, "").changed() {
+            action = edit("details", json!(on));
+        }
+    });
     let slope = shared(&ss.iter().map(|p| format!("{}", p.slope_pct)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Slope (%)", |ui| {
         if let Some(v) = number(edit_field(ui, ui.scope_id().with(("slab_slope", &ids)), slope).filter(|t| t != VARIES), bad) {

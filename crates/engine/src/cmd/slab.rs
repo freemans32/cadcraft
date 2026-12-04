@@ -53,13 +53,13 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Slab"])
             .params(
                 "{points (3 or more) | handle (closed polyline) | inside ([x, y]: a point in a room closed by walls, the slab takes the room's outline), kind?: floor|roof|foundation, name?, thickness? (mm), elevation? (m, the top), \
-                 pattern? (hatch name, empty for none), labelHeight? (mm)} → {handle, area (m²), volume (m³)}",
+                 pattern? (hatch name, empty for none), labelHeight? (mm), text? (a free text written on it, e.g. \"Balcony\"), details? (false: the name, thickness and elevation are not written)} → {handle, area (m²), volume (m³)}",
             )
             .interactive(|s| Ok(Box::new(SlabAddM::new(s)))),
         CommandSpec::new("slabedit", "Edit Slab", run_slabedit).params(
             "{handle | handles, kind?, name?, thickness? (mm), elevation? (m), pattern?, slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
              hole? ([[x, y]…], 3 or more: an opening (trémie) in the slab), riserHoles? (true: the shaft of every riser inside the slab becomes an opening), \
-             clearHoles? (true: no opening any more)} → {changed, holes}",
+             clearHoles? (true: no opening any more), text? (a free text written on it, \"\" for none), details? (false: the name, thickness and elevation are not written)} → {changed, holes}",
         ),
         CommandSpec::new("slabhole", "Slab Opening", run_slabhole)
             .menu(&["Draw", "Architecture", "Slab Opening"])
@@ -156,6 +156,12 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(n) = str_param(p, "name") {
         slab.name = n.to_string();
     }
+    if let Some(t) = str_param(p, "text") {
+        slab.text = t.trim().to_string();
+    }
+    if let Some(on) = super::design::flag(CMD, p, "details")? {
+        slab.details = on;
+    }
     if let Some(pat) = p.get("pattern").and_then(Value::as_str) {
         slab.pattern = pat.to_string();
     }
@@ -209,6 +215,12 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(n) = str_param(p, "name") {
             sp.name = n.to_string();
+        }
+        if let Some(t) = str_param(p, "text") {
+            sp.text = t.trim().to_string();
+        }
+        if let Some(on) = super::design::flag(CMD, p, "details")? {
+            sp.details = on;
         }
         if let Some(pat) = p.get("pattern").and_then(Value::as_str) {
             sp.pattern = pat.to_string();

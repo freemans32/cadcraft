@@ -117,9 +117,26 @@ pub struct SlabParams {
     pub hatch_scale: f64,
     #[serde(default = "default_label_mm")]
     pub label_height_mm: f64,
+    /// A free text written on the slab above the rest (a balcony, a terrace…); empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// Whether the label shows the name, thickness and elevation (the free text is shown either way).
+    #[serde(default = "shown", skip_serializing_if = "is_shown")]
+    pub details: bool,
     #[serde(default)]
     pub units: HvacUnits,
 }
+
+fn shown() -> bool {
+    true
+}
+
+fn is_shown(v: &bool) -> bool {
+    *v
+}
+
+/// The longest free text a slab takes.
+pub const MAX_SLAB_TEXT: usize = 200;
 
 fn slope_is_flat(v: &f64) -> bool {
     *v == 0.0
@@ -145,12 +162,17 @@ impl SlabParams {
             pattern: default_pattern(),
             hatch_scale: default_hatch_scale(),
             label_height_mm: default_label_mm(),
+            text: String::new(),
+            details: true,
             units,
         }
     }
 
     pub fn validate(&self) -> Result<()> {
         check_name("slab", &self.name)?;
+        if self.text.chars().count() > MAX_SLAB_TEXT || self.text.chars().any(char::is_control) {
+            return Err(invalid(format!("A slab's text is one line of at most {MAX_SLAB_TEXT} characters.")));
+        }
         check_label_height(self.label_height_mm)?;
         self.units.validate()?;
         if !(self.thickness_mm.is_finite() && (10.0..=MAX_SLAB_MM).contains(&self.thickness_mm)) {
@@ -287,7 +309,16 @@ impl SlabParams {
             }
             pieces.push(HvacPiece { layer: self.kind.layer(), kind: line_between(c, tip) });
         }
-        pieces.push(HvacPiece { layer: self.kind.layer(), kind: label(c, self.units.to_units(self.label_height_mm), self.label_text()) });
+        // The free text above the name, thickness and elevation (in their place when they are not shown).
+        let h = self.units.to_units(self.label_height_mm);
+        let text = self.text.trim();
+        if self.details {
+            pieces.push(HvacPiece { layer: self.kind.layer(), kind: label(c, h, self.label_text()) });
+        }
+        if !text.is_empty() {
+            let at = if self.details { c + Vec2::new(0.0, 1.5 * h) } else { c };
+            pieces.push(HvacPiece { layer: self.kind.layer(), kind: label(at, h, text.to_string()) });
+        }
         Ok(pieces)
     }
 

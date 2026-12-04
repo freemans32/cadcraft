@@ -94,3 +94,28 @@ fn a_slab_takes_openings_a_slope_and_the_shafts_of_the_risers_inside_it() {
     }
     assert_eq!(holes(&s, h), 2, "{:?}", s.log);
 }
+
+#[test]
+fn a_slab_takes_a_free_text_and_can_leave_out_its_name_thickness_and_elevation() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let r = s.execute("slabadd", &json!({"points": [[0, 0], [3000, 0], [3000, 1500], [0, 1500]], "text": "Balcon"})).unwrap();
+    let h = Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+    let texts = |s: &Session| {
+        let d = s.doc().unwrap();
+        let cadcraft_doc::EntityKind::Insert(i) = &d.entity(h).unwrap().kind else { return Vec::new() };
+        d.block(&i.block)
+            .unwrap()
+            .entities
+            .iter()
+            .filter_map(|e| if let cadcraft_doc::EntityKind::Text(t) = &e.kind { Some(t.value.clone()) } else { None })
+            .collect::<Vec<_>>()
+    };
+    let t = texts(&s);
+    assert!(t.iter().any(|x| x == "Balcon") && t.iter().any(|x| x.contains("mm")), "the text and the usual line: {t:?}");
+    s.execute("slabedit", &json!({"handle": r["handle"], "details": false})).unwrap();
+    assert_eq!(texts(&s), vec!["Balcon".to_string()], "the text alone");
+    s.execute("slabedit", &json!({"handle": r["handle"], "text": ""})).unwrap();
+    assert!(texts(&s).is_empty(), "nothing written");
+    assert!(s.execute("slabedit", &json!({"handle": r["handle"], "text": "a\nb"})).is_err());
+}

@@ -66,6 +66,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 - Poignées, aperçu et Tab : poutres, poteaux, goulottes, murs-rideaux, escalier ; poignées de sommets des objets à contour (4 décembre, plan terminé)
 - Portes/fenêtres : déplacement visible et gardé dans un mur, Tab = sens d'ouverture, fenêtres à battants réglables (4 décembre)
+- Dalles : texte libre sur l'étiquette, nom/épaisseur/niveau masquables (4 décembre)
 - Couleur des objets : tout objet tracé prend la couleur donnée dans les Propriétés, poutres comprises (4 décembre)
 - Capot de la CTA : sur l'air neuf ou sur le rejet, jamais les deux (3 décembre)
 - Goulottes clim et électriques : `TRUNKINGADD` / `TRUNKINGEDIT`, raccords, manchons, métré (1er décembre)
