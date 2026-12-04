@@ -24,6 +24,10 @@ Avant toute modification de code, de branche ou de script, présente ce que tu c
 
 Guillaume a un forfait limité. Lis seulement les passages utiles (`grep`, `sed -n`), filtre les sorties de compilation et de tests (`| grep -E "FAILED|panicked|^error"`), lance seulement les tests du crate touché, puis la suite complète une fois avant de fusionner. Une étape par conversation. Si ça économise, exécute sur son PC (il l'autorise).
 
+## Règle n° 4 : le français toujours disponible
+
+Tout texte affiché ajouté sur `perso` (menu, commande, Propriétés, boîte de dialogue) reçoit sa traduction française dans `crates/ui-egui/src/i18n/fr.tsv` dans le même commit. Le test `french_menus_and_commands_are_fully_translated` vérifie les menus et les commandes ; les libellés de Propriétés se vérifient à la main.
+
 ## Les branches
 
 | Branche | Rôle | Règles |

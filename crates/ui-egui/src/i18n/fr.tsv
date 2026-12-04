@@ -3989,3 +3989,15 @@ echo	Current settings: Usage = {a}, Size = {b}	Paramètres actuels : Usage = {a}
 	Show the flow	Afficher le débit
 	Area of the outline	Surface du contour
 	Name, thickness and elevation	Nom, épaisseur et niveau
+	3 Point	3 points
+	Dimension Style	Style de cote
+	Dimension Style Overrides	Remplacements du style de cote
+	Menu Bar	Barre de menus
+	New UCS	Nouveau SCU
+	Origin	Origine
+	Remove Style Overrides	Supprimer les remplacements du style
+	Save as New Style...	Enregistrer comme nouveau style...
+	UCS	SCU
+	UCS Icon at Origin	Icône SCU à l'origine
+	World	Général
+	Z	Z

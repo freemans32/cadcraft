@@ -770,3 +770,9 @@ fn a_history_line_is_translated_by_its_pattern_and_its_values_by_the_catalog() {
     });
     assert_eq!(echo("Nothing to undo."), "Nothing to undo.");
 }
+
+/// In French (this fork's language) every menu, submenu, command, tool palette and object-snap label is translated.
+#[test]
+fn french_menus_and_commands_are_fully_translated() {
+    assert_eq!(missing_commands_menus_tools_and_snap_labels("fr"), Vec::<String>::new());
+}

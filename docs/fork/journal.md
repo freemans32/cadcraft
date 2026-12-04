@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## Travaux terminés (jusqu'au 4 décembre 2026)
 
+- **Français toujours disponible (4 décembre)** : 12 entrées de menu d'origine traduites (SCU, styles de cote…), test `french_menus_and_commands_are_fully_translated`, règle n° 4 dans `FORK.md`.
 - **Logements : contrôle, hygro, hotte, traductions (4 décembre)** : nom de logement sur ses pièces, DWELLINGCHECK et Propriétés additionnent l'extraction par logement contre l'arrêté de 1982 art. 4 (`dwelling_minimum` : débit total et débit réduit de cuisine ; plancher absolu seul en VMC hygroréglable) ; cases « VMC hygroréglable » et « Hotte raccordée » (débit de l'Avis Technique à saisir) ; libellés en français.
 - **Locaux : habitation (4 décembre)** : choix Tertiaire/Habitation (Propriétés, `building`) ; usages Cuisine, Salle de bains, Autre salle d'eau, WC, Pièce principale avec les débits extraits de l'arrêté du 24 mars 1982 art. 3 (`dwelling_extract_rate`, selon `mainRooms` et `multipleWc`) ; case « Show the flow » (`showFlow`) ; surface donnée à la main (`area`, null = celle du contour) ; occupants à 0 acceptés. Non fait : contrôle du débit total minimal par logement (art. 4), débits hygroréglables, hotte.
 - **Texte libre des dalles (4 décembre)** : champ « Texte » (Balcon, Terrasse…) écrit au-dessus de la ligne nom/épaisseur/niveau, et case « Name, thickness and elevation » pour masquer cette ligne ; Propriétés, SLABADD/SLABEDIT (`text`, `details`).
