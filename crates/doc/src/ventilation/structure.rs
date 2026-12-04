@@ -609,7 +609,7 @@ impl crate::Drawing {
         let pieces = p.generate(false)?;
         common.xdata = xdata::replace(STRUCT_APP, &common.xdata, p.to_xdata()?);
         common.layer = p.kind.layer().into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(p.kind.layer());
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))
@@ -625,7 +625,7 @@ impl crate::Drawing {
         let pieces = p.generate(super::duct::reads_upside_down(rotation))?;
         common.xdata = xdata::replace(STRUCT_APP, &common.xdata, p.to_xdata()?);
         common.layer = p.kind.layer().into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(p.kind.layer());
         let insert = crate::Insert { block, insert: v3(a), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

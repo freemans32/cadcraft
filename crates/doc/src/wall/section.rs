@@ -435,8 +435,8 @@ impl Drawing {
             self.ensure_layer(layer);
         }
         let count = pic.count;
-        let block = self.hvac_block(pic.pieces);
         common.layer = SECTION_LAYER.into();
+        let block = self.hvac_block(pic.pieces, &common.layer);
         let h = self.add(space, common.clone(), EntityKind::Insert(Insert { block, insert: v3(at), ..Default::default() }))?;
         // The cut line in plan, with the letters at its ends.
         let mut mark = common;

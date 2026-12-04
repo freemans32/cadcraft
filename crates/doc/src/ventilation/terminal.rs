@@ -446,7 +446,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(AIR_TERMINAL_APP, &common.xdata, p.to_xdata()?);
         common.layer = AIR_TERMINAL_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(AIR_TERMINAL_LAYER);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

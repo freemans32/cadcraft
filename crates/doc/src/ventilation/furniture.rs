@@ -264,7 +264,7 @@ impl crate::Drawing {
         let pieces = p.generate_turned(super::duct::reads_upside_down(rotation))?;
         common.xdata = xdata::replace(FURNITURE_APP, &common.xdata, p.to_xdata()?);
         common.layer = FURNITURE_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(FURNITURE_LAYER);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

@@ -781,7 +781,7 @@ impl crate::Drawing {
         let pieces = p.generate(super::duct::reads_upside_down(rotation))?;
         common.xdata = xdata::replace(CABLE_APP, &common.xdata, p.to_xdata()?);
         common.layer = p.layer().into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         // Its pieces are on layer 0: the cable's layer is made here, with its colour.
         self.ensure_hvac_layer(p.layer());
         let insert = crate::Insert { block, insert: v3(a), rotation, ..Default::default() };
@@ -865,7 +865,7 @@ impl crate::Drawing {
         common.xdata = xdata::replace(DEVICE_APP, &common.xdata, p.to_xdata()?);
         let layer = p.layer();
         common.layer = layer.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(layer);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

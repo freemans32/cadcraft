@@ -826,7 +826,7 @@ impl crate::Drawing {
         let pieces = p.generate(super::duct::reads_upside_down(rotation))?;
         common.xdata = xdata::replace(PIPE_APP, &common.xdata, p.to_xdata()?);
         common.layer = p.layer().into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(p.layer());
         let insert = crate::Insert { block, insert: v3(a), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

@@ -351,7 +351,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(ROOF_APP, &common.xdata, p.to_xdata()?);
         common.layer = ROOF_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(ROOF_LAYER);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

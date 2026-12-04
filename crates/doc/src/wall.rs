@@ -649,7 +649,7 @@ impl WallParams {
         let mut it = entities.into_iter();
         for p in &pieces {
             let Some(e) = it.next() else { return false };
-            if !e.common.layer.eq_ignore_ascii_case(p.layer) || e.common.color != p.color || !same_shape(&p.kind, &e.kind, tol) {
+            if !e.common.layer.eq_ignore_ascii_case(p.layer) || e.common.color != block_colour(p.layer, p.color) || !same_shape(&p.kind, &e.kind, tol) {
                 return false;
             }
         }
@@ -908,7 +908,7 @@ impl crate::Drawing {
         let mut b = crate::Block::new(&name);
         b.anonymous = true;
         for piece in pieces {
-            let common = crate::Common { layer: piece.layer.into(), color: piece.color, ..Default::default() };
+            let common = crate::Common { layer: piece.layer.into(), color: block_colour(piece.layer, piece.color), ..Default::default() };
             b.entities.push(crate::Entity { handle: self.new_handle(), common, kind: piece.kind });
         }
         self.blocks.insert(name.clone(), std::sync::Arc::new(b));
@@ -1203,6 +1203,12 @@ fn char_cost(c: char) -> usize {
 /// The bytes `s` takes in an xdata string in any file version ([`char_cost`]).
 fn xdata_cost(s: &str) -> usize {
     s.chars().map(char_cost).sum()
+}
+
+/// The colour a wall piece is kept in, in the wall's block: on the wall's own layer it takes the colour given to the wall (ByBlock: the layer's
+/// while the wall is ByLayer); other pieces keep theirs.
+fn block_colour(layer: &str, color: Color) -> Color {
+    if layer == WALL_LAYER && color == Color::ByLayer { Color::ByBlock } else { color }
 }
 
 #[cfg(test)]

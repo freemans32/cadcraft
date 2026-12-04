@@ -1840,7 +1840,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(AHU_APP, &common.xdata, p.to_xdata()?);
         common.layer = AHU_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(AHU_LAYER);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))
@@ -1865,7 +1865,7 @@ impl crate::Drawing {
         self.prepare_covers(&p);
         common.xdata = xdata::replace(DUCT_APP, &common.xdata, p.to_xdata()?);
         common.layer = p.layer().into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(p.layer());
         if p.insulation.is_some() {
             self.ensure_layer(DUCT_INSULATION_LAYER);

@@ -655,7 +655,7 @@ impl crate::Drawing {
         common.xdata = xdata::replace(PART_APP, &common.xdata, p.to_xdata()?);
         let layer = p.layer();
         common.layer = layer.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(layer);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

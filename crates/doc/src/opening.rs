@@ -703,7 +703,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(OPENING_APP, &common.xdata, p.to_xdata()?);
         common.layer = if p.kind == OpeningKind::Window { WINDOW_LAYER } else { DOOR_LAYER }.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(DOOR_LAYER);
         self.ensure_layer(WINDOW_LAYER);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };

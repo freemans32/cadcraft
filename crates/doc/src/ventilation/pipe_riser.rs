@@ -344,7 +344,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(PIPE_RISER_APP, &common.xdata, p.to_xdata()?);
         common.layer = PIPE_RISER_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(PIPE_RISER_LAYER);
         let insert = crate::Insert { block, insert: v3(origin), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

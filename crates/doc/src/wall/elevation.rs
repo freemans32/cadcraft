@@ -282,8 +282,8 @@ impl Drawing {
         for layer in [ELEVATION_LAYER, ELEVATION_DOOR_LAYER, ELEVATION_WINDOW_LAYER, ELEVATION_DIM_LAYER, ELEVATION_OBJECT_LAYER] {
             self.ensure_layer(layer);
         }
-        let block = self.hvac_block(pieces);
         common.layer = ELEVATION_LAYER.into();
+        let block = self.hvac_block(pieces, &common.layer);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         let h = self.add(space, common, EntityKind::Insert(insert))?;
         Ok((h, width))

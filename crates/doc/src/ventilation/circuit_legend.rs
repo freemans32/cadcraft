@@ -108,7 +108,7 @@ impl crate::Drawing {
         let pieces = self.generate_circuit_legend(p)?;
         common.xdata = xdata::replace(CIRCUIT_LEGEND_APP, &common.xdata, p.to_xdata()?);
         common.layer = CIRCUIT_LEGEND_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(CIRCUIT_LEGEND_LAYER);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

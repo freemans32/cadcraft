@@ -245,7 +245,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(CURTAIN_APP, &common.xdata, p.to_xdata()?);
         common.layer = CURTAIN_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(CURTAIN_LAYER);
         self.ensure_layer(CURTAIN_GLASS_LAYER);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };

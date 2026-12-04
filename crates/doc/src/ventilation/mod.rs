@@ -311,7 +311,13 @@ impl crate::Drawing {
             return Err(invalid("The object was scaled or arrayed: it can't be regenerated."));
         }
         let old = i.block.clone();
-        let block = self.hvac_block(pieces);
+        // The pieces that took the colour given to the object keep taking it: those on the layer they were on (the object's own, even when
+        // the object has been moved to another layer since), else those on the object's layer.
+        let own = self
+            .block(&old)
+            .and_then(|b| b.entities.iter().find(|x| x.common.color == cadcraft_color::Color::ByBlock).map(|x| x.common.layer.clone()))
+            .unwrap_or_else(|| e.common.layer.clone());
+        let block = self.hvac_block(pieces, &own);
         self.modify_entity(h, |e| {
             if let crate::EntityKind::Insert(i) = &mut e.kind {
                 i.block = block;
@@ -355,8 +361,10 @@ impl crate::Drawing {
         }
     }
 
-    /// A new anonymous block holding `pieces`, at the block's origin; returns its name.
-    pub(crate) fn hvac_block(&mut self, pieces: Vec<HvacPiece>) -> String {
+    /// A new anonymous block holding `pieces`, at the block's origin; returns its name. The pieces on `own`, the layer of the object that
+    /// will refer to the block, take the colour given to the object (ByBlock): the layer's while the object is ByLayer, so it looks the same
+    /// until a colour is chosen for it. Pieces on other layers (an air's colour, a pattern) keep their layer's colour.
+    pub(crate) fn hvac_block(&mut self, pieces: Vec<HvacPiece>, own: &str) -> String {
         let name = self.anonymous_block_name("*U");
         let mut b = crate::Block::new(&name);
         b.anonymous = true;
@@ -374,11 +382,55 @@ impl crate::Drawing {
                 None => self.hvac_colour(n),
             }) {
                 common.color = c;
+            } else if layer.eq_ignore_ascii_case(own) {
+                common.color = cadcraft_color::Color::ByBlock;
             }
             b.entities.push(crate::Entity { handle: self.new_handle(), common, kind: piece.kind });
         }
         self.blocks.insert(name.clone(), std::sync::Arc::new(b));
         name
+    }
+}
+
+impl crate::Drawing {
+    /// Lets the objects drawn before their pieces followed the colour given to them take it: in each object's block (a CADCraft object, its
+    /// block anonymous) with no piece already ByBlock, the pieces on the object's layer that are ByLayer become ByBlock. While the object is
+    /// ByLayer nothing changes on screen; an object given a colour shows it. Returns how many blocks changed.
+    pub fn let_objects_take_their_colour(&mut self) -> usize {
+        use cadcraft_color::Color;
+        // Tagged as ours, or a section or an elevation picture (they carry no tag).
+        let ours = |e: &crate::Entity| {
+            e.common.xdata.iter().any(|t| t.code == 1001 && t.value.trim().to_ascii_uppercase().starts_with("CADCRAFT_"))
+                || [crate::wall::SECTION_LAYER, crate::wall::ELEVATION_LAYER].iter().any(|l| e.common.layer.eq_ignore_ascii_case(l))
+        };
+        let mut todo: Vec<(String, String)> = Vec::new();
+        for e in self.model.iter().chain(self.layouts.iter().flat_map(|l| l.entities.iter())) {
+            let crate::EntityKind::Insert(i) = &e.kind else { continue };
+            if !ours(e) || todo.iter().any(|(b, _)| b.eq_ignore_ascii_case(&i.block)) {
+                continue;
+            }
+            let Some(b) = self.block(&i.block).filter(|b| b.anonymous) else { continue };
+            let stale = !b.entities.iter().any(|x| x.common.color == Color::ByBlock)
+                && b.entities.iter().any(|x| x.common.color == Color::ByLayer && x.common.layer.eq_ignore_ascii_case(&e.common.layer));
+            if stale {
+                todo.push((i.block.clone(), e.common.layer.clone()));
+            }
+        }
+        for (name, layer) in &todo {
+            let Some(key) = self.blocks.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned() else { continue };
+            let Some(b) = self.blocks.get_mut(&key) else { continue };
+            let b = std::sync::Arc::make_mut(b);
+            let handles: Vec<crate::Handle> = b
+                .entities
+                .iter()
+                .filter(|x| x.common.color == Color::ByLayer && x.common.layer.eq_ignore_ascii_case(layer))
+                .map(|x| x.handle)
+                .collect();
+            for h in handles {
+                b.entities.modify(h, |x| x.common.color = Color::ByBlock);
+            }
+        }
+        todo.len()
     }
 }
 

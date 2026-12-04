@@ -215,7 +215,7 @@ fn entities(p: &WallParams) -> Vec<crate::Entity> {
         .into_iter()
         .map(|x| crate::Entity {
             handle: crate::Handle(1),
-            common: crate::Common { layer: x.layer.into(), color: x.color, ..Default::default() },
+            common: crate::Common { layer: x.layer.into(), color: super::block_colour(x.layer, x.color), ..Default::default() },
             kind: x.kind,
         })
         .collect()

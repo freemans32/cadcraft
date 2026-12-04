@@ -816,7 +816,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(RISER_APP, &common.xdata, p.to_xdata()?);
         common.layer = RISER_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(RISER_LAYER);
         self.ensure_cable_line_layers(&p);
         let insert = crate::Insert { block, insert: v3(origin), ..Default::default() };

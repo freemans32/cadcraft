@@ -610,7 +610,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(CEILING_APP, &common.xdata, p.to_xdata()?);
         common.layer = CEILING_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(CEILING_LAYER);
         self.ensure_layer(CEILING_GRID_LAYER);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
@@ -657,7 +657,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(STAIR_APP, &common.xdata, p.to_xdata()?);
         common.layer = STAIR_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(STAIR_LAYER);
         let insert = crate::Insert { block, insert: v3(at), rotation, ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))
@@ -682,7 +682,7 @@ impl crate::Drawing {
         let pieces = p.generate()?;
         common.xdata = xdata::replace(RAIL_APP, &common.xdata, p.to_xdata()?);
         common.layer = RAIL_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(RAIL_LAYER);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

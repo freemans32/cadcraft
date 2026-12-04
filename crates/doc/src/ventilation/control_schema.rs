@@ -189,7 +189,7 @@ impl crate::Drawing {
         let pieces = self.generate_control_schema(p)?;
         common.xdata = xdata::replace(CONTROL_SCHEMA_APP, &common.xdata, p.to_xdata()?);
         common.layer = CONTROL_SCHEMA_LAYER.into();
-        let block = self.hvac_block(pieces);
+        let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(CONTROL_SCHEMA_LAYER);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))

@@ -378,6 +378,14 @@ fn restore_cable_colours(s: &mut Session, i: usize) {
     }
 }
 
+/// The objects drawn before their pieces followed the colour given to them are made to follow it (nothing changes on screen while they are
+/// ByLayer).
+fn let_objects_take_their_colour(s: &mut Session, i: usize) {
+    if let Some(st) = s.docs.get_mut(i) {
+        std::sync::Arc::make_mut(&mut st.doc).let_objects_take_their_colour();
+    }
+}
+
 /// Add a [`read_file`] result to the session as the active drawing: the fast half of OPEN.
 pub fn finish_open(s: &mut Session, f: ReadFile) -> Result<Value> {
     let ReadFile { drawing, binary_dxf, name, path } = f;
@@ -385,6 +393,7 @@ pub fn finish_open(s: &mut Session, f: ReadFile) -> Result<Value> {
     super::blocks::xref::after_open(s, i);
     super::image::after_open(s, i);
     restore_cable_colours(s, i);
+    let_objects_take_their_colour(s, i);
     // The host's UI thread: the lines for object snaps are read on a worker.
     super::underlay::after_open(s, i, true);
     Ok(opened(s, i, true))
@@ -461,6 +470,7 @@ fn run_open(s: &mut Session, p: &Value) -> Result<Value> {
             super::blocks::xref::after_open(s, i);
             super::image::after_open(s, i);
             restore_cable_colours(s, i);
+            let_objects_take_their_colour(s, i);
             super::underlay::after_open(s, i, false);
             return Ok(opened(s, i, true));
         }
@@ -474,6 +484,7 @@ fn run_open(s: &mut Session, p: &Value) -> Result<Value> {
     super::blocks::xref::after_open(s, i);
     super::image::after_open(s, i);
     restore_cable_colours(s, i);
+    let_objects_take_their_colour(s, i);
     super::underlay::after_open(s, i, false);
     Ok(opened(s, i, false))
 }
