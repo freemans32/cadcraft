@@ -23,11 +23,16 @@ pub fn specs() -> Vec<CommandSpec> {
                 "{points | handle (closed polyline), name?, use?: office|meeting|lightWorkshop|workshop|toilet|shower|\
                  showerToilet|sanitary|washbasins (a workplace) | kitchen|bathroom|wetRoom|wc|mainRoom (a dwelling), building?: tertiary|dwelling (the use \
                  becomes one of that building when it is not), occupants? (0 or more), fixtures?, collective?, mainRooms? (of the dwelling, for its flows), \
-                 multipleWc? (the dwelling has two toilets or more), flow? (m³/h), showFlow? (false: the label does not show the flow), area? (m², \
+                 multipleWc? (the dwelling has two toilets or more), dwelling? (its name: its rooms are added up by DWELLINGCHECK), selfAdjusting? \
+                 (humidity-controlled ventilation: flows of the product's approval, by hand), hood? (a kitchen with a hood connected: a lower flow, by hand), \
+                 flow? (m³/h), showFlow? (false: the label does not show the flow), area? (m², \
                  given by hand; null: the outline's), voidHeight? (mm available above the false ceiling for ducts), labelHeight? (mm)} \
                  → {handle, area (m²), flow (m³/h)}",
             )
             .interactive(|s| Ok(Box::new(SpaceAddM::new(s)))),
+        CommandSpec::new("dwellingcheck", "Dwelling Check", run_dwellingcheck)
+            .menu(&["Draw", "HVAC", "Dwelling Check"])
+            .params("{} → {dwellings: [{name, mainRooms, mainRoomsDrawn, selfAdjusting, extract, kitchen, totalMin, kitchenMin, ok}]} (order of 24 March 1982, art. 4)"),
         CommandSpec::new("airterminaladd", "Air Terminal", run_airterminaladd)
             .menu(&["Draw", "HVAC", "Air Terminal"])
             .params(
@@ -38,7 +43,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(TerminalAddM::new(s)))),
         CommandSpec::new("spaceedit", "Edit Space", run_spaceedit)
             .params(
-                "{handle | handles, name?, use?, building?: tertiary|dwelling, occupants?, fixtures?, collective?, mainRooms?, multipleWc?, showFlow?, \
+                "{handle | handles, name?, use?, building?: tertiary|dwelling, occupants?, fixtures?, collective?, mainRooms?, multipleWc?, dwelling?, \
+                 selfAdjusting?, hood?, showFlow?, \
                  area? (m²; null: the outline's), flow? (m³/h; null: the labour code's or the dwelling order's), \
                  voidHeight? (mm available above the false ceiling for ducts; null: the unit's)} \
                  → {regenerated, flow}",
@@ -177,7 +183,47 @@ fn space_options(cmd: &str, p: &Value, mut o: cadcraft_doc::SpaceOptions) -> Res
         Some(Value::Null) => o.area_m2 = None,
         Some(_) => o.area_m2 = positive_param(cmd, p, "area")?,
     }
+    if let Some(name) = str_param(p, "dwelling") {
+        o.dwelling = name.trim().to_string();
+    }
+    if let Some(v) = p.get("selfAdjusting").and_then(Value::as_bool) {
+        o.self_adjusting = v;
+    }
+    if let Some(v) = p.get("hood").and_then(Value::as_bool) {
+        o.hood = v;
+    }
     Ok(o)
+}
+
+/// DWELLINGCHECK: what each dwelling extracts against what the order of 1982 asks of it (article 4).
+fn run_dwellingcheck(s: &mut Session, _p: &Value) -> Result<Value> {
+    let checks = s.doc()?.dwelling_checks();
+    if checks.is_empty() {
+        s.echo("No dwelling: give the rooms of a dwelling its name (Properties, Dwelling).");
+    }
+    let mut out = Vec::new();
+    for d in &checks {
+        let kitchen = d.kitchen_min_m3h.map_or_else(String::new, |k| format!(", kitchen {:.0} of {k:.0}", d.kitchen_m3h));
+        let rooms = if d.main_rooms_drawn as u32 == d.main_rooms {
+            String::new()
+        } else {
+            format!(" ({} main rooms drawn)", d.main_rooms_drawn)
+        };
+        s.echo(format!(
+            "Dwelling {}, {} main rooms{rooms}{}: {:.0} m³/h extracted of {:.0} at the least{kitchen}: {}",
+            d.name,
+            d.main_rooms,
+            if d.self_adjusting { ", humidity-controlled" } else { "" },
+            d.extract_m3h,
+            d.total_min_m3h,
+            if d.ok() { "OK" } else { "NOT ENOUGH" }
+        ));
+        out.push(json!({
+            "name": d.name, "mainRooms": d.main_rooms, "mainRoomsDrawn": d.main_rooms_drawn, "selfAdjusting": d.self_adjusting,
+            "extract": d.extract_m3h, "kitchen": d.kitchen_m3h, "totalMin": d.total_min_m3h, "kitchenMin": d.kitchen_min_m3h, "ok": d.ok(),
+        }));
+    }
+    Ok(json!({ "dwellings": out }))
 }
 
 fn spaces_count(d: &Drawing) -> usize {
@@ -941,7 +987,7 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
             Some(_) => Some(positive_param(CMD, p, "voidHeight")?),
         },
         dwelling: building_param(CMD, p)?,
-        options: ["mainRooms", "multipleWc", "showFlow", "area"].iter().any(|k| p.get(*k).is_some()).then(|| p.clone()),
+        options: ["mainRooms", "multipleWc", "showFlow", "area", "dwelling", "selfAdjusting", "hood"].iter().any(|k| p.get(*k).is_some()).then(|| p.clone()),
     };
     // `fixtures` alone changes the count of the spaces' grouped sanitary rooms or washbasins.
     if c.room.is_none() && p.get("fixtures").is_some_and(|v| !v.is_null()) {

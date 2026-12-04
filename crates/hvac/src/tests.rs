@@ -383,3 +383,17 @@ fn the_rooms_of_a_dwelling_get_the_peak_extract_flows_of_the_1982_order() {
     assert_eq!(dwelling_extract_rate(RoomUse::MainRoom, 3, false), Some(0.0));
     assert_eq!(dwelling_extract_rate(RoomUse::Office, 3, false), None);
 }
+
+#[test]
+fn a_dwelling_must_extract_at_the_least_what_article_4_asks_and_a_self_adjusting_one_its_floor() {
+    use crate::rates::dwelling_minimum;
+    let standard: Vec<(f64, Option<f64>)> = (1..=7).map(|n| dwelling_minimum(n, false)).collect();
+    let totals: Vec<f64> = standard.iter().map(|m| m.0).collect();
+    let kitchens: Vec<f64> = standard.iter().filter_map(|m| m.1).collect();
+    assert_eq!(totals, [35.0, 60.0, 75.0, 90.0, 105.0, 120.0, 135.0]);
+    assert_eq!(kitchens, [20.0, 30.0, 45.0, 45.0, 45.0, 45.0, 45.0]);
+    let floor: Vec<(f64, Option<f64>)> = (1..=7).map(|n| dwelling_minimum(n, true)).collect();
+    assert_eq!(floor.iter().map(|m| m.0).collect::<Vec<_>>(), [10.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0]);
+    assert!(floor.iter().all(|m| m.1.is_none()));
+    assert_eq!(dwelling_minimum(12, false), dwelling_minimum(7, false), "seven and more");
+}

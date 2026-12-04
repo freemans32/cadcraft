@@ -3969,3 +3969,23 @@ echo	A file could not be read: {a}	Un fichier n'a pas pu être lu : {a}
 	A trunking needs two different points.	Une goulotte a besoin de deux points différents.
 	Select trunking only.	Ne sélectionnez que des goulottes.
 echo	Current settings: Usage = {a}, Size = {b}	Paramètres actuels : Usage = {a}, Dimensions = {b}
+	Dwelling Check	Contrôle des logements
+	Tertiary	Tertiaire
+	Dwelling	Logement
+	Main room (living room, bedroom)	Pièce principale (séjour, chambre)
+	Bathroom or shower room	Salle de bains ou de douche
+	Other wet room	Autre salle d'eau
+	WC	WC
+	Main rooms of the dwelling	Pièces principales du logement
+	Two toilets or more	Deux WC ou plus
+	Humidity-controlled ventilation	VMC hygroréglable
+	Hood connected	Hotte raccordée
+	Type the flow of the product's technical approval	Saisir le débit de l'Avis Technique du produit
+	Dwelling extracts (m³/h)	Extraction du logement (m³/h)
+	Kitchen at the least (m³/h)	Cuisine au minimum (m³/h)
+	enough	suffisant
+	NOT ENOUGH	INSUFFISANT
+	Dwelling order of 1982	Arrêté logement de 1982
+	Show the flow	Afficher le débit
+	Area of the outline	Surface du contour
+	Name, thickness and elevation	Nom, épaisseur et niveau

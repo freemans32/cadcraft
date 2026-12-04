@@ -1488,6 +1488,42 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
             }
         });
     }
+    if dwelling == Some(true) {
+        // The dwelling the rooms are in: its rooms are added up and checked against the order (article 4).
+        let name = shared(&spaces.iter().map(|p| p.options.dwelling.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Dwelling", |ui| {
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("space_dwelling", &ids)), name).filter(|t| t != VARIES) {
+                action = edit("dwelling", json!(t.trim()));
+            }
+        });
+        let mut on = spaces.iter().all(|p| p.options.self_adjusting);
+        prop_row(ui, "Humidity-controlled ventilation", |ui| {
+            if ui.checkbox(&mut on, "").changed() {
+                action = edit("selfAdjusting", json!(on));
+            }
+        });
+        if let ([p], [_]) = (spaces, sel)
+            && let Some(c) = d.dwelling_checks().into_iter().find(|c| !p.options.dwelling.trim().is_empty() && c.name.eq_ignore_ascii_case(p.options.dwelling.trim()))
+        {
+            let verdict = if c.ok() { crate::i18n::t("enough") } else { crate::i18n::t("NOT ENOUGH") };
+            prop_row(ui, "Dwelling extracts (m³/h)", |ui| read_only(ui, &format!("{:.0} / {:.0} — {verdict}", c.extract_m3h, c.total_min_m3h)));
+            if let Some(k) = c.kitchen_min_m3h {
+                prop_row(ui, "Kitchen at the least (m³/h)", |ui| read_only(ui, &format!("{:.0} / {k:.0}", c.kitchen_m3h)));
+            }
+        }
+    }
+    if spaces.iter().any(|p| p.room == RoomUse::Kitchen) {
+        let mut on = spaces.iter().all(|p| p.options.hood);
+        prop_row(ui, "Hood connected", |ui| {
+            if ui.checkbox(&mut on, "").changed() {
+                action = edit("hood", json!(on));
+            }
+        });
+    }
+    // With a humidity-controlled ventilation or a hood, the order gives no figure: the flow is the product's, typed below.
+    if spaces.iter().any(|p| p.room.is_dwelling() && p.flow_m3h.is_none() && (p.options.self_adjusting || (p.options.hood && p.room == RoomUse::Kitchen))) {
+        prop_row(ui, "Note", |ui| read_only(ui, crate::i18n::t("Type the flow of the product's technical approval")));
+    }
     if spaces.iter().any(|p| p.room == RoomUse::Wc) {
         let mut on = spaces.iter().all(|p| p.options.multiple_wc);
         prop_row(ui, "Two toilets or more", |ui| {

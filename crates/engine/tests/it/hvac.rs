@@ -318,3 +318,33 @@ fn rooms_of_a_dwelling_get_the_flows_of_the_1982_order_and_a_space_can_hide_its_
     assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "area": -3})).is_err());
     assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "building": "castle"})).is_err());
 }
+
+#[test]
+fn dwellingcheck_adds_up_the_rooms_of_each_dwelling_against_the_least_the_order_asks() {
+    let mut s = metric();
+    let sq = json!([[0, 0], [3000, 0], [3000, 3000], [0, 3000]]);
+    let room = |s: &mut Session, extra: Value| {
+        let mut p = json!({"points": sq, "mainRooms": 2, "dwelling": "A1"});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        s.execute("spaceadd", &p).unwrap()
+    };
+    room(&mut s, json!({"use": "mainRoom"}));
+    room(&mut s, json!({"use": "mainRoom"}));
+    let kitchen = room(&mut s, json!({"use": "kitchen"}));
+    room(&mut s, json!({"use": "bathroom"}));
+    let check = |s: &mut Session| s.execute("dwellingcheck", &json!({})).unwrap()["dwellings"][0].clone();
+    let c = check(&mut s);
+    assert_eq!((c["name"].as_str(), c["mainRoomsDrawn"].as_u64()), (Some("A1"), Some(2)));
+    assert_eq!(c["ok"], true, "the peak flows of article 3 are more than enough: {c}");
+    // A hood: the kitchen's flow is typed lower, under the kitchen's least.
+    s.execute("spaceedit", &json!({"handle": kitchen["handle"], "hood": true, "flow": 25})).unwrap();
+    let c = check(&mut s);
+    assert_eq!(c["ok"], false, "{c}");
+    assert!(c["kitchen"].as_f64() < c["kitchenMin"].as_f64());
+    // Humidity-controlled: only the floor of the total holds, and these low flows pass it.
+    let hs: Vec<Value> = s.doc().unwrap().model.iter().filter(|e| space_of(e).is_some()).map(|e| json!(e.handle.hex())).collect();
+    s.execute("spaceedit", &json!({"handles": hs, "selfAdjusting": true})).unwrap();
+    let c = check(&mut s);
+    assert!(c["kitchenMin"].is_null() && c["ok"] == true, "{c}");
+    assert!(c["totalMin"].as_f64().unwrap() < 60.0);
+}

@@ -109,3 +109,17 @@ pub fn dwelling_extract_rate(room: RoomUse, main_rooms: u32, multiple_wc: bool) 
         _ => return None,
     })
 }
+
+/// What a dwelling of `main_rooms` main rooms must extract at the least, m³/h (order of 24 March 1982, article 4 as amended on 28
+/// October 1983): the total of its rooms and, for the kitchen, its reduced flow. With a ventilation that adjusts itself to the air's
+/// humidity or pollution (humidity-controlled), only the total's floor holds, the rest being the product's technical approval's: the
+/// kitchen's is then `None`. Seven main rooms and more give the same.
+pub fn dwelling_minimum(main_rooms: u32, self_adjusting: bool) -> (f64, Option<f64>) {
+    let k = (main_rooms.clamp(1, 7) - 1) as usize;
+    if self_adjusting {
+        return ([10.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0].get(k).copied().unwrap_or(35.0), None);
+    }
+    let total = [35.0, 60.0, 75.0, 90.0, 105.0, 120.0, 135.0].get(k).copied().unwrap_or(135.0);
+    let kitchen = [20.0, 30.0, 45.0, 45.0, 45.0, 45.0, 45.0].get(k).copied().unwrap_or(45.0);
+    (total, Some(kitchen))
+}

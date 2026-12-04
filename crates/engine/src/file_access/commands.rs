@@ -92,6 +92,7 @@ pub const NO_FILES: &[&str] = &[
     "spaceadd",
     "airterminaladd",
     "spaceedit",
+    "dwellingcheck",
     "airterminaledit",
     "airterminalmodeledit",
     "ahuadd",

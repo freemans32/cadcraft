@@ -79,6 +79,16 @@ pub struct SpaceOptions {
     /// The area given by hand, m² (the habitable area, say); `None`: that of the outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub area_m2: Option<f64>,
+    /// The dwelling the room is in (\"A12\"…): its rooms are added up to check what it extracts. Empty: in none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dwelling: String,
+    /// Whether the dwelling's ventilation adjusts itself to the air (humidity-controlled): its flows are then those of the product's
+    /// technical approval, and only the floor of the total holds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub self_adjusting: bool,
+    /// Whether a hood is built in and connected to the kitchen's extract: a lower flow is then allowed, given by hand.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hood: bool,
 }
 
 fn three() -> u32 {
@@ -87,7 +97,7 @@ fn three() -> u32 {
 
 impl Default for SpaceOptions {
     fn default() -> Self {
-        SpaceOptions { main_rooms: 3, multiple_wc: false, show_flow: true, area_m2: None }
+        SpaceOptions { main_rooms: 3, multiple_wc: false, show_flow: true, area_m2: None, dwelling: String::new(), self_adjusting: false, hood: false }
     }
 }
 
@@ -102,6 +112,9 @@ impl SpaceParams {
         self.units.validate()?;
         if self.void_height_mm.is_some_and(|h| !(h.is_finite() && (20.0..=super::MAX_VOID_MM).contains(&h))) {
             return Err(invalid(format!("The height available is 20 to {} mm.", super::MAX_VOID_MM)));
+        }
+        if self.options.dwelling.chars().count() > 60 || self.options.dwelling.chars().any(char::is_control) {
+            return Err(invalid("A dwelling's name is one line of at most 60 characters."));
         }
         if !(1..=MAX_MAIN_ROOMS).contains(&self.options.main_rooms) {
             return Err(invalid(format!("A dwelling has 1 to {MAX_MAIN_ROOMS} main rooms.")));
@@ -302,5 +315,74 @@ impl crate::Drawing {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+}
+
+/// What a dwelling extracts against what the order of 1982 asks of it (article 4): its rooms added up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DwellingCheck {
+    pub name: String,
+    /// The main rooms it is given (the most its rooms say), and those drawn in it.
+    pub main_rooms: u32,
+    pub main_rooms_drawn: usize,
+    pub self_adjusting: bool,
+    /// What its rooms extract, and its kitchens, m³/h.
+    pub extract_m3h: f64,
+    pub kitchen_m3h: f64,
+    /// The least it must extract, and its kitchen (`None` for a humidity-controlled ventilation).
+    pub total_min_m3h: f64,
+    pub kitchen_min_m3h: Option<f64>,
+}
+
+impl DwellingCheck {
+    /// Whether it extracts enough, in all and from its kitchen.
+    pub fn ok(&self) -> bool {
+        self.extract_m3h + 1e-9 >= self.total_min_m3h && self.kitchen_min_m3h.is_none_or(|k| self.kitchen_m3h + 1e-9 >= k)
+    }
+}
+
+impl crate::Drawing {
+    /// Every dwelling named on rooms of model space, with what it extracts and the least it must, sorted by name.
+    pub fn dwelling_checks(&self) -> Vec<DwellingCheck> {
+        let mut out: Vec<DwellingCheck> = Vec::new();
+        for p in self.model.iter().filter_map(|e| space_of(e)).filter(|p| p.room.is_dwelling()) {
+            let name = p.options.dwelling.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let i = match out.iter().position(|d| d.name.eq_ignore_ascii_case(name)) {
+                Some(i) => i,
+                None => {
+                    out.push(DwellingCheck {
+                        name: name.to_string(),
+                        main_rooms: 0,
+                        main_rooms_drawn: 0,
+                        self_adjusting: false,
+                        extract_m3h: 0.0,
+                        kitchen_m3h: 0.0,
+                        total_min_m3h: 0.0,
+                        kitchen_min_m3h: None,
+                    });
+                    out.len() - 1
+                }
+            };
+            let Some(d) = out.get_mut(i) else { continue };
+            d.main_rooms = d.main_rooms.max(p.options.main_rooms);
+            d.self_adjusting |= p.options.self_adjusting;
+            let flow = p.flow().unwrap_or(0.0);
+            match p.room {
+                RoomUse::MainRoom => d.main_rooms_drawn += 1,
+                RoomUse::Kitchen => {
+                    d.kitchen_m3h += flow;
+                    d.extract_m3h += flow;
+                }
+                _ => d.extract_m3h += flow,
+            }
+        }
+        for d in &mut out {
+            (d.total_min_m3h, d.kitchen_min_m3h) = cadcraft_hvac::dwelling_minimum(d.main_rooms, d.self_adjusting);
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
     }
 }
