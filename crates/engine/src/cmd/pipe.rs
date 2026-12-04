@@ -459,20 +459,20 @@ impl PipeAddM {
     }
     fn settings(&self, s: &mut Session) {
         let dn = self.shown_dn();
-        let mut gas = String::new();
-        if self.last.service.has_gas_tube() {
-            gas = format!(", Gas = {}", self.size_text(self.last.gas_mm.unwrap_or(15.88)));
-        }
-        if self.last.service == PipeService::RefrigerantTriple {
-            gas.push_str(&format!(", HPgas = {}", self.size_text(self.last.gas2_mm.unwrap_or(19.05))));
-        }
         s.echo(format!(
-            "Current settings: Service = {}, Leg = {}, {} = {dn}{gas}, Insulation = {}",
+            "Current settings: Service = {}, Leg = {}, {} = {dn}, Insulation = {}",
             self.last.service.name(),
             if self.last.service.has_legs() { self.last.leg.name() } else { "-" },
             if self.last.service.has_gas_tube() { "Liquid" } else { "Diameter" },
             self.last.insulation_mm
         ));
+        // The gas tubes on a line of their own, so the line above keeps text between its values (translated by pattern).
+        if self.last.service.has_gas_tube() {
+            s.echo(format!("Gas = {}", self.size_text(self.last.gas_mm.unwrap_or(15.88))));
+        }
+        if self.last.service == PipeService::RefrigerantTriple {
+            s.echo(format!("HPgas = {}", self.size_text(self.last.gas2_mm.unwrap_or(19.05))));
+        }
     }
     /// A size as it is spoken: inches for a refrigerant tube, else millimetres.
     fn size_text(&self, mm: f64) -> String {

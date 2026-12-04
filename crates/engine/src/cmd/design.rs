@@ -600,10 +600,10 @@ impl Interactive for StairAddM {
                 match add_stair(s, st, start, (p - start).angle()) {
                     Ok(_) => {
                         s.last_used.design = self.last.clone();
-                        s.echo(format!(
-                            "Stair {name}: {risers} risers of {riser:.0} mm{}",
-                            if comfortable { "" } else { " (Blondel: 2 riser + tread is not within 600 to 650 mm)" }
-                        ));
+                        s.echo(format!("Stair {name}: {risers} risers of {riser:.0} mm"));
+                        if !comfortable {
+                            s.echo("Blondel: 2 riser + tread is not within 600 to 650 mm.");
+                        }
                         Ok(Step::Done)
                     }
                     Err(e) => {

@@ -4001,3 +4001,488 @@ echo	Current settings: Usage = {a}, Size = {b}	Paramètres actuels : Usage = {a}
 	UCS Icon at Origin	Icône SCU à l'origine
 	World	Général
 	Z	Z
+	An opening's width and height are more than 0 and at most {MAX_OPENING_MM} mm.	La largeur et la hauteur d'une ouverture sont supérieures à 0 et au plus de {MAX_OPENING_MM} mm.
+echo	An opening's width and height are more than 0 and at most {MAX_OPENING_MM} mm.	La largeur et la hauteur d'une ouverture sont supérieures à 0 et au plus de {MAX_OPENING_MM} mm.
+	An opening's sill is 0 to {MAX_OPENING_MM} mm.	L'allège d'une ouverture est de 0 à {MAX_OPENING_MM} mm.
+echo	An opening's sill is 0 to {MAX_OPENING_MM} mm.	L'allège d'une ouverture est de 0 à {MAX_OPENING_MM} mm.
+	The wall faces of an opening are not usable.	Les faces de mur d'une ouverture ne sont pas utilisables.
+	The drawing units are not usable.	Les unités du dessin ne sont pas utilisables.
+	An opening needs a usable position and angle.	Une ouverture a besoin d'une position et d'un angle utilisables.
+	An accessory is longer than 0 and at most {MAX_ACCESSORY_LENGTH_MM} mm.	Un accessoire mesure plus de 0 et au plus {MAX_ACCESSORY_LENGTH_MM} mm.
+echo	An accessory is longer than 0 and at most {MAX_ACCESSORY_LENGTH_MM} mm.	Un accessoire mesure plus de 0 et au plus {MAX_ACCESSORY_LENGTH_MM} mm.
+	An accessory sits on a duct of 20 to 5000 mm.	Un accessoire se pose sur une gaine de 20 à 5000 mm.
+	An accessory's height is 20 to 5000 mm.	La hauteur d'un accessoire est de 20 à 5000 mm.
+	An accessory's loss coefficient is 0 to {MAX_ACCESSORY_ZETA}.	Le coefficient de perte d'un accessoire est de 0 à {MAX_ACCESSORY_ZETA}.
+echo	An accessory's loss coefficient is 0 to {MAX_ACCESSORY_ZETA}.	Le coefficient de perte d'un accessoire est de 0 à {MAX_ACCESSORY_ZETA}.
+	An accessory's pressure drop is 0 to {MAX_ACCESSORY_PA} Pa.	La perte de charge d'un accessoire est de 0 à {MAX_ACCESSORY_PA} Pa.
+echo	An accessory's pressure drop is 0 to {MAX_ACCESSORY_PA} Pa.	La perte de charge d'un accessoire est de 0 à {MAX_ACCESSORY_PA} Pa.
+	An accessory needs a usable position and angle.	Un accessoire a besoin d'une position et d'un angle utilisables.
+	The drawing keeps at most 256 cable types.	Le dessin garde au plus 256 types de câbles.
+	The protocol of a bus is Modbus RTU, BACnet MS/TP, KNX TP or M-Bus.	Le protocole d'un bus est Modbus RTU, BACnet MS/TP, KNX TP ou M-Bus.
+	The setpoint of a device is a number.	La consigne d'un appareil est un nombre.
+	The height of a device is 0 to 50000 mm.	La hauteur d'un appareil est de 0 à 50000 mm.
+	The clearance is 0 to 1000 mm.	Le jeu est de 0 à 1000 mm.
+	Select ducts only.	Sélectionnez uniquement des gaines.
+	The two ducts do not cross, and the first is not wholly inside the width of the second.	Les deux gaines ne se croisent pas, et la première n'est pas entièrement dans la largeur de la seconde.
+	The two ducts do not cross.	Les deux gaines ne se croisent pas.
+	The four elbows do not fit on the duct: the crossing is too near its ends.	Les quatre coudes ne tiennent pas sur la gaine : le croisement est trop près de ses extrémités.
+	That ceiling has too many tiles (at most {MAX_TILES}): use a bigger tile.	Ce plafond a trop de dalles (au plus {MAX_TILES}) : prenez une dalle plus grande.
+echo	That ceiling has too many tiles (at most {MAX_TILES}): use a bigger tile.	Ce plafond a trop de dalles (au plus {MAX_TILES}) : prenez une dalle plus grande.
+	The space has no outline.	Le local n'a pas de contour.
+	The space's outline encloses no area.	Le contour du local n'entoure aucune surface.
+	No cell of that grid falls inside the space.	Aucune case de cette grille ne tombe dans le local.
+	Place 1 to {MAX_DISTRIBUTED} terminals.	Placez de 1 à {MAX_DISTRIBUTED} bouches.
+echo	Place 1 to {MAX_DISTRIBUTED} terminals.	Placez de 1 à {MAX_DISTRIBUTED} bouches.
+	The terminals don't fit inside the space: place them one by one.	Les bouches ne tiennent pas dans le local : placez-les une par une.
+	The extra length of a duct is 0 to 1000 m.	La longueur en plus d'une gaine est de 0 à 1000 m.
+	The corners of a reducer are numbers of millimetres.	Les angles d'une réduction sont des nombres de millimètres.
+	An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.	Une coupe d'extrémité fait au plus {MAX_CUT_DEG} degrés, et le biais doit être plus court que la moitié du tronçon.
+echo	An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.	Une coupe d'extrémité fait au plus {MAX_CUT_DEG} degrés, et le biais doit être plus court que la moitié du tronçon.
+	An elbow turns by 0 to 180 degrees, with a radius above 0.	Un coude tourne de 0 à 180 degrés, avec un rayon supérieur à 0.
+	The insulation inside a duct leaves a clear section.	L'isolant intérieur d'une gaine laisse une section libre.
+	The altitude of a duct's underside is a number of millimetres.	L'altitude du dessous d'une gaine est un nombre de millimètres.
+	The object is not a block reference.	L'objet n'est pas une référence de bloc.
+	The section of a cable is 0.05 to 630 mm².	La section d'un câble est de 0,05 à 630 mm².
+	The cable as it is written is 1 to 80 characters.	Le câble tel qu'il est écrit fait de 1 à 80 caractères.
+	The rating of a protection is 1 to 2500 A.	Le calibre d'une protection est de 1 à 2500 A.
+	The power factor is 0.1 to 1.	Le facteur de puissance est de 0,1 à 1.
+	The ambient temperature is -20 to 80 °C.	La température ambiante est de -20 à 80 °C.
+	The number of circuits laid together is 1 to 100.	Le nombre de circuits jointifs est de 1 à 100.
+	The extra length of a cable is 0 to 1000 m.	La longueur en plus d'un câble est de 0 à 1000 m.
+	The power of a device is 0 or more (W).	La puissance d'un appareil est de 0 ou plus (W).
+	The flux of a luminaire is 0 or more (lm).	Le flux d'un luminaire est de 0 ou plus (lm).
+echo	The {what} of a distribution board is {a} to {b} mm.	La {what} d'un tableau électrique est de {a} à {b} mm.
+	The rating of a board's supply is 1 to 10000 A.	Le calibre de l'alimentation d'un tableau est de 1 à 10000 A.
+	The object is not a cable.	L'objet n'est pas un câble.
+	The refrigerant charge is above 0 and at most 100000 kg.	La charge de fluide frigorigène est supérieure à 0 et au plus de 100000 kg.
+	The refrigerant is named in 32 characters at most.	Le nom du fluide frigorigène fait au plus 32 caractères.
+	An equipment's sizes are 50 to {MAX_EQUIPMENT_MM} mm.	Les dimensions d'un équipement sont de 50 à {MAX_EQUIPMENT_MM} mm.
+echo	An equipment's sizes are 50 to {MAX_EQUIPMENT_MM} mm.	Les dimensions d'un équipement sont de 50 à {MAX_EQUIPMENT_MM} mm.
+	An equipment's electrical power is 0 or more kW.	La puissance électrique d'un équipement est de 0 kW ou plus.
+	An equipment's power is more than 0 and at most 100 000 kW.	La puissance d'un équipement est supérieure à 0 et au plus de 100 000 kW.
+	An equipment's weight is more than 0 and at most 10 000 000 kg.	Le poids d'un équipement est supérieur à 0 et au plus de 10 000 000 kg.
+	An equipment has at most {MAX_EQUIPMENT_FANS} fans.	Un équipement a au plus {MAX_EQUIPMENT_FANS} ventilateurs.
+echo	An equipment has at most {MAX_EQUIPMENT_FANS} fans.	Un équipement a au plus {MAX_EQUIPMENT_FANS} ventilateurs.
+	The service clearance is 0 to 10 000 mm.	L'espace de maintenance est de 0 à 10 000 mm.
+	The model, reference and connections have at most {MAX_TEXT_CHARS} characters, without control characters.	Le modèle, la référence et les raccordements font au plus {MAX_TEXT_CHARS} caractères, sans caractères de contrôle.
+echo	The model, reference and connections have at most {MAX_TEXT_CHARS} characters, without control characters.	Le modèle, la référence et les raccordements font au plus {MAX_TEXT_CHARS} caractères, sans caractères de contrôle.
+	An equipment needs a usable position and angle.	Un équipement a besoin d'une position et d'un angle utilisables.
+	An equipment model has a name and sizes above zero.	Un modèle d'équipement a un nom et des dimensions supérieures à zéro.
+	This piece of furniture is not in the catalogue.	Ce meuble n'est pas dans le catalogue.
+	The power of an appliance is 0 or more watts.	La puissance d'un appareil est de 0 watt ou plus.
+echo	The label height is {a} to {b} mm.	La hauteur de l'étiquette est de {a} à {b} mm.
+	The altitude of the underside is a number of millimetres.	L'altitude du dessous est un nombre de millimètres.
+	The object was scaled or arrayed: it can't be regenerated.	L'objet a été mis à l'échelle ou mis en réseau : il ne peut pas être régénéré.
+	The name of a sub-network is at most 80 characters.	Le nom d'un sous-réseau fait au plus 80 caractères.
+	The colour of a sub-network is written #rrggbb.	La couleur d'un sous-réseau s'écrit #rrvvbb.
+	The drawing has more than {MAX_DUCTS} ducts.	Le dessin a plus de {MAX_DUCTS} gaines.
+echo	The drawing has more than {MAX_DUCTS} ducts.	Le dessin a plus de {MAX_DUCTS} gaines.
+	The drawing would have more than {MAX_DUCTS} ducts.	Le dessin aurait plus de {MAX_DUCTS} gaines.
+echo	The drawing would have more than {MAX_DUCTS} ducts.	Le dessin aurait plus de {MAX_DUCTS} gaines.
+	The report is not the network's.	Le rapport n'est pas celui du réseau.
+echo	The gas tubes are {a} to {b} mm across.	Les tubes gaz font de {a} à {b} mm de diamètre.
+	The insulation is 0 to {MAX_PIPE_INSULATION_MM} mm.	L'isolant est de 0 à {MAX_PIPE_INSULATION_MM} mm.
+echo	The insulation is 0 to {MAX_PIPE_INSULATION_MM} mm.	L'isolant est de 0 à {MAX_PIPE_INSULATION_MM} mm.
+	The load of a pipe is 0 or more.	La charge d'une tuyauterie est de 0 ou plus.
+	The altitude of a pipe is not usable.	L'altitude d'une tuyauterie n'est pas utilisable.
+	The slope of a drain is 0 to {MAX_PIPE_SLOPE_PCT} %.	La pente d'une évacuation est de 0 à {MAX_PIPE_SLOPE_PCT} %.
+echo	The slope of a drain is 0 to {MAX_PIPE_SLOPE_PCT} %.	La pente d'une évacuation est de 0 à {MAX_PIPE_SLOPE_PCT} %.
+	What an elbow takes of a pipe is 0 to its length.	Ce qu'un coude prend d'une tuyauterie est de 0 à sa longueur.
+	The extra length of a pipe is 0 to 1000 m.	La longueur en plus d'une tuyauterie est de 0 à 1000 m.
+	The object is not a pipe.	L'objet n'est pas une tuyauterie.
+	Pipes are sized {MAX_PIPES} at a time at most.	Les tuyauteries se dimensionnent au plus {MAX_PIPES} à la fois.
+echo	Pipes are sized {MAX_PIPES} at a time at most.	Les tuyauteries se dimensionnent au plus {MAX_PIPES} à la fois.
+	Pipe networks are read {MAX_PIPES} pipes at a time at most.	Les réseaux de tuyauteries se lisent au plus {MAX_PIPES} tuyauteries à la fois.
+echo	Pipe networks are read {MAX_PIPES} pipes at a time at most.	Les réseaux de tuyauteries se lisent au plus {MAX_PIPES} tuyauteries à la fois.
+	Select a pipe, a part or a riser that is on a network.	Sélectionnez une tuyauterie, un accessoire ou une colonne d'un réseau.
+	That line type is not one of the network line types.	Ce type de ligne n'est pas un des types de ligne des réseaux.
+	The load of a riser line is 0 or more.	La charge d'une ligne de colonne est de 0 ou plus.
+	The height of the rooms is above 0 and at most 100 m.	La hauteur des pièces est supérieure à 0 et au plus de 100 m.
+	The colour of a riser's line is written #rrggbb.	La couleur d'une ligne de colonne s'écrit #rrvvbb.
+	The drain of a fixture is 20 to 400 mm across.	L'évacuation d'un appareil sanitaire fait de 20 à 400 mm de diamètre.
+	An opening in a slab has 3 to {MAX_SLAB_VERTICES} points that are usable numbers.	Une trémie dans une dalle a de 3 à {MAX_SLAB_VERTICES} points qui sont des nombres utilisables.
+echo	An opening in a slab has 3 to {MAX_SLAB_VERTICES} points that are usable numbers.	Une trémie dans une dalle a de 3 à {MAX_SLAB_VERTICES} points qui sont des nombres utilisables.
+	An opening in a slab encloses no area.	Une trémie dans une dalle n'entoure aucune surface.
+	An opening in a slab is inside its outline.	Une trémie dans une dalle est à l'intérieur de son contour.
+	The object is not a slab.	L'objet n'est pas une dalle.
+	The slab is scaled to nothing.	La dalle est réduite à rien.
+echo	The height available is 20 to {a} mm.	La hauteur disponible est de 20 à {a} mm.
+echo	There is no section "{a}" in the table, nor a concrete one like BA 300x500 (50 to 5000 mm).	Il n'y a pas de section « {a} » dans la table, ni de section béton comme BA 300x500 (50 à 5000 mm).
+	An elevation is within {MAX_STRUCT_MM} mm of the drawing's zero.	Un niveau est à moins de {MAX_STRUCT_MM} mm du zéro du dessin.
+echo	An elevation is within {MAX_STRUCT_MM} mm of the drawing's zero.	Un niveau est à moins de {MAX_STRUCT_MM} mm du zéro du dessin.
+	The section is neither in the table nor a concrete one.	La section n'est ni dans la table ni une section béton.
+	The object is not a structural one.	L'objet n'est pas un élément de structure.
+	The title block is too tall for the sheet: take fewer parties or revision lines, or a bigger sheet.	Le cartouche est trop haut pour la feuille : prenez moins d'intervenants ou de lignes de révision, ou une feuille plus grande.
+	The height of a trunking is not usable.	La hauteur d'une goulotte n'est pas utilisable.
+	What a fitting takes of a trunking is 0 to its length.	Ce qu'un raccord prend d'une goulotte est de 0 à sa longueur.
+	The extra length of a trunking is 0 to 1000 m.	La longueur en plus d'une goulotte est de 0 à 1000 m.
+	The object can't be saved: {e}	L'objet ne peut pas être enregistré : {e}
+echo	The object can't be saved: {e}	L'objet ne peut pas être enregistré : {e}
+	The object has too much data to save: use fewer points or shorter names.	L'objet a trop de données à enregistrer : utilisez moins de points ou des noms plus courts.
+	The workbook is too large.	Le classeur est trop grand.
+	The note is 200 characters at most.	La note fait au plus 200 caractères.
+	Component "{n}": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.	Composant « {n} » : l'épaisseur doit être de 0 à {MAX_WALL_SIZE_MM} mm.
+echo	Component "{n}": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.	Composant « {n} » : l'épaisseur doit être de 0 à {MAX_WALL_SIZE_MM} mm.
+	Component "{n}": only a membrane has no thickness, and a membrane has none.	Composant « {n} » : seule une membrane n'a pas d'épaisseur, et une membrane n'en a pas.
+echo	Component "{n}": only a membrane has no thickness, and a membrane has none.	Composant « {n} » : seule une membrane n'a pas d'épaisseur, et une membrane n'en a pas.
+	Component "{n}": the pattern name is too long.	Composant « {n} » : le nom du motif est trop long.
+echo	Component "{n}": the pattern name is too long.	Composant « {n} » : le nom du motif est trop long.
+	Component "{n}": the pattern scale must be above 0.	Composant « {n} » : l'échelle du motif doit être supérieure à 0.
+echo	Component "{n}": the pattern scale must be above 0.	Composant « {n} » : l'échelle du motif doit être supérieure à 0.
+	Component "{n}": the pattern angle must be a number.	Composant « {n} » : l'angle du motif doit être un nombre.
+echo	Component "{n}": the pattern angle must be a number.	Composant « {n} » : l'angle du motif doit être un nombre.
+	The default wall height must be above 0 and at most {MAX_WALL_SIZE_MM} mm.	La hauteur de mur par défaut doit être supérieure à 0 et au plus de {MAX_WALL_SIZE_MM} mm.
+echo	The default wall height must be above 0 and at most {MAX_WALL_SIZE_MM} mm.	La hauteur de mur par défaut doit être supérieure à 0 et au plus de {MAX_WALL_SIZE_MM} mm.
+	The wall's units are not valid.	Les unités du mur ne sont pas valides.
+	The wall height must be above 0 and at most {MAX_WALL_SIZE_MM} mm.	La hauteur du mur doit être supérieure à 0 et au plus de {MAX_WALL_SIZE_MM} mm.
+echo	The wall height must be above 0 and at most {MAX_WALL_SIZE_MM} mm.	La hauteur du mur doit être supérieure à 0 et au plus de {MAX_WALL_SIZE_MM} mm.
+	An arc wall turns by half a circle at most.	Un mur en arc tourne d'un demi-cercle au plus.
+	The arc's radius is smaller than the wall's thickness.	Le rayon de l'arc est plus petit que l'épaisseur du mur.
+	The wall has too many arcs.	Le mur a trop d'arcs.
+	The wall can't be saved: {e}	Le mur ne peut pas être enregistré : {e}
+echo	The wall can't be saved: {e}	Le mur ne peut pas être enregistré : {e}
+	The wall has too much data to save: use fewer points, or shorter style and component names.	Le mur a trop de données à enregistrer : utilisez moins de points, ou des noms de style et de composants plus courts.
+	The object is not a wall.	L'objet n'est pas un mur.
+	Walls are joined {MAX_CLEANUP_WALLS} at a time at most.	Les murs se raccordent au plus {MAX_CLEANUP_WALLS} à la fois.
+echo	Walls are joined {MAX_CLEANUP_WALLS} at a time at most.	Les murs se raccordent au plus {MAX_CLEANUP_WALLS} à la fois.
+	An elevation needs a usable place.	Une élévation a besoin d'un emplacement utilisable.
+	The walls meet in too complicated a way to draw.	Les murs se rejoignent d'une façon trop compliquée à dessiner.
+	The section cuts through too many objects.	La coupe traverse trop d'objets.
+	Enter new value for dimension variable {name}	Saisissez la nouvelle valeur de la variable de cote {name}
+echo	Enter new value for dimension variable {name}	Saisissez la nouvelle valeur de la variable de cote {name}
+	Requires numeric distance or two points.	Nécessite une distance numérique ou deux points.
+	No wall style is available.	Aucun style de mur n'est disponible.
+echo	Cannot find wall style "{a}".	Style de mur « {a} » introuvable.
+	Walls are drawn turned round: the layers are in the opposite order.	Les murs sont dessinés retournés : les couches sont dans l'ordre inverse.
+	Walls are drawn as the style has them.	Les murs sont dessinés comme le style les définit.
+	Enter Left, Center or Right.	Saisissez Left, Center ou Right.
+	Requires a positive height in millimetres.	Nécessite une hauteur positive en millimètres.
+echo	Justification = {a}	Justification = {a}
+	The drawing has no wall style "{n}" (standard styles can't be deleted).	Le dessin n'a pas de style de mur « {n} » (les styles standard ne peuvent pas être supprimés).
+echo	The drawing has no wall style "{n}" (standard styles can't be deleted).	Le dessin n'a pas de style de mur « {n} » (les styles standard ne peuvent pas être supprimés).
+echo	The drawing has no wall style "{a}".	Le dessin n'a pas de style de mur « {a} ».
+echo	The wall style "{a}" has {what}.	Le style de mur « {a} » a {what}.
+echo	Layer "{a}" is a membrane: it has no thickness to change.	La couche « {a} » est une membrane : elle n'a pas d'épaisseur à changer.
+	Select 1 to {MAX_EDITED} walls.	Sélectionnez de 1 à {MAX_EDITED} murs.
+echo	Select 1 to {MAX_EDITED} walls.	Sélectionnez de 1 à {MAX_EDITED} murs.
+	Select walls only.	Sélectionnez uniquement des murs.
+	Block "{name}" already exists. Redefine it?	Le bloc « {name} » existe déjà. Le redéfinir ?
+echo	Block "{name}" already exists. Redefine it?	Le bloc « {name} » existe déjà. Le redéfinir ?
+	Specify Y scale factor	Spécifiez le facteur d'échelle Y
+	Specify Z scale factor	Spécifiez le facteur d'échelle Z
+	Block {block}: enter an option	Bloc {block} : entrez une option
+echo	Block {block}: enter an option	Bloc {block} : entrez une option
+	Attribute {tag}: enter property to change	Attribut {tag} : entrez la propriété à modifier
+echo	Attribute {tag}: enter property to change	Attribut {tag} : entrez la propriété à modifier
+	Enter the name of the replacement block for {block}	Saisissez le nom du bloc de remplacement de {block}
+echo	Enter the name of the replacement block for {block}	Saisissez le nom du bloc de remplacement de {block}
+	Purge the unreferenced block definition {block}?	Purger la définition de bloc non référencée {block} ?
+echo	Purge the unreferenced block definition {block}?	Purger la définition de bloc non référencée {block} ?
+	Enter description for block "{name}"	Saisissez la description du bloc « {name} »
+echo	Enter description for block "{name}"	Saisissez la description du bloc « {name} »
+	Purge block "{name}"?	Purger le bloc « {name} » ?
+echo	Purge block "{name}"?	Purger le bloc « {name} » ?
+	Purge dimension style "{name}"?	Purger le style de cote « {name} » ?
+echo	Purge dimension style "{name}"?	Purger le style de cote « {name} » ?
+	Purge group "{name}"?	Purger le groupe « {name} » ?
+echo	Purge group "{name}"?	Purger le groupe « {name} » ?
+	Purge layer "{name}"?	Purger le calque « {name} » ?
+echo	Purge layer "{name}"?	Purger le calque « {name} » ?
+	Purge linetype "{name}"?	Purger le type de ligne « {name} » ?
+echo	Purge linetype "{name}"?	Purger le type de ligne « {name} » ?
+	Purge multileader style "{name}"?	Purger le style de multirepère « {name} » ?
+echo	Purge multileader style "{name}"?	Purger le style de multirepère « {name} » ?
+	Purge multiline style "{name}"?	Purger le style de multiligne « {name} » ?
+echo	Purge multiline style "{name}"?	Purger le style de multiligne « {name} » ?
+	Purge table style "{name}"?	Purger le style de tableau « {name} » ?
+echo	Purge table style "{name}"?	Purger le style de tableau « {name} » ?
+	Purge text style "{name}"?	Purger le style de texte « {name} » ?
+echo	Purge text style "{name}"?	Purger le style de texte « {name} » ?
+	Purge zero-length object "{name}"?	Purger l'objet de longueur nulle « {name} » ?
+echo	Purge zero-length object "{name}"?	Purger l'objet de longueur nulle « {name} » ?
+	Purge empty text object "{name}"?	Purger l'objet texte vide « {name} » ?
+echo	Purge empty text object "{name}"?	Purger l'objet texte vide « {name} » ?
+	Purge object "{name}"?	Purger l'objet « {name} » ?
+echo	Purge object "{name}"?	Purger l'objet « {name} » ?
+	Select objects to remove	Sélectionnez les objets à retirer
+	Select objects to add	Sélectionnez les objets à ajouter
+	Enter xref name(s) to bind	Saisissez le ou les noms des xréf à lier
+	Enter xref name(s) to detach	Saisissez le ou les noms des xréf à détacher
+	Enter xref name(s) to unload	Saisissez le ou les noms des xréf à décharger
+	Enter xref name(s) to reload	Saisissez le ou les noms des xréf à recharger
+	Enter new path for "{name}"	Saisissez le nouveau chemin de « {name} »
+echo	Enter new path for "{name}"	Saisissez le nouveau chemin de « {name} »
+	Enter name of file to overlay	Saisissez le nom du fichier à superposer
+	Enter name of file to attach	Saisissez le nom du fichier à attacher
+	Enter dependent block name(s)	Saisissez le ou les noms des blocs dépendants
+	Enter dependent dimstyle name(s)	Saisissez le ou les noms des styles de cote dépendants
+	Enter dependent layer name(s)	Saisissez le ou les noms des calques dépendants
+	Enter dependent linetype name(s)	Saisissez le ou les noms des types de ligne dépendants
+	Enter dependent style name(s)	Saisissez le ou les noms des styles dépendants
+echo	Enter a new expression for {a}	Saisissez une nouvelle expression pour {a}
+echo	Enter a new name for {a}	Saisissez un nouveau nom pour {a}
+	Parameter {name} deleted.	Paramètre {name} supprimé.
+echo	Parameter {name} deleted.	Paramètre {name} supprimé.
+	An expression is required.	Une expression est requise.
+echo	Parameter {a} renamed to {new}.	Paramètre {a} renommé en {new}.
+echo	Cannot write {a}: {e}	Impossible d'écrire {a} : {e}
+	Cannot find that object.	Objet introuvable.
+	Select curtain walls only.	Sélectionnez uniquement des murs-rideaux.
+echo	Curtain wall {name}: {length} m, {a} panels, {b} m²	Mur-rideau {name} : {length} m, {a} panneaux, {b} m²
+	Select ceiling grids, stairs or railings only.	Sélectionnez uniquement des faux plafonds, escaliers ou garde-corps.
+echo	Ceiling {name}: {a} whole tiles, {b} cut, {c} m²	Plafond {name} : {a} dalles entières, {b} coupées, {c} m²
+	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, {posts} poteaux
+echo	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, {posts} poteaux
+	No circle around the center is tangent there.	Aucun cercle autour du centre n'est tangent à cet endroit.
+	Specify starting half-width	Spécifiez la demi-largeur de départ
+	Specify ending half-width	Spécifiez la demi-largeur de fin
+	Requires an integer between 2 and 32767.	Nécessite un entier entre 2 et 32767.
+	Requires an integer between 2 and 32767, or option keyword.	Nécessite un entier entre 2 et 32767, ou un mot-clé d'option.
+	Select air handling units only.	Sélectionnez uniquement des CTA.
+echo	Current settings: Type = {a}, Name = {b}, Width = {w}, Depth = {d}	Paramètres courants : Type = {a}, Nom = {b}, Largeur = {w}, Profondeur = {d}
+	Requires a size in millimetres.	Nécessite une dimension en millimètres.
+	Enter DoubleFlow, Vertical, Supply, Extract or Vmc.	Saisissez DoubleFlow (double flux), Vertical, Supply (soufflage), Extract (extraction) ou Vmc.
+echo	Current settings: Diameter = {d}, Kind = {a}, Air = {b}, Material = {material}	Paramètres courants : Diamètre = {d}, Rôle = {a}, Air = {b}, Matériau = {material}
+	Requires a diameter in millimetres, a size such as 400x250, or Auto.	Nécessite un diamètre en millimètres, une dimension comme 400x250, ou Auto.
+	Enter Auto, Main, Branch or Connection.	Saisissez Auto, Main (principale), Branch (antenne) ou Connection (raccordement).
+	Enter Auto, Supply, Extract, Fresh or Exhaust.	Saisissez Auto, Supply (soufflage), Extract (reprise), Fresh (air neuf) ou Exhaust (rejet).
+	Enter Rigid or Flexible.	Saisissez Rigid (rigide) ou Flexible (souple).
+	There is no air handling unit or riser to size: place one with AHUADD or RISERADD.	Il n'y a pas de CTA ou de colonne à dimensionner : placez-en une avec AHUADD ou RISERADD.
+	Place the accessory on a duct.	Placez l'accessoire sur une gaine.
+	Select duct accessories only.	Sélectionnez uniquement des accessoires de gaine.
+echo	Current settings: Type = {a}, Length = {length}	Paramètres courants : Type = {a}, Longueur = {length}
+	Requires a length in millimetres.	Nécessite une longueur en millimètres.
+echo	Current settings: Circuit = {a}, Usage = {b}, Section = {c}, Protection = {d}, Label = {e}	Paramètres courants : Circuit = {a}, Usage = {b}, Section = {c}, Protection = {d}, Étiquette = {e}
+	Enter Above, Below or No.	Saisissez Above (au-dessus), Below (en dessous) ou No (non).
+	Select an equipment.	Sélectionnez un équipement.
+	Select equipment only.	Sélectionnez uniquement des équipements.
+	Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack or FloorRack.	Saisissez Chiller (groupe froid), Vrv, Split, Cassette, Ducted (gainable), Wall (mural), Ceiling (plafonnier), Floor (console), ServerCooler (armoire de salle serveurs), Dehumidifier (déshumidificateur), DehumidifierWall (déshumidificateur mural), WallRack (baie murale) ou FloorRack (baie au sol).
+	Enter a model's name, or a power in kW (? lists the models).	Saisissez le nom d'un modèle, ou une puissance en kW (? liste les modèles).
+	Enter rows x columns, as 2x3.	Saisissez rangées x colonnes, comme 2x3.
+	Enter 1 to {MAX_DISTRIBUTED} units, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} unités, ou rangées x colonnes.
+echo	Enter 1 to {MAX_DISTRIBUTED} units, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} unités, ou rangées x colonnes.
+echo	Insertion point = {a}	Point d'insertion = {a}
+echo	Cable layers given their colour again: {a}	Calques de câbles remis à leur couleur : {a}
+echo	Nobody has {a} open (no current lock).	Personne n'a {a} ouvert (aucun verrou en cours).
+echo	The saved DXF holds {a} dangling block reference(s): {b}. The drawing still has the blocks; the file does not.	Le DXF enregistré contient {a} référence(s) de bloc orpheline(s) : {b}. Le dessin a encore les blocs ; le fichier, non.
+	The furniture catalogue is empty.	Le catalogue de mobilier est vide.
+	Select furniture only.	Sélectionnez uniquement du mobilier.
+	Not a type of furniture: see FURNITURELIST.	Ce n'est pas un type de meuble : voir FURNITURELIST.
+	Group {group} is selectable. Make it unselectable?	Le groupe {group} est sélectionnable. Le rendre non sélectionnable ?
+echo	Group {group} is selectable. Make it unselectable?	Le groupe {group} est sélectionnable. Le rendre non sélectionnable ?
+	Group {group} is not selectable. Make it selectable?	Le groupe {group} n'est pas sélectionnable. Le rendre sélectionnable ?
+echo	Group {group} is not selectable. Make it selectable?	Le groupe {group} n'est pas sélectionnable. Le rendre sélectionnable ?
+	Enter the position of the first object to move (0-{last})	Saisissez la position du premier objet à déplacer (0-{last})
+echo	Enter the position of the first object to move (0-{last})	Saisissez la position du premier objet à déplacer (0-{last})
+	Enter the position to move it to (0-{last})	Saisissez la position où le déplacer (0-{last})
+echo	Enter the position to move it to (0-{last})	Saisissez la position où le déplacer (0-{last})
+	The boundary has too many nested loops to make a region.	Le contour a trop de boucles imbriquées pour faire une région.
+	Advanced options	Options avancées
+	Boundary set	Jeu de contours
+	Object type	Type d'objet
+	Specify candidate set for boundary	Spécifiez le jeu de candidats pour le contour
+	Do you want island detection?	Voulez-vous la détection des îlots ?
+	Enter type of boundary object	Saisissez le type d'objet de contour
+	No dwelling: give the rooms of a dwelling its name (Properties, Dwelling).	Aucun logement : donnez aux pièces d'un logement son nom (Propriétés, Logement).
+	The polyline has arcs: a space's outline is made of straight segments.	La polyligne a des arcs : le contour d'un local est fait de segments droits.
+echo	Current settings: Name = {a}, Use = {b}, Occupants = {c}, Flow = {flow}	Paramètres courants : Nom = {a}, Usage = {b}, Occupants = {c}, Débit = {flow}
+	Choose one of the listed uses.	Choisissez un des usages de la liste.
+	Requires a whole number of fixtures.	Nécessite un nombre entier d'appareils.
+echo	Cannot find air terminal model "{a}".	Modèle de bouche « {a} » introuvable.
+echo	No {a} model carries {flow} m³/h: place more terminals, or add a larger model.	Aucun modèle {a} ne passe {flow} m³/h : placez plus de bouches, ou ajoutez un modèle plus grand.
+echo	Current settings: Type = {a}, Size = {size}, Flow = {b} m³/h, Air = {c}	Paramètres courants : Type = {a}, Taille = {size}, Débit = {b} m³/h, Air = {c}
+	Choose one of the listed types.	Choisissez un des types de la liste.
+	Enter Supply, Extract, Fresh or Exhaust.	Saisissez Supply (soufflage), Extract (reprise), Fresh (air neuf) ou Exhaust (rejet).
+	Enter 1 to {MAX_DISTRIBUTED} terminals, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} bouches, ou rangées x colonnes.
+echo	Enter 1 to {MAX_DISTRIBUTED} terminals, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} bouches, ou rangées x colonnes.
+echo	The drawing has no air terminal model "{a}".	Le dessin n'a pas de modèle de bouche « {a} ».
+	Select 1 to {MAX_EDITED} spaces.	Sélectionnez de 1 à {MAX_EDITED} locaux.
+echo	Select 1 to {MAX_EDITED} spaces.	Sélectionnez de 1 à {MAX_EDITED} locaux.
+	Select spaces only.	Sélectionnez uniquement des locaux.
+	Select 1 to {MAX_EDITED} air terminals.	Sélectionnez de 1 à {MAX_EDITED} bouches.
+echo	Select 1 to {MAX_EDITED} air terminals.	Sélectionnez de 1 à {MAX_EDITED} bouches.
+	Select air terminals only.	Sélectionnez uniquement des bouches.
+	Page {page} of {file} {what} ({pw} × {ph} mm)	Page {page} de {file} {what} ({pw} × {ph} mm)
+echo	Page {page} of {file} {what} ({pw} × {ph} mm)	Page {page} de {file} {what} ({pw} × {ph} mm)
+	Enter layer name(s) to freeze	Saisissez le ou les noms des calques à geler
+	Enter layer name(s) to thaw	Saisissez le ou les noms des calques à libérer
+	Enter layer name(s) to reset	Saisissez le ou les noms des calques à réinitialiser
+	Enter layer name(s) to change color	Saisissez le ou les noms des calques dont changer la couleur
+	There is no PDF underlay or raster image to scale	Il n'y a pas de calque sous-jacent PDF ni d'image raster à mettre à l'échelle
+	The PDF underlays and raster images are on locked layers	Les calques sous-jacents PDF et les images raster sont sur des calques verrouillés
+echo	Calibrated {a} to {b} (scale {factor}): {scaled} {objects} scaled.	{a} calibré à {b} (échelle {factor}) : {scaled} {objects} mis à l'échelle.
+	Apply the scale to Everything, Selection or Underlay.	Appliquez l'échelle à Everything (tout), Selection (sélection) ou Underlay (calque sous-jacent).
+	Select a polyline segment.	Sélectionnez un segment de polyligne.
+	Fillet and chamfer work on straight polyline segments.	Raccord et chanfrein travaillent sur des segments droits de polyligne.
+	Lines are parallel.	Les lignes sont parallèles.
+	The line does not cross the polyline's arc segment.	La ligne ne coupe pas le segment d'arc de la polyligne.
+	Requires an integer between 1 and 32767.	Nécessite un entier entre 1 et 32767.
+	Cannot convert.	Conversion impossible.
+	Select objects to join to the spline	Sélectionnez les objets à joindre à la spline
+	Enter new weight (current = {weight})	Saisissez le nouveau poids (courant = {weight})
+echo	Enter new weight (current = {weight})	Saisissez le nouveau poids (courant = {weight})
+	Requires an integer between 0 and 99.	Nécessite un entier entre 0 et 99.
+	The opening is wider than the wall segment.	L'ouverture est plus large que le segment de mur.
+	Cannot find that wall segment.	Segment de mur introuvable.
+	Select openings only.	Sélectionnez uniquement des ouvertures.
+	The opening is not on a wall: it can't be placed by a distance.	L'ouverture n'est pas sur un mur : elle ne peut pas être placée par une distance.
+	Cannot find the wall of the opening.	Mur de l'ouverture introuvable.
+	The opening does not fit there: it would go off the wall.	L'ouverture ne tient pas ici : elle sortirait du mur.
+echo	Current settings: Type = {a}, Style = {b}, Width = {w}, Height = {h}, Sill = {sill}, Swing = {c}, Hinge = {d}	Paramètres courants : Type = {a}, Style = {b}, Largeur = {w}, Hauteur = {h}, Allège = {sill}, Ouverture = {c}, Charnière = {d}
+	Enter Door, DoubleDoor, Window or Bay.	Saisissez Door (porte), DoubleDoor (porte double), Window (fenêtre) ou Bay (baie).
+	Requires a height in millimetres, 0 or more.	Nécessite une hauteur en millimètres, 0 ou plus.
+	Requires a distance in millimetres.	Nécessite une distance en millimètres.
+	Cannot find that wall.	Mur introuvable.
+echo	Swing = {a}, Hinge = {b}	Ouverture = {a}, Charnière = {b}
+	Click near a corner of two walls.	Cliquez près d'un angle entre deux murs.
+	The window is longer than the wall.	La fenêtre est plus longue que le mur.
+	Property to ignore or compare again (ignored: {ignored})	Propriété à ignorer ou à comparer de nouveau (ignorées : {ignored})
+echo	Property to ignore or compare again (ignored: {ignored})	Propriété à ignorer ou à comparer de nouveau (ignorées : {ignored})
+	Cannot find that part.	Accessoire introuvable.
+	The part was not drawn.	L'accessoire n'a pas été dessiné.
+	Select pipework parts only.	Sélectionnez uniquement des accessoires de tuyauterie.
+	Select a pipework part to keep as a model.	Sélectionnez un accessoire de tuyauterie à garder comme modèle.
+	The drawing has no model of that name of its own.	Le dessin n'a pas de modèle propre de ce nom.
+echo	Enter the number of outlets ({a})	Saisissez le nombre de sorties ({a})
+	Select pipes only.	Sélectionnez uniquement des tuyauteries.
+	Enter ChilledWater, HotWater, ChangeOver, Condensate, RefrigerantLiquid, RefrigerantGas, RefrigerantPair or RefrigerantTriple.	Saisissez ChilledWater (eau glacée), HotWater (eau chaude), ChangeOver, Condensate (condensats), RefrigerantLiquid (frigo liquide), RefrigerantGas (frigo gaz), RefrigerantPair (frigo 2 tubes) ou RefrigerantTriple (frigo 3 tubes).
+	Enter Supply or Return.	Saisissez Supply (aller) ou Return (retour).
+	Requires a thickness in millimetres, 0 or more.	Nécessite une épaisseur en millimètres, 0 ou plus.
+	Enter liquid tube diameter (inches, e.g. 3/8, or mm) or [Auto]	Saisissez le diamètre du tube liquide (pouces, par ex. 3/8, ou mm) ou [Auto]
+	Enter tube diameter (inches, e.g. 3/8, or mm) or [Auto]	Saisissez le diamètre du tube (pouces, par ex. 3/8, ou mm) ou [Auto]
+	Enter pipe diameter (mm) or [Auto]	Saisissez le diamètre de la tuyauterie (mm) ou [Auto]
+	Cannot find that riser.	Colonne introuvable.
+	The riser was not drawn.	La colonne n'a pas été dessinée.
+	Select pipe risers only.	Sélectionnez uniquement des colonnes de tuyauterie.
+echo	The riser has {a} line(s).	La colonne a {a} ligne(s).
+	Enter line tags separated by commas: CHW-S, CHW-R, HW-S, HW-R, CO-S, CO-R, COND, REF-L, REF-G, REF, REF-HR.	Saisissez les repères de lignes séparés par des virgules : CHW-S, CHW-R, HW-S, HW-R, CO-S, CO-R, COND, REF-L, REF-G, REF, REF-HR.
+	Requires a height in millimetres (0 for none).	Nécessite une hauteur en millimètres (0 pour aucune).
+	Specify lower left corner	Spécifiez le coin inférieur gauche
+	Specify upper right corner	Spécifiez le coin supérieur droit
+echo	Text style {a} is now current.	Le style de texte {a} est maintenant courant.
+	Enter name of text style or [?]	Saisissez le nom du style de texte ou [?]
+	Specify full font name or font file name (TTF or SHX)	Spécifiez le nom complet de la police ou le nom du fichier de police (TTF ou SHX)
+	Specify height of text	Spécifiez la hauteur du texte
+	Specify width factor	Spécifiez le facteur de largeur
+	Specify obliquing angle	Spécifiez l'angle d'inclinaison
+	Display text backwards?	Afficher le texte à l'envers ?
+	Display text upside-down?	Afficher le texte tête en bas ?
+	Text styles:	Styles de texte :
+	Requires a number above 0 and up to 100.	Nécessite un nombre supérieur à 0 et jusqu'à 100.
+	Requires an angle from -85 to 85 degrees.	Nécessite un angle de -85 à 85 degrés.
+	Select risers only.	Sélectionnez uniquement des colonnes.
+	The riser has {count} line(s).	La colonne a {count} ligne(s).
+echo	The riser has {count} line(s).	La colonne a {count} ligne(s).
+echo	Current settings: Name = {a}, Air = {b}, Direction = {way}	Paramètres courants : Nom = {a}, Air = {b}, Sens = {way}
+echo	Current settings: Name = {a}, Circuit = {b}, Direction = {way}	Paramètres courants : Nom = {a}, Circuit = {b}, Sens = {way}
+	Requires supply, extract, fresh or exhaust.	Nécessite supply (soufflage), extract (reprise), fresh (air neuf) ou exhaust (rejet).
+	Select roofs only.	Sélectionnez uniquement des toitures.
+echo	Roof {name}: {a} m² in plan, {b} m² of slopes, rise {c} m	Toiture {name} : {a} m² en plan, {b} m² de versants, hauteur {c} m
+echo	Current settings: Kind = {a}, Pitch = {b}°, Overhang = {c}	Paramètres courants : Type = {a}, Pente = {b}°, Débord = {c}
+	Select sanitary fixtures only.	Sélectionnez uniquement des appareils sanitaires.
+	Not a type of fixture: see FIXTUREADD.	Ce n'est pas un type d'appareil sanitaire : voir FIXTUREADD.
+echo	Section: {a} ducts, {b} air terminals, {c} units and equipment, {d} pipes crossed	Coupe : {a} gaines, {b} bouches, {c} unités et équipements, {d} tuyauteries traversés
+	Unknown variable {n}. Type SETVAR ? to list variables.	Variable {n} inconnue. Tapez SETVAR ? pour lister les variables.
+echo	Unknown variable {n}. Type SETVAR ? to list variables.	Variable {n} inconnue. Tapez SETVAR ? pour lister les variables.
+	No closed room around that point: the walls must close.	Aucune pièce fermée autour de ce point : les murs doivent se fermer.
+	Select slabs only.	Sélectionnez uniquement des dalles.
+	Openings from the risers: {n}	Trémies depuis les colonnes : {n}
+echo	Openings from the risers: {n}	Trémies depuis les colonnes : {n}
+echo	Current settings: Kind = {a}, Thickness = {t} mm, Elevation = {b} m	Paramètres courants : Type = {a}, Épaisseur = {t} mm, Niveau = {b} m
+	Slab: {area} m², {volume} m³	Dalle : {area} m², {volume} m³
+echo	Slab: {area} m², {volume} m³	Dalle : {area} m², {volume} m³
+	Choose Floor, Roof or Foundation.	Choisissez Floor (plancher), Roof (toiture) ou Foundation (fondation).
+	Requires a thickness in mm.	Nécessite une épaisseur en mm.
+	Select spline-fit polylines to convert	Sélectionnez les polylignes lissées en spline à convertir
+echo	There is no section "{a}" in the table.	Il n'y a pas de section « {a} » dans la table.
+	Select structural objects only.	Sélectionnez uniquement des éléments de structure.
+echo	Current settings: Section = {a}, Height = {b} mm, Elevation = {c} m, Rotation = {d}, Point = {e}	Paramètres courants : Section = {a}, Hauteur = {b} mm, Niveau = {c} m, Rotation = {d}, Point = {e}
+echo	Point = {a}	Point = {a}
+echo	Current settings: Section = {a}, Underside = {b} m, Justification = {c}	Paramètres courants : Section = {a}, Sous-face = {b} m, Justification = {c}
+	Enter text for cell {cell} (=formula)	Saisissez le texte de la cellule {cell} (=formule)
+echo	Enter text for cell {cell} (=formula)	Saisissez le texte de la cellule {cell} (=formule)
+	Enter cell style name of table style {style}	Saisissez le nom du style de cellule du style de tableau {style}
+echo	Enter cell style name of table style {style}	Saisissez le nom du style de cellule du style de tableau {style}
+	Enter datum reference {n}	Saisissez la référence {n}
+echo	Enter datum reference {n}	Saisissez la référence {n}
+echo	Current settings: Usage = {a}, Size = {b}, Justification = {c}	Paramètres courants : Usage = {a}, Taille = {b}, Justification = {c}
+	Page {page} of {pages} of {file} attached ({w_mm} × {h_mm} mm)	Page {page} sur {pages} de {file} attachée ({w_mm} × {h_mm} mm)
+echo	Page {page} of {pages} of {file} attached ({w_mm} × {h_mm} mm)	Page {page} sur {pages} de {file} attachée ({w_mm} × {h_mm} mm)
+echo	Enter page number (1-{a})	Saisissez le numéro de page (1-{a})
+	Enter fade value (0-{UNDERLAY_MAX_FADE})	Saisissez la valeur d'estompage (0-{UNDERLAY_MAX_FADE})
+echo	Enter fade value (0-{UNDERLAY_MAX_FADE})	Saisissez la valeur d'estompage (0-{UNDERLAY_MAX_FADE})
+	Requires a number from 0 to {max}.	Nécessite un nombre de 0 à {max}.
+echo	Requires a number from 0 to {max}.	Nécessite un nombre de 0 à {max}.
+	New boundary	Nouveau contour
+	Inverted: the page inside the boundary is hidden. Enter clipping type	Inversé : la page dans le contour est masquée. Saisissez le type de découpe
+	Enter clipping type	Saisissez le type de découpe
+	Invert clip	Inverser la découpe
+	Unknown field or system variable "{w}".	Champ ou variable système « {w} » inconnu.
+echo	Unknown field or system variable "{w}".	Champ ou variable système « {w} » inconnu.
+echo	Enter {a}	Saisissez {a}
+echo	Area = {a}, Perimeter = {b}	Aire = {a}, Périmètre = {b}
+echo	Total area = {a}, Total perimeter = {b}	Aire totale = {a}, Périmètre total = {b}
+	Spelling check complete.	Vérification orthographique terminée.
+	No word list: set the SPELLDICTIONARY option to a word list file (one word per line).	Pas de liste de mots : réglez l'option SPELLDICTIONARY sur un fichier de liste de mots (un mot par ligne).
+	Select height zones only.	Sélectionnez uniquement des zones de hauteur.
+echo	Current settings: Name = {a}, Height = {b} mm, Altitude = {alt}	Paramètres courants : Nom = {a}, Hauteur = {b} mm, Altitude = {alt}
+	Requires a height in millimetres, 20 or more.	Nécessite une hauteur en millimètres, 20 ou plus.
+	Requires an altitude in metres, or None.	Nécessite une altitude en mètres, ou None (aucune).
+echo	Area = {a}, {b} = {c}	Aire = {a}, {b} = {c}
+echo	Dwelling {a}, {b} main rooms: {c} m³/h extracted of {d} at the least: {e}	Logement {a}, {b} pièces principales : {c} m³/h extraits pour {d} au moins : {e}
+echo	Dwelling {a}: kitchen {b} m³/h of {k} at the least	Logement {a} : cuisine {b} m³/h pour {k} au moins
+echo	Dwelling {a}: humidity-controlled	Logement {a} : hygroréglable
+echo	Dwelling {a}: {b} main rooms drawn	Logement {a} : {b} pièces principales dessinées
+	Stair {name}: {risers} risers of {riser} mm	Escalier {name} : {risers} marches de {riser} mm
+echo	Stair {name}: {risers} risers of {riser} mm	Escalier {name} : {risers} marches de {riser} mm
+	Blondel: 2 riser + tread is not within 600 to 650 mm.	Blondel : 2 hauteurs + giron n'est pas entre 600 et 650 mm.
+echo	Current settings: Service = {a}, Leg = {b}, {c} = {dn}, Insulation = {d}	Paramètres courants : Réseau = {a}, Sens = {b}, {c} = {dn}, Isolant = {d}
+echo	Gas = {a}	Gaz = {a}
+echo	HPgas = {a}	Gaz HP = {a}
+	Unknown word "{w}"{hint}. Enter replacement	Mot « {w} » inconnu{hint}. Saisissez le remplacement
+echo	Unknown word "{w}"{hint}. Enter replacement	Mot « {w} » inconnu{hint}. Saisissez le remplacement
+	Select a dimension	Sélectionnez une cote
+	Select grip	Sélectionnez une poignée
+	Select object on layer to delete	Sélectionnez un objet du calque à supprimer
+	Select an object on the layer to be frozen	Sélectionnez un objet du calque à geler
+	Select an object on the layer to be locked	Sélectionnez un objet du calque à verrouiller
+	Select object on layer to merge	Sélectionnez un objet du calque à fusionner
+	Select an object on the layer to be turned off	Sélectionnez un objet du calque à désactiver
+	Select an object on the layer to be unlocked	Sélectionnez un objet du calque à déverrouiller
+	Select annotative objects	Sélectionnez les objets annotatifs
+	Drag to pan; press Esc or Enter to exit	Faites glisser pour effectuer un panoramique ; appuyez sur Échap ou Entrée pour quitter
+	Select geometry to dimension	Sélectionnez la géométrie à coter
+	Select reference	Sélectionnez la référence
+	Specify new origin point	Spécifiez le nouveau point d'origine
+	Specify rotation angle about Z axis	Spécifiez l'angle de rotation autour de l'axe Z
+	Specify origin of UCS	Spécifiez l'origine du SCU
+	Select xref	Sélectionnez la xréf
+	Drag up to zoom in or down to zoom out; press Esc or Enter to exit	Faites glisser vers le haut pour agrandir ou vers le bas pour réduire ; appuyez sur Échap ou Entrée pour quitter
+	Specify point on the XY plane	Spécifiez un point sur le plan XY
+	Specify point on X-axis	Spécifiez un point sur l'axe X
+	Select object to align UCS	Sélectionnez l'objet auquel aligner le SCU
+	Enter name of UCS to restore	Saisissez le nom du SCU à restaurer
+	Enter name to save current UCS	Saisissez le nom sous lequel enregistrer le SCU courant
+	Enter UCS name(s) to delete	Saisissez le ou les noms des SCU à supprimer
+	Enter UCS name(s) to list	Saisissez le ou les noms des SCU à lister
+	Specify key point on replacement objects to use as base point	Spécifiez le point clé des objets de remplacement à utiliser comme point de base
+	Specify maximum length of arc	Spécifiez la longueur maximale de l'arc
+	Reverse direction	Inverser la direction
+	Enter new text height	Saisissez la nouvelle hauteur du texte
+	Enter new text insertion point	Saisissez le nouveau point d'insertion du texte
+	Enter new text rotation angle	Saisissez le nouvel angle de rotation du texte
+	Enter states to change	Saisissez les états à modifier
+	Enter new layer state name	Saisissez le nom du nouvel état de calques
+	Enter tool bar option	Saisissez l'option de barre d'outils
+	Enter new value for MENUBAR	Saisissez la nouvelle valeur de MENUBAR
+	Enter a dimension style option	Saisissez une option de style de cote
+	Enter name of new dimension style	Saisissez le nom du nouveau style de cote
+	Enter name for new dimension style or [?]	Saisissez le nom du nouveau style de cote ou [?]
+	Enter dimension style(s) to list	Saisissez le ou les styles de cote à lister
+	Create annotative dimension style	Créer un style de cote annotatif
+	{file} already exists, do you want to replace it?	{file} existe déjà, voulez-vous le remplacer ?
+echo	{file} already exists, do you want to replace it?	{file} existe déjà, voulez-vous le remplacer ?
+	That name is already in use, redefine it?	Ce nom est déjà utilisé, le redéfinir ?
+echo	Save changes to block "{name}"?	Enregistrer les modifications du bloc « {name} » ?
+	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
+echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?

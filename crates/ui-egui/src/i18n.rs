@@ -489,11 +489,12 @@ pub fn format(source: &str, values: &[(&str, String)]) -> String {
 }
 
 /// A prompt's message in the interface language. One with values in it is translated from its
-/// source, and the values are put back ([`cadcraft_engine::Prompt::with_values`]).
+/// source, and the values are put back ([`cadcraft_engine::Prompt::with_values`]); one written with
+/// its values already in it is translated by its pattern (`echo` entries).
 pub fn prompt(p: &cadcraft_engine::Prompt) -> std::borrow::Cow<'_, str> {
     match &p.template {
         Some(tpl) => format(tpl.source, &tpl.values).into(),
-        None => t(&p.message).into(),
+        None => echo(&p.message),
     }
 }
 

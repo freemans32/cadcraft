@@ -776,3 +776,29 @@ fn a_history_line_is_translated_by_its_pattern_and_its_values_by_the_catalog() {
 fn french_menus_and_commands_are_fully_translated() {
     assert_eq!(missing_commands_menus_tools_and_snap_labels("fr"), Vec::<String>::new());
 }
+
+/// The first question of every command started from a menu is in French, written as it is or with
+/// its values in it (`echo` patterns). Prints those that are not, then fails.
+#[test]
+fn french_first_prompts_of_commands_are_translated() {
+    let mut missing = BTreeSet::new();
+    for c in cadcraft_engine::command_specs() {
+        if c.interactive.is_none() {
+            continue;
+        }
+        let mut s = Session::new();
+        s.execute("line", &json!({ "points": [[0, 0], [10, 0]] })).ok();
+        if s.start(c.id).is_err() {
+            continue;
+        }
+        if let Some(p) = s.current_prompt() {
+            let shown = with_language("fr", || prompt(&p).into_owned());
+            if !p.message.is_empty() && p.message.chars().any(char::is_alphabetic) && shown == p.message
+                && !catalog("fr").is_some_and(|c| c.contains_key(&("", p.message.as_str())))
+            {
+                missing.insert(format!("{}: {}", c.id, p.message));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{} first prompts in English:\n{}", missing.len(), missing.into_iter().collect::<Vec<_>>().join("\n"));
+}

@@ -26,7 +26,7 @@ Guillaume a un forfait limité. Lis seulement les passages utiles (`grep`, `sed 
 
 ## Règle n° 4 : le français toujours disponible
 
-Tout texte affiché ajouté sur `perso` (menu, commande, Propriétés, boîte de dialogue) reçoit sa traduction française dans `crates/ui-egui/src/i18n/fr.tsv` dans le même commit. Le test `french_menus_and_commands_are_fully_translated` vérifie les menus et les commandes ; les libellés de Propriétés se vérifient à la main.
+Tout texte affiché ajouté sur `perso` (menu, commande, Propriétés, boîte de dialogue) reçoit sa traduction française dans `crates/ui-egui/src/i18n/fr.tsv` dans le même commit. Les tests `french_menus_and_commands_are_fully_translated` et `french_first_prompts_of_commands_are_translated` vérifient les menus, les commandes et leur première question ; les libellés de Propriétés et les autres messages se vérifient à la main (un message avec des valeurs va en entrée `echo`, avec du texte entre deux valeurs).
 
 ## Les branches
 
@@ -72,6 +72,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 - Portes/fenêtres : déplacement visible et gardé dans un mur, Tab = sens d'ouverture, fenêtres à battants réglables (4 décembre)
 - Dalles : texte libre sur l'étiquette, nom/épaisseur/niveau masquables (4 décembre)
 - Locaux : tertiaire ou habitation (débits arrêté 1982), débit masquable, surface modifiable (4 décembre) ; contrôle par logement (art. 4), hygroréglable, hotte
+- Ligne de commande en français : questions, erreurs et messages (4 décembre)
 - Couleur des objets : tout objet tracé prend la couleur donnée dans les Propriétés, poutres comprises (4 décembre)
 - Capot de la CTA : sur l'air neuf ou sur le rejet, jamais les deux (3 décembre)
 - Goulottes clim et électriques : `TRUNKINGADD` / `TRUNKINGEDIT`, raccords, manchons, métré (1er décembre)

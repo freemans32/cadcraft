@@ -203,21 +203,24 @@ fn run_dwellingcheck(s: &mut Session, _p: &Value) -> Result<Value> {
     }
     let mut out = Vec::new();
     for d in &checks {
-        let kitchen = d.kitchen_min_m3h.map_or_else(String::new, |k| format!(", kitchen {:.0} of {k:.0}", d.kitchen_m3h));
-        let rooms = if d.main_rooms_drawn as u32 == d.main_rooms {
-            String::new()
-        } else {
-            format!(" ({} main rooms drawn)", d.main_rooms_drawn)
-        };
+        // One line per fact, each with text between its values, so the command line can translate them.
         s.echo(format!(
-            "Dwelling {}, {} main rooms{rooms}{}: {:.0} m³/h extracted of {:.0} at the least{kitchen}: {}",
+            "Dwelling {}, {} main rooms: {:.0} m³/h extracted of {:.0} at the least: {}",
             d.name,
             d.main_rooms,
-            if d.self_adjusting { ", humidity-controlled" } else { "" },
             d.extract_m3h,
             d.total_min_m3h,
             if d.ok() { "OK" } else { "NOT ENOUGH" }
         ));
+        if let Some(k) = d.kitchen_min_m3h {
+            s.echo(format!("Dwelling {}: kitchen {:.0} m³/h of {k:.0} at the least", d.name, d.kitchen_m3h));
+        }
+        if d.self_adjusting {
+            s.echo(format!("Dwelling {}: humidity-controlled", d.name));
+        }
+        if d.main_rooms_drawn as u32 != d.main_rooms {
+            s.echo(format!("Dwelling {}: {} main rooms drawn", d.name, d.main_rooms_drawn));
+        }
         out.push(json!({
             "name": d.name, "mainRooms": d.main_rooms, "mainRoomsDrawn": d.main_rooms_drawn, "selfAdjusting": d.self_adjusting,
             "extract": d.extract_m3h, "kitchen": d.kitchen_m3h, "totalMin": d.total_min_m3h, "kitchenMin": d.kitchen_min_m3h, "ok": d.ok(),
