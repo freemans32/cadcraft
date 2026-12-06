@@ -73,6 +73,11 @@ pub const OPEN_RECENT: &str = "Open Recent";
 /// The last item of File ▸ Open Recent.
 pub const CLEAR_RECENT: &str = "Clear Recent Files";
 const RECENT_ITEM: &str = "ui.recent.";
+
+/// The command id of the `i`th recent file.
+pub(crate) fn recent_item_id(i: usize) -> String {
+    format!("{RECENT_ITEM}{i}")
+}
 pub const RECENT_CLEAR: &str = "ui.recent.clear";
 /// Open a resource from the registered provider through the ordinary application command route.
 pub const PROVIDER_RECENT_OPEN: &str = "ui.provider.open";
@@ -831,7 +836,7 @@ pub fn recent_entries(app: &CadApp) -> Vec<Entry> {
         .recent_files
         .iter()
         .enumerate()
-        .map(|(i, path)| Entry::Item { label: file_name(path), id: format!("{RECENT_ITEM}{i}"), shortcut: None, enabled: true })
+        .map(|(i, path)| Entry::Item { label: file_name(path), id: recent_item_id(i), shortcut: None, enabled: true })
         .collect();
     let enabled = !app.ui.recent_files.is_empty();
     entries.push(Entry::Item { label: CLEAR_RECENT.into(), id: RECENT_CLEAR.into(), shortcut: None, enabled });

@@ -632,12 +632,13 @@ pub fn start_page(app: &mut CadApp, ui: &mut egui::Ui) {
         clip.text(pos2(row.left() + 10.0, row.top() + 13.0), egui::Align2::LEFT_CENTER, crate::menus::file_name(path), crate::theme::body(), t.text);
         clip.text(pos2(row.left() + 10.0, row.top() + 30.0), egui::Align2::LEFT_CENTER, dir, crate::theme::small(), t.text_faint);
         if resp.on_hover_text(path).clicked() {
-            recent = Some(path.clone());
+            recent = Some(i);
         }
         y += 46.0;
     }
-    if let Some(path) = recent {
-        app.open_path(std::path::Path::new(&path));
+    if let Some(i) = recent {
+        // The same route as File > Open Recent, so the web asks the browser for the file again.
+        let _ = app.run(&crate::menus::recent_item_id(i), serde_json::Value::Null);
     } else if app.ui.recent_files.is_empty() {
         p.text(
             pos2(main.center().x, main.center().y),
