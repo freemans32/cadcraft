@@ -103,7 +103,9 @@ fn a_dimension_drawn_from_its_block_is_picked_on_the_block_text() {
         xref_path: None,
         explodable: true,
         units: 0,
+        scale_uniformly: false,
         array: None,
+        xref_stamp: None,
     };
     d.blocks.insert("*D1".into(), std::sync::Arc::new(block));
     d.model.modify(dim, |e| {
@@ -124,22 +126,12 @@ fn a_dimension_drawn_from_its_block_is_picked_on_the_block_text() {
     assert_eq!(pick(d, &Space::Model, Vec2::new(50.0, 33.0), 0.01), None, "not where the dimension would have set it");
 }
 
-/// Dimensions and block references are picked on what they draw (and their text inside its box),
-/// not along the edges of their bounding box, which run through empty space: a dimension's box
-/// reaches out to its definition points, so its bottom edge lay on the line between them.
+/// Block references are picked on what they draw (and their text inside its box), not along the
+/// edges of their bounding box, which run through empty space. (A dimension keeps the rectangle it
+/// is hit along: the official behaviour, which the viewport tests pin.)
 #[test]
 fn bounding_box_edges_pick_nothing() {
     use cadcraft_engine::doc::entity_bounds;
-    let mut s = Session::new();
-    s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [100, 0], "at": [50, 30], "text": "16.00"})).unwrap();
-    let d = s.doc().unwrap();
-    let dim = d.model.iter().last().unwrap();
-    let b = entity_bounds(d, dim, 0);
-    let (h, mid_x) = (dim.handle, (b.min.x + b.max.x) / 2.0);
-    let d = s.doc().unwrap();
-    assert_eq!(pick(d, &Space::Model, Vec2::new(mid_x, b.min.y), 0.01), None, "bottom edge, between the definition points");
-    assert_eq!(pick(d, &Space::Model, Vec2::new(mid_x, 30.0), 0.01), Some(h), "the dimension line still is");
-
     // A block of a diagonal line and a text, and a reference with an attribute.
     let mut s = Session::new();
     let l = s.execute("line", &json!({"points": [[0, 0], [10, 10]]})).unwrap()["handles"][0].clone();

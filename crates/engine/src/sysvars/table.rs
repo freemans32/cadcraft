@@ -73,6 +73,8 @@ const HEADER: &[(&str, Kind, Def)] = &[
     ("PLINEWID", Kind::Real { min: 0.0, strict: false }, Def::Real(0.0)),
     ("POLYSIDES", Kind::Int(3, 1024), Def::Int(4)),
     ("PROJMODE", Kind::Choice(&[0, 1, 2]), Def::Int(1)),
+    // 1 regenerates the drawing after a command that changes it (stored, nothing reads it yet).
+    ("REGENMODE", Kind::Choice(&[0, 1]), Def::Int(1)),
     ("REVCLOUDARCLEN", Kind::Real { min: 0.0, strict: true }, Def::Units(0.5, 15.0)),
     ("SPLINESEGS", Kind::Int(-32768, 32767), Def::Int(8)),
     ("SPLKNOTS", Kind::Choice(&[0, 1, 2]), Def::Int(0)),
@@ -87,6 +89,8 @@ const HEADER: &[(&str, Kind, Def)] = &[
     ("XCLIPFRAME", Kind::Choice(&[0, 1, 2]), Def::Int(2)),
     // PDF underlays' frame: 0 none, 1 shown and plotted, 2 shown but not plotted.
     ("PDFFRAME", Kind::Choice(&[0, 1, 2]), Def::Int(1)),
+    // How much objects outside the working set fade while a reference is edited in place (REFEDIT).
+    ("XFADECTL", Kind::Int(0, 90), Def::Int(50)),
 ];
 
 /// The standard lineweights in hundredths of a millimetre.
@@ -95,8 +99,11 @@ const LINEWEIGHTS: [i64; 24] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53,
 /// On/off session settings: name, read, write.
 type Toggle = (&'static str, fn(&Settings) -> bool, fn(&mut Settings, bool));
 const SETTINGS: &[Toggle] = &[
-    ("AUDITCTL", |s| s.auditctl, |s, v| s.auditctl = v),
+    // ATTDIA 1 (the default): INSERT typed or from a menu asks for attribute values in the Edit
+    // Attributes dialog; 0: at the command line. ATTREQ 0: INSERT gives every attribute its default.
+    ("ATTDIA", |s| s.attdia, |s, v| s.attdia = v),
     ("ATTREQ", |s| s.attreq, |s, v| s.attreq = v),
+    ("AUDITCTL", |s| s.auditctl, |s, v| s.auditctl = v),
     ("TRANSPARENCYDISPLAY", |s| s.transparency_display, |s, v| s.transparency_display = v),
 ];
 
@@ -141,7 +148,7 @@ pub(super) fn get(s: &Session, name: &str) -> Option<Value> {
     })
 }
 
-fn int_value(v: &Value) -> Option<i64> {
+pub(super) fn int_value(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 1e15).map(|f| f as i64)),
         Value::Bool(b) => Some(i64::from(*b)),

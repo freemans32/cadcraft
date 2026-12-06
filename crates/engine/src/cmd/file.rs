@@ -16,7 +16,7 @@ use super::{CommandSpec, EngineError, Interactive, always, bad, bool_or, find_co
 use crate::{Accept, Input, Prompt, Result, Session, Step};
 
 /// The rules the Command Aliases dialog checks before it sends an alias to ALIASEDIT.
-pub use pgp::{MAX_ALIAS_PROFILE_BYTES, MAX_ALIASES, alias_name, alias_profile, command_id, restore_aliases};
+pub use pgp::{MAX_ALIAS_PROFILE_BYTES, MAX_ALIASES, alias_name, alias_profile, command_id, restore_aliases, user_alias_command};
 pub(crate) use pgp::{greek_alias, specs as alias_specs, user_alias};
 pub use template::{qnew_template, set_qnew_template};
 
@@ -49,6 +49,47 @@ pub fn io() -> Option<&'static IoHooks> {
     IO.get()
 }
 
+/// [`IoHooks::write`] and [`IoHooks::plot`] that also return what an image (PNG, SVG, PDF) draws
+/// short of the drawing because of a render limit, one note each, such as dashed lines drawn
+/// continuous past the dash limit (installed by the app with the image writers, a lower layer;
+/// see `cadcraft_io::write_framed_noted` and `cadcraft_io::plotter::plot_noted`). EXPORT, QSAVE
+/// and SAVEAS to an image, `document.bytes` and PLOT (so PUBLISH and PDFBOOK, sheet by sheet)
+/// report them; without the hooks they write through [`IoHooks`] with no such notes. The app
+/// installs the same writers as its [`IoHooks`].
+pub struct NotedIo {
+    pub write: fn(&Drawing, &str) -> std::result::Result<(Vec<u8>, Vec<String>), String>,
+    pub plot: fn(&Drawing, &cadcraft_doc::Space, &Value) -> std::result::Result<(Vec<u8>, Vec<String>), String>,
+}
+
+static NOTED_IO: OnceLock<NotedIo> = OnceLock::new();
+
+pub fn set_noted_io(h: NotedIo) {
+    let _ = NOTED_IO.set(h);
+}
+
+/// `d` written as `name` with the image's notes ([`NotedIo::write`]), or through `hooks.write`
+/// with none when the app installed no [`NotedIo`].
+pub(crate) fn write_noted(hooks: &IoHooks, d: &Drawing, name: &str) -> std::result::Result<(Vec<u8>, Vec<String>), String> {
+    match NOTED_IO.get() {
+        Some(n) => (n.write)(d, name),
+        None => (hooks.write)(d, name).map(|bytes| (bytes, Vec::new())),
+    }
+}
+
+/// `d` plotted with the plot's notes ([`NotedIo::plot`]), or through `hook` with none when the
+/// app installed no [`NotedIo`].
+pub(crate) fn plot_noted(
+    hook: PlotHook,
+    d: &Drawing,
+    space: &cadcraft_doc::Space,
+    opts: &Value,
+) -> std::result::Result<(Vec<u8>, Vec<String>), String> {
+    match NOTED_IO.get() {
+        Some(n) => (n.plot)(d, space, opts),
+        None => hook(d, space, opts).map(|bytes| (bytes, Vec::new())),
+    }
+}
+
 /// An entity as DXF groups and back, for AutoLISP's `entget`, `entmake` and `entmod`
 /// (installed by the app with the DXF reader and writer, a lower layer).
 pub struct EntityCodec {
@@ -65,6 +106,47 @@ pub fn set_entity_codec(c: EntityCodec) {
 }
 pub fn entity_codec() -> Option<&'static EntityCodec> {
     CODEC.get()
+}
+
+/// One record written after an entity's own, at `index` (an INSERT's ATTRIB, then its SEQEND):
+/// its type name and the groups of its record, without its `0` group. AutoLISP's `entnext` and
+/// `entget` reach an INSERT's attributes through it, one record at a time (the attributes have no
+/// handle of their own in the drawing). Installed by the app with the DXF writer, a lower layer;
+/// optional, so a host without one simply has no such records ([`EntityCodec`] is unchanged).
+pub type EntitySubRecord = fn(&Drawing, &cadcraft_doc::Entity, usize) -> Option<(String, Vec<craft_dxf::Tag>)>;
+
+static SUB_RECORD: OnceLock<EntitySubRecord> = OnceLock::new();
+
+// This thread hid the optional provider ([`without_entity_sub_record`], tests only).
+#[cfg(test)]
+thread_local! {
+    static SUB_RECORD_HIDDEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_entity_sub_record(f: EntitySubRecord) {
+    let _ = SUB_RECORD.set(f);
+}
+pub fn entity_sub_record() -> Option<EntitySubRecord> {
+    #[cfg(test)]
+    if SUB_RECORD_HIDDEN.with(std::cell::Cell::get) {
+        return None;
+    }
+    SUB_RECORD.get().copied()
+}
+
+/// Run `f` as a host that did not install [`EntitySubRecord`]: `entnext` must walk the drawing's
+/// entities as it did before the provider existed. Tests only.
+#[cfg(test)]
+pub(crate) fn without_entity_sub_record<R>(f: impl FnOnce() -> R) -> R {
+    struct Unhide;
+    impl Drop for Unhide {
+        fn drop(&mut self) {
+            SUB_RECORD_HIDDEN.with(|h| h.set(false));
+        }
+    }
+    SUB_RECORD_HIDDEN.with(|h| h.set(true));
+    let _unhide = Unhide;
+    f()
 }
 
 /// The drawing's non-graphic records as written (tables, BLOCK records, objects): each one's
@@ -93,6 +175,55 @@ static PROXIES_LOST: OnceLock<ProxiesLost> = OnceLock::new();
 
 pub fn set_proxies_lost(f: ProxiesLost) {
     let _ = PROXIES_LOST.set(f);
+}
+
+/// Version-specific DWG compatibility omissions, counted by the host's actual writer.
+pub type DwgCompatLost = fn(&Drawing, Version) -> std::collections::BTreeMap<String, usize>;
+
+static DWG_COMPAT_LOST: OnceLock<DwgCompatLost> = OnceLock::new();
+
+pub fn set_dwg_compat_lost(f: DwgCompatLost) {
+    let _ = DWG_COMPAT_LOST.set(f);
+}
+
+/// Notes on what a DWG keeps of a drawing only in part, such as a linetype with more dash
+/// elements than a DWG can count (installed by the app with the DWG writer, a lower layer; see
+/// `cadcraft_io::dwg_notes`).
+pub type DwgNotes = fn(&Drawing) -> Vec<String>;
+
+static DWG_NOTES: OnceLock<DwgNotes> = OnceLock::new();
+
+pub fn set_dwg_notes(f: DwgNotes) {
+    let _ = DWG_NOTES.set(f);
+}
+
+/// The [`DwgNotes`] of `d`, the drawing a DWG save writes: none without the hook.
+pub fn dwg_notes(d: &Drawing) -> Vec<String> {
+    DWG_NOTES.get().map(|f| f(d)).unwrap_or_default()
+}
+
+/// Say on the command line what the DWG just written keeps only in part (`notes`, from
+/// [`dwg_notes`]), and list it in the result's `warnings`.
+pub(crate) fn report_dwg_notes(s: &mut Session, r: &mut Value, notes: Vec<String>) {
+    report_notes(s, r, notes);
+}
+
+/// Say each of `notes` on the command line and add them to the result's `warnings`.
+pub(crate) fn report_notes(s: &mut Session, r: &mut Value, notes: Vec<String>) {
+    if notes.is_empty() {
+        return;
+    }
+    for note in &notes {
+        s.echo(note.clone());
+    }
+    if let Some(o) = r.as_object_mut() {
+        match o.get_mut("warnings").and_then(Value::as_array_mut) {
+            Some(list) => list.extend(notes.into_iter().map(Value::String)),
+            None => {
+                o.insert("warnings".into(), json!(notes));
+            }
+        }
+    }
 }
 
 /// What a DXF of `version` leaves out of `d` for its proxies' string streams (#3229): empty from
@@ -199,9 +330,10 @@ fn is_dxf(path: &str) -> bool {
     Format::from_path(path) == Some(Format::Dxf)
 }
 
-/// The drawing written to `path` with `opts`: through [`IoHooks::write`] when no option is set,
-/// else through the [`write_as`] hook.
-fn write_bytes(s: &Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<Vec<u8>> {
+/// The drawing written to `path` with `opts`: an image, or a drawing file with no option set,
+/// through [`IoHooks::write`] (with an image's notes, [`write_noted`]); a drawing file at a
+/// chosen version or as binary DXF through the [`write_as`] hook.
+fn write_bytes(s: &Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(Vec<u8>, Vec<String>)> {
     let hooks = io().ok_or_else(|| bad(cmd, "file formats are not available in this build"))?;
     if opts.binary && !is_dxf(path) {
         return Err(bad(cmd, "binary applies to DXF files only"));
@@ -210,11 +342,12 @@ fn write_bytes(s: &Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<Vec<
     let d: &cadcraft_doc::Drawing = if is_drawing_file(path) { s.state()?.drawing() } else { s.doc()? };
     let copy = (opts.portable_fonts && is_drawing_file(path)).then(|| Drawing { portable_fonts: true, ..d.clone() });
     let d = copy.as_ref().unwrap_or(d);
-    let r = if opts.version.is_none() && !opts.binary {
-        (hooks.write)(d, path)
+    // An image has no version: `write_as` would write the same bytes without the notes.
+    let r = if !is_drawing_file(path) || (opts.version.is_none() && !opts.binary) {
+        write_noted(hooks, d, path)
     } else {
         let w = write_as().ok_or_else(|| bad(cmd, "saving at a chosen version or as binary DXF is not available in this build"))?;
-        w(d, path, opts)
+        w(d, path, opts).map(|bytes| (bytes, Vec::new()))
     };
     r.map_err(|e| bad(cmd, e))
 }
@@ -240,17 +373,29 @@ pub fn specs() -> Vec<CommandSpec> {
             .noundo(),
         CommandSpec::new("close", "Close", run_close).menu(&["File", "Close"]).key("Cmd+W").params("{index?}").noundo(),
         CommandSpec::new("closeall", "Close All", run_closeall).menu(&["File", "Close All"]).enabled(always).noundo(),
-        CommandSpec::new("qsave", "Save", run_qsave_reporting).menu(&["File", "Save"]).key("Cmd+S").alias(&["save"]).params("{path?}").noundo(),
+        CommandSpec::new("qsave", "Save", run_qsave_reporting).menu(&["File", "Save"]).key("Cmd+S").alias(&["save"]).params("{path?, overwrite?: bool}").noundo(),
         CommandSpec::new("saveas", "Save As...", run_saveas_reporting)
             .menu(&["File", "Save As..."])
             .key("Cmd+Shift+S")
             .params(
-                "{path, version?: 2000|2004|2007|2010|2013|2018, binary?: bool, portableFonts?: bool (Windows fonts for Linux ones, in this file)}",
+                "{path, version?: 2000|2004|2007|2010|2013|2018, binary?: bool, portableFonts?: bool (Windows fonts for Linux ones, in this file), overwrite?: bool}",
             )
             .noundo(),
         CommandSpec::new("document.switch", "Switch Drawing", run_switch).params("{index}").enabled(always).noundo(),
+        CommandSpec::new("document.next", "Next Drawing", |s, _| run_cycle(s, true))
+            .menu(&["Window", "Next Drawing"])
+            .key(if cfg!(target_os = "macos") { "Ctrl+Tab" } else { "Cmd+Tab" })
+            .params("{} → {index}: the open drawing after this one, the first after the last")
+            .enabled(always)
+            .noundo(),
+        CommandSpec::new("document.prev", "Previous Drawing", |s, _| run_cycle(s, false))
+            .menu(&["Window", "Previous Drawing"])
+            .key(if cfg!(target_os = "macos") { "Ctrl+Shift+Tab" } else { "Cmd+Shift+Tab" })
+            .params("{} → {index}: the open drawing before this one, the last before the first")
+            .enabled(always)
+            .noundo(),
         CommandSpec::new("document.bytes", "Drawing as bytes", run_bytes)
-            .params("{format?: dxf, version?: 2000…2018, binary?: bool, portableFonts?: bool} → {data: base64}")
+            .params("{format?: dxf, version?: 2000…2018, binary?: bool, portableFonts?: bool} → {data: base64, warnings?: what an image draws short of the drawing}")
             .noundo(),
         CommandSpec::new("script", "Run Script...", run_script)
             .menu(&["Tools", "Run Script..."])
@@ -338,6 +483,7 @@ pub struct ReadFile {
     binary_dxf: bool,
     name: String,
     path: Option<String>,
+    disk: Option<crate::disk_stamp::DiskStamp>,
 }
 
 /// Read and decode `path` (the slow half of `OPEN {path}`). Needs no session; runs anywhere.
@@ -391,8 +537,8 @@ fn let_objects_take_their_colour(s: &mut Session, i: usize) {
 
 /// Add a [`read_file`] result to the session as the active drawing: the fast half of OPEN.
 pub fn finish_open(s: &mut Session, f: ReadFile) -> Result<Value> {
-    let ReadFile { drawing, binary_dxf, name, path } = f;
-    let i = add_read(s, drawing, binary_dxf, &name, path);
+    let ReadFile { drawing, binary_dxf, name, path, disk } = f;
+    let i = add_read(s, drawing, binary_dxf, &name, path, disk);
     super::blocks::xref::after_open(s, i);
     super::image::after_open(s, i);
     restore_cable_colours(s, i);
@@ -404,11 +550,16 @@ pub fn finish_open(s: &mut Session, f: ReadFile) -> Result<Value> {
 
 /// Parse a drawing's bytes, and search its folder for fonts where the automation roots allow.
 fn read_bytes(bytes: &[u8], name: &str, path: Option<String>) -> Result<ReadFile> {
-    let hooks = io().ok_or_else(|| bad("open", "file formats are not available in this build"))?;
-    let drawing = (hooks.read)(bytes, name).map_err(|e| bad("open", e))?;
+    let drawing = match super::exchange::open_pdf(bytes) {
+        Some(result) => result.map_err(|e| bad("open", e))?,
+        None => {
+            let hooks = io().ok_or_else(|| bad("open", "file formats are not available in this build"))?;
+            (hooks.read)(bytes, name).map_err(|e| bad("open", e))?
+        }
+    };
     // A file that isn't a drawing (an imported SVG) gives the drawing no file name: QSAVE then
     // asks where to save instead of exporting over the original.
-    let path = path.filter(|p| is_drawing_file(p));
+    let path = path.filter(|p| is_drawing_file(p) && !bytes.starts_with(b"%PDF-"));
     // The SHX fonts its text styles name are looked for beside the drawing too.
     if let Some(dir) = path.as_deref().and_then(|p| std::path::Path::new(p).parent()) {
         // A bare file name is in the current folder.
@@ -425,15 +576,24 @@ fn read_bytes(bytes: &[u8], name: &str, path: Option<String>) -> Result<ReadFile
             }
         }
     }
-    Ok(ReadFile { drawing, binary_dxf: craft_dxf::is_binary(bytes), name: name.to_string(), path })
+    let disk = path.as_ref().map(|_| crate::disk_stamp::DiskStamp::of(bytes));
+    Ok(ReadFile { drawing, binary_dxf: craft_dxf::is_binary(bytes), name: name.to_string(), path, disk })
 }
 
-fn add_read(s: &mut Session, drawing: Drawing, binary_dxf: bool, name: &str, path: Option<String>) -> usize {
+fn add_read(
+    s: &mut Session,
+    drawing: Drawing,
+    binary_dxf: bool,
+    name: &str,
+    path: Option<String>,
+    disk: Option<crate::disk_stamp::DiskStamp>,
+) -> usize {
     let notes = drawing.read_notes.clone();
     let i = s.open_drawing(drawing, &file_name(name), path);
     if let Some(st) = s.docs.get_mut(i) {
         // QSAVE keeps a binary DXF binary.
         st.binary_dxf = binary_dxf;
+        st.disk = disk;
     }
     for note in notes {
         s.echo(note);
@@ -442,8 +602,8 @@ fn add_read(s: &mut Session, drawing: Drawing, binary_dxf: bool, name: &str, pat
 }
 
 pub(crate) fn open_bytes(s: &mut Session, bytes: &[u8], name: &str, path: Option<String>) -> Result<usize> {
-    let ReadFile { drawing, binary_dxf, name, path } = read_bytes(bytes, name, path)?;
-    Ok(add_read(s, drawing, binary_dxf, &name, path))
+    let ReadFile { drawing, binary_dxf, name, path, disk } = read_bytes(bytes, name, path)?;
+    Ok(add_read(s, drawing, binary_dxf, &name, path, disk))
 }
 
 /// OPEN's reply: the drawing's index and what reading it left out.
@@ -510,6 +670,8 @@ fn run_whohas(s: &mut Session, p: &Value) -> Result<Value> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // Under the automation roots, the lock beside a file outside them is not looked at.
+        crate::file_access::check_read(&path).map_err(|e| bad("whohas", e))?;
         let holder = crate::drawlock::holder(std::path::Path::new(&path));
         let msg = match &holder {
             Some(h) => format!("{} is open by {}.", file_name(&path), h.describe()),
@@ -550,21 +712,102 @@ fn run_closeall(s: &mut Session, _p: &Value) -> Result<Value> {
     ok()
 }
 
-pub(crate) fn save_to(s: &mut Session, path: &str) -> Result<usize> {
+pub(crate) fn save_to(s: &mut Session, path: &str, overwrite: bool) -> Result<(usize, Vec<String>)> {
     let opts = SaveAs { binary: s.state()?.binary_dxf && is_dxf(path), ..SaveAs::default() };
-    save_as(s, "save", path, &opts)
+    save_as(s, "save", path, &opts, overwrite)
+}
+
+/// `overwrite`: save over the drawing's own file although another program changed it.
+fn overwrite_param(cmd: &str, p: &Value) -> Result<bool> {
+    match p.get("overwrite") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(bad(cmd, "`overwrite` must be true or false")),
+    }
+}
+
+/// Whether `a` and `b` name the same file: the same text, or the same file once resolved
+/// (`./plan.dxf` and `plan.dxf`, a relative and an absolute path, a link).
+#[cfg(not(target_arch = "wasm32"))]
+fn same_file(a: &str, b: &str) -> bool {
+    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// What saving the active drawing to `path` would replace, before anything is written: whether the
+/// drawing's own file still holds what was opened or last saved here. [`OnDisk::Same`] when there is
+/// nothing to compare: another file, a file that is gone, not a drawing file, or a target the
+/// automation roots refuse (the save refuses it first, [`check_disk`]). The drawing's own path is
+/// resolved only where it may be read. A user's save asks with this; [`check_disk`] refuses with it.
+///
+/// [`OnDisk::Same`]: crate::disk_stamp::OnDisk::Same
+pub fn on_disk(s: &Session, path: &str) -> crate::disk_stamp::OnDisk {
+    use crate::disk_stamp::OnDisk;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Ok(st) = s.state() else { return OnDisk::Same };
+        let Some(stamp) = st.disk else { return OnDisk::Same };
+        if !is_drawing_file(path) || crate::file_access::check_write(path).is_err() {
+            return OnDisk::Same;
+        }
+        let own = st.path.as_deref().filter(|own| *own == path || (crate::file_access::check_read(own).is_ok() && same_file(own, path)));
+        if own.is_none() {
+            return OnDisk::Same;
+        }
+        crate::disk_stamp::compare(std::path::Path::new(path), stamp, MAX_DRAWING_BYTES)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (s, path);
+        OnDisk::Same
+    }
+}
+
+/// Refuse to save over the drawing's own file when it no longer holds what was opened or last
+/// saved here (another program or person wrote it, and a save would silently replace their work),
+/// or when it can't be read to tell ([`on_disk`]).
+///
+/// The file is compared only where the save may go: with automation roots in force
+/// ([`crate::file_access`]), a target outside the write root is refused first, as the write
+/// itself would be.
+fn check_disk(s: &Session, cmd: &str, path: &str, overwrite: bool) -> Result<()> {
+    if overwrite || !is_drawing_file(path) || s.state()?.disk.is_none() {
+        return Ok(());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::file_access::check_write(path).map_err(|e| bad(cmd, e))?;
+    let keep = "Nothing was saved. Save under another name (saveas), or reopen the file to see what it holds; \
+                `overwrite: true` replaces it anyway.";
+    match on_disk(s, path) {
+        crate::disk_stamp::OnDisk::Same => Ok(()),
+        crate::disk_stamp::OnDisk::Changed => {
+            Err(bad(cmd, format!("{path} changed on disk after it was opened: another program or person saved it. {keep}")))
+        }
+        crate::disk_stamp::OnDisk::Unchecked(e) => {
+            Err(bad(cmd, format!("{path} may have changed on disk after it was opened: it could not be read to check ({e}). {keep}")))
+        }
+    }
 }
 
 /// Save to `path` with `opts`. A drawing file then keeps the version and binary choice: the
-/// version goes into the drawing's `$ACADVER`, so later saves (QSAVE) write it again.
-fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<usize> {
+/// version goes into the drawing's `$ACADVER`, so later saves (QSAVE) write it again. Also an
+/// image's notes ([`write_noted`]).
+fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs, overwrite: bool) -> Result<(usize, Vec<String>)> {
     if s.doc()?.refedit.is_some() {
         return Err(bad(cmd, "A block reference is being edited in place: finish with REFCLOSE (Save or Discard) before saving."));
     }
     if is_drawing_file(path) {
         keep_view(s)?;
     }
-    let bytes = write_bytes(s, cmd, path, opts)?;
+    check_disk(s, cmd, path, overwrite)?;
+    // A saved drawing carries the folder's plot style tables its layouts use.
+    if is_drawing_file(path) {
+        let st = s.state_mut()?;
+        let mut d = st.drawing().clone();
+        if super::layout::keep_used_folder_copies(std::sync::Arc::make_mut(&mut d)) {
+            *st.drawing_arc_mut() = d;
+        }
+    }
+    let (bytes, notes) = write_bytes(s, cmd, path, opts)?;
     let n = commit_save(s, path, &bytes, store)?;
     if is_drawing_file(path) {
         let st = s.state_mut()?;
@@ -576,7 +819,7 @@ fn save_as(s: &mut Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<usiz
             st.saved = st.drawing().clone();
         }
     }
-    Ok(n)
+    Ok((n, notes))
 }
 
 /// The Model tab's view as it is on screen becomes the view the drawing is saved at
@@ -818,12 +1061,13 @@ fn adopt_source_group(out: &std::fs::File, src: &std::fs::Metadata) -> std::io::
 /// ([`crate::atomic_write::write_atomic_with`]). Nothing
 /// to keep when there is no file yet. A file that doesn't look like a drawing
 /// ([`looks_like_drawing`]) is not backed up, and the `.bak` already there is left alone.
+/// Returns whether the backup was written. Also used for an xref REFEDIT writes back.
 #[cfg(not(target_arch = "wasm32"))]
-fn backup(path: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn backup(path: &std::path::Path) -> std::io::Result<bool> {
     let mut src = match std::fs::File::open(path) {
         Ok(f) if f.metadata()?.is_file() => f,
-        Ok(_) => return Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
     let (head, tail, len) = ends(&mut src)?;
@@ -832,7 +1076,7 @@ fn backup(path: &std::path::Path) -> std::io::Result<()> {
     // the roots (or to another computer) isn't looked at.
     if !backup_replaced(&head, &tail, len, std::fs::symlink_metadata(&bak).is_ok()) {
         log::warn!("save: {} doesn't look like a whole drawing; its backup is left as it was", path.display());
-        return Ok(());
+        return Ok(false);
     }
     // The backup is no more readable than the drawing, nor than the .bak it replaces (a private
     // 0600 drawing or .bak stays private). The mode is set as the new file is created, so a
@@ -858,7 +1102,8 @@ fn backup(path: &std::path::Path) -> std::io::Result<()> {
         }
         std::io::Write::write_all(out, &head)?;
         std::io::copy(&mut src, out).map(|_| ())
-    })
+    })?;
+    Ok(true)
 }
 
 /// Store the bytes, then mark the drawing saved under `path`. If storing fails the drawing keeps
@@ -876,6 +1121,7 @@ fn commit_save(s: &mut Session, path: &str, bytes: &[u8], store: impl FnOnce(&st
     st.saved = st.drawing().clone();
     st.path = Some(path.to_string());
     st.title = file_name(path);
+    st.disk = Some(crate::disk_stamp::DiskStamp::of(bytes));
     // A BEgin group still open when the drawing is saved ends there.
     st.end_undo_group();
     Ok(bytes.len())
@@ -895,15 +1141,18 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
         Some(p) => p.to_string(),
         None => s.state()?.path.clone().ok_or_else(|| bad("qsave", "drawing has no file name yet; use saveas {path}"))?,
     };
-    let n = save_to(s, &path)?;
-    Ok(saved(&path, n))
+    let (n, notes) = save_to(s, &path, overwrite_param("qsave", p)?)?;
+    let mut r = saved(&path, n);
+    report_notes(s, &mut r, notes);
+    Ok(r)
 }
 
 fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("saveas", "`path` is required"))?.to_string();
     let opts = save_options("saveas", p)?;
-    let n = save_as(s, "saveas", &path, &opts)?;
+    let (n, notes) = save_as(s, "saveas", &path, &opts, overwrite_param("saveas", p)?)?;
     let mut r = saved(&path, n);
+    report_notes(s, &mut r, notes);
     if is_drawing_file(&path) {
         r["version"] = json!(opts.version.unwrap_or_else(|| drawing_version(s, &path)).year());
         r["binary"] = json!(opts.binary);
@@ -947,6 +1196,17 @@ fn run_switch(s: &mut Session, p: &Value) -> Result<Value> {
     ok()
 }
 
+/// `document.next` and `document.prev`: switch to the neighbouring open drawing, wrapping round at either end. With one drawing open nothing changes.
+fn run_cycle(s: &mut Session, forward: bool) -> Result<Value> {
+    let count = s.docs.len();
+    if count < 2 {
+        return Ok(json!({ "index": s.active }));
+    }
+    let i = if forward { (s.active + 1) % count } else { (s.active + count - 1) % count };
+    run_switch(s, &json!({ "index": i }))?;
+    Ok(json!({ "index": i }))
+}
+
 fn run_bytes(s: &mut Session, p: &Value) -> Result<Value> {
     let fmt = str_param(p, "format").unwrap_or("dxf");
     let opts = save_options("document.bytes", p)?;
@@ -955,10 +1215,13 @@ fn run_bytes(s: &mut Session, p: &Value) -> Result<Value> {
     // The writer saves the drawing itself (`state.drawing`), which waits in the Block Editor
     // while `doc` is the editor's copy: the report reads the drawing the file will hold.
     let dangling = if fmt.eq_ignore_ascii_case("dxf") { dangling_blocks(s.state()?.drawing()) } else { json!([]) };
-    let bytes = write_bytes(s, "document.bytes", &format!("drawing.{fmt}"), &opts)?;
+    let (bytes, notes) = write_bytes(s, "document.bytes", &format!("drawing.{fmt}"), &opts)?;
     let mut r = json!({ "data": base64_encode(&bytes), "bytes": bytes.len() });
+    report_notes(s, &mut r, notes);
     if drops_unknown(format!("drawing.{fmt}")) {
         report_not_saved(s, &mut r, &lost);
+        let notes = s.state().map(|st| dwg_notes(st.drawing())).unwrap_or_default();
+        report_dwg_notes(s, &mut r, notes);
     } else if is_dxf_file(format!("drawing.{fmt}")) {
         let lost = host_dxf_lost(s, version);
         report_lost(s, &mut r, "drawing.dxf", version, &lost);
@@ -1024,6 +1287,12 @@ pub fn not_saved_as(d: &Drawing, version: Version) -> std::collections::BTreeMap
             *n = n.saturating_add(1);
         }
     }
+    if let Some(compatibility) = DWG_COMPAT_LOST.get() {
+        for (kind, count) in compatibility(d, version) {
+            let total = out.entry(kind).or_default();
+            *total = total.saturating_add(count);
+        }
+    }
     out
 }
 
@@ -1086,7 +1355,9 @@ pub(super) fn report_loss(s: &mut Session, r: &mut Value, path: &str, asked: Opt
     let Ok(d) = s.doc() else { return };
     let version = asked.unwrap_or_else(|| own_version(d, path));
     let lost = lost_writing(d, path, version);
+    let notes = if drops_unknown(path) { dwg_notes(d) } else { Vec::new() };
     report_lost(s, r, path, version, &lost);
+    report_dwg_notes(s, r, notes);
 }
 
 /// Say on the command line what the file `path`, written at `version`, couldn't keep (`lost`),
@@ -1239,6 +1510,8 @@ fn save_reporting(s: &mut Session, p: &Value, run: fn(&mut Session, &Value) -> R
     report_new_folder(s, &mut r, folder);
     if r.get("path").and_then(Value::as_str).is_some_and(drops_unknown) {
         report_not_saved(s, &mut r, &lost);
+        let notes = s.state().map(|st| dwg_notes(st.drawing())).unwrap_or_default();
+        report_dwg_notes(s, &mut r, notes);
     } else if r.get("path").and_then(Value::as_str).is_some_and(is_dxf_file) {
         let lost = host_dxf_lost(s, version);
         report_lost(s, &mut r, "drawing.dxf", version, &lost);
@@ -1308,6 +1581,22 @@ mod tests {
 
     use crate::Session;
     use crate::temp_dir::TempDir;
+
+    /// Notes join the warnings a result already has instead of replacing them, and are said on
+    /// the command line.
+    #[test]
+    fn notes_are_added_to_the_warnings_a_result_has() {
+        let mut s = Session::new();
+        let mut r = json!({ "warnings": ["kept"] });
+        super::report_notes(&mut s, &mut r, vec!["added".into()]);
+        assert_eq!(r["warnings"], json!(["kept", "added"]));
+        let mut r = json!({});
+        super::report_notes(&mut s, &mut r, Vec::new());
+        assert!(r.get("warnings").is_none());
+        super::report_notes(&mut s, &mut r, vec!["first".into()]);
+        assert_eq!(r["warnings"], json!(["first"]));
+        assert!(s.log.ends_with(&["added".to_string(), "first".to_string()]), "{:?}", s.log);
+    }
 
     /// Whether the `.bak` name is taken is asked without following a link there: a dangling link
     /// counts as taken, so a file that doesn't look like a drawing leaves it alone.
@@ -1440,6 +1729,33 @@ mod tests {
         s.execute("document.switch", &json!({"index": 1})).unwrap();
         s.execute("close", &json!({"index": 2})).unwrap();
         assert_eq!(active_title(&s), "Drawing2");
+    }
+
+    #[test]
+    fn next_and_previous_drawing_wrap_round_and_end_the_running_command() {
+        let mut s = Session::new();
+        s.execute("new", &json!({})).unwrap();
+        s.execute("new", &json!({})).unwrap();
+        assert_eq!((s.docs.len(), s.active), (3, 2));
+        assert_eq!(s.execute("document.next", &json!({})).unwrap()["index"], 0, "after the last comes the first");
+        assert_eq!(s.active, 0);
+        assert_eq!(s.execute("document.prev", &json!({})).unwrap()["index"], 2, "before the first comes the last");
+        s.execute("document.prev", &json!({})).unwrap();
+        assert_eq!(s.active, 1);
+        s.cmdline("line").unwrap();
+        assert!(s.running.is_some());
+        s.execute("document.next", &json!({})).unwrap();
+        assert!(s.running.is_none(), "a command left running belongs to the drawing it started in");
+        assert_eq!(s.active, 2);
+    }
+
+    #[test]
+    fn next_drawing_with_one_drawing_open_changes_nothing() {
+        let mut s = Session::new();
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.execute("document.next", &json!({})).unwrap()["index"], 0);
+        assert_eq!(s.execute("document.prev", &json!({})).unwrap()["index"], 0);
+        assert_eq!(s.docs.len(), 1);
     }
 }
 

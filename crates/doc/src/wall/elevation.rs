@@ -98,7 +98,7 @@ fn pieces_of(
     let line = |layer: &'static str, a: Vec2, b: Vec2| HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) };
     let text_height = u(100.0);
     let text = |layer: &'static str, at: Vec2, value: String| {
-        let t = Text {
+        let t = Text { backwards: false, upside_down: false,
             insert: v3(at),
             align_pt: Some(v3(at)),
             height: text_height,

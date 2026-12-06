@@ -130,7 +130,7 @@ fn solid_hatch(pts: &[Vec2]) -> Hatch {
     Hatch {
         pattern: "SOLID".into(),
         solid: true,
-        loops: vec![HatchLoop { vertices: pts.iter().map(|&p| PolyVertex::new(p)).collect(), outer: true, sources: Vec::new() }],
+        loops: vec![HatchLoop { boundary_flags: None, vertices: pts.iter().map(|&p| PolyVertex::new(p)).collect(), outer: true, sources: Vec::new() }],
         scale: 1.0,
         angle: 0.0,
         associative: false,
@@ -220,7 +220,7 @@ impl Picture {
     }
 
     fn text(&mut self, at: Vec2, height_mm: f64, value: String, halign: HAlign) {
-        let t = Text {
+        let t = Text { backwards: false, upside_down: false,
             insert: v3(at),
             align_pt: Some(v3(at)),
             height: self.u(height_mm),
@@ -446,7 +446,7 @@ impl Drawing {
         let height = HvacUnits::of(self).to_units(250.0);
         let d = (b - a) * (1.0 / a.dist(b).max(1e-12));
         for (p, away) in [(a, -d), (b, d)] {
-            let t = Text {
+            let t = Text { backwards: false, upside_down: false,
                 insert: v3(p + away * (1.5 * height)),
                 align_pt: Some(v3(p + away * (1.5 * height))),
                 height,

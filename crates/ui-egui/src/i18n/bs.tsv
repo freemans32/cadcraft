@@ -1494,6 +1494,8 @@ menu	Modify	Izmijeni
 	Rename	Preimenuj
 	Objects on locked layers can't be selected	Objekti na zaključanim slojevima ne mogu se odabrati
 	They are still shown and snapped to, like a blueprint.	I dalje se prikazuju i hvataju, kao podloga.
+	Use system title bar	Koristi sistemsku naslovnu traku
+	Show a basic title bar for the window buttons above CADCraft's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme.	Prikaži osnovnu naslovnu traku za dugmad prozora iznad CADCraftove vlastite. GNOME ne crta naslovne trake za aplikacije, pa ova ne prati njegovu temu.
 
 # ArtCraft feature naming
 	Additional Tools	Dodatni alati

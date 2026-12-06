@@ -396,7 +396,7 @@ impl OpeningParams {
                 out.push(line(Vec2::new(x, y - tick), Vec2::new(x, y + tick)));
             }
             let at = Vec2::new((from + to) / 2.0, y + if flip { -2.0 } else { 2.0 } * tick);
-            let text = crate::Text {
+            let text = crate::Text { backwards: false, upside_down: false,
                 insert: v3(at),
                 align_pt: Some(v3(at)),
                 height,

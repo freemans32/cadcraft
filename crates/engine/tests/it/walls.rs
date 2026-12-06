@@ -1245,6 +1245,7 @@ fn a_wall_is_turned_round_on_the_same_footprint_with_its_layers_in_the_opposite_
 
 #[test]
 fn walls_of_every_standard_style_are_still_as_drawn_after_a_dxf_or_dwg_round_trip() {
+    cadcraft_io::dwg_worker::allow_in_process();
     let mut s = metric();
     let styles: Vec<String> = cadcraft_doc::standard_wall_styles().into_iter().map(|st| st.name).collect();
     for (k, name) in styles.iter().enumerate() {

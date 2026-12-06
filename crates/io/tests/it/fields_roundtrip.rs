@@ -267,7 +267,7 @@ fn contents(d: &Drawing) -> Vec<String> {
 fn drawing_with(texts: &[&str]) -> Drawing {
     let mut d = Drawing::new_metric();
     for (i, c) in texts.iter().enumerate() {
-        let t = MText {
+        let t = MText { background: None,
             insert: Vec3::new(0.0, -10.0 * i as f64, 0.0),
             height: 2.5,
             width: 120.0,

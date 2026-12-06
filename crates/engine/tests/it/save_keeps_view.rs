@@ -7,7 +7,7 @@ use cadcraft_engine::{Session, View};
 use cadcraft_geom::Vec2;
 use serde_json::json;
 
-use crate::lisp_findfile::temp_dir;
+use crate::temp_dir;
 
 use temp_dir::TempDir;
 

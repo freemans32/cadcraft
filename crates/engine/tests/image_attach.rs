@@ -16,10 +16,10 @@ fn hooks() {
     });
     set_image_decoder(|b| cadcraft_io::raster::decode(b).map_err(|e| e.to_string()));
     cadcraft_engine::cmd::underlay::set_pdf(cadcraft_engine::cmd::underlay::PdfHooks {
-        page: cadcraft_io::pdf_read::page_info,
-        render: cadcraft_io::pdf_read::render_page,
-        lines: cadcraft_io::pdf_read::page_lines,
-        region: cadcraft_io::pdf_read::render_page_region,
+        page: cadcraft_io::pdf_underlay::page_info,
+        render: cadcraft_io::pdf_underlay::render_page,
+        lines: cadcraft_io::pdf_underlay::page_lines,
+        region: cadcraft_io::pdf_underlay::render_page_region,
         layers: cadcraft_io::pdf_layers::layer_list,
         with_layers: cadcraft_io::pdf_layers::apply_layers,
     });
@@ -104,7 +104,7 @@ fn pdf_bytes_select_pages_and_keep_same_named_attachments_separate() {
     let second = s.execute("pdfattach", &json!({"data": data, "name": "sheet.pdf", "page": 2})).unwrap();
     let third = s.execute("pdfattach", &json!({"data": data, "name": "sheet.pdf"})).unwrap();
     // Without `width`: the page at its size on paper, in the drawing's units (the fake page is 2:1).
-    let (_, w_mm, h_mm, _) = cadcraft_io::pdf_read::page_info(&pdf(), 1).unwrap();
+    let (_, w_mm, h_mm, _) = cadcraft_io::pdf_underlay::page_info(&pdf(), 1).unwrap();
     let paper = w_mm / cadcraft_engine::cmd::underlay::mm_per_unit(s.doc().unwrap());
     let size = first["size"].as_array().unwrap();
     assert!((size[0].as_f64().unwrap() - paper).abs() < 1e-9 * paper, "{size:?} against {paper}");
@@ -557,7 +557,7 @@ fn many_files_are_loaded_together_and_reported_in_order() {
 #[test]
 fn pdf_bytes_without_a_width_are_placed_at_their_size_on_paper() {
     hooks();
-    let (_, w_mm, h_mm, _) = cadcraft_io::pdf_read::page_info(&pdf(), 1).unwrap();
+    let (_, w_mm, h_mm, _) = cadcraft_io::pdf_underlay::page_info(&pdf(), 1).unwrap();
     let data = base64_encode(&pdf());
     for (insunits, mm_per_unit) in [(4, 1.0), (6, 1000.0), (5, 10.0), (1, 25.4)] {
         let mut s = Session::new();

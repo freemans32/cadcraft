@@ -166,7 +166,7 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                     c.thickness = 0.0;
                 }
                 ui.add_enabled(!membrane, egui::DragValue::new(&mut c.thickness).speed(1.0).range(0.0..=5000.0)).labelled_by(head[2]);
-                let combo = craft_ui::ComboBox::from_id_salt(("wallstyle_function", i))
+                let combo = egui::ComboBox::from_id_salt(("wallstyle_function", i))
                     .selected_text(crate::i18n::t(function_label(c.function)))
                     .width(110.0)
                     .show_ui(ui, |ui| {
@@ -176,7 +176,7 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                     });
                 combo.response.labelled_by(head[3]);
                 let shown = if c.pattern.is_empty() { crate::i18n::t("None").to_string() } else { c.pattern.clone() };
-                let combo = craft_ui::ComboBox::from_id_salt(("wallstyle_pattern", i)).selected_text(shown).width(110.0).show_ui(ui, |ui| {
+                let combo = egui::ComboBox::from_id_salt(("wallstyle_pattern", i)).selected_text(shown).width(110.0).show_ui(ui, |ui| {
                     ui.selectable_value(&mut c.pattern, String::new(), crate::i18n::t("None"));
                     ui.selectable_value(&mut c.pattern, "SOLID".to_string(), "SOLID");
                     for p in patterns {

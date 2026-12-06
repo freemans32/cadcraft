@@ -1112,6 +1112,8 @@
 	New layer name	Name des neuen Layers
 	Delete Empty Layers	Leere Layer löschen
 	Deletes every layer that has no objects on it	Löscht jeden Layer, auf dem keine Objekte liegen
+	Use system title bar	System-Titelleiste verwenden
+	Show a basic title bar for the window buttons above CADCraft's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme.	Eine einfache Titelleiste für die Fensterknöpfe über der von CADCraft anzeigen. GNOME zeichnet für Apps keine Titelleisten, daher folgt diese nicht seinem Design.
 
 # ArtCraft feature naming
 	Additional Tools	Zusätzliche Werkzeuge

@@ -3,7 +3,7 @@
 //! time or by replacing a string in all of them. Attribute tags match in any case, as in AutoCAD.
 
 use cadcraft_doc::color::Color;
-use cadcraft_doc::{AttribProps, Common, EntityKind, HAlign, Handle, Text, VAlign};
+use cadcraft_doc::{Attrib, AttribProps, Common, EntityKind, HAlign, Handle, Text, VAlign};
 use cadcraft_geom::Vec3;
 use serde_json::{Map, Value, json};
 
@@ -123,11 +123,19 @@ pub struct AttributeRow {
     /// The definition's prompt (the tag when it has none).
     pub prompt: String,
     pub value: String,
+    /// Where the attribute's text is inserted: two attributes can share a tag and a value, and a
+    /// reorder of the block's definitions moves them.
+    pub at: Vec3,
     /// Not constant: the value can be changed.
     pub editable: bool,
     pub invisible: bool,
     /// A multiline attribute: its value may hold line breaks.
     pub multiline: bool,
+    /// The whole stored attribute this row was made from. The fields above are what a list shows;
+    /// this is what a pending edit is bound to, so a row is stale when any stored property differs
+    /// (text height, rotation, alignment point, justification, style, its own layer/colour/
+    /// linetype/lineweight overrides, its modes, …) and not only when the shown ones do.
+    pub record: Attrib,
 }
 
 /// The attributes of block reference `h`, in order (empty for other objects). The prompt comes
@@ -149,9 +157,11 @@ pub fn attributes(d: &cadcraft_doc::Drawing, h: Handle) -> Vec<AttributeRow> {
             tag: a.tag.clone(),
             prompt: if a.prompt.is_empty() { def_prompt(&a.tag).unwrap_or_else(|| a.tag.clone()) } else { a.prompt.clone() },
             value: a.text.value.clone(),
+            at: a.text.insert,
             editable: !a.constant,
             invisible: a.invisible,
             multiline: a.multiline.is_some(),
+            record: a.clone(),
         })
         .collect()
 }
@@ -299,7 +309,7 @@ fn modify_attrib(s: &mut Session, (h, k): (Handle, usize), f: impl FnOnce(&mut c
 }
 
 /// The layer and colour attribute `k` of block reference `h` is drawn with: its own, else its
-/// definition's (layer 0 is the reference's layer).
+/// definition's (layer 0 from the definition is the reference's layer).
 fn current_props(s: &Session, (h, k): (Handle, usize)) -> Option<(String, Color)> {
     let d = s.doc().ok()?;
     let e = d.entity(h)?;
@@ -309,7 +319,7 @@ fn current_props(s: &Session, (h, k): (Handle, usize)) -> Option<(String, Color)
         .block(&ins.block)
         .and_then(|b| b.entities.iter().find(|be| matches!(&be.kind, EntityKind::AttDef(ad) if ad.tag.eq_ignore_ascii_case(&a.tag))));
     let c = a.props.over(&def.map(|de| de.common.clone()).unwrap_or_else(Common::default));
-    let layer = if c.layer == "0" { e.common.layer.clone() } else { c.layer };
+    let layer = if a.props.layer.is_none() && c.layer == "0" { e.common.layer.clone() } else { c.layer };
     Some((layer, c.color))
 }
 

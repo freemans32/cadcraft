@@ -304,7 +304,7 @@ mod tests {
 
     /// Pixels of the page drawn with `layers` visibility that are mostly red, mostly green.
     fn colours(bytes: &[u8]) -> (usize, usize) {
-        let r = crate::pdf_read::PdfFile::open(bytes).unwrap().render(1, 600).unwrap();
+        let r = crate::pdf_underlay::PdfFile::open(bytes).unwrap().render(1, 600).unwrap();
         let px = r.rgba.as_chunks::<4>().0;
         let red = px.iter().filter(|[r, g, b, a]| *a > 128 && *r > 150 && *g < 100 && *b < 100).count();
         let green = px.iter().filter(|[r, g, b, a]| *a > 128 && *g > 150 && *r < 100 && *b < 100).count();
@@ -623,7 +623,7 @@ mod tests {
         // The catalog went past object 5 instead of replacing the page (object 3).
         let update = String::from_utf8_lossy(off.get(pdf.len()..).unwrap_or_default()).into_owned();
         assert!(update.contains("6 0 obj") && !update.contains("\n3 0 obj"), "{update}");
-        let pdf_file = crate::pdf_read::PdfFile::open(&off).unwrap();
+        let pdf_file = crate::pdf_underlay::PdfFile::open(&off).unwrap();
         assert_eq!(pdf_file.page_count(), 1);
         let (w, h) = pdf_file.page_size_mm(1).unwrap();
         assert!((w - 209.9).abs() < 0.5 && (h - 297.0).abs() < 0.5, "the page keeps its size: {w} × {h}");

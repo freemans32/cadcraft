@@ -1,6 +1,6 @@
 [package]
 name = "cadcraft-io"
-description = "CADCraft file formats: DXF read/write mapping, SVG, PNG and PDF export"
+description = "CADCraft file formats: DXF/DWG, SVG and PDF import, SVG/PNG/PDF export"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,12 +23,12 @@ serde_json = { workspace = true }
 # The pages of PDFs attached on the web, kept in the drawing as PNG text.
 base64 = { workspace = true }
 serde = { workspace = true }
-craft-pdf = { workspace = true, features = ["write"] }
+craft-pdf = { workspace = true, features = ["write", "interpret"] }
 quick-xml = { workspace = true }
 image = { workspace = true }
 hayro = { workspace = true }
-# Geometry types of the PDF reader's API (the version hayro uses).
-kurbo = "0.13"
+kurbo = { workspace = true }
+lyon_tessellation = { workspace = true }
 # Which paths stored in a drawing (PDF underlays) may be opened.
 craft-docpath = { workspace = true }
 
@@ -43,5 +43,6 @@ craft-pdf = { workspace = true, features = ["read"] }
 
 # Inspect DWG output only where craft-dwg builds its native bridge. An unconditional
 # dev-dependency also builds acadrust during --all-targets, breaking FreeBSD aarch64 (#2526).
+# Use the same fork revision as craft-dwg so these fixtures exercise its DWG representation.
 [target.'cfg(not(any(target_arch = "wasm32", all(target_os = "freebsd", target_arch = "aarch64"))))'.dev-dependencies]
-acadrust = "0.6.6"
+acadrust = { git = "https://github.com/storytold/acadrust.git", rev = "468b9d8e317755209020d5d3f2f1c8a76210c47f" }

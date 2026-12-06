@@ -1112,7 +1112,7 @@ fn line_piece(points: Vec<Vec2>, closed: bool) -> WallPiece {
 }
 
 fn hatch_loop(points: Vec<Vec2>, outer: bool) -> HatchLoop {
-    HatchLoop { vertices: points.into_iter().map(PolyVertex::new).collect(), outer, sources: Vec::new() }
+    HatchLoop { boundary_flags: None, vertices: points.into_iter().map(PolyVertex::new).collect(), outer, sources: Vec::new() }
 }
 
 fn v3(p: Vec2) -> Vec3 {

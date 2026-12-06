@@ -17,20 +17,26 @@ pub fn export_window(d: &Drawing, space: &Space, window: Option<Bounds2>) -> Str
     export_window_with(d, space, window, true)
 }
 
-/// [`export_window`], drawing transparency only when `transparency` is on (plots).
-pub fn export_window_with(d: &Drawing, space: &Space, window: Option<Bounds2>, transparency: bool) -> String {
-    export_window_from(d, space, window, transparency, None)
+/// [`export_window`], also returning the dashed runs it drew continuous because of a dash limit
+/// ([`cadcraft_render::DisplayList::undashed`]).
+pub fn export_window_noted(d: &Drawing, space: &Space, window: Option<Bounds2>) -> (String, usize) {
+    export_noted(d, space, window, true, None)
 }
 
-/// [`export_window_with`] for the drawing saved at `document` (PDF underlays' relative paths
-/// are found from its folder). PDF underlays' pages are drawn as images, about 3200 pixels
-/// across the view.
-pub(crate) fn export_window_from(d: &Drawing, space: &Space, window: Option<Bounds2>, transparency: bool, document: Option<&str>) -> String {
+/// [`export_window`], drawing transparency only when `transparency` is on (plots).
+pub fn export_window_with(d: &Drawing, space: &Space, window: Option<Bounds2>, transparency: bool) -> String {
+    export_noted(d, space, window, transparency, None).0
+}
+
+/// [`export_window_with`] for the drawing saved at `document` (PDF underlays' relative paths are
+/// found from its folder; their pages are drawn as images, about 3200 pixels across the view), and
+/// the list's [`cadcraft_render::DisplayList::undashed`].
+pub(crate) fn export_noted(d: &Drawing, space: &Space, window: Option<Bounds2>, transparency: bool, document: Option<&str>) -> (String, usize) {
     let list = cadcraft_render::build(d, space, &cadcraft_render::Options { transparency, ..cadcraft_render::Options::default() });
     let b = window.filter(|w| !w.is_empty()).unwrap_or_else(|| crate::underlay_plot::plotted_bounds(&list));
     let px_per_unit = 3200.0 / b.width().max(b.height()).max(1e-9);
     let images = crate::underlay_plot::images(d, &list, document, px_per_unit, None);
-    export_list_over(&list, window, &images)
+    (export_list_over(&list, window, &images), list.undashed)
 }
 
 /// Opacity for a transparent primitive (none for an opaque one or a wipeout's mask).

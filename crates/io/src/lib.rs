@@ -1,12 +1,12 @@
-//! CADCraft file formats: DXF/DWG read, SVG and SVGZ import, SVG/PNG/PDF export (plotting).
+//! CADCraft file formats: DXF/DWG read, SVG/SVGZ import, PDF page conversion and SVG/PNG/PDF plotting.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-/// A DWG hatch's elliptic boundary edge angles, in degrees in the DXF the DWG is read through (#3332).
-mod dwg_hatch;
 /// What a DXF file holds that CADCraft doesn't model, kept and written back (#528).
 mod dxf_raw;
 
+/// Annotative text, MText and dimensions: AutoCAD's annotation scale contexts.
+mod dxf_anno;
 /// XCLIP boundaries as SPATIAL_FILTER objects.
 mod dxf_clip;
 mod dxf_ext;
@@ -21,9 +21,10 @@ mod dxf_underlay;
 mod dxf_write;
 mod dxf_xref;
 pub mod pdf;
-/// PDF pages read for PDF underlays (PDFATTACH).
 pub mod pdf_layers;
 pub mod pdf_read;
+/// PDF pages read for PDF underlays (PDFATTACH).
+pub mod pdf_underlay;
 pub mod plotter;
 /// Raster image files (PNG, JPEG, BMP, TIFF) decoded to pixels.
 pub mod raster;
@@ -46,7 +47,9 @@ pub use craft_dxf::Version;
 
 pub use dxf_raw::{ObjectRecord, object_records};
 pub use dxf_read::entity_from_groups;
-pub use dxf_write::{DanglingBlockRef, dangling_block_refs, entity_groups, proxies_lost};
+pub use dxf_write::{
+    DWG_MAX_LINETYPE_ELEMENTS, DanglingBlockRef, dangling_block_refs, dwg_compat_lost, dwg_notes, entity_groups, entity_sub_record, proxies_lost,
+};
 pub use pdf::{PdfOptions, pdf, plot};
 
 /// How a drawing is saved as DXF or DWG.
@@ -109,8 +112,6 @@ pub fn read(bytes: &[u8], name: impl AsRef<Path>) -> Result<Drawing> {
 pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<Vec<u8>>)> {
     if craft_dwg::is_dwg(bytes) {
         let (dxf, notes) = craft_dwg::decode(bytes, craft_dwg::Limits::DEFAULT).map_err(dwg_error)?;
-        // The decoder writes an elliptic hatch edge's angles in radians; DXF keeps degrees.
-        let dxf = dwg_hatch::elliptic_edge_degrees(dxf);
         let mut d = read_dwg_rendition(&dxf)?;
         d.read_notes = notes.into_iter().map(|note| cadcraft_dwg_message(&note)).collect();
         return Ok((d, Some(dxf)));
@@ -128,7 +129,7 @@ pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<
 /// viewport numbering put right ([`sheet_viewport_first`]). Only DWG goes through here; a DXF
 /// file keeps its own ids.
 fn read_dwg_rendition(dxf: &[u8]) -> Result<Drawing> {
-    let mut d = dxf_read::read(dxf).map_err(|e| IoError::Format(format!("{e} (in the DXF converted from this DWG)")))?;
+    let mut d = dxf_read::read_with_origin(dxf, true).map_err(|e| IoError::Format(format!("{e} (in the DXF converted from this DWG)")))?;
     sheet_viewport_first(&mut d);
     Ok(d)
 }
@@ -190,8 +191,8 @@ pub fn write_with(d: &Drawing, name: impl AsRef<Path>, opts: &SaveOptions) -> Re
             // Before 2007 the text is in the code page the header declares.
             let code_page = dxf_write::code_page(d, version);
             Ok(match (opts.binary, version.utf8()) {
-                (true, true) => craft_dxf::write_binary(&tags, true),
-                (true, false) => craft_dxf::write_binary_in(&tags, &code_page),
+                (true, true) => craft_dxf::write_binary(&tags, true).map_err(|e| IoError::Format(e.to_string()))?,
+                (true, false) => craft_dxf::write_binary_in(&tags, &code_page).map_err(|e| IoError::Format(e.to_string()))?,
                 (false, true) => craft_dxf::write_ascii_as(&tags, true).into_bytes(),
                 (false, false) => craft_dxf::write_ascii_in(&tags, &code_page),
             })
@@ -228,7 +229,7 @@ pub fn write_noted(d: &Drawing, name: impl AsRef<Path>, opts: &SaveOptions) -> R
 /// ASCII with `\U+XXXX` escapes, which this acadrust decodes for every version; a newer one that
 /// does not (acadrust#213, CADCraft #2851) would leave the escapes in non-ASCII field text.
 fn write_dwg(d: &Drawing, version: Version) -> Result<(Vec<u8>, craft_dwg::Unwritten)> {
-    let bridge = dxf_write::dwg_bridge(d, version);
+    let (bridge, omitted) = dxf_write::dwg_bridge(d, version);
     // Field objects are written in the groups of AutoCAD 2010, so a drawing that has them is read
     // as at least that. Kept groups from a newer file stay as that version; older ones are read
     // as AutoCAD 2010 only when fields are written, which the other kept objects read the same.
@@ -237,7 +238,12 @@ fn write_dwg(d: &Drawing, version: Version) -> Result<(Vec<u8>, craft_dwg::Unwri
         Some(v) if !fields || Version::for_acadver(v).is_some_and(|k| k >= Version::R2010) => Some(v),
         _ => fields.then_some(dxf_field::OBJECT_VERSION),
     };
-    craft_dwg::encode_kept_noted(bridge.as_bytes(), version.code(), kept).map_err(dwg_error)
+    let (bytes, mut unwritten) = craft_dwg::encode_kept_noted(bridge.as_bytes(), version.code(), kept).map_err(dwg_error)?;
+    for (kind, omitted) in omitted {
+        let count = unwritten.entry(kind).or_default();
+        *count = count.saturating_add(omitted);
+    }
+    Ok((bytes, unwritten))
 }
 
 /// Like [`write`], but image formats (PNG, SVG, PDF) show `window` (a model-space rectangle in
@@ -245,27 +251,51 @@ fn write_dwg(d: &Drawing, version: Version) -> Result<(Vec<u8>, craft_dwg::Unwri
 /// extents. Formats that are not images (DXF, DWG) ignore the window. The window is checked with
 /// [`check_window`].
 pub fn write_framed(d: &Drawing, name: impl AsRef<Path>, window: Option<Bounds2>) -> Result<Vec<u8>> {
+    write_framed_noted(d, name, window).map(|(bytes, _)| bytes)
+}
+
+/// [`write_framed`], also returning what an image (PNG, SVG, PDF) draws short of the drawing
+/// because of a render limit, one note each: the dashed runs drawn continuous
+/// ([`undashed_note`]). DXF and DWG have none.
+pub fn write_framed_noted(d: &Drawing, name: impl AsRef<Path>, window: Option<Bounds2>) -> Result<(Vec<u8>, Vec<String>)> {
     let name = name.as_ref();
     // A drawing template (.dwt) is DWG content.
     let format = Format::from_path(name);
     if format == Some(Format::Dwt) {
         let mut dwg = name.as_os_str().to_owned();
         dwg.push(".dwg");
-        return write_framed(d, PathBuf::from(dwg), None);
+        return write_framed_noted(d, PathBuf::from(dwg), None);
     }
     if let Some(w) = &window
         && is_image(name)
     {
         check_window(w)?;
     }
-    match format {
-        Some(Format::Dxf | Format::Dwg) => write_with(d, name, &SaveOptions::default()),
-        Some(Format::Svg) => Ok(svg::export_window(d, &Space::Model, window).into_bytes()),
-        Some(Format::Png) => png_framed(d, &Space::Model, 2400, 1600, window),
-        Some(Format::Pdf) => pdf::pdf(d, &Space::Model, &PdfOptions { compress: true, window, ..PdfOptions::default() }),
-        Some(Format::Ifc) => d.to_ifc(&name.to_string_lossy()).map(String::into_bytes).map_err(|e| IoError::Format(e.to_string())),
-        _ => Err(IoError::Unsupported(ext(name))),
-    }
+    let (bytes, undashed) = match format {
+        Some(Format::Dxf | Format::Dwg) => (write_with(d, name, &SaveOptions::default())?, 0),
+        Some(Format::Svg) => {
+            let (svg, undashed) = svg::export_window_noted(d, &Space::Model, window);
+            (svg.into_bytes(), undashed)
+        }
+        Some(Format::Png) => png_framed_noted(d, &Space::Model, 2400, 1600, window)?,
+        Some(Format::Pdf) => pdf::pdf_noted(d, &Space::Model, &PdfOptions { compress: true, window, ..PdfOptions::default() })?,
+        Some(Format::Ifc) => (d.to_ifc(&name.to_string_lossy()).map(String::into_bytes).map_err(|e| IoError::Format(e.to_string()))?, 0),
+        _ => return Err(IoError::Unsupported(ext(name))),
+    };
+    Ok((bytes, undashed_note(undashed).into_iter().collect()))
+}
+
+/// The note for `n` dashed runs an output drew continuous because of a dash limit
+/// ([`cadcraft_render::DisplayList::undashed`]), or `None` when there are none.
+pub fn undashed_note(n: usize) -> Option<String> {
+    let runs = if n == 1 { "run" } else { "runs" };
+    (n > 0).then(|| {
+        format!(
+            "{n} dashed {runs} (each a line, a curve or a polyline segment) drawn continuous: past the dash limit of {} pattern elements per run or {} per drawing",
+            cadcraft_render::MAX_RUN_DASH_ELEMENTS,
+            cadcraft_render::MAX_DASH_ELEMENTS
+        )
+    })
 }
 
 /// Whether `name` is written as an image (PNG, SVG, PDF), i.e. whether framing applies to it.
@@ -305,6 +335,12 @@ pub fn png(d: &Drawing, space: &Space, width: u32, height: u32) -> Result<Vec<u8
 /// extents (5% margin) when `window` is `None`. Objects are drawn with their transparency, as on
 /// screen.
 pub fn png_framed(d: &Drawing, space: &Space, width: u32, height: u32, window: Option<Bounds2>) -> Result<Vec<u8>> {
+    png_framed_noted(d, space, width, height, window).map(|(png, _)| png)
+}
+
+/// [`png_framed`], also returning the dashed runs it drew continuous because of a dash limit
+/// ([`cadcraft_render::DisplayList::undashed`]).
+pub fn png_framed_noted(d: &Drawing, space: &Space, width: u32, height: u32, window: Option<Bounds2>) -> Result<(Vec<u8>, usize)> {
     let list = cadcraft_render::build(d, space, &cadcraft_render::Options { transparency: true, ..cadcraft_render::Options::default() });
     let view = png_view(&underlay_plot::plotted_bounds(&list), width, height, window);
     let ro = cadcraft_render::raster::RasterOptions::default();
@@ -324,7 +360,8 @@ pub fn png_framed(d: &Drawing, space: &Space, width: u32, height: u32, window: O
             alpha: &im.alpha,
         })
         .collect();
-    cadcraft_render::raster::render_png_over(&list, &view, &ro, &under).ok_or_else(|| IoError::Format("render failed".into()))
+    let png = cadcraft_render::raster::render_png_over(&list, &view, &ro, &under).ok_or_else(|| IoError::Format("render failed".into()))?;
+    Ok((png, list.undashed))
 }
 
 /// The raster view a PNG export uses.

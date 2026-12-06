@@ -442,7 +442,7 @@ impl WallParams {
             let loops: Vec<HatchLoop> = pieces
                 .iter()
                 .filter(|p| p.component == k)
-                .map(|p| HatchLoop { vertices: p.corners.iter().copied().map(PolyVertex::new).collect(), outer: true, sources: Vec::new() })
+                .map(|p| HatchLoop { boundary_flags: None, vertices: p.corners.iter().copied().map(PolyVertex::new).collect(), outer: true, sources: Vec::new() })
                 .collect();
             if loops.is_empty() {
                 continue;

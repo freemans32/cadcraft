@@ -1,4 +1,4 @@
-//! The Edit Attributes dialog (Enhanced Attribute Editor): ATTEDIT / EATTEDIT typed or started
+//! The Attribute Editor dialog: ATTEDIT / EATTEDIT typed or started
 //! from a menu while one block reference with attributes is selected. It lists each attribute's
 //! tag, prompt and value; Apply and OK run `attedit {handle, at}` with the values changed (one
 //! undo step each). With nothing suitable selected ATTEDIT asks at the command line instead, and
@@ -20,7 +20,21 @@ pub struct Row {
     pub editable: bool,
     pub invisible: bool,
     pub multiline: bool,
+    /// The whole attribute the row was loaded from (see `cadcraft_engine::AttributeRow`): a row
+    /// index is only the attribute's place in the reference, and a reorder of the block's
+    /// definitions moves a different attribute — the same tag, value and insertion point is not
+    /// enough to tell them apart.
+    pub record: cadcraft_engine::doc::Attrib,
     pub typed: String,
+}
+
+impl Row {
+    /// Whether `a` is still the attribute this row was loaded from: the whole stored attribute must
+    /// be equal, so a property the dialog doesn't show (text height, rotation, justification,
+    /// style, the attribute's own overrides) tells a reordered one apart too.
+    fn is(&self, a: &cadcraft_engine::AttributeRow) -> bool {
+        self.record == a.record
+    }
 }
 
 /// The dialog's state while it is open.
@@ -43,11 +57,12 @@ pub struct State {
     pub error: Option<String>,
 }
 
-/// The block reference the dialog edits: the selection when it is exactly one block reference
-/// with an attribute that can be changed.
+/// The block reference the dialog edits: the selection as the active viewport shows it when that
+/// is exactly one block reference with an attribute that can be changed.
 fn selected_reference(app: &CadApp) -> Option<Handle> {
+    let selection = app.session.selection();
+    let [h] = selection.as_slice() else { return None };
     let st = app.session.state().ok()?;
-    let [h] = st.selection.as_slice() else { return None };
     matches!(st.doc.entity(*h).map(|e| &e.kind), Some(EntityKind::Insert(_))).then_some(*h)?;
     cadcraft_engine::attributes(&st.doc, *h).iter().any(|a| a.editable).then_some(*h)
 }
@@ -76,6 +91,7 @@ fn load(app: &mut CadApp, h: Handle) {
             editable: a.editable,
             invisible: a.invisible,
             multiline: a.multiline,
+            record: a.record,
         })
         .collect();
     let current = app.attedit.current;
@@ -109,13 +125,19 @@ fn edited(app: &CadApp) -> Option<Handle> {
     (Some(st.uid) == app.attedit.doc && st.doc.entity(h).is_some()).then_some(h)
 }
 
-/// ATTEDIT / EATTEDIT typed or from a menu without parameters opens the dialog when one block
-/// reference with attributes is selected; otherwise the command runs at the command line.
+/// ATTEDIT / EATTEDIT opens the dialog when one editable reference is selected.
 pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     if !matches!(id, "attedit" | "ate" | "eattedit") || !params.is_null() {
         return None;
     }
     let h = selected_reference(app)?;
+    if app.session.prompting() {
+        app.session.cancel();
+    }
+    if app.session.prompting() {
+        app.session.echo(crate::tl!("ATTEDIT: another command is still active."));
+        return Some(Err("another command is still active".into()));
+    }
     app.session.echo(format!("Command: {}", id.to_ascii_uppercase()));
     open(app, h, None).then_some(Ok(Value::Null))
 }
@@ -126,12 +148,13 @@ fn changed(rows: &[Row]) -> Map<String, Value> {
     rows.iter().enumerate().filter(|(_, r)| r.editable && r.typed != r.value).map(|(i, r)| (i.to_string(), Value::String(r.typed.clone()))).collect()
 }
 
-/// True while the reference's attributes are still the ones the dialog listed (tag and value, in
-/// the same places).
+/// True while the reference's attributes are still the ones the dialog listed: every stored
+/// property of every row's attribute, its place included (two attributes can share a tag and a
+/// value, and a reorder of the block's definitions swaps those).
 fn rows_unchanged(app: &CadApp, h: Handle) -> bool {
     let Ok(st) = app.session.state() else { return false };
     let now = cadcraft_engine::attributes(&st.doc, h);
-    now.len() == app.attedit.rows.len() && now.iter().zip(&app.attedit.rows).all(|(a, r)| a.tag == r.tag && a.value == r.value)
+    now.len() == app.attedit.rows.len() && now.iter().zip(&app.attedit.rows).all(|(a, r)| r.is(a))
 }
 
 /// Apply: run `attedit` with the changed values; true when it went through (or nothing changed).
@@ -143,9 +166,12 @@ pub fn apply(app: &mut CadApp) -> bool {
     }
     if !rows_unchanged(app, h) {
         // Another command reordered, renamed or edited the attributes while the dialog was open:
-        // a row index would address a different attribute now. Show what the drawing has.
+        // a row index would address a different attribute now. Show what the drawing has, and say
+        // in the dialog and on the command line why nothing was written.
         load(app, h);
-        app.attedit.error = Some(crate::tl!("The attributes changed while this dialog was open. Review them and apply again.").into());
+        let msg = crate::tl!("The attributes changed while this dialog was open. Review them and apply again.").to_string();
+        app.session.echo(msg.clone());
+        app.attedit.error = Some(msg);
         return false;
     }
     match app.run("attedit", json!({ "handle": h.hex(), "at": values })) {
@@ -170,8 +196,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let t = Tokens::get();
     let mut choice: Option<&str> = None;
     let st = &mut app.attedit;
-    egui::Window::new(crate::tl!("Enhanced Attribute Editor"))
-        .id(egui::Id::unique("Enhanced Attribute Editor"))
+    egui::Window::new(crate::tl!("Attribute Editor"))
+        .id(egui::Id::unique("Attribute Editor"))
         .open(open)
         .collapsible(false)
         .resizable(true)
@@ -193,14 +219,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                     for (i, r) in st.rows.iter_mut().enumerate() {
                         let current = st.current == Some(i);
                         let tag = if r.invisible { format!("{} ({})", r.tag, crate::i18n::t("invisible")) } else { r.tag.clone() };
-                        ui.label(if current { RichText::new(tag).strong() } else { RichText::new(tag) });
+                        let tag_label = ui.label(if current { RichText::new(tag).strong() } else { RichText::new(tag) });
                         ui.label(&r.prompt);
-                        let edit = if r.multiline {
+                        let edit = if r.multiline || r.value.contains(['\n', '\r']) {
                             egui::TextEdit::multiline(&mut r.typed).desired_rows(2)
                         } else {
                             egui::TextEdit::singleline(&mut r.typed)
                         };
-                        let resp = ui.add_enabled(r.editable, edit.desired_width(220.0));
+                        let resp = ui.add_enabled(r.editable, edit.desired_width(220.0)).labelled_by(tag_label.id);
                         if resp.has_focus() {
                             st.current = Some(i);
                         }
@@ -251,9 +277,41 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cadcraft_geom::Vec3;
 
     fn row(tag: &str, value: &str, typed: &str, editable: bool) -> Row {
-        Row { tag: tag.into(), prompt: String::new(), value: value.into(), editable, invisible: false, multiline: false, typed: typed.into() }
+        Row {
+            tag: tag.into(),
+            prompt: String::new(),
+            value: value.into(),
+            editable,
+            invisible: false,
+            multiline: false,
+            record: cadcraft_engine::doc::Attrib {
+                tag: tag.into(),
+                text: cadcraft_engine::doc::Text {
+                    insert: Vec3::ZERO,
+                    align_pt: None,
+                    height: 1.0,
+                    value: value.into(),
+                    rotation: 0.0,
+                    width_factor: 1.0,
+                    oblique: 0.0,
+                    style: "Standard".into(),
+                    halign: cadcraft_engine::doc::HAlign::Left,
+                    valign: cadcraft_engine::doc::VAlign::Baseline,
+                    backwards: false,
+                    upside_down: false,
+                },
+                invisible: false,
+                constant: !editable,
+                prompt: String::new(),
+                props: cadcraft_engine::doc::AttribProps::default(),
+                multiline: None,
+                modes: cadcraft_engine::doc::AttribModes::default(),
+            },
+            typed: typed.into(),
+        }
     }
 
     #[test]

@@ -115,7 +115,7 @@ pub(crate) fn glyph(c: char) -> Option<(f64, &'static str)> {
         '\u{00B7}' => (1.0, "0e0f"),
         '\u{2082}' => (3.0, "0d1e2e3d3c0a3a"),
         '\u{2192}' => (6.0, "0f6f 4h6f4d"),
-        'Ø' | 'ø' | '⌀' => (4.0, "1c0d0h1i3i4h4d3c1c 0c4i"),
+        'Ø' | 'ø' | '⌀' | '∅' => (4.0, "1c0d0h1i3i4h4d3c1c 0c4i"),
         '•' => (2.0, "1d0e1f2e1d 0e2e 1d1f"),
         // Original Latin diacritics, composed from our own letter bodies and marks.
         '\u{00C0}' => (4.0, concat!("0c2i4c 1f3f", " 1k3j")),

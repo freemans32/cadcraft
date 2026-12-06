@@ -131,6 +131,9 @@ sync_github_name = true
 
 [people.ATARYS-LAB]
 display_name = "Julien - ATARYS"
+[people.whaslbeck]
+real_name = "Walter Haslbeck"
+display_name = "Walter Haslbeck"
 sync_github_name = false
 
 [people.V1dalTheAbidal]
@@ -143,3 +146,6 @@ real_name = "Tyrel Haveman"
 real_name = "Sladrian Pedroso"
 display_name = "Sladrian Pedroso"
 sync_github_name = false
+
+[people.iHateStupidPeople]
+sync_github_name = true

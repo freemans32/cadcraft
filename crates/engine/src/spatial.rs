@@ -69,7 +69,7 @@ impl ChunkIx {
                     infinite.push(u32::try_from(i).unwrap_or(u32::MAX));
                 }
                 let b = entity_bounds_cached(d, e, 0, &mut cache);
-                if b.is_empty() { crate::select::blank_mtext_box(d, e).unwrap_or(b) } else { b }
+                crate::select::pick_bounds(d, e, b)
             })
             .collect::<Vec<_>>();
         let envelope = bounds.iter().filter_map(rect).reduce(|a, b| a.merged(&b));
@@ -90,6 +90,8 @@ pub struct SpatialIndex {
     blocks: BTreeMap<String, Arc<Block>>,
     dim_styles: Vec<DimStyle>,
     dimscale: f64,
+    /// ATTMODE: a block reference takes room for the constant attribute values it shows.
+    attmode: i64,
     /// Annotation scale factor and ANNOALLVISIBLE: annotative objects measure at that scale.
     anno: (u64, bool),
     /// Layers turned off or frozen: block contents on them take no room in their inserts.
@@ -142,7 +144,7 @@ impl SpatialIndex {
     }
 
     /// Build, reusing `prev` for chunks the two stores share (only when the bounds context —
-    /// blocks, dimension styles, DIMSCALE, hidden layers — is the same).
+    /// blocks, dimension styles, DIMSCALE, ATTMODE, hidden layers — is the same).
     fn build_from(d: &Drawing, store: &EntityStore, prev: Option<&SpatialIndex>) -> SpatialIndex {
         let prev = prev.filter(|p| p.same_context(d));
         let old: std::collections::HashMap<usize, Arc<ChunkIx>> =
@@ -177,9 +179,10 @@ impl SpatialIndex {
         let infinite = chunks.iter().flat_map(|(off, c)| c.infinite.iter().map(move |i| off + i)).collect();
         SpatialIndex {
             store: store.clone(),
-            blocks: d.blocks.clone(),
-            dim_styles: d.dim_styles.clone(),
+            blocks: (*d.blocks).clone(),
+            dim_styles: d.dim_styles.to_vec(),
             dimscale: d.header.f64("DIMSCALE", 1.0),
+            attmode: d.header.i64("ATTMODE", 1),
             anno: anno_key(d),
             hidden_layers: hidden_layers(d).map(str::to_owned).collect(),
             chunks,
@@ -194,7 +197,8 @@ impl SpatialIndex {
         self.blocks.len() == d.blocks.len()
             && self.blocks.iter().zip(&d.blocks).all(|((ka, a), (kb, b))| ka == kb && Arc::ptr_eq(a, b))
             && self.dimscale.to_bits() == d.header.f64("DIMSCALE", 1.0).to_bits()
-            && self.dim_styles == d.dim_styles
+            && self.attmode == d.header.i64("ATTMODE", 1)
+            && self.dim_styles == *d.dim_styles
             && self.anno == anno_key(d)
             && self.hidden_layers.iter().map(String::as_str).eq(hidden_layers(d))
     }
@@ -424,7 +428,9 @@ mod tests {
             xref_path: None,
             explodable: true,
             units: 0,
+            scale_uniformly: false,
             array: None,
+            xref_stamp: None,
         };
         blk.entities
             .push(Entity::new(cadcraft_doc::Handle(1_000_000), EntityKind::Circle(cadcraft_doc::Circle { center: v3(0.0, 0.0), radius: 1.0 })));
@@ -466,6 +472,8 @@ mod tests {
                     style: "Standard".into(),
                     halign: Default::default(),
                     valign: Default::default(),
+                    backwards: false,
+                    upside_down: false,
                 }),
                 6 => EntityKind::Point(cadcraft_doc::Point { p: v3(x, y), angle: 0.0 }),
                 7 => EntityKind::Insert(Insert {
@@ -597,12 +605,38 @@ mod tests {
                 let ap = [0.05, 0.3, 1.5, 30.0][k % 4];
                 let want = select::pick_with(&d, &Space::Model, &None, &[], p, ap);
                 for (sorted_max, budget) in [(0, 0), (0, 1), (0, 50), (0, usize::MAX), (3, 7), (1024, 4096), (usize::MAX, 0)] {
-                    let got = select::pick_scanning(&d, &Space::Model, &ix, &[], p, ap, (sorted_max, budget));
+                    let got = select::pick_scanning(&d, &Space::Model, &ix, &[], p, ap, sorted_max, budget);
                     assert_eq!(got, want, "p {p:?} ap {ap} sorted_max {sorted_max} budget {budget}");
                 }
                 hits += usize::from(want.is_some());
             }
             assert!(hits > 40, "test should exercise hits ({hits})");
+        }
+    }
+
+    /// Past 1,024 candidates a pick through a viewport skips the layers frozen there, both where
+    /// it reads the index topmost first and where it sorts the candidates below those it read.
+    #[test]
+    fn a_frozen_layer_is_skipped_on_the_topmost_first_path() {
+        let mut d = Drawing::new_imperial();
+        d.ensure_layer("FROZEN");
+        let mut handles = Vec::new();
+        for i in 0..2000 {
+            let common = if i >= 1990 { Common { layer: "FROZEN".into(), ..Common::default() } } else { Common::default() };
+            let y = f64::from(i) * 1e-4;
+            handles.push(d.add(&Space::Model, common, EntityKind::Line(cadcraft_doc::Line { a: v3(0.0, y), b: v3(10.0, y) })).unwrap());
+        }
+        let (topmost, shown) = (handles[1999], handles[1989]);
+        let ix = forced(&d);
+        let (p, ap) = (Vec2::new(5.0, 0.1), 0.5);
+        let query = Bounds2::new(p, p).expand(2.0 * ap);
+        assert!(matches!(ix.as_ref().unwrap().query_at_most(&query, true, 1024), Some(None)), "test needs more than 1024 candidates");
+        let frozen = ["frozen".to_string()];
+        assert_eq!(select::pick_with(&d, &Space::Model, &ix, &[], p, ap), Some(topmost));
+        assert_eq!(select::pick_with(&d, &Space::Model, &ix, &frozen, p, ap), Some(shown), "topmost-first read");
+        assert_eq!(select::pick_with(&d, &Space::Model, &None, &frozen, p, ap), Some(shown), "no index");
+        for budget in [0, 1, 3, 9] {
+            assert_eq!(select::pick_scanning(&d, &Space::Model, &ix, &frozen, p, ap, 1024, budget), Some(shown), "below the floor, budget {budget}");
         }
     }
 
@@ -742,6 +776,76 @@ mod tests {
         assert_eq!(select::select_window(&d, &Space::Model, small, false), vec![h]);
     }
 
+    /// ATTMODE decides whether a reference shows its block's constant attribute values, and so
+    /// whether they take room in its bounds, without touching the space or the block table: the
+    /// index must not be reused across a change of it.
+    #[test]
+    fn index_follows_attmode_for_constant_attribute_values() {
+        let mut d = Drawing::new_imperial();
+        let mut blk = (**drawing(1, 0).blocks.get("B").unwrap()).clone();
+        let text = cadcraft_doc::Text {
+            insert: v3(0.0, 500.0),
+            align_pt: None,
+            height: 1.0,
+            value: "C4".into(),
+            rotation: 0.0,
+            width_factor: 1.0,
+            oblique: 0.0,
+            style: "Standard".into(),
+            halign: Default::default(),
+            valign: Default::default(),
+            backwards: false,
+            upside_down: false,
+        };
+        let def = cadcraft_doc::Attrib {
+            tag: "C".into(),
+            text,
+            invisible: false,
+            constant: true,
+            prompt: String::new(),
+            props: Default::default(),
+            multiline: None,
+            modes: Default::default(),
+        };
+        blk.entities.push(Entity { handle: cadcraft_doc::Handle(2_000_000), common: Common::default(), kind: EntityKind::AttDef(def) });
+        d.blocks.insert("B".into(), Arc::new(blk));
+        for i in 0..MIN_INDEXED {
+            let x = 1000.0 + i as f64;
+            d.add(&Space::Model, Common::default(), EntityKind::Line(cadcraft_doc::Line { a: v3(x, 0.0), b: v3(x, 1.0) })).unwrap();
+        }
+        let insert = Insert {
+            block: "B".into(),
+            insert: v3(0.0, 0.0),
+            scale: Vec3::new(1.0, 1.0, 1.0),
+            rotation: 0.0,
+            attribs: Vec::new(),
+            cols: 1,
+            rows: 1,
+            col_spacing: 0.0,
+            row_spacing: 0.0,
+            clip: None,
+        };
+        d.add(&Space::Model, Common::default(), EntityKind::Insert(insert)).unwrap();
+        d.header.set_i64("ATTMODE", 0);
+        let hidden = SpatialIndex::build(&d, &d.model);
+
+        d.header.set_i64("ATTMODE", 1);
+        assert!(!hidden.matches(&d, &d.model));
+        let reused = SpatialIndex::build_from(&d, &d.model, Some(&hidden));
+        let fresh = SpatialIndex::build(&d, &d.model);
+        let last = u32::try_from(MIN_INDEXED).unwrap();
+        assert_eq!(reused.bounds(last), fresh.bounds(last));
+        assert_ne!(fresh.bounds(last), hidden.bounds(last), "the value shown at ATTMODE 1 takes room");
+
+        // The top-down picker skips a chunk whose cached envelope misses the query: a box at the
+        // value, far above everything else, must reach the reference through the reused index.
+        let at_value = Bounds2::new(Vec2::new(-1.0, 499.0), Vec2::new(3.0, 502.0));
+        let top = |ix: &SpatialIndex| ix.top_down(&at_value, false, usize::MAX).unwrap().map(|(i, _, _)| i).collect::<Vec<u32>>();
+        assert_eq!(top(&reused), vec![last], "the reference is found at its value");
+        assert_eq!(top(&reused), top(&fresh));
+        assert_eq!(Some(top(&reused)), reused.query(&at_value, false), "as the tree finds it");
+        assert!(top(&hidden).is_empty(), "nothing is there while the value is hidden");
+    }
     #[test]
     fn small_spaces_are_scanned() {
         let d = drawing(1, MIN_INDEXED - 1);

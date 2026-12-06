@@ -258,9 +258,9 @@ impl SlabParams {
         if !pattern.is_empty() {
             let solid = pattern.eq_ignore_ascii_case("SOLID");
             let mut loops =
-                vec![HatchLoop { vertices: self.outline.iter().copied().map(PolyVertex::new).collect(), outer: true, sources: Vec::new() }];
+                vec![HatchLoop { boundary_flags: None, vertices: self.outline.iter().copied().map(PolyVertex::new).collect(), outer: true, sources: Vec::new() }];
             // The openings are islands: the hatch goes round them.
-            loops.extend(self.holes.iter().map(|h| HatchLoop {
+            loops.extend(self.holes.iter().map(|h| HatchLoop { boundary_flags: None,
                 vertices: h.iter().copied().map(PolyVertex::new).collect(),
                 outer: false,
                 sources: Vec::new(),

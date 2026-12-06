@@ -450,6 +450,8 @@ fn label(at: Vec2, value: String, px: f64, rotation: f64) -> EntityKind {
         style: "Standard".into(),
         halign: HAlign::Center,
         valign: VAlign::Middle,
+        backwards: false,
+        upside_down: false,
     })
 }
 

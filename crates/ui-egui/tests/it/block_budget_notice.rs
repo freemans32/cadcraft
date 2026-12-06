@@ -41,7 +41,7 @@ fn harness(copies: u32) -> Harness<'static, CadApp> {
     };
     d.add(&Space::Model, Common::default(), EntityKind::Insert(ins)).unwrap();
     app.session.execute("view.set", &json!({"center": [100, 100], "height": 250})).unwrap();
-    let mut h = Harness::builder().with_size(vec2(1200.0, 800.0)).build_ui_state(
+    let mut h = Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1200.0, 800.0)).build_ui_state(
         |ui, app: &mut CadApp| {
             app.logic(ui.ctx());
             app.ui(ui);

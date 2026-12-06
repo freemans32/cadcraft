@@ -43,7 +43,7 @@
 986	perf: index entity storage and batch selected deletions	écartée	conflit avec main
 987	perf: reuse model geometry and GPU buffers across small edits	écartée	conflit avec main
 988	perf: borrow DXF section and record payloads while loading	écartée	conflit avec main
-990	Hit-test dash test: a block is picked on its line, not its bounding rectangle (this PR)	intégrée	
+990	Hit-test dash test: a block is picked on its line, not its bounding rectangle (this PR)	intégrée	conservée pour le texte des références de bloc ; la moitié « cote » est retirée : la version officielle garde le rectangle de la cote cliquable
 992	Docs: update the progress docs for this change	écartée	conflit avec main
 993	Block reference grips: none on locked or invisible attributes; a moved multiline attribute moves its text	intégrée	
 994	Properties palette: the described rows' shared inputs in one struct, within #2239's limit	écartée	conflit avec main
@@ -141,7 +141,7 @@
 1271	Merge upstream/main into fix/dxf-audit-leftovers	intégrée	
 1274	feat(android): add tested mobile keyboard, toolbar and autocomplete	écartée	conflit avec main
 1276	io: drop the renumbering plumbing the handle fix no longer needs	intégrée	
-1277	render: cap how many dashes a plot may expand into	intégrée	
+1277	render: cap how many dashes a plot may expand into	intégrée	retirée (6 déc.) : la version officielle (budget de tirets par construction, #3564) remplace la limite de tirets du tracé
 1279	ui: the options reset brings a hidden menu bar and tool bar back	intégrée	
 1280	io: group the ENTITIES handle rules into one HandlePolicy parameter	écartée	conflit avec main
 1281	Add Italian command localization	écartée	conflit avec main
@@ -577,7 +577,7 @@
 2782	ARRAYPATH: no extra item where a closed path closes, by spacing	intégrée	
 2783	test(engine): a dragged window at STRETCH's Remove objects takes objects out	écartée	conflit avec les PR intégrées avant : crates/engine/src/prompt.rs
 2784	INSERT/MINSERT: take points at the scale, rotation and spacing prompts	écartée	conflit avec les PR intégrées avant : crates/engine/src/cmd/blocks.rs crates/engine/tests/it/minsert.rs
-2785	fix(ui): the block budget notice also covers the active viewport's contents	intégrée	
+2785	fix(ui): the block budget notice also covers the active viewport's contents	intégrée	conservée : la note « blocs non dessinés » reste, sur le budget officiel (#3594) ; seul le test de déterminisme du budget est retiré
 2789	MINSERT: test that JSON null counts and distances are taken as missing	intégrée	
 2790	JOIN: a new polyline stays at the source's height	écartée	compilation : with_z introuvable
 2791	ar: complete the Arabic catalog (93 missing rows, Find and Replace dialog)	écartée	conflit avec main
@@ -710,3 +710,5 @@
 3104	fix(lisp): ordering comparisons take nil as below anything else (#2984)	intégrée	fusionnée le 12 novembre (0.20.1)
 3105	Add Tamil (ta) to the interface languages	écartée	langue
 3106	ci: craft-fonts c1db6d1, with Noto Sans for eight Indian scripts	écartée	CI
+
+3139	ARC_DIMENSION lue comme une cote de longueur d'arc	retirée	la version officielle garde ARC_DIMENSION comme entité conservée dessinée par son bloc *D (#3438)

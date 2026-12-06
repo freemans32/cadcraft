@@ -1,6 +1,8 @@
 use super::common::T;
 use super::{Color, EntityKind, Gradient, Handle, Hatch, HatchLoop, PolyVertex, Rgb, Spline, Tag, Vec2};
 
+mod chain;
+
 /// Upper bound on the points the elliptic and spline edges of one HATCH's boundary are sampled
 /// into: the point budget the renderer gives one hatch's loops
 /// ([`cadcraft_geom::MAX_TESSELLATED_POINTS`]).
@@ -73,13 +75,7 @@ pub(super) fn hatch(tags: &[Tag], t: &T, curves: &mut CurvePoints) -> Option<Ent
             verts.pop();
         }
         let sources = boundary_sources(tags, &mut i);
-        // Bit 32 marks a loop that isn't closed (ObjectARX `kNotClosed`), such as edges that
-        // don't meet. It encloses nothing; joined into one polygon it would fill whatever lies
-        // between its edges.
-        if flags & 32 != 0 {
-            continue;
-        }
-        loops.push(HatchLoop { vertices: verts, outer, sources });
+        loops.push(HatchLoop { vertices: verts, outer, boundary_flags: Some(flags), sources });
     }
     curves.left = curves.left.saturating_sub(start_left.saturating_sub(budget.left));
     if budget.cut {
@@ -90,7 +86,18 @@ pub(super) fn hatch(tags: &[Tag], t: &T, curves: &mut CurvePoints) -> Option<Ent
     // Keep the file's definition lines even for a name the library knows: the library's versions
     // of some patterns (AR-CONC) only approximate AutoCAD's, and drawing them at the file's scale
     // could be hundreds of times denser than the hatch the author saw.
-    let pattern_lines = if solid { Vec::new() } else { pattern_definition(tags, scale, angle, origin) };
+    let pattern_lines = if solid {
+        Vec::new()
+    } else {
+        let lines = pattern_definition(tags, scale, angle, origin);
+        // A file that lists no definition lines for a user-defined hatch (AutoCAD writes its own
+        // with 78 = 0) means its angle, spacing and double flag; build the families from those.
+        if lines.is_empty() && cadcraft_doc::library::is_user_pattern(&pattern) {
+            cadcraft_doc::library::user_defined_lines(t.i(77).unwrap_or(0) != 0)
+        } else {
+            lines
+        }
+    };
     Some(EntityKind::Hatch(Hatch {
         pattern: pattern.to_ascii_uppercase(),
         solid,
@@ -135,25 +142,33 @@ fn polyline_boundary(tags: &[Tag], index: &mut usize) -> Option<Vec<PolyVertex>>
     Some(vertices)
 }
 
+/// An edge path's vertices. Each edge is read on its own, then [`chain::chain`] joins them.
 fn edge_boundary(tags: &[Tag], index: &mut usize, budget: &mut EdgeBudget) -> Option<Vec<PolyVertex>> {
     let get = |i: usize| tags.get(i);
     seek_code(tags, index, 93);
     let count = get(*index)?.i64().clamp(0, 1_000_000) as usize;
     *index += 1;
-    let mut vertices = Vec::new();
+    // Every edge's points back to back, and where each edge's are.
+    let (mut points, mut edges) = (Vec::new(), Vec::new());
+    let mut edge = Vec::new();
     for _ in 0..count {
         seek_code(tags, index, 72);
         let kind = get(*index)?.i64();
         *index += 1;
         match kind {
-            1 => line_edge(tags, index, &mut vertices),
-            2 => circular_edge(tags, index, &mut vertices),
-            3 => elliptic_edge(tags, index, &mut vertices, budget),
-            4 => spline_edge(tags, index, &mut vertices, budget),
+            1 => line_edge(tags, index, &mut edge),
+            2 => circular_edge(tags, index, &mut edge),
+            3 => elliptic_edge(tags, index, &mut edge, budget),
+            4 => spline_edge(tags, index, &mut edge, budget),
             _ => {}
         }
+        if !edge.is_empty() {
+            let start = points.len();
+            points.append(&mut edge);
+            edges.push(start..points.len());
+        }
     }
-    Some(vertices)
+    Some(chain::chain(&points, &edges))
 }
 
 fn edge_value(tags: &[Tag], index: usize) -> f64 {
@@ -200,12 +215,22 @@ fn circular_edge(tags: &[Tag], index: &mut usize, vertices: &mut Vec<PolyVertex>
 /// as the edge has groups.
 const COARSE_ELLIPSE_POINTS: u32 = 8;
 
+/// HATCH groups 50/51 are circular ray angles; an ellipse uses eccentric parameters.
+/// Keep the same revolution so full turns and negative angles retain their sweep.
+fn ellipse_parameter(angle: f64, ratio: f64) -> f64 {
+    if ratio == 1.0 || !(ratio > 0.0 && ratio.is_finite() && angle.is_finite()) {
+        return angle;
+    }
+    let param = angle.sin().atan2(ratio * angle.cos());
+    param + ((angle - param) / std::f64::consts::TAU).round() * std::f64::consts::TAU
+}
+
 fn elliptic_edge(tags: &[Tag], index: &mut usize, vertices: &mut Vec<PolyVertex>, budget: &mut EdgeBudget) {
     let center = Vec2::new(edge_value(tags, *index), edge_value(tags, *index + 1));
     let major = Vec2::new(edge_value(tags, *index + 2), edge_value(tags, *index + 3));
     let ratio = edge_value(tags, *index + 4);
-    let start_angle = edge_value(tags, *index + 5).to_radians();
-    let end_angle = edge_value(tags, *index + 6).to_radians();
+    let start_angle = ellipse_parameter(edge_value(tags, *index + 5).to_radians(), ratio);
+    let end_angle = ellipse_parameter(edge_value(tags, *index + 6).to_radians(), ratio);
     let ccw = tags.get(*index + 7).filter(|tag| tag.code == 73).map(Tag::i64).unwrap_or(1) != 0;
     *index += 8;
     let (start, end) = if ccw { (start_angle, end_angle) } else { (-end_angle, -start_angle) };
@@ -221,7 +246,8 @@ fn elliptic_edge(tags: &[Tag], index: &mut usize, vertices: &mut Vec<PolyVertex>
     if !ccw {
         points.reverse();
     }
-    vertices.extend(points.into_iter().map(PolyVertex::new));
+    let skip = usize::from(vertices.last().zip(points.first()).is_some_and(|(last, point)| last.p.near(*point, 1e-9)));
+    vertices.extend(points.into_iter().skip(skip).map(PolyVertex::new));
 }
 
 fn spline_edge(tags: &[Tag], index: &mut usize, vertices: &mut Vec<PolyVertex>, budget: &mut EdgeBudget) {
@@ -328,7 +354,7 @@ const MAX_PATTERN_DASHES: usize = 256;
 /// non-finite values are skipped.
 fn pattern_definition(tags: &[Tag], scale: f64, angle: f64, origin: Vec2) -> Vec<cadcraft_doc::library::PatternLine> {
     let Some(at) = tags.iter().position(|x| x.code == 78) else { return Vec::new() };
-    let scale = if scale.is_finite() && scale > 1e-9 { scale } else { 1.0 };
+    let scale = cadcraft_doc::library::effective_hatch_pattern_scale(scale);
     let angle = if angle.is_finite() { angle } else { 0.0 };
     // Raw lines: angle (degrees), base, offset, dashes.
     let mut raw: Vec<(f64, Vec2, Vec2, Vec<f64>)> = Vec::new();

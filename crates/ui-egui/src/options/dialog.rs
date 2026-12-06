@@ -12,13 +12,14 @@ use crate::animation::AnimationPref;
 use crate::theme::{ThemePref, Tokens};
 
 /// The tabs: (id in the dialog name, label).
-pub(super) const TABS: [(&str, &str); 6] = [
+pub(super) const TABS: [(&str, &str); 7] = [
     ("display", "Display"),
     ("files", "Open and Save"),
     ("drafting", "Drafting"),
     ("selection", "Selection"),
     ("preferences", "User Preferences"),
     ("profiles", "Profiles"),
+    ("agents", "AI Agents"),
 ];
 
 const WIDTH: f32 = 580.0;
@@ -57,6 +58,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
                 "selection" => selection(app, ui, &mut changes),
                 "preferences" => preferences(app, ui, &mut changes),
                 "profiles" => profiles(app, ui, &mut changes),
+                "agents" => agents(app, ui),
                 _ => display(app, ui, &mut changes),
             }
             // The same height on every tab, so switching tabs doesn't move the buttons.
@@ -84,6 +86,54 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
         app.start(id);
     }
 }
+
+/// AI Agents tab: the shared Agents page (`craft_automation::ui::agents`) over the agent settings.
+/// Unlike the other tabs it doesn't go through OPTIONS: no command may change these settings, or an
+/// agent in the window could widen its own folders. They are saved at once for `cadcraft-cli mcp`
+/// too ([`crate::agents::Agents::set_settings`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn agents(app: &mut CadApp, ui: &mut egui::Ui) {
+    use craft_ui::patterns::preferences::SettingsDraft;
+    if !app.agents.mcp_flag() {
+        // CADCraft had no agent consent of its own before the launcher's switch, so without the
+        // flag there is nothing to set here.
+        hint(
+            ui,
+            crate::tl!(
+                "AI apps reach the open CADCraft window once ArtCraft Launcher › Settings › AI agents is available on this computer. Until then they work with CADCraft without a window."
+            ),
+        );
+        return;
+    }
+    app.agents.page_shown(ui.ctx().cumulative_frame_nr());
+    let mut draft = SettingsDraft::default();
+    if let Err(e) = draft.replace(&json!({ AGENTS_PAGE: app.agents.settings() })) {
+        hint(ui, &e.to_string());
+        return;
+    }
+    let status = app.agents.status();
+    let out = craft_automation::ui::agents::AgentsPage::new(AGENTS_PAGE, &mut draft, &status).mcp_flag(true).show(ui);
+    if !out.changed {
+        return;
+    }
+    let settings = draft.to::<Value>().and_then(|v| serde_json::from_value(v[AGENTS_PAGE].clone()).ok());
+    if let Some(settings) = settings
+        && let Err(e) = app.agents.set_settings(settings)
+    {
+        log::warn!("{e}");
+        app.session.echo(e);
+    }
+}
+
+/// The browser build has no connection for agents.
+#[cfg(target_arch = "wasm32")]
+fn agents(_: &mut CadApp, ui: &mut egui::Ui) {
+    hint(ui, crate::tl!("AI apps work with the desktop app; the web version has no connection for them."));
+}
+
+/// The section of the Agents page's draft that holds the agent settings.
+#[cfg(not(target_arch = "wasm32"))]
+const AGENTS_PAGE: &str = "agents";
 
 fn grid(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Grid::new(id).num_columns(2).spacing(vec2(14.0, 8.0)).show(ui, add);
@@ -149,7 +199,7 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     grid(ui, "options_display", |ui| {
         let theme_caption = ui.label(crate::tl!("Interface theme"));
         let mut theme = app.ui.theme;
-        let theme_combo = craft_ui::ComboBox::from_id_salt("options_theme").selected_text(theme_label(theme)).show_ui(ui, |ui| {
+        let theme_combo = egui::ComboBox::from_id_salt("options_theme").selected_text(theme_label(theme)).show_ui(ui, |ui| {
             for t in ThemePref::ALL {
                 ui.selectable_value(&mut theme, t, theme_label(t));
             }
@@ -162,7 +212,7 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
 
         let animations_caption = ui.label(crate::tl!("Animation effects"));
         let mut animations = app.ui.animations;
-        let animations_combo = craft_ui::ComboBox::from_id_salt("options_animations").selected_text(animations_label(animations)).show_ui(ui, |ui| {
+        let animations_combo = egui::ComboBox::from_id_salt("options_animations").selected_text(animations_label(animations)).show_ui(ui, |ui| {
             for a in AnimationPref::ALL {
                 ui.selectable_value(&mut animations, a, animations_label(a));
             }
@@ -175,7 +225,7 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
 
         let sections_caption = ui.label(crate::tl!("Menu sections in the tabs"));
         let mut sections = app.ui.sections.mode;
-        let sections_combo = craft_ui::ComboBox::from_id_salt("options_palette_sections").selected_text(sections_label(sections)).show_ui(ui, |ui| {
+        let sections_combo = egui::ComboBox::from_id_salt("options_palette_sections").selected_text(sections_label(sections)).show_ui(ui, |ui| {
             for m in crate::sections::SectionsMode::ALL {
                 ui.selectable_value(&mut sections, m, sections_label(m));
             }
@@ -189,7 +239,7 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         let scale_caption = ui.label(crate::tl!("Interface scale"));
         let scale = app.options.interface_scale;
         let percent = |s: f32| format!("{} %", (s * 100.0).round());
-        let scale_combo = craft_ui::ComboBox::from_id_salt("options_interface_scale").selected_text(percent(scale)).show_ui(ui, |ui| {
+        let scale_combo = egui::ComboBox::from_id_salt("options_interface_scale").selected_text(percent(scale)).show_ui(ui, |ui| {
             for n in [75u16, 100, 125, 150, 175, 200, 250, 300] {
                 let s = f32::from(n) / 100.0;
                 if ui.selectable_label((scale - s).abs() < 1e-4, format!("{n} %")).clicked() && (scale - s).abs() >= 1e-4 {
@@ -242,6 +292,21 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         changes.insert("systemCursor".into(), json!(system_cursor));
     }
     hint(ui, crate::tl!("Screen magnifiers, screen readers and recorders follow the system cursor."));
+    // Only where the framework's title bar carries the window buttons (GNOME on Wayland); elsewhere
+    // the desktop draws the frame. `CADCRAFT_TITLEBAR` overrides the setting, so it isn't offered then.
+    if app.system_title_bar_applies() {
+        ui.add_space(6.0);
+        let mut system = app.ui.system_title_bar;
+        if ui.checkbox(&mut system, crate::tl!("Use system title bar")).changed() {
+            changes.insert("systemTitleBar".into(), json!(system));
+        }
+        hint(
+            ui,
+            crate::tl!(
+                "Show a basic title bar for the window buttons above CADCraft's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme."
+            ),
+        );
+    }
 }
 
 /// Files tab: save format and default version, new-drawing units, autosave interval and autosave file location; edits accumulate in `changes`.
@@ -256,7 +321,7 @@ fn refrigerant_row(ui: &mut egui::Ui, label: &str, key: &str, current: Option<f6
         None => crate::i18n::t("Built-in").to_string(),
         Some(mm) => TUBE_SIZES.iter().find(|s| same(s)).map_or_else(|| format!("{mm} mm"), |s| format!("{s}\"")),
     };
-    let combo = craft_ui::ComboBox::from_id_salt(("options_refrigerant", key)).selected_text(shown).show_ui(ui, |ui| {
+    let combo = egui::ComboBox::from_id_salt(("options_refrigerant", key)).selected_text(shown).show_ui(ui, |ui| {
         if ui.selectable_label(current.is_none(), crate::i18n::t("Built-in")).clicked() && current.is_some() {
             changes.insert(key.into(), Value::Null);
         }
@@ -308,7 +373,7 @@ fn save_version_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, V
     let version_caption = ui.label(crate::tl!("Default save version"));
     let current = crate::SaveVersion::parse(&app.ui.save_version).unwrap_or_default();
     let mut version = current;
-    let version_combo = craft_ui::ComboBox::from_id_salt("options_save_version").selected_text(version.year()).show_ui(ui, |ui| {
+    let version_combo = egui::ComboBox::from_id_salt("options_save_version").selected_text(version.year()).show_ui(ui, |ui| {
         for v in crate::SaveVersion::ALL {
             ui.selectable_value(&mut version, v, v.year());
         }
@@ -625,7 +690,7 @@ fn preferences(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>
     grid(ui, "options_preferences", |ui| {
         let language_caption = ui.label(crate::tl!("Interface language"));
         let mut lang = app.ui.interface_language;
-        let language_combo = craft_ui::ComboBox::from_id_salt("options_language").selected_text(lang.name()).show_ui(ui, |ui| {
+        let language_combo = egui::ComboBox::from_id_salt("options_language").selected_text(lang.name()).show_ui(ui, |ui| {
             for p in crate::i18n::Preference::for_picker() {
                 ui.selectable_value(&mut lang, p, p.name());
             }
@@ -659,6 +724,15 @@ fn preferences(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>
     }
     if right_click {
         right_click_window(&app.options, ui.ctx(), &mut right_click, changes);
+    }
+    // The web build is always the latest: there is nothing to check for there.
+    if !cfg!(target_arch = "wasm32") {
+        ui.add_space(6.0);
+        let mut check = app.options.check_updates_at_start;
+        if ui.checkbox(&mut check, crate::tl!("Check for updates when CADCraft starts")).changed() {
+            changes.insert("checkUpdatesAtStart".into(), json!(check));
+        }
+        hint(ui, crate::tl!("Turned off, CADCraft never offers an update on its own; Help ▸ Check for Updates… still looks."));
     }
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(RIGHT_CLICK), right_click));
 }

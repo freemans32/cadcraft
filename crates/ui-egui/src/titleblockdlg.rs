@@ -263,7 +263,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             Tab::Project => {
                 ui.horizontal(|ui| {
                     let l = ui.label(crate::i18n::t("Paper"));
-                    craft_ui::ComboBox::from_id_salt("tb_paper").selected_text(st.tb.paper.clone()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("tb_paper").selected_text(st.tb.paper.clone()).show_ui(ui, |ui| {
                         for (name, ..) in cadcraft_doc::PAPERS {
                             if ui.selectable_label(st.tb.paper == name, name).clicked() && st.tb.paper != name {
                                 st.tb.paper = name.to_string();

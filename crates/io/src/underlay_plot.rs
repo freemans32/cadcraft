@@ -10,7 +10,7 @@ use cadcraft_doc::Drawing;
 use cadcraft_geom::{Bounds2, Vec2};
 use cadcraft_render::DisplayList;
 
-use crate::pdf_read::{MAX_SIDE, PdfFile};
+use crate::pdf_underlay::{MAX_SIDE, PdfFile};
 
 /// Plot resolution of an underlay's page, in pixels per inch on paper.
 pub const DPI: f64 = 200.0;
@@ -165,7 +165,7 @@ mod tests {
         if opts.get("output").is_some() {
             return dark_pixels(&out);
         }
-        let r = crate::pdf_read::PdfFile::open(&out).unwrap().render(1, 600).unwrap();
+        let r = crate::pdf_underlay::PdfFile::open(&out).unwrap().render(1, 600).unwrap();
         r.rgba.as_chunks::<4>().0.iter().filter(|c| c[0] < 100 && c[3] > 128).count()
     }
 
@@ -219,7 +219,7 @@ mod tests {
         assert!(text.contains("/SMask"), "its paper is transparent");
         // Upright: the page's line starts at its lower-left corner (its frame is on every side; the
         // plot's paper is transparent when read back).
-        let r = crate::pdf_read::PdfFile::open(&out).unwrap().render(1, 400).unwrap();
+        let r = crate::pdf_underlay::PdfFile::open(&out).unwrap().render(1, 400).unwrap();
         let dark = |x0: u32, y0: u32| {
             let (w, h) = (r.width / 2, r.height / 2);
             (y0 * h + 8..(y0 + 1) * h - 8)

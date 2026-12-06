@@ -68,7 +68,8 @@ impl Bridge {
     pub fn listen(&self, inbox: crate::upload::Inbox) {
         self.host.listen(move |message| {
             match message {
-                Message::Open { name, data } => receive_open(&name, &data, &inbox),
+                // No name (or one that cleans to nothing): the default drawing name.
+                Message::Open { name, data } => receive_open(name.as_deref().unwrap_or("document"), &data, &inbox),
                 Message::AttachPdf { name, bytes, page, insertion, width, height } => {
                     // Check the real typed-array length before copying untrusted host input.
                     if u64::from(bytes.length()) > cadcraft_engine::cmd::MAX_PDF_BYTES as u64 {

@@ -469,7 +469,7 @@ impl Drawer {
         }
         let (px, py) = (self.u(x), self.u(y));
         let at = Vec2::new(px, py);
-        self.push(EntityKind::Text(Text {
+        self.push(EntityKind::Text(Text { backwards: false, upside_down: false,
             insert: v3(at),
             align_pt: Some(v3(at)),
             height: self.u(h),

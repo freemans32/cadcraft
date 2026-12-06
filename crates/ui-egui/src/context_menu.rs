@@ -71,7 +71,7 @@ fn item(app: &CadApp, id: &str, label: Option<&str>) -> Option<Entry> {
         label: label.unwrap_or(spec.label).to_string(),
         id: id.to_string(),
         shortcut: spec.shortcut.map(str::to_string),
-        enabled: (spec.enabled)(&app.session).is_ok(),
+        enabled: crate::clipboard::offered(&app.session, spec),
     })
 }
 
@@ -98,7 +98,7 @@ pub fn lisp_commands(app: &CadApp) -> Vec<String> {
 /// is always enabled.
 fn command_target(app: &CadApp, id: &str) -> Option<(String, String, bool)> {
     if let Some(c) = find_command(id) {
-        return Some((c.id.to_ascii_uppercase(), c.id.to_string(), (c.enabled)(&app.session).is_ok()));
+        return Some((c.id.to_ascii_uppercase(), c.id.to_string(), crate::clipboard::offered(&app.session, c)));
     }
     runs_lisp(app, id).then(|| (id.to_ascii_uppercase(), id.to_ascii_lowercase(), true))
 }
@@ -415,6 +415,13 @@ pub fn groups_ui(ui: &mut egui::Ui, groups: &[Vec<Entry>], clicked: &mut Option<
     }
 }
 
+/// A right-click menu of the drawing. Only real clicks open and close it: with the drawing focused, egui makes Enter and
+/// Space clicks of it, and those go to the command line.
+pub(crate) fn popup(drawing: &egui::Response) -> egui::Popup<'static> {
+    let open = if drawing.secondary_clicked() { Some(true) } else { drawing.clicked_by(egui::PointerButton::Primary).then_some(false) };
+    egui::Popup::context_menu(drawing).open_memory(open.map(egui::SetOpenCommand::Bool))
+}
+
 /// Attach the menu to the canvas response: it opens on a right-click, as the object snap menu
 /// when that click held Shift or Ctrl (`CanvasState::snap_menu`).
 pub fn show(app: &mut CadApp, resp: &egui::Response) {
@@ -438,7 +445,7 @@ pub fn show(app: &mut CadApp, resp: &egui::Response) {
         }
         return;
     }
-    resp.context_menu(|ui| {
+    popup(resp).show(|ui| {
         let groups = if snap { snap_entries(app) } else { entries(app) };
         groups_ui(ui, &groups, &mut clicked);
     });

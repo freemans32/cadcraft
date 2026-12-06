@@ -4,8 +4,8 @@ use super::draw::entity;
 use super::pipeline::PARALLEL_CHUNK;
 use super::pipeline::{Options, style_table, top_ctx, with_point_view};
 use super::{
-    Bounds2, Builder, Ctx, Drawing, Entity, EntityKind, Handle, MAX_BLOCK_EXPANSION, MAX_DISPLAY_POINTS, Mat3, Pen, Space, Vec2, clip, paper, pen,
-    plotstyle,
+    Bounds2, Builder, Ctx, Drawing, Entity, EntityKind, Fade, Handle, MAX_BLOCK_EXPANSION, MAX_DASH_ELEMENTS, MAX_DISPLAY_POINTS, MAX_DISPLAY_PRIMS,
+    Mat3, Pen, Space, Vec2, clip, paper, pen, plotstyle,
 };
 
 /// Upper bound on viewports drawn per layout (hostile files).
@@ -68,7 +68,10 @@ pub fn viewport_content(d: &Drawing, space: &Space, handle: Handle, area: Bounds
     }
     let opts = &with_point_view(d, space, opts);
     let styler = style_table(d, space, opts, false).map(|t| plotstyle::Styler::new(d, t));
-    let points = std::sync::atomic::AtomicUsize::new(0);
+    let (points, prims, dashes) =
+        (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+    let loops = std::sync::OnceLock::new();
+    let fade = Fade::of(d);
     let mut b = Builder {
         list: DisplayList::default(),
         opts,
@@ -79,6 +82,12 @@ pub fn viewport_content(d: &Drawing, space: &Space, handle: Handle, area: Bounds
         transparency: 0,
         points: &points,
         max_points: MAX_DISPLAY_POINTS,
+        prims: &prims,
+        max_prims: MAX_DISPLAY_PRIMS,
+        dashes: &dashes,
+        max_dashes: MAX_DASH_ELEMENTS,
+        loops: &loops,
+        fade: fade.as_ref(),
     };
     contents(&mut b, d, vp, area, &Clip::Rect(area), paper::unit_mm_of(d, handle));
     b.list
@@ -88,6 +97,12 @@ pub fn viewport_content(d: &Drawing, space: &Space, handle: Handle, area: Bounds
 /// `area` (the clip's bounds on paper) picks the model objects to draw.
 fn contents(b: &mut Builder, d: &Drawing, vp: &cadcraft_doc::Viewport, area: Bounds2, clip: &Clip, unit_mm: f64) {
     if b.list.expanded >= MAX_BLOCK_EXPANSION || !vp.on {
+        return;
+    }
+    // A spent build draws nothing more: once its list says so, the model is not scanned (and its
+    // objects' bounds worked out) for nothing. A build spent by a list filled exactly has left
+    // nothing out yet: the scan still marks the list for the contents it can't draw.
+    if b.spent() && b.list.truncated {
         return;
     }
     let center = vp.center.xy();
@@ -133,21 +148,25 @@ fn contents(b: &mut Builder, d: &Drawing, vp: &cadcraft_doc::Viewport, area: Bou
         transparency: 0,
         points: b.points,
         max_points: b.max_points,
+        prims: b.prims,
+        max_prims: b.max_prims,
+        dashes: b.dashes,
+        max_dashes: b.max_dashes,
+        loops: b.loops,
+        fade: b.fade,
     };
     #[cfg(not(target_arch = "wasm32"))]
     let parallel = !b.plotting && b.styles.is_none() && d.model.len() >= 2 * PARALLEL_CHUNK;
     #[cfg(target_arch = "wasm32")]
     let parallel = false;
-    // Whether the contents were built on all cores; otherwise one thread builds them below.
-    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-    let mut built = false;
     if parallel {
         #[cfg(not(target_arch = "wasm32"))]
         {
             // As `build_parallel`: chunks built side by side, joined in drawing order.
             use rayon::prelude::*;
             let ents: Vec<&std::sync::Arc<Entity>> = d.model.iter().collect();
-            let (opts, points, max_points) = (b.opts, b.points, b.max_points);
+            let (opts, points, max_points, prims, max_prims, dashes, max_dashes, loops, fade) =
+                (b.opts, b.points, b.max_points, b.prims, b.max_prims, b.dashes, b.max_dashes, b.loops, b.fade);
             let parts: Vec<DisplayList> = ents
                 .par_chunks(PARALLEL_CHUNK)
                 .map(|chunk| {
@@ -161,6 +180,12 @@ fn contents(b: &mut Builder, d: &Drawing, vp: &cadcraft_doc::Viewport, area: Bou
                         transparency: 0,
                         points,
                         max_points,
+                        prims,
+                        max_prims,
+                        dashes,
+                        max_dashes,
+                        loops,
+                        fade,
                     };
                     let c = ctx();
                     for me in chunk.iter().filter(|me| seen(me)) {
@@ -169,18 +194,9 @@ fn contents(b: &mut Builder, d: &Drawing, vp: &cadcraft_doc::Viewport, area: Bou
                     part.list
                 })
                 .collect();
-            // Also as `build_parallel`: a budget that ran out ran out wherever the threads were,
-            // so the contents are built again on one thread, which leaves out the same objects at
-            // every build (#2773).
-            if parts.iter().any(|p| p.truncated) {
-                budget.store(b.list.expanded, std::sync::atomic::Ordering::Relaxed);
-            } else {
-                super::pipeline::join(&mut sub.list, parts);
-                built = true;
-            }
+            sub.join(parts);
         }
-    }
-    if !built {
+    } else {
         let c = ctx();
         for me in d.model.iter().filter(|me| seen(me)) {
             entity(&mut sub, &c, me);
@@ -197,11 +213,19 @@ fn contents(b: &mut Builder, d: &Drawing, vp: &cadcraft_doc::Viewport, area: Bou
             b.list.texts.push(PlotText { prim: PlotText::NONE, ..t });
         }
     }
-    // The contents are in paper units now: draw their pens before clipping.
-    pen::apply(&mut sub.list, unit_mm);
+    // The contents are in paper units now: draw their pens before clipping, within the room the
+    // layout's list has left rather than the build's whole limit. Outlines that fit the contents'
+    // own list but not the layout's would stop the append part-way and spend the build, leaving
+    // out contents and layout objects whose plain lines fit.
+    let limits = b.limits();
+    let room = limits.points.saturating_sub(b.list.verts.len().saturating_add(b.list.tris.len()));
+    pen::apply_within(&mut sub.list, unit_mm, room);
     b.list.expanded = b.list.expanded.saturating_add(sub.list.expanded);
     b.list.truncated |= sub.list.truncated;
-    append_clipped(&mut b.list, &sub.list, clip);
+    b.list.undashed = b.list.undashed.saturating_add(sub.list.undashed);
+    if !append_clipped(&mut b.list, &sub.list, clip, limits) {
+        b.spend();
+    }
 }
 
 /// The clip region of a clipped viewport: the outline of its clip boundary entity, when that
@@ -214,11 +238,52 @@ pub fn viewport_clip(d: &Drawing, handle: Handle, vp: &cadcraft_doc::Viewport) -
 }
 
 /// `list` clipped to `clip` (a clipped viewport's outline in the list's own units), for a list
-/// drawn inside a clipped viewport apart from its contents.
+/// drawn inside a clipped viewport apart from its contents. It says what `list` left out
+/// (`truncated`, `undashed`) and counts its block copies, as viewport contents do.
 pub fn clip_list(list: &DisplayList, clip: &clip::PolyClip) -> DisplayList {
-    let mut out = DisplayList::default();
-    append_clipped(&mut out, list, &Clip::Poly(clip));
+    let mut out = DisplayList { truncated: list.truncated, undashed: list.undashed, expanded: list.expanded, ..DisplayList::default() };
+    append_clipped(&mut out, list, &Clip::Poly(clip), Limits::BUILD);
     out
+}
+
+/// What one display list may hold. Clipping can cut one primitive into many pieces, each with
+/// points of its own where it crosses the clip, and the build's budgets count the primitive, not
+/// its pieces: the pieces appended to a list stop at these limits, which mark it truncated, and
+/// what the build draws into a list afterwards checks them too.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    pub points: usize,
+    pub prims: usize,
+}
+
+impl Limits {
+    /// A build's own limits: [`MAX_DISPLAY_POINTS`] and [`MAX_DISPLAY_PRIMS`].
+    const BUILD: Limits = Limits { points: MAX_DISPLAY_POINTS, prims: MAX_DISPLAY_PRIMS };
+
+    /// Whether `list` has room for one more primitive of `n` points; when it has none, the list
+    /// is marked truncated.
+    pub(crate) fn room(self, list: &mut DisplayList, n: usize) -> bool {
+        let ok = list.prims.len() < self.prims && list.verts.len().saturating_add(list.tris.len()).saturating_add(n) <= self.points;
+        if !ok {
+            list.truncated = true;
+        }
+        ok
+    }
+
+    /// The room `list` has left: what a clip appending to it may produce.
+    fn left(self, list: &DisplayList) -> clip::Cap {
+        let pieces = self.prims.saturating_sub(list.prims.len());
+        let points = if pieces == 0 { 0 } else { self.points.saturating_sub(list.verts.len().saturating_add(list.tris.len())) };
+        clip::Cap { points, pieces }
+    }
+}
+
+/// `whole`, marking `list` truncated when it is false (a clip stopped at the room `list` had).
+fn whole(list: &mut DisplayList, whole: bool) -> bool {
+    if !whole {
+        list.truncated = true;
+    }
+    whole
 }
 
 /// What viewport contents are clipped to.
@@ -231,20 +296,25 @@ pub(crate) enum Clip<'a> {
     Outside(&'a clip::PolyClip),
 }
 
-/// Append `src` to `dst`, clipped to `clip`.
-pub(crate) fn append_clipped(dst: &mut DisplayList, src: &DisplayList, clip: &Clip) {
+/// Append `src` to `dst`, clipped to `clip`, within `limits`; false once a piece did not fit
+/// (`dst` is then marked truncated and nothing after that piece is appended).
+pub(crate) fn append_clipped(dst: &mut DisplayList, src: &DisplayList, clip: &Clip, limits: Limits) -> bool {
     let page_clip = page_clip(src, clip);
     let mut pages = src.underlays.iter().peekable();
     for (i, p) in src.prims.iter().enumerate() {
         push_pages(dst, &mut pages, i, &page_clip);
-        clip_prim(dst, src, p, clip);
+        if !clip_prim(dst, src, p, clip, limits) {
+            return false;
+        }
     }
     push_pages(dst, &mut pages, usize::MAX, &page_clip);
+    true
 }
 
-/// Append `src` to `dst` clipped to `clip`, keeping each primitive's plot style pen and, for a
-/// glyph that the clip leaves whole, its plotted text (an XCLIP-clipped block reference).
-pub(crate) fn append_clipped_keep(dst: &mut DisplayList, src: &DisplayList, clip: &Clip) {
+/// Append `src` to `dst` clipped to `clip` within `limits`, keeping each primitive's plot style
+/// pen and, for a glyph that the clip leaves whole, its plotted text (an XCLIP-clipped block
+/// reference); false once a piece did not fit, as [`append_clipped`].
+pub(crate) fn append_clipped_keep(dst: &mut DisplayList, src: &DisplayList, clip: &Clip, limits: Limits) -> bool {
     let texts: std::collections::HashMap<usize, &PlotText> =
         src.texts.iter().filter(|t| t.prim != PlotText::NONE && t.prim != PlotText::CLIPPED).map(|t| (t.prim as usize, t)).collect();
     let page_clip = page_clip(src, clip);
@@ -252,7 +322,7 @@ pub(crate) fn append_clipped_keep(dst: &mut DisplayList, src: &DisplayList, clip
     for (i, p) in src.prims.iter().enumerate() {
         push_pages(dst, &mut pages, i, &page_clip);
         let first = dst.prims.len();
-        clip_prim(dst, src, p, clip);
+        let fits = clip_prim(dst, src, p, clip, limits);
         // Each piece keeps its source's layer (block contents not on layer 0 keep theirs).
         if let Some(layer) = src.prim_layers.get(i).copied() {
             for k in first..dst.prims.len() {
@@ -274,8 +344,12 @@ pub(crate) fn append_clipped_keep(dst: &mut DisplayList, src: &DisplayList, clip
         {
             dst.texts.push(PlotText { prim, ..(**t).clone() });
         }
+        if !fits {
+            return false;
+        }
     }
     push_pages(dst, &mut pages, usize::MAX, &page_clip);
+    true
 }
 
 /// The clip of `src`'s PDF underlay pages under `clip`: they keep their place among the clipped
@@ -299,119 +373,111 @@ fn push_pages(dst: &mut DisplayList, pages: &mut std::iter::Peekable<std::slice:
     }
 }
 
-/// Append primitive `p` of `src` to `dst`, clipped to `clip`.
-fn clip_prim(dst: &mut DisplayList, src: &DisplayList, p: &DPrim, clip: &Clip) {
-    {
-        let pts = src.points(p);
-        match (p.kind, clip) {
-            (Kind::Polyline, Clip::Rect(rect)) => {
-                for piece in clip::clip_polyline(pts, rect) {
-                    push_raw(dst, p, Kind::Polyline, &piece);
-                }
+/// Append primitive `p` of `src` to `dst`, clipped to `clip`, within `limits`; false when a piece
+/// did not fit (the pieces after it are not appended).
+///
+/// Lines and fills are clipped within the room `dst` has left, since a clip can make far more
+/// points than `p` has: the pieces, or the triangles, that fit are appended and the rest is left
+/// out, without building it first.
+fn clip_prim(dst: &mut DisplayList, src: &DisplayList, p: &DPrim, clip: &Clip, limits: Limits) -> bool {
+    let pts = src.points(p);
+    let cap = limits.left(dst);
+    let pieces = |dst: &mut DisplayList, (cut, all): (Vec<Vec<Vec2>>, bool)| {
+        cut.iter().all(|piece| push_raw(dst, p, Kind::Polyline, piece, limits)) && whole(dst, all)
+    };
+    let fill = |dst: &mut DisplayList, (cut, all): (Vec<Vec2>, bool)| push_raw(dst, p, p.kind, &cut, limits) && whole(dst, all);
+    match (p.kind, clip) {
+        (Kind::Polyline, Clip::Rect(rect)) => pieces(dst, clip::clip_polyline_within(pts, rect, cap)),
+        (Kind::Polyline, Clip::Poly(c)) => pieces(dst, c.clip_polyline_within(pts, cap)),
+        (Kind::Polyline, Clip::Outside(c)) => pieces(dst, c.clip_polyline_outside_within(pts, cap)),
+        (Kind::Tris | Kind::Mask, Clip::Rect(rect)) => fill(dst, clip::clip_triangles_within(pts, rect, cap.points)),
+        (Kind::Tris | Kind::Mask, Clip::Poly(c)) => {
+            // Cut against region triangles that stop short: drawn as far as they reach (#3636).
+            dst.truncated |= c.may_leave_out(pts);
+            fill(dst, c.clip_triangles_within(pts, cap.points))
+        }
+        (Kind::Tris | Kind::Mask, Clip::Outside(c)) => fill(dst, c.clip_triangles_outside_within(pts, cap.points)),
+        (Kind::Point, _) => {
+            let inside = |q: Vec2| match clip {
+                Clip::Rect(rect) => rect.contains(q),
+                Clip::Poly(c) => c.contains(q),
+                Clip::Outside(c) => !c.contains(q),
+            };
+            match pts.first() {
+                Some(q) if inside(*q) => push_raw(dst, p, Kind::Point, &[*q], limits),
+                _ => true,
             }
-            (Kind::Polyline, Clip::Poly(c)) => {
-                for piece in c.clip_polyline(pts) {
-                    push_raw(dst, p, Kind::Polyline, &piece);
-                }
-            }
-            (Kind::Polyline, Clip::Outside(c)) => {
-                for piece in c.clip_polyline_outside(pts) {
-                    push_raw(dst, p, Kind::Polyline, &piece);
-                }
-            }
-            (Kind::Tris | Kind::Mask, Clip::Rect(rect)) => {
-                let t = clip::clip_triangles(pts, rect);
-                push_raw(dst, p, p.kind, &t);
-            }
-            (Kind::Tris | Kind::Mask, Clip::Poly(c)) => {
-                let t = c.clip_triangles(pts);
-                push_raw(dst, p, p.kind, &t);
-            }
-            (Kind::Tris | Kind::Mask, Clip::Outside(c)) => {
-                let t = c.clip_triangles_outside(pts);
-                push_raw(dst, p, p.kind, &t);
-            }
-            (Kind::Point, _) => {
-                let inside = |q: Vec2| match clip {
-                    Clip::Rect(rect) => rect.contains(q),
-                    Clip::Poly(c) => c.contains(q),
-                    Clip::Outside(c) => !c.contains(q),
-                };
-                if let Some(q) = pts.first()
-                    && inside(*q)
-                {
-                    push_raw(dst, p, Kind::Point, &[*q]);
-                }
-            }
-            (Kind::Image { index }, _) => {
-                if let Some(img) = src.images.get(index as usize) {
-                    push_clipped_image(dst, p, img, pts, clip);
-                }
-            }
-            (Kind::Infinite { ray }, Clip::Rect(rect)) => {
-                if let (Some(base), Some(dir)) = (pts.first(), pts.get(1))
-                    && let Some((a, c)) = clip::clip_infinite(*base, *dir, ray, rect)
-                {
-                    push_raw(dst, p, Kind::Polyline, &[a, c]);
-                }
-            }
-            (Kind::Infinite { ray }, Clip::Poly(c)) => {
-                if let (Some(base), Some(dir)) = (pts.first(), pts.get(1)) {
-                    for piece in c.clip_infinite(*base, *dir, ray) {
-                        push_raw(dst, p, Kind::Polyline, &piece);
-                    }
-                }
-            }
-            (Kind::Infinite { ray }, Clip::Outside(c)) => {
-                if let (Some(base), Some(dir)) = (pts.first(), pts.get(1)) {
-                    for piece in c.clip_infinite_outside(*base, *dir, ray) {
-                        push_raw(dst, p, Kind::Polyline, &piece);
-                    }
-                }
+        }
+        (Kind::Image { index }, _) => match src.images.get(index as usize) {
+            Some(img) => push_clipped_image(dst, p, img, pts, clip, limits),
+            None => true,
+        },
+        (Kind::Infinite { ray }, _) => {
+            let (Some(base), Some(dir)) = (pts.first(), pts.get(1)) else { return true };
+            match clip {
+                Clip::Rect(rect) => match clip::clip_infinite(*base, *dir, ray, rect) {
+                    Some((a, c)) => push_raw(dst, p, Kind::Polyline, &[a, c], limits),
+                    None => true,
+                },
+                // A line or ray has two points: its pieces are at most one per outline edge.
+                Clip::Poly(c) => pieces(dst, (c.clip_infinite(*base, *dir, ray), true)),
+                Clip::Outside(c) => pieces(dst, (c.clip_infinite_outside(*base, *dir, ray), true)),
             }
         }
     }
 }
 
 /// Append image `img` (primitive `p`, corners `corners`) to `dst`, to be cut to `clip` when it
-/// is drawn: the picture is not cut here, the outline is added to those it carries.
-fn push_clipped_image(dst: &mut DisplayList, p: &DPrim, img: &DImage, corners: &[Vec2], clip: &Clip) {
+/// is drawn: the picture is not cut here, the outline is added to those it carries. False when
+/// it did not fit.
+fn push_clipped_image(dst: &mut DisplayList, p: &DPrim, img: &DImage, corners: &[Vec2], clip: &Clip, limits: Limits) -> bool {
     let (outline, area) = match clip {
         Clip::Rect(rect) => (vec![rect.min, Vec2::new(rect.max.x, rect.min.y), rect.max, Vec2::new(rect.min.x, rect.max.y)], *rect),
         Clip::Poly(c) => (c.polygon().to_vec(), c.bounds()),
         // An image can only be cut to the inside of an outline: under an inverted XCLIP it is
         // drawn whole, which shows too much rather than losing any of it.
         Clip::Outside(_) => {
-            let Ok(index) = u32::try_from(dst.images.len()) else { return };
+            let Ok(index) = u32::try_from(dst.images.len()) else { return true };
+            if !limits.room(dst, corners.len()) {
+                return false;
+            }
             dst.images.push(img.clone());
-            push_raw(dst, p, Kind::Image { index }, corners);
-            return;
+            return push_raw(dst, p, Kind::Image { index }, corners, limits);
         }
     };
     let own = Bounds2::from_points(corners.iter().copied());
     if !own.intersects(&area) {
-        return;
+        return true;
     }
-    let Ok(index) = u32::try_from(dst.images.len()) else { return };
+    if !limits.room(dst, corners.len()) {
+        return false;
+    }
+    let Ok(index) = u32::try_from(dst.images.len()) else { return true };
     let mut img = img.clone();
     img.clips.push(outline);
     dst.images.push(img);
     // The list's bounds take only the part inside the clip, as for the other primitives.
     let before = dst.bounds;
-    push_raw(dst, p, Kind::Image { index }, corners);
+    let fits = push_raw(dst, p, Kind::Image { index }, corners, limits);
     dst.bounds = before;
     dst.bounds.add(own.min.max(area.min));
     dst.bounds.add(own.max.min(area.max));
+    fits
 }
 
-fn push_raw(dst: &mut DisplayList, p: &DPrim, kind: Kind, pts: &[Vec2]) {
+/// Append one piece; false when `dst` has no room for it ([`Limits::room`]). A piece too short
+/// to draw is left out and counts as appended.
+fn push_raw(dst: &mut DisplayList, p: &DPrim, kind: Kind, pts: &[Vec2], limits: Limits) -> bool {
     let min = match kind {
         Kind::Polyline => 2,
         Kind::Tris | Kind::Mask => 3,
         _ => 1,
     };
     if pts.len() < min {
-        return;
+        return true;
+    }
+    if !limits.room(dst, pts.len()) {
+        return false;
     }
     let tris = matches!(kind, Kind::Tris | Kind::Mask);
     let start = if tris { dst.tris.len() } else { dst.verts.len() } as u32;
@@ -433,4 +499,5 @@ fn push_raw(dst: &mut DisplayList, p: &DPrim, kind: Kind, pts: &[Vec2]) {
         start,
         len: pts.len() as u32,
     });
+    true
 }

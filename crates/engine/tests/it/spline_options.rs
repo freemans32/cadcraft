@@ -196,3 +196,58 @@ fn json_form_takes_the_fit_options() {
     assert_eq!(sp.fit_opts.start_tangent, None);
     assert_eq!(sp.fit_opts.end_tangent, Some(-Vec2::Y));
 }
+
+#[test]
+fn reverse_keeps_a_closed_spline_seam() {
+    // As AutoCAD 2024's REVERSE (accoreconsole, `entget`): the curve and its fit points still start
+    // at (0,0), the other fit points turn round, and so does the tangent where it closes; a
+    // fit-point grip or SPLINEDIT edit then rebuilds the same reversed curve.
+    let mut s = Session::new();
+    s.cmdline("spline 0,0 4,0 6,3 1,4 c").unwrap();
+    let before = last_spline(&s);
+    let h = s.doc().unwrap().model.iter().last().map(|e| e.handle.hex()).unwrap();
+    s.execute("reverse", &json!({ "handle": h })).unwrap();
+    let sp = last_spline(&s);
+    let fit = [Vec2::ZERO, Vec2::new(1.0, 4.0), Vec2::new(6.0, 3.0), Vec2::new(4.0, 0.0)];
+    assert_eq!(sp.fit, fit);
+    assert_eq!(sp.fit_opts.start_tangent, before.fit_opts.start_tangent.map(|t| -t));
+    let (lo, hi) = sp.domain();
+    assert!(sp.eval(lo).near(Vec2::ZERO, 1e-12) && sp.eval(hi).near(Vec2::ZERO, 1e-12));
+    s.execute("splinedit", &json!({ "handle": h, "option": "move", "index": 2, "to": [6, 3] })).unwrap();
+    let again = last_spline(&s);
+    assert!(again.control.iter().zip(&sp.control).all(|(a, b)| a.near(*b, 1e-9)), "{:?} vs {:?}", again.control, sp.control);
+}
+
+#[test]
+fn cv_method_keeps_cv_on_enter_and_can_switch_back_to_fit() {
+    for entry in ["spline.cv", "spline m cv"] {
+        let mut s = Session::new();
+        s.cmdline(&format!("{entry} d 2 m")).unwrap();
+        s.cmdline("").unwrap();
+        s.cmdline("m fit 0,0 1,2 3,1").unwrap();
+        s.cmdline("").unwrap();
+        assert_eq!(last_spline(&s).fit.len(), 3, "{entry}");
+
+        s.cmdline(&format!("{entry} d 2 m")).unwrap();
+        s.cmdline("").unwrap();
+        s.cmdline("0,0 1,2 3,1 4,0").unwrap();
+        s.cmdline("").unwrap();
+        let cv = last_spline(&s);
+        assert!(cv.fit.is_empty() && cv.degree == 2, "{entry}");
+    }
+}
+
+#[test]
+fn cv_object_converts_the_picked_polyline() {
+    for entry in ["spline.cv", "spline m cv"] {
+        let mut s = Session::new();
+        s.execute("pline", &json!({"vertices":[[0,0],[1,2],[3,1]]})).unwrap();
+        let h = s.doc().unwrap().model.iter().next().unwrap().handle;
+        s.cmdline(&format!("{entry} o")).unwrap();
+        assert!(s.current_prompt().unwrap().picks_objects(), "{entry}");
+        s.input(cadcraft_engine::Input::Pick(vec![h])).unwrap();
+        s.cmdline("").unwrap();
+        assert!(s.running.is_none() && s.doc().unwrap().model.len() == 1);
+        assert_eq!(last_spline(&s).fit.len(), 3);
+    }
+}

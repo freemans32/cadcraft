@@ -910,7 +910,7 @@ fn section_picker(ui: &mut egui::Ui, current: &str) -> Option<String> {
     ui.horizontal(|ui| {
         ui.add_space(12.0);
         let name = ui.label(crate::i18n::t("Section"));
-        let family_box = craft_ui::ComboBox::from_id_salt("struct_family").width(70.0).selected_text(family.name()).show_ui(ui, |ui| {
+        let family_box = egui::ComboBox::from_id_salt("struct_family").width(70.0).selected_text(family.name()).show_ui(ui, |ui| {
             for f in SectionFamily::ALL {
                 if ui.selectable_label(f == family, f.name()).clicked() && f != family {
                     // The size nearest to the current one in the new family.
@@ -921,7 +921,7 @@ fn section_picker(ui: &mut egui::Ui, current: &str) -> Option<String> {
         });
         family_box.response.labelled_by(name.id);
         let shown = parsed.map_or(String::from("-"), |s| s.number.to_string());
-        let size_box = craft_ui::ComboBox::from_id_salt("struct_size").width(70.0).selected_text(shown).show_ui(ui, |ui| {
+        let size_box = egui::ComboBox::from_id_salt("struct_size").width(70.0).selected_text(shown).show_ui(ui, |ui| {
             for s in sections_of(family) {
                 if ui.selectable_label(parsed.is_some_and(|p| p.number == s.number), format!("{} ({:.1} kg/m)", s.number, s.kg_m)).clicked() {
                     chosen = Some(s.designation());
@@ -979,7 +979,7 @@ fn parts_section(ui: &mut egui::Ui, part_now: &str, chosen_part: &mut Option<&'s
                 ui.add_space(12.0);
                 let label = ui.label(crate::i18n::t("Outlets"));
                 let combo =
-                    craft_ui::ComboBox::from_id_salt("branch_box_outlets").width(70.0).selected_text(shown.outlets.to_string()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("branch_box_outlets").width(70.0).selected_text(shown.outlets.to_string()).show_ui(ui, |ui| {
                         for n in cadcraft_doc::branch_box_outlet_counts(shown.name) {
                             if ui.selectable_label(n == shown.outlets, n.to_string()).clicked()
                                 && n != shown.outlets

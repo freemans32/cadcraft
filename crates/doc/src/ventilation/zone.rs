@@ -82,7 +82,7 @@ impl ZoneParams {
         let hatch = Hatch {
             pattern: "ANSI31".into(),
             solid: false,
-            loops: vec![HatchLoop { vertices, outer: true, sources: Vec::new() }],
+            loops: vec![HatchLoop { boundary_flags: None, vertices, outer: true, sources: Vec::new() }],
             scale: self.units.to_units(150.0) / 0.125,
             angle: 0.0,
             associative: false,
