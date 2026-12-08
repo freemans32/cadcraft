@@ -36,6 +36,7 @@ pub mod cmdline;
 pub mod collab;
 pub mod context_menu;
 pub mod control;
+pub mod convertdlg;
 pub mod credits;
 pub mod ctrldlg;
 pub mod dialogs;
@@ -43,11 +44,11 @@ pub mod docking;
 mod drawing_fonts;
 pub mod elecdlg;
 pub mod fault;
+pub mod framework;
 pub mod partlibdlg;
 pub mod takeoffdlg;
 pub mod titleblockdlg;
 pub mod wallstyledlg;
-pub mod framework;
 // The Find and Replace window behind the FIND command.
 pub mod arraydlg;
 pub mod finddlg;
@@ -91,8 +92,8 @@ pub mod save_loss;
 pub mod sections;
 pub mod shortcut_menus;
 pub mod theme;
-pub mod touch;
 pub mod title_bar;
+pub mod touch;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates_ui;
 pub mod viewcube;
@@ -465,6 +466,8 @@ pub struct CadApp {
     pub alias_dlg: Option<aliasdlg::AliasDlgState>,
     /// The Wall Styles dialog while open ([`wallstyledlg`]).
     pub wall_style_dlg: Option<wallstyledlg::WallStyleDlgState>,
+    /// The Convert to Ducts dialog while open ([`convertdlg`]).
+    pub convert_dlg: Option<convertdlg::ConvertDlgState>,
     /// The HVAC Quantities dialog while open ([`takeoffdlg`]).
     pub takeoff_dlg: Option<takeoffdlg::TakeoffDlgState>,
     /// The prices and the levels kept for the building total, across uses and restarts.
@@ -616,6 +619,7 @@ impl CadApp {
             alias_dlg: None,
             wall_style_dlg: None,
             takeoff_dlg: None,
+            convert_dlg: None,
             takeoff_store: Default::default(),
             charts_dlg: None,
             elec_dlg: None,

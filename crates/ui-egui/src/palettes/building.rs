@@ -525,6 +525,12 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         parts_section(ui, &part_now, &mut chosen_part, &mut start, &mut check_refrigerant);
         ui.add_space(6.0);
         separator(ui);
+        header(ui, "Existing drawing");
+        if row_tip(ui, crate::i18n::t("Convert to Ducts"), crate::i18n::t("Turns a layer of round ducts drawn as two parallel lines into ducts, with their diameters and lengths."), Some("Convert to Ducts"), false, thumbs::paint_quantities) {
+            start = Some("ductconvert");
+        }
+        ui.add_space(6.0);
+        separator(ui);
         header(ui, "Quantities");
         if row_tip(ui, crate::i18n::t("HVAC Quantities"), crate::i18n::t("Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet."), Some("HVAC Quantities"), false, thumbs::paint_quantities) {
             start = Some("hvactakeoff");

@@ -32,6 +32,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "titleblock" => crate::titleblockdlg::dialog(app, ctx, &mut open),
         "charts" => crate::chartsdlg::dialog(app, ctx, &mut open),
         "takeoff" => crate::takeoffdlg::dialog(app, ctx, &mut open),
+        "ductconvert" => crate::convertdlg::dialog(app, ctx, &mut open),
         "partlib" => crate::partlibdlg::dialog(app, ctx, &mut open),
         "find" => crate::finddlg::dialog(app, ctx, &mut open),
         crate::keys::DIALOG => crate::keys::dialog(app, ctx, &mut open),

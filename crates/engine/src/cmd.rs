@@ -20,6 +20,7 @@ mod draworder;
 mod duct;
 mod duct_acc;
 mod duct_cross;
+mod ductconvert;
 mod edit;
 mod elec;
 mod equipment;
@@ -254,6 +255,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(arch::specs());
         v.extend(hvac::specs());
         v.extend(duct::specs());
+        v.extend(ductconvert::specs());
         v.extend(pipe::specs());
         v.extend(trunking::specs());
         v.extend(elec::specs());

@@ -187,7 +187,7 @@ fn non_negative(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
 }
 
 /// A duct's `air`: absent leaves it, `"auto"` lets sizing decide, else supply or extract.
-fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> {
+pub(super) fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> {
     match str_param(p, "air") {
         None => Ok(None),
         Some(t) if t.trim().eq_ignore_ascii_case("auto") => Ok(Some(None)),
@@ -642,7 +642,7 @@ const ON_DUCT_MM: f64 = 5.0;
 
 /// Adds a duct from `a` to `b` with `params`. A run that starts or ends on the inside of another
 /// cuts it there, so the two meet at their ends and form a tee.
-fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Handle> {
+pub(super) fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Handle> {
     if a.near(b, 1e-9) || !a.is_finite() || !b.is_finite() {
         return Err(other("A duct needs two different points."));
     }
@@ -662,7 +662,7 @@ fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Han
     d.add_duct(&space, common, params.clone(), a, b).map_err(doc_err)
 }
 
-fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
+pub(super) fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
     Ok(DuctParams {
         length: 1.0,
         diameter_mm: last.diameter_mm,

@@ -107,6 +107,7 @@ pub const NO_FILES: &[&str] = &[
     "ductadd",
     "ductedit",
     "ductconnect",
+    "ductconvert",
     "ductsize",
     "colourconvention",
     "pipeadd",

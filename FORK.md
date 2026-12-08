@@ -68,6 +68,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
+- Convertir un plan existant en gaines circulaires : `DUCTCONVERT` (8 décembre), à essayer par Guillaume (PC et web). Ensuite : altitude et débit des étiquettes, bouches et souples
 - Mise à jour sur l'officiel (6 décembre) : `perso` = officiel 787864e05 + fork ; web DWG par `vendor/craft-dwg` ; officiel gardé pour #3139, #2785, #1277 ; clic sur un récent de la page de démarrage corrigé sur le web
 - Poignées, aperçu et Tab : poutres, poteaux, goulottes, murs-rideaux, escalier ; poignées de sommets des objets à contour (4 décembre, plan terminé)
 - Portes/fenêtres : déplacement visible et gardé dans un mur, Tab = sens d'ouverture, fenêtres à battants réglables (4 décembre)

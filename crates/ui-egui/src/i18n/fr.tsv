@@ -4500,3 +4500,13 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Write Block Pick	Enregistrer le bloc : sélection
 	Use the detailed configuration?	Utiliser la configuration détaillée ?
 	Select the cutting edge (line, arc, circle, ellipse, polyline or spline)	Sélectionnez l'arête de coupe (ligne, arc, cercle, ellipse, polyligne ou spline)
+	Convert to Ducts	Convertir en gaines
+	Existing drawing	Plan existant
+	Turns a layer of round ducts drawn as two parallel lines into ducts, with their diameters and lengths.	Transforme un calque de gaines circulaires dessinées en deux traits parallèles en gaines, avec leurs diamètres et leurs longueurs.
+	Round ducts drawn as two parallel lines. The original lines are kept.	Gaines circulaires dessinées en deux traits parallèles. Les traits d'origine sont gardés.
+	{n} ducts created. The original lines are kept; Undo removes the ducts.	{n} gaines créées. Les traits d'origine sont gardés ; Annuler retire les gaines.
+	Drawn in	Dessiné en
+	No duct found on this layer.	Aucune gaine trouvée sur ce calque.
+	Runs	Tronçons
+	Read in {unit}. Lines not recognized: {lines}. Other objects skipped: {others}.	Lu en {unit}. Traits non reconnus : {lines}. Autres objets ignorés : {others}.
+	Label Ø{label} beside a duct measured Ø{measured}	Texte Ø{label} à côté d'une gaine mesurée Ø{measured}

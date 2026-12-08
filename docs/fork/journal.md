@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **8 décembre** : `DUCTCONVERT` (onglet CVC > Plan existant) transforme un calque de gaines circulaires en deux traits en gaines CADCraft (`engine/src/cmd/ductconvert.rs`, `ui-egui/src/convertdlg.rs`, test `duct_convert`). Pas fait : un trait, blocs, rectangulaires, souples, bouches, altitude, débit.
+
 ## Travaux terminés (jusqu'au 4 décembre 2026)
 
 - **Mise à jour sur l'officiel (6 décembre)** : `perso-maj3` fusionne `upstream/main` 787864e05 (1298 commits). Un clic sur un fichier récent de la page de démarrage passe par la même route que Fichier > Récents (web). Gardés : correctifs PDF/DWG, DWG web (`vendor/craft-dwg`), CVC, `files.rs` web ; version officielle retenue pour #3139, #2785 (budget), #1277 (tirets). Vérifié : tests (seul `refedit_xref::locked_read_only…` échoue, système de fichiers `/mnt/Jeux`), clippy `-D warnings`, `xtask layers/assets/wasm/parity`, `trunk build`.

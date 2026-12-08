@@ -451,10 +451,8 @@ fn run_find_or_exchange_command(app: &mut CadApp, id: &str, params: &Value) -> O
         app.ui.dialog = Some("find".to_string());
         return Some(Ok(Value::Null));
     }
-    let exchange = matches!(
-        id,
-        "export" | "exp" | "import" | "imp" | "pdfimport" | "pdfi" | "pdfattach" | "publish" | "preview" | "pre" | "dxfin" | "dxfout"
-    );
+    let exchange =
+        matches!(id, "export" | "exp" | "import" | "imp" | "pdfimport" | "pdfi" | "pdfattach" | "publish" | "preview" | "pre" | "dxfin" | "dxfout");
     (exchange && params.is_null() && app.session.state().is_ok() && crate::exchange::wants_dialog(app, id)).then(|| crate::exchange::route(app, id))
 }
 
@@ -678,6 +676,10 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             Ok(Value::Null)
         }
         // Typed or from the HVAC tab (no parameters): the HVAC Quantities dialog. JSON calls keep the JSON form.
+        "ductconvert" if params.is_null() => {
+            crate::convertdlg::open(app);
+            Ok(Value::Null)
+        }
         "hvactakeoff" if params.is_null() => {
             crate::takeoffdlg::open(app);
             Ok(Value::Null)
