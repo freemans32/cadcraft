@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **8 décembre** : fenêtre de `DUCTCONVERT` façon gestionnaire de calques (couleurs, recherche, plusieurs calques cochés et sélectionnés sur le plan, air par calque, nombre de gaines par calque). Les tronçons plus courts que leur diamètre sont écartés (gaines souples).
+
 - **8 décembre** : `DUCTCONVERT` (onglet CVC > Plan existant) transforme un calque de gaines circulaires en deux traits en gaines CADCraft (`engine/src/cmd/ductconvert.rs`, `ui-egui/src/convertdlg.rs`, test `duct_convert`). Pas fait : un trait, blocs, rectangulaires, souples, bouches, altitude, débit.
 
 ## Travaux terminés (jusqu'au 4 décembre 2026)

@@ -30,7 +30,12 @@ fn two_line_ducts_become_ducts_with_an_elbow_and_a_tee() {
     assert!((lengths[1].1 - 8.0).abs() < 0.01, "the elbow is measured to its corner: {lengths:?}");
     assert!(lengths[0].1 > 2.1, "the branch reaches the axis of the trunk: {lengths:?}");
 
-    let done = s.execute("ductconvert", &json!({ "layer": "EXT", "air": "extract" })).unwrap();
+    // Several layers: each is read on its own, one that holds no duct adds nothing, and a name given twice counts once.
+    let two = s.execute("ductconvert", &json!({ "layers": ["EXT", { "name": "0" }, "ext"], "preview": true })).unwrap();
+    assert_eq!(two["layers"], json!([{ "name": "EXT", "ducts": 3 + 1 }, { "name": "0", "ducts": 0 }]));
+    assert_eq!(two["runs"], seen["runs"]);
+
+    let done = s.execute("ductconvert", &json!({ "layers": [{ "name": "EXT", "air": "extract" }] })).unwrap();
     assert_eq!(done["handles"].as_array().unwrap().len(), 4, "the trunk is cut at the tee");
     s.execute("undo", &Value::Null).unwrap();
     assert_eq!(s.doc().unwrap().model.iter().count(), before, "one undo removes the whole conversion");

@@ -4510,3 +4510,13 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Runs	Tronçons
 	Read in {unit}. Lines not recognized: {lines}. Other objects skipped: {others}.	Lu en {unit}. Traits non reconnus : {lines}. Autres objets ignorés : {others}.
 	Label Ø{label} beside a duct measured Ø{measured}	Texte Ø{label} à côté d'une gaine mesurée Ø{measured}
+	Only layers with ducts	Seulement les calques avec gaines
+	Tick all shown	Cocher les affichés
+	Untick all	Tout décocher
+	Layers ticked: {n}	Calques cochés : {n}
+	Zoom to selection	Zoomer sur la sélection
+	Visibility	Visibilité
+	Objects	Objets
+	Frozen	Gelé
+	Visible	Visible
+	Show or hide this layer	Afficher ou masquer ce calque

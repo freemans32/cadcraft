@@ -1,9 +1,9 @@
 //! DUCTCONVERT: turns a layer of a drawing made elsewhere, where a round duct is two parallel
 //! lines, into CADCraft ducts. The original lines stay.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use cadcraft_doc::{EntityKind, HvacUnits};
+use cadcraft_doc::{AirDirection, EntityKind, HvacUnits};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -21,8 +21,9 @@ const UNITS: [(&str, f64, i64); 3] = [("mm", 1.0, 4), ("cm", 10.0, 5), ("m", 100
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new("ductconvert", "Convert to Ducts", run).menu(&["Draw", "HVAC", "Convert to Ducts"]).params(
-        "{layer (whose pairs of parallel lines are round ducts), air?: auto|supply|extract|fresh|exhaust, unit?: auto|mm|cm|m (what the lines are drawn in), \
-         preview? (true: count only)} → {unit, runs: [{diameter (mm), count, length (m)}], unrecognized, skipped, warnings: [{at, text, measured}], handles}",
+        "{layer | layers: [name | {name, air?}] (whose pairs of parallel lines are round ducts; each layer is read on its own), air?: auto|supply|extract|fresh|exhaust, \
+         unit?: auto|mm|cm|m (what the lines are drawn in), preview? (true: count only)} → {unit, runs: [{diameter (mm), count, length (m)}], \
+         layers: [{name, ducts (null: too many lines to read)}], unrecognized, skipped, warnings: [{at, text, measured}], handles}",
     )]
 }
 
@@ -38,25 +39,26 @@ struct Run {
     axis: Seg,
 }
 
-/// What a layer holds: its straight lines, the number of other objects on it, and the diameter
-/// labels of the whole drawing (they are usually on a layer of their own).
-struct Read {
+/// What a layer holds: its straight lines and the number of other objects on it.
+struct Layer {
+    name: String,
+    air: Option<AirDirection>,
     lines: Vec<Seg>,
     skipped: usize,
-    labels: Vec<(Vec2, f64)>,
 }
 
-fn read(s: &Session, layer: &str) -> Result<Read> {
-    let mut r = Read { lines: Vec::new(), skipped: 0, labels: Vec::new() };
+/// Fills the layers from model space, and returns the diameter labels of the whole drawing (they
+/// are usually on a layer of their own).
+fn read(s: &Session, layers: &mut [Layer]) -> Result<Vec<(Vec2, f64)>> {
+    let index: HashMap<String, usize> = layers.iter().enumerate().map(|(i, l)| (l.name.to_lowercase(), i)).collect();
+    let mut labels = Vec::new();
     for e in s.doc()?.model.iter() {
         match &e.kind {
-            EntityKind::Text(t) => r.labels.extend(diameter_in(&t.value).map(|d| (t.insert.xy(), d))),
-            EntityKind::MText(t) => r.labels.extend(diameter_in(&t.contents).map(|d| (t.insert.xy(), d))),
+            EntityKind::Text(t) => labels.extend(diameter_in(&t.value).map(|d| (t.insert.xy(), d))),
+            EntityKind::MText(t) => labels.extend(diameter_in(&t.contents).map(|d| (t.insert.xy(), d))),
             _ => {}
         }
-        if !e.common.layer.eq_ignore_ascii_case(layer) {
-            continue;
-        }
+        let Some(r) = index.get(&e.common.layer.to_lowercase()).and_then(|i| layers.get_mut(*i)) else { continue };
         match &e.kind {
             EntityKind::Line(l) => r.lines.push(Seg { a: l.a.xy(), b: l.b.xy() }),
             EntityKind::LwPolyline(p) => {
@@ -72,12 +74,11 @@ fn read(s: &Session, layer: &str) -> Result<Read> {
             EntityKind::Text(_) | EntityKind::MText(_) => {}
             _ => r.skipped += 1,
         }
-        if r.lines.len() > MAX_LINES {
-            return Err(bad("ductconvert", format!("the layer has more than {MAX_LINES} lines")));
-        }
     }
-    r.lines.retain(|l| l.a.is_finite() && l.b.is_finite() && l.a.dist(l.b) > 0.0);
-    Ok(r)
+    for l in layers {
+        l.lines.retain(|l| l.a.is_finite() && l.b.is_finite() && l.a.dist(l.b) > 0.0);
+    }
+    Ok(labels)
 }
 
 /// The diameter a label gives (`Ø315`, `DN 250`, `%%c160`).
@@ -149,7 +150,8 @@ fn pair(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
             let Some(d) = DIAMETERS.into_iter().find(|d| (d - measured).abs() <= (d * 0.02).max(2.0)) else { continue };
             let (t, v) = (dot(m.a - l.a, u), dot(m.b - l.a, u));
             let (t0, t1) = (t.min(v).max(0.0), t.max(v).min(len));
-            if t1 - t0 <= apart.abs() * 0.3 {
+            // Shorter than it is wide: the folds of a flexible duct or a fitting, not a run.
+            if t1 - t0 <= apart.abs() {
                 continue;
             }
             let half = Vec2::new(-u.y, u.x) * (apart / 2.0);
@@ -238,7 +240,8 @@ fn disagreements(runs: &[Run], labels: &[(Vec2, f64)], mm: f64) -> Vec<Value> {
         .iter()
         .filter_map(|(p, d)| {
             let run = runs.iter().min_by(|x, y| distance(x, *p).total_cmp(&distance(y, *p)))?;
-            (distance(run, *p) <= 1500.0 / mm && run.d != *d).then(|| json!({ "at": [p.x, p.y], "text": d.round() as i64, "measured": run.d.round() as i64 }))
+            (distance(run, *p) <= 1500.0 / mm && run.d != *d)
+                .then(|| json!({ "at": [p.x, p.y], "text": d.round() as i64, "measured": run.d.round() as i64 }))
         })
         .collect()
 }
@@ -249,52 +252,98 @@ fn detect(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
     (runs, alone)
 }
 
+/// The layers asked for, each with its air direction.
+fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
+    const CMD: &str = "ductconvert";
+    let air = super::duct::duct_air_param(CMD, p)?.unwrap_or(None);
+    let layer = |name: &str, air| Layer { name: name.to_string(), air, lines: Vec::new(), skipped: 0 };
+    let mut out = Vec::new();
+    if let Some(list) = p.get("layers").and_then(Value::as_array) {
+        for item in list {
+            let name = item.as_str().or_else(|| str_param(item, "name")).ok_or_else(|| bad(CMD, "each of `layers` is a name or {name, air?}"))?;
+            out.push(layer(name, super::duct::duct_air_param(CMD, item)?.unwrap_or(air)));
+        }
+    } else if let Some(name) = str_param(p, "layer") {
+        out.push(layer(name, air));
+    }
+    // A layer named twice would be drawn twice.
+    let mut seen = HashSet::new();
+    out.retain(|l| !l.name.is_empty() && seen.insert(l.name.to_lowercase()));
+    if out.is_empty() {
+        return Err(bad(CMD, "`layer` or `layers` is required"));
+    }
+    Ok(out)
+}
+
+/// The runs of each layer in unit `mm` (`None`: too many lines), and the lines left alone.
+fn detect_all(layers: &[Layer], mm: f64) -> (Vec<Option<Vec<Run>>>, usize) {
+    let mut alone = 0;
+    let runs = layers
+        .iter()
+        .map(|l| {
+            (l.lines.len() <= MAX_LINES).then(|| {
+                let (runs, left) = detect(&l.lines, mm);
+                alone += left;
+                runs
+            })
+        })
+        .collect();
+    (runs, alone)
+}
+
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconvert";
-    let layer = str_param(p, "layer").filter(|l| !l.is_empty()).ok_or_else(|| bad(CMD, "`layer` is required"))?;
-    let air = super::duct::duct_air_param(CMD, p)?.unwrap_or(None);
+    let mut layers = asked_layers(p)?;
     let asked = str_param(p, "unit").unwrap_or("auto");
     let preview = bool_or(p, "preview", false);
-    let read = read(s, layer)?;
+    let labels = read(s, &mut layers)?;
+    if let Some(l) = layers.iter().find(|l| !preview && l.lines.len() > MAX_LINES) {
+        return Err(bad(CMD, format!("layer `{}` has more than {MAX_LINES} lines", l.name)));
+    }
     // Auto: the drawing's own unit, unless another finds more ducts (exports often declare a wrong one).
     let declared = HvacUnits::of(s.doc()?).mm_per_unit;
     let mut choices: Vec<_> = UNITS.into_iter().filter(|u| asked == "auto" || u.0 == asked).collect();
     choices.sort_by_key(|u| u.1 != declared);
-    let mut best: Option<((&str, f64, i64), Vec<Run>, usize)> = None;
+    let found = |runs: &[Option<Vec<Run>>]| runs.iter().flatten().map(Vec::len).sum::<usize>();
+    let mut best: Option<((&str, f64, i64), Vec<Option<Vec<Run>>>, usize)> = None;
     for unit in choices {
-        let (runs, alone) = detect(&read.lines, unit.1);
-        if best.as_ref().is_none_or(|b| runs.len() > b.1.len()) {
+        let (runs, alone) = detect_all(&layers, unit.1);
+        if best.as_ref().is_none_or(|b| found(&runs) > found(&b.1)) {
             best = Some((unit, runs, alone));
         }
     }
-    let Some(((unit, mm, insunits), runs, alone)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
+    let Some(((unit, mm, insunits), per_layer, alone)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
+    let all: Vec<Run> = per_layer.iter().flatten().flatten().copied().collect();
 
     // Diameter (mm, whole) → number of runs and length in metres.
     let mut totals: BTreeMap<i64, (usize, f64)> = BTreeMap::new();
-    for r in &runs {
+    for r in &all {
         let t = totals.entry(r.d.round() as i64).or_default();
         *t = (t.0 + 1, t.1 + r.axis.a.dist(r.axis.b) * mm / 1000.0);
     }
     let mut handles = Vec::new();
-    if !preview && !runs.is_empty() {
+    if !preview && !all.is_empty() {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {
             s.doc_mut()?.header.set_i64("INSUNITS", insunits);
         }
-        let last = DuctLastUsed { air, ..Default::default() };
-        let mut params = duct_params(s, &last, 100.0)?;
-        params.imposed = true;
-        for r in &runs {
-            params.diameter_mm = r.d;
-            handles.push(add_run(s, &params, r.axis.a, r.axis.b)?.hex());
+        for (layer, runs) in layers.iter().zip(&per_layer) {
+            let last = DuctLastUsed { air: layer.air, ..Default::default() };
+            let mut params = duct_params(s, &last, 100.0)?;
+            params.imposed = true;
+            for r in runs.iter().flatten() {
+                params.diameter_mm = r.d;
+                handles.push(add_run(s, &params, r.axis.a, r.axis.b)?.hex());
+            }
         }
     }
     Ok(json!({
         "unit": unit,
         "runs": totals.iter().map(|(d, (n, m))| json!({ "diameter": d, "count": n, "length": m })).collect::<Vec<_>>(),
+        "layers": layers.iter().zip(&per_layer).map(|(l, r)| json!({ "name": l.name, "ducts": r.as_ref().map(Vec::len) })).collect::<Vec<_>>(),
         "unrecognized": alone,
-        "skipped": read.skipped,
-        "warnings": disagreements(&runs, &read.labels, mm),
+        "skipped": layers.iter().map(|l| l.skipped).sum::<usize>(),
+        "warnings": disagreements(&all, &labels, mm),
         "handles": handles,
     }))
 }
