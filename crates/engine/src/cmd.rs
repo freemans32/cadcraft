@@ -21,6 +21,7 @@ mod duct;
 mod duct_acc;
 mod duct_cross;
 mod ductconvert;
+pub use ductconvert::block_name as converted_block_name;
 mod edit;
 mod elec;
 mod equipment;

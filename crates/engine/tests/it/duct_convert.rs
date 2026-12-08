@@ -1,42 +1,101 @@
-//! DUCTCONVERT on a plan drawn the way other software exports it: two lines per duct.
+//! DUCTCONVERT on a plan drawn the way other software exports it: two lines per duct, one per pipe,
+//! blocks for terminals.
 
 use cadcraft_engine::Session;
 use serde_json::{Value, json};
 
-#[test]
-fn two_line_ducts_become_ducts_with_an_elbow_and_a_tee() {
+fn metric_on(layer: &str) -> Session {
     let mut s = Session::new();
     s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
-    s.execute("layer.new", &json!({ "name": "EXT", "current": true })).unwrap();
-    // 315: 5 m east then 3 m north. A 160 branch, 2 m, leaves its side. The north edge of the trunk
-    // is open where the branch leaves.
-    for (a, b) in [
-        ([0.0, -157.5], [5157.5, -157.5]),
-        ([0.0, 157.5], [1920.0, 157.5]),
-        ([2080.0, 157.5], [4842.5, 157.5]),
-        ([5157.5, -157.5], [5157.5, 3000.0]),
-        ([4842.5, 157.5], [4842.5, 3000.0]),
-        ([1920.0, 157.5], [1920.0, 2157.5]),
-        ([2080.0, 157.5], [2080.0, 2157.5]),
-    ] {
+    s.execute("layer.new", &json!({ "name": layer, "current": true })).unwrap();
+    s
+}
+
+fn lines(s: &mut Session, all: &[([f64; 2], [f64; 2])]) {
+    for (a, b) in all {
         s.execute("line", &json!({ "points": [a, b] })).unwrap();
     }
-    let before = s.doc().unwrap().model.iter().count();
+}
+
+fn runs(v: &Value) -> Vec<(String, f64)> {
+    v["runs"].as_array().unwrap().iter().map(|r| (r["size"].as_str().unwrap().to_string(), r["length"].as_f64().unwrap())).collect()
+}
+
+fn count(s: &Session) -> usize {
+    s.doc().unwrap().model.iter().count()
+}
+
+#[test]
+fn two_line_ducts_become_ducts_with_an_elbow_and_a_tee() {
+    let mut s = metric_on("EXT");
+    // 315: 5 m east then 3 m north. A 160 branch, 2 m, leaves its side. The north edge of the trunk
+    // is open where the branch leaves.
+    lines(
+        &mut s,
+        &[
+            ([0.0, -157.5], [5157.5, -157.5]),
+            ([0.0, 157.5], [1920.0, 157.5]),
+            ([2080.0, 157.5], [4842.5, 157.5]),
+            ([5157.5, -157.5], [5157.5, 3000.0]),
+            ([4842.5, 157.5], [4842.5, 3000.0]),
+            ([1920.0, 157.5], [1920.0, 2157.5]),
+            ([2080.0, 157.5], [2080.0, 2157.5]),
+        ],
+    );
+    let before = count(&s);
     let seen = s.execute("ductconvert", &json!({ "layer": "EXT", "preview": true })).unwrap();
-    assert_eq!(s.doc().unwrap().model.iter().count(), before, "a preview draws nothing");
-    let lengths: Vec<(i64, f64)> =
-        seen["runs"].as_array().unwrap().iter().map(|r| (r["diameter"].as_i64().unwrap(), r["length"].as_f64().unwrap())).collect();
-    assert_eq!(lengths.iter().map(|l| l.0).collect::<Vec<_>>(), [160, 315]);
+    assert_eq!(count(&s), before, "a preview draws nothing");
+    let lengths = runs(&seen);
+    assert_eq!(lengths.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["Ø160", "Ø315"]);
     assert!((lengths[1].1 - 8.0).abs() < 0.01, "the elbow is measured to its corner: {lengths:?}");
     assert!(lengths[0].1 > 2.1, "the branch reaches the axis of the trunk: {lengths:?}");
 
-    // Several layers: each is read on its own, one that holds no duct adds nothing, and a name given twice counts once.
     let two = s.execute("ductconvert", &json!({ "layers": ["EXT", { "name": "0" }, "ext"], "preview": true })).unwrap();
-    assert_eq!(two["layers"], json!([{ "name": "EXT", "ducts": 3 + 1 }, { "name": "0", "ducts": 0 }]));
-    assert_eq!(two["runs"], seen["runs"]);
+    assert_eq!(runs(&two), lengths, "a name given twice counts once, a layer with no duct adds nothing");
 
     let done = s.execute("ductconvert", &json!({ "layers": [{ "name": "EXT", "air": "extract" }] })).unwrap();
+    assert_eq!(done["problems"], json!([]));
     assert_eq!(done["handles"].as_array().unwrap().len(), 4, "the trunk is cut at the tee");
     s.execute("undo", &Value::Null).unwrap();
-    assert_eq!(s.doc().unwrap().model.iter().count(), before, "one undo removes the whole conversion");
+    assert_eq!(count(&s), before, "one undo removes the whole conversion");
+}
+
+#[test]
+fn rectangular_ducts_take_their_height_from_the_label_and_pipes_their_size() {
+    let mut s = metric_on("RECT");
+    lines(&mut s, &[([0.0, 0.0], [4000.0, 0.0]), ([0.0, 500.0], [4000.0, 500.0])]);
+    s.execute("layer.new", &json!({ "name": "FRIGO", "current": true })).unwrap();
+    // Both tubes of one link, drawn side by side.
+    lines(&mut s, &[([0.0, 5000.0], [3000.0, 5000.0]), ([0.0, 5060.0], [3000.0, 5060.0])]);
+    for (at, value) in [([1000.0, 700.0], "500x300 Ai:2.75"), ([1000.0, 5200.0], "3/8\" - 5/8\"")] {
+        s.execute("text", &json!({ "at": at, "text": value, "height": 100 })).unwrap();
+    }
+    let both = json!({ "layers": [{ "name": "RECT", "as": "rect" }, { "name": "FRIGO", "as": "refrigerantPair" }] });
+    let done = s.execute("ductconvert", &both).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    assert_eq!(done["warnings"], json!([]), "the label gives the height");
+    let sizes: Vec<String> = runs(&done).into_iter().map(|r| r.0).collect();
+    assert_eq!(sizes, ["500x300", "3/8 - 5/8"]);
+    assert_eq!(done["handles"].as_array().unwrap().len(), 2, "one link, not one per tube");
+}
+
+#[test]
+fn blocks_become_terminals_and_units_and_can_be_kept_as_models() {
+    let mut s = metric_on("TERM");
+    lines(&mut s, &[([0.0, 0.0], [600.0, 0.0]), ([600.0, 0.0], [600.0, 600.0]), ([600.0, 600.0], [0.0, 600.0]), ([0.0, 600.0], [0.0, 0.0])]);
+    let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("select", &json!({ "handles": all })).unwrap();
+    s.execute("block", &json!({ "name": "Bouche de reprise - Collet 200-5936155-CVC", "base": [0, 0] })).unwrap();
+    s.execute("insert", &json!({ "name": "Bouche de reprise - Collet 200-5936155-CVC", "at": [2000, 0] })).unwrap();
+    s.execute("text", &json!({ "at": [2300, 900], "text": "630 m³/h", "height": 100 })).unwrap();
+    let before = count(&s);
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    let block = seen["blocks"].as_array().unwrap().iter().find(|b| b["guess"] == "extractTerminal").unwrap().clone();
+    assert_eq!(block["name"], "Bouche de reprise - Collet 200", "the export's numbers are left out");
+
+    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": block["name"], "as": "extractTerminal", "save": true }] })).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    assert!(count(&s) > before);
+    s.execute("undo", &Value::Null).unwrap();
+    assert_eq!(count(&s), before);
 }

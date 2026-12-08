@@ -468,6 +468,8 @@ pub struct CadApp {
     pub wall_style_dlg: Option<wallstyledlg::WallStyleDlgState>,
     /// The Convert to Ducts dialog while open ([`convertdlg`]).
     pub convert_dlg: Option<convertdlg::ConvertDlgState>,
+    /// How the blocks of other drawings were converted, across uses and restarts.
+    pub convert_store: convertdlg::Store,
     /// The HVAC Quantities dialog while open ([`takeoffdlg`]).
     pub takeoff_dlg: Option<takeoffdlg::TakeoffDlgState>,
     /// The prices and the levels kept for the building total, across uses and restarts.
@@ -620,6 +622,7 @@ impl CadApp {
             wall_style_dlg: None,
             takeoff_dlg: None,
             convert_dlg: None,
+            convert_store: Default::default(),
             takeoff_store: Default::default(),
             charts_dlg: None,
             elec_dlg: None,
@@ -953,6 +956,7 @@ impl CadApp {
             "paletteSections": self.ui.sections.prefs(),
             "refrigerantSizes": options::refrigerant_defaults(self),
             "takeoffStore": self.takeoff_store,
+            "convertStore": self.convert_store,
         });
         if let Some(u) = self.session.default_insunits {
             prefs["defaultInsunits"] = json!(u);
@@ -999,6 +1003,9 @@ impl CadApp {
         }
         if let Some(store) = v.get("takeoffStore").and_then(|s| serde_json::from_value::<takeoffdlg::Store>(s.clone()).ok()) {
             self.takeoff_store = store;
+        }
+        if let Some(store) = v.get("convertStore").and_then(|s| serde_json::from_value::<convertdlg::Store>(s.clone()).ok()) {
+            self.convert_store = store;
         }
         if let Some(sizes) = v.get("refrigerantSizes").and_then(Value::as_array) {
             let size = |i: usize| sizes.get(i).and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0 && *x < 500.0);

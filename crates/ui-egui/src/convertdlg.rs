@@ -1,6 +1,7 @@
-//! The Convert to Ducts window (DUCTCONVERT typed with no parameters, or the HVAC tab): the layers
-//! as in the layer manager, ticked ones selected on the drawing, then converted. Everything goes
-//! through DUCTCONVERT, SELECT and LAYER.SET.
+//! The Convert Existing Drawing window (DUCTCONVERT typed with no parameters, or the HVAC tab): one
+//! tab for the layers (ducts, pipes, refrigerant links), one for the blocks (terminals, units,
+//! accessories). What is ticked is selected on the drawing, then converted. Everything goes through
+//! DUCTCONVERT, SELECT and LAYER.SET.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,20 +28,106 @@ struct Row {
     ducts: Option<u64>,
 }
 
+/// What a layer can be converted as: the DUCTCONVERT value and its label.
+const LAYER_KINDS: [(&str, &str); 13] = [
+    ("round", "Round duct"),
+    ("rect", "Rectangular duct"),
+    ("refrigerantPair", "Refrigerant link"),
+    ("refrigerantTriple", "Heat recovery link"),
+    ("refrigerantLiquid", "Liquid line"),
+    ("refrigerantGas", "Gas line"),
+    ("condensate", "Condensate"),
+    ("chilledWater", "Chilled water"),
+    ("hotWater", "Heating water"),
+    ("changeOver", "Change-over water"),
+    ("coldWater", "Cold water"),
+    ("domesticHotWater", "Domestic hot water"),
+    ("wasteWater", "Waste water"),
+];
+
+/// What a block can become.
+const BLOCK_KINDS: [(&str, &str); 17] = [
+    ("ignore", "Ignore"),
+    ("supplyTerminal", "Supply terminal"),
+    ("extractTerminal", "Extract terminal"),
+    ("freshTerminal", "Fresh air grille"),
+    ("exhaustTerminal", "Exhaust grille"),
+    ("cassette", "Cassette"),
+    ("ducted", "Ducted unit"),
+    ("wallUnit", "Wall unit"),
+    ("ceilingUnit", "Ceiling unit"),
+    ("floorUnit", "Floor unit"),
+    ("splitOutdoor", "Split outdoor unit"),
+    ("vrfOutdoor", "VRF outdoor unit"),
+    ("chiller", "Chiller"),
+    ("damper", "Damper"),
+    ("fireDamper", "Fire damper"),
+    ("silencer", "Silencer"),
+    ("flexConnector", "Flexible connector"),
+];
+
+/// How a layer is converted.
+#[derive(Clone, Debug)]
+struct LayerChoice {
+    kind: String,
+    air: String,
+    height: f64,
+    size: String,
+    gas: String,
+}
+
+impl Default for LayerChoice {
+    fn default() -> Self {
+        LayerChoice { kind: "round".into(), air: "auto".into(), height: 300.0, size: String::new(), gas: String::new() }
+    }
+}
+
+/// How a block is converted, kept from one drawing to the next (in the preferences).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct BlockChoice {
+    #[serde(rename = "as")]
+    kind: String,
+    /// Keep it as a model of the drawing.
+    #[serde(default)]
+    save: bool,
+}
+
+/// What each block name was converted as before.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Store {
+    #[serde(default)]
+    blocks: BTreeMap<String, BlockChoice>,
+}
+
+/// The most block names remembered.
+const MAX_REMEMBERED: usize = 2000;
+
+/// One block name drawn in model space.
+#[derive(Clone, Debug)]
+struct BlockRow {
+    name: String,
+    count: u64,
+}
+
 /// The window while open.
 #[derive(Clone, Debug, Default)]
 pub struct ConvertDlgState {
     rows: Vec<Row>,
+    blocks: Vec<BlockRow>,
     /// The ticked layers.
     pub ticked: BTreeSet<String>,
-    /// The air direction chosen for a layer; absent: `auto`.
-    airs: BTreeMap<String, String>,
+    ticked_blocks: BTreeSet<String>,
+    choices: BTreeMap<String, LayerChoice>,
+    block_choices: BTreeMap<String, BlockChoice>,
+    /// Whether the blocks tab is shown.
+    blocks_tab: bool,
+    connect_terminals: bool,
     /// `auto`, `mm`, `cm` or `m`.
     pub unit: String,
     search: String,
     only_ducts: bool,
     by_ducts: bool,
-    /// What DUCTCONVERT would make of the ticked layers.
+    /// What DUCTCONVERT would make of what is ticked.
     pub preview: Option<Value>,
     pub message: Option<String>,
     pub error: bool,
@@ -51,9 +138,33 @@ impl ConvertDlgState {
         (!self.only_ducts || r.ducts != Some(0)) && r.name.to_lowercase().contains(&self.search.to_lowercase())
     }
 
+    fn block_shown(&self, r: &BlockRow) -> bool {
+        r.name.to_lowercase().contains(&self.search.to_lowercase())
+    }
+
+    fn nothing_ticked(&self) -> bool {
+        self.ticked.is_empty() && self.ticked_blocks.is_empty()
+    }
+
     fn params(&self, preview: bool) -> Value {
-        let layers: Vec<Value> = self.ticked.iter().map(|n| json!({ "name": n, "air": self.airs.get(n).map_or("auto", String::as_str) })).collect();
-        json!({ "layers": layers, "unit": self.unit, "preview": preview })
+        let layers: Vec<Value> = self
+            .ticked
+            .iter()
+            .map(|n| {
+                let c = self.choices.get(n).cloned().unwrap_or_default();
+                let mut v = json!({ "name": n, "as": c.kind, "air": c.air, "height": c.height });
+                if !c.size.trim().is_empty() {
+                    v["size"] = json!(c.size.trim());
+                }
+                if !c.gas.trim().is_empty() {
+                    v["gas"] = json!(c.gas.trim());
+                }
+                v
+            })
+            .collect();
+        let blocks: Vec<Value> =
+            self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).map(|c| json!({ "name": n, "as": c.kind, "save": c.save }))).collect();
+        json!({ "layers": layers, "blocks": blocks, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals })
     }
 
     fn fail(&mut self, e: String) {
@@ -61,45 +172,39 @@ impl ConvertDlgState {
     }
 }
 
-/// Read the layers again, with the ducts each holds.
+/// Read the layers and blocks again, with the ducts each layer holds.
 fn read_layers(app: &mut CadApp) {
+    let Some(unit) = app.convert_dlg.as_ref().map(|s| s.unit.clone()) else { return };
+    let counted = app.run("ductconvert", json!({ "unit": unit, "preview": true }));
     let Ok(d) = app.session.doc() else { return };
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut lines: BTreeSet<&str> = BTreeSet::new();
     for e in d.model.iter() {
         *count.entry(e.common.layer.as_str()).or_default() += 1;
-        if matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)) {
-            lines.insert(e.common.layer.as_str());
-        }
     }
-    let mut rows: Vec<Row> = count
+    let found = counted.as_ref().ok().map(|v| v["found"].clone()).unwrap_or_default();
+    let rows: Vec<Row> = count
         .iter()
         .filter_map(|(name, n)| {
             let l = d.layer(name)?;
-            Some(Row { name: (*name).to_string(), color: l.color, on: l.on, frozen: l.frozen, objects: *n, ducts: Some(0) })
+            Some(Row { name: (*name).to_string(), color: l.color, on: l.on, frozen: l.frozen, objects: *n, ducts: found[*name].as_u64() })
         })
         .collect();
-    let with_lines: Vec<String> = lines.iter().map(|n| (*n).to_string()).collect();
-    let Some(unit) = app.convert_dlg.as_ref().map(|s| s.unit.clone()) else { return };
-    let mut error = None;
-    if !with_lines.is_empty() {
-        match app.run("ductconvert", json!({ "layers": with_lines, "unit": unit, "preview": true })) {
-            Ok(v) => {
-                for found in v["layers"].as_array().into_iter().flatten() {
-                    if let Some(r) = rows.iter_mut().find(|r| found["name"].as_str() == Some(r.name.as_str())) {
-                        r.ducts = found["ducts"].as_u64();
-                    }
-                }
+    let Some(st) = app.convert_dlg.as_mut() else { return };
+    st.ticked.retain(|n| rows.iter().any(|r| &r.name == n));
+    st.rows = rows;
+    match counted {
+        Ok(v) => {
+            st.blocks.clear();
+            for b in v["blocks"].as_array().into_iter().flatten() {
+                let Some(name) = b["name"].as_str() else { continue };
+                st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0) });
+                let guess = b["guess"].as_str().unwrap_or("ignore");
+                let kept = app.convert_store.blocks.get(name).cloned();
+                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false }));
             }
-            Err(e) => error = Some(e),
+            st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
         }
-    }
-    if let Some(st) = app.convert_dlg.as_mut() {
-        st.ticked.retain(|n| rows.iter().any(|r| &r.name == n));
-        st.rows = rows;
-        if let Some(e) = error {
-            st.fail(e);
-        }
+        Err(e) => st.fail(e),
     }
 }
 
@@ -119,11 +224,15 @@ pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some("ductconvert".into());
 }
 
-/// Select the objects of the ticked layers on the drawing.
+/// Select the objects of the ticked layers and blocks on the drawing.
 fn highlight(app: &mut CadApp) {
     let Some(st) = app.convert_dlg.as_ref() else { return };
     let Ok(d) = app.session.doc() else { return };
-    let handles: Vec<String> = d.model.iter().filter(|e| st.ticked.contains(&e.common.layer)).map(|e| e.handle.hex()).collect();
+    let ticked = |e: &cadcraft_doc::Entity| {
+        st.ticked.contains(&e.common.layer)
+            || matches!(&e.kind, EntityKind::Insert(i) if st.ticked_blocks.contains(&cadcraft_engine::converted_block_name(&i.block)))
+    };
+    let handles: Vec<String> = d.model.iter().filter(|e| ticked(e)).map(|e| e.handle.hex()).collect();
     let p = if handles.is_empty() { json!({ "clear": true }) } else { json!({ "handles": handles }) };
     if let Err(e) = app.run("select", p)
         && let Some(st) = app.convert_dlg.as_mut()
@@ -134,7 +243,7 @@ fn highlight(app: &mut CadApp) {
 
 /// Count again what the ticked layers would give.
 pub fn refresh(app: &mut CadApp) {
-    let Some(p) = app.convert_dlg.as_ref().map(|st| (!st.ticked.is_empty()).then(|| st.params(true))) else { return };
+    let Some(p) = app.convert_dlg.as_ref().map(|st| (!st.nothing_ticked()).then(|| st.params(true))) else { return };
     let counted = p.map(|p| app.run("ductconvert", p));
     if let Some(st) = app.convert_dlg.as_mut() {
         st.preview = None;
@@ -161,14 +270,27 @@ pub fn convert(app: &mut CadApp) {
         match done {
             Ok(v) => {
                 let n = v["handles"].as_array().map_or(0, Vec::len);
-                (st.message, st.error) = (Some(crate::tf!("{n} ducts created. The original lines are kept; Undo removes the ducts.", n = n)), false);
+                let mut text = crate::tf!("{n} objects created. The originals are kept; Undo removes the new objects.", n = n).to_string();
+                for p in v["problems"].as_array().into_iter().flatten() {
+                    text.push('\n');
+                    text.push_str(p.as_str().unwrap_or(""));
+                }
+                (st.message, st.error) = (Some(text), v["problems"].as_array().is_some_and(|p| !p.is_empty()));
+                // Blocks are converted the same way in the next drawing.
+                for name in &st.ticked_blocks {
+                    if let Some(c) = st.block_choices.get(name)
+                        && (app.convert_store.blocks.len() < MAX_REMEMBERED || app.convert_store.blocks.contains_key(name))
+                    {
+                        app.convert_store.blocks.insert(name.clone(), c.clone());
+                    }
+                }
                 // A second click would draw them again.
                 st.preview = None;
             }
             Err(e) => st.fail(e),
         }
     }
-    // The new ducts are objects of their layers.
+    // The new objects are on layers of their own.
     let kept = app.convert_dlg.as_ref().map(|s| (s.message.clone(), s.error));
     read_layers(app);
     if let (Some(st), Some(kept)) = (app.convert_dlg.as_mut(), kept) {
@@ -186,7 +308,7 @@ fn air_name(air: &str) -> &'static str {
     }
 }
 
-/// The table of layers. Returns whether the ticks or an air direction changed, and a layer to show or hide.
+/// The table of layers. Returns whether the ticks or a choice changed, and a layer to show or hide.
 fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Option<Value>) {
     let (mut changed, mut layer_set) = (false, None);
     let rows: Vec<Row> = {
@@ -197,7 +319,7 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
         rows
     };
     egui::ScrollArea::both().id_salt("convert_layers").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new("convert_layers_grid").striped(true).num_columns(6).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+        egui::Grid::new("convert_layers_grid").striped(true).num_columns(8).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
             if ui.button(crate::tl!("Layer")).clicked() {
                 st.by_ducts = false;
             }
@@ -207,7 +329,9 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
             if ui.button(crate::tl!("Ducts")).clicked() {
                 st.by_ducts = true;
             }
+            ui.strong(crate::tl!("Convert as"));
             ui.strong(crate::tl!("Air"));
+            ui.strong(crate::tl!("Size if unlabelled"));
             ui.end_row();
             for r in &rows {
                 let mut on = st.ticked.contains(&r.name);
@@ -239,23 +363,112 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
                 ui.label(r.objects.to_string());
                 ui.label(r.ducts.map_or_else(|| "?".to_string(), |n| n.to_string()));
                 if on {
-                    let air = st.airs.get(&r.name).cloned().unwrap_or_else(|| "auto".into());
-                    egui::ComboBox::from_id_salt(("convert_air", &r.name)).selected_text(air_name(&air)).show_ui(ui, |ui| {
-                        for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
-                            if ui.selectable_label(air == a, air_name(a)).clicked() {
-                                st.airs.insert(r.name.clone(), a.to_string());
-                                changed = true;
-                            }
-                        }
-                    });
+                    changed |= choose_layer(ui, &r.name, st.choices.entry(r.name.clone()).or_default());
                 } else {
-                    ui.label("—");
+                    for _ in 0..3 {
+                        ui.label("—");
+                    }
                 }
                 ui.end_row();
             }
         });
     });
     (changed, layer_set)
+}
+
+fn kind_label(kinds: &[(&str, &'static str)], kind: &str) -> &'static str {
+    crate::i18n::t(kinds.iter().find(|k| k.0 == kind).map_or("Ignore", |k| k.1))
+}
+
+/// A list of kinds; returns whether the choice changed.
+fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &'static str)], kind: &mut String) -> bool {
+    let mut changed = false;
+    egui::ComboBox::from_id_salt(id).width(150.0).selected_text(kind_label(kinds, kind)).show_ui(ui, |ui| {
+        for (value, label) in kinds {
+            changed |= ui.selectable_value(kind, (*value).to_string(), crate::i18n::t(label)).changed();
+        }
+    });
+    changed
+}
+
+/// The three choices of a ticked layer: what it is, its air, and the size for runs with no label.
+fn choose_layer(ui: &mut egui::Ui, name: &str, c: &mut LayerChoice) -> bool {
+    let mut changed = choose_kind(ui, ("convert_as", name), &LAYER_KINDS, &mut c.kind);
+    let duct = c.kind == "round" || c.kind == "rect";
+    if duct {
+        egui::ComboBox::from_id_salt(("convert_air", name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
+            for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
+                changed |= ui.selectable_value(&mut c.air, a.to_string(), air_name(a)).changed();
+            }
+        });
+    } else {
+        ui.label("—");
+    }
+    ui.horizontal(|ui| {
+        if c.kind == "rect" {
+            let height = ui.label(crate::tl!("Height"));
+            changed |= ui.add(egui::DragValue::new(&mut c.height).range(50.0..=3000.0).suffix(" mm")).labelled_by(height.id).changed();
+        } else if c.kind == "round" {
+            ui.label("—");
+        } else {
+            let refrigerant = c.kind.starts_with("refrigerant");
+            let size = ui.label(if refrigerant { crate::tl!("Tube") } else { "DN" });
+            changed |= ui.add(egui::TextEdit::singleline(&mut c.size).desired_width(46.0)).labelled_by(size.id).changed();
+            if matches!(c.kind.as_str(), "refrigerantPair" | "refrigerantTriple") {
+                let gas = ui.label(crate::tl!("Gas"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut c.gas).desired_width(46.0)).labelled_by(gas.id).changed();
+            }
+        }
+    });
+    changed
+}
+
+/// The table of blocks. Returns whether the ticks or a choice changed.
+fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool {
+    let mut changed = false;
+    let rows: Vec<BlockRow> = st.blocks.iter().filter(|r| st.block_shown(r)).cloned().collect();
+    egui::ScrollArea::both().id_salt("convert_blocks").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
+        if rows.is_empty() {
+            ui.label(crate::tl!("This drawing has no block in model space."));
+            return;
+        }
+        egui::Grid::new("convert_blocks_grid").striped(true).num_columns(4).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+            ui.strong(crate::tl!("Block"));
+            ui.strong(crate::tl!("Count"));
+            ui.strong(crate::tl!("Becomes"));
+            ui.strong(crate::tl!("Library"));
+            ui.end_row();
+            for r in &rows {
+                let mut on = st.ticked_blocks.contains(&r.name);
+                let short: String = r.name.chars().take(70).collect();
+                if ui.checkbox(&mut on, short).on_hover_text(r.name.as_str()).changed() {
+                    changed = true;
+                    if on {
+                        st.ticked_blocks.insert(r.name.clone());
+                    } else {
+                        st.ticked_blocks.remove(&r.name);
+                    }
+                }
+                ui.label(r.count.to_string());
+                let Some(c) = st.block_choices.get_mut(&r.name) else { continue };
+                changed |= choose_kind(ui, ("convert_block", &r.name), &BLOCK_KINDS, &mut c.kind);
+                // Terminals and units have models; accessories do not.
+                if c.kind.ends_with("Terminal")
+                    || matches!(
+                        c.kind.as_str(),
+                        "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller"
+                    )
+                {
+                    changed |= ui.checkbox(&mut c.save, crate::tl!("Save as new model")).changed();
+                } else {
+                    c.save = false;
+                    ui.label("—");
+                }
+                ui.end_row();
+            }
+        });
+    });
+    changed
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
@@ -267,19 +480,46 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut layer_set = None;
     let mut show: Option<(f64, f64)> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
-    egui::Window::new(crate::tl!("Convert to Ducts")).open(open_flag).collapsible(true).default_size(vec2(900.0, 560.0)).show(ctx, |ui| {
-        ui.label(RichText::new(crate::tl!("Round ducts drawn as two parallel lines. The original lines are kept.")).small());
+    egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut st.blocks_tab, false, crate::tl!("Layers: ducts and pipes"));
+            ui.selectable_value(&mut st.blocks_tab, true, crate::tl!("Blocks: units and accessories"));
+        });
+        let help = if st.blocks_tab {
+            crate::tl!(
+                "Terminals, units and duct accessories drawn as blocks. Convert the ducts first or at the same time: an accessory sits on a duct."
+            )
+        } else {
+            crate::tl!(
+                "Ducts drawn as two parallel lines, pipes and refrigerant links as one. Elbows, tees and reducers are drawn where the runs meet."
+            )
+        };
+        ui.label(RichText::new(help).small());
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(crate::tl!("Search"));
             ui.add(egui::TextEdit::singleline(&mut st.search).desired_width(180.0)).labelled_by(label.id);
-            ui.checkbox(&mut st.only_ducts, crate::tl!("Only layers with ducts"));
+            if !st.blocks_tab {
+                ui.checkbox(&mut st.only_ducts, crate::tl!("Only layers with ducts"));
+            }
             if ui.button(crate::tl!("Tick all shown")).clicked() {
-                let names: Vec<String> = st.rows.iter().filter(|r| st.shown(r)).map(|r| r.name.clone()).collect();
-                st.ticked.extend(names);
+                if st.blocks_tab {
+                    // Only what the window knows how to convert.
+                    let names: Vec<String> = st
+                        .blocks
+                        .iter()
+                        .filter(|r| st.block_shown(r) && st.block_choices.get(&r.name).is_some_and(|c| c.kind != "ignore"))
+                        .map(|r| r.name.clone())
+                        .collect();
+                    st.ticked_blocks.extend(names);
+                } else {
+                    let names: Vec<String> = st.rows.iter().filter(|r| st.shown(r)).map(|r| r.name.clone()).collect();
+                    st.ticked.extend(names);
+                }
                 ticks = true;
             }
             if ui.button(crate::tl!("Untick all")).clicked() {
                 st.ticked.clear();
+                st.ticked_blocks.clear();
                 ticks = true;
             }
             let label = ui.label(crate::tl!("Drawn in"));
@@ -296,19 +536,24 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         });
         ui.separator();
         let height = (ui.available_height() - 210.0).max(120.0);
-        let (changed, set) = table(ui, st, height);
-        ticks |= changed;
-        layer_set = set;
+        if st.blocks_tab {
+            ticks |= block_table(ui, st, height);
+        } else {
+            let (changed, set) = table(ui, st, height);
+            ticks |= changed;
+            layer_set = set;
+        }
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(crate::tf!("Layers ticked: {n}", n = st.ticked.len()));
-            if ui.add_enabled(!st.ticked.is_empty(), egui::Button::new(crate::tl!("Zoom to selection"))).clicked() {
+            ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
+            if ui.add_enabled(!st.nothing_ticked(), egui::Button::new(crate::tl!("Zoom to selection"))).clicked() {
                 zoom = true;
             }
-            let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()));
+            let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0));
             if ui.add_enabled(ready, egui::Button::new(crate::tl!("Convert"))).clicked() {
                 convert_clicked = true;
             }
+            ui.checkbox(&mut st.connect_terminals, crate::tl!("Connect the new terminals with flexible ducts"));
         });
         if let Some(m) = &st.message {
             ui.label(if st.error { RichText::new(m).color(warn) } else { RichText::new(m) });
@@ -316,21 +561,25 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         let Some(v) = &st.preview else { return };
         egui::ScrollArea::vertical().id_salt("convert_result").auto_shrink([false, false]).show(ui, |ui| {
             let runs = v["runs"].as_array().map(Vec::as_slice).unwrap_or_default();
-            if runs.is_empty() {
-                ui.label(RichText::new(crate::tl!("No duct found on this layer.")).color(warn));
-            } else {
-                egui::Grid::new("convert_runs").striped(true).num_columns(3).show(ui, |ui| {
-                    for h in ["Diameter", "Runs", "Length (m)"] {
+            if !runs.is_empty() {
+                egui::Grid::new("convert_runs").striped(true).num_columns(4).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                    for h in ["Network", "Size", "Runs", "Length (m)"] {
                         ui.strong(crate::i18n::t(h));
                     }
                     ui.end_row();
                     for r in runs {
-                        ui.label(format!("Ø{}", r["diameter"]));
+                        ui.label(kind_label(&LAYER_KINDS, r["as"].as_str().unwrap_or("")));
+                        ui.label(r["size"].as_str().unwrap_or(""));
                         ui.label(r["count"].to_string());
                         ui.label(format!("{:.2}", r["length"].as_f64().unwrap_or(0.0)));
                         ui.end_row();
                     }
                 });
+            } else if !st.ticked.is_empty() {
+                ui.label(RichText::new(crate::tl!("No run found on the ticked layers.")).color(warn));
+            }
+            if v["objects"].as_u64() > Some(0) {
+                ui.label(crate::tf!("Blocks to convert: {n}", n = v["objects"]));
             }
             let unit = v["unit"].as_str().unwrap_or("");
             ui.label(crate::tf!(
@@ -341,7 +590,16 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ));
             for w in v["warnings"].as_array().into_iter().flatten().take(MAX_WARNINGS) {
                 ui.horizontal(|ui| {
-                    let text = crate::tf!("Label Ø{label} beside a duct measured Ø{measured}", label = w["text"], measured = w["measured"]);
+                    let measured = w["measured"].as_str().unwrap_or("");
+                    let text = if w["what"] == "height" {
+                        crate::tf!("No size label: {size} supposed", size = measured)
+                    } else {
+                        crate::tf!(
+                            "Label Ø{label} beside a duct measured Ø{measured}",
+                            label = w["text"].as_str().unwrap_or("").trim_start_matches('Ø'),
+                            measured = measured.trim_start_matches('Ø')
+                        )
+                    };
                     ui.label(RichText::new(text).color(warn));
                     if ui.small_button(crate::tl!("Show")).clicked() {
                         show = w["at"][0].as_f64().zip(w["at"][1].as_f64());
@@ -354,6 +612,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if !*open_flag {
         if let Some(st) = app.convert_dlg.as_mut() {
             st.ticked.clear();
+            st.ticked_blocks.clear();
         }
         highlight(app);
         return;

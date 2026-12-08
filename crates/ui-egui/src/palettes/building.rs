@@ -526,7 +526,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         separator(ui);
         header(ui, "Existing drawing");
-        if row_tip(ui, crate::i18n::t("Convert to Ducts"), crate::i18n::t("Turns a layer of round ducts drawn as two parallel lines into ducts, with their diameters and lengths."), Some("Convert to Ducts"), false, thumbs::paint_quantities) {
+        if row_tip(ui, crate::i18n::t("Convert Existing Drawing"), crate::i18n::t("Turns the ducts, pipes, units and accessories of a drawing made elsewhere into HVAC objects, with their sizes and lengths."), Some("Convert Existing Drawing"), false, thumbs::paint_quantities) {
             start = Some("ductconvert");
         }
         ui.add_space(6.0);

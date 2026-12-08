@@ -203,7 +203,7 @@ fn run_colour_convention(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "convention": s.doc()?.colour_convention().name(), "layers": 0, "pipes": 0 }))
 }
 
-fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pipeadd";
     let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
     if pts.len() > MAX_PIPE_POINTS {

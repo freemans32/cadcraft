@@ -246,7 +246,7 @@ fn models_json(d: &Drawing, kind: Option<EquipmentKind>) -> Vec<Value> {
 }
 
 /// Keeps the values of an equipment as a model of the drawing, under a name: the next equipment can be given them by that name.
-fn run_model_save(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_model_save(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "equipmentmodelsave";
     let h = super::curves::handle_param(p, "handle").ok_or_else(|| bad(CMD, "`handle` (an equipment) is required"))?;
     let name = str_param(p, "name").map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| bad(CMD, "`name` is required"))?;
@@ -270,7 +270,7 @@ fn place(s: &mut Session, e: &EquipmentParams, at: Vec2, rotation: f64) -> Resul
     Ok(h)
 }
 
-fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "equipmentadd";
     if p.get("list").and_then(Value::as_bool).unwrap_or(false) {
         return Ok(json!({ "models": models_json(s.doc()?, kind_param(CMD, p)?) }));
@@ -321,7 +321,7 @@ fn spread(
     Ok((handles, first.model))
 }
 
-fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "equipmentedit";
     let hs = super::arch::handles_param(CMD, p)?;
     if hs.is_empty() || hs.len() > MAX_EDITED {

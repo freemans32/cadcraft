@@ -1,13 +1,14 @@
-//! DUCTCONVERT: turns a layer of a drawing made elsewhere, where a round duct is two parallel
-//! lines, into CADCraft ducts. The original lines stay.
+//! DUCTCONVERT: turns a drawing made elsewhere into CADCraft HVAC objects, layer by layer for the
+//! runs (round and rectangular ducts drawn as two lines, pipes and refrigerant links drawn as one)
+//! and block by block for terminals, units and duct accessories. Elbows, tees and reducers are
+//! drawn by CADCraft where the runs meet. The original objects stay.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use cadcraft_doc::{AirDirection, EntityKind, HvacUnits};
+use cadcraft_doc::{EntityKind, HvacUnits};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::duct::{DuctLastUsed, add_run, duct_params};
 use super::{CommandSpec, bad, bool_or, str_param};
 use crate::{Result, Session};
 
@@ -16,14 +17,38 @@ const DIAMETERS: [f64; 18] =
     [80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 355.0, 400.0, 450.0, 500.0, 560.0, 630.0, 710.0, 800.0, 900.0, 1000.0, 1250.0];
 /// Pairing compares every line with every other: a layer beyond this is refused.
 const MAX_LINES: usize = 8000;
+/// The most blocks converted in one call, and the most refusals reported.
+const MAX_BLOCKS: usize = 2000;
+const MAX_PROBLEMS: usize = 20;
 /// The drawing units offered: name, millimetres per unit, `INSUNITS`.
 const UNITS: [(&str, f64, i64); 3] = [("mm", 1.0, 4), ("cm", 10.0, 5), ("m", 1000.0, 6)];
+/// What a layer of single lines can be (a PIPEADD service).
+const PIPES: [&str; 11] = [
+    "refrigerantPair",
+    "refrigerantTriple",
+    "refrigerantLiquid",
+    "refrigerantGas",
+    "condensate",
+    "chilledWater",
+    "hotWater",
+    "changeOver",
+    "coldWater",
+    "domesticHotWater",
+    "wasteWater",
+];
+/// What a block can become, after `ignore`.
+const TERMINALS: [(&str, &str); 4] =
+    [("supplyTerminal", "supply"), ("extractTerminal", "extract"), ("freshTerminal", "fresh"), ("exhaustTerminal", "exhaust")];
+const EQUIPMENT: [&str; 8] = ["cassette", "ducted", "wallUnit", "ceilingUnit", "floorUnit", "splitOutdoor", "vrfOutdoor", "chiller"];
+const ACCESSORIES: [&str; 4] = ["damper", "fireDamper", "silencer", "flexConnector"];
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec::new("ductconvert", "Convert to Ducts", run).menu(&["Draw", "HVAC", "Convert to Ducts"]).params(
-        "{layer | layers: [name | {name, air?}] (whose pairs of parallel lines are round ducts; each layer is read on its own), air?: auto|supply|extract|fresh|exhaust, \
-         unit?: auto|mm|cm|m (what the lines are drawn in), preview? (true: count only)} → {unit, runs: [{diameter (mm), count, length (m)}], \
-         layers: [{name, ducts (null: too many lines to read)}], unrecognized, skipped, warnings: [{at, text, measured}], handles}",
+    vec![CommandSpec::new("ductconvert", "Convert Existing Drawing", run).menu(&["Draw", "HVAC", "Convert Existing Drawing"]).params(
+        "{layers?: [name | {name, as?: round|rect|<a pipe service>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
+         size? (a pipe with no label: DN, or a refrigerant tube \"3/8\"), gas?}] (or layer: one name), blocks?: [{name (without the export's numbers), \
+         as: supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
+         save? (true: keep it as a model of the drawing)}], connectTerminals? (flexible ducts to the new terminals), unit?: auto|mm|cm|m, preview?} → \
+         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
     )]
 }
 
@@ -39,55 +64,203 @@ struct Run {
     axis: Seg,
 }
 
-/// What a layer holds: its straight lines and the number of other objects on it.
+/// A layer asked for, and what it holds.
 struct Layer {
     name: String,
-    air: Option<AirDirection>,
+    kind: String,
+    ask: Value,
+}
+
+/// The straight lines of a layer in model space.
+#[derive(Default)]
+struct Drawn {
     lines: Vec<Seg>,
     skipped: usize,
 }
 
-/// Fills the layers from model space, and returns the diameter labels of the whole drawing (they
-/// are usually on a layer of their own).
-fn read(s: &Session, layers: &mut [Layer]) -> Result<Vec<(Vec2, f64)>> {
-    let index: HashMap<String, usize> = layers.iter().enumerate().map(|(i, l)| (l.name.to_lowercase(), i)).collect();
-    let mut labels = Vec::new();
-    for e in s.doc()?.model.iter() {
+/// A reference to a block: where its drawing is, and how big.
+struct Block {
+    name: String,
+    centre: Vec2,
+    /// Along and across the reference's own axis, drawing units.
+    size: (f64, f64),
+    rotation: f64,
+}
+
+struct Plan {
+    layers: HashMap<String, Drawn>,
+    blocks: Vec<Block>,
+    labels: Vec<(Vec2, String)>,
+}
+
+/// A block's name without the numbers an export gives each copy (`Grille-5936155-CVC` → `Grille`).
+fn base_name(name: &str) -> String {
+    let numbered = |part: &str| {
+        let digits = part.strip_prefix('V').unwrap_or(part);
+        digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && (part.starts_with('V') || digits.len() >= 5)
+    };
+    let parts: Vec<&str> = name.split('-').collect();
+    let keep = parts.iter().skip(1).position(|p| numbered(p)).map_or(parts.len(), |i| i + 1);
+    parts.get(..keep).map_or_else(|| name.to_string(), |p| p.join("-"))
+}
+
+/// What a block's name says it is.
+fn guess(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer"]) {
+        "ignore"
+    } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser", "grille"]) {
+        if has(&["reprise", "extrait", "extraction", "extract", "return"]) {
+            "extractTerminal"
+        } else if has(&["air neuf", "fresh"]) {
+            "freshTerminal"
+        } else if has(&["rejet", "exhaust"]) {
+            "exhaustTerminal"
+        } else {
+            "supplyTerminal"
+        }
+    } else if has(&["coupe-feu", "coupe feu", "ccf", "fire damper"]) {
+        "fireDamper"
+    } else if has(&["silencieux", "piege a son", "piège à son", "silencer"]) {
+        "silencer"
+    } else if has(&["manchette"]) {
+        "flexConnector"
+    } else if has(&["registre", "damper"]) || n.starts_with("mr ") || n.starts_with("mr-") {
+        "damper"
+    } else if has(&["cassette", "fxfq", "fxzq", "ffq"]) {
+        "cassette"
+    } else if has(&["gainable", "ducted", "fxsq", "fxmq", "fxdq"]) {
+        "ducted"
+    } else if has(&["mural", "wall unit", "fxaq"]) {
+        "wallUnit"
+    } else if has(&["groupe", "drv", "vrv", "vrf", "rxysq", "rxyq"]) {
+        "vrfOutdoor"
+    } else {
+        "ignore"
+    }
+}
+
+fn read(s: &Session) -> Result<Plan> {
+    let d = s.doc()?;
+    let mut plan = Plan { layers: HashMap::new(), blocks: Vec::new(), labels: Vec::new() };
+    for e in d.model.iter() {
         match &e.kind {
-            EntityKind::Text(t) => labels.extend(diameter_in(&t.value).map(|d| (t.insert.xy(), d))),
-            EntityKind::MText(t) => labels.extend(diameter_in(&t.contents).map(|d| (t.insert.xy(), d))),
+            EntityKind::Text(t) => plan.labels.push((t.insert.xy(), t.value.clone())),
+            EntityKind::MText(t) => plan.labels.push((t.insert.xy(), t.contents.clone())),
             _ => {}
         }
-        let Some(r) = index.get(&e.common.layer.to_lowercase()).and_then(|i| layers.get_mut(*i)) else { continue };
+        let drawn = plan.layers.entry(e.common.layer.to_lowercase()).or_default();
         match &e.kind {
-            EntityKind::Line(l) => r.lines.push(Seg { a: l.a.xy(), b: l.b.xy() }),
+            EntityKind::Line(l) => drawn.lines.push(Seg { a: l.a.xy(), b: l.b.xy() }),
             EntityKind::LwPolyline(p) => {
                 let close = p.vertices.first().filter(|_| p.closed);
                 for (u, v) in p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)) {
                     if u.bulge == 0.0 {
-                        r.lines.push(Seg { a: u.p, b: v.p });
+                        drawn.lines.push(Seg { a: u.p, b: v.p });
                     } else {
-                        r.skipped += 1;
+                        drawn.skipped += 1;
                     }
                 }
             }
             EntityKind::Text(_) | EntityKind::MText(_) => {}
-            _ => r.skipped += 1,
+            EntityKind::Insert(i) => {
+                drawn.skipped += 1;
+                let b = cadcraft_doc::entity_bounds(d, e, 0);
+                let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
+                if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+                    continue;
+                }
+                // The box is square to the drawing: it gives the sides of a block turned by quarters only.
+                let quarters = i.rotation / std::f64::consts::FRAC_PI_2;
+                let square = (quarters - quarters.round()).abs() < 0.02;
+                let across = square && (quarters.round() as i64).rem_euclid(2) == 1;
+                plan.blocks.push(Block {
+                    name: base_name(&i.block),
+                    centre: (b.min + b.max) * 0.5,
+                    size: if across { (h, w) } else { (w, h) },
+                    rotation: if square { i.rotation.to_degrees() } else { 0.0 },
+                });
+            }
+            _ => drawn.skipped += 1,
         }
     }
-    for l in layers {
+    for l in plan.layers.values_mut() {
         l.lines.retain(|l| l.a.is_finite() && l.b.is_finite() && l.a.dist(l.b) > 0.0);
     }
-    Ok(labels)
+    Ok(plan)
+}
+
+/// The number that starts `t`.
+fn leading_number(t: &str) -> Option<f64> {
+    let digits: String = t.trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    digits.replace(',', ".").parse().ok()
 }
 
 /// The diameter a label gives (`Ø315`, `DN 250`, `%%c160`).
 fn diameter_in(text: &str) -> Option<f64> {
-    ["Ø", "ø", "⌀", "%%c", "%%C", "DN"].iter().find_map(|mark| {
-        let rest = text.split_once(mark)?.1.trim_start();
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        digits.parse().ok().filter(|d| (50.0..=2000.0).contains(d))
+    ["Ø", "ø", "⌀", "%%c", "%%C", "DN"].iter().find_map(|mark| leading_number(text.split_once(mark)?.1).filter(|d| (6.0..=2000.0).contains(d)))
+}
+
+/// The sides a label gives a rectangular duct (`600x300`).
+fn sides_in(text: &str) -> Option<(f64, f64)> {
+    text.match_indices(['x', 'X', '×']).find_map(|(i, mark)| {
+        let before = text.get(..i)?.trim_end();
+        let start =
+            before.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |j| j + before.get(j..).and_then(|t| t.chars().next()).map_or(1, char::len_utf8));
+        let w = leading_number(before.get(start..)?)?;
+        let h = leading_number(text.get(i + mark.len()..)?)?;
+        ((50.0..=3000.0).contains(&w) && (50.0..=3000.0).contains(&h)).then_some((w, h))
     })
+}
+
+/// The altitude of the underside a label gives, metres (`Ai:2.78`).
+fn altitude_in(text: &str) -> Option<f64> {
+    leading_number(text.split_once("Ai:")?.1).filter(|a| (0.0..=100.0).contains(a))
+}
+
+/// The air flow a label gives, m³/h.
+fn flow_in(text: &str) -> Option<f64> {
+    let before = ["m³/h", "m3/h", "m^3/h"].iter().find_map(|u| text.split_once(u))?.0;
+    // The last number before the unit (`A.S-ø250-Ai:2.78-630 m³/h` → 630); the unit may be on the next line.
+    let before = before.trim_end().trim_end_matches("\\P").trim_end();
+    let start =
+        before.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |j| j + before.get(j..).and_then(|t| t.chars().next()).map_or(1, char::len_utf8));
+    leading_number(before.get(start..)?).filter(|q| *q > 0.0 && *q < 1.0e6)
+}
+
+/// The refrigerant tubes a label gives, in inches (`3/8" - 5/8"`): the liquid, then the gas.
+fn tubes_in(text: &str) -> Vec<String> {
+    let words: Vec<&str> = text.split(|c: char| !(c.is_ascii_digit() || c == '/')).filter(|w| !w.is_empty()).collect();
+    let mut out = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        if matches!(*w, "1/4" | "3/8" | "1/2" | "5/8" | "3/4" | "7/8" | "1/8") {
+            let whole = i.checked_sub(1).and_then(|j| words.get(j)).filter(|p| matches!(**p, "1" | "2" | "3"));
+            out.push(whole.map_or_else(|| (*w).to_string(), |n| format!("{n} {w}")));
+        }
+    }
+    out
+}
+
+/// The nearest label within 1.5 m of `run` from which `read` gets something.
+fn near<T>(labels: &[(Vec2, String)], axis: Seg, mm: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+    labels
+        .iter()
+        .filter_map(|(p, text)| {
+            let d = distance(axis, *p);
+            if d > 1500.0 / mm {
+                return None;
+            }
+            Some((d, read(text)?))
+        })
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|x| x.1)
+}
+
+fn distance(axis: Seg, p: Vec2) -> f64 {
+    let r = axis.b - axis.a;
+    let t = (dot(p - axis.a, r) / dot(r, r).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+    p.dist(axis.a + r * t)
 }
 
 fn dir(s: Seg) -> Vec2 {
@@ -134,9 +307,10 @@ fn merge(mut lines: Vec<Seg>, gap: f64) -> Vec<Seg> {
     out
 }
 
-/// Two parallel lines a standard diameter apart are a duct: its runs (their axes) and the number of
-/// lines left alone. `mm` is millimetres per drawing unit.
-fn pair(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
+/// Two parallel lines a duct's width apart are a duct: its runs (their axes) and the number of
+/// lines left alone. A round duct is a standard diameter wide, a rectangular one 100 to 2500 mm.
+/// `mm` is millimetres per drawing unit.
+fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, usize) {
     // (share of the shorter line covered, covered length, the two lines, the run)
     let mut found = Vec::new();
     for (i, l) in lines.iter().enumerate() {
@@ -147,7 +321,12 @@ fn pair(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
             }
             let apart = cross(u, m.a - l.a);
             let measured = apart.abs() * mm;
-            let Some(d) = DIAMETERS.into_iter().find(|d| (d - measured).abs() <= (d * 0.02).max(2.0)) else { continue };
+            let width = if round {
+                DIAMETERS.into_iter().find(|d| (d - measured).abs() <= (d * 0.02).max(2.0))
+            } else {
+                (99.0..=2501.0).contains(&measured).then(|| (measured / 5.0).round() * 5.0)
+            };
+            let Some(d) = width else { continue };
             let (t, v) = (dot(m.a - l.a, u), dot(m.b - l.a, u));
             let (t0, t1) = (t.min(v).max(0.0), t.max(v).min(len));
             // Shorter than it is wide: the folds of a flexible duct or a fitting, not a run.
@@ -159,7 +338,11 @@ fn pair(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
             found.push((share, t1 - t0, i, j, Run { d, axis: Seg { a: l.a + u * t0 + half, b: l.a + u * t1 + half } }));
         }
     }
-    found.sort_by(|x, y| y.0.total_cmp(&x.0).then(y.1.total_cmp(&x.1)));
+    // A rectangular duct has any width: of two partners, the nearer is the other edge.
+    found.sort_by(|x, y| {
+        let nearer = if round { std::cmp::Ordering::Equal } else { x.4.d.total_cmp(&y.4.d) };
+        y.0.total_cmp(&x.0).then(nearer).then(y.1.total_cmp(&x.1))
+    });
     let mut used = HashSet::new();
     let mut runs = Vec::new();
     for (_, _, i, j, run) in found {
@@ -169,6 +352,25 @@ fn pair(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
         }
     }
     (runs, lines.len().saturating_sub(used.len()))
+}
+
+/// A pipe is drawn as one line: pieces under 100 mm are symbols; where both tubes of a link are
+/// drawn, side by side within 150 mm, the longer stands for the link.
+fn single_lines(lines: &[Seg], mm: f64, link: bool) -> Vec<Run> {
+    let mut lines: Vec<Seg> = merge(lines.to_vec(), 50.0 / mm).into_iter().filter(|l| l.a.dist(l.b) >= 100.0 / mm).collect();
+    lines.sort_by(|x, y| y.a.dist(y.b).total_cmp(&x.a.dist(x.b)));
+    let mut runs: Vec<Run> = Vec::new();
+    for l in lines {
+        let twin = link
+            && runs.iter().any(|k| {
+                let u = dir(k.axis);
+                cross(u, dir(l)).abs() < 0.02 && cross(u, l.a - k.axis.a).abs() <= 150.0 / mm && distance(k.axis, (l.a + l.b) * 0.5) <= 160.0 / mm
+            });
+        if !twin {
+            runs.push(Run { d: 50.0, axis: l });
+        }
+    }
+    runs
 }
 
 /// Where the straight lines of two axes cross, and how far along `p` that is (0 at `a`, 1 at `b`).
@@ -229,121 +431,329 @@ fn connect(runs: &mut Vec<Run>, mm: f64) {
     }
 }
 
-/// The labels that disagree with the diameter measured beside them (within 1.5 m).
-fn disagreements(runs: &[Run], labels: &[(Vec2, f64)], mm: f64) -> Vec<Value> {
-    let distance = |run: &Run, p: Vec2| {
-        let r = run.axis.b - run.axis.a;
-        let t = (dot(p - run.axis.a, r) / dot(r, r).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
-        p.dist(run.axis.a + r * t)
-    };
+/// Two runs in line, of other widths, with the gap of a transition between them, meet at its
+/// middle: CADCraft draws the reducer there.
+fn close_transitions(runs: &mut [Run], mm: f64) {
+    let mut rest = runs;
+    while let Some((g, tail)) = rest.split_first_mut() {
+        for h in tail.iter_mut() {
+            let u = dir(g.axis);
+            if g.d == h.d || cross(u, dir(h.axis)).abs() > 0.01 || cross(u, h.axis.a - g.axis.a).abs() > 20.0 / mm {
+                continue;
+            }
+            let reach = 2.0 * g.d.max(h.d) / mm;
+            let p = near_end(&mut g.axis, (h.axis.a + h.axis.b) * 0.5);
+            let q = near_end(&mut h.axis, *p);
+            if p.dist(*q) <= reach {
+                let middle = (*p + *q) * 0.5;
+                (*p, *q) = (middle, middle);
+            }
+        }
+        rest = tail;
+    }
+}
+
+fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
+    if PIPES.contains(&kind) {
+        let mut runs = single_lines(lines, mm, kind.starts_with("refrigerantPair") || kind.starts_with("refrigerantTriple"));
+        connect(&mut runs, mm);
+        return (runs, 0);
+    }
+    let (mut runs, alone) = pair(&merge(lines.to_vec(), 300.0 / mm), mm, kind == "round");
+    connect(&mut runs, mm);
+    close_transitions(&mut runs, mm);
+    (runs, alone)
+}
+
+/// A run to create: what it is, its size as the totals show it, and the PIPEADD or DUCTADD call.
+struct Make {
+    kind: String,
+    size: String,
+    length: f64,
+    call: Value,
+}
+
+/// The labels that disagree with the diameter of the round run nearest to them (within 1.5 m).
+fn disagreements(runs: &[Run], labels: &[(Vec2, String)], mm: f64) -> Vec<Value> {
     labels
         .iter()
-        .filter_map(|(p, d)| {
-            let run = runs.iter().min_by(|x, y| distance(x, *p).total_cmp(&distance(y, *p)))?;
-            (distance(run, *p) <= 1500.0 / mm && run.d != *d)
-                .then(|| json!({ "at": [p.x, p.y], "text": d.round() as i64, "measured": run.d.round() as i64 }))
+        .filter_map(|(p, text)| {
+            let d = diameter_in(text).filter(|_| sides_in(text).is_none())?;
+            let run = runs.iter().min_by(|x, y| distance(x.axis, *p).total_cmp(&distance(y.axis, *p)))?;
+            (distance(run.axis, *p) <= 1500.0 / mm && run.d != d)
+                .then(|| json!({ "what": "diameter", "at": [p.x, p.y], "text": format!("Ø{d}"), "measured": format!("Ø{}", run.d) }))
         })
         .collect()
 }
 
-fn detect(lines: &[Seg], mm: f64) -> (Vec<Run>, usize) {
-    let (mut runs, alone) = pair(&merge(lines.to_vec(), 300.0 / mm), mm);
-    connect(&mut runs, mm);
-    (runs, alone)
+/// The run of `layer` with the size its width and labels give.
+fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &mut Vec<Value>) -> Make {
+    let points = json!([[run.axis.a.x, run.axis.a.y], [run.axis.b.x, run.axis.b.y]]);
+    let length = run.axis.a.dist(run.axis.b) * mm / 1000.0;
+    let at = [run.axis.a.x, run.axis.a.y];
+    let warn = |w: &mut Vec<Value>, what: &str, text: String, measured: String| {
+        w.push(json!({ "what": what, "at": at, "text": text, "measured": measured, "layer": layer.name }));
+    };
+    let air = str_param(&layer.ask, "air").unwrap_or("auto");
+    let (size, mut call) = if PIPES.contains(&layer.kind.as_str()) {
+        let mut call = json!({ "points": points, "service": layer.kind });
+        let size = if layer.kind.starts_with("refrigerant") {
+            let mut tubes = near(labels, run.axis, mm, |t| Some(tubes_in(t)).filter(|v| !v.is_empty())).unwrap_or_default();
+            if tubes.is_empty() {
+                tubes.extend(str_param(&layer.ask, "size").map(str::to_string));
+                tubes.extend(str_param(&layer.ask, "gas").map(str::to_string));
+            }
+            if let Some(liquid) = tubes.first() {
+                call["dn"] = json!(liquid);
+            }
+            if let Some(gas) = tubes.get(1).filter(|_| matches!(layer.kind.as_str(), "refrigerantPair" | "refrigerantTriple")) {
+                call["gas"] = json!(gas);
+            }
+            if tubes.is_empty() { "?".to_string() } else { tubes.join(" - ") }
+        } else {
+            let dn = near(labels, run.axis, mm, diameter_in).or_else(|| str_param(&layer.ask, "size").and_then(leading_number));
+            if let Some(dn) = dn {
+                call["dn"] = json!(dn);
+            }
+            dn.map_or_else(|| "?".to_string(), |d| format!("DN{d}"))
+        };
+        (size, call)
+    } else if layer.kind == "rect" {
+        let width = run.d;
+        let labelled = near(labels, run.axis, mm, |t| {
+            let (a, b) = sides_in(t)?;
+            if (a - width).abs() <= width * 0.03 {
+                Some(b)
+            } else if (b - width).abs() <= width * 0.03 {
+                Some(a)
+            } else {
+                None
+            }
+        });
+        let height = labelled.unwrap_or_else(|| layer.ask["height"].as_f64().filter(|h| (50.0..=3000.0).contains(h)).unwrap_or(300.0));
+        if labelled.is_none() {
+            warn(warnings, "height", String::new(), format!("{width}x{height}"));
+        }
+        (format!("{width}x{height}"), json!({ "points": points, "width": width, "height": height, "air": air }))
+    } else {
+        (format!("Ø{}", run.d), json!({ "points": points, "diameter": run.d, "air": air }))
+    };
+    if let Some(a) = near(labels, run.axis, mm, altitude_in) {
+        call["altitude"] = json!(a);
+    }
+    Make { kind: layer.kind.clone(), size, length, call }
 }
 
-/// The layers asked for, each with its air direction.
+/// The layers asked for.
 fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
     const CMD: &str = "ductconvert";
-    let air = super::duct::duct_air_param(CMD, p)?.unwrap_or(None);
-    let layer = |name: &str, air| Layer { name: name.to_string(), air, lines: Vec::new(), skipped: 0 };
+    let one = str_param(p, "layer").map(|n| vec![json!({ "name": n, "air": p.get("air") })]);
+    let list = p.get("layers").and_then(Value::as_array).cloned().or(one).unwrap_or_default();
     let mut out = Vec::new();
-    if let Some(list) = p.get("layers").and_then(Value::as_array) {
-        for item in list {
-            let name = item.as_str().or_else(|| str_param(item, "name")).ok_or_else(|| bad(CMD, "each of `layers` is a name or {name, air?}"))?;
-            out.push(layer(name, super::duct::duct_air_param(CMD, item)?.unwrap_or(air)));
-        }
-    } else if let Some(name) = str_param(p, "layer") {
-        out.push(layer(name, air));
-    }
     // A layer named twice would be drawn twice.
     let mut seen = HashSet::new();
-    out.retain(|l| !l.name.is_empty() && seen.insert(l.name.to_lowercase()));
-    if out.is_empty() {
-        return Err(bad(CMD, "`layer` or `layers` is required"));
+    for item in list {
+        let name = item.as_str().or_else(|| str_param(&item, "name")).ok_or_else(|| bad(CMD, "each of `layers` is a name or {name, as?, air?}"))?;
+        let kind = str_param(&item, "as").unwrap_or("round");
+        if kind != "round" && kind != "rect" && !PIPES.contains(&kind) {
+            return Err(bad(CMD, format!("`as` is round, rect or one of {}", PIPES.join(", "))));
+        }
+        if !name.is_empty() && seen.insert(name.to_lowercase()) {
+            out.push(Layer { name: name.to_string(), kind: kind.to_string(), ask: item.clone() });
+        }
     }
     Ok(out)
 }
 
-/// The runs of each layer in unit `mm` (`None`: too many lines), and the lines left alone.
-fn detect_all(layers: &[Layer], mm: f64) -> (Vec<Option<Vec<Run>>>, usize) {
-    let mut alone = 0;
-    let runs = layers
-        .iter()
-        .map(|l| {
-            (l.lines.len() <= MAX_LINES).then(|| {
-                let (runs, left) = detect(&l.lines, mm);
-                alone += left;
-                runs
-            })
-        })
-        .collect();
-    (runs, alone)
+/// The blocks asked for, by name: what each becomes and whether it is kept as a model.
+fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool)>> {
+    const CMD: &str = "ductconvert";
+    let mut out = HashMap::new();
+    for item in p.get("blocks").and_then(Value::as_array).into_iter().flatten() {
+        let name = str_param(item, "name").ok_or_else(|| bad(CMD, "each of `blocks` is {name, as, save?}"))?;
+        let kind = str_param(item, "as").unwrap_or("ignore");
+        if kind == "ignore" {
+            continue;
+        }
+        if !TERMINALS.iter().any(|t| t.0 == kind) && !EQUIPMENT.contains(&kind) && !ACCESSORIES.contains(&kind) {
+            return Err(bad(CMD, format!("a block cannot become `{kind}`")));
+        }
+        out.insert(name.to_string(), (kind.to_string(), bool_or(item, "save", false)));
+    }
+    Ok(out)
+}
+
+/// A model name has 64 characters at most: of a longer block name, the start and the end, which
+/// tells the sizes apart.
+fn model_name(block: &str) -> String {
+    let all: Vec<char> = block.chars().filter(|c| !c.is_control()).collect();
+    if all.len() <= 64 {
+        return all.into_iter().collect();
+    }
+    all.iter().take(38).chain(['…'].iter()).chain(all.iter().skip(all.len() - 25)).collect()
+}
+
+/// What placing the blocks shares: the unit, the labels, the models already kept and the terminals made.
+struct Placing<'a> {
+    mm: f64,
+    labels: &'a [(Vec2, String)],
+    saved: HashSet<String>,
+    terminals: Vec<Value>,
+}
+
+/// Creates the object a block stands for.
+fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) -> Result<Value> {
+    let mm = ctx.mm;
+    let at = json!([b.centre.x, b.centre.y]);
+    let (length, width) = ((b.size.0 * mm).round(), (b.size.1 * mm).round());
+    if let Some((_, air)) = TERMINALS.iter().find(|t| t.0 == kind) {
+        let mut call = json!({ "at": at, "air": air, "rotation": b.rotation });
+        if save {
+            if ctx.saved.insert(b.name.clone()) {
+                let shape = if (length - width).abs() < 0.1 * length { "squareCeiling" } else { "rectangular" };
+                let mut model = json!({ "name": model_name(&b.name), "type": shape, "width": length, "depth": width });
+                if let Some(neck) = b.name.to_lowercase().split_once("collet").and_then(|x| leading_number(x.1)) {
+                    model["neck"] = json!(neck);
+                }
+                super::hvac::run_modeledit(s, &model)?;
+            }
+            call["model"] = json!(model_name(&b.name));
+        }
+        let flow = near(ctx.labels, Seg { a: b.centre, b: b.centre }, mm, flow_in);
+        if let Some(q) = flow {
+            call["flow"] = json!(q);
+        }
+        let made = super::hvac::run_airterminaladd(s, &call)?;
+        let handles = made["handles"].as_array().cloned().unwrap_or_default();
+        ctx.terminals.extend(handles.iter().cloned());
+        Ok(Value::Array(handles))
+    } else if EQUIPMENT.contains(&kind) {
+        let call = json!({ "at": at, "kind": kind, "length": length, "width": width, "rotation": b.rotation, "reference": b.name.chars().take(60).collect::<String>() });
+        let made = super::equipment::run_add(s, &call)?;
+        // The power of the library\'s default model says nothing about this unit: left blank.
+        super::equipment::run_edit(s, &json!({ "handle": made["handle"], "capacityKw": null, "heatingKw": null }))?;
+        if save && ctx.saved.insert(b.name.clone()) {
+            super::equipment::run_model_save(s, &json!({ "handle": made["handle"], "name": model_name(&b.name) }))?;
+        }
+        Ok(json!([made["handle"]]))
+    } else {
+        let made = super::duct_acc::run_add(s, &json!({ "at": at, "type": kind }))?;
+        Ok(json!([made["handle"]]))
+    }
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconvert";
-    let mut layers = asked_layers(p)?;
+    let layers = asked_layers(p)?;
+    let blocks = asked_blocks(p)?;
     let asked = str_param(p, "unit").unwrap_or("auto");
     let preview = bool_or(p, "preview", false);
-    let labels = read(s, &mut layers)?;
-    if let Some(l) = layers.iter().find(|l| !preview && l.lines.len() > MAX_LINES) {
+    if !preview && layers.is_empty() && blocks.is_empty() {
+        return Err(bad(CMD, "`layers` or `blocks` is required"));
+    }
+    let plan = read(s)?;
+    let drawn = |name: &str| plan.layers.get(&name.to_lowercase());
+    if let Some(l) = layers.iter().find(|l| drawn(&l.name).is_some_and(|d| d.lines.len() > MAX_LINES)) {
         return Err(bad(CMD, format!("layer `{}` has more than {MAX_LINES} lines", l.name)));
     }
-    // Auto: the drawing's own unit, unless another finds more ducts (exports often declare a wrong one).
+    // Auto: the drawing's own unit, unless another finds more round ducts on its layers (exports often declare a wrong one).
     let declared = HvacUnits::of(s.doc()?).mm_per_unit;
     let mut choices: Vec<_> = UNITS.into_iter().filter(|u| asked == "auto" || u.0 == asked).collect();
     choices.sort_by_key(|u| u.1 != declared);
-    let found = |runs: &[Option<Vec<Run>>]| runs.iter().flatten().map(Vec::len).sum::<usize>();
-    let mut best: Option<((&str, f64, i64), Vec<Option<Vec<Run>>>, usize)> = None;
+    let mut best: Option<((&str, f64, i64), BTreeMap<String, usize>)> = None;
     for unit in choices {
-        let (runs, alone) = detect_all(&layers, unit.1);
-        if best.as_ref().is_none_or(|b| found(&runs) > found(&b.1)) {
-            best = Some((unit, runs, alone));
+        let found: BTreeMap<String, usize> = plan
+            .layers
+            .iter()
+            .filter(|(_, d)| d.lines.len() <= MAX_LINES)
+            .map(|(name, d)| (name.clone(), detect(&d.lines, unit.1, "round").0.len()))
+            .collect();
+        if best.as_ref().is_none_or(|b| found.values().sum::<usize>() > b.1.values().sum()) {
+            best = Some((unit, found));
         }
     }
-    let Some(((unit, mm, insunits), per_layer, alone)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
-    let all: Vec<Run> = per_layer.iter().flatten().flatten().copied().collect();
+    let Some(((unit, mm, insunits), found)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
 
-    // Diameter (mm, whole) → number of runs and length in metres.
-    let mut totals: BTreeMap<i64, (usize, f64)> = BTreeMap::new();
-    for r in &all {
-        let t = totals.entry(r.d.round() as i64).or_default();
-        *t = (t.0 + 1, t.1 + r.axis.a.dist(r.axis.b) * mm / 1000.0);
+    let (mut warnings, mut makes, mut round) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut alone, mut skipped) = (0, 0);
+    for layer in &layers {
+        let Some(d) = drawn(&layer.name) else { continue };
+        let (runs, left) = detect(&d.lines, mm, &layer.kind);
+        alone += left;
+        skipped += d.skipped;
+        if layer.kind == "round" {
+            round.extend(runs.iter().copied());
+        }
+        makes.extend(runs.into_iter().map(|r| make(layer, r, &plan.labels, mm, &mut warnings)));
     }
-    let mut handles = Vec::new();
-    if !preview && !all.is_empty() {
+    warnings.extend(disagreements(&round, &plan.labels, mm));
+    // (what, size) → number of runs and length in metres.
+    let mut totals: BTreeMap<(&str, &str), (usize, f64)> = BTreeMap::new();
+    for m in &makes {
+        let t = totals.entry((&m.kind, &m.size)).or_default();
+        *t = (t.0 + 1, t.1 + m.length);
+    }
+    let wanted: Vec<(&Block, &(String, bool))> = plan.blocks.iter().filter_map(|b| Some((b, blocks.get(&b.name)?))).collect();
+    if wanted.len() > MAX_BLOCKS {
+        return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
+    }
+
+    let (mut handles, mut problems) = (Vec::new(), Vec::new());
+    let mut ctx = Placing { mm, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new() };
+    if !preview && (!makes.is_empty() || !wanted.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {
             s.doc_mut()?.header.set_i64("INSUNITS", insunits);
         }
-        for (layer, runs) in layers.iter().zip(&per_layer) {
-            let last = DuctLastUsed { air: layer.air, ..Default::default() };
-            let mut params = duct_params(s, &last, 100.0)?;
-            params.imposed = true;
-            for r in runs.iter().flatten() {
-                params.diameter_mm = r.d;
-                handles.push(add_run(s, &params, r.axis.a, r.axis.b)?.hex());
+        let mut refuse = |what: &str, e: crate::EngineError| {
+            if problems.len() < MAX_PROBLEMS {
+                problems.push(format!("{what}: {e}"));
+            }
+        };
+        for m in &makes {
+            let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::run_pipeadd(s, &m.call) } else { super::duct::run_ductadd(s, &m.call) };
+            match made {
+                Ok(v) => handles.extend(v["handles"].as_array().into_iter().flatten().cloned()),
+                Err(e) => refuse(&m.size, e),
             }
         }
+        // Units and terminals first: an accessory needs the duct it sits on.
+        for (b, (kind, save)) in &wanted {
+            match place(s, b, kind, *save, &mut ctx) {
+                Ok(v) => handles.extend(v.as_array().into_iter().flatten().cloned()),
+                Err(e) => refuse(&b.name, e),
+            }
+        }
+        if bool_or(p, "connectTerminals", false)
+            && !ctx.terminals.is_empty()
+            && let Err(e) = super::duct::run_ductconnect(s, &json!({ "terminals": ctx.terminals }))
+        {
+            refuse("connect", e);
+        }
     }
+
+    let mut names: BTreeMap<&str, usize> = BTreeMap::new();
+    for b in &plan.blocks {
+        *names.entry(&b.name).or_default() += 1;
+    }
+    // Layers are matched whatever their case: report them as the drawing writes them.
+    let found: serde_json::Map<String, Value> =
+        s.doc()?.layers.iter().filter_map(|l| Some((l.name.clone(), json!(found.get(&l.name.to_lowercase())?)))).collect();
     Ok(json!({
         "unit": unit,
-        "runs": totals.iter().map(|(d, (n, m))| json!({ "diameter": d, "count": n, "length": m })).collect::<Vec<_>>(),
-        "layers": layers.iter().zip(&per_layer).map(|(l, r)| json!({ "name": l.name, "ducts": r.as_ref().map(Vec::len) })).collect::<Vec<_>>(),
+        "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
+        "found": found,
+        "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name) })).collect::<Vec<_>>(),
+        "objects": wanted.len(),
         "unrecognized": alone,
-        "skipped": layers.iter().map(|l| l.skipped).sum::<usize>(),
-        "warnings": disagreements(&all, &labels, mm),
+        "skipped": skipped,
+        "warnings": warnings,
+        "problems": problems,
         "handles": handles,
     }))
+}
+
+/// The name a block is listed under, for the window that selects its references.
+pub fn block_name(name: &str) -> String {
+    base_name(name)
 }

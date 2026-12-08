@@ -568,7 +568,7 @@ fn default_kind(air: AirDirection) -> TerminalKind {
     }
 }
 
-fn run_airterminaladd(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_airterminaladd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "airterminaladd";
     let air = match str_param(p, "air") {
         Some(t) => AirDirection::parse(t).ok_or_else(|| bad(CMD, "`air` must be supply, extract, fresh or exhaust"))?,
@@ -830,7 +830,7 @@ fn model_value(m: &TerminalModel, standard: bool) -> Value {
     v
 }
 
-fn run_modeledit(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_modeledit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "airterminalmodeledit";
     if let Some(name) = str_param(p, "delete") {
         let d = s.doc_mut()?;
@@ -990,7 +990,10 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
             Some(_) => Some(positive_param(CMD, p, "voidHeight")?),
         },
         dwelling: building_param(CMD, p)?,
-        options: ["mainRooms", "multipleWc", "showFlow", "area", "dwelling", "selfAdjusting", "hood"].iter().any(|k| p.get(*k).is_some()).then(|| p.clone()),
+        options: ["mainRooms", "multipleWc", "showFlow", "area", "dwelling", "selfAdjusting", "hood"]
+            .iter()
+            .any(|k| p.get(*k).is_some())
+            .then(|| p.clone()),
     };
     // `fixtures` alone changes the count of the spaces' grouped sanitary rooms or washbasins.
     if c.room.is_none() && p.get("fixtures").is_some_and(|v| !v.is_null()) {

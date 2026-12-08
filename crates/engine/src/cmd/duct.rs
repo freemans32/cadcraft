@@ -187,7 +187,7 @@ fn non_negative(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
 }
 
 /// A duct's `air`: absent leaves it, `"auto"` lets sizing decide, else supply or extract.
-pub(super) fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> {
+fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> {
     match str_param(p, "air") {
         None => Ok(None),
         Some(t) if t.trim().eq_ignore_ascii_case("auto") => Ok(Some(None)),
@@ -642,7 +642,7 @@ const ON_DUCT_MM: f64 = 5.0;
 
 /// Adds a duct from `a` to `b` with `params`. A run that starts or ends on the inside of another
 /// cuts it there, so the two meet at their ends and form a tee.
-pub(super) fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Handle> {
+fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Handle> {
     if a.near(b, 1e-9) || !a.is_finite() || !b.is_finite() {
         return Err(other("A duct needs two different points."));
     }
@@ -662,7 +662,7 @@ pub(super) fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) ->
     d.add_duct(&space, common, params.clone(), a, b).map_err(doc_err)
 }
 
-pub(super) fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
+fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
     Ok(DuctParams {
         length: 1.0,
         diameter_mm: last.diameter_mm,
@@ -708,7 +708,7 @@ pub(super) fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Re
     })
 }
 
-fn run_ductadd(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_ductadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductadd";
     let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
     if pts.len() > MAX_DUCTS {
@@ -1254,7 +1254,7 @@ fn collar_length_mm(trunk_mm: f64, neck_mm: f64, angle: f64) -> f64 {
     (2.5 * cone).max(to_edge + 200.0).clamp(300.0, 1000.0)
 }
 
-fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconnect";
     let reach_mm = positive(CMD, p, "maxDistance")?.unwrap_or(CONNECT_REACH_MM);
     let only: Option<Vec<Handle>> = match p.get("terminals") {

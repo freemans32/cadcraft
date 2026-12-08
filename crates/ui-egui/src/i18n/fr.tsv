@@ -4520,3 +4520,39 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Frozen	Gelé
 	Visible	Visible
 	Show or hide this layer	Afficher ou masquer ce calque
+	Convert Existing Drawing	Convertir un plan existant
+	Turns the ducts, pipes, units and accessories of a drawing made elsewhere into HVAC objects, with their sizes and lengths.	Transforme les gaines, tubes, appareils et accessoires d'un plan fait ailleurs en objets CVC, avec leurs tailles et longueurs.
+	Round duct	Gaine circulaire
+	Rectangular duct	Gaine rectangulaire
+	Refrigerant link	Liaison frigorifique
+	Heat recovery link	Liaison à récupération (3 tubes)
+	Liquid line	Ligne liquide
+	Gas line	Ligne gaz
+	Condensate	Condensats
+	Heating water	Eau de chauffage
+	Change-over water	Eau change-over
+	Cold water	Eau froide
+	Domestic hot water	Eau chaude sanitaire
+	Waste water	Eaux usées
+	Supply terminal	Bouche de soufflage
+	Extract terminal	Bouche de reprise
+	Fresh air grille	Grille d'air neuf
+	Exhaust grille	Grille de rejet
+	VRF outdoor unit	Groupe extérieur DRV
+	Convert as	Convertir en
+	Size if unlabelled	Taille sans étiquette
+	Tube	Tube
+	Becomes	Devient
+	Library	Bibliothèque
+	Save as new model	Enregistrer comme nouveau modèle
+	This drawing has no block in model space.	Ce dessin n'a aucun bloc dans l'espace objet.
+	Layers: ducts and pipes	Calques : gaines et tubes
+	Blocks: units and accessories	Blocs : appareils et accessoires
+	Terminals, units and duct accessories drawn as blocks. Convert the ducts first or at the same time: an accessory sits on a duct.	Bouches, appareils et accessoires de gaine dessinés en blocs. Convertis les gaines avant ou en même temps : un accessoire se pose sur une gaine.
+	Ducts drawn as two parallel lines, pipes and refrigerant links as one. Elbows, tees and reducers are drawn where the runs meet.	Gaines dessinées en deux traits parallèles, tubes et liaisons frigorifiques en un seul. Coudes, tés et réductions sont tracés là où les tronçons se rejoignent.
+	Ticked: {layers} layers, {blocks} blocks	Cochés : {layers} calques, {blocks} blocs
+	Connect the new terminals with flexible ducts	Raccorder les nouvelles bouches en souple
+	No run found on the ticked layers.	Aucun tronçon trouvé sur les calques cochés.
+	Blocks to convert: {n}	Blocs à convertir : {n}
+	No size label: {size} supposed	Pas d'étiquette de taille : {size} supposé
+	{n} objects created. The originals are kept; Undo removes the new objects.	{n} objets créés. Les originaux sont gardés ; Annuler retire les nouveaux objets.

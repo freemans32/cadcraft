@@ -118,7 +118,7 @@ fn model_param(cmd: &str, p: &Value) -> Result<Option<cadcraft_doc::HoodModel>> 
     }
 }
 
-fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductaccessoryadd";
     let at = super::point_req(CMD, p, "at")?;
     let kind = kind_param(CMD, p)?.unwrap_or_default();
