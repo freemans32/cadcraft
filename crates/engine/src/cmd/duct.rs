@@ -1025,7 +1025,7 @@ fn insulation_param(cmd: &str, p: &Value, current: Option<DuctInsulation>) -> Re
     }
 }
 
-fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductedit";
     let hs = super::arch::handles_param(CMD, p)?;
     let label = super::elec::label_param(CMD, p)?;

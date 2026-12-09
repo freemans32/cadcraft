@@ -46,8 +46,9 @@ const LAYER_KINDS: [(&str, &str); 13] = [
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 17] = [
+const BLOCK_KINDS: [(&str, &str); 18] = [
     ("ignore", "Ignore"),
+    ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
     ("extractTerminal", "Extract terminal"),
     ("freshTerminal", "Fresh air grille"),
@@ -90,6 +91,9 @@ pub struct BlockChoice {
     /// Keep it as a model of the drawing.
     #[serde(default)]
     save: bool,
+    /// For a fitting: the air of the ducts it sits on (`auto`: left as the layer says).
+    #[serde(default)]
+    air: String,
 }
 
 /// What each block name was converted as before.
@@ -121,6 +125,8 @@ pub struct ConvertDlgState {
     block_choices: BTreeMap<String, BlockChoice>,
     /// Whether the blocks tab is shown.
     blocks_tab: bool,
+    /// A pick on the drawing: scroll the list to the first ticked row, once.
+    reveal: bool,
     /// The selection as the window left it: a different one was made by the user on the drawing.
     shown: std::collections::HashSet<cadcraft_doc::Handle>,
     connect_terminals: bool,
@@ -164,8 +170,15 @@ impl ConvertDlgState {
                 v
             })
             .collect();
-        let blocks: Vec<Value> =
-            self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).map(|c| json!({ "name": n, "as": c.kind, "save": c.save }))).collect();
+        let blocks: Vec<Value> = self
+            .ticked_blocks
+            .iter()
+            .filter_map(|n| {
+                self.block_choices
+                    .get(n)
+                    .map(|c| json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() } }))
+            })
+            .collect();
         json!({ "layers": layers, "blocks": blocks, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals })
     }
 
@@ -202,7 +215,9 @@ fn read_layers(app: &mut CadApp) {
                 st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0) });
                 let guess = b["guess"].as_str().unwrap_or("ignore");
                 let kept = app.convert_store.blocks.get(name).cloned();
-                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false }));
+                st.block_choices.entry(name.to_string()).or_insert_with(|| {
+                    kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string() })
+                });
             }
             st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
         }
@@ -272,6 +287,9 @@ fn follow_selection(app: &mut CadApp) {
         st.ticked_blocks = names;
     } else {
         st.ticked = picked.iter().map(|e| e.common.layer.clone()).filter(|n| st.rows.iter().any(|r| &r.name == n)).collect();
+    }
+    if let Some(st) = app.convert_dlg.as_mut() {
+        (st.search, st.only_ducts, st.reveal) = (String::new(), false, true);
     }
     ticked_changed(app);
 }
@@ -370,7 +388,11 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
             ui.end_row();
             for r in &rows {
                 let mut on = st.ticked.contains(&r.name);
-                if ui.checkbox(&mut on, r.name.as_str()).changed() {
+                let row = ui.checkbox(&mut on, r.name.as_str());
+                if on && std::mem::take(&mut st.reveal) {
+                    row.scroll_to_me(Some(egui::Align::Center));
+                }
+                if row.changed() {
                     changed = true;
                     if on {
                         st.ticked.insert(r.name.clone());
@@ -467,16 +489,21 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
             ui.label(crate::tl!("This drawing has no block in model space."));
             return;
         }
-        egui::Grid::new("convert_blocks_grid").striped(true).num_columns(4).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+        egui::Grid::new("convert_blocks_grid").striped(true).num_columns(5).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
             ui.strong(crate::tl!("Block"));
             ui.strong(crate::tl!("Count"));
             ui.strong(crate::tl!("Becomes"));
+            ui.strong(crate::tl!("Air"));
             ui.strong(crate::tl!("Library"));
             ui.end_row();
             for r in &rows {
                 let mut on = st.ticked_blocks.contains(&r.name);
                 let short: String = r.name.chars().take(70).collect();
-                if ui.checkbox(&mut on, short).on_hover_text(r.name.as_str()).changed() {
+                let row = ui.checkbox(&mut on, short).on_hover_text(r.name.as_str());
+                if on && std::mem::take(&mut st.reveal) {
+                    row.scroll_to_me(Some(egui::Align::Center));
+                }
+                if row.changed() {
                     changed = true;
                     if on {
                         st.ticked_blocks.insert(r.name.clone());
@@ -487,6 +514,15 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                 ui.label(r.count.to_string());
                 let Some(c) = st.block_choices.get_mut(&r.name) else { continue };
                 changed |= choose_kind(ui, ("convert_block", &r.name), &BLOCK_KINDS, &mut c.kind);
+                if c.kind == "fitting" {
+                    egui::ComboBox::from_id_salt(("convert_block_air", &r.name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
+                        for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
+                            changed |= ui.selectable_value(&mut c.air, a.to_string(), air_name(a)).changed();
+                        }
+                    });
+                } else {
+                    ui.label("—");
+                }
                 // Terminals and units have models; accessories do not.
                 if c.kind.ends_with("Terminal")
                     || matches!(

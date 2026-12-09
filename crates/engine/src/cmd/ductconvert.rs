@@ -40,14 +40,16 @@ const PIPES: [&str; 11] = [
 const TERMINALS: [(&str, &str); 4] =
     [("supplyTerminal", "supply"), ("extractTerminal", "extract"), ("freshTerminal", "fresh"), ("exhaustTerminal", "exhaust")];
 const EQUIPMENT: [&str; 8] = ["cassette", "ducted", "wallUnit", "ceilingUnit", "floorUnit", "splitOutdoor", "vrfOutdoor", "chiller"];
+/// A block that is an elbow, a tee or another fitting is not made: CADCraft draws them. It tells the air of the ducts it sits on.
+const FITTING: &str = "fitting";
 const ACCESSORIES: [&str; 4] = ["damper", "fireDamper", "silencer", "flexConnector"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new("ductconvert", "Convert Existing Drawing", run).menu(&["Draw", "HVAC", "Convert Existing Drawing"]).params(
         "{layers?: [name | {name, as?: round|rect|<a pipe service>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
          size? (a pipe with no label: DN, or a refrigerant tube \"3/8\"), gas?}] (or layer: one name), blocks?: [{name (without the export's numbers), \
-         as: supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
-         save? (true: keep it as a model of the drawing)}], connectTerminals? (flexible ducts to the new terminals), unit?: auto|mm|cm|m, preview?} → \
+         as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
+         save? (true: keep it as a model of the drawing), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), unit?: auto|mm|cm|m, preview?} → \
          {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
     )]
 }
@@ -104,12 +106,29 @@ fn base_name(name: &str) -> String {
     parts.get(..keep).map_or_else(|| name.to_string(), |p| p.join("-"))
 }
 
+/// The air a block's name says it carries: `auto` keeps the air of the ducts it sits on.
+fn guess_air(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    if has(&["reprise", "extrait", "extraction", "extract"]) {
+        "extract"
+    } else if has(&["air neuf", "fresh"]) {
+        "fresh"
+    } else if has(&["rejet", "exhaust"]) {
+        "exhaust"
+    } else if has(&["soufflage", "supply"]) {
+        "supply"
+    } else {
+        "auto"
+    }
+}
+
 /// What a block's name says it is.
 fn guess(name: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer"]) {
-        "ignore"
+        "fitting"
     } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser", "grille"]) {
         if has(&["reprise", "extrait", "extraction", "extract", "return"]) {
             "extractTerminal"
@@ -469,6 +488,7 @@ fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
 struct Make {
     kind: String,
     size: String,
+    axis: Seg,
     length: f64,
     call: Value,
 }
@@ -541,7 +561,7 @@ fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &
     if let Some(a) = near(labels, run.axis, mm, altitude_in) {
         call["altitude"] = json!(a);
     }
-    Make { kind: layer.kind.clone(), size, length, call }
+    Make { kind: layer.kind.clone(), size, axis: run.axis, length, call }
 }
 
 /// The layers asked for.
@@ -566,7 +586,7 @@ fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
 }
 
 /// The blocks asked for, by name: what each becomes and whether it is kept as a model.
-fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool)>> {
+fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
     const CMD: &str = "ductconvert";
     let mut out = HashMap::new();
     for item in p.get("blocks").and_then(Value::as_array).into_iter().flatten() {
@@ -575,10 +595,10 @@ fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool)>> {
         if kind == "ignore" {
             continue;
         }
-        if !TERMINALS.iter().any(|t| t.0 == kind) && !EQUIPMENT.contains(&kind) && !ACCESSORIES.contains(&kind) {
+        if kind != FITTING && !TERMINALS.iter().any(|t| t.0 == kind) && !EQUIPMENT.contains(&kind) && !ACCESSORIES.contains(&kind) {
             return Err(bad(CMD, format!("a block cannot become `{kind}`")));
         }
-        out.insert(name.to_string(), (kind.to_string(), bool_or(item, "save", false)));
+        out.insert(name.to_string(), (kind.to_string(), bool_or(item, "save", false), str_param(item, "air").unwrap_or("auto").to_string()));
     }
     Ok(out)
 }
@@ -693,7 +713,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let t = totals.entry((&m.kind, &m.size)).or_default();
         *t = (t.0 + 1, t.1 + m.length);
     }
-    let wanted: Vec<(&Block, &(String, bool))> = plan.blocks.iter().filter_map(|b| Some((b, blocks.get(&b.name)?))).collect();
+    let wanted: Vec<(&Block, &(String, bool, String))> = plan.blocks.iter().filter_map(|b| Some((b, blocks.get(&b.name)?))).collect();
     if wanted.len() > MAX_BLOCKS {
         return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
     }
@@ -710,15 +730,35 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 problems.push(format!("{what}: {e}"));
             }
         };
+        let mut ducts: Vec<(Seg, Vec<Value>)> = Vec::new();
         for m in &makes {
             let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::run_pipeadd(s, &m.call) } else { super::duct::run_ductadd(s, &m.call) };
             match made {
-                Ok(v) => handles.extend(v["handles"].as_array().into_iter().flatten().cloned()),
+                Ok(v) => {
+                    let new = v["handles"].as_array().cloned().unwrap_or_default();
+                    if !PIPES.contains(&m.kind.as_str()) {
+                        ducts.push((m.axis, new.clone()));
+                    }
+                    handles.extend(new);
+                }
                 Err(e) => refuse(&m.size, e),
             }
         }
         // Units and terminals first: an accessory needs the duct it sits on.
-        for (b, (kind, save)) in &wanted {
+        for (b, (kind, save, air)) in &wanted {
+            if kind == FITTING {
+                // The ducts just made that pass through the block.
+                let reach = b.size.0.max(b.size.1) / 2.0 + 100.0 / mm;
+                let near: Vec<Value> = ducts.iter().filter(|d| distance(d.0, b.centre) <= reach).flat_map(|d| d.1.clone()).collect();
+                if air != "auto" {
+                    if near.is_empty() {
+                        refuse(&b.name, bad(CMD, "no converted duct passes through this block"));
+                    } else if let Err(e) = super::duct::run_ductedit(s, &json!({ "handles": near, "air": air })) {
+                        refuse(&b.name, e);
+                    }
+                }
+                continue;
+            }
             match place(s, b, kind, *save, &mut ctx) {
                 Ok(v) => handles.extend(v.as_array().into_iter().flatten().cloned()),
                 Err(e) => refuse(&b.name, e),
@@ -743,7 +783,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "unit": unit,
         "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
         "found": found,
-        "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name) })).collect::<Vec<_>>(),
+        "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
         "objects": wanted.len(),
         "unrecognized": alone,
         "skipped": skipped,

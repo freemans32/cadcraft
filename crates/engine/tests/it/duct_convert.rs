@@ -99,3 +99,36 @@ fn blocks_become_terminals_and_units_and_can_be_kept_as_models() {
     s.execute("undo", &Value::Null).unwrap();
     assert_eq!(count(&s), before);
 }
+
+#[test]
+fn a_fitting_block_gives_its_air_to_the_converted_ducts_it_sits_on() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, -125.0], [4000.0, -125.0]), ([0.0, 125.0], [4000.0, 125.0])]);
+    s.execute("layer.new", &json!({ "name": "BLOCS", "current": true })).unwrap();
+    lines(
+        &mut s,
+        &[
+            ([1900.0, -100.0], [2100.0, -100.0]),
+            ([2100.0, -100.0], [2100.0, 100.0]),
+            ([2100.0, 100.0], [1900.0, 100.0]),
+            ([1900.0, 100.0], [1900.0, -100.0]),
+        ],
+    );
+    let all: Vec<String> = s.doc().unwrap().model.iter().filter(|e| e.common.layer == "BLOCS").map(|e| e.handle.hex()).collect();
+    s.execute("select", &json!({ "handles": all })).unwrap();
+    s.execute("block", &json!({ "name": "Coude Gaine", "base": [1900, -100] })).unwrap();
+    s.execute("insert", &json!({ "name": "Coude Gaine", "at": [1900, -100] })).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    assert_eq!(seen["blocks"][0]["guess"], "fitting");
+    let ask = |at: &str| json!({ "layers": ["EXT"], "blocks": [{ "name": "Coude Gaine", "as": "fitting", "air": at }] });
+    s.execute("ductconvert", &ask("supply")).unwrap();
+    let before = s.execute("hvactakeoff", &json!({})).unwrap().to_string().to_lowercase();
+    assert!(!before.contains("extract"), "{before}");
+    s.execute("undo", &Value::Null).unwrap();
+    let done = s.execute("ductconvert", &ask("extract")).unwrap();
+    assert_eq!(done["problems"], json!([]), "the block sits on the duct");
+    let handles = done["handles"].as_array().unwrap().clone();
+    let air = s.execute("hvactakeoff", &json!({})).unwrap();
+    assert!(air.to_string().to_lowercase().contains("extract"), "{air}");
+    assert!(!handles.is_empty());
+}
