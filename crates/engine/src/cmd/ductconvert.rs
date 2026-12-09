@@ -532,7 +532,7 @@ fn lift_reducers(runs: &mut Vec<Run>, mm: f64) {
             if i == j || wide.d <= narrow.d || cross(dir(wide.axis), dir(narrow.axis)).abs() > 0.01 {
                 continue;
             }
-            let (w_end, n_end) = (near_end(&mut runs[i].axis, narrow.axis.a).clone(), near_end(&mut runs[j].axis, wide.axis.a).clone());
+            let (w_end, n_end) = (*near_end(&mut runs[i].axis, narrow.axis.a), *near_end(&mut runs[j].axis, wide.axis.a));
             let (w_end, n_end) = if w_end.dist(n_end) <= 2.0 / mm { (w_end, n_end) } else { continue };
             let branch = runs.iter().enumerate().any(|(k, r)| {
                 k != i
