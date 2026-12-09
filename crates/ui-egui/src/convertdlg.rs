@@ -150,6 +150,8 @@ pub struct ConvertDlgState {
     /// The ticked layers.
     pub ticked: BTreeSet<String>,
     ticked_blocks: BTreeSet<String>,
+    /// Blocks picked on the drawing: just those references (handles) are converted, not all the blocks of that name.
+    picked_blocks: BTreeMap<String, Vec<String>>,
     choices: BTreeMap<String, LayerChoice>,
     block_choices: BTreeMap<String, BlockChoice>,
     tab: Tab,
@@ -210,7 +212,7 @@ impl ConvertDlgState {
             .filter_map(|n| {
                 self.block_choices
                     .get(n)
-                    .map(|c| json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() } }))
+                    .map(|c| json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() }, "only": self.picked_blocks.get(n).cloned().unwrap_or_default() }))
             })
             .collect();
         let edits: Vec<Value> = self
@@ -310,7 +312,10 @@ fn highlight(app: &mut CadApp) {
     let blocks = st.tab == Tab::Blocks;
     let ticked = |e: &cadcraft_doc::Entity| {
         if blocks {
-            matches!(&e.kind, EntityKind::Insert(i) if st.ticked_blocks.contains(&cadcraft_engine::converted_block_name(&i.block)))
+            matches!(&e.kind, EntityKind::Insert(i) if {
+                let name = cadcraft_engine::converted_block_name(&i.block);
+                st.ticked_blocks.contains(&name) && st.picked_blocks.get(&name).is_none_or(|h| h.contains(&e.handle.hex()))
+            })
         } else {
             st.ticked.contains(&e.common.layer)
         }
@@ -338,19 +343,21 @@ fn follow_selection(app: &mut CadApp) {
     let Ok(d) = app.session.doc() else { return };
     let picked: Vec<_> = d.model.iter().filter(|e| now.contains(&e.handle)).collect();
     if st.tab == Tab::Blocks {
-        let names: BTreeSet<String> = picked
-            .iter()
-            .filter_map(|e| match &e.kind {
-                EntityKind::Insert(i) => Some(cadcraft_engine::converted_block_name(&i.block)),
-                _ => None,
-            })
-            .filter(|n| st.blocks.iter().any(|b| &b.name == n))
-            .collect();
-        if names.is_empty() {
+        let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for e in &picked {
+            if let EntityKind::Insert(i) = &e.kind {
+                let n = cadcraft_engine::converted_block_name(&i.block);
+                if st.blocks.iter().any(|b| b.name == n) {
+                    by_name.entry(n).or_default().push(e.handle.hex());
+                }
+            }
+        }
+        if by_name.is_empty() {
             st.shown = now;
             return;
         }
-        st.ticked_blocks = names;
+        st.ticked_blocks = by_name.keys().cloned().collect();
+        st.picked_blocks = by_name;
     } else {
         let layers = picked.iter().map(|e| e.common.layer.clone()).filter(|n| st.rows.iter().any(|r| &r.name == n));
         if st.tab == Tab::Runs {
@@ -779,6 +786,7 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                     let short: String = r.name.chars().take(70).collect();
                     if ui.checkbox(&mut on, short).on_hover_text(r.name.as_str()).changed() {
                         changed = true;
+                        st.picked_blocks.remove(&r.name);
                         if on {
                             st.ticked_blocks.insert(r.name.clone());
                         } else {
@@ -787,7 +795,8 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                     }
                 });
                 row.col(|ui| {
-                    ui.label(r.count.to_string());
+                    let n = st.picked_blocks.get(&r.name).filter(|_| on).map_or(r.count.to_string(), |h| format!("{} / {}", h.len(), r.count));
+                    ui.label(n);
                 });
                 row.col(|ui| {
                     ui.label(if r.air == "auto" { "—" } else { air_name(&r.air) });
@@ -875,6 +884,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         .filter(|r| st.block_shown(r) && st.block_choices.get(&r.name).is_some_and(|c| c.kind != "ignore"))
                         .map(|r| r.name.clone())
                         .collect();
+                    st.picked_blocks.clear();
                     st.ticked_blocks.extend(names);
                 } else {
                     let names: Vec<String> = st.rows.iter().filter(|r| st.shown(r)).map(|r| r.name.clone()).collect();
@@ -885,6 +895,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             if ui.button(crate::tl!("Untick all")).clicked() {
                 st.ticked.clear();
                 st.ticked_blocks.clear();
+                st.picked_blocks.clear();
                 ticks = true;
             }
             let label = ui.label(crate::tl!("Drawn in"));

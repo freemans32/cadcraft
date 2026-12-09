@@ -270,3 +270,52 @@ fn the_copies_an_export_numbers_are_listed_as_one_block() {
     assert_eq!(name("Coude - 1D-6050100-CVC-TOITURE BAT 3"), name("Coude - 1D"));
     assert_ne!(name("Grille - V2"), name("Grille"), "a variant that is part of the name stays");
 }
+
+#[test]
+fn a_size_label_says_the_air_of_the_run_it_sits_by() {
+    let mut s = metric_on("RES");
+    lines(&mut s, &[([0.0, -125.0], [4000.0, -125.0]), ([0.0, 125.0], [4000.0, 125.0])]);
+    let guess = |s: &mut Session| {
+        let seen = s.execute("ductconvert", &json!({ "layers": ["RES"], "preview": true })).unwrap();
+        seen["list"][0]["guess"].as_str().unwrap().to_string()
+    };
+    assert_eq!(guess(&mut s), "auto", "nothing says");
+    s.execute("text", &json!({ "at": [1000.0, 400.0], "text": "A.R-250", "height": 100 })).unwrap();
+    assert_eq!(guess(&mut s), "extract");
+}
+
+#[test]
+fn a_rectangular_elbow_stays_rectangular_when_its_width_is_the_other_side_of_the_label() {
+    let mut s = metric_on("RET");
+    // The first run is 400 wide and says 800x400; the leg is 800 wide with no label: 800 is also a round size.
+    lines(
+        &mut s,
+        &[
+            ([0.0, -200.0], [5000.0, -200.0]),
+            ([0.0, 200.0], [4200.0, 200.0]),
+            ([5000.0, -200.0], [5000.0, 3000.0]),
+            ([4200.0, 200.0], [4200.0, 3000.0]),
+        ],
+    );
+    s.execute("text", &json!({ "at": [1000.0, 500.0], "text": "800x400", "height": 100 })).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "layers": ["RET"], "preview": true })).unwrap();
+    let kinds: Vec<&str> = seen["list"].as_array().unwrap().iter().map(|r| r["as"].as_str().unwrap()).collect();
+    assert!(!kinds.is_empty() && kinds.iter().all(|k| *k == "rect"), "{kinds:?}");
+}
+
+#[test]
+fn a_block_picked_on_the_plan_converts_only_the_references_picked() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, 0.0], [100.0, 0.0]), ([100.0, 0.0], [100.0, 100.0]), ([100.0, 100.0], [0.0, 100.0]), ([0.0, 100.0], [0.0, 0.0])]);
+    let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("select", &json!({ "handles": all })).unwrap();
+    s.execute("block", &json!({ "name": "Grille", "base": [0, 0] })).unwrap();
+    let a = s.execute("insert", &json!({ "name": "Grille", "at": [1000, 1000] })).unwrap();
+    s.execute("insert", &json!({ "name": "Grille", "at": [3000, 1000] })).unwrap();
+    let first = a["handle"].as_str().unwrap().to_string();
+    let ask = |only: Value| json!({ "blocks": [{ "name": "Grille", "as": "supplyTerminal", "only": only }], "hide": true });
+    let done = s.execute("ductconvert", &ask(json!([first]))).unwrap();
+    assert_eq!(done["handles"].as_array().unwrap().len(), 1, "one reference picked, one terminal: {done}");
+    let hidden = s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, cadcraft_doc::EntityKind::Insert(_)) && !e.common.visible).count();
+    assert_eq!(hidden, 1, "only the picked reference is hidden");
+}

@@ -1640,7 +1640,7 @@ mod compare;
 mod images;
 mod rebuild;
 
-/// PDF underlays' pages under the drawing.
-mod underlay;
 /// The Edit Reference bar while a reference is edited in place (REFEDIT).
 mod refedit;
+/// PDF underlays' pages under the drawing.
+mod underlay;

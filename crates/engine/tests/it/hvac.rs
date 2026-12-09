@@ -289,7 +289,10 @@ fn rooms_of_a_dwelling_get_the_flows_of_the_1982_order_and_a_space_can_hide_its_
     let k1 = flow(&mut s, json!({"points": sq, "use": "kitchen", "mainRooms": 1}));
     let k5 = flow(&mut s, json!({"points": sq, "use": "kitchen", "mainRooms": 6}));
     assert!(k5 > k1, "{k1} {k5}");
-    assert!(flow(&mut s, json!({"points": sq, "use": "bathroom", "mainRooms": 3})) > flow(&mut s, json!({"points": sq, "use": "bathroom", "mainRooms": 2})));
+    assert!(
+        flow(&mut s, json!({"points": sq, "use": "bathroom", "mainRooms": 3}))
+            > flow(&mut s, json!({"points": sq, "use": "bathroom", "mainRooms": 2}))
+    );
     let lone = flow(&mut s, json!({"points": sq, "use": "wc", "mainRooms": 4}));
     let one_of_two = flow(&mut s, json!({"points": sq, "use": "wc", "mainRooms": 4, "multipleWc": true}));
     assert!(lone > one_of_two);
@@ -306,7 +309,12 @@ fn rooms_of_a_dwelling_get_the_flows_of_the_1982_order_and_a_space_can_hide_its_
     let lines = |s: &Session| {
         let d = s.doc().unwrap();
         let cadcraft_doc::EntityKind::Insert(i) = &d.entity(hd).unwrap().kind else { return Vec::new() };
-        d.block(&i.block).unwrap().entities.iter().filter_map(|e| if let cadcraft_doc::EntityKind::Text(t) = &e.kind { Some(t.value.clone()) } else { None }).collect::<Vec<_>>()
+        d.block(&i.block)
+            .unwrap()
+            .entities
+            .iter()
+            .filter_map(|e| if let cadcraft_doc::EntityKind::Text(t) = &e.kind { Some(t.value.clone()) } else { None })
+            .collect::<Vec<_>>()
     };
     assert!(lines(&s).iter().any(|t| t.contains("m³/h")));
     s.execute("spaceedit", &json!({"handle": r["handle"], "showFlow": false, "area": 10.5})).unwrap();

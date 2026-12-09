@@ -48,7 +48,10 @@ fn drawn() -> Session {
         ("fixtureadd", json!({"at": [200000, 0], "kind": "washbasin"})),
         ("furnitureadd", json!({"at": [210000, 0]})),
         ("sectionadd", json!({"a": [-4000, 500], "b": [7000, 500], "name": "H"})),
-        ("piperiseradd", json!({"points": [[220000, 0], [221000, 0], [221000, 1000], [220000, 1000]], "lines": ["CHW-S", "CHW-R"], "height": 3200, "name": "CT7"})),
+        (
+            "piperiseradd",
+            json!({"points": [[220000, 0], [221000, 0], [221000, 1000], [220000, 1000]], "lines": ["CHW-S", "CHW-R"], "height": 3200, "name": "CT7"}),
+        ),
     ];
     for (c, p) in &calls {
         s.execute(c, p).unwrap_or_else(|e| panic!("{c}: {e}"));

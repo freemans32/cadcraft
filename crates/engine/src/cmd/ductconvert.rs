@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use cadcraft_doc::{EntityKind, HvacUnits};
+use cadcraft_doc::{EntityKind, Handle, HvacUnits};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{layers?: [name | {name, as?: round|rect|<a pipe service>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
          size? (a pipe with no label: DN, or a refrigerant tube \"3/8\"), gas?}] (or layer: one name), blocks?: [{name (without the export's numbers), \
          as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
-         save? (true: keep it as a model of the drawing), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, hide? (hide the lines and blocks that were converted), preview?} → \
+         save? (true: keep it as a model of the drawing), only? (handles: just those references), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, hide? (hide the lines and blocks that were converted), preview?} → \
          {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
     )]
 }
@@ -91,6 +91,7 @@ struct Drawn {
 /// A reference to a block: where its drawing is, and how big.
 struct Block {
     name: String,
+    handle: Handle,
     centre: Vec2,
     /// Along and across the reference's own axis, drawing units.
     size: (f64, f64),
@@ -136,12 +137,30 @@ fn guess_air(name: &str) -> &'static str {
     }
 }
 
-/// The air a run seems to carry, from what is drawn: its layer's name, else the nearest block
-/// within 1.5 m that says one (a grille, a unit). `auto` when nothing says.
-fn air_guess(m: &Make, blocks: &[Block], mm: f64) -> &'static str {
+/// The air a size label says by its prefix: `A.R-600x400` (return), `A.S-` (supply), `A.N-` (fresh), `Rejet …`.
+fn label_air(text: &str) -> &'static str {
+    let t = text.trim().to_lowercase();
+    let b = t.as_bytes();
+    if b.len() >= 4 && b[0] == b'a' && b[1] == b'.' && !b[3].is_ascii_alphanumeric() {
+        return match b[2] {
+            b'r' | b'e' | b'v' => "extract",
+            b's' => "supply",
+            b'n' => "fresh",
+            _ => "auto",
+        };
+    }
+    if t.starts_with("rejet") { "exhaust" } else { "auto" }
+}
+
+/// The air a run seems to carry, from what is drawn: its layer's name, else the label right by it
+/// (70 cm), else the nearest block within 1.5 m that says one (a grille, a unit). `auto` when nothing says.
+fn air_guess(m: &Make, blocks: &[Block], labels: &[(Vec2, String)], mm: f64) -> &'static str {
     let by_layer = guess_air(&m.layer);
     if by_layer != "auto" {
         return by_layer;
+    }
+    if let Some(a) = near_within(labels, m.axis, mm, 700.0, |t| Some(label_air(t)).filter(|a| *a != "auto")) {
+        return a;
     }
     let reach = 1500.0 / mm;
     blocks
@@ -230,6 +249,7 @@ fn read(s: &Session) -> Result<Plan> {
                 let across = square && (quarters.round() as i64).rem_euclid(2) == 1;
                 plan.blocks.push(Block {
                     name: base_name(&i.block),
+                    handle: e.handle,
                     centre: (b.min + b.max) * 0.5,
                     size: if across { (h, w) } else { (w, h) },
                     rotation: if square { i.rotation.to_degrees() } else { 0.0 },
@@ -728,7 +748,9 @@ fn settle_shapes(makes: &mut [Make], layers: &[Layer], labels: &[(Vec2, String)]
             .filter(|&i| makes[i].kind == "round" && layers.iter().any(|l| l.name == makes[i].layer && l.kind == "auto"))
             .filter(|&i| near(labels, makes[i].axis, mm, |t| diameter_in(t).filter(|d| close(*d, makes[i].d))).is_none())
             .filter_map(|i| {
-                let n = makes.iter().find(|n| n.kind == "rect" && close(n.d, makes[i].d) && joins(&n.axis, &makes[i].axis))?;
+                // The run it joins is a rectangular one with this width as its width or its height.
+                let side = |n: &Make| close(n.d, makes[i].d) || n.size.split('x').filter_map(|v| v.parse::<f64>().ok()).any(|v| close(v, makes[i].d));
+                let n = makes.iter().find(|n| n.kind == "rect" && side(n) && joins(&n.axis, &makes[i].axis))?;
                 Some((i, n.size.clone()))
             })
             .collect();
@@ -787,7 +809,7 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
 
 /// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
 /// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
-fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<String>, mm: f64) -> Result<()> {
+fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<Handle>, mm: f64) -> Result<()> {
     let wanted: HashSet<String> = asked.iter().map(|l| l.name.to_lowercase()).collect();
     let inside = |a: Vec2, b: Vec2| {
         done.iter().any(|(axis, d)| {
@@ -813,7 +835,7 @@ fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &
                 let at = |t: f64| Vec2::new(a.center.x + a.radius * t.cos(), a.center.y + a.radius * t.sin());
                 wanted.contains(&e.common.layer.to_lowercase()) && inside(at(a.start), at(a.end))
             }
-            EntityKind::Insert(i) => placed.contains(&base_name(&i.block)),
+            EntityKind::Insert(_) => placed.contains(&e.handle),
             _ => false,
         })
         .map(|e| e.handle)
@@ -884,6 +906,19 @@ fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
         }
     }
     Ok(out)
+}
+
+/// The references picked on the plan for a block (`only`: handles), by block name.
+fn picked_blocks(p: &Value) -> HashMap<String, HashSet<Handle>> {
+    let mut out = HashMap::new();
+    for item in p.get("blocks").and_then(Value::as_array).into_iter().flatten() {
+        let Some(name) = str_param(item, "name") else { continue };
+        let only: HashSet<Handle> = item["only"].as_array().into_iter().flatten().filter_map(|v| v.as_str().and_then(Handle::parse_hex)).collect();
+        if !only.is_empty() {
+            out.insert(name.to_string(), only);
+        }
+    }
+    out
 }
 
 /// The blocks asked for, by name: what each becomes and whether it is kept as a model.
@@ -1021,6 +1056,17 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|(name, d)| (name.clone(), detect(&d.lines, mm, "auto").0.len()))
         .collect();
 
+    // `only` on a block: just the references picked on the plan, not all that carry its name.
+    let only = picked_blocks(p);
+    let wanted: Vec<(&Block, &(String, bool, String))> = plan
+        .blocks
+        .iter()
+        .filter(|b| only.get(&b.name).is_none_or(|h| h.contains(&b.handle)))
+        .filter_map(|b| Some((b, blocks.get(&b.name)?)))
+        .collect();
+    if wanted.len() > MAX_BLOCKS {
+        return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
+    }
     let (mut warnings, mut makes, mut round) = (Vec::new(), Vec::new(), Vec::new());
     let (mut alone, mut skipped) = (0, 0);
     for layer in &layers {
@@ -1062,11 +1108,6 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let t = totals.entry((&m.kind, &m.size)).or_default();
         *t = (t.0 + 1, t.1 + m.length);
     }
-    let wanted: Vec<(&Block, &(String, bool, String))> = plan.blocks.iter().filter_map(|b| Some((b, blocks.get(&b.name)?))).collect();
-    if wanted.len() > MAX_BLOCKS {
-        return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
-    }
-
     let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
     let mut ctx = Placing { mm, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && (!makes.is_empty() || !wanted.is_empty()) {
@@ -1081,7 +1122,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let mut ducts: Vec<(Seg, Vec<Value>)> = Vec::new();
         // What was really drawn: the footprints of the runs, and the block names placed.
-        let (mut done, mut placed): (Vec<(Seg, f64)>, HashSet<String>) = (Vec::new(), HashSet::new());
+        let (mut done, mut placed): (Vec<(Seg, f64)>, HashSet<Handle>) = (Vec::new(), HashSet::new());
         for m in &makes {
             let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::run_pipeadd(s, &m.call) } else { super::duct::run_ductadd(s, &m.call) };
             match made {
@@ -1105,20 +1146,20 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 let near: Vec<Value> = ducts.iter().filter(|d| distance(d.0, b.centre) <= reach).flat_map(|d| d.1.clone()).collect();
                 if air != "auto" {
                     if near.is_empty() {
-                        refuse(&b.name, bad(CMD, "no converted duct passes through this block"));
+                        refuse(&b.name, bad(CMD, "it gives its air to the ducts it sits on, and none of the ticked layers has a duct through it (tick the layer of those ducts, or leave it ignored)"));
                     } else if let Err(e) = super::duct::run_ductedit(s, &json!({ "handles": near, "air": air })) {
                         refuse(&b.name, e);
                     } else {
-                        placed.insert(b.name.clone());
+                        placed.insert(b.handle);
                     }
                 } else if !near.is_empty() {
-                    placed.insert(b.name.clone());
+                    placed.insert(b.handle);
                 }
                 continue;
             }
             match place(s, b, kind, *save, &mut ctx) {
                 Ok(v) => {
-                    placed.insert(b.name.clone());
+                    placed.insert(b.handle);
                     handles.extend(v.as_array().into_iter().flatten().cloned());
                 }
                 Err(e) => refuse(&b.name, e),
@@ -1145,7 +1186,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     // The air most of a layer's runs seem to carry.
     let mut votes: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for m in &makes {
-        *votes.entry((m.layer.as_str(), air_guess(m, &plan.blocks, mm))).or_default() += 1;
+        *votes.entry((m.layer.as_str(), air_guess(m, &plan.blocks, &plan.labels, mm))).or_default() += 1;
     }
     let layer_air: serde_json::Map<String, Value> = votes
         .iter()
@@ -1177,7 +1218,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             let (a, b) = (m.axis.a, m.axis.b);
             json!({
                 "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "found": m.found, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
-                "air": m.call["air"], "guess": air_guess(m, &plan.blocks, mm),
+                "air": m.call["air"], "guess": air_guess(m, &plan.blocks, &plan.labels, mm),
             })
         }).collect::<Vec<_>>(),
         "unrecognized": alone,

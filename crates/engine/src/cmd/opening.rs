@@ -528,11 +528,7 @@ impl Interactive for OpeningAddM {
             _ => return Some(format!("A {} {} has no way of opening to change", self.last.style.name(), self.last.kind.name())),
         };
         s.last_used.opening = self.last.clone();
-        Some(format!(
-            "Swing = {}, Hinge = {}",
-            if self.last.flip_side { "right" } else { "left" },
-            if self.last.flip_hand { "end" } else { "start" }
-        ))
+        Some(format!("Swing = {}, Hinge = {}", if self.last.flip_side { "right" } else { "left" }, if self.last.flip_hand { "end" } else { "start" }))
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {

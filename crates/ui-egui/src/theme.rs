@@ -399,7 +399,11 @@ fn language_fonts(language: &str) -> egui::FontDefinitions {
         }
     }
     let embedded: Vec<_> = cadcraft_fonts::CRAFT_FONTS.iter().collect();
-    added.extend(embedded_ui_faces(&embedded, language).into_iter().map(|f| (format!("craft-{}", f.stem()), std::sync::Arc::new(egui::FontData::from_static(f.bytes)))));
+    added.extend(
+        embedded_ui_faces(&embedded, language)
+            .into_iter()
+            .map(|f| (format!("craft-{}", f.stem()), std::sync::Arc::new(egui::FontData::from_static(f.bytes)))),
+    );
     // Korean: Noto Sans CJK and most CJK fonts above already cover Hangul; else a Hangul font.
     if language == "ko"
         && !cjk_covers_hangul()

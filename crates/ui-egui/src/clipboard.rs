@@ -74,7 +74,8 @@ pub fn shortcut_actions(app: &mut CadApp, ctx: &egui::Context, fired: Vec<egui::
         fired.into_iter().map(|e| (e, false)).chain(own.map(|e| (e.clone(), i.modifiers.shift))).collect()
     });
     // A middle click that is pressed, held or let go in this frame (see the Paste branch below, which also ignores the frames just after it).
-    let (middle, now) = ctx.input(|i| (i.pointer.button_down(egui::PointerButton::Middle) || i.pointer.button_released(egui::PointerButton::Middle), i.time));
+    let (middle, now) =
+        ctx.input(|i| (i.pointer.button_down(egui::PointerButton::Middle) || i.pointer.button_released(egui::PointerButton::Middle), i.time));
     if middle {
         ctx.data_mut(|d| d.insert_temp(middle_id(), now));
     }

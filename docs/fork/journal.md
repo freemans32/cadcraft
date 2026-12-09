@@ -4,7 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
-- **Conversion : essais visuels sur un plan réel** : le choix d'un type « rectangulaire » sur un tronçon tenait pas (la liste rendait le type après changement et la fenêtre l'annulait) ; les morceaux sans étiquette qui touchent une gaine rectangulaire de même largeur restent rectangulaires ; chaque onglet ne montre à l'écran que ses objets (blocs seuls sur Blocs) ; après conversion, les traits et blocs convertis sont masqués (case « Garder les originaux visibles ») ; les copies numérotées d'un export (`-V2-CVC-…`) sont un seul bloc.
+- **Conversion : sens de l'air lu sur les étiquettes, coudes, un seul bloc** : une étiquette `A.R-…` (reprise), `A.S-…` (soufflage), `A.N-…` (air neuf) ou `Rejet …` à côté d'un tronçon donne son air détecté ; un morceau sans étiquette dont la largeur est l'autre côté d'une gaine rectangulaire voisine (800 dans 800x400) reste rectangulaire ; sur l'onglet Blocs, un clic sur le plan ne convertit que les blocs cliqués (`only`), pas tous ceux du même nom.
+- **Conversion : essais visuels sur un plan réel** : le choix d'un type « rectangulaire » sur un tronçon ne tenait pas (la liste rendait le type après changement et la fenêtre l'annulait) ; les morceaux sans étiquette qui touchent une gaine rectangulaire de même largeur restent rectangulaires ; chaque onglet ne montre à l'écran que ses objets (blocs seuls sur Blocs) ; après conversion, les traits et blocs convertis sont masqués (case « Garder les originaux visibles ») ; les copies numérotées d'un export (`-V2-CVC-…`) sont un seul bloc.
 
 - **Tés réduits à la conversion** : une branche près d'un changement de diamètre ne tire plus la réduction (le cône reste entre les deux gaines, comme sur le plan d'étude).
 

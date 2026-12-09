@@ -904,7 +904,8 @@ pub(crate) fn select_fence_with(
             let (Some(a), Some(b)) = (f.first(), f.get(1)) else { return false };
             let fl = Line::new(*a, *b);
             polys.iter().any(|pl| {
-                pl.windows(2).any(|w| w.first().zip(w.get(1)).is_some_and(|(p, q)| cadcraft_geom::line_line_capped(&fl, &Line::new(*p, *q)).is_some()))
+                pl.windows(2)
+                    .any(|w| w.first().zip(w.get(1)).is_some_and(|(p, q)| cadcraft_geom::line_line_capped(&fl, &Line::new(*p, *q)).is_some()))
             })
         });
         if hit {
@@ -942,7 +943,9 @@ pub fn select_polygon_in(d: &Drawing, space: &Space, frozen: &[String], poly: &[
         let test = |polys: &[Vec<Vec2>]| {
             let crosses = polys.iter().any(|pl| {
                 pl.windows(2).any(|w| {
-                    w.first().zip(w.get(1)).is_some_and(|(p, q)| edges.iter().any(|f| cadcraft_geom::line_line_capped(f, &Line::new(*p, *q)).is_some()))
+                    w.first()
+                        .zip(w.get(1))
+                        .is_some_and(|(p, q)| edges.iter().any(|f| cadcraft_geom::line_line_capped(f, &Line::new(*p, *q)).is_some()))
                 })
             });
             let mut pts = polys.iter().flatten();

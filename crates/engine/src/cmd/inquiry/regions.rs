@@ -69,7 +69,8 @@ fn combine(a: &Region, b: &Region, op: Operation) -> Result<Region> {
     if polys.len() > MAX_REGION_LOOPS {
         return Err(other("Too many loops."));
     }
-    let loops = polys.into_iter().map(|p| HatchLoop { outer: p.area() > 0.0, vertices: p.vertices, boundary_flags: None, sources: Vec::new() }).collect();
+    let loops =
+        polys.into_iter().map(|p| HatchLoop { outer: p.area() > 0.0, vertices: p.vertices, boundary_flags: None, sources: Vec::new() }).collect();
     Ok(Region { loops })
 }
 

@@ -898,7 +898,9 @@ fn french_first_prompts_of_commands_are_translated() {
         }
         if let Some(p) = s.current_prompt() {
             let shown = with_language("fr", || prompt(&p).into_owned());
-            if !p.message.is_empty() && p.message.chars().any(char::is_alphabetic) && shown == p.message
+            if !p.message.is_empty()
+                && p.message.chars().any(char::is_alphabetic)
+                && shown == p.message
                 && !catalog("fr").is_some_and(|c| c.contains_key(&("", p.message.as_str())))
             {
                 missing.insert(format!("{}: {}", c.id, p.message));

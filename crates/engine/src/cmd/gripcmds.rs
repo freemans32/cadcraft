@@ -434,7 +434,8 @@ fn stretch_runs(s: &mut Session, hot: &[(Handle, usize)], others: &[Handle], del
             };
             // The runs of the same kind in the drawing that meet the dragged end: they follow it, unless asked not to.
             let joined: Vec<Handle> =
-                if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable | RunKind::Trunking | RunKind::Beam) && !points.is_empty() {
+                if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable | RunKind::Trunking | RunKind::Beam) && !points.is_empty()
+                {
                     d.space_of(h)
                         .and_then(|sp| d.space(&sp))
                         .into_iter()
