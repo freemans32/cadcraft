@@ -704,6 +704,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let warn = Tokens::get().warn;
     let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom, mut edited) = (false, false, false, false, false);
     let mut layer_set = None;
+    let mut guide = false;
     let mut show: Option<(f64, f64)> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
     egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
@@ -711,6 +712,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers: ducts and pipes"));
             ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
             ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks: units and accessories"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide = ui.button(crate::tl!("Guide")).clicked());
         });
         let help = if st.tab == Tab::Runs {
             crate::tl!(
@@ -860,6 +862,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if unit_changed {
         read_layers(app);
+    }
+    if guide {
+        app.ui.dialog = Some("convertguide".into());
     }
     if ticks || unit_changed {
         ticked_changed(app);

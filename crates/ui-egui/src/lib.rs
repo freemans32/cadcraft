@@ -37,6 +37,7 @@ pub mod collab;
 pub mod context_menu;
 pub mod control;
 pub mod convertdlg;
+pub mod convertguide;
 pub mod credits;
 pub mod ctrldlg;
 pub mod dialogs;

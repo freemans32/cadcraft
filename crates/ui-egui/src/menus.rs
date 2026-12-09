@@ -138,6 +138,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     #[cfg(not(target_arch = "wasm32"))]
     ("ui.updates.check", "Check for Updates…", &["Help", "Check for Updates…"], None),
     ("ui.dialog.about", "About CADCraft", &["Help", "About CADCraft"], None),
+    ("ui.dialog.convertguide", "Convert Existing Drawing Guide", &["Help", "Convert Existing Drawing Guide"], None),
     ("ui.dialog.commands", "Command Reference", &["Help", "CADCraft Help"], Some("F1")),
     ("ui.toggle.history", "Command History", &["Window", "Command History"], Some("F2")),
     ("ui.cmdline.lines", "Command Line History Lines", &[], None),
@@ -604,6 +605,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         | "ui.dialog.layers"
         | "ui.dialog.dsettings"
         | "ui.dialog.about"
+        | "ui.dialog.convertguide"
         | "ui.dialog.commands"
         | "ui.dialog.qselect"
         | "ui.dialog.parameters"

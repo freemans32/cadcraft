@@ -64,11 +64,11 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ## Où nous en sommes (reprise de session)
 
-*Dernière mise à jour : 8 décembre 2026 (base : officiel 787864e05 du 4 décembre). Réorganisation : l'historique et les plans détaillés sont passés dans `docs/fork/`.*
+*Dernière mise à jour : 9 décembre 2026 (base : officiel 787864e05 du 4 décembre). Réorganisation : l'historique et les plans détaillés sont passés dans `docs/fork/`.*
 
 ### Derniers travaux (détail dans le journal)
 
-- Convertir un plan existant (`DUCTCONVERT`, 8 décembre) : gaines rondes et rectangulaires, tubes et liaisons frigo, bouches, appareils et accessoires en blocs ; **à essayer en entier par Guillaume** (PC et web)
+- Convertir un plan existant (`DUCTCONVERT`, 9 décembre) : onglets Calques, Tronçons (un par un) et Blocs ; réduction après le té ; coudes ronds en gores ; **guide intégré avec images** (Aide > Guide de la conversion, ou bouton Guide) ; **à essayer en entier par Guillaume** (PC et web)
 - Mise à jour sur l'officiel (6 décembre) : `perso` = officiel 787864e05 + fork ; web DWG par `vendor/craft-dwg` ; officiel gardé pour #3139, #2785, #1277 ; clic sur un récent de la page de démarrage corrigé sur le web
 - Poignées, aperçu et Tab : poutres, poteaux, goulottes, murs-rideaux, escalier ; poignées de sommets des objets à contour (4 décembre, plan terminé)
 - Portes/fenêtres : déplacement visible et gardé dans un mur, Tab = sens d'ouverture, fenêtres à battants réglables (4 décembre)
