@@ -20,6 +20,8 @@ const MAX_LINES: usize = 8000;
 /// The most blocks converted in one call, and the most refusals reported.
 const MAX_BLOCKS: usize = 2000;
 const MAX_PROBLEMS: usize = 20;
+/// The most runs listed in a preview.
+const MAX_LIST: usize = 3000;
 /// The drawing units offered: name, millimetres per unit, `INSUNITS`.
 const UNITS: [(&str, f64, i64); 3] = [("mm", 1.0, 4), ("cm", 10.0, 5), ("m", 1000.0, 6)];
 /// What a layer of single lines can be (a PIPEADD service).
@@ -64,6 +66,12 @@ struct Seg {
 struct Run {
     d: f64,
     axis: Seg,
+}
+
+/// What names a run across previews: the middle of its axis in millimetres, with the unit read.
+fn key_of(axis: Seg) -> String {
+    let m = (axis.a + axis.b) * 0.5;
+    format!("{:.1},{:.1}", m.x, m.y)
 }
 
 /// A layer asked for, and what it holds.
@@ -163,7 +171,12 @@ fn guess(name: &str) -> &'static str {
 fn read(s: &Session) -> Result<Plan> {
     let d = s.doc()?;
     let mut plan = Plan { layers: HashMap::new(), blocks: Vec::new(), labels: Vec::new() };
+    // A layer that is off or frozen is not part of the plan being read (often what CADCraft already drew).
+    let hidden: HashSet<String> = d.layers.iter().filter(|l| !l.on || l.frozen).map(|l| l.name.to_lowercase()).collect();
     for e in d.model.iter() {
+        if hidden.contains(&e.common.layer.to_lowercase()) {
+            continue;
+        }
         match &e.kind {
             EntityKind::Text(t) => plan.labels.push((t.insert.xy(), t.value.clone())),
             EntityKind::MText(t) => plan.labels.push((t.insert.xy(), t.contents.clone())),
@@ -263,11 +276,16 @@ fn tubes_in(text: &str) -> Vec<String> {
 
 /// The nearest label within 1.5 m of `run` from which `read` gets something.
 fn near<T>(labels: &[(Vec2, String)], axis: Seg, mm: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+    near_within(labels, axis, mm, 1500.0, read)
+}
+
+/// The nearest label within `reach` millimetres from which `read` gets something.
+fn near_within<T>(labels: &[(Vec2, String)], axis: Seg, mm: f64, reach: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
     labels
         .iter()
         .filter_map(|(p, text)| {
             let d = distance(axis, *p);
-            if d > 1500.0 / mm {
+            if d > reach / mm {
                 return None;
             }
             Some((d, read(text)?))
@@ -327,7 +345,7 @@ fn merge(mut lines: Vec<Seg>, gap: f64) -> Vec<Seg> {
 }
 
 /// Two parallel lines a duct's width apart are a duct: its runs (their axes) and the number of
-/// lines left alone. A round duct is a standard diameter wide, a rectangular one 100 to 2500 mm.
+/// lines left alone. A round duct is a standard diameter wide, a rectangular one 100 to 1500 mm.
 /// `mm` is millimetres per drawing unit.
 fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, usize) {
     // (share of the shorter line covered, covered length, the two lines, the run)
@@ -343,13 +361,40 @@ fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, usize) {
             let width = if round {
                 DIAMETERS.into_iter().find(|d| (d - measured).abs() <= (d * 0.02).max(2.0))
             } else {
-                (99.0..=2501.0).contains(&measured).then(|| (measured / 5.0).round() * 5.0)
+                (99.0..=1501.0).contains(&measured).then(|| (measured / 5.0).round() * 5.0)
             };
             let Some(d) = width else { continue };
             let (t, v) = (dot(m.a - l.a, u), dot(m.b - l.a, u));
             let (t0, t1) = (t.min(v).max(0.0), t.max(v).min(len));
             // Shorter than it is wide: the folds of a flexible duct or a fitting, not a run.
-            if t1 - t0 <= apart.abs() {
+            // A rectangular section has no standard width: a short piece is the fold of a fitting, not a run.
+            let standard = DIAMETERS.iter().any(|d| (d - measured).abs() <= (d * 0.02).max(2.0));
+            if t1 - t0 <= apart.abs() * if standard { 1.0 } else { 2.0 } {
+                continue;
+            }
+            // Another parallel line between the two, over most of their length: the two are not one duct.
+            // One right in the middle is the axis some exports draw: it is no obstacle.
+            let side_of = |k: usize, n: &Seg| -> Option<(f64, f64)> {
+                if k == i || k == j || cross(u, dir(*n)).abs() > 0.01 {
+                    return None;
+                }
+                let (p, q) = (dot(n.a - l.a, u), dot(n.b - l.a, u));
+                Some((cross(u, n.a - l.a), (p.max(q).min(t1) - p.min(q).max(t0)).max(0.0)))
+            };
+            let mid_tol = (apart.abs() * 0.08).max(2.0 / mm);
+            let between = lines.iter().enumerate().any(|(k, n)| {
+                let Some((off, covered)) = side_of(k, n) else { return false };
+                let inside = off * apart > 0.0 && off.abs() > 1.0 / mm && off.abs() < apart.abs() - 1.0 / mm;
+                inside && (off.abs() - apart.abs() / 2.0).abs() > mid_tol && covered >= 0.5 * (t1 - t0)
+            });
+            // One of the two is the axis of a wider duct: its other edge is as far beyond it as the first is before it.
+            let axis_of_wider = lines.iter().enumerate().any(|(k, n)| {
+                let Some((off, covered)) = side_of(k, n) else { return false };
+                let beyond = off * apart > 0.0 && (off.abs() - 2.0 * apart.abs()).abs() <= mid_tol * 2.0;
+                let behind = off * apart < 0.0 && (off.abs() - apart.abs()).abs() <= mid_tol * 2.0;
+                (beyond || behind) && covered >= 0.5 * (t1 - t0)
+            });
+            if between || axis_of_wider {
                 continue;
             }
             let half = Vec2::new(-u.y, u.x) * (apart / 2.0);
@@ -479,14 +524,24 @@ fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
         return (runs, 0);
     }
     let (mut runs, alone) = pair(&merge(lines.to_vec(), 300.0 / mm), mm, kind == "round");
+    // A round duct is as wide as a standard diameter: its width is that diameter, not the width rounded to 5.
+    for r in &mut runs {
+        if let Some(d) = DIAMETERS.iter().find(|d| (**d - r.d).abs() <= 2.0) {
+            r.d = *d;
+        }
+    }
     connect(&mut runs, mm);
     close_transitions(&mut runs, mm);
+    runs.retain(|r| r.axis.a.dist(r.axis.b) * mm >= 50.0);
     (runs, alone)
 }
 
 /// A run to create: what it is, its size as the totals show it, and the PIPEADD or DUCTADD call.
 struct Make {
     kind: String,
+    layer: String,
+    /// For a pipe: the sizes its labels give (a refrigerant link: liquid, then gas; else the DN).
+    tubes: Vec<String>,
     size: String,
     axis: Seg,
     length: f64,
@@ -506,6 +561,18 @@ fn disagreements(runs: &[Run], labels: &[(Vec2, String)], mm: f64) -> Vec<Value>
         .collect()
 }
 
+/// Round or rectangular, for a layer that holds both: what a label beside the run says, else what its width is.
+fn duct_shape(run: &Run, labels: &[(Vec2, String)], mm: f64) -> &'static str {
+    let close = |a: f64, b: f64| (a - b).abs() <= b * 0.03 + 2.0;
+    if near(labels, run.axis, mm, |t| sides_in(t).filter(|(a, b)| close(*a, run.d) || close(*b, run.d))).is_some() {
+        return "rect";
+    }
+    if near(labels, run.axis, mm, |t| diameter_in(t).filter(|d| close(*d, run.d) && sides_in(t).is_none())).is_some() {
+        return "round";
+    }
+    if DIAMETERS.iter().any(|d| close(run.d, *d)) { "round" } else { "rect" }
+}
+
 /// The run of `layer` with the size its width and labels give.
 fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &mut Vec<Value>) -> Make {
     let points = json!([[run.axis.a.x, run.axis.a.y], [run.axis.b.x, run.axis.b.y]]);
@@ -515,30 +582,19 @@ fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &
         w.push(json!({ "what": what, "at": at, "text": text, "measured": measured, "layer": layer.name }));
     };
     let air = str_param(&layer.ask, "air").unwrap_or("auto");
-    let (size, mut call) = if PIPES.contains(&layer.kind.as_str()) {
-        let mut call = json!({ "points": points, "service": layer.kind });
-        let size = if layer.kind.starts_with("refrigerant") {
-            let mut tubes = near(labels, run.axis, mm, |t| Some(tubes_in(t)).filter(|v| !v.is_empty())).unwrap_or_default();
-            if tubes.is_empty() {
-                tubes.extend(str_param(&layer.ask, "size").map(str::to_string));
-                tubes.extend(str_param(&layer.ask, "gas").map(str::to_string));
-            }
-            if let Some(liquid) = tubes.first() {
-                call["dn"] = json!(liquid);
-            }
-            if let Some(gas) = tubes.get(1).filter(|_| matches!(layer.kind.as_str(), "refrigerantPair" | "refrigerantTriple")) {
-                call["gas"] = json!(gas);
-            }
-            if tubes.is_empty() { "?".to_string() } else { tubes.join(" - ") }
+    let kind = if layer.kind == "auto" { duct_shape(&run, labels, mm) } else { layer.kind.as_str() };
+    let mut tubes: Vec<String> = Vec::new();
+    let (size, mut call) = if PIPES.contains(&kind) {
+        let call = json!({ "points": points, "service": layer.kind });
+        // The size comes from a label right by the run (70 cm); the runs with none take it from the runs they join.
+        tubes = if layer.kind.starts_with("refrigerant") {
+            near_within(labels, run.axis, mm, 700.0, |t| Some(tubes_in(t)).filter(|v| !v.is_empty())).unwrap_or_default()
         } else {
-            let dn = near(labels, run.axis, mm, diameter_in).or_else(|| str_param(&layer.ask, "size").and_then(leading_number));
-            if let Some(dn) = dn {
-                call["dn"] = json!(dn);
-            }
-            dn.map_or_else(|| "?".to_string(), |d| format!("DN{d}"))
+            near_within(labels, run.axis, mm, 700.0, diameter_in).map(|d| vec![d.to_string()]).unwrap_or_default()
         };
+        let size = String::new();
         (size, call)
-    } else if layer.kind == "rect" {
+    } else if kind == "rect" {
         let width = run.d;
         let labelled = near(labels, run.axis, mm, |t| {
             let (a, b) = sides_in(t)?;
@@ -561,7 +617,51 @@ fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &
     if let Some(a) = near(labels, run.axis, mm, altitude_in) {
         call["altitude"] = json!(a);
     }
-    Make { kind: layer.kind.clone(), size, axis: run.axis, length, call }
+    Make { kind: kind.to_string(), layer: layer.name.clone(), tubes, size, axis: run.axis, length, call }
+}
+
+/// Gives the pipes with no size label the size of the pipes they join, then what the layer says, and writes every size into its call.
+fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
+    let near_end = |a: &Seg, b: &Seg| [a.a, a.b].iter().any(|p| [b.a, b.b].iter().any(|q| p.dist(*q) <= 200.0 / mm));
+    let mut known: Vec<usize> = (0..makes.len()).filter(|i| PIPES.contains(&makes[*i].kind.as_str()) && !makes[*i].tubes.is_empty()).collect();
+    let mut pending: Vec<usize> = (0..makes.len()).filter(|i| PIPES.contains(&makes[*i].kind.as_str()) && makes[*i].tubes.is_empty()).collect();
+    loop {
+        let found: Vec<(usize, Vec<String>)> = pending
+            .iter()
+            .filter_map(|&i| {
+                let from = known.iter().find(|&&j| makes[j].kind == makes[i].kind && near_end(&makes[i].axis, &makes[j].axis))?;
+                Some((i, makes[*from].tubes.clone()))
+            })
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        for (i, t) in found {
+            makes[i].tubes = t;
+            pending.retain(|k| *k != i);
+            known.push(i);
+        }
+    }
+    for m in makes.iter_mut().filter(|m| PIPES.contains(&m.kind.as_str())) {
+        if m.tubes.is_empty()
+            && let Some(l) = layers.iter().find(|l| l.name == m.layer)
+        {
+            m.tubes.extend(str_param(&l.ask, "size").map(str::to_string));
+            m.tubes.extend(str_param(&l.ask, "gas").map(str::to_string));
+        }
+        let refrigerant = m.kind.starts_with("refrigerant");
+        if let Some(first) = m.tubes.first() {
+            m.call["dn"] = if refrigerant { json!(first) } else { json!(leading_number(first)) };
+        }
+        if let Some(gas) = m.tubes.get(1).filter(|_| matches!(m.kind.as_str(), "refrigerantPair" | "refrigerantTriple")) {
+            m.call["gas"] = json!(gas);
+        }
+        m.size = match (m.tubes.is_empty(), refrigerant) {
+            (true, _) => "?".to_string(),
+            (false, true) => m.tubes.join(" - "),
+            (false, false) => format!("DN{}", m.tubes[0]),
+        };
+    }
 }
 
 /// The layers asked for.
@@ -574,9 +674,9 @@ fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
     let mut seen = HashSet::new();
     for item in list {
         let name = item.as_str().or_else(|| str_param(&item, "name")).ok_or_else(|| bad(CMD, "each of `layers` is a name or {name, as?, air?}"))?;
-        let kind = str_param(&item, "as").unwrap_or("round");
-        if kind != "round" && kind != "rect" && !PIPES.contains(&kind) {
-            return Err(bad(CMD, format!("`as` is round, rect or one of {}", PIPES.join(", "))));
+        let kind = str_param(&item, "as").unwrap_or("auto");
+        if !["auto", "round", "rect"].contains(&kind) && !PIPES.contains(&kind) {
+            return Err(bad(CMD, format!("`as` is auto, round, rect or one of {}", PIPES.join(", "))));
         }
         if !name.is_empty() && seen.insert(name.to_lowercase()) {
             out.push(Layer { name: name.to_string(), kind: kind.to_string(), ask: item.clone() });
@@ -619,6 +719,8 @@ struct Placing<'a> {
     labels: &'a [(Vec2, String)],
     saved: HashSet<String>,
     terminals: Vec<Value>,
+    /// The axes of the ducts just made, where an accessory is put.
+    axes: Vec<Seg>,
 }
 
 /// Creates the object a block stands for.
@@ -639,16 +741,24 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
             }
             call["model"] = json!(model_name(&b.name));
         }
-        let flow = near(ctx.labels, Seg { a: b.centre, b: b.centre }, mm, flow_in);
+        // Only a label right by the terminal is its own: further away, it is a duct's.
+        let flow = near_within(ctx.labels, Seg { a: b.centre, b: b.centre }, mm, 500.0, flow_in);
         if let Some(q) = flow {
             call["flow"] = json!(q);
         }
-        let made = super::hvac::run_airterminaladd(s, &call)?;
+        let made = match super::hvac::run_airterminaladd(s, &call) {
+            Err(_) if call.get("flow").is_some() => {
+                // No model carries this flow: the terminal is placed anyway, the flow left to the designer.
+                call.as_object_mut().map(|c| c.remove("flow"));
+                super::hvac::run_airterminaladd(s, &call)?
+            }
+            other => other?,
+        };
         let handles = made["handles"].as_array().cloned().unwrap_or_default();
         ctx.terminals.extend(handles.iter().cloned());
         Ok(Value::Array(handles))
     } else if EQUIPMENT.contains(&kind) {
-        let call = json!({ "at": at, "kind": kind, "length": length, "width": width, "rotation": b.rotation, "reference": b.name.chars().take(60).collect::<String>() });
+        let call = json!({ "at": at, "kind": kind, "length": length, "width": width, "rotation": b.rotation });
         let made = super::equipment::run_add(s, &call)?;
         // The power of the library\'s default model says nothing about this unit: left blank.
         super::equipment::run_edit(s, &json!({ "handle": made["handle"], "capacityKw": null, "heatingKw": null }))?;
@@ -657,6 +767,15 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
         }
         Ok(json!([made["handle"]]))
     } else {
+        // The symbol is drawn on its duct, not always to the millimetre: it goes to the nearest axis within 300 mm.
+        let reach = 300.0 / mm;
+        let nearest = ctx.axes.iter().map(|a| (distance(*a, b.centre), *a)).filter(|n| n.0 <= reach).min_by(|x, y| x.0.total_cmp(&y.0));
+        let at = nearest.map_or(at, |(_, a)| {
+            let r = a.b - a.a;
+            let t = (dot(b.centre - a.a, r) / dot(r, r).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+            let p = a.a + r * t;
+            json!([p.x, p.y])
+        });
         let made = super::duct_acc::run_add(s, &json!({ "at": at, "type": kind }))?;
         Ok(json!([made["handle"]]))
     }
@@ -692,7 +811,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             best = Some((unit, found));
         }
     }
-    let Some(((unit, mm, insunits), found)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
+    let Some(((unit, mm, insunits), _)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
+    // What each layer would give as ducts of any section, in the unit chosen.
+    let found: BTreeMap<String, usize> = plan
+        .layers
+        .iter()
+        .filter(|(_, d)| d.lines.len() <= MAX_LINES)
+        .map(|(name, d)| (name.clone(), detect(&d.lines, mm, "auto").0.len()))
+        .collect();
 
     let (mut warnings, mut makes, mut round) = (Vec::new(), Vec::new(), Vec::new());
     let (mut alone, mut skipped) = (0, 0);
@@ -701,12 +827,16 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let (runs, left) = detect(&d.lines, mm, &layer.kind);
         alone += left;
         skipped += d.skipped;
-        if layer.kind == "round" {
-            round.extend(runs.iter().copied());
+        for r in runs {
+            let m = make(layer, r, &plan.labels, mm, &mut warnings);
+            if m.kind == "round" {
+                round.push(r);
+            }
+            makes.push(m);
         }
-        makes.extend(runs.into_iter().map(|r| make(layer, r, &plan.labels, mm, &mut warnings)));
     }
     warnings.extend(disagreements(&round, &plan.labels, mm));
+    settle_pipes(&mut makes, &layers, mm);
     // (what, size) → number of runs and length in metres.
     let mut totals: BTreeMap<(&str, &str), (usize, f64)> = BTreeMap::new();
     for m in &makes {
@@ -719,7 +849,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     let (mut handles, mut problems) = (Vec::new(), Vec::new());
-    let mut ctx = Placing { mm, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new() };
+    let mut ctx = Placing { mm, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && (!makes.is_empty() || !wanted.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {
@@ -738,6 +868,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                     let new = v["handles"].as_array().cloned().unwrap_or_default();
                     if !PIPES.contains(&m.kind.as_str()) {
                         ducts.push((m.axis, new.clone()));
+                        ctx.axes.push(m.axis);
                     }
                     handles.extend(new);
                 }
@@ -785,6 +916,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "found": found,
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
         "objects": wanted.len(),
+        "list": makes.iter().take(MAX_LIST).map(|m| {
+            let (a, b) = (m.axis.a, m.axis.b);
+            json!({ "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length })
+        }).collect::<Vec<_>>(),
         "unrecognized": alone,
         "skipped": skipped,
         "warnings": warnings,

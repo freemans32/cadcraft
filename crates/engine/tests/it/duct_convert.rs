@@ -132,3 +132,25 @@ fn a_fitting_block_gives_its_air_to_the_converted_ducts_it_sits_on() {
     assert!(air.to_string().to_lowercase().contains("extract"), "{air}");
     assert!(!handles.is_empty());
 }
+
+#[test]
+fn a_duct_drawn_with_its_axis_is_one_duct_and_a_layer_that_is_off_is_not_read() {
+    let mut s = metric_on("EXT");
+    // Two edges 600 apart and the axis between them, as some exports draw a duct; and a round one beside it.
+    lines(
+        &mut s,
+        &[
+            ([0.0, 0.0], [4000.0, 0.0]),
+            ([0.0, 250.0], [4000.0, 250.0]),
+            ([0.0, 500.0], [4000.0, 500.0]),
+            ([0.0, 3000.0], [4000.0, 3000.0]),
+            ([0.0, 3250.0], [4000.0, 3250.0]),
+        ],
+    );
+    let seen = s.execute("ductconvert", &json!({ "layers": ["EXT"], "preview": true })).unwrap();
+    let sizes: Vec<String> = runs(&seen).into_iter().map(|r| r.0).collect();
+    assert_eq!(sizes, ["600x300", "Ø250"], "the axis is not a duct edge: {seen}");
+    s.execute("layer.set", &json!({ "name": "EXT", "on": false })).unwrap();
+    let off = s.execute("ductconvert", &json!({ "layers": ["EXT"], "preview": true })).unwrap();
+    assert!(runs(&off).is_empty(), "what CADCraft or the user hid is left alone");
+}

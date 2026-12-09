@@ -29,7 +29,8 @@ struct Row {
 }
 
 /// What a layer can be converted as: the DUCTCONVERT value and its label.
-const LAYER_KINDS: [(&str, &str); 13] = [
+const LAYER_KINDS: [(&str, &str); 14] = [
+    ("auto", "Ducts (round or rectangular)"),
     ("round", "Round duct"),
     ("rect", "Rectangular duct"),
     ("refrigerantPair", "Refrigerant link"),
@@ -79,7 +80,7 @@ struct LayerChoice {
 
 impl Default for LayerChoice {
     fn default() -> Self {
-        LayerChoice { kind: "round".into(), air: "auto".into(), height: 300.0, size: String::new(), gas: String::new() }
+        LayerChoice { kind: "auto".into(), air: "auto".into(), height: 300.0, size: String::new(), gas: String::new() }
     }
 }
 
@@ -451,7 +452,7 @@ fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &'static str
 /// The three choices of a ticked layer: what it is, its air, and the size for runs with no label.
 fn choose_layer(ui: &mut egui::Ui, name: &str, c: &mut LayerChoice) -> bool {
     let mut changed = choose_kind(ui, ("convert_as", name), &LAYER_KINDS, &mut c.kind);
-    let duct = c.kind == "round" || c.kind == "rect";
+    let duct = matches!(c.kind.as_str(), "auto" | "round" | "rect");
     if duct {
         egui::ComboBox::from_id_salt(("convert_air", name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
             for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
@@ -462,7 +463,7 @@ fn choose_layer(ui: &mut egui::Ui, name: &str, c: &mut LayerChoice) -> bool {
         ui.label("—");
     }
     ui.horizontal(|ui| {
-        if c.kind == "rect" {
+        if c.kind == "rect" || c.kind == "auto" {
             let height = ui.label(crate::tl!("Height"));
             changed |= ui.add(egui::DragValue::new(&mut c.height).range(50.0..=3000.0).suffix(" mm")).labelled_by(height.id).changed();
         } else if c.kind == "round" {

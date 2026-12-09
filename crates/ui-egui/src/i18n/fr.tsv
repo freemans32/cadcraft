@@ -4557,3 +4557,4 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	No size label: {size} supposed	Pas d'étiquette de taille : {size} supposé
 	{n} objects created. The originals are kept; Undo removes the new objects.	{n} objets créés. Les originaux sont gardés ; Annuler retire les nouveaux objets.
 	Elbow or fitting	Coude ou raccord
+	Ducts (round or rectangular)	Gaines (circulaires ou rectangulaires)
