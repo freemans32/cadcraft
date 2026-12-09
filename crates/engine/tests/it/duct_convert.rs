@@ -173,3 +173,28 @@ fn a_run_can_be_changed_or_left_out_by_its_key() {
     assert_eq!(done["problems"], json!([]));
     assert_eq!(done["handles"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn a_tee_on_a_change_of_size_puts_the_reducer_past_the_tee() {
+    let mut s = metric_on("AIR");
+    // A 315 run ends at the tee of a 250 branch; the 160 run starts at the same point.
+    lines(
+        &mut s,
+        &[
+            ([0.0, -157.5], [3000.0, -157.5]),
+            ([0.0, 157.5], [3000.0, 157.5]),
+            ([3000.0, -80.0], [8000.0, -80.0]),
+            ([3000.0, 80.0], [8000.0, 80.0]),
+            ([2875.0, 300.0], [2875.0, 3000.0]),
+            ([3125.0, 300.0], [3125.0, 3000.0]),
+        ],
+    );
+    let seen = s.execute("ductconvert", &json!({ "layer": "AIR", "preview": true })).unwrap();
+    let list = seen["list"].as_array().unwrap();
+    let start_of = |size: &str| {
+        list.iter().filter(|r| r["size"] == size).map(|r| r["a"][0].as_f64().unwrap().min(r["b"][0].as_f64().unwrap())).fold(f64::MAX, f64::min)
+    };
+    let piece = list.iter().find(|r| r["size"] == "Ø315" && (r["a"][0].as_f64().unwrap() - r["b"][0].as_f64().unwrap()).abs() < 400.0);
+    assert!(piece.is_some(), "a short run of the wide size goes from the tee to the reducer: {list:?}");
+    assert!(start_of("Ø160") > 3000.0 + 100.0, "the narrow run starts after the tee, where the cone is: {list:?}");
+}

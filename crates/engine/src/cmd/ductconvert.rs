@@ -461,7 +461,7 @@ fn connect(runs: &mut Vec<Run>, mm: f64) {
     while let Some((g, tail)) = rest.split_first_mut() {
         for h in tail.iter_mut() {
             let Some((p, _)) = meet(g.axis, h.axis, 1e-6) else { continue };
-            let reach = 2.0 * g.d.max(h.d) / mm;
+            let reach = 3.0 * g.d.max(h.d) / mm;
             let (u, v) = (near_end(&mut g.axis, p), near_end(&mut h.axis, p));
             if u.dist(p) <= reach && v.dist(p) <= reach {
                 (*u, *v) = (p, p);
@@ -505,16 +505,54 @@ fn close_transitions(runs: &mut [Run], mm: f64) {
             if g.d == h.d || cross(u, dir(h.axis)).abs() > 0.01 || cross(u, h.axis.a - g.axis.a).abs() > 20.0 / mm {
                 continue;
             }
-            let reach = 2.0 * g.d.max(h.d) / mm;
+            let reach = 3.0 * g.d.max(h.d) / mm;
             let p = near_end(&mut g.axis, (h.axis.a + h.axis.b) * 0.5);
             let q = near_end(&mut h.axis, *p);
             if p.dist(*q) <= reach {
-                let middle = (*p + *q) * 0.5;
-                (*p, *q) = (middle, middle);
+                // The cone of the reducer starts where the wide run ends and lies along the narrow one: the narrow run keeps its own end
+                // and the wide one stops a cone's length from it (the middle if the gap is shorter than the cone).
+                let (wide, narrow) = if g.d > h.d { (*p, *q) } else { (*q, *p) };
+                let cone = (g.d - h.d).abs() / 2.0 / 15f64.to_radians().tan() / mm;
+                let gap = wide.dist(narrow);
+                let meet = if gap > cone { narrow + (wide - narrow) * (cone / gap) } else { (*p + *q) * 0.5 };
+                (*p, *q) = (meet, meet);
             }
         }
         rest = tail;
     }
+}
+
+/// A run of one width meeting an in-line run of another at the point where a branch arrives (a tee on the change of size): the reducer is drawn past the tee,
+/// as a drawer would, so both runs move there. A short piece of the wide run, 0.7 of its width, goes from the tee to the reducer; the narrow run starts there.
+fn lift_reducers(runs: &mut Vec<Run>, mm: f64) {
+    let mut added = Vec::new();
+    for i in 0..runs.len() {
+        for j in 0..runs.len() {
+            let (wide, narrow) = (runs[i], runs[j]);
+            if i == j || wide.d <= narrow.d || cross(dir(wide.axis), dir(narrow.axis)).abs() > 0.01 {
+                continue;
+            }
+            let (w_end, n_end) = (near_end(&mut runs[i].axis, narrow.axis.a).clone(), near_end(&mut runs[j].axis, wide.axis.a).clone());
+            let (w_end, n_end) = if w_end.dist(n_end) <= 2.0 / mm { (w_end, n_end) } else { continue };
+            let branch = runs.iter().enumerate().any(|(k, r)| {
+                k != i
+                    && k != j
+                    && (r.axis.a.dist(w_end) <= 2.0 / mm || r.axis.b.dist(w_end) <= 2.0 / mm)
+                    && cross(dir(r.axis), dir(wide.axis)).abs() > 0.5
+            });
+            let far = if narrow.axis.a.dist(n_end) < narrow.axis.b.dist(n_end) { narrow.axis.b } else { narrow.axis.a };
+            let shift = 0.7 * wide.d / mm;
+            let room = far.dist(n_end);
+            if !branch || room < shift + 300.0 / mm {
+                continue;
+            }
+            let meet = n_end + (far - n_end) * (shift / room);
+            // The wide run stops at the tee; a short piece of it goes on to the reducer.
+            added.push(Run { d: wide.d, axis: Seg { a: w_end, b: meet } });
+            *near_end(&mut runs[j].axis, n_end) = meet;
+        }
+    }
+    runs.extend(added);
 }
 
 fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
@@ -532,6 +570,7 @@ fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
     }
     connect(&mut runs, mm);
     close_transitions(&mut runs, mm);
+    lift_reducers(&mut runs, mm);
     runs.retain(|r| r.axis.a.dist(r.axis.b) * mm >= 50.0);
     (runs, alone)
 }

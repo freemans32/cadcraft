@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Réductions à la conversion** : un té sur un changement de diamètre donne maintenant le cône de réduction juste après le té (comme sur les plans d'étude), et deux gaines alignées jusqu'à 3 diamètres d'écart se rejoignent. Dessin des réductions, poignées et dessin automatique inchangés.
+
 - **Coudes ronds en gores** : un coude rond de 30° ou plus est dessiné avec des traits en travers (un tous les 22,5°), comme sur les plans d'étude. Fenêtre Convertir : onglet « Tronçons : un par un » (type, taille, air, écarter).
 
 - **9 décembre** : un clic sur le plan fait défiler la liste jusqu'à la ligne cochée (recherche vidée). Onglet Blocs : « Coude ou raccord » avec un sens d'air (soufflage, reprise, air neuf, rejet) donné aux gaines converties que le bloc touche ; deviné d'après le nom (`guess_air`).
