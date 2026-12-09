@@ -159,6 +159,8 @@ pub struct ConvertDlgState {
     focus: Option<String>,
     /// A pick on the drawing: scroll the list to the first ticked row, once.
     reveal: bool,
+    /// Leave the converted lines and blocks visible (by default they are hidden).
+    keep_originals: bool,
     /// The selection as the window left it: a different one was made by the user on the drawing.
     shown: std::collections::HashSet<cadcraft_doc::Handle>,
     connect_terminals: bool,
@@ -225,7 +227,7 @@ impl ConvertDlgState {
                 v
             })
             .collect();
-        json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals })
+        json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals, "hide": !preview && !self.keep_originals })
     }
 
     fn fail(&mut self, e: String) {
@@ -304,9 +306,14 @@ pub fn open(app: &mut CadApp) {
 fn highlight(app: &mut CadApp) {
     let Some(st) = app.convert_dlg.as_ref() else { return };
     let Ok(d) = app.session.doc() else { return };
+    // Each tab shows what it is about: the ticked blocks alone on the blocks tab, the ticked layers elsewhere.
+    let blocks = st.tab == Tab::Blocks;
     let ticked = |e: &cadcraft_doc::Entity| {
-        st.ticked.contains(&e.common.layer)
-            || matches!(&e.kind, EntityKind::Insert(i) if st.ticked_blocks.contains(&cadcraft_engine::converted_block_name(&i.block)))
+        if blocks {
+            matches!(&e.kind, EntityKind::Insert(i) if st.ticked_blocks.contains(&cadcraft_engine::converted_block_name(&i.block)))
+        } else {
+            st.ticked.contains(&e.common.layer)
+        }
     };
     let handles: Vec<String> = d.model.iter().filter(|e| ticked(e)).map(|e| e.handle.hex()).collect();
     let p = if handles.is_empty() { json!({ "clear": true }) } else { json!({ "handles": handles }) };
@@ -397,7 +404,15 @@ pub fn refresh(app: &mut CadApp) {
     if let Some(st) = app.convert_dlg.as_mut() {
         st.preview = None;
         match counted {
-            Some(Ok(v)) => st.preview = Some(v),
+            Some(Ok(v)) => {
+                // The ticked layers have been read: what their runs carry is better than their name.
+                for r in &mut st.rows {
+                    if let Some(a) = v["layerAir"][r.name.as_str()].as_str() {
+                        r.air = a.to_string();
+                    }
+                }
+                st.preview = Some(v);
+            }
             Some(Err(e)) => st.fail(e),
             None => {}
         }
@@ -491,7 +506,7 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
     if reveal.is_some() {
         st.reveal = false;
     }
-    egui::ScrollArea::horizontal().id_salt("convert_layers").auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt("convert_layers").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
         let mut t = fixed_table(ui, "convert_layers_grid", &[260.0, 120.0, 90.0, 70.0, 70.0, 130.0, 170.0, 130.0, 260.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
@@ -644,7 +659,7 @@ fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
     if reveal.is_some() {
         st.reveal = false;
     }
-    egui::ScrollArea::horizontal().id_salt("convert_run_list").auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt("convert_run_list").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
         let mut t = fixed_table(ui, "convert_runs_grid", &[60.0, 150.0, 190.0, 170.0, 150.0, 130.0, 90.0, 90.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
@@ -660,7 +675,7 @@ fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
             body.rows(ROW, shown.len(), |mut row| {
                 let r = shown[row.index()];
                 let Some(key) = r["key"].as_str() else { return };
-                let detected = r["as"].as_str().unwrap_or("round");
+                let detected = r["found"].as_str().or(r["as"].as_str()).unwrap_or("round");
                 let mut e = st.edits.get(key).cloned().unwrap_or_default();
                 let before = (e.skip, e.kind.clone(), e.size.clone(), e.air.clone());
                 let mut on = !e.skip;
@@ -744,7 +759,7 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
     if reveal.is_some() {
         st.reveal = false;
     }
-    egui::ScrollArea::horizontal().id_salt("convert_blocks").auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::horizontal().id_salt("convert_blocks").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
         let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 190.0, 130.0, 200.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
@@ -819,15 +834,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom, mut edited) = (false, false, false, false, false);
     let mut layer_set = None;
     let mut guide = false;
+    let mut switched = false;
     let mut show: Option<(f64, f64)> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
     egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
+        let tab_before = st.tab;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers: ducts and pipes"));
             ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
             ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks: units and accessories"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide = ui.button(crate::tl!("Guide")).clicked());
         });
+        switched = st.tab != tab_before;
         let help = if st.tab == Tab::Runs {
             crate::tl!(
                 "Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list."
@@ -905,6 +923,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 convert_clicked = true;
             }
             ui.checkbox(&mut st.connect_terminals, crate::tl!("Connect the new terminals with flexible ducts"));
+            ui.checkbox(&mut st.keep_originals, crate::tl!("Keep the originals visible"));
         });
         if let Some(m) = &st.message {
             ui.label(if st.error { RichText::new(m).color(warn) } else { RichText::new(m) });
@@ -979,6 +998,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if guide {
         app.ui.dialog = Some("convertguide".into());
+    }
+    // A tab shows its own objects on the drawing.
+    if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
+        highlight(app);
     }
     if ticks || unit_changed {
         ticked_changed(app);

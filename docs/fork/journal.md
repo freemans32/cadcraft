@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Conversion : essais visuels sur un plan réel** : le choix d'un type « rectangulaire » sur un tronçon tenait pas (la liste rendait le type après changement et la fenêtre l'annulait) ; les morceaux sans étiquette qui touchent une gaine rectangulaire de même largeur restent rectangulaires ; chaque onglet ne montre à l'écran que ses objets (blocs seuls sur Blocs) ; après conversion, les traits et blocs convertis sont masqués (case « Garder les originaux visibles ») ; les copies numérotées d'un export (`-V2-CVC-…`) sont un seul bloc.
+
 - **Tés réduits à la conversion** : une branche près d'un changement de diamètre ne tire plus la réduction (le cône reste entre les deux gaines, comme sur le plan d'étude).
 
 - **Guide de la conversion** : fenêtre d'aide avec images (dessin d'essai à nous), ouverte par Aide > Guide de la conversion d'un plan existant ou par le bouton Guide de la fenêtre Convertir. Fichiers : `convertguide.rs`, `assets/convert-guide/`.

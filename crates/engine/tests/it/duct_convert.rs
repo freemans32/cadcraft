@@ -172,6 +172,45 @@ fn a_run_can_be_changed_or_left_out_by_its_key() {
     let done = s.execute("ductconvert", &json!({ "layers": ["EXT"], "edits": edits })).unwrap();
     assert_eq!(done["problems"], json!([]));
     assert_eq!(done["handles"].as_array().unwrap().len(), 1);
+    // The list still says what the run was, so a window can tell a change from what was found.
+    let run = seen["list"].as_array().unwrap().iter().find(|r| r["key"] == json!(keys[1])).unwrap();
+    assert_eq!((run["as"].as_str(), run["found"].as_str()), (Some("rect"), Some("round")), "{run}");
+}
+
+#[test]
+fn an_unlabelled_run_joining_a_rectangular_duct_of_its_width_is_rectangular_too() {
+    let mut s = metric_on("RET");
+    // 800 is also a round size: only the label on the first run says it is rectangular.
+    lines(
+        &mut s,
+        &[
+            ([0.0, -400.0], [5000.0, -400.0]),
+            ([0.0, 400.0], [4200.0, 400.0]),
+            ([5000.0, -400.0], [5000.0, 3000.0]),
+            ([4200.0, 400.0], [4200.0, 3000.0]),
+        ],
+    );
+    s.execute("text", &json!({ "at": [1000.0, 700.0], "text": "800x400", "height": 100 })).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "layers": ["RET"], "preview": true })).unwrap();
+    let kinds: Vec<&str> = seen["list"].as_array().unwrap().iter().map(|r| r["as"].as_str().unwrap()).collect();
+    assert!(kinds.iter().all(|k| *k == "rect"), "{kinds:?}");
+}
+
+#[test]
+fn converting_can_hide_what_was_converted_and_only_that() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, 0.0], [4000.0, 0.0]), ([0.0, 250.0], [4000.0, 250.0])]);
+    s.execute("layer.new", &json!({ "name": "OTHER", "current": true })).unwrap();
+    lines(&mut s, &[([0.0, 9000.0], [4000.0, 9000.0])]);
+    let source_lines = |s: &Session| {
+        s.doc().unwrap().model.iter().filter(|e| e.common.layer == "EXT" && e.common.visible && matches!(e.kind, cadcraft_doc::EntityKind::Line(_))).count()
+    };
+    assert_eq!(source_lines(&s), 2);
+    let done = s.execute("ductconvert", &json!({ "layers": ["EXT"], "hide": true })).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    assert_eq!(source_lines(&s), 0, "the two source lines are hidden");
+    let others = s.doc().unwrap().model.iter().filter(|e| e.common.layer == "OTHER" && e.common.visible).count();
+    assert_eq!(others, 1, "a line outside the converted runs stays");
 }
 
 #[test]
@@ -221,4 +260,13 @@ fn a_branch_beside_a_change_of_size_does_not_pull_the_reducer_along() {
     let narrow_start = list.iter().filter(|r| r["size"] == "Ø160").map(|r| x(r, "a").min(x(r, "b"))).fold(f64::MAX, f64::min);
     assert!((2990.0..3100.0).contains(&wide_end), "the wide run ends by the reducer, not at the branch: {list:?}");
     assert!((wide_end - narrow_start).abs() < 1.0, "the runs meet: {list:?}");
+}
+
+#[test]
+fn the_copies_an_export_numbers_are_listed_as_one_block() {
+    let name = cadcraft_engine::converted_block_name;
+    assert_eq!(name("Coude - 1D-V2-CVC-TOITURE BAT 3"), name("Coude - 1D"));
+    assert_eq!(name("Coude - 1D-V10-CVC-TOITURE BAT 3"), name("Coude - 1D"));
+    assert_eq!(name("Coude - 1D-6050100-CVC-TOITURE BAT 3"), name("Coude - 1D"));
+    assert_ne!(name("Grille - V2"), name("Grille"), "a variant that is part of the name stays");
 }

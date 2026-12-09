@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{layers?: [name | {name, as?: round|rect|<a pipe service>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
          size? (a pipe with no label: DN, or a refrigerant tube \"3/8\"), gas?}] (or layer: one name), blocks?: [{name (without the export's numbers), \
          as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
-         save? (true: keep it as a model of the drawing), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, preview?} → \
+         save? (true: keep it as a model of the drawing), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, hide? (hide the lines and blocks that were converted), preview?} → \
          {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
     )]
 }
@@ -110,7 +110,12 @@ fn base_name(name: &str) -> String {
         digits.len() >= 2 && digits.chars().all(|c| c.is_ascii_digit()) && (part.starts_with('V') || digits.len() >= 5)
     };
     let parts: Vec<&str> = name.split('-').collect();
-    let keep = parts.iter().skip(1).position(|p| numbered(p)).map_or(parts.len(), |i| i + 1);
+    // `V2-CVC-…`: the copy number of an export, one digit or more, before the project's suffix.
+    let copy = |i: usize| {
+        let p = parts[i];
+        p.strip_prefix('V').is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())) && parts.get(i + 1).is_some_and(|n| n.starts_with("CVC"))
+    };
+    let keep = (1..parts.len()).find(|&i| numbered(parts[i]) || copy(i)).unwrap_or(parts.len());
     parts.get(..keep).map_or_else(|| name.to_string(), |p| p.join("-"))
 }
 
@@ -628,6 +633,8 @@ fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
 /// A run to create: what it is, its size as the totals show it, and the PIPEADD or DUCTADD call.
 struct Make {
     kind: String,
+    /// What the run was before the user changed it (`kind` is what it becomes).
+    found: String,
     layer: String,
     /// For a pipe: the sizes its labels give (a refrigerant link: liquid, then gas; else the DN).
     tubes: Vec<String>,
@@ -708,7 +715,30 @@ fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &
     if let Some(a) = near(labels, run.axis, mm, altitude_in) {
         call["altitude"] = json!(a);
     }
-    Make { kind: kind.to_string(), layer: layer.name.clone(), tubes, d: run.d, size, axis: run.axis, length, call }
+    Make { kind: kind.to_string(), found: kind.to_string(), layer: layer.name.clone(), tubes, d: run.d, size, axis: run.axis, length, call }
+}
+
+/// A run with no label that joins a rectangular duct of its own width is the same duct (an elbow or a
+/// piece cut by a branch), even when that width is also a standard diameter.
+fn settle_shapes(makes: &mut [Make], layers: &[Layer], labels: &[(Vec2, String)], mm: f64) {
+    let close = |a: f64, b: f64| (a - b).abs() <= b * 0.03 + 2.0;
+    let joins = |a: &Seg, b: &Seg| [a.a, a.b].iter().any(|p| [b.a, b.b].iter().any(|q| p.dist(*q) <= 300.0 / mm));
+    loop {
+        let found: Vec<(usize, String)> = (0..makes.len())
+            .filter(|&i| makes[i].kind == "round" && layers.iter().any(|l| l.name == makes[i].layer && l.kind == "auto"))
+            .filter(|&i| near(labels, makes[i].axis, mm, |t| diameter_in(t).filter(|d| close(*d, makes[i].d))).is_none())
+            .filter_map(|i| {
+                let n = makes.iter().find(|n| n.kind == "rect" && close(n.d, makes[i].d) && joins(&n.axis, &makes[i].axis))?;
+                Some((i, n.size.clone()))
+            })
+            .collect();
+        if found.is_empty() {
+            return;
+        }
+        for (i, size) in found {
+            let _ = apply_edit(&mut makes[i], &json!({ "as": "rect", "size": size }));
+        }
+    }
 }
 
 /// Gives the pipes with no size label the size of the pipes they join, then what the layer says, and writes every size into its call.
@@ -753,6 +783,46 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
             (false, false) => format!("DN{}", m.tubes[0]),
         };
     }
+}
+
+/// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
+/// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
+fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<String>, mm: f64) -> Result<()> {
+    let wanted: HashSet<String> = asked.iter().map(|l| l.name.to_lowercase()).collect();
+    let inside = |a: Vec2, b: Vec2| {
+        done.iter().any(|(axis, d)| {
+            let reach = (d / 2.0 + 20.0) / mm;
+            distance(*axis, a) <= reach && distance(*axis, b) <= reach
+        })
+    };
+    let hide: Vec<_> = s
+        .doc()?
+        .model
+        .iter()
+        .filter(|e| e.common.visible)
+        .filter(|e| match &e.kind {
+            EntityKind::Line(l) => wanted.contains(&e.common.layer.to_lowercase()) && inside(l.a.xy(), l.b.xy()),
+            EntityKind::LwPolyline(p) => {
+                let close = p.vertices.first().filter(|_| p.closed);
+                wanted.contains(&e.common.layer.to_lowercase())
+                    && p.vertices.len() > 1
+                    && p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)).all(|(u, v)| inside(u.p, v.p))
+            }
+            // The bend of an elbow: its two ends lie on the edges of the runs it joins.
+            EntityKind::Arc(a) => {
+                let at = |t: f64| Vec2::new(a.center.x + a.radius * t.cos(), a.center.y + a.radius * t.sin());
+                wanted.contains(&e.common.layer.to_lowercase()) && inside(at(a.start), at(a.end))
+            }
+            EntityKind::Insert(i) => placed.contains(&base_name(&i.block)),
+            _ => false,
+        })
+        .map(|e| e.handle)
+        .collect();
+    let doc = s.doc_mut()?;
+    for h in hide {
+        let _ = doc.modify_entity(h, |e| e.common.visible = false);
+    }
+    Ok(())
 }
 
 /// What the user changed on one run of the preview: it is named by its `key`.
@@ -967,6 +1037,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     warnings.extend(disagreements(&round, &plan.labels, mm));
+    settle_shapes(&mut makes, &layers, &plan.labels, mm);
+    for m in &mut makes {
+        m.found = m.kind.clone();
+    }
     // What the user changed run by run, before the sizes are settled and counted.
     let edits: HashMap<String, &Value> =
         p.get("edits").and_then(Value::as_array).into_iter().flatten().filter_map(|e| Some((str_param(e, "key")?.to_string(), e))).collect();
@@ -1006,11 +1080,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             }
         };
         let mut ducts: Vec<(Seg, Vec<Value>)> = Vec::new();
+        // What was really drawn: the footprints of the runs, and the block names placed.
+        let (mut done, mut placed): (Vec<(Seg, f64)>, HashSet<String>) = (Vec::new(), HashSet::new());
         for m in &makes {
             let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::run_pipeadd(s, &m.call) } else { super::duct::run_ductadd(s, &m.call) };
             match made {
                 Ok(v) => {
                     let new = v["handles"].as_array().cloned().unwrap_or_default();
+                    done.push((m.axis, if PIPES.contains(&m.kind.as_str()) { 0.0 } else { m.d }));
                     if !PIPES.contains(&m.kind.as_str()) {
                         ducts.push((m.axis, new.clone()));
                         ctx.axes.push(m.axis);
@@ -1031,12 +1108,19 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                         refuse(&b.name, bad(CMD, "no converted duct passes through this block"));
                     } else if let Err(e) = super::duct::run_ductedit(s, &json!({ "handles": near, "air": air })) {
                         refuse(&b.name, e);
+                    } else {
+                        placed.insert(b.name.clone());
                     }
+                } else if !near.is_empty() {
+                    placed.insert(b.name.clone());
                 }
                 continue;
             }
             match place(s, b, kind, *save, &mut ctx) {
-                Ok(v) => handles.extend(v.as_array().into_iter().flatten().cloned()),
+                Ok(v) => {
+                    placed.insert(b.name.clone());
+                    handles.extend(v.as_array().into_iter().flatten().cloned());
+                }
                 Err(e) => refuse(&b.name, e),
             }
         }
@@ -1045,6 +1129,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             && let Err(e) = super::duct::run_ductconnect(s, &json!({ "terminals": ctx.terminals }))
         {
             refuse("connect", e);
+        }
+        if bool_or(p, "hide", false) {
+            hide_sources(s, &layers, &done, &placed, mm)?;
         }
     }
 
@@ -1089,7 +1176,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "list": makes.iter().take(MAX_LIST).map(|m| {
             let (a, b) = (m.axis.a, m.axis.b);
             json!({
-                "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
+                "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "found": m.found, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
                 "air": m.call["air"], "guess": air_guess(m, &plan.blocks, mm),
             })
         }).collect::<Vec<_>>(),
