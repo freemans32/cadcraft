@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Tés réduits à la conversion** : une branche près d'un changement de diamètre ne tire plus la réduction (le cône reste entre les deux gaines, comme sur le plan d'étude).
+
 - **Guide de la conversion** : fenêtre d'aide avec images (dessin d'essai à nous), ouverte par Aide > Guide de la conversion d'un plan existant ou par le bouton Guide de la fenêtre Convertir. Fichiers : `convertguide.rs`, `assets/convert-guide/`.
 
 - **Réductions à la conversion** : un té sur un changement de diamètre donne maintenant le cône de réduction juste après le té (comme sur les plans d'étude), et deux gaines alignées jusqu'à 3 diamètres d'écart se rejoignent. Dessin des réductions, poignées et dessin automatique inchangés.

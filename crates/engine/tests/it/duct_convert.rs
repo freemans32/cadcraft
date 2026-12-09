@@ -198,3 +198,27 @@ fn a_tee_on_a_change_of_size_puts_the_reducer_past_the_tee() {
     assert!(piece.is_some(), "a short run of the wide size goes from the tee to the reducer: {list:?}");
     assert!(start_of("Ø160") > 3000.0 + 100.0, "the narrow run starts after the tee, where the cone is: {list:?}");
 }
+
+#[test]
+fn a_branch_beside_a_change_of_size_does_not_pull_the_reducer_along() {
+    let mut s = metric_on("AIR");
+    // A 315 run, a 300 mm gap with a 250 branch in it, then a 160 run: the reducer stays between the two runs.
+    lines(
+        &mut s,
+        &[
+            ([0.0, -157.5], [3000.0, -157.5]),
+            ([0.0, 157.5], [3000.0, 157.5]),
+            ([3300.0, -80.0], [8000.0, -80.0]),
+            ([3300.0, 80.0], [8000.0, 80.0]),
+            ([2975.0, 300.0], [2975.0, 3000.0]),
+            ([3225.0, 300.0], [3225.0, 3000.0]),
+        ],
+    );
+    let seen = s.execute("ductconvert", &json!({ "layer": "AIR", "preview": true })).unwrap();
+    let list = seen["list"].as_array().unwrap();
+    let x = |r: &Value, k: &str| r[k][0].as_f64().unwrap();
+    let wide_end = list.iter().filter(|r| r["size"] == "Ø315").map(|r| x(r, "a").max(x(r, "b"))).fold(0.0, f64::max);
+    let narrow_start = list.iter().filter(|r| r["size"] == "Ø160").map(|r| x(r, "a").min(x(r, "b"))).fold(f64::MAX, f64::min);
+    assert!((2990.0..3100.0).contains(&wide_end), "the wide run ends by the reducer, not at the branch: {list:?}");
+    assert!((wide_end - narrow_start).abs() < 1.0, "the runs meet: {list:?}");
+}

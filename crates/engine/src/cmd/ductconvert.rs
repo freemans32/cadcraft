@@ -456,18 +456,29 @@ fn near_end(s: &mut Seg, p: Vec2) -> &mut Vec2 {
 
 /// Makes the runs a network: two neighbouring axes are carried to their crossing (an elbow), and a
 /// branch stopping at the side of a run reaches its axis, which is cut there (a tee).
-fn connect(runs: &mut Vec<Run>, mm: f64) {
+fn connect(runs: &mut Vec<Run>, mm: f64, locked: &[[bool; 2]]) {
     let mut rest: &mut [Run] = runs;
+    let mut first = 0;
     while let Some((g, tail)) = rest.split_first_mut() {
-        for h in tail.iter_mut() {
+        for (k, h) in tail.iter_mut().enumerate() {
             let Some((p, _)) = meet(g.axis, h.axis, 1e-6) else { continue };
             let reach = 3.0 * g.d.max(h.d) / mm;
+            let end = |s: &Seg| usize::from(s.a.dist(p) > s.b.dist(p));
+            // The end of a run that meets a run of another size in line is where the reducer goes: a branch near it does not take it.
+            let held = |i: usize, e: usize| locked.get(i).is_some_and(|l| l[e]);
+            let (hg, hh) = (held(first, end(&g.axis)), held(first + 1 + k, end(&h.axis)));
             let (u, v) = (near_end(&mut g.axis, p), near_end(&mut h.axis, p));
-            if u.dist(p) <= reach && v.dist(p) <= reach {
-                (*u, *v) = (p, p);
+            if u.dist(p) <= reach && v.dist(p) <= reach && !(hg && hh) {
+                if !hg {
+                    *u = p;
+                }
+                if !hh {
+                    *v = p;
+                }
             }
         }
         rest = tail;
+        first += 1;
     }
     let branches = runs.len();
     for h in 0..branches {
@@ -493,6 +504,28 @@ fn connect(runs: &mut Vec<Run>, mm: f64) {
             }
         }
     }
+}
+
+/// The ends of runs that face a run in line of another width, within the reach of a transition: `[start, end]` of each run.
+fn transition_ends(runs: &[Run], mm: f64) -> Vec<[bool; 2]> {
+    let mut out = vec![[false; 2]; runs.len()];
+    for (i, g) in runs.iter().enumerate() {
+        for (j, h) in runs.iter().enumerate().skip(i + 1) {
+            let u = dir(g.axis);
+            if g.d == h.d || cross(u, dir(h.axis)).abs() > 0.01 || cross(u, h.axis.a - g.axis.a).abs() > 20.0 / mm {
+                continue;
+            }
+            let facing = |s: Seg, p: Vec2| usize::from(s.a.dist(p) > s.b.dist(p));
+            let end = |s: Seg, e: usize| if e == 0 { s.a } else { s.b };
+            let ea = facing(g.axis, (h.axis.a + h.axis.b) * 0.5);
+            let eb = facing(h.axis, end(g.axis, ea));
+            if end(g.axis, ea).dist(end(h.axis, eb)) <= 3.0 * g.d.max(h.d) / mm {
+                out[i][ea] = true;
+                out[j][eb] = true;
+            }
+        }
+    }
+    out
 }
 
 /// Two runs in line, of other widths, with the gap of a transition between them, meet at its
@@ -558,7 +591,7 @@ fn lift_reducers(runs: &mut Vec<Run>, mm: f64) {
 fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
     if PIPES.contains(&kind) {
         let mut runs = single_lines(lines, mm, kind.starts_with("refrigerantPair") || kind.starts_with("refrigerantTriple"));
-        connect(&mut runs, mm);
+        connect(&mut runs, mm, &[]);
         return (runs, 0);
     }
     let (mut runs, alone) = pair(&merge(lines.to_vec(), 300.0 / mm), mm, kind == "round");
@@ -568,7 +601,8 @@ fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
             r.d = *d;
         }
     }
-    connect(&mut runs, mm);
+    let locked = transition_ends(&runs, mm);
+    connect(&mut runs, mm, &locked);
     close_transitions(&mut runs, mm);
     lift_reducers(&mut runs, mm);
     runs.retain(|r| r.axis.a.dist(r.axis.b) * mm >= 50.0);
