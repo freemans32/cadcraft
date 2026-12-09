@@ -121,6 +121,8 @@ pub struct ConvertDlgState {
     block_choices: BTreeMap<String, BlockChoice>,
     /// Whether the blocks tab is shown.
     blocks_tab: bool,
+    /// The selection as the window left it: a different one was made by the user on the drawing.
+    shown: std::collections::HashSet<cadcraft_doc::Handle>,
     connect_terminals: bool,
     /// `auto`, `mm`, `cm` or `m`.
     pub unit: String,
@@ -234,11 +236,44 @@ fn highlight(app: &mut CadApp) {
     };
     let handles: Vec<String> = d.model.iter().filter(|e| ticked(e)).map(|e| e.handle.hex()).collect();
     let p = if handles.is_empty() { json!({ "clear": true }) } else { json!({ "handles": handles }) };
-    if let Err(e) = app.run("select", p)
-        && let Some(st) = app.convert_dlg.as_mut()
-    {
-        st.fail(e);
+    let done = app.run("select", p);
+    let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
+    if let Some(st) = app.convert_dlg.as_mut() {
+        st.shown = now;
+        if let Err(e) = done {
+            st.fail(e);
+        }
     }
+}
+
+/// What the user selects on the drawing while the window is open is what gets ticked: the layers of
+/// the objects, or on the blocks tab their block names.
+fn follow_selection(app: &mut CadApp) {
+    let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
+    let Some(st) = app.convert_dlg.as_mut() else { return };
+    if now.is_empty() || now == st.shown {
+        return;
+    }
+    let Ok(d) = app.session.doc() else { return };
+    let picked: Vec<_> = d.model.iter().filter(|e| now.contains(&e.handle)).collect();
+    if st.blocks_tab {
+        let names: BTreeSet<String> = picked
+            .iter()
+            .filter_map(|e| match &e.kind {
+                EntityKind::Insert(i) => Some(cadcraft_engine::converted_block_name(&i.block)),
+                _ => None,
+            })
+            .filter(|n| st.blocks.iter().any(|b| &b.name == n))
+            .collect();
+        if names.is_empty() {
+            st.shown = now;
+            return;
+        }
+        st.ticked_blocks = names;
+    } else {
+        st.ticked = picked.iter().map(|e| e.common.layer.clone()).filter(|n| st.rows.iter().any(|r| &r.name == n)).collect();
+    }
+    ticked_changed(app);
 }
 
 /// Count again what the ticked layers would give.
@@ -475,6 +510,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.convert_dlg.is_none() {
         open(app);
     }
+    follow_selection(app);
     let warn = Tokens::get().warn;
     let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom) = (false, false, false, false);
     let mut layer_set = None;

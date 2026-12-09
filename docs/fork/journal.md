@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **9 décembre** : fenêtre de conversion ouverte, un objet choisi sur le plan coche son calque (ou, sur l'onglet Blocs, son bloc) ; Maj ajoute (`follow_selection`, `convertdlg.rs`).
+
 - **8 décembre** : `DUCTCONVERT` complet, une fenêtre à deux onglets : calques (rond, rectangulaire avec hauteur lue sur l'étiquette `LxH`, tubes et liaisons frigo en un trait, altitude des étiquettes) et blocs (bouches, appareils, accessoires, devinés par le nom, enregistrables comme modèles du dessin, choix retenus). Limites : appareils sans puissance, blocs tournés de travers posés droits, raccords en blocs ignorés (CADCraft retrace coudes, tés, réductions).
 
 - **8 décembre** : fenêtre de `DUCTCONVERT` façon gestionnaire de calques (couleurs, recherche, plusieurs calques cochés et sélectionnés sur le plan, air par calque, nombre de gaines par calque). Les tronçons plus courts que leur diamètre sont écartés (gaines souples).
