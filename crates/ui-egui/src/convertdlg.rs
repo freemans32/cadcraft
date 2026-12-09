@@ -26,6 +26,8 @@ struct Row {
     objects: usize,
     /// The ducts DUCTCONVERT finds on it; `None`: too many lines to read.
     ducts: Option<u64>,
+    /// The air its name or its runs seem to carry (`auto`: nothing says).
+    air: String,
 }
 
 /// What a layer can be converted as: the DUCTCONVERT value and its label.
@@ -136,6 +138,8 @@ const MAX_REMEMBERED: usize = 2000;
 struct BlockRow {
     name: String,
     count: u64,
+    /// The air its name says (`auto`: nothing says).
+    air: String,
 }
 
 /// The window while open.
@@ -239,11 +243,20 @@ fn read_layers(app: &mut CadApp) {
         *count.entry(e.common.layer.as_str()).or_default() += 1;
     }
     let found = counted.as_ref().ok().map(|v| v["found"].clone()).unwrap_or_default();
+    let counted_air = counted.as_ref().ok().map(|v| v["layerAir"].clone()).unwrap_or_default();
     let rows: Vec<Row> = count
         .iter()
         .filter_map(|(name, n)| {
             let l = d.layer(name)?;
-            Some(Row { name: (*name).to_string(), color: l.color, on: l.on, frozen: l.frozen, objects: *n, ducts: found[*name].as_u64() })
+            Some(Row {
+                name: (*name).to_string(),
+                color: l.color,
+                on: l.on,
+                frozen: l.frozen,
+                objects: *n,
+                ducts: found[*name].as_u64(),
+                air: counted_air[*name].as_str().unwrap_or("auto").to_string(),
+            })
         })
         .collect();
     let Some(st) = app.convert_dlg.as_mut() else { return };
@@ -254,7 +267,11 @@ fn read_layers(app: &mut CadApp) {
             st.blocks.clear();
             for b in v["blocks"].as_array().into_iter().flatten() {
                 let Some(name) = b["name"].as_str() else { continue };
-                st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0) });
+                st.blocks.push(BlockRow {
+                    name: name.to_string(),
+                    count: b["count"].as_u64().unwrap_or(0),
+                    air: b["air"].as_str().unwrap_or("auto").to_string(),
+                });
                 let guess = b["guess"].as_str().unwrap_or("ignore");
                 let kept = app.convert_store.blocks.get(name).cloned();
                 st.block_choices.entry(name.to_string()).or_insert_with(|| {
@@ -443,6 +460,23 @@ fn air_name(air: &str) -> &'static str {
     }
 }
 
+/// A table whose header stays in place while the rows scroll: one fixed width per column.
+fn fixed_table<'a>(ui: &'a mut egui::Ui, id: &str, widths: &[f32], height: f32) -> egui_extras::TableBuilder<'a> {
+    let mut t = egui_extras::TableBuilder::new(ui)
+        .id_salt(id)
+        .striped(true)
+        .auto_shrink([false, false])
+        .max_scroll_height(height)
+        .min_scrolled_height(0.0)
+        .cell_layout(egui::Layout::left_to_right(egui::Align::Center));
+    for w in widths {
+        t = t.column(egui_extras::Column::exact(*w));
+    }
+    t
+}
+
+const ROW: f32 = 26.0;
+
 /// The table of layers. Returns whether the ticks or a choice changed, and a layer to show or hide.
 fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Option<Value>) {
     let (mut changed, mut layer_set) = (false, None);
@@ -453,63 +487,106 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
         }
         rows
     };
-    egui::ScrollArea::both().id_salt("convert_layers").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new("convert_layers_grid").striped(true).num_columns(8).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-            if ui.button(crate::tl!("Layer")).clicked() {
-                st.by_ducts = false;
+    let reveal = if st.reveal { rows.iter().position(|r| st.ticked.contains(&r.name)) } else { None };
+    if reveal.is_some() {
+        st.reveal = false;
+    }
+    egui::ScrollArea::horizontal().id_salt("convert_layers").auto_shrink([false, false]).show(ui, |ui| {
+        let mut t = fixed_table(ui, "convert_layers_grid", &[260.0, 120.0, 90.0, 70.0, 70.0, 130.0, 170.0, 130.0, 260.0], height);
+        if let Some(i) = reveal {
+            t = t.scroll_to_row(i, Some(egui::Align::Center));
+        }
+        t.header(ROW, |mut h| {
+            h.col(|ui| {
+                if ui.button(crate::tl!("Layer")).clicked() {
+                    st.by_ducts = false;
+                }
+            });
+            for name in ["Color", "Visibility", "Objects"] {
+                h.col(|ui| {
+                    ui.strong(crate::i18n::t(name));
+                });
             }
-            ui.strong(crate::tl!("Color"));
-            ui.strong(crate::tl!("Visibility"));
-            ui.strong(crate::tl!("Objects"));
-            if ui.button(crate::tl!("Ducts")).clicked() {
-                st.by_ducts = true;
+            h.col(|ui| {
+                if ui.button(crate::tl!("Ducts")).clicked() {
+                    st.by_ducts = true;
+                }
+            });
+            h.col(|ui| {
+                ui.strong(crate::tl!("Detected air"));
+            });
+            for name in ["Convert as", "Air", "Size if unlabelled"] {
+                h.col(|ui| {
+                    ui.strong(crate::i18n::t(name));
+                });
             }
-            ui.strong(crate::tl!("Convert as"));
-            ui.strong(crate::tl!("Air"));
-            ui.strong(crate::tl!("Size if unlabelled"));
-            ui.end_row();
-            for r in &rows {
+        })
+        .body(|body| {
+            body.rows(ROW, rows.len(), |mut row| {
+                let r = &rows[row.index()];
                 let mut on = st.ticked.contains(&r.name);
-                let row = ui.checkbox(&mut on, r.name.as_str());
-                if on && std::mem::take(&mut st.reveal) {
-                    row.scroll_to_me(Some(egui::Align::Center));
-                }
-                if row.changed() {
-                    changed = true;
-                    if on {
-                        st.ticked.insert(r.name.clone());
-                    } else {
-                        st.ticked.remove(&r.name);
+                row.col(|ui| {
+                    if ui.checkbox(&mut on, r.name.as_str()).changed() {
+                        changed = true;
+                        if on {
+                            st.ticked.insert(r.name.clone());
+                        } else {
+                            st.ticked.remove(&r.name);
+                        }
                     }
-                }
-                ui.horizontal(|ui| {
+                });
+                row.col(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                     crate::layers::swatch(ui.painter(), rect, r.color);
                     ui.label(crate::i18n::t(&r.color.name()).to_string());
                 });
-                let state = if r.frozen {
-                    crate::i18n::t("Frozen")
-                } else if r.on {
-                    crate::i18n::t("Visible")
-                } else {
-                    crate::i18n::t("Off")
-                };
-                if ui.small_button(state).on_hover_text(crate::tl!("Show or hide this layer")).clicked() {
-                    let show = r.frozen || !r.on;
-                    layer_set =
-                        Some(if show { json!({ "name": r.name, "on": true, "frozen": false }) } else { json!({ "name": r.name, "on": false }) });
-                }
-                ui.label(r.objects.to_string());
-                ui.label(r.ducts.map_or_else(|| "?".to_string(), |n| n.to_string()));
+                row.col(|ui| {
+                    let state = if r.frozen {
+                        crate::i18n::t("Frozen")
+                    } else if r.on {
+                        crate::i18n::t("Visible")
+                    } else {
+                        crate::i18n::t("Off")
+                    };
+                    if ui.small_button(state).on_hover_text(crate::tl!("Show or hide this layer")).clicked() {
+                        let show = r.frozen || !r.on;
+                        layer_set =
+                            Some(if show { json!({ "name": r.name, "on": true, "frozen": false }) } else { json!({ "name": r.name, "on": false }) });
+                    }
+                });
+                row.col(|ui| {
+                    ui.label(r.objects.to_string());
+                });
+                row.col(|ui| {
+                    ui.label(r.ducts.map_or_else(|| "?".to_string(), |n| n.to_string()));
+                });
+                row.col(|ui| {
+                    ui.label(if r.air == "auto" { "—" } else { air_name(&r.air) });
+                });
                 if on {
-                    changed |= choose_layer(ui, &r.name, st.choices.entry(r.name.clone()).or_default());
+                    let c = st.choices.entry(r.name.clone()).or_default();
+                    row.col(|ui| changed |= choose_kind(ui, ("convert_as", &r.name), &LAYER_KINDS, &mut c.kind));
+                    let duct = matches!(c.kind.as_str(), "auto" | "round" | "rect");
+                    row.col(|ui| {
+                        if duct {
+                            egui::ComboBox::from_id_salt(("convert_air", &r.name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
+                                for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
+                                    changed |= ui.selectable_value(&mut c.air, a.to_string(), air_name(a)).changed();
+                                }
+                            });
+                        } else {
+                            ui.label("—");
+                        }
+                    });
+                    row.col(|ui| changed |= layer_extra(ui, c));
                 } else {
                     for _ in 0..3 {
-                        ui.label("—");
+                        row.col(|ui| {
+                            ui.label("—");
+                        });
                     }
                 }
-                ui.end_row();
-            }
+            });
         });
     });
     (changed, layer_set)
@@ -530,35 +607,23 @@ fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &'static str
     changed
 }
 
-/// The three choices of a ticked layer: what it is, its air, and the size for runs with no label.
-fn choose_layer(ui: &mut egui::Ui, name: &str, c: &mut LayerChoice) -> bool {
-    let mut changed = choose_kind(ui, ("convert_as", name), &LAYER_KINDS, &mut c.kind);
-    let duct = matches!(c.kind.as_str(), "auto" | "round" | "rect");
-    if duct {
-        egui::ComboBox::from_id_salt(("convert_air", name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
-            for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
-                changed |= ui.selectable_value(&mut c.air, a.to_string(), air_name(a)).changed();
-            }
-        });
-    } else {
+/// The last choice of a ticked layer: the height of a rectangular duct, or the size of a pipe with no label.
+fn layer_extra(ui: &mut egui::Ui, c: &mut LayerChoice) -> bool {
+    let mut changed = false;
+    if c.kind == "rect" || c.kind == "auto" {
+        let height = ui.label(crate::tl!("Height"));
+        changed |= ui.add(egui::DragValue::new(&mut c.height).range(50.0..=3000.0).suffix(" mm")).labelled_by(height.id).changed();
+    } else if c.kind == "round" {
         ui.label("—");
-    }
-    ui.horizontal(|ui| {
-        if c.kind == "rect" || c.kind == "auto" {
-            let height = ui.label(crate::tl!("Height"));
-            changed |= ui.add(egui::DragValue::new(&mut c.height).range(50.0..=3000.0).suffix(" mm")).labelled_by(height.id).changed();
-        } else if c.kind == "round" {
-            ui.label("—");
-        } else {
-            let refrigerant = c.kind.starts_with("refrigerant");
-            let size = ui.label(if refrigerant { crate::tl!("Tube") } else { "DN" });
-            changed |= ui.add(egui::TextEdit::singleline(&mut c.size).desired_width(46.0)).labelled_by(size.id).changed();
-            if matches!(c.kind.as_str(), "refrigerantPair" | "refrigerantTriple") {
-                let gas = ui.label(crate::tl!("Gas"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut c.gas).desired_width(46.0)).labelled_by(gas.id).changed();
-            }
+    } else {
+        let refrigerant = c.kind.starts_with("refrigerant");
+        let size = ui.label(if refrigerant { crate::tl!("Tube") } else { "DN" });
+        changed |= ui.add(egui::TextEdit::singleline(&mut c.size).desired_width(46.0)).labelled_by(size.id).changed();
+        if matches!(c.kind.as_str(), "refrigerantPair" | "refrigerantTriple") {
+            let gas = ui.label(crate::tl!("Gas"));
+            changed |= ui.add(egui::TextEdit::singleline(&mut c.gas).desired_width(46.0)).labelled_by(gas.id).changed();
         }
-    });
+    }
     changed
 }
 
@@ -567,56 +632,89 @@ fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
     const ROWS: usize = 400;
     let (mut changed, mut show) = (false, None);
     let list: Vec<Value> = st.preview.as_ref().and_then(|v| v["list"].as_array()).cloned().unwrap_or_default();
+    if list.is_empty() {
+        ui.label(crate::tl!("No run yet: tick a layer, or pick an object on the drawing."));
+        return (false, None);
+    }
     let needle = st.search.to_lowercase();
     let has = |r: &Value, k: &str| r[k].as_str().is_some_and(|l| l.to_lowercase().contains(&needle));
-    let shown: Vec<&Value> = list.iter().filter(|r| needle.is_empty() || has(r, "layer") || has(r, "size")).collect();
+    let shown: Vec<&Value> = list.iter().filter(|r| needle.is_empty() || has(r, "layer") || has(r, "size")).take(ROWS).collect();
     let accent = Tokens::get().accent;
-    egui::ScrollArea::both().id_salt("convert_run_list").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-        if list.is_empty() {
-            ui.label(crate::tl!("No run yet: tick a layer, or pick an object on the drawing."));
-            return;
+    let reveal = if st.reveal { shown.iter().position(|r| st.focus.as_deref() == r["key"].as_str()) } else { None };
+    if reveal.is_some() {
+        st.reveal = false;
+    }
+    egui::ScrollArea::horizontal().id_salt("convert_run_list").auto_shrink([false, false]).show(ui, |ui| {
+        let mut t = fixed_table(ui, "convert_runs_grid", &[60.0, 150.0, 190.0, 170.0, 150.0, 130.0, 90.0, 90.0], height);
+        if let Some(i) = reveal {
+            t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
-        egui::Grid::new("convert_runs_grid").striped(true).num_columns(7).spacing(vec2(14.0, 4.0)).show(ui, |ui| {
-            for h in ["Keep", "Layer", "Convert as", "Size", "Air", "Length (m)", ""] {
-                ui.strong(crate::i18n::t(h));
+        t.header(ROW, |mut h| {
+            for name in ["Keep", "Layer", "Convert as", "Size", "Air", "Detected air", "Length (m)", ""] {
+                h.col(|ui| {
+                    ui.strong(crate::i18n::t(name));
+                });
             }
-            ui.end_row();
-            for r in shown.iter().take(ROWS) {
-                let Some(key) = r["key"].as_str() else { continue };
+        })
+        .body(|body| {
+            body.rows(ROW, shown.len(), |mut row| {
+                let r = shown[row.index()];
+                let Some(key) = r["key"].as_str() else { return };
                 let detected = r["as"].as_str().unwrap_or("round");
                 let mut e = st.edits.get(key).cloned().unwrap_or_default();
                 let before = (e.skip, e.kind.clone(), e.size.clone(), e.air.clone());
                 let mut on = !e.skip;
-                let use_box = ui.checkbox(&mut on, "");
+                row.col(|ui| {
+                    ui.checkbox(&mut on, "");
+                });
                 e.skip = !on;
-                let focused = st.focus.as_deref() == Some(key);
-                if focused && std::mem::take(&mut st.reveal) {
-                    use_box.scroll_to_me(Some(egui::Align::Center));
-                }
                 let name = r["layer"].as_str().unwrap_or("");
-                ui.label(if focused { RichText::new(name).strong().color(accent) } else { RichText::new(name) });
+                let focused = st.focus.as_deref() == Some(key);
+                row.col(|ui| {
+                    ui.label(if focused { RichText::new(name).strong().color(accent) } else { RichText::new(name) });
+                });
                 let mut kind = if e.kind.is_empty() { detected.to_string() } else { e.kind.clone() };
-                let kinds: Vec<_> = LAYER_KINDS.iter().filter(|k| k.0 != "auto").copied().collect();
-                choose_kind(ui, ("convert_run_kind", key), &kinds, &mut kind);
+                row.col(|ui| {
+                    let kinds: Vec<_> = LAYER_KINDS.iter().filter(|k| k.0 != "auto").copied().collect();
+                    choose_kind(ui, ("convert_run_kind", key), &kinds, &mut kind);
+                });
                 e.kind = if kind == detected { String::new() } else { kind.clone() };
-                ui.add(egui::TextEdit::singleline(&mut e.size).hint_text(r["size"].as_str().unwrap_or("")).desired_width(140.0));
-                if matches!(kind.as_str(), "round" | "rect") {
-                    let shown_air = if e.air.is_empty() { crate::tl!("Layer's") } else { air_name(&e.air) };
-                    egui::ComboBox::from_id_salt(("convert_run_air", key)).selected_text(shown_air).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut e.air, String::new(), crate::tl!("Layer's"));
-                        for a in ["supply", "extract", "fresh", "exhaust"] {
-                            ui.selectable_value(&mut e.air, a.to_string(), air_name(a));
-                        }
+                row.col(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut e.size).hint_text(r["size"].as_str().unwrap_or("")).desired_width(150.0));
+                });
+                let duct = matches!(kind.as_str(), "round" | "rect");
+                row.col(|ui| {
+                    if duct {
+                        let shown_air = if e.air.is_empty() { crate::tl!("Layer's") } else { air_name(&e.air) };
+                        egui::ComboBox::from_id_salt(("convert_run_air", key)).selected_text(shown_air).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut e.air, String::new(), crate::tl!("Layer's"));
+                            for a in ["supply", "extract", "fresh", "exhaust"] {
+                                ui.selectable_value(&mut e.air, a.to_string(), air_name(a));
+                            }
+                        });
+                    } else {
+                        ui.label("—");
+                    }
+                });
+                // What the plan says: the air asked of the layer, else what its name or the blocks near it say.
+                row.col(|ui| {
+                    let asked = r["air"].as_str().filter(|a| *a != "auto");
+                    let guess = r["guess"].as_str().filter(|a| *a != "auto");
+                    ui.label(match (duct, asked.or(guess)) {
+                        (true, Some(a)) => air_name(a).to_string(),
+                        (true, None) => crate::tl!("Not found").to_string(),
+                        _ => "—".to_string(),
                     });
-                } else {
-                    ui.label("—");
-                }
-                ui.label(format!("{:.2}", r["length"].as_f64().unwrap_or(0.0)));
-                if ui.small_button(crate::tl!("Show")).clicked() {
-                    let mid = |i: usize| Some((r["a"][i].as_f64()? + r["b"][i].as_f64()?) / 2.0);
-                    show = mid(0).zip(mid(1));
-                }
-                ui.end_row();
+                });
+                row.col(|ui| {
+                    ui.label(format!("{:.2}", r["length"].as_f64().unwrap_or(0.0)));
+                });
+                row.col(|ui| {
+                    if ui.small_button(crate::tl!("Show")).clicked() {
+                        let mid = |i: usize| Some((r["a"][i].as_f64()? + r["b"][i].as_f64()?) / 2.0);
+                        show = mid(0).zip(mid(1));
+                    }
+                });
                 if (e.skip, e.kind.clone(), e.size.clone(), e.air.clone()) != before {
                     changed = true;
                     if e.is_empty() {
@@ -625,12 +723,12 @@ fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
                         st.edits.insert(key.to_string(), e);
                     }
                 }
-            }
+            });
         });
-        if shown.len() > ROWS {
-            ui.label(crate::tf!("{n} more runs: use the search to find them.", n = shown.len() - ROWS));
-        }
     });
+    if list.len() > ROWS {
+        ui.label(crate::tf!("{n} more runs: use the search to find them.", n = list.len() - ROWS));
+    }
     (changed, show)
 }
 
@@ -638,59 +736,75 @@ fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
 fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool {
     let mut changed = false;
     let rows: Vec<BlockRow> = st.blocks.iter().filter(|r| st.block_shown(r)).cloned().collect();
-    egui::ScrollArea::both().id_salt("convert_blocks").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-        if rows.is_empty() {
-            ui.label(crate::tl!("This drawing has no block in model space."));
-            return;
+    if rows.is_empty() {
+        ui.label(crate::tl!("This drawing has no block in model space."));
+        return false;
+    }
+    let reveal = if st.reveal { rows.iter().position(|r| st.ticked_blocks.contains(&r.name)) } else { None };
+    if reveal.is_some() {
+        st.reveal = false;
+    }
+    egui::ScrollArea::horizontal().id_salt("convert_blocks").auto_shrink([false, false]).show(ui, |ui| {
+        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 190.0, 130.0, 200.0], height);
+        if let Some(i) = reveal {
+            t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
-        egui::Grid::new("convert_blocks_grid").striped(true).num_columns(5).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-            ui.strong(crate::tl!("Block"));
-            ui.strong(crate::tl!("Count"));
-            ui.strong(crate::tl!("Becomes"));
-            ui.strong(crate::tl!("Air"));
-            ui.strong(crate::tl!("Library"));
-            ui.end_row();
-            for r in &rows {
-                let mut on = st.ticked_blocks.contains(&r.name);
-                let short: String = r.name.chars().take(70).collect();
-                let row = ui.checkbox(&mut on, short).on_hover_text(r.name.as_str());
-                if on && std::mem::take(&mut st.reveal) {
-                    row.scroll_to_me(Some(egui::Align::Center));
-                }
-                if row.changed() {
-                    changed = true;
-                    if on {
-                        st.ticked_blocks.insert(r.name.clone());
-                    } else {
-                        st.ticked_blocks.remove(&r.name);
-                    }
-                }
-                ui.label(r.count.to_string());
-                let Some(c) = st.block_choices.get_mut(&r.name) else { continue };
-                changed |= choose_kind(ui, ("convert_block", &r.name), &BLOCK_KINDS, &mut c.kind);
-                if c.kind == "fitting" {
-                    egui::ComboBox::from_id_salt(("convert_block_air", &r.name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
-                        for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
-                            changed |= ui.selectable_value(&mut c.air, a.to_string(), air_name(a)).changed();
-                        }
-                    });
-                } else {
-                    ui.label("—");
-                }
-                // Terminals and units have models; accessories do not.
-                if c.kind.ends_with("Terminal")
-                    || matches!(
-                        c.kind.as_str(),
-                        "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller"
-                    )
-                {
-                    changed |= ui.checkbox(&mut c.save, crate::tl!("Save as new model")).changed();
-                } else {
-                    c.save = false;
-                    ui.label("—");
-                }
-                ui.end_row();
+        t.header(ROW, |mut h| {
+            for name in ["Block", "Count", "Detected air", "Becomes", "Air", "Library"] {
+                h.col(|ui| {
+                    ui.strong(crate::i18n::t(name));
+                });
             }
+        })
+        .body(|body| {
+            body.rows(ROW, rows.len(), |mut row| {
+                let r = &rows[row.index()];
+                let mut on = st.ticked_blocks.contains(&r.name);
+                row.col(|ui| {
+                    let short: String = r.name.chars().take(70).collect();
+                    if ui.checkbox(&mut on, short).on_hover_text(r.name.as_str()).changed() {
+                        changed = true;
+                        if on {
+                            st.ticked_blocks.insert(r.name.clone());
+                        } else {
+                            st.ticked_blocks.remove(&r.name);
+                        }
+                    }
+                });
+                row.col(|ui| {
+                    ui.label(r.count.to_string());
+                });
+                row.col(|ui| {
+                    ui.label(if r.air == "auto" { "—" } else { air_name(&r.air) });
+                });
+                let Some(c) = st.block_choices.get_mut(&r.name) else { return };
+                row.col(|ui| changed |= choose_kind(ui, ("convert_block", &r.name), &BLOCK_KINDS, &mut c.kind));
+                row.col(|ui| {
+                    if c.kind == "fitting" {
+                        egui::ComboBox::from_id_salt(("convert_block_air", &r.name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
+                            for a in ["auto", "supply", "extract", "fresh", "exhaust"] {
+                                changed |= ui.selectable_value(&mut c.air, a.to_string(), air_name(a)).changed();
+                            }
+                        });
+                    } else {
+                        ui.label("—");
+                    }
+                });
+                // Terminals and units have models; accessories do not.
+                row.col(|ui| {
+                    if c.kind.ends_with("Terminal")
+                        || matches!(
+                            c.kind.as_str(),
+                            "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller"
+                        )
+                    {
+                        changed |= ui.checkbox(&mut c.save, crate::tl!("Save as new model")).changed();
+                    } else {
+                        c.save = false;
+                        ui.label("—");
+                    }
+                });
+            });
         });
     });
     changed

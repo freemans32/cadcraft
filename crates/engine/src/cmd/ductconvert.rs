@@ -131,6 +131,22 @@ fn guess_air(name: &str) -> &'static str {
     }
 }
 
+/// The air a run seems to carry, from what is drawn: its layer's name, else the nearest block
+/// within 1.5 m that says one (a grille, a unit). `auto` when nothing says.
+fn air_guess(m: &Make, blocks: &[Block], mm: f64) -> &'static str {
+    let by_layer = guess_air(&m.layer);
+    if by_layer != "auto" {
+        return by_layer;
+    }
+    let reach = 1500.0 / mm;
+    blocks
+        .iter()
+        .map(|b| (distance(m.axis, b.centre), guess_air(&b.name)))
+        .filter(|(d, a)| *d <= reach && *a != "auto")
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map_or("auto", |x| x.1)
+}
+
 /// What a block's name says it is.
 fn guess(name: &str) -> &'static str {
     let n = name.to_lowercase();
@@ -1039,15 +1055,43 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     // Layers are matched whatever their case: report them as the drawing writes them.
     let found: serde_json::Map<String, Value> =
         s.doc()?.layers.iter().filter_map(|l| Some((l.name.clone(), json!(found.get(&l.name.to_lowercase())?)))).collect();
+    // The air most of a layer's runs seem to carry.
+    let mut votes: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for m in &makes {
+        *votes.entry((m.layer.as_str(), air_guess(m, &plan.blocks, mm))).or_default() += 1;
+    }
+    let layer_air: serde_json::Map<String, Value> = votes
+        .iter()
+        .filter(|((_, a), _)| *a != "auto")
+        .fold(BTreeMap::<&str, (&str, usize)>::new(), |mut best, ((l, a), n)| {
+            if best.get(l).is_none_or(|b| b.1 < *n) {
+                best.insert(l, (a, *n));
+            }
+            best
+        })
+        .into_iter()
+        .map(|(l, (a, _))| (l.to_string(), json!(a)))
+        .collect();
+    // A layer with no run read yet still says something by its name.
+    let mut layer_air = layer_air;
+    for name in found.keys() {
+        if !layer_air.contains_key(name) && guess_air(name) != "auto" {
+            layer_air.insert(name.clone(), json!(guess_air(name)));
+        }
+    }
     Ok(json!({
         "unit": unit,
         "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
         "found": found,
+        "layerAir": layer_air,
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
         "objects": wanted.len(),
         "list": makes.iter().take(MAX_LIST).map(|m| {
             let (a, b) = (m.axis.a, m.axis.b);
-            json!({ "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length })
+            json!({
+                "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
+                "air": m.call["air"], "guess": air_guess(m, &plan.blocks, mm),
+            })
         }).collect::<Vec<_>>(),
         "unrecognized": alone,
         "skipped": skipped,
