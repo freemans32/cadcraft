@@ -4,6 +4,8 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Coudes ronds en gores** : un coude rond de 30° ou plus est dessiné avec des traits en travers (un tous les 22,5°), comme sur les plans d'étude. Fenêtre Convertir : onglet « Tronçons : un par un » (type, taille, air, écarter).
+
 - **9 décembre** : un clic sur le plan fait défiler la liste jusqu'à la ligne cochée (recherche vidée). Onglet Blocs : « Coude ou raccord » avec un sens d'air (soufflage, reprise, air neuf, rejet) donné aux gaines converties que le bloc touche ; deviné d'après le nom (`guess_air`).
 
 - **9 décembre** : fenêtre de conversion ouverte, un objet choisi sur le plan coche son calque (ou, sur l'onglet Blocs, son bloc) ; Maj ajoute (`follow_selection`, `convertdlg.rs`).

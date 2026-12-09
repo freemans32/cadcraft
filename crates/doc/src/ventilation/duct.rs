@@ -31,6 +31,9 @@ pub const MAX_VOID_MM: f64 = 5_000.0;
 pub const MAX_GAPS: usize = 32;
 /// The bulge of the arc that draws a 45° elbow across a run: its rise over half its chord.
 const ELBOW_BULGE: f64 = 0.25;
+/// A round elbow turning at least this much (degrees) is drawn in gores, a line across it every `GORE_DEG`.
+const GORE_MIN_DEG: f64 = 30.0;
+const GORE_DEG: f64 = 22.5;
 /// Most flanges or sleeves along one run.
 const MAX_JOINTS: usize = 400;
 /// The rings drawn across each elbow of a step on a round duct, by how far the tube leans there (degrees): a 45° elbow of two gores and two half gores.
@@ -1713,7 +1716,21 @@ impl DuctParams {
     /// The two arcs of an elbow, in the run's block coordinates: the entry end is the origin (or, if
     /// the run is entered by its far end, the end turned half a turn about the middle).
     fn elbow_pieces(&self, e: DuctElbow, half_width: f64, layer: &'static str) -> Vec<HvacPiece> {
-        elbow_arcs(e, half_width, 0.0, self.length, self.units, layer)
+        let mut pieces = elbow_arcs(e, half_width, 0.0, self.length, self.units, layer);
+        // A round elbow is drawn in gores: lines across it, a gore every 22.5 degrees of the bend.
+        if self.shape != DuctShape::Rectangular && e.angle_deg.abs() >= GORE_MIN_DEG {
+            let arcs: Vec<crate::Arc> = pieces.iter().filter_map(|p| if let EntityKind::Arc(a) = &p.kind { Some(a.clone()) } else { None }).collect();
+            if let [a, b] = &arcs[..] {
+                let gores = ((e.angle_deg.abs() / GORE_DEG).round() as usize).max(2);
+                for k in 1..gores {
+                    let t = a.start + (a.end - a.start) * k as f64 / gores as f64;
+                    let dir = Vec2::new(t.cos(), t.sin());
+                    let c = Vec2::new(a.center.x, a.center.y);
+                    pieces.push(HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(c + dir * a.radius), b: v3(c + dir * b.radius) }) });
+                }
+            }
+        }
+        pieces
     }
 }
 
