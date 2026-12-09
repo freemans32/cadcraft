@@ -4558,3 +4558,9 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	{n} objects created. The originals are kept; Undo removes the new objects.	{n} objets créés. Les originaux sont gardés ; Annuler retire les nouveaux objets.
 	Elbow or fitting	Coude ou raccord
 	Ducts (round or rectangular)	Gaines (circulaires ou rectangulaires)
+	Runs: one by one	Tronçons : un par un
+	Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list.	Tous les tronçons trouvés sur les calques cochés : change leur type, leur taille ou leur air, ou écarte-les. Choisis un objet sur le plan pour retrouver son tronçon dans la liste.
+	No run yet: tick a layer, or pick an object on the drawing.	Aucun tronçon : coche un calque ou choisis un objet sur le plan.
+	Layer's	Celui du calque
+	{n} more runs: use the search to find them.	{n} tronçons de plus : utilise la recherche pour les trouver.
+	Keep	Garder

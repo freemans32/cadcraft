@@ -154,3 +154,22 @@ fn a_duct_drawn_with_its_axis_is_one_duct_and_a_layer_that_is_off_is_not_read() 
     let off = s.execute("ductconvert", &json!({ "layers": ["EXT"], "preview": true })).unwrap();
     assert!(runs(&off).is_empty(), "what CADCraft or the user hid is left alone");
 }
+
+#[test]
+fn a_run_can_be_changed_or_left_out_by_its_key() {
+    let mut s = metric_on("EXT");
+    lines(
+        &mut s,
+        &[([0.0, 0.0], [4000.0, 0.0]), ([0.0, 250.0], [4000.0, 250.0]), ([0.0, 3000.0], [4000.0, 3000.0]), ([0.0, 3250.0], [4000.0, 3250.0])],
+    );
+    let seen = s.execute("ductconvert", &json!({ "layers": ["EXT"], "preview": true })).unwrap();
+    let keys: Vec<String> = seen["list"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect();
+    assert_eq!(keys.len(), 2);
+    let edits = json!([{ "key": keys[0], "skip": true }, { "key": keys[1], "as": "rect", "size": "600x300", "air": "extract" }]);
+    let seen = s.execute("ductconvert", &json!({ "layers": ["EXT"], "edits": edits, "preview": true })).unwrap();
+    let sizes: Vec<String> = runs(&seen).into_iter().map(|r| r.0).collect();
+    assert_eq!(sizes, ["600x300"], "one run is left out, the other is now rectangular: {seen}");
+    let done = s.execute("ductconvert", &json!({ "layers": ["EXT"], "edits": edits })).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    assert_eq!(done["handles"].as_array().unwrap().len(), 1);
+}

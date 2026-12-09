@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{layers?: [name | {name, as?: round|rect|<a pipe service>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
          size? (a pipe with no label: DN, or a refrigerant tube \"3/8\"), gas?}] (or layer: one name), blocks?: [{name (without the export's numbers), \
          as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
-         save? (true: keep it as a model of the drawing), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), unit?: auto|mm|cm|m, preview?} → \
+         save? (true: keep it as a model of the drawing), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, preview?} → \
          {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
     )]
 }
@@ -542,6 +542,8 @@ struct Make {
     layer: String,
     /// For a pipe: the sizes its labels give (a refrigerant link: liquid, then gas; else the DN).
     tubes: Vec<String>,
+    /// The width of the section as drawn, mm.
+    d: f64,
     size: String,
     axis: Seg,
     length: f64,
@@ -617,7 +619,7 @@ fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &
     if let Some(a) = near(labels, run.axis, mm, altitude_in) {
         call["altitude"] = json!(a);
     }
-    Make { kind: kind.to_string(), layer: layer.name.clone(), tubes, size, axis: run.axis, length, call }
+    Make { kind: kind.to_string(), layer: layer.name.clone(), tubes, d: run.d, size, axis: run.axis, length, call }
 }
 
 /// Gives the pipes with no size label the size of the pipes they join, then what the layer says, and writes every size into its call.
@@ -662,6 +664,46 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
             (false, false) => format!("DN{}", m.tubes[0]),
         };
     }
+}
+
+/// What the user changed on one run of the preview: it is named by its `key`.
+fn apply_edit(m: &mut Make, e: &Value) -> Result<()> {
+    const CMD: &str = "ductconvert";
+    let kind = str_param(e, "as").unwrap_or(&m.kind).to_string();
+    if !["round", "rect"].contains(&kind.as_str()) && !PIPES.contains(&kind.as_str()) {
+        return Err(bad(CMD, format!("a run cannot become `{kind}`")));
+    }
+    let size = str_param(e, "size").map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    let air = str_param(e, "air").or_else(|| m.call["air"].as_str()).unwrap_or("auto").to_string();
+    let keep = |call: &Value, key: &str| call.get(key).cloned();
+    let (points, altitude) = (m.call["points"].clone(), keep(&m.call, "altitude"));
+    let pipe = PIPES.contains(&kind.as_str());
+    if pipe {
+        m.call = json!({ "points": points, "service": kind });
+        // A refrigerant size is read as `3/8 - 5/8`, a water one as a DN; with none given, a pipe keeps its own.
+        m.tubes = match (&size, kind.starts_with("refrigerant")) {
+            (Some(t), true) => t.split(" - ").map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+            (Some(t), false) => vec![t.clone()],
+            (None, _) if PIPES.contains(&m.kind.as_str()) => m.tubes.clone(),
+            (None, _) => Vec::new(),
+        };
+    } else if kind == "rect" {
+        let (w, h) = match size.as_deref().and_then(sides_in) {
+            Some(x) => x,
+            None => (size.as_deref().and_then(leading_number).unwrap_or(m.d), 300.0),
+        };
+        m.call = json!({ "points": points, "width": w, "height": h, "air": air });
+        (m.d, m.size) = (w, format!("{w}x{h}"));
+    } else {
+        let d = size.as_deref().and_then(leading_number).unwrap_or(m.d);
+        m.call = json!({ "points": points, "diameter": d, "air": air });
+        (m.d, m.size) = (d, format!("Ø{d}"));
+    }
+    if let Some(a) = altitude {
+        m.call["altitude"] = a;
+    }
+    m.kind = kind;
+    Ok(())
 }
 
 /// The layers asked for.
@@ -836,6 +878,20 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     warnings.extend(disagreements(&round, &plan.labels, mm));
+    // What the user changed run by run, before the sizes are settled and counted.
+    let edits: HashMap<String, &Value> =
+        p.get("edits").and_then(Value::as_array).into_iter().flatten().filter_map(|e| Some((str_param(e, "key")?.to_string(), e))).collect();
+    let mut problems_edit = Vec::new();
+    makes.retain_mut(|m| {
+        let Some(e) = edits.get(&key_of(m.axis)) else { return true };
+        if bool_or(e, "skip", false) {
+            return false;
+        }
+        if let Err(x) = apply_edit(m, e) {
+            problems_edit.push(format!("{}: {x}", m.size));
+        }
+        true
+    });
     settle_pipes(&mut makes, &layers, mm);
     // (what, size) → number of runs and length in metres.
     let mut totals: BTreeMap<(&str, &str), (usize, f64)> = BTreeMap::new();
@@ -848,7 +904,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
     }
 
-    let (mut handles, mut problems) = (Vec::new(), Vec::new());
+    let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
     let mut ctx = Placing { mm, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && (!makes.is_empty() || !wanted.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.

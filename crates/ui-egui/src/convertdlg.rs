@@ -68,6 +68,30 @@ const BLOCK_KINDS: [(&str, &str); 18] = [
     ("flexConnector", "Flexible connector"),
 ];
 
+/// The tabs of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Layers,
+    Runs,
+    Blocks,
+}
+
+/// What the user changed on one run: left empty, the run stays as detected.
+#[derive(Clone, Debug, Default)]
+struct RunEdit {
+    skip: bool,
+    kind: String,
+    size: String,
+    air: String,
+}
+
+impl RunEdit {
+    fn is_empty(&self) -> bool {
+        !self.skip && self.kind.is_empty() && self.size.trim().is_empty() && self.air.is_empty()
+    }
+}
+
 /// How a layer is converted.
 #[derive(Clone, Debug)]
 struct LayerChoice {
@@ -124,8 +148,11 @@ pub struct ConvertDlgState {
     ticked_blocks: BTreeSet<String>,
     choices: BTreeMap<String, LayerChoice>,
     block_choices: BTreeMap<String, BlockChoice>,
-    /// Whether the blocks tab is shown.
-    blocks_tab: bool,
+    tab: Tab,
+    /// What was changed run by run, by the key of the run.
+    edits: BTreeMap<String, RunEdit>,
+    /// The run picked on the drawing: highlighted in the list, which scrolls to it once.
+    focus: Option<String>,
     /// A pick on the drawing: scroll the list to the first ticked row, once.
     reveal: bool,
     /// The selection as the window left it: a different one was made by the user on the drawing.
@@ -180,7 +207,21 @@ impl ConvertDlgState {
                     .map(|c| json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() } }))
             })
             .collect();
-        json!({ "layers": layers, "blocks": blocks, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals })
+        let edits: Vec<Value> = self
+            .edits
+            .iter()
+            .filter(|(_, e)| !e.is_empty())
+            .map(|(key, e)| {
+                let mut v = json!({ "key": key, "skip": e.skip });
+                for (name, value) in [("as", &e.kind), ("size", &e.size), ("air", &e.air)] {
+                    if !value.trim().is_empty() {
+                        v[name] = json!(value.trim());
+                    }
+                }
+                v
+            })
+            .collect();
+        json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals })
     }
 
     fn fail(&mut self, e: String) {
@@ -272,7 +313,7 @@ fn follow_selection(app: &mut CadApp) {
     }
     let Ok(d) = app.session.doc() else { return };
     let picked: Vec<_> = d.model.iter().filter(|e| now.contains(&e.handle)).collect();
-    if st.blocks_tab {
+    if st.tab == Tab::Blocks {
         let names: BTreeSet<String> = picked
             .iter()
             .filter_map(|e| match &e.kind {
@@ -287,12 +328,49 @@ fn follow_selection(app: &mut CadApp) {
         }
         st.ticked_blocks = names;
     } else {
-        st.ticked = picked.iter().map(|e| e.common.layer.clone()).filter(|n| st.rows.iter().any(|r| &r.name == n)).collect();
+        let layers = picked.iter().map(|e| e.common.layer.clone()).filter(|n| st.rows.iter().any(|r| &r.name == n));
+        if st.tab == Tab::Runs {
+            st.ticked.extend(layers);
+        } else {
+            st.ticked = layers.collect();
+        }
     }
+    let centres: Vec<(f64, f64)> = picked
+        .iter()
+        .map(|e| {
+            let b = cadcraft_doc::entity_bounds(d, e, 0);
+            ((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0)
+        })
+        .collect();
+    st.shown = now;
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.search, st.only_ducts, st.reveal) = (String::new(), false, true);
     }
     ticked_changed(app);
+    // The run nearest the picked object, in the list of runs.
+    let Some(st) = app.convert_dlg.as_mut() else { return };
+    let per_unit = match st.preview.as_ref().and_then(|v| v["unit"].as_str()) {
+        Some("cm") => 10.0,
+        Some("m") => 1000.0,
+        _ => 1.0,
+    };
+    let reach = 1000.0 / per_unit;
+    let mut best: Option<(f64, String)> = None;
+    for r in st.preview.as_ref().and_then(|v| v["list"].as_array()).into_iter().flatten() {
+        let pt = |k: &str| Some((r[k][0].as_f64()?, r[k][1].as_f64()?));
+        let (Some(a), Some(b), Some(key)) = (pt("a"), pt("b"), r["key"].as_str()) else { continue };
+        for c in &centres {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (((c.0 - a.0) * dx + (c.1 - a.1) * dy) / (dx * dx + dy * dy).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+            let dist = (c.0 - a.0 - dx * t).hypot(c.1 - a.1 - dy * t);
+            if dist <= reach && best.as_ref().is_none_or(|x| dist < x.0) {
+                best = Some((dist, key.to_string()));
+            }
+        }
+    }
+    if let Some((_, key)) = best {
+        (st.focus, st.reveal) = (Some(key), true);
+    }
 }
 
 /// Count again what the ticked layers would give.
@@ -314,7 +392,10 @@ fn ticked_changed(app: &mut CadApp) {
         st.message = None;
     }
     refresh(app);
-    highlight(app);
+    // On the runs tab the picked objects stay as the user selected them.
+    if app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
+        highlight(app);
+    }
 }
 
 pub fn convert(app: &mut CadApp) {
@@ -481,6 +562,78 @@ fn choose_layer(ui: &mut egui::Ui, name: &str, c: &mut LayerChoice) -> bool {
     changed
 }
 
+/// The table of runs, one by one. Returns whether an edit changed, and a run to show.
+fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Option<(f64, f64)>) {
+    const ROWS: usize = 400;
+    let (mut changed, mut show) = (false, None);
+    let list: Vec<Value> = st.preview.as_ref().and_then(|v| v["list"].as_array()).cloned().unwrap_or_default();
+    let needle = st.search.to_lowercase();
+    let has = |r: &Value, k: &str| r[k].as_str().is_some_and(|l| l.to_lowercase().contains(&needle));
+    let shown: Vec<&Value> = list.iter().filter(|r| needle.is_empty() || has(r, "layer") || has(r, "size")).collect();
+    let accent = Tokens::get().accent;
+    egui::ScrollArea::both().id_salt("convert_run_list").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
+        if list.is_empty() {
+            ui.label(crate::tl!("No run yet: tick a layer, or pick an object on the drawing."));
+            return;
+        }
+        egui::Grid::new("convert_runs_grid").striped(true).num_columns(7).spacing(vec2(14.0, 4.0)).show(ui, |ui| {
+            for h in ["Keep", "Layer", "Convert as", "Size", "Air", "Length (m)", ""] {
+                ui.strong(crate::i18n::t(h));
+            }
+            ui.end_row();
+            for r in shown.iter().take(ROWS) {
+                let Some(key) = r["key"].as_str() else { continue };
+                let detected = r["as"].as_str().unwrap_or("round");
+                let mut e = st.edits.get(key).cloned().unwrap_or_default();
+                let before = (e.skip, e.kind.clone(), e.size.clone(), e.air.clone());
+                let mut on = !e.skip;
+                let use_box = ui.checkbox(&mut on, "");
+                e.skip = !on;
+                let focused = st.focus.as_deref() == Some(key);
+                if focused && std::mem::take(&mut st.reveal) {
+                    use_box.scroll_to_me(Some(egui::Align::Center));
+                }
+                let name = r["layer"].as_str().unwrap_or("");
+                ui.label(if focused { RichText::new(name).strong().color(accent) } else { RichText::new(name) });
+                let mut kind = if e.kind.is_empty() { detected.to_string() } else { e.kind.clone() };
+                let kinds: Vec<_> = LAYER_KINDS.iter().filter(|k| k.0 != "auto").copied().collect();
+                choose_kind(ui, ("convert_run_kind", key), &kinds, &mut kind);
+                e.kind = if kind == detected { String::new() } else { kind.clone() };
+                ui.add(egui::TextEdit::singleline(&mut e.size).hint_text(r["size"].as_str().unwrap_or("")).desired_width(140.0));
+                if matches!(kind.as_str(), "round" | "rect") {
+                    let shown_air = if e.air.is_empty() { crate::tl!("Layer's") } else { air_name(&e.air) };
+                    egui::ComboBox::from_id_salt(("convert_run_air", key)).selected_text(shown_air).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut e.air, String::new(), crate::tl!("Layer's"));
+                        for a in ["supply", "extract", "fresh", "exhaust"] {
+                            ui.selectable_value(&mut e.air, a.to_string(), air_name(a));
+                        }
+                    });
+                } else {
+                    ui.label("—");
+                }
+                ui.label(format!("{:.2}", r["length"].as_f64().unwrap_or(0.0)));
+                if ui.small_button(crate::tl!("Show")).clicked() {
+                    let mid = |i: usize| Some((r["a"][i].as_f64()? + r["b"][i].as_f64()?) / 2.0);
+                    show = mid(0).zip(mid(1));
+                }
+                ui.end_row();
+                if (e.skip, e.kind.clone(), e.size.clone(), e.air.clone()) != before {
+                    changed = true;
+                    if e.is_empty() {
+                        st.edits.remove(key);
+                    } else {
+                        st.edits.insert(key.to_string(), e);
+                    }
+                }
+            }
+        });
+        if shown.len() > ROWS {
+            ui.label(crate::tf!("{n} more runs: use the search to find them.", n = shown.len() - ROWS));
+        }
+    });
+    (changed, show)
+}
+
 /// The table of blocks. Returns whether the ticks or a choice changed.
 fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool {
     let mut changed = false;
@@ -549,16 +702,21 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     follow_selection(app);
     let warn = Tokens::get().warn;
-    let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom) = (false, false, false, false);
+    let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom, mut edited) = (false, false, false, false, false);
     let mut layer_set = None;
     let mut show: Option<(f64, f64)> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
     egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut st.blocks_tab, false, crate::tl!("Layers: ducts and pipes"));
-            ui.selectable_value(&mut st.blocks_tab, true, crate::tl!("Blocks: units and accessories"));
+            ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers: ducts and pipes"));
+            ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
+            ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks: units and accessories"));
         });
-        let help = if st.blocks_tab {
+        let help = if st.tab == Tab::Runs {
+            crate::tl!(
+                "Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list."
+            )
+        } else if st.tab == Tab::Blocks {
             crate::tl!(
                 "Terminals, units and duct accessories drawn as blocks. Convert the ducts first or at the same time: an accessory sits on a duct."
             )
@@ -571,11 +729,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(crate::tl!("Search"));
             ui.add(egui::TextEdit::singleline(&mut st.search).desired_width(180.0)).labelled_by(label.id);
-            if !st.blocks_tab {
+            if st.tab == Tab::Layers {
                 ui.checkbox(&mut st.only_ducts, crate::tl!("Only layers with ducts"));
             }
             if ui.button(crate::tl!("Tick all shown")).clicked() {
-                if st.blocks_tab {
+                if st.tab == Tab::Blocks {
                     // Only what the window knows how to convert.
                     let names: Vec<String> = st
                         .blocks
@@ -609,7 +767,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         });
         ui.separator();
         let height = (ui.available_height() - 210.0).max(120.0);
-        if st.blocks_tab {
+        if st.tab == Tab::Runs {
+            let (changed, run) = runs_table(ui, st, height);
+            edited |= changed;
+            show = show.or(run);
+        } else if st.tab == Tab::Blocks {
             ticks |= block_table(ui, st, height);
         } else {
             let (changed, set) = table(ui, st, height);
@@ -701,6 +863,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if ticks || unit_changed {
         ticked_changed(app);
+    } else if edited {
+        refresh(app);
     }
     if convert_clicked {
         convert(app);
