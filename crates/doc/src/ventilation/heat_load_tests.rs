@@ -64,7 +64,7 @@ fn a_room_loses_through_its_outer_walls_and_windows_and_less_to_an_unheated_neig
     assert!(a.windows_w / a.windows_m2 > a.walls_w / a.walls_m2);
     // A wall to the unheated room loses less than the same wall to the outside.
     assert!(b.unheated_w / b.unheated_m2 < b.walls_w / b.walls_m2);
-    assert!(a.total_w > b.total_w && h.total_w > a.total_w);
+    assert!(h.total_w > a.total_w && h.total_w > b.total_w);
 }
 
 #[test]
@@ -94,4 +94,22 @@ fn the_express_method_follows_the_volume() {
     d.regenerate_space(h, &p).unwrap();
     let high = d.heat_load(&s).unwrap().total_w;
     assert!((high / low - 2.0).abs() < 1e-9, "{low} {high}");
+}
+
+#[test]
+fn a_cadcraft_wall_takes_the_u_of_its_layers_and_insulation_lowers_it() {
+    let styles = standard_wall_styles();
+    let u = |name: &str| wall_style_u(styles.iter().find(|s| s.name == name).unwrap());
+    let lined = u("Brick 200 + mineral wool 120 + plasterboard").unwrap();
+    // A brick wall lined with 120 mm of mineral wool: about 0.25 W/(m².K), far below an uninsulated one.
+    assert!(lined > 0.2 && lined < 0.3, "{lined}");
+    // Room A's outer wall at x = 0 is a CADCraft wall: its U is its style's, not the table's (2.5 before 1975) when its layers are known.
+    let d = row();
+    let h = d.heat_load(&HeatLoadSettings::default()).unwrap();
+    let a = named(&h, "A");
+    let style = crate::wall_of(d.model.iter().find(|e| crate::wall_of(e).is_some()).unwrap()).unwrap().style;
+    match wall_style_u(&style) {
+        Some(_) => assert!(a.walls_from_styles_m2 > 0.0 && a.walls_w / a.walls_m2 < 2.5 * a.delta_t),
+        None => assert_eq!(a.walls_from_styles_m2, 0.0),
+    }
 }

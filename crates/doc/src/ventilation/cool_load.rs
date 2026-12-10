@@ -329,8 +329,8 @@ impl crate::Drawing {
                     l.solar_w += a * g * on_wall(c, facing(c, *dir), hf) * c.storage;
                     l.envelope_w += a * u.window.value * dt;
                 }
-                for (a, dir) in &env.walls {
-                    l.envelope_w += a * u.wall.value * sol_air(on_wall(c, facing(c, *dir), hf));
+                for (a, dir, style_u) in &env.walls {
+                    l.envelope_w += a * style_u.unwrap_or(u.wall.value) * sol_air(on_wall(c, facing(c, *dir), hf));
                 }
                 for (a, dir) in &solid {
                     l.envelope_w += a * u.door.value * sol_air(on_wall(c, facing(c, *dir), hf));

@@ -520,6 +520,8 @@ pub struct RoomLoad {
     pub delta_t: f64,
     /// Surfaces, m²: the outer walls (openings taken out), the windows, the doors, the walls to unheated rooms, the roof, the floor.
     pub walls_m2: f64,
+    /// Of the outer walls, those whose U comes from their style's layers, m².
+    pub walls_from_styles_m2: f64,
     pub windows_m2: f64,
     pub doors_m2: f64,
     pub unheated_m2: f64,
@@ -563,7 +565,8 @@ pub struct HeatLoad {
 /// The outer faces of a room: its outer walls side by side, its windows and its doors, each with its area (m², the walls' less the openings
 /// in them) and the direction it faces (a unit vector of the drawing, outwards), and the area of its walls on unheated rooms.
 pub(crate) struct Envelope {
-    pub walls: Vec<(f64, Vec2)>,
+    /// With the U of the wall's style when CADCraft knows all its layers ([`wall_style_u`]).
+    pub walls: Vec<(f64, Vec2, Option<f64>)>,
     pub windows: Vec<(f64, Vec2)>,
     pub doors: Vec<(f64, Vec2)>,
     pub unheated_m2: f64,
@@ -625,7 +628,8 @@ impl crate::Drawing {
                 (r.walls_m2, r.windows_m2, r.doors_m2, r.unheated_m2) = (env.walls_m2(), env.windows_m2(), env.doors_m2(), env.unheated_m2);
                 r.roof_m2 = if s.roof == HeatRoof::None { 0.0 } else { area };
                 r.floor_m2 = if s.ground_floor { area } else { 0.0 };
-                r.walls_w = r.walls_m2 * c.wall.value * dt;
+                r.walls_w = env.walls.iter().map(|w| w.0 * w.2.unwrap_or(c.wall.value)).sum::<f64>() * dt;
+                r.walls_from_styles_m2 = env.walls.iter().filter(|w| w.2.is_some()).map(|w| w.0).sum();
                 r.windows_w = r.windows_m2 * c.window.value * dt;
                 r.doors_w = r.doors_m2 * c.door.value * dt;
                 r.unheated_w = r.unheated_m2 * c.wall.value * s.unheated_b * dt;
@@ -723,17 +727,23 @@ impl crate::Drawing {
             let out = if ccw { Vec2::new(d.y, -d.x) } else { Vec2::new(-d.y, d.x) };
             let pieces = (len / step).ceil().clamp(1.0, 10_000.0) as usize;
             let piece = len / pieces as f64;
-            let mut outside = 0.0;
             for k in 0..pieces {
                 let mid = a + d * (piece * (k as f64 + 0.5));
                 match self.beyond(p, rooms, own, mid, out) {
-                    None => outside += piece,
+                    None => {
+                        let u = self
+                            .wall_under(mid, p.units.to_units(400.0))
+                            .and_then(|w| self.entity(w.wall))
+                            .and_then(|e| crate::wall_of(e))
+                            .and_then(|w| wall_style_u(&w.style));
+                        match env.walls.last_mut() {
+                            Some(last) if last.1 == out && last.2 == u => last.0 += m(piece) * height,
+                            _ => env.walls.push((m(piece) * height, out, u)),
+                        }
+                    }
                     Some(false) => env.unheated_m2 += m(piece) * height,
                     Some(true) => {}
                 }
-            }
-            if outside > 0.0 {
-                env.walls.push((m(outside) * height, out));
             }
         }
         for (at, o) in openings {
@@ -801,4 +811,81 @@ pub fn drawn_opening_kind(name: &str) -> Option<OpeningKind> {
     } else {
         None
     }
+}
+
+/// The thermal conductivity λ of a wall layer by its name, W/(m.K), or its resistance R for a given thickness (hollow blocks, air gaps),
+/// m².K/W: usual values of the Th-U rules and NF EN ISO 10456 (a hollow block's for 200 mm), to check against the product.
+/// `None`: not known. A ventilated air gap ends the wall: what is past it does not count.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LayerResistance {
+    Conductivity(f64),
+    /// R of the layer whatever its thickness.
+    Fixed(f64),
+    /// R for each millimetre (a hollow block).
+    PerMm(f64),
+    /// A ventilated air gap.
+    Ventilated,
+}
+
+/// What a layer named `name` resists ([`LayerResistance`]), `None` when its material is not known.
+pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
+    use LayerResistance::*;
+    let n = name.to_lowercase();
+    let has = |w: &[&str]| w.iter().any(|x| n.contains(x));
+    Some(if has(&["ventilated", "ventilée", "ventilee"]) {
+        Ventilated
+    } else if has(&["air gap", "lame d'air", "service void", "vide technique"]) {
+        Fixed(0.18)
+    } else if has(&["membrane", "vapour", "vapeur", "pare-pluie", "breather"]) {
+        Fixed(0.0)
+    } else if has(&["mineral wool", "laine", "wool"]) {
+        Conductivity(if has(&["stud", "montant", "ossature"]) { 0.045 } else { 0.035 })
+    } else if has(&["eps", "polystyr", "pse"]) {
+        Conductivity(0.038)
+    } else if has(&["xps", "polyur", "pir", "pur"]) {
+        Conductivity(0.029)
+    } else if has(&["plaster", "plâtre", "platre", "ba13", "placo"]) {
+        Conductivity(0.25)
+    } else if has(&["concrete block", "parpaing", "bloc béton", "bloc beton"]) {
+        PerMm(0.23 / 200.0)
+    } else if has(&["clay brick", "brique creuse", "monomur"]) {
+        PerMm(0.39 / 200.0)
+    } else if has(&["facing brick", "brique pleine", "brick", "brique"]) {
+        Conductivity(0.9)
+    } else if has(&["concrete", "béton", "beton"]) {
+        Conductivity(2.0)
+    } else if has(&["render", "enduit", "mortier"]) {
+        Conductivity(1.0)
+    } else if has(&["osb", "timber", "bois", "wood", "cladding", "bardage"]) {
+        Conductivity(0.13)
+    } else if has(&["stone", "pierre"]) {
+        Conductivity(2.3)
+    } else if has(&["stud", "montant"]) {
+        Conductivity(0.13)
+    } else {
+        return None;
+    })
+}
+
+/// The U of a wall of `style`, W/(m².K): 1 / (Rsi + Σ e/λ + Rse), Rsi 0.13 and Rse 0.04 (horizontal flow), the layers from the inside face
+/// (the last) outwards, up to a ventilated air gap (past which Rse is taken as Rsi). `None` when a layer's material is not known, or the
+/// style is glazed.
+pub fn wall_style_u(style: &crate::WallStyle) -> Option<f64> {
+    if style.glazed_above_mm.is_some() || style.components.is_empty() {
+        return None;
+    }
+    let mut r = 0.13;
+    let mut rse = 0.04;
+    for c in style.components.iter().rev() {
+        match layer_resistance(&c.name)? {
+            LayerResistance::Conductivity(l) => r += c.thickness / 1000.0 / l,
+            LayerResistance::Fixed(x) => r += x,
+            LayerResistance::PerMm(x) => r += c.thickness * x,
+            LayerResistance::Ventilated => {
+                rse = 0.13;
+                break;
+            }
+        }
+    }
+    Some(1.0 / (r + rse))
 }

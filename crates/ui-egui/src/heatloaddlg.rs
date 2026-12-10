@@ -378,6 +378,10 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
         ))
         .strong(),
     );
+    let styled: f64 = l.rooms.iter().map(|r| r.walls_from_styles_m2).sum();
+    if styled > 0.0 {
+        ui.label(crate::tf!("CADCraft walls: U worked out from their style's layers ({a} m²).", a = format!("{styled:.0}")));
+    }
     ui.label(crate::tl!("A heating power to size the emitters, not a regulatory thermal study."));
 }
 

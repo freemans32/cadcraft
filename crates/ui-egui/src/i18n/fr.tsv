@@ -4761,3 +4761,4 @@ echo	Cooling load of the building: {a} W at {b} h (the rooms' peaks add up to {c
 	Rooms found: {n}, {d} to check, {left} names without an outline	Locaux trouvés : {n}, {d} à vérifier, {left} noms sans contour
 	Outlines traced on every layer: give the walls' layers if rooms come out wrong.	Contours tracés sur tous les calques : indiquez les calques des murs si des locaux sortent faux.
 echo	Rooms found: {a} ({b} names without an outline)	Locaux trouvés : {a} ({b} noms sans contour)
+	CADCraft walls: U worked out from their style's layers ({a} m²).	Murs CADCraft : U calculé d'après les couches de leur style ({a} m²).

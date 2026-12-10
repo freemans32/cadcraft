@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
          infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), \
          wallU? roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
-         volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsW, windowsW, doorsW, unheatedW, roofW, floorW, bridgesW, \
+         volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, roofW, floorW, bridgesW, \
          air (m³/h), airW, reheatW, total (W), perM2}], area, volume, total, unheated}. The settings given are kept in the drawing. U by default: \
          method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Takes COOLLOAD's settings as well.",
         ),
@@ -207,7 +207,7 @@ fn room_value(r: &RoomLoad) -> Value {
     json!({
         "handle": r.handle.hex(), "name": r.name, "area": r.area_m2, "height": r.height_m, "heightSupposed": r.height_supposed,
         "volume": r.volume_m3, "insideTemp": r.inside_c, "deltaT": r.delta_t,
-        "walls": r.walls_m2, "windows": r.windows_m2, "doors": r.doors_m2, "unheated": r.unheated_m2, "roof": r.roof_m2, "floor": r.floor_m2,
+        "walls": r.walls_m2, "wallsFromStyles": r.walls_from_styles_m2, "windows": r.windows_m2, "doors": r.doors_m2, "unheated": r.unheated_m2, "roof": r.roof_m2, "floor": r.floor_m2,
         "wallsW": r.walls_w, "windowsW": r.windows_w, "doorsW": r.doors_w, "unheatedW": r.unheated_w, "roofW": r.roof_w, "floorW": r.floor_w,
         "bridgesW": r.bridges_w, "air": r.air_m3h, "airW": r.air_w, "reheatW": r.reheat_w, "total": r.total_w, "perM2": r.w_per_m2(),
     })
