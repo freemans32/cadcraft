@@ -127,6 +127,8 @@ pub(crate) const PART_MODELS_KEY: &str = "CADCRAFT_PARTMODELS";
 pub(crate) const MAX_PART_MODELS: usize = cadcraft_doc::MAX_USER_PART_MODELS;
 /// Named-object-dictionary key of the drawing's pipe network styles XRECORD.
 pub(crate) const NETWORK_STYLES_KEY: &str = "CADCRAFT_NETWORKSTYLES";
+/// Named-object-dictionary key of the XRECORD holding what the heating load is worked out with (JSON, written only when it is not the default).
+pub(crate) const HEAT_LOAD_KEY: &str = "CADCRAFT_HEATLOAD";
 /// Most pipe network styles read from a file.
 pub(crate) const MAX_NETWORK_STYLES: usize = cadcraft_doc::MAX_NETWORKS;
 
@@ -1255,6 +1257,23 @@ struct NetworkStylesPayload {
 }
 
 /// JSON chunks for the network styles XRECORD, or `None` when the drawing has none.
+/// The heating load settings as XRECORD chunks; `None` for the default ones.
+pub(crate) fn heat_load_chunks(s: &cadcraft_doc::HeatLoadSettings) -> Option<Vec<String>> {
+    if *s == cadcraft_doc::HeatLoadSettings::default() {
+        return None;
+    }
+    Some(json_chunks(&serde_json::to_string(s).ok()?))
+}
+
+/// The heating load settings of an XRECORD's text, when they are usable.
+pub(crate) fn parse_heat_load(text: &str) -> Option<cadcraft_doc::HeatLoadSettings> {
+    if text.len() > MAX_PAYLOAD {
+        return None;
+    }
+    let s: cadcraft_doc::HeatLoadSettings = serde_json::from_str(text).ok()?;
+    s.validate().is_ok().then_some(s)
+}
+
 pub(crate) fn network_style_chunks(styles: &[cadcraft_doc::NetworkStyle]) -> Option<Vec<String>> {
     if styles.is_empty() {
         return None;

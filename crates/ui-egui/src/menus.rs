@@ -457,6 +457,22 @@ fn run_find_or_exchange_command(app: &mut CadApp, id: &str, params: &Value) -> O
     (exchange && params.is_null() && app.session.state().is_ok() && crate::exchange::wants_dialog(app, id)).then(|| crate::exchange::route(app, id))
 }
 
+/// The dialog a command opens when it is typed or chosen with no parameters: aliases, conversion, quantities, heating load, points list,
+/// electrical quantities, part library, wall styles.
+fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
+    Some(match id {
+        "aliasedit" => crate::aliasdlg::open,
+        "ductconvert" => crate::convertdlg::open,
+        "hvactakeoff" => crate::takeoffdlg::open,
+        "heatload" => crate::heatloaddlg::open,
+        "controltakeoff" => crate::ctrldlg::open,
+        "electakeoff" => crate::elecdlg::open,
+        "pipepartmodels" => crate::partlibdlg::open,
+        "wallstyleedit" => crate::wallstyledlg::open,
+        _ => return None,
+    })
+}
+
 fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     if let Some(result) = route_ui_subsystems(app, id, params) {
         return Some(result);
@@ -672,43 +688,16 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             crate::arraydlg::open(app, cadcraft_engine::ArrayLiveKind::Polar);
             Ok(Value::Null)
         }
-        // Typed or from the Tools menu: the Command Aliases dialog. JSON calls keep the JSON form.
-        "aliasedit" if params.is_null() => {
-            crate::aliasdlg::open(app);
-            Ok(Value::Null)
-        }
-        // Typed or from the HVAC tab (no parameters): the HVAC Quantities dialog. JSON calls keep the JSON form.
-        "ductconvert" if params.is_null() => {
-            crate::convertdlg::open(app);
-            Ok(Value::Null)
-        }
-        "hvactakeoff" if params.is_null() => {
-            crate::takeoffdlg::open(app);
-            Ok(Value::Null)
-        }
-        // Typed or from the Regulation tab (no parameters): the Points List window. JSON calls keep the JSON form.
-        "controltakeoff" if params.is_null() => {
-            crate::ctrldlg::open(app);
+        // Typed, from a menu or a tab (no parameters): the command's dialog (see `dialog_opener`). JSON calls keep the JSON form.
+        _ if params.is_null() && dialog_opener(id).is_some() => {
+            if let Some(open) = dialog_opener(id) {
+                open(app);
+            }
             Ok(Value::Null)
         }
         // Typed, from the Insert menu or the Architecture tab (no parameters): the Title Block dialog. JSON calls keep the JSON form.
         "titleblockadd" | "ttlb" if params.is_null() => {
             crate::titleblockdlg::open(app, None);
-            Ok(Value::Null)
-        }
-        // Typed or from the Electricity tab (no parameters): the Electrical Quantities window. JSON calls keep the JSON form.
-        "electakeoff" if params.is_null() => {
-            crate::elecdlg::open(app);
-            Ok(Value::Null)
-        }
-        // Typed or from the HVAC tab (no parameters): the Pipework Part Library window. JSON calls keep the JSON form (the list).
-        "pipepartmodels" if params.is_null() => {
-            crate::partlibdlg::open(app);
-            Ok(Value::Null)
-        }
-        // Typed or from the Architecture tab (no parameters): the Wall Styles dialog. JSON calls keep the JSON form.
-        "wallstyleedit" if params.is_null() => {
-            crate::wallstyledlg::open(app);
             Ok(Value::Null)
         }
         "hatchedit" | "he" if params.is_null() && app.session.state().is_ok() => {

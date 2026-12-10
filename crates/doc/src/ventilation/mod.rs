@@ -26,6 +26,7 @@ mod elec_report;
 mod equipment;
 mod furniture;
 mod furniture_catalog;
+mod heat_load;
 mod label_grip;
 mod labels;
 mod library;
@@ -77,6 +78,7 @@ pub use elec_circuits::*;
 pub use elec_report::*;
 pub use equipment::*;
 pub use furniture::*;
+pub use heat_load::*;
 pub use label_grip::ventilation_labelled;
 pub use library::standard_air_terminal_models;
 pub use network::{DEFAULT_MARGIN_MM, DuctNetwork, FLEX_ROUGHNESS_MM, MAX_DUCTS};
@@ -494,6 +496,8 @@ mod duct_tests;
 mod elec_tests;
 #[cfg(test)]
 mod equipment_tests;
+#[cfg(test)]
+mod heat_load_tests;
 #[cfg(test)]
 mod part_tests;
 #[cfg(test)]

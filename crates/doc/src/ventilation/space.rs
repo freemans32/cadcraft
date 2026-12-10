@@ -107,6 +107,9 @@ pub struct SpaceOptions {
     /// Whether the room is cooled.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cooled: bool,
+    /// The heating load found by the last calculation, W, written on the label; `None`: not worked out.
+    #[serde(default, rename = "heatLoad", skip_serializing_if = "Option::is_none")]
+    pub heat_w: Option<f64>,
 }
 
 fn is_true(b: &bool) -> bool {
@@ -165,6 +168,7 @@ impl Default for SpaceOptions {
             summer_c: None,
             heated: true,
             cooled: true,
+            heat_w: None,
         }
     }
 }
@@ -234,6 +238,9 @@ impl SpaceParams {
         }
         if o.summer_c.is_some_and(|t| !(t.is_finite() && (SUMMER_RANGE_C.0..=SUMMER_RANGE_C.1).contains(&t))) {
             return Err(invalid(format!("A room is cooled to {} to {} °C.", SUMMER_RANGE_C.0, SUMMER_RANGE_C.1)));
+        }
+        if o.heat_w.is_some_and(|w| !(w.is_finite() && (0.0..=1.0e9).contains(&w))) {
+            return Err(invalid("A room's heating load is 0 to 1e9 W."));
         }
         if self.occupants > MAX_OCCUPANTS {
             return Err(invalid(format!("A space has at most {MAX_OCCUPANTS} occupants.")));
@@ -340,6 +347,9 @@ impl SpaceParams {
         }
         if self.options.show_flow {
             lines.push(format!("{flow:.0} m³/h"));
+        }
+        if let Some(w) = self.options.heat_w.filter(|_| self.options.heated) {
+            lines.push(format!("Chauffage {w:.0} W"));
         }
         let mut pieces = vec![HvacPiece { layer: SPACE_LAYER, kind: EntityKind::LwPolyline(outline) }];
         for (k, text) in lines.into_iter().enumerate() {

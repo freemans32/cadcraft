@@ -433,6 +433,10 @@ impl<'a> Objects<'a> {
         if let Some(styles) = self.xrecord_text(crate::dxf_ext::NETWORK_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_network_styles(&t)) {
             d.network_styles = styles;
         }
+        // What the heating load is worked out with.
+        if let Some(h) = self.xrecord_text(crate::dxf_ext::HEAT_LOAD_KEY).and_then(|t| crate::dxf_ext::parse_heat_load(&t)) {
+            d.heat_load = h;
+        }
         d.layer_states = states;
         // The drawing's plot style tables.
         if let Some(tables) = self.xrecord_text(crate::dxf_ext::PLOT_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_plot_styles(&t)) {

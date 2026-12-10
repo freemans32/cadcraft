@@ -140,6 +140,8 @@ pub struct Drawing {
     pub colour_convention: ColourConvention,
     /// The style (colour and line type) of each pipe network the drawing has named; see [`Drawing::set_network_style`].
     pub network_styles: Vec<NetworkStyle>,
+    /// What the heating load of the rooms is worked out with.
+    pub heat_load: HeatLoadSettings,
     /// Block definitions by name; [`Drawing::block`] looks them up.
     pub blocks: NamedMap<std::sync::Arc<Block>>,
     pub model: EntityStore,
@@ -256,6 +258,7 @@ impl Drawing {
             equipment_models: Vec::new(),
             colour_convention: ColourConvention::Plan,
             network_styles: Vec::new(),
+            heat_load: HeatLoadSettings::default(),
             blocks: NamedMap::default(),
             model: EntityStore::new(),
             model_page: None,

@@ -1,10 +1,10 @@
 # Parity checklist
 
-> **Generated:** 2026-12-09 by `cargo xtask parity`. Do not edit by hand.
+> **Generated:** 2026-12-10 by `cargo xtask parity`. Do not edit by hand.
 
 Menu-breadth parity: a reference menu item counts as covered when a CADCraft command is registered under the same menu label. It measures breadth, not depth; see [target-app-parity.md](target-app-parity.md) for the weighted assessment.
 
-**Menu breadth: 310 / 491 items (63%)** · 603 registered commands.
+**Menu breadth: 310 / 491 items (63%)** · 604 registered commands.
 
 | Menu | Items | Covered | % |
 |---|---|---|---|

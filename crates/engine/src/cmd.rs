@@ -63,6 +63,7 @@ pub use slab::SlabLastUsed;
 pub use structure::StructLastUsed;
 pub use trunking::{TrunkingLastUsed, parse_size as parse_trunking_size};
 pub use zone::ZoneLastUsed;
+mod heatload;
 mod hvac;
 pub use hvac::TerminalLastUsed;
 pub(crate) mod hatch;
@@ -255,6 +256,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(array::specs());
         v.extend(arch::specs());
         v.extend(hvac::specs());
+        v.extend(heatload::specs());
         v.extend(duct::specs());
         v.extend(ductconvert::specs());
         v.extend(pipe::specs());

@@ -4658,3 +4658,67 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Choose the air	Choisir l'air
 	Ticks every layer of ducts, pipes, refrigerant links and devices drawn as circles (thermostats…), and every block the window recognises, so that Convert makes everything. What is doubtful is listed: choose its air here, tick Ignore to leave it out, or fix it on the Runs or Blocks tab.	Coche tous les calques de gaines, de tubes, de liaisons frigorifiques et d'appareils dessinés en cercles (thermostats…), et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : choisis son air ici, coche « Ignorer » pour le laisser de côté, ou corrige-le dans Tronçons ou Blocs.
 	Plenum depth (mm)	Profondeur du plénum (mm)
+	Heating Load	Bilan thermique
+	Works out what each heated room loses on the coldest day, from its walls, windows, height and fresh air, and writes it on the room.	Calcule ce que perd chaque local chauffé le jour le plus froid, d'après ses murs, ses fenêtres, sa hauteur et son air neuf, et l'écrit sur le local.
+	Written on the rooms: {total} W in all	Écrit sur les locaux : {total} W en tout
+	Method	Méthode
+	Wall by wall	Paroi par paroi
+	Express (G × volume)	Express (G × volume)
+	Outdoor temperature of reference	Température extérieure de base
+	Built or insulated	Construit ou isolé
+	Climatic zone	Zone climatique
+	Electric resistance heating	Chauffage par effet Joule
+	The floor loses (crawl space, ground, unheated)	Le plancher bas perd (vide sanitaire, terre-plein, local non chauffé)
+	Above the rooms	Au-dessus des locaux
+	A heated level	Un niveau chauffé
+	Roof space	Des combles
+	Flat roof or unheated room	Une toiture-terrasse ou un local non chauffé
+	Glazing	Vitrage
+	That of the period	Celui de l'époque
+	Single	Simple
+	Double 4/6/4	Double 4/6/4
+	Double 4/16/4 low-e	Double 4/16/4 peu émissif
+	Double 4/16/4 argon low-e	Double 4/16/4 argon peu émissif
+	Triple argon low-e	Triple argon peu émissif
+	Window frames	Menuiseries
+	Metal with thermal break	Métal à rupture de pont thermique
+	Metal without thermal break	Métal sans rupture de pont thermique
+	Outer doors	Portes extérieures
+	Glazed (as the windows)	Vitrées (comme les fenêtres)
+	Insulated	Isolées
+	Solid wood or PVC	Pleines bois ou PVC
+	Solid metal	Pleines métal
+	Air leaking in (volumes an hour)	Infiltrations (volumes par heure)
+	Heat recovered (double flow)	Rendement de récupération (double flux)
+	Warm-up after setback (W/m², 0: none)	Relance après réduit (W/m², 0 : aucune)
+	Share lost to an unheated room (b)	Coefficient b vers un local non chauffé
+	Coefficients (W/(m².K))	Coefficients (W/(m².K))
+	Floor	Plancher bas
+	Thermal bridges (added to U)	Ponts thermiques (ajoutés à U)
+	G of the express method (W/(m³.K))	G de la méthode express (W/(m³.K))
+	table	tableau
+	estimate	estimation
+	typed	saisi
+	By default: method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Thermal bridges and G are estimates, to check.	Par défaut : méthode 3CL-DPE 2021 (arrêté du 31 mars 2021), § 3.2 et 3.3. Les ponts thermiques et G sont des estimations, à vérifier.
+	No heated room: draw the rooms with Space (Draw > HVAC > Space).	Aucun local chauffé : dessinez les locaux avec Local (Dessin > CVC > Local).
+	HSP	HSP
+	ΔT	ΔT
+	Walls W	Murs W
+	Windows W	Fenêtres W
+	Roof/floor W	Toit/plancher W
+	Bridges W	Ponts th. W
+	Air W	Air W
+	Total W	Total W
+	W/m²	W/m²
+	Height supposed: give it in the room's properties.	Hauteur supposée : donnez-la dans les propriétés du local.
+	Total: {w} W for {a} m² ({n} unheated rooms left out)	Total : {w} W pour {a} m² ({n} locaux non chauffés écartés)
+	A heating power to size the emitters, not a regulatory thermal study.	Une puissance de chauffage pour dimensionner les émetteurs, pas une étude thermique réglementaire.
+	Calculate and write on the rooms	Calculer et écrire sur les locaux
+	1974 or before	1974 ou avant
+	2013 or after	2013 ou après
+echo	Express method: G {a} W/(m³.K) ({b})	Méthode express : G {a} W/(m³.K) ({b})
+echo	U walls {a} ({b}), roof {c}, floor {d}, windows {e}, doors {f} W/(m².K)	U murs {a} ({b}), toiture {c}, plancher {d}, fenêtres {e}, portes {f} W/(m².K)
+echo	Thermal bridges +{a} W/(m².K) ({b})	Ponts thermiques +{a} W/(m².K) ({b})
+echo	{a}: {b} W, {c} W/m²	{a} : {b} W, {c} W/m²
+echo	{a}: {b} W, {c} W/m² (height supposed)	{a} : {b} W, {c} W/m² (hauteur supposée)
+echo	Heating load: {a} W for {b} m² at {c} °C outside	Bilan chauffage : {a} W pour {b} m² à {c} °C extérieur

@@ -23,6 +23,11 @@ const QUANTITIES: &[Item] = &[
         "Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.",
         "hvactakeoff",
     ),
+    (
+        "Heating Load",
+        "Works out what each heated room loses on the coldest day, from its walls, windows, height and fresh air, and writes it on the room.",
+        "heatload",
+    ),
     ("Electrical Quantities", "The cables, devices, boards and loads of the level, for Excel.", "electakeoff"),
     ("Control Points", "The points, controllers and buses of the controls, for Excel.", "controltakeoff"),
     ("Structure Takeoff", "Adds up the steel and the slabs of the drawing.", "structtakeoff"),

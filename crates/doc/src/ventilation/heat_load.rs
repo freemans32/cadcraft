@@ -1,0 +1,716 @@
+//! The heating load of each heated room: what it loses through its envelope and by its air on the coldest day of reference, from its outline,
+//! the walls and openings drawn around it, its height under the ceiling and its fresh air; or, by the express method, from its volume alone.
+//!
+//! The U of the walls, floors and roofs are the default values of the French energy performance diagnosis by period of construction (or
+//! insulation), climatic zone and heating type: method 3CL-DPE 2021, annex 1 of the order of 31 March 2021 (Journal officiel of 14 October
+//! 2021), § 3.2.1 (Umur_tab), § 3.2.2 (Upb_tab) and § 3.2.3 (Uph_tab). Those of the windows come from its § 3.3.1 (Ug of the glazing) and
+//! § 3.3.2 (Uw of a hinged window by frame), those of the doors from its § 3.3.4. The losses are then those of the method of NF EN 12831-1:
+//! Σ A·U·b·ΔT through the envelope, thermal bridges as an increase of U, and 0.34·q·ΔT by the air.
+//! Every value can be given by hand instead.
+
+use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
+use serde::{Deserialize, Serialize};
+
+use super::{SpaceParams, invalid, space_of};
+use crate::{EntityKind, Handle, OpeningKind, Result};
+
+/// A climatic zone of the French regulations (winter): the U of the DPE's tables depend on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClimateZone {
+    #[default]
+    H1,
+    H2,
+    H3,
+}
+
+impl ClimateZone {
+    pub const ALL: [ClimateZone; 3] = [ClimateZone::H1, ClimateZone::H2, ClimateZone::H3];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ClimateZone::H1 => "H1",
+            ClimateZone::H2 => "H2",
+            ClimateZone::H3 => "H3",
+        }
+    }
+
+    pub fn parse(t: &str) -> Option<ClimateZone> {
+        ClimateZone::ALL.into_iter().find(|z| z.name().eq_ignore_ascii_case(t.trim()))
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// When the building was built (or last insulated), in the periods of the DPE's tables.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BuildPeriod {
+    /// 1974 or before, or not known: not insulated.
+    #[default]
+    Before1975,
+    From1975,
+    From1978,
+    From1983,
+    From1989,
+    From2001,
+    From2006,
+    From2013,
+}
+
+impl BuildPeriod {
+    pub const ALL: [BuildPeriod; 8] = [
+        BuildPeriod::Before1975,
+        BuildPeriod::From1975,
+        BuildPeriod::From1978,
+        BuildPeriod::From1983,
+        BuildPeriod::From1989,
+        BuildPeriod::From2001,
+        BuildPeriod::From2006,
+        BuildPeriod::From2013,
+    ];
+
+    /// The years, as the DPE's tables write them.
+    pub fn name(self) -> &'static str {
+        match self {
+            BuildPeriod::Before1975 => "1974 or before",
+            BuildPeriod::From1975 => "1975-1977",
+            BuildPeriod::From1978 => "1978-1982",
+            BuildPeriod::From1983 => "1983-1988",
+            BuildPeriod::From1989 => "1989-2000",
+            BuildPeriod::From2001 => "2001-2005",
+            BuildPeriod::From2006 => "2006-2012",
+            BuildPeriod::From2013 => "2013 or after",
+        }
+    }
+
+    /// The period a year falls in.
+    pub fn of_year(year: i32) -> BuildPeriod {
+        match year {
+            ..=1974 => BuildPeriod::Before1975,
+            1975..=1977 => BuildPeriod::From1975,
+            1978..=1982 => BuildPeriod::From1978,
+            1983..=1988 => BuildPeriod::From1983,
+            1989..=2000 => BuildPeriod::From1989,
+            2001..=2005 => BuildPeriod::From2001,
+            2006..=2012 => BuildPeriod::From2006,
+            _ => BuildPeriod::From2013,
+        }
+    }
+
+    /// A period from its name, a year (« 1995 ») or the name of its enum (« from1989 »).
+    pub fn parse(t: &str) -> Option<BuildPeriod> {
+        let t = t.trim();
+        if let Ok(y) = t.parse::<i32>() {
+            return Some(BuildPeriod::of_year(y));
+        }
+        BuildPeriod::ALL.into_iter().find(|p| p.name().eq_ignore_ascii_case(t) || p.key().eq_ignore_ascii_case(t))
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            BuildPeriod::Before1975 => "before1975",
+            BuildPeriod::From1975 => "from1975",
+            BuildPeriod::From1978 => "from1978",
+            BuildPeriod::From1983 => "from1983",
+            BuildPeriod::From1989 => "from1989",
+            BuildPeriod::From2001 => "from2001",
+            BuildPeriod::From2006 => "from2006",
+            BuildPeriod::From2013 => "from2013",
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// How the losses are found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatMethod {
+    /// Wall by wall: the walls and openings drawn, the U of the period.
+    #[default]
+    Envelope,
+    /// G × volume × ΔT: an estimate of the whole building before the walls are known.
+    Express,
+}
+
+/// What is above the rooms of the drawing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatRoof {
+    /// Another heated level: nothing is lost upwards.
+    #[default]
+    None,
+    /// A ceiling under unheated roof space (combles).
+    Attic,
+    /// A flat roof (terrasse), or a room above that is not heated or not a dwelling.
+    Flat,
+}
+
+/// The glazing of the windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Glazing {
+    Single,
+    /// Double glazing 4/6/4, air, not treated.
+    DoubleOld,
+    /// Double glazing 4/16/4, air, low emissivity.
+    DoubleLowE,
+    /// Double glazing 4/16/4, argon, low emissivity.
+    DoubleArgon,
+    /// Triple glazing, 16 mm, argon, low emissivity.
+    TripleArgon,
+}
+
+impl Glazing {
+    pub const ALL: [Glazing; 5] = [Glazing::Single, Glazing::DoubleOld, Glazing::DoubleLowE, Glazing::DoubleArgon, Glazing::TripleArgon];
+
+    /// Its Ug, W/(m².K) (3CL-DPE 2021, § 3.3.1, vertical glazing).
+    pub fn ug(self) -> f64 {
+        match self {
+            Glazing::Single => 5.8,
+            Glazing::DoubleOld => 3.3,
+            Glazing::DoubleLowE => 1.4,
+            Glazing::DoubleArgon => 1.1,
+            Glazing::TripleArgon => 0.7,
+        }
+    }
+
+    /// The glazing usually put in at a period: single glazing before 1978, untreated double glazing to 2000, low emissivity after, filled
+    /// with argon from 2006 (as 3CL-DPE 2021, § 3.3.1, takes them by default).
+    pub fn of_period(p: BuildPeriod) -> Glazing {
+        match p {
+            BuildPeriod::Before1975 | BuildPeriod::From1975 => Glazing::Single,
+            BuildPeriod::From1978 | BuildPeriod::From1983 | BuildPeriod::From1989 => Glazing::DoubleOld,
+            BuildPeriod::From2001 => Glazing::DoubleLowE,
+            BuildPeriod::From2006 | BuildPeriod::From2013 => Glazing::DoubleArgon,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Glazing::Single => "single",
+            Glazing::DoubleOld => "doubleOld",
+            Glazing::DoubleLowE => "doubleLowE",
+            Glazing::DoubleArgon => "doubleArgon",
+            Glazing::TripleArgon => "tripleArgon",
+        }
+    }
+
+    pub fn parse(t: &str) -> Option<Glazing> {
+        Glazing::ALL.into_iter().find(|g| g.key().eq_ignore_ascii_case(t.trim()))
+    }
+}
+
+/// The frame of the windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Frame {
+    /// Metal with a thermal break.
+    #[default]
+    MetalBreak,
+    /// Metal without a thermal break.
+    Metal,
+    Pvc,
+}
+
+impl Frame {
+    pub const ALL: [Frame; 3] = [Frame::MetalBreak, Frame::Metal, Frame::Pvc];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Frame::MetalBreak => "metalBreak",
+            Frame::Metal => "metal",
+            Frame::Pvc => "pvc",
+        }
+    }
+
+    pub fn parse(t: &str) -> Option<Frame> {
+        Frame::ALL.into_iter().find(|f| f.key().eq_ignore_ascii_case(t.trim()))
+    }
+}
+
+/// The Uw of a hinged window, W/(m².K): 3CL-DPE 2021, § 3.3.2, the rows of the Ug of each glazing.
+pub fn window_u(glazing: Glazing, frame: Frame) -> f64 {
+    // Single, 4/6/4, 4/16/4 low-e, 4/16/4 argon, triple argon.
+    let row = match frame {
+        Frame::MetalBreak => [5.8, 3.7, 2.1, 1.8, 1.5],
+        Frame::Metal => [6.4, 4.3, 2.7, 2.4, 2.1],
+        Frame::Pvc => [4.9, 3.0, 1.6, 1.4, 1.1],
+    };
+    row[glazing as usize]
+}
+
+/// The doors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DoorKind {
+    /// Glazed over more than 60 %: counted as a window (3CL-DPE 2021, § 3.3.4).
+    #[default]
+    Glazed,
+    /// Insulated solid door, or a door with a lobby.
+    Insulated,
+    /// Solid door of wood or PVC.
+    Wood,
+    /// Solid door of metal.
+    Metal,
+}
+
+impl DoorKind {
+    pub const ALL: [DoorKind; 4] = [DoorKind::Glazed, DoorKind::Insulated, DoorKind::Wood, DoorKind::Metal];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            DoorKind::Glazed => "glazed",
+            DoorKind::Insulated => "insulated",
+            DoorKind::Wood => "wood",
+            DoorKind::Metal => "metal",
+        }
+    }
+
+    pub fn parse(t: &str) -> Option<DoorKind> {
+        DoorKind::ALL.into_iter().find(|d| d.key().eq_ignore_ascii_case(t.trim()))
+    }
+}
+
+/// U of the walls by period (rows) and zone (H1, H2, H3), each with electric resistance heating first and the others then: 3CL-DPE 2021,
+/// § 3.2.1, Umur_tab.
+const WALL_U: [[f64; 6]; 8] = [
+    [2.5, 2.5, 2.5, 2.5, 2.5, 2.5],
+    [1.0, 1.0, 1.05, 1.05, 1.11, 1.11],
+    [0.8, 1.0, 0.84, 1.05, 0.89, 1.11],
+    [0.7, 0.8, 0.74, 0.84, 0.78, 0.89],
+    [0.45, 0.5, 0.47, 0.53, 0.5, 0.56],
+    [0.4, 0.4, 0.4, 0.4, 0.47, 0.47],
+    [0.36, 0.36, 0.36, 0.36, 0.4, 0.4],
+    [0.23, 0.23, 0.23, 0.23, 0.25, 0.25],
+];
+
+/// U of the low floors, the same way: § 3.2.2, Upb_tab.
+const FLOOR_U: [[f64; 6]; 8] = [
+    [2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+    [0.9, 0.9, 0.95, 0.95, 1.0, 1.0],
+    [0.8, 0.9, 0.84, 0.95, 0.89, 1.0],
+    [0.55, 0.8, 0.58, 0.74, 0.78, 0.89],
+    [0.55, 0.5, 0.58, 0.63, 0.5, 0.56],
+    [0.3, 0.3, 0.3, 0.3, 0.47, 0.47],
+    [0.27, 0.27, 0.27, 0.27, 0.4, 0.4],
+    [0.23, 0.23, 0.23, 0.23, 0.25, 0.25],
+];
+
+/// U of the ceilings under roof space: § 3.2.3, Uph_tab, « Combles ».
+const ATTIC_U: [[f64; 6]; 8] = [
+    [2.5, 2.5, 2.5, 2.5, 2.5, 2.5],
+    [0.5, 0.5, 0.53, 0.53, 0.56, 0.56],
+    [0.4, 0.5, 0.42, 0.53, 0.44, 0.56],
+    [0.3, 0.3, 0.32, 0.32, 0.33, 0.33],
+    [0.25, 0.25, 0.26, 0.26, 0.3, 0.3],
+    [0.23, 0.23, 0.23, 0.23, 0.3, 0.3],
+    [0.2, 0.2, 0.2, 0.2, 0.25, 0.25],
+    [0.14, 0.14, 0.14, 0.14, 0.14, 0.14],
+];
+
+/// U of the flat roofs: § 3.2.3, Uph_tab, « Terrasse ».
+const FLAT_U: [[f64; 6]; 8] = [
+    [2.5, 2.5, 2.5, 2.5, 2.5, 2.5],
+    [0.75, 0.75, 0.79, 0.79, 0.83, 0.83],
+    [0.7, 0.75, 0.74, 0.79, 0.78, 0.83],
+    [0.4, 0.55, 0.42, 0.58, 0.44, 0.61],
+    [0.35, 0.4, 0.37, 0.42, 0.39, 0.44],
+    [0.3, 0.3, 0.3, 0.3, 0.3, 0.3],
+    [0.27, 0.27, 0.27, 0.27, 0.27, 0.27],
+    [0.14, 0.14, 0.14, 0.14, 0.14, 0.14],
+];
+
+/// The increase of U for the thermal bridges, W/(m².K), by period: an estimate (the DPE counts them junction by junction), to give by hand
+/// when known.
+const BRIDGES_U: [f64; 8] = [0.15, 0.15, 0.15, 0.10, 0.10, 0.10, 0.08, 0.05];
+
+/// The loss coefficient G of the express method, W/(m³.K), by period: an estimate of the whole building, to give by hand when known.
+const EXPRESS_G: [f64; 8] = [1.6, 1.2, 1.2, 1.0, 0.85, 0.75, 0.65, 0.45];
+
+/// The heat of air: 0.34 Wh/(m³.K) (1.2 kg/m³ × 1005 J/(kg.K) / 3600).
+pub const AIR_HEAT: f64 = 0.34;
+
+/// What the heating load of a drawing is worked out with: kept in the drawing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HeatLoadSettings {
+    pub method: HeatMethod,
+    pub zone: ClimateZone,
+    pub period: BuildPeriod,
+    /// Whether the building is heated by electric resistances (the DPE's tables ask more of the insulation then).
+    pub joule: bool,
+    /// The outdoor temperature of reference, °C (base temperature of the department at the site's altitude).
+    pub outdoor_c: f64,
+    pub roof: HeatRoof,
+    /// Whether the rooms stand on a floor that loses (over a crawl space, an unheated basement, the ground or the outside).
+    pub ground_floor: bool,
+    /// The glazing; `None`: that of the period ([`Glazing::of_period`]).
+    pub glazing: Option<Glazing>,
+    pub frame: Frame,
+    pub door: DoorKind,
+    /// The outdoor air that leaks in, volumes an hour: the room loses the more of it and of its ventilation.
+    pub infiltration_ach: f64,
+    /// The heat recovered from the extracted air by a double-flow unit, 0 to 1.
+    pub recovery: f64,
+    /// The power added to warm up again after a setback, W/m²; 0: none.
+    pub reheat_w_m2: f64,
+    /// The share of the loss through a wall to an unheated room (b, 0 to 1).
+    pub unheated_b: f64,
+    /// Values given by hand instead of those of the tables.
+    pub wall_u: Option<f64>,
+    pub roof_u: Option<f64>,
+    pub floor_u: Option<f64>,
+    pub window_u: Option<f64>,
+    pub door_u: Option<f64>,
+    pub bridges_u: Option<f64>,
+    pub express_g: Option<f64>,
+}
+
+impl Default for HeatLoadSettings {
+    fn default() -> Self {
+        HeatLoadSettings {
+            method: HeatMethod::Envelope,
+            zone: ClimateZone::H1,
+            period: BuildPeriod::Before1975,
+            joule: false,
+            outdoor_c: -7.0,
+            roof: HeatRoof::None,
+            ground_floor: false,
+            glazing: None,
+            frame: Frame::MetalBreak,
+            door: DoorKind::Glazed,
+            infiltration_ach: 0.5,
+            recovery: 0.0,
+            reheat_w_m2: 0.0,
+            unheated_b: 0.8,
+            wall_u: None,
+            roof_u: None,
+            floor_u: None,
+            window_u: None,
+            door_u: None,
+            bridges_u: None,
+            express_g: None,
+        }
+    }
+}
+
+/// Where a value comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ValueSource {
+    /// A table of the DPE method.
+    Table,
+    /// An estimate of CADCraft, to check.
+    Estimate,
+    /// Given by hand.
+    Typed,
+}
+
+/// A coefficient with where it comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Coefficient {
+    pub value: f64,
+    pub source: ValueSource,
+}
+
+fn coef(typed: Option<f64>, table: f64, source: ValueSource) -> Coefficient {
+    match typed {
+        Some(value) => Coefficient { value, source: ValueSource::Typed },
+        None => Coefficient { value: table, source },
+    }
+}
+
+/// The coefficients a calculation used.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsedCoefficients {
+    pub wall: Coefficient,
+    pub roof: Coefficient,
+    pub floor: Coefficient,
+    pub window: Coefficient,
+    pub door: Coefficient,
+    pub bridges: Coefficient,
+    pub express_g: Coefficient,
+}
+
+impl HeatLoadSettings {
+    pub fn validate(&self) -> Result<()> {
+        let u = |v: Option<f64>| v.is_none_or(|v| v.is_finite() && (0.0..=10.0).contains(&v));
+        if ![self.wall_u, self.roof_u, self.floor_u, self.window_u, self.door_u, self.bridges_u, self.express_g].into_iter().all(u) {
+            return Err(invalid("A coefficient given by hand is 0 to 10 W/(m².K)."));
+        }
+        if !(self.outdoor_c.is_finite() && (-60.0..=30.0).contains(&self.outdoor_c)) {
+            return Err(invalid("The outdoor temperature of reference is -60 to 30 °C."));
+        }
+        if !(self.infiltration_ach.is_finite() && (0.0..=20.0).contains(&self.infiltration_ach)) {
+            return Err(invalid("The air that leaks in is 0 to 20 volumes an hour."));
+        }
+        if !(self.recovery.is_finite() && (0.0..=0.95).contains(&self.recovery)) {
+            return Err(invalid("The heat recovered is 0 to 0.95."));
+        }
+        if !(self.reheat_w_m2.is_finite() && (0.0..=200.0).contains(&self.reheat_w_m2)) {
+            return Err(invalid("The power to warm up again is 0 to 200 W/m²."));
+        }
+        if !(self.unheated_b.is_finite() && (0.0..=1.0).contains(&self.unheated_b)) {
+            return Err(invalid("The share lost to an unheated room is 0 to 1."));
+        }
+        Ok(())
+    }
+
+    /// The glazing of the windows: the one chosen, else that of the period.
+    pub fn glazing(&self) -> Glazing {
+        self.glazing.unwrap_or_else(|| Glazing::of_period(self.period))
+    }
+
+    /// The coefficients of the tables for the period, the zone and the heating, or those given by hand.
+    pub fn coefficients(&self) -> UsedCoefficients {
+        let (p, col) = (self.period.index(), self.zone.index() * 2 + usize::from(!self.joule));
+        let cell = |t: &[[f64; 6]; 8]| t.get(p).and_then(|r| r.get(col)).copied().unwrap_or(2.5);
+        let roof = match self.roof {
+            HeatRoof::Flat => cell(&FLAT_U),
+            _ => cell(&ATTIC_U),
+        };
+        let window = window_u(self.glazing(), self.frame);
+        let door = match self.door {
+            DoorKind::Glazed => window,
+            DoorKind::Insulated => 1.5,
+            DoorKind::Wood => 3.5,
+            DoorKind::Metal => 5.8,
+        };
+        UsedCoefficients {
+            wall: coef(self.wall_u, cell(&WALL_U), ValueSource::Table),
+            roof: coef(self.roof_u, roof, ValueSource::Table),
+            floor: coef(self.floor_u, cell(&FLOOR_U), ValueSource::Table),
+            window: coef(self.window_u, window, ValueSource::Table),
+            door: coef(self.door_u, door, ValueSource::Table),
+            bridges: coef(self.bridges_u, BRIDGES_U.get(p).copied().unwrap_or(0.1), ValueSource::Estimate),
+            express_g: coef(self.express_g, EXPRESS_G.get(p).copied().unwrap_or(1.0), ValueSource::Estimate),
+        }
+    }
+}
+
+/// The heating load of one room.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomLoad {
+    pub handle: Handle,
+    pub name: String,
+    pub area_m2: f64,
+    pub height_m: f64,
+    /// Whether the height was supposed (nothing gave it).
+    pub height_supposed: bool,
+    pub volume_m3: f64,
+    pub inside_c: f64,
+    pub delta_t: f64,
+    /// Surfaces, m²: the outer walls (openings taken out), the windows, the doors, the walls to unheated rooms, the roof, the floor.
+    pub walls_m2: f64,
+    pub windows_m2: f64,
+    pub doors_m2: f64,
+    pub unheated_m2: f64,
+    pub roof_m2: f64,
+    pub floor_m2: f64,
+    /// Losses, W.
+    pub walls_w: f64,
+    pub windows_w: f64,
+    pub doors_w: f64,
+    pub unheated_w: f64,
+    pub roof_w: f64,
+    pub floor_w: f64,
+    pub bridges_w: f64,
+    /// The outdoor air counted, m³/h, and what warming it takes.
+    pub air_m3h: f64,
+    pub air_w: f64,
+    pub reheat_w: f64,
+    pub total_w: f64,
+}
+
+impl RoomLoad {
+    pub fn w_per_m2(&self) -> f64 {
+        if self.area_m2 > 0.0 { self.total_w / self.area_m2 } else { 0.0 }
+    }
+}
+
+/// The heating load of the heated rooms of a drawing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatLoad {
+    pub settings: HeatLoadSettings,
+    pub coefficients: UsedCoefficients,
+    pub rooms: Vec<RoomLoad>,
+    pub area_m2: f64,
+    pub volume_m3: f64,
+    pub total_w: f64,
+    /// Rooms left out: not heated.
+    pub unheated: usize,
+}
+
+/// One side of a room's outline, as far as it is on the outside, on an unheated room, or on a heated one.
+struct Sides {
+    outside_m: f64,
+    unheated_m: f64,
+}
+
+impl crate::Drawing {
+    /// The heating load of every heated room of model space with `s`.
+    pub fn heat_load(&self, s: &HeatLoadSettings) -> Result<HeatLoad> {
+        s.validate()?;
+        let c = s.coefficients();
+        let rooms: Vec<(Handle, SpaceParams, Vec<Vec2>)> =
+            self.model.iter().filter(|e| space_of(e).is_some()).filter_map(|e| self.space_outline(e.handle).map(|(p, w)| (e.handle, p, w))).collect();
+        let openings = self.openings_in_plan();
+        let mut out = HeatLoad {
+            settings: s.clone(),
+            coefficients: c,
+            rooms: Vec::new(),
+            area_m2: 0.0,
+            volume_m3: 0.0,
+            total_w: 0.0,
+            unheated: rooms.iter().filter(|r| !r.1.options.heated).count(),
+        };
+        for (h, p, outline) in rooms.iter().filter(|r| r.1.options.heated) {
+            let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
+            let area = p.area_m2();
+            let volume = area * height;
+            let inside = p.winter_c();
+            let dt = (inside - s.outdoor_c).max(0.0);
+            let mut r = RoomLoad {
+                handle: *h,
+                name: p.name.clone(),
+                area_m2: area,
+                height_m: height,
+                height_supposed: p.options.ceiling_height_m.is_none() || p.options.height_source == super::HeightSource::Supposed,
+                volume_m3: volume,
+                inside_c: inside,
+                delta_t: dt,
+                ..RoomLoad::default()
+            };
+            if s.method == HeatMethod::Express {
+                r.air_m3h = 0.0;
+                r.walls_w = c.express_g.value * volume * dt;
+            } else {
+                let sides = self.room_sides(p, outline, &rooms, *h);
+                let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
+                let (mut windows, mut doors) = (0.0, 0.0);
+                for (at, o) in &openings {
+                    if self.opening_on_outside(p, outline, &rooms, *h, *at) {
+                        let a = o.width_mm * o.height_mm / 1.0e6;
+                        match o.kind {
+                            OpeningKind::Door | OpeningKind::DoubleDoor => doors += a,
+                            OpeningKind::Window | OpeningKind::Bay => windows += a,
+                        }
+                    }
+                }
+                let gross = m(sides.outside_m) * height;
+                // Openings never take more than the wall they are in.
+                let scale = if windows + doors > gross && windows + doors > 0.0 { gross / (windows + doors) } else { 1.0 };
+                (r.windows_m2, r.doors_m2) = (windows * scale, doors * scale);
+                r.walls_m2 = gross - r.windows_m2 - r.doors_m2;
+                r.unheated_m2 = m(sides.unheated_m) * height;
+                r.roof_m2 = if s.roof == HeatRoof::None { 0.0 } else { area };
+                r.floor_m2 = if s.ground_floor { area } else { 0.0 };
+                r.walls_w = r.walls_m2 * c.wall.value * dt;
+                r.windows_w = r.windows_m2 * c.window.value * dt;
+                r.doors_w = r.doors_m2 * c.door.value * dt;
+                r.unheated_w = r.unheated_m2 * c.wall.value * s.unheated_b * dt;
+                r.roof_w = r.roof_m2 * c.roof.value * dt;
+                r.floor_w = r.floor_m2 * c.floor.value * dt;
+                let envelope = r.walls_m2 + r.windows_m2 + r.doors_m2 + r.roof_m2 + r.floor_m2 + r.unheated_m2 * s.unheated_b;
+                r.bridges_w = envelope * c.bridges.value * dt;
+                // The larger of the fresh air (less what is recovered) and the air that leaks in, as NF EN 12831-1 keeps.
+                let fresh = p.flow().unwrap_or(0.0) * (1.0 - s.recovery);
+                r.air_m3h = fresh.max(s.infiltration_ach * volume);
+                r.air_w = AIR_HEAT * r.air_m3h * dt;
+            }
+            r.reheat_w = s.reheat_w_m2 * area;
+            r.total_w = r.walls_w + r.windows_w + r.doors_w + r.unheated_w + r.roof_w + r.floor_w + r.bridges_w + r.air_w + r.reheat_w;
+            out.area_m2 += area;
+            out.volume_m3 += volume;
+            out.total_w += r.total_w;
+            out.rooms.push(r);
+        }
+        out.rooms.sort_by(|a, b| a.name.cmp(&b.name).then(a.handle.cmp(&b.handle)));
+        Ok(out)
+    }
+
+    /// The openings of model space: their centre and their data.
+    fn openings_in_plan(&self) -> Vec<(Vec2, crate::OpeningParams)> {
+        self.model
+            .iter()
+            .filter_map(|e| match (&e.kind, crate::opening_of(e)) {
+                (EntityKind::Insert(i), Some(o)) => Some((i.insert.xy(), o)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, `Some(heated)` a room.
+    fn beyond(&self, p: &SpaceParams, rooms: &[(Handle, SpaceParams, Vec<Vec2>)], own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
+        let thick = self.wall_under(at, p.units.to_units(400.0)).map(|w| w.left_mm - w.right_mm).unwrap_or(0.0);
+        let probe = at + out * p.units.to_units(thick + 300.0);
+        rooms.iter().find(|r| r.0 != own && point_in_polygon(&r.2, probe)).map(|r| r.1.options.heated)
+    }
+
+    /// How much of room `own`'s outline is on the outside and on unheated rooms, drawing units: each side looked at every 500 mm.
+    fn room_sides(&self, p: &SpaceParams, outline: &[Vec2], rooms: &[(Handle, SpaceParams, Vec<Vec2>)], own: Handle) -> Sides {
+        let ccw = shoelace(outline) > 0.0;
+        let step = p.units.to_units(500.0);
+        let mut s = Sides { outside_m: 0.0, unheated_m: 0.0 };
+        let n = outline.len();
+        for i in 0..n {
+            let (Some(&a), Some(&b)) = (outline.get(i), outline.get((i + 1) % n)) else { continue };
+            let len = a.dist(b);
+            if len <= 0.0 {
+                continue;
+            }
+            let d = (b - a) / len;
+            let out = if ccw { Vec2::new(d.y, -d.x) } else { Vec2::new(-d.y, d.x) };
+            let pieces = (len / step).ceil().clamp(1.0, 10_000.0) as usize;
+            let piece = len / pieces as f64;
+            for k in 0..pieces {
+                let mid = a + d * (piece * (k as f64 + 0.5));
+                match self.beyond(p, rooms, own, mid, out) {
+                    None => s.outside_m += piece,
+                    Some(false) => s.unheated_m += piece,
+                    Some(true) => {}
+                }
+            }
+        }
+        s
+    }
+
+    /// Whether the opening centred at `at` is in an outer wall of room `own`: on one of its sides (within the wall's thickness), with the
+    /// outside beyond.
+    fn opening_on_outside(&self, p: &SpaceParams, outline: &[Vec2], rooms: &[(Handle, SpaceParams, Vec<Vec2>)], own: Handle, at: Vec2) -> bool {
+        let ccw = shoelace(outline) > 0.0;
+        let thick = self.wall_under(at, p.units.to_units(400.0)).map(|w| w.left_mm - w.right_mm).unwrap_or(0.0);
+        let reach = p.units.to_units(thick + 100.0);
+        let n = outline.len();
+        let mut best: Option<(f64, Vec2, Vec2)> = None;
+        for i in 0..n {
+            let (Some(&a), Some(&b)) = (outline.get(i), outline.get((i + 1) % n)) else { continue };
+            let len = a.dist(b);
+            if len <= 0.0 {
+                continue;
+            }
+            let d = (b - a) / len;
+            let t = (at - a).dot(d);
+            if !(0.0..=len).contains(&t) {
+                continue;
+            }
+            let foot = a + d * t;
+            let off = foot.dist(at);
+            if off <= reach && best.is_none_or(|bst| off < bst.0) {
+                let out = if ccw { Vec2::new(d.y, -d.x) } else { Vec2::new(-d.y, d.x) };
+                best = Some((off, foot, out));
+            }
+        }
+        best.is_some_and(|(_, foot, out)| self.beyond(p, rooms, own, foot, out).is_none())
+    }
+}

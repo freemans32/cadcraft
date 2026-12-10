@@ -381,3 +381,18 @@ fn the_colours_of_pipes_and_ducts_survive_dxf_and_dwg() {
     let plain = cadcraft_io::read(&cadcraft_io::write(&Drawing::new_metric(), "p.dxf").unwrap(), "p.dxf").unwrap();
     assert_eq!(plain.colour_convention, cadcraft_doc::ColourConvention::Plan);
 }
+
+#[test]
+fn heating_load_settings_survive_a_save() {
+    let mut d = Drawing::new_metric();
+    d.heat_load = cadcraft_doc::HeatLoadSettings {
+        period: cadcraft_doc::BuildPeriod::From1989,
+        zone: cadcraft_doc::ClimateZone::H2,
+        outdoor_c: -9.0,
+        roof: cadcraft_doc::HeatRoof::Attic,
+        window_u: Some(1.7),
+        ..Default::default()
+    };
+    let back = cadcraft_io::read(&cadcraft_io::write(&d, "heat.dxf").expect("write"), "heat.dxf").expect("read");
+    assert_eq!(back.heat_load, d.heat_load);
+}

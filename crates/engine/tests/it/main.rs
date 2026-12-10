@@ -106,6 +106,7 @@ mod hatch_dialog_helpers;
 mod hatch_generate_boundary;
 mod hatch_numeric_validation;
 mod hatch_options;
+mod heat_load;
 mod helix;
 mod hidden_grip_targets;
 mod hvac;

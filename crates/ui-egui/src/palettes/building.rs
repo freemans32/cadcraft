@@ -526,16 +526,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         parts_section(ui, &part_now, &mut chosen_part, &mut start, &mut check_refrigerant);
         ui.add_space(6.0);
         separator(ui);
-        header(ui, "Existing drawing");
-        if row_tip(ui, crate::i18n::t("Convert Existing Drawing"), crate::i18n::t("Turns the ducts, pipes, units and accessories of a drawing made elsewhere into HVAC objects, with their sizes and lengths."), Some("Convert Existing Drawing"), false, thumbs::paint_quantities) {
-            start = Some("ductconvert");
-        }
-        ui.add_space(6.0);
-        separator(ui);
-        header(ui, "Quantities");
-        if row_tip(ui, crate::i18n::t("HVAC Quantities"), crate::i18n::t("Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet."), Some("HVAC Quantities"), false, thumbs::paint_quantities) {
-            start = Some("hvactakeoff");
-        }
+        tool_sections(ui, &mut start);
     });
     // The state of the sections goes back to the preferences, and the rows of the next tab are drawn.
     app.ui.sections = ui
@@ -1128,6 +1119,48 @@ fn echo_networks(app: &mut CadApp, r: &serde_json::Value) {
 pub(super) fn use_trunking(last: &mut cadcraft_engine::cmd::TrunkingLastUsed, usage: cadcraft_doc::TrunkingUsage) {
     if last.usage != usage {
         (last.usage, last.size) = (usage, None);
+    }
+}
+
+/// The last sections of the tab: converting a drawing made elsewhere, the quantities and the heating load.
+fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
+    header(ui, "Existing drawing");
+    if row_tip(
+        ui,
+        crate::i18n::t("Convert Existing Drawing"),
+        crate::i18n::t("Turns the ducts, pipes, units and accessories of a drawing made elsewhere into HVAC objects, with their sizes and lengths."),
+        Some("Convert Existing Drawing"),
+        false,
+        thumbs::paint_quantities,
+    ) {
+        *start = Some("ductconvert");
+    }
+    ui.add_space(6.0);
+    separator(ui);
+    header(ui, "Quantities");
+    if row_tip(
+        ui,
+        crate::i18n::t("HVAC Quantities"),
+        crate::i18n::t(
+            "Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.",
+        ),
+        Some("HVAC Quantities"),
+        false,
+        thumbs::paint_quantities,
+    ) {
+        *start = Some("hvactakeoff");
+    }
+    if row_tip(
+        ui,
+        crate::i18n::t("Heating Load"),
+        crate::i18n::t(
+            "Works out what each heated room loses on the coldest day, from its walls, windows, height and fresh air, and writes it on the room.",
+        ),
+        Some("Heating Load"),
+        false,
+        thumbs::paint_quantities,
+    ) {
+        *start = Some("heatload");
     }
 }
 

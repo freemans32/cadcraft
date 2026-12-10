@@ -1229,6 +1229,7 @@ fn data_xrecords(d: &Drawing, contexts: bool) -> Vec<(&'static str, Vec<String>)
     keep(dxf_ext::EQUIPMENT_MODELS_KEY, dxf_ext::equipment_model_chunks(&d.equipment_models));
     keep(dxf_ext::PART_MODELS_KEY, dxf_ext::part_model_chunks(&d.part_models));
     keep(dxf_ext::NETWORK_STYLES_KEY, dxf_ext::network_style_chunks(&d.network_styles));
+    keep(dxf_ext::HEAT_LOAD_KEY, dxf_ext::heat_load_chunks(&d.heat_load));
     keep(dxf_ext::PLOT_STYLES_KEY, dxf_ext::plot_style_chunks(&d.plot_style_tables));
     keep(dxf_ext::ANNOTATION_KEY, dxf_ext::anno_chunks(d, contexts));
     out

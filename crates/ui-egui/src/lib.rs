@@ -48,6 +48,7 @@ pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
 pub mod takeoffdlg;
+pub mod heatloaddlg;
 pub mod titleblockdlg;
 pub mod wallstyledlg;
 // The Find and Replace window behind the FIND command.
@@ -473,6 +474,8 @@ pub struct CadApp {
     pub convert_store: convertdlg::Store,
     /// The HVAC Quantities dialog while open ([`takeoffdlg`]).
     pub takeoff_dlg: Option<takeoffdlg::TakeoffDlgState>,
+    /// The Heating Load dialog while open ([`heatloaddlg`]).
+    pub heat_load_dlg: Option<heatloaddlg::HeatLoadDlgState>,
     /// The prices and the levels kept for the building total, across uses and restarts.
     pub takeoff_store: takeoffdlg::Store,
     /// The design charts window while open ([`chartsdlg`]).
@@ -622,6 +625,7 @@ impl CadApp {
             alias_dlg: None,
             wall_style_dlg: None,
             takeoff_dlg: None,
+            heat_load_dlg: None,
             convert_dlg: None,
             convert_store: Default::default(),
             takeoff_store: Default::default(),
