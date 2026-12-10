@@ -4755,3 +4755,9 @@ echo	Heating load: {a} W for {b} m² at {c} °C outside	Bilan chauffage : {a} W 
 	Each room's peak sizes its indoor unit; the building's sizes the outdoor unit.	La pointe de chaque local dimensionne son unité intérieure ; celle du bâtiment, le groupe extérieur.
 echo	{a}: {b} W at {c} h ({d} W latent), {e} W/m²	{a} : {b} W à {c} h ({d} W latent), {e} W/m²
 echo	Cooling load of the building: {a} W at {b} h (the rooms' peaks add up to {c} W)	Charge froid du bâtiment : {a} W à {b} h (la somme des pointes des locaux fait {c} W)
+	Find Rooms	Trouver les locaux
+	Find the rooms on the plan	Trouver les locaux du plan
+	For a plan drawn elsewhere: each room name becomes a space traced on the walls around it.	Pour un plan venu d'un autre logiciel : chaque nom de pièce devient un local tracé sur les murs qui l'entourent.
+	Rooms found: {n}, {d} to check, {left} names without an outline	Locaux trouvés : {n}, {d} à vérifier, {left} noms sans contour
+	Outlines traced on every layer: give the walls' layers if rooms come out wrong.	Contours tracés sur tous les calques : indiquez les calques des murs si des locaux sortent faux.
+echo	Rooms found: {a} ({b} names without an outline)	Locaux trouvés : {a} ({b} noms sans contour)

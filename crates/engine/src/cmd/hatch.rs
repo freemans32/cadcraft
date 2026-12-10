@@ -74,6 +74,19 @@ pub(super) fn outline_tol(ext: Bounds2) -> f64 {
     (ext.width() + ext.height()).max(1e-9) / 20000.0
 }
 
+/// The closed outline around `p` in model space, traced on the visible objects of `layers` (all of them when it is empty, texts, hatches and
+/// dimensions left out) within `reach` drawing units of it, ends up to `gap` apart joined (a doorway); `None` when nothing closes around it.
+pub(crate) fn outline_around(d: &Drawing, p: Vec2, layers: &[String], reach: f64, gap: f64) -> Option<Vec<Vec2>> {
+    let near = Bounds2::from_points([p - Vec2::new(reach, reach), p + Vec2::new(reach, reach)]);
+    let only: Option<Vec<Handle>> = (!layers.is_empty())
+        .then(|| d.model.iter().filter(|e| layers.iter().any(|l| l.eq_ignore_ascii_case(&e.common.layer))).map(|e| e.handle).collect());
+    let ext = d.extents(&Space::Model);
+    let tol = ((ext.width() + ext.height()) * 1e-9).max(1e-9);
+    let (polys, _, _, ftol) = outlines(d, &Space::Model, Some(near), only.as_deref());
+    let polys = cadcraft_geom::region::snap_ends(&polys, ftol, tol);
+    cadcraft_geom::region::enclosing_loop_gap(&polys, p, tol, gap)
+}
+
 /// Tessellated outlines of every visible curve in the space (hatch boundary candidates), each
 /// with the handle of the object it came from and its exact piece ([`arcs::pieces_of`]), and
 /// the flattening tolerance. When `only` is `Some`, only those handles are used.

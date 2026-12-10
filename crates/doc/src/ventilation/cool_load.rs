@@ -290,7 +290,7 @@ impl crate::Drawing {
         let u = heat.coefficients();
         let g = c.g(heat);
         let rooms = self.rooms_in_plan();
-        let openings = self.openings_in_plan();
+        let openings = self.openings_in_plan(rooms.first().map(|r| r.1.units).unwrap_or_default(), heat.drawn_window_height_mm);
         let x_out = humidity_ratio(c.outdoor_max_c, c.outdoor_rh);
         let mut out = CoolLoad {
             rooms: Vec::new(),

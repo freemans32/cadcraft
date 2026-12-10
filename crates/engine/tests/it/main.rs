@@ -252,6 +252,7 @@ mod snap_tracking;
 mod snap_z;
 mod snaps_more;
 mod solid_command;
+mod space_detect;
 mod space_is_enter;
 mod spline_degree;
 mod spline_options;

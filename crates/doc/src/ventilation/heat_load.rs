@@ -370,6 +370,8 @@ pub struct HeatLoadSettings {
     pub door_u: Option<f64>,
     pub bridges_u: Option<f64>,
     pub express_g: Option<f64>,
+    /// The height of the windows of a plan drawn elsewhere (blocks without one), mm.
+    pub drawn_window_height_mm: f64,
     /// What the cooling load takes past the walls.
     pub cooling: super::CoolingSettings,
 }
@@ -398,6 +400,7 @@ impl Default for HeatLoadSettings {
             door_u: None,
             bridges_u: None,
             express_g: None,
+            drawn_window_height_mm: 1350.0,
             cooling: super::CoolingSettings::default(),
         }
     }
@@ -463,6 +466,9 @@ impl HeatLoadSettings {
         }
         if !(self.unheated_b.is_finite() && (0.0..=1.0).contains(&self.unheated_b)) {
             return Err(invalid("The share lost to an unheated room is 0 to 1."));
+        }
+        if !(self.drawn_window_height_mm.is_finite() && (100.0..=10_000.0).contains(&self.drawn_window_height_mm)) {
+            return Err(invalid("The height of the windows drawn elsewhere is 100 to 10 000 mm."));
         }
         self.cooling.validate()
     }
@@ -584,7 +590,7 @@ impl crate::Drawing {
         s.validate()?;
         let c = s.coefficients();
         let rooms = self.rooms_in_plan();
-        let openings = self.openings_in_plan();
+        let openings = self.openings_in_plan(rooms.first().map(|r| r.1.units).unwrap_or_default(), s.drawn_window_height_mm);
         let mut out = HeatLoad {
             settings: s.clone(),
             coefficients: c,
@@ -644,21 +650,46 @@ impl crate::Drawing {
     }
 
     /// The openings of model space: their centre and their data.
-    pub(crate) fn openings_in_plan(&self) -> Vec<(Vec2, crate::OpeningParams)> {
-        self.model
-            .iter()
-            .filter_map(|e| match (&e.kind, crate::opening_of(e)) {
-                (EntityKind::Insert(i), Some(o)) => Some((i.insert.xy(), o)),
-                _ => None,
-            })
-            .collect()
+    /// The openings of model space, CADCraft's and the window and door blocks of a plan drawn elsewhere (a block whose name, or else
+    /// whose layer, says « fenêtre », « baie », « châssis », « porte »…: as wide as its larger side, windows `window_height_mm` high, doors
+    /// 2100 mm), each with its centre. `units`: those of the drawing.
+    pub(crate) fn openings_in_plan(&self, units: super::HvacUnits, window_height_mm: f64) -> Vec<(Vec2, crate::OpeningParams)> {
+        let mut out = Vec::new();
+        for e in self.model.iter().filter(|e| self.is_visible(e)) {
+            let EntityKind::Insert(i) = &e.kind else { continue };
+            if let Some(o) = crate::opening_of(e) {
+                out.push((i.insert.xy(), o));
+                continue;
+            }
+            // Another program's block: not one of CADCraft's objects.
+            if e.common.xdata.iter().any(|t| t.code == 1001 && t.value.starts_with("CADCRAFT_")) {
+                continue;
+            }
+            let Some(kind) = drawn_opening_kind(&i.block).or_else(|| drawn_opening_kind(&e.common.layer)) else { continue };
+            let b = crate::entity_bounds(self, e, 0);
+            let wide = units.mm_per_unit * b.width().max(b.height());
+            if !(300.0..=8000.0).contains(&wide) {
+                continue;
+            }
+            let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
+            o.width_mm = wide;
+            o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
+            out.push(((b.min + b.max) * 0.5, o));
+        }
+        out
     }
 
     /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, `Some(heated)` a room.
+    /// Without a CADCraft wall there (a plan drawn elsewhere), the wall may be up to 700 mm thick: it is looked past at 300, 500 and 700 mm.
     fn beyond(&self, p: &SpaceParams, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
-        let thick = self.wall_under(at, p.units.to_units(400.0)).map(|w| w.left_mm - w.right_mm).unwrap_or(0.0);
-        let probe = at + out * p.units.to_units(thick + 300.0);
-        rooms.iter().find(|r| r.0 != own && point_in_polygon(&r.2, probe)).map(|r| r.1.options.heated)
+        let reaches: &[f64] = match self.wall_under(at, p.units.to_units(400.0)) {
+            Some(w) => &[w.left_mm - w.right_mm + 300.0],
+            None => &[300.0, 500.0, 700.0],
+        };
+        reaches.iter().find_map(|r| {
+            let probe = at + out * p.units.to_units(*r);
+            rooms.iter().find(|x| x.0 != own && point_in_polygon(&x.2, probe)).map(|x| x.1.options.heated)
+        })
     }
 
     /// The rooms of model space, with their outline in drawing coordinates.
@@ -733,8 +764,8 @@ impl crate::Drawing {
     /// thickness), with the outside beyond.
     fn opening_on_outside(&self, p: &SpaceParams, outline: &[Vec2], rooms: &Rooms, own: Handle, at: Vec2) -> Option<Vec2> {
         let ccw = shoelace(outline) > 0.0;
-        let thick = self.wall_under(at, p.units.to_units(400.0)).map(|w| w.left_mm - w.right_mm).unwrap_or(0.0);
-        let reach = p.units.to_units(thick + 100.0);
+        // Within the wall's thickness; 600 mm on a plan drawn elsewhere, its walls unknown.
+        let reach = p.units.to_units(self.wall_under(at, p.units.to_units(400.0)).map_or(600.0, |w| w.left_mm - w.right_mm + 100.0));
         let n = outline.len();
         let mut best: Option<(f64, Vec2, Vec2)> = None;
         for i in 0..n {
@@ -756,5 +787,18 @@ impl crate::Drawing {
             }
         }
         best.filter(|(_, foot, out)| self.beyond(p, rooms, own, *foot, *out).is_none()).map(|b| b.2)
+    }
+}
+
+/// What a block's name or a layer says an opening is: a window (« fenêtre », « baie », « châssis », « vitrage », « window ») or a door
+/// (« porte », « door »), the words looked for anywhere in it, lower case.
+pub fn drawn_opening_kind(name: &str) -> Option<OpeningKind> {
+    let n = name.to_lowercase();
+    if ["fenetre", "fenêtre", "window", "baie", "chassis", "châssis", "vitrage", "glazing"].iter().any(|w| n.contains(w)) {
+        Some(OpeningKind::Window)
+    } else if ["porte", "door"].iter().any(|w| n.contains(w)) {
+        Some(OpeningKind::Door)
+    } else {
+        None
     }
 }

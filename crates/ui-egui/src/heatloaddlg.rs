@@ -32,6 +32,23 @@ pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some("heatload".into());
 }
 
+/// Find the rooms of a plan drawn elsewhere by their names (SPACEDETECT), and say how many.
+fn find_rooms(app: &mut CadApp) {
+    let r = app.run("spacedetect", json!({ "apply": true }));
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        match r {
+            Ok(v) => {
+                let (n, left) = (v["rooms"].as_array().map_or(0, Vec::len), v["skipped"].as_array().map_or(0, Vec::len));
+                let doubts = v["rooms"].as_array().map_or(0, |a| a.iter().filter(|r| !r["doubt"].is_null()).count());
+                (st.message, st.error) =
+                    (Some(crate::tf!("Rooms found: {n}, {d} to check, {left} names without an outline", n = n, d = doubts, left = left)), n == 0);
+            }
+            Err(e) => (st.message, st.error) = (Some(e), true),
+        }
+    }
+    preview(app);
+}
+
 /// Open the dialog on its cooling tab.
 pub fn open_cooling(app: &mut CadApp) {
     open(app);
@@ -368,7 +385,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc) = (false, false);
+    let (mut changed, mut calc, mut find) = (false, false, false);
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let id = egui::Id::unique("heatload_dialog");
     if std::mem::take(&mut st.raise) {
@@ -393,6 +410,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.separator();
             ui.horizontal(|ui| {
                 calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
+                find = ui
+                    .button(crate::tl!("Find the rooms on the plan"))
+                    .on_hover_text(crate::tl!("For a plan drawn elsewhere: each room name becomes a space traced on the walls around it."))
+                    .clicked();
                 if let Some(m) = &st.message {
                     let c = if st.error { Tokens::get().warn } else { ui.visuals().text_color() };
                     ui.label(RichText::new(m).color(c));
@@ -413,5 +434,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if calc {
         calculate(app);
+    }
+    if find {
+        find_rooms(app);
     }
 }

@@ -306,7 +306,7 @@ fn air_guesses(makes: &[Make], blocks: &[Block], labels: &[(Seg, String)], mm: f
 
 /// Whether `name` (lower case) says one of `words`: a word of four letters or less starts a word of the name (« CTA », « VMC », a model
 /// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it.
-fn says(name: &str, words: &[&str]) -> bool {
+pub(super) fn says(name: &str, words: &[&str]) -> bool {
     words.iter().any(|w| {
         if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
             name.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))
@@ -1408,7 +1408,7 @@ fn show_made(s: &mut Session, handles: &[Value]) -> Result<()> {
 }
 
 /// A multiline text without its formatting codes: `{\\fArial|b0;004}` is `004`, a new line (`\\P`) a space.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let mut out = String::new();
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
