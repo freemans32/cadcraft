@@ -352,7 +352,7 @@ fn board_size(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     Ok(())
 }
 
-fn run_device_add(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_device_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "elecdeviceadd";
     let mut pts = super::points_param(p, "points").unwrap_or_default();
     if let Some(at) = super::points_param(p, "at").and_then(|v| v.first().copied()).or_else(|| super::point_param(p, "at")) {

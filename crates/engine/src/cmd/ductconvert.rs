@@ -47,14 +47,25 @@ const FITTING: &str = "fitting";
 /// The air handling units a block can become: a CTA, a ventilation box (caisson VMC).
 const AHUS: [&str; 5] = ["doubleFlow", "supplyUnit", "extractUnit", "vmcBox", "stackedDoubleFlow"];
 const ACCESSORIES: [&str; 4] = ["damper", "fireDamper", "silencer", "flexConnector"];
+/// What a block may become through the controls and the electrical tools: `control:<kind of CONTROLADD>`, `elec:<kind of ELECDEVICEADD>`.
+const CONTROLS: [&str; 9] =
+    ["thermostat", "roomTemperature", "co2", "humidity", "occupancy", "vrfRemote", "valveActuator", "damperActuator", "controller"];
+const ELEC: [&str; 8] =
+    ["socket", "switch", "presenceDetector", "ceilingLight", "recessedLight600x600", "downlight", "emergencyLight", "distributionBoard"];
+
+/// Whether `kind` is a control device or an electrical device a block can become.
+fn device_kind(kind: &str) -> bool {
+    kind.strip_prefix("control:").is_some_and(|k| CONTROLS.contains(&k)) || kind.strip_prefix("elec:").is_some_and(|k| ELEC.contains(&k))
+}
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new("ductconvert", "Convert Existing Drawing", run).menu(&["Draw", "HVAC", "Convert Existing Drawing"]).params(
-        "{layers?: [name | {name, as?: round|rect|<a pipe service>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
+        "{layers?: [name | {name, as?: round|rect|<a pipe service>|<a device, as for blocks: each circle of the layer becomes one>, air?, height? (mm, a rectangular duct with no WxH label; default 300), \
          size? (a pipe with no label: DN, or a refrigerant tube \"3/8\"), gas?}] (or layer: one name), blocks?: [{name (without the export's numbers), \
-         as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector, \
+         as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector|control:<thermostat, roomTemperature, co2, humidity, occupancy, vrfRemote, valveActuator, \
+         damperActuator, controller>|elec:<socket, switch, presenceDetector, ceilingLight, recessedLight600x600, downlight, emergencyLight, distributionBoard>, \
          save? (true: keep it as a model of the drawing), only? (handles: just those references), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, hide? (hide the lines and blocks that were converted), preview?} → \
-         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
+         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, layerKind: {layer: what its name says (refrigerantPair, condensate…, control:thermostat…, ignore)}, layerSymbols: {layer (lower case): circles}, blocks: [{name, count, guess}], objects, unrecognized, warnings, problems, handles}",
     )]
 }
 
@@ -88,6 +99,8 @@ struct Layer {
 struct Drawn {
     lines: Vec<Seg>,
     skipped: usize,
+    /// Its circles: centre, radius, handle (a symbol drawn by hand: a thermostat, a remote control).
+    circles: Vec<(Vec2, f64, Handle)>,
 }
 
 /// A reference to a block: where its drawing is, and how big.
@@ -291,18 +304,27 @@ fn air_guesses(makes: &[Make], blocks: &[Block], labels: &[(Seg, String)], mm: f
     air
 }
 
+/// Whether `name` (lower case) says one of `words`: a word of four letters or less starts a word of the name (« CTA », « VMC », a model
+/// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it.
+fn says(name: &str, words: &[&str]) -> bool {
+    words.iter().any(|w| {
+        if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
+            name.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))
+        } else {
+            name.contains(w)
+        }
+    })
+}
+
 /// What a block's name says it is.
 fn guess(name: &str) -> &'static str {
     let n = name.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer"]) {
+    let has = |words: &[&str]| says(&n, words);
+    if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer", "té"]) {
         "fitting"
-    } else if has(&["caisson", "vmc"]) {
-        "vmcBox"
-    } else if has(&["cta", "floway", "centrale de traitement", "air handling"]) {
-        "doubleFlow"
-    } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser", "grille"]) {
-        if has(&["reprise", "extrait", "extraction", "extract", "return"]) {
+    } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser"]) {
+        // A mechanical ventilation terminal (« Bouche VMC ») extracts.
+        if has(&["reprise", "extrait", "extraction", "extract", "return", "vmc"]) {
             "extractTerminal"
         } else if has(&["air neuf", "fresh"]) {
             "freshTerminal"
@@ -311,6 +333,10 @@ fn guess(name: &str) -> &'static str {
         } else {
             "supplyTerminal"
         }
+    } else if has(&["caisson", "vmc"]) {
+        "vmcBox"
+    } else if has(&["cta", "floway", "centrale de traitement", "air handling"]) {
+        "doubleFlow"
     } else if has(&["coupe-feu", "coupe feu", "ccf", "fire damper"]) {
         "fireDamper"
     } else if has(&["silencieux", "piege a son", "piège à son", "silencer"]) {
@@ -325,10 +351,82 @@ fn guess(name: &str) -> &'static str {
         "ducted"
     } else if has(&["mural", "wall unit", "fxaq"]) {
         "wallUnit"
-    } else if has(&["groupe", "drv", "vrv", "vrf", "rxysq", "rxyq"]) {
+    } else if has(&["groupe", "drv", "vrv", "vrf", "rxys", "rxyq"]) {
         "vrfOutdoor"
     } else {
+        guess_device(&n)
+    }
+}
+
+/// What a block's name (lower case) says of a control or electrical device, else `ignore`.
+fn guess_device(n: &str) -> &'static str {
+    let has = |words: &[&str]| says(n, words);
+    if has(&["thermostat"]) {
+        "control:thermostat"
+    } else if has(&["télécommande", "telecommande", "madoka", "commande murale", "remote"]) {
+        "control:vrfRemote"
+    } else if has(&["co2"]) {
+        "control:co2"
+    } else if has(&["hygrométrie", "hygrometrie", "humidité", "humidite"]) && has(&["sonde", "capteur", "sensor"]) {
+        "control:humidity"
+    } else if has(&["sonde", "capteur", "temperature sensor"]) {
+        "control:roomTemperature"
+    } else if has(&["servomoteur", "actionneur", "actuator"]) {
+        if has(&["registre", "damper"]) { "control:damperActuator" } else { "control:valveActuator" }
+    } else if has(&["automate", "régulateur", "regulateur", "controller"]) {
+        "control:controller"
+    } else if has(&["détecteur de présence", "detecteur de presence", "presence detector"]) {
+        "elec:presenceDetector"
+    } else if has(&["prise", "socket"]) {
+        "elec:socket"
+    } else if has(&["interrupteur", "switch"]) {
+        "elec:switch"
+    } else if has(&["baes", "bloc autonome", "emergency"]) {
+        "elec:emergencyLight"
+    } else if has(&["dalle led", "600x600"]) {
+        "elec:recessedLight600x600"
+    } else if has(&["spot", "downlight"]) {
+        "elec:downlight"
+    } else if has(&["luminaire", "plafonnier", "hublot"]) {
+        "elec:ceilingLight"
+    } else if has(&["tableau électrique", "tableau electrique", "tgbt", "coffret"]) {
+        "elec:distributionBoard"
+    } else {
         "ignore"
+    }
+}
+
+/// What a layer's name says its lines are: a network of pipes (« VRV … », « Liaisons frigo », « Condensats », « Eau glacée »…), symbols
+/// of control devices drawn by hand (« Thermostat », « Madoka »: each circle a device), wiring to leave out (`ignore`), else `auto` (ducts,
+/// found by their two edges).
+pub(super) fn guess_layer(name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    let has = |words: &[&str]| says(&n, words);
+    // A wired remote control of a VRF (« Madoka ») is the room's thermostat.
+    if has(&["thermostat", "madoka"]) {
+        "control:thermostat"
+    } else if has(&["aidoo", "telecommande", "télécommande"]) {
+        "control:vrfRemote"
+    } else if has(&["sonde"]) {
+        "control:roomTemperature"
+    } else if has(&["bus", "cable", "câble", "elec", "élec", "regul", "régul", "gtb", "courant"]) {
+        "ignore"
+    } else if has(&["condensat"]) {
+        "condensate"
+    } else if has(&["vrv", "vrf", "drv", "frigo", "cuivre", "r32", "r410", "split"]) {
+        "refrigerantPair"
+    } else if has(&["eau glacée", "eau glacee", "eau froide glacée"]) {
+        "chilledWater"
+    } else if has(&["chauffage", "eau chaude"]) {
+        "hotWater"
+    } else if has(&["eau froide"]) {
+        "coldWater"
+    } else if has(&["ecs"]) {
+        "domesticHotWater"
+    } else if has(&["eaux usées", "eaux usees", "evacuation", "évacuation"]) {
+        "wasteWater"
+    } else {
+        "auto"
     }
 }
 
@@ -372,6 +470,7 @@ fn read(s: &Session) -> Result<Plan> {
                 }
             }
             EntityKind::Text(_) | EntityKind::MText(_) => {}
+            EntityKind::Circle(c) => drawn.circles.push((c.center.xy(), c.radius, e.handle)),
             EntityKind::Insert(i) => {
                 drawn.skipped += 1;
                 let b = cadcraft_doc::entity_bounds(d, e, 0);
@@ -975,8 +1074,33 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
 
 /// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
 /// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
-fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<Handle>, off: &[String], mm: f64) -> Result<()> {
+fn hide_sources(
+    s: &mut Session,
+    asked: &[Layer],
+    done: &[(Seg, f64)],
+    placed: &HashSet<Handle>,
+    spots: &[(String, Vec2, f64)],
+    off: &[String],
+    mm: f64,
+) -> Result<()> {
     let wanted: HashSet<String> = asked.iter().map(|l| l.name.to_lowercase()).collect();
+    let d = s.doc()?;
+    // A piece of a symbol: on its layer, its middle near the symbol, and small (the wire drawn from it to its unit stays).
+    let in_symbol = |e: &cadcraft_doc::Entity| {
+        let layer = e.common.layer.to_lowercase();
+        spots.iter().any(|(l, c, r)| {
+            *l == layer && {
+                let at = match &e.kind {
+                    EntityKind::Text(t) => Some(t.insert.xy()),
+                    EntityKind::MText(t) => Some(t.insert.xy()),
+                    _ => None,
+                };
+                let b = cadcraft_doc::entity_bounds(d, e, 0);
+                let mid = at.unwrap_or_else(|| Vec2::new((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0));
+                mid.dist(*c) <= *r && (at.is_some() || (b.max.x - b.min.x).hypot(b.max.y - b.min.y) <= 2.0 * r)
+            }
+        })
+    };
     let inside = |a: Vec2, b: Vec2| {
         done.iter().any(|(axis, d)| {
             let reach = (d / 2.0 + 20.0) / mm;
@@ -988,21 +1112,25 @@ fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &
         .model
         .iter()
         .filter(|e| e.common.visible)
-        .filter(|e| match &e.kind {
-            EntityKind::Line(l) => wanted.contains(&e.common.layer.to_lowercase()) && inside(l.a.xy(), l.b.xy()),
-            EntityKind::LwPolyline(p) => {
-                let close = p.vertices.first().filter(|_| p.closed);
-                wanted.contains(&e.common.layer.to_lowercase())
-                    && p.vertices.len() > 1
-                    && p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)).all(|(u, v)| inside(u.p, v.p))
-            }
-            // The bend of an elbow: its two ends lie on the edges of the runs it joins.
-            EntityKind::Arc(a) => {
-                let at = |t: f64| Vec2::new(a.center.x + a.radius * t.cos(), a.center.y + a.radius * t.sin());
-                wanted.contains(&e.common.layer.to_lowercase()) && inside(at(a.start), at(a.end))
-            }
-            EntityKind::Insert(_) => placed.contains(&e.handle),
-            _ => false,
+        .filter(|e| {
+            placed.contains(&e.handle)
+                || in_symbol(e)
+                || match &e.kind {
+                    EntityKind::Line(l) => wanted.contains(&e.common.layer.to_lowercase()) && inside(l.a.xy(), l.b.xy()),
+                    EntityKind::LwPolyline(p) => {
+                        let close = p.vertices.first().filter(|_| p.closed);
+                        wanted.contains(&e.common.layer.to_lowercase())
+                            && p.vertices.len() > 1
+                            && p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)).all(|(u, v)| inside(u.p, v.p))
+                    }
+                    // The bend of an elbow: its two ends lie on the edges of the runs it joins.
+                    EntityKind::Arc(a) => {
+                        let at = |t: f64| Vec2::new(a.center.x + a.radius * t.cos(), a.center.y + a.radius * t.sin());
+                        wanted.contains(&e.common.layer.to_lowercase()) && inside(at(a.start), at(a.end))
+                    }
+                    EntityKind::Insert(_) => placed.contains(&e.handle),
+                    _ => false,
+                }
         })
         .map(|e| e.handle)
         .collect();
@@ -1077,8 +1205,8 @@ fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
     for item in list {
         let name = item.as_str().or_else(|| str_param(&item, "name")).ok_or_else(|| bad(CMD, "each of `layers` is a name or {name, as?, air?}"))?;
         let kind = str_param(&item, "as").unwrap_or("auto");
-        if !["auto", "round", "rect"].contains(&kind) && !PIPES.contains(&kind) {
-            return Err(bad(CMD, format!("`as` is auto, round, rect or one of {}", PIPES.join(", "))));
+        if !["auto", "round", "rect"].contains(&kind) && !PIPES.contains(&kind) && !device_kind(kind) {
+            return Err(bad(CMD, format!("`as` is auto, round, rect, one of {} or a device (control:…, elec:…)", PIPES.join(", "))));
         }
         if !name.is_empty() && seen.insert(name.to_lowercase()) {
             out.push(Layer { name: name.to_string(), kind: kind.to_string(), ask: item.clone() });
@@ -1100,6 +1228,61 @@ fn picked_blocks(p: &Value) -> HashMap<String, HashSet<Handle>> {
     out
 }
 
+/// A multiline text without its formatting codes: `{\fArial|b0;004}` is `004`.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut code = false;
+    for c in text.chars() {
+        match c {
+            '\\' => code = true,
+            ';' if code => code = false,
+            '{' | '}' => {}
+            _ if !code => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
+}
+
+/// The number written by a device's symbol (« 004 » in a box beside « TH »): the nearest short text with a digit, within five radii.
+fn symbol_tag(labels: &[(Seg, String)], b: &Block) -> Option<String> {
+    let reach = 2.5 * b.size.0.max(b.size.1);
+    labels
+        .iter()
+        .map(|(at, t)| (at.a.dist(b.centre), plain(t)))
+        .filter(|(d, t)| *d <= reach && t.chars().any(|c| c.is_ascii_digit()) && t.chars().count() <= 12 && !t.contains('\n'))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|x| x.1)
+}
+
+/// The symbols of the layers converted as devices: each circle (one of several drawn about the same centre) as a block named after its
+/// layer, with what the layer becomes.
+fn layer_symbols(layers: &[Layer], plan: &Plan) -> (Vec<Block>, HashMap<String, (String, bool, String)>) {
+    let (mut symbols, mut kinds) = (Vec::new(), HashMap::new());
+    for l in layers.iter().filter(|l| device_kind(&l.kind)) {
+        let Some(d) = plan.layers.get(&l.name.to_lowercase()) else { continue };
+        let mut circles = d.circles.clone();
+        circles.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut kept: Vec<(Vec2, f64, Handle)> = Vec::new();
+        for c in circles {
+            if !kept.iter().any(|k| k.0.dist(c.0) <= k.1) {
+                kept.push(c);
+            }
+        }
+        symbols.extend(kept.into_iter().map(|(centre, r, handle)| Block {
+            name: l.name.clone(),
+            handle,
+            centre,
+            size: (2.0 * r, 2.0 * r),
+            rotation: 0.0,
+            lines: Vec::new(),
+            layer: l.name.clone(),
+        }));
+        kinds.insert(l.name.clone(), (l.kind.clone(), false, "auto".to_string()));
+    }
+    (symbols, kinds)
+}
+
 /// The blocks asked for, by name: what each becomes and whether it is kept as a model.
 fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
     const CMD: &str = "ductconvert";
@@ -1115,6 +1298,7 @@ fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
             && !EQUIPMENT.contains(&kind)
             && !AHUS.contains(&kind)
             && !ACCESSORIES.contains(&kind)
+            && !device_kind(kind)
         {
             return Err(bad(CMD, format!("a block cannot become `{kind}`")));
         }
@@ -1181,6 +1365,20 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
         let call = json!({ "at": at, "type": kind, "width": length, "depth": width, "rotation": b.rotation });
         let made = super::duct::run_ahuadd(s, &call)?;
         Ok(json!([made["handle"]]))
+    } else if let Some(k) = kind.strip_prefix("control:") {
+        let mut call = json!({ "at": at, "kind": k, "rotation": b.rotation });
+        if let Some(tag) = symbol_tag(ctx.labels, b) {
+            call["name"] = json!(tag);
+        }
+        let made = super::control::run_add(s, &call)?;
+        Ok(made["handles"].clone())
+    } else if let Some(k) = kind.strip_prefix("elec:") {
+        let mut call = json!({ "at": at, "kind": k, "rotation": b.rotation });
+        if let Some(tag) = symbol_tag(ctx.labels, b) {
+            call["name"] = json!(tag);
+        }
+        let made = super::elec::run_device_add(s, &call)?;
+        Ok(made["handles"].clone())
     } else if EQUIPMENT.contains(&kind) {
         let call = json!({ "at": at, "kind": kind, "length": length, "width": width, "rotation": b.rotation });
         let made = super::equipment::run_add(s, &call)?;
@@ -1270,11 +1468,13 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
 
     // `only` on a block: just the references picked on the plan, not all that carry its name.
     let only = picked_blocks(p);
+    let (symbols, symbol_kinds) = layer_symbols(&layers, &plan);
     let wanted: Vec<(&Block, &(String, bool, String))> = plan
         .blocks
         .iter()
         .filter(|b| only.get(&b.name).is_none_or(|h| h.contains(&b.handle)))
         .filter_map(|b| Some((b, blocks.get(&b.name)?)))
+        .chain(symbols.iter().filter_map(|b| Some((b, symbol_kinds.get(&b.name)?))))
         .collect();
     if wanted.len() > MAX_BLOCKS {
         return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
@@ -1283,6 +1483,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let (mut alone, mut skipped) = (0, 0);
     for layer in &layers {
         let Some(d) = drawn(&layer.name) else { continue };
+        // A layer of symbols drawn by hand: its circles become devices, its lines are their drawing.
+        if device_kind(&layer.kind) {
+            continue;
+        }
         let (runs, left) = detect(&d.lines, mm, &layer.kind);
         alone += left;
         skipped += d.skipped;
@@ -1410,10 +1614,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         if bool_or(p, "hide", false) {
             let off: Vec<String> = layers
                 .iter()
-                .filter(|l| !partial.contains(&l.name.to_lowercase()) && makes.iter().any(|m| m.layer.eq_ignore_ascii_case(&l.name)))
+                .filter(|l| {
+                    !partial.contains(&l.name.to_lowercase()) && (device_kind(&l.kind) || makes.iter().any(|m| m.layer.eq_ignore_ascii_case(&l.name)))
+                })
                 .map(|l| l.name.clone())
                 .collect();
-            hide_sources(s, &layers, &done, &placed, &off, mm)?;
+            // The drawing of each symbol made a device (its letters, its number in a box beside it): within five radii of its circle.
+            let spots: Vec<(String, Vec2, f64)> =
+                symbols.iter().filter(|b| placed.contains(&b.handle)).map(|b| (b.layer.to_lowercase(), b.centre, 2.5 * b.size.0)).collect();
+            hide_sources(s, &layers, &done, &placed, &spots, &off, mm)?;
         }
     }
 
@@ -1454,6 +1663,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
         "found": found,
         "layerAir": layer_air,
+        "layerSymbols": plan.layers.iter().filter(|(_, d)| !d.circles.is_empty()).map(|(n, d)| (n.clone(), json!(d.circles.len()))).collect::<serde_json::Map<_, _>>(),
+        "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
         "objects": wanted.len(),
         "list": makes.iter().zip(&guesses).take(MAX_LIST).map(|(m, guess)| {

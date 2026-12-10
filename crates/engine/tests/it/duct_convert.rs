@@ -430,3 +430,65 @@ fn a_duct_that_says_nothing_takes_the_air_of_the_duct_it_is_joined_to() {
     assert!(list.len() >= 2, "{list:?}");
     assert!(list.iter().all(|r| r["guess"] == "extract"), "{list:?}");
 }
+
+#[test]
+fn block_and_layer_names_say_what_they_are_word_by_word() {
+    let mut s = metric_on("VRV BUREAUX RDC");
+    lines(&mut s, &[([0.0, 0.0], [4000.0, 0.0])]);
+    s.execute("layer.new", &json!({ "name": "BLOCS", "current": true })).unwrap();
+    for name in [
+        "Clapet Coupe Feu rectangulaire",
+        "Bouche de soufflage - Collet rond à face rectangulaire",
+        "CLEV-Bouche VMC - Ø125",
+        "Thermostat d'ambiance",
+    ] {
+        lines(&mut s, &[([0.0, 0.0], [600.0, 0.0]), ([600.0, 0.0], [600.0, 600.0])]);
+        let drawn: Vec<String> = s
+            .doc()
+            .unwrap()
+            .model
+            .iter()
+            .filter(|e| e.common.layer == "BLOCS" && matches!(e.kind, cadcraft_doc::EntityKind::Line(_)))
+            .map(|e| e.handle.hex())
+            .collect();
+        s.execute("select", &json!({ "handles": drawn })).unwrap();
+        s.execute("block", &json!({ "name": name, "base": [0, 0] })).unwrap();
+        s.execute("insert", &json!({ "name": name, "at": [5000, 5000] })).unwrap();
+    }
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    let guess = |n: &str| seen["blocks"].as_array().unwrap().iter().find(|b| b["name"] == n).map(|b| b["guess"].as_str().unwrap().to_string());
+    // The « cta » of « rectangulaire » is not an air handling unit.
+    assert_eq!(guess("Clapet Coupe Feu rectangulaire").as_deref(), Some("fireDamper"));
+    assert_eq!(guess("Bouche de soufflage - Collet rond à face rectangulaire").as_deref(), Some("supplyTerminal"));
+    assert_eq!(guess("CLEV-Bouche VMC - Ø125").as_deref(), Some("extractTerminal"));
+    assert_eq!(guess("Thermostat d'ambiance").as_deref(), Some("control:thermostat"));
+    assert_eq!(seen["layerKind"]["VRV BUREAUX RDC"], "refrigerantPair");
+}
+
+#[test]
+fn circles_drawn_by_hand_become_devices_tagged_with_the_number_beside_them() {
+    let mut s = metric_on("Madoka");
+    for (x, n) in [(0.0, "004"), (5000.0, "005")] {
+        s.execute("circle", &json!({ "center": [x, 0.0], "radius": 130 })).unwrap();
+        s.execute("text", &json!({ "at": [x - 100.0, -50.0], "text": "TH", "height": 125 })).unwrap();
+        s.execute("mtext", &json!({ "at": [x + 300.0, 80.0], "text": format!("{{\\fArial|b0|i0|c0|p34;{n}}}"), "height": 125 })).unwrap();
+    }
+    // The wire to the unit, on the same layer, is not part of the symbol.
+    s.execute("line", &json!({ "points": [[0.0, 0.0], [0.0, 3000.0]] })).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    assert_eq!(seen["layerKind"]["Madoka"], "control:thermostat");
+    let done = s.execute("ductconvert", &json!({ "layers": [{ "name": "Madoka", "as": "control:thermostat" }], "hide": true })).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    let d = s.doc().unwrap();
+    let mut tags: Vec<String> = d.model.iter().filter_map(|e| cadcraft_doc::control_of(e)).map(|c| c.name).collect();
+    tags.sort();
+    assert_eq!(tags, ["004", "005"]);
+    let visible = |kind: fn(&cadcraft_doc::EntityKind) -> bool| {
+        d.model.iter().filter(|e| e.common.layer == "Madoka" && e.common.visible && kind(&e.kind)).count()
+    };
+    assert_eq!(
+        visible(|k| matches!(k, cadcraft_doc::EntityKind::Circle(_) | cadcraft_doc::EntityKind::Text(_) | cadcraft_doc::EntityKind::MText(_))),
+        0
+    );
+    assert_eq!(visible(|k| matches!(k, cadcraft_doc::EntityKind::Line(_))), 1, "the wire stays");
+}

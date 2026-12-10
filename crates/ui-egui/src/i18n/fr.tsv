@@ -4645,3 +4645,15 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	From a text of the plan	Lue sur un texte du plan
 	default	par défaut
 	Code de l'énergie: heating limited to 19 °C on average (art. R241-26), cooling only above 26 °C (art. R241-30). Type a value to change it; empty goes back to it.	Code de l'énergie : chauffage limité à 19 °C en moyenne (art. R241-26), climatisation seulement au-dessus de 26 °C (art. R241-30). Tapez une valeur pour la changer ; vide revient à celle-ci.
+	Thermostats (one per circle)	Thermostats (un par cercle)
+	Remote controls (one per circle)	Télécommandes (une par cercle)
+	Temperature sensors (one per circle)	Sondes de température (une par cercle)
+	CO2 sensors (one per circle)	Sondes CO2 (une par cercle)
+	Sockets (one per circle)	Prises (une par cercle)
+	Thermostat	Thermostat
+	Temperature sensor	Sonde de température
+	CO2 sensor	Sonde CO2
+	VRF remote control	Télécommande DRV
+	Leave this run out of the conversion	Ne pas convertir ce tronçon
+	Choose the air	Choisir l'air
+	Ticks every layer of ducts, pipes, refrigerant links and devices drawn as circles (thermostats…), and every block the window recognises, so that Convert makes everything. What is doubtful is listed: choose its air here, tick Ignore to leave it out, or fix it on the Runs or Blocks tab.	Coche tous les calques de gaines, de tubes, de liaisons frigorifiques et d'appareils dessinés en cercles (thermostats…), et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : choisis son air ici, coche « Ignorer » pour le laisser de côté, ou corrige-le dans Tronçons ou Blocs.

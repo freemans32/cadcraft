@@ -138,7 +138,7 @@ fn fill(cmd: &str, p: &Value, c: &mut ControlParams) -> Result<()> {
     Ok(())
 }
 
-fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "controladd";
     let mut pts = super::points_param(p, "points").unwrap_or_default();
     if let Some(at) = super::point_param(p, "at") {

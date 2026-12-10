@@ -28,10 +28,14 @@ struct Row {
     ducts: Option<u64>,
     /// The air its name or its runs seem to carry (`auto`: nothing says).
     air: String,
+    /// What its name says it holds: a pipe service, devices drawn as circles (`control:…`), `ignore`, else `auto` (ducts).
+    guess: String,
+    /// Its circles (the symbols of devices drawn by hand).
+    circles: u64,
 }
 
 /// What a layer can be converted as: the DUCTCONVERT value and its label.
-const LAYER_KINDS: [(&str, &str); 14] = [
+const LAYER_KINDS: [(&str, &str); 19] = [
     ("auto", "Ducts (round or rectangular)"),
     ("round", "Round duct"),
     ("rect", "Rectangular duct"),
@@ -46,10 +50,15 @@ const LAYER_KINDS: [(&str, &str); 14] = [
     ("coldWater", "Cold water"),
     ("domesticHotWater", "Domestic hot water"),
     ("wasteWater", "Waste water"),
+    ("control:thermostat", "Thermostats (one per circle)"),
+    ("control:vrfRemote", "Remote controls (one per circle)"),
+    ("control:roomTemperature", "Temperature sensors (one per circle)"),
+    ("control:co2", "CO2 sensors (one per circle)"),
+    ("elec:socket", "Sockets (one per circle)"),
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 23] = [
+const BLOCK_KINDS: [(&str, &str); 40] = [
     ("ignore", "Ignore"),
     ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
@@ -73,6 +82,23 @@ const BLOCK_KINDS: [(&str, &str); 23] = [
     ("fireDamper", "Fire damper"),
     ("silencer", "Silencer"),
     ("flexConnector", "Flexible connector"),
+    ("control:thermostat", "Thermostat"),
+    ("control:roomTemperature", "Temperature sensor"),
+    ("control:co2", "CO2 sensor"),
+    ("control:humidity", "Humidity sensor"),
+    ("control:occupancy", "Occupancy sensor"),
+    ("control:vrfRemote", "VRF remote control"),
+    ("control:valveActuator", "Valve actuator"),
+    ("control:damperActuator", "Damper actuator"),
+    ("control:controller", "Controller"),
+    ("elec:socket", "Socket"),
+    ("elec:switch", "Switch"),
+    ("elec:presenceDetector", "Presence detector"),
+    ("elec:ceilingLight", "Ceiling light"),
+    ("elec:recessedLight600x600", "Recessed light 600x600"),
+    ("elec:downlight", "Downlight"),
+    ("elec:emergencyLight", "Emergency light"),
+    ("elec:distributionBoard", "Distribution board"),
 ];
 
 /// The tabs of the window.
@@ -267,6 +293,8 @@ fn read_layers(app: &mut CadApp) {
                 objects: *n,
                 ducts: found[*name].as_u64(),
                 air: counted_air[*name].as_str().unwrap_or("auto").to_string(),
+                guess: counted.as_ref().ok().and_then(|v| v["layerKind"][*name].as_str()).unwrap_or("auto").to_string(),
+                circles: counted.as_ref().ok().and_then(|v| v["layerSymbols"][name.to_lowercase()].as_u64()).unwrap_or(0),
             })
         })
         .collect();
@@ -436,13 +464,33 @@ pub fn refresh(app: &mut CadApp) {
 /// Layers that hold annotations, not networks: their parallel lines are not ducts.
 fn is_annotation(name: &str) -> bool {
     let n = name.to_lowercase();
-    ["ifc", "annot", "etiquet", "étiquet", "cote", "texte", "text", "cartouche", "axe", "hachure", "hatch"].iter().any(|w| n.contains(w))
+    ["ifc", "annot", "etiquet", "étiquet", "cote", "texte", "text", "txt", "cartouche", "axe", "hachure", "hatch"].iter().any(|w| n.contains(w))
 }
 
 /// Tick every layer that holds ducts and every block the window knows how to convert.
 fn auto_tick(app: &mut CadApp) {
     if let Some(st) = app.convert_dlg.as_mut() {
-        st.ticked = st.rows.iter().filter(|r| r.ducts.is_some_and(|n| n > 0) && !is_annotation(&r.name)).map(|r| r.name.clone()).collect();
+        // Ducts where two-line runs were found; pipes and devices where the layer's name says so (and it holds lines or circles).
+        st.ticked = st
+            .rows
+            .iter()
+            .filter(|r| {
+                !is_annotation(&r.name)
+                    && match r.guess.as_str() {
+                        "ignore" => false,
+                        "auto" => r.ducts.is_some_and(|n| n > 0),
+                        g if g.starts_with("control:") || g.starts_with("elec:") => r.circles > 0,
+                        _ => r.objects > 0,
+                    }
+            })
+            .map(|r| r.name.clone())
+            .collect();
+        for r in st.rows.iter().filter(|r| r.guess != "auto" && r.guess != "ignore" && st.ticked.contains(&r.name)) {
+            let c = st.choices.entry(r.name.clone()).or_default();
+            if c.kind == "auto" {
+                c.kind = r.guess.clone();
+            }
+        }
         st.ticked_blocks =
             st.blocks.iter().filter(|r| st.block_choices.get(&r.name).is_some_and(|c| c.kind != "ignore")).map(|r| r.name.clone()).collect();
         st.picked_blocks.clear();
@@ -450,63 +498,101 @@ fn auto_tick(app: &mut CadApp) {
     ticked_changed(app);
 }
 
-/// The automatic tab: what was ticked and what is doubtful, each with a way to see it or fix it.
-/// Returns whether the ticks must be redone, the place to show, and the run to fix on the Runs tab.
-fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Option<(f64, f64)>, Option<String>) {
-    let (mut again, mut show, mut fix) = (false, None, None);
+/// A run to show on the drawing: its two ends and its layer.
+type ShownRun = ([f64; 2], [f64; 2], String);
+
+/// What the automatic tab asks of the window after a frame.
+#[derive(Default)]
+struct AutoAsk {
+    /// Tick everything again.
+    again: bool,
+    /// A place to show, and the run there to highlight.
+    show: Option<(f64, f64)>,
+    run: Option<ShownRun>,
+    /// A run to fix on the Runs tab.
+    fix: Option<String>,
+    /// A run's air or its leaving out changed.
+    edited: bool,
+}
+
+/// The automatic tab: what was ticked and what is doubtful, each with its air to choose, a box to leave it out, a way to see it or fix it.
+fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> AutoAsk {
+    let mut ask = AutoAsk::default();
     let warn = Tokens::get().warn;
     ui.horizontal(|ui| {
-        again = ui.button(crate::tl!("Analyse the drawing again")).clicked();
+        ask.again = ui.button(crate::tl!("Analyse the drawing again")).clicked();
         ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
     });
+    let list: Vec<Value> = st.preview.as_ref().and_then(|v| v["list"].as_array()).cloned().unwrap_or_default();
     egui::ScrollArea::vertical().id_salt("convert_auto").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
-        let Some(v) = &st.preview else {
+        if st.preview.is_none() {
             ui.label(crate::tl!("Nothing to convert was found."));
             return;
-        };
+        }
         let mut doubts = 0;
-        let mut line = |ui: &mut egui::Ui, text: String, at: Option<(f64, f64)>, key: Option<&str>| {
+        for r in &list {
+            let Some(key) = r["key"].as_str() else { continue };
+            let layer = r["layer"].as_str().unwrap_or("");
+            let size = r["size"].as_str().unwrap_or("");
+            let mut e = st.edits.get(key).cloned().unwrap_or_default();
+            let is_duct = matches!(r["as"].as_str(), Some("round" | "rect"));
+            let no_size = size == "?" && e.size.trim().is_empty();
+            let no_air = is_duct && r["air"].as_str().is_none_or(|a| a == "auto") && r["guess"].as_str().is_none_or(|a| a == "auto");
+            // A doubt stays listed once answered, so the answer can be seen and changed.
+            if !(no_size || no_air || e.skip) {
+                continue;
+            }
+            doubts += 1;
+            let before = (e.skip, e.air.clone());
+            let text = if no_size {
+                crate::tf!("{layer}: size not found", layer = layer).to_string()
+            } else {
+                crate::tf!("{layer}: air direction not found ({size})", layer = layer, size = size).to_string()
+            };
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut e.skip, crate::tl!("Ignore")).on_hover_text(crate::tl!("Leave this run out of the conversion"));
+                let answered = e.skip || (!no_size && !e.air.is_empty());
+                ui.label(if answered { RichText::new(text) } else { RichText::new(text).color(warn) });
+                if is_duct && !e.skip {
+                    let shown = if e.air.is_empty() { crate::tl!("Choose the air") } else { air_name(&e.air) };
+                    egui::ComboBox::from_id_salt(("convert_auto_air", key)).selected_text(shown).show_ui(ui, |ui| {
+                        for a in ["supply", "extract", "fresh", "exhaust"] {
+                            ui.selectable_value(&mut e.air, a.to_string(), air_name(a));
+                        }
+                    });
+                }
+                if ui.small_button(crate::tl!("Show")).clicked() {
+                    let pt = |k: &str| Some([r[k][0].as_f64()?, r[k][1].as_f64()?]);
+                    if let (Some(a), Some(b)) = (pt("a"), pt("b")) {
+                        ask.show = Some(((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0));
+                        ask.run = Some((a, b, layer.to_string()));
+                    }
+                }
+                if no_size && ui.small_button(crate::tl!("Fix in Runs")).clicked() {
+                    ask.fix = Some(key.to_string());
+                }
+            });
+            if (e.skip, e.air.clone()) != before {
+                ask.edited = true;
+                if e.is_empty() {
+                    st.edits.remove(key);
+                } else {
+                    st.edits.insert(key.to_string(), e);
+                }
+            }
+        }
+        let Some(v) = &st.preview else { return };
+        let mut line = |ui: &mut egui::Ui, text: String, at: Option<(f64, f64)>| {
             doubts += 1;
             ui.horizontal(|ui| {
                 ui.label(RichText::new(text).color(warn));
                 if let Some(a) = at
                     && ui.small_button(crate::tl!("Show")).clicked()
                 {
-                    show = Some(a);
-                }
-                if let Some(k) = key
-                    && ui.small_button(crate::tl!("Fix in Runs")).clicked()
-                {
-                    fix = Some(k.to_string());
+                    ask.show = Some(a);
                 }
             });
         };
-        for r in v["list"].as_array().into_iter().flatten() {
-            let mid = |i: usize| Some((r["a"][i].as_f64()? + r["b"][i].as_f64()?) / 2.0);
-            let at = mid(0).zip(mid(1));
-            let key = r["key"].as_str();
-            let layer = r["layer"].as_str().unwrap_or("");
-            let skipped = key.and_then(|k| st.edits.get(k)).is_some_and(|e| e.skip);
-            if skipped {
-                continue;
-            }
-            let edited_size = key.and_then(|k| st.edits.get(k)).is_some_and(|e| !e.size.trim().is_empty());
-            let is_duct = matches!(r["as"].as_str(), Some("round" | "rect"));
-            if r["size"].as_str() == Some("?") && !edited_size {
-                line(ui, crate::tf!("{layer}: size not found", layer = layer).to_string(), at, key);
-            } else if is_duct
-                && r["air"].as_str().is_none_or(|a| a == "auto")
-                && r["guess"].as_str().is_none_or(|a| a == "auto")
-                && key.and_then(|k| st.edits.get(k)).is_none_or(|e| e.air.is_empty())
-            {
-                line(
-                    ui,
-                    crate::tf!("{layer}: air direction not found ({size})", layer = layer, size = r["size"].as_str().unwrap_or("")).to_string(),
-                    at,
-                    key,
-                );
-            }
-        }
         for w in v["warnings"].as_array().into_iter().flatten().take(MAX_WARNINGS) {
             let measured = w["measured"].as_str().unwrap_or("");
             let text = if w["what"] == "height" {
@@ -519,26 +605,55 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
                 )
                 .to_string()
             };
-            line(ui, text, w["at"][0].as_f64().zip(w["at"][1].as_f64()), None);
+            line(ui, text, w["at"][0].as_f64().zip(w["at"][1].as_f64()));
         }
         let left: Vec<&str> = st.rows.iter().filter(|r| r.ducts.is_some_and(|n| n > 0) && is_annotation(&r.name)).map(|r| r.name.as_str()).collect();
         if !left.is_empty() {
-            line(ui, crate::tf!("Layers left out, they look like annotations: {names}", names = left.join(", ")).to_string(), None, None);
+            line(ui, crate::tf!("Layers left out, they look like annotations: {names}", names = left.join(", ")).to_string(), None);
         }
         let unknown: Vec<&BlockRow> = st.blocks.iter().filter(|b| st.block_choices.get(&b.name).is_none_or(|c| c.kind == "ignore")).collect();
         if !unknown.is_empty() {
             let total: u64 = unknown.iter().map(|b| b.count).sum();
-            line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), None, None);
+            line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), None);
         }
         let lines = v["unrecognized"].as_u64().unwrap_or(0);
         if lines > 0 {
-            line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), None, None);
+            line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), None);
         }
         if doubts == 0 {
             ui.label(crate::tl!("Nothing doubtful: Convert makes everything."));
         }
     });
-    (again, show, fix)
+    ask
+}
+
+/// Select the lines a run was read from, so it stands out on the drawing: those of its layer within half a metre of it.
+fn select_run(app: &mut CadApp, (a, b, layer): &ShownRun) {
+    let Ok(d) = app.session.doc() else { return };
+    let reach = 500.0 / cadcraft_doc::HvacUnits::of(d).mm_per_unit;
+    let (lo, hi) = ((a[0].min(b[0]) - reach, a[1].min(b[1]) - reach), (a[0].max(b[0]) + reach, a[1].max(b[1]) + reach));
+    let handles: Vec<String> = d
+        .model
+        .iter()
+        .filter(|e| e.common.visible && e.common.layer.eq_ignore_ascii_case(layer))
+        .filter(|e| {
+            let bb = cadcraft_doc::entity_bounds(d, e, 0);
+            bb.min.x >= lo.0 && bb.min.y >= lo.1 && bb.max.x <= hi.0 && bb.max.y <= hi.1
+        })
+        .map(|e| e.handle.hex())
+        .collect();
+    if handles.is_empty() {
+        return;
+    }
+    let done = app.run("select", json!({ "handles": handles }));
+    let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
+    if let Some(st) = app.convert_dlg.as_mut() {
+        // The window's own selection: not a pick to follow.
+        st.shown = now;
+        if let Err(e) = done {
+            st.fail(e);
+        }
+    }
 }
 
 fn ticked_changed(app: &mut CadApp) {
@@ -966,6 +1081,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut guide = false;
     let mut switched = false;
     let mut show: Option<(f64, f64)> = None;
+    let mut shown_run: Option<ShownRun> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
     egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
         let tab_before = st.tab;
@@ -979,7 +1095,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         switched = st.tab != tab_before;
         let help = if st.tab == Tab::Auto {
             crate::tl!(
-                "Ticks every layer with ducts or pipes and every block the window recognises, so that Convert makes everything. What is doubtful is listed: fix it on the Runs or Blocks tab, or leave it."
+                "Ticks every layer of ducts, pipes, refrigerant links and devices drawn as circles (thermostats…), and every block the window recognises, so that Convert makes everything. What is doubtful is listed: choose its air here, tick Ignore to leave it out, or fix it on the Runs or Blocks tab."
             )
         } else if st.tab == Tab::Runs {
             crate::tl!(
@@ -1041,10 +1157,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         ui.separator();
         let height = (ui.available_height() - 210.0).max(120.0);
         if st.tab == Tab::Auto {
-            let (all, shown_at, fix) = auto_panel(ui, st, height);
-            ticks |= all;
-            show = show.or(shown_at);
-            if let Some(key) = fix {
+            let a = auto_panel(ui, st, height);
+            ticks |= a.again;
+            edited |= a.edited;
+            show = show.or(a.show);
+            shown_run = a.run;
+            if let Some(key) = a.fix {
                 st.focus = Some(key);
                 (st.tab, st.reveal) = (Tab::Runs, true);
                 switched = true;
@@ -1166,9 +1284,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         failed = app.run("zoom", json!({ "mode": "object" })).err();
     }
     if let Some((x, y)) = show {
-        // Four metres around the label.
-        let r = 2000.0 / app.session.doc().map_or(1.0, |d| cadcraft_doc::HvacUnits::of(d).mm_per_unit);
+        // Twelve metres around the place: enough of the plan to see where it is.
+        let r = 6000.0 / app.session.doc().map_or(1.0, |d| cadcraft_doc::HvacUnits::of(d).mm_per_unit);
         failed = app.run("zoom", json!({ "mode": "window", "p1": [x - r, y - r], "p2": [x + r, y + r] })).err();
+    }
+    if let Some(run) = shown_run {
+        select_run(app, &run);
     }
     if let (Some(e), Some(st)) = (failed, app.convert_dlg.as_mut()) {
         st.fail(e);
