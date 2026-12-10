@@ -384,3 +384,12 @@ fn a_block_can_become_an_air_handling_unit() {
     assert_eq!(done["problems"], json!([]), "{done}");
     assert!(s.doc().unwrap().model.iter().any(|e| cadcraft_doc::ahu_of(e).is_some()), "the unit was drawn");
 }
+
+#[test]
+fn a_layer_with_something_left_visible_is_not_turned_off() {
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, 0.0], [4000.0, 0.0]), ([0.0, 250.0], [4000.0, 250.0]), ([0.0, 9000.0], [300.0, 9300.0])]);
+    s.execute("ductconvert", &json!({ "layers": ["EXT"], "hide": true })).unwrap();
+    let ext = s.doc().unwrap().layers.iter().find(|l| l.name == "EXT").unwrap().on;
+    assert!(ext, "a connection that was not converted must stay on screen");
+}

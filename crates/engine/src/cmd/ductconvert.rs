@@ -869,7 +869,7 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
     }
 }
 
-/// Hides what was converted, so the drawing shows the new objects alone: the layers converted whole (`off`), else the lines that lie inside the
+/// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
 /// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
 fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<Handle>, off: &[String], mm: f64) -> Result<()> {
     let wanted: HashSet<String> = asked.iter().map(|l| l.name.to_lowercase()).collect();
@@ -902,11 +902,18 @@ fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &
         })
         .map(|e| e.handle)
         .collect();
+    // A layer is turned off only when nothing visible is left on it: the pieces that were not converted (connections, symbols) must stay on screen.
+    let gone: HashSet<Handle> = hide.iter().copied().collect();
+    let off: Vec<&String> = off
+        .iter()
+        .filter(|n| {
+            s.doc().is_ok_and(|d| d.model.iter().all(|e| !e.common.layer.eq_ignore_ascii_case(n) || !e.common.visible || gone.contains(&e.handle)))
+        })
+        .collect();
     let doc = s.doc_mut()?;
     for h in hide {
         let _ = doc.modify_entity(h, |e| e.common.visible = false);
     }
-    // A layer whose every run was drawn is turned off: what is left on it (stubs, symbols) is not part of the new drawing.
     for name in off {
         if let Some(l) = doc.layer_mut(name) {
             l.on = false;
@@ -1257,6 +1264,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 // The ducts just made that pass through the block.
                 let reach = b.size.0.max(b.size.1) / 2.0 + 100.0 / mm;
                 let near: Vec<Value> = ducts.iter().filter(|d| distance(d.0, b.centre) <= reach).flat_map(|d| d.1.clone()).collect();
+                // Hidden only where CADCraft draws its own elbow or tee: two runs end at it. A transition or a branch fitting it does not draw stays on screen.
+                let ends = ducts
+                    .iter()
+                    .filter(|d| distance(Seg { a: d.0.a, b: d.0.a }, b.centre).min(distance(Seg { a: d.0.b, b: d.0.b }, b.centre)) <= reach)
+                    .count();
+                let replaced = ends >= 2;
                 if air != "auto" {
                     if near.is_empty() {
                         refuse(
@@ -1268,10 +1281,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                         );
                     } else if let Err(e) = super::duct::run_ductedit(s, &json!({ "handles": near, "air": air })) {
                         refuse(&b.name, e);
-                    } else {
+                    } else if replaced {
                         placed.insert(b.handle);
                     }
-                } else if !near.is_empty() {
+                } else if replaced {
                     placed.insert(b.handle);
                 }
                 continue;
