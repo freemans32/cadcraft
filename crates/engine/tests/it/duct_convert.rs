@@ -203,7 +203,12 @@ fn converting_can_hide_what_was_converted_and_only_that() {
     s.execute("layer.new", &json!({ "name": "OTHER", "current": true })).unwrap();
     lines(&mut s, &[([0.0, 9000.0], [4000.0, 9000.0])]);
     let source_lines = |s: &Session| {
-        s.doc().unwrap().model.iter().filter(|e| e.common.layer == "EXT" && e.common.visible && matches!(e.kind, cadcraft_doc::EntityKind::Line(_))).count()
+        s.doc()
+            .unwrap()
+            .model
+            .iter()
+            .filter(|e| e.common.layer == "EXT" && e.common.visible && matches!(e.kind, cadcraft_doc::EntityKind::Line(_)))
+            .count()
     };
     assert_eq!(source_lines(&s), 2);
     let done = s.execute("ductconvert", &json!({ "layers": ["EXT"], "hide": true })).unwrap();
@@ -318,4 +323,64 @@ fn a_block_picked_on_the_plan_converts_only_the_references_picked() {
     assert_eq!(done["handles"].as_array().unwrap().len(), 1, "one reference picked, one terminal: {done}");
     let hidden = s.doc().unwrap().model.iter().filter(|e| matches!(e.kind, cadcraft_doc::EntityKind::Insert(_)) && !e.common.visible).count();
     assert_eq!(hidden, 1, "only the picked reference is hidden");
+}
+
+#[test]
+fn a_link_with_no_size_label_takes_the_size_typed_for_its_run() {
+    let mut s = metric_on("FRIGO");
+    lines(&mut s, &[([0.0, 5000.0], [3000.0, 5000.0]), ([0.0, 5060.0], [3000.0, 5060.0])]);
+    let ask = |edits: Value| json!({ "layers": [{ "name": "FRIGO", "as": "refrigerantPair" }], "edits": edits });
+    let seen = s
+        .execute(
+            "ductconvert",
+            &ask(json!([]))
+                .as_object()
+                .map(|o| {
+                    let mut o = o.clone();
+                    o.insert("preview".into(), json!(true));
+                    Value::Object(o)
+                })
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(seen["list"][0]["size"], "?", "nothing says the size: {seen}");
+    let key = seen["list"][0]["key"].clone();
+    let done = s.execute("ductconvert", &ask(json!([{ "key": key, "size": "1/4 - 1/2" }]))).unwrap();
+    assert_eq!(done["problems"], json!([]), "{done}");
+    assert_eq!(runs(&done)[0].0, "1/4 - 1/2");
+    assert_eq!(done["handles"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_layer_converted_whole_is_turned_off_and_one_left_in_part_is_not() {
+    let mut s = metric_on("EXT");
+    lines(
+        &mut s,
+        &[([0.0, 0.0], [4000.0, 0.0]), ([0.0, 250.0], [4000.0, 250.0]), ([0.0, 3000.0], [4000.0, 3000.0]), ([0.0, 3250.0], [4000.0, 3250.0])],
+    );
+    let on = |s: &Session| s.doc().unwrap().layers.iter().find(|l| l.name == "EXT").unwrap().on;
+    let seen = s.execute("ductconvert", &json!({ "layers": ["EXT"], "preview": true })).unwrap();
+    let key = seen["list"][0]["key"].clone();
+    s.execute("ductconvert", &json!({ "layers": ["EXT"], "hide": true, "edits": [{ "key": key, "skip": true }] })).unwrap();
+    assert!(on(&s), "a run was left out: the layer stays");
+    s.execute("undo", &Value::Null).unwrap();
+    s.execute("ductconvert", &json!({ "layers": ["EXT"], "hide": true })).unwrap();
+    assert!(!on(&s), "every run was drawn: the layer is off");
+    s.execute("undo", &Value::Null).unwrap();
+    assert!(on(&s), "one undo brings it back");
+}
+
+#[test]
+fn a_block_can_become_an_air_handling_unit() {
+    let mut s = metric_on("BLOC");
+    lines(&mut s, &[([0.0, 0.0], [2000.0, 0.0]), ([2000.0, 0.0], [2000.0, 1000.0]), ([2000.0, 1000.0], [0.0, 1000.0]), ([0.0, 1000.0], [0.0, 0.0])]);
+    let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("select", &json!({ "handles": all })).unwrap();
+    s.execute("block", &json!({ "name": "Caisson VMC", "base": [0, 0] })).unwrap();
+    s.execute("insert", &json!({ "name": "Caisson VMC", "at": [5000, 5000] })).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    assert_eq!(seen["blocks"][0]["guess"], "vmcBox");
+    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Caisson VMC", "as": "vmcBox" }] })).unwrap();
+    assert_eq!(done["problems"], json!([]), "{done}");
+    assert!(s.doc().unwrap().model.iter().any(|e| cadcraft_doc::ahu_of(e).is_some()), "the unit was drawn");
 }

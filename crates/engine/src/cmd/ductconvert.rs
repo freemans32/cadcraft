@@ -44,6 +44,8 @@ const TERMINALS: [(&str, &str); 4] =
 const EQUIPMENT: [&str; 8] = ["cassette", "ducted", "wallUnit", "ceilingUnit", "floorUnit", "splitOutdoor", "vrfOutdoor", "chiller"];
 /// A block that is an elbow, a tee or another fitting is not made: CADCraft draws them. It tells the air of the ducts it sits on.
 const FITTING: &str = "fitting";
+/// The air handling units a block can become: a CTA, a ventilation box (caisson VMC).
+const AHUS: [&str; 5] = ["doubleFlow", "supplyUnit", "extractUnit", "vmcBox", "stackedDoubleFlow"];
 const ACCESSORIES: [&str; 4] = ["damper", "fireDamper", "silencer", "flexConnector"];
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -96,12 +98,65 @@ struct Block {
     /// Along and across the reference's own axis, drawing units.
     size: (f64, f64),
     rotation: f64,
+    /// The straight lines of its drawing, in the drawing's coordinates (a reducer drawn as a block is measured on them).
+    lines: Vec<Seg>,
+    layer: String,
 }
 
 struct Plan {
     layers: HashMap<String, Drawn>,
     blocks: Vec<Block>,
     labels: Vec<(Vec2, String)>,
+}
+
+/// The straight lines of a block's definition where its reference puts them.
+fn block_lines(d: &cadcraft_doc::Drawing, i: &cadcraft_doc::Insert) -> Vec<Seg> {
+    let Some(def) = d.block(&i.block) else { return Vec::new() };
+    let (sin, cos) = i.rotation.sin_cos();
+    let put = |p: Vec2| {
+        let (x, y) = ((p.x - def.base.x) * i.scale.x, (p.y - def.base.y) * i.scale.y);
+        Vec2::new(i.insert.x + x * cos - y * sin, i.insert.y + x * sin + y * cos)
+    };
+    def.entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some(Seg { a: put(l.a.xy()), b: put(l.b.xy()) }),
+            _ => None,
+        })
+        .take(200)
+        .collect()
+}
+
+/// The two runs a reducer drawn as a block stands for, from its slanted sides: the wide and the narrow one,
+/// each along its half of the block. `None` when the block has no slanted sides (it is not a taper).
+fn reducer_runs(b: &Block, mm: f64) -> Option<[Run; 2]> {
+    // The block's own x axis, where the reference turned it.
+    let along = b.rotation.to_radians();
+    let u = Vec2::new(along.cos(), along.sin());
+    let n = Vec2::new(-u.y, u.x);
+    let at = |p: Vec2| ((p - b.centre).dot(u), (p - b.centre).dot(n));
+    let slanted: Vec<((f64, f64), (f64, f64))> =
+        b.lines.iter().map(|l| (at(l.a), at(l.b))).filter(|(p, q)| (p.0 - q.0).abs() > 1.0 / mm && (p.1 - q.1).abs() > 1.0 / mm).collect();
+    if slanted.is_empty() {
+        return None;
+    }
+    let (x0, x1) = slanted.iter().flat_map(|(p, q)| [p.0, q.0]).fold((f64::MAX, f64::MIN), |a, x| (a.0.min(x), a.1.max(x)));
+    let width = |x: f64| {
+        let ys: Vec<f64> = slanted
+            .iter()
+            .filter(|(p, q)| p.0.min(q.0) - 1e-6 <= x && x <= p.0.max(q.0) + 1e-6)
+            .map(|(p, q)| p.1 + (q.1 - p.1) * ((x - p.0) / (q.0 - p.0)))
+            .collect();
+        ys.iter().cloned().fold(f64::MIN, f64::max) - ys.iter().cloned().fold(f64::MAX, f64::min)
+    };
+    let (w0, w1) = (width(x0) * mm, width(x1) * mm);
+    if !(w0.is_finite() && w1.is_finite()) || (w0 - w1).abs() < 5.0 || w0.min(w1) < 50.0 {
+        return None;
+    }
+    let mid = (x0 + x1) / 2.0;
+    let pt = |x: f64| b.centre + u * x;
+    let round = |w: f64| (w / 5.0).round() * 5.0;
+    Some([Run { d: round(w0), axis: Seg { a: pt(x0), b: pt(mid) } }, Run { d: round(w1), axis: Seg { a: pt(mid), b: pt(x1) } }])
 }
 
 /// A block's name without the numbers an export gives each copy (`Grille-5936155-CVC` → `Grille`).
@@ -114,7 +169,8 @@ fn base_name(name: &str) -> String {
     // `V2-CVC-…`: the copy number of an export, one digit or more, before the project's suffix.
     let copy = |i: usize| {
         let p = parts[i];
-        p.strip_prefix('V').is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())) && parts.get(i + 1).is_some_and(|n| n.starts_with("CVC"))
+        p.strip_prefix('V').is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
+            && parts.get(i + 1).is_some_and(|n| n.starts_with("CVC"))
     };
     let keep = (1..parts.len()).find(|&i| numbered(parts[i]) || copy(i)).unwrap_or(parts.len());
     parts.get(..keep).map_or_else(|| name.to_string(), |p| p.join("-"))
@@ -177,6 +233,10 @@ fn guess(name: &str) -> &'static str {
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer"]) {
         "fitting"
+    } else if has(&["caisson", "vmc"]) {
+        "vmcBox"
+    } else if has(&["cta", "floway", "centrale de traitement", "air handling"]) {
+        "doubleFlow"
     } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser", "grille"]) {
         if has(&["reprise", "extrait", "extraction", "extract", "return"]) {
             "extractTerminal"
@@ -253,6 +313,8 @@ fn read(s: &Session) -> Result<Plan> {
                     centre: (b.min + b.max) * 0.5,
                     size: if across { (h, w) } else { (w, h) },
                     rotation: if square { i.rotation.to_degrees() } else { 0.0 },
+                    lines: block_lines(d, i),
+                    layer: e.common.layer.clone(),
                 });
             }
             _ => drawn.skipped += 1,
@@ -807,9 +869,9 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
     }
 }
 
-/// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
+/// Hides what was converted, so the drawing shows the new objects alone: the layers converted whole (`off`), else the lines that lie inside the
 /// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
-fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<Handle>, mm: f64) -> Result<()> {
+fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &HashSet<Handle>, off: &[String], mm: f64) -> Result<()> {
     let wanted: HashSet<String> = asked.iter().map(|l| l.name.to_lowercase()).collect();
     let inside = |a: Vec2, b: Vec2| {
         done.iter().any(|(axis, d)| {
@@ -843,6 +905,12 @@ fn hide_sources(s: &mut Session, asked: &[Layer], done: &[(Seg, f64)], placed: &
     let doc = s.doc_mut()?;
     for h in hide {
         let _ = doc.modify_entity(h, |e| e.common.visible = false);
+    }
+    // A layer whose every run was drawn is turned off: what is left on it (stubs, symbols) is not part of the new drawing.
+    for name in off {
+        if let Some(l) = doc.layer_mut(name) {
+            l.on = false;
+        }
     }
     Ok(())
 }
@@ -931,7 +999,12 @@ fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
         if kind == "ignore" {
             continue;
         }
-        if kind != FITTING && !TERMINALS.iter().any(|t| t.0 == kind) && !EQUIPMENT.contains(&kind) && !ACCESSORIES.contains(&kind) {
+        if kind != FITTING
+            && !TERMINALS.iter().any(|t| t.0 == kind)
+            && !EQUIPMENT.contains(&kind)
+            && !AHUS.contains(&kind)
+            && !ACCESSORIES.contains(&kind)
+        {
             return Err(bad(CMD, format!("a block cannot become `{kind}`")));
         }
         out.insert(name.to_string(), (kind.to_string(), bool_or(item, "save", false), str_param(item, "air").unwrap_or("auto").to_string()));
@@ -993,6 +1066,10 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
         let handles = made["handles"].as_array().cloned().unwrap_or_default();
         ctx.terminals.extend(handles.iter().cloned());
         Ok(Value::Array(handles))
+    } else if AHUS.contains(&kind) {
+        let call = json!({ "at": at, "type": kind, "width": length, "depth": width, "rotation": b.rotation });
+        let made = super::duct::run_ahuadd(s, &call)?;
+        Ok(json!([made["handle"]]))
     } else if EQUIPMENT.contains(&kind) {
         let call = json!({ "at": at, "kind": kind, "length": length, "width": width, "rotation": b.rotation });
         let made = super::equipment::run_add(s, &call)?;
@@ -1015,6 +1092,30 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
         let made = super::duct_acc::run_add(s, &json!({ "at": at, "type": kind }))?;
         Ok(json!([made["handle"]]))
     }
+}
+
+/// The reducers drawn as blocks with no duct through them: their two ends are measured on the drawing and each becomes the two runs a reducer
+/// joins, CADCraft drawing the cone between them. Returns the references that were turned into runs.
+fn block_reducers(
+    wanted: &[(&Block, &(String, bool, String))],
+    makes: &mut Vec<Make>,
+    labels: &[(Vec2, String)],
+    mm: f64,
+    warnings: &mut Vec<Value>,
+) -> HashSet<Handle> {
+    let mut reduced = HashSet::new();
+    for (b, (kind, _, air)) in wanted {
+        let reach = b.size.0.max(b.size.1) / 2.0 + 100.0 / mm;
+        if kind != FITTING || makes.iter().any(|m| distance(m.axis, b.centre) <= reach) {
+            continue;
+        }
+        let Some(mut two) = reducer_runs(b, mm) else { continue };
+        let layer = Layer { name: b.layer.clone(), kind: "rect".to_string(), ask: json!({ "name": b.layer, "air": air }) };
+        close_transitions(&mut two, mm);
+        makes.extend(two.into_iter().map(|r| make(&layer, r, labels, mm, warnings)));
+        reduced.insert(b.handle);
+    }
+    reduced
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -1082,6 +1183,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             makes.push(m);
         }
     }
+    // A reducer drawn as a block with no duct through it (nothing of its own to give its air to): its two ends are measured on the drawing and it
+    // becomes the two runs a reducer joins, CADCraft drawing the cone between them.
+    let reduced = block_reducers(&wanted, &mut makes, &plan.labels, mm, &mut warnings);
     warnings.extend(disagreements(&round, &plan.labels, mm));
     settle_shapes(&mut makes, &layers, &plan.labels, mm);
     for m in &mut makes {
@@ -1091,9 +1195,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let edits: HashMap<String, &Value> =
         p.get("edits").and_then(Value::as_array).into_iter().flatten().filter_map(|e| Some((str_param(e, "key")?.to_string(), e))).collect();
     let mut problems_edit = Vec::new();
+    let mut partial: HashSet<String> = HashSet::new();
     makes.retain_mut(|m| {
         let Some(e) = edits.get(&key_of(m.axis)) else { return true };
         if bool_or(e, "skip", false) {
+            partial.insert(m.layer.to_lowercase());
             return false;
         }
         if let Err(x) = apply_edit(m, e) {
@@ -1135,18 +1241,31 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                     }
                     handles.extend(new);
                 }
-                Err(e) => refuse(&m.size, e),
+                Err(e) => {
+                    partial.insert(m.layer.to_lowercase());
+                    refuse(&m.size, e);
+                }
             }
         }
         // Units and terminals first: an accessory needs the duct it sits on.
         for (b, (kind, save, air)) in &wanted {
+            if reduced.contains(&b.handle) {
+                placed.insert(b.handle);
+                continue;
+            }
             if kind == FITTING {
                 // The ducts just made that pass through the block.
                 let reach = b.size.0.max(b.size.1) / 2.0 + 100.0 / mm;
                 let near: Vec<Value> = ducts.iter().filter(|d| distance(d.0, b.centre) <= reach).flat_map(|d| d.1.clone()).collect();
                 if air != "auto" {
                     if near.is_empty() {
-                        refuse(&b.name, bad(CMD, "it gives its air to the ducts it sits on, and none of the ticked layers has a duct through it (tick the layer of those ducts, or leave it ignored)"));
+                        refuse(
+                            &b.name,
+                            bad(
+                                CMD,
+                                "it gives its air to the ducts it sits on, and none of the ticked layers has a duct through it (tick the layer of those ducts, or leave it ignored)",
+                            ),
+                        );
                     } else if let Err(e) = super::duct::run_ductedit(s, &json!({ "handles": near, "air": air })) {
                         refuse(&b.name, e);
                     } else {
@@ -1172,7 +1291,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             refuse("connect", e);
         }
         if bool_or(p, "hide", false) {
-            hide_sources(s, &layers, &done, &placed, mm)?;
+            let off: Vec<String> = layers
+                .iter()
+                .filter(|l| !partial.contains(&l.name.to_lowercase()) && makes.iter().any(|m| m.layer.eq_ignore_ascii_case(&l.name)))
+                .map(|l| l.name.clone())
+                .collect();
+            hide_sources(s, &layers, &done, &placed, &off, mm)?;
         }
     }
 

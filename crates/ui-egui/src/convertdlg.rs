@@ -49,7 +49,7 @@ const LAYER_KINDS: [(&str, &str); 14] = [
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 18] = [
+const BLOCK_KINDS: [(&str, &str); 23] = [
     ("ignore", "Ignore"),
     ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
@@ -64,6 +64,11 @@ const BLOCK_KINDS: [(&str, &str); 18] = [
     ("splitOutdoor", "Split outdoor unit"),
     ("vrfOutdoor", "VRF outdoor unit"),
     ("chiller", "Chiller"),
+    ("doubleFlow", "Air handling unit (double flow)"),
+    ("supplyUnit", "Air handling unit (supply)"),
+    ("extractUnit", "Air handling unit (extract)"),
+    ("vmcBox", "Ventilation box (VMC)"),
+    ("stackedDoubleFlow", "Compact air handling unit"),
     ("damper", "Damper"),
     ("fireDamper", "Fire damper"),
     ("silencer", "Silencer"),
@@ -77,6 +82,8 @@ enum Tab {
     Layers,
     Runs,
     Blocks,
+    /// Everything the window knows how to convert, ticked at once, with what is doubtful listed.
+    Auto,
 }
 
 /// What the user changed on one run: left empty, the run stays as detected.
@@ -426,6 +433,114 @@ pub fn refresh(app: &mut CadApp) {
     }
 }
 
+/// Layers that hold annotations, not networks: their parallel lines are not ducts.
+fn is_annotation(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["ifc", "annot", "etiquet", "étiquet", "cote", "texte", "text", "cartouche", "axe", "hachure", "hatch"].iter().any(|w| n.contains(w))
+}
+
+/// Tick every layer that holds ducts and every block the window knows how to convert.
+fn auto_tick(app: &mut CadApp) {
+    if let Some(st) = app.convert_dlg.as_mut() {
+        st.ticked = st.rows.iter().filter(|r| r.ducts.is_some_and(|n| n > 0) && !is_annotation(&r.name)).map(|r| r.name.clone()).collect();
+        st.ticked_blocks =
+            st.blocks.iter().filter(|r| st.block_choices.get(&r.name).is_some_and(|c| c.kind != "ignore")).map(|r| r.name.clone()).collect();
+        st.picked_blocks.clear();
+    }
+    ticked_changed(app);
+}
+
+/// The automatic tab: what was ticked and what is doubtful, each with a way to see it or fix it.
+/// Returns whether the ticks must be redone, the place to show, and the run to fix on the Runs tab.
+fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Option<(f64, f64)>, Option<String>) {
+    let (mut again, mut show, mut fix) = (false, None, None);
+    let warn = Tokens::get().warn;
+    ui.horizontal(|ui| {
+        again = ui.button(crate::tl!("Analyse the drawing again")).clicked();
+        ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
+    });
+    egui::ScrollArea::vertical().id_salt("convert_auto").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+        let Some(v) = &st.preview else {
+            ui.label(crate::tl!("Nothing to convert was found."));
+            return;
+        };
+        let mut doubts = 0;
+        let mut line = |ui: &mut egui::Ui, text: String, at: Option<(f64, f64)>, key: Option<&str>| {
+            doubts += 1;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(text).color(warn));
+                if let Some(a) = at
+                    && ui.small_button(crate::tl!("Show")).clicked()
+                {
+                    show = Some(a);
+                }
+                if let Some(k) = key
+                    && ui.small_button(crate::tl!("Fix in Runs")).clicked()
+                {
+                    fix = Some(k.to_string());
+                }
+            });
+        };
+        for r in v["list"].as_array().into_iter().flatten() {
+            let mid = |i: usize| Some((r["a"][i].as_f64()? + r["b"][i].as_f64()?) / 2.0);
+            let at = mid(0).zip(mid(1));
+            let key = r["key"].as_str();
+            let layer = r["layer"].as_str().unwrap_or("");
+            let skipped = key.and_then(|k| st.edits.get(k)).is_some_and(|e| e.skip);
+            if skipped {
+                continue;
+            }
+            let edited_size = key.and_then(|k| st.edits.get(k)).is_some_and(|e| !e.size.trim().is_empty());
+            let is_duct = matches!(r["as"].as_str(), Some("round" | "rect"));
+            if r["size"].as_str() == Some("?") && !edited_size {
+                line(ui, crate::tf!("{layer}: size not found", layer = layer).to_string(), at, key);
+            } else if is_duct
+                && r["air"].as_str().is_none_or(|a| a == "auto")
+                && r["guess"].as_str().is_none_or(|a| a == "auto")
+                && key.and_then(|k| st.edits.get(k)).is_none_or(|e| e.air.is_empty())
+            {
+                line(
+                    ui,
+                    crate::tf!("{layer}: air direction not found ({size})", layer = layer, size = r["size"].as_str().unwrap_or("")).to_string(),
+                    at,
+                    key,
+                );
+            }
+        }
+        for w in v["warnings"].as_array().into_iter().flatten().take(MAX_WARNINGS) {
+            let measured = w["measured"].as_str().unwrap_or("");
+            let text = if w["what"] == "height" {
+                crate::tf!("No size label: {size} supposed", size = measured).to_string()
+            } else {
+                crate::tf!(
+                    "Label Ø{label} beside a duct measured Ø{measured}",
+                    label = w["text"].as_str().unwrap_or("").trim_start_matches('Ø'),
+                    measured = measured.trim_start_matches('Ø')
+                )
+                .to_string()
+            };
+            line(ui, text, w["at"][0].as_f64().zip(w["at"][1].as_f64()), None);
+        }
+        let left: Vec<&str> = st.rows.iter().filter(|r| r.ducts.is_some_and(|n| n > 0) && is_annotation(&r.name)).map(|r| r.name.as_str()).collect();
+        if !left.is_empty() {
+            line(ui, crate::tf!("Layers left out, they look like annotations: {names}", names = left.join(", ")).to_string(), None, None);
+        }
+        let unknown: Vec<&BlockRow> = st.blocks.iter().filter(|b| st.block_choices.get(&b.name).is_none_or(|c| c.kind == "ignore")).collect();
+        if !unknown.is_empty() {
+            let total: u64 = unknown.iter().map(|b| b.count).sum();
+            line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), None, None);
+        }
+        let lines = v["unrecognized"].as_u64().unwrap_or(0);
+        if lines > 0 {
+            line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), None, None);
+        }
+        if doubts == 0 {
+            ui.label(crate::tl!("Nothing doubtful: Convert makes everything."));
+        }
+    });
+    (again, show, fix)
+}
+
 fn ticked_changed(app: &mut CadApp) {
     if let Some(st) = app.convert_dlg.as_mut() {
         st.message = None;
@@ -444,7 +559,8 @@ pub fn convert(app: &mut CadApp) {
         match done {
             Ok(v) => {
                 let n = v["handles"].as_array().map_or(0, Vec::len);
-                let mut text = crate::tf!("{n} objects created. The originals are kept; Undo removes the new objects.", n = n).to_string();
+                let mut text = crate::tf!("{n} objects created. The originals are hidden; Undo brings them back and removes the new objects.", n = n)
+                    .to_string();
                 for p in v["problems"].as_array().into_iter().flatten() {
                     text.push('\n');
                     text.push_str(p.as_str().unwrap_or(""));
@@ -702,7 +818,12 @@ fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool
                 });
                 e.kind = if kind == detected { String::new() } else { kind.clone() };
                 row.col(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut e.size).hint_text(r["size"].as_str().unwrap_or("")).desired_width(150.0));
+                    // A size nothing on the plan gives (`?`) is asked for: type it here (3/8 - 5/8, a DN, 600x300, 250).
+                    let hint = match r["size"].as_str() {
+                        Some("?") | None => RichText::new(crate::tl!("Not found: type it")).color(accent),
+                        Some(size) => RichText::new(size),
+                    };
+                    ui.add(egui::TextEdit::singleline(&mut e.size).hint_text(hint).desired_width(150.0));
                 });
                 let duct = matches!(kind.as_str(), "round" | "rect");
                 row.col(|ui| {
@@ -852,10 +973,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers: ducts and pipes"));
             ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
             ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks: units and accessories"));
+            ui.selectable_value(&mut st.tab, Tab::Auto, crate::tl!("Automatic conversion"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide = ui.button(crate::tl!("Guide")).clicked());
         });
         switched = st.tab != tab_before;
-        let help = if st.tab == Tab::Runs {
+        let help = if st.tab == Tab::Auto {
+            crate::tl!(
+                "Ticks every layer with ducts or pipes and every block the window recognises, so that Convert makes everything. What is doubtful is listed: fix it on the Runs or Blocks tab, or leave it."
+            )
+        } else if st.tab == Tab::Runs {
             crate::tl!(
                 "Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list."
             )
@@ -869,6 +995,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         };
         ui.label(RichText::new(help).small());
+        if st.tab != Tab::Auto {
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(crate::tl!("Search"));
             ui.add(egui::TextEdit::singleline(&mut st.search).desired_width(180.0)).labelled_by(label.id);
@@ -910,9 +1037,19 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 .response
                 .labelled_by(label.id);
         });
+        }
         ui.separator();
         let height = (ui.available_height() - 210.0).max(120.0);
-        if st.tab == Tab::Runs {
+        if st.tab == Tab::Auto {
+            let (all, shown_at, fix) = auto_panel(ui, st, height);
+            ticks |= all;
+            show = show.or(shown_at);
+            if let Some(key) = fix {
+                st.focus = Some(key);
+                (st.tab, st.reveal) = (Tab::Runs, true);
+                switched = true;
+            }
+        } else if st.tab == Tab::Runs {
             let (changed, run) = runs_table(ui, st, height);
             edited |= changed;
             show = show.or(run);
@@ -1011,7 +1148,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         app.ui.dialog = Some("convertguide".into());
     }
     // A tab shows its own objects on the drawing.
-    if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
+    if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab == Tab::Auto) {
+        auto_tick(app);
+    } else if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
         highlight(app);
     }
     if ticks || unit_changed {

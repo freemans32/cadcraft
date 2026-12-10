@@ -1238,6 +1238,11 @@
 	Wall unit	Mural
 	Ceiling unit	Plafonnier
 	Floor unit	Console
+	Air handling unit (double flow)	Centrale de traitement d'air (double flux)
+	Air handling unit (supply)	Centrale de traitement d'air (soufflage)
+	Air handling unit (extract)	Centrale de traitement d'air (extraction)
+	Ventilation box (VMC)	Caisson de ventilation (VMC)
+	Compact air handling unit	Centrale de traitement d'air compacte
 	Reference	Référence
 	Power (kW)	Puissance (kW)
 	Heating power (kW)	Puissance chaud (kW)
@@ -4555,7 +4560,7 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	No run found on the ticked layers.	Aucun tronçon trouvé sur les calques cochés.
 	Blocks to convert: {n}	Blocs à convertir : {n}
 	No size label: {size} supposed	Pas d'étiquette de taille : {size} supposé
-	{n} objects created. The originals are kept; Undo removes the new objects.	{n} objets créés. Les originaux sont gardés ; Annuler retire les nouveaux objets.
+	{n} objects created. The originals are hidden; Undo brings them back and removes the new objects.	{n} objets créés. Les originaux sont masqués ; Annuler les réaffiche et retire les nouveaux objets.
 	Elbow or fitting	Coude ou raccord
 	Ducts (round or rectangular)	Gaines (circulaires ou rectangulaires)
 	Runs: one by one	Tronçons : un par un
@@ -4607,4 +4612,16 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Guide	Guide
 	Detected air	Air détecté
 	Not found	Non trouvé
+	Not found: type it	Non trouvée : à saisir
 	Keep the originals visible	Garder les originaux visibles
+	Automatic conversion	Conversion automatique
+	Ticks every layer with ducts or pipes and every block the window recognises, so that Convert makes everything. What is doubtful is listed: fix it on the Runs or Blocks tab, or leave it.	Coche tous les calques avec des gaines ou des tubes et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : corrige-le dans Tronçons ou Blocs, ou laisse-le.
+	Analyse the drawing again	Analyser de nouveau le plan
+	Nothing to convert was found.	Rien à convertir n'a été trouvé.
+	Fix in Runs	Corriger dans Tronçons
+	{layer}: size not found	{layer} : taille non trouvée
+	{layer}: air direction not found ({size})	{layer} : sens de l'air non trouvé ({size})
+	{n} blocks are not recognised and stay as they are (see the Blocks tab)	{n} blocs non reconnus restent tels quels (voir l'onglet Blocs)
+	{n} lines are not part of a recognised run	{n} traits ne font partie d'aucun tronçon reconnu
+	Nothing doubtful: Convert makes everything.	Rien de douteux : « Convertir » fait tout.
+	Layers left out, they look like annotations: {names}	Calques laissés de côté, ils ressemblent à des annotations : {names}

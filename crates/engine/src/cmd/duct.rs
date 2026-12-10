@@ -238,7 +238,7 @@ fn add_ahu(s: &mut Session, p: &AhuParams, at: Vec2, rotation: f64) -> Result<Ha
     s.doc_mut()?.add_ahu(&space, common, p, at, rotation).map_err(doc_err)
 }
 
-fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ahuadd";
     let at = super::point_req(CMD, p, "at")?;
     let kind = ahu_kind_param(CMD, p)?.unwrap_or_default();
