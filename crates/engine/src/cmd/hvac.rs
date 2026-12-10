@@ -4,7 +4,7 @@
 //! models; SPACEEDIT and AIRTERMINALEDIT change spaces and terminals already drawn.
 
 use cadcraft_doc::{
-    AirDirection, Distribution, Drawing, EntityKind, Handle, HvacUnits, MAX_DISTRIBUTED, MAX_SPACE_VERTICES, SpaceParams, TerminalKind,
+    AirDirection, Distribution, Drawing, EntityKind, Handle, HeightSource, HvacUnits, MAX_DISTRIBUTED, MAX_SPACE_VERTICES, SpaceParams, TerminalKind,
     TerminalModel, TerminalParams, distribute_in_polygon, smallest_model_for, space_of, standard_air_terminal_models,
 };
 use cadcraft_geom::Vec2;
@@ -26,8 +26,10 @@ pub fn specs() -> Vec<CommandSpec> {
                  multipleWc? (the dwelling has two toilets or more), dwelling? (its name: its rooms are added up by DWELLINGCHECK), selfAdjusting? \
                  (humidity-controlled ventilation: flows of the product's approval, by hand), hood? (a kitchen with a hood connected: a lower flow, by hand), \
                  flow? (m³/h), showFlow? (false: the label does not show the flow), area? (m², \
-                 given by hand; null: the outline's), voidHeight? (mm available above the false ceiling for ducts), labelHeight? (mm)} \
-                 → {handle, area (m²), flow (m³/h)}",
+                 given by hand; null: the outline's), voidHeight? (mm available above the false ceiling for ducts), labelHeight? (mm), \
+                 ceilingHeight? (m under the ceiling, or \"auto\": read on the plan from a text HSP…, the false ceiling, the walls, else the \
+                 usual one of its use, marked supposed), winterTemp? summerTemp? (°C it is heated and cooled to; null: the project's), heated? cooled?} \
+                 → {handle, area (m²), flow (m³/h), ceilingHeight (m), heightSource: typed|text|ceiling|walls|supposed, volume (m³)}",
             )
             .interactive(|s| Ok(Box::new(SpaceAddM::new(s)))),
         CommandSpec::new("dwellingcheck", "Dwelling Check", run_dwellingcheck)
@@ -46,8 +48,9 @@ pub fn specs() -> Vec<CommandSpec> {
                 "{handle | handles, name?, use?, building?: tertiary|dwelling, occupants?, fixtures?, collective?, mainRooms?, multipleWc?, dwelling?, \
                  selfAdjusting?, hood?, showFlow?, \
                  area? (m²; null: the outline's), flow? (m³/h; null: the labour code's or the dwelling order's), \
-                 voidHeight? (mm available above the false ceiling for ducts; null: the unit's)} \
-                 → {regenerated, flow}",
+                 voidHeight? (mm available above the false ceiling for ducts; null: the unit's), ceilingHeight? (m, \"auto\" or null), \
+                 winterTemp? summerTemp? (°C or null), heated? cooled?} \
+                 → {regenerated, flow, ceilingHeight, heightSource, volume}",
             )
             .interactive(|s| Ok(Box::new(SpaceEditM::new(s)))),
         CommandSpec::new("airterminaledit", "Edit Air Terminal", run_airterminaledit)
@@ -192,7 +195,43 @@ fn space_options(cmd: &str, p: &Value, mut o: cadcraft_doc::SpaceOptions) -> Res
     if let Some(v) = p.get("hood").and_then(Value::as_bool) {
         o.hood = v;
     }
+    // A height typed (m), null for none; "auto" is read on the plan by the caller, which has the outline.
+    match p.get("ceilingHeight") {
+        None => {}
+        Some(Value::String(t)) if t == "auto" => {}
+        Some(Value::Null) => (o.ceiling_height_m, o.height_source) = (None, HeightSource::Typed),
+        Some(_) => (o.ceiling_height_m, o.height_source) = (positive_param(cmd, p, "ceilingHeight")?, HeightSource::Typed),
+    }
+    for (key, slot) in [("winterTemp", &mut o.winter_c), ("summerTemp", &mut o.summer_c)] {
+        match p.get(key) {
+            None => {}
+            Some(Value::Null) => *slot = None,
+            Some(v) => *slot = Some(v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(cmd, format!("`{key}` must be a number (°C)")))?),
+        }
+    }
+    if let Some(v) = p.get("heated").and_then(Value::as_bool) {
+        o.heated = v;
+    }
+    if let Some(v) = p.get("cooled").and_then(Value::as_bool) {
+        o.cooled = v;
+    }
     Ok(o)
+}
+
+/// Whether a call asks for the height under the ceiling to be read on the plan.
+fn height_auto(p: &Value) -> bool {
+    p.get("ceilingHeight").and_then(Value::as_str) == Some("auto")
+}
+
+/// Reads the height under the ceiling of space `p` (outline `world`, drawing coordinates) on the plan.
+fn detect_height(d: &Drawing, p: &mut SpaceParams, world: &[Vec2]) {
+    let (h, from) = d.detect_ceiling_height(p, world);
+    (p.options.ceiling_height_m, p.options.height_source) = (Some(h), from);
+}
+
+/// What a call returns about a space's height and volume.
+fn height_value(p: &SpaceParams) -> Value {
+    json!({ "ceilingHeight": p.options.ceiling_height_m, "heightSource": p.options.height_source.name(), "volume": p.volume_m3() })
 }
 
 /// DWELLINGCHECK: what each dwelling extracts against what the order of 1982 asks of it (article 4).
@@ -300,7 +339,7 @@ fn run_spaceadd(s: &mut Session, p: &Value) -> Result<Value> {
     let options = space_options(CMD, p, cadcraft_doc::SpaceOptions::default())?;
     let d = s.doc()?;
     let name = str_param(p, "name").map(str::to_string).unwrap_or_else(|| format!("Space {}", spaces_count(d) + 1));
-    let space = SpaceParams {
+    let mut space = SpaceParams {
         name,
         room,
         occupants: u32_param(CMD, p, "occupants", 1)?,
@@ -313,8 +352,15 @@ fn run_spaceadd(s: &mut Session, p: &Value) -> Result<Value> {
         options,
         units: HvacUnits::of(d),
     };
+    if height_auto(p) {
+        let world = space.outline.clone();
+        detect_height(d, &mut space, &world);
+    }
+    let height = height_value(&space);
     let (h, area, flow) = add_space(s, space)?;
-    Ok(json!({ "handle": h.hex(), "area": area, "flow": flow }))
+    Ok(
+        json!({ "handle": h.hex(), "area": area, "flow": flow, "ceilingHeight": height["ceilingHeight"], "heightSource": height["heightSource"], "volume": height["volume"] }),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -910,8 +956,10 @@ struct SpaceChange {
     void_height: Option<Option<f64>>,
     /// `Some(true)`: the spaces go into a dwelling (their use one of a dwelling), `Some(false)` a workplace.
     dwelling: Option<bool>,
-    /// The options given (`mainRooms`, `multipleWc`, `showFlow`, `area`), as JSON, laid over each space's own.
+    /// The options given (`mainRooms`, `multipleWc`, `showFlow`, `area`, the heating and cooling ones), as JSON, laid over each space's own.
     options: Option<Value>,
+    /// Whether the height under the ceiling is read on the plan.
+    auto_height: bool,
 }
 
 /// Most objects one edit changes.
@@ -925,9 +973,10 @@ fn selected_spaces(d: &Drawing, hs: &[Handle]) -> Result<Vec<(Handle, SpaceParam
 }
 
 /// Gives every space of `hs` the change; nothing changes when one of them can't take it.
-fn edit_spaces(s: &mut Session, hs: &[Handle], c: &SpaceChange) -> Result<Vec<f64>> {
+fn edit_spaces(s: &mut Session, hs: &[Handle], c: &SpaceChange) -> Result<(Vec<f64>, Vec<Value>)> {
     let mut next = Vec::new();
-    for (h, mut p) in selected_spaces(s.doc()?, hs)? {
+    let d = s.doc()?;
+    for (h, mut p) in selected_spaces(d, hs)? {
         if let Some(n) = &c.name {
             p.name = n.clone();
         }
@@ -952,6 +1001,11 @@ fn edit_spaces(s: &mut Session, hs: &[Handle], c: &SpaceChange) -> Result<Vec<f6
         if let Some(o) = &c.options {
             p.options = space_options("spaceedit", o, p.options.clone())?;
         }
+        if c.auto_height
+            && let Some((_, world)) = d.space_outline(h)
+        {
+            detect_height(d, &mut p, &world);
+        }
         p.validate().map_err(doc_err)?;
         next.push((h, p));
     }
@@ -961,7 +1015,7 @@ fn edit_spaces(s: &mut Session, hs: &[Handle], c: &SpaceChange) -> Result<Vec<f6
         d.regenerate_space(*h, p).map_err(doc_err)?;
         flows.push(p.flow().map_err(doc_err)?);
     }
-    Ok(flows)
+    Ok((flows, next.iter().map(|(_, p)| height_value(p)).collect()))
 }
 
 fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -990,10 +1044,24 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
             Some(_) => Some(positive_param(CMD, p, "voidHeight")?),
         },
         dwelling: building_param(CMD, p)?,
-        options: ["mainRooms", "multipleWc", "showFlow", "area", "dwelling", "selfAdjusting", "hood"]
-            .iter()
-            .any(|k| p.get(*k).is_some())
-            .then(|| p.clone()),
+        options: [
+            "mainRooms",
+            "multipleWc",
+            "showFlow",
+            "area",
+            "dwelling",
+            "selfAdjusting",
+            "hood",
+            "ceilingHeight",
+            "winterTemp",
+            "summerTemp",
+            "heated",
+            "cooled",
+        ]
+        .iter()
+        .any(|k| p.get(*k).is_some())
+        .then(|| p.clone()),
+        auto_height: height_auto(p),
     };
     // `fixtures` alone changes the count of the spaces' grouped sanitary rooms or washbasins.
     if c.room.is_none() && p.get("fixtures").is_some_and(|v| !v.is_null()) {
@@ -1006,8 +1074,15 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
             };
         }
     }
-    let flows = edit_spaces(s, &hs, &c)?;
-    Ok(json!({ "regenerated": flows.len(), "flow": if flows.len() == 1 { json!(flows[0]) } else { json!(flows) } }))
+    let (flows, heights) = edit_spaces(s, &hs, &c)?;
+    let one = |v: Vec<Value>| if v.len() == 1 { v.into_iter().next().unwrap_or(Value::Null) } else { Value::Array(v) };
+    Ok(json!({
+        "regenerated": flows.len(),
+        "flow": one(flows.into_iter().map(|f| json!(f)).collect()),
+        "ceilingHeight": one(heights.iter().map(|v| v["ceilingHeight"].clone()).collect()),
+        "heightSource": one(heights.iter().map(|v| v["heightSource"].clone()).collect()),
+        "volume": one(heights.iter().map(|v| v["volume"].clone()).collect()),
+    }))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1048,7 +1123,9 @@ impl SpaceEditM {
     }
     fn apply(&mut self, s: &mut Session, c: SpaceChange) -> Result<Step> {
         match edit_spaces(s, &self.spaces, &c) {
-            Ok(f) => s.echo(format!("{} space(s) changed: {}", f.len(), f.iter().map(|f| format!("{f:.0} m³/h")).collect::<Vec<_>>().join(", "))),
+            Ok((f, _)) => {
+                s.echo(format!("{} space(s) changed: {}", f.len(), f.iter().map(|f| format!("{f:.0} m³/h")).collect::<Vec<_>>().join(", ")))
+            }
             Err(e) => s.echo(e.to_string()),
         }
         self.ask = EditAsk::Option;

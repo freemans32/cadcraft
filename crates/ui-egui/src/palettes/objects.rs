@@ -3,7 +3,7 @@
 //! command so the object is regenerated, as the command line would.
 
 use cadcraft_doc::{
-    AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, OpeningKind,
+    AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource, OpeningKind,
     OpeningParams, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind, TerminalParams,
     WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of, pipe_riser_of, rail_of,
     slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
@@ -1631,6 +1631,9 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
         let drawn = shared(&spaces.iter().map(|p| format!("{:.2} m²", p.drawn_area_m2())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
         prop_row(ui, "Area of the outline", |ui| read_only(ui, &drawn));
     }
+    if let Some(a) = thermal_rows(ui, spaces, &ids, bad) {
+        action = Some(a);
+    }
     if let ([p], [h]) = (spaces, sel)
         && let Some((n, supplied)) = terminals_in(d, *h)
     {
@@ -1638,6 +1641,75 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
         prop_row(ui, "Supply terminals", |ui| read_only(ui, &n.to_string()));
         let need = p.flow().unwrap_or(0.0);
         prop_row(ui, "Supplied / needed", |ui| read_only(ui, &format!("{supplied:.0} / {need:.0} m³/h")));
+    }
+    action
+}
+
+/// The heating and cooling rows of spaces: the height under the ceiling (typed, or read on the plan) with where it comes from, the
+/// temperatures, and whether the rooms are heated and cooled.
+fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: &mut Option<String>) -> Action {
+    let mut action: Action = None;
+    let edit = |key: &str, value: Value| Some(("spaceedit", json!({ "handles": ids, key: value })));
+    group(ui, "Heating and cooling");
+    let hsp = shared(&spaces.iter().map(|p| p.options.ceiling_height_m.map(|h| format!("{h:.2}")).unwrap_or_default()).collect::<Vec<_>>())
+        .unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Height under the ceiling (m)", |ui| {
+        if let Some(t) = edit_field(ui, ui.scope_id().with(("space_hsp", ids)), hsp).filter(|t| t != VARIES) {
+            if t.trim().is_empty() || t.trim() == "0" {
+                action = edit("ceilingHeight", Value::Null);
+            } else if let Some(v) = number(Some(t.replace(',', ".")), bad) {
+                action = edit("ceilingHeight", json!(v));
+            }
+        }
+    });
+    let from = shared(&spaces.iter().map(|p| p.options.ceiling_height_m.map(|_| p.options.height_source)).collect::<Vec<_>>());
+    let from = match from {
+        None => VARIES,
+        Some(None) => "Not given",
+        Some(Some(HeightSource::Typed)) => "Typed",
+        Some(Some(HeightSource::Text)) => "From a text of the plan",
+        Some(Some(HeightSource::Ceiling)) => "False ceiling drawn",
+        Some(Some(HeightSource::Walls)) => "Height of the walls",
+        Some(Some(HeightSource::Supposed)) => "Supposed: to check",
+    };
+    prop_row(ui, "Height from", |ui| {
+        ui.horizontal(|ui| {
+            read_only(ui, from);
+            if ui.button(crate::tl!("Read on the plan")).on_hover_text(crate::tl!("Looks for a text HSP…, the false ceiling, the walls; else the usual height of the use, marked to check")).clicked() {
+                action = edit("ceilingHeight", json!("auto"));
+            }
+        });
+    });
+    if let Some(v) = shared(&spaces.iter().map(|p| p.volume_m3().map(|v| format!("{v:.1} m³")).unwrap_or_default()).collect::<Vec<_>>())
+        && !v.is_empty()
+    {
+        prop_row(ui, "Volume", |ui| read_only(ui, &v));
+    }
+    for (label, key, id, value) in [
+        ("Heated to (°C)", "winterTemp", "space_winter", spaces.iter().map(|p| p.options.winter_c).collect::<Vec<_>>()),
+        ("Cooled to (°C)", "summerTemp", "space_summer", spaces.iter().map(|p| p.options.summer_c).collect::<Vec<_>>()),
+    ] {
+        let shown = shared(&value.iter().map(|t| t.map(|t| format!("{t:.1}")).unwrap_or_default()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, label, |ui| {
+            if let Some(t) = edit_field(ui, ui.scope_id().with((id, ids)), shown).filter(|t| t != VARIES) {
+                // Empty: the project's temperature for the room's use.
+                if t.trim().is_empty() {
+                    action = edit(key, Value::Null);
+                } else if let Some(v) = number(Some(t.replace(',', ".")), bad) {
+                    action = edit(key, json!(v));
+                }
+            }
+        });
+    }
+    for (label, key, on) in
+        [("Heated", "heated", spaces.iter().all(|p| p.options.heated)), ("Cooled", "cooled", spaces.iter().all(|p| p.options.cooled))]
+    {
+        let mut on = on;
+        prop_row(ui, label, |ui| {
+            if ui.checkbox(&mut on, "").changed() {
+                action = edit(key, json!(on));
+            }
+        });
     }
     action
 }

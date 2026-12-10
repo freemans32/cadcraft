@@ -89,6 +89,60 @@ pub struct SpaceOptions {
     /// Whether a hood is built in and connected to the kitchen's extract: a lower flow is then allowed, given by hand.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hood: bool,
+    /// The height under the ceiling, m (the room's, under a false ceiling if there is one); `None`: not given.
+    #[serde(default, rename = "ceilingHeight", skip_serializing_if = "Option::is_none")]
+    pub ceiling_height_m: Option<f64>,
+    /// Where that height comes from.
+    #[serde(default, skip_serializing_if = "HeightSource::is_typed")]
+    pub height_source: HeightSource,
+    /// The temperature the room is heated to, °C; `None`: the project's for its use.
+    #[serde(default, rename = "winterTemp", skip_serializing_if = "Option::is_none")]
+    pub winter_c: Option<f64>,
+    /// The temperature the room is cooled to, °C; `None`: the project's for its use.
+    #[serde(default, rename = "summerTemp", skip_serializing_if = "Option::is_none")]
+    pub summer_c: Option<f64>,
+    /// Whether the room is heated (an unheated one only lowers what its neighbours lose through the walls they share).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub heated: bool,
+    /// Whether the room is cooled.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub cooled: bool,
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+/// Where a room's height under the ceiling comes from: typed, read on the plan, measured on what is drawn, or supposed (to check).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HeightSource {
+    #[default]
+    Typed,
+    /// A text of the plan in or by the room (« HSP 2,50 »).
+    Text,
+    /// The false ceiling drawn over the room.
+    Ceiling,
+    /// The walls drawn around the room.
+    Walls,
+    /// Nothing says: the usual height of its use, to check.
+    Supposed,
+}
+
+impl HeightSource {
+    fn is_typed(&self) -> bool {
+        *self == HeightSource::Typed
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            HeightSource::Typed => "typed",
+            HeightSource::Text => "text",
+            HeightSource::Ceiling => "ceiling",
+            HeightSource::Walls => "walls",
+            HeightSource::Supposed => "supposed",
+        }
+    }
 }
 
 fn three() -> u32 {
@@ -97,8 +151,51 @@ fn three() -> u32 {
 
 impl Default for SpaceOptions {
     fn default() -> Self {
-        SpaceOptions { main_rooms: 3, multiple_wc: false, show_flow: true, area_m2: None, dwelling: String::new(), self_adjusting: false, hood: false }
+        SpaceOptions {
+            main_rooms: 3,
+            multiple_wc: false,
+            show_flow: true,
+            area_m2: None,
+            dwelling: String::new(),
+            self_adjusting: false,
+            hood: false,
+            ceiling_height_m: None,
+            height_source: HeightSource::Typed,
+            winter_c: None,
+            summer_c: None,
+            heated: true,
+            cooled: true,
+        }
     }
+}
+
+/// The lowest and highest height under the ceiling a room is given, m.
+pub const CEILING_HEIGHT_RANGE_M: (f64, f64) = (1.0, 50.0);
+/// The temperatures a room may be heated to, and cooled to, °C.
+pub const WINTER_RANGE_C: (f64, f64) = (5.0, 35.0);
+pub const SUMMER_RANGE_C: (f64, f64) = (15.0, 35.0);
+
+/// The height under the ceiling a text of the plan gives, m: « HSP 2,50 », « HSP = 2.70 m », « h.s.p. 250 », « Hauteur sous plafond : 2,60 ».
+/// A number above 10 is read in centimetres, above 100 in millimetres.
+pub fn ceiling_height_in_text(text: &str) -> Option<f64> {
+    let t = text.to_lowercase();
+    let start = ["hauteur sous plafond", "h.s.p.", "h.s.p", "hsp", "ceiling height"].iter().find_map(|k| t.find(k).map(|i| i + k.len()))?;
+    let rest = t.get(start..)?;
+    // Only a few characters (« = », « : », spaces) between the word and the number.
+    let skip = rest.char_indices().find(|(_, c)| c.is_ascii_digit()).map(|(i, _)| i)?;
+    if rest.get(..skip)?.chars().any(|c| c.is_alphanumeric()) || skip > 6 {
+        return None;
+    }
+    let num: String = rest.get(skip..)?.chars().take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.').collect();
+    let v: f64 = num.trim_end_matches(['.', ',']).replace(',', ".").parse().ok()?;
+    let m = if v > 1000.0 {
+        v / 1000.0
+    } else if v > 10.0 {
+        v / 100.0
+    } else {
+        v
+    };
+    (CEILING_HEIGHT_RANGE_M.0..=CEILING_HEIGHT_RANGE_M.1).contains(&m).then_some(m)
 }
 
 /// Most main rooms a dwelling is given.
@@ -121,6 +218,16 @@ impl SpaceParams {
         }
         if self.options.area_m2.is_some_and(|a| !(a.is_finite() && a > 0.0 && a <= 1.0e7)) {
             return Err(invalid("A space's area is more than 0 m² and a usable number."));
+        }
+        let o = &self.options;
+        if o.ceiling_height_m.is_some_and(|h| !(h.is_finite() && (CEILING_HEIGHT_RANGE_M.0..=CEILING_HEIGHT_RANGE_M.1).contains(&h))) {
+            return Err(invalid(format!("A room's height under the ceiling is {} to {} m.", CEILING_HEIGHT_RANGE_M.0, CEILING_HEIGHT_RANGE_M.1)));
+        }
+        if o.winter_c.is_some_and(|t| !(t.is_finite() && (WINTER_RANGE_C.0..=WINTER_RANGE_C.1).contains(&t))) {
+            return Err(invalid(format!("A room is heated to {} to {} °C.", WINTER_RANGE_C.0, WINTER_RANGE_C.1)));
+        }
+        if o.summer_c.is_some_and(|t| !(t.is_finite() && (SUMMER_RANGE_C.0..=SUMMER_RANGE_C.1).contains(&t))) {
+            return Err(invalid(format!("A room is cooled to {} to {} °C.", SUMMER_RANGE_C.0, SUMMER_RANGE_C.1)));
         }
         if self.occupants > MAX_OCCUPANTS {
             return Err(invalid(format!("A space has at most {MAX_OCCUPANTS} occupants.")));
@@ -150,6 +257,16 @@ impl SpaceParams {
     /// The area of the outline, m².
     pub fn drawn_area_m2(&self) -> f64 {
         self.units.area_m2(shoelace(&self.outline).abs())
+    }
+
+    /// The volume, m³: the floor area by the height under the ceiling, when it is given.
+    pub fn volume_m3(&self) -> Option<f64> {
+        self.options.ceiling_height_m.map(|h| self.area_m2() * h)
+    }
+
+    /// The height under the ceiling usual for its use, m, given when nothing on the plan says: 2.50 in a dwelling, 2.70 in a workplace.
+    pub fn usual_ceiling_height_m(&self) -> f64 {
+        if self.room.is_dwelling() { 2.5 } else { 2.7 }
     }
 
     /// The air the space needs, m³/h: the flow the user set, else the labour code's (a workplace) or the order of 1982's (a dwelling).
@@ -200,6 +317,11 @@ impl SpaceParams {
         let at = self.label_at.unwrap_or_else(|| self.label_point());
         let step = Vec2::new(0.0, 1.6 * h);
         let mut lines = vec![self.name.clone(), format!("{:.1} m²", self.area_m2())];
+        if let Some(hsp) = self.options.ceiling_height_m {
+            // A supposed height is marked to be checked.
+            let doubt = if self.options.height_source == HeightSource::Supposed { " ?" } else { "" };
+            lines.push(format!("HSP {hsp:.2} m{doubt}"));
+        }
         if self.options.show_flow {
             lines.push(format!("{flow:.0} m³/h"));
         }
@@ -315,6 +437,76 @@ impl crate::Drawing {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+}
+
+fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b - a;
+    let len2 = ab.x * ab.x + ab.y * ab.y;
+    let t = if len2 > 0.0 { (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let q = a + ab * t;
+    ((p.x - q.x).powi(2) + (p.y - q.y).powi(2)).sqrt()
+}
+
+/// How far `p` is from closed outline `outline` (0 inside).
+fn outline_distance(outline: &[Vec2], p: Vec2) -> f64 {
+    if point_in_polygon(outline, p) {
+        return 0.0;
+    }
+    let n = outline.len();
+    (0..n).filter_map(|i| Some(segment_distance(p, *outline.get(i)?, *outline.get((i + 1) % n)?))).fold(f64::INFINITY, f64::min)
+}
+
+impl crate::Drawing {
+    /// The height under the ceiling of room `p` whose outline, in drawing coordinates, is `outline`, read on what model space holds:
+    /// a text « HSP … » in the room or within 1 m of it (the nearest), else the false ceiling drawn over it, else the walls around it (the
+    /// height most of its sides' walls have), else the usual height of its use, [`HeightSource::Supposed`].
+    pub fn detect_ceiling_height(&self, p: &SpaceParams, outline: &[Vec2]) -> (f64, HeightSource) {
+        let reach = p.units.to_units(1000.0);
+        let text = self
+            .model
+            .iter()
+            .filter(|e| e.common.visible)
+            .filter_map(|e| match &e.kind {
+                EntityKind::Text(t) => Some((t.insert.xy(), t.value.as_str())),
+                EntityKind::MText(t) => Some((t.insert.xy(), t.contents.as_str())),
+                _ => None,
+            })
+            .filter_map(|(at, s)| Some((outline_distance(outline, at), ceiling_height_in_text(s)?)))
+            .filter(|(d, _)| *d <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, h)) = text {
+            return (h, HeightSource::Text);
+        }
+        let n = outline.len();
+        let inside = (0..n).filter_map(|i| Some((*outline.get(i)? + *outline.get((i + 1) % n)?) * 0.5)).collect::<Vec<_>>();
+        let centre = polygon_centroid(outline).filter(|c| point_in_polygon(outline, *c)).or_else(|| inside.first().copied());
+        if let Some(c) = centre {
+            for e in self.model.iter() {
+                let (EntityKind::Insert(i), Some(ceiling)) = (&e.kind, super::ceiling_of(e)) else { continue };
+                let world: Vec<Vec2> = ceiling.outline.iter().map(|v| super::slab::block_to_world(i, *v)).collect();
+                if point_in_polygon(&world, c) {
+                    return (ceiling.elevation_mm / 1000.0, HeightSource::Ceiling);
+                }
+            }
+        }
+        // The wall along each side, by the middle of the side; the height most sides have, the lowest of equals.
+        let mut heights: Vec<(f64, usize)> = Vec::new();
+        for mid in &inside {
+            let Some(hit) = self.wall_under(*mid, p.units.to_units(400.0)) else { continue };
+            let Some(w) = self.entity(hit.wall).and_then(|e| crate::wall_of(e)) else { continue };
+            let h = (w.height / 10.0).round() / 100.0;
+            match heights.iter_mut().find(|(x, _)| (*x - h).abs() < 1e-9) {
+                Some(x) => x.1 += 1,
+                None => heights.push((h, 1)),
+            }
+        }
+        if let Some((h, _)) = heights.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.total_cmp(&a.0)))
+            && (CEILING_HEIGHT_RANGE_M.0..=CEILING_HEIGHT_RANGE_M.1).contains(&h)
+        {
+            return (h, HeightSource::Walls);
+        }
+        (p.usual_ceiling_height_m(), HeightSource::Supposed)
     }
 }
 

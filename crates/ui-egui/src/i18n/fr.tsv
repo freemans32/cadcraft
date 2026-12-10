@@ -4628,3 +4628,18 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Charts and legends	Tableaux et légendes
 	The points, controllers and buses of the controls, for Excel.	Les points, régulateurs et bus de la régulation, pour Excel.
 	Adds up the steel and the slabs of the drawing.	Additionne l'acier et les dalles du dessin.
+	Heating and cooling	Chauffage et climatisation
+	Height under the ceiling (m)	Hauteur sous plafond (m)
+	Not given	Non renseignée
+	Typed	Saisie
+	Read on the plan	Lire sur le plan
+	False ceiling drawn	Faux plafond dessiné
+	Height of the walls	Hauteur des murs
+	Supposed: to check	Supposée : à vérifier
+	Height from	Origine de la HSP
+	Heated to (°C)	Chauffé à (°C)
+	Cooled to (°C)	Climatisé à (°C)
+	Heated	Chauffé
+	Cooled	Climatisé
+	Looks for a text HSP…, the false ceiling, the walls; else the usual height of the use, marked to check	Cherche un texte HSP…, le faux plafond, les murs ; sinon la hauteur habituelle de l'usage, marquée à vérifier
+	From a text of the plan	Lue sur un texte du plan

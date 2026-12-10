@@ -356,3 +356,54 @@ fn dwellingcheck_adds_up_the_rooms_of_each_dwelling_against_the_least_the_order_
     assert!(c["kitchenMin"].is_null() && c["ok"] == true, "{c}");
     assert!(c["totalMin"].as_f64().unwrap() < 60.0);
 }
+
+#[test]
+fn a_space_reads_its_ceiling_height_on_the_plan_and_says_where_from() {
+    let mut s = metric();
+    // Nothing on the plan: the usual height of an office, marked supposed.
+    let r = s.execute("spaceadd", &json!({"points": ROOM, "name": "Bureau", "ceilingHeight": "auto"})).unwrap();
+    assert_eq!(r["heightSource"], "supposed");
+    let supposed = r["ceilingHeight"].as_f64().unwrap();
+    // Walls drawn around the room: their height.
+    let far = [[20000.0, 0.0], [26000.0, 0.0], [26000.0, 5000.0], [20000.0, 5000.0]];
+    s.execute("walladd", &json!({"points": [[20000, 0], [26000, 0], [26000, 5000], [20000, 5000], [20000, 0]], "thickness": 200, "height": 3100}))
+        .unwrap();
+    let r = s.execute("spaceadd", &json!({"points": far, "ceilingHeight": "auto"})).unwrap();
+    assert_eq!(r["heightSource"], "walls");
+    assert!((r["ceilingHeight"].as_f64().unwrap() - 3.1).abs() < 1e-9);
+    // A text in the room wins over the walls; the volume follows.
+    s.execute("text", &json!({"at": [22000, 2500], "text": "HSP = 2,65 m", "height": 200})).unwrap();
+    let wall_room = h(&r);
+    let r = s.execute("spaceedit", &json!({"handle": wall_room.hex(), "ceilingHeight": "auto"})).unwrap();
+    assert_eq!(r["heightSource"], "text");
+    assert!((r["ceilingHeight"].as_f64().unwrap() - 2.65).abs() < 1e-9);
+    assert!((r["volume"].as_f64().unwrap() - 30.0 * 2.65).abs() < 1e-6);
+    // Typed by hand: it is the user's, no longer a doubt.
+    let first = s.doc().unwrap().model.iter().find(|e| space_of(e).is_some_and(|p| p.name == "Bureau")).unwrap().handle;
+    let r = s.execute("spaceedit", &json!({"handle": first.hex(), "ceilingHeight": supposed + 0.2})).unwrap();
+    assert_eq!(r["heightSource"], "typed");
+}
+
+#[test]
+fn a_space_keeps_its_heating_and_cooling_settings_and_refuses_odd_ones() {
+    let mut s = metric();
+    let r = s.execute("spaceadd", &json!({"points": ROOM, "winterTemp": 21, "summerTemp": 26, "cooled": false})).unwrap();
+    let p = space_of(s.doc().unwrap().entity(h(&r)).unwrap()).unwrap();
+    assert_eq!((p.options.winter_c, p.options.summer_c, p.options.heated, p.options.cooled), (Some(21.0), Some(26.0), true, false));
+    assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "winterTemp": 80})).is_err());
+    assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "ceilingHeight": 0.2})).is_err());
+    // Null goes back to the project's.
+    s.execute("spaceedit", &json!({"handle": r["handle"], "winterTemp": null})).unwrap();
+    assert_eq!(space_of(s.doc().unwrap().entity(h(&r)).unwrap()).unwrap().options.winter_c, None);
+}
+
+#[test]
+fn ceiling_height_texts_are_read_in_metres_centimetres_or_millimetres() {
+    use cadcraft_doc::ceiling_height_in_text;
+    for (t, m) in [("HSP 2,50", 2.5), ("hsp=2.70 m", 2.7), ("H.S.P. 250", 2.5), ("Hauteur sous plafond : 2600 mm", 2.6)] {
+        assert!(ceiling_height_in_text(t).is_some_and(|v| (v - m).abs() < 1e-9), "{t}");
+    }
+    for t in ["Bureau 2,50", "HSP", "HSP voir coupe 3"] {
+        assert_eq!(ceiling_height_in_text(t), None, "{t}");
+    }
+}
