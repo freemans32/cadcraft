@@ -1679,6 +1679,16 @@ fn block_reducers(
     reduced
 }
 
+/// Around each ducted unit asked for, where its plenums are: its centre, and how far they reach (its half size, the plenum and its collar).
+fn plenum_zones(wanted: &[(&Block, &(String, bool, String))], mm: f64) -> Vec<(Vec2, f64)> {
+    wanted.iter().filter(|(_, (k, _, _))| k == "ducted").map(|(b, _)| (b.centre, b.size.0.max(b.size.1) / 2.0 + 300.0 / mm)).collect()
+}
+
+/// A fitting drawn as the plenum of a ducted unit (a transition against its side): CADCraft draws the unit's own.
+fn on_a_plenum(zones: &[(Vec2, f64)], b: &Block) -> bool {
+    zones.iter().any(|(c, r)| c.dist(b.centre) <= *r)
+}
+
 /// The terminals asked for: where, and whether the air comes out of them.
 fn outlets_of(wanted: &[(&Block, &(String, bool, String))]) -> Vec<(Vec2, bool)> {
     wanted
@@ -1838,6 +1848,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
+        let plenums = plenum_zones(&wanted, mm);
         // Units and terminals first: an accessory needs the duct it sits on.
         for (b, (kind, save, air)) in &wanted {
             if reduced.contains(&b.handle) {
@@ -1853,7 +1864,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                     .iter()
                     .filter(|d| distance(Seg { a: d.0.a, b: d.0.a }, b.centre).min(distance(Seg { a: d.0.b, b: d.0.b }, b.centre)) <= reach)
                     .count();
-                let replaced = ends >= 2;
+                let replaced = ends >= 2 || on_a_plenum(&plenums, b);
                 if air != "auto" {
                     if near.is_empty() {
                         refuse(

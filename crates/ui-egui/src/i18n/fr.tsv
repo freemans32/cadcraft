@@ -4657,3 +4657,4 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Leave this run out of the conversion	Ne pas convertir ce tronçon
 	Choose the air	Choisir l'air
 	Ticks every layer of ducts, pipes, refrigerant links and devices drawn as circles (thermostats…), and every block the window recognises, so that Convert makes everything. What is doubtful is listed: choose its air here, tick Ignore to leave it out, or fix it on the Runs or Blocks tab.	Coche tous les calques de gaines, de tubes, de liaisons frigorifiques et d'appareils dessinés en cercles (thermostats…), et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : choisis son air ici, coche « Ignorer » pour le laisser de côté, ou corrige-le dans Tronçons ou Blocs.
+	Plenum depth (mm)	Profondeur du plénum (mm)

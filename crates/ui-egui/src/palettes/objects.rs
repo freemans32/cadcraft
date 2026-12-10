@@ -3,10 +3,10 @@
 //! command so the object is regenerated, as the command line would.
 
 use cadcraft_doc::{
-    AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource, OpeningKind,
-    OpeningParams, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind, TerminalParams,
-    WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of, pipe_riser_of, rail_of,
-    slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
+    AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
+    OpeningKind, OpeningParams, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
+    TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of,
+    pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
 };
 use cadcraft_hvac::RoomUse;
 use egui::{Sense, pos2, vec2};
@@ -1675,7 +1675,11 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
     prop_row(ui, "Height from", |ui| {
         ui.horizontal(|ui| {
             read_only(ui, from);
-            if ui.button(crate::tl!("Read on the plan")).on_hover_text(crate::tl!("Looks for a text HSP…, the false ceiling, the walls; else the usual height of the use, marked to check")).clicked() {
+            if ui
+                .button(crate::tl!("Read on the plan"))
+                .on_hover_text(crate::tl!("Looks for a text HSP…, the false ceiling, the walls; else the usual height of the use, marked to check"))
+                .clicked()
+            {
                 action = edit("ceilingHeight", json!("auto"));
             }
         });
@@ -1686,8 +1690,20 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
         prop_row(ui, "Volume", |ui| read_only(ui, &v));
     }
     for (label, key, id, value, by_default) in [
-        ("Heated to (°C)", "winterTemp", "space_winter", spaces.iter().map(SpaceParams::winter_c).collect::<Vec<_>>(), spaces.iter().all(|p| p.options.winter_c.is_none())),
-        ("Cooled to (°C)", "summerTemp", "space_summer", spaces.iter().map(SpaceParams::summer_c).collect::<Vec<_>>(), spaces.iter().all(|p| p.options.summer_c.is_none())),
+        (
+            "Heated to (°C)",
+            "winterTemp",
+            "space_winter",
+            spaces.iter().map(SpaceParams::winter_c).collect::<Vec<_>>(),
+            spaces.iter().all(|p| p.options.winter_c.is_none()),
+        ),
+        (
+            "Cooled to (°C)",
+            "summerTemp",
+            "space_summer",
+            spaces.iter().map(SpaceParams::summer_c).collect::<Vec<_>>(),
+            spaces.iter().all(|p| p.options.summer_c.is_none()),
+        ),
     ] {
         let shown = shared(&value.iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
         prop_row(ui, label, |ui| {
@@ -1985,7 +2001,7 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
     // Numbers: empty clears a power or the weight. A VRV outdoor unit's power is in CV.
     let all_vrv = items.iter().all(|e| e.kind == EquipmentKind::VrfOutdoor);
     type Get = fn(&cadcraft_doc::EquipmentParams) -> Option<f64>;
-    let numbers: [(&str, &str, Get, bool); 9] = [
+    let numbers: [(&str, &str, Get, bool); 10] = [
         (if all_vrv { "Power (CV)" } else { "Power (kW)" }, "capacityKw", |e| e.capacity_kw, true),
         ("Heating power (kW)", "heatingKw", |e| e.heating_kw, true),
         ("Length (mm)", "length", |e| Some(e.length_mm), false),
@@ -1994,13 +2010,18 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
         ("Weight (kg)", "weight", |e| e.weight_kg, true),
         ("Fans", "fans", |e| Some(f64::from(e.fans)), false),
         ("Service clearance (mm)", "clearance", |e| Some(e.clearance_mm), false),
+        ("Plenum depth (mm)", "plenum", |e| Some(e.plenum_mm), false),
         ("Refrigerant charge (kg)", "charge", |e| e.charge_kg, true),
     ];
     // The refrigerant and its charge are those of the system an outdoor unit of a refrigerant link is the head of.
     let refrigerant_system = items.iter().all(|e| matches!(e.kind, EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor));
     // The fans are drawn on the units that stand outdoors only: no row for the others.
     let any_outdoor = items.iter().any(|e| e.kind.is_outdoor());
-    for (label, key, get, clearable) in numbers.into_iter().filter(|n| (n.1 != "fans" || any_outdoor) && (n.1 != "charge" || refrigerant_system)) {
+    // A plenum is drawn on the units that take ducts only.
+    let all_ducted = items.iter().all(|e| e.kind.takes_ducts());
+    for (label, key, get, clearable) in
+        numbers.into_iter().filter(|n| (n.1 != "fans" || any_outdoor) && (n.1 != "charge" || refrigerant_system) && (n.1 != "plenum" || all_ducted))
+    {
         let v = shared(&items.iter().map(|e| get(e).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
         prop_row(ui, label, |ui| {
             if let Some(t) = edit_field(ui, ui.scope_id().with(("equip_num", key, &ids)), v).filter(|t| t != VARIES) {

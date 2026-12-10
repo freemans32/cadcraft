@@ -392,3 +392,23 @@ fn an_equipment_is_kept_as_a_model_of_the_drawing_and_the_drawing_gives_it_by_na
     assert_eq!(s.execute("equipmentmodeldelete", &json!({"name": "CASSETTE MAISON"})).unwrap()["deleted"], true);
     assert!(s.execute("equipmentadd", &json!({"at": [0, 0], "model": "Cassette maison"})).is_err());
 }
+
+#[test]
+fn a_ducted_unit_has_its_plenums_and_its_connections_on_their_outer_faces() {
+    let mut s = metric();
+    let r = s.execute("equipmentadd", &json!({"at": [0, 0], "kind": "ducted", "outlets": "200"})).unwrap();
+    let e = equip(&s, &r["handle"]);
+    assert!(e.plenum_mm > 0.0, "a new ducted unit has plenums");
+    let tip = |e: &cadcraft_doc::EquipmentParams| e.air_port_tips().iter().find(|t| !t.1).map(|t| t.0.y.abs()).unwrap();
+    let with = tip(&e);
+    assert!(with > e.width_mm / 2.0 + e.plenum_mm, "the spigot stands out of the plenum");
+    // A duct ended on the face of the plenum gives the unit its connection there.
+    let u2 = s.execute("equipmentadd", &json!({"at": [0, 5000], "kind": "ducted", "plenum": 400})).unwrap();
+    let face = 5000.0 - equip(&s, &u2["handle"]).width_mm / 2.0 - 400.0;
+    s.execute("ductadd", &json!({"points": [[100, face - 2000.0], [100, face - 20.0]], "diameter": 250})).unwrap();
+    assert_eq!(equip(&s, &u2["handle"]).air_sizes(false), vec![cadcraft_doc::RiserSize::Round { diameter_mm: 250.0 }]);
+    // No plenum: the connections are back on the unit.
+    s.execute("equipmentedit", &json!({"handle": r["handle"], "plenum": 0})).unwrap();
+    assert!(tip(&equip(&s, &r["handle"])) < with);
+    assert!(s.execute("equipmentedit", &json!({"handle": r["handle"], "plenum": -5})).is_err());
+}

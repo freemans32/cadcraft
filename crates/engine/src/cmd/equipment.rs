@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{at, kind? (chiller|vrfOutdoor|splitOutdoor|cassette|ducted|wallUnit|ceilingUnit|floorUnit), model? (a library model's name) | capacity? (kW: the \\
                  smallest model that gives it), name?, reference?, capacityKw?, heatingKw?, length? width? height? (mm), weight? (kg), fans?, clearance? (mm), \\
-                 connections?, inlets? / outlets? (a ducted unit: the sizes of its duct connections), rotation? (degrees), labelHeight? (mm)} → {handle, name, model} | {list: true, kind?} → {models} | \
+                 connections?, plenum? (mm: a ducted unit's plenum depth on each connection side, 0 for none; 200 by default), inlets? / outlets? (a ducted unit: the sizes of its duct connections), rotation? (degrees), labelHeight? (mm)} → {handle, name, model} | {list: true, kind?} → {models} | \
                  {space (a space's handle) + count? | rows? + cols?, + the same as above, for an indoor unit}: the units are spread evenly in the space (a grid of the \
                  outline's extents, the cells outside it left empty) → {handles, model}",
             )
@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{show? (true: write the size beside every equipment, the default; false: hide them)} → {changed}"),
         CommandSpec::new("equipmentedit", "Edit Equipment", run_edit).params(
             "{handle | handles, model? (take that library model's values), kind?, name?, reference?, capacityKw? or null, heatingKw? or null, electricKw? (the electrical power it draws, or null), circuit? (the circuit that feeds it), address? (its address, written beside it), length? width? height? (mm), \\
-             weight? or null, altitude? (m: the underside, or null), refrigerant? (\"R410A\") and charge? (kg of the system, or null: checked by REFRIGERANTCHARGE), showSize? (false: the size is not written beside it), fans?, clearance? (mm), connections? (text written beside it), inlets? / outlets? (a ducted unit: the sizes of the duct connections the air comes in by, along its back long side, and goes out by, along its front long side: a list or text, \"315, 400x250\"; spread along the side), inletCount? / outletCount? (how many connections, 0 to 16: each takes the size of the last one, Ø200 when there is none; a duct that ends on a side gives the unit its connection, as wide as the duct, by itself)} → {changed}",
+             weight? or null, altitude? (m: the underside, or null), refrigerant? (\"R410A\") and charge? (kg of the system, or null: checked by REFRIGERANTCHARGE), showSize? (false: the size is not written beside it), fans?, clearance? (mm), plenum? (mm: a ducted unit's plenum depth on each connection side, its connections on its outer face; 0 for none), connections? (text written beside it), inlets? / outlets? (a ducted unit: the sizes of the duct connections the air comes in by, along its back long side, and goes out by, along its front long side: a list or text, \"315, 400x250\"; spread along the side), inletCount? / outletCount? (how many connections, 0 to 16: each takes the size of the last one, Ø200 when there is none; a duct that ends on a side gives the unit its connection, as wide as the duct, by itself)} → {changed}",
         ),
     ]
 }
@@ -150,6 +150,9 @@ fn params_from(s: &Session, p: &Value, cmd: &str, last: &EquipmentLastUsed) -> R
     }
     if let Some(v) = number(cmd, p, "fans")? {
         e.fans = u32::try_from(v as i64).map_err(|_| bad(cmd, "`fans` must be a whole number"))?;
+    }
+    if let Some(v) = number(cmd, p, "plenum")? {
+        e.plenum_mm = v;
     }
     if let Some(v) = number(cmd, p, "clearance")? {
         e.clearance_mm = v;
@@ -396,6 +399,9 @@ pub(super) fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(v) = clearance {
             e.clearance_mm = v;
+        }
+        if let Some(v) = number(CMD, p, "plenum")? {
+            e.plenum_mm = v;
         }
         apply_air_ports(CMD, p, &mut e)?;
         if let Some(v) = super::altitude_param(CMD, p)? {

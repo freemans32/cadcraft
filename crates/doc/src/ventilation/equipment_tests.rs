@@ -131,6 +131,7 @@ fn an_equipment_keeps_its_data_and_each_value_can_be_changed() {
     assert!(bad(&|q| q.capacity_kw = Some(-1.0)));
     assert!(bad(&|q| q.fans = 99));
     assert!(bad(&|q| q.clearance_mm = f64::NAN));
+    assert!(bad(&|q| q.plenum_mm = -1.0));
     assert!(bad(&|q| q.name = String::new()));
 }
 
@@ -145,12 +146,12 @@ fn a_ducted_unit_has_the_connections_it_was_given_on_the_right_sides_at_the_righ
     let (mut p, collars) = (ducted(&mut Drawing::new_metric()).1, |p: &EquipmentParams| {
         p.generate().unwrap().iter().filter(|x| matches!(&x.kind, EntityKind::LwPolyline(l) if l.closed && l.vertices.len() == 4)).count()
     });
-    // None given: the casing and one flange on each long side.
-    assert_eq!((p.air_ports.len(), collars(&p)), (0, 3));
+    // None given: the casing, its two plenums and one flange on each connection side.
+    assert_eq!((p.air_ports.len(), collars(&p)), (0, 1 + 2 + 2));
     // Two returns (Ø250 and 400x250) on the back side, three Ø160 supplies on the front side.
     let round = |d: f64| RiserSize::Round { diameter_mm: d };
     p.set_air_ports(&[round(250.0), RiserSize::Rectangular { width_mm: 400.0, height_mm: 250.0 }], &[round(160.0); 3]);
-    assert_eq!((p.air_sizes(true).len(), p.air_sizes(false).len(), collars(&p)), (2, 3, 1 + 5));
+    assert_eq!((p.air_sizes(true).len(), p.air_sizes(false).len(), collars(&p)), (2, 3, 1 + 2 + 5));
     // They are spread along the length of each side, the returns with their tips at the back (+y) and the supplies at the front (-y).
     let tips = p.air_port_tips();
     assert!(tips.iter().filter(|t| t.1).all(|t| t.0.y > 0.0) && tips.iter().filter(|t| !t.1).all(|t| t.0.y < 0.0));
@@ -163,7 +164,8 @@ fn a_ducted_unit_has_the_connections_it_was_given_on_the_right_sides_at_the_righ
 
 /// The widths of the closed 4-point polylines drawn out of the front side (the supply connections) of `p`, mm, left to right.
 fn front_collar_widths(p: &EquipmentParams) -> Vec<f64> {
-    let hw = p.width_mm / 2.0;
+    // Beyond the plenum: the collars only.
+    let hw = p.width_mm / 2.0 + p.plenum_mm;
     let mut w: Vec<(f64, f64)> = p
         .generate()
         .unwrap()
@@ -182,17 +184,18 @@ fn front_collar_widths(p: &EquipmentParams) -> Vec<f64> {
 }
 
 #[test]
-fn a_ducted_unit_takes_eight_d200_supplies_and_four_d250_returns_along_its_long_sides_without_the_drawings_touching() {
+fn a_ducted_unit_takes_eight_d200_supplies_and_four_d250_returns_along_its_connection_sides_without_the_drawings_touching() {
     let models = standard_equipment_models();
-    let m = models.iter().find(|m| m.kind == EquipmentKind::Ducted && m.length_mm == 1550.0).expect("the 16 kW unit of 1550 mm");
-    let mut p = EquipmentParams::from_model(m, "UI1", HvacUnits { mm_per_unit: 1.0 });
+    let m = equipment_model_named(&models, "Ducted 16 kW").expect("the 16 kW unit, its connections on its 800 mm sides");
+    let mut p = EquipmentParams::from_model(&m, "UI1", HvacUnits { mm_per_unit: 1.0 });
     let round = |d: f64| RiserSize::Round { diameter_mm: d };
     p.set_air_ports(&[round(250.0); 4], &[round(200.0); 8]);
     assert!(p.validate().is_ok());
     let widths = front_collar_widths(&p);
     assert_eq!(widths.len(), 8);
-    // 1550 / 8 = 194 mm a connection: drawn a little narrower than 200, not over its neighbour.
-    assert!(widths.iter().all(|w| *w > 180.0 && *w <= 200.0 + 1e-6), "{widths:?}");
+    // Eight on a side: each drawn narrower than 200, within its share of the side, not over its neighbour.
+    let share = m.length_mm / 8.0;
+    assert!(widths.iter().all(|w| *w > 0.9 * share && *w <= share + 1e-6 && *w < 200.0), "{widths:?}");
     // Four Ø250 returns have room at their full width.
     let back = p.air_ports.iter().filter(|a| a.inlet).count();
     assert_eq!(back, 4);

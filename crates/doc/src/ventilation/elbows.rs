@@ -712,11 +712,12 @@ impl crate::Drawing {
                 continue;
             }
             let (hl, hw) = (units.to_units(q.length_mm) / 2.0, units.to_units(q.width_mm) / 2.0);
-            let depth = 0.12 * hl.min(hw) * 2.0;
+            // A duct ends on the unit, its plenum or its collar.
+            let depth = q.plenum() + q.collar_depth();
             let mut changed = false;
             for (end, params) in &ends {
                 let Some(at) = super::slab::world_to_block(i, *end) else { continue };
-                // A duct that ends on one of the two long sides (the return at the back, the supply at the front).
+                // A duct that ends on one of the two connection sides (the return at the back, the supply at the front).
                 if !(at.y.abs() >= hw - tol && at.y.abs() <= hw + depth + tol && at.x.abs() <= hl + tol) || q.air_ports.len() >= super::MAX_AIR_PORTS
                 {
                     continue;

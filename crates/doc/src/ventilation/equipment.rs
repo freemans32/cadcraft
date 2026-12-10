@@ -193,6 +193,10 @@ pub struct AirPort {
     pub along_mm: f64,
 }
 
+/// The depth of the plenums a new ducted unit has on its two connection sides, mm, and the most.
+pub const DEFAULT_PLENUM_MM: f64 = 200.0;
+pub const MAX_PLENUM_MM: f64 = 1500.0;
+
 /// Most duct connections a unit has.
 pub const MAX_AIR_PORTS: usize = 16;
 
@@ -227,6 +231,10 @@ pub struct EquipmentParams {
     /// The duct connections of a ducted unit, each with its size and its side (empty: one of each, as the kind draws them).
     #[serde(default)]
     pub air_ports: Vec<AirPort>,
+    /// A ducted unit: the depth of the plenum drawn on each of its two connection sides, mm (0: none, the connections on the unit). Its connections
+    /// (the spigots and their sizes) are on the plenum's outer face.
+    #[serde(default)]
+    pub plenum_mm: f64,
     /// The electrical power the equipment draws, kW, and the circuit that feeds it (see [`super::elec`]).
     #[serde(default)]
     pub electric_kw: Option<f64>,
@@ -277,6 +285,7 @@ impl EquipmentParams {
             clearance_mm: m.kind.default_clearance_mm(),
             connections: m.connections.clone(),
             air_ports: Vec::new(),
+            plenum_mm: if m.kind == EquipmentKind::Ducted { DEFAULT_PLENUM_MM } else { 0.0 },
             bottom_mm: m.kind.default_bottom_mm(),
             electric_kw: None,
             circuit: String::new(),
@@ -319,6 +328,9 @@ impl EquipmentParams {
         if self.fans > MAX_EQUIPMENT_FANS {
             return Err(invalid(format!("An equipment has at most {MAX_EQUIPMENT_FANS} fans.")));
         }
+        if !(self.plenum_mm.is_finite() && (0.0..=MAX_PLENUM_MM).contains(&self.plenum_mm)) {
+            return Err(invalid(format!("A plenum is 0 to {MAX_PLENUM_MM} mm deep.")));
+        }
         if !(self.clearance_mm.is_finite() && (0.0..=10_000.0).contains(&self.clearance_mm)) {
             return Err(invalid("The service clearance is 0 to 10 000 mm."));
         }
@@ -359,8 +371,13 @@ impl EquipmentParams {
         self.air_ports = [side(inlets, true), side(outlets, false)].concat();
     }
 
+    /// The depth of its plenums, drawing units (0 for a unit that takes no ducts).
+    pub fn plenum(&self) -> f64 {
+        if self.kind.takes_ducts() { self.units.to_units(self.plenum_mm) } else { 0.0 }
+    }
+
     /// How far a connection stands out of the side of the unit, drawing units.
-    fn collar_depth(&self) -> f64 {
+    pub(crate) fn collar_depth(&self) -> f64 {
         let (hl, hw) = (self.units.to_units(self.length_mm) / 2.0, self.units.to_units(self.width_mm) / 2.0);
         0.12 * hl.min(hw) * 2.0
     }
@@ -368,7 +385,7 @@ impl EquipmentParams {
     /// Where each duct connection ends, in the block's coordinates, whether the air comes in by it, and its size: the end of the collar a duct starts on.
     /// A unit with none given has one of each, as the kind draws them (unsized).
     pub fn air_port_tips(&self) -> Vec<(Vec2, bool, Option<super::RiserSize>)> {
-        let (hw, depth) = (self.units.to_units(self.width_mm) / 2.0, self.collar_depth());
+        let (hw, depth) = (self.units.to_units(self.width_mm) / 2.0 + self.plenum(), self.collar_depth());
         self.air_ports
             .iter()
             .map(|p| (Vec2::new(self.units.to_units(p.along_mm), if p.inlet { hw + depth } else { -hw - depth }), p.inlet, Some(p.size)))
@@ -458,32 +475,29 @@ impl EquipmentParams {
                     pieces.push(line(c + Vec2::new(-r, r), c + Vec2::new(r, -r)));
                 }
             }
-            EquipmentKind::Cassette => {
-                // The panel, an outlet slot along each side and the crossed diagonals of the grille.
-                let (pl, pw) = (0.82 * hl, 0.82 * hw);
-                pieces.push(polyline(EQUIPMENT_PIECE, rect_points(pl, pw), true));
-                for (a, b) in [
-                    (Vec2::new(-0.6 * pl, pw), Vec2::new(0.6 * pl, pw)),
-                    (Vec2::new(-0.6 * pl, -pw), Vec2::new(0.6 * pl, -pw)),
-                    (Vec2::new(pl, -0.6 * pw), Vec2::new(pl, 0.6 * pw)),
-                    (Vec2::new(-pl, -0.6 * pw), Vec2::new(-pl, 0.6 * pw)),
-                ] {
-                    pieces.push(line(a, b));
-                }
-                pieces.push(line(Vec2::new(-0.5 * pl, -0.5 * pw), Vec2::new(0.5 * pl, 0.5 * pw)));
-                pieces.push(line(Vec2::new(-0.5 * pl, 0.5 * pw), Vec2::new(0.5 * pl, -0.5 * pw)));
-            }
+            EquipmentKind::Cassette => pieces.extend(cassette_details(hl, hw, &u)),
             EquipmentKind::Ducted | EquipmentKind::Dehumidifier => {
-                // The air goes across the unit, by its short dimension: it comes in by the back (+y) and goes out by the front (-y), as the arrow shows. The
+                // The air goes across the unit, along its width: it comes in by the back (+y) and goes out by the front (-y), as the arrow shows. The
                 // connections are on those two long sides, the ones given each as wide as its duct (less where its neighbours would touch); else a supply
                 // flange along the front and a wider return flange along the back.
                 let depth = self.collar_depth();
+                // The plenums, as long as the unit, on its two connection sides: the connections are on their outer faces.
+                let plenum = self.plenum();
+                if plenum > 0.0 {
+                    for y in [hw + plenum / 2.0, -hw - plenum / 2.0] {
+                        pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, y, hl, plenum / 2.0), true));
+                    }
+                }
+                if self.kind == EquipmentKind::Ducted {
+                    pieces.extend(ducted_details(hl, hw, &u));
+                }
+                let face = hw + plenum;
                 if self.air_ports.is_empty() {
-                    pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, -hw - depth / 2.0, 0.4 * hl, depth / 2.0), true));
-                    pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, hw + depth / 2.0, 0.55 * hl, depth / 2.0), true));
+                    pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, -face - depth / 2.0, 0.4 * hl, depth / 2.0), true));
+                    pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, face + depth / 2.0, 0.55 * hl, depth / 2.0), true));
                 }
                 for (p, half) in self.air_ports.iter().zip(self.drawn_half_widths()) {
-                    let cy = if p.inlet { hw + depth / 2.0 } else { -hw - depth / 2.0 };
+                    let cy = if p.inlet { face + depth / 2.0 } else { -face - depth / 2.0 };
                     pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(u(p.along_mm), cy, half, depth / 2.0), true));
                 }
                 let wing = 0.2 * hw.min(hl);
@@ -586,7 +600,7 @@ impl EquipmentParams {
         let arrow = match self.kind {
             EquipmentKind::WallUnit | EquipmentKind::CeilingUnit | EquipmentKind::FloorUnit => 1.1 * hw.max(h),
             // The supply connections are on the front side: the text goes below them.
-            EquipmentKind::Ducted | EquipmentKind::Dehumidifier => self.collar_depth(),
+            EquipmentKind::Ducted | EquipmentKind::Dehumidifier => self.plenum() + self.collar_depth(),
             // The door of a rack swings out in front of it.
             EquipmentKind::WallRack | EquipmentKind::FloorRack => 2.0 * hl,
             _ => 0.0,
@@ -623,6 +637,75 @@ impl EquipmentParams {
 
 fn rect_points(hl: f64, hw: f64) -> Vec<Vec2> {
     rect_points_at(0.0, 0.0, hl, hw)
+}
+
+/// The four sides of a rectangle, as lines (not a closed outline: a closed one reads as a connection or a casing).
+fn outline_lines(cx: f64, cy: f64, hx: f64, hy: f64) -> Vec<HvacPiece> {
+    let p = rect_points_at(cx, cy, hx, hy);
+    (0..4).map(|k| HvacPiece { layer: EQUIPMENT_PIECE, kind: EntityKind::Line(Line { a: v3(p[k]), b: v3(p[(k + 1) % 4]) }) }).collect()
+}
+
+/// What shows a cassette is one, drawn in lines on its panel (the casing's square): an outlet slot along each side, the suction grille in the middle with its
+/// grid, and the box of its refrigerant and drain connections against one side.
+fn cassette_details(hl: f64, hw: f64, u: &dyn Fn(f64) -> f64) -> Vec<HvacPiece> {
+    let line = |a: Vec2, b: Vec2| HvacPiece { layer: EQUIPMENT_PIECE, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) };
+    let mut v = Vec::new();
+    // The four outlet slots, a little in from the edge of the panel.
+    let (slot_in, slot_half) = (0.8 * hw.min(hl), 0.04 * hw.min(hl));
+    v.extend(outline_lines(0.0, slot_in, 0.6 * hl, slot_half));
+    v.extend(outline_lines(0.0, -slot_in, 0.6 * hl, slot_half));
+    v.extend(outline_lines(slot_in * hl / hw.min(hl), 0.0, slot_half, 0.6 * hw));
+    v.extend(outline_lines(-slot_in * hl / hw.min(hl), 0.0, slot_half, 0.6 * hw));
+    // The suction grille and its grid.
+    let (gx, gy) = (0.5 * hl, 0.5 * hw);
+    v.extend(outline_lines(0.0, 0.0, gx, gy));
+    let n = 6;
+    for i in 1..n {
+        let t = -1.0 + 2.0 * f64::from(i) / f64::from(n);
+        v.push(line(Vec2::new(t * gx, -gy), Vec2::new(t * gx, gy)));
+        v.push(line(Vec2::new(-gx, t * gy), Vec2::new(gx, t * gy)));
+    }
+    // The connection box, against one side by a corner.
+    let (box_out, box_half) = (u(60.0).min(0.15 * hl), u(80.0).min(0.2 * hw));
+    v.extend(outline_lines(hl + box_out / 2.0, -0.6 * hw, box_out / 2.0, box_half));
+    v
+}
+
+/// What shows a ducted unit is one, drawn in lines on its two closed sides and on its top: a suspension rail along each closed side, a bracket at each
+/// end of it with the slot its threaded rod goes in, the electrical box on one side, and the two inspection hatches. Sized in millimetres, kept within the
+/// casing's proportions so that a small unit stays readable.
+fn ducted_details(hl: f64, hw: f64, u: &dyn Fn(f64) -> f64) -> Vec<HvacPiece> {
+    let line = |a: Vec2, b: Vec2| HvacPiece { layer: EQUIPMENT_PIECE, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) };
+    let mut v = Vec::new();
+    let rail = u(25.0).min(0.06 * hl);
+    let (tab_out, tab_half) = (u(45.0).min(0.12 * hl), u(30.0).min(0.1 * hw));
+    let run = 0.92 * hw;
+    for sx in [-1.0, 1.0] {
+        v.extend(outline_lines(sx * (hl + rail / 2.0), 0.0, rail / 2.0, run));
+        for sy in [-1.0, 1.0] {
+            let cy = sy * (run - tab_half);
+            v.extend(outline_lines(sx * (hl + rail + tab_out / 2.0), cy, tab_out / 2.0, tab_half));
+        }
+    }
+    // The electrical box, against the rail of one closed side, between its brackets.
+    let (box_out, box_half) = (u(80.0).min(0.15 * hl), u(120.0).min(0.3 * hw));
+    v.extend(outline_lines(hl + rail + box_out / 2.0, 0.0, box_out / 2.0, box_half));
+    // The two inspection hatches on top, one by each connection side.
+    for sy in [-1.0, 1.0] {
+        v.extend(outline_lines(0.0, sy * 0.7 * hw, 0.8 * hl, 0.08 * hw));
+    }
+    // The slots of the brackets: open towards the outside, where the rod comes in.
+    let slot = (0.25 * tab_half).max(u(4.0).min(tab_half));
+    for sx in [-1.0, 1.0] {
+        for sy in [-1.0, 1.0] {
+            let cy = sy * (run - tab_half);
+            let (x0, x1) = (sx * (hl + rail + tab_out), sx * (hl + rail + 0.35 * tab_out));
+            v.push(line(Vec2::new(x0, cy - slot), Vec2::new(x1, cy - slot)));
+            v.push(line(Vec2::new(x1, cy - slot), Vec2::new(x1, cy + slot)));
+            v.push(line(Vec2::new(x1, cy + slot), Vec2::new(x0, cy + slot)));
+        }
+    }
+    v
 }
 
 fn rect_points_at(cx: f64, cy: f64, hl: f64, hw: f64) -> Vec<Vec2> {
@@ -800,9 +883,9 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     for kw in [5.0, 6.0] {
         v.push(model(format!("Slim ducted {kw} kW"), Ducted, kw, None, (1150.0, 620.0, 200.0), 0));
     }
-    // The slim-body ducted series: its width grows with the power (550, 700, 1000, 1400, then 1550 mm for the largest), 800 deep, 245 high. The powers are
-    // the cooling one, then the heating one.
-    for (kw, heat, length) in [
+    // The 800 mm series: its duct connections are on its two 800 mm sides, the air going through it across the other side, which grows with the power
+    // (550, 700, 1000, 1400, then 1550 mm for the largest); 245 high. The powers are the cooling one, then the heating one.
+    for (kw, heat, through) in [
         (1.7, 1.9, 550.0),
         (2.2, 2.5, 550.0),
         (2.8, 3.2, 550.0),
@@ -815,7 +898,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
         (14.0, 16.0, 1400.0),
         (16.0, 18.0, 1550.0),
     ] {
-        v.push(model(format!("Ducted {kw} kW"), Ducted, kw, Some(heat), (length, 800.0, 245.0), 0));
+        v.push(model(format!("Ducted {kw} kW"), Ducted, kw, Some(heat), (800.0, through, 245.0), 0));
     }
     v.push(model("High-pressure ducted 12.5 kW".into(), Ducted, 12.5, None, (1400.0, 700.0, 300.0), 0));
     for kw in [20.0, 25.0] {
