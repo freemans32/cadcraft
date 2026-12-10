@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use cadcraft_doc::{EntityKind, Handle, HvacUnits};
+use cadcraft_doc::{EntityKind, HAlign, Handle, HvacUnits};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -106,7 +106,8 @@ struct Block {
 struct Plan {
     layers: HashMap<String, Drawn>,
     blocks: Vec<Block>,
-    labels: Vec<(Vec2, String)>,
+    /// Each text with the line it spans (along its direction, its likely length).
+    labels: Vec<(Seg, String)>,
 }
 
 /// The straight lines of a block's definition where its reference puts them.
@@ -205,17 +206,40 @@ fn label_air(text: &str) -> &'static str {
             _ => "auto",
         };
     }
-    if t.starts_with("rejet") { "exhaust" } else { "auto" }
+    if t.starts_with("rejet") {
+        return "exhaust";
+    }
+    // Mechanical ventilation (« VMC 3-ø125 », by a riser): extract.
+    let word = |w: &str| t.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
+    if word("vmc") { "extract" } else { "auto" }
+}
+
+/// How label `label` relates to run `axis`, `reach` drawing units at most from it: 0 written along it (a label beside or in a duct runs
+/// with it), 1 by one of its ends (a riser's or a terminal's, written any way); `None` otherwise: a label across a run, by its middle,
+/// belongs to the duct it crosses.
+fn label_for(axis: Seg, label: Seg, reach: f64) -> Option<u8> {
+    if label_distance(axis, label) > reach {
+        return None;
+    }
+    let along = label.a.dist(label.b) > 0.0 && axis.a.dist(axis.b) > 0.0 && cross(dir(axis), dir(label)).abs() < 0.26;
+    if along { Some(0) } else { [axis.a, axis.b].iter().any(|e| distance(label, *e) <= reach).then_some(1) }
 }
 
 /// The air a run seems to carry, from what is drawn: its layer's name, else the label right by it
-/// (70 cm), else the nearest block within 1.5 m that says one (a grille, a unit). `auto` when nothing says.
-fn air_guess(m: &Make, blocks: &[Block], labels: &[(Vec2, String)], mm: f64) -> &'static str {
+/// (70 cm, written along it or by one of its ends), else the nearest block within 1.5 m that says one (a grille, a unit). `auto` when nothing says.
+fn air_guess(m: &Make, blocks: &[Block], labels: &[(Seg, String)], mm: f64) -> &'static str {
     let by_layer = guess_air(&m.layer);
     if by_layer != "auto" {
         return by_layer;
     }
-    if let Some(a) = near_within(labels, m.axis, mm, 700.0, |t| Some(label_air(t)).filter(|a| *a != "auto")) {
+    let reach = 700.0 / mm;
+    let by_label = labels
+        .iter()
+        .filter_map(|(at, t)| Some((label_for(m.axis, *at, reach)?, label_distance(m.axis, *at), Some(label_air(t)).filter(|a| *a != "auto")?)))
+        // A label written along the run first, the nearest.
+        .min_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)))
+        .map(|x| (x.1, x.2));
+    if let Some((_, a)) = by_label {
         return a;
     }
     let reach = 1500.0 / mm;
@@ -225,6 +249,46 @@ fn air_guess(m: &Make, blocks: &[Block], labels: &[(Vec2, String)], mm: f64) -> 
         .filter(|(d, a)| *d <= reach && *a != "auto")
         .min_by(|x, y| x.0.total_cmp(&y.0))
         .map_or("auto", |x| x.1)
+}
+
+/// The air of each run: what [`air_guess`] reads, else, for a duct that says nothing, the air of the ducts it is joined to (an end on
+/// another's axis or end), passed on from duct to duct; a duct joined to ducts of different airs stays unknown.
+fn air_guesses(makes: &[Make], blocks: &[Block], labels: &[(Seg, String)], mm: f64) -> Vec<&'static str> {
+    let mut air: Vec<&'static str> = makes.iter().map(|m| air_guess(m, blocks, labels, mm)).collect();
+    let duct = |m: &Make| matches!(m.kind.as_str(), "round" | "rect");
+    let joined = |x: &Make, y: &Make| {
+        let reach = ((x.d.max(y.d)) / 2.0 + 100.0) / mm;
+        [x.axis.a, x.axis.b].iter().any(|p| distance(y.axis, *p) <= reach) || [y.axis.a, y.axis.b].iter().any(|p| distance(x.axis, *p) <= reach)
+    };
+    // ponytail: quadratic in the runs of one plan (a few hundred); a grid of cells if plans get far bigger.
+    for _ in 0..makes.len().min(200) {
+        let mut changed = false;
+        for (i, m) in makes.iter().enumerate() {
+            if air.get(i) != Some(&"auto") || !duct(m) {
+                continue;
+            }
+            let mut found: Option<&'static str> = None;
+            let mut mixed = false;
+            for (j, o) in makes.iter().enumerate() {
+                let Some(&a) = air.get(j) else { continue };
+                if i == j || a == "auto" || !duct(o) || !joined(m, o) {
+                    continue;
+                }
+                match found {
+                    Some(f) if f != a => mixed = true,
+                    _ => found = Some(a),
+                }
+            }
+            if let (Some(a), false, Some(slot)) = (found, mixed, air.get_mut(i)) {
+                *slot = a;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    air
 }
 
 /// What a block's name says it is.
@@ -278,8 +342,20 @@ fn read(s: &Session) -> Result<Plan> {
             continue;
         }
         match &e.kind {
-            EntityKind::Text(t) => plan.labels.push((t.insert.xy(), t.value.clone())),
-            EntityKind::MText(t) => plan.labels.push((t.insert.xy(), t.contents.clone())),
+            EntityKind::Text(t) => {
+                let start = match t.halign {
+                    HAlign::Center | HAlign::Middle => 0.5,
+                    HAlign::Right => 1.0,
+                    _ => 0.0,
+                };
+                let at = if start > 0.0 { t.align_pt.unwrap_or(t.insert).xy() } else { t.insert.xy() };
+                plan.labels.push((text_span(at, t.rotation, t.height, &t.value, 0.0, start), t.value.clone()));
+            }
+            EntityKind::MText(t) => {
+                // 1..=9: TL TC TR ML MC MR BL BC BR.
+                let start = f64::from((t.attach.clamp(1, 9) - 1) % 3) * 0.5;
+                plan.labels.push((text_span(t.insert.xy(), t.rotation, t.height, &t.contents, t.width, start), t.contents.clone()));
+            }
             _ => {}
         }
         let drawn = plan.layers.entry(e.common.layer.to_lowercase()).or_default();
@@ -378,16 +454,16 @@ fn tubes_in(text: &str) -> Vec<String> {
 }
 
 /// The nearest label within 1.5 m of `run` from which `read` gets something.
-fn near<T>(labels: &[(Vec2, String)], axis: Seg, mm: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+fn near<T>(labels: &[(Seg, String)], axis: Seg, mm: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
     near_within(labels, axis, mm, 1500.0, read)
 }
 
 /// The nearest label within `reach` millimetres from which `read` gets something.
-fn near_within<T>(labels: &[(Vec2, String)], axis: Seg, mm: f64, reach: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+fn near_within<T>(labels: &[(Seg, String)], axis: Seg, mm: f64, reach: f64, read: impl Fn(&str) -> Option<T>) -> Option<T> {
     labels
         .iter()
         .filter_map(|(p, text)| {
-            let d = distance(axis, *p);
+            let d = label_distance(axis, *p);
             if d > reach / mm {
                 return None;
             }
@@ -395,6 +471,33 @@ fn near_within<T>(labels: &[(Vec2, String)], axis: Seg, mm: f64, reach: f64, rea
         })
         .min_by(|x, y| x.0.total_cmp(&y.0))
         .map(|x| x.1)
+}
+
+/// The line a text spans along its direction (`rotation`, radians) from `at`, `start` being where `at` falls on it (0 its start, 0.5
+/// its middle, 1 its end): `width` long when it is given (a multiline text's), else about as long as its characters.
+fn text_span(at: Vec2, rotation: f64, height: f64, text: &str, width: f64, start: f64) -> Seg {
+    let chars = text.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
+    let len = if width > 0.0 { width.min(chars * height) } else { chars * height * 0.8 };
+    let d = Vec2::new(rotation.cos(), rotation.sin());
+    let a = at - d * (len * start);
+    if !(a.is_finite() && len.is_finite()) {
+        return Seg { a: at, b: at };
+    }
+    Seg { a, b: a + d * len }
+}
+
+/// How far a label's line comes from `axis`: 0 where they cross.
+fn label_distance(axis: Seg, label: Seg) -> f64 {
+    let (r, q) = (axis.b - axis.a, label.b - label.a);
+    let den = cross(r, q);
+    if den.abs() > f64::MIN_POSITIVE {
+        let t = cross(label.a - axis.a, q) / den;
+        let u = cross(label.a - axis.a, r) / den;
+        if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+            return 0.0;
+        }
+    }
+    distance(axis, label.a).min(distance(axis, label.b)).min(distance(label, axis.a)).min(distance(label, axis.b))
 }
 
 fn distance(axis: Seg, p: Vec2) -> f64 {
@@ -729,20 +832,21 @@ struct Make {
 }
 
 /// The labels that disagree with the diameter of the round run nearest to them (within 1.5 m).
-fn disagreements(runs: &[Run], labels: &[(Vec2, String)], mm: f64) -> Vec<Value> {
+fn disagreements(runs: &[Run], labels: &[(Seg, String)], mm: f64) -> Vec<Value> {
     labels
         .iter()
         .filter_map(|(p, text)| {
             let d = diameter_in(text).filter(|_| sides_in(text).is_none())?;
-            let run = runs.iter().min_by(|x, y| distance(x.axis, *p).total_cmp(&distance(y.axis, *p)))?;
-            (distance(run.axis, *p) <= 1500.0 / mm && run.d != d)
-                .then(|| json!({ "what": "diameter", "at": [p.x, p.y], "text": format!("Ø{d}"), "measured": format!("Ø{}", run.d) }))
+            let run = runs.iter().min_by(|x, y| label_distance(x.axis, *p).total_cmp(&label_distance(y.axis, *p)))?;
+            let at = (p.a + p.b) * 0.5;
+            (label_distance(run.axis, *p) <= 1500.0 / mm && run.d != d)
+                .then(|| json!({ "what": "diameter", "at": [at.x, at.y], "text": format!("Ø{d}"), "measured": format!("Ø{}", run.d) }))
         })
         .collect()
 }
 
 /// Round or rectangular, for a layer that holds both: what a label beside the run says, else what its width is.
-fn duct_shape(run: &Run, labels: &[(Vec2, String)], mm: f64) -> &'static str {
+fn duct_shape(run: &Run, labels: &[(Seg, String)], mm: f64) -> &'static str {
     let close = |a: f64, b: f64| (a - b).abs() <= b * 0.03 + 2.0;
     if near(labels, run.axis, mm, |t| sides_in(t).filter(|(a, b)| close(*a, run.d) || close(*b, run.d))).is_some() {
         return "rect";
@@ -754,7 +858,7 @@ fn duct_shape(run: &Run, labels: &[(Vec2, String)], mm: f64) -> &'static str {
 }
 
 /// The run of `layer` with the size its width and labels give.
-fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &mut Vec<Value>) -> Make {
+fn make(layer: &Layer, run: Run, labels: &[(Seg, String)], mm: f64, warnings: &mut Vec<Value>) -> Make {
     let points = json!([[run.axis.a.x, run.axis.a.y], [run.axis.b.x, run.axis.b.y]]);
     let length = run.axis.a.dist(run.axis.b) * mm / 1000.0;
     let at = [run.axis.a.x, run.axis.a.y];
@@ -802,7 +906,7 @@ fn make(layer: &Layer, run: Run, labels: &[(Vec2, String)], mm: f64, warnings: &
 
 /// A run with no label that joins a rectangular duct of its own width is the same duct (an elbow or a
 /// piece cut by a branch), even when that width is also a standard diameter.
-fn settle_shapes(makes: &mut [Make], layers: &[Layer], labels: &[(Vec2, String)], mm: f64) {
+fn settle_shapes(makes: &mut [Make], layers: &[Layer], labels: &[(Seg, String)], mm: f64) {
     let close = |a: f64, b: f64| (a - b).abs() <= b * 0.03 + 2.0;
     let joins = |a: &Seg, b: &Seg| [a.a, a.b].iter().any(|p| [b.a, b.b].iter().any(|q| p.dist(*q) <= 300.0 / mm));
     loop {
@@ -1032,7 +1136,7 @@ fn model_name(block: &str) -> String {
 /// What placing the blocks shares: the unit, the labels, the models already kept and the terminals made.
 struct Placing<'a> {
     mm: f64,
-    labels: &'a [(Vec2, String)],
+    labels: &'a [(Seg, String)],
     saved: HashSet<String>,
     terminals: Vec<Value>,
     /// The axes of the ducts just made, where an accessory is put.
@@ -1106,7 +1210,7 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
 fn block_reducers(
     wanted: &[(&Block, &(String, bool, String))],
     makes: &mut Vec<Make>,
-    labels: &[(Vec2, String)],
+    labels: &[(Seg, String)],
     mm: f64,
     warnings: &mut Vec<Value>,
 ) -> HashSet<Handle> {
@@ -1321,9 +1425,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let found: serde_json::Map<String, Value> =
         s.doc()?.layers.iter().filter_map(|l| Some((l.name.clone(), json!(found.get(&l.name.to_lowercase())?)))).collect();
     // The air most of a layer's runs seem to carry.
+    let guesses = air_guesses(&makes, &plan.blocks, &plan.labels, mm);
     let mut votes: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-    for m in &makes {
-        *votes.entry((m.layer.as_str(), air_guess(m, &plan.blocks, &plan.labels, mm))).or_default() += 1;
+    for (m, g) in makes.iter().zip(&guesses) {
+        *votes.entry((m.layer.as_str(), *g)).or_default() += 1;
     }
     let layer_air: serde_json::Map<String, Value> = votes
         .iter()
@@ -1351,11 +1456,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "layerAir": layer_air,
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
         "objects": wanted.len(),
-        "list": makes.iter().take(MAX_LIST).map(|m| {
+        "list": makes.iter().zip(&guesses).take(MAX_LIST).map(|(m, guess)| {
             let (a, b) = (m.axis.a, m.axis.b);
             json!({
                 "key": key_of(m.axis), "layer": m.layer, "as": m.kind, "found": m.found, "size": m.size, "a": [a.x, a.y], "b": [b.x, b.y], "length": m.length,
-                "air": m.call["air"], "guess": air_guess(m, &plan.blocks, &plan.labels, mm),
+                "air": m.call["air"], "guess": guess,
             })
         }).collect::<Vec<_>>(),
         "unrecognized": alone,

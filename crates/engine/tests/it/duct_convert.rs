@@ -393,3 +393,40 @@ fn a_layer_with_something_left_visible_is_not_turned_off() {
     let ext = s.doc().unwrap().layers.iter().find(|l| l.name == "EXT").unwrap().on;
     assert!(ext, "a connection that was not converted must stay on screen");
 }
+
+#[test]
+fn a_label_across_a_duct_is_not_its_own_and_vmc_by_its_end_says_extract() {
+    let mut s = metric_on("RES");
+    lines(&mut s, &[([0.0, -100.0], [5000.0, -100.0]), ([0.0, 100.0], [5000.0, 100.0])]);
+    let guess = |s: &mut Session| {
+        let seen = s.execute("ductconvert", &json!({ "layers": ["RES"], "preview": true })).unwrap();
+        seen["list"][0]["guess"].as_str().unwrap().to_string()
+    };
+    // The label of another duct, written across this one by its middle.
+    s.execute("text", &json!({ "at": [2500.0, -600.0], "text": "A.S-ø200-50 m³/h", "height": 90, "rotation": 90 })).unwrap();
+    assert_eq!(guess(&mut s), "auto", "a label across the duct belongs to the duct it crosses");
+    // The riser at its end says mechanical extract.
+    s.execute("text", &json!({ "at": [5150.0, 250.0], "text": "VMC 3-ø200", "height": 90 })).unwrap();
+    assert_eq!(guess(&mut s), "extract");
+}
+
+#[test]
+fn a_duct_that_says_nothing_takes_the_air_of_the_duct_it_is_joined_to() {
+    let mut s = metric_on("RES");
+    // An L: a long run, then a branch up from its end.
+    lines(
+        &mut s,
+        &[
+            ([0.0, 100.0], [4900.0, 100.0]),
+            ([0.0, -100.0], [5100.0, -100.0]),
+            ([4900.0, 100.0], [4900.0, 3000.0]),
+            ([5100.0, -100.0], [5100.0, 3000.0]),
+        ],
+    );
+    // A long text written along the run: only its far end comes within reach of a short piece, as on real plans.
+    s.execute("text", &json!({ "at": [300.0, 250.0], "text": "A.R-ø200-Ai:2.85-100 m³/h", "height": 90 })).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "layers": ["RES"], "preview": true })).unwrap();
+    let list = seen["list"].as_array().unwrap();
+    assert!(list.len() >= 2, "{list:?}");
+    assert!(list.iter().all(|r| r["guess"] == "extract"), "{list:?}");
+}
