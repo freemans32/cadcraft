@@ -101,6 +101,8 @@ pub struct CoolingSettings {
     pub occupied_to: u32,
     /// The share of the sun through the windows that becomes load at once (1: none stored by the structure, the prudent value).
     pub storage: f64,
+    /// The kind of indoor unit proposed for each room.
+    pub unit_kind: super::EquipmentKind,
 }
 
 impl Default for CoolingSettings {
@@ -123,6 +125,7 @@ impl Default for CoolingSettings {
             occupied_from: 8,
             occupied_to: 18,
             storage: 1.0,
+            unit_kind: super::EquipmentKind::Cassette,
         }
     }
 }
@@ -365,4 +368,12 @@ impl crate::Drawing {
         out.rooms.sort_by(|a, b| a.name.cmp(&b.name).then(a.handle.cmp(&b.handle)));
         Ok(out)
     }
+}
+
+/// The smallest model of `kind` among `models` that gives `cool_w` W of cold and, for a model whose heating is known, `heat_w` W of heat;
+/// `None` when none is strong enough.
+pub fn unit_for(models: &[super::EquipmentModel], kind: super::EquipmentKind, cool_w: f64, heat_w: f64) -> Option<super::EquipmentModel> {
+    super::equipment_models_of(models, kind)
+        .into_iter()
+        .find(|m| m.capacity_kw.is_some_and(|c| c * 1000.0 >= cool_w) && m.heating_kw.is_none_or(|h| h * 1000.0 >= heat_w))
 }

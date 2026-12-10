@@ -36,5 +36,8 @@ fn coolload_writes_each_rooms_peak_and_gives_the_buildings_below_their_sum() {
     assert!(peak > 0.0 && peak <= r["sumOfPeaks"].as_f64().unwrap() + 1e-6);
     assert_eq!(s.doc().unwrap().heat_load.cooling.outdoor_max_c, 33.0);
     assert!(s.doc().unwrap().model.iter().filter_map(|e| space_of(e)).all(|p| p.options.cool_w.is_some_and(|w| w > 0.0)));
+    // Each room gets an indoor unit, and the outdoor group covers at least the building's peak.
+    assert!(r["rooms"].as_array().unwrap().iter().all(|r| r["unit"].is_string()), "{r}");
+    assert!(r["outdoor"]["cooling"].as_f64().unwrap() >= peak - 1e-6 && r["outdoor"]["unit"].is_string(), "{r}");
     assert!(s.execute("coolload", &json!({"month": 13})).is_err());
 }

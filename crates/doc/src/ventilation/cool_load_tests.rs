@@ -80,3 +80,15 @@ fn the_sun_is_down_at_night_and_highest_on_a_roof_at_noon() {
     assert!(on_roof(&c, 12.0) > on_roof(&c, 9.0) && on_roof(&c, 12.0) > on_wall(&c, std::f64::consts::PI, 12.0));
     assert!(humidity_ratio(32.0, 0.4) > humidity_ratio(26.0, 0.5));
 }
+
+#[test]
+fn the_unit_proposed_is_the_smallest_that_covers_the_room() {
+    let models = crate::standard_equipment_models();
+    let small = unit_for(&models, EquipmentKind::Cassette, 1500.0, 0.0).unwrap();
+    let big = unit_for(&models, EquipmentKind::Cassette, 6000.0, 0.0).unwrap();
+    assert!(small.capacity_kw.unwrap() < big.capacity_kw.unwrap() && big.capacity_kw.unwrap() >= 6.0);
+    // A heating load larger than the cold asks for a larger unit when the heating is known.
+    let warm = unit_for(&models, EquipmentKind::Cassette, 1500.0, 6000.0).unwrap();
+    assert!(warm.heating_kw.is_none_or(|h| h >= 6.0) && warm.capacity_kw >= small.capacity_kw);
+    assert!(unit_for(&models, EquipmentKind::Cassette, 1.0e7, 0.0).is_none());
+}

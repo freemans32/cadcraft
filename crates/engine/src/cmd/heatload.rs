@@ -54,6 +54,7 @@ const KEYS: &[&str] = &[
     "occupiedFrom",
     "occupiedTo",
     "storage",
+    "unitKind",
 ];
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -74,8 +75,8 @@ pub fn specs() -> Vec<CommandSpec> {
              counter-clockwise from x; 90: up), month? (1 to 12), outdoorMax? (°C at the hottest hour), dailyRange? (K), outdoorRh? insideRh? (0 to 1), \
              solarFactor? (g of the windows with their protection; null: the glazing's times the shading's), shading?: none|inner|outer, \
              absorptance? (0 to 1), personSensible? personLatent? (W each), lighting? equipment? (W/m²), occupiedFrom? occupiedTo? (solar hours), \
-             storage? (share of the sun that is load at once), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
-             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak)}], hours: [[hour, W]], peakHour, \
+             storage? (share of the sun that is load at once), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
+             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, hours: [[hour, W]], peakHour, \
              peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
         ),
     ]
@@ -199,6 +200,16 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     if let Some(sh) = word(cmd, p, "shading", Shading::parse)? {
         c.shading = sh;
     }
+    if let Some(k) = word(cmd, p, "unitKind", |t| match t.to_ascii_lowercase().as_str() {
+        "cassette" => Some(cadcraft_doc::EquipmentKind::Cassette),
+        "ducted" => Some(cadcraft_doc::EquipmentKind::Ducted),
+        "wall" => Some(cadcraft_doc::EquipmentKind::WallUnit),
+        "ceiling" => Some(cadcraft_doc::EquipmentKind::CeilingUnit),
+        "floor" => Some(cadcraft_doc::EquipmentKind::FloorUnit),
+        _ => None,
+    })? {
+        c.unit_kind = k;
+    }
     s.validate().map_err(|e| bad(cmd, e.to_string()))?;
     Ok(s)
 }
@@ -290,9 +301,19 @@ fn cooling_value(r: &RoomCooling) -> Value {
 }
 
 /// The result of a cooling calculation as a command returns it.
-pub fn cool_value(c: &CoolLoad) -> Value {
+pub fn cool_value(c: &CoolLoad, units: &[Option<String>]) -> Value {
+    let rooms: Vec<Value> = c
+        .rooms
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let mut v = cooling_value(r);
+            v["unit"] = json!(units.get(i).cloned().flatten());
+            v
+        })
+        .collect();
     json!({
-        "rooms": c.rooms.iter().map(cooling_value).collect::<Vec<_>>(), "hours": c.hours, "peakHour": c.peak_hour, "peak": c.peak_w,
+        "rooms": rooms, "hours": c.hours, "peakHour": c.peak_hour, "peak": c.peak_w,
         "sumOfPeaks": c.sum_of_peaks_w, "area": c.area_m2, "solarFactor": c.solar_factor, "uncooled": c.uncooled,
     })
 }
@@ -302,6 +323,23 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     let current = s.doc()?.heat_load.clone();
     let settings = settings_from(COOL, p, current.clone())?;
     let load = s.doc()?.cool_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
+    // The indoor unit proposed for each room: the smallest of the kind chosen that covers its cold and its heat.
+    let (units, outdoor): (Vec<Option<String>>, Value) = {
+        let d = s.doc()?;
+        let models = d.available_equipment_models();
+        let heat = d.heat_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
+        let units: Vec<Option<String>> = load
+            .rooms
+            .iter()
+            .map(|r| {
+                let heat_w = heat.rooms.iter().find(|h| h.handle == r.handle).map_or(0.0, |h| h.total_w);
+                cadcraft_doc::unit_for(&models, settings.cooling.unit_kind, r.peak.total_w(), heat_w).map(|m| m.name)
+            })
+            .collect();
+        // The outdoor group: the building's peak of cold (the rooms do not all peak together) and its whole heating load.
+        let group = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, load.peak_w, heat.total_w);
+        (units, json!({ "cooling": load.peak_w, "heating": heat.total_w, "unit": group.map(|m| m.name) }))
+    };
     let mut relabel = Vec::new();
     if bool_or(p, "labels", true) {
         let d = s.doc()?;
@@ -331,5 +369,10 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
         "Cooling load of the building: {:.0} W at {} h (the rooms' peaks add up to {:.0} W)",
         load.peak_w, load.peak_hour, load.sum_of_peaks_w
     ));
-    Ok(cool_value(&load))
+    if let Some(u) = outdoor["unit"].as_str() {
+        s.echo(format!("Outdoor group: {u}"));
+    }
+    let mut v = cool_value(&load, &units);
+    v["outdoor"] = outdoor;
+    Ok(v)
 }

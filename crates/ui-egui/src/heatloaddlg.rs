@@ -19,6 +19,10 @@ pub struct HeatLoadDlgState {
     /// Whether the cooling tab is shown, and its result.
     pub cooling: bool,
     pub cool: Option<CoolLoad>,
+    /// The indoor unit proposed for each room of `cool`, in its order.
+    pub units: Vec<Option<String>>,
+    /// The split outdoor unit proposed for the building, when one is strong enough.
+    pub outdoor: Option<String>,
     pub message: Option<String>,
     pub error: bool,
     pub raise: bool,
@@ -67,7 +71,19 @@ fn preview(app: &mut CadApp) {
         .and_then(|d| Ok((d.heat_load(&s).map_err(|e| e.to_string())?, d.cool_load(&s).map_err(|e| e.to_string())?)));
     if let Some(st) = app.heat_load_dlg.as_mut() {
         match r {
-            Ok((l, c)) => (st.load, st.cool, st.error) = (Some(l), Some(c), false),
+            Ok((l, c)) => {
+                let models = app.session.doc().map(|d| d.available_equipment_models()).unwrap_or_default();
+                st.units = c
+                    .rooms
+                    .iter()
+                    .map(|r| {
+                        let heat_w = l.rooms.iter().find(|h| h.handle == r.handle).map_or(0.0, |h| h.total_w);
+                        cadcraft_doc::unit_for(&models, s.cooling.unit_kind, r.peak.total_w(), heat_w).map(|m| m.name)
+                    })
+                    .collect();
+                st.outdoor = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, c.peak_w, l.total_w).map(|m| m.name);
+                (st.load, st.cool, st.error) = (Some(l), Some(c), false);
+            }
             Err(e) => (st.message, st.error) = (Some(e), true),
         }
     }
@@ -88,6 +104,13 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "outdoorRh": c.outdoor_rh, "insideRh": c.inside_rh, "solarFactor": c.solar_factor, "shading": c.shading.key(),
         "absorptance": c.absorptance, "personSensible": c.person_sensible_w, "personLatent": c.person_latent_w, "lighting": c.lighting_w_m2,
         "equipment": c.equipment_w_m2, "occupiedFrom": c.occupied_from, "occupiedTo": c.occupied_to, "storage": c.storage,
+        "unitKind": match c.unit_kind {
+            cadcraft_doc::EquipmentKind::Ducted => "ducted",
+            cadcraft_doc::EquipmentKind::WallUnit => "wall",
+            cadcraft_doc::EquipmentKind::CeilingUnit => "ceiling",
+            cadcraft_doc::EquipmentKind::FloorUnit => "floor",
+            _ => "cassette",
+        },
     })
 }
 
@@ -291,24 +314,41 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64) -> boo
         (c.occupied_from, c.occupied_to) = (from as u32, (to as u32).max(from as u32));
         ui.end_row();
         ch |= number(ui, "Share of the sun that is load at once (1: prudent)", &mut c.storage, 0.0..=1.0, 0.01, "");
+        use cadcraft_doc::EquipmentKind as K;
+        ch |= combo(
+            ui,
+            "cl_unit",
+            "Indoor units proposed",
+            &mut c.unit_kind,
+            &[K::Cassette, K::Ducted, K::WallUnit, K::CeilingUnit, K::FloorUnit],
+            |k| {
+                crate::i18n::t(match k {
+                    K::Ducted => "Ducted",
+                    K::WallUnit => "Wall-mounted",
+                    K::CeilingUnit => "Ceiling-suspended",
+                    K::FloorUnit => "Floor-standing",
+                    _ => "Cassette",
+                })
+            },
+        );
         ui.end_row();
     });
     ui.label(crate::tl!("Clear sky worked out for the latitude and the month, solar hours (summer time is about 2 h ahead). Solar factors, protections and gains per occupant are estimates, to check."));
     ch
 }
 
-fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad) {
+fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, units: &[Option<String>], outdoor: Option<&str>) {
     if c.rooms.is_empty() {
         ui.label(crate::tl!("No cooled room: draw the rooms with Space (Draw > HVAC > Space)."));
         return;
     }
     egui::ScrollArea::both().max_height(320.0).show(ui, |ui| {
-        egui::Grid::new("coolload_rooms").striped(true).num_columns(10).show(ui, |ui| {
-            for h in ["Room", "m²", "Peak hour", "Sun W", "Walls W", "Gains W", "Air W", "Latent W", "Total W", "W/m²"] {
+        egui::Grid::new("coolload_rooms").striped(true).num_columns(11).show(ui, |ui| {
+            for h in ["Room", "m²", "Peak hour", "Sun W", "Walls W", "Gains W", "Air W", "Latent W", "Total W", "W/m²", "Unit proposed"] {
                 ui.strong(crate::i18n::t(h));
             }
             ui.end_row();
-            for r in &c.rooms {
+            for (i, r) in c.rooms.iter().enumerate() {
                 let p = &r.peak;
                 ui.label(&r.name);
                 ui.label(format!("{:.1}", r.area_m2));
@@ -320,6 +360,10 @@ fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad) {
                 ui.label(format!("{:.0}", p.latent_w));
                 ui.strong(format!("{:.0}", p.total_w()));
                 ui.label(format!("{:.0}", r.w_per_m2()));
+                match units.get(i).cloned().flatten() {
+                    Some(u) => ui.label(u),
+                    None => ui.label(RichText::new(crate::tl!("None strong enough")).color(Tokens::get().warn)),
+                };
                 ui.end_row();
             }
         });
@@ -334,6 +378,12 @@ fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad) {
         .strong(),
     );
     ui.label(crate::tl!("Each room's peak sizes its indoor unit; the building's sizes the outdoor unit."));
+    match outdoor {
+        Some(u) => ui.label(crate::tf!("Outdoor unit proposed: {u}", u = u)),
+        None => {
+            ui.label(RichText::new(crate::tl!("No split outdoor unit is strong enough: several groups or a VRF system.")).color(Tokens::get().warn))
+        }
+    };
 }
 
 fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
@@ -426,7 +476,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.separator();
             if st.cooling {
                 if let Some(c) = &st.cool {
-                    cool_results_ui(ui, c);
+                    cool_results_ui(ui, c, &st.units, st.outdoor.as_deref());
                 }
             } else if let Some(l) = &st.load {
                 results_ui(ui, l);
