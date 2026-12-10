@@ -803,6 +803,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     // The slim-body ducted series: its width grows with the power (550, 700, 1000, 1400, then 1550 mm for the largest), 800 deep, 245 high. The powers are
     // the cooling one, then the heating one.
     for (kw, heat, length) in [
+        (1.7, 1.9, 550.0),
         (2.2, 2.5, 550.0),
         (2.8, 3.2, 550.0),
         (3.6, 4.0, 550.0),
