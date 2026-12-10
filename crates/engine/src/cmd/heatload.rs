@@ -1,13 +1,17 @@
 //! HEATLOAD: the heating load of each heated room (space) of the drawing, from the walls and openings drawn around it, its height, its
 //! fresh air and the drawing's settings (period of construction, climatic zone, outdoor temperature of reference…), which it changes and keeps.
 
-use cadcraft_doc::{BuildPeriod, ClimateZone, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, RoomLoad, ValueSource};
+use cadcraft_doc::{
+    BuildPeriod, ClimateZone, CoolLoad, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, RoomCooling, RoomLoad, Shading,
+    ValueSource,
+};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, bool_or, reject_unknown_params};
 use crate::{EngineError, Result, Session};
 
 const CMD: &str = "heatload";
+const COOL: &str = "coolload";
 
 const KEYS: &[&str] = &[
     "method",
@@ -33,10 +37,28 @@ const KEYS: &[&str] = &[
     "expressG",
     "labels",
     "reset",
+    "latitude",
+    "north",
+    "month",
+    "outdoorMax",
+    "dailyRange",
+    "outdoorRh",
+    "insideRh",
+    "solarFactor",
+    "shading",
+    "absorptance",
+    "personSensible",
+    "personLatent",
+    "lighting",
+    "equipment",
+    "occupiedFrom",
+    "occupiedTo",
+    "storage",
 ];
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec::new(CMD, "Heating Load", run).menu(&["Draw", "HVAC", "Heating Load"]).params(
+    vec![
+        CommandSpec::new(CMD, "Heating Load", run).menu(&["Draw", "HVAC", "Heating Load"]).params(
         "{method?: envelope|express, zone?: H1|H2|H3, period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference), roof?: none|attic|flat, groundFloor? (the floor loses), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
@@ -45,51 +67,61 @@ pub fn specs() -> Vec<CommandSpec> {
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
          volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsW, windowsW, doorsW, unheatedW, roofW, floorW, bridgesW, \
          air (m³/h), airW, reheatW, total (W), perM2}], area, volume, total, unheated}. The settings given are kept in the drawing. U by default: \
-         method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3.",
-    )]
+         method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Takes COOLLOAD's settings as well.",
+        ),
+        CommandSpec::new(COOL, "Cooling Load", run_cool).menu(&["Draw", "HVAC", "Cooling Load"]).params(
+            "{HEATLOAD's settings (walls, windows, doors, roof, air), latitude? (degrees north), north? (direction of north on the plan, degrees \
+             counter-clockwise from x; 90: up), month? (1 to 12), outdoorMax? (°C at the hottest hour), dailyRange? (K), outdoorRh? insideRh? (0 to 1), \
+             solarFactor? (g of the windows with their protection; null: the glazing's times the shading's), shading?: none|inner|outer, \
+             absorptance? (0 to 1), personSensible? personLatent? (W each), lighting? equipment? (W/m²), occupiedFrom? occupiedTo? (solar hours), \
+             storage? (share of the sun that is load at once), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
+             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak)}], hours: [[hour, W]], peakHour, \
+             peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
+        ),
+    ]
 }
 
-fn number(p: &Value, key: &str) -> Result<Option<f64>> {
+fn number(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
     match p.get(key) {
         None => Ok(None),
-        Some(v) => v.as_f64().map(Some).ok_or_else(|| bad(CMD, format!("{key} is a number."))),
+        Some(v) => v.as_f64().map(Some).ok_or_else(|| bad(cmd, format!("{key} is a number."))),
     }
 }
 
 /// A value given by hand, or `null` for the tables'.
-fn typed(p: &Value, key: &str, into: &mut Option<f64>) -> Result<()> {
+fn typed(cmd: &str, p: &Value, key: &str, into: &mut Option<f64>) -> Result<()> {
     match p.get(key) {
         None => {}
         Some(Value::Null) => *into = None,
-        Some(v) => *into = Some(v.as_f64().ok_or_else(|| bad(CMD, format!("{key} is a number or null.")))?),
+        Some(v) => *into = Some(v.as_f64().ok_or_else(|| bad(cmd, format!("{key} is a number or null.")))?),
     }
     Ok(())
 }
 
-fn word<T>(p: &Value, key: &str, parse: impl Fn(&str) -> Option<T>) -> Result<Option<T>> {
+fn word<T>(cmd: &str, p: &Value, key: &str, parse: impl Fn(&str) -> Option<T>) -> Result<Option<T>> {
     match p.get(key) {
         None => Ok(None),
         Some(v) => {
-            let t = v.as_str().ok_or_else(|| bad(CMD, format!("{key} is a word.")))?;
-            parse(t).map(Some).ok_or_else(|| bad(CMD, format!("{key}: {t} is not known.")))
+            let t = v.as_str().ok_or_else(|| bad(cmd, format!("{key} is a word.")))?;
+            parse(t).map(Some).ok_or_else(|| bad(cmd, format!("{key}: {t} is not known.")))
         }
     }
 }
 
 /// The settings `p` gives, over `s`.
-pub fn settings_from(p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSettings> {
-    reject_unknown_params(CMD, p, KEYS)?;
+pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSettings> {
+    reject_unknown_params(cmd, p, KEYS)?;
     if bool_or(p, "reset", false) {
         s = HeatLoadSettings::default();
     }
-    if let Some(m) = word(p, "method", |t| match t.to_ascii_lowercase().as_str() {
+    if let Some(m) = word(cmd, p, "method", |t| match t.to_ascii_lowercase().as_str() {
         "envelope" => Some(HeatMethod::Envelope),
         "express" => Some(HeatMethod::Express),
         _ => None,
     })? {
         s.method = m;
     }
-    if let Some(z) = word(p, "zone", ClimateZone::parse)? {
+    if let Some(z) = word(cmd, p, "zone", ClimateZone::parse)? {
         s.zone = z;
     }
     if let Some(v) = p.get("period") {
@@ -97,11 +129,11 @@ pub fn settings_from(p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSetti
             Value::Number(n) => n.to_string(),
             _ => v.as_str().unwrap_or_default().to_string(),
         };
-        s.period = BuildPeriod::parse(&t).ok_or_else(|| bad(CMD, format!("period: {t} is not known.")))?;
+        s.period = BuildPeriod::parse(&t).ok_or_else(|| bad(cmd, format!("period: {t} is not known.")))?;
     }
     s.joule = bool_or(p, "joule", s.joule);
     s.ground_floor = bool_or(p, "groundFloor", s.ground_floor);
-    if let Some(r) = word(p, "roof", |t| match t.to_ascii_lowercase().as_str() {
+    if let Some(r) = word(cmd, p, "roof", |t| match t.to_ascii_lowercase().as_str() {
         "none" => Some(HeatRoof::None),
         "attic" => Some(HeatRoof::Attic),
         "flat" => Some(HeatRoof::Flat),
@@ -109,13 +141,13 @@ pub fn settings_from(p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSetti
     })? {
         s.roof = r;
     }
-    if let Some(g) = word(p, "glazing", |t| if t.eq_ignore_ascii_case("auto") { Some(None) } else { Glazing::parse(t).map(Some) })? {
+    if let Some(g) = word(cmd, p, "glazing", |t| if t.eq_ignore_ascii_case("auto") { Some(None) } else { Glazing::parse(t).map(Some) })? {
         s.glazing = g;
     }
-    if let Some(f) = word(p, "frame", Frame::parse)? {
+    if let Some(f) = word(cmd, p, "frame", Frame::parse)? {
         s.frame = f;
     }
-    if let Some(d) = word(p, "door", DoorKind::parse)? {
+    if let Some(d) = word(cmd, p, "door", DoorKind::parse)? {
         s.door = d;
     }
     for (key, into) in [
@@ -125,18 +157,49 @@ pub fn settings_from(p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSetti
         ("reheat", &mut s.reheat_w_m2),
         ("unheatedB", &mut s.unheated_b),
     ] {
-        if let Some(v) = number(p, key)? {
+        if let Some(v) = number(cmd, p, key)? {
             *into = v;
         }
     }
-    typed(p, "wallU", &mut s.wall_u)?;
-    typed(p, "roofU", &mut s.roof_u)?;
-    typed(p, "floorU", &mut s.floor_u)?;
-    typed(p, "windowU", &mut s.window_u)?;
-    typed(p, "doorU", &mut s.door_u)?;
-    typed(p, "bridgesU", &mut s.bridges_u)?;
-    typed(p, "expressG", &mut s.express_g)?;
-    s.validate().map_err(|e| bad(CMD, e.to_string()))?;
+    typed(cmd, p, "wallU", &mut s.wall_u)?;
+    typed(cmd, p, "roofU", &mut s.roof_u)?;
+    typed(cmd, p, "floorU", &mut s.floor_u)?;
+    typed(cmd, p, "windowU", &mut s.window_u)?;
+    typed(cmd, p, "doorU", &mut s.door_u)?;
+    typed(cmd, p, "bridgesU", &mut s.bridges_u)?;
+    typed(cmd, p, "expressG", &mut s.express_g)?;
+    let c = &mut s.cooling;
+    for (key, into) in [
+        ("latitude", &mut c.latitude_deg),
+        ("north", &mut c.north_deg),
+        ("outdoorMax", &mut c.outdoor_max_c),
+        ("dailyRange", &mut c.daily_range_k),
+        ("outdoorRh", &mut c.outdoor_rh),
+        ("insideRh", &mut c.inside_rh),
+        ("absorptance", &mut c.absorptance),
+        ("personSensible", &mut c.person_sensible_w),
+        ("personLatent", &mut c.person_latent_w),
+        ("lighting", &mut c.lighting_w_m2),
+        ("equipment", &mut c.equipment_w_m2),
+        ("storage", &mut c.storage),
+    ] {
+        if let Some(v) = number(cmd, p, key)? {
+            *into = v;
+        }
+    }
+    for (key, into) in [("month", &mut c.month), ("occupiedFrom", &mut c.occupied_from), ("occupiedTo", &mut c.occupied_to)] {
+        if let Some(v) = number(cmd, p, key)? {
+            if !(v.is_finite() && v.fract() == 0.0 && (0.0..=24.0).contains(&v)) {
+                return Err(bad(cmd, format!("{key} is a whole number of 0 to 24.")));
+            }
+            *into = v as u32;
+        }
+    }
+    typed(cmd, p, "solarFactor", &mut c.solar_factor)?;
+    if let Some(sh) = word(cmd, p, "shading", Shading::parse)? {
+        c.shading = sh;
+    }
+    s.validate().map_err(|e| bad(cmd, e.to_string()))?;
     Ok(s)
 }
 
@@ -168,7 +231,7 @@ fn source(s: ValueSource) -> &'static str {
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let current = s.doc()?.heat_load.clone();
-    let settings = settings_from(p, current.clone())?;
+    let settings = settings_from(CMD, p, current.clone())?;
     let load = s.doc()?.heat_load(&settings).map_err(|e| bad(CMD, e.to_string()))?;
     let labels = bool_or(p, "labels", true);
     // What changes: the settings kept, and the load written on each room's label.
@@ -214,4 +277,59 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.echo(format!("Heating load: {:.0} W for {:.1} m² at {:.0} °C outside", load.total_w, load.area_m2, load.settings.outdoor_c));
     Ok(load_value(&load))
+}
+
+fn cooling_value(r: &RoomCooling) -> Value {
+    let p = &r.peak;
+    json!({
+        "handle": r.handle.hex(), "name": r.name, "area": r.area_m2, "insideTemp": r.inside_c, "peakHour": p.hour,
+        "peakSensible": p.sensible_w(), "peakLatent": p.latent_w, "peak": p.total_w(), "perM2": r.w_per_m2(),
+        "solar": p.solar_w, "envelope": p.envelope_w, "people": p.people_w, "lighting": p.lighting_w, "equipment": p.equipment_w,
+        "air": p.air_w, "latent": p.latent_w,
+    })
+}
+
+/// The result of a cooling calculation as a command returns it.
+pub fn cool_value(c: &CoolLoad) -> Value {
+    json!({
+        "rooms": c.rooms.iter().map(cooling_value).collect::<Vec<_>>(), "hours": c.hours, "peakHour": c.peak_hour, "peak": c.peak_w,
+        "sumOfPeaks": c.sum_of_peaks_w, "area": c.area_m2, "solarFactor": c.solar_factor, "uncooled": c.uncooled,
+    })
+}
+
+/// COOLLOAD: each cooled room's cooling load hour by hour, its peak written on its label, and the building's peak.
+fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
+    let current = s.doc()?.heat_load.clone();
+    let settings = settings_from(COOL, p, current.clone())?;
+    let load = s.doc()?.cool_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
+    let mut relabel = Vec::new();
+    if bool_or(p, "labels", true) {
+        let d = s.doc()?;
+        for e in d.model.iter() {
+            let Some((mut sp, _)) = d.space_outline(e.handle) else { continue };
+            let w = load.rooms.iter().find(|r| r.handle == e.handle).map(|r| r.peak.total_w().round());
+            if sp.options.cool_w != w {
+                sp.options.cool_w = w;
+                relabel.push((e.handle, sp));
+            }
+        }
+    }
+    if settings != current || !relabel.is_empty() {
+        let d = s.doc_mut()?;
+        d.heat_load = settings;
+        for (h, sp) in &relabel {
+            d.regenerate_space(*h, sp).map_err(|e| EngineError::Other(e.to_string()))?;
+        }
+    }
+    if load.rooms.is_empty() {
+        s.echo("No cooled room: draw the rooms with Space (Draw > HVAC > Space).");
+    }
+    for r in &load.rooms {
+        s.echo(format!("{}: {:.0} W at {} h ({:.0} W latent), {:.0} W/m²", r.name, r.peak.total_w(), r.peak.hour, r.peak.latent_w, r.w_per_m2()));
+    }
+    s.echo(format!(
+        "Cooling load of the building: {:.0} W at {} h (the rooms' peaks add up to {:.0} W)",
+        load.peak_w, load.peak_hour, load.sum_of_peaks_w
+    ));
+    Ok(cool_value(&load))
 }

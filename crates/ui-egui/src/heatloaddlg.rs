@@ -1,7 +1,10 @@
 //! The Heating Load dialog (HEATLOAD typed with no parameters, or the HVAC tab): the drawing's settings for the heating load, and the load
 //! of each heated room as a table. Calculate runs HEATLOAD, which keeps the settings and writes the load on each room's label.
 
-use cadcraft_doc::{BuildPeriod, ClimateZone, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, ValueSource};
+use cadcraft_doc::{
+    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Shading,
+    ValueSource,
+};
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
@@ -13,6 +16,9 @@ use crate::theme::Tokens;
 pub struct HeatLoadDlgState {
     pub settings: HeatLoadSettings,
     pub load: Option<HeatLoad>,
+    /// Whether the cooling tab is shown, and its result.
+    pub cooling: bool,
+    pub cool: Option<CoolLoad>,
     pub message: Option<String>,
     pub error: bool,
     pub raise: bool,
@@ -26,13 +32,25 @@ pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some("heatload".into());
 }
 
+/// Open the dialog on its cooling tab.
+pub fn open_cooling(app: &mut CadApp) {
+    open(app);
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        st.cooling = true;
+    }
+}
+
 /// Work the load out with the settings shown, without changing the drawing.
 fn preview(app: &mut CadApp) {
     let Some(s) = app.heat_load_dlg.as_ref().map(|st| st.settings.clone()) else { return };
-    let r = app.session.doc().map_err(|e| e.to_string()).and_then(|d| d.heat_load(&s).map_err(|e| e.to_string()));
+    let r = app
+        .session
+        .doc()
+        .map_err(|e| e.to_string())
+        .and_then(|d| Ok((d.heat_load(&s).map_err(|e| e.to_string())?, d.cool_load(&s).map_err(|e| e.to_string())?)));
     if let Some(st) = app.heat_load_dlg.as_mut() {
         match r {
-            Ok(l) => (st.load, st.error) = (Some(l), false),
+            Ok((l, c)) => (st.load, st.cool, st.error) = (Some(l), Some(c), false),
             Err(e) => (st.message, st.error) = (Some(e), true),
         }
     }
@@ -40,6 +58,7 @@ fn preview(app: &mut CadApp) {
 
 /// The parameters of HEATLOAD that give settings `s`.
 pub fn params(s: &HeatLoadSettings) -> Value {
+    let c = &s.cooling;
     json!({
         "method": match s.method { HeatMethod::Envelope => "envelope", HeatMethod::Express => "express" },
         "zone": s.zone.name(), "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
@@ -48,17 +67,21 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "infiltration": s.infiltration_ach, "recovery": s.recovery, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
         "wallU": s.wall_u, "roofU": s.roof_u, "floorU": s.floor_u, "windowU": s.window_u, "doorU": s.door_u, "bridgesU": s.bridges_u,
         "expressG": s.express_g,
+        "latitude": c.latitude_deg, "north": c.north_deg, "month": c.month, "outdoorMax": c.outdoor_max_c, "dailyRange": c.daily_range_k,
+        "outdoorRh": c.outdoor_rh, "insideRh": c.inside_rh, "solarFactor": c.solar_factor, "shading": c.shading.key(),
+        "absorptance": c.absorptance, "personSensible": c.person_sensible_w, "personLatent": c.person_latent_w, "lighting": c.lighting_w_m2,
+        "equipment": c.equipment_w_m2, "occupiedFrom": c.occupied_from, "occupiedTo": c.occupied_to, "storage": c.storage,
     })
 }
 
 /// Run HEATLOAD with the settings shown: they are kept in the drawing and the loads written on the rooms.
 fn calculate(app: &mut CadApp) {
-    let Some(s) = app.heat_load_dlg.as_ref().map(|st| st.settings.clone()) else { return };
-    let r = app.run("heatload", params(&s));
+    let Some((s, cooling)) = app.heat_load_dlg.as_ref().map(|st| (st.settings.clone(), st.cooling)) else { return };
+    let r = app.run(if cooling { "coolload" } else { "heatload" }, params(&s));
     if let Some(st) = app.heat_load_dlg.as_mut() {
         match r {
             Ok(v) => {
-                let total = v["total"].as_f64().unwrap_or(0.0);
+                let total = v[if cooling { "peak" } else { "total" }].as_f64().unwrap_or(0.0);
                 (st.message, st.error) = (Some(crate::tf!("Written on the rooms: {total} W in all", total = format!("{total:.0}"))), false);
             }
             Err(e) => (st.message, st.error) = (Some(e), true),
@@ -207,6 +230,95 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
     ch
 }
 
+fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64) -> bool {
+    let mut ch = false;
+    egui::Grid::new("coolload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+        ch |= number(ui, "Latitude (degrees north)", &mut c.latitude_deg, -66.0..=66.0, 0.1, " °");
+        ch |= number(ui, "North on the plan (degrees from x, 90: up)", &mut c.north_deg, -360.0..=360.0, 1.0, " °");
+        ui.end_row();
+        let l = ui.label(crate::tl!("Month"));
+        let mut m = c.month as f64;
+        if ui.add(egui::DragValue::new(&mut m).range(1.0..=12.0).speed(0.1).max_decimals(0)).labelled_by(l.id).changed() {
+            c.month = m as u32;
+            ch = true;
+        }
+        ch |= number(ui, "Outdoor temperature at the hottest hour", &mut c.outdoor_max_c, 0.0..=55.0, 0.5, " °C");
+        ui.end_row();
+        ch |= number(ui, "Day-night difference", &mut c.daily_range_k, 0.0..=30.0, 0.5, " K");
+        ch |= number(ui, "Outdoor humidity at that hour (0 to 1)", &mut c.outdoor_rh, 0.0..=1.0, 0.01, "");
+        ui.end_row();
+        ch |= number(ui, "Humidity kept inside (0 to 1)", &mut c.inside_rh, 0.0..=1.0, 0.01, "");
+        ch |= combo(ui, "cl_shading", "Sun protection", &mut c.shading, &Shading::ALL, |s| {
+            crate::i18n::t(match s {
+                Shading::None => "None",
+                Shading::Inner => "Blind inside",
+                Shading::Outer => "Blind or shade outside",
+            })
+        });
+        ui.end_row();
+        ch |= by_hand(ui, "Solar factor of the windows (g)", &mut c.solar_factor, glazing_g * c.shading.factor());
+        ch |= number(ui, "Sun absorbed by the walls (0.4 light, 0.8 dark)", &mut c.absorptance, 0.0..=1.0, 0.01, "");
+        ui.end_row();
+        ch |= number(ui, "Occupant, sensible", &mut c.person_sensible_w, 0.0..=1000.0, 1.0, " W");
+        ch |= number(ui, "Occupant, latent", &mut c.person_latent_w, 0.0..=1000.0, 1.0, " W");
+        ui.end_row();
+        ch |= number(ui, "Lighting", &mut c.lighting_w_m2, 0.0..=500.0, 0.5, " W/m²");
+        ch |= number(ui, "Equipment", &mut c.equipment_w_m2, 0.0..=5000.0, 0.5, " W/m²");
+        ui.end_row();
+        let mut from = c.occupied_from as f64;
+        let mut to = c.occupied_to as f64;
+        let l = ui.label(crate::tl!("Occupied from (solar hour)"));
+        ch |= ui.add(egui::DragValue::new(&mut from).range(0.0..=24.0).speed(0.1).max_decimals(0)).labelled_by(l.id).changed();
+        let l = ui.label(crate::tl!("to"));
+        ch |= ui.add(egui::DragValue::new(&mut to).range(0.0..=24.0).speed(0.1).max_decimals(0)).labelled_by(l.id).changed();
+        (c.occupied_from, c.occupied_to) = (from as u32, (to as u32).max(from as u32));
+        ui.end_row();
+        ch |= number(ui, "Share of the sun that is load at once (1: prudent)", &mut c.storage, 0.0..=1.0, 0.01, "");
+        ui.end_row();
+    });
+    ui.label(crate::tl!("Clear sky worked out for the latitude and the month, solar hours (summer time is about 2 h ahead). Solar factors, protections and gains per occupant are estimates, to check."));
+    ch
+}
+
+fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad) {
+    if c.rooms.is_empty() {
+        ui.label(crate::tl!("No cooled room: draw the rooms with Space (Draw > HVAC > Space)."));
+        return;
+    }
+    egui::ScrollArea::both().max_height(320.0).show(ui, |ui| {
+        egui::Grid::new("coolload_rooms").striped(true).num_columns(10).show(ui, |ui| {
+            for h in ["Room", "m²", "Peak hour", "Sun W", "Walls W", "Gains W", "Air W", "Latent W", "Total W", "W/m²"] {
+                ui.strong(crate::i18n::t(h));
+            }
+            ui.end_row();
+            for r in &c.rooms {
+                let p = &r.peak;
+                ui.label(&r.name);
+                ui.label(format!("{:.1}", r.area_m2));
+                ui.label(format!("{} h", p.hour));
+                ui.label(format!("{:.0}", p.solar_w));
+                ui.label(format!("{:.0}", p.envelope_w));
+                ui.label(format!("{:.0}", p.people_w + p.lighting_w + p.equipment_w));
+                ui.label(format!("{:.0}", p.air_w));
+                ui.label(format!("{:.0}", p.latent_w));
+                ui.strong(format!("{:.0}", p.total_w()));
+                ui.label(format!("{:.0}", r.w_per_m2()));
+                ui.end_row();
+            }
+        });
+    });
+    ui.label(
+        RichText::new(crate::tf!(
+            "Building: {w} W at {h} h (the rooms' peaks add up to {s} W)",
+            w = format!("{:.0}", c.peak_w),
+            h = c.peak_hour,
+            s = format!("{:.0}", c.sum_of_peaks_w)
+        ))
+        .strong(),
+    );
+    ui.label(crate::tl!("Each room's peak sizes its indoor unit; the building's sizes the outdoor unit."));
+}
+
 fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
     let warn = Tokens::get().warn;
     if l.rooms.is_empty() {
@@ -262,21 +374,40 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if std::mem::take(&mut st.raise) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     }
-    egui::Window::new(crate::tl!("Heating Load")).id(id).open(open_flag).collapsible(false).default_size(vec2(820.0, 600.0)).show(ctx, |ui| {
-        changed = settings_ui(ui, &mut st.settings);
-        ui.separator();
-        ui.horizontal(|ui| {
-            calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
-            if let Some(m) = &st.message {
-                let c = if st.error { Tokens::get().warn } else { ui.visuals().text_color() };
-                ui.label(RichText::new(m).color(c));
+    egui::Window::new(crate::tl!("Heating and Cooling Load")).id(id).open(open_flag).collapsible(false).default_size(vec2(820.0, 600.0)).show(
+        ctx,
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut st.cooling, false, crate::tl!("Heating"));
+                ui.selectable_value(&mut st.cooling, true, crate::tl!("Cooling"));
+            });
+            ui.separator();
+            egui::CollapsingHeader::new(RichText::new(crate::tl!("Walls, windows and air")).strong())
+                .id_salt("hl_walls")
+                .default_open(!st.cooling)
+                .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings));
+            if st.cooling {
+                let g = cadcraft_doc::glazing_g(st.settings.glazing());
+                changed |= cooling_ui(ui, &mut st.settings.cooling, g);
             }
-        });
-        ui.separator();
-        if let Some(l) = &st.load {
-            results_ui(ui, l);
-        }
-    });
+            ui.separator();
+            ui.horizontal(|ui| {
+                calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
+                if let Some(m) = &st.message {
+                    let c = if st.error { Tokens::get().warn } else { ui.visuals().text_color() };
+                    ui.label(RichText::new(m).color(c));
+                }
+            });
+            ui.separator();
+            if st.cooling {
+                if let Some(c) = &st.cool {
+                    cool_results_ui(ui, c);
+                }
+            } else if let Some(l) = &st.load {
+                results_ui(ui, l);
+            }
+        },
+    );
     if changed {
         preview(app);
     }

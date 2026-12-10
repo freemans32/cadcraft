@@ -465,6 +465,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "ductconvert" => crate::convertdlg::open,
         "hvactakeoff" => crate::takeoffdlg::open,
         "heatload" => crate::heatloaddlg::open,
+        "coolload" => crate::heatloaddlg::open_cooling,
         "controltakeoff" => crate::ctrldlg::open,
         "electakeoff" => crate::elecdlg::open,
         "pipepartmodels" => crate::partlibdlg::open,

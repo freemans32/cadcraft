@@ -22,3 +22,19 @@ fn heatload_keeps_its_settings_and_writes_the_load_on_each_room() {
     assert!((kept - new["total"].as_f64().unwrap()).abs() <= 0.5);
     assert!(s.execute("heatload", &json!({"perod": 2015})).is_err(), "a misspelt setting is refused");
 }
+
+#[test]
+fn coolload_writes_each_rooms_peak_and_gives_the_buildings_below_their_sum() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for x in [0, 5000] {
+        let room = json!({"points": [[x, 0], [x + 5000, 0], [x + 5000, 4000], [x, 4000]], "name": format!("B{x}"), "use": "office", "occupants": 2, "ceilingHeight": 2.7});
+        s.execute("spaceadd", &room).unwrap();
+    }
+    let r = s.execute("coolload", &json!({"outdoorMax": 33, "roof": "flat"})).unwrap();
+    let peak = r["peak"].as_f64().unwrap();
+    assert!(peak > 0.0 && peak <= r["sumOfPeaks"].as_f64().unwrap() + 1e-6);
+    assert_eq!(s.doc().unwrap().heat_load.cooling.outdoor_max_c, 33.0);
+    assert!(s.doc().unwrap().model.iter().filter_map(|e| space_of(e)).all(|p| p.options.cool_w.is_some_and(|w| w > 0.0)));
+    assert!(s.execute("coolload", &json!({"month": 13})).is_err());
+}

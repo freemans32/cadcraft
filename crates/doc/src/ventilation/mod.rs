@@ -14,6 +14,7 @@ mod control;
 mod control_report;
 mod control_schema;
 mod convention;
+mod cool_load;
 mod crossing;
 mod curtain;
 mod design;
@@ -68,6 +69,7 @@ pub use control::*;
 pub use control_report::*;
 pub use control_schema::*;
 pub use convention::*;
+pub use cool_load::*;
 pub use crossing::DuctCrossing;
 pub use curtain::*;
 pub use design::*;
@@ -488,6 +490,8 @@ pub(crate) fn subnetwork_layer(layer: &'static str, colour: Option<&str>) -> &'s
 mod accessory_tests;
 #[cfg(test)]
 mod control_schema_tests;
+#[cfg(test)]
+mod cool_load_tests;
 #[cfg(test)]
 mod design_tests;
 #[cfg(test)]

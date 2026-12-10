@@ -4722,3 +4722,36 @@ echo	Thermal bridges +{a} W/(m².K) ({b})	Ponts thermiques +{a} W/(m².K) ({b})
 echo	{a}: {b} W, {c} W/m²	{a} : {b} W, {c} W/m²
 echo	{a}: {b} W, {c} W/m² (height supposed)	{a} : {b} W, {c} W/m² (hauteur supposée)
 echo	Heating load: {a} W for {b} m² at {c} °C outside	Bilan chauffage : {a} W pour {b} m² à {c} °C extérieur
+	Cooling Load	Bilan climatisation
+	Heating and Cooling Load	Bilan chauffage et climatisation
+	Works out each cooled room's load hour by hour on a clear summer day (sun on each facade, occupants, lighting, equipment, fresh air) and writes its peak on the room.	Calcule heure par heure la charge de chaque local climatisé par un jour d'été clair (soleil sur chaque façade, occupants, éclairage, équipements, air neuf) et écrit sa pointe sur le local.
+	Heating	Chauffage
+	Cooling	Climatisation
+	Walls, windows and air	Parois, fenêtres et air
+	Latitude (degrees north)	Latitude (degrés nord)
+	North on the plan (degrees from x, 90: up)	Nord sur le plan (degrés depuis x, 90 : vers le haut)
+	Month	Mois
+	Outdoor temperature at the hottest hour	Température extérieure à l'heure la plus chaude
+	Day-night difference	Écart jour-nuit
+	Outdoor humidity at that hour (0 to 1)	Humidité extérieure à cette heure (0 à 1)
+	Humidity kept inside (0 to 1)	Humidité intérieure (0 à 1)
+	Sun protection	Protection solaire
+	Blind inside	Store intérieur
+	Blind or shade outside	Store ou brise-soleil extérieur
+	Solar factor of the windows (g)	Facteur solaire des fenêtres (g)
+	Sun absorbed by the walls (0.4 light, 0.8 dark)	Soleil absorbé par les murs (0,4 clair, 0,8 foncé)
+	Occupant, sensible	Occupant, sensible
+	Occupant, latent	Occupant, latent
+	Occupied from (solar hour)	Occupé de (heure solaire)
+	to	à
+	Share of the sun that is load at once (1: prudent)	Part du soleil restituée tout de suite (1 : prudent)
+	Clear sky worked out for the latitude and the month, solar hours (summer time is about 2 h ahead). Solar factors, protections and gains per occupant are estimates, to check.	Ciel clair calculé pour la latitude et le mois, en heures solaires (l'heure d'été a environ 2 h d'avance). Les facteurs solaires, protections et apports par occupant sont des estimations, à vérifier.
+	No cooled room: draw the rooms with Space (Draw > HVAC > Space).	Aucun local climatisé : dessinez les locaux avec Local (Dessin > CVC > Local).
+	Peak hour	Heure de pointe
+	Sun W	Soleil W
+	Gains W	Apports int. W
+	Latent W	Latent W
+	Building: {w} W at {h} h (the rooms' peaks add up to {s} W)	Bâtiment : {w} W à {h} h (la somme des pointes des locaux fait {s} W)
+	Each room's peak sizes its indoor unit; the building's sizes the outdoor unit.	La pointe de chaque local dimensionne son unité intérieure ; celle du bâtiment, le groupe extérieur.
+echo	{a}: {b} W at {c} h ({d} W latent), {e} W/m²	{a} : {b} W à {c} h ({d} W latent), {e} W/m²
+echo	Cooling load of the building: {a} W at {b} h (the rooms' peaks add up to {c} W)	Charge froid du bâtiment : {a} W à {b} h (la somme des pointes des locaux fait {c} W)

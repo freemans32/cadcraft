@@ -370,6 +370,8 @@ pub struct HeatLoadSettings {
     pub door_u: Option<f64>,
     pub bridges_u: Option<f64>,
     pub express_g: Option<f64>,
+    /// What the cooling load takes past the walls.
+    pub cooling: super::CoolingSettings,
 }
 
 impl Default for HeatLoadSettings {
@@ -396,6 +398,7 @@ impl Default for HeatLoadSettings {
             door_u: None,
             bridges_u: None,
             express_g: None,
+            cooling: super::CoolingSettings::default(),
         }
     }
 }
@@ -461,7 +464,7 @@ impl HeatLoadSettings {
         if !(self.unheated_b.is_finite() && (0.0..=1.0).contains(&self.unheated_b)) {
             return Err(invalid("The share lost to an unheated room is 0 to 1."));
         }
-        Ok(())
+        self.cooling.validate()
     }
 
     /// The glazing of the windows: the one chosen, else that of the period.
@@ -551,19 +554,36 @@ pub struct HeatLoad {
     pub unheated: usize,
 }
 
-/// One side of a room's outline, as far as it is on the outside, on an unheated room, or on a heated one.
-struct Sides {
-    outside_m: f64,
-    unheated_m: f64,
+/// The outer faces of a room: its outer walls side by side, its windows and its doors, each with its area (m², the walls' less the openings
+/// in them) and the direction it faces (a unit vector of the drawing, outwards), and the area of its walls on unheated rooms.
+pub(crate) struct Envelope {
+    pub walls: Vec<(f64, Vec2)>,
+    pub windows: Vec<(f64, Vec2)>,
+    pub doors: Vec<(f64, Vec2)>,
+    pub unheated_m2: f64,
 }
+
+impl Envelope {
+    pub fn walls_m2(&self) -> f64 {
+        self.walls.iter().map(|w| w.0).sum()
+    }
+    pub fn windows_m2(&self) -> f64 {
+        self.windows.iter().map(|w| w.0).sum()
+    }
+    pub fn doors_m2(&self) -> f64 {
+        self.doors.iter().map(|w| w.0).sum()
+    }
+}
+
+/// The rooms of a drawing: each with its handle, its data and its outline in drawing coordinates.
+pub(crate) type Rooms = Vec<(Handle, SpaceParams, Vec<Vec2>)>;
 
 impl crate::Drawing {
     /// The heating load of every heated room of model space with `s`.
     pub fn heat_load(&self, s: &HeatLoadSettings) -> Result<HeatLoad> {
         s.validate()?;
         let c = s.coefficients();
-        let rooms: Vec<(Handle, SpaceParams, Vec<Vec2>)> =
-            self.model.iter().filter(|e| space_of(e).is_some()).filter_map(|e| self.space_outline(e.handle).map(|(p, w)| (e.handle, p, w))).collect();
+        let rooms = self.rooms_in_plan();
         let openings = self.openings_in_plan();
         let mut out = HeatLoad {
             settings: s.clone(),
@@ -595,24 +615,8 @@ impl crate::Drawing {
                 r.air_m3h = 0.0;
                 r.walls_w = c.express_g.value * volume * dt;
             } else {
-                let sides = self.room_sides(p, outline, &rooms, *h);
-                let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
-                let (mut windows, mut doors) = (0.0, 0.0);
-                for (at, o) in &openings {
-                    if self.opening_on_outside(p, outline, &rooms, *h, *at) {
-                        let a = o.width_mm * o.height_mm / 1.0e6;
-                        match o.kind {
-                            OpeningKind::Door | OpeningKind::DoubleDoor => doors += a,
-                            OpeningKind::Window | OpeningKind::Bay => windows += a,
-                        }
-                    }
-                }
-                let gross = m(sides.outside_m) * height;
-                // Openings never take more than the wall they are in.
-                let scale = if windows + doors > gross && windows + doors > 0.0 { gross / (windows + doors) } else { 1.0 };
-                (r.windows_m2, r.doors_m2) = (windows * scale, doors * scale);
-                r.walls_m2 = gross - r.windows_m2 - r.doors_m2;
-                r.unheated_m2 = m(sides.unheated_m) * height;
+                let env = self.envelope(p, outline, &rooms, *h, &openings, height);
+                (r.walls_m2, r.windows_m2, r.doors_m2, r.unheated_m2) = (env.walls_m2(), env.windows_m2(), env.doors_m2(), env.unheated_m2);
                 r.roof_m2 = if s.roof == HeatRoof::None { 0.0 } else { area };
                 r.floor_m2 = if s.ground_floor { area } else { 0.0 };
                 r.walls_w = r.walls_m2 * c.wall.value * dt;
@@ -640,7 +644,7 @@ impl crate::Drawing {
     }
 
     /// The openings of model space: their centre and their data.
-    fn openings_in_plan(&self) -> Vec<(Vec2, crate::OpeningParams)> {
+    pub(crate) fn openings_in_plan(&self) -> Vec<(Vec2, crate::OpeningParams)> {
         self.model
             .iter()
             .filter_map(|e| match (&e.kind, crate::opening_of(e)) {
@@ -651,17 +655,32 @@ impl crate::Drawing {
     }
 
     /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, `Some(heated)` a room.
-    fn beyond(&self, p: &SpaceParams, rooms: &[(Handle, SpaceParams, Vec<Vec2>)], own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
+    fn beyond(&self, p: &SpaceParams, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
         let thick = self.wall_under(at, p.units.to_units(400.0)).map(|w| w.left_mm - w.right_mm).unwrap_or(0.0);
         let probe = at + out * p.units.to_units(thick + 300.0);
         rooms.iter().find(|r| r.0 != own && point_in_polygon(&r.2, probe)).map(|r| r.1.options.heated)
     }
 
-    /// How much of room `own`'s outline is on the outside and on unheated rooms, drawing units: each side looked at every 500 mm.
-    fn room_sides(&self, p: &SpaceParams, outline: &[Vec2], rooms: &[(Handle, SpaceParams, Vec<Vec2>)], own: Handle) -> Sides {
+    /// The rooms of model space, with their outline in drawing coordinates.
+    pub(crate) fn rooms_in_plan(&self) -> Rooms {
+        self.model.iter().filter(|e| space_of(e).is_some()).filter_map(|e| self.space_outline(e.handle).map(|(p, w)| (e.handle, p, w))).collect()
+    }
+
+    /// The outer faces of room `own` (outline `outline`, drawing coordinates) of height `height` m: each side looked at every 500 mm for
+    /// what is beyond it, and the openings of `openings` in its outer walls.
+    pub(crate) fn envelope(
+        &self,
+        p: &SpaceParams,
+        outline: &[Vec2],
+        rooms: &Rooms,
+        own: Handle,
+        openings: &[(Vec2, crate::OpeningParams)],
+        height: f64,
+    ) -> Envelope {
+        let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
         let ccw = shoelace(outline) > 0.0;
         let step = p.units.to_units(500.0);
-        let mut s = Sides { outside_m: 0.0, unheated_m: 0.0 };
+        let mut env = Envelope { walls: Vec::new(), windows: Vec::new(), doors: Vec::new(), unheated_m2: 0.0 };
         let n = outline.len();
         for i in 0..n {
             let (Some(&a), Some(&b)) = (outline.get(i), outline.get((i + 1) % n)) else { continue };
@@ -673,21 +692,46 @@ impl crate::Drawing {
             let out = if ccw { Vec2::new(d.y, -d.x) } else { Vec2::new(-d.y, d.x) };
             let pieces = (len / step).ceil().clamp(1.0, 10_000.0) as usize;
             let piece = len / pieces as f64;
+            let mut outside = 0.0;
             for k in 0..pieces {
                 let mid = a + d * (piece * (k as f64 + 0.5));
                 match self.beyond(p, rooms, own, mid, out) {
-                    None => s.outside_m += piece,
-                    Some(false) => s.unheated_m += piece,
+                    None => outside += piece,
+                    Some(false) => env.unheated_m2 += m(piece) * height,
                     Some(true) => {}
                 }
             }
+            if outside > 0.0 {
+                env.walls.push((m(outside) * height, out));
+            }
         }
-        s
+        for (at, o) in openings {
+            if let Some(out) = self.opening_on_outside(p, outline, rooms, own, *at) {
+                let a = o.width_mm * o.height_mm / 1.0e6;
+                match o.kind {
+                    OpeningKind::Door | OpeningKind::DoubleDoor => env.doors.push((a, out)),
+                    OpeningKind::Window | OpeningKind::Bay => env.windows.push((a, out)),
+                }
+            }
+        }
+        // The openings are taken out of the walls; they never take more than the walls they are in.
+        let (gross, holes) = (env.walls_m2(), env.windows_m2() + env.doors_m2());
+        if holes > 0.0 {
+            let scale = if holes > gross { gross / holes } else { 1.0 };
+            for o in env.windows.iter_mut().chain(env.doors.iter_mut()) {
+                o.0 *= scale;
+            }
+            let left = if gross > 0.0 { (gross - holes * scale) / gross } else { 0.0 };
+            for w in &mut env.walls {
+                w.0 *= left;
+            }
+        }
+        env
     }
 
-    /// Whether the opening centred at `at` is in an outer wall of room `own`: on one of its sides (within the wall's thickness), with the
-    /// outside beyond.
-    fn opening_on_outside(&self, p: &SpaceParams, outline: &[Vec2], rooms: &[(Handle, SpaceParams, Vec<Vec2>)], own: Handle, at: Vec2) -> bool {
+    /// The direction the opening centred at `at` faces, when it is in an outer wall of room `own`: on one of its sides (within the wall's
+    /// thickness), with the outside beyond.
+    fn opening_on_outside(&self, p: &SpaceParams, outline: &[Vec2], rooms: &Rooms, own: Handle, at: Vec2) -> Option<Vec2> {
         let ccw = shoelace(outline) > 0.0;
         let thick = self.wall_under(at, p.units.to_units(400.0)).map(|w| w.left_mm - w.right_mm).unwrap_or(0.0);
         let reach = p.units.to_units(thick + 100.0);
@@ -711,6 +755,6 @@ impl crate::Drawing {
                 best = Some((off, foot, out));
             }
         }
-        best.is_some_and(|(_, foot, out)| self.beyond(p, rooms, own, foot, out).is_none())
+        best.filter(|(_, foot, out)| self.beyond(p, rooms, own, *foot, *out).is_none()).map(|b| b.2)
     }
 }

@@ -1162,6 +1162,18 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
     ) {
         *start = Some("heatload");
     }
+    if row_tip(
+        ui,
+        crate::i18n::t("Cooling Load"),
+        crate::i18n::t(
+            "Works out each cooled room's load hour by hour on a clear summer day (sun on each facade, occupants, lighting, equipment, fresh air) and writes its peak on the room.",
+        ),
+        Some("Cooling Load"),
+        false,
+        thumbs::paint_quantities,
+    ) {
+        *start = Some("coolload");
+    }
 }
 
 #[cfg(test)]

@@ -28,6 +28,11 @@ const QUANTITIES: &[Item] = &[
         "Works out what each heated room loses on the coldest day, from its walls, windows, height and fresh air, and writes it on the room.",
         "heatload",
     ),
+    (
+        "Cooling Load",
+        "Works out each cooled room's load hour by hour on a clear summer day (sun on each facade, occupants, lighting, equipment, fresh air) and writes its peak on the room.",
+        "coolload",
+    ),
     ("Electrical Quantities", "The cables, devices, boards and loads of the level, for Excel.", "electakeoff"),
     ("Control Points", "The points, controllers and buses of the controls, for Excel.", "controltakeoff"),
     ("Structure Takeoff", "Adds up the steel and the slabs of the drawing.", "structtakeoff"),
