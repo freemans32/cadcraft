@@ -392,8 +392,9 @@ fn a_space_keeps_its_heating_and_cooling_settings_and_refuses_odd_ones() {
     assert_eq!((p.options.winter_c, p.options.summer_c, p.options.heated, p.options.cooled), (Some(21.0), Some(26.0), true, false));
     assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "winterTemp": 80})).is_err());
     assert!(s.execute("spaceedit", &json!({"handle": r["handle"], "ceilingHeight": 0.2})).is_err());
-    // Null goes back to the project's.
-    s.execute("spaceedit", &json!({"handle": r["handle"], "winterTemp": null})).unwrap();
+    // Null goes back to the Code de l'énergie's limits.
+    let back = s.execute("spaceedit", &json!({"handle": r["handle"], "winterTemp": null, "summerTemp": null})).unwrap();
+    assert_eq!((back["winterTemp"].as_f64(), back["summerTemp"].as_f64()), (Some(19.0), Some(26.0)));
     assert_eq!(space_of(s.doc().unwrap().entity(h(&r)).unwrap()).unwrap().options.winter_c, None);
 }
 

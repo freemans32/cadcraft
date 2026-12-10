@@ -95,10 +95,10 @@ pub struct SpaceOptions {
     /// Where that height comes from.
     #[serde(default, skip_serializing_if = "HeightSource::is_typed")]
     pub height_source: HeightSource,
-    /// The temperature the room is heated to, °C; `None`: the project's for its use.
+    /// The temperature the room is heated to, °C; `None`: [`DEFAULT_WINTER_C`].
     #[serde(default, rename = "winterTemp", skip_serializing_if = "Option::is_none")]
     pub winter_c: Option<f64>,
-    /// The temperature the room is cooled to, °C; `None`: the project's for its use.
+    /// The temperature the room is cooled to, °C; `None`: [`DEFAULT_SUMMER_C`].
     #[serde(default, rename = "summerTemp", skip_serializing_if = "Option::is_none")]
     pub summer_c: Option<f64>,
     /// Whether the room is heated (an unheated one only lowers what its neighbours lose through the walls they share).
@@ -168,6 +168,12 @@ impl Default for SpaceOptions {
         }
     }
 }
+
+/// The temperature a room is heated to when it is given none: the upper limit of heating, on average, of the Code de l'énergie, art. R241-26
+/// (dwellings, teaching, offices, premises open to the public and all others but those of R241-28 and R241-29).
+pub const DEFAULT_WINTER_C: f64 = 19.0;
+/// The temperature a room is cooled to when it is given none: the Code de l'énergie, art. R241-30, lets cooling run only above 26 °C inside.
+pub const DEFAULT_SUMMER_C: f64 = 26.0;
 
 /// The lowest and highest height under the ceiling a room is given, m.
 pub const CEILING_HEIGHT_RANGE_M: (f64, f64) = (1.0, 50.0);
@@ -262,6 +268,16 @@ impl SpaceParams {
     /// The volume, m³: the floor area by the height under the ceiling, when it is given.
     pub fn volume_m3(&self) -> Option<f64> {
         self.options.ceiling_height_m.map(|h| self.area_m2() * h)
+    }
+
+    /// The temperature it is heated to, °C: its own, else [`DEFAULT_WINTER_C`].
+    pub fn winter_c(&self) -> f64 {
+        self.options.winter_c.unwrap_or(DEFAULT_WINTER_C)
+    }
+
+    /// The temperature it is cooled to, °C: its own, else [`DEFAULT_SUMMER_C`].
+    pub fn summer_c(&self) -> f64 {
+        self.options.summer_c.unwrap_or(DEFAULT_SUMMER_C)
     }
 
     /// The height under the ceiling usual for its use, m, given when nothing on the plan says: 2.50 in a dwelling, 2.70 in a workplace.

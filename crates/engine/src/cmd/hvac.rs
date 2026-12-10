@@ -28,8 +28,8 @@ pub fn specs() -> Vec<CommandSpec> {
                  flow? (m³/h), showFlow? (false: the label does not show the flow), area? (m², \
                  given by hand; null: the outline's), voidHeight? (mm available above the false ceiling for ducts), labelHeight? (mm), \
                  ceilingHeight? (m under the ceiling, or \"auto\": read on the plan from a text HSP…, the false ceiling, the walls, else the \
-                 usual one of its use, marked supposed), winterTemp? summerTemp? (°C it is heated and cooled to; null: the project's), heated? cooled?} \
-                 → {handle, area (m²), flow (m³/h), ceilingHeight (m), heightSource: typed|text|ceiling|walls|supposed, volume (m³)}",
+                 usual one of its use, marked supposed), winterTemp? summerTemp? (°C it is heated and cooled to; null: 19 and 26, Code de l'énergie R241-26 and R241-30), heated? cooled?} \
+                 → {handle, area (m²), flow (m³/h), ceilingHeight (m), heightSource: typed|text|ceiling|walls|supposed, volume (m³), winterTemp, summerTemp}",
             )
             .interactive(|s| Ok(Box::new(SpaceAddM::new(s)))),
         CommandSpec::new("dwellingcheck", "Dwelling Check", run_dwellingcheck)
@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
                  area? (m²; null: the outline's), flow? (m³/h; null: the labour code's or the dwelling order's), \
                  voidHeight? (mm available above the false ceiling for ducts; null: the unit's), ceilingHeight? (m, \"auto\" or null), \
                  winterTemp? summerTemp? (°C or null), heated? cooled?} \
-                 → {regenerated, flow, ceilingHeight, heightSource, volume}",
+                 → {regenerated, flow, ceilingHeight, heightSource, volume, winterTemp, summerTemp}",
             )
             .interactive(|s| Ok(Box::new(SpaceEditM::new(s)))),
         CommandSpec::new("airterminaledit", "Edit Air Terminal", run_airterminaledit)
@@ -231,7 +231,10 @@ fn detect_height(d: &Drawing, p: &mut SpaceParams, world: &[Vec2]) {
 
 /// What a call returns about a space's height and volume.
 fn height_value(p: &SpaceParams) -> Value {
-    json!({ "ceilingHeight": p.options.ceiling_height_m, "heightSource": p.options.height_source.name(), "volume": p.volume_m3() })
+    json!({
+        "ceilingHeight": p.options.ceiling_height_m, "heightSource": p.options.height_source.name(), "volume": p.volume_m3(),
+        "winterTemp": p.winter_c(), "summerTemp": p.summer_c(),
+    })
 }
 
 /// DWELLINGCHECK: what each dwelling extracts against what the order of 1982 asks of it (article 4).
@@ -1082,6 +1085,8 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
         "ceilingHeight": one(heights.iter().map(|v| v["ceilingHeight"].clone()).collect()),
         "heightSource": one(heights.iter().map(|v| v["heightSource"].clone()).collect()),
         "volume": one(heights.iter().map(|v| v["volume"].clone()).collect()),
+        "winterTemp": one(heights.iter().map(|v| v["winterTemp"].clone()).collect()),
+        "summerTemp": one(heights.iter().map(|v| v["summerTemp"].clone()).collect()),
     }))
 }
 

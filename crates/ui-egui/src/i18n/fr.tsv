@@ -4643,3 +4643,5 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Cooled	Climatisé
 	Looks for a text HSP…, the false ceiling, the walls; else the usual height of the use, marked to check	Cherche un texte HSP…, le faux plafond, les murs ; sinon la hauteur habituelle de l'usage, marquée à vérifier
 	From a text of the plan	Lue sur un texte du plan
+	default	par défaut
+	Code de l'énergie: heating limited to 19 °C on average (art. R241-26), cooling only above 26 °C (art. R241-30). Type a value to change it; empty goes back to it.	Code de l'énergie : chauffage limité à 19 °C en moyenne (art. R241-26), climatisation seulement au-dessus de 26 °C (art. R241-30). Tapez une valeur pour la changer ; vide revient à celle-ci.

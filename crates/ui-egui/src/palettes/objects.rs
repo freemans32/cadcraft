@@ -1685,14 +1685,20 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
     {
         prop_row(ui, "Volume", |ui| read_only(ui, &v));
     }
-    for (label, key, id, value) in [
-        ("Heated to (°C)", "winterTemp", "space_winter", spaces.iter().map(|p| p.options.winter_c).collect::<Vec<_>>()),
-        ("Cooled to (°C)", "summerTemp", "space_summer", spaces.iter().map(|p| p.options.summer_c).collect::<Vec<_>>()),
+    for (label, key, id, value, by_default) in [
+        ("Heated to (°C)", "winterTemp", "space_winter", spaces.iter().map(SpaceParams::winter_c).collect::<Vec<_>>(), spaces.iter().all(|p| p.options.winter_c.is_none())),
+        ("Cooled to (°C)", "summerTemp", "space_summer", spaces.iter().map(SpaceParams::summer_c).collect::<Vec<_>>(), spaces.iter().all(|p| p.options.summer_c.is_none())),
     ] {
-        let shown = shared(&value.iter().map(|t| t.map(|t| format!("{t:.1}")).unwrap_or_default()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        let shown = shared(&value.iter().map(|t| format!("{t:.1}")).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
         prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with((id, ids)), shown).filter(|t| t != VARIES) {
-                // Empty: the project's temperature for the room's use.
+            let typed = edit_field(ui, ui.scope_id().with((id, ids)), shown);
+            if by_default {
+                ui.label(egui::RichText::new(crate::tl!("default")).color(Tokens::get().text_dim)).on_hover_text(crate::tl!(
+                    "Code de l'énergie: heating limited to 19 °C on average (art. R241-26), cooling only above 26 °C (art. R241-30). Type a value to change it; empty goes back to it."
+                ));
+            }
+            if let Some(t) = typed.filter(|t| t != VARIES) {
+                // Empty: back to the default of the Code de l'énergie.
                 if t.trim().is_empty() {
                     action = edit(key, Value::Null);
                 } else if let Some(v) = number(Some(t.replace(',', ".")), bad) {
