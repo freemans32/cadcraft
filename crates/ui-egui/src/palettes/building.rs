@@ -11,7 +11,7 @@ use crate::CadApp;
 use crate::theme::Tokens;
 
 /// The building tabs, after Drafting and Modeling.
-pub(super) const TABS: &[&str] = &["Architecture", "Furniture", "HVAC", "Plumbing", "Regulation", "Electricity"];
+pub(super) const TABS: &[&str] = &["Architecture", "Furniture", "HVAC", "Plumbing", "Regulation", "Electricity", "Tools"];
 
 /// Where the state of the sections travels while a tab is drawn, and whether the section being drawn is open.
 pub(super) fn sections_id() -> egui::Id {
@@ -155,6 +155,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui, tab: &str) {
         "Furniture" => super::furniture::body(app, ui),
         "Regulation" => super::regulation::body(app, ui),
         "Electricity" => super::electricity::body(app, ui),
+        "Tools" => super::tools::body(app, ui),
         _ => {}
     }
 }

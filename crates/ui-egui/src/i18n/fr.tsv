@@ -4625,3 +4625,6 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	{n} lines are not part of a recognised run	{n} traits ne font partie d'aucun tronçon reconnu
 	Nothing doubtful: Convert makes everything.	Rien de douteux : « Convertir » fait tout.
 	Layers left out, they look like annotations: {names}	Calques laissés de côté, ils ressemblent à des annotations : {names}
+	Charts and legends	Tableaux et légendes
+	The points, controllers and buses of the controls, for Excel.	Les points, régulateurs et bus de la régulation, pour Excel.
+	Adds up the steel and the slabs of the drawing.	Additionne l'acier et les dalles du dessin.

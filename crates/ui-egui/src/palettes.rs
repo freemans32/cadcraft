@@ -23,6 +23,7 @@ mod plumbing;
 pub(crate) use objects::pipe_service_label;
 mod regulation;
 mod thumbs;
+mod tools;
 pub(crate) use objects::is_parametric;
 pub(crate) use thumbs::paint_part;
 pub mod patterns;
@@ -214,6 +215,11 @@ fn paint_tab_icon(p: &egui::Painter, r: Rect, name: &str, colour: Color32) {
             dot(0.2, 0.4, 1.6);
             dot(0.5, 0.15, 1.6);
             dot(0.8, 0.5, 1.6);
+        }
+        "Tools" => {
+            poly(&[(0.15, 0.85), (0.6, 0.4)], false);
+            poly(&[(0.7, 0.1), (0.9, 0.3), (0.75, 0.4), (0.6, 0.25)], true);
+            dot(0.2, 0.8, 1.6);
         }
         "Electricity" => poly(&[(0.6, 0.05), (0.2, 0.55), (0.5, 0.55), (0.4, 0.95), (0.82, 0.4), (0.52, 0.4)], true),
         _ => {
