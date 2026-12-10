@@ -993,9 +993,10 @@ fn make(layer: &Layer, run: Run, labels: &[(Seg, String)], mm: f64, warnings: &m
         if labelled.is_none() {
             warn(warnings, "height", String::new(), format!("{width}x{height}"));
         }
-        (format!("{width}x{height}"), json!({ "points": points, "width": width, "height": height, "air": air }))
+        // `flexible` is said every time: the duct tool keeps the last one used.
+        (format!("{width}x{height}"), json!({ "points": points, "width": width, "height": height, "air": air, "flexible": false }))
     } else {
-        (format!("Ø{}", run.d), json!({ "points": points, "diameter": run.d, "air": air }))
+        (format!("Ø{}", run.d), json!({ "points": points, "diameter": run.d, "air": air, "flexible": false }))
     };
     if let Some(a) = near(labels, run.axis, mm, altitude_in) {
         call["altitude"] = json!(a);
@@ -1228,17 +1229,201 @@ fn picked_blocks(p: &Value) -> HashMap<String, HashSet<Handle>> {
     out
 }
 
-/// A multiline text without its formatting codes: `{\fArial|b0;004}` is `004`.
+/// The flexible ducts drawn as bellows: clusters of short lines joined end to end (the folds), long and narrow, not on a run already found. Each
+/// becomes a round run along its middle, as wide as it is drawn.
+fn bellows(lines: &[Seg], runs: &[Run], mm: f64) -> Vec<Run> {
+    let short: Vec<&Seg> = lines.iter().filter(|l| l.a.dist(l.b) * mm <= 250.0).collect();
+    let tol = 15.0 / mm;
+    let cell = |p: Vec2| ((p.x / tol).floor() as i64, (p.y / tol).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, l) in short.iter().enumerate() {
+        for p in [l.a, l.b] {
+            grid.entry(cell(p)).or_default().push(i);
+        }
+    }
+    let mut parent: Vec<usize> = (0..short.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for (i, l) in short.iter().enumerate() {
+        for p in [l.a, l.b] {
+            let (cx, cy) = cell(p);
+            for k in (cx - 1..=cx + 1).flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y))) {
+                for &j in grid.get(&k).into_iter().flatten() {
+                    if j != i && (short[j].a.dist(p) <= tol || short[j].b.dist(p) <= tol) {
+                        let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                        parent[a] = b;
+                    }
+                }
+            }
+        }
+    }
+    let mut groups: HashMap<usize, Vec<Vec2>> = HashMap::new();
+    for (i, l) in short.iter().enumerate() {
+        let r = root(&mut parent, i);
+        groups.entry(r).or_default().extend([l.a, l.b]);
+    }
+    let mut found = Vec::new();
+    for pts in groups.values().filter(|p| p.len() >= 20) {
+        let n = pts.len() as f64;
+        let mean = pts.iter().fold(Vec2::new(0.0, 0.0), |a, p| a + *p) * (1.0 / n);
+        let (mut sxx, mut syy, mut sxy) = (0.0, 0.0, 0.0);
+        for p in pts {
+            let q = *p - mean;
+            sxx += q.x * q.x;
+            syy += q.y * q.y;
+            sxy += q.x * q.y;
+        }
+        let angle = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+        let (u, v) = (Vec2::new(angle.cos(), angle.sin()), Vec2::new(-angle.sin(), angle.cos()));
+        let span = |w: Vec2| pts.iter().map(|p| dot(*p - mean, w)).fold((f64::MAX, f64::MIN), |(lo, hi), t| (lo.min(t), hi.max(t)));
+        let ((t0, t1), (s0, s1)) = (span(u), span(v));
+        let (long, wide) = ((t1 - t0) * mm, (s1 - s0) * mm);
+        if long < 300.0 || long < 2.5 * wide || !(80.0..=520.0).contains(&wide) {
+            continue;
+        }
+        let Some(d) = DIAMETERS.into_iter().min_by(|a, b| (a - wide).abs().total_cmp(&(b - wide).abs())) else { continue };
+        let mid = mean + v * ((s0 + s1) / 2.0);
+        let axis = Seg { a: mid + u * t0, b: mid + u * t1 };
+        if runs.iter().any(|r| distance(r.axis, (axis.a + axis.b) * 0.5) <= r.d / mm / 2.0) {
+            continue;
+        }
+        found.push(Run { d, axis });
+    }
+    found
+}
+
+/// The flexible ducts of a layer, round whatever the layer, each with the air of the terminal at one of its ends when nothing else says it.
+fn flex_makes(
+    layer: &Layer,
+    lines: &[Seg],
+    runs: &[Run],
+    labels: &[(Seg, String)],
+    wanted: &[(&Block, &(String, bool, String))],
+    mm: f64,
+    warnings: &mut Vec<Value>,
+) -> Vec<Make> {
+    if PIPES.contains(&layer.kind.as_str()) {
+        return Vec::new();
+    }
+    let found = bellows(lines, runs, mm);
+    let round = Layer { name: layer.name.clone(), kind: "round".to_string(), ask: layer.ask.clone() };
+    found
+        .iter()
+        .map(|r| {
+            let mut m = make(&round, *r, labels, mm, warnings);
+            m.call["flexible"] = json!(true);
+            if m.call["air"].as_str().is_none_or(|a| a == "auto")
+                && let Some(air) = end_terminal_air(wanted, r.axis, mm)
+            {
+                m.call["air"] = json!(air);
+            }
+            m
+        })
+        .collect()
+}
+
+/// The air of the terminal at one end of a flexible duct (its centre within 600 mm of the end).
+fn end_terminal_air(wanted: &[(&Block, &(String, bool, String))], axis: Seg, mm: f64) -> Option<&'static str> {
+    wanted
+        .iter()
+        .filter_map(|(b, (kind, _, _))| Some((TERMINALS.iter().find(|t| t.0 == kind)?.1, b.centre.dist(axis.a).min(b.centre.dist(axis.b)))))
+        .filter(|(_, d)| *d * mm <= 600.0)
+        .min_by(|x, y| x.1.total_cmp(&y.1))
+        .map(|x| x.0)
+}
+
+/// The body of a unit drawn as a block: the largest closed rectangle of its drawing, square to the block (its arrows, its flaps and its box of
+/// terminals left out). Its centre, and its sides along and across the block's axis.
+fn body(b: &Block, mm: f64) -> Option<(Vec2, (f64, f64))> {
+    let r = b.rotation.to_radians();
+    let (u, v) = (Vec2::new(r.cos(), r.sin()), Vec2::new(-r.sin(), r.cos()));
+    let tol = 5.0 / mm;
+    // Each side in the block's frame: (fixed coordinate, from, to).
+    let (mut along, mut across): (Vec<(f64, f64, f64)>, Vec<(f64, f64, f64)>) = (Vec::new(), Vec::new());
+    for l in &b.lines {
+        let (a, c) = ((dot(l.a, u), dot(l.a, v)), (dot(l.b, u), dot(l.b, v)));
+        if (a.1 - c.1).abs() <= tol && (a.0 - c.0).abs() > tol {
+            along.push((a.1, a.0.min(c.0), a.0.max(c.0)));
+        } else if (a.0 - c.0).abs() <= tol && (a.1 - c.1).abs() > tol {
+            across.push((a.0, a.1.min(c.1), a.1.max(c.1)));
+        }
+    }
+    let side = |sides: &[(f64, f64, f64)], at: f64, from: f64, to: f64| {
+        sides.iter().any(|s| (s.0 - at).abs() <= tol && s.1 <= from + tol && s.2 >= to - tol)
+    };
+    let mut best: Option<(f64, f64, f64, f64)> = None;
+    for (i, h) in along.iter().enumerate() {
+        for k in &along[i + 1..] {
+            let (lo, hi) = (h.0.min(k.0), h.0.max(k.0));
+            if hi - lo <= tol || (h.1 - k.1).abs() > tol || (h.2 - k.2).abs() > tol {
+                continue;
+            }
+            let (from, to) = (h.1.max(k.1), h.2.min(k.2));
+            if (to - from) * (hi - lo) > best.map_or(0.0, |b| (b.1 - b.0) * (b.3 - b.2)) && side(&across, from, lo, hi) && side(&across, to, lo, hi) {
+                best = Some((from, to, lo, hi));
+            }
+        }
+    }
+    let (u0, u1, v0, v1) = best?;
+    let ((w, h), (bw, bh)) = ((u1 - u0, v1 - v0), b.size);
+    // Too small a part of the block to be its body (a grille, a flap).
+    (w * h >= 0.1 * bw * bh).then(|| (u * ((u0 + u1) / 2.0) + v * ((v0 + v1) / 2.0), (w, h)))
+}
+
+/// Turns on the layers the new objects are on, and those inside their blocks: a drawing may keep them off, and what was made would not show.
+fn show_made(s: &mut Session, handles: &[Value]) -> Result<()> {
+    let made: HashSet<&str> = handles.iter().filter_map(Value::as_str).collect();
+    let d = s.doc()?;
+    let (mut layers, mut blocks, mut seen) = (HashSet::new(), Vec::new(), HashSet::new());
+    for e in d.model.iter().filter(|e| made.contains(e.handle.hex().as_str())) {
+        layers.insert(e.common.layer.clone());
+        if let EntityKind::Insert(i) = &e.kind {
+            blocks.push(i.block.clone());
+        }
+    }
+    while let Some(name) = blocks.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        for e in d.block(&name).map(|b| b.entities.iter().cloned().collect::<Vec<_>>()).unwrap_or_default() {
+            layers.insert(e.common.layer.clone());
+            if let EntityKind::Insert(i) = &e.kind {
+                blocks.push(i.block.clone());
+            }
+        }
+    }
+    let doc = s.doc_mut()?;
+    for n in layers.iter().filter(|n| n.as_str() != "0") {
+        if let Some(l) = doc.layer_mut(n) {
+            l.on = true;
+            l.frozen = false;
+        }
+    }
+    Ok(())
+}
+
+/// A multiline text without its formatting codes: `{\\fArial|b0;004}` is `004`, a new line (`\\P`) a space.
 fn plain(text: &str) -> String {
     let mut out = String::new();
-    let mut code = false;
-    for c in text.chars() {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
         match c {
-            '\\' => code = true,
-            ';' if code => code = false,
+            '\\' => match chars.next() {
+                // These take a value up to `;`.
+                Some('f' | 'F' | 'H' | 'C' | 'c' | 'T' | 'Q' | 'W' | 'A' | 'p') => {
+                    chars.by_ref().find(|c| *c == ';');
+                }
+                Some('P' | 'X' | '~') => out.push(' '),
+                Some('\\') => out.push('\\'),
+                _ => {}
+            },
             '{' | '}' => {}
-            _ if !code => out.push(c),
-            _ => {}
+            _ => out.push(c),
         }
     }
     out.trim().to_string()
@@ -1320,11 +1505,58 @@ fn model_name(block: &str) -> String {
 /// What placing the blocks shares: the unit, the labels, the models already kept and the terminals made.
 struct Placing<'a> {
     mm: f64,
+    /// The terminals asked for: where, and whether the air comes out of them.
+    outlets: &'a [(Vec2, bool)],
     labels: &'a [(Seg, String)],
     saved: HashSet<String>,
     terminals: Vec<Value>,
     /// The axes of the ducts just made, where an accessory is put.
     axes: Vec<Seg>,
+}
+
+/// The cooling and heating powers of an indoor unit, kW: written in the label nearest to it within 1.5 m (« P.F : 3,4kW », « P.C : 4,2kW »;
+/// a lone « 3,4 kW » is its cooling), else the cooling one read in its model's code (« FFA35 », « FXDQ20 »: tenths of a kW).
+fn unit_powers(labels: &[(Seg, String)], name: &str, centre: Vec2, mm: f64) -> (Option<f64>, Option<f64>) {
+    let kw = |t: &str| leading_number(t.trim_start_matches([' ', ':', '=']));
+    let label = labels
+        .iter()
+        .map(|(at, t)| (at.a.dist(centre).min(at.b.dist(centre)), plain(t)))
+        .filter(|(d, t)| *d * mm <= 1500.0 && t.to_lowercase().contains("kw"))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|x| x.1.to_lowercase().replace(['\n', '\\'], " "));
+    let after = |t: &str, marks: &[&str]| marks.iter().find_map(|m| kw(t.split_once(m)?.1)).filter(|k| (0.5..=200.0).contains(k));
+    let (mut cooling, mut heating) = (None, None);
+    if let Some(t) = &label {
+        cooling = after(t, &["p.f", "pf", "froid", "cooling"]);
+        heating = after(t, &["p.c", "pc", "chaud", "heating"]);
+        if cooling.is_none() && heating.is_none() {
+            cooling = t.find("kw").and_then(|i| {
+                let before = t.get(..i)?.trim_end();
+                let start = before.rfind(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.')).map_or(0, |j| j + 1);
+                kw(before.get(start..)?)
+            });
+        }
+    }
+    // The code of the model, in the name or in the label: letters then two or three digits (« FFA35 »).
+    let code = |t: &str| {
+        t.split(|c: char| !c.is_ascii_alphanumeric()).find_map(|w| {
+            let digits: String = w.chars().skip_while(char::is_ascii_alphabetic).take_while(char::is_ascii_digit).collect();
+            let letters = w.chars().take_while(char::is_ascii_alphabetic).count();
+            ((2..=4).contains(&letters) && (2..=3).contains(&digits.len())).then(|| digits.parse::<f64>().ok().map(|n| n / 10.0)).flatten()
+        })
+    };
+    let cooling = cooling.or_else(|| code(&name.to_uppercase())).or_else(|| label.as_deref().and_then(|t| code(&t.to_uppercase())));
+    (cooling, heating)
+}
+
+/// Where a ducted unit blows: towards its nearest supply terminal, or away from its nearest return, within 5 m, along whichever of its two axes
+/// points most to it. The direction, and which axis (0: along the block).
+fn ducted_supply(outlets: &[(Vec2, bool)], centre: Vec2, axes: [Vec2; 2], mm: f64) -> Option<(Vec2, usize)> {
+    let (p, out) = outlets.iter().filter(|o| o.0.dist(centre) * mm <= 5000.0).min_by(|a, b| a.0.dist(centre).total_cmp(&b.0.dist(centre)))?;
+    let to = *p - centre;
+    let k = if dot(to, axes[0]).abs() >= dot(to, axes[1]).abs() { 0 } else { 1 };
+    let sign = dot(to, axes[k]).signum() * if *out { 1.0 } else { -1.0 };
+    Some((axes[k] * sign, k))
 }
 
 /// Creates the object a block stands for.
@@ -1380,10 +1612,30 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
         let made = super::elec::run_device_add(s, &call)?;
         Ok(made["handles"].clone())
     } else if EQUIPMENT.contains(&kind) {
-        let call = json!({ "at": at, "kind": kind, "length": length, "width": width, "rotation": b.rotation });
+        // Measured on its body, not on its arrows; a ducted unit is turned to blow towards its nearest supply (or away from its nearest return).
+        let (centre, (along, across)) = body(b, mm).unwrap_or((b.centre, b.size));
+        let r = b.rotation.to_radians();
+        let axes = [Vec2::new(r.cos(), r.sin()), Vec2::new(-r.sin(), r.cos())];
+        let blows = (kind == "ducted").then(|| ducted_supply(ctx.outlets, centre, axes, mm)).flatten();
+        let (length, width, rotation) = match blows {
+            Some((s, k)) => {
+                let (l, w) = if k == 0 { (across, along) } else { (along, across) };
+                ((l * mm).round(), (w * mm).round(), s.x.atan2(-s.y).to_degrees())
+            }
+            None => ((along * mm).round(), (across * mm).round(), b.rotation),
+        };
+        let mut call = json!({ "at": [centre.x, centre.y], "kind": kind, "length": length, "width": width, "rotation": rotation });
+        let (cooling, heating) = unit_powers(ctx.labels, &b.name, centre, mm);
+        // A cassette is chosen by its power (its drawing holds its arrows and its panel, not its size).
+        if kind == "cassette"
+            && let Some(kw) = cooling
+        {
+            call.as_object_mut().map(|c| (c.remove("length"), c.remove("width")));
+            call["capacity"] = json!(kw);
+        }
         let made = super::equipment::run_add(s, &call)?;
-        // The power of the library\'s default model says nothing about this unit: left blank.
-        super::equipment::run_edit(s, &json!({ "handle": made["handle"], "capacityKw": null, "heatingKw": null }))?;
+        // The powers written by the unit, else blank: the library model\'s say nothing about this one.
+        super::equipment::run_edit(s, &json!({ "handle": made["handle"], "capacityKw": cooling, "heatingKw": heating }))?;
         if save && ctx.saved.insert(b.name.clone()) {
             super::equipment::run_model_save(s, &json!({ "handle": made["handle"], "name": model_name(&b.name) }))?;
         }
@@ -1427,6 +1679,30 @@ fn block_reducers(
     reduced
 }
 
+/// The terminals asked for: where, and whether the air comes out of them.
+fn outlets_of(wanted: &[(&Block, &(String, bool, String))]) -> Vec<(Vec2, bool)> {
+    wanted
+        .iter()
+        .filter_map(|(b, (k, _, _))| match k.as_str() {
+            "supplyTerminal" => Some((b.centre, true)),
+            "extractTerminal" => Some((b.centre, false)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What each layer would give as ducts of any section, flexible ones drawn as bellows included (a layer may hold nothing else).
+fn layer_counts(plan: &Plan, mm: f64) -> BTreeMap<String, usize> {
+    plan.layers
+        .iter()
+        .filter(|(_, d)| d.lines.len() <= MAX_LINES)
+        .map(|(name, d)| {
+            let runs = detect(&d.lines, mm, "auto").0;
+            (name.clone(), runs.len() + bellows(&d.lines, &runs, mm).len())
+        })
+        .collect()
+}
+
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconvert";
     let layers = asked_layers(p)?;
@@ -1459,12 +1735,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let Some(((unit, mm, insunits), _)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
     // What each layer would give as ducts of any section, in the unit chosen.
-    let found: BTreeMap<String, usize> = plan
-        .layers
-        .iter()
-        .filter(|(_, d)| d.lines.len() <= MAX_LINES)
-        .map(|(name, d)| (name.clone(), detect(&d.lines, mm, "auto").0.len()))
-        .collect();
+    let found = layer_counts(&plan, mm);
 
     // `only` on a block: just the references picked on the plan, not all that carry its name.
     let only = picked_blocks(p);
@@ -1481,6 +1752,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (mut warnings, mut makes, mut round) = (Vec::new(), Vec::new(), Vec::new());
     let (mut alone, mut skipped) = (0, 0);
+    let mut flexes: Vec<Make> = Vec::new();
     for layer in &layers {
         let Some(d) = drawn(&layer.name) else { continue };
         // A layer of symbols drawn by hand: its circles become devices, its lines are their drawing.
@@ -1488,6 +1760,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         let (runs, left) = detect(&d.lines, mm, &layer.kind);
+        flexes.extend(flex_makes(layer, &d.lines, &runs, &plan.labels, &wanted, mm, &mut warnings));
         alone += left;
         skipped += d.skipped;
         for r in runs {
@@ -1503,6 +1776,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let reduced = block_reducers(&wanted, &mut makes, &plan.labels, mm, &mut warnings);
     warnings.extend(disagreements(&round, &plan.labels, mm));
     settle_shapes(&mut makes, &layers, &plan.labels, mm);
+    // The flexible ducts stay round whatever their neighbours.
+    makes.append(&mut flexes);
     for m in &mut makes {
         m.found = m.kind.clone();
     }
@@ -1530,7 +1805,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         *t = (t.0 + 1, t.1 + m.length);
     }
     let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
-    let mut ctx = Placing { mm, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
+    let outlets = outlets_of(&wanted);
+    let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && (!makes.is_empty() || !wanted.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {
@@ -1611,6 +1887,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         {
             refuse("connect", e);
         }
+        show_made(s, &handles)?;
         if bool_or(p, "hide", false) {
             let off: Vec<String> = layers
                 .iter()

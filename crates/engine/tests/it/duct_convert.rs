@@ -492,3 +492,106 @@ fn circles_drawn_by_hand_become_devices_tagged_with_the_number_beside_them() {
     );
     assert_eq!(visible(|k| matches!(k, cadcraft_doc::EntityKind::Line(_))), 1, "the wire stays");
 }
+
+/// Draws the lines given on the current layer and makes them a block inserted at `at`.
+fn block_of(s: &mut Session, name: &str, drawn: &[([f64; 2], [f64; 2])], at: [f64; 2]) {
+    let before: std::collections::HashSet<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    lines(s, drawn);
+    let new: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).filter(|h| !before.contains(h)).collect();
+    s.execute("select", &json!({ "handles": new })).unwrap();
+    s.execute("block", &json!({ "name": name, "base": [0, 0], "keep": "delete" })).unwrap();
+    s.execute("insert", &json!({ "name": name, "at": at })).unwrap();
+}
+
+fn square(side: f64) -> Vec<([f64; 2], [f64; 2])> {
+    let h = side / 2.0;
+    vec![([-h, -h], [h, -h]), ([h, -h], [h, h]), ([h, h], [-h, h]), ([-h, h], [-h, -h])]
+}
+
+#[test]
+fn bellows_become_a_flexible_duct_carrying_its_terminals_air_on_a_layer_that_was_off() {
+    let mut s = metric_on("TERM");
+    block_of(&mut s, "Bouche de soufflage 600x600", &square(600.0), [0.0, 1200.0]);
+    s.execute("layer.new", &json!({ "name": "SOUPLES", "current": true })).unwrap();
+    // A bellows 200 wide from 300 to 1100: a rung and two folds every 73 mm.
+    let mut folds = Vec::new();
+    let mut y = 300.0;
+    while y + 73.0 <= 1100.0 {
+        folds.push(([-63.5, y], [63.5, y]));
+        folds.push(([-63.5, y], [-100.0, y + 36.5]));
+        folds.push(([-100.0, y + 36.5], [-63.5, y + 73.0]));
+        folds.push(([63.5, y], [100.0, y + 36.5]));
+        folds.push(([100.0, y + 36.5], [63.5, y + 73.0]));
+        y += 73.0;
+    }
+    lines(&mut s, &folds);
+    // CADCraft's own layers turned off in the drawing: what is made on them must show.
+    for name in ["M-HVAC-DUCT", "M-HVAC-DUCT-SUP", "M-HVAC-DIFF", "M-HVAC-SUPPLY"] {
+        s.execute("layer.new", &json!({ "name": name })).unwrap();
+        s.execute("layer.set", &json!({ "name": name, "on": false })).unwrap();
+    }
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    assert!(seen["found"]["SOUPLES"].as_u64().unwrap() >= 1, "a layer of bellows alone is found");
+    let done = s
+        .execute(
+            "ductconvert",
+            &json!({ "layers": ["SOUPLES"], "blocks": [{ "name": "Bouche de soufflage 600x600", "as": "supplyTerminal" }], "hide": true }),
+        )
+        .unwrap();
+    assert_eq!(done["problems"], json!([]));
+    let d = s.doc().unwrap();
+    let flex: Vec<_> = d.model.iter().filter_map(|e| Some((e, cadcraft_doc::duct_of(e)?))).filter(|(_, p)| p.flexible).collect();
+    assert_eq!(flex.len(), 1);
+    assert!((flex[0].1.diameter_mm - 200.0).abs() < 1.0);
+    assert_eq!(flex[0].1.air, cadcraft_doc::AirDirection::Supply);
+    for (e, _) in &flex {
+        assert!(d.layers.iter().any(|l| l.name == e.common.layer && l.on), "{} is on", e.common.layer);
+    }
+}
+
+#[test]
+fn a_ducted_unit_blows_towards_its_supply_terminal_and_a_cassette_is_chosen_by_its_power() {
+    let mut s = metric_on("CVC");
+    // The unit is drawn 789 wide along its block's X: its air goes along Y, where the supply terminal is.
+    block_of(
+        &mut s,
+        "Unité gainable fxdq20",
+        &[
+            ([-394.5, -321.5], [394.5, -321.5]),
+            ([394.5, -321.5], [394.5, 321.5]),
+            ([394.5, 321.5], [-394.5, 321.5]),
+            ([-394.5, 321.5], [-394.5, -321.5]),
+        ],
+        [0.0, 0.0],
+    );
+    block_of(&mut s, "Bouche de soufflage 600", &square(600.0), [0.0, -1200.0]);
+    // A cassette's arrows make its drawing 1374 wide; its label gives its power.
+    let mut cassette = square(570.0);
+    for (a, b) in [([0.0, 400.0], [0.0, 687.0]), ([0.0, -400.0], [0.0, -687.0]), ([400.0, 0.0], [687.0, 0.0]), ([-400.0, 0.0], [-687.0, 0.0])] {
+        cassette.push((a, b));
+    }
+    block_of(&mut s, "Cassette 4 voies", &cassette, [5000.0, 0.0]);
+    s.execute("mtext", &json!({ "at": [5400.0, 900.0], "text": "FFA35A9\\PP.C : 4,2kW\\PP.F : 3,4kW", "height": 100 })).unwrap();
+    let done = s
+        .execute(
+            "ductconvert",
+            &json!({ "blocks": [
+                { "name": "Unité gainable fxdq20", "as": "ducted" },
+                { "name": "Bouche de soufflage 600", "as": "supplyTerminal" },
+                { "name": "Cassette 4 voies", "as": "cassette" }
+            ] }),
+        )
+        .unwrap();
+    assert_eq!(done["problems"], json!([]));
+    let d = s.doc().unwrap();
+    let units: Vec<_> = d.model.iter().filter_map(|e| Some((e, cadcraft_doc::equipment_of(e)?))).collect();
+    let (unit, ducted) = units.iter().find(|(_, p)| p.kind == cadcraft_doc::EquipmentKind::Ducted).unwrap();
+    assert!(ducted.length_mm > ducted.width_mm, "its long side is across its air: {} x {}", ducted.length_mm, ducted.width_mm);
+    // A ducted unit blows out of its front (-Y of its block): turned, that side faces the terminal below it.
+    let cadcraft_doc::EntityKind::Insert(i) = &unit.kind else { panic!("a unit is a block") };
+    let front = (i.rotation.sin(), -i.rotation.cos());
+    assert!(front.1 < -0.99, "it blows down, towards the terminal: {front:?}");
+    let (_, cassette) = units.iter().find(|(_, p)| p.kind == cadcraft_doc::EquipmentKind::Cassette).unwrap();
+    assert!(cassette.length_mm < 1000.0, "sized by its power, not by its arrows");
+    assert!(cassette.capacity_kw.is_some_and(|k| (k - 3.4).abs() < 0.01));
+}
