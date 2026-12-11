@@ -659,28 +659,114 @@ impl crate::Drawing {
     /// 2100 mm), each with its centre. `units`: those of the drawing.
     pub(crate) fn openings_in_plan(&self, units: super::HvacUnits, window_height_mm: f64) -> Vec<(Vec2, crate::OpeningParams)> {
         let mut out = Vec::new();
-        for e in self.model.iter().filter(|e| self.is_visible(e)) {
-            let EntityKind::Insert(i) = &e.kind else { continue };
-            if let Some(o) = crate::opening_of(e) {
-                out.push((i.insert.xy(), o));
-                continue;
+        let mut drawn = Vec::new();
+        for e in self.model.iter() {
+            let walk = Walk { m: cadcraft_geom::Mat3::translate(Vec2::new(0.0, 0.0)), depth: 0, layer: &e.common.layer };
+            self.openings_in(e, walk, units, window_height_mm, &mut out, &mut drawn);
+        }
+        // Windows and doors drawn as lines on their layers: the lines that touch make one opening, as wide as the longer side of their box.
+        // ponytail: pairs of boxes compared, O(n²), for the few thousand lines of a floor's joinery; a grid if plans grow past that.
+        let near = units.to_units(50.0);
+        let mut group: Vec<usize> = (0..drawn.len()).collect();
+        fn root(g: &mut [usize], mut i: usize) -> usize {
+            while let Some(&up) = g.get(i) {
+                if up == i {
+                    break;
+                }
+                let top = g.get(up).copied().unwrap_or(up);
+                if let Some(x) = g.get_mut(i) {
+                    *x = top;
+                }
+                i = up;
             }
-            // Another program's block: not one of CADCraft's objects.
-            if e.common.xdata.iter().any(|t| t.code == 1001 && t.value.starts_with("CADCRAFT_")) {
-                continue;
+            i
+        }
+        for i in 0..drawn.len() {
+            for j in i + 1..drawn.len() {
+                let (Some((a, ka)), Some((b, kb))) = (drawn.get(i), drawn.get(j)) else { continue };
+                let (a, b): (&cadcraft_geom::Bounds2, &cadcraft_geom::Bounds2) = (a, b);
+                if ka == kb && a.min.x - near <= b.max.x && b.min.x - near <= a.max.x && a.min.y - near <= b.max.y && b.min.y - near <= a.max.y {
+                    let (ri, rj) = (root(&mut group, i), root(&mut group, j));
+                    if let Some(x) = group.get_mut(ri) {
+                        *x = rj;
+                    }
+                }
             }
-            let Some(kind) = drawn_opening_kind(&i.block).or_else(|| drawn_opening_kind(&e.common.layer)) else { continue };
-            let b = crate::entity_bounds(self, e, 0);
+        }
+        let mut boxes: std::collections::HashMap<usize, (cadcraft_geom::Bounds2, OpeningKind)> = std::collections::HashMap::new();
+        for i in 0..drawn.len() {
+            let r = root(&mut group, i);
+            let Some(&(b, k)) = drawn.get(i) else { continue };
+            boxes.entry(r).and_modify(|x| x.0 = x.0.union(&b)).or_insert((b, k));
+        }
+        for (b, kind) in boxes.into_values() {
             let wide = units.mm_per_unit * b.width().max(b.height());
-            if !(300.0..=8000.0).contains(&wide) {
-                continue;
+            if (300.0..=30_000.0).contains(&wide) {
+                let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
+                o.width_mm = wide;
+                o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
+                out.push(((b.min + b.max) * 0.5, o));
             }
-            let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
-            o.width_mm = wide;
-            o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
-            out.push(((b.min + b.max) * 0.5, o));
         }
         out
+    }
+
+    /// The openings of [`Self::openings_in_plan`] that reference `e` is or holds, `m` taking its space to the model's; a plan drawn
+    /// elsewhere often has its windows in its background, a block within a block, looked into 8 deep.
+    fn openings_in(
+        &self,
+        e: &crate::Entity,
+        w: Walk<'_>,
+        units: super::HvacUnits,
+        window_height_mm: f64,
+        out: &mut Vec<(Vec2, crate::OpeningParams)>,
+        drawn: &mut Vec<(cadcraft_geom::Bounds2, OpeningKind)>,
+    ) {
+        let m = w.m;
+        if !self.is_visible(e) || out.len() > 100_000 || drawn.len() > 20_000 {
+            return;
+        }
+        // A part on layer 0 is on its reference's layer.
+        let layer = if e.common.layer == "0" { w.layer } else { e.common.layer.as_str() };
+        let EntityKind::Insert(i) = &e.kind else {
+            if !matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::Dimension(_))
+                && let Some(kind) = drawn_opening_kind(layer)
+            {
+                let b = crate::entity_bounds(self, e, 0);
+                let corners = [b.min, b.max, Vec2::new(b.min.x, b.max.y), Vec2::new(b.max.x, b.min.y)].map(|c| m.apply(c));
+                drawn.push((cadcraft_geom::Bounds2::from_points(corners), kind));
+            }
+            return;
+        };
+        if let Some(o) = crate::opening_of(e) {
+            out.push((m.apply(i.insert.xy()), o));
+            return;
+        }
+        // CADCraft's other objects are not openings.
+        if e.common.xdata.iter().any(|t| t.code == 1001 && t.value.starts_with("CADCRAFT_")) {
+            return;
+        }
+        if let Some(kind) = drawn_opening_kind(&i.block).or_else(|| drawn_opening_kind(layer)) {
+            let b = crate::entity_bounds(self, e, 0);
+            let (a, x, y) = (m.apply(b.min), m.apply(Vec2::new(b.max.x, b.min.y)), m.apply(Vec2::new(b.min.x, b.max.y)));
+            let wide = units.mm_per_unit * a.dist(x).max(a.dist(y));
+            if (300.0..=8000.0).contains(&wide) {
+                let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
+                o.width_mm = wide;
+                o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
+                out.push((m.apply((b.min + b.max) * 0.5), o));
+            }
+            return;
+        }
+        // Another block: what it holds.
+        if w.depth < 8
+            && let Some(block) = self.block(&i.block)
+        {
+            let inner = Walk { m: m.then_before(i.transform(block.base.xy())), depth: w.depth + 1, layer };
+            for part in block.entities.iter() {
+                self.openings_in(part, inner, units, window_height_mm, out, drawn);
+            }
+        }
     }
 
     /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, `Some(heated)` a room.
@@ -804,13 +890,24 @@ impl crate::Drawing {
 /// (« porte », « door »), the words looked for anywhere in it, lower case.
 pub fn drawn_opening_kind(name: &str) -> Option<OpeningKind> {
     let n = name.to_lowercase();
-    if ["fenetre", "fenêtre", "window", "baie", "chassis", "châssis", "vitrage", "glazing"].iter().any(|w| n.contains(w)) {
+    if ["fenetre", "fenêtre", "window", "baie", "chassis", "châssis", "vitrage", "glazing", "menuis", "mur rideau", "mur-rideau"]
+        .iter()
+        .any(|w| n.contains(w))
+    {
         Some(OpeningKind::Window)
     } else if ["porte", "door"].iter().any(|w| n.contains(w)) {
         Some(OpeningKind::Door)
     } else {
         None
     }
+}
+
+/// Where a walk through nested blocks is: the transform to the model, how deep, and the layer a part on layer 0 takes.
+#[derive(Clone, Copy)]
+struct Walk<'a> {
+    m: cadcraft_geom::Mat3,
+    depth: usize,
+    layer: &'a str,
 }
 
 /// The thermal conductivity λ of a wall layer by its name, W/(m.K), or its resistance R for a given thickness (hollow blocks, air gaps),

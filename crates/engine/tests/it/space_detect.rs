@@ -54,3 +54,54 @@ fn rooms_are_found_by_their_names_on_the_walls_and_their_window_blocks_count() {
     let windows = |n: &str| heat["rooms"].as_array().unwrap().iter().find(|r| r["name"] == n).unwrap()["windows"].as_f64().unwrap();
     assert!(windows("Bureau 1") > 1.0 && windows("Salle de réunion") == 0.0, "{heat}");
 }
+
+#[test]
+fn a_plan_whose_walls_names_and_windows_are_lines_in_a_block_within_a_block_is_found_too() {
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
+    s.execute("layer.new", &json!({ "name": "A-MURS", "current": true })).unwrap();
+    // Walls drawn as two faces 200 mm apart, a doorway of 900 mm in the partition at x = 4000 (its jambs closed by short lines).
+    for (a, b) in [
+        ([0.0, 0.0], [8000.0, 0.0]),
+        ([8000.0, 0.0], [8000.0, 4000.0]),
+        ([8000.0, 4000.0], [0.0, 4000.0]),
+        ([0.0, 4000.0], [0.0, 0.0]),
+        ([-200.0, -200.0], [8200.0, -200.0]),
+        ([8200.0, -200.0], [8200.0, 4200.0]),
+        ([8200.0, 4200.0], [-200.0, 4200.0]),
+        ([-200.0, 4200.0], [-200.0, -200.0]),
+        ([3950.0, 0.0], [3950.0, 1500.0]),
+        ([4050.0, 0.0], [4050.0, 1500.0]),
+        ([3950.0, 1500.0], [4050.0, 1500.0]),
+        ([3950.0, 2400.0], [3950.0, 4000.0]),
+        ([4050.0, 2400.0], [4050.0, 4000.0]),
+        ([3950.0, 2400.0], [4050.0, 2400.0]),
+    ] {
+        line(&mut s, a, b);
+    }
+    // A window drawn as three lines in the left wall, on the joinery layer.
+    s.execute("layer.new", &json!({ "name": "A-MENUISERIES EXT", "current": true })).unwrap();
+    for x in [-200.0, -100.0, 0.0] {
+        line(&mut s, [x, 1400.0], [x, 2600.0]);
+    }
+    s.execute("layer.new", &json!({ "name": "A-TEXTES", "current": true })).unwrap();
+    s.execute("text", &json!({ "at": [1500, 2000], "height": 200, "text": "Bureau 1" })).unwrap();
+    s.execute("text", &json!({ "at": [5000, 2000], "height": 200, "text": "Bureau 2" })).unwrap();
+    // All of it in a block, itself in a block, as a background brought from elsewhere.
+    for name in ["FOND", "PLAN"] {
+        let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+        s.execute("select", &json!({ "handles": all })).unwrap();
+        s.execute("block", &json!({ "name": name, "base": [0, 0], "keep": "delete" })).unwrap();
+        s.execute("insert", &json!({ "name": name, "at": [0, 0] })).unwrap();
+    }
+    let made = s.execute("spacedetect", &json!({ "apply": true })).unwrap();
+    let rooms = made["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 2, "{made}");
+    for r in rooms {
+        // Each room is the inside of its walls, the doorway closed: about 3.95 × 4 m.
+        assert!((r["area"].as_f64().unwrap() - 15.8).abs() < 1.0, "{r}");
+    }
+    let heat = s.execute("heatload", &json!({})).unwrap();
+    let windows = |n: &str| heat["rooms"].as_array().unwrap().iter().find(|r| r["name"] == n).unwrap()["windows"].as_f64().unwrap();
+    assert!(windows("Bureau 1") > 1.0 && windows("Bureau 2") == 0.0, "{heat}");
+}

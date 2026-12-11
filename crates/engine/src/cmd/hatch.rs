@@ -74,16 +74,11 @@ pub(super) fn outline_tol(ext: Bounds2) -> f64 {
     (ext.width() + ext.height()).max(1e-9) / 20000.0
 }
 
-/// The closed outline around `p` in model space, traced on the visible objects of `layers` (all of them when it is empty, texts, hatches and
-/// dimensions left out) within `reach` drawing units of it, ends up to `gap` apart joined (a doorway); `None` when nothing closes around it.
-pub(crate) fn outline_around(d: &Drawing, p: Vec2, layers: &[String], reach: f64, gap: f64) -> Option<Vec<Vec2>> {
-    let near = Bounds2::from_points([p - Vec2::new(reach, reach), p + Vec2::new(reach, reach)]);
-    let only: Option<Vec<Handle>> = (!layers.is_empty())
-        .then(|| d.model.iter().filter(|e| layers.iter().any(|l| l.eq_ignore_ascii_case(&e.common.layer))).map(|e| e.handle).collect());
+/// The closed outline around `p` traced on `polys` ([`curves_around`]), gaps of up to `gap` between curve ends closed.
+pub(crate) fn loop_around(d: &Drawing, polys: &[Vec<Vec2>], ftol: f64, p: Vec2, gap: f64) -> Option<Vec<Vec2>> {
     let ext = d.extents(&Space::Model);
     let tol = ((ext.width() + ext.height()) * 1e-9).max(1e-9);
-    let (polys, _, _, ftol) = outlines(d, &Space::Model, Some(near), only.as_deref());
-    let polys = cadcraft_geom::region::snap_ends(&polys, ftol, tol);
+    let polys = cadcraft_geom::region::snap_ends(polys, ftol, tol);
     cadcraft_geom::region::enclosing_loop_gap(&polys, p, tol, gap)
 }
 
@@ -125,7 +120,7 @@ fn outlines(
 
 /// An object's outline as polylines (tolerance `tol`), infinite lines clipped to a generous
 /// box around the extents `ext`.
-fn object_polys(d: &Drawing, e: &Entity, tol: f64, ext: Bounds2) -> Vec<Vec<Vec2>> {
+pub(super) fn object_polys(d: &Drawing, e: &Entity, tol: f64, ext: Bounds2) -> Vec<Vec<Vec2>> {
     let mut polys = crate::select::hit_polylines(d, e, tol);
     if matches!(e.kind, EntityKind::XLine(_) | EntityKind::Ray(_)) {
         let r = (ext.width() + ext.height()).max(1.0) * 4.0;
