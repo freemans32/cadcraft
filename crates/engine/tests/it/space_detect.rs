@@ -208,3 +208,13 @@ fn an_open_plan_is_shared_between_its_names_into_its_corners_a_door_swing_is_no_
     assert!(inside("Séjour", [5750.0, 3250.0]), "the door's swing is the room's");
     assert!(!inside("Séjour", [2000.0, 2000.0]) && !inside("Cuisine", [5000.0, 2000.0]));
 }
+
+#[test]
+fn walls_on_a_layer_turned_off_still_close_the_rooms() {
+    let mut s = plan();
+    s.execute("layer.set", &json!({ "name": "MURS", "on": false })).unwrap();
+    let found = s.execute("spacedetect", &json!({})).unwrap();
+    let rooms = found["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 2, "{found}");
+    assert!(rooms.iter().all(|r| r["area"].as_f64().unwrap() < 17.0), "{found}");
+}

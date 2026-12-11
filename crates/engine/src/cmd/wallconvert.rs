@@ -38,7 +38,7 @@ struct Found {
 
 /// The straight pieces of the curves of `layers`, at least `shortest` long, drawing units.
 fn pieces(d: &cadcraft_doc::Drawing, layers: &[String], shortest: f64) -> Vec<(Vec2, Vec2, String)> {
-    let taken = plan(d);
+    let taken = plan(d, false);
     let ext = d.extents(&cadcraft_doc::Space::Model);
     let tol = super::hatch::outline_tol(ext);
     let mut out = Vec::new();

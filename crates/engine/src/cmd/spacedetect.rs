@@ -157,9 +157,17 @@ pub(super) struct Plan {
     pub(super) curves: Vec<(cadcraft_doc::Entity, String, cadcraft_geom::Bounds2)>,
 }
 
-pub(super) fn plan(d: &cadcraft_doc::Drawing) -> Plan {
-    fn walk(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity, layer: &str, depth: usize, out: &mut Plan) {
-        if !d.is_visible(e) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
+pub(super) fn plan(d: &cadcraft_doc::Drawing, walls_off: bool) -> Plan {
+    fn walk(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity, layer: &str, depth: usize, out: &mut Plan, walls_off: bool) {
+        // A wall on a layer turned off (partitions hidden to show the plan's background) is still a wall, when `walls_off`.
+        let off_wall = || {
+            walls_off
+                && e.common.visible
+                && !d.is_hidden_object(e.handle)
+                && d.layer(&e.common.layer).is_some_and(|l| !l.frozen && says(&l.name.to_lowercase(), WALL_WORDS))
+                && !matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))
+        };
+        if (!d.is_visible(e) && !off_wall()) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
             return;
         }
         let layer = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
@@ -174,7 +182,7 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing) -> Plan {
                     out.texts.push((a.text.insert.xy(), plain(&a.text.value), named));
                 }
                 for part in super::modify::explode_kind(d, e).unwrap_or_default() {
-                    walk(d, &part, layer, depth + 1, out);
+                    walk(d, &part, layer, depth + 1, out, walls_off);
                 }
             }
             EntityKind::Insert(_) | EntityKind::Hatch(_) | EntityKind::Dimension(_) => {}
@@ -183,7 +191,7 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing) -> Plan {
     }
     let mut out = Plan { texts: Vec::new(), curves: Vec::new() };
     for e in d.model.iter() {
-        walk(d, e, &e.common.layer, 0, &mut out);
+        walk(d, e, &e.common.layer, 0, &mut out, walls_off);
     }
     out
 }
@@ -216,7 +224,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let drawn: Vec<Vec<Vec2>> = d.model.iter().filter(|e| space_of(e).is_some()).filter_map(|e| d.space_outline(e.handle).map(|x| x.1)).collect();
     let mut found: Vec<Found> = Vec::new();
     let mut skipped = Vec::new();
-    let taken = plan(d);
+    let taken = plan(d, true);
     // The names of rooms on the plan, with what each says.
     let names: Vec<(Vec2, String, bool, (RoomUse, bool, Option<f64>))> = taken
         .texts
@@ -350,24 +358,32 @@ fn room_around(d: &cadcraft_doc::Drawing, plan: &Plan, at: Vec2, others: &[Vec2]
         .filter(|(_, l, b)| b.intersects(&near) && (layers.is_empty() || layers.iter().any(|w| w.eq_ignore_ascii_case(l))))
         .map(|(e, _, _)| e)
         .collect();
-    // A door's swing (a quarter of a circle about its hinge) and its leaf are not walls: the room goes through its doorway, closed
-    // as any other.
-    let swings: Vec<(Vec2, f64)> = curves
+    // A door's swing (a quarter of a circle about its hinge) and its open leaf are not walls: the doorway is closed where the leaf
+    // closes, from the hinge to the swing's other end (both ends when the leaf is not drawn apart).
+    let swings: Vec<(Vec2, f64, [Vec2; 2])> = curves
         .iter()
         .filter_map(|e| match &e.kind {
             EntityKind::Arc(a) => {
                 let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU).to_degrees();
-                ((door.0..=door.1).contains(&a.radius) && (60.0..=120.0).contains(&sweep)).then_some((a.center.xy(), a.radius))
+                let c = a.center.xy();
+                let end = |t: f64| c + Vec2::new(t.cos(), t.sin()) * a.radius;
+                ((door.0..=door.1).contains(&a.radius) && (60.0..=120.0).contains(&sweep)).then(|| (c, a.radius, [end(a.start), end(a.end)]))
             }
             _ => None,
         })
         .collect();
-    let polys: Vec<Vec<Vec2>> = curves
+    let (leaves, mut polys): (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) = curves
         .iter()
-        .filter(|e| !matches!(&e.kind, EntityKind::Arc(a) if swings.contains(&(a.center.xy(), a.radius))))
+        .filter(|e| !matches!(&e.kind, EntityKind::Arc(a) if swings.iter().any(|s| s.0 == a.center.xy() && s.1 == a.radius)))
         .flat_map(|e| super::hatch::object_polys(d, e, ftol, ext))
-        .filter(|pl| !swings.iter().any(|&(c, r)| leaf(pl, c, r)))
-        .collect();
+        .partition(|pl| swings.iter().any(|&(c, r, _)| leaf(pl, c, r)));
+    for (c, r, ends) in &swings {
+        let open = |p: Vec2| leaves.iter().flatten().any(|q| q.dist(p) < 0.15 * r);
+        let shut: Vec<Vec2> = ends.iter().copied().filter(|&p| !open(p)).collect();
+        for p in if shut.len() == 1 { shut } else { ends.to_vec() } {
+            polys.push(vec![*c, p]);
+        }
+    }
     if polys.is_empty() {
         return None;
     }
