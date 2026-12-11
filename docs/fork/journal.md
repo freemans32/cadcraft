@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Trouver les locaux : étiquettes en blocs à attributs et pièces de logement** : les noms écrits dans les attributs d'un bloc d'étiquette sont lus ; un attribut dont le nom dit « nom », « local », « désignation »… donne un local même si son nom ne dit pas son usage (marqué à vérifier). Nouveaux mots du logement : cuisine, salle de bain / SDB, buanderie, chambre, séjour, salon (pièces principales).
 - **Métré : raccord entre deux gaines rondes bout à bout** : quand une gaine continue tout droit la précédente (ni té ni coude) et qu'au moins une des deux est rigide, le métré compte un manchon si le diamètre est le même, une réduction mâle/mâle sinon. Rien entre deux gaines souples. Les piquages sur le côté d'une gaine restaient déjà comptés comme tés.
 - **Gaines rondes : manchons mâles et métré** : le manchon d'une gaine circulaire (tous les 3 m) est dessiné à l'intérieur de la gaine, puisqu'il s'emboîte dedans (les cadres des gaines rectangulaires restent plus larges). Le métré compte les manchons, par diamètre, avec les raccords.
 - **Conversion des murs : case « Tous les calques affichés »** : on éteint les calques qui ne sont pas des murs, et la conversion lit les murs sur tous les calques restés allumés, quel que soit leur nom (sans la case, seuls les calques nommés mur, cloison… sont lus, comme avant). Paramètre `shown` de WALLCONVERT.

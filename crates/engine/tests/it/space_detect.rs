@@ -143,3 +143,29 @@ fn with_shown_the_walls_are_read_on_every_layer_left_on_whatever_its_name() {
     s.execute("layer.set", &json!({ "name": "CALQUE 7", "on": false })).unwrap();
     assert_eq!(on(&s.execute("wallconvert", &json!({ "shown": true })).unwrap()), 0, "a layer turned off is not read");
 }
+
+#[test]
+fn a_room_tag_block_names_its_room_by_its_name_attribute_whatever_the_words() {
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
+    s.execute("layer.new", &json!({ "name": "MURS", "current": true })).unwrap();
+    for (a, b) in [([0.0, 0.0], [8000.0, 0.0]), ([8000.0, 0.0], [8000.0, 4000.0]), ([8000.0, 4000.0], [0.0, 4000.0]), ([0.0, 4000.0], [0.0, 0.0])] {
+        line(&mut s, a, b);
+    }
+    line(&mut s, [4000.0, 0.0], [4000.0, 4000.0]);
+    // A tag: the room's name and its area, as attributes of a block.
+    s.execute("layer.new", &json!({ "name": "ETIQUETTES", "current": true })).unwrap();
+    let mut parts = Vec::new();
+    for (tag, y) in [("NOM_LOCAL", 0), ("SURFACE", -300)] {
+        parts.push(s.execute("attdef", &json!({ "tag": tag, "default": "x", "at": [0, y], "height": 200 })).unwrap()["handle"].as_str().unwrap().to_string());
+    }
+    s.execute("block", &json!({ "name": "ETIQ", "base": [0, 0], "handles": parts, "keep": "delete" })).unwrap();
+    s.execute("insert", &json!({ "name": "ETIQ", "at": [1500, 2000], "attribs": { "NOM_LOCAL": "Bidule", "SURFACE": "16 m²" } })).unwrap();
+    s.execute("insert", &json!({ "name": "ETIQ", "at": [5500, 2000], "attribs": { "NOM_LOCAL": "Chambre 2", "SURFACE": "16 m²" } })).unwrap();
+    let found = s.execute("spacedetect", &json!({})).unwrap();
+    let rooms = found["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 2, "{found}");
+    let room = |n: &str| rooms.iter().find(|r| r["name"] == n).unwrap_or_else(|| panic!("{n}: {found}"));
+    assert!(room("Bidule")["doubt"].as_str().is_some_and(|d| d.contains("not known")), "an unknown word is a room to check");
+    assert_eq!(room("Chambre 2")["use"]["use"], "mainRoom", "a dwelling's bedroom is a main room");
+}

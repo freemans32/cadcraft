@@ -44,6 +44,9 @@ pub(super) const WALL_WORDS: &[&str] = &[
     "gros oeuvre",
 ];
 
+/// What the tag of a block's attribute that gives a room's name says.
+const NAME_TAGS: &[&str] = &["nom", "name", "local", "design", "désign", "piece", "pièce", "libel", "room", "label"];
+
 /// Most rooms one call looks for.
 const MAX_ROOMS: usize = 2000;
 
@@ -51,7 +54,16 @@ const MAX_ROOMS: usize = 2000;
 pub fn room_of_name(name: &str) -> Option<(RoomUse, bool, Option<f64>)> {
     let n = name.to_lowercase();
     let n = n.as_str();
-    let found = if says(n, &["wc", "toilette", "sanitaire", "lavabo"]) {
+    // A dwelling's rooms first: "salle de bain" is not a meeting "salle", nor "cuisine" a workplace.
+    let found = if says(n, &["cuisine", "kitchenette"]) {
+        (RoomUse::Kitchen, true, None)
+    } else if says(n, &["sdb", "sde", "salle de bain", "salle d'eau", "salle d’eau", "bathroom"]) {
+        (RoomUse::Bathroom, true, None)
+    } else if says(n, &["buanderie", "lingerie", "laverie"]) {
+        (RoomUse::OtherWetRoom, true, None)
+    } else if says(n, &["chambre", "séjour", "sejour", "salon", "living", "salle à manger", "salle a manger", "bedroom"]) {
+        (RoomUse::MainRoom, true, None)
+    } else if says(n, &["wc", "toilette", "sanitaire", "lavabo"]) {
         (RoomUse::Toilet, true, None)
     } else if says(n, &["douche", "vestiaire", "shower"]) {
         (RoomUse::Shower, true, None)
@@ -135,8 +147,9 @@ pub fn specs() -> Vec<CommandSpec> {
 /// A plan taken apart: its visible texts and curves, with those inside block references however deep (a plan drawn elsewhere often has
 /// its walls and room names in its background, a block within a block), in model coordinates.
 pub(super) struct Plan {
-    /// Where each text is and what it says, an MTEXT's paragraphs on lines of their own.
-    texts: Vec<(Vec2, String)>,
+    /// Where each text is, what it says (an MTEXT's paragraphs on lines of their own), and whether it is a block's attribute whose tag says
+    /// it is a name (NOM, LOCAL, DESIGNATION…): a room's tag, whatever words the name uses.
+    texts: Vec<(Vec2, String, bool)>,
     /// Each curve, the layer it shows on (a part on layer 0 takes its reference's), and its box.
     pub(super) curves: Vec<(cadcraft_doc::Entity, String, cadcraft_geom::Bounds2)>,
 }
@@ -148,9 +161,15 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing) -> Plan {
         }
         let layer = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
         match &e.kind {
-            EntityKind::Text(t) => out.texts.push((t.insert.xy(), plain(&t.value))),
-            EntityKind::MText(t) => out.texts.push((t.insert.xy(), t.contents.split("\\P").map(plain).collect::<Vec<_>>().join("\n"))),
-            EntityKind::Insert(_) if depth < 8 => {
+            EntityKind::Text(t) => out.texts.push((t.insert.xy(), plain(&t.value), false)),
+            EntityKind::MText(t) => out.texts.push((t.insert.xy(), t.contents.split("\\P").map(plain).collect::<Vec<_>>().join("\n"), false)),
+            EntityKind::Insert(ins) if depth < 8 => {
+                // A room's tag is often a block whose attributes give its name and area: they are not among the parts of the block.
+                // Each is where the reference places it (an attribute keeps its own position).
+                for a in ins.attribs.iter().filter(|a| !a.invisible) {
+                    let named = says(&a.tag.to_lowercase(), NAME_TAGS);
+                    out.texts.push((a.text.insert.xy(), plain(&a.text.value), named));
+                }
                 for part in super::modify::explode_kind(d, e).unwrap_or_default() {
                     walk(d, &part, layer, depth + 1, out);
                 }
@@ -195,13 +214,20 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut found: Vec<Found> = Vec::new();
     let mut skipped = Vec::new();
     let taken = plan(d);
-    for (at, text) in taken.texts.iter().cloned() {
+    for (at, text, named) in taken.texts.iter().cloned() {
         // The first line names the room; a text over 60 characters is a note, not a name.
         let name: String = text.split(['\n', '\r']).next().unwrap_or_default().trim().to_string();
         if name.is_empty() || name.chars().count() > 60 {
             continue;
         }
-        let Some((room, heated, per)) = room_of_name(&name) else { continue };
+        // A name the words don't tell the use of, given in a room's tag: a heated room, its use to check.
+        let (known, (room, heated, per)) = match room_of_name(&name) {
+            Some(u) => (true, u),
+            None if named && !name.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || c == '.' || c == ',') => {
+                (false, (RoomUse::Office, true, None))
+            }
+            None => continue,
+        };
         if drawn.iter().chain(found.iter().map(|f| &f.outline)).any(|o| point_in_polygon(o, at)) {
             continue;
         }
@@ -222,7 +248,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         let occupants = per.map_or(0, |a| (area / a).round().max(1.0) as u32);
-        let doubt = if area > 500.0 {
+        let doubt = if !known {
+            Some("Its use is not known from its name: check it in its properties.")
+        } else if area > 500.0 {
             Some("Large: check that its outline does not take in a neighbour through a doorway.")
         } else if per.is_some() {
             Some("Occupants supposed from the area.")
