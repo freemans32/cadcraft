@@ -1081,6 +1081,8 @@ mod tests {
         assert!(recording(&ctx), "still waiting for the key");
         frame(vec![key(Key::L, ctrl_shift)]);
         assert_eq!(app.ui.shortcuts.get("circle").map(String::as_str), Some("Cmd+Shift+L"));
+        // L's release ends the wait that follows a recorded key.
+        frame(vec![egui::Event::Key { key: Key::L, physical_key: None, pressed: false, repeat: false, modifiers: ctrl_shift }]);
         assert!(!recording(&ctx));
     }
 }

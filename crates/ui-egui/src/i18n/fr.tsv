@@ -4819,3 +4819,6 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	The department is not in your table of base temperatures.	Le département n'est pas dans votre table des températures de base.
 	The department's zone letter has no temperatures in your table.	La lettre de zone du département n'a pas de températures dans votre table.
 	The site is higher than your table's bands for its zone letter.	Le site est plus haut que les tranches d'altitude de votre table pour sa lettre de zone.
+	Justify Text	Justifier le texte
+	Scale Text	Mettre le texte à l'échelle
+	Select an object on the layer to be made current	Sélectionnez un objet sur le calque à rendre courant

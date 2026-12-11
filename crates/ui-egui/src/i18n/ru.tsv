@@ -1087,7 +1087,6 @@
 	New layer name	Имя нового слоя
 	Delete Empty Layers	Удалить пустые слои
 	Deletes every layer that has no objects on it	Удаляет каждый слой, на котором нет объектов
-	The drawing changed. Close the window and open it again.	Чертеж изменился. Закройте окно и откройте его снова.
 	Use system title bar	Использовать системный заголовок окна
 	Show a basic title bar for the window buttons above CADCraft's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme.	Показывает простой заголовок окна с кнопками над заголовком CADCraft. GNOME не рисует заголовки для приложений, поэтому этот не следует его теме.
 
@@ -1229,8 +1228,6 @@
 	DWG Reference...	Ссылка на DWG...
 	PDF Underlay...	Подложка PDF...
 	Raster Image Reference...	Растровое изображение...
-	Raster Image Reference...	Ссылка на растровое изображение...
-	Field...	Поле...
 	Data Link...	Связь с данными...
 	Layout from Template...	Лист из шаблона...
 	ACIS File...	Файл ACIS...
@@ -1752,9 +1749,6 @@ menu	Dimension	Размеры
 	Enter option [Save/Discard reference changes] <Save>	Введите параметр [Save/Discard reference changes] <Save>
 	Enter properties to match (SELECTSIMILARMODE bit code)	Введите совпадающие свойства (битовый код SELECTSIMILARMODE)
 	Enter scale ratio (paper units:drawing units)	Введите масштабное отношение (единицы листа:единицы чертёжа)
-	Enter properties to match (SELECTSIMILARMODE bit code)	Введите свойства для сопоставления (битовый код SELECTSIMILARMODE)
-	Enter property to change	Введите свойство для изменения
-	Enter scale ratio (paper units:drawing units)	Введите масштабное отношение (единицы листа:единицы чертежа)
 	Enter second angle constraint	Введите второе угловое ограничение
 	Enter second tolerance value	Введите второе значение допуска
 	Enter spline creation method	Введите способ создания сплайна
