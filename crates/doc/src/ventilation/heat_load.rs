@@ -857,48 +857,43 @@ impl crate::Drawing {
             let walk = Walk { m: cadcraft_geom::Mat3::translate(Vec2::new(0.0, 0.0)), depth: 0, layer: &e.common.layer };
             self.openings_in(e, walk, units, window_height_mm, &mut out, &mut drawn);
         }
-        // Windows and doors drawn as lines on their layers: the lines that touch make one opening, as wide as the longer side of their box.
+        // Windows and doors drawn as lines on their layers: the lines that touch make one opening, as long as it stays as thin as a wall
+        // (a facade's sill or glazing line runs on: the windows along it are not one), as wide as the longer side of its box.
         // ponytail: pairs of boxes compared, O(n²), for the few thousand lines of a floor's joinery; a grid if plans grow past that.
         let near = units.to_units(50.0);
-        let mut group: Vec<usize> = (0..drawn.len()).collect();
-        fn root(g: &mut [usize], mut i: usize) -> usize {
-            while let Some(&up) = g.get(i) {
-                if up == i {
-                    break;
-                }
-                let top = g.get(up).copied().unwrap_or(up);
-                if let Some(x) = g.get_mut(i) {
-                    *x = top;
-                }
-                i = up;
+        let thick = units.to_units(700.0);
+        let mut groups: Vec<(cadcraft_geom::Bounds2, OpeningKind)> = Vec::new();
+        for (b, k) in drawn {
+            let mut b = b;
+            // Joined to every group it touches that it keeps thin, until none is left.
+            loop {
+                let close = |g: &(cadcraft_geom::Bounds2, OpeningKind)| {
+                    let u = g.0.union(&b);
+                    g.1 == k
+                        && g.0.min.x - near <= b.max.x
+                        && b.min.x - near <= g.0.max.x
+                        && g.0.min.y - near <= b.max.y
+                        && b.min.y - near <= g.0.max.y
+                        && u.width().min(u.height()) <= thick
+                };
+                let Some(i) = groups.iter().position(close) else { break };
+                b = b.union(&groups.swap_remove(i).0);
             }
-            i
+            groups.push((b, k));
         }
-        for i in 0..drawn.len() {
-            for j in i + 1..drawn.len() {
-                let (Some((a, ka)), Some((b, kb))) = (drawn.get(i), drawn.get(j)) else { continue };
-                let (a, b): (&cadcraft_geom::Bounds2, &cadcraft_geom::Bounds2) = (a, b);
-                if ka == kb && a.min.x - near <= b.max.x && b.min.x - near <= a.max.x && a.min.y - near <= b.max.y && b.min.y - near <= a.max.y {
-                    let (ri, rj) = (root(&mut group, i), root(&mut group, j));
-                    if let Some(x) = group.get_mut(ri) {
-                        *x = rj;
-                    }
-                }
-            }
-        }
-        let mut boxes: std::collections::HashMap<usize, (cadcraft_geom::Bounds2, OpeningKind)> = std::collections::HashMap::new();
-        for i in 0..drawn.len() {
-            let r = root(&mut group, i);
-            let Some(&(b, k)) = drawn.get(i) else { continue };
-            boxes.entry(r).and_modify(|x| x.0 = x.0.union(&b)).or_insert((b, k));
-        }
-        for (b, kind) in boxes.into_values() {
+        for (b, kind) in groups {
             let wide = units.mm_per_unit * b.width().max(b.height());
-            if (300.0..=30_000.0).contains(&wide) {
+            if !(300.0..=30_000.0).contains(&wide) {
+                continue;
+            }
+            // A long glazing is cut in lengths of 1.5 m at the most, each counted for the room it is in front of.
+            let pieces = if kind == OpeningKind::Window && wide > 3000.0 { (wide / 1500.0).ceil() as usize } else { 1 };
+            let along = if b.width() >= b.height() { Vec2::new(b.width(), 0.0) } else { Vec2::new(0.0, b.height()) };
+            for k in 0..pieces {
                 let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
-                o.width_mm = wide;
+                o.width_mm = wide / pieces as f64;
                 o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
-                out.push(((b.min + b.max) * 0.5, o));
+                out.push((b.min + (b.max - b.min) * 0.5 - along * 0.5 + along * ((k as f64 + 0.5) / pieces as f64), o));
             }
         }
         out

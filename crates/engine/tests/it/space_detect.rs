@@ -218,3 +218,31 @@ fn walls_on_a_layer_turned_off_still_close_the_rooms() {
     assert_eq!(rooms.len(), 2, "{found}");
     assert!(rooms.iter().all(|r| r["area"].as_f64().unwrap() < 17.0), "{found}");
 }
+
+#[test]
+fn windows_drawn_as_lines_joined_along_a_facade_count_for_the_rooms_they_are_in_front_of() {
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
+    s.execute("layer.new", &json!({ "name": "MURS", "current": true })).unwrap();
+    for (a, b) in [([0.0, 0.0], [8000.0, 0.0]), ([8000.0, 0.0], [8000.0, 4000.0]), ([8000.0, 4000.0], [0.0, 4000.0]), ([0.0, 4000.0], [0.0, 0.0])] {
+        line(&mut s, a, b);
+    }
+    line(&mut s, [4000.0, 0.0], [4000.0, 4000.0]);
+    // The same window in front of each room, and a glazing up the left wall, all touching a line run along the facade.
+    s.execute("layer.new", &json!({ "name": "MENUISERIES", "current": true })).unwrap();
+    for x in [1400.0, 5400.0] {
+        line(&mut s, [x, 0.0], [x + 1200.0, 0.0]);
+        line(&mut s, [x, -200.0], [x + 1200.0, -200.0]);
+    }
+    line(&mut s, [-200.0, -200.0], [8000.0, -200.0]);
+    line(&mut s, [-200.0, -200.0], [-200.0, 4000.0]);
+    s.execute("layer.new", &json!({ "name": "TEXTES", "current": true })).unwrap();
+    s.execute("text", &json!({ "at": [1500, 2000], "height": 200, "text": "Bureau 1" })).unwrap();
+    s.execute("text", &json!({ "at": [5500, 2000], "height": 200, "text": "Bureau 2" })).unwrap();
+    s.execute("spacedetect", &json!({ "apply": true })).unwrap();
+    let heat = s.execute("heatload", &json!({})).unwrap();
+    let windows = |n: &str| heat["rooms"].as_array().unwrap().iter().find(|r| r["name"] == n).unwrap()["windows"].as_f64().unwrap();
+    let (a, b) = (windows("Bureau 1"), windows("Bureau 2"));
+    assert!(a > 0.0 && b > 0.0, "{heat}");
+    assert!(a > b, "the left room has the glazing up its wall too: {heat}");
+}
