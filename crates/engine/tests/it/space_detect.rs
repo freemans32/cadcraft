@@ -130,3 +130,16 @@ fn walls_drawn_as_two_lines_become_walls_as_thick_as_they_are_apart() {
     assert_eq!(rooms.len(), 2, "{heat}");
     assert!(rooms.iter().all(|r| r["walls"].as_f64().unwrap() > 0.0 && r["wallsFromStyles"].as_f64().unwrap() == 0.0), "{heat}");
 }
+
+#[test]
+fn with_shown_the_walls_are_read_on_every_layer_left_on_whatever_its_name() {
+    let mut s = nested_plan();
+    s.execute("layer.new", &json!({ "name": "CALQUE 7", "current": true })).unwrap();
+    line(&mut s, [0.0, 9000.0], [5000.0, 9000.0]);
+    line(&mut s, [0.0, 9150.0], [5000.0, 9150.0]);
+    let on = |v: &serde_json::Value| v["walls"].as_array().unwrap().iter().filter(|w| w["layer"] == "CALQUE 7").count();
+    assert_eq!(on(&s.execute("wallconvert", &json!({})).unwrap()), 0, "a name that says nothing of walls is not read");
+    assert_eq!(on(&s.execute("wallconvert", &json!({ "shown": true })).unwrap()), 1);
+    s.execute("layer.set", &json!({ "name": "CALQUE 7", "on": false })).unwrap();
+    assert_eq!(on(&s.execute("wallconvert", &json!({ "shown": true })).unwrap()), 0, "a layer turned off is not read");
+}

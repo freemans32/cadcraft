@@ -4797,6 +4797,8 @@ echo	Outdoor group: {a}	Groupe extérieur : {a}
 	Dwelling {n}: {w} W at {h} h, outdoor unit {u}	Logement {n} : {w} W à {h} h, groupe extérieur {u}
 	Convert Lines to Walls	Convertir les traits en murs
 	Convert the walls of the plan	Convertir les murs du plan
+	Every layer shown	Tous les calques affichés
+	Turn off the layers that are not walls first, then the walls are read on every layer left on, whatever its name.	Éteins d'abord les calques qui ne sont pas des murs : les murs sont alors lus sur tous les calques restés allumés, quel que soit leur nom.
 	For a plan drawn elsewhere: each pair of parallel lines 5 to 70 cm apart becomes a CADCraft wall as thick, the lines left as they are.	Pour un plan venu d'un autre logiciel : chaque paire de traits parallèles écartés de 5 à 70 cm devient un mur CADCraft de cette épaisseur, les traits restent tels quels.
 	Walls made: {n} ({m} m); give their layers in Wall Styles for their U	Murs créés : {n} ({m} m) ; indiquez leurs couches dans Styles de murs pour leur U
 echo	Walls found: {a} ({b} thicknesses)	Murs trouvés : {a} ({b} épaisseurs)

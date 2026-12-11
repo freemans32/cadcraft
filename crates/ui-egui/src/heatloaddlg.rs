@@ -28,6 +28,8 @@ pub struct HeatLoadDlgState {
     pub message: Option<String>,
     pub error: bool,
     pub raise: bool,
+    /// Convert the walls on every layer shown, not only those whose name says wall.
+    pub shown_layers: bool,
 }
 
 /// Open the dialog on the drawing's settings and its load as it is now.
@@ -57,7 +59,8 @@ fn find_rooms(app: &mut CadApp) {
 
 /// Make CADCraft walls of the walls drawn as lines (WALLCONVERT), and say how many.
 fn convert_walls(app: &mut CadApp) {
-    let r = app.run("wallconvert", json!({ "apply": true }));
+    let shown = app.heat_load_dlg.as_ref().is_some_and(|st| st.shown_layers);
+    let r = app.run("wallconvert", json!({ "apply": true, "shown": shown }));
     if let Some(st) = app.heat_load_dlg.as_mut() {
         match r {
             Ok(v) => {
@@ -609,6 +612,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         "For a plan drawn elsewhere: each pair of parallel lines 5 to 70 cm apart becomes a CADCraft wall as thick, the lines left as they are."
                     ))
                     .clicked();
+                ui.checkbox(&mut st.shown_layers, crate::tl!("Every layer shown"))
+                    .on_hover_text(crate::tl!("Turn off the layers that are not walls first, then the walls are read on every layer left on, whatever its name."));
                 if let Some(m) = &st.message {
                     let c = if st.error { Tokens::get().warn } else { ui.visuals().text_color() };
                     ui.label(RichText::new(m).color(c));

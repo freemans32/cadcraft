@@ -19,7 +19,8 @@ const MAX_WALLS: usize = 5000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Convert Lines to Walls", run).menu(&["Draw", "HVAC", "Convert Lines to Walls"]).params(
-        "{layers? ([names] of the layers the walls are drawn on; absent: those whose name says mur, cloison, wall…), thinnest? thickest? (mm \
+        "{layers? ([names] of the layers the walls are drawn on; absent: those whose name says mur, cloison, wall…), shown? (true: every layer \
+         shown instead, after the others are turned off), thinnest? thickest? (mm \
          between a wall's faces, default 50 and 700), height? (mm, default 2500), apply? (false: only listed)} → {walls: [{thickness (mm), \
          length (m), layer}], styles: [names], handles? (when applied)}. Each pair of parallel lines that face each other becomes a wall along their \
          middle; its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
@@ -152,7 +153,7 @@ fn style(thick_mm: f64, height_mm: f64) -> WallStyle {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "thinnest", "thickest", "height", "apply"])?;
+    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "apply"])?;
     let apply = bool_or(p, "apply", false);
     let (thinnest, thickest) = (f64_or(p, "thinnest", 50.0), f64_or(p, "thickest", 700.0));
     if !(thinnest.is_finite() && thickest.is_finite() && 10.0 <= thinnest && thinnest < thickest && thickest <= 2000.0) {
@@ -168,6 +169,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let layers: Vec<String> = match p.get("layers") {
         Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
         Some(_) => return Err(bad(CMD, "`layers` is a list of names.")),
+        None if bool_or(p, "shown", false) => d.layers.iter().filter(|l| l.on && !l.frozen).map(|l| l.name.clone()).collect(),
         None => d.layers.iter().filter(|l| says(&l.name.to_lowercase(), WALL_WORDS)).map(|l| l.name.clone()).collect(),
     };
     let found =
