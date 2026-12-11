@@ -92,6 +92,7 @@ impl ZoneParams {
             origin: Vec2::ZERO,
             background: None,
             pattern_lines: Vec::new(),
+            pixel_size: None,
         };
         let h = self.units.to_units(self.label_height_mm);
         // The text near the top edge, so it does not sit on the ducts that cross the middle.

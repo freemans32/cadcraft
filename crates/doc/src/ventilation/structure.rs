@@ -451,6 +451,7 @@ fn solid_hatch(pts: &[(f64, f64)]) -> Hatch {
         origin: Vec2::ZERO,
         background: None,
         pattern_lines: Vec::new(),
+        pixel_size: None,
     }
 }
 

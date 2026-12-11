@@ -1089,7 +1089,7 @@ fn marks(
                 let text_font =
                     u32::try_from(i).ok().and_then(|i| texts.get(&i).copied()).and_then(|text| fonts.font(&text.glyph.face).map(|font| (text, font)));
                 match text_font {
-                    Some((text, font)) => glyph(s, font, text, &p.map, m.rgb, m.t),
+                    Some((text, font)) => glyph(s, font, text, &p.map, &p.clip_pt, m.rgb, m.t),
                     None => fill_tris(s, p, raw, m.rgb, m.t),
                 }
             }
@@ -1160,13 +1160,15 @@ struct Mark {
 
 /// Stroke a polyline or infinite line, clipped to the plot area, into the open batch.
 fn polyline(s: &mut Surface<'_>, batch: &mut Option<(StrokeStyle, PathBuilder)>, p: &SheetPage, prim: &DPrim, raw: &[Vec2], m: Mark) {
-    let Some(pts) = polyline_points(prim, raw, &p.map, &p.clip_pt) else { return };
+    // Centre lines are cut to the plot area widened by the stroke, so a wide stroke just outside
+    // it still shows its edge; the page clip then cuts the stroke exactly.
+    let reach = p.clip_pt.expand(m.w + 1.0);
+    let Some(pts) = polyline_points(prim, raw, &p.map, &reach) else { return };
     if pts.len() < 2 {
         return;
     }
-    // With a vertex out of range, keep the pieces inside the plot area, widened so
-    // a wide stroke just outside it still shows its edge.
-    let runs = if pts.iter().all(|q| coord(*q).is_some()) { vec![pts] } else { clip::clip_polyline(&pts, &p.clip_pt.expand(m.w + 1.0)) };
+    // With a vertex out of range, keep the pieces inside that widened area.
+    let runs = if pts.iter().all(|q| coord(*q).is_some()) { vec![pts] } else { clip::clip_polyline(&pts, &reach) };
     let style = StrokeStyle { rgb: m.rgb, width: m.w as f32, transparency: m.t };
     if m.t > 0 || batch.as_ref().is_some_and(|(b, _)| *b != style) {
         flush(s, batch);
@@ -1176,15 +1178,15 @@ fn polyline(s: &mut Surface<'_>, batch: &mut Option<(StrokeStyle, PathBuilder)>,
     }
 }
 
-/// The page points of a polyline, or of an infinite line clipped to the plot area; `None` when
-/// there is nothing to draw.
-fn polyline_points(prim: &DPrim, raw: &[Vec2], map: &Map, clip_pt: &Bounds2) -> Option<Vec<Vec2>> {
+/// The page points of a polyline, or of an infinite line cut to `reach` (the plot area with room
+/// for the stroke's width); `None` when there is nothing to draw.
+fn polyline_points(prim: &DPrim, raw: &[Vec2], map: &Map, reach: &Bounds2) -> Option<Vec<Vec2>> {
     match prim.kind {
         Kind::Infinite { ray } => {
             let (Some(base), Some(dir)) = (raw.first(), raw.get(1)) else { return None };
             let a = map.pt(*base);
             let dir_pt = map.pt(*base + *dir) - a;
-            let (x, y) = clip::clip_infinite(a, dir_pt, ray, clip_pt)?;
+            let (x, y) = clip::clip_infinite(a, dir_pt, ray, reach)?;
             Some(vec![x, y])
         }
         _ => Some(raw.iter().map(|q| map.pt(*q)).collect()),
@@ -1253,10 +1255,22 @@ fn point(s: &mut Surface<'_>, batch: &mut Option<(StrokeStyle, PathBuilder)>, ma
 
 /// Write one glyph as text in its embedded font: font size 1, placed by the glyph's matrix (one
 /// em along each axis). A glyph whose matrix is out of range or collapses is left out.
-fn glyph(s: &mut Surface<'_>, font: kr::text::Font, t: &cadcraft_render::PlotText, map: &Map, rgb: Rgb, transparency: u8) {
+fn glyph(s: &mut Surface<'_>, font: kr::text::Font, t: &cadcraft_render::PlotText, map: &Map, clip_pt: &Bounds2, rgb: Rgb, transparency: u8) {
     let k = map.s * map.k;
     let g = &t.glyph;
     let pt = map.pt(g.origin);
+    // Why: cull against the shaped `PlotText::bounds` rather than `g.origin` so wide or rotated
+    // glyphs whose origin sits just outside `clip_pt` are kept whenever their ink enters the clip.
+    if t.bounds.is_empty() {
+        if !clip_pt.contains(pt) {
+            return;
+        }
+    } else {
+        let glyph_pt = Bounds2::from_points(t.bounds.corners().map(|c| map.pt(c)));
+        if !clip_pt.intersects(&glyph_pt) {
+            return;
+        }
+    }
     let (Some((a, b)), Some((c, d)), Some((e, f))) = (coord(g.x * k), coord(g.y * k), coord(pt)) else { return };
     let det = a * d - b * c;
     if !det.is_finite() || det == 0.0 {

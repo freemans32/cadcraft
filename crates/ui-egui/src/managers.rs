@@ -159,11 +159,7 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                 }
             });
             let is_current = sel.eq_ignore_ascii_case(&current);
-            if ui
-                .add_enabled(!is_current, egui::Button::new("Current"))
-                .on_hover_text(crate::i18n::t("Draw new objects with the selected linetype"))
-                .clicked()
-            {
+            if ui.add_enabled(!is_current, egui::Button::new("Current")).on_hover_text(crate::i18n::t("Draw new objects with the selected linetype")).clicked() {
                 action = Some(("linetype", json!({ "current": sel })));
             }
         });
@@ -470,8 +466,7 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                 err_msg = None;
             }
             left.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut new_name).hint_text("New style name").desired_width(120.0))
-                    .on_hover_text(crate::i18n::t("New style name"));
+                ui.add(egui::TextEdit::singleline(&mut new_name).hint_text(crate::i18n::t("New style name")).desired_width(120.0)).on_hover_text(crate::i18n::t("New style name"));
                 let name = new_name.trim().to_string();
                 let ok = !name.is_empty() && !styles.iter().any(|s| s.name.eq_ignore_ascii_case(&name));
                 if ui.add_enabled(ok, egui::Button::new("New")).clicked() {
@@ -570,6 +565,7 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
         .or_else(|| layouts.first().map(|l| l.1.clone()))
         .unwrap_or_default();
     let mut action = None;
+    let mut menu = None;
     let choices = PageChoices::new(ctx, d);
     egui::Window::new(crate::i18n::t("Page Setup Manager")).open(open).default_size(vec2(560.0, 300.0)).resizable(true).show(ctx, |ui| {
         if layouts.is_empty() {
@@ -593,7 +589,11 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
             let rows = PageRows { areas: &["layout"], scale: true, center: true, paper_mm: Some(paper_mm) };
             egui::Grid::new("pagesetup_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(right, |ui| {
                 if let Some((k, v)) = page_rows(ui, egui::Id::unique(("pagesetup", name)), page, &rows, &choices, None) {
-                    action = Some(("pagesetup", json!({ "layout": name, k: v })));
+                    if k == NEW_TABLE || k == EDIT_TABLE {
+                        menu = Some(((k, v), name.clone()));
+                    } else {
+                        action = Some(("pagesetup", json!({ "layout": name, k: v })));
+                    }
                 }
             });
             let (w, h) = if page.landscape { (page.height_mm, page.width_mm) } else { (page.width_mm, page.height_mm) };
@@ -601,7 +601,50 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
         });
     });
     set_temp(ctx, "pagesetup_sel", sel);
+    if let Some((change, layout)) = menu {
+        plot_style_menu(app, ctx, &change, crate::plotstyles::Assign::Page(layout), "pagesetup");
+    }
     action
+}
+
+/// [`page_rows`] asks for the Plot Style Manager: its New window, the new table then used here
+/// ("New..." in the plot style table menu).
+const NEW_TABLE: &str = "plotStyleTable.new";
+/// [`page_rows`] asks for the Plot Style Manager on the chosen table (its Edit... button).
+const EDIT_TABLE: &str = "plotStyleTable.edit";
+
+/// Open the Plot Style Manager for a [`page_rows`] change that asks for it ([`NEW_TABLE`],
+/// [`EDIT_TABLE`]); `assign` is where a new table is used and `back` the dialog to come back to.
+/// Returns whether `change` was one of them.
+fn plot_style_menu(app: &mut CadApp, ctx: &egui::Context, change: &(&str, Value), assign: crate::plotstyles::Assign, back: &str) -> bool {
+    match change.0 {
+        NEW_TABLE => crate::plotstyles::open_from(app, ctx, None, Some(assign), Some(back)),
+        EDIT_TABLE => crate::plotstyles::open_from(app, ctx, change.1.as_str(), None, Some(back)),
+        _ => return false,
+    }
+    true
+}
+
+/// Use `name` as the open Plot dialog's plot style table (a table New... in its menu made).
+pub(crate) fn set_plot_style_table(ctx: &egui::Context, name: &str) {
+    if let Some(mut st) = temp::<PlotState>(ctx, "plot_state") {
+        st.page.plot_style_table = name.to_string();
+        set_temp(ctx, "plot_state", st);
+    }
+}
+
+/// The plot style table an open Plot dialog has chosen.
+pub(crate) fn plot_dialog_table(ctx: &egui::Context) -> Option<String> {
+    temp::<PlotState>(ctx, "plot_state").map(|st| st.page.plot_style_table)
+}
+
+/// The table `from` was renamed `to`: an open Plot dialog that chose it follows.
+pub(crate) fn rename_plot_style_table(ctx: &egui::Context, from: &str, to: &str) {
+    if let Some(st) = temp::<PlotState>(ctx, "plot_state").filter(|st| st.page.plot_style_table.trim().eq_ignore_ascii_case(from.trim())) {
+        let mut st = st;
+        st.page.plot_style_table = to.to_string();
+        set_temp(ctx, "plot_state", st);
+    }
 }
 
 /// Which page-setup rows a dialog shows.
@@ -688,13 +731,10 @@ fn page_rows(
     let mut change = None;
     ui.label(crate::i18n::t("Printer/plotter"));
     egui::ComboBox::from_id_salt(salt.with("device")).selected_text(device_label(page)).width(190.0).show_ui(ui, |ui| {
-        if ui
-            .selectable_label(device_label(page) == "None", crate::i18n::t("None"))
-            .on_hover_text(crate::i18n::t("PDF on the paper chosen below"))
-            .clicked()
+        if ui.selectable_label(device_label(page) == "None", crate::i18n::t("None")).on_hover_text(crate::i18n::t("PDF on the paper chosen below")).clicked()
             && device_label(page) != "None"
         {
-            change = Some(("device", json!("None")));
+            change = Some(("device", json!(crate::i18n::t("None"))));
         }
         for dev in choices.devices.iter() {
             let on = dev.name.eq_ignore_ascii_case(&page.device);
@@ -830,16 +870,29 @@ fn page_rows(
         change = Some(("plotTransparency", json!(transparency)));
     }
     ui.end_row();
-    ui.label(crate::i18n::t("Plot style table"));
-    egui::ComboBox::from_id_salt(salt.with("styles")).selected_text(style_label(page)).width(190.0).show_ui(ui, |ui| {
-        if ui.selectable_label(style_label(page) == "None", crate::i18n::t("None")).clicked() && style_label(page) != "None" {
-            change = Some(("plotStyleTable", json!("None")));
-        }
-        for name in &choices.styles {
-            let on = name.eq_ignore_ascii_case(&page.plot_style_table);
-            if ui.selectable_label(on, name).clicked() && !on {
-                change = Some(("plotStyleTable", json!(name)));
+    let label = ui.label(crate::i18n::t("Plot style table"));
+    ui.horizontal(|ui| {
+        let menu = egui::ComboBox::from_id_salt(salt.with("styles")).selected_text(style_label(page)).width(190.0).show_ui(ui, |ui| {
+            if ui.selectable_label(style_label(page) == "None", crate::i18n::t("None")).clicked() && style_label(page) != "None" {
+                change = Some(("plotStyleTable", json!(crate::i18n::t("None"))));
             }
+            for name in &choices.styles {
+                let on = name.eq_ignore_ascii_case(&page.plot_style_table);
+                if ui.selectable_label(on, name).clicked() && !on {
+                    change = Some(("plotStyleTable", json!(name)));
+                }
+            }
+            ui.separator();
+            if ui.selectable_label(false, crate::tl!("New...")).on_hover_text(crate::tl!("Create a plot style table and use it here")).clicked() {
+                change = Some((NEW_TABLE, Value::Null));
+            }
+        });
+        menu.response.labelled_by(label.id);
+        let edit = ui
+            .add_enabled(style_label(page) != "None", egui::Button::new(crate::tl!("Edit...")))
+            .on_hover_text(crate::tl!("Edit this plot style table in the Plot Style Manager"));
+        if edit.clicked() {
+            change = Some((EDIT_TABLE, json!(page.plot_style_table)));
         }
     });
     ui.end_row();
@@ -887,7 +940,7 @@ fn apply_page_change(page: &mut cadcraft_doc::PageSetup, key: &str, v: &Value) {
 /// Bumped each time PLOT opens its dialog, so it starts again from the page setup.
 static PLOT_GEN: AtomicU32 = AtomicU32::new(0);
 
-/// Set while PLOTWINDOW picks the Plot dialog's window ("Window <").
+/// Set while PLOTWINDOW picks the Plot dialog's window (crate::i18n::t("Window <")).
 const PICKING_WINDOW: &str = "plot_picking_window";
 /// Set by Print... in a preview opened from the Plot dialog: plot as soon as the dialog is back.
 pub(crate) const PLOT_NOW: &str = "plot_now";
@@ -967,7 +1020,7 @@ fn plot_params(st: &PlotState, preview_dpi: Option<f64>) -> Value {
         match preview_dpi {
             // The page's own sheet, so a device's paper and printable area show as they plot.
             Some(dpi) => {
-                o.insert("device".into(), json!("None"));
+                o.insert("device".into(), json!(crate::i18n::t("None")));
                 o.insert("output".into(), json!("png"));
                 o.insert("resolution".into(), json!(dpi));
                 o.insert("width".into(), json!(page.width_mm));
@@ -979,11 +1032,11 @@ fn plot_params(st: &PlotState, preview_dpi: Option<f64>) -> Value {
                 o.insert("paper".into(), json!(page.paper));
             }
             None if cadcraft_render::paper_size(&page.paper).is_some() => {
-                o.insert("device".into(), json!("None"));
+                o.insert("device".into(), json!(crate::i18n::t("None")));
                 o.insert("paper".into(), json!(page.paper));
             }
             None => {
-                o.insert("device".into(), json!("None"));
+                o.insert("device".into(), json!(crate::i18n::t("None")));
                 o.insert("width".into(), json!(page.width_mm));
                 o.insert("height".into(), json!(page.height_mm));
             }
@@ -1048,101 +1101,97 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let mut ok = temp::<bool>(ctx, PLOT_NOW) == Some(true);
     set_temp(ctx, PLOT_NOW, false);
     let (mut cancel, mut action, mut pick, mut preview) = (false, None, false, false);
+    let mut menu = None;
     let center = ctx.content_rect().center();
-    egui::Window::new(crate::i18n::t("Plot"))
-        .open(open)
-        .collapsible(false)
-        .resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .default_pos(center)
-        .show(ctx, |ui| {
-            egui::Grid::new("plot_target").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                ui.label(crate::i18n::t("Layout"));
-                egui::ComboBox::from_id_salt("plot_layout").selected_text(st.target.as_str()).width(190.0).show_ui(ui, |ui| {
-                    for n in &targets {
-                        if ui.selectable_label(*n == st.target, n).clicked() && *n != st.target {
-                            st.page = plot_page(d, n);
-                            st.target = n.clone();
-                        }
+    egui::Window::new(crate::i18n::t("Plot")).open(open).collapsible(false).resizable(false).pivot(egui::Align2::CENTER_CENTER).default_pos(center).show(ctx, |ui| {
+        egui::Grid::new("plot_target").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+            ui.label(crate::i18n::t("Layout"));
+            egui::ComboBox::from_id_salt("plot_layout").selected_text(st.target.as_str()).width(190.0).show_ui(ui, |ui| {
+                for n in &targets {
+                    if ui.selectable_label(*n == st.target, n).clicked() && *n != st.target {
+                        st.page = plot_page(d, n);
+                        st.target = n.clone();
                     }
-                });
-                ui.end_row();
+                }
             });
-            ui.separator();
-            ui.horizontal_top(|ui| {
-                egui::Grid::new("plot_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                    let rows = if model {
-                        PageRows { areas: MODEL_AREAS, scale: true, center: false, paper_mm: None }
+            ui.end_row();
+        });
+        ui.separator();
+        ui.horizontal_top(|ui| {
+            egui::Grid::new("plot_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
+                let rows = if model {
+                    PageRows { areas: MODEL_AREAS, scale: true, center: false, paper_mm: None }
+                } else {
+                    PageRows { areas: &["layout"], scale: false, center: false, paper_mm: None }
+                };
+                let placement = model.then_some((&mut st.center, &mut st.offset_mm, offset_supported));
+                if let Some((k, v)) = page_rows(ui, egui::Id::unique(("plot", st.target.as_str())), &st.page, &rows, &choices, placement) {
+                    if k == NEW_TABLE || k == EDIT_TABLE {
+                        menu = Some((k, v));
                     } else {
-                        PageRows { areas: &["layout"], scale: false, center: false, paper_mm: None }
-                    };
-                    let placement = model.then_some((&mut st.center, &mut st.offset_mm, offset_supported));
-                    if let Some((k, v)) = page_rows(ui, egui::Id::unique(("plot", st.target.as_str())), &st.page, &rows, &choices, placement) {
                         apply_page_change(&mut st.page, k, &v);
                     }
-                    if model && st.page.plot_area == "window" {
-                        for (i, label) in [(0, "First corner"), (2, "Opposite corner")] {
-                            ui.label(label);
-                            ui.horizontal(|ui| {
-                                for (j, axis) in ["X", "Y"].iter().enumerate() {
-                                    let axis_label = ui.label(*axis);
-                                    let k = i + j;
-                                    if let Some(slot) = st.window.get_mut(k)
-                                        && let Some(v) = num_field(ui, ("plot_window", k), *slot, Some(axis_label.id))
-                                    {
-                                        *slot = v;
-                                    }
+                }
+                if model && st.page.plot_area == "window" {
+                    for (i, label) in [(0, "First corner"), (2, "Opposite corner")] {
+                        ui.label(label);
+                        ui.horizontal(|ui| {
+                            for (j, axis) in ["X", "Y"].iter().enumerate() {
+                                let axis_label = ui.label(*axis);
+                                let k = i + j;
+                                if let Some(slot) = st.window.get_mut(k)
+                                    && let Some(v) = num_field(ui, ("plot_window", k), *slot, Some(axis_label.id))
+                                {
+                                    *slot = v;
                                 }
-                            });
-                            ui.end_row();
-                        }
-                        ui.label("");
-                        pick =
-                            ui.button(crate::i18n::t("Window <")).on_hover_text(crate::i18n::t("Pick the window's corners in the drawing")).clicked();
+                            }
+                        });
                         ui.end_row();
                     }
-                });
-                sheet_sketch(ui, &st.page, &t);
-            });
-            ui.separator();
-            ui.horizontal(|ui| {
-                if model {
-                    if ui
-                        .button(crate::i18n::t("Apply to Layout"))
-                        .on_hover_text(crate::i18n::t("Remember this plot style table for Model"))
-                        .clicked()
-                    {
-                        action = Some(("pagesetup", json!({ "layout": "Model", "plotStyleTable": style_label(&st.page) })));
-                    }
-                } else if ui
-                    .button(crate::i18n::t("Apply to Layout"))
-                    .on_hover_text(crate::i18n::t("Save these settings in the layout's page setup"))
-                    .clicked()
-                {
-                    let page = &st.page;
-                    action = Some((
-                        "pagesetup",
-                        json!({
-                            "layout": st.target,
-                            "paper": page.paper,
-                            "landscape": page.landscape,
-                            "scaleToFit": page.scale_to_fit,
-                            "lineweights": page.lineweights,
-                            "plotTransparency": page.plot_transparency,
-                            "plotStyleTable": style_label(page),
-                        }),
-                    ));
+                    ui.label("");
+                    pick = ui.button(crate::i18n::t("Window <")).on_hover_text(crate::i18n::t("Pick the window's corners in the drawing")).clicked();
+                    ui.end_row();
                 }
-                preview = ui.button(crate::i18n::t("Preview")).on_hover_text(crate::i18n::t("The sheet as these settings plot it")).clicked();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    cancel = ui.button(crate::i18n::t("Cancel")).clicked();
-                    ok |= ui.button(crate::i18n::t("OK")).clicked();
-                });
+            });
+            sheet_sketch(ui, &st.page, &t);
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            if model {
+                if ui.button(crate::i18n::t("Apply to Layout")).on_hover_text(crate::i18n::t("Remember this plot style table for Model")).clicked() {
+                    action = Some(("pagesetup", json!({ "layout": "Model", "plotStyleTable": style_label(&st.page) })));
+                }
+            } else if ui.button(crate::i18n::t("Apply to Layout")).on_hover_text(crate::i18n::t("Save these settings in the layout's page setup")).clicked() {
+                let page = &st.page;
+                action = Some((
+                    "pagesetup",
+                    json!({
+                        "layout": st.target,
+                        "paper": page.paper,
+                        "landscape": page.landscape,
+                        "scaleToFit": page.scale_to_fit,
+                        "lineweights": page.lineweights,
+                        "plotTransparency": page.plot_transparency,
+                        "plotStyleTable": style_label(page),
+                    }),
+                ));
+            }
+            preview = ui.button(crate::i18n::t("Preview")).on_hover_text(crate::i18n::t("The sheet as these settings plot it")).clicked();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                cancel = ui.button(crate::i18n::t("Cancel")).clicked();
+                ok |= ui.button(crate::i18n::t("OK")).clicked();
             });
         });
+    });
     // The output file type follows the device.
     let ext = choices.devices.iter().find(|dv| dv.name.eq_ignore_ascii_case(&st.page.device)).map_or("pdf", |dv| dv.output.as_str());
     set_temp(ctx, "plot_state", st.clone());
+    // The manager takes the dialog's place and brings it back, with these settings, when it closes.
+    if let Some(change) = menu
+        && plot_style_menu(app, ctx, &change, crate::plotstyles::Assign::PlotDialog, "plot")
+    {
+        return action;
+    }
     if cancel {
         *open = false;
     }
@@ -1320,19 +1369,19 @@ mod plot_dialog_tests {
         assert_eq!(p["plotStyleTable"], json!("monochrome.ctb"));
         // The preview plots the same sheet to PNG, whatever the device.
         let q = plot_params(&st, Some(150.0));
-        assert_eq!((q["output"].as_str(), q["device"].as_str()), (Some("png"), Some("None")));
+        assert_eq!((q["output"].as_str(), q["device"].as_str()), (Some("png"), Some(crate::i18n::t("None"))));
         assert_eq!(q["width"].as_f64(), Some(st.page.width_mm));
         assert_eq!(q["margins"], json!(st.page.margins_mm));
         // Back to no device: a standard paper, no device sent.
-        apply_page_change(&mut st.page, "device", &json!("None"));
+        apply_page_change(&mut st.page, "device", &json!(crate::i18n::t("None")));
         apply_page_change(&mut st.page, "paper", &json!("A3"));
         let p = plot_params(&st, None);
         let a3 = cadcraft_render::paper_size("A3").unwrap().name;
-        assert_eq!((p["device"].as_str(), p["paper"].as_str()), (Some("None"), Some(a3)));
-        apply_page_change(&mut st.page, "plotStyleTable", &json!("None"));
+        assert_eq!((p["device"].as_str(), p["paper"].as_str()), (Some(crate::i18n::t("None")), Some(a3)));
+        apply_page_change(&mut st.page, "plotStyleTable", &json!(crate::i18n::t("None")));
         // Model says "None", or the plot would use the table Model remembers; a layout's plot
         // without a table leaves it to the layout's page setup.
-        assert_eq!(plot_params(&st, None)["plotStyleTable"], json!("None"));
+        assert_eq!(plot_params(&st, None)["plotStyleTable"], json!(crate::i18n::t("None")));
         st.target = "Layout1".into();
         assert!(plot_params(&st, None).get("plotStyleTable").is_none());
     }

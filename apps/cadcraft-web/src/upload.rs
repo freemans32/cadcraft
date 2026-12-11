@@ -245,9 +245,9 @@ impl Inbox {
     }
 
     /// Open what arrived since the last frame (or report why it couldn't be read). Fonts are
-    /// registered first, so drawings opened with them draw with them. A drawing the embedding page
-    /// sent that doesn't open is reported to that page as well.
-    pub fn drain(&self, app: &mut CadApp) {
+    /// registered first, so drawings opened with them draw with them. `each` runs after every
+    /// file, so a failure can be reported (to the embedding page too) before the next file opens and clears it.
+    pub fn drain(&self, app: &mut CadApp, mut each: impl FnMut(&mut CadApp)) {
         let (fonts, files): (Vec<Upload>, Vec<Upload>) =
             self.files.take().into_iter().partition(|u| u.bytes.is_ok() && u.pdf.is_none() && is_shx(&u.name));
         let mut registered = false;
@@ -257,6 +257,7 @@ impl Inbox {
                 Ok(()) => registered = true,
                 Err(e) => app.open_failed(format!("{}: {e}", font.name)),
             }
+            each(app);
         }
         if registered {
             let _ = app.run("regenall", serde_json::json!({}));
@@ -288,9 +289,15 @@ impl Inbox {
                     Err(e)
                 }
             };
+            // A file the embedding page sent that didn't open (a PDF that didn't attach too) is told to the page, once: `each`
+            // reports the other failures.
             if let (true, Err(e)) = (upload.from_host, opened) {
-                crate::host::post_open_failed(&upload.name, &e);
+                match app.take_open_error() {
+                    Some(pending) => crate::host::post_open_failed("", &pending),
+                    None => crate::host::post_open_failed(&upload.name, &e),
+                }
             }
+            each(app);
         }
     }
 }

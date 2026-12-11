@@ -1,13 +1,13 @@
 [package]
 name = "craft-dwg"
-description = "Bounded DWG↔DXF byte bridge with an optional child-process worker (craft-libs 8678a11, built for wasm32 too)"
+description = "Bounded DWG↔DXF byte bridge with an optional child-process worker (craft-libs 05c38ce, built for wasm32 too)"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
 repository = "https://github.com/storytold/craft-libs"
 
-# A copy of craft-libs `crates/dwg` at 8678a11 with one change: wasm32 builds acadrust and the bridge too (CADCraft PR #2512, "DWG in the web build"),
+# A copy of craft-libs `crates/dwg` at 05c38ce with one change: wasm32 builds acadrust and the bridge too (CADCraft PR #2512, "DWG in the web build"),
 # so the web build opens and saves DWG instead of saying to use DXF. acadrust uses `web-time` for its clocks, runs its parallel stages sequentially on
 # wasm32 and memory-maps files only on native targets. Kept here until craft-libs builds the bridge for wasm32; then the `[patch]` in the root
 # Cargo.toml and this directory go, and the `craft-dwg` revision moves.
@@ -15,4 +15,5 @@ repository = "https://github.com/storytold/craft-libs"
 # acadrust is used unmodified, at the revision craft-libs pins; only FreeBSD aarch64 is left out (hakanaktt/acadrust#224).
 [target.'cfg(not(all(target_os = "freebsd", target_arch = "aarch64")))'.dependencies]
 acadrust = { git = "https://github.com/storytold/acadrust.git", rev = "468b9d8e317755209020d5d3f2f1c8a76210c47f" }
+craft-dxf = { git = "https://github.com/storytold/craft-libs", rev = "05c38ceb1cfd1c7ef14b5b625de06e96c4c1f391" }
 log = "0.4"

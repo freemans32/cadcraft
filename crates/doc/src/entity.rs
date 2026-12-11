@@ -338,25 +338,7 @@ impl EntityKind {
                     a.end = c.angle_to(ep);
                 }
             }
-            EntityKind::Ellipse(e) => {
-                let sp = m.apply(e.center.xy() + e.major.xy() * e.start.cos() + e.major.xy().perp() * (e.ratio * e.start.sin()));
-                let ep = m.apply(e.center.xy() + e.major.xy() * e.end.cos() + e.major.xy().perp() * (e.ratio * e.end.sin()));
-                t3(&mut e.center);
-                let mj = m.apply_vec(e.major.xy());
-                e.major = mj.to3(0.0);
-                let full = (cadcraft_geom::ccw_sweep(e.start, e.end) - cadcraft_geom::TAU).abs() < 1e-9;
-                if !full {
-                    let ge = GEllipse { center: e.center.xy(), major: mj, ratio: e.ratio, start: 0.0, end: cadcraft_geom::TAU };
-                    let (ps, pe) = (ge.param_of(sp), ge.param_of(ep));
-                    if mirror {
-                        e.start = pe;
-                        e.end = ps;
-                    } else {
-                        e.start = ps;
-                        e.end = pe;
-                    }
-                }
-            }
+            EntityKind::Ellipse(e) => transform_ellipse(e, m),
             EntityKind::LwPolyline(p) => {
                 for v in &mut p.vertices {
                     v.p = m.apply(v.p);
@@ -478,7 +460,26 @@ impl EntityKind {
                     }
                 }
                 h.scale *= s;
-                h.angle = cadcraft_geom::norm_angle(h.angle + rot);
+                // A rotation turns a direction; a mirror reflects it about the mirror line
+                // (`rot` is twice that line's angle), so a reflection maps `a` to `rot - a`.
+                let turned = |a: f64| if mirror { rot - a } else { a + rot };
+                h.angle = cadcraft_geom::norm_angle(turned(h.angle));
+                // The gradient fill's direction is its own angle: it follows the hatch.
+                if let Some(g) = &mut h.gradient {
+                    g.angle = cadcraft_geom::norm_angle(turned(g.angle));
+                }
+                // A file-defined line family turns with the hatch by itself, as its angle and
+                // offset are kept from the hatch's. A mirror reflects each family in the hatch's
+                // own frame, then: its angle is negated, and the y part of its base point and
+                // offset with it, whatever the mirror line, as the hatch's angle carries the
+                // reflection of the frame.
+                if mirror {
+                    for l in &mut h.pattern_lines {
+                        l.angle = -l.angle;
+                        l.origin.1 = -l.origin.1;
+                        l.delta.1 = -l.delta.1;
+                    }
+                }
                 h.origin = m.apply(h.origin);
             }
             EntityKind::Solid(so) | EntityKind::Trace(so) => so.corners.iter_mut().for_each(t3),
@@ -556,6 +557,12 @@ impl EntityKind {
             EntityKind::Unknown(u) if u.is_ole_frame() => crate::ole_frame_transform(&mut u.tags, m),
             EntityKind::Unknown(_) => {}
         }
+    }
+
+    /// Whether [`EntityKind::transform`] moves this object. A proxy or other object kept only as
+    /// its file tags (`Unknown`) is left as it is, except an OLE frame.
+    pub fn transforms(&self) -> bool {
+        !matches!(self, EntityKind::Unknown(u) if !u.is_ole_frame())
     }
 
     /// Scale every height of the object by `f` about the height `base_z`: the Z of its points,
@@ -769,6 +776,29 @@ fn keep_mirrored_mtext_box(t: &mut MText, m: &Mat3) {
     t.insert.y += shift.y;
 }
 
+/// [`EntityKind::transform`] of an ellipse: its centre and major axis moved, an arc's ends kept on the same points (swapped by a mirror).
+fn transform_ellipse(e: &mut Ellipse, m: &Mat3) {
+    let sp = m.apply(e.center.xy() + e.major.xy() * e.start.cos() + e.major.xy().perp() * (e.ratio * e.start.sin()));
+    let ep = m.apply(e.center.xy() + e.major.xy() * e.end.cos() + e.major.xy().perp() * (e.ratio * e.end.sin()));
+    let c = m.apply(e.center.xy());
+    e.center.x = c.x;
+    e.center.y = c.y;
+    let mj = m.apply_vec(e.major.xy());
+    e.major = mj.to3(0.0);
+    let full = (cadcraft_geom::ccw_sweep(e.start, e.end) - cadcraft_geom::TAU).abs() < 1e-9;
+    if !full {
+        let ge = GEllipse { center: e.center.xy(), major: mj, ratio: e.ratio, start: 0.0, end: cadcraft_geom::TAU };
+        let (ps, pe) = (ge.param_of(sp), ge.param_of(ep));
+        if m.is_mirroring() {
+            e.start = pe;
+            e.end = ps;
+        } else {
+            e.start = ps;
+            e.end = pe;
+        }
+    }
+}
+
 #[cfg(test)]
 mod grip_tests {
     use super::*;
@@ -795,3 +825,4 @@ mod grip_tests {
         assert!(g.contains(&Vec2::new(0.0, 0.0)) && g.contains(&Vec2::new(5.0, 0.0)));
     }
 }
+

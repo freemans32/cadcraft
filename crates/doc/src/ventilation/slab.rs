@@ -283,6 +283,7 @@ impl SlabParams {
                 origin: Vec2::ZERO,
                 background: None,
                 pattern_lines: Vec::new(),
+                pixel_size: None,
             };
             pieces.push(HvacPiece { layer: SLAB_PATTERN_LAYER, kind: EntityKind::Hatch(hatch) });
         }

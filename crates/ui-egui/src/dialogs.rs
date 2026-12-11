@@ -8,6 +8,19 @@ use serde_json::json;
 use crate::CadApp;
 use crate::theme::Tokens;
 
+static BUILD_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Records the version the running build reports (workspace version, plus `+<label>` for a
+/// downstream build). Set once at startup; later calls are ignored.
+pub fn set_build_version(version: &str) {
+    let _ = BUILD_VERSION.set(version.to_string());
+}
+
+/// The version shown in About and on the start screen; the workspace version until the app sets it.
+pub fn build_version() -> &'static str {
+    BUILD_VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
+
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     crate::mtext_editor::show(app, ctx);
     crate::attentry::show(app, ctx);
@@ -47,7 +60,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "bedit" => crate::bedit::dialog(app, ctx, &mut open),
         "authoring" => crate::bedit::authoring_dialog(app, ctx, &mut open),
         "wblock" => crate::wblock::dialog(app, ctx, &mut open),
-        "stylesmanager" => crate::plotstyles::dialog(app, ctx, &mut open),
+        o if o == "stylesmanager" || o.starts_with("stylesmanager:") => crate::plotstyles::dialog(app, ctx, o, &mut open),
         o if o == "options" || o.starts_with("options:") => crate::options::dialog(app, ctx, o, &mut open),
         o if o.starts_with("textedit:") => crate::textdlg::dialog(app, ctx, o, &mut open),
         other => crate::managers::dialog(app, ctx, other, &mut open),

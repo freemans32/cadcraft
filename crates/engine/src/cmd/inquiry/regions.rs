@@ -119,7 +119,10 @@ fn run_intersect(s: &mut Session, p: &Value) -> Result<Value> {
 /// Parse a required SUBTRACT handle array, rejecting malformed entries before editing.
 fn handles(p: &Value, key: &str) -> Result<Vec<Handle>> {
     let a = p.get(key).and_then(Value::as_array).ok_or_else(|| bad("subtract", format!("`{key}` (array of handles) is required")))?;
-    a.iter().map(|v| super::super::curves::handle_value(v).ok_or_else(|| bad("subtract", format!("`{key}`: {v} is not a handle")))).collect()
+    a.iter()
+        .map(|v| super::super::curves::handle_value(v).ok_or_else(|| bad("subtract", format!("`{key}`: {v} is not a handle"))))
+        .collect::<Result<Vec<_>>>()
+        .map(super::super::distinct)
 }
 
 /// Union the source regions, subtract each removal region, and apply only a complete result.

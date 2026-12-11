@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Mise à jour avec la version officielle (aed41565a, 11 déc. 2026)** : 324 changements officiels intégrés, 34 fichiers en conflit résolus en gardant tout le travail du fork. Le DWG du web reste assuré par `vendor/craft-dwg`, refait sur craft-libs 05c38ce (qui contient déjà le correctif des styles de tableau). Aucune PR supplémentaire ajoutée.
 - **Métré : raccord entre deux gaines rondes bout à bout** : quand une gaine continue tout droit la précédente (ni té ni coude) et qu'au moins une des deux est rigide, le métré compte un manchon si le diamètre est le même, une réduction mâle/mâle sinon. Rien entre deux gaines souples. Les piquages sur le côté d'une gaine restaient déjà comptés comme tés.
 - **Gaines rondes : manchons mâles et métré** : le manchon d'une gaine circulaire (tous les 3 m) est dessiné à l'intérieur de la gaine, puisqu'il s'emboîte dedans (les cadres des gaines rectangulaires restent plus larges). Le métré compte les manchons, par diamètre, avec les raccords.
 - **Conversion des murs : case « Tous les calques affichés »** : on éteint les calques qui ne sont pas des murs, et la conversion lit les murs sur tous les calques restés allumés, quel que soit leur nom (sans la case, seuls les calques nommés mur, cloison… sont lus, comme avant). Paramètre `shown` de WALLCONVERT.

@@ -461,6 +461,7 @@ impl WallParams {
                 origin: Vec2::ZERO,
                 background: None,
                 pattern_lines: Vec::new(),
+                pixel_size: None,
             };
             out.push(WallPiece { layer: WALL_PATTERN_LAYER, color: c.color, kind: EntityKind::Hatch(hatch) });
         }
