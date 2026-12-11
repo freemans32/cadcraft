@@ -1578,6 +1578,26 @@ fn the_lower_of_two_ducts_passes_under_by_their_altitudes_a_duct_inside_another_
 }
 
 #[test]
+fn a_rigid_run_carried_on_straight_by_another_takes_a_sleeve_or_a_male_male_reducer_and_two_flexibles_nothing() {
+    let fittings = |rigid: bool, flex_mm: f64| {
+        let mut d = Drawing::new_metric();
+        d.add_ahu(&Space::Model, Common::default(), &ahu(), Vec2::ZERO, 0.0).unwrap();
+        let first = DuctParams { flexible: !rigid, ..duct(200.0) };
+        d.add_duct(&Space::Model, Common::default(), first, Vec2::new(500.0, -300.0), Vec2::new(2500.0, -300.0)).unwrap();
+        let flex = DuctParams { flexible: true, ..duct(flex_mm) };
+        d.add_duct(&Space::Model, Common::default(), flex, Vec2::new(2500.0, -300.0), Vec2::new(4000.0, -300.0)).unwrap();
+        add_terminal(&mut d, (4000.0, -300.0), 200.0);
+        d.takeoff("").unwrap().fittings.into_iter().map(|c| (c.name, c.size, c.count)).collect::<Vec<_>>()
+    };
+    let same = fittings(true, 200.0);
+    assert!(same.contains(&("Sleeve".into(), "Ø200".into(), 1)), "{same:?}");
+    let narrower = fittings(true, 160.0);
+    assert!(narrower.iter().any(|c| c.0 == "Reducer, male/male" && c.2 == 1) && !narrower.iter().any(|c| c.0 == "Sleeve"), "{narrower:?}");
+    let soft = fittings(false, 200.0);
+    assert!(!soft.iter().any(|c| c.0 == "Sleeve" || c.0.starts_with("Reducer")), "{soft:?}");
+}
+
+#[test]
 fn the_takeoff_counts_fittings_accessories_risers_and_units_of_the_level() {
     let mut d = Drawing::new_metric();
     d.add_ahu(&Space::Model, Common::default(), &ahu(), Vec2::ZERO, 0.0).unwrap();

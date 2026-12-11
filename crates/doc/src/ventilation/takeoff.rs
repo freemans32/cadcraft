@@ -370,6 +370,22 @@ impl crate::Drawing {
                     };
                     add_count(&mut t.fittings, name, &p.size_label(), None);
                 }
+                // A round run that carries straight on from the one before it (no tee, no elbow), one of the two rigid: a sleeve when they are of one
+                // diameter, a male/male reducer when not (unless the run draws its own reducer, counted with the ducts).
+                let turns = seg.fittings.iter().any(|f| matches!(f, Fitting::Elbow90 | Fitting::Elbow45 | Fitting::TeeStraight | Fitting::TeeBranch));
+                if let Some((up, ..)) = seg.parent.and_then(|k| net.ducts.get(k)).and_then(|h| self.duct_ends(*h))
+                    && !turns
+                    && p.reducer.is_none()
+                    && !(p.flexible && up.flexible)
+                    && p.shape == DuctShape::Round
+                    && up.shape == DuctShape::Round
+                {
+                    if (p.diameter_mm - up.diameter_mm).abs() < 1.0 {
+                        add_count(&mut t.fittings, "Sleeve", &p.size_label(), None);
+                    } else {
+                        add_count(&mut t.fittings, "Reducer, male/male", &format!("{} → {}", up.size_label(), p.size_label()), None);
+                    }
+                }
             }
         }
         for f in self.pipe_fittings() {
@@ -741,6 +757,7 @@ fn tr(lang: &str, key: &str) -> String {
         "Tee, branch" => "Té, piquage",
         "Reducer" => "Réducteur",
         "Sleeve" => "Manchon",
+        "Reducer, male/male" => "Réduction mâle/mâle",
         "damper" => "Registre",
         "fireDamper" => "Clapet coupe-feu",
         "silencer" => "Silencieux",
