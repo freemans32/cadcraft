@@ -157,7 +157,9 @@ fn a_room_tag_block_names_its_room_by_its_name_attribute_whatever_the_words() {
     s.execute("layer.new", &json!({ "name": "ETIQUETTES", "current": true })).unwrap();
     let mut parts = Vec::new();
     for (tag, y) in [("NOM_LOCAL", 0), ("SURFACE", -300)] {
-        parts.push(s.execute("attdef", &json!({ "tag": tag, "default": "x", "at": [0, y], "height": 200 })).unwrap()["handle"].as_str().unwrap().to_string());
+        parts.push(
+            s.execute("attdef", &json!({ "tag": tag, "default": "x", "at": [0, y], "height": 200 })).unwrap()["handle"].as_str().unwrap().to_string(),
+        );
     }
     s.execute("block", &json!({ "name": "ETIQ", "base": [0, 0], "handles": parts, "keep": "delete" })).unwrap();
     s.execute("insert", &json!({ "name": "ETIQ", "at": [1500, 2000], "attribs": { "NOM_LOCAL": "Bidule", "SURFACE": "16 m²" } })).unwrap();
@@ -168,4 +170,41 @@ fn a_room_tag_block_names_its_room_by_its_name_attribute_whatever_the_words() {
     let room = |n: &str| rooms.iter().find(|r| r["name"] == n).unwrap_or_else(|| panic!("{n}: {found}"));
     assert!(room("Bidule")["doubt"].as_str().is_some_and(|d| d.contains("not known")), "an unknown word is a room to check");
     assert_eq!(room("Chambre 2")["use"]["use"], "mainRoom", "a dwelling's bedroom is a main room");
+}
+
+#[test]
+fn an_open_plan_is_shared_between_its_names_into_its_corners_a_door_swing_is_no_wall_and_an_unheated_room_is_not_heated() {
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
+    s.execute("layer.new", &json!({ "name": "MURS", "current": true })).unwrap();
+    for (a, b) in [([0.0, 0.0], [10000.0, 0.0]), ([10000.0, 0.0], [10000.0, 4000.0]), ([10000.0, 4000.0], [0.0, 4000.0]), ([0.0, 4000.0], [0.0, 0.0])]
+    {
+        line(&mut s, a, b);
+    }
+    // A partition with a doorway at its top; the door, its leaf open into the living room, on the doors' layer.
+    line(&mut s, [6000.0, 0.0], [6000.0, 3000.0]);
+    s.execute("layer.new", &json!({ "name": "PORTES", "current": true })).unwrap();
+    line(&mut s, [6000.0, 3000.0], [5100.0, 3000.0]);
+    s.execute("arc", &json!({ "center": [6000, 3000], "radius": 900, "start": 90, "end": 180 })).unwrap();
+    // A kitchen open onto the living room, no wall between them.
+    s.execute("layer.new", &json!({ "name": "TEXTES", "current": true })).unwrap();
+    for (at, name) in [([1500, 2000], "Cuisine"), ([4500, 2000], "Séjour"), ([8000, 2000], "Local non chauffé")] {
+        s.execute("text", &json!({ "at": at, "height": 200, "text": name })).unwrap();
+    }
+    let made = s.execute("spacedetect", &json!({ "apply": true })).unwrap();
+    let rooms = made["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 3, "{made}");
+    let room = |n: &str| rooms.iter().find(|r| r["name"] == n).unwrap_or_else(|| panic!("{n}: {made}"));
+    assert_eq!(room("Local non chauffé")["heated"], false);
+    let open = room("Cuisine")["area"].as_f64().unwrap() + room("Séjour")["area"].as_f64().unwrap();
+    assert!(open < 24.5 && open > 23.0, "the open plan is shared out whole: {made}");
+    let d = s.doc().unwrap();
+    let outline = |n: &str| {
+        let e = d.model.iter().find(|e| cadcraft_doc::space_of(e).is_some_and(|sp| sp.name == n)).unwrap();
+        d.space_outline_world(e.handle).unwrap()
+    };
+    let inside = |n: &str, p: [f64; 2]| cadcraft_geom::point_in_polygon(&outline(n), cadcraft_geom::Vec2::new(p[0], p[1]));
+    assert!(inside("Cuisine", [80.0, 80.0]) && inside("Cuisine", [80.0, 3920.0]), "into the corners");
+    assert!(inside("Séjour", [5750.0, 3250.0]), "the door's swing is the room's");
+    assert!(!inside("Séjour", [2000.0, 2000.0]) && !inside("Cuisine", [5000.0, 2000.0]));
 }

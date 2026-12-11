@@ -61,7 +61,7 @@ pub fn room_of_name(name: &str) -> Option<(RoomUse, bool, Option<f64>)> {
         (RoomUse::Bathroom, true, None)
     } else if says(n, &["buanderie", "lingerie", "laverie"]) {
         (RoomUse::OtherWetRoom, true, None)
-    } else if says(n, &["chambre", "séjour", "sejour", "salon", "living", "salle à manger", "salle a manger", "bedroom"]) {
+    } else if says(n, &["chambre", "séjour", "sejour", "salon", "living", "salle à manger", "salle a manger", "sam", "bedroom"]) {
         (RoomUse::MainRoom, true, None)
     } else if says(n, &["wc", "toilette", "sanitaire", "lavabo"]) {
         (RoomUse::Toilet, true, None)
@@ -102,6 +102,7 @@ pub fn room_of_name(name: &str) -> Option<(RoomUse, bool, Option<f64>)> {
             "couloir",
             "degagement",
             "dégagement",
+            "dgt",
             "hall",
             "sas",
             "escalier",
@@ -131,7 +132,9 @@ pub fn room_of_name(name: &str) -> Option<(RoomUse, bool, Option<f64>)> {
     } else {
         return None;
     };
-    Some(found)
+    // « Local non chauffé », « garage (non chauffé) »: whatever the use, its name says it is not heated.
+    let unheated = says(n, &["non chauff", "non-chauff", "unheated"]);
+    Some((found.0, found.1 && !unheated, found.2))
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -214,30 +217,40 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut found: Vec<Found> = Vec::new();
     let mut skipped = Vec::new();
     let taken = plan(d);
-    for (at, text, named) in taken.texts.iter().cloned() {
-        // The first line names the room; a text over 60 characters is a note, not a name.
-        let name: String = text.split(['\n', '\r']).next().unwrap_or_default().trim().to_string();
-        if name.is_empty() || name.chars().count() > 60 {
-            continue;
-        }
-        // A name the words don't tell the use of, given in a room's tag: a heated room, its use to check.
-        let (known, (room, heated, per)) = match room_of_name(&name) {
-            Some(u) => (true, u),
-            None if named && !name.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || c == '.' || c == ',') => {
-                (false, (RoomUse::Office, true, None))
+    // The names of rooms on the plan, with what each says.
+    let names: Vec<(Vec2, String, bool, (RoomUse, bool, Option<f64>))> = taken
+        .texts
+        .iter()
+        .filter_map(|(at, text, named)| {
+            // The first line names the room; a text over 60 characters is a note, not a name.
+            let name: String = text.split(['\n', '\r']).next().unwrap_or_default().trim().to_string();
+            if name.is_empty() || name.chars().count() > 60 {
+                return None;
             }
-            None => continue,
-        };
+            // A name the words don't tell the use of, given in a room's tag: a heated room, its use to check.
+            match room_of_name(&name) {
+                Some(u) => Some((*at, name, true, u)),
+                None if *named && !name.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || c == '.' || c == ',') => {
+                    Some((*at, name, false, (RoomUse::Office, true, None)))
+                }
+                None => None,
+            }
+        })
+        .collect();
+    let door = (units.to_units(400.0), units.to_units(1600.0));
+    for (at, name, known, (room, heated, per)) in names.iter().cloned() {
         if drawn.iter().chain(found.iter().map(|f| &f.outline)).any(|o| point_in_polygon(o, at)) {
             continue;
         }
         if found.len() >= MAX_ROOMS {
             break;
         }
+        // The other rooms' names: a space open onto another room (a kitchen onto the living room) is shared between them.
+        let others: Vec<Vec2> = names.iter().filter(|o| !o.1.eq_ignore_ascii_case(&name) && o.0.dist(at) < reach).map(|o| o.0).collect();
         // On the walls' layers; on every layer when the room does not close on them (walls on a layer whose name says nothing).
-        let look = Look { reach, gap, cell };
-        let traced =
-            room_around(d, &taken, at, &layers, look).or_else(|| (!layers.is_empty()).then(|| room_around(d, &taken, at, &[], look)).flatten());
+        let look = Look { reach, gap, cell, door };
+        let traced = room_around(d, &taken, at, &others, &layers, look)
+            .or_else(|| (!layers.is_empty()).then(|| room_around(d, &taken, at, &others, &[], look)).flatten());
         let Some(outline) = traced else {
             skipped.push(json!({"name": name, "doubt": "No closed outline around it."}));
             continue;
@@ -306,30 +319,61 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The outline of the room around `at` on the curves of `layers`: the exact one when the room is closed; on a grid, its doorways
 /// closed, when it is not, or when the exact one takes in more (a doorway open onto the next room).
-/// How far around a name a room is looked for, the widest doorway closed, and the grid's cell, in drawing units.
+/// How far around a name a room is looked for, the widest doorway closed, the grid's cell, and the radii a door's swing is drawn with,
+/// in drawing units.
 #[derive(Clone, Copy)]
 struct Look {
     reach: f64,
     gap: f64,
     cell: f64,
+    door: (f64, f64),
 }
 
-fn room_around(d: &cadcraft_doc::Drawing, plan: &Plan, at: Vec2, layers: &[String], look: Look) -> Option<Vec<Vec2>> {
-    let Look { reach, gap, cell } = look;
+/// Whether `pl` is a door's leaf: a stroke from the hinge `c` out to about the swing's radius `r`, thin across.
+fn leaf(pl: &[Vec2], c: Vec2, r: f64) -> bool {
+    let far = pl.iter().copied().max_by(|a, b| a.dist(c).total_cmp(&b.dist(c)));
+    let Some(far) = far else { return false };
+    let (along, len) = ((far - c) * (1.0 / far.dist(c).max(1e-12)), far.dist(c));
+    (0.75 * r..=1.1 * r).contains(&len)
+        && pl.iter().any(|q| q.dist(c) < 0.15 * r)
+        && pl.iter().all(|&q| ((q - c).x * along.y - (q - c).y * along.x).abs() < 0.15 * r)
+}
+
+fn room_around(d: &cadcraft_doc::Drawing, plan: &Plan, at: Vec2, others: &[Vec2], layers: &[String], look: Look) -> Option<Vec<Vec2>> {
+    let Look { reach, gap, cell, door } = look;
     let near = cadcraft_geom::Bounds2::from_points([at - Vec2::new(reach, reach), at + Vec2::new(reach, reach)]);
     let ext = d.extents(&cadcraft_doc::Space::Model);
     let ftol = super::hatch::outline_tol(ext);
-    let polys: Vec<Vec<Vec2>> = plan
+    let curves: Vec<&cadcraft_doc::Entity> = plan
         .curves
         .iter()
         .filter(|(_, l, b)| b.intersects(&near) && (layers.is_empty() || layers.iter().any(|w| w.eq_ignore_ascii_case(l))))
-        .flat_map(|(e, _, _)| super::hatch::object_polys(d, e, ftol, ext))
+        .map(|(e, _, _)| e)
+        .collect();
+    // A door's swing (a quarter of a circle about its hinge) and its leaf are not walls: the room goes through its doorway, closed
+    // as any other.
+    let swings: Vec<(Vec2, f64)> = curves
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Arc(a) => {
+                let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU).to_degrees();
+                ((door.0..=door.1).contains(&a.radius) && (60.0..=120.0).contains(&sweep)).then_some((a.center.xy(), a.radius))
+            }
+            _ => None,
+        })
+        .collect();
+    let polys: Vec<Vec<Vec2>> = curves
+        .iter()
+        .filter(|e| !matches!(&e.kind, EntityKind::Arc(a) if swings.contains(&(a.center.xy(), a.radius))))
+        .flat_map(|e| super::hatch::object_polys(d, e, ftol, ext))
+        .filter(|pl| !swings.iter().any(|&(c, r)| leaf(pl, c, r)))
         .collect();
     if polys.is_empty() {
         return None;
     }
-    let exact = super::hatch::loop_around(d, &polys, ftol, at, gap);
-    let found = match (exact, room_on_grid(&polys, at, reach, gap, cell)) {
+    // The exact outline only when it holds no other room's name (a room open onto another).
+    let exact = super::hatch::loop_around(d, &polys, ftol, at, gap).filter(|e| !others.iter().any(|&o| point_in_polygon(e, o)));
+    let found = match (exact, room_on_grid(&polys, at, others, reach, gap, cell)) {
         (Some(e), Some(g)) if shoelace(&e).abs() <= shoelace(&g).abs() * 1.15 => Some(e),
         (_, Some(g)) => Some(g),
         (e, None) => e,
@@ -358,18 +402,14 @@ fn clip(a: Vec2, b: Vec2, lo: Vec2, hi: Vec2) -> Option<(Vec2, Vec2)> {
     (t0 <= t1).then(|| (a + d * t0, a + d * t1))
 }
 
-/// Chamfer distances (3 a side, 4 a corner) from the cells marked `seed`, not through the cells marked `wall`.
-fn distances(n: usize, seed: &[bool], wall: Option<&[bool]>) -> Vec<u32> {
+/// Chamfer distances (3 a side, 4 a corner) from the cells marked `seed`.
+fn distances(n: usize, seed: &[bool]) -> Vec<u32> {
     let far = u32::MAX / 2;
     let mut d: Vec<u32> = seed.iter().map(|&s| if s { 0 } else { far }).collect();
-    let blocked = |i: usize| wall.is_some_and(|w| w.get(i).copied().unwrap_or(false));
     let at = |d: &[u32], i: usize| d.get(i).copied().unwrap_or(far);
     for y in 0..n {
         for x in 0..n {
             let i = y * n + x;
-            if blocked(i) {
-                continue;
-            }
             let mut v = at(&d, i);
             if x > 0 {
                 v = v.min(at(&d, i - 1) + 3);
@@ -391,9 +431,6 @@ fn distances(n: usize, seed: &[bool], wall: Option<&[bool]>) -> Vec<u32> {
     for y in (0..n).rev() {
         for x in (0..n).rev() {
             let i = y * n + x;
-            if blocked(i) {
-                continue;
-            }
             let mut v = at(&d, i);
             if x + 1 < n {
                 v = v.min(at(&d, i + 1) + 3);
@@ -452,9 +489,10 @@ fn simplify(pts: &[Vec2], tol: f64) -> Vec<Vec2> {
 }
 
 /// The room around `p` on a grid of `cell`-sized squares over `reach` around it: the curves `polys` marked as walls, widened by
-/// half of `gap` so a doorway up to `gap` wide closes, the room filled from `p` and grown back to the walls; its outline,
-/// counter-clockwise, `None` when the room runs out of the grid (it is not closed) or `p` is on a wall.
-fn room_on_grid(polys: &[Vec<Vec2>], p: Vec2, reach: f64, gap: f64, cell: f64) -> Option<Vec<Vec2>> {
+/// half of `gap` so a doorway up to `gap` wide closes, the room filled from `p` (sharing an open space with the names `others`) and
+/// grown back to the walls; its outline, counter-clockwise, `None` when the room runs out of the grid (it is not closed) or `p` is on
+/// a wall.
+fn room_on_grid(polys: &[Vec<Vec2>], p: Vec2, others: &[Vec2], reach: f64, gap: f64, cell: f64) -> Option<Vec<Vec2>> {
     if cell <= 0.0 || reach <= 0.0 {
         return None;
     }
@@ -475,34 +513,61 @@ fn room_on_grid(polys: &[Vec<Vec2>], p: Vec2, reach: f64, gap: f64, cell: f64) -
             }
         }
     }
-    let k = ((gap / 2.0 / cell) * 3.0).ceil() as u32;
-    let to_wall = distances(n, &wall, None);
+    let kc = (gap / 2.0 / cell).ceil() as usize;
+    let k = 3 * kc as u32;
+    let to_wall = distances(n, &wall);
     let free = |i: usize| to_wall.get(i).is_some_and(|&d| d > k);
-    // From the name's cell, or the free cell nearest it.
-    let (cx, cy) = (((p.x - lo.x) / cell) as usize, ((p.y - lo.y) / cell) as usize);
+    // The free cell nearest a point, within a doorway's width.
     let r = ((gap / cell).ceil() as usize).max(1);
-    let start = (cy.saturating_sub(r)..(cy + r + 1).min(n))
-        .flat_map(|y| (cx.saturating_sub(r)..(cx + r + 1).min(n)).map(move |x| (x, y)))
-        .filter(|&(x, y)| free(y * n + x))
-        .min_by_key(|&(x, y)| x.abs_diff(cx).pow(2) + y.abs_diff(cy).pow(2))?;
-    let mut room = vec![false; n * n];
-    let mut todo = vec![start];
-    room[start.1 * n + start.0] = true;
-    while let Some((x, y)) = todo.pop() {
-        if x == 0 || y == 0 || x + 1 == n || y + 1 == n {
+    let start_of = |q: Vec2| {
+        let (cx, cy) = (((q.x - lo.x) / cell).floor(), ((q.y - lo.y) / cell).floor());
+        if cx < 0.0 || cy < 0.0 || cx >= n as f64 || cy >= n as f64 {
             return None;
         }
-        for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-            let i = ny * n + nx;
-            if free(i) && !room[i] {
-                room[i] = true;
-                todo.push((nx, ny));
+        let (cx, cy) = (cx as usize, cy as usize);
+        (cy.saturating_sub(r)..(cy + r + 1).min(n))
+            .flat_map(|y| (cx.saturating_sub(r)..(cx + r + 1).min(n)).map(move |x| (x, y)))
+            .filter(|&(x, y)| free(y * n + x))
+            .min_by_key(|&(x, y)| x.abs_diff(cx).pow(2) + y.abs_diff(cy).pow(2))
+            .map(|(x, y)| y * n + x)
+    };
+    // The free cells shared out between the names (1: this room's, 2: another's or nobody's), each to the name it is nearest
+    // without crossing a wall: a space open onto another room is cut between the two names.
+    let mut label = vec![0_u8; n * n];
+    let mut todo = std::collections::VecDeque::new();
+    let start = start_of(p)?;
+    label[start] = 1;
+    todo.push_back(start);
+    for i in others.iter().filter_map(|&o| start_of(o)) {
+        if label[i] == 0 {
+            label[i] = 2;
+            todo.push_back(i);
+        }
+    }
+    let side =
+        |i: usize| [(!i.is_multiple_of(n)).then(|| i - 1), (i % n + 1 < n).then(|| i + 1), i.checked_sub(n), Some(i + n).filter(|&j| j < n * n)];
+    while let Some(i) = todo.pop_front() {
+        for j in side(i).into_iter().flatten() {
+            if free(j) && label[j] == 0 {
+                label[j] = label[i];
+                todo.push_back(j);
             }
         }
     }
-    // Grown back by as much as the walls were widened, not through them.
-    let back = distances(n, &room, Some(&wall));
-    let inside = |x: usize, y: usize| x < n && y < n && !wall[y * n + x] && back.get(y * n + x).is_some_and(|&d| d <= k);
+    let edge = |l: &[u8], i: usize| l.get(i) == Some(&1);
+    if (0..n).any(|t| edge(&label, t) || edge(&label, (n - 1) * n + t) || edge(&label, t * n) || edge(&label, t * n + n - 1)) {
+        return None;
+    }
+    // Grown back to the walls, into their corners (a square's reach), against the others grown as well: by as much as the walls were
+    // widened, and half again for a wall not square to the grid.
+    let todo: std::collections::VecDeque<usize> = (0..n * n).filter(|&i| free(i)).collect();
+    for &i in &todo {
+        if label[i] == 0 {
+            label[i] = 2;
+        }
+    }
+    grow_back(n, &wall, &mut label, todo, kc + kc / 2 + 1);
+    let inside = |x: usize, y: usize| x < n && y < n && label[y * n + x] == 1;
     // The outline: the sides of the cells inside that face a cell outside, the inside on their left, chained into loops.
     let mut next: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>> = std::collections::HashMap::new();
     for y in 0..n {
@@ -544,6 +609,34 @@ fn room_on_grid(polys: &[Vec<Vec2>], p: Vec2, reach: f64, gap: f64, cell: f64) -
         }
     }
     best
+}
+
+/// The cells `todo` (labelled) grown by `reach` cells, a square's reach, into the cells not labelled and not `wall`, each taking the
+/// label of the cell it is grown from.
+fn grow_back(n: usize, wall: &[bool], label: &mut [u8], mut todo: std::collections::VecDeque<usize>, reach: usize) {
+    let mut back = vec![0_usize; n * n];
+    let wall_at = |i: usize| wall.get(i).copied().unwrap_or(true);
+    while let Some(i) = todo.pop_front() {
+        let (x, y) = ((i % n) as isize, (i / n) as isize);
+        let step = back[i] + 1;
+        if step > reach {
+            continue;
+        }
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+            let (nx, ny) = (x + dx, y + dy);
+            if nx < 0 || ny < 0 || nx >= n as isize || ny >= n as isize {
+                continue;
+            }
+            let j = ny as usize * n + nx as usize;
+            // Not between two wall cells that touch by a corner (a slanted wall).
+            let through = dx == 0 || dy == 0 || !(wall_at(y as usize * n + nx as usize) || wall_at(ny as usize * n + x as usize));
+            if through && !wall_at(j) && label[j] == 0 {
+                label[j] = label[i];
+                back[j] = step;
+                todo.push_back(j);
+            }
+        }
+    }
 }
 
 /// `pts` simplified until a space can hold it (256 points), its points dropped within `cell` and more, `None` when it can't be.
