@@ -4805,3 +4805,17 @@ echo	Outdoor group: {a}	Groupe extérieur : {a}
 	Walls made: {n} ({m} m); give their layers in Wall Styles for their U	Murs créés : {n} ({m} m) ; indiquez leurs couches dans Styles de murs pour leur U
 echo	Walls found: {a} ({b} thicknesses)	Murs trouvés : {a} ({b} épaisseurs)
 echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit contenir des murs : indiquez les calques des murs.
+	Site: department and altitude	Site : département et altitude
+	Department	Département
+	Altitude of the site	Altitude du site
+	Climatic zones	Zones climatiques
+	Your table of base temperatures	Votre table des températures de base
+	From your course or your standard: one line `department;zone letter` (33;C) for each department, and for each letter `letter;altitude up to (m);temperature` (C;200;-5). Kept on this computer only.	D'après votre cours ou votre norme : une ligne `département;lettre de zone` (33;C) par département, et pour chaque lettre `lettre;altitude jusqu'à (m);température` (C;200;-5). Gardée sur cet ordinateur seulement.
+	{d}: zone {z}. Type the outdoor temperature, or fill your table of base temperatures.	{d} : zone {z}. Saisissez la température extérieure, ou remplissez votre table des températures de base.
+	{d}: zone {z}, base temperature {t} °C from your table.	{d} : zone {z}, température de base {t} °C d'après votre table.
+	{d}: zone {z}. {e}	{d} : zone {z}. {e}
+	Map of the climatic zones: a click picks a department	Carte des zones climatiques : un clic choisit un département
+	Unknown department.	Département inconnu.
+	The department is not in your table of base temperatures.	Le département n'est pas dans votre table des températures de base.
+	The department's zone letter has no temperatures in your table.	La lettre de zone du département n'a pas de températures dans votre table.
+	The site is higher than your table's bands for its zone letter.	Le site est plus haut que les tranches d'altitude de votre table pour sa lettre de zone.

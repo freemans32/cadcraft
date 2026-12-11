@@ -152,7 +152,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
     // In two parts: one `json!` of them all is past the macro's depth.
     let mut v = json!({
         "method": method, "insulation": insulation,
-        "zone": s.zone.name(), "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
+        "zone": s.zone.name(), "department": s.department, "altitude": s.altitude_m, "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
         "roof": roof,
         "groundFloor": s.ground_floor, "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
         "emitter": emitter,
@@ -579,6 +579,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     let (mut changed, mut calc, mut find, mut walls) = (false, false, false, false);
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
+    let base_temps = &mut app.base_temps;
     let id = egui::Id::unique("heatload_dialog");
     if std::mem::take(&mut st.raise) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
@@ -595,6 +596,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 .id_salt("hl_walls")
                 .default_open(!st.cooling)
                 .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings));
+            egui::CollapsingHeader::new(RichText::new(crate::tl!("Site: department and altitude")).strong())
+                .id_salt("hl_site")
+                .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));
             if st.cooling {
                 let g = cadcraft_doc::glazing_g(st.settings.glazing());
                 changed |= cooling_ui(ui, &mut st.settings.cooling, g);

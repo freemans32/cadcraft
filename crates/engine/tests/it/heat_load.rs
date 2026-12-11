@@ -41,3 +41,20 @@ fn coolload_writes_each_rooms_peak_and_gives_the_buildings_below_their_sum() {
     assert!(r["outdoor"]["cooling"].as_f64().unwrap() >= peak - 1e-6 && r["outdoor"]["unit"].is_string(), "{r}");
     assert!(s.execute("coolload", &json!({"month": 13})).is_err());
 }
+
+#[test]
+fn a_department_gives_the_zone_and_with_a_table_the_outdoor_temperature_colder_higher_up() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let room = json!({"points": [[0, 0], [5000, 0], [5000, 4000], [0, 4000]], "name": "Bureau", "use": "office", "ceilingHeight": 2.7});
+    s.execute("spaceadd", &room).unwrap();
+    s.execute("heatload", &json!({"department": "06"})).unwrap();
+    assert_eq!(s.doc().unwrap().heat_load.zone, cadcraft_doc::ClimateZone::H3, "the Alpes-Maritimes are in H3");
+    let table = "06;B\nB;200;-2\nB;1000;-9\n";
+    let low = s.execute("heatload", &json!({"baseTemps": table, "altitude": 100})).unwrap();
+    let high = s.execute("heatload", &json!({"baseTemps": table, "altitude": 800})).unwrap();
+    assert!(s.doc().unwrap().heat_load.outdoor_c < -2.0, "the higher band is colder");
+    assert!(high["total"].as_f64().unwrap() > low["total"].as_f64().unwrap());
+    assert!(s.execute("heatload", &json!({"department": "99"})).is_err(), "an unknown department is refused");
+    assert!(s.execute("heatload", &json!({"baseTemps": table, "altitude": 3000})).is_err(), "a site above the table is told");
+}

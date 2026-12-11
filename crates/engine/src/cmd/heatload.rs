@@ -19,6 +19,9 @@ const KEYS: &[&str] = &[
     "period",
     "joule",
     "outdoorTemp",
+    "department",
+    "altitude",
+    "baseTemps",
     "roof",
     "groundFloor",
     "glazing",
@@ -66,7 +69,9 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new(CMD, "Heating Load", run).menu(&["Draw", "HVAC", "Heating Load"]).params(
         "{method?: envelope|express|detailed (wall by wall, the thermal bridges junction by junction and Uw worked out), insulation?: \
-         none|inside|outside (where the walls' insulation is, for the detailed bridges), zone?: H1|H2|H3, period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
+         none|inside|outside (where the walls' insulation is, for the detailed bridges), zone?: H1|H2|H3, department? (code of the site's department, \
+         33, 2A: sets its zone; null: none), altitude? (m), baseTemps? (your table of base temperatures, lines `department;letter` and \
+         `letter;altitude up to;°C`: sets outdoorTemp from the department and altitude), period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference), roof?: none|attic|flat, groundFloor? (the floor loses), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
          infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
@@ -139,6 +144,17 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     })? {
         s.insulation = i;
     }
+    if p.get("department").is_some_and(Value::is_null) {
+        s.department = None;
+    } else if let Some(d) = word(cmd, p, "department", cadcraft_doc::department)? {
+        (s.zone, s.department) = (d.climate_zone(), Some(d.code.to_string()));
+    }
+    if let Some(a) = number(cmd, p, "altitude")? {
+        if !(-500.0..=5000.0).contains(&a) {
+            return Err(bad(cmd, "altitude is -500 to 5000 m."));
+        }
+        s.altitude_m = a;
+    }
     if let Some(z) = word(cmd, p, "zone", ClimateZone::parse)? {
         s.zone = z;
     }
@@ -187,6 +203,13 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     ] {
         if let Some(v) = number(cmd, p, key)? {
             *into = v;
+        }
+    }
+    if let Some(t) = p.get("baseTemps") {
+        let t = t.as_str().ok_or_else(|| bad(cmd, "baseTemps is a text."))?;
+        let code = s.department.clone().ok_or_else(|| bad(cmd, "baseTemps needs the site's department."))?;
+        if p.get("outdoorTemp").is_none() {
+            s.outdoor_c = cadcraft_doc::base_temperature(t, &code, s.altitude_m).map_err(|e| bad(cmd, e))?;
         }
     }
     typed(cmd, p, "wallU", &mut s.wall_u)?;
