@@ -1070,6 +1070,8 @@ mod tests {
         let key = |key: Key, modifiers: Modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
         let mut frame = |events: Vec<egui::Event>| {
             let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                // As the app does each frame: the wait for the ending key's release.
+                settle_recording(ui.ctx(), false);
                 let mut open = true;
                 dialog(&mut app, ui.ctx(), &mut open);
             });
@@ -1080,9 +1082,9 @@ mod tests {
         frame(vec![key(Key::CapsLock, ctrl_shift)]);
         assert!(recording(&ctx), "still waiting for the key");
         frame(vec![key(Key::L, ctrl_shift)]);
-        assert_eq!(app.ui.shortcuts.get("circle").map(String::as_str), Some("Cmd+Shift+L"));
         // L's release ends the wait that follows a recorded key.
         frame(vec![egui::Event::Key { key: Key::L, physical_key: None, pressed: false, repeat: false, modifiers: ctrl_shift }]);
+        assert_eq!(app.ui.shortcuts.get("circle").map(String::as_str), Some("Cmd+Shift+L"));
         assert!(!recording(&ctx));
     }
 }
