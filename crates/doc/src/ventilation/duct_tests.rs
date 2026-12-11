@@ -2378,6 +2378,19 @@ fn a_rectangular_duct_has_flanges_every_1200_mm_and_on_its_elbow_and_a_round_one
     // A round duct: one sleeve per 3 m; none on a short one or a flexible one.
     let round = DuctParams { length: 7000.0, ..duct(250.0) };
     assert_eq!(closed(&round), [3000.0, 6000.0]);
+    assert_eq!(round.sleeve_count(), closed(&round).len(), "the takeoff counts the sleeves drawn");
+    // A flange is wider than its duct; a sleeve, male, is inside its duct.
+    let widest = |p: &DuctParams| -> f64 {
+        p.generate(false)
+            .unwrap()
+            .iter()
+            .filter_map(|h| match &h.kind {
+                EntityKind::LwPolyline(l) if l.closed => l.vertices.iter().map(|v| v.p.y.abs()).reduce(f64::max),
+                _ => None,
+            })
+            .fold(0.0, f64::max)
+    };
+    assert!(widest(&rect) > 100.0 && widest(&round) > 0.0 && widest(&round) < 125.0, "{} {}", widest(&rect), widest(&round));
     assert!(closed(&DuctParams { length: 2500.0, ..duct(250.0) }).is_empty());
     assert!(closed(&DuctParams { flexible: true, ..round }).is_empty());
 }

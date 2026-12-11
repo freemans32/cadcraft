@@ -579,6 +579,9 @@ impl crate::Drawing {
                 perimeter_m * length_m,
                 weight,
             ));
+            for _ in 0..p.sleeve_count() {
+                add_count(fittings, "Sleeve", &p.size_label(), None);
+            }
             if let Some(r) = &p.reducer {
                 add_count(fittings, "Reducer", &format!("{:.0} → {}", r.from_mm, p.size_label()), None);
             }
@@ -737,6 +740,7 @@ fn tr(lang: &str, key: &str) -> String {
         "Tee, straight" => "Té, passage droit",
         "Tee, branch" => "Té, piquage",
         "Reducer" => "Réducteur",
+        "Sleeve" => "Manchon",
         "damper" => "Registre",
         "fireDamper" => "Clapet coupe-feu",
         "silencer" => "Silencieux",

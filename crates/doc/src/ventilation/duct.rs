@@ -45,7 +45,8 @@ const STEP_FOLDS_DEG: [f64; 3] = [0.0, 22.5, 45.0];
 /// goes beyond each side).
 const FLANGE_SPACING_MM: f64 = 1200.0;
 const FLANGE_MM: (f64, f64) = (40.0, 25.0);
-/// A round duct of one diameter has a sleeve where two lengths meet, every 3 m, mm (length along the run, how far it goes beyond each side).
+/// A round duct of one diameter has a sleeve where two lengths meet, every 3 m, mm (length along the run, how far it stays inside each side: the
+/// sleeve is male, slid into the two lengths).
 const SLEEVE_SPACING_MM: f64 = 3000.0;
 const SLEEVE_MM: (f64, f64) = (100.0, 15.0);
 
@@ -1361,6 +1362,14 @@ impl DuctParams {
         self.plan_length_m().hypot(self.rise_mm() / 1000.0) + self.extra_m
     }
 
+    /// The sleeves that join the 3 m lengths of a rigid round run (none for a rectangular or flexible one).
+    pub fn sleeve_count(&self) -> usize {
+        if self.shape != DuctShape::Round || self.flexible {
+            return 0;
+        }
+        ((self.length_m() * 1000.0 / SLEEVE_SPACING_MM).ceil() as usize).saturating_sub(1)
+    }
+
     /// A step: two 45° elbows, with the inclined run between them, and the change of altitude and the angle written above it. Each elbow is drawn as the
     /// duct seen from above: on a round duct the line of its joint, where the duct is level, then the rings of the duct as it leans (half ellipses, deeper as
     /// it leans more: the radius times the sine of the lean), at the bend's radius times the sine of the lean from the joint; all bulge toward the lower
@@ -1409,7 +1418,7 @@ impl DuctParams {
     }
 
     /// The flanges of a rectangular duct (at the ends of an elbow and every 1.2 m of straight run) or the sleeves of a round one (every 3 m): thin
-    /// rectangles across the run, a little wider than it. A flexible duct has none.
+    /// rectangles across the run, a little wider than it for a flange, a little narrower for a sleeve (male, inside the duct). A flexible duct has none.
     fn joint_pieces(&self, r: f64, solid: &[(f64, f64)], (x0, x1): (f64, f64)) -> Vec<HvacPiece> {
         let u = |mm: f64| self.units.to_units(mm);
         let ((len, over), spacing) = match self.shape {
@@ -1417,12 +1426,16 @@ impl DuctParams {
             DuctShape::Rectangular => (FLANGE_MM, FLANGE_SPACING_MM),
             DuctShape::Round => (SLEEVE_MM, SLEEVE_SPACING_MM),
         };
+        let half = match self.shape {
+            DuctShape::Round => (r - u(over)).max(r / 2.0),
+            DuctShape::Rectangular => r + u(over),
+        };
         let band = |x: f64| HvacPiece {
             layer: self.layer(),
             kind: EntityKind::LwPolyline(LwPolyline {
                 vertices: [(x - u(len) / 2.0, -1.0), (x + u(len) / 2.0, -1.0), (x + u(len) / 2.0, 1.0), (x - u(len) / 2.0, 1.0)]
                     .into_iter()
-                    .map(|(x, side)| PolyVertex { p: Vec2::new(x, side * (r + u(over))), bulge: 0.0, start_width: 0.0, end_width: 0.0 })
+                    .map(|(x, side)| PolyVertex { p: Vec2::new(x, side * half), bulge: 0.0, start_width: 0.0, end_width: 0.0 })
                     .collect(),
                 closed: true,
                 const_width: 0.0,
