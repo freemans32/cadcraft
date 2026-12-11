@@ -55,6 +55,23 @@ fn find_rooms(app: &mut CadApp) {
     preview(app);
 }
 
+/// Make CADCraft walls of the walls drawn as lines (WALLCONVERT), and say how many.
+fn convert_walls(app: &mut CadApp) {
+    let r = app.run("wallconvert", json!({ "apply": true }));
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        match r {
+            Ok(v) => {
+                let n = v["walls"].as_array().map_or(0, Vec::len);
+                let m: f64 = v["walls"].as_array().map_or(0.0, |a| a.iter().filter_map(|w| w["length"].as_f64()).sum());
+                (st.message, st.error) =
+                    (Some(crate::tf!("Walls made: {n} ({m} m); give their layers in Wall Styles for their U", n = n, m = format!("{m:.0}"))), n == 0);
+            }
+            Err(e) => (st.message, st.error) = (Some(e), true),
+        }
+    }
+    preview(app);
+}
+
 /// Open the dialog on its cooling tab.
 pub fn open_cooling(app: &mut CadApp) {
     open(app);
@@ -557,7 +574,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find) = (false, false, false);
+    let (mut changed, mut calc, mut find, mut walls) = (false, false, false, false);
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let id = egui::Id::unique("heatload_dialog");
     if std::mem::take(&mut st.raise) {
@@ -586,6 +603,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     .button(crate::tl!("Find the rooms on the plan"))
                     .on_hover_text(crate::tl!("For a plan drawn elsewhere: each room name becomes a space traced on the walls around it."))
                     .clicked();
+                walls = ui
+                    .button(crate::tl!("Convert the walls of the plan"))
+                    .on_hover_text(crate::tl!(
+                        "For a plan drawn elsewhere: each pair of parallel lines 5 to 70 cm apart becomes a CADCraft wall as thick, the lines left as they are."
+                    ))
+                    .clicked();
                 if let Some(m) = &st.message {
                     let c = if st.error { Tokens::get().warn } else { ui.visuals().text_color() };
                     ui.label(RichText::new(m).color(c));
@@ -609,5 +632,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if find {
         find_rooms(app);
+    }
+    if walls {
+        convert_walls(app);
     }
 }

@@ -16,7 +16,7 @@ use crate::{EngineError, Result, Session};
 const CMD: &str = "spacedetect";
 
 /// Words of a layer that holds walls, partitions, windows or doors.
-const WALL_WORDS: &[&str] = &[
+pub(super) const WALL_WORDS: &[&str] = &[
     "mur",
     "murs",
     "wall",
@@ -134,14 +134,14 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// A plan taken apart: its visible texts and curves, with those inside block references however deep (a plan drawn elsewhere often has
 /// its walls and room names in its background, a block within a block), in model coordinates.
-struct Plan {
+pub(super) struct Plan {
     /// Where each text is and what it says, an MTEXT's paragraphs on lines of their own.
     texts: Vec<(Vec2, String)>,
     /// Each curve, the layer it shows on (a part on layer 0 takes its reference's), and its box.
-    curves: Vec<(cadcraft_doc::Entity, String, cadcraft_geom::Bounds2)>,
+    pub(super) curves: Vec<(cadcraft_doc::Entity, String, cadcraft_geom::Bounds2)>,
 }
 
-fn plan(d: &cadcraft_doc::Drawing) -> Plan {
+pub(super) fn plan(d: &cadcraft_doc::Drawing) -> Plan {
     fn walk(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity, layer: &str, depth: usize, out: &mut Plan) {
         if !d.is_visible(e) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
             return;

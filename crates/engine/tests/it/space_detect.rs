@@ -55,8 +55,9 @@ fn rooms_are_found_by_their_names_on_the_walls_and_their_window_blocks_count() {
     assert!(windows("Bureau 1") > 1.0 && windows("Salle de réunion") == 0.0, "{heat}");
 }
 
-#[test]
-fn a_plan_whose_walls_names_and_windows_are_lines_in_a_block_within_a_block_is_found_too() {
+/// Two offices drawn elsewhere: walls as their two faces (200 mm outside, a 100 mm partition with a doorway), a window as three lines on
+/// the joinery layer, the names; all of it in a block, itself in a block, as a background brought from elsewhere.
+fn nested_plan() -> Session {
     let mut s = Session::new();
     s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
     s.execute("layer.new", &json!({ "name": "A-MURS", "current": true })).unwrap();
@@ -94,6 +95,12 @@ fn a_plan_whose_walls_names_and_windows_are_lines_in_a_block_within_a_block_is_f
         s.execute("block", &json!({ "name": name, "base": [0, 0], "keep": "delete" })).unwrap();
         s.execute("insert", &json!({ "name": name, "at": [0, 0] })).unwrap();
     }
+    s
+}
+
+#[test]
+fn a_plan_whose_walls_names_and_windows_are_lines_in_a_block_within_a_block_is_found_too() {
+    let mut s = nested_plan();
     let made = s.execute("spacedetect", &json!({ "apply": true })).unwrap();
     let rooms = made["rooms"].as_array().unwrap();
     assert_eq!(rooms.len(), 2, "{made}");
@@ -104,4 +111,22 @@ fn a_plan_whose_walls_names_and_windows_are_lines_in_a_block_within_a_block_is_f
     let heat = s.execute("heatload", &json!({})).unwrap();
     let windows = |n: &str| heat["rooms"].as_array().unwrap().iter().find(|r| r["name"] == n).unwrap()["windows"].as_f64().unwrap();
     assert!(windows("Bureau 1") > 1.0 && windows("Bureau 2") == 0.0, "{heat}");
+}
+
+#[test]
+fn walls_drawn_as_two_lines_become_walls_as_thick_as_they_are_apart() {
+    let mut s = nested_plan();
+    let before = s.doc().unwrap().model.iter().count();
+    let listed = s.execute("wallconvert", &json!({})).unwrap();
+    assert_eq!(s.doc().unwrap().model.iter().count(), before, "listing adds nothing");
+    let thick: Vec<f64> = listed["walls"].as_array().unwrap().iter().map(|w| w["thickness"].as_f64().unwrap()).collect();
+    assert!(thick.iter().filter(|t| **t == 200.0).count() >= 4 && thick.contains(&100.0), "{listed}");
+    let made = s.execute("wallconvert", &json!({ "apply": true })).unwrap();
+    assert_eq!(made["handles"].as_array().unwrap().len(), thick.len());
+    // The rooms found on the plan; their walls, of a material not known, keep the table's U.
+    s.execute("spacedetect", &json!({ "apply": true })).unwrap();
+    let heat = s.execute("heatload", &json!({})).unwrap();
+    let rooms = heat["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 2, "{heat}");
+    assert!(rooms.iter().all(|r| r["walls"].as_f64().unwrap() > 0.0 && r["wallsFromStyles"].as_f64().unwrap() == 0.0), "{heat}");
 }
