@@ -130,3 +130,34 @@ fn the_detailed_method_works_out_uw_and_its_bridges_follow_where_the_insulation_
     assert!(bi.bridges_w > bo.bridges_w && bo.bridges_w > 0.0, "{} {}", bi.bridges_w, bo.bridges_w);
     assert!(inside.coefficients.window.source == ValueSource::Estimate);
 }
+
+#[test]
+fn emitters_on_cooler_water_must_be_larger_and_a_floor_has_a_ceiling() {
+    let warm = Emitters { kind: EmitterKind::Radiators, flow_c: 70.0, return_c: 60.0 };
+    let cool = Emitters { flow_c: 45.0, return_c: 40.0, ..warm };
+    let (w, c) = (emitter_need(&warm, 1000.0, 20.0, 20.0), emitter_need(&cool, 1000.0, 20.0, 20.0));
+    assert!(c.radiators_dt50_w.unwrap() > w.radiators_dt50_w.unwrap() && w.radiators_dt50_w.unwrap() > 1000.0);
+    assert!(!emitter_need(&Emitters { flow_c: 18.0, return_c: 16.0, ..warm }, 1000.0, 20.0, 20.0).enough);
+    let floor = Emitters { kind: EmitterKind::Underfloor, ..cool };
+    let easy = emitter_need(&floor, 800.0, 20.0, 20.0);
+    assert!(easy.enough && easy.floor_surface_c.unwrap() < FLOOR_SURFACE_MAX_C);
+    assert!(!emitter_need(&floor, 4000.0, 20.0, 20.0).enough, "200 W/m² is more than a floor gives");
+}
+
+#[test]
+fn a_dwelling_adds_its_rooms_up() {
+    let mut d = row();
+    for e in d.model.iter().map(|e| e.handle).collect::<Vec<_>>() {
+        if let Some((mut p, _)) = d.space_outline(e) {
+            p.options.dwelling = "A12".into();
+            p.options.cooled = true;
+            d.regenerate_space(e, &p).unwrap();
+        }
+    }
+    let h = d.heat_load(&HeatLoadSettings::default()).unwrap();
+    let a12 = h.dwellings.iter().find(|x| x.name == "A12").unwrap();
+    assert!((a12.total_w - h.total_w).abs() < 1e-6 && a12.rooms == h.rooms.len());
+    let c = d.cool_load(&HeatLoadSettings::default()).unwrap();
+    let cool = c.dwellings.iter().find(|x| x.name == "A12").unwrap();
+    assert!(cool.peak_w > 0.0 && cool.peak_w <= c.sum_of_peaks_w + 1e-6);
+}

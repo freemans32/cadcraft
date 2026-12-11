@@ -284,7 +284,9 @@ pub(crate) fn check_altitude(bottom_mm: Option<f64>) -> crate::Result<()> {
 }
 
 fn text_at(at: Vec2, height: f64, value: String, halign: crate::HAlign) -> crate::EntityKind {
-    crate::EntityKind::Text(crate::Text { backwards: false, upside_down: false,
+    crate::EntityKind::Text(crate::Text {
+        backwards: false,
+        upside_down: false,
         insert: v3(at),
         align_pt: Some(v3(at)),
         height,

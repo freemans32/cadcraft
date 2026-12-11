@@ -254,6 +254,9 @@ impl HourLoad {
 pub struct RoomCooling {
     pub handle: Handle,
     pub name: String,
+    /// The dwelling the room is in, empty when none is given.
+    #[serde(default)]
+    pub dwelling: String,
     pub area_m2: f64,
     pub inside_c: f64,
     pub hours: Vec<HourLoad>,
@@ -282,6 +285,19 @@ pub struct CoolLoad {
     pub solar_factor: f64,
     /// Rooms left out: not cooled.
     pub uncooled: usize,
+    /// The dwellings the rooms are in: the peak of their rooms added up hour by hour.
+    #[serde(default)]
+    pub dwellings: Vec<DwellingCool>,
+}
+
+/// The cooling load of a dwelling: its rooms added up hour by hour, at its own peak.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DwellingCool {
+    pub name: String,
+    pub rooms: usize,
+    pub peak_hour: u32,
+    pub peak_w: f64,
 }
 
 impl crate::Drawing {
@@ -304,6 +320,7 @@ impl crate::Drawing {
             area_m2: 0.0,
             solar_factor: g,
             uncooled: rooms.iter().filter(|r| !r.1.options.cooled).count(),
+            dwellings: Vec::new(),
         };
         for (h, p, outline) in rooms.iter().filter(|r| r.1.options.cooled) {
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
@@ -320,7 +337,14 @@ impl crate::Drawing {
             let envelope_m2 = env.walls_m2() + env.windows_m2() + env.doors_m2() + roof;
             let fresh = p.flow().unwrap_or(0.0);
             let leak = heat.infiltration_ach * volume;
-            let mut r = RoomCooling { handle: *h, name: p.name.clone(), area_m2: area, inside_c: inside, ..Default::default() };
+            let mut r = RoomCooling {
+                handle: *h,
+                name: p.name.clone(),
+                dwelling: p.options.dwelling.trim().to_string(),
+                area_m2: area,
+                inside_c: inside,
+                ..Default::default()
+            };
             for hour in FIRST_HOUR..=LAST_HOUR {
                 let hf = hour as f64;
                 let te = c.outdoor_c(hf);
@@ -366,6 +390,22 @@ impl crate::Drawing {
             (out.peak_hour, out.peak_w) = (hour, w);
         }
         out.rooms.sort_by(|a, b| a.name.cmp(&b.name).then(a.handle.cmp(&b.handle)));
+        // Each dwelling: its rooms added up hour by hour, at its own peak.
+        let mut names: Vec<&str> = out.rooms.iter().map(|r| r.dwelling.as_str()).filter(|n| !n.is_empty()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let dwellings: Vec<DwellingCool> = names
+            .iter()
+            .map(|name| {
+                let of: Vec<&RoomCooling> = out.rooms.iter().filter(|r| r.dwelling == *name).collect();
+                let (peak_hour, peak_w) = (FIRST_HOUR..=LAST_HOUR)
+                    .map(|h| (h, of.iter().flat_map(|r| r.hours.iter()).filter(|l| l.hour == h).map(HourLoad::total_w).sum::<f64>()))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .unwrap_or((0, 0.0));
+                DwellingCool { name: (*name).to_string(), rooms: of.len(), peak_hour, peak_w }
+            })
+            .collect();
+        out.dwellings = dwellings;
         Ok(out)
     }
 }

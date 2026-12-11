@@ -141,6 +141,82 @@ pub enum HeatMethod {
     Detailed,
 }
 
+/// What heats the rooms.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EmitterKind {
+    /// Water radiators.
+    #[default]
+    Radiators,
+    /// A heated floor.
+    Underfloor,
+    /// The air units proposed with the cooling load.
+    Units,
+}
+
+/// The emitters and the water they are fed with.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Emitters {
+    pub kind: EmitterKind,
+    /// The water's flow and return temperatures, °C (45/40 for a heat pump, 70/60 or more for a boiler).
+    pub flow_c: f64,
+    pub return_c: f64,
+}
+
+impl Default for Emitters {
+    fn default() -> Self {
+        Emitters { kind: EmitterKind::Radiators, flow_c: 45.0, return_c: 40.0 }
+    }
+}
+
+/// What a room's emitters must give.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmitterNeed {
+    /// Radiators: the power to buy, as catalogues give it (ΔT 50 K, 75/65 °C in a room at 20 °C), W.
+    pub radiators_dt50_w: Option<f64>,
+    /// A heated floor: what each m² gives (85 % of the floor covered), W/m², and the floor's surface temperature for it, °C.
+    pub floor_w_m2: Option<f64>,
+    pub floor_surface_c: Option<f64>,
+    /// Whether the emitters can give the load: water warmer than the room, a floor no warmer than 29 °C.
+    pub enough: bool,
+}
+
+/// The highest surface temperature of a heated floor where people stay (NF EN 1264), °C.
+pub const FLOOR_SURFACE_MAX_C: f64 = 29.0;
+
+/// What emitters `e` must give for a room losing `load_w` W, of `area_m2` m², kept at `inside_c` °C. A radiator gives its catalogue
+/// power × (ΔT / 50)^1.3, ΔT the water's mean temperature over the room's (NF EN 442); a heated floor 8.92 × (surface − room)^1.1 W/m²
+/// (NF EN 1264).
+pub fn emitter_need(e: &Emitters, load_w: f64, area_m2: f64, inside_c: f64) -> EmitterNeed {
+    match e.kind {
+        EmitterKind::Radiators => {
+            let dt = (e.flow_c + e.return_c) / 2.0 - inside_c;
+            if dt <= 0.0 {
+                return EmitterNeed::default();
+            }
+            EmitterNeed { radiators_dt50_w: Some(load_w / (dt / 50.0).powf(1.3)), enough: true, ..EmitterNeed::default() }
+        }
+        EmitterKind::Underfloor => {
+            let q = if area_m2 > 0.0 { load_w / (0.85 * area_m2) } else { f64::INFINITY };
+            let surface = inside_c + (q.max(0.0) / 8.92).powf(1.0 / 1.1);
+            EmitterNeed { floor_w_m2: Some(q), floor_surface_c: Some(surface), enough: surface <= FLOOR_SURFACE_MAX_C, ..EmitterNeed::default() }
+        }
+        EmitterKind::Units => EmitterNeed { enough: true, ..EmitterNeed::default() },
+    }
+}
+
+/// The heating load of a dwelling: its rooms added up.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DwellingHeat {
+    pub name: String,
+    pub rooms: usize,
+    pub area_m2: f64,
+    pub total_w: f64,
+}
+
 /// Where the walls' insulation is: it sets the thermal bridges of the detailed method.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -436,6 +512,8 @@ pub struct HeatLoadSettings {
     pub drawn_window_height_mm: f64,
     /// Where the walls' insulation is, for the detailed method's thermal bridges.
     pub insulation: Insulation,
+    /// The emitters each room's load is given to.
+    pub emitters: Emitters,
     /// What the cooling load takes past the walls.
     pub cooling: super::CoolingSettings,
 }
@@ -466,6 +544,7 @@ impl Default for HeatLoadSettings {
             express_g: None,
             drawn_window_height_mm: 1350.0,
             insulation: Insulation::Inside,
+            emitters: Emitters::default(),
             cooling: super::CoolingSettings::default(),
         }
     }
@@ -516,6 +595,10 @@ impl HeatLoadSettings {
         let u = |v: Option<f64>| v.is_none_or(|v| v.is_finite() && (0.0..=10.0).contains(&v));
         if ![self.wall_u, self.roof_u, self.floor_u, self.window_u, self.door_u, self.bridges_u, self.express_g].into_iter().all(u) {
             return Err(invalid("A coefficient given by hand is 0 to 10 W/(m².K)."));
+        }
+        let e = &self.emitters;
+        if !(e.flow_c.is_finite() && e.return_c.is_finite() && (20.0..=95.0).contains(&e.flow_c) && (15.0..=e.flow_c).contains(&e.return_c)) {
+            return Err(invalid("The emitters' water flows at 20 to 95 °C and comes back at 15 °C to its flow temperature."));
         }
         if !(self.outdoor_c.is_finite() && (-60.0..=30.0).contains(&self.outdoor_c)) {
             return Err(invalid("The outdoor temperature of reference is -60 to 30 °C."));
@@ -580,6 +663,8 @@ impl HeatLoadSettings {
 pub struct RoomLoad {
     pub handle: Handle,
     pub name: String,
+    /// The dwelling the room is in, empty when none is given.
+    pub dwelling: String,
     pub area_m2: f64,
     pub height_m: f64,
     /// Whether the height was supposed (nothing gave it).
@@ -609,6 +694,8 @@ pub struct RoomLoad {
     pub air_w: f64,
     pub reheat_w: f64,
     pub total_w: f64,
+    /// What its emitters must give.
+    pub emitter: EmitterNeed,
 }
 
 impl RoomLoad {
@@ -629,6 +716,8 @@ pub struct HeatLoad {
     pub total_w: f64,
     /// Rooms left out: not heated.
     pub unheated: usize,
+    /// The dwellings the rooms are in, by name; empty when no room gives one.
+    pub dwellings: Vec<DwellingHeat>,
 }
 
 /// The outer faces of a room: its outer walls side by side, its windows and its doors, each with its area (m², the walls' less the openings
@@ -676,6 +765,7 @@ impl crate::Drawing {
             volume_m3: 0.0,
             total_w: 0.0,
             unheated: rooms.iter().filter(|r| !r.1.options.heated).count(),
+            dwellings: Vec::new(),
         };
         for (h, p, outline) in rooms.iter().filter(|r| r.1.options.heated) {
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
@@ -686,6 +776,7 @@ impl crate::Drawing {
             let mut r = RoomLoad {
                 handle: *h,
                 name: p.name.clone(),
+                dwelling: p.options.dwelling.trim().to_string(),
                 area_m2: area,
                 height_m: height,
                 height_supposed: p.options.ceiling_height_m.is_none() || p.options.height_source == super::HeightSource::Supposed,
@@ -728,12 +819,24 @@ impl crate::Drawing {
             }
             r.reheat_w = s.reheat_w_m2 * area;
             r.total_w = r.walls_w + r.windows_w + r.doors_w + r.unheated_w + r.roof_w + r.floor_w + r.bridges_w + r.air_w + r.reheat_w;
+            r.emitter = emitter_need(&s.emitters, r.total_w, area, inside);
+            if !r.dwelling.is_empty() {
+                match out.dwellings.iter_mut().find(|x| x.name == r.dwelling) {
+                    Some(x) => {
+                        x.rooms += 1;
+                        x.area_m2 += area;
+                        x.total_w += r.total_w;
+                    }
+                    None => out.dwellings.push(DwellingHeat { name: r.dwelling.clone(), rooms: 1, area_m2: area, total_w: r.total_w }),
+                }
+            }
             out.area_m2 += area;
             out.volume_m3 += volume;
             out.total_w += r.total_w;
             out.rooms.push(r);
         }
         out.rooms.sort_by(|a, b| a.name.cmp(&b.name).then(a.handle.cmp(&b.handle)));
+        out.dwellings.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
 

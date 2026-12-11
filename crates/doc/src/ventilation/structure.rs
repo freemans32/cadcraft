@@ -436,7 +436,12 @@ fn solid_hatch(pts: &[(f64, f64)]) -> Hatch {
     Hatch {
         pattern: "SOLID".into(),
         solid: true,
-        loops: vec![HatchLoop { boundary_flags: None, vertices: pts.iter().map(|&(x, y)| PolyVertex::new(Vec2::new(x, y))).collect(), outer: true, sources: Vec::new() }],
+        loops: vec![HatchLoop {
+            boundary_flags: None,
+            vertices: pts.iter().map(|&(x, y)| PolyVertex::new(Vec2::new(x, y))).collect(),
+            outer: true,
+            sources: Vec::new(),
+        }],
         scale: 1.0,
         angle: 0.0,
         associative: false,

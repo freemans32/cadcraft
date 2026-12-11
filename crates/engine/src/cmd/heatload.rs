@@ -2,8 +2,8 @@
 //! fresh air and the drawing's settings (period of construction, climatic zone, outdoor temperature of reference…), which it changes and keeps.
 
 use cadcraft_doc::{
-    BuildPeriod, ClimateZone, CoolLoad, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation, RoomCooling,
-    RoomLoad, Shading, ValueSource,
+    BuildPeriod, ClimateZone, CoolLoad, DoorKind, EmitterKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation,
+    RoomCooling, RoomLoad, Shading, ValueSource,
 };
 use serde_json::{Value, json};
 
@@ -28,6 +28,9 @@ const KEYS: &[&str] = &[
     "recovery",
     "reheat",
     "unheatedB",
+    "emitter",
+    "flowTemp",
+    "returnTemp",
     "wallU",
     "roofU",
     "floorU",
@@ -66,11 +69,12 @@ pub fn specs() -> Vec<CommandSpec> {
          none|inside|outside (where the walls' insulation is, for the detailed bridges), zone?: H1|H2|H3, period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference), roof?: none|attic|flat, groundFloor? (the floor loses), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
-         infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), \
+         infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
          wallU? roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
          volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, roofW, floorW, bridgesW, \
-         air (m³/h), airW, reheatW, total (W), perM2}], area, volume, total, unheated}. The settings given are kept in the drawing. U by default: \
+         air (m³/h), airW, reheatW, total (W), perM2, dwelling, emitter: {radiatorsDt50W (catalogue power at ΔT 50 K), floorWM2, floorSurfaceC, enough}}], area, volume, total, \
+         unheated, dwellings: [{name, rooms, areaM2, totalW}]}. The settings given are kept in the drawing. U by default: \
          method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Takes COOLLOAD's settings as well.",
         ),
         CommandSpec::new(COOL, "Cooling Load", run_cool).menu(&["Draw", "HVAC", "Cooling Load"]).params(
@@ -79,7 +83,8 @@ pub fn specs() -> Vec<CommandSpec> {
              solarFactor? (g of the windows with their protection; null: the glazing's times the shading's), shading?: none|inner|outer, \
              absorptance? (0 to 1), personSensible? personLatent? (W each), lighting? equipment? (W/m²), occupiedFrom? occupiedTo? (solar hours), \
              storage? (share of the sun that is load at once), inertia?: light|medium|heavy (sets storage: 1, 0.8, 0.65), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
-             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, hours: [[hour, W]], peakHour, \
+             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, dwellings: [{name, rooms, peakHour, cooling, \
+         heating, unit}] (each dwelling's rooms added up hour by hour, and its own outdoor unit), hours: [[hour, W]], peakHour, \
              peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
         ),
     ]
@@ -163,12 +168,22 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     if let Some(d) = word(cmd, p, "door", DoorKind::parse)? {
         s.door = d;
     }
+    if let Some(k) = word(cmd, p, "emitter", |t| match t.to_ascii_lowercase().as_str() {
+        "radiators" => Some(EmitterKind::Radiators),
+        "underfloor" => Some(EmitterKind::Underfloor),
+        "units" => Some(EmitterKind::Units),
+        _ => None,
+    })? {
+        s.emitters.kind = k;
+    }
     for (key, into) in [
         ("outdoorTemp", &mut s.outdoor_c),
         ("infiltration", &mut s.infiltration_ach),
         ("recovery", &mut s.recovery),
         ("reheat", &mut s.reheat_w_m2),
         ("unheatedB", &mut s.unheated_b),
+        ("flowTemp", &mut s.emitters.flow_c),
+        ("returnTemp", &mut s.emitters.return_c),
     ] {
         if let Some(v) = number(cmd, p, key)? {
             *into = v;
@@ -244,6 +259,7 @@ fn room_value(r: &RoomLoad) -> Value {
         "walls": r.walls_m2, "wallsFromStyles": r.walls_from_styles_m2, "windows": r.windows_m2, "doors": r.doors_m2, "unheated": r.unheated_m2, "roof": r.roof_m2, "floor": r.floor_m2,
         "wallsW": r.walls_w, "windowsW": r.windows_w, "doorsW": r.doors_w, "unheatedW": r.unheated_w, "roofW": r.roof_w, "floorW": r.floor_w,
         "bridgesW": r.bridges_w, "air": r.air_m3h, "airW": r.air_w, "reheatW": r.reheat_w, "total": r.total_w, "perM2": r.w_per_m2(),
+        "dwelling": r.dwelling, "emitter": r.emitter,
     })
 }
 
@@ -251,7 +267,7 @@ fn room_value(r: &RoomLoad) -> Value {
 pub fn load_value(h: &HeatLoad) -> Value {
     json!({
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
-        "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "unheated": h.unheated,
+        "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "unheated": h.unheated, "dwellings": h.dwellings,
     })
 }
 
@@ -347,7 +363,7 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     let settings = settings_from(COOL, p, current.clone())?;
     let load = s.doc()?.cool_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
     // The indoor unit proposed for each room: the smallest of the kind chosen that covers its cold and its heat.
-    let (units, outdoor): (Vec<Option<String>>, Value) = {
+    let (units, outdoor, dwellings): (Vec<Option<String>>, Value, Value) = {
         let d = s.doc()?;
         let models = d.available_equipment_models();
         let heat = d.heat_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
@@ -361,7 +377,17 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
             .collect();
         // The outdoor group: the building's peak of cold (the rooms do not all peak together) and its whole heating load.
         let group = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, load.peak_w, heat.total_w);
-        (units, json!({ "cooling": load.peak_w, "heating": heat.total_w, "unit": group.map(|m| m.name) }))
+        // A dwelling has its own outdoor unit: its peak and its heating load.
+        let dwellings: Vec<Value> = load
+            .dwellings
+            .iter()
+            .map(|dw| {
+                let heating = heat.dwellings.iter().find(|h| h.name == dw.name).map_or(0.0, |h| h.total_w);
+                let unit = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, dw.peak_w, heating).map(|m| m.name);
+                json!({ "name": dw.name, "rooms": dw.rooms, "peakHour": dw.peak_hour, "cooling": dw.peak_w, "heating": heating, "unit": unit })
+            })
+            .collect();
+        (units, json!({ "cooling": load.peak_w, "heating": heat.total_w, "unit": group.map(|m| m.name) }), json!(dwellings))
     };
     let mut relabel = Vec::new();
     if bool_or(p, "labels", true) {
@@ -397,5 +423,6 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let mut v = cool_value(&load, &units);
     v["outdoor"] = outdoor;
+    v["dwellings"] = dwellings;
     Ok(v)
 }

@@ -2,8 +2,8 @@
 //! of each heated room as a table. Calculate runs HEATLOAD, which keeps the settings and writes the load on each room's label.
 
 use cadcraft_doc::{
-    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation,
-    Shading, ValueSource,
+    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, EmitterKind, EmitterNeed, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod,
+    HeatRoof, Insulation, Shading, ValueSource,
 };
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
@@ -23,6 +23,8 @@ pub struct HeatLoadDlgState {
     pub units: Vec<Option<String>>,
     /// The split outdoor unit proposed for the building, when one is strong enough.
     pub outdoor: Option<String>,
+    /// The split outdoor unit proposed for each dwelling of `cool`, in its order.
+    pub dwelling_units: Vec<Option<String>>,
     pub message: Option<String>,
     pub error: bool,
     pub raise: bool,
@@ -81,6 +83,14 @@ fn preview(app: &mut CadApp) {
                         cadcraft_doc::unit_for(&models, s.cooling.unit_kind, r.peak.total_w(), heat_w).map(|m| m.name)
                     })
                     .collect();
+                st.dwelling_units = c
+                    .dwellings
+                    .iter()
+                    .map(|dw| {
+                        let heating = l.dwellings.iter().find(|h| h.name == dw.name).map_or(0.0, |h| h.total_w);
+                        cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, dw.peak_w, heating).map(|m| m.name)
+                    })
+                    .collect();
                 st.outdoor = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, c.peak_w, l.total_w).map(|m| m.name);
                 (st.load, st.cool, st.error) = (Some(l), Some(c), false);
             }
@@ -92,27 +102,56 @@ fn preview(app: &mut CadApp) {
 /// The parameters of HEATLOAD that give settings `s`.
 pub fn params(s: &HeatLoadSettings) -> Value {
     let c = &s.cooling;
-    json!({
-        "method": match s.method { HeatMethod::Envelope => "envelope", HeatMethod::Express => "express", HeatMethod::Detailed => "detailed" },
-        "insulation": match s.insulation { Insulation::None => "none", Insulation::Inside => "inside", Insulation::Outside => "outside" },
+    let method = match s.method {
+        HeatMethod::Envelope => "envelope",
+        HeatMethod::Express => "express",
+        HeatMethod::Detailed => "detailed",
+    };
+    let insulation = match s.insulation {
+        Insulation::None => "none",
+        Insulation::Inside => "inside",
+        Insulation::Outside => "outside",
+    };
+    let emitter = match s.emitters.kind {
+        EmitterKind::Radiators => "radiators",
+        EmitterKind::Underfloor => "underfloor",
+        EmitterKind::Units => "units",
+    };
+    let roof = match s.roof {
+        HeatRoof::None => "none",
+        HeatRoof::Attic => "attic",
+        HeatRoof::Flat => "flat",
+    };
+    let unit_kind = match c.unit_kind {
+        cadcraft_doc::EquipmentKind::Ducted => "ducted",
+        cadcraft_doc::EquipmentKind::WallUnit => "wall",
+        cadcraft_doc::EquipmentKind::CeilingUnit => "ceiling",
+        cadcraft_doc::EquipmentKind::FloorUnit => "floor",
+        _ => "cassette",
+    };
+    // In two parts: one `json!` of them all is past the macro's depth.
+    let mut v = json!({
+        "method": method, "insulation": insulation,
         "zone": s.zone.name(), "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
-        "roof": match s.roof { HeatRoof::None => "none", HeatRoof::Attic => "attic", HeatRoof::Flat => "flat" },
+        "roof": roof,
         "groundFloor": s.ground_floor, "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
+        "emitter": emitter,
+        "flowTemp": s.emitters.flow_c, "returnTemp": s.emitters.return_c,
         "infiltration": s.infiltration_ach, "recovery": s.recovery, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
         "wallU": s.wall_u, "roofU": s.roof_u, "floorU": s.floor_u, "windowU": s.window_u, "doorU": s.door_u, "bridgesU": s.bridges_u,
         "expressG": s.express_g,
+    });
+    let cooling = json!({
         "latitude": c.latitude_deg, "north": c.north_deg, "month": c.month, "outdoorMax": c.outdoor_max_c, "dailyRange": c.daily_range_k,
         "outdoorRh": c.outdoor_rh, "insideRh": c.inside_rh, "solarFactor": c.solar_factor, "shading": c.shading.key(),
         "absorptance": c.absorptance, "personSensible": c.person_sensible_w, "personLatent": c.person_latent_w, "lighting": c.lighting_w_m2,
         "equipment": c.equipment_w_m2, "occupiedFrom": c.occupied_from, "occupiedTo": c.occupied_to, "storage": c.storage,
-        "unitKind": match c.unit_kind {
-            cadcraft_doc::EquipmentKind::Ducted => "ducted",
-            cadcraft_doc::EquipmentKind::WallUnit => "wall",
-            cadcraft_doc::EquipmentKind::CeilingUnit => "ceiling",
-            cadcraft_doc::EquipmentKind::FloorUnit => "floor",
-            _ => "cassette",
-        },
-    })
+        "unitKind": unit_kind,
+    });
+    if let (Some(all), Value::Object(more)) = (v.as_object_mut(), cooling) {
+        all.extend(more);
+    }
+    v
 }
 
 /// Run HEATLOAD with the settings shown: they are kept in the drawing and the loads written on the rooms.
@@ -259,6 +298,20 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
         ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
         ch |= number(ui, "Share lost to an unheated room (b)", &mut s.unheated_b, 0.0..=1.0, 0.01, "");
         ui.end_row();
+        let e = &mut s.emitters;
+        ch |= combo(ui, "hl_emitter", "Emitters", &mut e.kind, &[EmitterKind::Radiators, EmitterKind::Underfloor, EmitterKind::Units], |k| {
+            crate::i18n::t(match k {
+                EmitterKind::Radiators => "Radiators",
+                EmitterKind::Underfloor => "Underfloor heating",
+                EmitterKind::Units => "Air units",
+            })
+        });
+        if e.kind != EmitterKind::Units {
+            ch |= number(ui, "Water flow / return (°C)", &mut e.flow_c, 20.0..=95.0, 0.5, " °C");
+            ui.add(egui::DragValue::new(&mut e.return_c).range(15.0..=95.0).speed(0.5).suffix(" °C"));
+            e.return_c = e.return_c.min(e.flow_c);
+        }
+        ui.end_row();
     });
     egui::CollapsingHeader::new(RichText::new(crate::tl!("Coefficients (W/(m².K))")).strong()).id_salt("hl_coefs").show(ui, |ui| {
         egui::Grid::new("heatload_coefs").num_columns(3).show(ui, |ui| {
@@ -366,7 +419,7 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64) -> boo
     ch
 }
 
-fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, units: &[Option<String>], outdoor: Option<&str>) {
+fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, units: &[Option<String>], outdoor: Option<&str>, dwelling_units: &[Option<String>]) {
     if c.rooms.is_empty() {
         ui.label(crate::tl!("No cooled room: draw the rooms with Space (Draw > HVAC > Space)."));
         return;
@@ -407,12 +460,38 @@ fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, units: &[Option<String>], ou
         .strong(),
     );
     ui.label(crate::tl!("Each room's peak sizes its indoor unit; the building's sizes the outdoor unit."));
+    for (dw, unit) in c.dwellings.iter().zip(dwelling_units.iter().chain(std::iter::repeat(&None))) {
+        ui.label(crate::tf!(
+            "Dwelling {n}: {w} W at {h} h, outdoor unit {u}",
+            n = dw.name,
+            w = format!("{:.0}", dw.peak_w),
+            h = dw.peak_hour,
+            u = unit.as_deref().unwrap_or("—")
+        ));
+    }
     match outdoor {
         Some(u) => ui.label(crate::tf!("Outdoor unit proposed: {u}", u = u)),
         None => {
             ui.label(RichText::new(crate::tl!("No split outdoor unit is strong enough: several groups or a VRF system.")).color(Tokens::get().warn))
         }
     };
+}
+
+/// What a room's emitters must give: radiators' catalogue power, or a floor's W/m² and surface temperature, in the warning colour when
+/// they can't give the load.
+fn emitter_ui(ui: &mut egui::Ui, e: &EmitterNeed) {
+    let text = match (e.radiators_dt50_w, e.floor_w_m2, e.floor_surface_c) {
+        (Some(w), _, _) => crate::tf!("{w} W at ΔT 50", w = format!("{w:.0}")),
+        (_, Some(q), Some(t)) => format!("{q:.0} W/m², {t:.1} °C"),
+        _ if !e.enough => crate::tl!("Water too cool").to_string(),
+        _ => String::new(),
+    };
+    if e.enough {
+        ui.label(text);
+    } else {
+        ui.label(RichText::new(format!("{text} !")).color(Tokens::get().warn))
+            .on_hover_text(crate::tl!("The emitters can't give this load: warmer water, another emitter or a second one."));
+    }
 }
 
 fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
@@ -422,8 +501,8 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
         return;
     }
     egui::ScrollArea::both().max_height(320.0).show(ui, |ui| {
-        egui::Grid::new("heatload_rooms").striped(true).num_columns(11).show(ui, |ui| {
-            for h in ["Room", "m²", "HSP", "ΔT", "Walls W", "Windows W", "Roof/floor W", "Bridges W", "Air W", "Total W", "W/m²"] {
+        egui::Grid::new("heatload_rooms").striped(true).num_columns(12).show(ui, |ui| {
+            for h in ["Room", "m²", "HSP", "ΔT", "Walls W", "Windows W", "Roof/floor W", "Bridges W", "Air W", "Total W", "W/m²", "Emitters"] {
                 ui.strong(crate::i18n::t(h));
             }
             ui.end_row();
@@ -444,10 +523,20 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
                 ui.label(format!("{:.0}", r.air_w));
                 ui.strong(format!("{:.0}", r.total_w));
                 ui.label(format!("{:.0}", r.w_per_m2()));
+                emitter_ui(ui, &r.emitter);
                 ui.end_row();
             }
         });
     });
+    for dw in &l.dwellings {
+        ui.label(crate::tf!(
+            "Dwelling {n}: {w} W for {a} m² ({r} rooms)",
+            n = dw.name,
+            w = format!("{:.0}", dw.total_w),
+            a = format!("{:.1}", dw.area_m2),
+            r = dw.rooms
+        ));
+    }
     ui.label(
         RichText::new(crate::tf!(
             "Total: {w} W for {a} m² ({n} unheated rooms left out)",
@@ -505,7 +594,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.separator();
             if st.cooling {
                 if let Some(c) = &st.cool {
-                    cool_results_ui(ui, c, &st.units, st.outdoor.as_deref());
+                    cool_results_ui(ui, c, &st.units, st.outdoor.as_deref(), &st.dwelling_units);
                 }
             } else if let Some(l) = &st.load {
                 results_ui(ui, l);

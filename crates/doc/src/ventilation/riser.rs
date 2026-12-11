@@ -573,7 +573,9 @@ impl RiserParams {
             let at = end + dir * (sign * 0.6 * h);
             pieces.push(HvacPiece {
                 layer,
-                kind: EntityKind::Text(Text { backwards: false, upside_down: false,
+                kind: EntityKind::Text(Text {
+                    backwards: false,
+                    upside_down: false,
                     insert: v3(at),
                     align_pt: Some(v3(at)),
                     height: h,
@@ -774,7 +776,9 @@ pub(super) fn leader_pieces(
             let at = end + dir * (sign * 0.6 * h);
             pieces.push(HvacPiece {
                 layer: l.layer,
-                kind: EntityKind::Text(Text { backwards: false, upside_down: false,
+                kind: EntityKind::Text(Text {
+                    backwards: false,
+                    upside_down: false,
                     insert: v3(at),
                     align_pt: Some(v3(at)),
                     height: h,

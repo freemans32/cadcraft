@@ -4785,3 +4785,13 @@ echo	Outdoor group: {a}	Groupe extérieur : {a}
 	Light inertia	Légère
 	Medium inertia	Moyenne
 	Heavy inertia	Lourde
+	Emitters	Émetteurs
+	Radiators	Radiateurs
+	Underfloor heating	Plancher chauffant
+	Air units	Unités à air
+	Water flow / return (°C)	Eau départ / retour (°C)
+	{w} W at ΔT 50	{w} W à ΔT 50
+	Water too cool	Eau trop froide
+	The emitters can't give this load: warmer water, another emitter or a second one.	Les émetteurs ne peuvent pas fournir cette puissance : eau plus chaude, autre émetteur ou un second.
+	Dwelling {n}: {w} W for {a} m² ({r} rooms)	Logement {n} : {w} W pour {a} m² ({r} pièces)
+	Dwelling {n}: {w} W at {h} h, outdoor unit {u}	Logement {n} : {w} W à {h} h, groupe extérieur {u}
