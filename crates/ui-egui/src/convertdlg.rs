@@ -127,9 +127,11 @@ impl RunEdit {
     }
 }
 
-/// How a layer is converted.
-#[derive(Clone, Debug)]
-struct LayerChoice {
+/// How a layer is converted, kept from one drawing to the next (in the preferences).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LayerChoice {
+    #[serde(rename = "as")]
     kind: String,
     air: String,
     height: f64,
@@ -161,6 +163,9 @@ pub struct BlockChoice {
 pub struct Store {
     #[serde(default)]
     blocks: BTreeMap<String, BlockChoice>,
+    /// What each layer name (in lower case) was converted as before.
+    #[serde(default)]
+    layers: BTreeMap<String, LayerChoice>,
 }
 
 /// The most block names remembered.
@@ -299,6 +304,12 @@ fn read_layers(app: &mut CadApp) {
         })
         .collect();
     let Some(st) = app.convert_dlg.as_mut() else { return };
+    // A layer converted before in another drawing is converted the same way.
+    for r in &rows {
+        if let Some(kept) = app.convert_store.layers.get(&r.name.to_lowercase()) {
+            st.choices.entry(r.name.clone()).or_insert_with(|| kept.clone());
+        }
+    }
     st.ticked.retain(|n| rows.iter().any(|r| &r.name == n));
     st.rows = rows;
     match counted {
@@ -471,10 +482,15 @@ fn is_annotation(name: &str) -> bool {
 fn auto_tick(app: &mut CadApp) {
     if let Some(st) = app.convert_dlg.as_mut() {
         // Ducts where two-line runs were found; pipes and devices where the layer's name says so (and it holds lines or circles).
+        let kept = &app.convert_store.layers;
         st.ticked = st
             .rows
             .iter()
             .filter(|r| {
+                // What was chosen for the layer in another drawing comes first.
+                if let Some(k) = kept.get(&r.name.to_lowercase()) {
+                    return k.kind != "ignore" && r.objects > 0;
+                }
                 !is_annotation(&r.name)
                     && match r.guess.as_str() {
                         "ignore" => false,
@@ -681,6 +697,16 @@ pub fn convert(app: &mut CadApp) {
                     text.push_str(p.as_str().unwrap_or(""));
                 }
                 (st.message, st.error) = (Some(text), v["problems"].as_array().is_some_and(|p| !p.is_empty()));
+                // Layers changed by hand are converted the same way in the next drawing.
+                for name in &st.ticked {
+                    let key = name.to_lowercase();
+                    if let Some(c) = st.choices.get(name)
+                        && (c.kind != "auto" || c.air != "auto")
+                        && (app.convert_store.layers.len() < MAX_REMEMBERED || app.convert_store.layers.contains_key(&key))
+                    {
+                        app.convert_store.layers.insert(key, c.clone());
+                    }
+                }
                 // Blocks are converted the same way in the next drawing.
                 for name in &st.ticked_blocks {
                     if let Some(c) = st.block_choices.get(name)

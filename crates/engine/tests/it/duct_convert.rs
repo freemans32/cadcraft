@@ -595,3 +595,18 @@ fn a_ducted_unit_blows_towards_its_supply_terminal_and_a_cassette_is_chosen_by_i
     assert!(cassette.length_mm < 1000.0, "sized by its power, not by its arrows");
     assert!(cassette.capacity_kw.is_some_and(|k| (k - 3.4).abs() < 0.01));
 }
+
+#[test]
+fn converted_objects_take_their_layers_colour_whatever_the_current_colour() {
+    let mut s = metric_on("EXT");
+    // The drawing's current colour is green (CECOLOR 3), as some plans come.
+    s.doc_mut().unwrap().header.set_i64("CECOLOR", 3);
+    lines(&mut s, &[([0.0, -100.0], [3000.0, -100.0]), ([0.0, 100.0], [3000.0, 100.0])]);
+    let before: std::collections::HashSet<_> = s.doc().unwrap().model.iter().map(|e| e.handle).collect();
+    s.execute("ductconvert", &json!({ "layer": "EXT" })).unwrap();
+    let d = s.doc().unwrap();
+    let made: Vec<_> = d.model.iter().filter(|e| !before.contains(&e.handle)).collect();
+    assert!(!made.is_empty());
+    assert!(made.iter().all(|e| e.common.color == cadcraft_color::Color::from_aci(256)), "made ByLayer");
+    assert_eq!(d.header.i64("CECOLOR", 256), 3, "the current colour is put back");
+}

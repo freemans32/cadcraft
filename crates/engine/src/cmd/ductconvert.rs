@@ -1713,7 +1713,26 @@ fn layer_counts(plan: &Plan, mm: f64) -> BTreeMap<String, usize> {
         .collect()
 }
 
+/// DUCTCONVERT makes its objects ByLayer whatever the drawing's current colour, so each network shows in its layer's colour; the
+/// current colour is put back after.
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    if bool_or(p, "preview", false) {
+        return convert(s, p);
+    }
+    let h = &mut s.doc_mut()?.header;
+    let kept = (h.vars.remove("CECOLOR"), h.vars.remove("CECOLOR_RGB"));
+    let done = convert(s, p);
+    if let Ok(d) = s.doc_mut() {
+        for (name, v) in [("CECOLOR", kept.0), ("CECOLOR_RGB", kept.1)] {
+            if let Some(v) = v {
+                d.header.set(name, v);
+            }
+        }
+    }
+    done
+}
+
+fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconvert";
     let layers = asked_layers(p)?;
     let blocks = asked_blocks(p)?;
