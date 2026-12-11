@@ -29,7 +29,7 @@ fn the_quantities_dialog_shows_the_tables_and_exports_the_spreadsheet() {
         app,
     );
     h.run_steps(4);
-    assert!(h.query_by_label("Ø200").is_some(), "the section of the duct is in the table");
+    assert!(h.query_all_by_label("Ø200").count() >= 2, "the section of the duct and its sleeve (one each 3 m) are in the tables");
     assert!(h.query_by_label("CTA1").is_some(), "the unit is listed");
     // Export: the file is written, and its place said.
     let path = std::env::temp_dir().join(format!("cadcraft-takeoff-dialog-{}.csv", std::process::id()));

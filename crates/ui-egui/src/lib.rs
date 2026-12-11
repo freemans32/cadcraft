@@ -48,6 +48,7 @@ pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
 pub mod takeoffdlg;
+pub mod climatemap;
 pub mod heatloaddlg;
 pub mod titleblockdlg;
 pub mod wallstyledlg;
@@ -476,6 +477,8 @@ pub struct CadApp {
     pub takeoff_dlg: Option<takeoffdlg::TakeoffDlgState>,
     /// The Heating Load dialog while open ([`heatloaddlg`]).
     pub heat_load_dlg: Option<heatloaddlg::HeatLoadDlgState>,
+    /// The user's table of base temperatures by department and altitude, kept in the preferences.
+    pub base_temps: String,
     /// The prices and the levels kept for the building total, across uses and restarts.
     pub takeoff_store: takeoffdlg::Store,
     /// The design charts window while open ([`chartsdlg`]).
@@ -626,6 +629,7 @@ impl CadApp {
             wall_style_dlg: None,
             takeoff_dlg: None,
             heat_load_dlg: None,
+            base_temps: String::new(),
             convert_dlg: None,
             convert_store: Default::default(),
             takeoff_store: Default::default(),
@@ -962,6 +966,7 @@ impl CadApp {
             "refrigerantSizes": options::refrigerant_defaults(self),
             "takeoffStore": self.takeoff_store,
             "convertStore": self.convert_store,
+            "baseTemps": self.base_temps,
         });
         if let Some(u) = self.session.default_insunits {
             prefs["defaultInsunits"] = json!(u);
@@ -1008,6 +1013,9 @@ impl CadApp {
         }
         if let Some(store) = v.get("takeoffStore").and_then(|s| serde_json::from_value::<takeoffdlg::Store>(s.clone()).ok()) {
             self.takeoff_store = store;
+        }
+        if let Some(t) = v.get("baseTemps").and_then(Value::as_str) {
+            self.base_temps = t.to_string();
         }
         if let Some(store) = v.get("convertStore").and_then(|s| serde_json::from_value::<convertdlg::Store>(s.clone()).ok()) {
             self.convert_store = store;

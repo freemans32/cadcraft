@@ -485,6 +485,10 @@ pub struct HeatLoadSettings {
     pub joule: bool,
     /// The outdoor temperature of reference, °C (base temperature of the department at the site's altitude).
     pub outdoor_c: f64,
+    /// The site's department (`"33"`), picked on the map: it gives the zone, and with the user's table the outdoor temperature.
+    pub department: Option<String>,
+    /// The site's altitude, m: with the department, the band of the user's table of base temperatures.
+    pub altitude_m: f64,
     pub roof: HeatRoof,
     /// Whether the rooms stand on a floor that loses (over a crawl space, an unheated basement, the ground or the outside).
     pub ground_floor: bool,
@@ -526,6 +530,8 @@ impl Default for HeatLoadSettings {
             period: BuildPeriod::Before1975,
             joule: false,
             outdoor_c: -7.0,
+            department: None,
+            altitude_m: 0.0,
             roof: HeatRoof::None,
             ground_floor: false,
             glazing: None,
