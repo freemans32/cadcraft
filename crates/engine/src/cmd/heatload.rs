@@ -2,8 +2,8 @@
 //! fresh air and the drawing's settings (period of construction, climatic zone, outdoor temperature of reference…), which it changes and keeps.
 
 use cadcraft_doc::{
-    BuildPeriod, ClimateZone, CoolLoad, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, RoomCooling, RoomLoad, Shading,
-    ValueSource,
+    BuildPeriod, ClimateZone, CoolLoad, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation, RoomCooling,
+    RoomLoad, Shading, ValueSource,
 };
 use serde_json::{Value, json};
 
@@ -54,13 +54,16 @@ const KEYS: &[&str] = &[
     "occupiedFrom",
     "occupiedTo",
     "storage",
+    "inertia",
+    "insulation",
     "unitKind",
 ];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new(CMD, "Heating Load", run).menu(&["Draw", "HVAC", "Heating Load"]).params(
-        "{method?: envelope|express, zone?: H1|H2|H3, period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
+        "{method?: envelope|express|detailed (wall by wall, the thermal bridges junction by junction and Uw worked out), insulation?: \
+         none|inside|outside (where the walls' insulation is, for the detailed bridges), zone?: H1|H2|H3, period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference), roof?: none|attic|flat, groundFloor? (the floor loses), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
          infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), \
@@ -75,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
              counter-clockwise from x; 90: up), month? (1 to 12), outdoorMax? (°C at the hottest hour), dailyRange? (K), outdoorRh? insideRh? (0 to 1), \
              solarFactor? (g of the windows with their protection; null: the glazing's times the shading's), shading?: none|inner|outer, \
              absorptance? (0 to 1), personSensible? personLatent? (W each), lighting? equipment? (W/m²), occupiedFrom? occupiedTo? (solar hours), \
-             storage? (share of the sun that is load at once), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
+             storage? (share of the sun that is load at once), inertia?: light|medium|heavy (sets storage: 1, 0.8, 0.65), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
              peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, hours: [[hour, W]], peakHour, \
              peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
         ),
@@ -118,9 +121,18 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     if let Some(m) = word(cmd, p, "method", |t| match t.to_ascii_lowercase().as_str() {
         "envelope" => Some(HeatMethod::Envelope),
         "express" => Some(HeatMethod::Express),
+        "detailed" => Some(HeatMethod::Detailed),
         _ => None,
     })? {
         s.method = m;
+    }
+    if let Some(i) = word(cmd, p, "insulation", |t| match t.to_ascii_lowercase().as_str() {
+        "none" => Some(Insulation::None),
+        "inside" => Some(Insulation::Inside),
+        "outside" => Some(Insulation::Outside),
+        _ => None,
+    })? {
+        s.insulation = i;
     }
     if let Some(z) = word(cmd, p, "zone", ClimateZone::parse)? {
         s.zone = z;
@@ -195,6 +207,17 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
             }
             *into = v as u32;
         }
+    }
+    // The building's inertia sets the share of the sun that is load at once, unless `storage` gives it.
+    if p.get("storage").is_none()
+        && let Some(share) = word(cmd, p, "inertia", |t| match t.to_ascii_lowercase().as_str() {
+            "light" => Some(1.0),
+            "medium" => Some(0.8),
+            "heavy" => Some(0.65),
+            _ => None,
+        })?
+    {
+        c.storage = share;
     }
     typed(cmd, p, "solarFactor", &mut c.solar_factor)?;
     if let Some(sh) = word(cmd, p, "shading", Shading::parse)? {

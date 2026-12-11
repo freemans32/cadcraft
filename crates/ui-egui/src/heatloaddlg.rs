@@ -2,8 +2,8 @@
 //! of each heated room as a table. Calculate runs HEATLOAD, which keeps the settings and writes the load on each room's label.
 
 use cadcraft_doc::{
-    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Shading,
-    ValueSource,
+    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation,
+    Shading, ValueSource,
 };
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
@@ -93,7 +93,8 @@ fn preview(app: &mut CadApp) {
 pub fn params(s: &HeatLoadSettings) -> Value {
     let c = &s.cooling;
     json!({
-        "method": match s.method { HeatMethod::Envelope => "envelope", HeatMethod::Express => "express" },
+        "method": match s.method { HeatMethod::Envelope => "envelope", HeatMethod::Express => "express", HeatMethod::Detailed => "detailed" },
+        "insulation": match s.insulation { Insulation::None => "none", Insulation::Inside => "inside", Insulation::Outside => "outside" },
         "zone": s.zone.name(), "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
         "roof": match s.roof { HeatRoof::None => "none", HeatRoof::Attic => "attic", HeatRoof::Flat => "flat" },
         "groundFloor": s.ground_floor, "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
@@ -178,14 +179,26 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
     let mut ch = false;
     let used = s.coefficients();
     egui::Grid::new("heatload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        ch |= combo(ui, "hl_method", "Method", &mut s.method, &[HeatMethod::Envelope, HeatMethod::Express], |m| {
+        ch |= combo(ui, "hl_method", "Method", &mut s.method, &[HeatMethod::Envelope, HeatMethod::Detailed, HeatMethod::Express], |m| {
             crate::i18n::t(match m {
                 HeatMethod::Envelope => "Wall by wall",
+                HeatMethod::Detailed => "Detailed (bridges by junction, Uw worked out)",
                 HeatMethod::Express => "Express (G × volume)",
             })
         });
         ch |= number(ui, "Outdoor temperature of reference", &mut s.outdoor_c, -60.0..=30.0, 0.5, " °C");
         ui.end_row();
+        if s.method == HeatMethod::Detailed {
+            ch |= combo(ui, "hl_insulation", "Insulation of the walls", &mut s.insulation, &Insulation::ALL, |i| {
+                crate::i18n::t(match i {
+                    Insulation::None => "No insulation",
+                    Insulation::Inside => "Inside (lining)",
+                    Insulation::Outside => "Outside (ITE)",
+                })
+            });
+            ui.label(crate::tl!("ψ of the junctions: usual values, to check"));
+            ui.end_row();
+        }
         ch |= combo(ui, "hl_period", "Built or insulated", &mut s.period, &BuildPeriod::ALL, |p| crate::i18n::t(p.name()));
         ch |= combo(ui, "hl_zone", "Climatic zone", &mut s.zone, &ClimateZone::ALL, |z| z.name());
         ui.end_row();
@@ -314,6 +327,22 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64) -> boo
         (c.occupied_from, c.occupied_to) = (from as u32, (to as u32).max(from as u32));
         ui.end_row();
         ch |= number(ui, "Share of the sun that is load at once (1: prudent)", &mut c.storage, 0.0..=1.0, 0.01, "");
+        // The building's inertia: a quick way to set that share.
+        let mut inertia = c.storage;
+        if combo(ui, "cl_inertia", "Inertia of the building", &mut inertia, &[1.0, 0.8, 0.65], |v| {
+            crate::i18n::t(if v == 1.0 {
+                "Light inertia"
+            } else if v == 0.8 {
+                "Medium inertia"
+            } else if v == 0.65 {
+                "Heavy inertia"
+            } else {
+                "By hand"
+            })
+        }) {
+            c.storage = inertia;
+            ch = true;
+        }
         use cadcraft_doc::EquipmentKind as K;
         ch |= combo(
             ui,

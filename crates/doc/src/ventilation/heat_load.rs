@@ -136,6 +136,68 @@ pub enum HeatMethod {
     Envelope,
     /// G × volume × ΔT: an estimate of the whole building before the walls are known.
     Express,
+    /// Wall by wall, the thermal bridges junction by junction (ψ × length, by where the insulation is) and the windows' Uw worked out
+    /// from their glass, frame and spacer (NF EN ISO 10077-1).
+    Detailed,
+}
+
+/// Where the walls' insulation is: it sets the thermal bridges of the detailed method.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Insulation {
+    /// None (an old wall).
+    None,
+    /// Inside the wall (lining, the usual French case).
+    #[default]
+    Inside,
+    /// Outside (ITE): the floors and partitions no longer cut it.
+    Outside,
+}
+
+impl Insulation {
+    pub const ALL: [Insulation; 3] = [Insulation::None, Insulation::Inside, Insulation::Outside];
+
+    /// ψ of the junctions, W/(m.K), usual values to check against the project's (Th-U, fascicule 5, orders of magnitude): the low floor,
+    /// an intermediate floor, the roof, a partition meeting the outer wall, a window or door's edge.
+    pub fn psi(self) -> Psi {
+        match self {
+            Insulation::None => Psi { low_floor: 0.40, floor: 0.50, roof: 0.40, partition: 0.30, opening: 0.10 },
+            Insulation::Inside => Psi { low_floor: 0.60, floor: 0.90, roof: 0.60, partition: 0.70, opening: 0.10 },
+            Insulation::Outside => Psi { low_floor: 0.45, floor: 0.10, roof: 0.30, partition: 0.10, opening: 0.35 },
+        }
+    }
+}
+
+/// The ψ of the junctions of [`Insulation::psi`], W/(m.K).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Psi {
+    pub low_floor: f64,
+    pub floor: f64,
+    pub roof: f64,
+    pub partition: f64,
+    pub opening: f64,
+}
+
+/// The share of a window that is frame, and the length of glass edge per m² of window, of a usual 1.20 × 1.35 m window with a 100 mm
+/// frame: estimates for the Uw worked out.
+const FRAME_SHARE: f64 = 0.29;
+const GLASS_EDGE_M_PER_M2: f64 = 2.65;
+
+/// The Uw of a window, W/(m².K), worked out (NF EN ISO 10077-1): Ug over the glass, Uf over the frame (usual values: metal with a
+/// thermal break 3.0, metal 5.9, PVC 1.4) and the spacer's ψg (0.08 in metal, 0.06 in PVC; none for single glazing) along the glass edge.
+pub fn uw_worked_out(glazing: Glazing, frame: Frame) -> f64 {
+    let uf = match frame {
+        Frame::MetalBreak => 3.0,
+        Frame::Metal => 5.9,
+        Frame::Pvc => 1.4,
+    };
+    let psi_g = match (glazing, frame) {
+        (Glazing::Single, _) => 0.0,
+        (_, Frame::Pvc) => 0.06,
+        _ => 0.08,
+    };
+    (1.0 - FRAME_SHARE) * glazing.ug() + FRAME_SHARE * uf + psi_g * GLASS_EDGE_M_PER_M2
 }
 
 /// What is above the rooms of the drawing.
@@ -372,6 +434,8 @@ pub struct HeatLoadSettings {
     pub express_g: Option<f64>,
     /// The height of the windows of a plan drawn elsewhere (blocks without one), mm.
     pub drawn_window_height_mm: f64,
+    /// Where the walls' insulation is, for the detailed method's thermal bridges.
+    pub insulation: Insulation,
     /// What the cooling load takes past the walls.
     pub cooling: super::CoolingSettings,
 }
@@ -401,6 +465,7 @@ impl Default for HeatLoadSettings {
             bridges_u: None,
             express_g: None,
             drawn_window_height_mm: 1350.0,
+            insulation: Insulation::Inside,
             cooling: super::CoolingSettings::default(),
         }
     }
@@ -486,7 +551,11 @@ impl HeatLoadSettings {
             HeatRoof::Flat => cell(&FLAT_U),
             _ => cell(&ATTIC_U),
         };
-        let window = window_u(self.glazing(), self.frame);
+        let (window, window_from) = if self.method == HeatMethod::Detailed {
+            (uw_worked_out(self.glazing(), self.frame), ValueSource::Estimate)
+        } else {
+            (window_u(self.glazing(), self.frame), ValueSource::Table)
+        };
         let door = match self.door {
             DoorKind::Glazed => window,
             DoorKind::Insulated => 1.5,
@@ -497,7 +566,7 @@ impl HeatLoadSettings {
             wall: coef(self.wall_u, cell(&WALL_U), ValueSource::Table),
             roof: coef(self.roof_u, roof, ValueSource::Table),
             floor: coef(self.floor_u, cell(&FLOOR_U), ValueSource::Table),
-            window: coef(self.window_u, window, ValueSource::Table),
+            window: coef(self.window_u, window, window_from),
             door: coef(self.door_u, door, ValueSource::Table),
             bridges: coef(self.bridges_u, BRIDGES_U.get(p).copied().unwrap_or(0.1), ValueSource::Estimate),
             express_g: coef(self.express_g, EXPRESS_G.get(p).copied().unwrap_or(1.0), ValueSource::Estimate),
@@ -570,6 +639,11 @@ pub(crate) struct Envelope {
     pub windows: Vec<(f64, Vec2)>,
     pub doors: Vec<(f64, Vec2)>,
     pub unheated_m2: f64,
+    /// The length of the outer walls, m, and of the openings' edges in them (sides and head of a door, all round a window).
+    pub outer_m: f64,
+    pub opening_edges_m: f64,
+    /// How many times the outline goes from the outside to a room or back: each is a partition that meets the outer wall.
+    pub partitions: usize,
 }
 
 impl Envelope {
@@ -636,7 +710,17 @@ impl crate::Drawing {
                 r.roof_w = r.roof_m2 * c.roof.value * dt;
                 r.floor_w = r.floor_m2 * c.floor.value * dt;
                 let envelope = r.walls_m2 + r.windows_m2 + r.doors_m2 + r.roof_m2 + r.floor_m2 + r.unheated_m2 * s.unheated_b;
-                r.bridges_w = envelope * c.bridges.value * dt;
+                r.bridges_w = if s.method == HeatMethod::Detailed {
+                    // Junction by junction: the floor below and the roof or floor above along the outer walls (a floor between two
+                    // levels shared by both), the partitions that meet them over their height, the openings' edges.
+                    let psi = s.insulation.psi();
+                    let below = if s.ground_floor { psi.low_floor } else { psi.floor / 2.0 };
+                    let above = if s.roof == HeatRoof::None { psi.floor / 2.0 } else { psi.roof };
+                    let partitions = env.partitions as f64 * height * psi.partition / 2.0;
+                    ((below + above) * env.outer_m + partitions + psi.opening * env.opening_edges_m) * dt
+                } else {
+                    envelope * c.bridges.value * dt
+                };
                 // The larger of the fresh air (less what is recovered) and the air that leaks in, as NF EN 12831-1 keeps.
                 let fresh = p.flow().unwrap_or(0.0) * (1.0 - s.recovery);
                 r.air_m3h = fresh.max(s.infiltration_ach * volume);
@@ -801,7 +885,18 @@ impl crate::Drawing {
         let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
         let ccw = shoelace(outline) > 0.0;
         let step = p.units.to_units(500.0);
-        let mut env = Envelope { walls: Vec::new(), windows: Vec::new(), doors: Vec::new(), unheated_m2: 0.0 };
+        let mut env = Envelope {
+            walls: Vec::new(),
+            windows: Vec::new(),
+            doors: Vec::new(),
+            unheated_m2: 0.0,
+            outer_m: 0.0,
+            opening_edges_m: 0.0,
+            partitions: 0,
+        };
+        // What was beyond the last piece looked at: the outside (`None`), a room, or nothing yet.
+        let mut last: Option<Option<bool>> = None;
+        let mut first: Option<Option<bool>> = None;
         let n = outline.len();
         for i in 0..n {
             let (Some(&a), Some(&b)) = (outline.get(i), outline.get((i + 1) % n)) else { continue };
@@ -815,8 +910,17 @@ impl crate::Drawing {
             let piece = len / pieces as f64;
             for k in 0..pieces {
                 let mid = a + d * (piece * (k as f64 + 0.5));
-                match self.beyond(p, rooms, own, mid, out) {
+                let there = self.beyond(p, rooms, own, mid, out);
+                if let Some(was) = last
+                    && was.is_none() != there.is_none()
+                {
+                    env.partitions += 1;
+                }
+                last = Some(there);
+                first.get_or_insert(there);
+                match there {
                     None => {
+                        env.outer_m += m(piece);
                         let u = self
                             .wall_under(mid, p.units.to_units(400.0))
                             .and_then(|w| self.entity(w.wall))
@@ -832,12 +936,24 @@ impl crate::Drawing {
                 }
             }
         }
+        if let (Some(a), Some(b)) = (first, last)
+            && a.is_none() != b.is_none()
+        {
+            env.partitions += 1;
+        }
         for (at, o) in openings {
             if let Some(out) = self.opening_on_outside(p, outline, rooms, own, *at) {
                 let a = o.width_mm * o.height_mm / 1.0e6;
+                let (w, h) = (o.width_mm / 1000.0, o.height_mm / 1000.0);
                 match o.kind {
-                    OpeningKind::Door | OpeningKind::DoubleDoor => env.doors.push((a, out)),
-                    OpeningKind::Window | OpeningKind::Bay => env.windows.push((a, out)),
+                    OpeningKind::Door | OpeningKind::DoubleDoor => {
+                        env.doors.push((a, out));
+                        env.opening_edges_m += 2.0 * h + w;
+                    }
+                    OpeningKind::Window | OpeningKind::Bay => {
+                        env.windows.push((a, out));
+                        env.opening_edges_m += 2.0 * (w + h);
+                    }
                 }
             }
         }

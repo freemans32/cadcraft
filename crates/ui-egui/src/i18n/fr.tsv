@@ -4772,3 +4772,16 @@ echo	Rooms found: {a} ({b} names without an outline)	Locaux trouvés : {a} ({b} 
 	Outdoor unit proposed: {u}	Groupe extérieur proposé : {u}
 	No split outdoor unit is strong enough: several groups or a VRF system.	Aucun groupe split assez puissant : plusieurs groupes ou un système DRV.
 echo	Outdoor group: {a}	Groupe extérieur : {a}
+	Detailed (bridges by junction, Uw worked out)	Détaillée (ponts thermiques par liaison, Uw calculé)
+	Insulation of the walls	Isolation des murs
+	Inside (lining)	Par l'intérieur (doublage)
+	ψ of the junctions: usual values, to check	ψ des liaisons : valeurs usuelles, à vérifier
+	Inertia of the building	Inertie du bâtiment
+	Medium	Moyenne
+	Heavy	Lourde
+	By hand	À la main
+	No insulation	Sans isolation
+	Outside (ITE)	Par l'extérieur (ITE)
+	Light inertia	Légère
+	Medium inertia	Moyenne
+	Heavy inertia	Lourde
