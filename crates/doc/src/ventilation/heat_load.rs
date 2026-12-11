@@ -869,12 +869,13 @@ impl crate::Drawing {
             loop {
                 let close = |g: &(cadcraft_geom::Bounds2, OpeningKind)| {
                     let u = g.0.union(&b);
-                    g.1 == k
-                        && g.0.min.x - near <= b.max.x
-                        && b.min.x - near <= g.0.max.x
-                        && g.0.min.y - near <= b.max.y
-                        && b.min.y - near <= g.0.max.y
-                        && u.width().min(u.height()) <= thick
+                    let touch =
+                        g.0.min.x - near <= b.max.x && b.min.x - near <= g.0.max.x && g.0.min.y - near <= b.max.y && b.min.y - near <= g.0.max.y;
+                    // Or side by side across the wall (its two faces' lines), over half of the shorter.
+                    let long = |x: &cadcraft_geom::Bounds2| if u.width() >= u.height() { (x.min.x, x.max.x) } else { (x.min.y, x.max.y) };
+                    let ((a0, a1), (b0, b1)) = (long(&g.0), long(&b));
+                    let facing = a1.min(b1) - a0.max(b0) >= 0.5 * (a1 - a0).min(b1 - b0).max(near);
+                    g.1 == k && (touch || facing) && u.width().min(u.height()) <= thick
                 };
                 let Some(i) = groups.iter().position(close) else { break };
                 b = b.union(&groups.swap_remove(i).0);
@@ -959,9 +960,9 @@ impl crate::Drawing {
 
     /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, `Some(heated)` a room.
     /// Without a CADCraft wall there (a plan drawn elsewhere), the wall may be up to 700 mm thick: it is looked past at 300, 500 and 700 mm.
-    fn beyond(&self, p: &SpaceParams, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
-        let reaches: &[f64] = match self.wall_under(at, p.units.to_units(400.0)) {
-            Some(w) => &[w.left_mm - w.right_mm + 300.0],
+    fn beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
+        let reaches: &[f64] = match walls.under(at, p.units.to_units(400.0)) {
+            Some(w) => &[w.thick_mm + 300.0],
             None => &[300.0, 500.0, 700.0],
         };
         reaches.iter().find_map(|r| {
@@ -987,6 +988,7 @@ impl crate::Drawing {
         height: f64,
     ) -> Envelope {
         let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
+        let walls = Walls::of(self);
         let ccw = shoelace(outline) > 0.0;
         let step = p.units.to_units(500.0);
         let mut env = Envelope {
@@ -1014,7 +1016,7 @@ impl crate::Drawing {
             let piece = len / pieces as f64;
             for k in 0..pieces {
                 let mid = a + d * (piece * (k as f64 + 0.5));
-                let there = self.beyond(p, rooms, own, mid, out);
+                let there = Self::beyond(p, &walls, rooms, own, mid, out);
                 if let Some(was) = last
                     && was.is_none() != there.is_none()
                 {
@@ -1025,11 +1027,7 @@ impl crate::Drawing {
                 match there {
                     None => {
                         env.outer_m += m(piece);
-                        let u = self
-                            .wall_under(mid, p.units.to_units(400.0))
-                            .and_then(|w| self.entity(w.wall))
-                            .and_then(|e| crate::wall_of(e))
-                            .and_then(|w| wall_style_u(&w.style));
+                        let u = walls.under(mid, p.units.to_units(400.0)).and_then(|w| w.u);
                         match env.walls.last_mut() {
                             Some(last) if last.1 == out && last.2 == u => last.0 += m(piece) * height,
                             _ => env.walls.push((m(piece) * height, out, u)),
@@ -1046,7 +1044,7 @@ impl crate::Drawing {
             env.partitions += 1;
         }
         for (at, o) in openings {
-            if let Some(out) = self.opening_on_outside(p, outline, rooms, own, *at) {
+            if let Some(out) = Self::opening_on_outside(p, &walls, outline, rooms, own, *at) {
                 let a = o.width_mm * o.height_mm / 1.0e6;
                 let (w, h) = (o.width_mm / 1000.0, o.height_mm / 1000.0);
                 match o.kind {
@@ -1078,10 +1076,17 @@ impl crate::Drawing {
 
     /// The direction the opening centred at `at` faces, when it is in an outer wall of room `own`: on one of its sides (within the wall's
     /// thickness), with the outside beyond.
-    fn opening_on_outside(&self, p: &SpaceParams, outline: &[Vec2], rooms: &Rooms, own: Handle, at: Vec2) -> Option<Vec2> {
+    fn opening_on_outside(p: &SpaceParams, walls: &Walls, outline: &[Vec2], rooms: &Rooms, own: Handle, at: Vec2) -> Option<Vec2> {
+        // Far from the room (most openings of the plan): not looked into, the walls under it not looked for.
+        let far = cadcraft_geom::Bounds2::from_points(outline.iter().copied());
+        let m = p.units.to_units(900.0);
+        if at.x < far.min.x - m || at.x > far.max.x + m || at.y < far.min.y - m || at.y > far.max.y + m {
+            return None;
+        }
         let ccw = shoelace(outline) > 0.0;
-        // Within the wall's thickness; 600 mm on a plan drawn elsewhere, its walls unknown.
-        let reach = p.units.to_units(self.wall_under(at, p.units.to_units(400.0)).map_or(600.0, |w| w.left_mm - w.right_mm + 100.0));
+        // Within the wall's thickness, 600 mm at the least: a plan drawn elsewhere, its walls unknown or made from its lines (a thin
+        // wall from a window's frame), has its rooms traced a little inside.
+        let reach = p.units.to_units(walls.under(at, p.units.to_units(400.0)).map_or(600.0, |w| (w.thick_mm + 100.0).max(600.0)));
         let n = outline.len();
         let mut best: Option<(f64, Vec2, Vec2)> = None;
         for i in 0..n {
@@ -1102,7 +1107,7 @@ impl crate::Drawing {
                 best = Some((off, foot, out));
             }
         }
-        best.filter(|(_, foot, out)| self.beyond(p, rooms, own, *foot, *out).is_none()).map(|b| b.2)
+        best.filter(|(_, foot, out)| Self::beyond(p, walls, rooms, own, *foot, *out).is_none()).map(|b| b.2)
     }
 }
 
@@ -1119,6 +1124,61 @@ pub fn drawn_opening_kind(name: &str) -> Option<OpeningKind> {
         Some(OpeningKind::Door)
     } else {
         None
+    }
+}
+
+/// The CADCraft walls of model space, read once: each straight piece of each wall's path in drawing coordinates, how far it reaches
+/// from its path (drawing units), its thickness (mm) and the U its style gives.
+struct Walls(Vec<(Vec2, Vec2, f64, WallNear)>);
+
+/// A wall found near a point.
+#[derive(Clone, Copy)]
+struct WallNear {
+    thick_mm: f64,
+    u: Option<f64>,
+}
+
+impl Walls {
+    fn of(d: &crate::Drawing) -> Self {
+        let mut out = Vec::new();
+        for e in d.model.iter() {
+            let (EntityKind::Insert(i), Some(w)) = (&e.kind, crate::wall_of(e)) else { continue };
+            let place = crate::Placement {
+                insert: Vec2::new(i.insert.x, i.insert.y),
+                rotation: i.rotation,
+                scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
+            };
+            let bounds = w.boundaries();
+            let (Some(&left), Some(&right)) = (bounds.first(), bounds.last()) else { continue };
+            let near = WallNear { thick_mm: (left - right) / w.units.to_units(1.0), u: wall_style_u(&w.style) };
+            let wide = bounds.iter().fold(0.0_f64, |m, b| m.max(b.abs()));
+            let path = w.centreline();
+            let n = path.len();
+            for k in 0..if w.closed { n } else { n.saturating_sub(1) } {
+                if let (Some(&a), Some(&b)) = (path.get(k), path.get((k + 1) % n)) {
+                    out.push((place.to_world(a), place.to_world(b), wide, near));
+                }
+            }
+        }
+        Self(out)
+    }
+
+    /// The wall nearest `at` within `reach` of its path and no farther than its thickness (as [`crate::Drawing::wall_under`]).
+    fn under(&self, at: Vec2, reach: f64) -> Option<WallNear> {
+        let mut best: Option<(f64, WallNear)> = None;
+        for &(a, b, wide, near) in &self.0 {
+            let length = a.dist(b);
+            if length <= 1e-9 {
+                continue;
+            }
+            let wide = wide.max(reach);
+            let d = (b - a) / length;
+            let (t, off) = ((at - a).dot(d), (at - a).cross(d).abs());
+            if off <= wide && t >= -wide && t <= length + wide && best.is_none_or(|x| off < x.0) {
+                best = Some((off, near));
+            }
+        }
+        best.map(|b| b.1)
     }
 }
 
