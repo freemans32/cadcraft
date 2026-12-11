@@ -42,7 +42,9 @@ impl Drop for Folder {
 }
 
 fn folder(tag: &str) -> Folder {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("refedit-xref").join(format!("{}-{tag}", std::process::id()));
+    // The system's temporary folder, not the target folder: a target on a disk that ignores file permissions (NTFS mounted on Linux) cannot
+    // make a file read-only, which one test needs.
+    let dir = std::env::temp_dir().join("cadcraft-refedit-xref").join(format!("{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     Folder(dir)
