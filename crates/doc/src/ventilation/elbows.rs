@@ -805,7 +805,8 @@ impl crate::Drawing {
         Ok(moved + self.space_duct_labels(space)?)
     }
 
-    fn draw_duct_elbows_only(&mut self, space: &Space) -> Result<usize> {
+    /// The same as [`Self::draw_duct_elbows`] without spacing the labels again (a drawing just opened keeps its labels where they are).
+    pub fn draw_duct_elbows_only(&mut self, space: &Space) -> Result<usize> {
         let units = HvacUnits::of(self);
         // The connections of the ducted units come first: the cones from their sizes follow.
         let grown = self.draw_equipment_ports(space)?;

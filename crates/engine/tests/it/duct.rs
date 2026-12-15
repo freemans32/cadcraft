@@ -1271,6 +1271,29 @@ fn the_offcut_of_a_round_length_cut_at_an_elbow_goes_on_in_the_next_run_so_the_s
 }
 
 #[test]
+fn a_drawing_made_before_the_offcut_rule_is_redrawn_when_opened() {
+    let mut s = metric();
+    s.execute("ductadd", &json!({"points": [[0, 0], [2500, 0], [2500, 2500]], "diameter": 200})).unwrap();
+    // As an older version saved it: every run counts its 3 m from its own start.
+    let runs: Vec<(Handle, cadcraft_doc::DuctParams)> = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e).map(|p| (e.handle, p))).collect();
+    for (h, p) in runs {
+        let p = cadcraft_doc::DuctParams { piece_used_mm: 0.0, piece_from_end: false, ..p };
+        s.doc_mut().unwrap().regenerate_duct(h, &p).unwrap();
+    }
+    assert_eq!(s.doc().unwrap().model.iter().filter_map(|e| duct_of(e)).map(|p| p.sleeve_count()).sum::<usize>(), 0);
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |bytes, name| cadcraft_io::read(bytes, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    let bytes = cadcraft_io::write(s.doc().unwrap(), "plan.dxf").unwrap();
+    let mut s = Session::new();
+    s.execute("open", &json!({ "data": cadcraft_engine::cmd::file::base64_encode(&bytes), "name": "plan.dxf" })).unwrap();
+    let sleeves: usize = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e)).map(|p| p.sleeve_count()).sum();
+    assert_eq!(sleeves, 1, "the sleeve the offcut gives is there when the drawing is opened");
+}
+
+#[test]
 fn a_duct_is_insulated_outside_or_inside_with_a_thickness_at_creation_and_by_edit() {
     let mut s = metric();
     let r =

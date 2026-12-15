@@ -563,6 +563,23 @@ fn restore_cable_colours(s: &mut Session, i: usize) {
     }
 }
 
+/// The ducts of a drawing made by an older version are drawn again as this one draws them (the sleeves every 3 m of duct along a chain of runs, for
+/// one): nothing is redrawn that is already right, and the drawing counts as unchanged while it was the saved one.
+fn redraw_ducts(s: &mut Session, i: usize) {
+    let Some(st) = s.docs.get_mut(i) else { return };
+    if !st.doc.model.iter().any(|e| cadcraft_doc::duct_of(e).is_some()) {
+        return;
+    }
+    let unchanged = std::sync::Arc::ptr_eq(&st.doc, &st.saved);
+    let mut redrawn = (*st.doc).clone();
+    if redrawn.draw_duct_elbows_only(&cadcraft_doc::Space::Model).is_ok_and(|n| n > 0) {
+        st.doc = std::sync::Arc::new(redrawn);
+        if unchanged {
+            st.saved = st.doc.clone();
+        }
+    }
+}
+
 /// The objects drawn before their pieces followed the colour given to them are made to follow it (nothing changes on screen while they are
 /// ByLayer).
 fn let_objects_take_their_colour(s: &mut Session, i: usize) {
@@ -582,6 +599,7 @@ pub fn finish_open(s: &mut Session, f: ReadFile) -> Result<Value> {
     super::image::after_open(s, i);
     restore_cable_colours(s, i);
     let_objects_take_their_colour(s, i);
+    redraw_ducts(s, i);
     // The host's UI thread: the lines for object snaps are read on a worker.
     super::underlay::after_open(s, i, true);
     Ok(opened(s, i, true))
@@ -690,6 +708,7 @@ fn run_open(s: &mut Session, p: &Value) -> Result<Value> {
             super::image::after_open(s, i);
             restore_cable_colours(s, i);
             let_objects_take_their_colour(s, i);
+            redraw_ducts(s, i);
             super::underlay::after_open(s, i, false);
             return Ok(opened(s, i, true));
         }
@@ -704,6 +723,7 @@ fn run_open(s: &mut Session, p: &Value) -> Result<Value> {
     super::image::after_open(s, i);
     restore_cable_colours(s, i);
     let_objects_take_their_colour(s, i);
+    redraw_ducts(s, i);
     super::underlay::after_open(s, i, false);
     Ok(opened(s, i, false))
 }
