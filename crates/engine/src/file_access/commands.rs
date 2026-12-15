@@ -28,6 +28,8 @@ pub const FILES: &[&str] = &[
     "aliasedit",
     "appload",
     "attach",
+    "attin",
+    "attout",
     "blocklibimport",
     "blocklibrary",
     "audit",

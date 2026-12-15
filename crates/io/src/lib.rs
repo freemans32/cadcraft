@@ -26,6 +26,8 @@ pub mod pdf_read;
 /// PDF pages read for PDF underlays (PDFATTACH).
 pub mod pdf_underlay;
 pub mod plotter;
+/// System printers as plot devices, through craft-print.
+pub mod printers;
 /// Raster image files (PNG, JPEG, BMP, TIFF) decoded to pixels.
 pub mod raster;
 /// Open → save → reopen comparison and the real-file corpus harness (gaps FF1, FF5).
