@@ -12,7 +12,7 @@
 
 use cadcraft_geom::Vec2;
 
-use super::duct::LEVEL_STEP_MIN_MM;
+use super::duct::{LEVEL_STEP_MIN_MM, SLEEVE_SPACING_MM};
 use super::network::{MAX_DUCTS, STEP_CLEARANCE_MM};
 use super::{
     AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, air_terminal_of, duct_of,
@@ -214,6 +214,58 @@ fn joints<P: RunParams>(runs: &[Run<P>], tol: f64) -> Vec<[(usize, bool); 2]> {
                 && r.a.dist(r.b) > tol
             {
                 out.push([(i, at_end), (k, e)]);
+            }
+        }
+    }
+    out
+}
+
+/// For each run, how much of its first 3 m length the run before it used (mm) and whether the lengths are counted from its far end: the sleeves of a
+/// rigid round duct come every 3 m of duct all along a chain of runs, the offcut of a length cut at an elbow going on in the next run. A chain starts at an
+/// end no run meets, preferably at a unit; a tee, a reducer or a change of diameter starts a new length.
+fn carry_pieces(
+    runs: &[Run],
+    joints: &[[(usize, bool); 2]],
+    next: &[(Option<DuctElbow>, f64, f64)],
+    reducers: &[Option<DuctReducer>],
+    units_at: &[(Vec2, f64)],
+    mm_per_unit: f64,
+) -> Vec<(f64, bool)> {
+    let mut at: Vec<[Option<(usize, bool)>; 2]> = vec![[None, None]; runs.len()];
+    for [(a, ae), (b, be)] in joints {
+        at[*a][usize::from(*ae)] = Some((*b, *be));
+        at[*b][usize::from(*be)] = Some((*a, *ae));
+    }
+    let mut out = vec![(0.0, false); runs.len()];
+    let mut done = vec![false; runs.len()];
+    let walk = |k: usize, entry: bool, out: &mut Vec<(f64, bool)>, done: &mut Vec<bool>| {
+        let (mut cur, mut enter, mut used) = (k, entry, 0.0);
+        while !done[cur] {
+            done[cur] = true;
+            out[cur] = (used, enter);
+            let (_, t0, t1) = next[cur];
+            let straight = (runs[cur].params.length * mm_per_unit - t0 - t1).max(0.0);
+            let leaves = (used + straight) % SLEEVE_SPACING_MM;
+            let Some((n, ne)) = at[cur][usize::from(!enter)] else { break };
+            let same = runs[n].params.goes_on_with(&runs[cur].params) && reducers[n].is_none() && reducers[cur].is_none();
+            (cur, enter, used) = (n, ne, if same { leaves } else { 0.0 });
+        }
+    };
+    // From a free end at a unit, then from any other free end, then (a ring) from anywhere.
+    for pass in 0..3 {
+        for k in 0..runs.len() {
+            for entry in [false, true] {
+                let free = at[k][usize::from(entry)].is_none();
+                let on_unit = units_at.iter().any(|(c, reach)| c.dist(runs[k].end(entry)) <= *reach);
+                if !done[k]
+                    && match pass {
+                        0 => free && on_unit,
+                        1 => free,
+                        _ => true,
+                    }
+                {
+                    walk(k, entry, &mut out, &mut done);
+                }
             }
         }
     }
@@ -826,6 +878,8 @@ impl crate::Drawing {
         let next = plan_elbows(&runs, &joints);
         let reducers = reducers(&runs, &all_joints, &next, &ports, tol);
         let steps = steps(&runs, &all_joints, &next, units.mm_per_unit);
+        let reducer_of: Vec<Option<DuctReducer>> = (0..runs.len()).map(|k| reducers.get(k).copied().flatten()).collect();
+        let pieces = carry_pieces(&runs, &all_joints, &next, &reducer_of, &units_at, units.mm_per_unit);
         let mut redrawn = 0;
         for (k, (r, (elbow, trim_start, trim_end))) in runs.iter().zip(next).enumerate() {
             let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
@@ -836,6 +890,7 @@ impl crate::Drawing {
                 && (r.params.cap_start, r.params.cap_end) == (cap_start, cap_end)
                 && r.params.reducer == reducers.get(k).copied().flatten()
                 && steps.get(k).is_none_or(|st| *st == r.params.steps)
+                && pieces.get(k).is_none_or(|(used, from_end)| same(r.params.piece_used_mm, *used) && r.params.piece_from_end == *from_end)
             {
                 continue;
             }
@@ -843,6 +898,9 @@ impl crate::Drawing {
             (p.elbow, p.trim_start_mm, p.trim_end_mm) = (elbow, trim_start, trim_end);
             (p.cap_start, p.cap_end) = (cap_start, cap_end);
             p.reducer = reducers.get(k).copied().flatten();
+            if let Some((used, from_end)) = pieces.get(k) {
+                (p.piece_used_mm, p.piece_from_end) = (*used, *from_end);
+            }
             p.reducer_len_mm = p.reducer.and(p.reducer_len_mm);
             p.reducer_shape = p.reducer.and(p.reducer_shape);
             if let Some(st) = steps.get(k) {

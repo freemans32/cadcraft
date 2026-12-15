@@ -1259,6 +1259,18 @@ fn the_elbows_are_drawn_when_the_runs_are_laid_and_follow_a_move_without_sizing(
 }
 
 #[test]
+fn the_offcut_of_a_round_length_cut_at_an_elbow_goes_on_in_the_next_run_so_the_sleeves_come_every_3_m_of_duct() {
+    let mut s = metric();
+    // Two runs of 2.5 m with an elbow between them: neither is long enough for a sleeve of its own, but the duct is 4.6 m long.
+    s.execute("ductadd", &json!({"points": [[0, 0], [2500, 0], [2500, 2500]], "diameter": 200})).unwrap();
+    let ducts: Vec<cadcraft_doc::DuctParams> = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e)).collect();
+    assert_eq!(ducts.len(), 2);
+    assert_eq!(ducts.iter().map(|p| p.sleeve_count()).sum::<usize>(), 1, "one sleeve, in the second run");
+    let used: Vec<f64> = ducts.iter().map(|p| p.piece_used_mm).collect();
+    assert!(used.iter().any(|u| *u > 2000.0) && used.contains(&0.0), "the first run's offcut goes on in the second: {used:?}");
+}
+
+#[test]
 fn a_duct_is_insulated_outside_or_inside_with_a_thickness_at_creation_and_by_edit() {
     let mut s = metric();
     let r =

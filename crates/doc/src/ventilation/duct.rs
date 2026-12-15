@@ -49,7 +49,7 @@ pub const PIECE_RANGE_MM: (f64, f64) = (300.0, 6000.0);
 const FLANGE_MM: (f64, f64) = (40.0, 25.0);
 /// A round duct of one diameter has a sleeve where two lengths meet, every 3 m, mm (length along the run, how far it stays inside each side: the
 /// sleeve is male, slid into the two lengths).
-const SLEEVE_SPACING_MM: f64 = 3000.0;
+pub(super) const SLEEVE_SPACING_MM: f64 = 3000.0;
 const SLEEVE_MM: (f64, f64) = (100.0, 15.0);
 
 /// Most jogs (a rise or a dip round another duct, four 45° elbows each) one duct makes.
@@ -917,6 +917,13 @@ pub struct DuctParams {
     /// The length of a piece of a rectangular run, mm: a flange is drawn where two pieces meet. `None`: 1.5 m.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece_mm: Option<f64>,
+    /// How much of the first length (3 m) of a rigid round run was already used by the run before it, mm: the offcut of the length cut at the
+    /// elbow goes on in this run, so its first sleeve is that much nearer. Written by sizing; 0 where the run starts a new length.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub piece_used_mm: f64,
+    /// The lengths are counted from the far end of the run (the run is entered by its end).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub piece_from_end: bool,
     /// The elbow where the run joins the one before it, drawn by sizing: curved arcs across the run's
     /// width, the two runs being drawn shorter by the length it takes.
     #[serde(default)]
@@ -1093,6 +1100,9 @@ impl DuctParams {
                 .any(|c| 2.0 * (self.plan_width_mm() / 2.0) * c.abs().to_radians().tan() > self.length / self.units.to_units(1.0) / 2.0 && *c != 0.0)
         {
             return Err(invalid(format!("An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.")));
+        }
+        if !(self.piece_used_mm.is_finite() && (0.0..SLEEVE_SPACING_MM).contains(&self.piece_used_mm)) {
+            return Err(invalid("The length already used of a piece of duct is 0 to 3000 mm."));
         }
         if self.piece_mm.is_some_and(|m| !(m >= PIECE_RANGE_MM.0 && m <= PIECE_RANGE_MM.1)) {
             return Err(invalid(format!("A piece of duct is {} to {} mm long.", PIECE_RANGE_MM.0, PIECE_RANGE_MM.1)));
@@ -1370,12 +1380,41 @@ impl DuctParams {
         self.plan_length_m().hypot(self.rise_mm() / 1000.0) + self.extra_m
     }
 
+    /// Where the sleeves of a rigid round run are, drawing units along it: every 3 m from the end it is entered by, the first one nearer by what the
+    /// run before it left of its length (the offcut goes on), and none within two sleeve widths of an end of the straight part.
+    fn sleeve_xs(&self, (x0, x1): (f64, f64), extra: f64) -> Vec<f64> {
+        let u = |mm: f64| self.units.to_units(mm);
+        let (spacing, used, margin) = (u(SLEEVE_SPACING_MM), u(self.piece_used_mm), u(2.0 * SLEEVE_MM.0));
+        (1..=MAX_JOINTS)
+            .map(|k| spacing * k as f64 - used)
+            .take_while(|d| *d <= x1 - x0 + extra - margin)
+            .filter(|d| *d >= margin)
+            .map(|d| if self.piece_from_end { x1 - d } else { x0 + d })
+            .collect()
+    }
+
+    /// Whether this run can go on with the length of duct `up` left (the offcut of a length cut at the joint): both rigid and round, of one diameter.
+    pub fn goes_on_with(&self, up: &DuctParams) -> bool {
+        self.shape == DuctShape::Round
+            && up.shape == DuctShape::Round
+            && !self.flexible
+            && !up.flexible
+            && (self.diameter_mm - up.diameter_mm).abs() < 1.0
+    }
+
     /// The sleeves that join the 3 m lengths of a rigid round run (none for a rectangular or flexible one).
     pub fn sleeve_count(&self) -> usize {
         if self.shape != DuctShape::Round || self.flexible {
             return 0;
         }
-        ((self.length_m() * 1000.0 / SLEEVE_SPACING_MM).ceil() as usize).saturating_sub(1)
+        let extra = self.units.to_units((self.length_m() - self.plan_length_m()) * 1000.0);
+        self.sleeve_xs(self.straight_range(), extra).len()
+    }
+
+    /// What is left of the 3 m length in use where the run's straight part ends (the offcut the next run goes on with), mm.
+    pub fn piece_used_at_exit_mm(&self) -> f64 {
+        let (x0, x1) = self.straight_range();
+        (self.piece_used_mm + (x1 - x0) * self.units.mm_per_unit) % SLEEVE_SPACING_MM
     }
 
     /// A step: two 45° elbows, with the inclined run between them, and the change of altitude and the angle written above it. Each elbow is drawn as the
@@ -1461,13 +1500,14 @@ impl DuctParams {
             }
         }
         // Along the straight run, kept clear of its ends and of the stretches that pass under another duct.
-        let margin = u(2.0 * len);
-        for k in 1..=MAX_JOINTS {
-            let x = u(spacing * k as f64);
-            if x > x1 - margin {
-                break;
-            }
-            if x >= x0 + margin && solid.iter().any(|(s, e)| x >= *s && x <= *e) {
+        let xs: Vec<f64> = if self.shape == DuctShape::Round {
+            self.sleeve_xs((x0, x1), 0.0)
+        } else {
+            let margin = u(2.0 * len);
+            (1..=MAX_JOINTS).map(|k| u(spacing * k as f64)).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).collect()
+        };
+        for x in xs {
+            if solid.iter().any(|(s, e)| x >= *s && x <= *e) {
                 out.push(band(x));
             }
         }

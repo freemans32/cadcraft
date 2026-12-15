@@ -349,6 +349,16 @@ fn air_rank(a: AirDirection) -> usize {
     AirDirection::ALL.iter().position(|x| *x == a).unwrap_or(0)
 }
 
+/// What joins a round run to the one it carries straight on from: a sleeve when they are of one diameter and one is flexible (two rigid ones share
+/// their 3 m lengths: the sleeves are counted along the runs), a male/male reducer when the diameters differ.
+fn join_fitting(fittings: &mut Vec<CountQuantity>, up: &super::DuctParams, p: &super::DuctParams) {
+    if (p.diameter_mm - up.diameter_mm).abs() >= 1.0 {
+        add_count(fittings, "Reducer, male/male", &format!("{} → {}", up.size_label(), p.size_label()), None);
+    } else if !p.goes_on_with(up) {
+        add_count(fittings, "Sleeve", &p.size_label(), None);
+    }
+}
+
 impl crate::Drawing {
     /// The quantities of the HVAC objects in model space, for the level named `level`.
     pub fn takeoff(&self, level: &str) -> Result<Takeoff> {
@@ -380,11 +390,7 @@ impl crate::Drawing {
                     && p.shape == DuctShape::Round
                     && up.shape == DuctShape::Round
                 {
-                    if (p.diameter_mm - up.diameter_mm).abs() < 1.0 {
-                        add_count(&mut t.fittings, "Sleeve", &p.size_label(), None);
-                    } else {
-                        add_count(&mut t.fittings, "Reducer, male/male", &format!("{} → {}", up.size_label(), p.size_label()), None);
-                    }
+                    join_fitting(&mut t.fittings, &up, &p);
                 }
             }
         }

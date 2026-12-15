@@ -127,6 +127,8 @@ fn ducted() -> Drawing {
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
         piece_mm: None,
+        piece_used_mm: 0.0,
+        piece_from_end: false,
         elbow: None,
         trim_start_mm: 0.0,
         trim_end_mm: 0.0,
