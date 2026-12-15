@@ -63,6 +63,7 @@ fn duct(diameter_mm: f64) -> DuctParams {
         subnetwork: String::new(),
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
+        piece_mm: None,
         elbow: None,
         trim_start_mm: 0.0,
         trim_end_mm: 0.0,
@@ -2376,7 +2377,7 @@ fn a_duct_that_ends_on_the_side_of_a_ducted_unit_gives_it_a_connection_and_a_con
 }
 
 #[test]
-fn a_rectangular_duct_has_flanges_every_1200_mm_and_on_its_elbow_and_a_round_one_a_sleeve_every_3_m() {
+fn a_rectangular_duct_has_flanges_every_1500_mm_by_default_and_on_its_elbow_and_a_round_one_a_sleeve_every_3_m() {
     let closed = |p: &DuctParams| -> Vec<f64> {
         let mut xs: Vec<f64> = p
             .generate(false)
@@ -2391,7 +2392,11 @@ fn a_rectangular_duct_has_flanges_every_1200_mm_and_on_its_elbow_and_a_round_one
         xs
     };
     let rect = DuctParams { length: 5000.0, shape: DuctShape::Rectangular, width_mm: 400.0, height_mm: 200.0, ..duct(300.0) };
-    assert_eq!(closed(&rect), [1200.0, 2400.0, 3600.0, 4800.0]);
+    assert_eq!(closed(&rect), [1500.0, 3000.0, 4500.0]);
+    // The length of a piece is the run's own.
+    let short = DuctParams { piece_mm: Some(1000.0), ..rect.clone() };
+    assert_eq!(closed(&short), [1000.0, 2000.0, 3000.0, 4000.0]);
+    assert!(DuctParams { piece_mm: Some(50.0), ..rect.clone() }.validate().is_err());
     // At the joint of an elbow too.
     let bent = DuctParams { elbow: Some(DuctElbow { angle_deg: 90.0, radius_mm: 400.0, at_end: false }), trim_start_mm: 400.0, ..rect.clone() };
     assert!(closed(&bent).iter().any(|x| (x - 400.0).abs() < 1e-6), "{:?}", closed(&bent));

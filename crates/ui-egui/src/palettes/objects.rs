@@ -2751,6 +2751,20 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], len: &dyn 
             }
         });
     }
+    // The length of a piece of a rectangular run, mm: empty is the usual 1500.
+    if ds.iter().any(|p| p.shape == cadcraft_doc::DuctShape::Rectangular) {
+        let piece = shared(&ds.iter().map(|p| format!("{}", p.piece_mm.unwrap_or(cadcraft_doc::FLANGE_SPACING_MM))).collect::<Vec<_>>())
+            .unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Piece length (mm)", |ui| {
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("duct_piece", &ids)), piece).filter(|t| t != VARIES) {
+                if t.trim().is_empty() {
+                    action = edit("pieceLength", Value::Null);
+                } else if let Some(mm) = number(Some(t), bad) {
+                    action = edit("pieceLength", json!(mm));
+                }
+            }
+        });
+    }
     // The ends cut on the slant (whistles), degrees: 0 or empty is square.
     for (label, key, id, at_end) in
         [("Start cut (degrees)", "cutStart", "duct_cut_start", false), ("End cut (degrees)", "cutEnd", "duct_cut_end", true)]

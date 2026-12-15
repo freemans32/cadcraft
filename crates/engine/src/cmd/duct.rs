@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(DuctAddM::new(s)))),
         CommandSpec::new("ductedit", "Edit Duct", run_ductedit)
-            .params("{handle | handles, diameter? (mm, or auto: sizing chooses the size) | width? and/or height? (mm; a rectangular section: a side alone changes that side), kind?, air?, flexible? (true or false), shape? (round or rectangular: each duct keeps its size and takes the other shape), insulation? (outside, inside or none), insulationThickness? (mm, default 30), coneAuto? (true: a reducer's cone goes back to the symmetric 15 degree one, after its corners were set by hand), cutStart? / cutEnd? (degrees, -75 to 75, or 0 or null: the end of the run cut on the slant, a whistle; not drawn at an end with an elbow or a cone), flow? (m³/h: sizing keeps it and sizes the run for it; auto gives it back), altitude? (m: the underside, or null), endAltitude? (m, or null for a level run: the altitude of the underside at the far end, so that the run slopes from its altitude to this one; its true length, longer than its length in plan, is the one that loses pressure and is counted), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the ducts given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every duct of the sub-network, or null)} → {changed}"),
+            .params("{handle | handles, diameter? (mm, or auto: sizing chooses the size) | width? and/or height? (mm; a rectangular section: a side alone changes that side), kind?, air?, flexible? (true or false), shape? (round or rectangular: each duct keeps its size and takes the other shape), insulation? (outside, inside or none), insulationThickness? (mm, default 30), coneAuto? (true: a reducer's cone goes back to the symmetric 15 degree one, after its corners were set by hand), pieceLength? (mm, 300 to 6000, or null for 1500: the length of a piece of a rectangular run, a flange is drawn between two pieces), cutStart? / cutEnd? (degrees, -75 to 75, or 0 or null: the end of the run cut on the slant, a whistle; not drawn at an end with an elbow or a cone), flow? (m³/h: sizing keeps it and sizes the run for it; auto gives it back), altitude? (m: the underside, or null), endAltitude? (m, or null for a level run: the altitude of the underside at the far end, so that the run slopes from its altitude to this one; its true length, longer than its length in plan, is the one that loses pressure and is counted), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the ducts given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every duct of the sub-network, or null)} → {changed}"),
         CommandSpec::new("ductconnect", "Connect Terminals", run_ductconnect).menu(&["Draw", "HVAC", "Connect Terminals"]).params(
             "{terminals? (handles; default every terminal no duct reaches), maxDistance? (mm, default 3000)} → {created (flexible ducts), skipped}",
         ),
@@ -687,6 +687,7 @@ fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctPa
         subnetwork: String::new(),
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
+        piece_mm: None,
         elbow: None,
         trim_start_mm: 0.0,
         trim_end_mm: 0.0,
@@ -1096,6 +1097,11 @@ pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     let (cut_start, cut_end) = (cut("cutStart")?, cut("cutEnd")?);
+    let piece = match p.get("pieceLength") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => Some(Some(v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(CMD, "`pieceLength` must be a number of millimetres or null"))?)),
+    };
     let cone_auto = bool_param(CMD, p, "coneAuto")? == Some(true);
     let d = s.doc()?;
     let mut next = Vec::with_capacity(hs.len());
@@ -1139,6 +1145,9 @@ pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
             Some(Some(f)) => (dp.flow_m3h, dp.flow_set) = (Some(f), true),
             Some(None) => dp.flow_set = false,
             None => {}
+        }
+        if let Some(m) = piece {
+            dp.piece_mm = m;
         }
         dp.cut_deg = [cut_start.unwrap_or(dp.cut_deg[0]), cut_end.unwrap_or(dp.cut_deg[1])];
         if cone_auto {
@@ -1301,6 +1310,7 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
             subnetwork: String::new(),
             subnetwork_colour: None,
             cut_deg: [0.0, 0.0],
+            piece_mm: None,
             elbow: None,
             trim_start_mm: 0.0,
             trim_end_mm: 0.0,

@@ -41,9 +41,11 @@ const MAX_JOINTS: usize = 400;
 const STEP_RINGS_DEG: [f64; 3] = [11.25, 33.75, 45.0];
 /// The folds drawn across each elbow of a step on a rectangular duct (degrees): the joint, the middle and the end of the elbow.
 const STEP_FOLDS_DEG: [f64; 3] = [0.0, 22.5, 45.0];
-/// A rectangular duct has a flange where two pieces are joined: on an elbow's ends and every 1.2 m of straight run, mm (length along the run, how far it
-/// goes beyond each side).
-const FLANGE_SPACING_MM: f64 = 1200.0;
+/// A rectangular duct has a flange where two pieces are joined: on an elbow's ends and at every length of straight run (1.5 m unless the run says
+/// otherwise), mm (length along the run, how far it goes beyond each side).
+pub const FLANGE_SPACING_MM: f64 = 1500.0;
+/// The shortest and the longest length of a piece of rectangular duct a run may be given, mm.
+pub const PIECE_RANGE_MM: (f64, f64) = (300.0, 6000.0);
 const FLANGE_MM: (f64, f64) = (40.0, 25.0);
 /// A round duct of one diameter has a sleeve where two lengths meet, every 3 m, mm (length along the run, how far it stays inside each side: the
 /// sleeve is male, slid into the two lengths).
@@ -912,6 +914,9 @@ pub struct DuctParams {
     /// The end cut on the slant (a whistle), degrees, at the start and at the far end: 0 is square. Drawn only at an end with no elbow or cone.
     #[serde(default, skip_serializing_if = "is_square")]
     pub cut_deg: [f64; 2],
+    /// The length of a piece of a rectangular run, mm: a flange is drawn where two pieces meet. `None`: 1.5 m.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub piece_mm: Option<f64>,
     /// The elbow where the run joins the one before it, drawn by sizing: curved arcs across the run's
     /// width, the two runs being drawn shorter by the length it takes.
     #[serde(default)]
@@ -1088,6 +1093,9 @@ impl DuctParams {
                 .any(|c| 2.0 * (self.plan_width_mm() / 2.0) * c.abs().to_radians().tan() > self.length / self.units.to_units(1.0) / 2.0 && *c != 0.0)
         {
             return Err(invalid(format!("An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.")));
+        }
+        if self.piece_mm.is_some_and(|m| !(m >= PIECE_RANGE_MM.0 && m <= PIECE_RANGE_MM.1)) {
+            return Err(invalid(format!("A piece of duct is {} to {} mm long.", PIECE_RANGE_MM.0, PIECE_RANGE_MM.1)));
         }
         if let Some(e) = self.elbow
             && !(e.angle_deg.is_finite() && e.angle_deg.abs() > 0.0 && e.angle_deg.abs() < 180.0 && e.radius_mm.is_finite() && e.radius_mm > 0.0)
@@ -1423,7 +1431,7 @@ impl DuctParams {
         let u = |mm: f64| self.units.to_units(mm);
         let ((len, over), spacing) = match self.shape {
             _ if self.flexible => return Vec::new(),
-            DuctShape::Rectangular => (FLANGE_MM, FLANGE_SPACING_MM),
+            DuctShape::Rectangular => (FLANGE_MM, self.piece_mm.unwrap_or(FLANGE_SPACING_MM)),
             DuctShape::Round => (SLEEVE_MM, SLEEVE_SPACING_MM),
         };
         let half = match self.shape {

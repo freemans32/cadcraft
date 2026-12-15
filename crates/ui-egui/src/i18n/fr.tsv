@@ -4822,3 +4822,4 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Justify Text	Justifier le texte
 	Scale Text	Mettre le texte à l'échelle
 	Select an object on the layer to be made current	Sélectionnez un objet sur le calque à rendre courant
+	Piece length (mm)	Longueur d'un tronçon (mm)
