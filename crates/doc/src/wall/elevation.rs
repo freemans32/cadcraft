@@ -6,10 +6,11 @@
 //! follow later changes to the plan. What stands against the face seen (equipment, air terminals, units, devices, furniture, within a metre of it) is drawn too, at its place and height.
 
 use cadcraft_geom::{PolyVertex, Vec2};
+use serde::{Deserialize, Serialize};
 
 use super::{WallParams, joint, wall_of};
-use crate::ventilation::{HvacPiece, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of};
-use crate::{Common, DocError, Drawing, EntityKind, HAlign, Handle, Line, LwPolyline, OpeningKind, Result, Space, Text, VAlign, opening_of};
+use crate::ventilation::{HvacPiece, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, xdata};
+use crate::{Common, DocError, Drawing, EntityKind, HAlign, Handle, Line, LwPolyline, OpeningKind, RawTag, Result, Space, Text, VAlign, opening_of};
 
 /// The layers of an elevation.
 pub const ELEVATION_LAYER: &str = "A-ELEV";
@@ -44,6 +45,28 @@ pub enum ElevationSide {
     Right,
     /// Seen from the left of the path: drawn the other way round, the start on the right.
     Left,
+}
+
+/// What an elevation keeps of where it was made from: the wall and the side seen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct ElevationLink {
+    wall: String,
+    left: bool,
+}
+
+const ELEVATION_APP: &str = "CADCRAFT_ELEVATION";
+const ELEVATION_FORMAT: &str = "ELEVATION1";
+
+impl ElevationLink {
+    fn to_xdata(&self) -> Result<Vec<RawTag>> {
+        xdata::to_xdata(ELEVATION_APP, ELEVATION_FORMAT, self)
+    }
+}
+
+/// The wall and the side an elevation was made from, when `e` is one that keeps them.
+fn elevation_of(e: &crate::Entity) -> Option<(Handle, ElevationSide)> {
+    let link: ElevationLink = xdata::from_xdata(ELEVATION_APP, ELEVATION_FORMAT, &e.common.xdata)?;
+    Some((Handle::parse_hex(&link.wall)?, if link.left { ElevationSide::Left } else { ElevationSide::Right }))
 }
 
 impl ElevationSide {
@@ -272,6 +295,37 @@ impl Drawing {
         out
     }
 
+    /// Whether a wall, an opening or something that stands against a wall (equipment, a terminal, a unit, a device, furniture) was added, changed or
+    /// removed since `before`, and the drawing has elevations to redraw.
+    pub fn elevations_touched_since(&self, before: &Drawing, space: &Space) -> bool {
+        let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
+        if !now.iter().any(|e| elevation_of(e).is_some()) {
+            return false;
+        }
+        let relevant = |e: &std::sync::Arc<crate::Entity>| {
+            matches!(e.kind, EntityKind::Insert(_))
+                && (wall_of(e).is_some()
+                    || opening_of(e).is_some()
+                    || ahu_of(e).is_some()
+                    || air_terminal_of(e).is_some()
+                    || device_of(e).is_some()
+                    || equipment_of(e).is_some()
+                    || furniture_of(e).is_some())
+        };
+        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
+            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+    }
+
+    /// Redraws every elevation of model space from its wall as it is now. An elevation whose wall is gone is left as it is.
+    pub fn refresh_wall_elevations(&mut self) {
+        let list: Vec<(Handle, Handle, ElevationSide)> = self.model.iter().filter_map(|e| elevation_of(e).map(|(w, s)| (e.handle, w, s))).collect();
+        for (h, wall, side) in list {
+            let Ok((_, pieces)) = self.wall_elevation_pieces(&Space::Model, wall, side) else { continue };
+            let Some(old) = self.entity(h).map(|e| e.common.xdata.clone()) else { continue };
+            let _ = self.regenerate_hvac(h, pieces, old);
+        }
+    }
+
     /// Draws the elevation of wall `wall` with its lower left corner at `at` (drawing coordinates),
     /// as one block reference; returns it with the width of the picture. Refuses what is not a wall.
     pub fn add_wall_elevation(&mut self, space: &Space, mut common: Common, wall: Handle, at: Vec2, side: ElevationSide) -> Result<(Handle, f64)> {
@@ -283,6 +337,8 @@ impl Drawing {
             self.ensure_layer(layer);
         }
         common.layer = ELEVATION_LAYER.into();
+        // The wall and the side it is seen from are kept, so the elevation follows the plan ([`Drawing::refresh_wall_elevations`]).
+        common.xdata = ElevationLink { wall: wall.hex(), left: side == ElevationSide::Left }.to_xdata()?;
         let block = self.hvac_block(pieces, &common.layer);
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         let h = self.add(space, common, EntityKind::Insert(insert))?;

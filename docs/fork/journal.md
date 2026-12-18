@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **L'élévation d'un mur suit le plan** : elle garde son mur et son côté (données `CADCRAFT_ELEVATION`) et se redessine seule quand un mur, une ouverture ou un objet contre le mur (équipement, bouche, centrale, appareil, meuble) est ajouté, modifié ou supprimé. Une élévation dont le mur a disparu reste telle quelle ; une élévation faite avant ne suit pas (la refaire).
 - **Métré des appareils sanitaires ; sens des portes lu sur le bloc** : les appareils sanitaires (WC, lavabos, douches…) sont comptés au métré avec les équipements, par type et par taille. La conversion des blocs de porte en ouvertures (`OPENINGCONVERT`) lit le côté où la porte s'ouvre et l'extrémité de sa charnière sur l'arc de battement du bloc (`flipSide`, `flipHand` dans la liste et dans l'ouverture créée).
 - **Références des normes** : `docs/fork/references-normes.md` liste les normes et textes cités par le code, par domaine (thermique, ventilation, frigorifique, électricité, dessin), avec ce qui reste à confirmer.
 - **Un dessin avec des gaines n'est plus « modifié » dès l'ouverture** : la passe de réparation qui suit chaque commande (coudes, murs…) comparait le dessin ouvert à celui d'avant l'ouverture et le croyait changé ; elle ne s'applique plus quand la commande a changé de document. Plus de question « enregistrer ? » à la fermeture sans rien avoir touché.

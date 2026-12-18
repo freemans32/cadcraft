@@ -119,6 +119,10 @@ pub(crate) fn after_command(s: &mut Session, before: Option<&std::sync::Arc<Draw
         // The hoods covering the end of a duct follow its size and its air.
         let _ = std::sync::Arc::make_mut(&mut st.doc).refresh_hoods();
     }
+    // The elevations of walls follow the walls, openings and furniture they were made from.
+    if st.doc.elevations_touched_since(b, &space) {
+        std::sync::Arc::make_mut(&mut st.doc).refresh_wall_elevations();
+    }
     // The same for the pipes: elbows where two pipes of one service turn, cones where their sizes differ.
     if st.doc.pipes_touched_since(b, &space) {
         let _ = std::sync::Arc::make_mut(&mut st.doc).draw_pipe_elbows(&space);

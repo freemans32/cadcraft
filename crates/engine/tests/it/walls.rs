@@ -830,6 +830,22 @@ fn wallelevation_draws_the_face_of_a_wall_with_its_openings_beside_the_plan() {
 }
 
 #[test]
+fn a_wall_elevation_follows_the_plan_when_an_opening_is_added_to_its_wall() {
+    let mut s = metric();
+    let w = h(&s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": BRICK})).unwrap());
+    let r = s.execute("wallelevation", &json!({"handle": w.hex(), "at": [0, -9000]})).unwrap();
+    let e = h(&json!({"handle": r["created"][0]}));
+    let parts = |s: &Session| {
+        let d = s.doc().unwrap();
+        let EntityKind::Insert(i) = &d.entity(e).unwrap().kind else { panic!("the elevation is a block reference") };
+        d.block(&i.block).map_or(0, |b| b.entities.len())
+    };
+    let before = parts(&s);
+    s.execute("openingadd", &json!({"wall": w.hex(), "distance": 800, "from": "start", "type": "door"})).unwrap();
+    assert!(parts(&s) > before, "the door is in the elevation without drawing it again: {before} -> {}", parts(&s));
+}
+
+#[test]
 fn wallelevation_at_the_command_line_takes_the_selected_wall_and_a_point() {
     let mut s = metric();
     let a = h(&s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]], "style": BRICK})).unwrap());
