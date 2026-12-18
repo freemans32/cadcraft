@@ -95,11 +95,11 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 **Contrôle du code, 14 novembre (demandé par Guillaume).** Déjà fait, à ne plus compter : gaines rectangulaires, CTA verticale (`StackedDoubleFlow`), colonne comme origine du réseau d'un étage (débit de l'étage plus débit des autres étages **saisi à la main**), section de colonne choisie pour tenir dans la trémie, CTA avec hauteur / modèle / poids, marche au milieu d'un tronçon (`DuctStep`), métré par niveau (un dessin par niveau), retours de menuiserie (`returning`).
 **Décidé : on ne fera pas** les groupes d'eau glacée au-delà de 570 kW ni les VRV au-dessus de 20 CV.
-**Ordre décidé par Guillaume :**
-1. Murs : recalcul automatique après déplacement, murs en arc, désactiver le raccord d'une extrémité.
-2. Ouvertures : cote depuis la face du mur, cotes provisoires, reconnaissance des blocs d'un plan existant, élévations.
-3. Autres réseaux (frigorifique, condensats, eau glacée) : tracé des tuyauteries et liaisons entre unités et groupes. Un seul chantier : les équipements en sont les extrémités.
-Reste aussi, sans ordre : une seule cote imposée avec l'autre calculée ; croisement avec une gaine souple ; métré (poids, isolant, prix, cumul de niveaux) ; altitude d'un raccord de CTA ou d'une bouche ; perte de charge d'une gaine inclinée ; modèle d'équipement propre au dessin ; vue de face ; export IFC ; conversion d'un dessin existant en objets.
+**Ordre décidé par Guillaume (vérifié le 18 décembre : fait pour l'essentiel) :**
+1. Murs : recalcul automatique après déplacement (passe après chaque commande), murs en arc (`bulges`), extrémité libre (`startFree` / `endFree`) : **fait**.
+2. Ouvertures : cote depuis la face du mur, cotes provisoires à la pose, élévations (`WALLELEVATION`), reconnaissance des blocs (`OPENINGCONVERT`) : **fait**. Reste : cotes provisoires d'une ouverture déjà posée, sens d'ouverture lu depuis le bloc, élévation qui suit le plan, reconnaissance dans les présentations et les xrefs.
+3. Autres réseaux : tuyauteries et liaisons frigorifiques (`PIPEADD`, `PIPENETWORK`, `PIPESIZE`, `REFRIGERANTCHARGE`) : **fait** ; reste le dimensionnement de la plomberie (collecteurs, chutes, simultanéité EF / ECS) et son métré.
+Reste aussi, sans ordre : une seule cote imposée avec l'autre calculée ; croisement avec une gaine souple ; métré (prix, cumul de niveaux) ; altitude d'un raccord de CTA ou d'une bouche ; perte de charge d'une gaine inclinée ; modèle d'équipement propre au dessin.
 
 Plans détaillés, par projet :
 
