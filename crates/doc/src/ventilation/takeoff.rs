@@ -10,7 +10,7 @@ use cadcraft_hvac::Fitting;
 use serde::{Deserialize, Serialize};
 
 use super::xlsx::{SheetCell, Workbook};
-use super::{AirDirection, DuctShape, InsulationSide, accessory_of, ahu_of, air_terminal_of, equipment_of, part_of, riser_of};
+use super::{AirDirection, DuctShape, InsulationSide, accessory_of, ahu_of, air_terminal_of, equipment_of, part_of, riser_of, sanitary_of};
 use crate::{EntityKind, Result};
 
 /// Weight of one square metre of steel sheet per millimetre of thickness, kg (7.85 kg/dm³).
@@ -456,6 +456,9 @@ impl crate::Drawing {
                 });
             } else if let Some(pt) = part_of(e) {
                 add_part(&mut t.parts, &pt);
+            } else if let Some(f) = sanitary_of(e) {
+                // The sanitary fixtures are counted with the equipment, by kind and size.
+                add_count(&mut t.equipment, f.kind.label(), &format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), None);
             } else if let Some(q) = equipment_of(e) {
                 let name = if q.model.is_empty() { q.name.clone() } else { q.model.clone() };
                 let size = format!("{:.0}x{:.0}x{:.0}", q.length_mm, q.width_mm, q.height_mm);
@@ -769,6 +772,24 @@ fn tr(lang: &str, key: &str) -> String {
         "Warnings" => "Avertissements",
         "Elbow 90°" => "Coude 90°",
         "Elbow 45°" => "Coude 45°",
+        "WC, wall-hung" => "WC suspendu",
+        "WC, floor-standing" => "WC au sol",
+        "WC, accessible" => "WC PMR",
+        "Urinal" => "Urinoir",
+        "Washbasin" => "Lavabo",
+        "Hand basin" => "Lave-mains",
+        "Double basin" => "Double vasque",
+        "Sink, one bowl" => "Évier 1 bac",
+        "Sink, two bowls" => "Évier 2 bacs",
+        "Shower tray" => "Receveur de douche",
+        "Bath" => "Baignoire",
+        "Bidet" => "Bidet",
+        "Slop sink" => "Vidoir",
+        "Floor drain" => "Siphon de sol",
+        "Washing machine" => "Lave-linge",
+        "Dishwasher" => "Lave-vaisselle",
+        "Water heater" => "Chauffe-eau",
+        "Draw-off tap" => "Robinet de puisage",
         "Tee" => "Té",
         "Branch take-off" => "Piquage",
         "Reducer" => "Réducteur",
@@ -991,7 +1012,7 @@ impl Takeoff {
         rows.push(vec![C::head(t("Equipment"))]);
         rows.push(head(&["Name", "Size", "Count", "Power", "Weight (kg)"]));
         for c in &self.equipment {
-            rows.push(vec![C::text(c.name.clone()), C::text(c.size.clone()), C::Num(c.count as f64), C::opt(c.power), C::opt(c.weight_kg)]);
+            rows.push(vec![C::text(t(&c.name)), C::text(c.size.clone()), C::Num(c.count as f64), C::opt(c.power), C::opt(c.weight_kg)]);
         }
         wb.sheet(&t("Units and equipment"), rows)?;
         // Spaces: the summary, then the detail of what each holds.

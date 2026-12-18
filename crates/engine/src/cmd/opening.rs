@@ -220,6 +220,8 @@ fn candidate_value(c: &cadcraft_doc::OpeningCandidate) -> Value {
         "width": c.width_mm,
         "at": [c.centre.x, c.centre.y],
         "wall": c.wall.hex(),
+        "flipSide": c.flip_side,
+        "flipHand": c.flip_hand,
     })
 }
 
@@ -241,6 +243,7 @@ fn run_convert(s: &mut Session, p: &Value) -> Result<Value> {
     for c in found.iter().take(MAX_CONVERTED) {
         let mut params = OpeningParams::new(c.kind, units);
         params.width_mm = c.width_mm;
+        (params.flip_side, params.flip_hand) = (c.flip_side, c.flip_hand);
         let Some(hit) = s.doc()?.wall_segment(c.wall, c.segment) else {
             skipped.push(c.block_ref.hex());
             continue;

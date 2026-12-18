@@ -106,6 +106,30 @@ impl SanitaryKind {
         }
     }
 
+    /// The English name of the fixture in a quantity list.
+    pub fn label(self) -> &'static str {
+        match self {
+            SanitaryKind::WcWallHung => "WC, wall-hung",
+            SanitaryKind::WcFloor => "WC, floor-standing",
+            SanitaryKind::WcAccessible => "WC, accessible",
+            SanitaryKind::Urinal => "Urinal",
+            SanitaryKind::Washbasin => "Washbasin",
+            SanitaryKind::HandBasin => "Hand basin",
+            SanitaryKind::DoubleBasin => "Double basin",
+            SanitaryKind::SinkSingle => "Sink, one bowl",
+            SanitaryKind::SinkDouble => "Sink, two bowls",
+            SanitaryKind::Shower => "Shower tray",
+            SanitaryKind::Bath => "Bath",
+            SanitaryKind::Bidet => "Bidet",
+            SanitaryKind::SlopSink => "Slop sink",
+            SanitaryKind::FloorDrain => "Floor drain",
+            SanitaryKind::WashingMachine => "Washing machine",
+            SanitaryKind::Dishwasher => "Dishwasher",
+            SanitaryKind::WaterHeater => "Water heater",
+            SanitaryKind::Tap => "Draw-off tap",
+        }
+    }
+
     /// The kind `text` names: its command name, or a common French or English word for it.
     pub fn parse(text: &str) -> Option<SanitaryKind> {
         let t: String = text.trim().to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();

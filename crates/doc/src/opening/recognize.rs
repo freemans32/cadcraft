@@ -36,6 +36,10 @@ pub struct OpeningCandidate {
     pub wall: Handle,
     pub segment: usize,
     pub along: f64,
+    /// The side the leaf swings to, read from the block's swing arc: true when it is on the right of the wall's direction (the default is the left).
+    pub flip_side: bool,
+    /// The end the door is hinged at: true when it is the end of the wall segment (the default is the start).
+    pub flip_hand: bool,
 }
 
 /// `text` in lower case with the French accents taken off, to compare names.
@@ -116,11 +120,32 @@ impl Drawing {
             if !(WIDTH_RANGE_MM.0..=WIDTH_RANGE_MM.1).contains(&width_mm) {
                 continue;
             }
-            out.push(OpeningCandidate { block_ref: e.handle, kind, width_mm, centre, wall: hit.wall, segment: hit.segment, along: hit.along });
+            let (flip_side, flip_hand) = if kind == OpeningKind::Door { swing_of(i, block, &hit) } else { (false, false) };
+            out.push(OpeningCandidate { block_ref: e.handle, kind, width_mm, centre, wall: hit.wall, segment: hit.segment, along: hit.along, flip_side, flip_hand });
             if out.len() >= MAX_CANDIDATES {
                 break;
             }
         }
         out
     }
+}
+
+/// Where a door block's leaf swings, read from the arc of its swing (a quarter of a circle about the hinge, in the block): the side of the wall it
+/// swings to and the end it is hinged at, as `(flip_side, flip_hand)`. A block with no such arc is left as the default.
+fn swing_of(i: &crate::Insert, block: &crate::Block, hit: &crate::WallHit) -> (bool, bool) {
+    for e in block.entities.iter() {
+        let EntityKind::Arc(a) = &e.kind else { continue };
+        let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU).to_degrees();
+        if !(60.0..=120.0).contains(&sweep) {
+            continue;
+        }
+        let world = |p: Vec2| Vec2::new(i.insert.x, i.insert.y) + Vec2::new(p.x * i.scale.x, p.y * i.scale.y).rotate(i.rotation);
+        let hinge = world(Vec2::new(a.center.x, a.center.y));
+        let mid = (a.start + (a.end - a.start).rem_euclid(std::f64::consts::TAU) / 2.0).rem_euclid(std::f64::consts::TAU);
+        let tip = world(Vec2::new(a.center.x + a.radius * mid.cos(), a.center.y + a.radius * mid.sin()));
+        let dir = Vec2::from_angle(hit.angle);
+        let left = Vec2::new(-dir.y, dir.x);
+        return ((tip - hinge).dot(left) < 0.0, (hinge - hit.foot).dot(dir) > 0.0);
+    }
+    (false, false)
 }

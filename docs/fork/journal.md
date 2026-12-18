@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Métré des appareils sanitaires ; sens des portes lu sur le bloc** : les appareils sanitaires (WC, lavabos, douches…) sont comptés au métré avec les équipements, par type et par taille. La conversion des blocs de porte en ouvertures (`OPENINGCONVERT`) lit le côté où la porte s'ouvre et l'extrémité de sa charnière sur l'arc de battement du bloc (`flipSide`, `flipHand` dans la liste et dans l'ouverture créée).
 - **Références des normes** : `docs/fork/references-normes.md` liste les normes et textes cités par le code, par domaine (thermique, ventilation, frigorifique, électricité, dessin), avec ce qui reste à confirmer.
 - **Un dessin avec des gaines n'est plus « modifié » dès l'ouverture** : la passe de réparation qui suit chaque commande (coudes, murs…) comparait le dessin ouvert à celui d'avant l'ouverture et le croyait changé ; elle ne s'applique plus quand la commande a changé de document. Plus de question « enregistrer ? » à la fermeture sans rien avoir touché.
 - **Gaines rectangulaires : pas de reprise de chute, brides hors métré** : chaque gaine rectangulaire compte ses tronçons depuis son début (voulu par Guillaume), et les brides ne sont pas comptées (les fournisseurs livrent les gaines avec brides serties).

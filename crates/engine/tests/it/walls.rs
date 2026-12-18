@@ -855,6 +855,29 @@ fn door_block(name: &str, width: f64) -> cadcraft_doc::Block {
 }
 
 #[test]
+fn openingconvert_reads_the_side_and_the_hinge_of_a_door_from_the_arc_of_its_block() {
+    let mut s = metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [8000, 0]], "style": BRICK})).unwrap();
+    s.doc_mut().unwrap().blocks.insert("PORTE_90".into(), Arc::new(door_block("PORTE_90", 900.0)));
+    // The block swings to the left of x with its hinge at the left end; turned half a turn it swings to the right with its hinge at the right.
+    s.execute("insert", &json!({"name": "PORTE_90", "at": [1000, 0]})).unwrap();
+    s.execute("insert", &json!({"name": "PORTE_90", "at": [5000, 0], "rotation": 180})).unwrap();
+    let r = s.execute("openingconvert", &json!({})).unwrap();
+    let found = r["found"].as_array().unwrap();
+    assert_eq!(found.len(), 2, "{found:?}");
+    let flips = |x: f64| {
+        let c = found.iter().find(|c| (c["at"][0].as_f64().unwrap() - x).abs() < 1000.0).unwrap();
+        (c["flipSide"].as_bool().unwrap(), c["flipHand"].as_bool().unwrap())
+    };
+    assert_eq!(flips(1450.0), (false, false), "{found:?}");
+    assert_eq!(flips(4550.0), (true, true), "{found:?}");
+    // The openings made have them.
+    s.execute("openingconvert", &json!({"apply": true})).unwrap();
+    let o = openings(&s);
+    assert!(o.iter().any(|x| x.1.flip_side && x.1.flip_hand) && o.iter().any(|x| !x.1.flip_side && !x.1.flip_hand));
+}
+
+#[test]
 fn openingconvert_makes_openings_of_the_door_and_window_blocks_on_walls_and_keeps_the_old_blocks() {
     let mut s = metric();
     let a = h(&s.execute("walladd", &json!({"points": [[0, 0], [8000, 0]], "style": BRICK})).unwrap());

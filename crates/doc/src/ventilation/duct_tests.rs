@@ -1601,6 +1601,18 @@ fn a_rigid_run_carried_on_straight_by_another_takes_a_sleeve_or_a_male_male_redu
 }
 
 #[test]
+fn the_takeoff_counts_the_sanitary_fixtures_by_kind() {
+    let mut d = Drawing::new_metric();
+    for (kind, at) in [(SanitaryKind::Washbasin, 0.0), (SanitaryKind::Washbasin, 1500.0), (SanitaryKind::WcFloor, 3000.0)] {
+        let p = SanitaryParams::new(kind, HvacUnits::default());
+        d.add_sanitary(&Space::Model, Common::default(), &p, Vec2::new(at, 0.0), 0.0).unwrap();
+    }
+    let q = d.takeoff("RDC").unwrap();
+    let count = |n: &str| q.equipment.iter().filter(|c| c.name == n).map(|c| c.count).sum::<usize>();
+    assert_eq!((count("Washbasin"), count("WC, floor-standing")), (2, 1), "{:?}", q.equipment);
+}
+
+#[test]
 fn a_smaller_branch_is_counted_as_a_take_off_and_an_equal_one_as_a_tee() {
     let junction = |branch: f64| {
         let mut d = Drawing::new_metric();
