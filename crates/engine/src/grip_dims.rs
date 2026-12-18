@@ -187,13 +187,32 @@ pub fn grip_dims(s: &Session) -> Vec<GripDim> {
     let Some((h, i)) = s.current_prompt().and_then(|p| p.grip) else { return Vec::new() };
     let Ok(d) = s.doc() else { return Vec::new() };
     let Some(e) = d.entity(h) else { return Vec::new() };
-    let all = dims_of(&d.anno_shown_in(e, s.anno_view()), i);
+    let all = if i == 0 && cadcraft_doc::opening_of(e).is_some() {
+        opening_dims(d, h)
+    } else {
+        dims_of(&d.anno_shown_in(e, s.anno_view()), i)
+    };
     let st = &s.settings;
     match st.dyndivis {
         0 => all.into_iter().take(1).collect(),
         1 => all.into_iter().take(2).collect(),
         _ => all.into_iter().filter(|d| st.dyndigrip & d.kind.bit() != 0).collect(),
     }
+}
+
+/// The distances of a door or a window being slid, from each face of the wall at the ends of its segment to the nearer edge of the opening
+/// (the anchors lie half the width in from the faces, so the length from an anchor to the grip is the distance to the edge).
+fn opening_dims(d: &cadcraft_doc::Drawing, h: cadcraft_doc::Handle) -> Vec<GripDim> {
+    use GripDimKind::*;
+    let Some((p, hit)) = d.opening_host(h) else { return Vec::new() };
+    let half = p.width() / 2.0;
+    let dir = Vec2::from_angle(hit.angle);
+    let grip = hit.foot;
+    let (a, b) = (grip - dir * (hit.along - hit.start_face - half), grip + dir * (hit.end_face - hit.along - half));
+    let anchors: Vec<Vec2> = [a, b].into_iter().filter(|x| x.is_finite() && x.dist(grip) > 1e-12).collect();
+    let mut out: Vec<GripDim> = anchors.iter().map(|x| GripDim::length(Length, *x, grip)).collect();
+    out.extend(anchors.iter().map(|x| GripDim::length(LengthChange, *x, grip)));
+    out
 }
 
 /// Every dimension a grip's stretch changes, in cycle order.

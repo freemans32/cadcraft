@@ -128,3 +128,19 @@ fn dyndigrip_and_dyndivis_are_checked_settings() {
     s.execute("setvar", &json!({"name": "DYNDIVIS", "value": 0})).unwrap();
     assert_eq!(s.settings.dyndivis, 0);
 }
+
+#[test]
+fn sliding_a_door_shows_its_distances_to_the_faces_at_the_ends_of_its_wall() {
+    let mut s = Session::new();
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]]})).unwrap();
+    let wall = s.doc().unwrap().model.iter().find(|e| cadcraft_engine::doc::wall_of(e).is_some()).map(|e| e.handle).expect("the wall is drawn");
+    let door = handle(s.execute("openingadd", &json!({"wall": wall.hex(), "distance": 800, "from": "start", "type": "door"})).unwrap());
+    s.start_grip_edit(&[(door, 0)]).unwrap();
+    let dims = grip_dims(&s);
+    // The length from each face to the opening's edge, in drawing units (inches here): 800 mm from the start, the rest of the wall to the end.
+    assert_eq!(dims.len(), 2, "{dims:?}");
+    let door_at = dims[0].anchor.dist(dims[1].anchor);
+    assert!(door_at > 0.0);
+    let near = dims.iter().map(|d| d.original).fold(f64::INFINITY, f64::min);
+    assert!((near - 800.0 / 25.4).abs() < 0.01, "{near}");
+}

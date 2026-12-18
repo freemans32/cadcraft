@@ -97,7 +97,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 **Décidé : on ne fera pas** les groupes d'eau glacée au-delà de 570 kW ni les VRV au-dessus de 20 CV.
 **Ordre décidé par Guillaume (vérifié le 18 décembre : fait pour l'essentiel) :**
 1. Murs : recalcul automatique après déplacement (passe après chaque commande), murs en arc (`bulges`), extrémité libre (`startFree` / `endFree`) : **fait**.
-2. Ouvertures : cote depuis la face du mur, cotes provisoires à la pose, élévations (`WALLELEVATION`), reconnaissance des blocs (`OPENINGCONVERT`) : **fait**. Sens d'ouverture lu sur le bloc et élévation qui suit le plan : **fait**. Reste : cotes provisoires d'une ouverture déjà posée, reconnaissance dans les présentations et les xrefs.
+2. Ouvertures : cote depuis la face du mur, cotes provisoires à la pose, élévations (`WALLELEVATION`), reconnaissance des blocs (`OPENINGCONVERT`) : **fait**. Sens d'ouverture lu sur le bloc et élévation qui suit le plan : **fait**. Cotes provisoires d'une ouverture déjà posée : **fait** (saisie dynamique à la poignée). Reste : reconnaissance dans les présentations et les xrefs.
 3. Autres réseaux : tuyauteries et liaisons frigorifiques (`PIPEADD`, `PIPENETWORK`, `PIPESIZE`, `REFRIGERANTCHARGE`) : **fait** ; reste le dimensionnement de la plomberie (collecteurs, chutes, simultanéité EF / ECS) et son métré.
 Reste aussi, sans ordre : une seule cote imposée avec l'autre calculée ; croisement avec une gaine souple ; métré (prix, cumul de niveaux) ; altitude d'un raccord de CTA ou d'une bouche ; perte de charge d'une gaine inclinée ; modèle d'équipement propre au dessin.
 

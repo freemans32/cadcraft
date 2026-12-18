@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Cotes provisoires d'une porte ou d'une fenêtre déjà posée** : quand on la fait glisser par sa poignée, la saisie dynamique donne les deux distances du bord de l'ouverture aux faces des murs aux extrémités du segment (valeurs tapables, Tab pour passer de l'une à l'autre), comme à la pose.
 - **L'élévation d'un mur suit le plan** : elle garde son mur et son côté (données `CADCRAFT_ELEVATION`) et se redessine seule quand un mur, une ouverture ou un objet contre le mur (équipement, bouche, centrale, appareil, meuble) est ajouté, modifié ou supprimé. Une élévation dont le mur a disparu reste telle quelle ; une élévation faite avant ne suit pas (la refaire).
 - **Métré des appareils sanitaires ; sens des portes lu sur le bloc** : les appareils sanitaires (WC, lavabos, douches…) sont comptés au métré avec les équipements, par type et par taille. La conversion des blocs de porte en ouvertures (`OPENINGCONVERT`) lit le côté où la porte s'ouvre et l'extrémité de sa charnière sur l'arc de battement du bloc (`flipSide`, `flipHand` dans la liste et dans l'ouverture créée).
 - **Références des normes** : `docs/fork/references-normes.md` liste les normes et textes cités par le code, par domaine (thermique, ventilation, frigorifique, électricité, dessin), avec ce qui reste à confirmer.
