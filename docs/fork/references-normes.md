@@ -1,0 +1,67 @@
+# Références : normes et textes cités par le code
+
+> Fichier du fork (branche `perso`), tiré des citations du code (`grep` des sigles dans `crates/` et `apps/`). Il dit **où** chaque référence sert, pas ce qu'elle contient : aucune norme n'est copiée ici (clean room). Le titre n'est donné que quand je suis sûr de l'identification ; le reste est marqué « à confirmer ». Les valeurs calculées par CADCraft sont des **estimations à vérifier** par le bureau d'études.
+
+## Thermique et bilan de déperditions
+
+| Référence | Sert à | Où |
+|---|---|---|
+| NF EN 12831-1 | méthode des déperditions de base par local (Uw des fenêtres, portes) | `ventilation/heat_load.rs` |
+| NF EN ISO 10077-1 | Uw d'une fenêtre à partir du vitrage, du cadre et de l'intercalaire | `heat_load.rs` |
+| NF EN ISO 10456 | conductivités et résistances usuelles des matériaux | `heat_load.rs` |
+| Règles Th-U | valeurs usuelles de U des parois (à vérifier face au bilan d'un bureau d'études) | `heat_load.rs` |
+| NF EN 442 | puissance d'un émetteur selon l'écart de température (ΔT / 50)^1,3 | `heat_load.rs` |
+| NF EN 1264 | température de surface maximale d'un plancher chauffant | `heat_load.rs` |
+| Arrêté du 31 mars 2021 (méthode 3CL-DPE 2021) | ponts thermiques et G par défaut (estimations) | `heat_load.rs`, textes de l'interface |
+| Arrêté du 26 octobre 2010 | zones climatiques (H1a … H3) de la carte de France | carte des départements |
+
+## Ventilation et conduits
+
+| Référence | Sert à | Où |
+|---|---|---|
+| Arrêté du 24 mars 1982 | débits d'air des logements (à confirmer : citation dans le journal seulement) | débits par pièce |
+| NF EN 12237 | conduits circulaires (à confirmer son usage exact) | métré des gaines |
+| NF EN 1507 | conduits rectangulaires (à confirmer son usage exact) | métré des gaines |
+| NF X 08-100 | couleurs conventionnelles des tuyauteries et des gaines (très utilisée) | `convention.rs`, `pipe.rs`, `building.rs` |
+| ISO 14726 | bandes d'identification des fluides des tuyauteries (à confirmer le titre exact) | `pipe.rs`, `convention.rs` |
+
+## Frigorifique, plomberie, chauffage
+
+| Référence | Sert à | Où |
+|---|---|---|
+| NF EN 378-1, annexe C | charge de frigorigène d'une installation au regard des locaux desservis | `refrigerant_charge.rs` |
+| DTU 60.11 | diamètres d'évacuation et débits de base usuels des appareils sanitaires | `sanitary.rs` |
+| ISO 6708 / ISO 4200 | diamètre nominal et diamètre extérieur des tuyaux d'acier | `pipe.rs` |
+| EN 10365 / EN 10034 | profils IPE, HEA, HEB, UPN | `steel.rs` |
+
+## Électricité, éclairage, sécurité
+
+| Référence | Sert à | Où |
+|---|---|---|
+| NF C 15-100 (art. 524 en particulier) | installation basse tension, section minimale des conducteurs | `elec_circuits.rs`, palette Électricité |
+| IEC 60909 | courants de court-circuit (facteur de tension maximal et minimal) | `electrical.rs` |
+| IEC 60898 | courbe de déclenchement magnétique des disjoncteurs | `electrical.rs` |
+| NF EN 1838 | éclairage de secours (niveaux et autonomie : à vérifier par le concepteur) | `elec.rs`, `elec_report.rs` |
+| Arrêté du 14 décembre 2011 | installations d'éclairage de sécurité, application de R4227-14 du Code du travail (identification confirmée dans le journal) | `elec.rs`, `elec_report.rs` |
+| Code du travail R4215, R4223-4, R4226, R4227 | cadre retenu : tertiaire non public (lieux de travail) | `docs/fork/electricite-normes.md` |
+| Arrêté du 26 décembre 2011 | vérifications électriques (citation dans le journal ; à confirmer) | `docs/fork/electricite-normes.md` |
+| Arrêté du 25 juin 1980, du 5 août 1992 | règles des ERP, éclairage de sécurité des lieux de travail (écartés du cadre ou à vérifier) | `docs/fork/electricite-normes.md` |
+| NF C 14-100, NF C 13-100, NF C 18-510, NF EN 62305, NF EN 12464-1, NF C 71-800 | citées dans les notes de recherche ; **non vérifiées**, à confirmer avant de s'y fier | `docs/fork/electricite-normes.md` |
+
+## Dessin et échange de fichiers
+
+| Référence | Sert à | Où |
+|---|---|---|
+| ISO 16739-1 (IFC4) | export BIM des murs, ouvertures, pièces et gaines | `io/ifc.rs` |
+| ISO 32000 / ISO 32000-1 | lecture des PDF (encodage des textes, calques) | `io/pdf_layers.rs`, `pdf_underlay.rs` |
+| ISO 216 | formats de papier | `paper.rs` |
+| ISO 3098, ISO 128-2 | écriture et traits normalisés (ISO 128-20 est annulée, remplacée par ISO 128-2:2022) | `docs/fork/journal.md` (rien codé) |
+| NF EN ISO 13567 | organisation des calques de dessin | citée, à confirmer son usage |
+| ISO 15924 | codes des écritures (polices) | `fonts`, thème |
+| ISO 8601 | dates des crédits | `credits.rs` |
+
+## À faire pour crédibiliser
+
+1. Confirmer les références marquées « à confirmer » et retirer celles qui ne servent à rien.
+2. Faire relire les valeurs calculées (déperditions, courts-circuits, débits) par un bureau d'études, avec un bilan de comparaison.
+3. Ne citer dans l'interface que ce que le code applique vraiment.

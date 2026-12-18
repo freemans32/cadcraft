@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **Références des normes** : `docs/fork/references-normes.md` liste les normes et textes cités par le code, par domaine (thermique, ventilation, frigorifique, électricité, dessin), avec ce qui reste à confirmer.
 - **Un dessin avec des gaines n'est plus « modifié » dès l'ouverture** : la passe de réparation qui suit chaque commande (coudes, murs…) comparait le dessin ouvert à celui d'avant l'ouverture et le croyait changé ; elle ne s'applique plus quand la commande a changé de document. Plus de question « enregistrer ? » à la fermeture sans rien avoir touché.
 - **Gaines rectangulaires : la chute sert aussi aux brides, et les brides sont comptées** : comme pour les manchons ronds, la chute du tronçon coupé au coude continue dans la gaine suivante (même section, même longueur de tronçon), et les brides (aux coudes et entre tronçons) sont au métré (« Bride »). Un dessin ancien est redessiné à l'ouverture.
 - **Métré : un raccord sur le côté = une ligne** : le té ne compte plus deux lignes (« passage droit » et « piquage »). Une seule ligne par raccord : « Té » quand la branche a la taille de la gaine principale, « Piquage » (taille principale / branche) quand elle est plus petite. Règle choisie par défaut, à confirmer.
