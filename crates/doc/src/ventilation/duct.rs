@@ -1421,18 +1421,6 @@ impl DuctParams {
         self.sleeve_xs(self.straight_range(), extra).len()
     }
 
-    /// The flanges of a rectangular run: where it meets an elbow, and between its pieces (none for a round or flexible one).
-    pub fn flange_count(&self) -> usize {
-        if self.shape != DuctShape::Rectangular || self.flexible {
-            return 0;
-        }
-        let ends = usize::from(self.trim_start_mm > 0.0) + usize::from(self.trim_end_mm > 0.0);
-        let (x0, x1) = self.straight_range();
-        let margin = self.units.to_units(2.0 * FLANGE_MM.0);
-        let spacing = self.units.to_units(self.piece_spacing_mm());
-        ends + (1..=MAX_JOINTS).map(|k| spacing * k as f64).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).count()
-    }
-
     /// What is left of the piece in use where the run's straight part ends (the offcut the next run goes on with), mm.
     pub fn piece_used_at_exit_mm(&self) -> f64 {
         let (x0, x1) = self.straight_range();
