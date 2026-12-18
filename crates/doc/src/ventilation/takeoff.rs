@@ -374,8 +374,18 @@ impl crate::Drawing {
                     let name = match f {
                         Fitting::Elbow90 => "Elbow 90°",
                         Fitting::Elbow45 => "Elbow 45°",
-                        Fitting::TeeStraight => "Tee, straight",
-                        Fitting::TeeBranch => "Tee, branch",
+                        // One line for a junction, counted on its branch: a tee when the branch is the main run's size, a take-off when it
+                        // is smaller (its size given as main / branch).
+                        Fitting::TeeBranch => {
+                            let main = seg.parent.and_then(|k| net.ducts.get(k)).and_then(|h| self.duct_ends(*h)).map(|(up, ..)| up.size_label());
+                            match main.filter(|m| *m != p.size_label()) {
+                                Some(m) => {
+                                    add_count(&mut t.fittings, "Branch take-off", &format!("{m} / {}", p.size_label()), None);
+                                    continue;
+                                }
+                                None => "Tee",
+                            }
+                        }
                         _ => continue,
                     };
                     add_count(&mut t.fittings, name, &p.size_label(), None);
@@ -759,8 +769,8 @@ fn tr(lang: &str, key: &str) -> String {
         "Warnings" => "Avertissements",
         "Elbow 90°" => "Coude 90°",
         "Elbow 45°" => "Coude 45°",
-        "Tee, straight" => "Té, passage droit",
-        "Tee, branch" => "Té, piquage",
+        "Tee" => "Té",
+        "Branch take-off" => "Piquage",
         "Reducer" => "Réducteur",
         "Sleeve" => "Manchon",
         "Reducer, male/male" => "Réduction mâle/mâle",

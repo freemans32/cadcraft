@@ -1601,6 +1601,25 @@ fn a_rigid_run_carried_on_straight_by_another_takes_a_sleeve_or_a_male_male_redu
 }
 
 #[test]
+fn a_smaller_branch_is_counted_as_a_take_off_and_an_equal_one_as_a_tee() {
+    let junction = |branch: f64| {
+        let mut d = Drawing::new_metric();
+        d.add_ahu(&Space::Model, Common::default(), &ahu(), Vec2::ZERO, 0.0).unwrap();
+        add_duct(&mut d, (500.0, -300.0), (4000.0, -300.0));
+        add_terminal(&mut d, (4000.0, -300.0), 200.0);
+        d.add_duct(&Space::Model, Common::default(), duct(branch), Vec2::new(2250.0, -300.0), Vec2::new(2250.0, 2500.0)).unwrap();
+        add_terminal(&mut d, (2250.0, 2500.0), 150.0);
+        d.split_duct_taps(&Space::Model).unwrap();
+        d.takeoff("R+2").unwrap().fittings
+    };
+    let name_count = |f: &[CountQuantity], n: &str| f.iter().filter(|c| c.name == n).map(|c| c.count).sum::<usize>();
+    let equal = junction(200.0);
+    assert_eq!((name_count(&equal, "Tee"), name_count(&equal, "Branch take-off")), (1, 0), "{equal:?}");
+    let smaller = junction(125.0);
+    assert_eq!((name_count(&smaller, "Tee"), name_count(&smaller, "Branch take-off")), (0, 1), "{smaller:?}");
+}
+
+#[test]
 fn the_takeoff_counts_fittings_accessories_risers_and_units_of_the_level() {
     let mut d = Drawing::new_metric();
     d.add_ahu(&Space::Model, Common::default(), &ahu(), Vec2::ZERO, 0.0).unwrap();
@@ -1613,7 +1632,8 @@ fn the_takeoff_counts_fittings_accessories_risers_and_units_of_the_level() {
     let q = d.takeoff("R+2").unwrap();
     assert_eq!(q.level, "R+2");
     let count = |list: &[CountQuantity], name: &str| list.iter().filter(|c| c.name == name).map(|c| c.count).sum::<usize>();
-    assert_eq!((count(&q.fittings, "Tee, straight"), count(&q.fittings, "Tee, branch")), (1, 1), "{:?}", q.fittings);
+    // One line for the junction, a tee as the branch is of the trunk's size.
+    assert_eq!((count(&q.fittings, "Tee"), count(&q.fittings, "Branch take-off")), (1, 0), "{:?}", q.fittings);
     assert!(
         q.fittings.iter().any(|c| c.name == "Elbow 90°" || c.name == "Elbow 45°") || q.fittings.iter().all(|c| c.name.starts_with("Tee")),
         "{:?}",
