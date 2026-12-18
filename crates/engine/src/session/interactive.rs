@@ -679,9 +679,13 @@ impl Session {
     pub(super) fn after_command(&mut self, before: Option<&Arc<Drawing>>, uid: Option<u64>, ok: bool) {
         #[cfg(test)]
         crate::guard::tests::panic_if_armed();
-        cmd::groups::after_command(self, before);
-        cmd::arch::after_command(self, before);
-        cmd::constraints::after_command(self, before, ok);
+        // A command that went to another document (OPEN) did not change this one: the drawing it opened is what was read, not a
+        // change from the one it started in, and stays as saved.
+        if uid.is_none_or(|u| self.state().is_ok_and(|st| st.uid == u)) {
+            cmd::groups::after_command(self, before);
+            cmd::arch::after_command(self, before);
+            cmd::constraints::after_command(self, before, ok);
+        }
         assoc::after_command(self, before, uid);
     }
 

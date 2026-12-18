@@ -2109,3 +2109,19 @@ fn a_hood_takes_a_model_and_a_unit_has_one_on_its_fresh_or_its_exhaust_collar() 
     assert_eq!(pieces(&s), bare);
     assert!(s.execute("ahuedit", &json!({"handles": [unit], "hoods": "chimney"})).is_err());
 }
+
+#[test]
+fn a_drawing_with_ducts_is_not_modified_by_opening_it() {
+    let mut s = metric();
+    s.execute("ductadd", &json!({"points": [[0, 0], [2500, 0], [2500, 2500]], "diameter": 200})).unwrap();
+    s.execute("line", &json!({"points": [[0, 0], [10, 10]]})).unwrap();
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |bytes, name| cadcraft_io::read(bytes, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    let bytes = cadcraft_io::write(s.doc().unwrap(), "plan.dxf").unwrap();
+    let mut s = Session::new();
+    s.execute("open", &json!({ "data": cadcraft_engine::cmd::file::base64_encode(&bytes), "name": "plan.dxf" })).unwrap();
+    assert!(!s.state().unwrap().is_dirty(), "nothing was changed by the user");
+}
