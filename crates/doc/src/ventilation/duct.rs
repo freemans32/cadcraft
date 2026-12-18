@@ -1402,20 +1402,14 @@ impl DuctParams {
             .collect()
     }
 
-    /// Whether this run can go on with the length of duct `up` left (the offcut of a length cut at the joint): both rigid, of one shape and size, and
-    /// of one piece length.
+    /// Whether this run can go on with the length of duct `up` left (the offcut of a length cut at the joint): both rigid and round, of one diameter.
+    /// A rectangular run counts its pieces from its own start.
     pub fn goes_on_with(&self, up: &DuctParams) -> bool {
-        self.shape == up.shape
+        self.shape == DuctShape::Round
+            && up.shape == DuctShape::Round
             && !self.flexible
             && !up.flexible
-            && match self.shape {
-                DuctShape::Round => (self.diameter_mm - up.diameter_mm).abs() < 1.0,
-                DuctShape::Rectangular => {
-                    (self.width_mm - up.width_mm).abs() < 1.0
-                        && (self.height_mm - up.height_mm).abs() < 1.0
-                        && (self.piece_spacing_mm() - up.piece_spacing_mm()).abs() < 1.0
-                }
-            }
+            && (self.diameter_mm - up.diameter_mm).abs() < 1.0
     }
 
     /// The sleeves that join the 3 m lengths of a rigid round run (none for a rectangular or flexible one).
@@ -1433,8 +1427,10 @@ impl DuctParams {
             return 0;
         }
         let ends = usize::from(self.trim_start_mm > 0.0) + usize::from(self.trim_end_mm > 0.0);
-        let extra = self.units.to_units((self.length_m() - self.plan_length_m()) * 1000.0);
-        ends + self.sleeve_xs(self.straight_range(), extra).len()
+        let (x0, x1) = self.straight_range();
+        let margin = self.units.to_units(2.0 * FLANGE_MM.0);
+        let spacing = self.units.to_units(self.piece_spacing_mm());
+        ends + (1..=MAX_JOINTS).map(|k| spacing * k as f64).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).count()
     }
 
     /// What is left of the piece in use where the run's straight part ends (the offcut the next run goes on with), mm.
@@ -1526,7 +1522,14 @@ impl DuctParams {
             }
         }
         // Along the straight run, kept clear of its ends and of the stretches that pass under another duct.
-        for x in self.sleeve_xs((x0, x1), 0.0) {
+        let xs: Vec<f64> = if self.shape == DuctShape::Round {
+            self.sleeve_xs((x0, x1), 0.0)
+        } else {
+            // Every piece length from the run's start, kept clear of the ends of the straight part.
+            let margin = u(2.0 * len);
+            (1..=MAX_JOINTS).map(|k| u(self.piece_spacing_mm() * k as f64)).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).collect()
+        };
+        for x in xs {
             if solid.iter().any(|(s, e)| x >= *s && x <= *e) {
                 out.push(band(x));
             }

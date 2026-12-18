@@ -69,7 +69,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 ### Derniers travaux (détail dans le journal)
 
 - Mise à jour sur l'officiel (18 décembre, 176 changements) ; le DWG du web reste par `vendor/craft-dwg` (craft-libs 8585614)
-- Gaines : manchons ronds et brides rectangulaires tous les 3 m / 1,5 m de gaine cumulée (la chute au coude continue), brides au métré, un seul « Té » ou « Piquage » par raccord, un dessin avec des gaines s'ouvre sans être « modifié »
+- Gaines : manchons ronds tous les 3 m de gaine cumulée (la chute au coude continue ; PAS pour les rectangulaires), brides rectangulaires au métré, un seul « Té » ou « Piquage » par raccord, un dessin avec des gaines s'ouvre sans être « modifié »
 - Locaux : noms usuels d'un logement reconnus (dressing, vestibule, « Ch. 2 »…), balcon/terrasse/cave non chauffés ; détection des murs par la forme essayée sur le plan GTB, non gardée
 - Références des normes citées par le code : `docs/fork/references-normes.md`
 - Convertir un plan existant (`DUCTCONVERT`, 9 décembre) : onglets Calques, Tronçons (un par un) et Blocs ; réduction après le té ; coudes ronds en gores ; **guide intégré avec images** (Aide > Guide de la conversion, ou bouton Guide) ; **à essayer en entier par Guillaume** (PC et web)

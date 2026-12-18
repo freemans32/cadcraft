@@ -1271,13 +1271,12 @@ fn the_offcut_of_a_round_length_cut_at_an_elbow_goes_on_in_the_next_run_so_the_s
 }
 
 #[test]
-fn the_offcut_of_a_rectangular_piece_cut_at_an_elbow_goes_on_in_the_next_run_and_the_takeoff_counts_the_flanges() {
+fn a_rectangular_run_counts_its_pieces_from_its_own_start_and_the_takeoff_counts_the_flanges() {
     let mut s = metric();
     s.execute("ductadd", &json!({"points": [[0, 0], [2000, 0], [2000, 2000]], "width": 400, "height": 250})).unwrap();
     let ducts: Vec<cadcraft_doc::DuctParams> = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e)).collect();
     assert_eq!(ducts.len(), 2);
-    let used: Vec<f64> = ducts.iter().map(|p| p.piece_used_mm).collect();
-    assert!(used.iter().any(|u| *u > 0.0) && used.contains(&0.0), "the first run's offcut goes on in the second: {used:?}");
+    assert!(ducts.iter().all(|p| p.piece_used_mm == 0.0), "no offcut goes on in a rectangular run");
     let flanges: usize = ducts.iter().map(|p| p.flange_count()).sum();
     assert!(flanges >= 2, "the elbow's two ends are flanged: {flanges}");
     let counted: usize = s.execute("hvactakeoff", &json!({})).unwrap()["fittings"]
