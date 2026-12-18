@@ -349,6 +349,13 @@ custom build that carries unreleased changes can be started with `CADCRAFT_DISAB
 `true`): neither check runs, so a release update never replaces it, and Check for Updates says
 that updates are turned off for this build. Any other value, or none, keeps the usual update flow.
 
+**With [Homebrew](https://brew.sh)** on macOS or Linux, which keeps them current with `brew upgrade`:
+
+```sh
+brew install --cask cadcraft    # the app
+brew install cadcraft-cli       # the command-line tool
+```
+
 ### Windows
 
 | Build | Installer | Portable |

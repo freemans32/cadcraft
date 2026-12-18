@@ -24,6 +24,7 @@ mod assoc;
 pub(crate) use assoc::{detach, refill_erased_boundaries};
 mod edit;
 mod pick;
+mod window;
 use super::has_doc;
 pub(crate) use assoc::{remap_sources as remap_copied_sources, update as refill_associative};
 pub use pick::{HatchPicks, PickMode};
@@ -88,18 +89,11 @@ pub(crate) fn loop_around(d: &Drawing, polys: &[Vec<Vec2>], ftol: f64, p: Vec2, 
 /// Tessellated outlines of every visible curve in the space (hatch boundary candidates), each
 /// with the handle of the object it came from and its exact piece ([`arcs::pieces_of`]), and
 /// the flattening tolerance. When `only` is `Some`, only those handles are used.
-fn outlines(
-    d: &Drawing,
-    space: &Space,
-    near: Option<Bounds2>,
-    only: Option<&[Handle]>,
-) -> (Vec<Vec<Vec2>>, Vec<Handle>, Vec<Option<arcs::Piece>>, f64) {
+fn outlines(d: &Drawing, space: &Space, only: Option<&[Handle]>) -> window::Outlines {
     let ext = d.extents(space);
-    let tol = outline_tol(ext);
-    let Some(store) = d.space(space) else { return (Vec::new(), Vec::new(), Vec::new(), tol) };
-    let mut out = Vec::new();
-    let mut owners = Vec::new();
-    let mut pieces = Vec::new();
+    let ftol = outline_tol(ext);
+    let mut o = window::Outlines { polys: Vec::new(), owners: Vec::new(), pieces: Vec::new(), ftol };
+    let Some(store) = d.space(space) else { return o };
     for e in store.iter() {
         if !d.is_visible(e)
             || only.is_some_and(|hs| !hs.contains(&e.handle))
@@ -107,18 +101,12 @@ fn outlines(
         {
             continue;
         }
-        if let Some(n) = near
-            && !matches!(e.kind, EntityKind::XLine(_) | EntityKind::Ray(_))
-            && !entity_bounds(d, e, 0).intersects(&n)
-        {
-            continue;
-        }
-        let polys = object_polys(d, e, tol, ext);
-        owners.extend(std::iter::repeat_n(e.handle, polys.len()));
-        pieces.extend(arcs::pieces_of(e, polys.len()));
-        out.extend(polys);
+        let polys = object_polys(d, e, ftol, ext);
+        o.owners.extend(std::iter::repeat_n(e.handle, polys.len()));
+        o.pieces.extend(arcs::pieces_of(e, polys.len()));
+        o.polys.extend(polys);
     }
-    (out, owners, pieces, tol)
+    o
 }
 
 /// An object's outline as polylines (tolerance `tol`), infinite lines clipped to a generous
@@ -290,11 +278,12 @@ fn loops_at_in(s: &Session, p: Vec2, only: Option<&[Handle]>, islands: bool) -> 
     let space = s.space();
     let ext = d.extents(&space);
     let tol = ((ext.width() + ext.height()) * 1e-9).max(1e-9);
-    let (polys, owners, pieces, ftol) = outlines(d, &space, None, only);
-    // A line that ends on a flattened curve (an ellipse) can stop short of its chords.
-    let polys = cadcraft_geom::region::snap_ends(&polys, ftol, tol);
-    let found = cadcraft_geom::region::boundary_at_gap(&polys, p, tol, gap_tolerance(d))
-        .ok_or_else(|| EngineError::Other("Valid hatch boundary not found.".into()))?;
+    let outlines = outlines(d, &space, only);
+    let ftol = outlines.ftol;
+    // Only the curves around the point are searched (#1014).
+    let near = window::boundary_near(&outlines, p, tol, gap_tolerance(d), window::radii(ext.width() + ext.height()))?;
+    let (owners, pieces) = (near.owners(&outlines), near.pieces(&outlines));
+    let found = near.boundary;
     let outer = found.outer;
     let ob = Bounds2::from_points(outer.iter().copied());
     let sources = handles_of(&owners, &found.outer_sources);

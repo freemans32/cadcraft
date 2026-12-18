@@ -101,6 +101,7 @@
 	Chamfer	倒角
 	Change Space	修改空间
 	Change to Current Layer	改至当前图层
+	Check Parallel	检查平行
 	Circle	圆
 	Circumference	圆周
 	Clear	清除
@@ -423,6 +424,7 @@
 	List	列表
 	List Blocks	列出块
 	List Dimension Styles	列出标注样式
+	List Fonts	列出字体
 	List Groups	列出编组
 	List Layer States	列出图层状态
 	List Layouts	列出布局
@@ -948,6 +950,7 @@
 	Text	文字
 	Text Editor	文字编辑器
 	Text Height	文字高度
+	Text Style	文字样式
 	Text Style...	文字样式...
 	Text height	文字高度
 	Text override	文字替代
@@ -2057,7 +2060,6 @@ menu	View	视图
 	The altitude of the zone's underside is given to the pieces inside, unless they have their own, and where two runs are at other altitudes the step (two 45° elbows) is drawn at once, with no sizing.	区域底部标高会赋予区域内的各段（除非它们有自己的标高），两段标高不同的风管之间会立即绘制过渡段（两个 45° 弯头），无需选型。
 	Double-flow unit, horizontal	双流机组，水平
 	Double-flow unit, vertical	双流机组，垂直
-	Text Style	文字样式
 	Plumbing	给排水
 	Sanitary Fixture	卫生器具
 	Edit Sanitary Fixture	编辑卫生器具
