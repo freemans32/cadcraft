@@ -64,10 +64,14 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ## Où nous en sommes (reprise de session)
 
-*Dernière mise à jour : 9 décembre 2026 (base : officiel 787864e05 du 4 décembre). Réorganisation : l'historique et les plans détaillés sont passés dans `docs/fork/`.*
+*Dernière mise à jour : 18 décembre 2026 (base : officiel a3b897daa du 18 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
 
 ### Derniers travaux (détail dans le journal)
 
+- Mise à jour sur l'officiel (18 décembre, 176 changements) ; le DWG du web reste par `vendor/craft-dwg` (craft-libs 8585614)
+- Gaines : manchons ronds et brides rectangulaires tous les 3 m / 1,5 m de gaine cumulée (la chute au coude continue), brides au métré, un seul « Té » ou « Piquage » par raccord, un dessin avec des gaines s'ouvre sans être « modifié »
+- Locaux : noms usuels d'un logement reconnus (dressing, vestibule, « Ch. 2 »…), balcon/terrasse/cave non chauffés ; détection des murs par la forme essayée sur le plan GTB, non gardée
+- Références des normes citées par le code : `docs/fork/references-normes.md`
 - Convertir un plan existant (`DUCTCONVERT`, 9 décembre) : onglets Calques, Tronçons (un par un) et Blocs ; réduction après le té ; coudes ronds en gores ; **guide intégré avec images** (Aide > Guide de la conversion, ou bouton Guide) ; **à essayer en entier par Guillaume** (PC et web)
 - Mise à jour sur l'officiel (6 décembre) : `perso` = officiel 787864e05 + fork ; web DWG par `vendor/craft-dwg` ; officiel gardé pour #3139, #2785, #1277 ; clic sur un récent de la page de démarrage corrigé sur le web
 - Poignées, aperçu et Tab : poutres, poteaux, goulottes, murs-rideaux, escalier ; poignées de sommets des objets à contour (4 décembre, plan terminé)
