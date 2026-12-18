@@ -12,7 +12,7 @@
 
 use cadcraft_geom::Vec2;
 
-use super::duct::{LEVEL_STEP_MIN_MM, SLEEVE_SPACING_MM};
+use super::duct::LEVEL_STEP_MIN_MM;
 use super::network::{MAX_DUCTS, STEP_CLEARANCE_MM};
 use super::{
     AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, air_terminal_of, duct_of,
@@ -245,7 +245,7 @@ fn carry_pieces(
             out[cur] = (used, enter);
             let (_, t0, t1) = next[cur];
             let straight = (runs[cur].params.length * mm_per_unit - t0 - t1).max(0.0);
-            let leaves = (used + straight) % SLEEVE_SPACING_MM;
+            let leaves = (used + straight) % runs[cur].params.piece_spacing_mm();
             let Some((n, ne)) = at[cur][usize::from(!enter)] else { break };
             let same = runs[n].params.goes_on_with(&runs[cur].params) && reducers[n].is_none() && reducers[cur].is_none();
             (cur, enter, used) = (n, ne, if same { leaves } else { 0.0 });

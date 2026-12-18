@@ -614,6 +614,9 @@ impl crate::Drawing {
             for _ in 0..p.sleeve_count() {
                 add_count(fittings, "Sleeve", &p.size_label(), None);
             }
+            for _ in 0..p.flange_count() {
+                add_count(fittings, "Flange", &p.size_label(), None);
+            }
             if let Some(r) = &p.reducer {
                 add_count(fittings, "Reducer", &format!("{:.0} → {}", r.from_mm, p.size_label()), None);
             }
@@ -769,6 +772,7 @@ fn tr(lang: &str, key: &str) -> String {
         "Warnings" => "Avertissements",
         "Elbow 90°" => "Coude 90°",
         "Elbow 45°" => "Coude 45°",
+        "Flange" => "Bride",
         "Tee" => "Té",
         "Branch take-off" => "Piquage",
         "Reducer" => "Réducteur",
