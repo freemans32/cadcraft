@@ -360,6 +360,13 @@ fn join_fitting(fittings: &mut Vec<CountQuantity>, up: &super::DuctParams, p: &s
 }
 
 impl crate::Drawing {
+    /// The sanitary fixtures, counted with the equipment by kind and size.
+    fn count_fixtures(&self, list: &mut Vec<CountQuantity>) {
+        for f in self.model.iter().filter_map(|e| sanitary_of(e)) {
+            add_count(list, f.kind.label(), &format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), None);
+        }
+    }
+
     /// The quantities of the HVAC objects in model space, for the level named `level`.
     pub fn takeoff(&self, level: &str) -> Result<Takeoff> {
         let mut t = Takeoff { level: level.to_string(), ..Takeoff::default() };
@@ -456,9 +463,6 @@ impl crate::Drawing {
                 });
             } else if let Some(pt) = part_of(e) {
                 add_part(&mut t.parts, &pt);
-            } else if let Some(f) = sanitary_of(e) {
-                // The sanitary fixtures are counted with the equipment, by kind and size.
-                add_count(&mut t.equipment, f.kind.label(), &format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), None);
             } else if let Some(q) = equipment_of(e) {
                 let name = if q.model.is_empty() { q.name.clone() } else { q.model.clone() };
                 let size = format!("{:.0}x{:.0}x{:.0}", q.length_mm, q.width_mm, q.height_mm);
@@ -468,6 +472,7 @@ impl crate::Drawing {
         }
         t.accessories.sort_by(|a, b| a.name.cmp(&b.name).then(a.size.cmp(&b.size)));
         t.parts.sort_by(|a, b| a.name.cmp(&b.name).then(a.size.cmp(&b.size)));
+        self.count_fixtures(&mut t.equipment);
         t.equipment.sort_by(|a, b| a.name.cmp(&b.name));
         t.terminals.sort_by(|a, b| air_rank(a.air).cmp(&air_rank(b.air)).then(a.model.cmp(&b.model)));
         // Spaces: the terminals each holds, and the length of duct inside it (sampled along each duct).
