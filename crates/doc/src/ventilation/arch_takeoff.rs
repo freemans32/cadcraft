@@ -376,8 +376,8 @@ impl crate::Drawing {
             let c = by.entry((hit.wall, hit.segment)).or_insert_with(|| OpeningChain {
                 origin: hit.foot - dir * hit.along,
                 angle: hit.angle,
-                left: hit.left_mm * to_units,
-                right: hit.right_mm * to_units,
+                left: hit.left_mm.abs() * to_units,
+                right: hit.right_mm.abs() * to_units,
                 start: hit.start_face,
                 end: hit.end_face,
                 openings: Vec::new(),

@@ -98,7 +98,7 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
                     let (_, hit) = d.opening_host(*h)?;
                     let dir = Vec2::from_angle(hit.angle);
                     let normal = Vec2::new(-dir.y, dir.x) * side;
-                    let face = if side > 0.0 { hit.left_mm } else { hit.right_mm } / unit;
+                    let face = if side > 0.0 { hit.left_mm.abs() } else { hit.right_mm.abs() } / unit;
                     Some((*h, hit.foot + normal * (face + u(text_h))))
                 })
                 .collect()
