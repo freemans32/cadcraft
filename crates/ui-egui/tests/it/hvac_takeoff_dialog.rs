@@ -69,11 +69,12 @@ fn the_quantities_window_has_a_tab_for_each_trade_and_the_architecture_one_lists
     h.run_steps(4);
     assert!(h.query_by_label("D1").is_some(), "the door has its tag");
     // The other trades are tabs of the same window.
-    for tab in ["Structure", "HVAC and plumbing", "Electricity", "Controls"] {
+    for tab in ["Structure", "HVAC and plumbing", "Electricity", "Controls", "Pressure by room"] {
         h.get_by_label(tab).click();
         h.run_steps(4);
     }
-    assert_eq!(h.state().quantities.tab, Tab::Controls);
+    assert_eq!(h.state().quantities.tab, Tab::Losses);
+    assert!(h.state().quantities.losses.is_some(), "the loss by room was computed when its tab was opened");
     assert_eq!(h.state().ui.dialog.as_deref(), Some("quantities"));
 }
 

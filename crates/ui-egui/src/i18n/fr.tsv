@@ -4912,3 +4912,9 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Altitude known	Altitude connue
 	A limit is written name=area, such as bedroom=9: {t}	Une limite s'écrit nom=surface, par exemple chambre=9 : {t}
 	Not a number: {t}	Pas un nombre : {t}
+	Pressure by Room	Pression par pièce
+	Pressure by room	Pression par pièce
+	The loss from the unit to the least favoured terminal of each room; the margin is what the damper of the room has to take up.	La perte de la centrale à la bouche la moins favorisée de chaque pièce ; la marge est ce que le registre de la pièce doit absorber.
+	Required pressure (Pa)	Pression requise (Pa)
+	Worst loss (Pa)	Plus forte perte (Pa)
+	Margin (Pa)	Marge (Pa)

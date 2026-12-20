@@ -2117,3 +2117,23 @@ fn a_drawing_with_ducts_is_not_modified_by_opening_it() {
     s.execute("open", &json!({ "data": cadcraft_engine::cmd::file::base64_encode(&bytes), "name": "plan.dxf" })).unwrap();
     assert!(!s.state().unwrap().is_dirty(), "nothing was changed by the user");
 }
+
+#[test]
+fn roomloss_gives_each_room_the_loss_to_its_worst_terminal_without_changing_the_drawing() {
+    let mut s = metric();
+    network(&mut s);
+    s.execute("spaceadd", &json!({"points": [[7000, -1000], [10000, -1000], [10000, 1000], [7000, 1000]], "name": "Loin"})).unwrap();
+    s.execute("spaceadd", &json!({"points": [[5000, 2000], [7000, 2000], [7000, 4000], [5000, 4000]], "name": "Pres"})).unwrap();
+    let before = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e).map(|p| p.diameter_mm)).collect::<Vec<_>>();
+    let r = s.execute("roomloss", &json!({})).unwrap();
+    let rooms = r["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 2, "{r}");
+    let flow = |name: &str| rooms.iter().find(|x| x["room"] == name).unwrap()["flowM3h"].as_f64().unwrap();
+    assert_eq!((flow("Loin"), flow("Pres")), (300.0, 200.0), "{r}");
+    assert!(rooms.iter().all(|x| x["worstPa"].as_f64().unwrap() > 0.0), "{r}");
+    assert!(rooms.iter().any(|x| x["marginPa"].as_f64().unwrap() < 1e-9), "the room on the critical path has no margin: {r}");
+    let required = r["networks"][0]["requiredPa"].as_f64().unwrap();
+    assert!(rooms.iter().all(|x| x["worstPa"].as_f64().unwrap() <= required + 0.11), "{r}");
+    let after = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e).map(|p| p.diameter_mm)).collect::<Vec<_>>();
+    assert_eq!(before, after, "nothing was sized");
+}

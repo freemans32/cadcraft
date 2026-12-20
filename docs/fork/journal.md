@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Pression par pièce
+
+Nouvelle commande « Pression par pièce » (Dessin > CVC) et nouvel onglet du même nom dans la fenêtre « Métré ». Pour chaque bouche, elle additionne les pertes de la centrale jusqu'à elle (frottement, pièces, perte de la bouche), calculées comme le dimensionnement mais sans rien changer au dessin. Une pièce prend sa bouche la plus défavorisée (la bouche est rattachée à la pièce qui la contient, ou à celle dont le contour est à moins de 30 cm). La marge est l'écart avec le trajet critique du réseau : c'est ce que le registre de la pièce doit absorber. Un tableau des réseaux donne la pression requise de chaque centrale. Les bouches dans aucune pièce sont listées sous une pièce sans nom. Les bouches d'une même pièce sur deux centrales donnent deux lignes.
+
 ## 2026-12-20 — Fenêtre « Vérifications »
 
 Les trois vérifications (Vérifier le plan, Vérifier les pièces, Vérifier les conflits) ouvrent maintenant une seule fenêtre « Vérifications » à trois onglets : Plan, Pièces, Conflits. Chaque ligne a un bouton « Afficher » qui sélectionne les objets et zoome dessus. L'onglet Pièces a deux champs : les surfaces minimales (`chambre=9; salon=15`) et le rapport fenêtres / sol ; l'onglet Conflits a la marge à garder autour de la structure. Les commandes taper-et-entrer restent les mêmes et rendent toujours leur résultat pour les scripts. Pas de marques dessinées sur le plan : la sélection et le zoom en tiennent lieu.

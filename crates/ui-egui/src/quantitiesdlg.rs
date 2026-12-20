@@ -18,10 +18,11 @@ pub enum Tab {
     Hvac,
     Elec,
     Controls,
+    Losses,
 }
 
 impl Tab {
-    const ALL: [Tab; 5] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Controls];
+    const ALL: [Tab; 6] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Controls, Tab::Losses];
 
     fn label(self) -> &'static str {
         match self {
@@ -30,6 +31,7 @@ impl Tab {
             Tab::Hvac => "HVAC and plumbing",
             Tab::Elec => "Electricity",
             Tab::Controls => "Controls",
+            Tab::Losses => "Pressure by room",
         }
     }
 }
@@ -42,6 +44,7 @@ pub struct State {
     /// What the last count of the Architecture and Structure tabs returned.
     pub arch: Option<Value>,
     pub structure: Option<Value>,
+    pub losses: Option<Value>,
     pub arch_path: String,
     pub struct_path: String,
     pub message: Option<String>,
@@ -57,6 +60,7 @@ pub fn show_tab(app: &mut CadApp, tab: Tab) {
     match tab {
         Tab::Architecture => refresh_arch(app),
         Tab::Structure => refresh_structure(app),
+        Tab::Losses => refresh_losses(app),
         Tab::Hvac | Tab::Elec | Tab::Controls => {}
     }
 }
@@ -83,6 +87,37 @@ fn refresh_arch(app: &mut CadApp) {
         Ok(v) => app.quantities.arch = Some(v),
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
     }
+}
+
+fn refresh_losses(app: &mut CadApp) {
+    match app.run("roomloss", json!({})) {
+        Ok(v) => app.quantities.losses = Some(v),
+        Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
+    }
+}
+
+fn losses(app: &mut CadApp, ui: &mut egui::Ui) {
+    if ui.button(crate::tl!("Count again")).clicked() {
+        refresh_losses(app);
+    }
+    let Some(t) = app.quantities.losses.clone() else { return };
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.label(crate::tl!("The loss from the unit to the least favoured terminal of each room; the margin is what the damper of the room has to take up."));
+        crate::ctrldlg::table(
+            ui,
+            "loss_networks",
+            "Networks",
+            &["Unit", "Air", "Required pressure (Pa)"],
+            rows(&t, "networks", &[("unit", false), ("air", false), ("requiredPa", true)]),
+        );
+        crate::ctrldlg::table(
+            ui,
+            "loss_rooms",
+            "Rooms",
+            &["Room", "Unit", "Air", "Terminals", "Flow (m³/h)", "Worst loss (Pa)", "Margin (Pa)"],
+            rows(&t, "rooms", &[("room", false), ("unit", false), ("air", false), ("terminals", true), ("flowM3h", true), ("worstPa", true), ("marginPa", true)]),
+        );
+    });
 }
 
 fn refresh_structure(app: &mut CadApp) {
@@ -296,6 +331,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             match chosen {
                 Tab::Architecture => refresh_arch(app),
                 Tab::Structure => refresh_structure(app),
+                Tab::Losses => refresh_losses(app),
                 Tab::Hvac if app.takeoff_dlg.is_none() => crate::takeoffdlg::open_tab(app),
                 Tab::Elec if app.elec_dlg.is_none() => crate::elecdlg::open_tab(app),
                 Tab::Controls if app.ctrl_dlg.is_none() => crate::ctrldlg::open_tab(app),
@@ -308,6 +344,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             Tab::Hvac => crate::takeoffdlg::body(app, ui),
             Tab::Elec => crate::elecdlg::body(app, ui),
             Tab::Controls => crate::ctrldlg::body(app, ui),
+            Tab::Losses => losses(app, ui),
         }
     });
 }
