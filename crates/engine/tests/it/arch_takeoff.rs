@@ -82,3 +82,22 @@ fn quantities_gathers_every_trade_in_one_answer() {
         assert!(q[trade].is_object(), "{trade} in {q}");
     }
 }
+
+#[test]
+fn opening_dimensions_stack_a_row_of_parts_and_a_whole_row_and_tag_each_opening() {
+    let mut s = metric();
+    let w = s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+    s.execute("openingadd", &json!({"wall": w, "distance": 1500, "from": "start", "type": "door"})).unwrap();
+    s.execute("openingadd", &json!({"wall": w, "distance": 4000, "from": "start", "type": "window"})).unwrap();
+    let count = |s: &mut Session, kind: &str| s.doc().unwrap().space(&s.space()).unwrap().iter().filter(|e| format!("{:?}", e.kind).to_lowercase().starts_with(kind)).count();
+    let before = (count(&mut s, "dim"), count(&mut s, "text"));
+    let r = s.execute("openingdims", &json!({"lang": "fr"})).unwrap();
+    // The parts: wall, door, wall, window, wall (five), and the whole piece.
+    assert_eq!((r["dimensions"].as_u64(), r["tags"].as_u64()), (Some(6), Some(2)), "{r}");
+    assert_eq!(count(&mut s, "dim") - before.0, 6);
+    assert_eq!(count(&mut s, "text") - before.1, 2);
+    // One undo step puts the drawing back.
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(count(&mut s, "dim"), before.0);
+    assert!(s.execute("openingdims", &json!({"side": "up"})).is_err());
+}

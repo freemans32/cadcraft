@@ -4879,3 +4879,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Steel: {kg} kg, concrete: {c} m³; slabs: {a} m², {v} m³; stairs: {st}, railings: {r} ({rl} m)	Acier : {kg} kg, béton : {c} m³ ; dalles : {a} m², {v} m³ ; escaliers : {st}, garde-corps : {r} ({rl} m)
 	Roofs: {n}, {plan} m² in plan, {slope} m² of slope	Toits : {n}, {plan} m² en plan, {slope} m² de pente
 	Curtain walls: {n}, {p} panels, {a} m², mullions {m} m, transoms {t} m	Murs-rideaux : {n}, {p} panneaux, {a} m², montants {m} m, traverses {t} m
+	Opening Dimensions	Cotes des ouvertures
+	Opening dimensions: {d} dimensions, {t} tags	Cotes des ouvertures : {d} cotes, {t} repères

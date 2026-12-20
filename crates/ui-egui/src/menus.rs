@@ -469,6 +469,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "controltakeoff" => crate::ctrldlg::open,
         "electakeoff" => crate::elecdlg::open,
         "quantities" => crate::quantitiesdlg::open,
+        "openingdims" => crate::quantitiesdlg::dimension_openings,
         "archtakeoff" => crate::quantitiesdlg::open,
         "structtakeoff" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Structure),
         "pipepartmodels" => crate::partlibdlg::open,

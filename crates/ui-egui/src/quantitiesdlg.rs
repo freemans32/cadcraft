@@ -70,6 +70,14 @@ fn lang() -> &'static str {
     if crate::i18n::current_language() == "fr" { "fr" } else { "en" }
 }
 
+/// OPENINGDIMS chosen or typed: the tags take the language of the interface.
+pub fn dimension_openings(app: &mut CadApp) {
+    match app.run("openingdims", json!({ "lang": lang() })) {
+        Ok(r) => app.session.echo(crate::tf!("Opening dimensions: {d} dimensions, {t} tags", d = n(&r, "dimensions"), t = n(&r, "tags"))),
+        Err(e) => app.session.echo(e),
+    }
+}
+
 fn refresh_arch(app: &mut CadApp) {
     match app.run("archtakeoff", json!({ "lang": lang() })) {
         Ok(v) => app.quantities.arch = Some(v),

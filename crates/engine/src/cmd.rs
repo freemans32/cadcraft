@@ -65,6 +65,7 @@ pub use trunking::{TrunkingLastUsed, parse_size as parse_trunking_size};
 pub use zone::ZoneLastUsed;
 mod heatload;
 mod archtakeoff;
+mod openingdims;
 mod planconvert;
 pub use planconvert::{PlanRole, plan_roles};
 mod spacedetect;
@@ -270,6 +271,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(wallconvert::specs());
         v.extend(planconvert::specs());
         v.extend(archtakeoff::specs());
+        v.extend(openingdims::specs());
         v.extend(duct::specs());
         v.extend(ductconvert::specs());
         v.extend(pipe::specs());

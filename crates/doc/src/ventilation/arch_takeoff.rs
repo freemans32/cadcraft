@@ -58,6 +58,9 @@ pub struct OpeningQuantity {
     pub count: usize,
     /// All of this type together, m².
     pub area_m2: f64,
+    /// The openings of this type, to put its tag on each.
+    #[serde(skip)]
+    pub handles: Vec<crate::Handle>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -162,6 +165,7 @@ impl crate::Drawing {
             });
             q.count += 1;
             q.area_m2 += area;
+            q.handles.push(e.handle);
         }
         let mut next: BTreeMap<u8, usize> = BTreeMap::new();
         for ((kind, ..), mut q) in groups.into_iter().take(MAX_ROWS) {
@@ -343,5 +347,48 @@ impl ArchTakeoff {
         rows.extend(self.furniture.iter().map(|f| vec![C::text(f.name.clone()), num(f.width_mm), num(f.depth_mm), C::Num(f.count as f64)]));
         wb.sheet("Furniture", rows)?;
         wb.to_bytes()
+    }
+}
+
+/// The openings of one straight piece of wall, for the stacked dimensions beside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpeningChain {
+    /// The start of the segment, its direction (radians), and how far its faces are from the path to the left and to the right (drawing units).
+    pub origin: cadcraft_geom::Vec2,
+    pub angle: f64,
+    pub left: f64,
+    pub right: f64,
+    /// Where the wall's piece starts and ends along the segment, and the edges of its openings (start, end), in order; drawing units.
+    pub start: f64,
+    pub end: f64,
+    pub openings: Vec<(f64, f64)>,
+}
+
+impl crate::Drawing {
+    /// The openings of `space`, gathered by the straight piece of wall each is in.
+    pub fn opening_chains(&self, space: &crate::Space) -> Vec<OpeningChain> {
+        let Some(store) = self.space(space) else { return Vec::new() };
+        let mut by: BTreeMap<(crate::Handle, usize), OpeningChain> = BTreeMap::new();
+        for e in store.iter() {
+            let Some((p, hit)) = self.opening_host(e.handle) else { continue };
+            let dir = cadcraft_geom::Vec2::from_angle(hit.angle);
+            let to_units = crate::WallUnits::of(self).to_units(1.0);
+            let c = by.entry((hit.wall, hit.segment)).or_insert_with(|| OpeningChain {
+                origin: hit.foot - dir * hit.along,
+                angle: hit.angle,
+                left: hit.left_mm * to_units,
+                right: hit.right_mm * to_units,
+                start: hit.start_face,
+                end: hit.end_face,
+                openings: Vec::new(),
+            });
+            let half = p.width() / 2.0;
+            c.openings.push((hit.along - half, hit.along + half));
+        }
+        let mut out: Vec<OpeningChain> = by.into_values().take(MAX_ROWS).collect();
+        for c in &mut out {
+            c.openings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        out
     }
 }
