@@ -4,6 +4,12 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Conversion : bouton Montrer, mobilier tracé en lignes, murs à travers les fenêtres
+
+1. Dans la liste des morceaux de mur, un bouton « Montrer » par épaisseur sélectionne sur le dessin les lignes d'origine de ces morceaux et zoome dessus.
+2. Le mobilier dessiné en contours fermés (rectangles sur un calque de mobilier) se convertit : chaque contour devient le meuble du catalogue le plus proche en taille, tourné comme son premier côté. Chaque calque et chaque bloc garde son choix de type (onglets Calques et Blocs).
+3. Les murs d'un plan s'arrêtent aux fenêtres et aux portes : le trou est maintenant toujours comblé avant de poser l'ouverture, dans l'axe et du style du mur le plus épais qui s'y termine (avant, la fenêtre était posée au bout du mur et le trou restait). Reste à voir : un trou plus large que l'ouverture (volet, coffre) n'est comblé que sur la largeur entre deux murs voisins.
+
 ## 2026-12-20 — Métré par phase
 
 Les métrés d'architecture et de structure (et « Quantités ») acceptent `phase` : `all` (par défaut), `new`, `existing` ou `demolish`. Une phase se lit sur le calque : `-EXIST` existant, `-DEMOL` à démolir, sinon neuf (voir Modifier > Phase). Dans la fenêtre Quantités, une ligne « Phase » au-dessus des onglets Architecture et Structure recompte et exporte la phase choisie. On peut ainsi sortir ce qu'on achète (neuf) et ce qu'on enlève (à démolir) sans doublon.

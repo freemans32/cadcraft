@@ -167,3 +167,13 @@ fn doors_and_windows_wait_for_the_walls() {
     assert_eq!(door["made"], json!(0), "{r}");
     assert!(door["notes"][0].as_str().unwrap().contains("convert the walls first"), "{r}");
 }
+
+#[test]
+fn furniture_drawn_as_closed_outlines_becomes_furniture() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    on(&mut s, "A-MOBILIER", "pline", json!({ "points": [[0, 0], [1600, 0], [1600, 900], [0, 900]], "closed": true }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["furniture"] })).unwrap();
+    let f = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "furniture").unwrap();
+    assert_eq!(f["made"], json!(1), "{r}");
+}

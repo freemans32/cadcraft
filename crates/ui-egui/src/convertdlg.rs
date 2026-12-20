@@ -297,6 +297,8 @@ pub struct ConvertDlgState {
     wall_groups: Vec<Value>,
     /// The library style chosen for a thickness (mm, as text), instead of the nearest.
     wall_styles: BTreeMap<String, String>,
+    /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
+    show_pieces: Option<Vec<Value>>,
     /// Whether the drawing already has walls: doors and windows are put on them.
     has_walls: bool,
     pub message: Option<String>,
@@ -817,6 +819,41 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> AutoA
 }
 
 /// Select the lines a run was read from, so it stands out on the drawing: those of its layer within half a metre of it.
+/// Selects the lines the wall pieces of a thickness were found from, and zooms to them.
+fn select_wall_pieces(app: &mut CadApp, pieces: &[Value]) {
+    let Ok(d) = app.session.doc() else { return };
+    let reach = 500.0 / cadcraft_doc::HvacUnits::of(d).mm_per_unit;
+    let boxes: Vec<(f64, f64, f64, f64, String)> = pieces
+        .iter()
+        .filter_map(|p| {
+            let (a, b) = (&p["a"], &p["b"]);
+            let (ax, ay, bx, by) = (a[0].as_f64()?, a[1].as_f64()?, b[0].as_f64()?, b[1].as_f64()?);
+            Some((ax.min(bx) - reach, ay.min(by) - reach, ax.max(bx) + reach, ay.max(by) + reach, p["layer"].as_str()?.to_string()))
+        })
+        .collect();
+    let handles: Vec<String> = d
+        .model
+        .iter()
+        .filter(|e| e.common.visible)
+        .filter(|e| {
+            let bb = cadcraft_doc::entity_bounds(d, e, 0);
+            boxes.iter().any(|(x0, y0, x1, y1, l)| e.common.layer.eq_ignore_ascii_case(l) && bb.min.x >= *x0 && bb.min.y >= *y0 && bb.max.x <= *x1 && bb.max.y <= *y1)
+        })
+        .map(|e| e.handle.hex())
+        .collect();
+    if handles.is_empty() {
+        return;
+    }
+    let done = app.run("select", json!({ "handles": handles })).and_then(|_| app.run("zoom", json!({ "mode": "object" })));
+    let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
+    if let Some(st) = app.convert_dlg.as_mut() {
+        st.shown = now;
+        if let Err(e) = done {
+            st.fail(e);
+        }
+    }
+}
+
 fn select_run(app: &mut CadApp, (a, b, layer): &ShownRun) {
     let Ok(d) = app.session.doc() else { return };
     let reach = 500.0 / cadcraft_doc::HvacUnits::of(d).mm_per_unit;
@@ -1468,8 +1505,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             }
             if !st.wall_groups.is_empty() {
                 ui.label(RichText::new(crate::tl!("Wall pieces found, by thickness")).strong());
-                egui::Grid::new("convert_wall_groups").striped(true).num_columns(4).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-                    for h in ["Thickness (mm)", "Pieces", "Length (m)", "Wall style"] {
+                egui::Grid::new("convert_wall_groups").striped(true).num_columns(5).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                    for h in ["Thickness (mm)", "Pieces", "Length (m)", "Wall style", ""] {
                         ui.strong(crate::i18n::t(h));
                     }
                     ui.end_row();
@@ -1489,6 +1526,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                             }
                         });
                         combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tf!("Wall style for {t} mm", t = key)));
+                        if ui.button(crate::tl!("Show")).on_hover_text(crate::tf!("Select the {t} mm pieces on the drawing", t = key)).clicked() {
+                            st.show_pieces = g["pieces"].as_array().cloned();
+                        }
                         ui.end_row();
                     }
                 });
@@ -1560,6 +1600,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         ticked_changed(app);
     } else if edited {
         refresh(app);
+    }
+    if let Some(p) = app.convert_dlg.as_mut().and_then(|st| st.show_pieces.take()) {
+        select_wall_pieces(app, &p);
     }
     if convert_clicked {
         convert(app);

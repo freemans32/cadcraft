@@ -242,10 +242,11 @@ fn content_doubt(role: &str, c: &Content) -> Option<&'static str> {
         "wall" | "beam" | "curtain" if curves == 0 => Some("noLines"),
         "roof" | "slab" if c.closed == 0 => Some("noClosed"),
         "column" if c.circles + c.blocks + c.closed == 0 => Some("noSymbols"),
-        // Doors and windows can also be drawn as lines (a swing arc, rectangles); furniture and fixtures are blocks.
+        // Doors and windows can also be drawn as lines (a swing arc, rectangles); furniture can be blocks or closed outlines, fixtures are blocks.
         "door" if c.blocks + c.arcs == 0 => Some("noBlocks"),
         "window" if c.blocks + c.closed == 0 => Some("noBlocks"),
-        "furniture" | "sanitary" if c.blocks == 0 => Some("noBlocks"),
+        "furniture" if c.blocks + c.closed == 0 => Some("noBlocks"),
+        "sanitary" if c.blocks == 0 => Some("noBlocks"),
         _ => None,
     }
 }
@@ -587,6 +588,26 @@ fn wall_nearest(walls: &[Vec<Vec2>], p: Vec2) -> (f64, Vec2) {
         .fold((f64::INFINITY, p), |a, b| if b.0 < a.0 { b } else { a })
 }
 
+/// `p` set on the line of the nearest wall, even past its end: a window in a gap of the wall is on the line the gap is in.
+fn wall_line_point(walls: &[Vec<Vec2>], p: Vec2) -> Vec2 {
+    let (_, foot) = wall_nearest(walls, p);
+    let seg = walls.iter().flat_map(|w| w.windows(2)).min_by(|x, y| {
+        let d = |s: &[Vec2]| {
+            let ab = s[1] - s[0];
+            let t = if ab.dot(ab) > 0.0 { ((p - s[0]).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+            (p - (s[0] + ab * t)).len()
+        };
+        d(x).total_cmp(&d(y))
+    });
+    match seg {
+        Some(s) if s[0].dist(s[1]) > 0.0 => {
+            let dir = (s[1] - s[0]) / s[0].dist(s[1]);
+            s[0] + dir * (p - s[0]).dot(dir)
+        }
+        _ => foot,
+    }
+}
+
 fn wall_distance(walls: &[Vec<Vec2>], p: Vec2) -> f64 {
     wall_nearest(walls, p).0
 }
@@ -654,7 +675,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
             let ends = [c.start, c.end].map(|t| c0 + Vec2::from_angle(t) * c.radius);
             let mids = ends.map(|p| (c0 + p) / 2.0);
             let (best, dist) = mids.into_iter().map(|m| (m, wall_distance(&walls, m))).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((c0, f64::INFINITY));
-            todo.push(("door", wall_nearest(&walls, best).1, if dist <= 1.3 * near { c.radius * mm } else { -1.0 }));
+            todo.push(("door", wall_line_point(&walls, best), if dist <= 1.3 * near { c.radius * mm } else { -1.0 }));
         }
     }
     for (lo, hi) in grouped_boxes(d, &window_layers) {
@@ -664,7 +685,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
         if long < 300.0 {
             continue;
         }
-        let on_wall = wall_nearest(&walls, centre).1;
+        let on_wall = wall_line_point(&walls, centre);
         todo.push(("window", on_wall, if (300.0..=4000.0).contains(&long) && wall_distance(&walls, centre) <= 2.0 * near { long } else { -1.0 }));
     }
     let (mut made, mut left) = (0, 0);
@@ -675,7 +696,9 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
         }
         let place = |s: &mut Session| exec(s, "openingadd", &json!({ "at": [at.x, at.y], "type": kind, "width": width.round() }));
         // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
-        if place(s).is_ok() || (bridge_gap(s, at, width) && place(s).is_ok()) {
+        // The gap is closed first, so the opening sits in a whole wall and the wall runs through it.
+        bridge_gap(s, at, width);
+        if place(s).is_ok() {
             made += 1;
         } else {
             left += 1;
@@ -685,7 +708,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
 }
 
 /// Closes the gap of a wall at `at`: a piece of wall of the style of the nearest wall between the ends that face each other across it, when
-/// they are not further apart than 3 m and the gap is at least `width` mm wide. Returns whether a piece was made.
+/// they are not further apart than 4 m and the gap is at least 0.8 × `width` mm wide. Returns whether a piece was made.
 fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
     let Ok(d) = s.doc() else { return false };
     let mm = units_mm(d);
@@ -700,7 +723,7 @@ fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
             }
         }
     }
-    let Some((a, b, style, height, thick)) = segs
+    let Some((a, b, _, _, thick)) = segs
         .iter()
         .min_by(|x, y| wall_distance(&[vec![x.0, x.1]], at).total_cmp(&wall_distance(&[vec![y.0, y.1]], at)))
         .cloned()
@@ -713,12 +736,15 @@ fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
     // The ends of the walls on the line of this one, before and after `at`.
     let mut before: Option<f64> = None;
     let mut after: Option<f64> = None;
-    for (p, q, ..) in &segs {
+    // The walls that end at the gap: the bridge is of the thickest, the likeliest to be the wall of the line.
+    let mut ending: Vec<(f64, usize)> = Vec::new();
+    for (i, (p, q, ..)) in segs.iter().enumerate() {
         for end in [*p, *q] {
             let (along, off) = ((end - at).dot(dir), (end - at).dot(normal));
             if off.abs() > tol || along.abs() > reach {
                 continue;
             }
+            ending.push((along, i));
             if along <= 0.0 && before.is_none_or(|x| along > x) {
                 before = Some(along);
             }
@@ -727,14 +753,32 @@ fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
             }
         }
     }
+    // A wall already runs through `at`: no gap.
+    let covered = segs.iter().any(|(p, q, ..)| {
+        let (u, v) = ((*p - at).dot(dir), (*q - at).dot(dir));
+        (p.dist(*q) > 0.0) && (*p - at).dot(normal).abs() <= tol && (*q - at).dot(normal).abs() <= tol && u.min(v) < -1e-9 && u.max(v) > 1e-9
+    });
+    if covered {
+        return false;
+    }
     let (Some(lo), Some(hi)) = (before, after) else { return false };
     if (hi - lo) * mm < width_mm * 0.8 || (hi - lo) * mm > 4000.0 {
         return false;
     }
-    // The foot of `at` on the line of the wall the gap is in.
-    let on = at - normal * (at - a).dot(normal);
+    // The walls that end at the gap give the line, the style and the height of the piece: the thickest.
+    let Some(base) = ending
+        .iter()
+        .filter(|(along, _)| (*along - lo).abs() < 1e-9 || (*along - hi).abs() < 1e-9)
+        .map(|(_, i)| &segs[*i])
+        .max_by(|x, y| x.4.total_cmp(&y.4))
+    else {
+        return false;
+    };
+    let (style, height) = (base.2.clone(), base.3);
+    // The foot of `at` on that line.
+    let on = at - normal * (at - base.0).dot(normal);
     let (p1, p2) = (on + dir * lo, on + dir * hi);
-    exec(s, "walladd", &json!({ "points": [[p1.x, p1.y], [p2.x, p2.y]], "style": style, "height": height })).is_ok()
+    exec(s, "walladd", &json!({ "points": [[p1.x, p1.y], [p2.x, p2.y]], "style": style, "height": height, "justification": "center" })).is_ok()
 }
 
 fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str) -> Result<Done> {
@@ -879,11 +923,52 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
             done.skipped += 1;
         }
     }
+    // Furniture drawn as closed outlines (a rectangle for a unit, a table…): each is the model nearest in size, turned as its first side.
+    let outlines: Vec<(Handle, Vec2, f64, f64, f64)> = s
+        .doc()?
+        .model
+        .iter()
+        .filter(|e| same(&e.common.layer, a.layers_of("furniture")))
+        .filter_map(|e| match &e.kind {
+            EntityKind::LwPolyline(p) if p.closed && p.vertices.len() >= 3 => {
+                let v: Vec<Vec2> = p.vertices.iter().map(|v| v.p).collect();
+                let rect = v.len() == 4 && (v[1] - v[0]).dot(v[2] - v[1]).abs() < 1e-6 * (v[1] - v[0]).len().max(1e-9) * (v[2] - v[1]).len().max(1e-9) + 1e-9;
+                let (lo, hi) = v.iter().fold((v[0], v[0]), |(lo, hi), q| (Vec2::new(lo.x.min(q.x), lo.y.min(q.y)), Vec2::new(hi.x.max(q.x), hi.y.max(q.y))));
+                let (w, d, rot) = if rect { ((v[1] - v[0]).len(), (v[2] - v[1]).len(), (v[1] - v[0]).y.atan2((v[1] - v[0]).x)) } else { (hi.x - lo.x, hi.y - lo.y, 0.0) };
+                Some((e.handle, (lo + hi) / 2.0, w, d, rot))
+            }
+            _ => None,
+        })
+        .take(MAX_MADE)
+        .collect();
+    for (h, centre, w0, d0, rot) in outlines {
+        let (w, d) = (w0 * mm, d0 * mm);
+        if !(150.0..=4000.0).contains(&w) || !(150.0..=4000.0).contains(&d) {
+            done.skipped += 1;
+            continue;
+        }
+        let ids: Vec<&'static str> = cadcraft_doc::furniture_models().iter().map(|m| m.id).collect();
+        let Some((model, turned)) = nearest_model(&ids, w, d) else {
+            done.skipped += 1;
+            continue;
+        };
+        let (rotation, depth, width_mm, depth_mm) =
+            if turned { (rot + std::f64::consts::FRAC_PI_2, w0, d, w) } else { (rot, d0, w, d) };
+        let p = centre + Vec2::new(0.0, depth / 2.0).rotate(rotation);
+        let sized = json!({ "at": [p.x, p.y], "model": model, "rotation": rotation.to_degrees(), "width": width_mm.round(), "depth": depth_mm.round() });
+        let plain = json!({ "at": [p.x, p.y], "model": model, "rotation": rotation.to_degrees() });
+        if exec(s, "furnitureadd", &sized).or_else(|_| exec(s, "furnitureadd", &plain)).is_ok() {
+            done.made += 1;
+            converted.push(h);
+        } else {
+            done.skipped += 1;
+        }
+    }
     if aside {
         set_aside(s, &converted)?;
     }
     if done.made > 0 {
-        done.notes.push("Each piece is the model of the catalogue nearest in size to its block: change it in Edit Furniture.".into());
+        done.notes.push("Each piece is the model of the catalogue nearest in size to its block or outline: change it in Edit Furniture.".into());
     }
     Ok(done)
 }

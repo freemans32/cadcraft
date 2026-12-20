@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
          shown instead, after the others are turned off), thinnest? thickest? (mm \
          between a wall's faces, default 50 and 700), height? (mm, default 2500), styles? ({\"72\": \"Partition 72/48\"}: the library style to give the walls of a \
          thickness, instead of the one found), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
-         length (m), style, found (false: no library style is near, a plain converted one is made)}], styles: [names], handles? (when applied)}. A wall takes the library style whose \
+         length (m), style, found (false: no library style is near, a plain converted one is made), pieces: [{a, b, layer}]}], styles: [names], handles? (when applied)}. A wall takes the library style whose \
          thickness is the nearest (a plasterboard partition for a thin wall, a masonry and insulation build-up for a thick one). Each pair of parallel lines that face each other becomes a wall along their \
          middle; with no library style near, its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
     )]
@@ -232,8 +232,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|w| json!({ "thickness": w.thick_mm, "length": w.a.dist(w.b) * hvac.mm_per_unit / 1000.0, "layer": w.layer, "style": style_of(w).name }))
         .collect();
     let group_list: Vec<Value> = groups
-        .values()
-        .map(|(t, n, l, st, ok)| json!({ "thickness": t, "count": n, "length": (l * 100.0).round() / 100.0, "style": st.name, "found": ok }))
+        .iter()
+        .map(|(key, (t, n, l, st, ok))| {
+            let pieces: Vec<Value> =
+                found.iter().filter(|w| w.thick_mm.round() as u64 == *key).map(|w| json!({ "a": [w.a.x, w.a.y], "b": [w.b.x, w.b.y], "layer": w.layer })).collect();
+            json!({ "thickness": t, "count": n, "length": (l * 100.0).round() / 100.0, "style": st.name, "found": ok, "pieces": pieces })
+        })
         .collect();
     let mut out = json!({ "walls": listed, "groups": group_list, "styles": styles, "layers": layers });
     if apply && !found.is_empty() {
