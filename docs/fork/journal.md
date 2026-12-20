@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Phases : existant, à démolir, neuf
+
+Trois commandes dans Modification > Phase : « Marquer comme existant », « Marquer à démolir », « Marquer comme neuf ». Elles déplacent les objets sélectionnés sur un calque fabriqué à partir du leur : `MURS` donne `MURS-EXIST` (gris clair) et `MURS-DEMOL` (rouge, pointillé) ; « neuf » les remet sur le calque d'origine. Chaque métier garde donc ses calques, et on peut afficher, masquer ou tracer chaque phase avec les outils de calques. Les suffixes se lisent pareil en français et en anglais. Vérifié sur une image exportée.
+
 ## 2026-12-20 — Vérifier le plan
 
 Nouvelle commande « Vérifier le plan » (menu Dessin) : elle cherche ce qui cloche dans l'architecture sans que ça se voie : deux portes ou fenêtres l'une sur l'autre, une ouverture qui dépasse du morceau de mur, une ouverture plus haute que le mur (allège + hauteur), un mur vide, une pièce sans nom, sans surface ou dont le nom est en double. Elle rend le nombre de problèmes par type et les repères des objets. Elle ne modifie rien. Pas encore de fenêtre : le résultat s'affiche dans la ligne de commande.

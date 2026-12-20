@@ -118,3 +118,21 @@ fn plan_check_flags_overlapping_and_too_tall_openings_and_is_quiet_on_a_good_pla
     assert!(kinds.contains(&"openingOverlap"), "{r}");
     assert!(kinds.contains(&"openingTooTall"), "{r}");
 }
+
+#[test]
+fn phases_move_objects_to_a_layer_made_from_their_own_and_back() {
+    let mut s = metric();
+    let h = s.execute("line", &json!({"points": [[0, 0], [1000, 0]]})).unwrap()["handles"][0].clone();
+    s.execute("laymch", &json!({"handles": [h], "layer": "WALLS"})).unwrap();
+    let layer_of = |s: &mut Session| s.doc().unwrap().entity(cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap().common.layer.clone();
+    assert_eq!(layer_of(&mut s), "WALLS");
+    s.execute("phasedemolish", &json!({"handles": [h]})).unwrap();
+    assert_eq!(layer_of(&mut s), "WALLS-DEMOL");
+    let l = s.doc().unwrap().layer("WALLS-DEMOL").unwrap().clone();
+    assert_eq!(l.linetype, "DASHED");
+    assert!(s.doc().unwrap().linetype("DASHED").is_some(), "the dashed line type is loaded");
+    s.execute("phaseexisting", &json!({"handles": [h]})).unwrap();
+    assert_eq!(layer_of(&mut s), "WALLS-EXIST", "a phase is changed from the base layer, not stacked");
+    s.execute("phasenew", &json!({"handles": [h]})).unwrap();
+    assert_eq!(layer_of(&mut s), "WALLS");
+}

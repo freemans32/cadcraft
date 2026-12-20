@@ -4882,3 +4882,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Opening Dimensions	Cotes des ouvertures
 	Opening dimensions: {d} dimensions, {t} tags	Cotes des ouvertures : {d} cotes, {t} repères
 	Check Plan	Vérifier le plan
+	Mark as Existing	Marquer comme existant
+	Mark to Demolish	Marquer à démolir
+	Mark as New	Marquer comme neuf
+	Phase	Phase
