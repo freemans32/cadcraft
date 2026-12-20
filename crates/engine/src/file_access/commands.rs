@@ -100,6 +100,7 @@ pub const NO_FILES: &[&str] = &[
     "walladd",
     "plancheck",
     "roomcheck",
+    "clashes",
     "phaseexisting",
     "phasedemolish",
     "phasenew",

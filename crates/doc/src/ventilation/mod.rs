@@ -62,6 +62,7 @@ mod upright;
 pub(crate) mod xdata;
 mod arch_takeoff;
 mod plan_check;
+mod clash;
 mod xlsx;
 mod zone;
 
@@ -118,6 +119,7 @@ pub use titleblock::*;
 pub use trunking::*;
 pub use arch_takeoff::*;
 pub use plan_check::*;
+pub use clash::*;
 pub use xlsx::{SheetCell, Workbook};
 pub use zone::*;
 

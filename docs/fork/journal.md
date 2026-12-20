@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Vérifier les conflits (gaines contre structure)
+
+Nouvelle commande « Vérifier les conflits » (menu Dessin) : elle cherche les gaines qui rencontrent une poutre ou un poteau en plan, avec des hauteurs qui se recouvrent (dessous de la poutre et dessus, pied et tête du poteau, dessous de la gaine et son épaisseur). Une marge à garder autour de la structure peut être donnée. Une gaine sans altitude est signalée « incertaine » (seul le plan est comparé) : il faut lui donner une altitude. Les contours sont approchés par un trait épais, donc c'est à regarder au cas par cas. Le résultat donne les repères, le point et le repère de la poutre ou du poteau. Pas encore de fenêtre ni de marques sur le plan.
+
 ## 2026-12-20 — Vérifier les pièces
 
 Nouvelle commande « Vérifier les pièces » (menu Dessin) : elle liste chaque pièce avec sa surface et la surface de ses fenêtres (celles dont le mur est à moins de 30 cm de son contour), le rapport fenêtres / sol, et signale les pièces sous un minimum de surface (par partie du nom, ex. « chambre ») ou sous un rapport d'éclairement. Les limites sont celles de l'utilisateur : rien n'est supposé d'une réglementation, donc sans limite la commande liste seulement les pièces. Pas encore de fenêtre : le résultat s'affiche dans la ligne de commande.

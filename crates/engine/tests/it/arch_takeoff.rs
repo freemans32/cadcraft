@@ -156,3 +156,26 @@ fn room_check_counts_the_windows_of_a_room_and_uses_only_the_limits_it_is_given(
     assert_eq!(r["problems"], json!(0), "{r}");
     assert!(s.execute("roomcheck", &json!({"minimums": [{"match": "x"}]})).is_err());
 }
+
+#[test]
+fn clashes_find_a_duct_through_a_beam_only_where_the_heights_overlap() {
+    let mut s = metric();
+    s.execute("beamadd", &json!({"points": [[0, 0], [4000, 0]], "section": "IPE 240", "elevation": 2.5})).unwrap();
+    let duct = |s: &mut Session, x: f64, altitude: Option<f64>| {
+        let h = s.execute("ductadd", &json!({"points": [[x, -2000], [x, 2000]], "diameter": 200})).unwrap()["handles"][0].clone();
+        if let Some(a) = altitude {
+            s.execute("ductedit", &json!({"handle": h, "altitude": a})).unwrap();
+        }
+        h
+    };
+    let low = duct(&mut s, 1000.0, Some(2.4));
+    duct(&mut s, 2000.0, Some(3.5));
+    duct(&mut s, 3000.0, None);
+    duct(&mut s, 6000.0, Some(2.4));
+    let r = s.execute("clashes", &json!({})).unwrap();
+    assert_eq!((r["certain"].as_u64(), r["uncertain"].as_u64()), (Some(1), Some(1)), "above the beam and away from it: no clash; no altitude: uncertain. {r}");
+    assert_eq!(r["clashes"].as_array().unwrap().iter().find(|c| c["certain"] == json!(true)).unwrap()["duct"], low.clone());
+    // Room kept around the beam turns the duct just above it into a clash.
+    let r = s.execute("clashes", &json!({"clearance": 1000})).unwrap();
+    assert_eq!(r["certain"], json!(2), "{r}");
+}

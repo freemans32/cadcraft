@@ -25,11 +25,25 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} → {issues: [{kind, count, handles}], total}: what looks wrong in the architecture. kind is openingOverlap (two openings on top of each other), openingOutside (an opening \
              goes past its wall piece), openingTooTall (sill plus height is above the wall), wallEmpty, roomUnnamed, roomNoArea or roomNameTwice",
         ),
+        CommandSpec::new("clashes", "Check Clashes", run_clashes).menu(&["Draw", "Check Clashes"]).params(
+            "{clearance? (mm kept free around the structure, default 0)} → {clashes: [{duct, other, kind: beam|column, tag, at: [x, y], certain}], certain, uncertain}: the ducts that meet a beam or a column in plan with heights that overlap. \
+             certain false: the duct has no altitude (set it with DUCTEDIT altitude), only the plan was compared. The outlines are approximated, so look at each one",
+        ),
         CommandSpec::new("roomcheck", "Check Rooms", run_roomcheck).menu(&["Draw", "Check Rooms"]).params(
             "{minimums?: [{match (a part of the room's name), areaM2}], daylightRatio? (smallest window area over floor area)} → {rooms: [{name, areaM2, windowM2, daylightRatio, issues: [tooSmall|daylightLow], handle}], \
              problems}. The limits are yours: with none given the rooms are only listed",
         ),
     ]
+}
+
+fn run_clashes(s: &mut Session, p: &Value) -> Result<Value> {
+    let clearance = match p.get("clearance").filter(|v| !v.is_null()) {
+        None => 0.0,
+        Some(v) => v.as_f64().filter(|x| x.is_finite() && (0.0..=10_000.0).contains(x)).ok_or_else(|| bad("clashes", "`clearance` is 0 to 10000 mm"))?,
+    };
+    let list = s.doc()?.duct_struct_clashes(clearance);
+    let certain = list.iter().filter(|c| c.certain).count();
+    Ok(json!({"clashes": list, "certain": certain, "uncertain": list.len() - certain}))
 }
 
 fn run_roomcheck(s: &mut Session, p: &Value) -> Result<Value> {
