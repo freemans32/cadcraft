@@ -399,7 +399,10 @@ impl ConvertDlgState {
 
     /// The ticked layers that are walls, as the plan conversion would read them.
     fn wall_layers(&self) -> Vec<String> {
-        let kind = |n: &String| self.plan_params().and_then(|p| p["layers"][n.as_str()].as_str().map(str::to_string));
+        let kind = |n: &String| {
+            let chosen = self.choices.get(n).map(|c| c.kind.as_str()).filter(|k| *k != "auto");
+            chosen.or_else(|| self.rows.iter().find(|r| &r.name == n).map(|r| r.guess.as_str())).map(str::to_string)
+        };
         self.ticked.iter().filter(|n| kind(n).as_deref() == Some("wall")).cloned().collect()
     }
 
@@ -1097,7 +1100,11 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
                 });
                 row.col(|ui| detected_cell(ui, &r.plan));
                 if on {
-                    let c = st.choices.entry(r.name.clone()).or_default();
+                    // A layer ticked for the first time takes what its name says it is (walls, furniture…), not the duct reading of two lines.
+                    let c = st.choices.entry(r.name.clone()).or_insert_with(|| LayerChoice {
+                        kind: if is_plan(&r.guess) { r.guess.clone() } else { "auto".into() },
+                        ..LayerChoice::default()
+                    });
                     row.col(|ui| changed |= choose_kind(ui, ("convert_as", &r.name), layer_kinds(), &mut c.kind));
                     let duct = matches!(c.kind.as_str(), "auto" | "round" | "rect");
                     row.col(|ui| {
@@ -1370,7 +1377,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
-    egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 780.0)).show(ctx, |ui| {
         let tab_before = st.tab;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers"));
@@ -1514,7 +1521,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             if !st.wall_groups.is_empty() || has_wall_layers {
                 ui.horizontal(|ui| {
                     ui.label(crate::tl!("Lines alone as walls of (mm, 0 = leave them)"));
-                    let r = ui.add(egui::TextEdit::singleline(&mut st.wall_single).desired_width(60.0));
+                    let r = ui.add(egui::TextEdit::singleline(&mut st.wall_single).hint_text("0").desired_width(60.0));
                     if r.lost_focus() && r.changed() {
                         edited = true;
                     }

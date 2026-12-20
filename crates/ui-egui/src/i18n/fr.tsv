@@ -4856,7 +4856,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	The railings have the default height.	Les garde-corps ont la hauteur par défaut.
 	The columns have the default section: give each its own in Edit Structure.	Les poteaux ont la section par défaut : donne à chacun la sienne dans Modifier la structure.
 	No circle, small outline or block to make a column from.	Ni cercle, ni petit contour, ni bloc pour faire un poteau.
-	Each piece is the model of the catalogue nearest in size to its block: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc : change-le dans Modifier le mobilier.
+	Each piece is the model of the catalogue nearest in size to its block or outline: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc ou de son contour : change-le dans Modifier le mobilier.
 	Some rooms are not closed by walls and were left.	Des locaux ne sont pas fermés par des murs et ont été laissés.
 	Convert Plan	Convertir un plan
 	Ceiling	Plafond
