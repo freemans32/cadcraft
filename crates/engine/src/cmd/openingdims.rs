@@ -52,6 +52,11 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad("openingdims", "`lang` is fr or en")),
     };
     let (offset, spacing, text_h) = (number(p, "offset", 700.0)?, number(p, "spacing", 650.0)?, number(p, "textHeight", 150.0)?);
+    let cm = match str_param(p, "unit").map(|t| t.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("cm") => true,
+        Some("mm") => false,
+        Some(_) => return Err(bad("openingdims", "`unit` is cm or mm")),
+    };
     let tags = p.get("tags").and_then(Value::as_bool).unwrap_or(true);
     let space = s.space();
     let (chains, tag_at, unit) = {
@@ -63,6 +68,12 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // Millimetres to drawing units.
     let u = |mm: f64| mm / unit;
+    // The written value of a length given in drawing units: centimetres by default, millimetres on request.
+    let show = |len: f64| {
+        let v = if cm { len * unit / 10.0 } else { len * unit };
+        let t = format!("{:.1}", (v * 10.0).round() / 10.0);
+        t.strip_suffix(".0").map_or(t.clone(), str::to_string)
+    };
     let (mut dims, mut heights) = (0usize, 0usize);
     for c in &chains {
         let dir = Vec2::from_angle(c.angle);
@@ -78,20 +89,20 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         let (row1, row2) = (u(offset), u(offset + spacing));
         for w in cuts.windows(2) {
             if w[1] - w[0] > 1e-6 && dims < MAX_DIMS {
-                exec(s, "dimaligned", &json!({"p1": pt(at(w[0], 0.0)), "p2": pt(at(w[1], 0.0)), "at": pt(at((w[0] + w[1]) / 2.0, row1))}))?;
+                exec(s, "dimaligned", &json!({"p1": pt(at(w[0], 0.0)), "p2": pt(at(w[1], 0.0)), "at": pt(at((w[0] + w[1]) / 2.0, row1)), "text": show(w[1] - w[0])}))?;
                 dims += 1;
             }
         }
         // The height of each opening is written under its width, on the other side of the row's line (the width is the dimension's own text).
         if tags {
             for (a, b, h) in &c.openings {
-                let text = if h.fract().abs() < 1e-9 { format!("{h:.0}") } else { format!("{h}") };
+                let text = show(h / unit);
                 exec(s, "text", &json!({"at": pt(at((a + b) / 2.0, row1 + u(text_h) * 1.2)), "text": text, "height": u(text_h), "justify": "MC", "rotation": c.angle.to_degrees()}))?;
                 heights += 1;
             }
         }
         if c.end - c.start > 1e-6 && !c.openings.is_empty() && dims < MAX_DIMS {
-            exec(s, "dimaligned", &json!({"p1": pt(at(c.start, 0.0)), "p2": pt(at(c.end, 0.0)), "at": pt(at((c.start + c.end) / 2.0, row2))}))?;
+            exec(s, "dimaligned", &json!({"p1": pt(at(c.start, 0.0)), "p2": pt(at(c.end, 0.0)), "at": pt(at((c.start + c.end) / 2.0, row2)), "text": show(c.end - c.start)}))?;
             dims += 1;
         }
     }
