@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Vérifier les pièces
+
+Nouvelle commande « Vérifier les pièces » (menu Dessin) : elle liste chaque pièce avec sa surface et la surface de ses fenêtres (celles dont le mur est à moins de 30 cm de son contour), le rapport fenêtres / sol, et signale les pièces sous un minimum de surface (par partie du nom, ex. « chambre ») ou sous un rapport d'éclairement. Les limites sont celles de l'utilisateur : rien n'est supposé d'une réglementation, donc sans limite la commande liste seulement les pièces. Pas encore de fenêtre : le résultat s'affiche dans la ligne de commande.
+
 ## 2026-12-20 — Phases : existant, à démolir, neuf
 
 Trois commandes dans Modification > Phase : « Marquer comme existant », « Marquer à démolir », « Marquer comme neuf ». Elles déplacent les objets sélectionnés sur un calque fabriqué à partir du leur : `MURS` donne `MURS-EXIST` (gris clair) et `MURS-DEMOL` (rouge, pointillé) ; « neuf » les remet sur le calque d'origine. Chaque métier garde donc ses calques, et on peut afficher, masquer ou tracer chaque phase avec les outils de calques. Les suffixes se lisent pareil en français et en anglais. Vérifié sur une image exportée.

@@ -82,3 +82,82 @@ impl crate::Drawing {
             .collect()
     }
 }
+
+/// The limits to check the rooms against. They are the user's own values: nothing is assumed about a regulation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoomRules {
+    /// Smallest floor area (m²) of the rooms whose name contains the text (case ignored).
+    pub minimums: Vec<(String, f64)>,
+    /// Smallest ratio of the area of the windows of a room to its floor area.
+    pub daylight_ratio: Option<f64>,
+}
+
+/// One room of the report.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomReport {
+    pub name: String,
+    pub area_m2: f64,
+    pub window_m2: f64,
+    pub daylight_ratio: f64,
+    /// `tooSmall` or `daylightLow`.
+    pub issues: Vec<String>,
+    pub handle: String,
+}
+
+/// The distance from `p` to the closed outline.
+fn distance_to_outline(outline: &[cadcraft_geom::Vec2], p: cadcraft_geom::Vec2) -> f64 {
+    (0..outline.len())
+        .map(|i| {
+            let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+            let ab = b - a;
+            let t = if ab.dot(ab) > 0.0 { ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+            (p - (a + ab * t)).len()
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+impl crate::Drawing {
+    /// Each room of `space` with its area and the area of its windows (those in a wall within 300 mm of its outline), checked against `rules`.
+    pub fn room_report(&self, space: &crate::Space, rules: &RoomRules) -> Vec<RoomReport> {
+        let Some(store) = self.space(space) else { return Vec::new() };
+        let to_units = crate::WallUnits::of(self).to_units(1.0);
+        let mut rooms: Vec<(RoomReport, Vec<cadcraft_geom::Vec2>)> = store
+            .iter()
+            .filter_map(|e| {
+                let (p, outline) = self.space_outline(e.handle)?;
+                Some((RoomReport { name: p.name.clone(), area_m2: (p.area_m2() * 100.0).round() / 100.0, handle: format!("{:X}", e.handle.0), ..RoomReport::default() }, outline))
+            })
+            .collect();
+        for e in store.iter() {
+            let Some((p, hit)) = self.opening_host(e.handle) else { continue };
+            if !matches!(p.kind, crate::OpeningKind::Window | crate::OpeningKind::Bay) {
+                continue;
+            }
+            let near = rooms
+                .iter()
+                .enumerate()
+                .map(|(i, (_, o))| (i, distance_to_outline(o, hit.foot)))
+                .filter(|(_, d)| *d <= 300.0 * to_units)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((i, _)) = near {
+                rooms[i].0.window_m2 += p.width_mm * p.height_mm / 1.0e6;
+            }
+        }
+        let mut out: Vec<RoomReport> = rooms.into_iter().map(|(r, _)| r).collect();
+        for r in &mut out {
+            r.window_m2 = (r.window_m2 * 100.0).round() / 100.0;
+            r.daylight_ratio = if r.area_m2 > 0.0 { (r.window_m2 / r.area_m2 * 1000.0).round() / 1000.0 } else { 0.0 };
+            let lower = r.name.to_lowercase();
+            if rules.minimums.iter().any(|(m, a)| !m.is_empty() && lower.contains(&m.to_lowercase()) && r.area_m2 < *a) {
+                r.issues.push("tooSmall".into());
+            }
+            if rules.daylight_ratio.is_some_and(|min| r.daylight_ratio < min) {
+                r.issues.push("daylightLow".into());
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out.truncate(5000);
+        out
+    }
+}

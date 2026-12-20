@@ -136,3 +136,23 @@ fn phases_move_objects_to_a_layer_made_from_their_own_and_back() {
     s.execute("phasenew", &json!({"handles": [h]})).unwrap();
     assert_eq!(layer_of(&mut s), "WALLS");
 }
+
+#[test]
+fn room_check_counts_the_windows_of_a_room_and_uses_only_the_limits_it_is_given() {
+    let mut s = metric();
+    s.execute("spaceadd", &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "name": "Salon", "use": "mainRoom"})).unwrap();
+    let w = s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+    s.execute("openingadd", &json!({"wall": w, "distance": 2000, "from": "start", "type": "window", "width": 1500, "height": 1200})).unwrap();
+    // No limit given: the rooms are only listed.
+    let r = s.execute("roomcheck", &json!({})).unwrap();
+    assert_eq!(r["problems"], json!(0), "{r}");
+    let room = &r["rooms"][0];
+    assert!((room["areaM2"].as_f64().unwrap() - 12.0).abs() < 0.1, "{r}");
+    assert!((room["windowM2"].as_f64().unwrap() - 1.8).abs() < 0.01, "the window is the room's: {r}");
+    // The user's limits.
+    let r = s.execute("roomcheck", &json!({"minimums": [{"match": "salon", "areaM2": 15}], "daylightRatio": 0.2})).unwrap();
+    assert_eq!(r["rooms"][0]["issues"], json!(["tooSmall", "daylightLow"]), "{r}");
+    let r = s.execute("roomcheck", &json!({"minimums": [{"match": "salon", "areaM2": 9}], "daylightRatio": 0.1})).unwrap();
+    assert_eq!(r["problems"], json!(0), "{r}");
+    assert!(s.execute("roomcheck", &json!({"minimums": [{"match": "x"}]})).is_err());
+}

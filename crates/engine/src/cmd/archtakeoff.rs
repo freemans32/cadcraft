@@ -25,7 +25,30 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} → {issues: [{kind, count, handles}], total}: what looks wrong in the architecture. kind is openingOverlap (two openings on top of each other), openingOutside (an opening \
              goes past its wall piece), openingTooTall (sill plus height is above the wall), wallEmpty, roomUnnamed, roomNoArea or roomNameTwice",
         ),
+        CommandSpec::new("roomcheck", "Check Rooms", run_roomcheck).menu(&["Draw", "Check Rooms"]).params(
+            "{minimums?: [{match (a part of the room's name), areaM2}], daylightRatio? (smallest window area over floor area)} → {rooms: [{name, areaM2, windowM2, daylightRatio, issues: [tooSmall|daylightLow], handle}], \
+             problems}. The limits are yours: with none given the rooms are only listed",
+        ),
     ]
+}
+
+fn run_roomcheck(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut rules = cadcraft_doc::RoomRules::default();
+    if let Some(list) = p.get("minimums") {
+        for m in list.as_array().ok_or_else(|| bad("roomcheck", "`minimums` is a list of {match, areaM2}"))? {
+            match (m.get("match").and_then(Value::as_str), m.get("areaM2").and_then(Value::as_f64)) {
+                (Some(t), Some(a)) if a.is_finite() && a >= 0.0 => rules.minimums.push((t.to_string(), a)),
+                _ => return Err(bad("roomcheck", "each minimum is {match: text, areaM2: number}")),
+            }
+        }
+    }
+    if let Some(v) = p.get("daylightRatio").filter(|v| !v.is_null()) {
+        rules.daylight_ratio = Some(v.as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or_else(|| bad("roomcheck", "`daylightRatio` is a number"))?);
+    }
+    let space = s.space();
+    let rooms = s.doc()?.room_report(&space, &rules);
+    let problems = rooms.iter().filter(|r| !r.issues.is_empty()).count();
+    Ok(json!({"rooms": rooms, "problems": problems}))
 }
 
 fn run_plancheck(s: &mut Session, _p: &Value) -> Result<Value> {
