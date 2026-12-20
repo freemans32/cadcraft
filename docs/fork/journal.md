@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Conversion des portes : le calque d'origine s'éteint aussi
+
+Quand quelques portes ou fenêtres ne se posaient pas (aucun mur), le calque d'origine restait affiché et les arcs et battants d'origine se superposaient aux portes converties, ce qui donnait l'impression que la conversion ne marchait pas. Maintenant, si la majorité des portes est faite, le calque s'éteint quand même ; la fenêtre le dit (les non converties sont cachées avec lui, à réafficher pour les voir).
+
 ## 2026-12-20 — Conversion : bouton Montrer, mobilier tracé en lignes, murs à travers les fenêtres
 
 1. Dans la liste des morceaux de mur, un bouton « Montrer » par épaisseur sélectionne sur le dessin les lignes d'origine de ces morceaux et zoome dessus.

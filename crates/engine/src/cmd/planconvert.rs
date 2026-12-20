@@ -698,7 +698,8 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
         // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
         // The gap is closed first, so the opening sits in a whole wall and the wall runs through it.
         bridge_gap(s, at, width);
-        if place(s).is_ok() {
+        let placed = place(s);
+        if placed.is_ok() {
             made += 1;
         } else {
             left += 1;
@@ -1103,7 +1104,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         match run_step(s, id, &assign, aside, rooms, &wall_styles) {
             Ok(Some(mut d)) => {
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.
-                if aside && d.made > 0 && d.skipped == 0 && ASIDE_BY_TURNING_OFF.contains(id) {
+                // Doors and windows drawn as lines leave a few that fit no wall: when most were made, the layer is turned off all the same.
+                let mostly = *id == "door" && d.made >= d.skipped;
+                if aside && d.made > 0 && (d.skipped == 0 || mostly) && ASIDE_BY_TURNING_OFF.contains(id) {
+                    if d.skipped > 0 {
+                        d.notes.push("Some were not converted and are hidden with their layer: turn it on to see them.".into());
+                    }
                     let roles: &[&str] = if *id == "door" { &["door", "window"] } else { &[id] };
                     let d_mut = s.doc_mut()?;
                     for layer in roles.iter().flat_map(|r| assign.layers_of(r).iter()).filter(|l| l.as_str() != "0") {
