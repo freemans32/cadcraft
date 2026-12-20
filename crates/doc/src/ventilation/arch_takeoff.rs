@@ -358,10 +358,10 @@ pub struct OpeningChain {
     pub angle: f64,
     pub left: f64,
     pub right: f64,
-    /// Where the wall's piece starts and ends along the segment, and the edges of its openings (start, end), in order; drawing units.
+    /// Where the wall's piece starts and ends along the segment, and the edges of its openings (start, end, height in mm), in order; drawing units.
     pub start: f64,
     pub end: f64,
-    pub openings: Vec<(f64, f64)>,
+    pub openings: Vec<(f64, f64, f64)>,
 }
 
 impl crate::Drawing {
@@ -383,7 +383,7 @@ impl crate::Drawing {
                 openings: Vec::new(),
             });
             let half = p.width() / 2.0;
-            c.openings.push((hit.along - half, hit.along + half));
+            c.openings.push((hit.along - half, hit.along + half, p.height_mm));
         }
         let mut out: Vec<OpeningChain> = by.into_values().take(MAX_ROWS).collect();
         for c in &mut out {

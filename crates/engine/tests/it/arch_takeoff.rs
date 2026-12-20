@@ -95,7 +95,8 @@ fn opening_dimensions_stack_a_row_of_parts_and_a_whole_row_and_tag_each_opening(
     // The parts: wall, door, wall, window, wall (five), and the whole piece.
     assert_eq!((r["dimensions"].as_u64(), r["tags"].as_u64()), (Some(6), Some(2)), "{r}");
     assert_eq!(count(&mut s, "dim") - before.0, 6);
-    assert_eq!(count(&mut s, "text") - before.1, 2);
+    assert_eq!(count(&mut s, "text") - before.1, 4, "a tag and a height for each opening");
+    assert_eq!(r["heights"], json!(2));
     // One undo step puts the drawing back.
     s.execute("undo", &json!({})).unwrap();
     assert_eq!(count(&mut s, "dim"), before.0);

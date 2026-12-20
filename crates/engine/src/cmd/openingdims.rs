@@ -1,6 +1,6 @@
 //! OPENINGDIMS: the stacked dimensions of the doors and windows, and their tags. For each straight piece of wall that has openings, one row of
 //! dimensions chains the wall piece's parts (the solid parts between the openings, and the openings themselves) and a second row, further out,
-//! gives the whole piece; each opening also gets its tag (the one of the Architecture quantities: P1, F1…) written beside it.
+//! gives the whole piece, and under the width of each opening its height is written; each opening also gets its tag (the one of the Architecture quantities: P1, F1…) written beside it.
 
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -14,9 +14,9 @@ const MAX_DIMS: usize = 2000;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("openingdims", "Opening Dimensions", run_openingdims).menu(&["Dimension", "Opening Dimensions"]).params(
-            "{side?: left|right (the side of the wall the rows are drawn on, default left of the wall's direction), offset? (mm from the wall's face to the first row, default 500), \
-             spacing? (mm between the two rows, default 400), tags?: bool (write the tag of each opening, default true), textHeight? (mm, default 150), lang?: fr|en (P/F or D/W)} \
-             → {dimensions, tags}",
+            "{side?: left|right (the side of the wall the rows are drawn on, default left of the wall's direction), offset? (mm from the wall's face to the first row, default 700), \
+             spacing? (mm between the two rows, default 650), tags?: bool (write the tag of each opening, default true), textHeight? (mm, default 150), lang?: fr|en (P/F or D/W)} \
+             → {dimensions, tags, heights}",
         ),
     ]
 }
@@ -51,7 +51,7 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         Some("fr") => true,
         Some(_) => return Err(bad("openingdims", "`lang` is fr or en")),
     };
-    let (offset, spacing, text_h) = (number(p, "offset", 500.0)?, number(p, "spacing", 400.0)?, number(p, "textHeight", 150.0)?);
+    let (offset, spacing, text_h) = (number(p, "offset", 700.0)?, number(p, "spacing", 650.0)?, number(p, "textHeight", 150.0)?);
     let tags = p.get("tags").and_then(Value::as_bool).unwrap_or(true);
     let space = s.space();
     let (chains, tag_at, unit) = {
@@ -63,7 +63,7 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // Millimetres to drawing units.
     let u = |mm: f64| mm / unit;
-    let mut dims = 0usize;
+    let (mut dims, mut heights) = (0usize, 0usize);
     for c in &chains {
         let dir = Vec2::from_angle(c.angle);
         let normal = Vec2::new(-dir.y, dir.x) * side;
@@ -71,7 +71,7 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         let at = |along: f64, out: f64| c.origin + dir * along + normal * (face + out);
         // The row of the parts, then the whole piece.
         let mut cuts = vec![c.start];
-        for (a, b) in &c.openings {
+        for (a, b, _) in &c.openings {
             cuts.extend([*a, *b]);
         }
         cuts.push(c.end);
@@ -80,6 +80,14 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
             if w[1] - w[0] > 1e-6 && dims < MAX_DIMS {
                 exec(s, "dimaligned", &json!({"p1": pt(at(w[0], 0.0)), "p2": pt(at(w[1], 0.0)), "at": pt(at((w[0] + w[1]) / 2.0, row1))}))?;
                 dims += 1;
+            }
+        }
+        // The height of each opening is written under its width, on the other side of the row's line (the width is the dimension's own text).
+        if tags {
+            for (a, b, h) in &c.openings {
+                let text = if h.fract().abs() < 1e-9 { format!("{h:.0}") } else { format!("{h}") };
+                exec(s, "text", &json!({"at": pt(at((a + b) / 2.0, row1 + u(text_h) * 1.2)), "text": text, "height": u(text_h), "justify": "MC", "rotation": c.angle.to_degrees()}))?;
+                heights += 1;
             }
         }
         if c.end - c.start > 1e-6 && !c.openings.is_empty() && dims < MAX_DIMS {
@@ -110,5 +118,5 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(json!({"dimensions": dims, "tags": written}))
+    Ok(json!({"dimensions": dims, "tags": written, "heights": heights}))
 }
