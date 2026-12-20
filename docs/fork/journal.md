@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Notices avec images, Convertir plus fiable à la première coche
+- Les notices « Convertir un plan existant » et « Métré, phases et vérifications » ont des **images** prises dans le logiciel (plan d'exemple inventé, `docs/fork/images/`).
+- Dans Convertir, un calque coché très vite (mobilier, portes) n'est plus pris pour des gaines ; le tableau des morceaux de mur apparaît dès que le calque des murs est coché.
+
 ## 2026-12-20 — Conversion : traits seuls en murs
 
 Un mur tracé avec une seule ligne (sans face en face) n'était pas converti. La fenêtre de conversion a un champ « Traits seuls en murs de (mm) » (0 = les laisser, par défaut) : une ligne de 60 cm ou plus d'un calque de murs, sans face en face, devient un mur de cette épaisseur centré sur la ligne. Le style de la bibliothèque le plus proche est choisi comme pour les autres murs. Paramètre moteur : `single` (wallconvert), `wallSingle` (planconvert).
