@@ -1,0 +1,868 @@
+//! PLANCONVERT: a whole plan drawn elsewhere, made CADCraft objects. Every layer and every block of the plan is given a role from its
+//! name (wall, door, window, roof, slab, column, beam, curtain wall, furniture, sanitary fixture, HVAC, or left as it is); what the name
+//! does not settle is flagged with a doubt, and the caller may give another role to any of them before converting. The conversion then
+//! runs one step per role, in the order a building is made (walls, openings, structure, furniture, rooms, HVAC), by the commands that
+//! make those objects, so the objects are the same as drawn by hand.
+//!
+//! A tool that makes objects from a plan joins the conversion by one entry in [`ROLES`] (its words and the commands it makes objects
+//! with) and one step in [`STEPS`]; the test at the end fails for an object-making command that is in neither this table nor
+//! [`NOT_CONVERTED`], so a new tool is not forgotten.
+
+use std::collections::BTreeMap;
+
+use cadcraft_doc::{BlockBox, DOOR_WORDS, Drawing, Entity, EntityKind, Handle, WINDOW_WORDS};
+use cadcraft_geom::Vec2;
+use serde_json::{Value, json};
+
+use super::ductconvert::{block_name, guess as hvac_block_guess, guess_layer, says};
+use super::spacedetect::WALL_WORDS;
+use super::{CommandSpec, bad, bool_or, reject_unknown_params};
+use crate::{Result, Session};
+
+const CMD: &str = "planconvert";
+
+/// Most objects one step makes.
+const MAX_MADE: usize = 3000;
+/// The layer the old blocks of a conversion are set aside on (frozen).
+const ASIDE_LAYER: &str = "A-CONVERT-OLD";
+
+/// What a layer or a block of a plan can be converted as.
+pub struct Role {
+    pub id: &'static str,
+    /// The name in English, translated where it is shown.
+    pub label: &'static str,
+    pub group: &'static str,
+    /// Words of a layer or block name that say it (lower case).
+    pub words: &'static [&'static str],
+    /// The commands the conversion makes objects with.
+    pub makes: &'static [&'static str],
+    /// Whether a block can be this (a door, a column, a piece of furniture…), not only a layer.
+    pub blocks: bool,
+}
+
+/// The roles, in the order their words are looked for in a name: the first that matches is the guess, the others make it doubtful.
+pub const ROLES: &[Role] = &[
+    Role {
+        id: "ignore",
+        label: "Leave as it is",
+        group: "Other",
+        words: &[
+            "cote", "cotation", "dim", "texte", "text", "annot", "hach", "hatch", "defpoints", "axe", "axis", "grille", "grid", "cartouche", "titre",
+            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue",
+        ],
+        makes: &[], blocks: false
+    },
+    Role {
+        id: "curtain",
+        label: "Curtain wall",
+        group: "Architecture",
+        words: &["mur rideau", "mur-rideau", "murrideau", "mur_rideau", "curtain", "facade vitr", "façade vitr"],
+        makes: &["curtainadd"], blocks: false
+    },
+    Role { id: "door", label: "Doors", group: "Architecture", words: &["porte", "door"], makes: &["openingconvert", "openingadd"], blocks: true },
+    Role {
+        id: "window",
+        label: "Windows",
+        group: "Architecture",
+        words: &["fenetre", "fenêtre", "window", "vitr", "glaz", "baie"],
+        makes: &["openingconvert"], blocks: true
+    },
+    Role { id: "roof", label: "Roof", group: "Architecture", words: &["toit", "toiture", "roof", "couverture"], makes: &["roofadd"], blocks: false },
+    Role {
+        id: "slab",
+        label: "Slabs and floors",
+        group: "Architecture",
+        words: &["dalle", "slab", "plancher", "floor", "radier", "fondation", "foundation"],
+        makes: &["slabadd"], blocks: false
+    },
+    Role { id: "column", label: "Columns", group: "Structure", words: &["poteau", "pilier", "colonne", "column"], makes: &["columnadd"], blocks: true },
+    Role { id: "beam", label: "Beams", group: "Structure", words: &["poutre", "beam", "solive", "linteau"], makes: &["beamadd"], blocks: false },
+    Role {
+        id: "ceiling",
+        label: "Ceilings",
+        group: "Architecture",
+        words: &["plafond", "ceiling", "faux plafond"],
+        makes: &["ceilingadd"], blocks: false
+    },
+    Role {
+        id: "rail",
+        label: "Railings",
+        group: "Architecture",
+        words: &["garde-corps", "garde corps", "gardecorps", "rambarde", "balustrade", "railing"],
+        makes: &["railadd"], blocks: false
+    },
+    Role {
+        id: "sanitary",
+        label: "Sanitary fixtures",
+        group: "Plumbing",
+        words: &["sanit", "wc", "toilet", "lavabo", "douche", "baignoire", "vasque", "bidet", "urinoir", "evier", "évier"],
+        makes: &["fixtureadd"], blocks: true
+    },
+    Role {
+        id: "furniture",
+        label: "Furniture",
+        group: "Furniture",
+        words: &["meuble", "mobilier", "furniture", "ameublement"],
+        makes: &["furnitureadd"], blocks: true
+    },
+    Role {
+        id: "hvac",
+        label: "HVAC, controls and electrical devices",
+        group: "HVAC",
+        words: &[
+            "gaine", "duct", "cvc", "hvac", "ventil", "vmc", "clim", "soufflage", "reprise", "extraction", "air neuf", "frigo", "condensat", "vrv",
+            "vrf",
+        ],
+        makes: &["ductconvert"], blocks: false
+    },
+    Role { id: "wall", label: "Walls", group: "Architecture", words: WALL_WORDS, makes: &["wallconvert"], blocks: false },
+];
+
+/// The object-making commands the conversion has no step for, and why: a test checks every other one is in [`ROLES`].
+#[cfg(test)]
+const NOT_CONVERTED: &[(&str, &str)] = &[
+    ("slabhole", "an opening in a slab is made from the slab"),
+    ("spaceadd", "rooms are found from the walls by the rooms step"),
+    ("stairadd", "a stair's flight cannot be read from lines yet: draw it with the stair tool"),
+    ("sectionadd", "a section view is not an element of a plan"),
+];
+
+/// Whether `id` is a role, or `hvac:<kind>`.
+fn valid_role(id: &str) -> bool {
+    id == "none" || ROLES.iter().any(|r| r.id == id) || id.starts_with("hvac:")
+}
+
+fn role(id: &str) -> Option<&'static Role> {
+    ROLES.iter().find(|r| r.id == id)
+}
+
+/// A role as the window lists it.
+pub struct PlanRole {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub group: &'static str,
+    pub blocks: bool,
+}
+
+/// The roles a layer or block can be converted as, apart from « leave it » and the HVAC ones, which the window already has.
+pub fn plan_roles() -> Vec<PlanRole> {
+    ROLES.iter().filter(|r| !matches!(r.id, "ignore" | "hvac")).map(|r| PlanRole { id: r.id, label: r.label, group: r.group, blocks: r.blocks }).collect()
+}
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![CommandSpec::new(CMD, "Convert Plan", run).params(
+        "{apply? (false: only the roles found), layers? ({layer: role}: the role to give a layer instead of the one its name says), blocks? ({block: role}), \
+         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), aside? (set the converted blocks aside on a frozen \
+         layer, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
+         role, how, doubt?}], warnings, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
+         block or `none`.",
+    )]
+}
+
+/// What a layer holds, counted by sort.
+#[derive(Clone, Copy, Default)]
+struct Content {
+    lines: usize,
+    open: usize,
+    closed: usize,
+    circles: usize,
+    arcs: usize,
+    blocks: usize,
+    texts: usize,
+    other: usize,
+}
+
+impl Content {
+    fn total(&self) -> usize {
+        self.lines + self.open + self.closed + self.circles + self.arcs + self.blocks + self.texts + self.other
+    }
+    fn json(&self) -> Value {
+        json!({ "lines": self.lines, "open": self.open, "closed": self.closed, "circles": self.circles, "arcs": self.arcs, "blocks": self.blocks,
+                "texts": self.texts, "other": self.other })
+    }
+}
+
+struct LayerRow {
+    name: String,
+    content: Content,
+    role: String,
+    how: &'static str,
+    doubt: Option<String>,
+    hidden: bool,
+}
+
+struct BlockRow {
+    name: String,
+    count: usize,
+    layer: String,
+    role: String,
+    how: &'static str,
+    doubt: Option<String>,
+}
+
+/// The layers and blocks of model space with the role each seems to have.
+struct Analysis {
+    layers: Vec<LayerRow>,
+    blocks: Vec<BlockRow>,
+}
+
+fn scan(d: &Drawing) -> (BTreeMap<String, Content>, BTreeMap<String, (usize, String)>) {
+    let mut layers: BTreeMap<String, Content> = BTreeMap::new();
+    let mut blocks: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for e in d.model.iter() {
+        let c = layers.entry(e.common.layer.clone()).or_default();
+        match &e.kind {
+            EntityKind::Line(_) => c.lines += 1,
+            EntityKind::LwPolyline(p) if p.closed => c.closed += 1,
+            EntityKind::LwPolyline(_) => c.open += 1,
+            EntityKind::Circle(_) => c.circles += 1,
+            EntityKind::Arc(_) => c.arcs += 1,
+            EntityKind::Text(_) | EntityKind::MText(_) => c.texts += 1,
+            EntityKind::Insert(i) => {
+                c.blocks += 1;
+                blocks.entry(block_name(&i.block)).or_insert_with(|| (0, e.common.layer.clone())).0 += 1;
+            }
+            _ => c.other += 1,
+        }
+    }
+    (layers, blocks)
+}
+
+/// The roles whose words `name` says, in the order of [`ROLES`].
+fn named_roles(name: &str) -> Vec<&'static str> {
+    let n = name.to_lowercase();
+    ROLES.iter().filter(|r| says(&n, r.words)).map(|r| r.id).collect()
+}
+
+/// What is wrong with giving `role` to a layer with this content, as a code the window words.
+fn content_doubt(role: &str, c: &Content) -> Option<&'static str> {
+    let curves = c.lines + c.open + c.closed + c.arcs;
+    match role {
+        "wall" | "beam" | "curtain" if curves == 0 => Some("noLines"),
+        "roof" | "slab" if c.closed == 0 => Some("noClosed"),
+        "column" if c.circles + c.blocks + c.closed == 0 => Some("noSymbols"),
+        "door" | "window" | "furniture" | "sanitary" if c.blocks == 0 => Some("noBlocks"),
+        _ => None,
+    }
+}
+
+fn detect_layer(name: &str, c: &Content, ducts: u64) -> (String, &'static str, Option<String>) {
+    let named = named_roles(name);
+    if let Some(first) = named.first() {
+        let doubt = match (named.get(1), content_doubt(first, c)) {
+            (_, Some(code)) => Some(code.to_string()),
+            (Some(other), None) => Some(format!("alsoSays:{other}")),
+            _ => None,
+        };
+        return ((*first).to_string(), "name", doubt);
+    }
+    match guess_layer(name) {
+        "ignore" => ("ignore".into(), "name", None),
+        "auto" if ducts > 0 => ("hvac".into(), "content", None),
+        "auto" => ("none".into(), "none", None),
+        _ => ("hvac".into(), "name", None),
+    }
+}
+
+fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<String>) {
+    let n = name.to_lowercase();
+    let by_words = if says(&n, WINDOW_WORDS) {
+        Some("window")
+    } else if says(&n, DOOR_WORDS) {
+        Some("door")
+    } else if sanitary_kind(&n).is_some() {
+        Some("sanitary")
+    } else if furniture_ids(&n).is_some() {
+        Some("furniture")
+    } else if says(&n, role("column").map_or(&[], |r| r.words)) {
+        Some("column")
+    } else if hvac_block_guess(name) != "ignore" {
+        Some("hvac")
+    } else {
+        None
+    };
+    if let Some(r) = by_words {
+        return (r.into(), "name", None);
+    }
+    // A block that says nothing of itself is what its layer holds, when that is a sort of block.
+    if ["door", "window", "sanitary", "furniture", "column"].contains(&layer_role) {
+        return (layer_role.into(), "content", Some("fromLayer".into()));
+    }
+    ("none".into(), "none", None)
+}
+
+/// The ducts the existing tool finds on each layer (it reads shapes, not names).
+fn ducts_found(s: &mut Session) -> BTreeMap<String, u64> {
+    let r = s.execute("ductconvert", &json!({ "preview": true })).unwrap_or(Value::Null);
+    r["found"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_u64().map(|n| (k.to_lowercase(), n))).collect()).unwrap_or_default()
+}
+
+fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
+    let ducts = ducts_found(s);
+    let d = s.doc()?;
+    let over = |key: &str| -> Result<BTreeMap<String, String>> {
+        let mut out = BTreeMap::new();
+        match p.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(o)) => {
+                for (name, v) in o {
+                    let id = v.as_str().filter(|id| valid_role(id)).ok_or_else(|| bad(CMD, format!("`{key}.{name}` is not a role")))?;
+                    out.insert(name.to_lowercase(), id.to_string());
+                }
+            }
+            Some(_) => return Err(bad(CMD, format!("`{key}` is an object {{name: role}}"))),
+        }
+        Ok(out)
+    };
+    let (layer_over, block_over) = (over("layers")?, over("blocks")?);
+    let (layers, blocks) = scan(d);
+    let mut rows = Vec::new();
+    for (name, c) in layers.iter().filter(|(_, c)| c.total() > 0) {
+        let (mut role, mut how, mut doubt) = detect_layer(name, c, ducts.get(&name.to_lowercase()).copied().unwrap_or(0));
+        if let Some(chosen) = layer_over.get(&name.to_lowercase()) {
+            role = chosen.clone();
+            how = "chosen";
+            doubt = content_doubt(&role, c).map(str::to_string);
+        }
+        let hidden = d.layer(name).is_some_and(|l| !l.on || l.frozen);
+        rows.push(LayerRow { name: name.clone(), content: *c, role, how, doubt, hidden });
+    }
+    let role_of_layer: BTreeMap<&str, &str> = rows.iter().map(|r| (r.name.as_str(), r.role.as_str())).collect();
+    let mut brows = Vec::new();
+    for (name, (count, layer)) in &blocks {
+        let on = role_of_layer.get(layer.as_str()).copied().unwrap_or("none");
+        let (mut role, mut how, mut doubt) = detect_block(name, on);
+        if let Some(chosen) = block_over.get(&name.to_lowercase()) {
+            role = chosen.clone();
+            how = "chosen";
+            doubt = None;
+        }
+        brows.push(BlockRow { name: name.clone(), count: *count, layer: layer.clone(), role, how, doubt });
+    }
+    Ok(Analysis { layers: rows, blocks: brows })
+}
+
+fn analysis_json(a: &Analysis) -> Value {
+    let layers: Vec<Value> = a
+        .layers
+        .iter()
+        .map(|r| {
+            json!({ "name": r.name, "objects": r.content.total(), "content": r.content.json(), "role": r.role, "how": r.how, "doubt": r.doubt,
+                    "hidden": r.hidden })
+        })
+        .collect();
+    let blocks: Vec<Value> = a
+        .blocks
+        .iter()
+        .map(|b| json!({ "name": b.name, "count": b.count, "layer": b.layer, "role": b.role, "how": b.how, "doubt": b.doubt }))
+        .collect();
+    let roles: Vec<Value> = ROLES.iter().map(|r| json!({ "id": r.id, "label": r.label, "group": r.group, "makes": r.makes })).collect();
+    json!({ "roles": roles, "layers": layers, "blocks": blocks, "warnings": warnings(a) })
+}
+
+/// What the caller should look at before converting, as codes with their counts.
+fn warnings(a: &Analysis) -> Vec<Value> {
+    let mut out = Vec::new();
+    let unknown = a.layers.iter().filter(|r| r.role == "none").count();
+    if unknown > 0 {
+        out.push(json!({ "code": "unknownLayers", "count": unknown }));
+    }
+    let doubtful = a.layers.iter().filter(|r| r.doubt.is_some()).count() + a.blocks.iter().filter(|b| b.doubt.is_some()).count();
+    if doubtful > 0 {
+        out.push(json!({ "code": "doubtful", "count": doubtful }));
+    }
+    let hidden = a.layers.iter().filter(|r| r.hidden && r.role != "none" && r.role != "ignore").count();
+    if hidden > 0 {
+        out.push(json!({ "code": "hidden", "count": hidden }));
+    }
+    let walls = a.layers.iter().filter(|r| r.role == "wall").count();
+    if walls == 0 && a.layers.iter().any(|r| r.role == "door" || r.role == "window") {
+        out.push(json!({ "code": "openingsWithoutWalls", "count": 0 }));
+    }
+    out
+}
+
+// ---------------------------------------------------------------- the words of furniture and sanitary fixtures
+
+/// A furniture block's name → the models of the catalogue it may be; the nearest in size is taken.
+const FURNITURE: &[(&[&str], &[&str])] = &[
+    (&["table basse", "coffee table"], &["coffeeTable"]),
+    (&["canape", "canapé", "sofa", "divan", "banquette"], &["sofa2", "sofa3", "sofaCorner"]),
+    (&["fauteuil", "armchair"], &["armchair"]),
+    (&["pouf"], &["pouf"]),
+    (&["lit", "bed", "couchage"], &["bed90", "bed140", "bed160", "bed180", "cot"]),
+    (&["chevet", "bedside"], &["bedside"]),
+    (&["commode", "dresser"], &["dresser"]),
+    (&["armoire", "penderie", "wardrobe"], &["wardrobe"]),
+    (&["bibliotheque", "bibliothèque", "bookcase", "etagere", "étagère", "rayonnage"], &["bookcase", "shelving"]),
+    (&["buffet", "sideboard", "enfilade"], &["sideboard"]),
+    (&["table", "tbl"], &["table4", "table6", "table8", "tableRound4", "tableRound6", "cafeTable", "meet6", "meet10", "meet14", "meetOval"]),
+    (&["chaise", "chair", "siege", "siège", "tabouret"], &["chair", "officeChair", "visitorChair", "barStool"]),
+    (&["bureau", "desk"], &["desk140", "desk160", "deskPedestal", "deskL", "deskExec"]),
+    (&["frigo", "refrig", "réfrig", "fridge"], &["fridge", "fridgeFreezer", "fridgeAmerican"]),
+    (&["congelateur", "congélateur", "freezer"], &["chestFreezer"]),
+    (&["four", "oven"], &["oven"]),
+    (&["plaque", "hob", "cuisiniere", "cuisinière"], &["hob"]),
+    (&["hotte", "hood"], &["hood"]),
+    (&["micro-onde", "microwave"], &["microwave"]),
+    (&["seche-linge", "sèche-linge", "dryer"], &["dryer"]),
+    (&["meuble tv", "television", "télévision"], &["tvUnit"]),
+    (&["piano"], &["piano"]),
+    (&["cheminee", "cheminée", "fireplace"], &["fireplace"]),
+    (&["poele", "poêle", "stove"], &["woodStove"]),
+    (&["tapis", "rug"], &["rug"]),
+    (&["plante", "plant"], &["plant"]),
+    (&["ilot", "îlot", "island"], &["island"]),
+    (&["plan de travail", "worktop", "paillasse"], &["worktop"]),
+    (&["casier", "locker", "vestiaire"], &["locker", "lockers4"]),
+    (&["classeur", "filing"], &["filingHigh", "filingLow"]),
+    (&["comptoir", "accueil", "reception"], &["reception", "barCounter"]),
+    (&["imprimante", "printer"], &["printer"]),
+    (&["photocopieur", "copieur", "copier"], &["copier"]),
+    (&["ordinateur", "computer"], &["computer"]),
+    (&["meuble", "mobilier", "furniture"], &[]),
+];
+
+/// The models a furniture block's name allows (all of the catalogue for a generic « meuble »), `None` when it says nothing of furniture.
+fn furniture_ids(name: &str) -> Option<Vec<&'static str>> {
+    let n = name.to_lowercase();
+    let (_, ids) = FURNITURE.iter().find(|(words, _)| says(&n, words))?;
+    Some(if ids.is_empty() { cadcraft_doc::furniture_models().iter().map(|m| m.id).collect() } else { ids.to_vec() })
+}
+
+/// A sanitary block's name → the kind of fixture it is.
+const SANITARY: &[(&[&str], &str)] = &[
+    (&["urinoir", "urinal"], "urinal"),
+    (&["lave-main", "lave main", "lave-mains", "handbasin"], "handBasin"),
+    (&["double vasque", "doublebasin"], "doubleBasin"),
+    (&["lavabo", "vasque", "washbasin", "basin"], "washbasin"),
+    (&["douche", "shower", "receveur"], "shower"),
+    (&["baignoire", "bath"], "bath"),
+    (&["bidet"], "bidet"),
+    (&["vidoir", "slop"], "slopSink"),
+    (&["siphon", "floor drain", "avaloir"], "floorDrain"),
+    (&["evier", "évier", "sink"], "sinkSingle"),
+    (&["lave-linge", "lave linge", "machine a laver", "machine à laver", "washing"], "washingMachine"),
+    (&["lave-vaisselle", "lave vaisselle", "dishwasher"], "dishwasher"),
+    (&["chauffe-eau", "chauffe eau", "cumulus", "ballon", "water heater"], "waterHeater"),
+    (&["robinet", "puisage", "tap"], "tap"),
+    (&["wc pmr", "wc handicap", "toilet accessible"], "wcAccessible"),
+    (&["wc au sol", "wc sol", "cuvette", "toilet"], "wcFloor"),
+    (&["wc"], "wcWallHung"),
+];
+
+fn sanitary_kind(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase();
+    SANITARY.iter().find(|(words, _)| says(&n, words)).map(|(_, kind)| *kind)
+}
+
+// ---------------------------------------------------------------- the conversion
+
+/// The names given each role, from the analysis.
+#[derive(Default)]
+struct Assign {
+    layers: BTreeMap<String, Vec<String>>,
+    blocks: BTreeMap<String, Vec<String>>,
+}
+
+impl Assign {
+    fn of(a: &Analysis, only: &[String], include_hidden: bool) -> Assign {
+        let mut out = Assign::default();
+        let wanted = |r: &str| only.is_empty() || only.iter().any(|o| o == r || r.starts_with("hvac:") && o == "hvac");
+        for r in a.layers.iter().filter(|r| r.role != "none" && r.role != "ignore" && wanted(&r.role) && (include_hidden || !r.hidden || r.how == "chosen"))
+        {
+            out.layers.entry(r.role.clone()).or_default().push(r.name.clone());
+        }
+        for b in a.blocks.iter().filter(|b| b.role != "none" && b.role != "ignore" && wanted(&b.role)) {
+            out.blocks.entry(b.role.clone()).or_default().push(b.name.clone());
+        }
+        out
+    }
+    fn layers_of(&self, role: &str) -> &[String] {
+        self.layers.get(role).map_or(&[], Vec::as_slice)
+    }
+    fn blocks_of(&self, role: &str) -> &[String] {
+        self.blocks.get(role).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// What one step made.
+#[derive(Default)]
+struct Done {
+    made: usize,
+    skipped: usize,
+    notes: Vec<String>,
+}
+
+/// Runs a command inside the conversion: its undo step is the conversion's, not its own.
+fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
+    let kept = s.record_undo;
+    s.record_undo = false;
+    let r = s.execute(id, params);
+    s.record_undo = kept;
+    r
+}
+
+fn same(a: &str, names: &[String]) -> bool {
+    names.iter().any(|n| n.eq_ignore_ascii_case(a))
+}
+
+fn units_mm(d: &Drawing) -> f64 {
+    cadcraft_doc::WallUnits::of(d).mm_per_unit
+}
+
+/// The straight corners of a polyline, `None` when it has arcs.
+fn straight_points(e: &Entity) -> Option<Vec<[f64; 2]>> {
+    let EntityKind::LwPolyline(p) = &e.kind else { return None };
+    p.vertices.iter().all(|v| v.bulge == 0.0).then(|| p.vertices.iter().map(|v| [v.p.x, v.p.y]).collect())
+}
+
+/// The objects of `layers` that are lines, or open or closed polylines: the points of each.
+fn runs(d: &Drawing, layers: &[String]) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    for e in d.model.iter().filter(|e| same(&e.common.layer, layers)) {
+        match &e.kind {
+            EntityKind::Line(l) => out.push(vec![[l.a.x, l.a.y], [l.b.x, l.b.y]]),
+            EntityKind::LwPolyline(_) => out.extend(straight_points(e)),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn step_walls(s: &mut Session, a: &Assign) -> Result<Done> {
+    let r = exec(s, "wallconvert", &json!({ "layers": a.layers_of("wall"), "apply": true }))?;
+    let made = r["handles"].as_array().map_or(0, Vec::len);
+    let mut done = Done { made, ..Done::default() };
+    if made == 0 {
+        done.notes.push("No pair of parallel lines faces another: nothing looks like a wall.".into());
+    }
+    Ok(done)
+}
+
+fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
+    let words = |defaults: &[&str], role: &str| -> Vec<String> {
+        defaults.iter().map(|w| (*w).to_string()).chain(a.blocks_of(role).iter().cloned()).chain(a.layers_of(role).iter().cloned()).collect()
+    };
+    let r = exec(s, "openingconvert", &json!({ "doors": words(DOOR_WORDS, "door"), "windows": words(WINDOW_WORDS, "window"), "apply": true }))?;
+    let created = r["created"].as_array().map_or(0, Vec::len);
+    let skipped = r["skipped"].as_array().map_or(0, Vec::len);
+    let mut done = Done { made: created, skipped, ..Done::default() };
+    if skipped > 0 {
+        done.notes.push("Some doors or windows are not on a wall and were left.".into());
+    }
+    Ok(done)
+}
+
+fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str) -> Result<Done> {
+    let mut done = Done::default();
+    for points in runs(s.doc()?, a.layers_of(role)).into_iter().take(MAX_MADE) {
+        match exec(s, command, &json!({ "points": points })) {
+            Ok(_) => done.made += 1,
+            Err(_) => done.skipped += 1,
+        }
+    }
+    if done.made > 0 {
+        done.notes.push(note.into());
+    }
+    Ok(done)
+}
+
+/// The closed polylines of `layers`.
+fn outlines(d: &Drawing, layers: &[String]) -> Vec<Handle> {
+    d.model.iter().filter(|e| same(&e.common.layer, layers) && matches!(&e.kind, EntityKind::LwPolyline(p) if p.closed)).map(|e| e.handle).collect()
+}
+
+fn step_outlines(s: &mut Session, a: &Assign, role: &str, command: &str, extra: &Value, note: &str) -> Result<Done> {
+    let mut done = Done::default();
+    for h in outlines(s.doc()?, a.layers_of(role)).into_iter().take(MAX_MADE) {
+        let mut p = json!({ "handle": h.hex() });
+        if let (Some(o), Some(x)) = (p.as_object_mut(), extra.as_object()) {
+            o.extend(x.clone());
+        }
+        match exec(s, command, &p) {
+            Ok(_) => done.made += 1,
+            Err(_) => done.skipped += 1,
+        }
+    }
+    if done.made > 0 {
+        done.notes.push(note.into());
+    }
+    Ok(done)
+}
+
+/// Where the columns are: the centre of each circle, of each block of a column, of each small closed outline.
+fn column_centres(d: &Drawing, layers: &[String], blocks: &[String]) -> Vec<[f64; 2]> {
+    let small = 1500.0 / units_mm(d);
+    let mut out = Vec::new();
+    for e in d.model.iter() {
+        let on_layer = same(&e.common.layer, layers);
+        match &e.kind {
+            EntityKind::Circle(c) if on_layer => out.push([c.center.x, c.center.y]),
+            EntityKind::Insert(i) if same(&block_name(&i.block), blocks) => out.extend(d.block_box(e).map(|b| [b.centre.x, b.centre.y])),
+            EntityKind::LwPolyline(p) if on_layer && p.closed => {
+                let (lo, hi) = p.vertices.iter().fold((p.vertices[0].p, p.vertices[0].p), |(lo, hi), v| {
+                    (Vec2::new(lo.x.min(v.p.x), lo.y.min(v.p.y)), Vec2::new(hi.x.max(v.p.x), hi.y.max(v.p.y)))
+                });
+                if hi.x - lo.x <= small && hi.y - lo.y <= small {
+                    out.push([(lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0]);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn step_columns(s: &mut Session, a: &Assign) -> Result<Done> {
+    let at = column_centres(s.doc()?, a.layers_of("column"), a.blocks_of("column"));
+    let mut done = Done::default();
+    if at.is_empty() {
+        done.notes.push("No circle, small outline or block to make a column from.".into());
+        return Ok(done);
+    }
+    let n = at.len().min(MAX_MADE);
+    let r = exec(s, "columnadd", &json!({ "points": at[..n] }))?;
+    done.made = r["handles"].as_array().map_or(n, Vec::len);
+    done.notes.push("The columns have the default section: give each its own in Edit Structure.".into());
+    Ok(done)
+}
+
+/// The nearest model in size among `ids`, and whether the block is turned a quarter to fit it.
+fn nearest_model(ids: &[&'static str], w: f64, d: f64) -> Option<(&'static str, bool)> {
+    let cost = |m: &cadcraft_doc::FurnitureModel, w: f64, d: f64| (m.width_mm - w).abs() + (m.depth_mm - d).abs();
+    ids.iter()
+        .filter_map(|id| cadcraft_doc::furniture_model(id))
+        .flat_map(|m| [(m, false, cost(m, w, d)), (m, true, cost(m, d, w))])
+        .min_by(|x, y| x.2.total_cmp(&y.2))
+        .map(|(m, turned, _)| (m.id, turned))
+}
+
+/// The block references named in `names`, with their boxes.
+fn refs_named(d: &Drawing, names: &[String]) -> Vec<(Handle, String, BlockBox)> {
+    d.model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Insert(i) if same(&block_name(&i.block), names) => d.block_box(e).map(|b| (e.handle, block_name(&i.block), b)),
+            _ => None,
+        })
+        .take(MAX_MADE)
+        .collect()
+}
+
+/// The point of the middle of the side against the wall (the back), for a box of `depth` turned by `rotation`.
+fn back_of(b: &BlockBox, depth: f64, rotation: f64) -> [f64; 2] {
+    let p = b.centre + Vec2::new(0.0, depth / 2.0).rotate(rotation);
+    [p.x, p.y]
+}
+
+/// Puts the converted blocks on a frozen layer of their own.
+fn set_aside(s: &mut Session, handles: &[Handle]) -> Result<()> {
+    if handles.is_empty() {
+        return Ok(());
+    }
+    let d = s.doc_mut()?;
+    if d.ensure_layer(ASIDE_LAYER)
+        && let Some(l) = d.layer_mut(ASIDE_LAYER)
+    {
+        l.frozen = true;
+    }
+    for h in handles {
+        let _ = d.modify_entity(*h, |e| e.common.layer = ASIDE_LAYER.into());
+    }
+    Ok(())
+}
+
+fn step_furniture(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
+    let (list, mm) = (refs_named(s.doc()?, a.blocks_of("furniture")), units_mm(s.doc()?));
+    let (mut done, mut converted) = (Done::default(), Vec::new());
+    for (h, name, b) in list {
+        let (w, d) = (b.width * mm, b.depth * mm);
+        // A block whose name says nothing of what it is (it is furniture by its layer) takes the nearest of the whole catalogue.
+        let ids = furniture_ids(&name).unwrap_or_else(|| cadcraft_doc::furniture_models().iter().map(|m| m.id).collect());
+        let Some((model, turned)) = nearest_model(&ids, w, d) else {
+            done.skipped += 1;
+            continue;
+        };
+        let (rotation, depth) = if turned { (b.rotation + std::f64::consts::FRAC_PI_2, b.width) } else { (b.rotation, b.depth) };
+        let (width_mm, depth_mm) = if turned { (d, w) } else { (w, d) };
+        let at = back_of(&b, depth, rotation);
+        let sized = json!({ "at": at, "model": model, "rotation": rotation.to_degrees(), "width": width_mm.round(), "depth": depth_mm.round() });
+        let plain = json!({ "at": at, "model": model, "rotation": rotation.to_degrees() });
+        if exec(s, "furnitureadd", &sized).or_else(|_| exec(s, "furnitureadd", &plain)).is_ok() {
+            done.made += 1;
+            converted.push(h);
+        } else {
+            done.skipped += 1;
+        }
+    }
+    if aside {
+        set_aside(s, &converted)?;
+    }
+    if done.made > 0 {
+        done.notes.push("Each piece is the model of the catalogue nearest in size to its block: change it in Edit Furniture.".into());
+    }
+    Ok(done)
+}
+
+fn step_sanitary(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
+    let (list, mm) = (refs_named(s.doc()?, a.blocks_of("sanitary")), units_mm(s.doc()?));
+    let (mut done, mut converted) = (Done::default(), Vec::new());
+    for (h, name, b) in list {
+        let Some(kind) = sanitary_kind(&name) else {
+            done.skipped += 1;
+            continue;
+        };
+        let at = back_of(&b, b.depth, b.rotation);
+        let sized = json!({ "at": at, "kind": kind, "rotation": b.rotation.to_degrees(), "width": (b.width * mm).round(), "depth": (b.depth * mm).round() });
+        let plain = json!({ "at": at, "kind": kind, "rotation": b.rotation.to_degrees() });
+        if exec(s, "fixtureadd", &sized).or_else(|_| exec(s, "fixtureadd", &plain)).is_ok() {
+            done.made += 1;
+            converted.push(h);
+        } else {
+            done.skipped += 1;
+        }
+    }
+    if aside {
+        set_aside(s, &converted)?;
+    }
+    Ok(done)
+}
+
+fn step_rooms(s: &mut Session, a: &Assign) -> Result<Done> {
+    let mut layers: Vec<String> = a.layers_of("wall").to_vec();
+    layers.push(cadcraft_doc::WALL_LAYER.to_string());
+    let r = exec(s, "spacedetect", &json!({ "layers": layers, "apply": true }))?;
+    let made = r["rooms"].as_array().map_or(0, |a| a.iter().filter(|x| x["handle"].is_string()).count());
+    let skipped = r["skipped"].as_array().map_or(0, Vec::len);
+    let mut done = Done { made, skipped, ..Done::default() };
+    if skipped > 0 {
+        done.notes.push("Some rooms are not closed by walls and were left.".into());
+    }
+    Ok(done)
+}
+
+fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
+    let layers: Vec<Value> = a
+        .layers_of("hvac")
+        .iter()
+        .map(|n| match guess_layer(n) {
+            "auto" | "ignore" => json!({ "name": n }),
+            kind => json!({ "name": n, "as": kind }),
+        })
+        .collect();
+    let mut blocks = Vec::new();
+    for (role, names) in &a.blocks {
+        if !role.starts_with("hvac") {
+            continue;
+        }
+        for n in names {
+            let kind = role.strip_prefix("hvac:").unwrap_or_else(|| hvac_block_guess(n));
+            if kind != "ignore" {
+                blocks.push(json!({ "name": block_name(n), "as": kind }));
+            }
+        }
+    }
+    let r = exec(s, "ductconvert", &json!({ "layers": layers, "blocks": blocks, "apply": true }))?;
+    let done = Done {
+        made: r["handles"].as_array().map_or(0, Vec::len),
+        skipped: r["unrecognized"].as_u64().unwrap_or(0) as usize,
+        notes: r["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).take(10).collect(),
+    };
+    Ok(done)
+}
+
+/// The steps, in the order a building is made: what the next needs (walls for openings, rooms) comes first.
+fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool) -> Result<Option<Done>> {
+    let any = |roles: &[&str]| roles.iter().any(|r| !a.layers_of(r).is_empty() || !a.blocks_of(r).is_empty());
+    Ok(match id {
+        "wall" if any(&["wall"]) => Some(step_walls(s, a)?),
+        "door" if any(&["door", "window"]) => Some(step_openings(s, a)?),
+        "curtain" if any(&["curtain"]) => Some(step_runs(s, a, "curtain", "curtainadd", "Each line is a curtain wall of the default height.")?),
+        "slab" if any(&["slab"]) => Some(step_outlines(s, a, "slab", "slabadd", &json!({ "kind": "floor" }), "Each outline is a floor slab: set its thickness in Edit Slab.")?),
+        "ceiling" if any(&["ceiling"]) => Some(step_outlines(s, a, "ceiling", "ceilingadd", &json!({}), "The ceilings have the default tile: set each in its properties.")?),
+        "rail" if any(&["rail"]) => Some(step_runs(s, a, "rail", "railadd", "The railings have the default height.")?),
+        "roof" if any(&["roof"]) => Some(step_outlines(s, a, "roof", "roofadd", &json!({}), "The roofs are gable roofs of 30 degrees: set each in Edit Roof.")?),
+        "column" if any(&["column"]) => Some(step_columns(s, a)?),
+        "beam" if any(&["beam"]) => Some(step_runs(s, a, "beam", "beamadd", "The beams have the default section: give each its own in Edit Structure.")?),
+        "furniture" if any(&["furniture"]) => Some(step_furniture(s, a, aside)?),
+        "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside)?),
+        "rooms" if rooms && any(&["wall"]) => Some(step_rooms(s, a)?),
+        "hvac" if a.layers.keys().chain(a.blocks.keys()).any(|r| r.starts_with("hvac")) => Some(step_hvac(s, a)?),
+        _ => None,
+    })
+}
+
+/// The steps in order: (id, the role whose label names it).
+const STEPS: &[(&str, &str)] = &[
+    ("wall", "wall"),
+    ("door", "door"),
+    ("curtain", "curtain"),
+    ("slab", "slab"),
+    ("roof", "roof"),
+    ("ceiling", "ceiling"),
+    ("rail", "rail"),
+    ("column", "column"),
+    ("beam", "beam"),
+    ("furniture", "furniture"),
+    ("sanitary", "sanitary"),
+    ("rooms", "wall"),
+    ("hvac", "hvac"),
+];
+
+fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside"])?;
+    let analysis = analyse(s, p)?;
+    let mut out = analysis_json(&analysis);
+    if !bool_or(p, "apply", false) {
+        return Ok(out);
+    }
+    let only: Vec<String> = match p.get("roles") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(_) => return Err(bad(CMD, "`roles` is a list of role ids")),
+    };
+    let (aside, rooms) = (bool_or(p, "aside", true), bool_or(p, "rooms", true));
+    let assign = Assign::of(&analysis, &only, false);
+    let mut done = Vec::new();
+    for (id, label_of) in STEPS {
+        let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
+        match run_step(s, id, &assign, aside, rooms) {
+            Ok(Some(d)) => done.push(json!({ "role": id, "label": name, "made": d.made, "skipped": d.skipped, "notes": d.notes })),
+            Ok(None) => {}
+            Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "notes": [], "error": e.to_string() })),
+        }
+    }
+    out["done"] = json!(done);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_furniture_and_sanitary_word_leads_to_something_that_exists() {
+        for (_, ids) in FURNITURE {
+            for id in *ids {
+                assert!(cadcraft_doc::furniture_model(id).is_some(), "{id}");
+            }
+        }
+        for (_, kind) in SANITARY {
+            assert!(cadcraft_doc::SanitaryKind::parse(kind).is_some(), "{kind}");
+        }
+    }
+
+    /// A tool that makes objects from a drawing is in the conversion, or says why it is not.
+    #[test]
+    fn every_object_making_command_is_converted_or_said_not_to_be() {
+        let made: Vec<&str> = ROLES.iter().flat_map(|r| r.makes.iter().copied()).collect();
+        let missing: Vec<&str> = crate::command_specs()
+            .iter()
+            .filter(|c| matches!(c.menu, ["Draw", "Architecture" | "Furniture" | "Plumbing" | "Electrical", ..]) && c.id.ends_with("add"))
+            .map(|c| c.id)
+            .filter(|id| !made.contains(id) && !NOT_CONVERTED.iter().any(|(n, _)| n == id))
+            .collect();
+        assert!(missing.is_empty(), "these make objects but the plan conversion neither converts them nor says why not (add each to ROLES or NOT_CONVERTED): {missing:?}");
+    }
+}

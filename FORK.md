@@ -68,6 +68,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
+- Conversion d'un plan existant étendue à tout le plan (murs, ouvertures, toit, dalles, poteaux, mobilier, sanitaires…) dans la fenêtre existante, avec détection par le nom et avertissements (20 décembre) ; à essayer sur de vrais plans par Guillaume
 - Mise à jour sur l'officiel (18 décembre, 176 changements) ; le DWG du web reste par `vendor/craft-dwg` (craft-libs 8585614)
 - Gaines : manchons ronds tous les 3 m de gaine cumulée (la chute au coude continue ; PAS pour les rectangulaires), brides rectangulaires hors métré (serties par le fournisseur), un seul « Té » ou « Piquage » par raccord, un dessin avec des gaines s'ouvre sans être « modifié »
 - Locaux : noms usuels d'un logement reconnus (dressing, vestibule, « Ch. 2 »…), balcon/terrasse/cave non chauffés ; détection des murs par la forme essayée sur le plan GTB, non gardée

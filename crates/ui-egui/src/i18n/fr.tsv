@@ -4553,10 +4553,6 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Library	Bibliothèque
 	Save as new model	Enregistrer comme nouveau modèle
 	This drawing has no block in model space.	Ce dessin n'a aucun bloc dans l'espace objet.
-	Layers: ducts and pipes	Calques : gaines et tubes
-	Blocks: units and accessories	Blocs : appareils et accessoires
-	Terminals, units and duct accessories drawn as blocks. Convert the ducts first or at the same time: an accessory sits on a duct.	Bouches, appareils et accessoires de gaine dessinés en blocs. Convertis les gaines avant ou en même temps : un accessoire se pose sur une gaine.
-	Ducts drawn as two parallel lines, pipes and refrigerant links as one. Elbows, tees and reducers are drawn where the runs meet.	Gaines dessinées en deux traits parallèles, tubes et liaisons frigorifiques en un seul. Coudes, tés et réductions sont tracés là où les tronçons se rejoignent.
 	Ticked: {layers} layers, {blocks} blocks	Cochés : {layers} calques, {blocks} blocs
 	Connect the new terminals with flexible ducts	Raccorder les nouvelles bouches en souple
 	No run found on the ticked layers.	Aucun tronçon trouvé sur les calques cochés.
@@ -4827,3 +4823,39 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Import Attribute Values...	Importer les valeurs d'attributs...
 	Check Parallel	Vérifier le parallélisme
 	List Fonts	Lister les polices
+	Each layer is read by its name: walls, roof, slabs, columns, beams, furniture, ducts, pipes… The column Detected as says what was understood, with a warning mark when it is doubtful; change Convert as to correct it. Ducts are two parallel lines, pipes and refrigerant links one.	Chaque calque est lu par son nom : murs, toit, dalles, poteaux, poutres, mobilier, gaines, tuyaux… La colonne Détecté comme dit ce qui a été compris, avec un ⚠ quand c'est douteux ; change Convertir en pour corriger. Les gaines sont deux lignes parallèles, les tuyaux et liaisons frigorifiques une seule.
+	Doors, windows, furniture, sanitary fixtures, columns, terminals, units and duct accessories drawn as blocks. A block that says nothing of itself is taken from its layer. Convert the ducts first or at the same time: an accessory sits on a duct.	Portes, fenêtres, mobilier, appareils sanitaires, poteaux, bouches, appareils et accessoires de gaine dessinés en blocs. Un bloc dont le nom ne dit rien est pris d'après son calque. Convertis les gaines d'abord ou en même temps : un accessoire se pose sur une gaine.
+	Detected as	Détecté comme
+	Not recognised	Non reconnu
+	Leave as it is	Laisser tel quel
+	Curtain wall	Mur-rideau
+	Slabs and floors	Dalles et planchers
+	Columns	Poteaux
+	Beams	Poutres
+	Ceilings	Plafonds
+	Railings	Garde-corps
+	Rooms	Locaux
+	HVAC, controls and electrical devices	CVC, régulation et appareils électriques
+	It holds no line to make it from	Il ne contient aucune ligne à convertir
+	It holds no closed outline to make it from	Il ne contient aucun contour fermé à convertir
+	It holds no circle, small outline or block to make it from	Il ne contient ni cercle, ni petit contour, ni bloc à convertir
+	It holds no block	Il ne contient aucun bloc
+	Its name says nothing: taken from its layer	Son nom ne dit rien : pris d'après son calque
+	The name also says: {role}	Le nom dit aussi : {role}
+	Nothing in the name says what it is	Rien dans le nom ne dit ce que c'est
+	Taken from what it holds, not from its name	Déduit de son contenu, pas de son nom
+	{layer}: {why}	{layer} : {why}
+	{n} layers are not recognised and stay as they are: choose what each is on the Layers tab	{n} calques ne sont pas reconnus et restent tels quels : choisis ce que chacun est dans l'onglet Calques
+	{label}: {made} made, {skipped} left as they were	{label} : {made} créés, {skipped} laissés tels quels
+	No pair of parallel lines faces another: nothing looks like a wall.	Aucune paire de lignes parallèles ne se fait face : rien ne ressemble à un mur.
+	Some doors or windows are not on a wall and were left.	Des portes ou fenêtres ne sont pas sur un mur et ont été laissées.
+	Each line is a curtain wall of the default height.	Chaque ligne est un mur-rideau de la hauteur par défaut.
+	Each outline is a floor slab: set its thickness in Edit Slab.	Chaque contour est une dalle de plancher : règle son épaisseur dans Modifier la dalle.
+	The roofs are gable roofs of 30 degrees: set each in Edit Roof.	Les toits sont à deux pentes de 30 degrés : règle chacun dans Modifier le toit.
+	The ceilings have the default tile: set each in its properties.	Les plafonds ont la dalle par défaut : règle chacun dans ses propriétés.
+	The railings have the default height.	Les garde-corps ont la hauteur par défaut.
+	The columns have the default section: give each its own in Edit Structure.	Les poteaux ont la section par défaut : donne à chacun la sienne dans Modifier la structure.
+	No circle, small outline or block to make a column from.	Ni cercle, ni petit contour, ni bloc pour faire un poteau.
+	Each piece is the model of the catalogue nearest in size to its block: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc : change-le dans Modifier le mobilier.
+	Some rooms are not closed by walls and were left.	Des locaux ne sont pas fermés par des murs et ont été laissés.
+	Convert Plan	Convertir un plan

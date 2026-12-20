@@ -149,3 +149,34 @@ fn swing_of(i: &crate::Insert, block: &crate::Block, hit: &crate::WallHit) -> (b
     }
     (false, false)
 }
+
+/// What a block reference takes on the plan, at its own size and unturned: where its box is centred, its size along and across the reference's
+/// own axes (drawing units) and its rotation (radians). What a converter needs to put an object of the same size in the same place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockBox {
+    pub centre: Vec2,
+    pub width: f64,
+    pub depth: f64,
+    pub rotation: f64,
+}
+
+impl Drawing {
+    /// The box of the block reference `e`, `None` for what is not one or has nothing drawn.
+    pub fn block_box(&self, e: &crate::Entity) -> Option<BlockBox> {
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        let block = self.block(&i.block)?;
+        if block.entities.is_empty() {
+            return None;
+        }
+        let mut flat = e.clone();
+        if let EntityKind::Insert(f) = &mut flat.kind {
+            (f.insert, f.rotation, f.cols, f.rows) = (cadcraft_geom::Vec3::ZERO, 0.0, 1, 1);
+        }
+        let local = entity_bounds(self, &flat, 0);
+        if !(local.min.is_finite() && local.max.is_finite()) {
+            return None;
+        }
+        let centre = Vec2::new(i.insert.x, i.insert.y) + ((local.min + local.max) / 2.0).rotate(i.rotation);
+        Some(BlockBox { centre, width: local.max.x - local.min.x, depth: local.max.y - local.min.y, rotation: i.rotation })
+    }
+}

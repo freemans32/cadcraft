@@ -1,0 +1,109 @@
+//! Converting a whole plan drawn elsewhere: each layer and block gets a role from its name, doubts are reported, a role can be changed,
+//! and the conversion makes the CADCraft objects.
+
+use std::sync::Arc;
+
+use cadcraft_doc::{Block, Drawing, Entity, EntityKind, Handle, Line};
+use cadcraft_engine::Session;
+use cadcraft_geom::Vec3;
+use serde_json::{Value, json};
+
+fn plan() -> Session {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let d = s.doc_mut().unwrap();
+    for name in ["Canapé 3 places", "Lavabo", "Bloc anonyme"] {
+        let mut b = Block::new(name);
+        let line = |a: (f64, f64), z: (f64, f64)| Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(z.0, z.1, 0.0) }));
+        let (w, h) = if name.starts_with("Canap") { (2000.0, 900.0) } else { (600.0, 450.0) };
+        for (a, z) in [((0.0, 0.0), (w, 0.0)), ((w, 0.0), (w, h)), ((w, h), (0.0, h)), ((0.0, h), (0.0, 0.0))] {
+            b.entities.push(line(a, z));
+        }
+        d.blocks.insert(name.into(), Arc::new(b));
+    }
+    s
+}
+
+fn on(s: &mut Session, layer: &str, command: &str, params: Value) {
+    s.execute("layer", &json!({ "name": layer })).ok();
+    s.execute("setvar", &json!({ "name": "CLAYER", "value": layer })).ok();
+    s.execute(command, &params).unwrap();
+}
+
+fn drawn(s: &mut Session) {
+    for (y, layer) in [(0.0, "A-MURS"), (200.0, "A-MURS")] {
+        on(s, layer, "line", json!({ "points": [[0, y], [5000, y]] }));
+    }
+    for (y, layer) in [(4000.0, "A-MURS"), (4200.0, "A-MURS")] {
+        on(s, layer, "line", json!({ "points": [[0, y], [5000, y]] }));
+    }
+    on(s, "TOIT", "pline", json!({ "points": [[0, 0], [5000, 0], [5000, 4200], [0, 4200]], "closed": true }));
+    on(s, "POTEAUX", "circle", json!({ "center": [1000, 1000], "radius": 150 }));
+    on(s, "MOBILIER", "insert", json!({ "name": "Canapé 3 places", "at": [1000, 1500] }));
+    on(s, "MOBILIER", "insert", json!({ "name": "Bloc anonyme", "at": [3000, 1500] }));
+    on(s, "SANITAIRES", "insert", json!({ "name": "Lavabo", "at": [4000, 3000] }));
+    on(s, "COTES", "line", json!({ "points": [[0, -500], [5000, -500]] }));
+    on(s, "Calque 12", "line", json!({ "points": [[0, -900], [5000, -900]] }));
+}
+
+fn role_of(r: &Value, list: &str, name: &str) -> (String, String, Option<String>) {
+    let row = r[list].as_array().unwrap().iter().find(|x| x["name"] == json!(name)).unwrap_or_else(|| panic!("{name} is listed"));
+    (row["role"].as_str().unwrap().into(), row["how"].as_str().unwrap().into(), row["doubt"].as_str().map(str::to_string))
+}
+
+#[test]
+fn each_layer_and_block_gets_a_role_from_its_name_and_what_says_nothing_is_flagged() {
+    let mut s = plan();
+    drawn(&mut s);
+    let r = s.execute("planconvert", &json!({})).unwrap();
+    for (layer, role) in [("A-MURS", "wall"), ("TOIT", "roof"), ("POTEAUX", "column"), ("MOBILIER", "furniture"), ("SANITAIRES", "sanitary"), ("COTES", "ignore")] {
+        assert_eq!(role_of(&r, "layers", layer).0, role, "{layer}");
+    }
+    // A layer whose name says nothing is not converted, and the caller is told.
+    assert_eq!(role_of(&r, "layers", "Calque 12"), ("none".into(), "none".into(), None));
+    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w["code"] == json!("unknownLayers")));
+    // Blocks: by their own name, else by their layer, marked as a doubt.
+    assert_eq!(role_of(&r, "blocks", "Canapé 3 places").0, "furniture");
+    assert_eq!(role_of(&r, "blocks", "Lavabo").0, "sanitary");
+    assert_eq!(role_of(&r, "blocks", "Bloc anonyme"), ("furniture".into(), "content".into(), Some("fromLayer".into())));
+    // Nothing was changed by looking.
+    assert!(s.doc().unwrap().model.iter().all(|e| e.common.layer != "A-CONVERT-OLD"));
+}
+
+#[test]
+fn a_layer_whose_content_does_not_fit_its_name_is_doubtful_and_a_role_can_be_chosen() {
+    let mut s = plan();
+    drawn(&mut s);
+    // A roof layer with no closed outline.
+    on(&mut s, "TOIT-LIGNES", "line", json!({ "points": [[0, 0], [100, 100]] }));
+    let r = s.execute("planconvert", &json!({})).unwrap();
+    assert_eq!(role_of(&r, "layers", "TOIT-LIGNES"), ("roof".into(), "name".into(), Some("noClosed".into())));
+    // Chosen by hand instead.
+    let r = s.execute("planconvert", &json!({ "layers": { "Calque 12": "beam" } })).unwrap();
+    assert_eq!(role_of(&r, "layers", "Calque 12").0, "beam");
+    assert_eq!(role_of(&r, "layers", "Calque 12").1, "chosen");
+    assert!(s.execute("planconvert", &json!({ "layers": { "Calque 12": "castle" } })).is_err());
+}
+
+#[test]
+fn converting_makes_the_objects_in_one_undo_step_and_sets_the_blocks_aside() {
+    let mut s = plan();
+    drawn(&mut s);
+    let before = s.doc().unwrap().model.len();
+    let r = s.execute("planconvert", &json!({ "apply": true, "layers": { "Calque 12": "none" } })).unwrap();
+    let done = r["done"].as_array().unwrap();
+    let made = |role: &str| done.iter().find(|d| d["role"] == json!(role)).map_or(0, |d| d["made"].as_u64().unwrap());
+    assert_eq!(made("wall"), 2, "{done:?}");
+    assert_eq!(made("roof"), 1, "{done:?}");
+    assert_eq!(made("column"), 1, "{done:?}");
+    assert_eq!(made("furniture"), 2, "{done:?}");
+    assert_eq!(made("sanitary"), 1, "{done:?}");
+    assert!(s.doc().unwrap().model.len() > before);
+    // The converted blocks are on a frozen layer of their own, not erased.
+    let d = s.doc().unwrap();
+    assert!(d.layer("A-CONVERT-OLD").unwrap().frozen);
+    assert!(d.model.iter().any(|e| e.common.layer == "A-CONVERT-OLD"));
+    // One Undo takes the whole conversion back.
+    s.undo().unwrap();
+    assert_eq!(s.doc().unwrap().model.len(), before);
+}

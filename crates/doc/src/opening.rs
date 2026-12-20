@@ -770,7 +770,7 @@ impl crate::Drawing {
 }
 
 mod recognize;
-pub use recognize::{DOOR_WORDS, OLD_OPENING_LAYER, OpeningCandidate, WINDOW_WORDS};
+pub use recognize::{BlockBox, DOOR_WORDS, OLD_OPENING_LAYER, OpeningCandidate, WINDOW_WORDS};
 
 #[cfg(test)]
 mod tests;

@@ -317,7 +317,7 @@ pub(super) fn says(name: &str, words: &[&str]) -> bool {
 }
 
 /// What a block's name says it is.
-fn guess(name: &str) -> &'static str {
+pub(super) fn guess(name: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| says(&n, words);
     if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer", "té"]) {

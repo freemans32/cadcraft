@@ -32,6 +32,87 @@ struct Row {
     guess: String,
     /// Its circles (the symbols of devices drawn by hand).
     circles: u64,
+    /// What the plan conversion reads of its name and content: a role id, how (`name`, `content`, `none`) and what is doubtful.
+    plan: Detected,
+}
+
+/// What the plan conversion detected for a layer or a block.
+#[derive(Clone, Debug, Default)]
+struct Detected {
+    role: String,
+    how: String,
+    doubt: Option<String>,
+}
+
+impl Detected {
+    fn of(v: &Value) -> Detected {
+        Detected {
+            role: v["role"].as_str().unwrap_or("none").to_string(),
+            how: v["how"].as_str().unwrap_or("none").to_string(),
+            doubt: v["doubt"].as_str().map(str::to_string),
+        }
+    }
+    /// A role the plan conversion makes objects of (not « leave it », not none, not HVAC, which the rest of the window handles).
+    fn building(&self) -> Option<&str> {
+        is_plan(&self.role).then_some(self.role.as_str())
+    }
+}
+
+/// Whether `kind` is made by the plan conversion (a wall, a roof, a piece of furniture…) and not by DUCTCONVERT.
+fn is_plan(kind: &str) -> bool {
+    cadcraft_engine::plan_roles().iter().any(|r| r.id == kind)
+}
+
+/// The kinds a layer can be converted as: the HVAC ones of the window, then what the plan conversion knows (so a new tool appears here by itself).
+fn layer_kinds() -> &'static [(&'static str, &'static str)] {
+    static KINDS: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+    KINDS.get_or_init(|| LAYER_KINDS.iter().copied().chain(cadcraft_engine::plan_roles().iter().map(|r| (r.id, r.label))).collect())
+}
+
+/// The kinds a block can become: the HVAC ones, then the plan conversion's that a block can be.
+fn block_kinds() -> &'static [(&'static str, &'static str)] {
+    static KINDS: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+    KINDS.get_or_init(|| BLOCK_KINDS.iter().copied().chain(cadcraft_engine::plan_roles().iter().filter(|r| r.blocks).map(|r| (r.id, r.label))).collect())
+}
+
+/// What a doubt says, for the person converting.
+fn doubt_text(d: &Detected) -> String {
+    match d.doubt.as_deref() {
+        Some("noLines") => crate::tl!("It holds no line to make it from").to_string(),
+        Some("noClosed") => crate::tl!("It holds no closed outline to make it from").to_string(),
+        Some("noSymbols") => crate::tl!("It holds no circle, small outline or block to make it from").to_string(),
+        Some("noBlocks") => crate::tl!("It holds no block").to_string(),
+        Some("fromLayer") => crate::tl!("Its name says nothing: taken from its layer").to_string(),
+        Some(other) if other.starts_with("alsoSays:") => {
+            let role = other.trim_start_matches("alsoSays:");
+            let label = cadcraft_engine::plan_roles().iter().find(|r| r.id == role).map_or(role, |r| r.label);
+            crate::tf!("The name also says: {role}", role = crate::i18n::t(label)).to_string()
+        }
+        _ if d.how == "none" => crate::tl!("Nothing in the name says what it is").to_string(),
+        _ if d.how == "content" => crate::tl!("Taken from what it holds, not from its name").to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The cell that says what the name was read as, with a mark and the reason when that is doubtful.
+fn detected_cell(ui: &mut egui::Ui, d: &Detected) {
+    let label = match d.role.as_str() {
+        "none" => crate::tl!("Not recognised").to_string(),
+        "ignore" => crate::tl!("Leave as it is").to_string(),
+        "hvac" => crate::tl!("HVAC").to_string(),
+        id => cadcraft_engine::plan_roles().iter().find(|r| r.id == id).map_or_else(|| id.to_string(), |r| crate::i18n::t(r.label).to_string()),
+    };
+    if doubtful(d) {
+        let text = doubt_text(d);
+        ui.label(RichText::new(format!("⚠ {label}")).color(Tokens::get().warn)).on_hover_text(text);
+    } else {
+        ui.label(label);
+    }
+}
+
+/// Whether the detection deserves a look: the name did not settle it, or what it holds does not fit.
+fn doubtful(d: &Detected) -> bool {
+    d.doubt.is_some() || d.how == "content" || (d.how == "none" && d.role == "none")
 }
 
 /// What a layer can be converted as: the DUCTCONVERT value and its label.
@@ -178,6 +259,7 @@ struct BlockRow {
     count: u64,
     /// The air its name says (`auto`: nothing says).
     air: String,
+    plan: Detected,
 }
 
 /// The window while open.
@@ -232,6 +314,7 @@ impl ConvertDlgState {
         let layers: Vec<Value> = self
             .ticked
             .iter()
+            .filter(|n| !self.choices.get(*n).is_some_and(|c| is_plan(&c.kind)))
             .map(|n| {
                 let c = self.choices.get(n).cloned().unwrap_or_default();
                 let mut v = json!({ "name": n, "as": c.kind, "air": c.air, "height": c.height });
@@ -247,6 +330,7 @@ impl ConvertDlgState {
         let blocks: Vec<Value> = self
             .ticked_blocks
             .iter()
+            .filter(|n| !self.block_choices.get(*n).is_some_and(|c| is_plan(&c.kind)))
             .filter_map(|n| {
                 self.block_choices
                     .get(n)
@@ -270,6 +354,22 @@ impl ConvertDlgState {
         json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals, "hide": !preview && !self.keep_originals })
     }
 
+    /// What the plan conversion is asked: the ticked layers and blocks of the kinds it makes (all the others are told `none`, so only what is
+    /// ticked is converted), `None` when nothing of the sort is ticked.
+    fn plan_params(&self) -> Option<Value> {
+        let layer_kind = |n: &String| self.choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
+        let block_kind = |n: &String| self.block_choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
+        let layers: serde_json::Map<String, Value> =
+            self.rows.iter().map(|r| (r.name.clone(), json!(if self.ticked.contains(&r.name) { layer_kind(&r.name).unwrap_or("none") } else { "none" }))).collect();
+        let blocks: serde_json::Map<String, Value> = self
+            .blocks
+            .iter()
+            .map(|b| (b.name.clone(), json!(if self.ticked_blocks.contains(&b.name) { block_kind(&b.name).unwrap_or("none") } else { "none" })))
+            .collect();
+        let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals }))
+    }
+
     fn fail(&mut self, e: String) {
         (self.message, self.error) = (Some(e), true);
     }
@@ -279,6 +379,9 @@ impl ConvertDlgState {
 fn read_layers(app: &mut CadApp) {
     let Some(unit) = app.convert_dlg.as_ref().map(|s| s.unit.clone()) else { return };
     let counted = app.run("ductconvert", json!({ "unit": unit, "preview": true }));
+    // What the names of the layers and blocks say they are, for everything but the HVAC.
+    let plan = app.run("planconvert", json!({})).unwrap_or(Value::Null);
+    let detected = |list: &str, name: &str| plan[list].as_array().and_then(|a| a.iter().find(|x| x["name"] == json!(name))).map(Detected::of);
     let Ok(d) = app.session.doc() else { return };
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
     for e in d.model.iter() {
@@ -290,6 +393,12 @@ fn read_layers(app: &mut CadApp) {
         .iter()
         .filter_map(|(name, n)| {
             let l = d.layer(name)?;
+            let plan_of = detected("layers", name).unwrap_or_default();
+            let mut guess = counted.as_ref().ok().and_then(|v| v["layerKind"][*name].as_str()).unwrap_or("auto").to_string();
+            // A layer that is walls, a roof, furniture… is not read as ducts, though two parallel lines look like one.
+            if let Some(role) = plan_of.building() {
+                guess = role.to_string();
+            }
             Some(Row {
                 name: (*name).to_string(),
                 color: l.color,
@@ -298,7 +407,8 @@ fn read_layers(app: &mut CadApp) {
                 objects: *n,
                 ducts: found[*name].as_u64(),
                 air: counted_air[*name].as_str().unwrap_or("auto").to_string(),
-                guess: counted.as_ref().ok().and_then(|v| v["layerKind"][*name].as_str()).unwrap_or("auto").to_string(),
+                guess,
+                plan: plan_of,
                 circles: counted.as_ref().ok().and_then(|v| v["layerSymbols"][name.to_lowercase()].as_u64()).unwrap_or(0),
             })
         })
@@ -317,16 +427,27 @@ fn read_layers(app: &mut CadApp) {
             st.blocks.clear();
             for b in v["blocks"].as_array().into_iter().flatten() {
                 let Some(name) = b["name"].as_str() else { continue };
+                let plan_of = plan["blocks"].as_array().and_then(|a| a.iter().find(|x| x["name"] == json!(name))).map(Detected::of).unwrap_or_default();
                 st.blocks.push(BlockRow {
                     name: name.to_string(),
                     count: b["count"].as_u64().unwrap_or(0),
                     air: b["air"].as_str().unwrap_or("auto").to_string(),
+                    plan: plan_of.clone(),
                 });
-                let guess = b["guess"].as_str().unwrap_or("ignore");
+                let guess = plan_of.building().unwrap_or_else(|| b["guess"].as_str().unwrap_or("ignore"));
                 let kept = app.convert_store.blocks.get(name).cloned();
                 st.block_choices.entry(name.to_string()).or_insert_with(|| {
                     kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string() })
                 });
+            }
+            // Blocks only the plan conversion knows (furniture, fixtures, columns…) are listed too.
+            for b in plan["blocks"].as_array().into_iter().flatten() {
+                let Some(name) = b["name"].as_str().filter(|n| !st.blocks.iter().any(|r| r.name == *n)) else { continue };
+                let plan_of = Detected::of(b);
+                st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0), air: "auto".into(), plan: plan_of.clone() });
+                let kind = plan_of.building().unwrap_or("ignore").to_string();
+                let kept = app.convert_store.blocks.get(name).cloned();
+                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into() }));
             }
             st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
         }
@@ -453,7 +574,9 @@ fn follow_selection(app: &mut CadApp) {
 /// Count again what the ticked layers would give.
 pub fn refresh(app: &mut CadApp) {
     let Some(p) = app.convert_dlg.as_ref().map(|st| (!st.nothing_ticked()).then(|| st.params(true))) else { return };
-    let counted = p.map(|p| app.run("ductconvert", p));
+    // Only walls, a roof, furniture… ticked: nothing for DUCTCONVERT to read, and an empty list would ask it to read everything.
+    let hvac = |p: &Value| p["layers"].as_array().is_some_and(|a| !a.is_empty()) || p["blocks"].as_array().is_some_and(|a| !a.is_empty());
+    let counted = p.map(|p| if hvac(&p) { app.run("ductconvert", p) } else { Ok(json!({ "list": [], "warnings": [], "unrecognized": 0 })) });
     if let Some(st) = app.convert_dlg.as_mut() {
         st.preview = None;
         match counted {
@@ -632,6 +755,14 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> AutoA
             let total: u64 = unknown.iter().map(|b| b.count).sum();
             line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), None);
         }
+        let plan_layers: Vec<&Row> = st.rows.iter().filter(|r| doubtful(&r.plan) && r.plan.role != "none" && r.plan.role != "hvac").collect();
+        for r in plan_layers {
+            line(ui, crate::tf!("{layer}: {why}", layer = r.name, why = doubt_text(&r.plan)).to_string(), None);
+        }
+        let none = st.rows.iter().filter(|r| r.plan.role == "none" && r.objects > 0 && r.ducts.is_none_or(|n| n == 0) && !is_annotation(&r.name)).count();
+        if none > 0 {
+            line(ui, crate::tf!("{n} layers are not recognised and stay as they are: choose what each is on the Layers tab", n = none).to_string(), None);
+        }
         let lines = v["unrecognized"].as_u64().unwrap_or(0);
         if lines > 0 {
             line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), None);
@@ -683,15 +814,48 @@ fn ticked_changed(app: &mut CadApp) {
     }
 }
 
+/// What the plan conversion did, one line per step.
+fn plan_summary(v: &Value) -> String {
+    let mut text = String::new();
+    for step in v["done"].as_array().into_iter().flatten() {
+        let label = crate::i18n::t(step["label"].as_str().unwrap_or(""));
+        let (made, skipped) = (step["made"].as_u64().unwrap_or(0), step["skipped"].as_u64().unwrap_or(0));
+        text.push_str(&crate::tf!("{label}: {made} made, {skipped} left as they were", label = label, made = made, skipped = skipped));
+        if let Some(e) = step["error"].as_str() {
+            text.push_str(&format!(" ({e})"));
+        }
+        text.push('\n');
+        for note in step["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            text.push_str("  · ");
+            text.push_str(crate::i18n::t(note));
+            text.push('\n');
+        }
+    }
+    text
+}
+
 pub fn convert(app: &mut CadApp) {
+    // The walls, openings, roof, furniture… first, then the HVAC: one Undo takes back each.
+    let plan_done = app.convert_dlg.as_ref().and_then(ConvertDlgState::plan_params).map(|p| app.run("planconvert", p));
     let Some(p) = app.convert_dlg.as_ref().map(|st| st.params(false)) else { return };
-    let done = app.run("ductconvert", p);
+    let hvac_asked = p["layers"].as_array().is_some_and(|a| !a.is_empty()) || p["blocks"].as_array().is_some_and(|a| !a.is_empty());
+    let done = match (&plan_done, hvac_asked) {
+        (Some(_), false) => Ok(json!({ "handles": [] })),
+        _ => app.run("ductconvert", p),
+    };
+    let plan_text = match &plan_done {
+        Some(Ok(v)) => Some(plan_summary(v)),
+        Some(Err(e)) => Some(e.clone()),
+        None => None,
+    };
     if let Some(st) = app.convert_dlg.as_mut() {
         match done {
             Ok(v) => {
                 let n = v["handles"].as_array().map_or(0, Vec::len);
-                let mut text = crate::tf!("{n} objects created. The originals are hidden; Undo brings them back and removes the new objects.", n = n)
-                    .to_string();
+                let mut text = plan_text.unwrap_or_default();
+                if hvac_asked || plan_done.is_none() {
+                    text.push_str(&crate::tf!("{n} objects created. The originals are hidden; Undo brings them back and removes the new objects.", n = n));
+                }
                 for p in v["problems"].as_array().into_iter().flatten() {
                     text.push('\n');
                     text.push_str(p.as_str().unwrap_or(""));
@@ -771,7 +935,7 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
         st.reveal = false;
     }
     egui::ScrollArea::horizontal().id_salt("convert_layers").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
-        let mut t = fixed_table(ui, "convert_layers_grid", &[260.0, 120.0, 90.0, 70.0, 70.0, 130.0, 170.0, 130.0, 260.0], height);
+        let mut t = fixed_table(ui, "convert_layers_grid", &[260.0, 120.0, 90.0, 70.0, 70.0, 130.0, 210.0, 170.0, 130.0, 260.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
@@ -793,6 +957,9 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
             });
             h.col(|ui| {
                 ui.strong(crate::tl!("Detected air"));
+            });
+            h.col(|ui| {
+                ui.strong(crate::tl!("Detected as"));
             });
             for name in ["Convert as", "Air", "Size if unlabelled"] {
                 h.col(|ui| {
@@ -842,9 +1009,10 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
                 row.col(|ui| {
                     ui.label(if r.air == "auto" { "—" } else { air_name(&r.air) });
                 });
+                row.col(|ui| detected_cell(ui, &r.plan));
                 if on {
                     let c = st.choices.entry(r.name.clone()).or_default();
-                    row.col(|ui| changed |= choose_kind(ui, ("convert_as", &r.name), &LAYER_KINDS, &mut c.kind));
+                    row.col(|ui| changed |= choose_kind(ui, ("convert_as", &r.name), layer_kinds(), &mut c.kind));
                     let duct = matches!(c.kind.as_str(), "auto" | "round" | "rect");
                     row.col(|ui| {
                         if duct {
@@ -1029,12 +1197,12 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
         st.reveal = false;
     }
     egui::ScrollArea::horizontal().id_salt("convert_blocks").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
-        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 190.0, 130.0, 200.0], height);
+        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 210.0, 190.0, 130.0, 200.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
         t.header(ROW, |mut h| {
-            for name in ["Block", "Count", "Detected air", "Becomes", "Air", "Library"] {
+            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Air", "Library"] {
                 h.col(|ui| {
                     ui.strong(crate::i18n::t(name));
                 });
@@ -1063,8 +1231,9 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                 row.col(|ui| {
                     ui.label(if r.air == "auto" { "—" } else { air_name(&r.air) });
                 });
+                row.col(|ui| detected_cell(ui, &r.plan));
                 let Some(c) = st.block_choices.get_mut(&r.name) else { return };
-                row.col(|ui| changed |= choose_kind(ui, ("convert_block", &r.name), &BLOCK_KINDS, &mut c.kind));
+                row.col(|ui| changed |= choose_kind(ui, ("convert_block", &r.name), block_kinds(), &mut c.kind));
                 row.col(|ui| {
                     if c.kind == "fitting" {
                         egui::ComboBox::from_id_salt(("convert_block_air", &r.name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
@@ -1112,9 +1281,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 620.0)).show(ctx, |ui| {
         let tab_before = st.tab;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers: ducts and pipes"));
+            ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers"));
             ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
-            ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks: units and accessories"));
+            ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks"));
             ui.selectable_value(&mut st.tab, Tab::Auto, crate::tl!("Automatic conversion"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide = ui.button(crate::tl!("Guide")).clicked());
         });
@@ -1129,11 +1298,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         } else if st.tab == Tab::Blocks {
             crate::tl!(
-                "Terminals, units and duct accessories drawn as blocks. Convert the ducts first or at the same time: an accessory sits on a duct."
+                "Doors, windows, furniture, sanitary fixtures, columns, terminals, units and duct accessories drawn as blocks. A block that says nothing of itself is taken from its layer. Convert the ducts first or at the same time: an accessory sits on a duct."
             )
         } else {
             crate::tl!(
-                "Ducts drawn as two parallel lines, pipes and refrigerant links as one. Elbows, tees and reducers are drawn where the runs meet."
+                "Each layer is read by its name: walls, roof, slabs, columns, beams, furniture, ducts, pipes… The column Detected as says what was understood, with a warning mark when it is doubtful; change Convert as to correct it. Ducts are two parallel lines, pipes and refrigerant links one."
             )
         };
         ui.label(RichText::new(help).small());
