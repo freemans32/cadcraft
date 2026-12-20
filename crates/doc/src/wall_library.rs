@@ -5,12 +5,21 @@
 //!
 //! Hatches use CADCraft's own library patterns ([`crate::library`]).
 
+use cadcraft_color::{Color, Rgb};
+
 use crate::wall::{ComponentFunction, WallComponent, WallStyle};
 
 use ComponentFunction::{AirGap, Finish, Insulation, Membrane, Structure};
 
+/// A component with the slightly different tint its function gets, so the layers of a wall tell apart at a glance.
 fn c(name: &str, thickness: f64, function: ComponentFunction) -> WallComponent {
-    WallComponent::new(name, thickness, function)
+    let tint = match function {
+        Structure => Rgb(150, 150, 160),
+        Insulation => Rgb(205, 175, 80),
+        Finish => Rgb(110, 155, 190),
+        AirGap | Membrane => return WallComponent::new(name, thickness, function),
+    };
+    WallComponent { color: Color::True(tint), ..WallComponent::new(name, thickness, function) }
 }
 
 fn style(name: &str, description: &str, components: Vec<WallComponent>) -> WallStyle {
