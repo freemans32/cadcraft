@@ -107,3 +107,21 @@ fn converting_makes_the_objects_in_one_undo_step_and_sets_the_blocks_aside() {
     s.undo().unwrap();
     assert_eq!(s.doc().unwrap().model.len(), before);
 }
+
+#[test]
+fn doors_drawn_as_a_swing_arc_become_doors_on_the_wall_they_stand_in() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for y in [0.0, 200.0] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [5000, y]] }));
+    }
+    // The leaf closed along the wall, hinged at 1000: the arc it sweeps open.
+    on(&mut s, "A-PORTE", "arc", json!({ "center": [1000, 100], "radius": 900, "start": 0, "end": 90 }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["wall", "door"] })).unwrap();
+    let door = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "door").expect("the doors step ran");
+    assert_eq!(door["made"], json!(1), "{r}");
+    assert_eq!(s.execute("archtakeoff", &json!({})).unwrap()["totals"]["doors"], json!(1));
+    // Its width is the arc's radius.
+    let w = s.execute("archtakeoff", &json!({})).unwrap()["openings"][0]["widthMm"].as_f64().unwrap();
+    assert!((w - 900.0).abs() < 1.0, "{w}");
+}

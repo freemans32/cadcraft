@@ -357,8 +357,21 @@ impl ConvertDlgState {
     /// What the plan conversion is asked: the ticked layers and blocks of the kinds it makes (all the others are told `none`, so only what is
     /// ticked is converted), `None` when nothing of the sort is ticked.
     fn plan_params(&self) -> Option<Value> {
-        let layer_kind = |n: &String| self.choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
-        let block_kind = |n: &String| self.block_choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
+        // What was chosen for the layer, else what its name says (a layer ticked without touching « Convert as » is converted as it was read).
+        let layer_kind = |n: &String| {
+            let chosen = self.choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
+            chosen.or_else(|| {
+                let auto = self.choices.get(n).is_none_or(|c| c.kind == "auto");
+                self.rows.iter().find(|r| &r.name == n).filter(|_| auto).and_then(|r| r.plan.building())
+            })
+        };
+        let block_kind = |n: &String| {
+            let chosen = self.block_choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
+            chosen.or_else(|| {
+                let auto = self.block_choices.get(n).is_none_or(|c| c.kind == "auto");
+                self.blocks.iter().find(|b| &b.name == n).filter(|_| auto).and_then(|b| b.plan.building())
+            })
+        };
         let layers: serde_json::Map<String, Value> =
             self.rows.iter().map(|r| (r.name.clone(), json!(if self.ticked.contains(&r.name) { layer_kind(&r.name).unwrap_or("none") } else { "none" }))).collect();
         let blocks: serde_json::Map<String, Value> = self
@@ -1379,7 +1392,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             if ui.add_enabled(!st.nothing_ticked(), egui::Button::new(crate::tl!("Zoom to selection"))).clicked() {
                 zoom = true;
             }
-            let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0));
+            // Ducts or blocks to convert, or walls, doors, a roof… ticked (which DUCTCONVERT has nothing to count for).
+            let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0))
+                || st.plan_params().is_some();
             if ui.add_enabled(ready, egui::Button::new(crate::tl!("Convert"))).clicked() {
                 convert_clicked = true;
             }
@@ -1390,6 +1405,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.label(if st.error { RichText::new(m).color(warn) } else { RichText::new(m) });
         }
         let Some(v) = &st.preview else { return };
+        // Only walls, doors, a roof… ticked: the answer of DUCTCONVERT is empty and says nothing of them.
+        let plan_only = st.plan_params().is_some() && v["unit"].is_null();
         egui::ScrollArea::vertical().id_salt("convert_result").auto_shrink([false, false]).show(ui, |ui| {
             let runs = v["runs"].as_array().map(Vec::as_slice).unwrap_or_default();
             if !runs.is_empty() {
@@ -1406,19 +1423,25 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         ui.end_row();
                     }
                 });
-            } else if !st.ticked.is_empty() {
+            } else if !st.ticked.is_empty() && !plan_only {
                 ui.label(RichText::new(crate::tl!("No run found on the ticked layers.")).color(warn));
+            }
+            if plan_only {
+                let objects: usize = st.rows.iter().filter(|r| st.ticked.contains(&r.name)).map(|r| r.objects).sum();
+                ui.label(crate::tf!("To convert by name: {n} objects on the ticked layers.", n = objects));
             }
             if v["objects"].as_u64() > Some(0) {
                 ui.label(crate::tf!("Blocks to convert: {n}", n = v["objects"]));
             }
             let unit = v["unit"].as_str().unwrap_or("");
-            ui.label(crate::tf!(
-                "Read in {unit}. Lines not recognized: {lines}. Other objects skipped: {others}.",
-                unit = unit,
-                lines = v["unrecognized"],
-                others = v["skipped"]
-            ));
+            if !plan_only && !unit.is_empty() {
+                ui.label(crate::tf!(
+                    "Read in {unit}. Lines not recognized: {lines}. Other objects skipped: {others}.",
+                    unit = unit,
+                    lines = v["unrecognized"],
+                    others = v["skipped"]
+                ));
+            }
             for w in v["warnings"].as_array().into_iter().flatten().take(MAX_WARNINGS) {
                 ui.horizontal(|ui| {
                     let measured = w["measured"].as_str().unwrap_or("");

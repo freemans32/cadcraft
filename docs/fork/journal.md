@@ -4,6 +4,12 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Convertir un plan existant : le bouton « Convertir » marche pour les murs, portes, etc.
+
+Retour d'un vrai plan de maison : le bouton « Convertir » restait grisé dès qu'on cochait autre chose que des gaines, avec « Aucun tronçon trouvé ». Deux causes corrigées : la fenêtre ne comptait pas les murs, portes, toit… cochés sans toucher à « Convertir en » (le rôle détecté par le nom sert maintenant), et elle affichait des messages de gaines (« Lu en . Autres objets ignorés : null »).
+
+Sur ce plan, les portes et fenêtres ne sont pas des blocs mais des traits : un arc de débattement pour la porte, des rectangles pour la fenêtre. La conversion les fabrique maintenant à partir de ces formes : une porte par arc (largeur = rayon, posée sur le mur le plus proche), une fenêtre par groupe de rectangles qui se touchent. Le côté d'ouverture est à vérifier. Quelques-unes restent sans conversion quand le morceau de mur est plus étroit que l'ouverture. Le calque « 0 » n'est plus pris pour des gaines, et « ouverture » se lit comme porte.
+
 ## 2026-12-20 — Pression par pièce
 
 Nouvelle commande « Pression par pièce » (Dessin > CVC) et nouvel onglet du même nom dans la fenêtre « Métré ». Pour chaque bouche, elle additionne les pertes de la centrale jusqu'à elle (frottement, pièces, perte de la bouche), calculées comme le dimensionnement mais sans rien changer au dessin. Une pièce prend sa bouche la plus défavorisée (la bouche est rattachée à la pièce qui la contient, ou à celle dont le contour est à moins de 30 cm). La marge est l'écart avec le trajet critique du réseau : c'est ce que le registre de la pièce doit absorber. Un tableau des réseaux donne la pression requise de chaque centrale. Les bouches dans aucune pièce sont listées sous une pièce sans nom. Les bouches d'une même pièce sur deux centrales donnent deux lignes.

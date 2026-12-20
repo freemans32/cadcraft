@@ -59,7 +59,7 @@ pub const ROLES: &[Role] = &[
         words: &["mur rideau", "mur-rideau", "murrideau", "mur_rideau", "curtain", "facade vitr", "façade vitr"],
         makes: &["curtainadd"], blocks: false
     },
-    Role { id: "door", label: "Doors", group: "Architecture", words: &["porte", "door"], makes: &["openingconvert", "openingadd"], blocks: true },
+    Role { id: "door", label: "Doors", group: "Architecture", words: &["porte", "door", "ouverture"], makes: &["openingconvert", "openingadd"], blocks: true },
     Role {
         id: "window",
         label: "Windows",
@@ -241,7 +241,10 @@ fn content_doubt(role: &str, c: &Content) -> Option<&'static str> {
         "wall" | "beam" | "curtain" if curves == 0 => Some("noLines"),
         "roof" | "slab" if c.closed == 0 => Some("noClosed"),
         "column" if c.circles + c.blocks + c.closed == 0 => Some("noSymbols"),
-        "door" | "window" | "furniture" | "sanitary" if c.blocks == 0 => Some("noBlocks"),
+        // Doors and windows can also be drawn as lines (a swing arc, rectangles); furniture and fixtures are blocks.
+        "door" if c.blocks + c.arcs == 0 => Some("noBlocks"),
+        "window" if c.blocks + c.closed == 0 => Some("noBlocks"),
+        "furniture" | "sanitary" if c.blocks == 0 => Some("noBlocks"),
         _ => None,
     }
 }
@@ -258,6 +261,8 @@ fn detect_layer(name: &str, c: &Content, ducts: u64) -> (String, &'static str, O
     }
     match guess_layer(name) {
         "ignore" => ("ignore".into(), "name", None),
+        // The layer every drawing has holds anything: two parallel lines on it are not a duct.
+        "auto" if name == "0" => ("none".into(), "none", None),
         "auto" if ducts > 0 => ("hvac".into(), "content", None),
         "auto" => ("none".into(), "none", None),
         _ => ("hvac".into(), "name", None),
@@ -548,10 +553,122 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
     let created = r["created"].as_array().map_or(0, Vec::len);
     let skipped = r["skipped"].as_array().map_or(0, Vec::len);
     let mut done = Done { made: created, skipped, ..Done::default() };
-    if skipped > 0 {
+    // Doors and windows drawn as lines (a swing arc, a few rectangles) are made from their shapes.
+    let (made, left) = linework_openings(s, a)?;
+    done.made += made;
+    done.skipped += left;
+    if done.skipped > 0 {
         done.notes.push("Some doors or windows are not on a wall and were left.".into());
     }
+    if made > 0 {
+        done.notes.push("Doors and windows drawn as lines were made from their shapes: check the side each opens to.".into());
+    }
     Ok(done)
+}
+
+/// The nearest point of the centre line of a wall to `p`, and how far it is.
+fn wall_nearest(walls: &[Vec<Vec2>], p: Vec2) -> (f64, Vec2) {
+    walls
+        .iter()
+        .flat_map(|w| w.windows(2))
+        .map(|seg| {
+            let ab = seg[1] - seg[0];
+            let t = if ab.dot(ab) > 0.0 { ((p - seg[0]).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0) } else { 0.0 };
+            let foot = seg[0] + ab * t;
+            ((p - foot).len(), foot)
+        })
+        .fold((f64::INFINITY, p), |a, b| if b.0 < a.0 { b } else { a })
+}
+
+fn wall_distance(walls: &[Vec<Vec2>], p: Vec2) -> f64 {
+    wall_nearest(walls, p).0
+}
+
+/// The closed outlines of `handles`' layers grouped when their boxes touch: the box (low corner, high corner) of each group.
+fn grouped_boxes(d: &Drawing, layers: &[String]) -> Vec<(Vec2, Vec2)> {
+    let mut boxes: Vec<(Vec2, Vec2)> = d
+        .model
+        .iter()
+        .filter(|e| same(&e.common.layer, layers))
+        .filter_map(|e| match &e.kind {
+            EntityKind::LwPolyline(p) if p.closed && !p.vertices.is_empty() => Some(p.vertices.iter().fold((p.vertices[0].p, p.vertices[0].p), |(lo, hi), v| {
+                (Vec2::new(lo.x.min(v.p.x), lo.y.min(v.p.y)), Vec2::new(hi.x.max(v.p.x), hi.y.max(v.p.y)))
+            })),
+            _ => None,
+        })
+        .take(MAX_MADE)
+        .collect();
+    loop {
+        let mut merged = false;
+        'scan: for i in 0..boxes.len() {
+            for j in (i + 1)..boxes.len() {
+                let (a, b) = (boxes[i], boxes[j]);
+                if a.0.x <= b.1.x && b.0.x <= a.1.x && a.0.y <= b.1.y && b.0.y <= a.1.y {
+                    boxes[i] = (Vec2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), Vec2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)));
+                    boxes.swap_remove(j);
+                    merged = true;
+                    break 'scan;
+                }
+            }
+        }
+        if !merged {
+            return boxes;
+        }
+    }
+}
+
+/// Doors from the swing arcs of the door layers, windows from the grouped rectangles of the window layers, each put on the wall it touches.
+/// Returns how many were made and how many were left (no wall near).
+fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
+    let (door_layers, window_layers) = (a.layers_of("door").to_vec(), a.layers_of("window").to_vec());
+    if door_layers.is_empty() && window_layers.is_empty() {
+        return Ok((0, 0));
+    }
+    let d = s.doc()?;
+    let mm = units_mm(d);
+    let near = 450.0 / mm;
+    // A wall keeps its path from the point it was inserted at.
+    let walls: Vec<Vec<Vec2>> = d
+        .model
+        .iter()
+        .filter_map(|e| match (&e.kind, cadcraft_doc::wall_of(e)) {
+            (EntityKind::Insert(i), Some(w)) => Some(w.centreline().into_iter().map(|p| p + Vec2::new(i.insert.x, i.insert.y)).collect()),
+            _ => None,
+        })
+        .collect();
+    if walls.is_empty() {
+        return Ok((0, 0));
+    }
+    let mut todo: Vec<(&str, Vec2, f64)> = Vec::new();
+    for e in d.model.iter() {
+        if let (EntityKind::Arc(c), true) = (&e.kind, same(&e.common.layer, &door_layers)) {
+            let c0 = Vec2::new(c.center.x, c.center.y);
+            // The leaf is on the wall in one of its two positions: the end of the arc on the wall's side is where it closes.
+            let ends = [c.start, c.end].map(|t| c0 + Vec2::from_angle(t) * c.radius);
+            let mids = ends.map(|p| (c0 + p) / 2.0);
+            let (best, dist) = mids.into_iter().map(|m| (m, wall_distance(&walls, m))).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((c0, f64::INFINITY));
+            todo.push(("door", wall_nearest(&walls, best).1, if dist <= near { c.radius * mm } else { -1.0 }));
+        }
+    }
+    for (lo, hi) in grouped_boxes(d, &window_layers) {
+        let (w, h) = (hi.x - lo.x, hi.y - lo.y);
+        let centre = (lo + hi) / 2.0;
+        let long = w.max(h) * mm;
+        let on_wall = wall_nearest(&walls, centre).1;
+        todo.push(("window", on_wall, if (300.0..=4000.0).contains(&long) && wall_distance(&walls, centre) <= 2.0 * near { long } else { -1.0 }));
+    }
+    let (mut made, mut left) = (0, 0);
+    for (kind, at, width) in todo.into_iter().take(MAX_MADE) {
+        if width < 0.0 {
+            left += 1;
+            continue;
+        }
+        match exec(s, "openingadd", &json!({ "at": [at.x, at.y], "type": kind, "width": width.round() })) {
+            Ok(_) => made += 1,
+            Err(_) => left += 1,
+        }
+    }
+    Ok((made, left))
 }
 
 fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str) -> Result<Done> {

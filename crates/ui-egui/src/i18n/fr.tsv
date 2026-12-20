@@ -4918,3 +4918,4 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Required pressure (Pa)	Pression requise (Pa)
 	Worst loss (Pa)	Plus forte perte (Pa)
 	Margin (Pa)	Marge (Pa)
+	To convert by name: {n} objects on the ticked layers.	À convertir d'après le nom : {n} objets sur les calques cochés.
