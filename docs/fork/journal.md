@@ -4,6 +4,14 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Conversion : portes en blocs trop larges, portes tracées en rectangle
+
+Essai sur les plans fournis (copies, aucun contenu gardé). Deux défauts corrigés :
+1. Une porte ou une fenêtre en bloc, plus large que le trou que laissent les murs du plan, était refusée (« plus large que le morceau de mur »). Le trou est maintenant comblé puis la porte posée, au besoin un peu moins large (jusqu'à 60 %, pas moins de 500 mm). Sur un plan d'appartement, 1 porte sur 5 se posait, maintenant 4 sur 5.
+2. Une porte tracée seulement par son battant (un rectangle fin de 0,5 à 1,5 m) devient une porte, sans doublon avec un arc déjà vu.
+
+Constat : sur un plan, le calque « porte » ne contenait que le cartouche de la feuille : rien à convertir, c'est le plan qui est ainsi.
+
 ## 2026-12-20 — Conversion des portes : le calque d'origine s'éteint aussi
 
 Quand quelques portes ou fenêtres ne se posaient pas (aucun mur), le calque d'origine restait affiché et les arcs et battants d'origine se superposaient aux portes converties, ce qui donnait l'impression que la conversion ne marchait pas. Maintenant, si la majorité des portes est faite, le calque s'éteint quand même ; la fenêtre le dit (les non converties sont cachées avec lui, à réafficher pour les voir).

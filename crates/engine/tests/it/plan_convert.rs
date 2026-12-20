@@ -177,3 +177,21 @@ fn furniture_drawn_as_closed_outlines_becomes_furniture() {
     let f = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "furniture").unwrap();
     assert_eq!(f["made"], json!(1), "{r}");
 }
+
+#[test]
+fn a_door_drawn_as_its_leaf_rectangle_in_a_wall_gap_becomes_a_door_and_closes_the_gap() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    // A wall of two faces that stops 1 m at the doorway, and the leaf drawn as a thin rectangle in it.
+    for y in [0.0, 200.0] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [2000, y]] }));
+        on(&mut s, "A-MURS", "line", json!({ "points": [[3000, y], [5000, y]] }));
+    }
+    on(&mut s, "A-PORTE", "pline", json!({ "points": [[2050, 80], [2950, 80], [2950, 120], [2050, 120]], "closed": true }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["wall", "door"] })).unwrap();
+    let door = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "door").unwrap();
+    assert_eq!(door["made"], json!(1), "{r}");
+    let w = s.execute("archtakeoff", &json!({})).unwrap()["openings"][0]["widthMm"].as_f64().unwrap();
+    // A leaf 900 long in a gap of 1000: the door is no wider than the gap.
+    assert!((500.0..=1000.0).contains(&w), "{w}");
+}

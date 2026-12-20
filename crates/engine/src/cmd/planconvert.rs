@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::ductconvert::{block_name, guess as hvac_block_guess, guess_layer, says};
 use super::spacedetect::WALL_WORDS;
 use super::{CommandSpec, bad, bool_or, reject_unknown_params};
-use crate::{Result, Session};
+use crate::{EngineError, Result, Session};
 
 const CMD: &str = "planconvert";
 
@@ -561,6 +561,24 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
     let created = r["created"].as_array().map_or(0, Vec::len);
     let skipped = r["skipped"].as_array().map_or(0, Vec::len);
     let mut done = Done { made: created, skipped, ..Done::default() };
+    // A block the wall was too short for (the plan's walls stop at the doorway): the gap is closed and the opening put in again.
+    let left: Vec<String> = r["skipped"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
+    for c in r["found"].as_array().into_iter().flatten().filter(|c| c["handle"].as_str().is_some_and(|h| left.iter().any(|l| l == h))) {
+        let (Some(x), Some(y), Some(w), Some(kind), Some(block)) = (c["at"][0].as_f64(), c["at"][1].as_f64(), c["width"].as_f64(), c["type"].as_str(), c["handle"].as_str())
+        else {
+            continue;
+        };
+        let at = Vec2::new(x, y);
+        bridge_gap(s, at, w);
+        let flips = json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] });
+        if add_opening(s, at, kind, w, &flips).is_ok() {
+            done.made += 1;
+            done.skipped -= 1;
+            if let Some(h) = Handle::parse_hex(block) {
+                set_aside(s, &[h])?;
+            }
+        }
+    }
     // Doors and windows drawn as lines (a swing arc, a few rectangles) are made from their shapes.
     let (made, left) = linework_openings(s, a)?;
     done.made += made;
@@ -678,6 +696,23 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
             todo.push(("door", wall_line_point(&walls, best), if dist <= 1.3 * near { c.radius * mm } else { -1.0 }));
         }
     }
+    // A door drawn as its leaf alone, a thin rectangle: as wide as the leaf is long, unless a swing arc already gave that door.
+    for e in d.model.iter().filter(|e| same(&e.common.layer, &door_layers)) {
+        let EntityKind::LwPolyline(pl) = &e.kind else { continue };
+        if !pl.closed || pl.vertices.len() < 3 {
+            continue;
+        }
+        let (lo, hi) = pl.vertices.iter().fold((pl.vertices[0].p, pl.vertices[0].p), |(lo, hi), v| {
+            (Vec2::new(lo.x.min(v.p.x), lo.y.min(v.p.y)), Vec2::new(hi.x.max(v.p.x), hi.y.max(v.p.y)))
+        });
+        let (long, short) = ((hi.x - lo.x).max(hi.y - lo.y) * mm, (hi.x - lo.x).min(hi.y - lo.y) * mm);
+        let centre = (lo + hi) / 2.0;
+        if !(500.0..=1500.0).contains(&long) || short > 200.0 || todo.iter().any(|(k, at, _)| *k == "door" && at.dist(centre) * mm < 600.0) {
+            continue;
+        }
+        let on = wall_line_point(&walls, centre);
+        todo.push(("door", on, if wall_distance(&walls, centre) <= 1.3 * near { long } else { -1.0 }));
+    }
     for (lo, hi) in grouped_boxes(d, &window_layers) {
         let (w, h) = (hi.x - lo.x, hi.y - lo.y);
         let centre = (lo + hi) / 2.0;
@@ -694,7 +729,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
             left += 1;
             continue;
         }
-        let place = |s: &mut Session| exec(s, "openingadd", &json!({ "at": [at.x, at.y], "type": kind, "width": width.round() }));
+        let place = |s: &mut Session| add_opening(s, at, kind, width, &json!({}));
         // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
         // The gap is closed first, so the opening sits in a whole wall and the wall runs through it.
         bridge_gap(s, at, width);
@@ -706,6 +741,24 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
         }
     }
     Ok((made, left))
+}
+
+/// An opening of `kind` at `at`, as wide as `width` mm when the wall is long enough, else as wide as fits (a plan's door is often drawn wider
+/// than the gap its walls leave).
+fn add_opening(s: &mut Session, at: Vec2, kind: &str, width: f64, extra: &Value) -> Result<Value> {
+    let mut last = None;
+    for factor in [1.0, 0.9, 0.8, 0.7, 0.6] {
+        let mut p = json!({ "at": [at.x, at.y], "type": kind, "width": (width * factor).round() });
+        if let (Some(o), Some(e)) = (p.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+        match exec(s, "openingadd", &p) {
+            Ok(v) => return Ok(v),
+            Err(e) if e.to_string().contains("wider than") && width * factor * 0.9 >= 500.0 => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| EngineError::Other("The opening does not fit.".into())))
 }
 
 /// Closes the gap of a wall at `at`: a piece of wall of the style of the nearest wall between the ends that face each other across it, when
