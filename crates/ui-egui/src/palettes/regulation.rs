@@ -271,7 +271,7 @@ mod tests {
         assert!(h.state().session.log.iter().any(|l| l.contains("No control device")), "{:?}", h.state().session.log);
         let mut app = CadApp::new(Session::new(), Services::default());
         app.run("controltakeoff", serde_json::Value::Null).unwrap();
-        assert_eq!(app.ui.dialog.as_deref(), Some("controlpoints"));
+        assert_eq!(app.ui.dialog.as_deref(), Some("quantities"));
         assert!(app.ctrl_dlg.as_ref().is_some_and(|s| s.takeoff.is_some()));
     }
 

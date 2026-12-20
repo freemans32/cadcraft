@@ -12,6 +12,8 @@ pub const FILES: &[&str] = &[
     "electakeoff",
     "controltakeoff",
     "structtakeoff",
+    "archtakeoff",
+    "quantities",
     "hvactakeoff",
     "dxfin",
     "dxfout",

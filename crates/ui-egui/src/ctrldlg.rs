@@ -2,7 +2,7 @@
 //! points (what each device asks of its controller), what is wrong, the price of the devices, and a button that writes the controls package as a workbook.
 
 use cadcraft_doc::ControlTakeoff;
-use egui::{RichText, vec2};
+use egui::RichText;
 use serde_json::json;
 
 use crate::CadApp;
@@ -16,17 +16,21 @@ pub struct CtrlDlgState {
     pub takeoff: Option<ControlTakeoff>,
     pub message: Option<String>,
     pub error: bool,
-    pub raise: bool,
 }
 
 /// Open the window on the controls of the drawing as it is now; open already, count again.
-pub fn open(app: &mut CadApp) {
+/// Read the drawing into the tab, without opening the window.
+pub fn open_tab(app: &mut CadApp) {
     let mut st = app.ctrl_dlg.take().unwrap_or_else(|| CtrlDlgState { path: "regulation.xlsx".into(), ..Default::default() });
-    st.raise = true;
     st.message = None;
     app.ctrl_dlg = Some(st);
     refresh(app);
-    app.ui.dialog = Some("controlpoints".into());
+}
+
+/// Open the window of the quantities on this tab.
+pub fn open(app: &mut CadApp) {
+    open_tab(app);
+    crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Controls);
 }
 
 /// Count again, after the drawing changed.
@@ -58,11 +62,11 @@ fn export(app: &mut CadApp, extension: &str) {
     }
 }
 
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     format!("{v:.1}").trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn table(ui: &mut egui::Ui, id: &str, title: &str, heads: &[&str], rows: Vec<Vec<String>>) {
+pub(crate) fn table(ui: &mut egui::Ui, id: &str, title: &str, heads: &[&str], rows: Vec<Vec<String>>) {
     if rows.is_empty() {
         return;
     }
@@ -82,10 +86,8 @@ fn table(ui: &mut egui::Ui, id: &str, title: &str, heads: &[&str], rows: Vec<Vec
     });
 }
 
-pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
-    if app.ctrl_dlg.is_none() {
-        open(app);
-    }
+/// The contents of the tab: its counts, its prices and its file, drawn in the Quantities window.
+pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let warn = Tokens::get().warn;
     let (mut refresh_clicked, mut excel_clicked, mut csv_clicked) = (false, false, false);
     let mut shown = app.ctrl_dlg.as_ref().and_then(|s| s.takeoff.clone());
@@ -94,11 +96,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     let settings = &mut app.takeoff_store.settings;
     let Some(st) = app.ctrl_dlg.as_mut() else { return };
-    let id = egui::Id::unique("ctrl_dialog");
-    if std::mem::take(&mut st.raise) {
-        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
-    }
-    egui::Window::new(crate::tl!("Points List")).id(id).open(open_flag).collapsible(false).default_size(vec2(840.0, 560.0)).show(ctx, |ui| {
+    let mut draw = |ui: &mut egui::Ui| {
         ui.horizontal(|ui| {
             let label = ui.label(crate::tl!("Level"));
             ui.add(egui::TextEdit::singleline(&mut st.level).desired_width(100.0)).labelled_by(label.id);
@@ -215,7 +213,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 );
             }
         });
-    });
+    };
+    draw(ui);
     if refresh_clicked {
         refresh(app);
     }

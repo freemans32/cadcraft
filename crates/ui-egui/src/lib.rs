@@ -47,6 +47,7 @@ pub mod elecdlg;
 pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
+pub mod quantitiesdlg;
 pub mod takeoffdlg;
 pub mod climatemap;
 pub mod heatloaddlg;
@@ -496,6 +497,8 @@ pub struct CadApp {
     pub title_dlg: Option<titleblockdlg::TitleBlockDlg>,
     /// The Points List window while open ([`ctrldlg`]).
     pub ctrl_dlg: Option<ctrldlg::CtrlDlgState>,
+    /// The Quantities window: its tab and the counts of the Architecture and Structure tabs ([`quantitiesdlg`]).
+    pub quantities: quantitiesdlg::State,
     /// The Pipework Part Library window while open ([`partlibdlg`]).
     pub part_lib: Option<partlibdlg::PartLibState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
@@ -646,6 +649,7 @@ impl CadApp {
             elec_dlg: None,
             title_dlg: None,
             ctrl_dlg: None,
+            quantities: Default::default(),
             part_lib: None,
             hatch_dlg: None,
             array_dlg: None,

@@ -306,6 +306,7 @@ mod viewport_frozen_selection;
 mod viewport_ucs_copy;
 mod vplayer_prompts;
 mod vports;
+mod arch_takeoff;
 mod plan_convert;
 mod walls;
 mod wblock_pick;

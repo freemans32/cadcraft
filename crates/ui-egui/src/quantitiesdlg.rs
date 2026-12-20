@@ -1,0 +1,305 @@
+//! The Quantities window: one window with a tab for each trade (Architecture, Structure, HVAC and plumbing, Electricity, Controls). The HVAC,
+//! electrical and controls tabs are the bodies of their own takeoffs ([`takeoffdlg`], [`elecdlg`], [`ctrldlg`]); the Architecture and Structure
+//! tabs show what ARCHTAKEOFF and STRUCTTAKEOFF return, so no count is made twice. The commands that used to open a window each open this one on
+//! their tab.
+
+use egui::{RichText, vec2};
+use serde_json::{Value, json};
+
+use crate::CadApp;
+use crate::theme::Tokens;
+
+/// The trades of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Architecture,
+    Structure,
+    Hvac,
+    Elec,
+    Controls,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Controls];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Architecture => "Architecture",
+            Tab::Structure => "Structure",
+            Tab::Hvac => "HVAC and plumbing",
+            Tab::Elec => "Electricity",
+            Tab::Controls => "Controls",
+        }
+    }
+}
+
+/// What the window keeps: the tab shown, and the two tabs that have no window of their own before.
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    pub tab: Tab,
+    pub raise: bool,
+    /// What the last count of the Architecture and Structure tabs returned.
+    pub arch: Option<Value>,
+    pub structure: Option<Value>,
+    pub arch_path: String,
+    pub struct_path: String,
+    pub message: Option<String>,
+    pub error: bool,
+}
+
+/// Open the window on a tab: the tab counts again.
+pub fn show_tab(app: &mut CadApp, tab: Tab) {
+    app.quantities.tab = tab;
+    app.quantities.raise = true;
+    app.quantities.message = None;
+    app.ui.dialog = Some("quantities".into());
+    match tab {
+        Tab::Architecture => refresh_arch(app),
+        Tab::Structure => refresh_structure(app),
+        Tab::Hvac | Tab::Elec | Tab::Controls => {}
+    }
+}
+
+/// Open on the Architecture tab (the QUANTITIES command).
+pub fn open(app: &mut CadApp) {
+    show_tab(app, Tab::Architecture);
+}
+
+fn lang() -> &'static str {
+    if crate::i18n::current_language() == "fr" { "fr" } else { "en" }
+}
+
+fn refresh_arch(app: &mut CadApp) {
+    match app.run("archtakeoff", json!({ "lang": lang() })) {
+        Ok(v) => app.quantities.arch = Some(v),
+        Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
+    }
+}
+
+fn refresh_structure(app: &mut CadApp) {
+    match app.run("structtakeoff", json!({})) {
+        Ok(v) => app.quantities.structure = Some(v),
+        Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
+    }
+}
+
+/// Write the tab's file, `.xlsx` or `.csv`.
+fn export(app: &mut CadApp, command: &str, extension: &str) {
+    let path = if command == "archtakeoff" { app.quantities.arch_path.clone() } else { app.quantities.struct_path.clone() };
+    let path = std::path::Path::new(&path).with_extension(extension).display().to_string();
+    let mut params = json!({ "path": path });
+    if command == "archtakeoff" {
+        params["lang"] = json!(lang());
+    }
+    let r = app.run(command, params);
+    if command == "archtakeoff" {
+        app.quantities.arch_path = path.clone();
+    } else {
+        app.quantities.struct_path = path.clone();
+    }
+    match r {
+        Ok(v) => (app.quantities.message, app.quantities.error) = (Some(crate::tf!("Written: {path}", path = v["path"].as_str().unwrap_or(&path))), false),
+        Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
+    }
+}
+
+/// A number of the answer, as text.
+fn n(v: &Value, k: &str) -> String {
+    match &v[k] {
+        Value::Number(x) => crate::ctrldlg::num(x.as_f64().unwrap_or(0.0)),
+        _ => String::new(),
+    }
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or_default().to_string()
+}
+
+/// The rows of a list of the answer, one cell for each (key, is a number) of `cols`.
+fn rows(v: &Value, list: &str, cols: &[(&str, bool)]) -> Vec<Vec<String>> {
+    v[list].as_array().map_or_else(Vec::new, |a| a.iter().map(|q| cols.iter().map(|(k, num)| if *num { n(q, k) } else { s(q, k) }).collect()).collect())
+}
+
+fn file_bar(ui: &mut egui::Ui, path: &mut String, refresh: &mut bool, excel: &mut bool, csv: &mut bool) {
+    ui.horizontal(|ui| {
+        if ui.button(crate::tl!("Count again")).clicked() {
+            *refresh = true;
+        }
+        let label = ui.label(crate::tl!("File"));
+        ui.add(egui::TextEdit::singleline(path).desired_width(260.0)).labelled_by(label.id);
+        if ui.button(crate::tl!("Export Excel")).clicked() {
+            *excel = true;
+        }
+        if ui.button(crate::tl!("Export CSV")).clicked() {
+            *csv = true;
+        }
+    });
+}
+
+fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
+    if app.quantities.arch_path.is_empty() {
+        app.quantities.arch_path = "architecture.xlsx".into();
+    }
+    let (mut refresh, mut excel, mut csv) = (false, false, false);
+    file_bar(ui, &mut app.quantities.arch_path, &mut refresh, &mut excel, &mut csv);
+    let t = app.quantities.arch.clone();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let Some(t) = &t else { return };
+        let tot = &t["totals"];
+        ui.label(crate::tf!(
+            "Walls: {len} m, {area} m² net, {vol} m³; doors: {d}, windows: {w}, bays: {b}; rooms: {r} m²; furniture: {f}",
+            len = n(tot, "wallLengthM"),
+            area = n(tot, "wallNetM2"),
+            vol = n(tot, "wallVolumeM3"),
+            d = n(tot, "doors"),
+            w = n(tot, "windows"),
+            b = n(tot, "bays"),
+            r = n(tot, "roomAreaM2"),
+            f = n(tot, "furniture")
+        ));
+        crate::ctrldlg::table(
+            ui,
+            "arch_walls",
+            "Walls by style",
+            &["Style", "Count", "Length (m)", "Gross area (m²)", "Openings (m²)", "Net area (m²)", "Volume (m³)"],
+            rows(t, "walls", &[("style", false), ("count", true), ("lengthM", true), ("grossM2", true), ("openingsM2", true), ("netM2", true), ("volumeM3", true)]),
+        );
+        crate::ctrldlg::table(
+            ui,
+            "arch_layers",
+            "Wall layers",
+            &["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"],
+            rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)]),
+        );
+        crate::ctrldlg::table(
+            ui,
+            "arch_openings",
+            "Doors and windows",
+            &["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"],
+            rows(t, "openings", &[("tag", false), ("kind", false), ("style", false), ("widthMm", true), ("heightMm", true), ("sillMm", true), ("count", true), ("areaM2", true)]),
+        );
+        crate::ctrldlg::table(
+            ui,
+            "arch_rooms",
+            "Rooms",
+            &["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)"],
+            rows(t, "rooms", &[("name", false), ("areaM2", true), ("perimeterM", true), ("heightM", true), ("volumeM3", true), ("wallM2", true)]),
+        );
+        crate::ctrldlg::table(ui, "arch_furniture", "Furniture", &["Furniture", "Width (mm)", "Depth (mm)", "Count"], rows(t, "furniture", &[("name", false), ("widthMm", true), ("depthMm", true), ("count", true)]));
+    });
+    if refresh {
+        refresh_arch(app);
+    }
+    if excel {
+        export(app, "archtakeoff", "xlsx");
+    }
+    if csv {
+        export(app, "archtakeoff", "csv");
+    }
+}
+
+fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
+    if app.quantities.struct_path.is_empty() {
+        app.quantities.struct_path = "structure.xlsx".into();
+    }
+    let (mut refresh, mut excel, mut csv) = (false, false, false);
+    file_bar(ui, &mut app.quantities.struct_path, &mut refresh, &mut excel, &mut csv);
+    let t = app.quantities.structure.clone();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let Some(t) = &t else { return };
+        ui.label(crate::tf!(
+            "Steel: {kg} kg, concrete: {c} m³; slabs: {a} m², {v} m³; stairs: {st}, railings: {r} ({rl} m)",
+            kg = n(t, "steelKg"),
+            c = n(t, "concreteM3"),
+            a = n(t, "slabAreaM2"),
+            v = n(t, "slabVolumeM3"),
+            st = n(t, "stairs"),
+            r = n(t, "railings"),
+            rl = n(t, "railingLengthM")
+        ));
+        let section = [("section", false), ("count", true), ("lengthM", true), ("massKg", true), ("volumeM3", true)];
+        let heads = ["Section", "Count", "Length (m)", "Mass (kg)", "Volume (m³)"];
+        crate::ctrldlg::table(ui, "struct_columns", "Columns", &heads, rows(t, "columns", &section));
+        crate::ctrldlg::table(ui, "struct_beams", "Beams", &heads, rows(t, "beams", &section));
+        crate::ctrldlg::table(
+            ui,
+            "struct_slabs",
+            "Slabs",
+            &["Kind", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"],
+            rows(t, "slabs", &[("kind", false), ("count", true), ("areaM2", true), ("volumeM3", true), ("holes", true), ("holesAreaM2", true)]),
+        );
+        crate::ctrldlg::table(
+            ui,
+            "struct_ceilings",
+            "Ceilings",
+            &["Ceiling", "Tile", "Whole tiles", "Cut tiles", "Area (m²)"],
+            rows(t, "ceilings", &[("name", false), ("tile", false), ("whole", true), ("cut", true), ("areaM2", true)]),
+        );
+        if t["roofs"].as_u64().unwrap_or(0) > 0 {
+            ui.label(crate::tf!("Roofs: {n}, {plan} m² in plan, {slope} m² of slope", n = n(t, "roofs"), plan = n(t, "roofPlanM2"), slope = n(t, "roofAreaM2")));
+        }
+        if t["curtainWalls"].as_u64().unwrap_or(0) > 0 {
+            ui.label(crate::tf!(
+                "Curtain walls: {n}, {p} panels, {a} m², mullions {m} m, transoms {t} m",
+                n = n(t, "curtainWalls"),
+                p = n(t, "curtainPanels"),
+                a = n(t, "curtainAreaM2"),
+                m = n(t, "curtainMullionM"),
+                t = n(t, "curtainTransomM")
+            ));
+        }
+    });
+    if refresh {
+        refresh_structure(app);
+    }
+    if excel {
+        export(app, "structtakeoff", "xlsx");
+    }
+    if csv {
+        export(app, "structtakeoff", "csv");
+    }
+}
+
+pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
+    let warn = Tokens::get().warn;
+    let id = egui::Id::unique("quantities_dialog");
+    if std::mem::take(&mut app.quantities.raise) {
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+    }
+    // A tab opened by hand reads the drawing the first time it is shown.
+    let tab = app.quantities.tab;
+    egui::Window::new(crate::tl!("Quantities")).id(id).open(open_flag).collapsible(false).default_size(vec2(880.0, 600.0)).show(ctx, |ui| {
+        let mut chosen = tab;
+        ui.horizontal(|ui| {
+            for t in Tab::ALL {
+                if ui.selectable_label(chosen == t, crate::i18n::t(t.label())).clicked() {
+                    chosen = t;
+                }
+            }
+        });
+        if let Some(m) = app.quantities.message.clone() {
+            ui.label(if app.quantities.error { RichText::new(m).color(warn) } else { RichText::new(m) });
+        }
+        ui.separator();
+        if chosen != tab {
+            app.quantities.tab = chosen;
+            app.quantities.message = None;
+            match chosen {
+                Tab::Architecture => refresh_arch(app),
+                Tab::Structure => refresh_structure(app),
+                Tab::Hvac if app.takeoff_dlg.is_none() => crate::takeoffdlg::open_tab(app),
+                Tab::Elec if app.elec_dlg.is_none() => crate::elecdlg::open_tab(app),
+                Tab::Controls if app.ctrl_dlg.is_none() => crate::ctrldlg::open_tab(app),
+                _ => {}
+            }
+        }
+        match app.quantities.tab {
+            Tab::Architecture => architecture(app, ui),
+            Tab::Structure => structure(app, ui),
+            Tab::Hvac => crate::takeoffdlg::body(app, ui),
+            Tab::Elec => crate::elecdlg::body(app, ui),
+            Tab::Controls => crate::ctrldlg::body(app, ui),
+        }
+    });
+}

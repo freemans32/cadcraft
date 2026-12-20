@@ -1,0 +1,347 @@
+//! The quantities of the architecture of a space: the walls by style and by layer, the doors, windows and bays by type and size (with a tag
+//! each type), the rooms and the furniture. What the structure takeoff already adds up (slabs, ceilings, stairs, railings, roofs, curtain walls,
+//! columns, beams) is not counted again here, and the fixtures are counted with the plumbing.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::{SheetCell, Workbook, furniture_of, furniture_model, space_of};
+use crate::{EntityKind, OpeningKind, Result, wall_of};
+
+/// Most rows a table of the takeoff has.
+const MAX_ROWS: usize = 5000;
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// The walls of one style.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallQuantity {
+    pub style: String,
+    pub count: usize,
+    /// The length along the centre lines, m.
+    pub length_m: f64,
+    /// Length by height, m², before and after the openings are taken off.
+    pub gross_m2: f64,
+    pub openings_m2: f64,
+    pub net_m2: f64,
+    /// All the layers, m³.
+    pub volume_m3: f64,
+}
+
+/// One layer of one style: the area it covers (the net area of the walls of that style) and its volume.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallLayerQuantity {
+    pub style: String,
+    pub layer: String,
+    pub thickness_mm: f64,
+    pub area_m2: f64,
+    pub volume_m3: f64,
+}
+
+/// The openings of one type and size.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningQuantity {
+    /// The tag of the type: D1, D2 for doors, W1… for windows (P and F in French).
+    pub tag: String,
+    /// `door`, `doubleDoor`, `window` or `bay`.
+    pub kind: String,
+    pub style: String,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub sill_mm: f64,
+    pub count: usize,
+    /// All of this type together, m².
+    pub area_m2: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomQuantity {
+    pub name: String,
+    pub area_m2: f64,
+    pub perimeter_m: f64,
+    pub height_m: Option<f64>,
+    pub volume_m3: Option<f64>,
+    /// The perimeter by the height, m²: the walls round the room before the openings are taken off.
+    pub wall_m2: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FurnitureQuantity {
+    pub name: String,
+    pub width_mm: f64,
+    pub depth_mm: f64,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchTotals {
+    pub wall_length_m: f64,
+    pub wall_net_m2: f64,
+    pub wall_volume_m3: f64,
+    pub doors: usize,
+    pub windows: usize,
+    pub bays: usize,
+    pub room_area_m2: f64,
+    pub furniture: usize,
+}
+
+/// The architecture of a space, added up.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchTakeoff {
+    pub walls: Vec<WallQuantity>,
+    pub wall_layers: Vec<WallLayerQuantity>,
+    pub openings: Vec<OpeningQuantity>,
+    pub rooms: Vec<RoomQuantity>,
+    pub furniture: Vec<FurnitureQuantity>,
+    pub totals: ArchTotals,
+}
+
+fn kind_key(k: OpeningKind) -> &'static str {
+    match k {
+        OpeningKind::Door => "door",
+        OpeningKind::DoubleDoor => "doubleDoor",
+        OpeningKind::Window => "window",
+        OpeningKind::Bay => "bay",
+    }
+}
+
+/// The letters of a type's tag.
+fn tag_letters(k: OpeningKind, french: bool) -> &'static str {
+    match (k, french) {
+        (OpeningKind::Door, false) => "D",
+        (OpeningKind::Door, true) => "P",
+        (OpeningKind::DoubleDoor, false) => "DD",
+        (OpeningKind::DoubleDoor, true) => "PD",
+        (OpeningKind::Window, false) => "W",
+        (OpeningKind::Window, true) => "F",
+        (OpeningKind::Bay, _) => "B",
+    }
+}
+
+/// The length of a closed or open path, drawing units.
+fn path_length(points: &[cadcraft_geom::Vec2], closed: bool) -> f64 {
+    let open: f64 = points.windows(2).map(|w| w[0].dist(w[1])).sum();
+    match (closed, points.first(), points.last()) {
+        (true, Some(a), Some(b)) => open + a.dist(*b),
+        _ => open,
+    }
+}
+
+impl crate::Drawing {
+    /// The quantities of the walls, openings, rooms and furniture of `space`; `french` tags doors P and windows F.
+    pub fn arch_takeoff(&self, space: &crate::Space, french: bool) -> ArchTakeoff {
+        let mut t = ArchTakeoff::default();
+        let Some(store) = self.space(space) else { return t };
+        // The openings, with the wall each is in: what they take off the walls, and their table.
+        let mut taken: BTreeMap<crate::Handle, f64> = BTreeMap::new();
+        let mut groups: BTreeMap<(u8, String, u64, u64, u64), OpeningQuantity> = BTreeMap::new();
+        for e in store.iter() {
+            let Some((p, hit)) = self.opening_host(e.handle) else { continue };
+            let area = p.width_mm * p.height_mm / 1.0e6;
+            if matches!(p.kind, OpeningKind::Door | OpeningKind::DoubleDoor | OpeningKind::Window | OpeningKind::Bay) {
+                *taken.entry(hit.wall).or_default() += area;
+            }
+            let key = (p.kind as u8, p.style.name().to_string(), p.width_mm.round() as u64, p.height_mm.round() as u64, p.sill_mm.round() as u64);
+            let q = groups.entry(key).or_insert_with(|| OpeningQuantity {
+                kind: kind_key(p.kind).into(),
+                style: p.style.name().into(),
+                width_mm: p.width_mm,
+                height_mm: p.height_mm,
+                sill_mm: p.sill_mm,
+                ..OpeningQuantity::default()
+            });
+            q.count += 1;
+            q.area_m2 += area;
+        }
+        let mut next: BTreeMap<u8, usize> = BTreeMap::new();
+        for ((kind, ..), mut q) in groups.into_iter().take(MAX_ROWS) {
+            let k = OpeningKind::ALL.iter().copied().find(|k| *k as u8 == kind).unwrap_or_default();
+            let n = next.entry(kind).or_default();
+            *n += 1;
+            q.tag = format!("{}{}", tag_letters(k, french), n);
+            q.area_m2 = round2(q.area_m2);
+            match k {
+                OpeningKind::Door | OpeningKind::DoubleDoor => t.totals.doors += q.count,
+                OpeningKind::Window => t.totals.windows += q.count,
+                OpeningKind::Bay => t.totals.bays += q.count,
+            }
+            t.openings.push(q);
+        }
+        // The walls, by style and by layer.
+        let mut by_style: BTreeMap<String, WallQuantity> = BTreeMap::new();
+        let mut layers: BTreeMap<(String, usize), WallLayerQuantity> = BTreeMap::new();
+        for e in store.iter() {
+            let Some(w) = wall_of(e) else { continue };
+            let length = path_length(&w.centreline(), w.closed) * w.units.mm_per_unit / 1000.0;
+            let gross = length * w.height / 1000.0;
+            let opened = taken.get(&e.handle).copied().unwrap_or(0.0).min(gross);
+            let net = gross - opened;
+            let q = by_style.entry(w.style.name.clone()).or_insert_with(|| WallQuantity { style: w.style.name.clone(), ..WallQuantity::default() });
+            q.count += 1;
+            q.length_m += length;
+            q.gross_m2 += gross;
+            q.openings_m2 += opened;
+            q.net_m2 += net;
+            for (i, c) in w.style.components.iter().enumerate() {
+                let l = layers.entry((w.style.name.clone(), i)).or_insert_with(|| WallLayerQuantity {
+                    style: w.style.name.clone(),
+                    layer: c.name.clone(),
+                    thickness_mm: c.thickness,
+                    ..WallLayerQuantity::default()
+                });
+                l.area_m2 += net;
+                l.volume_m3 += net * c.thickness / 1000.0;
+                q.volume_m3 += net * c.thickness / 1000.0;
+            }
+        }
+        for mut q in by_style.into_values().take(MAX_ROWS) {
+            (q.length_m, q.gross_m2, q.openings_m2, q.net_m2, q.volume_m3) =
+                (round2(q.length_m), round2(q.gross_m2), round2(q.openings_m2), round2(q.net_m2), round2(q.volume_m3));
+            t.totals.wall_length_m += q.length_m;
+            t.totals.wall_net_m2 += q.net_m2;
+            t.totals.wall_volume_m3 += q.volume_m3;
+            t.walls.push(q);
+        }
+        t.wall_layers = layers
+            .into_values()
+            .take(MAX_ROWS)
+            .map(|mut l| {
+                (l.area_m2, l.volume_m3) = (round2(l.area_m2), round2(l.volume_m3));
+                l
+            })
+            .collect();
+        // The rooms and the furniture.
+        let mut furniture: BTreeMap<(String, u64, u64), FurnitureQuantity> = BTreeMap::new();
+        for e in store.iter() {
+            if let Some(s) = space_of(e) {
+                let perimeter = path_length(&s.outline, true) * s.units.mm_per_unit / 1000.0;
+                let height = s.options.ceiling_height_m;
+                t.totals.room_area_m2 += s.area_m2();
+                if t.rooms.len() < MAX_ROWS {
+                    t.rooms.push(RoomQuantity {
+                        name: s.name.clone(),
+                        area_m2: round2(s.area_m2()),
+                        perimeter_m: round2(perimeter),
+                        height_m: height,
+                        volume_m3: s.volume_m3().map(round2),
+                        wall_m2: height.map(|h| round2(perimeter * h)),
+                    });
+                }
+            } else if let (EntityKind::Insert(_), Some(f)) = (&e.kind, furniture_of(e)) {
+                let name = furniture_model(&f.model).map_or_else(|| f.model.clone(), |m| m.label.to_string());
+                let q = furniture
+                    .entry((name.clone(), f.width_mm.round() as u64, f.depth_mm.round() as u64))
+                    .or_insert_with(|| FurnitureQuantity { name, width_mm: f.width_mm, depth_mm: f.depth_mm, count: 0 });
+                q.count += 1;
+                t.totals.furniture += 1;
+            }
+        }
+        t.rooms.sort_by(|a, b| a.name.cmp(&b.name));
+        t.furniture = furniture.into_values().take(MAX_ROWS).collect();
+        t.totals.room_area_m2 = round2(t.totals.room_area_m2);
+        t.totals.wall_length_m = round2(t.totals.wall_length_m);
+        t.totals.wall_net_m2 = round2(t.totals.wall_net_m2);
+        t.totals.wall_volume_m3 = round2(t.totals.wall_volume_m3);
+        t
+    }
+}
+
+impl ArchTakeoff {
+    /// The tables as text lines, `;` between the columns; with `comma` the decimals are written with a comma.
+    pub fn csv(&self, comma: bool) -> String {
+        let fix = |t: String| if comma { t.replace('.', ",") } else { t };
+        let n = |v: f64| fix(format!("{v}"));
+        let mut out = String::from("Table;Name;Detail;Count;Length (m);Area (m²);Volume (m³)\r\n");
+        let mut line = |cells: Vec<String>| {
+            out.push_str(&cells.join(";"));
+            out.push_str("\r\n");
+        };
+        for q in &self.walls {
+            line(vec!["Walls".into(), q.style.clone(), String::new(), q.count.to_string(), n(q.length_m), n(q.net_m2), n(q.volume_m3)]);
+        }
+        for l in &self.wall_layers {
+            line(vec!["Wall layers".into(), l.style.clone(), format!("{} ({} mm)", l.layer, l.thickness_mm), String::new(), String::new(), n(l.area_m2), n(l.volume_m3)]);
+        }
+        for o in &self.openings {
+            line(vec![
+                "Openings".into(),
+                o.tag.clone(),
+                format!("{} {}x{}, sill {}", o.kind, o.width_mm, o.height_mm, o.sill_mm),
+                o.count.to_string(),
+                String::new(),
+                n(o.area_m2),
+                String::new(),
+            ]);
+        }
+        for r in &self.rooms {
+            line(vec!["Rooms".into(), r.name.clone(), String::new(), String::new(), n(r.perimeter_m), n(r.area_m2), r.volume_m3.map(n).unwrap_or_default()]);
+        }
+        for f in &self.furniture {
+            line(vec!["Furniture".into(), f.name.clone(), format!("{}x{}", f.width_mm, f.depth_mm), f.count.to_string(), String::new(), String::new(), String::new()]);
+        }
+        out
+    }
+
+    /// The quantities as an Excel workbook, one sheet per table.
+    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+        use SheetCell as C;
+        let head = |cols: &[&str]| cols.iter().map(|c| C::head(*c)).collect::<Vec<_>>();
+        let num = |v: f64| C::Num(round2(v));
+        let mut wb = Workbook::new();
+        let tot = &self.totals;
+        wb.sheet(
+            "Summary",
+            vec![
+                vec![C::head("Wall length (m)"), num(tot.wall_length_m)],
+                vec![C::head("Wall area, net (m²)"), num(tot.wall_net_m2)],
+                vec![C::head("Wall volume (m³)"), num(tot.wall_volume_m3)],
+                vec![C::head("Doors"), C::Num(tot.doors as f64)],
+                vec![C::head("Windows"), C::Num(tot.windows as f64)],
+                vec![C::head("Bays"), C::Num(tot.bays as f64)],
+                vec![C::head("Rooms area (m²)"), num(tot.room_area_m2)],
+                vec![C::head("Furniture"), C::Num(tot.furniture as f64)],
+            ],
+        )?;
+        let mut rows = vec![head(&["Style", "Count", "Length (m)", "Gross area (m²)", "Openings (m²)", "Net area (m²)", "Volume (m³)"])];
+        rows.extend(self.walls.iter().map(|q| {
+            vec![C::text(q.style.clone()), C::Num(q.count as f64), num(q.length_m), num(q.gross_m2), num(q.openings_m2), num(q.net_m2), num(q.volume_m3)]
+        }));
+        wb.sheet("Walls", rows)?;
+        let mut rows = vec![head(&["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"])];
+        rows.extend(self.wall_layers.iter().map(|l| vec![C::text(l.style.clone()), C::text(l.layer.clone()), num(l.thickness_mm), num(l.area_m2), num(l.volume_m3)]));
+        wb.sheet("Wall layers", rows)?;
+        let mut rows = vec![head(&["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"])];
+        rows.extend(self.openings.iter().map(|o| {
+            vec![
+                C::text(o.tag.clone()),
+                C::text(o.kind.clone()),
+                C::text(o.style.clone()),
+                num(o.width_mm),
+                num(o.height_mm),
+                num(o.sill_mm),
+                C::Num(o.count as f64),
+                num(o.area_m2),
+            ]
+        }));
+        wb.sheet("Openings", rows)?;
+        let mut rows = vec![head(&["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)"])];
+        rows.extend(self.rooms.iter().map(|r| {
+            vec![C::text(r.name.clone()), num(r.area_m2), num(r.perimeter_m), C::opt(r.height_m), C::opt(r.volume_m3), C::opt(r.wall_m2)]
+        }));
+        wb.sheet("Rooms", rows)?;
+        let mut rows = vec![head(&["Furniture", "Width (mm)", "Depth (mm)", "Count"])];
+        rows.extend(self.furniture.iter().map(|f| vec![C::text(f.name.clone()), num(f.width_mm), num(f.depth_mm), C::Num(f.count as f64)]));
+        wb.sheet("Furniture", rows)?;
+        wb.to_bytes()
+    }
+}

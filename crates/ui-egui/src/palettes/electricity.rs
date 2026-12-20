@@ -404,7 +404,7 @@ mod tests {
         assert!(said, "{:?}", h.state().session.log);
         let mut app = CadApp::new(Session::new(), Services::default());
         app.run("electakeoff", serde_json::Value::Null).unwrap();
-        assert_eq!(app.ui.dialog.as_deref(), Some("elecreport"));
+        assert_eq!(app.ui.dialog.as_deref(), Some("quantities"));
         assert!(app.elec_dlg.as_ref().is_some_and(|s| s.takeoff.is_some()));
         // The JSON form still counts.
         assert!(app.run("electakeoff", serde_json::json!({})).unwrap()["circuits"].is_array());

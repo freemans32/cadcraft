@@ -1,0 +1,84 @@
+//! The architecture quantities: walls by style and layer with the openings taken off, openings by type with their tags, rooms, furniture; and
+//! QUANTITIES, which gathers the takeoffs of every trade.
+
+use cadcraft_doc::Drawing;
+use cadcraft_engine::Session;
+use serde_json::{Value, json};
+
+const BRICK: &str = "Brick 200 + mineral wool 120 + plasterboard";
+
+fn metric() -> Session {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s
+}
+
+fn f(v: &Value, k: &str) -> f64 {
+    v[k].as_f64().unwrap_or_else(|| panic!("{k} in {v}"))
+}
+
+#[test]
+fn walls_are_added_up_by_style_and_layer_with_the_openings_taken_off() {
+    let mut s = metric();
+    let w = s.execute("walladd", &json!({"points": [[0, 0], [5000, 0]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+    s.execute("openingadd", &json!({"wall": w, "distance": 500, "from": "start", "type": "door"})).unwrap();
+    s.execute("openingadd", &json!({"wall": w, "distance": 500, "from": "end", "type": "window"})).unwrap();
+    s.execute("openingadd", &json!({"wall": w, "distance": 2000, "from": "start", "type": "door"})).unwrap();
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    let wall = &t["walls"][0];
+    assert_eq!(wall["style"], json!(BRICK));
+    // Length by height, minus what the openings take.
+    assert!((f(wall, "grossM2") - 5.0 * 2.5).abs() < 0.05, "{wall}");
+    assert!(f(wall, "openingsM2") > 0.0 && f(wall, "netM2") < f(wall, "grossM2"));
+    assert!((f(wall, "netM2") + f(wall, "openingsM2") - f(wall, "grossM2")).abs() < 0.02);
+    // Every layer covers the net area; the volume is that by the thickness.
+    let layers = t["wallLayers"].as_array().unwrap();
+    assert_eq!(layers.len(), 3);
+    let brick = layers.iter().find(|l| l["layer"] == json!("Clay brick")).unwrap();
+    assert!((f(brick, "areaM2") - f(wall, "netM2")).abs() < 0.02);
+    assert!((f(brick, "volumeM3") - f(wall, "netM2") * 0.2).abs() < 0.02);
+    // Two doors of one size share a tag; the window has its own.
+    let openings = t["openings"].as_array().unwrap();
+    let doors = openings.iter().find(|o| o["kind"] == json!("door")).unwrap();
+    assert_eq!(doors["count"], json!(2));
+    assert_eq!(doors["tag"], json!("D1"));
+    assert_eq!(openings.iter().find(|o| o["kind"] == json!("window")).unwrap()["tag"], json!("W1"));
+    assert_eq!((t["totals"]["doors"].as_u64(), t["totals"]["windows"].as_u64()), (Some(2), Some(1)));
+    // French tags.
+    let fr = s.execute("archtakeoff", &json!({"lang": "fr"})).unwrap();
+    assert!(fr["openings"].as_array().unwrap().iter().any(|o| o["tag"] == json!("P1")));
+    assert!(s.execute("archtakeoff", &json!({"lang": "de"})).is_err());
+}
+
+#[test]
+fn rooms_and_furniture_are_listed_and_the_file_is_written() {
+    let mut s = metric();
+    s.execute("spaceadd", &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "name": "Salon", "use": "mainRoom"})).unwrap();
+    s.execute("furnitureadd", &json!({"at": [1000, 1000], "model": "sofa3"})).unwrap();
+    s.execute("furnitureadd", &json!({"at": [2000, 1000], "model": "sofa3"})).unwrap();
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    let sofa = t["furniture"].as_array().unwrap().iter().find(|x| x["count"] == json!(2)).expect("two sofas of one size make one line");
+    assert!(sofa["name"].as_str().unwrap().to_lowercase().contains("sofa"));
+    assert_eq!(t["totals"]["furniture"], json!(2));
+    let room = &t["rooms"][0];
+    assert_eq!(room["name"], json!("Salon"), "{t}");
+    assert!((f(room, "areaM2") - 12.0).abs() < 0.1, "{room}");
+    assert!((f(room, "perimeterM") - 14.0).abs() < 0.1);
+    // The workbook and the text file are written where asked, inside the automation roots.
+    let dir = std::env::temp_dir().join(format!("arch-takeoff-{}", std::process::id()));
+    for name in ["m.xlsx", "m.csv"] {
+        let path = dir.join(name);
+        let r = s.execute("archtakeoff", &json!({"path": path.to_string_lossy()})).unwrap();
+        assert!(std::fs::metadata(r["path"].as_str().unwrap()).unwrap().len() > 50, "{name}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn quantities_gathers_every_trade_in_one_answer() {
+    let mut s = metric();
+    let q = s.execute("quantities", &json!({"level": "RDC"})).unwrap();
+    for trade in ["architecture", "structure", "hvac", "electrical", "controls"] {
+        assert!(q[trade].is_object(), "{trade} in {q}");
+    }
+}

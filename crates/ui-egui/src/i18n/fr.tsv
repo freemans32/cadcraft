@@ -4859,3 +4859,23 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Each piece is the model of the catalogue nearest in size to its block: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc : change-le dans Modifier le mobilier.
 	Some rooms are not closed by walls and were left.	Des locaux ne sont pas fermés par des murs et ont été laissés.
 	Convert Plan	Convertir un plan
+	Ceiling	Plafond
+	Cut tiles	Dalles coupées
+	Whole tiles	Dalles entières
+	Tile	Dalle
+	Doors and windows	Portes et fenêtres
+	Gross area (m²)	Surface brute (m²)
+	Net area (m²)	Surface nette (m²)
+	Openings (m²)	Baies (m²)
+	Openings area (m²)	Surface des ouvertures (m²)
+	Height (m)	Hauteur (m)
+	Perimeter (m)	Périmètre (m)
+	Wall area (m²)	Surface des murs (m²)
+	Wall layers	Couches des murs
+	Walls by style	Murs par style
+	HVAC and plumbing	CVC et plomberie
+	Architecture Quantities	Métré de l'architecture
+	Walls: {len} m, {area} m² net, {vol} m³; doors: {d}, windows: {w}, bays: {b}; rooms: {r} m²; furniture: {f}	Murs : {len} m, {area} m² nets, {vol} m³ ; portes : {d}, fenêtres : {w}, baies : {b} ; locaux : {r} m² ; mobilier : {f}
+	Steel: {kg} kg, concrete: {c} m³; slabs: {a} m², {v} m³; stairs: {st}, railings: {r} ({rl} m)	Acier : {kg} kg, béton : {c} m³ ; dalles : {a} m², {v} m³ ; escaliers : {st}, garde-corps : {r} ({rl} m)
+	Roofs: {n}, {plan} m² in plan, {slope} m² of slope	Toits : {n}, {plan} m² en plan, {slope} m² de pente
+	Curtain walls: {n}, {p} panels, {a} m², mullions {m} m, transoms {t} m	Murs-rideaux : {n}, {p} panneaux, {a} m², montants {m} m, traverses {t} m

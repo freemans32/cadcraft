@@ -3,7 +3,7 @@
 //! Size the ducts first: the sections are the ones sizing wrote.
 
 use cadcraft_doc::{AirDirection, Takeoff, TakeoffSettings};
-use egui::{RichText, vec2};
+use egui::RichText;
 use serde_json::json;
 
 use crate::CadApp;
@@ -23,7 +23,6 @@ pub struct TakeoffDlgState {
     pub building: bool,
     pub message: Option<String>,
     pub error: bool,
-    pub raise: bool,
 }
 
 /// What the dialog keeps from one use to the next (in the preferences): the prices and the other levels of the building.
@@ -59,16 +58,21 @@ impl Store {
 }
 
 /// Open the dialog on the quantities of the drawing as it is now; open already, count again.
-pub fn open(app: &mut CadApp) {
+/// Read the drawing into the tab, without opening the window.
+pub fn open_tab(app: &mut CadApp) {
     let mut st = app.takeoff_dlg.take().unwrap_or_else(|| TakeoffDlgState { path: "metre.xlsx".into(), ..Default::default() });
     if !st.path_edited {
         st.path = default_path(app, &st.path);
     }
-    st.raise = true;
     st.message = None;
     app.takeoff_dlg = Some(st);
     refresh(app);
-    app.ui.dialog = Some("takeoff".into());
+}
+
+/// Open the window of the quantities on this tab.
+pub fn open(app: &mut CadApp) {
+    open_tab(app);
+    crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Hvac);
 }
 
 /// The file the quantities go to when none was chosen: the name kept (`metre.xlsx` at first), in
@@ -224,10 +228,8 @@ fn table(ui: &mut egui::Ui, id: &str, title: &str, heads: &[&str], rows: Vec<Vec
     });
 }
 
-pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
-    if app.takeoff_dlg.is_none() {
-        open(app);
-    }
+/// The contents of the tab: its counts, its prices and its file, drawn in the Quantities window.
+pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let warn = Tokens::get().warn;
     let (mut refresh_clicked, mut excel_clicked, mut csv_clicked, mut browse_clicked) = (false, false, false, false);
     let (mut keep_clicked, mut clear_clicked) = (false, false);
@@ -240,11 +242,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     let store = &mut app.takeoff_store;
     let Some(st) = app.takeoff_dlg.as_mut() else { return };
-    let id = egui::Id::unique("takeoff_dialog");
-    if std::mem::take(&mut st.raise) {
-        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
-    }
-    egui::Window::new(crate::tl!("HVAC Quantities")).id(id).open(open_flag).collapsible(false).default_size(vec2(760.0, 560.0)).show(ctx, |ui| {
+    let mut draw = |ui: &mut egui::Ui| {
         ui.horizontal(|ui| {
             let label = ui.label(crate::tl!("Level"));
             ui.add(egui::TextEdit::singleline(&mut st.level).desired_width(120.0)).labelled_by(label.id);
@@ -472,7 +470,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     .collect(),
             );
         });
-    });
+    };
+    draw(ui);
     if keep_clicked && let Some(t) = app.takeoff_dlg.as_ref().and_then(|s| s.takeoff.clone()) {
         app.takeoff_store.keep(&t);
     }

@@ -18,7 +18,7 @@ fn the_quantities_dialog_shows_the_tables_and_exports_the_spreadsheet() {
     app.run("hvactakeoff", json!({})).unwrap();
     assert!(app.ui.dialog.is_none());
     app.start("hvactakeoff");
-    assert_eq!(app.ui.dialog.as_deref(), Some("takeoff"));
+    assert_eq!(app.ui.dialog.as_deref(), Some("quantities"));
     let t = app.takeoff_dlg.as_ref().unwrap().takeoff.clone().unwrap();
     assert_eq!((t.totals.duct_count, t.totals.terminals), (1, 1));
     let mut h = Harness::builder().with_size(egui::vec2(1000.0, 800.0)).build_ui_state(
@@ -47,4 +47,32 @@ fn the_quantities_dialog_shows_the_tables_and_exports_the_spreadsheet() {
     assert_eq!(&bytes[..4], b"PK\x03\x04");
     assert!(String::from_utf8_lossy(&bytes).contains("Calculation note"));
     assert!(!h.state().takeoff_dlg.as_ref().unwrap().error);
+}
+
+#[test]
+fn the_quantities_window_has_a_tab_for_each_trade_and_the_architecture_one_lists_the_walls_and_doors() {
+    use cadcraft_ui_egui::quantitiesdlg::Tab;
+    let mut app = CadApp::new(Session::new(), Services::default());
+    *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let w = app.run("walladd", json!({"points": [[0, 0], [5000, 0]], "height": 2500})).unwrap()["handle"].clone();
+    app.run("openingadd", json!({"wall": w, "distance": 1000, "from": "start", "type": "door"})).unwrap();
+    // The architecture command opens the same window as the others, on its own tab.
+    app.start("archtakeoff");
+    assert_eq!((app.ui.dialog.as_deref(), app.quantities.tab), (Some("quantities"), Tab::Architecture));
+    let mut h = Harness::builder().with_size(egui::vec2(1000.0, 800.0)).build_ui_state(
+        |ui, app: &mut CadApp| {
+            theme::apply(ui.ctx(), egui::Theme::Dark, false);
+            dialogs::show(app, ui.ctx());
+        },
+        app,
+    );
+    h.run_steps(4);
+    assert!(h.query_by_label("D1").is_some(), "the door has its tag");
+    // The other trades are tabs of the same window.
+    for tab in ["Structure", "HVAC and plumbing", "Electricity", "Controls"] {
+        h.get_by_label(tab).click();
+        h.run_steps(4);
+    }
+    assert_eq!(h.state().quantities.tab, Tab::Controls);
+    assert_eq!(h.state().ui.dialog.as_deref(), Some("quantities"));
 }
