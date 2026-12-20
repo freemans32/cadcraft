@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Vérifier le plan
+
+Nouvelle commande « Vérifier le plan » (menu Dessin) : elle cherche ce qui cloche dans l'architecture sans que ça se voie : deux portes ou fenêtres l'une sur l'autre, une ouverture qui dépasse du morceau de mur, une ouverture plus haute que le mur (allège + hauteur), un mur vide, une pièce sans nom, sans surface ou dont le nom est en double. Elle rend le nombre de problèmes par type et les repères des objets. Elle ne modifie rien. Pas encore de fenêtre : le résultat s'affiche dans la ligne de commande.
+
 ## 2026-12-20 — Les cotes des portes et fenêtres sont en cm
 
 Les cotes de « Cotes des ouvertures » (largeur, hauteur, total) sont maintenant écrites en cm, comme sur tes plans (90 sur 210). Le paramètre `unit` (`cm` par défaut, ou `mm`) permet de revenir aux mm. Vérifié sur une image exportée.

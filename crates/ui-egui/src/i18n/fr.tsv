@@ -4881,3 +4881,4 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Curtain walls: {n}, {p} panels, {a} m², mullions {m} m, transoms {t} m	Murs-rideaux : {n}, {p} panneaux, {a} m², montants {m} m, traverses {t} m
 	Opening Dimensions	Cotes des ouvertures
 	Opening dimensions: {d} dimensions, {t} tags	Cotes des ouvertures : {d} cotes, {t} repères
+	Check Plan	Vérifier le plan

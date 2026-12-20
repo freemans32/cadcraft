@@ -102,3 +102,19 @@ fn opening_dimensions_stack_a_row_of_parts_and_a_whole_row_and_tag_each_opening(
     assert_eq!(count(&mut s, "dim"), before.0);
     assert!(s.execute("openingdims", &json!({"side": "up"})).is_err());
 }
+
+#[test]
+fn plan_check_flags_overlapping_and_too_tall_openings_and_is_quiet_on_a_good_plan() {
+    let mut s = metric();
+    let w = s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+    s.execute("openingadd", &json!({"wall": w, "distance": 1500, "from": "start", "type": "door"})).unwrap();
+    let ok = s.execute("plancheck", &json!({})).unwrap();
+    assert_eq!(ok["total"], json!(0), "{ok}");
+    // A second door at the same place, and a window whose top is above the wall.
+    s.execute("openingadd", &json!({"wall": w, "distance": 1600, "from": "start", "type": "door"})).unwrap();
+    s.execute("openingadd", &json!({"wall": w, "distance": 4000, "from": "start", "type": "window", "height": 1800, "sill": 1200})).unwrap();
+    let r = s.execute("plancheck", &json!({})).unwrap();
+    let kinds: Vec<&str> = r["issues"].as_array().unwrap().iter().map(|i| i["kind"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"openingOverlap"), "{r}");
+    assert!(kinds.contains(&"openingTooTall"), "{r}");
+}

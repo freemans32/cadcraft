@@ -98,6 +98,7 @@ pub const NO_FILES: &[&str] = &[
     "qleader",
     "calibrate",
     "walladd",
+    "plancheck",
     "wallstyleedit",
     "wallelevation",
     "wallcleanup",

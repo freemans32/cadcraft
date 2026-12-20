@@ -21,7 +21,18 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("quantities", "Quantities", run_quantities).menu(&["Draw", "Quantities"]).params(
             "{level? (the floor's name), lang?: fr|en} → {architecture, structure, hvac, electrical, controls}: the takeoff of each trade, as its own command returns it",
         ),
+        CommandSpec::new("plancheck", "Check Plan", run_plancheck).menu(&["Draw", "Check Plan"]).params(
+            "{} → {issues: [{kind, count, handles}], total}: what looks wrong in the architecture. kind is openingOverlap (two openings on top of each other), openingOutside (an opening \
+             goes past its wall piece), openingTooTall (sill plus height is above the wall), wallEmpty, roomUnnamed, roomNoArea or roomNameTwice",
+        ),
     ]
+}
+
+fn run_plancheck(s: &mut Session, _p: &Value) -> Result<Value> {
+    let space = s.space();
+    let issues = s.doc()?.plan_check(&space);
+    let total: usize = issues.iter().map(|i| i.count).sum();
+    Ok(json!({"issues": issues, "total": total}))
 }
 
 fn run_archtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
