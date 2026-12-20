@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{layers? ([names] of the layers the walls are drawn on; absent: those whose name says mur, cloison, wall…), shown? (true: every layer \
          shown instead, after the others are turned off), thinnest? thickest? (mm \
          between a wall's faces, default 50 and 700), height? (mm, default 2500), styles? ({\"72\": \"Partition 72/48\"}: the library style to give the walls of a \
-         thickness, instead of the one found), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
+         thickness, instead of the one found), single? (mm: a line with no face across from it is a wall of this thickness along the line; default 0, such lines are left), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
          length (m), style, found (false: no library style is near, a plain converted one is made), pieces: [{a, b, layer}]}], styles: [names], handles? (when applied)}. A wall takes the library style whose \
          thickness is the nearest (a plasterboard partition for a thin wall, a masonry and insulation build-up for a thick one). Each pair of parallel lines that face each other becomes a wall along their \
          middle; with no library style near, its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
@@ -65,7 +65,7 @@ fn pieces(d: &cadcraft_doc::Drawing, layers: &[String], shortest: f64) -> Vec<(V
 
 /// The walls of `pieces`: each piece paired with the nearest parallel piece facing it `thinnest` to `thickest` away (drawing units) over
 /// at least `shortest`, the wall along the middle of the length they share; a wall already found along the same line is not found again.
-fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest: f64, mm: f64) -> Vec<Found> {
+fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest: f64, mm: f64, single_mm: f64) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
     // ponytail: every pair of pieces compared, O(n²), fine for the few thousand lines of a floor; a grid of buckets if plans grow past that.
     for (i, (a, b, layer)) in pieces.iter().enumerate() {
@@ -96,7 +96,13 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
                 best = Some((off, lo, hi));
             }
         }
-        let Some((off, lo, hi)) = best else { continue };
+        let Some((off, lo, hi)) = best else {
+            // A line with no face across from it (a wall drawn with one line): a wall of the thickness given, on the line, when asked for.
+            if single_mm > 0.0 && len * mm >= 600.0 && out.len() < MAX_WALLS {
+                out.push(Found { a, b, thick_mm: single_mm, layer: layer.clone() });
+            }
+            continue;
+        };
         let (p, q) = (a + dir * lo + normal * (off / 2.0), a + dir * hi + normal * (off / 2.0));
         let thick_mm = (off.abs() * mm / 5.0).round() * 5.0;
         // A wall on the same line, as thick, that it overlaps or touches (the same wall seen from its other face, or its next piece):
@@ -178,11 +184,15 @@ fn style(thick_mm: f64, height_mm: f64) -> WallStyle {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "apply"])?;
+    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "apply"])?;
     let apply = bool_or(p, "apply", false);
     let (thinnest, thickest) = (f64_or(p, "thinnest", 50.0), f64_or(p, "thickest", 700.0));
     if !(thinnest.is_finite() && thickest.is_finite() && 10.0 <= thinnest && thinnest < thickest && thickest <= 2000.0) {
         return Err(bad(CMD, "`thinnest` and `thickest` are 10 to 2000 mm, the first below the second."));
+    }
+    let single = f64_or(p, "single", 0.0);
+    if !(single == 0.0 || (10.0..=2000.0).contains(&single)) {
+        return Err(bad(CMD, "`single` is 0 (off) or 10 to 2000 mm."));
     }
     let height = f64_or(p, "height", 2500.0);
     if !(height.is_finite() && (500.0..=20_000.0).contains(&height)) {
@@ -198,7 +208,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         None => d.layers.iter().filter(|l| says(&l.name.to_lowercase(), WALL_WORDS)).map(|l| l.name.clone()).collect(),
     };
     let found =
-        walls(&pieces(d, &layers, hvac.to_units(200.0)), hvac.to_units(thinnest), hvac.to_units(thickest), hvac.to_units(300.0), hvac.mm_per_unit);
+        walls(&pieces(d, &layers, hvac.to_units(200.0)), hvac.to_units(thinnest), hvac.to_units(thickest), hvac.to_units(300.0), hvac.mm_per_unit, single);
     // The style of each thickness: the one asked for, else the library's nearest, else a plain converted one.
     let asked: std::collections::BTreeMap<String, String> = match p.get("styles") {
         None | Some(Value::Null) => Default::default(),

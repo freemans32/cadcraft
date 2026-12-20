@@ -297,6 +297,8 @@ pub struct ConvertDlgState {
     wall_groups: Vec<Value>,
     /// The library style chosen for a thickness (mm, as text), instead of the nearest.
     wall_styles: BTreeMap<String, String>,
+    /// Thickness (mm, as typed) of a wall made from a line with no face across from it; empty or 0: such lines are left.
+    wall_single: String,
     /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
     show_pieces: Option<Vec<Value>>,
     /// Whether the drawing already has walls: doors and windows are put on them.
@@ -388,7 +390,11 @@ impl ConvertDlgState {
             .map(|b| (b.name.clone(), json!(if self.ticked_blocks.contains(&b.name) { block_kind(&b.name).unwrap_or("none") } else { "none" })))
             .collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallSingle": self.single_mm() }))
+    }
+
+    fn single_mm(&self) -> f64 {
+        self.wall_single.trim().replace(',', ".").parse::<f64>().ok().filter(|v| (10.0..=2000.0).contains(v)).unwrap_or(0.0)
     }
 
     /// The ticked layers that are walls, as the plan conversion would read them.
@@ -618,7 +624,8 @@ pub fn refresh(app: &mut CadApp) {
         Vec::new()
     } else {
         let styles = app.convert_dlg.as_ref().map(|s| json!(s.wall_styles)).unwrap_or_default();
-        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
+        let single = app.convert_dlg.as_ref().map_or(0.0, ConvertDlgState::single_mm);
+        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles, "single": single })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
     };
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.has_walls, st.wall_groups) = (has_walls, groups);
@@ -1477,6 +1484,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         if let Some(m) = &st.message {
             ui.label(if st.error { RichText::new(m).color(warn) } else { RichText::new(m) });
         }
+        let has_wall_layers = !st.wall_layers().is_empty();
         let Some(v) = &st.preview else { return };
         // Only walls, doors, a roof… ticked: the answer of DUCTCONVERT is empty and says nothing of them.
         let plan_only = st.plan_params().is_some() && v["unit"].is_null();
@@ -1502,6 +1510,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             }
             if waits {
                 ui.label(RichText::new(crate::tl!("Convert the walls first: doors and windows are put on walls, and the drawing has none.")).color(warn));
+            }
+            if !st.wall_groups.is_empty() || has_wall_layers {
+                ui.horizontal(|ui| {
+                    ui.label(crate::tl!("Lines alone as walls of (mm, 0 = leave them)"));
+                    let r = ui.add(egui::TextEdit::singleline(&mut st.wall_single).desired_width(60.0));
+                    if r.lost_focus() && r.changed() {
+                        edited = true;
+                    }
+                });
             }
             if !st.wall_groups.is_empty() {
                 ui.label(RichText::new(crate::tl!("Wall pieces found, by thickness")).strong());

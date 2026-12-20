@@ -4932,3 +4932,4 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	To demolish	À démolir
 	Select the {t} mm pieces on the drawing	Sélectionner sur le dessin les morceaux de {t} mm
 	Some were not converted and are hidden with their layer: turn it on to see them.	Certains n'ont pas été convertis et sont cachés avec leur calque : affiche-le pour les voir.
+	Lines alone as walls of (mm, 0 = leave them)	Traits seuls en murs de (mm, 0 = les laisser)

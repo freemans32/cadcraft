@@ -195,3 +195,15 @@ fn a_door_drawn_as_its_leaf_rectangle_in_a_wall_gap_becomes_a_door_and_closes_th
     // A leaf 900 long in a gap of 1000: the door is no wider than the gap.
     assert!((500.0..=1000.0).contains(&w), "{w}");
 }
+
+#[test]
+fn a_wall_drawn_with_one_line_is_made_only_when_a_thickness_is_given() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    on(&mut s, "A-MURS", "line", json!({ "points": [[0, 0], [4000, 0]] }));
+    assert_eq!(s.execute("wallconvert", &json!({ "layers": ["A-MURS"] })).unwrap()["walls"].as_array().unwrap().len(), 0);
+    let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "single": 100 })).unwrap();
+    let w = &r["walls"].as_array().unwrap()[0];
+    assert_eq!(w["thickness"], json!(100.0), "{r}");
+    assert!(s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "single": 5 })).is_err());
+}

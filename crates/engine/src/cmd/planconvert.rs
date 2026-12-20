@@ -152,7 +152,7 @@ pub fn plan_roles() -> Vec<PlanRole> {
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Convert Plan", run).params(
         "{apply? (false: only the roles found), layers? ({layer: role}: the role to give a layer instead of the one its name says), blocks? ({block: role}), \
-         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
+         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallSingle? (mm: the lines of the wall layers with no face across from them are walls of this thickness, default 0 = left), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
          style of the walls of a thickness, the nearest by default), aside? (set the converted blocks aside on a frozen layer and turn off the layers \
          that were converted entirely, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
          role, how, doubt?}], warnings, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
@@ -537,8 +537,8 @@ fn runs(d: &Drawing, layers: &[String]) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
-fn step_walls(s: &mut Session, a: &Assign, styles: &Value) -> Result<Done> {
-    let r = exec(s, "wallconvert", &json!({ "layers": a.layers_of("wall"), "styles": styles, "apply": true }))?;
+fn step_walls(s: &mut Session, a: &Assign, styles: &Value, single: f64) -> Result<Done> {
+    let r = exec(s, "wallconvert", &json!({ "layers": a.layers_of("wall"), "styles": styles, "single": single, "apply": true }))?;
     let made = r["handles"].as_array().map_or(0, Vec::len);
     let mut done = Done { made, ..Done::default() };
     if made == 0 {
@@ -1095,10 +1095,10 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
 }
 
 /// The steps, in the order a building is made: what the next needs (walls for openings, rooms) comes first.
-fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wall_styles: &Value) -> Result<Option<Done>> {
+fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wall_styles: &Value, single: f64) -> Result<Option<Done>> {
     let any = |roles: &[&str]| roles.iter().any(|r| !a.layers_of(r).is_empty() || !a.blocks_of(r).is_empty());
     Ok(match id {
-        "wall" if any(&["wall"]) => Some(step_walls(s, a, wall_styles)?),
+        "wall" if any(&["wall"]) => Some(step_walls(s, a, wall_styles, single)?),
         "door" if any(&["door", "window"]) => Some(step_openings(s, a)?),
         "curtain" if any(&["curtain"]) => Some(step_runs(s, a, "curtain", "curtainadd", "Each line is a curtain wall of the default height.")?),
         "slab" if any(&["slab"]) => Some(step_outlines(s, a, "slab", "slabadd", &json!({ "kind": "floor" }), "Each outline is a floor slab: set its thickness in Edit Slab.")?),
@@ -1136,7 +1136,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles"])?;
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1154,7 +1154,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
-        match run_step(s, id, &assign, aside, rooms, &wall_styles) {
+        match run_step(s, id, &assign, aside, rooms, &wall_styles, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
             Ok(Some(mut d)) => {
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.
                 // Doors and windows drawn as lines leave a few that fit no wall: when most were made, the layer is turned off all the same.

@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Conversion : traits seuls en murs
+
+Un mur tracé avec une seule ligne (sans face en face) n'était pas converti. La fenêtre de conversion a un champ « Traits seuls en murs de (mm) » (0 = les laisser, par défaut) : une ligne de 60 cm ou plus d'un calque de murs, sans face en face, devient un mur de cette épaisseur centré sur la ligne. Le style de la bibliothèque le plus proche est choisi comme pour les autres murs. Paramètre moteur : `single` (wallconvert), `wallSingle` (planconvert).
+
 ## 2026-12-20 — Conversion : portes en blocs trop larges, portes tracées en rectangle
 
 Essai sur les plans fournis (copies, aucun contenu gardé). Deux défauts corrigés :
