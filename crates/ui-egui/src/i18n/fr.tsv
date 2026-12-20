@@ -4928,3 +4928,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	There is no wall in the drawing: convert the walls first, doors and windows are put on them.	Il n'y a aucun mur dans le dessin : convertis d'abord les murs, les portes et les fenêtres se posent dessus.
 	Some objects were not converted: their layer was left on.	Certains objets n'ont pas été convertis : leur calque est resté affiché.
 	Doors and windows drawn as lines were made from their shapes: check the side each opens to.	Les portes et fenêtres dessinées en traits ont été faites d'après leurs formes : vérifie le côté où chacune s'ouvre.
+	Existing	Existant
+	To demolish	À démolir

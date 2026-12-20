@@ -14,12 +14,12 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("archtakeoff", "Architecture Quantities", run_archtakeoff).params(
             "{path? (a .xlsx workbook, or a text file with `;` between the columns), decimal?: comma|point (the text file, default comma), lang?: fr|en (fr tags the doors P \
-             and the windows F; default en)} → {walls: [{style, count, lengthM, grossM2, openingsM2, netM2, volumeM3}], wallLayers: [{style, layer, thicknessMm, areaM2, volumeM3}], \
+             and the windows F; default en), phase?: all|new|existing|demolish (only the objects on layers of that phase, see PHASENEW; default all)} → {walls: [{style, count, lengthM, grossM2, openingsM2, netM2, volumeM3}], wallLayers: [{style, layer, thicknessMm, areaM2, volumeM3}], \
              openings: [{tag, kind, style, widthMm, heightMm, sillMm, count, areaM2}], rooms: [{name, areaM2, perimeterM, heightM?, volumeM3?, wallM2?}], furniture: [{name, widthMm, \
              depthMm, count}], totals, path?}. What STRUCTTAKEOFF adds up (slabs, ceilings, stairs, railings, roofs, curtain walls, columns, beams) is not counted again.",
         ),
         CommandSpec::new("quantities", "Quantities", run_quantities).menu(&["Draw", "Quantities"]).params(
-            "{level? (the floor's name), lang?: fr|en} → {architecture, structure, hvac, electrical, controls}: the takeoff of each trade, as its own command returns it",
+            "{level? (the floor's name), lang?: fr|en, phase?: all|new|existing|demolish} → {architecture, structure, hvac, electrical, controls}: the takeoff of each trade, as its own command returns it",
         ),
         CommandSpec::new("plancheck", "Check Plan", run_plancheck).menu(&["Draw", "Check Plan"]).params(
             "{} → {issues: [{kind, count, handles}], total}: what looks wrong in the architecture. kind is openingOverlap (two openings on top of each other), openingOutside (an opening \
@@ -72,6 +72,14 @@ fn run_plancheck(s: &mut Session, _p: &Value) -> Result<Value> {
     Ok(json!({"issues": issues, "total": total}))
 }
 
+/// The `phase` parameter: all (default), new, existing or demolish.
+pub(super) fn phase_of(p: &Value, cmd: &str) -> Result<cadcraft_doc::Phase> {
+    match p.get("phase") {
+        None | Some(Value::Null) => Ok(cadcraft_doc::Phase::All),
+        Some(v) => v.as_str().and_then(cadcraft_doc::Phase::parse).ok_or_else(|| bad(cmd, "`phase` is all, new, existing or demolish")),
+    }
+}
+
 fn run_archtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "archtakeoff";
     let comma = match str_param(p, "decimal").map(|t| t.trim().to_ascii_lowercase()).as_deref() {
@@ -85,7 +93,8 @@ fn run_archtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`lang` is fr or en")),
     };
     let space = s.space();
-    let t = s.doc()?.arch_takeoff(&space, french);
+    let phase = phase_of(p, CMD)?;
+    let t = s.doc()?.in_phase(phase).arch_takeoff(&space, french);
     let mut out = serde_json::to_value(&t).map_err(|e| other(e.to_string()))?;
     if let Some(path) = str_param(p, "path").map(str::trim).filter(|x| !x.is_empty()) {
         if path.len() > 1024 || path.contains('\0') {
@@ -113,8 +122,9 @@ fn run_quantities(s: &mut Session, p: &Value) -> Result<Value> {
     let level = str_param(p, "level").unwrap_or("");
     let lang = str_param(p, "lang").unwrap_or("en");
     // None of them changes the drawing, so none makes an undo step.
-    let architecture = s.execute("archtakeoff", &json!({ "lang": lang }))?;
-    let structure = s.execute("structtakeoff", &json!({}))?;
+    let phase = p.get("phase").cloned().unwrap_or(Value::Null);
+    let architecture = s.execute("archtakeoff", &json!({ "lang": lang, "phase": phase }))?;
+    let structure = s.execute("structtakeoff", &json!({ "phase": phase }))?;
     let hvac = s.execute("hvactakeoff", &json!({ "level": level }))?;
     let electrical = s.execute("electakeoff", &json!({ "level": level }))?;
     let controls = s.execute("controltakeoff", &json!({ "level": level }))?;

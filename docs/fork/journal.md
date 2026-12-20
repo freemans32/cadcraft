@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Métré par phase
+
+Les métrés d'architecture et de structure (et « Quantités ») acceptent `phase` : `all` (par défaut), `new`, `existing` ou `demolish`. Une phase se lit sur le calque : `-EXIST` existant, `-DEMOL` à démolir, sinon neuf (voir Modifier > Phase). Dans la fenêtre Quantités, une ligne « Phase » au-dessus des onglets Architecture et Structure recompte et exporte la phase choisie. On peut ainsi sortir ce qu'on achète (neuf) et ce qu'on enlève (à démolir) sans doublon.
+
 ## 2026-12-20 — Conversion des murs : style de la bibliothèque, calque éteint, murs d'abord
 
 Trois changements demandés après l'essai sur un vrai plan.

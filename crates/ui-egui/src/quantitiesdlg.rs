@@ -47,6 +47,8 @@ pub struct State {
     pub losses: Option<Value>,
     pub arch_path: String,
     pub struct_path: String,
+    /// The phase counted: all, new, existing or demolish.
+    pub phase: String,
     pub message: Option<String>,
     pub error: bool,
 }
@@ -82,8 +84,12 @@ pub fn dimension_openings(app: &mut CadApp) {
     }
 }
 
+fn phase(app: &CadApp) -> &str {
+    if app.quantities.phase.is_empty() { "all" } else { &app.quantities.phase }
+}
+
 fn refresh_arch(app: &mut CadApp) {
-    match app.run("archtakeoff", json!({ "lang": lang() })) {
+    match app.run("archtakeoff", json!({ "lang": lang(), "phase": phase(app) })) {
         Ok(v) => app.quantities.arch = Some(v),
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
     }
@@ -121,7 +127,7 @@ fn losses(app: &mut CadApp, ui: &mut egui::Ui) {
 }
 
 fn refresh_structure(app: &mut CadApp) {
-    match app.run("structtakeoff", json!({})) {
+    match app.run("structtakeoff", json!({ "phase": phase(app) })) {
         Ok(v) => app.quantities.structure = Some(v),
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
     }
@@ -131,7 +137,7 @@ fn refresh_structure(app: &mut CadApp) {
 fn export(app: &mut CadApp, command: &str, extension: &str) {
     let path = if command == "archtakeoff" { app.quantities.arch_path.clone() } else { app.quantities.struct_path.clone() };
     let path = std::path::Path::new(&path).with_extension(extension).display().to_string();
-    let mut params = json!({ "path": path });
+    let mut params = json!({ "path": path, "phase": phase(app) });
     if command == "archtakeoff" {
         params["lang"] = json!(lang());
     }
@@ -321,6 +327,21 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 }
             }
         });
+        if matches!(app.quantities.tab, Tab::Architecture | Tab::Structure) {
+            let before = phase(app).to_string();
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Phase"));
+                for (id, label) in [("all", "All"), ("new", "New"), ("existing", "Existing"), ("demolish", "To demolish")] {
+                    if ui.selectable_label(before == id, crate::i18n::t(label)).clicked() {
+                        app.quantities.phase = id.to_string();
+                    }
+                }
+            });
+            if phase(app) != before {
+                refresh_arch(app);
+                refresh_structure(app);
+            }
+        }
         if let Some(m) = app.quantities.message.clone() {
             ui.label(if app.quantities.error { RichText::new(m).color(warn) } else { RichText::new(m) });
         }

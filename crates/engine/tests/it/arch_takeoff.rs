@@ -179,3 +179,19 @@ fn clashes_find_a_duct_through_a_beam_only_where_the_heights_overlap() {
     let r = s.execute("clashes", &json!({"clearance": 1000})).unwrap();
     assert_eq!(r["certain"], json!(2), "{r}");
 }
+
+#[test]
+fn a_takeoff_can_be_made_for_one_phase() {
+    let mut s = metric();
+    let new = s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+    let old = s.execute("walladd", &json!({"points": [[0, 3000], [4000, 3000]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+    s.execute("phasedemolish", &json!({"handles": [old]})).unwrap();
+    let metres = |s: &mut Session, phase: &str| -> f64 {
+        let t = s.execute("archtakeoff", &json!({"phase": phase})).unwrap();
+        t["walls"].as_array().unwrap().iter().map(|w| w["lengthM"].as_f64().unwrap()).sum()
+    };
+    let (all, new_only, demol) = (metres(&mut s, "all"), metres(&mut s, "new"), metres(&mut s, "demolish"));
+    assert!(new_only < all && demol < all && (new_only + demol - all).abs() < 1e-6, "{all} {new_only} {demol}");
+    assert!(s.execute("archtakeoff", &json!({"phase": "later"})).is_err());
+    let _ = new;
+}

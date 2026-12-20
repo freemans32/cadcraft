@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("structtakeoff", "Structure Takeoff", run_structtakeoff)
             .menu(&["Draw", "Architecture", "Structure Takeoff"])
             .params(
-                "{path? (a .xlsx workbook, or a text file with `;` between the columns), decimal?: comma|point (the text file, default comma)} → {columns, beams, slabs, steelKg, \
+                "{path? (a .xlsx workbook, or a text file with `;` between the columns), decimal?: comma|point (the text file, default comma), phase?: all|new|existing|demolish (only the objects on layers of that phase; default all)} → {columns, beams, slabs, steelKg, \
                  slabAreaM2, slabVolumeM3}: the steel columns and beams by section (count, length, mass), the slabs by kind (count, net area and volume), the false ceilings (tiles whole and cut), the stairs and the railings",
             ),
         CommandSpec::new("structcleanup", "Structure Joints", run_structcleanup)
@@ -431,7 +431,8 @@ fn run_structtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`decimal` is comma or point")),
     };
     let space = s.space();
-    let t = s.doc()?.struct_takeoff(&space);
+    let phase = super::archtakeoff::phase_of(p, CMD)?;
+    let t = s.doc()?.in_phase(phase).struct_takeoff(&space);
     let mut out = serde_json::to_value(&t).map_err(|e| other(e.to_string()))?;
     if let Some(path) = str_param(p, "path").map(str::trim).filter(|x| !x.is_empty()) {
         if path.len() > 1024 || path.contains('\0') {
