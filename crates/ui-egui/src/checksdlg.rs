@@ -1,0 +1,255 @@
+//! The Checks window: what looks wrong in the drawing, in three tabs. Plan (CHECKPLAN's list: openings that overlap or are too tall, empty walls,
+//! rooms with no name), Rooms (ROOMCHECK: area and windows of each room against limits typed here) and Clashes (CLASHES: ducts through beams and
+//! columns). Each row can be shown: its objects are selected and the view goes to them.
+
+use egui::{RichText, vec2};
+use serde_json::{Value, json};
+
+use crate::CadApp;
+use crate::theme::Tokens;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Plan,
+    Rooms,
+    Clashes,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Plan, Tab::Rooms, Tab::Clashes];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Plan => "Plan",
+            Tab::Rooms => "Rooms",
+            Tab::Clashes => "Clashes",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    pub tab: Tab,
+    pub plan: Option<Value>,
+    pub rooms: Option<Value>,
+    pub clashes: Option<Value>,
+    /// "bedroom=9; living=15": the smallest area of the rooms whose name has the text.
+    pub minimums: String,
+    pub daylight: String,
+    pub clearance: String,
+    pub message: Option<String>,
+    pub error: bool,
+}
+
+/// Open the window on a tab and run its check.
+pub fn show_tab(app: &mut CadApp, tab: Tab) {
+    app.checks.tab = tab;
+    app.ui.dialog = Some("checks".into());
+    run(app, tab);
+}
+
+fn fail(app: &mut CadApp, e: String) {
+    (app.checks.message, app.checks.error) = (Some(e), true);
+}
+
+/// The limits typed: `name=area` separated by `;`.
+fn minimums(text: &str) -> Result<Vec<Value>, String> {
+    text.split(';')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            let (name, area) = t.split_once('=').ok_or_else(|| crate::tf!("A limit is written name=area, such as bedroom=9: {t}", t = t))?;
+            let area: f64 = area.trim().replace(',', ".").parse().map_err(|_| crate::tf!("Not a number: {t}", t = area.trim()))?;
+            Ok(json!({ "match": name.trim(), "areaM2": area }))
+        })
+        .collect()
+}
+
+fn number(text: &str) -> Result<Option<f64>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    t.replace(',', ".").parse().map(Some).map_err(|_| crate::tf!("Not a number: {t}", t = t))
+}
+
+fn run(app: &mut CadApp, tab: Tab) {
+    app.checks.message = None;
+    let result = match tab {
+        Tab::Plan => app.run("plancheck", json!({})).map(|v| app.checks.plan = Some(v)),
+        Tab::Rooms => (|| {
+            let mut p = json!({ "minimums": minimums(&app.checks.minimums)? });
+            if let Some(d) = number(&app.checks.daylight)? {
+                p["daylightRatio"] = json!(d);
+            }
+            app.run("roomcheck", p).map(|v| app.checks.rooms = Some(v))
+        })(),
+        Tab::Clashes => (|| {
+            let mut p = json!({});
+            if let Some(c) = number(&app.checks.clearance)? {
+                p["clearance"] = json!(c);
+            }
+            app.run("clashes", p).map(|v| app.checks.clashes = Some(v))
+        })(),
+    };
+    if let Err(e) = result {
+        fail(app, e);
+    }
+}
+
+/// Select the objects and go to them.
+fn show(app: &mut CadApp, handles: Vec<Value>) {
+    let r = app.run("select", json!({ "handles": handles.clone() })).and_then(|_| app.run("zoom", json!({ "mode": "object", "handles": handles })));
+    if let Err(e) = r {
+        fail(app, e);
+    }
+}
+
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "openingOverlap" => "Two openings overlap",
+        "openingOutside" => "An opening goes past its wall",
+        "openingTooTall" => "An opening is taller than its wall",
+        "wallEmpty" => "A wall has no height or no length",
+        "roomUnnamed" => "A room has no name",
+        "roomNoArea" => "A room has no area",
+        "roomNameTwice" => "Two rooms have the same name",
+        "tooSmall" => "Smaller than the limit",
+        "daylightLow" => "Windows under the limit",
+        _ => "Other",
+    }
+}
+
+fn strings(v: &Value) -> Vec<Value> {
+    v.as_array().cloned().unwrap_or_default()
+}
+
+fn plan(app: &mut CadApp, ui: &mut egui::Ui) {
+    let Some(r) = app.checks.plan.clone() else { return };
+    let issues = strings(&r["issues"]);
+    if issues.is_empty() {
+        ui.label(crate::tl!("Nothing wrong found."));
+    }
+    let mut go = None;
+    for i in &issues {
+        ui.horizontal(|ui| {
+            ui.label(format!("{} : {}", crate::i18n::t(kind_label(i["kind"].as_str().unwrap_or_default())), i["count"]));
+            if ui.button(crate::tl!("Show")).clicked() {
+                go = Some(strings(&i["handles"]));
+            }
+        });
+    }
+    if let Some(h) = go {
+        show(app, h);
+    }
+}
+
+fn rooms(app: &mut CadApp, ui: &mut egui::Ui) {
+    let mut again = false;
+    egui::Grid::new("checks_rooms_limits").num_columns(2).show(ui, |ui| {
+        let l = ui.label(crate::tl!("Smallest areas (name=m², separated by ;)"));
+        ui.add(egui::TextEdit::singleline(&mut app.checks.minimums).desired_width(300.0)).labelled_by(l.id);
+        ui.end_row();
+        let l = ui.label(crate::tl!("Smallest windows / floor ratio"));
+        ui.add(egui::TextEdit::singleline(&mut app.checks.daylight).desired_width(80.0)).labelled_by(l.id);
+        ui.end_row();
+    });
+    if ui.button(crate::tl!("Check again")).clicked() {
+        again = true;
+    }
+    let warn = Tokens::get().warn;
+    let mut go = None;
+    if let Some(r) = app.checks.rooms.clone() {
+        egui::Grid::new("checks_rooms").striped(true).num_columns(6).show(ui, |ui| {
+            for h in ["Room", "Area (m²)", "Windows (m²)", "Windows / floor", "Problems", ""] {
+                ui.strong(crate::i18n::t(h));
+            }
+            ui.end_row();
+            for room in strings(&r["rooms"]) {
+                let bad: Vec<&str> = room["issues"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect());
+                ui.label(room["name"].as_str().unwrap_or_default());
+                ui.label(crate::ctrldlg::num(room["areaM2"].as_f64().unwrap_or(0.0)));
+                ui.label(crate::ctrldlg::num(room["windowM2"].as_f64().unwrap_or(0.0)));
+                ui.label(crate::ctrldlg::num(room["daylightRatio"].as_f64().unwrap_or(0.0)));
+                let text = bad.iter().map(|k| crate::i18n::t(kind_label(k))).collect::<Vec<_>>().join(", ");
+                ui.label(if bad.is_empty() { RichText::new(text) } else { RichText::new(text).color(warn) });
+                if ui.button(crate::tl!("Show")).clicked() {
+                    go = Some(vec![room["handle"].clone()]);
+                }
+                ui.end_row();
+            }
+        });
+    }
+    if let Some(h) = go {
+        show(app, h);
+    }
+    if again {
+        run(app, Tab::Rooms);
+    }
+}
+
+fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
+    let mut again = false;
+    ui.horizontal(|ui| {
+        let l = ui.label(crate::tl!("Room kept around the structure (mm)"));
+        ui.add(egui::TextEdit::singleline(&mut app.checks.clearance).desired_width(80.0)).labelled_by(l.id);
+        if ui.button(crate::tl!("Check again")).clicked() {
+            again = true;
+        }
+    });
+    let mut go = None;
+    if let Some(r) = app.checks.clashes.clone() {
+        ui.label(crate::tf!("Certain: {c}, to confirm (a duct has no altitude): {u}", c = r["certain"], u = r["uncertain"]));
+        egui::Grid::new("checks_clashes").striped(true).num_columns(5).show(ui, |ui| {
+            for h in ["Duct", "Structure", "Tag", "Altitude known", ""] {
+                ui.strong(crate::i18n::t(h));
+            }
+            ui.end_row();
+            for c in strings(&r["clashes"]) {
+                ui.label(c["duct"].as_str().unwrap_or_default());
+                ui.label(crate::i18n::t(if c["kind"] == "beam" { "Beam" } else { "Column" }));
+                ui.label(c["tag"].as_str().unwrap_or_default());
+                ui.label(crate::i18n::t(if c["certain"] == true { "Yes" } else { "No" }));
+                if ui.button(crate::tl!("Show")).clicked() {
+                    go = Some(vec![c["duct"].clone(), c["other"].clone()]);
+                }
+                ui.end_row();
+            }
+        });
+    }
+    if let Some(h) = go {
+        show(app, h);
+    }
+    if again {
+        run(app, Tab::Clashes);
+    }
+}
+
+pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
+    let warn = Tokens::get().warn;
+    let tab = app.checks.tab;
+    egui::Window::new(crate::tl!("Checks")).id(egui::Id::unique("checks_dialog")).open(open_flag).collapsible(false).default_size(vec2(760.0, 480.0)).show(ctx, |ui| {
+        let mut chosen = tab;
+        ui.horizontal(|ui| {
+            for t in Tab::ALL {
+                if ui.selectable_label(chosen == t, crate::i18n::t(t.label())).clicked() {
+                    chosen = t;
+                }
+            }
+        });
+        if let Some(m) = app.checks.message.clone() {
+            ui.label(if app.checks.error { RichText::new(m).color(warn) } else { RichText::new(m) });
+        }
+        ui.separator();
+        if chosen != tab {
+            app.checks.tab = chosen;
+            run(app, chosen);
+        }
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.checks.tab {
+            Tab::Plan => plan(app, ui),
+            Tab::Rooms => rooms(app, ui),
+            Tab::Clashes => clashes(app, ui),
+        });
+    });
+}

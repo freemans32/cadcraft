@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Fenêtre « Vérifications »
+
+Les trois vérifications (Vérifier le plan, Vérifier les pièces, Vérifier les conflits) ouvrent maintenant une seule fenêtre « Vérifications » à trois onglets : Plan, Pièces, Conflits. Chaque ligne a un bouton « Afficher » qui sélectionne les objets et zoome dessus. L'onglet Pièces a deux champs : les surfaces minimales (`chambre=9; salon=15`) et le rapport fenêtres / sol ; l'onglet Conflits a la marge à garder autour de la structure. Les commandes taper-et-entrer restent les mêmes et rendent toujours leur résultat pour les scripts. Pas de marques dessinées sur le plan : la sélection et le zoom en tiennent lieu.
+
 ## 2026-12-20 — Vérifier les conflits (gaines contre structure)
 
 Nouvelle commande « Vérifier les conflits » (menu Dessin) : elle cherche les gaines qui rencontrent une poutre ou un poteau en plan, avec des hauteurs qui se recouvrent (dessous de la poutre et dessus, pied et tête du poteau, dessous de la gaine et son épaisseur). Une marge à garder autour de la structure peut être donnée. Une gaine sans altitude est signalée « incertaine » (seul le plan est comparé) : il faut lui donner une altitude. Les contours sont approchés par un trait épais, donc c'est à regarder au cas par cas. Le résultat donne les repères, le point et le repère de la poutre ou du poteau. Pas encore de fenêtre ni de marques sur le plan.

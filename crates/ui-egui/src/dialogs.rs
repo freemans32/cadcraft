@@ -43,6 +43,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "titleblock" => crate::titleblockdlg::dialog(app, ctx, &mut open),
         "charts" => crate::chartsdlg::dialog(app, ctx, &mut open),
         "quantities" => crate::quantitiesdlg::dialog(app, ctx, &mut open),
+        "checks" => crate::checksdlg::dialog(app, ctx, &mut open),
         "heatload" => crate::heatloaddlg::dialog(app, ctx, &mut open),
         "ductconvert" => crate::convertdlg::dialog(app, ctx, &mut open),
         "convertguide" => crate::convertguide::dialog(app, ctx, &mut open),

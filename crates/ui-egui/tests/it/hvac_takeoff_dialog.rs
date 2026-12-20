@@ -76,3 +76,34 @@ fn the_quantities_window_has_a_tab_for_each_trade_and_the_architecture_one_lists
     assert_eq!(h.state().quantities.tab, Tab::Controls);
     assert_eq!(h.state().ui.dialog.as_deref(), Some("quantities"));
 }
+
+#[test]
+fn the_checks_window_lists_what_is_wrong_and_the_rooms_use_the_limits_typed() {
+    use cadcraft_ui_egui::checksdlg::Tab;
+    let mut app = CadApp::new(Session::new(), Services::default());
+    *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let w = app.run("walladd", json!({"points": [[0, 0], [5000, 0]], "height": 2500})).unwrap()["handle"].clone();
+    app.run("openingadd", json!({"wall": w, "distance": 1000, "from": "start", "type": "door"})).unwrap();
+    app.run("openingadd", json!({"wall": w, "distance": 1100, "from": "start", "type": "door"})).unwrap();
+    app.run("spaceadd", json!({"points": [[0, 0], [5000, 0], [5000, 3000], [0, 3000]], "name": "Salon", "use": "mainRoom"})).unwrap();
+    app.start("plancheck");
+    assert_eq!((app.ui.dialog.as_deref(), app.checks.tab), (Some("checks"), Tab::Plan));
+    assert!(app.checks.plan.as_ref().is_some_and(|p| p["total"].as_u64() > Some(0)), "two doors on top of each other");
+    app.checks.minimums = "salon=20".into();
+    let mut h = Harness::builder().with_size(egui::vec2(1000.0, 800.0)).build_ui_state(
+        |ui, app: &mut CadApp| {
+            theme::apply(ui.ctx(), egui::Theme::Dark, false);
+            dialogs::show(app, ui.ctx());
+        },
+        app,
+    );
+    h.run_steps(4);
+    h.get_by_label("Rooms").click();
+    h.run_steps(4);
+    assert_eq!(h.state().checks.tab, Tab::Rooms);
+    let r = h.state().checks.rooms.clone().expect("the rooms were checked");
+    assert_eq!(r["problems"], json!(1), "Salon is 15 m², under the 20 typed: {r}");
+    h.get_by_label("Clashes").click();
+    h.run_steps(4);
+    assert_eq!(h.state().checks.tab, Tab::Clashes);
+}

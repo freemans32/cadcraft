@@ -4888,3 +4888,27 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Phase	Phase
 	Check Rooms	Vérifier les pièces
 	Check Clashes	Vérifier les conflits
+	Checks	Vérifications
+	Plan	Plan
+	Clashes	Conflits
+	Two openings overlap	Deux ouvertures se superposent
+	An opening goes past its wall	Une ouverture dépasse de son mur
+	An opening is taller than its wall	Une ouverture est plus haute que son mur
+	A wall has no height or no length	Un mur n'a ni hauteur ni longueur
+	A room has no name	Une pièce n'a pas de nom
+	A room has no area	Une pièce n'a pas de surface
+	Two rooms have the same name	Deux pièces portent le même nom
+	Smaller than the limit	Plus petite que la limite
+	Windows under the limit	Fenêtres sous la limite
+	Nothing wrong found.	Rien d'anormal trouvé.
+	Check again	Vérifier à nouveau
+	Smallest areas (name=m², separated by ;)	Surfaces minimales (nom=m², séparées par ;)
+	Smallest windows / floor ratio	Rapport minimal fenêtres / sol
+	Room kept around the structure (mm)	Marge gardée autour de la structure (mm)
+	Certain: {c}, to confirm (a duct has no altitude): {u}	Certains : {c}, à confirmer (une gaine n'a pas d'altitude) : {u}
+	Windows (m²)	Fenêtres (m²)
+	Windows / floor	Fenêtres / sol
+	Problems	Problèmes
+	Altitude known	Altitude connue
+	A limit is written name=area, such as bedroom=9: {t}	Une limite s'écrit nom=surface, par exemple chambre=9 : {t}
+	Not a number: {t}	Pas un nombre : {t}
