@@ -1,6 +1,7 @@
 //! WALLCONVERT: the walls of a plan drawn elsewhere, made CADCraft walls. A wall drawn there is two parallel lines, its faces, 50 to 700 mm
-//! apart: each such pair becomes a wall along their middle, as thick as they are apart, of a style « Converted wall N mm » whose one layer
-//! is of an unknown material (so the loads keep the table's U until the style's layers are given). The lines drawn are left as they are;
+//! apart: each such pair becomes a wall along their middle, of the library style whose thickness is the nearest (a plasterboard partition for a
+//! thin wall, a masonry and insulation build-up for a thick one), else of a style « Converted wall N mm » whose one layer is of an unknown
+//! material (so the loads keep the table's U until the style's layers are given). The lines drawn are left as they are;
 //! the walls go on CADCraft's wall layer.
 
 use cadcraft_doc::{ComponentFunction, WallComponent, WallJustification, WallParams, WallStyle, WallUnits};
@@ -21,9 +22,11 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Convert Lines to Walls", run).menu(&["Draw", "HVAC", "Convert Lines to Walls"]).params(
         "{layers? ([names] of the layers the walls are drawn on; absent: those whose name says mur, cloison, wall…), shown? (true: every layer \
          shown instead, after the others are turned off), thinnest? thickest? (mm \
-         between a wall's faces, default 50 and 700), height? (mm, default 2500), apply? (false: only listed)} → {walls: [{thickness (mm), \
-         length (m), layer}], styles: [names], handles? (when applied)}. Each pair of parallel lines that face each other becomes a wall along their \
-         middle; its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
+         between a wall's faces, default 50 and 700), height? (mm, default 2500), styles? ({\"72\": \"Partition 72/48\"}: the library style to give the walls of a \
+         thickness, instead of the one found), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
+         length (m), style, found (false: no library style is near, a plain converted one is made)}], styles: [names], handles? (when applied)}. A wall takes the library style whose \
+         thickness is the nearest (a plasterboard partition for a thin wall, a masonry and insulation build-up for a thick one). Each pair of parallel lines that face each other becomes a wall along their \
+         middle; with no library style near, its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
     )]
 }
 
@@ -141,6 +144,28 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
     out.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect()
 }
 
+/// The thickness under which a wall is a partition, mm.
+const PARTITION_MAX_MM: f64 = 140.0;
+
+/// The library style that suits a wall `thick_mm` thick, with the nearest thickness: a plasterboard partition for a thin wall (a plaster block
+/// comes second), a masonry, concrete or timber build-up for a thick one. `None` when none is near enough (25 mm for a partition, 12 mm or 10 %
+/// for a thick wall).
+fn library_style(thick_mm: f64) -> Option<WallStyle> {
+    let partition = thick_mm <= PARTITION_MAX_MM;
+    cadcraft_doc::standard_wall_styles()
+        .into_iter()
+        .filter(|st| st.glazed_above_mm.is_none() && st.default_height >= 1000.0)
+        .filter(|st| (st.name.starts_with("Partition") || st.name.starts_with("Plaster block")) == partition)
+        .map(|st| {
+            // Plasterboard partitions are what a plan has, plaster blocks only when they fit much better.
+            let penalty = if st.name.starts_with("Plaster block") { 15.0 } else { 0.0 };
+            ((st.thickness() - thick_mm).abs() + penalty, st)
+        })
+        .filter(|(gap, _)| *gap <= if partition { 25.0 } else { (0.1 * thick_mm).max(12.0) })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, st)| st)
+}
+
 /// The style of a converted wall `thick_mm` thick: one layer of a material not known.
 fn style(thick_mm: f64, height_mm: f64) -> WallStyle {
     WallStyle {
@@ -153,7 +178,7 @@ fn style(thick_mm: f64, height_mm: f64) -> WallStyle {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "apply"])?;
+    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "apply"])?;
     let apply = bool_or(p, "apply", false);
     let (thinnest, thickest) = (f64_or(p, "thinnest", 50.0), f64_or(p, "thickest", 700.0));
     if !(thinnest.is_finite() && thickest.is_finite() && 10.0 <= thinnest && thinnest < thickest && thickest <= 2000.0) {
@@ -174,19 +199,50 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let found =
         walls(&pieces(d, &layers, hvac.to_units(200.0)), hvac.to_units(thinnest), hvac.to_units(thickest), hvac.to_units(300.0), hvac.mm_per_unit);
-    let mut styles: Vec<String> = found.iter().map(|w| style(w.thick_mm, height).name).collect();
+    // The style of each thickness: the one asked for, else the library's nearest, else a plain converted one.
+    let asked: std::collections::BTreeMap<String, String> = match p.get("styles") {
+        None | Some(Value::Null) => Default::default(),
+        Some(Value::Object(o)) => o.iter().filter_map(|(k, v)| Some((k.trim().to_string(), v.as_str()?.to_string()))).collect(),
+        Some(_) => return Err(bad(CMD, "`styles` is an object: thickness in mm to style name.")),
+    };
+    let use_library = bool_or(p, "library", true);
+    let choose = |thick_mm: f64| -> (WallStyle, bool) {
+        let named = asked.get(&format!("{thick_mm:.0}")).and_then(|n| s.doc().ok()?.wall_style_or_standard(n));
+        match named.or_else(|| if use_library { library_style(thick_mm) } else { None }) {
+            Some(st) => (WallStyle { default_height: height, ..st }, true),
+            None => (style(thick_mm, height), false),
+        }
+    };
+    let mut groups: std::collections::BTreeMap<u64, (f64, usize, f64, WallStyle, bool)> = Default::default();
+    for w in &found {
+        let key = w.thick_mm.round() as u64;
+        let g = groups.entry(key).or_insert_with(|| {
+            let (st, ok) = choose(w.thick_mm);
+            (w.thick_mm, 0, 0.0, st, ok)
+        });
+        g.1 += 1;
+        g.2 += w.a.dist(w.b) * hvac.mm_per_unit / 1000.0;
+    }
+    let style_of = |w: &Found| groups.get(&(w.thick_mm.round() as u64)).map(|g| g.3.clone()).unwrap_or_else(|| style(w.thick_mm, height));
+    let mut styles: Vec<String> = groups.values().map(|g| g.3.name.clone()).collect();
     styles.sort();
     styles.dedup();
-    let listed: Vec<Value> =
-        found.iter().map(|w| json!({ "thickness": w.thick_mm, "length": w.a.dist(w.b) * hvac.mm_per_unit / 1000.0, "layer": w.layer })).collect();
-    let mut out = json!({ "walls": listed, "styles": styles, "layers": layers });
+    let listed: Vec<Value> = found
+        .iter()
+        .map(|w| json!({ "thickness": w.thick_mm, "length": w.a.dist(w.b) * hvac.mm_per_unit / 1000.0, "layer": w.layer, "style": style_of(w).name }))
+        .collect();
+    let group_list: Vec<Value> = groups
+        .values()
+        .map(|(t, n, l, st, ok)| json!({ "thickness": t, "count": n, "length": (l * 100.0).round() / 100.0, "style": st.name, "found": ok }))
+        .collect();
+    let mut out = json!({ "walls": listed, "groups": group_list, "styles": styles, "layers": layers });
     if apply && !found.is_empty() {
         let space = s.space();
         let common = s.current_common();
         let d = s.doc_mut()?;
         let mut handles = Vec::new();
         for w in &found {
-            let st = style(w.thick_mm, height);
+            let st = style_of(w);
             if d.wall_style(&st.name).is_none() {
                 d.wall_styles.push(st.clone());
             }

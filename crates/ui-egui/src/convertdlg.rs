@@ -293,6 +293,12 @@ pub struct ConvertDlgState {
     by_ducts: bool,
     /// What DUCTCONVERT would make of what is ticked.
     pub preview: Option<Value>,
+    /// The wall pieces the ticked wall layers hold, by thickness, with the style each would take (WALLCONVERT's `groups`).
+    wall_groups: Vec<Value>,
+    /// The library style chosen for a thickness (mm, as text), instead of the nearest.
+    wall_styles: BTreeMap<String, String>,
+    /// Whether the drawing already has walls: doors and windows are put on them.
+    has_walls: bool,
     pub message: Option<String>,
     pub error: bool,
 }
@@ -380,7 +386,20 @@ impl ConvertDlgState {
             .map(|b| (b.name.clone(), json!(if self.ticked_blocks.contains(&b.name) { block_kind(&b.name).unwrap_or("none") } else { "none" })))
             .collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles }))
+    }
+
+    /// The ticked layers that are walls, as the plan conversion would read them.
+    fn wall_layers(&self) -> Vec<String> {
+        let kind = |n: &String| self.plan_params().and_then(|p| p["layers"][n.as_str()].as_str().map(str::to_string));
+        self.ticked.iter().filter(|n| kind(n).as_deref() == Some("wall")).cloned().collect()
+    }
+
+    /// Doors or windows ticked while the drawing has no wall and none is ticked to be made: they are put on walls.
+    fn waits_for_walls(&self) -> bool {
+        let Some(p) = self.plan_params() else { return false };
+        let roles: Vec<&str> = p["roles"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        roles.iter().any(|r| *r == "door" || *r == "window") && !self.has_walls && !roles.contains(&"wall")
     }
 
     fn fail(&mut self, e: String) {
@@ -590,7 +609,17 @@ pub fn refresh(app: &mut CadApp) {
     // Only walls, a roof, furniture… ticked: nothing for DUCTCONVERT to read, and an empty list would ask it to read everything.
     let hvac = |p: &Value| p["layers"].as_array().is_some_and(|a| !a.is_empty()) || p["blocks"].as_array().is_some_and(|a| !a.is_empty());
     let counted = p.map(|p| if hvac(&p) { app.run("ductconvert", p) } else { Ok(json!({ "list": [], "warnings": [], "unrecognized": 0 })) });
+    let has_walls = app.session.doc().is_ok_and(|d| d.model.iter().any(|e| cadcraft_doc::wall_of(e).is_some()));
+    let wall_layers = app.convert_dlg.as_ref().map(ConvertDlgState::wall_layers).unwrap_or_default();
+    // The wall pieces the ticked wall layers hold, and the style each thickness would take.
+    let groups = if wall_layers.is_empty() {
+        Vec::new()
+    } else {
+        let styles = app.convert_dlg.as_ref().map(|s| json!(s.wall_styles)).unwrap_or_default();
+        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
+    };
     if let Some(st) = app.convert_dlg.as_mut() {
+        (st.has_walls, st.wall_groups) = (has_walls, groups);
         st.preview = None;
         match counted {
             Some(Ok(v)) => {
@@ -1052,6 +1081,12 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
     (changed, layer_set)
 }
 
+/// The names of the wall styles a converted wall can take: the library's.
+fn wall_style_names() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| cadcraft_doc::standard_wall_styles().into_iter().filter(|s| s.glazed_above_mm.is_none()).map(|s| s.name).collect())
+}
+
 fn kind_label(kinds: &[(&str, &'static str)], kind: &str) -> &'static str {
     crate::i18n::t(kinds.iter().find(|k| k.0 == kind).map_or("Ignore", |k| k.1))
 }
@@ -1395,7 +1430,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             // Ducts or blocks to convert, or walls, doors, a roof… ticked (which DUCTCONVERT has nothing to count for).
             let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0))
                 || st.plan_params().is_some();
-            if ui.add_enabled(ready, egui::Button::new(crate::tl!("Convert"))).clicked() {
+            let waits = st.waits_for_walls();
+            if ui.add_enabled(ready && !waits, egui::Button::new(crate::tl!("Convert"))).clicked() {
                 convert_clicked = true;
             }
             ui.checkbox(&mut st.connect_terminals, crate::tl!("Connect the new terminals with flexible ducts"));
@@ -1407,6 +1443,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         let Some(v) = &st.preview else { return };
         // Only walls, doors, a roof… ticked: the answer of DUCTCONVERT is empty and says nothing of them.
         let plan_only = st.plan_params().is_some() && v["unit"].is_null();
+        let waits = st.waits_for_walls();
         egui::ScrollArea::vertical().id_salt("convert_result").auto_shrink([false, false]).show(ui, |ui| {
             let runs = v["runs"].as_array().map(Vec::as_slice).unwrap_or_default();
             if !runs.is_empty() {
@@ -1425,6 +1462,36 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 });
             } else if !st.ticked.is_empty() && !plan_only {
                 ui.label(RichText::new(crate::tl!("No run found on the ticked layers.")).color(warn));
+            }
+            if waits {
+                ui.label(RichText::new(crate::tl!("Convert the walls first: doors and windows are put on walls, and the drawing has none.")).color(warn));
+            }
+            if !st.wall_groups.is_empty() {
+                ui.label(RichText::new(crate::tl!("Wall pieces found, by thickness")).strong());
+                egui::Grid::new("convert_wall_groups").striped(true).num_columns(4).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                    for h in ["Thickness (mm)", "Pieces", "Length (m)", "Wall style"] {
+                        ui.strong(crate::i18n::t(h));
+                    }
+                    ui.end_row();
+                    for g in st.wall_groups.clone() {
+                        let key = format!("{:.0}", g["thickness"].as_f64().unwrap_or(0.0));
+                        ui.label(&key);
+                        ui.label(g["count"].to_string());
+                        ui.label(format!("{:.2}", g["length"].as_f64().unwrap_or(0.0)));
+                        let current = g["style"].as_str().unwrap_or("").to_string();
+                        let shown = if g["found"] == json!(false) { crate::tf!("{style} (no library style is near)", style = current.clone()) } else { current.clone() };
+                        let combo = egui::ComboBox::from_id_salt(("convert_wall_style", &key)).selected_text(shown).width(330.0).show_ui(ui, |ui| {
+                            for name in wall_style_names() {
+                                if ui.selectable_label(*name == current, name).clicked() {
+                                    st.wall_styles.insert(key.clone(), name.clone());
+                                    edited = true;
+                                }
+                            }
+                        });
+                        combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tf!("Wall style for {t} mm", t = key)));
+                        ui.end_row();
+                    }
+                });
             }
             if plan_only {
                 let objects: usize = st.rows.iter().filter(|r| st.ticked.contains(&r.name)).map(|r| r.objects).sum();

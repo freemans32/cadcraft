@@ -4,6 +4,16 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-20 — Conversion des murs : style de la bibliothèque, calque éteint, murs d'abord
+
+Trois changements demandés après l'essai sur un vrai plan.
+
+1. Les murs trouvés prennent le style de la bibliothèque dont l'épaisseur est la plus proche : une cloison placo pour un mur fin (72/48 vers 72 mm, 98/48 ou 100/70 plus épais ; un bloc de plâtre seulement s'il colle bien mieux), un assemblage maçonnerie / isolant / placo pour un mur épais (brique 200 + laine 120 + placo vers 330 mm, brique pleine, béton…). Sans style proche, c'est le mur « converti » de matière inconnue comme avant. La fenêtre liste les morceaux trouvés par épaisseur (nombre, longueur) avec le style retenu, et un menu pour en choisir un autre par épaisseur. Le paramètre `library: false` redonne l'ancien comportement.
+2. Après la conversion, le calque d'origine est éteint quand tout ce qu'il contenait est devenu un objet (murs, portes, fenêtres, toit, dalles, plafonds, garde-corps, poteaux, poutres) ; s'il reste des objets non convertis, le calque reste affiché et la fenêtre le dit. Un seul Annuler remet tout. L'option « Garder les originaux visibles » garde les calques.
+3. Les portes et les fenêtres ne se convertissent pas sans murs : « Convertir » est grisé avec « Convertis d'abord les murs », tant que le dessin n'a aucun mur et qu'aucun calque de murs n'est coché. Le moteur refuse aussi.
+
+Les murs d'un plan s'arrêtent aux portes : un morceau de mur est maintenant ajouté dans le trou avant de poser la porte.
+
 ## 2026-12-20 — Convertir un plan existant : le bouton « Convertir » marche pour les murs, portes, etc.
 
 Retour d'un vrai plan de maison : le bouton « Convertir » restait grisé dès qu'on cochait autre chose que des gaines, avec « Aucun tronçon trouvé ». Deux causes corrigées : la fenêtre ne comptait pas les murs, portes, toit… cochés sans toucher à « Convertir en » (le rôle détecté par le nom sert maintenant), et elle affichait des messages de gaines (« Lu en . Autres objets ignorés : null »).

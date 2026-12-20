@@ -121,9 +121,9 @@ fn walls_drawn_as_two_lines_become_walls_as_thick_as_they_are_apart() {
     assert_eq!(s.doc().unwrap().model.iter().count(), before, "listing adds nothing");
     let thick: Vec<f64> = listed["walls"].as_array().unwrap().iter().map(|w| w["thickness"].as_f64().unwrap()).collect();
     assert!(thick.iter().filter(|t| **t == 200.0).count() >= 4 && thick.contains(&100.0), "{listed}");
-    let made = s.execute("wallconvert", &json!({ "apply": true })).unwrap();
+    let made = s.execute("wallconvert", &json!({ "apply": true, "library": false })).unwrap();
     assert_eq!(made["handles"].as_array().unwrap().len(), thick.len());
-    // The rooms found on the plan; their walls, of a material not known, keep the table's U.
+    // The rooms found on the plan; their walls, of a material not known (no library style asked), keep the table's U.
     s.execute("spacedetect", &json!({ "apply": true })).unwrap();
     let heat = s.execute("heatload", &json!({})).unwrap();
     let rooms = heat["rooms"].as_array().unwrap();

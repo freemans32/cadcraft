@@ -125,3 +125,45 @@ fn doors_drawn_as_a_swing_arc_become_doors_on_the_wall_they_stand_in() {
     let w = s.execute("archtakeoff", &json!({})).unwrap()["openings"][0]["widthMm"].as_f64().unwrap();
     assert!((w - 900.0).abs() < 1.0, "{w}");
 }
+
+#[test]
+fn walls_take_the_library_style_nearest_their_thickness_and_their_layer_is_turned_off() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    // A thin partition (70 mm between its faces) and a thick wall (330 mm).
+    for (y, x1) in [(0.0, 3000.0), (70.0, 3000.0)] {
+        on(&mut s, "A-CLOISON", "line", json!({ "points": [[0, y], [x1, y]] }));
+    }
+    for y in [2000.0, 2330.0] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [6000, y]] }));
+    }
+    let listed = s.execute("wallconvert", &json!({ "layers": ["A-CLOISON", "A-MURS"] })).unwrap();
+    let style_of = |t: f64| listed["groups"].as_array().unwrap().iter().find(|g| (g["thickness"].as_f64().unwrap() - t).abs() < 1.0).map(|g| g["style"].as_str().unwrap().to_string());
+    assert_eq!(style_of(70.0).as_deref(), Some("Partition 72/48"), "{listed}");
+    assert_eq!(style_of(330.0).as_deref(), Some("Brick 200 + mineral wool 120 + plasterboard"), "{listed}");
+    // A style chosen for a thickness wins.
+    let chosen = s.execute("wallconvert", &json!({ "layers": ["A-CLOISON"], "styles": { "70": "Plaster block 70" } })).unwrap();
+    assert_eq!(chosen["groups"][0]["style"], json!("Plaster block 70"));
+    // Converting: the walls are made with those styles and the layers they came from are turned off.
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["wall"] })).unwrap();
+    let off: Vec<&str> = r["turnedOff"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(off.contains(&"A-MURS") && off.contains(&"A-CLOISON"), "{r}");
+    assert!(!s.doc().unwrap().layer("A-MURS").unwrap().on);
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    let styles: Vec<&str> = t["walls"].as_array().unwrap().iter().filter_map(|w| w["style"].as_str()).collect();
+    assert!(styles.contains(&"Partition 72/48"), "{styles:?}");
+    // One undo gives the layers back.
+    s.cmdline("u").unwrap();
+    assert!(s.doc().unwrap().layer("A-MURS").unwrap().on);
+}
+
+#[test]
+fn doors_and_windows_wait_for_the_walls() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    on(&mut s, "A-PORTE", "arc", json!({ "center": [1000, 100], "radius": 900, "start": 0, "end": 90 }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["door"] })).unwrap();
+    let door = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "door").unwrap();
+    assert_eq!(door["made"], json!(0), "{r}");
+    assert!(door["notes"][0].as_str().unwrap().contains("convert the walls first"), "{r}");
+}

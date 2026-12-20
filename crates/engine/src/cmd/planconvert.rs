@@ -152,8 +152,9 @@ pub fn plan_roles() -> Vec<PlanRole> {
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Convert Plan", run).params(
         "{apply? (false: only the roles found), layers? ({layer: role}: the role to give a layer instead of the one its name says), blocks? ({block: role}), \
-         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), aside? (set the converted blocks aside on a frozen \
-         layer, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
+         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
+         style of the walls of a thickness, the nearest by default), aside? (set the converted blocks aside on a frozen layer and turn off the layers \
+         that were converted entirely, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
          role, how, doubt?}], warnings, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
          block or `none`.",
     )]
@@ -535,8 +536,8 @@ fn runs(d: &Drawing, layers: &[String]) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
-fn step_walls(s: &mut Session, a: &Assign) -> Result<Done> {
-    let r = exec(s, "wallconvert", &json!({ "layers": a.layers_of("wall"), "apply": true }))?;
+fn step_walls(s: &mut Session, a: &Assign, styles: &Value) -> Result<Done> {
+    let r = exec(s, "wallconvert", &json!({ "layers": a.layers_of("wall"), "styles": styles, "apply": true }))?;
     let made = r["handles"].as_array().map_or(0, Vec::len);
     let mut done = Done { made, ..Done::default() };
     if made == 0 {
@@ -546,6 +547,12 @@ fn step_walls(s: &mut Session, a: &Assign) -> Result<Done> {
 }
 
 fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
+    // Doors and windows go on walls: with none in the drawing there is nothing to put them in.
+    if !s.doc()?.model.iter().any(|e| cadcraft_doc::wall_of(e).is_some()) {
+        let mut done = Done::default();
+        done.notes.push("There is no wall in the drawing: convert the walls first, doors and windows are put on them.".into());
+        return Ok(done);
+    }
     let words = |defaults: &[&str], role: &str| -> Vec<String> {
         defaults.iter().map(|w| (*w).to_string()).chain(a.blocks_of(role).iter().cloned()).chain(a.layers_of(role).iter().cloned()).collect()
     };
@@ -647,13 +654,16 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
             let ends = [c.start, c.end].map(|t| c0 + Vec2::from_angle(t) * c.radius);
             let mids = ends.map(|p| (c0 + p) / 2.0);
             let (best, dist) = mids.into_iter().map(|m| (m, wall_distance(&walls, m))).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((c0, f64::INFINITY));
-            todo.push(("door", wall_nearest(&walls, best).1, if dist <= near { c.radius * mm } else { -1.0 }));
+            todo.push(("door", wall_nearest(&walls, best).1, if dist <= 1.3 * near { c.radius * mm } else { -1.0 }));
         }
     }
     for (lo, hi) in grouped_boxes(d, &window_layers) {
         let (w, h) = (hi.x - lo.x, hi.y - lo.y);
         let centre = (lo + hi) / 2.0;
         let long = w.max(h) * mm;
+        if long < 300.0 {
+            continue;
+        }
         let on_wall = wall_nearest(&walls, centre).1;
         todo.push(("window", on_wall, if (300.0..=4000.0).contains(&long) && wall_distance(&walls, centre) <= 2.0 * near { long } else { -1.0 }));
     }
@@ -663,12 +673,68 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
             left += 1;
             continue;
         }
-        match exec(s, "openingadd", &json!({ "at": [at.x, at.y], "type": kind, "width": width.round() })) {
-            Ok(_) => made += 1,
-            Err(_) => left += 1,
+        let place = |s: &mut Session| exec(s, "openingadd", &json!({ "at": [at.x, at.y], "type": kind, "width": width.round() }));
+        // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
+        if place(s).is_ok() || (bridge_gap(s, at, width) && place(s).is_ok()) {
+            made += 1;
+        } else {
+            left += 1;
         }
     }
     Ok((made, left))
+}
+
+/// Closes the gap of a wall at `at`: a piece of wall of the style of the nearest wall between the ends that face each other across it, when
+/// they are not further apart than 3 m and the gap is at least `width` mm wide. Returns whether a piece was made.
+fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
+    let Ok(d) = s.doc() else { return false };
+    let mm = units_mm(d);
+    // The pieces of wall with the way they run, their style and height, from the point each was inserted at.
+    let mut segs: Vec<(Vec2, Vec2, String, f64, f64)> = Vec::new();
+    for e in d.model.iter() {
+        if let (EntityKind::Insert(i), Some(w)) = (&e.kind, cadcraft_doc::wall_of(e)) {
+            let o = Vec2::new(i.insert.x, i.insert.y);
+            let line: Vec<Vec2> = w.centreline().into_iter().map(|p| p + o).collect();
+            for pair in line.windows(2) {
+                segs.push((pair[0], pair[1], w.style.name.clone(), w.height, w.style.thickness()));
+            }
+        }
+    }
+    let Some((a, b, style, height, thick)) = segs
+        .iter()
+        .min_by(|x, y| wall_distance(&[vec![x.0, x.1]], at).total_cmp(&wall_distance(&[vec![y.0, y.1]], at)))
+        .cloned()
+    else {
+        return false;
+    };
+    let dir = (b - a) / a.dist(b).max(1e-12);
+    let normal = Vec2::new(-dir.y, dir.x);
+    let (reach, tol) = (3000.0 / mm, (thick * 0.6).max(30.0) / mm);
+    // The ends of the walls on the line of this one, before and after `at`.
+    let mut before: Option<f64> = None;
+    let mut after: Option<f64> = None;
+    for (p, q, ..) in &segs {
+        for end in [*p, *q] {
+            let (along, off) = ((end - at).dot(dir), (end - at).dot(normal));
+            if off.abs() > tol || along.abs() > reach {
+                continue;
+            }
+            if along <= 0.0 && before.is_none_or(|x| along > x) {
+                before = Some(along);
+            }
+            if along >= 0.0 && after.is_none_or(|x| along < x) {
+                after = Some(along);
+            }
+        }
+    }
+    let (Some(lo), Some(hi)) = (before, after) else { return false };
+    if (hi - lo) * mm < width_mm * 0.8 || (hi - lo) * mm > 4000.0 {
+        return false;
+    }
+    // The foot of `at` on the line of the wall the gap is in.
+    let on = at - normal * (at - a).dot(normal);
+    let (p1, p2) = (on + dir * lo, on + dir * hi);
+    exec(s, "walladd", &json!({ "points": [[p1.x, p1.y], [p2.x, p2.y]], "style": style, "height": height })).is_ok()
 }
 
 fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str) -> Result<Done> {
@@ -890,10 +956,10 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
 }
 
 /// The steps, in the order a building is made: what the next needs (walls for openings, rooms) comes first.
-fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool) -> Result<Option<Done>> {
+fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wall_styles: &Value) -> Result<Option<Done>> {
     let any = |roles: &[&str]| roles.iter().any(|r| !a.layers_of(r).is_empty() || !a.blocks_of(r).is_empty());
     Ok(match id {
-        "wall" if any(&["wall"]) => Some(step_walls(s, a)?),
+        "wall" if any(&["wall"]) => Some(step_walls(s, a, wall_styles)?),
         "door" if any(&["door", "window"]) => Some(step_openings(s, a)?),
         "curtain" if any(&["curtain"]) => Some(step_runs(s, a, "curtain", "curtainadd", "Each line is a curtain wall of the default height.")?),
         "slab" if any(&["slab"]) => Some(step_outlines(s, a, "slab", "slabadd", &json!({ "kind": "floor" }), "Each outline is a floor slab: set its thickness in Edit Slab.")?),
@@ -909,6 +975,9 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool) -> 
         _ => None,
     })
 }
+
+/// The steps whose layers are turned off once everything on them is made into objects (the furniture and the fixtures set their blocks aside instead).
+const ASIDE_BY_TURNING_OFF: &[&str] = &["wall", "door", "curtain", "slab", "roof", "ceiling", "rail", "column", "beam"];
 
 /// The steps in order: (id, the role whose label names it).
 const STEPS: &[(&str, &str)] = &[
@@ -928,7 +997,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside"])?;
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -940,17 +1009,35 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`roles` is a list of role ids")),
     };
     let (aside, rooms) = (bool_or(p, "aside", true), bool_or(p, "rooms", true));
+    let wall_styles = p.get("wallStyles").cloned().unwrap_or(Value::Null);
     let assign = Assign::of(&analysis, &only, false);
     let mut done = Vec::new();
+    let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
-        match run_step(s, id, &assign, aside, rooms) {
-            Ok(Some(d)) => done.push(json!({ "role": id, "label": name, "made": d.made, "skipped": d.skipped, "notes": d.notes })),
+        match run_step(s, id, &assign, aside, rooms, &wall_styles) {
+            Ok(Some(mut d)) => {
+                // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.
+                if aside && d.made > 0 && d.skipped == 0 && ASIDE_BY_TURNING_OFF.contains(id) {
+                    let roles: &[&str] = if *id == "door" { &["door", "window"] } else { &[id] };
+                    let d_mut = s.doc_mut()?;
+                    for layer in roles.iter().flat_map(|r| assign.layers_of(r).iter()).filter(|l| l.as_str() != "0") {
+                        if let Some(l) = d_mut.layer_mut(layer) {
+                            l.on = false;
+                            turned_off.push(layer.clone());
+                        }
+                    }
+                } else if d.made > 0 && d.skipped > 0 && ASIDE_BY_TURNING_OFF.contains(id) {
+                    d.notes.push("Some objects were not converted: their layer was left on.".into());
+                }
+                done.push(json!({ "role": id, "label": name, "made": d.made, "skipped": d.skipped, "notes": d.notes }))
+            }
             Ok(None) => {}
             Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "notes": [], "error": e.to_string() })),
         }
     }
     out["done"] = json!(done);
+    out["turnedOff"] = json!(turned_off);
     Ok(out)
 }
 

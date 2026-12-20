@@ -4919,3 +4919,12 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Worst loss (Pa)	Plus forte perte (Pa)
 	Margin (Pa)	Marge (Pa)
 	To convert by name: {n} objects on the ticked layers.	À convertir d'après le nom : {n} objets sur les calques cochés.
+	Pieces	Morceaux
+	Wall style	Style de mur
+	Wall pieces found, by thickness	Morceaux de mur trouvés, par épaisseur
+	{style} (no library style is near)	{style} (aucun style de la bibliothèque n'est proche)
+	Wall style for {t} mm	Style de mur pour {t} mm
+	Convert the walls first: doors and windows are put on walls, and the drawing has none.	Convertis d'abord les murs : les portes et les fenêtres se posent sur des murs, et le dessin n'en a aucun.
+	There is no wall in the drawing: convert the walls first, doors and windows are put on them.	Il n'y a aucun mur dans le dessin : convertis d'abord les murs, les portes et les fenêtres se posent dessus.
+	Some objects were not converted: their layer was left on.	Certains objets n'ont pas été convertis : leur calque est resté affiché.
+	Doors and windows drawn as lines were made from their shapes: check the side each opens to.	Les portes et fenêtres dessinées en traits ont été faites d'après leurs formes : vérifie le côté où chacune s'ouvre.
