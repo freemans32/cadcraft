@@ -61,6 +61,16 @@ enum Recipe {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         sweeps: Vec<f64>,
     },
+    /// The outline at height `z` turned `angle` radians about the axis through `from` along `dir`.
+    Revolve {
+        outline: Vec<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sweeps: Vec<f64>,
+        z: f64,
+        from: [f64; 3],
+        dir: [f64; 3],
+        angle: f64,
+    },
     Union {
         of: Vec<Recipe>,
     },
@@ -108,10 +118,8 @@ impl Recipe {
             Recipe::Box { corner, size } => k(Solid::cuboid(*corner, *size)),
             Recipe::Cone { base, radius, top, height } => k(Solid::cone(*base, *radius, *top, *height)),
             Recipe::Sphere { center, radius } => k(Solid::sphere(*center, *radius)),
-            Recipe::Extrude { outline, z0, z1, sweeps } => {
-                let pts: Vec<([f64; 2], f64)> = outline.iter().enumerate().map(|(i, p)| (*p, sweeps.get(i).copied().unwrap_or(0.0))).collect();
-                k(Solid::extrude(&pts, *z0, *z1))
-            }
+            Recipe::Extrude { outline, z0, z1, sweeps } => k(Solid::extrude(&with_sweeps(outline, sweeps), *z0, *z1)),
+            Recipe::Revolve { outline, sweeps, z, from, dir, angle } => k(Solid::revolve(&with_sweeps(outline, sweeps), *z, *from, *dir, *angle)),
             Recipe::Union { of } => fold(of, Solid::union),
             Recipe::Intersect { of } => fold(of, Solid::intersect),
             Recipe::Subtract { from, tools } => tools.iter().try_fold(from.make()?, |acc, r| k(acc.subtract(r.make()?))),
@@ -126,6 +134,11 @@ impl Recipe {
             Recipe::Extrude { outline, z0, z1, .. } => {
                 outline.iter_mut().for_each(|q| (q[0], q[1]) = (q[0] + by[0], q[1] + by[1]));
                 (*z0, *z1) = (*z0 + by[2], *z1 + by[2]);
+            }
+            Recipe::Revolve { outline, z, from, .. } => {
+                outline.iter_mut().for_each(|q| (q[0], q[1]) = (q[0] + by[0], q[1] + by[1]));
+                *z += by[2];
+                add(from);
             }
             Recipe::Union { of } | Recipe::Intersect { of } => of.iter_mut().for_each(|r| r.moved(by)),
             Recipe::Subtract { from, tools } => {
@@ -299,6 +312,14 @@ pub fn specs() -> Vec<CommandSpec> {
                  (the profiles are erased, as AutoCAD's default)",
             )
             .interactive(|_| Ok(Box::new(ExtrudeM::default()))),
+        CommandSpec::new("revolve", "Revolve", run_revolve)
+            .menu(&["Draw", "Modeling", "Revolve"])
+            .alias(&["rev"])
+            .params(
+                "{handle | handles (closed polylines, circles), axis: [[x,y],[x,y]] (in the profile's plane, not crossing it), angle? (degrees, default 360; \
+                 negative turns the other way)} → {solids: [{handle, volume, editable, message}]} (the profiles are erased)",
+            )
+            .interactive(|_| Ok(Box::new(RevolveM::default()))),
         CommandSpec::new("view3d", "3D View", run_view3d)
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
@@ -463,20 +484,9 @@ fn extrude(s: &mut Session, hs: &[Handle], height: f64) -> Result<Value> {
     for &h in hs {
         let Some(e) = d.entity(h) else { continue };
         let (z, lift) = (0.0_f64.min(height), 0.0_f64.max(height));
-        let recipe = match &e.kind {
-            EntityKind::Circle(c) => cone_of([c.center.x, c.center.y, c.center.z], c.radius, c.radius, height),
-            EntityKind::LwPolyline(pl) => {
-                let mut v = pl.vertices.clone();
-                if !pl.closed && v.len() > 2 && v.first().map(|f| f.p) == v.last().map(|l| l.p) {
-                    v.pop();
-                } else if !pl.closed {
-                    continue;
-                }
-                let sweeps: Vec<f64> = v.iter().map(|q| 4.0 * q.bulge.atan()).collect();
-                let outline = v.iter().map(|q| [q.p.x, q.p.y]).collect();
-                let sweeps = if sweeps.iter().all(|a| *a == 0.0) { Vec::new() } else { sweeps };
-                Recipe::Extrude { outline, z0: pl.elevation + z, z1: pl.elevation + lift, sweeps }
-            }
+        let recipe = match (&e.kind, profile_of(&e.kind)) {
+            (EntityKind::Circle(c), _) => cone_of([c.center.x, c.center.y, c.center.z], c.radius, c.radius, height),
+            (_, Some(p)) => Recipe::Extrude { outline: p.outline, z0: p.z + z, z1: p.z + lift, sweeps: p.sweeps },
             _ => continue,
         };
         made.push((h, recipe));
@@ -487,6 +497,93 @@ fn extrude(s: &mut Session, hs: &[Handle], height: f64) -> Result<Value> {
     let mut out = Vec::new();
     for (h, recipe) in made {
         let r = put(s, "extrude", recipe, Some(h))?;
+        s.doc_mut()?.remove_entity(h);
+        out.push(r);
+    }
+    s.set_selection(Vec::new());
+    Ok(json!({ "solids": out }))
+}
+
+/// A profile in plan: its points, the angle of the arc from each to the next (empty: all
+/// straight), its elevation.
+struct Profile {
+    outline: Vec<[f64; 2]>,
+    sweeps: Vec<f64>,
+    z: f64,
+}
+
+/// The profile of a closed polyline or a circle (two half circles), if `k` is one.
+fn profile_of(k: &EntityKind) -> Option<Profile> {
+    match k {
+        EntityKind::Circle(c) => {
+            let (x, y, r) = (c.center.x, c.center.y, c.radius);
+            Some(Profile { outline: vec![[x + r, y], [x - r, y]], sweeps: vec![std::f64::consts::PI; 2], z: c.center.z })
+        }
+        EntityKind::LwPolyline(pl) => {
+            let mut v = pl.vertices.clone();
+            if !pl.closed && v.len() > 2 && v.first().map(|f| f.p) == v.last().map(|l| l.p) {
+                v.pop();
+            } else if !pl.closed {
+                return None;
+            }
+            let sweeps: Vec<f64> = v.iter().map(|q| 4.0 * q.bulge.atan()).collect();
+            let sweeps = if sweeps.iter().all(|a| *a == 0.0) { Vec::new() } else { sweeps };
+            Some(Profile { outline: v.iter().map(|q| [q.p.x, q.p.y]).collect(), sweeps, z: pl.elevation })
+        }
+        _ => None,
+    }
+}
+
+fn with_sweeps(outline: &[[f64; 2]], sweeps: &[f64]) -> Vec<([f64; 2], f64)> {
+    outline.iter().enumerate().map(|(i, p)| (*p, sweeps.get(i).copied().unwrap_or(0.0))).collect()
+}
+
+fn run_revolve(s: &mut Session, p: &Value) -> Result<Value> {
+    reject_unknown_params("revolve", p, &["handle", "handles", "axis", "angle"])?;
+    let hs = super::arch::handles_param("revolve", p)?;
+    let axis = p.get("axis").and_then(Value::as_array).filter(|a| a.len() == 2).and_then(|a| Some([point3(&a[0])?, point3(&a[1])?]));
+    let [a, b] = axis.ok_or_else(|| bad("revolve", "`axis` must be two points [[x,y],[x,y]]"))?;
+    let angle = match p.get("angle") {
+        None | Some(Value::Null) => 360.0,
+        Some(v) => v.as_f64().ok_or_else(|| bad("revolve", "`angle` must be a number of degrees"))?,
+    };
+    revolve(s, &hs, Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]), angle)
+}
+
+/// Each closed polyline or circle among `hs` turned `degrees` (right-handed, negative the
+/// other way) about the axis from `a` to `b` in its plane; the profiles are erased.
+fn revolve(s: &mut Session, hs: &[Handle], a: Vec2, b: Vec2, degrees: f64) -> Result<Value> {
+    if !(degrees.is_finite() && degrees != 0.0 && degrees.abs() <= 360.0) {
+        return Err(bad("revolve", "the angle must not be 0, and at most 360 degrees either way"));
+    }
+    if a.dist(b) <= 1e-9 {
+        return Err(bad("revolve", "the axis needs two different points"));
+    }
+    let d = s.doc()?;
+    let (dx, dy) = if degrees > 0.0 { (b.x - a.x, b.y - a.y) } else { (a.x - b.x, a.y - b.y) };
+    let made: Vec<(Handle, Recipe)> = hs
+        .iter()
+        .filter_map(|&h| {
+            let p = profile_of(&d.entity(h)?.kind)?;
+            Some((
+                h,
+                Recipe::Revolve {
+                    outline: p.outline,
+                    sweeps: p.sweeps,
+                    z: p.z,
+                    from: [a.x, a.y, p.z],
+                    dir: [dx, dy, 0.0],
+                    angle: degrees.abs().to_radians(),
+                },
+            ))
+        })
+        .collect();
+    if made.is_empty() {
+        return Err(EngineError::Other("Select closed polylines or circles.".into()));
+    }
+    let mut out = Vec::new();
+    for (h, recipe) in made {
+        let r = put(s, "revolve", recipe, Some(h))?;
         s.doc_mut()?.remove_entity(h);
         out.push(r);
     }
@@ -697,6 +794,68 @@ impl Interactive for ExtrudeM {
     }
 }
 
+/// REVOLVE at the command line: the profiles, the axis's two points, the angle (Enter: 360).
+#[derive(Default)]
+struct RevolveM {
+    sel: SelectPhase,
+    picked: Option<Vec<Handle>>,
+    from: Option<Vec2>,
+    to: Option<Vec2>,
+}
+
+impl Interactive for RevolveM {
+    fn name(&self) -> &'static str {
+        "REVOLVE"
+    }
+    fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        self.sel = SelectPhase::begin(s);
+        if self.sel.done {
+            self.picked = Some(self.sel.picked.clone());
+        }
+        Ok(Step::Continue)
+    }
+    fn prompt(&self, _s: &Session) -> Prompt {
+        match (&self.picked, self.from, self.to) {
+            (None, _, _) => self.sel.prompt(),
+            (Some(_), None, _) => Prompt::new("Specify axis start point", Accept::POINT),
+            (Some(_), Some(f), None) => Prompt::new("Specify axis endpoint", Accept::POINT).base(f),
+            _ => Prompt::new("Specify angle of revolution <360>", Accept::NUMBER),
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let Some(hs) = self.picked.clone() else {
+            return match self.sel.feed(s, &i)? {
+                SelOutcome::More => Ok(Step::Continue),
+                SelOutcome::Empty => Ok(Step::Done),
+                SelOutcome::Done(hs) => {
+                    self.picked = Some(hs);
+                    Ok(Step::Continue)
+                }
+            };
+        };
+        match (i, self.from, self.to) {
+            (Input::Cancel, _, _) | (Input::Enter, None, _) | (Input::Enter, Some(_), None) => Ok(Step::Cancel),
+            (Input::Point(p), None, _) => {
+                self.from = Some(p);
+                Ok(Step::Continue)
+            }
+            (Input::Point(p), Some(f), None) => {
+                if p.dist(f) <= 1e-9 {
+                    return Err(EngineError::Other("The axis needs two different points.".into()));
+                }
+                self.to = Some(p);
+                Ok(Step::Continue)
+            }
+            (Input::Enter, Some(f), Some(t)) => revolve(s, &hs, f, t, 360.0).map(|_| Step::Done),
+            (Input::Text(x), Some(f), Some(t)) => {
+                let a = number(&x).ok_or_else(|| EngineError::Other("Requires an angle in degrees.".into()))?;
+                revolve(s, &hs, f, t, a).map(|_| Step::Done)
+            }
+            _ => Ok(Step::Continue),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -849,5 +1008,33 @@ mod tests {
         let k = s.execute("box", &json!({"corner": [0, 0], "length": 1, "width": 1, "height": 1})).unwrap();
         let e = s.execute("union", &json!({"handles": [u2["handle"], k["handle"]]})).unwrap_err().to_string();
         assert!(e.contains("kept as a mesh"), "{e}");
+    }
+
+    /// REVOLVE: a rectangle beside the axis a whole turn is a tube, which the drill of a
+    /// cylinder along its axis leaves whole; at the command line, Enter takes 360 degrees.
+    #[test]
+    fn revolve_makes_a_tube() {
+        use crate::Input;
+        use cadcraft_geom::Vec2;
+        use std::f64::consts::PI;
+        let mut s = Session::new();
+        let v = json!({"vertices": [[100, 0], [150, 0], [150, 40], [100, 40]], "closed": true});
+        let h = s.execute("pline", &v).unwrap()["handle"].clone();
+        let r = s.execute("revolve", &json!({"handles": [h], "axis": [[0, 0], [0, 10]]})).unwrap();
+        let tube = PI * (150.0_f64.powi(2) - 100.0_f64.powi(2)) * 40.0;
+        assert!((r["solids"][0]["volume"].as_f64().unwrap() - tube).abs() < tube * 1e-6, "{r}");
+        assert!(s.execute("revolve", &json!({"handles": [], "axis": [[0, 0], [0, 0]]})).is_err());
+        let h = s.execute("circle", &json!({"center": [300, 0], "radius": 20})).unwrap()["handle"].clone();
+        s.execute("select", &json!({"handles": [h]})).unwrap();
+        s.start("revolve").unwrap();
+        s.input(Input::Point(Vec2::new(0.0, 0.0))).unwrap();
+        s.input(Input::Point(Vec2::new(0.0, 1.0))).unwrap();
+        s.input(Input::Enter).unwrap();
+        assert!(s.current_prompt().is_none(), "Enter took 360 degrees");
+        let torus = 2.0 * PI * 300.0 * PI * 400.0;
+        let last = s.doc().unwrap().model.iter().last().map(|e| e.handle).unwrap();
+        let k = s.execute("box", &json!({"corner": [1000, 1000], "length": 1, "width": 1, "height": 1})).unwrap();
+        let u = s.execute("union", &json!({"handles": [last.hex(), k["handle"]]})).unwrap();
+        assert!((u["volume"].as_f64().unwrap() - (torus + 1.0)).abs() < torus * 1e-6, "{u}");
     }
 }

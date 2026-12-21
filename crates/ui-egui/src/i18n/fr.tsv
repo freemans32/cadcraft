@@ -4962,3 +4962,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	This solid is too complex to keep its recipe: it is saved as a mesh.	Ce solide est trop complexe pour garder sa recette : il est enregistré comme maillage.
 	This solid's recipe is too deep or too long.	La recette de ce solide est trop profonde ou trop longue.
 	A boolean needs a solid.	Une opération booléenne demande un solide.
+	Specify axis start point	Spécifiez le point de départ de l'axe
+	Specify axis endpoint	Spécifiez l'extrémité de l'axe
+	Specify angle of revolution <360>	Spécifiez l'angle de révolution <360>
+	The axis needs two different points.	L'axe demande deux points différents.

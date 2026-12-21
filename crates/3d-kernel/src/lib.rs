@@ -2,7 +2,9 @@
 //! Nothing outside this crate names a solidcore type, so a kernel update or a change of kernel
 //! touches this file alone. Units are those of the caller (CADCraft: mm), Z up.
 
-use solidcore_ops::{Body, BooleanOp, boolean::boolean, make_box, make_cone, make_cylinder, make_sphere, prism::extrude_planar_regions};
+use solidcore_ops::{
+    Body, BooleanOp, boolean::boolean, make_box, make_cone, make_cylinder, make_sphere, prism::extrude_planar_regions, sweep::Curve,
+};
 use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcore_tess::MeshTolerance;
 
@@ -87,45 +89,61 @@ impl Solid {
     /// with the signed angle (radians, + counter-clockwise) of the arc from it to the next, 0 for
     /// a straight side. Two points need an arc between them; a straight outline, three.
     pub fn extrude(outline: &[([f64; 2], f64)], z0: f64, z1: f64) -> Result<Solid> {
-        let n = outline.len();
-        if n < 2 || (n == 2 && outline.iter().all(|(_, a)| *a == 0.0)) {
-            return Err(Error::Invalid("an outline needs 3 points or more, or an arc".into()));
-        }
-        outline.iter().try_for_each(|(p, a)| {
-            point([p[0], p[1], 0.0])?;
-            if a.is_finite() && a.abs() < 2.0 * std::f64::consts::PI {
-                Ok(())
-            } else {
-                Err(Error::Invalid("an arc's angle must be under a full turn".into()))
-            }
-        })?;
+        let (pieces, [lo, hi]) = pieces(outline)?;
         point([0.0, 0.0, z0])?;
         sizes(&[z1 - z0])?;
-        let (mut lo, mut hi) = ([f64::MAX, f64::MAX, z0], [f64::MIN, f64::MIN, z1]);
-        let mut grow =
-            |p: [f64; 2], r: f64| (lo[0], lo[1], hi[0], hi[1]) = (lo[0].min(p[0] - r), lo[1].min(p[1] - r), hi[0].max(p[0] + r), hi[1].max(p[1] + r));
-        let mut segs = Vec::with_capacity(n);
-        for i in 0..n {
-            let ((a, sweep), (b, _)) = (outline[i], outline[(i + 1) % n]);
-            grow(a, 0.0);
-            if a == b {
-                continue;
-            }
-            if sweep == 0.0 {
-                segs.push(Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) });
-                continue;
-            }
-            // The centre on the chord's perpendicular: half the chord over tan(θ/2) to its left.
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let k = 0.5 / (sweep / 2.0).tan();
-            let c = [(a[0] + b[0]) / 2.0 - dy * k, (a[1] + b[1]) / 2.0 + dx * k];
-            let radius = (a[0] - c[0]).hypot(a[1] - c[1]);
-            grow(c, radius);
-            segs.push(Seg2::Arc { center: Vec2::new(c[0], c[1]), radius, start: (a[1] - c[1]).atan2(a[0] - c[0]), sweep });
-        }
+        let segs = pieces
+            .iter()
+            .map(|p| match *p {
+                Piece::Line(a, b) => Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) },
+                Piece::Arc { center: c, radius, start, sweep } => Seg2::Arc { center: Vec2::new(c[0], c[1]), radius, start, sweep },
+            })
+            .collect();
         let plane = Plane { origin: Vec3::new(0.0, 0.0, z0), ..Plane::XY };
         let body = extrude_planar_regions(&plane, &[Region2 { outer: Loop2 { segs }, holes: Vec::new() }], 0.0, z1 - z0).map_err(kernel)?;
-        Ok(Solid { body, bounds: [lo, hi] })
+        Ok(Solid { body, bounds: [[lo[0], lo[1], z0], [hi[0], hi[1], z1]] })
+    }
+
+    /// A closed outline in plan at height `z` (as [`Solid::extrude`]) turned `angle` radians
+    /// (right-handed, at most a turn) about the axis through `from` along `dir`, which lies in
+    /// the outline's plane and does not cross it.
+    pub fn revolve(outline: &[([f64; 2], f64)], z: f64, from: [f64; 3], dir: [f64; 3], angle: f64) -> Result<Solid> {
+        let (pieces, [lo, hi]) = pieces(outline)?;
+        point([0.0, 0.0, z])?;
+        point(from)?;
+        let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+        if !(len.is_finite() && len > 0.0) {
+            return Err(Error::Invalid("the axis needs two different points".into()));
+        }
+        if !(angle.is_finite() && angle > 0.0 && angle <= 2.0 * std::f64::consts::PI) {
+            return Err(Error::Invalid("the angle must be above 0 and at most a turn".into()));
+        }
+        let at = |p: [f64; 2]| [p[0], p[1], z];
+        let curves: Vec<Curve> = pieces
+            .iter()
+            .map(|p| match *p {
+                Piece::Line(a, b) => Curve::Line { start: at(a), end: at(b) },
+                // Counter-clockwise about +Z, or about −Z (where angles run the other way) for a clockwise arc.
+                Piece::Arc { center, radius, start, sweep } => {
+                    let (axis, start) = if sweep > 0.0 { ([0.0, 0.0, 1.0], start) } else { ([0.0, 0.0, -1.0], -start) };
+                    Curve::Arc { center: at(center), axis, reference: [1.0, 0.0, 0.0], radius, start, end: start + sweep.abs() }
+                }
+            })
+            .collect();
+        let body = solidcore_ops::sweep::revolve(&curves, from, dir.map(|v| v / len), angle, true).map_err(kernel)?;
+        // Whatever the turn, the solid stays within the outline's farthest reach from the axis.
+        let u = dir.map(|v| v / len);
+        let reach = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]]
+            .iter()
+            .map(|p| {
+                let w = [p[0] - from[0], p[1] - from[1], z - from[2]];
+                let along = w[0] * u[0] + w[1] * u[1] + w[2] * u[2];
+                ((w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) - along * along).max(0.0).sqrt()
+            })
+            .fold(0.0, f64::max);
+        let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, z];
+        let r = reach + (hi[0] - lo[0]).hypot(hi[1] - lo[1]);
+        Ok(Solid { body, bounds: [[c[0] - r, c[1] - r, c[2] - r], [c[0] + r, c[1] + r, c[2] + r]] })
     }
 
     /// The solid moved by the affine map `p' = p·A + t` (`m`: rows 0-2 the images of x, y, z,
@@ -198,6 +216,52 @@ impl Solid {
     }
 }
 
+/// A side of a plan outline.
+enum Piece {
+    Line([f64; 2], [f64; 2]),
+    Arc { center: [f64; 2], radius: f64, start: f64, sweep: f64 },
+}
+
+/// The sides of an outline given as points with the angle of the arc to the next one, and its
+/// extents in plan (arcs counted whole).
+fn pieces(outline: &[([f64; 2], f64)]) -> Result<(Vec<Piece>, [[f64; 2]; 2])> {
+    let n = outline.len();
+    if n < 2 || (n == 2 && outline.iter().all(|(_, a)| *a == 0.0)) {
+        return Err(Error::Invalid("an outline needs 3 points or more, or an arc".into()));
+    }
+    outline.iter().try_for_each(|(p, a)| {
+        point([p[0], p[1], 0.0])?;
+        if a.is_finite() && a.abs() < 2.0 * std::f64::consts::PI {
+            Ok(())
+        } else {
+            Err(Error::Invalid("an arc's angle must be under a full turn".into()))
+        }
+    })?;
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    let mut grow =
+        |p: [f64; 2], r: f64| (lo[0], lo[1], hi[0], hi[1]) = (lo[0].min(p[0] - r), lo[1].min(p[1] - r), hi[0].max(p[0] + r), hi[1].max(p[1] + r));
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let ((a, sweep), (b, _)) = (outline[i], outline[(i + 1) % n]);
+        grow(a, 0.0);
+        if a == b {
+            continue;
+        }
+        if sweep == 0.0 {
+            out.push(Piece::Line(a, b));
+            continue;
+        }
+        // The centre on the chord's perpendicular: half the chord over tan(θ/2) to its left.
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let k = 0.5 / (sweep / 2.0).tan();
+        let c = [(a[0] + b[0]) / 2.0 - dy * k, (a[1] + b[1]) / 2.0 + dx * k];
+        let radius = (a[0] - c[0]).hypot(a[1] - c[1]);
+        grow(c, radius);
+        out.push(Piece::Arc { center: c, radius, start: (a[1] - c[1]).atan2(a[0] - c[0]), sweep });
+    }
+    Ok((out, [lo, hi]))
+}
+
 fn point(p: [f64; 3]) -> Result<()> {
     if p.iter().all(|v| v.is_finite() && v.abs() <= MAX_SIZE) { Ok(()) } else { Err(Error::Invalid("a point must be finite numbers".into())) }
 }
@@ -258,6 +322,23 @@ mod tests {
         let bitten = [([0.0, 0.0], 0.0), ([200.0, 0.0], -half), ([200.0, 100.0], 0.0), ([0.0, 100.0], -half)];
         assert!(close(Solid::extrude(&bitten, 0.0, 10.0)?.volume()?, (200.0 * 100.0 - PI * 2500.0) * 10.0));
         assert!(Solid::cone([0.0; 3], 1.0, -1.0, 1.0).is_err());
+        Ok(())
+    }
+
+    /// A rectangle beside the axis turned a whole turn is a tube; a half circle on the axis, a
+    /// sphere; a quarter turn, a quarter of the tube.
+    #[test]
+    fn revolved_outlines_have_their_volumes() -> Result<()> {
+        use std::f64::consts::PI;
+        let close = |a: f64, b: f64| (a - b).abs() <= b * 1e-6;
+        let ring = [[100.0, 0.0], [150.0, 0.0], [150.0, 40.0], [100.0, 40.0]].map(|p| (p, 0.0));
+        let tube = PI * (150.0_f64.powi(2) - 100.0_f64.powi(2)) * 40.0;
+        assert!(close(Solid::revolve(&ring, 0.0, [0.0; 3], [0.0, 1.0, 0.0], 2.0 * PI)?.volume()?, tube));
+        assert!(close(Solid::revolve(&ring, 0.0, [0.0; 3], [0.0, 1.0, 0.0], PI / 2.0)?.volume()?, tube / 4.0));
+        // Clockwise from (0, -50) round to (0, 50), the right half of a circle of 50 about the y axis.
+        let half = [([0.0, 50.0], -PI), ([0.0, -50.0], 0.0)];
+        assert!(close(Solid::revolve(&half, 0.0, [0.0; 3], [0.0, 1.0, 0.0], 2.0 * PI)?.volume()?, 4.0 / 3.0 * PI * 125_000.0));
+        assert!(Solid::revolve(&ring, 0.0, [0.0; 3], [0.0; 3], PI).is_err());
         Ok(())
     }
 }

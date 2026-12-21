@@ -15,7 +15,7 @@
 | `crates/engine/Cargo.toml` | dépendance optionnelle `cadcraft-3d-kernel`, section `[features]` avec `3d` | Idem |
 | `apps/cadcraft/Cargo.toml`, `apps/cadcraft-cli/Cargo.toml`, `apps/cadcraft-web/Cargo.toml` | `[features] 3d = ["cadcraft-engine/3d"]` en fin de fichier | Idem (si l'upstream crée un jour sa propre section `[features]`, y ajouter la ligne `3d`) |
 | `xtask/src/layers.rs` | `("3d-kernel", Class::Layer(0))` dans `TABLE` | Idem |
-| `crates/engine/src/file_access/commands.rs` | `box`, `view3d`, `cylinder`, `cone`, `sphere`, `extrude` en fin de `NO_FILES`, sous `#[cfg(feature = "3d")]` (commandes autorisées aux agents) | Idem |
+| `crates/engine/src/file_access/commands.rs` | `box`, `view3d`, `cylinder`, `cone`, `sphere`, `extrude`, `revolve` en fin de `NO_FILES`, sous `#[cfg(feature = "3d")]` (commandes autorisées aux agents) | Idem |
 | `crates/engine/src/cmd/inquiry/regions.rs` | au début de `fold` et de `subtract` : 4 lignes sous `#[cfg(feature = "3d")]` qui passent la main à `solid3d` quand la sélection contient des solides (UNION, SUBTRACT, INTERSECT comme dans AutoCAD) | Reprendre la version de `perso`, remettre les deux blocs |
 | `crates/ui-egui/src/lib.rs`, `menus.rs`, `dialogs.rs` | `mod view3d;`, l'entrée `ui.view3d` (Vue › Vue 3D) dans `UI_COMMANDS`, son aiguillage dans `route_ui_subsystems`, le dialogue `"view3d"` : chacun sous `#[cfg(feature = "3d")]`, à côté de `spacemouse` | Idem |
 | `crates/ui-egui/Cargo.toml` | dépendance optionnelle `cadcraft-3d-render`, `[features] 3d` | Idem |
@@ -26,7 +26,7 @@
 
 ## Fichiers propres à la 3D (nouveaux, sans conflit possible)
 
-- `crates/3d-kernel/` : l'enveloppe du noyau (`Solid` : boîte, cylindre, cône, sphère, extrusion d'un contour, booléens, volume, maillage). Couche L0, sans egui ni wgpu. Dépend de `solidcore-ops`, `solidcore-tess` et `solidcore-record` (même dépôt, même révision ; `solidcore-record` était déjà compilé par `solidcore-ops`, il fournit les types de profil de l'extrusion).
+- `crates/3d-kernel/` : l'enveloppe du noyau (`Solid` : boîte, cylindre, cône, sphère, extrusion et révolution d'un contour à arcs, transformation affine, booléens, volume, maillage). Couche L0, sans egui ni wgpu. Dépend de `solidcore-ops`, `solidcore-tess` et `solidcore-record` (même dépôt, même révision ; `solidcore-record` était déjà compilé par `solidcore-ops`, il fournit les types de profil de l'extrusion).
 - `crates/3d-render/` (couche L3, sans egui ni wgpu) : la scène 3D du dessin et son rendu logiciel (tampon de profondeur, image de sélection). Objets 3D tels quels ; objets 2D à leur élévation, leur épaisseur extrudée ; objets métier en volumes, aux dimensions de l'export IFC (murs percés de leurs ouvertures, dalles, poteaux, poutres, gaines, tuyaux, équipements, CTA, bouches, mobilier, sanitaires), en lisant seulement les accesseurs publics de `doc`.
 - `crates/ui-egui/src/view3d.rs` : la fenêtre Vue › Vue 3D.
 - `crates/engine/src/cmd/solid3d.rs` : les commandes 3D. Elles sont dans `engine` (fichier nouveau) plutôt que dans une crate `3d-engine` : une crate au-dessus d'`engine` demanderait un mécanisme d'enregistrement dans le cœur, donc plus de points d'accroche. Toute commande est disponible en ligne de commande, en script et par MCP (`execute`, `list_commands`).
@@ -57,6 +57,7 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 
 | `cylinder` (alias CYL), `cone`, `sphere` (Dessin › Modélisation) | `center [x,y,z]`, `radius`, `height` (cône : `top`, rayon du haut, défaut 0) ; en ligne de commande : centre, rayon (nombre ou point), hauteur | Phase 3 : solides du noyau, recette enregistrée. Hauteur négative : vers le bas. |
 | `extrude` (alias EXT, Dessin › Modélisation) | `handle`/`handles` (polylignes fermées, arcs compris, cercles), `height` (≠ 0) ; en ligne de commande : sélection, hauteur | Phase 3 : un solide par profil, depuis son élévation ; les profils sont effacés (comme DELOBJ par défaut). Les arcs des polylignes restent des arcs exacts. |
+| `revolve` (alias REV, Dessin › Modélisation) | `handle`/`handles` (polylignes fermées, cercles), `axis [[x,y],[x,y]]` (dans le plan du profil, sans le traverser), `angle` (degrés, défaut 360, négatif : l'autre sens) ; en ligne de commande : sélection, deux points de l'axe, angle (Entrée : 360) | Phase 3 : révolution exacte du noyau ; les profils sont effacés. |
 | `union`, `subtract`, `intersect` | ceux des régions (`handles` ; `from`, `remove`) | Phase 3 : sur des solides, booléen exact du noyau ; le résultat garde les propriétés du premier. Les régions sont traitées comme avant. Une intersection vide est refusée et laisse les solides. |
 
 ## Où nous en sommes
@@ -68,4 +69,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 21 déc. 2026 (nuit, suite) : phase 3, premier jet. CYLINDER, CONE, SPHERE, EXTRUDE ; UNION, SUBTRACT, INTERSECT sur les solides ; BOX enregistre aussi sa recette. Aller-retour DXF et DWG vérifié par un test. Coutures des surfaces rondes masquées. Vérifié visuellement (rendu CLI et application, commandes tapées à la ligne de commande).
 - 22 déc. 2026 (nuit) : les solides tournés, mis à l'échelle ou en miroir restent exacts (transformation du noyau). Vérifié par test et visuellement.
 - 22 déc. 2026 (nuit) : EXTRUDE prend les polylignes à arcs (arcs exacts dans le noyau).
-- Suite : REVOLVE ; fin de phase 2 (ViewCube, styles filaire/ombré).
+- 22 déc. 2026 (nuit) : REVOLVE.
+- Suite : fin de phase 2 (ViewCube, styles filaire/ombré).
