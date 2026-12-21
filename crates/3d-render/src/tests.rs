@@ -62,3 +62,39 @@ fn up_is_up() {
     let bottom = (0..100).rev().find(|&y| row(y) > 0).unwrap();
     assert!(top < bottom, "the horizontal line at the top of the vertical one is drawn above it");
 }
+
+/// The styles: hidden paints a face in the background but still hides what is behind it;
+/// wireframe hides nothing; shaded leaves out the edges of a face but keeps a lone line's.
+#[test]
+fn styles_hide_and_show_what_they_say() {
+    use crate::{Style, render_styled};
+    let mut d = Drawing::default();
+    // A face at z 5 with its edges, above a line crossing under its middle at z 0.
+    let top = add(
+        &mut d,
+        EntityKind::Face3d(Face3d {
+            corners: [Vec3::new(0.0, 0.0, 5.0), Vec3::new(10.0, 0.0, 5.0), Vec3::new(10.0, 10.0, 5.0), Vec3::new(0.0, 10.0, 5.0)],
+            hidden_edges: 0,
+        }),
+        Common::default(),
+    );
+    let line = add(&mut d, EntityKind::Line(Line { a: Vec3::new(-5.0, 5.0, 0.0), b: Vec3::new(15.0, 5.0, 0.0) }), Common::default());
+    let s = Scene::of_model(&d);
+    let cam = Camera::fit(&s, -90.0, 89.9, 200, 200);
+    let bg = Rgb(10, 20, 30);
+    let px = |f: &crate::Frame, x: u32, y: u32| f.rgba[(y as usize * 200 + x as usize) * 4..][..3].to_vec();
+    // The middle of the face, where the line passes under it.
+    let wire = render_styled(&s, &cam, 200, 200, bg, Style::Wireframe);
+    let (mx, my) = (100, (0..200).find(|&y| wire.picked(100, y) == Some(line)).unwrap());
+    let hidden = render_styled(&s, &cam, 200, 200, bg, Style::Hidden);
+    assert_eq!(hidden.picked(mx, my), Some(top), "hidden: the face hides the line");
+    assert_eq!(px(&hidden, mx, my), vec![10, 20, 30], "hidden: the face is the background's colour");
+    assert_eq!(wire.picked(mx, my), Some(line), "wireframe: nothing hidden");
+    let shaded = render_styled(&s, &cam, 200, 200, bg, Style::Shaded);
+    let edge_rows = (0..200).filter(|&y| shaded.picked(100, y).is_some()).count();
+    let with_edges = render_styled(&s, &cam, 200, 200, bg, Style::ShadedEdges);
+    assert_ne!(px(&shaded, 100, (0..200).find(|&y| with_edges.picked(100, y).is_some()).unwrap()), vec![255, 255, 255], "shaded: no white edge");
+    assert!(edge_rows > 0);
+    let far = render_styled(&s, &cam, 200, 200, bg, Style::Shaded);
+    assert!((0..200).any(|x| far.picked(x, my) == Some(line)), "shaded: a lone line still shows beyond the face");
+}

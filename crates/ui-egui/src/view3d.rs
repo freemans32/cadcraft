@@ -1,12 +1,15 @@
 //! perso-3d (FORK-3D.md): View ▸ 3D View, a window showing the model space in 3D
 //! (`cadcraft-3d-render`). Drag to orbit, drag with the right or middle button to pan, scroll to
-//! zoom; a click selects the object under the cursor (through the `select` command). The scene
-//! is rebuilt when the drawing changes. Scripts and agents get the same picture from VIEW3D.
+//! zoom; a click selects the object under the cursor (through the `select` command). A cube in
+//! the corner shows which way the view looks, and a click on one of its faces looks at that
+//! side. The scene is rebuilt when the drawing changes. Scripts and agents get the same picture
+//! from VIEW3D.
 
 use std::sync::{Arc, Mutex};
 
-use cadcraft_3d_render::{Camera, Frame, Scene, render};
+use cadcraft_3d_render::{Camera, Frame, Scene, Style, render_styled};
 use cadcraft_color::Rgb;
+use cadcraft_geom::Vec3;
 use serde_json::{Value, json};
 
 use crate::CadApp;
@@ -14,6 +17,18 @@ use crate::theme::Tokens;
 
 /// Degrees turned per point dragged.
 const ORBIT_DEG_PER_POINT: f64 = 0.4;
+/// The navigation cube: half its side on screen and its margin from the corner (points).
+const CUBE_HALF: f32 = 26.0;
+const CUBE_MARGIN: f32 = 16.0;
+/// The cube's faces: outward normal, label, and the view looking at it (yaw, pitch).
+const FACES: [([f64; 3], &str, f64, f64); 6] = [
+    ([0.0, 0.0, 1.0], "Top", -90.0, 89.9),
+    ([0.0, 0.0, -1.0], "Bottom", -90.0, -89.9),
+    ([0.0, -1.0, 0.0], "Front", -90.0, 0.0),
+    ([0.0, 1.0, 0.0], "Back", 90.0, 0.0),
+    ([1.0, 0.0, 0.0], "Right", 0.0, 0.0),
+    ([-1.0, 0.0, 0.0], "Left", 180.0, 0.0),
+];
 
 #[derive(Default)]
 struct State {
@@ -21,8 +36,9 @@ struct State {
     stamp: Option<u64>,
     scene: Arc<Scene>,
     cam: Option<Camera>,
-    /// The camera, size and stamp the texture was drawn with.
-    drawn: Option<(Camera, [u32; 2], u64)>,
+    style: Style,
+    /// The camera, size, stamp and style the texture was drawn with.
+    drawn: Option<(Camera, [u32; 2], u64, Style)>,
     tex: Option<egui::TextureHandle>,
     frame: Option<Frame>,
 }
@@ -69,6 +85,17 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             if ui.button(crate::tl!("Zoom Extents")).clicked() {
                 view = st.cam.map(|c| (c.yaw, c.pitch));
             }
+            let mut style = st.style;
+            egui::ComboBox::from_id_salt("perso3d.view3d.style")
+                .selected_text(crate::i18n::t(style.name()))
+                .show_ui(ui, |ui| {
+                    for s in Style::ALL {
+                        ui.selectable_value(&mut style, s, crate::i18n::t(s.name()));
+                    }
+                })
+                .response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tl!("Visual style")));
+            st.style = style;
             if st.scene.truncated {
                 ui.label(crate::tl!("Some objects are left out"));
             }
@@ -99,21 +126,29 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         let moving = resp.dragged() || (resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0));
         let size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
         let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
-        if st.drawn != Some((cam, size, stamp)) {
+        let style = st.style;
+        if st.drawn != Some((cam, size, stamp, style)) {
             let bg = Tokens::get().canvas;
-            let f = render(&st.scene, &shown, size[0], size[1], Rgb(bg.r(), bg.g(), bg.b()));
+            let f = render_styled(&st.scene, &shown, size[0], size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
             let img = egui::ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
             match &mut st.tex {
                 Some(t) => t.set(img, egui::TextureOptions::LINEAR),
                 None => st.tex = Some(ctx.load_texture("perso3d.view3d", img, egui::TextureOptions::LINEAR)),
             }
             st.frame = Some(f);
-            st.drawn = Some((cam, size, stamp));
+            st.drawn = Some((cam, size, stamp, style));
         }
         if let Some(t) = &st.tex {
             ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
+        let cube = cube(ui, rect, &cam, resp.hover_pos());
         if resp.clicked()
+            && let Some((yaw, pitch)) = cube
+        {
+            let mut c = cam;
+            (c.yaw, c.pitch) = (yaw, pitch);
+            st.cam = Some(c);
+        } else if resp.clicked()
             && let (Some(p), Some(f)) = (resp.interact_pointer_pos(), &st.frame)
         {
             // The frame may be a moving one, at half the size: pick in its pixels.
@@ -125,4 +160,41 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     if let Some(h) = select {
         let _ = app.run("select", json!({ "handles": [h.hex()] }));
     }
+}
+
+/// Draws the navigation cube in the view's top right corner, turned as the camera looks, and
+/// returns the view of the face under the pointer, if any.
+fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, pointer: Option<egui::Pos2>) -> Option<(f64, f64)> {
+    let tk = Tokens::get();
+    let (back, right, up) = cam.axes();
+    let center = egui::pos2(rect.right() - CUBE_MARGIN - CUBE_HALF * 1.8, rect.top() + CUBE_MARGIN + CUBE_HALF * 1.8);
+    let screen = |p: Vec3| center + egui::vec2(p.dot(right) as f32, -p.dot(up) as f32) * CUBE_HALF;
+    let painter = ui.painter_at(rect);
+    let mut hit = None;
+    for (n, label, yaw, pitch) in FACES {
+        let n = Vec3::new(n[0], n[1], n[2]);
+        let facing = n.dot(back);
+        if facing <= 1e-3 {
+            continue;
+        }
+        // Two axes square to the normal span the face.
+        let u = if n.z.abs() > 0.5 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 0.0, 1.0) };
+        let v = n.cross(u);
+        let pts: Vec<egui::Pos2> = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].iter().map(|&(a, b)| screen(n + u * a + v * b)).collect();
+        let inside = pointer.is_some_and(|p| {
+            let side = |a: egui::Pos2, b: egui::Pos2| (b - a).x * (p - a).y - (b - a).y * (p - a).x;
+            let s: Vec<f32> = (0..4).map(|i| side(pts[i], pts[(i + 1) % 4])).collect();
+            s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
+        });
+        if inside {
+            hit = Some((yaw, pitch));
+        }
+        let fill = if inside { tk.control_hover } else { tk.control };
+        painter.add(egui::Shape::convex_polygon(pts.clone(), fill, egui::Stroke::new(1.0, tk.border)));
+        if facing > 0.35 {
+            let at = screen(n);
+            painter.text(at, egui::Align2::CENTER_CENTER, crate::i18n::t(label), egui::FontId::proportional(10.0), tk.text);
+        }
+    }
+    hit
 }

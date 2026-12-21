@@ -323,7 +323,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view3d", "3D View", run_view3d)
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
-                 the south-east isometric view), width? | height? (pixels, 16 to 4096; default 1200 × 800), background?: dark|white} \
+                 the south-east isometric view), width? | height? (pixels, 16 to 4096; default 1200 × 800), background?: dark|white, \
+                 style?: shadedEdges|shaded|hidden|wireframe} \
                  → {pngBase64, width, height, triangles, segments, truncated}",
             )
             .noundo(),
@@ -331,7 +332,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background"])?;
+    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background", "style"])?;
     let num = |k: &str, def: f64, lo: f64, hi: f64| match p.get(k) {
         None | Some(Value::Null) => Ok(def),
         Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad("view3d", format!("`{k}` must be a number from {lo} to {hi}"))),
@@ -343,9 +344,17 @@ fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
         Some("white") => cadcraft_color::Rgb(255, 255, 255),
         Some(o) => return Err(bad("view3d", format!("unknown background `{o}` (dark or white)"))),
     };
+    use cadcraft_3d_render::Style;
+    let style = match p.get("style").and_then(Value::as_str) {
+        None | Some("shadedEdges") => Style::ShadedEdges,
+        Some("shaded") => Style::Shaded,
+        Some("hidden") => Style::Hidden,
+        Some("wireframe") => Style::Wireframe,
+        Some(o) => return Err(bad("view3d", format!("unknown style `{o}` (shadedEdges, shaded, hidden, wireframe)"))),
+    };
     let scene = cadcraft_3d_render::Scene::of_model(s.doc()?);
     let cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, w, h);
-    let f = cadcraft_3d_render::render(&scene, &cam, w, h, bg);
+    let f = cadcraft_3d_render::render_styled(&scene, &cam, w, h, bg, style);
     let mut png = Vec::new();
     cadcraft_render::raster::write_rgba_png(&mut png, f.width, f.height, &f.rgba).ok_or_else(|| EngineError::Other("PNG encoding failed".into()))?;
     Ok(json!({

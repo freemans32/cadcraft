@@ -5,7 +5,7 @@ mod scene;
 mod view;
 
 pub use scene::{MAX_ITEMS, Scene, Seg, Tri};
-pub use view::{Camera, Frame, MAX_SIDE, render};
+pub use view::{Camera, Frame, MAX_SIDE, Style, render, render_styled};
 
 #[cfg(test)]
 mod tests;

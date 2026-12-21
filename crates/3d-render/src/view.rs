@@ -9,7 +9,7 @@ use cadcraft_color::Rgb;
 use cadcraft_doc::Handle;
 use cadcraft_geom::Vec3;
 
-use crate::Scene;
+use crate::{Scene, Seg};
 
 /// Largest image side, pixels.
 pub const MAX_SIDE: u32 = 8192;
@@ -35,7 +35,7 @@ impl Default for Camera {
 
 impl Camera {
     /// From the eye towards the target, then the screen's right and up.
-    fn axes(&self) -> (Vec3, Vec3, Vec3) {
+    pub fn axes(&self) -> (Vec3, Vec3, Vec3) {
         let (y, p) = (self.yaw.to_radians(), self.pitch.clamp(-MAX_PITCH, MAX_PITCH).to_radians());
         let back = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), p.sin());
         let right = Vec3::new(-y.sin(), y.cos(), 0.0);
@@ -103,7 +103,39 @@ impl Frame {
 }
 
 /// Draw `scene` seen by `cam` on `background`, `width` × `height` pixels (1 to [`MAX_SIDE`]).
+/// How faces and edges are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Shaded faces and their edges.
+    #[default]
+    ShadedEdges,
+    /// Shaded faces; the edges of objects that have faces are left out.
+    Shaded,
+    /// Faces in the background colour, hiding what is behind them, and edges.
+    Hidden,
+    /// Edges only, nothing hidden; an object with no edge of its own (a sphere) shows its outline.
+    Wireframe,
+}
+
+impl Style {
+    pub const ALL: [Style; 4] = [Style::ShadedEdges, Style::Shaded, Style::Hidden, Style::Wireframe];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::ShadedEdges => "Shaded with edges",
+            Style::Shaded => "Shaded",
+            Style::Hidden => "Hidden",
+            Style::Wireframe => "Wireframe",
+        }
+    }
+}
+
+/// [`render_styled`] shaded with edges.
 pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: Rgb) -> Frame {
+    render_styled(scene, cam, width, height, background, Style::ShadedEdges)
+}
+
+pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, background: Rgb, style: Style) -> Frame {
     let (w, h) = (width.clamp(1, MAX_SIDE), height.clamp(1, MAX_SIDE));
     let n = w as usize * h as usize;
     let mut rgba = Vec::with_capacity(n * 4);
@@ -119,7 +151,15 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
         let v = p - cam.target;
         (cx + v.dot(right) * cam.scale, cy - v.dot(up) * cam.scale, v.dot(back))
     };
+    let edged: std::collections::HashSet<Handle> =
+        if matches!(style, Style::Shaded | Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { Default::default() };
+    let faced: std::collections::HashSet<Handle> =
+        if style == Style::Shaded { scene.tris.iter().map(|t| t.handle).collect() } else { Default::default() };
+    let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, &edged, back) } else { Vec::new() };
     for t in &scene.tris {
+        if style == Style::Wireframe {
+            continue;
+        }
         let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]);
         let len = n.len();
         if len <= 0.0 || !len.is_finite() {
@@ -130,7 +170,7 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
         let n = if n.dot(back) < 0.0 { n * (-1.0 / len) } else { n * (1.0 / len) };
         let light = 0.3 + 0.7 * n.dot(lamp).max(0.0);
         let shade = |c: u8| (f64::from(c) * light).round().clamp(0.0, 255.0) as u8;
-        let px = [shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2)];
+        let px = if style == Style::Hidden { [background.0, background.1, background.2] } else { [shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2)] };
         let [a, b, c] = t.p.map(project);
         let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
         if area.abs() < 1e-12 {
@@ -196,7 +236,10 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
     // Segments win against the faces they lie on: drawn a little nearer than they are.
     let bias = 2.0 / cam.scale;
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
-    for s in &scene.segs {
+    for s in scene.segs.iter().chain(&wires) {
+        if style == Style::Shaded && faced.contains(&s.handle) {
+            continue;
+        }
         let rgb = if s.aci7 { if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) } } else { s.rgb };
         let (a, b) = (project(s.a), project(s.b));
         let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
@@ -211,4 +254,37 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
         }
     }
     f
+}
+
+/// The outlines seen along `back`: the sides between a triangle turned towards the eye and one
+/// turned away (the sides of a cylinder, the rim of a sphere), and the open sides of objects with
+/// no edge of their own.
+fn silhouettes(scene: &Scene, edged: &std::collections::HashSet<Handle>, back: Vec3) -> Vec<Seg> {
+    use std::collections::HashMap;
+    let key = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+    let mut sides: HashMap<(Handle, [[u64; 3]; 2]), (Vec3, Vec3, crate::Tri, Vec<bool>)> = HashMap::new();
+    for t in &scene.tris {
+        let front = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).dot(back) > 0.0;
+        for k in 0..3 {
+            let (a, b) = (t.p[k], t.p[(k + 1) % 3]);
+            let (ka, kb) = (key(a), key(b));
+            let id = if ka <= kb { [ka, kb] } else { [kb, ka] };
+            sides.entry((t.handle, id)).or_insert_with(|| (a, b, *t, Vec::new())).3.push(front);
+        }
+    }
+    // A side that is already an edge of its object is drawn as that edge.
+    let drawn: std::collections::HashSet<(Handle, [[u64; 3]; 2])> = scene
+        .segs
+        .iter()
+        .map(|g| {
+            let (ka, kb) = (key(g.a), key(g.b));
+            (g.handle, if ka <= kb { [ka, kb] } else { [kb, ka] })
+        })
+        .collect();
+    sides.retain(|k, _| !drawn.contains(k));
+    sides
+        .into_values()
+        .filter(|(_, _, t, f)| (f.len() == 1 && !edged.contains(&t.handle)) || f.iter().any(|x| *x) && f.iter().any(|x| !*x))
+        .map(|(a, b, t, _)| Seg { a, b, rgb: t.rgb, aci7: false, handle: t.handle })
+        .collect()
 }

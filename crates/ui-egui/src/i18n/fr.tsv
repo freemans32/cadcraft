@@ -4966,3 +4966,10 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Specify axis endpoint	Spécifiez l'extrémité de l'axe
 	Specify angle of revolution <360>	Spécifiez l'angle de révolution <360>
 	The axis needs two different points.	L'axe demande deux points différents.
+	Bottom	Dessous
+	Back	Arrière
+	Shaded with edges	Ombré avec arêtes
+	Shaded	Ombré
+	Hidden	Lignes cachées
+	Wireframe	Filaire
+	Visual style	Style visuel
