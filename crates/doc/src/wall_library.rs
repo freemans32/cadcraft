@@ -120,6 +120,25 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
         ),
         glazed_on_sill("single", "one 10 mm glass"),
         glazed_on_sill("double", "two 6 mm glasses"),
+        // The breather membrane and the vapour control layer are not drawn (they have no thickness worth showing on a plan): the notice names them.
+        // The studs (every 575 mm) and the wood fibre between them are one layer, as in "Timber frame 145"; every thickness can be changed in the style.
+        style(
+            "Timber frame 145 + wood fibre",
+            "Timber frame: horizontal cladding, battens, OSB, 145 mm studs every 575 mm with wood fibre between them, a crossed 45 mm wood fibre layer in the metal studs of the plasterboard, and plasterboard",
+            vec![
+                c("Timber cladding", 22.0, Finish).hatched("ANSI32", 1.0),
+                c("Battens, ventilated air gap", 27.0, AirGap),
+                c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
+                c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0),
+                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0),
+                plasterboard(),
+            ],
+        ),
+        style(
+            "Raw earth 600",
+            "Raw earth wall (rammed earth, cob or adobe), 600 mm by default: change its thickness, and add a render on either face if wanted",
+            vec![c("Raw earth", 600.0, Structure).hatched("EARTH", 8.0)],
+        ),
     ];
     all.extend(masonry_wall_styles());
     all
@@ -222,4 +241,21 @@ fn masonry_wall_styles() -> Vec<WallStyle> {
         solid("Concrete block 150", "Hollow concrete block wall, 150 mm", 150.0, "ANSI37", 8.0),
         solid("Concrete block 200 wall", "Hollow concrete block wall, 200 mm", 200.0, "ANSI37", 8.0),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timber_and_earth_styles_are_valid_and_every_layer_has_a_size_to_change() {
+        let all = standard_wall_styles();
+        let timber = all.iter().find(|s| s.name == "Timber frame 145 + wood fibre").expect("timber style");
+        let earth = all.iter().find(|s| s.name == "Raw earth 600").expect("earth style");
+        assert!(timber.validate().is_ok() && earth.validate().is_ok());
+        assert!((earth.thickness() - 600.0).abs() < 1e-9);
+        // The wood fibre between the studs is as thick as the studs; the membranes are not drawn.
+        assert!(timber.components.iter().any(|c| c.name.starts_with("Studs 145") && c.thickness == 145.0));
+        assert!(timber.components.iter().all(|c| c.function != ComponentFunction::Membrane));
+    }
 }

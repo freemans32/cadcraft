@@ -436,6 +436,13 @@ fn furniture_section(ui: &mut egui::Ui, sel: &[Handle], fs: &[cadcraft_doc::Furn
         });
     });
     elec_text(ui, CMD, "Name", "name", &ids, fs.iter().map(|f| f.name.clone()).collect(), &mut action);
+    // Mirrored: a sofa's chaise longue on the other side (ticked only when all of them are).
+    prop_row(ui, "Mirrored (other side)", |ui| {
+        let mut on = fs.iter().all(|f| f.mirrored);
+        if ui.checkbox(&mut on, "").changed() {
+            action = Some((CMD, json!({ "handles": ids, "mirror": on })));
+        }
+    });
     elec_number(ui, (CMD, "Width (mm)", "width", false), &ids, fs.iter().map(|f| Some(f.width_mm)).collect(), bad, &mut action);
     elec_number(ui, (CMD, "Depth (mm)", "depth", false), &ids, fs.iter().map(|f| Some(f.depth_mm)).collect(), bad, &mut action);
     elec_number(ui, (CMD, "Height (mm)", "height", false), &ids, fs.iter().map(|f| Some(f.height_mm)).collect(), bad, &mut action);

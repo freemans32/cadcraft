@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-21 — Murs ossature bois et terre crue, canapés inversés, styles en français dans Convertir
+- Deux styles de mur : « Ossature bois 145 + laine de bois » (bardage, liteaux, OSB, montants 145 + laine de bois, laine croisée 45, BA13) et « Terre crue 600 » ; chaque couche se change dans le gestionnaire de styles. Pare-pluie et pare-vapeur : dans la notice, pas dessinés.
+- Les noms de styles du tableau de Convertir sont traduits. Un meuble peut être inversé (M à la pose, case « Inversé (autre côté) » dans les Propriétés, `mirror`) : choix du côté de la méridienne. Notice : `notice-murs-bois-terre.md`.
+
 ## 2026-12-21 — Convertir : les murs prennent la couleur de leur calque
 - Les objets faits par Convertir (murs, portes…) sont « DuCalque » quelle que soit la couleur courante du plan ; un mur converti a donc la couleur du calque `A-WALL`, comme un mur dessiné dans CADCraft.
 

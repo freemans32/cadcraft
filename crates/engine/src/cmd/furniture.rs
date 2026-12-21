@@ -16,11 +16,13 @@ pub struct FurnitureLastUsed {
     /// The id of the model.
     pub model: String,
     pub rotation_deg: f64,
+    /// Drawn as in a mirror (the chaise longue of a sofa on the other side).
+    pub mirrored: bool,
 }
 
 impl Default for FurnitureLastUsed {
     fn default() -> Self {
-        FurnitureLastUsed { model: furniture_models().first().map_or_else(String::new, |m| m.id.to_string()), rotation_deg: 0.0 }
+        FurnitureLastUsed { model: furniture_models().first().map_or_else(String::new, |m| m.id.to_string()), rotation_deg: 0.0, mirrored: false }
     }
 }
 
@@ -31,11 +33,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{at ([x, y], the middle of its side against the wall) | points ([[x, y]…]: one piece at each), model? (an id of the catalogue: sofa3, bed160, fridge, tv55, desk160, \
                  meet10… or its English name; default sofa2), rotation? (degrees: 0 has the wall along x and the piece toward -y), width? / depth? / height? (mm), name? (written beside it), \
-                 altitude? (metres, its underside), power? (W, an appliance), labelHeight? (mm)} → {handles}",
+                 altitude? (metres, its underside), power? (W, an appliance), labelHeight? (mm), mirror? (true: left and right swapped, the chaise longue of a sofa on the other side)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(FurnitureAddM::new(s)))),
         CommandSpec::new("furnitureedit", "Edit Furniture", run_edit).params(
-            "{handle | handles, model? (its size and values become the model's), width? / depth? / height? (mm), name?, altitude? (metres, or null for none), power? (W, or null for none)} → {changed}",
+            "{handle | handles, model? (its size and values become the model's), width? / depth? / height? (mm), name?, altitude? (metres, or null for none), power? (W, or null for none), mirror? (true or false)} → {changed}",
         ),
         CommandSpec::new("furniturelist", "Furniture Catalogue", run_list)
             .params("{group? (a group of the catalogue)} → {models: [{id, label, group, width, depth, height, power}]}: the catalogue the Furniture tab offers"),
@@ -94,6 +96,9 @@ fn apply(cmd: &str, p: &Value, f: &mut FurnitureParams) -> Result<()> {
     if let Some(w) = clearable(cmd, p, "power")? {
         f.power_w = w;
     }
+    if let Some(m) = p.get("mirror").and_then(Value::as_bool) {
+        f.mirrored = m;
+    }
     if let Some(l) = number(cmd, p, "labelHeight")? {
         f.label_height_mm = l;
     }
@@ -141,7 +146,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         // Another model takes that model's size and values; the name and the altitude given stay.
         let mut f = match model {
             Some(m) if m.id != old.model => {
-                FurnitureParams { name: old.name.clone(), bottom_mm: old.bottom_mm, ..FurnitureParams::new(m, old.units) }
+                FurnitureParams { name: old.name.clone(), bottom_mm: old.bottom_mm, mirrored: old.mirrored, ..FurnitureParams::new(m, old.units) }
             }
             _ => old,
         };
@@ -186,7 +191,7 @@ impl FurnitureAddM {
         FurnitureAddM { last: s.last_used.furniture.clone(), ask: Ask::Place, anchor: super::Anchor::BACK }
     }
     fn settings(&self, s: &mut Session) {
-        s.echo(format!("Current settings: Type = {}, Rotation = {}", self.last.model, self.last.rotation_deg));
+        s.echo(format!("Current settings: Type = {}, Rotation = {}, Mirror = {}", self.last.model, self.last.rotation_deg, if self.last.mirrored { "yes" } else { "no" }));
     }
     /// Where the piece's origin is when the cursor holds its anchor at `at`.
     fn origin(&self, f: &FurnitureParams, at: Vec2, rotation: f64) -> Vec2 {
@@ -194,7 +199,7 @@ impl FurnitureAddM {
     }
     fn params(&self, s: &Session) -> Result<FurnitureParams> {
         let model = parse_furniture_model(&self.last.model).ok_or_else(|| other("The furniture catalogue is empty."))?;
-        Ok(FurnitureParams::new(model, HvacUnits::of(s.doc()?)))
+        Ok(FurnitureParams { mirrored: self.last.mirrored, ..FurnitureParams::new(model, HvacUnits::of(s.doc()?)) })
     }
 }
 
@@ -216,7 +221,7 @@ impl Interactive for FurnitureAddM {
         match self.ask {
             Ask::Model => Prompt::new("Enter the type of furniture", Accept::TEXT).default(self.last.model.clone()),
             Ask::Rotation => Prompt::new("Specify rotation angle", Accept::NUMBER).default(format!("{}", self.last.rotation_deg)),
-            Ask::Place => Prompt::new("Specify the middle of the back of the furniture", Accept::POINT).kw(&["Type", "Rotate"]),
+            Ask::Place => Prompt::new("Specify the middle of the back of the furniture", Accept::POINT).kw(&["Type", "Rotate", "Mirror"]),
             Ask::Aim(at) => Prompt::new("Specify rotation angle", Accept::POINT_OR_NUMBER).base(at).default(format!("{}", self.last.rotation_deg)),
         }
     }
@@ -244,6 +249,10 @@ impl Interactive for FurnitureAddM {
             }
             (Ask::Place, Input::Keyword(k), _) if k == "Type" => self.ask = Ask::Model,
             (Ask::Place, Input::Keyword(k), _) if k == "Rotate" => self.ask = Ask::Rotation,
+            (Ask::Place, Input::Keyword(k), _) if k == "Mirror" => {
+                self.last.mirrored = !self.last.mirrored;
+                self.settings(s);
+            }
             (Ask::Place, Input::Point(at), _) => self.ask = Ask::Aim(at),
             (Ask::Aim(_), Input::Cancel, _) => self.ask = Ask::Place,
             (Ask::Aim(at), i, _) => {

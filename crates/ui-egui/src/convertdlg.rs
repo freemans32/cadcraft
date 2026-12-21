@@ -1540,10 +1540,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         ui.label(g["count"].to_string());
                         ui.label(format!("{:.2}", g["length"].as_f64().unwrap_or(0.0)));
                         let current = g["style"].as_str().unwrap_or("").to_string();
-                        let shown = if g["found"] == json!(false) { crate::tf!("{style} (no library style is near)", style = current.clone()) } else { current.clone() };
+                        let shown = if g["found"] == json!(false) { crate::tf!("{style} (no library style is near)", style = crate::i18n::t(&current)) } else { crate::i18n::t(&current).to_string() };
                         let combo = egui::ComboBox::from_id_salt(("convert_wall_style", &key)).selected_text(shown).width(330.0).show_ui(ui, |ui| {
                             for name in wall_style_names() {
-                                if ui.selectable_label(*name == current, name).clicked() {
+                                if ui.selectable_label(*name == current, crate::i18n::t(name)).clicked() {
                                     st.wall_styles.insert(key.clone(), name.clone());
                                     edited = true;
                                 }

@@ -1444,6 +1444,14 @@
 	Brick 200 + mineral wool 120 + plasterboard	Brique 200 + laine minérale 120 + BA13
 	Concrete block 200 + EPS 100 + plasterboard	Parpaing 200 + PSE 100 + BA13
 	Timber frame 145	Ossature bois 145
+	Timber frame 145 + wood fibre	Ossature bois 145 + laine de bois
+	Timber frame: horizontal cladding, battens, OSB, 145 mm studs every 575 mm with wood fibre between them, a crossed 45 mm wood fibre layer in the metal studs of the plasterboard, and plasterboard	Ossature bois : bardage horizontal, liteaux, OSB, montants de 145 mm tous les 575 mm avec laine de bois entre eux, laine de bois de 45 mm croisée dans l'ossature acier du placo, et plaque de plâtre BA13
+	Raw earth 600	Terre crue 600
+	Raw earth wall (rammed earth, cob or adobe), 600 mm by default: change its thickness, and add a render on either face if wanted	Mur en terre crue (pisé, bauge ou adobe), 600 mm par défaut : change son épaisseur, et ajoute un enduit sur une face ou sur les deux si besoin
+	Battens, ventilated air gap	Liteaux, lame d'air ventilée
+	Studs 145 + wood fibre	Montants 145 + laine de bois
+	Wood fibre 45 in the metal studs	Laine de bois 45 dans l'ossature acier
+	Raw earth	Terre crue
 	Partition 72/48	Cloison 72/48
 	Partition 98/48	Cloison 98/48
 	Glazed partition 72, full height, single glazing	Cloison vitrée amovible 72 toute hauteur, simple vitrage
@@ -4933,3 +4941,4 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Select the {t} mm pieces on the drawing	Sélectionner sur le dessin les morceaux de {t} mm
 	Some were not converted and are hidden with their layer: turn it on to see them.	Certains n'ont pas été convertis et sont cachés avec leur calque : affiche-le pour les voir.
 	Lines alone as walls of (mm, 0 = leave them)	Traits seuls en murs de (mm, 0 = les laisser)
+	Mirrored (other side)	Inversé (autre côté)

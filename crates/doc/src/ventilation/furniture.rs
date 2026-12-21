@@ -111,6 +111,9 @@ pub struct FurnitureParams {
     pub label_height_mm: f64,
     #[serde(default)]
     pub units: HvacUnits,
+    /// Drawn as in a mirror (left and right swapped): a sofa with a chaise longue on the other side.
+    #[serde(default)]
+    pub mirrored: bool,
 }
 
 impl FurnitureParams {
@@ -126,6 +129,7 @@ impl FurnitureParams {
             power_w: (model.power_w > 0.0).then_some(model.power_w),
             label_height_mm: default_label_mm(),
             units,
+            mirrored: false,
         }
     }
 
@@ -166,7 +170,7 @@ impl FurnitureParams {
         let (w, d) = (self.width_mm, self.depth_mm);
         let u = |mm: f64| self.units.to_units(mm);
         // A point of the shape, in the block's coordinates (drawing units): the middle of the back is the origin, the piece goes toward -y.
-        let at = |x: f64, y: f64| Vec2::new(u((x - 0.5) * w), u(-y * d));
+        let at = |x: f64, y: f64| Vec2::new(u((if self.mirrored { 0.5 - x } else { x - 0.5 }) * w), u(-y * d));
         let vertex = |p: Vec2, bulge: f64| PolyVertex { p, bulge, start_width: 0.0, end_width: 0.0 };
         let poly = |vertices: Vec<PolyVertex>| {
             EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false })
@@ -343,5 +347,24 @@ mod tests {
         ] {
             assert!(bad.validate().is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_mirrored_sofa_has_its_chaise_longue_on_the_other_side() {
+        let outline = |mirrored: bool| -> Vec<(i64, i64)> {
+            let mut f = FurnitureParams::new(furniture_model("sofaCorner").unwrap(), HvacUnits::default());
+            f.mirrored = mirrored;
+            let pieces = f.generate().unwrap();
+            let EntityKind::LwPolyline(l) = &pieces[0].kind else { panic!("the outline comes first") };
+            let mut v: Vec<(i64, i64)> = l.vertices.iter().map(|v| ((v.p.x * 1000.0).round() as i64, (v.p.y * 1000.0).round() as i64)).collect();
+            v.sort();
+            v
+        };
+        let (plain, mirrored) = (outline(false), outline(true));
+        // The same corners with left and right swapped, and a different outline since the sofa is not symmetric.
+        let mut swapped: Vec<(i64, i64)> = plain.iter().map(|(x, y)| (-x, *y)).collect();
+        swapped.sort();
+        assert_eq!(swapped, mirrored);
+        assert_ne!(plain, mirrored);
     }
 }
