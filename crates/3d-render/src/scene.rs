@@ -299,10 +299,20 @@ impl Scene {
                 continue;
             }
             let dir = (b - a) / len;
-            let left = Vec2::new(-dir.y, dir.x) * side;
+            // The piece between its two faces, its ends mitred against its neighbours, and the
+            // band of it from `t0` to `t1` along it (cut square where that is not an end).
+            let (s0, e0) = face_ends(&path, w.closed, seg, o0 * side);
+            let (s1, e1) = face_ends(&path, w.closed, seg, o1 * side);
+            let quad = vec![s0, e0, e1, s1];
             let span = |t0: f64, t1: f64| {
-                let (p, q) = (a + dir * t0, a + dir * t1);
-                vec![p + left * o0, q + left * o0, q + left * o1, p + left * o1]
+                let mut q = quad.clone();
+                if t0 > 1e-9 {
+                    q = clip(&q, dir * -1.0, dir.dot(a) + t0);
+                }
+                if t1 < len - 1e-9 {
+                    q = clip(&q, dir, -dir.dot(a) - t1);
+                }
+                q
             };
             // Bands along the piece: (from, to, bottom, top) with the openings' gaps.
             let mut cuts: Vec<(f64, f64, f64, f64)> = openings.iter().filter(|o| o.0 == seg).map(|o| (o.1, o.2, o.3, o.4)).collect();
@@ -577,4 +587,29 @@ fn clip(poly: &[Vec2], g: Vec2, c: f64) -> Vec<Vec2> {
         }
     }
     out
+}
+
+/// Where the line `o` to the left of piece `seg` of `path` starts and ends: where it meets the
+/// same line of the piece before and after (a mitre), square at the ends of an open path, and
+/// square too where the turn is so sharp that the mitre would reach far away.
+fn face_ends(path: &[Vec2], closed: bool, seg: usize, o: f64) -> (Vec2, Vec2) {
+    let n = path.len();
+    let line = |k: usize| {
+        let (a, b) = (path[k % n], path[(k + 1) % n]);
+        let d = (b - a) / a.dist(b).max(1e-300);
+        (a + Vec2::new(-d.y, d.x) * o, d)
+    };
+    let (p, d) = line(seg);
+    let len = path[seg].dist(path[(seg + 1) % n]);
+    let pieces = if closed { n } else { n - 1 };
+    // Where the line through `q` along `e` crosses this one, as a distance along this one.
+    let meet = |(q, e): (Vec2, Vec2)| {
+        let den = d.x * e.y - d.y * e.x;
+        (den.abs() > 1e-9)
+            .then(|| ((q.x - p.x) * e.y - (q.y - p.y) * e.x) / den)
+            .filter(|t| t.is_finite() && (*t - 0.0).abs() < len + 4.0 * o.abs() + 1.0)
+    };
+    let start = if closed || seg > 0 { meet(line((seg + pieces - 1) % pieces)).filter(|t| t.abs() <= 4.0 * o.abs().max(1e-9)) } else { None };
+    let end = if closed || seg + 1 < pieces { meet(line((seg + 1) % pieces)).filter(|t| (t - len).abs() <= 4.0 * o.abs().max(1e-9)) } else { None };
+    (p + d * start.unwrap_or(0.0), p + d * end.unwrap_or(len))
 }

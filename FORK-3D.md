@@ -71,4 +71,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 22 déc. 2026 (nuit) : EXTRUDE prend les polylignes à arcs (arcs exacts dans le noyau).
 - 22 déc. 2026 (nuit) : REVOLVE.
 - 22 déc. 2026 (nuit) : fin de phase 2 : styles visuels (ombré avec arêtes, ombré, lignes cachées, filaire avec silhouettes des faces courbes) dans la fenêtre et dans `view3d` ; cube de navigation (un clic sur une face regarde ce côté). Vérifié visuellement.
-- Suite : phase 4 (murs : vérifier sur un vrai plan, métré 3D) ; perspective ; accrochages 3D.
+- 22 déc. 2026 (nuit) : phase 4 commencée : les angles des murs sont à onglet en 3D (plus de chevauchement ni de coin vide).
+- Suite : phase 4 (vérifier sur un vrai plan, jonctions entre murs différents, métré 3D) ; perspective ; accrochages 3D.

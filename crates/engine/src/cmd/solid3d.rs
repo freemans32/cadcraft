@@ -1046,4 +1046,33 @@ mod tests {
         let u = s.execute("union", &json!({"handles": [last.hex(), k["handle"]]})).unwrap();
         assert!((u["volume"].as_f64().unwrap() - (torus + 1.0)).abs() < torus * 1e-6, "{u}");
     }
+
+    /// A closed wall's corners are mitred: the outer corner is filled (square-ended pieces leave
+    /// it empty and overlap inside instead).
+    #[test]
+    fn wall_corners_are_mitred() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        let w = s
+            .execute(
+                "walladd",
+                &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "closed": true, "height": 2500, "justification": "center"}),
+            )
+            .unwrap();
+        let d = s.doc().unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(w["handle"].as_str().unwrap()).unwrap();
+        let t = cadcraft_doc::wall_of(d.entity(h).unwrap()).unwrap().thickness();
+        let scene = cadcraft_3d_render::Scene::of_model(d);
+        let covered = |x: f64, y: f64| {
+            scene.tris.iter().filter(|tr| tr.p.iter().all(|p| (p.z - 2500.0).abs() < 1e-6)).any(|tr| {
+                let side = |a: cadcraft_geom::Vec3, b: cadcraft_geom::Vec3| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+                let s = [side(tr.p[0], tr.p[1]), side(tr.p[1], tr.p[2]), side(tr.p[2], tr.p[0])];
+                s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0)
+            })
+        };
+        let e = t * 0.1;
+        for (x, y) in [(-t / 2.0 + e, -t / 2.0 + e), (4000.0 + t / 2.0 - e, 3000.0 + t / 2.0 - e)] {
+            assert!(covered(x, y), "outer corner ({x}, {y}) of a wall {t} thick is filled");
+        }
+    }
 }
