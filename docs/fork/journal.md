@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **21 décembre : FORK.md remis à jour, vérifications web.** `cargo xtask wasm` passe (avertissements anciens seulement), `cargo xtask parity` régénéré (310/491).
 ## Conversion : couches additionnées, couches individuelles, recherche dans les listes
 
 - **Murs épais dessinés en couches** (par exemple 20 enduit + 200 brique + 120 laine) : le tableau garde **les mêmes lignes qu'avant** (chaque épaisseur trouvée). On coche les lignes qui vont ensemble puis « Additionner les morceaux cochés » : elles deviennent un seul mur (« 340 = 20 + 200 + 120 »), défaisable. Une case additionne tout automatiquement (décochée par défaut). Un trait sans ligne propre (écart de 30 mm au plus) compte aussi.

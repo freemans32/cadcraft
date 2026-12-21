@@ -64,30 +64,20 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ## Où nous en sommes (reprise de session)
 
-*Dernière mise à jour : 18 décembre 2026 (base : officiel a3b897daa du 18 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
+*Dernière mise à jour : 21 décembre 2026 (base : officiel a3b897daa du 18 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
 
 ### Derniers travaux (détail dans le journal)
 
-- Fenêtre unique « Métré » à onglets par métier (architecture, structure, CVC, électricité, régulation) ; nouvel onglet Architecture : murs par style et couche, portes/fenêtres avec repères, locaux, mobilier (20 décembre) ; cotes superposées des ouvertures en cm (largeur sur hauteur) + repères (Cotation > Cotes des ouvertures) ; commande « Vérifier le plan » (ouvertures superposées ou trop hautes, pièces sans nom) ; phases existant / à démolir / neuf par calques (Modification > Phase) ; « Vérifier les pièces » (surface, fenêtres, minimums donnés par l'utilisateur) ; « Vérifier les conflits » (gaines contre poutres et poteaux) ; les trois vérifications dans une fenêtre « Vérifications » (Afficher = sélection + zoom) ; « Pression par pièce » (perte jusqu'à la bouche la plus défavorisée, marge pour le registre) ; à essayer
-- Conversion d'un plan existant étendue à tout le plan (murs, ouvertures, toit, dalles, poteaux, mobilier, sanitaires…) dans la fenêtre existante, avec détection par le nom et avertissements (20 décembre) ; à essayer sur de vrais plans par Guillaume
-- Mise à jour sur l'officiel (18 décembre, 176 changements) ; le DWG du web reste par `vendor/craft-dwg` (craft-libs 8585614)
-- Gaines : manchons ronds tous les 3 m de gaine cumulée (la chute au coude continue ; PAS pour les rectangulaires), brides rectangulaires hors métré (serties par le fournisseur), un seul « Té » ou « Piquage » par raccord, un dessin avec des gaines s'ouvre sans être « modifié »
-- Locaux : noms usuels d'un logement reconnus (dressing, vestibule, « Ch. 2 »…), balcon/terrasse/cave non chauffés ; détection des murs par la forme essayée sur le plan GTB, non gardée
-- Références des normes citées par le code : `docs/fork/references-normes.md`
-- Convertir un plan existant (`DUCTCONVERT`, 9 décembre) : onglets Calques, Tronçons (un par un) et Blocs ; réduction après le té ; coudes ronds en gores ; **guide intégré avec images** (Aide > Guide de la conversion, ou bouton Guide) ; **à essayer en entier par Guillaume** (PC et web)
-- Mise à jour sur l'officiel (6 décembre) : `perso` = officiel 787864e05 + fork ; web DWG par `vendor/craft-dwg` ; officiel gardé pour #3139, #2785, #1277 ; clic sur un récent de la page de démarrage corrigé sur le web
-- Poignées, aperçu et Tab : poutres, poteaux, goulottes, murs-rideaux, escalier ; poignées de sommets des objets à contour (4 décembre, plan terminé)
-- Portes/fenêtres : déplacement visible et gardé dans un mur, Tab = sens d'ouverture, fenêtres à battants réglables (4 décembre)
-- Dalles : texte libre sur l'étiquette, nom/épaisseur/niveau masquables (4 décembre)
-- Locaux : tertiaire ou habitation (débits arrêté 1982), débit masquable, surface modifiable (4 décembre) ; contrôle par logement (art. 4), hygroréglable, hotte
-- Ligne de commande en français : questions, erreurs et messages (4 décembre)
-- Couleur des objets : tout objet tracé prend la couleur donnée dans les Propriétés, poutres comprises (4 décembre)
-- Capot de la CTA : sur l'air neuf ou sur le rejet, jamais les deux (3 décembre)
-- Goulottes clim et électriques : `TRUNKINGADD` / `TRUNKINGEDIT`, raccords, manchons, métré (1er décembre)
-- Version web : enregistrer comme sur PC, avec Chrome, Edge, Chromium ou Brave (28 novembre)
-- Sortie couverte, modèles de capot et capots sur la CTA (28 novembre)
-- Sous-réseaux des gaines, câbles et tuyauteries ; longueur en plus (28 novembre)
-- Étiquettes déplaçables et masquables pour les objets CVC (28 novembre)
+- **Convertir un plan** (21 décembre) : murs listés tels que trouvés ; on coche les morceaux qui vont ensemble puis « Additionner » (ex. 340 = 20 + 200 + 120, annulable) ; une liste de couches par mur, avec 15 couches individuelles (enduit, brique, laine de verre, BA13…) et recherche en tapant ; case « tout additionner » décochée par défaut. Essayé sur dessin synthétique seulement : **à essayer sur le vrai plan par Guillaume**
+- **Montants** (21 décembre) : 45×145 bois tous les 575 mm, 48×48 acier tous les 600 mm ; dessinés, comptés au métré ; doublage manuel ou au-dessus de 2,50 m (acier, valeur « à vérifier » tirée des fabricants et du DTU 25.41) ; réglable dans le style et dans les Propriétés
+- **Équipements** (21 décembre) : modules hydrauliques mural et au sol avec ballon (dimensions du catalogue, à vérifier) ; Tab (point d'insertion) pour le tableau électrique ; pas encore pour bouches, pièces et commandes
+- Styles de murs : ossature bois / terre crue, couleur par couche, conversion avec la couleur du style (20 décembre)
+- Métré en fenêtre unique à onglets par métier ; vérifications (plan, pièces, conflits, pression par pièce) ; phases existant / démolir / neuf (20 décembre)
+- Conversion d'un plan étendue (murs, ouvertures, toit, dalles, poteaux, mobilier, sanitaires) avec avertissements (20 décembre)
+- Mise à jour sur l'officiel (18 décembre) ; le DWG du web reste par `vendor/craft-dwg`
+- Gaines : manchons ronds tous les 3 m, brides rectangulaires hors métré, un seul Té ou Piquage par raccord
+- Locaux : noms usuels d'un logement, débits par arrêté 1982, contrôle par logement ; références des normes : `docs/fork/references-normes.md`
+- Convertir (`DUCTCONVERT`, 9 décembre) avec guide intégré ; poignées et Tab pour poutres, poteaux, goulottes, murs-rideaux, escalier ; portes/fenêtres, dalles, goulottes, web (décembre, voir le journal)
 
 ### En cours
 
