@@ -28,7 +28,7 @@
 
 - `crates/3d-kernel/` : l'enveloppe du noyau (`Solid` : boîte, cylindre, cône, sphère, extrusion et révolution d'un contour à arcs, transformation affine, booléens, volume, maillage). Couche L0, sans egui ni wgpu. Dépend de `solidcore-ops`, `solidcore-tess` et `solidcore-record` (même dépôt, même révision ; `solidcore-record` était déjà compilé par `solidcore-ops`, il fournit les types de profil de l'extrusion).
 - `crates/3d-render/` (couche L3, sans egui ni wgpu) : la scène 3D du dessin et son rendu logiciel (tampon de profondeur, image de sélection). Objets 3D tels quels ; objets 2D à leur élévation, leur épaisseur extrudée ; objets métier en volumes, aux dimensions de l'export IFC (murs percés de leurs ouvertures, dalles, poteaux, poutres, gaines, tuyaux, équipements, CTA, bouches, mobilier, sanitaires), en lisant seulement les accesseurs publics de `doc`.
-- `crates/ui-egui/src/view3d.rs` : la fenêtre Vue › Vue 3D (vues prédéfinies, style visuel, cube de navigation cliquable).
+- `crates/ui-egui/src/view3d.rs` : la fenêtre Vue › Vue 3D (vues prédéfinies, style visuel, perspective, cube de navigation cliquable).
 - `crates/engine/src/cmd/solid3d.rs` : les commandes 3D. Elles sont dans `engine` (fichier nouveau) plutôt que dans une crate `3d-engine` : une crate au-dessus d'`engine` demanderait un mécanisme d'enregistrement dans le cœur, donc plus de points d'accroche. Toute commande est disponible en ligne de commande, en script et par MCP (`execute`, `list_commands`).
 - `licenses/solidcore/NOTICE` : la mention de solidcore et de NVIDIA (USD BRep / SMLib), obligatoire avec les binaires.
 - `scripts/maj-3d.sh`, `FORK-3D.md`, `ETUDE-3D.md`.
@@ -52,7 +52,7 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 
 | Commande | Paramètres | État |
 |---|---|---|
-| `view3d` | `yaw`, `pitch` (degrés), `width`, `height` (pixels), `background` : dark/white, `style` : shadedEdges/shaded/hidden/wireframe | Phase 2 : le modèle en 3D en PNG ; par MCP, `execute` le rend comme image. |
+| `view3d` | `yaw`, `pitch` (degrés), `width`, `height` (pixels), `background` : dark/white, `style` : shadedEdges/shaded/hidden/wireframe, `perspective` : booléen | Phase 2 : le modèle en 3D en PNG ; par MCP, `execute` le rend comme image. |
 | `box` (Dessin › Modélisation › Pavé, palette Modélisation) | `corner [x,y,z]`, `length`, `width`, `height` (mm, > 0) ; en ligne de commande : premier coin, autre coin, hauteur | Phase 1 : le solide est calculé par le noyau et posé comme **maillage polyface** (lu par DXF, DWG et les autres logiciels). Le B-rep lui-même sera enregistré en phase 3. |
 
 | `cylinder` (alias CYL), `cone`, `sphere` (Dessin › Modélisation) | `center [x,y,z]`, `radius`, `height` (cône : `top`, rayon du haut, défaut 0) ; en ligne de commande : centre, rayon (nombre ou point), hauteur | Phase 3 : solides du noyau, recette enregistrée. Hauteur négative : vers le bas. |
@@ -75,4 +75,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 22 déc. 2026 (nuit) : fin de phase 2 : styles visuels (ombré avec arêtes, ombré, lignes cachées, filaire avec silhouettes des faces courbes) dans la fenêtre et dans `view3d` ; cube de navigation (un clic sur une face regarde ce côté). Vérifié visuellement.
 - 22 déc. 2026 (nuit) : phase 4 commencée : les angles des murs sont à onglet en 3D (plus de chevauchement ni de coin vide).
 - 22 déc. 2026 (nuit) : MASSPROP sur les solides.
-- Suite : phase 4 (vérifier sur un vrai plan, jonctions entre murs différents, métré 3D) ; perspective ; accrochages 3D.
+- 22 déc. 2026 (nuit) : vue en perspective (case à cocher, paramètre `perspective` de `view3d`).
+- Suite : phase 4 (vérifier sur un vrai plan, jonctions entre murs différents, métré 3D) ; accrochages 3D.

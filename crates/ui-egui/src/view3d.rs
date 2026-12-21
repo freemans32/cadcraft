@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use cadcraft_3d_render::{Camera, Frame, Scene, Style, render_styled};
+use cadcraft_3d_render::{Camera, Frame, PERSPECTIVE_FOV, Scene, Style, render_styled};
 use cadcraft_color::Rgb;
 use cadcraft_geom::Vec3;
 use serde_json::{Value, json};
@@ -37,6 +37,7 @@ struct State {
     scene: Arc<Scene>,
     cam: Option<Camera>,
     style: Style,
+    perspective: bool,
     /// The camera, size, stamp and style the texture was drawn with.
     drawn: Option<(Camera, [u32; 2], u64, Style)>,
     tex: Option<egui::TextureHandle>,
@@ -96,6 +97,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 .response
                 .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tl!("Visual style")));
             st.style = style;
+            ui.checkbox(&mut st.perspective, crate::tl!("Perspective"));
             if st.scene.truncated {
                 ui.label(crate::tl!("Some objects are left out"));
             }
@@ -109,6 +111,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             st.cam = Some(Camera::fit(&st.scene, yaw, pitch, size[0], size[1]));
         }
         let Some(mut cam) = st.cam else { return };
+        cam.fov = if st.perspective { PERSPECTIVE_FOV } else { 0.0 };
         let d = resp.drag_delta();
         if resp.dragged_by(egui::PointerButton::Primary) {
             cam.orbit(-f64::from(d.x) * ORBIT_DEG_PER_POINT, f64::from(d.y) * ORBIT_DEG_PER_POINT);

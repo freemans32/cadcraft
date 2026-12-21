@@ -98,3 +98,31 @@ fn styles_hide_and_show_what_they_say() {
     let far = render_styled(&s, &cam, 200, 200, bg, Style::Shaded);
     assert!((0..200).any(|x| far.picked(x, my) == Some(line)), "shaded: a lone line still shows beyond the face");
 }
+
+/// Perspective: of two equal faces, the nearer looks bigger; and a face reaching behind the eye
+/// is cut at it, not lost or turned inside out.
+#[test]
+fn perspective_makes_nearer_things_bigger() {
+    use crate::PERSPECTIVE_FOV;
+    let mut d = Drawing::default();
+    let face = |x: f64, y: f64| {
+        EntityKind::Face3d(Face3d {
+            corners: [Vec3::new(x, y, 0.0), Vec3::new(x + 10.0, y, 0.0), Vec3::new(x + 10.0, y, 10.0), Vec3::new(x, y, 10.0)],
+            hidden_edges: 0b1111,
+        })
+    };
+    // Seen from the front (from −Y): one face near, one far, side by side.
+    let near = add(&mut d, face(-15.0, 0.0), Common::default());
+    let far = add(&mut d, face(5.0, 40.0), Common::default());
+    let s = Scene::of_model(&d);
+    let mut cam = Camera::fit(&s, -90.0, 0.0, 200, 200);
+    cam.fov = PERSPECTIVE_FOV;
+    let f = render(&s, &cam, 200, 200, BLACK);
+    let count = |h| (0..200).flat_map(|y| (0..200).map(move |x| (x, y))).filter(|&(x, y)| f.picked(x, y) == Some(h)).count();
+    assert!(count(near) > count(far) * 2, "near {} far {}", count(near), count(far));
+    // The eye moved in between the two: the far face fills the view ahead, the near one is behind.
+    cam.target = Vec3::new(0.0, 20.0, 5.0);
+    cam.scale = 1e3;
+    let f = render(&s, &cam, 200, 200, BLACK);
+    assert!((0..200).all(|x| f.picked(x, 100) != Some(near)), "what is behind the eye is not drawn");
+}

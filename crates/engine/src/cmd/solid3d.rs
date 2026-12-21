@@ -324,7 +324,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
                  the south-east isometric view), width? | height? (pixels, 16 to 4096; default 1200 × 800), background?: dark|white, \
-                 style?: shadedEdges|shaded|hidden|wireframe} \
+                 style?: shadedEdges|shaded|hidden|wireframe, perspective?: bool (default false: parallel)} \
                  → {pngBase64, width, height, triangles, segments, truncated}",
             )
             .noundo(),
@@ -332,7 +332,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background", "style"])?;
+    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background", "style", "perspective"])?;
     let num = |k: &str, def: f64, lo: f64, hi: f64| match p.get(k) {
         None | Some(Value::Null) => Ok(def),
         Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad("view3d", format!("`{k}` must be a number from {lo} to {hi}"))),
@@ -353,7 +353,13 @@ fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
         Some(o) => return Err(bad("view3d", format!("unknown style `{o}` (shadedEdges, shaded, hidden, wireframe)"))),
     };
     let scene = cadcraft_3d_render::Scene::of_model(s.doc()?);
-    let cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, w, h);
+    let mut cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, w, h);
+    if p.get("perspective").and_then(Value::as_bool).unwrap_or(false) {
+        cam.fov = cadcraft_3d_render::PERSPECTIVE_FOV;
+        // ponytail: the fit is the parallel one; near corners grow in perspective, so leave room.
+        // An exact fit would project every point from the eye.
+        cam.scale *= 0.7;
+    }
     let f = cadcraft_3d_render::render_styled(&scene, &cam, w, h, bg, style);
     let mut png = Vec::new();
     cadcraft_render::raster::write_rgba_png(&mut png, f.width, f.height, &f.rgba).ok_or_else(|| EngineError::Other("PNG encoding failed".into()))?;
@@ -967,7 +973,7 @@ mod tests {
         let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
         let (lo, hi) = scene.bounds().unwrap();
         assert!(hi.z - lo.z >= 2400.0, "the wall stands up: {lo:?} {hi:?}");
-        let cam = cadcraft_3d_render::Camera { target: cadcraft_geom::Vec3::new(2000.0, 0.0, 1250.0), yaw: -90.0, pitch: 0.0, scale: 0.1 };
+        let cam = cadcraft_3d_render::Camera { target: cadcraft_geom::Vec3::new(2000.0, 0.0, 1250.0), yaw: -90.0, pitch: 0.0, scale: 0.1, fov: 0.0 };
         let f = cadcraft_3d_render::render(&scene, &cam, 500, 300, cadcraft_color::Rgb(0, 0, 0));
         // 0.1 px/mm: the door's middle (1 m up) and the wall beside it (1.5 m to the left).
         let (cx, cy) = (250, 150 + 25);
@@ -989,7 +995,7 @@ mod tests {
         assert!(hi.z > 3500.0, "the ridge stands above the walls: {hi:?}");
         // Looking along the ridge, 400 mm above the eaves: the gable is there, not the sky.
         for yaw in [0.0, 180.0] {
-            let cam = cadcraft_3d_render::Camera { target: cadcraft_geom::Vec3::new(3000.0, 2000.0, 3400.0), yaw, pitch: 0.0, scale: 0.1 };
+            let cam = cadcraft_3d_render::Camera { target: cadcraft_geom::Vec3::new(3000.0, 2000.0, 3400.0), yaw, pitch: 0.0, scale: 0.1, fov: 0.0 };
             let f = cadcraft_3d_render::render(&scene, &cam, 200, 200, cadcraft_color::Rgb(0, 0, 0));
             assert_eq!(f.picked(100, 100).map(|h| h.hex()).as_deref(), r["handle"].as_str(), "gable seen at yaw {yaw}");
         }

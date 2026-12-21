@@ -17,19 +17,25 @@ pub const MAX_SIDE: u32 = 8192;
 const MAX_PITCH: f64 = 89.9;
 
 /// Looks at `target` from the direction `yaw` (degrees from +X, counter-clockwise seen from
-/// above) and `pitch` (degrees above the XY plane), `scale` pixels per drawing unit.
+/// above) and `pitch` (degrees above the XY plane), `scale` pixels per drawing unit at the
+/// target. `fov`: 0 for a parallel view, else the angle the image's height spans (degrees), the
+/// eye as far from the target as that scale needs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub target: Vec3,
     pub yaw: f64,
     pub pitch: f64,
     pub scale: f64,
+    pub fov: f64,
 }
+
+/// The angle a perspective view spans, degrees: about a 35 mm lens's.
+pub const PERSPECTIVE_FOV: f64 = 50.0;
 
 impl Default for Camera {
     /// The south-east isometric view: from +X, −Y, +Z.
     fn default() -> Self {
-        Camera { target: Vec3::new(0.0, 0.0, 0.0), yaw: -45.0, pitch: 35.264, scale: 1.0 }
+        Camera { target: Vec3::new(0.0, 0.0, 0.0), yaw: -45.0, pitch: 35.264, scale: 1.0, fov: 0.0 }
     }
 }
 
@@ -147,9 +153,41 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
     let (back, right, up) = cam.axes();
     let lamp = (back + up * 0.8 - right * 0.5).normalized();
     let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-    let project = |p: Vec3| {
-        let v = p - cam.target;
-        (cx + v.dot(right) * cam.scale, cy - v.dot(up) * cam.scale, v.dot(back))
+    // Perspective: `focal` pixels from the eye to the image, the eye `focal / scale` from the
+    // target; depth is 1/distance, which is linear on screen. Parallel: depth along `back`.
+    let persp = cam.fov > 0.0 && cam.fov < 170.0;
+    let focal = f64::from(h) / 2.0 / (cam.fov.to_radians() / 2.0).tan();
+    let eye = cam.target + back * (focal / cam.scale);
+    let near = focal / cam.scale * 1e-3;
+    // A point in the camera's frame: across, up, and how far in front of the eye (perspective).
+    let frame = |p: Vec3| {
+        if persp {
+            let v = p - eye;
+            Vec3::new(v.dot(right), v.dot(up), -v.dot(back))
+        } else {
+            let v = p - cam.target;
+            Vec3::new(v.dot(right), v.dot(up), v.dot(back))
+        }
+    };
+    let screen = |q: Vec3| {
+        if persp { (cx + q.x * focal / q.z, cy - q.y * focal / q.z, 1.0 / q.z) } else { (cx + q.x * cam.scale, cy - q.y * cam.scale, q.z) }
+    };
+    // What of a polygon (camera frame) lies in front of the near plane.
+    let in_front = |poly: &[Vec3]| -> Vec<Vec3> {
+        if !persp {
+            return poly.to_vec();
+        }
+        let mut out = Vec::with_capacity(poly.len() + 1);
+        for (k, &a) in poly.iter().enumerate() {
+            let b = poly[(k + 1) % poly.len()];
+            if a.z >= near {
+                out.push(a);
+            }
+            if (a.z < near) != (b.z < near) {
+                out.push(a + (b - a) * ((near - a.z) / (b.z - a.z)));
+            }
+        }
+        out
     };
     let edged: std::collections::HashSet<Handle> =
         if matches!(style, Style::Shaded | Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { Default::default() };
@@ -171,54 +209,59 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         let light = 0.3 + 0.7 * n.dot(lamp).max(0.0);
         let shade = |c: u8| (f64::from(c) * light).round().clamp(0.0, 255.0) as u8;
         let px = if style == Style::Hidden { [background.0, background.1, background.2] } else { [shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2)] };
-        let [a, b, c] = t.p.map(project);
-        let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-        if area.abs() < 1e-12 {
-            continue;
-        }
-        let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
-        let x1 = a.0.max(b.0).max(c.0).ceil().min(f64::from(w) - 1.0) as i64;
-        let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
-        let y1 = a.1.max(b.1).max(c.1).ceil().min(f64::from(h) - 1.0) as i64;
-        // Each barycentric weight is linear along a row (k + m·px): the row's span is where all
-        // three are ≥ 0, and the depth is linear along it, so a pixel costs one add and a test.
-        let (m0, m1) = ((b.1 - c.1) / area, (c.1 - a.1) / area);
-        let m2 = -(m0 + m1);
-        let dz = m0 * a.2 + m1 * b.2 + m2 * c.2;
-        for y in y0..=y1 {
-            let py = y as f64 + 0.5;
-            let k0 = (b.0 * (c.1 - py) - (b.1 - py) * c.0) / area;
-            let k1 = (c.0 * (a.1 - py) - (c.1 - py) * a.0) / area;
-            let k2 = 1.0 - k0 - k1;
-            let (mut lo, mut hi) = (x0 as f64 + 0.5, x1 as f64 + 0.5);
-            for (k, m) in [(k0, m0), (k1, m1), (k2, m2)] {
-                if m > 0.0 {
-                    lo = lo.max(-k / m);
-                } else if m < 0.0 {
-                    hi = hi.min(-k / m);
-                } else if k < 0.0 {
-                    hi = f64::NEG_INFINITY;
-                }
-            }
-            if lo > hi {
+        let poly: Vec<(f64, f64, f64)> = in_front(&t.p.map(frame)).into_iter().map(screen).collect();
+        for k in 1..poly.len().saturating_sub(1) {
+            let (a, b, c) = (poly[0], poly[k], poly[k + 1]);
+            let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+            if area.abs() < 1e-12 {
                 continue;
             }
-            let xa = ((lo - 0.5).ceil() as i64).max(0);
-            let xb = ((hi - 0.5).floor() as i64).min(i64::from(w) - 1);
-            if xa > xb || y < 0 || y >= i64::from(h) {
-                continue;
-            }
-            let row = y as usize * w as usize;
-            let mut z = k0 * a.2 + k1 * b.2 + k2 * c.2 + dz * (xa as f64 + 0.5);
-            let (i0, i1) = (row + xa as usize, row + xb as usize + 1);
-            let (Some(ds), Some(cs), Some(ps)) = (depth.get_mut(i0..i1), f.rgba.get_mut(i0 * 4..i1 * 4), f.pick.get_mut(i0..i1)) else { continue };
-            for ((d, c), p) in ds.iter_mut().zip(cs.as_chunks_mut::<4>().0).zip(ps) {
-                if z >= *d {
-                    *d = z;
-                    c[..3].copy_from_slice(&px);
-                    *p = Some(t.handle);
+            let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
+            let x1 = a.0.max(b.0).max(c.0).ceil().min(f64::from(w) - 1.0) as i64;
+            let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
+            let y1 = a.1.max(b.1).max(c.1).ceil().min(f64::from(h) - 1.0) as i64;
+            // Each barycentric weight is linear along a row (k + m·px): the row's span is where all
+            // three are ≥ 0, and the depth is linear along it, so a pixel costs one add and a test.
+            let (m0, m1) = ((b.1 - c.1) / area, (c.1 - a.1) / area);
+            let m2 = -(m0 + m1);
+            let dz = m0 * a.2 + m1 * b.2 + m2 * c.2;
+            for y in y0..=y1 {
+                let py = y as f64 + 0.5;
+                let k0 = (b.0 * (c.1 - py) - (b.1 - py) * c.0) / area;
+                let k1 = (c.0 * (a.1 - py) - (c.1 - py) * a.0) / area;
+                let k2 = 1.0 - k0 - k1;
+                let (mut lo, mut hi) = (x0 as f64 + 0.5, x1 as f64 + 0.5);
+                for (k, m) in [(k0, m0), (k1, m1), (k2, m2)] {
+                    if m > 0.0 {
+                        lo = lo.max(-k / m);
+                    } else if m < 0.0 {
+                        hi = hi.min(-k / m);
+                    } else if k < 0.0 {
+                        hi = f64::NEG_INFINITY;
+                    }
                 }
-                z += dz;
+                if lo > hi {
+                    continue;
+                }
+                let xa = ((lo - 0.5).ceil() as i64).max(0);
+                let xb = ((hi - 0.5).floor() as i64).min(i64::from(w) - 1);
+                if xa > xb || y < 0 || y >= i64::from(h) {
+                    continue;
+                }
+                let row = y as usize * w as usize;
+                let mut z = k0 * a.2 + k1 * b.2 + k2 * c.2 + dz * (xa as f64 + 0.5);
+                let (i0, i1) = (row + xa as usize, row + xb as usize + 1);
+                let (Some(ds), Some(cs), Some(ps)) = (depth.get_mut(i0..i1), f.rgba.get_mut(i0 * 4..i1 * 4), f.pick.get_mut(i0..i1)) else {
+                    continue;
+                };
+                for ((d, c), p) in ds.iter_mut().zip(cs.as_chunks_mut::<4>().0).zip(ps) {
+                    if z >= *d {
+                        *d = z;
+                        c[..3].copy_from_slice(&px);
+                        *p = Some(t.handle);
+                    }
+                    z += dz;
+                }
             }
         }
     }
@@ -234,14 +277,16 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         }
     };
     // Segments win against the faces they lie on: drawn a little nearer than they are.
-    let bias = 2.0 / cam.scale;
+    let bias = if persp { 4.0 / focal } else { 2.0 / cam.scale };
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
     for s in scene.segs.iter().chain(&wires) {
         if style == Style::Shaded && faced.contains(&s.handle) {
             continue;
         }
         let rgb = if s.aci7 { if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) } } else { s.rgb };
-        let (a, b) = (project(s.a), project(s.b));
+        let ends = in_front(&[frame(s.a), frame(s.b)]);
+        let (Some(&qa), Some(&qb)) = (ends.first(), ends.get(1)) else { continue };
+        let (a, b) = (screen(qa), screen(qb));
         let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
         if !steps.is_finite() {
             continue;
@@ -250,7 +295,8 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         for k in 0..=steps {
             let t = k as f64 / steps as f64;
             let (x, y, z) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t);
-            put(&mut f, x.floor() as i64, y.floor() as i64, z + bias, rgb, s.handle);
+            let z = if persp { z * (1.0 + bias) } else { z + bias };
+            put(&mut f, x.floor() as i64, y.floor() as i64, z, rgb, s.handle);
         }
     }
     f
