@@ -299,8 +299,12 @@ pub struct ConvertDlgState {
     wall_styles: BTreeMap<String, String>,
     /// The type of each layer of the walls of a thickness (mm, as text), chosen from the individual layers: the wall is made of them.
     wall_layer_types: BTreeMap<String, Vec<String>>,
-    /// Walls drawn side by side are kept apart, not added up into one wall.
-    wall_no_stack: bool,
+    /// Every wall drawn side by side is added up into one wall (else only the pieces said to go together are).
+    wall_stack: bool,
+    /// The thicknesses (mm, as text) the user says go together: each list is one wall made of those pieces.
+    wall_combos: Vec<Vec<String>>,
+    /// The thicknesses ticked in the table, to be added up.
+    wall_pick: BTreeSet<String>,
     /// Thickness (mm, as typed) of a wall made from a line with no face across from it; empty or 0: such lines are left.
     wall_single: String,
     /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
@@ -394,7 +398,7 @@ impl ConvertDlgState {
             .map(|b| (b.name.clone(), json!(if self.ticked_blocks.contains(&b.name) { block_kind(&b.name).unwrap_or("none") } else { "none" })))
             .collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": !self.wall_no_stack, "wallSingle": self.single_mm() }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm() }))
     }
 
     fn single_mm(&self) -> f64 {
@@ -632,8 +636,8 @@ pub fn refresh(app: &mut CadApp) {
     } else {
         let styles = app.convert_dlg.as_ref().map(|s| json!(s.wall_styles)).unwrap_or_default();
         let single = app.convert_dlg.as_ref().map_or(0.0, ConvertDlgState::single_mm);
-        let (types, stack) = app.convert_dlg.as_ref().map(|s| (json!(s.wall_layer_types), !s.wall_no_stack)).unwrap_or_default();
-        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles, "single": single, "layerTypes": types, "stack": stack })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
+        let (types, stack, combine) = app.convert_dlg.as_ref().map(|s| (json!(s.wall_layer_types), s.wall_stack, json!(s.wall_combos))).unwrap_or_default();
+        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles, "single": single, "layerTypes": types, "stack": stack, "combine": combine })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
     };
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.has_walls, st.wall_groups) = (has_walls, groups);
@@ -1564,22 +1568,28 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         edited = true;
                     }
                 });
-                let mut stack = !st.wall_no_stack;
-                if ui.checkbox(&mut stack, crate::tl!("Add up the layers drawn side by side into one wall")).changed() {
-                    st.wall_no_stack = !stack;
+                if ui.checkbox(&mut st.wall_stack, crate::tl!("Add up all the pieces drawn side by side automatically")).changed() {
                     edited = true;
                 }
             }
             if !st.wall_groups.is_empty() {
                 ui.label(RichText::new(crate::tl!("Wall pieces found, by thickness")).strong());
-                egui::Grid::new("convert_wall_groups").striped(true).num_columns(5).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-                    for h in ["Thickness (mm)", "Pieces", "Length (m)", "Wall style", ""] {
-                        ui.strong(crate::i18n::t(h));
+                egui::Grid::new("convert_wall_groups").striped(true).num_columns(6).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                    for h in ["", "Thickness (mm)", "Pieces", "Length (m)", "Wall style", ""] {
+                        ui.strong(if h.is_empty() { "" } else { crate::i18n::t(h) });
                     }
                     ui.end_row();
                     for g in st.wall_groups.clone() {
                         let key = format!("{:.0}", g["thickness"].as_f64().unwrap_or(0.0));
                         let sizes: Vec<f64> = g["layers"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+                        let mut picked = st.wall_pick.contains(&key);
+                        if ui.checkbox(&mut picked, "").on_hover_text(crate::i18n::t("Tick the pieces that go together, then Add up")).changed() {
+                            if picked {
+                                st.wall_pick.insert(key.clone());
+                            } else {
+                                st.wall_pick.remove(&key);
+                            }
+                        }
                         if sizes.len() > 1 {
                             ui.label(format!("{key} = {}", sizes.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join(" + ")));
                         } else {
@@ -1604,6 +1614,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         ui.end_row();
                         // The layers found in the wall, each of a type chosen from the individual layers.
                         if sizes.len() > 1 {
+                            ui.label("");
                             ui.label(RichText::new(crate::tl!("Layers of the wall")).weak());
                             ui.label("");
                             ui.label("");
@@ -1630,6 +1641,28 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                             ui.label("");
                             ui.end_row();
                         }
+                    }
+                });
+                // The pieces ticked go together: one wall made of them.
+                ui.horizontal_wrapped(|ui| {
+                    let add = ui.add_enabled(st.wall_pick.len() > 1, egui::Button::new(crate::tl!("Add up the ticked pieces"))).on_hover_text(crate::i18n::t(
+                        "The ticked pieces that touch side by side become one wall, whose thickness is their sum",
+                    ));
+                    if add.clicked() {
+                        let pick: Vec<String> = std::mem::take(&mut st.wall_pick).into_iter().collect();
+                        st.wall_combos.retain(|c| !c.iter().any(|k| pick.contains(k)));
+                        st.wall_combos.push(pick);
+                        edited = true;
+                    }
+                    let mut undo = None;
+                    for (i, c) in st.wall_combos.iter().enumerate() {
+                        if ui.small_button(format!("{} \u{2715}", c.join(" + "))).on_hover_text(crate::i18n::t("Separate these pieces again")).clicked() {
+                            undo = Some(i);
+                        }
+                    }
+                    if let Some(i) = undo {
+                        st.wall_combos.remove(i);
+                        edited = true;
                     }
                 });
             }

@@ -220,27 +220,32 @@ fn converted_walls_take_their_layer_colour_whatever_the_current_colour() {
 }
 
 #[test]
-fn the_layers_of_a_thick_wall_drawn_side_by_side_are_added_up_into_one_wall_made_of_them() {
+fn pieces_the_user_says_go_together_are_added_up_into_one_wall_made_of_their_layers() {
     let mut s = Session::new();
     *s.doc_mut().unwrap() = Drawing::new_metric();
     // 340 mm: a render coat of 20, a brick of 200 and a lining of 120, a line at each face of each.
     for y in [0.0, 20.0, 220.0, 340.0] {
         on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [5000, y]] }));
     }
-    let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "stack": false })).unwrap();
-    assert!(r["groups"].as_array().unwrap().len() > 1, "kept apart: {r}");
+    // As found, the pieces are listed apart; the user says which go together, or all of them are added up.
     let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"] })).unwrap();
+    let thick: Vec<f64> = r["groups"].as_array().unwrap().iter().map(|g| g["thickness"].as_f64().unwrap()).collect();
+    assert_eq!(thick, [120.0, 220.0], "{r}");
+    let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "combine": [["120", "220"]] })).unwrap();
     let groups = r["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 1, "{r}");
     assert_eq!(groups[0]["thickness"], json!(340.0), "{r}");
     let layers: Vec<f64> = groups[0]["layers"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
     assert_eq!(layers.len(), 3, "{r}");
     assert!((layers.iter().sum::<f64>() - 340.0).abs() < 1.0, "{layers:?}");
+    let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "combine": [["60", "70"]] })).unwrap();
+    assert_eq!(r["groups"].as_array().unwrap().len(), 2, "other thicknesses are not added up: {r}");
+    assert_eq!(s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "stack": true })).unwrap()["groups"].as_array().unwrap().len(), 1);
     // Each layer given its type: the wall is made of them.
     let made = s
         .execute(
             "wallconvert",
-            &json!({ "layers": ["A-MURS"], "apply": true, "layerTypes": { "340": ["Exterior render", "Clay brick", "Glass wool"] } }),
+            &json!({ "layers": ["A-MURS"], "apply": true, "combine": [["120", "220"]], "layerTypes": { "340": ["Exterior render", "Clay brick", "Glass wool"] } }),
         )
         .unwrap();
     let style = made["groups"][0]["style"].as_str().unwrap();

@@ -6,10 +6,10 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## Conversion : couches additionnées, couches individuelles, recherche dans les listes
 
-- **Murs épais dessinés en couches** (par exemple 20 enduit + 200 brique + 120 laine) : les morceaux qui se touchent côte à côte sont **additionnés en un seul mur** de 340 mm (case « Additionner les couches dessinées côte à côte en un seul mur », cochée par défaut). Le tableau affiche « 340 = 20 + 200 + 120 ». Un trait d'enduit sans ligne propre (écart de 30 mm au plus) compte aussi.
+- **Murs épais dessinés en couches** (par exemple 20 enduit + 200 brique + 120 laine) : le tableau garde **les mêmes lignes qu'avant** (chaque épaisseur trouvée). On coche les lignes qui vont ensemble puis « Additionner les morceaux cochés » : elles deviennent un seul mur (« 340 = 20 + 200 + 120 »), défaisable. Une case additionne tout automatiquement (décochée par défaut). Un trait sans ligne propre (écart de 30 mm au plus) compte aussi.
 - **Couches individuelles** : une liste de 15 couches (enduit extérieur, brique, parpaing, béton, pierre, terre crue, laine de verre, laine minérale, fibre de bois, polystyrène, BA13, BA18, enduit intérieur, bardage bois, lame d'air). Sous chaque mur à plusieurs couches, une liste par couche ; le mur est alors fait de ces couches, avec leurs épaisseurs mesurées, dans un style créé à la conversion.
 - **Recherche** : les listes de styles de mur et de couches ont un champ en haut : on tape, la liste se réduit.
-- Commande `wallconvert` : `stack`, `layerTypes` ; `planconvert` : `wallStack`, `wallLayerTypes`.
+- Commande `wallconvert` : `stack`, `combine`, `layerTypes` ; `planconvert` : `wallStack`, `wallCombine`, `wallLayerTypes`.
 - L'ordre des couches est celui du dessin (sens du mur) : si l'extérieur est du mauvais côté, la commande « Inverser » du mur le remet.
 
 ## Modules hydrauliques de PAC, et TAB pour le tableau électrique

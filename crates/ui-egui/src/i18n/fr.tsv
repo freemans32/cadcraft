@@ -4953,7 +4953,6 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Hydraulic module (floor, with tank)	Module hydraulique (au sol, avec ballon)
 	Unknown material	Matériau inconnu
 	Type to search	Tapez pour chercher
-	Add up the layers drawn side by side into one wall	Additionner les couches dessinées côte à côte en un seul mur
 	Layer {n} of the {t} mm walls	Couche {n} des murs de {t} mm
 	Exterior render	Enduit extérieur
 	Clay brick	Brique
@@ -4969,3 +4968,8 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Interior plaster	Enduit intérieur
 	Timber cladding	Bardage bois
 	Layers of the wall	Couches du mur
+	Add up all the pieces drawn side by side automatically	Additionner automatiquement tous les morceaux dessinés côte à côte
+	Tick the pieces that go together, then Add up	Cochez les morceaux qui vont ensemble, puis Additionner
+	Add up the ticked pieces	Additionner les morceaux cochés
+	The ticked pieces that touch side by side become one wall, whose thickness is their sum	Les morceaux cochés qui se touchent côte à côte deviennent un seul mur, dont l'épaisseur est leur somme
+	Separate these pieces again	Séparer de nouveau ces morceaux
