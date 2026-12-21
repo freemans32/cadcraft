@@ -15,7 +15,8 @@
 | `crates/engine/Cargo.toml` | dépendance optionnelle `cadcraft-3d-kernel`, section `[features]` avec `3d` | Idem |
 | `apps/cadcraft/Cargo.toml`, `apps/cadcraft-cli/Cargo.toml`, `apps/cadcraft-web/Cargo.toml` | `[features] 3d = ["cadcraft-engine/3d"]` en fin de fichier | Idem (si l'upstream crée un jour sa propre section `[features]`, y ajouter la ligne `3d`) |
 | `xtask/src/layers.rs` | `("3d-kernel", Class::Layer(0))` dans `TABLE` | Idem |
-| `crates/engine/src/file_access/commands.rs` | `box`, `view3d` en fin de `NO_FILES`, sous `#[cfg(feature = "3d")]` (commandes autorisées aux agents) | Idem |
+| `crates/engine/src/file_access/commands.rs` | `box`, `view3d`, `cylinder`, `cone`, `sphere`, `extrude` en fin de `NO_FILES`, sous `#[cfg(feature = "3d")]` (commandes autorisées aux agents) | Idem |
+| `crates/engine/src/cmd/inquiry/regions.rs` | au début de `fold` et de `subtract` : 4 lignes sous `#[cfg(feature = "3d")]` qui passent la main à `solid3d` quand la sélection contient des solides (UNION, SUBTRACT, INTERSECT comme dans AutoCAD) | Reprendre la version de `perso`, remettre les deux blocs |
 | `crates/ui-egui/src/lib.rs`, `menus.rs`, `dialogs.rs` | `mod view3d;`, l'entrée `ui.view3d` (Vue › Vue 3D) dans `UI_COMMANDS`, son aiguillage dans `route_ui_subsystems`, le dialogue `"view3d"` : chacun sous `#[cfg(feature = "3d")]`, à côté de `spacemouse` | Idem |
 | `crates/ui-egui/Cargo.toml` | dépendance optionnelle `cadcraft-3d-render`, `[features] 3d` | Idem |
 | `crates/mcp/src/tools.rs` | l'outil `execute` rend une image quand la commande répond `pngBase64` (VIEW3D) | Idem |
@@ -25,12 +26,20 @@
 
 ## Fichiers propres à la 3D (nouveaux, sans conflit possible)
 
-- `crates/3d-kernel/` : l'enveloppe du noyau (`Solid` : boîte, booléens, volume, maillage). Couche L0, sans egui ni wgpu.
+- `crates/3d-kernel/` : l'enveloppe du noyau (`Solid` : boîte, cylindre, cône, sphère, extrusion d'un contour, booléens, volume, maillage). Couche L0, sans egui ni wgpu. Dépend de `solidcore-ops`, `solidcore-tess` et `solidcore-record` (même dépôt, même révision ; `solidcore-record` était déjà compilé par `solidcore-ops`, il fournit les types de profil de l'extrusion).
 - `crates/3d-render/` (couche L3, sans egui ni wgpu) : la scène 3D du dessin et son rendu logiciel (tampon de profondeur, image de sélection). Objets 3D tels quels ; objets 2D à leur élévation, leur épaisseur extrudée ; objets métier en volumes, aux dimensions de l'export IFC (murs percés de leurs ouvertures, dalles, poteaux, poutres, gaines, tuyaux, équipements, CTA, bouches, mobilier, sanitaires), en lisant seulement les accesseurs publics de `doc`.
 - `crates/ui-egui/src/view3d.rs` : la fenêtre Vue › Vue 3D.
 - `crates/engine/src/cmd/solid3d.rs` : les commandes 3D. Elles sont dans `engine` (fichier nouveau) plutôt que dans une crate `3d-engine` : une crate au-dessus d'`engine` demanderait un mécanisme d'enregistrement dans le cœur, donc plus de points d'accroche. Toute commande est disponible en ligne de commande, en script et par MCP (`execute`, `list_commands`).
 - `licenses/solidcore/NOTICE` : la mention de solidcore et de NVIDIA (USD BRep / SMLib), obligatoire avec les binaires.
 - `scripts/maj-3d.sh`, `FORK-3D.md`, `ETUDE-3D.md`.
+
+## Comment un solide est enregistré
+
+Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, arêtes internes masquées) qui porte dans ses xdata (`CADCRAFT_SOLID`, format `recipe1`) la **recette** qui le fait : primitives, extrusions et booléens, en JSON. Le noyau reconstruit le solide exact chaque fois qu'une opération en a besoin.
+
+- **Écart avec l'étude (§4)** : elle prévoyait d'enregistrer le B-rep lui-même. Un B-rep dépasse vite les 12 Ko que les xdata d'un objet peuvent porter (16 Ko chez les autres logiciels), alors qu'une recette tient en quelques centaines d'octets et donne un historique. Si une recette dépasse quand même 12 Ko, le solide est enregistré comme simple maillage et la commande le dit (`editable: false` et un message).
+- Un polyface **déplacé** depuis (MOVE, dans CADCraft ou ailleurs) garde sa recette, déplacée avec lui. Un polyface **changé autrement** (tourné, mis à l'échelle, modifié dans un autre logiciel) reste un maillage : une opération dessus est refusée avec la raison.
+- Vérifié par le test `solids_come_back_from_dxf_and_dwg_and_combine` : un pavé et un cylindre déplacé, écrits en DXF puis en DWG, relus, puis soustraits : volume exact.
 
 ## Construire et installer
 
@@ -46,10 +55,15 @@
 | `view3d` | `yaw`, `pitch` (degrés), `width`, `height` (pixels), `background` : dark/white | Phase 2 : le modèle en 3D en PNG ; par MCP, `execute` le rend comme image. |
 | `box` (Dessin › Modélisation › Pavé, palette Modélisation) | `corner [x,y,z]`, `length`, `width`, `height` (mm, > 0) ; en ligne de commande : premier coin, autre coin, hauteur | Phase 1 : le solide est calculé par le noyau et posé comme **maillage polyface** (lu par DXF, DWG et les autres logiciels). Le B-rep lui-même sera enregistré en phase 3. |
 
+| `cylinder` (alias CYL), `cone`, `sphere` (Dessin › Modélisation) | `center [x,y,z]`, `radius`, `height` (cône : `top`, rayon du haut, défaut 0) ; en ligne de commande : centre, rayon (nombre ou point), hauteur | Phase 3 : solides du noyau, recette enregistrée. Hauteur négative : vers le bas. |
+| `extrude` (alias EXT, Dessin › Modélisation) | `handle`/`handles` (polylignes fermées à côtés droits, cercles), `height` (≠ 0) ; en ligne de commande : sélection, hauteur | Phase 3 : un solide par profil, depuis son élévation ; les profils sont effacés (comme DELOBJ par défaut). Les arcs dans les polylignes sont refusés pour l'instant, avec un message. |
+| `union`, `subtract`, `intersect` | ceux des régions (`handles` ; `from`, `remove`) | Phase 3 : sur des solides, booléen exact du noyau ; le résultat garde les propriétés du premier. Les régions sont traitées comme avant. Une intersection vide est refusée et laisse les solides. |
+
 ## Où nous en sommes
 
 - 21 déc. 2026 : étude validée (go), test du noyau réussi (bureau et wasm). Phase 1 : `3d-kernel`, option `3d`, commande `box`, script, ce fichier. Tests verts : noyau, `box`, traductions françaises ; clippy sans avertissement ; couches OK ; le web compile avec `--features 3d`. Rien n'est poussé.
 - 21 déc. 2026 : BOX corrigé (retour de Guillaume : erreur à la hauteur). Le deuxième coin est un coin de fenêtre, Ortho ne s'y applique plus (comme RECTANG), et un coin aligné avec le premier est refusé tout de suite.
 - 21 déc. 2026 (nuit) : phase 2, premier jet. Vue › Vue 3D (orbite au glisser, panoramique bouton droit ou milieu, molette, Dessus/Face/Droite/Isométrique SE, Zoom étendu, clic = sélection par la commande `select`), commande `view3d` (PNG, image MCP). Vérifié sur captures réelles de l'application et du serveur MCP sans fenêtre. Rendu sur le processeur : rapide jusqu'à quelques centaines de milliers de triangles ; le GPU viendra si besoin.
 - 21 déc. 2026 (nuit, suite) : toits en 3D (pans coupés là où ils se rencontrent, pignons fermés), escaliers (volée pleine), garde-corps (poteaux et main courante). Vue 3D 2,2× plus rapide, demi-résolution pendant le mouvement.
-- Suite : fin de phase 2 (ViewCube, styles filaire/ombré), puis phase 3 (solides enregistrés dans le DXF/DWG).
+- 21 déc. 2026 (nuit, suite) : phase 3, premier jet. CYLINDER, CONE, SPHERE, EXTRUDE ; UNION, SUBTRACT, INTERSECT sur les solides ; BOX enregistre aussi sa recette. Aller-retour DXF et DWG vérifié par un test. Coutures des surfaces rondes masquées. Vérifié visuellement (rendu CLI et application, commandes tapées à la ligne de commande).
+- Suite : arcs dans EXTRUDE, ROTATE/MIRROR des solides (transformer la recette), REVOLVE ; fin de phase 2 (ViewCube, styles filaire/ombré).

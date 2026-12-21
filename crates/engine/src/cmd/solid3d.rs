@@ -1,18 +1,172 @@
-//! perso-3d (FORK-3D.md): solids made by the kernel seam (`cadcraft-3d-kernel`). Until solids
-//! are stored as such (phase 3), a solid is drawn as its polyface mesh, which DXF, DWG and
-//! every other CAD program read. BOX: a box from a corner, its length (X), width (Y), height (Z).
-//! VIEW3D: the model seen in 3D (`cadcraft-3d-render`) as a PNG, for scripts and agents.
+//! perso-3d (FORK-3D.md): solids made by the kernel seam (`cadcraft-3d-kernel`).
+//!
+//! A solid is a polyface mesh, which DXF, DWG and every other CAD program read, carrying in its
+//! extended data (`CADCRAFT_SOLID`) the recipe that makes it: primitives, extrusions and the
+//! booleans between them. The kernel rebuilds the solid from it whenever an operation needs it,
+//! so a solid stays exact and editable across saves; a polyface moved since keeps its recipe
+//! (moved with it), and one changed some other way (rotated, edited in another program) is
+//! kept as a mesh and said so.
+//!
+//! BOX, CYLINDER, CONE, SPHERE, EXTRUDE make solids; UNION, SUBTRACT and INTERSECT combine them
+//! (regions keep their 2D commands). VIEW3D: the model seen in 3D as a PNG, for scripts and agents.
 
 use std::collections::HashMap;
 
 use cadcraft_3d_kernel::{Mesh, Solid};
-use cadcraft_doc::{EntityKind, PolyfaceMesh};
-use cadcraft_geom::Vec3;
+use cadcraft_doc::{Drawing, EntityKind, Handle, PolyfaceMesh, RawTag};
+use cadcraft_geom::{Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::machines::number;
+use super::machines::{SelOutcome, SelectPhase, number};
 use super::{CommandSpec, bad, f64_req, reject_unknown_params};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
+
+/// The extended data of a solid: application name, then the format of what follows.
+const SOLID_APP: &str = "CADCRAFT_SOLID";
+const SOLID_FORMAT: &str = "recipe1";
+/// Characters per xdata string (all ASCII: under the 255-byte limit of every file version),
+/// and most bytes of a recipe: within the 16 KB other programs allow per object.
+const CHUNK: usize = 240;
+const MAX_RECIPE_BYTES: usize = 12_000;
+/// Deepest nesting and most steps of a recipe read from a file.
+const MAX_DEPTH: usize = 64;
+const MAX_STEPS: usize = 2_000;
+/// How far a polyface may be from where its recipe puts it and still be the same solid (drawing units).
+const SAME: f64 = 1e-6;
+
+/// How a solid is made. Cylinders are cones whose top radius is the base radius.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+enum Recipe {
+    Box { corner: [f64; 3], size: [f64; 3] },
+    Cone { base: [f64; 3], radius: f64, top: f64, height: f64 },
+    Sphere { center: [f64; 3], radius: f64 },
+    Extrude { outline: Vec<[f64; 2]>, z0: f64, z1: f64 },
+    Union { of: Vec<Recipe> },
+    Subtract { from: Box<Recipe>, tools: Vec<Recipe> },
+    Intersect { of: Vec<Recipe> },
+}
+
+impl Recipe {
+    fn build(&self) -> Result<Solid> {
+        self.check(0, &mut 0)?;
+        self.make()
+    }
+
+    /// Bounded before the kernel sees it: a recipe comes from a file.
+    fn check(&self, depth: usize, steps: &mut usize) -> Result<()> {
+        *steps += 1;
+        if depth > MAX_DEPTH || *steps > MAX_STEPS {
+            return Err(EngineError::Other("This solid's recipe is too deep or too long.".into()));
+        }
+        match self {
+            Recipe::Union { of } | Recipe::Intersect { of } => of.iter().try_for_each(|r| r.check(depth + 1, steps)),
+            Recipe::Subtract { from, tools } => std::iter::once(&**from).chain(tools).try_for_each(|r| r.check(depth + 1, steps)),
+            _ => Ok(()),
+        }
+    }
+
+    fn make(&self) -> Result<Solid> {
+        let k = |r: cadcraft_3d_kernel::Result<Solid>| r.map_err(kernel);
+        let fold = |of: &[Recipe], f: fn(Solid, Solid) -> cadcraft_3d_kernel::Result<Solid>| -> Result<Solid> {
+            let (first, rest) = of.split_first().ok_or_else(|| EngineError::Other("A boolean needs a solid.".into()))?;
+            rest.iter().try_fold(first.make()?, |acc, r| k(f(acc, r.make()?)))
+        };
+        match self {
+            Recipe::Box { corner, size } => k(Solid::cuboid(*corner, *size)),
+            Recipe::Cone { base, radius, top, height } => k(Solid::cone(*base, *radius, *top, *height)),
+            Recipe::Sphere { center, radius } => k(Solid::sphere(*center, *radius)),
+            Recipe::Extrude { outline, z0, z1 } => k(Solid::extrude(outline, *z0, *z1)),
+            Recipe::Union { of } => fold(of, Solid::union),
+            Recipe::Intersect { of } => fold(of, Solid::intersect),
+            Recipe::Subtract { from, tools } => tools.iter().try_fold(from.make()?, |acc, r| k(acc.subtract(r.make()?))),
+        }
+    }
+
+    fn moved(&mut self, by: [f64; 3]) {
+        let add = |p: &mut [f64; 3]| (0..3).for_each(|i| p[i] += by[i]);
+        match self {
+            Recipe::Box { corner: p, .. } | Recipe::Cone { base: p, .. } | Recipe::Sphere { center: p, .. } => add(p),
+            Recipe::Extrude { outline, z0, z1 } => {
+                outline.iter_mut().for_each(|q| (q[0], q[1]) = (q[0] + by[0], q[1] + by[1]));
+                (*z0, *z1) = (*z0 + by[2], *z1 + by[2]);
+            }
+            Recipe::Union { of } | Recipe::Intersect { of } => of.iter_mut().for_each(|r| r.moved(by)),
+            Recipe::Subtract { from, tools } => {
+                from.moved(by);
+                tools.iter_mut().for_each(|r| r.moved(by));
+            }
+        }
+    }
+}
+
+/// What a solid's extended data holds: its recipe, and where its polyface was when it was made
+/// (vertex count, first vertex, extents), to tell a moved solid from a changed one.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stored {
+    recipe: Recipe,
+    n: usize,
+    v0: [f64; 3],
+    lo: [f64; 3],
+    hi: [f64; 3],
+}
+
+fn extents(m: &PolyfaceMesh) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
+    let first = m.vertices.first()?;
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for v in &m.vertices {
+        for (i, c) in [v.x, v.y, v.z].into_iter().enumerate() {
+            (lo[i], hi[i]) = (lo[i].min(c), hi[i].max(c));
+        }
+    }
+    Some(([first.x, first.y, first.z], lo, hi))
+}
+
+/// The solid's extended data, or why it can't be kept: a recipe past the size other programs read.
+fn xdata_of(recipe: &Recipe, m: &PolyfaceMesh) -> Option<Vec<RawTag>> {
+    let (v0, lo, hi) = extents(m)?;
+    let json = serde_json::to_string(&Stored { recipe: recipe.clone(), n: m.vertices.len(), v0, lo, hi }).ok()?;
+    if json.len() > MAX_RECIPE_BYTES || !json.is_ascii() {
+        return None;
+    }
+    let mut tags = vec![RawTag { code: 1001, value: SOLID_APP.into() }, RawTag { code: 1000, value: SOLID_FORMAT.into() }];
+    // ASCII: any byte boundary is a character boundary.
+    tags.extend(json.as_bytes().chunks(CHUNK).map(|c| RawTag { code: 1000, value: String::from_utf8_lossy(c).into_owned() }));
+    Some(tags)
+}
+
+/// The recipe of the solid `h`, where its polyface is now: `None` for any other object, an
+/// error for a solid changed since it was made other than by moving it.
+fn recipe_of(d: &Drawing, h: Handle) -> Option<Result<Recipe>> {
+    let e = d.entity(h)?;
+    let EntityKind::PolyfaceMesh(m) = &e.kind else { return None };
+    let x = &e.common.xdata;
+    let at = x.iter().position(|t| t.code == 1001 && t.value == SOLID_APP)?;
+    let ours: Vec<&RawTag> = x[at + 1..].iter().take_while(|t| t.code != 1001).collect();
+    let changed = || Some(Err(EngineError::Other(format!("Solid {} was changed since it was made: it is kept as a mesh.", h.hex()))));
+    if ours.first().map(|t| t.value.as_str()) != Some(SOLID_FORMAT) {
+        return changed();
+    }
+    let json: String = ours[1..].iter().filter(|t| t.code == 1000).map(|t| t.value.as_str()).collect();
+    if json.len() > MAX_RECIPE_BYTES {
+        return changed();
+    }
+    let Ok(st) = serde_json::from_str::<Stored>(&json) else { return changed() };
+    let Some((v0, lo, hi)) = extents(m) else { return changed() };
+    let by = [lo[0] - st.lo[0], lo[1] - st.lo[1], lo[2] - st.lo[2]];
+    let same = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() <= SAME * (1.0 + b[i].abs()));
+    let shifted = |p: [f64; 3]| [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
+    if m.vertices.len() != st.n || !same(hi, shifted(st.hi)) || !same(v0, shifted(st.v0)) {
+        return changed();
+    }
+    let mut r = st.recipe;
+    if by.iter().any(|c| c.abs() > SAME) {
+        r.moved(by);
+    }
+    Some(Ok(r))
+}
 
 /// Chord of the display mesh, mm: flat solids are exact whatever it is.
 const CHORD: f64 = 0.5;
@@ -23,6 +177,27 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Modeling", "Box"])
             .params("{corner: [x,y,z] (lowest corner, z optional: 0), length (X, mm, > 0), width (Y), height (Z)}")
             .interactive(|_| Ok(Box::new(BoxM::default()))),
+        CommandSpec::new("cylinder", "Cylinder", run_cylinder)
+            .menu(&["Draw", "Modeling", "Cylinder"])
+            .alias(&["cyl"])
+            .params("{center: [x,y,z] (centre of the base, z optional: 0), radius (> 0), height (not 0: negative goes down)} → {handle, volume, editable, message}")
+            .interactive(|_| Ok(Box::new(RoundM::new(Shape::Cylinder)))),
+        CommandSpec::new("cone", "Cone", run_cone)
+            .menu(&["Draw", "Modeling", "Cone"])
+            .params("{center: [x,y,z] (centre of the base), radius (> 0), top? (top radius, default 0: a point), height (not 0)} → {handle, volume, editable, message}")
+            .interactive(|_| Ok(Box::new(RoundM::new(Shape::Cone)))),
+        CommandSpec::new("sphere", "Sphere", run_sphere)
+            .menu(&["Draw", "Modeling", "Sphere"])
+            .params("{center: [x,y,z], radius (> 0)} → {handle, volume, editable, message}")
+            .interactive(|_| Ok(Box::new(RoundM::new(Shape::Sphere)))),
+        CommandSpec::new("extrude", "Extrude", run_extrude)
+            .menu(&["Draw", "Modeling", "Extrude"])
+            .alias(&["ext"])
+            .params(
+                "{handle | handles (closed polylines with straight sides, circles), height (not 0: negative goes down from the elevation)} → {solids: [{handle, volume, editable, message}]} \
+                 (the profiles are erased, as AutoCAD's default)",
+            )
+            .interactive(|_| Ok(Box::new(ExtrudeM::default()))),
         CommandSpec::new("view3d", "3D View", run_view3d)
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
@@ -70,13 +245,154 @@ fn run_box(s: &mut Session, p: &Value) -> Result<Value> {
     add_box(s, corner, size)
 }
 
-/// Makes the box with the kernel (which checks the sizes) and adds its mesh to the drawing.
-fn add_box(s: &mut Session, corner: [f64; 3], size: [f64; 3]) -> Result<Value> {
-    let solid = Solid::cuboid(corner, size).map_err(|e| bad("box", e.to_string()))?;
+/// Makes the solid with the kernel (which checks the sizes) and adds it to the drawing, with
+/// the properties of `like` when given (a boolean's first solid), or the current ones.
+fn put(s: &mut Session, cmd: &str, recipe: Recipe, like: Option<Handle>) -> Result<Value> {
+    let solid = recipe.build().map_err(|e| bad(cmd, e.to_string()))?;
     let volume = solid.volume().map_err(kernel)?;
-    let mesh = solid.mesh(CHORD).map_err(kernel)?;
-    let h = s.add_entity(EntityKind::PolyfaceMesh(polyface(&mesh)?))?;
-    Ok(json!({ "handle": h.hex(), "volume": volume }))
+    let mesh = polyface(&solid.mesh(CHORD).map_err(kernel)?)?;
+    let xdata = xdata_of(&recipe, &mesh);
+    let kept = xdata.is_some();
+    let kind = EntityKind::PolyfaceMesh(mesh);
+    let h = match like.and_then(|h| Some((s.doc().ok()?.space_of(h)?, s.doc().ok()?.entity(h)?.common.clone()))) {
+        Some((space, common)) => s.doc_mut()?.add(&space, cadcraft_doc::Common { xdata: Vec::new(), ..common }, kind)?,
+        None => s.add_entity(kind)?,
+    };
+    if let Some(x) = xdata {
+        s.doc_mut()?.modify_entity(h, |e| e.common.xdata = x)?;
+    }
+    let message = if kept { "" } else { "This solid is too complex to keep its recipe: it is saved as a mesh." };
+    Ok(json!({ "handle": h.hex(), "volume": volume, "editable": kept, "message": message }))
+}
+
+fn add_box(s: &mut Session, corner: [f64; 3], size: [f64; 3]) -> Result<Value> {
+    put(s, "box", Recipe::Box { corner, size }, None)
+}
+
+/// UNION, SUBTRACT, INTERSECT on the solids among `from` (and `tools`, for SUBTRACT): `None`
+/// when there is none, so the region commands go on with the rest.
+pub(crate) fn combine(s: &mut Session, from: &[Handle], tools: &[Handle], op: Op) -> Result<Option<Value>> {
+    let d = s.doc()?;
+    let solids = |hs: &[Handle]| hs.iter().filter_map(|h| recipe_of(d, *h).map(|r| r.map(|r| (*h, r)))).collect::<Result<Vec<_>>>();
+    let (a, b) = (solids(from)?, solids(tools)?);
+    if a.is_empty() && b.is_empty() {
+        return Ok(None);
+    }
+    let (cmd, recipe) = match op {
+        Op::Union | Op::Intersect if a.len() < 2 => return Err(EngineError::Other("Select at least two solids.".into())),
+        Op::Subtract if a.is_empty() || b.is_empty() => {
+            return Err(EngineError::Other("Select solids to subtract from, then solids to subtract.".into()));
+        }
+        Op::Union => ("union", Recipe::Union { of: a.iter().map(|(_, r)| r.clone()).collect() }),
+        Op::Intersect => ("intersect", Recipe::Intersect { of: a.iter().map(|(_, r)| r.clone()).collect() }),
+        Op::Subtract => {
+            let from = if a.len() == 1 { a[0].1.clone() } else { Recipe::Union { of: a.iter().map(|(_, r)| r.clone()).collect() } };
+            ("subtract", Recipe::Subtract { from: Box::new(from), tools: b.iter().map(|(_, r)| r.clone()).collect() })
+        }
+    };
+    // Made first: a failed boolean leaves the solids as they were.
+    let r = put(s, cmd, recipe, Some(a[0].0))?;
+    let d = s.doc_mut()?;
+    for (h, _) in a.iter().chain(&b) {
+        d.remove_entity(*h);
+    }
+    s.set_selection(Vec::new());
+    Ok(Some(r))
+}
+
+/// UNION (or INTERSECT) on the solids among `hs`, as [`combine`].
+pub(crate) fn fold(s: &mut Session, hs: &[Handle], union: bool) -> Result<Option<Value>> {
+    combine(s, hs, &[], if union { Op::Union } else { Op::Intersect })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Op {
+    Union,
+    Subtract,
+    Intersect,
+}
+
+fn run_cylinder(s: &mut Session, p: &Value) -> Result<Value> {
+    round(s, "cylinder", p, false)
+}
+
+fn run_cone(s: &mut Session, p: &Value) -> Result<Value> {
+    round(s, "cone", p, true)
+}
+
+/// CYLINDER and CONE: {center, radius, height, top? (CONE: the top radius, default 0)}.
+fn round(s: &mut Session, cmd: &str, p: &Value, cone: bool) -> Result<Value> {
+    reject_unknown_params(cmd, p, if cone { &["center", "radius", "top", "height"] } else { &["center", "radius", "height"] })?;
+    let base = p.get("center").and_then(point3).ok_or_else(|| bad(cmd, "`center` must be [x,y] or [x,y,z]"))?;
+    let (radius, height) = (f64_req(cmd, p, "radius")?, f64_req(cmd, p, "height")?);
+    let top = if cone { p.get("top").and_then(Value::as_f64).unwrap_or(0.0) } else { radius };
+    put(s, cmd, cone_of(base, radius, top, height), None)
+}
+
+/// A cone down from `base` for a negative height, as AutoCAD draws it.
+fn cone_of(base: [f64; 3], radius: f64, top: f64, height: f64) -> Recipe {
+    if height < 0.0 {
+        Recipe::Cone { base: [base[0], base[1], base[2] + height], radius: top, top: radius, height: -height }
+    } else {
+        Recipe::Cone { base, radius, top, height }
+    }
+}
+
+fn run_sphere(s: &mut Session, p: &Value) -> Result<Value> {
+    reject_unknown_params("sphere", p, &["center", "radius"])?;
+    let center = p.get("center").and_then(point3).ok_or_else(|| bad("sphere", "`center` must be [x,y] or [x,y,z]"))?;
+    put(s, "sphere", Recipe::Sphere { center, radius: f64_req("sphere", p, "radius")? }, None)
+}
+
+fn run_extrude(s: &mut Session, p: &Value) -> Result<Value> {
+    reject_unknown_params("extrude", p, &["handle", "handles", "height"])?;
+    let hs = super::arch::handles_param("extrude", p)?;
+    let height = f64_req("extrude", p, "height")?;
+    extrude(s, &hs, height)
+}
+
+/// Each closed polyline (straight sides) or circle among `hs` extruded `height` up (down when
+/// negative) from its elevation; the profiles are erased, as AutoCAD does by default (DELOBJ).
+fn extrude(s: &mut Session, hs: &[Handle], height: f64) -> Result<Value> {
+    if !(height.is_finite() && height != 0.0) {
+        return Err(bad("extrude", "the height must not be 0"));
+    }
+    let d = s.doc()?;
+    let mut made = Vec::new();
+    for &h in hs {
+        let Some(e) = d.entity(h) else { continue };
+        let (z, lift) = (0.0_f64.min(height), 0.0_f64.max(height));
+        let recipe = match &e.kind {
+            EntityKind::Circle(c) => cone_of([c.center.x, c.center.y, c.center.z], c.radius, c.radius, height),
+            EntityKind::LwPolyline(pl) => {
+                let mut pts: Vec<[f64; 2]> = pl.vertices.iter().map(|v| [v.p.x, v.p.y]).collect();
+                let closes = pl.closed || pts.len() > 3 && pts.first() == pts.last();
+                if !closes {
+                    continue;
+                }
+                if pl.vertices.iter().take(if pl.closed { pts.len() } else { pts.len() - 1 }).any(|v| v.bulge != 0.0) {
+                    return Err(EngineError::Other(format!("Polyline {} has arcs: extruding arcs is not supported yet.", h.hex())));
+                }
+                if !pl.closed {
+                    pts.pop();
+                }
+                Recipe::Extrude { outline: pts, z0: pl.elevation + z, z1: pl.elevation + lift }
+            }
+            _ => continue,
+        };
+        made.push((h, recipe));
+    }
+    if made.is_empty() {
+        return Err(EngineError::Other("Select closed polylines or circles.".into()));
+    }
+    let mut out = Vec::new();
+    for (h, recipe) in made {
+        let r = put(s, "extrude", recipe, Some(h))?;
+        s.doc_mut()?.remove_entity(h);
+        out.push(r);
+    }
+    s.set_selection(Vec::new());
+    Ok(json!({ "solids": out }))
 }
 
 fn kernel(e: cadcraft_3d_kernel::Error) -> EngineError {
@@ -87,14 +403,20 @@ fn kernel(e: cadcraft_3d_kernel::Error) -> EngineError {
 /// hidden (a negative index), so a box shows its twelve edges and not its triangles.
 fn polyface(m: &Mesh) -> Result<PolyfaceMesh> {
     let ix = |i: u32| i32::try_from(i).ok().and_then(|i| i.checked_add(1)).ok_or_else(|| EngineError::Other("mesh too large".into()));
+    // Vertices met by position: a round face's seam has its vertices twice, and is no edge.
+    let mut at: HashMap<[u64; 3], u32> = HashMap::new();
+    let same: Vec<u32> = m.positions.iter().enumerate().map(|(i, p)| *at.entry(p.map(f64::to_bits)).or_insert(i as u32)).collect();
+    let key = |a: u32, b: u32| {
+        let (a, b) = (same.get(a as usize).copied().unwrap_or(a), same.get(b as usize).copied().unwrap_or(b));
+        (a.min(b), a.max(b))
+    };
     let mut faces_of_edge: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
     for (t, f) in m.triangles.iter().zip(&m.tri_face) {
         for k in 0..3 {
-            let (a, b) = (t[k], t[(k + 1) % 3]);
-            faces_of_edge.entry((a.min(b), a.max(b))).or_default().push(*f);
+            faces_of_edge.entry(key(t[k], t[(k + 1) % 3])).or_default().push(*f);
         }
     }
-    let inner = |a: u32, b: u32| faces_of_edge.get(&(a.min(b), a.max(b))).is_some_and(|fs| fs.len() == 2 && fs[0] == fs[1]);
+    let inner = |a: u32, b: u32| faces_of_edge.get(&key(a, b)).is_some_and(|fs| fs.len() == 2 && fs[0] == fs[1]);
     let mut faces = Vec::with_capacity(m.triangles.len());
     for t in &m.triangles {
         let mut f = [0i32; 4];
@@ -145,6 +467,130 @@ impl Interactive for BoxM {
                 let h = number(&t).filter(|h| *h > 0.0).ok_or_else(|| EngineError::Other("Requires a positive height.".into()))?;
                 let corner = [f[0].min(o[0]), f[1].min(o[1]), f[2]];
                 add_box(s, corner, [(o[0] - f[0]).abs(), (o[1] - f[1]).abs(), h])?;
+                Ok(Step::Done)
+            }
+            _ => Ok(Step::Continue),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Cylinder,
+    Cone,
+    Sphere,
+}
+
+/// CYLINDER, CONE, SPHERE at the command line: centre, radius (typed or a point), then height.
+struct RoundM {
+    shape: Shape,
+    center: Option<[f64; 3]>,
+    radius: Option<f64>,
+}
+
+impl RoundM {
+    fn new(shape: Shape) -> Self {
+        RoundM { shape, center: None, radius: None }
+    }
+}
+
+impl Interactive for RoundM {
+    fn name(&self) -> &'static str {
+        match self.shape {
+            Shape::Cylinder => "CYLINDER",
+            Shape::Cone => "CONE",
+            Shape::Sphere => "SPHERE",
+        }
+    }
+    fn prompt(&self, _s: &Session) -> Prompt {
+        match (self.center, self.radius) {
+            (None, _) if self.shape == Shape::Sphere => Prompt::new("Specify center point", Accept::POINT),
+            (None, _) => Prompt::new("Specify center point of base", Accept::POINT),
+            (Some(c), None) => {
+                let m = if self.shape == Shape::Sphere { "Specify radius" } else { "Specify base radius" };
+                Prompt::new(m, Accept::POINT_OR_NUMBER).base(Vec2::new(c[0], c[1]))
+            }
+            (Some(_), Some(_)) => Prompt::new("Specify height", Accept::NUMBER),
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let Some(c) = self.center else {
+            return match i {
+                Input::Point(p) => {
+                    self.center = Some([p.x, p.y, s.point_z()]);
+                    Ok(Step::Continue)
+                }
+                Input::Cancel | Input::Enter => Ok(Step::Cancel),
+                _ => Ok(Step::Continue),
+            };
+        };
+        let positive = |v: Option<f64>, what: &str| v.filter(|v| *v > 0.0).ok_or_else(|| EngineError::Other(format!("Requires a positive {what}.")));
+        match (i, self.radius) {
+            (Input::Cancel | Input::Enter, _) => Ok(Step::Cancel),
+            (Input::Point(p), None) => self.radius_is(s, c, positive(Some(p.dist(Vec2::new(c[0], c[1]))), "radius")?),
+            (Input::Text(t), None) => self.radius_is(s, c, positive(number(&t), "radius")?),
+            (Input::Text(t), Some(r)) => {
+                let h = number(&t).filter(|h| *h != 0.0).ok_or_else(|| EngineError::Other("Requires a height other than 0.".into()))?;
+                let top = if self.shape == Shape::Cone { 0.0 } else { r };
+                put(s, if top == 0.0 { "cone" } else { "cylinder" }, cone_of(c, r, top, h), None)?;
+                Ok(Step::Done)
+            }
+            _ => Ok(Step::Continue),
+        }
+    }
+}
+
+impl RoundM {
+    fn radius_is(&mut self, s: &mut Session, c: [f64; 3], r: f64) -> Result<Step> {
+        if self.shape == Shape::Sphere {
+            put(s, "sphere", Recipe::Sphere { center: c, radius: r }, None)?;
+            return Ok(Step::Done);
+        }
+        self.radius = Some(r);
+        Ok(Step::Continue)
+    }
+}
+
+/// EXTRUDE at the command line: the profiles, then the height.
+#[derive(Default)]
+struct ExtrudeM {
+    sel: SelectPhase,
+    picked: Option<Vec<Handle>>,
+}
+
+impl Interactive for ExtrudeM {
+    fn name(&self) -> &'static str {
+        "EXTRUDE"
+    }
+    fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        self.sel = SelectPhase::begin(s);
+        if self.sel.done {
+            self.picked = Some(self.sel.picked.clone());
+        }
+        Ok(Step::Continue)
+    }
+    fn prompt(&self, _s: &Session) -> Prompt {
+        match self.picked {
+            None => self.sel.prompt(),
+            Some(_) => Prompt::new("Specify height of extrusion", Accept::NUMBER),
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let Some(hs) = &self.picked else {
+            return match self.sel.feed(s, &i)? {
+                SelOutcome::More => Ok(Step::Continue),
+                SelOutcome::Empty => Ok(Step::Done),
+                SelOutcome::Done(hs) => {
+                    self.picked = Some(hs);
+                    Ok(Step::Continue)
+                }
+            };
+        };
+        match i {
+            Input::Cancel | Input::Enter => Ok(Step::Cancel),
+            Input::Text(t) => {
+                let h = number(&t).filter(|h| *h != 0.0).ok_or_else(|| EngineError::Other("Requires a height other than 0.".into()))?;
+                extrude(s, &hs.clone(), h)?;
                 Ok(Step::Done)
             }
             _ => Ok(Step::Continue),
@@ -232,5 +678,52 @@ mod tests {
             let f = cadcraft_3d_render::render(&scene, &cam, 200, 200, cadcraft_color::Rgb(0, 0, 0));
             assert_eq!(f.picked(100, 100).map(|h| h.hex()).as_deref(), r["handle"].as_str(), "gable seen at yaw {yaw}");
         }
+    }
+
+    /// The acceptance test of phase 3: solids saved to DXF and to DWG come back as solids, which
+    /// a boolean then combines exactly; a solid moved since it was made keeps its recipe, moved.
+    #[test]
+    fn solids_come_back_from_dxf_and_dwg_and_combine() {
+        use std::f64::consts::PI;
+        // Our own files, written just above: trusted.
+        cadcraft_io::dwg_worker::allow_in_process();
+        for name in ["solids.dxf", "solids.dwg"] {
+            let mut s = Session::new();
+            s.execute("units", &json!({"insunits": 4})).unwrap();
+            let plate = s.execute("box", &json!({"corner": [0, 0, 0], "length": 1000, "width": 500, "height": 100})).unwrap();
+            let rod = s.execute("cylinder", &json!({"center": [250, 250, -50], "radius": 50, "height": 200})).unwrap();
+            assert_eq!(plate["editable"], json!(true));
+            s.execute("move", &json!({"handles": [rod["handle"]], "delta": [500, 0]})).unwrap();
+            // Written and read by the real formats (the file hooks are the application's).
+            let bytes = cadcraft_io::write(s.doc().unwrap(), name).unwrap();
+            *s.doc_mut().unwrap() = cadcraft_io::read(&bytes, name).unwrap();
+            let r = s.execute("subtract", &json!({"from": [plate["handle"]], "remove": [rod["handle"]]})).unwrap();
+            let want = 1000.0 * 500.0 * 100.0 - PI * 2500.0 * 100.0;
+            assert!((r["volume"].as_f64().unwrap() - want).abs() < want * 1e-6, "{name}: {r}");
+            assert_eq!(s.doc().unwrap().model.len(), 1, "{name}: the two solids became one");
+        }
+    }
+
+    /// Extruded outlines, a union and an intersection; a polyface changed in another way is kept
+    /// as a mesh and refused with a reason; the region commands still see regions.
+    #[test]
+    fn extrude_union_intersect_and_a_changed_solid() {
+        let mut s = Session::new();
+        let pl = |s: &mut Session, pts: serde_json::Value| s.execute("pline", &json!({"points": pts, "closed": true})).unwrap()["handle"].clone();
+        let a = pl(&mut s, json!([[0, 0], [100, 0], [100, 100], [0, 100]]));
+        let b = pl(&mut s, json!([[50, 50], [150, 50], [150, 150], [50, 150]]));
+        let r = s.execute("extrude", &json!({"handles": [a, b], "height": 10})).unwrap();
+        let hs: Vec<serde_json::Value> = r["solids"].as_array().unwrap().iter().map(|x| x["handle"].clone()).collect();
+        assert_eq!(hs.len(), 2);
+        let u = s.execute("union", &json!({"handles": hs})).unwrap();
+        assert!((u["volume"].as_f64().unwrap() - 17_500.0 * 10.0).abs() < 1e-3, "{u}");
+        let c = s.execute("cylinder", &json!({"center": [0, 0], "radius": 10, "height": 5})).unwrap();
+        let i = s.execute("intersect", &json!({"handles": [u["handle"], c["handle"]]})).unwrap();
+        assert!((i["volume"].as_f64().unwrap() - std::f64::consts::PI * 100.0 / 4.0 * 5.0).abs() < 1e-3, "{i}");
+        // Scaled: no longer the solid its recipe makes.
+        s.execute("scale", &json!({"handles": [i["handle"]], "base": [0, 0], "factor": 2})).unwrap();
+        let k = s.execute("box", &json!({"corner": [0, 0], "length": 1, "width": 1, "height": 1})).unwrap();
+        let e = s.execute("union", &json!({"handles": [i["handle"], k["handle"]]})).unwrap_err().to_string();
+        assert!(e.contains("kept as a mesh"), "{e}");
     }
 }

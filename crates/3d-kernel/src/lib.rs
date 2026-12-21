@@ -2,7 +2,8 @@
 //! Nothing outside this crate names a solidcore type, so a kernel update or a change of kernel
 //! touches this file alone. Units are those of the caller (CADCraft: mm), Z up.
 
-use solidcore_ops::{Body, BooleanOp, boolean::boolean, make_box};
+use solidcore_ops::{Body, BooleanOp, boolean::boolean, make_box, make_cone, make_cylinder, make_sphere, prism::extrude_planar_regions};
+use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcore_tess::MeshTolerance;
 
 /// Largest size accepted on any axis, in drawing units: past it the kernel's tolerances stop holding.
@@ -55,6 +56,56 @@ impl Solid {
         make_box(corner, size).map(|body| Solid { body, bounds: [corner, max] }).map_err(kernel)
     }
 
+    /// A cylinder standing on its base centre, about +Z.
+    pub fn cylinder(base: [f64; 3], radius: f64, height: f64) -> Result<Solid> {
+        Self::cone(base, radius, radius, height)
+    }
+
+    /// A cone or frustum standing on its base centre, about +Z; `top` 0 makes a point, `top`
+    /// equal to `radius` a cylinder.
+    pub fn cone(base: [f64; 3], radius: f64, top: f64, height: f64) -> Result<Solid> {
+        point(base)?;
+        sizes(&[radius, height])?;
+        if !(top.is_finite() && (0.0..=MAX_SIZE).contains(&top)) {
+            return Err(Error::Invalid("the top radius must be 0 or more".into()));
+        }
+        let r = radius.max(top);
+        let bounds = [[base[0] - r, base[1] - r, base[2]], [base[0] + r, base[1] + r, base[2] + height]];
+        let body = if (top - radius).abs() <= radius * 1e-12 { make_cylinder(base, radius, height) } else { make_cone(base, radius, top, height) };
+        body.map(|body| Solid { body, bounds }).map_err(kernel)
+    }
+
+    pub fn sphere(center: [f64; 3], radius: f64) -> Result<Solid> {
+        point(center)?;
+        sizes(&[radius])?;
+        let [x, y, z] = center;
+        let bounds = [[x - radius, y - radius, z - radius], [x + radius, y + radius, z + radius]];
+        make_sphere(center, radius).map(|body| Solid { body, bounds }).map_err(kernel)
+    }
+
+    /// A closed outline in plan (3 points or more, not crossing itself) extruded from `z0` up to `z1`.
+    pub fn extrude(outline: &[[f64; 2]], z0: f64, z1: f64) -> Result<Solid> {
+        if outline.len() < 3 {
+            return Err(Error::Invalid("an outline needs 3 points or more".into()));
+        }
+        outline.iter().try_for_each(|p| point([p[0], p[1], 0.0]))?;
+        point([0.0, 0.0, z0])?;
+        sizes(&[z1 - z0])?;
+        let n = outline.len();
+        let segs = (0..n)
+            .map(|i| (outline[i], outline[(i + 1) % n]))
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) })
+            .collect();
+        let plane = Plane { origin: Vec3::new(0.0, 0.0, z0), ..Plane::XY };
+        let body = extrude_planar_regions(&plane, &[Region2 { outer: Loop2 { segs }, holes: Vec::new() }], 0.0, z1 - z0).map_err(kernel)?;
+        let (mut lo, mut hi) = ([f64::MAX, f64::MAX, z0], [f64::MIN, f64::MIN, z1]);
+        for p in outline {
+            (lo[0], lo[1], hi[0], hi[1]) = (lo[0].min(p[0]), lo[1].min(p[1]), hi[0].max(p[0]), hi[1].max(p[1]));
+        }
+        Ok(Solid { body, bounds: [lo, hi] })
+    }
+
     pub fn subtract(self, tool: Solid) -> Result<Solid> {
         self.boolean(tool, BooleanOp::Subtract)
     }
@@ -105,6 +156,14 @@ impl Solid {
     }
 }
 
+fn point(p: [f64; 3]) -> Result<()> {
+    if p.iter().all(|v| v.is_finite() && v.abs() <= MAX_SIZE) { Ok(()) } else { Err(Error::Invalid("a point must be finite numbers".into())) }
+}
+
+fn sizes(v: &[f64]) -> Result<()> {
+    if v.iter().all(|v| v.is_finite() && *v > 0.0 && *v <= MAX_SIZE) { Ok(()) } else { Err(Error::Invalid("each size must be above zero".into())) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +191,24 @@ mod tests {
         if let (Some(a), Some(b)) = (a, b) {
             assert!(matches!(a.intersect(b), Err(Error::Empty)));
         }
+    }
+
+    /// Round solids within their analytic volume; an L-shaped outline extruded to its area times
+    /// its height, and a cylinder through it.
+    #[test]
+    fn primitives_and_extrusion_have_their_volumes() -> Result<()> {
+        use std::f64::consts::PI;
+        let close = |a: f64, b: f64| (a - b).abs() <= b * 1e-6;
+        assert!(close(Solid::cylinder([0.0; 3], 100.0, 300.0)?.volume()?, PI * 1e4 * 300.0));
+        assert!(close(Solid::cone([0.0; 3], 100.0, 0.0, 300.0)?.volume()?, PI * 1e4 * 100.0));
+        assert!(close(Solid::sphere([0.0; 3], 100.0)?.volume()?, 4.0 / 3.0 * PI * 1e6));
+        let l = [[0.0, 0.0], [2000.0, 0.0], [2000.0, 1000.0], [1000.0, 1000.0], [1000.0, 2000.0], [0.0, 2000.0]];
+        let slab = Solid::extrude(&l, 100.0, 300.0)?;
+        assert!(close(slab.volume()?, 3.0e6 * 200.0));
+        let hole = Solid::cylinder([500.0, 500.0, 0.0], 100.0, 1000.0)?;
+        assert!(close(slab.subtract(hole)?.volume()?, (3.0e6 - PI * 1e4) * 200.0));
+        assert!(Solid::extrude(&l[..2], 0.0, 1.0).is_err());
+        assert!(Solid::cone([0.0; 3], 1.0, -1.0, 1.0).is_err());
+        Ok(())
     }
 }

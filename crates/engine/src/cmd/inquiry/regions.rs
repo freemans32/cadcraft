@@ -90,6 +90,11 @@ fn apply(s: &mut Session, keep: Handle, r: Region, erase: &[Handle]) -> Result<(
 
 /// Combine selected regions in memory, then apply the complete union or intersection once.
 fn fold(s: &mut Session, hs: &[Handle], op: Operation) -> Result<Value> {
+    // perso-3d (FORK-3D.md): solids among the objects are combined as solids.
+    #[cfg(feature = "3d")]
+    if let Some(r) = super::super::solid3d::fold(s, hs, matches!(op, Operation::Union))? {
+        return Ok(r);
+    }
     let rs = regions(s, hs)?;
     let Some(((h0, first), rest)) = rs.split_first() else { return Err(other("Select at least one region.")) };
     let mut acc = first.clone();
@@ -127,6 +132,11 @@ fn handles(p: &Value, key: &str) -> Result<Vec<Handle>> {
 
 /// Union the source regions, subtract each removal region, and apply only a complete result.
 fn subtract(s: &mut Session, from: &[Handle], remove: &[Handle]) -> Result<Value> {
+    // perso-3d (FORK-3D.md): solids among the objects are subtracted as solids.
+    #[cfg(feature = "3d")]
+    if let Some(r) = super::super::solid3d::combine(s, from, remove, super::super::solid3d::Op::Subtract)? {
+        return Ok(r);
+    }
     let (a, b) = (regions(s, from)?, regions(s, remove)?);
     let Some(((h0, first), rest)) = a.split_first() else { return Err(other("Select regions to subtract from.")) };
     let mut acc = first.clone();

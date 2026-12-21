@@ -14,4 +14,6 @@ workspace = true
 # scripts/maj-3d.sh --noyau <rev>, after its tests pass (FORK-3D.md).
 solidcore-ops = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
 solidcore-tess = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
+# Its profile types (already built as a dependency of solidcore-ops): extrusion profiles.
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
 thiserror = { workspace = true }

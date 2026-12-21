@@ -4952,3 +4952,13 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Top	Dessus
 	Front	Face
 	SE Isometric	Isométrique SE
+	Specify radius	Spécifiez le rayon
+	Specify height of extrusion	Spécifiez la hauteur d'extrusion
+	Requires a positive radius.	Un rayon positif est requis.
+	Requires a height other than 0.	Une hauteur différente de 0 est requise.
+	Select at least two solids.	Sélectionnez au moins deux solides.
+	Select solids to subtract from, then solids to subtract.	Sélectionnez les solides dont soustraire, puis les solides à soustraire.
+	Select closed polylines or circles.	Sélectionnez des polylignes fermées ou des cercles.
+	This solid is too complex to keep its recipe: it is saved as a mesh.	Ce solide est trop complexe pour garder sa recette : il est enregistré comme maillage.
+	This solid's recipe is too deep or too long.	La recette de ce solide est trop profonde ou trop longue.
+	A boolean needs a solid.	Une opération booléenne demande un solide.

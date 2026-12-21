@@ -647,6 +647,14 @@ pub const NO_FILES: &[&str] = &[
     "box",
     #[cfg(feature = "3d")]
     "view3d",
+    #[cfg(feature = "3d")]
+    "cylinder",
+    #[cfg(feature = "3d")]
+    "cone",
+    #[cfg(feature = "3d")]
+    "sphere",
+    #[cfg(feature = "3d")]
+    "extrude",
 ];
 
 /// Why command `id` may not run here; `None` when it may. Without roots in force everything may.
