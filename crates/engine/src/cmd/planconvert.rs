@@ -505,7 +505,16 @@ struct Done {
 fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
     let kept = s.record_undo;
     s.record_undo = false;
+    // The objects are made ByLayer whatever the drawing's current colour, so each shows in the colour its layer has when drawn in CADCraft.
+    let colour = s.doc_mut().ok().map(|d| (d.header.vars.remove("CECOLOR"), d.header.vars.remove("CECOLOR_RGB")));
     let r = s.execute(id, params);
+    if let (Some((a, b)), Ok(d)) = (colour, s.doc_mut()) {
+        for (name, v) in [("CECOLOR", a), ("CECOLOR_RGB", b)] {
+            if let Some(v) = v {
+                d.header.set(name, v);
+            }
+        }
+    }
     s.record_undo = kept;
     r
 }

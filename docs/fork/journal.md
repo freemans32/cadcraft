@@ -4,6 +4,9 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 2026-12-21 — Convertir : les murs prennent la couleur de leur calque
+- Les objets faits par Convertir (murs, portes…) sont « DuCalque » quelle que soit la couleur courante du plan ; un mur converti a donc la couleur du calque `A-WALL`, comme un mur dessiné dans CADCraft.
+
 ## 2026-12-20 — Notices avec images, Convertir plus fiable à la première coche
 - Les notices « Convertir un plan existant » et « Métré, phases et vérifications » ont des **images** prises dans le logiciel (plan d'exemple inventé, `docs/fork/images/`).
 - Dans Convertir, un calque coché très vite (mobilier, portes) n'est plus pris pour des gaines ; le tableau des morceaux de mur apparaît dès que le calque des murs est coché.

@@ -207,3 +207,14 @@ fn a_wall_drawn_with_one_line_is_made_only_when_a_thickness_is_given() {
     assert_eq!(w["thickness"], json!(100.0), "{r}");
     assert!(s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "single": 5 })).is_err());
 }
+
+#[test]
+fn converted_walls_take_their_layer_colour_whatever_the_current_colour() {
+    let mut s = plan();
+    drawn(&mut s);
+    s.execute("setvar", &json!({"name": "CECOLOR", "value": 7})).unwrap();
+    s.execute("planconvert", &json!({"apply": true, "roles": ["wall"]})).unwrap();
+    let d = s.doc().unwrap();
+    let wall = d.model.iter().find(|e| matches!(&e.kind, EntityKind::Insert(_)) && e.common.layer == "A-WALL");
+    assert!(wall.is_some_and(|e| e.common.color == cadcraft_color::Color::ByLayer));
+}

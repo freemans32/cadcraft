@@ -252,7 +252,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut out = json!({ "walls": listed, "groups": group_list, "styles": styles, "layers": layers });
     if apply && !found.is_empty() {
         let space = s.space();
-        let common = s.current_common();
+        let mut common = s.current_common();
+        common.color = cadcraft_color::Color::ByLayer;
         let d = s.doc_mut()?;
         let mut handles = Vec::new();
         for w in &found {
