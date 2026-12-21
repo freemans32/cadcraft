@@ -162,6 +162,13 @@ impl WallComponent {
         self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color, doubled: false, double_above_mm: None });
         self
     }
+    /// The studs are doubled above this wall height, mm (no-op on a component without studs).
+    pub fn doubled_above(mut self, height_mm: f64) -> Self {
+        if let Some(st) = self.studs.as_mut() {
+            st.double_above_mm = Some(height_mm);
+        }
+        self
+    }
     /// The same component wrapping into openings.
     pub fn returning(mut self) -> Self {
         self.returns_at_openings = true;

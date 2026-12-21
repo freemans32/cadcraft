@@ -5,7 +5,7 @@
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
 ## 2026-12-21 — Montants des ossatures dessinés et comptés au métré
-- Une couche de style peut avoir des montants (largeur, entraxe, longueur) : bois 45 × 145 tous les 57,5 cm sur 3 m (ossature bois), acier 48 × 48 tous les 60 cm (cloisons 72/48 et 98/48, laine 45). Dessinés en plan, absents des ouvertures, comptés dans le Métré (tableau « Montants des murs à ossature », Excel et CSV). Montants doublables (`doubled`, ou `doubleAboveMm` : hauteur au-delà de laquelle on double, à donner par l'utilisateur, aucune par défaut). Lisses et linteaux non comptés. Notice : `notice-murs-bois-terre.md`.
+- Une couche de style peut avoir des montants (largeur, entraxe, longueur) : bois 45 × 145 tous les 57,5 cm sur 3 m (ossature bois), acier 48 × 48 tous les 60 cm (cloisons 72/48 et 98/48, laine 45). Dessinés en plan, absents des ouvertures, comptés dans le Métré (tableau « Montants des murs à ossature », Excel et CSV). Montants doublables (`doubled`, ou `doubleAboveMm` : hauteur au-delà de laquelle on double, à donner par l'utilisateur, valeur de départ 2,50 m pour les montants acier M48 à 60 cm, la plus basse des valeurs trouvées chez les fabricants et dans le DTU 25.41, à vérifier). Lisses et linteaux non comptés. Notice : `notice-murs-bois-terre.md`.
 
 ## 2026-12-21 — Murs ossature bois et terre crue, canapés inversés, styles en français dans Convertir
 - Deux styles de mur : « Ossature bois 145 + laine de bois » (bardage, liteaux, OSB, montants 145 + laine de bois, laine croisée 45, BA13) et « Terre crue 600 » ; chaque couche se change dans le gestionnaire de styles. Pare-pluie et pare-vapeur : dans la notice, pas dessinés.

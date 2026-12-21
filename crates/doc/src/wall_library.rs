@@ -13,6 +13,8 @@ use ComponentFunction::{AirGap, Finish, Insulation, Membrane, Structure};
 
 /// The colour of the timber studs in plan, and of the metal ones.
 const WOOD: Color = Color::True(Rgb(176, 130, 80));
+/// Height above which single M48 studs at 600 mm are doubled: the lowest figure found in makers' tables and the DTU 25.41 tables (2.45 to 2.60 m). To be checked against the sheet of the system used; editable per style.
+const STEEL_DOUBLE_ABOVE: f64 = 2500.0;
 const STEEL: Color = Color::True(Rgb(170, 175, 185));
 
 /// A component with the slightly different tint its function gets, so the layers of a wall tell apart at a glance.
@@ -89,12 +91,12 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
         style(
             "Partition 72/48",
             "Plasterboard partition on 48 mm metal studs with mineral wool",
-            vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL)), plasterboard()],
+            vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE)), plasterboard()],
         ),
         style(
             "Partition 98/48",
             "Acoustic partition: two plasterboards each side of 48 mm metal studs",
-            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL)), plasterboard(), plasterboard()],
+            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE)), plasterboard(), plasterboard()],
         ),
         // Demountable glazed partitions, 72 mm: glass in an aluminium frame, full height or on a plasterboard sill. A style is the same over the whole height,
         // so one on a sill is drawn as its lower part is (plasterboard, studs and the line of the glazing above); its glass is not counted apart.
@@ -134,7 +136,7 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
                 c("Battens, ventilated air gap", 27.0, AirGap),
                 c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
                 c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD),
-                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL),
+                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE),
                 plasterboard(),
             ],
         ),

@@ -514,11 +514,14 @@ fn studs_are_doubled_when_asked_or_when_the_wall_is_higher_than_the_height_set()
     let mut w = wall(style("Partition 72/48"), &[(0.0, 0.0), (2400.0, 0.0)], false, WallJustification::Center);
     let (plain, doubled) = studs(&w);
     assert!(!doubled);
-    // No height is set by default: the limit is the user's own value, so a high wall is not doubled by itself.
+    // The library style carries a starting height; a wall above it has its studs doubled.
     w.height = 6000.0;
+    assert_eq!(studs(&w), (plain * 2, true));
+    // With no height set, a high wall is not doubled by itself.
+    let set = |w: &mut WallParams, f: &dyn Fn(&mut StudSpec)| w.style.components.iter_mut().filter_map(|c| c.studs.as_mut()).for_each(f);
+    set(&mut w, &|st| st.double_above_mm = None);
     assert_eq!(studs(&w), (plain, false));
     // Doubled by hand, or above the height the style names.
-    let set = |w: &mut WallParams, f: &dyn Fn(&mut StudSpec)| w.style.components.iter_mut().filter_map(|c| c.studs.as_mut()).for_each(f);
     set(&mut w, &|st| st.doubled = true);
     assert_eq!(studs(&w), (plain * 2, true));
     set(&mut w, &|st| {
