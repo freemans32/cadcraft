@@ -16,7 +16,7 @@
 | `apps/cadcraft/Cargo.toml`, `apps/cadcraft-cli/Cargo.toml`, `apps/cadcraft-web/Cargo.toml` | `[features] 3d = ["cadcraft-engine/3d"]` en fin de fichier | Idem (si l'upstream crée un jour sa propre section `[features]`, y ajouter la ligne `3d`) |
 | `xtask/src/layers.rs` | `("3d-kernel", Class::Layer(0))` dans `TABLE` | Idem |
 | `crates/engine/src/file_access/commands.rs` | `box`, `view3d`, `cylinder`, `cone`, `sphere`, `extrude`, `revolve` en fin de `NO_FILES`, sous `#[cfg(feature = "3d")]` (commandes autorisées aux agents) | Idem |
-| `crates/engine/src/cmd/inquiry/regions.rs` | au début de `fold` et de `subtract` : 4 lignes sous `#[cfg(feature = "3d")]` qui passent la main à `solid3d` quand la sélection contient des solides (UNION, SUBTRACT, INTERSECT comme dans AutoCAD) | Reprendre la version de `perso`, remettre les deux blocs |
+| `crates/engine/src/cmd/inquiry/regions.rs` | au début de `fold`, de `subtract` et de `run_massprop` : 4 lignes sous `#[cfg(feature = "3d")]` qui passent la main à `solid3d` quand la sélection contient des solides (UNION, SUBTRACT, INTERSECT, MASSPROP comme dans AutoCAD) | Reprendre la version de `perso`, remettre les trois blocs |
 | `crates/ui-egui/src/lib.rs`, `menus.rs`, `dialogs.rs` | `mod view3d;`, l'entrée `ui.view3d` (Vue › Vue 3D) dans `UI_COMMANDS`, son aiguillage dans `route_ui_subsystems`, le dialogue `"view3d"` : chacun sous `#[cfg(feature = "3d")]`, à côté de `spacemouse` | Idem |
 | `crates/ui-egui/Cargo.toml` | dépendance optionnelle `cadcraft-3d-render`, `[features] 3d` | Idem |
 | `crates/mcp/src/tools.rs` | l'outil `execute` rend une image quand la commande répond `pngBase64` (VIEW3D) | Idem |
@@ -60,6 +60,8 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 | `revolve` (alias REV, Dessin › Modélisation) | `handle`/`handles` (polylignes fermées, cercles), `axis [[x,y],[x,y]]` (dans le plan du profil, sans le traverser), `angle` (degrés, défaut 360, négatif : l'autre sens) ; en ligne de commande : sélection, deux points de l'axe, angle (Entrée : 360) | Phase 3 : révolution exacte du noyau ; les profils sont effacés. |
 | `union`, `subtract`, `intersect` | ceux des régions (`handles` ; `from`, `remove`) | Phase 3 : sur des solides, booléen exact du noyau ; le résultat garde les propriétés du premier. Les régions sont traitées comme avant. Une intersection vide est refusée et laisse les solides. |
 
+| `massprop` | celui des régions (`handles`) | Sur des solides : volume (exact, du noyau), encombrement et centre de gravité (du maillage d'affichage, à 0,5 mm près pour les faces courbes), masse à densité 1. |
+
 ## Où nous en sommes
 
 - 21 déc. 2026 : étude validée (go), test du noyau réussi (bureau et wasm). Phase 1 : `3d-kernel`, option `3d`, commande `box`, script, ce fichier. Tests verts : noyau, `box`, traductions françaises ; clippy sans avertissement ; couches OK ; le web compile avec `--features 3d`. Rien n'est poussé.
@@ -72,4 +74,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 22 déc. 2026 (nuit) : REVOLVE.
 - 22 déc. 2026 (nuit) : fin de phase 2 : styles visuels (ombré avec arêtes, ombré, lignes cachées, filaire avec silhouettes des faces courbes) dans la fenêtre et dans `view3d` ; cube de navigation (un clic sur une face regarde ce côté). Vérifié visuellement.
 - 22 déc. 2026 (nuit) : phase 4 commencée : les angles des murs sont à onglet en 3D (plus de chevauchement ni de coin vide).
+- 22 déc. 2026 (nuit) : MASSPROP sur les solides.
 - Suite : phase 4 (vérifier sur un vrai plan, jonctions entre murs différents, métré 3D) ; perspective ; accrochages 3D.

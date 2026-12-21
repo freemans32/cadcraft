@@ -213,6 +213,11 @@ impl Interactive for SubtractM {
 /// implausible.
 fn run_massprop(s: &mut Session, p: &Value) -> Result<Value> {
     let hs = targets(s, p)?;
+    // perso-3d (FORK-3D.md): solids among the objects are measured as solids.
+    #[cfg(feature = "3d")]
+    if let Some(r) = super::super::solid3d::massprop(s, &hs)? {
+        return Ok(r);
+    }
     let rs = regions(s, &hs)?;
     if rs.is_empty() {
         return Err(other("Select one or more regions."));

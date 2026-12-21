@@ -436,6 +436,54 @@ pub(crate) fn fold(s: &mut Session, hs: &[Handle], union: bool) -> Result<Option
     combine(s, hs, &[], if union { Op::Union } else { Op::Intersect })
 }
 
+/// MASSPROP on the solids among `hs`: volume (the kernel's, exact), bounding box and centroid
+/// (from the display mesh, within its chord); `None` when there is none, so regions go on.
+pub(crate) fn massprop(s: &Session, hs: &[Handle]) -> Result<Option<Value>> {
+    let d = s.doc()?;
+    let solids: Vec<(Handle, Recipe)> = hs.iter().filter_map(|h| recipe_of(d, *h).map(|r| r.map(|r| (*h, r)))).collect::<Result<_>>()?;
+    if solids.is_empty() {
+        return Ok(None);
+    }
+    let f = |v: f64| super::inquiry::fmt_d(s, v);
+    let (mut out, mut lines) = (Vec::new(), Vec::new());
+    for (h, r) in solids {
+        let solid = r.build()?;
+        let volume = solid.volume().map_err(kernel)?;
+        let m = solid.mesh(CHORD).map_err(kernel)?;
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for p in &m.positions {
+            for i in 0..3 {
+                (lo[i], hi[i]) = (lo[i].min(p[i]), hi[i].max(p[i]));
+            }
+        }
+        // The centroid of a closed mesh: each triangle's tetrahedron to the origin, signed.
+        let (mut v6, mut c) = (0.0, [0.0; 3]);
+        for t in &m.triangles {
+            let [a, b, q] = t.map(|i| m.positions.get(i as usize).copied().unwrap_or_default());
+            let w = dot(a, cross(b, q));
+            v6 += w;
+            (0..3).for_each(|i| c[i] += w * (a[i] + b[i] + q[i]) / 4.0);
+        }
+        let c = if v6.abs() > 0.0 { c.map(|x| x / v6) } else { [0.0; 3] };
+        out.push(json!({ "handle": h.hex(), "volume": volume, "boundingBox": [lo, hi], "centroid": c }));
+        lines.push(format!(
+            "----------------   SOLIDS    ----------------\nMass (density 1):        {}\nVolume:                  {}\nBounding box:         X: {}  --  {}\n                      Y: {}  --  {}\n                      Z: {}  --  {}\nCentroid:             X: {}\n                      Y: {}\n                      Z: {}",
+            f(volume),
+            f(volume),
+            f(lo[0]),
+            f(hi[0]),
+            f(lo[1]),
+            f(hi[1]),
+            f(lo[2]),
+            f(hi[2]),
+            f(c[0]),
+            f(c[1]),
+            f(c[2]),
+        ));
+    }
+    Ok(Some(json!({ "solids": out, "message": lines.join("\n") })))
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Op {
     Union,
@@ -1074,5 +1122,21 @@ mod tests {
         for (x, y) in [(-t / 2.0 + e, -t / 2.0 + e), (4000.0 + t / 2.0 - e, 3000.0 + t / 2.0 - e)] {
             assert!(covered(x, y), "outer corner ({x}, {y}) of a wall {t} thick is filled");
         }
+    }
+
+    /// MASSPROP measures a solid: an L-shaped extrusion's centroid is off its outline's middle,
+    /// towards the long arm.
+    #[test]
+    fn massprop_measures_solids() {
+        let mut s = Session::new();
+        let h = s.execute("pline", &json!({"vertices": [[0, 0], [300, 0], [300, 100], [100, 100], [100, 300], [0, 300]], "closed": true})).unwrap()["handle"].clone();
+        let r = s.execute("extrude", &json!({"handles": [h], "height": 10})).unwrap();
+        let m = s.execute("massprop", &json!({"handles": [r["solids"][0]["handle"]]})).unwrap();
+        let sol = &m["solids"][0];
+        assert!((sol["volume"].as_f64().unwrap() - 50_000.0 * 10.0).abs() < 1e-3, "{m}");
+        // The L of area 50 000: centroid at (110, 110) by symmetry of its two arms.
+        let c: Vec<f64> = sol["centroid"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert!((c[0] - 110.0).abs() < 1e-6 && (c[1] - 110.0).abs() < 1e-6 && (c[2] - 5.0).abs() < 1e-6, "{c:?}");
+        assert!(m["message"].as_str().unwrap().contains("SOLIDS"));
     }
 }
