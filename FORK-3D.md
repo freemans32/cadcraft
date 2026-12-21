@@ -1,0 +1,43 @@
+# FORK-3D : la branche `perso-3d` (CADCraft 3D)
+
+`perso-3d` = `perso` + la 3D. Elle n'est **jamais** fusionnée dans `perso` ni proposée upstream sans l'accord explicite de Guillaume. Les règles de `FORK.md` s'appliquent ; ce fichier ajoute celles de la 3D. L'étude et les décisions : `ETUDE-3D.md`.
+
+## Principe : deux sources mises à jour séparément, sans conflit
+
+- **CADCraft** arrive par `perso` : `scripts/maj-3d.sh` fusionne `origin/perso` dans `perso-3d` (fusion ordinaire, jamais de force ni de réécriture d'historique). Toute la 3D est dans des fichiers **nouveaux**, que `perso` ne touche pas ; les fichiers existants n'ont que les points d'accroche ci-dessous.
+- **Le noyau** (`solidcore`, de SolidCraft, Apache-2.0) est une dépendance git épinglée, nommée **uniquement** dans `crates/3d-kernel`. Le changer : `scripts/maj-3d.sh --noyau <commit>` (lance ses tests, ne commite rien). Aucun code de SolidCraft n'est copié ; son nom, son logo et ses icônes (LICENSE-BRAND) ne sont jamais repris.
+
+## Points d'accroche dans les fichiers existants (à garder minimaux)
+
+| Fichier | Ajout | Si conflit à la fusion |
+|---|---|---|
+| `crates/engine/src/cmd.rs` | `#[cfg(feature = "3d")] mod solid3d;` après `mod section;` et `v.extend(solid3d::specs());` après `lisp::specs()` | Reprendre la version de `perso`, remettre les 4 lignes |
+| `crates/engine/Cargo.toml` | dépendance optionnelle `cadcraft-3d-kernel`, section `[features]` avec `3d` | Idem |
+| `apps/cadcraft/Cargo.toml`, `apps/cadcraft-cli/Cargo.toml`, `apps/cadcraft-web/Cargo.toml` | `[features] 3d = ["cadcraft-engine/3d"]` en fin de fichier | Idem (si l'upstream crée un jour sa propre section `[features]`, y ajouter la ligne `3d`) |
+| `xtask/src/layers.rs` | `("3d-kernel", Class::Layer(0))` dans `TABLE` | Idem |
+| `Cargo.lock` | les paquets de solidcore (ajouts seulement) | `cargo update -p cadcraft-3d-kernel` régénère |
+
+## Fichiers propres à la 3D (nouveaux, sans conflit possible)
+
+- `crates/3d-kernel/` : l'enveloppe du noyau (`Solid` : boîte, booléens, volume, maillage). Couche L0, sans egui ni wgpu.
+- `crates/engine/src/cmd/solid3d.rs` : les commandes 3D. Elles sont dans `engine` (fichier nouveau) plutôt que dans une crate `3d-engine` : une crate au-dessus d'`engine` demanderait un mécanisme d'enregistrement dans le cœur, donc plus de points d'accroche. Toute commande est disponible en ligne de commande, en script et par MCP (`execute`, `list_commands`).
+- `licenses/solidcore/NOTICE` : la mention de solidcore et de NVIDIA (USD BRep / SMLib), obligatoire avec les binaires.
+- `scripts/maj-3d.sh`, `FORK-3D.md`, `ETUDE-3D.md`.
+
+## Construire et installer
+
+- Bureau : `scripts/maj-3d.sh` installe `~/.local/bin/cadcraft-3d` et le lanceur « CADCraft 3D », avec ses réglages dans `~/.config/cadcraft-3d` (`CADCRAFT_CONFIG_DIR`), à côté de l'officiel et de CADCraft Perso.
+- À la main : `CARGO_TARGET_DIR=~/.cache/cadcraft-3d-target cargo build --release -p cadcraft --features 3d`.
+- Web : `CARGO_TARGET_DIR=~/.cache/cadcraft-3d-web-target`, `trunk build --release --features 3d` dans `apps/cadcraft-web` (pas encore publié : `cadcraft-web-maj` reste sur `perso`).
+- Sans `--features 3d`, la branche compile exactement le CADCraft de `perso` (le noyau n'est pas compilé).
+
+## Commandes 3D
+
+| Commande | Paramètres | État |
+|---|---|---|
+| `box` (Dessin › Modélisation › Pavé, palette Modélisation) | `corner [x,y,z]`, `length`, `width`, `height` (mm, > 0) ; en ligne de commande : premier coin, autre coin, hauteur | Phase 1 : le solide est calculé par le noyau et posé comme **maillage polyface** (lu par DXF, DWG et les autres logiciels). Le B-rep lui-même sera enregistré en phase 3. |
+
+## Où nous en sommes
+
+- 21 déc. 2026 : étude validée (go), test du noyau réussi (bureau et wasm). Phase 1 : `3d-kernel`, option `3d`, commande `box`, script, ce fichier. Tests verts : noyau, `box`, traductions françaises ; clippy sans avertissement ; couches OK ; le web compile avec `--features 3d`. Rien n'est poussé.
+- Suite : phase 2 (visualiseur 3D), selon `ETUDE-3D.md` §7.

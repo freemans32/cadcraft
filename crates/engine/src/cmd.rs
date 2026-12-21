@@ -40,6 +40,8 @@ mod riser;
 mod roof;
 mod sanitary;
 mod section;
+#[cfg(feature = "3d")]
+mod solid3d; // perso-3d (FORK-3D.md)
 mod slab;
 mod structure;
 mod subnet;
@@ -322,6 +324,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(text_justify::specs());
         v.extend(constraints::specs());
         v.extend(lisp::specs());
+        #[cfg(feature = "3d")]
+        v.extend(solid3d::specs());
         v
     })
 }

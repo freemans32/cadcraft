@@ -32,3 +32,7 @@ thiserror = { workspace = true }
 # in the binary.
 clap_complete = { workspace = true }
 clap_mangen = { workspace = true }
+
+# perso-3d (FORK-3D.md): CADCraft 3D, `cargo build -p cadcraft-cli --features 3d`.
+[features]
+3d = ["cadcraft-engine/3d"]

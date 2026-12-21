@@ -30,6 +30,8 @@ thiserror = { workspace = true }
 log = { workspace = true }
 # R-tree spatial index for picking, window selection and object snaps (MIT OR Apache-2.0).
 rstar = { version = "0.14", default-features = false }
+# perso-3d (FORK-3D.md): the solid kernel seam, only with the `3d` feature.
+cadcraft-3d-kernel = { path = "../3d-kernel", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -41,3 +43,7 @@ chrono = { workspace = true, features = ["clock"] }
 [dev-dependencies]
 # Real DXF files for the external reference tests (io is a lower layer).
 cadcraft-io = { workspace = true }
+
+# perso-3d (FORK-3D.md): solids (BOX…) through crates/3d-kernel.
+[features]
+3d = ["dep:cadcraft-3d-kernel"]

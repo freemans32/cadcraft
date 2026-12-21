@@ -1,0 +1,17 @@
+[package]
+name = "cadcraft-3d-kernel"
+description = "CADCraft 3D (perso-3d): the solid kernel seam. Wraps solidcore (SolidCraft's B-rep kernel); no other crate names solidcore."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# SolidCraft's kernel, Apache-2.0 (NOTICE: port of NVIDIA SMLib). Pinned: bump only through
+# scripts/maj-3d.sh --noyau <rev>, after its tests pass (FORK-3D.md).
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
+thiserror = { workspace = true }
