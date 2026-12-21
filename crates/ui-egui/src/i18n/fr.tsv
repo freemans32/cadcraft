@@ -4945,3 +4945,4 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Component	Composant
 	Total length (m)	Longueur totale (m)
 	Studs of the framed walls	Montants des murs à ossature
+	The other corner must not be in line with the first.	L'autre coin ne doit pas être aligné avec le premier.

@@ -15,6 +15,7 @@
 | `crates/engine/Cargo.toml` | dépendance optionnelle `cadcraft-3d-kernel`, section `[features]` avec `3d` | Idem |
 | `apps/cadcraft/Cargo.toml`, `apps/cadcraft-cli/Cargo.toml`, `apps/cadcraft-web/Cargo.toml` | `[features] 3d = ["cadcraft-engine/3d"]` en fin de fichier | Idem (si l'upstream crée un jour sa propre section `[features]`, y ajouter la ligne `3d`) |
 | `xtask/src/layers.rs` | `("3d-kernel", Class::Layer(0))` dans `TABLE` | Idem |
+| `crates/ui-egui/src/i18n/fr.tsv` | les messages des commandes 3D, en fin de fichier | Garder les deux côtés |
 | `Cargo.lock` | les paquets de solidcore (ajouts seulement) | `cargo update -p cadcraft-3d-kernel` régénère |
 
 ## Fichiers propres à la 3D (nouveaux, sans conflit possible)
@@ -40,4 +41,5 @@
 ## Où nous en sommes
 
 - 21 déc. 2026 : étude validée (go), test du noyau réussi (bureau et wasm). Phase 1 : `3d-kernel`, option `3d`, commande `box`, script, ce fichier. Tests verts : noyau, `box`, traductions françaises ; clippy sans avertissement ; couches OK ; le web compile avec `--features 3d`. Rien n'est poussé.
+- 21 déc. 2026 : BOX corrigé (retour de Guillaume : erreur à la hauteur). Le deuxième coin est un coin de fenêtre, Ortho ne s'y applique plus (comme RECTANG), et un coin aligné avec le premier est refusé tout de suite.
 - Suite : phase 2 (visualiseur 3D), selon `ETUDE-3D.md` §7.

@@ -90,7 +90,7 @@ impl Interactive for BoxM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match (self.first, self.other) {
             (None, _) => Prompt::new("Specify first corner", Accept::POINT),
-            (Some(f), None) => Prompt::new("Specify other corner", Accept::POINT).base_opt(Some(cadcraft_geom::Vec2::new(f[0], f[1]))),
+            (Some(f), None) => Prompt::new("Specify other corner", Accept::POINT).corner(cadcraft_geom::Vec2::new(f[0], f[1])).xy(),
             (Some(_), Some(_)) => Prompt::new("Specify height", Accept::NUMBER),
         }
     }
@@ -101,7 +101,11 @@ impl Interactive for BoxM {
                 self.first = Some([p.x, p.y, s.point_z()]);
                 Ok(Step::Continue)
             }
-            (Input::Point(p), Some(_), None) => {
+            (Input::Point(p), Some(f), None) => {
+                // Refused here, not at the height: a corner in line with the first makes no box.
+                if (p.x - f[0]).abs() < 1e-9 || (p.y - f[1]).abs() < 1e-9 {
+                    return Err(EngineError::Other("The other corner must not be in line with the first.".into()));
+                }
                 self.other = Some([p.x, p.y]);
                 Ok(Step::Continue)
             }
@@ -129,6 +133,26 @@ mod tests {
         assert!((r["volume"].as_f64().unwrap() - 2.0e9).abs() < 1.0);
         assert!(s.execute("box", &json!({"corner": [0, 0], "length": 0, "width": 1, "height": 1})).is_err());
         assert!(s.execute("box", &json!({"corner": [0, 0], "length": 1, "width": 1, "height": 1, "colour": 1})).is_err());
+    }
+
+    /// At the command line: a corner in line with the first is refused at once (ortho on made
+    /// one before, and the box failed only at the height); a typed height makes the box.
+    #[test]
+    fn box_at_the_command_line() {
+        use crate::Input;
+        use cadcraft_geom::Vec2;
+        let mut s = Session::new();
+        s.settings.orthomode = true;
+        s.start("box").unwrap();
+        s.input(Input::Point(Vec2::new(0.0, 0.0))).unwrap();
+        assert!(s.current_prompt().unwrap().corner, "the other corner is a window corner: ortho does not apply");
+        s.input(Input::Point(Vec2::new(1000.0, 0.0))).ok();
+        assert_eq!(s.current_prompt().unwrap().message, "Specify other corner", "a flat corner is asked again");
+        s.input(Input::Point(Vec2::new(1000.0, 600.0))).unwrap();
+        assert_eq!(s.current_prompt().unwrap().message, "Specify height");
+        s.input(Input::Text("500".into())).unwrap();
+        assert!(s.current_prompt().is_none());
+        assert_eq!(s.state().unwrap().undo.len(), 1, "one box, one undo step");
     }
 
     /// A box's mesh as a polyface shows its 12 edges: each triangle hides the face diagonal.
