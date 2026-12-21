@@ -163,6 +163,28 @@ fn glazed_on_sill(glazing: &str, glass: &str) -> WallStyle {
     )
 }
 
+/// The individual layers a wall is built from, each with the thickness it usually has (a layer takes the thickness measured when it is used): what the
+/// Convert tool offers for each layer it finds in a thick wall.
+pub fn standard_wall_layers() -> Vec<WallComponent> {
+    vec![
+        c("Exterior render", 20.0, Finish).hatched("AR-SAND", 1.0),
+        c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0),
+        c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0),
+        c("Concrete", 200.0, Structure).hatched("AR-CONC", 1.0),
+        c("Stone", 300.0, Structure).hatched("AR-SAND", 2.0),
+        c("Raw earth", 300.0, Structure).hatched("EARTH", 8.0),
+        c("Glass wool", 120.0, Insulation).hatched("ZIGZAG", 8.0),
+        c("Mineral wool", 100.0, Insulation).hatched("ZIGZAG", 8.0),
+        c("Wood fibre", 100.0, Insulation).hatched("ZIGZAG", 8.0),
+        c("EPS insulation", 100.0, Insulation).hatched("DOTS", 8.0),
+        c("Plasterboard BA13", 13.0, Finish).returning(),
+        c("Plasterboard BA18", 18.0, Finish).returning(),
+        c("Interior plaster", 15.0, Finish).hatched("AR-SAND", 1.0),
+        c("Timber cladding", 22.0, Finish),
+        WallComponent::new("Air gap", 20.0, AirGap),
+    ]
+}
+
 /// A one-component wall of `thickness` mm.
 fn solid(name: &str, description: &str, thickness: f64, pattern: &str, scale: f64) -> WallStyle {
     style(name, description, vec![c(name, thickness, Structure).hatched(pattern, scale)])

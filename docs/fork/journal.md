@@ -4,6 +4,14 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## Conversion : couches additionnées, couches individuelles, recherche dans les listes
+
+- **Murs épais dessinés en couches** (par exemple 20 enduit + 200 brique + 120 laine) : les morceaux qui se touchent côte à côte sont **additionnés en un seul mur** de 340 mm (case « Additionner les couches dessinées côte à côte en un seul mur », cochée par défaut). Le tableau affiche « 340 = 20 + 200 + 120 ». Un trait d'enduit sans ligne propre (écart de 30 mm au plus) compte aussi.
+- **Couches individuelles** : une liste de 15 couches (enduit extérieur, brique, parpaing, béton, pierre, terre crue, laine de verre, laine minérale, fibre de bois, polystyrène, BA13, BA18, enduit intérieur, bardage bois, lame d'air). Sous chaque mur à plusieurs couches, une liste par couche ; le mur est alors fait de ces couches, avec leurs épaisseurs mesurées, dans un style créé à la conversion.
+- **Recherche** : les listes de styles de mur et de couches ont un champ en haut : on tape, la liste se réduit.
+- Commande `wallconvert` : `stack`, `layerTypes` ; `planconvert` : `wallStack`, `wallLayerTypes`.
+- L'ordre des couches est celui du dessin (sens du mur) : si l'extérieur est du mauvais côté, la commande « Inverser » du mur le remet.
+
 ## Modules hydrauliques de PAC, et TAB pour le tableau électrique
 
 - **Équipements** : deux nouveaux types, « Module hydraulique (mural) » (840 × 440 × 390 mm, 4, 6 et 8 kW) et « Module hydraulique (au sol, avec ballon) » (595 × 625 mm, ballon de 180 l haut de 1650 mm, ou 230 l haut de 1850 mm). Tailles courantes du marché, à corriger selon l'appareil choisi (les noms de marque ne sont pas utilisés). Symbole en plan : le mural montre ses 4 raccords, celui au sol son ballon rond et sa partie hydraulique.
