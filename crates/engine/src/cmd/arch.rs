@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(WallAddM::new(s)))),
         CommandSpec::new("wallstyleedit", "Wall Styles", run_wallstyleedit).params(
             "{} → {styles, current} | {name, description?, components?: [{name, thickness (mm), pattern?, patternScale?, \
-             patternAngle?, color?, priority?, function?: structure|insulation|finish|membrane|airGap, returnsAtOpenings?}], \
+             patternAngle?, color?, priority?, function?: structure|insulation|finish|membrane|airGap, returnsAtOpenings?, studs? ({widthMm, spacingMm, lengthMm? (default: the wall's height), color?, doubled? (true: two side by side), doubleAboveMm? (doubled when the wall is higher than this)})}], \
              defaultHeight? (mm), copyFrom?} → {style, regenerated, kept} | {delete: name} | {name, rename: newName}",
         ),
         CommandSpec::new("wallelevation", "Wall Elevation", run_wallelevation)

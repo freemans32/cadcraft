@@ -22,11 +22,26 @@ pub struct StudSpec {
     pub length_mm: Option<f64>,
     #[serde(default)]
     pub color: Color,
+    /// Every stud doubled (two side by side), whatever the height of the wall.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub doubled: bool,
+    /// The studs are doubled when the wall is higher than this, mm. `None`: no such rule; the limit depends on the profile, the spacing and the
+    /// boards, so it is the user's own value (from the maker's tables or the code that applies), never one chosen here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_above_mm: Option<f64>,
 }
 
 impl StudSpec {
+    /// Whether the studs of a wall `height_mm` high are doubled: asked for, or the wall is above the height set.
+    pub fn is_doubled(&self, height_mm: f64) -> bool {
+        self.doubled || self.double_above_mm.is_some_and(|h| height_mm > h)
+    }
+
     pub(super) fn validate(&self, name: &str) -> Result<()> {
         let ok = |v: f64, max: f64| v.is_finite() && v > 0.0 && v <= max;
+        if !self.double_above_mm.is_none_or(|h| ok(h, 20_000.0)) {
+            return Err(invalid(format!("Component \"{name}\": the height above which the studs are doubled must be above 0.")));
+        }
         if !ok(self.width_mm, 2000.0) || !ok(self.spacing_mm, 5000.0) || self.spacing_mm < self.width_mm || !self.length_mm.is_none_or(|l| ok(l, 20_000.0)) {
             return Err(invalid(format!("Component \"{name}\": the studs need a width, a spacing (at least the width) and a length above 0.")));
         }
@@ -42,7 +57,9 @@ pub struct StudCount {
     pub width_mm: f64,
     pub depth_mm: f64,
     pub length_mm: f64,
+    /// Doubled studs count twice: `count` is the number of pieces.
     pub count: usize,
+    pub doubled: bool,
 }
 
 /// One stud: its component, and its four corners in the block's coordinates.
@@ -98,7 +115,7 @@ impl WallParams {
                 if c.thickness <= 0.0 || c.function == ComponentFunction::Membrane {
                     continue;
                 }
-                let w = self.units.to_units(st.width_mm);
+                let w = self.units.to_units(st.width_mm) * if st.is_doubled(self.height) { 2.0 } else { 1.0 };
                 for at in centres(length, w, self.units.to_units(st.spacing_mm)) {
                     if cuts.iter().any(|(from, to)| at + w / 2.0 > *from && at - w / 2.0 < *to) {
                         continue;
@@ -163,13 +180,15 @@ impl WallParams {
             .enumerate()
             .filter_map(|(k, c)| {
                 let st = c.studs?;
-                let count = studs.iter().filter(|s| s.component == k).count();
+                let doubled = st.is_doubled(self.height);
+                let count = studs.iter().filter(|s| s.component == k).count() * if doubled { 2 } else { 1 };
                 (count > 0).then(|| StudCount {
                     component: c.name.clone(),
                     width_mm: st.width_mm,
                     depth_mm: c.thickness,
                     length_mm: st.length_mm.unwrap_or(self.height),
                     count,
+                    doubled,
                 })
             })
             .collect()

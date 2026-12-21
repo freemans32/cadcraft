@@ -507,3 +507,25 @@ fn a_framed_wall_draws_its_studs_and_counts_them_but_none_across_an_opening() {
     assert_eq!(part.stud_counts().first().map(|s| s.length_mm), Some(2500.0));
     assert!(w.to_xdata().is_ok() && WallParams::from_xdata(&w.to_xdata().unwrap()).is_some());
 }
+
+#[test]
+fn studs_are_doubled_when_asked_or_when_the_wall_is_higher_than_the_height_set() {
+    let studs = |w: &WallParams| w.stud_counts().iter().find(|s| s.component.starts_with("Studs 48")).map(|s| (s.count, s.doubled)).expect("metal studs");
+    let mut w = wall(style("Partition 72/48"), &[(0.0, 0.0), (2400.0, 0.0)], false, WallJustification::Center);
+    let (plain, doubled) = studs(&w);
+    assert!(!doubled);
+    // No height is set by default: the limit is the user's own value, so a high wall is not doubled by itself.
+    w.height = 6000.0;
+    assert_eq!(studs(&w), (plain, false));
+    // Doubled by hand, or above the height the style names.
+    let set = |w: &mut WallParams, f: &dyn Fn(&mut StudSpec)| w.style.components.iter_mut().filter_map(|c| c.studs.as_mut()).for_each(f);
+    set(&mut w, &|st| st.doubled = true);
+    assert_eq!(studs(&w), (plain * 2, true));
+    set(&mut w, &|st| {
+        st.doubled = false;
+        st.double_above_mm = Some(5000.0);
+    });
+    assert_eq!(studs(&w), (plain * 2, true));
+    w.height = 4000.0;
+    assert_eq!(studs(&w), (plain, false));
+}

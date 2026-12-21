@@ -159,7 +159,7 @@ impl WallComponent {
     }
     /// The same component with studs `width_mm` wide every `spacing_mm` (centre to centre), as long as the wall is high, or `length_mm` when it is given.
     pub fn framed(mut self, width_mm: f64, spacing_mm: f64, length_mm: Option<f64>, color: Color) -> Self {
-        self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color });
+        self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color, doubled: false, double_above_mm: None });
         self
     }
     /// The same component wrapping into openings.
