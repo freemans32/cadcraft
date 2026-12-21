@@ -32,6 +32,7 @@ log = { workspace = true }
 rstar = { version = "0.14", default-features = false }
 # perso-3d (FORK-3D.md): the solid kernel seam, only with the `3d` feature.
 cadcraft-3d-kernel = { path = "../3d-kernel", optional = true }
+cadcraft-3d-render = { path = "../3d-render", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -46,4 +47,4 @@ cadcraft-io = { workspace = true }
 
 # perso-3d (FORK-3D.md): solids (BOX…) through crates/3d-kernel.
 [features]
-3d = ["dep:cadcraft-3d-kernel"]
+3d = ["dep:cadcraft-3d-kernel", "dep:cadcraft-3d-render"]

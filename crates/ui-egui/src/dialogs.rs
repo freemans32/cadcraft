@@ -30,6 +30,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let mut open = true;
     match d.as_str() {
         "spacemouse" => crate::spacemouse::dialog(app, ctx, &mut open),
+        #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
+        "view3d" => crate::view3d::dialog(app, ctx, &mut open),
         "language" => language(app, ctx, &mut open),
         "layers" => crate::layers::dialog(app, ctx, &mut open),
         "qselect" => crate::quick::qselect_dialog(app, ctx, &mut open),

@@ -1,6 +1,7 @@
 //! perso-3d (FORK-3D.md): solids made by the kernel seam (`cadcraft-3d-kernel`). Until solids
 //! are stored as such (phase 3), a solid is drawn as its polyface mesh, which DXF, DWG and
 //! every other CAD program read. BOX: a box from a corner, its length (X), width (Y), height (Z).
+//! VIEW3D: the model seen in 3D (`cadcraft-3d-render`) as a PNG, for scripts and agents.
 
 use std::collections::HashMap;
 
@@ -22,7 +23,38 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Modeling", "Box"])
             .params("{corner: [x,y,z] (lowest corner, z optional: 0), length (X, mm, > 0), width (Y), height (Z)}")
             .interactive(|_| Ok(Box::new(BoxM::default()))),
+        CommandSpec::new("view3d", "3D View", run_view3d)
+            .params(
+                "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
+                 the south-east isometric view), width? | height? (pixels, 16 to 4096; default 1200 × 800), background?: dark|white} \
+                 → {pngBase64, width, height, triangles, segments, truncated}",
+            )
+            .noundo(),
     ]
+}
+
+fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
+    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background"])?;
+    let num = |k: &str, def: f64, lo: f64, hi: f64| match p.get(k) {
+        None | Some(Value::Null) => Ok(def),
+        Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad("view3d", format!("`{k}` must be a number from {lo} to {hi}"))),
+    };
+    let (yaw, pitch) = (num("yaw", -45.0, -3600.0, 3600.0)?, num("pitch", 35.264, -89.9, 89.9)?);
+    let (w, h) = (num("width", 1200.0, 16.0, 4096.0)? as u32, num("height", 800.0, 16.0, 4096.0)? as u32);
+    let bg = match p.get("background").and_then(Value::as_str) {
+        None | Some("dark") => cadcraft_color::Rgb(33, 40, 48),
+        Some("white") => cadcraft_color::Rgb(255, 255, 255),
+        Some(o) => return Err(bad("view3d", format!("unknown background `{o}` (dark or white)"))),
+    };
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc()?);
+    let cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, w, h);
+    let f = cadcraft_3d_render::render(&scene, &cam, w, h, bg);
+    let mut png = Vec::new();
+    cadcraft_render::raster::write_rgba_png(&mut png, f.width, f.height, &f.rgba).ok_or_else(|| EngineError::Other("PNG encoding failed".into()))?;
+    Ok(json!({
+        "pngBase64": super::file::base64_encode(&png), "width": f.width, "height": f.height,
+        "triangles": scene.tris.len(), "segments": scene.segs.len(), "truncated": scene.truncated,
+    }))
 }
 
 fn point3(v: &Value) -> Option<[f64; 3]> {
@@ -162,5 +194,25 @@ mod tests {
         let p = super::polyface(&m).unwrap();
         let hidden = p.faces.iter().flatten().filter(|i| **i < 0).count();
         assert_eq!((p.faces.len(), hidden), (12, 12));
+    }
+
+    /// A wall with a door, seen from the front: the door is a hole through the wall.
+    #[test]
+    fn a_door_is_a_hole_in_the_wall_seen_in_3d() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        let w = s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]], "height": 2500, "justification": "center"})).unwrap();
+        s.execute("openingadd", &json!({"at": [2000, 0], "type": "door", "width": 900, "height": 2100})).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let (lo, hi) = scene.bounds().unwrap();
+        assert!(hi.z - lo.z >= 2400.0, "the wall stands up: {lo:?} {hi:?}");
+        let cam = cadcraft_3d_render::Camera { target: cadcraft_geom::Vec3::new(2000.0, 0.0, 1250.0), yaw: -90.0, pitch: 0.0, scale: 0.1 };
+        let f = cadcraft_3d_render::render(&scene, &cam, 500, 300, cadcraft_color::Rgb(0, 0, 0));
+        // 0.1 px/mm: the door's middle (1 m up) and the wall beside it (1.5 m to the left).
+        let (cx, cy) = (250, 150 + 25);
+        assert_eq!(f.picked(cx, cy).map(|h| h.hex()), None, "seen through the door");
+        assert_eq!(f.picked(cx - 150, cy).map(|h| h.hex()).as_deref(), w["handle"].as_str(), "the wall beside it");
+        let r = s.execute("view3d", &json!({"width": 64, "height": 48})).unwrap();
+        assert!(r["pngBase64"].as_str().is_some_and(|b| b.len() > 100) && r["triangles"].as_u64() > Some(0));
     }
 }

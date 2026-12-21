@@ -1,0 +1,184 @@
+//! An orbiting camera with a parallel projection, and a software renderer: flat-shaded
+//! triangles and one-pixel segments with a depth buffer, plus which object each pixel shows
+//! (for picking). Works the same with no GPU (CLI, MCP, tests) and in the window.
+//!
+//! shortcut: the CPU draws every frame; past a few hundred thousand triangles orbiting gets
+//! slow. A GPU path (wgpu, WebGL2-compatible) can take the same scene when that matters.
+
+use cadcraft_color::Rgb;
+use cadcraft_doc::Handle;
+use cadcraft_geom::Vec3;
+
+use crate::Scene;
+
+/// Largest image side, pixels.
+pub const MAX_SIDE: u32 = 8192;
+/// Steepest look up or down, degrees: straight down has no "up" on screen.
+const MAX_PITCH: f64 = 89.9;
+
+/// Looks at `target` from the direction `yaw` (degrees from +X, counter-clockwise seen from
+/// above) and `pitch` (degrees above the XY plane), `scale` pixels per drawing unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub target: Vec3,
+    pub yaw: f64,
+    pub pitch: f64,
+    pub scale: f64,
+}
+
+impl Default for Camera {
+    /// The south-east isometric view: from +X, −Y, +Z.
+    fn default() -> Self {
+        Camera { target: Vec3::new(0.0, 0.0, 0.0), yaw: -45.0, pitch: 35.264, scale: 1.0 }
+    }
+}
+
+impl Camera {
+    /// From the eye towards the target, then the screen's right and up.
+    fn axes(&self) -> (Vec3, Vec3, Vec3) {
+        let (y, p) = (self.yaw.to_radians(), self.pitch.clamp(-MAX_PITCH, MAX_PITCH).to_radians());
+        let back = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), p.sin());
+        let right = Vec3::new(-y.sin(), y.cos(), 0.0);
+        let up = back.cross(right);
+        (back, right, up)
+    }
+
+    /// The camera at this yaw and pitch that shows `scene` whole in `width` × `height`.
+    pub fn fit(scene: &Scene, yaw: f64, pitch: f64, width: u32, height: u32) -> Camera {
+        let mut c = Camera { yaw, pitch, ..Camera::default() };
+        let Some((lo, hi)) = scene.bounds() else { return c };
+        c.target = (lo + hi) * 0.5;
+        let (_, right, up) = c.axes();
+        // Every point on screen: centre on what they span (a box's corners would leave room for
+        // its empty corners, beside an L-shaped wall).
+        let (mut r0, mut r1, mut u0, mut u1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in scene.tris.iter().flat_map(|t| t.p).chain(scene.segs.iter().flat_map(|s| [s.a, s.b])) {
+            let v = p - c.target;
+            (r0, r1, u0, u1) = (r0.min(v.dot(right)), r1.max(v.dot(right)), u0.min(v.dot(up)), u1.max(v.dot(up)));
+        }
+        c.target = c.target + right * ((r0 + r1) / 2.0) + up * ((u0 + u1) / 2.0);
+        let (w, h) = (r1 - r0, u1 - u0);
+        let s = (f64::from(width) / w.max(1e-9)).min(f64::from(height) / h.max(1e-9)) * 0.9;
+        c.scale = if s.is_finite() && s > 0.0 { s } else { 1.0 };
+        c
+    }
+
+    /// Turn by `dyaw` and `dpitch` degrees about the target.
+    pub fn orbit(&mut self, dyaw: f64, dpitch: f64) {
+        self.yaw = (self.yaw + dyaw).rem_euclid(360.0);
+        self.pitch = (self.pitch + dpitch).clamp(-MAX_PITCH, MAX_PITCH);
+    }
+
+    /// Move the target by `dx`, `dy` pixels on screen.
+    pub fn pan(&mut self, dx: f64, dy: f64) {
+        let (_, right, up) = self.axes();
+        self.target = self.target - right * (dx / self.scale) + up * (dy / self.scale);
+    }
+
+    /// Zoom by `factor` (above 1: closer).
+    pub fn zoom(&mut self, factor: f64) {
+        if factor.is_finite() && factor > 0.0 {
+            self.scale = (self.scale * factor).clamp(1e-12, 1e12);
+        }
+    }
+}
+
+/// A rendered image: RGBA pixels, row by row from the top, and the object at each pixel.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+    pub pick: Vec<Option<Handle>>,
+}
+
+impl Frame {
+    /// The object shown at pixel (`x`, `y`), if any.
+    pub fn picked(&self, x: u32, y: u32) -> Option<Handle> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        self.pick.get(y as usize * self.width as usize + x as usize).copied().flatten()
+    }
+}
+
+/// Draw `scene` seen by `cam` on `background`, `width` × `height` pixels (1 to [`MAX_SIDE`]).
+pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: Rgb) -> Frame {
+    let (w, h) = (width.clamp(1, MAX_SIDE), height.clamp(1, MAX_SIDE));
+    let n = w as usize * h as usize;
+    let mut rgba = Vec::with_capacity(n * 4);
+    for _ in 0..n {
+        rgba.extend_from_slice(&[background.0, background.1, background.2, 255]);
+    }
+    let mut f = Frame { width: w, height: h, rgba, pick: vec![None; n] };
+    let mut depth = vec![f64::NEG_INFINITY; n];
+    let (back, right, up) = cam.axes();
+    let lamp = (back + up * 0.8 - right * 0.5).normalized();
+    let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+    let project = |p: Vec3| {
+        let v = p - cam.target;
+        (cx + v.dot(right) * cam.scale, cy - v.dot(up) * cam.scale, v.dot(back))
+    };
+    let mut put = |f: &mut Frame, x: i64, y: i64, z: f64, rgb: Rgb, handle: Handle| {
+        if x < 0 || y < 0 || x >= i64::from(w) || y >= i64::from(h) {
+            return;
+        }
+        let i = y as usize * w as usize + x as usize;
+        if z >= depth[i] {
+            depth[i] = z;
+            f.rgba[i * 4..i * 4 + 3].copy_from_slice(&[rgb.0, rgb.1, rgb.2]);
+            f.pick[i] = Some(handle);
+        }
+    };
+    for t in &scene.tris {
+        let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]);
+        let len = n.len();
+        if len <= 0.0 || !len.is_finite() {
+            continue;
+        }
+        // The face turned towards the eye, lit from above the viewer's left shoulder: faces of
+        // the three directions of an isometric view each get their own shade.
+        let n = if n.dot(back) < 0.0 { n * (-1.0 / len) } else { n * (1.0 / len) };
+        let light = 0.3 + 0.7 * n.dot(lamp).max(0.0);
+        let shade = |c: u8| (f64::from(c) * light).round().clamp(0.0, 255.0) as u8;
+        let rgb = Rgb(shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2));
+        let [a, b, c] = t.p.map(project);
+        let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+        if area.abs() < 1e-12 {
+            continue;
+        }
+        let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
+        let x1 = a.0.max(b.0).max(c.0).ceil().min(f64::from(w) - 1.0) as i64;
+        let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
+        let y1 = a.1.max(b.1).max(c.1).ceil().min(f64::from(h) - 1.0) as i64;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let w0 = ((b.0 - px) * (c.1 - py) - (b.1 - py) * (c.0 - px)) / area;
+                let w1 = ((c.0 - px) * (a.1 - py) - (c.1 - py) * (a.0 - px)) / area;
+                let w2 = 1.0 - w0 - w1;
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    put(&mut f, x, y, w0 * a.2 + w1 * b.2 + w2 * c.2, rgb, t.handle);
+                }
+            }
+        }
+    }
+    // Segments win against the faces they lie on: drawn a little nearer than they are.
+    let bias = 2.0 / cam.scale;
+    let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
+    for s in &scene.segs {
+        let rgb = if s.aci7 { if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) } } else { s.rgb };
+        let (a, b) = (project(s.a), project(s.b));
+        let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
+        if !steps.is_finite() {
+            continue;
+        }
+        let steps = steps.max(1.0) as i64;
+        for k in 0..=steps {
+            let t = k as f64 / steps as f64;
+            let (x, y, z) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t);
+            put(&mut f, x.floor() as i64, y.floor() as i64, z + bias, rgb, s.handle);
+        }
+    }
+    f
+}

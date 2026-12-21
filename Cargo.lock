@@ -849,6 +849,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cadcraft-3d-render"
+version = "0.22.1"
+dependencies = [
+ "cadcraft-color",
+ "cadcraft-doc",
+ "cadcraft-geom",
+ "cadcraft-render",
+]
+
+[[package]]
 name = "cadcraft-cli"
 version = "0.22.1"
 dependencies = [
@@ -940,6 +950,7 @@ name = "cadcraft-engine"
 version = "0.22.1"
 dependencies = [
  "cadcraft-3d-kernel",
+ "cadcraft-3d-render",
  "cadcraft-collab",
  "cadcraft-color",
  "cadcraft-constraints",
@@ -1067,6 +1078,7 @@ dependencies = [
 name = "cadcraft-ui-egui"
 version = "0.22.1"
 dependencies = [
+ "cadcraft-3d-render",
  "cadcraft-collab",
  "cadcraft-collab-client",
  "cadcraft-color",

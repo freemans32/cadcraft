@@ -93,4 +93,4 @@ hidapi = { version = "2.6.7", default-features = false, features = ["linux-nativ
 
 # perso-3d (FORK-3D.md): CADCraft 3D, `cargo build -p cadcraft --features 3d`.
 [features]
-3d = ["cadcraft-engine/3d"]
+3d = ["cadcraft-engine/3d", "cadcraft-ui-egui/3d"]

@@ -120,10 +120,19 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, args: &Value) -> Result<Value,
     let r = match name {
         "command_line" => b.call("cmdline.input", a),
         "script" => b.call("cmdline.script", a),
-        "execute" => b.call(
-            "engine.execute",
-            json!({"command": a.get("command").cloned().unwrap_or(Value::Null), "params": a.get("params").cloned().unwrap_or(json!({}))}),
-        ),
+        "execute" => {
+            let r = b.call(
+                "engine.execute",
+                json!({"command": a.get("command").cloned().unwrap_or(Value::Null), "params": a.get("params").cloned().unwrap_or(json!({}))}),
+            );
+            // perso-3d (FORK-3D.md): a command that answers a picture (VIEW3D) gives it as an image.
+            if let Ok(v) = &r
+                && let Some(data) = v.get("pngBase64").and_then(Value::as_str)
+            {
+                return Ok(json!({"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}));
+            }
+            r
+        }
         "list_commands" => b.call("engine.commands", json!({})).map(|v| {
             let f = a.get("filter").and_then(Value::as_str).map(str::to_ascii_lowercase);
             match (v, f) {

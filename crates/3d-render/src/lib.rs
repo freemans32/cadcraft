@@ -1,0 +1,11 @@
+//! perso-3d (FORK-3D.md): the drawing seen in 3D. [`Scene::of_model`] turns the model space into
+//! triangles and segments; [`render`] draws them from a [`Camera`] without a GPU.
+
+mod scene;
+mod view;
+
+pub use scene::{MAX_ITEMS, Scene, Seg, Tri};
+pub use view::{Camera, Frame, MAX_SIDE, render};
+
+#[cfg(test)]
+mod tests;

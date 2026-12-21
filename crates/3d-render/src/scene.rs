@@ -1,0 +1,475 @@
+//! The drawing's model space as triangles and segments in 3D, in drawing units, Z up:
+//! - 3D objects as they are (lines, 3D polylines, 3D faces, polyface meshes);
+//! - other 2D objects as the plan draws them (`cadcraft_render::build`: linetypes, text, hatches,
+//!   blocks), lifted to their elevation, their thickness extruded into vertical faces;
+//! - building objects as solids, with the sizes the IFC export gives them: walls (cut where
+//!   their openings are), slabs, columns, beams, ducts, pipes, equipment, units, terminals,
+//!   furniture, fixtures. Roofs, spaces and electrical devices keep their plan.
+
+use std::collections::{HashMap, HashSet};
+
+use cadcraft_color::Rgb;
+use cadcraft_doc::{
+    Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, equipment_of,
+    furniture_of, opening_of, sanitary_of, slab_of, struct_of, wall_of,
+};
+use cadcraft_geom::{Bounds2, Vec2, Vec3};
+use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
+
+/// Most triangles and segments a scene holds; past it the rest is left out and [`Scene::truncated`] says so.
+pub const MAX_ITEMS: usize = 4_000_000;
+/// Sides of the polygon a round duct or pipe is drawn with.
+const ROUND_SIDES: usize = 16;
+/// Height of a terminal, mm, and the altitude of a run or a terminal nothing places (as the IFC export).
+const TERMINAL_MM: f64 = 100.0;
+const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
+const FIXTURE_MM: f64 = 800.0;
+/// The colour faces of colour 7 are shaded from.
+const LIGHT_GREY: Rgb = Rgb(200, 200, 200);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tri {
+    pub p: [Vec3; 3],
+    pub rgb: Rgb,
+    pub handle: Handle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seg {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub rgb: Rgb,
+    /// Colour 7: drawn white on a dark background, black on a light one.
+    pub aci7: bool,
+    pub handle: Handle,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    pub tris: Vec<Tri>,
+    pub segs: Vec<Seg>,
+    /// Something was left out: [`MAX_ITEMS`], or the plan's own budgets (`DisplayList::truncated`).
+    pub truncated: bool,
+}
+
+/// The colour of an object as the plan resolved it.
+#[derive(Clone, Copy)]
+struct Ink {
+    rgb: Rgb,
+    aci7: bool,
+}
+
+impl Ink {
+    fn face(self) -> Rgb {
+        if self.aci7 { LIGHT_GREY } else { self.rgb }
+    }
+}
+
+impl Scene {
+    /// The smallest box holding every point, `None` for an empty scene.
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        let pts = self.tris.iter().flat_map(|t| t.p).chain(self.segs.iter().flat_map(|s| [s.a, s.b]));
+        pts.fold(None, |b, p| {
+            let (lo, hi) = b.unwrap_or((p, p));
+            Some((Vec3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z)), Vec3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z))))
+        })
+    }
+
+    /// The model space of `d`.
+    pub fn of_model(d: &Drawing) -> Scene {
+        let ext = d.model.iter().fold(Bounds2::default(), |b, e| {
+            let eb = cadcraft_doc::extent_bounds(d, e);
+            if eb.is_empty() {
+                b
+            } else if b.is_empty() {
+                eb
+            } else {
+                b.union(&eb)
+            }
+        });
+        let size = if ext.is_empty() { 1.0 } else { ext.min.dist(ext.max).max(1e-9) };
+        // About half a pixel of a 2500-pixel view of the whole drawing.
+        let opts = Options { tolerance: size * 2e-4, min_dash: size * 4e-4, ..Options::default() };
+        let dl = cadcraft_render::build(d, &Space::Model, &opts);
+        let mut s = Scene { truncated: dl.truncated, ..Scene::default() };
+        let ink: HashMap<Handle, Ink> = dl.prims.iter().rev().map(|p| (p.handle, Ink { rgb: p.color, aci7: p.aci7 })).collect();
+        let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
+        let mut solid: HashSet<Handle> = HashSet::new();
+        for e in d.model.iter() {
+            // An object the plan does not draw (a 3D face with every edge hidden) takes its own colour.
+            let k = ink.get(&e.handle).copied().unwrap_or_else(|| own_ink(d, e));
+            if !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()) {
+                continue;
+            }
+            if s.object(d, e, k, mm) {
+                solid.insert(e.handle);
+            }
+        }
+        s.plan(d, &dl, &ink, &solid);
+        s
+    }
+
+    fn full(&mut self) -> bool {
+        let full = self.tris.len() + self.segs.len() >= MAX_ITEMS;
+        self.truncated |= full;
+        full
+    }
+
+    fn tri(&mut self, p: [Vec3; 3], rgb: Rgb, handle: Handle) {
+        if !self.full() {
+            self.tris.push(Tri { p, rgb, handle });
+        }
+    }
+
+    fn seg(&mut self, a: Vec3, b: Vec3, k: Ink, handle: Handle) {
+        if !self.full() {
+            self.segs.push(Seg { a, b, rgb: k.rgb, aci7: k.aci7, handle });
+        }
+    }
+
+    fn quad(&mut self, q: [Vec3; 4], rgb: Rgb, h: Handle) {
+        self.tri([q[0], q[1], q[2]], rgb, h);
+        self.tri([q[0], q[2], q[3]], rgb, h);
+    }
+
+    /// An object drawn in 3D by itself (a 3D object or a building object): true when it was,
+    /// so the plan leaves it out.
+    fn object(&mut self, d: &Drawing, e: &Entity, k: Ink, mm: f64) -> bool {
+        let h = e.handle;
+        match &e.kind {
+            EntityKind::Line(l) => {
+                self.seg(l.a, l.b, k, h);
+                self.thick(&[l.a, l.b], e.common.thickness, k, h);
+                true
+            }
+            EntityKind::Polyline3d(p) => {
+                let n = p.points.len();
+                let pieces = if p.closed { n } else { n.saturating_sub(1) };
+                for i in 0..pieces {
+                    if let (Some(a), Some(b)) = (p.points.get(i), p.points.get((i + 1) % n)) {
+                        self.seg(*a, *b, k, h);
+                    }
+                }
+                true
+            }
+            EntityKind::Face3d(f) => {
+                let c = f.corners;
+                self.quad(c, k.face(), h);
+                for i in 0..4 {
+                    if f.hidden_edges & (1 << i) == 0 {
+                        self.seg(c[i], c[(i + 1) % 4], k, h);
+                    }
+                }
+                true
+            }
+            EntityKind::PolyfaceMesh(m) => {
+                for f in &m.faces {
+                    let Some(face) = m.face3d(f) else { continue };
+                    let c = face.corners;
+                    self.tri([c[0], c[1], c[2]], k.face(), h);
+                    if c[3] != c[2] {
+                        self.tri([c[0], c[2], c[3]], k.face(), h);
+                    }
+                    for i in 0..4 {
+                        if face.hidden_edges & (1 << i) == 0 && c[i] != c[(i + 1) % 4] {
+                            self.seg(c[i], c[(i + 1) % 4], k, h);
+                        }
+                    }
+                }
+                true
+            }
+            EntityKind::Insert(i) => self.building(d, e, i, k, mm),
+            _ => false,
+        }
+    }
+
+    /// A building object as solids (sizes as the IFC export writes them); false for any other block reference.
+    fn building(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64) -> bool {
+        let (h, rgb) = (e.handle, k.face());
+        let at = Vec2::new(i.insert.x, i.insert.y);
+        let u = |v: f64| v / mm;
+        let world = |p: Vec2| {
+            let (s, c) = i.rotation.sin_cos();
+            let (x, y) = (p.x * i.scale.x, p.y * i.scale.y);
+            Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
+        };
+        // A box `across` long along the reference's turn and `deep` wide, centred on it (mm), as the IFC export writes it.
+        let boxed = |s: &mut Scene, across: f64, deep: f64, z0: f64, tall: f64| {
+            let (sn, cs) = i.rotation.sin_cos();
+            let (hx, hy) = (u(across) / 2.0, u(deep) / 2.0);
+            let ring: Vec<Vec2> =
+                [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)].iter().map(|&(x, y)| at + Vec2::new(x * cs - y * sn, x * sn + y * cs)).collect();
+            s.prism(&ring, &[], u(z0), u(z0 + tall), k, h);
+        };
+        if let Some(w) = wall_of(e) {
+            self.wall(d, &w, i, k, h);
+        } else if let Some(sl) = slab_of(e) {
+            let outline: Vec<Vec2> = sl.outline.iter().map(|p| world(*p)).collect();
+            let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|r| r.iter().map(|p| world(*p)).collect()).collect();
+            self.prism(&outline, &holes, u(sl.elevation_mm - sl.thickness_mm), u(sl.elevation_mm), k, h);
+        } else if let Some(st) = struct_of(e) {
+            let Some(sec) = st.profile() else { return false };
+            let su = |v: f64| st.units.to_units(v);
+            let column = st.kind == StructKind::Column;
+            let local: Vec<Vec2> = if column {
+                let (hx, hy) = (su(sec.b_mm) / 2.0, su(sec.h_mm) / 2.0);
+                vec![Vec2::new(-hx, -hy), Vec2::new(hx, -hy), Vec2::new(hx, hy), Vec2::new(-hx, hy)]
+            } else {
+                let (x0, x1, half) = (su(st.trim_start_mm), st.length - su(st.trim_end_mm), su(sec.b_mm) / 2.0);
+                vec![Vec2::new(x0, -half), Vec2::new(x1, -half), Vec2::new(x1, half), Vec2::new(x0, half)]
+            };
+            let ring: Vec<Vec2> = local.iter().map(|p| world(*p)).collect();
+            let tall = if column { st.height_mm } else { sec.h_mm };
+            self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
+        } else if let Some((p, a, b)) = d.duct_ends(h) {
+            let (w, t) = match p.shape {
+                DuctShape::Round => (p.diameter_mm, p.diameter_mm),
+                DuctShape::Rectangular => (p.width_mm, p.height_mm),
+            };
+            let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + t / 2.0;
+            self.run((a, b), u(z), (u(w), u(t)), p.shape == DuctShape::Round, rgb, h);
+        } else if let Some((p, a, b)) = d.pipe_ends(h) {
+            let dia = p.dn_mm + 2.0 * p.insulation_mm;
+            let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + dia / 2.0;
+            self.run((a, b), u(z), (u(dia), u(dia)), true, rgb, h);
+        } else if let Some(q) = equipment_of(e) {
+            boxed(self, q.length_mm, q.width_mm, q.bottom_mm.unwrap_or(0.0), q.height_mm);
+        } else if let Some(a) = ahu_of(e) {
+            boxed(self, a.width_mm, a.depth_mm, a.bottom_mm.unwrap_or(0.0), a.height_mm.unwrap_or(1000.0));
+        } else if let Some(t) = air_terminal_of(e) {
+            boxed(self, t.model.width_mm, t.model.depth_mm, t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), TERMINAL_MM);
+        } else if let Some(f) = furniture_of(e) {
+            boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), f.height_mm);
+        } else if let Some(f) = sanitary_of(e) {
+            boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), FIXTURE_MM);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// A wall: each straight piece of its centre line between its two faces, from the floor to
+    /// its height, less its openings (below the sill and above the head stay).
+    fn wall(&mut self, d: &Drawing, w: &cadcraft_doc::WallParams, i: &cadcraft_doc::Insert, k: Ink, h: Handle) {
+        let place = cadcraft_doc::Placement {
+            insert: Vec2::new(i.insert.x, i.insert.y),
+            rotation: i.rotation,
+            scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
+        };
+        let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
+        let t = w.thickness();
+        let o0 = match w.justification {
+            WallJustification::Left => 0.0,
+            WallJustification::Center => t / 2.0,
+            WallJustification::Right => t,
+        };
+        let o1 = o0 - t;
+        let side = if place.scale.x * place.scale.y < 0.0 { -1.0 } else { 1.0 };
+        let top = w.units.to_units(w.height);
+        let openings = self.openings_of(d, w, &path);
+        let n = path.len();
+        let pieces = if w.closed { n } else { n.saturating_sub(1) };
+        for seg in 0..pieces {
+            let (Some(&a), Some(&b)) = (path.get(seg), path.get((seg + 1) % n)) else { continue };
+            let len = a.dist(b);
+            if len <= 1e-9 {
+                continue;
+            }
+            let dir = (b - a) / len;
+            let left = Vec2::new(-dir.y, dir.x) * side;
+            let span = |t0: f64, t1: f64| {
+                let (p, q) = (a + dir * t0, a + dir * t1);
+                vec![p + left * o0, q + left * o0, q + left * o1, p + left * o1]
+            };
+            // Bands along the piece: (from, to, bottom, top) with the openings' gaps.
+            let mut cuts: Vec<(f64, f64, f64, f64)> = openings.iter().filter(|o| o.0 == seg).map(|o| (o.1, o.2, o.3, o.4)).collect();
+            cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let mut at = 0.0;
+            for (from, to, sill, head) in cuts {
+                let (from, to) = (from.clamp(at, len), to.clamp(at, len));
+                if from > at {
+                    self.prism(&span(at, from), &[], 0.0, top, k, h);
+                }
+                if to > from {
+                    if sill > 0.0 {
+                        self.prism(&span(from, to), &[], 0.0, sill.min(top), k, h);
+                    }
+                    if head < top {
+                        self.prism(&span(from, to), &[], head.max(0.0), top, k, h);
+                    }
+                }
+                at = at.max(to);
+            }
+            if at < len {
+                self.prism(&span(at, len), &[], 0.0, top, k, h);
+            }
+        }
+    }
+
+    /// The openings the wall keeps (`joints.openings`), each with its sill and head (drawing
+    /// units) read from the door or window found at its middle: (segment, from, to, sill, head).
+    fn openings_of(&self, d: &Drawing, w: &cadcraft_doc::WallParams, path: &[Vec2]) -> Vec<(usize, f64, f64, f64, f64)> {
+        let reach = w.thickness().max(1e-9);
+        let n = path.len().max(1);
+        let found: Vec<(Vec2, f64, f64)> = d
+            .model
+            .iter()
+            .filter_map(|o| match (&o.kind, opening_of(o)) {
+                (EntityKind::Insert(oi), Some(op)) => {
+                    Some((Vec2::new(oi.insert.x, oi.insert.y), op.units.to_units(op.sill_mm), op.units.to_units(op.sill_mm + op.height_mm)))
+                }
+                _ => None,
+            })
+            .collect();
+        w.joints
+            .openings
+            .iter()
+            .filter_map(|c| {
+                let (a, b) = (*path.get(c.segment)?, *path.get((c.segment + 1) % n)?);
+                let len = a.dist(b);
+                let mid = a + (b - a) * (((c.from + c.to) / 2.0) / len.max(1e-12));
+                // A cut with no door or window found at it is a bay: open full height.
+                let (sill, head) = found
+                    .iter()
+                    .filter(|f| f.0.dist(mid) <= reach + (c.to - c.from) / 2.0)
+                    .min_by(|x, y| x.0.dist(mid).total_cmp(&y.0.dist(mid)))
+                    .map_or((0.0, f64::INFINITY), |f| (f.1, f.2));
+                Some((c.segment, c.from, c.to, sill, head))
+            })
+            .collect()
+    }
+
+    /// A vertical prism: `outline` (with `holes`) from `z0` up to `z1`, with its edges drawn.
+    fn prism(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], z0: f64, z1: f64, k: Ink, h: Handle) {
+        if outline.len() < 3 || !z0.is_finite() || !z1.is_finite() || z1 <= z0 {
+            return;
+        }
+        let rgb = k.face();
+        let mut loops = vec![outline.to_vec()];
+        loops.extend(holes.iter().filter(|r| r.len() >= 3).cloned());
+        let caps = triangulate_evenodd(&loops);
+        for t in caps.as_chunks::<3>().0 {
+            let at = |p: Vec2, z: f64| Vec3::new(p.x, p.y, z);
+            self.tri([at(t[0], z0), at(t[1], z0), at(t[2], z0)], rgb, h);
+            self.tri([at(t[0], z1), at(t[1], z1), at(t[2], z1)], rgb, h);
+        }
+        let edge = Ink { rgb: darker(rgb), aci7: false };
+        for r in &loops {
+            let n = r.len();
+            for j in 0..n {
+                let (p, q) = (r[j], r[(j + 1) % n]);
+                let (p0, q0, q1, p1) = (Vec3::new(p.x, p.y, z0), Vec3::new(q.x, q.y, z0), Vec3::new(q.x, q.y, z1), Vec3::new(p.x, p.y, z1));
+                self.quad([p0, q0, q1, p1], rgb, h);
+                self.seg(p0, q0, edge, h);
+                self.seg(p1, q1, edge, h);
+                self.seg(p0, p1, edge, h);
+            }
+        }
+    }
+
+    /// A duct or pipe from `a` to `b`, its section centred at height `z`: round (`size.0` across)
+    /// or `size.0` wide and `size.1` high.
+    fn run(&mut self, (a, b): (Vec2, Vec2), z: f64, size: (f64, f64), round: bool, rgb: Rgb, h: Handle) {
+        let len = a.dist(b);
+        if !(len > 1e-9 && size.0 > 0.0 && size.1 > 0.0) {
+            return;
+        }
+        let d = (b - a) / len;
+        let side = Vec3::new(-d.y, d.x, 0.0);
+        let up = Vec3::new(0.0, 0.0, 1.0);
+        let ring: Vec<(f64, f64)> = if round {
+            (0..ROUND_SIDES)
+                .map(|j| (std::f64::consts::TAU * j as f64 / ROUND_SIDES as f64).sin_cos())
+                .map(|(s, c)| (c * size.0 / 2.0, s * size.0 / 2.0))
+                .collect()
+        } else {
+            let (hw, hh) = (size.0 / 2.0, size.1 / 2.0);
+            vec![(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+        };
+        let (a3, b3) = (Vec3::new(a.x, a.y, z), Vec3::new(b.x, b.y, z));
+        let at = |c: Vec3, (x, y): (f64, f64)| c + side * x + up * y;
+        let n = ring.len();
+        for j in 0..n {
+            let (p, q) = (ring[j], ring[(j + 1) % n]);
+            self.quad([at(a3, p), at(a3, q), at(b3, q), at(b3, p)], rgb, h);
+        }
+        // The ends, as fans (the section is convex).
+        for j in 1..n.saturating_sub(1) {
+            self.tri([at(a3, ring[0]), at(a3, ring[j]), at(a3, ring[j + 1])], rgb, h);
+            self.tri([at(b3, ring[0]), at(b3, ring[j]), at(b3, ring[j + 1])], rgb, h);
+        }
+    }
+
+    /// Vertical faces of a 2D polyline `thickness` high (none at zero), and its copy on top.
+    fn thick(&mut self, pts: &[Vec3], thickness: f64, k: Ink, h: Handle) {
+        if thickness == 0.0 || !thickness.is_finite() {
+            return;
+        }
+        let up = Vec3::new(0.0, 0.0, thickness);
+        for w in pts.windows(2) {
+            self.quad([w[0], w[1], w[1] + up, w[0] + up], k.face(), h);
+            self.seg(w[0] + up, w[1] + up, k, h);
+        }
+    }
+
+    /// Everything else as the plan draws it, at its object's elevation.
+    fn plan(&mut self, d: &Drawing, dl: &DisplayList, ink: &HashMap<Handle, Ink>, solid: &HashSet<Handle>) {
+        let mut last: Option<(Handle, f64, f64)> = None;
+        for p in &dl.prims {
+            if solid.contains(&p.handle) {
+                continue;
+            }
+            let (z, thickness) = match last {
+                Some((h, z, t)) if h == p.handle => (z, t),
+                _ => {
+                    let zt = d.model.get(p.handle).map_or((0.0, 0.0), |e| (elevation(e), e.common.thickness));
+                    last = Some((p.handle, zt.0, zt.1));
+                    zt
+                }
+            };
+            let k = ink.get(&p.handle).copied().unwrap_or(Ink { rgb: p.color, aci7: p.aci7 });
+            let (s, n) = (p.start as usize, p.len as usize);
+            match p.kind {
+                Kind::Polyline => {
+                    let Some(v) = dl.verts.get(s..s + n) else { continue };
+                    let pts: Vec<Vec3> = v.iter().map(|q| Vec3::new(q.x, q.y, z)).collect();
+                    for w in pts.windows(2) {
+                        self.seg(w[0], w[1], k, p.handle);
+                    }
+                    self.thick(&pts, thickness, k, p.handle);
+                }
+                Kind::Tris => {
+                    let Some(v) = dl.tris.get(s..s + n) else { continue };
+                    for t in v.as_chunks::<3>().0 {
+                        let at = |q: Vec2| Vec3::new(q.x, q.y, z);
+                        self.tri([at(t[0]), at(t[1]), at(t[2])], k.face(), p.handle);
+                    }
+                }
+                Kind::Mask | Kind::Point | Kind::Infinite { .. } | Kind::Image { .. } => {}
+            }
+        }
+    }
+}
+
+/// Where a 2D object stands: its elevation, or the Z of its base point.
+fn elevation(e: &Entity) -> f64 {
+    match &e.kind {
+        EntityKind::Circle(c) => c.center.z,
+        EntityKind::Arc(a) => a.center.z,
+        EntityKind::LwPolyline(p) => p.elevation,
+        EntityKind::Insert(i) => i.insert.z,
+        EntityKind::Point(p) => p.p.z,
+        _ => 0.0,
+    }
+}
+
+fn own_ink(d: &Drawing, e: &Entity) -> Ink {
+    let layer = d.layer(&e.common.layer).map_or(cadcraft_color::Color::Index(7), |l| l.color);
+    let aci7 = matches!(e.common.color, cadcraft_color::Color::Index(7) | cadcraft_color::Color::ByBlock)
+        || (e.common.color == cadcraft_color::Color::ByLayer && matches!(layer, cadcraft_color::Color::Index(7)));
+    Ink { rgb: e.common.color.resolve(layer, cadcraft_color::Color::Index(7)), aci7 }
+}
+
+fn darker(c: Rgb) -> Rgb {
+    Rgb(c.0 / 2, c.1 / 2, c.2 / 2)
+}

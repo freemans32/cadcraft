@@ -642,6 +642,11 @@ pub const NO_FILES: &[&str] = &[
     "constraintinfer",
     "constraints.inspect",
     "constraints.dof",
+    // perso-3d (FORK-3D.md): the 3D commands touch no file.
+    #[cfg(feature = "3d")]
+    "box",
+    #[cfg(feature = "3d")]
+    "view3d",
 ];
 
 /// Why command `id` may not run here; `None` when it may. Without roots in force everything may.

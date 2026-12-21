@@ -4946,3 +4946,9 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Total length (m)	Longueur totale (m)
 	Studs of the framed walls	Montants des murs à ossature
 	The other corner must not be in line with the first.	L'autre coin ne doit pas être aligné avec le premier.
+	3D View	Vue 3D
+	No drawing open	Aucun dessin ouvert
+	Some objects are left out	Certains objets sont laissés de côté
+	Top	Dessus
+	Front	Face
+	SE Isometric	Isométrique SE

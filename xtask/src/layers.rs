@@ -39,6 +39,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("hvac", Class::Layer(0)),
     // perso-3d: the solid kernel seam (FORK-3D.md).
     ("3d-kernel", Class::Layer(0)),
+    ("3d-render", Class::Layer(3)),
     ("doc", Class::Layer(1)),
     ("collab", Class::Layer(2)),
     ("constraints", Class::Layer(2)),

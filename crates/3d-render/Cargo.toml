@@ -1,0 +1,16 @@
+[package]
+name = "cadcraft-3d-render"
+description = "CADCraft 3D (perso-3d): the drawing as a 3D scene (3D objects, 2D objects at their elevation and thickness, building objects as solids) and a software renderer with a depth buffer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cadcraft-geom = { workspace = true }
+cadcraft-color = { workspace = true }
+cadcraft-doc = { workspace = true }
+cadcraft-render = { workspace = true }

@@ -21,6 +21,8 @@ cadcraft-color = { workspace = true }
 cadcraft-doc = { workspace = true }
 cadcraft-render = { workspace = true }
 cadcraft-engine = { workspace = true }
+# perso-3d (FORK-3D.md): the 3D view, only with the `3d` feature.
+cadcraft-3d-render = { path = "../3d-render", optional = true }
 cadcraft-collab = { workspace = true }
 cadcraft-collab-client = { workspace = true }
 cadcraft-io = { workspace = true }
@@ -58,3 +60,7 @@ naga = { version = "30", features = ["wgsl-in", "glsl-out", "msl-out"] }
 [build-dependencies]
 serde_json = { workspace = true }
 toml = "1"
+
+# perso-3d (FORK-3D.md): View > 3D View.
+[features]
+3d = ["dep:cadcraft-3d-render", "cadcraft-engine/3d"]
