@@ -3,9 +3,9 @@
 //! A solid is a polyface mesh, which DXF, DWG and every other CAD program read, carrying in its
 //! extended data (`CADCRAFT_SOLID`) the recipe that makes it: primitives, extrusions and the
 //! booleans between them. The kernel rebuilds the solid from it whenever an operation needs it,
-//! so a solid stays exact and editable across saves; a polyface moved since keeps its recipe
-//! (moved with it), and one changed some other way (rotated, edited in another program) is
-//! kept as a mesh and said so.
+//! so a solid stays exact and editable across saves. A polyface moved, turned, scaled or
+//! mirrored since keeps its recipe, under that transformation; one changed some other way
+//! (edited in another program, stretched) is kept as a mesh and said so.
 //!
 //! BOX, CYLINDER, CONE, SPHERE, EXTRUDE make solids; UNION, SUBTRACT and INTERSECT combine them
 //! (regions keep their 2D commands). VIEW3D: the model seen in 3D as a PNG, for scripts and agents.
@@ -39,13 +39,40 @@ const SAME: f64 = 1e-6;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Recipe {
-    Box { corner: [f64; 3], size: [f64; 3] },
-    Cone { base: [f64; 3], radius: f64, top: f64, height: f64 },
-    Sphere { center: [f64; 3], radius: f64 },
-    Extrude { outline: Vec<[f64; 2]>, z0: f64, z1: f64 },
-    Union { of: Vec<Recipe> },
-    Subtract { from: Box<Recipe>, tools: Vec<Recipe> },
-    Intersect { of: Vec<Recipe> },
+    Box {
+        corner: [f64; 3],
+        size: [f64; 3],
+    },
+    Cone {
+        base: [f64; 3],
+        radius: f64,
+        top: f64,
+        height: f64,
+    },
+    Sphere {
+        center: [f64; 3],
+        radius: f64,
+    },
+    Extrude {
+        outline: Vec<[f64; 2]>,
+        z0: f64,
+        z1: f64,
+    },
+    Union {
+        of: Vec<Recipe>,
+    },
+    Subtract {
+        from: Box<Recipe>,
+        tools: Vec<Recipe>,
+    },
+    Intersect {
+        of: Vec<Recipe>,
+    },
+    /// `of` under the affine map `p' = p·A + t` (rows 0-2: A, row 3: t).
+    Placed {
+        m: [[f64; 4]; 4],
+        of: Box<Recipe>,
+    },
 }
 
 impl Recipe {
@@ -63,6 +90,7 @@ impl Recipe {
         match self {
             Recipe::Union { of } | Recipe::Intersect { of } => of.iter().try_for_each(|r| r.check(depth + 1, steps)),
             Recipe::Subtract { from, tools } => std::iter::once(&**from).chain(tools).try_for_each(|r| r.check(depth + 1, steps)),
+            Recipe::Placed { of, .. } => of.check(depth + 1, steps),
             _ => Ok(()),
         }
     }
@@ -81,6 +109,7 @@ impl Recipe {
             Recipe::Union { of } => fold(of, Solid::union),
             Recipe::Intersect { of } => fold(of, Solid::intersect),
             Recipe::Subtract { from, tools } => tools.iter().try_fold(from.make()?, |acc, r| k(acc.subtract(r.make()?))),
+            Recipe::Placed { m, of } => k(of.make()?.transformed(*m)),
         }
     }
 
@@ -97,37 +126,68 @@ impl Recipe {
                 from.moved(by);
                 tools.iter_mut().for_each(|r| r.moved(by));
             }
+            Recipe::Placed { m, .. } => (0..3).for_each(|i| m[3][i] += by[i]),
         }
     }
 }
 
-/// What a solid's extended data holds: its recipe, and where its polyface was when it was made
-/// (vertex count, first vertex, extents), to tell a moved solid from a changed one.
+/// What a solid's extended data holds: its recipe, and its polyface when it was made: vertex
+/// count, four vertices not in one plane (index and place) and the mean of all, to find the
+/// transformation the polyface has had since, and to tell it from any other change.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stored {
     recipe: Recipe,
     n: usize,
-    v0: [f64; 3],
-    lo: [f64; 3],
-    hi: [f64; 3],
+    refs: [(usize, [f64; 3]); 4],
+    mean: [f64; 3],
 }
 
-fn extents(m: &PolyfaceMesh) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
-    let first = m.vertices.first()?;
-    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-    for v in &m.vertices {
-        for (i, c) in [v.x, v.y, v.z].into_iter().enumerate() {
-            (lo[i], hi[i]) = (lo[i].min(c), hi[i].max(c));
-        }
-    }
-    Some(([first.x, first.y, first.z], lo, hi))
+type P3 = [f64; 3];
+
+fn sub(a: P3, b: P3) -> P3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-/// The solid's extended data, or why it can't be kept: a recipe past the size other programs read.
+fn dot(a: P3, b: P3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: P3, b: P3) -> P3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn pos(m: &PolyfaceMesh, i: usize) -> Option<P3> {
+    m.vertices.get(i).map(|v| [v.x, v.y, v.z])
+}
+
+fn mean(m: &PolyfaceMesh) -> P3 {
+    let n = m.vertices.len().max(1) as f64;
+    m.vertices.iter().fold([0.0; 3], |a, v| [a[0] + v.x / n, a[1] + v.y / n, a[2] + v.z / n])
+}
+
+/// Four vertices far apart and not in one plane: the first, the farthest from it, the farthest
+/// from their line, the farthest from their plane.
+fn refs(m: &PolyfaceMesh) -> Option<[(usize, P3); 4]> {
+    let all: Vec<P3> = m.vertices.iter().map(|v| [v.x, v.y, v.z]).collect();
+    let far = |f: &dyn Fn(P3) -> f64| (0..all.len()).max_by(|&a, &b| f(all[a]).total_cmp(&f(all[b])));
+    let p0 = *all.first()?;
+    let i1 = far(&|p| dot(sub(p, p0), sub(p, p0)))?;
+    let u = sub(all[i1], p0);
+    let i2 = far(&|p| {
+        let c = cross(u, sub(p, p0));
+        dot(c, c)
+    })?;
+    let n = cross(u, sub(all[i2], p0));
+    let i3 = far(&|p| dot(n, sub(p, p0)).abs())?;
+    let size = dot(u, u).sqrt();
+    // Not in one plane: the tetrahedron has some volume against the size of the solid.
+    (dot(n, sub(all[i3], p0)).abs() > 1e-9 * size.powi(3)).then_some([(0, p0), (i1, all[i1]), (i2, all[i2]), (i3, all[i3])])
+}
+
+/// The solid's extended data, or none when its recipe is past the size other programs read.
 fn xdata_of(recipe: &Recipe, m: &PolyfaceMesh) -> Option<Vec<RawTag>> {
-    let (v0, lo, hi) = extents(m)?;
-    let json = serde_json::to_string(&Stored { recipe: recipe.clone(), n: m.vertices.len(), v0, lo, hi }).ok()?;
+    let json = serde_json::to_string(&Stored { recipe: recipe.clone(), n: m.vertices.len(), refs: refs(m)?, mean: mean(m) }).ok()?;
     if json.len() > MAX_RECIPE_BYTES || !json.is_ascii() {
         return None;
     }
@@ -137,8 +197,35 @@ fn xdata_of(recipe: &Recipe, m: &PolyfaceMesh) -> Option<Vec<RawTag>> {
     Some(tags)
 }
 
+/// The affine map taking the stored reference points to `now` (`p' = p·A + t`).
+fn map_of(was: [P3; 4], now: [P3; 4]) -> Option<[[f64; 4]; 4]> {
+    let (e, f) = ([sub(was[1], was[0]), sub(was[2], was[0]), sub(was[3], was[0])], [sub(now[1], now[0]), sub(now[2], now[0]), sub(now[3], now[0])]);
+    // A = E⁻¹·F, E's inverse from its cofactors (rows of E are the edges).
+    let det = dot(e[0], cross(e[1], e[2]));
+    if det.abs() < 1e-300 {
+        return None;
+    }
+    let inv_t = [cross(e[1], e[2]), cross(e[2], e[0]), cross(e[0], e[1])].map(|c| c.map(|x| x / det));
+    let mut m = [[0.0; 4]; 4];
+    for (i, row) in m.iter_mut().take(3).enumerate() {
+        for j in 0..3 {
+            // (E⁻¹)ᵢₖ = inv_t[k][i]
+            row[j] = (0..3).map(|k| inv_t[k][i] * f[k][j]).sum();
+        }
+    }
+    for j in 0..3 {
+        m[3][j] = now[0][j] - (0..3).map(|k| was[0][k] * m[k][j]).sum::<f64>();
+    }
+    m[3][3] = 1.0;
+    Some(m)
+}
+
+fn apply(m: &[[f64; 4]; 4], p: P3) -> P3 {
+    [0, 1, 2].map(|j| p[0] * m[0][j] + p[1] * m[1][j] + p[2] * m[2][j] + m[3][j])
+}
+
 /// The recipe of the solid `h`, where its polyface is now: `None` for any other object, an
-/// error for a solid changed since it was made other than by moving it.
+/// error for a solid changed since it was made other than by a transformation of the whole.
 fn recipe_of(d: &Drawing, h: Handle) -> Option<Result<Recipe>> {
     let e = d.entity(h)?;
     let EntityKind::PolyfaceMesh(m) = &e.kind else { return None };
@@ -154,16 +241,24 @@ fn recipe_of(d: &Drawing, h: Handle) -> Option<Result<Recipe>> {
         return changed();
     }
     let Ok(st) = serde_json::from_str::<Stored>(&json) else { return changed() };
-    let Some((v0, lo, hi)) = extents(m) else { return changed() };
-    let by = [lo[0] - st.lo[0], lo[1] - st.lo[1], lo[2] - st.lo[2]];
-    let same = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() <= SAME * (1.0 + b[i].abs()));
-    let shifted = |p: [f64; 3]| [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
-    if m.vertices.len() != st.n || !same(hi, shifted(st.hi)) || !same(v0, shifted(st.v0)) {
+    let now = st.refs.map(|(i, _)| pos(m, i));
+    let (Some(a), Some(b), Some(c), Some(e4)) = (now[0], now[1], now[2], now[3]) else { return changed() };
+    let Some(map) = (if m.vertices.len() == st.n { map_of(st.refs.map(|r| r.1), [a, b, c, e4]) } else { None }) else { return changed() };
+    // The mean of the vertices follows the same map unless something else changed.
+    let size = dot(sub(st.refs[1].1, st.refs[0].1), sub(st.refs[1].1, st.refs[0].1)).sqrt().max(1e-12);
+    let scale = map[..3].iter().map(|r| dot([r[0], r[1], r[2]], [r[0], r[1], r[2]]).sqrt()).fold(1.0, f64::max);
+    let off = sub(apply(&map, st.mean), mean(m));
+    if dot(off, off).sqrt() > 1e-7 * size * scale {
         return changed();
     }
+    let ident = (0..3).all(|i| (0..3).all(|j| (map[i][j] - if i == j { 1.0 } else { 0.0 }).abs() < 1e-12));
     let mut r = st.recipe;
-    if by.iter().any(|c| c.abs() > SAME) {
-        r.moved(by);
+    if ident {
+        if map[3][..3].iter().any(|c| c.abs() > SAME * size) {
+            r.moved([map[3][0], map[3][1], map[3][2]]);
+        }
+    } else {
+        r = Recipe::Placed { m: map, of: Box::new(r) };
     }
     Some(Ok(r))
 }
@@ -720,10 +815,25 @@ mod tests {
         let c = s.execute("cylinder", &json!({"center": [0, 0], "radius": 10, "height": 5})).unwrap();
         let i = s.execute("intersect", &json!({"handles": [u["handle"], c["handle"]]})).unwrap();
         assert!((i["volume"].as_f64().unwrap() - std::f64::consts::PI * 100.0 / 4.0 * 5.0).abs() < 1e-3, "{i}");
-        // Scaled: no longer the solid its recipe makes.
+        // Scaled and turned: still the same solid, under that transformation.
         s.execute("scale", &json!({"handles": [i["handle"]], "base": [0, 0], "factor": 2})).unwrap();
+        s.execute("rotate", &json!({"handles": [i["handle"]], "base": [0, 0], "angle": 90})).unwrap();
+        let k = s.execute("box", &json!({"corner": [-100, -100, 100], "length": 1, "width": 1, "height": 1})).unwrap();
+        let u2 = s.execute("union", &json!({"handles": [i["handle"], k["handle"]]})).unwrap();
+        let quarter = std::f64::consts::PI * 400.0 / 4.0 * 10.0;
+        assert!((u2["volume"].as_f64().unwrap() - (quarter + 1.0)).abs() < 1e-2, "{u2}");
+        // A vertex moved by hand: no longer the solid its recipe makes.
+        let h = cadcraft_doc::Handle::parse_hex(u2["handle"].as_str().unwrap()).unwrap();
+        s.doc_mut()
+            .unwrap()
+            .modify_entity(h, |e| {
+                if let cadcraft_doc::EntityKind::PolyfaceMesh(m) = &mut e.kind {
+                    m.vertices[0].z += 3.0
+                }
+            })
+            .unwrap();
         let k = s.execute("box", &json!({"corner": [0, 0], "length": 1, "width": 1, "height": 1})).unwrap();
-        let e = s.execute("union", &json!({"handles": [i["handle"], k["handle"]]})).unwrap_err().to_string();
+        let e = s.execute("union", &json!({"handles": [u2["handle"], k["handle"]]})).unwrap_err().to_string();
         assert!(e.contains("kept as a mesh"), "{e}");
     }
 }

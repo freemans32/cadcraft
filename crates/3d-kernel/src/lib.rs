@@ -106,6 +106,26 @@ impl Solid {
         Ok(Solid { body, bounds: [lo, hi] })
     }
 
+    /// The solid moved by the affine map `p' = p·A + t` (`m`: rows 0-2 the images of x, y, z,
+    /// row 3 the translation, the fourth column 0, 0, 0, 1). A mirror is allowed; a flattening
+    /// is refused.
+    pub fn transformed(self, m: [[f64; 4]; 4]) -> Result<Solid> {
+        if !m.iter().flatten().all(|v| v.is_finite()) {
+            return Err(Error::Invalid("the transformation must be finite numbers".into()));
+        }
+        self.body.transform(&m).map_err(kernel)?;
+        let [a, b] = self.bounds;
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for k in 0..8 {
+            let p = [if k & 1 == 0 { a[0] } else { b[0] }, if k & 2 == 0 { a[1] } else { b[1] }, if k & 4 == 0 { a[2] } else { b[2] }];
+            for j in 0..3 {
+                let q = p[0] * m[0][j] + p[1] * m[1][j] + p[2] * m[2][j] + m[3][j];
+                (lo[j], hi[j]) = (lo[j].min(q), hi[j].max(q));
+            }
+        }
+        Ok(Solid { body: self.body, bounds: [lo, hi] })
+    }
+
     pub fn subtract(self, tool: Solid) -> Result<Solid> {
         self.boolean(tool, BooleanOp::Subtract)
     }

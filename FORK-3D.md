@@ -38,7 +38,7 @@
 Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, arêtes internes masquées) qui porte dans ses xdata (`CADCRAFT_SOLID`, format `recipe1`) la **recette** qui le fait : primitives, extrusions et booléens, en JSON. Le noyau reconstruit le solide exact chaque fois qu'une opération en a besoin.
 
 - **Écart avec l'étude (§4)** : elle prévoyait d'enregistrer le B-rep lui-même. Un B-rep dépasse vite les 12 Ko que les xdata d'un objet peuvent porter (16 Ko chez les autres logiciels), alors qu'une recette tient en quelques centaines d'octets et donne un historique. Si une recette dépasse quand même 12 Ko, le solide est enregistré comme simple maillage et la commande le dit (`editable: false` et un message).
-- Un polyface **déplacé** depuis (MOVE, dans CADCraft ou ailleurs) garde sa recette, déplacée avec lui. Un polyface **changé autrement** (tourné, mis à l'échelle, modifié dans un autre logiciel) reste un maillage : une opération dessus est refusée avec la raison.
+- Un polyface **déplacé, tourné, mis à l'échelle ou en miroir** depuis (dans CADCraft ou ailleurs) garde sa recette : la transformation est retrouvée à partir de quatre sommets de référence non coplanaires, et vérifiée par la moyenne de tous les sommets. Un polyface **changé autrement** (un sommet déplacé, étiré, modifié dans un autre logiciel) reste un maillage : une opération dessus est refusée avec la raison.
 - Vérifié par le test `solids_come_back_from_dxf_and_dwg_and_combine` : un pavé et un cylindre déplacé, écrits en DXF puis en DWG, relus, puis soustraits : volume exact.
 
 ## Construire et installer
@@ -66,4 +66,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 21 déc. 2026 (nuit) : phase 2, premier jet. Vue › Vue 3D (orbite au glisser, panoramique bouton droit ou milieu, molette, Dessus/Face/Droite/Isométrique SE, Zoom étendu, clic = sélection par la commande `select`), commande `view3d` (PNG, image MCP). Vérifié sur captures réelles de l'application et du serveur MCP sans fenêtre. Rendu sur le processeur : rapide jusqu'à quelques centaines de milliers de triangles ; le GPU viendra si besoin.
 - 21 déc. 2026 (nuit, suite) : toits en 3D (pans coupés là où ils se rencontrent, pignons fermés), escaliers (volée pleine), garde-corps (poteaux et main courante). Vue 3D 2,2× plus rapide, demi-résolution pendant le mouvement.
 - 21 déc. 2026 (nuit, suite) : phase 3, premier jet. CYLINDER, CONE, SPHERE, EXTRUDE ; UNION, SUBTRACT, INTERSECT sur les solides ; BOX enregistre aussi sa recette. Aller-retour DXF et DWG vérifié par un test. Coutures des surfaces rondes masquées. Vérifié visuellement (rendu CLI et application, commandes tapées à la ligne de commande).
-- Suite : arcs dans EXTRUDE, ROTATE/MIRROR des solides (transformer la recette), REVOLVE ; fin de phase 2 (ViewCube, styles filaire/ombré).
+- 22 déc. 2026 (nuit) : les solides tournés, mis à l'échelle ou en miroir restent exacts (transformation du noyau). Vérifié par test et visuellement.
+- Suite : arcs dans EXTRUDE, REVOLVE ; fin de phase 2 (ViewCube, styles filaire/ombré).
