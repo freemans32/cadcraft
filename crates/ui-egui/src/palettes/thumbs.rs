@@ -429,6 +429,17 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
             t.arrow((8.0, 20.0), (8.0, 14.0), t.acc);
             t.arrow((16.0, 20.0), (16.0, 14.0), t.acc);
         }
+        EquipmentKind::HydroWall | EquipmentKind::HydroFloor => {
+            t.rect(6.0, 3.0, 12.0, 18.0, t.base);
+            if kind == EquipmentKind::HydroFloor {
+                t.circle(12.0, 14.0, 4.0, t.acc);
+                t.rect(8.0, 5.0, 8.0, 3.0, t.acc);
+            } else {
+                for x in [8.0, 11.0, 14.0, 17.0] {
+                    t.l((x, 18.0), (x, 21.0), t.acc);
+                }
+            }
+        }
         EquipmentKind::WallRack | EquipmentKind::FloorRack => {
             t.rect(6.0, 3.0, 12.0, 10.0, t.base);
             t.l((9.0, 5.0), (9.0, 11.0), t.acc);

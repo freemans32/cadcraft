@@ -61,10 +61,14 @@ pub enum EquipmentKind {
     WallRack,
     /// A computer rack standing on the floor (24 to 47 U).
     FloorRack,
+    /// The indoor hydraulic module of a heat pump, hung on a wall.
+    HydroWall,
+    /// The indoor hydraulic module of a heat pump standing on the floor, with the hot water tank built in.
+    HydroFloor,
 }
 
 impl EquipmentKind {
-    pub const ALL: [EquipmentKind; 13] = [
+    pub const ALL: [EquipmentKind; 15] = [
         EquipmentKind::Chiller,
         EquipmentKind::VrfOutdoor,
         EquipmentKind::SplitOutdoor,
@@ -78,6 +82,8 @@ impl EquipmentKind {
         EquipmentKind::DehumidifierWall,
         EquipmentKind::WallRack,
         EquipmentKind::FloorRack,
+        EquipmentKind::HydroWall,
+        EquipmentKind::HydroFloor,
     ];
 
     pub fn name(self) -> &'static str {
@@ -95,6 +101,8 @@ impl EquipmentKind {
             EquipmentKind::DehumidifierWall => "dehumidifierWall",
             EquipmentKind::WallRack => "wallRack",
             EquipmentKind::FloorRack => "floorRack",
+            EquipmentKind::HydroWall => "hydroWall",
+            EquipmentKind::HydroFloor => "hydroFloor",
         }
     }
 
@@ -114,6 +122,8 @@ impl EquipmentKind {
             "dehumidifierwall" | "deshumidificateurmural" => Some(EquipmentKind::DehumidifierWall),
             "wallrack" | "baiemurale" | "rackmural" => Some(EquipmentKind::WallRack),
             "floorrack" | "baieausol" | "baiesol" | "rack" | "baie" => Some(EquipmentKind::FloorRack),
+            "hydrowall" | "modulehydraulique" | "modulehydrauliquemural" | "hydraulicmodule" => Some(EquipmentKind::HydroWall),
+            "hydrofloor" | "modulehydrauliqueausol" | "modulehydrauliquesol" | "hydraulicmodulewithtank" => Some(EquipmentKind::HydroFloor),
             _ => None,
         }
     }
@@ -140,7 +150,12 @@ impl EquipmentKind {
             EquipmentKind::Cassette => Some(2500.0),
             EquipmentKind::WallUnit | EquipmentKind::CeilingUnit => Some(2000.0),
             EquipmentKind::Ducted => Some(2700.0),
-            EquipmentKind::FloorUnit | EquipmentKind::ServerCooler | EquipmentKind::Dehumidifier | EquipmentKind::FloorRack => Some(0.0),
+            EquipmentKind::FloorUnit
+            | EquipmentKind::ServerCooler
+            | EquipmentKind::Dehumidifier
+            | EquipmentKind::FloorRack
+            | EquipmentKind::HydroFloor => Some(0.0),
+            EquipmentKind::HydroWall => Some(1000.0),
             EquipmentKind::DehumidifierWall => Some(1500.0),
             EquipmentKind::WallRack => Some(1200.0),
             EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => None,
@@ -541,6 +556,26 @@ impl EquipmentParams {
                     });
                 }
             }
+            EquipmentKind::HydroWall | EquipmentKind::HydroFloor => {
+                // The hydraulic casing; its pipe connections come out at the bottom, on the front.
+                if self.kind == EquipmentKind::HydroWall {
+                    pieces.push(line(Vec2::new(-0.9 * hl, 0.7 * hw), Vec2::new(0.9 * hl, 0.7 * hw)));
+                    for k in 0..4 {
+                        let x = (-0.6 + 0.4 * k as f64) * hl;
+                        pieces.push(HvacPiece {
+                            layer: EQUIPMENT_PIECE,
+                            kind: EntityKind::Circle(Circle { center: v3(Vec2::new(x, -0.55 * hw)), radius: 0.07 * hl.min(hw) }),
+                        });
+                    }
+                } else {
+                    // The hot water tank, round, in front; the hydraulic part behind it.
+                    pieces.push(HvacPiece {
+                        layer: EQUIPMENT_PIECE,
+                        kind: EntityKind::Circle(Circle { center: v3(Vec2::new(0.0, -0.2 * hw)), radius: 0.62 * hl.min(hw) }),
+                    });
+                    pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, 0.72 * hw, 0.7 * hl, 0.2 * hw), true));
+                }
+            }
             EquipmentKind::DehumidifierWall => {
                 // Against the wall (the back, +y): a plate, and the curved front of the casing.
                 pieces.push(line(Vec2::new(-0.9 * hl, 0.6 * hw), Vec2::new(0.9 * hl, 0.6 * hw)));
@@ -922,6 +957,25 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
         v.push(model(format!("Floor unit {kw} kW"), FloorUnit, kw, None, (750.0, 238.0, 600.0), 0));
     }
     v.extend(server_room_models());
+    v.extend(hydraulic_module_models());
+    v
+}
+
+/// The indoor hydraulic modules of heat pumps: typical sizes of the market (a wall module, and a floor module with a 180 or 230 l tank), to be changed to the
+/// sizes of the unit chosen.
+fn hydraulic_module_models() -> Vec<EquipmentModel> {
+    use EquipmentKind::{HydroFloor, HydroWall};
+    let mut v = Vec::new();
+    for kw in [4.0, 6.0, 8.0] {
+        v.push(described(model(format!("Hydraulic module wall {kw} kW"), HydroWall, kw, None, (440.0, 390.0, 840.0), 0), "Heating circuit, refrigerant link", None));
+    }
+    for (litres, h) in [(180, 1650.0), (230, 1850.0)] {
+        v.push(described(
+            model(format!("Hydraulic module floor {litres} l tank 8 kW"), HydroFloor, 8.0, None, (595.0, 625.0, h), 0),
+            &format!("Heating circuit, refrigerant link, hot water tank {litres} l"),
+            None,
+        ));
+    }
     v
 }
 

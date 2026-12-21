@@ -622,6 +622,18 @@ impl DeviceParams {
     }
 
     /// A distribution board's height, width and depth, mm.
+    /// The size of the symbol in plan, width by depth, mm; `None` for a symbol that is only a point on the wall or the ceiling.
+    pub fn footprint_mm(&self) -> Option<(f64, f64)> {
+        match self.kind {
+            DeviceKind::Panel => {
+                let (_, w, d) = self.board_mm();
+                Some((w, d))
+            }
+            DeviceKind::Emergency => Some((340.0, 200.0)),
+            DeviceKind::ExitSign => Some((400.0, 200.0)),
+            _ => None,
+        }
+    }
     pub fn board_mm(&self) -> (f64, f64, f64) {
         (self.board_height_mm.unwrap_or(1000.0), self.board_width_mm.unwrap_or(600.0), self.board_depth_mm.unwrap_or(400.0))
     }

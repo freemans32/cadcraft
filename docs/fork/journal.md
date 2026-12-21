@@ -4,6 +4,12 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## Modules hydrauliques de PAC, et TAB pour le tableau électrique
+
+- **Équipements** : deux nouveaux types, « Module hydraulique (mural) » (840 × 440 × 390 mm, 4, 6 et 8 kW) et « Module hydraulique (au sol, avec ballon) » (595 × 625 mm, ballon de 180 l haut de 1650 mm, ou 230 l haut de 1850 mm). Tailles courantes du marché, à corriger selon l'appareil choisi (les noms de marque ne sont pas utilisés). Symbole en plan : le mural montre ses 4 raccords, celui au sol son ballon rond et sa partie hydraulique.
+- **Touche TAB** : elle fonctionne maintenant pour le tableau électrique (et les blocs de secours et sortie), comme pour le mobilier et les équipements. Les prises, interrupteurs et luminaires ne sont qu'un point : pas de choix à faire.
+- Pas encore de TAB pour les bouches de soufflage et les pièces de réseau (vannes, pompes) : ils se posent par leur centre.
+
 ## Doublage des montants réglable depuis l'interface
 
 - **Éditeur de styles de mur** : un tableau « Montants » sous les couches (largeur, entraxe, case « Montants doublés », « Doubler au-dessus de (mm) », 0 = jamais).

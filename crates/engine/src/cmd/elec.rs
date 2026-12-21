@@ -632,11 +632,20 @@ struct DeviceAddM {
     kind: DeviceKind,
     circuit: String,
     ask: Option<&'static str>,
+    /// The point of a sized symbol (a distribution board) the cursor holds: Tab goes round them.
+    anchor: super::Anchor,
 }
 
 impl DeviceAddM {
     fn new(s: &Session) -> Self {
-        DeviceAddM { kind: s.last_used.device.kind, circuit: s.last_used.device.circuit.clone(), ask: None }
+        DeviceAddM { kind: s.last_used.device.kind, circuit: s.last_used.device.circuit.clone(), ask: None, anchor: super::Anchor::CENTRE }
+    }
+    /// Where the symbol's centre is when the cursor holds its anchor at `at`.
+    fn origin(&self, p: &DeviceParams, at: Vec2) -> Vec2 {
+        match p.footprint_mm() {
+            Some((w, d)) => self.anchor.origin_for(at, p.units, w, d, false, 0.0),
+            None => at,
+        }
     }
     fn settings(&self, s: &mut Session) {
         s.echo(format!("Current settings: Type = {}, Circuit = {}", self.kind.name(), if self.circuit.is_empty() { "-" } else { &self.circuit }));
@@ -650,6 +659,14 @@ impl Interactive for DeviceAddM {
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         self.settings(s);
         Ok(Step::Continue)
+    }
+    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
+        let d = s.doc().ok()?;
+        let sized = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d)).footprint_mm().is_some();
+        (self.ask.is_none() && sized).then(|| {
+            self.anchor = self.anchor.next();
+            format!("Insertion point = {}", self.anchor.name())
+        })
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
@@ -684,7 +701,7 @@ impl Interactive for DeviceAddM {
                 let d = s.doc()?;
                 let mut dp = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
                 dp.circuit = self.circuit.clone();
-                match put_device(s, &dp, at, 0.0) {
+                match put_device(s, &dp, self.origin(&dp, at), 0.0) {
                     Ok(_) => s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() },
                     Err(e) => s.echo(e.to_string()),
                 }
@@ -697,7 +714,7 @@ impl Interactive for DeviceAddM {
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         let Ok(d) = s.doc() else { return Vec::new() };
         let p = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
-        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, c, 0.0)).unwrap_or_default()
+        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, self.origin(&p, c), 0.0)).unwrap_or_default()
     }
 }
 

@@ -4273,7 +4273,7 @@ echo	Current settings: Circuit = {a}, Usage = {b}, Section = {c}, Protection = {
 	Enter Above, Below or No.	Saisissez Above (au-dessus), Below (en dessous) ou No (non).
 	Select an equipment.	Sélectionnez un équipement.
 	Select equipment only.	Sélectionnez uniquement des équipements.
-	Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack or FloorRack.	Saisissez Chiller (groupe froid), Vrv, Split, Cassette, Ducted (gainable), Wall (mural), Ceiling (plafonnier), Floor (console), ServerCooler (armoire de salle serveurs), Dehumidifier (déshumidificateur), DehumidifierWall (déshumidificateur mural), WallRack (baie murale) ou FloorRack (baie au sol).
+	Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor.	Saisissez Chiller (groupe froid), Vrv, Split, Cassette, Ducted (gainable), Wall (mural), Ceiling (plafonnier), Floor (console), ServerCooler (armoire de salle serveurs), Dehumidifier (déshumidificateur), DehumidifierWall (déshumidificateur mural), WallRack (baie murale), FloorRack (baie au sol), HydroWall (module hydraulique mural) ou HydroFloor (module hydraulique au sol avec ballon).
 	Enter a model's name, or a power in kW (? lists the models).	Saisissez le nom d'un modèle, ou une puissance en kW (? liste les modèles).
 	Enter rows x columns, as 2x3.	Saisissez rangées x colonnes, comme 2x3.
 	Enter 1 to {MAX_DISTRIBUTED} units, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} unités, ou rangées x colonnes.
@@ -4949,3 +4949,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Spacing (mm)	Entraxe (mm)
 	Doubled studs	Montants doublés
 	Double above (mm)	Doubler au-dessus de (mm)
+	Hydraulic module (wall)	Module hydraulique (mural)
+	Hydraulic module (floor, with tank)	Module hydraulique (au sol, avec ballon)
