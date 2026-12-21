@@ -36,7 +36,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("walledit", "Edit Wall", run_walledit)
             .params(
                 "{handle | handles, style?, justification?: left|center|right, height? (mm), layers? ({layer name: thickness in mm}, or [{name | index, thickness}]: these walls only), \
-                 applyToStyle? (true: the style and every wall that uses it take the thicknesses too), \
+                 applyToStyle? (true: the style and every wall that uses it take the thicknesses and the studs too), \
+                 studs? ([{index (the layer, from 0), doubled? (true: two studs side by side), doubleAboveMm? (doubled when the wall is higher than this; 0 or null: never)}]: the layers with studs), \
                  freeStart? | freeEnd? (true: that end of an open wall is left as drawn, not joined to the walls it meets), \
                  flip? (true: the walls are turned round, their layers in the opposite order on the same footprint: the face that was outside is inside), \
                  force? (true: walls edited by hand or scaled are regenerated from their data too; else they are left as they are and counted in `kept`), \
@@ -741,6 +742,8 @@ struct WallChange {
     /// the style the walls have (the drawing's, and every wall that uses it).
     layers: Vec<(LayerRef, f64)>,
     apply_to_style: bool,
+    /// Doubling of the studs of some layers: (layer index, doubled, height above which they are doubled; `Some(None)` clears it).
+    studs: Vec<(usize, Option<bool>, Option<Option<f64>>)>,
     /// Whether the start (the end) of these walls is left as drawn, not joined to the walls it meets.
     start_free: Option<bool>,
     end_free: Option<bool>,
@@ -831,6 +834,12 @@ fn edit_walls(s: &mut Session, handles: &[Handle], c: &WallChange) -> Result<(us
         if !c.layers.is_empty() {
             set_thicknesses(&mut w.style, &c.layers)?;
         }
+        for (i, doubled, above) in &c.studs {
+            let name = w.style.name.clone();
+            let st = w.style.components.get_mut(*i).and_then(|k| k.studs.as_mut()).ok_or_else(|| other(format!("Layer {i} of \"{name}\" has no studs.")))?;
+            st.doubled = doubled.unwrap_or(st.doubled);
+            st.double_above_mm = above.unwrap_or(st.double_above_mm);
+        }
         if c.start_free.is_some() || c.end_free.is_some() {
             if w.closed {
                 return Err(other("A closed wall has no ends to leave free."));
@@ -869,7 +878,7 @@ fn edit_walls(s: &mut Session, handles: &[Handle], c: &WallChange) -> Result<(us
     }
     // The style itself takes the thicknesses too: the drawing's entry (added when the style was a
     // standard one) and every wall that uses it, the first of each name giving the thicknesses.
-    if c.apply_to_style && !c.layers.is_empty() {
+    if c.apply_to_style && !(c.layers.is_empty() && c.studs.is_empty()) {
         let mut done: Vec<String> = Vec::new();
         for (_, w) in &next {
             if done.iter().any(|n| n.eq_ignore_ascii_case(&w.style.name)) {
@@ -1073,6 +1082,34 @@ fn layers_param(p: &Value) -> Result<Vec<(LayerRef, f64)>> {
     Ok(out)
 }
 
+/// `studs` of WALLEDIT: a list of `{index, doubled?, doubleAboveMm?}` (0 or null: no such height).
+fn studs_param(p: &Value) -> Result<Vec<(usize, Option<bool>, Option<Option<f64>>)>> {
+    const CMD: &str = "walledit";
+    let list = match p.get("studs") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(a)) if a.len() <= cadcraft_doc::MAX_WALL_COMPONENTS => a,
+        Some(_) => return Err(bad(CMD, "`studs` is a list of `{index, doubled?, doubleAboveMm?}`")),
+    };
+    list.iter()
+        .map(|x| {
+            let i = x.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).ok_or_else(|| bad(CMD, "each of `studs` has an `index`"))?;
+            let doubled = match x.get("doubled") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_bool().ok_or_else(|| bad(CMD, "`doubled` must be true or false"))?),
+            };
+            let above = match x.get("doubleAboveMm") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(v) => {
+                    let h = v.as_f64().filter(|h| h.is_finite() && *h >= 0.0).ok_or_else(|| bad(CMD, "`doubleAboveMm` is a height in millimetres, 0 or more"))?;
+                    Some((h > 0.0).then_some(h))
+                }
+            };
+            Ok((i, doubled, above))
+        })
+        .collect()
+}
+
 fn run_walledit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "walledit";
     let handles = handles_param(CMD, p)?;
@@ -1090,8 +1127,9 @@ fn run_walledit(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let layers = layers_param(p)?;
     let apply_to_style = p.get("applyToStyle").and_then(Value::as_bool).unwrap_or(false);
-    if apply_to_style && layers.is_empty() {
-        return Err(bad(CMD, "`applyToStyle` needs `layers`"));
+    let studs = studs_param(p)?;
+    if apply_to_style && layers.is_empty() && studs.is_empty() {
+        return Err(bad(CMD, "`applyToStyle` needs `layers` or `studs`"));
     }
     let flag = |key: &str| match p.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -1131,7 +1169,7 @@ fn run_walledit(s: &mut Session, p: &Value) -> Result<Value> {
     let flip = flag("flip")?.unwrap_or(false);
     let force = flag("force")?.unwrap_or(false);
     let (n, kept) =
-        edit_walls(s, &handles, &WallChange { style, justification, height, layers, apply_to_style, start_free, end_free, bulges, flip, force })?;
+        edit_walls(s, &handles, &WallChange { style, justification, height, layers, apply_to_style, studs, start_free, end_free, bulges, flip, force })?;
     Ok(json!({ "regenerated": n, "kept": kept }))
 }
 

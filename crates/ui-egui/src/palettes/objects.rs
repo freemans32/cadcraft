@@ -1348,10 +1348,38 @@ fn wall_section(
                 }
             });
         }
+        // The studs of the framed layers: doubled, or doubled above a wall height (0: never).
+        for (i, c) in first.style.components.iter().enumerate() {
+            if c.studs.is_none() {
+                continue;
+            }
+            let of = |w: &cadcraft_doc::WallParams| w.style.components.get(i).and_then(|x| x.studs);
+            let doubled = walls.iter().all(|w| of(w).is_some_and(|s| s.doubled));
+            prop_row(ui, &format!("{}: {}", crate::i18n::t("Doubled studs"), c.name), |ui| {
+                let mut on = doubled;
+                if ui.checkbox(&mut on, "").changed() {
+                    action = Some(("walledit", json!({ "handles": ids, "studs": [{ "index": i, "doubled": on }] })));
+                }
+            });
+            let above = shared(&walls.iter().map(|w| format!("{:.0}", of(w).and_then(|s| s.double_above_mm).unwrap_or(0.0))).collect::<Vec<_>>())
+                .unwrap_or_else(|| VARIES.into());
+            prop_row(ui, &format!("{}: {}", crate::i18n::t("Double above (mm)"), c.name), |ui| {
+                if let Some(h) = number(edit_field(ui, ui.scope_id().with(("wall_stud_above", &ids, i)), above), bad) {
+                    action = Some(("walledit", json!({ "handles": ids, "studs": [{ "index": i, "doubleAboveMm": h }] })));
+                }
+            });
+        }
         if !current.is_empty() {
             prop_row(ui, "Style", |ui| {
                 if ui.button(crate::i18n::t("Apply to the whole style")).clicked() {
-                    action = Some(("walledit", json!({ "handles": ids, "layers": current, "applyToStyle": true })));
+                    let studs: Vec<Value> = first
+                        .style
+                        .components
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, c)| c.studs.as_ref().map(|s| json!({ "index": i, "doubled": s.doubled, "doubleAboveMm": s.double_above_mm })))
+                        .collect();
+                    action = Some(("walledit", json!({ "handles": ids, "layers": current, "studs": studs, "applyToStyle": true })));
                 }
             });
         }

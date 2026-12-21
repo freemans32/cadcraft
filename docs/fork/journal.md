@@ -4,6 +4,12 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## Doublage des montants réglable depuis l'interface
+
+- **Éditeur de styles de mur** : un tableau « Montants » sous les couches (largeur, entraxe, case « Montants doublés », « Doubler au-dessus de (mm) », 0 = jamais).
+- **Palette Propriétés** (mur sélectionné) : pour chaque couche à montants, la case « Montants doublés » et le champ « Doubler au-dessus de (mm) », pour ce mur seulement. Le bouton « Appliquer au style entier » reprend aussi les montants.
+- Commande `walledit` : nouveau paramètre `studs` (`[{index, doubled?, doubleAboveMm?}]`).
+
 ## 2026-12-21 — Montants des ossatures dessinés et comptés au métré
 - Une couche de style peut avoir des montants (largeur, entraxe, longueur) : bois 45 × 145 tous les 57,5 cm sur 3 m (ossature bois), acier 48 × 48 tous les 60 cm (cloisons 72/48 et 98/48, laine 45). Dessinés en plan, absents des ouvertures, comptés dans le Métré (tableau « Montants des murs à ossature », Excel et CSV). Montants doublables (`doubled`, ou `doubleAboveMm` : hauteur au-delà de laquelle on double, à donner par l'utilisateur, valeur de départ 2,50 m pour les montants acier M48 à 60 cm, la plus basse des valeurs trouvées chez les fabricants et dans le DTU 25.41, à vérifier). Lisses et linteaux non comptés. Notice : `notice-murs-bois-terre.md`.
 

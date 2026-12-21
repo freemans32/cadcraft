@@ -4945,3 +4945,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Component	Composant
 	Total length (m)	Longueur totale (m)
 	Studs of the framed walls	Montants des murs à ossature
+	Studs	Montants
+	Spacing (mm)	Entraxe (mm)
+	Doubled studs	Montants doublés
+	Double above (mm)	Doubler au-dessus de (mm)
