@@ -56,7 +56,7 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 | `box` (Dessin › Modélisation › Pavé, palette Modélisation) | `corner [x,y,z]`, `length`, `width`, `height` (mm, > 0) ; en ligne de commande : premier coin, autre coin, hauteur | Phase 1 : le solide est calculé par le noyau et posé comme **maillage polyface** (lu par DXF, DWG et les autres logiciels). Le B-rep lui-même sera enregistré en phase 3. |
 
 | `cylinder` (alias CYL), `cone`, `sphere` (Dessin › Modélisation) | `center [x,y,z]`, `radius`, `height` (cône : `top`, rayon du haut, défaut 0) ; en ligne de commande : centre, rayon (nombre ou point), hauteur | Phase 3 : solides du noyau, recette enregistrée. Hauteur négative : vers le bas. |
-| `extrude` (alias EXT, Dessin › Modélisation) | `handle`/`handles` (polylignes fermées à côtés droits, cercles), `height` (≠ 0) ; en ligne de commande : sélection, hauteur | Phase 3 : un solide par profil, depuis son élévation ; les profils sont effacés (comme DELOBJ par défaut). Les arcs dans les polylignes sont refusés pour l'instant, avec un message. |
+| `extrude` (alias EXT, Dessin › Modélisation) | `handle`/`handles` (polylignes fermées, arcs compris, cercles), `height` (≠ 0) ; en ligne de commande : sélection, hauteur | Phase 3 : un solide par profil, depuis son élévation ; les profils sont effacés (comme DELOBJ par défaut). Les arcs des polylignes restent des arcs exacts. |
 | `union`, `subtract`, `intersect` | ceux des régions (`handles` ; `from`, `remove`) | Phase 3 : sur des solides, booléen exact du noyau ; le résultat garde les propriétés du premier. Les régions sont traitées comme avant. Une intersection vide est refusée et laisse les solides. |
 
 ## Où nous en sommes
@@ -67,4 +67,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 21 déc. 2026 (nuit, suite) : toits en 3D (pans coupés là où ils se rencontrent, pignons fermés), escaliers (volée pleine), garde-corps (poteaux et main courante). Vue 3D 2,2× plus rapide, demi-résolution pendant le mouvement.
 - 21 déc. 2026 (nuit, suite) : phase 3, premier jet. CYLINDER, CONE, SPHERE, EXTRUDE ; UNION, SUBTRACT, INTERSECT sur les solides ; BOX enregistre aussi sa recette. Aller-retour DXF et DWG vérifié par un test. Coutures des surfaces rondes masquées. Vérifié visuellement (rendu CLI et application, commandes tapées à la ligne de commande).
 - 22 déc. 2026 (nuit) : les solides tournés, mis à l'échelle ou en miroir restent exacts (transformation du noyau). Vérifié par test et visuellement.
-- Suite : arcs dans EXTRUDE, REVOLVE ; fin de phase 2 (ViewCube, styles filaire/ombré).
+- 22 déc. 2026 (nuit) : EXTRUDE prend les polylignes à arcs (arcs exacts dans le noyau).
+- Suite : REVOLVE ; fin de phase 2 (ViewCube, styles filaire/ombré).

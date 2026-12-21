@@ -53,10 +53,13 @@ enum Recipe {
         center: [f64; 3],
         radius: f64,
     },
+    /// `sweeps`: per point, the signed angle of the arc to the next one (radians; none: all straight).
     Extrude {
         outline: Vec<[f64; 2]>,
         z0: f64,
         z1: f64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sweeps: Vec<f64>,
     },
     Union {
         of: Vec<Recipe>,
@@ -105,7 +108,10 @@ impl Recipe {
             Recipe::Box { corner, size } => k(Solid::cuboid(*corner, *size)),
             Recipe::Cone { base, radius, top, height } => k(Solid::cone(*base, *radius, *top, *height)),
             Recipe::Sphere { center, radius } => k(Solid::sphere(*center, *radius)),
-            Recipe::Extrude { outline, z0, z1 } => k(Solid::extrude(outline, *z0, *z1)),
+            Recipe::Extrude { outline, z0, z1, sweeps } => {
+                let pts: Vec<([f64; 2], f64)> = outline.iter().enumerate().map(|(i, p)| (*p, sweeps.get(i).copied().unwrap_or(0.0))).collect();
+                k(Solid::extrude(&pts, *z0, *z1))
+            }
             Recipe::Union { of } => fold(of, Solid::union),
             Recipe::Intersect { of } => fold(of, Solid::intersect),
             Recipe::Subtract { from, tools } => tools.iter().try_fold(from.make()?, |acc, r| k(acc.subtract(r.make()?))),
@@ -117,7 +123,7 @@ impl Recipe {
         let add = |p: &mut [f64; 3]| (0..3).for_each(|i| p[i] += by[i]);
         match self {
             Recipe::Box { corner: p, .. } | Recipe::Cone { base: p, .. } | Recipe::Sphere { center: p, .. } => add(p),
-            Recipe::Extrude { outline, z0, z1 } => {
+            Recipe::Extrude { outline, z0, z1, .. } => {
                 outline.iter_mut().for_each(|q| (q[0], q[1]) = (q[0] + by[0], q[1] + by[1]));
                 (*z0, *z1) = (*z0 + by[2], *z1 + by[2]);
             }
@@ -289,7 +295,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Modeling", "Extrude"])
             .alias(&["ext"])
             .params(
-                "{handle | handles (closed polylines with straight sides, circles), height (not 0: negative goes down from the elevation)} → {solids: [{handle, volume, editable, message}]} \
+                "{handle | handles (closed polylines, circles), height (not 0: negative goes down from the elevation)} → {solids: [{handle, volume, editable, message}]} \
                  (the profiles are erased, as AutoCAD's default)",
             )
             .interactive(|_| Ok(Box::new(ExtrudeM::default()))),
@@ -460,18 +466,16 @@ fn extrude(s: &mut Session, hs: &[Handle], height: f64) -> Result<Value> {
         let recipe = match &e.kind {
             EntityKind::Circle(c) => cone_of([c.center.x, c.center.y, c.center.z], c.radius, c.radius, height),
             EntityKind::LwPolyline(pl) => {
-                let mut pts: Vec<[f64; 2]> = pl.vertices.iter().map(|v| [v.p.x, v.p.y]).collect();
-                let closes = pl.closed || pts.len() > 3 && pts.first() == pts.last();
-                if !closes {
+                let mut v = pl.vertices.clone();
+                if !pl.closed && v.len() > 2 && v.first().map(|f| f.p) == v.last().map(|l| l.p) {
+                    v.pop();
+                } else if !pl.closed {
                     continue;
                 }
-                if pl.vertices.iter().take(if pl.closed { pts.len() } else { pts.len() - 1 }).any(|v| v.bulge != 0.0) {
-                    return Err(EngineError::Other(format!("Polyline {} has arcs: extruding arcs is not supported yet.", h.hex())));
-                }
-                if !pl.closed {
-                    pts.pop();
-                }
-                Recipe::Extrude { outline: pts, z0: pl.elevation + z, z1: pl.elevation + lift }
+                let sweeps: Vec<f64> = v.iter().map(|q| 4.0 * q.bulge.atan()).collect();
+                let outline = v.iter().map(|q| [q.p.x, q.p.y]).collect();
+                let sweeps = if sweeps.iter().all(|a| *a == 0.0) { Vec::new() } else { sweeps };
+                Recipe::Extrude { outline, z0: pl.elevation + z, z1: pl.elevation + lift, sweeps }
             }
             _ => continue,
         };
@@ -810,6 +814,16 @@ mod tests {
         let r = s.execute("extrude", &json!({"handles": [a, b], "height": 10})).unwrap();
         let hs: Vec<serde_json::Value> = r["solids"].as_array().unwrap().iter().map(|x| x["handle"].clone()).collect();
         assert_eq!(hs.len(), 2);
+        // A slot (half circles at the ends, bulge 1) and the same with the ends bitten in (bulge −1).
+        for (b, sign) in [(1.0, 1.0), (-1.0, -1.0)] {
+            let v = json!({"vertices": [{"p": [0, 0]}, {"p": [200, 0], "bulge": b}, {"p": [200, 100]}, {"p": [0, 100], "bulge": b}], "closed": true});
+            let h = s.execute("pline", &v).unwrap()["handle"].clone();
+            let r = s.execute("extrude", &json!({"handles": [h], "height": 10})).unwrap();
+            let want = (20_000.0 + sign * std::f64::consts::PI * 2500.0) * 10.0;
+            let got = r["solids"][0]["volume"].as_f64().unwrap();
+            assert!((got - want).abs() < want * 1e-6, "bulge {b}: {got} for {want}");
+            s.execute("erase", &json!({"handles": [r["solids"][0]["handle"]]})).unwrap();
+        }
         let u = s.execute("union", &json!({"handles": hs})).unwrap();
         assert!((u["volume"].as_f64().unwrap() - 17_500.0 * 10.0).abs() < 1e-3, "{u}");
         let c = s.execute("cylinder", &json!({"center": [0, 0], "radius": 10, "height": 5})).unwrap();

@@ -83,26 +83,48 @@ impl Solid {
         make_sphere(center, radius).map(|body| Solid { body, bounds }).map_err(kernel)
     }
 
-    /// A closed outline in plan (3 points or more, not crossing itself) extruded from `z0` up to `z1`.
-    pub fn extrude(outline: &[[f64; 2]], z0: f64, z1: f64) -> Result<Solid> {
-        if outline.len() < 3 {
-            return Err(Error::Invalid("an outline needs 3 points or more".into()));
+    /// A closed outline in plan, not crossing itself, extruded from `z0` up to `z1`: each point
+    /// with the signed angle (radians, + counter-clockwise) of the arc from it to the next, 0 for
+    /// a straight side. Two points need an arc between them; a straight outline, three.
+    pub fn extrude(outline: &[([f64; 2], f64)], z0: f64, z1: f64) -> Result<Solid> {
+        let n = outline.len();
+        if n < 2 || (n == 2 && outline.iter().all(|(_, a)| *a == 0.0)) {
+            return Err(Error::Invalid("an outline needs 3 points or more, or an arc".into()));
         }
-        outline.iter().try_for_each(|p| point([p[0], p[1], 0.0]))?;
+        outline.iter().try_for_each(|(p, a)| {
+            point([p[0], p[1], 0.0])?;
+            if a.is_finite() && a.abs() < 2.0 * std::f64::consts::PI {
+                Ok(())
+            } else {
+                Err(Error::Invalid("an arc's angle must be under a full turn".into()))
+            }
+        })?;
         point([0.0, 0.0, z0])?;
         sizes(&[z1 - z0])?;
-        let n = outline.len();
-        let segs = (0..n)
-            .map(|i| (outline[i], outline[(i + 1) % n]))
-            .filter(|(a, b)| a != b)
-            .map(|(a, b)| Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) })
-            .collect();
+        let (mut lo, mut hi) = ([f64::MAX, f64::MAX, z0], [f64::MIN, f64::MIN, z1]);
+        let mut grow =
+            |p: [f64; 2], r: f64| (lo[0], lo[1], hi[0], hi[1]) = (lo[0].min(p[0] - r), lo[1].min(p[1] - r), hi[0].max(p[0] + r), hi[1].max(p[1] + r));
+        let mut segs = Vec::with_capacity(n);
+        for i in 0..n {
+            let ((a, sweep), (b, _)) = (outline[i], outline[(i + 1) % n]);
+            grow(a, 0.0);
+            if a == b {
+                continue;
+            }
+            if sweep == 0.0 {
+                segs.push(Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) });
+                continue;
+            }
+            // The centre on the chord's perpendicular: half the chord over tan(θ/2) to its left.
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let k = 0.5 / (sweep / 2.0).tan();
+            let c = [(a[0] + b[0]) / 2.0 - dy * k, (a[1] + b[1]) / 2.0 + dx * k];
+            let radius = (a[0] - c[0]).hypot(a[1] - c[1]);
+            grow(c, radius);
+            segs.push(Seg2::Arc { center: Vec2::new(c[0], c[1]), radius, start: (a[1] - c[1]).atan2(a[0] - c[0]), sweep });
+        }
         let plane = Plane { origin: Vec3::new(0.0, 0.0, z0), ..Plane::XY };
         let body = extrude_planar_regions(&plane, &[Region2 { outer: Loop2 { segs }, holes: Vec::new() }], 0.0, z1 - z0).map_err(kernel)?;
-        let (mut lo, mut hi) = ([f64::MAX, f64::MAX, z0], [f64::MIN, f64::MIN, z1]);
-        for p in outline {
-            (lo[0], lo[1], hi[0], hi[1]) = (lo[0].min(p[0]), lo[1].min(p[1]), hi[0].max(p[0]), hi[1].max(p[1]));
-        }
         Ok(Solid { body, bounds: [lo, hi] })
     }
 
@@ -222,12 +244,19 @@ mod tests {
         assert!(close(Solid::cylinder([0.0; 3], 100.0, 300.0)?.volume()?, PI * 1e4 * 300.0));
         assert!(close(Solid::cone([0.0; 3], 100.0, 0.0, 300.0)?.volume()?, PI * 1e4 * 100.0));
         assert!(close(Solid::sphere([0.0; 3], 100.0)?.volume()?, 4.0 / 3.0 * PI * 1e6));
-        let l = [[0.0, 0.0], [2000.0, 0.0], [2000.0, 1000.0], [1000.0, 1000.0], [1000.0, 2000.0], [0.0, 2000.0]];
+        let l = [[0.0, 0.0], [2000.0, 0.0], [2000.0, 1000.0], [1000.0, 1000.0], [1000.0, 2000.0], [0.0, 2000.0]].map(|p| (p, 0.0));
         let slab = Solid::extrude(&l, 100.0, 300.0)?;
         assert!(close(slab.volume()?, 3.0e6 * 200.0));
         let hole = Solid::cylinder([500.0, 500.0, 0.0], 100.0, 1000.0)?;
         assert!(close(slab.subtract(hole)?.volume()?, (3.0e6 - PI * 1e4) * 200.0));
         assert!(Solid::extrude(&l[..2], 0.0, 1.0).is_err());
+        // A slot: two half circles of radius 50 joined by straight sides 200 long.
+        let half = PI;
+        let slot = [([0.0, 0.0], 0.0), ([200.0, 0.0], half), ([200.0, 100.0], 0.0), ([0.0, 100.0], half)];
+        assert!(close(Solid::extrude(&slot, 0.0, 10.0)?.volume()?, (200.0 * 100.0 + PI * 2500.0) * 10.0));
+        // Clockwise arcs bite in: the same outline with the ends turned inwards.
+        let bitten = [([0.0, 0.0], 0.0), ([200.0, 0.0], -half), ([200.0, 100.0], 0.0), ([0.0, 100.0], -half)];
+        assert!(close(Solid::extrude(&bitten, 0.0, 10.0)?.volume()?, (200.0 * 100.0 - PI * 2500.0) * 10.0));
         assert!(Solid::cone([0.0; 3], 1.0, -1.0, 1.0).is_err());
         Ok(())
     }
