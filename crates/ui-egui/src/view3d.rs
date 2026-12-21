@@ -95,13 +95,17 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             }
         }
         st.cam = Some(cam);
+        // While the view moves, a quarter of the pixels: four times faster, sharp again when it stops.
+        let moving = resp.dragged() || (resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0));
+        let size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
+        let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
         if st.drawn != Some((cam, size, stamp)) {
             let bg = Tokens::get().canvas;
-            let f = render(&st.scene, &cam, size[0], size[1], Rgb(bg.r(), bg.g(), bg.b()));
+            let f = render(&st.scene, &shown, size[0], size[1], Rgb(bg.r(), bg.g(), bg.b()));
             let img = egui::ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
             match &mut st.tex {
-                Some(t) => t.set(img, egui::TextureOptions::NEAREST),
-                None => st.tex = Some(ctx.load_texture("perso3d.view3d", img, egui::TextureOptions::NEAREST)),
+                Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+                None => st.tex = Some(ctx.load_texture("perso3d.view3d", img, egui::TextureOptions::LINEAR)),
             }
             st.frame = Some(f);
             st.drawn = Some((cam, size, stamp));
@@ -112,7 +116,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         if resp.clicked()
             && let (Some(p), Some(f)) = (resp.interact_pointer_pos(), &st.frame)
         {
-            let at = (p - rect.min) * ctx.pixels_per_point();
+            // The frame may be a moving one, at half the size: pick in its pixels.
+            let at = (p - rect.min) * (f.width as f32 / rect.width().max(1.0));
             select = f.picked(at.x.max(0.0) as u32, at.y.max(0.0) as u32);
         }
     });

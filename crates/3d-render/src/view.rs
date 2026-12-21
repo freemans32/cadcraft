@@ -119,17 +119,6 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
         let v = p - cam.target;
         (cx + v.dot(right) * cam.scale, cy - v.dot(up) * cam.scale, v.dot(back))
     };
-    let mut put = |f: &mut Frame, x: i64, y: i64, z: f64, rgb: Rgb, handle: Handle| {
-        if x < 0 || y < 0 || x >= i64::from(w) || y >= i64::from(h) {
-            return;
-        }
-        let i = y as usize * w as usize + x as usize;
-        if z >= depth[i] {
-            depth[i] = z;
-            f.rgba[i * 4..i * 4 + 3].copy_from_slice(&[rgb.0, rgb.1, rgb.2]);
-            f.pick[i] = Some(handle);
-        }
-    };
     for t in &scene.tris {
         let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]);
         let len = n.len();
@@ -141,7 +130,7 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
         let n = if n.dot(back) < 0.0 { n * (-1.0 / len) } else { n * (1.0 / len) };
         let light = 0.3 + 0.7 * n.dot(lamp).max(0.0);
         let shade = |c: u8| (f64::from(c) * light).round().clamp(0.0, 255.0) as u8;
-        let rgb = Rgb(shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2));
+        let px = [shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2)];
         let [a, b, c] = t.p.map(project);
         let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
         if area.abs() < 1e-12 {
@@ -151,18 +140,59 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
         let x1 = a.0.max(b.0).max(c.0).ceil().min(f64::from(w) - 1.0) as i64;
         let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
         let y1 = a.1.max(b.1).max(c.1).ceil().min(f64::from(h) - 1.0) as i64;
+        // Each barycentric weight is linear along a row (k + m·px): the row's span is where all
+        // three are ≥ 0, and the depth is linear along it, so a pixel costs one add and a test.
+        let (m0, m1) = ((b.1 - c.1) / area, (c.1 - a.1) / area);
+        let m2 = -(m0 + m1);
+        let dz = m0 * a.2 + m1 * b.2 + m2 * c.2;
         for y in y0..=y1 {
-            for x in x0..=x1 {
-                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-                let w0 = ((b.0 - px) * (c.1 - py) - (b.1 - py) * (c.0 - px)) / area;
-                let w1 = ((c.0 - px) * (a.1 - py) - (c.1 - py) * (a.0 - px)) / area;
-                let w2 = 1.0 - w0 - w1;
-                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                    put(&mut f, x, y, w0 * a.2 + w1 * b.2 + w2 * c.2, rgb, t.handle);
+            let py = y as f64 + 0.5;
+            let k0 = (b.0 * (c.1 - py) - (b.1 - py) * c.0) / area;
+            let k1 = (c.0 * (a.1 - py) - (c.1 - py) * a.0) / area;
+            let k2 = 1.0 - k0 - k1;
+            let (mut lo, mut hi) = (x0 as f64 + 0.5, x1 as f64 + 0.5);
+            for (k, m) in [(k0, m0), (k1, m1), (k2, m2)] {
+                if m > 0.0 {
+                    lo = lo.max(-k / m);
+                } else if m < 0.0 {
+                    hi = hi.min(-k / m);
+                } else if k < 0.0 {
+                    hi = f64::NEG_INFINITY;
                 }
+            }
+            if lo > hi {
+                continue;
+            }
+            let xa = ((lo - 0.5).ceil() as i64).max(0);
+            let xb = ((hi - 0.5).floor() as i64).min(i64::from(w) - 1);
+            if xa > xb || y < 0 || y >= i64::from(h) {
+                continue;
+            }
+            let row = y as usize * w as usize;
+            let mut z = k0 * a.2 + k1 * b.2 + k2 * c.2 + dz * (xa as f64 + 0.5);
+            let (i0, i1) = (row + xa as usize, row + xb as usize + 1);
+            let (Some(ds), Some(cs), Some(ps)) = (depth.get_mut(i0..i1), f.rgba.get_mut(i0 * 4..i1 * 4), f.pick.get_mut(i0..i1)) else { continue };
+            for ((d, c), p) in ds.iter_mut().zip(cs.as_chunks_mut::<4>().0).zip(ps) {
+                if z >= *d {
+                    *d = z;
+                    c[..3].copy_from_slice(&px);
+                    *p = Some(t.handle);
+                }
+                z += dz;
             }
         }
     }
+    let mut put = |f: &mut Frame, x: i64, y: i64, z: f64, rgb: Rgb, handle: Handle| {
+        if x < 0 || y < 0 || x >= i64::from(w) || y >= i64::from(h) {
+            return;
+        }
+        let i = y as usize * w as usize + x as usize;
+        if z >= depth[i] {
+            depth[i] = z;
+            f.rgba[i * 4..i * 4 + 3].copy_from_slice(&[rgb.0, rgb.1, rgb.2]);
+            f.pick[i] = Some(handle);
+        }
+    };
     // Segments win against the faces they lie on: drawn a little nearer than they are.
     let bias = 2.0 / cam.scale;
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
