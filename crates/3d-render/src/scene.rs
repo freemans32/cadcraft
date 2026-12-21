@@ -4,14 +4,15 @@
 //!   blocks), lifted to their elevation, their thickness extruded into vertical faces;
 //! - building objects as solids, with the sizes the IFC export gives them: walls (cut where
 //!   their openings are), slabs, columns, beams, ducts, pipes, equipment, units, terminals,
-//!   furniture, fixtures. Roofs, spaces and electrical devices keep their plan.
+//!   furniture, fixtures, roofs (their slopes), stairs (a solid flight) and rails (posts and
+//!   handrail). Spaces, ceilings and electrical devices keep their plan.
 
 use std::collections::{HashMap, HashSet};
 
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
     Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, equipment_of,
-    furniture_of, opening_of, sanitary_of, slab_of, struct_of, wall_of,
+    furniture_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -232,6 +233,28 @@ impl Scene {
             let dia = p.dn_mm + 2.0 * p.insulation_mm;
             let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + dia / 2.0;
             self.run((a, b), u(z), (u(dia), u(dia)), true, rgb, h);
+        } else if let Some(r) = roof_of(e) {
+            self.roof(&r, &world, k, h);
+        } else if let Some(st) = stair_of(e) {
+            let su = |v: f64| st.units.to_units(v);
+            let (n, half) = (st.risers(), su(st.width_mm / 2.0));
+            // A solid flight: tread `j` from the floor to its top, the last riser being the floor above.
+            for j in 0..n.saturating_sub(1) {
+                let (x0, x1) = (su(j as f64 * st.going_mm), su((j + 1) as f64 * st.going_mm));
+                let ring: Vec<Vec2> = [(x0, -half), (x1, -half), (x1, half), (x0, half)].iter().map(|&(x, y)| world(Vec2::new(x, y))).collect();
+                self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + (j + 1) as f64 * st.riser_mm()), k, h);
+            }
+        } else if let Some(r) = rail_of(e) {
+            let su = |v: f64| r.units.to_units(v);
+            let (z0, z1, p) = (su(r.elevation_mm), su(r.elevation_mm + r.height_mm), su(r.post_mm) / 2.0);
+            for c in r.posts() {
+                let ring: Vec<Vec2> = [(-p, -p), (p, -p), (p, p), (-p, p)].iter().map(|&(x, y)| world(c + Vec2::new(x, y))).collect();
+                self.prism(&ring, &[], z0, z1, k, h);
+            }
+            let w = su(r.rail_mm).max(2.0 * p);
+            for s in r.path.windows(2) {
+                self.run((world(s[0]), world(s[1])), z1 - w / 2.0, (w, w), false, rgb, h);
+            }
         } else if let Some(q) = equipment_of(e) {
             boxed(self, q.length_mm, q.width_mm, q.bottom_mm.unwrap_or(0.0), q.height_mm);
         } else if let Some(a) = ahu_of(e) {
@@ -302,6 +325,71 @@ impl Scene {
             }
             if at < len {
                 self.prism(&span(at, len), &[], 0.0, top, k, h);
+            }
+        }
+    }
+
+    /// A roof: each of its planes over the part of the eaves' outline where it is the lowest
+    /// (`height_terms`), so the ridge and the hips fall where the planes meet.
+    fn roof(&mut self, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, h: Handle) {
+        let terms = r.height_terms();
+        let eaves = r.eaves_outline();
+        let z = |(g, c): (Vec2, f64), p: Vec2| r.units.to_units(g.dot(p) + c);
+        let (rgb, edge) = (k.face(), Ink { rgb: darker(k.face()), aci7: false });
+        for (i, &ti) in terms.iter().enumerate() {
+            let mut area = eaves.clone();
+            for (j, &tj) in terms.iter().enumerate() {
+                if j != i {
+                    // Keep where plane i is not above plane j: (gi − gj)·p + ci − cj ≤ 0.
+                    area = clip(&area, ti.0 - tj.0, ti.1 - tj.1);
+                }
+            }
+            if area.len() < 3 {
+                continue;
+            }
+            let lift = |p: Vec2| {
+                let q = world(p);
+                Vec3::new(q.x, q.y, z(ti, p))
+            };
+            for t in triangulate_evenodd(&[area.clone()]).as_chunks::<3>().0 {
+                self.tri([lift(t[0]), lift(t[1]), lift(t[2])], rgb, h);
+            }
+            for j in 0..area.len() {
+                self.seg(lift(area[j]), lift(area[(j + 1) % area.len()]), edge, h);
+            }
+        }
+        // The gables: over each side of the walls' outline, from the eaves up to the roof, broken
+        // where the plane above it changes.
+        let top = |p: Vec2| terms.iter().map(|&t| z(t, p)).fold(f64::INFINITY, f64::min);
+        let eave = r.units.to_units(r.elevation_mm);
+        let n = r.outline.len();
+        for j in 0..n {
+            let (a, b) = (r.outline[j], r.outline[(j + 1) % n]);
+            let mut at = vec![0.0, 1.0];
+            for (i, &ti) in terms.iter().enumerate() {
+                for &tj in &terms[i + 1..] {
+                    let (g, c) = (ti.0 - tj.0, ti.1 - tj.1);
+                    let (fa, fb) = (g.dot(a) + c, g.dot(b) + c);
+                    if fa * fb < 0.0 {
+                        at.push(fa / (fa - fb));
+                    }
+                }
+            }
+            at.sort_by(f64::total_cmp);
+            let ring: Vec<(Vec2, f64)> = at.iter().map(|&t| a + (b - a) * t).map(|p| (p, top(p))).collect();
+            if ring.iter().all(|(_, zt)| *zt <= eave + 1e-9) {
+                continue;
+            }
+            let base = |p: Vec2| {
+                let q = world(p);
+                Vec3::new(q.x, q.y, eave)
+            };
+            let high = |(p, zt): (Vec2, f64)| {
+                let q = world(p);
+                Vec3::new(q.x, q.y, zt.max(eave))
+            };
+            for w in ring.windows(2) {
+                self.quad([base(w[0].0), base(w[1].0), high(w[1]), high(w[0])], rgb, h);
             }
         }
     }
@@ -472,4 +560,21 @@ fn own_ink(d: &Drawing, e: &Entity) -> Ink {
 
 fn darker(c: Rgb) -> Rgb {
     Rgb(c.0 / 2, c.1 / 2, c.2 / 2)
+}
+
+/// The part of `poly` where `g · p + c ≤ 0` (one pass of Sutherland–Hodgman).
+fn clip(poly: &[Vec2], g: Vec2, c: f64) -> Vec<Vec2> {
+    let f = |p: Vec2| g.dot(p) + c;
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for (j, &a) in poly.iter().enumerate() {
+        let b = poly[(j + 1) % poly.len()];
+        let (fa, fb) = (f(a), f(b));
+        if fa <= 0.0 {
+            out.push(a);
+        }
+        if (fa < 0.0 && fb > 0.0) || (fa > 0.0 && fb < 0.0) {
+            out.push(a + (b - a) * (fa / (fa - fb)));
+        }
+    }
+    out
 }

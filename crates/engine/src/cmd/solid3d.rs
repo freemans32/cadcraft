@@ -215,4 +215,22 @@ mod tests {
         let r = s.execute("view3d", &json!({"width": 64, "height": 48})).unwrap();
         assert!(r["pngBase64"].as_str().is_some_and(|b| b.len() > 100) && r["triangles"].as_u64() > Some(0));
     }
+
+    #[test]
+    fn a_gable_roof_rises_over_its_walls_and_closes_its_ends() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        let room = json!([[0, 0], [6000, 0], [6000, 4000], [0, 4000]]);
+        s.execute("walladd", &json!({"points": room, "closed": true, "height": 3000, "justification": "center"})).unwrap();
+        let r = s.execute("roofadd", &json!({"points": room, "kind": "gable", "pitch": 30, "elevation": 3})).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let (_, hi) = scene.bounds().unwrap();
+        assert!(hi.z > 3500.0, "the ridge stands above the walls: {hi:?}");
+        // Looking along the ridge, 400 mm above the eaves: the gable is there, not the sky.
+        for yaw in [0.0, 180.0] {
+            let cam = cadcraft_3d_render::Camera { target: cadcraft_geom::Vec3::new(3000.0, 2000.0, 3400.0), yaw, pitch: 0.0, scale: 0.1 };
+            let f = cadcraft_3d_render::render(&scene, &cam, 200, 200, cadcraft_color::Rgb(0, 0, 0));
+            assert_eq!(f.picked(100, 100).map(|h| h.hex()).as_deref(), r["handle"].as_str(), "gable seen at yaw {yaw}");
+        }
+    }
 }
