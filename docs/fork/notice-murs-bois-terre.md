@@ -23,7 +23,16 @@ Total : 263,5 mm.
 - **Pare-pluie et pare-vapeur** ne sont pas dessinés sur le plan (sans épaisseur utile). Ils font partie de la composition : le pare-pluie se pose entre l'OSB et les liteaux, côté extérieur ; le pare-vapeur entre les montants (avec la laine de bois) et la laine croisée, côté intérieur. À écrire dans tes descriptifs et tes notes de chantier.
 - **L'entraxe de 57,5 cm** est dans le nom et la description du style, mais **il n'est pas dessiné** : bois et laine forment une seule couche hachurée. Un mur dessiné en plan ne montre pas chaque montant.
 
-## 2. Mur « Terre crue 600 »
+### Les montants sont dessinés et comptés
+
+![Montants bois (en marron) et montants métalliques (en gris) vus en plan](images/murs-montants.png)
+
+- Chaque montant est dessiné en plan : **bois 45 × 145 mm**, tous les 57,5 cm, un à chaque bout, aucun dans une ouverture. Les montants **métalliques** (gris) sont dans les cloisons « Cloison 72/48 » et « Cloison 98/48 » et dans la couche de laine de 45 mm contre le placo : **48 × 48 mm tous les 60 cm**. Ces dimensions sont des valeurs de départ à vérifier, et l'entraxe de 60 cm pour l'acier est une valeur courante que tu n'as pas donnée.
+- **Longueur d'un montant bois : 3 m** (une planche de 6 m coupée en deux), quelle que soit la hauteur du mur. Un montant métallique prend la hauteur du mur.
+- Ils sont comptés dans le **Métré**, onglet Architecture, tableau **Montants des murs à ossature** : style, composant, section, longueur d'un montant, nombre, longueur totale. Ils partent aussi dans l'export Excel (feuille « Studs ») et CSV.
+- **Pas comptés** : doubles montants et linteaux autour des portes et fenêtres, lisses haute et basse, entretoises, ni les murs courbes (sans montants). Le volume de laine n'est pas diminué du volume des montants.
+
+
 
 Une seule couche de terre crue (pisé, bauge ou adobe), **600 mm par défaut**. Pour changer l'épaisseur : gestionnaire de styles de mur, ligne « Terre crue ». Pour ajouter un enduit sur une face ou les deux : ajouter une couche dans le même gestionnaire.
 

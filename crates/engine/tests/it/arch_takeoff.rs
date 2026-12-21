@@ -195,3 +195,18 @@ fn a_takeoff_can_be_made_for_one_phase() {
     assert!(s.execute("archtakeoff", &json!({"phase": "later"})).is_err());
     let _ = new;
 }
+
+#[test]
+fn the_studs_of_a_framed_wall_are_counted_in_the_architecture_takeoff() {
+    let mut s = Session::new();
+    s.execute("setvar", &json!({"name": "INSUNITS", "value": 4})).unwrap();
+    s.execute("walladd", &json!({"points": [[0, 0], [3000, 0]], "style": "Timber frame 145 + wood fibre", "justification": "center"})).unwrap();
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    let studs = t["studs"].as_array().unwrap();
+    let timber = studs.iter().find(|q| q["component"].as_str().is_some_and(|c| c.starts_with("Studs 145"))).expect("timber studs");
+    assert_eq!((timber["widthMm"].as_f64(), timber["depthMm"].as_f64(), timber["lengthMm"].as_f64()), (Some(45.0), Some(145.0), Some(3000.0)));
+    let count = timber["count"].as_u64().unwrap();
+    assert!(count >= 5);
+    // The total length is the count by the length of one: a stud is cut from a 3 m board whatever the height of the wall.
+    assert_eq!(timber["totalLengthM"].as_f64(), Some(count as f64 * 3.0));
+}

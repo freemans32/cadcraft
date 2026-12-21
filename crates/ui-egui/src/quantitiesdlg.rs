@@ -223,6 +223,13 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
         );
         crate::ctrldlg::table(
             ui,
+            "arch_studs",
+            "Studs of the framed walls",
+            &["Style", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"],
+            rows(t, "studs", &[("style", false), ("component", false), ("widthMm", true), ("depthMm", true), ("lengthMm", true), ("count", true), ("totalLengthM", true)]),
+        );
+        crate::ctrldlg::table(
+            ui,
             "arch_openings",
             "Doors and windows",
             &["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"],

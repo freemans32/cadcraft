@@ -11,6 +11,10 @@ use crate::wall::{ComponentFunction, WallComponent, WallStyle};
 
 use ComponentFunction::{AirGap, Finish, Insulation, Membrane, Structure};
 
+/// The colour of the timber studs in plan, and of the metal ones.
+const WOOD: Color = Color::True(Rgb(176, 130, 80));
+const STEEL: Color = Color::True(Rgb(170, 175, 185));
+
 /// A component with the slightly different tint its function gets, so the layers of a wall tell apart at a glance.
 fn c(name: &str, thickness: f64, function: ComponentFunction) -> WallComponent {
     let tint = match function {
@@ -76,7 +80,7 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
                 c("Ventilated air gap", 20.0, AirGap),
                 c("Breather membrane", 0.0, Membrane),
                 c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
-                c("Studs 145 + mineral wool", 145.0, Insulation).hatched("ZIGZAG", 8.0),
+                c("Studs 145 + mineral wool", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD),
                 c("Vapour control layer", 0.0, Membrane),
                 c("Service void", 45.0, AirGap),
                 plasterboard(),
@@ -85,12 +89,12 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
         style(
             "Partition 72/48",
             "Plasterboard partition on 48 mm metal studs with mineral wool",
-            vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0)), plasterboard()],
+            vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL)), plasterboard()],
         ),
         style(
             "Partition 98/48",
             "Acoustic partition: two plasterboards each side of 48 mm metal studs",
-            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap)), plasterboard(), plasterboard()],
+            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL)), plasterboard(), plasterboard()],
         ),
         // Demountable glazed partitions, 72 mm: glass in an aluminium frame, full height or on a plasterboard sill. A style is the same over the whole height,
         // so one on a sill is drawn as its lower part is (plasterboard, studs and the line of the glazing above); its glass is not counted apart.
@@ -129,8 +133,8 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
                 c("Timber cladding", 22.0, Finish).hatched("ANSI32", 1.0),
                 c("Battens, ventilated air gap", 27.0, AirGap),
                 c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
-                c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0),
-                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0),
+                c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD),
+                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL),
                 plasterboard(),
             ],
         ),

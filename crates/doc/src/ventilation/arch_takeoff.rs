@@ -63,6 +63,19 @@ pub struct OpeningQuantity {
     pub handles: Vec<crate::Handle>,
 }
 
+/// The studs of the framed walls of one style: how many of one section and length, and their total length.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudQuantity {
+    pub style: String,
+    pub component: String,
+    pub width_mm: f64,
+    pub depth_mm: f64,
+    pub length_mm: f64,
+    pub count: usize,
+    pub total_length_m: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomQuantity {
@@ -103,6 +116,9 @@ pub struct ArchTotals {
 pub struct ArchTakeoff {
     pub walls: Vec<WallQuantity>,
     pub wall_layers: Vec<WallLayerQuantity>,
+    /// The studs of the framed walls (timber or metal), by style and section.
+    #[serde(default)]
+    pub studs: Vec<StudQuantity>,
     pub openings: Vec<OpeningQuantity>,
     pub rooms: Vec<RoomQuantity>,
     pub furniture: Vec<FurnitureQuantity>,
@@ -184,6 +200,7 @@ impl crate::Drawing {
         // The walls, by style and by layer.
         let mut by_style: BTreeMap<String, WallQuantity> = BTreeMap::new();
         let mut layers: BTreeMap<(String, usize), WallLayerQuantity> = BTreeMap::new();
+        let mut studs: BTreeMap<(String, String, u64, u64, u64), StudQuantity> = BTreeMap::new();
         for e in store.iter() {
             let Some(w) = wall_of(e) else { continue };
             let length = path_length(&w.centreline(), w.closed) * w.units.mm_per_unit / 1000.0;
@@ -196,6 +213,19 @@ impl crate::Drawing {
             q.gross_m2 += gross;
             q.openings_m2 += opened;
             q.net_m2 += net;
+            for sc in w.stud_counts() {
+                let key = (w.style.name.clone(), sc.component.clone(), sc.width_mm.round() as u64, sc.depth_mm.round() as u64, sc.length_mm.round() as u64);
+                let q = studs.entry(key).or_insert_with(|| StudQuantity {
+                    style: w.style.name.clone(),
+                    component: sc.component.clone(),
+                    width_mm: sc.width_mm,
+                    depth_mm: sc.depth_mm,
+                    length_mm: sc.length_mm,
+                    ..StudQuantity::default()
+                });
+                q.count += sc.count;
+                q.total_length_m += sc.count as f64 * sc.length_mm / 1000.0;
+            }
             for (i, c) in w.style.components.iter().enumerate() {
                 let l = layers.entry((w.style.name.clone(), i)).or_insert_with(|| WallLayerQuantity {
                     style: w.style.name.clone(),
@@ -222,6 +252,14 @@ impl crate::Drawing {
             .map(|mut l| {
                 (l.area_m2, l.volume_m3) = (round2(l.area_m2), round2(l.volume_m3));
                 l
+            })
+            .collect();
+        t.studs = studs
+            .into_values()
+            .take(MAX_ROWS)
+            .map(|mut q| {
+                q.total_length_m = round2(q.total_length_m);
+                q
             })
             .collect();
         // The rooms and the furniture.
@@ -276,6 +314,17 @@ impl ArchTakeoff {
         for l in &self.wall_layers {
             line(vec!["Wall layers".into(), l.style.clone(), format!("{} ({} mm)", l.layer, l.thickness_mm), String::new(), String::new(), n(l.area_m2), n(l.volume_m3)]);
         }
+        for q in &self.studs {
+            line(vec![
+                "Studs".into(),
+                q.style.clone(),
+                format!("{} ({} x {} mm, {} mm long)", q.component, q.width_mm, q.depth_mm, q.length_mm),
+                q.count.to_string(),
+                n(q.total_length_m),
+                String::new(),
+                String::new(),
+            ]);
+        }
         for o in &self.openings {
             line(vec![
                 "Openings".into(),
@@ -324,6 +373,11 @@ impl ArchTakeoff {
         let mut rows = vec![head(&["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"])];
         rows.extend(self.wall_layers.iter().map(|l| vec![C::text(l.style.clone()), C::text(l.layer.clone()), num(l.thickness_mm), num(l.area_m2), num(l.volume_m3)]));
         wb.sheet("Wall layers", rows)?;
+        let mut rows = vec![head(&["Style", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"])];
+        rows.extend(self.studs.iter().map(|q| {
+            vec![C::text(q.style.clone()), C::text(q.component.clone()), num(q.width_mm), num(q.depth_mm), num(q.length_mm), C::Num(q.count as f64), num(q.total_length_m)]
+        }));
+        wb.sheet("Studs", rows)?;
         let mut rows = vec![head(&["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"])];
         rows.extend(self.openings.iter().map(|o| {
             vec![

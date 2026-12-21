@@ -25,8 +25,10 @@ mod elevation;
 mod grips;
 mod joint;
 mod section;
+mod studs;
 pub use elevation::{ELEVATION_DIM_LAYER, ELEVATION_DOOR_LAYER, ELEVATION_LAYER, ELEVATION_OBJECT_LAYER, ELEVATION_WINDOW_LAYER, ElevationSide};
 pub use joint::{EndCut, ForeignBand, MAX_FOREIGN_BANDS, MAX_OPENINGS_PER_WALL, OpeningCut, Placement, WallJoints};
+pub use studs::{StudCount, StudSpec};
 pub use section::{SECTION_DIM_LAYER, SECTION_LAYER, SECTION_LINE_LAYER, SectionCount};
 
 /// The registered application name of a wall's extended data.
@@ -121,6 +123,9 @@ pub struct WallComponent {
     /// does; kept with the style for openings (not used yet).
     #[serde(default)]
     pub returns_at_openings: bool,
+    /// The studs of a framed component (timber or metal), drawn in plan and counted by the takeoff; `None` for a component without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studs: Option<StudSpec>,
 }
 
 impl WallComponent {
@@ -143,12 +148,18 @@ impl WallComponent {
             priority,
             function,
             returns_at_openings: false,
+            studs: None,
         }
     }
     /// The same component hatched with `pattern` at `scale`.
     pub fn hatched(mut self, pattern: &str, scale: f64) -> Self {
         self.pattern = pattern.into();
         self.pattern_scale = scale;
+        self
+    }
+    /// The same component with studs `width_mm` wide every `spacing_mm` (centre to centre), as long as the wall is high, or `length_mm` when it is given.
+    pub fn framed(mut self, width_mm: f64, spacing_mm: f64, length_mm: Option<f64>, color: Color) -> Self {
+        self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color });
         self
     }
     /// The same component wrapping into openings.
@@ -212,6 +223,9 @@ impl WallStyle {
             }
             if !c.pattern_angle.is_finite() {
                 return Err(invalid(format!("Component \"{n}\": the pattern angle must be a number.")));
+            }
+            if let Some(st) = &c.studs {
+                st.validate(n)?;
             }
         }
         if self.thickness() <= 0.0 {
@@ -589,7 +603,9 @@ impl WallParams {
         let joins = joins(&self.centreline(), self.closed, reach)?;
         // A wall that meets others is drawn component by component, cut where they meet.
         if !self.joints.is_empty() {
-            return self.generate_jointed(&joins);
+            let mut pieces = self.generate_jointed(&joins)?;
+            pieces.extend(self.stud_pieces(&joins));
+            return Ok(pieces);
         }
         let mut pieces = boundary_lines(&joins, &bounds, self.closed, reach);
         if !self.closed {
@@ -602,6 +618,7 @@ impl WallParams {
                 pieces.push(h);
             }
         }
+        pieces.extend(self.stud_pieces(&joins));
         Ok(pieces)
     }
 

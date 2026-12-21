@@ -5,6 +5,12 @@ fn style(name: &str) -> WallStyle {
     standard_wall_styles().into_iter().find(|s| s.name == name).expect("standard style")
 }
 
+/// `s` without its studs, to look at its layers alone.
+fn unframed(mut s: WallStyle) -> WallStyle {
+    s.components.iter_mut().for_each(|c| c.studs = None);
+    s
+}
+
 fn brick() -> WallStyle {
     style("Brick 200 + mineral wool 120 + plasterboard")
 }
@@ -123,7 +129,7 @@ fn a_closed_wall_is_a_ring_without_end_lines() {
 
 #[test]
 fn membranes_are_lines_and_air_gaps_are_not_hatched() {
-    let p = wall(style("Timber frame 145"), &[(0.0, 0.0), (1000.0, 0.0)], false, WallJustification::Left).generate().expect("geometry");
+    let p = wall(unframed(style("Timber frame 145")), &[(0.0, 0.0), (1000.0, 0.0)], false, WallJustification::Left).generate().expect("geometry");
     // Eight components with two membranes: 9 boundaries, the membranes sharing a position with
     // the boundary before them, so 7 distinct lines, plus 2 end lines.
     assert_eq!(lines(&p).len(), 9);
@@ -260,7 +266,7 @@ fn a_closed_wall_drawn_either_way_marks_its_larger_ring_as_outer() {
 
 #[test]
 fn an_air_gap_is_never_hatched() {
-    let mut s = style("Timber frame 145");
+    let mut s = unframed(style("Timber frame 145"));
     for c in &mut s.components {
         if c.function == ComponentFunction::AirGap {
             c.pattern = "ANSI31".into();
@@ -479,4 +485,25 @@ fn an_arc_tighter_than_the_wall_is_thick_is_refused_and_so_is_a_bulge_past_a_hal
     assert!(w.validate().is_err());
     w.bulges = vec![0.3, 0.3];
     assert!(w.validate().is_err(), "one bulge per segment at most");
+}
+
+#[test]
+fn a_framed_wall_draws_its_studs_and_counts_them_but_none_across_an_opening() {
+    let mut w = wall(style("Timber frame 145 + wood fibre"), &[(0.0, 0.0), (3000.0, 0.0)], false, WallJustification::Center);
+    let studs = w.stud_counts();
+    let timber = studs.iter().find(|s| s.component.starts_with("Studs 145")).expect("timber studs");
+    // 45 wide every 575 mm along 3 m: one every 575, the last one moved against the far end when it would be too near to stand beside it.
+    assert_eq!((timber.width_mm, timber.depth_mm, timber.length_mm), (45.0, 145.0, 3000.0));
+    assert_eq!(timber.count, 6);
+    // They are drawn: an outline each and a hatch for the studs of each component.
+    let pieces = w.generate().unwrap();
+    assert!(pieces.iter().filter(|p| matches!(&p.kind, EntityKind::LwPolyline(l) if l.closed && l.vertices.len() == 4)).count() >= timber.count);
+    // An opening takes away the studs it crosses.
+    w.joints.openings.push(crate::wall::OpeningCut { segment: 0, from: 1000.0, to: 2000.0 });
+    let after = w.stud_counts().into_iter().find(|s| s.component.starts_with("Studs 145")).expect("timber studs");
+    assert!(after.count < timber.count);
+    // The metal studs of a partition follow the height of the wall, and the style stays valid and saves.
+    let part = wall(style("Partition 72/48"), &[(0.0, 0.0), (1200.0, 0.0)], false, WallJustification::Center);
+    assert_eq!(part.stud_counts().first().map(|s| s.length_mm), Some(2500.0));
+    assert!(w.to_xdata().is_ok() && WallParams::from_xdata(&w.to_xdata().unwrap()).is_some());
 }
