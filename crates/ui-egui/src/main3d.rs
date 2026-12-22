@@ -181,7 +181,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let u = app.session.ucs();
     let ground = u.is_planar() && u.origin.z.abs() <= 1e-9;
     if !ground {
-        plane_axes(ui, rect, &cam, size, ppp, &u);
+        plane_axes(ui, &Shown { rect, cam, size, ppp }, &u);
     }
     let face = cube(ui, rect, &cam, hover);
 
@@ -203,6 +203,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         && let Some(p) = plane_point(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp)
     {
         app.session.cursor = p;
+        if app.session.prompting() {
+            pointer_aids(app, ui, &Shown { rect, cam, size, ppp }, &u, local, p);
+        }
     }
 
     // ---------- clicks ----------
@@ -374,17 +377,68 @@ fn face_plane(scene: &Scene, cam: &Camera, x: f64, y: f64, size: [u32; 2]) -> Op
 }
 
 /// The work plane's X and Y axes from its origin, so one sees where drawing goes.
-fn plane_axes(ui: &egui::Ui, rect: Rect, cam: &Camera, size: [u32; 2], ppp: f64, u: &cadcraft_engine::ucs::UcsFrame) {
+fn plane_axes(ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame) {
     let tk = Tokens::get();
-    let screen = |p: Vec3| cam.project(p, size[0], size[1]).map(|(x, y)| rect.min + vec2((x / ppp) as f32, (y / ppp) as f32));
     // 60 points long at the origin's depth (in perspective, near enough).
-    let len = 60.0 * ppp / cam.scale;
-    let Some(o) = screen(u.origin) else { return };
-    let p = ui.painter_at(rect);
+    let len = 60.0 * v.ppp / v.cam.scale;
+    let Some(o) = v.screen(u.origin) else { return };
+    let p = ui.painter_at(v.rect);
     for (axis, col, name) in [(u.x, tk.axis_x, "X"), (u.y, tk.axis_y, "Y")] {
-        if let Some(e) = screen(u.origin + axis * len) {
+        if let Some(e) = v.screen(u.origin + axis * len) {
             p.line_segment([o, e], egui::Stroke::new(2.0, col));
             p.text(e, egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(12.0), col);
+        }
+    }
+}
+
+/// The drawing area as last shown: where, from which camera, at which size in pixels.
+#[derive(Clone, Copy)]
+struct Shown {
+    rect: Rect,
+    cam: Camera,
+    size: [u32; 2],
+    ppp: f64,
+}
+
+impl Shown {
+    /// Where world point `p` shows (`None`: behind the eye).
+    fn screen(&self, p: Vec3) -> Option<Pos2> {
+        let (x, y) = self.cam.project(p, self.size[0], self.size[1])?;
+        Some(self.rect.min + vec2((x / self.ppp) as f32, (y / self.ppp) as f32))
+    }
+}
+
+/// At a prompt, with the pointer at `p` (the command's coordinates: of the work plane when
+/// `local`): what the command would draw with it, and a cross where the point is.
+fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, local: bool, p: Vec2) {
+    use cadcraft_doc::Prim;
+    let z = if u.is_planar() { u.origin.z } else { 0.0 };
+    let at3 = |q: Vec2| if local { u.origin + u.x * q.x + u.y * q.y } else { q.to3(z) };
+    let tol = 0.5 * v.ppp / v.cam.scale;
+    let mut runs = Vec::new();
+    for e in app.session.preview(p) {
+        for prim in e.kind.prims() {
+            let mut run = Vec::new();
+            match &prim {
+                Prim::Seg(s) => s.tessellate(tol, &mut run),
+                Prim::Circle(c) => c.tessellate(tol, &mut run),
+                Prim::Ellipse(el) => el.tessellate(tol, &mut run),
+                Prim::Spline(sp) => run = sp.tessellate(tol),
+                Prim::Fill(pts) => run = pts.iter().chain(pts.first()).copied().collect(),
+                Prim::Point(_) | Prim::Infinite { .. } => {}
+            }
+            runs.push(run);
+        }
+    }
+    let r = 6.0 * v.ppp / v.cam.scale;
+    let (ax, ay) = if local { (Vec2::new(r, 0.0), Vec2::new(0.0, r)) } else { (u.x.xy() * r, u.y.xy() * r) };
+    runs.extend([vec![p - ax, p + ax], vec![p - ay, p + ay]]);
+    // The accent shows on the shading and on the background alike.
+    let ink = Tokens::get().accent;
+    let painter = ui.painter_at(v.rect);
+    for run in runs {
+        if let Some(pts) = run.iter().map(|q| v.screen(at3(*q))).collect::<Option<Vec<Pos2>>>().filter(|pts| pts.len() >= 2) {
+            painter.add(egui::Shape::line(pts, egui::Stroke::new(1.5, ink)));
         }
     }
 }
