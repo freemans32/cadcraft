@@ -1,7 +1,7 @@
 //! Roofs in plan: ROOFADD draws a shed, gable or hip roof over an outline (points, a closed polyline, or a room closed by walls), ROOFEDIT changes the ones
 //! already drawn.
 
-use cadcraft_doc::{Handle, HvacUnits, RoofKind, RoofParams, roof_of};
+use cadcraft_doc::{Handle, HvacUnits, RoofKind, RoofParams, roof_of, wall_of};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Roof"])
             .params(
                 "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls), kind? (shed, gable, hip: default gable), pitch? (degrees, \
-                 default 30), angle? (degrees: the direction of the ridge, default the first side), elevation? (m: the eaves, where the planes start on the outline, default 3), overhang? (mm: how far the roof stands out beyond the outline all round, 0 to 5000, default the last one used or 0; the \
+                 default 30), angle? (degrees: the direction of the ridge, default the first side), elevation? (m: the eaves, where the planes start on the outline, default the height of the walls under the roof, else 3), overhang? (mm: how far the roof stands out beyond the outline all round, 0 to 5000, default the last one used or 0; the \
                  outline is then drawn inside the roof's edge, the roof's area is that of its edge, the ridge of a gable runs to it and the top stays where the outline gives it), name?, labelHeight? (mm)} \
                  → {handle, planArea (m²), area (m²: the slopes), rise (m), ridge (m)}",
             )
@@ -44,6 +44,36 @@ fn add_roof(s: &mut Session, p: RoofParams) -> Result<(Handle, cadcraft_doc::Roo
     let (space, common) = (s.space(), s.current_common());
     let h = s.doc_mut()?.add_roof(&space, common, p).map_err(doc_err)?;
     Ok((h, count))
+}
+
+/// Distance from `p` to the segment `a`-`b`.
+fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b - a;
+    let len2 = ab.x * ab.x + ab.y * ab.y;
+    let t = if len2 > 0.0 { (((p - a).x * ab.x + (p - a).y * ab.y) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    p.dist(a + ab * t)
+}
+
+/// The height of the walls the roof stands on (mm): the tallest wall of the space that runs along the outline, within its own thickness. `None` when
+/// no wall is under the roof, so the eaves keep their default.
+fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
+    let d = s.doc().ok()?;
+    let store = d.space(&s.space())?;
+    let mut best: Option<f64> = None;
+    for w in store.iter().filter_map(|e| wall_of(e)) {
+        let tol = w.units.to_units(w.thickness()).max(1e-9);
+        let line = w.centreline();
+        let mid = |a: Vec2, b: Vec2| (a + b) * 0.5;
+        let along = line.windows(2).any(|seg| {
+            [seg[0], mid(seg[0], seg[1]), seg[1]].iter().all(|q| {
+                (0..outline.len()).any(|i| dist_to_segment(*q, outline[i], outline[(i + 1) % outline.len()]) <= tol)
+            })
+        });
+        if along {
+            best = Some(best.map_or(w.height, |b| b.max(w.height)));
+        }
+    }
+    best
 }
 
 fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
@@ -73,7 +103,8 @@ fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     r.kind = kind_param(CMD, p)?.unwrap_or(last.roof_kind);
     r.pitch_deg = number(CMD, p, "pitch")?.unwrap_or(last.roof_pitch_deg);
     r.angle_deg = number(CMD, p, "angle")?.unwrap_or(r.angle_deg);
-    r.elevation_mm = number(CMD, p, "elevation")?.map_or(r.elevation_mm, |m| m * 1000.0);
+    let on_walls = eaves_over_walls(s, &r.outline);
+    r.elevation_mm = number(CMD, p, "elevation")?.map_or(on_walls.unwrap_or(r.elevation_mm), |m| m * 1000.0);
     r.overhang_mm = number(CMD, p, "overhang")?.unwrap_or(last.roof_overhang_mm);
     r.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(r.label_height_mm);
     let (h, n) = add_roof(s, r)?;
@@ -141,6 +172,9 @@ impl RoofAddM {
         let name = next_name(s, "T", |e| roof_of(e).is_some())?;
         let mut r = RoofParams::new(&name, outline, HvacUnits::of(s.doc()?));
         (r.kind, r.pitch_deg, r.overhang_mm) = (self.last.roof_kind, self.last.roof_pitch_deg, self.last.roof_overhang_mm);
+        if let Some(h) = eaves_over_walls(s, &r.outline) {
+            r.elevation_mm = h;
+        }
         match add_roof(s, r) {
             Ok((_, n)) => {
                 s.last_used.design = self.last.clone();

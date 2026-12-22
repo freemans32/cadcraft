@@ -53,6 +53,18 @@ pub(crate) fn entity(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     }
 }
 
+/// An entity in a tilted plane (an extrusion other than +Z) is drawn as the plan sees it; whether it was.
+fn draw_in_plan(b: &mut Builder, ctx: &Ctx, e: &Entity) -> bool {
+    let tol = b.opts.tolerance / ctx.xf.scale_factor().max(1e-12);
+    let Some(kinds) = crate::ocs::flatten(e, tol) else { return false };
+    for kind in kinds {
+        let mut flat = Entity { handle: e.handle, common: e.common.clone(), kind };
+        flat.common.extrusion = cadcraft_geom::Vec3::Z;
+        entity_parts(b, ctx, &flat);
+    }
+    true
+}
+
 /// An entity's own transparency, and the one it is built with: the greater of that and a locked layer's fade.
 fn shown_transparency(b: &mut Builder, ctx: &Ctx, e: &Entity, layer_transparency: u8, fade: u8) -> u8 {
     let fade = if b.opts.on_screen { fade } else { 0 };
@@ -88,6 +100,9 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
             }
             cadcraft_doc::AnnoDraw::Plain => {}
         }
+    }
+    if draw_in_plan(b, ctx, e) {
+        return;
     }
     let (rgb, lw, lt, ltscale, visible, layer_transparency, fade) = resolve(ctx, e, b.plotting);
     if !visible {

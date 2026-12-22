@@ -53,7 +53,7 @@ pub struct OpeningLastUsed {
 }
 
 impl OpeningLastUsed {
-    fn size_mm(&self) -> (f64, f64, f64) {
+    pub fn size_mm(&self) -> (f64, f64, f64) {
         self.size.unwrap_or_else(|| self.kind.default_size_mm())
     }
 }
@@ -501,6 +501,8 @@ impl OpeningAddM {
             _ => return Ok(Step::Continue),
         }
         self.ask = Ask::Location;
+        // A setting counts as soon as it is given, not only once an opening is placed: the 3D view previews the opening with it.
+        s.last_used.opening = self.last.clone();
         self.settings(s);
         Ok(Step::Continue)
     }

@@ -1440,6 +1440,24 @@ fn a_door_dragged_by_its_point_shows_as_it_goes_and_stays_in_a_wall() {
 }
 
 #[test]
+fn the_settings_of_the_opening_and_device_commands_are_kept_as_soon_as_they_change() {
+    let mut s = metric();
+    s.cmdline("openingadd").unwrap();
+    for t in ["Type", "Window", "Width", "1500", "Height", "1100", "Sill", "850"] {
+        s.cmdline(t).unwrap();
+    }
+    let o = s.last_used.opening.clone();
+    assert_eq!((o.kind, o.size_mm()), (cadcraft_doc::OpeningKind::Window, (1500.0, 1100.0, 850.0)), "nothing placed yet");
+    s.cmdline("").unwrap();
+    s.cmdline("elecdeviceadd").unwrap();
+    for t in ["Type", "switch"] {
+        s.cmdline(t).unwrap();
+    }
+    assert_eq!(s.last_used.device.kind, cadcraft_doc::DeviceKind::Switch, "nothing placed yet");
+    s.cmdline("").unwrap();
+}
+
+#[test]
 fn tab_turns_the_door_being_placed_round_the_ways_it_can_open() {
     let mut s = metric();
     s.cmdline("openingadd").unwrap();

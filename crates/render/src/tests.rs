@@ -4204,3 +4204,39 @@ fn leader_line_colour_override_colours_the_line_and_arrowhead() {
     let by_block = serde_json::to_value(Color::ByBlock).unwrap();
     assert_eq!(colours(&leader_drawing(serde_json::json!({ "dimLineColor": by_block }))).0, plain, "ByBlock: the leader's own colour");
 }
+
+/// What the plan shows of an object drawn in a tilted plane (extrusion other than +Z): the plane's points carried to the world, seen from above.
+fn plan_of(kind: EntityKind, extrusion: Vec3) -> Vec<cadcraft_geom::Vec2> {
+    let mut d = Drawing::new_metric();
+    d.add(&Space::Model, Common { extrusion, ..Default::default() }, kind).unwrap();
+    build(&d, &Space::Model, &Options { tolerance: 0.01, ..Default::default() }).verts
+}
+
+#[test]
+fn a_circle_facing_down_is_drawn_mirrored_and_one_seen_edge_on_is_a_line() {
+    let circle = |c: Vec3| EntityKind::Circle(cadcraft_doc::Circle { center: c, radius: 3.0 });
+    // Normal -Z: the plane's x runs the other way, so the circle at x = 10 stands at x = -10.
+    let down = plan_of(circle(Vec3::new(10.0, 5.0, 0.0)), Vec3::new(0.0, 0.0, -1.0));
+    assert!(!down.is_empty());
+    let (lo, hi) = down.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+    assert!(lo > -13.1 && hi < -6.9 && (hi - lo) > 5.9, "x {lo}..{hi}");
+    assert!(down.iter().all(|p| (2.0..=8.0).contains(&p.y)), "y unchanged");
+    // Normal -Y (a facade): the plane's y becomes the height, so the plan keeps a segment along x.
+    let facade = plan_of(circle(Vec3::new(0.0, 0.0, 0.0)), Vec3::new(0.0, -1.0, 0.0));
+    assert!(!facade.is_empty() && facade.iter().all(|p| p.y.abs() < 1e-9), "a line along x");
+    let (lo, hi) = facade.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+    assert!((hi - lo - 6.0).abs() < 0.05, "as wide as the circle: {lo}..{hi}");
+}
+
+#[test]
+fn a_dimension_on_a_facade_is_a_line_along_it() {
+    let n = Vec3::new(0.0, -1.0, 0.0);
+    let dim = EntityKind::Dimension(cadcraft_doc::Dimension {
+        p13: Vec3::new(0.0, 0.0, 0.0),
+        p14: Vec3::new(3000.0, 0.0, 2000.0),
+        defpt: Vec3::new(3000.0, 0.0, 2000.0),
+        ..lin_dim()
+    });
+    let v = plan_of(dim, n);
+    assert!(!v.is_empty() && v.iter().all(|p| p.y.abs() < 1e-9 && (-1e-9..=3000.0 + 1e-9).contains(&p.x)), "{v:?}");
+}

@@ -15,6 +15,7 @@ mod linetype;
 mod linetype_text;
 mod loops;
 mod mline;
+mod ocs;
 mod outline;
 pub mod paper;
 pub mod pen;
