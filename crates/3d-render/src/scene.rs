@@ -650,13 +650,13 @@ impl Scene {
             scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
         };
         let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
-        let t = w.thickness();
+        let t_wall = w.thickness();
         let o0 = match w.justification {
             WallJustification::Left => 0.0,
-            WallJustification::Center => t / 2.0,
-            WallJustification::Right => t,
+            WallJustification::Center => t_wall / 2.0,
+            WallJustification::Right => t_wall,
         };
-        let o1 = o0 - t;
+        let o1 = o0 - t_wall;
         let side = if place.scale.x * place.scale.y < 0.0 { -1.0 } else { 1.0 };
         let top = w.units.to_units(w.height);
         let openings = self.openings_of(d, h, w, &path);
@@ -671,8 +671,23 @@ impl Scene {
             let dir = (b - a) / len;
             // The piece between its two faces, its ends mitred against its neighbours, and the
             // band of it from `t0` to `t1` along it (cut square where that is not an end).
-            let (s0, e0) = face_ends(&path, w.closed, seg, o0 * side);
-            let (s1, e1) = face_ends(&path, w.closed, seg, o1 * side);
+            let (mut s0, mut e0) = face_ends(&path, w.closed, seg, o0 * side);
+            let (mut s1, mut e1) = face_ends(&path, w.closed, seg, o1 * side);
+            // A free end stops where the plan stops it, on the walls it meets: each face on its own layer's cut.
+            let cut = |p: Vec2, layers: Option<&cadcraft_doc::EndCut>, whole: &Option<cadcraft_doc::EndCut>| {
+                let Some(c) = layers.or(whole.as_ref()) else { return p };
+                let (q, e) = (place.to_world(c.point), place.to_world(c.point + c.dir) - place.to_world(c.point));
+                let den = dir.cross(e);
+                let t = (q - p).cross(e) / den;
+                // Not along a cut that leaves far away.
+                if den.abs() > 1e-9 && t.is_finite() && t.abs() <= 8.0 * t_wall { p + dir * t } else { p }
+            };
+            if !w.closed && seg == 0 {
+                (s0, s1) = (cut(s0, w.joints.start_layers.first(), &w.joints.start), cut(s1, w.joints.start_layers.last(), &w.joints.start));
+            }
+            if !w.closed && seg + 1 == pieces {
+                (e0, e1) = (cut(e0, w.joints.end_layers.first(), &w.joints.end), cut(e1, w.joints.end_layers.last(), &w.joints.end));
+            }
             let quad = vec![s0, e0, e1, s1];
             let span = |t0: f64, t1: f64| {
                 let mut q = quad.clone();

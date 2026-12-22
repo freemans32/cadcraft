@@ -270,3 +270,32 @@ fn an_attached_storey_stands_on_its_level() {
     d.blocks.insert("storey".into(), std::sync::Arc::new(again));
     assert!(!Scene::of_model(&d).tris.is_empty());
 }
+
+/// Two walls that meet at a corner fill it, as on the plan, though each path stops on the other's centre line.
+#[test]
+fn two_walls_fill_the_corner_they_meet_at() {
+    use cadcraft_doc::{WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::default();
+    let wall = |a: (f64, f64), b: (f64, f64)| WallParams {
+        style: standard_wall_styles().remove(0),
+        path: vec![Vec2::new(a.0, a.1), Vec2::new(b.0, b.1)],
+        closed: false,
+        bulges: Vec::new(),
+        justification: WallJustification::Center,
+        height: 2500.0,
+        units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    let one = wall((0.0, 0.0), (5000.0, 0.0));
+    let half = one.thickness() / 2.0;
+    d.add_wall(&Space::Model, Common::default(), one).unwrap();
+    d.add_wall(&Space::Model, Common::default(), wall((5000.0, 0.0), (5000.0, 4000.0))).unwrap();
+    d.cleanup_walls(&Space::Model).unwrap();
+    let s = Scene::of_model(&d);
+    let corner = Vec2::new(5000.0 + half, -half);
+    assert!(s.tris.iter().flat_map(|t| t.p).any(|p| Vec2::new(p.x, p.y).dist(corner) < 1.0), "nothing reaches the outer corner");
+    let (lo, hi) = s.bounds().unwrap();
+    assert!(hi.x < corner.x + 1.0 && lo.y > corner.y - 1.0, "and nothing goes past it: {lo:?} {hi:?}");
+}
