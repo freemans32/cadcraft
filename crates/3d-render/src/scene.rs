@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
     DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
-    device_of, furniture_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    any_riser_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -355,6 +355,11 @@ impl Scene {
                 }
                 None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
             }
+        } else if let Some((outline, tall)) = any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm))) {
+            // A riser's shaft, floor to floor.
+            // ponytail: from this floor up, whichever way the network goes; a level offset when levels come.
+            let ring: Vec<Vec2> = outline.iter().map(|p| world(*p)).collect();
+            self.prism(&ring, &[], 0.0, u(tall.unwrap_or(DEFAULT_ALTITUDE_MM)), k, h);
         } else if let Some(c) = ceiling_of(e) {
             let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
             self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);

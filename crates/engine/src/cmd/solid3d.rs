@@ -1191,6 +1191,21 @@ mod tests {
         assert!(hi.z - lo.z > (hi.x - lo.x).max(hi.y - lo.y), "taller than wide");
     }
 
+    /// Risers of air and of pipes stand as shafts, floor to floor.
+    #[test]
+    fn risers_stand_as_shafts() {
+        for (cmd, at) in [("riseradd", 0.0), ("piperiseradd", 5000.0)] {
+            let mut s = Session::new();
+            s.execute("units", &json!({"insunits": 4})).unwrap();
+            let pts = json!([[at, 0], [at + 600.0, 0], [at + 600.0, 400], [at, 400]]);
+            s.execute(cmd, &json!({"points": pts, "height": 3000})).unwrap();
+            let sc = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+            let (lo, hi) = sc.bounds().unwrap_or_else(|| panic!("{cmd}: the shaft is drawn"));
+            assert!(lo.z.abs() < 1.0 && (hi.z - 3000.0).abs() < 1.0, "{cmd}: floor to floor: {lo:?} {hi:?}");
+            assert!((lo.x - at).abs() < 1.0 && (hi.x - at - 600.0).abs() < 1.0, "{cmd}: on its outline: {lo:?} {hi:?}");
+        }
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {
