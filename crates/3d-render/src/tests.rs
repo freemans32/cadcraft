@@ -167,3 +167,26 @@ fn a_pixel_meets_the_ground_under_it() {
     let level = Camera { pitch: 0.0, fov: PERSPECTIVE_FOV, ..Camera::default() };
     assert!(level.on_plane(100.0, 10.0, 200, 200, -1.0).is_none());
 }
+
+/// A window stands in its gap with glass between its sill and head; a socket sits at its height.
+#[test]
+fn windows_and_devices_stand_at_their_heights() {
+    use cadcraft_doc::{DeviceKind, DeviceParams, HvacUnits, OpeningKind, OpeningParams, WallUnits};
+    let mut d = Drawing::default();
+    let w = OpeningParams::new(OpeningKind::Window, WallUnits::default());
+    let win = d.add_opening(&Space::Model, Common::default(), &w, Vec2::new(0.0, 0.0), 0.0).unwrap();
+    let p = DeviceParams::new(DeviceKind::Socket, "P1", HvacUnits::of(&d));
+    let socket = d.add_device(&Space::Model, Common::default(), &p, Vec2::new(5000.0, 0.0), 0.0).unwrap();
+    let s = Scene::of_model(&d);
+    let zs = |h, glass: bool| {
+        let z: Vec<f64> = s.tris.iter().filter(|t| t.handle == h && (t.rgb == super::scene::GLASS) == glass).flat_map(|t| t.p.map(|p| p.z)).collect();
+        (z.iter().copied().fold(f64::MAX, f64::min), z.iter().copied().fold(f64::MIN, f64::max))
+    };
+    let (g0, g1) = zs(win, true);
+    assert!(g0 > w.sill_mm && g1 < w.sill_mm + w.height_mm, "glass inside the frame: {g0}..{g1}");
+    let (f0, f1) = zs(win, false);
+    assert!(f0 <= g0 && f1 >= g1, "the frame around the glass");
+    let (s0, s1) = zs(socket, false);
+    let at = p.height_mm / HvacUnits::of(&d).mm_per_unit;
+    assert!(s0 > 0.0 && s0 < at && s1 > at, "the socket around its height: {s0}..{s1}");
+}

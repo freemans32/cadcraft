@@ -5,14 +5,15 @@
 //! - building objects as solids, with the sizes the IFC export gives them: walls (cut where
 //!   their openings are), slabs, columns, beams, ducts, pipes, equipment, units, terminals,
 //!   furniture, fixtures, roofs (their slopes), stairs (a solid flight) and rails (posts and
-//!   handrail). Spaces, ceilings and electrical devices keep their plan.
+//!   handrail), doors and windows (frame, glass, leaves), electrical devices (their fitting at its
+//!   height). Spaces and ceilings keep their plan.
 
 use std::collections::{HashMap, HashSet};
 
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
-    Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, equipment_of,
-    furniture_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, equipment_of,
+    device_of, furniture_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -25,6 +26,11 @@ const ROUND_SIDES: usize = 16;
 const TERMINAL_MM: f64 = 100.0;
 const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
 const FIXTURE_MM: f64 = 800.0;
+/// A door or window frame's face and depth, mm.
+const FRAME_MM: f64 = 60.0;
+/// A door leaf's thickness, mm.
+const LEAF_MM: f64 = 40.0;
+pub(crate) const GLASS: Rgb = Rgb(150, 190, 220);
 /// The colour faces of colour 7 are shaded from.
 const LIGHT_GREY: Rgb = Rgb(200, 200, 200);
 
@@ -230,6 +236,26 @@ impl Scene {
         };
         if let Some(w) = wall_of(e) {
             self.wall(d, &w, i, k, h);
+        } else if let Some(op) = opening_of(e) {
+            self.opening(&op, &world, k, h);
+        } else if let Some(dv) = device_of(e) {
+            // Sizes of the fitting itself, mm: across, deep, tall, and where its height is taken.
+            let (across, deep, tall, z0) = match dv.kind {
+                DeviceKind::Panel => {
+                    let tall = dv.board_height_mm.unwrap_or(1000.0);
+                    (dv.board_width_mm.unwrap_or(600.0), dv.board_depth_mm.unwrap_or(400.0), tall, dv.height_mm)
+                }
+                // Ceiling fittings hang from their height.
+                DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight => (300.0, 300.0, 60.0, dv.height_mm - 60.0),
+                DeviceKind::StripLight => (1200.0, 100.0, 60.0, dv.height_mm - 60.0),
+                DeviceKind::Presence => (100.0, 100.0, 40.0, dv.height_mm - 40.0),
+                // Wall fittings are centred on their height.
+                DeviceKind::WallLight => (200.0, 120.0, 150.0, dv.height_mm - 75.0),
+                DeviceKind::ExitSign => (300.0, 60.0, 150.0, dv.height_mm - 75.0),
+                DeviceKind::Emergency => (250.0, 80.0, 100.0, dv.height_mm - 50.0),
+                _ => (80.0, 40.0, 80.0, dv.height_mm - 40.0),
+            };
+            boxed(self, across, deep, z0, tall);
         } else if let Some(sl) = slab_of(e) {
             let outline: Vec<Vec2> = sl.outline.iter().map(|p| world(*p)).collect();
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|r| r.iter().map(|p| world(*p)).collect()).collect();
@@ -297,6 +323,44 @@ impl Scene {
         true
     }
 
+    /// A door or window in its wall's gap: the frame, then the glass or the closed leaves. A bay
+    /// is the gap alone.
+    fn opening(&mut self, op: &cadcraft_doc::OpeningParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, h: Handle) {
+        let u = |mm: f64| op.units.to_units(mm);
+        let (hw, f, mid) = (u(op.width_mm) / 2.0, u(FRAME_MM), (u(op.left_mm) + u(op.right_mm)) / 2.0);
+        let (z0, z1) = (u(op.sill_mm), u(op.sill_mm + op.height_mm));
+        if op.kind == cadcraft_doc::OpeningKind::Bay || hw <= f || z1 - z0 <= 2.0 * f {
+            return;
+        }
+        // A box in the opening's own axes: x along the wall, y across it.
+        let mut piece = |x0: f64, x1: f64, depth: f64, za: f64, zb: f64| {
+            let ring: Vec<Vec2> = [(x0, mid - depth / 2.0), (x1, mid - depth / 2.0), (x1, mid + depth / 2.0), (x0, mid + depth / 2.0)]
+                .iter()
+                .map(|&(x, y)| world(Vec2::new(x, y)))
+                .collect();
+            self.prism(&ring, &[], za, zb, k, h);
+        };
+        piece(-hw, -hw + f, f, z0, z1);
+        piece(hw - f, hw, f, z0, z1);
+        piece(-hw + f, hw - f, f, z1 - f, z1);
+        let door = op.kind != cadcraft_doc::OpeningKind::Window;
+        if door {
+            let leaves: &[(f64, f64)] =
+                if op.kind == cadcraft_doc::OpeningKind::DoubleDoor { &[(-hw + f, -u(2.0)), (u(2.0), hw - f)] } else { &[(-hw + f, hw - f)] };
+            for &(a, b) in leaves {
+                piece(a, b, u(LEAF_MM), z0, z1 - f);
+            }
+            return;
+        }
+        piece(-hw + f, hw - f, f, z0, z0 + f);
+        let at = |x: f64, z: f64| {
+            let p = world(Vec2::new(x, mid));
+            Vec3::new(p.x, p.y, z)
+        };
+        let (a, b) = (-hw + f, hw - f);
+        self.quad([at(a, z0 + f), at(b, z0 + f), at(b, z1 - f), at(a, z1 - f)], GLASS, h);
+    }
+
     /// A wall: each straight piece of its centre line between its two faces, from the floor to
     /// its height, less its openings (below the sill and above the head stay).
     fn wall(&mut self, d: &Drawing, w: &cadcraft_doc::WallParams, i: &cadcraft_doc::Insert, k: Ink, h: Handle) {
@@ -343,24 +407,43 @@ impl Scene {
             // Bands along the piece: (from, to, bottom, top) with the openings' gaps.
             let mut cuts: Vec<(f64, f64, f64, f64)> = openings.iter().filter(|o| o.0 == seg).map(|o| (o.1, o.2, o.3, o.4)).collect();
             cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
+            // Where bands meet, no edge up the wall: only the openings' jambs, from sill to head.
+            let ends: Vec<f64> = cuts.iter().flat_map(|c| [c.0, c.1]).collect();
+            let eps = len * 1e-9 + 1e-9;
+            let seam = |p: Vec2| {
+                let t = dir.dot(p - a);
+                t > eps && t < len - eps && ends.iter().any(|e| (e - t).abs() <= eps.max(1e-6 * len))
+            };
+            let band = |s: &mut Scene, t0: f64, t1: f64, z0: f64, z1: f64| s.prism_cut(&span(t0, t1), &[], (z0, z1), k, h, &seam);
             let mut at = 0.0;
-            for (from, to, sill, head) in cuts {
+            for &(from, to, sill, head) in &cuts {
                 let (from, to) = (from.clamp(at, len), to.clamp(at, len));
                 if from > at {
-                    self.prism(&span(at, from), &[], 0.0, top, k, h);
+                    band(self, at, from, 0.0, top);
                 }
                 if to > from {
                     if sill > 0.0 {
-                        self.prism(&span(from, to), &[], 0.0, sill.min(top), k, h);
+                        band(self, from, to, 0.0, sill.min(top));
                     }
                     if head < top {
-                        self.prism(&span(from, to), &[], head.max(0.0), top, k, h);
+                        band(self, from, to, head.max(0.0), top);
+                    }
+                    let edge = Ink { rgb: darker(k.face()), aci7: false };
+                    let (z0, z1) = (sill.max(0.0), head.min(top));
+                    for t in [from, to] {
+                        for q in [&quad[0], &quad[3]] {
+                            let off = *q - a - dir * dir.dot(*q - a);
+                            let p = a + dir * t + off;
+                            if z1 > z0 {
+                                self.seg(Vec3::new(p.x, p.y, z0), Vec3::new(p.x, p.y, z1), edge, h);
+                            }
+                        }
                     }
                 }
                 at = at.max(to);
             }
             if at < len {
-                self.prism(&span(at, len), &[], 0.0, top, k, h);
+                band(self, at, len, 0.0, top);
             }
         }
     }
@@ -465,6 +548,12 @@ impl Scene {
 
     /// A vertical prism: `outline` (with `holes`) from `z0` up to `z1`, with its edges drawn.
     fn prism(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], z0: f64, z1: f64, k: Ink, h: Handle) {
+        self.prism_cut(outline, holes, (z0, z1), k, h, &|_| false);
+    }
+
+    /// [`Scene::prism`] without the vertical edges at the points `seam` names (where a wall's
+    /// bands meet).
+    fn prism_cut(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], (z0, z1): (f64, f64), k: Ink, h: Handle, seam: &dyn Fn(Vec2) -> bool) {
         if outline.len() < 3 || !z0.is_finite() || !z1.is_finite() || z1 <= z0 {
             return;
         }
@@ -486,7 +575,9 @@ impl Scene {
                 self.quad([p0, q0, q1, p1], rgb, h);
                 self.seg(p0, q0, edge, h);
                 self.seg(p1, q1, edge, h);
-                self.seg(p0, p1, edge, h);
+                if !seam(p) {
+                    self.seg(p0, p1, edge, h);
+                }
             }
         }
     }
