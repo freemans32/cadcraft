@@ -11,7 +11,7 @@ use super::{
     Space, TableStyle, Tag, Ucs, Vec2, Vec3, Version, W, dxf_ext,
 };
 use super::{entity_handles, structural_start};
-use cadcraft_render::dim_block_entities;
+use cadcraft_render::dim_block_entities_in;
 
 struct TableWritePlan<'a> {
     d: &'a Drawing,
@@ -1016,7 +1016,7 @@ fn annotative_dimension_blocks(
     for s in &scales {
         let at = crate::dxf_anno::at_scale(e, s.factor());
         let EntityKind::Dimension(sdm) = &at.kind else { continue };
-        let ents = dim_block_entities(d, sdm, &e.common.layer, in_paper(d, e));
+        let ents = dim_block_entities_in(d, sdm, &e.common.layer, in_paper(d, e), e.common.extrusion);
         let name = fresh_dim_name(d, n);
         dim_defs.push((name.clone(), w.h(), ents));
         names.push(name);
@@ -1099,13 +1099,13 @@ fn dimension_block_definitions(
                         b.name.clone()
                     }
                     Some(b) => {
-                        let mut fresh = dim_block_entities(d, dm, &e.common.layer, in_paper(d, e));
+                        let mut fresh = dim_block_entities_in(d, dm, &e.common.layer, in_paper(d, e), e.common.extrusion);
                         reuse_handles(&mut fresh, b, &mut reused_handles);
                         ents = fresh;
                         b.name.clone()
                     }
                     None => {
-                        ents = dim_block_entities(d, dm, &e.common.layer, in_paper(d, e));
+                        ents = dim_block_entities_in(d, dm, &e.common.layer, in_paper(d, e), e.common.extrusion);
                         fresh_dim_name(d, &mut n)
                     }
                 };

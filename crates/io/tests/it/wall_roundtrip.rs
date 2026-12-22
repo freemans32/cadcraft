@@ -145,3 +145,43 @@ fn the_levels_and_the_level_of_an_object_survive_dxf_and_dwg() {
         assert_eq!(wall.style.name, the_wall(&d).1.style.name, "{name}: the wall itself is unchanged");
     }
 }
+
+#[test]
+fn a_dimension_on_a_facade_keeps_its_measure_and_its_plane_in_dxf_and_dwg() {
+    use cadcraft_doc::{DimKind, Dimension};
+    use cadcraft_geom::Vec3;
+    cadcraft_io::dwg_worker::allow_in_process();
+    let mut d = Drawing::new_metric();
+    // A vertical 2800 dimension in a facade (normal along -y): world points, the plan seeing only a point.
+    let dm = Dimension {
+        kind: DimKind::Linear { rotation: std::f64::consts::FRAC_PI_2 },
+        defpt: Vec3::new(500.0, 0.0, 2800.0),
+        text_mid: Vec3::new(500.0, 0.0, 1400.0),
+        p13: Vec3::new(0.0, 0.0, 0.0),
+        p14: Vec3::new(0.0, 0.0, 2800.0),
+        p15: Vec3::ZERO,
+        p16: Vec3::ZERO,
+        text: String::new(),
+        style: "Standard".into(),
+        measurement: 0.0,
+        text_rotation: 0.0,
+        user_text_pos: true,
+        block: None,
+        insertion_point: Vec3::ZERO,
+        overrides: Default::default(),
+        assoc: Vec::new(),
+        marks: Default::default(),
+    };
+    let common = Common { extrusion: Vec3::new(0.0, -1.0, 0.0), ..Common::default() };
+    d.add(&Space::Model, common, EntityKind::Dimension(dm)).unwrap();
+    for name in ["facade.dxf", "facade.dwg"] {
+        let bytes = cadcraft_io::write(&d, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = cadcraft_io::read(&bytes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let e = back.model.iter().find(|e| matches!(e.kind, EntityKind::Dimension(_))).unwrap_or_else(|| panic!("{name}: no dimension"));
+        let EntityKind::Dimension(dm) = &e.kind else { unreachable!() };
+        assert!((dm.measurement - 2800.0).abs() < 1e-6, "{name}: measured {}", dm.measurement);
+        assert!((e.common.extrusion - Vec3::new(0.0, -1.0, 0.0)).len() < 1e-9, "{name}: the plane {:?}", e.common.extrusion);
+        assert!((dm.p14 - Vec3::new(0.0, 0.0, 2800.0)).len() < 1e-6, "{name}: the points stay in the world");
+        assert!((dm.text_mid - Vec3::new(500.0, 0.0, 1400.0)).len() < 1e-6 || !dm.user_text_pos, "{name}: text at {:?}", dm.text_mid);
+    }
+}

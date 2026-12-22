@@ -122,3 +122,46 @@ fn a_roof_over_no_wall_starts_at_the_storey_height_of_the_current_level() {
     let roof = cadcraft_doc::roof_of(s.doc().unwrap().entity(handle(&r)).unwrap()).unwrap();
     assert_eq!(roof.elevation_mm, 2700.0);
 }
+
+#[test]
+fn walls_and_openings_of_two_levels_one_above_the_other_do_not_see_each_other() {
+    let mut s = metric();
+    two_levels(&mut s);
+    // The same path on both levels, and a wall of the upper one that ends on the line of the lower one.
+    s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+    let low = handle(&s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]]})).unwrap());
+    let win_low = handle(&s.execute("openingadd", &json!({"type": "window", "at": [1500, 0]})).unwrap());
+    s.execute("levelcurrent", &json!({"name": "First"})).unwrap();
+    let up = handle(&s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]]})).unwrap());
+    let part = handle(&s.execute("walladd", &json!({"points": [[3000, 0], [3000, 4000]]})).unwrap());
+    let win_up = handle(&s.execute("openingadd", &json!({"type": "window", "at": [4500, 0]})).unwrap());
+    let d = s.doc().unwrap();
+    let joints = |h: Handle| wall_of(d.entity(h).unwrap()).unwrap().joints;
+    assert_eq!(level(&s, win_low).as_deref(), Some("Ground"));
+    assert_eq!(level(&s, win_up).as_deref(), Some("First"));
+    assert_eq!(joints(low).openings.len(), 1, "one window in the wall below");
+    assert_eq!(joints(up).openings.len(), 1, "one window in the wall above");
+    // The partition of the upper storey stands on the wall above it; the wall below has no T where the partition ends.
+    let below = joints(low);
+    assert!(below.start.is_none() && below.end.is_none(), "{below:?}");
+    assert!(wall_of(d.entity(part).unwrap()).is_some());
+    // A wall asked for under the point at the junction takes the current level's wall when two are as near.
+    let hit = s.doc().unwrap().wall_under(cadcraft_geom::Vec2::new(4500.0, 0.0), 10.0).unwrap();
+    assert_eq!(hit.wall, up);
+    s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+    assert_eq!(s.doc().unwrap().wall_under(cadcraft_geom::Vec2::new(4500.0, 0.0), 10.0).unwrap().wall, low);
+}
+
+#[test]
+fn a_roof_over_the_walls_of_the_current_level_ignores_the_storey_below() {
+    let mut s = metric();
+    two_levels(&mut s);
+    s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+    s.execute("walladd", &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000], [0, 0]]})).unwrap();
+    s.execute("levelcurrent", &json!({"name": "First"})).unwrap();
+    let up = s.execute("walladd", &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000], [0, 0]]})).unwrap();
+    assert_eq!(wall_of(s.doc().unwrap().entity(handle(&up)).unwrap()).unwrap().height, 2600.0);
+    let roof = handle(&s.execute("roofadd", &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]]})).unwrap());
+    let eaves = cadcraft_doc::roof_of(s.doc().unwrap().entity(roof).unwrap()).unwrap().elevation_mm;
+    assert_eq!(eaves, 2600.0, "the walls of the storey the roof stands on, not the 2.80 m below");
+}

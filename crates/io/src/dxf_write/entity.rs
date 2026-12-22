@@ -492,12 +492,21 @@ fn write_dimension_entity(w: &mut W, d: &Drawing, e: &Entity, owner: &str, paper
         // Measured in the dimension's space, as its regenerated block is (a negative DIMLFAC
         // scales the text in paper space only).
         let font = cadcraft_render::DimText { width_factor: 1.0, ..Default::default() };
+        // A dimension standing in a plane that leans (its points are world coordinates) is measured in that plane, not in the plan.
+        let lean = cadcraft_render::leaning(e.common.extrusion);
+        let flat;
+        let at = if lean {
+            flat = cadcraft_render::dimension_in_plane(at, e.common.extrusion);
+            &flat
+        } else {
+            at
+        };
         let g = cadcraft_render::dimension_geometry_in(at, &style, d.header.f64("DIMSCALE", 1.0), &font, in_paper);
         // The text midpoint: where the user put it, or, for a dimension unchanged since it was
         // read (its block written as read), where the file had it, which is where that block
         // draws the text; otherwise where the regenerated block puts it.
         let as_read = cx.dim_blocks_as_read.contains(&e.handle) && dm.text_mid.is_finite();
-        w.p(11, if dm.user_text_pos || as_read { dm.text_mid } else { g.text_pos.to3(0.0) });
+        w.p(11, if dm.user_text_pos || as_read { if lean { at.text_mid } else { dm.text_mid } } else { g.text_pos.to3(0.0) });
         // Group 12: a block read from a file keeps the dimension's moved-by offset (AutoCAD
         // draws the block translated by it); regenerated geometry already sits where the
         // definition points place it, so it writes no offset.
@@ -533,6 +542,9 @@ fn write_dimension_entity(w: &mut W, d: &Drawing, e: &Entity, owner: &str, paper
         if dm.text_rotation != 0.0 {
             w.f(53, dm.text_rotation.to_degrees());
         }
+        if lean {
+            extrusion(w, e);
+        }
         match dm.kind {
             DimKind::Linear { rotation } => {
                 w.s(100, "AcDbAlignedDimension");
@@ -547,7 +559,7 @@ fn write_dimension_entity(w: &mut W, d: &Drawing, e: &Entity, owner: &str, paper
                 w.p(13, dm.p13);
                 w.p(14, dm.p14);
                 if matches!(dm.kind, DimKind::Aligned) {
-                    oblique_52(w, dm, (dm.p14.xy() - dm.p13.xy()).angle());
+                    oblique_52(w, dm, (at.p14.xy() - at.p13.xy()).angle());
                 }
             }
             DimKind::Radius => {

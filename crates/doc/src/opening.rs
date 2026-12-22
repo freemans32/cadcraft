@@ -539,10 +539,28 @@ impl WallHit {
 impl crate::Drawing {
     /// The wall of model space nearest to `at` within `reach` drawing units of its path and no
     /// farther than its thickness, with where `at` falls on it; `None` when no wall is that near.
+    ///
+    /// Walls of every level are looked at, those of the current level winning when two are as near.
     pub fn wall_under(&self, at: Vec2, reach: f64) -> Option<WallHit> {
+        self.wall_under_in(at, reach, None)
+    }
+
+    /// As [`Self::wall_under`], among the walls of one level only: `level` is the level's name, `Some(None)` no level.
+    pub fn wall_under_on(&self, at: Vec2, reach: f64, level: Option<&str>) -> Option<WallHit> {
+        self.wall_under_in(at, reach, Some(level))
+    }
+
+    fn wall_under_in(&self, at: Vec2, reach: f64, only: Option<Option<&str>>) -> Option<WallHit> {
         let mut best: Option<WallHit> = None;
+        let mut best_current = false;
+        let current = Some(self.level_view.current.as_str()).filter(|c| !c.is_empty());
         for e in self.model.iter() {
             let (EntityKind::Insert(i), Some(w)) = (&e.kind, crate::wall_of(e)) else { continue };
+            let level = crate::level_of(e);
+            if only.is_some_and(|o| !crate::same_level(o, level.as_deref())) {
+                continue;
+            }
+            let is_current = current.is_some() && crate::same_level(current, level.as_deref());
             let place = crate::Placement {
                 insert: Vec2::new(i.insert.x, i.insert.y),
                 rotation: i.rotation,
@@ -568,7 +586,8 @@ impl crate::Drawing {
                     continue;
                 }
                 let t = t.clamp(0.0, length);
-                if best.as_ref().is_none_or(|x| off < x.off) {
+                if best.as_ref().is_none_or(|x| off < x.off - 1e-9 || (off <= x.off + 1e-9 && is_current && !best_current)) {
+                    best_current = is_current;
                     best = Some(WallHit {
                         wall: e.handle,
                         segment: k,
@@ -695,7 +714,7 @@ impl crate::Drawing {
         let e = self.entity(h)?;
         let EntityKind::Insert(i) = &e.kind else { return None };
         let p = opening_of(e)?;
-        let hit = self.wall_under(Vec2::new(i.insert.x, i.insert.y), 1e-6)?;
+        let hit = self.wall_under_on(Vec2::new(i.insert.x, i.insert.y), 1e-6, crate::level_of(e).as_deref())?;
         Some((p, hit))
     }
 

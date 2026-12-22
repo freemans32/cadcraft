@@ -393,7 +393,7 @@ pub(super) fn entity_with_table_budget(
                 kind,
                 defpt: t.p(10),
                 // The text midpoint is the one OCS point of a DIMENSION.
-                text_mid: if c.extrusion.z < 0.0 { ocs(&c, t.p(11)) } else { t.p(11) },
+                text_mid: if c.extrusion.z < 0.0 || off_axis(c.extrusion) { ocs(&c, t.p(11)) } else { t.p(11) },
                 p13: t.p(13),
                 p14: t.p(14),
                 p15: t.p(15),

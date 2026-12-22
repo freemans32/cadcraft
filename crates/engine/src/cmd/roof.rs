@@ -60,7 +60,9 @@ fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
     let d = s.doc().ok()?;
     let store = d.space(&s.space())?;
     let mut best: Option<f64> = None;
-    for w in store.iter().filter_map(|e| wall_of(e)) {
+    // With a level current, only its walls count: the storey below is not the one the roof stands on.
+    let current = Some(d.level_view.current.as_str()).filter(|c| !c.is_empty());
+    for w in store.iter().filter(|e| current.is_none_or(|c| cadcraft_doc::same_level(Some(c), cadcraft_doc::level_of(e).as_deref()))).filter_map(|e| wall_of(e)) {
         let tol = w.units.to_units(w.thickness()).max(1e-9);
         let line = w.centreline();
         let mid = |a: Vec2, b: Vec2| (a + b) * 0.5;

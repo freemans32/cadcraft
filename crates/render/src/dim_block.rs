@@ -1,6 +1,7 @@
 //! The contents of a dimension's anonymous `*D` block: the dimension's graphics as plain objects.
 
 use cadcraft_doc::{Common, Dimension, Line, MText, Solid};
+use cadcraft_geom::{Mat4, Vec3};
 
 use super::{Color, DimGeometry, Drawing, Entity, EntityKind, Handle, LineRole, Vec2, dimension_in_space};
 
@@ -79,6 +80,49 @@ pub fn dim_block_entities(d: &Drawing, dm: &Dimension, layer: &str, paper: bool)
                 background: None,
             }),
         });
+    }
+    out
+}
+
+/// Whether a dimension's normal leans off the vertical: its points, in world coordinates, lie in a plane that is not the plan.
+pub fn leaning(n: Vec3) -> bool {
+    n.is_finite() && n.len() > 1e-12 && n.x.hypot(n.y) > 1e-3 * n.len()
+}
+
+/// The world point `p` as the plane of normal `n` holds it (x and y along the plane, z along the normal): the other way round of [`Mat4::ocs`].
+fn in_plane(m: &Mat4, p: Vec3) -> Vec3 {
+    let col = |c: usize| Vec3::new(m.m[0][c], m.m[1][c], m.m[2][c]);
+    Vec3::new(col(0).dot(p), col(1).dot(p), col(2).dot(p))
+}
+
+/// `dm`, whose points are world coordinates, with its points taken into the plane of normal `n`: what the geometry, the measurement and the text
+/// position of a dimension standing in that plane are worked out from.
+pub fn dimension_in_plane(dm: &Dimension, n: Vec3) -> Dimension {
+    let m = Mat4::ocs(n);
+    let mut out = dm.clone();
+    for p in [&mut out.defpt, &mut out.text_mid, &mut out.p13, &mut out.p14, &mut out.p15, &mut out.p16] {
+        if p.is_finite() {
+            *p = in_plane(&m, *p);
+        }
+    }
+    out
+}
+
+/// [`dim_block_entities`] for a dimension standing in the plane of normal `n` (world points): the block is worked out in the plane and its
+/// objects put back in the world. The text is placed by its centre; its turn is the one it has in the plane.
+pub fn dim_block_entities_in(d: &Drawing, dm: &Dimension, layer: &str, paper: bool, n: Vec3) -> Vec<Entity> {
+    if !leaning(n) {
+        return dim_block_entities(d, dm, layer, paper);
+    }
+    let m = Mat4::ocs(n);
+    let mut out = dim_block_entities(d, &dimension_in_plane(dm, n), layer, paper);
+    for e in &mut out {
+        match &mut e.kind {
+            EntityKind::Line(l) => (l.a, l.b) = (m.apply(l.a), m.apply(l.b)),
+            EntityKind::Solid(s) => s.corners = s.corners.map(|c| m.apply(c)),
+            EntityKind::MText(t) => t.insert = m.apply(t.insert),
+            _ => {}
+        }
     }
     out
 }

@@ -832,10 +832,12 @@ impl crate::Drawing {
         let Some(store) = self.space(space) else { return Ok(0) };
         let mut handles = Vec::new();
         let mut placed = Vec::new();
-        let mut openings: Vec<(crate::Handle, OpeningParams, Vec2, f64)> = Vec::new();
+        let mut openings: Vec<(crate::Handle, OpeningParams, Vec2, f64, Option<String>)> = Vec::new();
+        // The level of each wall: walls and openings of different levels take no part in each other's joints and cuts.
+        let mut levels: Vec<Option<String>> = Vec::new();
         for e in store.iter() {
             if let (EntityKind::Insert(i), Some(op)) = (&e.kind, opening_of(e)) {
-                openings.push((e.handle, op, Vec2::new(i.insert.x, i.insert.y), i.rotation));
+                openings.push((e.handle, op, Vec2::new(i.insert.x, i.insert.y), i.rotation, crate::level_of(e)));
                 continue;
             }
             let (EntityKind::Insert(i), Some(p)) = (&e.kind, wall_of(e)) else { continue };
@@ -851,17 +853,21 @@ impl crate::Drawing {
                 scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
             };
             handles.push(e.handle);
+            levels.push(crate::level_of(e));
             placed.push(joint::Placed { params: p, at });
         }
-        let mut joints = joint::work_out_joints(&placed);
+        let mut joints = joints_by_level(&placed, &levels);
         // The openings in each wall: the cuts it keeps, and the faces each opening is drawn across.
         let mut faces: Vec<(crate::Handle, OpeningParams, f64, f64)> = Vec::new();
-        for (w, j) in placed.iter().zip(joints.iter_mut()) {
+        for ((w, j), level) in placed.iter().zip(joints.iter_mut()).zip(&levels) {
             let mut hosted: Vec<(joint::OpeningCut, f64)> = Vec::new();
             let bounds = w.params.boundaries();
             let to_mm = |v: f64| v / w.params.units.to_units(1.0);
             let (left, right) = (bounds.first().copied().map(to_mm), bounds.last().copied().map(to_mm));
-            for (oh, op, centre, rotation) in &openings {
+            for (oh, op, centre, rotation, op_level) in &openings {
+                if !crate::same_level(level.as_deref(), op_level.as_deref()) {
+                    continue;
+                }
                 if let Some((cut, _)) = w.host(*centre, *rotation, op.width()) {
                     hosted.push((cut, 0.0));
                     if let (Some(l), Some(r)) = (left, right) {
@@ -906,9 +912,10 @@ impl crate::Drawing {
     pub fn wall_end_faces(&self, h: crate::Handle) -> (Option<f64>, Option<f64>) {
         let mut placed = Vec::new();
         let mut index = None;
+        let level = self.entity(h).and_then(|e| crate::level_of(e));
         for e in self.model.iter() {
             let (EntityKind::Insert(i), Some(p)) = (&e.kind, wall_of(e)) else { continue };
-            if !self.wall_is_intact(e.handle) {
+            if !self.wall_is_intact(e.handle) || !crate::same_level(level.as_deref(), crate::level_of(e).as_deref()) {
                 continue;
             }
             if e.handle == h {
@@ -1266,3 +1273,23 @@ fn block_colour(layer: &str, color: Color) -> Color {
 
 #[cfg(test)]
 mod tests;
+
+/// The junctions of `placed`, each wall meeting only the walls of its own level.
+fn joints_by_level(placed: &[joint::Placed], levels: &[Option<String>]) -> Vec<WallJoints> {
+    let mut out = vec![WallJoints::default(); placed.len()];
+    let mut done = vec![false; placed.len()];
+    for i in 0..placed.len() {
+        if done[i] {
+            continue;
+        }
+        let same: Vec<usize> = (i..placed.len())
+            .filter(|&k| crate::same_level(levels[i].as_deref(), levels[k].as_deref()))
+            .collect();
+        let group: Vec<joint::Placed> = same.iter().map(|&k| joint::Placed { params: placed[k].params.clone(), at: placed[k].at }).collect();
+        for (k, j) in same.iter().zip(joint::work_out_joints(&group)) {
+            out[*k] = j;
+            done[*k] = true;
+        }
+    }
+    out
+}
