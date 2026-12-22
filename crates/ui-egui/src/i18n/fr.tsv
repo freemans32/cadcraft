@@ -5014,3 +5014,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Section View	Coupe
 	Section View on the Selected Line	Coupe sur la ligne sélectionnée
 	Select one line in the plan: the building is cut along it and seen from its right.	Sélectionnez une ligne dans le plan : le bâtiment est coupé le long de cette ligne et vu depuis sa droite.
+	2D Drawing of This View	Dessin 2D de cette vue
+	Draws this view as lines, its hidden lines left out, in a block beside the model: to dimension and lay out.	Dessine cette vue en traits, sans les lignes cachées, dans un bloc à côté du modèle : pour la coter et la mettre en page.
+	Drawn beside the model, in block {name}.	Dessiné à côté du modèle, dans le bloc {name}.
+	2D Drawing of a View	Dessin 2D d'une vue

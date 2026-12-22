@@ -141,6 +141,8 @@ pub struct Frame {
     pub height: u32,
     pub rgba: Vec<u8>,
     pub pick: Vec<Option<Handle>>,
+    /// How near each pixel's nearest item is: larger is nearer (perspective: 1 / distance).
+    pub depth: Vec<f64>,
 }
 
 impl Frame {
@@ -193,7 +195,7 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
     for _ in 0..n {
         rgba.extend_from_slice(&[background.0, background.1, background.2, 255]);
     }
-    let mut f = Frame { width: w, height: h, rgba, pick: vec![None; n] };
+    let mut f = Frame { width: w, height: h, rgba, pick: vec![None; n], depth: Vec::new() };
     let mut depth = vec![f64::NEG_INFINITY; n];
     let (back, right, up) = cam.axes();
     let lamp = (back + up * 0.8 - right * 0.5).normalized();
@@ -344,7 +346,62 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
             put(&mut f, x.floor() as i64, y.floor() as i64, z, rgb, s.handle);
         }
     }
+    f.depth = depth;
     f
+}
+
+/// The parts of the scene's edges seen from `cam` (parallel projection) with hidden lines left
+/// out, as a drawing of `width` pixels across would show them: each visible piece with the edge
+/// it is part of.
+pub fn visible_segments(scene: &Scene, cam: &Camera, width: u32, height: u32) -> Vec<(Vec3, Vec3, Seg)> {
+    let cam = Camera { fov: 0.0, ..*cam };
+    let f = render_styled(scene, &cam, width, height, Rgb(0, 0, 0), Style::Hidden);
+    let (back, right, up) = cam.axes();
+    let (cx, cy) = (f64::from(f.width) / 2.0, f64::from(f.height) / 2.0);
+    let at = |p: Vec3| {
+        let v = p - cam.target;
+        (cx + v.dot(right) * cam.scale, cy - v.dot(up) * cam.scale, v.dot(back))
+    };
+    // As the render draws them: a little nearer than they are, and a pixel's worth of slack.
+    let slack = 1.0 / cam.scale;
+    let seen = |x: f64, y: f64, z: f64| {
+        let (x, y) = (x.floor(), y.floor());
+        if x < 0.0 || y < 0.0 || x >= f64::from(f.width) || y >= f64::from(f.height) {
+            return false;
+        }
+        f.depth.get(y as usize * f.width as usize + x as usize).is_some_and(|d| z + 2.0 / cam.scale + slack >= *d)
+    };
+    let mut out = Vec::new();
+    for s in &scene.segs {
+        let (a, b) = (at(s.a), at(s.b));
+        let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
+        if !steps.is_finite() {
+            continue;
+        }
+        let steps = steps.max(1.0) as i64;
+        let mut from: Option<f64> = None;
+        for k in 0..=steps {
+            let t = k as f64 / steps as f64;
+            let vis = seen(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t);
+            match (vis, from) {
+                (true, None) => from = Some(t),
+                (false, Some(t0)) => {
+                    let t1 = (k - 1).max(0) as f64 / steps as f64;
+                    if t1 > t0 {
+                        out.push((s.a + (s.b - s.a) * t0, s.a + (s.b - s.a) * t1, *s));
+                    }
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(t0) = from
+            && t0 < 1.0
+        {
+            out.push((s.a + (s.b - s.a) * t0, s.b, *s));
+        }
+    }
+    out
 }
 
 /// The outlines seen along `back`: the sides between a triangle turned towards the eye and one

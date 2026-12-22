@@ -205,3 +205,22 @@ fn a_cut_keeps_the_back_and_outlines_the_section() {
     assert!(!c.tris.is_empty() && c.tris.len() < s.tris.len() * 2, "the back stays");
     assert!(c.segs.iter().any(|g| g.aci7 && (g.a.x - 4.0).abs() < 1e-9 && (g.b.x - 4.0).abs() < 1e-9), "the section's outline on the plane");
 }
+
+/// A drawing of a view keeps the parts of edges that show and leaves out what a face hides.
+#[test]
+fn hidden_parts_of_edges_are_left_out() {
+    use crate::visible_segments;
+    let mut d = Drawing::default();
+    let wall = EntityKind::Face3d(Face3d {
+        corners: [Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 0.0, 0.0), Vec3::new(10.0, 0.0, 10.0), Vec3::new(0.0, 0.0, 10.0)],
+        hidden_edges: 0b1111,
+    });
+    add(&mut d, wall, Common::default());
+    // Behind the face (seen from −Y), longer than it.
+    let line = add(&mut d, EntityKind::Line(Line { a: Vec3::new(-10.0, 5.0, 5.0), b: Vec3::new(20.0, 5.0, 5.0) }), Common::default());
+    let s = Scene::of_model(&d);
+    let cam = Camera::fit(&s, -90.0, 0.0, 600, 300);
+    let pieces: Vec<(f64, f64)> = visible_segments(&s, &cam, 600, 300).iter().filter(|p| p.2.handle == line).map(|p| (p.0.x.min(p.1.x), p.0.x.max(p.1.x))).collect();
+    assert!(pieces.iter().all(|&(a, b)| b <= 0.5 || a >= 9.5), "nothing seen through the face: {pieces:?}");
+    assert!(pieces.iter().any(|&(a, b)| a <= -9.0 && b >= -0.5) && pieces.iter().any(|&(a, b)| a <= 10.5 && b >= 19.0), "both ends seen: {pieces:?}");
+}

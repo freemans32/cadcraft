@@ -248,8 +248,14 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     };
     let style = if m.styled && on { m.style.name() } else { "2D Wireframe" };
     let perspective = m.perspective;
+    // What a 2D drawing of this view takes: its side, or its section.
+    let flat = m.cam.filter(|c| on && c.pitch.abs() < 89.9).map(|c| match m.section {
+        Some((o, n)) => json!({"section": {"from": [o.x, o.y], "to": [o.x - n.y, o.y + n.x]}}),
+        None => json!({"yaw": c.yaw, "pitch": c.pitch}),
+    });
     drop(m);
     let line = selected_line(app);
+    let mut flatten: Option<Value> = None;
     let mut act: Option<Value> = None;
     let bar = Rect::from_min_size(rect.min + vec2(6.0, 2.0), vec2(420.0, 22.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
@@ -279,6 +285,12 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
             {
                 act = Some(json!({"section": {"from": [a.x, a.y], "to": [b.x, b.y]}}));
             }
+            let r = ui
+                .add_enabled(flat.is_some(), egui::Button::new(crate::tl!("2D Drawing of This View")))
+                .on_hover_text(crate::tl!("Draws this view as lines, its hidden lines left out, in a block beside the model: to dimension and lay out."));
+            if r.clicked() {
+                flatten = flat.clone();
+            }
         })
         .response
         .on_hover_text(crate::tl!("View"));
@@ -300,6 +312,12 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         && let Err(e) = app.run("ui.view3d.look", params)
     {
         app.session.echo(e);
+    }
+    if let Some(params) = flatten {
+        match app.run("flatview", params) {
+            Ok(r) => app.session.echo(crate::tf!("Drawn beside the model, in block {name}.", name = r["block"].as_str().unwrap_or_default())),
+            Err(e) => app.session.echo(e),
+        }
     }
 }
 
