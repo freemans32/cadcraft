@@ -216,6 +216,10 @@ pub struct Session {
     /// perso-3d (FORK-3D.md): drawing commands draw in the current UCS's plane ([`cmd::workplane`]).
     #[cfg(feature = "3d")]
     pub plane_draw: bool,
+    /// perso-3d (FORK-3D.md): the height (drawing units) of the façade point a click just gave a
+    /// command that places a device or an opening ([`cmd::workplane::PLACERS`]).
+    #[cfg(feature = "3d")]
+    pub facade_z: Option<f64>,
     /// AutoLISP: each drawing's symbols and the routine running ([`lisp`]).
     lisp: lisp::LispState,
     /// How the last LISP run ended (its value or error message).
@@ -302,6 +306,8 @@ impl Session {
             plot_window: None,
             #[cfg(feature = "3d")]
             plane_draw: false,
+            #[cfg(feature = "3d")]
+            facade_z: None,
             lisp: lisp::LispState::default(),
             lisp_last: None,
             hatch_picks: None,

@@ -970,13 +970,13 @@ mod tests {
         assert_eq!((p.faces.len(), hidden), (12, 12));
     }
 
-    /// A wall with a door, seen from the front: the door is a hole through the wall.
+    /// A wall with a door, seen from the front: the wall is cut and the door stands in the gap.
     #[test]
     fn a_door_is_a_hole_in_the_wall_seen_in_3d() {
         let mut s = Session::new();
         s.execute("units", &json!({"insunits": 4})).unwrap();
         let w = s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]], "height": 2500, "justification": "center"})).unwrap();
-        s.execute("openingadd", &json!({"at": [2000, 0], "type": "door", "width": 900, "height": 2100})).unwrap();
+        let door = s.execute("openingadd", &json!({"at": [2000, 0], "type": "door", "width": 900, "height": 2100})).unwrap();
         let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
         let (lo, hi) = scene.bounds().unwrap();
         assert!(hi.z - lo.z >= 2400.0, "the wall stands up: {lo:?} {hi:?}");
@@ -984,7 +984,7 @@ mod tests {
         let f = cadcraft_3d_render::render(&scene, &cam, 500, 300, cadcraft_color::Rgb(0, 0, 0));
         // 0.1 px/mm: the door's middle (1 m up) and the wall beside it (1.5 m to the left).
         let (cx, cy) = (250, 150 + 25);
-        assert_eq!(f.picked(cx, cy).map(|h| h.hex()), None, "seen through the door");
+        assert_eq!(f.picked(cx, cy).map(|h| h.hex()).as_deref(), door["handle"].as_str(), "the door, not the wall");
         assert_eq!(f.picked(cx - 150, cy).map(|h| h.hex()).as_deref(), w["handle"].as_str(), "the wall beside it");
         let r = s.execute("view3d", &json!({"width": 64, "height": 48})).unwrap();
         assert!(r["pngBase64"].as_str().is_some_and(|b| b.len() > 100) && r["triangles"].as_u64() > Some(0));

@@ -380,6 +380,16 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                     m.plane_cmd = Some(app.session.commands_started);
                     plane = on_wall(&m.scene, &cam, x, y, size, &u);
                 }
+                // A device or an opening goes where the wall was clicked, at the click's height.
+                let on = plane.as_ref().unwrap_or(&u);
+                if facade
+                    && cadcraft_engine::cmd::workplane::PLACERS.contains(&running.split('.').next().unwrap_or_default())
+                    && let Some(Input::Point(_)) = input
+                    && let Some(w) = cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())
+                {
+                    input = Some(Input::Point(w.xy()));
+                    app.session.facade_z = Some(w.z);
+                }
             } else {
                 pick = under;
             }

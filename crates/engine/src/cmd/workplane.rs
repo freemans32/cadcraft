@@ -94,6 +94,7 @@ pub fn draws_on_plane(s: &Session, id: &str) -> bool {
 
 /// After command `id`, which started from `before`: its new objects onto the work plane.
 pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
+    lift_new(s, before);
     let Some(u) = plane(s).filter(|_| draws_on_plane(s, id)) else { return };
     let space = s.space();
     let Ok(d) = s.doc_mut() else { return };
@@ -191,6 +192,36 @@ pub(super) fn plane_of(p: &Polyline3d) -> Option<(UcsFrame, Vec<[f64; 2]>)> {
     Some((f, local.iter().map(|q| [q.x, q.y]).collect()))
 }
 
+/// Commands that place a device or an opening on a wall: in a façade, the height of the click
+/// is their height ([`Session::facade_z`]).
+pub const PLACERS: [&str; 2] = ["elecdeviceadd", "openingadd"];
+
+/// What a façade click just placed takes the click's height: a device is fitted there, a window
+/// centred there (a door stays on the floor).
+fn lift_new(s: &mut Session, before: &Arc<Drawing>) {
+    let Some(z) = s.facade_z.take() else { return };
+    let space = s.space();
+    let Ok(d) = s.doc_mut() else { return };
+    let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
+    let at_mm = (z * mm).max(0.0);
+    let new: Vec<_> = d.space(&space).map(|st| st.iter().filter(|e| before.entity(e.handle).is_none()).cloned().collect()).unwrap_or_default();
+    for e in new {
+        let done = if let Some(mut p) = cadcraft_doc::device_of(&e) {
+            p.height_mm = at_mm;
+            d.regenerate_device(e.handle, &p)
+        } else if let Some(mut p) = cadcraft_doc::opening_of(&e).filter(|p| p.kind == cadcraft_doc::OpeningKind::Window) {
+            p.sill_mm = (at_mm - p.height_mm / 2.0).max(0.0);
+            d.regenerate_opening(e.handle, &p)
+        } else {
+            Ok(())
+        };
+        if let Err(err) = done {
+            s.echo(err.to_string());
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -225,5 +256,24 @@ mod tests {
         let h = s.execute("circle", &json!({"center": [10, 10], "radius": 5})).unwrap()["handle"].clone();
         let e = s.execute("list", &json!({"handles": [h]})).unwrap().to_string();
         assert!(e.to_lowercase().contains("circle") && e.contains("300"), "{e}");
+    }
+
+    /// A façade click's height fits a device there and centres a window on it.
+    #[test]
+    fn a_facade_click_gives_its_height() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
+        s.facade_z = Some(1800.0);
+        let dv = s.execute("elecdeviceadd", &json!({"at": [1000, 0], "kind": "wallLight"})).unwrap();
+        s.facade_z = Some(1500.0);
+        let win = s.execute("openingadd", &json!({"at": [3000, 0], "type": "window", "height": 1000})).unwrap();
+        let d = s.doc().unwrap();
+        let h = |v: &serde_json::Value, k: &str| cadcraft_doc::Handle::parse_hex(v[k].as_str().or(v[k][0].as_str()).unwrap()).unwrap();
+        let p = cadcraft_doc::device_of(d.entity(h(&dv, "handles")).unwrap()).unwrap();
+        assert!((p.height_mm - 1800.0).abs() < 1e-6, "{}", p.height_mm);
+        let o = cadcraft_doc::opening_of(d.entity(h(&win, "handle")).unwrap()).unwrap();
+        assert!((o.sill_mm + o.height_mm / 2.0 - 1500.0).abs() < 1e-6, "centred: sill {}", o.sill_mm);
+        assert_eq!(s.facade_z, None, "used once");
     }
 }
