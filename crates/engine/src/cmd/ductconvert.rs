@@ -53,6 +53,61 @@ const CONTROLS: [&str; 9] =
 const ELEC: [&str; 8] =
     ["socket", "switch", "presenceDetector", "ceilingLight", "recessedLight600x600", "downlight", "emergencyLight", "distributionBoard"];
 
+/// Whether `kind` is `cable:<usage>`: a layer whose lines (and polylines) are electrical cables of that usage.
+fn cable_kind(kind: &str) -> bool {
+    kind.strip_prefix("cable:").is_some_and(|u| cadcraft_doc::CableUsage::parse(u).is_some())
+}
+
+/// The layers asked as cables, each with its usage and its lines.
+fn cable_layers<'a>(layers: &'a [Layer], plan: &Plan) -> Vec<(String, &'a Layer, Vec<Seg>)> {
+    layers
+        .iter()
+        .filter(|l| cable_kind(&l.kind))
+        .filter_map(|l| Some((l.kind.strip_prefix("cable:")?.to_string(), l, plan.layers.get(&l.name.to_lowercase())?.lines.clone())))
+        .collect()
+}
+
+/// How many lines the cable layers hold.
+fn cable_lines(cables: &[(String, &Layer, Vec<Seg>)]) -> usize {
+    cables.iter().map(|c| c.2.len()).sum()
+}
+
+/// Most cable runs one conversion makes.
+const MAX_CABLES: usize = 3000;
+
+/// The cables of `layers` of a cable kind: each chain of lines joined end to end is one `cableadd`, on the circuit and with the section the
+/// layer was given (`circuit`, `size`: « 3G1.5 », or a number in mm²). Returns the handles made and the runs refused.
+fn make_cables(s: &mut Session, cables: &[(String, &Layer, Vec<Seg>)], mm: f64) -> (Vec<Value>, Vec<String>) {
+    let (mut handles, mut problems, mut count) = (Vec::new(), Vec::new(), 0);
+    for (usage, layer, lines) in cables {
+        let mut chains: Vec<Vec<Vec2>> = Vec::new();
+        for l in lines.iter().filter(|l| l.a.dist(l.b) * mm >= 100.0) {
+            match chains.last_mut() {
+                Some(c) if c.last().is_some_and(|e| e.dist(l.a) * mm <= 5.0) => c.push(l.b),
+                _ => chains.push(vec![l.a, l.b]),
+            }
+        }
+        for c in chains {
+            if count >= MAX_CABLES {
+                problems.push(format!("{}: at most {MAX_CABLES} cables at a time", layer.name));
+                break;
+            }
+            count += 1;
+            let mut call = json!({ "points": c.iter().map(|p| json!([p.x, p.y])).collect::<Vec<_>>(), "usage": usage });
+            for (key, from) in [("circuit", "circuit"), ("section", "size")] {
+                if let Some(v) = str_param(&layer.ask, from).map(str::trim).filter(|v| !v.is_empty()) {
+                    call[key] = json!(v);
+                }
+            }
+            match super::elec::run_cable_add(s, &call) {
+                Ok(v) => handles.extend(v["handles"].as_array().cloned().unwrap_or_default()),
+                Err(e) => problems.push(format!("{}: {e}", layer.name)),
+            }
+        }
+    }
+    (handles, problems)
+}
+
 /// Whether `kind` is a control device or an electrical device a block can become.
 fn device_kind(kind: &str) -> bool {
     kind.strip_prefix("control:").is_some_and(|k| CONTROLS.contains(&k)) || kind.strip_prefix("elec:").is_some_and(|k| ELEC.contains(&k))
@@ -1206,8 +1261,8 @@ fn asked_layers(p: &Value) -> Result<Vec<Layer>> {
     for item in list {
         let name = item.as_str().or_else(|| str_param(&item, "name")).ok_or_else(|| bad(CMD, "each of `layers` is a name or {name, as?, air?}"))?;
         let kind = str_param(&item, "as").unwrap_or("auto");
-        if !["auto", "round", "rect"].contains(&kind) && !PIPES.contains(&kind) && !device_kind(kind) {
-            return Err(bad(CMD, format!("`as` is auto, round, rect, one of {} or a device (control:…, elec:…)", PIPES.join(", "))));
+        if !["auto", "round", "rect"].contains(&kind) && !PIPES.contains(&kind) && !device_kind(kind) && !cable_kind(kind) {
+            return Err(bad(CMD, format!("`as` is auto, round, rect, one of {} a device (control:…, elec:…) or a cable (cable:power, cable:lighting, cable:data, cable:safety, cable:bus, cable:remote)", PIPES.join(", "))));
         }
         if !name.is_empty() && seen.insert(name.to_lowercase()) {
             out.push(Layer { name: name.to_string(), kind: kind.to_string(), ask: item.clone() });
@@ -1799,10 +1854,11 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     let (mut warnings, mut makes, mut round) = (Vec::new(), Vec::new(), Vec::new());
     let (mut alone, mut skipped) = (0, 0);
     let mut flexes: Vec<Make> = Vec::new();
+    let cables = cable_layers(&layers, &plan);
     for layer in &layers {
         let Some(d) = drawn(&layer.name) else { continue };
         // A layer of symbols drawn by hand: its circles become devices, its lines are their drawing.
-        if device_kind(&layer.kind) {
+        if device_kind(&layer.kind) || cable_kind(&layer.kind) {
             continue;
         }
         let (runs, left) = detect(&d.lines, mm, &layer.kind);
@@ -1854,11 +1910,14 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     let outlets = outlets_of(&wanted);
     let powers = asked_powers(p);
     let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, powers: &powers, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
-    if !preview && (!makes.is_empty() || !wanted.is_empty()) {
+    if !preview && !(makes.is_empty() && wanted.is_empty() && cables.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {
             s.doc_mut()?.header.set_i64("INSUNITS", insunits);
         }
+        let (made_cables, cable_problems) = make_cables(s, &cables, mm);
+        handles.extend(made_cables);
+        problems.extend(cable_problems);
         let mut refuse = |what: &str, e: crate::EngineError| {
             if problems.len() < MAX_PROBLEMS {
                 problems.push(format!("{what}: {e}"));
@@ -1940,7 +1999,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             let off: Vec<String> = layers
                 .iter()
                 .filter(|l| {
-                    !partial.contains(&l.name.to_lowercase()) && (device_kind(&l.kind) || makes.iter().any(|m| m.layer.eq_ignore_ascii_case(&l.name)))
+                    !partial.contains(&l.name.to_lowercase()) && (device_kind(&l.kind) || cable_kind(&l.kind) || makes.iter().any(|m| m.layer.eq_ignore_ascii_case(&l.name)))
                 })
                 .map(|l| l.name.clone())
                 .collect();
@@ -1991,7 +2050,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         "layerSymbols": plan.layers.iter().filter(|(_, d)| !d.circles.is_empty()).map(|(n, d)| (n.clone(), json!(d.circles.len()))).collect::<serde_json::Map<_, _>>(),
         "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
-        "objects": wanted.len(),
+        "objects": wanted.len() + cable_lines(&cables),
         "list": makes.iter().zip(&guesses).take(MAX_LIST).map(|(m, guess)| {
             let (a, b) = (m.axis.a, m.axis.b);
             json!({

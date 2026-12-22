@@ -5001,3 +5001,9 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	List Levels	Lister les niveaux
 	Furniture model	Modèle de mobilier
 	Nearest in size	Le plus proche en taille
+	Power cables (one per line)	Câbles de force (un par trait)
+	Lighting cables (one per line)	Câbles d'éclairage (un par trait)
+	Data cables (one per line)	Câbles courants faibles (un par trait)
+	Safety cables (one per line)	Câbles de sécurité (un par trait)
+	Bus cables (one per line)	Câbles de bus (un par trait)
+	Remote control cables (one per line)	Câbles de télécommande (un par trait)

@@ -625,3 +625,22 @@ fn the_power_given_to_a_unit_wins_over_the_one_its_label_says() {
     let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
     assert_eq!((unit.capacity_kw, unit.heating_kw), (Some(5.6), Some(6.3)));
 }
+
+#[test]
+fn the_lines_and_polylines_of_a_layer_become_cables_of_a_circuit_and_a_section() {
+    let mut s = metric_on("ELEC");
+    // A single line, and a polyline of two segments.
+    s.execute("line", &json!({ "points": [[0, 0], [4000, 0]] })).unwrap();
+    s.execute("pline", &json!({ "points": [[0, 1000], [3000, 1000], [3000, 3000]] })).unwrap();
+    let before = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::cable_of(e).is_some()).count();
+    assert_eq!(before, 0);
+    let r = s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:lighting", "circuit": "TD1-C2", "size": "3G1.5" }] })).unwrap();
+    assert_eq!(r["problems"], json!([]), "{r}");
+    let cables: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::cable_of(e)).collect();
+    assert_eq!(cables.len(), 3, "one run per segment: {r}");
+    assert!(cables.iter().all(|c| c.usage == cadcraft_doc::CableUsage::Lighting && c.circuit == "TD1-C2"));
+    // The preview counts them too, so the window can offer to convert.
+    let p = s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:lighting" }], "preview": true })).unwrap();
+    assert_eq!(p["objects"], json!(3), "{p}");
+    assert!(s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:nonsense" }] })).is_err());
+}

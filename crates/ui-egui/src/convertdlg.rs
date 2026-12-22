@@ -116,7 +116,7 @@ fn doubtful(d: &Detected) -> bool {
 }
 
 /// What a layer can be converted as: the DUCTCONVERT value and its label.
-const LAYER_KINDS: [(&str, &str); 19] = [
+const LAYER_KINDS: [(&str, &str); 25] = [
     ("auto", "Ducts (round or rectangular)"),
     ("round", "Round duct"),
     ("rect", "Rectangular duct"),
@@ -136,6 +136,12 @@ const LAYER_KINDS: [(&str, &str); 19] = [
     ("control:roomTemperature", "Temperature sensors (one per circle)"),
     ("control:co2", "CO2 sensors (one per circle)"),
     ("elec:socket", "Sockets (one per circle)"),
+    ("cable:power", "Power cables (one per line)"),
+    ("cable:lighting", "Lighting cables (one per line)"),
+    ("cable:data", "Data cables (one per line)"),
+    ("cable:safety", "Safety cables (one per line)"),
+    ("cable:bus", "Bus cables (one per line)"),
+    ("cable:remote", "Remote control cables (one per line)"),
 ];
 
 /// What a block can become.
@@ -218,11 +224,14 @@ pub struct LayerChoice {
     height: f64,
     size: String,
     gas: String,
+    /// For cables: the circuit they are on (« TD1-C3 »); `size` is their section (« 3G1.5 »).
+    #[serde(default)]
+    circuit: String,
 }
 
 impl Default for LayerChoice {
     fn default() -> Self {
-        LayerChoice { kind: "auto".into(), air: "auto".into(), height: 300.0, size: String::new(), gas: String::new() }
+        LayerChoice { kind: "auto".into(), air: "auto".into(), height: 300.0, size: String::new(), gas: String::new(), circuit: String::new() }
     }
 }
 
@@ -349,6 +358,9 @@ impl ConvertDlgState {
                 }
                 if !c.gas.trim().is_empty() {
                     v["gas"] = json!(c.gas.trim());
+                }
+                if !c.circuit.trim().is_empty() {
+                    v["circuit"] = json!(c.circuit.trim());
                 }
                 v
             })
@@ -1254,6 +1266,11 @@ fn layer_extra(ui: &mut egui::Ui, c: &mut LayerChoice) -> bool {
         changed |= ui.add(egui::DragValue::new(&mut c.height).range(50.0..=3000.0).suffix(" mm")).labelled_by(height.id).changed();
     } else if c.kind == "round" {
         ui.label("—");
+    } else if c.kind.starts_with("cable:") {
+        let circuit = ui.label(crate::tl!("Circuit"));
+        changed |= ui.add(egui::TextEdit::singleline(&mut c.circuit).hint_text("TD1-C1").desired_width(70.0)).labelled_by(circuit.id).changed();
+        let section = ui.label(crate::tl!("Section"));
+        changed |= ui.add(egui::TextEdit::singleline(&mut c.size).hint_text("3G1.5").desired_width(60.0)).labelled_by(section.id).changed();
     } else {
         let refrigerant = c.kind.starts_with("refrigerant");
         let size = ui.label(if refrigerant { crate::tl!("Tube") } else { "DN" });
