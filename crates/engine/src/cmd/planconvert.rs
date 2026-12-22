@@ -229,9 +229,14 @@ fn scan(d: &Drawing) -> (BTreeMap<String, Content>, BTreeMap<String, (usize, Str
     (layers, blocks)
 }
 
+/// `name` as its words are looked for: a bearing wall (« mur porteur ») is no « porte ».
+fn spoken(name: &str) -> String {
+    name.to_lowercase().replace("porteur", "")
+}
+
 /// The roles whose words `name` says, in the order of [`ROLES`].
 fn named_roles(name: &str) -> Vec<&'static str> {
-    let n = name.to_lowercase();
+    let n = spoken(name);
     ROLES.iter().filter(|r| says(&n, r.words)).map(|r| r.id).collect()
 }
 
@@ -272,8 +277,8 @@ fn detect_layer(name: &str, c: &Content, ducts: u64) -> (String, &'static str, O
 }
 
 fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<String>) {
-    let n = name.to_lowercase();
-    let by_words = if says(&n, WINDOW_WORDS) {
+    let n = spoken(name);
+    let by_words = if says(&n, WINDOW_WORDS) || says(&n, &["fen", "fenêtre", "chassis", "châssis"]) {
         Some("window")
     } else if says(&n, DOOR_WORDS) {
         Some("door")
@@ -589,7 +594,7 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
         let wall = c["wall"].as_str().and_then(Handle::parse_hex);
         let path = s.doc()?.model.iter().find(|e| Some(e.handle) == wall).and_then(|e| wall_path(e));
         let at = path.map_or(Vec2::new(x, y), |p| wall_line_point(&[p], Vec2::new(x, y)));
-        if !bridge_gap(s, at, w) && c["inGap"] == json!(true) && s.doc()?.wall_under(at, 1e-6).is_none_or(|h| h.foot.dist(at) * mm > 1.0) {
+        if !bridge_gap(s, at, w, wall) && c["inGap"] == json!(true) && s.doc()?.wall_under(at, 1e-6).is_none_or(|h| h.foot.dist(at) * mm > 1.0) {
             continue;
         }
         let flips = json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] });
@@ -752,7 +757,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
         let place = |s: &mut Session| add_opening(s, at, kind, width, &json!({}));
         // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
         // The gap is closed first, so the opening sits in a whole wall and the wall runs through it.
-        bridge_gap(s, at, width);
+        bridge_gap(s, at, width, None);
         let placed = place(s);
         if placed.is_ok() {
             made += 1;
@@ -781,23 +786,32 @@ fn add_opening(s: &mut Session, at: Vec2, kind: &str, width: f64, extra: &Value)
     Err(last.unwrap_or_else(|| EngineError::Other("The opening does not fit.".into())))
 }
 
-/// Closes the gap of a wall at `at`: a piece of wall of the style of the nearest wall between the ends that face each other across it, when
+/// Closes the gap of `wall` (the nearest one when it is not known) at `at`: a piece of wall of the style of that wall between the ends that face each other across it, when
 /// they are not further apart than 4 m and the gap is at least 0.8 × `width` mm wide. Returns whether a piece was made.
-fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
+fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64, wall: Option<Handle>) -> bool {
     let Ok(d) = s.doc() else { return false };
     let mm = units_mm(d);
     // The pieces of wall with the way they run, their style and height, from the point each was inserted at.
     let mut segs: Vec<(Vec2, Vec2, String, f64, f64)> = Vec::new();
+    // Those of `wall`.
+    let mut known = 0..0;
     for e in d.model.iter() {
         if let (EntityKind::Insert(i), Some(w)) = (&e.kind, cadcraft_doc::wall_of(e)) {
             let o = Vec2::new(i.insert.x, i.insert.y);
             let line: Vec<Vec2> = w.centreline().into_iter().map(|p| p + o).collect();
+            let from = segs.len();
             for pair in line.windows(2) {
                 segs.push((pair[0], pair[1], w.style.name.clone(), w.height, w.style.thickness()));
+            }
+            if Some(e.handle) == wall {
+                known = from..segs.len();
             }
         }
     }
     let Some((a, b, _, _, thick)) = segs
+        .get(known)
+        .filter(|k| !k.is_empty())
+        .unwrap_or(&segs)
         .iter()
         .min_by(|x, y| wall_distance(&[vec![x.0, x.1]], at).total_cmp(&wall_distance(&[vec![y.0, y.1]], at)))
         .cloned()
@@ -816,6 +830,10 @@ fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64) -> bool {
         for end in [*p, *q] {
             let (along, off) = ((end - at).dot(dir), (end - at).dot(normal));
             if off.abs() > tol || along.abs() > reach {
+                continue;
+            }
+            // A partition that ends against the window itself does not bound its gap.
+            if (*q - *p).cross(dir).abs() > 0.03 * p.dist(*q) && along.abs() * mm < width_mm * 0.4 {
                 continue;
             }
             ending.push((along, i));

@@ -1114,7 +1114,7 @@ impl crate::Drawing {
 /// What a block's name or a layer says an opening is: a window (« fenêtre », « baie », « châssis », « vitrage », « window ») or a door
 /// (« porte », « door »), the words looked for anywhere in it, lower case.
 pub fn drawn_opening_kind(name: &str) -> Option<OpeningKind> {
-    let n = name.to_lowercase();
+    let n = name.to_lowercase().replace("porteur", ""); // a bearing wall is no « porte »
     if ["fenetre", "fenêtre", "window", "baie", "chassis", "châssis", "vitrage", "glazing", "menuis", "mur rideau", "mur-rideau"]
         .iter()
         .any(|w| n.contains(w))

@@ -293,7 +293,8 @@ fn join(x: &Found, y: &Found, gap: f64, mm: f64, shortest: f64) -> Option<Found>
 /// A wall piece in line with a thicker wall, on the same outer face, a door's or window's width away or less (`reach`, drawing units), is a stretch
 /// of that wall (at least 6/10 of it, or under 1.5 m long: a thinner, longer wall is a wall of its own) whose inner layers are not drawn there (the lining stops at an opening): it takes the thickness of the thicker wall, on its line.
 fn continue_thicker(walls: &mut [Found], reach: f64, mm: f64) {
-    let big: Vec<Found> = walls.iter().filter(|w| w.thick_mm >= 100.0).cloned().collect();
+    // Not one shorter than it is thick: that is the end of a wall drawn as an outline, paired with the face of the next.
+    let big: Vec<Found> = walls.iter().filter(|w| w.thick_mm >= 100.0 && w.a.dist(w.b) * mm > w.thick_mm).cloned().collect();
     for w in walls.iter_mut() {
         let len = w.a.dist(w.b).max(1e-12);
         let dir = (w.b - w.a) / len;

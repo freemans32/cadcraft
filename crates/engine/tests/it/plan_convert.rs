@@ -377,3 +377,53 @@ fn door_and_window_blocks_in_the_gaps_of_a_wall_stay_where_they_are_drawn() {
         }
     }
 }
+
+/// « Murs porteurs » are walls and not « portes »; « Fen » is a window; a door on a layer of doors and windows stays a door.
+#[test]
+fn bearing_walls_are_no_doors_and_a_block_says_what_it_is_before_its_layer() {
+    use cadcraft_doc::{OpeningKind, opening_of};
+    let mut s = plan();
+    let d = s.doc_mut().unwrap();
+    for (name, w) in [("Porte 83", 830.0), ("Fen 140", 1400.0)] {
+        let mut b = Block::new(name);
+        b.entities.push(Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(w, 0.0, 0.0) })));
+        d.blocks.insert(b.name.clone(), Arc::new(b));
+    }
+    for (a, b) in [(0, 2000), (2830, 5000), (6400, 9000)] {
+        on(&mut s, "A-Murs porteurs", "rectang", json!({ "p1": [a, 0], "p2": [b, 300] }));
+    }
+    for (name, x) in [("Porte 83", 2000), ("Fen 140", 5000)] {
+        on(&mut s, "Portes et fenetres", "insert", json!({ "name": name, "at": [x, 150] }));
+    }
+    let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+    assert_eq!(role_of(&r, "layers", "A-Murs porteurs").0, "wall");
+    assert_eq!((role_of(&r, "blocks", "Porte 83").0, role_of(&r, "blocks", "Fen 140").0), ("door".into(), "window".into()));
+    let mut kinds: Vec<_> = s.doc().unwrap().model.iter().filter_map(opening_of_kind).collect();
+    kinds.sort_by_key(|k| *k == OpeningKind::Window);
+    assert_eq!(kinds, [OpeningKind::Door, OpeningKind::Window], "{r}");
+    fn opening_of_kind(e: &std::sync::Arc<Entity>) -> Option<OpeningKind> {
+        opening_of(e).map(|o| o.kind)
+    }
+}
+
+/// Walls drawn as closed outlines: a partition that ends against a window does not keep the window out of its wall, and the short return
+/// beside a door does not make the wall it ends thicker.
+#[test]
+fn a_partition_against_a_window_and_a_return_beside_a_door_leave_the_wall_as_it_is() {
+    use cadcraft_doc::{opening_of, wall_of};
+    let mut s = plan();
+    let mut b = Block::new("Fen 140");
+    b.entities.push(Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(-700.0, 0.0, 0.0), b: Vec3::new(700.0, 0.0, 0.0) })));
+    s.doc_mut().unwrap().blocks.insert(b.name.clone(), Arc::new(b));
+    // West wall 300 thick with its return of 100 at the foot, then the north wall with a gap from 5600 to 7000 and a partition ending in it.
+    let west = json!([[0, 0], [400, 0], [400, 300], [300, 300], [300, 8700], [5600, 8700], [5600, 9000], [0, 9000]]);
+    on(&mut s, "MURS", "pline", json!({ "points": west, "closed": true }));
+    on(&mut s, "MURS", "rectang", json!({ "p1": [7000, 8700], "p2": [12000, 9000] }));
+    on(&mut s, "MURS", "rectang", json!({ "p1": [5950, 300], "p2": [6050, 8700] }));
+    on(&mut s, "MENUISERIES", "insert", json!({ "name": "Fen 140", "at": [6300, 8850] }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+    let d = s.doc().unwrap();
+    assert_eq!(d.model.iter().filter(|e| opening_of(e).is_some()).count(), 1, "{}", r["done"]);
+    let thick = |x: f64, y: f64| d.wall_under(cadcraft_geom::Vec2::new(x, y), 1.0).and_then(|h| wall_of(d.entity(h.wall)?)).map(|w| w.style.thickness());
+    assert!(thick(150.0, 5000.0).is_some_and(|t| t < 350.0) && thick(6300.0, 8850.0).is_some_and(|t| t > 200.0), "{:?}", thick(150.0, 5000.0));
+}

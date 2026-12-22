@@ -44,7 +44,7 @@ pub struct OpeningCandidate {
     pub in_gap: bool,
 }
 
-/// `text` in lower case with the French accents taken off, to compare names.
+/// `text` in lower case with the French accents taken off, to compare names. « porteur » (a bearing wall or post) says no « porte ».
 fn plain(text: &str) -> String {
     text.chars()
         .map(|c| match c {
@@ -56,7 +56,8 @@ fn plain(text: &str) -> String {
             'ç' => 'c',
             c => c.to_ascii_lowercase(),
         })
-        .collect()
+        .collect::<String>()
+        .replace("porteur", "")
 }
 
 fn names_one_of(text: &str, words: &[String]) -> bool {
@@ -86,9 +87,12 @@ impl Drawing {
                 continue;
             }
             let label = format!("{} {}", i.block, e.common.layer);
-            let kind = if names_one_of(&label, &windows) {
+            // The block's own name first: a door may be on a layer of doors and windows.
+            let by_name = |t: &str| if names_one_of(t, &windows) { Some(true) } else { names_one_of(t, &doors).then_some(false) };
+            let window = by_name(&i.block).or_else(|| by_name(&label));
+            let kind = if window == Some(true) {
                 OpeningKind::Window
-            } else if names_one_of(&label, &doors) {
+            } else if window == Some(false) {
                 if names_one_of(&label, &double) { OpeningKind::DoubleDoor } else { OpeningKind::Door }
             } else {
                 continue;
