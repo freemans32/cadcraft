@@ -124,10 +124,22 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
         match same {
             Some(w) => {
                 let wd = (w.b - w.a) / w.a.dist(w.b).max(1e-12);
+                let n = Vec2::new(-wd.y, wd.x);
                 let along = |x: Vec2| (x - w.a).dot(wd);
                 let (lo, hi) = (along(p).min(along(q)).min(0.0), along(p).max(along(q)).max(w.a.dist(w.b)));
+                // Across: a face on each side of a partition drawn with a line at each of its layers (15 | 40 | 15) pairs the outer line of one side with the
+                // inner line of the other, a wall 15 mm off the one paired the other way round: the wall is from the outer face to the outer face.
+                let (mine, theirs) = (w.thick_mm / mm / 2.0, off.abs() / 2.0);
+                let centre = (p - w.a).dot(n);
+                let (face_lo, face_hi) = ((-mine).min(centre - theirs), mine.max(centre + theirs));
+                let grown = ((face_hi - face_lo) * mm / 5.0).round() * 5.0;
                 let start = w.a;
-                (w.a, w.b) = (start + wd * lo, start + wd * hi);
+                let mid = if grown <= thickest * mm { (face_lo + face_hi) / 2.0 } else { 0.0 };
+                (w.a, w.b) = (start + wd * lo + n * mid, start + wd * hi + n * mid);
+                if grown <= thickest * mm {
+                    w.thick_mm = grown;
+                    w.parts = vec![grown.round() as u64];
+                }
             }
             None => out.push(Found { a: p, b: q, thick_mm, layer: layer.clone(), layers: Vec::new(), parts: vec![thick_mm.round() as u64] }),
         }
@@ -151,7 +163,65 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
             && shared >= 0.8 * small.a.dist(small.b)
     };
     let keep: Vec<bool> = out.iter().map(|w| !out.iter().any(|o| within(w, o))).collect();
-    out.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect()
+    let out: Vec<Found> = out.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect();
+    overlapping_as_one(out, thinnest, thickest, mm, shortest)
+}
+
+/// Walls that overlap across their thickness are one wall seen through its inner lines: a partition drawn with a line for each face and one at
+/// each layer (15 | 40 | 15) is found as 15 + 40 and 40 + 15, each of which pairs a line with the nearest one; the wall is the two together, from the
+/// outer face to the outer face. Walls that only touch are not these: they are a thick wall's layers drawn as walls of their own, which [`stack`] adds up.
+fn overlapping_as_one(mut walls: Vec<Found>, thinnest: f64, thickest: f64, mm: f64, shortest: f64) -> Vec<Found> {
+    loop {
+        let mut merged = None;
+        'search: for i in 0..walls.len() {
+            for j in i + 1..walls.len() {
+                if let Some(w) = union_of(&walls[i], &walls[j], thinnest, thickest, mm, shortest) {
+                    merged = Some((i, j, w));
+                    break 'search;
+                }
+            }
+        }
+        let Some((i, j, w)) = merged else { return walls };
+        walls.remove(j);
+        walls[i] = w;
+    }
+}
+
+/// `x` and `y` as one wall when they are parallel, share most of their length and overlap across it by more than a drawing's inaccuracy (and by less
+/// than the thinner of the two: one inside the other is already dealt with), the whole being no thicker than `thickest`.
+fn union_of(x: &Found, y: &Found, thinnest: f64, thickest: f64, mm: f64, shortest: f64) -> Option<Found> {
+    let len = x.a.dist(x.b).max(1e-12);
+    let dir = (x.b - x.a) / len;
+    let n = Vec2::new(-dir.y, dir.x);
+    let ylen = y.a.dist(y.b).max(1e-12);
+    let ydir = (y.b - y.a) / ylen;
+    if (dir.x * ydir.y - dir.y * ydir.x).abs() > 0.03 {
+        return None;
+    }
+    let (tx, ty) = (x.thick_mm / mm, y.thick_mm / mm);
+    let off = ((y.a + y.b) / 2.0 - x.a).dot(n);
+    let (lo, hi) = ((-tx / 2.0).min(off - ty / 2.0), (tx / 2.0).max(off + ty / 2.0));
+    let across = (tx / 2.0).min(off + ty / 2.0) - (-tx / 2.0).max(off - ty / 2.0);
+    if across < 4.0 / mm || across >= tx.min(ty) - 1e-9 || hi - lo > thickest || hi - lo < thinnest {
+        return None;
+    }
+    let along = |p: Vec2| (p - x.a).dot(dir);
+    let (ys, ye) = (along(y.a).min(along(y.b)), along(y.a).max(along(y.b)));
+    let shared = ye.min(len) - ys.max(0.0);
+    if shared < shortest || shared < 0.5 * len.min(ylen) {
+        return None;
+    }
+    let (from, to) = (ys.min(0.0), ye.max(len));
+    let mid = (lo + hi) / 2.0;
+    let thick_mm = ((hi - lo) * mm / 5.0).round() * 5.0;
+    Some(Found {
+        a: x.a + dir * from + n * mid,
+        b: x.a + dir * to + n * mid,
+        thick_mm,
+        layer: x.layer.clone(),
+        layers: Vec::new(),
+        parts: vec![thick_mm.round() as u64],
+    })
 }
 
 /// Walls drawn side by side that touch (the render, the brick and the insulation of one thick wall, each found as a wall of its own) are one wall:
