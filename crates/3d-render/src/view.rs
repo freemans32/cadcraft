@@ -433,6 +433,6 @@ fn silhouettes(scene: &Scene, edged: &std::collections::HashSet<Handle>, back: V
     sides
         .into_values()
         .filter(|(_, _, t, f)| (f.len() == 1 && !edged.contains(&t.handle)) || f.iter().any(|x| *x) && f.iter().any(|x| !*x))
-        .map(|(a, b, t, _)| Seg { a, b, rgb: t.rgb, aci7: false, handle: t.handle })
+        .map(|(a, b, t, _)| Seg { a, b, rgb: t.rgb, aci7: false, handle: t.handle, cut: false })
         .collect()
 }

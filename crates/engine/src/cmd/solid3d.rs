@@ -419,8 +419,15 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("flatview", format!("the view has {} lines, more than {FLAT_MAX}", pieces.len())));
     }
     let flat = |q: Vec3| Vec2::new((q - cam.target).dot(right), (q - cam.target).dot(up));
-    let lines: Vec<(Vec2, Vec2, bool)> = pieces.iter().map(|(a, b, g)| (flat(*a), flat(*b), g.aci7)).filter(|(a, b, _)| a.dist(*b) > 1e-9).collect();
-    let Some(min) = lines.iter().flat_map(|(a, b, _)| [*a, *b]).reduce(|m, q| Vec2::new(m.x.min(q.x), m.y.min(q.y))) else {
+    let lines: Vec<(Vec2, Vec2)> = pieces.iter().filter(|(.., g)| !g.cut).map(|(a, b, _)| (flat(*a), flat(*b))).filter(|(a, b)| a.dist(*b) > 1e-9).collect();
+    // Where a section cuts an object: its outline, closed where it can be, to hatch.
+    let mut cuts: std::collections::BTreeMap<u64, Vec<(Vec2, Vec2)>> = std::collections::BTreeMap::new();
+    for g in scene.segs.iter().filter(|g| g.cut) {
+        cuts.entry(g.handle.0).or_default().push((flat(g.a), flat(g.b)));
+    }
+    let size = (hi - lo).len().max(1e-9);
+    let outlines: Vec<Vec<Vec2>> = cuts.into_values().flat_map(|v| chain(v, size * 1e-7)).collect();
+    let Some(min) = lines.iter().flat_map(|(a, b)| [*a, *b]).chain(outlines.iter().flatten().copied()).reduce(|m, q| Vec2::new(m.x.min(q.x), m.y.min(q.y))) else {
         return Err(bad("flatview", "nothing shows from there"));
     };
     let at = match p.get("at") {
@@ -435,22 +442,61 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     let space = s.space();
+    let mm = cadcraft_doc::HvacUnits::of(s.doc()?).mm_per_unit.max(1e-12);
     let d = s.doc_mut()?;
     d.ensure_layer(ELEV_LAYER);
+    let common = |bold: bool| cadcraft_doc::Common {
+        layer: ELEV_LAYER.into(),
+        lineweight: if bold { cadcraft_doc::Lineweight::Mm100(50) } else { cadcraft_doc::Lineweight::ByLayer },
+        ..cadcraft_doc::Common::default()
+    };
+    let put = |q: Vec2| q - min + at;
     let mut handles = Vec::with_capacity(lines.len());
-    for (a, b, cut) in lines {
-        let common = cadcraft_doc::Common {
-            layer: ELEV_LAYER.into(),
-            lineweight: if cut { cadcraft_doc::Lineweight::Mm100(50) } else { cadcraft_doc::Lineweight::ByLayer },
-            ..cadcraft_doc::Common::default()
-        };
-        let (a, b) = (a - min + at, b - min + at);
+    for (a, b) in lines {
+        let (a, b) = (put(a), put(b));
         let line = cadcraft_doc::Line { a: Vec3::new(a.x, a.y, 0.0), b: Vec3::new(b.x, b.y, 0.0) };
-        handles.push(d.add(&space, common, EntityKind::Line(line))?.hex());
+        handles.push(d.add(&space, common(false), EntityKind::Line(line))?.hex());
+    }
+    let mut closed = Vec::new();
+    for ring in &outlines {
+        let vertices = ring.iter().map(|q| cadcraft_geom::PolyVertex { p: put(*q), ..cadcraft_geom::PolyVertex::default() }).collect();
+        let pl = cadcraft_doc::LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false };
+        let h = d.add(&space, common(true), EntityKind::LwPolyline(pl))?.hex();
+        closed.push(h.clone());
+        handles.push(h);
     }
     let n = handles.len();
+    if !closed.is_empty() {
+        // The cut parts hatched, lines about 50 mm apart.
+        let r = s.execute("hatch", &json!({"handles": closed, "pattern": "ANSI31", "scale": 50.0 / mm / 3.175, "associative": false}))?;
+        if let Some(hs) = r["handles"].as_array() {
+            handles.extend(hs.iter().filter_map(Value::as_str).map(str::to_string));
+        }
+    }
     let r = s.execute("block", &json!({"name": name, "base": [at.x, at.y], "handles": handles, "keep": "convert"}))?;
     Ok(json!({"block": r["block"], "insert": r["insert"], "lines": n}))
+}
+
+/// `segs` joined end to end into closed rings (points `eps` apart are one); pieces that close
+/// nothing are left out.
+fn chain(mut segs: Vec<(cadcraft_geom::Vec2, cadcraft_geom::Vec2)>, eps: f64) -> Vec<Vec<cadcraft_geom::Vec2>> {
+    let mut rings = Vec::new();
+    while let Some((a, b)) = segs.pop() {
+        let mut ring = vec![a, b];
+        while let Some(&end) = ring.last() {
+            let Some(k) = segs.iter().position(|(p, q)| p.dist(end) <= eps || q.dist(end) <= eps) else { break };
+            let (p, q) = segs.swap_remove(k);
+            ring.push(if p.dist(end) <= eps { q } else { p });
+            if ring.last().is_some_and(|l| l.dist(a) <= eps) {
+                ring.pop();
+                if ring.len() >= 3 {
+                    rings.push(ring);
+                }
+                break;
+            }
+        }
+    }
+    rings
 }
 
 /// The layer 2D drawings of views go on.
@@ -1098,6 +1144,19 @@ mod tests {
         assert_eq!(s.doc().unwrap().model.len(), before, "one undo");
     }
 
+    /// A section drawn flat hatches the walls it cuts.
+    #[test]
+    fn a_section_drawn_flat_hatches_the_cut_walls() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("walladd", &json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true})).unwrap();
+        let r = s.execute("flatview", &json!({"section": {"from": [-500, 3000], "to": [8500, 3000]}})).unwrap();
+        let d = s.doc().unwrap();
+        let b = d.block(r["block"].as_str().unwrap()).unwrap();
+        let loops: usize = b.entities.iter().map(|e| if let cadcraft_doc::EntityKind::Hatch(h) = &e.kind { h.loops.len() } else { 0 }).sum();
+        assert!(loops >= 2, "both side walls cut and hatched: {loops}");
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {
@@ -1109,7 +1168,7 @@ mod tests {
         let cut = whole.cut(cadcraft_geom::Vec3::new(0.0, 2500.0, 0.0), n);
         assert!(!cut.tris.is_empty() && cut.tris.iter().flat_map(|t| t.p).all(|p| p.y >= 2500.0 - 1e-6), "the north side stays");
         assert!(cut.tris.iter().flat_map(|t| t.p).any(|p| p.y > 5800.0), "with the north wall");
-        assert!(cut.segs.iter().any(|g| g.aci7 && (g.a.y - 2500.0).abs() < 1e-6), "the side walls cut");
+        assert!(cut.segs.iter().any(|g| g.cut && (g.a.y - 2500.0).abs() < 1e-6), "the side walls cut");
     }
 
     #[test]

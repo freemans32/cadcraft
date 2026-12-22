@@ -203,7 +203,7 @@ fn a_cut_keeps_the_back_and_outlines_the_section() {
     let c = s.cut(Vec3::new(4.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0));
     assert!(c.tris.iter().flat_map(|t| t.p).all(|p| p.x <= 4.0 + 1e-9), "nothing in front of the plane");
     assert!(!c.tris.is_empty() && c.tris.len() < s.tris.len() * 2, "the back stays");
-    assert!(c.segs.iter().any(|g| g.aci7 && (g.a.x - 4.0).abs() < 1e-9 && (g.b.x - 4.0).abs() < 1e-9), "the section's outline on the plane");
+    assert!(c.segs.iter().any(|g| g.cut && (g.a.x - 4.0).abs() < 1e-9 && (g.b.x - 4.0).abs() < 1e-9), "the section's outline on the plane");
 }
 
 /// A drawing of a view keeps the parts of edges that show and leaves out what a face hides.

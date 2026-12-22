@@ -52,6 +52,8 @@ pub struct Seg {
     /// Colour 7: drawn white on a dark background, black on a light one.
     pub aci7: bool,
     pub handle: Handle,
+    /// Where a section's plane cuts a face ([`Scene::cut`]).
+    pub cut: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -179,13 +181,21 @@ impl Scene {
             }
             if let [a, b] = on[..] {
                 s.seg(a, b, Ink { rgb: t.rgb, aci7: true }, t.handle);
+                if let Some(g) = s.segs.last_mut() {
+                    g.cut = true;
+                }
             }
         }
         for g in &self.segs {
             let (da, db) = (side(g.a), side(g.b));
             let k = Ink { rgb: g.rgb, aci7: g.aci7 };
             match (da <= 0.0, db <= 0.0) {
-                (true, true) => s.seg(g.a, g.b, k, g.handle),
+                (true, true) => {
+                    s.seg(g.a, g.b, k, g.handle);
+                    if let Some(last) = s.segs.last_mut() {
+                        last.cut = g.cut;
+                    }
+                }
                 (true, false) => s.seg(g.a, cross(g.a, g.b, da, db), k, g.handle),
                 (false, true) => s.seg(cross(g.a, g.b, da, db), g.b, k, g.handle),
                 (false, false) => {}
@@ -208,7 +218,7 @@ impl Scene {
 
     fn seg(&mut self, a: Vec3, b: Vec3, k: Ink, handle: Handle) {
         if !self.full() {
-            self.segs.push(Seg { a, b, rgb: k.rgb, aci7: k.aci7, handle });
+            self.segs.push(Seg { a, b, rgb: k.rgb, aci7: k.aci7, handle, cut: false });
         }
     }
 
