@@ -145,6 +145,55 @@ impl Scene {
         s
     }
 
+    /// The scene cut by the plane through `o` square to `n`: what is on the side `n` points to
+    /// goes, and where the plane cuts a face, a line in colour 7 (the section's outline).
+    pub fn cut(&self, o: Vec3, n: Vec3) -> Scene {
+        let mut s = Scene { truncated: self.truncated, ..Scene::default() };
+        let side = |p: Vec3| (p - o).dot(n);
+        let cross = |a: Vec3, b: Vec3, da: f64, db: f64| a + (b - a) * (da / (da - db));
+        for t in &self.tris {
+            let d = t.p.map(side);
+            if d.iter().all(|&v| v <= 0.0) {
+                s.tri(t.p, t.rgb, t.handle);
+                continue;
+            }
+            if d.iter().all(|&v| v > 0.0) {
+                continue;
+            }
+            // Keep the part behind the plane, and draw where the plane cuts the face.
+            let mut kept: Vec<Vec3> = Vec::with_capacity(4);
+            let mut on: Vec<Vec3> = Vec::with_capacity(2);
+            for j in 0..3 {
+                let (a, b, da, db) = (t.p[j], t.p[(j + 1) % 3], d[j], d[(j + 1) % 3]);
+                if da <= 0.0 {
+                    kept.push(a);
+                }
+                if (da <= 0.0) != (db <= 0.0) {
+                    let x = cross(a, b, da, db);
+                    kept.push(x);
+                    on.push(x);
+                }
+            }
+            for j in 1..kept.len().saturating_sub(1) {
+                s.tri([kept[0], kept[j], kept[j + 1]], t.rgb, t.handle);
+            }
+            if let [a, b] = on[..] {
+                s.seg(a, b, Ink { rgb: t.rgb, aci7: true }, t.handle);
+            }
+        }
+        for g in &self.segs {
+            let (da, db) = (side(g.a), side(g.b));
+            let k = Ink { rgb: g.rgb, aci7: g.aci7 };
+            match (da <= 0.0, db <= 0.0) {
+                (true, true) => s.seg(g.a, g.b, k, g.handle),
+                (true, false) => s.seg(g.a, cross(g.a, g.b, da, db), k, g.handle),
+                (false, true) => s.seg(cross(g.a, g.b, da, db), g.b, k, g.handle),
+                (false, false) => {}
+            }
+        }
+        s
+    }
+
     fn full(&mut self) -> bool {
         let full = self.tris.len() + self.segs.len() >= MAX_ITEMS;
         self.truncated |= full;

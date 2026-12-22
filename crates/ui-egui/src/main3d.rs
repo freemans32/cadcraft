@@ -68,6 +68,8 @@ struct Main {
     plane_cmd: Option<u64>,
     /// The façade grip being dragged.
     hot: Option<FacadeGrip>,
+    /// A section: the plane's point and the side (towards the eye) cut away.
+    section: Option<(Vec3, Vec3)>,
 }
 
 /// What dragging a grip of a door, window or device changes in a façade.
@@ -105,7 +107,8 @@ static MAIN: LazyLock<Mutex<Main>> = LazyLock::new(Mutex::default);
 
 /// `ui.view3d.look`: the view and the visual style of the drawing area. `{"plan": true}` the plan
 /// view, `{"home": true}` the south-east isometric view, `{"yaw", "pitch"}` (degrees) a view from
-/// that side; `style`: 2dWireframe, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
+/// that side, `{"section": {"from", "to"}}` the building cut along that plan line and seen from
+/// its right (drawn as a façade); `style`: 2dWireframe, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
 /// Top in 2D Wireframe is the plan view; a side view in 2D Wireframe, the façade's drawing.
 pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     let Ok(mut m) = MAIN.lock() else { return Err("The 3D view is not available.".into()) };
@@ -122,7 +125,12 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     }
     let flag = |k: &str| params.get(k).and_then(Value::as_bool) == Some(true);
     let num = |k: &str| params.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+    let section = section_of(params)?;
     let view = match (flag("plan"), flag("home"), num("yaw"), num("pitch")) {
+        _ if section.is_some() => {
+            m.styled = false;
+            section.map(|(_, yaw)| (yaw, 0.0))
+        }
         (true, ..) => {
             m.styled = false;
             Some(TOP)
@@ -130,8 +138,12 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         (_, true, ..) => Some(HOME),
         (_, _, Some(y), Some(p)) if (-90.0..=90.0).contains(&p) => Some((y, p)),
         (_, _, None, None) if params.get("style").is_some() || params.get("perspective").is_some() => None,
-        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), style or perspective.".into()),
+        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style or perspective.".into()),
     };
+    // A section lasts until the view changes.
+    if view.is_some() {
+        m.section = section.map(|(cut, _)| cut);
+    }
     let (yaw, pitch) = view.or_else(|| m.cam.filter(|_| m.on).map(|c| (c.yaw, c.pitch))).unwrap_or(TOP);
     if !m.styled && pitch > 89.0 {
         m.on = false;
@@ -147,7 +159,11 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     m.on = true;
     m.plane_cmd = None;
     let facade = !m.styled && pitch.abs() < 1e-6;
-    let front = if facade { facade_depth(&mut m, app, yaw) } else { 0.0 };
+    let front = match m.section {
+        Some((o, n)) => o.dot(n),
+        None if facade => facade_depth(&mut m, app, yaw),
+        None => 0.0,
+    };
     drop(m);
     app.session.plane_draw = true;
     if facade {
@@ -162,6 +178,35 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     Ok(json!({"view": if facade { "facade" } else { "3d" }, "yaw": yaw, "pitch": pitch}))
 }
 
+/// Brings the scene up to the drawing and the section; returns its stamp.
+fn refresh(m: &mut Main, doc: &cadcraft_doc::Drawing) -> u64 {
+    let cut = m.section.map_or(0, |(o, n)| [o.x, o.y, o.z, n.x, n.y].iter().fold(0u64, |h, v| h.rotate_left(13) ^ v.to_bits()));
+    let stamp = fingerprint(doc) ^ cut;
+    if m.stamp != Some(stamp) {
+        let whole = Scene::of_model(doc);
+        m.scene = Arc::new(match m.section {
+            Some((o, n)) => whole.cut(o, n),
+            None => whole,
+        });
+        m.stamp = Some(stamp);
+    }
+    stamp
+}
+
+/// The section along `from` → `to` (plan points): the plane through them, looking at what is on
+/// their left; the view's yaw.
+fn section_of(params: &Value) -> Result<Option<((Vec3, Vec3), f64)>, String> {
+    let Some(v) = params.get("section") else { return Ok(None) };
+    let pt = |k: &str| v.get(k).and_then(Value::as_array).and_then(|a| Some(Vec2::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?))).filter(|p| p.is_finite());
+    let (Some(a), Some(b)) = (pt("from"), pt("to")) else { return Err("`section` is {from: [x, y], to: [x, y]}.".into()) };
+    let d = b - a;
+    if d.len() <= 1e-9 {
+        return Err("A section needs two different points.".into());
+    }
+    let back = Vec3::new(d.y, -d.x, 0.0).normalized();
+    Ok(Some(((Vec3::new(a.x, a.y, 0.0), back), back.y.atan2(back.x).to_degrees())))
+}
+
 /// Back to the World UCS when the current one is off the ground.
 fn to_ground(app: &mut CadApp) -> Result<(), String> {
     let u = app.session.ucs();
@@ -171,11 +216,8 @@ fn to_ground(app: &mut CadApp) -> Result<(), String> {
 /// How far the model reaches towards the eye looking from `yaw` (its front), after bringing the
 /// scene up to date.
 fn facade_depth(m: &mut Main, app: &CadApp, yaw: f64) -> f64 {
-    if let Ok(doc) = app.session.doc()
-        && m.stamp != Some(fingerprint(doc))
-    {
-        m.scene = Arc::new(Scene::of_model(doc));
-        m.stamp = Some(fingerprint(doc));
+    if let Ok(doc) = app.session.doc() {
+        refresh(m, doc);
     }
     let n = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
     let Some((lo, hi)) = m.scene.bounds() else { return 0.0 };
@@ -198,6 +240,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let on = m.on && app.session.space() == cadcraft_doc::Space::Model;
     let view = match m.cam.filter(|_| on) {
         None => "Top",
+        Some(_) if m.section.is_some() => "Section View",
         Some(c) => VIEWS
             .iter()
             .find(|(_, y, p)| (c.pitch - p).abs() < 0.5 && (p.abs() > 89.0 || ((c.yaw - y).rem_euclid(360.0) + 0.5).rem_euclid(360.0) < 1.0))
@@ -206,6 +249,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let style = if m.styled && on { m.style.name() } else { "2D Wireframe" };
     let perspective = m.perspective;
     drop(m);
+    let line = selected_line(app);
     let mut act: Option<Value> = None;
     let bar = Rect::from_min_size(rect.min + vec2(6.0, 2.0), vec2(420.0, 22.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
@@ -225,6 +269,15 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                 if ui.selectable_label(name == view, crate::i18n::t(name)).clicked() {
                     act = Some(json!({"yaw": yaw, "pitch": pitch}));
                 }
+            }
+            ui.separator();
+            let r = ui
+                .add_enabled(line.is_some(), egui::Button::new(crate::tl!("Section View on the Selected Line")))
+                .on_disabled_hover_text(crate::tl!("Select one line in the plan: the building is cut along it and seen from its right."));
+            if r.clicked()
+                && let Some((a, b)) = line
+            {
+                act = Some(json!({"section": {"from": [a.x, a.y], "to": [b.x, b.y]}}));
             }
         })
         .response
@@ -304,11 +357,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         m.on = false;
         return false;
     };
-    let stamp = fingerprint(doc);
-    if m.stamp != Some(stamp) {
-        m.scene = Arc::new(Scene::of_model(doc));
-        m.stamp = Some(stamp);
-    }
+    let stamp = refresh(&mut m, doc);
     let ctx = ui.ctx().clone();
     let ppp = f64::from(ctx.pixels_per_point());
     let size = [(f64::from(rect.width()) * ppp).round().max(1.0) as u32, (f64::from(rect.height()) * ppp).round().max(1.0) as u32];
@@ -705,5 +754,15 @@ fn apply(app: &mut CadApp, Acts { edits, plane, look, input, pick, shift }: Acts
             sel.push(h);
         }
         app.session.set_selection(sel);
+    }
+}
+
+/// The one line selected, its two ends in plan.
+fn selected_line(app: &CadApp) -> Option<(Vec2, Vec2)> {
+    let sel = app.session.selection();
+    let [h] = sel[..] else { return None };
+    match &app.session.doc().ok()?.entity(h)?.kind {
+        cadcraft_doc::EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
+        _ => None,
     }
 }

@@ -5011,3 +5011,6 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	2D Wireframe	Filaire 2D
 	Custom View	Vue personnalisée
 	Viewport options	Options de la fenêtre
+	Section View	Coupe
+	Section View on the Selected Line	Coupe sur la ligne sélectionnée
+	Select one line in the plan: the building is cut along it and seen from its right.	Sélectionnez une ligne dans le plan : le bâtiment est coupé le long de cette ligne et vu depuis sa droite.

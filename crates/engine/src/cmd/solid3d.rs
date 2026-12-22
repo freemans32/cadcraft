@@ -990,6 +990,20 @@ mod tests {
         assert!(r["pngBase64"].as_str().is_some_and(|b| b.len() > 100) && r["triangles"].as_u64() > Some(0));
     }
 
+    /// A section across a room keeps the walls behind it and outlines the walls it cuts.
+    #[test]
+    fn a_section_keeps_the_far_side_and_cuts_the_walls() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("walladd", &json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true})).unwrap();
+        let whole = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let n = cadcraft_geom::Vec3::new(0.0, -1.0, 0.0);
+        let cut = whole.cut(cadcraft_geom::Vec3::new(0.0, 2500.0, 0.0), n);
+        assert!(!cut.tris.is_empty() && cut.tris.iter().flat_map(|t| t.p).all(|p| p.y >= 2500.0 - 1e-6), "the north side stays");
+        assert!(cut.tris.iter().flat_map(|t| t.p).any(|p| p.y > 5800.0), "with the north wall");
+        assert!(cut.segs.iter().any(|g| g.aci7 && (g.a.y - 2500.0).abs() < 1e-6), "the side walls cut");
+    }
+
     #[test]
     fn a_gable_roof_rises_over_its_walls_and_closes_its_ends() {
         let mut s = Session::new();

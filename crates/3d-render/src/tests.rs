@@ -190,3 +190,18 @@ fn windows_and_devices_stand_at_their_heights() {
     let at = p.height_mm / HvacUnits::of(&d).mm_per_unit;
     assert!(s0 > 0.0 && s0 < at && s1 > at, "the socket around its height: {s0}..{s1}");
 }
+
+/// A cut keeps what is behind the plane and outlines where it cuts.
+#[test]
+fn a_cut_keeps_the_back_and_outlines_the_section() {
+    let mut d = Drawing::default();
+    let vertices = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)].iter().map(|&(x, y)| PolyVertex { p: Vec2::new(x, y), ..PolyVertex::default() }).collect();
+    let sq = LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false };
+    add(&mut d, EntityKind::LwPolyline(sq), Common { thickness: 5.0, ..Common::default() });
+    let s = Scene::of_model(&d);
+    // Cut at x = 4, keeping x < 4.
+    let c = s.cut(Vec3::new(4.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0));
+    assert!(c.tris.iter().flat_map(|t| t.p).all(|p| p.x <= 4.0 + 1e-9), "nothing in front of the plane");
+    assert!(!c.tris.is_empty() && c.tris.len() < s.tris.len() * 2, "the back stays");
+    assert!(c.segs.iter().any(|g| g.aci7 && (g.a.x - 4.0).abs() < 1e-9 && (g.b.x - 4.0).abs() < 1e-9), "the section's outline on the plane");
+}
