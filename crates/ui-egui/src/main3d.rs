@@ -642,6 +642,36 @@ fn snap3(scene: &Scene, v: &Shown, at: Pos2, osmode: u32) -> Option<Vec3> {
     if osmode & mode::MID != 0 {
         scene.segs.iter().map(|s| (s.a + s.b) * 0.5).for_each(&mut consider);
     }
+    if osmode & mode::INT != 0 {
+        // Where two edges near the pointer cross on screen, taken along the first. ponytail: in
+        // perspective a fraction on screen is not the same along the edge; exact in the parallel
+        // views one draws in.
+        let near: Vec<(Vec3, Vec3, Pos2, Pos2)> = scene
+            .segs
+            .iter()
+            .filter_map(|s| {
+                let (p, q) = (v.screen(s.a)?, v.screen(s.b)?);
+                let (d, l2) = (q - p, (q - p).length_sq());
+                let t = if l2 > 0.0 { ((at - p).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                ((p + d * t).distance(at) <= APERTURE).then_some((s.a, s.b, p, q))
+            })
+            .take(64)
+            .collect();
+        for (i, &(a, b, p, q)) in near.iter().enumerate() {
+            for &(_, _, r, w) in near.iter().skip(i + 1) {
+                let (d1, d2) = (q - p, w - r);
+                let den = d1.x * d2.y - d1.y * d2.x;
+                if den.abs() < 1e-6 {
+                    continue;
+                }
+                let t = ((r - p).x * d2.y - (r - p).y * d2.x) / den;
+                let k = ((r - p).x * d1.y - (r - p).y * d1.x) / den;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&k) {
+                    consider(a + (b - a) * f64::from(t));
+                }
+            }
+        }
+    }
     best.map(|(_, p)| p)
 }
 
