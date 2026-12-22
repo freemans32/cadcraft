@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::CadApp;
 use crate::theme::Tokens;
-use crate::view3d::{ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint};
+use crate::view3d::{CUBE_REACH, CubeHit, ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint, north_of};
 
 /// The south-east isometric view.
 const HOME: (f64, f64) = (-45.0, 35.264);
@@ -40,8 +40,16 @@ const VIEWS: [(&str, f64, f64); 10] = [
     ("NE Isometric", 45.0, 35.264),
     ("NW Isometric", 135.0, 35.264),
 ];
-/// How far from the cube's centre a press belongs to the cube (points).
-const CUBE_REACH: f32 = 50.0;
+
+/// The name of the view from `yaw` and `pitch` (degrees).
+pub(crate) fn view_name(yaw: f64, pitch: f64) -> &'static str {
+    let near = |y: f64| ((yaw - y).rem_euclid(360.0) + 0.5).rem_euclid(360.0) < 1.0;
+    match VIEWS.iter().find(|(_, y, p)| (pitch - p).abs() < 0.5 && (p.abs() > 89.0 || near(*y))) {
+        Some(v) => v.0,
+        None if pitch < -1.0 => "View from Below",
+        None => "Custom View",
+    }
+}
 
 #[derive(Default)]
 struct Main {
@@ -242,10 +250,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let view = match m.cam.filter(|_| on) {
         None => "Top",
         Some(_) if m.section.is_some() => "Section View",
-        Some(c) => VIEWS
-            .iter()
-            .find(|(_, y, p)| (c.pitch - p).abs() < 0.5 && (p.abs() > 89.0 || ((c.yaw - y).rem_euclid(360.0) + 0.5).rem_euclid(360.0) < 1.0))
-            .map_or("Custom View", |v| v.0),
+        Some(c) => view_name(c.yaw, c.pitch),
     };
     let style = if m.styled && on { m.style.name() } else { "2D Wireframe" };
     let perspective = m.perspective;
@@ -387,7 +392,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     // 2D Wireframe draws in parallel projection.
     cam.fov = if m.perspective && m.styled { PERSPECTIVE_FOV } else { 0.0 };
 
-    let (hover, scroll, shift) = navigate(&mut m, &mut cam, ui, rect, resp, ppp);
+    let with_cube = app.ui.show_viewcube;
+    let on_cube = |p: Pos2| with_cube && p.distance(cube_center(rect)) < CUBE_REACH;
+    let (hover, scroll, shift) = navigate(&mut m, &mut cam, ui, rect, resp, ppp, on_cube);
     m.cam = Some(cam);
 
     // ---------- picture ----------
@@ -405,6 +412,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         let mut f = render_styled(&m.scene, &shown, shown_size[0], shown_size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
         // The selection shows in the selection colour, half and half with the shading.
         highlight(&mut f, &sel, tk.selection);
+        clear_background(&mut f, (!m.styled).then_some(bg));
         let img = egui::ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
         match &mut m.tex {
             Some(t) => t.set(img, egui::TextureOptions::LINEAR),
@@ -413,17 +421,16 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         m.frame = Some(f);
         m.drawn = Some(key);
     }
-    let painter = ui.painter_at(rect);
-    if let Some(t) = &m.tex {
-        painter.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
-    }
     let mut u = app.session.ucs();
     // On the ground, points are on the floor of the level the plan shows.
     let floor = app.session.doc().ok().map_or(0.0, |d| d.current_level().map_or(0.0, |l| l.elevation_mm) / cadcraft_doc::HvacUnits::of(d).mm_per_unit.max(1e-12));
     if u.is_planar() && u.origin.z.abs() <= 1e-9 {
         u.origin.z = floor;
     }
-    let face = cube(ui, rect, &cam, hover);
+    picture(app, &ui.painter_at(rect), &Shown { rect, cam, size, ppp }, &u, m.tex.as_ref());
+    let north = app.session.doc().map_or(0.0, north_of);
+    let on = if with_cube { cube(ui, rect, &cam, north, hover) } else { CubeHit::default() };
+    let face = on.face;
     let facade = !m.styled && cam.pitch.abs() < 1e-6;
     let running = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
     // A point of the work plane, as the running command takes it.
@@ -474,7 +481,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
 
     // ---------- clicks ----------
-    let mut look: Option<Value> = None;
+    let mut look: Option<Value> = on.clicked.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch}));
     let mut input: Option<Input> = None;
     let mut pick: Option<cadcraft_doc::Handle> = None;
     let mut plane: Option<cadcraft_engine::ucs::UcsFrame> = None;
@@ -484,7 +491,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         if let Some((yaw, pitch)) = face {
             // In 2D Wireframe, the Top face is the plan view.
             look = Some(json!({"yaw": yaw, "pitch": pitch}));
-        } else if at.distance(cube_center(rect)) >= CUBE_REACH {
+        } else if !on_cube(at) {
             let (x, y) = (f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp);
             let under = m.frame.as_ref().and_then(|f| {
                 let k = f64::from(f.width) / f64::from(size[0]);
@@ -549,11 +556,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
 
 /// Orbit, pan and zoom from this frame's pointer; returns the pointer over the view, the wheel
 /// and whether Shift is held.
-fn navigate(m: &mut Main, cam: &mut Camera, ui: &egui::Ui, rect: Rect, resp: &egui::Response, ppp: f64) -> (Option<Pos2>, f32, bool) {
+fn navigate(m: &mut Main, cam: &mut Camera, ui: &egui::Ui, rect: Rect, resp: &egui::Response, ppp: f64, on_cube: impl Fn(Pos2) -> bool) -> (Option<Pos2>, f32, bool) {
     let hover = resp.hover_pos().filter(|p| rect.contains(*p));
     let d = resp.drag_delta();
     if resp.drag_started_by(egui::PointerButton::Primary) {
-        m.cube_drag = resp.interact_pointer_pos().is_some_and(|p| p.distance(cube_center(rect)) < CUBE_REACH);
+        m.cube_drag = resp.interact_pointer_pos().is_some_and(on_cube);
     }
     let shift = ui.input(|i| i.modifiers.shift);
     if (resp.dragged_by(egui::PointerButton::Primary) && m.cube_drag) || (resp.dragged_by(egui::PointerButton::Middle) && shift) {
@@ -610,6 +617,138 @@ impl Shown {
     fn screen(&self, p: Vec3) -> Option<Pos2> {
         let (x, y) = self.cam.project(p, self.size[0], self.size[1])?;
         Some(self.rect.min + vec2((x / self.ppp) as f32, (y / self.ppp) as f32))
+    }
+}
+
+/// The part of the world segment from `a` to `b` in front of the eye, on screen.
+fn segment(v: &Shown, a: Vec3, b: Vec3) -> Option<[Pos2; 2]> {
+    let (mut a, mut b) = (a, b);
+    if v.cam.fov > 0.0 {
+        let (eye, _) = v.cam.ray(0.0, 0.0, v.size[0], v.size[1]);
+        let (back, ..) = v.cam.axes();
+        let depth = |p: Vec3| (eye - p).dot(back);
+        let near = depth(v.cam.target) * 0.02;
+        let (da, db) = (depth(a), depth(b));
+        if da < near && db < near {
+            return None;
+        }
+        if da < near {
+            a = a + (b - a) * ((near - da) / (db - da));
+        } else if db < near {
+            b = b + (a - b) * ((near - db) / (da - db));
+        }
+    }
+    Some([v.screen(a)?, v.screen(b)?]).filter(|s| s.iter().all(|p| p.x.is_finite() && p.y.is_finite()))
+}
+
+/// The lines of a grid `minor` apart that cross the view on the plane of `u`: each with whether
+/// it is one of every `every`. None on a plane seen edge on.
+fn grid_lines(v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, unit: f64, every: i64) -> Vec<(Vec3, Vec3, bool)> {
+    let (back, ..) = v.cam.axes();
+    let tilt = u.z().dot(back).abs();
+    let (w, h) = (f64::from(v.size[0]), f64::from(v.size[1]));
+    if tilt < 0.03 || !v.cam.scale.is_finite() || v.cam.scale <= 0.0 {
+        return Vec::new();
+    }
+    let local = |p: Vec3| Vec2::new((p - u.origin).dot(u.x), (p - u.origin).dot(u.y));
+    // What of the plane shows: the corners of the view; in perspective, which may see its
+    // horizon, the ground about what is looked at.
+    let persp = v.cam.fov > 0.0;
+    let corners = if persp {
+        let c = local(v.cam.target);
+        let r = 2.0 * w.hypot(h) / v.cam.scale;
+        vec![c - Vec2::new(r, r), c + Vec2::new(r, r)]
+    } else {
+        let at = |x, y| v.cam.on_plane_through(x, y, v.size[0], v.size[1], u.origin, u.z());
+        [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].iter().filter_map(|&(x, y)| at(x, y)).map(local).collect()
+    };
+    let b = cadcraft_geom::Bounds2::from_points(corners);
+    // As in the plan view: coarser while lines would crowd.
+    let mut minor = unit.max(1e-12);
+    for _ in 0..40 {
+        if minor * v.cam.scale * tilt >= (if persp { 16.0 } else { 8.0 }) * v.ppp {
+            break;
+        }
+        minor *= 5.0;
+    }
+    let span = |lo: f64, hi: f64| {
+        let (a, b) = ((lo / minor).floor() as i64, (hi / minor).ceil() as i64);
+        b.checked_sub(a).filter(|n| (0..2000).contains(n)).map(|_| a..=b)
+    };
+    let (Some(xs), Some(ys)) = (span(b.min.x, b.max.x), span(b.min.y, b.max.y)) else { return Vec::new() };
+    let world = |x: f64, y: f64| u.origin + u.x * x + u.y * y;
+    let every = every.max(1);
+    let across = xs.map(|i| (world(i as f64 * minor, b.min.y), world(i as f64 * minor, b.max.y), i % every == 0));
+    let along = ys.map(|j| (world(b.min.x, j as f64 * minor), world(b.max.x, j as f64 * minor), j % every == 0));
+    across.chain(along).collect()
+}
+
+/// The colour of the height axis: the theme has none, the plan view needs only X and Y.
+fn axis_z(tk: &Tokens) -> egui::Color32 {
+    tk.accent.gamma_multiply(0.6)
+}
+
+/// Where nothing is drawn the ground shows through; with `faces`, through what has that colour
+/// too (the faces of a drawing).
+fn clear_background(f: &mut Frame, faces: Option<egui::Color32>) {
+    for (px, h) in f.rgba.as_chunks_mut::<4>().0.iter_mut().zip(&f.pick) {
+        if h.is_none() || faces.is_some_and(|c| px[..3] == [c.r(), c.g(), c.b()]) {
+            px[3] = 0;
+        }
+    }
+}
+
+/// The ground, the model's picture over it, and the axis icon.
+fn picture(app: &CadApp, painter: &egui::Painter, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, tex: Option<&egui::TextureHandle>) {
+    painter.rect_filled(v.rect, 0.0, Tokens::get().canvas);
+    ground(app, painter, v, u);
+    if let Some(t) = tex {
+        painter.image(t.id(), v.rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
+    }
+    if app.session.ucsicon_bits() & 1 != 0 {
+        axes_icon(painter, v.rect, &v.cam);
+    }
+}
+
+/// Under the model: the grid on the work plane (the ground, or the façade; GRIDMODE) and the
+/// world's X, Y and Z axes.
+fn ground(app: &CadApp, painter: &egui::Painter, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame) {
+    let tk = Tokens::get();
+    let s = app.session.drafting_settings();
+    if s.gridmode {
+        let unit = if s.gridunit.x == 0.0 { s.snapunit.x } else { s.gridunit.x };
+        let mut lines = grid_lines(v, u, unit, i64::from(s.gridmajor));
+        // The main lines over the others.
+        lines.sort_by_key(|l| l.2);
+        painter.extend(lines.into_iter().filter_map(|(a, b, major)| {
+            let ink = if major { tk.grid_major } else { tk.grid_minor };
+            Some(egui::Shape::line_segment(segment(v, a, b)?, egui::Stroke::new(1.0, ink)))
+        }));
+    }
+    let far = v.cam.target.len() + 2.0 * f64::from(v.size[0]).hypot(f64::from(v.size[1])) / v.cam.scale;
+    for (d, ink) in [(Vec3::new(1.0, 0.0, 0.0), tk.axis_x), (Vec3::new(0.0, 1.0, 0.0), tk.axis_y), (Vec3::Z, axis_z(&tk))] {
+        // The height axis goes up from the ground.
+        let from = if d.z > 0.0 { Vec3::new(0.0, 0.0, 0.0) } else { d * -far };
+        if let Some(seg) = segment(v, from, d * far) {
+            painter.line_segment(seg, egui::Stroke::new(1.0, ink));
+        }
+    }
+}
+
+/// The world's axes as the camera sees them, in the view's lower left corner.
+fn axes_icon(painter: &egui::Painter, rect: Rect, cam: &Camera) {
+    const ARM: f32 = 44.0;
+    let tk = Tokens::get();
+    let (_, right, up) = cam.axes();
+    let o = pos2(rect.left() + 66.0, rect.bottom() - 66.0);
+    for (d, name) in [(Vec3::new(1.0, 0.0, 0.0), "X"), (Vec3::new(0.0, 1.0, 0.0), "Y"), (Vec3::Z, "Z")] {
+        let on = vec2(d.dot(right) as f32, -d.dot(up) as f32);
+        // An axis along the view is a point.
+        if on.length() < 0.15 {
+            continue;
+        }
+        painter.line_segment([o, o + on * ARM], egui::Stroke::new(1.5, tk.canvas_ink));
+        painter.text(o + on * ARM + on.normalized() * 9.0, egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(13.0), tk.canvas_ink);
     }
 }
 
@@ -918,6 +1057,28 @@ fn selected_line(app: &CadApp) -> Option<(Vec2, Vec2)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The grid covers the view on the ground and in a façade, never with crowded or endless
+    /// lines, and is left out on a plane seen edge on.
+    #[test]
+    fn the_grid_covers_the_view_on_its_plane() {
+        use cadcraft_engine::ucs::UcsFrame;
+        let ground = UcsFrame::WORLD;
+        let facade = UcsFrame { origin: Vec3::new(0.0, 0.0, 0.0), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::Z };
+        let size = [800, 600];
+        for (u, yaw, pitch, fov) in [(ground, -45.0, 35.264, 0.0), (ground, -90.0, 90.0, 0.0), (facade, -90.0, 0.0, 0.0), (ground, -45.0, 10.0, PERSPECTIVE_FOV)] {
+            for scale in [1e-3, 0.1, 50.0] {
+                let cam = Camera { yaw, pitch, scale, fov, target: Vec3::new(5.0, 3.0, 0.0) };
+                let v = Shown { rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)), cam, size, ppp: 1.0 };
+                let lines = grid_lines(&v, &u, 10.0, 5);
+                assert!(lines.len() < 2000 && lines.iter().any(|l| l.2) && lines.iter().any(|l| !l.2), "{yaw} {pitch} {scale}: {}", lines.len());
+                assert!(lines.iter().all(|(a, b, _)| (*a - u.origin).dot(u.z()).abs() < 1e-3 && (*a - *b).len() > 0.0));
+                assert!(lines.iter().any(|(a, b, _)| segment(&v, *a, *b).is_some()));
+            }
+        }
+        let edge = Shown { rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)), cam: Camera { yaw: -90.0, pitch: 0.0, ..Camera::default() }, size, ppp: 1.0 };
+        assert!(grid_lines(&edge, &ground, 10.0, 5).is_empty());
+    }
 
     /// The foot of a perpendicular lies square to the base, and only within the segment.
     #[test]

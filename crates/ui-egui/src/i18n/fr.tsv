@@ -204,7 +204,7 @@
 	Dynamic Dimensions	Cotes dynamiques
 	Dynamic Input	Saisie dynamique
 	Dynamic Input (F12)	Saisie dynamique (F12)
-	E	Est
+	E	E
 	Edit	Édition
 	Edit Text...	Modifier le texte...
 	Elevation	Élévation
@@ -5047,3 +5047,10 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Set Level	Mettre sur un niveau
 	Current Level	Niveau courant
 	List Levels	Lister les niveaux
+	View from Below	Vue de dessous
+	NE	NE
+	NW	NO
+	SE	SE
+	SW	SO
+	T	D
+	B	D
