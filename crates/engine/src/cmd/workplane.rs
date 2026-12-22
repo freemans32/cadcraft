@@ -128,6 +128,7 @@ pub fn draws_on_plane(s: &Session, id: &str) -> bool {
 pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     lift_new(s, before);
     shift_moved(s, before, id);
+    flat_notes(s, before, id);
     let Some(u) = plane(s).filter(|_| draws_on_plane(s, id)) else { return };
     let space = s.space();
     let Ok(d) = s.doc_mut() else { return };
@@ -297,6 +298,21 @@ fn shift_moved(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     }
 }
 
+/// Annotations and blocks, which can't stand in a tilted plane yet: drawn in a façade, they lie in
+/// the ground plane, and the user is told where to put them instead.
+fn flat_notes(s: &mut Session, before: &Arc<Drawing>, id: &str) {
+    let name = id.split('.').next().unwrap_or_default();
+    let note = name.starts_with("dim") || ["text", "mtext", "dtext", "leader", "qleader", "mleader", "hatch", "bhatch", "insert", "table"].contains(&name);
+    if !note || !plane(s).is_some_and(|u| !u.is_planar()) {
+        return;
+    }
+    let space = s.space();
+    let made = s.doc().ok().and_then(|d| d.space(&space)).is_some_and(|st| st.iter().any(|e| before.entity(e.handle).is_none()));
+    if made {
+        s.echo("In a facade, dimensions, texts, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).".to_string());
+    }
+}
+
 /// Moves `k` up by `dz`; false for a kind that can't be moved up yet.
 fn shift_z(k: &mut EntityKind, dz: f64) -> bool {
     let up = |p: &mut Vec3| p.z += dz;
@@ -454,5 +470,17 @@ mod tests {
         assert_eq!(d.model.len(), before + 1);
         let copy = d.model.iter().last().unwrap().handle.hex();
         assert!((z_of(&s, &copy) - 300.0).abs() < 1e-9 && (z_of(&s, &h) - 500.0).abs() < 1e-9, "the copy down, the original kept");
+    }
+
+    /// A dimension drawn in a façade can't stand in it yet: the user is told so.
+    #[test]
+    fn a_dimension_in_a_facade_says_where_it_went() {
+        let mut s = Session::new();
+        s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [10, 0], "at": [5, 5]})).unwrap();
+        assert!(!s.log.iter().any(|l| l.contains("In a facade")), "not in plan");
+        s.execute("ucs", &json!({"option": "face", "origin": [0, 0, 0], "xPoint": [1, 0, 0], "xyPoint": [0, 0, 1]})).unwrap();
+        s.execute("workplane", &json!({"on": true})).unwrap();
+        s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [10, 0], "at": [5, 5]})).unwrap();
+        assert!(s.log.iter().any(|l| l.contains("In a facade")), "{:?}", s.log);
     }
 }
