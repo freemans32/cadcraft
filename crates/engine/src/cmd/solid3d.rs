@@ -1179,6 +1179,18 @@ mod tests {
         assert!(loops >= 2, "both side walls cut and hatched: {loops}");
     }
 
+    /// A trunking rise stands upright from its level, as tall as it rises.
+    #[test]
+    fn a_trunking_rise_stands_up() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("trunkingadd", &json!({"points": [[0, 0]], "rise": 1.0, "level": 0.5})).unwrap();
+        let sc = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let (lo, hi) = sc.bounds().expect("the rise is drawn");
+        assert!((lo.z - 500.0).abs() < 1.0 && (hi.z - 1500.0).abs() < 1.0, "from its level up by its rise: {lo:?} {hi:?}");
+        assert!(hi.z - lo.z > (hi.x - lo.x).max(hi.y - lo.y), "taller than wide");
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {

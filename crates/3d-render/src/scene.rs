@@ -344,9 +344,17 @@ impl Scene {
             let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + t / 2.0;
             self.run((a, b), u(z), (u(w), u(t)), p.shape == DuctShape::Round, rgb, h);
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
-            // ponytail: a vertical length (rise) is left out; draw it when risers matter in 3D.
-            let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + p.height_mm / 2.0;
-            self.run((a, b), u(z), (u(p.width_mm), u(p.height_mm)), false, rgb, h);
+            let level = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+            match p.rise_mm.filter(|r| r.abs() > 1e-9) {
+                // A vertical length stands at its origin: its width along the run, its depth across.
+                Some(rise) => {
+                    let (l, hd) = (p.length, u(p.height_mm) / 2.0);
+                    let ring = [world(Vec2::new(0.0, -hd)), world(Vec2::new(l, -hd)), world(Vec2::new(l, hd)), world(Vec2::new(0.0, hd))];
+                    let (z0, z1) = (level.min(level + rise), level.max(level + rise));
+                    self.prism(&ring, &[], u(z0), u(z1), k, h);
+                }
+                None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
+            }
         } else if let Some(c) = ceiling_of(e) {
             let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
             self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);
