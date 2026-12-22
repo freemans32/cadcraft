@@ -552,7 +552,8 @@ impl crate::Drawing {
 
     fn wall_under_in(&self, at: Vec2, reach: f64, only: Option<Option<&str>>) -> Option<WallHit> {
         let mut best: Option<WallHit> = None;
-        let mut best_current = false;
+        // Whether the best is on the current level, and how far past its end the point is.
+        let (mut best_current, mut best_past) = (false, 0.0);
         let current = Some(self.level_view.current.as_str()).filter(|c| !c.is_empty());
         for e in self.model.iter() {
             let (EntityKind::Insert(i), Some(w)) = (&e.kind, crate::wall_of(e)) else { continue };
@@ -585,9 +586,12 @@ impl crate::Drawing {
                 if off > wide || t < -wide || t > length + wide {
                     continue;
                 }
+                let past = (-t).max(t - length).max(0.0);
                 let t = t.clamp(0.0, length);
-                if best.as_ref().is_none_or(|x| off < x.off - 1e-9 || (off <= x.off + 1e-9 && is_current && !best_current)) {
-                    best_current = is_current;
+                // On one line, the current level's wall, then the piece the point is in rather than one that stops before it.
+                let ahead = (is_current && !best_current) || (is_current == best_current && past < best_past - 1e-9);
+                if best.as_ref().is_none_or(|x| off < x.off - 1e-9 || (off <= x.off + 1e-9 && ahead)) {
+                    (best_current, best_past) = (is_current, past);
                     best = Some(WallHit {
                         wall: e.handle,
                         segment: k,

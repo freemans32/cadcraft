@@ -40,6 +40,8 @@ pub struct OpeningCandidate {
     pub flip_side: bool,
     /// The end the door is hinged at: true when it is the end of the wall segment (the default is the start).
     pub flip_hand: bool,
+    /// Its centre is past the end of the wall: the plan's wall stops at the opening, and the opening belongs in the gap, on the wall's line.
+    pub in_gap: bool,
 }
 
 /// `text` in lower case with the French accents taken off, to compare names.
@@ -106,22 +108,41 @@ impl Drawing {
             // A door block is drawn with its swing, so its box's centre is beside the wall: the wall
             // is the one the box's centre is nearest, and the block must be in it by its insertion point.
             let Some(hit) = self.wall_under(centre, w.max(h)) else { continue };
-            let Some(at_origin) = self.wall_under(Vec2::new(i.insert.x, i.insert.y), 1e-6) else { continue };
-            if at_origin.wall != hit.wall {
+            let origin = Vec2::new(i.insert.x, i.insert.y);
+            let dir = Vec2::from_angle(hit.angle);
+            // The wall's units give the millimetres of a drawing unit.
+            let Some(per_unit) = self.entity(hit.wall).and_then(|x| wall_of(x)).map(|p| p.units.mm_per_unit) else { continue };
+            // Past the wall's end there is no wall to be in: the insertion point is then between the lines of its faces.
+            let in_gap = hit.arc.is_none() && (centre - hit.foot).dot(dir).abs() * per_unit > 1.0;
+            let in_wall = if in_gap {
+                let side = dir.cross(origin - hit.foot) * per_unit;
+                side >= hit.right_mm.min(hit.left_mm) - 1.0 && side <= hit.right_mm.max(hit.left_mm) + 1.0
+            } else {
+                self.wall_under(origin, 1e-6).is_some_and(|o| o.wall == hit.wall)
+            };
+            if !in_wall {
                 continue;
             }
             // Along the wall, the box's width: its sides turned to the wall's direction.
             let phi = i.rotation - hit.angle;
             let along_wall = w * phi.cos().abs() + h * phi.sin().abs();
-            // The wall's units give the millimetres of a drawing unit.
-            let Some(params) = self.entity(hit.wall).and_then(|x| wall_of(x)) else { continue };
-            let per_unit = params.units.mm_per_unit;
             let width_mm = (along_wall * per_unit / 10.0).round() * 10.0;
             if !(WIDTH_RANGE_MM.0..=WIDTH_RANGE_MM.1).contains(&width_mm) {
                 continue;
             }
             let (flip_side, flip_hand) = if kind == OpeningKind::Door { swing_of(i, block, &hit) } else { (false, false) };
-            out.push(OpeningCandidate { block_ref: e.handle, kind, width_mm, centre, wall: hit.wall, segment: hit.segment, along: hit.along, flip_side, flip_hand });
+            out.push(OpeningCandidate {
+                block_ref: e.handle,
+                kind,
+                width_mm,
+                centre,
+                wall: hit.wall,
+                segment: hit.segment,
+                along: hit.along,
+                flip_side,
+                flip_hand,
+                in_gap,
+            });
             if out.len() >= MAX_CANDIDATES {
                 break;
             }

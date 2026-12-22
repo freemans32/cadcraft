@@ -326,4 +326,54 @@ fn a_sanitary_block_becomes_the_fixture_the_user_chose_even_when_its_name_says_n
     assert_eq!(f["made"], json!(1), "{r}");
     let made = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::sanitary_of(e)).expect("a fixture");
     assert_eq!(made.kind, cadcraft_doc::SanitaryKind::Shower);
+
+/// A plan's wall lines stop at its windows and doors: each opening goes where its block is, in the gap, and the wall runs through; whether
+/// the block's insertion point is at one end of the gap or in its middle.
+#[test]
+fn door_and_window_blocks_in_the_gaps_of_a_wall_stay_where_they_are_drawn() {
+    use cadcraft_doc::{Arc as ArcShape, opening_of, wall_of};
+    use cadcraft_geom::Vec2;
+    for middle in [false, true] {
+        let mut s = plan();
+        let d = s.doc_mut().unwrap();
+        let line = |a: (f64, f64), z: (f64, f64)| Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(z.0, z.1, 0.0) }));
+        let x0 = if middle { -600.0 } else { 0.0 };
+        let mut window = Block::new("FENETRE_120");
+        for y in [-100.0, 0.0, 100.0] {
+            window.entities.push(line((x0, y), (x0 + 1200.0, y)));
+        }
+        d.blocks.insert(window.name.clone(), Arc::new(window));
+        let mut door = Block::new("PORTE_90");
+        door.entities.push(line((0.0, 0.0), (0.0, 900.0)));
+        let swing = ArcShape { center: Vec3::ZERO, radius: 900.0, start: 0.0, end: std::f64::consts::FRAC_PI_2 };
+        door.entities.push(Entity::new(Handle(0), EntityKind::Arc(swing)));
+        d.blocks.insert(door.name.clone(), Arc::new(door));
+        for y in [0.0, 200.0] {
+            for (a, b) in [(0, 2000), (3200, 6000), (6900, 10000)] {
+                on(&mut s, "MURS", "line", json!({ "points": [[a, y], [b, y]] }));
+            }
+        }
+        on(&mut s, "FENETRES", "insert", json!({ "name": "FENETRE_120", "at": [2000.0 - x0, 100] }));
+        on(&mut s, "PORTES", "insert", json!({ "name": "PORTE_90", "at": [6000, 100] }));
+        s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+        let d = s.doc().unwrap();
+        let mut at: Vec<(f64, f64)> = d
+            .model
+            .iter()
+            .filter(|e| opening_of(e).is_some())
+            .filter_map(|e| match &e.kind {
+                EntityKind::Insert(i) => Some((i.insert.x, opening_of(e)?.width_mm)),
+                _ => None,
+            })
+            .collect();
+        at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(at.len(), 2, "{at:?}");
+        assert!((at[0].0 - 2600.0).abs() < 60.0 && (at[1].0 - 6450.0).abs() < 60.0, "each in its own gap: {at:?}");
+        assert!(at[0].1 > 1000.0 && at[1].1 > 700.0, "as wide as drawn: {at:?}");
+        for x in [2100.0, 2600.0, 3100.0, 6100.0, 6450.0, 6800.0] {
+            let p = Vec2::new(x, 100.0);
+            let hit = d.wall_under(p, 1e-6).filter(|h| h.foot.dist(p) < 1.0);
+            assert!(hit.is_some_and(|h| d.entity(h.wall).is_some_and(|e| wall_of(e).is_some())), "no wall at {x}");
+        }
+    }
 }
