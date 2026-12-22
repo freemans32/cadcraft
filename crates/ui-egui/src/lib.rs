@@ -66,6 +66,8 @@ mod pdfattach_dlg;
 pub mod spacemouse;
 #[cfg(feature = "3d")]
 mod view3d; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
+mod main3d; // perso-3d (FORK-3D.md)
 pub mod switch;
 // The Edit Text window, opened from the shortcut menu's Edit Text entry.
 pub mod textdlg;

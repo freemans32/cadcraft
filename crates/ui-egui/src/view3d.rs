@@ -16,7 +16,7 @@ use crate::CadApp;
 use crate::theme::Tokens;
 
 /// Degrees turned per point dragged.
-const ORBIT_DEG_PER_POINT: f64 = 0.4;
+pub(crate) const ORBIT_DEG_PER_POINT: f64 = 0.4;
 /// The navigation cube: half its side on screen and its margin from the corner (points).
 const CUBE_HALF: f32 = 26.0;
 const CUBE_MARGIN: f32 = 16.0;
@@ -50,13 +50,14 @@ pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value
             app.ui.dialog = Some("view3d".into());
             Some(Ok(Value::Null))
         }
+        "ui.view3d.look" => Some(crate::main3d::look(app, _params)),
         _ => None,
     }
 }
 
 /// Changes whenever an object of the model is added, removed or changed (objects are shared
 /// and replaced on change, so their addresses say it).
-fn fingerprint(d: &cadcraft_doc::Drawing) -> u64 {
+pub(crate) fn fingerprint(d: &cadcraft_doc::Drawing) -> u64 {
     d.model.iter().fold(d.model.len() as u64, |h, e| h.rotate_left(5) ^ (Arc::as_ptr(e) as usize as u64))
 }
 
@@ -167,10 +168,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
 
 /// Draws the navigation cube in the view's top right corner, turned as the camera looks, and
 /// returns the view of the face under the pointer, if any.
-fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, pointer: Option<egui::Pos2>) -> Option<(f64, f64)> {
+pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, pointer: Option<egui::Pos2>) -> Option<(f64, f64)> {
     let tk = Tokens::get();
     let (back, right, up) = cam.axes();
-    let center = egui::pos2(rect.right() - CUBE_MARGIN - CUBE_HALF * 1.8, rect.top() + CUBE_MARGIN + CUBE_HALF * 1.8);
+    let center = cube_center(rect);
     let screen = |p: Vec3| center + egui::vec2(p.dot(right) as f32, -p.dot(up) as f32) * CUBE_HALF;
     let painter = ui.painter_at(rect);
     let mut hit = None;
@@ -200,4 +201,9 @@ fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, pointer: Option<egui::Pos
         }
     }
     hit
+}
+
+/// Where the navigation cube's centre is in `rect`.
+pub(crate) fn cube_center(rect: egui::Rect) -> egui::Pos2 {
+    egui::pos2(rect.right() - CUBE_MARGIN - CUBE_HALF * 1.8, rect.top() + CUBE_MARGIN + CUBE_HALF * 1.8)
 }

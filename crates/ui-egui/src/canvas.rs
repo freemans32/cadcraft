@@ -1207,6 +1207,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     settle_before_click(app, ui, full);
     let painter = ui.painter_at(rect);
     app.canvas.rect = Some(rect);
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): the drawing area in 3D.
+    if crate::main3d::show(app, ui, rect, full, &resp) {
+        return;
+    }
     app.session.viewport_px = (f64::from(rect.width()).max(1.0), f64::from(rect.height()).max(1.0));
     if app.canvas.zoom_pending {
         app.canvas.zoom_pending = false;

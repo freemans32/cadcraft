@@ -87,6 +87,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.spacemouse", "3D Mouse...", &["Tools", "3D Mouse..."], None),
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     ("ui.view3d", "3D View", &["View", "3D View"], None),
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
+    ("ui.view3d.look", "Look From", &[], None),
     ("ui.spacemouse.calibrate", "Calibrate 3D Mouse", &[], None),
     ("ui.spacemouse.navigate", "3D Mouse Navigation", &[], None),
     ("ui.dock", "Arrange Panel", &[], None),

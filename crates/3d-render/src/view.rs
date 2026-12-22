@@ -81,6 +81,29 @@ impl Camera {
         self.target = self.target - right * (dx / self.scale) + up * (dy / self.scale);
     }
 
+    /// The line through pixel (`x`, `y`) of a `width` × `height` image: a point on it and its
+    /// direction, away from the eye.
+    pub fn ray(&self, x: f64, y: f64, width: u32, height: u32) -> (Vec3, Vec3) {
+        let (back, right, up) = self.axes();
+        let (dx, dy) = (x - f64::from(width) / 2.0, f64::from(height) / 2.0 - y);
+        if self.fov > 0.0 && self.fov < 170.0 {
+            let focal = f64::from(height) / 2.0 / (self.fov.to_radians() / 2.0).tan();
+            let eye = self.target + back * (focal / self.scale);
+            (eye, (right * dx + up * dy - back * focal).normalized())
+        } else {
+            (self.target + right * (dx / self.scale) + up * (dy / self.scale), back * -1.0)
+        }
+    }
+
+    /// Where pixel (`x`, `y`) meets the plane at height `z`, if it looks towards it.
+    pub fn on_plane(&self, x: f64, y: f64, width: u32, height: u32, z: f64) -> Option<Vec3> {
+        let (o, d) = self.ray(x, y, width, height);
+        let t = (z - o.z) / d.z;
+        // Parallel: the line runs both ways; perspective: only in front of the eye.
+        let ok = t.is_finite() && (t > 0.0 || self.fov <= 0.0);
+        ok.then(|| o + d * t)
+    }
+
     /// Zoom by `factor` (above 1: closer).
     pub fn zoom(&mut self, factor: f64) {
         if factor.is_finite() && factor > 0.0 {

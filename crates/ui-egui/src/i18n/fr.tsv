@@ -5002,3 +5002,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Add up the ticked pieces	Additionner les morceaux cochés
 	The ticked pieces that touch side by side become one wall, whose thickness is their sum	Les morceaux cochés qui se touchent côte à côte deviennent un seul mur, dont l'épaisseur est leur somme
 	Separate these pieces again	Séparer de nouveau ces morceaux
+	Look From	Regarder depuis
+	SW Isometric	Isométrique SO
+	NE Isometric	Isométrique NE
+	NW Isometric	Isométrique NO

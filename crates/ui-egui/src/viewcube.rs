@@ -131,6 +131,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
     if let Some((id, params)) = action {
         let _ = app.run(id, params);
     }
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): arrows and corners that turn the view in 3D.
+    crate::main3d::plan_arrows(app, ui, l.center);
     // The UCS pill (painted by the canvas, wide enough for a cut-short UCS name) opens the
     // coordinate-system menu.
     let pill = ui.interact(l.pill, ui.scope_id().with("viewcube_wcs"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);

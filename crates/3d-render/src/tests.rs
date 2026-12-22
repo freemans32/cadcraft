@@ -126,3 +126,21 @@ fn perspective_makes_nearer_things_bigger() {
     let f = render(&s, &cam, 200, 200, BLACK);
     assert!((0..200).all(|x| f.picked(x, 100) != Some(near)), "what is behind the eye is not drawn");
 }
+
+/// A click is put on the ground where the pointer looks: the image's centre on the target, a
+/// pixel to its right further along the screen's right, parallel or in perspective.
+#[test]
+fn a_pixel_meets_the_ground_under_it() {
+    use crate::PERSPECTIVE_FOV;
+    for fov in [0.0, PERSPECTIVE_FOV] {
+        let cam = Camera { target: Vec3::new(100.0, 50.0, 0.0), fov, ..Camera::default() };
+        let mid = cam.on_plane(100.0, 100.0, 200, 200, 0.0).unwrap();
+        assert!((mid - cam.target).len() < 1e-9, "fov {fov}: {mid:?}");
+        let (_, right, _) = cam.axes();
+        let side = cam.on_plane(150.0, 100.0, 200, 200, 0.0).unwrap();
+        assert!((side - mid).dot(right) > 0.0 && side.z.abs() < 1e-9, "fov {fov}: {side:?}");
+    }
+    // Looking level, the sky never meets the ground in perspective.
+    let level = Camera { pitch: 0.0, fov: PERSPECTIVE_FOV, ..Camera::default() };
+    assert!(level.on_plane(100.0, 10.0, 200, 200, -1.0).is_none());
+}
