@@ -1136,11 +1136,14 @@ struct Walls(Vec<(Vec2, Vec2, f64, WallNear)>);
 struct WallNear {
     thick_mm: f64,
     u: Option<f64>,
+    /// The wall is on the current level: as near as another, it is the one taken.
+    on_current: bool,
 }
 
 impl Walls {
     fn of(d: &crate::Drawing) -> Self {
         let mut out = Vec::new();
+        let current = Some(d.level_view.current.as_str()).filter(|c| !c.is_empty());
         for e in d.model.iter() {
             let (EntityKind::Insert(i), Some(w)) = (&e.kind, crate::wall_of(e)) else { continue };
             let place = crate::Placement {
@@ -1150,7 +1153,8 @@ impl Walls {
             };
             let bounds = w.boundaries();
             let (Some(&left), Some(&right)) = (bounds.first(), bounds.last()) else { continue };
-            let near = WallNear { thick_mm: (left - right) / w.units.to_units(1.0), u: wall_style_u(&w.style) };
+            let on_current = current.is_some() && crate::same_level(current, crate::level_of(e).as_deref());
+            let near = WallNear { thick_mm: (left - right) / w.units.to_units(1.0), u: wall_style_u(&w.style), on_current };
             let wide = bounds.iter().fold(0.0_f64, |m, b| m.max(b.abs()));
             let path = w.centreline();
             let n = path.len();
@@ -1174,7 +1178,7 @@ impl Walls {
             let wide = wide.max(reach);
             let d = (b - a) / length;
             let (t, off) = ((at - a).dot(d), (at - a).cross(d).abs());
-            if off <= wide && t >= -wide && t <= length + wide && best.is_none_or(|x| off < x.0) {
+            if off <= wide && t >= -wide && t <= length + wide && best.is_none_or(|x| off < x.0 - 1e-9 || (off <= x.0 + 1e-9 && near.on_current && !x.1.on_current)) {
                 best = Some((off, near));
             }
         }

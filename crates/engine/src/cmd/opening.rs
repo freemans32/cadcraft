@@ -143,7 +143,10 @@ fn place(s: &mut Session, mut p: OpeningParams, hit: &WallHit, along: f64) -> Re
     (p.left_mm, p.right_mm) = (hit.left_mm, hit.right_mm);
     p.validate().map_err(doc_err)?;
     let space = s.space();
-    let common = s.current_common();
+    let mut common = s.current_common();
+    // An opening stands on the level of its wall, whichever level is current.
+    let wall_level = s.doc()?.entity(hit.wall).and_then(|e| cadcraft_doc::level_of(e));
+    common.xdata = cadcraft_doc::with_level(&common.xdata, wall_level.as_deref().unwrap_or(""));
     let h = s.doc_mut()?.add_opening(&space, common, &p, centre, angle).map_err(doc_err)?;
     super::arch::join_walls(s.doc_mut()?, &space);
     Ok(h)
@@ -620,11 +623,13 @@ impl Interactive for OpeningAddM {
 
 /// The two wall segments that meet near `at`: for each, the hit at its start and whether the corner is at its end.
 fn corner_segments(d: &Drawing, at: Vec2, reach: f64) -> Option<[(Handle, usize, bool); 2]> {
-    let mut found: Vec<(f64, Handle, usize, bool, f64)> = Vec::new();
+    let mut found: Vec<(f64, Handle, usize, bool, f64, bool)> = Vec::new();
+    let current = Some(d.level_view.current.as_str()).filter(|c| !c.is_empty());
     for e in d.model.iter() {
         if cadcraft_doc::wall_of(e).is_none() {
             continue;
         }
+        let on_current = current.is_some() && cadcraft_doc::same_level(current, cadcraft_doc::level_of(e).as_deref());
         for k in 0..MAX_SEGMENTS {
             let Some(hit) = d.wall_segment(e.handle, k) else { break };
             // A corner window is for the straight walls that meet at a corner: an arc is measured along itself.
@@ -635,12 +640,13 @@ fn corner_segments(d: &Drawing, at: Vec2, reach: f64) -> Option<[(Handle, usize,
             for (end, v) in [(false, a), (true, b)] {
                 let dist = v.dist(at);
                 if dist <= reach {
-                    found.push((dist, e.handle, k, end, if end { hit.angle + std::f64::consts::PI } else { hit.angle }));
+                    found.push((dist, e.handle, k, end, if end { hit.angle + std::f64::consts::PI } else { hit.angle }, on_current));
                 }
             }
         }
     }
-    found.sort_by(|x, y| x.0.total_cmp(&y.0));
+    // As near as each other (walls above one another): the current level's first.
+    found.sort_by(|x, y| x.0.total_cmp(&y.0).then(y.5.cmp(&x.5)));
     // The nearest, then the nearest that leaves the corner in another direction (not along the same line).
     let first = found.first()?;
     let second = found.iter().skip(1).find(|c| {

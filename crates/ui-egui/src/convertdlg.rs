@@ -299,7 +299,7 @@ pub struct ConvertDlgState {
     wall_styles: BTreeMap<String, String>,
     /// The type of each layer of the walls of a thickness (mm, as text), chosen from the individual layers: the wall is made of them.
     wall_layer_types: BTreeMap<String, Vec<String>>,
-    /// Every wall drawn side by side is added up into one wall (else only the pieces said to go together are).
+    /// Every wall drawn side by side is added up into one wall (on when the dialog opens; else only the pieces said to go together are).
     wall_stack: bool,
     /// The thicknesses (mm, as text) the user says go together: each list is one wall made of those pieces.
     wall_combos: Vec<Vec<String>>,
@@ -508,7 +508,7 @@ fn read_layers(app: &mut CadApp) {
 
 /// Open the window, ticking the layers of the selected objects.
 pub fn open(app: &mut CadApp) {
-    let mut st = app.convert_dlg.take().unwrap_or_else(|| ConvertDlgState { unit: "auto".into(), ..Default::default() });
+    let mut st = app.convert_dlg.take().unwrap_or_else(|| ConvertDlgState { unit: "auto".into(), wall_stack: true, ..Default::default() });
     st.message = None;
     let selected: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
     if let Ok(d) = app.session.doc()

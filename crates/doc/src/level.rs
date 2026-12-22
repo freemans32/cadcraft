@@ -92,6 +92,15 @@ pub fn level_of(e: &Entity) -> Option<String> {
     level_in(&e.common.xdata)
 }
 
+/// Whether two objects' levels are the same: the same name, case ignored; no level is a level of its own (objects with none see each other).
+pub fn same_level(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    }
+}
+
 /// The level named in extended data.
 pub fn level_in(xdata: &[RawTag]) -> Option<String> {
     let start = xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(LEVEL_APP))?;

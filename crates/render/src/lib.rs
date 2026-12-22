@@ -772,7 +772,7 @@ mod props;
 mod text_entity;
 mod viewports;
 
-pub use dim_block::dim_block_entities;
+pub use dim_block::{dim_block_entities, dim_block_entities_in, dimension_in_plane, leaning};
 pub use dim_draw::{dim_text, dimension_in, dimension_in_space};
 pub use display::{
     DImage, DPrim, DisplayList, Kind, ListUnderlay, MAX_TRANSPARENCY, NO_LAYER, PageClip, PlotText, VIEWPORT_CONTENT, alpha, pdf_underlay,
