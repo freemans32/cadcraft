@@ -408,7 +408,13 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, FLAT_PX, FLAT_PX);
     let (_, right, up) = cam.axes();
-    let pieces = cadcraft_3d_render::visible_segments(&scene, &cam, FLAT_PX, FLAT_PX);
+    // Only as many pixels as the view spans (the fit centres it), not the whole square.
+    let span = |ax: Vec3| {
+        let v = scene.tris.iter().flat_map(|t| t.p).chain(scene.segs.iter().flat_map(|g| [g.a, g.b])).map(|q| (q - cam.target).dot(ax).abs());
+        ((v.fold(0.0, f64::max) * 2.0 * cam.scale).ceil() as u32 + 8).clamp(16, FLAT_PX)
+    };
+    let (w, h) = (span(right), span(up));
+    let pieces = cadcraft_3d_render::visible_segments(&scene, &cam, w, h);
     if pieces.len() > FLAT_MAX {
         return Err(bad("flatview", format!("the view has {} lines, more than {FLAT_MAX}", pieces.len())));
     }
