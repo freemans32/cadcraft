@@ -1055,7 +1055,7 @@ const PIPES: &[(&str, PipeService, PipeLeg)] = &[
 /// The label of an equipment kind in the Tool Sets and in Properties.
 pub(super) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static str {
     use cadcraft_doc::EquipmentKind::{
-        Cassette, Chiller, Dehumidifier, DehumidifierWall, Ducted, FloorRack, FloorUnit, ServerCooler, SplitOutdoor, VrfOutdoor, WallRack, WallUnit,
+        Cassette, Chiller, Dehumidifier, DehumidifierWall, Ducted, FloorRack, FloorUnit, HydroFloor, HydroWall, ServerCooler, SplitOutdoor, VrfOutdoor, WallRack, WallUnit,
     };
     match k {
         Chiller => "Chiller",
@@ -1071,6 +1071,8 @@ pub(super) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static s
         DehumidifierWall => "Pool dehumidifier (wall)",
         WallRack => "Wall rack",
         FloorRack => "Floor rack",
+        HydroWall => "Hydraulic module (wall)",
+        HydroFloor => "Hydraulic module (floor, with tank)",
     }
 }
 

@@ -297,6 +297,14 @@ pub struct ConvertDlgState {
     wall_groups: Vec<Value>,
     /// The library style chosen for a thickness (mm, as text), instead of the nearest.
     wall_styles: BTreeMap<String, String>,
+    /// The type of each layer of the walls of a thickness (mm, as text), chosen from the individual layers: the wall is made of them.
+    wall_layer_types: BTreeMap<String, Vec<String>>,
+    /// Every wall drawn side by side is added up into one wall (else only the pieces said to go together are).
+    wall_stack: bool,
+    /// The thicknesses (mm, as text) the user says go together: each list is one wall made of those pieces.
+    wall_combos: Vec<Vec<String>>,
+    /// The thicknesses ticked in the table, to be added up.
+    wall_pick: BTreeSet<String>,
     /// Thickness (mm, as typed) of a wall made from a line with no face across from it; empty or 0: such lines are left.
     wall_single: String,
     /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
@@ -390,7 +398,7 @@ impl ConvertDlgState {
             .map(|b| (b.name.clone(), json!(if self.ticked_blocks.contains(&b.name) { block_kind(&b.name).unwrap_or("none") } else { "none" })))
             .collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallSingle": self.single_mm() }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm() }))
     }
 
     fn single_mm(&self) -> f64 {
@@ -628,7 +636,8 @@ pub fn refresh(app: &mut CadApp) {
     } else {
         let styles = app.convert_dlg.as_ref().map(|s| json!(s.wall_styles)).unwrap_or_default();
         let single = app.convert_dlg.as_ref().map_or(0.0, ConvertDlgState::single_mm);
-        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles, "single": single })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
+        let (types, stack, combine) = app.convert_dlg.as_ref().map(|s| (json!(s.wall_layer_types), s.wall_stack, json!(s.wall_combos))).unwrap_or_default();
+        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles, "single": single, "layerTypes": types, "stack": stack, "combine": combine })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
     };
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.has_walls, st.wall_groups) = (has_walls, groups);
@@ -1133,6 +1142,39 @@ fn table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Opt
 }
 
 /// The names of the wall styles a converted wall can take: the library's.
+fn wall_layer_names() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| cadcraft_doc::standard_wall_layers().into_iter().map(|c| c.name).collect())
+}
+
+/// A drop-down list with a search field at its top: typing narrows the list. Returns the combo's response and the value (the first of an item) chosen.
+fn search_combo<S: std::hash::Hash + std::fmt::Debug>(ui: &mut egui::Ui, salt: S, shown: &str, width: f32, items: &[(String, String)], current: &str) -> (egui::Response, Option<String>) {
+    let filter_id = ui.scope_id().with(("search_combo_filter", &salt));
+    let mut chosen = None;
+    let combo = egui::ComboBox::from_id_salt(&salt).selected_text(shown).width(width).show_ui(ui, |ui| {
+        let mut filter: String = ui.memory(|m| m.data.get_temp(filter_id)).unwrap_or_default();
+        let field = ui.add(egui::TextEdit::singleline(&mut filter).hint_text(crate::i18n::t("Type to search")).desired_width(width - 16.0));
+        if !field.has_focus() && filter.is_empty() {
+            field.request_focus();
+        }
+        ui.memory_mut(|m| m.data.insert_temp(filter_id, filter.clone()));
+        let wanted = filter.trim().to_lowercase();
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for (value, label) in items {
+                if (wanted.is_empty() || label.to_lowercase().contains(&wanted) || value.to_lowercase().contains(&wanted))
+                    && ui.selectable_label(value == current, label).clicked()
+                {
+                    chosen = Some(value.clone());
+                }
+            }
+        });
+    });
+    if combo.inner.is_none() || chosen.is_some() {
+        ui.memory_mut(|m| m.data.remove::<String>(filter_id));
+    }
+    (combo.response, chosen)
+}
+
 fn wall_style_names() -> &'static [String] {
     static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     NAMES.get_or_init(|| cadcraft_doc::standard_wall_styles().into_iter().filter(|s| s.glazed_above_mm.is_none()).map(|s| s.name).collect())
@@ -1526,34 +1568,101 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         edited = true;
                     }
                 });
+                if ui.checkbox(&mut st.wall_stack, crate::tl!("Add up all the pieces drawn side by side automatically")).changed() {
+                    edited = true;
+                }
             }
             if !st.wall_groups.is_empty() {
                 ui.label(RichText::new(crate::tl!("Wall pieces found, by thickness")).strong());
-                egui::Grid::new("convert_wall_groups").striped(true).num_columns(5).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-                    for h in ["Thickness (mm)", "Pieces", "Length (m)", "Wall style", ""] {
-                        ui.strong(crate::i18n::t(h));
+                egui::Grid::new("convert_wall_groups").striped(true).num_columns(6).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                    for h in ["", "Thickness (mm)", "Pieces", "Length (m)", "Wall style", ""] {
+                        ui.strong(if h.is_empty() { "" } else { crate::i18n::t(h) });
                     }
                     ui.end_row();
                     for g in st.wall_groups.clone() {
                         let key = format!("{:.0}", g["thickness"].as_f64().unwrap_or(0.0));
-                        ui.label(&key);
+                        let sizes: Vec<f64> = g["layers"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+                        let mut picked = st.wall_pick.contains(&key);
+                        if ui.checkbox(&mut picked, "").on_hover_text(crate::i18n::t("Tick the pieces that go together, then Add up")).changed() {
+                            if picked {
+                                st.wall_pick.insert(key.clone());
+                            } else {
+                                st.wall_pick.remove(&key);
+                            }
+                        }
+                        if sizes.len() > 1 {
+                            ui.label(format!("{key} = {}", sizes.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join(" + ")));
+                        } else {
+                            ui.label(&key);
+                        }
                         ui.label(g["count"].to_string());
                         ui.label(format!("{:.2}", g["length"].as_f64().unwrap_or(0.0)));
                         let current = g["style"].as_str().unwrap_or("").to_string();
                         let shown = if g["found"] == json!(false) { crate::tf!("{style} (no library style is near)", style = crate::i18n::t(&current)) } else { crate::i18n::t(&current).to_string() };
-                        let combo = egui::ComboBox::from_id_salt(("convert_wall_style", &key)).selected_text(shown).width(330.0).show_ui(ui, |ui| {
-                            for name in wall_style_names() {
-                                if ui.selectable_label(*name == current, crate::i18n::t(name)).clicked() {
-                                    st.wall_styles.insert(key.clone(), name.clone());
-                                    edited = true;
-                                }
-                            }
-                        });
-                        combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tf!("Wall style for {t} mm", t = key)));
+                        let items: Vec<(String, String)> = wall_style_names().iter().map(|n| (n.clone(), crate::i18n::t(n).to_string())).collect();
+                        let (response, chosen) = search_combo(ui, ("convert_wall_style", &key), &shown, 330.0, &items, &current);
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tf!("Wall style for {t} mm", t = key)));
+                        if let Some(name) = chosen {
+                            // A style chosen replaces the layers chosen one by one.
+                            st.wall_layer_types.remove(&key);
+                            st.wall_styles.insert(key.clone(), name);
+                            edited = true;
+                        }
                         if ui.button(crate::tl!("Show")).on_hover_text(crate::tf!("Select the {t} mm pieces on the drawing", t = key)).clicked() {
                             st.show_pieces = g["pieces"].as_array().cloned();
                         }
                         ui.end_row();
+                        // The layers found in the wall, each of a type chosen from the individual layers.
+                        if sizes.len() > 1 {
+                            ui.label("");
+                            ui.label(RichText::new(crate::tl!("Layers of the wall")).weak());
+                            ui.label("");
+                            ui.label("");
+                            ui.horizontal(|ui| {
+                                let kinds = st.wall_layer_types.get(&key).cloned().unwrap_or_default();
+                                for (i, t) in sizes.iter().enumerate() {
+                                    let now = kinds.get(i).cloned().unwrap_or_default();
+                                    let shown = if now.is_empty() { format!("{t:.0}: {}", crate::tl!("Unknown material")) } else { format!("{t:.0}: {}", crate::i18n::t(&now)) };
+                                    let mut items = vec![(String::new(), crate::tl!("Unknown material").to_string())];
+                                    items.extend(wall_layer_names().iter().map(|n| (n.clone(), crate::i18n::t(n).to_string())));
+                                    let (response, chosen) = search_combo(ui, ("convert_wall_layer", &key, i), &shown, 150.0, &items, &now);
+                                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tf!("Layer {n} of the {t} mm walls", n = i + 1, t = key)));
+                                    if let Some(name) = chosen {
+                                        let list = st.wall_layer_types.entry(key.clone()).or_default();
+                                        list.resize(sizes.len(), String::new());
+                                        if let Some(slot) = list.get_mut(i) {
+                                            *slot = name;
+                                        }
+                                        st.wall_styles.remove(&key);
+                                        edited = true;
+                                    }
+                                }
+                            });
+                            ui.label("");
+                            ui.end_row();
+                        }
+                    }
+                });
+                // The pieces ticked go together: one wall made of them.
+                ui.horizontal_wrapped(|ui| {
+                    let add = ui.add_enabled(st.wall_pick.len() > 1, egui::Button::new(crate::tl!("Add up the ticked pieces"))).on_hover_text(crate::i18n::t(
+                        "The ticked pieces that touch side by side become one wall, whose thickness is their sum",
+                    ));
+                    if add.clicked() {
+                        let pick: Vec<String> = std::mem::take(&mut st.wall_pick).into_iter().collect();
+                        st.wall_combos.retain(|c| !c.iter().any(|k| pick.contains(k)));
+                        st.wall_combos.push(pick);
+                        edited = true;
+                    }
+                    let mut undo = None;
+                    for (i, c) in st.wall_combos.iter().enumerate() {
+                        if ui.small_button(format!("{} \u{2715}", c.join(" + "))).on_hover_text(crate::i18n::t("Separate these pieces again")).clicked() {
+                            undo = Some(i);
+                        }
+                    }
+                    if let Some(i) = undo {
+                        st.wall_combos.remove(i);
+                        edited = true;
                     }
                 });
             }

@@ -41,6 +41,8 @@ fn nothing_of_a_maker_is_left_in_the_library_but_the_sizes() {
                 | EquipmentKind::DehumidifierWall
                 | EquipmentKind::WallRack
                 | EquipmentKind::FloorRack
+                | EquipmentKind::HydroWall
+                | EquipmentKind::HydroFloor
         );
         assert!(m.reference.is_empty() && (new || m.connections.is_empty()) && m.weight_kg.is_none(), "{}", m.name);
         for brand in ["Carrier", "Daikin", "Sky Air", "AquaSnap", "Victaulic", "30R", "FTX", "RXY", "VRV IV"] {

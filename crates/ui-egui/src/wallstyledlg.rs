@@ -202,6 +202,33 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
     }
 }
 
+/// The studs of the framed layers: size, spacing, doubled, and the wall height above which they are doubled (0: never).
+fn studs(ui: &mut egui::Ui, style: &mut WallStyle) {
+    if style.components.iter().all(|c| c.studs.is_none()) {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.strong(crate::tl!("Studs"));
+    egui::Grid::new("wallstyle_studs").striped(true).num_columns(5).show(ui, |ui| {
+        let mut head = Vec::new();
+        for h in ["Layer", "Width (mm)", "Spacing (mm)", "Doubled studs", "Double above (mm)"] {
+            head.push(ui.strong(crate::i18n::t(h)).id);
+        }
+        ui.end_row();
+        for c in style.components.iter_mut() {
+            let Some(st) = c.studs.as_mut() else { continue };
+            ui.label(&c.name);
+            ui.add(egui::DragValue::new(&mut st.width_mm).speed(1.0).range(1.0..=2000.0)).labelled_by(head[1]);
+            ui.add(egui::DragValue::new(&mut st.spacing_mm).speed(5.0).range(st.width_mm..=5000.0)).labelled_by(head[2]);
+            ui.checkbox(&mut st.doubled, "").labelled_by(head[3]);
+            let mut above = st.double_above_mm.unwrap_or(0.0);
+            ui.add(egui::DragValue::new(&mut above).speed(10.0).range(0.0..=20_000.0)).labelled_by(head[4]);
+            st.double_above_mm = (above > 0.0).then_some(above);
+            ui.end_row();
+        }
+    });
+}
+
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.wall_style_dlg.is_none() {
         open(app);
@@ -283,6 +310,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     ui.add_space(4.0);
                     ui.strong(crate::tl!("Layers, from one face to the other"));
                     layers(ui, d, &patterns);
+                    studs(ui, d);
                     if ui.button(crate::tl!("Add layer")).clicked() {
                         d.components.push(WallComponent::new("Layer", 100.0, ComponentFunction::Structure));
                     }

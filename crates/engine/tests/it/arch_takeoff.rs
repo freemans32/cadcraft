@@ -210,3 +210,20 @@ fn the_studs_of_a_framed_wall_are_counted_in_the_architecture_takeoff() {
     // The total length is the count by the length of one: a stud is cut from a 3 m board whatever the height of the wall.
     assert_eq!(timber["totalLengthM"].as_f64(), Some(count as f64 * 3.0));
 }
+
+#[test]
+fn doubling_the_studs_of_one_wall_changes_its_count_and_can_go_to_the_whole_style() {
+    let mut s = metric();
+    s.execute("walladd", &json!({ "points": [[0, 0], [3000, 0]], "style": "Partition 72/48", "height": 2000 })).unwrap();
+    let h = s.doc().unwrap().model.iter().find(|e| matches!(e.kind, cadcraft_doc::EntityKind::Insert(_))).unwrap().handle.hex();
+    let count = |s: &mut Session| {
+        let t = s.execute("archtakeoff", &json!({})).unwrap();
+        t["studs"].as_array().unwrap().iter().map(|x| x["count"].as_u64().unwrap()).sum::<u64>()
+    };
+    let before = count(&mut s);
+    assert!(before > 0);
+    let core = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::wall_of(e)).unwrap().style.components.iter().position(|c| c.studs.is_some()).unwrap();
+    s.execute("walledit", &json!({ "handles": [h], "studs": [{ "index": core, "doubled": true }] })).unwrap();
+    assert_eq!(count(&mut s), before * 2);
+    assert!(s.execute("walledit", &json!({ "handles": [h], "studs": [{ "index": 99, "doubled": true }] })).is_err());
+}

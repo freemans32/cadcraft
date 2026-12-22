@@ -100,6 +100,7 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
         EquipmentKind::ServerCooler => "CRAC",
         EquipmentKind::Dehumidifier | EquipmentKind::DehumidifierWall => "DSH",
         EquipmentKind::WallRack | EquipmentKind::FloorRack => "BAIE",
+        EquipmentKind::HydroWall | EquipmentKind::HydroFloor => "MH",
         _ => "UI",
     };
     format!("{code}{}", count(d) + 1)
@@ -479,7 +480,7 @@ impl EquipAddM {
         match (self.ask, text.as_deref()) {
             (Ask::Type, Some(t)) => {
                 self.last = EquipmentLastUsed {
-                    kind: EquipmentKind::parse(t).ok_or_else(|| other("Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack or FloorRack."))?,
+                    kind: EquipmentKind::parse(t).ok_or_else(|| other("Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor."))?,
                     model: String::new(),
                 };
             }
@@ -566,6 +567,8 @@ impl Interactive for EquipAddM {
                     "Dehumidifier",
                     "WallRack",
                     "FloorRack",
+                    "HydroWall",
+                    "HydroFloor",
                 ])
                 .default(self.last.kind.name()),
             Ask::Size => Prompt::new("Enter a model name or a power (kW)", Accept::TEXT).default(self.last.model.clone()),

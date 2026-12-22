@@ -4,6 +4,27 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **21 décembre : FORK.md remis à jour, vérifications web.** `cargo xtask wasm` passe (avertissements anciens seulement), `cargo xtask parity` régénéré (310/491).
+## Conversion : couches additionnées, couches individuelles, recherche dans les listes
+
+- **Murs épais dessinés en couches** (par exemple 20 enduit + 200 brique + 120 laine) : le tableau garde **les mêmes lignes qu'avant** (chaque épaisseur trouvée). On coche les lignes qui vont ensemble puis « Additionner les morceaux cochés » : elles deviennent un seul mur (« 340 = 20 + 200 + 120 »), défaisable. Une case additionne tout automatiquement (décochée par défaut). Un trait sans ligne propre (écart de 30 mm au plus) compte aussi.
+- **Couches individuelles** : une liste de 15 couches (enduit extérieur, brique, parpaing, béton, pierre, terre crue, laine de verre, laine minérale, fibre de bois, polystyrène, BA13, BA18, enduit intérieur, bardage bois, lame d'air). Sous chaque mur à plusieurs couches, une liste par couche ; le mur est alors fait de ces couches, avec leurs épaisseurs mesurées, dans un style créé à la conversion.
+- **Recherche** : les listes de styles de mur et de couches ont un champ en haut : on tape, la liste se réduit.
+- Commande `wallconvert` : `stack`, `combine`, `layerTypes` ; `planconvert` : `wallStack`, `wallCombine`, `wallLayerTypes`.
+- L'ordre des couches est celui du dessin (sens du mur) : si l'extérieur est du mauvais côté, la commande « Inverser » du mur le remet.
+
+## Modules hydrauliques de PAC, et TAB pour le tableau électrique
+
+- **Équipements** : deux nouveaux types, « Module hydraulique (mural) » (840 × 440 × 390 mm, 4, 6 et 8 kW) et « Module hydraulique (au sol, avec ballon) » (595 × 625 mm, ballon de 180 l haut de 1650 mm, ou 230 l haut de 1850 mm). Tailles courantes du marché, à corriger selon l'appareil choisi (les noms de marque ne sont pas utilisés). Symbole en plan : le mural montre ses 4 raccords, celui au sol son ballon rond et sa partie hydraulique.
+- **Touche TAB** : elle fonctionne maintenant pour le tableau électrique (et les blocs de secours et sortie), comme pour le mobilier et les équipements. Les prises, interrupteurs et luminaires ne sont qu'un point : pas de choix à faire.
+- Pas encore de TAB pour les bouches de soufflage et les pièces de réseau (vannes, pompes) : ils se posent par leur centre.
+
+## Doublage des montants réglable depuis l'interface
+
+- **Éditeur de styles de mur** : un tableau « Montants » sous les couches (largeur, entraxe, case « Montants doublés », « Doubler au-dessus de (mm) », 0 = jamais).
+- **Palette Propriétés** (mur sélectionné) : pour chaque couche à montants, la case « Montants doublés » et le champ « Doubler au-dessus de (mm) », pour ce mur seulement. Le bouton « Appliquer au style entier » reprend aussi les montants.
+- Commande `walledit` : nouveau paramètre `studs` (`[{index, doubled?, doubleAboveMm?}]`).
+
 ## 2026-12-21 — Montants des ossatures dessinés et comptés au métré
 - Une couche de style peut avoir des montants (largeur, entraxe, longueur) : bois 45 × 145 tous les 57,5 cm sur 3 m (ossature bois), acier 48 × 48 tous les 60 cm (cloisons 72/48 et 98/48, laine 45). Dessinés en plan, absents des ouvertures, comptés dans le Métré (tableau « Montants des murs à ossature », Excel et CSV). Montants doublables (`doubled`, ou `doubleAboveMm` : hauteur au-delà de laquelle on double, à donner par l'utilisateur, valeur de départ 2,50 m pour les montants acier M48 à 60 cm, la plus basse des valeurs trouvées chez les fabricants et dans le DTU 25.41, à vérifier). Lisses et linteaux non comptés. Notice : `notice-murs-bois-terre.md`.
 

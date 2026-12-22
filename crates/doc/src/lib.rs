@@ -52,7 +52,7 @@ pub use store::EntityStore;
 pub use tables::*;
 pub use ventilation::*;
 pub use wall::*;
-pub use wall_library::standard_wall_styles;
+pub use wall_library::{standard_wall_layers, standard_wall_styles};
 pub use xclip::{ClipBoundary, MAX_CLIP_VERTICES};
 
 /// Handles at or above this are not followed: a file may name one (an object's handle, or its

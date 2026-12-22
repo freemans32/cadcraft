@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{layers? ([names] of the layers the walls are drawn on; absent: those whose name says mur, cloison, wall…), shown? (true: every layer \
          shown instead, after the others are turned off), thinnest? thickest? (mm \
          between a wall's faces, default 50 and 700), height? (mm, default 2500), styles? ({\"72\": \"Partition 72/48\"}: the library style to give the walls of a \
-         thickness, instead of the one found), single? (mm: a line with no face across from it is a wall of this thickness along the line; default 0, such lines are left), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
+         thickness, instead of the one found), stack? (true: every wall drawn side by side that touches another is added up into one wall; default false, the walls are listed as found), combine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up into one wall, whose layers are listed), layerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer, from the library's individual layers, of the walls of a thickness; they are made of those layers), single? (mm: a line with no face across from it is a wall of this thickness along the line; default 0, such lines are left), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
          length (m), style, found (false: no library style is near, a plain converted one is made), pieces: [{a, b, layer}]}], styles: [names], handles? (when applied)}. A wall takes the library style whose \
          thickness is the nearest (a plasterboard partition for a thin wall, a masonry and insulation build-up for a thick one). Each pair of parallel lines that face each other becomes a wall along their \
          middle; with no library style near, its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
@@ -37,6 +37,10 @@ struct Found {
     thick_mm: f64,
     /// The layer of the face it was found from.
     layer: String,
+    /// The layers it is made of, mm, from its right face to its left one (along the wall), when lines drawn inside it show them.
+    layers: Vec<f64>,
+    /// The thicknesses (mm, rounded) of the walls it is made of: one for a wall found, several for walls added up.
+    parts: Vec<u64>,
 }
 
 /// The straight pieces of the curves of `layers`, at least `shortest` long, drawing units.
@@ -99,7 +103,7 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
         let Some((off, lo, hi)) = best else {
             // A line with no face across from it (a wall drawn with one line): a wall of the thickness given, on the line, when asked for.
             if single_mm > 0.0 && len * mm >= 600.0 && out.len() < MAX_WALLS {
-                out.push(Found { a, b, thick_mm: single_mm, layer: layer.clone() });
+                out.push(Found { a, b, thick_mm: single_mm, layer: layer.clone(), layers: Vec::new(), parts: vec![single_mm.round() as u64] });
             }
             continue;
         };
@@ -125,7 +129,7 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
                 let start = w.a;
                 (w.a, w.b) = (start + wd * lo, start + wd * hi);
             }
-            None => out.push(Found { a: p, b: q, thick_mm, layer: layer.clone() }),
+            None => out.push(Found { a: p, b: q, thick_mm, layer: layer.clone(), layers: Vec::new(), parts: vec![thick_mm.round() as u64] }),
         }
         if out.len() >= MAX_WALLS {
             break;
@@ -148,6 +152,115 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
     };
     let keep: Vec<bool> = out.iter().map(|w| !out.iter().any(|o| within(w, o))).collect();
     out.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect()
+}
+
+/// Walls drawn side by side that touch (the render, the brick and the insulation of one thick wall, each found as a wall of its own) are one wall:
+/// parallel, sharing most of their length, with at most `gap` (drawing units) between the facing faces, which is a thin layer of the wall that is
+/// not drawn with a line of its own. The wall that results lies along the middle of the whole.
+/// With `combos`, only walls whose thicknesses are all in one of those lists (each thickness once) are added up; without, any.
+fn stack(mut walls: Vec<Found>, gap: f64, mm: f64, shortest: f64, combos: Option<&[Vec<u64>]>) -> Vec<Found> {
+    let allowed = |x: &Found, y: &Found| {
+        let all: Vec<u64> = x.parts.iter().chain(&y.parts).copied().collect();
+        combos.is_none_or(|c| {
+            c.iter().any(|set| all.iter().all(|t| set.contains(t)) && all.iter().enumerate().all(|(i, t)| !all[..i].contains(t)))
+        })
+    };
+    loop {
+        let mut merged = None;
+        'search: for i in 0..walls.len() {
+            for j in i + 1..walls.len() {
+                if allowed(&walls[i], &walls[j])
+                    && let Some(w) = join(&walls[i], &walls[j], gap, mm, shortest)
+                {
+                    merged = Some((i, j, w));
+                    break 'search;
+                }
+            }
+        }
+        let Some((i, j, w)) = merged else { return walls };
+        walls.remove(j);
+        walls[i] = w;
+    }
+}
+
+/// `x` and `y` as one wall, when they are side by side and touch.
+fn join(x: &Found, y: &Found, gap: f64, mm: f64, shortest: f64) -> Option<Found> {
+    let len = x.a.dist(x.b).max(1e-12);
+    let dir = (x.b - x.a) / len;
+    let n = Vec2::new(-dir.y, dir.x);
+    let ylen = y.a.dist(y.b).max(1e-12);
+    let ydir = (y.b - y.a) / ylen;
+    if (dir.x * ydir.y - dir.y * ydir.x).abs() > 0.03 {
+        return None;
+    }
+    let (tx, ty) = (x.thick_mm / mm, y.thick_mm / mm);
+    let off = ((y.a + y.b) / 2.0 - x.a).dot(n);
+    let (lo, hi) = ((-tx / 2.0).min(off - ty / 2.0), (tx / 2.0).max(off + ty / 2.0));
+    // The space between the faces that face each other; a little overlap is the drawing's inaccuracy.
+    let between = (hi - lo) - tx - ty;
+    if between > gap || between < -0.05 * tx.min(ty) - 1e-9 {
+        return None;
+    }
+    let along = |p: Vec2| (p - x.a).dot(dir);
+    let (ys, ye) = (along(y.a).min(along(y.b)), along(y.a).max(along(y.b)));
+    let shared = ye.min(len) - ys.max(0.0);
+    if shared < shortest || shared < 0.5 * len.min(ylen) {
+        return None;
+    }
+    let (from, to) = (ys.min(0.0), ye.max(len));
+    let mid = (lo + hi) / 2.0;
+    Some(Found {
+        a: x.a + dir * from + n * mid,
+        b: x.a + dir * to + n * mid,
+        thick_mm: ((hi - lo) * mm / 5.0).round() * 5.0,
+        layer: x.layer.clone(),
+        layers: Vec::new(),
+        parts: x.parts.iter().chain(&y.parts).copied().collect(),
+    })
+}
+
+/// The layers of `w`, mm, from the lines drawn inside it parallel to it: the distances between the faces and these lines.
+fn layers_of(w: &Found, pieces: &[(Vec2, Vec2, String)], mm: f64, shortest: f64) -> Vec<f64> {
+    let len = w.a.dist(w.b).max(1e-12);
+    let dir = (w.b - w.a) / len;
+    let n = Vec2::new(-dir.y, dir.x);
+    let half = w.thick_mm / mm / 2.0;
+    let tol = 4.0 / mm;
+    let mut at: Vec<f64> = Vec::new();
+    for (a, b, _) in pieces {
+        let plen = a.dist(*b).max(1e-12);
+        let pd = (*b - *a) / plen;
+        if (dir.x * pd.y - dir.y * pd.x).abs() > 0.03 {
+            continue;
+        }
+        let off = (*a - w.a).dot(n);
+        if off.abs() > half + tol {
+            continue;
+        }
+        let (s, t) = ((*a - w.a).dot(dir), (*b - w.a).dot(dir));
+        if t.max(s).min(len) - t.min(s).max(0.0) < shortest.min(0.5 * len) {
+            continue;
+        }
+        at.push(off.clamp(-half, half));
+    }
+    at.push(-half);
+    at.push(half);
+    at.sort_by(f64::total_cmp);
+    // Lines within a few mm of each other are one face.
+    let mut faces: Vec<f64> = Vec::new();
+    for x in at {
+        match faces.last_mut() {
+            Some(l) if x - *l <= tol => *l = (*l + x) / 2.0,
+            _ => faces.push(x),
+        }
+    }
+    if let Some(f) = faces.first_mut() {
+        *f = -half;
+    }
+    if let Some(l) = faces.last_mut() {
+        *l = half;
+    }
+    faces.windows(2).map(|p| (p[1] - p[0]) * mm).map(|t| (t / 5.0).round() * 5.0).filter(|t| *t > 0.0).collect()
 }
 
 /// The thickness under which a wall is a partition, mm.
@@ -183,8 +296,57 @@ fn style(thick_mm: f64, height_mm: f64) -> WallStyle {
     }
 }
 
+/// The walls of a thickness: how many, how long, the style they take and the layers lines drawn inside them show.
+struct Group {
+    thick: f64,
+    count: usize,
+    length: f64,
+    style: WallStyle,
+    found: bool,
+    layers: Vec<f64>,
+}
+
+/// The most mm between two touching layers drawn side by side for the space to be a layer too (a render coat that has no line of its own).
+const STACK_GAP_MM: f64 = 30.0;
+
+/// A style of `layers` (mm), each of the type named in `types` (the library's individual layers) or of a material not known; the wall is
+/// `thick_mm` thick.
+fn composite(thick_mm: f64, layers: &[f64], types: &[String], height_mm: f64) -> WallStyle {
+    let catalogue = cadcraft_doc::standard_wall_layers();
+    let sizes: Vec<f64> = if layers.is_empty() { vec![thick_mm] } else { layers.to_vec() };
+    let mut parts = Vec::new();
+    let components: Vec<WallComponent> = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let known = types.get(i).and_then(|n| catalogue.iter().find(|c| c.name.eq_ignore_ascii_case(n.trim())));
+            let c = match known {
+                Some(c) => WallComponent { thickness: *t, ..c.clone() },
+                None => WallComponent::new("Unknown material", *t, ComponentFunction::Structure),
+            };
+            parts.push(format!("{} {:.0}", if known.is_some() { c.name.as_str() } else { "?" }, t));
+            c
+        })
+        .collect();
+    // The layers named when the name is not too long; else their sizes, and a mark of the materials so two builds never share a name.
+    let mut name = format!("{thick_mm:.0} mm: {}", parts.join(" + "));
+    if name.chars().count() > cadcraft_doc::MAX_WALL_NAME_CHARS {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        parts.hash(&mut h);
+        name = format!("Converted wall {thick_mm:.0} mm ({}) {:04x}", sizes.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join("+"), h.finish() & 0xffff);
+    }
+    WallStyle {
+        name,
+        description: "A wall of a plan drawn elsewhere, made of the layers found in it.".into(),
+        components,
+        default_height: height_mm,
+        glazed_above_mm: None,
+    }
+}
+
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "apply"])?;
+    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "stack", "combine", "layerTypes", "apply"])?;
     let apply = bool_or(p, "apply", false);
     let (thinnest, thickest) = (f64_or(p, "thinnest", 50.0), f64_or(p, "thickest", 700.0));
     if !(thinnest.is_finite() && thickest.is_finite() && 10.0 <= thinnest && thinnest < thickest && thickest <= 2000.0) {
@@ -207,8 +369,41 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         None if bool_or(p, "shown", false) => d.layers.iter().filter(|l| l.on && !l.frozen).map(|l| l.name.clone()).collect(),
         None => d.layers.iter().filter(|l| says(&l.name.to_lowercase(), WALL_WORDS)).map(|l| l.name.clone()).collect(),
     };
-    let found =
-        walls(&pieces(d, &layers, hvac.to_units(200.0)), hvac.to_units(thinnest), hvac.to_units(thickest), hvac.to_units(300.0), hvac.mm_per_unit, single);
+    let drawn = pieces(d, &layers, hvac.to_units(200.0));
+    let mut found = walls(&drawn, hvac.to_units(thinnest), hvac.to_units(thickest), hvac.to_units(300.0), hvac.mm_per_unit, single);
+    // The walls drawn side by side that touch, added up into one wall of their sum: all of them, or those the user says go together
+    // (`combine`: [["120", "220"]], the thicknesses found).
+    let combos: Vec<Vec<u64>> = match p.get("combine") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|l| {
+                let l = l.as_array().ok_or_else(|| bad(CMD, "`combine` is a list of lists of thicknesses."))?;
+                Ok(l.iter().filter_map(|t| t.as_str().map(|s| s.trim().parse::<u64>().ok()).unwrap_or_else(|| t.as_u64())).collect())
+            })
+            .collect::<Result<_>>()?,
+        Some(_) => return Err(bad(CMD, "`combine` is a list of lists of thicknesses.")),
+    };
+    if bool_or(p, "stack", false) {
+        found = stack(found, hvac.to_units(STACK_GAP_MM), hvac.mm_per_unit, hvac.to_units(300.0), None);
+    } else if !combos.is_empty() {
+        found = stack(found, hvac.to_units(STACK_GAP_MM), hvac.mm_per_unit, hvac.to_units(300.0), Some(&combos));
+    }
+    for w in &mut found {
+        w.layers = layers_of(w, &drawn, hvac.mm_per_unit, hvac.to_units(300.0));
+    }
+    // The type of each layer of the walls of a thickness: {"340": ["Exterior render", "Clay brick", "Glass wool"]}; "" leaves one as it is.
+    let types: std::collections::BTreeMap<String, Vec<String>> = match p.get("layerTypes") {
+        None | Some(Value::Null) => Default::default(),
+        Some(Value::Object(o)) => o
+            .iter()
+            .map(|(k, v)| {
+                let list = v.as_array().ok_or_else(|| bad(CMD, "`layerTypes` is an object: thickness in mm to a list of layer names."))?;
+                Ok((k.trim().to_string(), list.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()))
+            })
+            .collect::<Result<_>>()?,
+        Some(_) => return Err(bad(CMD, "`layerTypes` is an object: thickness in mm to a list of layer names.")),
+    };
     // The style of each thickness: the one asked for, else the library's nearest, else a plain converted one.
     let asked: std::collections::BTreeMap<String, String> = match p.get("styles") {
         None | Some(Value::Null) => Default::default(),
@@ -216,25 +411,31 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`styles` is an object: thickness in mm to style name.")),
     };
     let use_library = bool_or(p, "library", true);
-    let choose = |thick_mm: f64| -> (WallStyle, bool) {
-        let named = asked.get(&format!("{thick_mm:.0}")).and_then(|n| s.doc().ok()?.wall_style_or_standard(n));
+    let choose = |thick_mm: f64, layers: &[f64]| -> (WallStyle, bool) {
+        let key = format!("{thick_mm:.0}");
+        // Layer types given for these walls: the wall is made of them.
+        if let Some(t) = types.get(&key).filter(|t| t.iter().any(|x| !x.is_empty())) {
+            return (composite(thick_mm, layers, t, height), true);
+        }
+        let named = asked.get(&key).and_then(|n| s.doc().ok()?.wall_style_or_standard(n));
         match named.or_else(|| if use_library { library_style(thick_mm) } else { None }) {
             Some(st) => (WallStyle { default_height: height, ..st }, true),
+            None if layers.len() > 1 => (composite(thick_mm, layers, &[], height), false),
             None => (style(thick_mm, height), false),
         }
     };
-    let mut groups: std::collections::BTreeMap<u64, (f64, usize, f64, WallStyle, bool)> = Default::default();
+    let mut groups: std::collections::BTreeMap<u64, Group> = Default::default();
     for w in &found {
         let key = w.thick_mm.round() as u64;
         let g = groups.entry(key).or_insert_with(|| {
-            let (st, ok) = choose(w.thick_mm);
-            (w.thick_mm, 0, 0.0, st, ok)
+            let (style, found) = choose(w.thick_mm, &w.layers);
+            Group { thick: w.thick_mm, count: 0, length: 0.0, style, found, layers: w.layers.clone() }
         });
-        g.1 += 1;
-        g.2 += w.a.dist(w.b) * hvac.mm_per_unit / 1000.0;
+        g.count += 1;
+        g.length += w.a.dist(w.b) * hvac.mm_per_unit / 1000.0;
     }
-    let style_of = |w: &Found| groups.get(&(w.thick_mm.round() as u64)).map(|g| g.3.clone()).unwrap_or_else(|| style(w.thick_mm, height));
-    let mut styles: Vec<String> = groups.values().map(|g| g.3.name.clone()).collect();
+    let style_of = |w: &Found| groups.get(&(w.thick_mm.round() as u64)).map(|g| g.style.clone()).unwrap_or_else(|| style(w.thick_mm, height));
+    let mut styles: Vec<String> = groups.values().map(|g| g.style.name.clone()).collect();
     styles.sort();
     styles.dedup();
     let listed: Vec<Value> = found
@@ -243,10 +444,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .collect();
     let group_list: Vec<Value> = groups
         .iter()
-        .map(|(key, (t, n, l, st, ok))| {
+        .map(|(key, g)| {
             let pieces: Vec<Value> =
                 found.iter().filter(|w| w.thick_mm.round() as u64 == *key).map(|w| json!({ "a": [w.a.x, w.a.y], "b": [w.b.x, w.b.y], "layer": w.layer })).collect();
-            json!({ "thickness": t, "count": n, "length": (l * 100.0).round() / 100.0, "style": st.name, "found": ok, "pieces": pieces })
+            let kinds = types.get(&format!("{:.0}", g.thick)).cloned().unwrap_or_default();
+            json!({
+                "thickness": g.thick, "count": g.count, "length": (g.length * 100.0).round() / 100.0, "style": g.style.name, "found": g.found,
+                "layers": g.layers, "layerTypes": kinds, "pieces": pieces
+            })
         })
         .collect();
     let mut out = json!({ "walls": listed, "groups": group_list, "styles": styles, "layers": layers });

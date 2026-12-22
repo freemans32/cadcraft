@@ -4273,7 +4273,7 @@ echo	Current settings: Circuit = {a}, Usage = {b}, Section = {c}, Protection = {
 	Enter Above, Below or No.	Saisissez Above (au-dessus), Below (en dessous) ou No (non).
 	Select an equipment.	Sélectionnez un équipement.
 	Select equipment only.	Sélectionnez uniquement des équipements.
-	Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack or FloorRack.	Saisissez Chiller (groupe froid), Vrv, Split, Cassette, Ducted (gainable), Wall (mural), Ceiling (plafonnier), Floor (console), ServerCooler (armoire de salle serveurs), Dehumidifier (déshumidificateur), DehumidifierWall (déshumidificateur mural), WallRack (baie murale) ou FloorRack (baie au sol).
+	Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor.	Saisissez Chiller (groupe froid), Vrv, Split, Cassette, Ducted (gainable), Wall (mural), Ceiling (plafonnier), Floor (console), ServerCooler (armoire de salle serveurs), Dehumidifier (déshumidificateur), DehumidifierWall (déshumidificateur mural), WallRack (baie murale), FloorRack (baie au sol), HydroWall (module hydraulique mural) ou HydroFloor (module hydraulique au sol avec ballon).
 	Enter a model's name, or a power in kW (? lists the models).	Saisissez le nom d'un modèle, ou une puissance en kW (? liste les modèles).
 	Enter rows x columns, as 2x3.	Saisissez rangées x colonnes, comme 2x3.
 	Enter 1 to {MAX_DISTRIBUTED} units, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} unités, ou rangées x colonnes.
@@ -4974,3 +4974,31 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Wireframe	Filaire
 	Visual style	Style visuel
 	Perspective	Perspective
+	Studs	Montants
+	Spacing (mm)	Entraxe (mm)
+	Doubled studs	Montants doublés
+	Double above (mm)	Doubler au-dessus de (mm)
+	Hydraulic module (wall)	Module hydraulique (mural)
+	Hydraulic module (floor, with tank)	Module hydraulique (au sol, avec ballon)
+	Unknown material	Matériau inconnu
+	Type to search	Tapez pour chercher
+	Layer {n} of the {t} mm walls	Couche {n} des murs de {t} mm
+	Exterior render	Enduit extérieur
+	Clay brick	Brique
+	Concrete block	Parpaing
+	Concrete	Béton
+	Stone	Pierre
+	Glass wool	Laine de verre
+	Mineral wool	Laine minérale
+	Wood fibre	Fibre de bois
+	EPS insulation	Isolant polystyrène (PSE)
+	Plasterboard BA13	Plaque de plâtre BA13
+	Plasterboard BA18	Plaque de plâtre BA18
+	Interior plaster	Enduit intérieur
+	Timber cladding	Bardage bois
+	Layers of the wall	Couches du mur
+	Add up all the pieces drawn side by side automatically	Additionner automatiquement tous les morceaux dessinés côte à côte
+	Tick the pieces that go together, then Add up	Cochez les morceaux qui vont ensemble, puis Additionner
+	Add up the ticked pieces	Additionner les morceaux cochés
+	The ticked pieces that touch side by side become one wall, whose thickness is their sum	Les morceaux cochés qui se touchent côte à côte deviennent un seul mur, dont l'épaisseur est leur somme
+	Separate these pieces again	Séparer de nouveau ces morceaux
