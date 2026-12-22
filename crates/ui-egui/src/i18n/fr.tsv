@@ -5054,3 +5054,12 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	SW	SO
 	T	H
 	B	B
+	Building Storey...	Étage du bâtiment...
+	Building Storeys	Étages du bâtiment
+	Each storey is a drawing of its own, attached here at its height. The 3D view shows them all.	Chaque étage est un dessin à part, attaché ici à sa hauteur. La vue 3D les montre tous.
+	No storey yet	Aucun étage pour l'instant
+	Drawing file	Fichier du dessin
+	On top of the highest storey	Au-dessus du dernier étage
+	This level is already there: its heights are kept.	Ce niveau existe déjà : ses hauteurs sont gardées.
+	Add the storey	Ajouter l'étage
+	Storey added: {l}	Étage ajouté : {l}

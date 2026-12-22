@@ -198,7 +198,7 @@ fn scale_param(cmd: &str, p: &Value) -> Result<Vec2> {
     Ok(scale)
 }
 
-fn run_xattach(s: &mut Session, p: &Value) -> Result<Value> {
+pub(crate) fn run_xattach(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("xattach", "`path` is required"))?.to_string();
     let name = str_param(p, "name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| stem(&path));
     let overlay = bool_or(p, "overlay", false) || str_param(p, "type").is_some_and(|t| t.eq_ignore_ascii_case("overlay"));

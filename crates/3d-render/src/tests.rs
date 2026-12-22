@@ -224,3 +224,49 @@ fn hidden_parts_of_edges_are_left_out() {
     assert!(pieces.iter().all(|&(a, b)| b <= 0.5 || a >= 9.5), "nothing seen through the face: {pieces:?}");
     assert!(pieces.iter().any(|&(a, b)| a <= -9.0 && b >= -0.5) && pieces.iter().any(|&(a, b)| a <= 10.5 && b >= 19.0), "both ends seen: {pieces:?}");
 }
+
+/// A storey attached as another drawing shows its walls in 3D, on the level its reference stands
+/// on, at the scale of its own units; a block that only holds lines stays with the plan.
+#[test]
+fn an_attached_storey_stands_on_its_level() {
+    use cadcraft_doc::{Block, HVal, Insert, Level, WallParams, WallUnits};
+    let mut storey = Drawing::default();
+    storey.header.set("INSUNITS", HVal::Int(6));
+    let units = WallUnits { mm_per_unit: 1000.0, metric_patterns: true };
+    let w = WallParams {
+        style: cadcraft_doc::standard_wall_styles().remove(0),
+        path: vec![Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0)],
+        closed: false,
+        bulges: Vec::new(),
+        justification: cadcraft_doc::WallJustification::Center,
+        height: 2500.0,
+        units,
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    storey.add_wall(&Space::Model, Common::default(), w).unwrap();
+    let mut d = Drawing::default();
+    d.header.set("INSUNITS", HVal::Int(4));
+    d.add_level(Level::new("First", 3000.0, 2800.0)).unwrap();
+    for (n, b) in &storey.blocks {
+        d.blocks.insert(n.clone(), b.clone());
+    }
+    let mut b = Block::new("storey");
+    (b.entities, b.units) = (storey.model.clone(), 6);
+    d.blocks.insert("storey".into(), std::sync::Arc::new(b));
+    let ins = Insert { block: "storey".into(), insert: Vec3::new(100.0, 0.0, 0.0), scale: Vec3::new(1000.0, 1000.0, 1000.0), ..Insert::default() };
+    let on = Common { xdata: cadcraft_doc::with_level(&[], "First"), ..Common::default() };
+    let h = add(&mut d, EntityKind::Insert(ins), on);
+    let s = Scene::of_model(&d);
+    assert!(!s.tris.is_empty() && s.tris.iter().all(|t| t.handle == h), "a click on it picks the attached drawing");
+    let (lo, hi) = s.bounds().unwrap();
+    assert!((lo.z - 3000.0).abs() < 1.0 && (hi.z - 5500.0).abs() < 1.0, "{lo:?} {hi:?}");
+    assert!(lo.x >= 99.0 && hi.x <= 5101.0 && hi.x - lo.x > 4900.0, "{lo:?} {hi:?}");
+    // A block that holds itself ends.
+    let mut again = (*d.blocks.get("storey").unwrap().clone()).clone();
+    let own = cadcraft_doc::Entity { handle: d.new_handle(), common: Common::default(), kind: EntityKind::Insert(Insert { block: "storey".into(), ..Insert::default() }) };
+    again.entities.push(own);
+    d.blocks.insert("storey".into(), std::sync::Arc::new(again));
+    assert!(!Scene::of_model(&d).tris.is_empty());
+}

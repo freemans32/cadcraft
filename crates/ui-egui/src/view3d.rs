@@ -72,6 +72,9 @@ pub(crate) fn fingerprint(d: &cadcraft_doc::Drawing) -> u64 {
         (&l.name, l.elevation_mm.to_bits()).hash(&mut h);
     }
     (&d.level_view.current, d.level_view.others.name()).hash(&mut h);
+    // An attached drawing reloaded, a layer turned off.
+    d.blocks.values().filter(|b| b.xref_path.is_some()).for_each(|b| b.entities.content_token().hash(&mut h));
+    d.layers.iter().for_each(|l| (l.visible(), l.color).hash(&mut h));
     objects ^ h.finish()
 }
 

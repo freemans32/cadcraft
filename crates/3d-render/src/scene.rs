@@ -9,6 +9,7 @@
 //!   height), false ceilings, curtain walls, cable trays. Spaces keep their plan.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
@@ -64,6 +65,36 @@ pub struct Scene {
     pub truncated: bool,
 }
 
+/// The scenes of the blocks and attached drawings already met, by name (lower case) and whether
+/// the reference stands on a level, and which blocks hold volumes.
+#[derive(Default)]
+struct Parts {
+    scenes: HashMap<(String, bool), Arc<Scene>>,
+    volumes: HashMap<String, bool>,
+}
+
+impl Parts {
+    /// Whether block `b` holds a 3D object or a building object, in itself or in what it refers to.
+    fn volumes(&mut self, d: &Drawing, b: &cadcraft_doc::Block) -> bool {
+        let key = b.name.to_ascii_lowercase();
+        if let Some(v) = self.volumes.get(&key) {
+            return *v;
+        }
+        // Also what a block that holds itself answers.
+        self.volumes.insert(key.clone(), false);
+        let found = b.entities.iter().any(|e| match &e.kind {
+            EntityKind::Face3d(_) | EntityKind::PolyfaceMesh(_) => true,
+            EntityKind::Insert(i) => {
+                let ours = |t: &cadcraft_doc::RawTag| t.code == 1001 && t.value.starts_with("CADCRAFT_") && t.value != cadcraft_doc::LEVEL_APP;
+                e.common.xdata.iter().any(ours) || d.block(&i.block).is_some_and(|c| self.volumes(d, c))
+            }
+            _ => false,
+        });
+        self.volumes.insert(key, found);
+        found
+    }
+}
+
 /// The colour of an object as the plan resolved it.
 #[derive(Clone, Copy)]
 struct Ink {
@@ -115,6 +146,11 @@ impl Scene {
     }
 
     pub fn of_model(d: &Drawing) -> Scene {
+        Scene::of(d, cadcraft_doc::MAX_BLOCK_DEPTH, &mut Parts::default())
+    }
+
+    /// [`Scene::of_model`], going at most `depth` references deep.
+    fn of(d: &Drawing, depth: usize, parts: &mut Parts) -> Scene {
         let ext = d.model.iter().fold(Bounds2::default(), |b, e| {
             let eb = cadcraft_doc::extent_bounds(d, e);
             if eb.is_empty() {
@@ -140,7 +176,7 @@ impl Scene {
                 continue;
             }
             let (t0, g0) = (s.tris.len(), s.segs.len());
-            if s.object(d, e, k, mm) {
+            if s.object(d, e, k, mm) || s.reference(d, e, depth, parts) {
                 solid.insert(e.handle);
                 let floor = floor_of(d, e);
                 if floor != 0.0 {
@@ -284,6 +320,60 @@ impl Scene {
             EntityKind::Insert(i) => self.building(d, e, i, k, mm),
             _ => false,
         }
+    }
+
+    /// A reference to a block or an attached drawing that holds volumes (a storey's walls, a 3D
+    /// block): the block's own scene, put where the reference is. False for any other, which the
+    /// plan draws.
+    // ponytail: XCLIP boundaries and ByBlock colours are not followed inside; a mirrored or tilted
+    // extrusion stays with the plan.
+    fn reference(&mut self, d: &Drawing, e: &Entity, depth: usize, parts: &mut Parts) -> bool {
+        let EntityKind::Insert(i) = &e.kind else { return false };
+        let Some(b) = d.block(&i.block).filter(|_| depth > 0 && e.common.extrusion == Vec3::Z) else { return false };
+        if !parts.volumes(d, b) {
+            return false;
+        }
+        // On a level, the whole drawing stands on it; on none, its objects keep the levels this
+        // drawing knows by name.
+        let placed = cadcraft_doc::level_of(e).is_some();
+        let key = (b.name.to_ascii_lowercase(), placed);
+        if !parts.scenes.contains_key(&key) {
+            // Held while it is built, so a block that holds itself ends there.
+            parts.scenes.insert(key.clone(), Arc::default());
+            let mut inner = d.clone();
+            inner.model = b.entities.clone();
+            inner.layouts = Default::default();
+            inner.level_view = Default::default();
+            if placed {
+                inner.levels.clear();
+            }
+            if b.units != 0 {
+                inner.header.set("INSUNITS", cadcraft_doc::HVal::Int(i64::from(b.units)));
+            }
+            let scene = Scene::of(&inner, depth - 1, parts);
+            parts.scenes.insert(key.clone(), Arc::new(scene));
+        }
+        let Some(part) = parts.scenes.get(&key).cloned() else { return false };
+        self.truncated |= part.truncated;
+        let (sn, cs) = i.rotation.sin_cos();
+        let turn = |x: f64, y: f64| Vec3::new(x * cs - y * sn, x * sn + y * cs, 0.0);
+        for (row, col) in (0..i.rows.max(1)).flat_map(|r| (0..i.cols.max(1)).map(move |c| (r, c))) {
+            if self.full() {
+                break;
+            }
+            let o = i.insert + turn(f64::from(col) * i.col_spacing, f64::from(row) * i.row_spacing);
+            let at = |p: Vec3| {
+                let v = p - b.base;
+                o + turn(v.x * i.scale.x, v.y * i.scale.y) + Vec3::Z * (v.z * i.scale.z)
+            };
+            for t in &part.tris {
+                self.tri(t.p.map(at), t.rgb, e.handle);
+            }
+            for g in &part.segs {
+                self.seg(at(g.a), at(g.b), Ink { rgb: g.rgb, aci7: g.aci7 }, e.handle);
+            }
+        }
+        true
     }
 
     /// A building object as solids (sizes as the IFC export writes them); false for any other block reference.
