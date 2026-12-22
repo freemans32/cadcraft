@@ -77,6 +77,32 @@ impl Scene {
     }
 
     /// The model space of `d`.
+    /// The first triangle the line from `o` along `d` meets, seen from the eye, and where along
+    /// `d`: `both` for a parallel view's line, which runs both ways.
+    pub fn hit(&self, o: Vec3, d: Vec3, both: bool) -> Option<(f64, &Tri)> {
+        let mut best: Option<(f64, &Tri)> = None;
+        for t in &self.tris {
+            let [a, b, c] = t.p;
+            // Möller–Trumbore.
+            let (e1, e2) = (b - a, c - a);
+            let q = d.cross(e2);
+            let det = e1.dot(q);
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let s = o - a;
+            let u = s.dot(q) / det;
+            let r = s.cross(e1);
+            let v = d.dot(r) / det;
+            let k = e2.dot(r) / det;
+            if u < 0.0 || v < 0.0 || u + v > 1.0 || !(both || k > 0.0) || best.is_some_and(|(bk, _)| bk <= k) {
+                continue;
+            }
+            best = Some((k, t));
+        }
+        best
+    }
+
     pub fn of_model(d: &Drawing) -> Scene {
         let ext = d.model.iter().fold(Bounds2::default(), |b, e| {
             let eb = cadcraft_doc::extent_bounds(d, e);

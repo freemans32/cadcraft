@@ -1,0 +1,229 @@
+//! perso-3d (FORK-3D.md): drawing on a work plane, the current UCS when the 3D view draws in it.
+//!
+//! UCS X, Y, ZAxis and Face tilt the UCS ([`tilt`]). While the work plane is on
+//! ([`Session::plane_draw`], set by the 3D view or the `workplane` command), a drawing command's
+//! points are coordinates in the UCS's XY plane, and what it drew is put on that plane when it
+//! ends ([`place_new`]), in the command's own undo step:
+//! - on a plane parallel to the ground (the top of a wall or a box), objects keep their kind and
+//!   take the plane's height;
+//! - on a tilted plane, lines stay lines and every other curve becomes a 3D polyline through
+//!   points along it, which plan views and DXF files show as they are. EXTRUDE takes a closed
+//!   one in a plane as a profile.
+
+use std::sync::Arc;
+
+use cadcraft_doc::{Drawing, Entity, EntityKind, Line, Point, Polyline3d, Prim};
+use cadcraft_geom::{Vec2, Vec3};
+use serde_json::{Value, json};
+
+use super::ucs::point3_param;
+use super::{CommandSpec, bad};
+use crate::ucs::UcsFrame;
+use crate::{EngineError, Result, Session};
+
+/// Commands whose new objects go onto the work plane (by the id before any `.`).
+const DRAWING: &[&str] = &["line", "pline", "circle", "arc", "rectang", "polygon", "ellipse", "point", "donut", "spline", "3dpoly", "revcloud"];
+
+/// Below this, a height or a tilt is none.
+const TOL: f64 = 1e-9;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        CommandSpec::new("workplane", "Work Plane", run_workplane)
+            .params(
+                "{on: bool} → {on, plane: {origin, xAxis, yAxis}}. On: the points of drawing commands (LINE, PLINE, CIRCLE, ARC, RECTANG, \
+                 POLYGON, ELLIPSE, POINT, DONUT, SPLINE, 3DPOLY, REVCLOUD) are coordinates in the current UCS's XY plane, and what they \
+                 draw is put on that plane (a tilted one turns curves into 3D polylines). Set the plane with UCS (face, x, y, zaxis or \
+                 3 points).",
+            )
+            .noundo(),
+    ]
+}
+
+fn run_workplane(s: &mut Session, p: &Value) -> Result<Value> {
+    let on = p.get("on").and_then(Value::as_bool).ok_or_else(|| bad("workplane", "`on` (true or false) is required"))?;
+    s.plane_draw = on;
+    let u = s.ucs();
+    let v = |v: Vec3| json!([v.x, v.y, v.z]);
+    Ok(json!({ "on": on, "plane": { "origin": v(u.origin), "xAxis": v(u.x), "yAxis": v(u.y) } }))
+}
+
+/// UCS X and Y (a turn about that axis, `angle` degrees, default 90), ZAxis (`origin` and
+/// `zPoint` on the new positive Z axis) and Face (`origin`, `xPoint`, `xyPoint`: three points of
+/// the face).
+pub(super) fn tilt(s: &mut Session, option: &str, p: &Value) -> Result<()> {
+    let u = s.ucs();
+    let f = match option {
+        "x" | "y" => {
+            let deg = match p.get("angle") {
+                None | Some(Value::Null) => 90.0,
+                Some(v) => v.as_f64().filter(|a| a.is_finite()).ok_or_else(|| bad("ucs", "`angle` must be a finite number of degrees"))?,
+            };
+            let (sn, c) = deg.to_radians().sin_cos();
+            let z = u.z();
+            if option == "x" { UcsFrame::new(u.origin, u.x, u.y * c + z * sn) } else { UcsFrame::new(u.origin, u.x * c - z * sn, u.y) }
+        }
+        "zaxis" | "za" => {
+            let o = point3_param("ucs", p, "origin")?.unwrap_or(u.origin);
+            let zp = point3_param("ucs", p, "zPoint")?.ok_or_else(|| bad("ucs", "`zPoint` (a point on the new positive Z axis) is required"))?;
+            let n = zp - o;
+            // X keeps as much of the current X as the new plane holds (else of the current Y).
+            let x = [u.x, u.y].into_iter().map(|a| a - n * (a.dot(n) / n.dot(n).max(TOL))).find(|a| a.len() > 1e-6 * n.len());
+            x.and_then(|x| UcsFrame::new(o, x, n.cross(x)))
+        }
+        _ => {
+            let get = |k: &str| point3_param("ucs", p, k)?.ok_or_else(|| bad("ucs", format!("`{k}` is required (face: three points of the face)")));
+            let (o, x, xy) = (get("origin")?, get("xPoint")?, get("xyPoint")?);
+            UcsFrame::new(o, x - o, xy - o)
+        }
+    };
+    let f = f.ok_or_else(|| EngineError::Other("Those points don't define a plane: they lie on one line.".into()))?;
+    s.set_ucs(f, "")
+}
+
+/// Whether the work plane is on and is not the ground (where drawing needs no help).
+fn plane(s: &Session) -> Option<UcsFrame> {
+    let u = s.ucs();
+    (s.plane_draw && !(u.is_planar() && u.origin.z.abs() <= TOL)).then_some(u)
+}
+
+/// Whether a point given to command `id` now is a work plane coordinate: the 3D view asks.
+pub fn draws_on_plane(s: &Session, id: &str) -> bool {
+    plane(s).is_some() && DRAWING.contains(&id.split('.').next().unwrap_or(id))
+}
+
+/// After command `id`, which started from `before`: its new objects onto the work plane.
+pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
+    let Some(u) = plane(s).filter(|_| draws_on_plane(s, id)) else { return };
+    let space = s.space();
+    let Ok(d) = s.doc_mut() else { return };
+    let new: Vec<_> =
+        d.space(&space).map(|st| st.iter().filter(|e| before.entity(e.handle).is_none()).map(|e| e.handle).collect()).unwrap_or_default();
+    let mut left = 0;
+    for h in new {
+        let _ = d.modify_entity(h, |e| {
+            if (e.common.extrusion - u.z()).len() <= 1e-9 && !u.is_planar() {
+                // Already put there (a command run inside this one).
+            } else if u.is_planar() {
+                // Turned about Z or not, the points were world ones: only the height moves.
+                e.kind.scale_heights(u.origin.z, 0.0);
+            } else if !put_on(e, &u) {
+                left += 1;
+            }
+        });
+    }
+    if left > 0 {
+        s.echo(format!("{left} object(s) can't lie in a tilted plane yet and stay in the ground plane."));
+    }
+}
+
+/// `e`, drawn in `u`'s XY plane coordinates, put on that plane (false: a kind that can't be).
+fn put_on(e: &mut Entity, u: &UcsFrame) -> bool {
+    let at = |p: Vec2, z: f64| u.origin + u.x * p.x + u.y * p.y + u.z() * z;
+    let kind = match &e.kind {
+        EntityKind::Line(l) => EntityKind::Line(Line { a: at(l.a.xy(), l.a.z), b: at(l.b.xy(), l.b.z) }),
+        EntityKind::Point(p) => EntityKind::Point(Point { p: at(p.p.xy(), p.p.z), ..p.clone() }),
+        EntityKind::Polyline3d(p) => {
+            EntityKind::Polyline3d(Polyline3d { points: p.points.iter().map(|q| at(q.xy(), q.z)).collect(), closed: p.closed })
+        }
+        k => {
+            let Some((pts, closed)) = run_of(k) else { return false };
+            EntityKind::Polyline3d(Polyline3d { points: pts.into_iter().map(|q| at(q, 0.0)).collect(), closed })
+        }
+    };
+    e.kind = kind;
+    e.common.extrusion = u.z();
+    true
+}
+
+/// A flat curve as one run of points along it, and whether it closes (`None`: not one curve).
+fn run_of(k: &EntityKind) -> Option<(Vec<Vec2>, bool)> {
+    let prims = k.prims();
+    let mut pts: Vec<Vec2> = Vec::new();
+    let size = prims.iter().filter_map(|p| match p {
+        Prim::Circle(c) => Some(c.radius),
+        Prim::Ellipse(e) => Some(e.major.len()),
+        Prim::Seg(s) => Some(s.start().dist(s.end())),
+        _ => None,
+    });
+    // ponytail: a chord of 1/500 of the size; keep the exact arcs (xdata) if faceted extrusions show.
+    let tol = (size.fold(0.0, f64::max) / 500.0).max(1e-6);
+    for p in &prims {
+        let mut run = Vec::new();
+        match p {
+            Prim::Seg(s) => s.tessellate(tol, &mut run),
+            Prim::Circle(c) => c.tessellate(tol, &mut run),
+            Prim::Ellipse(e) => e.tessellate(tol, &mut run),
+            Prim::Spline(sp) => run = sp.tessellate(tol),
+            _ => return None,
+        }
+        for q in run {
+            if pts.last().is_none_or(|l| l.dist(q) > TOL) {
+                pts.push(q);
+            }
+        }
+    }
+    let closed = pts.len() > 2 && pts.first().zip(pts.last()).is_some_and(|(a, b)| a.dist(*b) <= tol * 1e-3 + TOL);
+    if closed {
+        pts.pop();
+    }
+    (pts.len() >= 2).then_some((pts, closed))
+}
+
+/// A closed 3D polyline lying in one plane, as that plane (origin at its first point) and its
+/// points in it, for EXTRUDE.
+pub(super) fn plane_of(p: &Polyline3d) -> Option<(UcsFrame, Vec<[f64; 2]>)> {
+    let first = *p.points.first()?;
+    // Newell's normal: right for any simple polygon, convex or not.
+    let n = p
+        .points
+        .iter()
+        .zip(p.points.iter().cycle().skip(1))
+        .fold(Vec3::ZERO, |n, (a, b)| n + Vec3::new((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)));
+    let far = p.points.iter().map(|q| (*q - first).len()).fold(0.0, f64::max);
+    let x = p.points.iter().map(|q| *q - first).find(|v| v.len() > 1e-6 * far)?;
+    let f = UcsFrame::new(first, x, n.cross(x))?;
+    let local: Vec<Vec3> = p.points.iter().map(|q| f.to_ucs3(*q)).collect();
+    // Out of the plane by more than a thousandth of its size: not a profile.
+    if !(p.closed && p.points.len() >= 3 && local.iter().all(|q| q.z.abs() <= 1e-3 * far.max(TOL))) {
+        return None;
+    }
+    Some((f, local.iter().map(|q| [q.x, q.y]).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::Session;
+
+    /// A rectangle drawn on the face of a wall (the plane x = 50) stands in it, and its extrusion
+    /// grows out of the face: the solid's box runs from the face along +X.
+    #[test]
+    fn a_profile_drawn_on_a_face_extrudes_out_of_it() {
+        let mut s = Session::new();
+        s.execute("ucs", &json!({"option": "face", "origin": [50, 0, 0], "xPoint": [50, 1, 0], "xyPoint": [50, 0, 1]})).unwrap();
+        s.execute("workplane", &json!({"on": true})).unwrap();
+        let h = s.execute("rectang", &json!({"p1": [10, 0], "p2": [30, 20]})).unwrap()["handle"].clone();
+        let r = s.execute("extrude", &json!({"handles": [h], "height": 5})).unwrap();
+        let m = s.execute("massprop", &json!({"handles": [r["solids"][0]["handle"]]})).unwrap();
+        let sol = &m["solids"][0];
+        assert!((sol["volume"].as_f64().unwrap() - 20.0 * 20.0 * 5.0).abs() < 1e-3, "{m}");
+        let b: Vec<Vec<f64>> = serde_json::from_value(sol["boundingBox"].clone()).unwrap();
+        let (lo, hi) = (&b[0], &b[1]);
+        assert!((lo[0] - 50.0).abs() < 1e-6 && (hi[0] - 55.0).abs() < 1e-6, "{b:?}");
+        assert!(lo[1] >= 10.0 - 1e-6 && hi[1] <= 30.0 + 1e-6 && lo[2] >= -1e-6 && hi[2] <= 20.0 + 1e-6, "{b:?}");
+    }
+
+    /// Off, or on the ground, the work plane changes nothing; on the top of a box, a circle keeps
+    /// its kind and takes the top's height.
+    #[test]
+    fn on_a_level_plane_objects_take_its_height() {
+        let mut s = Session::new();
+        s.execute("workplane", &json!({"on": true})).unwrap();
+        s.execute("ucs", &json!({"option": "origin", "origin": [0, 0, 300]})).unwrap();
+        let h = s.execute("circle", &json!({"center": [10, 10], "radius": 5})).unwrap()["handle"].clone();
+        let e = s.execute("list", &json!({"handles": [h]})).unwrap().to_string();
+        assert!(e.to_lowercase().contains("circle") && e.contains("300"), "{e}");
+    }
+}

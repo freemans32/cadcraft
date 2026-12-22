@@ -550,12 +550,19 @@ fn extrude(s: &mut Session, hs: &[Handle], height: f64) -> Result<Value> {
         let recipe = match (&e.kind, profile_of(&e.kind)) {
             (EntityKind::Circle(c), _) => cone_of([c.center.x, c.center.y, c.center.z], c.radius, c.radius, height),
             (_, Some(p)) => Recipe::Extrude { outline: p.outline, z0: p.z + z, z1: p.z + lift, sweeps: p.sweeps },
+            // Drawn on a tilted work plane: extruded square to its plane.
+            (EntityKind::Polyline3d(pl), _) => {
+                let Some((f, outline)) = super::workplane::plane_of(pl) else { continue };
+                let row = |v: cadcraft_geom::Vec3, w: f64| [v.x, v.y, v.z, w];
+                let m = [row(f.x, 0.0), row(f.y, 0.0), row(f.z(), 0.0), row(f.origin, 1.0)];
+                Recipe::Placed { m, of: Box::new(Recipe::Extrude { outline, z0: z, z1: lift, sweeps: Vec::new() }) }
+            }
             _ => continue,
         };
         made.push((h, recipe));
     }
     if made.is_empty() {
-        return Err(EngineError::Other("Select closed polylines or circles.".into()));
+        return Err(EngineError::Other("Select closed polylines or circles (or closed 3D polylines in one plane).".into()));
     }
     let mut out = Vec::new();
     for (h, recipe) in made {
@@ -642,7 +649,7 @@ fn revolve(s: &mut Session, hs: &[Handle], a: Vec2, b: Vec2, degrees: f64) -> Re
         })
         .collect();
     if made.is_empty() {
-        return Err(EngineError::Other("Select closed polylines or circles.".into()));
+        return Err(EngineError::Other("Select closed polylines or circles (or closed 3D polylines in one plane).".into()));
     }
     let mut out = Vec::new();
     for (h, recipe) in made {

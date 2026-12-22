@@ -547,6 +547,8 @@ impl Session {
         }
         match step {
             Ok(Step::Continue) => {
+                #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): LINE's segments onto the work plane as they come.
+                cmd::workplane::place_new(self, &run.before, &run.id);
                 self.running = Some(run);
                 Ok(())
             }
@@ -641,6 +643,8 @@ impl Session {
         if let Some(m) = cmd::blocks::refedit::after_command(self, &run.before, &run.id) {
             self.echo(m);
         }
+        #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): what it drew onto the work plane.
+        cmd::workplane::place_new(self, &run.before, &run.id);
         self.after_command(Some(&run.before), None, true);
         // A transparent command's changes belong to the command it ran inside, and a command a
         // LISP routine ran belongs to the routine's single undo step (the routine keeps it for U

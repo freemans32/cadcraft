@@ -42,6 +42,8 @@ mod sanitary;
 mod section;
 #[cfg(feature = "3d")]
 mod solid3d; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
+pub mod workplane; // perso-3d (FORK-3D.md)
 mod slab;
 mod structure;
 mod subnet;
@@ -326,6 +328,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(lisp::specs());
         #[cfg(feature = "3d")]
         v.extend(solid3d::specs());
+        #[cfg(feature = "3d")]
+        v.extend(workplane::specs());
         v
     })
 }

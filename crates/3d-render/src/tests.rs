@@ -28,6 +28,22 @@ fn lines_keep_their_z_and_a_thickness_stands_up() {
     assert!(s.tris.iter().all(|t| t.p.iter().all(|p| p.z >= -1e-9 && p.z <= 30.0 + 1e-9)));
 }
 
+/// The line through a pixel meets the nearer of two faces first, whichever way it is looked along.
+#[test]
+fn a_line_hits_the_nearer_face() {
+    let mut d = Drawing::default();
+    for z in [0.0, 10.0] {
+        let c = [Vec3::new(0.0, 0.0, z), Vec3::new(10.0, 0.0, z), Vec3::new(10.0, 10.0, z), Vec3::new(0.0, 10.0, z)];
+        add(&mut d, EntityKind::Face3d(Face3d { corners: c, hidden_edges: 0 }), Common::default());
+    }
+    let s = Scene::of_model(&d);
+    let (k, t) = s.hit(Vec3::new(5.0, 4.0, 100.0), Vec3::new(0.0, 0.0, -1.0), false).unwrap();
+    assert!((k - 90.0).abs() < 1e-9 && t.p.iter().all(|p| p.z == 10.0));
+    let (_, t) = s.hit(Vec3::new(5.0, 4.0, -100.0), Vec3::new(0.0, 0.0, 1.0), false).unwrap();
+    assert!(t.p.iter().all(|p| p.z == 0.0));
+    assert!(s.hit(Vec3::new(50.0, 4.0, 100.0), Vec3::new(0.0, 0.0, -1.0), true).is_none());
+}
+
 /// What is in front hides what is behind, and the pick buffer names it.
 #[test]
 fn nearer_face_hides_the_farther_one_and_is_picked() {
@@ -139,6 +155,13 @@ fn a_pixel_meets_the_ground_under_it() {
         let (_, right, _) = cam.axes();
         let side = cam.on_plane(150.0, 100.0, 200, 200, 0.0).unwrap();
         assert!((side - mid).dot(right) > 0.0 && side.z.abs() < 1e-9, "fov {fov}: {side:?}");
+    }
+    // A point shows at the pixel whose line meets it, in both projections.
+    for fov in [0.0, PERSPECTIVE_FOV] {
+        let cam = Camera { target: Vec3::new(100.0, 50.0, 0.0), fov, ..Camera::default() };
+        let p = cam.on_plane(37.0, 141.0, 200, 200, 0.0).unwrap();
+        let (x, y) = cam.project(p, 200, 200).unwrap();
+        assert!((x - 37.0).abs() < 1e-6 && (y - 141.0).abs() < 1e-6, "fov {fov}: {x} {y}");
     }
     // Looking level, the sky never meets the ground in perspective.
     let level = Camera { pitch: 0.0, fov: PERSPECTIVE_FOV, ..Camera::default() };

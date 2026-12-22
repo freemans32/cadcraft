@@ -95,6 +95,28 @@ impl Camera {
         }
     }
 
+    /// Where point `p` shows in a `width` × `height` image (`None`: behind the eye).
+    pub fn project(&self, p: Vec3, width: u32, height: u32) -> Option<(f64, f64)> {
+        let (back, right, up) = self.axes();
+        let (cx, cy) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+        if self.fov > 0.0 && self.fov < 170.0 {
+            let focal = cy / (self.fov.to_radians() / 2.0).tan();
+            let v = p - (self.target + back * (focal / self.scale));
+            let depth = -v.dot(back);
+            (depth > 1e-9).then(|| (cx + v.dot(right) * focal / depth, cy - v.dot(up) * focal / depth))
+        } else {
+            let v = p - self.target;
+            Some((cx + v.dot(right) * self.scale, cy - v.dot(up) * self.scale))
+        }
+    }
+
+    /// Where pixel (`x`, `y`) meets the plane through `o` square to `n`, if it looks towards it.
+    pub fn on_plane_through(&self, x: f64, y: f64, width: u32, height: u32, o: Vec3, n: Vec3) -> Option<Vec3> {
+        let (e, d) = self.ray(x, y, width, height);
+        let t = (o - e).dot(n) / d.dot(n);
+        (t.is_finite() && (t > 0.0 || self.fov <= 0.0)).then(|| e + d * t)
+    }
+
     /// Where pixel (`x`, `y`) meets the plane at height `z`, if it looks towards it.
     pub fn on_plane(&self, x: f64, y: f64, width: u32, height: u32, z: f64) -> Option<Vec3> {
         let (o, d) = self.ray(x, y, width, height);

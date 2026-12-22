@@ -3,15 +3,18 @@
 //! it orbits; in 3D, a click on one of its faces looks from that side, the Top face goes back to
 //! the plan view where drawing works as before. In 3D: middle drag pans, Shift + middle drag or a
 //! drag on the cube orbits, the wheel zooms about the pointer. A click selects the object under
-//! the pointer; at a prompt it gives that object, or the point where the pointer meets the ground
-//! (Z = 0). The command line works as in the plan view.
+//! the pointer; at a prompt it gives that object, or the point where the pointer meets the work
+//! plane: the current UCS's XY plane, the ground until "Draw on a Face" puts it on the face clicked
+//! next (and looks at it). Drawing commands draw in that plane ([`cadcraft_engine::cmd::workplane`]);
+//! "Ground" puts it back. The command line works as in the plan view.
 
 use std::sync::{Arc, LazyLock, Mutex};
 
 use cadcraft_3d_render::{Camera, Frame, PERSPECTIVE_FOV, Scene, Style, render_styled};
 use cadcraft_color::Rgb;
+use cadcraft_engine::cmd::workplane::draws_on_plane;
 use cadcraft_engine::prompt::Input;
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Vec2, Vec3};
 use egui::{Pos2, Rect, Sense, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -41,6 +44,8 @@ struct Main {
     frame: Option<Frame>,
     /// The current drag began on the cube: it orbits.
     cube_drag: bool,
+    /// The next click picks the face the work plane goes to.
+    face_mode: bool,
 }
 
 // ponytail: one 3D view for the whole program (it has one drawing area); per-window state if
@@ -54,6 +59,12 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     if params.get("plan").and_then(Value::as_bool) == Some(true) {
         m.on = false;
         drop(m);
+        // The plan view draws on the ground.
+        app.session.plane_draw = false;
+        let u = app.session.ucs();
+        if !(u.is_planar() && u.origin.z.abs() <= 1e-9) {
+            app.run("ucs.world", json!({}))?;
+        }
         return app.run("zoom.extents", json!({})).map(|_| json!({"view": "plan"}));
     }
     let (yaw, pitch) = if params.get("home").and_then(Value::as_bool) == Some(true) {
@@ -67,6 +78,7 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     };
     m.on = true;
     m.refit = Some((yaw, pitch));
+    app.session.plane_draw = true;
     Ok(json!({"view": "3d", "yaw": yaw, "pitch": pitch}))
 }
 
@@ -166,20 +178,51 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if let Some(t) = &m.tex {
         painter.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
     }
+    let u = app.session.ucs();
+    let ground = u.is_planar() && u.origin.z.abs() <= 1e-9;
+    if !ground {
+        plane_axes(ui, rect, &cam, size, ppp, &u);
+    }
     let face = cube(ui, rect, &cam, hover);
 
-    style_bar(&mut m, ui, rect);
+    let to_ground = style_bar(&mut m, ui, rect, ground);
+    let running = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
+    // A point of the work plane, as the running command takes it.
+    let local = !u.is_planar() && draws_on_plane(&app.session, &running);
+    let plane_point = |x: f64, y: f64| {
+        let p = cam.on_plane_through(x, y, size[0], size[1], u.origin, u.z())?;
+        Some(if local {
+            let l = u.to_ucs3(p);
+            Vec2::new(l.x, l.y)
+        } else {
+            p.xy()
+        })
+    };
+    // Direct distance entry aims at the pointer.
+    if let Some(at) = hover
+        && let Some(p) = plane_point(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp)
+    {
+        app.session.cursor = p;
+    }
 
     // ---------- clicks ----------
     let mut look: Option<Value> = None;
     let mut input: Option<Input> = None;
     let mut pick: Option<cadcraft_doc::Handle> = None;
+    let mut plane: Option<Value> = to_ground.then(|| json!({"option": "world"}));
     if resp.clicked()
         && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
     {
         if let Some((yaw, pitch)) = face {
             // The Top face is the plan view, where drawing works.
             look = Some(if pitch > 89.0 { json!({"plan": true}) } else { json!({"yaw": yaw, "pitch": pitch}) });
+        } else if at.distance(cube_center(rect)) >= CUBE_REACH && m.face_mode {
+            let (x, y) = (f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp);
+            m.face_mode = false;
+            match face_plane(&m.scene, &cam, x, y, size) {
+                Some((params, view)) => (plane, look) = (Some(params), Some(view)),
+                None => app.session.echo(crate::tl!("No face under the pointer.").to_string()),
+            }
         } else if at.distance(cube_center(rect)) >= CUBE_REACH {
             let (x, y) = (f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp);
             let under = m.frame.as_ref().and_then(|f| {
@@ -189,7 +232,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
             if app.session.prompting() {
                 input = match under {
                     Some(h) if app.session.picking_objects() => Some(Input::Pick(vec![h])),
-                    _ => cam.on_plane(x, y, size[0], size[1], 0.0).map(|p| Input::Point(Vec2::new(p.x, p.y))),
+                    _ => plane_point(x, y).map(Input::Point),
                 };
             } else {
                 pick = under;
@@ -199,6 +242,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         input = Some(Input::Enter);
     }
     drop(m);
+    if let Some(params) = plane
+        && let Err(e) = app.run("ucs", params)
+    {
+        app.session.echo(e);
+    }
     if let Some(params) = look
         && let Err(e) = app.run("ui.view3d.look", params)
     {
@@ -277,10 +325,12 @@ fn highlight(f: &mut Frame, sel: &[cadcraft_doc::Handle], hi: egui::Color32) {
     }
 }
 
-/// The visual style and the perspective switch, top left.
-fn style_bar(m: &mut Main, ui: &mut egui::Ui, rect: Rect) {
-    let bar = Rect::from_min_size(rect.min + vec2(8.0, 6.0), vec2(320.0, 22.0));
-    let (mut style, mut perspective) = (m.style, m.perspective);
+/// The visual style, the perspective switch and the work plane's buttons, top left; true when
+/// "Ground" was clicked.
+fn style_bar(m: &mut Main, ui: &mut egui::Ui, rect: Rect, ground: bool) -> bool {
+    let bar = Rect::from_min_size(rect.min + vec2(8.0, 6.0), vec2(560.0, 22.0));
+    let (mut style, mut perspective, mut face_mode) = (m.style, m.perspective, m.face_mode);
+    let mut to_ground = false;
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         egui::ComboBox::from_id_salt("perso3d.main.style")
             .selected_text(crate::i18n::t(style.name()))
@@ -292,6 +342,49 @@ fn style_bar(m: &mut Main, ui: &mut egui::Ui, rect: Rect) {
             .response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, crate::tl!("Visual style")));
         ui.checkbox(&mut perspective, crate::tl!("Perspective"));
+        ui.toggle_value(&mut face_mode, crate::tl!("Draw on a Face"))
+            .on_hover_text(crate::tl!("Click a face: the work plane goes onto it and the view looks at it."));
+        let back = ui.add_enabled(!ground, egui::Button::new(crate::tl!("Ground")));
+        to_ground = back.on_hover_text(crate::tl!("Draw on the ground again (World UCS).")).clicked();
     });
-    (m.style, m.perspective) = (style, perspective);
+    (m.style, m.perspective, m.face_mode) = (style, perspective, face_mode);
+    to_ground
+}
+
+/// The face under pixel (`x`, `y`): the UCS Face parameters that put the work plane on it (origin
+/// at its nearest corner, X level, Y up the face; on a level face X along +X) and the view that
+/// looks straight at it.
+fn face_plane(scene: &Scene, cam: &Camera, x: f64, y: f64, size: [u32; 2]) -> Option<(Value, Value)> {
+    let (o, d) = cam.ray(x, y, size[0], size[1]);
+    let (k, t) = scene.hit(o, d, cam.fov <= 0.0)?;
+    let [a, b, c] = t.p;
+    let mut n = (b - a).cross(c - a).normalized();
+    if n.dot(d) > 0.0 {
+        n = n * -1.0;
+    }
+    let hit = o + d * k;
+    let origin = t.p.into_iter().min_by(|p, q| (*p - hit).len().total_cmp(&(*q - hit).len()))?;
+    let level = n.z.abs() > 0.999;
+    let xd = if level { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::Z.cross(n).normalized() };
+    let yd = n.cross(xd);
+    let pt = |v: Vec3| json!([v.x, v.y, v.z]);
+    let params = json!({"option": "face", "origin": pt(origin), "xPoint": pt(origin + xd), "xyPoint": pt(origin + yd)});
+    let yaw = if level { -90.0 } else { n.y.atan2(n.x).to_degrees() };
+    Some((params, json!({"yaw": yaw, "pitch": n.z.clamp(-1.0, 1.0).asin().to_degrees()})))
+}
+
+/// The work plane's X and Y axes from its origin, so one sees where drawing goes.
+fn plane_axes(ui: &egui::Ui, rect: Rect, cam: &Camera, size: [u32; 2], ppp: f64, u: &cadcraft_engine::ucs::UcsFrame) {
+    let tk = Tokens::get();
+    let screen = |p: Vec3| cam.project(p, size[0], size[1]).map(|(x, y)| rect.min + vec2((x / ppp) as f32, (y / ppp) as f32));
+    // 60 points long at the origin's depth (in perspective, near enough).
+    let len = 60.0 * ppp / cam.scale;
+    let Some(o) = screen(u.origin) else { return };
+    let p = ui.painter_at(rect);
+    for (axis, col, name) in [(u.x, tk.axis_x, "X"), (u.y, tk.axis_y, "Y")] {
+        if let Some(e) = screen(u.origin + axis * len) {
+            p.line_segment([o, e], egui::Stroke::new(2.0, col));
+            p.text(e, egui::Align2::CENTER_CENTER, name, egui::FontId::proportional(12.0), col);
+        }
+    }
 }

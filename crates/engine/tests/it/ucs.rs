@@ -262,7 +262,14 @@ fn ucs_view_and_the_tilted_options() {
         assert!(logged(&s, "not available yet"), "{k}");
         assert!(s.running.is_some(), "{k}: still at the prompt");
         s.cancel();
-        assert!(s.execute("ucs", &json!({"option": k})).unwrap_err().to_string().contains("not available yet"), "{k}");
+        let r = s.execute("ucs", &json!({"option": k}));
+        if cfg!(feature = "3d") {
+            // perso-3d (FORK-3D.md): tilted UCSs exist as JSON; X and Y turn 90° by default,
+            // ZAxis and Face need their points.
+            assert_eq!(r.is_ok(), matches!(k, "x" | "y"), "{k}: {r:?}");
+        } else {
+            assert!(r.unwrap_err().to_string().contains("not available yet"), "{k}");
+        }
     }
 }
 
@@ -831,8 +838,14 @@ fn ucs_origin_moves_a_tilted_ucs_and_keeps_its_axes() {
     s.execute("ucs.origin", &json!({"origin": [1, 2, 3]})).unwrap();
     let u = s.ucs();
     assert!(near3(u.origin, Vec3::new(1.0, 2.0, 3.0)) && near3(u.y, Vec3::new(0.0, 0.0, 1.0)), "{u:?}");
-    assert!(s.execute("ucs", &json!({"option": "origin", "origin": [0, 0], "xPoint": [1, 0]})).is_err());
-    assert!(near3(s.ucs().origin, Vec3::new(1.0, 2.0, 3.0)));
+    let r = s.execute("ucs", &json!({"option": "origin", "origin": [0, 0], "xPoint": [1, 0]}));
+    if cfg!(feature = "3d") {
+        // perso-3d (FORK-3D.md): new tilted axes are taken; Y stays square to X and the old Z.
+        assert!(r.is_ok() && near3(s.ucs().y, Vec3::new(0.0, 0.0, 1.0)), "{r:?}");
+    } else {
+        assert!(r.is_err());
+        assert!(near3(s.ucs().origin, Vec3::new(1.0, 2.0, 3.0)));
+    }
 }
 
 /// A UCS save refused (the name exists and isn't to be replaced) leaves the drawing unmodified.

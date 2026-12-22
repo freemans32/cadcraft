@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
                  the axes stay), angle? (z: degrees counterclockwise about Z, default UCSAXISANG), action?: restore|save|delete|list \
                  (named), name? (named; delete and list take wildcards and commas), replace?: bool (save over an existing name), \
                  handle?, at? (object: the object and the point it is picked at)} → {ucs: {name, origin, xAxis, yAxis}}. Points \
-                 are world coordinates. x, y, zaxis and face tilt the UCS out of the XY plane and are not available yet.",
+                 are world coordinates. x (angle?), y (angle?), zaxis (origin, zPoint) and face (origin, xPoint, xyPoint: three points of the face) tilt the UCS out of the XY plane; only 3D builds have them.",
             )
             .interactive(|_| Ok(Box::new(UcsM::default()))),
         CommandSpec::new("ucs.world", "World", |s, p| run_ucs(s, &with_option(p, "world")))
@@ -89,7 +89,7 @@ fn point3(v: &Value) -> Option<Vec3> {
     p.is_finite().then_some(p)
 }
 
-fn point3_param(cmd: &str, p: &Value, key: &str) -> Result<Option<Vec3>> {
+pub(super) fn point3_param(cmd: &str, p: &Value, key: &str) -> Result<Option<Vec3>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => point3(v).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a finite point [x, y] or [x, y, z]"))),
@@ -142,6 +142,9 @@ fn run_ucs(s: &mut Session, p: &Value) -> Result<Value> {
                 other => return Err(bad("ucs", format!("unknown named action `{other}` (restore, save, delete or list)"))),
             }
         }
+        #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): tilted UCSs, for drawing on a face in 3D.
+        "x" | "y" | "zaxis" | "za" | "face" | "f" => super::workplane::tilt(s, &option, p)?,
+        #[cfg(not(feature = "3d"))]
         "x" | "y" | "zaxis" | "za" | "face" | "f" => return Err(bad("ucs", tilted_message(&option))),
         other => return Err(bad("ucs", format!("unknown option `{other}`"))),
     }
@@ -179,7 +182,7 @@ fn set_by_points(s: &mut Session, origin: Vec3, x: Option<Vec3>, xy: Option<Vec3
     let f = s.ucs().from_points(origin, x, xy).ok_or_else(|| EngineError::Other("Those points don't define a UCS: they lie on one line.".into()))?;
     // Only new axes are refused out of the XY plane: a new origin alone keeps the axes the UCS
     // has, tilted or not, as the interactive Origin option does.
-    if x.is_some() && !f.is_planar() {
+    if cfg!(not(feature = "3d")) && x.is_some() && !f.is_planar() {
         return Err(EngineError::Other("That UCS is tilted out of the XY plane (or turned over), which is not available yet.".into()));
     }
     s.set_ucs(f, "")

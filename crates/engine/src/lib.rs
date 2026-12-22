@@ -213,6 +213,9 @@ pub struct Session {
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <").
     pub plot_window: Option<cadcraft_geom::Bounds2>,
+    /// perso-3d (FORK-3D.md): drawing commands draw in the current UCS's plane ([`cmd::workplane`]).
+    #[cfg(feature = "3d")]
+    pub plane_draw: bool,
     /// AutoLISP: each drawing's symbols and the routine running ([`lisp`]).
     lisp: lisp::LispState,
     /// How the last LISP run ended (its value or error message).
@@ -297,6 +300,8 @@ impl Session {
             last_used: LastUsed::default(),
             clipboard_source: None,
             plot_window: None,
+            #[cfg(feature = "3d")]
+            plane_draw: false,
             lisp: lisp::LispState::default(),
             lisp_last: None,
             hatch_picks: None,

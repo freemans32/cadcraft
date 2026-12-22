@@ -5006,3 +5006,9 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	SW Isometric	Isométrique SO
 	NE Isometric	Isométrique NE
 	NW Isometric	Isométrique NO
+	Work Plane	Plan de travail
+	Draw on a Face	Dessiner sur une face
+	Click a face: the work plane goes onto it and the view looks at it.	Cliquez une face : le plan de travail s'y pose et la vue se tourne vers elle.
+	Ground	Sol
+	Draw on the ground again (World UCS).	Dessiner de nouveau au sol (SCU général).
+	No face under the pointer.	Aucune face sous le pointeur.

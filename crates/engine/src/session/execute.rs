@@ -63,6 +63,10 @@ impl Session {
         };
         // Opening or closing the Block Editor swaps the whole drawing. OPTIONS changes only
         // header spacing, so it must not re-solve constraints or update geometry either.
+        #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): what it drew onto the work plane.
+        if let Some((b, ..)) = &before {
+            cmd::workplane::place_new(self, b, spec.id);
+        }
         if spec.id != "options" && self.state().is_ok_and(|s| s.block_edit.is_some()) == editing {
             self.after_command(before.as_ref().map(|b| &b.0), before.as_ref().map(|b| b.2), spec.undoable && result.is_ok());
         }
