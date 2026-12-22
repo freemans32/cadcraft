@@ -159,13 +159,20 @@ impl WallComponent {
     }
     /// The same component with studs `width_mm` wide every `spacing_mm` (centre to centre), as long as the wall is high, or `length_mm` when it is given.
     pub fn framed(mut self, width_mm: f64, spacing_mm: f64, length_mm: Option<f64>, color: Color) -> Self {
-        self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color, doubled: false, double_above_mm: None });
+        self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color, doubled: false, double_above_mm: None, rails_top: 0, rails_bottom: 0, rail_length_mm: None });
         self
     }
     /// The studs are doubled above this wall height, mm (no-op on a component without studs).
     pub fn doubled_above(mut self, height_mm: f64) -> Self {
         if let Some(st) = self.studs.as_mut() {
             st.double_above_mm = Some(height_mm);
+        }
+        self
+    }
+    /// The rails of the studs: `top` rows along the whole wall at the top and `bottom` at the bottom, bars `bar_mm` long (no-op without studs).
+    pub fn railed(mut self, top: u8, bottom: u8, bar_mm: f64) -> Self {
+        if let Some(st) = self.studs.as_mut() {
+            (st.rails_top, st.rails_bottom, st.rail_length_mm) = (top, bottom, Some(bar_mm));
         }
         self
     }

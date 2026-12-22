@@ -29,6 +29,19 @@ pub struct StudSpec {
     /// boards, so it is the user's own value (from the maker's tables or the code that applies), never one chosen here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub double_above_mm: Option<f64>,
+    /// The rails the studs sit in (the plates of a timber frame, the top and bottom tracks of a metal one): how many rows run along the whole
+    /// wall at the top and at the bottom. They are not drawn (hidden behind the studs in plan), only counted.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rails_top: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rails_bottom: u8,
+    /// The length of one rail as it is bought, mm (3000 for a metal track, 6000 for a timber plate); `None`: the length of the wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail_length_mm: Option<f64>,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 impl StudSpec {
@@ -41,6 +54,9 @@ impl StudSpec {
         let ok = |v: f64, max: f64| v.is_finite() && v > 0.0 && v <= max;
         if !self.double_above_mm.is_none_or(|h| ok(h, 20_000.0)) {
             return Err(invalid(format!("Component \"{name}\": the height above which the studs are doubled must be above 0.")));
+        }
+        if self.rails_top > 10 || self.rails_bottom > 10 || !self.rail_length_mm.is_none_or(|l| ok(l, 20_000.0)) {
+            return Err(invalid(format!("Component \"{name}\": at most 10 rows of rails, each a length above 0.")));
         }
         if !ok(self.width_mm, 2000.0) || !ok(self.spacing_mm, 5000.0) || self.spacing_mm < self.width_mm || !self.length_mm.is_none_or(|l| ok(l, 20_000.0)) {
             return Err(invalid(format!("Component \"{name}\": the studs need a width, a spacing (at least the width) and a length above 0.")));
@@ -60,6 +76,8 @@ pub struct StudCount {
     /// Doubled studs count twice: `count` is the number of pieces.
     pub count: usize,
     pub doubled: bool,
+    /// The row counts the rails (plates, tracks) of the component, not its studs: `length_mm` is then the length of one bar.
+    pub rail: bool,
 }
 
 /// One stud: its component, and its four corners in the block's coordinates.
@@ -174,23 +192,41 @@ impl WallParams {
         let reach = self.boundaries().iter().fold(0.0_f64, |m, b| m.max(b.abs()));
         let Ok(joins) = super::joins(&self.centreline(), self.closed, reach) else { return Vec::new() };
         let studs = self.studs(&joins);
-        self.style
-            .components
-            .iter()
-            .enumerate()
-            .filter_map(|(k, c)| {
-                let st = c.studs?;
-                let doubled = st.is_doubled(self.height);
-                let count = studs.iter().filter(|s| s.component == k).count() * if doubled { 2 } else { 1 };
-                (count > 0).then(|| StudCount {
+        // The length of the wall along its segments, mm: the rails run over all of it.
+        let n = joins.len();
+        let segs = if self.closed { n } else { n.saturating_sub(1) };
+        let along_mm: f64 = (0..segs).filter_map(|i| Some(joins.get(i)?.at.dist(joins.get((i + 1) % n)?.at))).sum::<f64>() * self.units.mm_per_unit;
+        let mut out = Vec::new();
+        for (k, c) in self.style.components.iter().enumerate() {
+            let Some(st) = c.studs else { continue };
+            let doubled = st.is_doubled(self.height);
+            let count = studs.iter().filter(|s| s.component == k).count() * if doubled { 2 } else { 1 };
+            if count > 0 {
+                out.push(StudCount {
                     component: c.name.clone(),
                     width_mm: st.width_mm,
                     depth_mm: c.thickness,
                     length_mm: st.length_mm.unwrap_or(self.height),
                     count,
                     doubled,
-                })
-            })
-            .collect()
+                    rail: false,
+                });
+            }
+            let rows = usize::from(st.rails_top) + usize::from(st.rails_bottom);
+            if rows > 0 && along_mm > 0.0 && c.thickness > 0.0 {
+                let bar = st.rail_length_mm.unwrap_or(along_mm);
+                out.push(StudCount {
+                    component: c.name.clone(),
+                    width_mm: st.width_mm,
+                    depth_mm: c.thickness,
+                    length_mm: bar,
+                    // Bars end to end, the offcut of one row starting the next.
+                    count: (along_mm * rows as f64 / bar - 1e-9).ceil().max(1.0) as usize,
+                    doubled: false,
+                    rail: true,
+                });
+            }
+        }
+        out
     }
 }

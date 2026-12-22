@@ -7,7 +7,9 @@ const BRICK: &str = "Brick 200 + mineral wool 120 + plasterboard";
 const PARTITION: &str = "Partition 72/48";
 
 fn add(d: &mut Drawing, style: &str, path: &[(f64, f64)], justification: WallJustification) -> Handle {
-    let style = standard_wall_styles().into_iter().find(|s| s.name == style).unwrap();
+    let mut style = standard_wall_styles().into_iter().find(|s| s.name == style).unwrap();
+    // The brick wall without its exterior render: these tests read its brick, wool and plasterboard alone.
+    style.components.retain(|c| c.name != "Render");
     let p = WallParams {
         style,
         path: path.iter().map(|&(x, y)| Vec2::new(x, y)).collect(),

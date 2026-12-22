@@ -1442,6 +1442,12 @@
 	Roof window	Fenêtre de toit
 	Concrete 200	Béton 200
 	Brick 200 + mineral wool 120 + plasterboard	Brique 200 + laine minérale 120 + BA13
+	Brick 200 + mineral wool 120 + plasterboard on furring channels	Brique 200 + laine minérale 120 + BA13 sur fourrures verticales
+	Furring channels	Fourrures verticales
+	Rails	Lisses et rails
+	Rails at the top	Lisses en haut
+	Rails at the bottom	Lisses en bas
+	Rail length (mm)	Longueur d'une lisse (mm)
 	Concrete block 200 + EPS 100 + plasterboard	Parpaing 200 + PSE 100 + BA13
 	Timber frame 145	Ossature bois 145
 	Timber frame 145 + wood fibre	Ossature bois 145 + laine de bois
