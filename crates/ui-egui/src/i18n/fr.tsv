@@ -4960,8 +4960,8 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	3D View	Vue 3D
 	No drawing open	Aucun dessin ouvert
 	Some objects are left out	Certains objets sont laissés de côté
-	Top	Dessus
-	Front	Face
+	Top	Haut
+	Front	Avant
 	SE Isometric	Isométrique SE
 	Specify radius	Spécifiez le rayon
 	Specify height of extrusion	Spécifiez la hauteur d'extrusion
@@ -4977,7 +4977,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Specify axis endpoint	Spécifiez l'extrémité de l'axe
 	Specify angle of revolution <360>	Spécifiez l'angle de révolution <360>
 	The axis needs two different points.	L'axe demande deux points différents.
-	Bottom	Dessous
+	Bottom	Bas
 	Back	Arrière
 	Shaded with edges	Ombré avec arêtes
 	Shaded	Ombré
@@ -5052,5 +5052,5 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	NW	NO
 	SE	SE
 	SW	SO
-	T	D
-	B	D
+	T	H
+	B	B
