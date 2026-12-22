@@ -625,3 +625,36 @@ fn the_power_given_to_a_unit_wins_over_the_one_its_label_says() {
     let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
     assert_eq!((unit.capacity_kw, unit.heating_kw), (Some(5.6), Some(6.3)));
 }
+
+#[test]
+fn the_lines_and_polylines_of_a_layer_become_cables_of_a_circuit_and_a_section() {
+    let mut s = metric_on("ELEC");
+    // A single line, and a polyline of two segments.
+    s.execute("line", &json!({ "points": [[0, 0], [4000, 0]] })).unwrap();
+    s.execute("pline", &json!({ "points": [[0, 1000], [3000, 1000], [3000, 3000]] })).unwrap();
+    let before = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::cable_of(e).is_some()).count();
+    assert_eq!(before, 0);
+    let r = s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:lighting", "circuit": "TD1-C2", "size": "3G1.5" }] })).unwrap();
+    assert_eq!(r["problems"], json!([]), "{r}");
+    let cables: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::cable_of(e)).collect();
+    assert_eq!(cables.len(), 3, "one run per segment: {r}");
+    assert!(cables.iter().all(|c| c.usage == cadcraft_doc::CableUsage::Lighting && c.circuit == "TD1-C2"));
+    // The preview counts them too, so the window can offer to convert.
+    let p = s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:lighting" }], "preview": true })).unwrap();
+    assert_eq!(p["objects"], json!(3), "{p}");
+    assert!(s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:nonsense" }] })).is_err());
+}
+
+#[test]
+fn a_library_model_chosen_for_a_unit_gives_its_size_and_its_power() {
+    let mut s = metric_on("CVC");
+    let mut cassette = square(570.0);
+    for (a, b) in [([0.0, 400.0], [0.0, 687.0]), ([0.0, -400.0], [0.0, -687.0]), ([400.0, 0.0], [687.0, 0.0]), ([-400.0, 0.0], [-687.0, 0.0])] {
+        cassette.push((a, b));
+    }
+    block_of(&mut s, "Cassette 4 voies", &cassette, [5000.0, 0.0]);
+    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "model": "Cassette 950 10 kW" }] })).unwrap();
+    assert_eq!(done["problems"], json!([]), "{done}");
+    let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
+    assert_eq!((unit.length_mm, unit.capacity_kw), (950.0, Some(10.0)));
+}

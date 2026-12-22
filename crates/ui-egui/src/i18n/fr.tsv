@@ -5082,3 +5082,9 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	{n} is not loaded: it is not counted.	{n} n'est pas chargé : il n'est pas compté.
 	{n} has drawings attached of its own: they are not counted.	{n} a ses propres dessins attachés : ils ne sont pas comptés.
 	{n}: the outer walls have a gap, so inner faces are counted in the façades.	{n} : les murs extérieurs ont un trou, des faces intérieures sont donc comptées dans les façades.
+	Power cables (one per line)	Câbles de force (un par trait)
+	Lighting cables (one per line)	Câbles d'éclairage (un par trait)
+	Data cables (one per line)	Câbles courants faibles (un par trait)
+	Safety cables (one per line)	Câbles de sécurité (un par trait)
+	Bus cables (one per line)	Câbles de bus (un par trait)
+	Remote control cables (one per line)	Câbles de télécommande (un par trait)

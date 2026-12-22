@@ -887,15 +887,120 @@ fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str)
     Ok(done)
 }
 
-/// The closed polylines of `layers`.
-fn outlines(d: &Drawing, layers: &[String]) -> Vec<Handle> {
-    d.model.iter().filter(|e| same(&e.common.layer, layers) && matches!(&e.kind, EntityKind::LwPolyline(p) if p.closed)).map(|e| e.handle).collect()
+/// An outline to make a slab, a ceiling or a roof from: a closed polyline of the drawing, or points traced from what the layer holds.
+enum Outline {
+    Handle(Handle),
+    Points(Vec<Vec2>),
+}
+
+/// The convex hull of `pts` (counter-clockwise).
+fn hull(mut pts: Vec<Vec2>) -> Vec<Vec2> {
+    pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    pts.dedup_by(|a, b| a.dist(*b) < 1e-9);
+    if pts.len() < 3 {
+        return pts;
+    }
+    let cross = |o: Vec2, a: Vec2, b: Vec2| (a - o).cross(b - o);
+    let mut out: Vec<Vec2> = Vec::new();
+    for pass in 0..2 {
+        let start = out.len();
+        for &p in &pts {
+            while out.len() >= start + 2 && cross(out[out.len() - 2], out[out.len() - 1], p) <= 0.0 {
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+        if pass == 0 {
+            pts.reverse();
+        }
+    }
+    out
+}
+
+/// The outlines of `layers`: their closed polylines; else the loops of their hatches (a slab drawn as a hatched area); else, for what is drawn
+/// with lines and open polylines (a roof: its outline and its ridge), the convex hull of all of it. A roof drawn with faces (its pitches) is one
+/// outline around all of them (`one_piece`); hatches win over faces when a layer has both.
+fn outlines(d: &Drawing, layers: &[String], one_piece: bool) -> Vec<Outline> {
+    let on: Vec<&Entity> = d.model.iter().filter(|e| same(&e.common.layer, layers)).map(AsRef::as_ref).collect();
+    let closed: Vec<Outline> =
+        on.iter().filter(|e| matches!(&e.kind, EntityKind::LwPolyline(p) if p.closed)).map(|e| Outline::Handle(e.handle)).collect();
+    if !closed.is_empty() {
+        return closed;
+    }
+    let ext = d.extents(&cadcraft_doc::Space::Model);
+    let tol = super::hatch::outline_tol(ext);
+    let one_m2 = (1000.0 / units_mm(d)).powi(2);
+    let mut out: Vec<Outline> = Vec::new();
+    let mut seen: Vec<(i64, i64, i64)> = Vec::new();
+    // Hatched areas, and areas drawn as 3D faces or solids (a roof pitch, a filled slab).
+    let faces = |e: &Entity| -> Vec<Vec<Vec2>> {
+        match &e.kind {
+            EntityKind::Face3d(f) => vec![f.corners.iter().map(|c| c.xy()).collect()],
+            EntityKind::Solid(f) => vec![[f.corners[0], f.corners[1], f.corners[3], f.corners[2]].iter().map(|c| c.xy()).collect()],
+            _ => Vec::new(),
+        }
+    };
+    let hatched = on.iter().any(|e| matches!(e.kind, EntityKind::Hatch(_)));
+    let mut face_points: Vec<Vec2> = Vec::new();
+    for e in on.iter().filter(|e| matches!(e.kind, EntityKind::Hatch(_) | EntityKind::Face3d(_) | EntityKind::Solid(_))) {
+        if hatched != matches!(e.kind, EntityKind::Hatch(_)) {
+            continue;
+        }
+        let polys: Vec<Vec<Vec2>> = match &e.kind {
+            // The outer loops of a hatch (all of them when none says it is the outer one).
+            EntityKind::Hatch(h) => {
+                let any_outer = h.loops.iter().any(|l| l.outer);
+                h.loops.iter().filter(|l| l.outer || !any_outer).map(|l| l.vertices.iter().map(|v| v.p).collect()).collect()
+            }
+            _ => faces(e),
+        };
+        for mut pl in polys {
+            pl.dedup_by(|a, b| a.dist(*b) < 1e-9);
+            if pl.len() > 3 && pl.first().zip(pl.last()).is_some_and(|(a, b)| a.dist(*b) < 1e-9) {
+                pl.pop();
+            }
+            if pl.len() < 3 {
+                continue;
+            }
+            let area = pl.iter().zip(pl.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>().abs() / 2.0;
+            let key = ((area * 100.0).round() as i64, (pl[0].x * 100.0).round() as i64, (pl[0].y * 100.0).round() as i64);
+            if area >= one_m2 && !seen.contains(&key) {
+                seen.push(key);
+                if one_piece && !hatched {
+                    face_points.extend(pl);
+                } else {
+                    out.push(Outline::Points(pl));
+                }
+            }
+        }
+    }
+    if face_points.len() >= 3 {
+        let h = hull(face_points);
+        if h.len() >= 3 {
+            out.push(Outline::Points(h));
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    let pts: Vec<Vec2> = on
+        .iter()
+        .filter(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)))
+        .flat_map(|e| super::hatch::object_polys(d, e, tol, ext))
+        .flatten()
+        .collect();
+    let h = hull(pts);
+    if h.len() >= 3 { vec![Outline::Points(h)] } else { Vec::new() }
 }
 
 fn step_outlines(s: &mut Session, a: &Assign, role: &str, command: &str, extra: &Value, note: &str) -> Result<Done> {
     let mut done = Done::default();
-    for h in outlines(s.doc()?, a.layers_of(role)).into_iter().take(MAX_MADE) {
-        let mut p = json!({ "handle": h.hex() });
+    for o in outlines(s.doc()?, a.layers_of(role), role == "roof").into_iter().take(MAX_MADE) {
+        let mut p = match o {
+            Outline::Handle(h) => json!({ "handle": h.hex() }),
+            Outline::Points(v) => json!({ "points": v.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>() }),
+        };
         if let (Some(o), Some(x)) = (p.as_object_mut(), extra.as_object()) {
             o.extend(x.clone());
         }
@@ -927,10 +1032,65 @@ fn column_centres(d: &Drawing, layers: &[String], blocks: &[String]) -> Vec<[f64
                     out.push([(lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0]);
                 }
             }
+            EntityKind::Hatch(_) | EntityKind::Solid(_) | EntityKind::Face3d(_) if on_layer => {
+                let ext = d.extents(&cadcraft_doc::Space::Model);
+                let pts: Vec<Vec2> = super::hatch::object_polys(d, e, super::hatch::outline_tol(ext), ext).into_iter().flatten().collect();
+                if let Some(c) = small_centre(&pts, small) {
+                    out.push(c);
+                }
+            }
             _ => {}
         }
     }
+    // Lines and open polylines that join into a small shape (a square drawn with four lines).
+    let ext = d.extents(&cadcraft_doc::Space::Model);
+    let tol = super::hatch::outline_tol(ext);
+    let segs: Vec<(Vec2, Vec2)> = d
+        .model
+        .iter()
+        .filter(|e| same(&e.common.layer, layers) && matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)))
+        .flat_map(|e| super::hatch::object_polys(d, e, tol, ext))
+        .flat_map(|pl| pl.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
+        .collect();
+    let mut group: Vec<usize> = (0..segs.len()).collect();
+    fn find(g: &mut [usize], mut i: usize) -> usize {
+        while g[i] != i {
+            g[i] = g[g[i]];
+            i = g[i];
+        }
+        i
+    }
+    let near = small / 1500.0 * 5.0;
+    for (i, si) in segs.iter().enumerate() {
+        for (j, sj) in segs.iter().enumerate().skip(i + 1) {
+            let touch = [si.0, si.1].iter().any(|p| [sj.0, sj.1].iter().any(|q| p.dist(*q) <= near));
+            if touch {
+                let (a, b) = (find(&mut group, i), find(&mut group, j));
+                group[a] = b;
+            }
+        }
+    }
+    let mut clusters: BTreeMap<usize, Vec<Vec2>> = BTreeMap::new();
+    for (i, si) in segs.iter().enumerate() {
+        let r = find(&mut group, i);
+        clusters.entry(r).or_default().extend([si.0, si.1]);
+    }
+    for pts in clusters.values() {
+        // A closed polyline was counted above; a cluster is a shape of at least three sides.
+        if pts.len() >= 6
+            && let Some(c) = small_centre(pts, small)
+        {
+            out.push(c);
+        }
+    }
     out
+}
+
+/// The centre of the box around `pts` when it is no bigger than `small` on a side.
+fn small_centre(pts: &[Vec2], small: f64) -> Option<[f64; 2]> {
+    let first = *pts.first()?;
+    let (lo, hi) = pts.iter().fold((first, first), |(lo, hi), p| (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y))));
+    (hi.x - lo.x <= small && hi.y - lo.y <= small && hi.x - lo.x > 0.0 && hi.y - lo.y > 0.0).then(|| [(lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0])
 }
 
 fn step_columns(s: &mut Session, a: &Assign) -> Result<Done> {
@@ -1070,11 +1230,13 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
     Ok(done)
 }
 
-fn step_sanitary(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
+/// `kinds` says which fixture a block is: block name → kind (what the user chose; a block not in it is read from its name).
+fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Result<Done> {
     let (list, mm) = (refs_named(s.doc()?, a.blocks_of("sanitary")), units_mm(s.doc()?));
     let (mut done, mut converted) = (Done::default(), Vec::new());
     for (h, name, b) in list {
-        let Some(kind) = sanitary_kind(&name) else {
+        let chosen = kinds.get(&name).and_then(Value::as_str).and_then(cadcraft_doc::SanitaryKind::parse).map(cadcraft_doc::SanitaryKind::name);
+        let Some(kind) = chosen.or_else(|| sanitary_kind(&name)) else {
             done.skipped += 1;
             continue;
         };
@@ -1151,7 +1313,7 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
         "column" if any(&["column"]) => Some(step_columns(s, a)?),
         "beam" if any(&["beam"]) => Some(step_runs(s, a, "beam", "beamadd", "The beams have the default section: give each its own in Edit Structure.")?),
         "furniture" if any(&["furniture"]) => Some(step_furniture(s, a, aside, walls.get("furnitureModels").unwrap_or(&Value::Null))?),
-        "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside)?),
+        "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside, walls.get("sanitaryKinds").unwrap_or(&Value::Null))?),
         "rooms" if rooms && any(&["wall"]) => Some(step_rooms(s, a)?),
         "hvac" if a.layers.keys().chain(a.blocks.keys()).any(|r| r.starts_with("hvac")) => Some(step_hvac(s, a)?),
         _ => None,
@@ -1179,7 +1341,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "furnitureModels"])?;
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "furnitureModels", "sanitaryKinds"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1197,7 +1359,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
-        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels") });
+        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "sanitaryKinds": p.get("sanitaryKinds") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
             Ok(Some(mut d)) => {
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.

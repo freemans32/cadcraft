@@ -324,6 +324,16 @@ fn continue_thicker(walls: &mut [Found], reach: f64, mm: f64) {
     }
 }
 
+/// Whether another short thin piece (under 1 m) is joined to an end of `w`: two or more such pieces end to end against a thick wall make a pier.
+fn joined_free(found: &[Found], w: &Found, near: f64, mm: f64) -> bool {
+    found.iter().any(|o| {
+        !(o.a == w.a && o.b == w.b)
+            && o.a.dist(o.b) * mm < 1000.0
+            && o.thick_mm <= 140.0
+            && [o.a, o.b].iter().any(|e| e.dist(w.a) <= near || e.dist(w.b) <= near)
+    })
+}
+
 /// The boxes (min, max, drawing units) of the doors' and windows' drawn lines: what stands in them is not a wall.
 fn opening_boxes(d: &cadcraft_doc::Drawing) -> Vec<(Vec2, Vec2)> {
     let taken = plan(d, false);
@@ -521,13 +531,28 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let near = hvac.to_units(100.0);
     let thick: Vec<(Vec2, Vec2, f64)> = found.iter().filter(|w| w.thick_mm >= 200.0).map(|w| (w.a, w.b, w.thick_mm / hvac.mm_per_unit / 2.0 + near)).collect();
     let on_thick = |p: Vec2| thick.iter().any(|&(a, b, reach)| super::roof::dist_to_segment(p, a, b) <= reach);
-    let at_opening = |p: Vec2| boxes.iter().any(|(lo, hi)| p.x >= lo.x - near && p.x <= hi.x + near && p.y >= lo.y - near && p.y <= hi.y + near);
-    found.retain(|w| {
-        let short_thin = w.a.dist(w.b) * hvac.mm_per_unit < 1000.0 && w.thick_mm <= 140.0;
-        // A return of an opening in a thick wall: it stands on that wall and at the opening.
-        let ret = short_thin && (on_thick(w.a) || on_thick(w.b)) && (at_opening(w.a) || at_opening(w.b));
-        !ret
-    });
+    let reach = hvac.to_units(250.0);
+    let at_opening = |p: Vec2| boxes.iter().any(|(lo, hi)| p.x >= lo.x - reach && p.x <= hi.x + reach && p.y >= lo.y - reach && p.y <= hi.y + reach);
+    // A short thin piece standing on a thick wall (a pier, a jamb) is a return, not a partition; so is a short thin piece joined to one.
+    let mut dropped: Vec<(Vec2, Vec2)> = Vec::new();
+    let touches = |p: Vec2, q: Vec2| p.dist(q) <= near;
+    loop {
+        let before = dropped.len();
+        for w in &found {
+            let short_thin = w.a.dist(w.b) * hvac.mm_per_unit < 1000.0 && w.thick_mm <= 140.0;
+            let gone = dropped.iter().any(|d| d.0 == w.a && d.1 == w.b);
+            let joined = dropped.iter().any(|d| [d.0, d.1].iter().any(|e| touches(*e, w.a) || touches(*e, w.b)));
+            let on_wall = on_thick(w.a) || on_thick(w.b);
+            let at_opening = at_opening(w.a) || at_opening(w.b);
+            if short_thin && !gone && (on_wall && (at_opening || joined_free(&found, w, near, hvac.mm_per_unit)) || joined) {
+                dropped.push((w.a, w.b));
+            }
+        }
+        if dropped.len() == before {
+            break;
+        }
+    }
+    found.retain(|w| !dropped.iter().any(|d| d.0 == w.a && d.1 == w.b));
     continue_thicker(&mut found, hvac.to_units(2500.0), hvac.mm_per_unit);
     for w in &mut found {
         w.layers = layers_of(w, &drawn, hvac.mm_per_unit, hvac.to_units(300.0));

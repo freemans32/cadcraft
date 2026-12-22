@@ -397,3 +397,34 @@ fn a_partition_against_a_window_and_a_return_beside_a_door_leave_the_wall_as_it_
     let thick = |x: f64, y: f64| d.wall_under(cadcraft_geom::Vec2::new(x, y), 1.0).and_then(|h| wall_of(d.entity(h.wall)?)).map(|w| w.style.thickness());
     assert!(thick(150.0, 5000.0).is_some_and(|t| t < 350.0) && thick(6300.0, 8850.0).is_some_and(|t| t > 200.0), "{:?}", thick(150.0, 5000.0));
 }
+
+#[test]
+fn slabs_roofs_and_columns_drawn_with_hatches_lines_or_open_shapes_are_converted() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    // A roof drawn as its outline and its ridge, in lines; a column drawn as four lines; a slab as a hatched area.
+    for (a, b) in [([0, 0], [8000, 0]), ([8000, 0], [8000, 5000]), ([8000, 5000], [0, 5000]), ([0, 5000], [0, 0]), ([0, 2500], [8000, 2500])] {
+        on(&mut s, "A-TOIT", "line", json!({ "points": [a, b] }));
+    }
+    for (a, b) in [([0, 0], [300, 0]), ([300, 0], [300, 300]), ([300, 300], [0, 300]), ([0, 300], [0, 0])] {
+        on(&mut s, "S-POTEAUX", "line", json!({ "points": [a, b] }));
+    }
+    on(&mut s, "BORD", "pline", json!({ "points": [[0, 6000], [4000, 6000], [4000, 9000], [0, 9000]], "closed": true }));
+    on(&mut s, "A-DALLES", "hatch", json!({ "points": [[2000, 7500]], "pattern": "SOLID" }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["roof", "column", "slab"] })).unwrap();
+    let made = |role: &str| r["done"].as_array().unwrap().iter().find(|d| d["role"] == role).map(|d| d["made"].as_u64().unwrap_or(0));
+    assert_eq!(made("roof"), Some(1), "{r}");
+    assert_eq!(made("column"), Some(1), "{r}");
+    assert_eq!(made("slab"), Some(1), "{r}");
+}
+
+#[test]
+fn a_sanitary_block_becomes_the_fixture_the_user_chose_even_when_its_name_says_nothing() {
+    let mut s = plan();
+    on(&mut s, "SANITAIRES", "insert", json!({ "name": "Bloc anonyme", "at": [3000, 1500] }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["sanitary"], "blocks": { "Bloc anonyme": "sanitary" }, "sanitaryKinds": { "Bloc anonyme": "shower" } })).unwrap();
+    let f = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "sanitary").unwrap();
+    assert_eq!(f["made"], json!(1), "{r}");
+    let made = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::sanitary_of(e)).expect("a fixture");
+    assert_eq!(made.kind, cadcraft_doc::SanitaryKind::Shower);
+}

@@ -417,7 +417,7 @@ fn add_run(s: &mut Session, params: &CableParams, a: Vec2, b: Vec2) -> Result<Ha
     s.doc_mut()?.add_cable(&space, common, params.clone(), a, b).map_err(doc_err)
 }
 
-fn run_cable_add(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run_cable_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "cableadd";
     let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
     if pts.len() > MAX_CABLE_POINTS {
