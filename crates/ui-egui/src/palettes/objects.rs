@@ -3050,7 +3050,7 @@ mod tests {
         app.session.set_selection(vec![h]);
         let mut hn = palette(app);
         let thick = |hn: &egui_kittest::Harness<'static, CadApp>, w| {
-            cadcraft_doc::wall_of(hn.state().session.doc().unwrap().entity(w).unwrap()).unwrap().style.components[1].thickness
+            cadcraft_doc::wall_of(hn.state().session.doc().unwrap().entity(w).unwrap()).unwrap().style.components.iter().find(|c| c.name == "Mineral wool").unwrap().thickness
         };
         // The mineral wool, 120 mm.
         let field = hn.get_all_by_value("120").next().unwrap();
@@ -3067,7 +3067,7 @@ mod tests {
         hn.get_by_label("Apply to the whole style").click();
         hn.run_steps(3);
         assert_eq!(thick(&hn, o), 80.0);
-        assert_eq!(hn.state().session.doc().unwrap().wall_style(style).unwrap().components[1].thickness, 80.0);
+        assert_eq!(hn.state().session.doc().unwrap().wall_style(style).unwrap().components.iter().find(|c| c.name == "Mineral wool").unwrap().thickness, 80.0);
     }
 }
 

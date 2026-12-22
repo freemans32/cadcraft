@@ -253,3 +253,18 @@ fn pieces_the_user_says_go_together_are_added_up_into_one_wall_made_of_their_lay
     let names: Vec<String> = s.doc().unwrap().wall_style(style).unwrap().components.iter().map(|c| c.name.clone()).collect();
     assert_eq!(names, ["Exterior render", "Clay brick", "Glass wool"]);
 }
+
+#[test]
+fn a_partition_drawn_with_a_line_at_each_layer_is_one_wall_from_face_to_face() {
+    // Board 15 | wool 40 | board 15: four lines, 70 mm in all. Each line pairs with the nearest one at least 50 mm away, which makes two walls of
+    // 55 mm, 15 mm apart: the wall is the two together, not the first of them.
+    let mut s = plan();
+    for y in [0.0, 15.0, 55.0, 70.0] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [4000, y]] }));
+    }
+    let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"] })).unwrap();
+    let groups = r["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1, "{r}");
+    assert_eq!(groups[0]["thickness"].as_f64(), Some(70.0), "{r}");
+    assert_eq!(groups[0]["layers"], json!([15.0, 40.0, 15.0]), "{r}");
+}
