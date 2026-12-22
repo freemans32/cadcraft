@@ -1230,6 +1230,18 @@ mod tests {
         assert!(lo.z < 1600.0 && lo.z > 1000.0 && hi.z > 1600.0, "around its height: {lo:?} {hi:?}");
     }
 
+    /// A valve on a pipe shows around the pipe, as long as it is.
+    #[test]
+    fn a_pipe_part_shows_on_its_pipe() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("pipeadd", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
+        let bare = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().expect("the pipe");
+        s.execute("pipepartadd", &json!({"at": [2000, 0], "kind": "isolationValve"})).unwrap();
+        let (lo, hi) = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().expect("drawn");
+        assert!(hi.z > bare.1.z && lo.z < bare.0.z, "around the pipe: {lo:?} {hi:?} {bare:?}");
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {

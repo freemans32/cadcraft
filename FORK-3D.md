@@ -105,4 +105,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 22 déc. 2026 : colonnes montantes (air, câbles, gaine à barres, tuyauterie) dessinées en 3D comme des gaines verticales, du sol à leur hauteur d'étage. Vérifié dans l'application.
 - 22 déc. 2026 : accessoires de gaine (registre, clapet coupe-feu, silencieux, manchette, chapeau) dessinés en 3D sur leur gaine.
 - 22 déc. 2026 : appareils de régulation (sondes d'ambiance, thermostats, armoires, automates) dessinés à leur hauteur de pose ; ceux posés sur une gaine ou un tuyau (hauteur 0) restent un symbole de plan.
+- 22 déc. 2026 : organes de tuyauterie (vannes, pompes, vases…) dessinés en 3D sur leur tuyau. Vérifié dans l'application avec une gaine et son silencieux, un tuyau et sa vanne. Tous les objets métier ont maintenant une forme en 3D, sauf les câbles, les locaux et les zones (traits et surfaces de plan) et les légendes et schémas.
 - Suite : aperçu de l'objet sous le pointeur en façade ; autres accrochages ; phase 4 (vérifier sur un vrai plan, jonctions entre murs différents, métré 3D) ; accrochages 3D.

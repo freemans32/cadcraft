@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
     DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
-    accessory_of, any_riser_of, control_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    accessory_of, any_riser_of, control_of, part_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -355,27 +355,6 @@ impl Scene {
                 }
                 None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
             }
-        } else if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
-            // At its fitting height (a device on a duct or a pipe, height 0, stays a plan symbol).
-            use cadcraft_doc::ControlKind as C;
-            let (across, deep, tall) = match c.kind {
-                C::ControlCabinet => (600.0, 250.0, 800.0),
-                C::Controller | C::IoModule | C::Gateway | C::Supervisor => (300.0, 100.0, 200.0),
-                _ => (80.0, 30.0, 80.0),
-            };
-            boxed(self, across, deep, c.height_mm - tall / 2.0, tall);
-        } else if let Some(ac) = accessory_of(e) {
-            // Centred on the duct's axis, a little wider than the duct so it shows on it.
-            // A hood with a rectangular opening is as wide as `diameter_mm` and as tall as its height.
-            let (half, wide, tall) = (u(ac.length_mm) / 2.0, ac.diameter_mm * 1.15, ac.height_mm.unwrap_or(ac.diameter_mm) * 1.15);
-            let (a, b) = (world(Vec2::new(-half, 0.0)), world(Vec2::new(half, 0.0)));
-            let z = u(ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + ac.height_mm.unwrap_or(ac.diameter_mm) / 2.0);
-            self.run((a, b), z, (u(wide), u(tall)), ac.height_mm.is_none(), rgb, h);
-        } else if let Some((outline, tall)) = any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm))) {
-            // A riser's shaft, floor to floor.
-            // ponytail: from this floor up, whichever way the network goes; a level offset when levels come.
-            let ring: Vec<Vec2> = outline.iter().map(|p| world(*p)).collect();
-            self.prism(&ring, &[], 0.0, u(tall.unwrap_or(DEFAULT_ALTITUDE_MM)), k, h);
         } else if let Some(c) = ceiling_of(e) {
             let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
             self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);
@@ -417,6 +396,56 @@ impl Scene {
             boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), f.height_mm);
         } else if let Some(f) = sanitary_of(e) {
             boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), FIXTURE_MM);
+        } else {
+            return self.fitting(e, i, k, mm);
+        }
+        true
+    }
+
+    /// A fitting of the services as a solid: a control device, a pipework part, a duct accessory
+    /// or a riser's shaft; false for any other block reference.
+    fn fitting(&mut self, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64) -> bool {
+        let (h, rgb) = (e.handle, k.face());
+        let at = Vec2::new(i.insert.x, i.insert.y);
+        let u = |v: f64| v / mm;
+        let world = |p: Vec2| {
+            let (s, c) = i.rotation.sin_cos();
+            let (x, y) = (p.x * i.scale.x, p.y * i.scale.y);
+            Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
+        };
+        let boxed = |s: &mut Scene, across: f64, deep: f64, z0: f64, tall: f64| {
+            let (sn, cs) = i.rotation.sin_cos();
+            let (hx, hy) = (u(across) / 2.0, u(deep) / 2.0);
+            let ring: Vec<Vec2> =
+                [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)].iter().map(|&(x, y)| at + Vec2::new(x * cs - y * sn, x * sn + y * cs)).collect();
+            s.prism(&ring, &[], u(z0), u(z0 + tall), k, h);
+        };
+        if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
+            // At its fitting height (a device on a duct or a pipe, height 0, stays a plan symbol).
+            use cadcraft_doc::ControlKind as C;
+            let (across, deep, tall) = match c.kind {
+                C::ControlCabinet => (600.0, 250.0, 800.0),
+                C::Controller | C::IoModule | C::Gateway | C::Supervisor => (300.0, 100.0, 200.0),
+                _ => (80.0, 30.0, 80.0),
+            };
+            boxed(self, across, deep, c.height_mm - tall / 2.0, tall);
+        } else if let Some(pt) = part_of(e) {
+            // A valve, a pump or a vessel: its box, centred on the pipe's axis unless its underside is given.
+            let tall = pt.height_mm.unwrap_or(pt.width_mm);
+            let z0 = pt.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM + pt.dn_mm.unwrap_or(0.0) / 2.0 - tall / 2.0);
+            boxed(self, pt.length_mm, pt.width_mm, z0, tall);
+        } else if let Some(ac) = accessory_of(e) {
+            // Centred on the duct's axis, a little wider than the duct so it shows on it.
+            // A hood with a rectangular opening is as wide as `diameter_mm` and as tall as its height.
+            let (half, wide, tall) = (u(ac.length_mm) / 2.0, ac.diameter_mm * 1.15, ac.height_mm.unwrap_or(ac.diameter_mm) * 1.15);
+            let (a, b) = (world(Vec2::new(-half, 0.0)), world(Vec2::new(half, 0.0)));
+            let z = u(ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + ac.height_mm.unwrap_or(ac.diameter_mm) / 2.0);
+            self.run((a, b), z, (u(wide), u(tall)), ac.height_mm.is_none(), rgb, h);
+        } else if let Some((outline, tall)) = any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm))) {
+            // A riser's shaft, floor to floor.
+            // ponytail: from this floor up, whichever way the network goes; a level offset when levels come.
+            let ring: Vec<Vec2> = outline.iter().map(|p| world(*p)).collect();
+            self.prism(&ring, &[], 0.0, u(tall.unwrap_or(DEFAULT_ALTITUDE_MM)), k, h);
         } else {
             return false;
         }
