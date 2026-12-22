@@ -1206,6 +1206,20 @@ mod tests {
         }
     }
 
+    /// A damper on a duct shows around the duct, at the duct's height.
+    #[test]
+    fn a_duct_accessory_shows_on_its_duct() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("ductadd", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
+        let bare = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().expect("the duct");
+        s.execute("ductaccessoryadd", &json!({"at": [2000, 0], "type": "damper"})).unwrap();
+        let sc = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let (lo, hi) = sc.bounds().expect("drawn");
+        assert!(hi.z > bare.1.z && lo.z < bare.0.z, "wider than the duct, around it: {lo:?} {hi:?} {bare:?}");
+        assert!(lo.x >= bare.0.x - 1e-6 && hi.x <= bare.1.x + 1e-6, "within the duct's length");
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {

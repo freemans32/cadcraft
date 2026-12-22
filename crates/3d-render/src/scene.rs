@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
     DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
-    any_riser_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    accessory_of, any_riser_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -355,6 +355,13 @@ impl Scene {
                 }
                 None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
             }
+        } else if let Some(ac) = accessory_of(e) {
+            // Centred on the duct's axis, a little wider than the duct so it shows on it.
+            // A hood with a rectangular opening is as wide as `diameter_mm` and as tall as its height.
+            let (half, wide, tall) = (u(ac.length_mm) / 2.0, ac.diameter_mm * 1.15, ac.height_mm.unwrap_or(ac.diameter_mm) * 1.15);
+            let (a, b) = (world(Vec2::new(-half, 0.0)), world(Vec2::new(half, 0.0)));
+            let z = u(ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + ac.height_mm.unwrap_or(ac.diameter_mm) / 2.0);
+            self.run((a, b), z, (u(wide), u(tall)), ac.height_mm.is_none(), rgb, h);
         } else if let Some((outline, tall)) = any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm))) {
             // A riser's shaft, floor to floor.
             // ponytail: from this floor up, whichever way the network goes; a level offset when levels come.
