@@ -4,6 +4,7 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+- **22 décembre : Tab (point d'insertion) pour les bouches d'air et les pièces de réseau.** `TerminalAddM` et `PartAddM` ont un `anchor` ; le point tenu par le curseur reste là où on clique, la bouche ou la pièce tourne autour au moment de l'orientation (aperçu compris). Une pièce en ligne cliquée sur un tuyau garde son placement sur le tuyau. Tests : `tab_changes_the_point_of_an_air_terminal…` (hvac.rs), `tab_changes_the_point_of_a_part…` (part.rs). Reste sans Tab : les commandes (régulation).
 - **21 décembre : FORK.md remis à jour, vérifications web.** `cargo xtask wasm` passe (avertissements anciens seulement), `cargo xtask parity` régénéré (310/491).
 ## Conversion : couches additionnées, couches individuelles, recherche dans les listes
 

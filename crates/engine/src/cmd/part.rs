@@ -389,11 +389,21 @@ struct PartAddM {
     ask_model: bool,
     /// The place clicked while the orientation is asked, and the angle along the pipe under it (radians), if there is one.
     rotation_at: Option<(Vec2, Option<f64>)>,
+    /// The point of the part the cursor holds: Tab goes round them.
+    anchor: super::Anchor,
 }
 
 impl PartAddM {
     fn new(s: &Session) -> Self {
-        PartAddM { model: s.last_used.part.model.clone(), ask_model: false, rotation_at: None }
+        PartAddM { model: s.last_used.part.model.clone(), ask_model: false, rotation_at: None, anchor: super::Anchor::CENTRE }
+    }
+
+    /// Where the part's centre is when the cursor holds its anchor at `at`, the part turned by `rotation`.
+    fn origin(&self, s: &Session, model: &PartEntry, at: Vec2, rotation: f64) -> Vec2 {
+        let Ok(d) = s.doc() else { return at };
+        let units = HvacUnits::of(d);
+        let p = model.params(&next_tag(d, model), units);
+        self.anchor.origin_for(at, units, p.length_mm, p.width_mm, false, rotation)
     }
 
     /// Puts the part clicked at `at`, `rotation` radians (none: along the pipe under it, or not turned), and remembers the model.
@@ -412,6 +422,12 @@ impl Interactive for PartAddM {
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         s.echo(format!("Current settings: Model = {}", self.model));
         Ok(Step::Continue)
+    }
+    fn cycle_alignment(&mut self, _s: &mut Session) -> Option<String> {
+        (!self.ask_model).then(|| {
+            self.anchor = self.anchor.next();
+            format!("Insertion point = {}", self.anchor.name())
+        })
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         if self.ask_model {
@@ -466,6 +482,7 @@ impl Interactive for PartAddM {
         let Some(model) = s.doc().ok().and_then(|d| d.part_entry_named(&self.model)) else { return Ok(Step::Done) };
         if let Some((at, _)) = self.rotation_at {
             // The orientation: a click gives the direction from the first one, a number is degrees, Enter takes the default (along the pipe, or 0).
+            let (at, along) = self.rotation_at.unwrap_or((at, None));
             let rotation = match &i {
                 Input::Point(p) if !p.near(at, 1e-9) => Some((*p - at).angle()),
                 Input::Text(t) | Input::Keyword(t) => match t.trim().parse::<f64>().ok().filter(|a| a.is_finite()) {
@@ -482,7 +499,9 @@ impl Interactive for PartAddM {
                 _ => None,
             };
             self.rotation_at = None;
-            self.put(s, &model, at, rotation);
+            let angle = rotation.or(along).unwrap_or(0.0);
+            let centre = self.origin(s, &model, at, angle);
+            self.put(s, &model, centre, Some(angle));
             return Ok(Step::Continue);
         }
         match i {
@@ -513,9 +532,18 @@ impl Interactive for PartAddM {
         let p = model.params(&next_tag(d, &model), HvacUnits::of(d));
         // While the orientation is asked: at the place clicked, turned towards the cursor (along the pipe until it moves).
         let (at, angle) = match self.rotation_at {
-            Some((at, _)) if !c.near(at, 1e-9) => (at, (c - at).angle()),
-            Some((at, along)) => (at, along.unwrap_or(0.0)),
-            None => pipe_under(d, c).map_or((c, 0.0), |(_, foot, a, _)| if model.kind().is_inline() { (foot, a) } else { (c, 0.0) }),
+            Some((at, _)) if !c.near(at, 1e-9) => {
+                let a = (c - at).angle();
+                (self.origin(s, &model, at, a), a)
+            }
+            Some((at, along)) => {
+                let a = along.unwrap_or(0.0);
+                (self.origin(s, &model, at, a), a)
+            }
+            None => match pipe_under(d, c) {
+                Some((_, foot, a, _)) if model.kind().is_inline() => (foot, a),
+                _ => (self.origin(s, &model, c, 0.0), 0.0),
+            },
         };
         p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, angle)).unwrap_or_default()
     }

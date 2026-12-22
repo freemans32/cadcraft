@@ -305,3 +305,24 @@ fn a_branch_box_is_chosen_by_its_number_of_outlets_not_by_typing_a_model_name() 
     s.cmdline("7").unwrap();
     assert!(s.log.iter().any(|l| l.contains("No branch box with that number of outlets")), "{:?}", s.log.iter().rev().take(4).collect::<Vec<_>>());
 }
+
+#[test]
+fn tab_changes_the_point_of_a_part_the_cursor_holds() {
+    let x_of = |s: &Session| -> f64 {
+        s.doc().unwrap().model.iter().find_map(|e| if let (EntityKind::Insert(i), Some(_)) = (&e.kind, part_of(e)) { Some(i.insert.x) } else { None }).unwrap()
+    };
+    let mut s = metric();
+    for t in ["pipepartadd", "m", "Pressure gauge", "5000,1000", ""] {
+        s.cmdline(t).unwrap();
+    }
+    let centred = x_of(&s);
+    let mut s = metric();
+    for t in ["pipepartadd", "m", "Pressure gauge"] {
+        s.cmdline(t).unwrap();
+    }
+    assert!(s.cycle_alignment(), "a part is a box in plan");
+    for t in ["5000,1000", ""] {
+        s.cmdline(t).unwrap();
+    }
+    assert!((x_of(&s) - centred).abs() > 1.0, "the part keeps its centre on the cursor whatever Tab says");
+}
