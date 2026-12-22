@@ -4999,3 +4999,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Set Level	Mettre sur un niveau
 	Current Level	Niveau courant
 	List Levels	Lister les niveaux
+	Furniture model	Modèle de mobilier
+	Nearest in size	Le plus proche en taille

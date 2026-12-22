@@ -546,7 +546,7 @@ fn runs(d: &Drawing, layers: &[String]) -> Vec<Vec<[f64; 2]>> {
     out
 }
 
-/// `walls` holds the options of the wall step: `styles`, `layerTypes`, `stack` (WALLCONVERT's).
+/// `walls` holds the options of the wall step (and `furnitureModels`, the furniture step's): `styles`, `layerTypes`, `stack` (WALLCONVERT's).
 fn step_walls(s: &mut Session, a: &Assign, walls: &Value, single: f64) -> Result<Done> {
     let mut params = json!({ "layers": a.layers_of("wall"), "single": single, "apply": true });
     for k in ["styles", "layerTypes", "stack", "combine"] {
@@ -970,13 +970,18 @@ fn set_aside(s: &mut Session, handles: &[Handle]) -> Result<()> {
     Ok(())
 }
 
-fn step_furniture(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
+/// `models` says which catalogue model a block is: block name → model id (what the user chose; a block not in it takes the nearest in size).
+fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> Result<Done> {
     let (list, mm) = (refs_named(s.doc()?, a.blocks_of("furniture")), units_mm(s.doc()?));
     let (mut done, mut converted) = (Done::default(), Vec::new());
     for (h, name, b) in list {
         let (w, d) = (b.width * mm, b.depth * mm);
         // A block whose name says nothing of what it is (it is furniture by its layer) takes the nearest of the whole catalogue.
-        let ids = furniture_ids(&name).unwrap_or_else(|| cadcraft_doc::furniture_models().iter().map(|m| m.id).collect());
+        let chosen = models.get(&name).and_then(Value::as_str).and_then(cadcraft_doc::furniture_model).map(|m| m.id);
+        let ids = match chosen {
+            Some(id) => vec![id],
+            None => furniture_ids(&name).unwrap_or_else(|| cadcraft_doc::furniture_models().iter().map(|m| m.id).collect()),
+        };
         let Some((model, turned)) = nearest_model(&ids, w, d) else {
             done.skipped += 1;
             continue;
@@ -1123,7 +1128,7 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
         "roof" if any(&["roof"]) => Some(step_outlines(s, a, "roof", "roofadd", &json!({}), "The roofs are gable roofs of 30 degrees: set each in Edit Roof.")?),
         "column" if any(&["column"]) => Some(step_columns(s, a)?),
         "beam" if any(&["beam"]) => Some(step_runs(s, a, "beam", "beamadd", "The beams have the default section: give each its own in Edit Structure.")?),
-        "furniture" if any(&["furniture"]) => Some(step_furniture(s, a, aside)?),
+        "furniture" if any(&["furniture"]) => Some(step_furniture(s, a, aside, walls.get("furnitureModels").unwrap_or(&Value::Null))?),
         "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside)?),
         "rooms" if rooms && any(&["wall"]) => Some(step_rooms(s, a)?),
         "hvac" if a.layers.keys().chain(a.blocks.keys()).any(|r| r.starts_with("hvac")) => Some(step_hvac(s, a)?),
@@ -1152,7 +1157,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine"])?;
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "furnitureModels"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1170,7 +1175,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
-        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine") });
+        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
             Ok(Some(mut d)) => {
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.

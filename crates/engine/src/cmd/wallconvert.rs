@@ -31,6 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// A wall found: its middle line, drawing units, and its thickness, mm.
+#[derive(Clone)]
 struct Found {
     a: Vec2,
     b: Vec2,
@@ -289,6 +290,61 @@ fn join(x: &Found, y: &Found, gap: f64, mm: f64, shortest: f64) -> Option<Found>
     })
 }
 
+/// A wall piece in line with a thicker wall, on the same outer face, a door's or window's width away or less (`reach`, drawing units), is a stretch
+/// of that wall (at least 6/10 of it, or under 1.5 m long: a thinner, longer wall is a wall of its own) whose inner layers are not drawn there (the lining stops at an opening): it takes the thickness of the thicker wall, on its line.
+fn continue_thicker(walls: &mut [Found], reach: f64, mm: f64) {
+    let big: Vec<Found> = walls.iter().filter(|w| w.thick_mm >= 100.0).cloned().collect();
+    for w in walls.iter_mut() {
+        let len = w.a.dist(w.b).max(1e-12);
+        let dir = (w.b - w.a) / len;
+        for b in big.iter().filter(|b| b.thick_mm > w.thick_mm + 50.0 && (w.thick_mm >= 0.6 * b.thick_mm || len * mm < 1500.0)) {
+            let blen = b.a.dist(b.b).max(1e-12);
+            let bd = (b.b - b.a) / blen;
+            if (dir.x * bd.y - dir.y * bd.x).abs() > 0.03 {
+                continue;
+            }
+            let n = Vec2::new(-bd.y, bd.x);
+            let off = ((w.a + w.b) / 2.0 - b.a).dot(n);
+            let gap = (b.thick_mm - w.thick_mm) / 2.0 / mm;
+            if (off.abs() - gap).abs() > 10.0 / mm {
+                continue;
+            }
+            let (s0, s1) = ((w.a - b.a).dot(bd), (w.b - b.a).dot(bd));
+            let (lo, hi) = (s0.min(s1), s0.max(s1));
+            if lo > blen + reach || hi < -reach {
+                continue;
+            }
+            let shift = n * off;
+            (w.a, w.b) = (w.a - shift, w.b - shift);
+            w.thick_mm = b.thick_mm;
+            w.parts = b.parts.clone();
+            break;
+        }
+    }
+}
+
+/// The boxes (min, max, drawing units) of the doors' and windows' drawn lines: what stands in them is not a wall.
+fn opening_boxes(d: &cadcraft_doc::Drawing) -> Vec<(Vec2, Vec2)> {
+    let taken = plan(d, false);
+    let ext = d.extents(&cadcraft_doc::Space::Model);
+    let tol = super::hatch::outline_tol(ext);
+    let mut out = Vec::new();
+    for (e, layer, _) in &taken.curves {
+        if cadcraft_doc::drawn_opening_kind(layer).is_none() {
+            continue;
+        }
+        for pl in super::hatch::object_polys(d, e, tol, ext) {
+            if pl.is_empty() {
+                continue;
+            }
+            let lo = pl.iter().fold(Vec2::new(f64::MAX, f64::MAX), |m, p| Vec2::new(m.x.min(p.x), m.y.min(p.y)));
+            let hi = pl.iter().fold(Vec2::new(f64::MIN, f64::MIN), |m, p| Vec2::new(m.x.max(p.x), m.y.max(p.y)));
+            out.push((lo, hi));
+        }
+    }
+    out
+}
+
 /// The layers of `w`, mm, from the lines drawn inside it parallel to it: the distances between the faces and these lines.
 fn layers_of(w: &Found, pieces: &[(Vec2, Vec2, String)], mm: f64, shortest: f64) -> Vec<f64> {
     let len = w.a.dist(w.b).max(1e-12);
@@ -459,6 +515,19 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     } else if !combos.is_empty() {
         found = stack(found, hvac.to_units(STACK_GAP_MM), hvac.mm_per_unit, hvac.to_units(300.0), Some(&combos));
     }
+    // Short thin pieces at a door or window are its returns, not partitions; a piece of a thick wall in line with a thicker one is part of it.
+    let boxes = opening_boxes(d);
+    let near = hvac.to_units(100.0);
+    let thick: Vec<(Vec2, Vec2, f64)> = found.iter().filter(|w| w.thick_mm >= 200.0).map(|w| (w.a, w.b, w.thick_mm / hvac.mm_per_unit / 2.0 + near)).collect();
+    let on_thick = |p: Vec2| thick.iter().any(|&(a, b, reach)| super::roof::dist_to_segment(p, a, b) <= reach);
+    let at_opening = |p: Vec2| boxes.iter().any(|(lo, hi)| p.x >= lo.x - near && p.x <= hi.x + near && p.y >= lo.y - near && p.y <= hi.y + near);
+    found.retain(|w| {
+        let short_thin = w.a.dist(w.b) * hvac.mm_per_unit < 1000.0 && w.thick_mm <= 140.0;
+        // A return of an opening in a thick wall: it stands on that wall and at the opening.
+        let ret = short_thin && (on_thick(w.a) || on_thick(w.b)) && (at_opening(w.a) || at_opening(w.b));
+        !ret
+    });
+    continue_thicker(&mut found, hvac.to_units(2500.0), hvac.mm_per_unit);
     for w in &mut found {
         w.layers = layers_of(w, &drawn, hvac.mm_per_unit, hvac.to_units(300.0));
     }

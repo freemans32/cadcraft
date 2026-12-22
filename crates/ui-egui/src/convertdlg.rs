@@ -237,6 +237,9 @@ pub struct BlockChoice {
     /// For a fitting: the air of the ducts it sits on (`auto`: left as the layer says).
     #[serde(default)]
     air: String,
+    /// For furniture: the id of the catalogue model it becomes (empty: the nearest in size).
+    #[serde(default)]
+    model: String,
 }
 
 /// What each block name was converted as before.
@@ -397,8 +400,10 @@ impl ConvertDlgState {
             .iter()
             .map(|b| (b.name.clone(), json!(if self.ticked_blocks.contains(&b.name) { block_kind(&b.name).unwrap_or("none") } else { "none" })))
             .collect();
+        let models: serde_json::Map<String, Value> =
+            self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).filter(|c| !c.model.is_empty()).map(|c| (n.clone(), json!(c.model)))).collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm() }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "furnitureModels": models }))
     }
 
     fn single_mm(&self) -> f64 {
@@ -488,7 +493,7 @@ fn read_layers(app: &mut CadApp) {
                 let guess = plan_of.building().unwrap_or_else(|| b["guess"].as_str().unwrap_or("ignore"));
                 let kept = app.convert_store.blocks.get(name).cloned();
                 st.block_choices.entry(name.to_string()).or_insert_with(|| {
-                    kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string() })
+                    kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string(), model: String::new() })
                 });
             }
             // Blocks only the plan conversion knows (furniture, fixtures, columns…) are listed too.
@@ -498,7 +503,7 @@ fn read_layers(app: &mut CadApp) {
                 st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0), air: "auto".into(), plan: plan_of.clone() });
                 let kind = plan_of.building().unwrap_or("ignore").to_string();
                 let kept = app.convert_store.blocks.get(name).cloned();
-                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into() }));
+                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into(), model: String::new() }));
             }
             st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
         }
@@ -1195,6 +1200,34 @@ fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &'static str
     changed
 }
 
+/// The catalogue model a furniture block becomes: a list with a box to find it by typing (a name, a group or an id); empty: the nearest in size.
+fn furniture_model_combo(ui: &mut egui::Ui, block: &str, model: &mut String) -> bool {
+    let mut changed = false;
+    let auto = crate::i18n::t("Nearest in size");
+    let shown = cadcraft_doc::furniture_model(model).map_or_else(|| auto.to_string(), |m| crate::i18n::t(m.label).to_string());
+    egui::ComboBox::from_id_salt(("convert_block_model", block)).width(210.0).selected_text(shown).show_ui(ui, |ui| {
+        let filter_id = ui.make_persistent_id(("convert_block_model_filter", block));
+        let mut filter: String = ui.data_mut(|d| d.get_temp(filter_id).unwrap_or_default());
+        let r = ui.add(egui::TextEdit::singleline(&mut filter).hint_text(crate::i18n::t("Type to search")).desired_width(190.0));
+        r.request_focus();
+        let needle = filter.trim().to_lowercase();
+        ui.data_mut(|d| d.insert_temp(filter_id, filter));
+        if needle.is_empty() {
+            changed |= ui.selectable_value(model, String::new(), auto.to_string()).changed();
+        }
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            for m in cadcraft_doc::furniture_models() {
+                let label = crate::i18n::t(m.label);
+                let hay = format!("{} {} {} {}", label, m.label, m.group, m.id).to_lowercase();
+                if needle.is_empty() || hay.contains(&needle) {
+                    changed |= ui.selectable_value(model, m.id.to_string(), label.to_string()).changed();
+                }
+            }
+        });
+    });
+    changed
+}
+
 /// The last choice of a ticked layer: the height of a rectangular duct, or the size of a pipe with no label.
 fn layer_extra(ui: &mut egui::Ui, c: &mut LayerChoice) -> bool {
     let mut changed = false;
@@ -1338,12 +1371,12 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
         st.reveal = false;
     }
     egui::ScrollArea::horizontal().id_salt("convert_blocks").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
-        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 210.0, 190.0, 130.0, 200.0], height);
+        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 210.0, 190.0, 230.0, 130.0, 200.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
         t.header(ROW, |mut h| {
-            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Air", "Library"] {
+            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Furniture model", "Air", "Library"] {
                 h.col(|ui| {
                     ui.strong(crate::i18n::t(name));
                 });
@@ -1375,6 +1408,15 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                 row.col(|ui| detected_cell(ui, &r.plan));
                 let Some(c) = st.block_choices.get_mut(&r.name) else { return };
                 row.col(|ui| changed |= choose_kind(ui, ("convert_block", &r.name), block_kinds(), &mut c.kind));
+                // Furniture is one kind; which piece (a table, a sofa, a bed…) is chosen here, by typing a word to find it.
+                row.col(|ui| {
+                    let furniture = c.kind == "furniture" || (c.kind == "auto" && r.plan.building() == Some("furniture"));
+                    if furniture {
+                        changed |= furniture_model_combo(ui, &r.name, &mut c.model);
+                    } else {
+                        ui.label("—");
+                    }
+                });
                 row.col(|ui| {
                     if c.kind == "fitting" {
                         egui::ComboBox::from_id_salt(("convert_block_air", &r.name)).selected_text(air_name(&c.air)).show_ui(ui, |ui| {
