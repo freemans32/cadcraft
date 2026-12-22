@@ -577,6 +577,7 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
     let created = r["created"].as_array().map_or(0, Vec::len);
     let skipped = r["skipped"].as_array().map_or(0, Vec::len);
     let mut done = Done { made: created, skipped, ..Done::default() };
+    let mm = units_mm(s.doc()?);
     // A block the wall was too short for (the plan's walls stop at the doorway): the gap is closed and the opening put in again.
     let left: Vec<String> = r["skipped"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
     for c in r["found"].as_array().into_iter().flatten().filter(|c| c["handle"].as_str().is_some_and(|h| left.iter().any(|l| l == h))) {
@@ -584,8 +585,13 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
         else {
             continue;
         };
-        let at = Vec2::new(x, y);
-        bridge_gap(s, at, w);
+        // A door's box has its swing in it: its centre is beside the wall, the opening is on the wall's line.
+        let wall = c["wall"].as_str().and_then(Handle::parse_hex);
+        let path = s.doc()?.model.iter().find(|e| Some(e.handle) == wall).and_then(|e| wall_path(e));
+        let at = path.map_or(Vec2::new(x, y), |p| wall_line_point(&[p], Vec2::new(x, y)));
+        if !bridge_gap(s, at, w) && c["inGap"] == json!(true) && s.doc()?.wall_under(at, 1e-6).is_none_or(|h| h.foot.dist(at) * mm > 1.0) {
+            continue;
+        }
         let flips = json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] });
         if add_opening(s, at, kind, w, &flips).is_ok() {
             done.made += 1;
@@ -606,6 +612,12 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
         done.notes.push("Doors and windows drawn as lines were made from their shapes: check the side each opens to.".into());
     }
     Ok(done)
+}
+
+/// The centre line of a wall, which keeps its path from the point it was inserted at; `None` for any other object.
+fn wall_path(e: &cadcraft_doc::Entity) -> Option<Vec<Vec2>> {
+    let EntityKind::Insert(i) = &e.kind else { return None };
+    Some(cadcraft_doc::wall_of(e)?.centreline().into_iter().map(|p| p + Vec2::new(i.insert.x, i.insert.y)).collect())
 }
 
 /// The nearest point of the centre line of a wall to `p`, and how far it is.
@@ -689,15 +701,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
     let d = s.doc()?;
     let mm = units_mm(d);
     let near = 450.0 / mm;
-    // A wall keeps its path from the point it was inserted at.
-    let walls: Vec<Vec<Vec2>> = d
-        .model
-        .iter()
-        .filter_map(|e| match (&e.kind, cadcraft_doc::wall_of(e)) {
-            (EntityKind::Insert(i), Some(w)) => Some(w.centreline().into_iter().map(|p| p + Vec2::new(i.insert.x, i.insert.y)).collect()),
-            _ => None,
-        })
-        .collect();
+    let walls: Vec<Vec<Vec2>> = d.model.iter().filter_map(|e| wall_path(e)).collect();
     if walls.is_empty() {
         return Ok((0, 0));
     }

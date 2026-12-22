@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{handles? (the block references to look at, default all of model space), apply? (true: make the openings and set the old blocks aside on the frozen \
                  layer A-OPENING-OLD; default false: only list them), doors? | windows? (words that name a door or a window in a block or layer name, replacing the \
-                 defaults door, porte / window, fenetre, vitr, glaz)} → {found: [{handle, type, width, wall, ...}], created?, skipped?}",
+                 defaults door, porte / window, fenetre, vitr, glaz)} → {found: [{handle, type, width, wall, inGap (the wall stops there: skipped, PLANCONVERT closes the gap), ...}], created?, skipped?}",
             )
             .interactive(|s| Ok(Box::new(ConvertM::new(s)))),
         CommandSpec::new("openingedit", "Edit Opening", run_edit).params(
@@ -225,6 +225,7 @@ fn candidate_value(c: &cadcraft_doc::OpeningCandidate) -> Value {
         "wall": c.wall.hex(),
         "flipSide": c.flip_side,
         "flipHand": c.flip_hand,
+        "inGap": c.in_gap,
     })
 }
 
@@ -247,7 +248,8 @@ fn run_convert(s: &mut Session, p: &Value) -> Result<Value> {
         let mut params = OpeningParams::new(c.kind, units);
         params.width_mm = c.width_mm;
         (params.flip_side, params.flip_hand) = (c.flip_side, c.flip_hand);
-        let Some(hit) = s.doc()?.wall_segment(c.wall, c.segment) else {
+        // In a gap of the wall there is no wall to cut: put in the end of the piece beside it, the opening would be beside its place.
+        let Some(hit) = s.doc()?.wall_segment(c.wall, c.segment).filter(|_| !c.in_gap) else {
             skipped.push(c.block_ref.hex());
             continue;
         };
