@@ -424,6 +424,11 @@ impl Scene {
             return;
         }
         piece(-hw + f, hw - f, f, z0, z0 + f);
+        // Two leaves meet in the middle.
+        use cadcraft_doc::OpeningStyle as S;
+        if matches!(op.style, S::DoubleCasement | S::Sliding | S::CentreParting) {
+            piece(-f / 2.0, f / 2.0, f, z0 + f, z1 - f);
+        }
         let at = |x: f64, z: f64| {
             let p = world(Vec2::new(x, mid));
             Vec3::new(p.x, p.y, z)
