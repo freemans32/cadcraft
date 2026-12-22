@@ -387,7 +387,15 @@ impl Scene {
                 self.run((world(s[0]), world(s[1])), z1 - w / 2.0, (w, w), false, rgb, h);
             }
         } else if let Some(q) = equipment_of(e) {
-            boxed(self, q.length_mm, q.width_mm, q.bottom_mm.unwrap_or(0.0), q.height_mm);
+            // Without an altitude: ceiling units under the ceiling, wall units high on the wall, the rest on the floor.
+            use cadcraft_doc::EquipmentKind as Q;
+            let fitted = match q.kind {
+                Q::Cassette | Q::Ducted | Q::CeilingUnit => DEFAULT_ALTITUDE_MM - q.height_mm,
+                Q::WallUnit => 2000.0,
+                Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
+                _ => 0.0,
+            };
+            boxed(self, q.length_mm, q.width_mm, q.bottom_mm.unwrap_or(fitted.max(0.0)), q.height_mm);
         } else if let Some(a) = ahu_of(e) {
             boxed(self, a.width_mm, a.depth_mm, a.bottom_mm.unwrap_or(0.0), a.height_mm.unwrap_or(1000.0));
         } else if let Some(t) = air_terminal_of(e) {

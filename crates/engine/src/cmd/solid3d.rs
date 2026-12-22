@@ -1242,6 +1242,21 @@ mod tests {
         assert!(hi.z > bare.1.z && lo.z < bare.0.z, "around the pipe: {lo:?} {hi:?} {bare:?}");
     }
 
+    /// Without an altitude, a wall unit hangs high on the wall and a cassette under the ceiling;
+    /// an outdoor unit stands on the floor.
+    #[test]
+    fn equipment_stands_where_it_is_fitted() {
+        let bounds = |kind: &str| {
+            let mut s = Session::new();
+            s.execute("units", &json!({"insunits": 4})).unwrap();
+            s.execute("equipmentadd", &json!({"at": [0, 0], "kind": kind})).unwrap();
+            cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().expect("drawn")
+        };
+        let (wall, cassette, outdoor) = (bounds("wallUnit"), bounds("cassette"), bounds("splitOutdoor"));
+        assert!(wall.0.z > 1500.0 && cassette.0.z > 2000.0, "{wall:?} {cassette:?}");
+        assert!(outdoor.0.z.abs() < 1.0, "{outdoor:?}");
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {
