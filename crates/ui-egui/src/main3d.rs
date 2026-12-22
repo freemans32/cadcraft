@@ -66,6 +66,37 @@ struct Main {
     /// The command whose first point put the façade's plane on the wall under it
     /// ([`cadcraft_engine::Session::commands_started`]).
     plane_cmd: Option<u64>,
+    /// The façade grip being dragged.
+    hot: Option<FacadeGrip>,
+}
+
+/// What dragging a grip of a door, window or device changes in a façade.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GripKind {
+    /// A door or window slides along its wall.
+    Slide,
+    /// Its width, about its middle.
+    Width,
+    /// A window's sill (its height kept).
+    Sill,
+    /// Its height (the sill kept).
+    Height,
+    /// A device: where it is along the wall and its height.
+    Fit,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FacadeGrip {
+    h: cadcraft_doc::Handle,
+    kind: GripKind,
+    /// Where the grip is, drawing units.
+    at: Vec3,
+    /// The object's middle on its wall, at the floor, and its direction along the wall.
+    base: Vec3,
+    along: Vec3,
+    /// Drawing units per mm, and the sill (drawing units) for a height.
+    upm: f64,
+    sill: f64,
 }
 
 // ponytail: one 3D view for the whole program (it has one drawing area); per-window state if
@@ -397,32 +428,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     } else if resp.secondary_clicked() && app.session.prompting() {
         input = Some(Input::Enter);
     }
+    let edits = if facade && !app.session.prompting() { facade_grips(&mut m, app, ui, resp, &shown, &u) } else { Vec::new() };
     drop(m);
-    if let Some(f) = plane
-        && let Err(e) = app.session.set_ucs(f, "")
-    {
-        app.session.echo(e.to_string());
-    }
-    if let Some(params) = look
-        && let Err(e) = app.run("ui.view3d.look", params)
-    {
-        app.session.echo(e);
-    }
-    if let Some(i) = input
-        && let Err(e) = app.session.input(i)
-    {
-        app.session.echo(e.to_string());
-    }
-    if let Some(h) = pick {
-        // As in the plan view with PICKADD on: a click adds, Shift + click takes away.
-        let mut sel = app.session.selection();
-        if shift {
-            sel.retain(|s| *s != h);
-        } else if !sel.contains(&h) {
-            sel.push(h);
-        }
-        app.session.set_selection(sel);
-    }
+    apply(app, Acts { edits, plane, look, input, pick, shift });
     if hover.is_some() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
     }
@@ -583,4 +591,122 @@ fn on_wall(scene: &Scene, cam: &Camera, x: f64, y: f64, size: [u32; 2], u: &cadc
     }
     let hit = o + d * k;
     Some(u.with_origin(u.origin + z * (hit - u.origin).dot(z)))
+}
+
+/// The grips of the selected doors, windows and devices.
+fn grips_of(app: &CadApp) -> Vec<FacadeGrip> {
+    let Ok(d) = app.session.doc() else { return Vec::new() };
+    let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit.max(1e-12);
+    let mut out = Vec::new();
+    for h in app.session.selection().into_iter().take(50) {
+        let Some(e) = d.entity(h) else { continue };
+        let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { continue };
+        let base = Vec3::new(i.insert.x, i.insert.y, 0.0);
+        let along = Vec3::new(i.rotation.cos(), i.rotation.sin(), 0.0);
+        let g = |kind, at, upm, sill| FacadeGrip { h, kind, at, base, along, upm, sill };
+        if let Some(op) = cadcraft_doc::opening_of(e) {
+            let upm = op.units.to_units(1.0);
+            let (hw, z0, z1) = (op.width_mm * upm / 2.0, op.sill_mm * upm, (op.sill_mm + op.height_mm) * upm);
+            let mid = base + Vec3::Z * ((z0 + z1) / 2.0);
+            out.extend([
+                g(GripKind::Slide, mid, upm, z0),
+                g(GripKind::Width, mid + along * hw, upm, z0),
+                g(GripKind::Width, mid - along * hw, upm, z0),
+                g(GripKind::Height, base + Vec3::Z * z1, upm, z0),
+            ]);
+            if op.kind == cadcraft_doc::OpeningKind::Window {
+                out.push(g(GripKind::Sill, base + Vec3::Z * z0, upm, z0));
+            }
+        } else if let Some(dv) = cadcraft_doc::device_of(e) {
+            out.push(g(GripKind::Fit, base + Vec3::Z * (dv.height_mm / mm), 1.0 / mm, 0.0));
+        }
+    }
+    out
+}
+
+/// In a façade, the selected doors, windows and devices' grips: drawn, and dragged to change
+/// them. Returns the commands the drop asks for.
+fn facade_grips(m: &mut Main, app: &CadApp, ui: &egui::Ui, resp: &egui::Response, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame) -> Vec<(&'static str, Value)> {
+    let tk = Tokens::get();
+    let grips = grips_of(app);
+    let pointer = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
+    if resp.drag_started_by(egui::PointerButton::Primary)
+        && let Some(p) = pointer
+    {
+        m.hot = grips.iter().filter_map(|g| Some((g, v.screen(g.at)?.distance(p)))).filter(|(_, d)| *d <= APERTURE).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(g, _)| *g);
+    }
+    let painter = ui.painter_at(v.rect);
+    for g in &grips {
+        if let Some(c) = v.screen(g.at) {
+            painter.rect_filled(Rect::from_center_size(c, vec2(9.0, 9.0)), 0.0, tk.grip);
+        }
+    }
+    let Some(hot) = m.hot else { return Vec::new() };
+    let Some(p) = pointer else { return Vec::new() };
+    if resp.dragged() {
+        painter.rect_filled(Rect::from_center_size(p, vec2(9.0, 9.0)), 0.0, tk.grip_hot);
+        if let Some(c) = v.screen(hot.at) {
+            painter.line_segment([c, p], egui::Stroke::new(1.0, tk.grip_hot));
+        }
+        return Vec::new();
+    }
+    m.hot = None;
+    let (x, y) = (f64::from(p.x - v.rect.min.x) * v.ppp, f64::from(p.y - v.rect.min.y) * v.ppp);
+    let Some(w) = v.cam.on_plane_through(x, y, v.size[0], v.size[1], hot.at, u.z()) else { return Vec::new() };
+    let h = json!(hot.h.hex());
+    let mm = |units: f64| units / hot.upm.max(1e-12);
+    match hot.kind {
+        GripKind::Slide => vec![("grip.move", json!({"handle": h, "index": 0, "to": [w.x, w.y]}))],
+        GripKind::Width => vec![("openingedit", json!({"handle": h, "width": mm(2.0 * (w - hot.base).dot(hot.along).abs())}))],
+        GripKind::Sill => vec![("openingedit", json!({"handle": h, "sill": mm(w.z.max(0.0))}))],
+        GripKind::Height => vec![("openingedit", json!({"handle": h, "height": mm(w.z - hot.sill)}))],
+        GripKind::Fit => vec![
+            ("grip.move", json!({"handle": h, "index": 0, "to": [w.x, w.y]})),
+            ("elecedit", json!({"handle": h, "height": mm(w.z.max(0.0))})),
+        ],
+    }
+}
+
+/// What a frame of the 3D view asks for, done once the view's lock is let go.
+struct Acts {
+    edits: Vec<(&'static str, Value)>,
+    plane: Option<cadcraft_engine::ucs::UcsFrame>,
+    look: Option<Value>,
+    input: Option<Input>,
+    pick: Option<cadcraft_doc::Handle>,
+    shift: bool,
+}
+
+fn apply(app: &mut CadApp, Acts { edits, plane, look, input, pick, shift }: Acts) {
+    for (id, params) in edits {
+        if let Err(e) = app.run(id, params) {
+            app.session.echo(e);
+            break;
+        }
+    }
+    if let Some(f) = plane
+        && let Err(e) = app.session.set_ucs(f, "")
+    {
+        app.session.echo(e.to_string());
+    }
+    if let Some(params) = look
+        && let Err(e) = app.run("ui.view3d.look", params)
+    {
+        app.session.echo(e);
+    }
+    if let Some(i) = input
+        && let Err(e) = app.session.input(i)
+    {
+        app.session.echo(e.to_string());
+    }
+    if let Some(h) = pick {
+        // As in the plan view with PICKADD on: a click adds, Shift + click takes away.
+        let mut sel = app.session.selection();
+        if shift {
+            sel.retain(|s| *s != h);
+        } else if !sel.contains(&h) {
+            sel.push(h);
+        }
+        app.session.set_selection(sel);
+    }
 }
