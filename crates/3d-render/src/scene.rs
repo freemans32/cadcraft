@@ -15,7 +15,7 @@ use cadcraft_doc::{
     DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
     accessory_of, any_riser_of, control_of, part_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
-use cadcraft_geom::{Bounds2, Vec2, Vec3};
+use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
 
 /// Most triangles and segments a scene holds; past it the rest is left out and [`Scene::truncated`] says so.
@@ -136,10 +136,18 @@ impl Scene {
         for e in d.model.iter() {
             // An object the plan does not draw (a 3D face with every edge hidden) takes its own colour.
             let k = ink.get(&e.handle).copied().unwrap_or_else(|| own_ink(d, e));
-            if !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()) {
+            if !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()) || d.hidden_by_level(e) {
                 continue;
             }
+            let (t0, g0) = (s.tris.len(), s.segs.len());
             if s.object(d, e, k, mm) {
+                solid.insert(e.handle);
+                let floor = floor_of(d, e);
+                if floor != 0.0 {
+                    s.tris[t0..].iter_mut().flat_map(|t| &mut t.p).for_each(|p| p.z += floor);
+                    s.segs[g0..].iter_mut().flat_map(|g| [&mut g.a, &mut g.b]).for_each(|p| p.z += floor);
+                }
+            } else if s.in_own_plane(d, e, k, &opts) {
                 solid.insert(e.handle);
             }
         }
@@ -451,7 +459,7 @@ impl Scene {
             self.run((a, b), z, (u(wide), u(tall)), ac.height_mm.is_none(), rgb, h);
         } else if let Some((outline, tall)) = any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm))) {
             // A riser's shaft, floor to floor.
-            // ponytail: from this floor up, whichever way the network goes; a level offset when levels come.
+            // ponytail: from its level's floor up, whichever way the network goes.
             let ring: Vec<Vec2> = outline.iter().map(|p| world(*p)).collect();
             self.prism(&ring, &[], 0.0, u(tall.unwrap_or(DEFAULT_ALTITUDE_MM)), k, h);
         } else {
@@ -561,7 +569,7 @@ impl Scene {
         let o1 = o0 - t;
         let side = if place.scale.x * place.scale.y < 0.0 { -1.0 } else { 1.0 };
         let top = w.units.to_units(w.height);
-        let openings = self.openings_of(d, w, &path);
+        let openings = self.openings_of(d, h, w, &path);
         let n = path.len();
         let pieces = if w.closed { n } else { n.saturating_sub(1) };
         for seg in 0..pieces {
@@ -697,15 +705,18 @@ impl Scene {
 
     /// The openings the wall keeps (`joints.openings`), each with its sill and head (drawing
     /// units) read from the door or window found at its middle: (segment, from, to, sill, head).
-    fn openings_of(&self, d: &Drawing, w: &cadcraft_doc::WallParams, path: &[Vec2]) -> Vec<(usize, f64, f64, f64, f64)> {
+    /// One of another level than the wall's cuts the wall above or below it, not this one.
+    fn openings_of(&self, d: &Drawing, wall: Handle, w: &cadcraft_doc::WallParams, path: &[Vec2]) -> Vec<(usize, f64, f64, f64, f64)> {
+        let floor = d.entity(wall).map_or(0.0, |e| d.level_elevation_mm(e));
         let reach = w.thickness().max(1e-9);
         let n = path.len().max(1);
-        let found: Vec<(Vec2, f64, f64)> = d
+        let found: Vec<(Vec2, f64, f64, bool)> = d
             .model
             .iter()
             .filter_map(|o| match (&o.kind, opening_of(o)) {
                 (EntityKind::Insert(oi), Some(op)) => {
-                    Some((Vec2::new(oi.insert.x, oi.insert.y), op.units.to_units(op.sill_mm), op.units.to_units(op.sill_mm + op.height_mm)))
+                    let here = (d.level_elevation_mm(o) - floor).abs() < 1.0;
+                    Some((Vec2::new(oi.insert.x, oi.insert.y), op.units.to_units(op.sill_mm), op.units.to_units(op.sill_mm + op.height_mm), here))
                 }
                 _ => None,
             })
@@ -718,12 +729,12 @@ impl Scene {
                 let len = a.dist(b);
                 let mid = a + (b - a) * (((c.from + c.to) / 2.0) / len.max(1e-12));
                 // A cut with no door or window found at it is a bay: open full height.
-                let (sill, head) = found
-                    .iter()
-                    .filter(|f| f.0.dist(mid) <= reach + (c.to - c.from) / 2.0)
-                    .min_by(|x, y| x.0.dist(mid).total_cmp(&y.0.dist(mid)))
-                    .map_or((0.0, f64::INFINITY), |f| (f.1, f.2));
-                Some((c.segment, c.from, c.to, sill, head))
+                let near = found.iter().filter(|f| f.0.dist(mid) <= reach + (c.to - c.from) / 2.0);
+                // This level's own first, then the nearest.
+                match near.min_by(|x, y| y.3.cmp(&x.3).then(x.0.dist(mid).total_cmp(&y.0.dist(mid)))) {
+                    None => Some((c.segment, c.from, c.to, 0.0, f64::INFINITY)),
+                    Some(f) => f.3.then_some((c.segment, c.from, c.to, f.1, f.2)),
+                }
             })
             .collect()
     }
@@ -819,33 +830,104 @@ impl Scene {
             let (z, thickness) = match last {
                 Some((h, z, t)) if h == p.handle => (z, t),
                 _ => {
-                    let zt = d.model.get(p.handle).map_or((0.0, 0.0), |e| (elevation(e), e.common.thickness));
+                    let zt = d.model.get(p.handle).map_or((0.0, 0.0), |e| (elevation(e) + floor_of(d, e), e.common.thickness));
                     last = Some((p.handle, zt.0, zt.1));
                     zt
                 }
             };
             let k = ink.get(&p.handle).copied().unwrap_or(Ink { rgb: p.color, aci7: p.aci7 });
-            let (s, n) = (p.start as usize, p.len as usize);
-            match p.kind {
-                Kind::Polyline => {
-                    let Some(v) = dl.verts.get(s..s + n) else { continue };
-                    let pts: Vec<Vec3> = v.iter().map(|q| Vec3::new(q.x, q.y, z)).collect();
-                    for w in pts.windows(2) {
-                        self.seg(w[0], w[1], k, p.handle);
-                    }
-                    self.thick(&pts, thickness, k, p.handle);
-                }
-                Kind::Tris => {
-                    let Some(v) = dl.tris.get(s..s + n) else { continue };
-                    for t in v.as_chunks::<3>().0 {
-                        let at = |q: Vec2| Vec3::new(q.x, q.y, z);
-                        self.tri([at(t[0]), at(t[1]), at(t[2])], k.face(), p.handle);
-                    }
-                }
-                Kind::Mask | Kind::Point | Kind::Infinite { .. } | Kind::Image { .. } => {}
-            }
+            self.prim(dl, p, k, thickness, &|q| q.to3(z));
         }
     }
+
+    /// A primitive of a display list, its points put in space by `at`.
+    fn prim(&mut self, dl: &DisplayList, p: &cadcraft_render::DPrim, k: Ink, thickness: f64, at: &dyn Fn(Vec2) -> Vec3) {
+        let (s, n) = (p.start as usize, p.len as usize);
+        match p.kind {
+            Kind::Polyline => {
+                let Some(v) = dl.verts.get(s..s + n) else { return };
+                let pts: Vec<Vec3> = v.iter().map(|q| at(*q)).collect();
+                for w in pts.windows(2) {
+                    self.seg(w[0], w[1], k, p.handle);
+                }
+                self.thick(&pts, thickness, k, p.handle);
+            }
+            Kind::Tris => {
+                let Some(v) = dl.tris.get(s..s + n) else { return };
+                for t in v.as_chunks::<3>().0 {
+                    self.tri([at(t[0]), at(t[1]), at(t[2])], k.face(), p.handle);
+                }
+            }
+            Kind::Mask | Kind::Point | Kind::Infinite { .. } | Kind::Image { .. } => {}
+        }
+    }
+
+    /// An object in a tilted plane (a dimension or a text on a facade, a circle on a wall), drawn
+    /// in that plane; false for any other. The plan's own rules (`cadcraft_render`'s `ocs`): its
+    /// 3D points are world points, a polyline's and a hatch's are in the plane's frame.
+    fn in_own_plane(&mut self, d: &Drawing, e: &Entity, k: Ink, opts: &Options) -> bool {
+        if !tilted(e) {
+            return false;
+        }
+        let m = Mat4::ocs(e.common.extrusion);
+        let axis = |x: f64, y: f64, z: f64| m.apply(Vec3::new(x, y, z));
+        let (ax, ay, n) = (axis(1.0, 0.0, 0.0), axis(0.0, 1.0, 0.0), axis(0.0, 0.0, 1.0));
+        let own = |p: &mut Vec3| *p = Vec3::new(p.dot(ax), p.dot(ay), p.dot(n));
+        let mut kind = e.kind.clone();
+        let z = match &mut kind {
+            EntityKind::Circle(c) => {
+                own(&mut c.center);
+                c.center.z
+            }
+            EntityKind::Arc(a) => {
+                own(&mut a.center);
+                a.center.z
+            }
+            EntityKind::LwPolyline(p) => p.elevation,
+            EntityKind::Hatch(h) => h.elevation,
+            EntityKind::Text(t) => {
+                own(&mut t.insert);
+                t.align_pt.iter_mut().for_each(own);
+                t.insert.z
+            }
+            EntityKind::MText(t) => {
+                own(&mut t.insert);
+                t.insert.z
+            }
+            EntityKind::Solid(s) | EntityKind::Trace(s) => {
+                s.corners.iter_mut().for_each(own);
+                s.corners[0].z
+            }
+            EntityKind::Dimension(dm) => {
+                [&mut dm.defpt, &mut dm.text_mid, &mut dm.p13, &mut dm.p14, &mut dm.p15, &mut dm.p16].into_iter().for_each(own);
+                // Drawn from its points: its block, if a file gave one, is not in this frame.
+                dm.block = None;
+                dm.insertion_point = Vec3::ZERO;
+                dm.defpt.z
+            }
+            _ => return false,
+        };
+        let mut flat = Entity { handle: e.handle, common: e.common.clone(), kind };
+        flat.common.extrusion = Vec3::Z;
+        let dl = cadcraft_render::build_entities(d, [&flat], opts);
+        for p in &dl.prims {
+            self.prim(&dl, p, k, 0.0, &|q| m.apply(q.to3(z)));
+        }
+        true
+    }
+}
+
+/// Whether an object lies in a plane that is not level: its points are world points, whatever its
+/// level.
+pub fn tilted(e: &Entity) -> bool {
+    let n = e.common.extrusion;
+    n.is_finite() && n.len() > 1e-12 && n.x.hypot(n.y) > 1e-3 * n.len()
+}
+
+/// The height of the floor an object's own heights are counted from, drawing units: its level's
+/// ([`Drawing::level_elevation_mm`]); 0 for one in a tilted plane.
+pub fn floor_of(d: &Drawing, e: &Entity) -> f64 {
+    if tilted(e) { 0.0 } else { d.level_elevation_mm(e) / HvacUnits::of(d).mm_per_unit.max(1e-12) }
 }
 
 /// Where a 2D object stands: its elevation, or the Z of its base point.
@@ -856,6 +938,11 @@ fn elevation(e: &Entity) -> f64 {
         EntityKind::LwPolyline(p) => p.elevation,
         EntityKind::Insert(i) => i.insert.z,
         EntityKind::Point(p) => p.p.z,
+        EntityKind::Ellipse(l) => l.center.z,
+        EntityKind::Text(t) => t.insert.z,
+        EntityKind::MText(t) => t.insert.z,
+        EntityKind::Hatch(h) => h.elevation,
+        EntityKind::Dimension(d) => d.defpt.z,
         _ => 0.0,
     }
 }

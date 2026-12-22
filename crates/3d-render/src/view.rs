@@ -177,7 +177,7 @@ impl Style {
         match self {
             Style::ShadedEdges => "Shaded with edges",
             Style::Shaded => "Shaded",
-            Style::Hidden => "Hidden",
+            Style::Hidden => "Hidden Lines",
             Style::Wireframe => "Wireframe",
         }
     }

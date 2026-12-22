@@ -417,7 +417,12 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if let Some(t) = &m.tex {
         painter.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
     }
-    let u = app.session.ucs();
+    let mut u = app.session.ucs();
+    // On the ground, points are on the floor of the level the plan shows.
+    let floor = app.session.doc().ok().map_or(0.0, |d| d.current_level().map_or(0.0, |l| l.elevation_mm) / cadcraft_doc::HvacUnits::of(d).mm_per_unit.max(1e-12));
+    if u.is_planar() && u.origin.z.abs() <= 1e-9 {
+        u.origin.z = floor;
+    }
     let face = cube(ui, rect, &cam, hover);
     let facade = !m.styled && cam.pitch.abs() < 1e-6;
     let running = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
@@ -442,7 +447,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         if local {
             u.to_wcs3(b.to3(0.0))
         } else {
-            b.to3(app.session.facade.pts.last().copied().filter(|_| facade).unwrap_or(app.session.last_point3().z))
+            b.to3(app.session.facade.pts.last().copied().filter(|_| facade).unwrap_or(app.session.last_point3().z + floor))
         }
     });
     let plane_point = |x: f64, y: f64, on: &cadcraft_engine::ucs::UcsFrame| -> Option<(Vec2, Option<Vec3>)> {
@@ -462,6 +467,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         app.session.cursor = p;
         if app.session.prompting() {
             pointer_aids(app, ui, &shown, &u, local, (p, snapped));
+            if facade {
+                placer_outline(app, ui, &shown, &scene, at, &running, &u);
+            }
         }
     }
 
@@ -513,6 +521,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                 {
                     input = Some(Input::Point(w.xy()));
                     app.session.facade_z = Some(w.z);
+                    let (o, d) = cam.ray(x, y, size[0], size[1]);
+                    app.session.facade.host = m.scene.hit(o, d, true).map(|(_, t)| t.handle);
                 }
             } else {
                 pick = under;
@@ -643,6 +653,41 @@ fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs
     }
 }
 
+/// In a façade, the outline of the door, window or device the running command would place on the
+/// wall under the pointer, with its settings as they are now.
+fn placer_outline(app: &CadApp, ui: &egui::Ui, v: &Shown, scene: &Scene, at: Pos2, running: &str, u: &cadcraft_engine::ucs::UcsFrame) {
+    let id = running.split('.').next().unwrap_or_default();
+    if !cadcraft_engine::cmd::workplane::PLACERS.contains(&id) {
+        return;
+    }
+    let (x, y) = (f64::from(at.x - v.rect.min.x) * v.ppp, f64::from(at.y - v.rect.min.y) * v.ppp);
+    let (o, d) = v.cam.ray(x, y, v.size[0], v.size[1]);
+    let (Ok(doc), Some((k, t))) = (app.session.doc(), scene.hit(o, d, true)) else { return };
+    let mm = cadcraft_doc::HvacUnits::of(doc).mm_per_unit.max(1e-12);
+    let floor = doc.entity(t.handle).map_or(0.0, |e| cadcraft_3d_render::floor_of(doc, e));
+    let w = o + d * k;
+    let (wide, z0, z1) = if id == "openingadd" {
+        let last = &app.session.last_used.opening;
+        let (width, height, _) = last.size_mm();
+        // As it will be placed: a window centred on the click, a door on the floor.
+        let z0 = if last.kind == cadcraft_doc::OpeningKind::Window { (w.z - height / mm / 2.0).max(floor) } else { floor };
+        (width / mm, z0, z0 + height / mm)
+    } else {
+        let half = DEVICE_MM / mm / 2.0;
+        (2.0 * half, w.z.max(floor) - half, w.z.max(floor) + half)
+    };
+    let corner = |side: f64, z: f64| {
+        let p = w + u.x * (side * wide / 2.0);
+        v.screen(Vec3::new(p.x, p.y, z))
+    };
+    if let Some(pts) = [corner(-1.0, z0), corner(1.0, z0), corner(1.0, z1), corner(-1.0, z1), corner(-1.0, z0)].into_iter().collect::<Option<Vec<Pos2>>>() {
+        ui.painter_at(v.rect).add(egui::Shape::line(pts, egui::Stroke::new(2.0, Tokens::get().accent)));
+    }
+}
+
+/// The side of the square shown for a device about to be placed, mm: a socket's plate.
+const DEVICE_MM: f64 = 80.0;
+
 /// How near the pointer a snap point must show, points.
 const APERTURE: f32 = 10.0;
 
@@ -750,7 +795,8 @@ fn grips_of(app: &CadApp) -> Vec<FacadeGrip> {
     for h in app.session.selection().into_iter().take(50) {
         let Some(e) = d.entity(h) else { continue };
         let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { continue };
-        let base = Vec3::new(i.insert.x, i.insert.y, 0.0);
+        let floor = cadcraft_3d_render::floor_of(d, e);
+        let base = Vec3::new(i.insert.x, i.insert.y, floor);
         let along = Vec3::new(i.rotation.cos(), i.rotation.sin(), 0.0);
         let g = |kind, at, upm, sill| FacadeGrip { h, kind, at, base, along, upm, sill };
         if let Some(op) = cadcraft_doc::opening_of(e) {
@@ -804,12 +850,14 @@ fn facade_grips(m: &mut Main, app: &CadApp, ui: &egui::Ui, resp: &egui::Response
     let Some(w) = v.cam.on_plane_through(x, y, v.size[0], v.size[1], hot.at, u.z()) else { return Vec::new() };
     let h = json!(hot.h.hex());
     let mm = |units: f64| units / hot.upm.max(1e-12);
+    // The height above the floor of its level.
+    let z = w.z - hot.base.z;
     match hot.kind {
         GripKind::Slide => vec![("grip.move", json!({"handle": h, "index": 0, "to": [w.x, w.y]}))],
         GripKind::Width => vec![("openingedit", json!({"handle": h, "width": mm(2.0 * (w - hot.base).dot(hot.along).abs())}))],
-        GripKind::Sill => vec![("openingedit", json!({"handle": h, "sill": mm(w.z.max(0.0))}))],
-        GripKind::Height => vec![("openingedit", json!({"handle": h, "height": mm(w.z - hot.sill)}))],
-        GripKind::Fit => vec![("devicefit", json!({"handle": h, "to": [w.x, w.y], "height": mm(w.z.max(0.0))}))],
+        GripKind::Sill => vec![("openingedit", json!({"handle": h, "sill": mm(z.max(0.0))}))],
+        GripKind::Height => vec![("openingedit", json!({"handle": h, "height": mm(z - hot.sill)}))],
+        GripKind::Fit => vec![("devicefit", json!({"handle": h, "to": [w.x, w.y], "height": mm(z.max(0.0))}))],
     }
 }
 

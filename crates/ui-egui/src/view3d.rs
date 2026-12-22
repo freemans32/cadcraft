@@ -58,7 +58,15 @@ pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value
 /// Changes whenever an object of the model is added, removed or changed (objects are shared
 /// and replaced on change, so their addresses say it).
 pub(crate) fn fingerprint(d: &cadcraft_doc::Drawing) -> u64 {
-    d.model.iter().fold(d.model.len() as u64, |h, e| h.rotate_left(5) ^ (Arc::as_ptr(e) as usize as u64))
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let objects = d.model.iter().fold(d.model.len() as u64, |h, e| h.rotate_left(5) ^ (Arc::as_ptr(e) as usize as u64));
+    // The levels set the height of what stands on them, and the current one what shows.
+    let mut h = DefaultHasher::new();
+    for l in d.levels() {
+        (&l.name, l.elevation_mm.to_bits()).hash(&mut h);
+    }
+    (&d.level_view.current, d.level_view.others.name()).hash(&mut h);
+    objects ^ h.finish()
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {

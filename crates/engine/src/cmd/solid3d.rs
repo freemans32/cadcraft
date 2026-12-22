@@ -539,9 +539,13 @@ fn put(s: &mut Session, cmd: &str, recipe: Recipe, like: Option<Handle>) -> Resu
         Some((space, common)) => s.doc_mut()?.add(&space, cadcraft_doc::Common { xdata: Vec::new(), ..common }, kind)?,
         None => s.add_entity(kind)?,
     };
-    if let Some(x) = xdata {
-        s.doc_mut()?.modify_entity(h, |e| e.common.xdata = x)?;
+    // On the level of the object it is made from, or the current one.
+    let level = match like {
+        Some(l) => s.doc()?.entity(l).and_then(|e| cadcraft_doc::level_of(e)),
+        None => s.doc()?.entity(h).and_then(|e| cadcraft_doc::level_of(e)),
     }
+    .unwrap_or_default();
+    s.doc_mut()?.modify_entity(h, |e| e.common.xdata = cadcraft_doc::with_level(&xdata.unwrap_or_default(), &level))?;
     let message = if kept { "" } else { "This solid is too complex to keep its recipe: it is saved as a mesh." };
     Ok(json!({ "handle": h.hex(), "volume": volume, "editable": kept, "message": message }))
 }
@@ -555,9 +559,14 @@ fn add_box(s: &mut Session, corner: [f64; 3], size: [f64; 3]) -> Result<Value> {
 pub(crate) fn combine(s: &mut Session, from: &[Handle], tools: &[Handle], op: Op) -> Result<Option<Value>> {
     let d = s.doc()?;
     let solids = |hs: &[Handle]| hs.iter().filter_map(|h| recipe_of(d, *h).map(|r| r.map(|r| (*h, r)))).collect::<Result<Vec<_>>>();
-    let (a, b) = (solids(from)?, solids(tools)?);
+    let (mut a, mut b) = (solids(from)?, solids(tools)?);
     if a.is_empty() && b.is_empty() {
         return Ok(None);
+    }
+    // Solids of several levels meet where they stand: heights from the first one's floor.
+    let floor = |h: Handle| d.entity(h).map_or(0.0, |e| cadcraft_3d_render::floor_of(d, e));
+    if let Some(f0) = a.first().map(|(h, _)| floor(*h)) {
+        a.iter_mut().chain(b.iter_mut()).for_each(|(h, r)| r.moved([0.0, 0.0, floor(*h) - f0]));
     }
     let (cmd, recipe) = match op {
         Op::Union | Op::Intersect if a.len() < 2 => return Err(EngineError::Other("Select at least two solids.".into())),

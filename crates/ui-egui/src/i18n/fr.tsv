@@ -4981,7 +4981,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Back	Arrière
 	Shaded with edges	Ombré avec arêtes
 	Shaded	Ombré
-	Hidden	Lignes cachées
+	Hidden Lines	Lignes cachées
 	Wireframe	Filaire
 	Visual style	Style visuel
 	Perspective	Perspective
@@ -5029,7 +5029,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Draws this view as lines, its hidden lines left out, in a block beside the model: to dimension and lay out.	Dessine cette vue en traits, sans les lignes cachées, dans un bloc à côté du modèle : pour la coter et la mettre en page.
 	Drawn beside the model, in block {name}.	Dessiné à côté du modèle, dans le bloc {name}.
 	2D Drawing of a View	Dessin 2D d'une vue
-echo	In a facade, dimensions, texts, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).	En façade, les cotes, textes, hachures et blocs restent dans le plan au sol : placez-les sur le dessin 2D de la vue (menu de la vue).
+echo	In a facade, this kind of dimension, leaders, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).	En façade, ce type de cote, les lignes de repère, hachures et blocs restent dans le plan au sol : placez-les sur le dessin 2D de la vue (menu de la vue).
 echo	{a} object(s) can't move up or down yet and stay at their height.	{a} objet(s) ne peuvent pas encore monter ou descendre et restent à leur hauteur.
 echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.	{a} objet(s) ne peuvent pas encore se placer dans un plan incliné et restent dans le plan au sol.
 	Level shown	Niveau affiché

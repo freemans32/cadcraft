@@ -24,6 +24,9 @@ use crate::{EngineError, Result, Session};
 /// Commands whose new objects go onto the work plane (by the id before any `.`).
 const DRAWING: &[&str] = &["line", "pline", "circle", "arc", "rectang", "polygon", "ellipse", "point", "donut", "spline", "3dpoly", "revcloud"];
 
+/// Notes that go onto the work plane too: they keep their kind, in the plane's own frame.
+const NOTES: &[&str] = &["dimlinear", "dimaligned", "dim", "text", "dtext", "mtext"];
+
 /// Below this, a height or a tilt is none.
 const TOL: f64 = 1e-9;
 
@@ -121,7 +124,8 @@ fn plane(s: &Session) -> Option<UcsFrame> {
 
 /// Whether a point given to command `id` now is a work plane coordinate: the 3D view asks.
 pub fn draws_on_plane(s: &Session, id: &str) -> bool {
-    plane(s).is_some() && DRAWING.contains(&id.split('.').next().unwrap_or(id))
+    let name = id.split('.').next().unwrap_or(id);
+    plane(s).is_some() && (DRAWING.contains(&name) || NOTES.contains(&name))
 }
 
 /// After command `id`, which started from `before`: its new objects onto the work plane.
@@ -136,12 +140,14 @@ pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
         d.space(&space).map(|st| st.iter().filter(|e| before.entity(e.handle).is_none()).map(|e| e.handle).collect()).unwrap_or_default();
     let mut left = 0;
     for h in new {
+        // Heights are counted from the floor of the object's level.
+        let floor = d.entity(h).map_or(0.0, |e| cadcraft_3d_render::floor_of(d, e));
         let _ = d.modify_entity(h, |e| {
             if (e.common.extrusion - u.z()).len() <= 1e-9 && !u.is_planar() {
                 // Already put there (a command run inside this one).
             } else if u.is_planar() {
                 // Turned about Z or not, the points were world ones: only the height moves.
-                e.kind.scale_heights(u.origin.z, 0.0);
+                e.kind.scale_heights(u.origin.z - floor, 0.0);
             } else if !put_on(e, &u) {
                 left += 1;
             }
@@ -155,7 +161,37 @@ pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
 /// `e`, drawn in `u`'s XY plane coordinates, put on that plane (false: a kind that can't be).
 fn put_on(e: &mut Entity, u: &UcsFrame) -> bool {
     let at = |p: Vec2, z: f64| u.origin + u.x * p.x + u.y * p.y + u.z() * z;
+    // How far the plane's X is turned from the X its normal alone gives (DXF's arbitrary axis).
+    let m = cadcraft_geom::Mat4::ocs(u.z());
+    let turn = u.x.dot(m.apply(Vec3::new(0.0, 1.0, 0.0))).atan2(u.x.dot(m.apply(Vec3::new(1.0, 0.0, 0.0))));
     let kind = match &e.kind {
+        EntityKind::Text(t) => EntityKind::Text(cadcraft_doc::Text {
+            insert: at(t.insert.xy(), t.insert.z),
+            align_pt: t.align_pt.map(|p| at(p.xy(), p.z)),
+            rotation: t.rotation + turn,
+            ..t.clone()
+        }),
+        EntityKind::MText(t) => EntityKind::MText(cadcraft_doc::MText { insert: at(t.insert.xy(), t.insert.z), rotation: t.rotation + turn, ..t.clone() }),
+        EntityKind::Dimension(d) => {
+            use cadcraft_doc::DimKind;
+            let kind = match d.kind {
+                DimKind::Linear { rotation } => DimKind::Linear { rotation: rotation + turn },
+                DimKind::Aligned => DimKind::Aligned,
+                _ => return false,
+            };
+            let p = |q: Vec3| at(q.xy(), q.z);
+            // Its points matched the plan by chance only: it follows no object.
+            EntityKind::Dimension(cadcraft_doc::Dimension {
+                kind,
+                defpt: p(d.defpt),
+                text_mid: p(d.text_mid),
+                p13: p(d.p13),
+                p14: p(d.p14),
+                assoc: Vec::new(),
+                block: None,
+                ..d.clone()
+            })
+        }
         EntityKind::Line(l) => EntityKind::Line(Line { a: at(l.a.xy(), l.a.z), b: at(l.b.xy(), l.b.z) }),
         EntityKind::Point(p) => EntityKind::Point(Point { p: at(p.p.xy(), p.p.z), ..p.clone() }),
         EntityKind::Polyline3d(p) => {
@@ -235,6 +271,8 @@ pub const SHIFTERS: [&str; 2] = ["move", "copy"];
 #[derive(Clone, Debug, Default)]
 pub struct FacadeTrack {
     pub pts: Vec<f64>,
+    /// The object clicked to place a device or an opening: what is placed goes on its level.
+    pub host: Option<cadcraft_doc::Handle>,
     applied: usize,
     lifted: std::collections::HashSet<cadcraft_doc::Handle>,
 }
@@ -298,18 +336,18 @@ fn shift_moved(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     }
 }
 
-/// Annotations and blocks, which can't stand in a tilted plane yet: drawn in a façade, they lie in
+/// The other annotations and blocks, which can't stand in a tilted plane yet: drawn in a façade, they lie in
 /// the ground plane, and the user is told where to put them instead.
 fn flat_notes(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     let name = id.split('.').next().unwrap_or_default();
-    let note = name.starts_with("dim") || ["text", "mtext", "dtext", "leader", "qleader", "mleader", "hatch", "bhatch", "insert", "table"].contains(&name);
+    let note = !NOTES.contains(&name) && (name.starts_with("dim") || ["leader", "qleader", "mleader", "hatch", "bhatch", "insert", "table"].contains(&name));
     if !note || !plane(s).is_some_and(|u| !u.is_planar()) {
         return;
     }
     let space = s.space();
     let made = s.doc().ok().and_then(|d| d.space(&space)).is_some_and(|st| st.iter().any(|e| before.entity(e.handle).is_none()));
     if made {
-        s.echo("In a facade, dimensions, texts, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).".to_string());
+        s.echo("In a facade, this kind of dimension, leaders, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).".to_string());
     }
 }
 
@@ -348,12 +386,18 @@ pub const PLACERS: [&str; 2] = ["elecdeviceadd", "openingadd"];
 /// centred there (a door stays on the floor).
 fn lift_new(s: &mut Session, before: &Arc<Drawing>) {
     let Some(z) = s.facade_z.take() else { return };
+    let host = s.facade.host.take();
     let space = s.space();
     let Ok(d) = s.doc_mut() else { return };
     let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
-    let at_mm = (z * mm).max(0.0);
     let new: Vec<_> = d.space(&space).map(|st| st.iter().filter(|e| before.entity(e.handle).is_none()).cloned().collect()).unwrap_or_default();
+    // On the storey of the wall clicked, whichever one the plan shows.
+    if let Some(level) = host.and_then(|h| d.entity(h)).map(|w| cadcraft_doc::level_of(w).unwrap_or_default()) {
+        let hs: Vec<_> = new.iter().map(|e| e.handle).collect();
+        let _ = d.set_level(&hs, &level);
+    }
     for e in new {
+        let at_mm = (z * mm - d.entity(e.handle).map_or(0.0, |e| d.level_elevation_mm(e))).max(0.0);
         let done = if let Some(mut p) = cadcraft_doc::device_of(&e) {
             p.height_mm = at_mm;
             d.regenerate_device(e.handle, &p)
@@ -472,15 +516,69 @@ mod tests {
         assert!((z_of(&s, &copy) - 300.0).abs() < 1e-9 && (z_of(&s, &h) - 500.0).abs() < 1e-9, "the copy down, the original kept");
     }
 
-    /// A dimension drawn in a façade can't stand in it yet: the user is told so.
+    /// A dimension and a text drawn in a façade stand in it, on a plane whose X is not the one
+    /// its normal gives; the dimension keeps what it measures. A leader can't, and the user is
+    /// told so.
     #[test]
-    fn a_dimension_in_a_facade_says_where_it_went() {
+    fn notes_drawn_in_a_facade_stand_in_it() {
         let mut s = Session::new();
-        s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [10, 0], "at": [5, 5]})).unwrap();
-        assert!(!s.log.iter().any(|l| l.contains("In a facade")), "not in plan");
-        s.execute("ucs", &json!({"option": "face", "origin": [0, 0, 0], "xPoint": [1, 0, 0], "xyPoint": [0, 0, 1]})).unwrap();
+        // X up the wall: turned a quarter from the plane's own X.
+        s.execute("ucs", &json!({"option": "face", "origin": [100, 50, 0], "xPoint": [100, 50, 1], "xyPoint": [99, 50, 0]})).unwrap();
         s.execute("workplane", &json!({"on": true})).unwrap();
-        s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [10, 0], "at": [5, 5]})).unwrap();
+        let h = s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [30, 0], "at": [15, 8]})).unwrap()["handle"].clone();
+        s.execute("text", &json!({"at": [5, 5], "text": "A", "height": 2})).unwrap();
+        assert!(!s.log.iter().any(|l| l.contains("In a facade")), "{:?}", s.log);
+        let d = s.doc().unwrap();
+        let e = d.entity(cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap();
+        let EntityKind::Dimension(dm) = &e.kind else { panic!("a dimension") };
+        assert!((dm.measurement - 30.0).abs() < 1e-9 && ((dm.p14 - dm.p13).z.abs() - 30.0).abs() < 1e-9, "{dm:?}");
+        let (lo, hi) = cadcraft_3d_render::Scene::of_model(d).bounds().unwrap();
+        assert!((lo.y - 50.0).abs() < 1e-6 && (hi.y - 50.0).abs() < 1e-6, "both in the wall's plane: {lo:?} {hi:?}");
+        assert!(hi.z - lo.z >= 30.0 && hi.x - lo.x >= 8.0, "drawn up the wall: {lo:?} {hi:?}");
+        s.execute("leader", &json!({"points": [[0, 0], [10, 10]], "text": "x"})).unwrap();
         assert!(s.log.iter().any(|l| l.contains("In a facade")), "{:?}", s.log);
+    }
+
+    /// On an upper storey: a wall stands on its floor, a window clicked in it goes on that storey
+    /// at the click's height, and it does not cut the wall below.
+    #[test]
+    fn an_upper_storey_stands_on_its_floor() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        for (n, z) in [("Ground", 0), ("First", 2800)] {
+            s.execute("leveladd", &json!({"name": n, "elevation": z, "height": 2800})).unwrap();
+        }
+        let mut walls = Vec::new();
+        for n in ["First", "Ground"] {
+            s.execute("levelcurrent", &json!({"name": n})).unwrap();
+            let r = s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]]})).unwrap();
+            walls.push(cadcraft_doc::Handle::parse_hex(r["handle"].as_str().or(r["handles"][0].as_str()).unwrap()).unwrap());
+        }
+        let span = |s: &Session, h| {
+            let sc = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+            let z: Vec<f64> = sc.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p.map(|p| p.z)).collect();
+            (z.iter().copied().fold(f64::MAX, f64::min), z.iter().copied().fold(f64::MIN, f64::max), z.len())
+        };
+        let (up, low) = (span(&s, walls[0]), span(&s, walls[1]));
+        assert!((up.0 - 2800.0).abs() < 1e-6 && (low.1 - 2800.0).abs() < 1e-6, "{up:?} {low:?}");
+        // The ground floor is current; the first floor's wall is clicked.
+        s.facade_z = Some(2800.0 + 1500.0);
+        s.facade.host = Some(walls[0]);
+        let w = s.execute("openingadd", &json!({"at": [2000, 0], "type": "window", "height": 1000})).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(w["handle"].as_str().unwrap()).unwrap();
+        let op = cadcraft_doc::opening_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
+        assert!((op.sill_mm - 1000.0).abs() < 1e-6, "{}", op.sill_mm);
+        assert!(span(&s, h).0 >= 3800.0 - 1e-6, "{:?}", span(&s, h));
+        assert_eq!(span(&s, walls[1]).2, low.2, "the wall below keeps its one piece");
+        assert!(span(&s, walls[0]).2 > up.2, "the wall above is cut");
+        // A solid drawn on the first floor stands on it, and keeps to it when changed.
+        s.execute("levelcurrent", &json!({"name": "First"})).unwrap();
+        s.execute("box", &json!({"corner": [0, 1000, 0], "length": 100, "width": 100, "height": 100})).unwrap();
+        let b = s.doc().unwrap().model.iter().last().unwrap().handle;
+        assert!((span(&s, b).0 - 2800.0).abs() < 1e-6, "{:?}", span(&s, b));
+        // Hidden with its level.
+        s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+        s.execute("levelview", &json!({"others": "hide"})).unwrap();
+        assert_eq!(span(&s, walls[0]).2 + span(&s, b).2, 0);
     }
 }
