@@ -4984,3 +4984,18 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Add up the ticked pieces	Additionner les morceaux cochés
 	The ticked pieces that touch side by side become one wall, whose thickness is their sum	Les morceaux cochés qui se touchent côte à côte deviennent un seul mur, dont l'épaisseur est leur somme
 	Separate these pieces again	Séparer de nouveau ces morceaux
+	Level shown	Niveau affiché
+	All levels	Tous les niveaux
+	Other levels	Autres niveaux
+	Other Levels	Autres niveaux
+	Faded	Estompés
+	Hidden	Masqués
+	Shown	Affichés
+	New level	Nouveau niveau
+	Floor (mm)	Sol (mm)
+	Levels	Niveaux
+	Edit Level	Modifier le niveau
+	Delete Level	Supprimer le niveau
+	Set Level	Mettre sur un niveau
+	Current Level	Niveau courant
+	List Levels	Lister les niveaux

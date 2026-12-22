@@ -25,6 +25,10 @@ pub(crate) fn entity(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     if ctx.d.is_hidden_object(e.handle) || b.opts.cancelled() {
         return;
     }
+    // On another level than the current one, when the plan leaves those out.
+    if ctx.depth == 0 && ctx.d.hidden_by_level(e) {
+        return;
+    }
     // Once the build holds all the points or primitives it may, nothing more is drawn (or
     // computed).
     if b.spent() {
@@ -76,11 +80,15 @@ fn shown_transparency(b: &mut Builder, ctx: &Ctx, e: &Entity, layer_transparency
 /// While a reference is edited in place (REFEDIT), everything outside the working set is faded by
 /// XFADECTL percent on screen: how much `e` fades (0 when it doesn't).
 fn refedit_fade(b: &Builder, ctx: &Ctx, e: &Entity) -> u8 {
-    match b.fade {
+    let level = if ctx.depth == 0 && ctx.d.dimmed_by_level(e) { LEVEL_FADE } else { 0 };
+    level.max(match b.fade {
         Some(f) if !b.plotting && !f.working.contains(&if ctx.depth == 0 { e.handle } else { ctx.top }) => f.percent,
         _ => 0,
-    }
+    })
 }
+
+/// How much an object of another level than the current one is faded in the plan, per cent.
+const LEVEL_FADE: u8 = 70;
 
 fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     // A top-level annotative object draws at the view's annotation scale: a viewport's scale for

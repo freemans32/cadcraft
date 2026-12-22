@@ -427,6 +427,8 @@ impl Session {
             lineweight: cadcraft_doc::Lineweight::from_dxf(h.i64("CELWEIGHT", -1) as i16),
             ltscale: h.f64("CELTSCALE", 1.0),
             plot_style: h.str("CPLOTSTYLE", "ByLayer"),
+            // The level the plan shows: what is drawn now stands on it.
+            xdata: d.new_object_xdata(),
             ..Common::default()
         }
     }

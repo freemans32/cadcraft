@@ -76,6 +76,11 @@ fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
     best
 }
 
+/// The storey height of the current level, when the plan shows one: where the eaves are with no wall under the roof.
+fn level_height(s: &Session) -> Option<f64> {
+    s.doc().ok()?.current_level().map(|l| l.height_mm)
+}
+
 fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "roofadd";
     let mut outline = if let Some(h) = super::curves::handle_param(p, "handle") {
@@ -103,7 +108,7 @@ fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     r.kind = kind_param(CMD, p)?.unwrap_or(last.roof_kind);
     r.pitch_deg = number(CMD, p, "pitch")?.unwrap_or(last.roof_pitch_deg);
     r.angle_deg = number(CMD, p, "angle")?.unwrap_or(r.angle_deg);
-    let on_walls = eaves_over_walls(s, &r.outline);
+    let on_walls = eaves_over_walls(s, &r.outline).or_else(|| level_height(s));
     r.elevation_mm = number(CMD, p, "elevation")?.map_or(on_walls.unwrap_or(r.elevation_mm), |m| m * 1000.0);
     r.overhang_mm = number(CMD, p, "overhang")?.unwrap_or(last.roof_overhang_mm);
     r.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(r.label_height_mm);
@@ -172,7 +177,7 @@ impl RoofAddM {
         let name = next_name(s, "T", |e| roof_of(e).is_some())?;
         let mut r = RoofParams::new(&name, outline, HvacUnits::of(s.doc()?));
         (r.kind, r.pitch_deg, r.overhang_mm) = (self.last.roof_kind, self.last.roof_pitch_deg, self.last.roof_overhang_mm);
-        if let Some(h) = eaves_over_walls(s, &r.outline) {
+        if let Some(h) = eaves_over_walls(s, &r.outline).or_else(|| level_height(s)) {
             r.elevation_mm = h;
         }
         match add_roof(s, r) {

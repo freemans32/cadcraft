@@ -1,6 +1,11 @@
-//! Objects drawn in a tilted plane: an entity whose extrusion direction is not +Z keeps its points in its own plane (the OCS of a DXF file).
-//! The plan view shows what that plane projects to: the points are carried to the world frame, then seen from above. A plane seen edge-on
-//! (a circle on a facade, a dimension along it) shrinks to a line.
+//! Objects drawn in a tilted plane: an entity whose extrusion direction leans away from the Z axis lies in a plane that is not the plan.
+//! The plan view shows what that plane projects to, seen from above; a plane seen edge-on (a circle on a facade, a dimension along it)
+//! shrinks to a line.
+//!
+//! What the file readers leave in the drawing decides what is done here. A point held in 3D (a circle's or an arc's centre, a text's or a
+//! solid's corner) is a world point already, and only the shape in the plane is carried to the plan. A point held in 2D (a polyline's vertex, a
+//! hatch's loop) is still in the plane's own frame, and is carried to the world as well. An extrusion of (0, 0, ±1) is left to the readers,
+//! who mirror what it needs when they read it.
 
 use cadcraft_doc::{Entity, EntityKind, Hatch, HatchLoop, LwPolyline, MText, Solid, Text};
 use cadcraft_geom::{Mat4, PolyVertex, Polyline, Vec2, Vec3};
@@ -45,6 +50,11 @@ fn arc_points(centre: Vec2, radius: f64, from: f64, sweep: f64, tol: f64) -> Vec
     (0..=n).map(|i| Vec2::polar(centre, radius, from + sweep * i as f64 / n as f64)).collect()
 }
 
+/// Points `offsets` from `centre` in the plane's frame, as the plan shows them.
+fn in_plane(f: &Frame, centre: Vec2, offsets: &[Vec2]) -> Vec<Vec2> {
+    offsets.iter().map(|o| centre + f.dir(*o)).collect()
+}
+
 /// A hatch loop as the points of its sides, arcs cut into chords.
 fn loop_points(l: &HatchLoop, tol: f64) -> Vec<Vec2> {
     Polyline { vertices: l.vertices.clone(), closed: true }.tessellate(tol)
@@ -53,8 +63,9 @@ fn loop_points(l: &HatchLoop, tol: f64) -> Vec<Vec2> {
 /// What an entity with an extrusion other than +Z is in the plan. `None`: it is drawn as it is (extrusion +Z, or a kind that carries no OCS point).
 /// `Some(kinds)`: draw these instead, with the extrusion back to +Z (nothing at all when it has no plan view).
 pub(crate) fn flatten(e: &Entity, tol: f64) -> Option<Vec<EntityKind>> {
-    let m = Mat4::ocs(e.common.extrusion);
-    if m == Mat4::IDENTITY || !matches!(
+    let n = e.common.extrusion;
+    let m = Mat4::ocs(n);
+    if !(n.is_finite() && n.len() > 1e-12 && n.x.hypot(n.y) > 1e-3 * n.len()) || !matches!(
         e.kind,
         EntityKind::Circle(_)
             | EntityKind::Arc(_)
@@ -71,21 +82,19 @@ pub(crate) fn flatten(e: &Entity, tol: f64) -> Option<Vec<EntityKind>> {
     let f = Frame { m };
     let kinds = match &e.kind {
         EntityKind::Circle(c) => {
-            let at = |p: Vec2| f.point(p, c.center.z);
-            let pts = arc_points(c.center.xy(), c.radius, 0.0, std::f64::consts::TAU, tol).into_iter().map(at).collect::<Vec<_>>();
+            let pts = in_plane(&f, c.center.xy(), &arc_points(Vec2::ZERO, c.radius, 0.0, std::f64::consts::TAU, tol));
             vec![polyline(pts[..pts.len() - 1].to_vec(), true)]
         }
         EntityKind::Arc(a) => {
             let sweep = cadcraft_geom::ccw_sweep(a.start, a.end);
-            let pts = arc_points(a.center.xy(), a.radius, a.start, sweep, tol).into_iter().map(|p| f.point(p, a.center.z)).collect();
-            vec![polyline(pts, false)]
+            vec![polyline(in_plane(&f, a.center.xy(), &arc_points(Vec2::ZERO, a.radius, a.start, sweep, tol)), false)]
         }
         EntityKind::LwPolyline(p) => {
             let pts = Polyline { vertices: p.vertices.clone(), closed: p.closed }.tessellate(tol).into_iter().map(|q| f.point(q, p.elevation)).collect();
             vec![polyline(pts, p.closed)]
         }
         EntityKind::Solid(s) | EntityKind::Trace(s) => {
-            let corners = s.corners.map(|c| f.point(c.xy(), c.z).to3(0.0));
+            let corners = s.corners.map(|c| c.xy().to3(0.0));
             let solid = Solid { corners };
             vec![if matches!(e.kind, EntityKind::Trace(_)) { EntityKind::Trace(solid) } else { EntityKind::Solid(solid) }]
         }
@@ -111,7 +120,7 @@ fn text_dirs(f: &Frame, rotation: f64) -> Option<(Vec2, Vec2)> {
 
 fn text(f: &Frame, t: &Text) -> Option<EntityKind> {
     let (along, up) = text_dirs(f, t.rotation)?;
-    let place = |p: Vec3| f.point(p.xy(), p.z).to3(0.0);
+    let place = |p: Vec3| p.xy().to3(0.0);
     Some(EntityKind::Text(Text {
         insert: place(t.insert),
         align_pt: t.align_pt.map(place),
@@ -126,7 +135,7 @@ fn text(f: &Frame, t: &Text) -> Option<EntityKind> {
 fn mtext(f: &Frame, t: &MText) -> Option<EntityKind> {
     let (along, up) = text_dirs(f, t.rotation)?;
     Some(EntityKind::MText(MText {
-        insert: f.point(t.insert.xy(), t.insert.z).to3(0.0),
+        insert: t.insert.xy().to3(0.0),
         height: t.height * up.len(),
         width: t.width * along.len(),
         rotation: along.angle(),

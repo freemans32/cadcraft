@@ -128,6 +128,7 @@ mod json_param_validation;
 mod justify_scale_text;
 mod kept_dimension_snaps;
 mod layer_cmdline;
+mod levels;
 mod layer_match_prompts;
 mod layer_merge_delete;
 mod layer_name_control_chars;

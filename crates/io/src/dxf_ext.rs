@@ -41,6 +41,8 @@ pub(crate) const MLEADER_STYLE_KEY: &str = "CADCRAFT_MLEADERSTYLE";
 pub(crate) const WALL_STYLES_KEY: &str = "CADCRAFT_WALLSTYLES";
 /// Most wall styles read from a file.
 pub(crate) const MAX_WALL_STYLES: usize = 10_000;
+/// Named-object-dictionary key of the drawing's levels (storeys) XRECORD.
+pub(crate) const LEVELS_KEY: &str = "CADCRAFT_LEVELS";
 /// Named-object-dictionary key of the drawing's air terminal models XRECORD.
 pub(crate) const AIR_TERMINAL_MODELS_KEY: &str = "CADCRAFT_AIRTERMINALMODELS";
 /// Most air terminal models read from a file.
@@ -1134,6 +1136,43 @@ pub(crate) fn parse_wall_styles(text: &str) -> Option<Vec<WallStyle>> {
         s.name = s.name.trim().to_string();
         if s.validate().is_ok() && seen.insert(s.name.to_lowercase()) {
             out.push(s);
+        }
+    }
+    Some(out)
+}
+
+/// The drawing's levels stored in the `CADCRAFT_LEVELS` XRECORD.
+#[derive(Serialize, Deserialize)]
+struct LevelsPayload {
+    version: u32,
+    #[serde(default)]
+    levels: Vec<cadcraft_doc::Level>,
+}
+
+/// JSON chunks for the levels XRECORD, or `None` when the drawing has no level.
+pub(crate) fn level_chunks(levels: &[cadcraft_doc::Level]) -> Option<Vec<String>> {
+    if levels.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_string(&LevelsPayload { version: 1, levels: levels.to_vec() }).ok()?;
+    Some(json_chunks(&json))
+}
+
+/// Parse the levels XRECORD text: the valid levels, the first of each name (case-insensitive); `None` when it is not a payload we understand.
+pub(crate) fn parse_levels(text: &str) -> Option<Vec<cadcraft_doc::Level>> {
+    if text.len() > MAX_PAYLOAD {
+        return None;
+    }
+    let p: LevelsPayload = serde_json::from_str(text).ok()?;
+    if p.version != 1 {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(p.levels.len().min(cadcraft_doc::MAX_LEVELS));
+    for mut l in p.levels {
+        l.name = l.name.trim().to_string();
+        if out.len() < cadcraft_doc::MAX_LEVELS && l.validate().is_ok() && seen.insert(l.name.to_lowercase()) {
+            out.push(l);
         }
     }
     Some(out)

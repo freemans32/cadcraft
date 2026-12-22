@@ -403,6 +403,10 @@ impl<'a> Objects<'a> {
         if let Some(styles) = self.xrecord_text(crate::dxf_ext::WALL_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_wall_styles(&t)) {
             d.wall_styles = styles;
         }
+        // The drawing's levels.
+        if let Some(levels) = self.xrecord_text(crate::dxf_ext::LEVELS_KEY).and_then(|t| crate::dxf_ext::parse_levels(&t)) {
+            d.levels = levels;
+        }
         // The drawing's air terminal models.
         if let Some(models) = self.xrecord_text(crate::dxf_ext::AIR_TERMINAL_MODELS_KEY).and_then(|t| crate::dxf_ext::parse_air_terminal_models(&t)) {
             d.air_terminal_models = models;

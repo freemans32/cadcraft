@@ -720,6 +720,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
     let last = app.session.last_used.opening.clone();
     let mut chosen: Option<Preset> = None;
     let mut sections = std::mem::take(&mut app.ui.sections);
+    let (levels, level_now, level_others) =
+        app.session.doc().map(|d| (d.levels().to_vec(), d.level_view.current.clone(), d.level_view.others)).unwrap_or_default();
+    let mut level_action: Option<LevelAction> = None;
     let app_slab_kind = app.session.last_used.slab.kind;
     let mut slab_chosen: Option<cadcraft_doc::SlabKind> = None;
     // The section new columns and beams take, and the one chosen in the Structure group this frame.
@@ -740,6 +743,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
                 sections.set(&key, !open);
             }
         };
+        section(ui, "Levels", true, &mut |ui| level_action = levels_group(ui, &levels, &level_now, level_others));
         section(ui, "Walls", true, &mut |ui| {
             for (i, st) in styles.iter().enumerate() {
                 let selected = st.name.eq_ignore_ascii_case(&current) || (current.is_empty() && i == 0);
@@ -830,6 +834,13 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     app.ui.sections = sections;
     hvachelp::show(ui.ctx());
+    if let Some(a) = level_action {
+        let (cmd, params) = a.command();
+        match app.run(cmd, params) {
+            Ok(_) => {}
+            Err(e) => app.session.echo(e.to_string()),
+        }
+    }
     if let Some(sec) = struct_chosen {
         app.session.last_used.structure.section = sec;
     }
@@ -897,6 +908,92 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             Err(e) => app.session.echo(e.to_string()),
         }
     }
+}
+
+/// What the Levels group asks for in a frame.
+enum LevelAction {
+    Current(String),
+    Others(&'static str),
+    Add { name: String, elevation: Option<f64>, height: Option<f64> },
+    Delete(String),
+}
+
+impl LevelAction {
+    /// The command that does it, and its parameters.
+    fn command(self) -> (&'static str, serde_json::Value) {
+        use serde_json::json;
+        match self {
+            LevelAction::Current(name) => ("levelcurrent", json!({ "name": name })),
+            LevelAction::Others(mode) => ("levelview", json!({ "others": mode })),
+            LevelAction::Add { name, elevation, height } => ("leveladd", json!({ "name": name, "elevation": elevation, "height": height })),
+            LevelAction::Delete(name) => ("leveldelete", json!({ "name": name })),
+        }
+    }
+}
+
+/// The Levels group: the level the plan shows (the new objects stand on it), what is done with the others, and a level to add or delete.
+fn levels_group(ui: &mut egui::Ui, levels: &[cadcraft_doc::Level], current: &str, others: cadcraft_doc::OtherLevels) -> Option<LevelAction> {
+    use cadcraft_doc::OtherLevels;
+    let mut action = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(12.0);
+        let label = ui.label(crate::i18n::t("Level shown"));
+        let shown = if current.is_empty() { crate::i18n::t("All levels").to_string() } else { current.to_string() };
+        let list = egui::ComboBox::from_id_salt("level_current").width(140.0).selected_text(shown).show_ui(ui, |ui| {
+            if ui.selectable_label(current.is_empty(), crate::i18n::t("All levels")).clicked() {
+                action = Some(LevelAction::Current(String::new()));
+            }
+            for l in levels {
+                if ui.selectable_label(l.name.eq_ignore_ascii_case(current), &l.name).clicked() {
+                    action = Some(LevelAction::Current(l.name.clone()));
+                }
+            }
+        });
+        list.response.labelled_by(label.id);
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(12.0);
+        let label = ui.label(crate::i18n::t("Other levels"));
+        let name = |o: OtherLevels| match o {
+            OtherLevels::Dim => "Faded",
+            OtherLevels::Hide => "Hidden",
+            OtherLevels::Show => "Shown",
+        };
+        let list = egui::ComboBox::from_id_salt("level_others").width(140.0).selected_text(crate::i18n::t(name(others))).show_ui(ui, |ui| {
+            for o in [OtherLevels::Dim, OtherLevels::Hide, OtherLevels::Show] {
+                if ui.selectable_label(o == others, crate::i18n::t(name(o))).clicked() {
+                    action = Some(LevelAction::Others(o.name()));
+                }
+            }
+        });
+        list.response.labelled_by(label.id);
+    });
+    for l in levels {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
+            ui.label(format!("{}: {:.0} / {:.0} mm", l.name, l.elevation_mm, l.height_mm));
+            if ui.small_button(crate::i18n::t("Delete")).clicked() {
+                action = Some(LevelAction::Delete(l.name.clone()));
+            }
+        });
+    }
+    // A level to add: its name, the height of its floor and of its storey (mm), empty for the usual ones.
+    let id = ui.make_persistent_id("level_add");
+    let (mut name, mut floor, mut tall) = ui.data_mut(|d| d.get_temp::<(String, String, String)>(id)).unwrap_or_default();
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(12.0);
+        let l = ui.label(crate::i18n::t("New level"));
+        ui.add(egui::TextEdit::singleline(&mut name).desired_width(80.0).hint_text(crate::i18n::t("Name"))).labelled_by(l.id);
+        ui.add(egui::TextEdit::singleline(&mut floor).desired_width(50.0).hint_text(crate::i18n::t("Floor (mm)"))).labelled_by(l.id);
+        ui.add(egui::TextEdit::singleline(&mut tall).desired_width(50.0).hint_text(crate::i18n::t("Height (mm)"))).labelled_by(l.id);
+        if ui.add_enabled(!name.trim().is_empty(), egui::Button::new(crate::i18n::t("Add"))).clicked() {
+            let num = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
+            action = Some(LevelAction::Add { name: name.trim().to_string(), elevation: num(&floor), height: num(&tall) });
+            (name, floor, tall) = Default::default();
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, (name, floor, tall)));
+    action
 }
 
 /// The section chooser of the Structure group: the family and the size, as two lists. Gives the designation chosen this frame ("IPN 200").

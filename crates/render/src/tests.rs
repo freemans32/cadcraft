@@ -4213,19 +4213,23 @@ fn plan_of(kind: EntityKind, extrusion: Vec3) -> Vec<cadcraft_geom::Vec2> {
 }
 
 #[test]
-fn a_circle_facing_down_is_drawn_mirrored_and_one_seen_edge_on_is_a_line() {
+fn a_circle_in_a_tilted_plane_is_drawn_as_the_plan_sees_it() {
     let circle = |c: Vec3| EntityKind::Circle(cadcraft_doc::Circle { center: c, radius: 3.0 });
-    // Normal -Z: the plane's x runs the other way, so the circle at x = 10 stands at x = -10.
-    let down = plan_of(circle(Vec3::new(10.0, 5.0, 0.0)), Vec3::new(0.0, 0.0, -1.0));
-    assert!(!down.is_empty());
-    let (lo, hi) = down.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
-    assert!(lo > -13.1 && hi < -6.9 && (hi - lo) > 5.9, "x {lo}..{hi}");
-    assert!(down.iter().all(|p| (2.0..=8.0).contains(&p.y)), "y unchanged");
-    // Normal -Y (a facade): the plane's y becomes the height, so the plan keeps a segment along x.
-    let facade = plan_of(circle(Vec3::new(0.0, 0.0, 0.0)), Vec3::new(0.0, -1.0, 0.0));
-    assert!(!facade.is_empty() && facade.iter().all(|p| p.y.abs() < 1e-9), "a line along x");
-    let (lo, hi) = facade.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
-    assert!((hi - lo - 6.0).abs() < 0.05, "as wide as the circle: {lo}..{hi}");
+    let span = |v: &[cadcraft_geom::Vec2]| {
+        let f = |g: fn(&cadcraft_geom::Vec2) -> f64| v.iter().map(g).fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        (f(|p| p.x), f(|p| p.y))
+    };
+    // Facing down (0, 0, -1): the readers have mirrored it already, it is drawn where it is stored.
+    let (x, y) = span(&plan_of(circle(Vec3::new(10.0, 5.0, 0.0)), Vec3::new(0.0, 0.0, -1.0)));
+    assert!((x.0 - 7.0).abs() < 0.05 && (x.1 - 13.0).abs() < 0.05 && (y.0 - 2.0).abs() < 0.05 && (y.1 - 8.0).abs() < 0.05, "{x:?} {y:?}");
+    // On a facade (0, -1, 0): seen edge-on, a line along x, as wide as the circle, at the circle's y.
+    let (x, y) = span(&plan_of(circle(Vec3::new(2.0, 4.0, 1.0)), Vec3::new(0.0, -1.0, 0.0)));
+    assert!((y.1 - y.0).abs() < 1e-9 && (y.0 - 4.0).abs() < 1e-9, "a line: {y:?}");
+    assert!((x.0 + 1.0).abs() < 0.05 && (x.1 - 5.0).abs() < 0.05, "as wide as the circle: {x:?}");
+    // Tilted at 45 degrees, a narrower ellipse: as wide as the circle, 1/sqrt(2) as deep.
+    let n = Vec3::new(0.0, -1.0, 1.0).normalized();
+    let (x, y) = span(&plan_of(circle(Vec3::new(0.0, 0.0, 0.0)), n));
+    assert!((x.1 - x.0 - 6.0).abs() < 0.05 && (y.1 - y.0 - 6.0 / 2f64.sqrt()).abs() < 0.05, "{x:?} {y:?}");
 }
 
 #[test]
@@ -4239,4 +4243,27 @@ fn a_dimension_on_a_facade_is_a_line_along_it() {
     });
     let v = plan_of(dim, n);
     assert!(!v.is_empty() && v.iter().all(|p| p.y.abs() < 1e-9 && (-1e-9..=3000.0 + 1e-9).contains(&p.x)), "{v:?}");
+}
+
+#[test]
+fn the_plan_leaves_out_or_fades_the_objects_of_the_other_levels() {
+    use cadcraft_doc::{OtherLevels, with_level};
+    let line = |y: f64, level: &str| {
+        let common = Common { xdata: with_level(&[], level), ..Default::default() };
+        (common, EntityKind::Line(cadcraft_doc::Line { a: Vec3::new(0.0, y, 0.0), b: Vec3::new(10.0, y, 0.0) }))
+    };
+    let mut d = Drawing::new_metric();
+    for (y, level) in [(0.0, "Ground"), (5.0, "First"), (9.0, "")] {
+        let (c, k) = line(y, level);
+        d.add(&Space::Model, c, k).unwrap();
+    }
+    let prims = |d: &Drawing| build(d, &Space::Model, &Options { on_screen: true, ..Default::default() }).prims;
+    assert_eq!(prims(&d).len(), 3, "no current level: all of them");
+    d.level_view.current = "First".into();
+    d.level_view.others = OtherLevels::Hide;
+    assert_eq!(prims(&d).len(), 2, "the Ground line is left out, the one on no level stays");
+    d.level_view.others = OtherLevels::Dim;
+    let faded = prims(&d);
+    assert_eq!(faded.len(), 3);
+    assert!(faded.iter().filter(|p| p.transparency > 0).count() == 1 && faded.iter().filter(|p| p.transparency == 0).count() == 2, "only the other level is faded");
 }
