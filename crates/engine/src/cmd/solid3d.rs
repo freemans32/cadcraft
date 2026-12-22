@@ -330,7 +330,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
                  the south-east isometric view), width? | height? (pixels, 16 to 4096; default 1200 × 800), background?: dark|white, \
-                 style?: shadedEdges|shaded|hidden|wireframe, perspective?: bool (default false: parallel)} \
+                 style?: shadedEdges|shaded|hidden|wireframe, perspective?: bool (default false: parallel), section? ({from: [x, y], to: [x, y]}: \
+                 the building cut along that plan line, seen from its right; yaw and pitch then follow it)} \
                  → {pngBase64, width, height, triangles, segments, truncated}",
             )
             .noundo(),
@@ -338,7 +339,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background", "style", "perspective"])?;
+    reject_unknown_params("view3d", p, &["yaw", "pitch", "width", "height", "background", "style", "perspective", "section"])?;
     let num = |k: &str, def: f64, lo: f64, hi: f64| match p.get(k) {
         None | Some(Value::Null) => Ok(def),
         Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad("view3d", format!("`{k}` must be a number from {lo} to {hi}"))),
@@ -358,7 +359,10 @@ fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
         Some("wireframe") => Style::Wireframe,
         Some(o) => return Err(bad("view3d", format!("unknown style `{o}` (shadedEdges, shaded, hidden, wireframe)"))),
     };
-    let scene = cadcraft_3d_render::Scene::of_model(s.doc()?);
+    let (scene, yaw, pitch) = match section_param("view3d", p)? {
+        Some((o, n, side)) => (cadcraft_3d_render::Scene::of_model(s.doc()?).cut(o, n), side, 0.0),
+        None => (cadcraft_3d_render::Scene::of_model(s.doc()?), yaw, pitch),
+    };
     let mut cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, w, h);
     if p.get("perspective").and_then(Value::as_bool).unwrap_or(false) {
         cam.fov = cadcraft_3d_render::PERSPECTIVE_FOV;
@@ -375,6 +379,21 @@ fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
     }))
 }
 
+/// A `section` parameter {from, to}: the plane's point and the side cut away (towards the eye,
+/// on the line's right), and the yaw that looks at what stays.
+fn section_param(cmd: &str, p: &Value) -> Result<Option<(cadcraft_geom::Vec3, cadcraft_geom::Vec3, f64)>> {
+    use cadcraft_geom::{Vec2, Vec3};
+    let Some(sec) = p.get("section").filter(|v| !v.is_null()) else { return Ok(None) };
+    let pt2 = |k: &str| sec.get(k).and_then(point3).map(|[x, y, _]| Vec2::new(x, y));
+    let (Some(a), Some(b)) = (pt2("from"), pt2("to")) else { return Err(bad(cmd, "`section` is {from: [x, y], to: [x, y]}")) };
+    let d = b - a;
+    if d.len() <= 1e-9 {
+        return Err(bad(cmd, "a section needs two different points"));
+    }
+    let back = Vec3::new(d.y, -d.x, 0.0).normalized();
+    Ok(Some((Vec3::new(a.x, a.y, 0.0), back, back.y.atan2(back.x).to_degrees())))
+}
+
 /// Pixels across the larger side of the view a 2D drawing is taken from: a 10 m façade to 4 mm.
 const FLAT_PX: u32 = 3000;
 /// Most lines a 2D drawing of a view may hold.
@@ -388,22 +407,14 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad("flatview", format!("`{k}` must be a number from {lo} to {hi}"))),
     };
     let pt2 = |v: &Value| point3(v).map(|[x, y, _]| Vec2::new(x, y));
-    let (mut yaw, pitch) = (num("yaw", -90.0, -3600.0, 3600.0)?, num("pitch", 0.0, -89.9, 89.9)?);
+    let (mut yaw, mut pitch) = (num("yaw", -90.0, -3600.0, 3600.0)?, num("pitch", 0.0, -89.9, 89.9)?);
     let whole = cadcraft_3d_render::Scene::of_model(s.doc()?);
     let Some((lo, hi)) = whole.bounds() else { return Err(bad("flatview", "the model has nothing to draw")) };
-    let scene = match p.get("section") {
-        None | Some(Value::Null) => whole,
-        Some(sec) => {
-            let (Some(a), Some(b)) = (sec.get("from").and_then(pt2), sec.get("to").and_then(pt2)) else {
-                return Err(bad("flatview", "`section` is {from: [x, y], to: [x, y]}"));
-            };
-            let d = b - a;
-            if d.len() <= 1e-9 {
-                return Err(bad("flatview", "a section needs two different points"));
-            }
-            let back = Vec3::new(d.y, -d.x, 0.0).normalized();
-            yaw = back.y.atan2(back.x).to_degrees();
-            whole.cut(Vec3::new(a.x, a.y, 0.0), back)
+    let scene = match section_param("flatview", p)? {
+        None => whole,
+        Some((o, n, side)) => {
+            (yaw, pitch) = (side, 0.0);
+            whole.cut(o, n)
         }
     };
     let cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, FLAT_PX, FLAT_PX);
@@ -1142,6 +1153,17 @@ mod tests {
         assert!((x0 - 20000.0).abs() < 1.0 && x1 - x0 > 7000.0 && x1 - x0 < 9000.0, "the façade's width, from `at`: {x0}..{x1}");
         s.execute("undo", &json!({})).unwrap();
         assert_eq!(s.doc().unwrap().model.len(), before, "one undo");
+    }
+
+    /// VIEW3D renders a section too, and refuses one along a single point.
+    #[test]
+    fn view3d_renders_a_section() {
+        let mut s = Session::new();
+        s.execute("walladd", &json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true})).unwrap();
+        let whole = s.execute("view3d", &json!({"width": 64, "height": 48})).unwrap();
+        let cut = s.execute("view3d", &json!({"width": 64, "height": 48, "section": {"from": [-500, 3000], "to": [8500, 3000]}})).unwrap();
+        assert!(cut["triangles"].as_u64() > Some(0) && cut["triangles"].as_u64() < whole["triangles"].as_u64(), "{cut} {whole}");
+        assert!(s.execute("view3d", &json!({"section": {"from": [1, 1], "to": [1, 1]}})).is_err());
     }
 
     /// A section drawn flat hatches the walls it cuts.
