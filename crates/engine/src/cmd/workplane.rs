@@ -37,7 +37,39 @@ pub fn specs() -> Vec<CommandSpec> {
                  3 points).",
             )
             .noundo(),
+        CommandSpec::new("devicefit", "Fit Device", run_devicefit).params(
+            "{handle (an electrical device), to? ([x, y]: where it goes in plan), height? (mm above the floor)} → {handle}: moves it and sets its \
+             height in one step (a device dragged on a façade).",
+        ),
     ]
+}
+
+fn run_devicefit(s: &mut Session, p: &Value) -> Result<Value> {
+    let h = super::curves::handle_param(p, "handle").ok_or_else(|| bad("devicefit", "`handle` (an electrical device) is required"))?;
+    let to = match p.get("to") {
+        None => None,
+        Some(v) => Some(
+            v.as_array()
+                .and_then(|a| Some(Vec2::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?)))
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| bad("devicefit", "`to` is [x, y]"))?,
+        ),
+    };
+    let height = match p.get("height") {
+        None => None,
+        Some(v) => Some(v.as_f64().filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v)).ok_or_else(|| bad("devicefit", "`height` is mm from 0 to 100000"))?),
+    };
+    let d = s.doc_mut()?;
+    let mut dp = d.entity(h).and_then(|e| cadcraft_doc::device_of(e)).ok_or_else(|| bad("devicefit", "`handle` is not an electrical device"))?;
+    if let Some(z) = height {
+        dp.height_mm = z;
+        dp.validate()?;
+        d.regenerate_device(h, &dp)?;
+    }
+    if let Some(at) = to {
+        d.move_insert_to(h, at)?;
+    }
+    Ok(json!({"handle": h.hex()}))
 }
 
 fn run_workplane(s: &mut Session, p: &Value) -> Result<Value> {
@@ -227,6 +259,7 @@ mod tests {
     use serde_json::json;
 
     use crate::Session;
+    use cadcraft_doc::EntityKind;
 
     /// A rectangle drawn on the face of a wall (the plane x = 50) stands in it, and its extrusion
     /// grows out of the face: the solid's box runs from the face along +X.
@@ -275,5 +308,27 @@ mod tests {
         let o = cadcraft_doc::opening_of(d.entity(h(&win, "handle")).unwrap()).unwrap();
         assert!((o.sill_mm + o.height_mm / 2.0 - 1500.0).abs() < 1e-6, "centred: sill {}", o.sill_mm);
         assert_eq!(s.facade_z, None, "used once");
+    }
+
+    /// A device dragged on a façade moves and takes its height in one undo step.
+    #[test]
+    fn devicefit_moves_and_lifts_in_one_step() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        let r = s.execute("elecdeviceadd", &json!({"at": [1000, 0], "kind": "socket"})).unwrap();
+        let h = r["handles"][0].as_str().unwrap().to_string();
+        s.execute("devicefit", &json!({"handle": h, "to": [2000, 0], "height": 1200})).unwrap();
+        let read = |s: &Session| {
+            let d = s.doc().unwrap();
+            let e = d.entity(cadcraft_doc::Handle::parse_hex(&h).unwrap()).unwrap();
+            let EntityKind::Insert(i) = &e.kind else { panic!("a block reference") };
+            (i.insert.x, cadcraft_doc::device_of(e).unwrap().height_mm)
+        };
+        let (x, z) = read(&s);
+        assert!((x - 2000.0).abs() < 1e-6 && (z - 1200.0).abs() < 1e-6, "{x} {z}");
+        s.execute("undo", &json!({})).unwrap();
+        let (x, z) = read(&s);
+        assert!((x - 1000.0).abs() < 1e-6 && (z - 1200.0).abs() > 1.0, "both undone: {x} {z}");
+        assert!(s.execute("devicefit", &json!({"handle": h, "height": -5})).is_err());
     }
 }

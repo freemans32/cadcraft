@@ -660,10 +660,7 @@ fn facade_grips(m: &mut Main, app: &CadApp, ui: &egui::Ui, resp: &egui::Response
         GripKind::Width => vec![("openingedit", json!({"handle": h, "width": mm(2.0 * (w - hot.base).dot(hot.along).abs())}))],
         GripKind::Sill => vec![("openingedit", json!({"handle": h, "sill": mm(w.z.max(0.0))}))],
         GripKind::Height => vec![("openingedit", json!({"handle": h, "height": mm(w.z - hot.sill)}))],
-        GripKind::Fit => vec![
-            ("grip.move", json!({"handle": h, "index": 0, "to": [w.x, w.y]})),
-            ("elecedit", json!({"handle": h, "height": mm(w.z.max(0.0))})),
-        ],
+        GripKind::Fit => vec![("devicefit", json!({"handle": h, "to": [w.x, w.y], "height": mm(w.z.max(0.0))}))],
     }
 }
 

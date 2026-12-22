@@ -5007,6 +5007,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	NE Isometric	Isométrique NE
 	NW Isometric	Isométrique NO
 	Work Plane	Plan de travail
+	Fit Device	Ajuster l'appareil
 	2D Wireframe	Filaire 2D
 	Custom View	Vue personnalisée
 	Viewport options	Options de la fenêtre
