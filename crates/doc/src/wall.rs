@@ -29,6 +29,8 @@ mod studs;
 pub use elevation::{ELEVATION_DIM_LAYER, ELEVATION_DOOR_LAYER, ELEVATION_LAYER, ELEVATION_OBJECT_LAYER, ELEVATION_WINDOW_LAYER, ElevationSide};
 pub use joint::{EndCut, ForeignBand, MAX_FOREIGN_BANDS, MAX_OPENINGS_PER_WALL, OpeningCut, Placement, WallJoints};
 pub use studs::{StudCount, StudSpec};
+mod pieces;
+pub use pieces::PieceSpec;
 pub use section::{SECTION_DIM_LAYER, SECTION_LAYER, SECTION_LINE_LAYER, SectionCount};
 
 /// The registered application name of a wall's extended data.
@@ -126,6 +128,9 @@ pub struct WallComponent {
     /// The studs of a framed component (timber or metal), drawn in plan and counted by the takeoff; `None` for a component without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studs: Option<StudSpec>,
+    /// The pieces a layer is built from (a hollow brick, a block, a sheet of plasterboard, an insulation panel), counted by the takeoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pieces: Option<PieceSpec>,
 }
 
 impl WallComponent {
@@ -149,6 +154,7 @@ impl WallComponent {
             function,
             returns_at_openings: false,
             studs: None,
+            pieces: None,
         }
     }
     /// The same component hatched with `pattern` at `scale`.
@@ -160,6 +166,18 @@ impl WallComponent {
     /// The same component with studs `width_mm` wide every `spacing_mm` (centre to centre), as long as the wall is high, or `length_mm` when it is given.
     pub fn framed(mut self, width_mm: f64, spacing_mm: f64, length_mm: Option<f64>, color: Color) -> Self {
         self.studs = Some(StudSpec { width_mm, spacing_mm, length_mm, color, doubled: false, double_above_mm: None, rails_top: 0, rails_bottom: 0, rail_length_mm: None });
+        self
+    }
+    /// The layer is built from pieces `length_mm` by `height_mm` (the face seen in the wall), `waste_pct` % more bought than laid.
+    pub fn pieces(mut self, length_mm: f64, height_mm: f64, waste_pct: f64) -> Self {
+        self.pieces = Some(PieceSpec { length_mm, height_mm, waste_pct, corner_posts: false });
+        self
+    }
+    /// The corners and junctions of the wall are posts of hollow pieces of this layer, filled (no-op without pieces).
+    pub fn corner_posts(mut self) -> Self {
+        if let Some(p) = self.pieces.as_mut() {
+            p.corner_posts = true;
+        }
         self
     }
     /// The studs are doubled above this wall height, mm (no-op on a component without studs).
@@ -240,6 +258,9 @@ impl WallStyle {
             }
             if let Some(st) = &c.studs {
                 st.validate(n)?;
+            }
+            if let Some(p) = &c.pieces {
+                p.validate(n)?;
             }
         }
         if self.thickness() <= 0.0 {

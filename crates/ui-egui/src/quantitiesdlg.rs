@@ -218,8 +218,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             ui,
             "arch_layers",
             "Wall layers",
-            &["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"],
-            rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)]),
+            &["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)", "Pieces", "Pieces in posts", "Posts"],
+            rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true), ("pieces", true), ("postPieces", true), ("posts", true)]),
         );
         crate::ctrldlg::table(
             ui,

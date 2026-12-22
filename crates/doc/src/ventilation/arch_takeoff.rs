@@ -41,6 +41,20 @@ pub struct WallLayerQuantity {
     pub thickness_mm: f64,
     pub area_m2: f64,
     pub volume_m3: f64,
+    /// The pieces to buy (bricks, blocks, sheets, panels) with the waste, when the layer has a piece size; `piece_*` is that size.
+    #[serde(default)]
+    pub pieces: usize,
+    #[serde(default)]
+    pub piece_length_mm: f64,
+    #[serde(default)]
+    pub piece_height_mm: f64,
+    /// Of `pieces`, those of the posts at the corners and junctions (hollow pieces filled with concrete), and how many posts.
+    #[serde(default)]
+    pub post_pieces: usize,
+    #[serde(default)]
+    pub posts: usize,
+    #[serde(skip)]
+    pub pieces_exact: f64,
 }
 
 /// The openings of one type and size.
@@ -62,6 +76,9 @@ pub struct OpeningQuantity {
     #[serde(skip)]
     pub handles: Vec<crate::Handle>,
 }
+
+/// Two wall ends or vertices closer than this (mm, each way) are one corner.
+const POST_MERGE_MM: f64 = 400.0;
 
 /// The studs of the framed walls of one style: how many of one section and length, and their total length.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -204,6 +221,8 @@ impl crate::Drawing {
         let mut by_style: BTreeMap<String, WallQuantity> = BTreeMap::new();
         let mut layers: BTreeMap<(String, usize), WallLayerQuantity> = BTreeMap::new();
         let mut studs: BTreeMap<(String, String, u64, u64, u64, bool), StudQuantity> = BTreeMap::new();
+        // The posts at the corners: one per place, whichever wall of the plan has the end or the vertex there (in mm).
+        let mut post_places: Vec<(f64, f64)> = Vec::new();
         for e in store.iter() {
             let Some(w) = wall_of(e) else { continue };
             let length = path_length(&w.centreline(), w.closed) * w.units.mm_per_unit / 1000.0;
@@ -239,6 +258,28 @@ impl crate::Drawing {
                 });
                 l.area_m2 += net;
                 l.volume_m3 += net * c.thickness / 1000.0;
+                if let Some(pc) = c.pieces {
+                    let face = pc.face_m2();
+                    let mut posts = 0usize;
+                    if pc.corner_posts {
+                        let mm = w.units.mm_per_unit;
+                        for p in w.junction_points() {
+                            let at = (p.x * mm, p.y * mm);
+                            if !post_places.iter().any(|q| (q.0 - at.0).abs() < POST_MERGE_MM && (q.1 - at.1).abs() < POST_MERGE_MM) {
+                                post_places.push(at);
+                                posts += 1;
+                            }
+                        }
+                    }
+                    // One piece per course in each post; the wall is laid around them.
+                    let courses = (w.height / pc.height_mm).ceil().max(1.0);
+                    let post_pieces = posts as f64 * courses;
+                    l.piece_length_mm = pc.length_mm;
+                    l.piece_height_mm = pc.height_mm;
+                    l.posts += posts;
+                    l.post_pieces += post_pieces as usize;
+                    l.pieces_exact += ((net / face - post_pieces).max(0.0) + post_pieces) * (1.0 + pc.waste_pct / 100.0);
+                }
                 q.volume_m3 += net * c.thickness / 1000.0;
             }
         }
@@ -255,6 +296,7 @@ impl crate::Drawing {
             .take(MAX_ROWS)
             .map(|mut l| {
                 (l.area_m2, l.volume_m3) = (round2(l.area_m2), round2(l.volume_m3));
+                l.pieces = (l.pieces_exact - 1e-9).ceil().max(0.0) as usize;
                 l
             })
             .collect();
@@ -317,6 +359,17 @@ impl ArchTakeoff {
         }
         for l in &self.wall_layers {
             line(vec!["Wall layers".into(), l.style.clone(), format!("{} ({} mm)", l.layer, l.thickness_mm), String::new(), String::new(), n(l.area_m2), n(l.volume_m3)]);
+            if l.pieces > 0 {
+                line(vec![
+                    "Pieces".into(),
+                    l.style.clone(),
+                    format!("{} ({} x {} mm, {} in {} posts)", l.layer, l.piece_length_mm, l.piece_height_mm, l.post_pieces, l.posts),
+                    l.pieces.to_string(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ]);
+            }
         }
         for q in &self.studs {
             line(vec![
@@ -374,8 +427,21 @@ impl ArchTakeoff {
             vec![C::text(q.style.clone()), C::Num(q.count as f64), num(q.length_m), num(q.gross_m2), num(q.openings_m2), num(q.net_m2), num(q.volume_m3)]
         }));
         wb.sheet("Walls", rows)?;
-        let mut rows = vec![head(&["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"])];
-        rows.extend(self.wall_layers.iter().map(|l| vec![C::text(l.style.clone()), C::text(l.layer.clone()), num(l.thickness_mm), num(l.area_m2), num(l.volume_m3)]));
+        let mut rows = vec![head(&["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)", "Pieces", "Piece length (mm)", "Piece height (mm)", "Pieces in posts", "Posts"])];
+        rows.extend(self.wall_layers.iter().map(|l| {
+            vec![
+                C::text(l.style.clone()),
+                C::text(l.layer.clone()),
+                num(l.thickness_mm),
+                num(l.area_m2),
+                num(l.volume_m3),
+                C::Num(l.pieces as f64),
+                num(l.piece_length_mm),
+                num(l.piece_height_mm),
+                C::Num(l.post_pieces as f64),
+                C::Num(l.posts as f64),
+            ]
+        }));
         wb.sheet("Wall layers", rows)?;
         let mut rows = vec![head(&["Style", "Role", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"])];
         rows.extend(self.studs.iter().map(|q| {
