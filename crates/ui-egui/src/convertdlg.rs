@@ -1491,7 +1491,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         });
         }
         ui.separator();
-        let height = (ui.available_height() - 210.0).max(120.0);
+        // The list above and the result below (the wall pieces, the totals) share the window: the result keeps at least 210 points and 40 % of what there is,
+        // so stretching the window gives it room too.
+        let room = ui.available_height();
+        let height = (room - (room * 0.4).max(210.0)).max(120.0);
         if st.tab == Tab::Auto {
             let a = auto_panel(ui, st, height);
             ticks |= a.again;
