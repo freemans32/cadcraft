@@ -189,22 +189,32 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let running = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
     // A point of the work plane, as the running command takes it.
     let local = !u.is_planar() && draws_on_plane(&app.session, &running);
-    let plane_point = |x: f64, y: f64| {
-        let p = cam.on_plane_through(x, y, size[0], size[1], u.origin, u.z())?;
-        Some(if local {
+    let cmd_point = |p: Vec3| {
+        if local {
             let l = u.to_ucs3(p);
             Vec2::new(l.x, l.y)
         } else {
             p.xy()
-        })
+        }
+    };
+    let osmode = app.session.drafting_settings().osmode;
+    let shown = Shown { rect, cam, size, ppp };
+    // At a point prompt: the snapped point near the pointer (brought onto the work plane), else
+    // where the pointer meets the plane; and the snapped point itself.
+    let plane_point = |x: f64, y: f64| -> Option<(Vec2, Option<Vec3>)> {
+        if let Some(w) = snap3(&m.scene, &shown, rect.min + vec2((x / ppp) as f32, (y / ppp) as f32), osmode) {
+            return Some((cmd_point(w), Some(w)));
+        }
+        Some((cmd_point(cam.on_plane_through(x, y, size[0], size[1], u.origin, u.z())?), None))
     };
     // Direct distance entry aims at the pointer.
     if let Some(at) = hover
         && let Some(p) = plane_point(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp)
     {
+        let (p, snapped) = p;
         app.session.cursor = p;
         if app.session.prompting() {
-            pointer_aids(app, ui, &Shown { rect, cam, size, ppp }, &u, local, p);
+            pointer_aids(app, ui, &shown, &u, local, (p, snapped));
         }
     }
 
@@ -235,7 +245,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
             if app.session.prompting() {
                 input = match under {
                     Some(h) if app.session.picking_objects() => Some(Input::Pick(vec![h])),
-                    _ => plane_point(x, y).map(Input::Point),
+                    _ => plane_point(x, y).map(|(p, _)| Input::Point(p)),
                 };
             } else {
                 pick = under;
@@ -409,8 +419,9 @@ impl Shown {
 }
 
 /// At a prompt, with the pointer at `p` (the command's coordinates: of the work plane when
-/// `local`): what the command would draw with it, and a cross where the point is.
-fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, local: bool, p: Vec2) {
+/// `local`): what the command would draw with it, a cross where the point is, and a square on
+/// the snapped point.
+fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, local: bool, (p, snapped): (Vec2, Option<Vec3>)) {
     use cadcraft_doc::Prim;
     let z = if u.is_planar() { u.origin.z } else { 0.0 };
     let at3 = |q: Vec2| if local { u.origin + u.x * q.x + u.y * q.y } else { q.to3(z) };
@@ -436,9 +447,41 @@ fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs
     // The accent shows on the shading and on the background alike.
     let ink = Tokens::get().accent;
     let painter = ui.painter_at(v.rect);
+    if let Some(at) = snapped.and_then(|w| v.screen(w)) {
+        let square = Rect::from_center_size(at, vec2(10.0, 10.0));
+        painter.rect_stroke(square, 0.0, egui::Stroke::new(2.0, Tokens::get().snap), egui::StrokeKind::Middle);
+    }
     for run in runs {
         if let Some(pts) = run.iter().map(|q| v.screen(at3(*q))).collect::<Option<Vec<Pos2>>>().filter(|pts| pts.len() >= 2) {
             painter.add(egui::Shape::line(pts, egui::Stroke::new(1.5, ink)));
         }
     }
+}
+
+/// How near the pointer a snap point must show, points.
+const APERTURE: f32 = 10.0;
+
+/// The endpoint (corners of faces, ends of segments) or midpoint (of segments) nearest `at`
+/// within [`APERTURE`], as OSMODE asks.
+// ponytail: every vertex projected at each pointer move, hidden ones too; a spatial index and
+// the depth buffer if big models make it slow or snap through faces.
+fn snap3(scene: &Scene, v: &Shown, at: Pos2, osmode: u32) -> Option<Vec3> {
+    use cadcraft_engine::snap::mode;
+    if osmode & mode::OFF != 0 {
+        return None;
+    }
+    let mut best: Option<(f32, Vec3)> = None;
+    let mut consider = |p: Vec3| {
+        if let Some(d) = v.screen(p).map(|q| q.distance(at)).filter(|d| *d <= APERTURE && best.is_none_or(|(b, _)| *d < b)) {
+            best = Some((d, p));
+        }
+    };
+    if osmode & mode::END != 0 {
+        scene.tris.iter().flat_map(|t| t.p).for_each(&mut consider);
+        scene.segs.iter().flat_map(|s| [s.a, s.b]).for_each(&mut consider);
+    }
+    if osmode & mode::MID != 0 {
+        scene.segs.iter().map(|s| (s.a + s.b) * 0.5).for_each(&mut consider);
+    }
+    best.map(|(_, p)| p)
 }
