@@ -408,3 +408,20 @@ fn ceiling_height_texts_are_read_in_metres_centimetres_or_millimetres() {
         assert_eq!(ceiling_height_in_text(t), None, "{t}");
     }
 }
+
+#[test]
+fn tab_changes_the_point_of_an_air_terminal_the_cursor_holds() {
+    let x_of = |s: &Session| insert_at(s, terminals(s)[0].0).0;
+    let mut s = metric();
+    for t in ["airterminaladd", "5000,1000", ""] {
+        s.cmdline(t).unwrap();
+    }
+    let centred = x_of(&s);
+    let mut s = metric();
+    s.cmdline("airterminaladd").unwrap();
+    assert!(s.cycle_alignment(), "a terminal is a box in plan");
+    for t in ["5000,1000", ""] {
+        s.cmdline(t).unwrap();
+    }
+    assert!((x_of(&s) - centred).abs() > 1.0, "the terminal keeps its centre on the cursor whatever Tab says");
+}

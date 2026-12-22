@@ -15,6 +15,11 @@ use ComponentFunction::{AirGap, Finish, Insulation, Membrane, Structure};
 const WOOD: Color = Color::True(Rgb(176, 130, 80));
 /// Height above which single M48 studs at 600 mm are doubled: the lowest figure found in makers' tables and the DTU 25.41 tables (2.45 to 2.60 m). To be checked against the sheet of the system used; editable per style.
 const STEEL_DOUBLE_ABOVE: f64 = 2500.0;
+/// A hollow brick or block as laid in a 200 mm wall: 500 mm along the wall, 200 mm per course. To be checked against the maker's catalogue; editable per style.
+const HOLLOW_PIECE: (f64, f64) = (500.0, 200.0);
+/// Furring channels: the section along the wall and the depth across it, mm. To be checked against the maker's sheet.
+const FURRING_WIDTH: f64 = 47.0;
+const FURRING_DEPTH: f64 = 18.0;
 const STEEL: Color = Color::True(Rgb(170, 175, 185));
 
 /// A component with the slightly different tint its function gets, so the layers of a wall tell apart at a glance.
@@ -40,9 +45,14 @@ fn glazed_from(mm: f64, style: WallStyle) -> WallStyle {
 /// The height of the sill of a glazed partition, mm.
 const GLAZED_SILL_MM: f64 = 1000.0;
 
+/// The vertical battens that carry a timber cladding and leave the air gap behind it: 40 mm wide, on the studs, 3 m long.
+fn battens(depth: f64) -> WallComponent {
+    c("Battens, ventilated air gap", depth, AirGap).framed(40.0, 575.0, Some(3000.0), WOOD)
+}
+
 /// Plasterboard (12.5 mm), wrapping into openings.
 fn plasterboard() -> WallComponent {
-    c("Plasterboard", 12.5, Finish).returning()
+    c("Plasterboard", 12.5, Finish).returning().pieces(1200.0, 2500.0, 10.0)
 }
 
 /// The standard wall styles, in the order the style list shows them.
@@ -59,8 +69,22 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
             "Brick 200 + mineral wool 120 + plasterboard",
             "Hollow clay brick with an inside lining of mineral wool and plasterboard on metal studs",
             vec![
-                c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0),
-                c("Mineral wool", 120.0, Insulation).hatched("ZIGZAG", 8.0),
+                render(),
+                c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts(),
+                c("Mineral wool", 120.0, Insulation).hatched("ZIGZAG", 8.0).pieces(1200.0, 600.0, 5.0),
+                plasterboard(),
+            ],
+        ),
+        // The plasterboard hangs on vertical furring channels (fixed to the wall through the wool, with their own top and bottom tracks), so the wool runs unbroken
+        // behind them. Section and thickness of the channels: to be checked against the sheet of the system used; every figure can be changed in the style.
+        style(
+            "Brick 200 + mineral wool 120 + plasterboard on furring channels",
+            "Rendered hollow clay brick, mineral wool and plasterboard hung on vertical metal furring channels with top and bottom tracks",
+            vec![
+                render(),
+                c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts(),
+                c("Mineral wool", 120.0, Insulation).hatched("ZIGZAG", 8.0).pieces(1200.0, 600.0, 5.0),
+                c("Furring channels", FURRING_DEPTH, AirGap).framed(FURRING_WIDTH, 600.0, Some(3000.0), STEEL).railed(1, 1, 3000.0),
                 plasterboard(),
             ],
         ),
@@ -69,8 +93,8 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
             "Rendered concrete block with a bonded lining of expanded polystyrene and plasterboard",
             vec![
                 c("Render", 15.0, Finish).hatched("AR-SAND", 1.0),
-                c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0),
-                c("EPS insulation", 100.0, Insulation).hatched("DOTS", 8.0),
+                c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts(),
+                c("EPS insulation", 100.0, Insulation).hatched("DOTS", 8.0).pieces(1200.0, 1000.0, 5.0),
                 plasterboard(),
             ],
         ),
@@ -79,10 +103,10 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
             "Timber frame: cladding on battens, OSB, insulated studs, service void and plasterboard",
             vec![
                 c("Timber cladding", 22.0, Finish).hatched("ANSI32", 1.0),
-                c("Ventilated air gap", 20.0, AirGap),
+                battens(20.0),
                 c("Breather membrane", 0.0, Membrane),
                 c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
-                c("Studs 145 + mineral wool", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD),
+                c("Studs 145 + mineral wool", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD).railed(2, 2, 6000.0),
                 c("Vapour control layer", 0.0, Membrane),
                 c("Service void", 45.0, AirGap),
                 plasterboard(),
@@ -91,12 +115,12 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
         style(
             "Partition 72/48",
             "Plasterboard partition on 48 mm metal studs with mineral wool",
-            vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE)), plasterboard()],
+            vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0)), plasterboard()],
         ),
         style(
             "Partition 98/48",
             "Acoustic partition: two plasterboards each side of 48 mm metal studs",
-            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE)), plasterboard(), plasterboard()],
+            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0)), plasterboard(), plasterboard()],
         ),
         // Demountable glazed partitions, 72 mm: glass in an aluminium frame, full height or on a plasterboard sill. A style is the same over the whole height,
         // so one on a sill is drawn as its lower part is (plasterboard, studs and the line of the glazing above); its glass is not counted apart.
@@ -133,10 +157,10 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
             "Timber frame: horizontal cladding, battens, OSB, 145 mm studs every 575 mm with wood fibre between them, a crossed 45 mm wood fibre layer in the metal studs of the plasterboard, and plasterboard",
             vec![
                 c("Timber cladding", 22.0, Finish).hatched("ANSI32", 1.0),
-                c("Battens, ventilated air gap", 27.0, AirGap),
+                battens(27.0),
                 c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
-                c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD),
-                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE),
+                c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD).railed(2, 2, 6000.0),
+                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0),
                 plasterboard(),
             ],
         ),
@@ -168,15 +192,15 @@ fn glazed_on_sill(glazing: &str, glass: &str) -> WallStyle {
 pub fn standard_wall_layers() -> Vec<WallComponent> {
     vec![
         c("Exterior render", 20.0, Finish).hatched("AR-SAND", 1.0),
-        c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0),
-        c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0),
+        c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts(),
+        c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts(),
         c("Concrete", 200.0, Structure).hatched("AR-CONC", 1.0),
         c("Stone", 300.0, Structure).hatched("AR-SAND", 2.0),
         c("Raw earth", 300.0, Structure).hatched("EARTH", 8.0),
         c("Glass wool", 120.0, Insulation).hatched("ZIGZAG", 8.0),
-        c("Mineral wool", 100.0, Insulation).hatched("ZIGZAG", 8.0),
+        c("Mineral wool", 100.0, Insulation).hatched("ZIGZAG", 8.0).pieces(1200.0, 600.0, 5.0),
         c("Wood fibre", 100.0, Insulation).hatched("ZIGZAG", 8.0),
-        c("EPS insulation", 100.0, Insulation).hatched("DOTS", 8.0),
+        c("EPS insulation", 100.0, Insulation).hatched("DOTS", 8.0).pieces(1200.0, 1000.0, 5.0),
         c("Plasterboard BA13", 13.0, Finish).returning(),
         c("Plasterboard BA18", 18.0, Finish).returning(),
         c("Interior plaster", 15.0, Finish).hatched("AR-SAND", 1.0),
@@ -202,13 +226,13 @@ fn masonry_wall_styles() -> Vec<WallStyle> {
         layers.push(plasterboard());
         style(name, desc, layers)
     };
-    let wool = || c("Mineral wool", 100.0, Insulation).hatched("ZIGZAG", 8.0);
-    let eps = || c("EPS insulation", 80.0, Insulation).hatched("DOTS", 8.0);
+    let wool = || c("Mineral wool", 100.0, Insulation).hatched("ZIGZAG", 8.0).pieces(1200.0, 600.0, 5.0);
+    let eps = || c("EPS insulation", 80.0, Insulation).hatched("DOTS", 8.0).pieces(1200.0, 1000.0, 5.0);
     vec![
         lined(
             "Rendered masonry + lining",
             "Rendered concrete block with a mineral wool lining and plasterboard",
-            vec![render(), c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0)],
+            vec![render(), c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts()],
             wool(),
         ),
         lined(
@@ -220,7 +244,7 @@ fn masonry_wall_styles() -> Vec<WallStyle> {
         lined(
             "Rendered brick + lining",
             "Rendered clay brick with a mineral wool lining and plasterboard",
-            vec![render(), c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0)],
+            vec![render(), c("Clay brick", 200.0, Structure).hatched("ANSI31", 6.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts()],
             wool(),
         ),
         lined(
@@ -235,7 +259,7 @@ fn masonry_wall_styles() -> Vec<WallStyle> {
             vec![
                 c("Facing brick", 100.0, Finish).hatched("BRICK", 12.0),
                 c("Ventilated air gap", 20.0, AirGap),
-                c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0),
+                c("Concrete block", 200.0, Structure).hatched("ANSI37", 8.0).pieces(HOLLOW_PIECE.0, HOLLOW_PIECE.1, 5.0).corner_posts(),
             ],
             wool(),
         ),

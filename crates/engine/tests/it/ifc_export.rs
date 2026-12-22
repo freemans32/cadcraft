@@ -147,3 +147,21 @@ fn a_drawing_is_written_as_a_well_formed_ifc4_file_with_its_building_objects() {
     check_step(&String::from_utf8(empty).unwrap());
     assert!(cadcraft_io::read(text.as_bytes(), "plan.ifc").is_err());
 }
+
+#[test]
+fn each_level_is_a_building_storey_at_the_height_of_its_floor_holding_its_objects() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("leveladd", &json!({"name": "Ground", "elevation": 0, "height": 2800})).unwrap();
+    s.execute("leveladd", &json!({"name": "First floor", "height": 2600})).unwrap();
+    for (level, y) in [("Ground", 0), ("First floor", 5000)] {
+        s.execute("levelcurrent", &json!({"name": level})).unwrap();
+        s.execute("walladd", &json!({"points": [[0, y], [6000, y]]})).unwrap();
+    }
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    let entities = check_step(&text);
+    let storeys: Vec<&str> = text.lines().filter(|l| l.contains("IFCBUILDINGSTOREY(")).collect();
+    assert_eq!(storeys.len(), 2, "one for each level, none for the default: {storeys:?}");
+    assert!(storeys[0].contains("'Ground'") && storeys[1].contains("'First floor'") && storeys[1].contains("2800."), "{storeys:?}");
+    assert_eq!(entities.iter().filter(|(_, n)| n == "IFCRELCONTAINEDINSPATIALSTRUCTURE").count(), 2, "each holds its own wall");
+}

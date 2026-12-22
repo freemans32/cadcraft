@@ -182,7 +182,7 @@ fn run_walladd(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let justification = justification_param("walladd", p, WallJustification::Left)?;
     let height = match p.get("height") {
-        None | Some(Value::Null) => style.default_height,
+        None | Some(Value::Null) => default_height(s, &style),
         Some(v) => v.as_f64().filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| bad("walladd", "`height` must be a positive number (mm)"))?,
     };
     let mut wall = params(s.doc()?, style, points, closed, justification, height);
@@ -269,10 +269,15 @@ struct WallAddM {
     flip: bool,
 }
 
+/// The height a new wall of `style` has: the storey height of the current level when the plan shows one, else the style's own.
+fn default_height(s: &Session, style: &WallStyle) -> f64 {
+    s.doc().ok().and_then(|d| d.current_level().map(|l| l.height_mm)).unwrap_or(style.default_height)
+}
+
 impl WallAddM {
     fn new(s: &Session) -> Self {
         let style = current_style(s).unwrap_or_else(|_| cadcraft_doc::standard_wall_styles().into_iter().next().unwrap_or_else(fallback_style));
-        let height = style.default_height;
+        let height = default_height(s, &style);
         WallAddM {
             arc_mid: None,
             arc_centre: None,
@@ -433,7 +438,7 @@ impl WallAddM {
             }
             (Ask::Style, Some(t)) if !t.is_empty() => {
                 self.style = style_named(s.doc()?, t)?;
-                self.height = self.style.default_height;
+                self.height = default_height(s, &self.style);
             }
             (Ask::Justification, Some(t)) => {
                 self.justification = WallJustification::parse(t).ok_or_else(|| other("Enter Left, Center or Right."))?;

@@ -672,11 +672,13 @@ enum TermAsk {
 struct TerminalAddM {
     last: TerminalLastUsed,
     ask: TermAsk,
+    /// The point of the face the cursor holds: Tab goes round them.
+    anchor: super::Anchor,
 }
 
 impl TerminalAddM {
     fn new(s: &Session) -> Self {
-        TerminalAddM { last: s.last_used.air_terminal.clone(), ask: TermAsk::Location }
+        TerminalAddM { last: s.last_used.air_terminal.clone(), ask: TermAsk::Location, anchor: super::Anchor::CENTRE }
     }
     fn settings(&self, s: &mut Session) {
         let size = if self.last.model.is_empty() { "Auto".to_string() } else { self.last.model.clone() };
@@ -689,6 +691,13 @@ impl TerminalAddM {
     }
     fn remember(&self, s: &mut Session) {
         s.last_used.air_terminal = self.last.clone();
+    }
+    /// Where the terminal's centre is when the cursor holds its anchor at `at`, the terminal turned by `rotation`.
+    fn origin(&self, d: &Drawing, at: Vec2, rotation: f64) -> Vec2 {
+        match choose_model(d, &self.last.model, self.last.kind, self.last.flow_m3h) {
+            Ok(m) => self.anchor.origin_for(at, HvacUnits::of(d), m.width_mm, m.depth_mm, false, rotation),
+            Err(_) => at,
+        }
     }
     fn place_at(&mut self, s: &mut Session, at: &[Vec2], flow: f64, rotation: f64) -> Result<()> {
         let model = choose_model(s.doc()?, &self.last.model, self.last.kind, flow)?;
@@ -761,7 +770,8 @@ impl TerminalAddM {
                     _ => 0.0,
                 };
                 let flow = self.last.flow_m3h;
-                self.place_at(s, &[at], flow, angle)?;
+                let centre = self.origin(s.doc()?, at, angle);
+                self.place_at(s, &[centre], flow, angle)?;
             }
             (_, Input::Enter | Input::Cancel, _) => {}
             _ => return Ok(Step::Continue),
@@ -793,6 +803,12 @@ impl Interactive for TerminalAddM {
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         self.settings(s);
         Ok(Step::Continue)
+    }
+    fn cycle_alignment(&mut self, _s: &mut Session) -> Option<String> {
+        matches!(self.ask, TermAsk::Location | TermAsk::Rotation(_)).then(|| {
+            self.anchor = self.anchor.next();
+            format!("Insertion point = {}", self.anchor.name())
+        })
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
@@ -859,9 +875,12 @@ impl Interactive for TerminalAddM {
             units: HvacUnits::of(d),
         };
         match self.ask {
-            TermAsk::Location => p.preview(c, 0.0),
-            TermAsk::Rotation(at) if !c.near(at, 1e-9) => p.preview(at, (c - at).angle()),
-            TermAsk::Rotation(at) => p.preview(at, 0.0),
+            TermAsk::Location => p.preview(self.origin(d, c, 0.0), 0.0),
+            TermAsk::Rotation(at) if !c.near(at, 1e-9) => {
+                let a = (c - at).angle();
+                p.preview(self.origin(d, at, a), a)
+            }
+            TermAsk::Rotation(at) => p.preview(self.origin(d, at, 0.0), 0.0),
             _ => Vec::new(),
         }
     }

@@ -690,6 +690,8 @@ impl Interactive for DeviceAddM {
                         Err(e) => s.echo(e.to_string()),
                     }
                 }
+                // A setting counts as soon as it is given, not only once a device is placed: the 3D view previews the device with it.
+                s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() };
                 self.settings(s);
             }
             return Ok(Step::Continue);

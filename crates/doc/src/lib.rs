@@ -14,6 +14,7 @@ mod format;
 mod gdt;
 mod header;
 mod ifc;
+mod level;
 pub mod library;
 mod opening;
 mod names;
@@ -52,6 +53,7 @@ pub use store::EntityStore;
 pub use tables::*;
 pub use ventilation::*;
 pub use wall::*;
+pub use level::{LEVEL_APP, Level, LevelView, MAX_LEVEL_MM, MAX_LEVEL_NAME, MAX_LEVELS, OtherLevels, level_in, level_of, with_level};
 pub use wall_library::{standard_wall_layers, standard_wall_styles};
 pub use xclip::{ClipBoundary, MAX_CLIP_VERTICES};
 
@@ -173,6 +175,10 @@ pub struct Drawing {
     pub mline_styles: Vec<MLineStyle>,
     /// Wall styles the drawing defines (new walls can also use [`standard_wall_styles`]).
     pub wall_styles: Vec<WallStyle>,
+    /// The levels (storeys) of the building: a name, the height of the floor, the height of the storey; see [`Drawing::levels`].
+    pub levels: Vec<Level>,
+    /// The level the plan shows, and what it does with the others (not saved).
+    pub level_view: LevelView,
     /// Air terminal models the drawing defines (new terminals can also use
     /// [`standard_air_terminal_models`]).
     pub air_terminal_models: Vec<TerminalModel>,
@@ -306,6 +312,8 @@ impl Drawing {
             table_styles: vec![TableStyle::default()].into(),
             mline_styles: vec![MLineStyle::default()],
             wall_styles: Vec::new(),
+            levels: Vec::new(),
+            level_view: LevelView::default(),
             air_terminal_models: Vec::new(),
             part_models: Vec::new(),
             cable_types: Vec::new(),

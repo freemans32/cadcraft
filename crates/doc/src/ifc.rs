@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use cadcraft_geom::Vec2;
 
 use crate::ventilation::{HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, sanitary_of, slab_of, space_of, struct_of};
-use crate::{Drawing, EntityKind, Handle, OpeningKind, Result, opening_of, wall_of};
+use crate::{Drawing, EntityKind, Handle, OpeningKind, Result, level_of, opening_of, wall_of};
 
 /// Most building elements one file holds.
 const MAX_ELEMENTS: usize = 200_000;
@@ -275,27 +275,53 @@ impl Drawing {
         let site = s.add(format!("IFCSITE('{}',$,'Site',$,$,#{site_place},$,$,.ELEMENT.,$,$,$,$,$)", guid_of(bits_of(&["site"], 0))));
         let building_place = s.add(format!("IFCLOCALPLACEMENT(#{site_place},#{world})"));
         let building = s.add(format!("IFCBUILDING('{}',$,'Building',$,$,#{building_place},$,$,.ELEMENT.,$,$,$)", guid_of(bits_of(&["building"], 0))));
-        let storey_place = s.add(format!("IFCLOCALPLACEMENT(#{building_place},#{world})"));
-        let storey = s.add(format!("IFCBUILDINGSTOREY('{}',$,'Level 0',$,$,#{storey_place},$,$,.ELEMENT.,0.)", guid_of(bits_of(&["storey"], 0))));
-        for (k, (from, to)) in [(project, site), (site, building), (building, storey)].into_iter().enumerate() {
-            s.add(format!("IFCRELAGGREGATES('{}',$,$,$,#{from},(#{to}))", guid_of(bits_of(&["aggregates"], k as u64))));
+        // One storey for each level, at the height of its floor; what stands on no level goes to a storey at 0.
+        let on_no_level = |e: &crate::Entity| level_of(e).and_then(|n| self.level(&n)).is_none();
+        let mut storeys: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+        let mut index_of: Vec<Option<usize>> = Vec::new();
+        let new_storey = |s: &mut Step, name: &str, z: f64, key: u64| -> (usize, usize, Vec<usize>) {
+            let axis = s.axis3((0.0, 0.0, z), None, None);
+            let place = s.add(format!("IFCLOCALPLACEMENT(#{building_place},#{axis})"));
+            let id = s.add(format!("IFCBUILDINGSTOREY('{}',$,{},$,$,#{place},$,$,.ELEMENT.,{})", guid_of(bits_of(&["storey", name], key)), step_text(name), real(z)));
+            (id, place, Vec::new())
+        };
+        let default_storey = (self.levels.is_empty() || self.model.iter().any(|e| on_no_level(e))).then(|| {
+            storeys.push(new_storey(&mut s, "Level 0", 0.0, 0));
+            storeys.len() - 1
+        });
+        for (k, l) in self.levels.iter().enumerate() {
+            storeys.push(new_storey(&mut s, &l.name, l.elevation_mm, k as u64 + 1));
+            index_of.push(Some(storeys.len() - 1));
         }
-        let mut cx = Ctx { s, mm: HvacUnits::of(self).mm_per_unit, world, body, storey_place };
-        let mut elements: Vec<usize> = Vec::new();
+        let ids: Vec<usize> = storeys.iter().map(|t| t.0).collect();
+        for (k, (from, to)) in [(project, vec![site]), (site, vec![building]), (building, ids)].into_iter().enumerate() {
+            s.add(format!("IFCRELAGGREGATES('{}',$,$,$,#{from},({}))", guid_of(bits_of(&["aggregates"], k as u64)), Step::list(&to)));
+        }
+        let mut cx = Ctx { s, mm: HvacUnits::of(self).mm_per_unit, world, body, storey_place: 0 };
+        let mut count = 0usize;
         for e in self.model.iter() {
-            if elements.len() >= MAX_ELEMENTS {
+            if count >= MAX_ELEMENTS {
                 break;
             }
+            let at = match level_of(e).and_then(|n| self.levels.iter().position(|l| l.name.eq_ignore_ascii_case(&n))) {
+                Some(i) => index_of.get(i).copied().flatten(),
+                None => default_storey,
+            };
+            let Some(at) = at.or(default_storey) else { continue };
+            cx.storey_place = storeys[at].1;
             if let Some(id) = self.ifc_element(&mut cx, e) {
-                elements.push(id);
+                storeys[at].2.push(id);
+                count += 1;
             }
         }
-        if !elements.is_empty() {
-            cx.s.add(format!(
-                "IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',$,$,$,({}),#{storey})",
-                guid_of(bits_of(&["contained"], 0)),
-                Step::list(&elements)
-            ));
+        for (k, (storey, _, elements)) in storeys.iter().enumerate() {
+            if !elements.is_empty() {
+                cx.s.add(format!(
+                    "IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',$,$,$,({}),#{storey})",
+                    guid_of(bits_of(&["contained"], k as u64)),
+                    Step::list(elements)
+                ));
+            }
         }
         let mut out = String::with_capacity(cx.s.data.len() + 512);
         out.push_str("ISO-10303-21;\nHEADER;\n");

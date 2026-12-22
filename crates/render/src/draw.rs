@@ -25,6 +25,10 @@ pub(crate) fn entity(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     if ctx.d.is_hidden_object(e.handle) || b.opts.cancelled() {
         return;
     }
+    // On another level than the current one, when the plan leaves those out.
+    if ctx.depth == 0 && ctx.d.hidden_by_level(e) {
+        return;
+    }
     // Once the build holds all the points or primitives it may, nothing more is drawn (or
     // computed).
     if b.spent() {
@@ -53,6 +57,18 @@ pub(crate) fn entity(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     }
 }
 
+/// An entity in a tilted plane (an extrusion other than +Z) is drawn as the plan sees it; whether it was.
+fn draw_in_plan(b: &mut Builder, ctx: &Ctx, e: &Entity) -> bool {
+    let tol = b.opts.tolerance / ctx.xf.scale_factor().max(1e-12);
+    let Some(kinds) = crate::ocs::flatten(e, tol) else { return false };
+    for kind in kinds {
+        let mut flat = Entity { handle: e.handle, common: e.common.clone(), kind };
+        flat.common.extrusion = cadcraft_geom::Vec3::Z;
+        entity_parts(b, ctx, &flat);
+    }
+    true
+}
+
 /// An entity's own transparency, and the one it is built with: the greater of that and a locked layer's fade.
 fn shown_transparency(b: &mut Builder, ctx: &Ctx, e: &Entity, layer_transparency: u8, fade: u8) -> u8 {
     let fade = if b.opts.on_screen { fade } else { 0 };
@@ -64,11 +80,15 @@ fn shown_transparency(b: &mut Builder, ctx: &Ctx, e: &Entity, layer_transparency
 /// While a reference is edited in place (REFEDIT), everything outside the working set is faded by
 /// XFADECTL percent on screen: how much `e` fades (0 when it doesn't).
 fn refedit_fade(b: &Builder, ctx: &Ctx, e: &Entity) -> u8 {
-    match b.fade {
+    let level = if ctx.depth == 0 && ctx.d.dimmed_by_level(e) { LEVEL_FADE } else { 0 };
+    level.max(match b.fade {
         Some(f) if !b.plotting && !f.working.contains(&if ctx.depth == 0 { e.handle } else { ctx.top }) => f.percent,
         _ => 0,
-    }
+    })
 }
+
+/// How much an object of another level than the current one is faded in the plan, per cent.
+const LEVEL_FADE: u8 = 70;
 
 fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
     // A top-level annotative object draws at the view's annotation scale: a viewport's scale for
@@ -88,6 +108,9 @@ fn entity_parts(b: &mut Builder, ctx: &Ctx, e: &Entity) {
             }
             cadcraft_doc::AnnoDraw::Plain => {}
         }
+    }
+    if draw_in_plan(b, ctx, e) {
+        return;
     }
     let (rgb, lw, lt, ltscale, visible, layer_transparency, fade) = resolve(ctx, e, b.plotting);
     if !visible {

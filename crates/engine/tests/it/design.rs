@@ -223,6 +223,23 @@ fn a_roof_is_drawn_from_points_or_from_a_room_and_edited() {
 }
 
 #[test]
+fn a_roof_over_walls_starts_at_the_height_of_those_walls_unless_asked_otherwise() {
+    use cadcraft_doc::roof_of;
+    let mut s = metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000], [0, 4000], [0, 0]], "thickness": 200, "height": 2700})).unwrap();
+    let eaves = |s: &Session, r: &Value| {
+        let h = Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+        roof_of(s.doc().unwrap().entity(h).unwrap()).unwrap().elevation_mm
+    };
+    let on = s.execute("roofadd", &json!({"inside": [3000, 2000]})).unwrap();
+    assert_eq!(eaves(&s, &on), 2700.0, "{on}");
+    let asked = s.execute("roofadd", &json!({"inside": [3000, 2000], "elevation": 3.2})).unwrap();
+    assert_eq!(eaves(&s, &asked), 3200.0);
+    let bare = s.execute("roofadd", &json!({"points": [[20000, 0], [26000, 0], [26000, 4000], [20000, 4000]]})).unwrap();
+    assert_eq!(eaves(&s, &bare), 3000.0, "no wall under it: the default");
+}
+
+#[test]
 fn a_roof_stands_out_beyond_its_walls_by_its_overhang_given_edited_or_asked_at_the_command_line() {
     use cadcraft_doc::roof_of;
     let mut s = metric();

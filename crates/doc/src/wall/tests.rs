@@ -11,8 +11,11 @@ fn unframed(mut s: WallStyle) -> WallStyle {
     s
 }
 
+/// The brick style without its exterior render, so these tests read the brick, the wool and the plasterboard alone.
 fn brick() -> WallStyle {
-    style("Brick 200 + mineral wool 120 + plasterboard")
+    let mut s = style("Brick 200 + mineral wool 120 + plasterboard");
+    s.components.retain(|c| c.name != "Render");
+    s
 }
 
 fn wall(style: WallStyle, path: &[(f64, f64)], closed: bool, justification: WallJustification) -> WallParams {
@@ -55,7 +58,7 @@ fn hatches(p: &[WallPiece]) -> Vec<&Hatch> {
 #[test]
 fn the_standard_styles_are_valid_and_measure_what_their_names_say() {
     let all = standard_wall_styles();
-    assert_eq!(all.len(), 29);
+    assert_eq!(all.len(), 30);
     let mut names: Vec<String> = all.iter().map(|s| s.name.to_lowercase()).collect();
     names.sort();
     names.dedup();
@@ -64,7 +67,7 @@ fn the_standard_styles_are_valid_and_measure_what_their_names_say() {
         s.validate().unwrap_or_else(|e| panic!("{}: {e}", s.name));
     }
     let thickness: Vec<f64> = all.iter().map(WallStyle::thickness).collect();
-    assert_eq!(thickness[..6], [200.0, 332.5, 327.5, 256.5, 73.0, 98.0]);
+    assert_eq!(thickness[..6], [200.0, 347.5, 365.5, 327.5, 256.5, 73.0]);
     assert!(thickness.iter().all(|t| *t > 0.0));
     // The demountable glazed partitions are 72 mm, full height or on a sill, with one glass or two.
     let glazed: Vec<&WallStyle> = all.iter().filter(|s| s.name.starts_with("Glazed partition 72")).collect();
@@ -324,13 +327,13 @@ fn units_turn_millimetres_into_drawing_units() {
 #[test]
 fn a_drawing_style_takes_the_place_of_a_standard_one_of_the_same_name() {
     let mut d = Drawing::new_metric();
-    assert_eq!(d.available_wall_styles().len(), 29);
+    assert_eq!(d.available_wall_styles().len(), 30);
     let mut mine = style("Concrete 200");
     mine.name = "concrete 200".into();
     mine.components[0].thickness = 180.0;
     d.wall_styles.push(mine.clone());
     let all = d.available_wall_styles();
-    assert_eq!(all.len(), 29);
+    assert_eq!(all.len(), 30);
     assert_eq!(all.first(), Some(&mine));
     assert_eq!(d.wall_style_or_standard("CONCRETE 200"), Some(mine));
     assert!(d.wall_style_or_standard("Partition 72/48").is_some());
@@ -531,4 +534,22 @@ fn studs_are_doubled_when_asked_or_when_the_wall_is_higher_than_the_height_set()
     assert_eq!(studs(&w), (plain * 2, true));
     w.height = 4000.0;
     assert_eq!(studs(&w), (plain, false));
+}
+
+#[test]
+fn the_rails_of_a_framed_wall_are_counted_in_bars_over_its_whole_length() {
+    let timber = wall(style("Timber frame 145 + wood fibre"), &[(0.0, 0.0), (7000.0, 0.0)], false, WallJustification::Left);
+    let counts = timber.stud_counts();
+    let rails: Vec<&StudCount> = counts.iter().filter(|c| c.rail).collect();
+    // Two rows at the top and two at the bottom of the timber studs, in 6 m bars: 4 × 7 m = 28 m → 5 bars; one track at each end of the metal studs, in 3 m bars: 14 m → 5 bars.
+    assert_eq!(rails.iter().map(|r| (r.length_mm, r.count)).collect::<Vec<_>>(), [(6000.0, 5), (3000.0, 5)]);
+    // The battens of the cladding are counted as studs, and no rail is drawn.
+    assert!(counts.iter().any(|c| !c.rail && c.component.starts_with("Battens")));
+    // A wall of a style without rails counts none.
+    let brick = wall(style("Brick 200 + mineral wool 120 + plasterboard"), &[(0.0, 0.0), (7000.0, 0.0)], false, WallJustification::Left);
+    assert!(brick.stud_counts().is_empty());
+    // The furring channels of the brick wall on furring: drawn, counted, and a track at each end.
+    let furred = wall(style("Brick 200 + mineral wool 120 + plasterboard on furring channels"), &[(0.0, 0.0), (7000.0, 0.0)], false, WallJustification::Left);
+    let counts = furred.stud_counts();
+    assert!(counts.iter().any(|c| !c.rail && c.count > 10) && counts.iter().any(|c| c.rail && c.count == 5));
 }

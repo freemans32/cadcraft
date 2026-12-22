@@ -218,15 +218,24 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             ui,
             "arch_layers",
             "Wall layers",
-            &["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"],
-            rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)]),
+            &["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)", "Pieces", "Pieces in posts", "Posts"],
+            rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true), ("pieces", true), ("postPieces", true), ("posts", true)]),
         );
         crate::ctrldlg::table(
             ui,
             "arch_studs",
             "Studs of the framed walls",
-            &["Style", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"],
-            rows(t, "studs", &[("style", false), ("component", false), ("widthMm", true), ("depthMm", true), ("lengthMm", true), ("count", true), ("totalLengthM", true)]),
+            &["Style", "Role", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"],
+            {
+                let mut v = rows(t, "studs", &[("style", false), ("component", false), ("component", false), ("widthMm", true), ("depthMm", true), ("lengthMm", true), ("count", true), ("totalLengthM", true)]);
+                let rail = |i: usize| t["studs"][i]["rail"].as_bool().unwrap_or(false);
+                for (i, r) in v.iter_mut().enumerate() {
+                    if let Some(cell) = r.get_mut(1) {
+                        *cell = crate::i18n::t(if rail(i) { "Rails" } else { "Studs" }).to_string();
+                    }
+                }
+                v
+            },
         );
         crate::ctrldlg::table(
             ui,

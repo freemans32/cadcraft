@@ -1442,6 +1442,17 @@
 	Roof window	Fenêtre de toit
 	Concrete 200	Béton 200
 	Brick 200 + mineral wool 120 + plasterboard	Brique 200 + laine minérale 120 + BA13
+	Brick 200 + mineral wool 120 + plasterboard on furring channels	Brique 200 + laine minérale 120 + BA13 sur fourrures verticales
+	Furring channels	Fourrures verticales
+	Rails	Lisses et rails
+	Pieces in posts	Pièces dans les poteaux
+	Piece height (mm)	Hauteur d'une pièce (mm)
+	Waste (%)	Perte (%)
+	Posts at the corners	Poteaux dans les angles
+	Bricks, blocks, sheets and panels	Briques, parpaings, plaques et panneaux
+	Rails at the top	Lisses en haut
+	Rails at the bottom	Lisses en bas
+	Rail length (mm)	Longueur d'une lisse (mm)
 	Concrete block 200 + EPS 100 + plasterboard	Parpaing 200 + PSE 100 + BA13
 	Timber frame 145	Ossature bois 145
 	Timber frame 145 + wood fibre	Ossature bois 145 + laine de bois
@@ -5021,3 +5032,18 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 echo	In a facade, dimensions, texts, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).	En façade, les cotes, textes, hachures et blocs restent dans le plan au sol : placez-les sur le dessin 2D de la vue (menu de la vue).
 echo	{a} object(s) can't move up or down yet and stay at their height.	{a} objet(s) ne peuvent pas encore monter ou descendre et restent à leur hauteur.
 echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.	{a} objet(s) ne peuvent pas encore se placer dans un plan incliné et restent dans le plan au sol.
+	Level shown	Niveau affiché
+	All levels	Tous les niveaux
+	Other levels	Autres niveaux
+	Other Levels	Autres niveaux
+	Faded	Estompés
+	Hidden	Masqués
+	Shown	Affichés
+	New level	Nouveau niveau
+	Floor (mm)	Sol (mm)
+	Levels	Niveaux
+	Edit Level	Modifier le niveau
+	Delete Level	Supprimer le niveau
+	Set Level	Mettre sur un niveau
+	Current Level	Niveau courant
+	List Levels	Lister les niveaux

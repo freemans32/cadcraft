@@ -1231,6 +1231,7 @@ fn data_xrecords(d: &Drawing, contexts: bool) -> Vec<(&'static str, Vec<String>)
     keep(dxf_ext::CONSTRAINTS_KEY, dxf_ext::constraint_chunks(&d.constraints, &d.parametric));
     keep(dxf_ext::LAYER_STATES_KEY, dxf_ext::layer_state_chunks(&crate::dxf_layer_states::own(&d.layer_states)));
     keep(dxf_ext::WALL_STYLES_KEY, dxf_ext::wall_style_chunks(&d.wall_styles));
+    keep(dxf_ext::LEVELS_KEY, dxf_ext::level_chunks(&d.levels));
     keep(dxf_ext::AIR_TERMINAL_MODELS_KEY, dxf_ext::air_terminal_model_chunks(&d.air_terminal_models));
     keep(dxf_ext::COLOUR_CONVENTION_KEY, (!d.colour_convention.is_plan_default()).then(|| vec![d.colour_convention.name().to_string()]));
     keep(dxf_ext::RASTERS_KEY, dxf_ext::raster_chunks(&d.rasters));

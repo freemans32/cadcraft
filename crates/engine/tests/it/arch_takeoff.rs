@@ -33,7 +33,7 @@ fn walls_are_added_up_by_style_and_layer_with_the_openings_taken_off() {
     assert!((f(wall, "netM2") + f(wall, "openingsM2") - f(wall, "grossM2")).abs() < 0.02);
     // Every layer covers the net area; the volume is that by the thickness.
     let layers = t["wallLayers"].as_array().unwrap();
-    assert_eq!(layers.len(), 3);
+    assert_eq!(layers.len(), 4);
     let brick = layers.iter().find(|l| l["layer"] == json!("Clay brick")).unwrap();
     assert!((f(brick, "areaM2") - f(wall, "netM2")).abs() < 0.02);
     assert!((f(brick, "volumeM3") - f(wall, "netM2") * 0.2).abs() < 0.02);
@@ -218,7 +218,7 @@ fn doubling_the_studs_of_one_wall_changes_its_count_and_can_go_to_the_whole_styl
     let h = s.doc().unwrap().model.iter().find(|e| matches!(e.kind, cadcraft_doc::EntityKind::Insert(_))).unwrap().handle.hex();
     let count = |s: &mut Session| {
         let t = s.execute("archtakeoff", &json!({})).unwrap();
-        t["studs"].as_array().unwrap().iter().map(|x| x["count"].as_u64().unwrap()).sum::<u64>()
+        t["studs"].as_array().unwrap().iter().filter(|x| x["rail"] != json!(true)).map(|x| x["count"].as_u64().unwrap()).sum::<u64>()
     };
     let before = count(&mut s);
     assert!(before > 0);
@@ -226,4 +226,30 @@ fn doubling_the_studs_of_one_wall_changes_its_count_and_can_go_to_the_whole_styl
     s.execute("walledit", &json!({ "handles": [h], "studs": [{ "index": core, "doubled": true }] })).unwrap();
     assert_eq!(count(&mut s), before * 2);
     assert!(s.execute("walledit", &json!({ "handles": [h], "studs": [{ "index": 99, "doubled": true }] })).is_err());
+}
+
+#[test]
+fn bricks_sheets_and_panels_are_counted_with_a_post_of_hollow_pieces_at_each_corner() {
+    let mut s = metric();
+    // A closed room of four walls drawn as one closed wall: four corners.
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], "closed": true, "style": BRICK, "height": 2500})).unwrap();
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    let layers = t["wallLayers"].as_array().unwrap();
+    let layer = |name: &str| layers.iter().find(|l| l["layer"] == json!(name)).unwrap_or_else(|| panic!("{name} in {t}"));
+    let brick = layer("Clay brick");
+    assert_eq!(brick["posts"], json!(4));
+    // 2.5 m of height in courses of 200 mm: 13 hollow pieces per post.
+    assert_eq!(brick["postPieces"], json!(52));
+    // The wall is 20 m long: 50 m² at 10 pieces a m², the posts among them, 5 % more bought.
+    let pieces = brick["pieces"].as_u64().unwrap();
+    assert!((520..=540).contains(&pieces), "{pieces}");
+    // Sheets of plasterboard and panels of wool are counted, with no post.
+    assert!(layer("Plasterboard")["pieces"].as_u64().unwrap() >= 17);
+    assert_eq!(layer("Mineral wool")["posts"], json!(0));
+    assert!(layer("Mineral wool")["pieces"].as_u64().unwrap() > 60);
+    // A wall that is not closed and not free at its ends has a post at each end (it meets other walls).
+    let mut s = metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": BRICK, "height": 2500})).unwrap();
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    assert_eq!(t["wallLayers"].as_array().unwrap().iter().find(|l| l["layer"] == json!("Clay brick")).unwrap()["posts"], json!(2));
 }

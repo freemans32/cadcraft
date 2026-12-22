@@ -140,7 +140,7 @@ fn walls_take_the_library_style_nearest_their_thickness_and_their_layer_is_turne
     let listed = s.execute("wallconvert", &json!({ "layers": ["A-CLOISON", "A-MURS"] })).unwrap();
     let style_of = |t: f64| listed["groups"].as_array().unwrap().iter().find(|g| (g["thickness"].as_f64().unwrap() - t).abs() < 1.0).map(|g| g["style"].as_str().unwrap().to_string());
     assert_eq!(style_of(70.0).as_deref(), Some("Partition 72/48"), "{listed}");
-    assert_eq!(style_of(330.0).as_deref(), Some("Brick 200 + mineral wool 120 + plasterboard"), "{listed}");
+    assert_eq!(style_of(330.0).as_deref(), Some("Concrete block 200 + EPS 100 + plasterboard"), "{listed}");
     // A style chosen for a thickness wins.
     let chosen = s.execute("wallconvert", &json!({ "layers": ["A-CLOISON"], "styles": { "70": "Plaster block 70" } })).unwrap();
     assert_eq!(chosen["groups"][0]["style"], json!("Plaster block 70"));

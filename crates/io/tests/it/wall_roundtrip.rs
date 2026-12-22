@@ -62,7 +62,7 @@ fn other_programs_see_an_ordinary_block_with_its_application_registered() {
     assert!(b.anonymous);
     let kinds: Vec<&str> = b.entities.iter().map(|e| e.kind.type_name()).collect();
     assert!(kinds.iter().all(|k| matches!(*k, "Polyline" | "Line" | "Hatch")), "{kinds:?}");
-    assert_eq!(kinds.iter().filter(|k| **k == "Hatch").count(), 2);
+    assert_eq!(kinds.iter().filter(|k| **k == "Hatch").count(), 3, "the render, the brick and the wool are hatched");
 }
 
 #[test]
@@ -124,4 +124,24 @@ fn other_programs_see_an_opening_as_a_block_on_its_own_layers() {
     let text = String::from_utf8(cadcraft_io::write(&d, "openings.dxf").expect("dxf")).expect("utf-8");
     assert!(text.contains(&format!("AcDbRegAppTableRecord\r\n  2\r\n{OPENING_APP}")), "APPID record for the opening data");
     assert!(text.contains("A-DOOR") && text.contains("A-GLAZ"), "the layers architects expect");
+}
+
+#[test]
+fn the_levels_and_the_level_of_an_object_survive_dxf_and_dwg() {
+    use cadcraft_doc::{Level, level_of};
+    cadcraft_io::dwg_worker::allow_in_process();
+    let (mut d, _) = drawing();
+    d.add_level(Level::new("Ground floor", 0.0, 2800.0)).unwrap();
+    d.add_level(Level::new("First floor", 2950.0, 2600.0)).unwrap();
+    let (h, _) = the_wall(&d);
+    d.set_level(&[h], "first floor").unwrap();
+    for name in ["levels.dxf", "levels.dwg"] {
+        let bytes = cadcraft_io::write(&d, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = cadcraft_io::read(&bytes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(back.levels(), d.levels(), "{name}: the levels");
+        let (h, wall) = the_wall(&back);
+        assert_eq!(level_of(back.entity(h).unwrap()).as_deref(), Some("First floor"), "{name}: the level of the wall");
+        assert_eq!(back.level_elevation_mm(back.entity(h).unwrap()), 2950.0, "{name}");
+        assert_eq!(wall.style.name, the_wall(&d).1.style.name, "{name}: the wall itself is unchanged");
+    }
 }

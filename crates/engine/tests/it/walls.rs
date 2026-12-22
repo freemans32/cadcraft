@@ -49,8 +49,8 @@ fn walladd_draws_a_wall_of_a_standard_style_and_copies_the_style_into_the_drawin
     assert_eq!(path(&w), [(0.0, 0.0), (5000.0, 0.0), (5000.0, -4000.0)]);
     assert!(d.wall_style(BRICK).is_some(), "the standard style is now the drawing's");
     assert!(d.wall_is_intact(hd));
-    // 4 boundary lines, 2 end lines, 2 hatches.
-    assert_eq!(d.block(&i.block).unwrap().entities.len(), 8);
+    // 5 boundary lines, 2 end lines, 3 hatches.
+    assert_eq!(d.block(&i.block).unwrap().entities.len(), 10);
 }
 
 #[test]
@@ -182,14 +182,14 @@ fn wallstyleedit_lists_the_drawing_s_styles_then_the_standard_ones() {
     let mut s = metric();
     let r = s.execute("wallstyleedit", &json!({})).unwrap();
     let styles = r["styles"].as_array().unwrap();
-    assert_eq!(styles.len(), 29);
+    assert_eq!(styles.len(), 30);
     assert!(styles.iter().all(|st| st["standard"] == json!(true)));
-    assert_eq!(styles[1]["thickness"], json!(332.5));
+    assert_eq!(styles[1]["thickness"], json!(347.5));
     s.execute("wallstyleedit", &json!({"name": "Mine", "copyFrom": "Concrete 200", "description": "A copy"})).unwrap();
     let r = s.execute("wallstyleedit", &json!({})).unwrap();
     let names: Vec<&str> = r["styles"].as_array().unwrap().iter().map(|st| st["name"].as_str().unwrap()).collect();
     assert_eq!(names.first(), Some(&"Mine"));
-    assert_eq!(names.len(), 30);
+    assert_eq!(names.len(), 31);
 }
 
 #[test]
@@ -208,6 +208,7 @@ fn changing_a_style_regenerates_its_walls_but_not_one_edited_elsewhere() {
         .execute(
             "wallstyleedit",
             &json!({"name": BRICK, "components": [
+                {"name": "Render", "thickness": 15, "pattern": "AR-SAND", "patternScale": 1, "function": "finish"},
                 {"name": "Clay brick", "thickness": 200, "pattern": "ANSI31", "patternScale": 6},
                 {"name": "Mineral wool", "thickness": 140, "pattern": "ZIGZAG", "patternScale": 8, "function": "insulation"},
                 {"name": "Plasterboard", "thickness": 12.5, "function": "finish", "returnsAtOpenings": true}
@@ -215,11 +216,11 @@ fn changing_a_style_regenerates_its_walls_but_not_one_edited_elsewhere() {
         )
         .unwrap();
     assert_eq!((r["regenerated"].as_u64(), r["kept"].as_u64()), (Some(1), Some(1)));
-    assert_eq!(wall(&s, a).style.thickness(), 352.5);
-    assert_eq!(wall(&s, b).style.thickness(), 332.5, "the edited wall keeps its old style copy");
+    assert_eq!(wall(&s, a).style.thickness(), 367.5);
+    assert_eq!(wall(&s, b).style.thickness(), 347.5, "the edited wall keeps its old style copy");
     assert!(s.doc().unwrap().wall_is_intact(a));
     s.undo().unwrap();
-    assert_eq!(wall(&s, a).style.thickness(), 332.5, "one undo restores the style and its walls");
+    assert_eq!(wall(&s, a).style.thickness(), 347.5, "one undo restores the style and its walls");
 }
 
 #[test]
@@ -430,19 +431,19 @@ fn walledit_changes_a_layers_thickness_for_the_walls_given_and_no_other() {
     let mut s = metric();
     let a = h(&s.execute("walladd", &json!({"points": [[0, 0], [5000, 0]], "style": BRICK})).unwrap());
     let b = h(&s.execute("walladd", &json!({"points": [[0, 3000], [5000, 3000]], "style": BRICK})).unwrap());
-    assert_eq!(thicknesses(&wall(&s, a)), [200.0, 120.0, 12.5]);
+    assert_eq!(thicknesses(&wall(&s, a)), [15.0, 200.0, 120.0, 12.5]);
     s.execute("walledit", &json!({"handle": a.hex(), "layers": {"Mineral wool": 80}})).unwrap();
-    assert_eq!(thicknesses(&wall(&s, a)), [200.0, 80.0, 12.5], "this wall: the wool is thinner");
-    assert_eq!(wall(&s, a).style.thickness(), 292.5);
-    assert_eq!(thicknesses(&wall(&s, b)), [200.0, 120.0, 12.5], "the other wall of the style is untouched");
+    assert_eq!(thicknesses(&wall(&s, a)), [15.0, 200.0, 80.0, 12.5], "this wall: the wool is thinner");
+    assert_eq!(wall(&s, a).style.thickness(), 307.5);
+    assert_eq!(thicknesses(&wall(&s, b)), [15.0, 200.0, 120.0, 12.5], "the other wall of the style is untouched");
     assert_eq!(
         thicknesses(&s.doc().unwrap().wall_style(BRICK).map(|st| WallParams { style: st.clone(), ..wall(&s, a) }).unwrap()),
-        [200.0, 120.0, 12.5],
+        [15.0, 200.0, 120.0, 12.5],
         "and so is the style"
     );
     // By place from the exterior face, as the palette does, and the wall is drawn again to the new size.
-    s.execute("walledit", &json!({"handle": a.hex(), "layers": [{"index": 0, "thickness": 150}]})).unwrap();
-    assert_eq!(thicknesses(&wall(&s, a)), [150.0, 80.0, 12.5]);
+    s.execute("walledit", &json!({"handle": a.hex(), "layers": [{"index": 1, "thickness": 150}]})).unwrap();
+    assert_eq!(thicknesses(&wall(&s, a)), [15.0, 150.0, 80.0, 12.5]);
     assert!(s.doc().unwrap().wall_is_intact(a), "the block is the wall's own again");
     // The justification keeps its face: the wall grows on the other side, and its length does not change.
     assert_eq!(path(&wall(&s, a)), [(0.0, 0.0), (5000.0, 0.0)]);
@@ -455,8 +456,8 @@ fn walledit_applytostyle_gives_the_style_and_every_wall_that_uses_it_the_thickne
     let b = h(&s.execute("walladd", &json!({"points": [[0, 3000], [5000, 3000]], "style": BRICK})).unwrap());
     let other_style = h(&s.execute("walladd", &json!({"points": [[0, 6000], [5000, 6000]], "style": PARTITION})).unwrap());
     s.execute("walledit", &json!({"handle": a.hex(), "layers": {"Clay brick": 150}, "applyToStyle": true})).unwrap();
-    assert_eq!(wall(&s, b).style.components[0].thickness, 150.0, "the other wall of the style follows");
-    assert_eq!(s.doc().unwrap().wall_style(BRICK).unwrap().components[0].thickness, 150.0, "the style itself too");
+    assert_eq!(wall(&s, b).style.components[1].thickness, 150.0, "the other wall of the style follows");
+    assert_eq!(s.doc().unwrap().wall_style(BRICK).unwrap().components[1].thickness, 150.0, "the style itself too");
     assert_eq!(thicknesses(&wall(&s, other_style)), [12.5, 48.0, 12.5], "another style is not touched");
     // A style that was a standard one and is not yet in the drawing is copied into it.
     let c = h(&s.execute("walladd", &json!({"points": [[0, 9000], [5000, 9000]], "style": "Concrete 200"})).unwrap());
@@ -489,7 +490,7 @@ fn walledit_layers_refuses_what_is_not_a_thickness_or_a_layer() {
     ] {
         assert!(s.execute("walledit", &p).is_err(), "{p}");
     }
-    assert_eq!(thicknesses(&wall(&s, a)), [200.0, 120.0, 12.5], "nothing changed");
+    assert_eq!(thicknesses(&wall(&s, a)), [15.0, 200.0, 120.0, 12.5], "nothing changed");
 }
 
 use cadcraft_doc::{OpeningKind, opening_of};
@@ -1436,6 +1437,24 @@ fn a_door_dragged_by_its_point_shows_as_it_goes_and_stays_in_a_wall() {
     s.execute("grip.stretch", &json!({"handle": door.hex(), "index": 0, "to": [6000, 9000]})).unwrap();
     let (p, _) = at(&s);
     assert!(p.y < 4000.0 && p.y > 2000.0, "within its wall: {p:?}");
+}
+
+#[test]
+fn the_settings_of_the_opening_and_device_commands_are_kept_as_soon_as_they_change() {
+    let mut s = metric();
+    s.cmdline("openingadd").unwrap();
+    for t in ["Type", "Window", "Width", "1500", "Height", "1100", "Sill", "850"] {
+        s.cmdline(t).unwrap();
+    }
+    let o = s.last_used.opening.clone();
+    assert_eq!((o.kind, o.size_mm()), (cadcraft_doc::OpeningKind::Window, (1500.0, 1100.0, 850.0)), "nothing placed yet");
+    s.cmdline("").unwrap();
+    s.cmdline("elecdeviceadd").unwrap();
+    for t in ["Type", "switch"] {
+        s.cmdline(t).unwrap();
+    }
+    assert_eq!(s.last_used.device.kind, cadcraft_doc::DeviceKind::Switch, "nothing placed yet");
+    s.cmdline("").unwrap();
 }
 
 #[test]

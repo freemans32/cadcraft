@@ -209,9 +209,9 @@ fn studs(ui: &mut egui::Ui, style: &mut WallStyle) {
     }
     ui.add_space(4.0);
     ui.strong(crate::tl!("Studs"));
-    egui::Grid::new("wallstyle_studs").striped(true).num_columns(5).show(ui, |ui| {
+    egui::Grid::new("wallstyle_studs").striped(true).num_columns(8).show(ui, |ui| {
         let mut head = Vec::new();
-        for h in ["Layer", "Width (mm)", "Spacing (mm)", "Doubled studs", "Double above (mm)"] {
+        for h in ["Layer", "Width (mm)", "Spacing (mm)", "Doubled studs", "Double above (mm)", "Rails at the top", "Rails at the bottom", "Rail length (mm)"] {
             head.push(ui.strong(crate::i18n::t(h)).id);
         }
         ui.end_row();
@@ -224,6 +224,36 @@ fn studs(ui: &mut egui::Ui, style: &mut WallStyle) {
             let mut above = st.double_above_mm.unwrap_or(0.0);
             ui.add(egui::DragValue::new(&mut above).speed(10.0).range(0.0..=20_000.0)).labelled_by(head[4]);
             st.double_above_mm = (above > 0.0).then_some(above);
+            ui.add(egui::DragValue::new(&mut st.rails_top).range(0..=10)).labelled_by(head[5]);
+            ui.add(egui::DragValue::new(&mut st.rails_bottom).range(0..=10)).labelled_by(head[6]);
+            let mut bar = st.rail_length_mm.unwrap_or(0.0);
+            ui.add(egui::DragValue::new(&mut bar).speed(100.0).range(0.0..=20_000.0)).labelled_by(head[7]);
+            st.rail_length_mm = (bar > 0.0).then_some(bar);
+            ui.end_row();
+        }
+    });
+}
+
+/// The pieces of the layers (bricks, blocks, sheets, panels): their face, the waste, and the posts of hollow pieces at the corners.
+fn pieces(ui: &mut egui::Ui, style: &mut WallStyle) {
+    if style.components.iter().all(|c| c.pieces.is_none()) {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.strong(crate::tl!("Bricks, blocks, sheets and panels"));
+    egui::Grid::new("wallstyle_pieces").striped(true).num_columns(5).show(ui, |ui| {
+        let mut head = Vec::new();
+        for h in ["Layer", "Piece length (mm)", "Piece height (mm)", "Waste (%)", "Posts at the corners"] {
+            head.push(ui.strong(crate::i18n::t(h)).id);
+        }
+        ui.end_row();
+        for c in style.components.iter_mut() {
+            let Some(p) = c.pieces.as_mut() else { continue };
+            ui.label(&c.name);
+            ui.add(egui::DragValue::new(&mut p.length_mm).speed(1.0).range(1.0..=20_000.0)).labelled_by(head[1]);
+            ui.add(egui::DragValue::new(&mut p.height_mm).speed(1.0).range(1.0..=20_000.0)).labelled_by(head[2]);
+            ui.add(egui::DragValue::new(&mut p.waste_pct).speed(0.5).range(0.0..=100.0)).labelled_by(head[3]);
+            ui.checkbox(&mut p.corner_posts, "").labelled_by(head[4]);
             ui.end_row();
         }
     });
@@ -311,6 +341,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     ui.strong(crate::tl!("Layers, from one face to the other"));
                     layers(ui, d, &patterns);
                     studs(ui, d);
+                    pieces(ui, d);
                     if ui.button(crate::tl!("Add layer")).clicked() {
                         d.components.push(WallComponent::new("Layer", 100.0, ComponentFunction::Structure));
                     }

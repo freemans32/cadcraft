@@ -94,6 +94,13 @@ pub const REFUSED: &[(&str, &str)] = &[
 
 /// Commands that touch no file.
 pub const NO_FILES: &[&str] = &[
+    "leveladd",
+    "leveledit",
+    "leveldelete",
+    "levelset",
+    "levelcurrent",
+    "levelview",
+    "levellist",
     "-style",
     "qleader",
     "calibrate",
