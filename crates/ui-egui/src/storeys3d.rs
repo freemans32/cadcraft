@@ -14,6 +14,8 @@ struct Form {
     height: String,
     /// What the last storey attached, or refused, said.
     message: String,
+    /// What BUILDINGTAKEOFF answered when it was last asked.
+    quantities: Option<Value>,
 }
 
 fn form_id() -> egui::Id {
@@ -66,9 +68,74 @@ fn storeys(d: &cadcraft_doc::Drawing) -> Vec<(String, String)> {
     v.into_iter().map(|(_, level, file)| (level, file)).collect()
 }
 
+/// The quantities by storey: a row each, the total, then the façades by the way they face.
+fn quantities(ui: &mut egui::Ui, q: &Value) {
+    const COLUMNS: [(&str, &str); 8] = [
+        ("Footprint (m²)", "footprintM2"),
+        ("Rooms (m²)", "roomAreaM2"),
+        ("Walls, net (m²)", "wallNetM2"),
+        ("Walls (m³)", "wallVolumeM3"),
+        ("Doors", "doors"),
+        ("Windows", "windows"),
+        ("Ducts (m)", "ductLengthM"),
+        ("Pipes (m)", "pipeLengthM"),
+    ];
+    let number = |v: &Value| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_f64().map(|x| format!("{x:.2}"))).unwrap_or_default();
+    let storeys = q["storeys"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let name = |s: &Value| match s["level"].as_str().filter(|n| !n.is_empty()) {
+        Some(n) => n.to_string(),
+        None => crate::tl!("No level").to_string(),
+    };
+    egui::ScrollArea::horizontal().id_salt("storeys3d.scroll").show(ui, |ui| {
+        egui::Grid::new("storeys3d.quantities").striped(true).show(ui, |ui| {
+            ui.strong(crate::tl!("Level"));
+            for (label, _) in COLUMNS {
+                ui.strong(crate::i18n::t(label));
+            }
+            ui.end_row();
+            for (who, row) in storeys.iter().rev().map(|s| (name(s), s)).chain([(crate::tl!("Total").to_string(), &q["totals"])]) {
+                ui.label(who);
+                for (_, key) in COLUMNS {
+                    ui.label(number(&row[key]));
+                }
+                ui.end_row();
+            }
+        });
+        ui.add_space(6.0);
+        egui::Grid::new("storeys3d.facades").striped(true).show(ui, |ui| {
+            for label in ["Façades", "Gross (m²)", "Openings (m²)", "Net (m²)"] {
+                ui.strong(crate::i18n::t(label));
+            }
+            ui.end_row();
+            for f in q["facades"].as_array().into_iter().flatten() {
+                ui.label(crate::i18n::t(f["side"].as_str().unwrap_or_default()));
+                for key in ["grossM2", "openingsM2", "netM2"] {
+                    ui.label(number(&f[key]));
+                }
+                ui.end_row();
+            }
+        });
+    });
+    for w in q["warnings"].as_array().into_iter().flatten() {
+        let n = w["name"].as_str().unwrap_or_default();
+        ui.label(match w["code"].as_str().unwrap_or_default() {
+            "scaled" => crate::tf!("{n} is attached at another scale: its quantities are those of its file.", n = n),
+            "notLoaded" => crate::tf!("{n} is not loaded: it is not counted.", n = n),
+            "nested" => crate::tf!("{n} has drawings attached of its own: they are not counted.", n = n),
+            _ => crate::tf!("{n}: the outer walls have a gap, so inner faces are counted in the façades.", n = n),
+        });
+    }
+}
+
+/// Count, and write the workbook at `path` when it is given.
+fn count(app: &mut CadApp, path: Option<String>) -> Result<Value, String> {
+    let lang = if crate::i18n::current_language() == "fr" { "fr" } else { "en" };
+    app.run("buildingtakeoff", json!({ "path": path, "lang": lang }))
+}
+
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut f: Form = ctx.data_mut(|d| d.get_temp(form_id()).unwrap_or_default());
-    let (mut pick, mut go) = (false, false);
+    let (mut pick, mut go, mut counts, mut save) = (false, false, false, false);
     egui::Window::new(crate::tl!("Building Storeys")).id(form_id().with("window")).open(open).default_pos([300.0, 120.0]).default_width(420.0).resizable(true).show(ctx, |ui| {
         let Ok(doc) = app.session.doc() else {
             ui.label(crate::tl!("No drawing open"));
@@ -116,6 +183,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         if !f.message.is_empty() {
             ui.label(&f.message);
         }
+        ui.separator();
+        ui.horizontal(|ui| {
+            counts = ui.button(crate::tl!("Count the quantities")).clicked();
+            save = ui.add_enabled(app.services.pick_save.is_some(), egui::Button::new(crate::tl!("Save as Excel..."))).clicked();
+        });
+        if let Some(q) = &f.quantities {
+            quantities(ui, q);
+        }
     });
     if go {
         if app.session.doc().is_ok_and(|d| d.level(f.level.trim()).is_some()) {
@@ -126,7 +201,25 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             Err(message) => Form { message, ..f },
         };
     }
+    if counts {
+        match count(app, None) {
+            Ok(q) => (f.quantities, f.message) = (Some(q), String::new()),
+            Err(e) => f.message = e,
+        }
+    }
     ctx.data_mut(|d| d.insert_temp(form_id(), f));
+    if save {
+        let c = ctx.clone();
+        let _ = app.pick_then(Pick::Save(format!("{}.xlsx", crate::tl!("Building Quantities"))), move |app, path| {
+            let path = if path.to_ascii_lowercase().ends_with(".xlsx") { path } else { format!("{path}.xlsx") };
+            let q = count(app, Some(path.clone()))?;
+            c.data_mut(|d| {
+                let f: &mut Form = d.get_temp_mut_or_default(form_id());
+                (f.quantities, f.message) = (Some(q), crate::tf!("Written: {path}", path = path));
+            });
+            Ok(Value::Null)
+        });
+    }
     if pick {
         let c = ctx.clone();
         // A refusal is already in the status bar.

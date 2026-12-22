@@ -340,16 +340,7 @@ impl Scene {
         if !parts.scenes.contains_key(&key) {
             // Held while it is built, so a block that holds itself ends there.
             parts.scenes.insert(key.clone(), Arc::default());
-            let mut inner = d.clone();
-            inner.model = b.entities.clone();
-            inner.layouts = Default::default();
-            inner.level_view = Default::default();
-            if placed {
-                inner.levels.clear();
-            }
-            if b.units != 0 {
-                inner.header.set("INSUNITS", cadcraft_doc::HVal::Int(i64::from(b.units)));
-            }
+            let inner = block_drawing(d, b, placed);
             let scene = Scene::of(&inner, depth - 1, parts);
             parts.scenes.insert(key.clone(), Arc::new(scene));
         }
@@ -644,51 +635,13 @@ impl Scene {
     /// A wall: each straight piece of its centre line between its two faces, from the floor to
     /// its height, less its openings (below the sill and above the head stay).
     fn wall(&mut self, d: &Drawing, w: &cadcraft_doc::WallParams, i: &cadcraft_doc::Insert, k: Ink, h: Handle) {
-        let place = cadcraft_doc::Placement {
-            insert: Vec2::new(i.insert.x, i.insert.y),
-            rotation: i.rotation,
-            scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
-        };
+        let place = wall_place(i);
         let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
-        let t_wall = w.thickness();
-        let o0 = match w.justification {
-            WallJustification::Left => 0.0,
-            WallJustification::Center => t_wall / 2.0,
-            WallJustification::Right => t_wall,
-        };
-        let o1 = o0 - t_wall;
-        let side = if place.scale.x * place.scale.y < 0.0 { -1.0 } else { 1.0 };
         let top = w.units.to_units(w.height);
-        let openings = self.openings_of(d, h, w, &path);
-        let n = path.len();
-        let pieces = if w.closed { n } else { n.saturating_sub(1) };
-        for seg in 0..pieces {
-            let (Some(&a), Some(&b)) = (path.get(seg), path.get((seg + 1) % n)) else { continue };
-            let len = a.dist(b);
-            if len <= 1e-9 {
-                continue;
-            }
-            let dir = (b - a) / len;
-            // The piece between its two faces, its ends mitred against its neighbours, and the
-            // band of it from `t0` to `t1` along it (cut square where that is not an end).
-            let (mut s0, mut e0) = face_ends(&path, w.closed, seg, o0 * side);
-            let (mut s1, mut e1) = face_ends(&path, w.closed, seg, o1 * side);
-            // A free end stops where the plan stops it, on the walls it meets: each face on its own layer's cut.
-            let cut = |p: Vec2, layers: Option<&cadcraft_doc::EndCut>, whole: &Option<cadcraft_doc::EndCut>| {
-                let Some(c) = layers.or(whole.as_ref()) else { return p };
-                let (q, e) = (place.to_world(c.point), place.to_world(c.point + c.dir) - place.to_world(c.point));
-                let den = dir.cross(e);
-                let t = (q - p).cross(e) / den;
-                // Not along a cut that leaves far away.
-                if den.abs() > 1e-9 && t.is_finite() && t.abs() <= 8.0 * t_wall { p + dir * t } else { p }
-            };
-            if !w.closed && seg == 0 {
-                (s0, s1) = (cut(s0, w.joints.start_layers.first(), &w.joints.start), cut(s1, w.joints.start_layers.last(), &w.joints.start));
-            }
-            if !w.closed && seg + 1 == pieces {
-                (e0, e1) = (cut(e0, w.joints.end_layers.first(), &w.joints.end), cut(e1, w.joints.end_layers.last(), &w.joints.end));
-            }
-            let quad = vec![s0, e0, e1, s1];
+        let openings = openings_of(d, h, w, &path);
+        for WallPiece { seg, a, dir, len, quad } in wall_pieces(w, &place) {
+            let quad = quad.to_vec();
+            // The band of the piece from `t0` to `t1` along it (cut square where that is not an end).
             let span = |t0: f64, t1: f64| {
                 let mut q = quad.clone();
                 if t0 > 1e-9 {
@@ -806,42 +759,6 @@ impl Scene {
                 self.quad([base(w[0].0), base(w[1].0), high(w[1]), high(w[0])], rgb, h);
             }
         }
-    }
-
-    /// The openings the wall keeps (`joints.openings`), each with its sill and head (drawing
-    /// units) read from the door or window found at its middle: (segment, from, to, sill, head).
-    /// One of another level than the wall's cuts the wall above or below it, not this one.
-    fn openings_of(&self, d: &Drawing, wall: Handle, w: &cadcraft_doc::WallParams, path: &[Vec2]) -> Vec<(usize, f64, f64, f64, f64)> {
-        let floor = d.entity(wall).map_or(0.0, |e| d.level_elevation_mm(e));
-        let reach = w.thickness().max(1e-9);
-        let n = path.len().max(1);
-        let found: Vec<(Vec2, f64, f64, bool)> = d
-            .model
-            .iter()
-            .filter_map(|o| match (&o.kind, opening_of(o)) {
-                (EntityKind::Insert(oi), Some(op)) => {
-                    let here = (d.level_elevation_mm(o) - floor).abs() < 1.0;
-                    Some((Vec2::new(oi.insert.x, oi.insert.y), op.units.to_units(op.sill_mm), op.units.to_units(op.sill_mm + op.height_mm), here))
-                }
-                _ => None,
-            })
-            .collect();
-        w.joints
-            .openings
-            .iter()
-            .filter_map(|c| {
-                let (a, b) = (*path.get(c.segment)?, *path.get((c.segment + 1) % n)?);
-                let len = a.dist(b);
-                let mid = a + (b - a) * (((c.from + c.to) / 2.0) / len.max(1e-12));
-                // A cut with no door or window found at it is a bay: open full height.
-                let near = found.iter().filter(|f| f.0.dist(mid) <= reach + (c.to - c.from) / 2.0);
-                // This level's own first, then the nearest.
-                match near.min_by(|x, y| y.3.cmp(&x.3).then(x.0.dist(mid).total_cmp(&y.0.dist(mid)))) {
-                    None => Some((c.segment, c.from, c.to, 0.0, f64::INFINITY)),
-                    Some(f) => f.3.then_some((c.segment, c.from, c.to, f.1, f.2)),
-                }
-            })
-            .collect()
     }
 
     /// A vertical prism: `outline` (with `holes`) from `z0` up to `z1`, with its edges drawn.
@@ -1078,6 +995,120 @@ fn clip(poly: &[Vec2], g: Vec2, c: f64) -> Vec<Vec2> {
         }
     }
     out
+}
+
+/// The openings the wall keeps (`joints.openings`), each with its sill and head (drawing
+/// units) read from the door or window found at its middle: (segment, from, to, sill, head).
+/// One of another level than the wall's cuts the wall above or below it, not this one.
+pub(crate) fn openings_of(d: &Drawing, wall: Handle, w: &cadcraft_doc::WallParams, path: &[Vec2]) -> Vec<(usize, f64, f64, f64, f64)> {
+    let floor = d.entity(wall).map_or(0.0, |e| d.level_elevation_mm(e));
+    let reach = w.thickness().max(1e-9);
+    let n = path.len().max(1);
+    let found: Vec<(Vec2, f64, f64, bool)> = d
+        .model
+        .iter()
+        .filter_map(|o| match (&o.kind, opening_of(o)) {
+            (EntityKind::Insert(oi), Some(op)) => {
+                let here = (d.level_elevation_mm(o) - floor).abs() < 1.0;
+                Some((Vec2::new(oi.insert.x, oi.insert.y), op.units.to_units(op.sill_mm), op.units.to_units(op.sill_mm + op.height_mm), here))
+            }
+            _ => None,
+        })
+        .collect();
+    w.joints
+        .openings
+        .iter()
+        .filter_map(|c| {
+            let (a, b) = (*path.get(c.segment)?, *path.get((c.segment + 1) % n)?);
+            let len = a.dist(b);
+            let mid = a + (b - a) * (((c.from + c.to) / 2.0) / len.max(1e-12));
+            // A cut with no door or window found at it is a bay: open full height.
+            let near = found.iter().filter(|f| f.0.dist(mid) <= reach + (c.to - c.from) / 2.0);
+            // This level's own first, then the nearest.
+            match near.min_by(|x, y| y.3.cmp(&x.3).then(x.0.dist(mid).total_cmp(&y.0.dist(mid)))) {
+                None => Some((c.segment, c.from, c.to, 0.0, f64::INFINITY)),
+                Some(f) => f.3.then_some((c.segment, c.from, c.to, f.1, f.2)),
+            }
+        })
+        .collect()
+}
+
+/// How a wall's block stands in the drawing.
+pub(crate) fn wall_place(i: &cadcraft_doc::Insert) -> cadcraft_doc::Placement {
+    cadcraft_doc::Placement {
+        insert: Vec2::new(i.insert.x, i.insert.y),
+        rotation: i.rotation,
+        scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
+    }
+}
+
+/// A straight piece of a wall in the drawing: its segment of the centre line (from `a` along `dir`), and what it covers: the start
+/// and end of one face, then the end and start of the other.
+pub(crate) struct WallPiece {
+    pub seg: usize,
+    pub a: Vec2,
+    pub dir: Vec2,
+    pub len: f64,
+    pub quad: [Vec2; 4],
+}
+
+/// The pieces of a wall between its two faces, mitred against one another, its free ends cut as the plan cuts them.
+pub(crate) fn wall_pieces(w: &cadcraft_doc::WallParams, place: &cadcraft_doc::Placement) -> Vec<WallPiece> {
+    let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
+    let thick = w.thickness();
+    let o0 = match w.justification {
+        WallJustification::Left => 0.0,
+        WallJustification::Center => thick / 2.0,
+        WallJustification::Right => thick,
+    };
+    let o1 = o0 - thick;
+    let side = if place.scale.x * place.scale.y < 0.0 { -1.0 } else { 1.0 };
+    let n = path.len();
+    let pieces = if w.closed { n } else { n.saturating_sub(1) };
+    let mut out = Vec::new();
+    for seg in 0..pieces {
+        let (Some(&a), Some(&b)) = (path.get(seg), path.get((seg + 1) % n)) else { continue };
+        let len = a.dist(b);
+        if len <= 1e-9 {
+            continue;
+        }
+        let dir = (b - a) / len;
+        let (mut s0, mut e0) = face_ends(&path, w.closed, seg, o0 * side);
+        let (mut s1, mut e1) = face_ends(&path, w.closed, seg, o1 * side);
+        // A free end stops where the plan stops it, on the walls it meets: each face on its own layer's cut.
+        let cut = |p: Vec2, layer: Option<&cadcraft_doc::EndCut>, whole: &Option<cadcraft_doc::EndCut>| {
+            let Some(c) = layer.or(whole.as_ref()) else { return p };
+            let (q, e) = (place.to_world(c.point), place.to_world(c.point + c.dir) - place.to_world(c.point));
+            let den = dir.cross(e);
+            let t = (q - p).cross(e) / den;
+            // Not along a cut that leaves far away.
+            if den.abs() > 1e-9 && t.is_finite() && t.abs() <= len.max(8.0 * thick) { p + dir * t } else { p }
+        };
+        if !w.closed && seg == 0 {
+            (s0, s1) = (cut(s0, w.joints.start_layers.first(), &w.joints.start), cut(s1, w.joints.start_layers.last(), &w.joints.start));
+        }
+        if !w.closed && seg + 1 == pieces {
+            (e0, e1) = (cut(e0, w.joints.end_layers.first(), &w.joints.end), cut(e1, w.joints.end_layers.last(), &w.joints.end));
+        }
+        out.push(WallPiece { seg, a, dir, len, quad: [s0, e0, e1, s1] });
+    }
+    out
+}
+
+/// What a reference to block `b` shows, as a drawing of its own: the block's objects with the tables of `d`, in the block's units. `placed`: the
+/// reference stands on a level, so its objects are counted from that floor and not from the levels of `d`.
+pub fn block_drawing(d: &Drawing, b: &cadcraft_doc::Block, placed: bool) -> Drawing {
+    let mut inner = d.clone();
+    inner.model = b.entities.clone();
+    inner.layouts = Default::default();
+    inner.level_view = Default::default();
+    if placed {
+        inner.levels.clear();
+    }
+    if b.units != 0 {
+        inner.header.set("INSUNITS", cadcraft_doc::HVal::Int(i64::from(b.units)));
+    }
+    inner
 }
 
 /// Where the line `o` to the left of piece `seg` of `path` starts and ends: where it meets the

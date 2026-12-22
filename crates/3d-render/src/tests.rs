@@ -299,3 +299,68 @@ fn two_walls_fill_the_corner_they_meet_at() {
     let (lo, hi) = s.bounds().unwrap();
     assert!(hi.x < corner.x + 1.0 && lo.y > corner.y - 1.0, "and nothing goes past it: {lo:?} {hi:?}");
 }
+
+/// Four walls round a room and one across it: each side's outer face is counted once, from corner to corner, less its window; inner faces are not.
+#[test]
+fn only_the_outer_faces_of_the_walls_are_facades() {
+    use cadcraft_doc::{OpeningKind, OpeningParams, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::new_metric();
+    let units = WallUnits { mm_per_unit: 1.0, metric_patterns: true };
+    let wall = |a: (f64, f64), b: (f64, f64)| WallParams {
+        style: standard_wall_styles().remove(0),
+        path: vec![Vec2::new(a.0, a.1), Vec2::new(b.0, b.1)],
+        closed: false,
+        bulges: Vec::new(),
+        justification: WallJustification::Center,
+        height: 2500.0,
+        units,
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    let (x, y) = (8000.0, 6000.0);
+    for (a, b) in [((0.0, 0.0), (x, 0.0)), ((x, 0.0), (x, y)), ((x, y), (0.0, y)), ((0.0, y), (0.0, 0.0)), ((4000.0, 0.0), (4000.0, y))] {
+        d.add_wall(&Space::Model, Common::default(), wall(a, b)).unwrap();
+    }
+    let window = OpeningParams::new(OpeningKind::Window, units);
+    d.add_opening(&Space::Model, Common::default(), &window, Vec2::new(2000.0, 0.0), 0.0).unwrap();
+    d.cleanup_walls(&Space::Model).unwrap();
+    let f = crate::facades(&d);
+    let t = wall((0.0, 0.0), (1.0, 0.0)).thickness();
+    let m2 = |a: f64, b: f64| a * b / 1.0e6;
+    assert!(f.closed && f.faces.len() == 4, "{f:?}");
+    assert!((f.footprint_m2 - m2(x + t, y + t)).abs() < 0.3, "{f:?}");
+    for (n, long) in [(Vec2::new(0.0, -1.0), x), (Vec2::new(0.0, 1.0), x), (Vec2::new(1.0, 0.0), y), (Vec2::new(-1.0, 0.0), y)] {
+        let face = f.faces.iter().find(|q| q.normal.dot(n) > 0.99).unwrap();
+        assert!((face.gross_m2 - m2(long + t, 2500.0)).abs() < 0.3, "{n:?} {face:?}");
+        let cut = if n.y < -0.5 { m2(window.width_mm, window.height_mm) } else { 0.0 };
+        assert!((face.openings_m2 - cut).abs() < 0.01, "{n:?} {face:?}");
+    }
+}
+
+/// A curtain wall that closes a room is a façade all of glass, not a gap the outside comes in by.
+#[test]
+fn a_curtain_wall_closes_the_facade_it_is_in() {
+    use cadcraft_doc::{CurtainParams, HvacUnits, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::new_metric();
+    let w = WallParams {
+        style: standard_wall_styles().remove(0),
+        path: [(0.0, 0.0), (0.0, 5000.0), (8000.0, 5000.0), (8000.0, 0.0)].map(|(x, y)| Vec2::new(x, y)).to_vec(),
+        closed: false,
+        bulges: Vec::new(),
+        justification: cadcraft_doc::WallJustification::Center,
+        height: 3000.0,
+        units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    d.add_wall(&Space::Model, Common::default(), w).unwrap();
+    assert!(!crate::facades(&d).closed);
+    let mut c = CurtainParams::new("C", vec![Vec2::ZERO, Vec2::new(8000.0, 0.0)], HvacUnits::of(&d));
+    c.height_mm = 3000.0;
+    d.add_curtain(&Space::Model, Common::default(), c).unwrap();
+    let f = crate::facades(&d);
+    let south = f.faces.iter().filter(|q| q.normal.y < -0.99).map(|q| q.openings_m2).fold(0.0, f64::max);
+    assert!(f.closed && (south - 24.0).abs() < 0.5, "{f:?}");
+}

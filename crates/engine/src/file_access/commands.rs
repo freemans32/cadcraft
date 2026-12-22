@@ -85,6 +85,8 @@ pub const FILES: &[&str] = &[
     "xref",
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "storeyattach",
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
+    "buildingtakeoff",
 ];
 
 /// Commands that can't be held to the roots, and why.
