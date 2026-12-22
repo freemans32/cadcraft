@@ -6,13 +6,13 @@
 //!   their openings are), slabs, columns, beams, ducts, pipes, equipment, units, terminals,
 //!   furniture, fixtures, roofs (their slopes), stairs (a solid flight) and rails (posts and
 //!   handrail), doors and windows (frame, glass, leaves), electrical devices (their fitting at its
-//!   height). Spaces and ceilings keep their plan.
+//!   height), false ceilings, curtain walls, cable trays. Spaces keep their plan.
 
 use std::collections::{HashMap, HashSet};
 
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
-    DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, equipment_of,
+    DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
     device_of, furniture_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
@@ -30,6 +30,9 @@ const FIXTURE_MM: f64 = 800.0;
 const FRAME_MM: f64 = 60.0;
 /// A door leaf's thickness, mm.
 const LEAF_MM: f64 = 40.0;
+/// A false ceiling's thickness and a curtain wall's mullion, mm.
+const CEILING_MM: f64 = 20.0;
+const MULLION_MM: f64 = 50.0;
 pub(crate) const GLASS: Rgb = Rgb(150, 190, 220);
 /// The colour faces of colour 7 are shaded from.
 const LIGHT_GREY: Rgb = Rgb(200, 200, 200);
@@ -281,6 +284,15 @@ impl Scene {
             };
             let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + t / 2.0;
             self.run((a, b), u(z), (u(w), u(t)), p.shape == DuctShape::Round, rgb, h);
+        } else if let Some((p, a, b)) = d.trunking_ends(h) {
+            // ponytail: a vertical length (rise) is left out; draw it when risers matter in 3D.
+            let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + p.height_mm / 2.0;
+            self.run((a, b), u(z), (u(p.width_mm), u(p.height_mm)), false, rgb, h);
+        } else if let Some(c) = ceiling_of(e) {
+            let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
+            self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);
+        } else if let Some(c) = curtain_of(e) {
+            self.curtain(&c, &world, k, h, mm);
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
             let dia = p.dn_mm + 2.0 * p.insulation_mm;
             let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + dia / 2.0;
@@ -359,6 +371,46 @@ impl Scene {
         };
         let (a, b) = (-hw + f, hw - f);
         self.quad([at(a, z0 + f), at(b, z0 + f), at(b, z1 - f), at(a, z1 - f)], GLASS, h);
+    }
+
+    /// A curtain wall: glass along its path, mullions every panel and at the ends, transoms
+    /// every row and at the foot and the head.
+    fn curtain(&mut self, c: &cadcraft_doc::CurtainParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, h: Handle, mm: f64) {
+        let u = |v: f64| v / mm;
+        let (z0, z1, m, deep) = (u(c.elevation_mm), u(c.elevation_mm + c.height_mm), u(MULLION_MM), u(c.depth_mm).max(u(MULLION_MM)));
+        let (panel, row) = (u(c.panel_mm), u(c.transom_mm));
+        if !(z1 > z0 && panel > 0.0 && row > 0.0) {
+            return;
+        }
+        let rgb = k.face();
+        let path: Vec<Vec2> = c.path.iter().map(|p| world(*p)).collect();
+        for s in path.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            let len = a.dist(b);
+            if len <= 1e-9 {
+                continue;
+            }
+            let dir = (b - a) / len;
+            let side = Vec2::new(-dir.y, dir.x) * (deep / 2.0);
+            let at = |t: f64, z: f64| {
+                let p = a + dir * t;
+                Vec3::new(p.x, p.y, z)
+            };
+            self.quad([at(0.0, z0), at(len, z0), at(len, z1), at(0.0, z1)], GLASS, h);
+            // ponytail: at most 500 mullions and rows a piece, past it a long façade shows fewer.
+            let cols = ((len / panel).ceil() as usize).min(500);
+            for j in 0..=cols {
+                let t = (j as f64 * panel).min(len);
+                let (t0, t1) = ((t - m / 2.0).max(0.0), (t + m / 2.0).min(len));
+                let ring = [a + dir * t0 - side, a + dir * t1 - side, a + dir * t1 + side, a + dir * t0 + side];
+                self.prism(&ring, &[], z0, z1, k, h);
+            }
+            let rows = (((z1 - z0) / row).ceil() as usize).min(500);
+            for j in 0..=rows {
+                let z = (z0 + j as f64 * row).min(z1);
+                self.run((a, b), z.clamp(z0 + m / 2.0, z1 - m / 2.0), (deep, m), false, rgb, h);
+            }
+        }
     }
 
     /// A wall: each straight piece of its centre line between its two faces, from the floor to
