@@ -436,8 +436,17 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     // At a point prompt: the snapped point near the pointer (brought onto the work plane), else
     // where the pointer meets the plane; and the snapped point itself.
     let scene = Arc::clone(&m.scene);
+    // The prompt's base point, for the Perpendicular snap. Outside a drawing command a façade
+    // point has no height of its own: the one its click gave.
+    let base = app.session.current_prompt().and_then(|p| p.base).map(|b| {
+        if local {
+            u.to_wcs3(b.to3(0.0))
+        } else {
+            b.to3(app.session.facade.pts.last().copied().filter(|_| facade).unwrap_or(app.session.last_point3().z))
+        }
+    });
     let plane_point = |x: f64, y: f64, on: &cadcraft_engine::ucs::UcsFrame| -> Option<(Vec2, Option<Vec3>)> {
-        if let Some(w) = snap3(&scene, &shown, rect.min + vec2((x / ppp) as f32, (y / ppp) as f32), osmode) {
+        if let Some(w) = snap3(&scene, &shown, rect.min + vec2((x / ppp) as f32, (y / ppp) as f32), osmode, base) {
             // Brought onto a tilted plane, so a point snapped deeper in (a window's frame) moves
             // nothing off the wall.
             let w = if on.is_planar() { w } else { w - on.z() * (w - on.origin).dot(on.z()) };
@@ -492,7 +501,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                     && let Some(Input::Point(_)) = input
                 {
                     let at = rect.min + vec2((x / ppp) as f32, (y / ppp) as f32);
-                    if let Some(w) = snap3(&m.scene, &shown, at, osmode).or_else(|| cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())) {
+                    if let Some(w) = snap3(&m.scene, &shown, at, osmode, base).or_else(|| cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())) {
                         app.session.facade.pts.push(w.z);
                     }
                 }
@@ -637,11 +646,12 @@ fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs
 /// How near the pointer a snap point must show, points.
 const APERTURE: f32 = 10.0;
 
-/// The endpoint (corners of faces, ends of segments) or midpoint (of segments) nearest `at`
-/// within [`APERTURE`], as OSMODE asks.
+/// The endpoint (corners of faces, ends of segments), midpoint, intersection or foot of the
+/// perpendicular from `base` nearest `at` within [`APERTURE`], as OSMODE asks; failing those, the
+/// nearest point of an edge.
 // ponytail: every vertex projected at each pointer move, hidden ones too; a spatial index and
 // the depth buffer if big models make it slow or snap through faces.
-fn snap3(scene: &Scene, v: &Shown, at: Pos2, osmode: u32) -> Option<Vec3> {
+fn snap3(scene: &Scene, v: &Shown, at: Pos2, osmode: u32, base: Option<Vec3>) -> Option<Vec3> {
     use cadcraft_engine::snap::mode;
     if osmode & mode::OFF != 0 {
         return None;
@@ -689,7 +699,32 @@ fn snap3(scene: &Scene, v: &Shown, at: Pos2, osmode: u32) -> Option<Vec3> {
             }
         }
     }
+    if osmode & mode::PER != 0
+        && let Some(b) = base
+    {
+        scene.segs.iter().filter_map(|s| foot(b, s.a, s.b)).for_each(&mut consider);
+    }
+    if best.is_none() && osmode & mode::NEA != 0 {
+        // ponytail: a fraction on screen, as for the intersections: exact in the parallel views.
+        for s in &scene.segs {
+            let (Some(p), Some(q)) = (v.screen(s.a), v.screen(s.b)) else { continue };
+            let l2 = (q - p).length_sq();
+            let t = if l2 > 0.0 { ((at - p).dot(q - p) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            if let Some(d) = v.screen(s.a + (s.b - s.a) * f64::from(t)).map(|w| w.distance(at)).filter(|d| *d <= APERTURE)
+                && best.is_none_or(|(b, _)| d < b)
+            {
+                best = Some((d, s.a + (s.b - s.a) * f64::from(t)));
+            }
+        }
+    }
     best.map(|(_, p)| p)
+}
+
+/// Where the perpendicular from `p` meets the segment `a`-`b` (`None`: beyond its ends).
+fn foot(p: Vec3, a: Vec3, b: Vec3) -> Option<Vec3> {
+    let d = b - a;
+    let t = (p - a).dot(d) / d.dot(d);
+    (0.0..=1.0).contains(&t).then(|| a + d * t)
 }
 
 /// The façade's plane `u` moved onto the wall under pixel (`x`, `y`), when a face square to the
@@ -829,5 +864,21 @@ fn selected_line(app: &CadApp) -> Option<(Vec2, Vec2)> {
     match &app.session.doc().ok()?.entity(h)?.kind {
         cadcraft_doc::EntityKind::Line(l) => Some((l.a.xy(), l.b.xy())),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The foot of a perpendicular lies square to the base, and only within the segment.
+    #[test]
+    fn a_perpendicular_foot_stays_on_its_edge() {
+        let (a, b) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(10.0, 0.0, 1.0));
+        let p = Vec3::new(4.0, 3.0, 5.0);
+        let f = foot(p, a, b).unwrap();
+        assert!((p - f).dot(b - a).abs() < 1e-9 && (f - a).len() < 10.0, "{f:?}");
+        assert!(foot(Vec3::new(12.0, 3.0, 0.0), a, b).is_none());
+        assert!(foot(p, a, a).is_none(), "an edge of no length has no foot");
     }
 }
