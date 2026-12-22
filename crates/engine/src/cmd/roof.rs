@@ -47,7 +47,7 @@ fn add_roof(s: &mut Session, p: RoofParams) -> Result<(Handle, cadcraft_doc::Roo
 }
 
 /// Distance from `p` to the segment `a`-`b`.
-fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+pub(super) fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let ab = b - a;
     let len2 = ab.x * ab.x + ab.y * ab.y;
     let t = if len2 > 0.0 { (((p - a).x * ab.x + (p - a).y * ab.y) / len2).clamp(0.0, 1.0) } else { 0.0 };

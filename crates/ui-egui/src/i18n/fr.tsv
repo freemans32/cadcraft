@@ -5063,3 +5063,5 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	This level is already there: its heights are kept.	Ce niveau existe déjà : ses hauteurs sont gardées.
 	Add the storey	Ajouter l'étage
 	Storey added: {l}	Étage ajouté : {l}
+	Furniture model	Modèle de mobilier
+	Nearest in size	Le plus proche en taille

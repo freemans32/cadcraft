@@ -1468,6 +1468,18 @@ fn layer_symbols(layers: &[Layer], plan: &Plan) -> (Vec<Block>, HashMap<String, 
     (symbols, kinds)
 }
 
+/// The powers the user gave to the units, by block name: cooling and heating, kW (what is not given is read from the drawing as before).
+fn asked_powers(p: &Value) -> HashMap<String, (Option<f64>, Option<f64>)> {
+    let kw = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0 && *x <= 5000.0);
+    p.get("blocks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|b| Some((str_param(b, "name")?.to_string(), (kw(b, "capacityKw"), kw(b, "heatingKw")))))
+        .filter(|(_, (c, h))| c.is_some() || h.is_some())
+        .collect()
+}
+
 /// The blocks asked for, by name: what each becomes and whether it is kept as a model.
 fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
     const CMD: &str = "ductconvert";
@@ -1508,6 +1520,8 @@ struct Placing<'a> {
     /// The terminals asked for: where, and whether the air comes out of them.
     outlets: &'a [(Vec2, bool)],
     labels: &'a [(Seg, String)],
+    /// The powers given by the user, by block name.
+    powers: &'a HashMap<String, (Option<f64>, Option<f64>)>,
     saved: HashSet<String>,
     terminals: Vec<Value>,
     /// The axes of the ducts just made, where an accessory is put.
@@ -1625,7 +1639,10 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
             None => ((along * mm).round(), (across * mm).round(), b.rotation),
         };
         let mut call = json!({ "at": [centre.x, centre.y], "kind": kind, "length": length, "width": width, "rotation": rotation });
-        let (cooling, heating) = unit_powers(ctx.labels, &b.name, centre, mm);
+        let (read_cooling, read_heating) = unit_powers(ctx.labels, &b.name, centre, mm);
+        // What the user wrote wins over what the drawing says.
+        let given = ctx.powers.get(&b.name).copied().unwrap_or_default();
+        let (cooling, heating) = (given.0.or(read_cooling), given.1.or(read_heating));
         // A cassette is chosen by its power (its drawing holds its arrows and its panel, not its size).
         if kind == "cassette"
             && let Some(kw) = cooling
@@ -1835,7 +1852,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
     let outlets = outlets_of(&wanted);
-    let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
+    let powers = asked_powers(p);
+    let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, powers: &powers, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && (!makes.is_empty() || !wanted.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {

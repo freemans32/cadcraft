@@ -268,3 +268,31 @@ fn a_partition_drawn_with_a_line_at_each_layer_is_one_wall_from_face_to_face() {
     assert_eq!(groups[0]["thickness"].as_f64(), Some(70.0), "{r}");
     assert_eq!(groups[0]["layers"], json!([15.0, 40.0, 15.0]), "{r}");
 }
+
+#[test]
+fn a_stretch_of_a_thick_wall_without_its_lining_is_part_of_that_wall() {
+    // 340 mm over 5 m, then 1.2 m past a 1 m opening where only the render and the brick are drawn (the lining stops at the opening).
+    let mut s = plan();
+    for y in [0.0, 20.0, 220.0, 340.0] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [5000, y]] }));
+    }
+    for y in [0.0, 20.0, 220.0] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[6000, y], [7200, y]] }));
+    }
+    let r = s.execute("wallconvert", &json!({ "layers": ["A-MURS"], "stack": true })).unwrap();
+    let groups = r["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1, "{r}");
+    assert_eq!(groups[0]["thickness"].as_f64(), Some(340.0), "{r}");
+    assert_eq!(groups[0]["count"].as_u64(), Some(2), "{r}");
+}
+
+#[test]
+fn a_furniture_block_becomes_the_model_the_user_chose() {
+    let mut s = plan();
+    on(&mut s, "MOBILIER", "insert", json!({ "name": "Bloc anonyme", "at": [3000, 1500] }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["furniture"], "furnitureModels": { "Bloc anonyme": "table6" } })).unwrap();
+    let f = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "furniture").unwrap();
+    assert_eq!(f["made"], json!(1), "{r}");
+    let made = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::furniture_of(e)).expect("a piece of furniture");
+    assert_eq!(made.model, "table6");
+}
