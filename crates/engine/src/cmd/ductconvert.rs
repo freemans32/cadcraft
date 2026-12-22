@@ -1535,6 +1535,17 @@ fn asked_powers(p: &Value) -> HashMap<String, (Option<f64>, Option<f64>)> {
         .collect()
 }
 
+/// The library models the user chose for the units, by block name.
+fn asked_models(p: &Value) -> HashMap<String, String> {
+    p.get("blocks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|b| Some((str_param(b, "name")?.to_string(), str_param(b, "model")?.trim().to_string())))
+        .filter(|(_, m)| !m.is_empty())
+        .collect()
+}
+
 /// The blocks asked for, by name: what each becomes and whether it is kept as a model.
 fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
     const CMD: &str = "ductconvert";
@@ -1577,6 +1588,8 @@ struct Placing<'a> {
     labels: &'a [(Seg, String)],
     /// The powers given by the user, by block name.
     powers: &'a HashMap<String, (Option<f64>, Option<f64>)>,
+    /// The library models chosen by the user, by block name.
+    models: &'a HashMap<String, String>,
     saved: HashSet<String>,
     terminals: Vec<Value>,
     /// The axes of the ducts just made, where an accessory is put.
@@ -1705,9 +1718,22 @@ fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mut Placing) 
             call.as_object_mut().map(|c| (c.remove("length"), c.remove("width")));
             call["capacity"] = json!(kw);
         }
+        // A model the user chose from the library: its sizes and powers, turned as the block is.
+        let chosen = ctx.models.get(&b.name);
+        if let Some(m) = chosen {
+            call = json!({ "at": [centre.x, centre.y], "model": m, "rotation": rotation });
+        }
         let made = super::equipment::run_add(s, &call)?;
-        // The powers written by the unit, else blank: the library model\'s say nothing about this one.
-        super::equipment::run_edit(s, &json!({ "handle": made["handle"], "capacityKw": cooling, "heatingKw": heating }))?;
+        // The powers written by the unit, else blank: the library model\'s say nothing about this one; a chosen model keeps its own.
+        let (cooling, heating) = if chosen.is_some() { given } else { (cooling, heating) };
+        let mut edit = json!({ "handle": made["handle"] });
+        if chosen.is_none() || cooling.is_some() {
+            edit["capacityKw"] = json!(cooling);
+        }
+        if chosen.is_none() || heating.is_some() {
+            edit["heatingKw"] = json!(heating);
+        }
+        super::equipment::run_edit(s, &edit)?;
         if save && ctx.saved.insert(b.name.clone()) {
             super::equipment::run_model_save(s, &json!({ "handle": made["handle"], "name": model_name(&b.name) }))?;
         }
@@ -1908,8 +1934,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
     let outlets = outlets_of(&wanted);
-    let powers = asked_powers(p);
-    let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, powers: &powers, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
+    let (powers, models) = (asked_powers(p), asked_models(p));
+    let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, powers: &powers, models: &models, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && !(makes.is_empty() && wanted.is_empty() && cables.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
         if mm != declared {

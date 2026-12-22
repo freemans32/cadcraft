@@ -291,6 +291,8 @@ pub struct ConvertDlgState {
     picked_blocks: BTreeMap<String, Vec<String>>,
     choices: BTreeMap<String, LayerChoice>,
     block_choices: BTreeMap<String, BlockChoice>,
+    /// The library models of the units (name, kind), for the model chosen for a unit block.
+    unit_models: Vec<(String, String)>,
     tab: Tab,
     /// What was changed run by run, by the key of the run.
     edits: BTreeMap<String, RunEdit>,
@@ -374,6 +376,9 @@ impl ConvertDlgState {
                     .get(n)
                     .map(|c| {
                         let mut v = json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() }, "only": self.picked_blocks.get(n).cloned().unwrap_or_default() });
+                        if is_unit(&c.kind) && !c.model.is_empty() {
+                            v["model"] = json!(c.model);
+                        }
                         for (key, typed) in [("capacityKw", &c.cooling), ("heatingKw", &c.heating)] {
                             if let Ok(kw) = typed.trim().replace(',', ".").parse::<f64>() {
                                 v[key] = json!(kw);
@@ -428,7 +433,7 @@ impl ConvertDlgState {
         let models: serde_json::Map<String, Value> =
             self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).filter(|c| !c.model.is_empty()).map(|c| (n.clone(), json!(c.model)))).collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "furnitureModels": models }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "furnitureModels": models, "sanitaryKinds": models }))
     }
 
     fn single_mm(&self) -> f64 {
@@ -531,6 +536,9 @@ fn read_layers(app: &mut CadApp) {
                 st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into(), model: String::new(), cooling: String::new(), heating: String::new() }));
             }
             st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
+            if let Ok(d) = app.session.doc() {
+                st.unit_models = d.available_equipment_models().iter().map(|m| (m.name.clone(), m.kind.name().to_string())).collect();
+            }
         }
         Err(e) => st.fail(e),
     }
@@ -1230,11 +1238,12 @@ fn is_unit(kind: &str) -> bool {
     matches!(kind, "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller")
 }
 
-/// The catalogue model a furniture block becomes: a list with a box to find it by typing (a name, a group or an id); empty: the nearest in size.
-fn furniture_model_combo(ui: &mut egui::Ui, block: &str, model: &mut String) -> bool {
+/// The catalogue entry a block becomes (a piece of furniture, a fixture, a unit of the library): a list with a box to find it by typing
+/// (a name, a group or an id); empty: the nearest in size, or what the name says. `options` are (id, English label, group).
+fn model_combo(ui: &mut egui::Ui, block: &str, options: &[(String, String, String)], model: &mut String) -> bool {
     let mut changed = false;
     let auto = crate::i18n::t("Nearest in size");
-    let shown = cadcraft_doc::furniture_model(model).map_or_else(|| auto.to_string(), |m| crate::i18n::t(m.label).to_string());
+    let shown = options.iter().find(|o| &o.0 == model).map_or_else(|| auto.to_string(), |o| crate::i18n::t(&o.1).to_string());
     egui::ComboBox::from_id_salt(("convert_block_model", block)).width(210.0).selected_text(shown).show_ui(ui, |ui| {
         let filter_id = ui.make_persistent_id(("convert_block_model_filter", block));
         let mut filter: String = ui.data_mut(|d| d.get_temp(filter_id).unwrap_or_default());
@@ -1246,16 +1255,26 @@ fn furniture_model_combo(ui: &mut egui::Ui, block: &str, model: &mut String) -> 
             changed |= ui.selectable_value(model, String::new(), auto.to_string()).changed();
         }
         egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-            for m in cadcraft_doc::furniture_models() {
-                let label = crate::i18n::t(m.label);
-                let hay = format!("{} {} {} {}", label, m.label, m.group, m.id).to_lowercase();
+            for (id, label, group) in options {
+                let text = crate::i18n::t(label);
+                let hay = format!("{text} {label} {group} {id}").to_lowercase();
                 if needle.is_empty() || hay.contains(&needle) {
-                    changed |= ui.selectable_value(model, m.id.to_string(), label.to_string()).changed();
+                    changed |= ui.selectable_value(model, id.clone(), text.to_string()).changed();
                 }
             }
         });
     });
     changed
+}
+
+/// The entries a block of this kind can become: furniture, sanitary fixtures or the library's units of that kind; empty for the other kinds.
+fn model_options(kind: &str, units: &[(String, String)]) -> Vec<(String, String, String)> {
+    match kind {
+        "furniture" => cadcraft_doc::furniture_models().iter().map(|m| (m.id.to_string(), m.label.to_string(), m.group.to_string())).collect(),
+        "sanitary" => cadcraft_doc::SanitaryKind::ALL.iter().map(|k| (k.name().to_string(), k.label().to_string(), "Sanitary".to_string())).collect(),
+        k if is_unit(k) => units.iter().filter(|(_, u)| u == k).map(|(n, _)| (n.clone(), n.clone(), kind.to_string())).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The last choice of a ticked layer: the height of a rectangular duct, or the size of a pipe with no label.
@@ -1411,7 +1430,7 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
             t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
         t.header(ROW, |mut h| {
-            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Furniture model", "Power (kW)", "Air", "Library"] {
+            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Model", "Power (kW)", "Air", "Library"] {
                 h.col(|ui| {
                     ui.strong(crate::i18n::t(name));
                 });
@@ -1443,13 +1462,14 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                 row.col(|ui| detected_cell(ui, &r.plan));
                 let Some(c) = st.block_choices.get_mut(&r.name) else { return };
                 row.col(|ui| changed |= choose_kind(ui, ("convert_block", &r.name), block_kinds(), &mut c.kind));
-                // Furniture is one kind; which piece (a table, a sofa, a bed…) is chosen here, by typing a word to find it.
+                // Which piece (a table, a sofa, a washbasin, a library unit) is chosen here, by typing a word to find it.
                 row.col(|ui| {
-                    let furniture = c.kind == "furniture" || (c.kind == "auto" && r.plan.building() == Some("furniture"));
-                    if furniture {
-                        changed |= furniture_model_combo(ui, &r.name, &mut c.model);
-                    } else {
+                    let kind = if c.kind == "auto" { r.plan.building().unwrap_or("") } else { c.kind.as_str() };
+                    let options = model_options(kind, &st.unit_models);
+                    if options.is_empty() {
                         ui.label("—");
+                    } else {
+                        changed |= model_combo(ui, &r.name, &options, &mut c.model);
                     }
                 });
                 // The power of a unit: cooling and heating, kW; left empty, what the drawing says (a label near it, the code of its model).

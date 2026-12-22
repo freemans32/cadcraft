@@ -316,3 +316,14 @@ fn slabs_roofs_and_columns_drawn_with_hatches_lines_or_open_shapes_are_converted
     assert_eq!(made("column"), Some(1), "{r}");
     assert_eq!(made("slab"), Some(1), "{r}");
 }
+
+#[test]
+fn a_sanitary_block_becomes_the_fixture_the_user_chose_even_when_its_name_says_nothing() {
+    let mut s = plan();
+    on(&mut s, "SANITAIRES", "insert", json!({ "name": "Bloc anonyme", "at": [3000, 1500] }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["sanitary"], "blocks": { "Bloc anonyme": "sanitary" }, "sanitaryKinds": { "Bloc anonyme": "shower" } })).unwrap();
+    let f = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "sanitary").unwrap();
+    assert_eq!(f["made"], json!(1), "{r}");
+    let made = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::sanitary_of(e)).expect("a fixture");
+    assert_eq!(made.kind, cadcraft_doc::SanitaryKind::Shower);
+}

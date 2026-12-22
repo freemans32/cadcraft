@@ -1208,11 +1208,13 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
     Ok(done)
 }
 
-fn step_sanitary(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
+/// `kinds` says which fixture a block is: block name → kind (what the user chose; a block not in it is read from its name).
+fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Result<Done> {
     let (list, mm) = (refs_named(s.doc()?, a.blocks_of("sanitary")), units_mm(s.doc()?));
     let (mut done, mut converted) = (Done::default(), Vec::new());
     for (h, name, b) in list {
-        let Some(kind) = sanitary_kind(&name) else {
+        let chosen = kinds.get(&name).and_then(Value::as_str).and_then(cadcraft_doc::SanitaryKind::parse).map(cadcraft_doc::SanitaryKind::name);
+        let Some(kind) = chosen.or_else(|| sanitary_kind(&name)) else {
             done.skipped += 1;
             continue;
         };
@@ -1289,7 +1291,7 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
         "column" if any(&["column"]) => Some(step_columns(s, a)?),
         "beam" if any(&["beam"]) => Some(step_runs(s, a, "beam", "beamadd", "The beams have the default section: give each its own in Edit Structure.")?),
         "furniture" if any(&["furniture"]) => Some(step_furniture(s, a, aside, walls.get("furnitureModels").unwrap_or(&Value::Null))?),
-        "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside)?),
+        "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside, walls.get("sanitaryKinds").unwrap_or(&Value::Null))?),
         "rooms" if rooms && any(&["wall"]) => Some(step_rooms(s, a)?),
         "hvac" if a.layers.keys().chain(a.blocks.keys()).any(|r| r.starts_with("hvac")) => Some(step_hvac(s, a)?),
         _ => None,
@@ -1317,7 +1319,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "furnitureModels"])?;
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "furnitureModels", "sanitaryKinds"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1335,7 +1337,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
-        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels") });
+        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "sanitaryKinds": p.get("sanitaryKinds") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
             Ok(Some(mut d)) => {
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.

@@ -644,3 +644,17 @@ fn the_lines_and_polylines_of_a_layer_become_cables_of_a_circuit_and_a_section()
     assert_eq!(p["objects"], json!(3), "{p}");
     assert!(s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:nonsense" }] })).is_err());
 }
+
+#[test]
+fn a_library_model_chosen_for_a_unit_gives_its_size_and_its_power() {
+    let mut s = metric_on("CVC");
+    let mut cassette = square(570.0);
+    for (a, b) in [([0.0, 400.0], [0.0, 687.0]), ([0.0, -400.0], [0.0, -687.0]), ([400.0, 0.0], [687.0, 0.0]), ([-400.0, 0.0], [-687.0, 0.0])] {
+        cassette.push((a, b));
+    }
+    block_of(&mut s, "Cassette 4 voies", &cassette, [5000.0, 0.0]);
+    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "model": "Cassette 950 10 kW" }] })).unwrap();
+    assert_eq!(done["problems"], json!([]), "{done}");
+    let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
+    assert_eq!((unit.length_mm, unit.capacity_kw), (950.0, Some(10.0)));
+}
