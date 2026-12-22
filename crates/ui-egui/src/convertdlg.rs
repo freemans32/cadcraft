@@ -237,6 +237,11 @@ pub struct BlockChoice {
     /// For a fitting: the air of the ducts it sits on (`auto`: left as the layer says).
     #[serde(default)]
     air: String,
+    /// For an indoor or outdoor unit: its cooling and heating powers, kW, as typed (empty: read from the drawing).
+    #[serde(default)]
+    cooling: String,
+    #[serde(default)]
+    heating: String,
     /// For furniture: the id of the catalogue model it becomes (empty: the nearest in size).
     #[serde(default)]
     model: String,
@@ -355,7 +360,15 @@ impl ConvertDlgState {
             .filter_map(|n| {
                 self.block_choices
                     .get(n)
-                    .map(|c| json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() }, "only": self.picked_blocks.get(n).cloned().unwrap_or_default() }))
+                    .map(|c| {
+                        let mut v = json!({ "name": n, "as": c.kind, "save": c.save, "air": if c.air.is_empty() { "auto" } else { c.air.as_str() }, "only": self.picked_blocks.get(n).cloned().unwrap_or_default() });
+                        for (key, typed) in [("capacityKw", &c.cooling), ("heatingKw", &c.heating)] {
+                            if let Ok(kw) = typed.trim().replace(',', ".").parse::<f64>() {
+                                v[key] = json!(kw);
+                            }
+                        }
+                        v
+                    })
             })
             .collect();
         let edits: Vec<Value> = self
@@ -493,7 +506,7 @@ fn read_layers(app: &mut CadApp) {
                 let guess = plan_of.building().unwrap_or_else(|| b["guess"].as_str().unwrap_or("ignore"));
                 let kept = app.convert_store.blocks.get(name).cloned();
                 st.block_choices.entry(name.to_string()).or_insert_with(|| {
-                    kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string(), model: String::new() })
+                    kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string(), model: String::new(), cooling: String::new(), heating: String::new() })
                 });
             }
             // Blocks only the plan conversion knows (furniture, fixtures, columns…) are listed too.
@@ -503,7 +516,7 @@ fn read_layers(app: &mut CadApp) {
                 st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0), air: "auto".into(), plan: plan_of.clone() });
                 let kind = plan_of.building().unwrap_or("ignore").to_string();
                 let kept = app.convert_store.blocks.get(name).cloned();
-                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into(), model: String::new() }));
+                st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into(), model: String::new(), cooling: String::new(), heating: String::new() }));
             }
             st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
         }
@@ -1200,6 +1213,11 @@ fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &'static str
     changed
 }
 
+/// Whether a block of this kind is an indoor or outdoor unit, which has a power.
+fn is_unit(kind: &str) -> bool {
+    matches!(kind, "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller")
+}
+
 /// The catalogue model a furniture block becomes: a list with a box to find it by typing (a name, a group or an id); empty: the nearest in size.
 fn furniture_model_combo(ui: &mut egui::Ui, block: &str, model: &mut String) -> bool {
     let mut changed = false;
@@ -1371,12 +1389,12 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
         st.reveal = false;
     }
     egui::ScrollArea::horizontal().id_salt("convert_blocks").auto_shrink([false, true]).max_height(height + 2.0 * ROW).show(ui, |ui| {
-        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 210.0, 190.0, 230.0, 130.0, 200.0], height);
+        let mut t = fixed_table(ui, "convert_blocks_grid", &[420.0, 70.0, 130.0, 210.0, 190.0, 230.0, 150.0, 130.0, 200.0], height);
         if let Some(i) = reveal {
             t = t.scroll_to_row(i, Some(egui::Align::Center));
         }
         t.header(ROW, |mut h| {
-            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Furniture model", "Air", "Library"] {
+            for name in ["Block", "Count", "Detected air", "Detected as", "Becomes", "Furniture model", "Power (kW)", "Air", "Library"] {
                 h.col(|ui| {
                     ui.strong(crate::i18n::t(name));
                 });
@@ -1413,6 +1431,16 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
                     let furniture = c.kind == "furniture" || (c.kind == "auto" && r.plan.building() == Some("furniture"));
                     if furniture {
                         changed |= furniture_model_combo(ui, &r.name, &mut c.model);
+                    } else {
+                        ui.label("—");
+                    }
+                });
+                // The power of a unit: cooling and heating, kW; left empty, what the drawing says (a label near it, the code of its model).
+                row.col(|ui| {
+                    if is_unit(&c.kind) {
+                        for (typed, hint) in [(&mut c.cooling, crate::i18n::t("Cooling")), (&mut c.heating, crate::i18n::t("Heating"))] {
+                            changed |= ui.add(egui::TextEdit::singleline(typed).hint_text(hint).desired_width(60.0)).changed();
+                        }
                     } else {
                         ui.label("—");
                     }

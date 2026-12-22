@@ -610,3 +610,18 @@ fn converted_objects_take_their_layers_colour_whatever_the_current_colour() {
     assert!(made.iter().all(|e| e.common.color == cadcraft_color::Color::from_aci(256)), "made ByLayer");
     assert_eq!(d.header.i64("CECOLOR", 256), 3, "the current colour is put back");
 }
+
+#[test]
+fn the_power_given_to_a_unit_wins_over_the_one_its_label_says() {
+    let mut s = metric_on("CVC");
+    let mut cassette = square(570.0);
+    for (a, b) in [([0.0, 400.0], [0.0, 687.0]), ([0.0, -400.0], [0.0, -687.0]), ([400.0, 0.0], [687.0, 0.0]), ([-400.0, 0.0], [-687.0, 0.0])] {
+        cassette.push((a, b));
+    }
+    block_of(&mut s, "Cassette 4 voies", &cassette, [5000.0, 0.0]);
+    s.execute("mtext", &json!({ "at": [5400.0, 900.0], "text": "P.F : 3,4kW", "height": 100 })).unwrap();
+    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "capacityKw": 5.6, "heatingKw": 6.3 }] })).unwrap();
+    assert_eq!(done["problems"], json!([]));
+    let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
+    assert_eq!((unit.capacity_kw, unit.heating_kw), (Some(5.6), Some(6.3)));
+}
