@@ -145,6 +145,7 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         m.section = section.map(|(cut, _)| cut);
     }
     let (yaw, pitch) = view.or_else(|| m.cam.filter(|_| m.on).map(|c| (c.yaw, c.pitch))).unwrap_or(TOP);
+    app.session.facade.restart();
     if !m.styled && pitch > 89.0 {
         m.on = false;
         drop(m);
@@ -434,15 +435,19 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let shown = Shown { rect, cam, size, ppp };
     // At a point prompt: the snapped point near the pointer (brought onto the work plane), else
     // where the pointer meets the plane; and the snapped point itself.
-    let plane_point = |x: f64, y: f64| -> Option<(Vec2, Option<Vec3>)> {
-        if let Some(w) = snap3(&m.scene, &shown, rect.min + vec2((x / ppp) as f32, (y / ppp) as f32), osmode) {
+    let scene = Arc::clone(&m.scene);
+    let plane_point = |x: f64, y: f64, on: &cadcraft_engine::ucs::UcsFrame| -> Option<(Vec2, Option<Vec3>)> {
+        if let Some(w) = snap3(&scene, &shown, rect.min + vec2((x / ppp) as f32, (y / ppp) as f32), osmode) {
+            // Brought onto a tilted plane, so a point snapped deeper in (a window's frame) moves
+            // nothing off the wall.
+            let w = if on.is_planar() { w } else { w - on.z() * (w - on.origin).dot(on.z()) };
             return Some((cmd_point(w), Some(w)));
         }
-        Some((cmd_point(cam.on_plane_through(x, y, size[0], size[1], u.origin, u.z())?), None))
+        Some((cmd_point(cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())?), None))
     };
     // Direct distance entry aims at the pointer.
     if let Some(at) = hover
-        && let Some(p) = plane_point(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp)
+        && let Some(p) = plane_point(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp, &u)
     {
         let (p, snapped) = p;
         app.session.cursor = p;
@@ -469,19 +474,31 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                 f.picked((x * k) as u32, (y * k) as u32)
             });
             if app.session.prompting() {
-                input = match under {
-                    Some(h) if app.session.picking_objects() => Some(Input::Pick(vec![h])),
-                    _ => plane_point(x, y).map(|(p, _)| Input::Point(p)),
-                };
                 // A façade's first point of a command puts its plane on the wall clicked.
                 if facade && m.plane_cmd != Some(app.session.commands_started) {
                     m.plane_cmd = Some(app.session.commands_started);
                     plane = on_wall(&m.scene, &cam, x, y, size, &u);
+                    app.session.facade.restart();
+                }
+                let on = plane.unwrap_or(u);
+                input = match under {
+                    Some(h) if app.session.picking_objects() => Some(Input::Pick(vec![h])),
+                    _ => plane_point(x, y, &on).map(|(p, _)| Input::Point(p)),
+                };
+                let id = running.split('.').next().unwrap_or_default();
+                // MOVE and COPY: each point's height, for what they move to go up or down too.
+                if facade
+                    && cadcraft_engine::cmd::workplane::SHIFTERS.contains(&id)
+                    && let Some(Input::Point(_)) = input
+                {
+                    let at = rect.min + vec2((x / ppp) as f32, (y / ppp) as f32);
+                    if let Some(w) = snap3(&m.scene, &shown, at, osmode).or_else(|| cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())) {
+                        app.session.facade.pts.push(w.z);
+                    }
                 }
                 // A device or an opening goes where the wall was clicked, at the click's height.
-                let on = plane.as_ref().unwrap_or(&u);
                 if facade
-                    && cadcraft_engine::cmd::workplane::PLACERS.contains(&running.split('.').next().unwrap_or_default())
+                    && cadcraft_engine::cmd::workplane::PLACERS.contains(&id)
                     && let Some(Input::Point(_)) = input
                     && let Some(w) = cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())
                 {

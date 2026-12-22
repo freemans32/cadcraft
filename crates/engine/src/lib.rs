@@ -220,6 +220,9 @@ pub struct Session {
     /// command that places a device or an opening ([`cmd::workplane::PLACERS`]).
     #[cfg(feature = "3d")]
     pub facade_z: Option<f64>,
+    /// perso-3d: the heights of the façade points given to MOVE or COPY.
+    #[cfg(feature = "3d")]
+    pub facade: cmd::workplane::FacadeTrack,
     /// AutoLISP: each drawing's symbols and the routine running ([`lisp`]).
     lisp: lisp::LispState,
     /// How the last LISP run ended (its value or error message).
@@ -308,6 +311,8 @@ impl Session {
             plane_draw: false,
             #[cfg(feature = "3d")]
             facade_z: None,
+            #[cfg(feature = "3d")]
+            facade: Default::default(),
             lisp: lisp::LispState::default(),
             lisp_last: None,
             hatch_picks: None,

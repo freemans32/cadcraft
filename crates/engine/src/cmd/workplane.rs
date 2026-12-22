@@ -127,6 +127,7 @@ pub fn draws_on_plane(s: &Session, id: &str) -> bool {
 /// After command `id`, which started from `before`: its new objects onto the work plane.
 pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     lift_new(s, before);
+    shift_moved(s, before, id);
     let Some(u) = plane(s).filter(|_| draws_on_plane(s, id)) else { return };
     let space = s.space();
     let Ok(d) = s.doc_mut() else { return };
@@ -222,6 +223,105 @@ pub(super) fn plane_of(p: &Polyline3d) -> Option<(UcsFrame, Vec<[f64; 2]>)> {
         return None;
     }
     Some((f, local.iter().map(|q| [q.x, q.y]).collect()))
+}
+
+/// Commands that move or copy objects by two points: in a façade, the height between the points
+/// moves them up or down too ([`FacadeTrack`]).
+pub const SHIFTERS: [&str; 2] = ["move", "copy"];
+
+/// The heights of the façade points the running command was given, and what of them it has
+/// applied.
+#[derive(Clone, Debug, Default)]
+pub struct FacadeTrack {
+    pub pts: Vec<f64>,
+    applied: usize,
+    lifted: std::collections::HashSet<cadcraft_doc::Handle>,
+}
+
+impl FacadeTrack {
+    /// A new command: its points start again.
+    pub fn restart(&mut self) {
+        *self = FacadeTrack::default();
+    }
+}
+
+/// What MOVE moved or COPY copied goes up or down by the height between its base point and its
+/// last point (a device or a window takes it as its height or sill).
+fn shift_moved(s: &mut Session, before: &Arc<Drawing>, id: &str) {
+    let name = id.split('.').next().unwrap_or_default();
+    let t = &s.facade;
+    if !SHIFTERS.contains(&name) || t.pts.len() < 2 || t.pts.len() == t.applied {
+        return;
+    }
+    let (Some(z0), Some(z1)) = (t.pts.first().copied(), t.pts.last().copied()) else { return };
+    s.facade.applied = s.facade.pts.len();
+    let dz = z1 - z0;
+    if dz.abs() <= 1e-9 {
+        return;
+    }
+    let space = s.space();
+    let copy = name == "copy";
+    let lifted = s.facade.lifted.clone();
+    let Ok(d) = s.doc_mut() else { return };
+    let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
+    let moved: Vec<Arc<Entity>> = d
+        .space(&space)
+        .map(|st| {
+            st.iter()
+                .filter(|e| match before.entity(e.handle) {
+                    None => copy && !lifted.contains(&e.handle),
+                    Some(old) => !copy && !Arc::ptr_eq(old, e),
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut left = 0;
+    for e in &moved {
+        let done = if let Some(mut p) = cadcraft_doc::device_of(e) {
+            p.height_mm = (p.height_mm + dz * mm).max(0.0);
+            d.regenerate_device(e.handle, &p).is_ok()
+        } else if let Some(mut p) = cadcraft_doc::opening_of(e).filter(|p| p.kind == cadcraft_doc::OpeningKind::Window) {
+            p.sill_mm = (p.sill_mm + dz * mm).max(0.0);
+            d.regenerate_opening(e.handle, &p).is_ok()
+        } else {
+            let mut ok = false;
+            let _ = d.modify_entity(e.handle, |e| ok = shift_z(&mut e.kind, dz));
+            ok
+        };
+        left += usize::from(!done);
+    }
+    s.facade.lifted.extend(moved.iter().map(|e| e.handle));
+    if left > 0 {
+        s.echo(format!("{left} object(s) can't move up or down yet and stay at their height."));
+    }
+}
+
+/// Moves `k` up by `dz`; false for a kind that can't be moved up yet.
+fn shift_z(k: &mut EntityKind, dz: f64) -> bool {
+    let up = |p: &mut Vec3| p.z += dz;
+    match k {
+        EntityKind::Line(l) => {
+            up(&mut l.a);
+            up(&mut l.b);
+        }
+        EntityKind::Point(p) => up(&mut p.p),
+        EntityKind::Circle(c) => up(&mut c.center),
+        EntityKind::Arc(a) => up(&mut a.center),
+        EntityKind::Ellipse(e) => up(&mut e.center),
+        EntityKind::Polyline3d(p) => p.points.iter_mut().for_each(up),
+        EntityKind::LwPolyline(p) => p.elevation += dz,
+        EntityKind::Text(t) => {
+            up(&mut t.insert);
+            if let Some(a) = &mut t.align_pt {
+                up(a);
+            }
+        }
+        EntityKind::Insert(i) => up(&mut i.insert),
+        EntityKind::Face3d(f) => f.corners.iter_mut().for_each(up),
+        _ => return false,
+    }
+    true
 }
 
 /// Commands that place a device or an opening on a wall: in a façade, the height of the click
@@ -330,5 +430,29 @@ mod tests {
         let (x, z) = read(&s);
         assert!((x - 1000.0).abs() < 1e-6 && (z - 1200.0).abs() > 1.0, "both undone: {x} {z}");
         assert!(s.execute("devicefit", &json!({"handle": h, "height": -5})).is_err());
+    }
+
+    /// In a façade, MOVE and COPY take the height between their points too.
+    #[test]
+    fn facade_moves_and_copies_go_up() {
+        let mut s = Session::new();
+        let r = s.execute("line", &json!({"points": [[0, 0], [10, 0]]})).unwrap();
+        let h = r["handles"][0].as_str().unwrap().to_string();
+        let z_of = |s: &Session, h: &str| {
+            let d = s.doc().unwrap();
+            let EntityKind::Line(l) = &d.entity(cadcraft_doc::Handle::parse_hex(h).unwrap()).unwrap().kind else { panic!("a line") };
+            l.a.z
+        };
+        s.facade.pts = vec![100.0, 600.0];
+        s.execute("move", &json!({"handles": [h], "from": [0, 0], "to": [5, 0]})).unwrap();
+        assert!((z_of(&s, &h) - 500.0).abs() < 1e-9, "moved up: {}", z_of(&s, &h));
+        s.facade.restart();
+        s.facade.pts = vec![0.0, -200.0];
+        let before = s.doc().unwrap().model.len();
+        s.execute("copy", &json!({"handles": [h], "from": [0, 0], "to": [20, 0]})).unwrap();
+        let d = s.doc().unwrap();
+        assert_eq!(d.model.len(), before + 1);
+        let copy = d.model.iter().last().unwrap().handle.hex();
+        assert!((z_of(&s, &copy) - 300.0).abs() < 1e-9 && (z_of(&s, &h) - 500.0).abs() < 1e-9, "the copy down, the original kept");
     }
 }
