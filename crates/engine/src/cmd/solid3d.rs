@@ -1220,6 +1220,16 @@ mod tests {
         assert!(lo.x >= bare.0.x - 1e-6 && hi.x <= bare.1.x + 1e-6, "within the duct's length");
     }
 
+    /// A thermostat shows at its fitting height, in place of its plan symbol.
+    #[test]
+    fn a_thermostat_shows_at_its_height() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("controladd", &json!({"at": [1000, 0], "kind": "thermostat", "height": 1600})).unwrap();
+        let (lo, hi) = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().expect("the thermostat");
+        assert!(lo.z < 1600.0 && lo.z > 1000.0 && hi.z > 1600.0, "around its height: {lo:?} {hi:?}");
+    }
+
     /// A section across a room keeps the walls behind it and outlines the walls it cuts.
     #[test]
     fn a_section_keeps_the_far_side_and_cuts_the_walls() {

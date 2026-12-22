@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use cadcraft_color::Rgb;
 use cadcraft_doc::{
     DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
-    accessory_of, any_riser_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    accessory_of, any_riser_of, control_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -355,6 +355,15 @@ impl Scene {
                 }
                 None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
             }
+        } else if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
+            // At its fitting height (a device on a duct or a pipe, height 0, stays a plan symbol).
+            use cadcraft_doc::ControlKind as C;
+            let (across, deep, tall) = match c.kind {
+                C::ControlCabinet => (600.0, 250.0, 800.0),
+                C::Controller | C::IoModule | C::Gateway | C::Supervisor => (300.0, 100.0, 200.0),
+                _ => (80.0, 30.0, 80.0),
+            };
+            boxed(self, across, deep, c.height_mm - tall / 2.0, tall);
         } else if let Some(ac) = accessory_of(e) {
             // Centred on the duct's axis, a little wider than the duct so it shows on it.
             // A hood with a rectangular opening is as wide as `diameter_mm` and as tall as its height.

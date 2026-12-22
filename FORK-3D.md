@@ -104,4 +104,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 22 déc. 2026 : les montées et descentes de goulottes (tronçons verticaux) sont dessinées en 3D, de leur niveau sur la hauteur de la montée.
 - 22 déc. 2026 : colonnes montantes (air, câbles, gaine à barres, tuyauterie) dessinées en 3D comme des gaines verticales, du sol à leur hauteur d'étage. Vérifié dans l'application.
 - 22 déc. 2026 : accessoires de gaine (registre, clapet coupe-feu, silencieux, manchette, chapeau) dessinés en 3D sur leur gaine.
+- 22 déc. 2026 : appareils de régulation (sondes d'ambiance, thermostats, armoires, automates) dessinés à leur hauteur de pose ; ceux posés sur une gaine ou un tuyau (hauteur 0) restent un symbole de plan.
 - Suite : aperçu de l'objet sous le pointeur en façade ; autres accrochages ; phase 4 (vérifier sur un vrai plan, jonctions entre murs différents, métré 3D) ; accrochages 3D.
