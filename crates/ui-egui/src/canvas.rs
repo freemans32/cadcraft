@@ -733,7 +733,7 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
         }
     }
     if app.ui.show_viewcube && sheet.is_none() {
-        draw_viewcube(app, ui, rect);
+        draw_viewcube(app, ui, rect, xf.twist);
     }
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): the view and visual style menus.
     crate::main3d::viewport_controls(app, ui, rect);

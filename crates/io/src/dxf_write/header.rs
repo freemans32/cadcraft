@@ -43,6 +43,7 @@ const HEADER_VARS: &[(&str, i32)] = &[
     ("UCSORG", -3),
     ("UCSXDIR", -3),
     ("UCSYDIR", -3),
+    ("NORTHDIRECTION", 40),
     ("PDMODE", 70),
     ("PDSIZE", 40),
     ("PLINEWID", 40),

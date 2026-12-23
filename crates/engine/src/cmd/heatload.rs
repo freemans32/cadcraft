@@ -220,6 +220,7 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     typed(cmd, p, "bridgesU", &mut s.bridges_u)?;
     typed(cmd, p, "expressG", &mut s.express_g)?;
     let c = &mut s.cooling;
+    c.north_typed |= p.get("north").is_some_and(|v| !v.is_null());
     for (key, into) in [
         ("latitude", &mut c.latitude_deg),
         ("north", &mut c.north_deg),

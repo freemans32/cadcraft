@@ -436,7 +436,7 @@ fn run_split(s: &mut Session, p: &Value) -> Result<Value> {
     let of_file = |(((one, f), h), path): (((Drawing, &Found), &f64), &String)| -> Result<(usize, u64)> {
         let (one, made) = if converts && f.rank != Some(ROOF) { convert(one, *h)? } else { (one, 0) };
         let bytes = (hooks.write)(&one, path).map_err(other)?;
-        crate::atomic_write::write_atomic_making_folders(std::path::Path::new(path), &bytes).map_err(|e| other(format!("{path}: {e}")))?;
+        super::exchange::write_file(CMD, path, &bytes)?;
         Ok((one.model.len(), made))
     };
     // Held to the automation's folders before anything is written, here: the roots are this thread's.

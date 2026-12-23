@@ -165,3 +165,17 @@ fn a_roof_over_the_walls_of_the_current_level_ignores_the_storey_below() {
     let eaves = cadcraft_doc::roof_of(s.doc().unwrap().entity(roof).unwrap()).unwrap().elevation_mm;
     assert_eq!(eaves, 2600.0, "the walls of the storey the roof stands on, not the 2.80 m below");
 }
+
+#[test]
+fn the_north_is_set_by_an_angle_or_by_two_points_and_one_undo_takes_it_back() {
+    let mut s = metric();
+    assert_eq!(s.execute("north", &json!({})).unwrap()["angle"], json!(0.0));
+    assert!((s.execute("north", &json!({ "angle": 180 })).unwrap()["angle"].as_f64().unwrap().abs() - 180.0).abs() < 1e-6);
+    // From the south to the north, the north on the left of the plan: 90 degrees.
+    let r = s.execute("north", &json!({ "from": [10, 0], "to": [0, 0] })).unwrap();
+    assert!((r["angle"].as_f64().unwrap() - 90.0).abs() < 1e-6, "{r}");
+    assert!(s.execute("north", &json!({ "from": [1, 1], "to": [1, 1] })).is_err());
+    assert!(s.execute("north", &json!({ "angle": 10, "from": [0, 0], "to": [1, 1] })).is_err());
+    s.undo().unwrap();
+    assert!((s.execute("north", &json!({})).unwrap()["angle"].as_f64().unwrap().abs() - 180.0).abs() < 1e-6);
+}

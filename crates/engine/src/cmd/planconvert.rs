@@ -152,7 +152,7 @@ pub fn plan_roles() -> Vec<PlanRole> {
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Convert Plan", run).params(
         "{apply? (false: only the roles found), layers? ({layer: role}: the role to give a layer instead of the one its name says), blocks? ({block: role}), \
-         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallLayerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer of the walls of a thickness), wallStack? (true: every wall side by side is added up), wallCombine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up), wallSingle? (mm: the lines of the wall layers with no face across from them are walls of this thickness, default 0 = left), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
+         roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallLayerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer of the walls of a thickness), wallStack? (true: every wall side by side is added up), wallCombine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up), wallHeight? (mm, default 2500: the height of the walls), wallSingle? (mm: the lines of the wall layers with no face across from them are walls of this thickness, default 0 = left), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
          style of the walls of a thickness, the nearest by default), aside? (set the converted blocks aside on a frozen layer and turn off the layers \
          that were converted entirely, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
          role, how, doubt?}], warnings, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
@@ -554,7 +554,7 @@ fn runs(d: &Drawing, layers: &[String]) -> Vec<Vec<[f64; 2]>> {
 /// `walls` holds the options of the wall step (and `furnitureModels`, the furniture step's): `styles`, `layerTypes`, `stack` (WALLCONVERT's).
 fn step_walls(s: &mut Session, a: &Assign, walls: &Value, single: f64) -> Result<Done> {
     let mut params = json!({ "layers": a.layers_of("wall"), "single": single, "apply": true });
-    for k in ["styles", "layerTypes", "stack", "combine"] {
+    for k in ["styles", "layerTypes", "stack", "combine", "height"] {
         if let Some(v) = walls.get(k).filter(|v| !v.is_null()) {
             params[k] = v.clone();
         }
@@ -1341,7 +1341,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "furnitureModels", "sanitaryKinds"])?;
+    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "wallHeight", "furnitureModels", "sanitaryKinds"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1359,7 +1359,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
-        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "sanitaryKinds": p.get("sanitaryKinds") });
+        let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "height": p.get("wallHeight"), "sanitaryKinds": p.get("sanitaryKinds") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
             Ok(Some(mut d)) => {
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.

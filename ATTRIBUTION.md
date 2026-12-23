@@ -157,3 +157,13 @@ shared dependency. Their source and hashes are retained below; notices are in `N
 | `crates/ui-egui/assets/convert-guide/plan.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in the Convert window guide |
 | `crates/ui-egui/assets/convert-guide/result.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in the Convert window guide |
 | `crates/ui-egui/assets/convert-guide/runs.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in the Convert window guide |
+| `docs/fork/images/convertir-apres.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/convertir-avant.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/convertir-fenetre.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/metre-a-demolir.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/metre-architecture.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/murs-montants.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/murs-ossature-terre.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/phase-demolir.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/verifications-locaux.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |
+| `docs/fork/images/verifications-plan.png` | CADCraft contributors | screenshot of the app drawing a sample made for the fork | MIT OR Apache-2.0 | picture in a fork guide (docs/fork) |

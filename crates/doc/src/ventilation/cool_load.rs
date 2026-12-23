@@ -77,6 +77,8 @@ pub struct CoolingSettings {
     pub latitude_deg: f64,
     /// The direction of north on the plan, degrees counter-clockwise from the x axis (90: up).
     pub north_deg: f64,
+    /// Whether `north_deg` was given: when not, the north is the drawing's (`$NORTHDIRECTION`).
+    pub north_typed: bool,
     /// The month worked out, 1 to 12 (its 21st day).
     pub month: u32,
     /// The outdoor temperature at the hottest hour, °C, and how much cooler it is at night, K.
@@ -110,6 +112,7 @@ impl Default for CoolingSettings {
         CoolingSettings {
             latitude_deg: 45.0,
             north_deg: 90.0,
+            north_typed: false,
             month: 7,
             outdoor_max_c: 32.0,
             daily_range_k: 10.0,
@@ -304,8 +307,13 @@ impl crate::Drawing {
     /// The cooling load of every cooled room of model space, with the walls of `heat` and the settings of `heat.cooling`.
     pub fn cool_load(&self, heat: &HeatLoadSettings) -> Result<CoolLoad> {
         heat.validate()?;
-        let c = &heat.cooling;
-        c.validate()?;
+        heat.cooling.validate()?;
+        // The north of the drawing, unless a value was typed for it.
+        let mut own = heat.cooling.clone();
+        if !own.north_typed {
+            own.north_deg = 90.0 + self.header.f64("NORTHDIRECTION", 0.0).to_degrees();
+        }
+        let c = &own;
         let u = heat.coefficients();
         let g = c.g(heat);
         let rooms = self.rooms_in_plan();

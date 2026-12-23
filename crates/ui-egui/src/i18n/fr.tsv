@@ -5099,3 +5099,13 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Building created: {path}	Bâtiment créé : {path}
 	Find the Storeys	Trouver les étages
 	Split into Storeys	Découper en étages
+	Wall height (mm)	Hauteur des murs (mm)
+	North up	Nord en haut
+	North down	Nord en bas
+	North left	Nord à gauche
+	North right	Nord à droite
+	Set north...	Définir le nord...
+	North Direction	Direction du nord
+	Specify a point to the south, or an angle	Indiquez un point au sud, ou un angle
+	Specify a point to the north	Indiquez un point au nord
+	Compass: the north of the drawing (right click to set it)	Boussole : le nord du dessin (clic droit pour le régler)
