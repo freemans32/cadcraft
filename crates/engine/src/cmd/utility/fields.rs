@@ -186,7 +186,7 @@ fn object_value(s: &Session, h: Handle, property: &str, format: Option<&str>) ->
         "layer" => Some(e.common.layer.clone()),
         "contents" | "textstring" => match &e.kind {
             EntityKind::Text(t) => Some(fields::display(&t.value).into_owned()),
-            EntityKind::MText(t) => Some(cadcraft_fonts::plain_mtext(&fields::display_mtext(&t.contents))),
+            EntityKind::MText(t) => Some(cadcraft_doc::plain_mtext(&fields::display_mtext(&t.contents))),
             _ => None,
         },
         _ => None,
@@ -432,7 +432,7 @@ fn run_field(s: &mut Session, p: &Value) -> Result<Value> {
     let code = field_code(name, handle, str_param(p, "property"), str_param(p, "format")).map_err(|e| bad("field", e))?;
     let h = add_field_text(s, at, &code, p.get("height").and_then(Value::as_f64), now_param(p))?;
     let shown = match s.doc()?.entity(h).map(|e| &e.kind) {
-        Some(EntityKind::MText(t)) => cadcraft_fonts::plain_mtext(&fields::display_mtext(&t.contents)),
+        Some(EntityKind::MText(t)) => cadcraft_doc::plain_mtext(&fields::display_mtext(&t.contents)),
         _ => String::new(),
     };
     Ok(json!({ "handle": h.hex(), "code": code, "value": shown }))

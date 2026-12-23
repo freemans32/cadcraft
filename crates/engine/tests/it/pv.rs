@@ -1,4 +1,4 @@
-//! Photovoltaic fields: PVADD, PVFILL and PVEDIT.
+//! Photovoltaic fields: PVADD, PVFILL, PVEDIT, the strings (PVSTRING) and their check (PVCHECK).
 
 use cadcraft_doc::{Handle, pv_array_of, roof_of};
 use cadcraft_engine::Session;
@@ -76,4 +76,35 @@ fn an_edit_changes_the_field_and_a_bad_value_changes_nothing() {
     assert_eq!(field(&s, &h).tilt_deg, f.tilt_deg);
     let _: Value = r;
     assert!(roof_of(s.doc().unwrap().entity(Handle::parse_hex(&h).unwrap()).unwrap()).is_none());
+}
+
+/// Strings split by size go round the inputs of the drawing's inverter, keep their modules and are checked; a string too long for the coldest is signalled.
+#[test]
+fn strings_go_to_the_inputs_of_the_inverter_and_a_too_long_one_is_signalled() {
+    let mut s = session();
+    s.execute("elecdeviceadd", &json!({ "at": [-3000, 0], "kind": "stringInverter", "name": "OND1", "power": 8000, "pvMaxV": 600, "pvInputs": 2 })).unwrap();
+    let r = s.execute("pvadd", &json!({ "at": [0, 0], "rows": 2, "columns": 10, "support": "onroof" })).unwrap();
+    let h = r["handle"].as_str().unwrap().to_string();
+    let v = s.execute("pvstring", &json!({ "handle": h, "size": 10 })).unwrap();
+    let marks: Vec<(String, u64)> = v["strings"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap().into(), x["mppt"].as_u64().unwrap())).collect();
+    assert_eq!(marks, vec![("1.1".into(), 1), ("2.1".into(), 2)]);
+    let f = field(&s, &h);
+    assert!(f.modules().iter().all(|m| m.string.is_some()));
+    let c = s.execute("pvcheck", &json!({})).unwrap();
+    assert_eq!(c["problems"], json!(0), "{c}");
+    assert!(s.execute("pvstring", &json!({ "handle": h, "size": 4 })).is_err(), "no module is left");
+    // One string of the 20 modules is too long for a 600 V input at -10 °C.
+    s.execute("pvstring", &json!({ "handle": h, "clear": true })).unwrap();
+    s.execute("pvstring", &json!({ "handle": h, "size": 20, "mppt": 1 })).unwrap();
+    let c = s.execute("pvcheck", &json!({})).unwrap();
+    let problems = c["strings"][0]["problems"].as_array().unwrap();
+    assert!(problems.iter().any(|p| p.as_str().unwrap().contains("coldest is above the inverter's highest")), "{c}");
+    // A string clicked module by module, and a module already in a string is refused.
+    s.execute("pvstring", &json!({ "handle": h, "clear": true })).unwrap();
+    let centre = |m: &cadcraft_doc::PvPlaced| m.corners.iter().fold(cadcraft_geom::Vec2::ZERO, |a, p| a + *p) * 0.25;
+    let f = field(&s, &h);
+    let pts: Vec<Value> = f.modules().iter().take(3).map(|m| json!([centre(m).x, centre(m).y])).collect();
+    s.execute("pvstring", &json!({ "handle": h, "points": pts })).unwrap();
+    assert_eq!(field(&s, &h).strings[0].modules.len(), 3);
+    assert!(s.execute("pvstring", &json!({ "handle": h, "points": [pts[0]] })).is_err());
 }

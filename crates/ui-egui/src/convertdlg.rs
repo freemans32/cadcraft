@@ -880,6 +880,9 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> AutoA
         if none > 0 {
             line(ui, crate::tf!("{n} layers are not recognised and stay as they are: choose what each is on the Layers tab", n = none).to_string(), None);
         }
+        if let Some(left) = v["blocksLeft"].as_u64().filter(|n| *n > 0) {
+            line(ui, crate::tf!("{n} blocks on ventilation layers are not converted", n = left).to_string(), None);
+        }
         let lines = v["unrecognized"].as_u64().unwrap_or(0);
         if lines > 0 {
             line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), None);
@@ -1007,6 +1010,10 @@ pub fn convert(app: &mut CadApp) {
                 let mut text = plan_text.unwrap_or_default();
                 if hvac_asked || plan_done.is_none() {
                     text.push_str(&crate::tf!("{n} objects created. The originals are hidden; Undo brings them back and removes the new objects.", n = n));
+                }
+                if let Some(left) = v["blocksLeft"].as_u64().filter(|n| *n > 0) {
+                    text.push('\n');
+                    text.push_str(&crate::tf!("{n} blocks on ventilation layers are not converted", n = left));
                 }
                 for p in v["problems"].as_array().into_iter().flatten() {
                     text.push('\n');

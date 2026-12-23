@@ -48,6 +48,7 @@ mod refrigerant;
 mod refrigerant_charge;
 mod riser;
 mod pv;
+mod pv_check;
 mod roof;
 mod sanitary;
 mod single_line;
@@ -109,6 +110,7 @@ pub use refrigerant::{OutletReport, PartReport, RefrigerantNetwork, RefrigerantR
 pub use refrigerant_charge::{ChargeReport, ChargeRoom, practical_limit_kg_m3};
 pub use riser::*;
 pub use pv::*;
+pub use pv_check::*;
 pub use roof::*;
 pub use sanitary::*;
 pub use single_line::*;

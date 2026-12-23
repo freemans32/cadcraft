@@ -37,7 +37,7 @@ pub(super) fn split_embedded(tags: &[Tag]) -> (&[Tag], Option<&[Tag]>) {
 /// A multiline attribute's text, from the MTEXT groups embedded in it.
 pub(super) fn multiline_attrib(embedded: Option<&[Tag]>, c: &Common) -> Option<MultilineAttrib> {
     let mtext = mtext_from(embedded.filter(|e| !e.is_empty())?, c);
-    let read_as = cadcraft_fonts::plain_mtext(&mtext.contents);
+    let read_as = cadcraft_doc::plain_mtext(&mtext.contents);
     Some(MultilineAttrib { mtext, read_as })
 }
 

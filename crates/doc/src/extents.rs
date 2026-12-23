@@ -606,19 +606,28 @@ fn mtext_box(d: &Drawing, t: &crate::MText) -> Bounds2 {
             &sized
         }
     };
-    let shown = crate::fields::display_mtext(&t.contents);
-    let lines = shown.split("\\P").count().max(1);
-    let longest = shown.split("\\P").map(|l| l.chars().count()).max().unwrap_or(1);
+    // The characters shown, not the formatting codes (a font switch alone is some forty characters), larger where inline codes make them.
+    let raw = crate::fields::display_mtext(&t.contents);
+    let shown = crate::plain_mtext(&raw);
+    let (tall, wide) = crate::mtext_size_factors(&raw, t.height);
+    let longest = shown.split('\n').map(|l| l.chars().count()).max().unwrap_or(1);
     // The widest glyph's footprint per character — its advance plus the 1.6 gap, in cap
     // heights ([`STROKE_ADV_MAX`] + 1.6, over the 6.0 cap height) — covers every glyph's
     // ink: the widest stroke glyph ('m') plus its gap is over one cap-height, so the
     // per-character estimate takes that footprint from the table's largest advance.
     // Anything less cuts the widest glyphs out of the box, and spatial picking then
     // rejects points on those strokes before testing glyph geometry.
-    let estimate = t.height * longest as f64 * ((STROKE_ADV_MAX + 1.6) / 6.0);
+    let per_char = t.height * tall * wide * ((STROKE_ADV_MAX + 1.6) / 6.0);
+    let estimate = per_char * longest as f64;
     // The wrap width only narrows the box: a garbage width must not stretch the drawing extents (#2465).
     let mut w = if t.width > 0.0 { t.width.min(estimate) } else { estimate };
-    let mut h = t.height * 1.66 * lines as f64;
+    // A paragraph wider than the column wraps onto more lines (counted with the widest letters, so never fewer than it takes).
+    let lines: usize = shown
+        .split('\n')
+        .map(|l| if t.width > 0.0 && per_char > 0.0 { ((l.chars().count() as f64 * per_char) / t.width).ceil().clamp(1.0, 10_000.0) as usize } else { 1 })
+        .sum::<usize>()
+        .max(1);
+    let mut h = t.height * tall * 1.66 * lines as f64;
     if let Some(c) = t.columns.as_ref().filter(|_| t.width > 0.0) {
         // Columns side by side, the text flowing down each in turn.
         w = c.total_width(t.width);

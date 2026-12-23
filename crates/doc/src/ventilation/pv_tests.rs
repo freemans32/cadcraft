@@ -93,7 +93,10 @@ fn a_fill_keeps_to_the_setback_and_off_the_obstacles_and_is_the_same_every_time(
 /// The data of a field survive the drawing's file and a file written before a field was added reads with defaults.
 #[test]
 fn a_field_keeps_its_data_and_an_older_object_reads_with_defaults() {
-    let p = PvArrayParams { name: "PV1".into(), support: PvSupport::Ballast, back_to_back: true, rows: 4, removed: vec![(1, 1)], ..PvArrayParams::default() };
+    let p = PvArrayParams { name: "PV1".into(), support: PvSupport::Ballast, back_to_back: true, rows: 4, removed: vec![(1, 1)],
+        strings: vec![PvString { name: "1.1".into(), modules: vec![(0, 0), (0, 1)], inverter: "OND1".into(), mppt: 2 }],
+        ..PvArrayParams::default()
+    };
     assert_eq!(PvArrayParams::from_xdata(&p.to_xdata().unwrap()), Some(p));
     let old: PvArrayParams = serde_json::from_str(r#"{"name":"A"}"#).unwrap();
     assert!(old.validate().is_ok() && old.rows >= 1);

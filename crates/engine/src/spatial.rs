@@ -107,6 +107,9 @@ pub struct SpatialIndex {
     /// Draw indices of xlines and rays.
     infinite: Vec<u32>,
     len: usize,
+    /// The hit geometry of block references, built the first time the cursor comes near each (see `select`). It belongs to this index, so
+    /// any change of the drawing that makes a new index (an object, a block definition, a hidden layer) leaves it behind.
+    pub(crate) hits: Mutex<crate::select::HitCache>,
 }
 
 /// What the bounds of text stored without a height depend on: TEXTSIZE and each text style's
@@ -200,6 +203,7 @@ impl SpatialIndex {
             tree,
             infinite,
             len: offset as usize,
+            hits: Mutex::default(),
         }
     }
 

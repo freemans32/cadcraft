@@ -64,7 +64,10 @@ fn hit_polylines_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<'a
             if !matches!(e.kind, EntityKind::Unknown(_)) || draws_a_block(e) =>
         {
             // Text-like objects are hit inside their box; a dimension kept as read that draws its
-            // block, like a dimension.
+            // block, like a dimension. A text's box is the one around what it draws, turned with it.
+            if let Some(o) = turned_text_box(d, e) {
+                return vec![o];
+            }
             let b = bounds_in(d, e, None, view);
             if b.is_empty() {
                 return Vec::new();
@@ -228,17 +231,110 @@ fn dist_to_polyline(pts: &[Vec2], p: Vec2) -> f64 {
 
 /// Distance from `p` to the entity (0 inside text boxes and solid fills).
 pub fn entity_distance(d: &Drawing, e: &Entity, p: Vec2, tol: f64) -> f64 {
-    entity_distance_in(d, e, &mut ViewportBounds::new(&[]), p, tol)
+    entity_distance_in(d, e, &mut ViewportBounds::new(&[]), p, tol, None)
+}
+
+/// The hit geometry of one block reference: its lines, each with its box, and the outlines of its text ([`insert_text_outlines`]).
+#[derive(Default)]
+struct HitLines {
+    lines: Vec<(Bounds2, Vec<Vec2>)>,
+    texts: Vec<Vec<Vec2>>,
+}
+
+/// The hit geometry of the block references of one spatial index, by (handle, tolerance step, layers frozen in the viewport).
+#[derive(Default)]
+pub(crate) struct HitCache {
+    lines: std::collections::HashMap<(Handle, i32, u64, u64), std::sync::Arc<HitLines>>,
+    points: usize,
+}
+
+/// The most points kept in one index's [`HitCache`] (16 bytes each): past it, the cache starts again.
+const HIT_CACHE_POINTS: usize = 8_000_000;
+
+thread_local! {
+    /// How many times this thread built the hit geometry of a block reference for [`HitCache`] (the tests count them).
+    static HIT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What else the drawing of a block reference depends on and its spatial index does not hold: the header variables (the clip frames,
+/// the point style…), the text styles and the fonts loaded. Read once per pick.
+fn hit_context(d: &Drawing) -> u64 {
+    use std::hash::Hasher;
+    use std::fmt::Write;
+    struct W(std::collections::hash_map::DefaultHasher);
+    impl Write for W {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut w = W(std::collections::hash_map::DefaultHasher::new());
+    let _ = write!(w, "{:?}{:?}", d.header.vars, d.text_styles);
+    w.0.write_u64(cadcraft_fonts::ttf::generation());
+    w.0.write_u64(cadcraft_fonts::shx::generation());
+    w.0.finish()
+}
+
+/// The hit lines of block reference `e` at about `tol`, from the cache of `ix`, built once. The tolerance goes by steps of √2, rounded down
+/// (finer), so a zoom does not rebuild them at every frame.
+fn insert_hits<'a>(ix: &spatial::SpatialIndex, ctx: u64, d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<'a>, tol: f64) -> std::sync::Arc<HitLines> {
+    use std::hash::{Hash, Hasher};
+    let step = if tol.is_finite() && tol > 0.0 { (tol.log2() * 2.0).floor().clamp(-200.0, 200.0) as i32 } else { 0 };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    view.frozen().hash(&mut h);
+    let key = (e.handle, step, h.finish(), ctx);
+    if let Some(l) = ix.hits.lock().unwrap_or_else(std::sync::PoisonError::into_inner).lines.get(&key) {
+        return l.clone();
+    }
+    HIT_BUILDS.with(|n| n.set(n.get() + 1));
+    // ponytail: the first approach to a huge block still builds it on the cursor's thread (about 0.1 s once); a worker thread if that shows.
+    let lines = hit_polylines_in(d, e, view, 2f64.powf(f64::from(step) / 2.0))
+        .into_iter()
+        .filter(|pl| !pl.is_empty())
+        .map(|pl| (Bounds2::from_points(pl.iter().copied()), pl))
+        .collect();
+    let texts = text_outlines(d, e, view);
+    let lines = std::sync::Arc::new(HitLines { lines, texts });
+    let n: usize = lines.lines.iter().map(|l| l.1.len()).sum::<usize>() + lines.texts.iter().map(Vec::len).sum::<usize>();
+    let mut c = ix.hits.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if c.points + n > HIT_CACHE_POINTS {
+        c.lines.clear();
+        c.points = 0;
+    }
+    c.points += n;
+    c.lines.insert(key, lines.clone());
+    lines
+}
+
+/// The distance from `p` to box `b` (0 inside).
+fn box_distance(b: &Bounds2, p: Vec2) -> f64 {
+    let dx = (b.min.x - p.x).max(p.x - b.max.x).max(0.0);
+    let dy = (b.min.y - p.y).max(p.y - b.max.y).max(0.0);
+    dx.hypot(dy)
 }
 
 /// [`entity_distance`] through the layout viewport `view`: to what that viewport draws of the
-/// entity ([`hit_polylines_in`]).
-fn entity_distance_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<'a>, p: Vec2, tol: f64) -> f64 {
-    let polys = hit_polylines_in(d, e, view, tol);
-    let mut best = polys.iter().map(|pl| dist_to_polyline(pl, p)).fold(f64::INFINITY, f64::min);
+/// entity ([`hit_polylines_in`]). With the spatial index `ix`, a block reference's lines are kept there from one call to the next.
+fn entity_distance_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<'a>, p: Vec2, tol: f64, ix: Option<(&spatial::SpatialIndex, u64)>) -> f64 {
+    if let Some((ix, ctx)) = ix
+        && matches!(e.kind, EntityKind::Insert(_))
+    {
+        let hits = insert_hits(ix, ctx, d, e, view, tol);
+        if hits.texts.iter().any(|o| point_in_polygon(o, p)) {
+            return 0.0;
+        }
+        // Only the lines whose box is nearer than the best so far are measured. A block reference is none of the filled kinds below.
+        return hits.lines.iter().fold(f64::INFINITY, |best, (b, pl)| if box_distance(b, p) >= best { best } else { best.min(dist_to_polyline(pl, p)) });
+    }
+    let mut best = hit_polylines_in(d, e, view, tol).iter().map(|pl| dist_to_polyline(pl, p)).fold(f64::INFINITY, f64::min);
     let filled = matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) | EntityKind::Table(_))
         || matches!(e.kind, EntityKind::Tolerance(_));
-    if (filled && entity_bounds(d, e, 0).contains(p)) || in_blank_mtext(d, e, p) || in_text(d, e, view, p) {
+    // A text is hit inside the box around what it draws, turned with it; the upright box around a turned text holds empty corners.
+    let inside = match turned_text_box(d, e) {
+        Some(o) => point_in_polygon(&o, p),
+        None => filled && entity_bounds(d, e, 0).contains(p),
+    };
+    if inside || in_blank_mtext(d, e, p) || in_text(d, e, view, p) {
         best = 0.0;
     }
     // A solid hatch fills its loops with odd parity under its island style, as it is drawn, not
@@ -403,6 +499,19 @@ fn mtext_box(d: &Drawing, t: &cadcraft_doc::MText) -> Option<Vec<Vec2>> {
 fn plain_text_box(d: &Drawing, t: &cadcraft_doc::Text) -> Option<Vec<Vec2>> {
     let (shaped, _) = cadcraft_render::place_text_entity(d, t, &t.value);
     text_box(shaped.strokes.into_iter().flatten().chain(shaped.glyphs.into_iter().flatten().flatten()), t.rotation)
+}
+
+/// The box around what a turned TEXT or (not blank) MTEXT draws, turned with it; `None` for any other object, for upright text (its box is the
+/// upright one, which also reaches past its last stroke) and for text that draws nothing.
+fn turned_text_box(d: &Drawing, e: &Entity) -> Option<Vec<Vec2>> {
+    let turned = |r: f64| (r.rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).abs() < std::f64::consts::PI - 1e-6;
+    let o = match &e.kind {
+        EntityKind::Text(t) if turned(t.rotation) => plain_text_box(d, t),
+        EntityKind::MText(t) if turned(t.rotation) && !is_blank_mtext(t) => mtext_box(d, t),
+        _ => None,
+    }?;
+    let area = o.windows(2).map(|w| w[0].x * w[1].y - w[1].x * w[0].y).sum::<f64>().abs() / 2.0;
+    (area > 1e-12).then_some(o)
 }
 
 /// The closed outline of the box around `pts` turned by `angle` (the box of text set at `angle`).
@@ -738,8 +847,16 @@ pub fn pick(d: &Drawing, space: &Space, p: Vec2, aperture: f64) -> Option<Handle
 /// [`pick`] through a layout viewport: the objects on the layers in `frozen`, the layers frozen
 /// in that viewport, are not drawn there and are not picked.
 pub fn pick_in(d: &Drawing, space: &Space, frozen: &[String], p: Vec2, aperture: f64) -> Option<Handle> {
+    // Even a small space goes through an index: it keeps the hit geometry of the block references and their boxes.
     let ix = spatial::index(d, space);
+    let ix = hit_holder(d, space, &ix);
     pick_with(d, space, &ix, frozen, p, aperture)
+}
+
+/// Where the hit geometry of the block references of `space` is kept: its spatial index, also for a space too small to be searched through
+/// one (a few block references can hold many thousand objects).
+fn hit_holder(d: &Drawing, space: &Space, ix: &Option<std::sync::Arc<SpatialIndex>>) -> Option<std::sync::Arc<SpatialIndex>> {
+    ix.clone().or_else(|| d.space(space).map(|s| spatial::index_store(d, s)))
 }
 
 /// Candidates [`pick_with`] takes from the tree and sorts; with more, it reads the index topmost
@@ -777,11 +894,13 @@ pub(crate) fn pick_scanning(
     let query = probe.expand(aperture);
     // One viewport's boxes serve every candidate, from whichever of the readings below asks.
     let view = std::cell::RefCell::new(ViewportBounds::new(frozen));
+    let holder = hit_holder(d, space, ix);
+    let ctx = hit_context(d);
     let hit = |e: &Entity, known: Option<Bounds2>| {
         let view = &mut *view.borrow_mut();
         selectable(d, e, frozen)
             && (is_infinite(e) || touch_box_in(d, e, known, view).expand(aperture).intersects(&probe))
-            && entity_distance_in(d, e, view, p, aperture / 4.0) <= aperture
+            && entity_distance_in(d, e, view, p, aperture / 4.0, holder.as_deref().map(|h| (h, ctx))) <= aperture
     };
     // Candidates come topmost first: the first within the aperture is the one.
     let topmost = |ix: &SpatialIndex, cands: Vec<u32>, below: u32| {
@@ -826,14 +945,17 @@ pub fn pick_all(d: &Drawing, space: &Space, p: Vec2, aperture: f64) -> Vec<Handl
 /// [`pick_all`] through a layout viewport that freezes the layers in `frozen` ([`pick_in`]).
 pub fn pick_all_in(d: &Drawing, space: &Space, frozen: &[String], p: Vec2, aperture: f64) -> Vec<Handle> {
     let ix = spatial::index(d, space);
+    let ix = hit_holder(d, space, &ix);
     let probe = Bounds2::new(p, p).expand(aperture);
+    let holder = ix.clone();
+    let ctx = hit_context(d);
     let Some(cands) = candidates(d, space, &ix, &probe.expand(aperture), true, true) else { return Vec::new() };
     let mut view = ViewportBounds::new(frozen);
     cands
         .filter(|(e, known)| {
             selectable(d, e, frozen)
                 && (is_infinite(e) || touch_box_in(d, e, *known, &mut view).expand(aperture).intersects(&probe))
-                && entity_distance_in(d, e, &mut view, p, aperture / 4.0) <= aperture
+                && entity_distance_in(d, e, &mut view, p, aperture / 4.0, holder.as_deref().map(|h| (h, ctx))) <= aperture
         })
         .map(|(e, _)| e.handle)
         .collect()
@@ -1245,6 +1367,63 @@ mod tests {
         })
     }
 
+/// A room mark as other programs write it: height 0.3, no width, attached at its middle, its digits wrapped in font codes.
+    fn mark(contents: &str, rotation: f64) -> EntityKind {
+        match mtext_at(contents, 5, rotation) {
+            EntityKind::MText(t) => EntityKind::MText(cadcraft_doc::MText { height: 0.3, width: 0.0, ..t }),
+            k => k,
+        }
+    }
+
+    const CODED: &str = "\\A1;{\\pqc;\\fMalgun Gothic Semilight|b0|i0|c0|p34;16}";
+
+    /// Font codes are not letters: the coded mark takes the room of the plain one, and a click 3 m away picks neither.
+    #[test]
+    fn a_mark_in_font_codes_takes_the_room_of_its_digits() {
+        let size = |k: EntityKind| {
+            let mut d = Drawing::new_metric();
+            let h = d.add(&Space::Model, Common::default(), k).unwrap();
+            let b = entity_bounds(&d, d.entity(h).unwrap(), 0);
+            (b.max.x - b.min.x, pick(&d, &Space::Model, Vec2::new(3.0, 0.0), 0.05))
+        };
+        let (plain, coded) = (size(mark("16", 0.0)), size(mark(CODED, 0.0)));
+        assert!(coded.0 <= plain.0 * 1.2 + 1e-9, "coded {} against plain {}", coded.0, plain.0);
+        assert_eq!((plain.1, coded.1), (None, None));
+    }
+
+    /// A turned text is hit on the box of its letters turned with it, not on the upright box around it; its index box still holds all it draws,
+    /// also when an inline height makes it larger.
+    #[test]
+    fn a_turned_text_is_hit_on_its_turned_box() {
+        let mut d = Drawing::new_metric();
+        let h = d.add(&Space::Model, Common::default(), mtext_at("A long room name", 1, 30f64.to_radians())).unwrap();
+        let e = d.entity(h).unwrap().clone();
+        let turned = turned_text_box(&d, &e).unwrap();
+        let upright = Bounds2::from_points(turned.iter().copied());
+        // A corner of the upright box holds nothing drawn.
+        let corner = Vec2::new(upright.max.x - 0.3, upright.min.y + 0.3);
+        assert!(!point_in_polygon(&turned, corner));
+        assert_eq!(pick(&d, &Space::Model, corner, 0.05), None);
+        let centre = turned[..4].iter().fold(Vec2::new(0.0, 0.0), |a, q| a + *q) / 4.0;
+        assert_eq!(pick(&d, &Space::Model, centre, 0.05), Some(h));
+        for contents in ["\\H2x;Big room", CODED] {
+            let mut d = Drawing::new_metric();
+            let h = d.add(&Space::Model, Common::default(), mark(contents, 0.5)).unwrap();
+            let e = d.entity(h).unwrap();
+            let b = entity_bounds(&d, e, 0).expand(1e-6);
+            assert!(turned_text_box(&d, e).unwrap().iter().all(|q| b.contains(*q)), "{contents}: the box holds what it draws");
+        }
+    }
+
+    /// A line under the cursor is picked, not a long coded mark drawn after it 3 m away.
+    #[test]
+    fn a_line_is_picked_before_a_far_coded_mark() {
+        let mut d = Drawing::new_metric();
+        let line = d.add(&Space::Model, Common::default(), EntityKind::Line(cadcraft_doc::Line { a: Vec3::new(3.0, -1.0, 0.0), b: Vec3::new(3.0, 1.0, 0.0) })).unwrap();
+        d.add(&Space::Model, Common::default(), mark(CODED, 0.0)).unwrap();
+        assert_eq!(pick(&d, &Space::Model, Vec2::new(3.0, 0.0), 0.05), Some(line));
+    }
+
     /// A blank MTEXT has no strokes and empty drawn bounds, but it is still an object: a click
     /// inside its width x height box picks it, and a click outside does not (#2810).
     #[test]
@@ -1563,6 +1742,104 @@ mod tests {
         assert!(end.dist(start) > 0.01, "a gap between the first two dashes");
         let gap = end + (start - end) * 0.5;
         assert_eq!(pick(&d, &Space::Model, gap, end.dist(start) / 8.0), Some(h));
+    }
+
+/// A block of many lines holding a smaller block turned, mirrored and scaled, part of it on a frozen layer; drawn turned and scaled, then again
+    /// clipped.
+    fn nested_blocks() -> Drawing {
+        let mut d = Drawing::new_metric();
+        let line = |h: u64, a: (f64, f64), b: (f64, f64), layer: &str| {
+            let mut e = Entity::new(Handle(h), EntityKind::Line(cadcraft_doc::Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(b.0, b.1, 0.0) }));
+            e.common.layer = layer.into();
+            e
+        };
+        d.ensure_layer("GEL");
+        if let Some(l) = d.layer_mut("GEL") {
+            l.frozen = true;
+        }
+        let mut inner = cadcraft_doc::Block::new("inner");
+        inner.entities.push(line(1, (0.0, 0.0), (6.0, 0.0), "0"));
+        inner.entities.push(line(2, (0.0, 2.0), (6.0, 4.0), "GEL"));
+        inner.entities.push(Entity::new(Handle(3), EntityKind::Circle(cadcraft_doc::Circle { center: Vec3::new(3.0, 3.0, 0.0), radius: 1.5 })));
+        d.blocks.insert("inner".into(), std::sync::Arc::new(inner));
+        let mut big = cadcraft_doc::Block::new("big");
+        for k in 0..3000u64 {
+            let (x, y) = ((k % 60) as f64 * 2.0, (k / 60) as f64 * 2.0);
+            big.entities.push(line(100 + k, (x, y), (x + 1.2, y + 0.4), "0"));
+        }
+        let nested = cadcraft_doc::Insert {
+            block: "inner".into(),
+            insert: Vec3::new(40.0, 30.0, 0.0),
+            scale: Vec3::new(-1.5, 2.0, 1.0),
+            rotation: 0.5,
+            ..Default::default()
+        };
+        big.entities.push(Entity::new(Handle(9000), EntityKind::Insert(nested)));
+        d.blocks.insert("big".into(), std::sync::Arc::new(big));
+        let at = |x: f64, clip: Option<cadcraft_doc::ClipBoundary>| cadcraft_doc::Insert {
+            block: "big".into(),
+            insert: Vec3::new(x, 10.0, 0.0),
+            scale: Vec3::new(1.2, 1.2, 1.0),
+            rotation: 0.4,
+            clip,
+            ..Default::default()
+        };
+        d.add(&Space::Model, Common::default(), EntityKind::Insert(at(0.0, None))).unwrap();
+        let clip = cadcraft_doc::ClipBoundary { points: vec![Vec2::new(10.0, 10.0), Vec2::new(70.0, 50.0)], enabled: true, inverted: false };
+        d.add(&Space::Model, Common::default(), EntityKind::Insert(at(200.0, Some(clip)))).unwrap();
+        d
+    }
+
+    /// The hit geometry kept between two picks finds what building it every time finds, at every point of a grid, and is built only once.
+    #[test]
+    fn kept_block_geometry_picks_as_before_and_is_built_once() {
+        let d = nested_blocks();
+        let ap = 0.4;
+        let grid: Vec<Vec2> = (0..60).flat_map(|i| (0..30).map(move |j| Vec2::new(-20.0 + f64::from(i) * 6.0, f64::from(j) * 5.0))).collect();
+        // What building the lines at each pick finds: the topmost reference within the aperture.
+        let fresh = |p: Vec2| {
+            let mut view = ViewportBounds::new(&[]);
+            d.model.iter().collect::<Vec<_>>().into_iter().rev().find(|e| entity_distance_in(&d, e, &mut view, p, ap / 4.0, None) <= ap).map(|e| e.handle)
+        };
+        // The index is held here: other tests running at the same time could push it out of the shared cache.
+        let ix = d.space(&Space::Model).map(|store| spatial::index_store(&d, store));
+        let pick = |d: &Drawing, space: &Space, p: Vec2, ap: f64| pick_with(d, space, &ix, &[], p, ap);
+        let before = HIT_BUILDS.with(std::cell::Cell::get);
+        let mut hits = 0;
+        for p in &grid {
+            let got = pick(&d, &Space::Model, *p, ap);
+            assert_eq!(got, fresh(*p), "at {p:?}");
+            hits += usize::from(got.is_some());
+        }
+        assert!(hits > 20, "the grid crosses the blocks ({hits} hits)");
+        let built = HIT_BUILDS.with(std::cell::Cell::get) - before;
+        assert!(built <= 4, "each reference built once, not at every point: {built}");
+        let again = HIT_BUILDS.with(std::cell::Cell::get);
+        for p in &grid {
+            pick(&d, &Space::Model, *p, ap);
+        }
+        assert_eq!(HIT_BUILDS.with(std::cell::Cell::get), again, "nothing built the second time");
+    }
+
+    /// A block changed after a pick is picked as it is now: its kept geometry is left with the old drawing.
+    #[test]
+    fn a_changed_block_is_picked_as_it_is_now() {
+        let mut d = nested_blocks();
+        let far = Vec2::new(-60.0, -60.0);
+        // The first reference is picked once (its lines are kept), and nothing is at `far`.
+        let before = HIT_BUILDS.with(std::cell::Cell::get);
+        assert!(pick(&d, &Space::Model, Vec2::new(0.0, 10.0), 0.4).is_some());
+        assert!(HIT_BUILDS.with(std::cell::Cell::get) > before);
+        assert_eq!(pick(&d, &Space::Model, far, 0.4), None);
+        let mut big = (*d.blocks["big"]).clone();
+        // A line through the point, in the block's coordinates of the first reference (at (0, 10), turned 0.4, scale 1.2).
+        let local = (far - Vec2::new(0.0, 10.0)).rotate(-0.4) / 1.2;
+        big.entities.push(Entity::new(
+            Handle(9500),
+            EntityKind::Line(cadcraft_doc::Line { a: Vec3::new(local.x - 1.0, local.y, 0.0), b: Vec3::new(local.x + 1.0, local.y, 0.0) }),
+        ));
+        d.blocks.insert("big".into(), std::sync::Arc::new(big));
+        assert!(pick(&d, &Space::Model, far, 0.4).is_some());
     }
 
     #[test]

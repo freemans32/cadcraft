@@ -103,7 +103,7 @@ fn field_from_the_command_line() {
     assert!(s.running.is_none(), "{}", s.prompt_text());
     let t = s.doc().unwrap().model.iter().last().map(|e| e.kind.clone());
     let Some(EntityKind::MText(m)) = t else { panic!("no field text") };
-    assert_eq!(cadcraft_fonts::plain_mtext(&fields::display_mtext(&m.contents)), "1.0000");
+    assert_eq!(cadcraft_doc::plain_mtext(&fields::display_mtext(&m.contents)), "1.0000");
 }
 
 #[test]

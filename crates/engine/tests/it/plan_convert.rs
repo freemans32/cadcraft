@@ -630,9 +630,40 @@ fn a_window_across_a_wall_drawn_in_several_layers_is_one_window() {
     let kinds: Vec<OpeningKind> = d.model.iter().filter_map(|e| opening_of(e)).map(|o| o.kind).collect();
     assert_eq!(kinds.iter().filter(|k| **k == OpeningKind::Window).count(), 1, "{kinds:?} {}", r["done"]);
     // Each layer is whole through the bay (the hole is the openings'), and each has one opening there.
-    for y in [90.0, 229.0, 314.5] {
+    // ...with the layer's own thickness: a gap closed with the piece of the layer beside it leaves a slit in the facade.
+    for (y, t) in [(90.0, 180.0), (229.0, 98.0), (314.5, 73.0)] {
         let p = Vec2::new(3650.0, y);
-        assert!(d.wall_under(p, 1e-6).is_some_and(|h| h.foot.dist(p) < 1.0), "no wall at {y}");
+        let hit = d.wall_under(p, 1e-6).filter(|h| h.foot.dist(p) < 1.0);
+        let thick = hit.and_then(|h| cadcraft_doc::wall_of(d.entity(h.wall)?)).map(|w| w.style.thickness());
+        assert!(thick.is_some_and(|x| (x - t).abs() < 1.0), "layer {t} at {y}: {thick:?}");
     }
     assert_eq!(kinds.len(), 3, "one opening in each layer: {kinds:?}");
+}
+
+/// Two windows of the thick layer on either side of a pier face one wide gap of the thin layer: they stay two windows.
+#[test]
+fn two_windows_of_one_layer_facing_one_gap_of_another_stay_two() {
+    use cadcraft_doc::{OpeningKind, opening_of};
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    // A 180 mm layer (faces y = 0 and 180) with gaps 3000-3500 and 3900-4400 either side of a pier; a 98 mm layer (180 to 278) with one gap
+    // 3000-4400 facing both.
+    for y in [0.0, 180.0] {
+        for (a, b) in [(0.0, 3000.0), (3500.0, 3900.0), (4400.0, 8000.0)] {
+            on(&mut s, "MURS", "line", json!({ "points": [[a, y], [b, y]] }));
+        }
+    }
+    for (a, b) in [(0.0, 3000.0), (4400.0, 8000.0)] {
+        on(&mut s, "MURS", "line", json!({ "points": [[a, 278.0], [b, 278.0]] }));
+    }
+    for (a, b) in [(3000.0, 3500.0), (3900.0, 4400.0)] {
+        for y in [40.0, 80.0] {
+            on(&mut s, "FENETRES", "line", json!({ "points": [[a, y], [b, y]] }));
+        }
+    }
+    on(&mut s, "FENETRES", "line", json!({ "points": [[3000, 250], [4400, 250]] }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+    let d = s.doc().unwrap();
+    let kinds: Vec<OpeningKind> = d.model.iter().filter_map(|e| opening_of(e)).map(|o| o.kind).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == OpeningKind::Window).count(), 2, "{kinds:?} {}", r["done"]);
 }

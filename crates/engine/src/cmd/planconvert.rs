@@ -803,47 +803,40 @@ fn strokes(d: &Drawing, layers: &[String]) -> Vec<(Vec2, Vec2, Option<usize>)> {
     out
 }
 
-/// For each gap, the gap of its bay that takes the window: gaps side by side across a wall drawn as several layers (parallel, touching,
-/// overlapping along the wall) are one bay, whose window goes in the thickest layer (then the widest gap, then the first).
+/// For each gap, the gap of its bay that takes the window: gaps side by side across a wall drawn as several layers (parallel, overlapping along
+/// the wall, at most an air gap of 150 mm between their faces, or one on the other where a wall is drawn twice) are one bay, whose window goes
+/// in the thickest layer (then the widest gap). Each bay starts from one of its gaps, the thickest first, and takes the gaps of the other
+/// layers it overlaps: two gaps of one layer that do not overlap stay two bays, even when a wider gap of another layer faces both.
 fn layered_bays(gaps: &[Gap], with_windows: &[usize], mm: f64) -> Vec<usize> {
-    let mut root: Vec<usize> = (0..gaps.len()).collect();
-    fn find(root: &mut [usize], mut i: usize) -> usize {
-        while root[i] != i {
-            root[i] = root[root[i]];
-            i = root[i];
-        }
-        i
-    }
     let mut ids: Vec<usize> = with_windows.to_vec();
     ids.sort_unstable();
     ids.dedup();
+    ids.sort_by(|&i, &j| (gaps[j].thick, gaps[j].len).partial_cmp(&(gaps[i].thick, gaps[i].len)).unwrap_or(std::cmp::Ordering::Equal).then(i.cmp(&j)));
+    let same_bay = |a: &Gap, b: &Gap| {
+        if a.dir.dot(b.dir).abs() < 0.99 {
+            return false;
+        }
+        let normal = Vec2::new(-a.dir.y, a.dir.x);
+        let apart = (b.a + b.dir * (b.len / 2.0) - a.a).dot(normal).abs() * mm;
+        let (u0, u1) = ((b.a - a.a).dot(a.dir), (b.a + b.dir * b.len - a.a).dot(a.dir));
+        let overlap = (u0.max(u1).min(a.len) - u0.min(u1).max(0.0)).max(0.0);
+        apart <= (a.thick + b.thick) / 2.0 + 150.0 && overlap >= 0.5 * a.len.min(b.len)
+    };
+    let mut main: Vec<usize> = (0..gaps.len()).collect();
+    let mut taken = vec![false; gaps.len()];
     for (k, &i) in ids.iter().enumerate() {
+        if taken[i] {
+            continue;
+        }
+        taken[i] = true;
         for &j in &ids[k + 1..] {
-            let (a, b) = (&gaps[i], &gaps[j]);
-            if a.dir.dot(b.dir).abs() < 0.99 {
-                continue;
-            }
-            let normal = Vec2::new(-a.dir.y, a.dir.x);
-            let mid_b = b.a + b.dir * (b.len / 2.0);
-            let apart = (mid_b - a.a).dot(normal).abs() * mm;
-            let (u0, u1) = ((b.a - a.a).dot(a.dir), (b.a + b.dir * b.len - a.a).dot(a.dir));
-            let overlap = (u0.max(u1).min(a.len) - u0.min(u1).max(0.0)).max(0.0);
-            if apart > 1.0 && apart <= (a.thick + b.thick) / 2.0 + 30.0 && overlap >= 0.5 * a.len.min(b.len) {
-                let (x, y) = (find(&mut root, i), find(&mut root, j));
-                root[x.max(y)] = x.min(y);
+            if !taken[j] && same_bay(&gaps[i], &gaps[j]) {
+                taken[j] = true;
+                main[j] = i;
             }
         }
     }
-    let mut best: BTreeMap<usize, usize> = BTreeMap::new();
-    for &i in &ids {
-        let r = find(&mut root, i);
-        let b = best.entry(r).or_insert(i);
-        let key = |g: &Gap| (g.thick, g.len);
-        if key(&gaps[i]).partial_cmp(&key(&gaps[*b])) == Some(std::cmp::Ordering::Greater) {
-            *b = i;
-        }
-    }
-    (0..gaps.len()).map(|i| if ids.binary_search(&i).is_ok() { best[&find(&mut root, i)] } else { i }).collect()
+    main
 }
 
 /// Windows drawn as lines in the gaps of the walls: for each gap the window strokes that cross it, as (centre, width mm, style). Strokes
@@ -1011,23 +1004,28 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
     let mut found = gap_windows(&gaps, &strokes(d, &window_layers), mm);
     // A wall drawn as several layers side by side has a gap in each: one window in the thickest, an opening without frame in the others.
     let main = layered_bays(&gaps, &found.iter().map(|w| w.0).collect::<Vec<_>>(), mm);
-    found.sort_by_key(|w| main[w.0] != w.0);
-    let mut sizes: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+    // Every gap is closed first, in the order found: closing one after the window of the layer beside it would take that window's new piece of
+    // wall for the nearest wall and leave the gap open.
     let mut bridged = std::collections::BTreeSet::new();
-    let mut stroked = 0;
-    for (g, at, width, style) in found.into_iter().take(MAX_MADE) {
+    for &(g, ..) in found.iter().take(MAX_MADE) {
         if bridged.insert(g) {
             bridge_gap(s, gaps[g].a + gaps[g].dir * (gaps[g].len / 2.0), gaps[g].len * mm, None);
         }
+    }
+    found.sort_by_key(|w| main[w.0] != w.0);
+    // The sill and the height of each bay's window, once one is placed: the other gaps of the bay get an opening without frame of the same.
+    let mut sizes: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+    let mut stroked = 0;
+    for (g, at, width, style) in found.into_iter().take(MAX_MADE) {
         let placed = match sizes.get(&main[g]) {
             Some((sill, height)) if main[g] != g => add_opening(s, at, "bay", width, &json!({ "sill": sill, "height": height })),
             _ => add_opening(s, at, "window", width, &json!({ "style": style })),
         };
         if let Ok(v) = &placed
-            && main[g] == g
+            && !sizes.contains_key(&main[g])
             && let Some(o) = v["handle"].as_str().and_then(Handle::parse_hex).and_then(|h| s.doc().ok()?.entity(h).and_then(|e| cadcraft_doc::opening_of(e)))
         {
-            sizes.entry(g).or_insert((o.sill_mm, o.height_mm));
+            sizes.insert(main[g], (o.sill_mm, o.height_mm));
         }
         if placed.is_ok() {
             made += 1;
@@ -1604,12 +1602,24 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
             }
         }
     }
+    // The blocks drawn inside an assembly (a unit with its terminals, pasted as one block) are known by what HVAC conversion reads in it.
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap_or(Value::Null);
+    for b in seen["blocks"].as_array().into_iter().flatten() {
+        let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
+        let assembly = b["nested"] == json!(true) || kind == "ducted";
+        if assembly && kind != "ignore" && !blocks.iter().any(|x| x["name"] == json!(name)) {
+            blocks.push(json!({ "name": name, "as": kind }));
+        }
+    }
     let r = exec(s, "ductconvert", &json!({ "layers": layers, "blocks": blocks, "apply": true }))?;
-    let done = Done {
+    let mut done = Done {
         made: r["handles"].as_array().map_or(0, Vec::len),
         skipped: r["unrecognized"].as_u64().unwrap_or(0) as usize,
         notes: r["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).take(10).collect(),
     };
+    if r["blocksLeft"].as_u64() > Some(0) {
+        done.notes.push("Some blocks on ventilation layers are not converted.".into());
+    }
     Ok(done)
 }
 

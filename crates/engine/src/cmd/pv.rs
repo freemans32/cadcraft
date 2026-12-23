@@ -1,7 +1,7 @@
 //! Photovoltaic fields in plan: PVADD draws a field of modules (on the pan of a roof when the point is on one), PVFILL fills a roof or a room with as many
 //! as fit, PVEDIT changes the ones already drawn.
 
-use cadcraft_doc::{Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCells, PvFrame, PvGlass, PvModule, PvSupport, pv_array_of, pv_model, roof_of, roof_plane_at, roof_plane_index};
+use cadcraft_doc::{Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCheck, PvCheckOptions, PvString, device_of, PvCells, PvFrame, PvGlass, PvModule, PvSupport, pv_array_of, pv_model, roof_of, roof_plane_at, roof_plane_index};
 use cadcraft_geom::{Vec2, point_in_polygon};
 use serde_json::{Value, json};
 
@@ -45,6 +45,22 @@ pub fn specs() -> Vec<CommandSpec> {
             ))
             .interactive(|_| Ok(Box::new(PvAddM { fill: true }))),
         CommandSpec::new("pvedit", "Edit Photovoltaic Field", run_pvedit).params(concat!("{handle | handles: fields, ", field_doc!(), "} → {changed}")),
+        CommandSpec::new("pvstring", "Photovoltaic String", run_pvstring)
+            .menu(&["Draw", "Architecture", "Photovoltaic String"])
+            .params(
+                "{handle (a field), then one of: modules ([[row, column], ...] in the order they are wired) or points ([[x, y], ...] on the modules, in order): a new string; \
+                 size (modules per string): the modules in no string split into strings, row by row; string (a string's mark): that string changed; remove (a mark): \
+                 that string taken out; clear (true): every string taken out. With inverter? (an inverter's tag; default the drawing's only inverter), mppt? (its input, \
+                 from 1; default each new string on the next input), name? (the mark; default \"input.n\", \"1.2\")} → {strings: [{name, circuit, modules, inverter, mppt}]}",
+            )
+            .interactive(|_| Ok(Box::new(PvStringM::default()))),
+        CommandSpec::new("pvcheck", "Check Photovoltaic Strings", run_pvcheck)
+            .menu(&["Draw", "Architecture", "Check Photovoltaic Strings"])
+            .params(
+                "{tMin? (°C, the lowest air temperature of the site, default -10), tCell? (°C, the hottest cells, default 70), maxDrop? (%, a string cable's \
+                 highest voltage drop, default 1; check it in the guide in force)} → {strings: [{field, name, circuit, inverter, mppt, modules, wc, vocCold, vmpHot, vmpCold, \
+                 iscHot, cableM, section, drop, problems}], inverters: [{tag, power, wc, ratio, problems}], problems}",
+            ),
     ]
 }
 
@@ -348,6 +364,257 @@ impl Interactive for PvAddM {
                 }
             }
             Input::Enter | Input::Cancel => Ok(Step::Cancel),
+            _ => Ok(Step::Continue),
+        }
+    }
+}
+
+/// The field `h` with its insertion point and its rotation.
+fn field_at(s: &Session, h: Handle) -> Result<(PvArrayParams, Vec2, f64)> {
+    let e = s.doc()?.entity(h).ok_or_else(|| other("Cannot find that object."))?;
+    let f = pv_array_of(e).ok_or_else(|| other("Select a photovoltaic field."))?;
+    match &e.kind {
+        cadcraft_doc::EntityKind::Insert(i) => Ok((f, i.insert.xy(), i.rotation)),
+        _ => Err(other("Select a photovoltaic field.")),
+    }
+}
+
+/// The module of `f` (inserted at `ins`, turned by `rot`) under point `q` of the drawing.
+fn module_under(f: &PvArrayParams, ins: Vec2, rot: f64, q: Vec2) -> Option<(u32, u32)> {
+    let local = (q - ins).rotate(-rot);
+    f.modules().into_iter().find(|m| point_in_polygon(&m.corners, local)).map(|m| (m.row, m.column))
+}
+
+/// The field and the module under point `q`, of every field of the space.
+fn field_module_under(s: &Session, q: Vec2) -> Option<(Handle, (u32, u32))> {
+    let d = s.doc().ok()?;
+    let store = d.space(&s.space())?;
+    store.iter().find_map(|e| {
+        let f = pv_array_of(e)?;
+        let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { return None };
+        module_under(&f, i.insert.xy(), i.rotation, q).map(|m| (e.handle, m))
+    })
+}
+
+/// The tags of the inverters of the drawing and their number of inputs.
+fn inverters(s: &Session) -> Result<Vec<(String, u32)>> {
+    Ok(s.doc()?.model.iter().filter_map(|e| device_of(e)).filter_map(|d| d.pv_input().map(|i| (d.name.trim().to_string(), i.mppts))).collect())
+}
+
+/// The next mark on input `mppt` of `inverter`: "mppt.n", n one more than the strings already on it in the drawing (and in `more`).
+fn next_mark(s: &Session, inverter: &str, mppt: u32, more: &[PvString]) -> Result<String> {
+    let mut used: Vec<String> = Vec::new();
+    for e in s.doc()?.model.iter() {
+        if let Some(f) = pv_array_of(e) {
+            used.extend(f.strings.iter().filter(|x| x.inverter.eq_ignore_ascii_case(inverter)).map(|x| x.name.clone()));
+        }
+    }
+    used.extend(more.iter().filter(|x| x.inverter.eq_ignore_ascii_case(inverter)).map(|x| x.name.clone()));
+    Ok((1..).map(|n| format!("{mppt}.{n}")).find(|m| !used.iter().any(|u| u.eq_ignore_ascii_case(m))).unwrap_or_default())
+}
+
+fn run_pvstring(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "pvstring";
+    reject_unknown_params(CMD, p, &["handle", "modules", "points", "size", "string", "remove", "clear", "inverter", "mppt", "name"])?;
+    let h = super::curves::handle_param(p, "handle").ok_or_else(|| bad(CMD, "`handle` (a photovoltaic field) is required"))?;
+    let (mut f, ins, rot) = field_at(s, h)?;
+    let invs = inverters(s)?;
+    let inverter = match str_param(p, "inverter") {
+        Some(t) => {
+            let t = t.trim().to_string();
+            if !t.is_empty() && !invs.iter().any(|(n, _)| n.eq_ignore_ascii_case(&t)) {
+                return Err(other(format!("There is no inverter {t} in the drawing.")));
+            }
+            Some(t)
+        }
+        None => None,
+    };
+    let mppt = whole(CMD, p, "mppt")?;
+    if mppt == Some(0) {
+        return Err(bad(CMD, "`mppt` counts from 1"));
+    }
+    let name = str_param(p, "name").map(|n| n.trim().to_string());
+    // The inverter a new string goes to: the one given, else the drawing's only one.
+    let default_inv = inverter.clone().unwrap_or_else(|| if invs.len() == 1 { invs[0].0.clone() } else { String::new() });
+    let inputs = invs.iter().find(|(n, _)| n.eq_ignore_ascii_case(&default_inv)).map_or(1, |x| x.1.max(1));
+    let find = |f: &PvArrayParams, mark: &str| f.strings.iter().position(|x| x.name.eq_ignore_ascii_case(mark.trim()));
+    if flag(CMD, p, "clear")? == Some(true) {
+        f.strings.clear();
+    } else if let Some(mark) = str_param(p, "remove") {
+        let i = find(&f, mark).ok_or_else(|| other(format!("The field has no string {mark}.")))?;
+        f.strings.remove(i);
+    } else if let Some(mark) = str_param(p, "string") {
+        let i = find(&f, mark).ok_or_else(|| other(format!("The field has no string {mark}.")))?;
+        let st = &mut f.strings[i];
+        if let Some(t) = &inverter {
+            st.inverter = t.clone();
+        }
+        st.mppt = mppt.unwrap_or(st.mppt);
+        if let Some(n) = &name {
+            st.name = n.clone();
+        }
+    } else if let Some(size) = whole(CMD, p, "size")? {
+        if !(1..=cadcraft_doc::MAX_PV_STRING_MODULES as u32).contains(&size) {
+            return Err(bad(CMD, format!("`size` is 1 to {} modules", cadcraft_doc::MAX_PV_STRING_MODULES)));
+        }
+        let free = f.unstrung_modules();
+        if free.is_empty() {
+            return Err(other("Every module of the field is already in a string."));
+        }
+        // ponytail: the first input with the fewest strings is not looked for; new strings go round the inputs from the first.
+        let mut made: Vec<PvString> = Vec::new();
+        for (k, chunk) in free.chunks(size as usize).enumerate() {
+            let input = mppt.unwrap_or((k as u32 % inputs) + 1);
+            let mark = next_mark(s, &default_inv, input, &[f.strings.clone(), made.clone()].concat())?;
+            made.push(PvString { name: mark, modules: chunk.to_vec(), inverter: default_inv.clone(), mppt: input });
+        }
+        f.strings.extend(made);
+    } else {
+        let modules: Vec<(u32, u32)> = if let Some(Value::Array(raw)) = p.get("points") {
+            let pts: Option<Vec<Vec2>> = raw.iter().map(point_value).collect();
+            let pts = pts.ok_or_else(|| bad(CMD, "`points` must be [x, y] points"))?;
+            pts.iter().map(|q| module_under(&f, ins, rot, *q).ok_or_else(|| other("A point is on no module of the field."))).collect::<Result<_>>()?
+        } else if let Some(Value::Array(list)) = p.get("modules") {
+            let pairs: Option<Vec<(u32, u32)>> = list
+                .iter()
+                .map(|x| {
+                    let a = x.as_array()?;
+                    Some((u32::try_from(a.first()?.as_u64()?).ok()?, u32::try_from(a.get(1)?.as_u64()?).ok()?))
+                })
+                .collect();
+            pairs.ok_or_else(|| bad(CMD, "`modules` is a list of [row, column]"))?
+        } else {
+            return Err(bad(CMD, "`modules`, `points`, `size`, `string`, `remove` or `clear` is required"));
+        };
+        let present: Vec<(u32, u32)> = f.modules().iter().map(|m| (m.row, m.column)).collect();
+        let mut seen = Vec::new();
+        for m in &modules {
+            if !present.contains(m) {
+                return Err(other(format!("The field has no module at row {}, column {}.", m.0, m.1)));
+            }
+            if let Some(st) = f.strings.iter().find(|x| x.modules.contains(m)) {
+                return Err(other(format!("A module is already in string {}.", st.name)));
+            }
+            if seen.contains(m) {
+                return Err(other("A module is given twice."));
+            }
+            seen.push(*m);
+        }
+        if modules.is_empty() {
+            return Err(bad(CMD, "a string has one module or more"));
+        }
+        let input = mppt.unwrap_or(1);
+        let mark = match &name {
+            Some(n) => n.clone(),
+            None => next_mark(s, &default_inv, input, &f.strings)?,
+        };
+        f.strings.push(PvString { name: mark, modules, inverter: default_inv, mppt: input });
+    }
+    let mut marks: Vec<String> = f.strings.iter().map(|x| x.name.to_lowercase()).collect();
+    marks.sort();
+    if marks.windows(2).any(|w| w[0] == w[1]) {
+        return Err(other("Two strings of the field have the same mark."));
+    }
+    f.validate().map_err(doc_err)?;
+    s.doc_mut()?.regenerate_pv_array(h, &f).map_err(doc_err)?;
+    let list: Vec<Value> =
+        f.strings.iter().map(|x| json!({ "name": x.name, "circuit": x.circuit(), "modules": x.modules.len(), "inverter": x.inverter, "mppt": x.mppt })).collect();
+    Ok(json!({ "strings": list }))
+}
+
+/// The check of every string, as the command gives it.
+pub fn pv_check_value(c: &PvCheck) -> Value {
+    let strings: Vec<Value> = c
+        .strings
+        .iter()
+        .map(|r| {
+            json!({ "field": r.field, "name": r.name, "circuit": r.circuit, "inverter": r.inverter, "mppt": r.mppt, "modules": r.modules, "wc": r.wc,
+                "vocCold": r.voc_cold_v, "vmpHot": r.vmp_hot_v, "vmpCold": r.vmp_cold_v, "iscHot": r.isc_hot_a, "cableM": r.cable_m, "section": r.section_mm2,
+                "drop": r.drop_pct, "problems": r.problems })
+        })
+        .collect();
+    let inverters: Vec<Value> =
+        c.inverters.iter().map(|i| json!({ "tag": i.tag, "power": i.power_w, "wc": i.wc, "ratio": i.ratio, "problems": i.problems })).collect();
+    json!({ "strings": strings, "inverters": inverters, "problems": c.problem_count() })
+}
+
+fn run_pvcheck(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "pvcheck";
+    reject_unknown_params(CMD, p, &["tMin", "tCell", "maxDrop"])?;
+    let d = PvCheckOptions::default();
+    let o = PvCheckOptions {
+        t_min_c: number(CMD, p, "tMin")?.unwrap_or(d.t_min_c),
+        t_cell_max_c: number(CMD, p, "tCell")?.unwrap_or(d.t_cell_max_c),
+        max_drop_pct: number(CMD, p, "maxDrop")?.unwrap_or(d.max_drop_pct),
+    };
+    if !(-60.0..=30.0).contains(&o.t_min_c) || !(25.0..=110.0).contains(&o.t_cell_max_c) || !(0.1..=20.0).contains(&o.max_drop_pct) {
+        return Err(bad(CMD, "`tMin` is -60 to 30 °C, `tCell` 25 to 110 °C and `maxDrop` 0.1 to 20 %"));
+    }
+    let c = s.doc()?.pv_check(&o);
+    if c.strings.is_empty() {
+        s.echo("No photovoltaic string in the drawing.");
+    } else {
+        s.echo(format!("Photovoltaic strings: {} checked, {} problems", c.strings.len(), c.problem_count()));
+    }
+    Ok(pv_check_value(&c))
+}
+
+/// Clicks on the modules of a string, in the order they are wired; Enter makes the string.
+#[derive(Default)]
+struct PvStringM {
+    field: Option<Handle>,
+    modules: Vec<(u32, u32)>,
+}
+
+impl Interactive for PvStringM {
+    fn name(&self) -> &'static str {
+        "PVSTRING"
+    }
+    fn begin(&mut self, _s: &mut Session) -> Result<Step> {
+        Ok(Step::Continue)
+    }
+    fn prompt(&self, _s: &Session) -> Prompt {
+        if self.modules.is_empty() {
+            Prompt::new("Click the first module of the string", Accept::POINT)
+        } else {
+            Prompt::new("Click the next module, or press Enter to make the string", Accept::POINT)
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        match i {
+            Input::Point(q) => {
+                match field_module_under(s, q) {
+                    Some((h, m)) if self.field.is_none_or(|f| f == h) => {
+                        if self.modules.contains(&m) {
+                            s.echo("That module is already in this string.");
+                        } else {
+                            self.field = Some(h);
+                            self.modules.push(m);
+                        }
+                    }
+                    Some(_) => s.echo("A string stays in one field."),
+                    None => s.echo("No module there."),
+                }
+                Ok(Step::Continue)
+            }
+            Input::Enter => {
+                let Some(h) = self.field else { return Ok(Step::Cancel) };
+                let list: Vec<Value> = self.modules.iter().map(|m| json!([m.0, m.1])).collect();
+                match run_pvstring(s, &json!({ "handle": h.hex(), "modules": list })) {
+                    Ok(v) => {
+                        let last = v["strings"].as_array().and_then(|a| a.last()).map_or(String::new(), |x| x["name"].as_str().unwrap_or("").to_string());
+                        s.echo(format!("String {last}: {} modules", self.modules.len()));
+                        Ok(Step::Done)
+                    }
+                    Err(e) => {
+                        s.echo(e.to_string());
+                        self.modules.clear();
+                        self.field = None;
+                        Ok(Step::Continue)
+                    }
+                }
+            }
+            Input::Cancel => Ok(Step::Cancel),
             _ => Ok(Step::Continue),
         }
     }

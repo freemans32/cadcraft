@@ -163,6 +163,10 @@ impl crate::Drawing {
         };
         for e in self.model.iter() {
             if let Some(c) = cable_of(e) {
+                // A string's cable is checked with its string (PVCHECK): its circuit is no board's.
+                if c.usage == super::CableUsage::Solar {
+                    continue;
+                }
                 let h = e.handle;
                 add(&c.circuit.clone(), &mut |a| a.cables.push((h, c.clone())));
             } else if let Some(r) = any_riser_of(e).filter(|r| r.is_cable()) {

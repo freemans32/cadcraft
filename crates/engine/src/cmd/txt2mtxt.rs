@@ -166,7 +166,7 @@ fn line_width(k: &EntityKind) -> f64 {
         EntityKind::Text(t) => cadcraft_fonts::line_width(&t.value, t.height, t.width_factor),
         EntityKind::MText(m) if m.width > 0.0 => m.width,
         EntityKind::MText(m) => {
-            cadcraft_fonts::plain_mtext(&m.contents).lines().map(|l| cadcraft_fonts::line_width(l, m.height, 1.0)).fold(0.0, f64::max)
+            cadcraft_doc::plain_mtext(&m.contents).lines().map(|l| cadcraft_fonts::line_width(l, m.height, 1.0)).fold(0.0, f64::max)
         }
         _ => 0.0,
     };

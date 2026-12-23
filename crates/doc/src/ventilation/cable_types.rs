@@ -135,6 +135,9 @@ pub fn standard_cable_types() -> Vec<CableType> {
     for section in [6.0, 10.0, 16.0] {
         add(format!("Earth conductor {}", number_text(section)), CableUsage::Earth, 1, true, false, section);
     }
+    for section in [4.0, 6.0, 10.0] {
+        add(format!("Solar cable {}", number_text(section)), CableUsage::Solar, 1, false, false, section);
+    }
     v
 }
 

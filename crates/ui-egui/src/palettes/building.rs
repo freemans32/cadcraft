@@ -780,6 +780,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
                 ("Roof", "roofadd", thumbs::paint_roof),
                 ("Photovoltaic Field", "pvadd", thumbs::paint_pv),
                 ("Fill with Photovoltaic Modules", "pvfill", thumbs::paint_pv),
+                ("Photovoltaic String", "pvstring", thumbs::paint_pv),
+                ("Check Photovoltaic Strings", "pvcheck", thumbs::paint_pv),
                 ("Building Section", "sectionadd", thumbs::paint_building_section),
             ] {
                 if row_tip(ui, crate::i18n::t(label), "", Some(label), false, paint) {

@@ -4,6 +4,51 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (conversion CVC : blocs « ensemble », gaines en blocs et polylignes épaisses)
+
+Constat côté 3D : sur un plan d'essai, les gainables, leurs diffuseurs et beaucoup de gaines n'étaient pas convertis. La conversion ne regardait que les objets posés directement dans le dessin.
+
+- **Blocs « ensemble »** : quand le nom d'un bloc ne dit rien (nom automatique d'un collé, `*U…`), la conversion regarde maintenant ce qu'il contient, sur quatre niveaux au plus. Les bouches et grilles qu'il contient sont proposées dans la fenêtre, chacune à sa vraie place : position, rotation, échelle et miroir du bloc parent. Une bouche posée sur le calque de reprise devient une bouche de reprise, même si son nom dit « grille ». Les traits posés sur un calque de gaine (soufflage, reprise…) rejoignent ce calque et sont lus comme les autres gaines.
+- **Gainable** : un ensemble qui contient à la fois une bouche de soufflage et une bouche de reprise est proposé comme gainable. Il est mesuré sur son propre dessin (sans ses gaines ni ses bouches) et tourné vers son soufflage.
+- **Gaines dessinées en bloc** : une gaine droite ou souple dessinée par un bloc anonyme est lue par ses traits. Une fois convertie, son bloc d'origine est mis de côté, comme les autres objets convertis.
+- **Polylignes épaisses** : sur un calque de gaine, une polyligne qui a une épaisseur donne une gaine de cette largeur. Sur un autre calque, elle ne compte pas.
+- **Annonce** : à la fin, et déjà dans l'aperçu, la fenêtre dit combien de blocs posés sur des calques de ventilation restent non convertis. La conversion du plan complet reprend aussi les blocs trouvés dans les ensembles.
+- Pas encore fait : les petits blocs « GC 125 » (on ne sait pas encore ce que c'est) et le lien vers le bloc dynamique d'origine (il faudrait le plan prêté pour vérifier). La mesure sur l'étage courant reste aussi à faire : le plan d'essai n'était pas dans mes copies.
+
+## 23 décembre (un clic ne prend plus un texte éloigné)
+
+Retour côté 3D : sur un plan venu d'ailleurs, un repère de pièce « 16 » d'environ 40 cm avait une zone de clic de 17,5 m × 10 m. Un clic sur un appareil voisin le sélectionnait.
+
+- **Codes de mise en forme** : la boîte d'un texte multiligne comptait les codes (police, alignement…) comme des lettres, soit 52 caractères pour « 16 ». Elle ne compte plus que les caractères affichés, et tient compte d'une hauteur ou d'une largeur écrite dans le texte (`\H2x;`, `\W1.5;`). La fonction qui retire les codes est maintenant dans `doc`, en un seul exemplaire.
+- **Passage à la ligne** : une colonne étroite qui coupe le texte sur plusieurs lignes agrandit maintenant la boîte en hauteur. Avant, les lignes coupées tombaient hors de la boîte et ne se cliquaient pas.
+- **Zone tournée** : un TEXT ou un texte multiligne incliné se clique dans la boîte autour de ses lettres, tournée avec lui, comme les attributs, les cotes et les repères le faisaient déjà. Les coins vides de la boîte droite autour d'un texte incliné ne le prennent plus.
+- La même boîte sert au zoom étendu et aux fenêtres de sélection, qui deviennent aussi plus justes. L'ordre de priorité entre un texte et un trait sous la souris ne change pas : c'est toujours l'objet dessiné en dernier.
+
+## 23 décembre (la souris ne saccade plus au-dessus des gros blocs)
+
+Retour côté 3D : sur le plan CVC complet (références externes de 5 800 à 22 000 objets), chaque mouvement de souris prenait de 70 à 190 ms. À chaque mouvement, la recherche de l'objet survolé reconstruisait toute la géométrie de chaque bloc sous la souris, puis la jetait.
+
+- La géométrie de survol d'un bloc (ses traits avec leurs boîtes, et les cadres de ses textes) est maintenant gardée entre deux mouvements. Seuls les traits proches de la souris sont mesurés.
+- Elle est rangée avec l'index spatial du dessin. Tout changement d'objet, de définition de bloc ou de calque caché fait un nouvel index, et l'ancienne géométrie part avec. Elle est aussi refaite quand changent les réglages du dessin (cadres de découpe, style des points, styles de texte, polices), les calques gelés de la fenêtre ou la précision (par paliers de zoom). Elle est limitée à 8 millions de points.
+- Essai fabriqué (20 blocs de 10 000 traits sous la souris, rien de touché) : 77 à 90 ms → 1,5 ms par mouvement. Seul le premier passage sur un gros bloc le construit encore (environ 90 ms, une fois).
+- Le clic et la liste de choix entre objets superposés en profitent aussi. La fenêtre de sélection et l'accrochage passent par d'autres fonctions, qui ne changent pas.
+
+## 23 décembre (fenêtres en traits : murs en couches, suite)
+
+Retour du contrôle côté 3D sur le plan de sept niveaux : 640 → 320 fenêtres, résultat stable, 80 → 55 s, mais une régression et deux défauts.
+
+- **Fentes dans la façade** : les vides de toutes les couches sont maintenant rebouchés d'abord, dans l'ordre où ils ont été trouvés, puis les fenêtres et les baies sont posées. Avant, le vide d'une couche mince pouvait être pris pour celui du bouchon tout neuf de la couche voisine, et restait ouvert. Le test des trois couches vérifie maintenant aussi que chaque couche a, devant la baie, un mur de sa propre épaisseur.
+- **Fenêtres perdues** : chaque baie part d'un vide de la couche la plus épaisse, et lui rattache seulement les vides des autres couches qu'il recouvre. Deux fenêtres d'une même couche, de part et d'autre d'un trumeau, restent deux fenêtres même si un grand vide d'une autre couche est en face des deux. Nouveau test.
+- **Doublons** : une lame d'air jusqu'à 150 mm entre les couches, ou un mur dessiné deux fois au même endroit, donnent aussi une seule baie. Si la fenêtre de la couche principale ne peut pas être posée, la première couche qui en reçoit une la garde, et les suivantes ont une baie.
+- Copie du plan de la maison : mêmes portes et fenêtres qu'avant. Les portes proches ne sont pas touchées. Mesures du gros plan à refaire côté 3D.
+
+## 23 décembre (photovoltaïque, étape 3, les chaînes et leur contrôle)
+
+- **Chaînes** : `PVSTRING` répartit tout seul les modules restants en chaînes d'un nombre donné (rangée par rangée, en serpentin), ou fait une chaîne des modules cliqués dans l'ordre. Chaque chaîne a sa couleur et son repère sur le plan (« 1.1 » = entrée 1, première chaîne), son onduleur et son entrée (MPPT). Les nouvelles chaînes vont tour à tour sur les entrées de l'onduleur du dessin.
+- **Onduleur** : tension d'entrée maximale, plage MPPT, courant d'entrée maximal et nombre d'entrées, dans Propriétés. Ce sont des valeurs génériques à remplacer par celles de la fiche technique.
+- **Contrôle** (`PVCHECK`, et dans les Propriétés du champ, sous chaque chaîne) : tension à vide au plus froid sous la tension maximale ; tension de fonctionnement dans la plage MPPT, au plus chaud et au plus froid ; courant des chaînes d'une même entrée sous le courant admis ; chaînes d'une même entrée de même longueur et de même orientation ; rapport puissance des modules / puissance de l'onduleur entre 0,8 et 1,3 ; chute de tension du câble. Par défaut : −10 °C, cellules à 70 °C, chute 1 %. Ces valeurs sont **à vérifier** dans le guide en vigueur. La tension de fonctionnement suit le coefficient de la tension à vide, le seul que donnent les fiches.
+- **Câble « solaire continu »** (4, 6 et 10 mm²), calque `E-CABLE-PV` : son circuit est celui de la chaîne (`OND1-1.2`). Sa longueur est comptée aller et retour, montées comprises (longueur en plus), et il est contrôlé avec la chaîne, pas avec les circuits des tableaux.
+
 ## 23 décembre (fenêtres en traits : une seule fenêtre par baie, conversion plus rapide)
 
 Retour du contrôle fait côté 3D sur un plan de sept niveaux : 0 → 640 fenêtres, façades fermées, mais environ deux fois trop de fenêtres. Le mur extérieur y est dessiné en plusieurs couches accolées, et chaque couche recevait sa fenêtre.
