@@ -5105,3 +5105,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Its voltage at the coldest is above the inverter's highest.	Sa tension au plus froid dépasse la tension maximale de l'onduleur.
 	Its working voltage at the hottest is under the inverter's tracking range.	Sa tension de fonctionnement au plus chaud est sous la plage MPPT de l'onduleur.
 	Its working voltage at the coldest is above the inverter's tracking range.	Sa tension de fonctionnement au plus froid dépasse la plage MPPT de l'onduleur.
+	{n} blocks on ventilation layers are not converted	{n} blocs sur des calques de ventilation ne sont pas convertis
+	Some blocks on ventilation layers are not converted.	Des blocs sur des calques de ventilation ne sont pas convertis.

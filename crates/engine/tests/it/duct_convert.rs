@@ -658,3 +658,137 @@ fn a_library_model_chosen_for_a_unit_gives_its_size_and_its_power() {
     let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
     assert_eq!((unit.length_mm, unit.capacity_kw), (950.0, Some(10.0)));
 }
+
+/// A drawing in millimetres holding the definitions `blocks` (name, [(layer, object)]) and those layers.
+fn with_blocks(layers: &[&str], blocks: Vec<(&str, Vec<(&str, cadcraft_doc::EntityKind)>)>) -> Session {
+    let mut d = cadcraft_doc::Drawing::new_metric();
+    d.header.set_i64("INSUNITS", 4);
+    for (name, objects) in blocks {
+        let mut b = cadcraft_doc::Block::new(name);
+        for (layer, kind) in objects {
+            let mut e = cadcraft_doc::Entity::new(d.new_handle(), kind);
+            e.common.layer = layer.into();
+            b.entities.push(e);
+        }
+        d.blocks.insert(name.into(), std::sync::Arc::new(b));
+    }
+    let mut s = Session::empty();
+    s.open_drawing(d, "assembly", None);
+    for l in layers {
+        s.execute("layer.new", &json!({ "name": l })).unwrap();
+    }
+    s
+}
+
+fn seg(a: [f64; 2], b: [f64; 2]) -> cadcraft_doc::EntityKind {
+    cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: cadcraft_doc::geom::Vec3::new(a[0], a[1], 0.0), b: cadcraft_doc::geom::Vec3::new(b[0], b[1], 0.0) })
+}
+
+fn outline(layer: &'static str, half: f64) -> Vec<(&'static str, cadcraft_doc::EntityKind)> {
+    let c = [[-half, -half], [half, -half], [half, half], [-half, half]];
+    (0..4).map(|k| (layer, seg(c[k], c[(k + 1) % 4]))).collect()
+}
+
+fn reference(block: &str, at: [f64; 2], rotation: f64, scale_x: f64) -> cadcraft_doc::EntityKind {
+    cadcraft_doc::EntityKind::Insert(cadcraft_doc::Insert {
+        block: block.into(),
+        insert: cadcraft_doc::geom::Vec3::new(at[0], at[1], 0.0),
+        scale: cadcraft_doc::geom::Vec3::new(scale_x, 1.0, 1.0),
+        rotation,
+        ..Default::default()
+    })
+}
+
+/// Where the objects `done` made are: a reference's point, else the middle of its box.
+fn made_at(s: &Session, done: &Value) -> Vec<cadcraft_doc::geom::Vec2> {
+    let d = s.doc().unwrap();
+    done["handles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|h| d.entity(cadcraft_doc::Handle::parse_hex(h.as_str()?)?))
+        .map(|e| match &e.kind {
+            cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
+            _ => {
+                let b = cadcraft_doc::entity_bounds(d, e, 0);
+                (b.min + b.max) * 0.5
+            }
+        })
+        .collect()
+}
+
+/// An assembly pasted as one anonymous block (a unit, a diffuser on the supply layer, a grille on the return one, a supply duct) is opened:
+/// each piece is converted where the reference puts it, turned or mirrored, the unit becomes a ducted unit, and the reference is set aside.
+#[test]
+fn an_assembly_block_is_converted_piece_by_piece_where_it_is_placed() {
+    let mut unit = outline("0", 500.0);
+    unit.extend([
+        ("Soufflage", reference("Diffuseur", [2000.0, 0.0], 0.0, 1.0)),
+        ("Reprise", reference("Grille 600x600", [-2000.0, 0.0], 0.0, 1.0)),
+        ("Soufflage", seg([500.0, -125.0], [1800.0, -125.0])),
+        ("Soufflage", seg([500.0, 125.0], [1800.0, 125.0])),
+    ]);
+    let mut s = with_blocks(
+        &["Soufflage", "Reprise", "Unites"],
+        vec![("Diffuseur", outline("0", 300.0)), ("Grille 600x600", outline("0", 300.0)), ("A$C1F2E3D4C", unit)],
+    );
+    let turned = s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, cadcraft_doc::Common { layer: "Unites".into(), ..Default::default() }, reference("A$C1F2E3D4C", [10000.0, 0.0], std::f64::consts::FRAC_PI_2, 1.0)).unwrap();
+    let mirrored = s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, cadcraft_doc::Common { layer: "Unites".into(), ..Default::default() }, reference("A$C1F2E3D4C", [20000.0, 0.0], 0.0, -1.0)).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+    let guess = |name: &str| seen["blocks"].as_array().unwrap().iter().find(|b| b["name"] == name).map(|b| b["guess"].clone()).unwrap_or_default();
+    assert_eq!(guess("A$C1F2E3D4C"), "ducted", "{seen}");
+    assert_eq!(guess("Grille 600x600"), "extractTerminal", "the return layer says the air: {seen}");
+    assert_eq!(guess("Diffuseur"), "supplyTerminal");
+
+    let ask = json!({
+        "layers": ["Soufflage"],
+        "blocks": [{ "name": "A$C1F2E3D4C", "as": "ducted" }, { "name": "Grille 600x600", "as": "extractTerminal" }, { "name": "Diffuseur", "as": "supplyTerminal" }],
+        "hide": true,
+    });
+    let done = s.execute("ductconvert", &ask).unwrap();
+    assert_eq!(done["problems"], json!([]), "{done}");
+    assert_eq!(runs(&done).len(), 1, "the two supply ducts are one size: {done}");
+    assert_eq!(runs(&done)[0].0, "Ø250");
+    let at = made_at(&s, &done);
+    let near = |x: f64, y: f64| at.iter().any(|p| (p.x - x).abs() < 50.0 && (p.y - y).abs() < 50.0);
+    // Turned a quarter: +x of the block goes up; mirrored: it goes left.
+    for (x, y, what) in [(10000.0, 2000.0, "turned diffuser"), (10000.0, -2000.0, "turned grille"), (18000.0, 0.0, "mirrored diffuser"), (22000.0, 0.0, "mirrored grille"), (10000.0, 0.0, "turned unit"), (20000.0, 0.0, "mirrored unit")] {
+        assert!(near(x, y), "{what} at {x}, {y}: {at:?}");
+    }
+    let d = s.doc().unwrap();
+    assert!([turned, mirrored].iter().all(|h| !d.entity(*h).unwrap().common.visible), "the assemblies are set aside");
+}
+
+/// A straight duct drawn as an anonymous block (its two edges and its axis) is a duct; so is a thick polyline on a duct layer, and not on another.
+#[test]
+fn a_duct_drawn_as_a_block_or_a_thick_polyline_is_a_duct() {
+    let mut s = with_blocks(
+        &["Reprise", "Murs"],
+        vec![
+            ("*U12", vec![("0", seg([0.0, -125.0], [3000.0, -125.0])), ("0", seg([0.0, 0.0], [3000.0, 0.0])), ("0", seg([0.0, 125.0], [3000.0, 125.0]))]),
+            ("Grille", outline("0", 300.0)),
+        ],
+    );
+    let on = |layer: &str| cadcraft_doc::Common { layer: layer.into(), ..Default::default() };
+    let duct = s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Reprise"), reference("*U12", [0.0, 0.0], 0.0, 1.0)).unwrap();
+    // The same duct turned, and a grille on the return layer that nothing is asked of: announced as left.
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Reprise"), reference("*U12", [0.0, 9000.0], 0.3, 1.0)).unwrap();
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Reprise"), reference("Grille", [0.0, -5000.0], 0.0, 1.0)).unwrap();
+    let thick = |y: f64| {
+        cadcraft_doc::EntityKind::LwPolyline(cadcraft_doc::LwPolyline {
+            vertices: vec![cadcraft_doc::geom::PolyVertex { p: cadcraft_doc::geom::Vec2::new(0.0, y), ..Default::default() }, cadcraft_doc::geom::PolyVertex { p: cadcraft_doc::geom::Vec2::new(4000.0, y), ..Default::default() }],
+            closed: false,
+            const_width: 200.0,
+            elevation: 0.0,
+            plinegen: false,
+        })
+    };
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Reprise"), thick(3000.0)).unwrap();
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Murs"), thick(6000.0)).unwrap();
+    let seen = s.execute("ductconvert", &json!({ "layers": ["Reprise", "Murs"], "preview": true })).unwrap();
+    let counted: Vec<(String, u64)> = seen["runs"].as_array().unwrap().iter().map(|r| (r["size"].as_str().unwrap().to_string(), r["count"].as_u64().unwrap())).collect();
+    assert_eq!(counted, [("Ø200".to_string(), 1), ("Ø250".to_string(), 2)], "the blocks and the polyline on the return layer, not the wall: {seen}");
+    let done = s.execute("ductconvert", &json!({ "layers": ["Reprise"], "hide": true })).unwrap();
+    assert!(!s.doc().unwrap().entity(duct).unwrap().common.visible, "the block drawing the duct is set aside: {done}");
+    assert_eq!(done["blocksLeft"], 1, "the grille is left, not the ducts drawn as blocks: {done}");
+}

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadcraft_doc::{EntityKind, HAlign, Handle, HvacUnits};
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Mat3, Vec2};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, bool_or, str_param};
@@ -169,31 +169,162 @@ struct Block {
     /// The straight lines of its drawing, in the drawing's coordinates (a reducer drawn as a block is measured on them).
     lines: Vec<Seg>,
     layer: String,
+    /// Drawn inside a reference whose name says nothing (an assembly of a unit, its terminals and its ducts): `handle` is that reference's.
+    nested: bool,
 }
 
 struct Plan {
     layers: HashMap<String, Drawn>,
     blocks: Vec<Block>,
+    /// What a block is when its name does not say it: an assembly holding supply and return terminals is a ducted unit, a terminal inside one carries
+    /// the air of its layer.
+    guesses: HashMap<String, &'static str>,
+    /// The references whose drawing gave duct lines to their layers (a straight or flexible duct drawn as a block), with those lines.
+    opened: Vec<(Handle, Vec<Seg>)>,
     /// Each text with the line it spans (along its direction, its likely length).
     labels: Vec<(Seg, String)>,
 }
 
-/// The straight lines of a block's definition where its reference puts them.
-fn block_lines(d: &cadcraft_doc::Drawing, i: &cadcraft_doc::Insert) -> Vec<Seg> {
-    let Some(def) = d.block(&i.block) else { return Vec::new() };
-    let (sin, cos) = i.rotation.sin_cos();
-    let put = |p: Vec2| {
-        let (x, y) = ((p.x - def.base.x) * i.scale.x, (p.y - def.base.y) * i.scale.y);
-        Vec2::new(i.insert.x + x * cos - y * sin, i.insert.y + x * sin + y * cos)
-    };
+/// Where a reference puts the drawing of its block, from the frame it is drawn in (`outer`: the drawing's, or the block holding it).
+fn placing(d: &cadcraft_doc::Drawing, i: &cadcraft_doc::Insert, outer: Mat3) -> Mat3 {
+    let base = d.block(&i.block).map_or(Vec2::ZERO, |b| b.base.xy());
+    outer.then_before(i.transform(base))
+}
+
+/// The straight lines of a block's definition where `m` puts them.
+fn block_lines(d: &cadcraft_doc::Drawing, block: &str, m: Mat3) -> Vec<Seg> {
+    let Some(def) = d.block(block) else { return Vec::new() };
     def.entities
         .iter()
         .filter_map(|e| match &e.kind {
-            EntityKind::Line(l) => Some(Seg { a: put(l.a.xy()), b: put(l.b.xy()) }),
+            EntityKind::Line(l) => Some(Seg { a: m.apply(l.a.xy()), b: m.apply(l.b.xy()) }),
             _ => None,
         })
         .take(200)
         .collect()
+}
+
+/// Whether a layer's name says it holds ducts: an air (« Soufflage », « Reprise »…) or ducts, and nothing of pipes or wiring.
+fn duct_layer(name: &str) -> bool {
+    let n = name.to_lowercase();
+    guess_layer(&n) == "auto" && (guess_air(&n) != "auto" || says(&n, &["gaine", "duct", "ventil", "aéraulique", "aeraulique"]))
+}
+
+/// The straight sides of a polyline, where `m` puts them; a thick one (a constant width) on a duct layer gives its two edges instead, the
+/// two lines a duct of that width is read from. Returns the number of arcs left out.
+fn polyline_lines(p: &cadcraft_doc::LwPolyline, m: Mat3, thick: bool, out: &mut Vec<Seg>) -> usize {
+    let close = p.vertices.first().filter(|_| p.closed);
+    let half = if thick && !p.closed && p.const_width > 0.0 { p.const_width / 2.0 } else { 0.0 };
+    let mut arcs = 0;
+    for (u, v) in p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)) {
+        if u.bulge != 0.0 {
+            arcs += 1;
+        } else if half > 0.0 {
+            let n = (v.p - u.p).normalized();
+            let side = Vec2::new(-n.y, n.x) * half;
+            for k in [1.0, -1.0] {
+                out.push(Seg { a: m.apply(u.p + side * k), b: m.apply(v.p + side * k) });
+            }
+        } else {
+            out.push(Seg { a: m.apply(u.p), b: m.apply(v.p) });
+        }
+    }
+    arcs
+}
+
+/// At most this many objects are read inside the references whose name says nothing, for the whole drawing.
+const MAX_NESTED: usize = 200_000;
+
+/// What is read inside the references whose name says nothing.
+struct Nested<'a> {
+    d: &'a cadcraft_doc::Drawing,
+    hidden: &'a HashSet<String>,
+    /// How many objects may still be read.
+    budget: usize,
+    /// The drawing of the unit: the lines not on a duct layer.
+    body: Vec<Seg>,
+    /// The lines given to duct layers.
+    ducts: Vec<Seg>,
+}
+
+impl Nested<'_> {
+    /// What a reference whose name says nothing holds, where `m` puts it: the blocks whose name says something become blocks of the plan (`top`
+    /// is the reference drawn in the drawing, set aside when they are converted), the lines on duct layers join their layer (a straight duct or a
+    /// flexible one drawn as an anonymous block), the others are the drawing of the unit. Those whose name says nothing are opened in turn.
+    fn read(&mut self, plan: &mut Plan, block: &str, m: Mat3, (top, layer): (Handle, &str), depth: u8) {
+        let d = self.d;
+        let Some(def) = d.block(block) else { return };
+        for e in def.entities.iter() {
+            if self.budget == 0 {
+                return;
+            }
+            self.budget -= 1;
+            // An object on layer 0 takes the layer of its reference.
+            let on = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
+            if self.hidden.contains(&on.to_lowercase()) {
+                continue;
+            }
+            match &e.kind {
+                EntityKind::Insert(i) => {
+                    let name = base_name(&i.block);
+                    if guess(&name) != "ignore" {
+                        plan.blocks.extend(nested_block(d, e, i, m, (top, on), name));
+                    } else if depth < 4 {
+                        self.read(plan, &i.block, placing(d, i, m), (top, on), depth + 1);
+                    }
+                }
+                EntityKind::Line(l) => {
+                    let seg = Seg { a: m.apply(l.a.xy()), b: m.apply(l.b.xy()) };
+                    if duct_layer(on) {
+                        plan.layers.entry(on.to_lowercase()).or_default().lines.push(seg);
+                        self.ducts.push(seg);
+                    } else if self.body.len() < 2000 {
+                        self.body.push(seg);
+                    }
+                }
+                EntityKind::LwPolyline(p) => {
+                    if duct_layer(on) {
+                        let drawn = plan.layers.entry(on.to_lowercase()).or_default();
+                        let from = drawn.lines.len();
+                        drawn.skipped += polyline_lines(p, m, true, &mut drawn.lines);
+                        self.ducts.extend(drawn.lines.get(from..).unwrap_or_default().iter().copied());
+                    } else if self.body.len() < 2000 {
+                        polyline_lines(p, m, false, &mut self.body);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The box around `points` along the axes turned by `r` (radians): its centre and its sides along and across.
+fn turned_box(points: impl Iterator<Item = Vec2> + Clone, r: f64) -> (Vec2, (f64, f64)) {
+    let (u, v) = (Vec2::new(r.cos(), r.sin()), Vec2::new(-r.sin(), r.cos()));
+    let span = |a: Vec2| points.clone().map(|c| dot(c, a)).fold((f64::MAX, f64::MIN), |s, t| (s.0.min(t), s.1.max(t)));
+    let (su, sv) = (span(u), span(v));
+    (u * ((su.0 + su.1) / 2.0) + v * ((sv.0 + sv.1) / 2.0), (su.1 - su.0, sv.1 - sv.0))
+}
+
+/// A block drawn inside another, where the reference holding it puts it: its box turned with it, its lines, the air its layer says.
+fn nested_block(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity, i: &cadcraft_doc::Insert, outer: Mat3, (top, layer): (Handle, &str), name: String) -> Option<Block> {
+    let b = cadcraft_doc::entity_bounds(d, e, 0);
+    if b.is_empty() {
+        return None;
+    }
+    let x = outer.apply_vec(Vec2::new(i.rotation.cos(), i.rotation.sin()));
+    let r = x.y.atan2(x.x);
+    let (centre, size) = turned_box(b.corners().iter().map(|c| outer.apply(*c)), r);
+    (centre.is_finite() && size.0 > 0.0 && size.1 > 0.0).then(|| Block {
+        name,
+        handle: top,
+        centre,
+        size,
+        rotation: r.to_degrees(),
+        lines: block_lines(d, &i.block, placing(d, i, outer)),
+        layer: layer.to_string(),
+        nested: true,
+    })
 }
 
 /// The two runs a reducer drawn as a block stands for, from its slanted sides: the wide and the narrow one,
@@ -487,9 +618,10 @@ pub(super) fn guess_layer(name: &str) -> &'static str {
 
 fn read(s: &Session) -> Result<Plan> {
     let d = s.doc()?;
-    let mut plan = Plan { layers: HashMap::new(), blocks: Vec::new(), labels: Vec::new() };
+    let mut plan = Plan { layers: HashMap::new(), blocks: Vec::new(), guesses: HashMap::new(), opened: Vec::new(), labels: Vec::new() };
     // A layer that is off or frozen is not part of the plan being read (often what CADCraft already drew).
     let hidden: HashSet<String> = d.layers.iter().filter(|l| !l.on || l.frozen).map(|l| l.name.to_lowercase()).collect();
+    let mut nested = Nested { d, hidden: &hidden, budget: MAX_NESTED, body: Vec::new(), ducts: Vec::new() };
     for e in d.model.iter() {
         if hidden.contains(&e.common.layer.to_lowercase()) {
             continue;
@@ -514,16 +646,7 @@ fn read(s: &Session) -> Result<Plan> {
         let drawn = plan.layers.entry(e.common.layer.to_lowercase()).or_default();
         match &e.kind {
             EntityKind::Line(l) => drawn.lines.push(Seg { a: l.a.xy(), b: l.b.xy() }),
-            EntityKind::LwPolyline(p) => {
-                let close = p.vertices.first().filter(|_| p.closed);
-                for (u, v) in p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)) {
-                    if u.bulge == 0.0 {
-                        drawn.lines.push(Seg { a: u.p, b: v.p });
-                    } else {
-                        drawn.skipped += 1;
-                    }
-                }
-            }
+            EntityKind::LwPolyline(p) => drawn.skipped += polyline_lines(p, Mat3::IDENTITY, duct_layer(&e.common.layer), &mut drawn.lines),
             EntityKind::Text(_) | EntityKind::MText(_) => {}
             EntityKind::Circle(c) => drawn.circles.push((c.center.xy(), c.radius, e.handle)),
             EntityKind::Insert(i) => {
@@ -537,15 +660,29 @@ fn read(s: &Session) -> Result<Plan> {
                 let quarters = i.rotation / std::f64::consts::FRAC_PI_2;
                 let square = (quarters - quarters.round()).abs() < 0.02;
                 let across = square && (quarters.round() as i64).rem_euclid(2) == 1;
-                plan.blocks.push(Block {
-                    name: base_name(&i.block),
+                let name = base_name(&i.block);
+                let m = placing(d, i, Mat3::IDENTITY);
+                let mut block = Block {
+                    name: name.clone(),
                     handle: e.handle,
                     centre: (b.min + b.max) * 0.5,
                     size: if across { (h, w) } else { (w, h) },
                     rotation: if square { i.rotation.to_degrees() } else { 0.0 },
-                    lines: block_lines(d, i),
+                    lines: block_lines(d, &i.block, m),
                     layer: e.common.layer.clone(),
-                });
+                    nested: false,
+                };
+                if guess(&name) == "ignore" {
+                    let from = plan.blocks.len();
+                    nested.body.clear();
+                    nested.read(&mut plan, &i.block, m, (e.handle, &e.common.layer), 0);
+                    let x = m.apply_vec(Vec2::new(1.0, 0.0));
+                    assembly(&mut plan, from, &mut block, std::mem::take(&mut nested.body), x.y.atan2(x.x));
+                    if !nested.ducts.is_empty() {
+                        plan.opened.push((e.handle, std::mem::take(&mut nested.ducts)));
+                    }
+                }
+                plan.blocks.push(block);
             }
             _ => drawn.skipped += 1,
         }
@@ -554,6 +691,40 @@ fn read(s: &Session) -> Result<Plan> {
         l.lines.retain(|l| l.a.is_finite() && l.b.is_finite() && l.a.dist(l.b) > 0.0);
     }
     Ok(plan)
+}
+
+/// The terminal a block inside an assembly is, the air of its layer winning over its name (a « grille » on the return layer extracts).
+fn nested_kind(b: &Block) -> &'static str {
+    let kind = guess(&b.name);
+    if !kind.ends_with("Terminal") {
+        return kind;
+    }
+    match guess_air(&b.layer) {
+        "supply" => "supplyTerminal",
+        "extract" => "extractTerminal",
+        "fresh" => "freshTerminal",
+        "exhaust" => "exhaustTerminal",
+        _ => kind,
+    }
+}
+
+/// What the blocks read inside one reference (`plan.blocks[from..]`) make of it: their kinds by the air of their layers, and when they supply
+/// and return air, the reference is a ducted unit, measured on the drawing between them (`body`).
+fn assembly(plan: &mut Plan, from: usize, block: &mut Block, body: Vec<Seg>, turned: f64) {
+    let kinds: Vec<(String, &'static str)> = plan.blocks.get(from..).unwrap_or_default().iter().map(|b| (b.name.clone(), nested_kind(b))).collect();
+    let has = |k: &str| kinds.iter().any(|x| x.1 == k);
+    if has("supplyTerminal") && has("extractTerminal") && !body.is_empty() {
+        plan.guesses.insert(block.name.clone(), "ducted");
+        // Measured on its own drawing, turned as the reference is: the ducts and terminals it holds are not the unit.
+        (block.centre, block.size) = turned_box(body.iter().flat_map(|s| [s.a, s.b]), turned);
+        block.rotation = turned.to_degrees();
+        block.lines = body;
+    }
+    for (name, kind) in kinds {
+        if kind != guess(&name) {
+            plan.guesses.insert(name, kind);
+        }
+    }
 }
 
 /// The number that starts `t`.
@@ -1130,6 +1301,14 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
 
 /// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
 /// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
+/// Whether the line from `a` to `b` lies along one of the runs drawn (`done`: axis and width, mm), within 20 mm of its edges.
+fn in_footprint(done: &[(Seg, f64)], mm: f64, a: Vec2, b: Vec2) -> bool {
+    done.iter().any(|(axis, d)| {
+        let reach = (d / 2.0 + 20.0) / mm;
+        distance(*axis, a) <= reach && distance(*axis, b) <= reach
+    })
+}
+
 fn hide_sources(
     s: &mut Session,
     asked: &[Layer],
@@ -1157,12 +1336,7 @@ fn hide_sources(
             }
         })
     };
-    let inside = |a: Vec2, b: Vec2| {
-        done.iter().any(|(axis, d)| {
-            let reach = (d / 2.0 + 20.0) / mm;
-            distance(*axis, a) <= reach && distance(*axis, b) <= reach
-        })
-    };
+    let inside = |a: Vec2, b: Vec2| in_footprint(done, mm, a, b);
     let hide: Vec<_> = s
         .doc()?
         .model
@@ -1518,6 +1692,7 @@ fn layer_symbols(layers: &[Layer], plan: &Plan) -> (Vec<Block>, HashMap<String, 
             rotation: 0.0,
             lines: Vec::new(),
             layer: l.name.clone(),
+            nested: false,
         }));
         kinds.insert(l.name.clone(), (l.kind.clone(), false, "auto".to_string()));
     }
@@ -1936,6 +2111,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
     let outlets = outlets_of(&wanted);
     let (powers, models) = (asked_powers(p), asked_models(p));
+    let mut placed: HashSet<Handle> = HashSet::new();
     let mut ctx = Placing { mm, outlets: &outlets, labels: &plan.labels, powers: &powers, models: &models, saved: HashSet::new(), terminals: Vec::new(), axes: Vec::new() };
     if !preview && !(makes.is_empty() && wanted.is_empty() && cables.is_empty()) {
         // The rest of the HVAC tools reads the unit of the drawing: it must be the real one.
@@ -1952,7 +2128,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let mut ducts: Vec<(Seg, Vec<Value>)> = Vec::new();
         // What was really drawn: the footprints of the runs, and the block names placed.
-        let (mut done, mut placed): (Vec<(Seg, f64)>, HashSet<Handle>) = (Vec::new(), HashSet::new());
+        let mut done: Vec<(Seg, f64)> = Vec::new();
         for m in &makes {
             let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::run_pipeadd(s, &m.call) } else { super::duct::run_ductadd(s, &m.call) };
             match made {
@@ -2033,6 +2209,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             // The drawing of each symbol made a device (its letters, its number in a box beside it): within five radii of its circle.
             let spots: Vec<(String, Vec2, f64)> =
                 symbols.iter().filter(|b| placed.contains(&b.handle)).map(|b| (b.layer.to_lowercase(), b.centre, 2.5 * b.size.0)).collect();
+            // A duct drawn as a block is set aside once the runs made cover all its lines.
+            placed.extend(plan.opened.iter().filter(|(_, l)| l.iter().all(|l| in_footprint(&done, mm, l.a, l.b))).map(|(h, _)| *h));
             hide_sources(s, &layers, &done, &placed, &spots, &off, mm)?;
         }
     }
@@ -2076,7 +2254,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         "layerAir": layer_air,
         "layerSymbols": plan.layers.iter().filter(|(_, d)| !d.circles.is_empty()).map(|(n, d)| (n.clone(), json!(d.circles.len()))).collect::<serde_json::Map<_, _>>(),
         "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),
-        "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": guess(name), "air": guess_air(name) })).collect::<Vec<_>>(),
+        "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": plan.guesses.get(*name).copied().unwrap_or_else(|| guess(name)), "air": guess_air(name),
+            "nested": plan.blocks.iter().filter(|b| b.name == **name).all(|b| b.nested) })).collect::<Vec<_>>(),
         "objects": wanted.len() + cable_lines(&cables),
         "list": makes.iter().zip(&guesses).take(MAX_LIST).map(|(m, guess)| {
             let (a, b) = (m.axis.a, m.axis.b);
@@ -2090,6 +2269,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         "warnings": warnings,
         "problems": problems,
         "handles": handles,
+        // The references on duct layers nothing was made of (asked for or not): they stay as drawn.
+        "blocksLeft": plan.blocks.iter().filter(|b| !b.nested && duct_layer(&b.layer) && !placed.contains(&b.handle) && !plan.opened.iter().any(|(h, _)| *h == b.handle) && !wanted.iter().any(|(w, _)| w.handle == b.handle)).count(),
     }))
 }
 

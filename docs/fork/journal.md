@@ -4,6 +4,17 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (conversion CVC : blocs « ensemble », gaines en blocs et polylignes épaisses)
+
+Constat côté 3D : sur un plan d'essai, les gainables, leurs diffuseurs et beaucoup de gaines n'étaient pas convertis. La conversion ne regardait que les objets posés directement dans le dessin.
+
+- **Blocs « ensemble »** : quand le nom d'un bloc ne dit rien (nom automatique d'un collé, `*U…`), la conversion regarde maintenant ce qu'il contient, sur quatre niveaux au plus. Les bouches et grilles qu'il contient sont proposées dans la fenêtre, chacune à sa vraie place : position, rotation, échelle et miroir du bloc parent. Une bouche posée sur le calque de reprise devient une bouche de reprise, même si son nom dit « grille ». Les traits posés sur un calque de gaine (soufflage, reprise…) rejoignent ce calque et sont lus comme les autres gaines.
+- **Gainable** : un ensemble qui contient à la fois une bouche de soufflage et une bouche de reprise est proposé comme gainable. Il est mesuré sur son propre dessin (sans ses gaines ni ses bouches) et tourné vers son soufflage.
+- **Gaines dessinées en bloc** : une gaine droite ou souple dessinée par un bloc anonyme est lue par ses traits. Une fois convertie, son bloc d'origine est mis de côté, comme les autres objets convertis.
+- **Polylignes épaisses** : sur un calque de gaine, une polyligne qui a une épaisseur donne une gaine de cette largeur. Sur un autre calque, elle ne compte pas.
+- **Annonce** : à la fin, et déjà dans l'aperçu, la fenêtre dit combien de blocs posés sur des calques de ventilation restent non convertis. La conversion du plan complet reprend aussi les blocs trouvés dans les ensembles.
+- Pas encore fait : les petits blocs « GC 125 » (on ne sait pas encore ce que c'est) et le lien vers le bloc dynamique d'origine (il faudrait le plan prêté pour vérifier). La mesure sur l'étage courant reste aussi à faire : le plan d'essai n'était pas dans mes copies.
+
 ## 23 décembre (un clic ne prend plus un texte éloigné)
 
 Retour côté 3D : sur un plan venu d'ailleurs, un repère de pièce « 16 » d'environ 40 cm avait une zone de clic de 17,5 m × 10 m. Un clic sur un appareil voisin le sélectionnait.

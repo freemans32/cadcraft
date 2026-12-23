@@ -1602,12 +1602,24 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
             }
         }
     }
+    // The blocks drawn inside an assembly (a unit with its terminals, pasted as one block) are known by what HVAC conversion reads in it.
+    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap_or(Value::Null);
+    for b in seen["blocks"].as_array().into_iter().flatten() {
+        let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
+        let assembly = b["nested"] == json!(true) || kind == "ducted";
+        if assembly && kind != "ignore" && !blocks.iter().any(|x| x["name"] == json!(name)) {
+            blocks.push(json!({ "name": name, "as": kind }));
+        }
+    }
     let r = exec(s, "ductconvert", &json!({ "layers": layers, "blocks": blocks, "apply": true }))?;
-    let done = Done {
+    let mut done = Done {
         made: r["handles"].as_array().map_or(0, Vec::len),
         skipped: r["unrecognized"].as_u64().unwrap_or(0) as usize,
         notes: r["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).take(10).collect(),
     };
+    if r["blocksLeft"].as_u64() > Some(0) {
+        done.notes.push("Some blocks on ventilation layers are not converted.".into());
+    }
     Ok(done)
 }
 
