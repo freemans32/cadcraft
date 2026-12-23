@@ -4,6 +4,15 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (la souris ne saccade plus au-dessus des gros blocs)
+
+Retour côté 3D : sur le plan CVC complet (références externes de 5 800 à 22 000 objets), chaque mouvement de souris prenait de 70 à 190 ms. À chaque mouvement, la recherche de l'objet survolé reconstruisait toute la géométrie de chaque bloc sous la souris, puis la jetait.
+
+- La géométrie de survol d'un bloc (ses traits avec leurs boîtes, et les cadres de ses textes) est maintenant gardée entre deux mouvements. Seuls les traits proches de la souris sont mesurés.
+- Elle est rangée avec l'index spatial du dessin. Tout changement d'objet, de définition de bloc ou de calque caché fait un nouvel index, et l'ancienne géométrie part avec. Elle est aussi refaite quand changent les réglages du dessin (cadres de découpe, style des points, styles de texte, polices), les calques gelés de la fenêtre ou la précision (par paliers de zoom). Elle est limitée à 8 millions de points.
+- Essai fabriqué (20 blocs de 10 000 traits sous la souris, rien de touché) : 77 à 90 ms → 1,5 ms par mouvement. Seul le premier passage sur un gros bloc le construit encore (environ 90 ms, une fois).
+- Le clic et la liste de choix entre objets superposés en profitent aussi. La fenêtre de sélection et l'accrochage passent par d'autres fonctions, qui ne changent pas.
+
 ## 23 décembre (fenêtres en traits : murs en couches, suite)
 
 Retour du contrôle côté 3D sur le plan de sept niveaux : 640 → 320 fenêtres, résultat stable, 80 → 55 s, mais une régression et deux défauts.
