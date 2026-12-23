@@ -5256,3 +5256,47 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Object of {storey}	Objet de {storey}
 	Edit in Its Drawing	Modifier dans son dessin
 	Select the Whole Storey	Sélectionner tout l'étage
+	Photovoltaic Quantities	Métré photovoltaïque
+	Photovoltaic	Photovoltaïque
+	Yield (kWh/kWc per year)	Productible (kWh/kWc par an)
+	What one kWc gives in a year where the installation stands, from a local source you trust; 0 for none	Ce que donne un kWc en un an là où se trouve l'installation, d'après une source locale de confiance ; 0 pour aucun
+	No photovoltaic field in the drawing.	Aucun champ photovoltaïque dans le dessin.
+	Peak power: {kwc} kWc, modules: {m} m², weight: {kg} kg	Puissance crête : {kwc} kWc, panneaux : {m} m², poids : {kg} kg
+	Estimated production: {e} kWh per year	Production estimée : {e} kWh par an
+	Type the local yield to estimate the production.	Saisissez le productible local pour estimer la production.
+	Fields	Champs
+	Field	Champ
+	Peak power (kWc)	Puissance crête (kWc)
+	Load (kg/m²)	Charge (kg/m²)
+	Estimated production (kWh per year)	Production estimée (kWh par an)
+	Rail	Rail
+	Connector pair	Paire de connecteurs
+	Materials	Matériel
+	Item	Article
+	Roof hook	Crochet de toiture
+	Ballasted tray	Bac lesté
+	Integration kit	Kit d'intégration
+	Mounting structure	Structure de support
+	Trunk cable connector	Connecteur de câble de liaison
+	Trunk cable end cap	Bouchon de fin de câble de liaison
+	PV module	Panneau photovoltaïque
+	PV mounting	Pose photovoltaïque
+	The fixings are estimated from the support: check them with the fixing system chosen.	Les fixations sont estimées d'après le support : vérifiez-les avec le système de fixation choisi.
+	Modules per micro-inverter (0: strings)	Panneaux par micro-onduleur (0 : en chaînes)
+	Micro-inverter power (W)	Puissance du micro-onduleur (W)
+	Micro-inverters	Micro-onduleurs
+	A module gives more current than the input takes.	Un panneau donne plus de courant que l'entrée n'en accepte.
+	Click the lower left corner of the first module. On a roof, the field takes the slope of the pan and faces down it; elsewhere it is ballasted on a flat roof.	Cliquez le coin bas gauche du premier panneau. Sur un toit, le champ prend la pente du pan et regarde vers le bas ; ailleurs, il est lesté sur toit plat.
+	In Properties choose the module, the support, portrait or landscape, the rows and the columns, the tilt, the azimuth and the ballast.	Dans Propriétés, choisissez le panneau, le support, portrait ou paysage, les rangées et les colonnes, l'inclinaison, l'azimut et le lest.
+	Properties give the modules, the peak power, the area and the load on the roof in kg/m².	Propriétés donne le nombre de panneaux, la puissance crête, la surface et la charge sur le toit en kg/m².
+	For micro-inverters, type the modules per micro-inverter (1 to 4) and its power: the field then needs no strings.	Pour des micro-onduleurs, saisissez le nombre de panneaux par micro-onduleur (1 à 4) et sa puissance : le champ n'a alors pas besoin de chaînes.
+	Click on a pan of a roof, or inside a room closed by walls: the field fills it.	Cliquez sur un pan de toit, ou à l'intérieur d'une pièce fermée par des murs : le champ la remplit.
+	The modules keep 500 mm from the edge. Typed with its options, the command also keeps 300 mm from obstacles given as closed polylines.	Les panneaux restent à 500 mm du bord. Tapée avec ses options, la commande garde aussi 300 mm autour d'obstacles donnés en polylignes fermées.
+	Change the field afterwards in Properties, as one placed by hand.	Modifiez ensuite le champ dans Propriétés, comme un champ posé à la main.
+	Click the modules of a string in the order they are wired, then press Enter. Each string has its colour and its mark (1.1: the first string of input 1).	Cliquez les panneaux d'une chaîne dans l'ordre du câblage, puis Entrée. Chaque chaîne a sa couleur et son repère (1.1 : la première chaîne de l'entrée 1).
+	Or in Properties, type the modules per string and click Split into strings: the modules in no string are shared out row by row.	Ou dans Propriétés, saisissez le nombre de panneaux par chaîne et cliquez Répartir en chaînes : les panneaux sans chaîne sont répartis rangée par rangée.
+	Each string goes to an inverter, by default the only one in the drawing, and each new string to its next input (MPPT); change them in Properties under String to change. Its cables carry its name (OND1-1.1).	Chaque chaîne va à un onduleur, par défaut le seul du dessin, et chaque nouvelle chaîne à son entrée suivante (MPPT) ; changez-les dans Propriétés sous Chaîne à modifier. Ses câbles portent son nom (OND1-1.1).
+	Give the inverter its inputs in Properties: highest voltage, tracking range, current per input, number of inputs and its power.	Donnez à l'onduleur ses entrées dans Propriétés : tension maximale, plage de suivi, courant par entrée, nombre d'entrées et sa puissance.
+	The check works out for each string its voltage at the coldest, its working voltage at the hottest and the coldest, its current and its cable's voltage drop. What is wrong shows in Properties under each string; the command line counts it.	Le contrôle calcule pour chaque chaîne sa tension au plus froid, sa tension de fonctionnement au plus chaud et au plus froid, son courant et la chute de tension de son câble. Les défauts s'affichent dans Propriétés sous chaque chaîne ; la ligne de commande les compte.
+	By default the coldest air is -10 °C, the hottest cells 70 °C and the drop limit 1 %: check them in the guide in force; other values are typed with the command (tMin, tCell, maxDrop). A field on micro-inverters is checked module by module, in its Properties.	Par défaut, l'air le plus froid est à -10 °C, les cellules les plus chaudes à 70 °C et la chute limite à 1 % : vérifiez-les dans le guide en vigueur ; d'autres valeurs se tapent avec la commande (tMin, tCell, maxDrop). Un champ sur micro-onduleurs est contrôlé panneau par panneau, dans ses Propriétés.
+	The Photovoltaic tab of the Quantities window gives the materials, their cost and the production estimated from the local yield you type.	L'onglet Photovoltaïque de la fenêtre Métré donne le matériel, son coût et la production estimée d'après le productible local que vous saisissez.

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use cadcraft_hvac as calc;
 
-use super::{CableUsage, DeviceParams, PvArrayParams, PvInput, cable_of, device_of, pv_array_of};
+use super::{CableUsage, DeviceKind, DeviceParams, PvArrayParams, PvInput, cable_of, device_of, pv_array_of};
 
 /// The temperatures and the limit of a check.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,6 +196,34 @@ impl crate::Drawing {
                 _ => {}
             }
             out.inverters.push(PvInverterReport { tag: d.name.trim().to_string(), power_w: d.power_w, wc, ratio, problems });
+        }
+        // A field on micro-inverters: each module is alone on an input, and each micro-inverter carries its share of the modules.
+        if let Some(i) = DeviceKind::MicroInverter.default_pv_input() {
+            for f in fields.iter().filter(|f| f.micro_modules > 0) {
+                let m = &f.module;
+                let at = |t: f64, pct: f64| 1.0 + pct / 100.0 * (t - 25.0);
+                let one = PvStringReport {
+                    mppt: 1,
+                    voc_cold_v: m.voc_v * at(o.t_min_c, m.voc_pct_k),
+                    vmp_hot_v: m.vmp_v * at(o.t_cell_max_c, m.voc_pct_k),
+                    vmp_cold_v: m.vmp_v * at(o.t_min_c, m.voc_pct_k),
+                    ..Default::default()
+                };
+                let mut problems = string_problems(&one, &i);
+                if m.isc_a * at(o.t_cell_max_c, m.isc_pct_k) > i.isc_max_a {
+                    problems.push("A module gives more current than the input takes.");
+                }
+                let wc = f64::from(f.micro_modules) * m.power_wc;
+                let ratio = (f.micro_power_w > 0.0).then(|| wc / f.micro_power_w);
+                match ratio {
+                    None => problems.push("The inverter has no power."),
+                    Some(x) if x < PV_RATIO_RANGE.0 => problems.push("The modules are small for the inverter."),
+                    Some(x) if x > PV_RATIO_RANGE.1 => problems.push("The modules are large for the inverter."),
+                    _ => {}
+                }
+                let tag = format!("{} ×{}", f.name.trim(), f.micro_count());
+                out.inverters.push(PvInverterReport { tag, power_w: f.micro_power_w, wc, ratio, problems });
+            }
         }
         out
     }

@@ -1,4 +1,4 @@
-//! The Quantities window: one window with a tab for each trade (Architecture, Structure, HVAC and plumbing, Electricity, Controls). The HVAC,
+//! The Quantities window: one window with a tab for each trade (Architecture, Structure, HVAC and plumbing, Electricity, Photovoltaic, Controls). The HVAC,
 //! electrical and controls tabs are the bodies of their own takeoffs ([`takeoffdlg`], [`elecdlg`], [`ctrldlg`]); the Architecture and Structure
 //! tabs show what ARCHTAKEOFF and STRUCTTAKEOFF return, so no count is made twice. The commands that used to open a window each open this one on
 //! their tab.
@@ -17,12 +17,13 @@ pub enum Tab {
     Structure,
     Hvac,
     Elec,
+    Pv,
     Controls,
     Losses,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Controls, Tab::Losses];
+    const ALL: [Tab; 7] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Pv, Tab::Controls, Tab::Losses];
 
     fn label(self) -> &'static str {
         match self {
@@ -30,6 +31,7 @@ impl Tab {
             Tab::Structure => "Structure",
             Tab::Hvac => "HVAC and plumbing",
             Tab::Elec => "Electricity",
+            Tab::Pv => "Photovoltaic",
             Tab::Controls => "Controls",
             Tab::Losses => "Pressure by room",
         }
@@ -63,6 +65,7 @@ pub fn show_tab(app: &mut CadApp, tab: Tab) {
         Tab::Architecture => refresh_arch(app),
         Tab::Structure => refresh_structure(app),
         Tab::Losses => refresh_losses(app),
+        Tab::Pv => crate::pvdlg::refresh(app),
         Tab::Hvac | Tab::Elec | Tab::Controls => {}
     }
 }
@@ -369,6 +372,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 Tab::Architecture => refresh_arch(app),
                 Tab::Structure => refresh_structure(app),
                 Tab::Losses => refresh_losses(app),
+                Tab::Pv => crate::pvdlg::refresh(app),
                 Tab::Hvac if app.takeoff_dlg.is_none() => crate::takeoffdlg::open_tab(app),
                 Tab::Elec if app.elec_dlg.is_none() => crate::elecdlg::open_tab(app),
                 Tab::Controls if app.ctrl_dlg.is_none() => crate::ctrldlg::open_tab(app),
@@ -380,6 +384,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             Tab::Structure => structure(app, ui),
             Tab::Hvac => crate::takeoffdlg::body(app, ui),
             Tab::Elec => crate::elecdlg::body(app, ui),
+            Tab::Pv => crate::pvdlg::body(app, ui),
             Tab::Controls => crate::ctrldlg::body(app, ui),
             Tab::Losses => losses(app, ui),
         }

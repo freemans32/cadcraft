@@ -279,6 +279,44 @@ const HELPS: &[Help] = &[
         figures: &[("", roof)],
     },
     Help {
+        id: "Photovoltaic Field",
+        steps: &[
+            "Click the lower left corner of the first module. On a roof, the field takes the slope of the pan and faces down it; elsewhere it is ballasted on a flat roof.",
+            "In Properties choose the module, the support, portrait or landscape, the rows and the columns, the tilt, the azimuth and the ballast.",
+            "Properties give the modules, the peak power, the area and the load on the roof in kg/m².",
+            "For micro-inverters, type the modules per micro-inverter (1 to 4) and its power: the field then needs no strings.",
+        ],
+        figures: &[("", pv_field)],
+    },
+    Help {
+        id: "Fill with Photovoltaic Modules",
+        steps: &[
+            "Click on a pan of a roof, or inside a room closed by walls: the field fills it.",
+            "The modules keep 500 mm from the edge. Typed with its options, the command also keeps 300 mm from obstacles given as closed polylines.",
+            "Change the field afterwards in Properties, as one placed by hand.",
+        ],
+        figures: &[("", pv_fill)],
+    },
+    Help {
+        id: "Photovoltaic String",
+        steps: &[
+            "Click the modules of a string in the order they are wired, then press Enter. Each string has its colour and its mark (1.1: the first string of input 1).",
+            "Or in Properties, type the modules per string and click Split into strings: the modules in no string are shared out row by row.",
+            "Each string goes to an inverter, by default the only one in the drawing, and each new string to its next input (MPPT); change them in Properties under String to change. Its cables carry its name (OND1-1.1).",
+        ],
+        figures: &[("", pv_strings_fig)],
+    },
+    Help {
+        id: "Check Photovoltaic Strings",
+        steps: &[
+            "Give the inverter its inputs in Properties: highest voltage, tracking range, current per input, number of inputs and its power.",
+            "The check works out for each string its voltage at the coldest, its working voltage at the hottest and the coldest, its current and its cable's voltage drop. What is wrong shows in Properties under each string; the command line counts it.",
+            "By default the coldest air is -10 °C, the hottest cells 70 °C and the drop limit 1 %: check them in the guide in force; other values are typed with the command (tMin, tCell, maxDrop). A field on micro-inverters is checked module by module, in its Properties.",
+            "The Photovoltaic tab of the Quantities window gives the materials, their cost and the production estimated from the local yield you type.",
+        ],
+        figures: &[("", pv_check_fig)],
+    },
+    Help {
         id: "Column",
         steps: &[
             "Choose the section (family and size) in the list above the tools.",
@@ -884,7 +922,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 54);
+        assert_eq!(HELPS.len(), 58);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1249,6 +1287,76 @@ fn roof(p: &Painter, r: Rect) {
     text(p, at(0.14, 0.96), "ridge, hips and falls", GREY);
 }
 
+const PV_BLUE: Color32 = Color32::from_rgb(0x3a, 0x5f, 0xb0);
+
+/// Modules in rows and columns from corner `a`, `n` across and `m` up, `w` by `h` each.
+fn pv_modules(p: &Painter, a: egui::Pos2, (n, m): (usize, usize), (w, h): (f32, f32)) -> Vec<Rect> {
+    let mut out = Vec::new();
+    for j in 0..m {
+        for i in 0..n {
+            let r = Rect::from_min_size(a + vec2(i as f32 * (w + 3.0), -((j + 1) as f32) * (h + 3.0)), vec2(w, h));
+            p.rect_filled(r, 1.0, PV_BLUE);
+            p.rect_stroke(r, 1.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
+            out.push(r);
+        }
+    }
+    out
+}
+
+fn pv_field(p: &Painter, r: Rect) {
+    let at = fx(r);
+    pv_modules(p, at(0.15, 0.8), (5, 2), (28.0, 40.0));
+    let c = at(0.15, 0.8);
+    p.circle_stroke(c, 4.0, Stroke::new(1.4, Color32::WHITE));
+    text(p, at(0.62, 0.45), "PV1  4.30 kWc", GREY);
+    text(p, at(0.62, 0.58), "12 kg/m²", GREY);
+}
+
+fn pv_fill(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let pan = Rect::from_min_max(at(0.08, 0.08), at(0.92, 0.92));
+    p.rect_stroke(pan, 0.0, Stroke::new(1.4, ROOF), egui::StrokeKind::Inside);
+    let chimney = Rect::from_min_size(at(0.62, 0.3), vec2(22.0, 22.0));
+    p.rect_stroke(chimney, 0.0, Stroke::new(1.2, GREY), egui::StrokeKind::Inside);
+    let tiles = pv_modules(p, at(0.14, 0.86), (7, 3), (22.0, 30.0));
+    // The modules that would meet the obstacle are left out: painted over in the background colour.
+    for t in tiles.iter().filter(|t| t.expand(8.0).intersects(chimney)) {
+        p.rect_filled(*t, 0.0, Tokens::get().chrome_dark);
+    }
+}
+
+fn pv_strings_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let tiles = pv_modules(p, at(0.08, 0.75), (6, 2), (26.0, 36.0));
+    for (row, colour, mark) in [(0usize, CABLE_RED, "1.1"), (1, GREEN_EU, "2.1")] {
+        let centres: Vec<egui::Pos2> = tiles.iter().skip(row * 6).take(6).map(|t| t.center()).collect();
+        p.add(egui::Shape::line(centres.clone(), Stroke::new(2.0, colour)));
+        if let Some(last) = centres.last() {
+            text(p, *last + vec2(22.0, 0.0), mark, colour);
+        }
+    }
+    let inverter = Rect::from_min_size(at(0.75, 0.3), vec2(50.0, 34.0));
+    p.rect_stroke(inverter, 2.0, Stroke::new(1.2, Color32::WHITE), egui::StrokeKind::Inside);
+    text(p, inverter.left_bottom() + vec2(4.0, 10.0), "OND1", GREY);
+}
+
+fn pv_check_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    // Voltage of a string against the inverter's range: green inside, red above its highest.
+    let (x0, x1, y) = (at(0.1, 0.5).x, at(0.9, 0.5).x, at(0.1, 0.5).y);
+    p.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1.0, GREY));
+    let lo = x0 + (x1 - x0) * 0.2;
+    let hi = x0 + (x1 - x0) * 0.75;
+    p.line_segment([pos2(lo, y), pos2(hi, y)], Stroke::new(6.0, GREEN_EU));
+    p.line_segment([pos2(hi, y - 14.0), pos2(hi, y + 14.0)], Stroke::new(2.0, CABLE_RED));
+    text(p, pos2(lo, y + 22.0), "MPPT", GREEN_EU);
+    text(p, pos2(hi + 4.0, y - 20.0), "V max", CABLE_RED);
+    p.circle_filled(pos2(x0 + (x1 - x0) * 0.6, y), 5.0, Color32::WHITE);
+    p.circle_filled(pos2(x0 + (x1 - x0) * 0.85, y), 5.0, CABLE_RED);
+    text(p, pos2(x0 + (x1 - x0) * 0.55, y - 20.0), "1.1", Color32::WHITE);
+    text(p, pos2(x0 + (x1 - x0) * 0.82, y + 22.0), "2.1 !", CABLE_RED);
+}
+
 fn column(p: &Painter, r: Rect) {
     let at = fx(r);
     column_mark(p, at(0.3, 0.45), 2.2);
@@ -1581,6 +1689,10 @@ mod coverage_tests {
             "Title Block",
             "Curtain Wall",
             "Roof",
+            "Photovoltaic Field",
+            "Fill with Photovoltaic Modules",
+            "Photovoltaic String",
+            "Check Photovoltaic Strings",
             "Building Section",
             "Column",
             "Beam",

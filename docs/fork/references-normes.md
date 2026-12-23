@@ -52,7 +52,7 @@
 
 | Référence | Sert à | Où |
 |---|---|---|
-| ISO 16739-1 (IFC4) | export BIM des murs, ouvertures, pièces et gaines | `io/ifc.rs` |
+| ISO 16739-1 (IFC4) | export BIM des murs, ouvertures, pièces et gaines ; champs photovoltaïques en `IfcSolarDevice` SOLARPANEL et onduleurs en `IfcTransformer` INVERTER (vérifiés dans IFC4 ADD2 TC1) | `io/ifc.rs` |
 | ISO 32000 / ISO 32000-1 | lecture des PDF (encodage des textes, calques) | `io/pdf_layers.rs`, `pdf_underlay.rs` |
 | ISO 216 | formats de papier | `paper.rs` |
 | ISO 3098, ISO 128-2 | écriture et traits normalisés (ISO 128-20 est annulée, remplacée par ISO 128-2:2022) | `docs/fork/journal.md` (rien codé) |

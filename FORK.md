@@ -69,6 +69,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 ### Derniers travaux (détail dans le journal)
 
 - **Conversion CVC** (23 décembre) : blocs « ensemble » ouverts (bouches à leur place, tournées ou en miroir, gainable entre soufflage et reprise), gaines dessinées en bloc ou en polyligne épaisse, blocs non convertis annoncés ; clic sur un texte limité à ses lettres (codes de police non comptés, texte incliné)
+- **Photovoltaïque, étape 4** (23 décembre) : onglet Métrés « Photovoltaïque » (`PVTAKEOFF` : kWc, kg/m², production estimée d'après le productible saisi, matériel chiffré, Excel), champs sur micro-onduleurs (`microModules`, contrôlés), chaînes dans l'unifilaire, IFC `IfcSolarDevice` / `IfcTransformer` INVERTER. Pour la 3D : `PvArrayParams::micro_modules`
 - **Photovoltaïque, étape 3** (23 décembre) : chaînes (`PVSTRING` : réparties toutes seules ou cliquées, couleur, repère « 1.1 », onduleur et entrée MPPT), entrées de l'onduleur dans Propriétés, contrôle `PVCHECK` (tension au plus froid, plage MPPT, courant par entrée, chaînes semblables, rapport de puissance, chute de tension ; températures « à vérifier »), câble « solaire continu ». Pour la 3D : `PvPlaced::string`
 - **Photovoltaïque, étape 2** (23 décembre) : appareils dans le catalogue électrique (onduleurs de chaîne et hybride, micro-onduleur, optimiseur, coffrets continu et alternatif, boîte de jonction, parafoudre, coupure d'urgence, batteries murale et au sol, compteur de production, passerelle, borne de recharge, barrette de terre), dessinés à leur taille, calque `E-PV` ; câble « terre ». Pour la 3D : `DeviceParams::board_mm()` (hauteur, largeur, profondeur, face avant vers -y), `height_mm` = dessous
 - **Fenêtres en simples traits** (23 décembre) : à la conversion, une fenêtre est cherchée dans chaque vide de mur (deux morceaux alignés de même épaisseur, à moins de 4 m) traversé par des traits de fenêtre ; largeur du vide, mesurée le long du mur (marche aussi de travers) ; deux fenêtres de part et d'autre d'un trumeau ; un vide sans trait reste un passage ; calques de repères ignorés. Copie du plan de la maison : 8 → 13 fenêtres, 2,1 → 2,4 s
@@ -89,7 +90,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- Rien en cours : photovoltaïque étape 4 (résultats, métré, unifilaire, IFC) à valider.
+- Rien en cours : photovoltaïque étape 4 faite (métré et production estimée, micro-onduleurs, unifilaire, IFC) ; à essayer.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 

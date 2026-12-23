@@ -476,6 +476,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "coolload" => crate::heatloaddlg::open_cooling,
         "controltakeoff" => crate::ctrldlg::open,
         "electakeoff" => crate::elecdlg::open,
+        "pvtakeoff" => crate::pvdlg::open,
         "quantities" => crate::quantitiesdlg::open,
         "roomloss" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Losses),
         "openingdims" => crate::quantitiesdlg::dimension_openings,

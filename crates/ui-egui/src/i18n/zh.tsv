@@ -2312,3 +2312,18 @@ menu	View	视图
 	Edit Photovoltaic Field	编辑光伏阵列
 	Photovoltaic String	光伏组串
 	Check Photovoltaic Strings	检查光伏组串
+	Photovoltaic Quantities	光伏工程量
+	Click the lower left corner of the first module. On a roof, the field takes the slope of the pan and faces down it; elsewhere it is ballasted on a flat roof.	点击第一块组件的左下角。在屋顶上，阵列沿坡面的坡度并朝向下坡；其他位置则为平屋顶压载安装。
+	In Properties choose the module, the support, portrait or landscape, the rows and the columns, the tilt, the azimuth and the ballast.	在“属性”中选择组件、支架、竖放或横放、行数和列数、倾角、方位角和压载。
+	Properties give the modules, the peak power, the area and the load on the roof in kg/m².	“属性”给出组件数量、峰值功率、面积以及屋顶荷载（kg/m²）。
+	For micro-inverters, type the modules per micro-inverter (1 to 4) and its power: the field then needs no strings.	使用微型逆变器时，输入每台微型逆变器的组件数（1 至 4）及其功率：此时阵列无需组串。
+	Click on a pan of a roof, or inside a room closed by walls: the field fills it.	点击屋顶的一个坡面，或由墙围合的房间内部：阵列将其铺满。
+	The modules keep 500 mm from the edge. Typed with its options, the command also keeps 300 mm from obstacles given as closed polylines.	组件与边缘保持 500 mm。带选项输入命令时，还会与以闭合多段线给出的障碍物保持 300 mm。
+	Change the field afterwards in Properties, as one placed by hand.	之后在“属性”中修改阵列，与手动放置的阵列相同。
+	Click the modules of a string in the order they are wired, then press Enter. Each string has its colour and its mark (1.1: the first string of input 1).	按接线顺序点击一个组串的组件，然后按 Enter。每个组串有自己的颜色和编号（1.1：输入 1 的第一个组串）。
+	Or in Properties, type the modules per string and click Split into strings: the modules in no string are shared out row by row.	或在“属性”中输入每串组件数并点击“拆分为组串”：未入串的组件逐行分配。
+	Each string goes to an inverter, by default the only one in the drawing, and each new string to its next input (MPPT); change them in Properties under String to change. Its cables carry its name (OND1-1.1).	每个组串接到一台逆变器，默认是图中唯一的一台，每个新组串接到其下一个输入（MPPT）；可在“属性”的“要修改的组串”中更改。其电缆带有它的名称（OND1-1.1）。
+	Give the inverter its inputs in Properties: highest voltage, tracking range, current per input, number of inputs and its power.	在“属性”中给出逆变器的输入：最高电压、跟踪范围、每路输入电流、输入数量及其功率。
+	The check works out for each string its voltage at the coldest, its working voltage at the hottest and the coldest, its current and its cable's voltage drop. What is wrong shows in Properties under each string; the command line counts it.	检查计算每个组串在最冷时的电压、最热和最冷时的工作电压、电流以及电缆压降。问题显示在“属性”中各组串下方；命令行给出数量。
+	By default the coldest air is -10 °C, the hottest cells 70 °C and the drop limit 1 %: check them in the guide in force; other values are typed with the command (tMin, tCell, maxDrop). A field on micro-inverters is checked module by module, in its Properties.	默认最冷气温为 -10 °C，电池最高温度为 70 °C，压降限值为 1 %：请按现行指南核实；其他值可随命令输入（tMin、tCell、maxDrop）。微型逆变器阵列在其“属性”中逐块检查。
+	The Photovoltaic tab of the Quantities window gives the materials, their cost and the production estimated from the local yield you type.	“工程量”窗口的“光伏”选项卡给出材料、成本，以及根据您输入的当地发电量估算的发电量。

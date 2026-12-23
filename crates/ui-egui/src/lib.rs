@@ -44,6 +44,7 @@ pub mod dialogs;
 pub mod docking;
 mod drawing_fonts;
 pub mod elecdlg;
+pub mod pvdlg;
 pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
@@ -512,6 +513,7 @@ pub struct CadApp {
     pub ctrl_dlg: Option<ctrldlg::CtrlDlgState>,
     /// The Quantities window: its tab and the counts of the Architecture and Structure tabs ([`quantitiesdlg`]).
     pub quantities: quantitiesdlg::State,
+    pub pv_dlg: pvdlg::PvDlgState,
     /// The Checks window: its tab and the last answer of each check ([`checksdlg`]).
     pub checks: checksdlg::State,
     /// The Pipework Part Library window while open ([`partlibdlg`]).
@@ -665,6 +667,7 @@ impl CadApp {
             title_dlg: None,
             ctrl_dlg: None,
             quantities: Default::default(),
+            pv_dlg: Default::default(),
             checks: Default::default(),
             part_lib: None,
             hatch_dlg: None,

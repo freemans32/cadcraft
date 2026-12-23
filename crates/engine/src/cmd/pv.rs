@@ -13,7 +13,7 @@ const MAX_OBJECTS: usize = 10_000;
 
 const FIELD_KEYS: &[&str] = &[
     "name", "module", "support", "portrait", "rows", "columns", "gap", "rowGap", "backToBack", "tilt", "facing", "azimuth", "elevation", "clearance", "rails", "ballast",
-    "latitude", "frame", "cells", "glass", "showLabel", "labelHeight", "removed",
+    "latitude", "frame", "cells", "glass", "showLabel", "labelHeight", "removed", "microModules", "microPower",
 ];
 
 macro_rules! field_doc {
@@ -21,7 +21,8 @@ macro_rules! field_doc {
         "name?, module? (a catalogue id such as \"g430\", or {lengthMm, widthMm, powerWc, ...}), support? (onroof, ballast, integrated, ground, canopy, facade), portrait?, \
      rows?, columns?, gap? (mm between modules), rowGap? (mm between racks; default the shade gap of 21 December noon), backToBack? (east-west pairs), tilt? (degrees), \
      facing? (degrees from x: the way the modules face) or azimuth? (compass bearing, 180 south), elevation? (m), clearance? (mm), rails?, ballast? (kg per module), latitude?, \
-     frame? (black, aluminium), cells? (black, blue), glass? (backsheet, glassGlass), showLabel?, labelHeight? (mm), removed? ([[row, column], ...])"
+     frame? (black, aluminium), cells? (black, blue), glass? (backsheet, glassGlass), showLabel?, labelHeight? (mm), removed? ([[row, column], ...]), \
+     microModules? (modules on each micro-inverter, 1 to 4; 0: wired in strings), microPower? (W of one micro-inverter)"
     };
 }
 
@@ -61,7 +62,57 @@ pub fn specs() -> Vec<CommandSpec> {
                  highest voltage drop, default 1; check it in the guide in force)} → {strings: [{field, name, circuit, inverter, mppt, modules, wc, vocCold, vmpHot, vmpCold, \
                  iscHot, cableM, section, drop, problems}], inverters: [{tag, power, wc, ratio, problems}], problems}",
             ),
+        CommandSpec::new("pvtakeoff", "Photovoltaic Quantities", run_pvtakeoff).menu(&["Draw", "Architecture", "Photovoltaic Quantities"]).params(
+            "{yield? (kWh per kWc and per year where the installation stands, from a local source; gives the estimated production), \
+             prices? ({\"PV module|Generic 430 Wc|430 Wc\": euros each, \"PV mounting|Rail\": euros per metre, \"Device|Micro-inverter\": …}: adds `costing`), \
+             path? (an .xlsx file to write)} → {fields: [{name, support, model, modules, kwc, moduleM2, planM2, weightKg, kgPerM2, tiltDeg, strings, yearlyKwh}], \
+             modules, railsM, fixings (estimated: check with the fixing system), connectorPairs, devices, cables, kwc, moduleM2, weightKg, yieldKwhPerKwc, yearlyKwh, costing?, path?}",
+        ),
     ]
+}
+
+fn run_pvtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "pvtakeoff";
+    reject_unknown_params(CMD, p, &["yield", "prices", "path"])?;
+    let y = number(CMD, p, "yield")?;
+    if y.is_some_and(|y| !(0.0..=cadcraft_doc::MAX_PV_YIELD).contains(&y)) {
+        return Err(bad(CMD, format!("`yield` is 0 to {} kWh per kWc", cadcraft_doc::MAX_PV_YIELD)));
+    }
+    let mut t = s.doc()?.pv_takeoff(y);
+    if let Some(prices) = p.get("prices").filter(|v| !v.is_null()) {
+        let map = prices.as_object().ok_or_else(|| bad(CMD, "`prices` is an object of unit prices by line"))?;
+        if map.len() > 10_000 {
+            return Err(bad(CMD, "at most 10000 prices"));
+        }
+        let mut st = cadcraft_doc::TakeoffSettings::default();
+        for (k, v) in map {
+            let price = v.as_f64().and_then(cadcraft_doc::usable_price).ok_or_else(|| bad(CMD, format!("the price of `{k}` is a number of euros")))?;
+            st.prices.insert(k.clone(), price);
+        }
+        t.costing = Some(t.priced(&st));
+    }
+    let mut out = serde_json::to_value(&t).map_err(|e| other(e.to_string()))?;
+    if let Some(path) = str_param(p, "path").map(str::trim).filter(|x| !x.is_empty()) {
+        if path.len() > 1024 || path.contains('\0') {
+            return Err(bad(CMD, "`path` is not a usable file name"));
+        }
+        let path = std::path::Path::new(path);
+        if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("xlsx")) {
+            return Err(bad(CMD, "`path` is an .xlsx file"));
+        }
+        crate::file_access::check_write(path).map_err(other)?;
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
+        }
+        std::fs::write(path, t.to_xlsx().map_err(doc_err)?).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
+        out["path"] = json!(path.display().to_string());
+    }
+    if t.fields.is_empty() {
+        s.echo("No photovoltaic field in the drawing.");
+    } else {
+        s.echo(format!("Photovoltaic fields: {}, {:.2} kWc", t.fields.len(), t.kwc));
+    }
+    Ok(out)
 }
 
 fn parse_word<T: Copy>(cmd: &str, p: &Value, key: &str, list: &[(&str, T)]) -> Result<Option<T>> {
@@ -147,6 +198,8 @@ fn apply(cmd: &str, p: &Value, r: &mut PvArrayParams) -> Result<()> {
     r.rails = whole(cmd, p, "rails")?.unwrap_or(r.rails);
     r.ballast_kg = number(cmd, p, "ballast")?.unwrap_or(r.ballast_kg);
     r.latitude_deg = number(cmd, p, "latitude")?.unwrap_or(r.latitude_deg);
+    r.micro_modules = whole(cmd, p, "microModules")?.unwrap_or(r.micro_modules);
+    r.micro_power_w = number(cmd, p, "microPower")?.unwrap_or(r.micro_power_w);
     r.frame = parse_word(cmd, p, "frame", &[("black", PvFrame::Black), ("aluminium", PvFrame::Aluminium), ("aluminum", PvFrame::Aluminium), ("silver", PvFrame::Aluminium)])?.unwrap_or(r.frame);
     r.cells = parse_word(cmd, p, "cells", &[("black", PvCells::Black), ("blue", PvCells::Blue)])?.unwrap_or(r.cells);
     r.glass = parse_word(cmd, p, "glass", &[("backsheet", PvGlass::Backsheet), ("glassglass", PvGlass::GlassGlass)])?.unwrap_or(r.glass);
@@ -326,6 +379,8 @@ fn run_pvedit(s: &mut Session, p: &Value) -> Result<Value> {
     for (h, r) in &next {
         d.regenerate_pv_array(*h, r).map_err(doc_err)?;
     }
+    // The single-line diagrams count the modules of each inverter.
+    d.refresh_single_lines();
     Ok(json!({ "changed": next.len() }))
 }
 
@@ -517,6 +572,7 @@ fn run_pvstring(s: &mut Session, p: &Value) -> Result<Value> {
     }
     f.validate().map_err(doc_err)?;
     s.doc_mut()?.regenerate_pv_array(h, &f).map_err(doc_err)?;
+    s.doc_mut()?.refresh_single_lines();
     let list: Vec<Value> =
         f.strings.iter().map(|x| json!({ "name": x.name, "circuit": x.circuit(), "modules": x.modules.len(), "inverter": x.inverter, "mppt": x.mppt })).collect();
     Ok(json!({ "strings": list }))

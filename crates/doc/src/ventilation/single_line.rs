@@ -1,6 +1,7 @@
 //! The single-line diagram of the electrical installation: for each distribution board a busbar fed by its main breaker, and a branch for each of its circuits
 //! with its breaker, its cable, its load and the short-circuit currents. It is a block reference with its settings in extended data; the circuits are read
-//! again when it is redrawn, and naming, sizing or editing a circuit redraws the diagrams of the drawing, as it does the legends.
+//! again when it is redrawn, and naming, sizing or editing a circuit redraws the diagrams of the drawing, as it does the legends. A photovoltaic
+//! installation adds a chain for each inverter (and each field on micro-inverters): modules, direct current box, inverter, alternating current box, board.
 
 use cadcraft_geom::{PolyVertex, Vec2};
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,15 @@ pub fn single_line_of(e: &crate::Entity) -> Option<SingleLineParams> {
         EntityKind::Insert(_) => SingleLineParams::from_xdata(&e.common.xdata),
         _ => None,
     }
+}
+
+/// One chain of the photovoltaic part of the diagram, the texts of its boxes from the modules to the board.
+struct PvColumn {
+    modules: String,
+    dc_box: Option<String>,
+    inverter: String,
+    ac_box: String,
+    board: String,
 }
 
 impl crate::Drawing {
@@ -181,10 +191,95 @@ impl crate::Drawing {
             }
             x0 += width + BRANCH_MM * 0.5;
         }
-        if groups.is_empty() {
+        let pv = self.pv_columns(&reports, wanted);
+        for c in &pv {
+            let x = x0 + BRANCH_MM / 2.0;
+            let solar = cable_layer_of(CableUsage::Solar, "");
+            // From the modules down to the board: the direct current side on the solar layer, the alternating side on the diagram's.
+            let mut boxes: Vec<(&'static str, String)> = vec![(solar, c.modules.clone())];
+            if let Some(dc) = &c.dc_box {
+                boxes.push((solar, dc.clone()));
+            }
+            boxes.push((SINGLE_LINE_LAYER, c.inverter.clone()));
+            boxes.push((SINGLE_LINE_LAYER, c.ac_box.clone()));
+            boxes.push((SINGLE_LINE_LAYER, c.board.clone()));
+            for (k, (layer, text)) in boxes.iter().enumerate() {
+                let y = -1200.0 - k as f64 * 1300.0;
+                pieces.push(HvacPiece { layer, kind: rect(u(x), u(y), u(BRANCH_MM * 0.8), u(500.0)) });
+                pieces.push(HvacPiece { layer, kind: label(Vec2::new(u(x), u(y)), h, text.clone()) });
+                if k + 1 < boxes.len() {
+                    pieces.push(HvacPiece { layer, kind: line((u(x), u(y - 250.0)), (u(x), u(y - 1050.0))) });
+                }
+            }
+            x0 += BRANCH_MM * 1.2;
+        }
+        if groups.is_empty() && pv.is_empty() {
             pieces.push(HvacPiece { layer: SINGLE_LINE_LAYER, kind: label_left(Vec2::new(0.0, u(-600.0)), h, "-".to_string()) });
         }
         Ok(pieces)
+    }
+
+    /// The chains of the photovoltaic installation, one for each inverter strings go to and one for each field on micro-inverters, those that feed
+    /// board `wanted` (every one when it is empty).
+    fn pv_columns(&self, reports: &[super::CircuitReport], wanted: &str) -> Vec<PvColumn> {
+        let devices: Vec<super::DeviceParams> = self.model.iter().filter_map(|e| device_of(e)).filter(|d| d.kind.is_pv()).collect();
+        // A box of a kind: the only one drawn is named, else the kind alone.
+        let only = |kind: DeviceKind| {
+            let list: Vec<&super::DeviceParams> = devices.iter().filter(|d| d.kind == kind).collect();
+            match list.as_slice() {
+                [d] if !d.name.trim().is_empty() => format!("{} {}", kind.name(), d.name.trim()),
+                _ => kind.name().to_string(),
+            }
+        };
+        let board_of = |circuit: &str| {
+            reports.iter().find(|r| !circuit.trim().is_empty() && same_network(&r.name, circuit)).map(|r| r.panel.clone()).unwrap_or_default()
+        };
+        // The modules of each inverter: count and peak power.
+        let mut by_inverter: Vec<(String, usize, f64)> = Vec::new();
+        let mut micro: Vec<(String, usize, f64, usize)> = Vec::new();
+        for f in self.model.iter().filter_map(|e| super::pv_array_of(e)) {
+            let present: std::collections::HashSet<(u32, u32)> = f.modules().iter().map(|m| (m.row, m.column)).collect();
+            if f.micro_modules > 0 {
+                micro.push((f.name.clone(), present.len(), present.len() as f64 * f.module.power_wc, f.micro_count()));
+                continue;
+            }
+            for st in f.strings.iter().filter(|st| !st.inverter.trim().is_empty()) {
+                let n = st.modules.iter().filter(|m| present.contains(m)).count();
+                match by_inverter.iter_mut().find(|(t, _, _)| same_network(t, &st.inverter)) {
+                    Some(e) => (e.1, e.2) = (e.1 + n, e.2 + n as f64 * f.module.power_wc),
+                    None => by_inverter.push((st.inverter.trim().to_string(), n, n as f64 * f.module.power_wc)),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (tag, n, wc) in by_inverter {
+            let inverter = devices.iter().find(|d| d.pv_input().is_some() && same_network(&d.name, &tag));
+            let board = inverter.map(|d| board_of(&d.circuit)).unwrap_or_default();
+            if !wanted.is_empty() && !same_network(&board, wanted) {
+                continue;
+            }
+            let power = inverter.filter(|d| d.power_w > 0.0).map_or(String::new(), |d| format!("  {:.1} kW", d.power_w / 1000.0));
+            out.push(PvColumn {
+                modules: format!("{n} modules  {:.2} kWc", wc / 1000.0),
+                dc_box: Some(only(DeviceKind::DcBox)),
+                inverter: format!("{tag}{power}"),
+                ac_box: only(DeviceKind::AcBox),
+                board: if board.is_empty() { "-".into() } else { board },
+            });
+        }
+        let micro_board = devices.iter().find(|d| d.kind == DeviceKind::MicroInverter).map(|d| board_of(&d.circuit)).unwrap_or_default();
+        if wanted.is_empty() || same_network(&micro_board, wanted) {
+            for (name, n, wc, count) in micro {
+                out.push(PvColumn {
+                    modules: format!("{name}  {n} modules  {:.2} kWc", wc / 1000.0),
+                    dc_box: None,
+                    inverter: format!("{count} × {}", DeviceKind::MicroInverter.name()),
+                    ac_box: only(DeviceKind::AcBox),
+                    board: if micro_board.is_empty() { "-".into() } else { micro_board.clone() },
+                });
+            }
+        }
+        out
     }
 
     /// Adds a diagram with its upper left corner at `at`.

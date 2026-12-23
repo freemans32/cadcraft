@@ -227,6 +227,8 @@ impl PvSupport {
 /// The most strings of one field and the most modules of one string.
 pub const MAX_PV_STRINGS: usize = 500;
 pub const MAX_PV_STRING_MODULES: usize = 200;
+/// The most modules one micro-inverter takes.
+pub const MAX_MICRO_MODULES: u32 = 4;
 
 /// Modules wired in series, in the order they were given, to one input (MPPT) of an inverter.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -307,6 +309,10 @@ pub struct PvArrayParams {
     /// The strings the modules are wired in.
     #[serde(default)]
     pub strings: Vec<PvString>,
+    /// The modules on each micro-inverter under the field (1 to 4), 0 when the field is wired in strings to an inverter.
+    pub micro_modules: u32,
+    /// The power of one micro-inverter, W (0: not given).
+    pub micro_power_w: f64,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -341,6 +347,8 @@ impl Default for PvArrayParams {
             ballast_kg: 0.0,
             removed: Vec::new(),
             strings: Vec::new(),
+            micro_modules: 0,
+            micro_power_w: 0.0,
             show_label: true,
             label_height_mm: default_label_mm(),
             units: HvacUnits::default(),
@@ -441,6 +449,9 @@ impl PvArrayParams {
         }
         if self.strings.len() > MAX_PV_STRINGS || self.strings.iter().any(|s| s.modules.len() > MAX_PV_STRING_MODULES || s.mppt > 64) {
             return Err(invalid(format!("A field has at most {MAX_PV_STRINGS} strings of {MAX_PV_STRING_MODULES} modules, on inputs 1 to 64.")));
+        }
+        if self.micro_modules > MAX_MICRO_MODULES || !ok(self.micro_power_w, 0.0, 10_000.0) {
+            return Err(invalid(format!("A micro-inverter takes 0 to {MAX_MICRO_MODULES} modules and gives 0 to 10000 W.")));
         }
         for st in &self.strings {
             check_name("string", &st.name)?;
@@ -549,6 +560,11 @@ impl PvArrayParams {
             }
         }
         out
+    }
+
+    /// The micro-inverters under the field: one for every `micro_modules` modules standing.
+    pub fn micro_count(&self) -> usize {
+        if self.micro_modules == 0 { 0 } else { self.modules().len().div_ceil(self.micro_modules as usize) }
     }
 
     pub fn count(&self) -> PvCount {

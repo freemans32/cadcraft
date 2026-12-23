@@ -93,3 +93,28 @@ fn a_diagram_is_redrawn_with_the_circuits_it_reads_and_keeps_its_settings() {
     assert!(after.contains(&"20 A C".to_string()), "{after:?}");
     assert_eq!(single_line_of(d.entity(h).unwrap()).map(|x| x.options.source_ka), Some(25.0), "the settings are kept");
 }
+
+/// The photovoltaic installation is drawn from the modules to the board: a chain for the inverter its strings go to, through the boxes, to the board
+/// the inverter's circuit starts from; a field on micro-inverters has its own chain, without a direct current box.
+#[test]
+fn the_photovoltaic_chain_runs_from_the_modules_through_the_inverter_to_the_board() {
+    let mut d = installation();
+    let mut inv = DeviceParams::new(DeviceKind::StringInverter, "OND1", units());
+    inv.circuit = "TD1-C1".into();
+    inv.power_w = 3000.0;
+    d.add_device(&Space::Model, Common::default(), &inv, Vec2::new(-5000.0, 0.0), 0.0).unwrap();
+    d.add_device(&Space::Model, Common::default(), &DeviceParams::new(DeviceKind::DcBox, "CC1", units()), Vec2::new(-6000.0, 0.0), 0.0).unwrap();
+    let mut field = PvArrayParams { rows: 1, columns: 6, ..PvArrayParams::default() };
+    field.strings = vec![PvString { name: "1.1".into(), modules: (0..6).map(|c| (0, c)).collect(), inverter: "OND1".into(), mppt: 1 }];
+    d.add_pv_array(&Space::Model, Common::default(), Vec2::new(0.0, 20_000.0), field).unwrap();
+    let roof = PvArrayParams { name: "PV2".into(), rows: 1, columns: 3, micro_modules: 1, ..PvArrayParams::default() };
+    d.add_pv_array(&Space::Model, Common::default(), Vec2::new(0.0, 40_000.0), roof).unwrap();
+    let t = texts(&d.generate_single_line(&SingleLineParams::new(units())).unwrap());
+    assert!(t.iter().any(|x| x.starts_with("6 modules")), "{t:?}");
+    assert!(t.iter().any(|x| x.contains("CC1")) && t.iter().any(|x| x.starts_with("OND1") && x.contains("3.0 kW")), "{t:?}");
+    assert!(t.iter().filter(|x| *x == "TD1").count() >= 2, "the board above its busbar and at the end of the chain: {t:?}");
+    assert!(t.iter().any(|x| x.starts_with("3 × ")), "three micro-inverters for three modules: {t:?}");
+    // The diagram of another board leaves the inverter of TD1 out.
+    let other = texts(&d.generate_single_line(&SingleLineParams { board: "TD9".into(), ..SingleLineParams::new(units()) }).unwrap());
+    assert!(!other.iter().any(|x| x.starts_with("OND1")), "{other:?}");
+}
