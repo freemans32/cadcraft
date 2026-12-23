@@ -1,8 +1,9 @@
 //! Photovoltaic fields: each module where the field says it is (`PvArrayParams::modules`), its rails, and what holds them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use cadcraft_doc::{Handle, PvArrayParams, PvCells, PvFrame, PvGlass, PvPlaced, PvSupport};
+use cadcraft_color::Rgb;
+use cadcraft_doc::{EntityKind, Handle, PV_STRING_LAYER, PvArrayParams, PvCells, PvFrame, PvGlass, PvPlaced, PvSupport};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::of;
@@ -12,6 +13,8 @@ use crate::scene::{Ink, Scene, darker};
 /// The frame's face round the glass, and the side of a rail, mm.
 const RIM_MM: f64 = 14.0;
 const RAIL_MM: f64 = 40.0;
+/// The band that shows a string on the glass, mm.
+const BAND_MM: f64 = 60.0;
 /// The most supports along a row.
 const MAX_LEGS: usize = 200;
 
@@ -44,6 +47,8 @@ impl Scene {
         let frame = of(if p.frame == PvFrame::Black { "dark" } else { "chrome" });
         let back = if p.glass == PvGlass::GlassGlass { cells } else { of("ceramic") };
         let (rgb, edge) = (k.face(), Ink { rgb: darker(k.face()), aci7: false });
+        // The middle of each module's underside, and the way it faces.
+        let mut middles: HashMap<(u32, u32), (Vec3, Vec3)> = HashMap::new();
         let corner = |m: &PvPlaced, j: usize| world(m.corners[j]).to3(u(m.heights_mm[j]));
         for m in &modules {
             let low = [0, 1, 2, 3].map(|j| corner(m, j));
@@ -51,6 +56,7 @@ impl Scene {
             let n = along.cross(up);
             // On a wall it already faces out.
             let n = if n.z < -1e-6 { n * -1.0 } else { n };
+            middles.insert((m.row, m.column), ((low[0] + low[2]) * 0.5, n));
             let top = low.map(|q| q + n * u(p.module.thickness_mm));
             let (a, b) = (along * u(RIM_MM), up * u(RIM_MM));
             let glass = [top[0] + a + b, top[1] - a + b, top[2] - a - b, top[3] + a - b];
@@ -66,6 +72,7 @@ impl Scene {
                 self.seg(top[j], top[q], edge, h);
             }
         }
+        self.strings(p, &middles, mm, (k, h));
         if p.support == PvSupport::Integrated {
             return;
         }
@@ -92,6 +99,39 @@ impl Scene {
         };
         for q in planes {
             self.legs(q, &legs, (u(p.elevation_mm), p.support == PvSupport::Ballast), mm, (k, h));
+        }
+    }
+
+    /// The strings of a field: the lead from module to module under them, and on the glass a band of the colour the string has on the plan.
+    fn strings(&mut self, p: &PvArrayParams, middles: &HashMap<(u32, u32), (Vec3, Vec3)>, mm: f64, (k, h): (Ink, Handle)) {
+        if p.strings.is_empty() {
+            return;
+        }
+        let u = |v: f64| v / mm;
+        // The plan's own lines, one for each string of two modules or more, tell its colours.
+        let colours: Vec<Rgb> = p
+            .generate()
+            .unwrap_or_default()
+            .iter()
+            .filter(|x| x.layer.starts_with(PV_STRING_LAYER) && matches!(x.kind, EntityKind::LwPolyline(_)))
+            .map(|x| x.layer.rsplit_once('#').and_then(|(_, hex)| u32::from_str_radix(hex, 16).ok()))
+            .map(|c| c.map_or(k.face(), |c| Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)))
+            .collect();
+        let wired = p.strings.iter().map(|s| s.modules.iter().filter_map(|m| middles.get(m)).collect::<Vec<_>>()).filter(|v| v.len() > 1);
+        for (at, rgb) in wired.zip(colours) {
+            for w in at.windows(2) {
+                let [(a, n), (b, m)] = w else { continue };
+                self.brush = of("dark");
+                self.bar(*a - *n * u(12.0), *b - *m * u(12.0), u(12.0), (k, h));
+                let along = (*b - *a).normalized();
+                // From one rack to the next the lead goes down, not through the air.
+                if along.dot(*n).abs() > 0.05 {
+                    continue;
+                }
+                let (over, side) = (*n * u(p.module.thickness_mm + 6.0), along.cross(*n) * u(BAND_MM / 2.0));
+                self.brush = 0;
+                self.quad([*a + over - side, *b + over - side, *b + over + side, *a + over + side], rgb, h);
+            }
         }
     }
 

@@ -264,6 +264,23 @@ fn photovoltaic_modules_lie_over_their_roof() {
     assert!(low.abs() < 1e-6, "{low}");
 }
 
+/// Each string of a field is a band on its modules, in a colour of its own, just over the glass; no string, no band.
+#[test]
+fn photovoltaic_strings_run_over_their_modules() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let h = s.execute("pvadd", &json!({"at": [0, 0], "support": "ballast", "rows": 2, "columns": 6})).unwrap()["handle"].clone();
+    let colours = |s: &Session| cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).tris.iter().map(|t| (t.rgb, t.p)).collect::<Vec<_>>();
+    let bare = colours(&s);
+    s.execute("pvstring", &json!({"handle": h, "size": 6})).unwrap();
+    let bands: Vec<_> = colours(&s).into_iter().filter(|x| !bare.iter().any(|b| b.0 == x.0)).collect();
+    assert!(bands.iter().any(|x| x.0 != bands[0].0), "a colour each");
+    let field = s.doc().unwrap().model.iter().find_map(|e| cadcraft_engine::doc::pv_array_of(e)).unwrap();
+    let top = field.modules().iter().flat_map(|m| m.heights_mm).fold(0.0, f64::max) + field.module.thickness_mm;
+    assert!(bands.iter().flat_map(|x| x.1).all(|p| p.z > field.elevation_mm && p.z < top));
+}
+
 /// A probe with no height of its own sits on the duct beside its symbol, a water one on the pipe, and one with nothing beside it is not drawn.
 #[test]
 fn control_devices_sit_on_the_run_beside_them() {
