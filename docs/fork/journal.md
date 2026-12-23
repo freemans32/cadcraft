@@ -4,6 +4,15 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (fenêtres en traits : murs en couches, suite)
+
+Retour du contrôle côté 3D sur le plan de sept niveaux : 640 → 320 fenêtres, résultat stable, 80 → 55 s, mais une régression et deux défauts.
+
+- **Fentes dans la façade** : les vides de toutes les couches sont maintenant rebouchés d'abord, dans l'ordre où ils ont été trouvés, puis les fenêtres et les baies sont posées. Avant, le vide d'une couche mince pouvait être pris pour celui du bouchon tout neuf de la couche voisine, et restait ouvert. Le test des trois couches vérifie maintenant aussi que chaque couche a, devant la baie, un mur de sa propre épaisseur.
+- **Fenêtres perdues** : chaque baie part d'un vide de la couche la plus épaisse, et lui rattache seulement les vides des autres couches qu'il recouvre. Deux fenêtres d'une même couche, de part et d'autre d'un trumeau, restent deux fenêtres même si un grand vide d'une autre couche est en face des deux. Nouveau test.
+- **Doublons** : une lame d'air jusqu'à 150 mm entre les couches, ou un mur dessiné deux fois au même endroit, donnent aussi une seule baie. Si la fenêtre de la couche principale ne peut pas être posée, la première couche qui en reçoit une la garde, et les suivantes ont une baie.
+- Copie du plan de la maison : mêmes portes et fenêtres qu'avant. Les portes proches ne sont pas touchées. Mesures du gros plan à refaire côté 3D.
+
 ## 23 décembre (photovoltaïque, étape 3, les chaînes et leur contrôle)
 
 - **Chaînes** : `PVSTRING` répartit tout seul les modules restants en chaînes d'un nombre donné (rangée par rangée, en serpentin), ou fait une chaîne des modules cliqués dans l'ordre. Chaque chaîne a sa couleur et son repère sur le plan (« 1.1 » = entrée 1, première chaîne), son onduleur et son entrée (MPPT). Les nouvelles chaînes vont tour à tour sur les entrées de l'onduleur du dessin.
