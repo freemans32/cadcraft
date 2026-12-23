@@ -497,28 +497,39 @@ impl Frame {
         let (wf, hf) = (f64::from(self.width), f64::from(self.height));
         // Each on the image: its ends, how many steps, its colour.
         type Stroke = ((f64, f64, f64), (f64, f64, f64), f64, Option<Rgb>, Handle);
-        let strokes: Vec<Stroke> = segs[0]
-            .par_iter()
-            .chain(segs[1].par_iter())
-            .with_min_len(4096)
-            .filter_map(|s| {
-                let (mut qa, mut qb) = (eye.frame(s.a), eye.frame(s.b));
-                if eye.persp && (qa.z < eye.near || qb.z < eye.near) {
-                    let ends = eye.in_front(&[qa, qb]);
-                    (qa, qb) = (*ends.first()?, *ends.get(1)?);
-                }
-                let (a, b) = (eye.screen(qa), eye.screen(qb));
-                let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
-                let out = a.0.max(b.0) < 0.0 || a.0.min(b.0) > wf || a.1.max(b.1) < 0.0 || a.1.min(b.1) > hf;
-                (steps.is_finite() && !out).then(|| (a, b, steps.max(1.0), if s.aci7 { ink } else { Some(s.rgb) }, s.handle))
-            })
-            .collect();
+        let stroke = |s: &Seg| -> Option<Stroke> {
+            let (mut qa, mut qb) = (eye.frame(s.a), eye.frame(s.b));
+            if eye.persp && (qa.z < eye.near || qb.z < eye.near) {
+                let ends = eye.in_front(&[qa, qb]);
+                (qa, qb) = (*ends.first()?, *ends.get(1)?);
+            }
+            let (a, b) = (eye.screen(qa), eye.screen(qb));
+            let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
+            let out = a.0.max(b.0) < 0.0 || a.0.min(b.0) > wf || a.1.max(b.1) < 0.0 || a.1.min(b.1) > hf;
+            (steps.is_finite() && !out).then(|| (a, b, steps.max(1.0), if s.aci7 { ink } else { Some(s.rgb) }, s.handle))
+        };
         let (w, size) = (self.width, band(self.width, self.height));
+        // Cut in pieces, for each its strokes and the ones every band may show, in their order: a band does not go through all of them.
+        let tall = (size / (w as usize).max(1)).max(1) as f64;
+        let count = (self.height as usize).div_ceil(tall as usize);
+        let piece = |segs: &[Seg]| {
+            let (mut strokes, mut by) = (Vec::with_capacity(segs.len()), vec![Vec::new(); count]);
+            for s in segs.iter().filter_map(stroke) {
+                let (from, to) = ((s.0.1.min(s.1.1).max(0.0) / tall) as usize, (s.0.1.max(s.1.1).max(0.0) / tall) as usize);
+                for band in by.iter_mut().take(to.saturating_add(1)).skip(from) {
+                    band.push(strokes.len() as u32);
+                }
+                strokes.push(s);
+            }
+            (strokes, by)
+        };
+        let pieces: Vec<(Vec<Stroke>, Vec<Vec<u32>>)> = segs[0].par_chunks(8192).chain(segs[1].par_chunks(8192)).map(piece).collect();
         let bands = self.rgba.par_chunks_mut(size * 4).zip(self.pick.par_chunks_mut(size)).zip(self.depth.par_chunks_mut(size));
         bands.enumerate().for_each(|(k, ((cs, ps), ds))| {
             let (y0, y1) = rows(k, size, ds.len(), w);
             let (top, end) = (y0 as f64, y1 as f64);
-            for &(a, b, steps, rgb, handle) in &strokes {
+            let mine = pieces.iter().flat_map(|(strokes, by)| by.get(k).into_iter().flatten().filter_map(|i| strokes.get(*i as usize)));
+            for &(a, b, steps, rgb, handle) in mine {
                 if a.1.max(b.1) < top || a.1.min(b.1) >= end {
                     continue;
                 }
