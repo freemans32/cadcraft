@@ -114,6 +114,7 @@ impl RiserMedium {
             CableUsage::Safety => Some(RiserMedium::Safety),
             CableUsage::Bus => Some(RiserMedium::Bus),
             CableUsage::Remote => Some(RiserMedium::Remote),
+            CableUsage::Earth => None,
         }
     }
 }

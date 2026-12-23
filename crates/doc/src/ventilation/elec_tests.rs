@@ -131,3 +131,19 @@ fn a_distribution_board_has_the_size_and_the_underside_that_are_given() {
         }
     }
 }
+
+#[test]
+fn every_photovoltaic_device_is_drawn_as_its_box_on_its_own_layer_and_keeps_its_size() {
+    let units = HvacUnits { mm_per_unit: 1.0 };
+    for kind in DeviceKind::ALL.into_iter().filter(|k| k.is_pv()) {
+        let mut p = DeviceParams::new(kind, "X1", units);
+        let (_, w, d) = p.board_mm();
+        assert_eq!(outline_mm(&p), (w, d), "{kind:?}: the plan shows its width by its depth");
+        assert_eq!(p.layer(), PV_DEVICE_LAYER, "{kind:?}");
+        assert_eq!(DeviceKind::parse(kind.name()), Some(kind));
+        // A size typed over: the plan follows it and the object keeps it.
+        p.board_width_mm = Some(w + 100.0);
+        assert!(outline_mm(&p).0 > w, "{kind:?}");
+        assert_eq!(DeviceParams::from_xdata(&p.to_xdata().unwrap()).unwrap(), p);
+    }
+}

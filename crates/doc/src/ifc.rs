@@ -427,6 +427,10 @@ impl Drawing {
                     dv.board_depth_mm.unwrap_or(150.0),
                     dv.board_height_mm.unwrap_or(600.0),
                 )
+            } else if dv.kind.default_box_mm().is_some() {
+                // The IFC class of each photovoltaic device is still to check in the specification: a proxy with its true box until then.
+                let (tall, w, deep) = dv.board_mm();
+                ("IFCBUILDINGELEMENTPROXY", w, deep, tall)
             } else {
                 ("IFCOUTLET", 80.0, 80.0, 80.0)
             };

@@ -33,6 +33,9 @@ pub const DEVICE_LAYER: &str = "E-DEVICE";
 pub const LIGHT_LAYER: &str = "E-LIGHT";
 pub const PANEL_LAYER: &str = "E-PANEL";
 pub const SAFETY_LAYER: &str = "E-SAFETY";
+/// The devices of a photovoltaic installation: inverters, protection boxes, batteries, the earth bar.
+pub const PV_DEVICE_LAYER: &str = "E-PV";
+pub const CABLE_EARTH_LAYER: &str = "E-CABLE-EARTH";
 
 /// The longest name of a circuit or of a device tag.
 pub const MAX_CIRCUIT_NAME_CHARS: usize = 32;
@@ -75,11 +78,13 @@ pub enum CableUsage {
     Bus,
     /// A remote control cable (télécommande): from a wired remote control or a thermostat to its unit. Not a bus, not a power cable.
     Remote,
+    /// An earth conductor: the frames and rails of a photovoltaic field to the earth bar. It carries no load.
+    Earth,
 }
 
 impl CableUsage {
-    pub const ALL: [CableUsage; 6] =
-        [CableUsage::Power, CableUsage::Lighting, CableUsage::Data, CableUsage::Safety, CableUsage::Bus, CableUsage::Remote];
+    pub const ALL: [CableUsage; 7] =
+        [CableUsage::Power, CableUsage::Lighting, CableUsage::Data, CableUsage::Safety, CableUsage::Bus, CableUsage::Remote, CableUsage::Earth];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -89,12 +94,13 @@ impl CableUsage {
             CableUsage::Safety => "safety",
             CableUsage::Bus => "bus",
             CableUsage::Remote => "remote",
+            CableUsage::Earth => "earth",
         }
     }
 
     /// Whether the cables of this use carry no power worth a calculation: data, bus and remote controls.
     pub fn is_signal(self) -> bool {
-        matches!(self, CableUsage::Data | CableUsage::Bus | CableUsage::Remote)
+        matches!(self, CableUsage::Data | CableUsage::Bus | CableUsage::Remote | CableUsage::Earth)
     }
 
     pub fn parse(text: &str) -> Option<CableUsage> {
@@ -106,6 +112,7 @@ impl CableUsage {
             "securite" | "sécurité" | "ssi" | "baes" => Some(CableUsage::Safety),
             "gtb" | "bacnet" | "modbus" | "knx" => Some(CableUsage::Bus),
             "telecommande" | "télécommande" | "commande" | "remotecontrol" | "remote control" | "thermostat" => Some(CableUsage::Remote),
+            "terre" | "pe" | "masse" | "ground" => Some(CableUsage::Earth),
             _ => None,
         })
     }
@@ -118,6 +125,7 @@ impl CableUsage {
             CableUsage::Safety => CABLE_SAFETY_LAYER,
             CableUsage::Bus => CABLE_BUS_LAYER,
             CableUsage::Remote => CABLE_REMOTE_LAYER,
+            CableUsage::Earth => CABLE_EARTH_LAYER,
         }
     }
 
@@ -409,10 +417,26 @@ pub enum DeviceKind {
     Emergency,
     ExitSign,
     Panel,
+    // The devices of a photovoltaic installation, and a charging point.
+    StringInverter,
+    HybridInverter,
+    MicroInverter,
+    Optimiser,
+    DcBox,
+    AcBox,
+    JunctionBox,
+    SurgeBox,
+    EmergencyCutOff,
+    WallBattery,
+    FloorBattery,
+    ProductionMeter,
+    Gateway,
+    ChargingPoint,
+    EarthBar,
 }
 
 impl DeviceKind {
-    pub const ALL: [DeviceKind; 17] = [
+    pub const ALL: [DeviceKind; 32] = [
         DeviceKind::Socket,
         DeviceKind::SocketSpecial,
         DeviceKind::Switch,
@@ -430,6 +454,21 @@ impl DeviceKind {
         DeviceKind::Emergency,
         DeviceKind::ExitSign,
         DeviceKind::Panel,
+        DeviceKind::StringInverter,
+        DeviceKind::HybridInverter,
+        DeviceKind::MicroInverter,
+        DeviceKind::Optimiser,
+        DeviceKind::DcBox,
+        DeviceKind::AcBox,
+        DeviceKind::JunctionBox,
+        DeviceKind::SurgeBox,
+        DeviceKind::EmergencyCutOff,
+        DeviceKind::WallBattery,
+        DeviceKind::FloorBattery,
+        DeviceKind::ProductionMeter,
+        DeviceKind::Gateway,
+        DeviceKind::ChargingPoint,
+        DeviceKind::EarthBar,
     ];
 
     pub fn name(self) -> &'static str {
@@ -451,6 +490,21 @@ impl DeviceKind {
             DeviceKind::Emergency => "Emergency light",
             DeviceKind::ExitSign => "Exit sign",
             DeviceKind::Panel => "Distribution board",
+            DeviceKind::StringInverter => "String inverter",
+            DeviceKind::HybridInverter => "Hybrid inverter",
+            DeviceKind::MicroInverter => "Micro-inverter",
+            DeviceKind::Optimiser => "Power optimiser",
+            DeviceKind::DcBox => "DC protection box",
+            DeviceKind::AcBox => "AC protection box",
+            DeviceKind::JunctionBox => "Junction box",
+            DeviceKind::SurgeBox => "Surge protection box",
+            DeviceKind::EmergencyCutOff => "Emergency cut-off",
+            DeviceKind::WallBattery => "Wall battery",
+            DeviceKind::FloorBattery => "Floor battery",
+            DeviceKind::ProductionMeter => "Production meter",
+            DeviceKind::Gateway => "Monitoring gateway",
+            DeviceKind::ChargingPoint => "Charging point",
+            DeviceKind::EarthBar => "Earth bar",
         }
     }
 
@@ -470,7 +524,65 @@ impl DeviceKind {
             DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight | DeviceKind::WallLight | DeviceKind::StripLight => "L",
             DeviceKind::Emergency | DeviceKind::ExitSign => "S",
             DeviceKind::Panel => "TD",
+            DeviceKind::StringInverter | DeviceKind::HybridInverter => "OND",
+            DeviceKind::MicroInverter => "MO",
+            DeviceKind::Optimiser => "OPT",
+            DeviceKind::DcBox => "CC",
+            DeviceKind::AcBox => "CA",
+            DeviceKind::JunctionBox => "BJ",
+            DeviceKind::SurgeBox => "PF",
+            DeviceKind::EmergencyCutOff => "AU",
+            DeviceKind::WallBattery | DeviceKind::FloorBattery => "BAT",
+            DeviceKind::ProductionMeter => "CPV",
+            DeviceKind::Gateway => "GW",
+            DeviceKind::ChargingPoint => "IRVE",
+            DeviceKind::EarthBar => "MT",
         }
+    }
+
+    /// Whether it belongs to a photovoltaic installation (drawn on its own layer).
+    pub fn is_pv(self) -> bool {
+        matches!(
+            self,
+            DeviceKind::StringInverter
+                | DeviceKind::HybridInverter
+                | DeviceKind::MicroInverter
+                | DeviceKind::Optimiser
+                | DeviceKind::DcBox
+                | DeviceKind::AcBox
+                | DeviceKind::JunctionBox
+                | DeviceKind::SurgeBox
+                | DeviceKind::EmergencyCutOff
+                | DeviceKind::WallBattery
+                | DeviceKind::FloorBattery
+                | DeviceKind::ProductionMeter
+                | DeviceKind::Gateway
+                | DeviceKind::EarthBar
+        )
+    }
+
+    /// The size of a device drawn as a box, mm: its height, its width and its depth (the plan shows the width by the depth); `None` for a
+    /// symbol that is only a point. Generic sizes to type over with the product's.
+    pub fn default_box_mm(self) -> Option<(f64, f64, f64)> {
+        Some(match self {
+            DeviceKind::Panel => (1000.0, 600.0, 400.0),
+            DeviceKind::StringInverter => (600.0, 450.0, 200.0),
+            DeviceKind::HybridInverter => (700.0, 500.0, 200.0),
+            // Under a module, lying flat: its thickness, then its size on the roof.
+            DeviceKind::MicroInverter => (50.0, 220.0, 170.0),
+            DeviceKind::Optimiser => (50.0, 140.0, 130.0),
+            DeviceKind::DcBox | DeviceKind::AcBox => (300.0, 250.0, 150.0),
+            DeviceKind::JunctionBox => (200.0, 200.0, 100.0),
+            DeviceKind::SurgeBox => (200.0, 150.0, 100.0),
+            DeviceKind::EmergencyCutOff => (150.0, 150.0, 100.0),
+            DeviceKind::WallBattery => (1000.0, 600.0, 200.0),
+            DeviceKind::FloorBattery => (1200.0, 600.0, 300.0),
+            DeviceKind::ProductionMeter => (200.0, 150.0, 100.0),
+            DeviceKind::Gateway => (150.0, 200.0, 50.0),
+            DeviceKind::ChargingPoint => (450.0, 300.0, 150.0),
+            DeviceKind::EarthBar => (100.0, 300.0, 50.0),
+            _ => return None,
+        })
     }
 
     pub fn is_light(self) -> bool {
@@ -484,6 +596,7 @@ impl DeviceKind {
     pub fn layer(self) -> &'static str {
         match self {
             DeviceKind::Panel => PANEL_LAYER,
+            k if k.is_pv() => PV_DEVICE_LAYER,
             DeviceKind::Emergency | DeviceKind::ExitSign => SAFETY_LAYER,
             k if k.is_light() => LIGHT_LAYER,
             _ => DEVICE_LAYER,
@@ -502,6 +615,14 @@ impl DeviceKind {
             DeviceKind::Emergency => 2200.0,
             DeviceKind::ExitSign => 2200.0,
             DeviceKind::Panel => 1000.0,
+            DeviceKind::StringInverter | DeviceKind::HybridInverter | DeviceKind::DcBox | DeviceKind::AcBox | DeviceKind::JunctionBox | DeviceKind::SurgeBox => 1200.0,
+            // On the roof, under the module.
+            DeviceKind::MicroInverter | DeviceKind::Optimiser => 0.0,
+            DeviceKind::EmergencyCutOff | DeviceKind::ProductionMeter | DeviceKind::Gateway => 1300.0,
+            DeviceKind::WallBattery => 300.0,
+            DeviceKind::FloorBattery => 0.0,
+            DeviceKind::ChargingPoint => 900.0,
+            DeviceKind::EarthBar => 300.0,
         }
     }
 
@@ -516,6 +637,12 @@ impl DeviceKind {
             DeviceKind::StripLight => 36.0,
             DeviceKind::Emergency | DeviceKind::ExitSign => 5.0,
             DeviceKind::Presence => 2.0,
+            // An inverter's rated AC power; a charging point's.
+            DeviceKind::StringInverter => 3000.0,
+            DeviceKind::HybridInverter => 5000.0,
+            DeviceKind::MicroInverter => 400.0,
+            DeviceKind::ChargingPoint => 7400.0,
+            DeviceKind::Gateway => 5.0,
             _ => 0.0,
         }
     }
@@ -549,9 +676,10 @@ pub struct DeviceParams {
     /// The luminous flux of a luminaire, lumen.
     #[serde(default)]
     pub flux_lm: Option<f64>,
-    /// The height it is fitted at, mm above the floor; for a distribution board, the height of its underside.
+    /// The height it is fitted at, mm above the floor; for a device drawn as a box, the height of its underside.
     pub height_mm: f64,
-    /// A distribution board's own size, mm: its height, its width and its depth (the plan shows the width by the depth). `None` for the usual 1000 x 600 x 400.
+    /// The size of a device drawn as a box (a distribution board, an inverter, a battery…), mm: its height, its width and its depth (the plan shows
+    /// the width by the depth). `None` for the kind's usual size ([`DeviceKind::default_box_mm`]).
     #[serde(default)]
     pub board_height_mm: Option<f64>,
     #[serde(default)]
@@ -607,7 +735,7 @@ impl DeviceParams {
         }
         for (v, what) in [(self.board_height_mm, "height"), (self.board_width_mm, "width"), (self.board_depth_mm, "depth")] {
             if v.is_some_and(|v| !(v.is_finite() && (BOARD_MM.0..=BOARD_MM.1).contains(&v))) {
-                return Err(invalid(format!("The {what} of a distribution board is {} to {} mm.", BOARD_MM.0, BOARD_MM.1)));
+                return Err(invalid(format!("The {what} of a device's box is {} to {} mm.", BOARD_MM.0, BOARD_MM.1)));
             }
         }
         if self.supply_a.is_some_and(|a| !(a.is_finite() && (1.0..=10_000.0).contains(&a))) {
@@ -621,21 +749,25 @@ impl DeviceParams {
         self.kind.layer()
     }
 
-    /// A distribution board's height, width and depth, mm.
     /// The size of the symbol in plan, width by depth, mm; `None` for a symbol that is only a point on the wall or the ceiling.
     pub fn footprint_mm(&self) -> Option<(f64, f64)> {
         match self.kind {
-            DeviceKind::Panel => {
+            DeviceKind::Emergency => Some((340.0, 200.0)),
+            DeviceKind::ExitSign => Some((400.0, 200.0)),
+            k if k.default_box_mm().is_some() => {
                 let (_, w, d) = self.board_mm();
                 Some((w, d))
             }
-            DeviceKind::Emergency => Some((340.0, 200.0)),
-            DeviceKind::ExitSign => Some((400.0, 200.0)),
             _ => None,
         }
     }
+
+    /// The height, width and depth of a device drawn as a box, mm (a point symbol gets a board's usual size). In the block, the box is
+    /// centred on the origin, its back towards +y and its front, the side it is worked from, towards -y (the label's side); its underside
+    /// is at [`DeviceParams::height_mm`].
     pub fn board_mm(&self) -> (f64, f64, f64) {
-        (self.board_height_mm.unwrap_or(1000.0), self.board_width_mm.unwrap_or(600.0), self.board_depth_mm.unwrap_or(400.0))
+        let (h, w, d) = self.kind.default_box_mm().unwrap_or((1000.0, 600.0, 400.0));
+        (self.board_height_mm.unwrap_or(h), self.board_width_mm.unwrap_or(w), self.board_depth_mm.unwrap_or(d))
     }
 
     /// The text beside the symbol: its tag, and its circuit when it has one.
@@ -727,6 +859,21 @@ impl DeviceParams {
                 shapes.push(line((-w / 2.0, d / 2.0), (w / 2.0, -d / 2.0)));
                 half_height = d / 2.0;
             }
+            // Its box in plan, a line along its front and its letters inside.
+            k => {
+                let (_, w, d) = self.board_mm();
+                shapes.push(rect(0.0, 0.0, w / 2.0, d / 2.0));
+                let front = -d / 2.0 + d * 0.15;
+                shapes.push(line((-w / 2.0, front), (w / 2.0, front)));
+                let letters = match k {
+                    DeviceKind::HybridInverter => "HYB",
+                    DeviceKind::SurgeBox => "SPD",
+                    _ => k.tag_prefix(),
+                };
+                let size = (d * 0.5).min(w / (letters.chars().count() as f64 + 1.0)).min(120.0);
+                shapes.push(text_in((0.0, d * 0.075), size, letters));
+                half_height = d / 2.0;
+            }
         }
         let mut pieces: Vec<HvacPiece> = shapes
             .into_iter()
@@ -775,6 +922,9 @@ pub fn elec_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         DEVICE_LAYER => Some(Color::True(Rgb(0xc0, 0x60, 0x60))),
         LIGHT_LAYER => Some(Color::True(Rgb(0xf0, 0xd0, 0x40))),
         PANEL_LAYER => Some(Color::True(Rgb(0xe0, 0x80, 0x20))),
+        PV_DEVICE_LAYER => Some(Color::True(Rgb(0x20, 0x70, 0xc0))),
+        // Green and yellow, as an earth conductor.
+        CABLE_EARTH_LAYER => Some(Color::True(Rgb(0x9a, 0xc8, 0x20))),
         _ => None,
     }
 }
