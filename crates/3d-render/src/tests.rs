@@ -481,10 +481,16 @@ fn a_storey_with_gaps_has_its_floor() {
     let g = Grid::shut(&walls, 100.0, 4000.0).unwrap();
     assert!(g.closed() && !g.outside(Vec2::new(3000.0, 9000.0)) && !g.outside(Vec2::new(6500.0, 1000.0)));
     assert!(g.outside(Vec2::new(9000.0, 9000.0)) && g.outside(Vec2::new(6300.0, 6300.0)) && g.outside(Vec2::new(6500.0, -500.0)));
-    let area: f64 = g.inside().iter().map(|(a, b)| (b.x - a.x) * (b.y - a.y)).sum();
+    let area: f64 = g.inside().iter().map(|[a, b, c, _]| a.dist(*b) * b.dist(*c)).sum();
     assert!((area / 108e6 - 1.0).abs() < 0.08, "{area}");
     let past = |p: &Vec2| p.x < 0.0 || p.y < 0.0 || p.x > 12000.0 || p.y > 12000.0;
-    assert!(!g.inside().iter().any(|(a, b)| past(a) || past(b)), "the floor shows outside its walls");
+    assert!(!g.inside().iter().flatten().any(past), "the floor shows outside its walls");
+    // Askew on its drawing, the same floor, as straight along its walls.
+    let askew = walls.map(|q| q.map(|p| Vec2::new(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8)));
+    let floor = Grid::shut(&askew, 100.0, 4000.0).unwrap().inside();
+    assert!(floor.len() < 2 * g.inside().len() + 4, "in steps along its walls: {} pieces", floor.len());
+    let turned: f64 = floor.iter().map(|[a, b, c, _]| a.dist(*b) * b.dist(*c)).sum();
+    assert!((turned / area - 1.0).abs() < 0.05, "{turned} for {area}");
     let alone = Grid::shut(&walls[..1], 100.0, 4000.0).unwrap();
     assert!(!alone.closed());
 }

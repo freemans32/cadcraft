@@ -40,7 +40,21 @@ enum Cell {
     Outside,
 }
 
+/// The way most of the walls run, within 45° of the X axis: a building is seldom square to its drawing.
+pub(crate) fn way_of<'a>(quads: impl Iterator<Item = &'a [Vec2; 4]>) -> Vec2 {
+    // Four times the angle is the same for the two directions of a square corner.
+    let sides = quads.flat_map(|q| [(q[0], q[1]), (q[3], q[2])]).map(|(a, b)| b - a).filter(|d| d.is_finite());
+    let (x, y) = sides.fold((0.0, 0.0), |(x, y), d| {
+        let (s, c) = (4.0 * d.y.atan2(d.x)).sin_cos();
+        (x + d.len() * c, y + d.len() * s)
+    });
+    let turn = f64::atan2(y, x) / 4.0;
+    if turn.abs() > 1e-6 { Vec2::new(turn.cos(), turn.sin()) } else { Vec2::new(1.0, 0.0) }
+}
+
+/// Its rows run along `way`; `lo` and the points of [`Grid::at`] are in that frame.
 pub(crate) struct Grid {
+    way: Vec2,
     lo: Vec2,
     size: f64,
     cols: usize,
@@ -61,6 +75,8 @@ impl Grid {
     }
 
     fn with_margin(quads: &[[Vec2; 4]], cell: f64, margin: f64) -> Option<Grid> {
+        let way = way_of(quads.iter());
+        let quads: Vec<[Vec2; 4]> = quads.iter().map(|q| q.map(|p| Vec2::new(p.dot(way), p.dot(way.perp())))).collect();
         let corners = || quads.iter().flatten().copied().filter(|p| p.is_finite());
         let first = corners().next()?;
         let (lo, hi) =
@@ -70,7 +86,7 @@ impl Grid {
         let size = cell.max((dx * dy / MAX_CELLS).sqrt()).max(dx.max(dy) / MAX_CELLS * 8.0);
         let edge = 3 + (margin / size).ceil().clamp(0.0, 1000.0) as usize;
         let (cols, rows) = ((dx / size).ceil() as usize + 2 * edge, (dy / size).ceil() as usize + 2 * edge);
-        let mut g = Grid { lo: lo - Vec2::new(1.0, 1.0) * (edge as f64 * size), size, cols, rows, cells: vec![Cell::Free; cols * rows] };
+        let mut g = Grid { way, lo: lo - Vec2::new(1.0, 1.0) * (edge as f64 * size), size, cols, rows, cells: vec![Cell::Free; cols * rows] };
         quads.iter().filter(|q| q.iter().all(|p| p.is_finite())).for_each(|q| g.fill(*q));
         g.flood();
         Some(g)
@@ -142,13 +158,16 @@ impl Grid {
         near(y, self.rows).all(|j| near(x, self.cols).all(|i| self.cells.get(j * self.cols + i).is_some_and(|c| *c != Cell::Outside)))
     }
 
-    /// The ground inside, as rectangles: a corner, and the one across from it. It ends under the outer walls: a cell a
+    /// The ground inside, as rectangles, corner by corner. It ends under the outer walls: a cell a
     /// wall only touches from the outside is left out.
-    pub(crate) fn inside(&self) -> Vec<(Vec2, Vec2)> {
+    pub(crate) fn inside(&self) -> Vec<[Vec2; 4]> {
         // Rows with the same runs make one rectangle.
         let mut open: Vec<(usize, usize, usize)> = Vec::new();
         let mut out = Vec::new();
-        let corner = |x: usize, y: usize| self.lo + Vec2::new(x as f64, y as f64) * self.size;
+        let corner = |x: usize, y: usize| {
+            let p = self.lo + Vec2::new(x as f64, y as f64) * self.size;
+            self.way * p.x + self.way.perp() * p.y
+        };
         for y in 0..=self.rows {
             let row: Vec<bool> = if y < self.rows { (0..self.cols).map(|x| self.covered(x, y)).collect() } else { Vec::new() };
             let mut runs: Vec<(usize, usize, usize)> = Vec::new();
@@ -163,7 +182,7 @@ impl Grid {
             for (a, b, from) in open {
                 match runs.iter_mut().find(|r| (r.0, r.1) == (a, b)) {
                     Some(r) => r.2 = from,
-                    None => out.push((corner(a, from), corner(b, y))),
+                    None => out.push([corner(a, from), corner(b, from), corner(b, y), corner(a, y)]),
                 }
             }
             open = runs;
@@ -178,7 +197,7 @@ impl Grid {
 
     /// Past the grid is outside.
     pub(crate) fn outside(&self, p: Vec2) -> bool {
-        self.at(p).is_none_or(|i| self.cells[i] == Cell::Outside)
+        self.at(Vec2::new(p.dot(self.way), p.dot(self.way.perp()))).is_none_or(|i| self.cells[i] == Cell::Outside)
     }
 
     /// The part (0 to 1) of the face from `a` to `b` that looks outside along `normal`.

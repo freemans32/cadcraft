@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
-use crate::facade::Grid;
+use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
 use crate::runs::round;
 use crate::shapes::Kit;
@@ -74,6 +74,8 @@ pub struct Scene {
     pub mm_per_unit: f64,
     /// The north, degrees counter-clockwise from +Y (`$NORTHDIRECTION`): it turns the sun.
     pub north: f64,
+    /// The way its walls run: floors are laid along it.
+    pub(crate) way: Vec2,
     /// Points to snap to that are on no edge: the middle of a duct's or a pipe's ends, the centre of a circle or an arc.
     pub centres: Vec<Vec3>,
     /// Something was left out: [`MAX_ITEMS`], or the plan's own budgets (`DisplayList::truncated`).
@@ -94,6 +96,7 @@ impl Default for Scene {
             floors: Vec::new(),
             mm_per_unit: 1.0,
             north: 0.0,
+            way: Vec2::new(1.0, 0.0),
             centres: Vec::new(),
             truncated: false,
             sun: OnceLock::new(),
@@ -310,7 +313,13 @@ impl Scene {
         let dl = cadcraft_render::build(d, &Space::Model, &opts);
         let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
         let looks = Looks::of(d, mm);
-        let mut s = Scene { truncated: dl.truncated, mm_per_unit: mm, north: d.header.f64("NORTHDIRECTION", 0.0).to_degrees(), ..Scene::default() };
+        let mut s = Scene {
+            truncated: dl.truncated,
+            mm_per_unit: mm,
+            north: d.header.f64("NORTHDIRECTION", 0.0).to_degrees(),
+            way: way_of(looks.walls.values().flatten()),
+            ..Scene::default()
+        };
         let ink: HashMap<Handle, Ink> = dl.prims.iter().rev().map(|p| (p.handle, Ink { rgb: p.color, aci7: p.aci7 })).collect();
         let mut solid: HashSet<Handle> = HashSet::new();
         let mut storeys: Vec<f64> = Vec::new();
@@ -499,7 +508,7 @@ impl Scene {
 
     /// An empty scene to put parts of this one in.
     fn like(&self) -> Scene {
-        Scene { truncated: self.truncated, mm_per_unit: self.mm_per_unit, north: self.north, ..Scene::default() }
+        Scene { truncated: self.truncated, mm_per_unit: self.mm_per_unit, north: self.north, way: self.way, ..Scene::default() }
     }
 
     fn full(&mut self) -> bool {
@@ -635,6 +644,10 @@ impl Scene {
         self.truncated |= part.truncated;
         let (sn, cs) = i.rotation.sin_cos();
         let turn = |x: f64, y: f64| Vec3::new(x * cs - y * sn, x * sn + y * cs, 0.0);
+        // A building of attached storeys has their way.
+        if self.way == Vec2::new(1.0, 0.0) {
+            self.way = turn(part.way.x, part.way.y).xy();
+        }
         for (row, col) in (0..i.rows.max(1)).flat_map(|r| (0..i.cols.max(1)).map(move |c| (r, c))) {
             if self.full() {
                 break;
@@ -1060,8 +1073,8 @@ impl Scene {
     /// The floor within a storey's walls where no room gives one: under the rooms' own. It is no object: it has no handle.
     fn ground(&mut self, floor: f64, looks: &Looks) {
         let z = floor - 10.0 / self.mm_per_unit;
-        for (a, b) in looks.grid(floor).map(Grid::inside).unwrap_or_default() {
-            let c = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)].map(|p| p.to3(z));
+        for c in looks.grid(floor).map(Grid::inside).unwrap_or_default() {
+            let c = c.map(|p| p.to3(z));
             for p in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
                 self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), finish: looks.usual(Place::Floor) });
             }

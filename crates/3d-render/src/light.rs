@@ -3,7 +3,7 @@
 //! so the cost follows the size of the image and not the number of objects.
 
 use cadcraft_doc::Handle;
-use cadcraft_geom::Vec3;
+use cadcraft_geom::{Vec2, Vec3};
 use rayon::prelude::*;
 
 use crate::finish::{Tile, tile};
@@ -94,11 +94,11 @@ struct Face {
 }
 
 impl Face {
-    fn new(t: &Tri, eye: &Eye, sun: &Sun, mm: f64) -> Option<Face> {
+    fn new(t: &Tri, eye: &Eye, sun: &Sun, (mm, way): (f64, Vec2)) -> Option<Face> {
         let n = eye.towards(t)?;
-        // Up the face; on a level one, as the plan lies.
+        // Up the face; on a level one, along the walls.
         let (u, v) = if n.z.abs() > 0.999 {
-            (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0))
+            (way.to3(0.0), way.perp().to3(0.0))
         } else {
             let along = Vec3::new(-n.y, n.x, 0.0).normalized();
             // The same way for both sides of a wall, so its courses go on round a corner of it.
@@ -147,7 +147,7 @@ pub(crate) fn shade<'a>(scene: &Scene, eye: &Eye, ids: &[u32], tri: &(impl Fn(u3
             };
             *pick = (t.handle != Handle::default()).then_some(t.handle);
             if last.0 != id {
-                last = (id, Face::new(t, eye, sun, mm));
+                last = (id, Face::new(t, eye, sun, (mm, scene.way)));
             }
             let Some(face) = &last.1 else { continue };
             let z = depth[i];
