@@ -185,3 +185,54 @@ fn an_elbow_joins_its_two_lengths() {
         assert!(met.len() >= 4, "{command} {params}: {met:?}");
     }
 }
+
+/// A drain falls towards its outlet from run to run, without a step; a run that joins it on the way starts from the height it has there.
+#[test]
+fn drains_fall_to_their_outlet() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let mut handles = Vec::new();
+    for points in [json!([[0, 0], [5000, 0]]), json!([[5000, 0], [9000, 0]]), json!([[7000, 3000], [7000, 0]])] {
+        let r = s.execute("pipeadd", &json!({"points": points, "service": "condensate", "dn": 32})).unwrap();
+        handles.push(r["handles"][0].as_str().unwrap().to_string());
+    }
+    let d = s.doc_mut().unwrap();
+    let pipes: Vec<_> = d.model.iter().filter_map(|e| Some((e.handle, cadcraft_engine::doc::pipe_of(e)?))).collect();
+    for (h, mut p) in pipes {
+        (p.slope_pct, p.flow_forward) = (Some(2.0), Some(true));
+        d.regenerate_pipe(h, &p).unwrap();
+    }
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+    let low = |k: usize, x: f64, y: f64| {
+        let near = scene.tris.iter().filter(|t| format!("{:X}", t.handle.0) == handles[k]).flat_map(|t| t.p);
+        near.filter(|p| (p.x - x).hypot(p.y - y) < 40.0).map(|p| p.z).fold(f64::MAX, f64::min)
+    };
+    let outlet = low(1, 9000.0, 0.0);
+    assert!((low(0, 0.0, 0.0) - outlet - 180.0).abs() < 2.0, "2 % over 9 m: {} {outlet}", low(0, 0.0, 0.0));
+    assert!((low(0, 5000.0, 0.0) - low(1, 5000.0, 0.0)).abs() < 2.0, "no step between the runs");
+    assert!((low(2, 7000.0, 0.0) - outlet - 40.0).abs() < 2.0, "the branch joins it where it is: {}", low(2, 7000.0, 0.0) - outlet);
+}
+
+/// A reducer between two rectangular ducts goes from the section of the one to that of the other, their undersides level.
+#[test]
+fn a_rectangular_reducer_takes_the_height_of_the_duct_it_meets() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    s.execute("ductadd", &json!({"points": [[0, 0], [4000, 0]], "width": 600, "height": 400})).unwrap();
+    let small = s.execute("ductadd", &json!({"points": [[4000, 0], [8000, 0]], "width": 300, "height": 200})).unwrap();
+    let small = small["handles"][0].as_str().unwrap().to_string();
+    let d = s.doc_mut().unwrap();
+    let (h, mut p) =
+        d.model.iter().find(|e| format!("{:X}", e.handle.0) == small).and_then(|e| Some((e.handle, cadcraft_engine::doc::duct_of(e)?))).unwrap();
+    (p.reducer, p.trim_start_mm) = (Some(cadcraft_engine::doc::DuctReducer { from_mm: 600.0, at_end: false, across_mm: 0.0 }), 0.0);
+    d.regenerate_duct(h, &p).unwrap();
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+    let span = |mine: bool| {
+        let z = scene.tris.iter().filter(|t| (format!("{:X}", t.handle.0) == small) == mine).flat_map(|t| t.p).filter(|p| (p.x - 4000.0).abs() < 1.0);
+        z.fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.z), hi.max(p.z)))
+    };
+    let (a, b) = (span(true), span(false));
+    assert!((a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0, "{a:?} {b:?}");
+}

@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
-use crate::runs::round;
+use crate::runs::{DuctEnd, drain_rises, round};
 use crate::shapes::Kit;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
@@ -146,6 +146,10 @@ struct Looks {
     walls: HashMap<i64, Vec<[Vec2; 4]>>,
     /// The electrical and control devices a cable may go to: where their symbol is, where they really are, and their height, mm.
     drops: Vec<(Vec2, Vec2, f64)>,
+    /// The ends of the rectangular ducts, for the reducers that meet them.
+    joined: Vec<DuctEnd>,
+    /// How much higher its two ends are than where a drain lets out, mm.
+    rises: HashMap<Handle, (f64, f64)>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -153,6 +157,12 @@ const OUTSIDE_CELL_MM: f64 = 100.0;
 const THINNEST_OUTER_MM: f64 = 120.0;
 /// The widest gap in the outer walls that is still a window the plan's conversion did not recognise, mm.
 const WIDEST_GAP_MM: f64 = 4000.0;
+
+/// Where a riser ends above its floor, mm: at the floor above when it goes up, else just over the runs it takes down.
+fn riser_top(up: bool, height_mm: Option<f64>) -> f64 {
+    let storey = height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+    if up { storey } else { storey.min(DEFAULT_ALTITUDE_MM + 200.0) }
+}
 
 /// A floor's height as a key.
 fn storey(floor: f64) -> i64 {
@@ -176,7 +186,11 @@ impl Looks {
             }
         }
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new() };
+        let mut looks =
+            Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), joined: Vec::new(), rises: drain_rises(d, mm) };
+        for (p, a, b) in d.model.iter().filter_map(|e| d.duct_ends(e.handle)).filter(|r| r.0.shape == cadcraft_doc::DuctShape::Rectangular) {
+            looks.joined.extend([a, b].map(|at| (at, p.width_mm, p.height_mm)));
+        }
         for e in d.model.iter() {
             let EntityKind::Insert(i) = &e.kind else { continue };
             let device = device_of(e).map(|v| (v.height_mm, !hangs(v.kind) && v.kind != DeviceKind::Panel));
@@ -731,7 +745,7 @@ impl Scene {
             let tall = if column { st.height_mm } else { sec.h_mm };
             self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
         } else if let Some((p, a, b)) = d.duct_ends(h) {
-            self.duct(&p, (a, b), mm, (k, h));
+            self.duct(&p, (a, b), &looks.joined, mm, (k, h));
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             self.brush = of("ceramic");
             let level = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
@@ -752,7 +766,7 @@ impl Scene {
         } else if let Some(c) = curtain_of(e) {
             self.curtain(&c, &world, k, h, mm);
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
-            self.pipe(&p, (a, b), mm, (k, h));
+            self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
             self.cable(&p, (a, b), &looks.drops, mm, (k, h));
         } else if let Some(r) = roof_of(e) {
@@ -849,8 +863,7 @@ impl Scene {
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.accessory(&ac);
         } else if let Some((r, middle)) = any_riser_of(e).map(|r| (r.clone(), centre(&r.outline))) {
             // A riser goes floor to floor: its duct, else its shaft.
-            // ponytail: from its level's floor up, whichever way the network goes.
-            let tall = r.height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+            let tall = riser_top(r.up, r.height_mm);
             match r.size {
                 _ if r.is_cable() => self.cable_ladder(&r, &world, tall, mm, (k, h)),
                 Some(size) => self.riser_duct(world(middle), size, tall, mm, (k, h)),
@@ -861,7 +874,7 @@ impl Scene {
             }
         } else if let Some(r) = pipe_riser_of(e) {
             // Its pipes side by side in the shaft.
-            let (tall, middle) = (r.height_mm.unwrap_or(DEFAULT_ALTITUDE_MM), centre(&r.outline));
+            let (tall, middle) = (riser_top(r.up, r.height_mm), centre(&r.outline));
             let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm)));
             let pipes: Vec<f64> = tubes.filter(|d| d.0 > 0.0).map(|(d, i)| d + 2.0 * i).collect();
             let mut x = -(pipes.iter().sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
@@ -941,7 +954,7 @@ impl Scene {
                 (n, if grid.is_some_and(|g| g.seen(f, t, n) > 0.3) { outer } else { inner })
             };
             let faces = [made(quad[0], quad[1]), made(quad[3], quad[2])];
-            let t0 = self.tris.len();
+            let (t0, s0) = (self.tris.len(), self.segs.len());
             let quad = quad.to_vec();
             // The band of the piece from `t0` to `t1` along it (cut square where that is not an end).
             let span = |t0: f64, t1: f64| {
@@ -1003,7 +1016,15 @@ impl Scene {
                 let on = |v: &Vec3| (v.xy() - p).cross(along).abs() < 1e-6 * len.max(1.0);
                 let mine = self.tris.split_off(t0.min(self.tris.len()));
                 self.tris.extend(mine.into_iter().filter(|t| !t.p.iter().all(on)));
+                let mine = self.segs.split_off(s0.min(self.segs.len()));
+                self.segs.extend(mine.into_iter().filter(|s| s.a.z != s.b.z || !(on(&s.a) && on(&s.b))));
             }
+            // Nor across its top or its foot where two of its bands meet.
+            let mine = self.segs.split_off(s0.min(self.segs.len()));
+            let joint = |s: &Seg| {
+                s.a.z == s.b.z && (s.a.z == top || s.a.z == 0.0) && seam(s.a.xy()) && seam(s.b.xy()) && (s.b - s.a).xy().dot(dir).abs() < eps
+            };
+            self.segs.extend(mine.into_iter().filter(|s| !joint(s)));
             for t in &mut self.tris[t0..] {
                 let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
                 if n.z.abs() < 0.5 && Vec2::new(n.x, n.y).dot(across).abs() > 0.7 {

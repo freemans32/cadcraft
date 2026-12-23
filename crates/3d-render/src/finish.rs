@@ -215,6 +215,23 @@ pub fn defaults(d: &cadcraft_doc::Drawing) -> [u8; 6] {
         .map(|p| d.finishes.iter().find(|(k, _)| Place::parse(k) == Some(p)).map(|(_, n)| of(n)).filter(|k| *k != 0).unwrap_or(p.default_finish()))
 }
 
+/// The key of the sun's month and solar hour among the drawing's finishes: "6@15.5".
+const SUN: &str = "sun";
+
+/// The month and the solar hour of the sun the drawing keeps; `None`: the usual afternoon.
+pub fn sun(d: &cadcraft_doc::Drawing) -> Option<(u32, f64)> {
+    let (_, v) = d.finishes.iter().find(|(k, _)| k == SUN)?;
+    let (month, hour) = v.split_once('@')?;
+    let (month, hour) = (month.parse().ok()?, hour.parse().ok()?);
+    ((1..=12).contains(&month) && (0.0..=24.0).contains(&hour)).then_some((month, hour))
+}
+
+/// Keeps the sun's month and solar hour in the drawing.
+pub fn set_sun(d: &mut cadcraft_doc::Drawing, sun: Option<(u32, f64)>) {
+    d.finishes.retain(|(k, _)| k != SUN);
+    d.finishes.extend(sun.map(|(month, hour)| (SUN.to_string(), format!("{month}@{hour}"))));
+}
+
 /// `xdata` with the finish of `place` set (`None`: taken away); everything else is kept.
 pub fn with_finish(xdata: &[RawTag], place: Place, name: Option<&str>) -> Vec<RawTag> {
     let mut kept: Vec<(Place, u8)> = Place::ALL.into_iter().filter(|p| *p != place).filter_map(|p| Some((p, chosen(xdata, p)?))).collect();
