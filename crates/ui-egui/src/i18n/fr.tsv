@@ -5088,3 +5088,14 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Safety cables (one per line)	Câbles de sécurité (un par trait)
 	Bus cables (one per line)	Câbles de bus (un par trait)
 	Remote control cables (one per line)	Câbles de télécommande (un par trait)
+	No storey found: each storey needs a layout that shows it.	Aucun étage trouvé : il faut une présentation qui montre chaque étage.
+	storeys	étages
+	Check its position	Position à vérifier
+	Too few lines in common with the other storeys: it is placed as its layout shows it.	Trop peu de traits en commun avec les autres étages : il est placé comme sa présentation le montre.
+	Folder	Dossier
+	One DWG per storey is written there, with its walls and openings converted. This drawing is not changed. A large plan takes about a minute.	Un DWG par étage y est écrit, murs et ouvertures convertis. Ce dessin n'est pas modifié. Un grand plan demande environ une minute.
+	Create the building	Créer le bâtiment
+	Find the storeys in this drawing	Trouver les étages dans ce dessin
+	Building created: {path}	Bâtiment créé : {path}
+	Find the Storeys	Trouver les étages
+	Split into Storeys	Découper en étages

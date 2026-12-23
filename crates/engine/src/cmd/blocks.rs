@@ -25,7 +25,7 @@ mod description;
 mod dyngrip;
 mod extract;
 pub(crate) mod refedit;
-mod wblock;
+pub(in crate::cmd) mod wblock; // perso-3d: STOREYSPLIT writes drawings with it
 mod xclip;
 
 pub fn specs() -> Vec<CommandSpec> {

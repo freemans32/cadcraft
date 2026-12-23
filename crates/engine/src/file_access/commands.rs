@@ -86,6 +86,8 @@ pub const FILES: &[&str] = &[
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "storeyattach",
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
+    "storeysplit",
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "buildingtakeoff",
 ];
 
@@ -654,6 +656,8 @@ pub const NO_FILES: &[&str] = &[
     "constraints.inspect",
     "constraints.dof",
     // perso-3d (FORK-3D.md): the 3D commands touch no file.
+    #[cfg(feature = "3d")]
+    "storeyfind",
     #[cfg(feature = "3d")]
     "box",
     #[cfg(feature = "3d")]

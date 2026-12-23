@@ -47,6 +47,8 @@ mod solid3d; // perso-3d (FORK-3D.md)
 pub mod workplane; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod storey; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
+mod storey_split; // perso-3d (FORK-3D.md)
 mod slab;
 mod structure;
 mod subnet;
@@ -336,6 +338,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(workplane::specs());
         #[cfg(feature = "3d")]
         v.extend(storey::specs());
+        #[cfg(feature = "3d")]
+        v.extend(storey_split::specs());
         v
     })
 }

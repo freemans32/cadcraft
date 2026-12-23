@@ -16,6 +16,20 @@ struct Form {
     message: String,
     /// What BUILDINGTAKEOFF answered when it was last asked.
     quantities: Option<Value>,
+    /// The storeys STOREYFIND saw in the drawing, side by side.
+    found: Option<Vec<Row>>,
+    /// Where their drawings go, and the height of a storey typed for all.
+    folder: String,
+}
+
+/// A storey of a drawing that holds them all, as it will be split off.
+#[derive(Clone)]
+struct Row {
+    layout: String,
+    name: String,
+    height: String,
+    on: bool,
+    aligned: bool,
 }
 
 fn form_id() -> egui::Id {
@@ -49,6 +63,68 @@ fn attach(app: &mut CadApp, f: &Form) -> Result<Value, String> {
         }
     }
     app.run("storeyattach", p)
+}
+
+/// Look for the storeys the drawing holds side by side.
+fn look(app: &mut CadApp, f: &mut Form) {
+    f.message.clear();
+    match app.run("storeyfind", json!({})) {
+        Ok(r) => {
+            let row = |x: &Value| Row {
+                layout: x["layout"].as_str().unwrap_or_default().into(),
+                name: x["name"].as_str().unwrap_or_default().into(),
+                height: "2800".into(),
+                on: x["use"] == json!(true),
+                aligned: x["aligned"] == json!(true),
+            };
+            let rows: Vec<Row> = r["storeys"].as_array().into_iter().flatten().filter(|x| x["objects"].as_u64() > Some(0)).map(row).collect();
+            if rows.is_empty() {
+                f.message = crate::tl!("No storey found: each storey needs a layout that shows it.").into();
+            }
+            // Beside the plan, in a folder of its own.
+            let path = app.session.docs.get(app.session.active).and_then(|d| d.path.clone()).unwrap_or_default();
+            f.folder = if path.is_empty() { String::new() } else { std::path::Path::new(&path).with_extension("").to_string_lossy().into_owned() + " - " + crate::tl!("storeys") };
+            f.found = (!rows.is_empty()).then_some(rows);
+        }
+        Err(e) => f.message = e,
+    }
+}
+
+/// Split the drawing into the storeys kept, and open the building.
+fn split(app: &mut CadApp, f: &Form) -> Result<Value, String> {
+    let mut storeys = Vec::new();
+    for r in f.found.iter().flatten().filter(|r| r.on) {
+        storeys.push(json!({ "layout": r.layout, "name": r.name, "height": millimetres(&r.height)? }));
+    }
+    app.run("storeysplit", json!({ "folder": f.folder.trim(), "storeys": storeys }))
+}
+
+/// The storeys found: which to keep, their names and heights. Whether to split now.
+fn found_rows(ui: &mut egui::Ui, rows: &mut [Row], folder: &mut String) -> bool {
+    egui::Grid::new("storeys3d.found").num_columns(4).striped(true).show(ui, |ui| {
+        for label in ["Layout", "Level", "Height (mm)", ""] {
+            ui.strong(if label.is_empty() { "" } else { crate::i18n::t(label) });
+        }
+        ui.end_row();
+        for r in rows.iter_mut().rev() {
+            ui.checkbox(&mut r.on, &r.layout);
+            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.name).desired_width(110.0));
+            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.height).desired_width(60.0));
+            if !r.aligned && r.on {
+                ui.label(crate::tl!("Check its position")).on_hover_text(crate::tl!("Too few lines in common with the other storeys: it is placed as its layout shows it."));
+            } else {
+                ui.label("");
+            }
+            ui.end_row();
+        }
+    });
+    ui.horizontal(|ui| {
+        let l = ui.label(crate::tl!("Folder"));
+        ui.add(egui::TextEdit::singleline(folder).desired_width(300.0)).labelled_by(l.id);
+    });
+    ui.weak(crate::tl!("One DWG per storey is written there, with its walls and openings converted. This drawing is not changed. A large plan takes about a minute."));
+    let ready = rows.iter().any(|r| r.on) && !folder.trim().is_empty();
+    ui.add_enabled(ready, egui::Button::new(crate::tl!("Create the building"))).clicked()
 }
 
 /// The storeys attached: the level, its floor and height, and the drawing on it.
@@ -136,6 +212,7 @@ fn count(app: &mut CadApp, path: Option<String>) -> Result<Value, String> {
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut f: Form = ctx.data_mut(|d| d.get_temp(form_id()).unwrap_or_default());
     let (mut pick, mut go, mut counts, mut save) = (false, false, false, false);
+    let (mut finds, mut splits) = (false, false);
     egui::Window::new(crate::tl!("Building Storeys")).id(form_id().with("window")).open(open).default_pos([300.0, 120.0]).default_width(420.0).resizable(true).show(ctx, |ui| {
         let Ok(doc) = app.session.doc() else {
             ui.label(crate::tl!("No drawing open"));
@@ -146,6 +223,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         let there = storeys(doc);
         if there.is_empty() {
             ui.weak(crate::tl!("No storey yet"));
+            // A plan with every storey side by side is taken apart; not a building already put together.
+            ui.add_space(4.0);
+            finds = ui.add_enabled(!cfg!(target_arch = "wasm32"), egui::Button::new(crate::tl!("Find the storeys in this drawing"))).clicked();
+            if let Some(rows) = &mut f.found {
+                splits = found_rows(ui, rows, &mut f.folder);
+            }
         }
         egui::Grid::new("storeys3d.list").num_columns(2).striped(true).show(ui, |ui| {
             for (level, file) in &there {
@@ -200,6 +283,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             Ok(r) => Form { message: crate::tf!("Storey added: {l}", l = r["level"].as_str().unwrap_or_default()), ..Form::default() },
             Err(message) => Form { message, ..f },
         };
+    }
+    if finds {
+        look(app, &mut f);
+    }
+    if splits {
+        match split(app, &f) {
+            Ok(r) => f = Form { message: crate::tf!("Building created: {path}", path = r["building"].as_str().unwrap_or_default()), ..Form::default() },
+            Err(e) => f.message = e,
+        }
     }
     if counts {
         match count(app, None) {

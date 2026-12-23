@@ -97,3 +97,44 @@ fn the_building_adds_up_the_storeys_attached() {
     let at = |n: &str| r["storeys"][0]["facades"].as_array().unwrap().iter().find(|f| f["side"] == n).and_then(|f| f["openingsM2"].as_f64());
     assert_eq!(at("W"), Some(2.0), "{r}");
 }
+
+/// Two storeys side by side in one drawing, each shown by its layout: each gets a drawing of its own, and they stand on one another by
+/// the walls they share, though the sheets do not show them at the same place.
+#[test]
+fn a_drawing_of_every_storey_side_by_side_becomes_a_building() {
+    io();
+    let dir = temp_dir::TempDir::new("storeys-3d-split");
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    s.execute("layer", &json!({ "name": "MURS" })).ok();
+    s.execute("setvar", &json!({ "name": "CLAYER", "value": "MURS" })).ok();
+    // A plan of walls of different lengths, 200 thick, drawn 50 m further for the first floor, which has one more wall.
+    let wall = |s: &mut Session, dx: f64, a: [f64; 2], b: [f64; 2]| s.execute("rectang", &json!({ "p1": [a[0] + dx, a[1]], "p2": [b[0] + dx, b[1]] })).unwrap();
+    for dx in [0.0, 50_000.0] {
+        for (a, b) in [([0.0, 0.0], [9000.0, 200.0]), ([0.0, 200.0], [200.0, 6000.0]), ([8800.0, 200.0], [9000.0, 5000.0]), ([200.0, 5800.0], [7300.0, 6000.0]), ([3000.0, 200.0], [3200.0, 4100.0])] {
+            wall(&mut s, dx, a, b);
+        }
+    }
+    wall(&mut s, 50_000.0, [5000.0, 200.0], [5200.0, 2900.0]);
+    s.execute("layout.new", &json!({ "name": "A02 - R+1", "window": [[48_000, -2000], [62_000, 8000]] })).unwrap();
+    s.execute("layout.new", &json!({ "name": "A01 - RDC 1-50", "window": [[-1000, -1500], [13_000, 8500]] })).unwrap();
+    let plan = dir.path_str("Plan.dwg");
+    s.execute("saveas", &json!({ "path": plan })).unwrap();
+    let before = s.doc().unwrap().model.len();
+    let r = s.execute("storeyfind", &json!({})).unwrap();
+    let used: Vec<_> = r["storeys"].as_array().unwrap().iter().filter(|x| x["use"] == json!(true)).collect();
+    assert_eq!(used.iter().map(|x| x["name"].as_str().unwrap()).collect::<Vec<_>>(), ["RDC", "R+1"], "{r}");
+    assert!((used[1]["shift"][0].as_f64().unwrap() + 50_000.0).abs() < 1.0 && used[1]["shift"][1].as_f64().unwrap().abs() < 1.0 && used[1]["aligned"] == json!(true), "{r}");
+    let folder = dir.join("out").to_string_lossy().into_owned();
+    let r = s.execute("storeysplit", &json!({ "folder": folder, "height": 3000 })).unwrap();
+    assert_eq!(r["storeys"].as_array().unwrap().len(), 2, "{r}");
+    // The building is open; both floors stand on the same walls, 3 m high each, and the first plan is as it was.
+    let (lo, hi) = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().unwrap();
+    assert!((hi.x - lo.x - 9000.0).abs() < 50.0 && (hi.z - lo.z - 6000.0).abs() < 50.0, "{lo:?} {hi:?}");
+    assert!(s.docs.iter().any(|d| d.path.as_deref() == Some(plan.as_str()) && d.doc.model.len() == before));
+    s.execute("document.switch", &json!({ "index": 0 })).unwrap();
+    for (p, why) in [(json!({ "folder": folder }), "already there"), (json!({}), "folder"), (json!({ "folder": folder, "height": 5 }), "high"), (json!({ "folder": folder, "storeys": [{ "layout": "no" }] }), "no layout")] {
+        let e = s.execute("storeysplit", &p).unwrap_err().to_string();
+        assert!(e.contains(why), "{p}: {e}");
+    }
+}
