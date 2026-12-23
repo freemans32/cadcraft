@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{EntityKind, Handle, PV_STRING_LAYER, PvArrayParams, PvCells, PvFrame, PvGlass, PvPlaced, PvSupport};
+use cadcraft_doc::{DeviceKind, EntityKind, Handle, PV_STRING_LAYER, PvArrayParams, PvCells, PvFrame, PvGlass, PvPlaced, PvSupport};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::of;
@@ -73,6 +73,13 @@ impl Scene {
             }
         }
         self.strings(p, &middles, mm, (k, h));
+        // A micro-inverter under the first module of each group it takes.
+        if let Some(size) = DeviceKind::MicroInverter.default_box_mm().filter(|_| p.micro_modules > 0) {
+            for m in modules.iter().step_by(p.micro_modules as usize) {
+                let q = [0, 1, 2, 3].map(|j| corner(m, j));
+                self.module_box(&(q, u(p.clearance_mm)), ((q[0] + q[2]) * 0.5).xy(), size, mm, (k, h));
+            }
+        }
         if p.support == PvSupport::Integrated {
             return;
         }

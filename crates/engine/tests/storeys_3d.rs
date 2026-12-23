@@ -288,6 +288,14 @@ fn photovoltaic_strings_run_over_their_modules() {
     let field = s.doc().unwrap().model.iter().find_map(|e| cadcraft_engine::doc::pv_array_of(e)).unwrap();
     let top = field.modules().iter().flat_map(|m| m.heights_mm).fold(0.0, f64::max) + field.module.thickness_mm;
     assert!(bands.iter().flat_map(|x| x.1).all(|p| p.z > field.elevation_mm && p.z < top));
+
+    // On micro-inverters instead, a box hangs under one module of each group: twice as many for single modules as for pairs.
+    let faces = |s: &mut Session, n: u32| {
+        s.execute("pvedit", &json!({"handle": h, "microModules": n})).unwrap();
+        colours(s).len()
+    };
+    let (none, pairs, single) = (faces(&mut s, 0), faces(&mut s, 2), faces(&mut s, 1));
+    assert!(pairs > none && single - none == 2 * (pairs - none), "{none} {pairs} {single}");
 }
 
 /// A probe with no height of its own sits on the duct beside its symbol, a water one on the pipe, and one with nothing beside it is not drawn.
