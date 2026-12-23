@@ -561,3 +561,47 @@ fn the_exterior_layer_is_outside_in_the_court_of_a_u_shaped_building() {
         assert!(!inside((a + b) * 0.5 + left * 300.0), "{a:?} {b:?}: the left face is inside the building");
     }
 }
+
+/// Windows drawn as lines (a frame, its glass, a sill) in the gaps the wall lines leave: one window per gap at the gap's width, the wall
+/// whole through it; two windows beside a pier of 100; a gap with no window line stays a passage; a layer of window marks makes nothing;
+/// and the same with the building askew on the page.
+#[test]
+fn windows_drawn_as_lines_in_the_gaps_of_a_wall_become_windows_as_wide_as_the_gap() {
+    use cadcraft_doc::{OpeningKind, opening_of, wall_of};
+    use cadcraft_geom::Vec2;
+    for deg in [0.0_f64, 17.0] {
+        let (c, sn) = (deg.to_radians().cos(), deg.to_radians().sin());
+        let r = |x: f64, y: f64| [x * c - y * sn, x * sn + y * c];
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        for y in [0.0, 200.0] {
+            for (a, b) in [(0.0, 2000.0), (3200.0, 3300.0), (4500.0, 6000.0), (7000.0, 9000.0)] {
+                on(&mut s, "MURS", "line", json!({ "points": [r(a, y), r(b, y)] }));
+            }
+        }
+        for (x0, x1) in [(2000.0, 3200.0), (3300.0, 4500.0)] {
+            for y in [50.0, 100.0, 150.0] {
+                on(&mut s, "FENETRES", "line", json!({ "points": [r(x0, y), r(x1, y)] }));
+            }
+            for x in [x0, x1] {
+                on(&mut s, "FENETRES", "line", json!({ "points": [r(x, 0.0), r(x, 200.0)] }));
+            }
+            // The sill, longer than the gap, outside the wall.
+            on(&mut s, "FENETRES", "line", json!({ "points": [r(x0 - 100.0, -60.0), r(x1 + 100.0, -60.0)] }));
+        }
+        // The gap from 6000 to 7000 has no window line, only a mark across it.
+        on(&mut s, "Marques de fenêtre", "line", json!({ "points": [r(6500.0, -300.0), r(6500.0, 500.0)] }));
+        let res = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+        assert_eq!(role_of(&res, "layers", "Marques de fenêtre").0, "ignore");
+        let d = s.doc().unwrap();
+        let widths: Vec<f64> = d.model.iter().filter_map(|e| opening_of(e)).filter(|o| o.kind == OpeningKind::Window).map(|o| o.width_mm).collect();
+        assert_eq!(widths.len(), 2, "{deg}°: {widths:?} {}", res["done"]);
+        assert!(widths.iter().all(|w| (1000.0..=1200.0 + 1.0).contains(w)), "{deg}°: {widths:?}");
+        let wall_at = |x: f64| {
+            let p = Vec2::new(r(x, 100.0)[0], r(x, 100.0)[1]);
+            d.wall_under(p, 1e-6).filter(|h| h.foot.dist(p) < 1.0).is_some_and(|h| d.entity(h.wall).is_some_and(|e| wall_of(e).is_some()))
+        };
+        assert!(wall_at(2600.0) && wall_at(3900.0), "{deg}°: the wall runs through the windows");
+        assert!(!wall_at(6500.0), "{deg}°: the gap without window lines stays a passage");
+    }
+}

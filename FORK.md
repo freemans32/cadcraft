@@ -68,6 +68,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
+- **Fenêtres en simples traits** (23 décembre) : à la conversion, une fenêtre est cherchée dans chaque vide de mur (deux morceaux alignés de même épaisseur, à moins de 4 m) traversé par des traits de fenêtre ; largeur du vide, mesurée le long du mur (marche aussi de travers) ; deux fenêtres de part et d'autre d'un trumeau ; un vide sans trait reste un passage ; calques de repères ignorés. Copie du plan de la maison : 8 → 13 fenêtres, 2,1 → 2,4 s
 - **Photovoltaïque, étape 1** (23 décembre) : champ de panneaux en un seul objet (`PVADD`, `PVFILL`, `PVEDIT`, palette Architecture, Propriétés) ; sur un pan de toit il prend la pente et le sens ; toit terrasse en bacs lestés (écart pour l'ombre au 21 décembre, ou dos à dos), sol, ombrière, façade ; remplissage avec retrait et obstacles ; poids par m² ; DXF/DWG. Pour la 3D : `pv_array_of`, `PvArrayParams::modules()` (4 coins, hauteurs, rangée, colonne), `rail_lines()`. Étapes 2 à 4 (onduleurs, chaînes, métré) à valider
 - **Nord du dessin** (23 décembre) : commande `north`, boussole (lettres et clic droit), DXF/DWG, charges de climatisation ; hauteur des murs à la conversion ; côté extérieur des murs trouvé sur une grille (cour d'un bâtiment en U)
 - **Convertir un plan** (21-22 décembre) : murs trouvés par épaisseur (une cloison 15|40|15 = 70 mm, un morceau de 220 sans doublage rattaché au mur de 340), « Additionner automatiquement » coché à l'ouverture ; dalles dessinées en hachures, toit en faces 3D ou en traits, poteaux en quatre traits, câbles électriques (un trait ou une polyligne = un câble, avec circuit et section) ; onglet Blocs : modèle au choix avec recherche (meubles, sanitaires, unités CVC) et puissance des unités. Essayé sur une copie du plan de la maison : **à confirmer par Guillaume** (retours de fenêtre pris pour des cloisons)
@@ -85,7 +86,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- Fenêtres dessinées en simples traits (plans venus d'un autre logiciel) : plan à présenter à Guillaume.
+- Rien en cours : photovoltaïque étapes 2 à 4 à valider.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 
