@@ -72,6 +72,7 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - Bureau : `scripts/maj-3d.sh` installe `~/.local/bin/cadcraft-3d` et le lanceur « CADCraft 3D », avec ses réglages dans `~/.config/cadcraft-3d` (`CADCRAFT_CONFIG_DIR`), à côté de l'officiel et de CADCraft Perso.
 - À la main : `CARGO_TARGET_DIR=~/.cache/cadcraft-3d-target cargo build --release -p cadcraft --features 3d`.
 - Web : `CARGO_TARGET_DIR=~/.cache/cadcraft-3d-web-target`, `trunk build --release --features 3d` dans `apps/cadcraft-web` (pas encore publié : `cadcraft-web-maj` reste sur `perso`).
+- Web, taille : avec `CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1` devant la même commande, le wasm passe de 105 à 71 Mo (de 39 à 28 Mo compressé, à condition que le serveur compresse) sans perte de vitesse mesurée (rotation d'un étage : 166 ms contre 161, Chrome sans carte graphique). Compilation : 15 min. À utiliser pour publier.
 - Sans `--features 3d`, la branche compile exactement le CADCraft de `perso` (le noyau n'est pas compilé).
 
 ## Commandes 3D
@@ -153,4 +154,5 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 23 déc. 2026 : un bâtiment de travers sur son dessin : la grille du sol et des façades, et la pose des sols (parquet, carrelage), suivent la direction de ses murs (`way_of`). Une découpe XCLIP inversée est suivie en 3D.
 - 23 déc. 2026 : version web essayée dans un vrai navigateur : pavé, murs, cube, styles (Réaliste compris), ouverture d'un étage réel de 4 Mo et rotation ; la 3D n'y ajoute pas de temps mesurable à l'affichage de l'interface (navigateur sans carte graphique).
 - 23 déc. 2026 : réduction rectangulaire à la hauteur de la gaine voisine, dessous alignés (`Cone`) ; évacuations en pente continue jusqu'à leur sortie (`drain_rises`, seulement quand la pente et le sens d'écoulement sont connus) ; colonne qui descend arrêtée juste au-dessus des réseaux ; plus de traits sur les murs à leurs jonctions ; mois et heure du soleil gardés dans le dessin (`finish {sun}`).
-- Suite : côté `perso`, étapes 2 à 4 du photovoltaïque (onduleurs, chaînes : leurs formes 3D restent à faire ici) et fenêtres en simples traits (`plan/prompt-perso-fenetres-traits.md`).
+- 23 déc. 2026 : styles avec arêtes 35 à 40 % plus rapides sur l'immeuble (traits rangés par bande d'image). Fenêtre Étage du bâtiment parcourue à la souris, réponses des boîtes de fichiers simulées ; le classeur Excel suit la langue.
+- Suite : côté `perso`, étapes 2 à 4 du photovoltaïque (onduleurs, chaînes : leurs formes 3D restent à faire ici) et fenêtres en double dans les murs en deux couches (`plan/prompt-perso-fenetres-doubles.md`).
