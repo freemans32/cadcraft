@@ -413,8 +413,8 @@ impl Scene {
         s
     }
 
-    /// What of the scene is above or below `outline` (a plan polygon): a clipped reference.
-    fn within(&self, outline: &[Vec2]) -> Scene {
+    /// What of the scene is above or below `outline` (a plan polygon), or all the rest (`inverted`): a clipped reference.
+    fn within(&self, outline: &[Vec2], inverted: bool) -> Scene {
         let n = outline.len();
         let turn = |r: &[Vec2], j: usize| {
             let (a, b, c) = (r[j], r[(j + 1) % r.len()], r[(j + 2) % r.len()]);
@@ -428,6 +428,7 @@ impl Scene {
             triangulate_evenodd(&[outline.to_vec()]).as_chunks::<3>().0.iter().map(|t| t.to_vec()).collect()
         };
         let mut s = self.like();
+        let mut rest = None;
         for ring in &parts {
             let area: f64 = (0..ring.len()).map(|j| (ring[j], ring[(j + 1) % ring.len()])).map(|(a, b)| a.x * b.y - a.y * b.x).sum();
             // Inside each side: `n · p ≤ c`.
@@ -438,45 +439,62 @@ impl Scene {
                     (n, n.dot(a.to3(0.0)))
                 })
                 .collect();
-            let keep = |mut poly: Vec<Vec3>, closed: bool| {
-                for (n, c) in &sides {
-                    if poly.iter().all(|p| n.dot(*p) <= *c) {
-                        continue;
-                    }
-                    let mut out = Vec::with_capacity(poly.len() + 1);
-                    let m = poly.len();
-                    for j in 0..m {
-                        let (a, b) = (poly[j], poly[(j + 1) % m]);
-                        let (da, db) = (n.dot(a) - c, n.dot(b) - c);
-                        if da <= 0.0 {
-                            out.push(a);
-                        }
-                        if (closed || j + 1 < m) && (da <= 0.0) != (db <= 0.0) {
-                            out.push(a + (b - a) * (da / (da - db)));
-                        }
-                    }
-                    poly = out;
-                }
-                poly
-            };
-            for t in &self.tris {
-                let p = keep(t.p.to_vec(), true);
-                for j in 1..p.len().saturating_sub(1) {
-                    s.paint([p[0], p[j], p[j + 1]], t.rgb, t.finish, t.handle);
-                }
+            if !inverted {
+                self.part(&sides, &mut s);
+                continue;
             }
-            for t in &self.floors {
-                let p = keep(t.p.to_vec(), true);
-                s.floors.extend((1..p.len().saturating_sub(1)).map(|j| Tri { p: [p[0], p[j], p[j + 1]], ..*t }));
+            // Past one side, and inside those before it: what is outside, each piece once.
+            let from: &Scene = rest.as_ref().unwrap_or(self);
+            let mut out = self.like();
+            for (j, (n, c)) in sides.iter().enumerate() {
+                let mut past = sides[..j].to_vec();
+                past.push((*n * -1.0, -c));
+                from.part(&past, &mut out);
             }
-            for g in &self.segs {
-                if let [a, b] = keep(vec![g.a, g.b], false)[..] {
-                    s.seg(a, b, Ink { rgb: g.rgb, aci7: g.aci7 }, g.handle);
-                }
-            }
-            s.centres.extend(self.centres.iter().filter(|p| sides.iter().all(|(n, c)| n.dot(**p) <= *c)));
+            rest = Some(out);
         }
-        s
+        rest.unwrap_or(s)
+    }
+
+    /// Puts in `s` what of the scene is inside all of `sides`, each `n · p ≤ c`.
+    fn part(&self, sides: &[(Vec3, f64)], s: &mut Scene) {
+        let keep = |mut poly: Vec<Vec3>, closed: bool| {
+            for (n, c) in sides {
+                if poly.iter().all(|p| n.dot(*p) <= *c) {
+                    continue;
+                }
+                let mut out = Vec::with_capacity(poly.len() + 1);
+                let m = poly.len();
+                for j in 0..m {
+                    let (a, b) = (poly[j], poly[(j + 1) % m]);
+                    let (da, db) = (n.dot(a) - c, n.dot(b) - c);
+                    if da <= 0.0 {
+                        out.push(a);
+                    }
+                    if (closed || j + 1 < m) && (da <= 0.0) != (db <= 0.0) {
+                        out.push(a + (b - a) * (da / (da - db)));
+                    }
+                }
+                poly = out;
+            }
+            poly
+        };
+        for t in &self.tris {
+            let p = keep(t.p.to_vec(), true);
+            for j in 1..p.len().saturating_sub(1) {
+                s.paint([p[0], p[j], p[j + 1]], t.rgb, t.finish, t.handle);
+            }
+        }
+        for t in &self.floors {
+            let p = keep(t.p.to_vec(), true);
+            s.floors.extend((1..p.len().saturating_sub(1)).map(|j| Tri { p: [p[0], p[j], p[j + 1]], ..*t }));
+        }
+        for g in &self.segs {
+            if let [a, b] = keep(vec![g.a, g.b], false)[..] {
+                s.seg(a, b, Ink { rgb: g.rgb, aci7: g.aci7 }, g.handle);
+            }
+        }
+        s.centres.extend(self.centres.iter().filter(|p| sides.iter().all(|(n, c)| n.dot(**p) <= *c)));
     }
 
     /// An empty scene to put parts of this one in.
@@ -611,8 +629,8 @@ impl Scene {
             parts.scenes.insert(key.clone(), Arc::new(scene));
         }
         let Some(mut part) = parts.scenes.get(&key).cloned() else { return false };
-        if let Some(clip) = i.clip.as_ref().filter(|c| c.active() && !c.inverted) {
-            part = Arc::new(part.within(&clip.polygon()));
+        if let Some(clip) = i.clip.as_ref().filter(|c| c.active()) {
+            part = Arc::new(part.within(&clip.polygon(), clip.inverted));
         }
         self.truncated |= part.truncated;
         let (sn, cs) = i.rotation.sin_cos();

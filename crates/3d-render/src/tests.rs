@@ -387,16 +387,20 @@ fn a_reference_gives_its_colour_and_its_clip() {
         b.entities.push(Entity { handle: d.new_handle(), common: cadcraft_doc::Common { color, ..Default::default() }, kind });
     }
     d.blocks.insert("PART".into(), std::sync::Arc::new(b));
-    let mut put = |color, clip: Option<Vec<Vec2>>| {
+    let mut put = |color, clip: Option<Vec<Vec2>>, inverted: bool| {
         let mut e = Entity { handle: d.new_handle(), common: cadcraft_doc::Common { color, ..Default::default() }, kind: insert_of("PART") };
         if let EntityKind::Insert(i) = &mut e.kind {
-            i.clip = clip.map(cadcraft_doc::ClipBoundary::new);
+            i.clip = clip.map(|c| cadcraft_doc::ClipBoundary { inverted, ..cadcraft_doc::ClipBoundary::new(c) });
         }
         let h = e.handle;
         d.model.push(e);
         h
     };
-    let (red, green) = (put(Color::Index(1), None), put(Color::Index(3), Some(vec![Vec2::new(-1.0, -1.0), Vec2::new(15.0, 1.0)])));
+    let window = vec![Vec2::new(-1.0, -1.0), Vec2::new(15.0, 1.0)];
+    let (red, green) = (put(Color::Index(1), None, false), put(Color::Index(3), Some(window.clone()), false));
+    // The other way round, with a hole that is not convex: the first face goes, and half of the second.
+    let notched = [(-1.0, -1.0), (15.0, -1.0), (15.0, 1.0), (7.0, 1.0), (7.0, 0.5), (6.0, 0.5), (6.0, 1.0), (-1.0, 1.0)];
+    let holed = [window, notched.map(|(x, y)| Vec2::new(x, y)).to_vec()].map(|w| put(Color::Index(3), Some(w), true));
     let s = Scene::of_model(&d);
     let colours = |h| s.tris.iter().filter(|t| t.handle == h).map(|t| (t.rgb.0, t.rgb.1, t.rgb.2)).collect::<std::collections::BTreeSet<_>>();
     let layer0 = (200, 200, 200);
@@ -404,6 +408,12 @@ fn a_reference_gives_its_colour_and_its_clip() {
     assert_eq!(colours(green), [(0, 255, 0), layer0].into(), "the blue face is past the boundary");
     let reach = s.tris.iter().filter(|t| t.handle == green).flat_map(|t| t.p).map(|p| p.x).fold(f64::MIN, f64::max);
     assert!((reach - 15.0).abs() < 1e-9, "{reach}");
+    for h in holed {
+        // Faces of no area, on the edge of two pieces, show nothing.
+        let faces = s.tris.iter().filter(|t| t.handle == h).map(|t| (t, (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).len() / 2.0)).filter(|f| f.1 > 1e-9);
+        let (area, from) = faces.fold((0.0, f64::MAX), |(area, from), (t, a)| (area + a, t.p.iter().map(|p| p.x).fold(from, f64::min)));
+        assert!((area - 150.0).abs() < 1e-6 && (from - 15.0).abs() < 1e-6, "past the boundary only, and once: {area} from {from}");
+    }
 }
 
 fn insert_of(block: &str) -> EntityKind {
