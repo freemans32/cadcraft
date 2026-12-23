@@ -47,6 +47,7 @@ mod pipe_riser;
 mod refrigerant;
 mod refrigerant_charge;
 mod riser;
+mod pv;
 mod roof;
 mod sanitary;
 mod single_line;
@@ -107,6 +108,7 @@ pub use pipe_riser::*;
 pub use refrigerant::{OutletReport, PartReport, RefrigerantNetwork, RefrigerantReport};
 pub use refrigerant_charge::{ChargeReport, ChargeRoom, practical_limit_kg_m3};
 pub use riser::*;
+pub use pv::*;
 pub use roof::*;
 pub use sanitary::*;
 pub use single_line::*;
@@ -163,6 +165,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
             .or_else(|| titleblock::titleblock_layer_color(name))
             .or_else(|| curtain::curtain_layer_color(name))
             .or_else(|| roof::roof_layer_color(name))
+            .or_else(|| pv::pv_layer_color(name))
             .or_else(|| part::part_layer_color(name))
             .or_else(|| elec::elec_layer_color(name))
             .or_else(|| sanitary::sanitary_layer_color(name))

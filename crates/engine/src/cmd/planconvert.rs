@@ -125,6 +125,7 @@ const NOT_CONVERTED: &[(&str, &str)] = &[
     ("spaceadd", "rooms are found from the walls by the rooms step"),
     ("stairadd", "a stair's flight cannot be read from lines yet: draw it with the stair tool"),
     ("sectionadd", "a section view is not an element of a plan"),
+    ("pvadd", "a photovoltaic field is laid on a roof once the plan is converted, with PVADD or PVFILL"),
 ];
 
 /// Whether `id` is a role, or `hvac:<kind>`.

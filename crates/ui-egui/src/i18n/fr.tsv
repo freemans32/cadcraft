@@ -5165,3 +5165,30 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Show it	L'afficher
 	Use the north of the drawing	Utiliser le nord du dessin
 	The wall height is a number of millimetres from 500 to 20000.	La hauteur des murs est un nombre de millimètres, de 500 à 20000.
+	Photovoltaic Field	Champ photovoltaïque
+	Fill with Photovoltaic Modules	Remplir de modules photovoltaïques
+	Edit Photovoltaic Field	Modifier le champ photovoltaïque
+	Click on the roof or inside the room to fill with modules	Cliquez sur le toit ou dans la pièce à remplir de modules
+	Specify the lower left corner of the field	Indiquez le coin inférieur gauche du champ
+	Module	Module
+	Support	Support
+	Rows	Rangées
+	Gap between modules (mm)	Jeu entre modules (mm)
+	Tilt (°)	Inclinaison (°)
+	Azimuth (°, 180 south)	Azimut (°, 180 sud)
+	Clearance under the modules (mm)	Garde sous les modules (mm)
+	Ballast per module (kg)	Lest par module (kg)
+	Modules	Modules
+	Power (kWc)	Puissance (kWc)
+	Module area (m²)	Surface des modules (m²)
+	Load on the roof (kg/m²)	Charge sur le toit (kg/m²)
+	On a pitched roof	Sur toit incliné
+	Ballasted on a flat roof	Lesté sur toit plat
+	Integrated in the roof	Intégré au toit
+	On the ground	Au sol
+	Car park canopy	Ombrière de parking
+	On a facade	En façade
+	Generic 430 Wc	Générique 430 Wc
+	Generic 500 Wc	Générique 500 Wc
+	Generic 580 Wc	Générique 580 Wc
+	Generic 380 Wc, 72 cells	Générique 380 Wc, 72 cellules

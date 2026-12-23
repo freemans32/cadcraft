@@ -68,6 +68,8 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
+- **Photovoltaïque, étape 1** (23 décembre) : champ de panneaux en un seul objet (`PVADD`, `PVFILL`, `PVEDIT`, palette Architecture, Propriétés) ; sur un pan de toit il prend la pente et le sens ; toit terrasse en bacs lestés (écart pour l'ombre au 21 décembre, ou dos à dos), sol, ombrière, façade ; remplissage avec retrait et obstacles ; poids par m² ; DXF/DWG. Pour la 3D : `pv_array_of`, `PvArrayParams::modules()` (4 coins, hauteurs, rangée, colonne), `rail_lines()`. Étapes 2 à 4 (onduleurs, chaînes, métré) à valider
+- **Nord du dessin** (23 décembre) : commande `north`, boussole (lettres et clic droit), DXF/DWG, charges de climatisation ; hauteur des murs à la conversion ; côté extérieur des murs trouvé sur une grille (cour d'un bâtiment en U)
 - **Convertir un plan** (21-22 décembre) : murs trouvés par épaisseur (une cloison 15|40|15 = 70 mm, un morceau de 220 sans doublage rattaché au mur de 340), « Additionner automatiquement » coché à l'ouverture ; dalles dessinées en hachures, toit en faces 3D ou en traits, poteaux en quatre traits, câbles électriques (un trait ou une polyligne = un câble, avec circuit et section) ; onglet Blocs : modèle au choix avec recherche (meubles, sanitaires, unités CVC) et puissance des unités. Essayé sur une copie du plan de la maison : **à confirmer par Guillaume** (retours de fenêtre pris pour des cloisons)
 - **Niveaux** (22 décembre) : étages nommés (cote, hauteur), niveau courant, autres niveaux estompés ou masqués, IFC par étage ; murs et ouvertures d'étages différents ne se voient pas ; toit pris sur les murs du niveau courant ; cotes d'une façade écrites avec leur plan en DXF/DWG
 - **Tab** (22 décembre) : bornes et pièces ; ossature, lisses, tasseaux, métré maçonnerie, feuilles et panneaux avec poteaux d'angle ; rendu des plans inclinés
@@ -83,7 +85,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- À confirmer avec Guillaume en début de session, puis à noter ici.
+- Fenêtres dessinées en simples traits (plans venus d'un autre logiciel) : plan à présenter à Guillaume.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 
