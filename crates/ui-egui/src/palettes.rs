@@ -1344,6 +1344,13 @@ fn plot_style_table_row(
 }
 
 /// Properties palette: the selection's common properties, or the current defaults when nothing is selected; formats lengths per drawing units and dispatches setter commands.
+/// perso-3d (FORK-3D.md): the parameters of object `h` of `d`, as the Properties palette shows them, to read only.
+#[cfg(feature = "3d")]
+pub(crate) fn read_object(ui: &mut egui::Ui, d: &cadcraft_engine::doc::Drawing, h: cadcraft_engine::doc::Handle) {
+    let (lu, lp) = (d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4));
+    let _ = objects::section(ui, d, &[h], &|v| cadcraft_engine::units::format_distance(v, lu, lp), &mut None);
+}
+
 pub(crate) fn properties_section(app: &mut CadApp, ui: &mut egui::Ui) {
     // A field keeps unconfirmed text under its id, and handles repeat across drawings: with the
     // drawing (and the block the Block Editor has open in it) in every id, text typed into one

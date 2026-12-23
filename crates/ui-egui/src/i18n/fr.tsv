@@ -5253,3 +5253,6 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Its working voltage at the coldest is above the inverter's tracking range.	Sa tension de fonctionnement au plus froid dépasse la plage MPPT de l'onduleur.
 	{n} blocks on ventilation layers are not converted	{n} blocs sur des calques de ventilation ne sont pas convertis
 	Some blocks on ventilation layers are not converted.	Des blocs sur des calques de ventilation ne sont pas convertis.
+	Object of {storey}	Objet de {storey}
+	Edit in Its Drawing	Modifier dans son dessin
+	Select the Whole Storey	Sélectionner tout l'étage

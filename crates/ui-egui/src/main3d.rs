@@ -20,6 +20,7 @@ use egui::{Pos2, Rect, Sense, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::CadApp;
+use crate::element3d::Element;
 use crate::snap3d::{APERTURE, Near, Snap3, along};
 use crate::theme::Tokens;
 use crate::view3d::{CUBE_REACH, CubeHit, ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint, north_of};
@@ -81,6 +82,8 @@ struct Main {
     near: Near,
     /// A section: the plane's point and the side (towards the eye) cut away.
     section: Option<(Vec3, Vec3)>,
+    /// The object of an attached storey last clicked.
+    element: Option<Element>,
     /// The sun while its slider is dragged: the drawing takes it when the slider is let go.
     sun: Option<(u32, f64)>,
 }
@@ -507,7 +510,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let shown_size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
     let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
     let sel = app.session.selection();
-    let sel_key = sel.iter().fold(sel.len() as u64, |h, s| h.rotate_left(7) ^ s.0);
+    let sel_key = selection_key(m, &sel);
     // 2D Wireframe: a drawing, its hidden lines left out.
     let style = if m.styled { m.style } else { Style::Hidden };
     let key = (cam, shown_size, stamp, style, sel_key);
@@ -517,6 +520,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         let mut f = render_styled(&m.scene, &shown, shown_size[0], shown_size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
         // The selection shows in the selection colour, half and half with the shading.
         highlight(&mut f, &sel, tk.selection);
+        m.element.iter().for_each(|e| e.highlight(&mut f, &m.scene, &shown, tk.selection));
         // The realistic style has its own sky and ground, with the shadows on it.
         if style != Style::Realistic {
             clear_background(&mut f, (!m.styled).then_some(bg));
@@ -614,7 +618,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     // The object clicked at a prompt that picks, and the point it was clicked at.
     let mut named: Option<(cadcraft_doc::Handle, Option<Vec2>)> = None;
     let mut pick: Option<cadcraft_doc::Handle> = None;
-    let mut opens: Option<String> = None;
+    let mut opens: Opens = None;
     let mut plane: Option<cadcraft_engine::ucs::UcsFrame> = None;
     if resp.clicked()
         && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
@@ -662,14 +666,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                     app.session.facade.host = m.scene.hit(o, d, true).map(|(_, t)| t.handle);
                 }
             } else {
-                pick = under;
-                // A storey of the assembly opens as the drawing it is.
-                let storey = |h: &cadcraft_doc::Handle| {
-                    let d = app.session.doc().ok()?;
-                    let cadcraft_doc::EntityKind::Insert(i) = &d.entity(*h)?.kind else { return None };
-                    d.block(&i.block)?.xref_path.is_some().then(|| i.block.clone())
-                };
-                opens = under.as_ref().filter(|_| resp.double_clicked()).and_then(storey);
+                let whole = shift || ui.input(|i| i.modifiers.command);
+                (pick, opens) = click(m, app, cam.ray(x, y, size[0], size[1]), under, whole, resp.double_clicked());
             }
         }
     } else if resp.secondary_clicked() && app.session.prompting() {
@@ -677,11 +675,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
     let edits = if facade && !app.session.prompting() { facade_grips(m, app, ui, resp, &shown, &u) } else { Vec::new() };
     drop(held_view);
-    if let Some(name) = opens
-        && let Err(e) = app.run("xopen", json!({ "name": name }))
-    {
-        app.session.echo(e);
-    }
+    element_card(app, &ctx, rect, opens);
     apply(app, Acts { edits, plane, look, input, named, pick, shift });
     if hover.is_some() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -694,6 +688,58 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         crate::cmdline::show(app, ui, full);
     }
     true
+}
+
+/// A drawing to open and the object to select in it ([`crate::element3d::open_storey`]).
+type Opens = Option<(String, Option<(usize, &'static str)>)>;
+
+/// A click outside any prompt, along `ray`, on `under`: in an attached storey the object clicked is shown, and not the whole of the storey unless
+/// `whole`; a double-click opens the storey's drawing with that object selected. The object to select, and the drawing to open.
+fn click(
+    m: &mut Main,
+    app: &mut CadApp,
+    (o, d): (Vec3, Vec3),
+    under: Option<cadcraft_doc::Handle>,
+    whole: bool,
+    double: bool,
+) -> (Option<cadcraft_doc::Handle>, Opens) {
+    let both = m.cam.is_none_or(|c| c.fov <= 0.0);
+    let face = m.scene.hit(o, d, both).map(|(_, t)| t).filter(|t| !whole && Some(t.handle) == under);
+    m.element = face.zip(m.stamp).and_then(|(t, stamp)| Element::new(app.session.doc().ok()?, t, stamp));
+    if double {
+        let opens = m.element.take().map(|e| e.place()).or_else(|| {
+            let d = app.session.doc().ok()?;
+            let cadcraft_doc::EntityKind::Insert(i) = &d.entity(under?)?.kind else { return None };
+            d.block(&i.block)?.xref_path.is_some().then(|| (i.block.clone(), None))
+        });
+        return (under, opens);
+    }
+    if m.element.is_some() {
+        app.session.set_selection(Vec::new());
+        return (None, None);
+    }
+    (under, None)
+}
+
+/// What tells the selection last drawn: the objects selected, or the storey's object, forgotten once something is selected or the drawing changes.
+fn selection_key(m: &mut Main, sel: &[cadcraft_doc::Handle]) -> u64 {
+    let stamp = m.stamp;
+    m.element.take_if(|e| !sel.is_empty() || Some(e.stamp) != stamp);
+    sel.iter().chain(m.element.iter().map(|e| &e.part)).fold(sel.len() as u64, |h, s| h.rotate_left(7) ^ s.0)
+}
+
+/// Opens the drawing double-clicked, else shows the card of the storey's object last clicked, kept until it is closed.
+fn element_card(app: &mut CadApp, ctx: &egui::Context, rect: Rect, opens: Opens) {
+    if let Some((name, object)) = opens {
+        crate::element3d::open_storey(app, &name, object);
+        return;
+    }
+    let Some(e) = MAIN.lock().ok().and_then(|mut m| m.element.take()) else { return };
+    if crate::element3d::card(app, ctx, rect, &e)
+        && let Ok(mut m) = MAIN.lock()
+    {
+        m.element = Some(e);
+    }
 }
 
 /// Orbit, pan and zoom from this frame's pointer; returns the pointer over the view, the wheel

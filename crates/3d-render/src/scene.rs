@@ -46,6 +46,8 @@ pub struct Tri {
     pub p: [Vec3; 3],
     pub rgb: Rgb,
     pub handle: Handle,
+    /// In an attached storey (`handle` is its reference): the object of its block this belongs to; 0 for none.
+    pub part: Handle,
     /// What it is made of in the realistic style, by number ([`crate::finish::finish`]); 0: its colour.
     pub finish: u8,
 }
@@ -320,6 +322,12 @@ impl Scene {
         best
     }
 
+    /// The faces of one object of an attached storey, alone, to show it apart.
+    pub fn only(&self, storey: Handle, part: Handle) -> Scene {
+        let tris = self.tris.iter().filter(|t| t.handle == storey && t.part == part).copied().collect();
+        Scene { tris, ..self.like() }
+    }
+
     pub fn of_model(d: &Drawing) -> Scene {
         Scene::of(d, cadcraft_doc::MAX_BLOCK_DEPTH, &mut Parts::default())
     }
@@ -548,7 +556,7 @@ impl Scene {
 
     pub(crate) fn tri(&mut self, p: [Vec3; 3], rgb: Rgb, handle: Handle) {
         if !self.full() {
-            self.tris.push(Tri { p, rgb, handle, finish: self.brush });
+            self.tris.push(Tri { p, rgb, handle, part: Handle::default(), finish: self.brush });
         }
     }
 
@@ -686,9 +694,11 @@ impl Scene {
                 let v = p - b.base;
                 o + turn(v.x * i.scale.x, v.y * i.scale.y) + Vec3::Z * (v.z * i.scale.z)
             };
+            let from = self.tris.len();
             for t in &part.tris {
                 self.paint(t.p.map(at), t.rgb, t.finish, e.handle);
             }
+            self.tris.iter_mut().skip(from).zip(&part.tris).for_each(|(n, t)| n.part = t.handle);
             self.floors.extend(part.floors.iter().map(|t| Tri { p: t.p.map(at), handle: e.handle, ..*t }));
             for g in &part.segs {
                 self.seg(at(g.a), at(g.b), Ink { rgb: g.rgb, aci7: g.aci7 }, e.handle);
@@ -1066,7 +1076,7 @@ impl Scene {
         for c in looks.grid(floor).map(Grid::inside).unwrap_or_default() {
             let c = c.map(|p| p.to3(z));
             for p in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
-                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), finish: looks.usual(Place::Floor) });
+                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), part: Handle::default(), finish: looks.usual(Place::Floor) });
             }
         }
     }
@@ -1079,7 +1089,7 @@ impl Scene {
         let finish = looks.on(e, Place::Floor);
         let outline: Vec<Vec2> = r.outline.iter().map(|p| place.to_world(*p)).collect();
         for t in triangulate_evenodd(&[outline]).as_chunks::<3>().0 {
-            self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, finish });
+            self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, part: Handle::default(), finish });
         }
     }
 

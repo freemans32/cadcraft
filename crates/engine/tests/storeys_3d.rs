@@ -3,7 +3,7 @@
 
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, set_io};
-use cadcraft_engine::doc::{HVal, HvacUnits};
+use cadcraft_engine::doc::{EntityKind, HVal, HvacUnits};
 use serde_json::json;
 
 #[path = "support/temp_dir.rs"]
@@ -41,6 +41,15 @@ fn storeys_in_files_of_their_own_stand_one_on_the_other() {
     s.execute("storeyattach", &json!({ "path": ground, "height": 3000 })).unwrap();
     let r = s.execute("storeyattach", &json!({ "path": first, "level": "R+1" })).unwrap();
     assert_eq!((r["elevation"].as_f64(), r["scale"].as_f64()), (Some(3000.0), Some(1000.0)), "{r}");
+    // Each face of a storey says which of its objects it belongs to, and that object can be shown alone.
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+    for t in &scene.tris {
+        let Some(e) = s.doc().unwrap().entity(t.handle) else { panic!("a face of no object") };
+        let EntityKind::Insert(i) = &e.kind else { panic!("a storey is a reference") };
+        assert!(s.doc().unwrap().block(&i.block).unwrap().entities.iter().any(|x| x.handle == t.part));
+    }
+    let one = scene.only(scene.tris[0].handle, scene.tris[0].part);
+    assert!(!one.tris.is_empty() && one.tris.iter().all(|t| t.part == scene.tris[0].part));
     assert!(s.execute("storeyattach", &json!({ "path": dir.join("none.dwg").to_string_lossy() })).is_err());
     assert!(s.execute("storeyattach", &json!({ "path": ground, "level": "R+1", "elevation": 9000 })).is_err(), "a level there keeps its heights");
     // A file of the same name in another folder is a storey of its own.
