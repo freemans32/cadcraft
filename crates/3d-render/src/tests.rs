@@ -458,6 +458,17 @@ fn the_sun_lights_and_shades() {
     assert!(at(&d, Vec3::new(1200.0, 1200.0, 0.0), 45.0) + 60 < at(&d, Vec3::new(1400.0, -300.0, 0.0), 45.0));
     d.header.set_f64("NORTHDIRECTION", std::f64::consts::PI);
     assert!(at(&d, south, -90.0) + 60 < at(&d, north, 90.0), "the north down, the sun is on the other side");
+    // A sun put in the east, then in the west: the picture follows it, whatever was worked out before.
+    d.header.set_f64("NORTHDIRECTION", 0.0);
+    let mut s = Scene::of_model(&d);
+    let mut east_side = |azimuth: f64| {
+        s.set_sun(Some((azimuth, 30.0)));
+        let cam = Camera::fit(&s, 0.0, 20.0, 400, 400);
+        let f = render_styled(&s, &cam, 400, 400, BLACK, Style::Realistic);
+        let (x, y) = cam.project(Vec3::new(1000.0, 500.0, 500.0), 400, 400).unwrap();
+        f.rgba[(y as usize * 400 + x as usize) * 4..][..3].iter().map(|c| u32::from(*c)).sum::<u32>()
+    };
+    assert!(east_side(90.0) > east_side(270.0) + 60, "the east side is in the morning sun");
 }
 
 /// A storey with gaps where its windows were not recognised still has a floor, within its walls and

@@ -78,6 +78,8 @@ pub struct Scene {
     pub truncated: bool,
     /// What the sun reaches, worked out the first time it is needed.
     pub(crate) sun: OnceLock<crate::light::Sun>,
+    /// Where the sun is ([`Scene::set_sun`]).
+    pub(crate) sun_at: Option<(f64, f64)>,
     /// [`Scene::loose`], once asked for.
     loose: OnceLock<Vec<Seg>>,
     /// The finish the next faces take.
@@ -96,6 +98,7 @@ impl Default for Scene {
             centres: Vec::new(),
             truncated: false,
             sun: OnceLock::new(),
+            sun_at: None,
             loose: OnceLock::new(),
             brush: 0,
         }

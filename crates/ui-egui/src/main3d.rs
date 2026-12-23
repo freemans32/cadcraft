@@ -81,6 +81,8 @@ struct Main {
     near: Near,
     /// A section: the plane's point and the side (towards the eye) cut away.
     section: Option<(Vec3, Vec3)>,
+    /// The month and the solar hour of the realistic style's sun; `None`: its usual afternoon.
+    sun: Option<(u32, f64)>,
 }
 
 /// What dragging a grip of a door, window or device changes in a façade.
@@ -118,10 +120,12 @@ static MAIN: LazyLock<Mutex<Main>> = LazyLock::new(Mutex::default);
 
 /// `ui.view3d.look`: the view and the visual style of the drawing area. `{"plan": true}` the plan
 /// view, `{"home": true}` the south-east isometric view, `{"yaw", "pitch"}` (degrees) a view from
-/// that side, `{"section": {"from", "to"}}` the building cut along that plan line and seen from
+/// that side, `{"sun": {"month", "hour"}}` the sun of the 21st of that month at that solar hour, at the
+/// latitude of the cooling load's settings (`{"sun": null}`: the usual one), `{"section": {"from", "to"}}` the building cut along that plan line and seen from
 /// its right (drawn as a façade); `style`: 2dWireframe, realistic, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
 /// Top in 2D Wireframe is the plan view; a side view in 2D Wireframe, the façade's drawing.
 pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
+    let sun = params.get("sun").map(|v| sun_of(app, v)).transpose()?;
     let Ok(mut m) = MAIN.lock() else { return Err("The 3D view is not available.".into()) };
     match params.get("style").map(|v| v.as_str()) {
         None => {}
@@ -137,6 +141,9 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     if let Some(v) = params.get("perspective") {
         m.perspective = v.as_bool().ok_or("`perspective` must be true or false.")?;
     }
+    if let Some(sun) = sun {
+        m.sun = sun;
+    }
     let flag = |k: &str| params.get(k).and_then(Value::as_bool) == Some(true);
     let num = |k: &str| params.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
     let section = section_of(params)?;
@@ -151,8 +158,8 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         }
         (_, true, ..) => Some(HOME),
         (_, _, Some(y), Some(p)) if (-90.0..=90.0).contains(&p) => Some((y, p)),
-        (_, _, None, None) if params.get("style").is_some() || params.get("perspective").is_some() => None,
-        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style or perspective.".into()),
+        (_, _, None, None) if ["style", "perspective", "sun"].iter().any(|k| params.get(k).is_some()) => None,
+        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style, perspective or sun.".into()),
     };
     // A section lasts until the view changes.
     if view.is_some() {
@@ -205,7 +212,61 @@ fn refresh(m: &mut Main, doc: &cadcraft_doc::Drawing) -> u64 {
         });
         m.stamp = Some(stamp);
     }
-    stamp
+    let at = m.sun.and_then(|(month, hour)| sun_at(doc, month, hour));
+    Arc::make_mut(&mut m.scene).set_sun(at);
+    stamp ^ m.sun.map_or(0, |(month, hour)| (hour * 60.0) as u64 + 10_000 * u64::from(month)).rotate_left(40)
+}
+
+/// Where the sun is on the 21st of a month at a solar hour, at the site of the drawing's cooling load: azimuth and height, degrees.
+fn sun_at(doc: &cadcraft_doc::Drawing, month: u32, hour: f64) -> Option<(f64, f64)> {
+    cadcraft_doc::sun(doc.heat_load.cooling.latitude_deg, month, hour).map(|(height, azimuth, ..)| (azimuth.to_degrees(), height.to_degrees()))
+}
+
+/// The `sun` of `ui.view3d.look`: a month and an hour when the sun is up, or null.
+fn sun_of(app: &CadApp, v: &Value) -> Result<Option<(u32, f64)>, String> {
+    if v.is_null() {
+        return Ok(None);
+    }
+    let month = v.get("month").and_then(Value::as_u64).filter(|m| (1..=12).contains(m)).ok_or("`sun` needs `month`, from 1 to 12.")? as u32;
+    let hour = v.get("hour").and_then(Value::as_f64).filter(|h| (0.0..=24.0).contains(h)).ok_or("`sun` needs `hour`, from 0 to 24.")?;
+    let doc = app.session.doc().map_err(|e| e.to_string())?;
+    sun_at(doc, month, hour).ok_or(crate::tl!("The sun is down at that hour."))?;
+    Ok(Some((month, hour)))
+}
+
+/// An hour as typed: "14:30", "14.5" or "14".
+fn clock_hour(t: &str) -> Option<f64> {
+    match t.trim().split_once([':', 'h']) {
+        Some((h, m)) => Some(h.trim().parse::<f64>().ok()? + if m.trim().is_empty() { 0.0 } else { m.trim().parse::<f64>().ok()? / 60.0 }),
+        None => t.trim().replace(',', ".").parse().ok(),
+    }
+}
+
+/// The sun's month and hour in the visual style's menu; what `ui.view3d.look` takes when it changes.
+fn sun_menu(ui: &mut egui::Ui, doc: &cadcraft_doc::Drawing, sun: Option<(u32, f64)>) -> Option<Value> {
+    let (mut dated, (mut month, mut hour)) = (sun.is_some(), sun.unwrap_or((6, 15.0)));
+    ui.separator();
+    let mut changed = ui.checkbox(&mut dated, crate::tl!("Sun by Month and Hour")).changed();
+    if !dated {
+        return changed.then(|| json!({"sun": null}));
+    }
+    let mut slide = |label: &str, s: egui::Slider<'_>| {
+        ui.horizontal(|ui| {
+            let l = ui.label(label);
+            changed |= ui.add(s).labelled_by(l.id).changed();
+        });
+    };
+    slide(crate::tl!("Month"), egui::Slider::new(&mut month, 1..=12));
+    // From sunrise to sunset, by quarters of an hour.
+    let up: Vec<f64> = (0..=96).map(|q| f64::from(q) / 4.0).filter(|h| sun_at(doc, month, *h).is_some()).collect();
+    let (Some(first), Some(last)) = (up.first(), up.last()) else {
+        ui.label(crate::tl!("The sun does not rise that month at this latitude."));
+        return None;
+    };
+    let clock = |h: f64, _: std::ops::RangeInclusive<usize>| format!("{}:{:02}", h as u32, (h.fract() * 60.0).round() as u32);
+    hour = hour.clamp(*first, *last);
+    slide(crate::tl!("Solar hour"), egui::Slider::new(&mut hour, *first..=*last).step_by(0.25).custom_formatter(clock).custom_parser(clock_hour));
+    changed.then(|| json!({"sun": {"month": month, "hour": hour}}))
 }
 
 /// The section along `from` → `to` (plan points): the plane through them, looking at what is on
@@ -267,7 +328,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         Some(c) => view_name(c.yaw, c.pitch),
     };
     let style = if m.styled && on { m.style.name() } else { "2D Wireframe" };
-    let perspective = m.perspective;
+    let (perspective, sun) = (m.perspective, m.sun);
     // What a 2D drawing of this view takes: its side, or its section.
     let flat = m.cam.filter(|c| on && c.pitch.abs() < 89.9).map(|c| match m.section {
         Some((o, n)) => json!({"section": {"from": [o.x, o.y], "to": [o.x - n.y, o.y + n.x]}}),
@@ -315,17 +376,26 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         .response
         .on_hover_text(crate::tl!("View"));
         ui.label(small("|"));
-        ui.menu_button(small(crate::i18n::t(style)), |ui| {
+        let keep_open = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let menu = egui::containers::menu::MenuButton::new(small(crate::i18n::t(style))).config(keep_open);
+        menu.ui(ui, |ui| {
             if ui.selectable_label(style == "2D Wireframe", crate::tl!("2D Wireframe")).clicked() {
                 act = Some(json!({"style": "2dWireframe"}));
+                ui.close();
             }
             for st in Style::ALL {
                 if ui.selectable_label(style == st.name(), crate::i18n::t(st.name())).clicked() {
                     act = Some(json!({"style": style_key(st)}));
+                    ui.close();
                 }
             }
+            if style == Style::Realistic.name()
+                && let Ok(doc) = app.session.doc()
+            {
+                act = act.take().or_else(|| sun_menu(ui, doc, sun));
+            }
         })
-        .response
+        .0
         .on_hover_text(crate::tl!("Visual style"));
     });
     if let Some(params) = act
@@ -1164,6 +1234,14 @@ fn selected_line(app: &CadApp) -> Option<(Vec2, Vec2)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_hour_is_read_as_people_write_it() {
+        assert_eq!(
+            ["14:30", "14h30", "14,5", "14.5", "14h", "x"].map(clock_hour),
+            [Some(14.5), Some(14.5), Some(14.5), Some(14.5), Some(14.0), None]
+        );
+    }
 
     /// The grid covers the view on the ground and in a façade, never with crowded or endless
     /// lines, and is left out on a plane seen edge on.

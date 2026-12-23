@@ -10,9 +10,9 @@ use crate::finish::{Tile, tile};
 use crate::view::{Eye, NOTHING, nearest};
 use crate::{Camera, Frame, Scene, Tri};
 
-/// Where the sun is on a plan whose north is up, degrees: south-west in the afternoon, so two sides of a building are lit unequally.
-const SUN_YAW: f64 = 237.0;
-const SUN_PITCH: f64 = 47.0;
+/// Where the sun is unless said ([`Scene::set_sun`]): its azimuth, clockwise from the north, and its height, degrees. South-west in the
+/// afternoon, so two sides of a building are lit unequally.
+const AFTERNOON: (f64, f64) = (213.0, 47.0);
 /// Side of the picture the sun takes of the scene, to know what it reaches.
 const SHADOW_SIDE: u32 = 2048;
 
@@ -35,7 +35,9 @@ pub(crate) struct Sun {
 
 impl Sun {
     pub(crate) fn of(scene: &Scene) -> Sun {
-        let mut cam = Camera { yaw: SUN_YAW + if scene.north.is_finite() { scene.north } else { 0.0 }, pitch: SUN_PITCH, ..Camera::default() };
+        let (azimuth, pitch) = scene.sun_at.unwrap_or(AFTERNOON);
+        let north = 90.0 + if scene.north.is_finite() { scene.north } else { 0.0 };
+        let mut cam = Camera { yaw: north - azimuth, pitch, ..Camera::default() };
         // The faces alone: a drawing's frame far away takes no part.
         let (back, right, up) = cam.axes();
         let mut r = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
@@ -77,6 +79,16 @@ impl Sun {
         let (s, t) = ((x - i as f64) as f32, (y - j as f64) as f32);
         let lit = |i: usize, j: usize| self.depth.get(j * SHADOW_SIDE as usize + i).map_or(1.0, |d| if *d > z { 0.0 } else { 1.0 });
         (lit(i, j) * (1.0 - s) + lit(i + 1, j) * s) * (1.0 - t) + (lit(i, j + 1) * (1.0 - s) + lit(i + 1, j + 1) * s) * t
+    }
+}
+
+impl Scene {
+    /// Puts the sun at an azimuth (clockwise from the north) and a height, degrees; `None`: an afternoon that shows a building well.
+    pub fn set_sun(&mut self, at: Option<(f64, f64)>) {
+        if self.sun_at != at {
+            self.sun_at = at;
+            self.sun = std::sync::OnceLock::new();
+        }
     }
 }
 
