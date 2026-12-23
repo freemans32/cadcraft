@@ -137,6 +137,9 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if let Some(r) = cadcraft_doc::roof_of(e) {
             return roof_section(ui, sel, &r, bad);
         }
+        if let Some(f) = cadcraft_doc::pv_array_of(e) {
+            return pv_section(ui, sel, &f, bad);
+        }
     }
     let structs: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| struct_of(e))).collect();
     if !structs.is_empty() && structs.len() == sel.len() {
@@ -838,6 +841,56 @@ fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams,
     action
 }
 
+/// The Properties group of a photovoltaic field: its module and support, the layout, the slope and the way it faces, with its power and weight.
+fn pv_section(ui: &mut egui::Ui, sel: &[Handle], f: &cadcraft_doc::PvArrayParams, bad: &mut Option<String>) -> Action {
+    use cadcraft_doc::{PV_MODULES, PvSupport};
+    let ids = handles(sel);
+    let mut action: Action = None;
+    group(ui, "Photovoltaic Field");
+    const CMD: &str = "pvedit";
+    elec_text(ui, CMD, "Tag", "name", &ids, vec![f.name.clone()], &mut action);
+    prop_row(ui, "Module", |ui| {
+        let items: Vec<(&'static str, &'static str)> = PV_MODULES.iter().map(|m| (m.id, m.name)).collect();
+        if let Some(k) = choice_text(ui, f.module.name.clone(), &items) {
+            action = Some((CMD, json!({ "handles": ids, "module": k })));
+        }
+    });
+    prop_row(ui, "Support", |ui| {
+        let items = [
+            ("onroof", PvSupport::OnRoof.name()),
+            ("ballast", PvSupport::Ballast.name()),
+            ("integrated", PvSupport::Integrated.name()),
+            ("ground", PvSupport::Ground.name()),
+            ("canopy", PvSupport::Canopy.name()),
+            ("facade", PvSupport::Facade.name()),
+        ];
+        if let Some(k) = choice(ui, f.support.name(), &items) {
+            action = Some((CMD, json!({ "handles": ids, "support": k })));
+        }
+    });
+    prop_row(ui, "Layout", |ui| {
+        let items = [("portrait", "Portrait"), ("landscape", "Landscape")];
+        if let Some(k) = choice(ui, if f.portrait { "Portrait" } else { "Landscape" }, &items) {
+            action = Some((CMD, json!({ "handles": ids, "portrait": k == "portrait" })));
+        }
+    });
+    elec_number(ui, (CMD, "Rows", "rows", false), &ids, vec![Some(f64::from(f.rows))], bad, &mut action);
+    elec_number(ui, (CMD, "Columns", "columns", false), &ids, vec![Some(f64::from(f.columns))], bad, &mut action);
+    elec_number(ui, (CMD, "Gap between modules (mm)", "gap", false), &ids, vec![Some(f.gap_mm)], bad, &mut action);
+    elec_number(ui, (CMD, "Tilt (°)", "tilt", false), &ids, vec![Some(f.tilt_deg)], bad, &mut action);
+    elec_number(ui, (CMD, "Azimuth (°, 180 south)", "azimuth", false), &ids, vec![Some(f.azimuth_deg().round())], bad, &mut action);
+    elec_number(ui, (CMD, "Elevation (m)", "elevation", false), &ids, vec![Some(f.elevation_mm / 1000.0)], bad, &mut action);
+    elec_number(ui, (CMD, "Clearance under the modules (mm)", "clearance", false), &ids, vec![Some(f.clearance_mm)], bad, &mut action);
+    elec_number(ui, (CMD, "Ballast per module (kg)", "ballast", false), &ids, vec![Some(f.ballast_kg)], bad, &mut action);
+    let n = f.count();
+    prop_row(ui, "Modules", |ui| read_only(ui, &n.modules.to_string()));
+    prop_row(ui, "Power (kWc)", |ui| read_only(ui, &format!("{:.2}", n.kwc)));
+    prop_row(ui, "Module area (m²)", |ui| read_only(ui, &format!("{:.1}", n.module_m2)));
+    prop_row(ui, "Weight (kg)", |ui| read_only(ui, &format!("{:.0}", n.weight_kg)));
+    prop_row(ui, "Load on the roof (kg/m²)", |ui| read_only(ui, &format!("{:.1}", n.kg_per_m2)));
+    action
+}
+
 /// The Properties group of a curtain wall: name, height, spacing of mullions and transoms, depth, foot, with its length, panels and area.
 fn curtain_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CurtainParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
@@ -978,6 +1031,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || rail_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
             || cadcraft_doc::roof_of(e).is_some()
+            || cadcraft_doc::pv_array_of(e).is_some()
             || part_of(e).is_some()
             || pipe_riser_of(e).is_some()
             || accessory_of(e).is_some()

@@ -799,6 +799,18 @@ pub(super) fn paint_roof(p: &Painter, r: Rect) {
     }
 }
 
+/// A field of modules: a grid of four by three, with its slope arrow.
+pub(super) fn paint_pv(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for row in 0..3 {
+        for col in 0..4 {
+            let (x, y) = (3.0 + col as f32 * 4.6, 5.0 + row as f32 * 4.6);
+            t.poly(&[(x, y), (x + 4.0, y), (x + 4.0, y + 4.0), (x, y + 4.0)], true, t.base);
+        }
+    }
+    t.l((12.0, 20.0), (12.0, 23.0), t.acc);
+}
+
 /// A building section: a cut line with its two arrows, and the cut walls and slab below.
 pub(super) fn paint_building_section(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

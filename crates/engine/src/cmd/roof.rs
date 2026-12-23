@@ -56,7 +56,7 @@ pub(super) fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
 
 /// The height of the walls the roof stands on (mm): the tallest wall of the space that runs along the outline, within its own thickness. `None` when
 /// no wall is under the roof, so the eaves keep their default.
-fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
+pub(super) fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
     let d = s.doc().ok()?;
     let store = d.space(&s.space())?;
     let mut best: Option<f64> = None;
@@ -79,7 +79,7 @@ fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
 }
 
 /// The storey height of the current level, when the plan shows one: where the eaves are with no wall under the roof.
-fn level_height(s: &Session) -> Option<f64> {
+pub(super) fn level_height(s: &Session) -> Option<f64> {
     s.doc().ok()?.current_level().map(|l| l.height_mm)
 }
 

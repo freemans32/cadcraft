@@ -39,6 +39,7 @@ mod part;
 mod pipe;
 mod pipe_riser;
 mod riser;
+mod pv;
 mod roof;
 mod sanitary;
 mod section;
@@ -296,6 +297,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(titleblock::specs());
         v.extend(curtain::specs());
         v.extend(roof::specs());
+        v.extend(pv::specs());
         v.extend(section::specs());
         v.extend(structure::specs());
         v.extend(duct_acc::specs());

@@ -4,6 +4,13 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (photovoltaïque, étape 1, commandes et interface)
+
+- `PVADD` pose un champ : sur un pan de toit il prend la pente, le sens et la hauteur du pan ; sans toit, c'est un champ lesté sur toit plat. `PVFILL` remplit un toit, une pièce ou une polyligne fermée, avec un retrait au bord et des obstacles (polylignes) évités ; sur un toit à deux pans, seul le pan cliqué est rempli. `PVEDIT` change un champ (module, support, rangées, modules retirés…).
+- Palette Architecture : « Champ photovoltaïque » et « Remplir de modules photovoltaïques ». Propriétés : module, support, disposition, rangées, colonnes, inclinaison, azimut, garde, lest ; puissance, surface, poids et charge par m².
+- Aller-retour DXF et DWG vérifié. Essai visuel : champ sur un pan sud, flèche de pente et étiquette correctes.
+- Pas encore : poignées propres au champ (il se déplace, se copie comme un objet), dessin en façade.
+
 ## 23 décembre (photovoltaïque, étape 1, modèle)
 
 - Nouveau dans `crates/doc` : le champ de panneaux (`PvArrayParams`), un seul objet pour toutes les rangées et colonnes. `modules()` donne chaque module posé (4 coins en plan, hauteur de chaque coin, rangée, colonne, chaîne) : le plan, le métré, l'IFC et la 3D passeront tous par elle.

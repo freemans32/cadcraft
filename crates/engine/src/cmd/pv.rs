@@ -1,0 +1,354 @@
+//! Photovoltaic fields in plan: PVADD draws a field of modules (on the pan of a roof when the point is on one), PVFILL fills a roof or a room with as many
+//! as fit, PVEDIT changes the ones already drawn.
+
+use cadcraft_doc::{Handle, HvacUnits, PV_MODULES, PvArrayParams, PvCells, PvFrame, PvGlass, PvModule, PvSupport, pv_array_of, pv_model, roof_of, roof_plane_at, roof_plane_index};
+use cadcraft_geom::{Vec2, point_in_polygon};
+use serde_json::{Value, json};
+
+use super::design::{doc_err, flag, next_name, number, other};
+use super::{CommandSpec, bad, point_value, reject_unknown_params, str_param};
+use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
+
+const MAX_OBJECTS: usize = 10_000;
+
+const FIELD_KEYS: &[&str] = &[
+    "name", "module", "support", "portrait", "rows", "columns", "gap", "rowGap", "backToBack", "tilt", "facing", "azimuth", "elevation", "clearance", "rails", "ballast",
+    "latitude", "frame", "cells", "glass", "showLabel", "labelHeight", "removed",
+];
+
+macro_rules! field_doc {
+    () => {
+        "name?, module? (a catalogue id such as \"g430\", or {lengthMm, widthMm, powerWc, ...}), support? (onroof, ballast, integrated, ground, canopy, facade), portrait?, \
+     rows?, columns?, gap? (mm between modules), rowGap? (mm between racks; default the shade gap of 21 December noon), backToBack? (east-west pairs), tilt? (degrees), \
+     facing? (degrees from x: the way the modules face) or azimuth? (compass bearing, 180 south), elevation? (m), clearance? (mm), rails?, ballast? (kg per module), latitude?, \
+     frame? (black, aluminium), cells? (black, blue), glass? (backsheet, glassGlass), showLabel?, labelHeight? (mm), removed? ([[row, column], ...])"
+    };
+}
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        CommandSpec::new("pvadd", "Photovoltaic Field", run_pvadd)
+            .menu(&["Draw", "Architecture", "Photovoltaic Field"])
+            .params(concat!(
+                "{at ([x, y]: the lower left corner of the first module; on a roof the field takes the slope and the way of the pan), ",
+                field_doc!(),
+                "} → {handle, modules, kwc, planArea (m²), weight (kg), kgPerM2}"
+            ))
+            .interactive(|_| Ok(Box::new(PvAddM { fill: false }))),
+        CommandSpec::new("pvfill", "Fill with Photovoltaic Modules", run_pvfill)
+            .menu(&["Draw", "Architecture", "Fill with Photovoltaic Modules"])
+            .params(concat!(
+                "{roof (handle of a roof) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls or on a roof) | points, at? ([x, y]: on a roof, the pan to fill), \
+                 obstacles? (handles of closed polylines to keep clear of), setback? (mm from the edge, default 500), margin? (mm from an obstacle, default 300), ",
+                field_doc!(),
+                "} → {handle, modules, kwc, planArea (m²), weight (kg), kgPerM2}"
+            ))
+            .interactive(|_| Ok(Box::new(PvAddM { fill: true }))),
+        CommandSpec::new("pvedit", "Edit Photovoltaic Field", run_pvedit).params(concat!("{handle | handles: fields, ", field_doc!(), "} → {changed}")),
+    ]
+}
+
+fn parse_word<T: Copy>(cmd: &str, p: &Value, key: &str, list: &[(&str, T)]) -> Result<Option<T>> {
+    match p.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(t)) => {
+            let t = t.trim().to_ascii_lowercase().replace(['-', '_', ' '], "");
+            list.iter().find(|(w, _)| *w == t).map(|(_, v)| Some(*v)).ok_or_else(|| bad(cmd, format!("`{key}` is one of {}", list.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))))
+        }
+        Some(_) => Err(bad(cmd, format!("`{key}` is a word"))),
+    }
+}
+
+fn whole(cmd: &str, p: &Value, key: &str) -> Result<Option<u32>> {
+    match number(cmd, p, key)? {
+        None => Ok(None),
+        Some(v) if v.fract() == 0.0 && (0.0..=1.0e6).contains(&v) => Ok(Some(v as u32)),
+        Some(_) => Err(bad(cmd, format!("`{key}` is a whole number"))),
+    }
+}
+
+fn module_param(cmd: &str, p: &Value) -> Result<Option<PvModule>> {
+    match p.get("module") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(id)) => pv_model(id)
+            .map(|m| Some(m.to_module()))
+            .ok_or_else(|| bad(cmd, format!("`module` is one of {}", PV_MODULES.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))),
+        Some(v @ Value::Object(_)) => {
+            let mut m: PvModule = serde_json::from_value(v.clone()).map_err(|e| bad(cmd, format!("`module`: {e}")))?;
+            if m.id.is_empty() || pv_model(&m.id).is_none() {
+                m.id = "custom".into();
+            }
+            if m.name.trim().is_empty() {
+                m.name = "Custom module".into();
+            }
+            Ok(Some(m))
+        }
+        Some(_) => Err(bad(cmd, "`module` is a catalogue id or an object")),
+    }
+}
+
+/// The settings the drawing gives a new field: its north and its latitude.
+fn site_defaults(s: &Session, p: &mut PvArrayParams) -> Result<()> {
+    let d = s.doc()?;
+    p.north_deg = 90.0 + d.header.f64("NORTHDIRECTION", 0.0).to_degrees();
+    p.latitude_deg = d.heat_load.cooling.latitude_deg;
+    // Facing south, on the plan as drawn.
+    p.facing_deg = (p.north_deg - 180.0).rem_euclid(360.0);
+    Ok(())
+}
+
+/// Puts the given options on `r`.
+fn apply(cmd: &str, p: &Value, r: &mut PvArrayParams) -> Result<()> {
+    reject_unknown_params(cmd, p, &[&["at", "roof", "handle", "handles", "inside", "points", "obstacles", "setback", "margin"][..], FIELD_KEYS].concat())?;
+    if let Some(n) = str_param(p, "name") {
+        r.name = n.trim().to_string();
+    }
+    if let Some(m) = module_param(cmd, p)? {
+        r.module = m;
+    }
+    if let Some(sup) = str_param(p, "support") {
+        let sup = PvSupport::parse(sup).ok_or_else(|| bad(cmd, "`support` is onroof, ballast, integrated, ground, canopy or facade"))?;
+        if sup != r.support {
+            // The new kind brings its own height and slope, unless they are given too.
+            (r.support, r.clearance_mm, r.tilt_deg) = (sup, sup.default_clearance_mm(), sup.default_tilt_deg());
+        }
+    }
+    r.portrait = flag(cmd, p, "portrait")?.unwrap_or(r.portrait);
+    r.rows = whole(cmd, p, "rows")?.unwrap_or(r.rows);
+    r.columns = whole(cmd, p, "columns")?.unwrap_or(r.columns);
+    r.gap_mm = number(cmd, p, "gap")?.unwrap_or(r.gap_mm);
+    if p.get("rowGap").is_some() {
+        r.row_gap_mm = number(cmd, p, "rowGap")?;
+    }
+    r.back_to_back = flag(cmd, p, "backToBack")?.unwrap_or(r.back_to_back);
+    r.tilt_deg = number(cmd, p, "tilt")?.unwrap_or(r.tilt_deg);
+    if let Some(a) = number(cmd, p, "azimuth")? {
+        r.facing_deg = (r.north_deg - a).rem_euclid(360.0);
+    }
+    r.facing_deg = number(cmd, p, "facing")?.unwrap_or(r.facing_deg);
+    r.elevation_mm = number(cmd, p, "elevation")?.map_or(r.elevation_mm, |m| m * 1000.0);
+    r.clearance_mm = number(cmd, p, "clearance")?.unwrap_or(r.clearance_mm);
+    r.rails = whole(cmd, p, "rails")?.unwrap_or(r.rails);
+    r.ballast_kg = number(cmd, p, "ballast")?.unwrap_or(r.ballast_kg);
+    r.latitude_deg = number(cmd, p, "latitude")?.unwrap_or(r.latitude_deg);
+    r.frame = parse_word(cmd, p, "frame", &[("black", PvFrame::Black), ("aluminium", PvFrame::Aluminium), ("aluminum", PvFrame::Aluminium), ("silver", PvFrame::Aluminium)])?.unwrap_or(r.frame);
+    r.cells = parse_word(cmd, p, "cells", &[("black", PvCells::Black), ("blue", PvCells::Blue)])?.unwrap_or(r.cells);
+    r.glass = parse_word(cmd, p, "glass", &[("backsheet", PvGlass::Backsheet), ("glassglass", PvGlass::GlassGlass)])?.unwrap_or(r.glass);
+    r.show_label = flag(cmd, p, "showLabel")?.unwrap_or(r.show_label);
+    r.label_height_mm = number(cmd, p, "labelHeight")?.unwrap_or(r.label_height_mm);
+    match p.get("removed") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            let pairs: Option<Vec<(u32, u32)>> = list
+                .iter()
+                .map(|x| {
+                    let a = x.as_array()?;
+                    Some((u32::try_from(a.first()?.as_u64()?).ok()?, u32::try_from(a.get(1)?.as_u64()?).ok()?))
+                })
+                .collect();
+            r.removed = pairs.ok_or_else(|| bad(cmd, "`removed` is a list of [row, column]"))?;
+        }
+        Some(_) => return Err(bad(cmd, "`removed` is a list of [row, column]")),
+    }
+    r.validate().map_err(doc_err)
+}
+
+/// A roof of the space whose edge holds `at`, with the point in its block's coordinates.
+fn roof_under(s: &Session, at: Vec2) -> Option<(Handle, cadcraft_doc::RoofParams, Vec2)> {
+    let d = s.doc().ok()?;
+    let store = d.space(&s.space())?;
+    store.iter().find_map(|e| {
+        let (r, ins) = (roof_of(e)?, match &e.kind {
+            cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
+            _ => return None,
+        });
+        let local = at - ins;
+        point_in_polygon(&r.eaves_outline(), local).then_some((e.handle, r, local))
+    })
+}
+
+/// Takes the slope, the way and the height of the roof pan under `at`.
+fn lay_on_roof(r: &mut PvArrayParams, roof: &cadcraft_doc::RoofParams, local: Vec2) {
+    if let Some((tilt, facing, height)) = roof_plane_at(roof, local) {
+        r.support = PvSupport::OnRoof;
+        r.clearance_mm = PvSupport::OnRoof.default_clearance_mm();
+        (r.tilt_deg, r.facing_deg, r.elevation_mm) = (tilt, facing, height);
+    }
+}
+
+fn report(h: Handle, r: &PvArrayParams) -> Value {
+    let c = r.count();
+    json!({ "handle": h.hex(), "modules": c.modules, "kwc": c.kwc, "planArea": c.plan_m2, "weight": c.weight_kg, "kgPerM2": c.kg_per_m2 })
+}
+
+fn add(s: &mut Session, at: Vec2, r: PvArrayParams) -> Result<Handle> {
+    r.validate().map_err(doc_err)?;
+    let (space, common) = (s.space(), s.current_common());
+    s.doc_mut()?.add_pv_array(&space, common, at, r).map_err(doc_err)
+}
+
+fn run_pvadd(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "pvadd";
+    let at = p.get("at").and_then(point_value).ok_or_else(|| bad(CMD, "`at` ([x, y]) is required"))?;
+    let mut r = PvArrayParams::new(&next_name(s, "PV", |e| pv_array_of(e).is_some())?, HvacUnits::of(s.doc()?));
+    site_defaults(s, &mut r)?;
+    // Flat unless a pitched roof is under the point.
+    r.support = PvSupport::Ballast;
+    (r.clearance_mm, r.tilt_deg) = (PvSupport::Ballast.default_clearance_mm(), PvSupport::Ballast.default_tilt_deg());
+    if let Some((_, roof, local)) = roof_under(s, at) {
+        lay_on_roof(&mut r, &roof, local);
+    }
+    apply(CMD, p, &mut r)?;
+    let h = add(s, at, r.clone())?;
+    Ok(report(h, &r))
+}
+
+/// The outline to fill, in drawing coordinates, and the roof pan under the point when there is one.
+/// A roof pan: the roof, the point on it (block coordinates) and where the roof's block starts in the drawing.
+type Pan = (cadcraft_doc::RoofParams, Vec2, Vec2);
+
+fn outline_to_fill(s: &Session, p: &Value) -> Result<(Vec<Vec2>, Option<Pan>)> {
+    const CMD: &str = "pvfill";
+    let click = p.get("at").and_then(point_value);
+    if let Some(h) = super::curves::handle_param(p, "roof") {
+        let e = s.doc()?.entity(h).ok_or_else(|| other("Cannot find that object."))?;
+        let (r, ins) = (roof_of(e).ok_or_else(|| other("`roof` is not a roof."))?, match &e.kind {
+            cadcraft_doc::EntityKind::Insert(i) => i.insert.xy(),
+            _ => Vec2::ZERO,
+        });
+        let outline = r.outline.iter().map(|q| *q + ins).collect();
+        let pan = click.map(|c| (r, c - ins, ins));
+        return Ok((outline, pan));
+    }
+    if let Some(h) = super::curves::handle_param(p, "handle") {
+        return Ok((super::hvac::polyline_outline(s.doc()?, h)?, None));
+    }
+    if let Some(q) = p.get("inside").and_then(point_value) {
+        if let Some((_, r, local)) = roof_under(s, q) {
+            let ins = q - local;
+            return Ok((r.outline.iter().map(|v| *v + ins).collect(), Some((r, local, ins))));
+        }
+        return Ok((super::slab::room_outline_at(s, q)?, None));
+    }
+    if let Some(Value::Array(raw)) = p.get("points") {
+        let pts: Option<Vec<Vec2>> = raw.iter().map(point_value).collect();
+        return Ok((super::distinct_points(&pts.ok_or_else(|| bad(CMD, "`points` must be [x, y] points"))?), None));
+    }
+    Err(bad(CMD, "`roof`, `handle` (a closed polyline), `inside` (a point in a room or on a roof) or `points` is required"))
+}
+
+fn run_pvfill(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "pvfill";
+    let (outline, pan) = outline_to_fill(s, p)?;
+    let mut obstacles = Vec::new();
+    match p.get("obstacles") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            for h in list {
+                let h = h.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(CMD, "`obstacles` is a list of handles"))?;
+                obstacles.push(super::hvac::polyline_outline(s.doc()?, h)?);
+            }
+        }
+        Some(_) => return Err(bad(CMD, "`obstacles` is a list of handles")),
+    }
+    let (setback, margin) = (number(CMD, p, "setback")?.unwrap_or(500.0), number(CMD, p, "margin")?.unwrap_or(300.0));
+    if !(0.0..=20_000.0).contains(&setback) || !(0.0..=20_000.0).contains(&margin) {
+        return Err(bad(CMD, "`setback` and `margin` are 0 to 20000 mm"));
+    }
+    let mut r = PvArrayParams::new(&next_name(s, "PV", |e| pv_array_of(e).is_some())?, HvacUnits::of(s.doc()?));
+    site_defaults(s, &mut r)?;
+    r.support = PvSupport::Ballast;
+    (r.clearance_mm, r.tilt_deg) = (PvSupport::Ballast.default_clearance_mm(), PvSupport::Ballast.default_tilt_deg());
+    if let Some((roof, local, _)) = &pan {
+        lay_on_roof(&mut r, roof, *local);
+    }
+    // Rows and columns are worked out: they are not asked for here, and a field filled by hand is edited by PVEDIT.
+    let given = (p.get("rows").is_some(), p.get("columns").is_some(), p.get("removed").is_some());
+    if given != (false, false, false) {
+        return Err(bad(CMD, "`rows`, `columns` and `removed` are worked out by the fill: use PVADD or PVEDIT to give them"));
+    }
+    apply(CMD, p, &mut r)?;
+    let (origin, mut field) = r.fill(&outline, &obstacles, setback, margin).ok_or_else(|| other("No module fits in that outline."))?;
+    if let Some((roof, local, base)) = &pan {
+        // Only the pan that was asked for: a module with a corner on another plane is left out.
+        let want = roof_plane_index(roof, *local);
+        let mut removed = field.removed.clone();
+        for m in field.modules() {
+            if m.corners.iter().any(|c| roof_plane_index(roof, *c + origin - *base) != want) {
+                removed.push((m.row, m.column));
+            }
+        }
+        if removed.len() > cadcraft_doc::MAX_PV_REMOVED {
+            return Err(other("Too many modules left out on this outline: fill a smaller one."));
+        }
+        field.removed = removed;
+        if let Some((_, _, height)) = roof_plane_at(roof, origin - *base) {
+            field.elevation_mm = height;
+        }
+    }
+    if field.modules().is_empty() {
+        return Err(other("No module fits in that outline."));
+    }
+    let h = add(s, origin, field.clone())?;
+    Ok(report(h, &field))
+}
+
+fn run_pvedit(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "pvedit";
+    let hs = super::arch::handles_param(CMD, p)?;
+    if hs.is_empty() || hs.len() > MAX_OBJECTS {
+        return Err(bad(CMD, format!("select 1 to {MAX_OBJECTS} fields")));
+    }
+    let mut next: Vec<(Handle, PvArrayParams)> = Vec::with_capacity(hs.len());
+    for h in &hs {
+        let e = s.doc()?.entity(*h).ok_or_else(|| other("Cannot find that object."))?;
+        let mut r = pv_array_of(e).ok_or_else(|| other("Select photovoltaic fields only."))?;
+        apply(CMD, p, &mut r)?;
+        next.push((*h, r));
+    }
+    let d = s.doc_mut()?;
+    for (h, r) in &next {
+        d.regenerate_pv_array(*h, r).map_err(doc_err)?;
+    }
+    Ok(json!({ "changed": next.len() }))
+}
+
+/// A click for the corner of the field (PVADD), or for the roof or room to fill (PVFILL).
+struct PvAddM {
+    fill: bool,
+}
+
+impl Interactive for PvAddM {
+    fn name(&self) -> &'static str {
+        if self.fill { "PVFILL" } else { "PVADD" }
+    }
+    fn begin(&mut self, _s: &mut Session) -> Result<Step> {
+        Ok(Step::Continue)
+    }
+    fn prompt(&self, _s: &Session) -> Prompt {
+        if self.fill {
+            Prompt::new("Click on the roof or inside the room to fill with modules", Accept::POINT)
+        } else {
+            Prompt::new("Specify the lower left corner of the field", Accept::POINT)
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        match i {
+            Input::Point(q) => {
+                let r = if self.fill { run_pvfill(s, &json!({ "inside": [q.x, q.y], "at": [q.x, q.y] })) } else { run_pvadd(s, &json!({ "at": [q.x, q.y] })) };
+                match r {
+                    Ok(v) => {
+                        s.echo(format!("Photovoltaic field: {} modules, {:.2} kWc", v["modules"], v["kwc"].as_f64().unwrap_or(0.0)));
+                        Ok(Step::Done)
+                    }
+                    Err(e) => {
+                        s.echo(e.to_string());
+                        Ok(Step::Continue)
+                    }
+                }
+            }
+            Input::Enter | Input::Cancel => Ok(Step::Cancel),
+            _ => Ok(Step::Continue),
+        }
+    }
+}

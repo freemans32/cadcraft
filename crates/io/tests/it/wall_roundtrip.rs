@@ -197,3 +197,28 @@ fn the_north_direction_survives_dxf_and_dwg() {
         assert!((back.header.f64("NORTHDIRECTION", 0.0) - 2.5).abs() < 1e-9, "{name}");
     }
 }
+
+#[test]
+fn a_photovoltaic_field_keeps_its_parameters_through_dxf_and_dwg() {
+    use cadcraft_doc::{PvArrayParams, PvSupport, pv_array_of};
+    cadcraft_io::dwg_worker::allow_in_process();
+    let mut d = Drawing::new_metric();
+    let p = PvArrayParams {
+        name: "PV1".into(),
+        support: PvSupport::Ballast,
+        back_to_back: true,
+        rows: 4,
+        columns: 6,
+        tilt_deg: 12.0,
+        removed: vec![(1, 2), (3, 0)],
+        ..PvArrayParams::default()
+    };
+    let h = d.add_pv_array(&cadcraft_doc::Space::Model, cadcraft_doc::Common::default(), cadcraft_geom::Vec2::new(1000.0, 2000.0), p.clone()).unwrap();
+    let before = pv_array_of(d.entity(h).unwrap()).unwrap();
+    for name in ["pv.dxf", "pv.dwg"] {
+        let bytes = cadcraft_io::write(&d, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = cadcraft_io::read(&bytes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let found = back.model.iter().find_map(|e| pv_array_of(e)).unwrap_or_else(|| panic!("{name}: no field"));
+        assert_eq!(found, before, "{name}");
+    }
+}

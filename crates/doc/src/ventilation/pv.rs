@@ -20,7 +20,7 @@ pub const PV_LAYER: &str = "A-PV";
 /// The most rows and columns of one field, and the most modules taken out of it one by one (they are kept in the object's data).
 pub const MAX_PV_ROWS: u32 = 200;
 pub const MAX_PV_COLUMNS: u32 = 500;
-pub const MAX_PV_REMOVED: usize = 400;
+pub const MAX_PV_REMOVED: usize = 1000;
 
 fn default_label_mm() -> f64 {
     150.0
@@ -594,11 +594,21 @@ pub(super) fn pv_layer_color(name: &str) -> Option<cadcraft_color::Color> {
     (name == PV_LAYER).then_some(Color::True(Rgb(0x30, 0x60, 0xa8)))
 }
 
+/// Which plane of the roof is under point `p` (the roof's block coordinates), and its terms: the lowest of them, as the roof's surface is.
+fn lowest_plane(roof: &super::RoofParams, p: Vec2) -> Option<(usize, (Vec2, f64))> {
+    roof.height_terms().into_iter().enumerate().min_by(|a, b| (a.1.0.dot(p) + a.1.1).total_cmp(&(b.1.0.dot(p) + b.1.1)))
+}
+
+/// The number of the plane of the roof under `p` (the roof's block coordinates): two points are on the same pan when it is the same.
+pub fn roof_plane_index(roof: &super::RoofParams, p: Vec2) -> Option<usize> {
+    lowest_plane(roof, p).map(|x| x.0)
+}
+
 /// The slope of the roof plane under point `p` (the roof's block coordinates): the tilt and the direction the plane falls in (plan degrees from the x axis),
 /// and the height of the plane there, mm. The plane is the lowest of the roof's, as the roof's surface is.
 pub fn roof_plane_at(roof: &super::RoofParams, p: Vec2) -> Option<(f64, f64, f64)> {
     let k = roof.units.mm_per_unit;
-    let (g, c) = roof.height_terms().into_iter().min_by(|a, b| (a.0.dot(p) + a.1).total_cmp(&(b.0.dot(p) + b.1)))?;
+    let (_, (g, c)) = lowest_plane(roof, p)?;
     let slope = g.len() / k;
     if slope <= 1e-9 {
         return Some((0.0, 0.0, g.dot(p) + c));
