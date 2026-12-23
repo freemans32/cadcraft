@@ -304,10 +304,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         let c = ctx.clone();
         let _ = app.pick_then(Pick::Save(format!("{}.xlsx", crate::tl!("Building Quantities"))), move |app, path| {
             let path = if path.to_ascii_lowercase().ends_with(".xlsx") { path } else { format!("{path}.xlsx") };
-            let q = count(app, Some(path.clone()))?;
+            // After the file dialog the language of the window is no longer set.
+            let (q, message) = crate::i18n::with_language(app.language(), || {
+                count(app, Some(path.clone())).map(|q| (q, crate::tf!("Written: {path}", path = path)))
+            })?;
             c.data_mut(|d| {
                 let f: &mut Form = d.get_temp_mut_or_default(form_id());
-                (f.quantities, f.message) = (Some(q), crate::tf!("Written: {path}", path = path));
+                (f.quantities, f.message) = (Some(q), message);
             });
             Ok(Value::Null)
         });
