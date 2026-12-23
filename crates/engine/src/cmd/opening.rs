@@ -148,7 +148,9 @@ fn place(s: &mut Session, mut p: OpeningParams, hit: &WallHit, along: f64) -> Re
     let wall_level = s.doc()?.entity(hit.wall).and_then(|e| cadcraft_doc::level_of(e));
     common.xdata = cadcraft_doc::with_level(&common.xdata, wall_level.as_deref().unwrap_or(""));
     let h = s.doc_mut()?.add_opening(&space, common, &p, centre, angle).map_err(doc_err)?;
-    super::arch::join_walls(s.doc_mut()?, &space);
+    if !s.defer_wall_joins {
+        super::arch::join_walls(s.doc_mut()?, &space);
+    }
     Ok(h)
 }
 

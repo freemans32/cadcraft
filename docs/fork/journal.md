@@ -4,6 +4,16 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (fenêtres en traits : une seule fenêtre par baie, conversion plus rapide)
+
+Retour du contrôle fait côté 3D sur un plan de sept niveaux : 0 → 640 fenêtres, façades fermées, mais environ deux fois trop de fenêtres. Le mur extérieur y est dessiné en plusieurs couches accolées, et chaque couche recevait sa fenêtre.
+
+- Une baie qui traverse un mur en plusieurs couches donne maintenant **une seule fenêtre**, dans la couche la plus épaisse. Les autres couches reçoivent une ouverture sans menuiserie (« baie »), avec la même allège et la même hauteur. Le trou traverse donc tout le mur, et la fenêtre n'est comptée qu'une fois dans les métrés.
+- Deux vides appartiennent à la même baie quand ils sont parallèles, accolés et se recouvrent le long du mur sur au moins la moitié de leur largeur. Leurs largeurs peuvent différer (feuillure). Deux fenêtres voisines dans la même couche restent deux fenêtres.
+- **Vitesse** : chaque mur ou ouverture posé relançait la jonction de tous les murs du dessin. Pendant la pose des portes et fenêtres, la jonction est maintenant faite une seule fois, à la fin. Sur la copie du plan de la maison, ce pas passe de 1,1 s à 0,4 s, avec les mêmes portes et fenêtres.
+- **Résultat stable** : la détection des gaines en hachures parcourait une table sans ordre, et créait donc ses objets dans un ordre qui changeait d'un lancement à l'autre. Elle suit maintenant un ordre fixe. Sur la copie, trois conversions donnent exactement le même résultat. La commande de découpe par niveaux est celle de `perso-3d` : l'écart 640 / 641 est à remesurer là-bas après fusion.
+- Portes proches (201 pour 173 emplacements) : pas corrigé. Cela demande de regarder le plan concerné pour savoir si ce sont des doublons ou de vraies portes dos à dos.
+
 ## 23 décembre (photovoltaïque, étape 2, les appareils)
 
 Les appareils autour des panneaux sont ajoutés au catalogue électrique existant : ils ont les mêmes circuits, Propriétés, repères et métré que les prises ou les tableaux. Il n'y a pas de second système.

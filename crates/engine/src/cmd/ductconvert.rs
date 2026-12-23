@@ -1317,7 +1317,8 @@ fn bellows(lines: &[Seg], runs: &[Run], mm: f64) -> Vec<Run> {
             }
         }
     }
-    let mut groups: HashMap<usize, Vec<Vec2>> = HashMap::new();
+    // Sorted, so the objects are made in the same order at every run.
+    let mut groups: BTreeMap<usize, Vec<Vec2>> = BTreeMap::new();
     for (i, l) in short.iter().enumerate() {
         let r = root(&mut parent, i);
         groups.entry(r).or_default().extend([l.a, l.b]);
