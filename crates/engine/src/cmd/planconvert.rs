@@ -435,6 +435,9 @@ const FURNITURE: &[(&[&str], &[&str])] = &[
     (&["meuble", "mobilier", "furniture"], &[]),
 ];
 
+/// Words of what the furniture catalogue has no model for: such a block stays a symbol, it is not the nearest piece in size.
+const NOT_FURNITURE: &[&str] = &["projecteur", "projector", "videoprojecteur", "vidéoprojecteur", "luminaire", "lampe", "lampadaire", "spot", "ecran de projection", "écran de projection"];
+
 /// The models a furniture block's name allows (all of the catalogue for a generic « meuble »), `None` when it says nothing of furniture.
 fn furniture_ids(name: &str) -> Option<Vec<&'static str>> {
     let n = name.to_lowercase();
@@ -887,6 +890,11 @@ fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str)
     Ok(done)
 }
 
+/// The area of a closed polygon.
+fn polygon_area(v: &[Vec2]) -> f64 {
+    (0..v.len()).map(|i| v[i].x * v[(i + 1) % v.len()].y - v[(i + 1) % v.len()].x * v[i].y).sum::<f64>().abs() / 2.0
+}
+
 /// An outline to make a slab, a ceiling or a roof from: a closed polyline of the drawing, or points traced from what the layer holds.
 enum Outline {
     Handle(Handle),
@@ -996,7 +1004,25 @@ fn outlines(d: &Drawing, layers: &[String], one_piece: bool) -> Vec<Outline> {
 
 fn step_outlines(s: &mut Session, a: &Assign, role: &str, command: &str, extra: &Value, note: &str) -> Result<Done> {
     let mut done = Done::default();
+    let ext = s.doc()?.extents(&cadcraft_doc::Space::Model);
+    let drawing_area = (ext.max.x - ext.min.x) * (ext.max.y - ext.min.y);
     for o in outlines(s.doc()?, a.layers_of(role), role == "roof").into_iter().take(MAX_MADE) {
+        // A roof much smaller than the drawing is a canopy or a detail drawn on the roof layer, not the roof of the building.
+        let area = match &o {
+            Outline::Points(v) => Some(polygon_area(v)),
+            Outline::Handle(h) => match s.doc()?.entity(*h).map(|e| &e.kind) {
+                Some(EntityKind::LwPolyline(p)) => Some(polygon_area(&p.vertices.iter().map(|v| v.p).collect::<Vec<_>>())),
+                _ => None,
+            },
+        };
+        if role == "roof" && area.is_some_and(|a| a < drawing_area * 0.02) {
+            done.skipped += 1;
+            let note = "A very small outline on the roof layer was not made a roof: draw a canopy in Edit Roof if it is one.";
+            if !done.notes.iter().any(|n| n == note) {
+                done.notes.push(note.into());
+            }
+            continue;
+        }
         let mut p = match o {
             Outline::Handle(h) => json!({ "handle": h.hex() }),
             Outline::Points(v) => json!({ "points": v.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>() }),
@@ -1156,8 +1182,28 @@ fn set_aside(s: &mut Session, handles: &[Handle]) -> Result<()> {
 fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> Result<Done> {
     let (list, mm) = (refs_named(s.doc()?, a.blocks_of("furniture")), units_mm(s.doc()?));
     let (mut done, mut converted) = (Done::default(), Vec::new());
+    // The words written beside a block say what it is too: a projector's symbol is a box with a label, not a lamp on a stand.
+    let texts: Vec<(Vec2, String)> = s
+        .doc()?
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some((t.insert.xy(), t.value.to_lowercase())),
+            EntityKind::MText(t) => Some((t.insert.xy(), t.contents.to_lowercase())),
+            _ => None,
+        })
+        .collect();
     for (h, name, b) in list {
         let (w, d) = (b.width * mm, b.depth * mm);
+        let near = |at: Vec2| texts.iter().any(|(p, t)| p.dist(at) * mm < 1500.0 && says(t, NOT_FURNITURE));
+        if models.get(&name).is_none() && (says(&name.to_lowercase(), NOT_FURNITURE) || near(b.centre)) {
+            done.skipped += 1;
+            let note = "A projector or a light is left as its symbol: the catalogue has no model for it.";
+            if !done.notes.iter().any(|n| n == note) {
+                done.notes.push(note.into());
+            }
+            continue;
+        }
         // A block whose name says nothing of what it is (it is furniture by its layer) takes the nearest of the whole catalogue.
         let chosen = models.get(&name).and_then(Value::as_str).and_then(cadcraft_doc::furniture_model).map(|m| m.id);
         let ids = match chosen {

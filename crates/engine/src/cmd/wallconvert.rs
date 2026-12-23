@@ -356,10 +356,72 @@ fn opening_boxes(d: &cadcraft_doc::Drawing) -> Vec<(Vec2, Vec2)> {
     out
 }
 
-/// Whether segment `a`-`b` crosses segment `c`-`d`.
-fn crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
-    let side = |p: Vec2, q: Vec2, r: Vec2| (q - p).x * (r - p).y - (q - p).y * (r - p).x;
-    side(a, b, c) * side(a, b, d) <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0
+/// The cells of the plan that the outside reaches: the walls and the openings are filled in, then the grid is flooded from its edge.
+struct Outside {
+    lo: Vec2,
+    cell: f64,
+    n: usize,
+    out: Vec<bool>,
+}
+
+impl Outside {
+    fn new(walls: &[Found], boxes: &[(Vec2, Vec2)], mm: f64) -> Self {
+        let (mut lo, mut hi) = (Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN));
+        for w in walls {
+            for p in [w.a, w.b] {
+                (lo, hi) = (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y)));
+            }
+        }
+        let pad = 500.0 / mm;
+        let span = (hi.x - lo.x).max(hi.y - lo.y).max(1.0) + 2.0 * pad;
+        // About 1500 cells a side, and no cell finer than 40 mm.
+        let cell = (span / 1500.0).max(40.0 / mm);
+        let n = ((span / cell) as usize + 2).min(2000);
+        let lo = lo - Vec2::new(pad, pad);
+        let mut wall = vec![false; n * n];
+        let at = |p: f64, o: f64| (((p - o) / cell).floor().max(0.0) as usize).min(n - 1);
+        for w in walls {
+            let half = w.thick_mm / mm / 2.0 + cell * 0.5;
+            let (x0, x1) = (at(w.a.x.min(w.b.x) - half, lo.x), at(w.a.x.max(w.b.x) + half, lo.x));
+            let (y0, y1) = (at(w.a.y.min(w.b.y) - half, lo.y), at(w.a.y.max(w.b.y) + half, lo.y));
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let c = lo + Vec2::new((x as f64 + 0.5) * cell, (y as f64 + 0.5) * cell);
+                    if super::roof::dist_to_segment(c, w.a, w.b) <= half {
+                        wall[y * n + x] = true;
+                    }
+                }
+            }
+        }
+        // A door or a window is a hole in its wall: the outside may not go through it.
+        let grow = 150.0 / mm;
+        for (b0, b1) in boxes {
+            for y in at(b0.y - grow, lo.y)..=at(b1.y + grow, lo.y) {
+                for x in at(b0.x - grow, lo.x)..=at(b1.x + grow, lo.x) {
+                    wall[y * n + x] = true;
+                }
+            }
+        }
+        let mut out = vec![false; n * n];
+        let mut todo = std::collections::VecDeque::from([0_usize]);
+        out[0] = true;
+        while let Some(i) = todo.pop_front() {
+            let (x, y) = (i % n, i / n);
+            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if nx < n && ny < n && !wall[ny * n + nx] && !out[ny * n + nx] {
+                    out[ny * n + nx] = true;
+                    todo.push_back(ny * n + nx);
+                }
+            }
+        }
+        Self { lo, cell, n, out }
+    }
+
+    /// Whether `p` is in the outside.
+    fn has(&self, p: Vec2) -> bool {
+        let q = (p - self.lo) / self.cell;
+        q.x >= 0.0 && q.y >= 0.0 && (q.x as usize) < self.n && (q.y as usize) < self.n && self.out[q.y as usize * self.n + q.x as usize]
+    }
 }
 
 /// The layers of `w`, mm, from the lines drawn inside it parallel to it: the distances between the faces and these lines.
@@ -564,13 +626,13 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         w.layers = layers_of(w, &drawn, hvac.mm_per_unit, hvac.to_units(300.0));
     }
     // Every wall of the outside runs with its exterior face on the right of its lines, so its first layer is the exterior one.
-    let reach = hvac.to_units(200_000.0);
-    let segs: Vec<(Vec2, Vec2)> = found.iter().map(|w| (w.a, w.b)).collect();
+    // The outside is found on a grid: the walls and the openings filled in, the outside the cells reached from the edge.
+    let outside = Outside::new(&found, &boxes, hvac.mm_per_unit);
     for w in &mut found {
         let (mid, dir) = ((w.a + w.b) * 0.5, (w.b - w.a) / w.a.dist(w.b).max(1e-12));
         let left = Vec2::new(-dir.y, dir.x);
-        let blocked = |n: Vec2| segs.iter().any(|&(p, q)| (p, q) != (w.a, w.b) && crosses(mid, mid + n * reach, p, q));
-        if !blocked(left) && blocked(left * -1.0) {
+        let off = w.thick_mm / hvac.mm_per_unit / 2.0 + outside.cell * 1.5;
+        if outside.has(mid + left * off) && !outside.has(mid - left * off) {
             std::mem::swap(&mut w.a, &mut w.b);
             w.layers.reverse();
         }

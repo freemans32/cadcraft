@@ -33,6 +33,13 @@ fn degrees(a: f64) -> f64 {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    super::reject_unknown_params(CMD, p, &["angle", "from", "to"])?;
+    // A point given but not readable is an error, not "no point".
+    for key in ["from", "to"] {
+        if p.get(key).is_some_and(|v| !v.is_null()) && point_param(p, key).is_none() {
+            return Err(bad(CMD, format!("`{key}` must be a point [x, y]")));
+        }
+    }
     let angle = match (p.get("angle").filter(|v| !v.is_null()), point_param(p, "from"), point_param(p, "to")) {
         (Some(a), None, None) => Some(a.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(CMD, "`angle` must be a finite number of degrees"))?.to_radians()),
         (None, Some(a), Some(b)) => {

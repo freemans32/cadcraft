@@ -1354,7 +1354,12 @@ pub(crate) fn parse_heat_load(text: &str) -> Option<cadcraft_doc::HeatLoadSettin
     if text.len() > MAX_PAYLOAD {
         return None;
     }
-    let s: cadcraft_doc::HeatLoadSettings = serde_json::from_str(text).ok()?;
+    let mut s: cadcraft_doc::HeatLoadSettings = serde_json::from_str(text).ok()?;
+    // Settings saved before the drawing had a north: a direction other than the default was typed by the user.
+    let flagged = serde_json::from_str::<serde_json::Value>(text).ok().is_some_and(|v| v["cooling"].get("northTyped").is_some());
+    if !flagged && (s.cooling.north_deg - 90.0).abs() > 1e-9 {
+        s.cooling.north_typed = true;
+    }
     s.validate().is_ok().then_some(s)
 }
 
@@ -1593,6 +1598,15 @@ pub(crate) fn model_center_to_dcs(m: cadcraft_geom::Vec2, twist: f64) -> cadcraf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settings saved before the drawing had a north keep the direction the user typed.
+    #[test]
+    fn a_north_typed_before_the_flag_existed_is_still_typed() {
+        let old = r#"{"cooling":{"northDeg":135.0}}"#;
+        assert!(parse_heat_load(old).is_some_and(|s| s.cooling.north_typed));
+        let default = r#"{"cooling":{"northDeg":90.0}}"#;
+        assert!(parse_heat_load(default).is_some_and(|s| !s.cooling.north_typed));
+    }
 
     #[test]
     fn every_dimvar_has_a_code() {

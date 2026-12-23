@@ -5017,3 +5017,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Specify a point to the south, or an angle	Indiquez un point au sud, ou un angle
 	Specify a point to the north	Indiquez un point au nord
 	Compass: the north of the drawing (right click to set it)	Boussole : le nord du dessin (clic droit pour le régler)
+	Use the north of the drawing	Utiliser le nord du dessin
+	The wall height is a number of millimetres from 500 to 20000.	La hauteur des murs est un nombre de millimètres, de 500 à 20000.
