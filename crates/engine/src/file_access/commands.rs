@@ -190,6 +190,8 @@ pub const NO_FILES: &[&str] = &[
     "pvadd",
     "pvfill",
     "pvedit",
+    "pvstring",
+    "pvcheck",
     "sectionadd",
     "columnadd",
     "beamadd",

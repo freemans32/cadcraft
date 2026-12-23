@@ -4,6 +4,13 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (photovoltaïque, étape 3, les chaînes et leur contrôle)
+
+- **Chaînes** : `PVSTRING` répartit tout seul les modules restants en chaînes d'un nombre donné (rangée par rangée, en serpentin), ou fait une chaîne des modules cliqués dans l'ordre. Chaque chaîne a sa couleur et son repère sur le plan (« 1.1 » = entrée 1, première chaîne), son onduleur et son entrée (MPPT). Les nouvelles chaînes vont tour à tour sur les entrées de l'onduleur du dessin.
+- **Onduleur** : tension d'entrée maximale, plage MPPT, courant d'entrée maximal et nombre d'entrées, dans Propriétés. Ce sont des valeurs génériques à remplacer par celles de la fiche technique.
+- **Contrôle** (`PVCHECK`, et dans les Propriétés du champ, sous chaque chaîne) : tension à vide au plus froid sous la tension maximale ; tension de fonctionnement dans la plage MPPT, au plus chaud et au plus froid ; courant des chaînes d'une même entrée sous le courant admis ; chaînes d'une même entrée de même longueur et de même orientation ; rapport puissance des modules / puissance de l'onduleur entre 0,8 et 1,3 ; chute de tension du câble. Par défaut : −10 °C, cellules à 70 °C, chute 1 %. Ces valeurs sont **à vérifier** dans le guide en vigueur. La tension de fonctionnement suit le coefficient de la tension à vide, le seul que donnent les fiches.
+- **Câble « solaire continu »** (4, 6 et 10 mm²), calque `E-CABLE-PV` : son circuit est celui de la chaîne (`OND1-1.2`). Sa longueur est comptée aller et retour, montées comprises (longueur en plus), et il est contrôlé avec la chaîne, pas avec les circuits des tableaux.
+
 ## 23 décembre (fenêtres en traits : une seule fenêtre par baie, conversion plus rapide)
 
 Retour du contrôle fait côté 3D sur un plan de sept niveaux : 0 → 640 fenêtres, façades fermées, mais environ deux fois trop de fenêtres. Le mur extérieur y est dessiné en plusieurs couches accolées, et chaque couche recevait sa fenêtre.

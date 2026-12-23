@@ -23,19 +23,20 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{at ([x, y]) | points ([[x, y]…]: one device at each), kind? (socket, dedicatedSocket, switch, doubleSwitch, twoWaySwitch, pushButton, dimmer, presenceDetector, dataOutlet, \
                  ceilingLight, recessedLight600x600 (for a false ceiling), downlight, wallLight, stripLight, emergencyLight, exitSign, distributionBoard, chargingPoint; photovoltaics: stringInverter, hybridInverter, microInverter, powerOptimiser, dcProtectionBox, acProtectionBox, junctionBox, surgeProtectionBox, emergencyCutOff, wallBattery, floorBattery, productionMeter, monitoringGateway, earthBar), name? (the tag; default P1, I2, L3…), circuit?, address? (on its KNX or DALI line, written beside it), power? (W), flux? (lm, a luminaire), \
-                 ceilingSnap? (true: at the centre of the ceiling tile it is on, see CEILINGADD), height? (mm above the floor; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a board, an inverter, a box, a battery…: the plan shows its width by its depth, its front towards -y), supply? (A, a board's main breaker), rotation? (degrees), labelHeight? (mm)} → {handles}",
+                 ceilingSnap? (true: at the centre of the ceiling tile it is on, see CEILINGADD), height? (mm above the floor; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a board, an inverter, a box, a battery…: the plan shows its width by its depth, its front towards -y), supply? (A, a board's main breaker), \
+                 pvMaxV? / pvMpptMin? / pvMpptMax? (V) / pvIscMax? (A) / pvInputs? (an inverter's inputs, from its data sheet; see PVCHECK), rotation? (degrees), labelHeight? (mm)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(DeviceAddM::new(s)))),
         CommandSpec::new("cableadd", "Cable", run_cable_add)
             .menu(&["Draw", "Electricity", "Cable"])
             .params(
-                "{points (2 or more; one cable run per segment), circuit? (\"TD1-C3\": the board, then the circuit: its cables share a colour), usage? (power|lighting|data|safety|bus|remote|earth), phases? (single|three), \
+                "{points (2 or more; one cable run per segment), circuit? (\"TD1-C3\": the board, then the circuit: its cables share a colour), usage? (power|lighting|data|safety|bus|remote|earth|solar: a photovoltaic string, its circuit \"OND1-1.2\", checked by PVCHECK), phases? (single|three), \
                  conductor? (copper|aluminium), insulation? (pvc|pr), laying? (B|C|E|F: the selection letter), section? (mm², or the cable as it is written: 3G1.5, 2x0.75 blindé; none while it is to be sized), cableType? (a cable type of the library), protection? (A), cosPhi?, ambient? (°C), \
                  grouped? (circuits laid together), extra? (m of rises and slack per run), labelHeight? (mm), label? (false: drawn without its label), labelSide? (above|below)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(CableAddM::new(s)))),
         CommandSpec::new("elecedit", "Edit Electrical Object", run_edit).params(
-            "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
+            "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null), pvMaxV? / pvMpptMin? / pvMpptMax? (V) / pvIscMax? (A) / pvInputs? (an inverter); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
              section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
         ),
         CommandSpec::new("cabletypeadd", "Save Cable Type", run_cabletype_add)
@@ -352,6 +353,27 @@ fn board_size(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     Ok(())
 }
 
+/// What the inputs of an inverter take, typed as `pvMaxV`, `pvMpptMin`, `pvMpptMax` (V), `pvIscMax` (A) and `pvInputs`.
+fn pv_input(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
+    let keys = ["pvMaxV", "pvMpptMin", "pvMpptMax", "pvIscMax", "pvInputs"];
+    if keys.iter().all(|k| p.get(*k).is_none()) {
+        return Ok(());
+    }
+    let mut i = d.pv_input().ok_or_else(|| bad(cmd, "`pvMaxV`, `pvMpptMin`, `pvMpptMax`, `pvIscMax` and `pvInputs` are for an inverter"))?;
+    for (key, field) in [("pvMaxV", &mut i.max_v), ("pvMpptMin", &mut i.mppt_min_v), ("pvMpptMax", &mut i.mppt_max_v), ("pvIscMax", &mut i.isc_max_a)] {
+        *field = number(cmd, p, key)?.unwrap_or(*field);
+    }
+    if let Some(n) = number(cmd, p, "pvInputs")? {
+        if n.fract() != 0.0 || !(1.0..=64.0).contains(&n) {
+            return Err(bad(cmd, "`pvInputs` is a whole number from 1 to 64"));
+        }
+        i.mppts = n as u32;
+    }
+    i.validate().map_err(doc_err)?;
+    d.pv_input = Some(i);
+    Ok(())
+}
+
 pub(super) fn run_device_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "elecdeviceadd";
     let mut pts = super::points_param(p, "points").unwrap_or_default();
@@ -383,6 +405,7 @@ pub(super) fn run_device_add(s: &mut Session, p: &Value) -> Result<Value> {
             dp.height_mm = h;
         }
         board_size(CMD, p, &mut dp)?;
+        pv_input(CMD, p, &mut dp)?;
         if let Some(a) = clearable(CMD, p, "supply")? {
             dp.supply_a = a;
         }
@@ -530,6 +553,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 d.height_mm = v;
             }
             board_size(CMD, p, &mut d)?;
+            pv_input(CMD, p, &mut d)?;
             if let Some(a) = clearable(CMD, p, "supply")? {
                 d.supply_a = a;
             }

@@ -36,6 +36,7 @@ pub const SAFETY_LAYER: &str = "E-SAFETY";
 /// The devices of a photovoltaic installation: inverters, protection boxes, batteries, the earth bar.
 pub const PV_DEVICE_LAYER: &str = "E-PV";
 pub const CABLE_EARTH_LAYER: &str = "E-CABLE-EARTH";
+pub const CABLE_SOLAR_LAYER: &str = "E-CABLE-PV";
 
 /// The longest name of a circuit or of a device tag.
 pub const MAX_CIRCUIT_NAME_CHARS: usize = 32;
@@ -80,11 +81,14 @@ pub enum CableUsage {
     Remote,
     /// An earth conductor: the frames and rails of a photovoltaic field to the earth bar. It carries no load.
     Earth,
+    /// The direct current of a photovoltaic string, from its modules to its inverter: its circuit is the string's (`OND1-1.2`); it is checked
+    /// with the strings (PVCHECK), not with the circuits of the boards.
+    Solar,
 }
 
 impl CableUsage {
-    pub const ALL: [CableUsage; 7] =
-        [CableUsage::Power, CableUsage::Lighting, CableUsage::Data, CableUsage::Safety, CableUsage::Bus, CableUsage::Remote, CableUsage::Earth];
+    pub const ALL: [CableUsage; 8] =
+        [CableUsage::Power, CableUsage::Lighting, CableUsage::Data, CableUsage::Safety, CableUsage::Bus, CableUsage::Remote, CableUsage::Earth, CableUsage::Solar];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -95,6 +99,7 @@ impl CableUsage {
             CableUsage::Bus => "bus",
             CableUsage::Remote => "remote",
             CableUsage::Earth => "earth",
+            CableUsage::Solar => "solar",
         }
     }
 
@@ -113,6 +118,7 @@ impl CableUsage {
             "gtb" | "bacnet" | "modbus" | "knx" => Some(CableUsage::Bus),
             "telecommande" | "télécommande" | "commande" | "remotecontrol" | "remote control" | "thermostat" => Some(CableUsage::Remote),
             "terre" | "pe" | "masse" | "ground" => Some(CableUsage::Earth),
+            "solaire" | "pv" | "dc" | "solar dc" | "solaire continu" | "photovoltaique" | "photovoltaïque" => Some(CableUsage::Solar),
             _ => None,
         })
     }
@@ -126,6 +132,7 @@ impl CableUsage {
             CableUsage::Bus => CABLE_BUS_LAYER,
             CableUsage::Remote => CABLE_REMOTE_LAYER,
             CableUsage::Earth => CABLE_EARTH_LAYER,
+            CableUsage::Solar => CABLE_SOLAR_LAYER,
         }
     }
 
@@ -541,6 +548,16 @@ impl DeviceKind {
     }
 
     /// Whether it belongs to a photovoltaic installation (drawn on its own layer).
+    /// The generic input values of an inverter, to replace by the ones of its data sheet; `None` for a device that is not an inverter.
+    pub fn default_pv_input(self) -> Option<PvInput> {
+        let (max_v, mppt_min_v, mppt_max_v, isc_max_a, mppts) = match self {
+            DeviceKind::StringInverter | DeviceKind::HybridInverter => (600.0, 90.0, 550.0, 20.0, 2),
+            DeviceKind::MicroInverter => (60.0, 16.0, 55.0, 20.0, 2),
+            _ => return None,
+        };
+        Some(PvInput { max_v, mppt_min_v, mppt_max_v, isc_max_a, mppts })
+    }
+
     pub fn is_pv(self) -> bool {
         matches!(
             self,
@@ -664,6 +681,9 @@ impl DeviceKind {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceParams {
     pub kind: DeviceKind,
+    /// What the inputs of an inverter take, from its data sheet; `None` for the kind's generic values ([`DeviceKind::default_pv_input`]).
+    #[serde(default)]
+    pub pv_input: Option<PvInput>,
     /// The tag written beside the symbol ("P12"); for a distribution board, its name ("TD1").
     #[serde(default)]
     pub name: String,
@@ -704,6 +724,7 @@ impl DeviceParams {
     pub fn new(kind: DeviceKind, name: &str, units: HvacUnits) -> DeviceParams {
         DeviceParams {
             kind,
+            pv_input: None,
             name: name.trim().to_string(),
             circuit: String::new(),
             power_w: kind.default_power_w(),
@@ -741,12 +762,20 @@ impl DeviceParams {
         if self.supply_a.is_some_and(|a| !(a.is_finite() && (1.0..=10_000.0).contains(&a))) {
             return Err(invalid("The rating of a board's supply is 1 to 10000 A."));
         }
+        if let Some(i) = &self.pv_input {
+            i.validate()?;
+        }
         self.units.validate()?;
         check_label_height(self.label_height_mm)
     }
 
     pub fn layer(&self) -> &'static str {
         self.kind.layer()
+    }
+
+    /// What its inputs take when it is an inverter: its own values, else the kind's generic ones.
+    pub fn pv_input(&self) -> Option<PvInput> {
+        self.kind.default_pv_input().map(|d| self.pv_input.clone().unwrap_or(d))
     }
 
     /// The size of the symbol in plan, width by depth, mm; `None` for a symbol that is only a point on the wall or the ceiling.
@@ -901,6 +930,43 @@ impl DeviceParams {
 }
 
 /// The device an object is, when it is a block reference carrying usable device data.
+/// What the photovoltaic inputs of an inverter take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PvInput {
+    /// The highest voltage an input stands, V.
+    pub max_v: f64,
+    /// The voltages between which an input tracks the best working point (MPPT), V.
+    pub mppt_min_v: f64,
+    pub mppt_max_v: f64,
+    /// The highest short-circuit current an input takes, A.
+    pub isc_max_a: f64,
+    /// The number of inputs.
+    pub mppts: u32,
+}
+
+impl Default for PvInput {
+    fn default() -> Self {
+        DeviceKind::StringInverter.default_pv_input().unwrap_or(PvInput { max_v: 600.0, mppt_min_v: 90.0, mppt_max_v: 550.0, isc_max_a: 20.0, mppts: 2 })
+    }
+}
+
+impl PvInput {
+    pub fn validate(&self) -> Result<()> {
+        let ok = |v: f64, hi: f64| v.is_finite() && v > 0.0 && v <= hi;
+        if !(ok(self.max_v, 2000.0) && ok(self.mppt_min_v, 2000.0) && ok(self.mppt_max_v, 2000.0) && ok(self.isc_max_a, 1000.0)) {
+            return Err(invalid("An inverter's input takes 0 to 2000 V and 0 to 1000 A."));
+        }
+        if self.mppt_min_v > self.mppt_max_v || self.mppt_max_v > self.max_v {
+            return Err(invalid("An inverter's tracking range is from its lower to its upper voltage, under its highest voltage."));
+        }
+        if !(1..=64).contains(&self.mppts) {
+            return Err(invalid("An inverter has 1 to 64 inputs."));
+        }
+        Ok(())
+    }
+}
+
 pub fn device_of(e: &crate::Entity) -> Option<DeviceParams> {
     match &e.kind {
         EntityKind::Insert(_) => DeviceParams::from_xdata(&e.common.xdata),
@@ -925,6 +991,7 @@ pub fn elec_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         PV_DEVICE_LAYER => Some(Color::True(Rgb(0x20, 0x70, 0xc0))),
         // Green and yellow, as an earth conductor.
         CABLE_EARTH_LAYER => Some(Color::True(Rgb(0x9a, 0xc8, 0x20))),
+        CABLE_SOLAR_LAYER => Some(Color::True(Rgb(0xe0, 0x70, 0x10))),
         _ => None,
     }
 }

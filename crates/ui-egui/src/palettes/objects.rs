@@ -138,7 +138,7 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
             return roof_section(ui, sel, &r, bad);
         }
         if let Some(f) = cadcraft_doc::pv_array_of(e) {
-            return pv_section(ui, sel, &f, bad);
+            return pv_section(ui, d, sel, &f, bad);
         }
     }
     let structs: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| struct_of(e))).collect();
@@ -551,12 +551,25 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
     if board {
         elec_number(ui, ("elecedit", "Main breaker (A)", "supply", true), &ids, ds.iter().map(|d| d.supply_a).collect(), bad, &mut action);
     }
+    // An inverter's inputs, from its data sheet: the strings are checked against them.
+    let inputs: Vec<cadcraft_doc::PvInput> = ds.iter().filter_map(cadcraft_doc::DeviceParams::pv_input).collect();
+    if inputs.len() == ds.len() {
+        for (label, key, get) in [
+            ("Highest input voltage (V)", "pvMaxV", (|i: &cadcraft_doc::PvInput| i.max_v) as fn(&cadcraft_doc::PvInput) -> f64),
+            ("Tracking from (V)", "pvMpptMin", |i| i.mppt_min_v),
+            ("Tracking up to (V)", "pvMpptMax", |i| i.mppt_max_v),
+            ("Highest input current (A)", "pvIscMax", |i| i.isc_max_a),
+            ("Inputs (MPPT)", "pvInputs", |i| f64::from(i.mppts)),
+        ] {
+            elec_number(ui, ("elecedit", label, key, false), &ids, inputs.iter().map(|i| Some(get(i))).collect(), bad, &mut action);
+        }
+    }
     action
 }
 
 /// The label of a use of cables, in the cable type menu.
 fn usage_label(u: cadcraft_doc::CableUsage) -> &'static str {
-    use cadcraft_doc::CableUsage::{Bus, Data, Earth, Lighting, Power, Remote, Safety};
+    use cadcraft_doc::CableUsage::{Bus, Data, Earth, Lighting, Power, Remote, Safety, Solar};
     match u {
         Power => "Power",
         Lighting => "Lighting",
@@ -565,6 +578,7 @@ fn usage_label(u: cadcraft_doc::CableUsage) -> &'static str {
         Bus => "Control bus",
         Remote => "Remote control",
         Earth => "Earth",
+        Solar => "Solar",
     }
 }
 
@@ -847,7 +861,7 @@ fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams,
 }
 
 /// The Properties group of a photovoltaic field: its module and support, the layout, the slope and the way it faces, with its power and weight.
-fn pv_section(ui: &mut egui::Ui, sel: &[Handle], f: &cadcraft_doc::PvArrayParams, bad: &mut Option<String>) -> Action {
+fn pv_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], f: &cadcraft_doc::PvArrayParams, bad: &mut Option<String>) -> Action {
     use cadcraft_doc::{PV_MODULES, PvSupport};
     let ids = handles(sel);
     let mut action: Action = None;
@@ -893,7 +907,91 @@ fn pv_section(ui: &mut egui::Ui, sel: &[Handle], f: &cadcraft_doc::PvArrayParams
     prop_row(ui, "Module area (m²)", |ui| read_only(ui, &format!("{:.1}", n.module_m2)));
     prop_row(ui, "Weight (kg)", |ui| read_only(ui, &format!("{:.0}", n.weight_kg)));
     prop_row(ui, "Load on the roof (kg/m²)", |ui| read_only(ui, &format!("{:.1}", n.kg_per_m2)));
+    if let Some(h) = ids.first() {
+        pv_strings(ui, d, h, f, bad, &mut action);
+    }
     action
+}
+
+/// The strings of a field: the modules left to wire and a split of them, each string with where it goes and what is wrong with it, and a change of
+/// one string's inverter or input.
+fn pv_strings(ui: &mut egui::Ui, d: &Drawing, h: &str, f: &cadcraft_doc::PvArrayParams, bad: &mut Option<String>, action: &mut Action) {
+    const CMD: &str = "pvstring";
+    group(ui, "Strings");
+    let free = f.unstrung_modules().len();
+    prop_row(ui, "Modules in no string", |ui| read_only(ui, &free.to_string()));
+    if free > 0 {
+        // The most modules a string can have under the input voltage of the drawing's only inverter at the coldest, as a start.
+        let inverters: Vec<cadcraft_doc::PvInput> = d.model.iter().filter_map(|e| cadcraft_doc::device_of(e)).filter_map(|x| x.pv_input()).collect();
+        let m = &f.module;
+        let cold = m.voc_v * (1.0 + m.voc_pct_k / 100.0 * (cadcraft_doc::PvCheckOptions::default().t_min_c - 25.0));
+        let most = match inverters.as_slice() {
+            [i] if cold > 0.0 => (i.max_v / cold).floor().max(1.0) as usize,
+            _ => 10,
+        };
+        let id = ui.scope_id().with(("pv_split", h));
+        let size = ui.data(|x| x.get_temp::<usize>(id)).unwrap_or(most.min(free));
+        prop_row(ui, "Modules per string", |ui| {
+            if let Some(n) = number(edit_field(ui, id.with("field"), size.to_string()), bad) {
+                ui.data_mut(|x| x.insert_temp(id, n.max(1.0) as usize));
+            }
+        });
+        prop_row(ui, "", |ui| {
+            if ui.button(crate::i18n::t("Split into strings")).clicked() {
+                *action = Some((CMD, json!({ "handle": h, "size": size })));
+            }
+        });
+    }
+    if f.strings.is_empty() {
+        return;
+    }
+    let check = d.pv_check(&cadcraft_doc::PvCheckOptions::default());
+    let warn = Tokens::get().warn;
+    for st in &f.strings {
+        let report = check.strings.iter().find(|x| x.field == f.name && x.name == st.name);
+        let to = if st.inverter.is_empty() { String::new() } else { format!(" → {} / {}", st.inverter, st.mppt) };
+        let modules = crate::i18n::t("modules");
+        super::data_row(ui, &st.name, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("{} {modules}{to}", st.modules.len()));
+                if ui.small_button("×").on_hover_text(crate::i18n::t("Take the string out")).clicked() {
+                    *action = Some((CMD, json!({ "handle": h, "remove": st.name })));
+                }
+            });
+        });
+        for p in report.map_or(&[][..], |r| r.problems.as_slice()) {
+            ui.colored_label(warn, format!("⚠ {}", crate::i18n::t(p)));
+        }
+    }
+    // One string to change, then its inverter and its input.
+    let id = ui.scope_id().with(("pv_string_pick", h));
+    let picked = ui.data(|x| x.get_temp::<String>(id)).filter(|n| f.strings.iter().any(|s| &s.name == n)).unwrap_or_else(|| f.strings[0].name.clone());
+    prop_row(ui, "String to change", |ui| {
+        egui::ComboBox::from_id_salt(id.with("combo")).selected_text(picked.clone()).show_ui(ui, |ui| {
+            for st in &f.strings {
+                if ui.selectable_label(st.name == picked, &st.name).clicked() {
+                    ui.data_mut(|x| x.insert_temp(id, st.name.clone()));
+                }
+            }
+        });
+    });
+    if let Some(st) = f.strings.iter().find(|s| s.name == picked) {
+        prop_row(ui, "Inverter", |ui| {
+            if let Some(t) = edit_field(ui, id.with(("inv", &st.name)), st.inverter.clone()) {
+                *action = Some((CMD, json!({ "handle": h, "string": st.name, "inverter": t.trim() })));
+            }
+        });
+        prop_row(ui, "Input (MPPT)", |ui| {
+            if let Some(n) = number(edit_field(ui, id.with(("mppt", &st.name)), st.mppt.to_string()), bad) {
+                *action = Some((CMD, json!({ "handle": h, "string": st.name, "mppt": n })));
+            }
+        });
+    }
+    prop_row(ui, "", |ui| {
+        if ui.button(crate::i18n::t("Take every string out")).clicked() {
+            *action = Some((CMD, json!({ "handle": h, "clear": true })));
+        }
+    });
 }
 
 /// The Properties group of a curtain wall: name, height, spacing of mullions and transoms, depth, foot, with its length, panels and area.
@@ -2245,6 +2343,7 @@ fn cable_riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &
                 CableUsage::Bus => "Control bus",
                 CableUsage::Remote => "Remote control",
                 CableUsage::Earth => "Earth",
+                CableUsage::Solar => "Solar",
             };
             let items = [
                 ("power", "Power"),

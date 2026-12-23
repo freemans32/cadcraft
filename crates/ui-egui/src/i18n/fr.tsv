@@ -5069,3 +5069,39 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Box height (mm)	Hauteur du coffret (mm)
 	Box width (mm)	Largeur du coffret (mm)
 	Box depth (mm)	Profondeur du coffret (mm)
+	Photovoltaic String	Chaîne photovoltaïque
+	Check Photovoltaic Strings	Contrôler les chaînes photovoltaïques
+	Strings	Chaînes
+	Modules in no string	Modules hors chaîne
+	Modules per string	Modules par chaîne
+	Split into strings	Répartir en chaînes
+	modules	modules
+	Take the string out	Retirer la chaîne
+	String to change	Chaîne à modifier
+	Inverter	Onduleur
+	Input (MPPT)	Entrée (MPPT)
+	Take every string out	Retirer toutes les chaînes
+	Highest input voltage (V)	Tension d'entrée maximale (V)
+	Tracking from (V)	Plage MPPT, de (V)
+	Tracking up to (V)	Plage MPPT, jusqu'à (V)
+	Highest input current (A)	Courant d'entrée maximal (A)
+	Inputs (MPPT)	Entrées (MPPT)
+	Solar	Solaire continu
+	Solar cable	Câble solaire
+	Click the first module of the string	Cliquez sur le premier module de la chaîne
+	Click the next module, or press Enter to make the string	Cliquez sur le module suivant, ou Entrée pour créer la chaîne
+	Some of its modules are no longer in the field.	Certains de ses modules ne sont plus dans le champ.
+	Its cable's voltage drop is above the limit.	La chute de tension de son câble dépasse la limite.
+	Its cable has no section.	Son câble n'a pas de section.
+	It goes to no inverter.	Elle n'est raccordée à aucun onduleur.
+	Its inverter is not in the drawing.	Son onduleur n'est pas dans le dessin.
+	The strings of its input give more current than the input takes.	Les chaînes de son entrée donnent plus de courant que l'entrée n'en admet.
+	The strings of its input have different numbers of modules.	Les chaînes de son entrée n'ont pas le même nombre de modules.
+	The strings of its input face different ways.	Les chaînes de son entrée n'ont pas la même orientation.
+	The inverter has no power.	L'onduleur n'a pas de puissance.
+	The modules are small for the inverter.	Les modules sont faibles pour l'onduleur.
+	The modules are large for the inverter.	Les modules sont forts pour l'onduleur.
+	Its input is not one of the inverter's.	Son entrée n'existe pas sur l'onduleur.
+	Its voltage at the coldest is above the inverter's highest.	Sa tension au plus froid dépasse la tension maximale de l'onduleur.
+	Its working voltage at the hottest is under the inverter's tracking range.	Sa tension de fonctionnement au plus chaud est sous la plage MPPT de l'onduleur.
+	Its working voltage at the coldest is above the inverter's tracking range.	Sa tension de fonctionnement au plus froid dépasse la plage MPPT de l'onduleur.

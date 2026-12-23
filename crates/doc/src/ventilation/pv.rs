@@ -224,6 +224,44 @@ impl PvSupport {
     }
 }
 
+/// The most strings of one field and the most modules of one string.
+pub const MAX_PV_STRINGS: usize = 500;
+pub const MAX_PV_STRING_MODULES: usize = 200;
+
+/// Modules wired in series, in the order they were given, to one input (MPPT) of an inverter.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PvString {
+    /// Its mark on the plan ("1.2": the second string of input 1).
+    pub name: String,
+    /// The modules, as (row, column).
+    pub modules: Vec<(u32, u32)>,
+    /// The tag of the inverter it goes to ("OND1"), empty for none yet.
+    pub inverter: String,
+    /// The input of that inverter, from 1.
+    pub mppt: u32,
+}
+
+impl PvString {
+    /// The name its cables carry as their circuit: the inverter's tag, then the string's mark ("OND1-1.2"), as a board's circuits are.
+    pub fn circuit(&self) -> String {
+        if self.inverter.trim().is_empty() { self.name.trim().to_string() } else { format!("{}-{}", self.inverter.trim(), self.name.trim()) }
+    }
+}
+
+/// The colours the strings are drawn in, one after the other.
+const STRING_LAYERS: [&str; 8] = [
+    "A-PV-STRING|ByLayer|#e04040",
+    "A-PV-STRING|ByLayer|#20a050",
+    "A-PV-STRING|ByLayer|#e08020",
+    "A-PV-STRING|ByLayer|#9040c0",
+    "A-PV-STRING|ByLayer|#00a0b0",
+    "A-PV-STRING|ByLayer|#c0a000",
+    "A-PV-STRING|ByLayer|#d040a0",
+    "A-PV-STRING|ByLayer|#6080ff",
+];
+pub const PV_STRING_LAYER: &str = "A-PV-STRING";
+
 /// A field of modules.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -266,6 +304,9 @@ pub struct PvArrayParams {
     pub ballast_kg: f64,
     /// The modules left out, as (row, column), counted from 0.
     pub removed: Vec<(u32, u32)>,
+    /// The strings the modules are wired in.
+    #[serde(default)]
+    pub strings: Vec<PvString>,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -299,6 +340,7 @@ impl Default for PvArrayParams {
             rails: default_rails(),
             ballast_kg: 0.0,
             removed: Vec::new(),
+            strings: Vec::new(),
             show_label: true,
             label_height_mm: default_label_mm(),
             units: HvacUnits::default(),
@@ -397,6 +439,15 @@ impl PvArrayParams {
         if self.removed.len() > MAX_PV_REMOVED {
             return Err(invalid(format!("At most {MAX_PV_REMOVED} modules can be taken out one by one.")));
         }
+        if self.strings.len() > MAX_PV_STRINGS || self.strings.iter().any(|s| s.modules.len() > MAX_PV_STRING_MODULES || s.mppt > 64) {
+            return Err(invalid(format!("A field has at most {MAX_PV_STRINGS} strings of {MAX_PV_STRING_MODULES} modules, on inputs 1 to 64.")));
+        }
+        for st in &self.strings {
+            check_name("string", &st.name)?;
+            if !st.inverter.is_empty() {
+                check_name("inverter", &st.inverter)?;
+            }
+        }
         if !(self.units.mm_per_unit.is_finite() && self.units.mm_per_unit > 0.0) {
             return Err(invalid("The drawing's units are not usable."));
         }
@@ -467,7 +518,8 @@ impl PvArrayParams {
                 let high_l = low_l + towards_high * plan_depth;
                 let high_r = low_r + towards_high * plan_depth;
                 let (lo, hi) = (base + rise, base + rise + depth * sin);
-                out.push(PvPlaced { row: r, column: c, corners: [low_l, low_r, high_r, high_l], heights_mm: [lo, lo, hi, hi], string: None });
+                let string = self.strings.iter().position(|st| st.modules.contains(&(r, c))).map(|i| i as u32);
+                out.push(PvPlaced { row: r, column: c, corners: [low_l, low_r, high_r, high_l], heights_mm: [lo, lo, hi, hi], string });
             }
         }
         out
@@ -563,12 +615,38 @@ impl PvArrayParams {
         for (a, b) in [(centre, tip), (tip, tip - f * (size * 0.3) + side * (size * 0.18)), (tip, tip - f * (size * 0.3) - side * (size * 0.18))] {
             pieces.push(HvacPiece { layer: PV_LAYER, kind: line((a.x, a.y), (b.x, b.y)) });
         }
+        self.string_pieces(&placed, &mut pieces);
         if self.show_label {
             let h = self.units.to_units(self.label_height_mm);
             let low = pts.iter().fold(pts[0], |l, p| if p.y < l.y { *p } else { l });
             pieces.push(HvacPiece { layer: PV_LAYER, kind: label(Vec2::new(centre.x, low.y - 1.5 * h), h, self.label_text()) });
         }
         Ok(pieces)
+    }
+
+    /// Each string in its colour: a line from module to module through their centres, in the string's order, and its mark on its first module.
+    fn string_pieces(&self, placed: &[PvPlaced], pieces: &mut Vec<HvacPiece>) {
+        let centre = |m: &PvPlaced| m.corners.iter().fold(Vec2::ZERO, |s, p| s + *p) * 0.25;
+        let at: std::collections::HashMap<(u32, u32), Vec2> = placed.iter().map(|m| ((m.row, m.column), centre(m))).collect();
+        let h = self.units.to_units(self.label_height_mm);
+        for (i, st) in self.strings.iter().enumerate() {
+            let layer = STRING_LAYERS[i % STRING_LAYERS.len()];
+            let pts: Vec<(f64, f64)> = st.modules.iter().filter_map(|m| at.get(m)).map(|p| (p.x, p.y)).collect();
+            if pts.len() > 1 {
+                pieces.push(HvacPiece { layer, kind: poly(&pts, false) });
+            }
+            if let Some(&(x, y)) = pts.first() {
+                pieces.push(HvacPiece { layer, kind: label(Vec2::new(x, y + 0.6 * h), h, st.name.clone()) });
+            }
+        }
+    }
+
+    /// The modules of the field that are in no string, in the order a string is wired along the rows: the first row left to right, the next right to
+    /// left, and so on.
+    pub fn unstrung_modules(&self) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> = self.modules().into_iter().filter(|m| m.string.is_none()).map(|m| (m.row, m.column)).collect();
+        out.sort_by_key(|&(r, c)| (r, if r % 2 == 0 { c } else { u32::MAX - c }));
+        out
     }
 
     pub fn to_xdata(&self) -> Result<Vec<RawTag>> {
@@ -591,7 +669,11 @@ pub fn pv_array_of(e: &crate::Entity) -> Option<PvArrayParams> {
 
 pub(super) fn pv_layer_color(name: &str) -> Option<cadcraft_color::Color> {
     use cadcraft_color::{Color, Rgb};
-    (name == PV_LAYER).then_some(Color::True(Rgb(0x30, 0x60, 0xa8)))
+    match name {
+        PV_LAYER => Some(Color::True(Rgb(0x30, 0x60, 0xa8))),
+        PV_STRING_LAYER => Some(Color::True(Rgb(0xe0, 0x40, 0x40))),
+        _ => None,
+    }
 }
 
 /// Which plane of the roof is under point `p` (the roof's block coordinates), and its terms: the lowest of them, as the roof's surface is.
