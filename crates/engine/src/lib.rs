@@ -243,6 +243,9 @@ pub struct Session {
     /// off: history belongs to the collaboration service (ADR 0010), and per-operation snapshots
     /// would only grow its memory.
     pub(crate) record_undo: bool,
+    /// While true, adding a wall or an opening does not join every wall of the drawing again: a command that adds many (PLANCONVERT)
+    /// joins them once at its end.
+    pub(crate) defer_wall_joins: bool,
 }
 
 impl Default for Session {
@@ -321,6 +324,7 @@ impl Session {
             bars_request: Default::default(),
             pick_hint: None,
             record_undo: true,
+            defer_wall_joins: false,
         }
     }
 

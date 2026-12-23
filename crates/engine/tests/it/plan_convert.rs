@@ -605,3 +605,34 @@ fn windows_drawn_as_lines_in_the_gaps_of_a_wall_become_windows_as_wide_as_the_ga
         assert!(!wall_at(6500.0), "{deg}°: the gap without window lines stays a passage");
     }
 }
+
+/// A wall drawn as three layers side by side (180, 98 and 73), each with its gap at the same place and window lines across them all: one
+/// window, in the thickest layer, and an opening without frame in the others, so the hole goes through the whole wall and is counted once.
+#[test]
+fn a_window_across_a_wall_drawn_in_several_layers_is_one_window() {
+    use cadcraft_doc::{OpeningKind, opening_of};
+    use cadcraft_geom::Vec2;
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for y in [0.0, 180.0, 278.0, 351.0] {
+        for (a, b) in [(0.0, 3000.0), (4300.0, 8000.0)] {
+            on(&mut s, "MURS", "line", json!({ "points": [[a, y], [b, y]] }));
+        }
+    }
+    for y in [60.0, 120.0, 220.0, 320.0] {
+        on(&mut s, "FENETRES", "line", json!({ "points": [[3000, y], [4300, y]] }));
+    }
+    for x in [3000.0, 4300.0] {
+        on(&mut s, "FENETRES", "line", json!({ "points": [[x, 0], [x, 351]] }));
+    }
+    let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+    let d = s.doc().unwrap();
+    let kinds: Vec<OpeningKind> = d.model.iter().filter_map(|e| opening_of(e)).map(|o| o.kind).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == OpeningKind::Window).count(), 1, "{kinds:?} {}", r["done"]);
+    // Each layer is whole through the bay (the hole is the openings'), and each has one opening there.
+    for y in [90.0, 229.0, 314.5] {
+        let p = Vec2::new(3650.0, y);
+        assert!(d.wall_under(p, 1e-6).is_some_and(|h| h.foot.dist(p) < 1.0), "no wall at {y}");
+    }
+    assert_eq!(kinds.len(), 3, "one opening in each layer: {kinds:?}");
+}

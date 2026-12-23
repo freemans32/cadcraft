@@ -85,6 +85,7 @@ fn params(d: &Drawing, style: WallStyle, points: Vec<Vec2>, closed: bool, justif
 /// added changes nothing.
 fn add(s: &mut Session, p: WallParams) -> Result<Handle> {
     let space = s.space();
+    let defer = s.defer_wall_joins;
     let common = s.current_common();
     let style = p.style.clone();
     let d = s.doc_mut()?;
@@ -92,7 +93,9 @@ fn add(s: &mut Session, p: WallParams) -> Result<Handle> {
     if d.wall_style(&style.name).is_none() {
         d.wall_styles.push(style);
     }
-    join_walls(d, &space);
+    if !defer {
+        join_walls(d, &space);
+    }
     Ok(h)
 }
 
@@ -102,12 +105,13 @@ fn add(s: &mut Session, p: WallParams) -> Result<Handle> {
 /// it), without WALLCLEANUP. Cheap when the command changed nothing or touched no wall.
 pub(crate) fn after_command(s: &mut Session, before: Option<&std::sync::Arc<Drawing>>) {
     let space = s.space();
+    let defer = s.defer_wall_joins;
     let Ok(st) = s.state_mut() else { return };
     if before.is_none_or(|b| std::sync::Arc::ptr_eq(b, &st.doc)) {
         return;
     }
     let Some(b) = before else { return };
-    if st.doc.walls_touched_since(b, &space) {
+    if !defer && st.doc.walls_touched_since(b, &space) {
         join_walls(std::sync::Arc::make_mut(&mut st.doc), &space);
     }
     // The elbows of the duct runs are drawn where two runs meet and turn, as soon as they are laid (sizing draws the same ones later).

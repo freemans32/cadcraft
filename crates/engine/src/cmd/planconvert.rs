@@ -615,7 +615,13 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
         }
     }
     // Doors and windows drawn as lines (a swing arc, a few rectangles) are made from their shapes.
-    let (made, left, stroked) = linework_openings(s, a)?;
+    // The walls are joined once, after every opening is in: joining them after each would take the whole drawing each time.
+    s.defer_wall_joins = true;
+    let lines = linework_openings(s, a);
+    s.defer_wall_joins = false;
+    let space = s.space();
+    s.doc_mut()?.cleanup_walls(&space).map_err(|e| EngineError::Other(e.to_string()))?;
+    let (made, left, stroked) = lines?;
     done.made += made;
     done.skipped += left;
     if done.skipped > 0 {
@@ -797,6 +803,49 @@ fn strokes(d: &Drawing, layers: &[String]) -> Vec<(Vec2, Vec2, Option<usize>)> {
     out
 }
 
+/// For each gap, the gap of its bay that takes the window: gaps side by side across a wall drawn as several layers (parallel, touching,
+/// overlapping along the wall) are one bay, whose window goes in the thickest layer (then the widest gap, then the first).
+fn layered_bays(gaps: &[Gap], with_windows: &[usize], mm: f64) -> Vec<usize> {
+    let mut root: Vec<usize> = (0..gaps.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    let mut ids: Vec<usize> = with_windows.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    for (k, &i) in ids.iter().enumerate() {
+        for &j in &ids[k + 1..] {
+            let (a, b) = (&gaps[i], &gaps[j]);
+            if a.dir.dot(b.dir).abs() < 0.99 {
+                continue;
+            }
+            let normal = Vec2::new(-a.dir.y, a.dir.x);
+            let mid_b = b.a + b.dir * (b.len / 2.0);
+            let apart = (mid_b - a.a).dot(normal).abs() * mm;
+            let (u0, u1) = ((b.a - a.a).dot(a.dir), (b.a + b.dir * b.len - a.a).dot(a.dir));
+            let overlap = (u0.max(u1).min(a.len) - u0.min(u1).max(0.0)).max(0.0);
+            if apart > 1.0 && apart <= (a.thick + b.thick) / 2.0 + 30.0 && overlap >= 0.5 * a.len.min(b.len) {
+                let (x, y) = (find(&mut root, i), find(&mut root, j));
+                root[x.max(y)] = x.min(y);
+            }
+        }
+    }
+    let mut best: BTreeMap<usize, usize> = BTreeMap::new();
+    for &i in &ids {
+        let r = find(&mut root, i);
+        let b = best.entry(r).or_insert(i);
+        let key = |g: &Gap| (g.thick, g.len);
+        if key(&gaps[i]).partial_cmp(&key(&gaps[*b])) == Some(std::cmp::Ordering::Greater) {
+            *b = i;
+        }
+    }
+    (0..gaps.len()).map(|i| if ids.binary_search(&i).is_ok() { best[&find(&mut root, i)] } else { i }).collect()
+}
+
 /// Windows drawn as lines in the gaps of the walls: for each gap the window strokes that cross it, as (centre, width mm, style). Strokes
 /// covering under half the gap leave it a passage; strokes in two runs apart (a pier the walls do not show) make two windows.
 fn gap_windows(gaps: &[Gap], strokes: &[(Vec2, Vec2, Option<usize>)], mm: f64) -> Vec<(usize, Vec2, f64, &'static str)> {
@@ -959,14 +1008,28 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
     // Windows drawn as lines in the gaps the wall lines leave (the doors are in theirs by now).
     let d = s.doc()?;
     let gaps = wall_gaps(d, mm);
-    let found = gap_windows(&gaps, &strokes(d, &window_layers), mm);
+    let mut found = gap_windows(&gaps, &strokes(d, &window_layers), mm);
+    // A wall drawn as several layers side by side has a gap in each: one window in the thickest, an opening without frame in the others.
+    let main = layered_bays(&gaps, &found.iter().map(|w| w.0).collect::<Vec<_>>(), mm);
+    found.sort_by_key(|w| main[w.0] != w.0);
+    let mut sizes: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     let mut bridged = std::collections::BTreeSet::new();
     let mut stroked = 0;
     for (g, at, width, style) in found.into_iter().take(MAX_MADE) {
         if bridged.insert(g) {
             bridge_gap(s, gaps[g].a + gaps[g].dir * (gaps[g].len / 2.0), gaps[g].len * mm, None);
         }
-        if add_opening(s, at, "window", width, &json!({ "style": style })).is_ok() {
+        let placed = match sizes.get(&main[g]) {
+            Some((sill, height)) if main[g] != g => add_opening(s, at, "bay", width, &json!({ "sill": sill, "height": height })),
+            _ => add_opening(s, at, "window", width, &json!({ "style": style })),
+        };
+        if let Ok(v) = &placed
+            && main[g] == g
+            && let Some(o) = v["handle"].as_str().and_then(Handle::parse_hex).and_then(|h| s.doc().ok()?.entity(h).and_then(|e| cadcraft_doc::opening_of(e)))
+        {
+            sizes.entry(g).or_insert((o.sill_mm, o.height_mm));
+        }
+        if placed.is_ok() {
             made += 1;
             stroked += 1;
         } else {
