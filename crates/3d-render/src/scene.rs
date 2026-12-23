@@ -18,8 +18,8 @@ use crate::shapes::Kit;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, accessory_of, ahu_of, air_terminal_of,
-    any_riser_of, ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of, rail_of, roof_of,
-    sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    any_riser_of, ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of, pv_array_of,
+    rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -769,8 +769,7 @@ impl Scene {
             self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
             self.cable(&p, (a, b), &looks.drops, mm, (k, h));
-        } else if let Some(r) = roof_of(e) {
-            self.roof(&r, &world, k, e, looks);
+        } else if self.on_top(e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");
             self.flight(&st, &world, (k, h));
@@ -1058,6 +1057,18 @@ impl Scene {
         for t in triangulate_evenodd(&[outline]).as_chunks::<3>().0 {
             self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, finish });
         }
+    }
+
+    /// A roof or a photovoltaic field.
+    fn on_top(&mut self, e: &Entity, world: &dyn Fn(Vec2) -> Vec2, k: Ink, mm: f64, looks: &Looks) -> bool {
+        if let Some(p) = pv_array_of(e) {
+            self.solar(&p, world, mm, (k, e.handle));
+        } else if let Some(r) = roof_of(e) {
+            self.roof(&r, world, k, e, looks);
+        } else {
+            return false;
+        }
+        true
     }
 
     /// A roof: each of its planes over the part of the eaves' outline where it is the lowest

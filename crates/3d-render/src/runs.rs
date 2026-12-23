@@ -482,6 +482,14 @@ impl Scene {
         }
     }
 
+    /// A square bar from `a` to `b`, its axis there.
+    pub(crate) fn bar(&mut self, a: Vec3, b: Vec3, wide: f64, ink: (Ink, Handle)) {
+        if (b - a).len() > 1e-9 {
+            let at = |p: Vec3| Station { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+            self.carry(&[at(a), at(b)], &oblong(wide, wide), true, ink);
+        }
+    }
+
     /// An upright run at `c`, from `z0` to `z1`.
     pub(crate) fn upright(&mut self, c: Vec2, (z0, z1): (f64, f64), section: &[(f64, f64)], finish: &str, ink: (Ink, Handle)) {
         self.brush = of(finish);

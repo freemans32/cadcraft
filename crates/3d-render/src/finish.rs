@@ -169,6 +169,11 @@ pub static FINISHES: &[Finish] = &[
     f("red", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.78, 0.14, 0.12], 0.5)),
     f("yellow", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.95, 0.78, 0.10], 0.5)),
     f("green", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.10, 0.52, 0.27], 0.5)),
+    // One cell of a photovoltaic module: laid from the module's own corner.
+    f("cellsBlack", "", &[], (CELL_MM, CELL_MM), 0.0, |u, v| cell(u, v, [0.075, 0.085, 0.11], [0.50, 0.52, 0.55])),
+    f("cellsBlackClear", "", &[], (CELL_MM, CELL_MM), 0.0, |u, v| cell(u, v, [0.075, 0.085, 0.11], [0.13, 0.14, 0.16])),
+    f("cellsBlue", "", &[], (CELL_MM, CELL_MM), 0.0, |u, v| cell(u, v, [0.07, 0.13, 0.29], [0.66, 0.69, 0.73])),
+    f("cellsBlueClear", "", &[], (CELL_MM, CELL_MM), 0.0, |u, v| cell(u, v, [0.07, 0.13, 0.29], [0.16, 0.20, 0.30])),
     f("panelGrey", "", &[], (1000.0, 1000.0), 0.05, |u, v| grained([0.72, 0.74, 0.76], u, v, 0.01)),
 ];
 
@@ -268,7 +273,7 @@ pub(crate) struct Tile {
 
 /// The tile of finish `k`, painted the first time it is asked for.
 pub(crate) fn tile(k: u8) -> Option<&'static Tile> {
-    static TILES: [OnceLock<Tile>; 64] = [const { OnceLock::new() }; 64];
+    static TILES: [OnceLock<Tile>; FINISHES.len() + 1] = [const { OnceLock::new() }; FINISHES.len() + 1];
     let f = finish(k)?;
     Some(TILES.get(usize::from(k))?.get_or_init(|| Tile::paint(f)))
 }
@@ -530,6 +535,20 @@ fn panels(u: f32, v: f32) -> Dab {
     (mix([0.75, 0.77, 0.79], cell, (rim * 3.0 - 1.0).clamp(0.0, 1.0)), 1.0 - rim)
 }
 
+/// The side of a photovoltaic cell with the line round it, mm.
+const CELL_MM: f32 = 184.0;
+
+/// A cell cut in two halves, with what shows round it.
+fn cell(u: f32, v: f32, c: [f32; 3], round: [f32; 3]) -> Dab {
+    let gap = inset(u, 0.02).min(inset(v, 0.02)).min(((v - 0.5).abs() / 0.008).clamp(0.0, 1.0));
+    (mix(round, tint(c, 0.95 + 0.1 * v), gap), 0.5)
+}
+
+/// Whether a finish starts from the first corner of each face, and not from the drawing's origin.
+pub(crate) fn starts_on_its_face(k: u8) -> bool {
+    finish(k).is_some_and(|f| f.name.starts_with("cells"))
+}
+
 fn grass(u: f32, v: f32, c: [f32; 3], other: [f32; 3]) -> Dab {
     let blades = noise(u, v, 170, 60, 101) * 0.6 + noise(u, v, 90, 200, 102) * 0.4;
     let patch = cloud(u, v, 5, 103);
@@ -549,7 +568,7 @@ mod tests {
     /// Every finish has a name of its own, a tile that repeats without a seam, and is not one flat colour when it is offered.
     #[test]
     fn every_finish_paints_a_tile_that_repeats() {
-        assert!(FINISHES.len() < 64);
+        assert!(FINISHES.len() < usize::from(GLASS_FINISH));
         for (k, f) in FINISHES.iter().enumerate() {
             let k = u8::try_from(k + 1).unwrap();
             assert_eq!(of(f.name), k, "{}: another has its name", f.name);

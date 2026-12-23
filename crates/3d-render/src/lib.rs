@@ -9,6 +9,7 @@ mod light;
 mod runs;
 mod scene;
 mod shapes;
+mod solar;
 mod view;
 
 pub use facade::{Facade, Facades, facades};

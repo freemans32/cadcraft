@@ -98,6 +98,8 @@ struct Face {
     /// Along and up the face, mm of the finish for a drawing unit.
     u: Vec3,
     v: Vec3,
+    /// Where its finish starts, in the finish's mm.
+    from: (f64, f64),
     tile: Option<&'static Tile>,
     rgb: [f32; 3],
     /// Light it gets from the sky, and from the sun when nothing is between.
@@ -121,10 +123,12 @@ impl Face {
         let c = |x: u8| f32::from(x) / 255.0;
         // What gives light is bright from every side.
         let glows = t.finish == crate::finish::of("lamp");
+        let (u, v) = (u * mm, v * mm);
         Some(Face {
             n,
-            u: u * mm,
-            v: v * mm,
+            u,
+            v,
+            from: if crate::finish::starts_on_its_face(t.finish) { (t.p[0].dot(u), t.p[0].dot(v)) } else { (0.0, 0.0) },
             tile: tile(t.finish),
             rgb: [c(t.rgb.0), c(t.rgb.1), c(t.rgb.2)],
             sky: if glows { 1.0 } else { (0.52 + 0.05 * n.z + 0.12 * n.dot(eye.back).abs()) as f32 },
@@ -169,7 +173,7 @@ pub(crate) fn shade<'a>(scene: &Scene, eye: &Eye, ids: &[u32], tri: &(impl Fn(u3
                     // Seen at a slant a pixel covers more of the face.
                     let slant = face.n.dot(eye.back).abs().max(0.15).sqrt();
                     let level = tile.level(eye.pixel(z) * mm / slant);
-                    tile.smooth(p.dot(face.u), p.dot(face.v), level)
+                    tile.smooth(p.dot(face.u) - face.from.0, p.dot(face.v) - face.from.1, level)
                 }
                 None => face.rgb,
             };

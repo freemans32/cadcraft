@@ -236,3 +236,30 @@ fn a_rectangular_reducer_takes_the_height_of_the_duct_it_meets() {
     let (a, b) = (span(true), span(false));
     assert!((a.0 - b.0).abs() < 1.0 && (a.1 - b.1).abs() < 1.0, "{a:?} {b:?}");
 }
+
+/// A photovoltaic field on a roof lies over the pan it was put on, all of it, at its slope; one on a flat roof has its feet on the ground.
+#[test]
+fn photovoltaic_modules_lie_over_their_roof() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    s.execute("roofadd", &json!({"points": [[0, 0], [10000, 0], [10000, 8000], [0, 8000]], "kind": "gable", "pitch": 30, "angle": 0})).unwrap();
+    let of = |s: &mut Session, p: serde_json::Value| {
+        let r = s.execute("pvadd", &p).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let mine = |t: &&cadcraft_3d_render::Tri| format!("{:X}", t.handle.0) == r["handle"].as_str().unwrap();
+        (scene.tris.iter().filter(mine).flat_map(|t| t.p).collect::<Vec<_>>(), r)
+    };
+    let (points, r) = of(&mut s, json!({"at": [1500, 800], "rows": 2, "columns": 4}));
+    let d = s.doc().unwrap();
+    let roof = d.model.iter().find_map(|e| cadcraft_engine::doc::roof_of(e)).unwrap();
+    let clearance = d.model.iter().find_map(|e| cadcraft_engine::doc::pv_array_of(e)).unwrap().clearance_mm;
+    assert_eq!(r["modules"], json!(8));
+    for p in points {
+        let (_, _, z) = cadcraft_engine::doc::roof_plane_at(&roof, p.xy()).unwrap();
+        assert!(p.z > z && p.z < z + 2.0 * clearance, "{p:?} over {z}");
+    }
+    let (points, _) = of(&mut s, json!({"at": [20000, 0], "support": "ballast", "rows": 2, "columns": 3}));
+    let low = points.iter().map(|p| p.z).fold(f64::MAX, f64::min);
+    assert!(low.abs() < 1e-6, "{low}");
+}
