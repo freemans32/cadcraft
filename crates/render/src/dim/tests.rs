@@ -845,7 +845,7 @@ fn jogged_radius_with_nan_radius_draws_no_lines() {
 #[test]
 fn mtext_contents_keep_the_formatting_and_write_the_diameter_sign_as_a_code() {
     let with = |m: &str| DimGeometry { mtext: m.into(), ..DimGeometry::default() };
-    let shown = |m: &str| decode_value(&cadcraft_fonts::plain_mtext(m));
+    let shown = |m: &str| decode_value(&cadcraft_doc::plain_mtext(m));
     for (mtext, contents) in [
         ("⌀60", "%%c60"),
         ("%%c60", "%%c60"),

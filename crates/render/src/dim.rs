@@ -506,7 +506,7 @@ pub fn dimension_geometry_in(d: &Dimension, st: &DimStyle, dimscale: f64, font: 
                 g.text.extend(p.shaped.strokes);
                 g.text_glyphs.extend(p.shaped.glyphs);
             }
-            g.below = Some((decode_value(&cadcraft_fonts::plain_mtext(&below)), below_mid));
+            g.below = Some((decode_value(&cadcraft_doc::plain_mtext(&below)), below_mid));
         }
         g.mtext = above;
     }
@@ -533,7 +533,7 @@ pub fn dimension_geometry_in(d: &Dimension, st: &DimStyle, dimscale: f64, font: 
             g.text_mark(vec![*a, *b]);
         }
     }
-    g.value = decode_value(&cadcraft_fonts::plain_mtext(&g.mtext));
+    g.value = decode_value(&cadcraft_doc::plain_mtext(&g.mtext));
     if !g.mtext.is_empty() {
         let l = cadcraft_fonts::layout_mtext_with(&g.mtext, &params(text_mid, text_angle));
         for p in l.pieces {

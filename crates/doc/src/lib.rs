@@ -15,6 +15,7 @@ mod gdt;
 mod header;
 mod ifc;
 mod level;
+mod mtext_plain;
 pub mod library;
 mod opening;
 mod names;
@@ -32,6 +33,7 @@ mod xclip;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use array::*;
+pub use mtext_plain::{mtext_size_factors, plain_mtext};
 pub use cadcraft_color as color;
 pub use cadcraft_geom as geom;
 pub use constraint::*;

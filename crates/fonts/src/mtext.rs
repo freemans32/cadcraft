@@ -6,41 +6,6 @@ use crate::{Shaped, TextFont, shape_line, text_width};
 
 pub(crate) mod para;
 
-/// Strip MTEXT formatting codes to plain text with `\n` paragraph breaks.
-/// Stacked fractions `\S1/2;` become `1/2`; `\~` is a space; braces are dropped.
-pub fn plain_mtext(s: &str) -> String {
-    let s = unescape_codes(s);
-    let s = s.as_ref();
-    let mut out = String::with_capacity(s.len());
-    use craft_dxf::mtext_tokens::{StackMode, Token, Tokens};
-    for token in Tokens::new(s, StackMode::Plain) {
-        match token {
-            Token::Control('P' | 'N') => out.push('\n'),
-            Token::Control('~') => out.push(' '),
-            Token::Control(c @ ('\\' | '{' | '}')) => out.push(c),
-            Token::Stack(raw) => {
-                let stack: String = raw.chars().map(|c| if matches!(c, '^' | '#') { '/' } else { c }).collect();
-                if out.chars().last().is_some_and(|c| c.is_ascii_digit()) && stack.starts_with(|c: char| c.is_ascii_digit()) {
-                    out.push(' ');
-                }
-                out.push_str(stack.trim_end_matches('/'));
-            }
-            // An unknown code or a malformed `\U+` / `\M+` is shown as typed, as AutoCAD shows it:
-            // keep the backslash and read the code as text. A trailing lone backslash is dropped.
-            Token::Unknown(c) => {
-                out.push('\\');
-                if c != '\r' {
-                    out.push(c);
-                }
-            }
-            Token::Char('\r') => {}
-            Token::Char(c) => out.push(c),
-            _ => {}
-        }
-    }
-    out
-}
-
 /// A colour set inline with `\C` (ACI) or `\c` (24-bit RGB as 0xRRGGBB).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MTextColor {
@@ -741,6 +706,7 @@ pub fn layout_mtext_with(contents: &str, p: &MTextParams) -> MTextLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cadcraft_doc::plain_mtext;
 
     /// Incremental character accounting preserves the text of a multi-word line without introducing wrapping.
     #[test]
@@ -761,17 +727,6 @@ mod tests {
         assert!(!a.charge(&big), "the second does not, though each alone would");
         assert!(!a.left(), "and nothing is left to shape another");
         assert!(!layout_mtext("plain text", Vec2::ZERO, 1.0, 0.0, 1, 0.0, 1.0).truncated);
-    }
-
-    #[test]
-    fn strips_formatting() {
-        assert_eq!(plain_mtext("{\\fArial|b1;Bold}\\Pline 2"), "Bold\nline 2");
-        assert_eq!(plain_mtext("1\\S1/2;\""), "1 1/2\"");
-        assert_eq!(plain_mtext("a\\~b\\\\c"), "a b\\c");
-        assert_eq!(plain_mtext("\\H2.5x;Big"), "Big");
-        assert_eq!(plain_mtext("unterminated \\H2"), "unterminated ");
-        assert_eq!(plain_mtext("\\U+0041B \\U+00E8"), "AB è");
-        assert_eq!(plain_mtext("\\U+12"), "\\U+12", "a short escape is shown as typed");
     }
 
     #[test]

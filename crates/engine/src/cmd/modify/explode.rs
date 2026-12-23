@@ -86,7 +86,7 @@ fn explode_block_ref(d: &cadcraft_doc::Drawing, e: &Entity, ins: &cadcraft_doc::
 }
 
 fn explode_mtext(e: &Entity, m: &cadcraft_doc::MText) -> Vec<Entity> {
-    cadcraft_fonts::plain_mtext(&m.contents)
+    cadcraft_doc::plain_mtext(&m.contents)
         .split('\n')
         .enumerate()
         .map(|(i, l)| {

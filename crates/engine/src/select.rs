@@ -64,7 +64,10 @@ fn hit_polylines_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<'a
             if !matches!(e.kind, EntityKind::Unknown(_)) || draws_a_block(e) =>
         {
             // Text-like objects are hit inside their box; a dimension kept as read that draws its
-            // block, like a dimension.
+            // block, like a dimension. A text's box is the one around what it draws, turned with it.
+            if let Some(o) = turned_text_box(d, e) {
+                return vec![o];
+            }
             let b = bounds_in(d, e, None, view);
             if b.is_empty() {
                 return Vec::new();
@@ -326,7 +329,12 @@ fn entity_distance_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<
     let mut best = hit_polylines_in(d, e, view, tol).iter().map(|pl| dist_to_polyline(pl, p)).fold(f64::INFINITY, f64::min);
     let filled = matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) | EntityKind::Table(_))
         || matches!(e.kind, EntityKind::Tolerance(_));
-    if (filled && entity_bounds(d, e, 0).contains(p)) || in_blank_mtext(d, e, p) || in_text(d, e, view, p) {
+    // A text is hit inside the box around what it draws, turned with it; the upright box around a turned text holds empty corners.
+    let inside = match turned_text_box(d, e) {
+        Some(o) => point_in_polygon(&o, p),
+        None => filled && entity_bounds(d, e, 0).contains(p),
+    };
+    if inside || in_blank_mtext(d, e, p) || in_text(d, e, view, p) {
         best = 0.0;
     }
     // A solid hatch fills its loops with odd parity under its island style, as it is drawn, not
@@ -491,6 +499,19 @@ fn mtext_box(d: &Drawing, t: &cadcraft_doc::MText) -> Option<Vec<Vec2>> {
 fn plain_text_box(d: &Drawing, t: &cadcraft_doc::Text) -> Option<Vec<Vec2>> {
     let (shaped, _) = cadcraft_render::place_text_entity(d, t, &t.value);
     text_box(shaped.strokes.into_iter().flatten().chain(shaped.glyphs.into_iter().flatten().flatten()), t.rotation)
+}
+
+/// The box around what a turned TEXT or (not blank) MTEXT draws, turned with it; `None` for any other object, for upright text (its box is the
+/// upright one, which also reaches past its last stroke) and for text that draws nothing.
+fn turned_text_box(d: &Drawing, e: &Entity) -> Option<Vec<Vec2>> {
+    let turned = |r: f64| (r.rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).abs() < std::f64::consts::PI - 1e-6;
+    let o = match &e.kind {
+        EntityKind::Text(t) if turned(t.rotation) => plain_text_box(d, t),
+        EntityKind::MText(t) if turned(t.rotation) && !is_blank_mtext(t) => mtext_box(d, t),
+        _ => None,
+    }?;
+    let area = o.windows(2).map(|w| w[0].x * w[1].y - w[1].x * w[0].y).sum::<f64>().abs() / 2.0;
+    (area > 1e-12).then_some(o)
 }
 
 /// The closed outline of the box around `pts` turned by `angle` (the box of text set at `angle`).
@@ -1344,6 +1365,63 @@ mod tests {
             columns: None,
             background: None,
         })
+    }
+
+/// A room mark as other programs write it: height 0.3, no width, attached at its middle, its digits wrapped in font codes.
+    fn mark(contents: &str, rotation: f64) -> EntityKind {
+        match mtext_at(contents, 5, rotation) {
+            EntityKind::MText(t) => EntityKind::MText(cadcraft_doc::MText { height: 0.3, width: 0.0, ..t }),
+            k => k,
+        }
+    }
+
+    const CODED: &str = "\\A1;{\\pqc;\\fMalgun Gothic Semilight|b0|i0|c0|p34;16}";
+
+    /// Font codes are not letters: the coded mark takes the room of the plain one, and a click 3 m away picks neither.
+    #[test]
+    fn a_mark_in_font_codes_takes_the_room_of_its_digits() {
+        let size = |k: EntityKind| {
+            let mut d = Drawing::new_metric();
+            let h = d.add(&Space::Model, Common::default(), k).unwrap();
+            let b = entity_bounds(&d, d.entity(h).unwrap(), 0);
+            (b.max.x - b.min.x, pick(&d, &Space::Model, Vec2::new(3.0, 0.0), 0.05))
+        };
+        let (plain, coded) = (size(mark("16", 0.0)), size(mark(CODED, 0.0)));
+        assert!(coded.0 <= plain.0 * 1.2 + 1e-9, "coded {} against plain {}", coded.0, plain.0);
+        assert_eq!((plain.1, coded.1), (None, None));
+    }
+
+    /// A turned text is hit on the box of its letters turned with it, not on the upright box around it; its index box still holds all it draws,
+    /// also when an inline height makes it larger.
+    #[test]
+    fn a_turned_text_is_hit_on_its_turned_box() {
+        let mut d = Drawing::new_metric();
+        let h = d.add(&Space::Model, Common::default(), mtext_at("A long room name", 1, 30f64.to_radians())).unwrap();
+        let e = d.entity(h).unwrap().clone();
+        let turned = turned_text_box(&d, &e).unwrap();
+        let upright = Bounds2::from_points(turned.iter().copied());
+        // A corner of the upright box holds nothing drawn.
+        let corner = Vec2::new(upright.max.x - 0.3, upright.min.y + 0.3);
+        assert!(!point_in_polygon(&turned, corner));
+        assert_eq!(pick(&d, &Space::Model, corner, 0.05), None);
+        let centre = turned[..4].iter().fold(Vec2::new(0.0, 0.0), |a, q| a + *q) / 4.0;
+        assert_eq!(pick(&d, &Space::Model, centre, 0.05), Some(h));
+        for contents in ["\\H2x;Big room", CODED] {
+            let mut d = Drawing::new_metric();
+            let h = d.add(&Space::Model, Common::default(), mark(contents, 0.5)).unwrap();
+            let e = d.entity(h).unwrap();
+            let b = entity_bounds(&d, e, 0).expand(1e-6);
+            assert!(turned_text_box(&d, e).unwrap().iter().all(|q| b.contains(*q)), "{contents}: the box holds what it draws");
+        }
+    }
+
+    /// A line under the cursor is picked, not a long coded mark drawn after it 3 m away.
+    #[test]
+    fn a_line_is_picked_before_a_far_coded_mark() {
+        let mut d = Drawing::new_metric();
+        let line = d.add(&Space::Model, Common::default(), EntityKind::Line(cadcraft_doc::Line { a: Vec3::new(3.0, -1.0, 0.0), b: Vec3::new(3.0, 1.0, 0.0) })).unwrap();
+        d.add(&Space::Model, Common::default(), mark(CODED, 0.0)).unwrap();
+        assert_eq!(pick(&d, &Space::Model, Vec2::new(3.0, 0.0), 0.05), Some(line));
     }
 
     /// A blank MTEXT has no strokes and empty drawn bounds, but it is still an object: a click

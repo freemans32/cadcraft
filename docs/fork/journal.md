@@ -4,6 +4,15 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (un clic ne prend plus un texte éloigné)
+
+Retour côté 3D : sur un plan venu d'ailleurs, un repère de pièce « 16 » d'environ 40 cm avait une zone de clic de 17,5 m × 10 m. Un clic sur un appareil voisin le sélectionnait.
+
+- **Codes de mise en forme** : la boîte d'un texte multiligne comptait les codes (police, alignement…) comme des lettres, soit 52 caractères pour « 16 ». Elle ne compte plus que les caractères affichés, et tient compte d'une hauteur ou d'une largeur écrite dans le texte (`\H2x;`, `\W1.5;`). La fonction qui retire les codes est maintenant dans `doc`, en un seul exemplaire.
+- **Passage à la ligne** : une colonne étroite qui coupe le texte sur plusieurs lignes agrandit maintenant la boîte en hauteur. Avant, les lignes coupées tombaient hors de la boîte et ne se cliquaient pas.
+- **Zone tournée** : un TEXT ou un texte multiligne incliné se clique dans la boîte autour de ses lettres, tournée avec lui, comme les attributs, les cotes et les repères le faisaient déjà. Les coins vides de la boîte droite autour d'un texte incliné ne le prennent plus.
+- La même boîte sert au zoom étendu et aux fenêtres de sélection, qui deviennent aussi plus justes. L'ordre de priorité entre un texte et un trait sous la souris ne change pas : c'est toujours l'objet dessiné en dernier.
+
 ## 23 décembre (la souris ne saccade plus au-dessus des gros blocs)
 
 Retour côté 3D : sur le plan CVC complet (références externes de 5 800 à 22 000 objets), chaque mouvement de souris prenait de 70 à 190 ms. À chaque mouvement, la recherche de l'objet survolé reconstruisait toute la géométrie de chaque bloc sous la souris, puis la jetait.

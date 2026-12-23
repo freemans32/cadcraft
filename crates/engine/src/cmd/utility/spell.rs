@@ -134,9 +134,9 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 fn shown_texts(k: &EntityKind) -> Vec<String> {
     match k {
         EntityKind::Text(t) => vec![fields::display(&t.value).into_owned()],
-        EntityKind::MText(t) => vec![cadcraft_fonts::plain_mtext(&fields::display_mtext(&t.contents))],
+        EntityKind::MText(t) => vec![cadcraft_doc::plain_mtext(&fields::display_mtext(&t.contents))],
         EntityKind::Insert(i) => i.attribs.iter().map(|a| fields::display(&a.text.value).into_owned()).collect(),
-        EntityKind::MLeader(m) => m.text.iter().map(|t| cadcraft_fonts::plain_mtext(&fields::display_mtext(&t.contents))).collect(),
+        EntityKind::MLeader(m) => m.text.iter().map(|t| cadcraft_doc::plain_mtext(&fields::display_mtext(&t.contents))).collect(),
         _ => Vec::new(),
     }
 }
