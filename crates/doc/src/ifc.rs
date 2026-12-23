@@ -1,7 +1,8 @@
 //! IFC export: the drawing's building objects written as an IFC4 file (ISO 16739-1, STEP physical file, the schema `IFC4`), for the programs of the BIM
 //! family to open and check. What is written: the walls (one extruded footprint per straight piece of their centre line, arcs as short pieces), the
 //! slabs (with their holes), the columns and beams, the doors and windows, the spaces, the ducts, the pipes, the cables, the air handling units, the
-//! equipment, the air terminals, the furniture, the sanitary fixtures and the electrical devices, each a swept solid (an extruded outline, or a profile
+//! equipment, the air terminals, the furniture, the sanitary fixtures, the electrical devices and the photovoltaic fields (a solar device of one tilted plate per module; the
+//! inverters as transformers of the inverter type), each a swept solid (an extruded outline, or a profile
 //! along a run) in millimetres, with a property set that says its layer and its handle. They sit on one building storey of one building on one site.
 //!
 //! What is not: the roofs (their planes are not solids here), the junctions of walls (each piece is written as it is, overlapping at the corners), the
@@ -14,7 +15,7 @@ use std::fmt::Write as _;
 
 use cadcraft_geom::Vec2;
 
-use crate::ventilation::{HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, sanitary_of, slab_of, space_of, struct_of};
+use crate::ventilation::{DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of};
 use crate::{Drawing, EntityKind, Handle, OpeningKind, Result, level_of, opening_of, wall_of};
 
 /// Most building elements one file holds.
@@ -160,6 +161,25 @@ impl Step {
         let place = self.axis3((0.0, 0.0, z0), None, None);
         let up = self.direction(0.0, 0.0, 1.0);
         Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{up},{})", real(height))))
+    }
+
+    /// A flat plate: the parallelogram from corner `o` along `u` and `v` (millimetres, in space), `thick` thick on the side its normal points up to.
+    fn plate(&mut self, o: [f64; 3], u: [f64; 3], v: [f64; 3], thick: f64) -> Option<usize> {
+        let len = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+        let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        // The normal up: a mirrored field has its sides the other way round.
+        let (u, v) = if cross(u, v)[2] < 0.0 { (v, u) } else { (u, v) };
+        let n = cross(u, v);
+        let (lu, lv, ln) = (len(u), len(v), len(n));
+        if !(lu > 1.0 && lv > 1.0 && ln > 1e-9 && thick > 0.0 && ln.is_finite()) {
+            return None;
+        }
+        let centre = self.point2(lu / 2.0, lv / 2.0);
+        let at2 = self.add(format!("IFCAXIS2PLACEMENT2D(#{centre},$)"));
+        let profile = self.add(format!("IFCRECTANGLEPROFILEDEF(.AREA.,$,#{at2},{},{})", real(lu), real(lv)));
+        let place = self.axis3((o[0], o[1], o[2]), Some((n[0] / ln, n[1] / ln, n[2] / ln)), Some((u[0] / lu, u[1] / lu, u[2] / lu)));
+        let up = self.direction(0.0, 0.0, 1.0);
+        Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{up},{})", real(thick))))
     }
 
     /// A profile along a run from `a` to `b` (millimetres, the centre of the section at height `z`): round, or `across` wide and `tall` high.
@@ -372,6 +392,23 @@ impl Drawing {
             let (class, height) = if column { ("IFCCOLUMN", st.height_mm) } else { ("IFCBEAM", sec.h_mm) };
             let solids: Vec<usize> = cx.s.extruded_outline(&pts, &[], st.elevation_mm, height).into_iter().collect();
             cx.element((class, "$", ""), &st.name, h, layer, &solids)
+        } else if let Some(f) = pv_array_of(e) {
+            // One solar device for the field, a plate for each module where it stands, at its slope.
+            let solids: Vec<usize> = f
+                .modules()
+                .iter()
+                .filter_map(|m| {
+                    let c: Vec<[f64; 3]> = (0..4)
+                        .map(|k| {
+                            let p = world_point(i, m.corners[k]) * mm;
+                            [p.x, p.y, m.heights_mm[k]]
+                        })
+                        .collect();
+                    let d = |a: [f64; 3], b: [f64; 3]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                    cx.s.plate(c[0], d(c[0], c[1]), d(c[0], c[3]), f.module.thickness_mm)
+                })
+                .collect();
+            cx.element(("IFCSOLARDEVICE", ".SOLARPANEL.", ""), &f.name, h, layer, &solids)
         } else if let Some(op) = opening_of(e) {
             let solids = cx.boxed(at, rot, op.width_mm, 150.0, op.sill_mm, op.height_mm);
             // A window and a door each take their own optional attributes after the tag.
@@ -428,9 +465,16 @@ impl Drawing {
                     dv.board_height_mm.unwrap_or(600.0),
                 )
             } else if dv.kind.default_box_mm().is_some() {
-                // The IFC class of each photovoltaic device is still to check in the specification: a proxy with its true box until then.
+                // An inverter is a transformer from direct to alternating current (IfcTransformerTypeEnum INVERTER); a box of protections is a
+                // distribution board; the other devices drawn as a box (batteries, meters, gateways) stay proxies with their true box.
                 let (tall, w, deep) = dv.board_mm();
-                ("IFCBUILDINGELEMENTPROXY", w, deep, tall)
+                let class = match dv.kind {
+                    DeviceKind::StringInverter | DeviceKind::HybridInverter | DeviceKind::MicroInverter => ("IFCTRANSFORMER", ".INVERTER."),
+                    DeviceKind::DcBox | DeviceKind::AcBox | DeviceKind::JunctionBox | DeviceKind::SurgeBox => ("IFCELECTRICDISTRIBUTIONBOARD", "$"),
+                    _ => ("IFCBUILDINGELEMENTPROXY", "$"),
+                };
+                let solids = cx.boxed(at, rot, w, deep, dv.height_mm, tall);
+                return cx.element((class.0, class.1, ""), &dv.name, h, layer, &solids);
             } else {
                 ("IFCOUTLET", 80.0, 80.0, 80.0)
             };
@@ -528,5 +572,25 @@ mod tests {
         let (blo, bhi) = (lines.iter().cloned().fold(f64::MAX, f64::min), lines.iter().cloned().fold(f64::MIN, f64::max));
         assert!((lo - blo).abs() < 1e-6 && (hi - bhi).abs() < 1e-6, "{lo} {hi} against {blo} {bhi}");
         assert!((hi - lo - thick).abs() < 1e-6);
+    }
+
+    /// A field is one solar device with a tilted plate for each module, its nine attributes ending with the panel type; an inverter is a transformer
+    /// of the inverter type.
+    #[test]
+    fn a_photovoltaic_field_is_a_solar_device_of_tilted_plates_and_its_inverter_a_transformer() {
+        use crate::ventilation::{DeviceParams, PvArrayParams};
+        let mut d = Drawing::new_metric();
+        let field = PvArrayParams { rows: 2, columns: 3, tilt_deg: 30.0, ..PvArrayParams::default() };
+        d.add_pv_array(&crate::Space::Model, crate::Common::default(), Vec2::ZERO, field).unwrap();
+        let inv = DeviceParams::new(DeviceKind::StringInverter, "OND1", HvacUnits { mm_per_unit: 1.0 });
+        d.add_device(&crate::Space::Model, crate::Common::default(), &inv, Vec2::new(-3000.0, 0.0), 0.0).unwrap();
+        let f = d.to_ifc("pv.ifc").unwrap();
+        let line = f.lines().find(|l| l.contains("IFCSOLARDEVICE(")).expect("a solar device");
+        assert!(line.ends_with(",$,.SOLARPANEL.);"), "{line}");
+        assert_eq!(line.matches(',').count(), 8, "nine attributes: {line}");
+        assert_eq!(f.matches("IFCRECTANGLEPROFILEDEF(").count(), 6, "a plate for each module");
+        // The plates are tilted: their normal is not straight up.
+        assert!(f.lines().filter(|l| l.contains("IFCDIRECTION(")).any(|l| l.contains("0.5")), "a normal at 30 degrees");
+        assert!(f.lines().any(|l| l.contains("IFCTRANSFORMER(") && l.ends_with(",$,.INVERTER.);")), "the inverter");
     }
 }

@@ -108,3 +108,40 @@ fn strings_go_to_the_inputs_of_the_inverter_and_a_too_long_one_is_signalled() {
     assert_eq!(field(&s, &h).strings[0].modules.len(), 3);
     assert!(s.execute("pvstring", &json!({ "handle": h, "points": [pts[0]] })).is_err());
 }
+
+/// The quantities: the production follows the yield given, a field on micro-inverters counts one for each pair of modules (whatever is drawn),
+/// a price makes a cost and the workbook is written.
+#[test]
+fn the_quantities_count_the_micro_inverters_and_estimate_the_production() {
+    let mut s = session();
+    let a = s.execute("pvadd", &json!({ "at": [0, 0], "rows": 2, "columns": 4, "support": "onroof" })).unwrap();
+    s.execute("pvadd", &json!({ "at": [0, 20000], "rows": 1, "columns": 5, "microModules": 2, "microPower": 800 })).unwrap();
+    s.execute("elecdeviceadd", &json!({ "at": [-3000, 0], "kind": "microInverter", "name": "MO1" })).unwrap();
+    let t = s.execute("pvtakeoff", &json!({ "yield": 1100 })).unwrap();
+    assert_eq!(t["fields"].as_array().unwrap().len(), 2);
+    let kwc = t["kwc"].as_f64().unwrap();
+    assert!(kwc > 0.0 && (t["yearlyKwh"].as_f64().unwrap() - (kwc * 1100.0).round()).abs() < 1.0, "{t}");
+    let micro = t["devices"].as_array().unwrap().iter().find(|d| d["name"] == "Micro-inverter").unwrap();
+    assert_eq!(micro["count"], json!(3), "five modules by pairs, the one drawn among them");
+    assert!(t["railsM"].as_f64().unwrap() > 0.0);
+    let fix = |name: &str| t["fixings"].as_array().unwrap().iter().any(|f| f["name"] == name);
+    assert!(fix("Roof hook") && fix("Trunk cable connector"), "{t}");
+    // Without a yield, no production is made up.
+    assert!(s.execute("pvtakeoff", &json!({})).unwrap()["yearlyKwh"].is_null());
+    assert!(s.execute("pvtakeoff", &json!({ "yield": -5 })).is_err());
+    // A price makes a cost, and the workbook is written.
+    let dir = std::env::temp_dir().join(format!("cadcraft-pvtakeoff-{}", std::process::id()));
+    let path = dir.join("pv.xlsx");
+    let t = s.execute("pvtakeoff", &json!({ "prices": { "PV mounting|Rail": 10 }, "path": path.display().to_string() })).unwrap();
+    assert!(t["costing"]["total"].as_f64().unwrap() > 0.0 && t["costing"]["unpriced"].as_u64().unwrap() > 0, "{t}");
+    assert!(std::fs::metadata(&path).unwrap().len() > 0);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(s.execute("pvtakeoff", &json!({ "path": "pv.csv" })).is_err());
+    // A module whose voltage is above what a micro-inverter takes is said in the check; the strings' field has nothing to say about micro-inverters.
+    let h = a["handle"].as_str().unwrap();
+    s.execute("pvedit", &json!({ "handle": h, "microModules": 1, "microPower": 450, "module": { "lengthMm": 1700, "widthMm": 1100, "powerWc": 430, "vocV": 80, "vmpV": 70, "iscA": 10, "impA": 9.5, "weightKg": 21 } })).unwrap();
+    let c = s.execute("pvcheck", &json!({})).unwrap();
+    let inv = c["inverters"].as_array().unwrap();
+    assert!(inv.iter().any(|i| i["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("coldest is above"))), "{c}");
+    assert!(s.execute("pvedit", &json!({ "handle": h, "microModules": 9 })).is_err());
+}

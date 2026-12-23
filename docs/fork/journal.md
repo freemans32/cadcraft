@@ -4,6 +4,14 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
+
+- **Onglet « Photovoltaïque »** dans la fenêtre Métrés (commande `PVTAKEOFF`) : par champ, la puissance crête, la surface des panneaux, la charge en kg/m² et la production estimée. Cette production vient du productible local saisi en kWh/kWc par an ; rien n'est cherché sur Internet, et sans productible aucune production n'est affichée. Le matériel : panneaux par modèle, rails en mètres, crochets ou bacs ou kits selon le support (estimés, à vérifier avec le système de fixation choisi), connecteurs, coffrets, onduleurs, câble solaire. Chaque ligne a un prix, et l'export Excel est possible.
+- **Micro-onduleurs** : un champ peut maintenant être posé sur micro-onduleurs (1 à 4 panneaux par micro-onduleur, et sa puissance), dans les Propriétés ou par `microModules` / `microPower`. Le métré compte un micro-onduleur pour chaque groupe de panneaux (inutile de les dessiner un par un ; s'ils sont dessinés, le plus grand nombre l'emporte), avec un connecteur de câble de liaison par micro-onduleur et un bouchon par rangée. La vérification contrôle un panneau seul sur une entrée de micro-onduleur (tension au plus froid, plage de suivi, courant) et le rapport des puissances.
+- **Schéma unifilaire** : une colonne par onduleur (panneaux → coffret courant continu → onduleur → coffret courant alternatif → tableau du circuit de l'onduleur), et une par champ sur micro-onduleurs (sans coffret continu). Le schéma se redessine quand un champ ou ses chaînes changent.
+- **Notices** : le bouton (i) des quatre outils photovoltaïques ne faisait rien, car leur page d'aide manquait. Chaque outil a maintenant sa page, avec un dessin et ses étapes (en français et en chinois), et le test des aides les exige.
+- **IFC** : un champ devient un `IfcSolarDevice` de type SOLARPANEL, avec une plaque inclinée par panneau. Les onduleurs deviennent des `IfcTransformer` de type INVERTER, les coffrets des tableaux de distribution. Ces classes ont été vérifiées dans la spécification publique IFC4 ADD2 TC1. Batteries, compteurs et passerelles restent des objets génériques.
+
 ## 23 décembre (conversion CVC : blocs « ensemble », gaines en blocs et polylignes épaisses)
 
 Constat côté 3D : sur un plan d'essai, les gainables, leurs diffuseurs et beaucoup de gaines n'étaient pas convertis. La conversion ne regardait que les objets posés directement dans le dessin.

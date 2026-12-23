@@ -901,6 +901,18 @@ fn pv_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], f: &cadcraft_doc::
     elec_number(ui, (CMD, "Elevation (m)", "elevation", false), &ids, vec![Some(f.elevation_mm / 1000.0)], bad, &mut action);
     elec_number(ui, (CMD, "Clearance under the modules (mm)", "clearance", false), &ids, vec![Some(f.clearance_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Ballast per module (kg)", "ballast", false), &ids, vec![Some(f.ballast_kg)], bad, &mut action);
+    elec_number(ui, (CMD, "Modules per micro-inverter (0: strings)", "microModules", false), &ids, vec![Some(f64::from(f.micro_modules))], bad, &mut action);
+    if f.micro_modules > 0 {
+        elec_number(ui, (CMD, "Micro-inverter power (W)", "microPower", false), &ids, vec![Some(f.micro_power_w)], bad, &mut action);
+        prop_row(ui, "Micro-inverters", |ui| read_only(ui, &f.micro_count().to_string()));
+        // What the check says of the field's micro-inverters (a module alone on an input, the power of one).
+        let tag = format!("{} ×{}", f.name.trim(), f.micro_count());
+        let check = d.pv_check(&cadcraft_doc::PvCheckOptions::default());
+        let warn = Tokens::get().warn;
+        for p in check.inverters.iter().filter(|i| i.tag == tag).flat_map(|i| i.problems.iter()) {
+            ui.colored_label(warn, format!("⚠ {}", crate::i18n::t(p)));
+        }
+    }
     let n = f.count();
     prop_row(ui, "Modules", |ui| read_only(ui, &n.modules.to_string()));
     prop_row(ui, "Power (kWc)", |ui| read_only(ui, &format!("{:.2}", n.kwc)));
