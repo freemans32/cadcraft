@@ -356,6 +356,12 @@ fn opening_boxes(d: &cadcraft_doc::Drawing) -> Vec<(Vec2, Vec2)> {
     out
 }
 
+/// Whether segment `a`-`b` crosses segment `c`-`d`.
+fn crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let side = |p: Vec2, q: Vec2, r: Vec2| (q - p).x * (r - p).y - (q - p).y * (r - p).x;
+    side(a, b, c) * side(a, b, d) <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0
+}
+
 /// The layers of `w`, mm, from the lines drawn inside it parallel to it: the distances between the faces and these lines.
 fn layers_of(w: &Found, pieces: &[(Vec2, Vec2, String)], mm: f64, shortest: f64) -> Vec<f64> {
     let len = w.a.dist(w.b).max(1e-12);
@@ -557,6 +563,18 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     for w in &mut found {
         w.layers = layers_of(w, &drawn, hvac.mm_per_unit, hvac.to_units(300.0));
     }
+    // Every wall of the outside runs with its exterior face on the right of its lines, so its first layer is the exterior one.
+    let reach = hvac.to_units(200_000.0);
+    let segs: Vec<(Vec2, Vec2)> = found.iter().map(|w| (w.a, w.b)).collect();
+    for w in &mut found {
+        let (mid, dir) = ((w.a + w.b) * 0.5, (w.b - w.a) / w.a.dist(w.b).max(1e-12));
+        let left = Vec2::new(-dir.y, dir.x);
+        let blocked = |n: Vec2| segs.iter().any(|&(p, q)| (p, q) != (w.a, w.b) && crosses(mid, mid + n * reach, p, q));
+        if !blocked(left) && blocked(left * -1.0) {
+            std::mem::swap(&mut w.a, &mut w.b);
+            w.layers.reverse();
+        }
+    }
     // The type of each layer of the walls of a thickness: {"340": ["Exterior render", "Clay brick", "Glass wool"]}; "" leaves one as it is.
     let types: std::collections::BTreeMap<String, Vec<String>> = match p.get("layerTypes") {
         None | Some(Value::Null) => Default::default(),
@@ -633,7 +651,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let wall = WallParams {
                 style: st,
-                path: vec![w.a, w.b],
+                // The first layer is the one on the right of the lines drawn: the style's first is on the left of the path.
+                path: vec![w.b, w.a],
                 closed: false,
                 justification: WallJustification::Center,
                 height,

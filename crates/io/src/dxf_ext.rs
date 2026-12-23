@@ -43,6 +43,8 @@ pub(crate) const WALL_STYLES_KEY: &str = "CADCRAFT_WALLSTYLES";
 pub(crate) const MAX_WALL_STYLES: usize = 10_000;
 /// Named-object-dictionary key of the drawing's levels (storeys) XRECORD.
 pub(crate) const LEVELS_KEY: &str = "CADCRAFT_LEVELS";
+/// The direction of the north (radians from the +y axis), where the DWG has no place for `$NORTHDIRECTION`.
+pub(crate) const NORTH_KEY: &str = "CADCRAFT_NORTH";
 /// Named-object-dictionary key of the drawing's air terminal models XRECORD.
 pub(crate) const AIR_TERMINAL_MODELS_KEY: &str = "CADCRAFT_AIRTERMINALMODELS";
 /// Most air terminal models read from a file.

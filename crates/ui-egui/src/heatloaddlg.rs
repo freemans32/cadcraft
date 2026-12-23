@@ -360,7 +360,10 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64) -> boo
     let mut ch = false;
     egui::Grid::new("coolload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         ch |= number(ui, "Latitude (degrees north)", &mut c.latitude_deg, -66.0..=66.0, 0.1, " °");
-        ch |= number(ui, "North on the plan (degrees from x, 90: up)", &mut c.north_deg, -360.0..=360.0, 1.0, " °");
+        if number(ui, "North on the plan (degrees from x, 90: up)", &mut c.north_deg, -360.0..=360.0, 1.0, " °") {
+            c.north_typed = true;
+            ch = true;
+        }
         ui.end_row();
         let l = ui.label(crate::tl!("Month"));
         let mut m = c.month as f64;

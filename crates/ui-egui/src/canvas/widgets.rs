@@ -73,10 +73,10 @@ pub(super) fn viewport_label(p: &egui::Painter, rect: Rect) {
     p.text(at, egui::Align2::LEFT_TOP, crate::tl!("+  |  Top  |  2D Wireframe"), crate::theme::small(), t.canvas_ink);
 }
 
-pub(super) fn draw_viewcube(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
+pub(super) fn draw_viewcube(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, twist: f64) {
     let l = crate::viewcube::Layout::new(rect);
     let p = ui.painter_at(rect);
-    crate::viewcube::show(app, ui, &l);
+    crate::viewcube::show(app, ui, &l, twist);
     // UCS pill: the current UCS's name and a down chevron, drawn as lines rather than a "⌄"
     // glyph that a UI font may lack (it showed as a box, #1541).
     let pill = l.pill;

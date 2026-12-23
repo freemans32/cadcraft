@@ -29,6 +29,7 @@ pub mod exchange;
 pub mod file;
 mod furniture;
 mod level;
+mod north;
 mod gripcmds;
 mod griphot;
 pub(crate) mod groups;
@@ -290,6 +291,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(pipe_riser::specs());
         v.extend(slab::specs());
         v.extend(level::specs());
+        v.extend(north::specs());
         v.extend(design::specs());
         v.extend(titleblock::specs());
         v.extend(curtain::specs());

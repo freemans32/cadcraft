@@ -671,11 +671,21 @@ fn grow_back(n: usize, wall: &[bool], label: &mut [u8], mut todo: std::collectio
 
 /// `pts` simplified until a space can hold it (256 points), its points dropped within `cell` and more, `None` when it can't be.
 fn fit(pts: Vec<Vec2>, cell: f64) -> Option<Vec<Vec2>> {
-    let mut tol = cell * 1.5;
+    // Four cells: the reveal of a window or a door, where the grid follows the lines of its symbol, is not a corner of the room.
+    let mut tol = cell * 4.0;
     let mut out = simplify(&pts, tol);
     while out.len() > 200 && tol < cell * 100.0 {
         tol *= 1.5;
         out = simplify(&pts, tol);
+    }
+    // A point on a straight side (the loop starts anywhere) is no corner.
+    let n = out.len();
+    let corner = |i: usize| {
+        let (a, b, c) = (out[(i + n - 1) % n], out[i], out[(i + 1) % n]);
+        ((b - a).x * (c - b).y - (b - a).y * (c - b).x).abs() > tol * a.dist(c).max(1e-12) * 0.25
+    };
+    if n > 3 {
+        out = (0..n).filter(|&i| corner(i)).map(|i| out[i]).collect();
     }
     (3..=256).contains(&out.len()).then_some(out)
 }

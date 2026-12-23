@@ -733,7 +733,7 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
         }
     }
     if app.ui.show_viewcube && sheet.is_none() {
-        draw_viewcube(app, ui, rect);
+        draw_viewcube(app, ui, rect, xf.twist);
     }
     viewport_label(painter, rect);
     // Typing and Escape reach the command line even when its overlay is hidden, unless the

@@ -428,3 +428,70 @@ fn a_partition_against_a_window_and_a_return_beside_a_door_leave_the_wall_as_it_
     let thick = |x: f64, y: f64| d.wall_under(cadcraft_geom::Vec2::new(x, y), 1.0).and_then(|h| wall_of(d.entity(h.wall)?)).map(|w| w.style.thickness());
     assert!(thick(150.0, 5000.0).is_some_and(|t| t < 350.0) && thick(6300.0, 8850.0).is_some_and(|t| t > 200.0), "{:?}", thick(150.0, 5000.0));
 }
+
+/// The outline of a room follows the inner face of its wall straight past a window: no zigzag in the window's reveal.
+#[test]
+fn the_outline_of_a_room_with_a_window_has_four_corners() {
+    use cadcraft_geom::Vec2;
+    let mut s = plan();
+    let d = s.doc_mut().unwrap();
+    let line = |a: (f64, f64), z: (f64, f64)| Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(z.0, z.1, 0.0) }));
+    let mut window = Block::new("FENETRE");
+    for y in [-100.0, 0.0, 100.0] {
+        window.entities.push(line((-600.0, y), (600.0, y)));
+    }
+    d.blocks.insert(window.name.clone(), Arc::new(window));
+    // A room of 6000 by 4000 inside walls of 200; the bottom wall stops at a window of 1200.
+    for (a, b) in [((0, 0), (2400, 0)), ((3600, 0), (6200, 0)), ((0, 200), (2400, 200)), ((3600, 200), (6200, 200))] {
+        on(&mut s, "MURS", "line", json!({ "points": [[a.0, a.1], [b.0, b.1]] }));
+    }
+    on(&mut s, "MURS", "line", json!({ "points": [[0, 4200], [6200, 4200]] }));
+    on(&mut s, "MURS", "line", json!({ "points": [[0, 4400], [6200, 4400]] }));
+    for x in [0, 200, 6000, 6200] {
+        on(&mut s, "MURS", "line", json!({ "points": [[x, 0], [x, 4400]] }));
+    }
+    on(&mut s, "FENETRES", "insert", json!({ "name": "FENETRE", "at": [3000, 100] }));
+    on(&mut s, "TEXTE", "text", json!({ "at": [2500, 2000], "height": 200, "text": "SEJOUR" }));
+    s.execute("planconvert", &json!({ "apply": true })).unwrap();
+    let d = s.doc().unwrap();
+    let room = d.model.iter().find(|e| cadcraft_doc::space_of(e).is_some()).expect("a room");
+    let outline: Vec<Vec2> = d.space_outline_world(room.handle).unwrap();
+    assert_eq!(outline.len(), 4, "{outline:?}");
+}
+
+/// The walls of one building all have their exterior layer outside, whichever way their lines were drawn.
+#[test]
+fn the_insulated_side_of_every_exterior_wall_faces_outward() {
+    use cadcraft_doc::wall_of;
+    let mut s = plan();
+    // 4340 by 3340 outside; lines at the faces and at 20, 220 in from the outside: render 20, brick 200, wool 120.
+    for inset in [0.0, 20.0, 220.0, 340.0] {
+        let (x0, y0, x1, y1) = (inset, inset, 4340.0 - inset, 3340.0 - inset);
+        // The sides are drawn in different directions.
+        for (a, b) in [((x0, y0), (x1, y0)), ((x1, y1), (x1, y0)), ((x1, y1), (x0, y1)), ((x0, y0), (x0, y1))] {
+            on(&mut s, "MURS", "line", json!({ "points": [[a.0, a.1], [b.0, b.1]] }));
+        }
+    }
+    let types = json!({ "340": ["Exterior render", "Clay brick", "Glass wool"] });
+    s.execute("planconvert", &json!({ "apply": true, "rooms": false, "wallLayerTypes": types, "wallStack": true })).unwrap();
+    let d = s.doc().unwrap();
+    // The path is in the block's coordinates: from the point the wall was inserted at.
+    let walls: Vec<_> = d
+        .model
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Insert(i) => Some((i.insert.xy(), wall_of(e)?)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(walls.len(), 4);
+    let centre = cadcraft_geom::Vec2::new(2170.0, 1670.0);
+    for (at, w) in walls {
+        let (a, b) = (at + w.path[0], at + w.path[1]);
+        let mid = (a + b) * 0.5;
+        let left = cadcraft_geom::Vec2::new(-(b - a).y, (b - a).x);
+        // The left of the path is the exterior face: it points away from the building's centre.
+        assert!(left.dot(mid - centre) > 0.0, "{a:?} {b:?}");
+        assert_eq!(w.style.components[0].thickness.round(), 20.0, "{:?}", w.style.components.iter().map(|c| c.thickness).collect::<Vec<_>>());
+    }
+}

@@ -407,6 +407,10 @@ impl<'a> Objects<'a> {
         if let Some(levels) = self.xrecord_text(crate::dxf_ext::LEVELS_KEY).and_then(|t| crate::dxf_ext::parse_levels(&t)) {
             d.levels = levels;
         }
+        // The direction of the north.
+        if let Some(a) = self.xrecord_text(crate::dxf_ext::NORTH_KEY).and_then(|t| t.trim().parse::<f64>().ok()).filter(|a| a.is_finite()) {
+            d.header.set_f64("NORTHDIRECTION", a);
+        }
         // The drawing's air terminal models.
         if let Some(models) = self.xrecord_text(crate::dxf_ext::AIR_TERMINAL_MODELS_KEY).and_then(|t| crate::dxf_ext::parse_air_terminal_models(&t)) {
             d.air_terminal_models = models;

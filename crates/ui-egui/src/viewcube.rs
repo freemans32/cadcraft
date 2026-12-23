@@ -6,9 +6,8 @@
 //! start a selection window in the drawing). What the overlays do goes through commands:
 //! `zoom.extents` (Top face, Home), `ui.toggle.viewcube`, `ui.toggle.ucsicon`, `ucs`.
 //!
-//! CADCraft's model view is a 2D plan view: there is no view twist and no 3D view direction yet,
-//! so the compass ring explains that instead of rotating. The UCS menu lists World and the
-//! drawing's named UCSs.
+//! The letters of the compass ring turn with the north of the drawing (`north` sets it: its menu is on the
+//! right click) and with the view's twist. The UCS menu lists World and the drawing's named UCSs.
 
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::json;
@@ -16,8 +15,18 @@ use serde_json::json;
 use crate::CadApp;
 use crate::theme::Tokens;
 
-/// Shown when the compass ring is clicked or dragged.
-pub const NO_TWIST: &str = "ViewCube: rotating the view needs a view twist, which the 2D plan view doesn't support yet.";
+/// Where the letters N, E, S and W stand on the ring, as unit vectors on the screen (y down): the north of the drawing is `north` radians
+/// counter-clockwise from the up direction of the plan, and the view is turned `twist` radians counter-clockwise.
+pub fn letter_directions(north: f64, twist: f64) -> [(&'static str, egui::Vec2); 4] {
+    let at = |quarter: f64| {
+        let a = std::f64::consts::FRAC_PI_2 + north + twist + quarter * std::f64::consts::FRAC_PI_2;
+        vec2(a.cos() as f32, -a.sin() as f32)
+    };
+    [("N", at(0.0)), ("E", at(-1.0)), ("S", at(-2.0)), ("W", at(1.0))]
+}
+
+/// The north choices of the compass menu: its label and the angle (degrees counter-clockwise from the up direction).
+const NORTHS: [(&str, f64); 4] = [("North up", 0.0), ("North down", 180.0), ("North left", 90.0), ("North right", -90.0)];
 
 /// Where the ViewCube's parts are on the canvas.
 #[derive(Clone, Copy, Debug)]
@@ -72,14 +81,14 @@ impl Part {
         match self {
             Part::Face => "Top: plan view of the drawing (zoom extents)",
             Part::Home => "Home: zoom to the drawing extents",
-            Part::Ring => "Compass: view rotation isn't available in the 2D plan view yet",
+            Part::Ring => "Compass: the north of the drawing (right click to set it)",
         }
     }
 }
 
 /// Paint the ViewCube's ring, compass letters, Top face and Home button, and handle the pointer.
 /// The canvas paints the WCS pill itself; this returns the pointer's part for its highlight.
-pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
+pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout, twist: f64) {
     let resp = ui.interact(l.bounds, ui.scope_id().with("viewcube"), Sense::click_and_drag());
     let part = resp.hover_pos().and_then(|p| l.part_at(p));
     let p = ui.painter_at(l.bounds.union(l.pill));
@@ -90,10 +99,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
     let lc = Color32::from_rgb(0xc8, 0xcc, 0xd2);
     let c = l.center;
     let ring = l.ring;
-    p.text(c + vec2(0.0, -ring - 1.0), egui::Align2::CENTER_CENTER, crate::tl!("N"), f.clone(), lc);
-    p.text(c + vec2(0.0, ring + 1.0), egui::Align2::CENTER_CENTER, crate::tl!("S"), f.clone(), lc);
-    p.text(c + vec2(ring + 1.0, 0.0), egui::Align2::CENTER_CENTER, crate::tl!("E"), f.clone(), lc);
-    p.text(c + vec2(-ring - 1.0, 0.0), egui::Align2::CENTER_CENTER, crate::tl!("W"), f, lc);
+    let north = app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0));
+    for (letter, dir) in letter_directions(north, twist) {
+        p.text(c + dir * (ring + 1.0), egui::Align2::CENTER_CENTER, crate::i18n::t(letter), f.clone(), lc);
+    }
     let face_col = if part == Some(Part::Face) { Color32::from_rgb(0xb8, 0xbc, 0xc2) } else { Color32::from_rgb(0x9a, 0x9e, 0xa4) };
     p.rect_filled(l.face, 2.0, face_col);
     p.rect_stroke(l.face, 2.0, Stroke::new(1.0, Color32::from_rgb(0x6c, 0x70, 0x76)), egui::StrokeKind::Inside);
@@ -101,7 +110,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
     paint_home(&p, l.home, part == Some(Part::Home));
 
     let resp = match part {
-        Some(part) => resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(part.tip()),
+        Some(part) => resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::i18n::t(part.tip())),
         None => resp,
     };
     let pressed_on = resp.interact_pointer_pos().and_then(|o| l.part_at(o));
@@ -110,15 +119,23 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
             Some(Part::Face | Part::Home) => {
                 let _ = app.run("zoom.extents", json!({}));
             }
-            Some(Part::Ring) => app.session.echo(NO_TWIST),
-            None => {}
+            Some(Part::Ring) | None => {}
         }
     }
-    if resp.drag_started() && pressed_on == Some(Part::Ring) {
-        app.session.echo(NO_TWIST);
-    }
     let mut action = None;
+    let mut start_north = false;
     resp.context_menu(|ui| {
+        for (label, angle) in NORTHS {
+            if ui.button(crate::i18n::t(label)).clicked() {
+                action = Some(("north", json!({ "angle": angle })));
+                ui.close();
+            }
+        }
+        if ui.button(crate::i18n::t("Set north...")).clicked() {
+            start_north = true;
+            ui.close();
+        }
+        ui.separator();
         if ui.button(crate::i18n::t("Home")).clicked() {
             action = Some(("zoom.extents", json!({})));
             ui.close();
@@ -130,6 +147,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout) {
     });
     if let Some((id, params)) = action {
         let _ = app.run(id, params);
+    }
+    if start_north {
+        app.start("north");
     }
     // The UCS pill (painted by the canvas, wide enough for a cut-short UCS name) opens the
     // coordinate-system menu.
@@ -404,15 +424,25 @@ mod tests {
         let _ = app.run("zoom.in", json!({}));
         click(&mut app, &ctx, l.home.center(), egui::PointerButton::Primary);
         assert_eq!(view(&app), fitted, "Home zooms to extents");
-        // The ring explains that the 2D view can't rotate, and doesn't touch the drawing.
+        // The ring doesn't touch the drawing.
         click(&mut app, &ctx, l.center + vec2(0.0, -l.ring), egui::PointerButton::Primary);
-        assert_eq!(app.session.log.last().map(String::as_str), Some(NO_TWIST));
         assert!(app.session.pending_window.is_none());
         assert_eq!(view(&app), fitted);
         // A click in the drawing still reaches the drawing.
         let empty = canvas(&app).center() + vec2(0.0, -300.0);
         click(&mut app, &ctx, empty, egui::PointerButton::Primary);
         assert!(app.session.pending_window.is_some(), "an empty-space click starts a selection window");
+    }
+
+    #[test]
+    fn the_letters_of_the_compass_follow_the_north_and_the_twist() {
+        let at = |north: f64, twist: f64, l: &str| letter_directions(north, twist).into_iter().find(|d| d.0 == l).unwrap().1;
+        // North up: N at the top (screen y is down), E on the right.
+        assert!((at(0.0, 0.0, "N") - vec2(0.0, -1.0)).length() < 1e-5 && (at(0.0, 0.0, "E") - vec2(1.0, 0.0)).length() < 1e-5);
+        // North down: S is at the top.
+        assert!((at(std::f64::consts::PI, 0.0, "S") - vec2(0.0, -1.0)).length() < 1e-5);
+        // A view turned a quarter counter-clockwise carries the north to the left.
+        assert!((at(0.0, std::f64::consts::FRAC_PI_2, "N") - vec2(-1.0, 0.0)).length() < 1e-5);
     }
 
     #[test]

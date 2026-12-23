@@ -185,3 +185,15 @@ fn a_dimension_on_a_facade_keeps_its_measure_and_its_plane_in_dxf_and_dwg() {
         assert!((dm.text_mid - Vec3::new(500.0, 0.0, 1400.0)).len() < 1e-6 || !dm.user_text_pos, "{name}: text at {:?}", dm.text_mid);
     }
 }
+
+#[test]
+fn the_north_direction_survives_dxf_and_dwg() {
+    cadcraft_io::dwg_worker::allow_in_process();
+    let mut d = Drawing::new_metric();
+    d.header.set_f64("NORTHDIRECTION", 2.5);
+    for name in ["north.dxf", "north.dwg"] {
+        let bytes = cadcraft_io::write(&d, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = cadcraft_io::read(&bytes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!((back.header.f64("NORTHDIRECTION", 0.0) - 2.5).abs() < 1e-9, "{name}");
+    }
+}

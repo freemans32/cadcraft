@@ -326,6 +326,8 @@ pub struct ConvertDlgState {
     wall_pick: BTreeSet<String>,
     /// Thickness (mm, as typed) of a wall made from a line with no face across from it; empty or 0: such lines are left.
     wall_single: String,
+    /// The height of the walls made, mm (empty: 2500).
+    wall_height: String,
     /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
     show_pieces: Option<Vec<Value>>,
     /// Whether the drawing already has walls: doors and windows are put on them.
@@ -433,7 +435,11 @@ impl ConvertDlgState {
         let models: serde_json::Map<String, Value> =
             self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).filter(|c| !c.model.is_empty()).map(|c| (n.clone(), json!(c.model)))).collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "furnitureModels": models, "sanitaryKinds": models }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "wallHeight": self.height_mm(), "furnitureModels": models, "sanitaryKinds": models }))
+    }
+
+    fn height_mm(&self) -> f64 {
+        self.wall_height.trim().replace(',', ".").parse::<f64>().ok().filter(|v| (500.0..=20000.0).contains(v)).unwrap_or(2500.0)
     }
 
     fn single_mm(&self) -> f64 {
@@ -1674,6 +1680,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 ui.horizontal(|ui| {
                     ui.label(crate::tl!("Lines alone as walls of (mm, 0 = leave them)"));
                     let r = ui.add(egui::TextEdit::singleline(&mut st.wall_single).hint_text("0").desired_width(60.0));
+                    if r.lost_focus() && r.changed() {
+                        edited = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(crate::tl!("Wall height (mm)"));
+                    let r = ui.add(egui::TextEdit::singleline(&mut st.wall_height).hint_text("2500").desired_width(60.0));
                     if r.lost_focus() && r.changed() {
                         edited = true;
                     }

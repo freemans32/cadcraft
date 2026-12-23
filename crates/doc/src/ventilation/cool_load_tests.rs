@@ -57,10 +57,26 @@ fn a_west_window_peaks_in_the_afternoon_an_east_one_in_the_morning_and_the_build
     // The occupants and the fresh air bring latent load.
     assert!(room("West").peak.latent_w > 0.0);
     // Turning the plan (north to the left) turns the windows: the west one now faces north and takes less sun.
-    let turned = HeatLoadSettings { cooling: CoolingSettings { north_deg: 180.0, ..Default::default() }, ..Default::default() };
+    let turned = HeatLoadSettings { cooling: CoolingSettings { north_deg: 180.0, north_typed: true, ..Default::default() }, ..Default::default() };
     let t = d.cool_load(&turned).unwrap();
     let solar = |l: &CoolLoad, n: &str| l.rooms.iter().find(|r| r.name == n).unwrap().hours.iter().map(|h| h.solar_w).fold(0.0, f64::max);
     assert!(solar(&t, "West") < solar(&c, "West"));
+}
+
+#[test]
+fn the_north_of_the_drawing_turns_the_sun_unless_a_north_was_typed() {
+    let mut d = west_and_east();
+    let solar = |d: &Drawing, c: CoolingSettings| {
+        let l = d.cool_load(&HeatLoadSettings { cooling: c, ..Default::default() }).unwrap();
+        l.rooms.iter().find(|r| r.name == "West").unwrap().hours.iter().map(|h| h.solar_w).fold(0.0, f64::max)
+    };
+    let up = solar(&d, CoolingSettings::default());
+    // A plan drawn with the north to the left: the same walls face another way.
+    d.header.set_f64("NORTHDIRECTION", std::f64::consts::FRAC_PI_2);
+    let down = solar(&d, CoolingSettings::default());
+    assert!(down < up, "{up} {down}");
+    // A value typed in the settings has the last word.
+    assert!((solar(&d, CoolingSettings { north_deg: 90.0, north_typed: true, ..Default::default() }) - up).abs() < 1e-6);
 }
 
 #[test]
