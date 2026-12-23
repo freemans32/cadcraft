@@ -62,7 +62,7 @@ impl Kit<'_> {
     }
 
     /// A round face about `c`, square to `axis`.
-    fn disc(&mut self, c: (f64, f64, f64), axis: Axis, r: f64, m: Of) {
+    pub(crate) fn disc(&mut self, c: (f64, f64, f64), axis: Axis, r: f64, m: Of) {
         let ring = self.circle(c, axis, r);
         self.face(&ring, m, false);
     }
@@ -80,7 +80,7 @@ impl Kit<'_> {
     }
 
     /// Something on the face `deep` out from the wall: `x` and `z` spans, standing `out` from it.
-    fn on(&mut self, x: Span, z: Span, deep: f64, out: f64, m: Of) {
+    pub(crate) fn on(&mut self, x: Span, z: Span, deep: f64, out: f64, m: Of) {
         self.block(x, (-deep - out, -deep), z, m);
     }
 
@@ -426,6 +426,7 @@ impl Kit<'_> {
                 let tip = [(-25.0, -38.0), (35.0, 0.0), (-25.0, 38.0)].map(|(x, z)| self.at(x, -44.5, h + z));
                 self.face(&tip, Of::Lamp, true);
             }
+            _ => self.energy(dv),
         }
     }
 

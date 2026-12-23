@@ -296,3 +296,43 @@ fn control_devices_sit_on_the_run_beside_them() {
     let (low, high) = span(&scene.tris.iter().filter(|t| t.handle == valve).flat_map(|t| t.p).collect::<Vec<_>>());
     assert!(((low + high) / 2.0 - axis).abs() < 5.0, "{low} {high}");
 }
+
+/// The devices of a photovoltaic installation stand against the wall they were put beside, all on its face; a micro-inverter is in the space
+/// between the roof and the module over it.
+#[test]
+fn photovoltaic_devices_are_on_the_wall_or_under_their_module() {
+    use cadcraft_engine::doc::DeviceKind;
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let last = |s: &mut Session, p: serde_json::Value| {
+        s.execute("elecdeviceadd", &p).unwrap();
+        let h = s.doc().unwrap().model.iter().last().unwrap().handle;
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        scene.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).collect::<Vec<_>>()
+    };
+    s.execute("walladd", &json!({"points": [[0, 0], [30000, 0]], "thickness": 200, "height": 2600})).unwrap();
+    let face = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).tris.iter().flat_map(|t| t.p).map(|p| p.y).fold(f64::MAX, f64::min);
+    let kinds = DeviceKind::ALL
+        .into_iter()
+        .filter(|k| (k.is_pv() || *k == DeviceKind::ChargingPoint) && k.default_height_mm() > 0.0 || *k == DeviceKind::FloorBattery);
+    for (n, k) in kinds.enumerate() {
+        let points = last(&mut s, json!({"at": [1000 + 1500 * n, -250], "kind": k.name()}));
+        let back = points.iter().map(|p| p.y).fold(f64::MIN, f64::max);
+        assert!((back - face).abs() < 1.0, "{}: its back is at {back}, the wall at {face}", k.name());
+        assert!(points.iter().all(|p| p.z >= 0.0 && p.z < 2600.0), "{}", k.name());
+    }
+    s.execute("roofadd", &json!({"points": [[0, 5000], [10000, 5000], [10000, 13000], [0, 13000]], "kind": "gable", "pitch": 30, "angle": 0}))
+        .unwrap();
+    s.execute("pvadd", &json!({"at": [1500, 5800], "rows": 1, "columns": 2})).unwrap();
+    let points = last(&mut s, json!({"at": [2000, 6500], "kind": DeviceKind::MicroInverter.name()}));
+    let d = s.doc().unwrap();
+    let roof = d.model.iter().find_map(|e| cadcraft_engine::doc::roof_of(e)).unwrap();
+    let field = d.model.iter().find_map(|e| cadcraft_engine::doc::pv_array_of(e)).unwrap();
+    assert!(!points.is_empty());
+    for p in points {
+        // In the roof's own frame.
+        let (_, _, z) = cadcraft_engine::doc::roof_plane_at(&roof, cadcraft_geom::Vec2::new(p.x, p.y - 5000.0)).unwrap();
+        assert!(p.z > z && p.z < z + field.clearance_mm / 30_f64.to_radians().cos() + 1.0, "{p:?} over {z}");
+    }
+}

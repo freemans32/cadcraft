@@ -31,12 +31,12 @@ const STAIR_SLAB_MM: f64 = 150.0;
 
 /// A place on a run: a point of its axis, how its section is scaled there, and how far it is moved across and up.
 #[derive(Clone, Copy)]
-struct Station {
-    p: Vec3,
-    wide: f64,
-    tall: f64,
-    across: f64,
-    lift: f64,
+pub(crate) struct Station {
+    pub p: Vec3,
+    pub wide: f64,
+    pub tall: f64,
+    pub across: f64,
+    pub lift: f64,
 }
 
 /// A section: its points across the run and up, about its axis.
@@ -179,7 +179,7 @@ impl Line<'_> {
 
 impl Scene {
     /// Carries `section` along `path`; `caps`: its ends closed.
-    fn carry(&mut self, path: &[Station], section: &[(f64, f64)], caps: bool, (k, h): (Ink, Handle)) {
+    pub(crate) fn carry(&mut self, path: &[Station], section: &[(f64, f64)], caps: bool, (k, h): (Ink, Handle)) {
         if path.len() < 2 || section.len() < 3 {
             return;
         }

@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use cadcraft_doc::{
-    AccessoryKind, AccessoryParams, ControlKind, Drawing, DuctShape, Entity, EntityKind, Handle, PipeService, accessory_of, control_of, part_of,
+    AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, PipeService, accessory_of, control_of,
+    device_of, part_of, pv_array_of,
 };
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Vec2, Vec3};
 
-use crate::scene::{DEFAULT_ALTITUDE_MM, floor_of, storey};
+use crate::scene::{DEFAULT_ALTITUDE_MM, floor_of, storey, wall_place};
 use crate::shapes::{Axis, Kit, Of, part_axis};
 
 /// How far from the side of a run a symbol can be and still belong to it, mm.
@@ -135,6 +136,8 @@ pub(crate) struct Mounts {
     pub undersides: HashMap<Handle, f64>,
     /// The duct accessories, at their size.
     pub accessories: HashMap<Handle, AccessoryParams>,
+    /// The photovoltaic modules, by floor, when something is fitted under them: the underside of each and the height free below it.
+    pub modules: Vec<(i64, Module)>,
 }
 
 pub(crate) fn mounts(d: &Drawing, mm: f64, rises: &HashMap<Handle, (f64, f64)>) -> Mounts {
@@ -152,7 +155,41 @@ pub(crate) fn mounts(d: &Drawing, mm: f64, rises: &HashMap<Handle, (f64, f64)>) 
         near.filter(|n| n.0 <= REACH_MM).min_by(|a, b| a.0.total_cmp(&b.0).then(b.1.top_mm.total_cmp(&a.1.top_mm))).map(|m| m.1)
     };
     let devices = d.model.iter().filter_map(|e| Some((e.handle, mount(e)?))).collect();
-    Mounts { devices, undersides, accessories }
+    Mounts { devices, undersides, accessories, modules: modules(d, mm) }
+}
+
+/// The underside of a photovoltaic module and the height free below it, drawing units.
+pub(crate) type Module = ([Vec3; 4], f64);
+
+/// What is fitted under a photovoltaic module.
+pub(crate) fn under_module(k: DeviceKind) -> bool {
+    matches!(k, DeviceKind::MicroInverter | DeviceKind::Optimiser)
+}
+
+fn modules(d: &Drawing, mm: f64) -> Vec<(i64, Module)> {
+    if !d.model.iter().any(|e| device_of(e).is_some_and(|v| under_module(v.kind))) {
+        return Vec::new();
+    }
+    let field = |e: &Entity| {
+        let (Some(p), EntityKind::Insert(i)) = (pv_array_of(e), &e.kind) else { return Vec::new() };
+        let (floor, place) = (storey(floor_of(d, e)), wall_place(i));
+        p.modules()
+            .iter()
+            .map(|m| (floor, ([0, 1, 2, 3].map(|j| place.to_world(m.corners[j]).to3(m.heights_mm[j] / mm)), p.clearance_mm / mm)))
+            .collect()
+    };
+    d.model.iter().flat_map(|e| field(e)).collect()
+}
+
+impl Mounts {
+    /// The module over a point of a floor.
+    pub fn module_over(&self, floor: f64, p: Vec2) -> Option<&Module> {
+        let inside = |q: &[Vec3; 4]| {
+            let side = |j: usize| (q[(j + 1) % 4].xy() - q[j].xy()).cross(p - q[j].xy());
+            (0..4).all(|j| side(j) >= 0.0) || (0..4).all(|j| side(j) <= 0.0)
+        };
+        self.modules.iter().find(|(f, q)| *f == storey(floor) && inside(&q.0)).map(|m| &m.1)
+    }
 }
 
 impl Kit<'_> {

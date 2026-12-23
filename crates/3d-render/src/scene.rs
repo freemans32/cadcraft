@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
-use crate::mounts::{Mounts, mounts};
+use crate::mounts::{Mounts, mounts, under_module};
 use crate::runs::{DuctEnd, drain_rises, round};
 use crate::shapes::Kit;
 use cadcraft_color::{Color, Rgb};
@@ -201,7 +201,15 @@ impl Looks {
                 looks.drops.push((i.insert.xy(), m.at, m.top_mm + 60.0));
                 continue;
             }
-            let device = device_of(e).map(|v| (v.height_mm, !hangs(v.kind) && v.kind != DeviceKind::Panel));
+            let device = device_of(e).map(|v| match v.kind {
+                k if under_module(k) => {
+                    let over = looks.mounts.module_over(floor_of(d, e), i.insert.xy());
+                    (over.map_or(v.height_mm, |q| (q.0[0].z + q.0[2].z) / 2.0 * mm), false)
+                }
+                k if hangs(k) || k == DeviceKind::Panel => (v.height_mm, false),
+                // The cables come into a box from above.
+                k => (v.height_mm + k.default_box_mm().map_or(0.0, |_| v.board_mm().0), true),
+            });
             let Some((level, on_wall)) = device.or_else(|| control_of(e).map(|c| (c.height_mm, true))) else { continue };
             let at = Vec2::new(i.insert.x, i.insert.y);
             let real = if on_wall { looks.face_near(floor_of(d, e), at, BESIDE_MM / mm, Vec2::ZERO).map_or(at, |f| f.0) } else { at };
@@ -835,7 +843,9 @@ impl Scene {
             let face = looks.face_near(floor_of(d, e), at, u(BESIDE_MM), front).filter(|(on, n)| n.dot(*on - at) > 0.0);
             face.map_or(Vec2::ZERO, |(on, _)| on - at)
         };
-        if let Some(dv) = device_of(e) {
+        if let Some((dv, q)) = device_of(e).filter(|v| under_module(v.kind)).and_then(|v| Some((v, looks.mounts.module_over(floor_of(d, e), at)?))) {
+            self.module_box(q, at, dv.board_mm(), mm, (k, h));
+        } else if let Some(dv) = device_of(e) {
             let hangs = hangs(dv.kind);
             let board = dv.kind == DeviceKind::Panel;
             let near = |reach: f64| looks.face_near(floor_of(d, e), at, u(reach), Vec2::ZERO);
@@ -844,7 +854,10 @@ impl Scene {
             let wall = if hangs || board { None } else { near(BESIDE_MM) };
             // Away from a wall, a symbol's stem or half circle shows the way it looks: +y.
             let turn = if hangs || board && !back { 1.0 } else { -1.0 };
-            let place = |p: Vec2| wall.map_or_else(|| world(p * turn), |w| on_face(w, p));
+            // Any other box is centred on its place, its front towards −y, unless it goes to a wall.
+            let boxed = !board && dv.kind.default_box_mm().is_some();
+            let free = |p: Vec2| if boxed { world(p + Vec2::new(0.0, u(dv.board_mm().2 / 2.0))) } else { world(p * turn) };
+            let place = |p: Vec2| wall.map_or_else(|| free(p), |w| on_face(w, p));
             Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h }.device(&dv);
         } else if let Some(f) = furniture_of(e) {
             let out = out_of_wall();

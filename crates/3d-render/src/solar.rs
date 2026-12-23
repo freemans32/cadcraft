@@ -6,6 +6,7 @@ use cadcraft_doc::{Handle, PvArrayParams, PvCells, PvFrame, PvGlass, PvPlaced, P
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::of;
+use crate::mounts::Module;
 use crate::scene::{Ink, Scene, darker};
 
 /// The frame's face round the glass, and the side of a rail, mm.
@@ -91,6 +92,38 @@ impl Scene {
         };
         for q in planes {
             self.legs(q, &legs, (u(p.elevation_mm), p.support == PvSupport::Ballast), mm, (k, h));
+        }
+    }
+
+    /// A micro-inverter or an optimiser `size` (thick, wide, deep, mm) fitted under a module at `at`, in its slope, with its two leads.
+    pub(crate) fn module_box(&mut self, (q, free): &Module, at: Vec2, size: (f64, f64, f64), mm: f64, (k, h): (Ink, Handle)) {
+        let u = |v: f64| v / mm;
+        let (along, up) = ((q[1] - q[0]).normalized(), (q[3] - q[0]).normalized());
+        let n = along.cross(up);
+        let n = if n.z < 0.0 { n * -1.0 } else { n };
+        if n.z < 1e-6 {
+            return;
+        }
+        let z = q[0].z - ((at.x - q[0].x) * n.x + (at.y - q[0].y) * n.y) / n.z;
+        // Between the module and the roof, as far as there is room.
+        let room = free * n.z - u(8.0);
+        let thick = if room > u(10.0) { u(size.0).min(room) } else { u(size.0) };
+        let (a, b) = (along * u(size.1 / 2.0), up * u(size.2 / 2.0));
+        let top = at.to3(z) - n * u(5.0);
+        let ring = |c: Vec3| [c - a - b, c + a - b, c + a + b, c - a + b];
+        let (low, high) = (ring(top - n * thick), ring(top));
+        self.brush = of("sheet");
+        self.quad(low, k.face(), h);
+        self.quad(high, k.face(), h);
+        for j in 0..4 {
+            let m = (j + 1) % 4;
+            self.quad([low[j], low[m], high[m], high[j]], k.face(), h);
+            self.seg(low[j], low[m], Ink { rgb: darker(k.face()), aci7: false }, h);
+        }
+        self.brush = of("dark");
+        for s in [-0.5, 0.5] {
+            let from = top - n * (thick / 2.0) + a * s - b;
+            self.bar(from, from - up * u(90.0), u(9.0), (k, h));
         }
     }
 
