@@ -99,6 +99,18 @@ fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
             p.rect_stroke(q, 0.0, s, egui::StrokeKind::Inside);
             line(q.left_top(), q.right_bottom());
         }
+        // A box with a line along its front and its letters.
+        k => {
+            let q = Rect::from_center_size(c, vec2(h * 2.2, h * 1.6));
+            p.rect_stroke(q, 0.0, s, egui::StrokeKind::Inside);
+            line(pos2(q.left(), q.bottom() - h * 0.3), pos2(q.right(), q.bottom() - h * 0.3));
+            let letters = match k {
+                DeviceKind::HybridInverter => "HYB",
+                DeviceKind::SurgeBox => "SPD",
+                _ => k.tag_prefix(),
+            };
+            p.text(c - vec2(0.0, h * 0.15), egui::Align2::CENTER_CENTER, letters, egui::FontId::proportional(h * 0.6), t.icon_accent);
+        }
     }
 }
 
@@ -111,6 +123,7 @@ fn paint_cable(p: &egui::Painter, r: Rect, usage: CableUsage) {
         CableUsage::Safety => egui::Color32::from_rgb(0x20, 0xb0, 0x50),
         CableUsage::Bus => egui::Color32::from_rgb(0x90, 0x60, 0xd0),
         CableUsage::Remote => egui::Color32::from_rgb(0xff, 0x6f, 0xb5),
+        CableUsage::Earth => egui::Color32::from_rgb(0x9a, 0xc8, 0x20),
     };
     let s = Stroke::new(1.8, colour);
     let (a, b, c) = (pos2(r.left() + 2.0, r.bottom() - 3.0), pos2(r.center().x, r.bottom() - 3.0), pos2(r.right() - 2.0, r.top() + 3.0));
@@ -163,7 +176,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             d.insert_temp(sections_id(), sections);
             d.insert_temp(open_id(), true);
         });
-        let groups: [(&str, &[DeviceKind]); 4] = [
+        let groups: [(&str, &[DeviceKind]); 5] = [
             (
                 "Sockets and controls",
                 &[
@@ -180,7 +193,26 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             ),
             ("Luminaires", &[DeviceKind::Light, DeviceKind::Recessed, DeviceKind::DownLight, DeviceKind::WallLight, DeviceKind::StripLight]),
             ("Safety", &[DeviceKind::Emergency, DeviceKind::ExitSign]),
-            ("Distribution", &[DeviceKind::Panel]),
+            ("Distribution", &[DeviceKind::Panel, DeviceKind::ChargingPoint]),
+            (
+                "Photovoltaics",
+                &[
+                    DeviceKind::StringInverter,
+                    DeviceKind::HybridInverter,
+                    DeviceKind::MicroInverter,
+                    DeviceKind::Optimiser,
+                    DeviceKind::DcBox,
+                    DeviceKind::AcBox,
+                    DeviceKind::JunctionBox,
+                    DeviceKind::SurgeBox,
+                    DeviceKind::EmergencyCutOff,
+                    DeviceKind::WallBattery,
+                    DeviceKind::FloorBattery,
+                    DeviceKind::ProductionMeter,
+                    DeviceKind::Gateway,
+                    DeviceKind::EarthBar,
+                ],
+            ),
         ];
         let mut chosen_rack: Option<cadcraft_doc::EquipmentKind> = None;
         for (title, kinds) in groups {
@@ -209,6 +241,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             (CableUsage::Data, "Data cable"),
             (CableUsage::Safety, "Safety cable"),
             (CableUsage::Remote, "Remote control cable"),
+            (CableUsage::Earth, "Earth conductor"),
         ] {
             if row_tip(ui, crate::i18n::t(label), "", Some("Cable"), u == usage, |p, r| paint_cable(p, r, u)) {
                 chosen_usage = Some(u);

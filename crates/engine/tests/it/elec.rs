@@ -370,3 +370,22 @@ fn tab_changes_the_point_of_a_distribution_board_the_cursor_holds_but_not_of_a_s
     // The right of the board's middle is on the cursor: the board lies to its left.
     assert!(at.x < 5000.0 && (at.y - 5000.0).abs() < 1e-6, "{at:?}");
 }
+
+#[test]
+fn photovoltaic_devices_and_an_earth_conductor_are_drawn_by_command() {
+    let mut s = metric();
+    let r = s.execute("elecdeviceadd", &json!({"at": [0, 0], "kind": "stringInverter", "boardWidth": 520, "height": 1100})).unwrap();
+    let e = s.doc().unwrap().entity(hd(&r["handles"][0])).unwrap();
+    let p = device_of(e).unwrap();
+    assert!(p.kind.is_pv() && p.board_mm().1 == 520.0 && p.height_mm == 1100.0, "{p:?}");
+    assert_eq!(e.common.layer, cadcraft_doc::PV_DEVICE_LAYER);
+    assert!(p.name.starts_with(p.kind.tag_prefix()));
+    // Another box is sized too; a point symbol still is not.
+    s.execute("elecedit", &json!({"handle": hd(&r["handles"][0]).hex(), "boardDepth": 250})).unwrap();
+    assert_eq!(device_of(s.doc().unwrap().entity(hd(&r["handles"][0])).unwrap()).unwrap().board_mm().2, 250.0);
+    // The earth conductor of the frames goes on its own layer and is no load to size.
+    let c = s.execute("cableadd", &json!({"points": [[0, 0], [5000, 0]], "usage": "earth"})).unwrap();
+    let e = s.doc().unwrap().entity(hd(&c["handles"][0])).unwrap();
+    assert_eq!(e.common.layer, cadcraft_doc::CABLE_EARTH_LAYER);
+    assert!(cadcraft_doc::cable_of(e).unwrap().usage.is_signal());
+}

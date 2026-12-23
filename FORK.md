@@ -68,6 +68,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
+- **Photovoltaïque, étape 2** (23 décembre) : appareils dans le catalogue électrique (onduleurs de chaîne et hybride, micro-onduleur, optimiseur, coffrets continu et alternatif, boîte de jonction, parafoudre, coupure d'urgence, batteries murale et au sol, compteur de production, passerelle, borne de recharge, barrette de terre), dessinés à leur taille, calque `E-PV` ; câble « terre ». Pour la 3D : `DeviceParams::board_mm()` (hauteur, largeur, profondeur, face avant vers -y), `height_mm` = dessous
 - **Fenêtres en simples traits** (23 décembre) : à la conversion, une fenêtre est cherchée dans chaque vide de mur (deux morceaux alignés de même épaisseur, à moins de 4 m) traversé par des traits de fenêtre ; largeur du vide, mesurée le long du mur (marche aussi de travers) ; deux fenêtres de part et d'autre d'un trumeau ; un vide sans trait reste un passage ; calques de repères ignorés. Copie du plan de la maison : 8 → 13 fenêtres, 2,1 → 2,4 s
 - **Photovoltaïque, étape 1** (23 décembre) : champ de panneaux en un seul objet (`PVADD`, `PVFILL`, `PVEDIT`, palette Architecture, Propriétés) ; sur un pan de toit il prend la pente et le sens ; toit terrasse en bacs lestés (écart pour l'ombre au 21 décembre, ou dos à dos), sol, ombrière, façade ; remplissage avec retrait et obstacles ; poids par m² ; DXF/DWG. Pour la 3D : `pv_array_of`, `PvArrayParams::modules()` (4 coins, hauteurs, rangée, colonne), `rail_lines()`. Étapes 2 à 4 (onduleurs, chaînes, métré) à valider
 - **Nord du dessin** (23 décembre) : commande `north`, boussole (lettres et clic droit), DXF/DWG, charges de climatisation ; hauteur des murs à la conversion ; côté extérieur des murs trouvé sur une grille (cour d'un bâtiment en U)
@@ -86,7 +87,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- Rien en cours : photovoltaïque étapes 2 à 4 à valider.
+- Rien en cours : photovoltaïque étapes 3 et 4 à valider.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 

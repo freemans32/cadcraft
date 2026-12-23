@@ -535,16 +535,20 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
         elec_number(ui, ("elecedit", "Flux (lm)", "flux", true), &ids, ds.iter().map(|d| d.flux_lm).collect(), bad, &mut action);
     }
     let board = ds.iter().all(|d| d.kind == cadcraft_doc::DeviceKind::Panel);
-    let height = if board { "Underside height (mm)" } else { "Height (mm)" };
+    let boxed = ds.iter().all(|d| d.kind.default_box_mm().is_some());
+    let height = if boxed { "Underside height (mm)" } else { "Height (mm)" };
     elec_number(ui, ("elecedit", height, "height", false), &ids, ds.iter().map(|d| Some(d.height_mm)).collect(), bad, &mut action);
-    if board {
+    if boxed {
+        let names = if board { ["Board height (mm)", "Board width (mm)", "Board depth (mm)"] } else { ["Box height (mm)", "Box width (mm)", "Box depth (mm)"] };
         for (label, key, get) in [
-            ("Board height (mm)", "boardHeight", (|d: &cadcraft_doc::DeviceParams| d.board_mm().0) as fn(&cadcraft_doc::DeviceParams) -> f64),
-            ("Board width (mm)", "boardWidth", |d| d.board_mm().1),
-            ("Board depth (mm)", "boardDepth", |d| d.board_mm().2),
+            (names[0], "boardHeight", (|d: &cadcraft_doc::DeviceParams| d.board_mm().0) as fn(&cadcraft_doc::DeviceParams) -> f64),
+            (names[1], "boardWidth", |d| d.board_mm().1),
+            (names[2], "boardDepth", |d| d.board_mm().2),
         ] {
             elec_number(ui, ("elecedit", label, key, false), &ids, ds.iter().map(|d| Some(get(d))).collect(), bad, &mut action);
         }
+    }
+    if board {
         elec_number(ui, ("elecedit", "Main breaker (A)", "supply", true), &ids, ds.iter().map(|d| d.supply_a).collect(), bad, &mut action);
     }
     action
@@ -552,7 +556,7 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
 
 /// The label of a use of cables, in the cable type menu.
 fn usage_label(u: cadcraft_doc::CableUsage) -> &'static str {
-    use cadcraft_doc::CableUsage::{Bus, Data, Lighting, Power, Remote, Safety};
+    use cadcraft_doc::CableUsage::{Bus, Data, Earth, Lighting, Power, Remote, Safety};
     match u {
         Power => "Power",
         Lighting => "Lighting",
@@ -560,6 +564,7 @@ fn usage_label(u: cadcraft_doc::CableUsage) -> &'static str {
         Safety => "Safety",
         Bus => "Control bus",
         Remote => "Remote control",
+        Earth => "Earth",
     }
 }
 
@@ -2239,6 +2244,7 @@ fn cable_riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &
                 CableUsage::Safety => "Safety",
                 CableUsage::Bus => "Control bus",
                 CableUsage::Remote => "Remote control",
+                CableUsage::Earth => "Earth",
             };
             let items = [
                 ("power", "Power"),

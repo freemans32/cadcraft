@@ -132,6 +132,9 @@ pub fn standard_cable_types() -> Vec<CableType> {
     {
         add(format!("Remote control {name}"), CableUsage::Remote, cores, false, shielded, section);
     }
+    for section in [6.0, 10.0, 16.0] {
+        add(format!("Earth conductor {}", number_text(section)), CableUsage::Earth, 1, true, false, section);
+    }
     v
 }
 

@@ -4,6 +4,17 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (photovoltaïque, étape 2, les appareils)
+
+Les appareils autour des panneaux sont ajoutés au catalogue électrique existant : ils ont les mêmes circuits, Propriétés, repères et métré que les prises ou les tableaux. Il n'y a pas de second système.
+
+- Nouveaux appareils (palette Électricité, rubrique « Photovoltaïque ») : onduleur de chaîne, onduleur hybride, micro-onduleur et optimiseur (sous le panneau, hauteur 0), coffret de protection courant continu, coffret courant alternatif, boîte de jonction, coffret parafoudre, coupure d'urgence, batterie murale, batterie au sol, compteur de production, passerelle de supervision, barrette de terre. La borne de recharge manquait : elle est dans « Distribution ».
+- Chacun est dessiné à sa taille : boîtier en plan (largeur × profondeur), un trait côté face avant, ses lettres (OND, HYB, CC, CA, SPD, BAT…) et son repère. Les tailles sont génériques et se modifient dans Propriétés (« Hauteur / Largeur / Profondeur du coffret »).
+- Calque `E-PV`, en bleu. La borne de recharge reste sur le calque des appareils.
+- Nouvel usage de câble « terre » (calque vert-jaune `E-CABLE-EARTH`), avec des conducteurs de 6, 10 et 16 mm² dans la bibliothèque. Il ne compte pas dans le calcul des circuits.
+- La puissance d'un onduleur est sa puissance nominale côté alternatif, à saisir. Les contrôles de chaîne viennent à l'étape 3.
+- IFC : les appareils sortent avec leur vraie taille ; leur classe IFC exacte reste à vérifier (étape 4).
+
 ## 23 décembre (fenêtres dessinées en simples traits)
 
 Un plan venu d'un autre logiciel dessine ses fenêtres en simples traits (lignes, arcs), sans bloc ni rectangle fermé : la conversion n'en faisait aucune et laissait un vide dans le mur.

@@ -5048,3 +5048,24 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Generic 380 Wc, 72 cells	Générique 380 Wc, 72 cellules
 	Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them.	Les fenêtres dessinées en traits ont été faites dans les vides des murs avec l'allège et la hauteur habituelles, qu'un plan ne donne pas : vérifie-les.
 	The window layers hold no window that could be made: no gap of the walls has window lines across it.	Les calques de fenêtres ne donnent aucune fenêtre : aucun vide de mur n'est traversé par des traits de fenêtre.
+	String inverter	Onduleur de chaîne
+	Hybrid inverter	Onduleur hybride
+	Micro-inverter	Micro-onduleur
+	Power optimiser	Optimiseur
+	DC protection box	Coffret de protection courant continu
+	AC protection box	Coffret de protection courant alternatif
+	Junction box	Boîte de jonction
+	Surge protection box	Coffret parafoudre
+	Emergency cut-off	Coupure d'urgence
+	Wall battery	Batterie murale
+	Floor battery	Batterie au sol
+	Production meter	Compteur de production
+	Monitoring gateway	Passerelle de supervision
+	Charging point	Borne de recharge
+	Earth bar	Barrette de terre
+	Photovoltaics	Photovoltaïque
+	Earth conductor	Conducteur de terre
+	Earth	Terre
+	Box height (mm)	Hauteur du coffret (mm)
+	Box width (mm)	Largeur du coffret (mm)
+	Box depth (mm)	Profondeur du coffret (mm)

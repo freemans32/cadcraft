@@ -22,20 +22,20 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Electricity", "Device"])
             .params(
                 "{at ([x, y]) | points ([[x, y]…]: one device at each), kind? (socket, dedicatedSocket, switch, doubleSwitch, twoWaySwitch, pushButton, dimmer, presenceDetector, dataOutlet, \
-                 ceilingLight, recessedLight600x600 (for a false ceiling), downlight, wallLight, stripLight, emergencyLight, exitSign, distributionBoard), name? (the tag; default P1, I2, L3…), circuit?, address? (on its KNX or DALI line, written beside it), power? (W), flux? (lm, a luminaire), \
-                 ceilingSnap? (true: at the centre of the ceiling tile it is on, see CEILINGADD), height? (mm above the floor; a board's underside), boardHeight? / boardWidth? / boardDepth? (mm, a board; the plan shows its width by its depth), supply? (A, a board's main breaker), rotation? (degrees), labelHeight? (mm)} → {handles}",
+                 ceilingLight, recessedLight600x600 (for a false ceiling), downlight, wallLight, stripLight, emergencyLight, exitSign, distributionBoard, chargingPoint; photovoltaics: stringInverter, hybridInverter, microInverter, powerOptimiser, dcProtectionBox, acProtectionBox, junctionBox, surgeProtectionBox, emergencyCutOff, wallBattery, floorBattery, productionMeter, monitoringGateway, earthBar), name? (the tag; default P1, I2, L3…), circuit?, address? (on its KNX or DALI line, written beside it), power? (W), flux? (lm, a luminaire), \
+                 ceilingSnap? (true: at the centre of the ceiling tile it is on, see CEILINGADD), height? (mm above the floor; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a board, an inverter, a box, a battery…: the plan shows its width by its depth, its front towards -y), supply? (A, a board's main breaker), rotation? (degrees), labelHeight? (mm)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(DeviceAddM::new(s)))),
         CommandSpec::new("cableadd", "Cable", run_cable_add)
             .menu(&["Draw", "Electricity", "Cable"])
             .params(
-                "{points (2 or more; one cable run per segment), circuit? (\"TD1-C3\": the board, then the circuit: its cables share a colour), usage? (power|lighting|data|safety), phases? (single|three), \
+                "{points (2 or more; one cable run per segment), circuit? (\"TD1-C3\": the board, then the circuit: its cables share a colour), usage? (power|lighting|data|safety|bus|remote|earth), phases? (single|three), \
                  conductor? (copper|aluminium), insulation? (pvc|pr), laying? (B|C|E|F: the selection letter), section? (mm², or the cable as it is written: 3G1.5, 2x0.75 blindé; none while it is to be sized), cableType? (a cable type of the library), protection? (A), cosPhi?, ambient? (°C), \
                  grouped? (circuits laid together), extra? (m of rises and slack per run), labelHeight? (mm), label? (false: drawn without its label), labelSide? (above|below)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(CableAddM::new(s)))),
         CommandSpec::new("elecedit", "Edit Electrical Object", run_edit).params(
-            "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W), flux? (lm or null), height? (mm; a board's underside), boardHeight? / boardWidth? / boardDepth? (mm, a board), supply? (A or null); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
+            "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
              section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
         ),
         CommandSpec::new("cabletypeadd", "Save Cable Type", run_cabletype_add)
@@ -339,12 +339,12 @@ fn put_device(s: &mut Session, p: &DeviceParams, at: Vec2, rotation: f64) -> Res
     Ok(h)
 }
 
-/// The size of a distribution board typed as `boardHeight`, `boardWidth` and `boardDepth` (mm); a board only.
+/// The size of a device drawn as a box (a board, an inverter, a battery…) typed as `boardHeight`, `boardWidth` and `boardDepth` (mm).
 fn board_size(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     for (key, field) in [("boardHeight", &mut d.board_height_mm), ("boardWidth", &mut d.board_width_mm), ("boardDepth", &mut d.board_depth_mm)] {
         if let Some(v) = number(cmd, p, key)? {
-            if d.kind != DeviceKind::Panel {
-                return Err(bad(cmd, format!("`{key}` is for a distribution board")));
+            if d.kind.default_box_mm().is_none() {
+                return Err(bad(cmd, format!("`{key}` is for a distribution board or another device drawn as a box (an inverter, a protection box, a battery…)")));
             }
             *field = Some(v);
         }
