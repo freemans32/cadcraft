@@ -521,3 +521,28 @@ fn a_socket_is_put_on_the_face_of_its_wall() {
     let out = s.tris.iter().filter(|t| t.handle == socket).flat_map(|t| t.p).map(|p| p.y.abs()).fold(0.0, f64::max);
     assert!(out > half && out < half + 150.0, "{out} from the axis of a wall {half} each way");
 }
+
+/// The handle of a door is on the side away from its hinge, whichever end that is; a door of every style is drawn in its frame.
+#[test]
+fn a_door_has_its_style_and_its_handle_away_from_the_hinge() {
+    use cadcraft_doc::{OpeningKind, OpeningParams, OpeningStyle, WallUnits};
+    let drawn = |style: OpeningStyle, flip_hand: bool| {
+        let mut d = Drawing::new_metric();
+        let p = OpeningParams { style, flip_hand, ..OpeningParams::new(OpeningKind::Door, WallUnits { mm_per_unit: 1.0, metric_patterns: true }) };
+        d.add_opening(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
+        (p, Scene::of_model(&d))
+    };
+    let handle = |flip: bool| {
+        let (_, s) = drawn(OpeningStyle::Standard, flip);
+        let x: Vec<f64> = s.tris.iter().filter(|t| t.finish == crate::finish::of("chrome")).flat_map(|t| t.p.map(|p| p.x)).collect();
+        x.iter().sum::<f64>() / x.len() as f64
+    };
+    assert!(handle(false) > 100.0 && handle(true) < -100.0, "{} {}", handle(false), handle(true));
+    for style in OpeningStyle::ALL {
+        let (p, s) = drawn(style, false);
+        let xs = || s.tris.iter().flat_map(|t| t.p);
+        let wide = xs().map(|p| p.x.abs()).fold(0.0, f64::max);
+        let high = xs().map(|p| p.z).fold(0.0, f64::max);
+        assert!((wide * 2.0 - p.width_mm).abs() < 1.0 && (high - p.height_mm).abs() < 1.0, "{style:?}: {wide} {high}");
+    }
+}

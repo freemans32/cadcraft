@@ -33,10 +33,6 @@ const TERMINAL_MM: f64 = 100.0;
 pub(crate) const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
 /// How far from a wall the symbol of a device is still on it, mm.
 const BESIDE_MM: f64 = 500.0;
-/// A door or window frame's face and depth, mm.
-const FRAME_MM: f64 = 60.0;
-/// A door leaf's thickness, mm.
-const LEAF_MM: f64 = 40.0;
 /// A false ceiling's thickness and a curtain wall's mullion, mm.
 const CEILING_MM: f64 = 20.0;
 const MULLION_MM: f64 = 50.0;
@@ -853,6 +849,7 @@ impl Scene {
             // ponytail: from its level's floor up, whichever way the network goes.
             let tall = r.height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             match r.size {
+                _ if r.is_cable() => self.cable_ladder(&r, &world, tall, mm, (k, h)),
                 Some(size) => self.riser_duct(world(middle), size, tall, mm, (k, h)),
                 None => {
                     let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
@@ -877,60 +874,6 @@ impl Scene {
             return false;
         }
         true
-    }
-
-    /// A door or window in its wall's gap: the frame, then the glass or the closed leaves. A bay
-    /// is the gap alone.
-    fn opening(&mut self, op: &cadcraft_doc::OpeningParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, h: Handle) {
-        let u = |mm: f64| op.units.to_units(mm);
-        let (hw, f, mid) = (u(op.width_mm) / 2.0, u(FRAME_MM), (u(op.left_mm) + u(op.right_mm)) / 2.0);
-        let (z0, z1) = (u(op.sill_mm), u(op.sill_mm + op.height_mm));
-        if op.kind == cadcraft_doc::OpeningKind::Bay || hw <= f || z1 - z0 <= 2.0 * f {
-            return;
-        }
-        let (frame, leaf) = (of("frame"), of("door"));
-        // A box in the opening's own axes: x along the wall, y across it.
-        let mut piece = |x0: f64, x1: f64, depth: f64, za: f64, zb: f64, finish: u8| {
-            self.brush = finish;
-            let ring: Vec<Vec2> = [(x0, mid - depth / 2.0), (x1, mid - depth / 2.0), (x1, mid + depth / 2.0), (x0, mid + depth / 2.0)]
-                .iter()
-                .map(|&(x, y)| world(Vec2::new(x, y)))
-                .collect();
-            self.prism(&ring, &[], za, zb, k, h);
-        };
-        piece(-hw, -hw + f, f, z0, z1, frame);
-        piece(hw - f, hw, f, z0, z1, frame);
-        piece(-hw + f, hw - f, f, z1 - f, z1, frame);
-        let door = op.kind != cadcraft_doc::OpeningKind::Window;
-        if door {
-            let leaves: &[(f64, f64)] =
-                if op.kind == cadcraft_doc::OpeningKind::DoubleDoor { &[(-hw + f, -u(2.0)), (u(2.0), hw - f)] } else { &[(-hw + f, hw - f)] };
-            for &(a, b) in leaves {
-                piece(a, b, u(LEAF_MM), z0, z1 - f, leaf);
-                // Its handle, on the side of the other leaf or away from the hinges.
-                let (edge, way) = if b < 0.0 || a <= -hw + f + 1e-9 && b > 0.0 { (b, -1.0) } else { (a, 1.0) };
-                let (x0, x1) = (edge + way * u(45.0), edge + way * u(165.0));
-                if b - a > u(400.0) && z1 - z0 > u(1300.0) {
-                    piece(x0.min(x1), x0.max(x1), u(LEAF_MM + 100.0), z0 + u(1040.0), z0 + u(1060.0), of("chrome"));
-                    let plate = (edge + way * u(35.0), edge + way * u(75.0));
-                    piece(plate.0.min(plate.1), plate.0.max(plate.1), u(LEAF_MM + 14.0), z0 + u(930.0), z0 + u(1130.0), of("chrome"));
-                }
-            }
-            return;
-        }
-        piece(-hw + f, hw - f, f, z0, z0 + f, frame);
-        // Two leaves meet in the middle.
-        use cadcraft_doc::OpeningStyle as S;
-        if matches!(op.style, S::DoubleCasement | S::Sliding | S::CentreParting) {
-            piece(-f / 2.0, f / 2.0, f, z0 + f, z1 - f, frame);
-        }
-        let at = |x: f64, z: f64| {
-            let p = world(Vec2::new(x, mid));
-            Vec3::new(p.x, p.y, z)
-        };
-        let (a, b) = (-hw + f, hw - f);
-        self.brush = GLASS_FINISH;
-        self.quad([at(a, z0 + f), at(b, z0 + f), at(b, z1 - f), at(a, z1 - f)], GLASS, h);
     }
 
     /// A curtain wall: glass along its path, mullions every panel and at the ends, transoms
@@ -1163,7 +1106,7 @@ impl Scene {
     }
 
     /// A vertical prism: `outline` (with `holes`) from `z0` up to `z1`, with its edges drawn.
-    fn prism(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], z0: f64, z1: f64, k: Ink, h: Handle) {
+    pub(crate) fn prism(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], z0: f64, z1: f64, k: Ink, h: Handle) {
         self.prism_cut(outline, holes, (z0, z1), k, h, &|_| false);
     }
 

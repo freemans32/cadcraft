@@ -5,8 +5,8 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use cadcraft_doc::{
-    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeParams, PipeService, RiserSize, StairParams, StructParams,
-    TrunkingParams,
+    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeParams, PipeService, RiserParams, RiserSize, StairParams,
+    StructParams, TrunkingParams,
 };
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -163,6 +163,40 @@ impl Scene {
                     self.tri([r[0], r[j], r[j + 1]], rgb, h);
                 }
             }
+        }
+    }
+
+    /// The cables or the bus of a riser: clipped on a ladder, against the longest side of the shaft.
+    pub(crate) fn cable_ladder(&mut self, r: &RiserParams, world: &dyn Fn(Vec2) -> Vec2, tall: f64, mm: f64, (k, h): (Ink, Handle)) {
+        let u = |v: f64| v / mm;
+        let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
+        let middle = ring.iter().fold(Vec2::ZERO, |s, p| s + *p) / ring.len().max(1) as f64;
+        let sides = (0..ring.len()).map(|j| (ring[j], ring[(j + 1) % ring.len()]));
+        let Some((a, b)) = sides.max_by(|x, y| x.0.dist(x.1).total_cmp(&y.0.dist(y.1))).filter(|s| s.0.dist(s.1) > 1e-9) else { return };
+        let (dir, lines) = ((b - a).normalized(), r.cable.lines.len().clamp(1, 12));
+        let side = if dir.perp().dot(middle - a) < 0.0 { dir.perp() * -1.0 } else { dir.perp() };
+        // A hand off the side of the shaft, no wider than it.
+        let deep = (middle - a).dot(side).abs();
+        let foot = (a + b) / 2.0 + side * u(80.0).min(deep);
+        let half = u(60.0 * lines as f64 + 60.0).min(a.dist(b) * 0.9) / 2.0;
+        let top = u(tall);
+        let bar = |s: &mut Scene, (x0, x1): (f64, f64), (y0, y1): (f64, f64), z: (f64, f64)| {
+            let ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| foot + dir * x + side * y);
+            s.prism(&ring, &[], z.0, z.1, k, h);
+        };
+        self.brush = of("galvanised");
+        let (rail, rung) = (u(4.0), u(300.0));
+        for x in [-half, half - rail] {
+            bar(self, (x, x + rail), (-u(30.0), u(30.0)), (0.0, top));
+        }
+        for j in 0..((top / rung) as usize).min(MAX_RINGS) {
+            let z = rung * (j as f64 + 0.5);
+            bar(self, (-half + rail, half - rail), (-u(12.0), 0.0), (z, z + u(25.0)));
+        }
+        let section = round(u(CABLE_MM / 2.0));
+        for j in 0..lines {
+            let x = -half + 2.0 * half * (j as f64 + 0.5) / lines as f64;
+            self.upright(foot + dir * x + side * u(CABLE_MM / 2.0), (0.0, top), &section, "", (k, h));
         }
     }
 
