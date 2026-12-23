@@ -51,6 +51,16 @@ pub(crate) struct Grid {
 impl Grid {
     /// The ground `quads` (walls) take, on cells `cell` wide or more, and what is outside them; `None` with no wall.
     pub(crate) fn of(quads: &[[Vec2; 4]], cell: f64) -> Option<Grid> {
+        Grid::with_margin(quads, cell, 0.0)
+    }
+
+    /// [`Grid::of`] with every gap up to `gap` wide taken as shut (a window that was not recognised),
+    /// where that encloses much more than the walls alone do.
+    pub(crate) fn shut(quads: &[[Vec2; 4]], cell: f64, gap: f64) -> Option<Grid> {
+        Some(Grid::with_margin(quads, cell, gap)?.shutting(gap))
+    }
+
+    fn with_margin(quads: &[[Vec2; 4]], cell: f64, margin: f64) -> Option<Grid> {
         let corners = || quads.iter().flatten().copied().filter(|p| p.is_finite());
         let first = corners().next()?;
         let (lo, hi) =
@@ -58,8 +68,9 @@ impl Grid {
         let (dx, dy) = (hi.x - lo.x, hi.y - lo.y);
         // Neither too many cells in all, nor along one side of a long thin plan.
         let size = cell.max((dx * dy / MAX_CELLS).sqrt()).max(dx.max(dy) / MAX_CELLS * 8.0);
-        let (cols, rows) = ((dx / size).ceil() as usize + 6, (dy / size).ceil() as usize + 6);
-        let mut g = Grid { lo: lo - Vec2::new(3.0 * size, 3.0 * size), size, cols, rows, cells: vec![Cell::Free; cols * rows] };
+        let edge = 3 + (margin / size).ceil().clamp(0.0, 1000.0) as usize;
+        let (cols, rows) = ((dx / size).ceil() as usize + 2 * edge, (dy / size).ceil() as usize + 2 * edge);
+        let mut g = Grid { lo: lo - Vec2::new(1.0, 1.0) * (edge as f64 * size), size, cols, rows, cells: vec![Cell::Free; cols * rows] };
         quads.iter().filter(|q| q.iter().all(|p| p.is_finite())).for_each(|q| g.fill(*q));
         g.flood();
         Some(g)
@@ -68,6 +79,96 @@ impl Grid {
     /// Whether the walls close something.
     pub(crate) fn closed(&self) -> bool {
         self.cells.contains(&Cell::Free)
+    }
+
+    fn shutting(self, gap: f64) -> Grid {
+        let reach = (gap / 2.0 / self.size) as f32;
+        let walls = self.steps_from(|c| c == Cell::Wall);
+        // Outside is where a disc as wide as the gap can come from the edge without touching a wall.
+        let cells = walls.iter().map(|d| if *d > reach { Cell::Free } else { Cell::Wall }).collect();
+        let mut disc = Grid { cells, ..self };
+        disc.flood();
+        let away = disc.steps_from(|c| c == Cell::Outside);
+        let cells = self.cells.iter().zip(&away).map(|(c, d)| if *c == Cell::Outside && *d > reach + 1.0 { Cell::Free } else { *c });
+        let mut shut = Grid { cells: cells.collect(), ..self };
+        shut.drop_corners(&self.cells, &walls, reach * 0.35);
+        let free = |g: &Grid| g.cells.iter().filter(|c| **c == Cell::Free).count();
+        if free(&self) * 5 >= free(&shut) * 4 { self } else { shut }
+    }
+
+    /// How many cells each cell is from the nearest one `of` is true for.
+    fn steps_from(&self, of: impl Fn(Cell) -> bool) -> Vec<f32> {
+        let w = self.cols;
+        let mut d: Vec<f32> = self.cells.iter().map(|c| if of(*c) { 0.0 } else { f32::MAX }).collect();
+        // Down then up, each cell from the neighbours already done. The edge rows and columns stay clear of walls.
+        let slant = std::f32::consts::SQRT_2;
+        for i in w + 1..d.len() {
+            d[i] = d[i].min(d[i - 1] + 1.0).min(d[i - w] + 1.0).min(d[i - w - 1] + slant).min(d[i - w + 1] + slant);
+        }
+        for i in (0..d.len().saturating_sub(w + 1)).rev() {
+            d[i] = d[i].min(d[i + 1] + 1.0).min(d[i + w] + 1.0).min(d[i + w + 1] + slant).min(d[i + w - 1] + slant);
+        }
+        d
+    }
+
+    /// Gives back to the outside what the disc of [`Grid::shut`] only missed because it cannot reach into a corner:
+    /// the parts that were outside `before` and are never `deep` cells from a wall.
+    fn drop_corners(&mut self, before: &[Cell], walls: &[f32], deep: f32) {
+        let mut done = vec![false; self.cells.len()];
+        for start in 0..self.cells.len() {
+            if done[start] || self.cells[start] != Cell::Free {
+                continue;
+            }
+            done[start] = true;
+            let (mut part, mut k) = (vec![start], 0);
+            while let Some(&i) = part.get(k) {
+                k += 1;
+                for n in [i.wrapping_sub(1), i + 1, i.wrapping_sub(self.cols), i + self.cols] {
+                    if self.cells.get(n) == Some(&Cell::Free) && !done[n] {
+                        done[n] = true;
+                        part.push(n);
+                    }
+                }
+            }
+            if part.iter().all(|i| before[*i] == Cell::Outside && walls[*i] < deep) {
+                part.iter().for_each(|i| self.cells[*i] = Cell::Outside);
+            }
+        }
+    }
+
+    /// Whether neither a cell nor one beside it is outside.
+    fn covered(&self, x: usize, y: usize) -> bool {
+        let near = |v: usize, most: usize| v.saturating_sub(1)..(v + 2).min(most);
+        near(y, self.rows).all(|j| near(x, self.cols).all(|i| self.cells.get(j * self.cols + i).is_some_and(|c| *c != Cell::Outside)))
+    }
+
+    /// The ground inside, as rectangles: a corner, and the one across from it. It ends under the outer walls: a cell a
+    /// wall only touches from the outside is left out.
+    pub(crate) fn inside(&self) -> Vec<(Vec2, Vec2)> {
+        // Rows with the same runs make one rectangle.
+        let mut open: Vec<(usize, usize, usize)> = Vec::new();
+        let mut out = Vec::new();
+        let corner = |x: usize, y: usize| self.lo + Vec2::new(x as f64, y as f64) * self.size;
+        for y in 0..=self.rows {
+            let row: Vec<bool> = if y < self.rows { (0..self.cols).map(|x| self.covered(x, y)).collect() } else { Vec::new() };
+            let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+            let mut x = 0;
+            while x < row.len() {
+                let n = row[x..].iter().take_while(|c| **c).count();
+                if n > 0 {
+                    runs.push((x, x + n, y));
+                }
+                x += n + 1;
+            }
+            for (a, b, from) in open {
+                match runs.iter_mut().find(|r| (r.0, r.1) == (a, b)) {
+                    Some(r) => r.2 = from,
+                    None => out.push((corner(a, from), corner(b, y))),
+                }
+            }
+            open = runs;
+        }
+        out
     }
 
     fn at(&self, p: Vec2) -> Option<usize> {

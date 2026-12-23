@@ -275,4 +275,24 @@ mod tests {
         s.execute("workplane", &json!({"on": true})).unwrap();
         assert!(enter(&mut s, "mirror").is_none());
     }
+
+    /// A click on a line at TRIM's prompt cuts it where it was clicked, at the circle it crosses.
+    #[test]
+    fn a_click_trims_in_the_plane() {
+        let mut s = facade();
+        on(&mut s, "circle", json!({"center": [600, 100], "radius": 50}));
+        on(&mut s, "line", json!({"points": [[500, 100], [700, 100]]}));
+        let line = |s: &Session| {
+            let l = s.doc().unwrap().model.iter().find_map(|e| if let EntityKind::Line(l) = &e.kind { Some((e.handle, l.clone())) } else { None });
+            l.unwrap()
+        };
+        let (h, before) = line(&s);
+        s.start("trim").unwrap();
+        s.input_object(h, Some(cadcraft_geom::Vec2::new(690.0, 100.0))).unwrap();
+        let _ = s.input(crate::Input::Enter);
+        let (_, after) = line(&s);
+        assert!(((before.a - before.b).len() - 200.0).abs() < 1e-6);
+        assert!(((after.a - after.b).len() - 150.0).abs() < 0.5, "{after:?}");
+        assert!((after.a.y - 50.0).abs() < 1e-6 && (after.a.z - 100.0).abs() < 1e-6, "still on the wall: {after:?}");
+    }
 }

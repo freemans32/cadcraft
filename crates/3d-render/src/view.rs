@@ -246,11 +246,11 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         });
     }
     let edged: HashSet<Handle> = if matches!(style, Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { HashSet::new() };
-    let faced: HashSet<Handle> = if real || style == Style::Shaded { scene.tris.iter().map(|t| t.handle).collect() } else { HashSet::new() };
+    let segs: &[Seg] = if real || style == Style::Shaded { scene.loose() } else { &scene.segs };
     let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, &edged, eye.back) } else { Vec::new() };
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
     let ink = if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };
-    f.lines(&eye, [&scene.segs, &wires], &faced, (!real).then_some(ink));
+    f.lines(&eye, [segs, &wires], (!real).then_some(ink));
     f
 }
 
@@ -365,7 +365,13 @@ impl Eye {
                 let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[1].1 - p[0].1) * (p[2].0 - p[0].0);
                 let off = |f: &dyn Fn(&(f64, f64, f64)) -> bool| p.iter().all(f);
                 let out = off(&|q| q.0 < 0.0) || off(&|q| q.0 > w) || off(&|q| q.1 < 0.0) || off(&|q| q.1 > h);
-                (area.abs() >= 1e-12 && area.is_finite() && !out).then_some(Flat { p, id })
+                // Too small to have the middle of a pixel in it: it would fill none.
+                let missed = |v: [f64; 3]| {
+                    let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
+                    (lo - 0.5).ceil() > (hi - 0.5).floor()
+                };
+                let none = missed(p.map(|q| q.0)) || missed(p.map(|q| q.1));
+                (area.abs() >= 1e-12 && area.is_finite() && !out && !none).then_some(Flat { p, id })
             };
             if !self.persp || q.iter().all(|p| p.z >= self.near) {
                 return [flat(q), None];
@@ -483,8 +489,8 @@ impl Frame {
         });
     }
 
-    /// Draws the segments, but those of the objects in `faced`; colour 7 in `ink`.
-    fn lines(&mut self, eye: &Eye, segs: [&[Seg]; 2], faced: &HashSet<Handle>, ink: Option<Rgb>) {
+    /// Draws the segments; colour 7 in `ink`.
+    fn lines(&mut self, eye: &Eye, segs: [&[Seg]; 2], ink: Option<Rgb>) {
         // Segments win against the faces they lie on: drawn a little nearer than they are.
         let bias = if eye.persp { 4.0 / eye.focal } else { 2.0 / eye.scale };
         let nearer = |z: f64| if eye.persp { z * (1.0 + bias) } else { z + bias };
@@ -496,9 +502,6 @@ impl Frame {
             .chain(segs[1].par_iter())
             .with_min_len(4096)
             .filter_map(|s| {
-                if faced.contains(&s.handle) {
-                    return None;
-                }
                 let (mut qa, mut qb) = (eye.frame(s.a), eye.frame(s.b));
                 if eye.persp && (qa.z < eye.near || qb.z < eye.near) {
                     let ends = eye.in_front(&[qa, qb]);

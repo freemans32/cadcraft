@@ -4,8 +4,8 @@
 //!   blocks), lifted to their elevation, their thickness extruded into vertical faces;
 //! - building objects as solids, with the sizes the IFC export gives them: walls (cut where
 //!   their openings are), slabs, columns, beams, ducts, pipes, equipment, units, terminals,
-//!   furniture, fixtures, roofs (their slopes), stairs (a solid flight) and rails (posts and
-//!   handrail), doors and windows (frame, glass, leaves), electrical devices (their fitting at its
+//!   furniture, fixtures, roofs (their slopes), stairs (a flight on its sloping slab) and rails (posts,
+//!   handrail and two rails), doors and windows (frame, glass, leaves), electrical devices (their fitting at its
 //!   height), false ceilings, curtain walls, cable trays. Spaces keep their plan.
 
 use std::collections::{HashMap, HashSet};
@@ -13,12 +13,13 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::Grid;
 use crate::finish::{self, GLASS_FINISH, Place, of};
+use crate::runs::round;
 use crate::shapes::Kit;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
-    DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, accessory_of, ahu_of,
-    air_terminal_of, any_riser_of, ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
-    rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, accessory_of, ahu_of, air_terminal_of,
+    any_riser_of, ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of, rail_of, roof_of,
+    sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -29,8 +30,9 @@ pub const MAX_ITEMS: usize = 4_000_000;
 const ROUND_SIDES: usize = 16;
 /// Height of a terminal, mm, and the altitude of a run or a terminal nothing places (as the IFC export).
 const TERMINAL_MM: f64 = 100.0;
-const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
-const FIXTURE_MM: f64 = 800.0;
+pub(crate) const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
+/// How far from a wall the symbol of a device is still on it, mm.
+const BESIDE_MM: f64 = 500.0;
 /// A door or window frame's face and depth, mm.
 const FRAME_MM: f64 = 60.0;
 /// A door leaf's thickness, mm.
@@ -78,8 +80,10 @@ pub struct Scene {
     pub truncated: bool,
     /// What the sun reaches, worked out the first time it is needed.
     pub(crate) sun: OnceLock<crate::light::Sun>,
+    /// [`Scene::loose`], once asked for.
+    loose: OnceLock<Vec<Seg>>,
     /// The finish the next faces take.
-    brush: u8,
+    pub(crate) brush: u8,
 }
 
 impl Default for Scene {
@@ -93,6 +97,7 @@ impl Default for Scene {
             centres: Vec::new(),
             truncated: false,
             sun: OnceLock::new(),
+            loose: OnceLock::new(),
             brush: 0,
         }
     }
@@ -135,11 +140,17 @@ impl Parts {
 struct Looks {
     finishes: [u8; 6],
     outside: HashMap<i64, Option<Grid>>,
+    /// The straight pieces of the walls, by floor: the first and the last two corners are its faces.
+    walls: HashMap<i64, Vec<[Vec2; 4]>>,
+    /// The electrical and control devices a cable may go to: where their symbol is, where they really are, and their height, mm.
+    drops: Vec<(Vec2, Vec2, f64)>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
 const OUTSIDE_CELL_MM: f64 = 100.0;
 const THINNEST_OUTER_MM: f64 = 120.0;
+/// The widest gap in the outer walls that is still a window the plan's conversion did not recognise, mm.
+const WIDEST_GAP_MM: f64 = 4000.0;
 
 /// A floor's height as a key.
 fn storey(floor: f64) -> i64 {
@@ -162,8 +173,17 @@ impl Looks {
                 }));
             }
         }
-        let outside = quads.into_iter().map(|(k, q)| (k, Grid::of(&q, OUTSIDE_CELL_MM / mm).filter(Grid::closed))).collect();
-        Looks { finishes: finish::defaults(d), outside }
+        let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new() };
+        for e in d.model.iter() {
+            let EntityKind::Insert(i) = &e.kind else { continue };
+            let device = device_of(e).map(|v| (v.height_mm, !hangs(v.kind) && v.kind != DeviceKind::Panel));
+            let Some((level, on_wall)) = device.or_else(|| control_of(e).map(|c| (c.height_mm, true))) else { continue };
+            let at = Vec2::new(i.insert.x, i.insert.y);
+            let real = if on_wall { looks.face_near(floor_of(d, e), at, BESIDE_MM / mm, Vec2::ZERO).map_or(at, |f| f.0) } else { at };
+            looks.drops.push((at, real, level));
+        }
+        looks
     }
 
     /// The finish of `place` on `e`: chosen for it, or the drawing's.
@@ -173,6 +193,29 @@ impl Looks {
 
     fn usual(&self, place: Place) -> u8 {
         Place::ALL.iter().position(|p| *p == place).and_then(|k| self.finishes.get(k)).copied().unwrap_or(0)
+    }
+
+    /// The wall face nearest `p` on a floor, no further than `reach`, that looks along `way` (any when zero): the point of it, and the way it looks.
+    fn face_near(&self, floor: f64, p: Vec2, reach: f64, way: Vec2) -> Option<(Vec2, Vec2)> {
+        let mut best: Option<(f64, Vec2, Vec2)> = None;
+        for q in self.walls.get(&storey(floor))? {
+            let middle = q.iter().fold(Vec2::ZERO, |s, c| s + *c) / 4.0;
+            for (a, b) in [(q[0], q[1]), (q[3], q[2])] {
+                let len = a.dist(b);
+                if len <= 1e-9 {
+                    continue;
+                }
+                let dir = (b - a) / len;
+                let t = dir.dot(p - a);
+                let on = a + dir * t;
+                let far = on.dist(p);
+                let n = if dir.perp().dot(a - middle) >= 0.0 { dir.perp() } else { dir.perp() * -1.0 };
+                if t >= 0.0 && t <= len && far <= reach && n.dot(way) >= 0.0 && best.is_none_or(|b| b.0 > far) {
+                    best = Some((far, on, n));
+                }
+            }
+        }
+        best.map(|(_, on, n)| (on, n))
     }
 
     fn grid(&self, floor: f64) -> Option<&Grid> {
@@ -187,28 +230,24 @@ pub(crate) struct Ink {
     pub aci7: bool,
 }
 
+/// Whether a device hangs from the ceiling.
+fn hangs(k: DeviceKind) -> bool {
+    matches!(k, DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight | DeviceKind::StripLight | DeviceKind::Presence)
+}
+
+/// The middle of an outline's corners.
+fn centre(ring: &[Vec2]) -> Vec2 {
+    ring.iter().fold(Vec2::ZERO, |s, p| s + *p) / ring.len().max(1) as f64
+}
+
+/// A point of a thing hung on the wall face `on`, looking along `n`: x along the wall, −y out of it.
+fn on_face((on, n): (Vec2, Vec2), p: Vec2) -> Vec2 {
+    on + n.perp() * p.x - n * p.y
+}
+
 impl Ink {
     pub fn face(self) -> Rgb {
         if self.aci7 { LIGHT_GREY } else { self.rgb }
-    }
-}
-
-/// The size of an electrical fitting, mm: across, deep, tall, and the height of its underside.
-fn device_size(dv: &cadcraft_doc::DeviceParams) -> (f64, f64, f64, f64) {
-    match dv.kind {
-        DeviceKind::Panel => {
-            let tall = dv.board_height_mm.unwrap_or(1000.0);
-            (dv.board_width_mm.unwrap_or(600.0), dv.board_depth_mm.unwrap_or(400.0), tall, dv.height_mm)
-        }
-        // Ceiling fittings hang from their height.
-        DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight => (300.0, 300.0, 60.0, dv.height_mm - 60.0),
-        DeviceKind::StripLight => (1200.0, 100.0, 60.0, dv.height_mm - 60.0),
-        DeviceKind::Presence => (100.0, 100.0, 40.0, dv.height_mm - 40.0),
-        // Wall fittings are centred on their height.
-        DeviceKind::WallLight => (200.0, 120.0, 150.0, dv.height_mm - 75.0),
-        DeviceKind::ExitSign => (300.0, 60.0, 150.0, dv.height_mm - 75.0),
-        DeviceKind::Emergency => (250.0, 80.0, 100.0, dv.height_mm - 50.0),
-        _ => (80.0, 40.0, 80.0, dv.height_mm - 40.0),
     }
 }
 
@@ -274,6 +313,7 @@ impl Scene {
         let mut s = Scene { truncated: dl.truncated, mm_per_unit: mm, north: d.header.f64("NORTHDIRECTION", 0.0).to_degrees(), ..Scene::default() };
         let ink: HashMap<Handle, Ink> = dl.prims.iter().rev().map(|p| (p.handle, Ink { rgb: p.color, aci7: p.aci7 })).collect();
         let mut solid: HashSet<Handle> = HashSet::new();
+        let mut storeys: Vec<f64> = Vec::new();
         for e in d.model.iter() {
             // An object the plan does not draw (a 3D face with every edge hidden) takes its own colour.
             let k = ink.get(&e.handle).copied().unwrap_or_else(|| own_ink(d, e));
@@ -281,6 +321,9 @@ impl Scene {
                 continue;
             }
             s.brush = 0;
+            if wall_of(e).is_some() && !storeys.contains(&floor_of(d, e)) {
+                storeys.push(floor_of(d, e));
+            }
             if let Some(r) = cadcraft_doc::space_of(e) {
                 s.room(d, e, &r, &looks);
             }
@@ -303,6 +346,9 @@ impl Scene {
             }
         }
         s.brush = 0;
+        for floor in storeys {
+            s.ground(floor, &looks);
+        }
         s.plan(d, &dl, &ink, &solid);
         s
     }
@@ -444,7 +490,7 @@ impl Scene {
         full
     }
 
-    fn tri(&mut self, p: [Vec3; 3], rgb: Rgb, handle: Handle) {
+    pub(crate) fn tri(&mut self, p: [Vec3; 3], rgb: Rgb, handle: Handle) {
         if !self.full() {
             self.tris.push(Tri { p, rgb, handle, finish: self.brush });
         }
@@ -457,13 +503,21 @@ impl Scene {
         self.brush = was;
     }
 
+    /// The segments of the objects that have no face: the lines and texts, all that shows of them.
+    pub(crate) fn loose(&self) -> &[Seg] {
+        self.loose.get_or_init(|| {
+            let faced: HashSet<Handle> = self.tris.iter().map(|t| t.handle).collect();
+            self.segs.iter().filter(|s| !faced.contains(&s.handle)).copied().collect()
+        })
+    }
+
     pub(crate) fn seg(&mut self, a: Vec3, b: Vec3, k: Ink, handle: Handle) {
         if !self.full() {
             self.segs.push(Seg { a, b, rgb: k.rgb, aci7: k.aci7, handle, cut: false });
         }
     }
 
-    fn quad(&mut self, q: [Vec3; 4], rgb: Rgb, h: Handle) {
+    pub(crate) fn quad(&mut self, q: [Vec3; 4], rgb: Rgb, h: Handle) {
         self.tri([q[0], q[1], q[2]], rgb, h);
         self.tri([q[0], q[2], q[3]], rgb, h);
     }
@@ -587,29 +641,16 @@ impl Scene {
     /// A building object as solids (sizes as the IFC export writes them); false for any other block reference.
     fn building(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64, looks: &Looks) -> bool {
         let (h, rgb) = (e.handle, k.face());
-        let at = Vec2::new(i.insert.x, i.insert.y);
         let u = |v: f64| v / mm;
         let world = |p: Vec2| {
             let (s, c) = i.rotation.sin_cos();
             let (x, y) = (p.x * i.scale.x, p.y * i.scale.y);
             Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
         };
-        // A box `across` long along the reference's turn and `deep` wide, centred on it (mm), as the IFC export writes it.
-        let boxed = |s: &mut Scene, across: f64, deep: f64, z0: f64, tall: f64| {
-            let (sn, cs) = i.rotation.sin_cos();
-            let (hx, hy) = (u(across) / 2.0, u(deep) / 2.0);
-            let ring: Vec<Vec2> =
-                [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)].iter().map(|&(x, y)| at + Vec2::new(x * cs - y * sn, x * sn + y * cs)).collect();
-            s.prism(&ring, &[], u(z0), u(z0 + tall), k, h);
-        };
         if let Some(w) = wall_of(e) {
             self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {
             self.opening(&op, &world, k, h);
-        } else if let Some(dv) = device_of(e) {
-            self.brush = of("casing");
-            let (across, deep, tall, z0) = device_size(&dv);
-            boxed(self, across, deep, z0, tall);
         } else if let Some(sl) = slab_of(e) {
             let outline: Vec<Vec2> = sl.outline.iter().map(|p| world(*p)).collect();
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|r| r.iter().map(|p| world(*p)).collect()).collect();
@@ -637,6 +678,18 @@ impl Scene {
             self.brush = of("concrete");
             let su = |v: f64| st.units.to_units(v);
             let column = st.kind == StructKind::Column;
+            if let Some(steel) = sec.steel {
+                if column {
+                    self.brush = of("primer");
+                    let ring: Vec<Vec2> =
+                        cadcraft_doc::StructParams::section_outline_mm(steel).iter().map(|&(x, y)| world(Vec2::new(su(x), su(y)))).collect();
+                    self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + st.height_mm), k, h);
+                } else {
+                    let ends = (world(Vec2::new(su(st.trim_start_mm), 0.0)), world(Vec2::new(st.length - su(st.trim_end_mm), 0.0)));
+                    self.steel_beam(&st, ends, su(st.elevation_mm + steel.h_mm / 2.0), mm, (k, h));
+                }
+                return true;
+            }
             let local: Vec<Vec2> = if column {
                 let (hx, hy) = (su(sec.b_mm) / 2.0, su(sec.h_mm) / 2.0);
                 vec![Vec2::new(-hx, -hy), Vec2::new(hx, -hy), Vec2::new(hx, hy), Vec2::new(-hx, hy)]
@@ -648,15 +701,9 @@ impl Scene {
             let tall = if column { st.height_mm } else { sec.h_mm };
             self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
         } else if let Some((p, a, b)) = d.duct_ends(h) {
-            self.brush = of("galvanised");
-            let (w, t) = match p.shape {
-                DuctShape::Round => (p.diameter_mm, p.diameter_mm),
-                DuctShape::Rectangular => (p.width_mm, p.height_mm),
-            };
-            let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + t / 2.0;
-            self.run((a, b), u(z), (u(w), u(t)), p.shape == DuctShape::Round, rgb, h);
+            self.duct(&p, (a, b), mm, (k, h));
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
-            self.brush = of("galvanised");
+            self.brush = of("ceramic");
             let level = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
                 // A vertical length stands at its origin: its width along the run, its depth across.
@@ -666,7 +713,7 @@ impl Scene {
                     let (z0, z1) = (level.min(level + rise), level.max(level + rise));
                     self.prism(&ring, &[], u(z0), u(z1), k, h);
                 }
-                None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
+                None => self.trunking(&p, (a, b), mm, (k, h)),
             }
         } else if let Some(c) = ceiling_of(e) {
             self.brush = of("ceiling");
@@ -675,21 +722,14 @@ impl Scene {
         } else if let Some(c) = curtain_of(e) {
             self.curtain(&c, &world, k, h, mm);
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
-            let dia = p.dn_mm + 2.0 * p.insulation_mm;
-            let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + dia / 2.0;
-            self.run((a, b), u(z), (u(dia), u(dia)), true, rgb, h);
+            self.pipe(&p, (a, b), mm, (k, h));
+        } else if let Some((p, a, b)) = d.cable_ends(h) {
+            self.cable(&p, (a, b), &looks.drops, mm, (k, h));
         } else if let Some(r) = roof_of(e) {
             self.roof(&r, &world, k, e, looks);
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");
-            let su = |v: f64| st.units.to_units(v);
-            let (n, half) = (st.risers(), su(st.width_mm / 2.0));
-            // A solid flight: tread `j` from the floor to its top, the last riser being the floor above.
-            for j in 0..n.saturating_sub(1) {
-                let (x0, x1) = (su(j as f64 * st.going_mm), su((j + 1) as f64 * st.going_mm));
-                let ring: Vec<Vec2> = [(x0, -half), (x1, -half), (x1, half), (x0, half)].iter().map(|&(x, y)| world(Vec2::new(x, y))).collect();
-                self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + (j + 1) as f64 * st.riser_mm()), k, h);
-            }
+            self.flight(&st, &world, (k, h));
         } else if let Some(r) = rail_of(e) {
             self.brush = of("steel");
             let su = |v: f64| r.units.to_units(v);
@@ -701,6 +741,10 @@ impl Scene {
             let w = su(r.rail_mm).max(2.0 * p);
             for s in r.path.windows(2) {
                 self.run((world(s[0]), world(s[1])), z1 - w / 2.0, (w, w), false, rgb, h);
+                // Two rails under the handrail.
+                for z in [1.0, 2.0].map(|n| z0 + (z1 - z0) * n / 3.0) {
+                    self.run((world(s[0]), world(s[1])), z, (w * 0.5, w * 0.5), false, rgb, h);
+                }
             }
         } else if let Some(q) = equipment_of(e) {
             // Without an altitude: ceiling units under the ceiling, wall units high on the wall, the rest on the floor.
@@ -713,25 +757,20 @@ impl Scene {
             };
             Kit { scene: self, place: &world, z0: q.bottom_mm.unwrap_or(fitted.max(0.0)), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
-            Kit { scene: self, place: &world, z0: a.bottom_mm.unwrap_or(0.0), mm, ink: k, handle: h }.ahu(&a, a.height_mm.unwrap_or(1000.0));
+            Kit { scene: self, place: &world, z0: a.bottom_mm.unwrap_or(0.0), mm, ink: k, handle: h }
+                .ahu(&a, a.height_mm.unwrap_or(if a.kind == cadcraft_doc::AhuKind::DoubleFlow { 450.0 } else { 1000.0 }));
         } else if let Some(t) = air_terminal_of(e) {
             Kit { scene: self, place: &world, z0: t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), mm, ink: k, handle: h }.terminal(&t.model, TERMINAL_MM);
-        } else if let Some(f) = furniture_of(e) {
-            self.brush = of("door");
-            boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), f.height_mm);
-        } else if let Some(f) = sanitary_of(e) {
-            self.brush = of("casing");
-            boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), FIXTURE_MM);
         } else {
-            return self.fitting(e, i, k, mm);
+            return self.fitting(d, e, i, (k, mm), looks);
         }
         true
     }
 
     /// A fitting of the services as a solid: a control device, a pipework part, a duct accessory
     /// or a riser's shaft; false for any other block reference.
-    fn fitting(&mut self, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64) -> bool {
-        let (h, rgb) = (e.handle, k.face());
+    fn fitting(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, (k, mm): (Ink, f64), looks: &Looks) -> bool {
+        let h = e.handle;
         let at = Vec2::new(i.insert.x, i.insert.y);
         let u = |v: f64| v / mm;
         let world = |p: Vec2| {
@@ -739,43 +778,70 @@ impl Scene {
             let (x, y) = (p.x * i.scale.x, p.y * i.scale.y);
             Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
         };
-        let boxed = |s: &mut Scene, across: f64, deep: f64, z0: f64, tall: f64| {
-            let (sn, cs) = i.rotation.sin_cos();
-            let (hx, hy) = (u(across) / 2.0, u(deep) / 2.0);
-            let ring: Vec<Vec2> =
-                [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)].iter().map(|&(x, y)| at + Vec2::new(x * cs - y * sn, x * sn + y * cs)).collect();
-            s.prism(&ring, &[], u(z0), u(z0 + tall), k, h);
+        // What stands against a wall and was put on its axis comes out to its face.
+        let out_of_wall = || {
+            let front = world(Vec2::new(0.0, -1.0)) - at;
+            let face = looks.face_near(floor_of(d, e), at, u(BESIDE_MM), front).filter(|(on, n)| n.dot(*on - at) > 0.0);
+            face.map_or(Vec2::ZERO, |(on, _)| on - at)
         };
-        if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
+        if let Some(dv) = device_of(e) {
+            let hangs = hangs(dv.kind);
+            let board = dv.kind == DeviceKind::Panel;
+            let near = |reach: f64| looks.face_near(floor_of(d, e), at, u(reach), Vec2::ZERO);
+            // A board keeps its place, its back to the wall; the rest is put on the wall it is beside.
+            let back = board && near(dv.board_mm().2).is_some_and(|(_, n)| n.dot(world(Vec2::new(0.0, -1.0)) - at) < 0.0);
+            let wall = if hangs || board { None } else { near(BESIDE_MM) };
+            // Away from a wall, a symbol's stem or half circle shows the way it looks: +y.
+            let turn = if hangs || board && !back { 1.0 } else { -1.0 };
+            let place = |p: Vec2| wall.map_or_else(|| world(p * turn), |w| on_face(w, p));
+            Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h }.device(&dv);
+        } else if let Some(f) = furniture_of(e) {
+            let out = out_of_wall();
+            let place = |p: Vec2| world(p) + out;
+            Kit { scene: self, place: &place, z0: f.bottom_mm.unwrap_or(0.0), mm, ink: k, handle: h }.furniture(&f);
+        } else if let Some(f) = sanitary_of(e) {
+            let z0 = f.bottom_mm.unwrap_or(f.kind.default_bottom_mm());
+            let out = out_of_wall();
+            let place = |p: Vec2| world(p) + out;
+            Kit { scene: self, place: &place, z0, mm, ink: k, handle: h }.sanitary(&f);
+        } else if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
             // At its fitting height (a device on a duct or a pipe, height 0, stays a plan symbol).
-            use cadcraft_doc::ControlKind as C;
-            self.brush = of("casing");
-            let (across, deep, tall) = match c.kind {
-                C::ControlCabinet => (600.0, 250.0, 800.0),
-                C::Controller | C::IoModule | C::Gateway | C::Supervisor => (300.0, 100.0, 200.0),
-                _ => (80.0, 30.0, 80.0),
-            };
-            boxed(self, across, deep, c.height_mm - tall / 2.0, tall);
+            let wall = looks.face_near(floor_of(d, e), at, u(BESIDE_MM), Vec2::ZERO);
+            let place = |p: Vec2| wall.map_or_else(|| world(p), |w| on_face(w, p));
+            Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h }.control(c.kind, c.height_mm);
         } else if let Some(pt) = part_of(e) {
             // A valve, a pump or a vessel: its box, centred on the pipe's axis unless its underside is given.
             let tall = pt.height_mm.unwrap_or(pt.width_mm);
             let z0 = pt.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM + pt.dn_mm.unwrap_or(0.0) / 2.0 - tall / 2.0);
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(pt.kind, (pt.length_mm, pt.width_mm, tall));
         } else if let Some(ac) = accessory_of(e) {
-            self.brush = of("steel");
-            // Centred on the duct's axis, a little wider than the duct so it shows on it.
-            // A hood with a rectangular opening is as wide as `diameter_mm` and as tall as its height.
-            let (half, wide, tall) = (u(ac.length_mm) / 2.0, ac.diameter_mm * 1.15, ac.height_mm.unwrap_or(ac.diameter_mm) * 1.15);
-            let (a, b) = (world(Vec2::new(-half, 0.0)), world(Vec2::new(half, 0.0)));
-            let z = u(ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + ac.height_mm.unwrap_or(ac.diameter_mm) / 2.0);
-            self.run((a, b), z, (u(wide), u(tall)), ac.height_mm.is_none(), rgb, h);
-        } else if let Some((outline, tall)) =
-            any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm)))
-        {
-            // A riser's shaft, floor to floor.
+            let z0 = ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.accessory(&ac);
+        } else if let Some((r, middle)) = any_riser_of(e).map(|r| (r.clone(), centre(&r.outline))) {
+            // A riser goes floor to floor: its duct, else its shaft.
             // ponytail: from its level's floor up, whichever way the network goes.
-            let ring: Vec<Vec2> = outline.iter().map(|p| world(*p)).collect();
-            self.prism(&ring, &[], 0.0, u(tall.unwrap_or(DEFAULT_ALTITUDE_MM)), k, h);
+            let tall = r.height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+            match r.size {
+                Some(size) => self.riser_duct(world(middle), size, tall, mm, (k, h)),
+                None => {
+                    let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
+                    self.prism(&ring, &[], 0.0, u(tall), k, h);
+                }
+            }
+        } else if let Some(r) = pipe_riser_of(e) {
+            // Its pipes side by side in the shaft.
+            let (tall, middle) = (r.height_mm.unwrap_or(DEFAULT_ALTITUDE_MM), centre(&r.outline));
+            let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm)));
+            let pipes: Vec<f64> = tubes.filter(|d| d.0 > 0.0).map(|(d, i)| d + 2.0 * i).collect();
+            let mut x = -(pipes.iter().sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
+            for d in &pipes {
+                self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (0.0, u(tall)), &round(u(d / 2.0)), "pvc", (k, h));
+                x += d + 30.0;
+            }
+            if pipes.is_empty() {
+                let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
+                self.prism(&ring, &[], 0.0, u(tall), k, h);
+            }
         } else {
             return false;
         }
@@ -810,6 +876,14 @@ impl Scene {
                 if op.kind == cadcraft_doc::OpeningKind::DoubleDoor { &[(-hw + f, -u(2.0)), (u(2.0), hw - f)] } else { &[(-hw + f, hw - f)] };
             for &(a, b) in leaves {
                 piece(a, b, u(LEAF_MM), z0, z1 - f, leaf);
+                // Its handle, on the side of the other leaf or away from the hinges.
+                let (edge, way) = if b < 0.0 || a <= -hw + f + 1e-9 && b > 0.0 { (b, -1.0) } else { (a, 1.0) };
+                let (x0, x1) = (edge + way * u(45.0), edge + way * u(165.0));
+                if b - a > u(400.0) && z1 - z0 > u(1300.0) {
+                    piece(x0.min(x1), x0.max(x1), u(LEAF_MM + 100.0), z0 + u(1040.0), z0 + u(1060.0), of("chrome"));
+                    let plate = (edge + way * u(35.0), edge + way * u(75.0));
+                    piece(plate.0.min(plate.1), plate.0.max(plate.1), u(LEAF_MM + 14.0), z0 + u(930.0), z0 + u(1130.0), of("chrome"));
+                }
             }
             return;
         }
@@ -961,6 +1035,17 @@ impl Scene {
                         t.finish = *f;
                     }
                 }
+            }
+        }
+    }
+
+    /// The floor within a storey's walls where no room gives one: under the rooms' own. It is no object: it has no handle.
+    fn ground(&mut self, floor: f64, looks: &Looks) {
+        let z = floor - 10.0 / self.mm_per_unit;
+        for (a, b) in looks.grid(floor).map(Grid::inside).unwrap_or_default() {
+            let c = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)].map(|p| p.to3(z));
+            for p in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
+                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), finish: looks.usual(Place::Floor) });
             }
         }
     }

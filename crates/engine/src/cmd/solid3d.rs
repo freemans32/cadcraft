@@ -1209,18 +1209,19 @@ mod tests {
         assert!(hi.z - lo.z > (hi.x - lo.x).max(hi.y - lo.y), "taller than wide");
     }
 
-    /// Risers of air and of pipes stand as shafts, floor to floor.
+    /// Risers of air and of pipes stand in their shafts, floor to floor.
     #[test]
-    fn risers_stand_as_shafts() {
+    fn risers_stand_in_their_shafts() {
         for (cmd, at) in [("riseradd", 0.0), ("piperiseradd", 5000.0)] {
             let mut s = Session::new();
             s.execute("units", &json!({"insunits": 4})).unwrap();
             let pts = json!([[at, 0], [at + 600.0, 0], [at + 600.0, 400], [at, 400]]);
             s.execute(cmd, &json!({"points": pts, "height": 3000})).unwrap();
             let sc = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
-            let (lo, hi) = sc.bounds().unwrap_or_else(|| panic!("{cmd}: the shaft is drawn"));
+            let (lo, hi) = sc.bounds().unwrap_or_else(|| panic!("{cmd}: the riser is drawn"));
             assert!(lo.z.abs() < 1.0 && (hi.z - 3000.0).abs() < 1.0, "{cmd}: floor to floor: {lo:?} {hi:?}");
-            assert!((lo.x - at).abs() < 1.0 && (hi.x - at - 600.0).abs() < 1.0, "{cmd}: on its outline: {lo:?} {hi:?}");
+            assert!(lo.x > at - 1.0 && hi.x < at + 601.0 && lo.y > -1.0 && hi.y < 401.0, "{cmd}: within its outline: {lo:?} {hi:?}");
+            assert!((lo.x + hi.x - 2.0 * at - 600.0).abs() < 2.0 && (lo.y + hi.y - 400.0).abs() < 2.0, "{cmd}: in the middle of it: {lo:?} {hi:?}");
         }
     }
 

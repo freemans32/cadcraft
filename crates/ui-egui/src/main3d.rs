@@ -467,7 +467,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     };
     let settings = app.session.drafting_settings();
     // `END`, `MID`… typed at a prompt holds for the next point.
-    let osmode = app.session.snap_override().unwrap_or(settings.osmode);
+    // Where an object is picked, its own snaps would only move the pick.
+    let picks = app.session.prompting() && app.session.picking_objects();
+    let osmode = if picks { 0 } else { app.session.snap_override().unwrap_or(settings.osmode) };
     let shown = Shown { rect, cam, size, ppp };
     let scene = Arc::clone(&m.scene);
     if app.session.prompting() && !moving {
@@ -519,6 +521,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     // ---------- clicks ----------
     let mut look: Option<Value> = on.clicked.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch}));
     let mut input: Option<Input> = None;
+    // The object clicked at a prompt that picks, and the point it was clicked at.
+    let mut named: Option<(cadcraft_doc::Handle, Option<Vec2>)> = None;
     let mut pick: Option<cadcraft_doc::Handle> = None;
     let mut opens: Option<String> = None;
     let mut plane: Option<cadcraft_engine::ucs::UcsFrame> = None;
@@ -532,7 +536,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
             let (x, y) = (f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp);
             let under = m.frame.as_ref().and_then(|f| {
                 let k = f64::from(f.width) / f64::from(size[0]);
-                f.picked((x * k) as u32, (y * k) as u32)
+                let reach = (app.session.settings.pickbox.max(1.0) * 1.5 * ppp * k).clamp(1.0, 60.0);
+                picked_near(f, &m.scene, (x * k, y * k), reach)
             });
             if app.session.prompting() {
                 // A façade's first point of a command puts its plane on the wall clicked.
@@ -542,10 +547,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                     app.session.facade.restart();
                 }
                 let on = plane.unwrap_or(u);
-                input = match under {
-                    Some(h) if app.session.picking_objects() => Some(Input::Pick(vec![h])),
-                    _ => aim(x, y, &on).map(|a| Input::Point(cmd_point(a.world))),
-                };
+                match under {
+                    Some(h) if app.session.picking_objects() => named = Some((h, aim(x, y, &on).map(|a| cmd_point(a.world)))),
+                    _ => input = aim(x, y, &on).map(|a| Input::Point(cmd_point(a.world))),
+                }
                 let id = running.split('.').next().unwrap_or_default();
                 // MOVE and COPY: each point's height, for what they move to go up or down too.
                 if facade
@@ -587,7 +592,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     {
         app.session.echo(e);
     }
-    apply(app, Acts { edits, plane, look, input, pick, shift });
+    apply(app, Acts { edits, plane, look, input, named, pick, shift });
     if hover.is_some() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
     }
@@ -639,6 +644,25 @@ fn navigate(
         cam.zoom(f);
     }
     (hover, scroll, shift)
+}
+
+/// The object at pixel (`x`, `y`): a line or a text within `reach` pixels before the face it is
+/// drawn on, which is all around it.
+fn picked_near(f: &Frame, scene: &Scene, (x, y): (f64, f64), reach: f64) -> Option<cadcraft_doc::Handle> {
+    let r = reach.ceil() as i64;
+    let mut near: Vec<(i64, cadcraft_doc::Handle)> = Vec::new();
+    for (dx, dy) in (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dx, dy))) {
+        let (px, py) = (x as i64 + dx, y as i64 + dy);
+        let Some(h) = u32::try_from(px).ok().zip(u32::try_from(py).ok()).and_then(|(px, py)| f.picked(px, py)) else { continue };
+        let d = dx * dx + dy * dy;
+        match near.iter_mut().find(|n| n.1 == h) {
+            Some(n) => n.0 = n.0.min(d),
+            None => near.push((d, h)),
+        }
+    }
+    near.sort_unstable();
+    let faced: std::collections::HashSet<_> = scene.tris.iter().map(|t| t.handle).collect();
+    near.iter().find(|n| !faced.contains(&n.1)).or(near.first()).map(|n| n.1)
 }
 
 /// The selected objects in the selection colour, half and half with their shading.
@@ -1083,11 +1107,12 @@ struct Acts {
     plane: Option<cadcraft_engine::ucs::UcsFrame>,
     look: Option<Value>,
     input: Option<Input>,
+    named: Option<(cadcraft_doc::Handle, Option<Vec2>)>,
     pick: Option<cadcraft_doc::Handle>,
     shift: bool,
 }
 
-fn apply(app: &mut CadApp, Acts { edits, plane, look, input, pick, shift }: Acts) {
+fn apply(app: &mut CadApp, Acts { edits, plane, look, input, named, pick, shift }: Acts) {
     for (id, params) in edits {
         if let Err(e) = app.run(id, params) {
             app.session.echo(e);
@@ -1103,6 +1128,11 @@ fn apply(app: &mut CadApp, Acts { edits, plane, look, input, pick, shift }: Acts
         && let Err(e) = app.run("ui.view3d.look", params)
     {
         app.session.echo(e);
+    }
+    if let Some((h, at)) = named
+        && let Err(e) = app.session.input_object(h, at)
+    {
+        app.session.echo(e.to_string());
     }
     if let Some(i) = input
         && let Err(e) = app.session.input(i)

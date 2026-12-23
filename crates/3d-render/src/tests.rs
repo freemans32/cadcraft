@@ -449,3 +449,59 @@ fn the_sun_lights_and_shades() {
     d.header.set_f64("NORTHDIRECTION", std::f64::consts::PI);
     assert!(at(&d, south, -90.0) + 60 < at(&d, north, 90.0), "the north down, the sun is on the other side");
 }
+
+/// A storey with gaps where its windows were not recognised still has a floor, within its walls and
+/// not in the corners outside; a wall alone has none.
+#[test]
+fn a_storey_with_gaps_has_its_floor() {
+    use crate::facade::Grid;
+    let bar = |x0: f64, y0: f64, x1: f64, y1: f64| [Vec2::new(x0, y0), Vec2::new(x1, y0), Vec2::new(x1, y1), Vec2::new(x0, y1)];
+    // An L: 12 m by 12 m less its upper right quarter, with a gap of 3 m in the south wall.
+    let walls = [
+        bar(0.0, 0.0, 5000.0, 300.0),
+        bar(8000.0, 0.0, 12000.0, 300.0),
+        bar(11700.0, 0.0, 12000.0, 6000.0),
+        bar(6000.0, 5700.0, 12000.0, 6000.0),
+        bar(5700.0, 5700.0, 6000.0, 12000.0),
+        bar(0.0, 11700.0, 6000.0, 12000.0),
+        bar(0.0, 0.0, 300.0, 12000.0),
+    ];
+    let plain = Grid::of(&walls, 100.0).unwrap();
+    assert!(!plain.closed());
+    let g = Grid::shut(&walls, 100.0, 4000.0).unwrap();
+    assert!(g.closed() && !g.outside(Vec2::new(3000.0, 9000.0)) && !g.outside(Vec2::new(6500.0, 1000.0)));
+    assert!(g.outside(Vec2::new(9000.0, 9000.0)) && g.outside(Vec2::new(6300.0, 6300.0)) && g.outside(Vec2::new(6500.0, -500.0)));
+    let area: f64 = g.inside().iter().map(|(a, b)| (b.x - a.x) * (b.y - a.y)).sum();
+    assert!((area / 108e6 - 1.0).abs() < 0.08, "{area}");
+    let past = |p: &Vec2| p.x < 0.0 || p.y < 0.0 || p.x > 12000.0 || p.y > 12000.0;
+    assert!(!g.inside().iter().any(|(a, b)| past(a) || past(b)), "the floor shows outside its walls");
+    let alone = Grid::shut(&walls[..1], 100.0, 4000.0).unwrap();
+    assert!(!alone.closed());
+}
+
+/// A socket drawn on the axis of a wall is on its face, not lost inside it.
+#[test]
+fn a_socket_is_put_on_the_face_of_its_wall() {
+    use cadcraft_doc::{DeviceKind, DeviceParams, HvacUnits, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::default();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let wall = WallParams {
+        style: standard_wall_styles().remove(0),
+        path: vec![Vec2::ZERO, Vec2::new(5000.0, 0.0)],
+        closed: false,
+        bulges: Vec::new(),
+        justification: WallJustification::Center,
+        height: 2500.0,
+        units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    let half = wall.thickness() / 2.0;
+    d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+    let p = DeviceParams::new(DeviceKind::Socket, "P1", HvacUnits::of(&d));
+    let socket = d.add_device(&Space::Model, Common::default(), &p, Vec2::new(2000.0, -1.0), 0.0).unwrap();
+    let s = Scene::of_model(&d);
+    let out = s.tris.iter().filter(|t| t.handle == socket).flat_map(|t| t.p).map(|p| p.y.abs()).fold(0.0, f64::max);
+    assert!(out > half && out < half + 150.0, "{out} from the axis of a wall {half} each way");
+}

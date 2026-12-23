@@ -109,9 +109,17 @@ fn a_drawing_of_every_storey_side_by_side_becomes_a_building() {
     s.execute("layer", &json!({ "name": "MURS" })).ok();
     s.execute("setvar", &json!({ "name": "CLAYER", "value": "MURS" })).ok();
     // A plan of walls of different lengths, 200 thick, drawn 50 m further for the first floor, which has one more wall.
-    let wall = |s: &mut Session, dx: f64, a: [f64; 2], b: [f64; 2]| s.execute("rectang", &json!({ "p1": [a[0] + dx, a[1]], "p2": [b[0] + dx, b[1]] })).unwrap();
+    let wall = |s: &mut Session, dx: f64, a: [f64; 2], b: [f64; 2]| {
+        s.execute("rectang", &json!({ "p1": [a[0] + dx, a[1]], "p2": [b[0] + dx, b[1]] })).unwrap()
+    };
     for dx in [0.0, 50_000.0] {
-        for (a, b) in [([0.0, 0.0], [9000.0, 200.0]), ([0.0, 200.0], [200.0, 6000.0]), ([8800.0, 200.0], [9000.0, 5000.0]), ([200.0, 5800.0], [7300.0, 6000.0]), ([3000.0, 200.0], [3200.0, 4100.0])] {
+        for (a, b) in [
+            ([0.0, 0.0], [9000.0, 200.0]),
+            ([0.0, 200.0], [200.0, 6000.0]),
+            ([8800.0, 200.0], [9000.0, 5000.0]),
+            ([200.0, 5800.0], [7300.0, 6000.0]),
+            ([3000.0, 200.0], [3200.0, 4100.0]),
+        ] {
             wall(&mut s, dx, a, b);
         }
     }
@@ -124,7 +132,12 @@ fn a_drawing_of_every_storey_side_by_side_becomes_a_building() {
     let r = s.execute("storeyfind", &json!({})).unwrap();
     let used: Vec<_> = r["storeys"].as_array().unwrap().iter().filter(|x| x["use"] == json!(true)).collect();
     assert_eq!(used.iter().map(|x| x["name"].as_str().unwrap()).collect::<Vec<_>>(), ["RDC", "R+1"], "{r}");
-    assert!((used[1]["shift"][0].as_f64().unwrap() + 50_000.0).abs() < 1.0 && used[1]["shift"][1].as_f64().unwrap().abs() < 1.0 && used[1]["aligned"] == json!(true), "{r}");
+    assert!(
+        (used[1]["shift"][0].as_f64().unwrap() + 50_000.0).abs() < 1.0
+            && used[1]["shift"][1].as_f64().unwrap().abs() < 1.0
+            && used[1]["aligned"] == json!(true),
+        "{r}"
+    );
     let folder = dir.join("out").to_string_lossy().into_owned();
     let r = s.execute("storeysplit", &json!({ "folder": folder, "height": 3000 })).unwrap();
     assert_eq!(r["storeys"].as_array().unwrap().len(), 2, "{r}");
@@ -133,8 +146,42 @@ fn a_drawing_of_every_storey_side_by_side_becomes_a_building() {
     assert!((hi.x - lo.x - 9000.0).abs() < 50.0 && (hi.z - lo.z - 6000.0).abs() < 50.0, "{lo:?} {hi:?}");
     assert!(s.docs.iter().any(|d| d.path.as_deref() == Some(plan.as_str()) && d.doc.model.len() == before));
     s.execute("document.switch", &json!({ "index": 0 })).unwrap();
-    for (p, why) in [(json!({ "folder": folder }), "already there"), (json!({}), "folder"), (json!({ "folder": folder, "height": 5 }), "high"), (json!({ "folder": folder, "storeys": [{ "layout": "no" }] }), "no layout")] {
+    for (p, why) in [
+        (json!({ "folder": folder }), "already there"),
+        (json!({}), "folder"),
+        (json!({ "folder": folder, "height": 5 }), "high"),
+        (json!({ "folder": folder, "storeys": [{ "layout": "no" }] }), "no layout"),
+    ] {
         let e = s.execute("storeysplit", &p).unwrap_err().to_string();
         assert!(e.contains(why), "{p}: {e}");
+    }
+}
+
+/// Where a duct or a pipe turns, the elbow meets both lengths: nothing is left open between them.
+#[test]
+fn an_elbow_joins_its_two_lengths() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let runs = [
+        ("ductadd", json!({"points": [[0, 0], [3000, 0], [3000, 3000]], "diameter": 315})),
+        ("ductadd", json!({"points": [[0, 10000], [3000, 10000], [3000, 13000]], "width": 500, "height": 250})),
+        ("pipeadd", json!({"points": [[0, 20000], [3000, 20000], [3000, 23000]], "service": "hotWater", "dn": 50})),
+        ("pipeadd", json!({"points": [[0, 30000], [3000, 30000], [3000, 33000]], "service": "refrigerantPair"})),
+    ];
+    for (command, params) in runs {
+        let r = s.execute(command, &params).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let corners = |k: usize| {
+            let name = r["handles"][k].as_str().unwrap();
+            scene.tris.iter().filter(|t| format!("{:X}", t.handle.0) == name).flat_map(|t| t.p).collect::<Vec<_>>()
+        };
+        let (one, two) = (corners(0), corners(1));
+        // The ends overlap by a hair, so the corners that face each other are within 3 mm.
+        let mut met: Vec<_> =
+            one.iter().filter(|p| two.iter().any(|q| (**p - *q).len() < 3.0)).map(|p| (p.y.round() as i64, p.z.round() as i64)).collect();
+        met.sort_unstable();
+        met.dedup();
+        assert!(met.len() >= 4, "{command} {params}: {met:?}");
     }
 }

@@ -2,6 +2,7 @@
 //! shadows, the sky, and the ground around. Each pixel is worked out once, for the face it shows,
 //! so the cost follows the size of the image and not the number of objects.
 
+use cadcraft_doc::Handle;
 use cadcraft_geom::Vec3;
 use rayon::prelude::*;
 
@@ -106,14 +107,16 @@ impl Face {
             (along, if up.z < 0.0 { up * -1.0 } else { up })
         };
         let c = |x: u8| f32::from(x) / 255.0;
+        // What gives light is bright from every side.
+        let glows = t.finish == crate::finish::of("lamp");
         Some(Face {
             n,
             u: u * mm,
             v: v * mm,
             tile: tile(t.finish),
             rgb: [c(t.rgb.0), c(t.rgb.1), c(t.rgb.2)],
-            sky: (0.52 + 0.05 * n.z + 0.12 * n.dot(eye.back).abs()) as f32,
-            sun: (0.48 * n.dot(sun.back).max(0.0)) as f32,
+            sky: if glows { 1.0 } else { (0.52 + 0.05 * n.z + 0.12 * n.dot(eye.back).abs()) as f32 },
+            sun: if glows { 0.0 } else { (0.48 * n.dot(sun.back).max(0.0)) as f32 },
         })
     }
 }
@@ -142,7 +145,7 @@ pub(crate) fn shade<'a>(scene: &Scene, eye: &Eye, ids: &[u32], tri: &(impl Fn(u3
                 c[..3].copy_from_slice(&rgb.map(byte));
                 continue;
             };
-            *pick = Some(t.handle);
+            *pick = (t.handle != Handle::default()).then_some(t.handle);
             if last.0 != id {
                 last = (id, Face::new(t, eye, sun, mm));
             }

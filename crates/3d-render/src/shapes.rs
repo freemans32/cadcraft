@@ -5,6 +5,7 @@
 
 use std::f64::consts::TAU;
 
+use cadcraft_color::Rgb;
 use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, RiserSize, TerminalKind, TerminalModel};
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -13,31 +14,49 @@ use crate::scene::{GLASS, Ink, Scene, darker};
 
 /// Sides of a round part.
 const SIDES: usize = 20;
+/// Marks that keep their colour in every style.
+const RED: Rgb = Rgb(200, 40, 35);
+const YELLOW: Rgb = Rgb(240, 200, 30);
+const GREEN: Rgb = Rgb(20, 145, 75);
+const LAMP: Rgb = Rgb(255, 250, 225);
 
 /// What a part is made of.
 #[derive(Clone, Copy, PartialEq)]
-enum Of {
+pub(crate) enum Of {
     /// Painted sheet, the colour of the object in the drawing's own styles.
     Case,
     Panel,
     Galvanised,
     Steel,
+    /// Taps, sinks, handles.
+    Chrome,
     Copper,
     /// The fins of a coil.
     Coil,
     /// Openings, grilles seen from outside, plinths.
     Dark,
+    /// Ceramic, white plastic, linen.
+    White,
+    /// Dark sheet.
+    Sheet,
+    Wood,
+    Fabric,
+    /// What gives light.
+    Lamp,
+    Red,
+    Yellow,
+    Green,
     Glass,
 }
 
 #[derive(Clone, Copy)]
-enum Axis {
+pub(crate) enum Axis {
     X,
     Y,
     Z,
 }
 
-type Span = (f64, f64);
+pub(crate) type Span = (f64, f64);
 
 /// Builds an object's parts in its own frame: x along it, y across (−y the front), z up from its
 /// underside, all in mm.
@@ -53,12 +72,12 @@ pub(crate) struct Kit<'a> {
 }
 
 impl Kit<'_> {
-    fn at(&self, x: f64, y: f64, z: f64) -> Vec3 {
+    pub(crate) fn at(&self, x: f64, y: f64, z: f64) -> Vec3 {
         (self.place)(Vec2::new(x / self.mm, y / self.mm)).to3((self.z0 + z) / self.mm)
     }
 
     /// Faces of `poly` (convex) made of `m`; `edges`: its outline drawn too.
-    fn face(&mut self, poly: &[Vec3], m: Of, edges: bool) {
+    pub(crate) fn face(&mut self, poly: &[Vec3], m: Of, edges: bool) {
         let own = self.ink.face();
         let (rgb, finish) = match m {
             Of::Case => (own, of("casing")),
@@ -68,6 +87,15 @@ impl Kit<'_> {
             Of::Copper => (own, of("copper")),
             Of::Coil => (darker(own), of("coil")),
             Of::Dark => (darker(own), of("dark")),
+            Of::White => (own, of("ceramic")),
+            Of::Sheet => (own, of("sheet")),
+            Of::Chrome => (own, of("chrome")),
+            Of::Wood => (own, of("wood")),
+            Of::Fabric => (own, of("fabric")),
+            Of::Lamp => (LAMP, of("lamp")),
+            Of::Red => (RED, of("red")),
+            Of::Yellow => (YELLOW, of("yellow")),
+            Of::Green => (GREEN, of("green")),
             Of::Glass => (GLASS, GLASS_FINISH),
         };
         for k in 1..poly.len().saturating_sub(1) {
@@ -82,12 +110,12 @@ impl Kit<'_> {
     }
 
     /// A box.
-    fn block(&mut self, x: Span, y: Span, z: Span, m: Of) {
+    pub(crate) fn block(&mut self, x: Span, y: Span, z: Span, m: Of) {
         self.taper((x, y, z.0), (x, y, z.1), m);
     }
 
     /// A box whose top is not the size of its bottom.
-    fn taper(&mut self, (x0, y0, z0): (Span, Span, f64), (x1, y1, z1): (Span, Span, f64), m: Of) {
+    pub(crate) fn taper(&mut self, (x0, y0, z0): (Span, Span, f64), (x1, y1, z1): (Span, Span, f64), m: Of) {
         let ring = |s: &Self, x: Span, y: Span, z: f64| [s.at(x.0, y.0, z), s.at(x.1, y.0, z), s.at(x.1, y.1, z), s.at(x.0, y.1, z)];
         let (a, b) = (ring(self, x0, y0, z0), ring(self, x1, y1, z1));
         self.face(&a, m, true);
@@ -96,7 +124,7 @@ impl Kit<'_> {
     }
 
     /// The faces between two outlines of as many points.
-    fn sides(&mut self, a: &[Vec3], b: &[Vec3], m: Of, edges: bool) {
+    pub(crate) fn sides(&mut self, a: &[Vec3], b: &[Vec3], m: Of, edges: bool) {
         for k in 0..a.len() {
             let n = (k + 1) % a.len();
             self.face(&[a[k], a[n], b[n], b[k]], m, false);
@@ -108,7 +136,7 @@ impl Kit<'_> {
     }
 
     /// A circle about (`x`, `y`, `z`), square to `axis`.
-    fn circle(&self, (x, y, z): (f64, f64, f64), axis: Axis, r: f64) -> Vec<Vec3> {
+    pub(crate) fn circle(&self, (x, y, z): (f64, f64, f64), axis: Axis, r: f64) -> Vec<Vec3> {
         (0..SIDES)
             .map(|k| (k as f64 / SIDES as f64 * TAU).sin_cos())
             .map(|(s, c)| match axis {
@@ -121,7 +149,7 @@ impl Kit<'_> {
 
     /// A round part along `axis` from `from` to `to`, `r0` wide at one end and `r1` at the other; the
     /// middle is `c` (its number along the axis is not looked at).
-    fn cone(&mut self, c: (f64, f64, f64), axis: Axis, (from, to): Span, (r0, r1): Span, m: Of, closed: bool) {
+    pub(crate) fn cone(&mut self, c: (f64, f64, f64), axis: Axis, (from, to): Span, (r0, r1): Span, m: Of, closed: bool) {
         let on = |t: f64| match axis {
             Axis::X => (t, c.1, c.2),
             Axis::Y => (c.0, t, c.2),
@@ -135,12 +163,12 @@ impl Kit<'_> {
         }
     }
 
-    fn rod(&mut self, c: (f64, f64, f64), axis: Axis, span: Span, r: f64, m: Of) {
+    pub(crate) fn rod(&mut self, c: (f64, f64, f64), axis: Axis, span: Span, r: f64, m: Of) {
         self.cone(c, axis, span, (r, r), m, true);
     }
 
     /// A fan of radius `r` in its shroud: from `inside` to `out` along `axis`, seen from `out`.
-    fn fan(&mut self, c: (f64, f64, f64), axis: Axis, inside: f64, out: f64, r: f64) {
+    pub(crate) fn fan(&mut self, c: (f64, f64, f64), axis: Axis, inside: f64, out: f64, r: f64) {
         self.cone(c, axis, (inside, out), (r, r), Of::Case, false);
         let on = |t: f64| match axis {
             Axis::X => (t, c.1, c.2),
@@ -183,7 +211,7 @@ impl Kit<'_> {
         }
     }
 
-    fn outline(&mut self, ring: &[Vec3]) {
+    pub(crate) fn outline(&mut self, ring: &[Vec3]) {
         let ink = Ink { rgb: darker(self.ink.face()), aci7: false };
         for k in 0..ring.len() {
             self.scene.seg(ring[k], ring[(k + 1) % ring.len()], ink, self.handle);
@@ -191,7 +219,7 @@ impl Kit<'_> {
     }
 
     /// `profile` (y, z), convex, drawn out along x.
-    fn along(&mut self, x: Span, profile: &[(f64, f64)], m: Of) {
+    pub(crate) fn along(&mut self, x: Span, profile: &[(f64, f64)], m: Of) {
         let ring = |s: &Self, x: f64| profile.iter().map(|&(y, z)| s.at(x, y, z)).collect::<Vec<_>>();
         let (a, b) = (ring(self, x.0), ring(self, x.1));
         self.face(&a, m, true);
@@ -200,7 +228,7 @@ impl Kit<'_> {
     }
 
     /// A grille of level blades on an upright face at `y`, looking to −y (or +y when `back`): a dark opening and tilted blades in front of it, `deep` in all.
-    fn louvre(&mut self, x: Span, z: Span, y: f64, deep: f64, back: bool, step: f64) {
+    pub(crate) fn louvre(&mut self, x: Span, z: Span, y: f64, deep: f64, back: bool, step: f64) {
         let out = if back { -1.0 } else { 1.0 };
         let hole = [
             self.at(x.0, y + out * deep, z.0),
@@ -224,7 +252,7 @@ impl Kit<'_> {
     }
 
     /// Blades along x under a ceiling: a dark opening at `z.1` and blades down to `z.0`.
-    fn blades(&mut self, x: Span, y: Span, z: Span, step: f64) {
+    pub(crate) fn blades(&mut self, x: Span, y: Span, z: Span, step: f64) {
         let hole = [self.at(x.0, y.0, z.1), self.at(x.1, y.0, z.1), self.at(x.1, y.1, z.1), self.at(x.0, y.1, z.1)];
         self.face(&hole, Of::Dark, true);
         let n = (((y.1 - y.0) / step).round() as usize).clamp(1, 30);
@@ -237,7 +265,7 @@ impl Kit<'_> {
     }
 
     /// The four sides of a frame round an opening.
-    fn frame(&mut self, x: Span, y: Span, z: Span, wide: f64) {
+    pub(crate) fn frame(&mut self, x: Span, y: Span, z: Span, wide: f64) {
         self.block(x, (y.0, y.0 + wide), z, Of::Case);
         self.block(x, (y.1 - wide, y.1), z, Of::Case);
         self.block((x.0, x.0 + wide), (y.0 + wide, y.1 - wide), z, Of::Case);
@@ -245,10 +273,20 @@ impl Kit<'_> {
     }
 
     /// A duct connection of `size` out of an upright side: `axis` X or Y, from `from` to `to`, its middle at `c`.
-    fn collar(&mut self, c: (f64, f64, f64), axis: Axis, span: Span, size: RiserSize) {
+    pub(crate) fn collar(&mut self, c: (f64, f64, f64), axis: Axis, span: Span, size: RiserSize) {
         let s = (span.0.min(span.1), span.0.max(span.1));
         match size {
-            RiserSize::Round { diameter_mm } => self.rod(c, axis, s, diameter_mm / 2.0, Of::Galvanised),
+            RiserSize::Round { diameter_mm } => {
+                // Open, with the bead its duct is pushed over.
+                let r = diameter_mm / 2.0;
+                self.cone(c, axis, s, (r, r), Of::Galvanised, false);
+                let (mid, bead) = ((s.0 + s.1) / 2.0, ((s.1 - s.0) * 0.12).min(12.0));
+                self.rod(c, axis, (mid - bead, mid + bead), r + 6.0, Of::Galvanised);
+                for t in [s.0, s.1] {
+                    let ring = self.circle(if matches!(axis, Axis::X) { (t, c.1, c.2) } else { (c.0, t, c.2) }, axis, r);
+                    self.face(&ring, Of::Dark, true);
+                }
+            }
             RiserSize::Rectangular { width_mm, height_mm } => {
                 let (w, z) = (width_mm / 2.0, (c.2 - height_mm / 2.0, c.2 + height_mm / 2.0));
                 match axis {
@@ -467,7 +505,13 @@ impl Kit<'_> {
                     let step = (b - z.0) / n as f64;
                     for k in 0..n {
                         let low = z.0 + step * k as f64;
-                        self.block((-a, a), (-hy + 22.0, -hy + 29.0), (low, low + step * 0.9), if k % 3 == 1 { Of::Case } else { Of::Dark });
+                        // A patch panel and its ports, a switch and its lights, a server.
+                        self.block((-a, a), (-hy + 22.0, -hy + 29.0), (low, low + step * 0.9), if k % 3 == 1 { Of::Panel } else { Of::Dark });
+                        let (r, m) = if k % 3 == 1 { (9.0, Of::Dark) } else { (4.0, Of::Green) };
+                        for p in 0..if k % 3 == 2 { 2 } else { 12 } {
+                            let (x, z) = (-a * 0.86 + 1.72 * a * (f64::from(p) + 0.5) / 12.0, low + step * 0.45);
+                            self.block((x - r, x + r), (-hy + 20.0, -hy + 22.0), (z - r, z + r), m);
+                        }
                     }
                     let pane = [self.at(-a, -hy + 5.0, z.0), self.at(a, -hy + 5.0, z.0), self.at(a, -hy + 5.0, b), self.at(-a, -hy + 5.0, b)];
                     self.face(&pane, Of::Glass, false);
@@ -574,12 +618,15 @@ impl Kit<'_> {
             self.block((hx * 0.55, hx * 0.85), (-hy - 40.0, -hy), (h * 0.35, h * 0.65), Of::Dark);
             return;
         }
+        if a.kind == AhuKind::DoubleFlow {
+            return self.flat_unit((hx, hy, h));
+        }
         let foot = (h * 0.08).clamp(40.0, 120.0);
         let bar = (h.min(2.0 * hy) * 0.035).clamp(15.0, 50.0);
         self.block((-hx, hx), (-hy, -hy + bar * 1.5), (0.0, foot), Of::Steel);
         self.block((-hx, hx), (hy - bar * 1.5, hy), (0.0, foot), Of::Steel);
         let sections = (a.width_mm / 850.0).round().clamp(2.0, 10.0) as usize;
-        let decks = if h > 1400.0 && matches!(a.kind, AhuKind::DoubleFlow | AhuKind::StackedDoubleFlow) { 2u32 } else { 1 };
+        let decks = if stacked { 2u32 } else { 1 };
         self.block((-hx + 4.0, hx - 4.0), (-hy + 4.0, hy - 4.0), (foot + 4.0, h - 4.0), Of::Case);
         // The frame: rails along, posts between the sections.
         for k in 0..=decks {
@@ -631,6 +678,48 @@ impl Kit<'_> {
             self.face(&r, Of::Galvanised, true);
             self.face(&[l[1], r[1], r[2], l[2]], Of::Galvanised, true);
             self.face(&[l[0], r[0], r[2], l[2]], Of::Dark, true);
+        }
+    }
+
+    /// A double-flow unit hung under a ceiling: a low casing of dark sheet, its long side in screwed
+    /// panels, one of them with a handle, and its isolator.
+    fn flat_unit(&mut self, (hx, hy, h): (f64, f64, f64)) {
+        self.block((-hx, hx), (-hy, hy), (0.0, h), Of::Sheet);
+        for x in [(-hx - 2.0, -hx), (hx, hx + 2.0)] {
+            self.block(x, (-hy + 20.0, hy - 20.0), (20.0, h - 20.0), Of::Dark);
+        }
+        let front = -hy;
+        let joints = [-1.0, -0.84, -0.68, -0.42, 0.34, 0.86, 1.0].map(|k| k * hx);
+        for w in joints.windows(2) {
+            let (a, b) = (w[0] + 3.0, w[1] - 3.0);
+            self.block((a, b), (front - 3.0, front), (4.0, h - 4.0), Of::Sheet);
+            for (x, z) in [(a + 18.0, 22.0), (b - 18.0, 22.0), (a + 18.0, h - 22.0), (b - 18.0, h - 22.0)] {
+                self.rod((x, 0.0, z), Axis::Y, (front - 6.0, front - 3.0), 5.0, Of::Steel);
+            }
+        }
+        // The handle of the filters' door.
+        let (x, z) = (-hx * 0.06, h * 0.5);
+        let grip = (h * 0.17).min(90.0);
+        for s in [-1.0, 1.0] {
+            self.block((x - 11.0, x + 11.0), (front - 42.0, front - 3.0), (z + s * grip - 11.0, z + s * grip + 11.0), Of::Dark);
+        }
+        self.block((x - 11.0, x + 11.0), (front - 56.0, front - 40.0), (z - grip - 11.0, z + grip + 11.0), Of::Dark);
+        // The isolator, two sockets under it, the glands over it and the plates.
+        let x = hx * 0.34 + 75.0;
+        self.isolator((x, front - 3.0, h * 0.55));
+        for k in [-22.0, 22.0] {
+            self.block((x + k - 15.0, x + k + 15.0), (front - 20.0, front - 3.0), (h * 0.55 - 100.0, h * 0.55 - 62.0), Of::Dark);
+        }
+        for k in [-28.0, 0.0, 28.0] {
+            self.rod((x + k, 0.0, h * 0.86), Axis::Y, (front - 18.0, front - 3.0), 10.0, Of::Dark);
+        }
+        self.block((hx * 0.34 - 170.0, hx * 0.34 - 40.0), (front - 5.0, front - 3.0), (h * 0.78, h * 0.94), Of::White);
+        self.block((hx * 0.86 - 120.0, hx * 0.86 - 25.0), (front - 5.0, front - 3.0), (h * 0.86, h * 0.94), Of::White);
+        // What it hangs from.
+        for (x, y) in [(-0.8, -1.0), (0.8, -1.0), (-0.8, 1.0), (0.8, 1.0)] {
+            let (x, y) = (x * hx, y * (hy + 22.0));
+            self.block((x - 25.0, x + 25.0), ((y - 22.0).min(y + 22.0), y + 22.0), (h - 6.0, h), Of::Steel);
+            self.rod((x, y, 0.0), Axis::Z, (h, h + 150.0), 5.0, Of::Steel);
         }
     }
 
@@ -688,7 +777,94 @@ impl Kit<'_> {
                 self.rod(c, Axis::X, (-hx, hx), (hy * 0.5).min(h * 0.3), Of::Copper);
                 self.block((-hx * 0.9, hx * 0.9), (-hy, hy), (h * 0.44, h * 0.56), Of::Steel);
             }
-            P::BranchBox => self.block((-hx, hx), (-hy, hy), (0.0, h), Of::Galvanised),
+            P::BranchBox => {
+                self.block((-hx, hx), (-hy, hy), (0.0, h), Of::Galvanised);
+                self.block((-hx * 0.9, hx * 0.2), (-hy - 4.0, -hy), (h * 0.1, h * 0.9), Of::Panel);
+                let n = (l / 90.0).floor().clamp(2.0, 12.0);
+                for k in 0..n as u32 {
+                    let x = -hx + l * (f64::from(k) + 0.5) / n;
+                    for (z, r) in [(0.3, 6.0), (0.65, 10.0)] {
+                        self.rod((x, 0.0, z * h), Axis::Y, (hy, hy + 60.0), r, Of::Copper);
+                    }
+                }
+            }
+            P::RefnetJoint => {
+                let r = (hy * 0.35).min(h * 0.4);
+                self.rod((0.0, 0.0, h / 2.0), Axis::X, (-hx, hx), r, Of::Copper);
+                self.rod((0.0, hy * 0.6, h / 2.0), Axis::X, (-hx * 0.2, hx), r * 0.8, Of::Copper);
+                self.block((-hx * 0.35, -hx * 0.1), (-r, hy * 0.6 + r * 0.8), (h / 2.0 - r, h / 2.0 + r), Of::Copper);
+            }
+            P::Reducer => {
+                let r = hy.min(h / 2.0);
+                self.cone(c, Axis::X, (-hx, -hx * 0.4), (r, r), Of::Steel, true);
+                self.cone(c, Axis::X, (-hx * 0.4, hx * 0.4), (r, r * 0.65), Of::Steel, false);
+                self.cone(c, Axis::X, (hx * 0.4, hx), (r * 0.65, r * 0.65), Of::Steel, true);
+            }
+            P::FlexConnector => {
+                let r = hy.min(h / 2.0);
+                for s in [(-hx, -hx * 0.75), (hx * 0.75, hx)] {
+                    self.rod(c, Axis::X, s, r, Of::Steel);
+                }
+                for k in 0..5 {
+                    let x = hx * (-0.75 + 0.3 * f64::from(k));
+                    self.cone(c, Axis::X, (x, x + hx * 0.15), (r * 0.6, r * 0.85), Of::Dark, false);
+                    self.cone(c, Axis::X, (x + hx * 0.15, x + hx * 0.3), (r * 0.85, r * 0.6), Of::Dark, false);
+                }
+            }
+            P::Thermometer | P::PressureGauge | P::Sensor => {
+                // A dial on its stem, facing the front.
+                let r = hx.min(h * 0.32).max(20.0);
+                self.rod((0.0, 0.0, 0.0), Axis::Z, (h * 0.2, h - r), r * 0.18, Of::Copper);
+                self.rod((0.0, 0.0, h - r), Axis::Y, (-r * 0.45, r * 0.2), r, Of::Dark);
+                let face = self.circle((0.0, -r * 0.45 - 1.0, h - r), Axis::Y, r * 0.86);
+                self.face(&face, Of::White, false);
+                self.block((-r * 0.05, r * 0.05), (-r * 0.45 - 3.0, -r * 0.45 - 1.5), (h - r, h - r * 0.35), Of::Red);
+            }
+            P::FlowMeter | P::EnergyMeter | P::FillingGroup | P::Disconnector => {
+                let r = hy.min(h / 2.0) * 0.5;
+                self.rod(c, Axis::X, (-hx, hx), r * 0.75, Of::Copper);
+                self.rod(c, Axis::X, (-hx * 0.45, hx * 0.45), r, Of::Copper);
+                self.block((-hx * 0.4, hx * 0.4), (-hy * 0.8, hy * 0.8), (h * 0.72, h), Of::Panel);
+                self.block((-hx * 0.28, hx * 0.28), (-hy * 0.8 - 2.0, -hy * 0.8), (h * 0.80, h * 0.94), Of::Dark);
+            }
+            P::ControlValve | P::ThreeWayValve | P::PicValve => {
+                // Its body, and the actuator over it.
+                let r = hy.min(h / 2.0) * 0.5;
+                let axis = (0.0, 0.0, h * 0.32);
+                self.rod(axis, Axis::X, (-hx, hx), r * 0.75, Of::Steel);
+                for s in [(-hx, -hx * 0.82), (hx * 0.82, hx)] {
+                    self.rod(axis, Axis::X, s, r * 1.15, Of::Steel);
+                }
+                if kind == P::ThreeWayValve {
+                    self.rod(axis, Axis::Y, (-hy, 0.0), r * 0.75, Of::Steel);
+                }
+                self.rod((0.0, 0.0, 0.0), Axis::Z, (h * 0.32, h * 0.6), r * 0.35, Of::Steel);
+                self.block((-hx * 0.42, hx * 0.42), (-hy * 0.8, hy * 0.8), (h * 0.58, h), Of::Panel);
+                self.block((-hx * 0.42, hx * 0.42), (-hy * 0.8 - 1.0, -hy * 0.8), (h * 0.74, h * 0.80), Of::Green);
+            }
+            P::CheckValve | P::Strainer => {
+                let r = hy.min(h / 2.0) * 0.6;
+                self.rod(c, Axis::X, (-hx, hx), r * 0.7, Of::Steel);
+                self.rod(c, Axis::X, (-hx * 0.4, hx * 0.4), r, Of::Steel);
+                for s in [(-hx, -hx * 0.84), (hx * 0.84, hx)] {
+                    self.rod(c, Axis::X, s, r * 1.2, Of::Steel);
+                }
+                if kind == P::Strainer {
+                    // The basket's branch, down.
+                    self.rod((hx * 0.15, 0.0, 0.0), Axis::Z, (0.0, h / 2.0), r * 0.6, Of::Steel);
+                }
+            }
+            P::IsolationValve | P::ButterflyValve | P::DrainValve => {
+                // A quarter-turn valve: its body and its lever along the pipe.
+                let r = hy.min(h / 2.0) * 0.6;
+                let body = if kind == P::ButterflyValve { hx * 0.35 } else { hx };
+                self.rod(c, Axis::X, (-body, body), r, Of::Steel);
+                for s in [(-body, -body * 0.8), (body * 0.8, body)] {
+                    self.rod(c, Axis::X, s, r * 1.15, Of::Steel);
+                }
+                self.rod(c, Axis::Z, (h / 2.0, h * 0.95), r * 0.22, Of::Steel);
+                self.block((-r * 0.25, hx.max(r * 2.0)), (-r * 0.18, r * 0.18), (h * 0.93, h), Of::Red);
+            }
             _ => {
                 // A fitting on the pipe: a body between two flanges, its stem and its handwheel.
                 let r = hy.min(h / 2.0) * 0.55;
