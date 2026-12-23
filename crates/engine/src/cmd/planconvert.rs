@@ -48,7 +48,7 @@ pub const ROLES: &[Role] = &[
         group: "Other",
         words: &[
             "cote", "cotation", "dim", "texte", "text", "annot", "hach", "hatch", "defpoints", "axe", "axis", "grille", "grid", "cartouche", "titre",
-            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue",
+            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue", "marque", "marker",
         ],
         makes: &[], blocks: false
     },
@@ -250,7 +250,7 @@ fn content_doubt(role: &str, c: &Content) -> Option<&'static str> {
         "column" if c.circles + c.blocks + c.closed == 0 => Some("noSymbols"),
         // Doors and windows can also be drawn as lines (a swing arc, rectangles); furniture can be blocks or closed outlines, fixtures are blocks.
         "door" if c.blocks + c.arcs == 0 => Some("noBlocks"),
-        "window" if c.blocks + c.closed == 0 => Some("noBlocks"),
+        "window" if c.blocks + c.closed + c.lines + c.open + c.arcs == 0 => Some("noBlocks"),
         "furniture" if c.blocks + c.closed == 0 => Some("noBlocks"),
         "sanitary" if c.blocks == 0 => Some("noBlocks"),
         _ => None,
@@ -279,6 +279,10 @@ fn detect_layer(name: &str, c: &Content, ducts: u64) -> (String, &'static str, O
 
 fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<String>) {
     let n = spoken(name);
+    // A mark (a number, a bubble) names a door or a window but is none.
+    if says(&n, &["marque", "marker"]) {
+        return ("ignore".into(), "name", None);
+    }
     let by_words = if says(&n, WINDOW_WORDS) || says(&n, &["fen", "fenêtre", "chassis", "châssis"]) {
         Some("window")
     } else if says(&n, DOOR_WORDS) {
@@ -611,7 +615,7 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
         }
     }
     // Doors and windows drawn as lines (a swing arc, a few rectangles) are made from their shapes.
-    let (made, left) = linework_openings(s, a)?;
+    let (made, left, stroked) = linework_openings(s, a)?;
     done.made += made;
     done.skipped += left;
     if done.skipped > 0 {
@@ -619,6 +623,13 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
     }
     if made > 0 {
         done.notes.push("Doors and windows drawn as lines were made from their shapes: check the side each opens to.".into());
+    }
+    if stroked > 0 {
+        done.notes.push("Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them.".into());
+    }
+    let windows = s.doc()?.model.iter().filter(|e| cadcraft_doc::opening_of(e).is_some_and(|o| o.kind == cadcraft_doc::OpeningKind::Window)).count();
+    if windows == 0 && !a.layers_of("window").is_empty() {
+        done.notes.push("The window layers hold no window that could be made: no gap of the walls has window lines across it.".into());
     }
     Ok(done)
 }
@@ -667,52 +678,216 @@ fn wall_distance(walls: &[Vec<Vec2>], p: Vec2) -> f64 {
     wall_nearest(walls, p).0
 }
 
-/// The closed outlines of `handles`' layers grouped when their boxes touch: the box (low corner, high corner) of each group.
-fn grouped_boxes(d: &Drawing, layers: &[String]) -> Vec<(Vec2, Vec2)> {
-    let mut boxes: Vec<(Vec2, Vec2)> = d
+/// The closed outlines of the window layers, grouped when they overlap (a frame and its glass): the corners of each group.
+/// Sorted by their left side, so each is only compared with those it may reach.
+fn grouped_outlines(d: &Drawing, layers: &[String]) -> Vec<Vec<Vec2>> {
+    let shapes: Vec<(Vec2, Vec2, Vec<Vec2>)> = d
         .model
         .iter()
         .filter(|e| same(&e.common.layer, layers))
         .filter_map(|e| match &e.kind {
-            EntityKind::LwPolyline(p) if p.closed && !p.vertices.is_empty() => Some(p.vertices.iter().fold((p.vertices[0].p, p.vertices[0].p), |(lo, hi), v| {
-                (Vec2::new(lo.x.min(v.p.x), lo.y.min(v.p.y)), Vec2::new(hi.x.max(v.p.x), hi.y.max(v.p.y)))
-            })),
+            EntityKind::LwPolyline(p) if p.closed && !p.vertices.is_empty() => {
+                let pts: Vec<Vec2> = p.vertices.iter().map(|v| v.p).collect();
+                let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(lo, hi), v| (Vec2::new(lo.x.min(v.x), lo.y.min(v.y)), Vec2::new(hi.x.max(v.x), hi.y.max(v.y))));
+                Some((lo, hi, pts))
+            }
             _ => None,
         })
         .take(MAX_MADE)
         .collect();
-    loop {
-        let mut merged = false;
-        'scan: for i in 0..boxes.len() {
-            for j in (i + 1)..boxes.len() {
-                let (a, b) = (boxes[i], boxes[j]);
-                if a.0.x <= b.1.x && b.0.x <= a.1.x && a.0.y <= b.1.y && b.0.y <= a.1.y {
-                    boxes[i] = (Vec2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), Vec2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)));
-                    boxes.swap_remove(j);
-                    merged = true;
-                    break 'scan;
+    let mut order: Vec<usize> = (0..shapes.len()).collect();
+    order.sort_by(|&a, &b| shapes[a].0.x.total_cmp(&shapes[b].0.x));
+    let mut root: Vec<usize> = (0..shapes.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    for (k, &i) in order.iter().enumerate() {
+        for &j in &order[k + 1..] {
+            if shapes[j].0.x > shapes[i].1.x {
+                break;
+            }
+            if shapes[i].0.y <= shapes[j].1.y && shapes[j].0.y <= shapes[i].1.y {
+                let (a, b) = (find(&mut root, i), find(&mut root, j));
+                root[a] = b;
+            }
+        }
+    }
+    let mut groups: BTreeMap<usize, Vec<Vec2>> = BTreeMap::new();
+    for (i, shape) in shapes.iter().enumerate() {
+        let r = find(&mut root, i);
+        groups.entry(r).or_default().extend(shape.2.iter().copied());
+    }
+    groups.into_values().collect()
+}
+
+/// A gap in a wall: two pieces of the same thickness that stop face to face on one line. `a` is the end of the first piece, `dir` the way
+/// across the gap, `len` its width (drawing units), `thick` the walls' thickness (mm).
+struct Gap {
+    a: Vec2,
+    dir: Vec2,
+    len: f64,
+    thick: f64,
+}
+
+/// The gaps of the walls: each end of a wall with the nearest end of another of the same thickness that faces it on its line, 0.3 to 4 m
+/// away, with no wall across.
+fn wall_gaps(d: &Drawing, mm: f64) -> Vec<Gap> {
+    let mut ends: Vec<(Vec2, Vec2, f64)> = Vec::new();
+    let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
+    for e in d.model.iter() {
+        let (Some(path), Some(w)) = (wall_path(e), cadcraft_doc::wall_of(e)) else { continue };
+        let n = path.len();
+        if n < 2 {
+            continue;
+        }
+        segs.extend(path.windows(2).map(|p| (p[0], p[1])));
+        let t = w.style.thickness();
+        ends.push((path[0], (path[0] - path[1]).normalized(), t));
+        ends.push((path[n - 1], (path[n - 1] - path[n - 2]).normalized(), t));
+    }
+    let mut pairs = std::collections::BTreeSet::new();
+    let mut gaps = Vec::new();
+    for (i, &(p, u, t)) in ends.iter().enumerate() {
+        let tol = (t * 0.3).max(20.0) / mm;
+        let best = ends
+            .iter()
+            .enumerate()
+            .filter(|(j, (_, v, tq))| *j != i && (tq - t).abs() <= 0.1 * t.max(*tq) + 1.0 && v.dot(u) < -0.99)
+            .filter_map(|(j, (q, ..))| {
+                let along = (*q - p).dot(u);
+                ((300.0..=4000.0).contains(&(along * mm)) && (*q - p).cross(u).abs() <= tol).then_some((j, along))
+            })
+            .min_by(|x, y| x.1.total_cmp(&y.1));
+        let Some((j, len)) = best else { continue };
+        let mid = p + u * (len / 2.0);
+        if !pairs.insert((i.min(j), i.max(j))) || segs.iter().any(|(a, b)| super::roof::dist_to_segment(mid, *a, *b) * mm < t / 2.0) {
+            continue;
+        }
+        gaps.push(Gap { a: p, dir: u, len, thick: t });
+    }
+    gaps
+}
+
+/// The strokes of `layers`: lines, polyline sides and arcs (as chords, with the arc they come from).
+fn strokes(d: &Drawing, layers: &[String]) -> Vec<(Vec2, Vec2, Option<usize>)> {
+    let mut out = Vec::new();
+    for (n, e) in d.model.iter().enumerate().filter(|(_, e)| same(&e.common.layer, layers)) {
+        match &e.kind {
+            EntityKind::Line(l) => out.push((Vec2::new(l.a.x, l.a.y), Vec2::new(l.b.x, l.b.y), None)),
+            EntityKind::LwPolyline(p) => {
+                let pts: Vec<Vec2> = p.vertices.iter().map(|v| v.p).collect();
+                out.extend(pts.windows(2).map(|w| (w[0], w[1], None)));
+                if p.closed && pts.len() > 2 {
+                    out.push((pts[pts.len() - 1], pts[0], None));
+                }
+            }
+            EntityKind::Arc(c) => {
+                let c0 = Vec2::new(c.center.x, c.center.y);
+                let sweep = (c.end - c.start).rem_euclid(std::f64::consts::TAU);
+                let at = |k: f64| c0 + Vec2::from_angle(c.start + sweep * k / 8.0) * c.radius;
+                out.extend((0..8).map(|k| (at(k as f64), at(k as f64 + 1.0), Some(n))));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Windows drawn as lines in the gaps of the walls: for each gap the window strokes that cross it, as (centre, width mm, style). Strokes
+/// covering under half the gap leave it a passage; strokes in two runs apart (a pier the walls do not show) make two windows.
+fn gap_windows(gaps: &[Gap], strokes: &[(Vec2, Vec2, Option<usize>)], mm: f64) -> Vec<(usize, Vec2, f64, &'static str)> {
+    // A grid of 1 m cells, so a gap looks only at the strokes near it.
+    let cell = 1000.0 / mm;
+    let key = |p: Vec2| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    for (i, (a, b, _)) in strokes.iter().enumerate() {
+        // A stroke longer than 20 m is no part of a window.
+        if a.dist(*b) * mm > 20_000.0 {
+            continue;
+        }
+        let (k0, k1) = (key(Vec2::new(a.x.min(b.x), a.y.min(b.y))), key(Vec2::new(a.x.max(b.x), a.y.max(b.y))));
+        for x in k0.0..=k1.0 {
+            for y in k0.1..=k1.1 {
+                grid.entry((x, y)).or_default().push(i);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (g, gap) in gaps.iter().enumerate() {
+        let half = (gap.thick / 2.0 + 50.0) / mm;
+        let b = gap.a + gap.dir * gap.len;
+        let normal = Vec2::new(-gap.dir.y, gap.dir.x);
+        let (k0, k1) = (key(Vec2::new(gap.a.x.min(b.x) - half, gap.a.y.min(b.y) - half)), key(Vec2::new(gap.a.x.max(b.x) + half, gap.a.y.max(b.y) + half)));
+        let mut near: Vec<usize> = (k0.0..=k1.0).flat_map(|x| (k0.1..=k1.1).map(move |y| (x, y))).filter_map(|k| grid.get(&k)).flatten().copied().collect();
+        near.sort_unstable();
+        near.dedup();
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        let mut arcs = std::collections::BTreeSet::new();
+        for i in near {
+            let (p, q, arc) = strokes[i];
+            let (ua, va, ub, vb) = ((p - gap.a).dot(gap.dir), (p - gap.a).dot(normal), (q - gap.a).dot(gap.dir), (q - gap.a).dot(normal));
+            // The part of the stroke within the wall's thickness.
+            let (t0, t1) = if (vb - va).abs() < 1e-12 {
+                if va.abs() > half { continue } else { (0.0, 1.0) }
+            } else {
+                let (x, y) = ((-half - va) / (vb - va), (half - va) / (vb - va));
+                (x.min(y).max(0.0), x.max(y).min(1.0))
+            };
+            if t0 > t1 {
+                continue;
+            }
+            let (s0, s1) = (ua + (ub - ua) * t0, ua + (ub - ua) * t1);
+            let (lo, hi) = (s0.min(s1).max(0.0), s0.max(s1).min(gap.len));
+            if hi > lo {
+                spans.push((lo, hi));
+                if let Some(a) = arc {
+                    arcs.insert(a);
                 }
             }
         }
-        if !merged {
-            return boxes;
+        spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut runs: Vec<(f64, f64)> = Vec::new();
+        for (lo, hi) in spans {
+            match runs.last_mut() {
+                Some(r) if lo <= r.1 + 60.0 / mm => r.1 = r.1.max(hi),
+                _ => runs.push((lo, hi)),
+            }
+        }
+        runs.retain(|r| (r.1 - r.0) * mm >= 300.0);
+        if runs.iter().map(|r| r.1 - r.0).sum::<f64>() < gap.len * 0.5 {
+            continue;
+        }
+        let style = match arcs.len() {
+            0 => "standard",
+            1 => "casement",
+            _ => "doubleCasement",
+        };
+        if runs.len() == 1 {
+            out.push((g, gap.a + gap.dir * (gap.len / 2.0), gap.len * mm, style));
+        } else {
+            out.extend(runs.iter().map(|r| (g, gap.a + gap.dir * ((r.0 + r.1) / 2.0), (r.1 - r.0) * mm, style)));
         }
     }
+    out
 }
 
 /// Doors from the swing arcs of the door layers, windows from the grouped rectangles of the window layers, each put on the wall it touches.
-/// Returns how many were made and how many were left (no wall near).
-fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
+/// Returns how many were made, how many were left (no wall near) and how many of the made are windows found in a gap of the walls.
+fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize)> {
     let (door_layers, window_layers) = (a.layers_of("door").to_vec(), a.layers_of("window").to_vec());
     if door_layers.is_empty() && window_layers.is_empty() {
-        return Ok((0, 0));
+        return Ok((0, 0, 0));
     }
     let d = s.doc()?;
     let mm = units_mm(d);
     let near = 450.0 / mm;
     let walls: Vec<Vec<Vec2>> = d.model.iter().filter_map(|e| wall_path(e)).collect();
     if walls.is_empty() {
-        return Ok((0, 0));
+        return Ok((0, 0, 0));
     }
     let mut todo: Vec<(&str, Vec2, f64)> = Vec::new();
     for e in d.model.iter() {
@@ -742,10 +917,22 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
         let on = wall_line_point(&walls, centre);
         todo.push(("door", on, if wall_distance(&walls, centre) <= 1.3 * near { long } else { -1.0 }));
     }
-    for (lo, hi) in grouped_boxes(d, &window_layers) {
-        let (w, h) = (hi.x - lo.x, hi.y - lo.y);
-        let centre = (lo + hi) / 2.0;
-        let long = w.max(h) * mm;
+    // Windows drawn as closed outlines on a wall that runs through them; those in a gap are made from the gap below.
+    let gaps = wall_gaps(d, mm);
+    let in_gap = |p: Vec2| gaps.iter().any(|g| {
+        let along = (p - g.a).dot(g.dir);
+        along >= 0.0 && along <= g.len && (p - g.a).cross(g.dir).abs() * mm <= g.thick / 2.0 + 100.0
+    });
+    for pts in grouped_outlines(d, &window_layers) {
+        let centre = pts.iter().fold(Vec2::new(0.0, 0.0), |a, p| a + *p) / pts.len() as f64;
+        if in_gap(centre) {
+            continue;
+        }
+        // Measured along the wall, so a wall askew on the page is measured right.
+        let (_, foot) = wall_nearest(&walls, centre);
+        let dir = walls.iter().flat_map(|w| w.windows(2)).find(|s| super::roof::dist_to_segment(foot, s[0], s[1]) < 1e-9).map_or(Vec2::new(1.0, 0.0), |s| (s[1] - s[0]).normalized());
+        let (lo, hi) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.dot(dir)), hi.max(p.dot(dir))));
+        let long = (hi - lo) * mm;
         if long < 300.0 {
             continue;
         }
@@ -769,7 +956,24 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize)> {
             left += 1;
         }
     }
-    Ok((made, left))
+    // Windows drawn as lines in the gaps the wall lines leave (the doors are in theirs by now).
+    let d = s.doc()?;
+    let gaps = wall_gaps(d, mm);
+    let found = gap_windows(&gaps, &strokes(d, &window_layers), mm);
+    let mut bridged = std::collections::BTreeSet::new();
+    let mut stroked = 0;
+    for (g, at, width, style) in found.into_iter().take(MAX_MADE) {
+        if bridged.insert(g) {
+            bridge_gap(s, gaps[g].a + gaps[g].dir * (gaps[g].len / 2.0), gaps[g].len * mm, None);
+        }
+        if add_opening(s, at, "window", width, &json!({ "style": style })).is_ok() {
+            made += 1;
+            stroked += 1;
+        } else {
+            left += 1;
+        }
+    }
+    Ok((made, left, stroked))
 }
 
 /// An opening of `kind` at `at`, as wide as `width` mm when the wall is long enough, else as wide as fits (a plan's door is often drawn wider

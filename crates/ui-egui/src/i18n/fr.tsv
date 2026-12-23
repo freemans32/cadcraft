@@ -5046,3 +5046,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Generic 500 Wc	Générique 500 Wc
 	Generic 580 Wc	Générique 580 Wc
 	Generic 380 Wc, 72 cells	Générique 380 Wc, 72 cellules
+	Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them.	Les fenêtres dessinées en traits ont été faites dans les vides des murs avec l'allège et la hauteur habituelles, qu'un plan ne donne pas : vérifie-les.
+	The window layers hold no window that could be made: no gap of the walls has window lines across it.	Les calques de fenêtres ne donnent aucune fenêtre : aucun vide de mur n'est traversé par des traits de fenêtre.

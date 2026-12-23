@@ -4,6 +4,19 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (fenêtres dessinées en simples traits)
+
+Un plan venu d'un autre logiciel dessine ses fenêtres en simples traits (lignes, arcs), sans bloc ni rectangle fermé : la conversion n'en faisait aucune et laissait un vide dans le mur.
+
+- La conversion part maintenant des **vides des murs** : deux morceaux alignés, de même épaisseur, à moins de 4 m. Si des traits des calques de fenêtres traversent le vide sur au moins la moitié de sa largeur, une fenêtre y est posée, à la largeur du vide, et le mur est refermé autour.
+- La largeur se mesure le long du mur : un bâtiment dessiné de travers marche aussi.
+- Des traits en deux paquets séparés par un trumeau donnent deux fenêtres. Un arc donne une fenêtre à un battant, deux arcs une fenêtre à deux battants ; sinon fenêtre standard.
+- Un vide sans trait de fenêtre reste un passage. Les portes ne deviennent pas des fenêtres.
+- Les calques et blocs de **repères** (« marque », « marker » : numéros, bulles) sont laissés tels quels.
+- Notes : l'allège et la hauteur sont les valeurs habituelles (un plan 2D ne les donne pas) ; si des calques de fenêtres existent sans qu'aucune fenêtre soit faite, la note le dit.
+- Le regroupement des rectangles fermés ne repart plus de zéro à chaque fusion (tri puis regroupement), et les traits sont rangés dans une grille d'un mètre.
+- Essai sur une copie du plan de la maison : 8 → 13 fenêtres, conversion entière 2,1 → 2,4 s. La recherche des pièces y est rapide ; les 9 à 16 s par étage mesurés ailleurs restent à revoir sur le plan concerné.
+
 ## 23 décembre (photovoltaïque, étape 1, commandes et interface)
 
 - `PVADD` pose un champ : sur un pan de toit il prend la pente, le sens et la hauteur du pan ; sans toit, c'est un champ lesté sur toit plat. `PVFILL` remplit un toit, une pièce ou une polyligne fermée, avec un retrait au bord et des obstacles (polylignes) évités ; sur un toit à deux pans, seul le pan cliqué est rempli. `PVEDIT` change un champ (module, support, rangées, modules retirés…).
