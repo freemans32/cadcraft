@@ -5109,3 +5109,53 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Specify a point to the south, or an angle	Indiquez un point au sud, ou un angle
 	Specify a point to the north	Indiquez un point au nord
 	Compass: the north of the drawing (right click to set it)	Boussole : le nord du dessin (clic droit pour le régler)
+	Finishes...	Matières...
+	Finishes	Matières
+	Realistic	Réaliste
+	Exterior walls	Murs extérieurs
+	Interior walls	Murs intérieurs
+	Pitched roofs	Toitures en pente
+	Flat roofs	Toitures plates
+	Interior floors	Sols intérieurs
+	Exterior floors	Sols extérieurs
+	White render	Enduit blanc
+	Sand render	Enduit sable
+	Red brick	Brique rouge
+	White brick	Brique blanche
+	Concrete blocks	Parpaings
+	Wood cladding	Bardage bois
+	Metal cladding	Bardage métallique
+	White paint	Peinture blanche
+	Beige paint	Peinture beige
+	Blue-grey paint	Peinture bleu-gris
+	Wall tiles	Faïence
+	Wood panelling	Lambris
+	Clay tiles	Tuiles terre cuite
+	Brown tiles	Tuiles brunes
+	Flat tiles	Tuiles plates
+	Slate	Ardoise
+	Standing-seam zinc	Zinc à joint debout
+	Steel sheets	Bac acier
+	Solar panels	Panneaux solaires
+	EPDM membrane	Membrane EPDM
+	Bitumen felt	Bitume
+	White PVC membrane	Membrane PVC blanche
+	Gravel	Gravier
+	Planted roof	Toiture végétalisée
+	Oak parquet	Parquet chêne
+	Walnut parquet	Parquet noyer
+	Light floor tiles	Carrelage clair
+	Grey floor tiles	Carrelage gris
+	Polished concrete	Béton ciré
+	Vinyl floor	Sol vinyle
+	Carpet	Moquette
+	Paving slabs	Dalles
+	Paving blocks	Pavés
+	Exposed aggregate	Béton désactivé
+	Wood decking	Terrasse bois
+	Asphalt	Enrobé
+	Grass	Gazon
+	Click a sample: the whole drawing takes it. To finish only some objects, select them first.	Cliquez un échantillon : tout le dessin le prend. Pour quelques objets seulement, sélectionnez-les d'abord.
+	Click a sample: the {n} selected objects take it.	Cliquez un échantillon : les {n} objets sélectionnés le prennent.
+	The finishes show in the realistic style.	Les matières se voient dans le style réaliste.
+	Show it	L'afficher

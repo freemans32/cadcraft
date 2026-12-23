@@ -857,6 +857,7 @@ dependencies = [
  "cadcraft-doc",
  "cadcraft-geom",
  "cadcraft-render",
+ "rayon",
 ]
 
 [[package]]

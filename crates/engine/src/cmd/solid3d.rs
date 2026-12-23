@@ -330,7 +330,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
                  the south-east isometric view), width? | height? (pixels, 16 to 4096; default 1200 × 800), background?: dark|white, \
-                 style?: shadedEdges|shaded|hidden|wireframe, perspective?: bool (default false: parallel), section? ({from: [x, y], to: [x, y]}: \
+                 style?: realistic|shadedEdges|shaded|hidden|wireframe, perspective?: bool (default false: parallel), section? ({from: [x, y], to: [x, y]}: \
                  the building cut along that plan line, seen from its right; yaw and pitch then follow it)} \
                  → {pngBase64, width, height, triangles, segments, truncated}",
             )
@@ -354,10 +354,11 @@ fn run_view3d(s: &mut Session, p: &Value) -> Result<Value> {
     use cadcraft_3d_render::Style;
     let style = match p.get("style").and_then(Value::as_str) {
         None | Some("shadedEdges") => Style::ShadedEdges,
+        Some("realistic") => Style::Realistic,
         Some("shaded") => Style::Shaded,
         Some("hidden") => Style::Hidden,
         Some("wireframe") => Style::Wireframe,
-        Some(o) => return Err(bad("view3d", format!("unknown style `{o}` (shadedEdges, shaded, hidden, wireframe)"))),
+        Some(o) => return Err(bad("view3d", format!("unknown style `{o}` (realistic, shadedEdges, shaded, hidden, wireframe)"))),
     };
     let (scene, yaw, pitch) = match section_param("view3d", p)? {
         Some((o, n, side)) => (cadcraft_3d_render::Scene::of_model(s.doc()?).cut(o, n), side, 0.0),
@@ -430,7 +431,8 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("flatview", format!("the view has {} lines, more than {FLAT_MAX}", pieces.len())));
     }
     let flat = |q: Vec3| Vec2::new((q - cam.target).dot(right), (q - cam.target).dot(up));
-    let lines: Vec<(Vec2, Vec2)> = pieces.iter().filter(|(.., g)| !g.cut).map(|(a, b, _)| (flat(*a), flat(*b))).filter(|(a, b)| a.dist(*b) > 1e-9).collect();
+    let lines: Vec<(Vec2, Vec2)> =
+        pieces.iter().filter(|(.., g)| !g.cut).map(|(a, b, _)| (flat(*a), flat(*b))).filter(|(a, b)| a.dist(*b) > 1e-9).collect();
     // Where a section cuts an object: its outline, closed where it can be, to hatch.
     let mut cuts: std::collections::BTreeMap<u64, Vec<(Vec2, Vec2)>> = std::collections::BTreeMap::new();
     for g in scene.segs.iter().filter(|g| g.cut) {
@@ -438,7 +440,9 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let size = (hi - lo).len().max(1e-9);
     let outlines: Vec<Vec<Vec2>> = cuts.into_values().flat_map(|v| chain(v, size * 1e-7)).collect();
-    let Some(min) = lines.iter().flat_map(|(a, b)| [*a, *b]).chain(outlines.iter().flatten().copied()).reduce(|m, q| Vec2::new(m.x.min(q.x), m.y.min(q.y))) else {
+    let Some(min) =
+        lines.iter().flat_map(|(a, b)| [*a, *b]).chain(outlines.iter().flatten().copied()).reduce(|m, q| Vec2::new(m.x.min(q.x), m.y.min(q.y)))
+    else {
         return Err(bad("flatview", "nothing shows from there"));
     };
     let at = match p.get("at") {
@@ -1157,7 +1161,12 @@ mod tests {
         let d = s.doc().unwrap();
         assert_eq!(d.model.len(), before + 1, "one block reference");
         let b = d.block(r["block"].as_str().unwrap()).unwrap();
-        let xs: Vec<f64> = b.entities.iter().filter_map(|e| if let cadcraft_doc::EntityKind::Line(l) = &e.kind { Some([l.a.x, l.b.x]) } else { None }).flatten().collect();
+        let xs: Vec<f64> = b
+            .entities
+            .iter()
+            .filter_map(|e| if let cadcraft_doc::EntityKind::Line(l) = &e.kind { Some([l.a.x, l.b.x]) } else { None })
+            .flatten()
+            .collect();
         let (x0, x1) = (xs.iter().copied().fold(f64::MAX, f64::min), xs.iter().copied().fold(f64::MIN, f64::max));
         assert!((x0 - 20000.0).abs() < 1.0 && x1 - x0 > 7000.0 && x1 - x0 < 9000.0, "the façade's width, from `at`: {x0}..{x1}");
         s.execute("undo", &json!({})).unwrap();

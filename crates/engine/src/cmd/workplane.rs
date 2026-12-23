@@ -17,15 +17,16 @@ use cadcraft_geom::{Vec2, Vec3};
 use serde_json::{Value, json};
 
 use super::ucs::point3_param;
-use super::{CommandSpec, bad};
+use super::{CommandSpec, bad, onplane};
 use crate::ucs::UcsFrame;
 use crate::{EngineError, Result, Session};
 
 /// Commands whose new objects go onto the work plane (by the id before any `.`).
 const DRAWING: &[&str] = &["line", "pline", "circle", "arc", "rectang", "polygon", "ellipse", "point", "donut", "spline", "3dpoly", "revcloud"];
 
-/// Notes that go onto the work plane too: they keep their kind, in the plane's own frame.
-const NOTES: &[&str] = &["dimlinear", "dimaligned", "dim", "text", "dtext", "mtext"];
+/// Notes that go onto the work plane too, with every DIM… command: linear and aligned dimensions keep
+/// their kind, the others become strokes ([`onplane::in_block`]).
+const NOTES: &[&str] = &["dim", "text", "dtext", "mtext", "leader", "qleader", "mleader", "insert", "table", "wipeout"];
 
 /// Below this, a height or a tilt is none.
 const TOL: f64 = 1e-9;
@@ -60,7 +61,11 @@ fn run_devicefit(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let height = match p.get("height") {
         None => None,
-        Some(v) => Some(v.as_f64().filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v)).ok_or_else(|| bad("devicefit", "`height` is mm from 0 to 100000"))?),
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                .ok_or_else(|| bad("devicefit", "`height` is mm from 0 to 100000"))?,
+        ),
     };
     let d = s.doc_mut()?;
     let mut dp = d.entity(h).and_then(|e| cadcraft_doc::device_of(e)).ok_or_else(|| bad("devicefit", "`handle` is not an electrical device"))?;
@@ -117,7 +122,7 @@ pub(super) fn tilt(s: &mut Session, option: &str, p: &Value) -> Result<()> {
 }
 
 /// Whether the work plane is on and is not the ground (where drawing needs no help).
-fn plane(s: &Session) -> Option<UcsFrame> {
+pub(super) fn plane(s: &Session) -> Option<UcsFrame> {
     let u = s.ucs();
     (s.plane_draw && !(u.is_planar() && u.origin.z.abs() <= TOL)).then_some(u)
 }
@@ -125,14 +130,18 @@ fn plane(s: &Session) -> Option<UcsFrame> {
 /// Whether a point given to command `id` now is a work plane coordinate: the 3D view asks.
 pub fn draws_on_plane(s: &Session, id: &str) -> bool {
     let name = id.split('.').next().unwrap_or(id);
-    plane(s).is_some() && (DRAWING.contains(&name) || NOTES.contains(&name))
+    plane(s).is_some_and(|u| DRAWING.contains(&name) || is_note(name) || (!u.is_planar() && onplane::EDITORS.contains(&name)))
+}
+
+fn is_note(name: &str) -> bool {
+    NOTES.contains(&name)
+        || (name.starts_with("dim") && !["dimstyle", "dimedit", "dimtedit", "dimoverride", "dimregen", "dimordinate"].contains(&name))
 }
 
 /// After command `id`, which started from `before`: its new objects onto the work plane.
 pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     lift_new(s, before);
     shift_moved(s, before, id);
-    flat_notes(s, before, id);
     let Some(u) = plane(s).filter(|_| draws_on_plane(s, id)) else { return };
     let space = s.space();
     let Ok(d) = s.doc_mut() else { return };
@@ -142,16 +151,21 @@ pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     for h in new {
         // Heights are counted from the floor of the object's level.
         let floor = d.entity(h).map_or(0.0, |e| cadcraft_3d_render::floor_of(d, e));
-        let _ = d.modify_entity(h, |e| {
-            if (e.common.extrusion - u.z()).len() <= 1e-9 && !u.is_planar() {
-                // Already put there (a command run inside this one).
-            } else if u.is_planar() {
-                // Turned about Z or not, the points were world ones: only the height moves.
-                e.kind.scale_heights(u.origin.z - floor, 0.0);
-            } else if !put_on(e, &u) {
-                left += 1;
-            }
-        });
+        if u.is_planar() {
+            // Turned about Z or not, the points were world ones: only the height moves.
+            let _ = d.modify_entity(h, |e| e.kind.scale_heights(u.origin.z - floor, 0.0));
+            continue;
+        }
+        let Some(mut e) = d.entity(h).map(|e| e.as_ref().clone()) else { continue };
+        // Already put there (a command run inside this one, or an earlier step of it).
+        if (e.common.extrusion - u.z()).len() <= 1e-9 || matches!(&e.kind, EntityKind::Insert(i) if i.block.starts_with("FACADE-")) {
+            continue;
+        }
+        if put_on(&mut e, &u) || onplane::in_block(d, &mut e, &u) {
+            let _ = d.modify_entity(h, |old| *old = e);
+        } else {
+            left += 1;
+        }
     }
     if left > 0 {
         s.echo(format!("{left} object(s) can't lie in a tilted plane yet and stay in the ground plane."));
@@ -159,19 +173,12 @@ pub(crate) fn place_new(s: &mut Session, before: &Arc<Drawing>, id: &str) {
 }
 
 /// `e`, drawn in `u`'s XY plane coordinates, put on that plane (false: a kind that can't be).
-fn put_on(e: &mut Entity, u: &UcsFrame) -> bool {
+pub(super) fn put_on(e: &mut Entity, u: &UcsFrame) -> bool {
     let at = |p: Vec2, z: f64| u.origin + u.x * p.x + u.y * p.y + u.z() * z;
-    // How far the plane's X is turned from the X its normal alone gives (DXF's arbitrary axis).
-    let m = cadcraft_geom::Mat4::ocs(u.z());
-    let turn = u.x.dot(m.apply(Vec3::new(0.0, 1.0, 0.0))).atan2(u.x.dot(m.apply(Vec3::new(1.0, 0.0, 0.0))));
+    let turn = onplane::turn_of(u);
     let kind = match &e.kind {
-        EntityKind::Text(t) => EntityKind::Text(cadcraft_doc::Text {
-            insert: at(t.insert.xy(), t.insert.z),
-            align_pt: t.align_pt.map(|p| at(p.xy(), p.z)),
-            rotation: t.rotation + turn,
-            ..t.clone()
-        }),
-        EntityKind::MText(t) => EntityKind::MText(cadcraft_doc::MText { insert: at(t.insert.xy(), t.insert.z), rotation: t.rotation + turn, ..t.clone() }),
+        // No file keeps these upright.
+        EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::Hatch(_) | EntityKind::Insert(_) => return false,
         EntityKind::Dimension(d) => {
             use cadcraft_doc::DimKind;
             let kind = match d.kind {
@@ -336,21 +343,6 @@ fn shift_moved(s: &mut Session, before: &Arc<Drawing>, id: &str) {
     }
 }
 
-/// The other annotations and blocks, which can't stand in a tilted plane yet: drawn in a façade, they lie in
-/// the ground plane, and the user is told where to put them instead.
-fn flat_notes(s: &mut Session, before: &Arc<Drawing>, id: &str) {
-    let name = id.split('.').next().unwrap_or_default();
-    let note = !NOTES.contains(&name) && (name.starts_with("dim") || ["leader", "qleader", "mleader", "hatch", "bhatch", "insert", "table"].contains(&name));
-    if !note || !plane(s).is_some_and(|u| !u.is_planar()) {
-        return;
-    }
-    let space = s.space();
-    let made = s.doc().ok().and_then(|d| d.space(&space)).is_some_and(|st| st.iter().any(|e| before.entity(e.handle).is_none()));
-    if made {
-        s.echo("In a facade, this kind of dimension, leaders, hatches and blocks lie in the ground plane: put them on the 2D drawing of the view (view menu).".to_string());
-    }
-}
-
 /// Moves `k` up by `dz`; false for a kind that can't be moved up yet.
 fn shift_z(k: &mut EntityKind, dz: f64) -> bool {
     let up = |p: &mut Vec3| p.z += dz;
@@ -373,6 +365,10 @@ fn shift_z(k: &mut EntityKind, dz: f64) -> bool {
         }
         EntityKind::Insert(i) => up(&mut i.insert),
         EntityKind::Face3d(f) => f.corners.iter_mut().for_each(up),
+        EntityKind::Dimension(d) => {
+            [&mut d.defpt, &mut d.text_mid, &mut d.p13, &mut d.p14].into_iter().for_each(up);
+            d.block = None;
+        }
         _ => return false,
     }
     true
@@ -517,8 +513,7 @@ mod tests {
     }
 
     /// A dimension and a text drawn in a façade stand in it, on a plane whose X is not the one
-    /// its normal gives; the dimension keeps what it measures. A leader can't, and the user is
-    /// told so.
+    /// its normal gives; the dimension keeps what it measures.
     #[test]
     fn notes_drawn_in_a_facade_stand_in_it() {
         let mut s = Session::new();
@@ -527,7 +522,6 @@ mod tests {
         s.execute("workplane", &json!({"on": true})).unwrap();
         let h = s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [30, 0], "at": [15, 8]})).unwrap()["handle"].clone();
         s.execute("text", &json!({"at": [5, 5], "text": "A", "height": 2})).unwrap();
-        assert!(!s.log.iter().any(|l| l.contains("In a facade")), "{:?}", s.log);
         let d = s.doc().unwrap();
         let e = d.entity(cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap();
         let EntityKind::Dimension(dm) = &e.kind else { panic!("a dimension") };
@@ -535,8 +529,6 @@ mod tests {
         let (lo, hi) = cadcraft_3d_render::Scene::of_model(d).bounds().unwrap();
         assert!((lo.y - 50.0).abs() < 1e-6 && (hi.y - 50.0).abs() < 1e-6, "both in the wall's plane: {lo:?} {hi:?}");
         assert!(hi.z - lo.z >= 30.0 && hi.x - lo.x >= 8.0, "drawn up the wall: {lo:?} {hi:?}");
-        s.execute("leader", &json!({"points": [[0, 0], [10, 10]], "text": "x"})).unwrap();
-        assert!(s.log.iter().any(|l| l.contains("In a facade")), "{:?}", s.log);
     }
 
     /// On an upper storey: a wall stands on its floor, a window clicked in it goes on that storey

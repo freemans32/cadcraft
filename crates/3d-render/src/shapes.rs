@@ -1,0 +1,725 @@
+//! What the equipment of a building looks like: diffusers and grilles, air conditioning units,
+//! heat pumps, air handling units, pumps and vessels. Shapes of our own, of the kind each thing
+//! is, put together from a few simple solids inside the size the drawing gives it. The front of
+//! a unit is −y in its own frame, as its plan has it.
+
+use std::f64::consts::TAU;
+
+use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, RiserSize, TerminalKind, TerminalModel};
+use cadcraft_geom::{Vec2, Vec3};
+
+use crate::finish::{GLASS_FINISH, of};
+use crate::scene::{GLASS, Ink, Scene, darker};
+
+/// Sides of a round part.
+const SIDES: usize = 20;
+
+/// What a part is made of.
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    /// Painted sheet, the colour of the object in the drawing's own styles.
+    Case,
+    Panel,
+    Galvanised,
+    Steel,
+    Copper,
+    /// The fins of a coil.
+    Coil,
+    /// Openings, grilles seen from outside, plinths.
+    Dark,
+    Glass,
+}
+
+#[derive(Clone, Copy)]
+enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+type Span = (f64, f64);
+
+/// Builds an object's parts in its own frame: x along it, y across (−y the front), z up from its
+/// underside, all in mm.
+pub(crate) struct Kit<'a> {
+    pub scene: &'a mut Scene,
+    /// From the object's frame (drawing units, on the plan) to the drawing.
+    pub place: &'a dyn Fn(Vec2) -> Vec2,
+    /// The height of its underside, mm.
+    pub z0: f64,
+    pub mm: f64,
+    pub ink: Ink,
+    pub handle: Handle,
+}
+
+impl Kit<'_> {
+    fn at(&self, x: f64, y: f64, z: f64) -> Vec3 {
+        (self.place)(Vec2::new(x / self.mm, y / self.mm)).to3((self.z0 + z) / self.mm)
+    }
+
+    /// Faces of `poly` (convex) made of `m`; `edges`: its outline drawn too.
+    fn face(&mut self, poly: &[Vec3], m: Of, edges: bool) {
+        let own = self.ink.face();
+        let (rgb, finish) = match m {
+            Of::Case => (own, of("casing")),
+            Of::Panel => (own, of("panelGrey")),
+            Of::Galvanised => (own, of("galvanised")),
+            Of::Steel => (own, of("steel")),
+            Of::Copper => (own, of("copper")),
+            Of::Coil => (darker(own), of("coil")),
+            Of::Dark => (darker(own), of("dark")),
+            Of::Glass => (GLASS, GLASS_FINISH),
+        };
+        for k in 1..poly.len().saturating_sub(1) {
+            self.scene.paint([poly[0], poly[k], poly[k + 1]], rgb, finish, self.handle);
+        }
+        if edges {
+            let ink = Ink { rgb: darker(own), aci7: false };
+            for k in 0..poly.len() {
+                self.scene.seg(poly[k], poly[(k + 1) % poly.len()], ink, self.handle);
+            }
+        }
+    }
+
+    /// A box.
+    fn block(&mut self, x: Span, y: Span, z: Span, m: Of) {
+        self.taper((x, y, z.0), (x, y, z.1), m);
+    }
+
+    /// A box whose top is not the size of its bottom.
+    fn taper(&mut self, (x0, y0, z0): (Span, Span, f64), (x1, y1, z1): (Span, Span, f64), m: Of) {
+        let ring = |s: &Self, x: Span, y: Span, z: f64| [s.at(x.0, y.0, z), s.at(x.1, y.0, z), s.at(x.1, y.1, z), s.at(x.0, y.1, z)];
+        let (a, b) = (ring(self, x0, y0, z0), ring(self, x1, y1, z1));
+        self.face(&a, m, true);
+        self.face(&b, m, true);
+        self.sides(&a, &b, m, true);
+    }
+
+    /// The faces between two outlines of as many points.
+    fn sides(&mut self, a: &[Vec3], b: &[Vec3], m: Of, edges: bool) {
+        for k in 0..a.len() {
+            let n = (k + 1) % a.len();
+            self.face(&[a[k], a[n], b[n], b[k]], m, false);
+            if edges {
+                let ink = Ink { rgb: darker(self.ink.face()), aci7: false };
+                self.scene.seg(a[k], b[k], ink, self.handle);
+            }
+        }
+    }
+
+    /// A circle about (`x`, `y`, `z`), square to `axis`.
+    fn circle(&self, (x, y, z): (f64, f64, f64), axis: Axis, r: f64) -> Vec<Vec3> {
+        (0..SIDES)
+            .map(|k| (k as f64 / SIDES as f64 * TAU).sin_cos())
+            .map(|(s, c)| match axis {
+                Axis::X => self.at(x, y + c * r, z + s * r),
+                Axis::Y => self.at(x + c * r, y, z + s * r),
+                Axis::Z => self.at(x + c * r, y + s * r, z),
+            })
+            .collect()
+    }
+
+    /// A round part along `axis` from `from` to `to`, `r0` wide at one end and `r1` at the other; the
+    /// middle is `c` (its number along the axis is not looked at).
+    fn cone(&mut self, c: (f64, f64, f64), axis: Axis, (from, to): Span, (r0, r1): Span, m: Of, closed: bool) {
+        let on = |t: f64| match axis {
+            Axis::X => (t, c.1, c.2),
+            Axis::Y => (c.0, t, c.2),
+            Axis::Z => (c.0, c.1, t),
+        };
+        let (a, b) = (self.circle(on(from), axis, r0), self.circle(on(to), axis, r1));
+        self.sides(&a, &b, m, false);
+        if closed {
+            self.face(&a, m, true);
+            self.face(&b, m, true);
+        }
+    }
+
+    fn rod(&mut self, c: (f64, f64, f64), axis: Axis, span: Span, r: f64, m: Of) {
+        self.cone(c, axis, span, (r, r), m, true);
+    }
+
+    /// A fan of radius `r` in its shroud: from `inside` to `out` along `axis`, seen from `out`.
+    fn fan(&mut self, c: (f64, f64, f64), axis: Axis, inside: f64, out: f64, r: f64) {
+        self.cone(c, axis, (inside, out), (r, r), Of::Case, false);
+        let on = |t: f64| match axis {
+            Axis::X => (t, c.1, c.2),
+            Axis::Y => (c.0, t, c.2),
+            Axis::Z => (c.0, c.1, t),
+        };
+        let back = self.circle(on(inside), axis, r);
+        self.face(&back, Of::Dark, false);
+        let (rim, lip) = (self.circle(on(out), axis, r), self.circle(on(out), axis, r * 0.94));
+        self.sides(&rim, &lip, Of::Case, false);
+        self.outline(&rim);
+        // Five blades, each turned a little out of the plane, about the hub.
+        let blade = |s: &Self, a: f64, q: f64, t: f64| {
+            let (sn, cs) = a.sin_cos();
+            let (p, h) = (on(inside + (out - inside) * t), r * q);
+            match axis {
+                Axis::X => s.at(p.0, p.1 + cs * h, p.2 + sn * h),
+                Axis::Y => s.at(p.0 + cs * h, p.1, p.2 + sn * h),
+                Axis::Z => s.at(p.0 + cs * h, p.1 + sn * h, p.2),
+            }
+        };
+        for k in 0..5 {
+            let a = k as f64 / 5.0 * TAU;
+            let q =
+                [blade(self, a, 0.18, 0.25), blade(self, a + 0.15, 0.90, 0.25), blade(self, a + 0.85, 0.90, 0.7), blade(self, a + 0.75, 0.18, 0.7)];
+            self.face(&q, Of::Steel, false);
+        }
+        let mid = inside + (out - inside) * 0.8;
+        self.rod(c, axis, (inside, mid), r * 0.2, Of::Case);
+        // The guard: spokes over it, in the plane of the lip.
+        for k in 0..8 {
+            let (a, w) = (k as f64 / 8.0 * TAU, 0.012);
+            let q = [
+                blade(self, a - w * 4.0, 0.2, 1.0),
+                blade(self, a - w, 0.95, 1.0),
+                blade(self, a + w, 0.95, 1.0),
+                blade(self, a + w * 4.0, 0.2, 1.0),
+            ];
+            self.face(&q, Of::Steel, false);
+        }
+    }
+
+    fn outline(&mut self, ring: &[Vec3]) {
+        let ink = Ink { rgb: darker(self.ink.face()), aci7: false };
+        for k in 0..ring.len() {
+            self.scene.seg(ring[k], ring[(k + 1) % ring.len()], ink, self.handle);
+        }
+    }
+
+    /// `profile` (y, z), convex, drawn out along x.
+    fn along(&mut self, x: Span, profile: &[(f64, f64)], m: Of) {
+        let ring = |s: &Self, x: f64| profile.iter().map(|&(y, z)| s.at(x, y, z)).collect::<Vec<_>>();
+        let (a, b) = (ring(self, x.0), ring(self, x.1));
+        self.face(&a, m, true);
+        self.face(&b, m, true);
+        self.sides(&a, &b, m, true);
+    }
+
+    /// A grille of level blades on an upright face at `y`, looking to −y (or +y when `back`): a dark opening and tilted blades in front of it, `deep` in all.
+    fn louvre(&mut self, x: Span, z: Span, y: f64, deep: f64, back: bool, step: f64) {
+        let out = if back { -1.0 } else { 1.0 };
+        let hole = [
+            self.at(x.0, y + out * deep, z.0),
+            self.at(x.1, y + out * deep, z.0),
+            self.at(x.1, y + out * deep, z.1),
+            self.at(x.0, y + out * deep, z.1),
+        ];
+        self.face(&hole, Of::Dark, true);
+        let n = (((z.1 - z.0) / step).round() as usize).clamp(1, 30);
+        let pitch = (z.1 - z.0) / n as f64;
+        for k in 0..n {
+            let low = z.0 + pitch * k as f64;
+            let q = [
+                self.at(x.0, y, low),
+                self.at(x.1, y, low),
+                self.at(x.1, y + out * deep * 0.8, low + pitch * 0.62),
+                self.at(x.0, y + out * deep * 0.8, low + pitch * 0.62),
+            ];
+            self.face(&q, Of::Case, true);
+        }
+    }
+
+    /// Blades along x under a ceiling: a dark opening at `z.1` and blades down to `z.0`.
+    fn blades(&mut self, x: Span, y: Span, z: Span, step: f64) {
+        let hole = [self.at(x.0, y.0, z.1), self.at(x.1, y.0, z.1), self.at(x.1, y.1, z.1), self.at(x.0, y.1, z.1)];
+        self.face(&hole, Of::Dark, true);
+        let n = (((y.1 - y.0) / step).round() as usize).clamp(1, 30);
+        let pitch = (y.1 - y.0) / n as f64;
+        for k in 0..n {
+            let a = y.0 + pitch * k as f64;
+            let q = [self.at(x.0, a, z.0), self.at(x.1, a, z.0), self.at(x.1, a + pitch * 0.6, z.1), self.at(x.0, a + pitch * 0.6, z.1)];
+            self.face(&q, Of::Case, true);
+        }
+    }
+
+    /// The four sides of a frame round an opening.
+    fn frame(&mut self, x: Span, y: Span, z: Span, wide: f64) {
+        self.block(x, (y.0, y.0 + wide), z, Of::Case);
+        self.block(x, (y.1 - wide, y.1), z, Of::Case);
+        self.block((x.0, x.0 + wide), (y.0 + wide, y.1 - wide), z, Of::Case);
+        self.block((x.1 - wide, x.1), (y.0 + wide, y.1 - wide), z, Of::Case);
+    }
+
+    /// A duct connection of `size` out of an upright side: `axis` X or Y, from `from` to `to`, its middle at `c`.
+    fn collar(&mut self, c: (f64, f64, f64), axis: Axis, span: Span, size: RiserSize) {
+        let s = (span.0.min(span.1), span.0.max(span.1));
+        match size {
+            RiserSize::Round { diameter_mm } => self.rod(c, axis, s, diameter_mm / 2.0, Of::Galvanised),
+            RiserSize::Rectangular { width_mm, height_mm } => {
+                let (w, z) = (width_mm / 2.0, (c.2 - height_mm / 2.0, c.2 + height_mm / 2.0));
+                match axis {
+                    Axis::X => self.block(s, (c.1 - w, c.1 + w), z, Of::Galvanised),
+                    _ => self.block((c.0 - w, c.0 + w), s, z, Of::Galvanised),
+                }
+            }
+        }
+    }
+
+    // ---------- diffusers and grilles ----------
+
+    /// A terminal `tall` high: its face at the ceiling, its neck above.
+    pub fn terminal(&mut self, t: &TerminalModel, tall: f64) {
+        let (hx, hy) = (t.width_mm / 2.0, t.depth_mm / 2.0);
+        let (x, y) = ((-hx, hx), (-hy, hy));
+        let neck = (t.neck_mm / 2.0).min(hx.min(hy) * 0.9);
+        let up = tall * 0.45;
+        match t.kind {
+            TerminalKind::SquareCeiling => {
+                // Cones one in the other, each hanging a little lower than its opening.
+                self.frame(x, y, (0.0, tall * 0.08), hx.min(hy) * 0.10);
+                for k in [0.88, 0.64, 0.40] {
+                    let (a, b) = (k, k - 0.15);
+                    let ring = |s: &Self, k: f64, z: f64| {
+                        [s.at(-hx * k, -hy * k, z), s.at(hx * k, -hy * k, z), s.at(hx * k, hy * k, z), s.at(-hx * k, hy * k, z)]
+                    };
+                    let (low, high) = (ring(self, a, tall * 0.02), ring(self, b, up * 0.9));
+                    self.sides(&low, &high, Of::Case, true);
+                    self.outline(&low);
+                }
+                self.block((-hx * 0.16, hx * 0.16), (-hy * 0.16, hy * 0.16), (tall * 0.02, tall * 0.10), Of::Case);
+                let ring = |s: &Self, k: f64, z: f64| {
+                    [s.at(-hx * k, -hy * k, z), s.at(hx * k, -hy * k, z), s.at(hx * k, hy * k, z), s.at(-hx * k, hy * k, z)]
+                };
+                let (low, high) = (ring(self, 0.95, tall * 0.08), ring(self, 0.9, up));
+                self.sides(&low, &high, Of::Galvanised, true);
+                self.taper(((-hx * 0.9, hx * 0.9), (-hy * 0.9, hy * 0.9), up), ((-neck, neck), (-neck, neck), up * 1.5), Of::Galvanised);
+                self.rod((0.0, 0.0, 0.0), Axis::Z, (up * 1.5, tall), neck, Of::Galvanised);
+            }
+            TerminalKind::Round | TerminalKind::Extract => {
+                let r = hx.min(hy);
+                self.cone((0.0, 0.0, 0.0), Axis::Z, (0.0, tall * 0.12), (r * 0.86, r), Of::Case, false);
+                let rings: &[f64] = if t.kind == TerminalKind::Round { &[0.84, 0.60, 0.36] } else { &[0.84] };
+                for k in rings {
+                    self.cone((0.0, 0.0, 0.0), Axis::Z, (tall * 0.02, up * 0.9), (r * k, r * (k - 0.16)), Of::Case, false);
+                }
+                // The middle: a small plate, or an extract valve's large rounded disc.
+                let disc = if t.kind == TerminalKind::Round { 0.16 } else { 0.55 };
+                self.cone((0.0, 0.0, 0.0), Axis::Z, (0.0, tall * 0.14), (r * disc * 0.7, r * disc), Of::Case, true);
+                self.cone((0.0, 0.0, 0.0), Axis::Z, (tall * 0.12, up), (r, r), Of::Galvanised, false);
+                let back = self.circle((0.0, 0.0, up * 0.95), Axis::Z, r);
+                self.face(&back, Of::Dark, false);
+                let top = self.circle((0.0, 0.0, up), Axis::Z, r);
+                self.face(&top, Of::Galvanised, true);
+                self.rod((0.0, 0.0, 0.0), Axis::Z, (up, tall), neck.min(r * 0.95), Of::Galvanised);
+            }
+            TerminalKind::Rectangular | TerminalKind::Louvre => {
+                let w = (hx.min(hy) * 0.14).clamp(8.0, 40.0);
+                self.frame(x, y, (0.0, tall * 0.12), w);
+                self.blades(
+                    (-hx + w, hx - w),
+                    (-hy + w, hy - w),
+                    (tall * 0.01, tall * 0.11),
+                    if t.kind == TerminalKind::Louvre { 60.0 } else { 28.0 },
+                );
+                self.block((-hx + w * 0.6, hx - w * 0.6), (-hy + w * 0.6, hy - w * 0.6), (tall * 0.12, tall), Of::Galvanised);
+            }
+            TerminalKind::Linear => {
+                let n = f64::from(t.slots.max(1));
+                let (pitch, bar) = (2.0 * hy / (n + 0.4), 2.0 * hy / (n + 0.4) * 0.4);
+                for k in 0..=t.slots.max(1) {
+                    let a = -hy + pitch * f64::from(k);
+                    self.block(x, (a, (a + bar).min(hy)), (0.0, tall * 0.25), Of::Case);
+                }
+                self.block(x, (-hy * 0.98, hy * 0.98), (tall * 0.25, tall * 0.30), Of::Dark);
+                self.block((-hx, hx), (-hy * 0.9, hy * 0.9), (tall * 0.30, tall), Of::Galvanised);
+            }
+        }
+    }
+
+    // ---------- air conditioning, heat pumps, racks ----------
+
+    pub fn equipment(&mut self, q: &EquipmentParams) {
+        use EquipmentKind as K;
+        let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
+        let (x, y) = ((-hx, hx), (-hy, hy));
+        match q.kind {
+            K::Chiller => self.chiller(q),
+            K::VrfOutdoor => {
+                // A tall cabinet: coils behind and on the sides, panels in front, the fans on top.
+                let (foot, deck) = (h * 0.05, h * 0.92);
+                self.feet(x, y, foot);
+                self.block((-hx + 25.0, hx - 25.0), (-hy + 25.0, hy - 25.0), (foot, deck * 0.98), Of::Coil);
+                self.corners(x, y, (foot, deck), 45.0);
+                self.block(x, (-hy, -hy + 40.0), (foot, h * 0.46), Of::Case);
+                self.block(x, (-hy, -hy + 40.0), (h * 0.47, h * 0.60), Of::Case);
+                self.block(x, y, (foot, h * 0.09), Of::Case);
+                self.block(x, y, (deck * 0.94, deck), Of::Case);
+                for (c, r) in fans(q, 1) {
+                    self.fan((c.x, c.y, 0.0), Axis::Z, deck, h, r);
+                }
+            }
+            K::SplitOutdoor => {
+                // A low box blowing forward: its fans on the front, one over the other on a tall one.
+                let foot = h * 0.05;
+                self.feet(x, y, foot);
+                let face = -hy + hy * 0.12;
+                self.block(x, (face, hy), (foot, h), Of::Case);
+                self.louvre((-hx * 0.92, hx * 0.92), (foot + h * 0.06, h * 0.94), hy, 1.0, true, 1e9);
+                let n = q.fans.max(1) as usize;
+                let stacked = n > 1 && h > q.length_mm * 0.9;
+                let (cols, rows) = if stacked { (1, n) } else { (n, 1) };
+                // The room to the right of the fans holds the compressor and the connections.
+                let (wide, high) = (2.0 * hx * 0.76, h * 0.92 - foot);
+                let r = 0.45 * (wide / cols as f64).min(high / rows as f64);
+                for k in 0..n {
+                    let (col, row) = if stacked { (0, k) } else { (k, 0) };
+                    let cx = -hx + 2.0 * hx * 0.02 + (col as f64 + 0.5) * wide / cols as f64;
+                    let cz = foot + h * 0.03 + (row as f64 + 0.5) * high / rows as f64;
+                    self.fan((cx, 0.0, cz), Axis::Y, face - 1.0, -hy, r);
+                }
+                self.block((hx * 0.62, hx * 0.98), (face - 6.0, face), (foot + h * 0.05, h * 0.45), Of::Case);
+            }
+            K::Cassette => {
+                let panel = (h * 0.12).clamp(20.0, 45.0);
+                self.block((-hx * 0.9, hx * 0.9), (-hy * 0.9, hy * 0.9), (panel, h), Of::Galvanised);
+                self.block(x, y, (panel * 0.3, panel), Of::Case);
+                // Under it, the return grille in the middle and an outlet with its flap along each side.
+                let g = hx.min(hy) * 0.52;
+                self.blades((-g, g), (-g, g), (0.0, panel * 0.29), 30.0);
+                self.frame((-g * 1.06, g * 1.06), (-g * 1.06, g * 1.06), (0.0, panel * 0.3), g * 0.06);
+                let (a, b, c) = (0.72, 0.84, 0.62);
+                for s in [-1.0, 1.0] {
+                    let side = |lo: f64, hi: f64, half: f64| ((s * lo * half).min(s * hi * half), (s * lo * half).max(s * hi * half));
+                    self.block((-hx * c, hx * c), side(a, b, hy), (panel * 0.1, panel * 0.3), Of::Dark);
+                    self.block(side(a, b, hx), (-hy * c, hy * c), (panel * 0.1, panel * 0.3), Of::Dark);
+                    self.block((-hx * c, hx * c), side(b, b + 0.03, hy), (0.0, panel * 0.3), Of::Case);
+                    self.block(side(b, b + 0.03, hx), (-hy * c, hy * c), (0.0, panel * 0.3), Of::Case);
+                }
+            }
+            K::Ducted | K::Dehumidifier => {
+                self.block(x, y, (0.0, h), if q.kind == K::Ducted { Of::Galvanised } else { Of::Case });
+                let plenum = if q.kind.takes_ducts() { q.plenum_mm } else { 0.0 };
+                if plenum > 0.0 {
+                    self.block((-hx * 0.98, hx * 0.98), (hy, hy + plenum), (h * 0.06, h * 0.94), Of::Galvanised);
+                    self.block((-hx * 0.98, hx * 0.98), (-hy - plenum, -hy), (h * 0.06, h * 0.94), Of::Galvanised);
+                }
+                let (face, out) = (hy + plenum, 0.24 * hx.min(hy));
+                for p in &q.air_ports {
+                    let s = if p.inlet { 1.0 } else { -1.0 };
+                    self.collar((p.along_mm, 0.0, h / 2.0), Axis::Y, (s * face, s * (face + out)), p.size);
+                }
+                if q.air_ports.is_empty() {
+                    self.block((-hx * 0.4, hx * 0.4), (-face - out, -face), (h * 0.2, h * 0.8), Of::Galvanised);
+                    self.block((-hx * 0.55, hx * 0.55), (face, face + out), (h * 0.2, h * 0.8), Of::Galvanised);
+                }
+                // The service panel under it, and the electrical box on its end.
+                self.block((-hx * 0.6, hx * 0.35), (-hy * 0.7, hy * 0.7), (-2.0, 0.0), Of::Case);
+                self.block((hx, hx + 60.0), (-hy * 0.5, hy * 0.3), (h * 0.2, h * 0.8), Of::Case);
+            }
+            K::WallUnit | K::DehumidifierWall => {
+                let p = [
+                    (hy, 0.0),
+                    (hy, h),
+                    (-hy * 0.45, h),
+                    (-hy * 0.88, h * 0.90),
+                    (-hy, h * 0.70),
+                    (-hy, h * 0.36),
+                    (-hy * 0.80, h * 0.16),
+                    (-hy * 0.10, 0.0),
+                ];
+                self.along(x, &p, Of::Case);
+                // The outlet and its flap, low on the front; the intake on top.
+                let slot = [(-hy * 1.0, h * 0.34), (-hy * 0.82, h * 0.15), (-hy * 0.80, h * 0.17), (-hy * 0.97, h * 0.36)];
+                self.along((-hx * 0.86, hx * 0.86), &slot, Of::Dark);
+                let (a, b) = (self.at(-hx * 0.84, -hy * 0.99, h * 0.22), self.at(hx * 0.84, -hy * 0.99, h * 0.22));
+                let (c, d) = (self.at(hx * 0.84, -hy * 0.70, h * 0.10), self.at(-hx * 0.84, -hy * 0.70, h * 0.10));
+                self.face(&[a, b, c, d], Of::Case, true);
+                self.block((-hx * 0.86, hx * 0.86), (-hy * 0.3, hy * 0.7), (h - 1.0, h), Of::Dark);
+            }
+            K::CeilingUnit => {
+                // Thin, its front lifted: air in from below at the back, out along the front.
+                let p = [(hy, h * 0.10), (hy, h), (-hy * 0.80, h), (-hy, h * 0.80), (-hy, h * 0.52), (-hy * 0.35, 0.06 * h)];
+                self.along(x, &p, Of::Case);
+                self.along((-hx * 0.88, hx * 0.88), &[(-hy, h * 0.56), (-hy, h * 0.78), (-hy * 0.99, h * 0.78), (-hy * 0.99, h * 0.56)], Of::Dark);
+                self.blades((-hx * 0.85, hx * 0.85), (-hy * 0.25, hy * 0.85), (0.0, h * 0.06), 35.0);
+            }
+            K::FloorUnit => {
+                self.block((-hx * 0.96, hx * 0.96), (-hy * 0.8, hy), (0.0, h * 0.10), Of::Dark);
+                self.block(x, y, (h * 0.10, h * 0.97), Of::Case);
+                self.block((-hx * 0.98, hx * 0.98), (-hy - 0.5, -hy), (h * 0.16, h * 0.78), Of::Case);
+                self.block((-hx * 0.85, hx * 0.85), (-hy * 0.6, hy * 0.5), (h * 0.97, h * 0.975), Of::Dark);
+                let n = 7;
+                for k in 0..n {
+                    let a = -hy * 0.6 + 1.1 * hy * k as f64 / f64::from(n);
+                    self.block((-hx * 0.85, hx * 0.85), (a, a + hy * 0.05), (h * 0.975, h), Of::Case);
+                }
+            }
+            K::ServerCooler | K::FloorRack | K::WallRack => {
+                let foot = if q.kind == K::WallRack { 0.0 } else { h * 0.03 };
+                if foot > 0.0 {
+                    self.block((-hx * 0.94, hx * 0.94), (-hy * 0.94, hy * 0.94), (0.0, foot), Of::Dark);
+                }
+                self.block(x, (-hy + 30.0, hy), (foot, h), Of::Steel);
+                // The door: a perforated sheet in its frame, or a window on the equipment.
+                let (a, b, z) = (hx * 0.90, h - 40.0_f64.min(h * 0.08), (foot + 40.0_f64.min(h * 0.08), h));
+                self.block(x, (-hy, -hy + 30.0), (foot, z.0), Of::Dark);
+                self.block(x, (-hy, -hy + 30.0), (b, h), Of::Dark);
+                self.block((-hx, -a), (-hy, -hy + 30.0), (z.0, b), Of::Dark);
+                self.block((a, hx), (-hy, -hy + 30.0), (z.0, b), Of::Dark);
+                if q.kind == K::ServerCooler {
+                    self.block((-a, a), (-hy + 8.0, -hy + 29.0), (z.0, b), Of::Coil);
+                } else {
+                    let n = ((b - z.0) / 133.0).floor().clamp(1.0, 20.0) as usize;
+                    let step = (b - z.0) / n as f64;
+                    for k in 0..n {
+                        let low = z.0 + step * k as f64;
+                        self.block((-a, a), (-hy + 22.0, -hy + 29.0), (low, low + step * 0.9), if k % 3 == 1 { Of::Case } else { Of::Dark });
+                    }
+                    let pane = [self.at(-a, -hy + 5.0, z.0), self.at(a, -hy + 5.0, z.0), self.at(a, -hy + 5.0, b), self.at(-a, -hy + 5.0, b)];
+                    self.face(&pane, Of::Glass, false);
+                }
+                self.block((a * 0.92, a * 0.97), (-hy - 12.0, -hy), (h * 0.45, h * 0.55), Of::Steel);
+            }
+            K::HydroWall | K::HydroFloor => {
+                let low = if q.kind == K::HydroWall { h * 0.05 } else { h * 0.03 };
+                if q.kind == K::HydroWall {
+                    for k in 0..4 {
+                        self.rod(((-0.6 + 0.4 * f64::from(k)) * hx, -0.2 * hy, 0.0), Axis::Z, (0.0, low), 0.09 * hx.min(hy), Of::Copper);
+                    }
+                } else {
+                    self.block((-hx * 0.94, hx * 0.94), (-hy * 0.9, hy * 0.94), (0.0, low), Of::Dark);
+                }
+                self.block(x, (-hy + 12.0, hy), (low, h), Of::Case);
+                // The front in one or two panels, the display on the upper one.
+                let split = if q.kind == K::HydroWall { h * 0.30 } else { h * 0.62 };
+                self.block((-hx * 0.985, hx * 0.985), (-hy, -hy + 12.0), (low + 4.0, split - 4.0), Of::Case);
+                self.block((-hx * 0.985, hx * 0.985), (-hy, -hy + 12.0), (split + 4.0, h - 4.0), Of::Case);
+                let (cz, r) = (split + (h - split) * 0.55, hx * 0.24);
+                self.block((-r, r), (-hy - 3.0, -hy), (cz - r * 0.45, cz + r * 0.45), Of::Dark);
+            }
+        }
+    }
+
+    /// An air-cooled chiller or heat pump: a skid, coils along both sides, the control cabinet at one
+    /// end, and the fans over a deck.
+    fn chiller(&mut self, q: &EquipmentParams) {
+        let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
+        let (skid, deck) = (h * 0.07, h * 0.86);
+        self.block((-hx, hx), (-hy, -hy * 0.86), (0.0, skid), Of::Steel);
+        self.block((-hx, hx), (hy * 0.86, hy), (0.0, skid), Of::Steel);
+        let cab = (hx * 0.24).min(700.0);
+        self.block((-hx, -hx + cab), (-hy, hy), (skid, deck), Of::Case);
+        for y in [-0.48, 0.48] {
+            self.block((-hx - 0.1, -hx + 1.0), ((y - 0.46) * hy, (y + 0.46) * hy), (skid + h * 0.03, deck - h * 0.03), Of::Panel);
+        }
+        self.block((-hx - 3.0, -hx), (hy * 0.2, hy * 0.5), (h * 0.55, h * 0.65), Of::Dark);
+        // The coils, between posts at each fan's bay, over a panel hiding the compressors.
+        let row = fans(q, 1).len().div_ceil(if two_rows(q) { 2 } else { 1 }).max(1);
+        let from = -hx + cab;
+        self.block((from, hx - 5.0), (-hy * 0.93, hy * 0.93), (h * 0.30, deck - 1.0), Of::Coil);
+        self.block((from, hx - 2.0), (-hy * 0.97, hy * 0.97), (skid, h * 0.30), Of::Panel);
+        for k in 0..=row {
+            let c = from + (hx - from) * k as f64 / row as f64;
+            let (a, b) = ((c - 30.0).max(from), (c + 30.0).min(hx));
+            self.block((a, b), (-hy, -hy * 0.93), (skid, deck), Of::Case);
+            self.block((a, b), (hy * 0.93, hy), (skid, deck), Of::Case);
+        }
+        self.block((-hx, hx), (-hy, hy), (deck, deck + h * 0.03), Of::Case);
+        for (c, r) in fans(q, 0) {
+            self.fan((c.x, c.y, 0.0), Axis::Z, deck + h * 0.03, h, r);
+        }
+    }
+
+    fn feet(&mut self, x: Span, y: Span, tall: f64) {
+        let w = (x.1 - x.0) * 0.12;
+        for a in [x.0 + w, x.1 - 2.0 * w] {
+            self.block((a, a + w), y, (0.0, tall), Of::Dark);
+        }
+    }
+
+    fn corners(&mut self, x: Span, y: Span, z: Span, w: f64) {
+        for a in [x.0, x.1 - w] {
+            for b in [y.0, y.1 - w] {
+                self.block((a, a + w), (b, b + w), z, Of::Case);
+            }
+        }
+    }
+
+    // ---------- air handling units ----------
+
+    /// An air handling unit `h` high: panels in an aluminium frame on a base, doors with their
+    /// handles on the front, and its connections; a ventilation box is a sheet box with its motor.
+    pub fn ahu(&mut self, a: &AhuParams, h: f64) {
+        let (hx, hy) = (a.width_mm / 2.0, a.depth_mm / 2.0);
+        let roles = a.roles();
+        let stacked = a.kind == AhuKind::StackedDoubleFlow;
+        for (k, (tip, dir)) in a.port_tips().into_iter().enumerate() {
+            let s = dir.x.signum();
+            let (tx, ty) = (tip.x * a.units.mm_per_unit, tip.y * a.units.mm_per_unit);
+            // Where nothing gives a size, one that fits: a third of the end.
+            let room = if stacked { h * 0.36 } else { h * 0.6 };
+            let size = a
+                .port_sizes
+                .get(k)
+                .copied()
+                .flatten()
+                .unwrap_or(RiserSize::Round { diameter_mm: (hy * if roles.len() > 2 && !stacked { 0.7 } else { 1.1 }).min(room) });
+            let tall = match size {
+                RiserSize::Round { diameter_mm } => diameter_mm,
+                RiserSize::Rectangular { height_mm, .. } => height_mm,
+            };
+            let mid = if stacked { h * if k % 2 == 0 { 0.74 } else { 0.28 } } else { h * 0.52 };
+            // At the altitude its duct leaves at, when that is on the unit.
+            let given = a.port_levels_mm.get(k).copied().flatten().map(|l| l - self.z0 + tall / 2.0).filter(|z| (0.0..=h).contains(z));
+            self.collar((0.0, ty, given.unwrap_or(mid)), Axis::X, (s * hx, tx), size);
+        }
+        if a.kind == AhuKind::VmcBox {
+            self.block((-hx, hx), (-hy, hy), (0.0, h * 0.94), Of::Galvanised);
+            self.block((-hx * 0.8, hx * 0.8), (-hy * 0.8, hy * 0.8), (h * 0.94, h), Of::Galvanised);
+            self.block((-hx * 0.45, hx * 0.45), (-hy - 6.0, -hy), (h * 0.15, h * 0.8), Of::Panel);
+            self.block((hx * 0.55, hx * 0.85), (-hy - 40.0, -hy), (h * 0.35, h * 0.65), Of::Dark);
+            return;
+        }
+        let foot = (h * 0.08).clamp(40.0, 120.0);
+        let bar = (h.min(2.0 * hy) * 0.035).clamp(15.0, 50.0);
+        self.block((-hx, hx), (-hy, -hy + bar * 1.5), (0.0, foot), Of::Steel);
+        self.block((-hx, hx), (hy - bar * 1.5, hy), (0.0, foot), Of::Steel);
+        let sections = (a.width_mm / 850.0).round().clamp(2.0, 10.0) as usize;
+        let decks = if h > 1400.0 && matches!(a.kind, AhuKind::DoubleFlow | AhuKind::StackedDoubleFlow) { 2u32 } else { 1 };
+        self.block((-hx + 4.0, hx - 4.0), (-hy + 4.0, hy - 4.0), (foot + 4.0, h - 4.0), Of::Case);
+        // The frame: rails along, posts between the sections.
+        for k in 0..=decks {
+            let z = foot + (h - foot - bar) * f64::from(k) / f64::from(decks);
+            for y in [(-hy, -hy + bar), (hy - bar, hy)] {
+                self.block((-hx, hx), y, (z, z + bar), Of::Steel);
+            }
+            for x in [(-hx, -hx + bar), (hx - bar, hx)] {
+                self.block(x, (-hy + bar, hy - bar), (z, z + bar), Of::Steel);
+            }
+        }
+        let wide = (2.0 * hx - bar) / sections as f64;
+        for k in 0..=sections {
+            let c = -hx + wide * k as f64;
+            for y in [(-hy, -hy + bar), (hy - bar, hy)] {
+                self.block((c, c + bar), y, (foot + bar, h - bar), Of::Steel);
+            }
+        }
+        for k in 0..sections {
+            for j in 0..decks {
+                let c = -hx + wide * k as f64 + bar;
+                let low = foot + (h - foot - bar) * f64::from(j) / f64::from(decks) + bar;
+                let high = low + (h - foot - bar) / f64::from(decks) - bar;
+                // Every other section opens: two handles, and a window on the fans.
+                if (k + j as usize).is_multiple_of(2) {
+                    for z in [low + (high - low) * 0.2, low + (high - low) * 0.72] {
+                        self.block((c + wide * 0.78, c + wide * 0.83), (-hy - 25.0, -hy + 4.0), (z, z + (high - low) * 0.09), Of::Dark);
+                    }
+                    if k == 0 || k + 2 >= sections {
+                        self.rod(
+                            (c + wide * 0.42, 0.0, (low + high) / 2.0),
+                            Axis::Y,
+                            (-hy - 6.0, -hy + 4.0),
+                            (wide * 0.16).min((high - low) * 0.3),
+                            Of::Dark,
+                        );
+                    }
+                }
+            }
+        }
+        for (start, dir, hood) in a.hoods() {
+            // A sloping rain hood on its connection.
+            let (sx, y, w) = (start.x * a.units.mm_per_unit, start.y * a.units.mm_per_unit, hood.diameter_mm * 0.6);
+            let (tall, out) = (hood.height_mm.unwrap_or(hood.diameter_mm) * 1.2, hood.length_mm.max(150.0));
+            let (z, s) = (h * 0.52, dir.x.signum());
+            let side = |k: &Self, y: f64| [k.at(sx, y, z - tall / 2.0), k.at(sx, y, z + tall / 2.0), k.at(sx + s * out, y, z)];
+            let (l, r) = (side(self, y - w), side(self, y + w));
+            self.face(&l, Of::Galvanised, true);
+            self.face(&r, Of::Galvanised, true);
+            self.face(&[l[1], r[1], r[2], l[2]], Of::Galvanised, true);
+            self.face(&[l[0], r[0], r[2], l[2]], Of::Dark, true);
+        }
+    }
+
+    // ---------- pumps, vessels, valves ----------
+
+    /// A part of the pipework in a box `size` (long, wide, high), its underside at 0.
+    pub fn part(&mut self, kind: PartKind, (l, w, h): (f64, f64, f64)) {
+        use PartKind as P;
+        let (hx, hy) = (l / 2.0, w / 2.0);
+        let c = (0.0, 0.0, h / 2.0);
+        match kind {
+            P::Tank | P::ExpansionVessel | P::DecouplingBottle | P::Deaerator | P::DirtSeparator | P::AirVent => {
+                // Upright, with rounded ends.
+                let r = hx.min(hy);
+                let dome = (r * 0.45).min(h * 0.2);
+                self.cone(c, Axis::Z, (0.0, h * 0.06), (r * 0.6, r * 0.6), Of::Dark, true);
+                self.cone(c, Axis::Z, (h * 0.05, h * 0.05 + dome), (r * 0.6, r), Of::Case, true);
+                self.cone(c, Axis::Z, (h * 0.05 + dome, h - dome), (r, r), Of::Case, false);
+                self.cone(c, Axis::Z, (h - dome, h - dome * 0.35), (r, r * 0.72), Of::Case, false);
+                self.cone(c, Axis::Z, (h - dome * 0.35, h), (r * 0.72, r * 0.25), Of::Case, true);
+            }
+            P::Pump | P::DoublePump => {
+                // The body on the pipe with its flanges, and the motor standing over it.
+                let r = (hy * 0.5).min(h * 0.22);
+                let axis = (0.0, 0.0, h * 0.3);
+                self.rod(axis, Axis::X, (-hx, hx), r * 0.75, Of::Steel);
+                for s in [(-hx, -hx * 0.88), (hx * 0.88, hx)] {
+                    self.rod(axis, Axis::X, s, r * 1.2, Of::Steel);
+                }
+                let at: &[f64] = if kind == P::Pump { &[0.0] } else { &[-0.45, 0.45] };
+                for y in at {
+                    let c = (0.0, y * hy, 0.0);
+                    let wide = (hy * if at.len() > 1 { 0.5 } else { 0.95 }).min(hx * 0.8);
+                    self.rod(c, Axis::Z, (0.0, h * 0.5), wide, Of::Steel);
+                    self.rod(c, Axis::Z, (h * 0.5, h * 0.92), wide * 0.8, Of::Case);
+                    self.rod(c, Axis::Z, (h * 0.92, h), wide * 0.6, Of::Dark);
+                }
+            }
+            P::Boiler => {
+                self.block((-hx, hx), (-hy + 10.0, hy), (h * 0.04, h), Of::Case);
+                self.block((-hx * 0.94, hx * 0.94), (-hy * 0.9, hy * 0.94), (0.0, h * 0.04), Of::Dark);
+                self.block((-hx * 0.97, hx * 0.97), (-hy, -hy + 10.0), (h * 0.06, h * 0.72), Of::Case);
+                self.block((-hx * 0.5, hx * 0.5), (-hy + 2.0, -hy + 10.0), (h * 0.80, h * 0.92), Of::Dark);
+            }
+            P::HeatExchanger => {
+                // Plates pressed between two ends.
+                self.block((-hx, -hx * 0.8), (-hy, hy), (0.0, h), Of::Case);
+                self.block((hx * 0.6, hx * 0.8), (-hy, hy), (0.0, h), Of::Case);
+                self.block((-hx * 0.8, hx * 0.6), (-hy * 0.88, hy * 0.88), (h * 0.05, h * 0.95), Of::Coil);
+                for (y, z) in [(-0.5, 0.15), (0.5, 0.15), (-0.5, 0.85), (0.5, 0.85)] {
+                    self.rod((0.0, y * hy, z * h), Axis::X, (hx * 0.8, hx), hy.min(h / 2.0) * 0.18, Of::Steel);
+                }
+            }
+            P::Manifold | P::RefnetHeader => {
+                self.rod(c, Axis::X, (-hx, hx), (hy * 0.5).min(h * 0.3), Of::Copper);
+                self.block((-hx * 0.9, hx * 0.9), (-hy, hy), (h * 0.44, h * 0.56), Of::Steel);
+            }
+            P::BranchBox => self.block((-hx, hx), (-hy, hy), (0.0, h), Of::Galvanised),
+            _ => {
+                // A fitting on the pipe: a body between two flanges, its stem and its handwheel.
+                let r = hy.min(h / 2.0) * 0.55;
+                self.rod(c, Axis::X, (-hx, hx), r * 0.7, Of::Steel);
+                self.cone(c, Axis::X, (-hx * 0.55, 0.0), (r * 0.7, r), Of::Steel, false);
+                self.cone(c, Axis::X, (0.0, hx * 0.55), (r, r * 0.7), Of::Steel, false);
+                for s in [(-hx, -hx * 0.86), (hx * 0.86, hx)] {
+                    self.rod(c, Axis::X, s, r, Of::Steel);
+                }
+                self.rod(c, Axis::Z, (h / 2.0, h * 0.94), r * 0.22, Of::Steel);
+                self.rod(c, Axis::Z, (h * 0.92, h), r * 0.9, Of::Dark);
+            }
+        }
+    }
+}
+
+fn two_rows(q: &EquipmentParams) -> bool {
+    q.fans >= 4 && q.width_mm >= 1600.0
+}
+
+/// Where the fans of a unit are and their radius, mm, as its plan draws them; at least `least`.
+fn fans(q: &EquipmentParams, least: u32) -> Vec<(Vec2, f64)> {
+    let n = q.fans.max(least).min(64) as usize;
+    let (hl, hw) = (q.length_mm / 2.0, q.width_mm / 2.0);
+    let rows = if two_rows(q) { 2 } else { 1 };
+    let cols = n.div_ceil(rows).max(1);
+    let d = 0.8 * (2.0 * hl / cols as f64).min(2.0 * hw / rows as f64);
+    (0..n)
+        .map(|i| {
+            let (row, col) = (i / cols, i % cols);
+            (Vec2::new(-hl + (col as f64 + 0.5) * 2.0 * hl / cols as f64, hw - (row as f64 + 0.5) * 2.0 * hw / rows as f64), d / 2.0)
+        })
+        .collect()
+}

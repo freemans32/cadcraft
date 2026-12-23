@@ -177,6 +177,8 @@ pub struct Drawing {
     pub wall_styles: Vec<WallStyle>,
     /// The levels (storeys) of the building: a name, the height of the floor, the height of the storey; see [`Drawing::levels`].
     pub levels: Vec<Level>,
+    /// perso-3d: what the building's surfaces are made of in the 3D view where an object says nothing, by place (`roof`, `slate`).
+    pub finishes: Vec<(String, String)>,
     /// The level the plan shows, and what it does with the others (not saved).
     pub level_view: LevelView,
     /// Air terminal models the drawing defines (new terminals can also use
@@ -313,6 +315,7 @@ impl Drawing {
             mline_styles: vec![MLineStyle::default()],
             wall_styles: Vec::new(),
             levels: Vec::new(),
+            finishes: Vec::new(),
             level_view: LevelView::default(),
             air_terminal_models: Vec::new(),
             part_models: Vec::new(),

@@ -407,6 +407,10 @@ impl<'a> Objects<'a> {
         if let Some(levels) = self.xrecord_text(crate::dxf_ext::LEVELS_KEY).and_then(|t| crate::dxf_ext::parse_levels(&t)) {
             d.levels = levels;
         }
+        // perso-3d: the finishes of the building's surfaces.
+        if let Some(t) = self.xrecord_text(crate::dxf_ext::FINISHES_KEY) {
+            d.finishes = t.split(';').filter_map(|x| x.split_once('=')).take(64).map(|(p, f)| (p.trim().to_string(), f.trim().to_string())).collect();
+        }
         // The direction of the north.
         if let Some(a) = self.xrecord_text(crate::dxf_ext::NORTH_KEY).and_then(|t| t.trim().parse::<f64>().ok()).filter(|a| a.is_finite()) {
             d.header.set_f64("NORTHDIRECTION", a);

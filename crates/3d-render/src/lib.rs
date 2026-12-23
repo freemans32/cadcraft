@@ -2,11 +2,14 @@
 //! triangles and segments; [`render`] draws them from a [`Camera`] without a GPU.
 
 mod facade;
+pub mod finish;
+mod light;
 mod scene;
+mod shapes;
 mod view;
 
 pub use facade::{Facade, Facades, facades};
-pub use scene::{MAX_ITEMS, Scene, Seg, Tri, block_drawing, floor_of, tilted};
+pub use scene::{MAX_ITEMS, Scene, Seg, Tri, block_drawing, floor_of, strokes, tilted};
 pub use view::{Camera, Frame, MAX_SIDE, PERSPECTIVE_FOV, Style, render, render_styled, visible_segments};
 
 #[cfg(test)]

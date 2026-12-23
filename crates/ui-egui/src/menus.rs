@@ -166,7 +166,7 @@ pub fn run_ui_command(app: &mut CadApp, id: &str, params: &Value) -> Option<Resu
 
 fn route_ui_subsystems(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
-    if let Some(result) = crate::view3d::route(app, id, params).or_else(|| crate::storeys3d::route(app, id, params)) {
+    if let Some(result) = crate::view3d::route(app, id, params).or_else(|| crate::storeys3d::route(app, id, params)).or_else(|| crate::finishes3d::route(app, id, params)) {
         return Some(result);
     }
     if let Some(result) = crate::spacemouse::route(app, id, params) {

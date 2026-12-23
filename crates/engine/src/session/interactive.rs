@@ -527,7 +527,13 @@ impl Session {
                     // A temporary tracking point (TT) serves one point.
                     self.tracking.release_temporary();
                 }
+                #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): editing what is drawn in a façade.
+                let flat = cmd::onplane::enter(self, &run.id);
                 let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run.machine.input_with_shift(self, i, shift)));
+                #[cfg(feature = "3d")]
+                if let Some(f) = flat {
+                    cmd::onplane::leave(self, f);
+                }
                 match r {
                     Ok(r) => r,
                     Err(_) => Err(EngineError::Internal(run.id.clone(), "panic".into())),

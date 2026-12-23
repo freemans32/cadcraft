@@ -37,7 +37,13 @@ impl Session {
         let before = self.state().ok().map(|s| (s.doc.clone(), s.selection.clone(), s.uid));
         let editing = self.state().is_ok_and(|s| s.block_edit.is_some());
         let run = spec.run;
+        #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): editing what is drawn in a façade.
+        let flat = cmd::onplane::enter(self, spec.id);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, params)));
+        #[cfg(feature = "3d")]
+        if let Some(f) = flat {
+            cmd::onplane::leave(self, f);
+        }
         let result = match result {
             Ok(r) => r,
             Err(p) => {

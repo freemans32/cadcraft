@@ -1,5 +1,5 @@
 use cadcraft_color::Rgb;
-use cadcraft_doc::{Common, Drawing, EntityKind, Face3d, Line, LwPolyline, Space};
+use cadcraft_doc::{Common, Drawing, Entity, EntityKind, Face3d, Line, LwPolyline, Space};
 use cadcraft_geom::{PolyVertex, Vec2, Vec3};
 
 use crate::{Camera, Scene, render};
@@ -195,7 +195,10 @@ fn windows_and_devices_stand_at_their_heights() {
 #[test]
 fn a_cut_keeps_the_back_and_outlines_the_section() {
     let mut d = Drawing::default();
-    let vertices = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)].iter().map(|&(x, y)| PolyVertex { p: Vec2::new(x, y), ..PolyVertex::default() }).collect();
+    let vertices = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        .iter()
+        .map(|&(x, y)| PolyVertex { p: Vec2::new(x, y), ..PolyVertex::default() })
+        .collect();
     let sq = LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false };
     add(&mut d, EntityKind::LwPolyline(sq), Common { thickness: 5.0, ..Common::default() });
     let s = Scene::of_model(&d);
@@ -220,7 +223,8 @@ fn hidden_parts_of_edges_are_left_out() {
     let line = add(&mut d, EntityKind::Line(Line { a: Vec3::new(-10.0, 5.0, 5.0), b: Vec3::new(20.0, 5.0, 5.0) }), Common::default());
     let s = Scene::of_model(&d);
     let cam = Camera::fit(&s, -90.0, 0.0, 600, 300);
-    let pieces: Vec<(f64, f64)> = visible_segments(&s, &cam, 600, 300).iter().filter(|p| p.2.handle == line).map(|p| (p.0.x.min(p.1.x), p.0.x.max(p.1.x))).collect();
+    let pieces: Vec<(f64, f64)> =
+        visible_segments(&s, &cam, 600, 300).iter().filter(|p| p.2.handle == line).map(|p| (p.0.x.min(p.1.x), p.0.x.max(p.1.x))).collect();
     assert!(pieces.iter().all(|&(a, b)| b <= 0.5 || a >= 9.5), "nothing seen through the face: {pieces:?}");
     assert!(pieces.iter().any(|&(a, b)| a <= -9.0 && b >= -0.5) && pieces.iter().any(|&(a, b)| a <= 10.5 && b >= 19.0), "both ends seen: {pieces:?}");
 }
@@ -265,7 +269,11 @@ fn an_attached_storey_stands_on_its_level() {
     assert!(lo.x >= 99.0 && hi.x <= 5101.0 && hi.x - lo.x > 4900.0, "{lo:?} {hi:?}");
     // A block that holds itself ends.
     let mut again = (*d.blocks.get("storey").unwrap().clone()).clone();
-    let own = cadcraft_doc::Entity { handle: d.new_handle(), common: Common::default(), kind: EntityKind::Insert(Insert { block: "storey".into(), ..Insert::default() }) };
+    let own = cadcraft_doc::Entity {
+        handle: d.new_handle(),
+        common: Common::default(),
+        kind: EntityKind::Insert(Insert { block: "storey".into(), ..Insert::default() }),
+    };
     again.entities.push(own);
     d.blocks.insert("storey".into(), std::sync::Arc::new(again));
     assert!(!Scene::of_model(&d).tris.is_empty());
@@ -363,4 +371,81 @@ fn a_curtain_wall_closes_the_facade_it_is_in() {
     let f = crate::facades(&d);
     let south = f.faces.iter().filter(|q| q.normal.y < -0.99).map(|q| q.openings_m2).fold(0.0, f64::max);
     assert!(f.closed && (south - 24.0).abs() < 0.5, "{f:?}");
+}
+
+/// A block's own colours: what is ByBlock, or on layer 0 by layer, takes the reference's, each
+/// reference its own; and a clipped reference shows only what is inside its boundary.
+#[test]
+fn a_reference_gives_its_colour_and_its_clip() {
+    use cadcraft_color::Color;
+    let mut d = Drawing::new_metric();
+    let mut b = cadcraft_doc::Block::new("PART");
+    for (k, color) in [Color::ByBlock, Color::ByLayer, Color::Index(5)].into_iter().enumerate() {
+        let x = k as f64 * 10.0;
+        let corners = [Vec3::new(x, 0.0, 0.0), Vec3::new(x + 10.0, 0.0, 0.0), Vec3::new(x + 10.0, 0.0, 10.0), Vec3::new(x, 0.0, 10.0)];
+        let kind = EntityKind::Face3d(cadcraft_doc::Face3d { corners, hidden_edges: 0 });
+        b.entities.push(Entity { handle: d.new_handle(), common: cadcraft_doc::Common { color, ..Default::default() }, kind });
+    }
+    d.blocks.insert("PART".into(), std::sync::Arc::new(b));
+    let mut put = |color, clip: Option<Vec<Vec2>>| {
+        let mut e = Entity { handle: d.new_handle(), common: cadcraft_doc::Common { color, ..Default::default() }, kind: insert_of("PART") };
+        if let EntityKind::Insert(i) = &mut e.kind {
+            i.clip = clip.map(cadcraft_doc::ClipBoundary::new);
+        }
+        let h = e.handle;
+        d.model.push(e);
+        h
+    };
+    let (red, green) = (put(Color::Index(1), None), put(Color::Index(3), Some(vec![Vec2::new(-1.0, -1.0), Vec2::new(15.0, 1.0)])));
+    let s = Scene::of_model(&d);
+    let colours = |h| s.tris.iter().filter(|t| t.handle == h).map(|t| (t.rgb.0, t.rgb.1, t.rgb.2)).collect::<std::collections::BTreeSet<_>>();
+    let layer0 = (200, 200, 200);
+    assert_eq!(colours(red), [(255, 0, 0), layer0, (0, 0, 255)].into());
+    assert_eq!(colours(green), [(0, 255, 0), layer0].into(), "the blue face is past the boundary");
+    let reach = s.tris.iter().filter(|t| t.handle == green).flat_map(|t| t.p).map(|p| p.x).fold(f64::MIN, f64::max);
+    assert!((reach - 15.0).abs() < 1e-9, "{reach}");
+}
+
+fn insert_of(block: &str) -> EntityKind {
+    EntityKind::Insert(cadcraft_doc::Insert {
+        block: block.into(),
+        insert: Vec3::ZERO,
+        scale: Vec3::new(1.0, 1.0, 1.0),
+        rotation: 0.0,
+        attribs: Vec::new(),
+        cols: 1,
+        rows: 1,
+        col_spacing: 0.0,
+        row_spacing: 0.0,
+        clip: None,
+    })
+}
+
+/// The realistic style: the face in the sun is lighter than the one away from it, the ground beside the
+/// box is darker in its shadow, the north turns the sun, and glass lets what is behind it through.
+#[test]
+fn the_sun_lights_and_shades() {
+    use crate::{Style, render_styled};
+    let mut d = Drawing::new_metric();
+    let sq: Vec<PolyVertex> = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 1000.0), (0.0, 1000.0)]
+        .iter()
+        .map(|&(x, y)| PolyVertex { p: Vec2::new(x, y), ..PolyVertex::default() })
+        .collect();
+    let thick = Common { thickness: 1000.0, ..Common::default() };
+    add(&mut d, EntityKind::LwPolyline(LwPolyline { vertices: sq, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false }), thick);
+    let at = |d: &Drawing, p: Vec3, yaw: f64| {
+        let s = Scene::of_model(d);
+        let mut cam = Camera::fit(&s, yaw, 40.0, 400, 400);
+        cam.scale *= 0.4;
+        let f = render_styled(&s, &cam, 400, 400, BLACK, Style::Realistic);
+        let (x, y) = cam.project(p, 400, 400).unwrap();
+        let i = (y as usize * 400 + x as usize) * 4;
+        f.rgba[i..i + 3].iter().map(|c| u32::from(*c)).sum::<u32>()
+    };
+    let (south, north) = (Vec3::new(500.0, 0.0, 500.0), Vec3::new(500.0, 1000.0, 500.0));
+    assert!(at(&d, south, -90.0) > at(&d, north, 90.0) + 60, "the south side is in the sun");
+    // The sun is in the south-west: the shadow lies to the north-east.
+    assert!(at(&d, Vec3::new(1200.0, 1200.0, 0.0), 45.0) + 60 < at(&d, Vec3::new(1400.0, -300.0, 0.0), 45.0));
+    d.header.set_f64("NORTHDIRECTION", std::f64::consts::PI);
+    assert!(at(&d, south, -90.0) + 60 < at(&d, north, 90.0), "the north down, the sun is on the other side");
 }

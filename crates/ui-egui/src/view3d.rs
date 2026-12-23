@@ -163,8 +163,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
         let cube = cube(ui, rect, &cam, north_of(doc), resp.hover_pos());
-        if let Some((yaw, pitch)) = cube.clicked.or(cube.face.filter(|_| resp.clicked()))
-        {
+        if let Some((yaw, pitch)) = cube.clicked.or(cube.face.filter(|_| resp.clicked())) {
             let mut c = cam;
             (c.yaw, c.pitch) = (yaw, pitch);
             st.cam = Some(c);
@@ -262,6 +261,8 @@ pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, north: f64, po
     let screen = |p: Vec3| center + egui::vec2(p.dot(right) as f32, -p.dot(up) as f32) * CUBE_HALF;
     let painter = ui.painter_at(rect);
     let mut hit = CubeHit::default();
+    // The canvas colour under it, for its letters to read over a light sky or model.
+    painter.circle_filled(center, place.ring + 13.0, tk.canvas.gamma_multiply(0.7));
     painter.circle_stroke(center, place.ring, egui::Stroke::new(9.0, tk.control));
     painter.circle_stroke(center, place.ring + 4.5, egui::Stroke::new(1.0, tk.border));
     for (n, label, yaw, pitch) in FACES {
@@ -349,7 +350,9 @@ mod tests {
     /// ground (or the top) on that side of the screen towards the eye.
     #[test]
     fn a_button_around_the_cube_turns_towards_its_side() {
-        for (yaw, pitch) in [(-90.0, 90.0), (-90.0, -90.0), (-90.0, 0.0), (180.0, 0.0), (0.0, 0.0), (-45.0, ISO), (135.0, ISO), (-45.0, -ISO), (20.0, 30.0)] {
+        for (yaw, pitch) in
+            [(-90.0, 90.0), (-90.0, -90.0), (-90.0, 0.0), (180.0, 0.0), (0.0, 0.0), (-45.0, ISO), (135.0, ISO), (-45.0, -ISO), (20.0, 30.0)]
+        {
             let (_, right, up) = Camera { yaw, pitch, ..Camera::default() }.axes();
             for ((dx, dy), (y, p)) in around(yaw, pitch) {
                 assert!(y > -180.0 && y <= 180.0);

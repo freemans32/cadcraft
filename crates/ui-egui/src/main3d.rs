@@ -20,6 +20,7 @@ use egui::{Pos2, Rect, Sense, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::CadApp;
+use crate::snap3d::{APERTURE, Near, Snap3, along};
 use crate::theme::Tokens;
 use crate::view3d::{CUBE_REACH, CubeHit, ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint, north_of};
 
@@ -76,6 +77,8 @@ struct Main {
     plane_cmd: Option<u64>,
     /// The façade grip being dragged.
     hot: Option<FacadeGrip>,
+    /// What the pointer can snap to, as the camera shows it.
+    near: Near,
     /// A section: the plane's point and the side (towards the eye) cut away.
     section: Option<(Vec3, Vec3)>,
 }
@@ -116,7 +119,7 @@ static MAIN: LazyLock<Mutex<Main>> = LazyLock::new(Mutex::default);
 /// `ui.view3d.look`: the view and the visual style of the drawing area. `{"plan": true}` the plan
 /// view, `{"home": true}` the south-east isometric view, `{"yaw", "pitch"}` (degrees) a view from
 /// that side, `{"section": {"from", "to"}}` the building cut along that plan line and seen from
-/// its right (drawn as a façade); `style`: 2dWireframe, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
+/// its right (drawn as a façade); `style`: 2dWireframe, realistic, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
 /// Top in 2D Wireframe is the plan view; a side view in 2D Wireframe, the façade's drawing.
 pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     let Ok(mut m) = MAIN.lock() else { return Err("The 3D view is not available.".into()) };
@@ -124,7 +127,10 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         None => {}
         Some(Some("2dWireframe")) => m.styled = false,
         Some(k) => {
-            m.style = Style::ALL.into_iter().find(|s| Some(style_key(*s)) == k).ok_or("`style` must be 2dWireframe, shadedEdges, shaded, hidden or wireframe.")?;
+            m.style = Style::ALL
+                .into_iter()
+                .find(|s| Some(style_key(*s)) == k)
+                .ok_or("`style` must be 2dWireframe, realistic, shadedEdges, shaded, hidden or wireframe.")?;
             m.styled = true;
         }
     }
@@ -206,7 +212,9 @@ fn refresh(m: &mut Main, doc: &cadcraft_doc::Drawing) -> u64 {
 /// their left; the view's yaw.
 fn section_of(params: &Value) -> Result<Option<((Vec3, Vec3), f64)>, String> {
     let Some(v) = params.get("section") else { return Ok(None) };
-    let pt = |k: &str| v.get(k).and_then(Value::as_array).and_then(|a| Some(Vec2::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?))).filter(|p| p.is_finite());
+    let pt = |k: &str| {
+        v.get(k).and_then(Value::as_array).and_then(|a| Some(Vec2::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?))).filter(|p| p.is_finite())
+    };
     let (Some(a), Some(b)) = (pt("from"), pt("to")) else { return Err("`section` is {from: [x, y], to: [x, y]}.".into()) };
     let d = b - a;
     if d.len() <= 1e-9 {
@@ -233,11 +241,17 @@ fn facade_depth(m: &mut Main, app: &CadApp, yaw: f64) -> f64 {
     [lo.x, hi.x].into_iter().flat_map(|x| [lo.y, hi.y].map(|y| Vec3::new(x, y, 0.0).dot(n))).fold(f64::MIN, f64::max)
 }
 
+/// Whether the drawing area shows the drawing in the realistic style.
+pub fn is_realistic() -> bool {
+    MAIN.lock().is_ok_and(|m| m.styled && m.style == Style::Realistic)
+}
+
 fn style_key(s: Style) -> &'static str {
     match s {
         Style::ShadedEdges => "shadedEdges",
         Style::Shaded => "shaded",
         Style::Hidden => "hidden",
+        Style::Realistic => "realistic",
         Style::Wireframe => "wireframe",
     }
 }
@@ -291,9 +305,9 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
             {
                 act = Some(json!({"section": {"from": [a.x, a.y], "to": [b.x, b.y]}}));
             }
-            let r = ui
-                .add_enabled(flat.is_some(), egui::Button::new(crate::tl!("2D Drawing of This View")))
-                .on_hover_text(crate::tl!("Draws this view as lines, its hidden lines left out, in a block beside the model: to dimension and lay out."));
+            let r = ui.add_enabled(flat.is_some(), egui::Button::new(crate::tl!("2D Drawing of This View"))).on_hover_text(crate::tl!(
+                "Draws this view as lines, its hidden lines left out, in a block beside the model: to dimension and lay out."
+            ));
             if r.clicked() {
                 flatten = flat.clone();
             }
@@ -372,7 +386,8 @@ pub fn plan_arrows(app: &mut CadApp, ui: &mut egui::Ui, c: Pos2) {
 /// Paints the drawing area in 3D and handles its pointer, when the 3D view is on; `false` lets
 /// the plan view draw.
 pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &egui::Response) -> bool {
-    let Ok(mut m) = MAIN.lock() else { return false };
+    let Ok(mut held_view) = MAIN.lock() else { return false };
+    let m = &mut *held_view;
     // A layout shows its sheet: the 3D view is the model's.
     if !m.on || app.session.space() != cadcraft_doc::Space::Model {
         return false;
@@ -381,7 +396,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         m.on = false;
         return false;
     };
-    let stamp = refresh(&mut m, doc);
+    let stamp = refresh(m, doc);
     let ctx = ui.ctx().clone();
     let ppp = f64::from(ctx.pixels_per_point());
     let size = [(f64::from(rect.width()) * ppp).round().max(1.0) as u32, (f64::from(rect.height()) * ppp).round().max(1.0) as u32];
@@ -394,7 +409,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
 
     let with_cube = app.ui.show_viewcube;
     let on_cube = |p: Pos2| with_cube && p.distance(cube_center(rect)) < CUBE_REACH;
-    let (hover, scroll, shift) = navigate(&mut m, &mut cam, ui, rect, resp, ppp, on_cube);
+    let (hover, scroll, shift) = navigate(m, &mut cam, ui, rect, resp, ppp, on_cube);
     m.cam = Some(cam);
 
     // ---------- picture ----------
@@ -412,7 +427,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         let mut f = render_styled(&m.scene, &shown, shown_size[0], shown_size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
         // The selection shows in the selection colour, half and half with the shading.
         highlight(&mut f, &sel, tk.selection);
-        clear_background(&mut f, (!m.styled).then_some(bg));
+        // The realistic style has its own sky and ground, with the shadows on it.
+        if style != Style::Realistic {
+            clear_background(&mut f, (!m.styled).then_some(bg));
+        }
         let img = egui::ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
         match &mut m.tex {
             Some(t) => t.set(img, egui::TextureOptions::LINEAR),
@@ -423,7 +441,11 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
     let mut u = app.session.ucs();
     // On the ground, points are on the floor of the level the plan shows.
-    let floor = app.session.doc().ok().map_or(0.0, |d| d.current_level().map_or(0.0, |l| l.elevation_mm) / cadcraft_doc::HvacUnits::of(d).mm_per_unit.max(1e-12));
+    let floor = app
+        .session
+        .doc()
+        .ok()
+        .map_or(0.0, |d| d.current_level().map_or(0.0, |l| l.elevation_mm) / cadcraft_doc::HvacUnits::of(d).mm_per_unit.max(1e-12));
     if u.is_planar() && u.origin.z.abs() <= 1e-9 {
         u.origin.z = floor;
     }
@@ -443,37 +465,51 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
             p.xy()
         }
     };
-    let osmode = app.session.drafting_settings().osmode;
+    let settings = app.session.drafting_settings();
+    // `END`, `MID`… typed at a prompt holds for the next point.
+    let osmode = app.session.snap_override().unwrap_or(settings.osmode);
     let shown = Shown { rect, cam, size, ppp };
-    // At a point prompt: the snapped point near the pointer (brought onto the work plane), else
-    // where the pointer meets the plane; and the snapped point itself.
     let scene = Arc::clone(&m.scene);
-    // The prompt's base point, for the Perpendicular snap. Outside a drawing command a façade
-    // point has no height of its own: the one its click gave.
-    let base = app.session.current_prompt().and_then(|p| p.base).map(|b| {
+    if app.session.prompting() && !moving {
+        m.near.update(&scene, &shown, stamp);
+    }
+    // The prompt's base point. Outside a drawing command a façade point has no height of its own:
+    // the one its click gave.
+    let prompt = app.session.current_prompt();
+    let held = prompt.as_ref().is_some_and(|p| !p.corner);
+    let base = prompt.and_then(|p| p.base).map(|b| {
         if local {
             u.to_wcs3(b.to3(0.0))
         } else {
             b.to3(app.session.facade.pts.last().copied().filter(|_| facade).unwrap_or(app.session.last_point3().z + floor))
         }
     });
-    let plane_point = |x: f64, y: f64, on: &cadcraft_engine::ucs::UcsFrame| -> Option<(Vec2, Option<Vec3>)> {
-        if let Some(w) = snap3(&scene, &shown, rect.min + vec2((x / ppp) as f32, (y / ppp) as f32), osmode, base) {
+    // At a point prompt: the snapped point near the pointer (brought onto the work plane), else where
+    // the pointer meets the plane, held to ortho or to a polar direction.
+    let hides = m.styled && m.style == Style::Wireframe;
+    let (near, frame) = (&m.near, m.frame.as_ref().filter(|_| !hides));
+    let aim = |x: f64, y: f64, on: &cadcraft_engine::ucs::UcsFrame| -> Option<Aim> {
+        let at = rect.min + vec2((x / ppp) as f32, (y / ppp) as f32);
+        if let Some(s) = near.snap(&shown, at, osmode, base, frame) {
             // Brought onto a tilted plane, so a point snapped deeper in (a window's frame) moves
             // nothing off the wall.
-            let w = if on.is_planar() { w } else { w - on.z() * (w - on.origin).dot(on.z()) };
-            return Some((cmd_point(w), Some(w)));
+            let w = if on.is_planar() { s.at } else { s.at - on.z() * (s.at - on.origin).dot(on.z()) };
+            return Some(Aim { world: w, snap: Some(s), polar: None });
         }
-        Some((cmd_point(cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())?), None))
+        let w = cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())?;
+        let (world, polar) = match base.filter(|_| held) {
+            Some(b) => along(&shown, on, &settings, shift, b, w),
+            None => (w, None),
+        };
+        Some(Aim { world, snap: None, polar })
     };
     // Direct distance entry aims at the pointer.
     if let Some(at) = hover
-        && let Some(p) = plane_point(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp, &u)
+        && let Some(aim) = aim(f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp, &u)
     {
-        let (p, snapped) = p;
-        app.session.cursor = p;
+        app.session.cursor = cmd_point(aim.world);
         if app.session.prompting() {
-            pointer_aids(app, ui, &shown, &u, local, (p, snapped));
+            pointer_aids(app, ui, &shown, (&u, local), &aim, base, &scene);
             if facade {
                 placer_outline(app, ui, &shown, &scene, at, &running, &u);
             }
@@ -484,6 +520,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let mut look: Option<Value> = on.clicked.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch}));
     let mut input: Option<Input> = None;
     let mut pick: Option<cadcraft_doc::Handle> = None;
+    let mut opens: Option<String> = None;
     let mut plane: Option<cadcraft_engine::ucs::UcsFrame> = None;
     if resp.clicked()
         && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
@@ -507,18 +544,16 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                 let on = plane.unwrap_or(u);
                 input = match under {
                     Some(h) if app.session.picking_objects() => Some(Input::Pick(vec![h])),
-                    _ => plane_point(x, y, &on).map(|(p, _)| Input::Point(p)),
+                    _ => aim(x, y, &on).map(|a| Input::Point(cmd_point(a.world))),
                 };
                 let id = running.split('.').next().unwrap_or_default();
                 // MOVE and COPY: each point's height, for what they move to go up or down too.
                 if facade
                     && cadcraft_engine::cmd::workplane::SHIFTERS.contains(&id)
                     && let Some(Input::Point(_)) = input
+                    && let Some(a) = aim(x, y, &on)
                 {
-                    let at = rect.min + vec2((x / ppp) as f32, (y / ppp) as f32);
-                    if let Some(w) = snap3(&m.scene, &shown, at, osmode, base).or_else(|| cam.on_plane_through(x, y, size[0], size[1], on.origin, on.z())) {
-                        app.session.facade.pts.push(w.z);
-                    }
+                    app.session.facade.pts.push(a.world.z);
                 }
                 // A device or an opening goes where the wall was clicked, at the click's height.
                 if facade
@@ -533,13 +568,25 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
                 }
             } else {
                 pick = under;
+                // A storey of the assembly opens as the drawing it is.
+                let storey = |h: &cadcraft_doc::Handle| {
+                    let d = app.session.doc().ok()?;
+                    let cadcraft_doc::EntityKind::Insert(i) = &d.entity(*h)?.kind else { return None };
+                    d.block(&i.block)?.xref_path.is_some().then(|| i.block.clone())
+                };
+                opens = under.as_ref().filter(|_| resp.double_clicked()).and_then(storey);
             }
         }
     } else if resp.secondary_clicked() && app.session.prompting() {
         input = Some(Input::Enter);
     }
-    let edits = if facade && !app.session.prompting() { facade_grips(&mut m, app, ui, resp, &shown, &u) } else { Vec::new() };
-    drop(m);
+    let edits = if facade && !app.session.prompting() { facade_grips(m, app, ui, resp, &shown, &u) } else { Vec::new() };
+    drop(held_view);
+    if let Some(name) = opens
+        && let Err(e) = app.run("xopen", json!({ "name": name }))
+    {
+        app.session.echo(e);
+    }
     apply(app, Acts { edits, plane, look, input, pick, shift });
     if hover.is_some() {
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -556,7 +603,15 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
 
 /// Orbit, pan and zoom from this frame's pointer; returns the pointer over the view, the wheel
 /// and whether Shift is held.
-fn navigate(m: &mut Main, cam: &mut Camera, ui: &egui::Ui, rect: Rect, resp: &egui::Response, ppp: f64, on_cube: impl Fn(Pos2) -> bool) -> (Option<Pos2>, f32, bool) {
+fn navigate(
+    m: &mut Main,
+    cam: &mut Camera,
+    ui: &egui::Ui,
+    rect: Rect,
+    resp: &egui::Response,
+    ppp: f64,
+    on_cube: impl Fn(Pos2) -> bool,
+) -> (Option<Pos2>, f32, bool) {
     let hover = resp.hover_pos().filter(|p| rect.contains(*p));
     let d = resp.drag_delta();
     if resp.drag_started_by(egui::PointerButton::Primary) {
@@ -600,21 +655,18 @@ fn highlight(f: &mut Frame, sel: &[cadcraft_doc::Handle], hi: egui::Color32) {
     }
 }
 
-
-
-
 /// The drawing area as last shown: where, from which camera, at which size in pixels.
 #[derive(Clone, Copy)]
-struct Shown {
-    rect: Rect,
-    cam: Camera,
-    size: [u32; 2],
-    ppp: f64,
+pub(crate) struct Shown {
+    pub rect: Rect,
+    pub cam: Camera,
+    pub size: [u32; 2],
+    pub ppp: f64,
 }
 
 impl Shown {
     /// Where world point `p` shows (`None`: behind the eye).
-    fn screen(&self, p: Vec3) -> Option<Pos2> {
+    pub fn screen(&self, p: Vec3) -> Option<Pos2> {
         let (x, y) = self.cam.project(p, self.size[0], self.size[1])?;
         Some(self.rect.min + vec2((x / self.ppp) as f32, (y / self.ppp) as f32))
     }
@@ -741,6 +793,8 @@ fn axes_icon(painter: &egui::Painter, rect: Rect, cam: &Camera) {
     let tk = Tokens::get();
     let (_, right, up) = cam.axes();
     let o = pos2(rect.left() + 66.0, rect.bottom() - 66.0);
+    // The canvas colour under it, for it to read over the realistic style's light ground.
+    painter.circle_filled(o, ARM + 18.0, tk.canvas.gamma_multiply(0.7));
     for (d, name) in [(Vec3::new(1.0, 0.0, 0.0), "X"), (Vec3::new(0.0, 1.0, 0.0), "Y"), (Vec3::Z, "Z")] {
         let on = vec2(d.dot(right) as f32, -d.dot(up) as f32);
         // An axis along the view is a point.
@@ -752,16 +806,75 @@ fn axes_icon(painter: &egui::Painter, rect: Rect, cam: &Camera) {
     }
 }
 
-/// At a prompt, with the pointer at `p` (the command's coordinates: of the work plane when
-/// `local`): what the command would draw with it, a cross where the point is, and a square on
-/// the snapped point.
-fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, local: bool, (p, snapped): (Vec2, Option<Vec3>)) {
+/// Where the pointer aims at a point prompt.
+struct Aim {
+    world: Vec3,
+    /// The point it snapped to.
+    snap: Option<Snap3>,
+    /// The polar direction it follows, radians from the plane's X.
+    polar: Option<f64>,
+}
+
+/// Most edges drawn for objects being moved.
+const MAX_GHOST: usize = 20_000;
+
+/// Where MOVE, COPY, ROTATE or MIRROR would put a point with `at` as its second point, from `base`; `None` for other commands, and for
+/// ROTATE and MIRROR on the ground, whose own preview is right there.
+fn moves(id: &str, u: &cadcraft_engine::ucs::UcsFrame, local: bool, base: Vec3, at: Vec3) -> Option<Box<dyn Fn(Vec3) -> Vec3>> {
+    let (o, n, d) = (*u, u.z(), at - base);
+    let (dx, dy) = (d.dot(u.x), d.dot(u.y));
+    let len = dx.hypot(dy);
+    // A point in the plane's axes about `base`, turned as `f` says, and back.
+    let about = move |p: Vec3, f: &dyn Fn(f64, f64) -> (f64, f64)| {
+        let q = p - base;
+        let (x, y) = f(q.dot(o.x), q.dot(o.y));
+        base + o.x * x + o.y * y + n * q.dot(n)
+    };
+    match id {
+        "move" | "copy" => Some(Box::new(move |p| p + d)),
+        "rotate" if local && len > 0.0 => {
+            let (c, s) = (dx / len, dy / len);
+            Some(Box::new(move |p| about(p, &|x, y| (x * c - y * s, x * s + y * c))))
+        }
+        "mirror" if local && len > 0.0 => {
+            let (c, s) = ((dx * dx - dy * dy) / (len * len), 2.0 * dx * dy / (len * len));
+            Some(Box::new(move |p| about(p, &|x, y| (x * c + y * s, x * s - y * c))))
+        }
+        _ => None,
+    }
+}
+
+/// At a prompt, with the pointer aiming at `aim` (in the coordinates of the work plane when
+/// `local`): what the command would draw with it, a cross where the point is, the mark of the snap
+/// and how far it is from the base point.
+fn pointer_aids(
+    app: &CadApp,
+    ui: &egui::Ui,
+    v: &Shown,
+    (u, local): (&cadcraft_engine::ucs::UcsFrame, bool),
+    aim: &Aim,
+    base: Option<Vec3>,
+    scene: &Scene,
+) {
+    let p = app.session.cursor;
     use cadcraft_doc::Prim;
     let z = if u.is_planar() { u.origin.z } else { 0.0 };
     let at3 = |q: Vec2| if local { u.origin + u.x * q.x + u.y * q.y } else { q.to3(z) };
     let tol = 0.5 * v.ppp / v.cam.scale;
     let mut runs = Vec::new();
-    for e in app.session.preview(p) {
+    let id = app.session.running.as_ref().map(|r| r.id.split('.').next().unwrap_or_default().to_string()).unwrap_or_default();
+    let ghost = base.and_then(|b| moves(&id, u, local, b, aim.world));
+    if let Some(put) = &ghost {
+        // What is moved, as it stands in space and not as the plan has it.
+        let ink = egui::Stroke::new(1.0, Tokens::get().accent);
+        let sel: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
+        let segs = scene.segs.iter().filter(|s| sel.contains(&s.handle)).take(MAX_GHOST);
+        ui.painter_at(v.rect).extend(segs.filter_map(|s| Some(egui::Shape::line_segment(segment(v, put(s.a), put(s.b))?, ink))));
+        if let Some(line) = base.and_then(|b| segment(v, b, aim.world)) {
+            ui.painter_at(v.rect).line_segment(line, ink);
+        }
+    }
+    for e in if ghost.is_some() { Vec::new() } else { app.session.preview(p) } {
         for prim in e.kind.prims() {
             let mut run = Vec::new();
             match &prim {
@@ -775,15 +888,42 @@ fn pointer_aids(app: &CadApp, ui: &egui::Ui, v: &Shown, u: &cadcraft_engine::ucs
             runs.push(run);
         }
     }
-    let r = 6.0 * v.ppp / v.cam.scale;
-    let (ax, ay) = if local { (Vec2::new(r, 0.0), Vec2::new(0.0, r)) } else { (u.x.xy() * r, u.y.xy() * r) };
-    runs.extend([vec![p - ax, p + ax], vec![p - ay, p + ay]]);
     // The accent shows on the shading and on the background alike.
     let ink = Tokens::get().accent;
     let painter = ui.painter_at(v.rect);
-    if let Some(at) = snapped.and_then(|w| v.screen(w)) {
-        let square = Rect::from_center_size(at, vec2(10.0, 10.0));
-        painter.rect_stroke(square, 0.0, egui::Stroke::new(2.0, Tokens::get().snap), egui::StrokeKind::Middle);
+    // The cross stands where the point is in space, whatever the command takes of it.
+    let r = 6.0 * v.ppp / v.cam.scale;
+    for arm in [u.x * r, u.y * r] {
+        if let Some(seg) = segment(v, aim.world - arm, aim.world + arm) {
+            painter.line_segment(seg, egui::Stroke::new(1.0, ink));
+        }
+    }
+    if let Some(b) = base {
+        let l = u.to_ucs3(aim.world) - u.to_ucs3(b);
+        if let (Some(from), Some(to)) = (v.screen(b), v.screen(aim.world))
+            && from.distance(to) > 2.0
+        {
+            if aim.polar.is_some() {
+                painter.extend(egui::Shape::dotted_line(&[from, to + (to - from).normalized() * v.rect.width()], Tokens::get().snap, 6.0, 1.0));
+            }
+            let far = cadcraft_engine::units::format_distance(l.xy().len(), 2, 4);
+            let angle = (l.y.atan2(l.x).to_degrees().round() as i64).rem_euclid(360);
+            // Beside the pointer, clear of the snap's own name.
+            crate::canvas::canvas_tooltip(&painter, to + vec2(16.0, -26.0), &format!("{far} < {angle}°"));
+        }
+    }
+    if let Some(s) = aim.snap
+        && let Some(at) = v.screen(s.at)
+    {
+        let hit = cadcraft_engine::snap::SnapHit {
+            point: s.at.xy(),
+            mode: s.mode,
+            name: cadcraft_engine::pointmod::snap_name(s.mode),
+            viewport: None,
+            deferred: None,
+            source: None,
+        };
+        crate::canvas::snap_marker(&painter, at, &hit);
     }
     for run in runs {
         if let Some(pts) = run.iter().map(|q| v.screen(at3(*q))).collect::<Option<Vec<Pos2>>>().filter(|pts| pts.len() >= 2) {
@@ -819,7 +959,9 @@ fn placer_outline(app: &CadApp, ui: &egui::Ui, v: &Shown, scene: &Scene, at: Pos
         let p = w + u.x * (side * wide / 2.0);
         v.screen(Vec3::new(p.x, p.y, z))
     };
-    if let Some(pts) = [corner(-1.0, z0), corner(1.0, z0), corner(1.0, z1), corner(-1.0, z1), corner(-1.0, z0)].into_iter().collect::<Option<Vec<Pos2>>>() {
+    if let Some(pts) =
+        [corner(-1.0, z0), corner(1.0, z0), corner(1.0, z1), corner(-1.0, z1), corner(-1.0, z0)].into_iter().collect::<Option<Vec<Pos2>>>()
+    {
         ui.painter_at(v.rect).add(egui::Shape::line(pts, egui::Stroke::new(2.0, Tokens::get().accent)));
     }
 }
@@ -827,93 +969,16 @@ fn placer_outline(app: &CadApp, ui: &egui::Ui, v: &Shown, scene: &Scene, at: Pos
 /// The side of the square shown for a device about to be placed, mm: a socket's plate.
 const DEVICE_MM: f64 = 80.0;
 
-/// How near the pointer a snap point must show, points.
-const APERTURE: f32 = 10.0;
-
-/// The endpoint (corners of faces, ends of segments), midpoint, intersection or foot of the
-/// perpendicular from `base` nearest `at` within [`APERTURE`], as OSMODE asks; failing those, the
-/// nearest point of an edge.
-// ponytail: every vertex projected at each pointer move, hidden ones too; a spatial index and
-// the depth buffer if big models make it slow or snap through faces.
-fn snap3(scene: &Scene, v: &Shown, at: Pos2, osmode: u32, base: Option<Vec3>) -> Option<Vec3> {
-    use cadcraft_engine::snap::mode;
-    if osmode & mode::OFF != 0 {
-        return None;
-    }
-    let mut best: Option<(f32, Vec3)> = None;
-    let mut consider = |p: Vec3| {
-        if let Some(d) = v.screen(p).map(|q| q.distance(at)).filter(|d| *d <= APERTURE && best.is_none_or(|(b, _)| *d < b)) {
-            best = Some((d, p));
-        }
-    };
-    if osmode & mode::END != 0 {
-        scene.tris.iter().flat_map(|t| t.p).for_each(&mut consider);
-        scene.segs.iter().flat_map(|s| [s.a, s.b]).for_each(&mut consider);
-    }
-    if osmode & mode::MID != 0 {
-        scene.segs.iter().map(|s| (s.a + s.b) * 0.5).for_each(&mut consider);
-    }
-    if osmode & mode::INT != 0 {
-        // Where two edges near the pointer cross on screen, taken along the first. ponytail: in
-        // perspective a fraction on screen is not the same along the edge; exact in the parallel
-        // views one draws in.
-        let near: Vec<(Vec3, Vec3, Pos2, Pos2)> = scene
-            .segs
-            .iter()
-            .filter_map(|s| {
-                let (p, q) = (v.screen(s.a)?, v.screen(s.b)?);
-                let (d, l2) = (q - p, (q - p).length_sq());
-                let t = if l2 > 0.0 { ((at - p).dot(d) / l2).clamp(0.0, 1.0) } else { 0.0 };
-                ((p + d * t).distance(at) <= APERTURE).then_some((s.a, s.b, p, q))
-            })
-            .take(64)
-            .collect();
-        for (i, &(a, b, p, q)) in near.iter().enumerate() {
-            for &(_, _, r, w) in near.iter().skip(i + 1) {
-                let (d1, d2) = (q - p, w - r);
-                let den = d1.x * d2.y - d1.y * d2.x;
-                if den.abs() < 1e-6 {
-                    continue;
-                }
-                let t = ((r - p).x * d2.y - (r - p).y * d2.x) / den;
-                let k = ((r - p).x * d1.y - (r - p).y * d1.x) / den;
-                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&k) {
-                    consider(a + (b - a) * f64::from(t));
-                }
-            }
-        }
-    }
-    if osmode & mode::PER != 0
-        && let Some(b) = base
-    {
-        scene.segs.iter().filter_map(|s| foot(b, s.a, s.b)).for_each(&mut consider);
-    }
-    if best.is_none() && osmode & mode::NEA != 0 {
-        // ponytail: a fraction on screen, as for the intersections: exact in the parallel views.
-        for s in &scene.segs {
-            let (Some(p), Some(q)) = (v.screen(s.a), v.screen(s.b)) else { continue };
-            let l2 = (q - p).length_sq();
-            let t = if l2 > 0.0 { ((at - p).dot(q - p) / l2).clamp(0.0, 1.0) } else { 0.0 };
-            if let Some(d) = v.screen(s.a + (s.b - s.a) * f64::from(t)).map(|w| w.distance(at)).filter(|d| *d <= APERTURE)
-                && best.is_none_or(|(b, _)| d < b)
-            {
-                best = Some((d, s.a + (s.b - s.a) * f64::from(t)));
-            }
-        }
-    }
-    best.map(|(_, p)| p)
-}
-
-/// Where the perpendicular from `p` meets the segment `a`-`b` (`None`: beyond its ends).
-fn foot(p: Vec3, a: Vec3, b: Vec3) -> Option<Vec3> {
-    let d = b - a;
-    let t = (p - a).dot(d) / d.dot(d);
-    (0.0..=1.0).contains(&t).then(|| a + d * t)
-}
-
 /// The façade's plane `u` moved onto the wall under pixel (`x`, `y`), when a face square to the
 /// view is there.
-fn on_wall(scene: &Scene, cam: &Camera, x: f64, y: f64, size: [u32; 2], u: &cadcraft_engine::ucs::UcsFrame) -> Option<cadcraft_engine::ucs::UcsFrame> {
+fn on_wall(
+    scene: &Scene,
+    cam: &Camera,
+    x: f64,
+    y: f64,
+    size: [u32; 2],
+    u: &cadcraft_engine::ucs::UcsFrame,
+) -> Option<cadcraft_engine::ucs::UcsFrame> {
     let (o, d) = cam.ray(x, y, size[0], size[1]);
     let (k, t) = scene.hit(o, d, true)?;
     let [a, b, c] = t.p;
@@ -960,14 +1025,26 @@ fn grips_of(app: &CadApp) -> Vec<FacadeGrip> {
 
 /// In a façade, the selected doors, windows and devices' grips: drawn, and dragged to change
 /// them. Returns the commands the drop asks for.
-fn facade_grips(m: &mut Main, app: &CadApp, ui: &egui::Ui, resp: &egui::Response, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame) -> Vec<(&'static str, Value)> {
+fn facade_grips(
+    m: &mut Main,
+    app: &CadApp,
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    v: &Shown,
+    u: &cadcraft_engine::ucs::UcsFrame,
+) -> Vec<(&'static str, Value)> {
     let tk = Tokens::get();
     let grips = grips_of(app);
     let pointer = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
     if resp.drag_started_by(egui::PointerButton::Primary)
         && let Some(p) = pointer
     {
-        m.hot = grips.iter().filter_map(|g| Some((g, v.screen(g.at)?.distance(p)))).filter(|(_, d)| *d <= APERTURE).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(g, _)| *g);
+        m.hot = grips
+            .iter()
+            .filter_map(|g| Some((g, v.screen(g.at)?.distance(p))))
+            .filter(|(_, d)| *d <= APERTURE)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(g, _)| *g);
     }
     let painter = ui.painter_at(v.rect);
     for g in &grips {
@@ -1066,7 +1143,9 @@ mod tests {
         let ground = UcsFrame::WORLD;
         let facade = UcsFrame { origin: Vec3::new(0.0, 0.0, 0.0), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::Z };
         let size = [800, 600];
-        for (u, yaw, pitch, fov) in [(ground, -45.0, 35.264, 0.0), (ground, -90.0, 90.0, 0.0), (facade, -90.0, 0.0, 0.0), (ground, -45.0, 10.0, PERSPECTIVE_FOV)] {
+        for (u, yaw, pitch, fov) in
+            [(ground, -45.0, 35.264, 0.0), (ground, -90.0, 90.0, 0.0), (facade, -90.0, 0.0, 0.0), (ground, -45.0, 10.0, PERSPECTIVE_FOV)]
+        {
             for scale in [1e-3, 0.1, 50.0] {
                 let cam = Camera { yaw, pitch, scale, fov, target: Vec3::new(5.0, 3.0, 0.0) };
                 let v = Shown { rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)), cam, size, ppp: 1.0 };
@@ -1076,18 +1155,25 @@ mod tests {
                 assert!(lines.iter().any(|(a, b, _)| segment(&v, *a, *b).is_some()));
             }
         }
-        let edge = Shown { rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)), cam: Camera { yaw: -90.0, pitch: 0.0, ..Camera::default() }, size, ppp: 1.0 };
+        let edge = Shown {
+            rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0)),
+            cam: Camera { yaw: -90.0, pitch: 0.0, ..Camera::default() },
+            size,
+            ppp: 1.0,
+        };
         assert!(grid_lines(&edge, &ground, 10.0, 5).is_empty());
     }
 
-    /// The foot of a perpendicular lies square to the base, and only within the segment.
+    /// On a wall, ROTATE and MIRROR show the objects turned in the wall's own plane, and MOVE
+    /// goes where the pointer is, whatever the height.
     #[test]
-    fn a_perpendicular_foot_stays_on_its_edge() {
-        let (a, b) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(10.0, 0.0, 1.0));
-        let p = Vec3::new(4.0, 3.0, 5.0);
-        let f = foot(p, a, b).unwrap();
-        assert!((p - f).dot(b - a).abs() < 1e-9 && (f - a).len() < 10.0, "{f:?}");
-        assert!(foot(Vec3::new(12.0, 3.0, 0.0), a, b).is_none());
-        assert!(foot(p, a, a).is_none(), "an edge of no length has no foot");
+    fn what_is_moved_is_shown_in_its_plane() {
+        let u = cadcraft_engine::ucs::UcsFrame { origin: Vec3::new(0.0, 5.0, 0.0), x: Vec3::new(1.0, 0.0, 0.0), y: Vec3::Z };
+        let (b, p) = (Vec3::new(10.0, 5.0, 10.0), Vec3::new(14.0, 5.0, 10.0));
+        let put = |id: &str, at: Vec3| moves(id, &u, true, b, at).unwrap()(p);
+        assert!((put("rotate", b + Vec3::Z) - (b + Vec3::Z * 4.0)).len() < 1e-9);
+        assert!((put("mirror", b + Vec3::Z) - (b - Vec3::new(4.0, 0.0, 0.0))).len() < 1e-9);
+        assert!((put("move", b + Vec3::Z) - (p + Vec3::Z)).len() < 1e-9);
+        assert!(moves("line", &u, true, b, p).is_none() && moves("rotate", &u, false, b, p).is_none());
     }
 }

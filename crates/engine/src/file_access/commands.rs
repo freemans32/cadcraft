@@ -676,6 +676,8 @@ pub const NO_FILES: &[&str] = &[
     #[cfg(feature = "3d")]
     "workplane",
     #[cfg(feature = "3d")]
+    "finish",
+    #[cfg(feature = "3d")]
     "devicefit",
     #[cfg(feature = "3d")]
     "flatview",

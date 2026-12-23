@@ -67,9 +67,13 @@ pub mod spacemouse;
 #[cfg(feature = "3d")]
 mod view3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
-mod main3d; // perso-3d (FORK-3D.md)
+mod main3d;
+#[cfg(feature = "3d")]
+mod snap3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod storeys3d; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
+mod finishes3d; // perso-3d (FORK-3D.md)
 pub mod switch;
 // The Edit Text window, opened from the shortcut menu's Edit Text entry.
 pub mod textdlg;

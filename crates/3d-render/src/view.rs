@@ -2,14 +2,19 @@
 //! triangles and one-pixel segments with a depth buffer, plus which object each pixel shows
 //! (for picking). Works the same with no GPU (CLI, MCP, tests) and in the window.
 //!
-//! shortcut: the CPU draws every frame; past a few hundred thousand triangles orbiting gets
-//! slow. A GPU path (wgpu, WebGL2-compatible) can take the same scene when that matters.
+//! The image is filled in bands, on every core there is (one on the web).
+//!
+//! shortcut: the CPU draws every frame; past a million triangles orbiting gets slow. A GPU path
+//! (wgpu, WebGL2-compatible) can take the same scene when that matters.
 
 use cadcraft_color::Rgb;
 use cadcraft_doc::Handle;
 use cadcraft_geom::Vec3;
 
-use crate::{Scene, Seg};
+use rayon::prelude::*;
+use std::collections::HashSet;
+
+use crate::{Scene, Seg, Tri};
 
 /// Largest image side, pixels.
 pub const MAX_SIDE: u32 = 8192;
@@ -110,6 +115,17 @@ impl Camera {
         }
     }
 
+    /// How near point `p` is, as [`Frame::depth`] says it, in an image `height` pixels high.
+    pub fn depth(&self, p: Vec3, height: u32) -> f64 {
+        let (back, ..) = self.axes();
+        if self.fov > 0.0 && self.fov < 170.0 {
+            let focal = f64::from(height) / 2.0 / (self.fov.to_radians() / 2.0).tan();
+            1.0 / -(p - (self.target + back * (focal / self.scale))).dot(back)
+        } else {
+            (p - self.target).dot(back)
+        }
+    }
+
     /// Where pixel (`x`, `y`) meets the plane through `o` square to `n`, if it looks towards it.
     pub fn on_plane_through(&self, x: f64, y: f64, width: u32, height: u32, o: Vec3, n: Vec3) -> Option<Vec3> {
         let (e, d) = self.ray(x, y, width, height);
@@ -166,15 +182,18 @@ pub enum Style {
     Shaded,
     /// Faces in the background colour, hiding what is behind them, and edges.
     Hidden,
+    /// What things are made of ([`crate::finish`]), in the sun, with their shadows; no edges.
+    Realistic,
     /// Edges only, nothing hidden; an object with no edge of its own (a sphere) shows its outline.
     Wireframe,
 }
 
 impl Style {
-    pub const ALL: [Style; 4] = [Style::ShadedEdges, Style::Shaded, Style::Hidden, Style::Wireframe];
+    pub const ALL: [Style; 5] = [Style::Realistic, Style::ShadedEdges, Style::Shaded, Style::Hidden, Style::Wireframe];
 
     pub fn name(self) -> &'static str {
         match self {
+            Style::Realistic => "Realistic",
             Style::ShadedEdges => "Shaded with edges",
             Style::Shaded => "Shaded",
             Style::Hidden => "Hidden Lines",
@@ -190,164 +209,346 @@ pub fn render(scene: &Scene, cam: &Camera, width: u32, height: u32, background: 
 
 pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, background: Rgb, style: Style) -> Frame {
     let (w, h) = (width.clamp(1, MAX_SIDE), height.clamp(1, MAX_SIDE));
-    let n = w as usize * h as usize;
-    let mut rgba = Vec::with_capacity(n * 4);
-    for _ in 0..n {
-        rgba.extend_from_slice(&[background.0, background.1, background.2, 255]);
+    let eye = Eye::new(cam, w, h);
+    let real = style == Style::Realistic;
+    // The rooms' floors are only there for the realistic style.
+    let none: &[Tri] = &[];
+    let faces = [if style == Style::Wireframe { none } else { &scene.tris }, if real { &scene.floors } else { none }];
+    let (solid, glass) = eye.flats(faces, real);
+    let (depth, ids) = nearest(&solid, w, h);
+    let mut f = Frame { width: w, height: h, rgba: vec![255; w as usize * h as usize * 4], pick: vec![None; depth.len()], depth };
+    let tri = |id: u32| faces[0].get(id as usize).or_else(|| faces[1].get((id as usize).checked_sub(faces[0].len())?));
+    if real {
+        crate::light::shade(scene, &eye, &ids, &tri, &mut f);
+        f.glaze(&glass, &tri);
+    } else {
+        let lamp = (eye.back + eye.up * 0.8 - eye.right * 0.5).normalized();
+        let bg = [background.0, background.1, background.2];
+        let px: Vec<[u8; 3]> = faces[0]
+            .par_iter()
+            .with_min_len(4096)
+            .map(|t| {
+                if style == Style::Hidden {
+                    return bg;
+                }
+                // The face turned towards the eye, lit from above the viewer's left shoulder: faces of
+                // the three directions of an isometric view each get their own shade.
+                let light = 0.3 + 0.7 * eye.towards(t).map_or(0.0, |n| n.dot(lamp)).max(0.0);
+                [t.rgb.0, t.rgb.1, t.rgb.2].map(|c| (f64::from(c) * light).round().clamp(0.0, 255.0) as u8)
+            })
+            .collect();
+        let row = w as usize;
+        f.rgba.par_chunks_mut(row * 4).zip(f.pick.par_chunks_mut(row)).zip(ids.par_chunks(row)).with_min_len(16).for_each(|((cs, ps), is)| {
+            for ((c, p), id) in cs.as_chunks_mut::<4>().0.iter_mut().zip(ps).zip(is) {
+                c[..3].copy_from_slice(px.get(*id as usize).unwrap_or(&bg));
+                *p = faces[0].get(*id as usize).map(|t| t.handle);
+            }
+        });
     }
-    let mut f = Frame { width: w, height: h, rgba, pick: vec![None; n], depth: Vec::new() };
-    let mut depth = vec![f64::NEG_INFINITY; n];
-    let (back, right, up) = cam.axes();
-    let lamp = (back + up * 0.8 - right * 0.5).normalized();
-    let (cx, cy) = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-    // Perspective: `focal` pixels from the eye to the image, the eye `focal / scale` from the
-    // target; depth is 1/distance, which is linear on screen. Parallel: depth along `back`.
-    let persp = cam.fov > 0.0 && cam.fov < 170.0;
-    let focal = f64::from(h) / 2.0 / (cam.fov.to_radians() / 2.0).tan();
-    let eye = cam.target + back * (focal / cam.scale);
-    let near = focal / cam.scale * 1e-3;
-    // A point in the camera's frame: across, up, and how far in front of the eye (perspective).
-    let frame = |p: Vec3| {
-        if persp {
-            let v = p - eye;
-            Vec3::new(v.dot(right), v.dot(up), -v.dot(back))
+    let edged: HashSet<Handle> = if matches!(style, Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { HashSet::new() };
+    let faced: HashSet<Handle> = if real || style == Style::Shaded { scene.tris.iter().map(|t| t.handle).collect() } else { HashSet::new() };
+    let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, &edged, eye.back) } else { Vec::new() };
+    let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
+    let ink = if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };
+    f.lines(&eye, [&scene.segs, &wires], &faced, (!real).then_some(ink));
+    f
+}
+
+/// No face at a pixel.
+pub(crate) const NOTHING: u32 = u32::MAX;
+
+/// A camera and an image size, ready to put points on the image.
+pub(crate) struct Eye {
+    pub back: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    target: Vec3,
+    scale: f64,
+    /// Perspective: `focal` pixels from the eye to the image, the eye `focal / scale` from the
+    /// target; depth is 1/distance, which is linear on screen. Parallel: depth along `back`.
+    pub persp: bool,
+    pub focal: f64,
+    pub at: Vec3,
+    near: f64,
+    pub cx: f64,
+    pub cy: f64,
+}
+
+/// A triangle on the image (across, down, depth), and its number.
+pub(crate) struct Flat {
+    p: [(f64, f64, f64); 3],
+    id: u32,
+}
+
+impl Eye {
+    pub(crate) fn new(cam: &Camera, w: u32, h: u32) -> Eye {
+        let (back, right, up) = cam.axes();
+        let focal = f64::from(h) / 2.0 / (cam.fov.to_radians() / 2.0).tan();
+        let away = focal / cam.scale;
+        let persp = cam.fov > 0.0 && cam.fov < 170.0;
+        Eye {
+            back,
+            right,
+            up,
+            target: cam.target,
+            scale: cam.scale,
+            persp,
+            focal,
+            at: cam.target + back * if persp { away } else { 0.0 },
+            near: away * 1e-3,
+            cx: f64::from(w) / 2.0,
+            cy: f64::from(h) / 2.0,
+        }
+    }
+
+    /// A point in the camera's frame: across, up, and how far in front of the eye (parallel: along `back`).
+    fn frame(&self, p: Vec3) -> Vec3 {
+        let v = p - self.at;
+        let z = v.dot(self.back);
+        Vec3::new(v.dot(self.right), v.dot(self.up), if self.persp { -z } else { z })
+    }
+
+    fn screen(&self, q: Vec3) -> (f64, f64, f64) {
+        if self.persp {
+            (self.cx + q.x * self.focal / q.z, self.cy - q.y * self.focal / q.z, 1.0 / q.z)
         } else {
-            let v = p - cam.target;
-            Vec3::new(v.dot(right), v.dot(up), v.dot(back))
+            (self.cx + q.x * self.scale, self.cy - q.y * self.scale, q.z)
         }
-    };
-    let screen = |q: Vec3| {
-        if persp { (cx + q.x * focal / q.z, cy - q.y * focal / q.z, 1.0 / q.z) } else { (cx + q.x * cam.scale, cy - q.y * cam.scale, q.z) }
-    };
-    // What of a polygon (camera frame) lies in front of the near plane.
-    let in_front = |poly: &[Vec3]| -> Vec<Vec3> {
-        if !persp {
-            return poly.to_vec();
+    }
+
+    /// The point shown at pixel position (`x`, `y`) with this depth.
+    pub(crate) fn point(&self, x: f64, y: f64, depth: f64) -> Vec3 {
+        let (dx, dy) = (x - self.cx, self.cy - y);
+        if self.persp {
+            self.at + (self.right * dx + self.up * dy - self.back * self.focal) * (1.0 / (depth * self.focal))
+        } else {
+            self.target + self.right * (dx / self.scale) + self.up * (dy / self.scale) + self.back * depth
         }
+    }
+
+    /// How much of the drawing a pixel covers at this depth, drawing units.
+    pub(crate) fn pixel(&self, depth: f64) -> f64 {
+        if self.persp { 1.0 / (depth * self.focal) } else { 1.0 / self.scale }
+    }
+
+    /// What of a polygon (camera frame) lies in front of the near plane.
+    fn in_front(&self, poly: &[Vec3]) -> Vec<Vec3> {
         let mut out = Vec::with_capacity(poly.len() + 1);
         for (k, &a) in poly.iter().enumerate() {
             let b = poly[(k + 1) % poly.len()];
-            if a.z >= near {
+            if a.z >= self.near {
                 out.push(a);
             }
-            if (a.z < near) != (b.z < near) {
-                out.push(a + (b - a) * ((near - a.z) / (b.z - a.z)));
+            if (a.z < self.near) != (b.z < self.near) {
+                out.push(a + (b - a) * ((self.near - a.z) / (b.z - a.z)));
             }
         }
         out
-    };
-    let edged: std::collections::HashSet<Handle> =
-        if matches!(style, Style::Shaded | Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { Default::default() };
-    let faced: std::collections::HashSet<Handle> =
-        if style == Style::Shaded { scene.tris.iter().map(|t| t.handle).collect() } else { Default::default() };
-    let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, &edged, back) } else { Vec::new() };
-    for t in &scene.tris {
-        if style == Style::Wireframe {
-            continue;
-        }
+    }
+
+    /// The normal of a face on the side the eye is, `None` for a face with no area.
+    pub(crate) fn towards(&self, t: &Tri) -> Option<Vec3> {
         let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]);
         let len = n.len();
-        if len <= 0.0 || !len.is_finite() {
+        let side = if self.persp { n.dot(self.at - t.p[0]) } else { n.dot(self.back) };
+        (len > 0.0 && len.is_finite()).then(|| n * (if side < 0.0 { -1.0 } else { 1.0 } / len))
+    }
+
+    /// The faces on the image, and apart (`split`) those of glass. A face's number counts through both lists.
+    pub(crate) fn flats(&self, faces: [&[Tri]; 2], split: bool) -> (Vec<Flat>, Vec<Flat>) {
+        let (w, h) = (self.cx * 2.0, self.cy * 2.0);
+        let one = |(id, t): (usize, &Tri)| -> [Option<Flat>; 2] {
+            let id = id as u32;
+            let q = t.p.map(|p| self.frame(p));
+            let flat = |p: [Vec3; 3]| {
+                let p = p.map(|q| self.screen(q));
+                let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[1].1 - p[0].1) * (p[2].0 - p[0].0);
+                let off = |f: &dyn Fn(&(f64, f64, f64)) -> bool| p.iter().all(f);
+                let out = off(&|q| q.0 < 0.0) || off(&|q| q.0 > w) || off(&|q| q.1 < 0.0) || off(&|q| q.1 > h);
+                (area.abs() >= 1e-12 && area.is_finite() && !out).then_some(Flat { p, id })
+            };
+            if !self.persp || q.iter().all(|p| p.z >= self.near) {
+                return [flat(q), None];
+            }
+            let r = self.in_front(&q);
+            [r.get(..3).and_then(|r| flat([r[0], r[1], r[2]])), r.get(..4).and_then(|r| flat([r[0], r[2], r[3]]))]
+        };
+        let clear = |f: &Flat| split && faces[0].get(f.id as usize).is_some_and(|t| t.finish == crate::finish::GLASS_FINISH);
+        let all = faces[0].par_iter().chain(faces[1].par_iter()).enumerate().with_min_len(4096);
+        all.flat_map_iter(|x| one(x).into_iter().flatten()).partition(|f| !clear(f))
+    }
+}
+
+/// How many bands the image is cut into: each is filled on its own, by whichever core is free.
+fn band(w: u32, h: u32) -> usize {
+    (h as usize).div_ceil(rayon::current_num_threads() * 2).max(8) * w as usize
+}
+
+/// Walks the pixels of rows `y0` to `y1` that `flats` cover: `row` gets a face's number, where its
+/// stretch of a row starts and ends (counted from the start of row `y0`), the depth there and its step.
+fn cover(flats: &[Flat], w: u32, (y0, y1): (i64, i64), mut row: impl FnMut(u32, usize, usize, f64, f64)) {
+    let (top, end) = (y0 as f64, y1 as f64);
+    for Flat { p: [a, b, c], id } in flats {
+        let (lo, hi) = (a.1.min(b.1).min(c.1), a.1.max(b.1).max(c.1));
+        if hi < top || lo > end {
             continue;
         }
-        // The face turned towards the eye, lit from above the viewer's left shoulder: faces of
-        // the three directions of an isometric view each get their own shade.
-        let n = if n.dot(back) < 0.0 { n * (-1.0 / len) } else { n * (1.0 / len) };
-        let light = 0.3 + 0.7 * n.dot(lamp).max(0.0);
-        let shade = |c: u8| (f64::from(c) * light).round().clamp(0.0, 255.0) as u8;
-        let px = if style == Style::Hidden { [background.0, background.1, background.2] } else { [shade(t.rgb.0), shade(t.rgb.1), shade(t.rgb.2)] };
-        let poly: Vec<(f64, f64, f64)> = in_front(&t.p.map(frame)).into_iter().map(screen).collect();
-        for k in 1..poly.len().saturating_sub(1) {
-            let (a, b, c) = (poly[0], poly[k], poly[k + 1]);
-            let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-            if area.abs() < 1e-12 {
+        let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+        let x0 = a.0.min(b.0).min(c.0).floor().max(0.0);
+        let x1 = a.0.max(b.0).max(c.0).ceil().min(f64::from(w) - 1.0);
+        let (from, to) = (lo.floor().max(top) as i64, hi.ceil().min(end - 1.0) as i64);
+        // Each barycentric weight is linear along a row (k + m·px): the row's span is where all
+        // three are ≥ 0, and the depth is linear along it, so a pixel costs one add and a test.
+        let (m0, m1) = ((b.1 - c.1) / area, (c.1 - a.1) / area);
+        let m2 = -(m0 + m1);
+        let dz = m0 * a.2 + m1 * b.2 + m2 * c.2;
+        for y in from..=to {
+            let py = y as f64 + 0.5;
+            let k0 = (b.0 * (c.1 - py) - (b.1 - py) * c.0) / area;
+            let k1 = (c.0 * (a.1 - py) - (c.1 - py) * a.0) / area;
+            let k2 = 1.0 - k0 - k1;
+            let (mut lo, mut hi) = (x0 + 0.5, x1 + 0.5);
+            for (k, m) in [(k0, m0), (k1, m1), (k2, m2)] {
+                if m > 0.0 {
+                    lo = lo.max(-k / m);
+                } else if m < 0.0 {
+                    hi = hi.min(-k / m);
+                } else if k < 0.0 {
+                    hi = f64::NEG_INFINITY;
+                }
+            }
+            if lo > hi {
                 continue;
             }
-            let x0 = a.0.min(b.0).min(c.0).floor().max(0.0) as i64;
-            let x1 = a.0.max(b.0).max(c.0).ceil().min(f64::from(w) - 1.0) as i64;
-            let y0 = a.1.min(b.1).min(c.1).floor().max(0.0) as i64;
-            let y1 = a.1.max(b.1).max(c.1).ceil().min(f64::from(h) - 1.0) as i64;
-            // Each barycentric weight is linear along a row (k + m·px): the row's span is where all
-            // three are ≥ 0, and the depth is linear along it, so a pixel costs one add and a test.
-            let (m0, m1) = ((b.1 - c.1) / area, (c.1 - a.1) / area);
-            let m2 = -(m0 + m1);
-            let dz = m0 * a.2 + m1 * b.2 + m2 * c.2;
-            for y in y0..=y1 {
-                let py = y as f64 + 0.5;
-                let k0 = (b.0 * (c.1 - py) - (b.1 - py) * c.0) / area;
-                let k1 = (c.0 * (a.1 - py) - (c.1 - py) * a.0) / area;
-                let k2 = 1.0 - k0 - k1;
-                let (mut lo, mut hi) = (x0 as f64 + 0.5, x1 as f64 + 0.5);
-                for (k, m) in [(k0, m0), (k1, m1), (k2, m2)] {
-                    if m > 0.0 {
-                        lo = lo.max(-k / m);
-                    } else if m < 0.0 {
-                        hi = hi.min(-k / m);
-                    } else if k < 0.0 {
-                        hi = f64::NEG_INFINITY;
-                    }
+            let xa = ((lo - 0.5).ceil() as i64).max(0);
+            let xb = ((hi - 0.5).floor() as i64).min(i64::from(w) - 1);
+            if xa > xb {
+                continue;
+            }
+            let start = (y - y0) as usize * w as usize;
+            row(*id, start + xa as usize, start + xb as usize + 1, k0 * a.2 + k1 * b.2 + k2 * c.2 + dz * (xa as f64 + 0.5), dz);
+        }
+    }
+}
+
+/// The nearest face at each pixel and its depth ([`NOTHING`] and −∞ where there is none).
+pub(crate) fn nearest(flats: &[Flat], w: u32, h: u32) -> (Vec<f64>, Vec<u32>) {
+    let n = w as usize * h as usize;
+    let (mut depth, mut ids) = (vec![f64::NEG_INFINITY; n], vec![NOTHING; n]);
+    let size = band(w, h);
+    depth.par_chunks_mut(size).zip(ids.par_chunks_mut(size)).enumerate().for_each(|(k, (ds, is))| {
+        cover(flats, w, rows(k, size, ds.len(), w), |id, i0, i1, mut z, dz| {
+            let (Some(ds), Some(is)) = (ds.get_mut(i0..i1), is.get_mut(i0..i1)) else { return };
+            for (d, i) in ds.iter_mut().zip(is) {
+                if z >= *d {
+                    (*d, *i) = (z, id);
                 }
-                if lo > hi {
-                    continue;
-                }
-                let xa = ((lo - 0.5).ceil() as i64).max(0);
-                let xb = ((hi - 0.5).floor() as i64).min(i64::from(w) - 1);
-                if xa > xb || y < 0 || y >= i64::from(h) {
-                    continue;
-                }
-                let row = y as usize * w as usize;
-                let mut z = k0 * a.2 + k1 * b.2 + k2 * c.2 + dz * (xa as f64 + 0.5);
-                let (i0, i1) = (row + xa as usize, row + xb as usize + 1);
-                let (Some(ds), Some(cs), Some(ps)) = (depth.get_mut(i0..i1), f.rgba.get_mut(i0 * 4..i1 * 4), f.pick.get_mut(i0..i1)) else {
-                    continue;
+                z += dz;
+            }
+        });
+    });
+    (depth, ids)
+}
+
+/// The rows of band `k`: the first, and the one after the last.
+fn rows(k: usize, size: usize, len: usize, w: u32) -> (i64, i64) {
+    let first = (k * size / w as usize) as i64;
+    (first, first + (len / w as usize) as i64)
+}
+
+impl Frame {
+    /// Lays the panes of glass over what is behind them.
+    fn glaze<'a>(&mut self, glass: &[Flat], tri: &(impl Fn(u32) -> Option<&'a Tri> + Sync)) {
+        if glass.is_empty() {
+            return;
+        }
+        let (w, size) = (self.width, band(self.width, self.height));
+        let bands = self.rgba.par_chunks_mut(size * 4).zip(self.pick.par_chunks_mut(size)).zip(self.depth.par_chunks_mut(size));
+        bands.enumerate().for_each(|(k, ((cs, ps), ds))| {
+            cover(glass, w, rows(k, size, ds.len(), w), |id, i0, i1, mut z, dz| {
+                let (Some(ds), Some(cs), Some(ps), Some(t)) = (ds.get_mut(i0..i1), cs.get_mut(i0 * 4..i1 * 4), ps.get_mut(i0..i1), tri(id)) else {
+                    return;
                 };
                 for ((d, c), p) in ds.iter_mut().zip(cs.as_chunks_mut::<4>().0).zip(ps) {
                     if z >= *d {
                         *d = z;
-                        c[..3].copy_from_slice(&px);
                         *p = Some(t.handle);
+                        for (c, g) in c.iter_mut().zip([t.rgb.0, t.rgb.1, t.rgb.2]) {
+                            *c = ((u16::from(*c) * 5 + u16::from(g) * 3) / 8) as u8;
+                        }
                     }
                     z += dz;
                 }
+            });
+        });
+    }
+
+    /// Draws the segments, but those of the objects in `faced`; colour 7 in `ink`.
+    fn lines(&mut self, eye: &Eye, segs: [&[Seg]; 2], faced: &HashSet<Handle>, ink: Option<Rgb>) {
+        // Segments win against the faces they lie on: drawn a little nearer than they are.
+        let bias = if eye.persp { 4.0 / eye.focal } else { 2.0 / eye.scale };
+        let nearer = |z: f64| if eye.persp { z * (1.0 + bias) } else { z + bias };
+        let (wf, hf) = (f64::from(self.width), f64::from(self.height));
+        // Each on the image: its ends, how many steps, its colour.
+        type Stroke = ((f64, f64, f64), (f64, f64, f64), f64, Option<Rgb>, Handle);
+        let strokes: Vec<Stroke> = segs[0]
+            .par_iter()
+            .chain(segs[1].par_iter())
+            .with_min_len(4096)
+            .filter_map(|s| {
+                if faced.contains(&s.handle) {
+                    return None;
+                }
+                let (mut qa, mut qb) = (eye.frame(s.a), eye.frame(s.b));
+                if eye.persp && (qa.z < eye.near || qb.z < eye.near) {
+                    let ends = eye.in_front(&[qa, qb]);
+                    (qa, qb) = (*ends.first()?, *ends.get(1)?);
+                }
+                let (a, b) = (eye.screen(qa), eye.screen(qb));
+                let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
+                let out = a.0.max(b.0) < 0.0 || a.0.min(b.0) > wf || a.1.max(b.1) < 0.0 || a.1.min(b.1) > hf;
+                (steps.is_finite() && !out).then(|| (a, b, steps.max(1.0), if s.aci7 { ink } else { Some(s.rgb) }, s.handle))
+            })
+            .collect();
+        let (w, size) = (self.width, band(self.width, self.height));
+        let bands = self.rgba.par_chunks_mut(size * 4).zip(self.pick.par_chunks_mut(size)).zip(self.depth.par_chunks_mut(size));
+        bands.enumerate().for_each(|(k, ((cs, ps), ds))| {
+            let (y0, y1) = rows(k, size, ds.len(), w);
+            let (top, end) = (y0 as f64, y1 as f64);
+            for &(a, b, steps, rgb, handle) in &strokes {
+                if a.1.max(b.1) < top || a.1.min(b.1) >= end {
+                    continue;
+                }
+                // The steps that can fall in this band.
+                let dy = b.1 - a.1;
+                let (mut from, mut to) = (0.0, steps);
+                if dy.abs() > 1e-9 {
+                    let (t0, t1) = ((top - a.1) / dy * steps, (end - a.1) / dy * steps);
+                    (from, to) = (t0.min(t1).floor().clamp(0.0, steps), t0.max(t1).ceil().clamp(0.0, steps));
+                }
+                for k in from as i64..=to as i64 {
+                    let t = k as f64 / steps;
+                    let (x, y) = ((a.0 + (b.0 - a.0) * t).floor(), (a.1 + dy * t).floor());
+                    if x < 0.0 || x >= wf || y < top || y >= end {
+                        continue;
+                    }
+                    let (i, z) = ((y - top) as usize * w as usize + x as usize, nearer(a.2 + (b.2 - a.2) * t));
+                    let (Some(d), Some(c), Some(p)) = (ds.get_mut(i), cs.get_mut(i * 4..i * 4 + 3), ps.get_mut(i)) else { continue };
+                    if z >= *d {
+                        *d = z;
+                        // Without an ink: black on what is light, white on what is dark; where the object already has its line, that.
+                        let light = || c.iter().map(|v| u32::from(*v)).sum::<u32>() > 330;
+                        match rgb {
+                            Some(r) => c.copy_from_slice(&[r.0, r.1, r.2]),
+                            None if *p == Some(handle) => {}
+                            None => c.fill(if light() { 0 } else { 255 }),
+                        }
+                        *p = Some(handle);
+                    }
+                }
             }
-        }
+        });
     }
-    let mut put = |f: &mut Frame, x: i64, y: i64, z: f64, rgb: Rgb, handle: Handle| {
-        if x < 0 || y < 0 || x >= i64::from(w) || y >= i64::from(h) {
-            return;
-        }
-        let i = y as usize * w as usize + x as usize;
-        if z >= depth[i] {
-            depth[i] = z;
-            f.rgba[i * 4..i * 4 + 3].copy_from_slice(&[rgb.0, rgb.1, rgb.2]);
-            f.pick[i] = Some(handle);
-        }
-    };
-    // Segments win against the faces they lie on: drawn a little nearer than they are.
-    let bias = if persp { 4.0 / focal } else { 2.0 / cam.scale };
-    let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
-    for s in scene.segs.iter().chain(&wires) {
-        if style == Style::Shaded && faced.contains(&s.handle) {
-            continue;
-        }
-        let rgb = if s.aci7 { if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) } } else { s.rgb };
-        let ends = in_front(&[frame(s.a), frame(s.b)]);
-        let (Some(&qa), Some(&qb)) = (ends.first(), ends.get(1)) else { continue };
-        let (a, b) = (screen(qa), screen(qb));
-        let steps = (b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil().min(4.0 * f64::from(MAX_SIDE));
-        if !steps.is_finite() {
-            continue;
-        }
-        let steps = steps.max(1.0) as i64;
-        for k in 0..=steps {
-            let t = k as f64 / steps as f64;
-            let (x, y, z) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t);
-            let z = if persp { z * (1.0 + bias) } else { z + bias };
-            put(&mut f, x.floor() as i64, y.floor() as i64, z, rgb, s.handle);
-        }
-    }
-    f.depth = depth;
-    f
 }
 
 /// The parts of the scene's edges seen from `cam` (parallel projection) with hidden lines left
@@ -407,7 +608,7 @@ pub fn visible_segments(scene: &Scene, cam: &Camera, width: u32, height: u32) ->
 /// The outlines seen along `back`: the sides between a triangle turned towards the eye and one
 /// turned away (the sides of a cylinder, the rim of a sphere), and the open sides of objects with
 /// no edge of their own.
-fn silhouettes(scene: &Scene, edged: &std::collections::HashSet<Handle>, back: Vec3) -> Vec<Seg> {
+fn silhouettes(scene: &Scene, edged: &HashSet<Handle>, back: Vec3) -> Vec<Seg> {
     use std::collections::HashMap;
     let key = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
     let mut sides: HashMap<(Handle, [[u64; 3]; 2]), (Vec3, Vec3, crate::Tri, Vec<bool>)> = HashMap::new();
@@ -421,7 +622,7 @@ fn silhouettes(scene: &Scene, edged: &std::collections::HashSet<Handle>, back: V
         }
     }
     // A side that is already an edge of its object is drawn as that edge.
-    let drawn: std::collections::HashSet<(Handle, [[u64; 3]; 2])> = scene
+    let drawn: HashSet<(Handle, [[u64; 3]; 2])> = scene
         .segs
         .iter()
         .map(|g| {

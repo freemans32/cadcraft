@@ -9,12 +9,16 @@
 //!   height), false ceilings, curtain walls, cable trays. Spaces keep their plan.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use cadcraft_color::Rgb;
+use crate::facade::Grid;
+use crate::finish::{self, GLASS_FINISH, Place, of};
+use crate::shapes::Kit;
+use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
-    DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, ceiling_of, curtain_of, equipment_of,
-    accessory_of, any_riser_of, control_of, part_of, device_of, furniture_of, pipe_riser_of, opening_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, accessory_of, ahu_of,
+    air_terminal_of, any_riser_of, ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
+    rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -43,6 +47,8 @@ pub struct Tri {
     pub p: [Vec3; 3],
     pub rgb: Rgb,
     pub handle: Handle,
+    /// What it is made of in the realistic style, by number ([`crate::finish::finish`]); 0: its colour.
+    pub finish: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,12 +63,39 @@ pub struct Seg {
     pub cut: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Scene {
     pub tris: Vec<Tri>,
     pub segs: Vec<Seg>,
+    /// The floors of the rooms, for the realistic style alone.
+    pub floors: Vec<Tri>,
+    pub mm_per_unit: f64,
+    /// The north, degrees counter-clockwise from +Y (`$NORTHDIRECTION`): it turns the sun.
+    pub north: f64,
+    /// Points to snap to that are on no edge: the middle of a duct's or a pipe's ends, the centre of a circle or an arc.
+    pub centres: Vec<Vec3>,
     /// Something was left out: [`MAX_ITEMS`], or the plan's own budgets (`DisplayList::truncated`).
     pub truncated: bool,
+    /// What the sun reaches, worked out the first time it is needed.
+    pub(crate) sun: OnceLock<crate::light::Sun>,
+    /// The finish the next faces take.
+    brush: u8,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Scene {
+            tris: Vec::new(),
+            segs: Vec::new(),
+            floors: Vec::new(),
+            mm_per_unit: 1.0,
+            north: 0.0,
+            centres: Vec::new(),
+            truncated: false,
+            sun: OnceLock::new(),
+            brush: 0,
+        }
+    }
 }
 
 /// The scenes of the blocks and attached drawings already met, by name (lower case) and whether
@@ -84,6 +117,9 @@ impl Parts {
         self.volumes.insert(key.clone(), false);
         let found = b.entities.iter().any(|e| match &e.kind {
             EntityKind::Face3d(_) | EntityKind::PolyfaceMesh(_) => true,
+            // Strokes up a wall.
+            EntityKind::Line(l) => l.a.z != l.b.z,
+            EntityKind::Polyline3d(p) => p.points.windows(2).any(|w| w[0].z != w[1].z),
             EntityKind::Insert(i) => {
                 let ours = |t: &cadcraft_doc::RawTag| t.code == 1001 && t.value.starts_with("CADCRAFT_") && t.value != cadcraft_doc::LEVEL_APP;
                 e.common.xdata.iter().any(ours) || d.block(&i.block).is_some_and(|c| self.volumes(d, c))
@@ -95,16 +131,84 @@ impl Parts {
     }
 }
 
+/// What the drawing's surfaces are made of where an object says nothing, and what its walls leave outside, by floor.
+struct Looks {
+    finishes: [u8; 6],
+    outside: HashMap<i64, Option<Grid>>,
+}
+
+/// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
+const OUTSIDE_CELL_MM: f64 = 100.0;
+const THINNEST_OUTER_MM: f64 = 120.0;
+
+/// A floor's height as a key.
+fn storey(floor: f64) -> i64 {
+    (floor * 16.0).round() as i64
+}
+
+impl Looks {
+    fn of(d: &Drawing, mm: f64) -> Looks {
+        let mut quads: HashMap<i64, Vec<[Vec2; 4]>> = HashMap::new();
+        for e in d.model.iter() {
+            let EntityKind::Insert(i) = &e.kind else { continue };
+            if let Some(w) = wall_of(e) {
+                quads.entry(storey(floor_of(d, e))).or_default().extend(wall_pieces(&w, &wall_place(i)).iter().map(|p| p.quad));
+            } else if let Some(c) = curtain_of(e) {
+                let (place, half) = (wall_place(i), c.depth_mm.max(MULLION_MM) / mm / 2.0);
+                let path: Vec<Vec2> = c.path.iter().map(|p| place.to_world(*p)).collect();
+                quads.entry(storey(floor_of(d, e))).or_default().extend(path.windows(2).filter(|s| s[0].dist(s[1]) > 1e-9).map(|s| {
+                    let side = ((s[1] - s[0]) / s[0].dist(s[1])).perp() * half;
+                    [s[0] + side, s[1] + side, s[1] - side, s[0] - side]
+                }));
+            }
+        }
+        let outside = quads.into_iter().map(|(k, q)| (k, Grid::of(&q, OUTSIDE_CELL_MM / mm).filter(Grid::closed))).collect();
+        Looks { finishes: finish::defaults(d), outside }
+    }
+
+    /// The finish of `place` on `e`: chosen for it, or the drawing's.
+    fn on(&self, e: &Entity, place: Place) -> u8 {
+        finish::chosen(&e.common.xdata, place).unwrap_or(self.usual(place))
+    }
+
+    fn usual(&self, place: Place) -> u8 {
+        Place::ALL.iter().position(|p| *p == place).and_then(|k| self.finishes.get(k)).copied().unwrap_or(0)
+    }
+
+    fn grid(&self, floor: f64) -> Option<&Grid> {
+        self.outside.get(&storey(floor))?.as_ref()
+    }
+}
+
 /// The colour of an object as the plan resolved it.
 #[derive(Clone, Copy)]
-struct Ink {
-    rgb: Rgb,
-    aci7: bool,
+pub(crate) struct Ink {
+    pub rgb: Rgb,
+    pub aci7: bool,
 }
 
 impl Ink {
-    fn face(self) -> Rgb {
+    pub fn face(self) -> Rgb {
         if self.aci7 { LIGHT_GREY } else { self.rgb }
+    }
+}
+
+/// The size of an electrical fitting, mm: across, deep, tall, and the height of its underside.
+fn device_size(dv: &cadcraft_doc::DeviceParams) -> (f64, f64, f64, f64) {
+    match dv.kind {
+        DeviceKind::Panel => {
+            let tall = dv.board_height_mm.unwrap_or(1000.0);
+            (dv.board_width_mm.unwrap_or(600.0), dv.board_depth_mm.unwrap_or(400.0), tall, dv.height_mm)
+        }
+        // Ceiling fittings hang from their height.
+        DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight => (300.0, 300.0, 60.0, dv.height_mm - 60.0),
+        DeviceKind::StripLight => (1200.0, 100.0, 60.0, dv.height_mm - 60.0),
+        DeviceKind::Presence => (100.0, 100.0, 40.0, dv.height_mm - 40.0),
+        // Wall fittings are centred on their height.
+        DeviceKind::WallLight => (200.0, 120.0, 150.0, dv.height_mm - 75.0),
+        DeviceKind::ExitSign => (300.0, 60.0, 150.0, dv.height_mm - 75.0),
+        DeviceKind::Emergency => (250.0, 80.0, 100.0, dv.height_mm - 50.0),
+        _ => (80.0, 40.0, 80.0, dv.height_mm - 40.0),
     }
 }
 
@@ -165,9 +269,10 @@ impl Scene {
         // About half a pixel of a 2500-pixel view of the whole drawing.
         let opts = Options { tolerance: size * 2e-4, min_dash: size * 4e-4, ..Options::default() };
         let dl = cadcraft_render::build(d, &Space::Model, &opts);
-        let mut s = Scene { truncated: dl.truncated, ..Scene::default() };
-        let ink: HashMap<Handle, Ink> = dl.prims.iter().rev().map(|p| (p.handle, Ink { rgb: p.color, aci7: p.aci7 })).collect();
         let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
+        let looks = Looks::of(d, mm);
+        let mut s = Scene { truncated: dl.truncated, mm_per_unit: mm, north: d.header.f64("NORTHDIRECTION", 0.0).to_degrees(), ..Scene::default() };
+        let ink: HashMap<Handle, Ink> = dl.prims.iter().rev().map(|p| (p.handle, Ink { rgb: p.color, aci7: p.aci7 })).collect();
         let mut solid: HashSet<Handle> = HashSet::new();
         for e in d.model.iter() {
             // An object the plan does not draw (a 3D face with every edge hidden) takes its own colour.
@@ -175,18 +280,29 @@ impl Scene {
             if !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()) || d.hidden_by_level(e) {
                 continue;
             }
-            let (t0, g0) = (s.tris.len(), s.segs.len());
-            if s.object(d, e, k, mm) || s.reference(d, e, depth, parts) {
+            s.brush = 0;
+            if let Some(r) = cadcraft_doc::space_of(e) {
+                s.room(d, e, &r, &looks);
+            }
+            let (t0, g0, c0, f0) = (s.tris.len(), s.segs.len(), s.centres.len(), s.floors.len());
+            if let EntityKind::Circle(cadcraft_doc::Circle { center, .. }) | EntityKind::Arc(cadcraft_doc::Arc { center, .. }) = &e.kind
+                && e.common.extrusion == Vec3::Z
+            {
+                s.centres.push(*center + Vec3::Z * floor_of(d, e));
+            }
+            if s.object(d, e, k, mm, &looks) || s.reference(d, e, depth, parts) {
                 solid.insert(e.handle);
                 let floor = floor_of(d, e);
                 if floor != 0.0 {
-                    s.tris[t0..].iter_mut().flat_map(|t| &mut t.p).for_each(|p| p.z += floor);
+                    s.tris[t0..].iter_mut().chain(&mut s.floors[f0..]).flat_map(|t| &mut t.p).for_each(|p| p.z += floor);
                     s.segs[g0..].iter_mut().flat_map(|g| [&mut g.a, &mut g.b]).for_each(|p| p.z += floor);
+                    s.centres[c0..].iter_mut().for_each(|p| p.z += floor);
                 }
             } else if s.in_own_plane(d, e, k, &opts) {
                 solid.insert(e.handle);
             }
         }
+        s.brush = 0;
         s.plan(d, &dl, &ink, &solid);
         s
     }
@@ -194,10 +310,13 @@ impl Scene {
     /// The scene cut by the plane through `o` square to `n`: what is on the side `n` points to
     /// goes, and where the plane cuts a face, a line in colour 7 (the section's outline).
     pub fn cut(&self, o: Vec3, n: Vec3) -> Scene {
-        let mut s = Scene { truncated: self.truncated, ..Scene::default() };
+        let mut s = self.like();
         let side = |p: Vec3| (p - o).dot(n);
         let cross = |a: Vec3, b: Vec3, da: f64, db: f64| a + (b - a) * (da / (da - db));
+        s.centres = self.centres.iter().copied().filter(|p| side(*p) <= 0.0).collect();
+        s.floors = self.floors.iter().copied().filter(|t| t.p.iter().all(|p| side(*p) <= 0.0)).collect();
         for t in &self.tris {
+            s.brush = t.finish;
             let d = t.p.map(side);
             if d.iter().all(|&v| v <= 0.0) {
                 s.tri(t.p, t.rgb, t.handle);
@@ -248,6 +367,77 @@ impl Scene {
         s
     }
 
+    /// What of the scene is above or below `outline` (a plan polygon): a clipped reference.
+    fn within(&self, outline: &[Vec2]) -> Scene {
+        let n = outline.len();
+        let turn = |r: &[Vec2], j: usize| {
+            let (a, b, c) = (r[j], r[(j + 1) % r.len()], r[(j + 2) % r.len()]);
+            (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+        };
+        let convex = (0..n).all(|j| turn(outline, j) >= 0.0) || (0..n).all(|j| turn(outline, j) <= 0.0);
+        // Convex parts: the outline itself, or its triangles.
+        let parts: Vec<Vec<Vec2>> = if convex {
+            vec![outline.to_vec()]
+        } else {
+            triangulate_evenodd(&[outline.to_vec()]).as_chunks::<3>().0.iter().map(|t| t.to_vec()).collect()
+        };
+        let mut s = self.like();
+        for ring in &parts {
+            let area: f64 = (0..ring.len()).map(|j| (ring[j], ring[(j + 1) % ring.len()])).map(|(a, b)| a.x * b.y - a.y * b.x).sum();
+            // Inside each side: `n · p ≤ c`.
+            let sides: Vec<(Vec3, f64)> = (0..ring.len())
+                .map(|j| {
+                    let (a, b) = (ring[j], ring[(j + 1) % ring.len()]);
+                    let n = Vec3::new(b.y - a.y, a.x - b.x, 0.0) * area.signum();
+                    (n, n.dot(a.to3(0.0)))
+                })
+                .collect();
+            let keep = |mut poly: Vec<Vec3>, closed: bool| {
+                for (n, c) in &sides {
+                    if poly.iter().all(|p| n.dot(*p) <= *c) {
+                        continue;
+                    }
+                    let mut out = Vec::with_capacity(poly.len() + 1);
+                    let m = poly.len();
+                    for j in 0..m {
+                        let (a, b) = (poly[j], poly[(j + 1) % m]);
+                        let (da, db) = (n.dot(a) - c, n.dot(b) - c);
+                        if da <= 0.0 {
+                            out.push(a);
+                        }
+                        if (closed || j + 1 < m) && (da <= 0.0) != (db <= 0.0) {
+                            out.push(a + (b - a) * (da / (da - db)));
+                        }
+                    }
+                    poly = out;
+                }
+                poly
+            };
+            for t in &self.tris {
+                let p = keep(t.p.to_vec(), true);
+                for j in 1..p.len().saturating_sub(1) {
+                    s.paint([p[0], p[j], p[j + 1]], t.rgb, t.finish, t.handle);
+                }
+            }
+            for t in &self.floors {
+                let p = keep(t.p.to_vec(), true);
+                s.floors.extend((1..p.len().saturating_sub(1)).map(|j| Tri { p: [p[0], p[j], p[j + 1]], ..*t }));
+            }
+            for g in &self.segs {
+                if let [a, b] = keep(vec![g.a, g.b], false)[..] {
+                    s.seg(a, b, Ink { rgb: g.rgb, aci7: g.aci7 }, g.handle);
+                }
+            }
+            s.centres.extend(self.centres.iter().filter(|p| sides.iter().all(|(n, c)| n.dot(**p) <= *c)));
+        }
+        s
+    }
+
+    /// An empty scene to put parts of this one in.
+    fn like(&self) -> Scene {
+        Scene { truncated: self.truncated, mm_per_unit: self.mm_per_unit, north: self.north, ..Scene::default() }
+    }
+
     fn full(&mut self) -> bool {
         let full = self.tris.len() + self.segs.len() >= MAX_ITEMS;
         self.truncated |= full;
@@ -256,11 +446,18 @@ impl Scene {
 
     fn tri(&mut self, p: [Vec3; 3], rgb: Rgb, handle: Handle) {
         if !self.full() {
-            self.tris.push(Tri { p, rgb, handle });
+            self.tris.push(Tri { p, rgb, handle, finish: self.brush });
         }
     }
 
-    fn seg(&mut self, a: Vec3, b: Vec3, k: Ink, handle: Handle) {
+    /// A face made of `finish`.
+    pub(crate) fn paint(&mut self, p: [Vec3; 3], rgb: Rgb, finish: u8, handle: Handle) {
+        let was = std::mem::replace(&mut self.brush, finish);
+        self.tri(p, rgb, handle);
+        self.brush = was;
+    }
+
+    pub(crate) fn seg(&mut self, a: Vec3, b: Vec3, k: Ink, handle: Handle) {
         if !self.full() {
             self.segs.push(Seg { a, b, rgb: k.rgb, aci7: k.aci7, handle, cut: false });
         }
@@ -273,7 +470,7 @@ impl Scene {
 
     /// An object drawn in 3D by itself (a 3D object or a building object): true when it was,
     /// so the plan leaves it out.
-    fn object(&mut self, d: &Drawing, e: &Entity, k: Ink, mm: f64) -> bool {
+    fn object(&mut self, d: &Drawing, e: &Entity, k: Ink, mm: f64, looks: &Looks) -> bool {
         let h = e.handle;
         match &e.kind {
             EntityKind::Line(l) => {
@@ -317,7 +514,7 @@ impl Scene {
                 }
                 true
             }
-            EntityKind::Insert(i) => self.building(d, e, i, k, mm),
+            EntityKind::Insert(i) => self.building(d, e, i, k, mm, looks),
             _ => false,
         }
     }
@@ -325,8 +522,7 @@ impl Scene {
     /// A reference to a block or an attached drawing that holds volumes (a storey's walls, a 3D
     /// block): the block's own scene, put where the reference is. False for any other, which the
     /// plan draws.
-    // ponytail: XCLIP boundaries and ByBlock colours are not followed inside; a mirrored or tilted
-    // extrusion stays with the plan.
+    // ponytail: an inverted XCLIP shows the whole block; a mirrored or tilted extrusion stays with the plan.
     fn reference(&mut self, d: &Drawing, e: &Entity, depth: usize, parts: &mut Parts) -> bool {
         let EntityKind::Insert(i) = &e.kind else { return false };
         let Some(b) = d.block(&i.block).filter(|_| depth > 0 && e.common.extrusion == Vec3::Z) else { return false };
@@ -336,15 +532,34 @@ impl Scene {
         // On a level, the whole drawing stands on it; on none, its objects keep the levels this
         // drawing knows by name.
         let placed = cadcraft_doc::level_of(e).is_some();
-        let key = (b.name.to_ascii_lowercase(), placed);
+        // What takes its colour from the reference: ByBlock, and the ByLayer of layer 0.
+        let layer = d.layer(&e.common.layer).map_or(Color::Index(7), |l| l.color);
+        let own = match e.common.color {
+            Color::ByLayer => layer,
+            Color::ByBlock => Color::Index(7),
+            c => c,
+        };
+        let taken = |x: &Entity| match x.common.color {
+            Color::ByBlock => Some(own),
+            Color::ByLayer if x.common.layer == "0" => Some(layer),
+            _ => None,
+        };
+        let colours = b.entities.iter().any(|x| taken(x).is_some());
+        let key = (if colours { format!("{}|{own:?}|{layer:?}", b.name.to_ascii_lowercase()) } else { b.name.to_ascii_lowercase() }, placed);
         if !parts.scenes.contains_key(&key) {
             // Held while it is built, so a block that holds itself ends there.
             parts.scenes.insert(key.clone(), Arc::default());
-            let inner = block_drawing(d, b, placed);
+            let mut inner = block_drawing(d, b, placed);
+            if colours {
+                inner.model.modify_each(taken, |x, c| x.common.color = c);
+            }
             let scene = Scene::of(&inner, depth - 1, parts);
             parts.scenes.insert(key.clone(), Arc::new(scene));
         }
-        let Some(part) = parts.scenes.get(&key).cloned() else { return false };
+        let Some(mut part) = parts.scenes.get(&key).cloned() else { return false };
+        if let Some(clip) = i.clip.as_ref().filter(|c| c.active() && !c.inverted) {
+            part = Arc::new(part.within(&clip.polygon()));
+        }
         self.truncated |= part.truncated;
         let (sn, cs) = i.rotation.sin_cos();
         let turn = |x: f64, y: f64| Vec3::new(x * cs - y * sn, x * sn + y * cs, 0.0);
@@ -358,17 +573,19 @@ impl Scene {
                 o + turn(v.x * i.scale.x, v.y * i.scale.y) + Vec3::Z * (v.z * i.scale.z)
             };
             for t in &part.tris {
-                self.tri(t.p.map(at), t.rgb, e.handle);
+                self.paint(t.p.map(at), t.rgb, t.finish, e.handle);
             }
+            self.floors.extend(part.floors.iter().map(|t| Tri { p: t.p.map(at), handle: e.handle, ..*t }));
             for g in &part.segs {
                 self.seg(at(g.a), at(g.b), Ink { rgb: g.rgb, aci7: g.aci7 }, e.handle);
             }
+            self.centres.extend(part.centres.iter().map(|p| at(*p)));
         }
         true
     }
 
     /// A building object as solids (sizes as the IFC export writes them); false for any other block reference.
-    fn building(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64) -> bool {
+    fn building(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64, looks: &Looks) -> bool {
         let (h, rgb) = (e.handle, k.face());
         let at = Vec2::new(i.insert.x, i.insert.y);
         let u = |v: f64| v / mm;
@@ -386,33 +603,38 @@ impl Scene {
             s.prism(&ring, &[], u(z0), u(z0 + tall), k, h);
         };
         if let Some(w) = wall_of(e) {
-            self.wall(d, &w, i, k, h);
+            self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {
             self.opening(&op, &world, k, h);
         } else if let Some(dv) = device_of(e) {
-            // Sizes of the fitting itself, mm: across, deep, tall, and where its height is taken.
-            let (across, deep, tall, z0) = match dv.kind {
-                DeviceKind::Panel => {
-                    let tall = dv.board_height_mm.unwrap_or(1000.0);
-                    (dv.board_width_mm.unwrap_or(600.0), dv.board_depth_mm.unwrap_or(400.0), tall, dv.height_mm)
-                }
-                // Ceiling fittings hang from their height.
-                DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight => (300.0, 300.0, 60.0, dv.height_mm - 60.0),
-                DeviceKind::StripLight => (1200.0, 100.0, 60.0, dv.height_mm - 60.0),
-                DeviceKind::Presence => (100.0, 100.0, 40.0, dv.height_mm - 40.0),
-                // Wall fittings are centred on their height.
-                DeviceKind::WallLight => (200.0, 120.0, 150.0, dv.height_mm - 75.0),
-                DeviceKind::ExitSign => (300.0, 60.0, 150.0, dv.height_mm - 75.0),
-                DeviceKind::Emergency => (250.0, 80.0, 100.0, dv.height_mm - 50.0),
-                _ => (80.0, 40.0, 80.0, dv.height_mm - 40.0),
-            };
+            self.brush = of("casing");
+            let (across, deep, tall, z0) = device_size(&dv);
             boxed(self, across, deep, z0, tall);
         } else if let Some(sl) = slab_of(e) {
             let outline: Vec<Vec2> = sl.outline.iter().map(|p| world(*p)).collect();
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|r| r.iter().map(|p| world(*p)).collect()).collect();
-            self.prism(&outline, &holes, u(sl.elevation_mm - sl.thickness_mm), u(sl.elevation_mm), k, h);
+            // Its top is what one walks on or what keeps the rain out; a floor outside the walls is a terrace.
+            let place = match sl.kind {
+                cadcraft_doc::SlabKind::Roof => Some(Place::FlatRoof),
+                cadcraft_doc::SlabKind::Floor => {
+                    let mid = outline.iter().fold(Vec2::ZERO, |a, p| a + *p) / outline.len().max(1) as f64;
+                    let out = looks.grid(floor_of(d, e)).is_some_and(|g| g.outside(mid));
+                    Some(if out { Place::ExteriorFloor } else { Place::Floor })
+                }
+                cadcraft_doc::SlabKind::Foundation => None,
+            };
+            let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or(place.map(|p| looks.usual(p)));
+            self.brush = of("concrete");
+            let (t0, z1) = (self.tris.len(), u(sl.elevation_mm));
+            self.prism(&outline, &holes, u(sl.elevation_mm - sl.thickness_mm), z1, k, h);
+            for t in &mut self.tris[t0..] {
+                if let Some(f) = top.filter(|_| t.p.iter().all(|p| p.z == z1)) {
+                    t.finish = f;
+                }
+            }
         } else if let Some(st) = struct_of(e) {
             let Some(sec) = st.profile() else { return false };
+            self.brush = of("concrete");
             let su = |v: f64| st.units.to_units(v);
             let column = st.kind == StructKind::Column;
             let local: Vec<Vec2> = if column {
@@ -426,6 +648,7 @@ impl Scene {
             let tall = if column { st.height_mm } else { sec.h_mm };
             self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
         } else if let Some((p, a, b)) = d.duct_ends(h) {
+            self.brush = of("galvanised");
             let (w, t) = match p.shape {
                 DuctShape::Round => (p.diameter_mm, p.diameter_mm),
                 DuctShape::Rectangular => (p.width_mm, p.height_mm),
@@ -433,6 +656,7 @@ impl Scene {
             let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + t / 2.0;
             self.run((a, b), u(z), (u(w), u(t)), p.shape == DuctShape::Round, rgb, h);
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
+            self.brush = of("galvanised");
             let level = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
                 // A vertical length stands at its origin: its width along the run, its depth across.
@@ -445,6 +669,7 @@ impl Scene {
                 None => self.run((a, b), u(level + p.height_mm / 2.0), (u(p.width_mm), u(p.height_mm)), false, rgb, h),
             }
         } else if let Some(c) = ceiling_of(e) {
+            self.brush = of("ceiling");
             let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
             self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);
         } else if let Some(c) = curtain_of(e) {
@@ -454,8 +679,9 @@ impl Scene {
             let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + dia / 2.0;
             self.run((a, b), u(z), (u(dia), u(dia)), true, rgb, h);
         } else if let Some(r) = roof_of(e) {
-            self.roof(&r, &world, k, h);
+            self.roof(&r, &world, k, e, looks);
         } else if let Some(st) = stair_of(e) {
+            self.brush = of("concrete");
             let su = |v: f64| st.units.to_units(v);
             let (n, half) = (st.risers(), su(st.width_mm / 2.0));
             // A solid flight: tread `j` from the floor to its top, the last riser being the floor above.
@@ -465,6 +691,7 @@ impl Scene {
                 self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + (j + 1) as f64 * st.riser_mm()), k, h);
             }
         } else if let Some(r) = rail_of(e) {
+            self.brush = of("steel");
             let su = |v: f64| r.units.to_units(v);
             let (z0, z1, p) = (su(r.elevation_mm), su(r.elevation_mm + r.height_mm), su(r.post_mm) / 2.0);
             for c in r.posts() {
@@ -484,14 +711,16 @@ impl Scene {
                 Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
                 _ => 0.0,
             };
-            boxed(self, q.length_mm, q.width_mm, q.bottom_mm.unwrap_or(fitted.max(0.0)), q.height_mm);
+            Kit { scene: self, place: &world, z0: q.bottom_mm.unwrap_or(fitted.max(0.0)), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
-            boxed(self, a.width_mm, a.depth_mm, a.bottom_mm.unwrap_or(0.0), a.height_mm.unwrap_or(1000.0));
+            Kit { scene: self, place: &world, z0: a.bottom_mm.unwrap_or(0.0), mm, ink: k, handle: h }.ahu(&a, a.height_mm.unwrap_or(1000.0));
         } else if let Some(t) = air_terminal_of(e) {
-            boxed(self, t.model.width_mm, t.model.depth_mm, t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), TERMINAL_MM);
+            Kit { scene: self, place: &world, z0: t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), mm, ink: k, handle: h }.terminal(&t.model, TERMINAL_MM);
         } else if let Some(f) = furniture_of(e) {
+            self.brush = of("door");
             boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), f.height_mm);
         } else if let Some(f) = sanitary_of(e) {
+            self.brush = of("casing");
             boxed(self, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), FIXTURE_MM);
         } else {
             return self.fitting(e, i, k, mm);
@@ -520,6 +749,7 @@ impl Scene {
         if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
             // At its fitting height (a device on a duct or a pipe, height 0, stays a plan symbol).
             use cadcraft_doc::ControlKind as C;
+            self.brush = of("casing");
             let (across, deep, tall) = match c.kind {
                 C::ControlCabinet => (600.0, 250.0, 800.0),
                 C::Controller | C::IoModule | C::Gateway | C::Supervisor => (300.0, 100.0, 200.0),
@@ -530,15 +760,18 @@ impl Scene {
             // A valve, a pump or a vessel: its box, centred on the pipe's axis unless its underside is given.
             let tall = pt.height_mm.unwrap_or(pt.width_mm);
             let z0 = pt.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM + pt.dn_mm.unwrap_or(0.0) / 2.0 - tall / 2.0);
-            boxed(self, pt.length_mm, pt.width_mm, z0, tall);
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(pt.kind, (pt.length_mm, pt.width_mm, tall));
         } else if let Some(ac) = accessory_of(e) {
+            self.brush = of("steel");
             // Centred on the duct's axis, a little wider than the duct so it shows on it.
             // A hood with a rectangular opening is as wide as `diameter_mm` and as tall as its height.
             let (half, wide, tall) = (u(ac.length_mm) / 2.0, ac.diameter_mm * 1.15, ac.height_mm.unwrap_or(ac.diameter_mm) * 1.15);
             let (a, b) = (world(Vec2::new(-half, 0.0)), world(Vec2::new(half, 0.0)));
             let z = u(ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + ac.height_mm.unwrap_or(ac.diameter_mm) / 2.0);
             self.run((a, b), z, (u(wide), u(tall)), ac.height_mm.is_none(), rgb, h);
-        } else if let Some((outline, tall)) = any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm))) {
+        } else if let Some((outline, tall)) =
+            any_riser_of(e).map(|r| (r.outline, r.height_mm)).or_else(|| pipe_riser_of(e).map(|r| (r.outline, r.height_mm)))
+        {
             // A riser's shaft, floor to floor.
             // ponytail: from its level's floor up, whichever way the network goes.
             let ring: Vec<Vec2> = outline.iter().map(|p| world(*p)).collect();
@@ -558,37 +791,40 @@ impl Scene {
         if op.kind == cadcraft_doc::OpeningKind::Bay || hw <= f || z1 - z0 <= 2.0 * f {
             return;
         }
+        let (frame, leaf) = (of("frame"), of("door"));
         // A box in the opening's own axes: x along the wall, y across it.
-        let mut piece = |x0: f64, x1: f64, depth: f64, za: f64, zb: f64| {
+        let mut piece = |x0: f64, x1: f64, depth: f64, za: f64, zb: f64, finish: u8| {
+            self.brush = finish;
             let ring: Vec<Vec2> = [(x0, mid - depth / 2.0), (x1, mid - depth / 2.0), (x1, mid + depth / 2.0), (x0, mid + depth / 2.0)]
                 .iter()
                 .map(|&(x, y)| world(Vec2::new(x, y)))
                 .collect();
             self.prism(&ring, &[], za, zb, k, h);
         };
-        piece(-hw, -hw + f, f, z0, z1);
-        piece(hw - f, hw, f, z0, z1);
-        piece(-hw + f, hw - f, f, z1 - f, z1);
+        piece(-hw, -hw + f, f, z0, z1, frame);
+        piece(hw - f, hw, f, z0, z1, frame);
+        piece(-hw + f, hw - f, f, z1 - f, z1, frame);
         let door = op.kind != cadcraft_doc::OpeningKind::Window;
         if door {
             let leaves: &[(f64, f64)] =
                 if op.kind == cadcraft_doc::OpeningKind::DoubleDoor { &[(-hw + f, -u(2.0)), (u(2.0), hw - f)] } else { &[(-hw + f, hw - f)] };
             for &(a, b) in leaves {
-                piece(a, b, u(LEAF_MM), z0, z1 - f);
+                piece(a, b, u(LEAF_MM), z0, z1 - f, leaf);
             }
             return;
         }
-        piece(-hw + f, hw - f, f, z0, z0 + f);
+        piece(-hw + f, hw - f, f, z0, z0 + f, frame);
         // Two leaves meet in the middle.
         use cadcraft_doc::OpeningStyle as S;
         if matches!(op.style, S::DoubleCasement | S::Sliding | S::CentreParting) {
-            piece(-f / 2.0, f / 2.0, f, z0 + f, z1 - f);
+            piece(-f / 2.0, f / 2.0, f, z0 + f, z1 - f, frame);
         }
         let at = |x: f64, z: f64| {
             let p = world(Vec2::new(x, mid));
             Vec3::new(p.x, p.y, z)
         };
         let (a, b) = (-hw + f, hw - f);
+        self.brush = GLASS_FINISH;
         self.quad([at(a, z0 + f), at(b, z0 + f), at(b, z1 - f), at(a, z1 - f)], GLASS, h);
     }
 
@@ -615,7 +851,9 @@ impl Scene {
                 let p = a + dir * t;
                 Vec3::new(p.x, p.y, z)
             };
+            self.brush = GLASS_FINISH;
             self.quad([at(0.0, z0), at(len, z0), at(len, z1), at(0.0, z1)], GLASS, h);
+            self.brush = of("frame");
             // ponytail: at most 500 mullions and rows a piece, past it a long façade shows fewer.
             let cols = ((len / panel).ceil() as usize).min(500);
             for j in 0..=cols {
@@ -634,12 +872,25 @@ impl Scene {
 
     /// A wall: each straight piece of its centre line between its two faces, from the floor to
     /// its height, less its openings (below the sill and above the head stay).
-    fn wall(&mut self, d: &Drawing, w: &cadcraft_doc::WallParams, i: &cadcraft_doc::Insert, k: Ink, h: Handle) {
+    fn wall(&mut self, d: &Drawing, e: &Entity, w: &cadcraft_doc::WallParams, i: &cadcraft_doc::Insert, k: Ink, looks: &Looks) {
+        let h = e.handle;
+        let (outer, inner) = (looks.on(e, Place::ExteriorWall), looks.on(e, Place::InteriorWall));
+        let grid = looks.grid(floor_of(d, e)).filter(|_| w.thickness() >= w.units.to_units(THINNEST_OUTER_MM));
+        self.brush = of("casing");
         let place = wall_place(i);
         let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
         let top = w.units.to_units(w.height);
         let openings = openings_of(d, h, w, &path);
         for WallPiece { seg, a, dir, len, quad } in wall_pieces(w, &place) {
+            // What each of its two faces is made of, by the way it looks: along `across`, or against it.
+            let across = dir.perp();
+            let middle = quad.iter().fold(Vec2::ZERO, |s, q| s + *q) / 4.0;
+            let made = |f: Vec2, t: Vec2| {
+                let n = if (f - middle).dot(across) >= 0.0 { across } else { across * -1.0 };
+                (n, if grid.is_some_and(|g| g.seen(f, t, n) > 0.3) { outer } else { inner })
+            };
+            let faces = [made(quad[0], quad[1]), made(quad[3], quad[2])];
+            let t0 = self.tris.len();
             let quad = quad.to_vec();
             // The band of the piece from `t0` to `t1` along it (cut square where that is not an end).
             let span = |t0: f64, t1: f64| {
@@ -693,12 +944,45 @@ impl Scene {
             if at < len {
                 band(self, at, len, 0.0, top);
             }
+            // An end that stops on another wall is inside it, or flush with its far face: not to be seen.
+            let last = path.len().saturating_sub(2);
+            let ends = [(quad[0], quad[3], seg == 0 && w.joints.start.is_some()), (quad[1], quad[2], seg == last && w.joints.end.is_some())];
+            for (p, q, _) in ends.into_iter().filter(|e| e.2 && !w.closed) {
+                let along = (q - p).normalized();
+                let on = |v: &Vec3| (v.xy() - p).cross(along).abs() < 1e-6 * len.max(1.0);
+                let mine = self.tris.split_off(t0.min(self.tris.len()));
+                self.tris.extend(mine.into_iter().filter(|t| !t.p.iter().all(on)));
+            }
+            for t in &mut self.tris[t0..] {
+                let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
+                if n.z.abs() < 0.5 && Vec2::new(n.x, n.y).dot(across).abs() > 0.7 {
+                    let on = (t.p[0].xy() - middle).dot(across);
+                    if let Some((_, f)) = faces.iter().find(|(way, _)| way.dot(across) * on >= 0.0) {
+                        t.finish = *f;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A room's floor, a little under the floor line, so that a slab there shows instead.
+    fn room(&mut self, d: &Drawing, e: &Entity, r: &cadcraft_doc::SpaceParams, looks: &Looks) {
+        let EntityKind::Insert(i) = &e.kind else { return };
+        let place = wall_place(i);
+        let z = floor_of(d, e) - 5.0 / self.mm_per_unit;
+        let finish = looks.on(e, Place::Floor);
+        let outline: Vec<Vec2> = r.outline.iter().map(|p| place.to_world(*p)).collect();
+        for t in triangulate_evenodd(&[outline]).as_chunks::<3>().0 {
+            self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, finish });
         }
     }
 
     /// A roof: each of its planes over the part of the eaves' outline where it is the lowest
     /// (`height_terms`), so the ridge and the hips fall where the planes meet.
-    fn roof(&mut self, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, h: Handle) {
+    fn roof(&mut self, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, e: &Entity, looks: &Looks) {
+        let h = e.handle;
+        let place = if r.pitch_deg > 6.0 { Place::Roof } else { Place::FlatRoof };
+        self.brush = finish::chosen_of(&e.common.xdata, &[Place::Roof, Place::FlatRoof]).unwrap_or(looks.usual(place));
         let terms = r.height_terms();
         let eaves = r.eaves_outline();
         let z = |(g, c): (Vec2, f64), p: Vec2| r.units.to_units(g.dot(p) + c);
@@ -725,6 +1009,7 @@ impl Scene {
                 self.seg(lift(area[j]), lift(area[(j + 1) % area.len()]), edge, h);
             }
         }
+        self.brush = looks.on(e, Place::ExteriorWall);
         // The gables: over each side of the walls' outline, from the eaves up to the roof, broken
         // where the plane above it changes.
         let top = |p: Vec2| terms.iter().map(|&t| z(t, p)).fold(f64::INFINITY, f64::min);
@@ -818,6 +1103,7 @@ impl Scene {
         };
         let (a3, b3) = (Vec3::new(a.x, a.y, z), Vec3::new(b.x, b.y, z));
         let at = |c: Vec3, (x, y): (f64, f64)| c + side * x + up * y;
+        self.centres.extend([a3, b3]);
         let n = ring.len();
         for j in 0..n {
             let (p, q) = (ring[j], ring[(j + 1) % n]);
@@ -939,6 +1225,20 @@ impl Scene {
     }
 }
 
+/// `e` as the plan draws it, whatever its height: its strokes and fills, and its own colour (and whether that is colour 7).
+pub fn strokes(d: &Drawing, e: &Entity) -> (Scene, (Rgb, bool)) {
+    let b = cadcraft_doc::extent_bounds(d, e);
+    let size = if b.is_empty() { 1.0 } else { b.min.dist(b.max).max(1e-9) };
+    let opts = Options { tolerance: size * 1e-3, min_dash: size * 1e-3, ..Options::default() };
+    let dl = cadcraft_render::build_entities(d, [e], &opts);
+    let mut s = Scene { truncated: dl.truncated, ..Scene::default() };
+    for p in &dl.prims {
+        s.prim(&dl, p, Ink { rgb: p.color, aci7: p.aci7 }, 0.0, &|q| q.to3(0.0));
+    }
+    let k = own_ink(d, e);
+    (s, (k.rgb, k.aci7))
+}
+
 /// Whether an object lies in a plane that is not level: its points are world points, whatever its
 /// level.
 pub fn tilted(e: &Entity) -> bool {
@@ -976,7 +1276,7 @@ fn own_ink(d: &Drawing, e: &Entity) -> Ink {
     Ink { rgb: e.common.color.resolve(layer, cadcraft_color::Color::Index(7)), aci7 }
 }
 
-fn darker(c: Rgb) -> Rgb {
+pub(crate) fn darker(c: Rgb) -> Rgb {
     Rgb(c.0 / 2, c.1 / 2, c.2 / 2)
 }
 

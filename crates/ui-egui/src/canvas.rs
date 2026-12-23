@@ -27,6 +27,8 @@ mod widgets;
 
 use area_fill::{AreaPreviewCache, area_preview_fill};
 use cursor::{draw_crosshair, draw_snap_marker, draw_tracking, effective_point, override_cursor};
+#[cfg(feature = "3d")] // perso-3d (FORK-3D.md): the same marks in the 3D view.
+pub(crate) use cursor::{draw_snap_marker as snap_marker, tooltip as canvas_tooltip};
 pub(crate) use cycle::over_canvas_menu;
 use cycle::{CycleList, cycle_badge, cycle_click, cycle_list, shift_space_cycle};
 use draw::{
