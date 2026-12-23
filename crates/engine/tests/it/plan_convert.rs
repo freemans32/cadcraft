@@ -326,6 +326,7 @@ fn a_sanitary_block_becomes_the_fixture_the_user_chose_even_when_its_name_says_n
     assert_eq!(f["made"], json!(1), "{r}");
     let made = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::sanitary_of(e)).expect("a fixture");
     assert_eq!(made.kind, cadcraft_doc::SanitaryKind::Shower);
+}
 
 /// A plan's wall lines stop at its windows and doors: each opening goes where its block is, in the gap, and the wall runs through; whether
 /// the block's insertion point is at one end of the gap or in its middle.
