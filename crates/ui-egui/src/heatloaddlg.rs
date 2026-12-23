@@ -162,7 +162,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "expressG": s.express_g,
     });
     let cooling = json!({
-        "latitude": c.latitude_deg, "north": c.north_deg, "month": c.month, "outdoorMax": c.outdoor_max_c, "dailyRange": c.daily_range_k,
+        "latitude": c.latitude_deg, "north": c.north_typed.then_some(c.north_deg), "month": c.month, "outdoorMax": c.outdoor_max_c, "dailyRange": c.daily_range_k,
         "outdoorRh": c.outdoor_rh, "insideRh": c.inside_rh, "solarFactor": c.solar_factor, "shading": c.shading.key(),
         "absorptance": c.absorptance, "personSensible": c.person_sensible_w, "personLatent": c.person_latent_w, "lighting": c.lighting_w_m2,
         "equipment": c.equipment_w_m2, "occupiedFrom": c.occupied_from, "occupiedTo": c.occupied_to, "storage": c.storage,
@@ -356,12 +356,20 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
     ch
 }
 
-fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64) -> bool {
+fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_north: f64) -> bool {
     let mut ch = false;
+    // Until a direction is typed, the north is the drawing's.
+    if !c.north_typed {
+        c.north_deg = drawn_north;
+    }
     egui::Grid::new("coolload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         ch |= number(ui, "Latitude (degrees north)", &mut c.latitude_deg, -66.0..=66.0, 0.1, " °");
         if number(ui, "North on the plan (degrees from x, 90: up)", &mut c.north_deg, -360.0..=360.0, 1.0, " °") {
             c.north_typed = true;
+            ch = true;
+        }
+        if c.north_typed && ui.button(crate::tl!("Use the north of the drawing")).clicked() {
+            c.north_typed = false;
             ch = true;
         }
         ui.end_row();
@@ -581,6 +589,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         open(app);
     }
     let (mut changed, mut calc, mut find, mut walls) = (false, false, false, false);
+    let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let base_temps = &mut app.base_temps;
     let id = egui::Id::unique("heatload_dialog");
@@ -604,7 +613,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));
             if st.cooling {
                 let g = cadcraft_doc::glazing_g(st.settings.glazing());
-                changed |= cooling_ui(ui, &mut st.settings.cooling, g);
+                changed |= cooling_ui(ui, &mut st.settings.cooling, g, drawn_north);
             }
             ui.separator();
             ui.horizontal(|ui| {
@@ -647,5 +656,17 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if walls {
         convert_walls(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The window sends the north only when one was typed: otherwise the drawing's north stays in charge.
+    #[test]
+    fn the_north_is_sent_only_when_typed() {
+        let mut s = cadcraft_doc::HeatLoadSettings::default();
+        assert!(super::params(&s)["north"].is_null());
+        s.cooling.north_typed = true;
+        assert!(super::params(&s)["north"].is_number());
     }
 }

@@ -5163,3 +5163,5 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Click a sample: the {n} selected objects take it.	Cliquez un échantillon : les {n} objets sélectionnés le prennent.
 	The finishes show in the realistic style.	Les matières se voient dans le style réaliste.
 	Show it	L'afficher
+	Use the north of the drawing	Utiliser le nord du dessin
+	The wall height is a number of millimetres from 500 to 20000.	La hauteur des murs est un nombre de millimètres, de 500 à 20000.

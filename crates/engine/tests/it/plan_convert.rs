@@ -433,6 +433,8 @@ fn a_partition_against_a_window_and_a_return_beside_a_door_leave_the_wall_as_it_
 #[test]
 fn the_outline_of_a_room_with_a_window_has_four_corners() {
     use cadcraft_geom::Vec2;
+    // The window in the middle of the bottom wall, then in its left corner, where a sorted walk begins.
+    for cx in [3000.0, 1500.0] {
     let mut s = plan();
     let d = s.doc_mut().unwrap();
     let line = |a: (f64, f64), z: (f64, f64)| Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(z.0, z.1, 0.0) }));
@@ -442,21 +444,24 @@ fn the_outline_of_a_room_with_a_window_has_four_corners() {
     }
     d.blocks.insert(window.name.clone(), Arc::new(window));
     // A room of 6000 by 4000 inside walls of 200; the bottom wall stops at a window of 1200.
-    for (a, b) in [((0, 0), (2400, 0)), ((3600, 0), (6200, 0)), ((0, 200), (2400, 200)), ((3600, 200), (6200, 200))] {
-        on(&mut s, "MURS", "line", json!({ "points": [[a.0, a.1], [b.0, b.1]] }));
+    for y in [0.0, 200.0] {
+        for (a, b) in [(0.0, cx - 600.0), (cx + 600.0, 6200.0)] {
+            on(&mut s, "MURS", "line", json!({ "points": [[a, y], [b, y]] }));
+        }
     }
     on(&mut s, "MURS", "line", json!({ "points": [[0, 4200], [6200, 4200]] }));
     on(&mut s, "MURS", "line", json!({ "points": [[0, 4400], [6200, 4400]] }));
     for x in [0, 200, 6000, 6200] {
         on(&mut s, "MURS", "line", json!({ "points": [[x, 0], [x, 4400]] }));
     }
-    on(&mut s, "FENETRES", "insert", json!({ "name": "FENETRE", "at": [3000, 100] }));
+    on(&mut s, "FENETRES", "insert", json!({ "name": "FENETRE", "at": [cx, 100] }));
     on(&mut s, "TEXTE", "text", json!({ "at": [2500, 2000], "height": 200, "text": "SEJOUR" }));
     s.execute("planconvert", &json!({ "apply": true })).unwrap();
     let d = s.doc().unwrap();
     let room = d.model.iter().find(|e| cadcraft_doc::space_of(e).is_some()).expect("a room");
     let outline: Vec<Vec2> = d.space_outline_world(room.handle).unwrap();
     assert_eq!(outline.len(), 4, "{outline:?}");
+    }
 }
 
 /// The walls of one building all have their exterior layer outside, whichever way their lines were drawn.
@@ -493,5 +498,66 @@ fn the_insulated_side_of_every_exterior_wall_faces_outward() {
         // The left of the path is the exterior face: it points away from the building's centre.
         assert!(left.dot(mid - centre) > 0.0, "{a:?} {b:?}");
         assert_eq!(w.style.components[0].thickness.round(), 20.0, "{:?}", w.style.components.iter().map(|c| c.thickness).collect::<Vec<_>>());
+    }
+}
+
+/// A block with a projector written beside it stays its symbol, and a tiny contour on the roof layer is no roof.
+#[test]
+fn a_projector_stays_a_symbol_and_a_tiny_roof_outline_is_not_a_roof() {
+    let mut s = plan();
+    on(&mut s, "MOBILIER", "insert", json!({ "name": "Bloc anonyme", "at": [3000, 1500] }));
+    on(&mut s, "MOBILIER", "text", json!({ "at": [3300, 1500], "height": 100, "text": "projecteur" }));
+    on(&mut s, "TOIT", "pline", json!({ "points": [[0, 0], [20000, 0], [20000, 10000], [0, 10000]], "closed": true }));
+    on(&mut s, "TOIT", "pline", json!({ "points": [[0, 0], [600, 0], [600, 400], [0, 400]], "closed": true }));
+    let r = s.execute("planconvert", &json!({ "apply": true, "roles": ["furniture", "roof"] })).unwrap();
+    let made = |role: &str| r["done"].as_array().unwrap().iter().find(|d| d["role"] == role).map(|d| d["made"].as_u64().unwrap_or(0));
+    assert_eq!(made("furniture"), Some(0), "{r}");
+    assert_eq!(made("roof"), Some(1), "{r}");
+}
+
+/// A U-shaped building has a court: the walls round the court have their exterior layer on the court side too, window or not.
+#[test]
+fn the_exterior_layer_is_outside_in_the_court_of_a_u_shaped_building() {
+    use cadcraft_doc::wall_of;
+    use cadcraft_geom::Vec2;
+    let mut s = plan();
+    let d = s.doc_mut().unwrap();
+    let mut window = Block::new("FENETRE");
+    for y in [-100.0, 0.0, 100.0] {
+        window.entities.push(Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(-600.0, y, 0.0), b: Vec3::new(600.0, y, 0.0) })));
+    }
+    d.blocks.insert(window.name.clone(), Arc::new(window));
+    let contour = |t: f64| {
+        vec![(t, t), (12000.0 - t, t), (12000.0 - t, 9000.0 - t), (8000.0 + t, 9000.0 - t), (8000.0 + t, 4000.0 + t), (4000.0 - t, 4000.0 + t), (4000.0 - t, 9000.0 - t), (t, 9000.0 - t)]
+    };
+    for (k, inset) in [0.0, 20.0, 220.0, 340.0].into_iter().enumerate() {
+        let c = contour(inset);
+        for i in 0..c.len() {
+            let (a, b) = (c[i], c[(i + 1) % c.len()]);
+            // One side in two is drawn the other way round.
+            let (a, b) = if (i + k) % 2 == 0 { (a, b) } else { (b, a) };
+            on(&mut s, "MURS", "line", json!({ "points": [[a.0, a.1], [b.0, b.1]] }));
+        }
+    }
+    on(&mut s, "FENETRES", "insert", json!({ "name": "FENETRE", "at": [6000, 170] }));
+    let types = json!({ "340": ["Exterior render", "Clay brick", "Glass wool"] });
+    s.execute("planconvert", &json!({ "apply": true, "rooms": false, "wallLayerTypes": types, "wallStack": true })).unwrap();
+    let d = s.doc().unwrap();
+    let outline: Vec<Vec2> = contour(0.0).iter().map(|p| Vec2::new(p.0, p.1)).collect();
+    let inside = |p: Vec2| {
+        (0..outline.len()).filter(|&i| {
+            let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+            (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+        }).count() % 2 == 1
+    };
+    let walls: Vec<_> = d.model.iter().filter_map(|e| match &e.kind {
+        EntityKind::Insert(i) => Some((i.insert.xy(), wall_of(e)?)),
+        _ => None,
+    }).collect();
+    assert!(walls.len() >= 8, "{}", walls.len());
+    for (at, w) in walls {
+        let (a, b) = (at + w.path[0], at + w.path[1]);
+        let left = Vec2::new(-(b - a).y, (b - a).x).normalized();
+        assert!(!inside((a + b) * 0.5 + left * 300.0), "{a:?} {b:?}: the left face is inside the building");
     }
 }

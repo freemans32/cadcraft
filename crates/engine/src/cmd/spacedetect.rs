@@ -599,7 +599,7 @@ fn room_on_grid(polys: &[Vec<Vec2>], p: Vec2, others: &[Vec2], reach: f64, gap: 
     grow_back(n, &wall, &mut label, todo, kc + kc / 2 + 1);
     let inside = |x: usize, y: usize| x < n && y < n && label[y * n + x] == 1;
     // The outline: the sides of the cells inside that face a cell outside, the inside on their left, chained into loops.
-    let mut next: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>> = std::collections::HashMap::new();
+    let mut next: std::collections::BTreeMap<(usize, usize), Vec<(usize, usize)>> = std::collections::BTreeMap::new();
     for y in 0..n {
         for x in 0..n {
             if !inside(x, y) {
@@ -670,7 +670,13 @@ fn grow_back(n: usize, wall: &[bool], label: &mut [u8], mut todo: std::collectio
 }
 
 /// `pts` simplified until a space can hold it (256 points), its points dropped within `cell` and more, `None` when it can't be.
-fn fit(pts: Vec<Vec2>, cell: f64) -> Option<Vec<Vec2>> {
+fn fit(mut pts: Vec<Vec2>, cell: f64) -> Option<Vec<Vec2>> {
+    // Start from the point farthest from the middle, a real corner, not from a reveal: the result then doesn't depend on where the loop began.
+    if !pts.is_empty() {
+        let mid = pts.iter().fold(Vec2::new(0.0, 0.0), |a, p| a + *p) * (1.0 / pts.len() as f64);
+        let at = (0..pts.len()).max_by(|&i, &j| pts[i].dist(mid).total_cmp(&pts[j].dist(mid))).unwrap_or(0);
+        pts.rotate_left(at);
+    }
     // Four cells: the reveal of a window or a door, where the grid follows the lines of its symbol, is not a corner of the room.
     let mut tol = cell * 4.0;
     let mut out = simplify(&pts, tol);

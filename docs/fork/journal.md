@@ -4,6 +4,14 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 23 décembre (suite) — contour stable, extérieur d'une cour, nord des charges
+
+- Le contour d'une pièce ne change plus d'un lancement à l'autre : le parcours part toujours du même point, et la simplification commence par le coin le plus éloigné du centre.
+- Un vidéoprojecteur, un luminaire ou un spot (nom du bloc ou texte à moins de 1,5 m) reste son symbole au lieu de devenir un meuble. Un très petit contour sur le calque des toitures n'est plus converti en toit (une note le dit).
+- Le côté extérieur d'un mur est trouvé en remplissant une grille depuis le bord (murs et ouvertures fermés) : un bâtiment en U a son isolant dehors aussi dans la cour.
+- Charges : le nord du dessin sert tant qu'on n'en a pas tapé un ; un bouton permet d'y revenir (`north: null` par la commande). Les réglages anciens gardent le nord tapé.
+- Fenêtre Convertir : une hauteur de murs fausse est signalée et grise le bouton. `north` refuse un point mal formé ou un paramètre inconnu.
+
 - **23 décembre : direction du nord (demandée par l'agent 3D).** Commande `north` (un angle, ou deux points du sud vers le nord) qui garde la valeur dans `$NORTHDIRECTION` du dessin (radians, 0 = nord en haut) ; elle survit à l'enregistrement DXF et DWG (le DWG la garde dans un enregistrement à part). La boussole du plan tourne ses lettres N, E, S, O avec le nord et la vue, et son menu (clic droit) propose nord en haut / en bas / à gauche / à droite et « Définir le nord… ». La charge de climatisation prend ce nord tant qu'on n'en a pas tapé un. Grille et axes plus visibles (mêmes valeurs que `perso-3d`). Les images des notices ont leur ligne dans `ATTRIBUTION.md`. Non vérifié : l'unité officielle de `$NORTHDIRECTION` dans un DXF d'un autre logiciel (radians ici).
 - **23 décembre : reprises de `perso-3d` et conversion.** Deux corrections de la conversion faites par l'autre agent sont reprises telles quelles (ouvertures qui restent dans le trou du mur, « Murs porteurs » qui n'est plus une porte, fenêtre contre une cloison). Le contour d'une pièce ne fait plus de zigzag dans l'embrasure des fenêtres. La fenêtre Convertir demande la hauteur des murs (2500 par défaut). Les murs convertis ont tous leur première couche (l'enduit extérieur) côté extérieur du bâtiment, quel que soit le sens des traits ; avant, la couche était posée à l'envers.
 - **22 décembre : conversion de blocs, modèle au choix pour tout.** La colonne « Modèle » de l'onglet Blocs (liste avec recherche) sert maintenant aux meubles, aux sanitaires (lavabo, douche, WC… même si le nom du bloc ne dit rien) et aux unités CVC (modèle de la bibliothèque du dessin : taille et puissance du modèle, la puissance tapée gagnant sur celle du modèle). Paramètres `sanitaryKinds` de `planconvert`, `model` des blocs de `ductconvert`.

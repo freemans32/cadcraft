@@ -179,3 +179,14 @@ fn the_north_is_set_by_an_angle_or_by_two_points_and_one_undo_takes_it_back() {
     s.undo().unwrap();
     assert!((s.execute("north", &json!({})).unwrap()["angle"].as_f64().unwrap().abs() - 180.0).abs() < 1e-6);
 }
+
+#[test]
+fn a_north_with_a_bad_point_or_an_unknown_parameter_is_refused_and_null_goes_back_to_the_drawing() {
+    let mut s = Session::new();
+    assert!(s.execute("north", &json!({ "from": [1] , "to": [0, 5]})).is_err());
+    assert!(s.execute("north", &json!({ "colour": 1 })).is_err());
+    s.execute("heatload", &json!({ "north": 10.0 })).unwrap();
+    assert!(s.doc().unwrap().heat_load.cooling.north_typed);
+    s.execute("heatload", &json!({ "north": null })).unwrap();
+    assert!(!s.doc().unwrap().heat_load.cooling.north_typed);
+}

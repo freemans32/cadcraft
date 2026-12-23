@@ -336,6 +336,11 @@ pub struct ConvertDlgState {
     pub error: bool,
 }
 
+/// Whether a wall height text is empty (2500) or a number of 500 to 20000.
+fn height_text_ok(t: &str) -> bool {
+    t.trim().is_empty() || t.trim().replace(',', ".").parse::<f64>().is_ok_and(|v| (500.0..=20000.0).contains(&v))
+}
+
 impl ConvertDlgState {
     fn shown(&self, r: &Row) -> bool {
         (!self.only_ducts || r.ducts != Some(0)) && r.name.to_lowercase().contains(&self.search.to_lowercase())
@@ -436,6 +441,11 @@ impl ConvertDlgState {
             self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).filter(|c| !c.model.is_empty()).map(|c| (n.clone(), json!(c.model)))).collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
         (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "wallHeight": self.height_mm(), "furnitureModels": models, "sanitaryKinds": models }))
+    }
+
+    /// Whether the wall height field is empty (2500) or a number of 500 to 20000.
+    fn height_ok(&self) -> bool {
+        height_text_ok(&self.wall_height)
     }
 
     fn height_mm(&self) -> f64 {
@@ -1640,7 +1650,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0))
                 || st.plan_params().is_some();
             let waits = st.waits_for_walls();
-            if ui.add_enabled(ready && !waits, egui::Button::new(crate::tl!("Convert"))).clicked() {
+            if ui.add_enabled(ready && !waits && st.height_ok(), egui::Button::new(crate::tl!("Convert"))).clicked() {
                 convert_clicked = true;
             }
             ui.checkbox(&mut st.connect_terminals, crate::tl!("Connect the new terminals with flexible ducts"));
@@ -1687,8 +1697,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 ui.horizontal(|ui| {
                     ui.label(crate::tl!("Wall height (mm)"));
                     let r = ui.add(egui::TextEdit::singleline(&mut st.wall_height).hint_text("2500").desired_width(60.0));
-                    if r.lost_focus() && r.changed() {
+                    if r.changed() {
                         edited = true;
+                    }
+                    if !height_text_ok(&st.wall_height) {
+                        ui.colored_label(ui.visuals().error_fg_color, crate::tl!("The wall height is a number of millimetres from 500 to 20000."));
                     }
                 });
                 if ui.checkbox(&mut st.wall_stack, crate::tl!("Add up all the pieces drawn side by side automatically")).changed() {

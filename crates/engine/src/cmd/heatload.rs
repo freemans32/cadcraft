@@ -220,7 +220,12 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     typed(cmd, p, "bridgesU", &mut s.bridges_u)?;
     typed(cmd, p, "expressG", &mut s.express_g)?;
     let c = &mut s.cooling;
-    c.north_typed |= p.get("north").is_some_and(|v| !v.is_null());
+    // `north: null` goes back to the north of the drawing.
+    match p.get("north") {
+        Some(v) if v.is_null() => c.north_typed = false,
+        Some(_) => c.north_typed = true,
+        None => {}
+    }
     for (key, into) in [
         ("latitude", &mut c.latitude_deg),
         ("north", &mut c.north_deg),
@@ -235,6 +240,9 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
         ("equipment", &mut c.equipment_w_m2),
         ("storage", &mut c.storage),
     ] {
+        if key == "north" && p.get(key).is_some_and(Value::is_null) {
+            continue;
+        }
         if let Some(v) = number(cmd, p, key)? {
             *into = v;
         }
