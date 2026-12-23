@@ -859,6 +859,7 @@ impl Kit<'_> {
                 let r = hy.min(h / 2.0) * 0.6;
                 let body = if kind == P::ButterflyValve { hx * 0.35 } else { hx };
                 self.rod(c, Axis::X, (-body, body), r, Of::Steel);
+                self.rod(c, Axis::X, (-hx, hx), r * 0.75, Of::Steel);
                 for s in [(-body, -body * 0.8), (body * 0.8, body)] {
                     self.rod(c, Axis::X, s, r * 1.15, Of::Steel);
                 }
@@ -878,6 +879,19 @@ impl Kit<'_> {
                 self.rod(c, Axis::Z, (h * 0.92, h), r * 0.9, Of::Dark);
             }
         }
+    }
+}
+
+/// Where the pipe goes through a part, as a share of its height from its underside; `None` for what does not sit on a pipe.
+pub(crate) fn part_axis(k: PartKind) -> Option<f64> {
+    use PartKind as P;
+    match k {
+        P::Tank | P::ExpansionVessel | P::DecouplingBottle | P::Boiler | P::HeatExchanger | P::BranchBox => None,
+        P::AirVent => Some(0.0),
+        P::Thermometer | P::PressureGauge | P::Sensor => Some(0.2),
+        P::Pump | P::DoublePump => Some(0.3),
+        P::ControlValve | P::ThreeWayValve | P::PicValve => Some(0.32),
+        _ => Some(0.5),
     }
 }
 

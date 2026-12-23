@@ -6,6 +6,7 @@ mod facade;
 pub mod finish;
 mod fixtures;
 mod light;
+mod mounts;
 mod runs;
 mod scene;
 mod shapes;

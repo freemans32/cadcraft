@@ -13,13 +13,14 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
+use crate::mounts::{Mounts, mounts};
 use crate::runs::{DuctEnd, drain_rises, round};
 use crate::shapes::Kit;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
-    DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, accessory_of, ahu_of, air_terminal_of,
-    any_riser_of, ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of, pv_array_of,
-    rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
+    ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of, pv_array_of, rail_of, roof_of,
+    sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -150,6 +151,8 @@ struct Looks {
     joined: Vec<DuctEnd>,
     /// How much higher its two ends are than where a drain lets out, mm.
     rises: HashMap<Handle, (f64, f64)>,
+    /// Where the valves, the dampers and the probes are on their runs.
+    mounts: Mounts,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -165,7 +168,7 @@ fn riser_top(up: bool, height_mm: Option<f64>) -> f64 {
 }
 
 /// A floor's height as a key.
-fn storey(floor: f64) -> i64 {
+pub(crate) fn storey(floor: f64) -> i64 {
     (floor * 16.0).round() as i64
 }
 
@@ -186,13 +189,18 @@ impl Looks {
             }
         }
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
-        let mut looks =
-            Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), joined: Vec::new(), rises: drain_rises(d, mm) };
+        let rises = drain_rises(d, mm);
+        let mounts = mounts(d, mm, &rises);
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), joined: Vec::new(), rises, mounts };
         for (p, a, b) in d.model.iter().filter_map(|e| d.duct_ends(e.handle)).filter(|r| r.0.shape == cadcraft_doc::DuctShape::Rectangular) {
             looks.joined.extend([a, b].map(|at| (at, p.width_mm, p.height_mm)));
         }
         for e in d.model.iter() {
             let EntityKind::Insert(i) = &e.kind else { continue };
+            if let Some(m) = looks.mounts.devices.get(&e.handle) {
+                looks.drops.push((i.insert.xy(), m.at, m.top_mm + 60.0));
+                continue;
+            }
             let device = device_of(e).map(|v| (v.height_mm, !hangs(v.kind) && v.kind != DeviceKind::Panel));
             let Some((level, on_wall)) = device.or_else(|| control_of(e).map(|c| (c.height_mm, true))) else { continue };
             let at = Vec2::new(i.insert.x, i.insert.y);
@@ -848,18 +856,21 @@ impl Scene {
             let place = |p: Vec2| world(p) + out;
             Kit { scene: self, place: &place, z0, mm, ink: k, handle: h }.sanitary(&f);
         } else if let Some(c) = control_of(e).filter(|c| c.height_mm > 0.0) {
-            // At its fitting height (a device on a duct or a pipe, height 0, stays a plan symbol).
+            // At its fitting height.
             let wall = looks.face_near(floor_of(d, e), at, u(BESIDE_MM), Vec2::ZERO);
             let place = |p: Vec2| wall.map_or_else(|| world(p), |w| on_face(w, p));
             Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h }.control(c.kind, c.height_mm);
+        } else if let Some((c, m)) = control_of(e).zip(looks.mounts.devices.get(&h)) {
+            let place = |p: Vec2| m.at + m.along * p.x + m.along.perp() * p.y;
+            Kit { scene: self, place: &place, z0: m.top_mm, mm, ink: k, handle: h }.mounted(c.kind);
         } else if let Some(pt) = part_of(e) {
-            // A valve, a pump or a vessel: its box, centred on the pipe's axis unless its underside is given.
+            // A valve, a pump or a vessel.
             let tall = pt.height_mm.unwrap_or(pt.width_mm);
-            let z0 = pt.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM + pt.dn_mm.unwrap_or(0.0) / 2.0 - tall / 2.0);
+            let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(pt.kind, (pt.length_mm, pt.width_mm, tall));
-        } else if let Some(ac) = accessory_of(e) {
-            let z0 = ac.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
-            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.accessory(&ac);
+        } else if let Some(ac) = looks.mounts.accessories.get(&h) {
+            let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.accessory(ac);
         } else if let Some((r, middle)) = any_riser_of(e).map(|r| (r.clone(), centre(&r.outline))) {
             // A riser goes floor to floor: its duct, else its shaft.
             let tall = riser_top(r.up, r.height_mm);

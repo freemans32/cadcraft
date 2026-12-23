@@ -263,3 +263,36 @@ fn photovoltaic_modules_lie_over_their_roof() {
     let low = points.iter().map(|p| p.z).fold(f64::MAX, f64::min);
     assert!(low.abs() < 1e-6, "{low}");
 }
+
+/// A probe with no height of its own sits on the duct beside its symbol, a water one on the pipe, and one with nothing beside it is not drawn.
+#[test]
+fn control_devices_sit_on_the_run_beside_them() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    s.execute("ductadd", &json!({"points": [[0, 0], [4000, 0]], "width": 400, "height": 200, "altitude": 2.6})).unwrap();
+    s.execute("pipeadd", &json!({"points": [[0, 350], [4000, 350]], "service": "chilledWater", "dn": 50, "insulation": 30, "altitude": 2.0}))
+        .unwrap();
+    let mut of = |kind: &str, x: f64, y: f64| {
+        s.execute("controladd", &json!({"at": [x, y], "kind": kind, "height": 0})).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let device = s.doc().unwrap().model.iter().last().unwrap().handle;
+        let mine = |t: &&cadcraft_3d_render::Tri| t.handle == device;
+        scene.tris.iter().filter(mine).flat_map(|t| t.p).collect::<Vec<_>>()
+    };
+    let span = |p: &[cadcraft_geom::Vec3]| p.iter().fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p.z), m.1.max(p.z)));
+    // Both symbols are nearer the pipe than the duct's axis.
+    let (air, water) = (of("ductTemperature", 1000.0, 300.0), of("waterTemperature", 2000.0, 300.0));
+    let ((a0, a1), (w0, w1)) = (span(&air), span(&water));
+    assert!(a0 < 2800.0 && a1 > 2800.0 && a1 < 3000.0, "{a0} {a1}");
+    assert!(w0 < 2130.0 && w1 > 2110.0 && w1 < 2300.0, "{w0} {w1}");
+    assert!(air.iter().all(|p| p.y.abs() < 200.0) && water.iter().all(|p| (p.y - 350.0).abs() < 100.0));
+    assert!(of("ductTemperature", 9000.0, 9000.0).is_empty());
+    // A valve put on that pipe has its flanges about the pipe's axis.
+    s.execute("pipepartadd", &json!({"at": [3000, 350], "kind": "checkValve"})).unwrap();
+    let valve = s.doc().unwrap().model.iter().find(|e| cadcraft_engine::doc::part_of(e).is_some()).unwrap().handle;
+    let axis = 2000.0 + 60.0 / 2.0 + 30.0;
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+    let (low, high) = span(&scene.tris.iter().filter(|t| t.handle == valve).flat_map(|t| t.p).collect::<Vec<_>>());
+    assert!(((low + high) / 2.0 - axis).abs() < 5.0, "{low} {high}");
+}
