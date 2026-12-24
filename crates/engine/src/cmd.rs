@@ -41,6 +41,7 @@ pub use planelements::made_here;
 mod edit;
 mod elec;
 mod equipment;
+mod fancoil;
 pub mod exchange;
 pub mod file;
 mod furniture;

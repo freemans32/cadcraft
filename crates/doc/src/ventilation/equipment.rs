@@ -219,6 +219,9 @@ pub struct EquipmentModel {
     pub fans: u32,
     /// Connections, free text ("Victaulic 5\"", "1/4 - 3/8").
     pub connections: String,
+    /// A fan coil: its water side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<super::WaterCoil>,
 }
 
 /// One duct connection of a ducted unit: on its back side (+y of the block) the air comes in (the return), on its front side (-y) it goes out (the supply), across
@@ -300,6 +303,9 @@ pub struct EquipmentParams {
     /// A radiator: how it is connected and what its catalogue power is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radiator: Option<super::RadiatorFit>,
+    /// A fan coil: its water side (none: fed with refrigerant, or not said).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<super::WaterCoil>,
     /// The loops a manifold has outlets for; 0 for anything else.
     #[serde(default, skip_serializing_if = "no_outlets")]
     pub outlets: u32,
@@ -346,6 +352,7 @@ fn manifolds() -> Vec<EquipmentModel> {
             weight_kg: None,
             fans: 0,
             connections: String::new(),
+            water: None,
         })
         .collect()
 }
@@ -382,6 +389,7 @@ impl EquipmentParams {
             refrigerant: String::new(),
             charge_kg: None,
             radiator: m.kind.is_radiator().then(|| super::RadiatorFit::of(m.heating_kw, m.height_mm)),
+            water: m.water,
             outlets: if m.kind == EquipmentKind::Manifold { manifold_outlets(m.length_mm) } else { 0 },
             label_height_mm: 100.0,
             units,
@@ -397,6 +405,9 @@ impl EquipmentParams {
         }
         if let Some(r) = &self.radiator {
             r.validate()?;
+        }
+        if let Some(c) = &self.water {
+            c.validate()?;
         }
         check_name("equipment", &self.name)?;
         check_label_height(self.label_height_mm)?;
@@ -514,6 +525,9 @@ impl EquipmentParams {
         }
         if self.show_size {
             v.push(format!("Dim. {:.0}x{:.0}x{:.0}H", self.length_mm, self.width_mm, self.height_mm));
+        }
+        if let Some(c) = self.water.filter(|_| self.show_size) {
+            v.push(c.label());
         }
         if let Some(w) = self.weight_kg {
             v.push(format!("Poids {w:.0}kg"));
@@ -889,7 +903,7 @@ impl crate::Drawing {
 // =====================================================================================
 
 #[allow(clippy::too_many_arguments)]
-fn model(
+pub(super) fn model(
     name: String,
     kind: EquipmentKind,
     capacity: f64,
@@ -909,6 +923,7 @@ fn model(
         weight_kg: None,
         fans,
         connections: String::new(),
+        water: None,
     }
 }
 
@@ -978,38 +993,40 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     for (hp, l) in [(8.0, 930.0), (10.0, 930.0), (12.0, 1240.0), (14.0, 1240.0), (16.0, 1240.0), (18.0, 1240.0), (20.0, 1240.0)] {
         v.push(model(format!("VRV {hp} CV"), VrfOutdoor, hp, None, (l, 765.0, 1685.0), if l > 1000.0 { 2 } else { 1 }));
     }
+    // The split units heat as well: about 1.15 times what they cool, at 7 °C outdoors. A rounded figure, to be changed to the maker's.
+    let heat = |kw: f64| Some((kw * 11.5).round() / 10.0);
     // Split and multi-split outdoor units, by power in kW.
     for kw in [2.0, 2.5, 3.5] {
-        v.push(model(format!("Split outdoor {kw} kW"), SplitOutdoor, kw, None, (840.0, 350.0, 552.0), 1));
+        v.push(model(format!("Split outdoor {kw} kW"), SplitOutdoor, kw, heat(kw), (840.0, 350.0, 552.0), 1));
     }
     for kw in [4.2, 5.0] {
-        v.push(model(format!("Split outdoor {kw} kW"), SplitOutdoor, kw, None, (954.0, 401.0, 734.0), 1));
+        v.push(model(format!("Split outdoor {kw} kW"), SplitOutdoor, kw, heat(kw), (954.0, 401.0, 734.0), 1));
     }
     for kw in [7.1, 10.0, 12.5, 14.0] {
-        v.push(model(format!("Split outdoor {kw} kW"), SplitOutdoor, kw, None, (1100.0, 490.0, 870.0), 1));
+        v.push(model(format!("Split outdoor {kw} kW"), SplitOutdoor, kw, heat(kw), (1100.0, 490.0, 870.0), 1));
     }
-    v.push(model("Split outdoor compact 7.1 kW".into(), SplitOutdoor, 7.1, None, (900.0, 350.0, 770.0), 1));
+    v.push(model("Split outdoor compact 7.1 kW".into(), SplitOutdoor, 7.1, heat(7.1), (900.0, 350.0, 770.0), 1));
     for kw in [10.0, 12.5, 14.0] {
-        v.push(model(format!("Split outdoor compact {kw} kW"), SplitOutdoor, kw, None, (940.0, 350.0, 990.0), 1));
+        v.push(model(format!("Split outdoor compact {kw} kW"), SplitOutdoor, kw, heat(kw), (940.0, 350.0, 990.0), 1));
     }
     for kw in [4.0, 5.0] {
-        v.push(model(format!("Multi-split outdoor {kw} kW"), SplitOutdoor, kw, None, (852.0, 350.0, 552.0), 1));
+        v.push(model(format!("Multi-split outdoor {kw} kW"), SplitOutdoor, kw, heat(kw), (852.0, 350.0, 552.0), 1));
     }
     for kw in [6.8, 8.0, 9.0] {
-        v.push(model(format!("Multi-split outdoor {kw} kW"), SplitOutdoor, kw, None, (974.0, 408.0, 734.0), 1));
+        v.push(model(format!("Multi-split outdoor {kw} kW"), SplitOutdoor, kw, heat(kw), (974.0, 408.0, 734.0), 1));
     }
     // Indoor units, by power in kW.
     for kw in [2.5, 3.5, 5.0, 6.0] {
-        v.push(model(format!("Cassette 600 {kw} kW"), Cassette, kw, None, (620.0, 620.0, 260.0), 0));
+        v.push(model(format!("Cassette 600 {kw} kW"), Cassette, kw, heat(kw), (620.0, 620.0, 260.0), 0));
     }
     for kw in [7.1, 10.0, 12.5, 14.0] {
-        v.push(model(format!("Cassette 950 {kw} kW"), Cassette, kw, None, (950.0, 950.0, 288.0), 0));
+        v.push(model(format!("Cassette 950 {kw} kW"), Cassette, kw, heat(kw), (950.0, 950.0, 288.0), 0));
     }
     for kw in [2.5, 3.5] {
-        v.push(model(format!("Slim ducted {kw} kW"), Ducted, kw, None, (750.0, 620.0, 200.0), 0));
+        v.push(model(format!("Slim ducted {kw} kW"), Ducted, kw, heat(kw), (750.0, 620.0, 200.0), 0));
     }
     for kw in [5.0, 6.0] {
-        v.push(model(format!("Slim ducted {kw} kW"), Ducted, kw, None, (1150.0, 620.0, 200.0), 0));
+        v.push(model(format!("Slim ducted {kw} kW"), Ducted, kw, heat(kw), (1150.0, 620.0, 200.0), 0));
     }
     // The 800 mm series: its duct connections are on its two 800 mm sides, the air going through it across the other side, which grows with the power
     // (550, 700, 1000, 1400, then 1550 mm for the largest); 245 high. The powers are the cooling one, then the heating one.
@@ -1028,31 +1045,32 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     ] {
         v.push(model(format!("Ducted {kw} kW"), Ducted, kw, Some(heat), (800.0, through, 245.0), 0));
     }
-    v.push(model("High-pressure ducted 12.5 kW".into(), Ducted, 12.5, None, (1400.0, 700.0, 300.0), 0));
+    v.push(model("High-pressure ducted 12.5 kW".into(), Ducted, 12.5, heat(12.5), (1400.0, 700.0, 300.0), 0));
     for kw in [20.0, 25.0] {
-        v.push(model(format!("High-pressure ducted {kw} kW"), Ducted, kw, None, (1490.0, 1100.0, 470.0), 0));
+        v.push(model(format!("High-pressure ducted {kw} kW"), Ducted, kw, heat(kw), (1490.0, 1100.0, 470.0), 0));
     }
     for kw in [2.0, 2.5, 3.5, 5.0] {
-        v.push(model(format!("Wall unit {kw} kW"), WallUnit, kw, None, (804.0, 252.0, 298.0), 0));
+        v.push(model(format!("Wall unit {kw} kW"), WallUnit, kw, heat(kw), (804.0, 252.0, 298.0), 0));
     }
     for kw in [6.0, 7.1] {
-        v.push(model(format!("Wall unit {kw} kW"), WallUnit, kw, None, (997.0, 292.0, 298.0), 0));
+        v.push(model(format!("Wall unit {kw} kW"), WallUnit, kw, heat(kw), (997.0, 292.0, 298.0), 0));
     }
-    v.push(model("Wall unit 10 kW".into(), WallUnit, 10.0, None, (1200.0, 262.0, 340.0), 0));
+    v.push(model("Wall unit 10 kW".into(), WallUnit, 10.0, heat(10.0), (1200.0, 262.0, 340.0), 0));
     for kw in [3.5, 5.0] {
-        v.push(model(format!("Ceiling unit {kw} kW"), CeilingUnit, kw, None, (960.0, 690.0, 235.0), 0));
+        v.push(model(format!("Ceiling unit {kw} kW"), CeilingUnit, kw, heat(kw), (960.0, 690.0, 235.0), 0));
     }
-    v.push(model("Ceiling unit 7.1 kW".into(), CeilingUnit, 7.1, None, (1270.0, 690.0, 235.0), 0));
+    v.push(model("Ceiling unit 7.1 kW".into(), CeilingUnit, 7.1, heat(7.1), (1270.0, 690.0, 235.0), 0));
     for kw in [10.0, 12.5, 14.0] {
-        v.push(model(format!("Ceiling unit {kw} kW"), CeilingUnit, kw, None, (1590.0, 690.0, 235.0), 0));
+        v.push(model(format!("Ceiling unit {kw} kW"), CeilingUnit, kw, heat(kw), (1590.0, 690.0, 235.0), 0));
     }
     for kw in [2.5, 3.5, 5.0] {
-        v.push(model(format!("Floor unit {kw} kW"), FloorUnit, kw, None, (750.0, 238.0, 600.0), 0));
+        v.push(model(format!("Floor unit {kw} kW"), FloorUnit, kw, heat(kw), (750.0, 238.0, 600.0), 0));
     }
     v.extend(server_room_models());
     v.extend(hydraulic_module_models());
     v.extend(super::radiators::models());
     v.extend(manifolds());
+    v.extend(super::fan_coil::models());
     v
 }
 
@@ -1062,7 +1080,11 @@ fn hydraulic_module_models() -> Vec<EquipmentModel> {
     use EquipmentKind::{HydroFloor, HydroWall};
     let mut v = Vec::new();
     for kw in [4.0, 6.0, 8.0] {
-        v.push(described(model(format!("Hydraulic module wall {kw} kW"), HydroWall, kw, None, (440.0, 390.0, 840.0), 0), "Heating circuit, refrigerant link", None));
+        v.push(described(
+            model(format!("Hydraulic module wall {kw} kW"), HydroWall, kw, None, (440.0, 390.0, 840.0), 0),
+            "Heating circuit, refrigerant link",
+            None,
+        ));
     }
     for (litres, h) in [(180, 1650.0), (230, 1850.0)] {
         v.push(described(
@@ -1140,13 +1162,16 @@ fn server_room_models() -> Vec<EquipmentModel> {
 /// The models of `kind`, smallest power first.
 pub fn equipment_models_of(models: &[EquipmentModel], kind: EquipmentKind) -> Vec<EquipmentModel> {
     let mut v: Vec<EquipmentModel> = models.iter().filter(|m| m.kind == kind).cloned().collect();
-    v.sort_by(|a, b| a.capacity_kw.unwrap_or(0.0).total_cmp(&b.capacity_kw.unwrap_or(0.0)).then(a.name.cmp(&b.name)));
+    // The fan coils after the others: the first model of a kind stays the one it was.
+    let water = |m: &EquipmentModel| m.water.map(|c| c.four_pipes);
+    v.sort_by(|a, b| water(a).cmp(&water(b)).then(a.capacity_kw.unwrap_or(0.0).total_cmp(&b.capacity_kw.unwrap_or(0.0))).then(a.name.cmp(&b.name)));
     v
 }
 
-/// The smallest model of `kind` that gives `power` or more, else the largest one.
-pub fn equipment_model_for(models: &[EquipmentModel], kind: EquipmentKind, power: f64) -> Option<EquipmentModel> {
-    let of = equipment_models_of(models, kind);
+/// The smallest model of `kind`, fed as `like` is (with refrigerant when there is none), that gives `power` or more, else the largest one.
+pub fn equipment_model_for(models: &[EquipmentModel], kind: EquipmentKind, like: Option<&super::WaterCoil>, power: f64) -> Option<EquipmentModel> {
+    let mut of = equipment_models_of(models, kind);
+    of.retain(|m| m.water.map(|c| c.four_pipes) == like.map(|c| c.four_pipes));
     of.iter().find(|m| m.capacity_kw.is_some_and(|c| c >= power)).or(of.last()).cloned()
 }
 
@@ -1175,6 +1200,7 @@ impl EquipmentModel {
             && self.fans <= 64
             && self.reference.chars().count() <= 200
             && self.connections.chars().count() <= 200
+            && self.water.is_none_or(|c| c.validate().is_ok())
     }
 }
 
@@ -1230,6 +1256,7 @@ impl EquipmentParams {
             weight_kg: self.weight_kg,
             fans: self.fans,
             connections: self.connections.clone(),
+            water: self.water,
         }
     }
 }

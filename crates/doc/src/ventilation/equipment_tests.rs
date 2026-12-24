@@ -73,8 +73,8 @@ fn the_carrier_sizes_follow_their_powers() {
     assert_eq!(named("Chiller 365 kW").length_mm, 3604.0);
     assert_eq!((named("Chiller 523 kW").length_mm, named("Chiller 523 kW").fans, named("Chiller 523 kW").width_mm), (4797.0, 8, 2253.0));
     // The power picks the size: the smallest that gives it, else the largest.
-    assert_eq!(equipment_model_for(&models, EquipmentKind::Chiller, 100.0).map(|m| m.name), Some("Chiller 107 kW".to_string()));
-    assert_eq!(equipment_model_for(&models, EquipmentKind::Chiller, 9999.0).and_then(|m| m.capacity_kw), Some(570.0));
+    assert_eq!(equipment_model_for(&models, EquipmentKind::Chiller, None, 100.0).map(|m| m.name), Some("Chiller 107 kW".to_string()));
+    assert_eq!(equipment_model_for(&models, EquipmentKind::Chiller, None, 9999.0).and_then(|m| m.capacity_kw), Some(570.0));
 }
 
 #[test]

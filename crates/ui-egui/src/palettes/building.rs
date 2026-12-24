@@ -230,17 +230,30 @@ pub(crate) fn air_label(name: &str) -> &'static str {
 const CHARTS_TIP: &str = "The tables and rules the sizing tools apply: refrigerant links, water pipes, drains, ducts.";
 
 /// The first row of the HVAC tab: the design charts window (also in the Help menu).
+/// The fan coils of the Equipment group: their label, the kind they are drawn as and the model they start with.
+const FAN_COILS: [(&str, cadcraft_doc::EquipmentKind, &str); 4] = [
+    ("Fan coil, cassette", cadcraft_doc::EquipmentKind::Cassette, "Fan coil cassette 600 2 pipes 3 kW"),
+    ("Fan coil, ducted", cadcraft_doc::EquipmentKind::Ducted, "Fan coil ducted 2 pipes 3.5 kW"),
+    ("Fan coil, ceiling unit", cadcraft_doc::EquipmentKind::CeilingUnit, "Fan coil ceiling 2 pipes 4 kW"),
+    ("Fan coil, floor unit", cadcraft_doc::EquipmentKind::FloorUnit, "Fan coil floor 2 pipes 3 kW"),
+];
+
 /// The rows of the Equipment group: a row for each kind, then the distribution of indoor units.
 fn equipment_rows(
     ui: &mut egui::Ui,
     current: cadcraft_doc::EquipmentKind,
-    chosen: &mut Option<cadcraft_doc::EquipmentKind>,
+    chosen: &mut Option<(cadcraft_doc::EquipmentKind, &'static str)>,
     distribute: &mut Option<Spread>,
 ) {
     // The racks are in the Electricity tab.
     for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| !k.is_rack()) {
         if row_button(ui, crate::i18n::t(equipment_kind_label(kind)), kind == current, |p, r| thumbs::paint_equipment(p, r, kind)) {
-            *chosen = Some(kind);
+            *chosen = Some((kind, ""));
+        }
+    }
+    for (label, kind, model) in FAN_COILS {
+        if row_button(ui, crate::i18n::t(label), false, |p, r| thumbs::paint_fan_coil(p, r, kind)) {
+            *chosen = Some((kind, model));
         }
     }
     if distribute_row(ui, "Distribute Units in a Space", "Spreads indoor units (cassettes, ducted, wall, ceiling or floor units) evenly in a space.")
@@ -352,7 +365,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     let accessory = app.session.last_used.accessory.kind;
     let mut chosen_accessory: Option<AccessoryKind> = None;
     let equipment = app.session.last_used.equipment.kind;
-    let mut chosen_equipment: Option<cadcraft_doc::EquipmentKind> = None;
+    let mut chosen_equipment: Option<(cadcraft_doc::EquipmentKind, &'static str)> = None;
     let pipe_now = (app.session.last_used.pipe.service, app.session.last_used.pipe.leg);
     let mut chosen_pipe: Option<(PipeService, PipeLeg)> = None;
     let part_now = app.session.last_used.part.model.clone();
@@ -573,9 +586,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         app.session.last_used.part.model = name.to_string();
         app.cmd.buffer.clear();
         app.start("pipepartadd");
-    } else if let Some(kind) = chosen_equipment {
-        // The kind clicked becomes EQUIPMENTADD's, at its first model, then it starts with it.
-        app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model: String::new() };
+    } else if let Some((kind, model)) = chosen_equipment {
+        // The kind clicked becomes EQUIPMENTADD's, at its first model or the fan coil named, then it starts with it.
+        app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model: model.into() };
         app.cmd.buffer.clear();
         app.start("equipmentadd");
     } else if let Some(kind) = chosen_accessory {

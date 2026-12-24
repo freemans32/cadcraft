@@ -100,13 +100,13 @@ fn the_sun_is_down_at_night_and_highest_on_a_roof_at_noon() {
 #[test]
 fn the_unit_proposed_is_the_smallest_that_covers_the_room() {
     let models = crate::standard_equipment_models();
-    let small = unit_for(&models, EquipmentKind::Cassette, 1500.0, 0.0).unwrap();
-    let big = unit_for(&models, EquipmentKind::Cassette, 6000.0, 0.0).unwrap();
+    let small = unit_for(&models, (EquipmentKind::Cassette, UnitFluid::Refrigerant), 1500.0, 0.0).unwrap();
+    let big = unit_for(&models, (EquipmentKind::Cassette, UnitFluid::Refrigerant), 6000.0, 0.0).unwrap();
     assert!(small.capacity_kw.unwrap() < big.capacity_kw.unwrap() && big.capacity_kw.unwrap() >= 6.0);
     // A heating load larger than the cold asks for a larger unit when the heating is known.
-    let warm = unit_for(&models, EquipmentKind::Cassette, 1500.0, 6000.0).unwrap();
+    let warm = unit_for(&models, (EquipmentKind::Cassette, UnitFluid::Refrigerant), 1500.0, 6000.0).unwrap();
     assert!(warm.heating_kw.is_none_or(|h| h >= 6.0) && warm.capacity_kw >= small.capacity_kw);
-    assert!(unit_for(&models, EquipmentKind::Cassette, 1.0e7, 0.0).is_none());
+    assert!(unit_for(&models, (EquipmentKind::Cassette, UnitFluid::Refrigerant), 1.0e7, 0.0).is_none());
 }
 
 /// The peak said for another inertia is the one a calculation with it gives.

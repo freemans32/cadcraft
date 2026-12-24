@@ -138,7 +138,7 @@ const LAYER_KINDS: [(&str, &str); 25] = [
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 40] = [
+const BLOCK_KINDS: [(&str, &str); 44] = [
     ("ignore", "Ignore"),
     ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
@@ -153,6 +153,10 @@ const BLOCK_KINDS: [(&str, &str); 40] = [
     ("splitOutdoor", "Split outdoor unit"),
     ("vrfOutdoor", "VRF outdoor unit"),
     ("chiller", "Chiller"),
+    ("cassette:water", "Fan coil, cassette"),
+    ("ducted:water", "Fan coil, ducted"),
+    ("ceilingUnit:water", "Fan coil, ceiling unit"),
+    ("floorUnit:water", "Fan coil, floor unit"),
     ("doubleFlow", "Air handling unit (double flow)"),
     ("supplyUnit", "Air handling unit (supply)"),
     ("extractUnit", "Air handling unit (extract)"),

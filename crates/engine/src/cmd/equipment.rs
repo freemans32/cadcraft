@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{at, kind? (chiller|vrfOutdoor|splitOutdoor|cassette|ducted|wallUnit|ceilingUnit|floorUnit), model? (a library model's name) | capacity? (kW: the \\
                  smallest model that gives it), name?, reference?, capacityKw?, heatingKw?, length? width? height? (mm), weight? (kg), fans?, clearance? (mm), \\
-                 connections?, plenum? (mm: a ducted unit's plenum depth on each connection side, 0 for none; 200 by default), inlets? / outlets? (a ducted unit: the sizes of its duct connections), rotation? (degrees), labelHeight? (mm)} → {handle, name, model} | {list: true, kind?} → {models} | \
+                 pipes? (0: fed with refrigerant, 2 or 4: a fan coil on water; cassette, ducted, wallUnit, ceilingUnit, floorUnit), coldWater? hotWater? (a fan coil's flow/return, °C: \"7/12\", \"45/40\"), waterDn? hotDn? drainDn? (mm), waterLoss? hotLoss? (kPa in the coil, or null), connections?, plenum? (mm: a ducted unit's plenum depth on each connection side, 0 for none; 200 by default), inlets? / outlets? (a ducted unit: the sizes of its duct connections), rotation? (degrees), labelHeight? (mm)} → {handle, name, model} | {list: true, kind?} → {models} | \
                  {space (a space's handle) + count? | rows? + cols?, + the same as above, for an indoor unit}: the units are spread evenly in the space (a grid of the \
                  outline's extents, the cells outside it left empty) → {handles, model}",
             )
@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Show Equipment Sizes"])
             .params("{show? (true: write the size beside every equipment, the default; false: hide them)} → {changed}"),
         CommandSpec::new("equipmentedit", "Edit Equipment", run_edit).params(
-            "{handle | handles, model? (take that library model's values), kind?, name?, reference?, capacityKw? or null, heatingKw? or null, electricKw? (the electrical power it draws, or null), circuit? (the circuit that feeds it), address? (its address, written beside it), length? width? height? (mm), \\
+            "{handle | handles, model? (take that library model's values), kind?, name?, reference?, pipes? (0: fed with refrigerant, 2 or 4: a fan coil on water; cassette, ducted, wallUnit, ceilingUnit, floorUnit), coldWater? hotWater? (a fan coil's flow/return, °C: \"7/12\", \"45/40\"), waterDn? hotDn? drainDn? (mm), waterLoss? hotLoss? (kPa in the coil, or null), capacityKw? or null, heatingKw? or null, electricKw? (the electrical power it draws, or null), circuit? (the circuit that feeds it), address? (its address, written beside it), length? width? height? (mm), \\
              weight? or null, altitude? (m: the underside, or null), refrigerant? (\"R410A\") and charge? (kg of the system, or null: checked by REFRIGERANTCHARGE), showSize? (false: the size is not written beside it), loops? (of a manifold: its width follows), fans?, clearance? (mm), plenum? (mm: a ducted unit's plenum depth on each connection side, its connections on its outer face; 0 for none), connections? (text written beside it), inlets? / outlets? (a ducted unit: the sizes of the duct connections the air comes in by, along its back long side, and goes out by, along its front long side: a list or text, \"315, 400x250\"; spread along the side), inletCount? / outletCount? (how many connections, 0 to 16: each takes the size of the last one, Ø200 when there is none; a duct that ends on a side gives the unit its connection, as wide as the duct, by itself)} → {changed}",
         ),
     ]
@@ -65,7 +65,7 @@ fn doc_err(e: cadcraft_doc::DocError) -> EngineError {
     other(e.to_string())
 }
 
-fn number(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
+pub(super) fn number(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a number"))),
@@ -73,7 +73,7 @@ fn number(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
 }
 
 /// A number, or null to clear it; None when the key is absent.
-fn clearable(cmd: &str, p: &Value, key: &str) -> Result<Option<Option<f64>>> {
+pub(super) fn clearable(cmd: &str, p: &Value, key: &str) -> Result<Option<Option<f64>>> {
     match p.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -107,6 +107,11 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
     format!("{code}{}", count(d) + 1)
 }
 
+/// The water side of the model last used: a power typed then finds another fan coil, not a unit on refrigerant.
+fn last_water(models: &[EquipmentModel], last: &EquipmentLastUsed) -> Option<cadcraft_doc::WaterCoil> {
+    equipment_model_named(models, &last.model).and_then(|m| m.water)
+}
+
 /// Everything about the equipment a call asks for, over the model it names (or the one its power asks for).
 fn params_from(s: &Session, p: &Value, cmd: &'static str, last: &EquipmentLastUsed) -> Result<EquipmentParams> {
     let d = s.doc()?;
@@ -117,7 +122,7 @@ fn params_from(s: &Session, p: &Value, cmd: &'static str, last: &EquipmentLastUs
     let kind_of = by_name.as_ref().map(|m| m.kind).or(kind).unwrap_or(last.kind);
     let model: Option<EquipmentModel> = match (by_name, number(cmd, p, "capacity")?) {
         (Some(m), _) => Some(m),
-        (None, Some(kw)) => equipment_model_for(&models, kind_of, kw),
+        (None, Some(kw)) => equipment_model_for(&models, kind_of, last_water(&models, last).as_ref(), kw),
         (None, None) if !last.model.is_empty() && kind.is_none() => equipment_model_named(&models, &last.model),
         (None, None) => equipment_models_of(&models, kind_of).into_iter().next(),
     };
@@ -151,6 +156,7 @@ fn params_from(s: &Session, p: &Value, cmd: &'static str, last: &EquipmentLastUs
         e.weight_kg = Some(v);
     }
     apply_loops(cmd, p, &mut e)?;
+    super::fancoil::apply(cmd, p, &mut e)?;
     if let Some(v) = number(cmd, p, "fans")? {
         e.fans = u32::try_from(v as i64).map_err(|_| bad(cmd, "`fans` must be a whole number"))?;
     }
@@ -416,6 +422,7 @@ pub(super) fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
             e.clearance_mm = v;
         }
         apply_loops(CMD, p, &mut e)?;
+        super::fancoil::apply(CMD, p, &mut e)?;
         if let Some(v) = number(CMD, p, "plenum")? {
             e.plenum_mm = v;
         }
@@ -503,7 +510,7 @@ impl EquipAddM {
             (Ask::Size, Some(t)) if !t.is_empty() => {
                 let models = s.doc()?.available_equipment_models();
                 let m = match t.parse::<f64>() {
-                    Ok(kw) => equipment_model_for(&models, self.last.kind, kw),
+                    Ok(kw) => equipment_model_for(&models, self.last.kind, last_water(&models, &self.last).as_ref(), kw),
                     Err(_) => equipment_model_named(&models, t),
                 };
                 let m = m.ok_or_else(|| other("Enter a model's name, or a power in kW (? lists the models)."))?;

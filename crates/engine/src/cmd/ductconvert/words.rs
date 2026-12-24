@@ -167,6 +167,16 @@ pub(in crate::cmd) fn says(name: &str, words: &[&str]) -> bool {
 pub(in crate::cmd) fn guess(name: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| says(&n, words);
+    if has(&["ventilo-convecteur", "ventiloconvecteur", "ventilo convecteur", "fan coil", "fancoil"]) {
+        // The word alone does not say which unit it is: the shape must be named too.
+        return match () {
+            () if has(&["cassette"]) => "cassette:water",
+            () if has(&["gainable", "ducted"]) => "ducted:water",
+            () if has(&["plafonnier", "ceiling"]) => "ceilingUnit:water",
+            () if has(&["console", "allège", "allege", "floor"]) => "floorUnit:water",
+            () => "ignore",
+        };
+    }
     if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer", "té"]) {
         "fitting"
     } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser"]) {

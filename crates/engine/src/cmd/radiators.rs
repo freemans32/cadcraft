@@ -73,6 +73,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 kind: EquipmentKind::Radiator,
                 reference: format!("{} {:.0}x{:.0}", ask.panels.name(), ask.height_mm, spot.length_mm),
                 capacity_kw: None,
+                water: None,
                 // To 10 W: it is written beside the radiator.
                 heating_kw: Some((spot.gives_w / 10.0).round() / 100.0),
                 length_mm: spot.length_mm,

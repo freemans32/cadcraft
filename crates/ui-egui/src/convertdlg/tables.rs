@@ -275,6 +275,7 @@ pub(super) fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &
 
 /// Whether a block of this kind is an indoor or outdoor unit, which has a power.
 pub(super) fn is_unit(kind: &str) -> bool {
+    let kind = kind.strip_suffix(":water").unwrap_or(kind);
     matches!(kind, "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller")
 }
 
@@ -535,12 +536,7 @@ pub(super) fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f
                 });
                 // Terminals and units have models; accessories do not.
                 row.col(|ui| {
-                    if c.kind.ends_with("Terminal")
-                        || matches!(
-                            c.kind.as_str(),
-                            "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller"
-                        )
-                    {
+                    if c.kind.ends_with("Terminal") || is_unit(&c.kind) {
                         changed |= ui.checkbox(&mut c.save, crate::tl!("Save as new model")).changed();
                     } else {
                         c.save = false;

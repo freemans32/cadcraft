@@ -238,6 +238,7 @@ pub(super) fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mu
         let made = super::super::elec::run_device_add(s, &call)?;
         Ok(made["handles"].clone())
     } else if EQUIPMENT.contains(&kind) {
+        let (kind, water) = kind.strip_suffix(":water").map_or((kind, false), |k| (k, true));
         // Measured on its body, not on its arrows; a ducted unit is turned to blow towards its nearest supply (or away from its nearest return).
         let (centre, (along, across)) = body(b, mm).unwrap_or((b.centre, b.size));
         let r = b.rotation.to_radians();
@@ -276,6 +277,9 @@ pub(super) fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mu
         }
         if chosen.is_none() || heating.is_some() {
             edit["heatingKw"] = json!(heating);
+        }
+        if water && chosen.is_none() {
+            edit["pipes"] = json!(if b.name.to_lowercase().contains("4 tubes") { 4 } else { 2 });
         }
         super::super::equipment::run_edit(s, &edit)?;
         if save && ctx.saved.insert(b.name.clone()) {
@@ -323,7 +327,7 @@ pub(super) fn block_reducers(
 
 /// Around each ducted unit asked for, where its plenums are: its centre, and how far they reach (its half size, the plenum and its collar).
 pub(super) fn plenum_zones(wanted: &[(&Block, &(String, bool, String))], mm: f64) -> Vec<(Vec2, f64)> {
-    wanted.iter().filter(|(_, (k, _, _))| k == "ducted").map(|(b, _)| (b.centre, b.size.0.max(b.size.1) / 2.0 + 300.0 / mm)).collect()
+    wanted.iter().filter(|(_, (k, _, _))| k.starts_with("ducted")).map(|(b, _)| (b.centre, b.size.0.max(b.size.1) / 2.0 + 300.0 / mm)).collect()
 }
 
 /// A fitting drawn as the plenum of a ducted unit (a transition against its side): CADCraft draws the unit's own.

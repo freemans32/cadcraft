@@ -377,6 +377,7 @@ pub(super) fn models() -> Vec<EquipmentModel> {
         kind,
         reference: String::new(),
         capacity_kw: None,
+        water: None,
         heating_kw: Some(kw),
         length_mm,
         width_mm,

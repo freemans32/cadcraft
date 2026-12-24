@@ -137,6 +137,7 @@ fn equipment(d: &mut Drawing, kind: EquipmentKind, at: (f64, f64)) {
         weight_kg: None,
         fans: 0,
         connections: String::new(),
+        water: None,
     };
     d.add_equipment(&Space::Model, Common::default(), &EquipmentParams::from_model(&m, "E", units()), Vec2::new(at.0, at.1), 0.0).unwrap();
 }

@@ -677,6 +677,9 @@ fn tr(lang: &str, key: &str) -> String {
     if let Some(n) = key.strip_suffix(" loops") {
         return format!("{n} boucles");
     }
+    if let Some(name) = super::model_names::french(key) {
+        return name;
+    }
     let fr = match key {
         "Heated floor manifold" => "Collecteur de plancher chauffant",
         "Summary" => "Récapitulatif",
