@@ -246,7 +246,18 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         });
     }
     let edged: HashSet<Handle> = if matches!(style, Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { HashSet::new() };
-    let segs: &[Seg] = if real || style == Style::Shaded { scene.loose() } else { &scene.segs };
+    // A room's name is not written on its floor; nor in pieces on what lies there.
+    let named: Vec<Seg> = if real {
+        let floors: HashSet<Handle> = scene.floors.iter().map(|t| t.handle).collect();
+        scene.loose().iter().filter(|s| !(s.aci7 && floors.contains(&s.handle))).copied().collect()
+    } else {
+        Vec::new()
+    };
+    let segs: &[Seg] = match style {
+        Style::Realistic => &named,
+        Style::Shaded => scene.loose(),
+        _ => &scene.segs,
+    };
     let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, &edged, eye.back) } else { Vec::new() };
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
     let ink = if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };

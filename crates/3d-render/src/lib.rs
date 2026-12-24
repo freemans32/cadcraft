@@ -14,6 +14,7 @@ mod runs;
 mod scene;
 mod shapes;
 mod solar;
+mod underfloor;
 mod view;
 
 pub use conflicts::{Body, Conflict, conflicts};

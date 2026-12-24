@@ -617,3 +617,55 @@ fn a_radiator_is_on_its_wall_and_its_valve_on_its_side() {
         }
     }
 }
+
+/// The tube of a heated floor lies on the floor of its storey, red where the water comes, blue where it goes back, with no piece of the room's name on it; the manifold has two tubes a loop down to that floor.
+#[test]
+fn a_heated_floor_lies_on_its_floor_and_its_manifold_reaches_it() {
+    use cadcraft_doc::{EquipmentKind, EquipmentParams, FloorLoopParams, HvacUnits, SpaceParams, equipment_models_of, standard_equipment_models};
+    use crate::{Style, render_styled};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let units = HvacUnits::of(&d);
+    let room = [(0.0, 0.0), (4000.0, 0.0), (4000.0, 3000.0), (0.0, 3000.0)].map(|(x, y)| Vec2::new(x, y)).to_vec();
+    let space = SpaceParams {
+        name: "Living room".into(),
+        room: cadcraft_doc::RoomUse::Office,
+        occupants: 2,
+        collective: false,
+        flow_m3h: None,
+        outline: room.clone(),
+        void_height_mm: None,
+        label_height_mm: 250.0,
+        label_at: None,
+        units,
+        options: Default::default(),
+    };
+    d.add_space(&Space::Model, Common::default(), space).unwrap();
+    let mut p = FloorLoopParams::new("C1.1", room, units);
+    p.pitch_mm = 100.0;
+    let h = d.add_floor_loop(&Space::Model, Common::default(), p).unwrap();
+    let (_, tube) = d.floor_tube(h).unwrap();
+    let s = Scene::of_model(&d);
+    let of = |h| s.tris.iter().filter(move |t| t.handle == h);
+    assert!(of(h).flat_map(|t| t.p).all(|p| p.z > -1.0 && p.z < tube.tube_mm + 1.0 && p.x > 0.0 && p.x < 4000.0 && p.y > 0.0 && p.y < 3000.0));
+    let by = |at: Vec2| of(h).min_by(|a, b| a.p[0].xy().dist(at).total_cmp(&b.p[0].xy().dist(at))).unwrap().rgb;
+    let (comes, back) = (by(tube.path[0].p), by(tube.path.last().unwrap().p));
+    assert!(comes.0 > comes.2 && back.2 > back.0, "{comes:?} {back:?}");
+    let cam = Camera { target: Vec3::new(2000.0, 1500.0, 0.0), pitch: 90.0, yaw: -90.0, scale: 0.1, fov: 0.0 };
+    let f = render_styled(&s, &cam, 300, 200, Rgb(200, 200, 200), Style::Realistic);
+    assert!(f.rgba.as_chunks::<4>().0.iter().all(|c| c[..3] != [255; 3] && c[..3] != [0; 3]), "the room's name shows through");
+
+    let count = |m: &cadcraft_doc::EquipmentModel| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        d.add_equipment(&Space::Model, Common::default(), &EquipmentParams::from_model(m, "C1", units), Vec2::ZERO, 0.0).unwrap();
+        let s = Scene::of_model(&d);
+        let (lo, hi) = s.bounds().unwrap();
+        assert!(lo.z.abs() < 2.0 && hi.z > m.height_mm && hi.x - lo.x < m.length_mm + 1.0, "{}: {lo:?} {hi:?}", m.name);
+        s.tris.iter().filter(|t| t.p.iter().all(|p| p.z < 20.0)).count()
+    };
+    let models = equipment_models_of(&standard_equipment_models(), EquipmentKind::Manifold);
+    let (few, many) = (models.iter().min_by_key(|m| m.length_mm as i64).unwrap(), models.iter().max_by_key(|m| m.length_mm as i64).unwrap());
+    let loops = |m: &cadcraft_doc::EquipmentModel| EquipmentParams::from_model(m, "C1", units).outlets as usize;
+    assert_eq!(count(few) * loops(many), count(many) * loops(few), "as many tubes at the floor for each loop");
+}

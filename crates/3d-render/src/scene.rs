@@ -723,7 +723,7 @@ impl Scene {
                 }
                 true
             }
-            EntityKind::Insert(i) => self.building(d, e, i, k, mm, looks),
+            EntityKind::Insert(i) => self.heated_floor(d, h, mm) || self.building(d, e, i, k, mm, looks),
             _ => false,
         }
     }

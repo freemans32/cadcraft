@@ -524,6 +524,7 @@ impl Kit<'_> {
                 self.block((a * 0.92, a * 0.97), (-hy - 12.0, -hy), (h * 0.45, h * 0.55), Of::Steel);
             }
             K::Radiator | K::TowelRail | K::ColumnRadiator => self.radiator(q),
+            K::Manifold => self.manifold(q),
             K::HydroWall | K::HydroFloor => {
                 let low = if q.kind == K::HydroWall { h * 0.05 } else { h * 0.03 };
                 if q.kind == K::HydroWall {
