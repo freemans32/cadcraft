@@ -110,15 +110,20 @@ impl Glycol {
         of(m).iter().rev().fold(0.0, |s, row| s * t + poly(row, x))
     }
 
+    /// Its density at `t_c` °C, kg/m³.
+    pub(crate) fn density(self, t_c: f64) -> f64 {
+        self.at(|m| &m.density, t_c)
+    }
+
     /// The mixture at `t_c` °C as a fluid.
     fn fluid(self, t_c: f64) -> Air {
-        let density = self.at(|m| &m.density, t_c);
+        let density = self.density(t_c);
         Air { density, kinematic_viscosity: self.at(|m| &m.viscosity, t_c).exp() / density }
     }
 
     /// The heat a cubic metre of the mixture carries per kelvin at `t_c` °C, J/(m³.K).
     fn volumetric_heat(self, t_c: f64) -> f64 {
-        self.at(|m| &m.density, t_c) * self.at(|m| &m.specific_heat, t_c)
+        self.density(t_c) * self.at(|m| &m.specific_heat, t_c)
     }
 
     /// The temperature the mixture starts to freeze at, °C.

@@ -346,6 +346,10 @@ pub struct PipeParams {
     /// takes in there, l/h. Sizing adds these up the network.
     #[serde(default)]
     pub load_kw: Option<f64>,
+    /// The pressure lost in the device at this run's free end, or, on the run that starts at the source, in the generator, kPa (from the data
+    /// sheet): counted in the circuit the circulator works against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_loss_kpa: Option<f64>,
     /// Whether this run starts at the source of its network (a chiller, a boiler): sizing reads the network from it.
     #[serde(default)]
     pub source: bool,
@@ -418,6 +422,7 @@ impl PipeParams {
             imposed: false,
             insulation_mm: 0.0,
             load_kw: None,
+            device_loss_kpa: None,
             source: false,
             flow_m3h: None,
             velocity: None,
@@ -463,6 +468,9 @@ impl PipeParams {
         }
         if self.load_kw.is_some_and(|l| !(l.is_finite() && (0.0..=MAX_PIPE_LOAD_KW).contains(&l))) {
             return Err(invalid("The load of a pipe is 0 or more."));
+        }
+        if self.device_loss_kpa.is_some_and(|l| !(l.is_finite() && (0.0..=10_000.0).contains(&l))) {
+            return Err(invalid("The pressure loss of a device is 0 to 10000 kPa."));
         }
         if self.level_mm.is_some_and(|l| !(l.is_finite() && l.abs() <= 1e6)) {
             return Err(invalid("The altitude of a pipe is not usable."));
@@ -898,9 +906,11 @@ impl crate::Drawing {
         let dir = (b - a) / len;
         let common = self.entity(h).ok_or(crate::DocError::NoEntity(h))?.common.clone();
         let space = crate::Space::Model;
-        let second = PipeParams { source: false, ..p.clone() };
+        // What is typed for the generator stays at the source, for a device at the far end.
+        let (first_loss, second_loss) = if p.source { (p.device_loss_kpa, None) } else { (None, p.device_loss_kpa) };
+        let second = PipeParams { source: false, device_loss_kpa: second_loss, ..p.clone() };
         let new = self.add_pipe(&space, common, second, a + dir * t1, b)?;
-        self.regenerate_pipe(h, &PipeParams { length: t0, load_kw: None, ..p })?;
+        self.regenerate_pipe(h, &PipeParams { length: t0, load_kw: None, device_loss_kpa: first_loss, ..p })?;
         Ok(Some(new))
     }
 

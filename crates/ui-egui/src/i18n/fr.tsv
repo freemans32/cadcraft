@@ -5236,3 +5236,44 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	No damper drawn: to add	Pas de registre dessiné : à ajouter
 	Supply pipe	Aller
 	Return pipe	Retour
+	Water Circuits	Circuits d'eau
+	Water circuits	Circuits d'eau
+	This tab reads CADCraft pipes: the drawing has none yet.	Cet onglet lit les tuyaux CADCraft : le dessin n'en a pas encore.
+	Loss of the generator (kPa)	Perte du générateur (kPa)
+	Loss of the device at its end (kPa)	Perte de l'appareil au bout (kPa)
+	Height above the vessel (m)	Hauteur au-dessus du vase (m)
+	From the vessel to the highest point of the circuit: the expansion vessel cannot be worked out without it.	Du vase au point le plus haut du circuit : sans elle, le vase d'expansion ne peut pas être calculé.
+	Safety valve (bar)	Soupape de sécurité (bar)
+	What the safety valve opens at; 3 bar when nothing is typed.	La pression où s'ouvre la soupape ; 3 bar si rien n'est tapé.
+	Coldest water (°C)	Eau la plus froide (°C)
+	The water the circuit is filled with; 10 °C when nothing is typed.	L'eau de remplissage du circuit ; 10 °C si rien n'est tapé.
+	Hottest water (°C)	Eau la plus chaude (°C)
+	The hottest the water gets; when nothing is typed, 80 °C, and 40 °C for chilled water, which warms up when it is stopped.	La température la plus haute de l'eau ; si rien n'est tapé, 80 °C, et 40 °C pour l'eau glacée, qui se réchauffe à l'arrêt.
+	Water of the devices (l)	Eau des appareils (l)
+	What the generator, the units and the tanks hold, from their data sheets: only the water of the pipes is counted by itself.	Ce que contiennent le générateur, les appareils et les ballons, d'après leurs notices : seule l'eau des tuyaux est comptée toute seule.
+	{what}: type a number	{what} : tapez un nombre
+	No water circuit was read: draw the pipes, and tick "Starts at the source" on the one that leaves the generator.	Aucun circuit d'eau n'a été lu : dessinez les tuyaux et cochez « Part de la source » sur celui qui part du générateur.
+	Carried: {kw} kW, {flow} m³/h	Transporté : {kw} kW, {flow} m³/h
+	Loss of the whole loop: {kpa} kPa ({m} m of water)	Perte de toute la boucle : {kpa} kPa ({m} mCE)
+	Goes to the device whose loop loses the most.	Va à l'appareil dont la boucle perd le plus.
+	Supply {s} kPa, return {r} kPa, generator and device {d} kPa	Aller {s} kPa, retour {r} kPa, générateur et appareil {d} kPa
+	The return is not drawn: it is counted like the supply.	Le retour n'est pas dessiné : il est compté comme l'aller.
+	The loss of the generator is not given (properties of the pipe that starts at the source): counted 0.	La perte du générateur n'est pas donnée (propriétés du tuyau qui part de la source) : comptée 0.
+	Devices whose loss is not given (properties of the pipe that ends there): {n}, counted 0	Appareils dont la perte n'est pas donnée (propriétés du tuyau qui y arrive) : {n}, comptés 0
+	Devices whose return was not found: {n}, the longest return is counted	Appareils dont le retour n'a pas été trouvé : {n}, le retour le plus long est compté
+	Enough	Suffit
+	Not enough	Ne suffit pas
+	No circulator drawn: it takes {flow} m³/h under {kpa} kPa	Pas de circulateur dessiné : il faut {flow} m³/h sous {kpa} kPa
+	Several circulators: to check by hand	Plusieurs circulateurs : à vérifier à la main
+	Its flow and its head are not both given	Son débit et sa hauteur ne sont pas donnés tous les deux
+	Circulator {name}: {flow} m³/h under {head} kPa, for {needs} m³/h under {loss} kPa	Circulateur {name} : {flow} m³/h sous {head} kPa, pour {needs} m³/h sous {loss} kPa
+	Water: {all} l, {pipes} l of it in the pipes	Eau : {all} l, dont {pipes} l dans les tuyaux
+	The devices are not counted	Les appareils ne sont pas comptés
+	Expansion vessel: type the height above it.	Vase d'expansion : tapez la hauteur au-dessus de lui.
+	Expansion vessel: {l} l at the least	Vase d'expansion : {l} l au moins
+	The valve or the temperatures were not typed: the usual ones are taken.	La soupape ou les températures n'ont pas été tapées : les valeurs courantes sont prises.
+	The water swells by {l} l from {cold} to {hot} °C; gas inflated to {gas} bar, circuit filled to {fill} bar	L'eau gonfle de {l} l entre {cold} et {hot} °C ; vase gonflé à {gas} bar, circuit rempli à {fill} bar
+	Vessel drawn: {l} l	Vase dessiné : {l} l
+	Its volume is not given	Son volume n'est pas donné
+	Not compared	Pas comparé
+	No expansion vessel does: the safety valve opens too soon for this height of water, or the hottest water is not hotter than the coldest.	Aucun vase ne convient : la soupape s'ouvre trop tôt pour cette hauteur d'eau, ou l'eau la plus chaude n'est pas plus chaude que la plus froide.

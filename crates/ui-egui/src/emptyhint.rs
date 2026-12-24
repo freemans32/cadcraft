@@ -43,6 +43,7 @@ pub const HVAC: Reads = Reads {
     converted: true,
 };
 pub const DUCTS: Reads = Reads { apps: &[doc::DUCT_APP], missing: "This tab reads CADCraft ducts: the drawing has none yet.", converted: true };
+pub const PIPES: Reads = Reads { apps: &[doc::PIPE_APP], missing: "This tab reads CADCraft pipes: the drawing has none yet.", converted: true };
 pub const FRAME: Reads = Reads {
     apps: &[doc::STRUCT_APP],
     missing: "This tab compares the ducts with CADCraft columns and beams: the drawing has none yet.",

@@ -61,6 +61,7 @@
 | ISO 15924 | codes des écritures (polices) | `fonts`, thème |
 | ISO 8601 | dates des crédits | `credits.rs` |
 | Å. Melinder, *Properties of Secondary Working Fluids for Indirect Systems*, Institut international du froid, 2010 (coefficients repris de CoolProp, licence MIT) | densité, viscosité, chaleur massique et point de gel de l'eau glycolée | `hvac/src/glycol.rs` |
+| Guides publiés de fabricants (vases à membrane, méthode de la NF EN 12828 annexe D) et directives Buildwise sur les vases d'expansion | volume du vase, réserve de 0,5 % et 3 l, 0,3 bar au-dessus de la hauteur d'eau, 0,5 bar ou 10 % sous la soupape (la norme elle-même n'a pas été lue : à confirmer) | `hvac/src/vessel.rs` |
 
 ## À faire pour crédibiliser
 

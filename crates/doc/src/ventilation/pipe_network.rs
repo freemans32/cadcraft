@@ -13,7 +13,7 @@ use super::{EquipmentKind, PipeLeg, PipeParams, PipeRiserParams, PipeService, ah
 use crate::{EntityKind, Handle, Result};
 
 /// How close two ends are to be one point, mm; and, as a share of the wider pipe, how close to its axis.
-const MEET_MM: f64 = 15.0;
+pub(super) const MEET_MM: f64 = 15.0;
 /// Most runs one network reads.
 pub const MAX_PIPES: usize = 20_000;
 
@@ -65,6 +65,12 @@ pub struct PipeResult {
     /// The fitting the run is entered through, seen from it (a tee is passed straight on, or turned in), and what it loses, kPa.
     pub fitting: Option<PathFitting>,
     pub fitting_loss_kpa: f64,
+    /// What is lost from the source to its far end, kPa, the length it counts for, m, and its bore, mm.
+    pub path_loss_kpa: f64,
+    pub length_m: f64,
+    pub inner_mm: f64,
+    /// Where it ends, when nothing goes on from there: at a device.
+    pub end: Option<Vec2>,
 }
 
 /// A fitting as a path of water meets it.
@@ -157,6 +163,9 @@ struct Node {
 /// A pipe riser of the drawing with its shaft.
 type RiserShaft = (Handle, PipeRiserParams, Vec<Vec2>);
 
+/// The networks, the runs to write with what they were sized to, and the warnings.
+type SizedNetworks = (Vec<PipeNetworkReport>, Vec<(Handle, PipeParams)>, Vec<String>);
+
 /// What a pipe of the network of `params` finds at `at` in a shaft: the line of a riser that is its network.
 fn riser_line_at<'a>(risers: &'a [RiserShaft], params: &PipeParams, at: Vec2) -> Option<&'a super::RiserLine> {
     let margin = params.units.to_units(MEET_MM);
@@ -178,18 +187,35 @@ impl crate::Drawing {
     /// writing the flow, velocity and pressure loss on the runs and the size on the others. Refrigerant lines are
     /// not sized: their size is the user's. Returns a report per network, and warnings for runs that belong to none.
     pub fn size_pipes(&mut self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
-        let runs: Vec<Run> = self
-            .model
+        let runs = self.water_runs();
+        let risers = self.pipe_risers();
+        let (reports, writes, warnings) = self.sized(&runs, &risers, sizing)?;
+        for (h, p) in writes {
+            self.regenerate_pipe(h, &p)?;
+        }
+        self.size_riser_lines(&runs, &reports, &risers, sizing)?;
+        Ok((reports, warnings))
+    }
+
+    /// What [`Self::size_pipes`] reports, the drawing left as it is.
+    pub(super) fn pipe_networks(&self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
+        self.sized(&self.water_runs(), &self.pipe_risers(), sizing).map(|(reports, _, warnings)| (reports, warnings))
+    }
+
+    fn water_runs(&self) -> Vec<Run> {
+        self.model
             .iter()
             .filter_map(|e| self.pipe_ends(e.handle).map(|(params, a, b)| Run { handle: e.handle, params, a, b }))
             .filter(|r| !r.params.service.is_refrigerant())
-            .collect();
+            .collect()
+    }
+
+    fn sized(&self, runs: &[Run], risers: &[RiserShaft], sizing: &PipeSizingParams) -> Result<SizedNetworks> {
         if runs.len() > MAX_PIPES {
             return Err(invalid(format!("Pipes are sized {MAX_PIPES} at a time at most.")));
         }
         let equipment = self.equipment_footprints();
         let bridges = self.part_bridges();
-        let risers = self.pipe_risers();
         let mut taken = vec![false; runs.len()];
         let mut reports = Vec::new();
         let mut writes: Vec<(Handle, PipeParams)> = Vec::new();
@@ -197,12 +223,12 @@ impl crate::Drawing {
             let from_chiller =
                 root.params.service.has_legs() && equipment.iter().any(|q| q.chiller && q.holds(root.a, root.params.units.to_units(MEET_MM)));
             // A run that starts in a shaft whose riser has a line of its network takes the riser as its source.
-            let from_riser = !root.params.service.is_refrigerant() && riser_line_at(&risers, &root.params, root.a).is_some();
+            let from_riser = !root.params.service.is_refrigerant() && riser_line_at(risers, &root.params, root.a).is_some();
             if !(root.params.source || from_chiller || from_riser) || taken.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            let nodes = read_tree(&runs, &mut taken, i, &bridges);
-            let (report, changed) = size_tree(&runs, &nodes, &equipment, &bridges, &risers, sizing)?;
+            let nodes = read_tree(runs, &mut taken, i, &bridges);
+            let (report, changed) = size_tree(runs, &nodes, &equipment, &bridges, risers, sizing)?;
             writes.extend(changed);
             reports.push(report);
         }
@@ -217,11 +243,7 @@ impl crate::Drawing {
                 ));
             }
         }
-        for (h, p) in writes {
-            self.regenerate_pipe(h, &p)?;
-        }
-        self.size_riser_lines(&runs, &reports, &risers, sizing)?;
-        Ok((reports, warnings))
+        Ok((reports, writes, warnings))
     }
 }
 
@@ -438,6 +460,10 @@ fn size_tree(
             parts,
             fitting: through.map(|x| x.0),
             fitting_loss_kpa: fitting_loss,
+            path_loss_kpa: loss + run_loss + part_loss + fitting_loss,
+            length_m: r.params.length_m(),
+            inner_mm: size.inner_mm,
+            end: (children.get(i) == Some(&0)).then_some(if n.at_start { r.b } else { r.a }),
         });
         changed.push((r.handle, p));
     }

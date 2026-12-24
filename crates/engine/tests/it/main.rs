@@ -193,6 +193,7 @@ mod pedit_multiple;
 mod pedit_splinedit;
 mod pick_text;
 mod pickdrag;
+mod pipecircuit;
 mod pipe;
 mod pipe_riser;
 mod pline_arc_xline_options;
