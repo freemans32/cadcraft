@@ -281,6 +281,9 @@ pub struct Takeoff {
     /// The trunking laid for the air conditioning, by size.
     #[serde(default)]
     pub trunking: Vec<super::TrunkingQuantity>,
+    /// The loops of the heated floors, each with its tube and how its manifold is set.
+    #[serde(default)]
+    pub floor_loops: Vec<super::LoopSetting>,
     pub fittings: Vec<CountQuantity>,
     pub accessories: Vec<CountQuantity>,
     /// The parts of the pipework (valves, pumps, vessels, refrigerant branches and boxes), by model and size.
@@ -317,6 +320,15 @@ fn add_part(list: &mut Vec<CountQuantity>, pt: &super::PartParams) {
         _ => String::new(),
     };
     add_count(list, &name, &size, pt.power_kw);
+}
+
+/// The name and the size a unit is counted under: a manifold by its loops.
+fn equipment_line(q: &super::EquipmentParams) -> (String, String) {
+    if q.kind == super::EquipmentKind::Manifold {
+        return ("Heated floor manifold".into(), format!("{} loops", q.outlets));
+    }
+    let name = if q.model.is_empty() { q.name.clone() } else { q.model.clone() };
+    (name, format!("{:.0}x{:.0}x{:.0}", q.length_mm, q.width_mm, q.height_mm))
 }
 
 fn add_count(list: &mut Vec<CountQuantity>, name: &str, size: &str, power: Option<f64>) {
@@ -473,8 +485,7 @@ impl crate::Drawing {
             } else if let Some(pt) = part_of(e) {
                 add_part(&mut t.parts, &pt);
             } else if let Some(q) = equipment_of(e) {
-                let name = if q.model.is_empty() { q.name.clone() } else { q.model.clone() };
-                let size = format!("{:.0}x{:.0}x{:.0}", q.length_mm, q.width_mm, q.height_mm);
+                let (name, size) = equipment_line(&q);
                 add_count(&mut t.equipment, &name, &size, q.capacity_kw);
                 add_weight(&mut t.equipment, &name, &size, q.weight_kg);
             }
@@ -534,6 +545,7 @@ impl crate::Drawing {
         t.pipes = self.pipe_quantities();
         t.subnetworks = self.subnetwork_quantities();
         t.trunking = self.trunking_quantities(super::TrunkingUsage::Clim);
+        t.floor_loops = self.loop_settings();
         // Totals, and lengths to the centimetre.
         for d in &mut t.ducts {
             d.length_m = (d.length_m * 100.0).round() / 100.0;
@@ -662,7 +674,11 @@ fn tr(lang: &str, key: &str) -> String {
     if !lang.to_ascii_lowercase().starts_with("fr") {
         return key.to_string();
     }
+    if let Some(n) = key.strip_suffix(" loops") {
+        return format!("{n} boucles");
+    }
     let fr = match key {
+        "Heated floor manifold" => "Collecteur de plancher chauffant",
         "Summary" => "Récapitulatif",
         "Weight (kg)" => "Poids (kg)",
         "Duct weight (kg)" => "Poids des gaines (kg)",
@@ -690,6 +706,18 @@ fn tr(lang: &str, key: &str) -> String {
         "Cables" => "Câbles",
         "Sub-networks" => "Sous-réseaux",
         "Trunking" => "Goulottes",
+        "Heated floors" => "Planchers chauffants",
+        "Loops" => "Boucles",
+        "Loop" => "Boucle",
+        "Manifold" => "Collecteur",
+        "Room" => "Pièce",
+        "Tube (mm)" => "Tube (mm)",
+        "Tube spacing (mm)" => "Pas (mm)",
+        "Power (W)" => "Puissance (W)",
+        "Flow (l/min)" => "Débit (l/min)",
+        "Speed (m/s)" => "Vitesse (m/s)",
+        "Pressure loss (kPa)" => "Perte de charge (kPa)",
+        "To set at the valve (kPa)" => "À régler à la vanne (kPa)",
         "2 m lengths" => "Barres de 2 m",
         "Couplers" => "Manchons",
         "Flat elbows" => "Coudes plats",
@@ -837,6 +865,24 @@ impl Takeoff {
         wb.sheet(&tr(lang, "Trunking"), super::trunking::trunking_sheet_rows(&self.trunking, |k| tr(lang, k)))
     }
 
+    /// The sheet of the heated floors: the metres of tube, then how each manifold is set.
+    fn floor_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
+        use SheetCell as C;
+        if self.floor_loops.is_empty() {
+            return Ok(());
+        }
+        let head = |names: &[&str]| names.iter().map(|c| C::head(tr(lang, c))).collect::<Vec<_>>();
+        let mut rows = vec![head(&["Tube (mm)", "Loops", "Length (m)"])];
+        rows.extend(super::floor_tubes(&self.floor_loops).into_iter().map(|(size, n, m)| vec![C::text(size), C::Num(n as f64), C::Num(m)]));
+        rows.push(vec![]);
+        rows.push(head(&super::LOOP_COLUMNS));
+        for q in &self.floor_loops {
+            let (texts, numbers) = q.row();
+            rows.push(texts.into_iter().map(C::text).chain(numbers.into_iter().map(C::Num)).collect());
+        }
+        wb.sheet(&tr(lang, "Heated floors"), rows)
+    }
+
     /// The sheet of the sub-networks of pipes, when there are some.
     fn subnetwork_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
         use SheetCell as C;
@@ -964,6 +1010,7 @@ impl Takeoff {
         wb.sheet(&t("Pipes"), rows)?;
         self.subnetwork_sheet(&mut wb, lang)?;
         self.trunking_sheet(&mut wb, lang)?;
+        self.floor_sheet(&mut wb, lang)?;
         // Fittings and accessories.
         let mut rows = Vec::new();
         for (title, list) in [("Fittings", &self.fittings), ("Accessories", &self.accessories), ("Pipework parts", &self.parts)] {
@@ -1027,7 +1074,7 @@ impl Takeoff {
         rows.push(vec![C::head(t("Equipment"))]);
         rows.push(head(&["Name", "Size", "Count", "Power", "Weight (kg)"]));
         for c in &self.equipment {
-            rows.push(vec![C::text(t(&c.name)), C::text(c.size.clone()), C::Num(c.count as f64), C::opt(c.power), C::opt(c.weight_kg)]);
+            rows.push(vec![C::text(t(&c.name)), C::text(t(&c.size)), C::Num(c.count as f64), C::opt(c.power), C::opt(c.weight_kg)]);
         }
         wb.sheet(&t("Units and equipment"), rows)?;
         // Spaces: the summary, then the detail of what each holds.
@@ -1245,6 +1292,19 @@ impl Takeoff {
                 let mut r = vec![q.size.clone()];
                 r.extend(q.numbers().into_iter().map(num));
                 row(&r);
+            }
+        }
+        if !self.floor_loops.is_empty() {
+            row(&[]);
+            row(&["Heated floors".into()]);
+            row(&["Tube (mm)".into(), "Loops".into(), "Length (m)".into()]);
+            for (size, n, m) in super::floor_tubes(&self.floor_loops) {
+                row(&[size, n.to_string(), num(m)]);
+            }
+            row(&super::LOOP_COLUMNS.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+            for q in &self.floor_loops {
+                let (texts, numbers) = q.row();
+                row(&texts.into_iter().chain(numbers.into_iter().map(num)).collect::<Vec<_>>());
             }
         }
         for (title, list) in

@@ -435,6 +435,13 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
                 t.l((x, 9.0), (x, 16.0), t.acc);
             }
         }
+        EquipmentKind::Manifold => {
+            t.rect(2.0, 4.0, 20.0, 9.0, t.base);
+            for x in [5.0, 9.0, 13.0, 17.0] {
+                t.l((x, 7.0), (x, 20.0), t.acc);
+                t.l((x + 2.0, 10.0), (x + 2.0, 20.0), t.base);
+            }
+        }
         EquipmentKind::HydroWall | EquipmentKind::HydroFloor => {
             t.rect(6.0, 3.0, 12.0, 18.0, t.base);
             if kind == EquipmentKind::HydroFloor {

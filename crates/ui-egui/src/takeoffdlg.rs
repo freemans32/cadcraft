@@ -389,7 +389,8 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             }
             prices_section(ui, &mut store.settings, t);
             let counts = |list: &[cadcraft_doc::CountQuantity]| -> Vec<Vec<String>> {
-                list.iter().map(|c| vec![crate::i18n::t(&c.name).to_string(), c.size.clone(), c.count.to_string(), opt(c.power)]).collect()
+                let size = |c: &cadcraft_doc::CountQuantity| c.size.strip_suffix(" loops").map_or_else(|| c.size.clone(), |n| crate::tf!("{n} loops", n = n).to_string());
+                list.iter().map(|c| vec![crate::i18n::t(&c.name).to_string(), size(c), c.count.to_string(), opt(c.power)]).collect()
             };
             table(ui, "fittings", "Fittings", &["Name", "Size", "Count", "Power"], counts(&t.fittings));
             table(ui, "parts", "Pipework parts", &["Name", "Size", "Count", "Power"], counts(&t.parts));
@@ -423,6 +424,12 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     })
                     .collect(),
             );
+            if !t.floor_loops.is_empty() {
+                let tubes = cadcraft_doc::floor_tubes(&t.floor_loops).into_iter().map(|(size, n, m)| vec![size, n.to_string(), num(m)]).collect();
+                table(ui, "floor_tubes", "Tubes of the heated floors", &["Tube (mm)", "Loops", "Length (m)"], tubes);
+                let loops = t.floor_loops.iter().map(|q| q.row()).map(|(a, b)| a.into_iter().chain(b.into_iter().map(|v| v.to_string())).collect()).collect();
+                table(ui, "floor_loops", "Settings of the heated floor manifolds", &cadcraft_doc::LOOP_COLUMNS, loops);
+            }
             table(
                 ui,
                 "risers",

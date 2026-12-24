@@ -14,6 +14,7 @@ pub(crate) mod building;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod ductsizes;
+pub(crate) mod floorloop;
 mod electricity;
 mod furniture;
 mod hvachelp;

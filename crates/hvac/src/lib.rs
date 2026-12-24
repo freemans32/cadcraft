@@ -25,6 +25,7 @@ mod rates;
 mod refrigerant;
 mod sizes;
 mod steel;
+mod underfloor;
 mod vessel;
 
 pub use acoustics::{
@@ -57,6 +58,7 @@ pub use refrigerant::{
 };
 pub use sizes::{COMMON_RECT_MM, ROUND_DIAMETERS_MM, equivalent_diameter_mm, flow_at_velocity_m3h, rect_area_m2, round_area_m2};
 pub use vessel::{Vessel, VesselAsk, expansion_vessel, water_expansion};
+pub use underfloor::{FloorBuild, LoopFlow};
 pub use steel::{STEEL_SECTIONS, SectionFamily, SteelSection, find_section, parse_section, sections_of};
 
 /// What a calculation refuses, with the reason in words a user can act on.

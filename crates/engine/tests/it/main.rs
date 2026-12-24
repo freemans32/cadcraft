@@ -226,6 +226,7 @@ mod quickcalc;
 mod duct_noise;
 mod gbxml;
 mod radiators;
+mod underfloor;
 mod rays_xlines_trim_fillet;
 mod recent_commands;
 mod rectang_ortho;

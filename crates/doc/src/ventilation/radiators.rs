@@ -176,15 +176,15 @@ pub enum RadiatorState {
 }
 
 /// A stretch of a room's wall a radiator can go along, from `a` along `dir`, mm.
-struct Free {
-    a: Vec2,
-    dir: Vec2,
+pub(super) struct Free {
+    pub a: Vec2,
+    pub dir: Vec2,
     /// Into the room.
-    inward: Vec2,
-    from: f64,
-    to: f64,
+    pub inward: Vec2,
+    pub from: f64,
+    pub to: f64,
     /// The middle of the window it is under.
-    window: Option<f64>,
+    pub window: Option<f64>,
 }
 
 impl Free {
@@ -243,7 +243,7 @@ impl Drawing {
 
 /// The stretches of the walls of `outline` (mm) a radiator can go along: under each window high enough, then what doors, French windows,
 /// fixtures and units leave of each wall.
-fn free_walls(outline: &[Vec2], openings: &[(Vec2, OpeningParams)], taken: &[Bounds2], ask: &RadiatorAsk) -> Vec<Free> {
+pub(super) fn free_walls(outline: &[Vec2], openings: &[(Vec2, OpeningParams)], taken: &[Bounds2], ask: &RadiatorAsk) -> Vec<Free> {
     let bottom = EquipmentKind::Radiator.default_bottom_mm().unwrap_or(0.0);
     let thick = BEHIND_MM + ask.panels.thickness_mm();
     let clockwise = outline.iter().zip(outline.iter().cycle().skip(1)).map(|(a, b)| a.cross(*b)).sum::<f64>() < 0.0;

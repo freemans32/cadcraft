@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{show? (true: write the size beside every equipment, the default; false: hide them)} → {changed}"),
         CommandSpec::new("equipmentedit", "Edit Equipment", run_edit).params(
             "{handle | handles, model? (take that library model's values), kind?, name?, reference?, capacityKw? or null, heatingKw? or null, electricKw? (the electrical power it draws, or null), circuit? (the circuit that feeds it), address? (its address, written beside it), length? width? height? (mm), \\
-             weight? or null, altitude? (m: the underside, or null), refrigerant? (\"R410A\") and charge? (kg of the system, or null: checked by REFRIGERANTCHARGE), showSize? (false: the size is not written beside it), fans?, clearance? (mm), plenum? (mm: a ducted unit's plenum depth on each connection side, its connections on its outer face; 0 for none), connections? (text written beside it), inlets? / outlets? (a ducted unit: the sizes of the duct connections the air comes in by, along its back long side, and goes out by, along its front long side: a list or text, \"315, 400x250\"; spread along the side), inletCount? / outletCount? (how many connections, 0 to 16: each takes the size of the last one, Ø200 when there is none; a duct that ends on a side gives the unit its connection, as wide as the duct, by itself)} → {changed}",
+             weight? or null, altitude? (m: the underside, or null), refrigerant? (\"R410A\") and charge? (kg of the system, or null: checked by REFRIGERANTCHARGE), showSize? (false: the size is not written beside it), loops? (of a manifold: its width follows), fans?, clearance? (mm), plenum? (mm: a ducted unit's plenum depth on each connection side, its connections on its outer face; 0 for none), connections? (text written beside it), inlets? / outlets? (a ducted unit: the sizes of the duct connections the air comes in by, along its back long side, and goes out by, along its front long side: a list or text, \"315, 400x250\"; spread along the side), inletCount? / outletCount? (how many connections, 0 to 16: each takes the size of the last one, Ø200 when there is none; a duct that ends on a side gives the unit its connection, as wide as the duct, by itself)} → {changed}",
         ),
     ]
 }
@@ -108,7 +108,7 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
 }
 
 /// Everything about the equipment a call asks for, over the model it names (or the one its power asks for).
-fn params_from(s: &Session, p: &Value, cmd: &str, last: &EquipmentLastUsed) -> Result<EquipmentParams> {
+fn params_from(s: &Session, p: &Value, cmd: &'static str, last: &EquipmentLastUsed) -> Result<EquipmentParams> {
     let d = s.doc()?;
     let models = d.available_equipment_models();
     let kind = kind_param(cmd, p)?;
@@ -150,6 +150,7 @@ fn params_from(s: &Session, p: &Value, cmd: &str, last: &EquipmentLastUsed) -> R
     if let Some(v) = number(cmd, p, "weight")? {
         e.weight_kg = Some(v);
     }
+    apply_loops(cmd, p, &mut e)?;
     if let Some(v) = number(cmd, p, "fans")? {
         e.fans = u32::try_from(v as i64).map_err(|_| bad(cmd, "`fans` must be a whole number"))?;
     }
@@ -273,6 +274,18 @@ fn place(s: &mut Session, e: &EquipmentParams, at: Vec2, rotation: f64) -> Resul
     let h = s.doc_mut()?.add_equipment(&space, common, e, at, rotation).map_err(doc_err)?;
     s.last_used.equipment = EquipmentLastUsed { kind: e.kind, model: e.model.clone() };
     Ok(h)
+}
+
+/// `loops`: how many leave a manifold, whose cabinet gets as wide as they need.
+fn apply_loops(cmd: &'static str, p: &Value, e: &mut EquipmentParams) -> Result<()> {
+    if let Some(v) = number(cmd, p, "loops")? {
+        if e.kind != EquipmentKind::Manifold || !(1.0..=f64::from(cadcraft_doc::MAX_MANIFOLD_OUTLETS)).contains(&v) {
+            return Err(bad(cmd, "`loops` is how many loops leave the manifold of a heated floor"));
+        }
+        e.outlets = v.round() as u32;
+        e.length_mm = cadcraft_doc::manifold_length_mm(e.outlets);
+    }
+    Ok(())
 }
 
 pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
@@ -402,6 +415,7 @@ pub(super) fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(v) = clearance {
             e.clearance_mm = v;
         }
+        apply_loops(CMD, p, &mut e)?;
         if let Some(v) = number(CMD, p, "plenum")? {
             e.plenum_mm = v;
         }
@@ -573,6 +587,7 @@ impl Interactive for EquipAddM {
                     "Radiator",
                     "TowelRail",
                     "ColumnRadiator",
+                    "Manifold",
                 ])
                 .default(self.last.kind.name()),
             Ask::Size => Prompt::new("Enter a model name or a power (kW)", Accept::TEXT).default(self.last.model.clone()),
