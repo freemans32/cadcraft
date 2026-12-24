@@ -238,12 +238,12 @@ impl SaveFormat {
     }
 
     /// The name Save As suggests: this format's extension, replacing a drawing's own (DWG, DXF or
-    /// DWT, from a drawing opened from a file); any other extension is kept.
+    /// DWT, from a drawing opened from a file) and a building model's (IFC); any other extension is kept.
     pub fn suggested_name(self, title: Option<&str>) -> String {
         let Some(t) = title.map(str::trim).filter(|t| !t.is_empty()) else { return format!("Drawing.{}", self.as_str()) };
         let path = std::path::Path::new(t);
         match path.extension().and_then(|e| e.to_str()) {
-            Some(e) if ["dwg", "dxf", "dwt"].iter().any(|d| d.eq_ignore_ascii_case(e)) => {
+            Some(e) if ["dwg", "dxf", "dwt", "ifc"].iter().any(|d| d.eq_ignore_ascii_case(e)) => {
                 // the extension is ASCII, so this is a char boundary
                 let stem = t.get(..t.len().saturating_sub(e.len() + 1)).unwrap_or(t);
                 format!("{stem}.{}", self.as_str())

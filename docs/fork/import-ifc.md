@@ -1,0 +1,36 @@
+# Ouvrir une maquette IFC (E8)
+
+## Le plan de travail
+
+1. **Fait** : lire le bâtiment. Niveaux, murs droits, portes, fenêtres et passages, locaux, dalles, comme objets CADCraft.
+2. **Reste** : les couches des murs (`IfcMaterialLayerSet`), le sens d'ouverture des portes, les murs courbes ou coudés (aujourd'hui leur contour).
+3. **Reste** : poteaux et poutres (objets de structure), puis dalles et toits en pente.
+4. **Reste** : l'usage des locaux d'après leur nom, leurs températures et leurs débits quand le fichier les donne.
+5. **Reste** : gaines, tuyaux, bouches et équipements d'une maquette de lots techniques.
+
+## Ce qui est lu
+
+- Fichier > Ouvrir, un `.ifc` (IFC2x3 et IFC4), sur le PC et sur le web. Le fichier d'origine n'est jamais réécrit : « Enregistrer » demande un nom.
+- Unités : millimètres, mètres, pieds… Le dessin est toujours en millimètres.
+- **Niveaux** : nom et hauteur du sol. Le premier niveau qui a des murs est affiché, les autres sont cachés (palette Architecture, Niveaux).
+- **Murs** droits : axe, épaisseur, hauteur. Une seule couche, au nom du type de mur.
+- **Portes et fenêtres** : à la place et à la taille du trou qu'elles remplissent dans leur mur. Un trou vide jusqu'au sol devient une baie libre.
+- **Locaux** : contour exact, numéro et nom, hauteur. **Dalles** plates : contour, trémies, épaisseur, altitude.
+
+## Ce qui n'est pas lu est dit
+
+À l'ouverture, la ligne de commande donne le nombre d'objets lus et de ceux qui ne le sont pas. Un mur qui n'est pas droit est laissé en contour sur le calque `IFC-OUTLINES`. Une porte dans un mur-rideau ou un toit n'est pas posée. L'usage des locaux est « bureau » par défaut : à vérifier avant tout calcul de débit.
+
+## Mesures (maquettes publiques)
+
+| Maquette | Lecture | Murs | Portes, fenêtres et baies | Locaux | Pas lus |
+|---|---|---|---|---|---|
+| Maison (IFC4) | 0,02 s | 5 | 7 | 4 | 0 |
+| Maison à combles (IFC4) | 0,03 s | 13 | 16 | 7 | 2 dalles en pente |
+| Deux logements (IFC2x3) | 0,04 s | 57 | 36 | 19 | 2 fenêtres de toit, 2 locaux |
+| Bureaux, 2 niveaux (IFC2x3) | 0,25 s | 487 | 173 | 99 | 0 |
+| Clinique, 2 niveaux (IFC2x3) | 0,8 s | 1 076 | 315 | 269 | 4 murs, 10 portes |
+
+Temps d'un programme non optimisé. Surface des locaux comparée à celle écrite dans le fichier : 19 sur 19 à moins de 1 % pour trois maquettes. Les trois autres écrivent une surface mesurée autrement (toujours plus grande, sans doute à l'axe des murs) : non comparable.
+
+Source : schéma public ISO 16739 (IFC), sans lire le code d'un autre logiciel.

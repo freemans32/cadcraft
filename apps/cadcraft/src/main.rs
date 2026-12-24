@@ -277,6 +277,7 @@ fn filters(pick: &Pick) -> Vec<(&'static str, Vec<&'static str>)> {
     match pick {
         Pick::Open => vec![
             (i18n::t("Drawings (DWG, DXF)"), vec!["dwg", "dxf", "dwt"]),
+            (i18n::t("Building models (IFC)"), vec!["ifc"]),
             (i18n::t("SVG drawings (SVG, SVGZ)"), vec!["svg", "svgz"]),
             (i18n::t("PDF files (PDF)"), vec!["pdf"]),
             (i18n::t("All files"), vec!["*"]),

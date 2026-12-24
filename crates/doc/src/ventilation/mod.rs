@@ -78,7 +78,7 @@ mod run_heights;
 mod wall_holes;
 mod zone;
 
-pub use cadcraft_hvac::{Glycol, GlycolKind};
+pub use cadcraft_hvac::{Glycol, GlycolKind, RoomUse};
 pub use accessory::*;
 pub use addresses::*;
 pub use cable_types::*;
