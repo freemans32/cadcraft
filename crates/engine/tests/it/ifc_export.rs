@@ -142,10 +142,15 @@ fn a_drawing_is_written_as_a_well_formed_ifc4_file_with_its_building_objects() {
     assert!(text.contains("IFCRELCONTAINEDINSPATIALSTRUCTURE"));
     assert!(text.contains("'Bureau \\X2\\00E9\\X0\\ ''A'''"), "the name of the space escaped");
     assert_eq!(text, String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap());
-    // An empty drawing is still a file; the format is write only.
+    // Read back, the walls and the room are there again, the room with its name.
+    let back = cadcraft_io::read(text.as_bytes(), "plan.ifc").expect("our own file is read");
+    let walls = |d: &Drawing| d.model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count();
+    let names = |d: &Drawing| d.model.iter().filter_map(|e| cadcraft_doc::space_of(e)).map(|p| p.name).collect::<Vec<_>>();
+    assert_eq!((walls(&back), names(&back)), (walls(s.doc().unwrap()), names(s.doc().unwrap())));
+    // An empty drawing is still a file, with nothing to read in it.
     let empty = cadcraft_io::write(&Drawing::new_metric(), "vide.ifc").unwrap();
+    assert!(cadcraft_io::read(&empty, "vide.ifc").is_err());
     check_step(&String::from_utf8(empty).unwrap());
-    assert!(cadcraft_io::read(text.as_bytes(), "plan.ifc").is_err());
 }
 
 #[test]

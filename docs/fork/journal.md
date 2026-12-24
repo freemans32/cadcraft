@@ -43,6 +43,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **E2, acoustique (première partie)** : onglet « Bruit » des Vérifications et commande DUCTNOISE. Bruit du ventilateur (estimé ou spectre du fabricant), pertes dans les gaines, coudes, dérivations et silencieux, puis niveau en dB(A) et NR dans chaque local. Le bruit propre des diffuseurs n'est pas compté, et c'est écrit. Page `docs/fork/acoustique.md`
 - **Test de l'aide de `cadcraft-cli`** : il attend maintenant aussi le format `xml` (gbXML), ajouté par E9. Le contrôle de E9 n'avait pas lancé les tests de `cadcraft-cli`
 - **E8, ouvrir une maquette IFC (première partie)** : niveaux, murs droits, portes et fenêtres à la place de leur trou, locaux et dalles deviennent des objets CADCraft, sur PC et sur le web. Ce qui n'est pas lu est compté et annoncé à l'ouverture. Plan et mesures : `docs/fork/import-ifc.md`
+- **G6, gros fichiers découpés** : `ductconvert.rs` 2 460 → 1 002 lignes, `duct.rs` 2 242 → 661, `convertdlg.rs` 2 160 → 1 260 ; dix fichiers par sujet (traits, mots, lecture, pose des blocs ; centrales, dessin, modifications ; tableaux, automatique, sélection). Code déplacé seulement, aucun changement de comportement. Le test de l'export IFC relit maintenant le fichier
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
