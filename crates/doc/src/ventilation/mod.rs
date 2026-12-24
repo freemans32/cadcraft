@@ -71,6 +71,7 @@ mod phase;
 mod plan_check;
 mod clash;
 mod xlsx;
+mod run_heights;
 mod wall_holes;
 mod zone;
 
@@ -137,6 +138,7 @@ pub use phase::*;
 pub use plan_check::*;
 pub use clash::*;
 pub use xlsx::{SheetCell, Workbook};
+pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts};
 pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, wall_hole_of};
 pub use zone::*;
 
