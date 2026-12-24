@@ -26,8 +26,9 @@ pub fn specs() -> Vec<CommandSpec> {
              goes past its wall piece), openingTooTall (sill plus height is above the wall), wallEmpty, roomUnnamed, roomNoArea or roomNameTwice",
         ),
         CommandSpec::new("clashes", "Check Clashes", run_clashes).menu(&["Draw", "Check Clashes"]).params(
-            "{clearance? (mm kept free around the structure, default 0)} → {clashes: [{duct, other, kind: beam|column, tag, at: [x, y], certain}], certain, uncertain}: the ducts that meet a beam or a column in plan with heights that overlap. \
-             certain false: the duct has no altitude (set it with DUCTEDIT altitude), only the plan was compared. The outlines are approximated, so look at each one",
+            "{clearance? (mm kept free around the structure, default 0)} → {clashes: [{duct, other, kind: beam|column, tag, at: [x, y], certain}], certain, uncertain, runs: [{a, b, kinds: [duct|pipe|trunking|unit|beam|column, the same], at: [x, y], shared (mm of height)}], noAltitude, compared}: the ducts that meet a beam or a column in plan with heights that overlap. \
+             certain false: the duct has no altitude (set it with DUCTEDIT altitude), only the plan was compared. The outlines are approximated, so look at each one. `runs`: the ducts, pipes, trunking and units that meet each other, and those but the ducts that meet the structure, at heights that overlap; \
+             what is joined is no clash, and what gives no altitude is not compared but counted in `noAltitude`",
         ),
         CommandSpec::new("roomcheck", "Check Rooms", run_roomcheck).menu(&["Draw", "Check Rooms"]).params(
             "{minimums?: [{match (a part of the room's name), areaM2}], daylightRatio? (smallest window area over floor area)} → {rooms: [{name, areaM2, windowM2, daylightRatio, issues: [tooSmall|daylightLow], handle}], \
@@ -43,7 +44,15 @@ fn run_clashes(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let list = s.doc()?.duct_struct_clashes(clearance);
     let certain = list.iter().filter(|c| c.certain).count();
-    Ok(json!({"clashes": list, "certain": certain, "uncertain": list.len() - certain}))
+    let met = s.doc()?.run_clashes(clearance);
+    let runs: Vec<Value> = met
+        .clashes
+        .iter()
+        .map(|c| json!({"a": c.a.hex(), "b": c.b.hex(), "kinds": [c.kinds.0.name(), c.kinds.1.name()], "at": [c.at.x, c.at.y], "shared": c.shared_mm}))
+        .collect();
+    Ok(json!({
+        "clashes": list, "certain": certain, "uncertain": list.len() - certain, "runs": runs, "noAltitude": met.no_altitude, "compared": met.compared,
+    }))
 }
 
 fn run_roomcheck(s: &mut Session, p: &Value) -> Result<Value> {

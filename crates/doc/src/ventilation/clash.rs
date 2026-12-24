@@ -25,7 +25,7 @@ pub struct StructClash {
 }
 
 /// The smallest distance between segments `a0`–`a1` and `b0`–`b1`, and the points of the two that are nearest.
-fn nearest(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> (f64, Vec2, Vec2) {
+pub(super) fn nearest(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> (f64, Vec2, Vec2) {
     let on = |p: Vec2, s0: Vec2, s1: Vec2| {
         let d = s1 - s0;
         let t = if d.dot(d) > 0.0 { ((p - s0).dot(d) / d.dot(d)).clamp(0.0, 1.0) } else { 0.0 };

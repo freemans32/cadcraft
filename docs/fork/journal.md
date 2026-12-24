@@ -38,6 +38,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **E5, plomberie dimensionnée** : « Dimensionner les tuyauteries » lit les appareils sanitaires au bout des tuyaux (simultanéité, unités d'évacuation), choisit eau froide, eau chaude, eaux usées, eaux vannes et chutes ; usage du bâtiment et tube au choix. Avant, ces réseaux suivaient la règle des condensats. Plan : `docs/fork/plomberie.md`
 - **E6, radiateurs posés d'après le bilan** : bouton « Poser les radiateurs » (Bilan thermique), sous les fenêtres d'abord, sinon sur un mur libre ; manque de place annoncé. Nouveaux appareils : radiateur à panneaux, sèche-serviettes, radiateur à colonnes. Reste le plancher chauffant : `docs/fork/emetteurs.md`
 - **Test fragile corrigé** (`select::tests::kept_block_geometry…`) : les polices chargées par un test voisin faisaient refaire le calcul ; le contexte est lu une fois et passé. Assertion inchangée
+- **E13, conflits entre réseaux** : gaines, tuyauteries, goulottes et appareils sont comparés entre eux, et les trois derniers aux poutres et poteaux, avec leurs hauteurs. Ce qui est raccordé n'est pas un conflit ; ce qui n'a pas d'altitude n'est pas comparé, et leur nombre est écrit. L'onglet « Conflits » ne reste plus vide sans poteau ni poutre
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

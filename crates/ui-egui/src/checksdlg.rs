@@ -194,6 +194,46 @@ fn rooms(app: &mut CadApp, ui: &mut egui::Ui) {
     }
 }
 
+fn met_label(kind: &str) -> &'static str {
+    match kind {
+        "duct" => "Duct",
+        "pipe" => "Pipe",
+        "trunking" => "Trunking",
+        "unit" => "Unit",
+        "beam" => "Beam",
+        _ => "Column",
+    }
+}
+
+/// The networks and the units that run into each other or into the structure.
+fn runs(ui: &mut egui::Ui, r: &Value, go: &mut Option<Vec<Value>>) {
+    let met = strings(&r["runs"]);
+    ui.strong(crate::tl!("Ducts, pipes, trunking and units between them"));
+    ui.label(crate::tf!("{n} clash(es) among {c} elements whose altitude is known", n = met.len(), c = r["compared"]));
+    if r["noAltitude"].as_u64().unwrap_or(0) > 0 {
+        ui.label(
+            RichText::new(crate::tf!("Not compared: {n} elements give no altitude. Type it in Properties.", n = r["noAltitude"]))
+                .color(Tokens::get().warn),
+        );
+    }
+    egui::Grid::new("checks_runs").striped(true).num_columns(4).show(ui, |ui| {
+        for h in ["First", "Second", "Height shared (mm)", ""] {
+            ui.strong(crate::i18n::t(h));
+        }
+        ui.end_row();
+        for c in met {
+            for k in 0..2 {
+                ui.label(crate::i18n::t(met_label(c["kinds"][k].as_str().unwrap_or_default())));
+            }
+            ui.label(format!("{:.0}", c["shared"].as_f64().unwrap_or(0.0)));
+            if ui.button(crate::tl!("Show")).clicked() {
+                *go = Some(vec![c["a"].clone(), c["b"].clone()]);
+            }
+            ui.end_row();
+        }
+    });
+}
+
 fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut again = false;
     ui.horizontal(|ui| {
@@ -205,23 +245,13 @@ fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     let mut go = None;
     if let Some(r) = app.checks.clashes.clone() {
-        ui.label(crate::tf!("Certain: {c}, to confirm (a duct has no altitude): {u}", c = r["certain"], u = r["uncertain"]));
-        egui::Grid::new("checks_clashes").striped(true).num_columns(5).show(ui, |ui| {
-            for h in ["Duct", "Structure", "Tag", "Altitude known", ""] {
-                ui.strong(crate::i18n::t(h));
-            }
-            ui.end_row();
-            for c in strings(&r["clashes"]) {
-                ui.label(c["duct"].as_str().unwrap_or_default());
-                ui.label(crate::i18n::t(if c["kind"] == "beam" { "Beam" } else { "Column" }));
-                ui.label(c["tag"].as_str().unwrap_or_default());
-                ui.label(crate::i18n::t(if c["certain"] == true { "Yes" } else { "No" }));
-                if ui.button(crate::tl!("Show")).clicked() {
-                    go = Some(vec![c["duct"].clone(), c["other"].clone()]);
-                }
-                ui.end_row();
-            }
-        });
+        runs(ui, &r, &mut go);
+        ui.add_space(8.0);
+        ui.strong(crate::tl!("Ducts against the structure"));
+        // With no column or beam, « 0 » would be read as a check that passed.
+        if emptyhint::or_say(app, ui, &emptyhint::FRAME) {
+            frame(ui, &r, &mut go);
+        }
     }
     if let Some(h) = go {
         show(app, h);
@@ -229,6 +259,27 @@ fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
     if again {
         run(app, Tab::Clashes);
     }
+}
+
+/// The ducts that meet a beam or a column.
+fn frame(ui: &mut egui::Ui, r: &Value, go: &mut Option<Vec<Value>>) {
+    ui.label(crate::tf!("Certain: {c}, to confirm (a duct has no altitude): {u}", c = r["certain"], u = r["uncertain"]));
+    egui::Grid::new("checks_clashes").striped(true).num_columns(5).show(ui, |ui| {
+        for h in ["Duct", "Structure", "Tag", "Altitude known", ""] {
+            ui.strong(crate::i18n::t(h));
+        }
+        ui.end_row();
+        for c in strings(&r["clashes"]) {
+            ui.label(c["duct"].as_str().unwrap_or_default());
+            ui.label(crate::i18n::t(if c["kind"] == "beam" { "Beam" } else { "Column" }));
+            ui.label(c["tag"].as_str().unwrap_or_default());
+            ui.label(crate::i18n::t(if c["certain"] == true { "Yes" } else { "No" }));
+            if ui.button(crate::tl!("Show")).clicked() {
+                *go = Some(vec![c["duct"].clone(), c["other"].clone()]);
+            }
+            ui.end_row();
+        }
+    });
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
@@ -259,7 +310,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             let reads: &[&emptyhint::Reads] = match tab {
                 Tab::Plan => &[&emptyhint::ARCHITECTURE],
                 Tab::Rooms => &[&emptyhint::ROOMS],
-                Tab::Clashes => &[&emptyhint::DUCTS, &emptyhint::FRAME],
+                Tab::Clashes => &[&emptyhint::NETWORKS],
             };
             if !reads.iter().all(|r| emptyhint::or_say(app, ui, r)) {
                 return;
