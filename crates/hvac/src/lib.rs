@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod air;
+mod balance;
 mod electrical;
 mod fittings;
 mod friction;
@@ -24,6 +25,7 @@ mod sizes;
 mod steel;
 
 pub use air::Air;
+pub use balance::{Balancing, balance};
 pub use electrical::{C_MAX, C_MIN, SELECTIVITY_RATIO, SOURCE_COS_PHI, magnetic_trip_multiple, resistivity_cold, resistivity_fault};
 pub use electrical::{
     CableChoice, Conductor, Grouping, Insulation, K_LOADED_NEUTRAL, Laying, PROTECTION_RATINGS, Phases, REACTANCE_OHM_KM, RoomLighting, Usage,

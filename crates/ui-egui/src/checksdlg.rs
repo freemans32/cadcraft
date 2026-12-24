@@ -99,10 +99,14 @@ fn run(app: &mut CadApp, tab: Tab) {
     }
 }
 
-/// Select the objects and go to them.
+/// Select the objects and go to them on the plan.
+pub(crate) fn select_and_go(app: &mut CadApp, handles: Vec<Value>) -> Result<Value, String> {
+    app.run("select", json!({ "handles": handles.clone() })).and_then(|_| app.run("zoom", json!({ "mode": "object", "handles": handles })))
+}
+
+/// Select the objects and go to them, or say why not.
 fn show(app: &mut CadApp, handles: Vec<Value>) {
-    let r = app.run("select", json!({ "handles": handles.clone() })).and_then(|_| app.run("zoom", json!({ "mode": "object", "handles": handles })));
-    if let Err(e) = r {
+    if let Err(e) = select_and_go(app, handles) {
         fail(app, e);
     }
 }

@@ -2137,3 +2137,25 @@ fn roomloss_gives_each_room_the_loss_to_its_worst_terminal_without_changing_the_
     let after = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e).map(|p| p.diameter_mm)).collect::<Vec<_>>();
     assert_eq!(before, after, "nothing was sized");
 }
+
+/// The branch with pressure to spare has it to absorb, at the damper drawn on it; once that is typed on the damper the network is balanced.
+#[test]
+fn roomloss_says_what_each_damper_has_to_absorb() {
+    let mut s = metric();
+    network(&mut s);
+    let r = s.execute("roomloss", &json!({})).unwrap();
+    let first = r["dampers"][0].clone();
+    assert!(first["absorbPa"].as_f64().unwrap() > 0.0 && first["damper"] == false, "{r}");
+    let h = hd(&first["handle"]);
+    let (_, a, b) = s.doc().unwrap().duct_ends(h).unwrap();
+    let at = (a + b) * 0.5;
+    let damper = s.execute("ductaccessoryadd", &json!({"type": "damper", "at": [at.x, at.y]})).unwrap();
+    let r = s.execute("roomloss", &json!({})).unwrap();
+    let set = r["dampers"].as_array().unwrap().iter().find(|d| d["damper"] == true).unwrap_or_else(|| panic!("{damper} {r}")).clone();
+    // Its own loss, open, counts already: a little less is left to absorb.
+    let left = set["absorbPa"].as_f64().unwrap();
+    assert!(left <= first["absorbPa"].as_f64().unwrap());
+    s.execute("ductaccessoryedit", &json!({"handles": [set["handle"]], "pressureDrop": first["absorbPa"]})).unwrap();
+    let r = s.execute("roomloss", &json!({})).unwrap();
+    assert!(r["dampers"].as_array().unwrap().iter().all(|d| d["handle"] != set["handle"]), "{r}");
+}

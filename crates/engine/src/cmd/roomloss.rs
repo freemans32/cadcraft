@@ -2,7 +2,7 @@
 //! (friction, fittings, the terminal's own); a room takes its worst terminal, and the margin to the network's critical path says how much
 //! the damper of that room has to close. The drawing is not changed: sizing is computed as DUCTSIZE does, without applying it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cadcraft_geom::{Vec2, point_in_polygon};
 use serde_json::{Value, json};
@@ -16,8 +16,8 @@ const NEAR_MM: f64 = 300.0;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("roomloss", "Pressure by Room", run).menu(&["Draw", "HVAC", "Pressure by Room"]).params(
-            "{+ the sizing criteria of ductsize} → {rooms: [{room, handle, unit, air, terminals, flowM3h, worstPa, marginPa}], networks: [{unit, air, requiredPa}]}: for each room, the loss from the unit to \\
-             its least favoured terminal, and how far it is under the critical run (the pressure the damper of the room has to take); terminals in no room are listed as a room with no name",
+            "{+ the sizing criteria of ductsize} → {rooms: [{room, handle, unit, air, terminals, flowM3h, worstPa, marginPa}], networks: [{unit, air, requiredPa}], dampers: [{unit, air, handle (the damper, or the duct when none is drawn), damper (whether one is drawn), atTerminal, size, flowM3h, absorbPa, zeta, rooms}]}: for each room, the loss from the unit to \\
+             its least favoured terminal, and how far it is under the critical run (the pressure the damper of the room has to take); terminals in no room are listed as a room with no name; dampers: what each branch with pressure to spare has to absorb, on top of what its damper already loses, so that every way takes what the unit supplies",
         ),
     ]
 }
@@ -46,6 +46,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         d.model.iter().filter_map(|e| d.space_outline(e.handle).map(|(sp, o)| (sp.name, e.handle.hex(), o))).collect();
     let mut by_room: BTreeMap<(String, String, String, String), (usize, f64, f64)> = BTreeMap::new();
     let mut networks = Vec::new();
+    let mut dampers = Vec::new();
     for net in d.duct_networks().map_err(|e| other(e.to_string()))? {
         if net.network.segments.is_empty() {
             continue;
@@ -56,23 +57,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             .and_then(|e| cadcraft_doc::ahu_of(e).map(|a| a.name).or_else(|| cadcraft_doc::riser_of(e).map(|r| r.name)))
             .unwrap_or_else(|| net.ahu.hex());
         networks.push(json!({"unit": unit, "air": net.air.name(), "requiredPa": (report.required_pressure_pa * 10.0).round() / 10.0}));
-        // The loss from the unit to the end of each segment.
-        let n = net.network.segments.len();
-        let upto: Vec<f64> = (0..n)
-            .map(|i| {
-                let (mut at, mut sum) = (Some(i), 0.0);
-                let mut guard = 0;
-                while let Some(k) = at {
-                    sum += report.segments.get(k).map_or(0.0, |r| r.total_pa);
-                    at = net.network.segments.get(k).and_then(|x| x.parent);
-                    guard += 1;
-                    if guard > n {
-                        break;
-                    }
-                }
-                sum
-            })
-            .collect();
+        let balancing = cadcraft_hvac::balance(&net.network, &report).map_err(|e| other(e.to_string()))?;
+        let mut served = vec![BTreeSet::new(); net.network.segments.len()];
         for (i, seg) in net.network.segments.iter().enumerate() {
             let Some(term) = seg.terminal else { continue };
             let Some((_, a, b)) = net.ducts.get(i).and_then(|h| d.duct_ends(*h)) else { continue };
@@ -89,8 +75,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             let e = by_room.entry(key).or_insert((0, 0.0, 0.0));
             e.0 += 1;
             e.1 += term.flow_m3h;
-            e.2 = e.2.max(upto[i]);
+            e.2 = e.2.max(balancing.to_terminal_pa.get(i).copied().flatten().unwrap_or(0.0));
+            // The room is served by every segment on the way to it (the network has no loop: it was sized).
+            let mut at = near.map(|k| (i, rooms[k].0.clone()));
+            while let Some((k, name)) = at {
+                served[k].insert(name.clone());
+                at = net.network.segments[k].parent.map(|p| (p, name));
+            }
         }
+        dampers.extend(settings(&net, &report, &balancing, &served, &unit));
     }
     let required: BTreeMap<(String, String), f64> = networks
         .iter()
@@ -104,5 +97,62 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             json!({"room": room, "handle": handle, "unit": unit, "air": air, "terminals": terminals, "flowM3h": flow.round(), "worstPa": r1(worst), "marginPa": r1((req - worst).max(0.0))})
         })
         .collect();
-    Ok(json!({"rooms": rows, "networks": networks}))
+    Ok(json!({"rooms": rows, "networks": networks, "dampers": dampers}))
+}
+
+/// The least a setting is worth saying, Pa.
+const LEAST_PA: f64 = 1.0;
+
+/// What each branch of `net` has to absorb, the most first, with the damper drawn on it when there is one before it splits.
+fn settings(
+    net: &cadcraft_doc::DuctNetwork,
+    report: &cadcraft_hvac::NetworkReport,
+    balancing: &cadcraft_hvac::Balancing,
+    served: &[BTreeSet<String>],
+    unit: &str,
+) -> Vec<Value> {
+    let segments = &net.network.segments;
+    let mut children = vec![Vec::new(); segments.len()];
+    for (i, s) in segments.iter().enumerate() {
+        if let Some(c) = s.parent.and_then(|p| children.get_mut(p)) {
+            c.push(i);
+        }
+    }
+    let damper_of = |start: usize| {
+        let mut at = start;
+        loop {
+            if let Some((h, _)) = net.dampers.iter().find(|(_, i)| *i == at) {
+                return Some(*h);
+            }
+            match children.get(at).map(Vec::as_slice) {
+                Some([next]) if segments[at].terminal.is_none() => at = *next,
+                _ => return None,
+            }
+        }
+    };
+    let mut out: Vec<(f64, Value)> = Vec::new();
+    for (i, (seg, r)) in segments.iter().zip(&report.segments).enumerate() {
+        let at_terminal = seg.terminal.map_or(0.0, |t| t.flow_m3h);
+        for (pa, flow, terminal) in [(balancing.at_start_pa[i], r.flow_m3h, false), (balancing.at_terminal_pa[i], at_terminal, true)] {
+            let Some(duct) = net.ducts.get(i).filter(|_| pa >= LEAST_PA) else { continue };
+            let damper = if terminal { None } else { damper_of(i) };
+            let size = match r.section {
+                cadcraft_hvac::Section::Round => format!("Ø{:.0}", r.diameter_mm),
+                cadcraft_hvac::Section::Rectangular => format!("{:.0}×{:.0}", r.width_mm, r.height_mm),
+            };
+            // The loss coefficient that absorbs it, on the dynamic pressure of the branch: what a damper's chart is read with.
+            let dynamic = cadcraft_hvac::Air::default().dynamic_pressure(r.velocity);
+            let zeta = (!terminal && dynamic > 0.0).then(|| (pa / dynamic * 10.0).round() / 10.0);
+            let rooms: Vec<&str> = served[i].iter().map(String::as_str).collect();
+            out.push((
+                pa,
+                json!({
+                    "unit": unit, "air": net.air.name(), "handle": damper.unwrap_or(*duct).hex(), "damper": damper.is_some(), "atTerminal": terminal,
+                    "size": size, "flowM3h": flow.round(), "absorbPa": (pa * 10.0).round() / 10.0, "zeta": zeta, "rooms": rooms.join(", "),
+                }),
+            ));
+        }
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|x| x.1).collect()
 }

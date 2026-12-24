@@ -1304,8 +1304,8 @@ fn pipe_section(
     if ps.iter().all(|p| p.service.has_legs()) {
         let leg = shared(&ps.iter().map(|p| p.leg).collect::<Vec<_>>());
         prop_row(ui, "Leg", |ui| {
-            let shown = leg.map_or(VARIES, |l| if l == cadcraft_doc::PipeLeg::Supply { "Supply" } else { "Return" });
-            if let Some(k) = choice(ui, shown, &[("supply", "Supply"), ("return", "Return")]) {
+            let shown = leg.map_or(VARIES, |l| if l == cadcraft_doc::PipeLeg::Supply { "Supply pipe" } else { "Return pipe" });
+            if let Some(k) = choice(ui, shown, &[("supply", "Supply pipe"), ("return", "Return pipe")]) {
                 action = edit("leg", json!(k));
             }
         });

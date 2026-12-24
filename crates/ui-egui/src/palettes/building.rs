@@ -217,7 +217,7 @@ fn paint_space(p: &egui::Painter, r: Rect) {
 }
 
 /// The label of a direction named in a sizing report.
-fn air_label(name: &str) -> &'static str {
+pub(crate) fn air_label(name: &str) -> &'static str {
     match name {
         "extract" => "Extract",
         "fresh" => "Fresh air",
