@@ -222,6 +222,7 @@ mod qdim_modes;
 mod qleader;
 mod query_entities;
 mod quickcalc;
+mod duct_noise;
 mod gbxml;
 mod radiators;
 mod rays_xlines_trim_fillet;

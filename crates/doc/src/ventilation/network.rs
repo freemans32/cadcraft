@@ -60,6 +60,8 @@ pub struct DuctNetwork {
     pub accessories: Vec<Handle>,
     /// The balancing dampers among them, each with the segment it is on.
     pub dampers: Vec<(Handle, usize)>,
+    /// The silencers among them, each with the segment it is on.
+    pub silencers: Vec<(Handle, usize)>,
     /// Accessories on no duct (set on the first network only).
     pub unplaced: Vec<Handle>,
     /// Ducts no unit reaches (set on the first network only), and how many ducts the drawing has.
@@ -614,6 +616,9 @@ fn place_accessories(ducts: &[Duct], accessories: &[(Handle, AccessoryParams, Ve
                 if a.kind == super::AccessoryKind::Damper {
                     net.dampers.push((*h, i));
                 }
+                if a.kind == super::AccessoryKind::Silencer {
+                    net.silencers.push((*h, i));
+                }
             }
         }
     }
@@ -1097,6 +1102,7 @@ impl Scan<'_> {
             unconnected: Vec::new(),
             accessories: Vec::new(),
             dampers: Vec::new(),
+            silencers: Vec::new(),
             unplaced: Vec::new(),
             isolated: Vec::new(),
             duct_count: 0,

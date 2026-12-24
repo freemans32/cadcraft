@@ -886,7 +886,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 thermal = ui
                     .button(crate::tl!("Export for Thermal Calculation"))
                     .on_hover_text(crate::tl!(
-                        "Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings."
+                        "Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings. No calculation program has opened such a file yet: check what it reads."
                     ))
                     .clicked();
                 let to_place = !st.cooling && st.settings.emitters.kind == EmitterKind::Radiators;

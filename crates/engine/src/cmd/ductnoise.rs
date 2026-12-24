@@ -1,0 +1,73 @@
+//! DUCTNOISE: the noise of the units heard in the rooms through the ducts.
+
+use cadcraft_doc::NoiseAsk;
+use cadcraft_hvac::{FanKind, Spectrum, dba};
+use serde_json::{Value, json};
+
+use super::{CommandSpec, bad};
+use crate::{EngineError, Result, Session};
+
+const CMD: &str = "ductnoise";
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![CommandSpec::new(CMD, "Duct Noise", run).menu(&["Draw", "HVAC", "Duct Noise"]).params(
+        "{fan? (backward|forward|axial: the unit's fan, default backward), fanSpectrum? (8 numbers: the maker's sound power, dB from 63 to 8000 Hz, instead of the estimate), \
+         internalPressure? (Pa: what the filters and the coils of the unit lose, on top of the ducts; default 0), \
+         silencer? (8 numbers: what each silencer drawn takes off, dB), reverberation? (s, default 0.5), distance? (m from the nearest terminal, default 1.5), limit? (dB(A))} → \
+         {rooms: [{room, name, dba, nr, level (dB by octave), over, terminals: [{duct, unit, power (dB(A)), velocity, tooFast}]}], outside, noFan, ductsOnly, silencers, silencersCounted}: \
+         an estimate, without the noise the terminals make themselves (their data sheet gives it). ductsOnly: neither the spectrum nor the unit's own loss is given, so the fan is taken to supply the ducts alone and the real noise is higher; \
+         noFan: networks that start on a riser, left out without fanSpectrum. The drawing is not changed",
+    )]
+}
+
+fn number(p: &Value, key: &str, (low, high): (f64, f64)) -> Result<Option<f64>> {
+    match p.get(key).filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(v) => v.as_f64().filter(|x| (low..=high).contains(x)).map(Some).ok_or_else(|| bad(CMD, format!("`{key}` is {low} to {high}"))),
+    }
+}
+
+fn spectrum(p: &Value, key: &str) -> Result<Option<Spectrum>> {
+    let Some(v) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
+    let list: Option<Vec<f64>> = v.as_array().map(|a| a.iter().filter_map(Value::as_f64).filter(|x| (0.0..=200.0).contains(x)).collect());
+    list.and_then(|l| Spectrum::try_from(l).ok()).map(Some).ok_or_else(|| bad(CMD, format!("`{key}` is 8 numbers, 0 to 200 dB, from 63 to 8000 Hz")))
+}
+
+fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    let fan = match p.get("fan").filter(|v| !v.is_null()) {
+        None => FanKind::default(),
+        Some(v) => v.as_str().and_then(FanKind::parse).ok_or_else(|| bad(CMD, "`fan` is backward, forward or axial"))?,
+    };
+    let ask = NoiseAsk {
+        fan,
+        fan_spectrum: spectrum(p, "fanSpectrum")?,
+        internal_pa: number(p, "internalPressure", (0.0, 5000.0))?.unwrap_or(0.0),
+        silencer: spectrum(p, "silencer")?,
+        reverberation_s: number(p, "reverberation", (0.1, 20.0))?.unwrap_or(0.5),
+        distance_m: number(p, "distance", (0.1, 100.0))?.unwrap_or(1.5),
+    };
+    let limit = number(p, "limit", (0.0, 120.0))?;
+    let n = s.doc()?.duct_noise(&ask).map_err(|e| EngineError::Other(e.to_string()))?;
+    let hex = |l: &[cadcraft_doc::Handle]| l.iter().map(|h| h.hex()).collect::<Vec<_>>();
+    let rooms: Vec<Value> = n
+        .rooms
+        .iter()
+        .map(|r| {
+            let terminals: Vec<Value> = r
+                .terminals
+                .iter()
+                .map(|t| {
+                    let power = dba(&t.power);
+                    // Air as loud as what comes from the fan: the network is not what to look at, the speed is.
+                    json!({ "duct": t.duct.hex(), "unit": t.unit.hex(), "power": power, "velocity": t.velocity, "tooFast": t.air_db >= power })
+                })
+                .collect();
+            let over = limit.is_some_and(|l| r.dba > l);
+            json!({ "room": r.room.hex(), "name": r.name, "dba": r.dba, "nr": r.nr, "level": r.level, "over": over, "terminals": terminals })
+        })
+        .collect();
+    Ok(json!({
+        "rooms": rooms, "outside": hex(&n.outside), "noFan": n.no_fan, "ductsOnly": ask.fan_spectrum.is_none() && ask.internal_pa == 0.0,
+        "silencers": n.silencers, "silencersCounted": ask.silencer.is_some(),
+    }))
+}
