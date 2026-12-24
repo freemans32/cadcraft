@@ -193,6 +193,7 @@ mod pedit_multiple;
 mod pedit_splinedit;
 mod pick_text;
 mod pickdrag;
+mod convertfiles;
 mod pipecircuit;
 mod wallholes;
 mod pipe;
