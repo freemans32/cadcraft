@@ -456,7 +456,7 @@ fn holes_follow_the_slope_and_the_climb() {
         let mut s = Session::new();
         s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
         s.execute("trunkingadd", &json!({"points": [[0, 0], [3000, 0]], "size": "100x60", "level": 2.5, "rise": rise})).unwrap();
-        let path = dir.join(&format!("Floor{rise}.dwg")).to_string_lossy().into_owned();
+        let path = dir.join(format!("Floor{rise}.dwg")).to_string_lossy().into_owned();
         s.execute("saveas", &json!({"path": path})).unwrap();
         let mut b = Session::new();
         b.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
