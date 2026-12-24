@@ -48,7 +48,7 @@ pub const ROLES: &[Role] = &[
         group: "Other",
         words: &[
             "cote", "cotation", "dim", "texte", "text", "annot", "hach", "hatch", "defpoints", "axe", "axis", "grille", "grid", "cartouche", "titre",
-            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue", "marque", "marker", "title", "cota", "anno", "centerline", "=cl", "phone", "employee",
+            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue", "marque", "marker", "title", "cota", "anno", "centerline", "phone", "employee",
         ],
         makes: &[], blocks: false
     },
