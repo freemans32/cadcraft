@@ -224,7 +224,7 @@ fn climb(e: &Entity, floor: f64, tall: Option<f64>, gap: f64, mm: f64) -> Option
         certain: p.level_mm.is_some(),
     };
     let over = tall.filter(|t| low.max(low + rise) > *t && low.min(low + rise) < *t);
-    let under = Some(0.0).filter(|_| low.min(low + rise) < 0.0 && low.max(low + rise) > 0.0);
+    let under = (low.min(low + rise) < 0.0 && low.max(low + rise) > 0.0).then_some(0.0);
     Some([over.map(hole), under.map(hole)])
 }
 
