@@ -10,7 +10,7 @@ use super::words::flow_in;
 use super::words::leading_number;
 use super::words::near_within;
 use super::words::plain;
-use super::{AHUS, Block, EQUIPMENT, FITTING, Layer, Make, Plan, Seg, TERMINALS, device_kind, make};
+use super::{AHUS, Block, EQUIPMENT, FITTING, Layer, Make, Plan, Seg, TERMINALS, TRANSFER, device_kind, make};
 use crate::Result;
 use crate::Session;
 use cadcraft_doc::Handle;
@@ -219,6 +219,10 @@ pub(super) fn place(s: &mut Session, b: &Block, kind: &str, save: bool, ctx: &mu
         let handles = made["handles"].as_array().cloned().unwrap_or_default();
         ctx.terminals.extend(handles.iter().cloned());
         Ok(Value::Array(handles))
+    } else if kind == TRANSFER {
+        // The nearest in width: its name says the size of the plan's when none fits.
+        let made = super::super::hvac::run_airterminaladd(s, &json!({ "at": at, "type": "transfer", "flow": near_within(ctx.labels, Seg { a: b.centre, b: b.centre }, mm, 500.0, flow_in), "rotation": b.rotation }))?;
+        Ok(made["handles"].clone())
     } else if AHUS.contains(&kind) {
         let call = json!({ "at": at, "type": kind, "width": length, "depth": width, "rotation": b.rotation });
         let made = super::super::duct::run_ahuadd(s, &call)?;

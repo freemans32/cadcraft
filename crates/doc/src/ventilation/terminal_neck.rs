@@ -58,7 +58,7 @@ impl crate::Drawing {
         ends.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
         let mut out = Vec::new();
         for e in self.model.iter() {
-            let (EntityKind::Insert(i), Some(t)) = (&e.kind, super::air_terminal_of(e)) else { continue };
+            let (EntityKind::Insert(i), Some(t)) = (&e.kind, super::ducted_terminal_of(e)) else { continue };
             let at = i.insert.xy();
             let (half, reach) = (t.half(), t.units.to_units(REACH_MM));
             let far = half.len() + reach;

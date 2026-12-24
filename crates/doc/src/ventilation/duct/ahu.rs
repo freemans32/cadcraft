@@ -294,6 +294,8 @@ impl AhuParams {
                     fixed: true,
                     overhang_mm: None,
                     hood_model: model,
+                    min_flow_m3h: None,
+                    max_flow_m3h: None,
                 };
                 Some((tip, normal, hood))
             })

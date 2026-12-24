@@ -2159,3 +2159,45 @@ fn roomloss_says_what_each_damper_has_to_absorb() {
     let r = s.execute("roomloss", &json!({})).unwrap();
     assert!(r["dampers"].as_array().unwrap().iter().all(|d| d["handle"] != set["handle"]), "{r}");
 }
+
+#[test]
+fn a_constant_flow_module_fixes_the_flow_of_its_branch_and_says_when_the_terminals_disagree() {
+    let mut s = metric();
+    network(&mut s);
+    let flow_at_unit = |s: &mut Session| {
+        let r = s.execute("ductsize", &json!({})).unwrap();
+        (r["networks"][0]["totalFlow"].as_f64().unwrap(), r["networks"][0]["warnings"].to_string())
+    };
+    assert_eq!(flow_at_unit(&mut s).0, 500.0);
+    // On the branch of 200 m³/h, with no flow yet: the branch keeps its own, and it is said.
+    let h = s.execute("ductaccessoryadd", &json!({"at": [6000, 1500], "type": "constantFlow"})).unwrap()["handle"].clone();
+    let (q, w) = flow_at_unit(&mut s);
+    assert_eq!(q, 500.0);
+    assert!(w.contains("no flow is set"), "{w}");
+    s.execute("ductaccessoryedit", &json!({"handle": h, "maxFlow": 120, "pressureDrop": 60})).unwrap();
+    let (q, w) = flow_at_unit(&mut s);
+    assert_eq!(q, 420.0, "300 straight on, 120 through the module");
+    assert!(w.contains("add up to 200") && !w.contains("supposed"), "{w}");
+    // A box carries its largest flow; a range the wrong way round is refused.
+    s.execute("ductaccessoryedit", &json!({"handle": h, "type": "vavBox", "minFlow": 50, "maxFlow": 260})).unwrap();
+    let (q, w) = flow_at_unit(&mut s);
+    assert_eq!(q, 560.0);
+    assert!(!w.contains("VAV"), "{w}");
+    assert!(s.execute("ductaccessoryedit", &json!({"handle": h, "minFlow": 400})).is_err());
+    // The flows leave with the kind that has them.
+    s.execute("ductaccessoryedit", &json!({"handle": h, "type": "motorDamper"})).unwrap();
+    assert_eq!(accessories(&s)[0].1.max_flow_m3h, None);
+    assert_eq!(flow_at_unit(&mut s).0, 500.0);
+}
+
+#[test]
+fn a_transfer_grille_is_never_said_to_lack_a_duct() {
+    let mut s = metric();
+    network(&mut s);
+    s.execute("airterminaladd", &json!({"at": [3000, 4000], "type": "transfer", "flow": 90})).unwrap();
+    let r = s.execute("ductsize", &json!({})).unwrap();
+    assert!(!r["networks"][0]["warnings"].to_string().contains("the terminal at"), "{r}");
+    assert_eq!(r["networks"][0]["totalFlow"], 500.0);
+    let c = s.execute("ductconnect", &json!({})).unwrap();
+    assert!(c["created"].as_array().unwrap().is_empty() && c["skipped"].as_array().unwrap().is_empty(), "{c}");
+}

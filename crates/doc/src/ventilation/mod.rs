@@ -55,6 +55,7 @@ mod pipe_network_names;
 mod pipe_networks;
 mod pipe_riser;
 mod radiators;
+mod regulators;
 mod refrigerant;
 mod refrigerant_charge;
 mod riser;

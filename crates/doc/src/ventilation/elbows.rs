@@ -15,7 +15,7 @@ use cadcraft_geom::Vec2;
 use super::duct::LEVEL_STEP_MIN_MM;
 use super::network::{MAX_DUCTS, STEP_CLEARANCE_MM};
 use super::{
-    AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, air_terminal_of, duct_of,
+    AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, ducted_terminal_of, duct_of,
     equipment_of, riser_of,
 };
 use crate::{EntityKind, Handle, Result, Space};
@@ -832,7 +832,7 @@ impl crate::Drawing {
         for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
             let EntityKind::Insert(i) = &e.kind else { continue };
             let at = Vec2::new(i.insert.x, i.insert.y);
-            if air_terminal_of(e).is_some() {
+            if ducted_terminal_of(e).is_some() {
                 terminals.push(at);
             } else if let Some(a) = ahu_of(e) {
                 units_at.push((at, a.half().len() + units.to_units(200.0)));

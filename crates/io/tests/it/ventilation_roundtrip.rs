@@ -165,8 +165,12 @@ fn ducted() -> Drawing {
         fixed: false,
         overhang_mm: None,
         hood_model: Default::default(),
+        min_flow_m3h: None,
+        max_flow_m3h: None,
     };
     d.add_accessory(&Space::Model, Common::default(), &silencer, Vec2::new(3000.0, 0.0), 0.0).expect("add accessory");
+    let vav = AccessoryParams { kind: AccessoryKind::VavBox, min_flow_m3h: Some(80.0), max_flow_m3h: Some(400.0), ..silencer };
+    d.add_accessory(&Space::Model, Common::default(), &vav, Vec2::new(7500.0, 0.0), 0.0).expect("add a box");
     let model = standard_air_terminal_models().into_iter().next().expect("a model");
     let t = TerminalParams { model, flow_m3h: 150.0, air: AirDirection::Supply, label_height_mm: 100.0, bottom_mm: None, units };
     for at in [(9000.0, 0.0), (6000.0, 3000.0)] {
@@ -187,6 +191,8 @@ fn ducts_and_units_survive_dxf_and_dwg_and_the_network_is_read_back() {
         assert_eq!(got.len(), 1, "{name}: one unit");
         assert_eq!(got[0].network, want[0].network, "{name}: the same network");
         assert_eq!(got[0].network.segments[0].fixed_pa, 35.0, "{name}: the silencer's loss is in it");
+        let vav = back.model.iter().filter_map(|e| cadcraft_doc::accessory_of(e)).find(|a| a.kind == AccessoryKind::VavBox).expect("the box");
+        assert_eq!((vav.min_flow_m3h, vav.max_flow_m3h), (Some(80.0), Some(400.0)), "{name}");
         let unit = back.model.iter().find_map(|e| cadcraft_doc::ahu_of(e)).expect("unit");
         assert_eq!((unit.name.as_str(), unit.flow_m3h, unit.pressure_pa), ("CTA1", Some(500.0), Some(120.0)), "{name}");
         assert_eq!((unit.extract_flow_m3h, unit.extract_pressure_pa), (Some(450.0), Some(90.0)), "{name}");

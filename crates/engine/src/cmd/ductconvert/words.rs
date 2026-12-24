@@ -179,6 +179,14 @@ pub(in crate::cmd) fn guess(name: &str) -> &'static str {
     }
     if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer", "té"]) {
         "fitting"
+    } else if has(&["grille de transfert", "transfer grille"]) {
+        "transferTerminal"
+    } else if has(&["débit variable", "debit variable", "=vav"]) {
+        "vavBox"
+    } else if has(&["débit constant", "debit constant"]) {
+        "constantFlow"
+    } else if has(&["registre motoris", "motorised damper", "motorized damper"]) {
+        "motorDamper"
     } else if has(&["bouche", "grille", "diffuseur", "terminal", "diffuser"]) {
         // A mechanical ventilation terminal (« Bouche VMC ») extracts.
         if has(&["reprise", "extrait", "extraction", "extract", "return", "vmc"]) {

@@ -520,7 +520,8 @@ impl Drawing {
             let solids = cx.boxed(at, rot, a.width_mm, a.depth_mm, a.bottom_mm.unwrap_or(0.0), a.height_mm.unwrap_or(1000.0));
             cx.element(("IFCUNITARYEQUIPMENT", "$", ""), &a.name, h, layer, &solids)
         } else if let Some(t) = air_terminal_of(e) {
-            let solids = cx.boxed(at, rot, t.model.width_mm, t.model.depth_mm, t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), 100.0);
+            let (w, deep, tall) = t.box_mm();
+            let solids = cx.boxed(at, rot, w, deep, t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), tall);
             cx.element(("IFCAIRTERMINAL", "$", ""), &t.model.name, h, layer, &solids)
         } else if let Some(f) = furniture_of(e) {
             let solids = cx.boxed(at, rot, f.width_mm, f.depth_mm, f.bottom_mm.unwrap_or(0.0), f.height_mm);

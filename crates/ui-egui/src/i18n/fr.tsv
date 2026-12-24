@@ -5719,3 +5719,16 @@ echo	Units proposed whose heating power is not known: {n}. The winter is not che
 echo	{name}: a {n}-pipe fan coil that lacks a water pipe, flow or return	{name} : il manque un tuyau d’eau, départ ou retour, à ce ventilo-convecteur {n} tubes
 echo	{name}: no condensate drain ends on this fan coil	{name} : aucune évacuation de condensats n’arrive à ce ventilo-convecteur
 echo	{name}: its water changes by {a} K, the {tag} network is sized for {b} K	{name} : son eau varie de {a} K, le réseau {tag} est dimensionné pour {b} K
+	Motorised damper	Registre motorisé
+	Variable air volume box	Boîte à débit variable
+	Constant flow module	Module à débit constant
+	Swirl diffuser	Diffuseur à jet hélicoïdal
+	Transfer grille	Grille de transfert
+	Smallest flow (m³/h)	Débit mini (m³/h)
+	Largest flow (m³/h)	Débit maxi (m³/h)
+	Flow kept (m³/h)	Débit maintenu (m³/h)
+	Held by the flow module	Tenu par le module de débit
+echo	{name}: no flow is set on it, its branch keeps that of its terminals	{name} : aucun débit n’est réglé, son antenne garde celui de ses bouches
+echo	{name}: its largest flow is {a} m³/h, the terminals after it ask for {b}	{name} : son débit maxi est de {a} m³/h, les bouches qui suivent demandent {b}
+echo	{name}: it keeps {a} m³/h, the terminals after it add up to {b}	{name} : il maintient {a} m³/h, les bouches qui suivent totalisent {b}
+echo	{name}: {n} Pa are counted for it, a supposed value: type the one of its data sheet	{name} : {n} Pa sont comptés pour lui, valeur supposée : saisissez celle de sa fiche technique

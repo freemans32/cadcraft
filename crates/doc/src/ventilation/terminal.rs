@@ -41,16 +41,25 @@ pub enum TerminalKind {
     /// A weather louvre or hood on the outside of the building: where fresh air comes in and
     /// exhaust air goes out.
     Louvre,
+    /// A swirl diffuser (diffuseur à jet hélicoïdal): slots in a circle, in a square plate.
+    Swirl,
+    /// A transfer grille, in a door or a wall: air goes through it from one room to the next, no duct on it.
+    Transfer,
 }
 
+/// How deep a transfer grille is drawn in plan, mm: the thickness of a door and its two frames.
+const TRANSFER_DEPTH_MM: f64 = 60.0;
+
 impl TerminalKind {
-    pub const ALL: [TerminalKind; 6] = [
+    pub const ALL: [TerminalKind; 8] = [
         TerminalKind::SquareCeiling,
         TerminalKind::Round,
         TerminalKind::Rectangular,
         TerminalKind::Linear,
         TerminalKind::Extract,
         TerminalKind::Louvre,
+        TerminalKind::Swirl,
+        TerminalKind::Transfer,
     ];
 
     /// The name commands take.
@@ -62,6 +71,8 @@ impl TerminalKind {
             TerminalKind::Linear => "linear",
             TerminalKind::Extract => "extract",
             TerminalKind::Louvre => "louvre",
+            TerminalKind::Swirl => "swirl",
+            TerminalKind::Transfer => "transfer",
         }
     }
 
@@ -79,7 +90,19 @@ impl TerminalKind {
             TerminalKind::Linear => "Linear",
             TerminalKind::Extract => "Extract",
             TerminalKind::Louvre => "Louvre",
+            TerminalKind::Swirl => "Swirl",
+            TerminalKind::Transfer => "Transfer",
         }
+    }
+
+    /// Whether a duct ends on it: all but the transfer grille.
+    pub fn is_ducted(self) -> bool {
+        self != TerminalKind::Transfer
+    }
+
+    /// The altitude of the underside a new one is given, mm: under the ceiling, or at the bottom of a door for a transfer grille.
+    pub fn usual_bottom_mm(self) -> f64 {
+        if self.is_ducted() { super::DEFAULT_TERMINAL_BOTTOM_MM } else { 100.0 }
     }
 }
 
@@ -107,7 +130,7 @@ impl TerminalModel {
     pub fn validate(&self) -> Result<()> {
         check_name("model", &self.name)?;
         let size = |v: f64| v.is_finite() && v > 0.0 && v <= MAX_TERMINAL_SIZE_MM;
-        if !size(self.width_mm) || !size(self.depth_mm) || !size(self.neck_mm) {
+        if !size(self.width_mm) || !size(self.depth_mm) || !(size(self.neck_mm) || !self.kind.is_ducted() && self.neck_mm == 0.0) {
             return Err(invalid(format!("A terminal's sizes are more than 0 and at most {MAX_TERMINAL_SIZE_MM} mm.")));
         }
         if !(self.max_flow_m3h.is_finite() && self.max_flow_m3h > 0.0 && self.max_flow_m3h <= MAX_TERMINAL_FLOW_M3H) {
@@ -268,11 +291,18 @@ impl TerminalParams {
         Ok(())
     }
 
+    /// Its width, its depth in plan and its height, mm: a transfer grille stands in its door, the others lie under the ceiling.
+    pub fn box_mm(&self) -> (f64, f64, f64) {
+        let m = &self.model;
+        if m.kind.is_ducted() { (m.width_mm, m.depth_mm, 100.0) } else { (m.width_mm, TRANSFER_DEPTH_MM, m.depth_mm) }
+    }
+
     /// Half the face's width and depth, in drawing units.
     pub(crate) fn half(&self) -> Vec2 {
         let m = &self.model;
         let depth = match m.kind {
-            TerminalKind::SquareCeiling | TerminalKind::Round | TerminalKind::Extract => m.width_mm,
+            TerminalKind::SquareCeiling | TerminalKind::Round | TerminalKind::Extract | TerminalKind::Swirl => m.width_mm,
+            TerminalKind::Transfer => TRANSFER_DEPTH_MM,
             TerminalKind::Rectangular | TerminalKind::Linear | TerminalKind::Louvre => m.depth_mm,
         };
         Vec2::new(self.units.to_units(m.width_mm) / 2.0, self.units.to_units(depth) / 2.0)
@@ -291,6 +321,25 @@ impl TerminalParams {
                     v.push(line(from, corner));
                 }
                 v.extend(side_arrows(half, self.air));
+                v
+            }
+            TerminalKind::Swirl => {
+                let mut v = vec![rect(half), circle(neck)];
+                let (near, far) = (0.35 * half.x, 0.85 * half.x);
+                for k in 0..12 {
+                    // Each slot leans the same way: the air turns.
+                    let a = f64::from(k) * std::f64::consts::TAU / 12.0;
+                    v.push(line(Vec2::from_angle(a) * near, Vec2::from_angle(a + 0.35) * far));
+                }
+                v.extend(side_arrows(half, self.air));
+                v
+            }
+            TerminalKind::Transfer => {
+                // Across the door or the wall: the frame and an arrow each way.
+                let (len, mut v) = (3.0 * half.y, vec![rect(half)]);
+                for side in [-1.0, 1.0] {
+                    v.extend(arrow_at(Vec2::new(side * 0.4 * half.x, side * half.y), Vec2::new(0.0, side), len, AirDirection::Supply));
+                }
                 v
             }
             TerminalKind::Round => {
@@ -342,7 +391,7 @@ impl TerminalParams {
         let mut v = self.face();
         let below = match self.model.kind {
             // The arrow under the face takes room.
-            TerminalKind::SquareCeiling | TerminalKind::Round | TerminalKind::Extract => {
+            TerminalKind::SquareCeiling | TerminalKind::Round | TerminalKind::Extract | TerminalKind::Swirl => {
                 0.12 * 2.0 * self.half().x.max(self.half().y) + 0.35 * 2.0 * self.half().x.max(self.half().y)
             }
             _ => 0.0,
@@ -389,14 +438,23 @@ pub fn air_terminal_of(e: &crate::Entity) -> Option<TerminalParams> {
     }
 }
 
-/// The smallest model of `kind` among `models` that carries `flow_m3h`; `None` when none does.
+/// The air terminal an object is, when ducts are to end on it: a transfer grille is left out.
+pub fn ducted_terminal_of(e: &crate::Entity) -> Option<TerminalParams> {
+    air_terminal_of(e).filter(|t| t.model.kind.is_ducted())
+}
+
+/// The smallest model of `kind` among `models` that carries `flow_m3h`; `None` when none does. The sizes that are chosen by hand
+/// ([`super::library::by_hand`]) come only when no other carries the flow.
 pub fn smallest_model_for(models: &[TerminalModel], kind: TerminalKind, flow_m3h: f64) -> Option<TerminalModel> {
     let smallest = |min_neck: f64| {
-        models
-            .iter()
-            .filter(|m| m.kind == kind && m.max_flow_m3h >= flow_m3h && m.neck_mm >= min_neck)
-            .min_by(|a, b| a.max_flow_m3h.total_cmp(&b.max_flow_m3h).then(a.width_mm.total_cmp(&b.width_mm)))
-            .cloned()
+        let of = |by_hand: bool| models.iter().filter(move |m| super::library::by_hand(&m.name) == by_hand);
+        let best = |by_hand: bool| {
+            of(by_hand)
+                .filter(|m| m.kind == kind && m.max_flow_m3h >= flow_m3h && m.neck_mm >= min_neck)
+                .min_by(|a, b| a.max_flow_m3h.total_cmp(&b.max_flow_m3h).then(a.width_mm.total_cmp(&b.width_mm)))
+                .cloned()
+        };
+        best(false).or_else(|| best(true))
     };
     // An extract terminal is a Ø125 unless it is chosen otherwise (a smaller one can still be named): the smallest Ø125 or more that carries the flow.
     if kind == TerminalKind::Extract { smallest(DEFAULT_EXTRACT_NECK_MM).or_else(|| smallest(0.0)) } else { smallest(0.0) }

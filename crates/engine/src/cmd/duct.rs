@@ -1250,7 +1250,7 @@ fn terminals_to_connect(d: &Drawing, only: Option<&[Handle]>) -> Result<Vec<(Han
     let all: Vec<_> = d
         .model
         .iter()
-        .filter_map(|e| match (&e.kind, cadcraft_doc::air_terminal_of(e)) {
+        .filter_map(|e| match (&e.kind, cadcraft_doc::ducted_terminal_of(e)) {
             (EntityKind::Insert(i), Some(t)) => Some((e.handle, t, Vec2::new(i.insert.x, i.insert.y))),
             _ => None,
         })
@@ -1500,7 +1500,7 @@ fn space_mismatches(d: &Drawing) -> Vec<Value> {
     let terminals: Vec<(Vec2, AirDirection, f64)> = d
         .model
         .iter()
-        .filter_map(|e| match (&e.kind, cadcraft_doc::air_terminal_of(e)) {
+        .filter_map(|e| match (&e.kind, cadcraft_doc::ducted_terminal_of(e)) {
             (EntityKind::Insert(i), Some(t)) => Some((Vec2::new(i.insert.x, i.insert.y), t.air, t.flow_m3h)),
             _ => None,
         })
@@ -1590,6 +1590,7 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
                 .iter()
                 .map(|h| format!("the terminal at {} is reached by no duct of its air direction{}", place(d, *h), nearest_end(d, *h))),
         );
+        warnings.extend(net.regulator_warnings(d));
         warnings.extend(net.unplaced.iter().map(|h| format!("the accessory at {} is on no duct", place(d, *h))));
         // Ducts no unit reaches: where the chain from the unit breaks. A few are named, the rest counted.
         warnings.extend(

@@ -346,7 +346,7 @@ impl Drawing {
                 let (half, bottom) = (t.half(), t.bottom_mm.unwrap_or(crate::ventilation::DEFAULT_TERMINAL_BOTTOM_MM));
                 for (x0, x1) in cut.inside(&rotated(i, at, half.x, half.y)) {
                     pic.count.terminals += 1;
-                    pic.rect_on(AIR_TERMINAL_LAYER, x0, x1, bottom, bottom + TERMINAL_THICKNESS_MM);
+                    pic.rect_on(AIR_TERMINAL_LAYER, x0, x1, bottom, bottom + if t.model.kind.is_ducted() { TERMINAL_THICKNESS_MM } else { t.model.depth_mm });
                 }
             } else if let Some(p) = duct_of(e) {
                 let (length, half) = (p.length * i.scale.x, p.units.to_units(p.plan_width_mm()) / 2.0);
