@@ -4,7 +4,7 @@
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
-    OpeningKind, OpeningParams, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
+    OpeningKind, OpeningParams, OpeningStyle, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
     TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of,
     pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
 };
@@ -2088,6 +2088,26 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
         ("height", "Height (mm)", |o| o.height_mm),
         ("sill", "Sill (mm)", |o| o.sill_mm),
     ] {
+        let value = shared(&openings.iter().map(|o| format!("{:.0}", get(o))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, label, |ui| {
+            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", key, &ids)), value), bad) {
+                action = edit(key, json!(v));
+            }
+        });
+    }
+    // How far its leaves are open, and the outer sill of a window.
+    let sliding = openings.iter().all(|o| o.style == OpeningStyle::Sliding);
+    let swings = openings.iter().all(|o| o.turns().0);
+    let windows = openings.iter().all(|o| o.kind == OpeningKind::Window);
+    let open_label = if sliding { "Leaves open (%)" } else { "Leaves open (°)" };
+    for (key, label, shown, get) in [
+        ("openDeg", open_label, sliding || swings, (|o: &OpeningParams| o.open()) as fn(&OpeningParams) -> f64),
+        ("sillOut", "Outer sill, standing out (mm)", windows, |o| o.sill_out_mm),
+        ("sillOver", "Outer sill, past each side (mm)", windows, |o| o.sill_over_mm),
+    ] {
+        if !shown {
+            continue;
+        }
         let value = shared(&openings.iter().map(|o| format!("{:.0}", get(o))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
         prop_row(ui, label, |ui| {
             if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", key, &ids)), value), bad) {

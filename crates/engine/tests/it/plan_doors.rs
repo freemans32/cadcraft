@@ -171,3 +171,54 @@ fn a_window_between_two_short_ends_of_wall_near_a_corner_is_made() {
     assert_eq!(o.kind, OpeningKind::Window);
     assert!((at.x - 660.0).abs() < 60.0 && (at.y - 100.0).abs() < 20.0, "in the façade, where it is drawn: {at:?}");
 }
+
+/// The sill drawn outside says where the outside is, the leaf drawn askew how the window opens.
+#[test]
+fn a_window_is_hung_as_its_sill_and_its_open_leaf_are_drawn() {
+    for up in [false, true] {
+        let mut p = Plan::new();
+        p.rect("MURS", (0.0, 0.0), (3000.0, 200.0));
+        p.rect("MURS", (3600.0, 0.0), (8000.0, 200.0));
+        // Seen with the inside above the wall, or below it.
+        let y = |v: f64| if up { v } else { 200.0 - v };
+        for (x0, x1) in [(3000.0, 3050.0), (3550.0, 3600.0)] {
+            p.rect("FENETRES", (x0, y(50.0)), (x1, y(150.0)));
+        }
+        p.line("FENETRES", (3000.0, y(200.0)), (3600.0, y(200.0)));
+        p.on("FENETRES", "pline", json!({ "points": [[2950, y(0.0)], [2950, y(-60.0)], [3650, y(-60.0)], [3650, y(0.0)]] }));
+        p.rect("FENETRES", (3500.0, y(125.0)), (3550.0, y(625.0)));
+        let r = p.convert();
+        let windows = p.openings();
+        assert_eq!(windows.len(), 1, "{}", r["done"]);
+        let (o, at, side) = &windows[0];
+        assert_eq!(side.y > at.y, up, "it opens to the side of its leaf, away from its sill");
+        assert!(o.open_deg.is_some_and(|d| (80.0..=100.0).contains(&d)) && (o.sill_out_mm - 60.0).abs() < 5.0, "{o:?}");
+    }
+}
+
+/// A sliding door drawn half open in a façade does not let the outside in: every wall keeps its render outside.
+#[test]
+fn a_sliding_door_drawn_half_open_does_not_turn_the_walls_inside_out() {
+    let mut p = Plan::new();
+    // Lines at the faces and at 20 and 220 from the outside; the bottom wall has a gap from 3000 to 5400.
+    for inset in [0.0, 20.0, 220.0, 340.0] {
+        let (lo, x, y) = (inset, 9000.0 - inset, 7000.0 - inset);
+        for (a, b) in [((lo, lo), (3000.0, lo)), ((5400.0, lo), (x, lo)), ((x, y), (x, lo)), ((x, y), (lo, y)), ((lo, lo), (lo, y))] {
+            p.line("MURS", a, b);
+        }
+    }
+    p.rect("PORTES", (3050.0, 130.0), (4200.0, 170.0));
+    p.rect("PORTES", (3500.0, 170.0), (4650.0, 210.0));
+    p.convert();
+    let d = p.0.doc().unwrap();
+    let centre = Vec2::new(4500.0, 3500.0);
+    let mut seen = 0;
+    for e in d.model.iter() {
+        let (EntityKind::Insert(i), Some(w)) = (&e.kind, wall_of(e)) else { continue };
+        let (a, b) = (i.insert.xy() + w.path[0], i.insert.xy() + w.path[w.path.len() - 1]);
+        let left = Vec2::new(-(b - a).y, (b - a).x);
+        assert!(left.dot((a + b) * 0.5 - centre) > 0.0, "the exterior face of {a:?} {b:?} is outside");
+        seen += 1;
+    }
+    assert!(seen >= 5, "{seen}");
+}

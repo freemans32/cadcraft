@@ -660,16 +660,21 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // Every wall of the outside runs with its exterior face on the right of its lines, so its first layer is the exterior one.
     // The outside is found on a grid: the walls and the openings filled in, the outside the cells reached from the edge.
-    let outside = Outside::new(&found, &boxes, hvac.mm_per_unit);
-    for w in &mut found {
+    let closed: Vec<Found> = found.iter().cloned().chain(super::wallends::across_openings(&found, &boxes, hvac.mm_per_unit)).collect();
+    let outside = Outside::new(&closed, &boxes, hvac.mm_per_unit);
+    let mut told = vec![false; found.len()];
+    for (w, told) in found.iter_mut().zip(&mut told) {
         let (mid, dir) = ((w.a + w.b) * 0.5, (w.b - w.a) / w.a.dist(w.b).max(1e-12));
         let left = Vec2::new(-dir.y, dir.x);
         let off = w.thick_mm / hvac.mm_per_unit / 2.0 + outside.cell * 1.5;
-        if outside.has(mid + left * off) && !outside.has(mid - left * off) {
+        let sides = (outside.has(mid + left * off), outside.has(mid - left * off));
+        *told = sides.0 != sides.1;
+        if sides == (true, false) {
             std::mem::swap(&mut w.a, &mut w.b);
             w.layers.reverse();
         }
     }
+    super::wallends::turn_short_ends(&mut found, &told, hvac.mm_per_unit);
     // The type of each layer of the walls of a thickness: {"340": ["Exterior render", "Clay brick", "Glass wool"]}; "" leaves one as it is.
     let types: std::collections::BTreeMap<String, Vec<String>> = match p.get("layerTypes") {
         None | Some(Value::Null) => Default::default(),

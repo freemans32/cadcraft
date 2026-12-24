@@ -735,7 +735,8 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
             done.left.add(NO_WALL, place);
             continue;
         }
-        let flips = json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] });
+        // (what a window's block shows of its side is not read: it opens to the inside)
+        let flips = if kind == "window" { json!({}) } else { json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] }) };
         if add_opening(s, at, kind, w, &flips, ANY_FIT).is_ok() {
             done.made += 1;
             if let Some(h) = Handle::parse_hex(block) {
@@ -1099,7 +1100,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
         // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
         // The gap is closed first, so the opening sits in a whole wall and the wall runs through it.
         bridge_gap(s, at, width, None);
-        if add_opening(s, at, "window", width, &json!({}), ANY_FIT).is_ok() {
+        if add_opening(s, at, "window", width, &super::planwindows::hung(s.doc()?, &window_layers, at, width), ANY_FIT).is_ok() {
             made += 1;
         } else {
             left.add(NO_ROOM, Some(at));
@@ -1126,7 +1127,11 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
     for (g, at, width, style) in found.into_iter().take(MAX_MADE) {
         let placed = match sizes.get(&main[g]) {
             Some((sill, height)) if main[g] != g => add_opening(s, at, "bay", width, &json!({ "sill": sill, "height": height }), ANY_FIT),
-            _ => add_opening(s, at, "window", width, &json!({ "style": style }), ANY_FIT),
+            _ => {
+                let mut extra = super::planwindows::hung(s.doc()?, &window_layers, at, width);
+                extra["style"] = json!(style);
+                add_opening(s, at, "window", width, &extra, ANY_FIT)
+            }
         };
         if let Ok(v) = &placed
             && !sizes.contains_key(&main[g])

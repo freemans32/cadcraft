@@ -98,6 +98,7 @@ mod wallholes;
 mod openingdims;
 mod planconvert;
 mod plandoors;
+mod planwindows;
 mod planleft;
 mod planelements;
 mod planswings;

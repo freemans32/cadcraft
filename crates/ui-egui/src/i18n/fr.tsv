@@ -5383,3 +5383,9 @@ echo	IFC: only the level {a} is shown; choose another in the Architecture palett
 echo	IFC: {a} walls do not start at the floor of their level: they are drawn from it.	IFC : {a} murs ne partent pas du sol de leur niveau : ils sont dessinés à partir du sol.
 echo	IFC: {a} levels are left out, a drawing has at most {b}.	IFC : {a} niveaux sont laissés de côté, un dessin en a au plus {b}.
 echo	IFC: {a} empty holes of the walls are not read (niches, holes for ducts and pipes).	IFC : {a} trous vides des murs ne sont pas lus (niches, passages de gaines et de tuyaux).
+	Leaves open (%)	Vantaux ouverts (%)
+	Leaves open (°)	Ouvrants ouverts (°)
+	Outer sill, standing out (mm)	Appui extérieur, saillie (mm)
+	Outer sill, past each side (mm)	Appui extérieur, débord de chaque côté (mm)
+	The leaves of an opening are open 0 to 180 degrees.	Les battants d'une ouverture s'ouvrent de 0 à 180 degrés.
+echo	The outer sill of a window stands out and goes past the opening by 0 to {MAX_SILL_MM} mm.	L'appui extérieur d'une fenêtre est en saillie et dépasse de l'ouverture de 0 à {MAX_SILL_MM} mm.

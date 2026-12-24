@@ -91,15 +91,15 @@ fn hung_as(d: &Drawing, swing: &Swing, at: Vec2) -> Value {
 }
 
 /// A thin closed rectangle: a leaf seen from above.
-struct Leaf {
-    centre: Vec2,
-    dir: Vec2,
-    long: f64,
-    short: f64,
+pub(super) struct Leaf {
+    pub(super) centre: Vec2,
+    pub(super) dir: Vec2,
+    pub(super) long: f64,
+    pub(super) short: f64,
 }
 
 impl Leaf {
-    fn of(k: &EntityKind) -> Option<Leaf> {
+    pub(super) fn of(k: &EntityKind) -> Option<Leaf> {
         let EntityKind::LwPolyline(p) = k else { return None };
         let v = &p.vertices;
         if !p.closed || v.len() < 3 {

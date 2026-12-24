@@ -109,3 +109,50 @@ pub(super) fn once(walls: &mut Vec<Found>, mm: f64) {
     }
     *walls = kept;
 }
+
+/// The openings between two walls on one line where something is drawn: a wall across each, for the outside not to come in by a leaf drawn half open.
+pub(super) fn across_openings(walls: &[Found], boxes: &[(Vec2, Vec2)], mm: f64) -> Vec<Found> {
+    let mut out = Vec::new();
+    for (i, w) in walls.iter().enumerate() {
+        let axis = Axis::of(w);
+        // The next wall past the end of this one, then before its start.
+        for ahead in [true, false] {
+            let next = walls
+                .iter()
+                .enumerate()
+                .filter(|(j, o)| *j != i && (o.thick_mm - w.thick_mm).abs() <= 0.1 * w.thick_mm)
+                .filter_map(|(_, o)| axis.span(o.a, o.b))
+                .filter(|(_, _, off)| off.abs() * mm <= 0.3 * w.thick_mm)
+                .map(|(lo, hi, _)| if ahead { lo - axis.len } else { -hi })
+                .filter(|gap| *gap > 0.0 && *gap * mm <= OPENING_MM)
+                .min_by(f64::total_cmp);
+            let Some(gap) = next else { continue };
+            let (from, to) = if ahead { (axis.len, axis.len + gap) } else { (-gap, 0.0) };
+            let half = w.thick_mm / mm / 2.0;
+            let filled = boxes.iter().any(|(lo, hi)| {
+                let (s, u) = axis.at((*lo + *hi) / 2.0);
+                s > from && s < to && u.abs() <= half
+            });
+            if filled {
+                out.push(Found { a: axis.point(from), b: axis.point(to), ..w.clone() });
+            }
+        }
+    }
+    out
+}
+
+/// Turns the ends of wall whose outside is not `told` (an opening beside them hides it) the way the wall they go on from runs.
+pub(super) fn turn_short_ends(walls: &mut [Found], told: &[bool], mm: f64) {
+    let known: Vec<Found> = walls.iter().zip(told).filter(|(_, t)| **t).map(|(w, _)| w.clone()).collect();
+    for (w, _) in walls.iter_mut().zip(told).filter(|(w, t)| !**t && w.a.dist(w.b) * mm <= 2.0 * w.thick_mm) {
+        let on = known.iter().find(|k| {
+            let axis = Axis::of(k);
+            let near = |(lo, hi, off): (f64, f64, f64)| off.abs() * mm <= 10.0 && lo - axis.len <= OPENING_MM / mm && -hi <= OPENING_MM / mm;
+            (k.thick_mm - w.thick_mm).abs() <= 5.0 && axis.span(w.a, w.b).is_some_and(near)
+        });
+        if on.is_some_and(|k| (k.b - k.a).dot(w.b - w.a) < 0.0) {
+            std::mem::swap(&mut w.a, &mut w.b);
+            w.layers.reverse();
+        }
+    }
+}
