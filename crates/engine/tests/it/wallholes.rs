@@ -92,3 +92,19 @@ fn a_duct_that_says_no_height_is_pierced_level_with_the_unit_it_goes_to_and_a_dr
     let drain = all.iter().find(|h| h["bottom"].as_f64().unwrap() < 1500.0).unwrap();
     assert!((970.0..=974.0).contains(&drain["bottom"].as_f64().unwrap()) && drain["certain"] == true, "{drain}");
 }
+
+#[test]
+fn walls_that_are_in_the_attached_storeys_are_said_to_be_there() {
+    let mut storey = session(Drawing::new_metric());
+    wall(&mut storey, 1.0);
+    let mut s = session(Drawing::new_metric());
+    let mut block = cadcraft_doc::Block::new("R+1");
+    block.entities = storey.doc().unwrap().model.clone();
+    s.doc_mut().unwrap().blocks.insert("R+1".into(), std::sync::Arc::new(block.clone()));
+    assert!(s.execute("wallholes", &json!({})).unwrap()["note"].is_null(), "a block of the drawing is no storey");
+    block.xref_path = Some("r1.dwg".into());
+    s.doc_mut().unwrap().blocks.insert("R+1".into(), std::sync::Arc::new(block));
+    assert!(s.execute("wallholes", &json!({})).unwrap()["note"].is_string());
+    wall(&mut s, 1.0);
+    assert!(s.execute("wallholes", &json!({})).unwrap()["note"].is_null(), "it has its own");
+}

@@ -39,5 +39,6 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             "bottom": q.bottom_mm.round(), "thickness": q.thick_mm.round(), "certain": q.certain,
         })
     };
-    Ok(json!({ "erased": erased, "toCheck": holes.iter().filter(|x| !x.1.certain).count(), "holes": holes.iter().map(one).collect::<Vec<_>>() }))
+    let r = json!({ "erased": erased, "toCheck": holes.iter().filter(|x| !x.1.certain).count(), "holes": holes.iter().map(one).collect::<Vec<_>>() });
+    Ok(super::noting_storeys(s, &[cadcraft_doc::WALL_APP], r))
 }

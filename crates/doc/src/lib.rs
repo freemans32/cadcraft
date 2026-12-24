@@ -710,6 +710,7 @@ impl Drawing {
 
 mod anno;
 pub use anno::*;
+mod attached;
 
 #[cfg(test)]
 mod tests;

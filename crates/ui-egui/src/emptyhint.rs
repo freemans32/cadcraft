@@ -66,12 +66,13 @@ pub const PHOTOVOLTAIC: Reads = Reads {
 /// Whether the drawing has something for `r`; else says what is missing, with the button that converts the plan.
 pub fn or_say(app: &mut CadApp, ui: &mut egui::Ui, r: &Reads) -> bool {
     // Stops at the first one found: only a drawing without any is read to its end.
-    let found = app
-        .session
-        .doc()
-        .is_ok_and(|d| d.model.iter().any(|e| e.common.xdata.iter().any(|t| t.code == 1001 && r.apps.iter().any(|a| t.value.starts_with(a)))));
-    if found {
+    if app.session.doc().is_ok_and(|d| d.holds_any(r.apps)) {
         return true;
+    }
+    if app.session.doc().is_ok_and(|d| d.only_attached_holds(r.apps)) {
+        ui.label(RichText::new(crate::tl!("What this reads is in the attached storeys: open the drawing of each storey.")).color(Tokens::get().warn));
+        ui.separator();
+        return false;
     }
     ui.label(RichText::new(crate::i18n::t(r.missing)).color(Tokens::get().warn));
     if r.converted && ui.button(crate::tl!("Convert Existing Drawing")).clicked() {

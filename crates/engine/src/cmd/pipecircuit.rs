@@ -84,5 +84,5 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let circuits: Vec<Value> = circuits.iter().map(one).collect();
     let given = [("staticHeight", height), ("safetyValve", valve), ("coldest", coldest), ("hottest", hottest), ("otherWater", other_water)];
     let supposed: Vec<&str> = given.iter().filter(|(_, v)| v.is_none()).map(|(k, _)| *k).collect();
-    Ok(json!({ "circuits": circuits, "supposed": supposed }))
+    Ok(super::noting_storeys(s, &[cadcraft_doc::PIPE_APP], json!({ "circuits": circuits, "supposed": supposed })))
 }
