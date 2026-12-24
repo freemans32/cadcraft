@@ -78,9 +78,8 @@ pub(super) fn outline_tol(ext: Bounds2) -> f64 {
     (ext.width() + ext.height()).max(1e-9) / 20000.0
 }
 
-/// The closed outline around `p` traced on `polys` ([`curves_around`]), gaps of up to `gap` between curve ends closed.
-pub(crate) fn loop_around(d: &Drawing, polys: &[Vec<Vec2>], ftol: f64, p: Vec2, gap: f64) -> Option<Vec<Vec2>> {
-    let ext = d.extents(&Space::Model);
+/// The closed outline around `p` traced on `polys` ([`curves_around`]) of a drawing with extents `ext`, gaps of up to `gap` between curve ends closed.
+pub(crate) fn loop_around(ext: Bounds2, polys: &[Vec<Vec2>], ftol: f64, p: Vec2, gap: f64) -> Option<Vec<Vec2>> {
     let tol = ((ext.width() + ext.height()) * 1e-9).max(1e-9);
     let polys = cadcraft_geom::region::snap_ends(polys, ftol, tol);
     cadcraft_geom::region::enclosing_loop_gap(&polys, p, tol, gap)

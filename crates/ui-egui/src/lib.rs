@@ -56,6 +56,7 @@ pub mod quantitiesdlg;
 pub mod takeoffdlg;
 pub mod climatemap;
 pub mod heatloaddlg;
+mod stepsline;
 pub mod titleblockdlg;
 pub mod wallstyledlg;
 // The Find and Replace window behind the FIND command.

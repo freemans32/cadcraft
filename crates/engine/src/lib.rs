@@ -20,7 +20,7 @@ pub mod blockedit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capped_read;
 pub mod cmd;
-pub use cmd::{converted_block_name, layer_key, made_here};
+pub use cmd::{ProjectSteps, StepCount, converted_block_name, layer_key, made_here, project_steps};
 pub mod disk_stamp;
 pub mod doc_path;
 pub mod drawlock;

@@ -183,6 +183,8 @@ pub struct Drawing {
     pub finishes: Vec<(String, String)>,
     /// The level the plan shows, and what it does with the others (not saved).
     pub level_view: LevelView,
+    /// While many objects are redrawn, the blocks they leave, looked at together at the end (see `redrawing`); `None` otherwise, not saved.
+    pub left_blocks: Option<Vec<String>>,
     /// Air terminal models the drawing defines (new terminals can also use
     /// [`standard_air_terminal_models`]).
     pub air_terminal_models: Vec<TerminalModel>,
@@ -319,6 +321,7 @@ impl Drawing {
             levels: Vec::new(),
             finishes: Vec::new(),
             level_view: LevelView::default(),
+            left_blocks: None,
             air_terminal_models: Vec::new(),
             part_models: Vec::new(),
             cable_types: Vec::new(),

@@ -366,14 +366,47 @@ impl crate::Drawing {
         Ok(())
     }
 
+    /// Runs `f`, which redraws many objects: the blocks they leave are looked for once at the end, not over the whole drawing for each.
+    pub fn redrawing<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        if self.left_blocks.is_some() {
+            return f(self);
+        }
+        self.left_blocks = Some(Vec::new());
+        let out = f(self);
+        let left = self.left_blocks.take().unwrap_or_default();
+        self.drop_unreferenced_hvac_blocks(left);
+        out
+    }
+
     /// Removes anonymous block `name` when no object refers to it.
     fn drop_unreferenced_hvac_block(&mut self, name: &str) {
-        let refers = |e: &std::sync::Arc<crate::Entity>| matches!(&e.kind, crate::EntityKind::Insert(i) if i.block.eq_ignore_ascii_case(name));
-        let used = self.model.iter().any(refers)
-            || self.layouts.iter().any(|l| l.entities.iter().any(refers))
-            || self.blocks.values().any(|b| b.entities.iter().any(refers) || b.array.as_ref().is_some_and(|a| a.source.eq_ignore_ascii_case(name)));
-        if !used && self.block(name).is_some_and(|b| b.anonymous) {
-            self.blocks.retain(|k, _| !k.eq_ignore_ascii_case(name));
+        match &mut self.left_blocks {
+            Some(left) => left.push(name.to_string()),
+            None => self.drop_unreferenced_hvac_blocks(vec![name.to_string()]),
+        }
+    }
+
+    fn drop_unreferenced_hvac_blocks(&mut self, mut left: Vec<String>) {
+        left.retain(|n| n.starts_with('*') && self.block(n).is_some_and(|b| b.anonymous));
+        let mut left: std::collections::HashSet<String> = left.into_iter().map(|n| n.to_ascii_lowercase()).collect();
+        if left.is_empty() {
+            return;
+        }
+        let mut used = |name: &str| {
+            // Few names are anonymous: the others are not worth a copy.
+            if name.starts_with('*') {
+                left.remove(&name.to_ascii_lowercase());
+            }
+        };
+        let stores = std::iter::once(&self.model).chain(self.layouts.iter().map(|l| &l.entities)).chain(self.blocks.values().map(|b| &b.entities));
+        for e in stores.flat_map(|s| s.iter()) {
+            if let crate::EntityKind::Insert(i) = &e.kind {
+                used(&i.block);
+            }
+        }
+        self.blocks.values().filter_map(|b| b.array.as_ref()).for_each(|a| used(&a.source));
+        if !left.is_empty() {
+            self.blocks.retain(|k, _| !left.contains(&k.to_ascii_lowercase()));
         }
     }
 

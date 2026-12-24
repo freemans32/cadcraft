@@ -148,9 +148,11 @@ pub(crate) fn after_command(s: &mut Session, before: Option<&std::sync::Arc<Draw
     let upside_down = st.doc.upside_down_labels_since(b, &space);
     if !upside_down.is_empty() {
         let d = std::sync::Arc::make_mut(&mut st.doc);
-        for h in upside_down {
-            d.upright_labels(h);
-        }
+        d.redrawing(|d| {
+            for h in upside_down {
+                d.upright_labels(h);
+            }
+        });
     }
 }
 

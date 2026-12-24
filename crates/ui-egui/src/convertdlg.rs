@@ -1746,12 +1746,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let (mut switched, mut recolour) = (false, false);
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
+    let steps = crate::stepsline::of(app, ctx);
+    let mut step = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
     let path = app.session.state().ok().and_then(|s| s.path.clone());
     let store = &mut app.convert_store;
     let mut office = false;
     let tool = crate::detach::Tool { key: "convert", title: crate::tl!("Convert Existing Drawing").to_string(), size: vec2(820.0, 560.0), raise: false, scroll: false };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
+        step = crate::stepsline::line(ui, &steps, crate::stepsline::Step::Plan);
         let tab_before = st.tab;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut st.tab, Tab::Auto, crate::tl!("Automatic conversion"));
@@ -2087,13 +2090,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             }
         });
     });
-    // Closing leaves nothing selected by the window.
-    if !*open_flag {
+    // Closing, or going to another step, leaves nothing selected by the window.
+    if !*open_flag || step.is_some() {
         if let Some(st) = app.convert_dlg.as_mut() {
             st.ticked.clear();
             st.ticked_blocks.clear();
         }
         highlight(app);
+        crate::stepsline::go(app, step);
         return;
     }
     let mut failed = None;

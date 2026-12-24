@@ -17,6 +17,9 @@ fn storey(dir: &std::path::Path, name: &str, long: f64) -> String {
             s.execute("line", &json!({"points": [[0, y + side], [long, y + side]]})).unwrap();
         }
     }
+    // A door in the wall, whose name the other storeys do not have.
+    let swing = s.execute("line", &json!({"points": [[2000, 0], [2900, 0]]})).unwrap()["handles"].clone();
+    s.execute("block", &json!({"name": format!("PORTE_{name}"), "handles": swing, "base": [2000, 0]})).unwrap();
     let path = dir.join(format!("{name}.dxf")).to_string_lossy().into_owned();
     s.execute("saveas", &json!({"path": path})).unwrap();
     path
@@ -36,13 +39,14 @@ fn each_file_is_converted_into_a_copy_with_the_choices_of_another_storey() {
     // The choices were made for the ground floor.
     let asked = json!({
         "files": files,
-        "plan": {"layers": {"RDC_MUR": "wall", "RDC_GAINE_SOUF": "none"}, "roles": ["wall"], "blocks": {}},
+        "plan": {"layers": {"RDC_MUR": "wall", "RDC_GAINE_SOUF": "none"}, "roles": ["wall", "door"], "blocks": {}},
         "ducts": {"layers": [{"name": "RDC_GAINE_SOUF", "as": "auto", "air": "supply", "height": 300}], "blocks": []},
     });
     let r = Session::new().execute("convertfiles", &asked).unwrap();
     let rows = r["files"].as_array().unwrap();
     assert!(rows.len() == 3 && rows[2]["error"].is_string(), "a file that cannot be read does not stop the others: {r}");
     for (row, long) in rows.iter().zip([6000.0, 9000.0]) {
+        assert_eq!(row["blocksUnknown"], 1, "its door was read by its name: {row}");
         let mut s = Session::new();
         s.execute("open", &json!({"path": row["saved"]})).unwrap();
         let d = s.doc().unwrap();

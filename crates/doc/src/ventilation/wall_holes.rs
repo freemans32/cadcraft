@@ -299,9 +299,7 @@ impl Drawing {
         for (h, _) in &old {
             self.model.remove(*h);
         }
-        for (_, block) in &old {
-            self.drop_unreferenced_hvac_block(block);
-        }
+        self.drop_unreferenced_hvac_blocks(old.iter().map(|o| o.1.clone()).collect());
         old.len()
     }
 }

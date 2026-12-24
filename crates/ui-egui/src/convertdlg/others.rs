@@ -159,6 +159,10 @@ fn report(ui: &mut egui::Ui, answer: &Answer) {
         let copy = name_of(f["saved"].as_str().unwrap_or(""));
         ui.label(crate::tf!("{name}: {n} objects made, in {copy}", name = name, n = f["objects"].as_u64().unwrap_or(0), copy = copy));
         let (unknown, problems) = (f["layersUnknown"].as_u64().unwrap_or(0), f["problems"].as_array().map_or(0, Vec::len));
+        let guessed = f["blocksUnknown"].as_u64().unwrap_or(0);
+        if guessed > 0 {
+            ui.label(RichText::new(crate::tf!("Blocks the first plan did not have, read by their names: {n}", n = guessed)).color(warn));
+        }
         if unknown > 0 || problems > 0 {
             let text = crate::tf!("Layers the first plan did not have, left as they are: {n}; places to check: {p}", n = unknown, p = problems);
             ui.label(RichText::new(text).color(warn));
