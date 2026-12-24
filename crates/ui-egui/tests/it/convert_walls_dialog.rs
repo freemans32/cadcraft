@@ -157,3 +157,29 @@ fn a_second_conversion_does_not_draw_the_walls_again() {
     h.run_steps(4);
     assert!(again(&h));
 }
+
+/// Before converting, each object is in the colour of what it becomes; turned off, converted or closed, the plan is itself again.
+#[test]
+fn the_plan_shows_in_colours_what_the_conversion_will_make() {
+    let line = |l, y| (l, "line", json!({"points": [[0, y], [5000, y]]}));
+    let door = ("A-PORTE", "arc", json!({"center": [1000, 200], "radius": 900, "start": 0, "end": 90}));
+    let mut h = dialog_with(&[line("A-MURS", 0), line("A-MURS", 200), door, line("DIVERS", 9000)], &[]);
+    let color = |h: &Harness<'static, CadApp>, l: &str| {
+        let e = h.state().session.doc().unwrap().model.iter().find(|e| e.common.layer == l).unwrap().handle;
+        h.state().canvas.tints.color_of(e)
+    };
+    assert!(color(&h, "A-MURS").is_some() && color(&h, "A-PORTE").is_some());
+    assert_ne!(color(&h, "A-MURS"), color(&h, "A-PORTE"));
+    assert_eq!(color(&h, "DIVERS"), None);
+    assert!(h.state().session.selection().is_empty(), "the colours take the place of the selection");
+    assert!(h.query_by_label("Walls and structure: 2").is_some());
+    h.get_by_label("Show in colours on the plan").click();
+    h.run_steps(4);
+    assert!(h.state().canvas.tints.is_empty());
+    h.get_by_label("Show in colours on the plan").click();
+    h.run_steps(4);
+    assert!(!h.state().canvas.tints.is_empty());
+    h.state_mut().ui.dialog = None;
+    h.run_steps(4);
+    assert!(h.state().canvas.tints.is_empty());
+}
