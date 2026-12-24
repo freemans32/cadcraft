@@ -461,7 +461,7 @@ fn the_fittings_are_read_from_where_pipes_meet_and_cross() {
     // The takeoff counts them with the size of the largest pipe.
     let t = d.takeoff("").unwrap();
     assert!(t.fittings.iter().any(|f| f.name == "Pipe elbow 90°" && f.count == 1), "{:?}", t.fittings);
-    assert!(t.fittings.iter().any(|f| f.name == "Pipe reducer" && f.size.contains('→')));
+    assert!(t.fittings.iter().any(|f| f.name == "Pipe reducer" && f.size.contains('/')));
 }
 
 #[test]

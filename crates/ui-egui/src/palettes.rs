@@ -13,6 +13,7 @@ use crate::theme::Tokens;
 pub(crate) mod building;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
+mod ductsizes;
 mod electricity;
 mod furniture;
 mod hvachelp;

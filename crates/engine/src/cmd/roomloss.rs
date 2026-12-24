@@ -38,7 +38,7 @@ fn distance(outline: &[Vec2], p: Vec2) -> f64 {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    let criteria = super::duct::criteria(p)?;
+    let criteria = super::duct::criteria(s.doc()?, p)?;
     let d = s.doc()?;
     let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
     // The rooms: name, handle and outline.

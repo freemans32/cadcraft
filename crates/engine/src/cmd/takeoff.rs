@@ -135,7 +135,7 @@ fn r(v: f64, places: i32) -> f64 {
 /// The calculation of each network as sizing computes it now (the same criteria and the same reducers),
 /// without changing the drawing.
 fn calc_note(s: &Session, p: &Value) -> Result<CalcNote> {
-    let criteria = super::duct::criteria(p)?;
+    let criteria = super::duct::criteria(s.doc()?, p)?;
     let d = s.doc()?;
     let mut note = CalcNote::default();
     for net in d.duct_networks().map_err(|e| other(e.to_string()))? {
@@ -166,6 +166,7 @@ fn calc_note(s: &Session, p: &Value) -> Result<CalcNote> {
                 governing: match g.governing {
                     Governing::Velocity => "velocity",
                     Governing::Friction => "friction",
+                    Governing::Minimum => "minimum",
                     Governing::Imposed => "imposed",
                     Governing::Largest => "largest",
                 }

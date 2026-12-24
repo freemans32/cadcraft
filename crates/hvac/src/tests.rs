@@ -397,3 +397,21 @@ fn a_dwelling_must_extract_at_the_least_what_article_4_asks_and_a_self_adjusting
     assert!(floor.iter().all(|m| m.1.is_none()));
     assert_eq!(dwelling_minimum(12, false), dwelling_minimum(7, false), "seven and more");
 }
+
+/// The smallest diameter made decides, and says so, only where a smaller duct would do; an imposed one stays.
+#[test]
+fn no_duct_is_sized_under_the_smallest_diameter_but_one_imposed() {
+    let sized = |flow_m3h: f64, min_diameter_mm: f64, diameter_mm: Option<f64>| {
+        let terminal = Some(Terminal { flow_m3h, pressure_drop_pa: 0.0 });
+        let one = Segment { length_m: 2.0, kind: SegmentKind::Connection, terminal, diameter_mm, ..Default::default() };
+        let r = size_network(&Network { segments: vec![one] }, &DesignCriteria { min_diameter_mm, ..Default::default() }).unwrap();
+        (r.segments[0].diameter_mm, r.segments[0].governing)
+    };
+    assert_eq!(sized(30.0, 125.0, None), (125.0, Governing::Minimum));
+    assert!(sized(30.0, 80.0, None).0 < 125.0);
+    for flow in [200.0, 900.0] {
+        assert_eq!(sized(flow, 125.0, None), sized(flow, 0.0, None), "a large flow does not change");
+    }
+    assert_eq!(sized(30.0, 125.0, Some(80.0)), (80.0, Governing::Imposed));
+    assert!(DesignCriteria { min_diameter_mm: 5_000.0, ..Default::default() }.checked().is_err(), "none is that large");
+}

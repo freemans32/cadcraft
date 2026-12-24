@@ -191,7 +191,7 @@ fn classify(pipes: &[P], n: &Node) -> Option<PipeFitting> {
                     return None;
                 }
                 let (big, small) = if size_rank(&qa.p) >= size_rank(&qb.p) { (qa, qb) } else { (qb, qa) };
-                return Some(make(PipeFittingKind::Reducer, format!("{} → {}", big.p.size_text(), small.p.size_text())));
+                return Some(make(PipeFittingKind::Reducer, format!("{} / {}", big.p.size_text(), small.p.size_text())));
             }
             Some(make(elbow_kind(bend), biggest.p.size_text()))
         }

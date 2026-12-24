@@ -1664,7 +1664,7 @@ fn the_takeoff_counts_fittings_accessories_risers_and_units_of_the_level() {
     let h = d.model.iter().filter_map(|e| d.duct_ends(e.handle).map(|_| e.handle)).nth(1).unwrap();
     d.regenerate_duct(h, &p).unwrap();
     let q = d.takeoff("").unwrap();
-    assert!(q.fittings.iter().any(|c| c.name == "Reducer" && c.size.starts_with("315 → ")), "{:?}", q.fittings);
+    assert!(q.fittings.iter().any(|c| c.name == "Reducer" && c.size.starts_with("315 / ")), "{:?}", q.fittings);
     // CSV: cells separated by `;`, a cell with a `;` or a quote is quoted.
     let csv = q.to_csv(false);
     assert!(csv.starts_with("Level;\n") && csv.contains("Ducts\n"), "{csv}");

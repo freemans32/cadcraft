@@ -122,7 +122,7 @@ fn standard_models_are_valid_and_the_smallest_fitting_one_is_chosen() {
     assert_eq!(pick(TerminalKind::SquareCeiling, 251.0).as_deref(), Some("SQ600-200"));
     assert_eq!(pick(TerminalKind::Round, 120.0).as_deref(), Some("RD160"));
     assert_eq!(pick(TerminalKind::Extract, 75.0).as_deref(), Some("EX125"));
-    assert_eq!(pick(TerminalKind::SquareCeiling, 401.0), None);
+    assert_eq!(pick(TerminalKind::SquareCeiling, 951.0), None);
 }
 
 fn terminal(name: &str, flow: f64) -> TerminalParams {
@@ -299,4 +299,28 @@ fn the_arrow_and_duct_layers_get_their_colours() {
     use cadcraft_color::{Color, Rgb};
     assert_eq!(color(AIR_SUPPLY_LAYER), Some(Color::True(Rgb(0x1e, 0x90, 0xff))));
     assert_eq!(color(AIR_EXTRACT_LAYER), Some(Color::True(Rgb(0xff, 0x4d, 0xb8))));
+}
+
+/// The larger models carry what none did; a flow that had a model keeps it.
+#[test]
+fn the_larger_models_change_no_choice_already_made() {
+    let all = standard_air_terminal_models();
+    let added = ["SQ600-250", "SQ600-315", "RD315", "RG600x300", "LN1500-2", "LN1500-3"];
+    let before: Vec<_> = all.iter().filter(|m| !added.contains(&m.name.as_str())).cloned().collect();
+    assert_eq!(all.len(), before.len() + added.len());
+    let mut gained = 0;
+    for kind in TerminalKind::ALL {
+        for flow in (10..1500).step_by(10).map(f64::from) {
+            let (old, new) = (smallest_model_for(&before, kind, flow), smallest_model_for(&all, kind, flow));
+            assert!(old.is_none() || old == new, "{kind:?} {flow}");
+            gained += usize::from(old.is_none() && new.is_some());
+        }
+    }
+    assert!(gained > 0);
+    // At the speed of the others of their kind in the connection.
+    for m in &all {
+        let speed = |m: &TerminalModel| m.max_flow_m3h / m.neck_mm.powi(2);
+        let near = before.iter().filter(|o| o.kind == m.kind).map(speed).fold(0.0, f64::max);
+        assert!(speed(m) <= 1.05 * near, "{}", m.name);
+    }
 }

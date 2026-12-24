@@ -388,6 +388,7 @@ fn the_colours_of_pipes_and_ducts_survive_dxf_and_dwg() {
 #[test]
 fn heating_load_settings_survive_a_save() {
     let mut d = Drawing::new_metric();
+    d.duct_sizing = cadcraft_doc::DuctSizing { min_diameter_mm: 80.0, max_velocity_main: 5.0, ..Default::default() };
     d.heat_load = cadcraft_doc::HeatLoadSettings {
         period: cadcraft_doc::BuildPeriod::From1989,
         zone: cadcraft_doc::ClimateZone::H2,
@@ -398,4 +399,5 @@ fn heating_load_settings_survive_a_save() {
     };
     let back = cadcraft_io::read(&cadcraft_io::write(&d, "heat.dxf").expect("write"), "heat.dxf").expect("read");
     assert_eq!(back.heat_load, d.heat_load);
+    assert_eq!(back.duct_sizing, d.duct_sizing);
 }

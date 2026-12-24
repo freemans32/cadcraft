@@ -55,7 +55,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(SpaceEditM::new(s)))),
         CommandSpec::new("airterminaledit", "Edit Air Terminal", run_airterminaledit)
             .params(
-                "{handle | handles, model? (a name or auto), type?, flow? (m³/h), air?: supply|extract|fresh|exhaust, rotation? (degrees)} \
+                "{handle | handles, model? (a name or auto), type?, flow? (m³/h), air?: supply|extract|fresh|exhaust, rotation? (degrees), \
+                 neck? (mm: the duct connection of these terminals alone, their model and the others keep theirs)} \
                  → {regenerated}",
             )
             .interactive(|s| Ok(Box::new(TerminalEditM::new(s)))),
@@ -1241,6 +1242,8 @@ struct TerminalChange {
     kind: Option<TerminalKind>,
     flow: Option<f64>,
     air: Option<AirDirection>,
+    /// The duct connection of these terminals, mm: neither their model nor the other terminals change.
+    neck: Option<f64>,
     /// Radians.
     rotation: Option<f64>,
     /// The altitude of the underside, mm: given, or cleared.
@@ -1277,11 +1280,15 @@ fn edit_terminals(s: &mut Session, hs: &[Handle], c: &TerminalChange) -> Result<
             _ if auto => p.model = choose_model(d, "", p.model.kind, p.flow_m3h)?,
             _ => {}
         }
+        let library = p.model.clone();
+        if let Some(neck) = c.neck {
+            p.model = p.model.with_neck(neck).map_err(doc_err)?;
+        }
         p.validate().map_err(doc_err)?;
-        next.push((h, p));
+        next.push((h, p, library));
     }
     let d = s.doc_mut()?;
-    for (h, p) in &next {
+    for (h, p, library) in &next {
         d.regenerate_air_terminal(*h, p).map_err(doc_err)?;
         if let Some(r) = c.rotation {
             d.modify_entity(*h, |e| {
@@ -1292,7 +1299,7 @@ fn edit_terminals(s: &mut Session, hs: &[Handle], c: &TerminalChange) -> Result<
             .map_err(doc_err)?;
         }
         if d.air_terminal_model(&p.model.name).is_none() {
-            d.air_terminal_models.push(p.model.clone());
+            d.air_terminal_models.push(library.clone());
         }
     }
     Ok(next.len())
@@ -1372,6 +1379,7 @@ fn run_airterminaledit(s: &mut Session, p: &Value) -> Result<Value> {
             None | Some(Value::Null) => None,
             Some(v) => Some(v.as_f64().filter(|a| a.is_finite()).ok_or_else(|| bad(CMD, "`rotation` must be a number"))?.to_radians()),
         },
+        neck: positive_param(CMD, p, "neck")?,
         altitude: super::altitude_param(CMD, p)?,
     };
     let n = edit_terminals(s, &hs, &c)?;
