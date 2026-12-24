@@ -736,7 +736,7 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
             continue;
         }
         // (what a window's block shows of its side is not read: it opens to the inside)
-        let flips = if kind == "window" { json!({}) } else { json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] }) };
+        let flips = if kind == "window" { json!({}) } else { json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"], "openDeg": c["openDeg"] }) };
         if add_opening(s, at, kind, w, &flips, ANY_FIT).is_ok() {
             done.made += 1;
             if let Some(h) = Handle::parse_hex(block) {

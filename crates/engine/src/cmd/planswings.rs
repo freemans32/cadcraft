@@ -1,9 +1,9 @@
 //! Doors known by their swing: a quarter of a circle beside a gap of a wall, as wide as its radius, is a door whatever the layer or the block
 //! it is drawn on. Without its door a gap stays open, and the rooms on both sides are never closed.
 
-use std::f64::consts::{SQRT_2, TAU};
+use std::f64::consts::TAU;
 
-use cadcraft_doc::{Drawing, EntityKind, EntityStore, Handle};
+use cadcraft_doc::{Drawing, DrawnSwing, EntityKind, EntityStore, Handle, SWING_DEG, straight_sides};
 use cadcraft_geom::{Mat3, Vec2};
 
 /// Most objects read, inside the blocks included.
@@ -15,18 +15,39 @@ const JAMB_MM: f64 = 150.0;
 /// How much wider than the leaf the gap may be, mm: its frame, and the bit of wall left at each jamb.
 const FRAME_MM: f64 = 2.0 * JAMB_MM;
 
-/// The swing of a door: its hinge, the two ends of its arc, the middle of the arc, and the object of model space it is or is in.
+/// The swing of a door, the object of model space it is or is in, and the straight lines drawn from its hinge: its leaf is one of them.
 pub(super) struct Swing {
-    pub(super) hinge: Vec2,
-    pub(super) ends: [Vec2; 2],
-    pub(super) tip: Vec2,
+    pub(super) drawn: DrawnSwing,
     pub(super) source: Handle,
+    pub(super) sides: Vec<(Vec2, Vec2)>,
+}
+
+impl std::ops::Deref for Swing {
+    type Target = DrawnSwing;
+    fn deref(&self) -> &DrawnSwing {
+        &self.drawn
+    }
 }
 
 impl Swing {
     pub(super) fn radius(&self) -> f64 {
         self.hinge.dist(self.ends[0])
     }
+}
+
+/// What a layer says of the lines on it, for the swings: nothing of what they are, or that they are doors.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Says {
+    Nothing,
+    Doors,
+}
+
+/// The swings read so far, and the straight lines that may be their leaves.
+#[derive(Default)]
+struct Found {
+    read: usize,
+    swings: Vec<Swing>,
+    sides: Vec<(Vec2, Vec2)>,
 }
 
 /// An end of a wall: where it stops, the way it goes on, and the wall's thickness (mm), style and height.
@@ -47,25 +68,35 @@ pub(super) struct Doorway {
     pub(super) double: bool,
 }
 
-/// The swings of model space whose layer and blocks `silent` allows (those that say nothing of what they are).
-pub(super) fn swings(d: &Drawing, mm: f64, silent: &dyn Fn(&str) -> bool, silent_block: &dyn Fn(&str) -> bool) -> Vec<Swing> {
-    let mut out = Vec::new();
-    let mut read = 0;
+/// The swings of model space on the layers `says` reads (`None`: they are something else than doors), in and out of the blocks `silent_block`
+/// allows. On a layer that says nothing only a quarter of a circle is one; on those of the doors, any arc of a door ajar.
+pub(super) fn swings(d: &Drawing, mm: f64, says: &dyn Fn(&str) -> Option<Says>, silent_block: &dyn Fn(&str) -> bool) -> Vec<Swing> {
+    let mut out = Found::default();
     for e in d.model.iter() {
         let layer = e.common.layer.as_str();
         match &e.kind {
             EntityKind::Insert(i) if !super::planelements::made_here(e) && silent_block(&i.block) => {
                 if let Some(b) = d.block(&i.block) {
                     let at = Place { m: i.transform(b.base.xy()), layer, source: e.handle, depth: 1 };
-                    inside(d, &b.entities, &at, silent, silent_block, &mut read, &mut out);
+                    inside(d, &b.entities, &at, says, silent_block, mm, &mut out);
                 }
             }
-            k if silent(layer) => quarter(k, Mat3::IDENTITY, e.handle, &mut out),
-            _ => {}
+            k => {
+                if let Some(says) = says(layer) {
+                    out.add(k, Mat3::IDENTITY, e.handle, says, mm);
+                }
+            }
         }
     }
-    out.retain(|s| LEAF_MM.contains(&(s.radius() * mm)));
-    out
+    let mut swings = out.swings;
+    let mut from: Vec<(Vec2, Vec2)> = out.sides.iter().flat_map(|(a, b)| [(*a, *b), (*b, *a)]).collect();
+    from.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    for s in &mut swings {
+        let near = 0.15 * s.radius();
+        let first = from.partition_point(|(p, _)| p.x < s.hinge.x - near);
+        s.sides = from[first..].iter().take_while(|(p, _)| p.x <= s.hinge.x + near).filter(|(p, _)| p.dist(s.hinge) <= near).copied().collect();
+    }
+    swings
 }
 
 /// Where the objects of a block are placed.
@@ -80,14 +111,14 @@ fn inside(
     d: &Drawing,
     entities: &EntityStore,
     p: &Place<'_>,
-    silent: &dyn Fn(&str) -> bool,
+    says: &dyn Fn(&str) -> Option<Says>,
     silent_block: &dyn Fn(&str) -> bool,
-    read: &mut usize,
-    out: &mut Vec<Swing>,
+    mm: f64,
+    out: &mut Found,
 ) {
     for e in entities.iter() {
-        *read += 1;
-        if *read > MAX_READ {
+        out.read += 1;
+        if out.read > MAX_READ {
             return;
         }
         let layer = if e.common.layer == "0" { p.layer } else { e.common.layer.as_str() };
@@ -95,36 +126,51 @@ fn inside(
             EntityKind::Insert(i) if p.depth < 5 && silent_block(&i.block) => {
                 if let Some(b) = d.block(&i.block) {
                     let at = Place { m: p.m.then_before(i.transform(b.base.xy())), layer, source: p.source, depth: p.depth + 1 };
-                    inside(d, &b.entities, &at, silent, silent_block, read, out);
+                    inside(d, &b.entities, &at, says, silent_block, mm, out);
                 }
             }
-            k if silent(layer) => quarter(k, p.m, p.source, out),
-            _ => {}
+            k => {
+                if let Some(says) = says(layer) {
+                    out.add(k, p.m, p.source, says, mm);
+                }
+            }
         }
     }
 }
 
-/// The quarters of a circle `k` is or has among its sides.
-fn quarter(k: &EntityKind, m: Mat3, source: Handle, out: &mut Vec<Swing>) {
-    let mut add = |hinge: Vec2, a: Vec2, b: Vec2| {
-        let tip = hinge + ((a + b) / 2.0 - hinge) * SQRT_2;
-        out.push(Swing { hinge: m.apply(hinge), ends: [m.apply(a), m.apply(b)], tip: m.apply(tip), source });
-    };
-    match k {
-        EntityKind::Arc(a) if (75.0..=105.0).contains(&(a.end - a.start).rem_euclid(TAU).to_degrees()) => {
-            let c = a.center.xy();
-            add(c, c + Vec2::from_angle(a.start) * a.radius, c + Vec2::from_angle(a.end) * a.radius);
-        }
-        EntityKind::LwPolyline(p) => {
-            let close = p.vertices.first().filter(|_| p.closed);
-            for (u, v) in p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)) {
-                if (u.bulge.abs() - std::f64::consts::FRAC_PI_8.tan()).abs() < 0.03 {
-                    let half = (v.p - u.p) / 2.0;
-                    add(u.p + half + Vec2::new(-half.y, half.x) * u.bulge.signum(), u.p, v.p);
+impl Found {
+    /// Reads `k`, placed by `m`: the swings it is or has among its sides, and its straight sides as long as a leaf.
+    fn add(&mut self, k: &EntityKind, m: Mat3, source: Handle, says: Says, mm: f64) {
+        let sweeps = if says == Says::Doors { SWING_DEG } else { 75.0..=105.0 };
+        let mut add = |hinge: Vec2, ends: [Vec2; 2], tip: Vec2| {
+            let drawn = DrawnSwing { hinge: m.apply(hinge), ends: ends.map(|p| m.apply(p)), tip: m.apply(tip) };
+            if LEAF_MM.contains(&(drawn.hinge.dist(drawn.ends[0]) * mm)) {
+                self.swings.push(Swing { drawn, source, sides: Vec::new() });
+            }
+        };
+        match k {
+            EntityKind::Arc(a) => {
+                let sweep = (a.end - a.start).rem_euclid(TAU);
+                if sweeps.contains(&sweep.to_degrees()) {
+                    let on = |t: f64| a.center.xy() + Vec2::from_angle(t) * a.radius;
+                    add(a.center.xy(), [on(a.start), on(a.end)], on(a.start + sweep / 2.0));
                 }
             }
+            EntityKind::LwPolyline(p) => {
+                let close = p.vertices.first().filter(|_| p.closed);
+                for (u, v) in p.vertices.iter().zip(p.vertices.iter().skip(1).chain(close)) {
+                    let b = u.bulge;
+                    if sweeps.contains(&(4.0 * b.abs().atan()).to_degrees()) {
+                        let half = (v.p - u.p) / 2.0;
+                        let left = Vec2::new(-half.y, half.x);
+                        add(u.p + half + left * ((1.0 - b * b) / (2.0 * b)), [u.p, v.p], u.p + half - left * b);
+                    }
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        let leaves = straight_sides(k).into_iter().map(|(a, b)| (m.apply(a), m.apply(b)));
+        self.sides.extend(leaves.filter(|(a, b)| (0.8 * LEAF_MM.start()..=1.2 * LEAF_MM.end()).contains(&(a.dist(*b) * mm))));
     }
 }
 
