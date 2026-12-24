@@ -44,7 +44,8 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(canvas: Rect) -> Self {
-        let center = pos2(canvas.right() - 92.0, canvas.top() + 82.0);
+        // perso-3d (FORK-3D.md): room above the ring for the curved arrows.
+        let center = pos2(canvas.right() - 92.0, canvas.top() + if cfg!(feature = "3d") { 98.0 } else { 82.0 });
         let ring = 58.0;
         Layout {
             center,
@@ -148,8 +149,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, l: &Layout, twist: f64) {
     if let Some((id, params)) = action {
         let _ = app.run(id, params);
     }
-    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): arrows and corners that turn the view in 3D.
-    crate::main3d::plan_arrows(app, ui, l.center);
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): the cube of the 3D view, seen from above.
+    crate::main3d::plan_cube(app, ui, l.center, twist);
     if start_north {
         app.start("north");
     }

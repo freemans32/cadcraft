@@ -23,7 +23,7 @@ use crate::CadApp;
 use crate::element3d::Element;
 use crate::snap3d::{APERTURE, Near, Snap3, along};
 use crate::theme::Tokens;
-use crate::view3d::{CUBE_REACH, CubeHit, ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint, north_of};
+use crate::view3d::{CUBE_REACH, ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint, north_of};
 
 /// The south-east isometric view.
 const HOME: (f64, f64) = (-45.0, 35.264);
@@ -43,10 +43,26 @@ const VIEWS: [(&str, f64, f64); 10] = [
     ("NW Isometric", 135.0, 35.264),
 ];
 
+/// The views the bevels of the navigation cube add to those of the menu: down or up on a side at 45°, and between two sides.
+const BEVELS: [(&str, f64, f64); 12] = [
+    ("Front from Above", -90.0, 45.0),
+    ("Back from Above", 90.0, 45.0),
+    ("Left from Above", 180.0, 45.0),
+    ("Right from Above", 0.0, 45.0),
+    ("Front from Below", -90.0, -45.0),
+    ("Back from Below", 90.0, -45.0),
+    ("Left from Below", 180.0, -45.0),
+    ("Right from Below", 0.0, -45.0),
+    ("Front Left", -135.0, 0.0),
+    ("Front Right", -45.0, 0.0),
+    ("Back Left", 135.0, 0.0),
+    ("Back Right", 45.0, 0.0),
+];
+
 /// The name of the view from `yaw` and `pitch` (degrees).
 pub(crate) fn view_name(yaw: f64, pitch: f64) -> &'static str {
     let near = |y: f64| ((yaw - y).rem_euclid(360.0) + 0.5).rem_euclid(360.0) < 1.0;
-    match VIEWS.iter().find(|(_, y, p)| (pitch - p).abs() < 0.5 && (p.abs() > 89.0 || near(*y))) {
+    match VIEWS.iter().chain(&BEVELS).find(|(_, y, p)| (pitch - p).abs() < 0.5 && (p.abs() > 89.0 || near(*y))) {
         Some(v) => v.0,
         None if pitch < -1.0 => "View from Below",
         None => "Custom View",
@@ -539,44 +555,21 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     }
 }
 
-/// Over CADCraft's own cube in the plan view, centred at `c`: an arrow on each side and a chip at
-/// each corner, each looking at the drawing from there in 3D.
-pub fn plan_arrows(app: &mut CadApp, ui: &mut egui::Ui, c: Pos2) {
-    let tk = Tokens::get();
-    let arrow = |dir: egui::Vec2| {
-        let (tip, side) = (c + dir * 40.0, vec2(-dir.y, dir.x) * 8.0);
-        vec![tip, c + dir * 30.0 + side, c + dir * 30.0 - side]
+/// Over CADCraft's own cube in the plan view, centred at `c`: the cube of the 3D view seen from above. A bevel, a corner or an arrow looks
+/// at the drawing from there in 3D; a curved arrow turns the plan, held turned by `twist` radians, and the top face puts it straight.
+pub fn plan_cube(app: &mut CadApp, ui: &mut egui::Ui, c: Pos2, twist: f64) {
+    let cam = Camera { yaw: TOP.0 - twist.to_degrees(), pitch: TOP.1, ..Camera::default() };
+    let north = app.session.doc().map_or(0.0, north_of);
+    let Some((yaw, pitch)) = crate::view3d::solid(ui, c, &cam, north, Sense::click_and_drag()) else { return };
+    // The top face of a plan already straight shows it whole, as CADCraft's own does.
+    let (id, params) = if pitch < 89.0 {
+        ("ui.view3d.look", json!({"yaw": yaw, "pitch": pitch}))
+    } else if (yaw - cam.yaw).rem_euclid(360.0) > 1e-6 {
+        ("dview", json!({"twist": TOP.0 - yaw}))
+    } else {
+        ("zoom.extents", json!({}))
     };
-    let chip = |dx: f32, dy: f32| {
-        let at = c + vec2(dx, dy) * 29.0;
-        vec![at + vec2(-4.5, -4.5), at + vec2(4.5, -4.5), at + vec2(4.5, 4.5), at + vec2(-4.5, 4.5)]
-    };
-    let targets: [(Vec<Pos2>, &str, (f64, f64)); 8] = [
-        (arrow(vec2(0.0, 1.0)), "Front", (-90.0, 0.0)),
-        (arrow(vec2(0.0, -1.0)), "Back", (90.0, 0.0)),
-        (arrow(vec2(1.0, 0.0)), "Right", (0.0, 0.0)),
-        (arrow(vec2(-1.0, 0.0)), "Left", (180.0, 0.0)),
-        (chip(1.0, 1.0), "SE Isometric", HOME),
-        (chip(-1.0, 1.0), "SW Isometric", (-135.0, 35.264)),
-        (chip(1.0, -1.0), "NE Isometric", (45.0, 35.264)),
-        (chip(-1.0, -1.0), "NW Isometric", (135.0, 35.264)),
-    ];
-    let p = ui.painter();
-    let mut look = None;
-    for (pts, label, (yaw, pitch)) in &targets {
-        let r = Rect::from_points(pts).expand(3.0);
-        let resp = ui.interact(r, ui.scope_id().with(("perso3d.plan", *label)), Sense::click_and_drag());
-        let fill = if resp.hovered() { tk.accent } else { tk.control };
-        p.add(egui::Shape::convex_polygon(pts.clone(), fill, egui::Stroke::new(1.0, tk.border)));
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::t(label));
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(label)));
-        if resp.clicked() {
-            look = Some(json!({"yaw": yaw, "pitch": pitch}));
-        }
-    }
-    if let Some(params) = look
-        && let Err(e) = app.run("ui.view3d.look", params)
-    {
+    if let Err(e) = app.run(id, params) {
         app.session.echo(e);
     }
 }
@@ -638,8 +631,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
     picture(app, &ui.painter_at(rect), &Shown { rect, cam, size, ppp }, &u, m.tex.as_ref());
     let north = app.session.doc().map_or(0.0, north_of);
-    let on = if with_cube { cube(ui, rect, &cam, north, hover) } else { CubeHit::default() };
-    let face = on.face;
+    let on = with_cube.then(|| cube(ui, rect, &cam, north)).flatten();
     let facade = !m.styled && cam.pitch.abs() < 1e-6;
     let running = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
     // A point of the work plane, as the running command takes it.
@@ -706,7 +698,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
 
     // ---------- clicks ----------
-    let mut look: Option<Value> = on.clicked.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch}));
+    let look: Option<Value> = on.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch}));
     let mut input: Option<Input> = None;
     // The object clicked at a prompt that picks, and the point it was clicked at.
     let mut named: Option<(cadcraft_doc::Handle, Option<Vec2>)> = None;
@@ -716,10 +708,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if resp.clicked()
         && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
     {
-        if let Some((yaw, pitch)) = face {
-            // In 2D Wireframe, the Top face is the plan view.
-            look = Some(json!({"yaw": yaw, "pitch": pitch}));
-        } else if !on_cube(at) {
+        if !on_cube(at) {
             let (x, y) = (f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp);
             let under = m.frame.as_ref().and_then(|f| {
                 let k = f64::from(f.width) / f64::from(size[0]);

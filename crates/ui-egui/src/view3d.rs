@@ -18,24 +18,19 @@ use crate::theme::Tokens;
 /// Degrees turned per point dragged.
 pub(crate) const ORBIT_DEG_PER_POINT: f64 = 0.4;
 /// The navigation cube: half its side on screen (points).
-const CUBE_HALF: f32 = 22.0;
+const CUBE_HALF: f32 = 29.0;
+/// How much of a side, from its middle, the cube's edges and corners leave to its faces.
+const BEVEL: f64 = 0.3;
+/// Where the curved arrows are, from the cube's centre (points), and how far one turns the view (degrees).
+const TURN_RADIUS: f32 = 77.0;
+pub(crate) const TURN_DEG: f64 = 45.0;
 /// How far from the cube's centre the pointer is on the cube or its compass (points).
-pub(crate) const CUBE_REACH: f32 = 68.0;
+pub(crate) const CUBE_REACH: f32 = 72.0;
 /// The views from above and from below, X to the right (yaw, pitch).
 const TOP: (f64, f64) = (-90.0, 90.0);
 const BOTTOM: (f64, f64) = (-90.0, -90.0);
 /// The pitch of an isometric view (degrees).
 const ISO: f64 = 35.264;
-/// The cube's faces: outward normal, label, and the view looking at it (yaw, pitch).
-const FACES: [([f64; 3], &str, f64, f64); 6] = [
-    ([0.0, 0.0, 1.0], "Top", -90.0, 89.9),
-    ([0.0, 0.0, -1.0], "Bottom", -90.0, -89.9),
-    ([0.0, -1.0, 0.0], "Front", -90.0, 0.0),
-    ([0.0, 1.0, 0.0], "Back", 90.0, 0.0),
-    ([1.0, 0.0, 0.0], "Right", 0.0, 0.0),
-    ([-1.0, 0.0, 0.0], "Left", 180.0, 0.0),
-];
-
 #[derive(Default)]
 struct State {
     /// What the scene was built from: see [`fingerprint`].
@@ -165,8 +160,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         if let Some(t) = &st.tex {
             ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
-        let cube = cube(ui, rect, &cam, north_of(doc), resp.hover_pos());
-        if let Some((yaw, pitch)) = cube.clicked.or(cube.face.filter(|_| resp.clicked())) {
+        if let Some((yaw, pitch)) = cube(ui, rect, &cam, north_of(doc)) {
             let mut c = cam;
             (c.yaw, c.pitch) = (yaw, pitch);
             st.cam = Some(c);
@@ -191,31 +185,177 @@ pub(crate) fn north_of(d: &cadcraft_doc::Drawing) -> f64 {
     d.header.f64("NORTHDIRECTION", 0.0).to_degrees()
 }
 
-/// The views around the one from `yaw` and `pitch`, each with where its button is (screen
-/// directions, y down): the four arrows, then the four corners. A plan leads to its sides and
-/// isometric views, a side to its neighbours, the plan and the isometric views beside it, an
-/// isometric view to the next ones and the four sides.
-fn around(yaw: f64, pitch: f64) -> [((f32, f32), (f64, f64)); 8] {
+/// The views the four arrows around the cube lead to from `yaw` and `pitch`, each with where its arrow is (screen directions, y down). A
+/// plan leads to its sides, a side to its neighbours and the plan, a view between them to the next ones, the plan and below.
+fn around(yaw: f64, pitch: f64) -> [((f32, f32), (f64, f64)); 4] {
     let above = pitch >= 0.0;
-    let (sides, corners) = if pitch.abs() > 60.0 {
-        let y = (yaw / 90.0).round() * 90.0;
-        let iso = if above { ISO } else { -ISO };
-        // Up, down, right, left; then the near right, near left, far right and far left corners.
+    // To the nearest of the cube's own directions.
+    let near = |step: f64| (yaw / step).round() * step;
+    let [up, down, right, left] = if pitch.abs() > 60.0 {
+        let y = near(90.0);
         let (up, down) = if above { (y + 180.0, y) } else { (y, y + 180.0) };
-        ([(up, 0.0), (down, 0.0), (y + 90.0, 0.0), (y - 90.0, 0.0)], [(y + 45.0, iso), (y - 45.0, iso), (y + 135.0, iso), (y - 135.0, iso)])
+        [(up, 0.0), (down, 0.0), (y + 90.0, 0.0), (y - 90.0, 0.0)]
     } else if pitch.abs() < 17.0 {
-        let y = (yaw / 90.0).round() * 90.0;
-        ([TOP, BOTTOM, (y + 90.0, 0.0), (y - 90.0, 0.0)], [(y + 45.0, -ISO), (y - 45.0, -ISO), (y + 45.0, ISO), (y - 45.0, ISO)])
+        let y = near(90.0);
+        [TOP, BOTTOM, (y + 90.0, 0.0), (y - 90.0, 0.0)]
     } else {
-        let y = ((yaw - 45.0) / 90.0).round() * 90.0 + 45.0;
-        let (up, down, p) = if above { (TOP, (y, -ISO), ISO) } else { ((y, ISO), BOTTOM, -ISO) };
-        ([up, down, (y + 90.0, p), (y - 90.0, p)], [(y + 45.0, 0.0), (y - 45.0, 0.0), (y + 135.0, 0.0), (y - 135.0, 0.0)])
+        let y = near(45.0);
+        [if above { TOP } else { (y, -pitch) }, if above { (y, -pitch) } else { BOTTOM }, (y + 90.0, pitch), (y - 90.0, pitch)]
     };
-    // The near side of the ground is at the bottom of the screen from above, at the top from below.
-    let near = if above || pitch.abs() < 17.0 { 1.0 } else { -1.0 };
-    let at = [(0.0, -1.0), (0.0, 1.0), (1.0, 0.0), (-1.0, 0.0), (1.0, near), (-1.0, near), (1.0, -near), (-1.0, -near)];
-    let views = [sides, corners].concat();
-    std::array::from_fn(|i| (at[i], (180.0 - (180.0 - views[i].0).rem_euclid(360.0), views[i].1)))
+    [((0.0, -1.0), up), ((0.0, 1.0), down), ((1.0, 0.0), right), ((-1.0, 0.0), left)].map(|(at, (y, p))| (at, (turned(y), p)))
+}
+
+/// A yaw within ]-180, 180].
+fn turned(yaw: f64) -> f64 {
+    180.0 - (180.0 - yaw).rem_euclid(360.0)
+}
+
+/// A face of the navigation cube, or one of the bevels along its edges and at its corners: the way it looks out, and its corners.
+struct Facet {
+    out: Vec3,
+    corners: Vec<Vec3>,
+}
+
+impl Facet {
+    /// The view that looks at it (yaw, pitch): at 45° down on a side from the bevel above it, isometric from a corner.
+    fn view(&self) -> (f64, f64) {
+        let v = self.out;
+        match (v.x == 0.0 && v.y == 0.0, v.z > 0.0) {
+            (true, true) => TOP,
+            (true, false) => BOTTOM,
+            _ => (v.y.atan2(v.x).to_degrees(), v.z.atan2(v.x.hypot(v.y)).to_degrees()),
+        }
+    }
+
+    /// The side of the cube it is, `None` for a bevel.
+    fn label(&self) -> Option<&'static str> {
+        (self.out.x.abs() + self.out.y.abs() + self.out.z.abs() == 1.0).then(|| crate::main3d::view_name(self.view().0, self.view().1))
+    }
+}
+
+/// The 6 faces, 12 edges and 8 corners of the cube.
+fn facets() -> Vec<Facet> {
+    let (p, q) = (1.0 - BEVEL, 1.0 - 2.0 * BEVEL);
+    let signs = || (0..8).map(|i| [0, 1, 2].map(|b| if i >> b & 1 == 0 { 1.0 } else { -1.0 }));
+    let points: Vec<Vec3> = [[1.0, p, q], [1.0, q, p], [p, 1.0, q], [q, 1.0, p], [p, q, 1.0], [q, p, 1.0]]
+        .into_iter()
+        .flat_map(|v| signs().map(move |s| Vec3::new(v[0] * s[0], v[1] * s[1], v[2] * s[2])))
+        .collect();
+    let steps = || [-1.0, 0.0, 1.0].into_iter();
+    steps()
+        .flat_map(|x| steps().flat_map(move |y| steps().map(move |z| Vec3::new(x, y, z))))
+        .filter(|v| v.dot(*v) > 0.0)
+        .map(|out| {
+            let far = points.iter().map(|v| v.dot(out)).fold(f64::MIN, f64::max);
+            let mut corners: Vec<Vec3> = points.iter().copied().filter(|v| v.dot(out) > far - 1e-9).collect();
+            // In order around the way it looks.
+            let u = if out.x == 0.0 && out.y == 0.0 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(-out.y, out.x, 0.0) };
+            let v = out.cross(u);
+            let turn = |c: &Vec3| (c.dot(v) / v.dot(v).sqrt()).atan2(c.dot(u) / u.dot(u).sqrt());
+            corners.sort_by(|a, b| turn(a).total_cmp(&turn(b)));
+            Facet { out, corners }
+        })
+        .collect()
+}
+
+/// A button of the cube: focusable, with its name. `sense` also takes the drags where the canvas under it must not get them.
+fn button(ui: &egui::Ui, r: egui::Rect, id: &str, name: &str, sense: egui::Sense) -> egui::Response {
+    let resp = ui.interact(r, ui.scope_id().with(("perso3d.cube", id)), sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(name)));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Whether `p` is inside the convex outline `pts`.
+fn within(pts: &[egui::Pos2], p: egui::Pos2) -> bool {
+    let side = |(a, b): (&egui::Pos2, &egui::Pos2)| (*b - *a).x * (p - *a).y - (*b - *a).y * (p - *a).x;
+    let s: Vec<f32> = pts.iter().zip(pts.iter().cycle().skip(1)).map(side).collect();
+    s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
+}
+
+/// Draws the cube itself at `center`, turned as the camera looks, with the four arrows around it and the two curved ones above. Returns
+/// the view chosen by a click.
+pub(crate) fn solid(ui: &egui::Ui, center: egui::Pos2, cam: &Camera, north: f64, sense: egui::Sense) -> Option<(f64, f64)> {
+    let tk = Tokens::get();
+    let painter = ui.painter();
+    let (back, right, up) = cam.axes();
+    let screen = |p: Vec3| center + egui::vec2(p.dot(right) as f32, -p.dot(up) as f32) * CUBE_HALF;
+    let mut clicked = None;
+    let seen: Vec<(Facet, Vec<egui::Pos2>, egui::Response)> = facets()
+        .into_iter()
+        .filter(|f| f.out.dot(back) > 0.05)
+        .map(|f| {
+            let pts: Vec<egui::Pos2> = f.corners.iter().map(|c| screen(*c)).collect();
+            let (yaw, pitch) = f.view();
+            let id = format!("{:?}", (f.out.x as i8, f.out.y as i8, f.out.z as i8));
+            let resp = button(ui, egui::Rect::from_points(&pts), &id, crate::main3d::view_name(yaw, pitch), sense);
+            (f, pts, resp)
+        })
+        .collect();
+    // The boxes around the bevels overlap: the pointer is on the one whose outline it is in.
+    let pointer = seen.iter().find_map(|s| s.2.hover_pos());
+    let under = pointer.and_then(|p| seen.iter().position(|s| within(&s.1, p)));
+    for (i, (f, pts, resp)) in seen.iter().enumerate() {
+        let hot = under == Some(i) || resp.has_focus();
+        let fill = match (hot, f.label().is_some()) {
+            (true, _) => tk.accent,
+            (false, true) => tk.control,
+            (false, false) => tk.control.lerp_to_gamma(tk.text, 0.3),
+        };
+        painter.add(egui::Shape::convex_polygon(pts.clone(), fill, egui::Stroke::new(1.0, tk.border)));
+        if let Some(label) = f.label().filter(|_| f.out.dot(back) > 0.35) {
+            let at = screen(f.out);
+            // A face seen at an angle is narrower.
+            let size = if f.out.dot(back) > 0.9 { 10.5 } else { 8.5 };
+            let (label, font) = (crate::i18n::t(label), egui::FontId::proportional(size));
+            if f.out.z != 0.0 {
+                painter.text(at, egui::Align2::CENTER_CENTER, label, font, tk.text);
+            } else {
+                // A side also says which way it faces.
+                painter.text(at, egui::Align2::CENTER_BOTTOM, label, font.clone(), tk.text);
+                painter.text(at, egui::Align2::CENTER_TOP, crate::i18n::t(bearing(f.view().0, north)), font, tk.text);
+            }
+        }
+        if resp.clicked() {
+            // By the keyboard it is the one with the focus.
+            let at = if resp.clicked_by(egui::PointerButton::Primary) && pointer.is_some() { under } else { Some(i) };
+            clicked = at.and_then(|i| seen.get(i)).map(|s| s.0.view());
+        }
+    }
+    if let Some(s) = under.and_then(|i| seen.get(i)) {
+        let (yaw, pitch) = s.0.view();
+        if let Some(r) = seen.iter().find(|s| s.2.hovered()) {
+            r.2.clone().on_hover_text(crate::i18n::t(crate::main3d::view_name(yaw, pitch)));
+        }
+    }
+    let ink = |r: &egui::Response| if r.hovered() || r.has_focus() { tk.accent } else { tk.control.lerp_to_gamma(tk.text, 0.5) };
+    for (i, ((dx, dy), view)) in around(cam.yaw, cam.pitch).into_iter().enumerate() {
+        let (d, side) = (egui::vec2(dx, dy), egui::vec2(-dy, dx) * 8.0);
+        let pts = vec![center + d * 51.0, center + d * 41.0 + side, center + d * 41.0 - side];
+        let name = crate::main3d::view_name(view.0, view.1);
+        let resp = button(ui, egui::Rect::from_points(&pts).expand(3.0), &i.to_string(), name, sense).on_hover_text(crate::i18n::t(name));
+        painter.add(egui::Shape::convex_polygon(pts, ink(&resp), egui::Stroke::new(1.0, tk.border)));
+        if resp.clicked() {
+            clicked = Some(view);
+        }
+    }
+    for (way, name) in [(1.0_f32, "Turn the view counterclockwise"), (-1.0, "Turn the view clockwise")] {
+        // From near the top of the ring down to its side, the head at the end.
+        let at = |deg: f32, r: f32| center + egui::vec2(-way * deg.to_radians().sin(), -deg.to_radians().cos()) * r;
+        let (tail, neck, tip) = (9.0, 25.0, 34.0);
+        let body: Vec<egui::Pos2> = (0..=8).map(|i| at(tail + (neck - tail) * i as f32 / 8.0, TURN_RADIUS)).collect();
+        let head = vec![at(tip, TURN_RADIUS), at(neck, TURN_RADIUS + 7.0), at(neck, TURN_RADIUS - 7.0)];
+        let all: Vec<egui::Pos2> = body.iter().chain(&head).copied().collect();
+        let resp = button(ui, egui::Rect::from_points(&all).expand(3.0), name, name, sense).on_hover_text(crate::i18n::t(name));
+        painter.add(egui::Shape::line(body.clone(), egui::Stroke::new(7.0, tk.border)));
+        painter.add(egui::Shape::line(body, egui::Stroke::new(5.0, ink(&resp))));
+        painter.add(egui::Shape::convex_polygon(head, ink(&resp), egui::Stroke::new(1.0, tk.border)));
+        if resp.clicked() {
+            // What is drawn follows the arrow: the eye goes round the other way, from above.
+            let way = if cam.pitch < 0.0 { way } else { -way };
+            clicked = Some((turned(cam.yaw + f64::from(way) * TURN_DEG), cam.pitch));
+        }
+    }
+    clicked
 }
 
 /// The letters of the compass around a view: where each is, as a screen direction (y down), and
@@ -246,99 +386,34 @@ fn bearing(deg: f64, north: f64) -> &'static str {
     ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].get(i).copied().unwrap_or("N")
 }
 
-/// What the pointer does on the cube: the view of the face under it, and the view chosen by a
-/// click on the compass around it.
-#[derive(Default)]
-pub(crate) struct CubeHit {
-    pub face: Option<(f64, f64)>,
-    pub clicked: Option<(f64, f64)>,
-}
-
-/// Draws the navigation cube in the view's top right corner, turned as the camera looks, in the
-/// compass the plan view has: a ring with the cardinal points (`north`: see [`north_of`]), an
-/// arrow on each side and a chip at each corner ([`around`]), and the home button.
-pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, north: f64, pointer: Option<egui::Pos2>) -> CubeHit {
+/// Draws the navigation cube ([`solid`]) in the view's top right corner, in the compass the plan view has: a ring with the cardinal points
+/// (`north`: see [`north_of`]) and the home button. Returns the view chosen by a click.
+pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, north: f64) -> Option<(f64, f64)> {
     let tk = Tokens::get();
-    let (back, right, up) = cam.axes();
     let place = crate::viewcube::Layout::new(rect);
     let center = place.center;
-    let screen = |p: Vec3| center + egui::vec2(p.dot(right) as f32, -p.dot(up) as f32) * CUBE_HALF;
     let painter = ui.painter_at(rect);
-    let mut hit = CubeHit::default();
     // The canvas colour under it, for its letters to read over a light sky or model.
     painter.circle_filled(center, place.ring + 13.0, tk.canvas.gamma_multiply(0.7));
     painter.circle_stroke(center, place.ring, egui::Stroke::new(9.0, tk.control));
     painter.circle_stroke(center, place.ring + 4.5, egui::Stroke::new(1.0, tk.border));
-    for (n, label, yaw, pitch) in FACES {
-        let n = Vec3::new(n[0], n[1], n[2]);
-        let facing = n.dot(back);
-        if facing <= 1e-3 {
-            continue;
-        }
-        // Two axes square to the normal span the face.
-        let u = if n.z.abs() > 0.5 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 0.0, 1.0) };
-        let v = n.cross(u);
-        let pts: Vec<egui::Pos2> = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)].iter().map(|&(a, b)| screen(n + u * a + v * b)).collect();
-        let inside = pointer.is_some_and(|p| {
-            let side = |a: egui::Pos2, b: egui::Pos2| (b - a).x * (p - a).y - (b - a).y * (p - a).x;
-            let s: Vec<f32> = (0..4).map(|i| side(pts[i], pts[(i + 1) % 4])).collect();
-            s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
-        });
-        if inside {
-            hit.face = Some((yaw, pitch));
-        }
-        let fill = if inside { tk.control_hover } else { tk.control };
-        painter.add(egui::Shape::convex_polygon(pts.clone(), fill, egui::Stroke::new(1.0, tk.border)));
-        if facing > 0.35 {
-            let at = screen(n);
-            // A face seen at an angle is narrower.
-            let size = if facing > 0.9 { 10.0 } else { 8.5 };
-            let (label, font) = (crate::i18n::t(label), egui::FontId::proportional(size));
-            if n.z.abs() > 0.5 {
-                painter.text(at, egui::Align2::CENTER_CENTER, label, font, tk.text);
-            } else {
-                // A side also says which way it faces.
-                painter.text(at, egui::Align2::CENTER_BOTTOM, label, font.clone(), tk.text);
-                painter.text(at, egui::Align2::CENTER_TOP, crate::i18n::t(bearing(yaw, north)), font, tk.text);
-            }
-        }
-    }
-    let button = |r: egui::Rect, id: &str, name: &str| {
-        let resp = ui.interact(r, ui.scope_id().with(("perso3d.cube", id)), egui::Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(name)));
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::t(name))
-    };
-    for (i, ((dx, dy), view)) in around(cam.yaw, cam.pitch).into_iter().enumerate() {
-        let d = egui::vec2(dx, dy);
-        let pts = if i < 4 {
-            let side = egui::vec2(-dy, dx) * 8.0;
-            vec![center + d * 51.0, center + d * 41.0 + side, center + d * 41.0 - side]
-        } else {
-            let (at, r) = (center + d * 31.0, 4.5);
-            vec![at + egui::vec2(-r, -r), at + egui::vec2(r, -r), at + egui::vec2(r, r), at + egui::vec2(-r, r)]
-        };
-        let resp = button(egui::Rect::from_points(&pts).expand(3.0), &i.to_string(), crate::main3d::view_name(view.0, view.1));
-        let fill = if resp.hovered() || resp.has_focus() { tk.accent } else { tk.control };
-        painter.add(egui::Shape::convex_polygon(pts, fill, egui::Stroke::new(1.0, tk.border)));
-        if resp.clicked() {
-            hit.clicked = Some(view);
-        }
-    }
+    let mut clicked = solid(ui, center, cam, north, egui::Sense::click());
     for (l, d, view) in letters(cam, north) {
         let at = center + d * (place.ring + 1.0);
-        let resp = button(egui::Rect::from_center_size(at, egui::vec2(18.0, 18.0)), l, crate::main3d::view_name(view.0, view.1));
+        let name = crate::main3d::view_name(view.0, view.1);
+        let resp = button(ui, egui::Rect::from_center_size(at, egui::vec2(18.0, 18.0)), l, name, egui::Sense::click()).on_hover_text(crate::i18n::t(name));
         let ink = if resp.hovered() || resp.has_focus() { tk.accent } else { tk.canvas_ink };
         painter.text(at, egui::Align2::CENTER_CENTER, crate::i18n::t(l), egui::FontId::proportional(17.0), ink);
         if resp.clicked() {
-            hit.clicked = Some(view);
+            clicked = Some(view);
         }
     }
-    let home = button(place.home, "home", "Home");
+    let home = button(ui, place.home, "home", "Home", egui::Sense::click()).on_hover_text(crate::i18n::t("Home"));
     crate::viewcube::paint_home(&painter, place.home, home.hovered() || home.has_focus());
     if home.clicked() {
-        hit.clicked = Some((-45.0, ISO));
+        clicked = Some((-45.0, ISO));
     }
-    hit
+    clicked
 }
 
 /// Where the navigation cube's centre is in `rect`.
@@ -368,6 +443,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every facet looks out the way its view looks in, and a plan shows the bevels of its four sides, each leading to a view that looks
+    /// down on that side squarely.
+    #[test]
+    fn each_facet_of_the_cube_leads_to_the_view_that_faces_it() {
+        let all = facets();
+        assert_eq!(all.len(), 26);
+        for f in &all {
+            let (yaw, pitch) = f.view();
+            let (eye, ..) = Camera { yaw, pitch, ..Camera::default() }.axes();
+            assert!(eye.dot(f.out) > 0.999 * f.out.dot(f.out).sqrt(), "{yaw} {pitch}");
+            let size = f.corners.iter().fold(Vec3::new(0.0, 0.0, 0.0), |a, c| a + *c);
+            assert!(f.corners.len() >= 4 && size.dot(f.out) > 0.0);
+        }
+        let (above, ..) = Camera { yaw: TOP.0, pitch: TOP.1, ..Camera::default() }.axes();
+        let squarely = all.iter().filter(|f| f.out.dot(above) > 0.05).map(Facet::view).filter(|(y, p)| *p < 80.0 && (y / 90.0).fract() == 0.0);
+        assert_eq!(squarely.count(), 4);
     }
 
     /// The letters turn with the view and with the drawing's north.
