@@ -560,7 +560,8 @@ mod tests {
         let h = cadcraft_doc::Handle::parse_hex(w["handle"].as_str().unwrap()).unwrap();
         let op = cadcraft_doc::opening_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
         assert!((op.sill_mm - 1000.0).abs() < 1e-6, "{}", op.sill_mm);
-        assert!(span(&s, h).0 >= 3800.0 - 1e-6, "{:?}", span(&s, h));
+        // Its outer sill hangs a little below the hole.
+        assert!(span(&s, h).0 >= 3800.0 - 100.0, "{:?}", span(&s, h));
         assert_eq!(span(&s, walls[1]).2, low.2, "the wall below keeps its one piece");
         assert!(span(&s, walls[0]).2 > up.2, "the wall above is cut");
         // A solid drawn on the first floor stands on it, and keeps to it when changed.

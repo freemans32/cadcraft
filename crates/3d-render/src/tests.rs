@@ -539,7 +539,7 @@ fn a_door_has_its_style_and_its_handle_away_from_the_hinge() {
     use cadcraft_doc::{OpeningKind, OpeningParams, OpeningStyle, WallUnits};
     let drawn = |style: OpeningStyle, flip_hand: bool| {
         let mut d = Drawing::new_metric();
-        let p = OpeningParams { style, flip_hand, ..OpeningParams::new(OpeningKind::Door, WallUnits { mm_per_unit: 1.0, metric_patterns: true }) };
+        let p = OpeningParams { style, flip_hand, open_deg: Some(0.0), ..OpeningParams::new(OpeningKind::Door, WallUnits { mm_per_unit: 1.0, metric_patterns: true }) };
         d.add_opening(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
         (p, Scene::of_model(&d))
     };
@@ -555,6 +555,39 @@ fn a_door_has_its_style_and_its_handle_away_from_the_hinge() {
         let wide = xs().map(|p| p.x.abs()).fold(0.0, f64::max);
         let high = xs().map(|p| p.z).fold(0.0, f64::max);
         assert!((wide * 2.0 - p.width_mm).abs() < 1.0 && (high - p.height_mm).abs() < 1.0, "{style:?}: {wide} {high}");
+    }
+}
+
+/// The leaves stand where the plan draws them: shut in the wall, open on the side they swing to and by the hinge. The outer sill is on the
+/// other side, out of the face as far as it says and longer than the hole.
+#[test]
+fn leaves_open_and_the_sill_is_outside() {
+    use cadcraft_doc::{OpeningKind, OpeningParams, SillKind, WallUnits};
+    let units = WallUnits { mm_per_unit: 1.0, metric_patterns: true };
+    let reach = |p: &OpeningParams, finish: &str| {
+        let mut d = Drawing::new_metric();
+        d.add_opening(&Space::Model, Common::default(), p, Vec2::ZERO, 0.0).unwrap();
+        let s = Scene::of_model(&d);
+        let on: Vec<Vec3> = s.tris.iter().filter(|t| t.finish == crate::finish::of(finish)).flat_map(|t| t.p).collect();
+        let span = |v: &dyn Fn(&Vec3) -> f64| (on.iter().map(v).fold(f64::MAX, f64::min), on.iter().map(v).fold(f64::MIN, f64::max));
+        (span(&|p| p.x), span(&|p| p.y), on.len())
+    };
+    for flip_side in [false, true] {
+        for flip_hand in [false, true] {
+            let door = OpeningParams { flip_side, flip_hand, open_deg: Some(90.0), ..OpeningParams::new(OpeningKind::Door, units) };
+            let (x, y, _) = reach(&door, "wood");
+            let far = if flip_side { -y.0 } else { y.1 };
+            assert!(far > door.left_mm + door.width_mm * 0.7, "{flip_side} {flip_hand}: {y:?}");
+            assert!(if flip_hand { x.0 > 0.0 } else { x.1 < 0.0 }, "by its hinge: {x:?}");
+            let (_, y, _) = reach(&OpeningParams { open_deg: Some(0.0), ..door }, "wood");
+            assert!(y.0 >= -100.0 && y.1 <= 100.0, "shut, in the wall: {y:?}");
+        }
+        let window = OpeningParams { flip_side, sill_kind: Some(SillKind::Terracotta), ..OpeningParams::new(OpeningKind::Window, units) };
+        let (x, y, n) = reach(&window, "terracotta");
+        let (outer, inner) = if flip_side { (y.1, y.0) } else { (-y.0, -y.1) };
+        assert!((outer - 100.0 - window.sill_out_mm).abs() < 1.0 && inner > 0.0, "{flip_side}: {y:?}");
+        assert!((x.1 - x.0 - window.sill_length_mm()).abs() < 1.0 && n > 0, "{x:?}");
+        assert_eq!(reach(&OpeningParams { sill_kind: Some(SillKind::None), ..window }, "terracotta").2, 0);
     }
 }
 
