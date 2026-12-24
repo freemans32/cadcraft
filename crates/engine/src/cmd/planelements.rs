@@ -2,7 +2,7 @@
 //! of its kind. The steps of PLANCONVERT read objects, not blocks: for the time of the conversion each such block is replaced by the objects
 //! it holds, where they are, turned or mirrored as it is; afterwards the block comes back as it was.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Space};
@@ -29,7 +29,8 @@ pub(super) fn axis(lines: &[Vec<Vec2>], mm: f64) -> Option<[Vec2; 2]> {
         return None;
     }
     let across = Vec2::new(-along.y, along.x);
-    let span = |dir: Vec2| lines.iter().flatten().map(|p| (*p - a).dot(dir)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    let span =
+        |dir: Vec2| lines.iter().flatten().map(|p| (*p - a).dot(dir)).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
     let ((l0, l1), (w0, w1)) = (span(along), span(across));
     let width = (w1 - w0) * mm;
     let middle = a + across * ((w0 + w1) / 2.0);
@@ -41,6 +42,8 @@ pub(super) fn axis(lines: &[Vec<Vec2>], mm: f64) -> Option<[Vec2; 2]> {
 pub(super) struct Opened {
     blocks: Vec<Arc<Entity>>,
     pieces: Vec<Handle>,
+    /// The place of each object in the drawing order before, from 1; empty when no block was opened.
+    ranks: HashMap<Handle, usize>,
 }
 
 /// The lines of `pieces`, for the axis of a beam.
@@ -83,6 +86,10 @@ pub(super) fn open(s: &mut Session, names: &BTreeMap<String, Vec<String>>, mm: f
         }
         found.push((e.handle, pieces));
     }
+    if found.is_empty() {
+        return Ok(out);
+    }
+    out.ranks = d.model.iter().enumerate().map(|(i, e)| (e.handle, i + 1)).collect();
     let d = s.doc_mut()?;
     for (h, pieces) in found {
         let Some(block) = d.remove_entity(h) else { continue };
@@ -102,8 +109,14 @@ pub(super) fn open(s: &mut Session, names: &BTreeMap<String, Vec<String>>, mm: f
 /// is told by the answer.
 pub(super) fn close(d: &mut Drawing, opened: Opened, converted: &[String], aside: &str) -> bool {
     let mut any = false;
+    let mut ranks = opened.ranks;
     for h in opened.pieces {
         d.remove_entity(h);
+    }
+    // What the conversion sent behind the drawing stays behind, what it drew over stays over, and each block is again where it was between
+    // the others: a filled wall must not hide what was drawn on it.
+    for e in d.model.iter().take_while(|e| !ranks.contains_key(&e.handle)).map(|e| e.handle).collect::<Vec<_>>() {
+        ranks.insert(e, 0);
     }
     for b in opened.blocks {
         let mut e = Arc::unwrap_or_clone(b);
@@ -114,6 +127,11 @@ pub(super) fn close(d: &mut Drawing, opened: Opened, converted: &[String], aside
         if let Some(m) = d.space_mut(&Space::Model) {
             m.push(e);
         }
+    }
+    if !ranks.is_empty()
+        && let Some(m) = d.space_mut(&Space::Model)
+    {
+        m.sort_by_key(|e| ranks.get(&e.handle).copied().unwrap_or(usize::MAX));
     }
     any
 }

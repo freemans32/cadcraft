@@ -15,6 +15,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - Réseaux d'eau : les coudes, tés et réductions comptent dans la perte de charge (coefficients réglables) ; un té compte une fois par trajet, tout droit ou tourné ; le message et la commande disent leur part.
 - Métré et Vérifications : un onglet qui n'a rien à lire dit quels objets il attend et propose « Convertir un plan existant » ; une vérification sans rien à vérifier ne répond plus « rien d'anormal ». Bilan thermique : départ et retour d'eau dans la même case, un réglage par ligne sur un petit écran, défilement si c'est trop haut.
 - Plans exportés d'une maquette (un bloc par mur, dalle, poutre…) : la conversion lit ce que chaque bloc contient, à sa place, tourné ou en miroir ; les portes et fenêtres rangées dans les blocs de murs sont posées ; une poutre dessinée par son contour donne une seule poutre. Les blocs d'origine sont mis de côté entiers.
+- Conversion : une porte est reconnue à son arc d'ouverture (un quart de cercle au bord d'un trou de mur de la même largeur), même sur un calque ou dans un bloc dont le nom ne dit rien ; le trou est refermé et la porte posée du bon côté. Les blocs d'une maquette reviennent à leur rang d'affichage.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

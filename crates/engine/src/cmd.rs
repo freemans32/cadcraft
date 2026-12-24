@@ -73,6 +73,7 @@ mod roomloss;
 mod openingdims;
 mod planconvert;
 mod planelements;
+mod planswings;
 mod planunit;
 pub use planconvert::{PlanRole, plan_roles};
 mod spacedetect;

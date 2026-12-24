@@ -195,6 +195,8 @@ struct LayerRow {
     how: &'static str,
     doubt: Option<String>,
     hidden: bool,
+    /// Its name says nothing of what it holds, whatever role it was given: a door's swing may be drawn on it.
+    silent: bool,
 }
 
 struct BlockRow {
@@ -425,13 +427,14 @@ fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
     let mut rows = Vec::new();
     for (name, c) in layers.iter().filter(|(_, c)| c.total() > 0) {
         let (mut role, mut how, mut doubt) = detect_layer(name, c, &ducts);
+        let silent = how != "name" || role == "wall";
         if let Some(chosen) = layer_over.get(&name.to_lowercase()) {
             role = chosen.clone();
             how = "chosen";
             doubt = content_doubt(&role, c).map(str::to_string);
         }
         let hidden = d.layer(name).is_some_and(|l| !l.on || l.frozen);
-        rows.push(LayerRow { name: name.clone(), content: *c, role, how, doubt, hidden });
+        rows.push(LayerRow { name: name.clone(), content: *c, role, how, doubt, hidden, silent });
     }
     let role_of_layer: BTreeMap<&str, &str> = rows.iter().map(|r| (r.name.as_str(), r.role.as_str())).collect();
     let mut brows = Vec::new();
@@ -575,6 +578,9 @@ fn sanitary_kind(name: &str) -> Option<&'static str> {
 struct Assign {
     layers: BTreeMap<String, Vec<String>>,
     blocks: BTreeMap<String, Vec<String>>,
+    /// The layers and blocks whose name does not say what they hold: the swings on them that stand in a gap of a wall are doors.
+    silent: Vec<String>,
+    named_blocks: Vec<String>,
 }
 
 impl Assign {
@@ -585,6 +591,8 @@ impl Assign {
         {
             out.layers.entry(r.role.clone()).or_default().push(r.name.clone());
         }
+        out.silent = a.layers.iter().filter(|r| r.silent && (include_hidden || !r.hidden)).map(|r| r.name.clone()).collect();
+        out.named_blocks = a.blocks.iter().filter(|b| b.role != "none" && b.role != "wall").map(|b| b.name.clone()).collect();
         for b in a.blocks.iter().filter(|b| b.role != "none" && b.role != "ignore" && wanted(&b.role)) {
             out.blocks.entry(b.role.clone()).or_default().push(b.name.clone());
         }
@@ -668,7 +676,7 @@ fn step_walls(s: &mut Session, a: &Assign, walls: &Value, single: f64) -> Result
     Ok(done)
 }
 
-fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
+fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
     // Doors and windows go on walls: with none in the drawing there is nothing to put them in.
     if !s.doc()?.model.iter().any(|e| cadcraft_doc::wall_of(e).is_some()) {
         let mut done = Done::default();
@@ -710,12 +718,17 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
     // The walls are joined once, after every opening is in: joining them after each would take the whole drawing each time.
     s.defer_wall_joins = true;
     let lines = linework_openings(s, a);
+    let swung = swing_doors(s, a, aside);
     s.defer_wall_joins = false;
     let space = s.space();
     s.doc_mut()?.cleanup_walls(&space).map_err(|e| EngineError::Other(e.to_string()))?;
     let (made, left, stroked) = lines?;
-    done.made += made;
+    let swung = swung?;
+    done.made += made + swung;
     done.skipped += left;
+    if swung > 0 {
+        done.notes.push("Some doors were known by their swing alone, on a layer whose name does not say it.".into());
+    }
     if done.skipped > 0 {
         done.notes.push("Some doors or windows are not on a wall and were left.".into());
     }
@@ -1127,6 +1140,56 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
         }
     }
     Ok((made, left, stroked))
+}
+
+/// Doors from the swings that stand in a gap of a wall, on the layers and in the blocks whose name does not say that they are doors. The gap is
+/// closed with a piece of the wall that ends at it, and the door hinged as drawn. Returns how many were made.
+fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<usize> {
+    use super::planswings::{WallEnd, doorway, swings};
+    let mm = units_mm(s.doc()?);
+    let found = swings(s.doc()?, mm, &|l| same(l, &a.silent), &|b| !same(&block_name(b), &a.named_blocks));
+    let (mut made, mut used) = (0, Vec::new());
+    for swing in found.iter().take(MAX_MADE) {
+        // The walls and the openings are read again for each: the last door closed a gap.
+        let d = s.doc()?;
+        let (mut ends, mut segs) = (Vec::new(), Vec::new());
+        for e in d.model.iter() {
+            let (Some(path), Some(w)) = (wall_path(e), cadcraft_doc::wall_of(e)) else { continue };
+            let thick = w.style.thickness();
+            segs.extend(path.windows(2).map(|p| (p[0], p[1], thick)));
+            if let ([a, b, ..], [.., y, z]) = (path.as_slice(), path.as_slice()) {
+                for (at, from) in [(*a, *b), (*z, *y)] {
+                    ends.push(WallEnd { at, out: (at - from).normalized(), thick, style: w.style.name.clone(), height: w.height });
+                }
+            }
+        }
+        let Some(door) = doorway(swing, &found, &ends, &segs, mm) else { continue };
+        let end = &ends[door.wall];
+        let piece = json!({ "points": [[end.at.x, end.at.y], [door.to.x, door.to.y]], "style": end.style, "height": end.height, "justification": "center" });
+        if exec(s, "walladd", &piece).is_err() {
+            continue;
+        }
+        let kind = if door.double { "doubleDoor" } else { "door" };
+        let hung = hung_as(s.doc()?, swing, door.at);
+        if add_opening(s, door.at, kind, door.width * mm, &hung).is_ok() {
+            made += 1;
+            used.push(swing.source);
+        }
+    }
+    if aside {
+        // Only what is a door and nothing else goes: the arc itself, not a block that holds more.
+        let d = s.doc()?;
+        used.retain(|h| d.entity(*h).is_some_and(|e| matches!(e.kind, EntityKind::Arc(_))));
+        set_aside(s, &used)?;
+    }
+    Ok(made)
+}
+
+/// The side of the wall at `at` that `swing` opens to and the end it is hinged at, as OPENINGADD takes them.
+fn hung_as(d: &Drawing, swing: &super::planswings::Swing, at: Vec2) -> Value {
+    let Some(hit) = d.wall_under(at, 1e-6) else { return json!({}) };
+    let dir = Vec2::from_angle(hit.angle);
+    json!({ "flipSide": dir.cross(swing.tip - swing.hinge) < 0.0, "flipHand": (swing.hinge - at).dot(dir) > 0.0 })
 }
 
 /// An opening of `kind` at `at`, as wide as `width` mm when the wall is long enough, else as wide as fits (a plan's door is often drawn wider
@@ -1726,7 +1789,9 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
     let any = |roles: &[&str]| roles.iter().any(|r| !a.layers_of(r).is_empty() || !a.blocks_of(r).is_empty());
     Ok(match id {
         "wall" if any(&["wall"]) => Some(step_walls(s, a, walls, single)?),
-        "door" if any(&["door", "window"]) => Some(step_openings(s, a)?),
+        "door" if any(&["door", "window"]) => Some(step_openings(s, a, aside)?),
+        // No layer of doors: the plan can still have some, drawn on another.
+        "door" if any(&["wall"]) && !a.silent.is_empty() => Some(step_openings(s, a, aside)?).filter(|d| d.made > 0),
         "curtain" if any(&["curtain"]) => Some(step_runs(s, a, "curtain", "curtainadd", "Each line is a curtain wall of the default height.")?),
         "slab" if any(&["slab"]) => Some(step_outlines(s, a, "slab", "slabadd", &json!({ "kind": "floor" }), "Each outline is a floor slab: set its thickness in Edit Slab.")?),
         "ceiling" if any(&["ceiling"]) => Some(step_outlines(s, a, "ceiling", "ceilingadd", &json!({}), "The ceilings have the default tile: set each in its properties.")?),
