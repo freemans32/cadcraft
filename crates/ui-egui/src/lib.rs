@@ -70,6 +70,7 @@ mod panel_state;
 /// The PDF Underlay dialog.
 mod pdfattach_dlg;
 pub mod spacemouse;
+pub mod splitbar;
 pub mod switch;
 // The Edit Text window, opened from the shortcut menu's Edit Text entry.
 pub mod textdlg;

@@ -5389,3 +5389,5 @@ echo	IFC: {a} empty holes of the walls are not read (niches, holes for ducts and
 	Outer sill, past each side (mm)	Appui extérieur, débord de chaque côté (mm)
 	The leaves of an opening are open 0 to 180 degrees.	Les battants d'une ouverture s'ouvrent de 0 à 180 degrés.
 echo	The outer sill of a window stands out and goes past the opening by 0 to {MAX_SILL_MM} mm.	L'appui extérieur d'une fenêtre est en saillie et dépasse de l'ouverture de 0 à {MAX_SILL_MM} mm.
+	Drag to share the height, or use the Up and Down arrows. Double-click or Home: back to the usual share.	Tirer pour partager la hauteur, ou flèches haut et bas. Double-clic ou touche Début : retour au partage d'origine.
+	Share of the table and of the result below	Partage entre le tableau et le résultat au-dessous

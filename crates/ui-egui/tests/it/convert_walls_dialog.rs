@@ -183,3 +183,47 @@ fn the_plan_shows_in_colours_what_the_conversion_will_make() {
     h.run_steps(4);
     assert!(h.state().canvas.tints.is_empty());
 }
+
+/// The bar below the tables gives the upper half what it takes from the lower one, by hand or with the arrows, and leaves each its least height.
+#[test]
+fn the_bar_between_the_table_and_the_result_shares_the_height() {
+    let line = |y| ("A-MURS", "line", json!({"points": [[0, y], [5000, y]]}));
+    let mut h = dialog_with(&[line(0), line(200)], &["A-MURS"]);
+    h.get_by_label("Set in detail").click();
+    h.run_steps(4);
+    let bar = |h: &Harness<'static, CadApp>| h.get_by_label("Share of the table and of the result below").rect();
+    let button = |h: &Harness<'static, CadApp>| h.get_by_label("Convert").rect();
+    let (usual, below) = (bar(&h), button(&h).top() - bar(&h).bottom());
+    let drag = |h: &mut Harness<'static, CadApp>, by: f32| {
+        let from = bar(h).center();
+        h.drag_at(from);
+        h.run_steps(2);
+        h.hover_at(from + egui::vec2(0.0, by));
+        h.run_steps(2);
+        h.drop_at(from + egui::vec2(0.0, by));
+        h.run_steps(4);
+    };
+    drag(&mut h, -40.0);
+    let moved = bar(&h);
+    assert!((usual.top() - moved.top() - 40.0).abs() < 1.5, "{usual:?} {moved:?}");
+    assert!((button(&h).top() - moved.bottom() - below).abs() < 1.5, "what is below follows the bar");
+    let kept = h.state().prefs_json();
+
+    drag(&mut h, -2000.0);
+    let highest = bar(&h);
+    assert!(highest.top() > h.get_by_label("Layer").rect().bottom() + 40.0, "rows are left above");
+    drag(&mut h, 2000.0);
+    let lowest = bar(&h);
+    assert!(lowest.top() > highest.top() && button(&h).bottom() + 40.0 < 800.0, "the buttons and rows are left below: {lowest:?}");
+
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(4);
+    assert!(bar(&h).top() < lowest.top(), "the bar has the focus: the arrows move it");
+    h.key_press(egui::Key::Home);
+    h.run_steps(4);
+    assert!((bar(&h).top() - usual.top()).abs() < 1.5, "back to the usual share");
+
+    h.state_mut().load_prefs(&kept);
+    h.run_steps(4);
+    assert!((bar(&h).top() - moved.top()).abs() < 1.5, "kept from one session to the next");
+}
