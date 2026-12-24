@@ -1,6 +1,7 @@
 //! The drawing area: grid, entities, selection highlighting, grips, rubber bands, object-snap
 //! markers, crosshair cursor, ViewCube, UCS icon and mouse handling.
 
+pub use tints::Tints;
 use cadcraft_color::Rgb;
 use cadcraft_doc::Handle;
 use cadcraft_engine::Input;
@@ -22,6 +23,7 @@ mod grips;
 mod list;
 mod pick;
 mod press;
+mod tints;
 mod viewport;
 mod widgets;
 
@@ -142,6 +144,8 @@ pub struct CanvasState {
     hl_origin: Vec2,
     /// Selected infinite lines (clipped and drawn on the CPU each frame).
     hl_infinite: Vec<usize>,
+    /// What a tool shows in colours over the dimmed plan.
+    pub tints: Tints,
     /// The selection and hover highlights inside the active MSPACE viewport (see [`VpHighlight`]).
     vp_sel: VpHighlight,
     vp_hover: VpHighlight,
@@ -597,6 +601,9 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
         } else if let Some(list) = &app.canvas.list {
             draw_list_with_pages(painter, &xf_paper, list, pages, bg, app.session.settings.lwdisplay);
         }
+    }
+    if app.session.state().is_ok_and(|st| st.space == cadcraft_doc::Space::Model) {
+        tints::paint(&mut app.canvas, painter, &xf, app.session.active, Color32::from_rgb(bg.0, bg.1, bg.2));
     }
     if let Some(vp) = &active_vp {
         // The active viewport: a heavy border, highlights in model units clipped to it.

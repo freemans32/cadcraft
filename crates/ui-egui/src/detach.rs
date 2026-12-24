@@ -14,6 +14,8 @@ pub struct Detached {
     /// What was typed in a detached window that none of its fields took: the drawing's shortcuts and command line read it.
     typed: Vec<egui::Event>,
     modifiers: Option<egui::Modifiers>,
+    /// The top left of the drawing area: a tool window opens there the first time, below the menu and the toolbars.
+    pub start: egui::Pos2,
 }
 
 impl Detached {
@@ -69,6 +71,7 @@ pub fn show(detached: &mut Detached, ctx: &Context, tool: Tool, open: &mut bool,
     egui::Window::new(tool.title)
         .id(id)
         .open(open)
+        .default_pos(detached.start + egui::vec2(16.0, 16.0))
         .default_size(tool.size.min(screen.size() * 0.9))
         .max_width((screen.width() - 32.0).max(200.0))
         .max_height((screen.height() - 80.0).max(200.0))

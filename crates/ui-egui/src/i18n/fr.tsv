@@ -5185,3 +5185,12 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Left as they were: go and see	Laissés tels quels : aller voir
 	Show {n} of {all}	Voir {n} sur {all}
 	Goes to it on the plan; click again for the next one.	Va le montrer sur le plan ; clique encore pour le suivant.
+	Walls and structure	Murs et structure
+	Floors, ceilings, roofs	Dalles, plafonds, toits
+	Furniture and fixtures	Mobilier et sanitaires
+	Ducts, terminals, units	Gaines, bouches, appareils
+	Pipes and refrigerant lines	Tuyaux et liaisons frigo
+	Controls and electricity	Régulation et électricité
+	To confirm	À confirmer
+	Show in colours on the plan	Voir en couleurs sur le plan
+	Each object in the colour of what it becomes; the rest of the plan is dimmed.	Chaque objet prend la couleur de ce qu'il deviendra ; le reste du plan est estompé.

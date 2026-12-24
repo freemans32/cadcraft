@@ -119,6 +119,15 @@ pub struct MeshData {
     uploaded: Option<Uploaded>,
 }
 
+impl MeshData {
+    /// Adds the vertices of `other`, drawn after these. For meshes without draw-order breaks (highlights).
+    pub fn append(&mut self, mut other: MeshData) {
+        self.lines.append(&mut other.lines);
+        self.tris.append(&mut other.tris);
+        self.quads.append(&mut other.quads);
+    }
+}
+
 /// GPU buffers made ahead of the frame that draws them.
 struct Uploaded {
     lines: Vec<Batch>,
@@ -580,6 +589,8 @@ pub const LAYER_HIGHLIGHT: usize = 2;
 pub const LAYER_VIEWPORT: usize = 3;
 /// The outline of the active viewport when it is clipped (stencil only, see [`Stencil`]).
 pub const LAYER_MASK: usize = 4;
+/// The objects shown in colours over the dimmed plan ([`crate::canvas::Tints`]).
+pub const LAYER_TINT: usize = 5;
 
 /// Opacity of filled areas in the selection and hover highlight: see-through, so the lines and
 /// text on (and under) a highlighted hatch stay visible, as the reference app's dot pattern does.
@@ -822,7 +833,7 @@ impl Resources {
                 quad: pipeline("cad_clip_quads", "vs_quad", TriangleList, instance_layout(), Stencil::Inside),
             }),
             linear_out: target.format.is_srgb(),
-            layers: (0..=LAYER_MASK).map(|_| layer()).collect(),
+            layers: (0..=LAYER_TINT).map(|_| layer()).collect(),
         }
     }
 }

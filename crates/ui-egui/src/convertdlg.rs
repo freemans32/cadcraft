@@ -3,6 +3,8 @@
 //! accessories). What is ticked is selected on the drawing, then converted. Everything goes through
 //! DUCTCONVERT, SELECT and LAYER.SET.
 
+mod colors;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadcraft_color::Color;
@@ -378,9 +380,13 @@ pub struct ConvertDlgState {
     wall_single: String,
     /// The height of the walls made, mm (empty: 2500).
     wall_height: String,
-    /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
     /// What the last conversion left, to go and see.
     left: Vec<LeftOver>,
+    /// The plan is not coloured by what its objects become.
+    plain: bool,
+    /// The colours on the plan: each with what it stands for and its number of objects.
+    legend: Vec<(egui::Color32, &'static str, usize)>,
+    /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
     show_pieces: Option<Vec<Value>>,
     /// Whether the drawing already has walls: doors and windows are put on them.
     has_walls: bool,
@@ -673,8 +679,15 @@ pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some("ductconvert".into());
 }
 
-/// Select the objects of the ticked layers and blocks on the drawing.
+/// Show on the drawing what is ticked: in colours on the automatic tab, selected on the others, where the selection is what ticks.
 fn highlight(app: &mut CadApp) {
+    let (auto, on) = app.convert_dlg.as_ref().map_or((false, false), |st| (st.tab == Tab::Auto, !st.plain));
+    colors::show(app, auto && on);
+    select_ticked(app, !auto);
+}
+
+/// Select the objects of the ticked layers and blocks on the drawing, or nothing.
+fn select_ticked(app: &mut CadApp, on: bool) {
     let Some(st) = app.convert_dlg.as_ref() else { return };
     let Ok(d) = app.session.doc() else { return };
     // Each tab shows what it is about: the ticked blocks alone on the blocks tab, the ticked layers elsewhere.
@@ -689,7 +702,7 @@ fn highlight(app: &mut CadApp) {
             st.ticked.contains(&e.common.layer)
         }
     };
-    let handles: Vec<String> = d.model.iter().filter(|e| ticked(e)).map(|e| e.handle.hex()).collect();
+    let handles: Vec<String> = d.model.iter().filter(|e| on && ticked(e)).map(|e| e.handle.hex()).collect();
     let p = if handles.is_empty() { json!({ "clear": true }) } else { json!({ "handles": handles }) };
     let done = app.run("select", p);
     let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
@@ -886,6 +899,8 @@ type ShownRun = ([f64; 2], [f64; 2], String);
 struct AutoAsk {
     /// Tick everything again.
     again: bool,
+    /// The colours on the plan were turned on or off.
+    recolour: bool,
     /// A place to show, and the run there to highlight.
     show: Option<(f64, f64)>,
     run: Option<ShownRun>,
@@ -948,6 +963,7 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, kept: &Store, height:
     let mut ask = AutoAsk::default();
     let warn = Tokens::get().warn;
     ask.again = ui.button(crate::tl!("Analyse the drawing again")).clicked();
+    ask.recolour = colors::legend(ui, st);
     let list: Vec<Value> = st.preview.as_ref().and_then(|v| v["list"].as_array()).cloned().unwrap_or_default();
     egui::ScrollArea::vertical().id_salt("convert_auto").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
         let to_confirm = doubtful_list(ui, st, kept);
@@ -1718,7 +1734,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom, mut edited) = (false, false, false, false, false);
     let mut layer_set = None;
     let (mut guide, mut again) = (false, false);
-    let mut switched = false;
+    let (mut switched, mut recolour) = (false, false);
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
@@ -1810,6 +1826,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         if st.tab == Tab::Auto {
             let a = auto_panel(ui, st, kept, height);
             again = a.again;
+            recolour = a.recolour;
             ticks |= a.ticked;
             edited |= a.edited;
             show = show.or(a.show);
@@ -2083,6 +2100,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     } else if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
         highlight(app);
     }
+    if recolour {
+        highlight(app);
+    }
     if again {
         read_layers(app);
         auto_tick(app);
@@ -2096,10 +2116,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if convert_clicked {
         convert(app);
+        highlight(app);
     }
     if zoom {
-        highlight(app);
+        select_ticked(app, true);
         failed = app.run("zoom", json!({ "mode": "object" })).err();
+        highlight(app);
     }
     if let Some((x, y)) = show {
         // Twelve metres around the place: enough of the plan to see where it is.
