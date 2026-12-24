@@ -258,7 +258,7 @@ thread_local! {
 
 /// What else the drawing of a block reference depends on and its spatial index does not hold: the header variables (the clip frames,
 /// the point style…), the text styles and the fonts loaded. Read once per pick.
-fn hit_context(d: &Drawing) -> u64 {
+pub(crate) fn hit_context(d: &Drawing) -> u64 {
     use std::hash::Hasher;
     use std::fmt::Write;
     struct W(std::collections::hash_map::DefaultHasher);
@@ -874,16 +874,17 @@ pub(crate) fn pick_with(
     p: Vec2,
     aperture: f64,
 ) -> Option<Handle> {
-    pick_scanning(d, space, ix, frozen, p, aperture, PICK_SORTED_MAX, PICK_TOP_SCAN)
+    pick_scanning(d, space, ix, hit_context(d), frozen, p, aperture, PICK_SORTED_MAX, PICK_TOP_SCAN)
 }
 
 /// [`pick_with`] with its limits: up to `sorted_max` candidates are sorted, more are read topmost
-/// first, up to `budget` of them, before the rest are sorted.
+/// first, up to `budget` of them, before the rest are sorted. `ctx`: the drawing's [`hit_context`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_scanning(
     d: &Drawing,
     space: &Space,
     ix: &Option<std::sync::Arc<SpatialIndex>>,
+    ctx: u64,
     frozen: &[String],
     p: Vec2,
     aperture: f64,
@@ -895,7 +896,6 @@ pub(crate) fn pick_scanning(
     // One viewport's boxes serve every candidate, from whichever of the readings below asks.
     let view = std::cell::RefCell::new(ViewportBounds::new(frozen));
     let holder = hit_holder(d, space, ix);
-    let ctx = hit_context(d);
     let hit = |e: &Entity, known: Option<Bounds2>| {
         let view = &mut *view.borrow_mut();
         selectable(d, e, frozen)
@@ -1803,7 +1803,9 @@ mod tests {
         };
         // The index is held here: other tests running at the same time could push it out of the shared cache.
         let ix = d.space(&Space::Model).map(|store| spatial::index_store(&d, store));
-        let pick = |d: &Drawing, space: &Space, p: Vec2, ap: f64| pick_with(d, space, &ix, &[], p, ap);
+        // So is what the kept geometry depends on: a font another test loads meanwhile would rightly have it built again.
+        let ctx = hit_context(&d);
+        let pick = |d: &Drawing, space: &Space, p: Vec2, ap: f64| pick_scanning(d, space, &ix, ctx, &[], p, ap, PICK_SORTED_MAX, PICK_TOP_SCAN);
         let before = HIT_BUILDS.with(std::cell::Cell::get);
         let mut hits = 0;
         for p in &grid {
