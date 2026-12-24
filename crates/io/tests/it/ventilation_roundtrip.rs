@@ -401,3 +401,31 @@ fn heating_load_settings_survive_a_save() {
     assert_eq!(back.heat_load, d.heat_load);
     assert_eq!(back.duct_sizing, d.duct_sizing);
 }
+
+#[test]
+fn a_heated_floor_and_its_manifold_survive_dxf_and_dwg() {
+    use cadcraft_doc::{EquipmentKind, FloorLoopParams, floor_loop_of};
+    let mut d = Drawing::new_metric();
+    let units = HvacUnits::of(&d);
+    let mut p = FloorLoopParams::new("C1.1", vec![Vec2::new(1e6, 0.0), Vec2::new(1e6 + 4000.0, 0.0), Vec2::new(1e6 + 4000.0, 3000.0), Vec2::new(1e6, 3000.0)], units);
+    p.manifold = "C1".into();
+    p.room = "Séjour".into();
+    let h = d.add_floor_loop(&Space::Model, Common::default(), p).expect("add loop");
+    let models = cadcraft_doc::standard_equipment_models();
+    let m = models.iter().find(|m| m.kind == EquipmentKind::Manifold).expect("a manifold");
+    d.add_equipment(&Space::Model, Common::default(), &EquipmentParams::from_model(m, "C1", units), Vec2::new(0.0, 0.0), 0.0).expect("add manifold");
+    let tube = d.floor_tube(h).expect("its tube").1;
+    for name in ["floor.dxf", "floor.dwg"] {
+        let bytes = cadcraft_io::write(&d, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = cadcraft_io::read(&bytes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let e = back.model.iter().find(|e| floor_loop_of(e).is_some()).unwrap_or_else(|| panic!("{name}: the loop"));
+        assert_eq!(back.floor_tube(e.handle).expect("its tube").1, tube, "{name}");
+        assert_eq!(back.loop_settings()[0].room, "Séjour", "{name}");
+        let q = back.model.iter().find_map(|e| equipment_of(e)).unwrap_or_else(|| panic!("{name}: the manifold"));
+        assert!(q.kind == EquipmentKind::Manifold && q.outlets == m_outlets(&d), "{name}");
+    }
+}
+
+fn m_outlets(d: &Drawing) -> u32 {
+    d.model.iter().find_map(|e| equipment_of(e)).map_or(0, |q| q.outlets)
+}

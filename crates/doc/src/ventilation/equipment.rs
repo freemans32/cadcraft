@@ -71,10 +71,12 @@ pub enum EquipmentKind {
     TowelRail,
     /// A radiator of columns, steel or cast iron.
     ColumnRadiator,
+    /// The manifold of the heated floors: a cabinet on a wall the loops leave from.
+    Manifold,
 }
 
 impl EquipmentKind {
-    pub const ALL: [EquipmentKind; 18] = [
+    pub const ALL: [EquipmentKind; 19] = [
         EquipmentKind::Chiller,
         EquipmentKind::VrfOutdoor,
         EquipmentKind::SplitOutdoor,
@@ -93,6 +95,7 @@ impl EquipmentKind {
         EquipmentKind::Radiator,
         EquipmentKind::TowelRail,
         EquipmentKind::ColumnRadiator,
+        EquipmentKind::Manifold,
     ];
 
     pub fn name(self) -> &'static str {
@@ -115,6 +118,7 @@ impl EquipmentKind {
             EquipmentKind::Radiator => "radiator",
             EquipmentKind::TowelRail => "towelRail",
             EquipmentKind::ColumnRadiator => "columnRadiator",
+            EquipmentKind::Manifold => "manifold",
         }
     }
 
@@ -139,6 +143,7 @@ impl EquipmentKind {
             "radiator" | "radiateur" | "panelradiator" => Some(EquipmentKind::Radiator),
             "towelrail" | "secheserviettes" => Some(EquipmentKind::TowelRail),
             "columnradiator" | "radiateurcolonnes" | "radiateurfonte" | "fonte" => Some(EquipmentKind::ColumnRadiator),
+            "manifold" | "collecteur" | "floormanifold" => Some(EquipmentKind::Manifold),
             _ => None,
         }
     }
@@ -178,6 +183,7 @@ impl EquipmentKind {
             EquipmentKind::HydroWall => Some(1000.0),
             EquipmentKind::Radiator | EquipmentKind::ColumnRadiator => Some(150.0),
             EquipmentKind::TowelRail => Some(600.0),
+            EquipmentKind::Manifold => Some(400.0),
             EquipmentKind::DehumidifierWall => Some(1500.0),
             EquipmentKind::WallRack => Some(1200.0),
             EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => None,
@@ -294,6 +300,9 @@ pub struct EquipmentParams {
     /// A radiator: how it is connected and what its catalogue power is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radiator: Option<super::RadiatorFit>,
+    /// The loops a manifold has outlets for; 0 for anything else.
+    #[serde(default, skip_serializing_if = "no_outlets")]
+    pub outlets: u32,
     #[serde(default = "default_label_mm")]
     pub label_height_mm: f64,
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
@@ -301,6 +310,44 @@ pub struct EquipmentParams {
     pub bottom_mm: Option<f64>,
     #[serde(default)]
     pub units: HvacUnits,
+}
+
+fn no_outlets(n: &u32) -> bool {
+    *n == 0
+}
+
+/// The most loops of a manifold.
+pub const MAX_MANIFOLD_OUTLETS: u32 = 200;
+const OUTLET_MM: f64 = 100.0;
+const MANIFOLD_ENDS_MM: f64 = 200.0;
+
+/// The width of the cabinet of a manifold of `outlets` loops, mm: each loop's two tubes, and the valves at its ends.
+pub fn manifold_length_mm(outlets: u32) -> f64 {
+    MANIFOLD_ENDS_MM + OUTLET_MM * f64::from(outlets.clamp(2, MAX_MANIFOLD_OUTLETS))
+}
+
+fn manifold_outlets(length_mm: f64) -> u32 {
+    ((length_mm - MANIFOLD_ENDS_MM) / OUTLET_MM).round().clamp(2.0, f64::from(MAX_MANIFOLD_OUTLETS)) as u32
+}
+
+/// The manifolds of the library.
+fn manifolds() -> Vec<EquipmentModel> {
+    [2u32, 3, 4, 5, 6, 7, 8, 9, 10, 12]
+        .into_iter()
+        .map(|n| EquipmentModel {
+            name: format!("Manifold {n} loops"),
+            kind: EquipmentKind::Manifold,
+            reference: String::new(),
+            capacity_kw: None,
+            heating_kw: None,
+            length_mm: manifold_length_mm(n),
+            width_mm: super::floor_layout::MANIFOLD_DEPTH_MM,
+            height_mm: 700.0,
+            weight_kg: None,
+            fans: 0,
+            connections: String::new(),
+        })
+        .collect()
 }
 
 fn text_ok(t: &str) -> bool {
@@ -335,6 +382,7 @@ impl EquipmentParams {
             refrigerant: String::new(),
             charge_kg: None,
             radiator: m.kind.is_radiator().then(|| super::RadiatorFit::of(m.heating_kw, m.height_mm)),
+            outlets: if m.kind == EquipmentKind::Manifold { manifold_outlets(m.length_mm) } else { 0 },
             label_height_mm: 100.0,
             units,
         }
@@ -607,6 +655,19 @@ impl EquipmentParams {
             }
             EquipmentKind::Radiator | EquipmentKind::TowelRail | EquipmentKind::ColumnRadiator => {
                 pieces.extend(super::radiators::symbol(self.kind, hl, hw, u(60.0)));
+            }
+            EquipmentKind::Manifold => {
+                // Its two bars, and an outlet of each for every loop.
+                for y in [0.35 * hw, -0.25 * hw] {
+                    pieces.push(line(Vec2::new(-0.92 * hl, y), Vec2::new(0.92 * hl, y)));
+                }
+                let n = self.outlets.clamp(1, MAX_MANIFOLD_OUTLETS);
+                for k in 0..n {
+                    let x = (f64::from(k) - f64::from(n - 1) / 2.0) * u(OUTLET_MM);
+                    let half = u(OUTLET_MM) / 4.0;
+                    pieces.push(line(Vec2::new(x - half, 0.35 * hw), Vec2::new(x - half, -hw)));
+                    pieces.push(line(Vec2::new(x + half, -0.25 * hw), Vec2::new(x + half, -hw)));
+                }
             }
             EquipmentKind::DehumidifierWall => {
                 // Against the wall (the back, +y): a plate, and the curved front of the casing.
@@ -991,6 +1052,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     v.extend(server_room_models());
     v.extend(hydraulic_module_models());
     v.extend(super::radiators::models());
+    v.extend(manifolds());
     v
 }
 

@@ -83,7 +83,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- **Restes** : E6 plancher chauffant et collecteur, E2 bruit propre des diffuseurs, E8 couches des murs, sens des portes, poteaux et réseaux. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
+- **Restes** : E2 bruit propre des diffuseurs, E8 couches des murs, sens des portes, poteaux et réseaux. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 

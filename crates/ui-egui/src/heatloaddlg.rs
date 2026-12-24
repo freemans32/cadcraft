@@ -3,7 +3,7 @@
 
 use cadcraft_doc::{FloorOver, 
     BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, EmitterKind, EmitterNeed, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod,
-    HeatRoof, Insulation, Shading, ValueSource,
+    HeatRoof, Insulation, Shading, ValueSource, FloorShape,
 };
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
@@ -35,12 +35,15 @@ pub struct HeatLoadDlgState {
     /// The radiators to put: their panels and their height, mm.
     pub panels: cadcraft_doc::PanelType,
     pub panel_height: f64,
+    /// The heated floors to lay: how the tube goes, and the widest spacing, mm.
+    pub floor_shape: FloorShape,
+    pub floor_pitch: u32,
 }
 
 /// Open the dialog on the drawing's settings and its load as it is now.
 pub fn open(app: &mut CadApp) {
     let settings = app.session.doc().map(|d| d.heat_load.clone()).unwrap_or_default();
-    app.heat_load_dlg = Some(HeatLoadDlgState { settings, raise: true, panel_height: 600.0, ..Default::default() });
+    app.heat_load_dlg = Some(HeatLoadDlgState { settings, raise: true, panel_height: 600.0, floor_pitch: 200, ..Default::default() });
     preview(app);
     app.ui.dialog = Some("heatload".into());
 }
@@ -225,6 +228,33 @@ fn place_radiators(app: &mut CadApp) {
                 let n = v["created"].as_array().map_or(0, Vec::len);
                 let said = crate::tf!("Radiators placed: {n}. Rooms that have some already: {has}. Rooms without enough wall: {short}.", n = n, has = state("has"), short = state("short"));
                 (Some(said.to_string()), state("short") + state("tooCold") > 0)
+            }
+            Err(e) => (Some(e), true),
+        };
+    }
+}
+
+/// Works the load out with the settings shown, then lays the heated floors it asks for (UNDERFLOOR).
+fn place_floors(app: &mut CadApp) {
+    calculate(app);
+    let Some(ask) = app.heat_load_dlg.as_ref().filter(|st| !st.error).map(|st| json!({ "shape": st.floor_shape.name(), "maxPitch": st.floor_pitch })) else { return };
+    let r = app.run("underfloor", ask);
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        (st.message, st.error) = match r {
+            Ok(v) => {
+                let rooms = || v["rooms"].as_array().into_iter().flatten();
+                let state = |k: &str| rooms().filter(|r| r["state"] == k).count();
+                let loops: usize = rooms().filter_map(|r| r["loops"].as_array()).map(Vec::len).sum();
+                let trouble = rooms().filter(|r| r["troubles"].as_array().is_some_and(|t| !t.is_empty())).count();
+                let none = state("tooSmall") + state("noWay") + state("tooCold");
+                let said = crate::tf!(
+                    "Loops laid: {n}. Rooms heated already: {has}. Rooms without a floor: {none}. Rooms to look at: {trouble} (see the command line).",
+                    n = loops,
+                    has = state("has"),
+                    none = none,
+                    trouble = trouble
+                );
+                (Some(said.to_string()), none + trouble > 0)
             }
             Err(e) => (Some(e), true),
         };
@@ -847,7 +877,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal) = (false, false, false, false, false, false, false);
+    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal, mut floors) = (false, false, false, false, false, false, false, false);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
@@ -907,6 +937,31 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     list.response.labelled_by(l.id);
                     number(ui, "Height", &mut st.panel_height, 200.0..=2500.0, 10.0, " mm");
                 }
+                let floor = !st.cooling && st.settings.emitters.kind == EmitterKind::Underfloor;
+                floors = floor
+                    && ui
+                        .button(crate::tl!("Place the heated floor"))
+                        .on_hover_text(crate::tl!(
+                            "Lays in each heated room the loops its heating load asks for, from the manifold and back: the widest spacing that gives the power without a floor too warm to walk on, round the sanitary fixtures and the fixed furniture. The manifold of the drawing is used, else one is put on a free wall. A room that has an emitter keeps it."
+                        ))
+                        .clicked();
+                if floor {
+                    use crate::palettes::floorloop::shape_label;
+                    let l = ui.label(crate::tl!("Laying pattern"));
+                    let list = egui::ComboBox::from_id_salt("hl_floor_shape").width(90.0).selected_text(crate::i18n::t(shape_label(st.floor_shape))).show_ui(ui, |ui| {
+                        for s in [FloorShape::Spiral, FloorShape::Serpentine] {
+                            ui.selectable_value(&mut st.floor_shape, s, crate::i18n::t(shape_label(s)));
+                        }
+                    });
+                    list.response.labelled_by(l.id);
+                    let l = ui.label(crate::tl!("Widest spacing"));
+                    let list = egui::ComboBox::from_id_salt("hl_floor_pitch").width(70.0).selected_text(format!("{} mm", st.floor_pitch)).show_ui(ui, |ui| {
+                        for p in [100, 150, 200, 250, 300] {
+                            ui.selectable_value(&mut st.floor_pitch, p, format!("{p} mm"));
+                        }
+                    });
+                    list.response.labelled_by(l.id);
+                }
                 find = ui
                     .button(crate::tl!("Find the rooms on the plan"))
                     .on_hover_text(crate::tl!("For a plan drawn elsewhere: each room name becomes a space traced on the walls around it."))
@@ -949,6 +1004,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if radiators {
         place_radiators(app);
+    }
+    if floors {
+        place_floors(app);
     }
     if find {
         find_rooms(app);

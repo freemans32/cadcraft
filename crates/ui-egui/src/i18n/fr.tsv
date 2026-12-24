@@ -5631,3 +5631,48 @@ echo	The name of a window style has at most {MAX_STYLE_NAME} characters.	Le nom 
 	Usual diameters	Diamètres courants
 	A flexible duct is not of the diameter of its terminal	Un conduit souple n'a pas le diamètre de sa bouche
 echo	A connection of {neck_mm} mm is wider than the face of this terminal, {face} mm.	Un raccordement de {neck_mm} mm est plus large que la face de cette bouche, {face} mm.
+	Place Heated Floors	Poser les planchers chauffants
+	Edit Heated Floor Loop	Modifier la boucle de plancher
+	Heated Floor Settings	Réglage des collecteurs
+	Heated Floor Loop	Boucle de plancher chauffant
+	Place the heated floor	Poser le plancher chauffant
+	Lays in each heated room the loops its heating load asks for, from the manifold and back: the widest spacing that gives the power without a floor too warm to walk on, round the sanitary fixtures and the fixed furniture. The manifold of the drawing is used, else one is put on a free wall. A room that has an emitter keeps it.	Pose dans chaque pièce chauffée les boucles que demande le bilan, du collecteur et retour : le pas le plus large qui donne la puissance sans sol trop chaud, en contournant les sanitaires et les meubles fixes. Le collecteur du dessin sert, sinon un collecteur est posé sur un mur libre. Une pièce qui a déjà un émetteur le garde.
+	Laying pattern	Forme de pose
+	Spiral	Escargot
+	Serpentine	Serpentin
+	Widest spacing	Pas le plus large
+	Loops laid: {n}. Rooms heated already: {has}. Rooms without a floor: {none}. Rooms to look at: {trouble} (see the command line).	Boucles posées : {n}. Pièces déjà équipées : {has}. Pièces sans plancher : {none}. Pièces à regarder : {trouble} (voir la ligne de commande).
+	Heated floor manifold	Collecteur de plancher chauffant
+	Heated floor loop	Boucle de plancher chauffant
+	Tube spacing (mm)	Pas du tube (mm)
+	Distance to the walls (mm)	Distance aux murs (mm)
+	Tube diameter (mm)	Diamètre du tube (mm)
+	Tube wall (mm)	Épaisseur du tube (mm)
+	Depth under the finished floor (mm)	Profondeur sous le sol fini (mm)
+	Power to bring (W)	Puissance à apporter (W)
+	Temperature drop (K)	Écart départ/retour (K)
+	Manifold	Collecteur
+	Tube length	Longueur de tube
+	{flow} l/min, {kpa} kPa to set	{flow} l/min, {kpa} kPa à régler
+	Loops	Boucles
+	Loop	Boucle
+	{n} loops	{n} boucles
+	Tubes of the heated floors	Tubes des planchers chauffants
+	Settings of the heated floor manifolds	Réglage des collecteurs de plancher
+	Tube (mm)	Tube (mm)
+	Flow (l/min)	Débit (l/min)
+	Speed (m/s)	Vitesse (m/s)
+	To set at the valve (kPa)	À régler à la vanne (kPa)
+echo	Heated floors: {n} loops in {m} rooms	Planchers chauffants : {n} boucles dans {m} pièces
+echo	{name}: it has a heated floor or radiators already, left as it is	{name} : a déjà un plancher chauffant ou des radiateurs, laissée telle quelle
+echo	{name}: too small for a loop, or too full	{name} : trop petite pour une boucle, ou trop encombrée
+echo	{name}: no way left for its tubes from the manifold	{name} : plus de passage pour ses tubes depuis le collecteur
+echo	{name}: the floor gives {a} W of the {b} W asked	{name} : le plancher donne {a} W sur les {b} W demandés
+echo	{name}: {a} W of the {b} W asked, the floor being no warmer than it may	{name} : {a} W sur les {b} W demandés, le sol étant à sa température la plus haute permise
+echo	{name}: a loop is longer than the most asked	{name} : une boucle est plus longue que le maximum demandé
+echo	{name}: a loop loses more than the most asked	{name} : une boucle perd plus que le maximum demandé
+echo	{name}: a loop goes under a partition, no door is on its way	{name} : une boucle passe sous une cloison, faute de porte sur son chemin
+echo	{name}: part of the floor is left, a loop did not fit	{name} : une partie du sol reste sans tube, une boucle n’a pas trouvé sa place
+echo	{name}: {n} loops: several manifolds are more usual, put another one nearer to some of the rooms	{name} : {n} boucles : plusieurs collecteurs sont plus courants, en poser un autre plus près d’une partie des pièces
+echo	No heated floor: place them with Place Heated Floors.	Pas de plancher chauffant : les poser avec « Poser les planchers chauffants ».
+echo	{tag}  {room}  {m} m  {f} l/min  {k} kPa  to set: {s} kPa	{tag}  {room}  {m} m  {f} l/min  {k} kPa  à régler : {s} kPa

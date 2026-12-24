@@ -64,6 +64,7 @@
 | ISO 15924 | codes des écritures (polices) | `fonts`, thème |
 | ISO 8601 | dates des crédits | `credits.rs` |
 | Å. Melinder, *Properties of Secondary Working Fluids for Indirect Systems*, Institut international du froid, 2010 (coefficients repris de CoolProp, licence MIT) | densité, viscosité, chaleur massique et point de gel de l'eau glycolée | `hvac/src/glycol.rs` |
+| Planchers chauffants : notice de pose publiée par un fabricant (2020, cite le NF DTU 65.14), dossier d'étude d'un fabricant de tube (cite la NF EN 1264-4), article de congrès Modelica (cite l'EN 1264-3:2020), page de la FFB sur le NF DTU 65.14. **Les normes elles-mêmes n'ont pas été lues : à confirmer** | tube à 50 mm au moins des parois et des appareils fixes, 200 mm des cheminées, boucle de 120 m et 250 mbar au plus, sol à 29 °C au plus ; tout se règle, sauf les 29 °C | `floor_path.rs`, `floor_layout.rs`, `hvac/src/underfloor.rs` |
 | Guides publiés de fabricants (vases à membrane, méthode de la NF EN 12828 annexe D) et directives Buildwise sur les vases d'expansion | volume du vase, réserve de 0,5 % et 3 l, 0,3 bar au-dessus de la hauteur d'eau, 0,5 bar ou 10 % sous la soupape (la norme elle-même n'a pas été lue : à confirmer) | `hvac/src/vessel.rs` |
 
 ## À faire pour crédibiliser

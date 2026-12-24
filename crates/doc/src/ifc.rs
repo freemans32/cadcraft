@@ -238,6 +238,11 @@ pub(crate) fn wall_footprints(wall: &crate::WallParams, at: crate::Placement) ->
         .collect()
 }
 
+/// The footprints of the wall an object is, in the drawing; none for anything else.
+pub(crate) fn wall_quads(e: &crate::Entity) -> Vec<Vec<Vec2>> {
+    wall_placed(e).map_or_else(Vec::new, |(w, at)| wall_footprints(&w, at))
+}
+
 /// The wall an object is, and where it stands.
 fn wall_placed(e: &crate::Entity) -> Option<(crate::WallParams, crate::Placement)> {
     let EntityKind::Insert(i) = &e.kind else { return None };

@@ -32,6 +32,7 @@ pub fn equipment_low(q: &EquipmentParams) -> f64 {
         Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
         Q::Radiator | Q::ColumnRadiator => 150.0,
         Q::TowelRail => 600.0,
+        Q::Manifold => 400.0,
         _ => 0.0,
     };
     q.bottom_mm.unwrap_or(fitted.max(0.0))

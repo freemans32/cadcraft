@@ -18,7 +18,7 @@ use crate::theme::Tokens;
 /// The command a change runs, with its parameters.
 pub(super) type Action = Option<(&'static str, Value)>;
 
-fn group(ui: &mut egui::Ui, title: &str) {
+pub(super) fn group(ui: &mut egui::Ui, title: &str) {
     let t = Tokens::get();
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
     ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), 2.0, t.chrome_dark);
@@ -26,12 +26,12 @@ fn group(ui: &mut egui::Ui, title: &str) {
 }
 
 /// `value` when every item gives the same, else "*VARIES*".
-fn shared<T: PartialEq + Clone>(items: &[T]) -> Option<T> {
+pub(super) fn shared<T: PartialEq + Clone>(items: &[T]) -> Option<T> {
     let first = items.first()?;
     items.iter().all(|x| x == first).then(|| first.clone())
 }
 
-const VARIES: &str = "*VARIES*";
+pub(super) const VARIES: &str = "*VARIES*";
 
 /// The parametric objects' group of the Properties palette, when every selected object is one
 /// of a single kind; returns the command a change asks for.
@@ -114,6 +114,10 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     let cables: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| cadcraft_doc::cable_of(e))).collect();
     if !cables.is_empty() && cables.len() == sel.len() {
         return cable_section(ui, d, sel, &cables, bad);
+    }
+    let loops: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| cadcraft_doc::floor_loop_of(e))).collect();
+    if !loops.is_empty() && loops.len() == sel.len() {
+        return super::floorloop::section(ui, sel, &loops, bad);
     }
     let slabs: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| slab_of(e))).collect();
     if !slabs.is_empty() && slabs.len() == sel.len() {
@@ -382,7 +386,7 @@ fn altitude_row(ui: &mut egui::Ui, cmd: &'static str, ids: &[String], values: Ve
 }
 
 /// A text field of the electrical groups: what the objects share (or varies), and the command a change asks for.
-fn elec_text(ui: &mut egui::Ui, cmd: &'static str, label: &str, key: &str, ids: &[String], values: Vec<String>, action: &mut Action) {
+pub(super) fn elec_text(ui: &mut egui::Ui, cmd: &'static str, label: &str, key: &str, ids: &[String], values: Vec<String>, action: &mut Action) {
     let v = shared(&values).unwrap_or_else(|| VARIES.into());
     prop_row(ui, label, |ui| {
         if let Some(t) = edit_field(ui, ui.scope_id().with(("elec_text", key, ids)), v).filter(|t| t != VARIES) {
@@ -392,7 +396,7 @@ fn elec_text(ui: &mut egui::Ui, cmd: &'static str, label: &str, key: &str, ids: 
 }
 
 /// A number field of the electrical groups; empty clears it when `clearable`.
-fn elec_number(
+pub(super) fn elec_number(
     ui: &mut egui::Ui,
     (cmd, label, key, clearable): (&'static str, &str, &str, bool),
     ids: &[String],
@@ -1152,6 +1156,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || accessory_of(e).is_some()
             || cadcraft_doc::any_riser_of(e).is_some()
             || cadcraft_doc::equipment_of(e).is_some()
+            || cadcraft_doc::floor_loop_of(e).is_some()
     })
 }
 
@@ -1453,7 +1458,7 @@ fn glycol_rows(ui: &mut egui::Ui, ids: &[String], ps: &[PipeParams], bad: &mut O
     prop_row(ui, "Freezes at", |ui| read_only(ui, &format!("{:.0} °C", g.freezes_c())));
 }
 
-fn handles(sel: &[Handle]) -> Vec<String> {
+pub(super) fn handles(sel: &[Handle]) -> Vec<String> {
     sel.iter().map(|h| h.hex()).collect()
 }
 
@@ -1665,7 +1670,7 @@ fn use_label(key: &str) -> &'static str {
 }
 
 /// A menu of `items` (value, label) showing `current`; returns the value clicked.
-fn choice(ui: &mut egui::Ui, current: &str, items: &[(&'static str, &'static str)]) -> Option<&'static str> {
+pub(super) fn choice(ui: &mut egui::Ui, current: &str, items: &[(&'static str, &'static str)]) -> Option<&'static str> {
     choice_text(ui, crate::i18n::t(current), items)
 }
 
@@ -2323,6 +2328,12 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
             action = edit("address", json!(c.trim()));
         }
     });
+    if items.iter().all(|e| e.kind == EquipmentKind::Manifold) {
+        elec_number(ui, ("equipmentedit", "Loops", "loops", false), &ids, items.iter().map(|e| Some(f64::from(e.outlets))).collect(), bad, &mut action);
+        if let [one] = items {
+            super::floorloop::settings(ui, d, &one.name);
+        }
+    }
     // Numbers: empty clears a power or the weight. A VRV outdoor unit's power is in CV.
     let all_vrv = items.iter().all(|e| e.kind == EquipmentKind::VrfOutdoor);
     type Get = fn(&cadcraft_doc::EquipmentParams) -> Option<f64>;

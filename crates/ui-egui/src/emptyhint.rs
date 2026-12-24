@@ -33,6 +33,7 @@ pub const HVAC: Reads = Reads {
         doc::AIR_TERMINAL_APP,
         doc::AHU_APP,
         doc::EQUIPMENT_APP,
+        doc::FLOOR_LOOP_APP,
         doc::ACCESSORY_APP,
         doc::PART_APP,
         doc::RISER_APP,

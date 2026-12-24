@@ -27,6 +27,9 @@ mod elec;
 mod elec_circuits;
 mod elec_report;
 mod equipment;
+mod floor_layout;
+mod floor_loop;
+mod floor_path;
 mod furniture;
 mod furniture_catalog;
 mod france;
@@ -80,7 +83,7 @@ mod run_heights;
 mod wall_holes;
 mod zone;
 
-pub use cadcraft_hvac::{Glycol, GlycolKind, RoomUse};
+pub use cadcraft_hvac::{FloorBuild, Glycol, GlycolKind, RoomUse};
 pub use accessory::*;
 pub use addresses::*;
 pub use cable_types::*;
@@ -100,6 +103,8 @@ pub use elec::*;
 pub use elec_circuits::*;
 pub use elec_report::*;
 pub use equipment::*;
+pub use floor_layout::{FloorAsk, FloorManifold, FloorPlan, FloorRoom, FloorState, FloorTrouble};
+pub use floor_loop::*;
 pub use furniture::*;
 pub use france::*;
 pub use ground_floor::FloorOver;
@@ -185,6 +190,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         EQUIPMENT_ZONE_LAYER => Some(Color::True(Rgb(0x9a, 0x9a, 0x9a))),
         _ => pipe::pipe_layer_color(name)
             .or_else(|| slab::slab_layer_color(name))
+            .or_else(|| floor_loop::floor_loop_layer_color(name))
             .or_else(|| wall_holes::wall_hole_layer_color(name))
             .or_else(|| structure::structure_layer_color(name))
             .or_else(|| design::design_layer_color(name))

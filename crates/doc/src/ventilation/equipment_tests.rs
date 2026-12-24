@@ -33,7 +33,7 @@ fn the_standard_models_are_valid_unique_and_cover_every_kind() {
 #[test]
 fn nothing_of_a_maker_is_left_in_the_library_but_the_sizes() {
     for m in standard_equipment_models() {
-        // The cabinets, dehumidifiers and racks say their flow or their units in the text beside them.
+        // The cabinets, dehumidifiers and racks say their flow or their units in the text beside them, a manifold its loops in its name.
         let new = matches!(
             m.kind,
             EquipmentKind::ServerCooler
@@ -43,6 +43,7 @@ fn nothing_of_a_maker_is_left_in_the_library_but_the_sizes() {
                 | EquipmentKind::FloorRack
                 | EquipmentKind::HydroWall
                 | EquipmentKind::HydroFloor
+                | EquipmentKind::Manifold
         );
         assert!(m.reference.is_empty() && (new || m.connections.is_empty()) && m.weight_kg.is_none(), "{}", m.name);
         for brand in ["Carrier", "Daikin", "Sky Air", "AquaSnap", "Victaulic", "30R", "FTX", "RXY", "VRV IV"] {

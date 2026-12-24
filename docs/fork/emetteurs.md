@@ -11,6 +11,30 @@
 
 Pour la 3D : `EquipmentKind::{Radiator, TowelRail, ColumnRadiator}` (dos vers +y du bloc, contre le mur à 40 mm), `EquipmentParams::radiator` = `RadiatorFit` (`side`, `centres_mm`, `valve`, `dt50_w`), dessous à 150 mm (sèche-serviettes : 600 mm), `equipment_low` complété.
 
-## Reste : le plancher chauffant
+## Le plancher chauffant : fait
 
-Deux objets nouveaux : la **boucle** (tracé aller et retour en polyligne, diamètre et pas du tube, repère, collecteur d'où elle part) et le **collecteur** (armoire murale, nombre de départs). La puissance au m² et la température de surface sont déjà dans le bilan.
+- `UNDERFLOOR`, et le bouton « Poser le plancher chauffant » du Bilan thermique (émetteurs : plancher chauffant ; forme, pas le plus large).
+- `FLOORLOOPEDIT` et les Propriétés d'une boucle : pas, distance aux murs, forme, tube, profondeur, puissance ; le tube est retracé.
+- `FLOORLOOPS`, les Propriétés du collecteur et le Métré : longueur, débit, perte de charge, réglage de chaque vanne ; mètres de tube par diamètre.
+- **Pour la 3D** : `Drawing::floor_tube(h)` donne la boucle et son tube (`FloorTube` : `path` en coordonnées du dessin, bombements compris, `tube_mm`, `depth_mm` sous le sol fini) ; `FloorLoopParams::tube()` donne le même dans le repère du bloc. Le collecteur est un `EquipmentKind::Manifold` : dos vers +y, `outlets` départs, dessous à 400 mm (`equipment_low`).
+- Reste : les points du contour ne se tirent pas encore à la souris ; 29 °C au sol partout (une salle de bains peut aller plus haut).
+
+**Deux objets.**
+
+- La **boucle** (`FloorLoopParams`, `crates/doc/src/ventilation/floor_loop.rs`) : contour chauffé, zones évitées, pas, tube (diamètre et épaisseur), bande laissée au bord, forme (escargot ou serpentin), repère « C1.3 », collecteur, amenée, puissance demandée.
+- Le **collecteur** (`EquipmentKind::Manifold`) : une armoire murale, comme un radiateur le dos au mur ; `outlets` départs, la largeur en découle.
+
+**Un seul tracé, sans croisement par construction.** `FloorLoopParams::tube()` le calcule ; le dessin, le métré et la 3D l'appellent.
+Le sol libre est découpé en cases de deux pas de côté. Un arbre relie les cases de proche en proche, et le tube fait le tour de l'arbre : il part du collecteur, longe un côté de l'arbre jusqu'au bout, revient par l'autre. L'aller et le retour sont donc toujours côte à côte, l'écart est partout d'un pas, et deux tubes ne peuvent pas se croiser. Un arbre qui s'enroule donne l'escargot ; un arbre en lacets donne le serpentin. Une pièce en L ou un îlot central ne demandent rien de plus.
+
+**La pose** (`UNDERFLOOR`, `floor_layout.rs`) :
+
+1. pour chaque pièce chauffée du bilan, le pas le plus large qui donne la puissance ;
+2. le nombre de boucles, d'après la longueur la plus grande permise ;
+3. les amenées, du collecteur à chaque boucle : toutes tracées ensemble, un carreau de sol voulu par plusieurs devenant plus cher à chaque tour, jusqu'à ce que chacune ait le sien ; par les portes quand c'est possible, sinon sous une cloison (dit) ;
+4. les boucles, qui contournent les amenées des autres ;
+5. on recommence avec une boucle de plus là où c'est trop long.
+
+**Ce qui est dit** : puissance non atteinte (watts donnés et demandés), pièce trop petite, boucle trop longue ou qui perd trop, collecteur trop loin, eau trop froide.
+
+**Les valeurs** : `docs/fork/references-normes.md`. Toutes se règlent.
