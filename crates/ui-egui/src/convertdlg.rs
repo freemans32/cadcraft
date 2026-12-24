@@ -82,6 +82,7 @@ fn doubt_text(d: &Detected) -> String {
         Some("noClosed") => crate::tl!("It holds no closed outline to make it from").to_string(),
         Some("noSymbols") => crate::tl!("It holds no circle, small outline or block to make it from").to_string(),
         Some("noBlocks") => crate::tl!("It holds no block").to_string(),
+        Some("looksLikeDucts") => crate::tl!("Its lines look like ducts, but its name does not say so: windows and stairs look the same").to_string(),
         Some("fromLayer") => crate::tl!("Its name says nothing: taken from its layer").to_string(),
         Some(other) if other.starts_with("alsoSays:") => {
             let role = other.trim_start_matches("alsoSays:");
@@ -305,8 +306,10 @@ pub struct ConvertDlgState {
     /// The selection as the window left it: a different one was made by the user on the drawing.
     shown: std::collections::HashSet<cadcraft_doc::Handle>,
     connect_terminals: bool,
-    /// `auto`, `mm`, `cm` or `m`.
+    /// `auto`, or the unit the plan is said to be drawn in.
     pub unit: String,
+    /// The unit the plan was found to be drawn in, and the one the drawing declares.
+    units: Option<(String, String)>,
     search: String,
     only_ducts: bool,
     by_ducts: bool,
@@ -342,6 +345,14 @@ fn height_text_ok(t: &str) -> bool {
 }
 
 impl ConvertDlgState {
+    /// The unit the plan is read in: the one chosen, else the one found from its doors, walls and ducts.
+    fn read_unit(&self) -> &str {
+        match &self.units {
+            Some((found, _)) if self.unit == "auto" => found,
+            _ => &self.unit,
+        }
+    }
+
     fn shown(&self, r: &Row) -> bool {
         (!self.only_ducts || r.ducts != Some(0)) && r.name.to_lowercase().contains(&self.search.to_lowercase())
     }
@@ -409,7 +420,7 @@ impl ConvertDlgState {
                 v
             })
             .collect();
-        json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.unit, "preview": preview, "connectTerminals": self.connect_terminals, "hide": !preview && !self.keep_originals })
+        json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.read_unit(), "preview": preview, "connectTerminals": self.connect_terminals, "hide": !preview && !self.keep_originals })
     }
 
     /// What the plan conversion is asked: the ticked layers and blocks of the kinds it makes (all the others are told `none`, so only what is
@@ -440,7 +451,7 @@ impl ConvertDlgState {
         let models: serde_json::Map<String, Value> =
             self.ticked_blocks.iter().filter_map(|n| self.block_choices.get(n).filter(|c| !c.model.is_empty()).map(|c| (n.clone(), json!(c.model)))).collect();
         let roles: BTreeSet<&str> = self.ticked.iter().filter_map(layer_kind).chain(self.ticked_blocks.iter().filter_map(block_kind)).collect();
-        (!roles.is_empty()).then(|| json!({ "apply": true, "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "wallHeight": self.height_mm(), "furnitureModels": models, "sanitaryKinds": models }))
+        (!roles.is_empty()).then(|| json!({ "apply": true, "unit": self.read_unit(), "layers": layers, "blocks": blocks, "roles": roles, "aside": !self.keep_originals, "wallStyles": self.wall_styles, "wallLayerTypes": self.wall_layer_types, "wallStack": self.wall_stack, "wallCombine": self.wall_combos, "wallSingle": self.single_mm(), "wallHeight": self.height_mm(), "furnitureModels": models, "sanitaryKinds": models }))
     }
 
     /// Whether the wall height field is empty (2500) or a number of 500 to 20000.
@@ -480,9 +491,10 @@ impl ConvertDlgState {
 /// Read the layers and blocks again, with the ducts each layer holds.
 fn read_layers(app: &mut CadApp) {
     let Some(unit) = app.convert_dlg.as_ref().map(|s| s.unit.clone()) else { return };
-    let counted = app.run("ductconvert", json!({ "unit": unit, "preview": true }));
-    // What the names of the layers and blocks say they are, for everything but the HVAC.
-    let plan = app.run("planconvert", json!({})).unwrap_or(Value::Null);
+    // What the names of the layers and blocks say they are, for everything but the HVAC, and the unit all is read in.
+    let plan = app.run("planconvert", json!({ "unit": unit })).unwrap_or(Value::Null);
+    let units = plan["unit"].as_str().zip(plan["unitDeclared"].as_str()).map(|(u, d)| (u.to_string(), d.to_string()));
+    let counted = app.run("ductconvert", json!({ "unit": units.as_ref().map_or(unit.as_str(), |u| u.0.as_str()), "preview": true }));
     let detected = |list: &str, name: &str| plan[list].as_array().and_then(|a| a.iter().find(|x| x["name"] == json!(name))).map(Detected::of);
     let Ok(d) = app.session.doc() else { return };
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
@@ -522,6 +534,7 @@ fn read_layers(app: &mut CadApp) {
             st.choices.entry(r.name.clone()).or_insert_with(|| kept.clone());
         }
     }
+    st.units = units;
     st.ticked.retain(|n| rows.iter().any(|r| &r.name == n));
     st.rows = rows;
     match counted {
@@ -655,6 +668,8 @@ fn follow_selection(app: &mut CadApp) {
     let per_unit = match st.preview.as_ref().and_then(|v| v["unit"].as_str()) {
         Some("cm") => 10.0,
         Some("m") => 1000.0,
+        Some("in") => 25.4,
+        Some("ft") => 304.8,
         _ => 1.0,
     };
     let reach = 1000.0 / per_unit;
@@ -691,7 +706,8 @@ pub fn refresh(app: &mut CadApp) {
         let styles = app.convert_dlg.as_ref().map(|s| json!(s.wall_styles)).unwrap_or_default();
         let single = app.convert_dlg.as_ref().map_or(0.0, ConvertDlgState::single_mm);
         let (types, stack, combine) = app.convert_dlg.as_ref().map(|s| (json!(s.wall_layer_types), s.wall_stack, json!(s.wall_combos))).unwrap_or_default();
-        app.run("wallconvert", json!({ "layers": wall_layers, "styles": styles, "single": single, "layerTypes": types, "stack": stack, "combine": combine })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
+        let unit = app.convert_dlg.as_ref().map_or("auto", ConvertDlgState::read_unit).to_string();
+        app.run("wallconvert", json!({ "unit": unit, "layers": wall_layers, "styles": styles, "single": single, "layerTypes": types, "stack": stack, "combine": combine })).map(|v| v["groups"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
     };
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.has_walls, st.wall_groups) = (has_walls, groups);
@@ -710,6 +726,27 @@ pub fn refresh(app: &mut CadApp) {
             None => {}
         }
     }
+}
+
+/// The choice of the unit the plan is drawn in; whether it was changed.
+fn unit_choice(ui: &mut egui::Ui, st: &mut ConvertDlgState) -> bool {
+    let label = ui.label(crate::tl!("Drawn in"));
+    let auto = match &st.units {
+        Some((found, _)) if st.unit == "auto" => format!("{} ({found})", crate::i18n::t("Auto")),
+        _ => crate::i18n::t("Auto").to_string(),
+    };
+    let mut changed = false;
+    egui::ComboBox::from_id_salt("convert_unit")
+        .selected_text(if st.unit == "auto" { auto.as_str() } else { st.unit.as_str() })
+        .show_ui(ui, |ui| {
+            for u in ["auto", "mm", "cm", "m", "in", "ft"] {
+                let shown = if u == "auto" { crate::i18n::t("Auto") } else { u };
+                changed |= ui.selectable_value(&mut st.unit, u.to_string(), shown).changed();
+            }
+        })
+        .response
+        .labelled_by(label.id);
+    changed
 }
 
 /// Layers that hold annotations, not networks: their parallel lines are not ducts.
@@ -1577,6 +1614,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         };
         ui.label(RichText::new(help).small());
+        if let Some((unit, declared)) = st.units.clone().filter(|(u, d)| u != d) {
+            ui.horizontal_wrapped(|ui| {
+                let text = crate::tf!("⚠ The drawing says it is in {declared}, but its doors, walls or ducts are drawn in {unit}: it is read in {unit}.", declared = declared, unit = unit);
+                ui.label(RichText::new(text).color(warn));
+                if st.tab == Tab::Auto {
+                    unit_changed |= unit_choice(ui, st);
+                }
+            });
+        }
         if st.tab != Tab::Auto {
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(crate::tl!("Search"));
@@ -1607,17 +1653,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 st.picked_blocks.clear();
                 ticks = true;
             }
-            let label = ui.label(crate::tl!("Drawn in"));
-            egui::ComboBox::from_id_salt("convert_unit")
-                .selected_text(if st.unit == "auto" { crate::i18n::t("Auto") } else { st.unit.as_str() })
-                .show_ui(ui, |ui| {
-                    for u in ["auto", "mm", "cm", "m"] {
-                        let shown = if u == "auto" { crate::i18n::t("Auto") } else { u };
-                        unit_changed |= ui.selectable_value(&mut st.unit, u.to_string(), shown).changed();
-                    }
-                })
-                .response
-                .labelled_by(label.id);
+            unit_changed |= unit_choice(ui, st);
         });
         }
         ui.separator();

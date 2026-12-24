@@ -72,6 +72,7 @@ mod phase;
 mod roomloss;
 mod openingdims;
 mod planconvert;
+mod planunit;
 pub use planconvert::{PlanRole, plan_roles};
 mod spacedetect;
 mod wallconvert;

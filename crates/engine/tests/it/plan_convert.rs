@@ -667,3 +667,110 @@ fn two_windows_of_one_layer_facing_one_gap_of_another_stay_two() {
     let kinds: Vec<OpeningKind> = d.model.iter().filter_map(|e| opening_of(e)).map(|o| o.kind).collect();
     assert_eq!(kinds.iter().filter(|k| **k == OpeningKind::Window).count(), 2, "{kinds:?} {}", r["done"]);
 }
+
+/// Two parallel lines on a layer that says nothing are ducts only when something of the plan says so.
+#[test]
+fn parallel_lines_on_a_silent_layer_are_no_duct_until_the_plan_says_so() {
+    let base = |s: &mut Session| {
+        for y in [0, 200] {
+            on(s, "A-MURS", "line", json!({ "points": [[0, y], [5000, y]] }));
+        }
+        for y in [2000, 2160] {
+            on(s, "XX", "line", json!({ "points": [[0, y], [5000, y]] }));
+        }
+    };
+    let ducts = |s: &mut Session| {
+        let r = s.execute("planconvert", &json!({ "apply": true })).unwrap();
+        (role_of(&r, "layers", "XX"), s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::duct_of(e).is_some()).count())
+    };
+    let doubt = Some("looksLikeDucts".to_string());
+    let mut s = plan();
+    base(&mut s);
+    assert_eq!(ducts(&mut s), (("none".into(), "content".into(), doubt.clone()), 0));
+
+    // The size of a door or window written beside it is not a duct's.
+    let mut s = plan();
+    base(&mut s);
+    on(&mut s, "XX", "text", json!({ "text": "900x2100", "at": [2500, 2300], "height": 100 }));
+    assert_eq!(ducts(&mut s).1, 0);
+
+    for says in ["Ø160", "630 m³/h"] {
+        let mut s = plan();
+        base(&mut s);
+        on(&mut s, "XX", "text", json!({ "text": says, "at": [2500, 2300], "height": 100 }));
+        assert_eq!(ducts(&mut s), (("hvac".into(), "content".into(), doubt.clone()), 1), "{says}");
+    }
+
+    // A named ventilation layer says it too, a shaft does not.
+    for (name, made) in [("SOUFFLAGE", 1), ("GAINE TECHNIQUE", 0)] {
+        let mut s = plan();
+        base(&mut s);
+        on(&mut s, name, "circle", json!({ "center": [9000, 9000], "radius": 300 }));
+        assert_eq!(ducts(&mut s).1, made, "{name}");
+    }
+}
+
+/// A room with a door, `u` drawing units to the millimetre, in a drawing that declares `insunits`; the door is in a block when `block`.
+fn room_declared(u: f64, insunits: i64, block: bool) -> Session {
+    let mut s = plan();
+    let line = |s: &mut Session, layer: &str, a: (f64, f64), b: (f64, f64)| on(s, layer, "line", json!({ "points": [[a.0 * u, a.1 * u], [b.0 * u, b.1 * u]] }));
+    for (a, b) in [((0.0, 0.0), (5000.0, 0.0)), ((5000.0, 0.0), (5000.0, 4000.0)), ((5000.0, 4000.0), (0.0, 4000.0)), ((0.0, 4000.0), (0.0, 0.0))] {
+        line(&mut s, "A-MURS", a, b);
+    }
+    for (a, b) in [((200.0, 200.0), (4800.0, 200.0)), ((4800.0, 200.0), (4800.0, 3800.0)), ((4800.0, 3800.0), (200.0, 3800.0)), ((200.0, 3800.0), (200.0, 200.0))] {
+        line(&mut s, "A-MURS", a, b);
+    }
+    let leaf = Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(2000.0 * u, 200.0 * u, 0.0), b: Vec3::new(2000.0 * u, 1100.0 * u, 0.0) }));
+    let swing = Entity::new(
+        Handle(0),
+        EntityKind::Arc(cadcraft_doc::Arc { center: Vec3::new(2000.0 * u, 200.0 * u, 0.0), radius: 900.0 * u, start: 0.0, end: std::f64::consts::FRAC_PI_2 }),
+    );
+    if block {
+        let mut b = Block::new("PORTE 90");
+        b.entities.push(leaf);
+        b.entities.push(swing);
+        s.doc_mut().unwrap().blocks.insert("PORTE 90".into(), Arc::new(b));
+        on(&mut s, "A-PORTES", "insert", json!({ "name": "PORTE 90", "at": [0, 0] }));
+    } else {
+        s.execute("layer", &json!({ "name": "A-PORTES" })).unwrap();
+        s.execute("setvar", &json!({ "name": "CLAYER", "value": "A-PORTES" })).unwrap();
+        for e in [leaf, swing] {
+            s.add_entity(e.kind).unwrap();
+        }
+    }
+    s.doc_mut().unwrap().header.set_i64("INSUNITS", insunits);
+    s
+}
+
+/// A plan that declares another unit than the one it is drawn in gives the walls of the same plan declared right, and the drawing takes the
+/// real unit; a plan in inches stays in inches.
+#[test]
+fn a_plan_is_read_in_the_unit_it_is_drawn_in_whatever_it_declares() {
+    let made = |s: &mut Session| {
+        let r = s.execute("planconvert", &json!({ "apply": true })).unwrap();
+        let d = s.doc().unwrap();
+        let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
+        let mut walls: Vec<(i64, i64)> = d
+            .model
+            .iter()
+            .filter_map(|e| cadcraft_doc::wall_of(e))
+            .map(|w| ((w.path.windows(2).map(|p| p[0].dist(p[1])).sum::<f64>() * mm).round() as i64, w.style.thickness().round() as i64))
+            .collect();
+        walls.sort_unstable();
+        (walls, r["unit"].as_str().unwrap().to_string(), r["unitDeclared"].as_str().unwrap().to_string(), mm)
+    };
+    let (right, ..) = made(&mut room_declared(1.0, 4, false));
+    assert!(right.len() >= 4, "{right:?}");
+    for (u, insunits, block, declared, unit, mm) in
+        [(1.0, 6, false, "m", "mm", 1.0), (1.0, 5, true, "cm", "mm", 1.0), (0.001, 4, true, "mm", "m", 1000.0), (0.1, 5, false, "cm", "cm", 10.0), (1.0 / 25.4, 1, true, "in", "in", 25.4)]
+    {
+        let got = made(&mut room_declared(u, insunits, block));
+        assert_eq!((got.0.len(), got.1.as_str(), got.2.as_str(), got.3), (right.len(), unit, declared, mm), "{unit} declared {declared}");
+        assert!(got.0.iter().zip(&right).all(|(a, b)| (a.0 - b.0).abs() <= 2 && (a.1 - b.1).abs() <= 1), "{:?} is {right:?}", got.0);
+    }
+    // The unit asked for wins, and looking changes nothing.
+    let mut s = room_declared(1.0, 6, false);
+    assert_eq!(s.execute("planconvert", &json!({})).unwrap()["unit"], json!("mm"));
+    assert_eq!(s.execute("planconvert", &json!({ "unit": "m" })).unwrap()["unit"], json!("m"));
+    assert_eq!(cadcraft_doc::HvacUnits::of(s.doc().unwrap()).mm_per_unit, 1000.0);
+}

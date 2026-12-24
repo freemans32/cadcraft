@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{layers? ([names] of the layers the walls are drawn on; absent: those whose name says mur, cloison, wall…), shown? (true: every layer \
          shown instead, after the others are turned off), thinnest? thickest? (mm \
          between a wall's faces, default 50 and 700), height? (mm, default 2500), styles? ({\"72\": \"Partition 72/48\"}: the library style to give the walls of a \
-         thickness, instead of the one found), stack? (true: every wall drawn side by side that touches another is added up into one wall; default false, the walls are listed as found), combine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up into one wall, whose layers are listed), layerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer, from the library's individual layers, of the walls of a thickness; they are made of those layers), single? (mm: a line with no face across from it is a wall of this thickness along the line; default 0, such lines are left), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
+         thickness, instead of the one found), stack? (true: every wall drawn side by side that touches another is added up into one wall; default false, the walls are listed as found), combine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up into one wall, whose layers are listed), layerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer, from the library's individual layers, of the walls of a thickness; they are made of those layers), single? (mm: a line with no face across from it is a wall of this thickness along the line; default 0, such lines are left), unit? (auto|mm|cm|m|in|ft: the unit the plan is really drawn in; default the drawing's), library? (false: no library style, only plain converted walls of an unknown material; default true), apply? (false: only listed)} → {walls: [{thickness (mm), length (m), layer, style}], groups: [{thickness, count, \
          length (m), style, found (false: no library style is near, a plain converted one is made), pieces: [{a, b, layer}]}], styles: [names], handles? (when applied)}. A wall takes the library style whose \
          thickness is the nearest (a plasterboard partition for a thin wall, a masonry and insulation build-up for a thick one). Each pair of parallel lines that face each other becomes a wall along their \
          middle; with no library style near, its style's one layer is of an unknown material, the loads taking the table's U for it until its layers are given.",
@@ -551,7 +551,7 @@ fn composite(thick_mm: f64, layers: &[f64], types: &[String], height_mm: f64) ->
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "stack", "combine", "layerTypes", "apply"])?;
+    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "stack", "combine", "layerTypes", "unit", "apply"])?;
     let apply = bool_or(p, "apply", false);
     let (thinnest, thickest) = (f64_or(p, "thinnest", 50.0), f64_or(p, "thickest", 700.0));
     if !(thinnest.is_finite() && thickest.is_finite() && 10.0 <= thinnest && thinnest < thickest && thickest <= 2000.0) {
@@ -566,8 +566,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, "`height` is 500 to 20000 mm."));
     }
     let d = s.doc()?;
-    let units = WallUnits::of(d);
-    let hvac = cadcraft_doc::HvacUnits::of(d);
+    let mut units = WallUnits::of(d);
+    let mut hvac = cadcraft_doc::HvacUnits::of(d);
+    if let Some(unit) = super::planunit::asked(CMD, p)?.filter(|u| u.1 != hvac.mm_per_unit) {
+        (units.mm_per_unit, hvac.mm_per_unit) = (unit.1, unit.1);
+        if apply {
+            s.doc_mut()?.header.set_i64("INSUNITS", unit.2);
+        }
+    }
+    let d = s.doc()?;
     let layers: Vec<String> = match p.get("layers") {
         Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
         Some(_) => return Err(bad(CMD, "`layers` is a list of names.")),

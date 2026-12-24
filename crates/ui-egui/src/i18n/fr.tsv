@@ -4859,6 +4859,8 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	It holds no closed outline to make it from	Il ne contient aucun contour fermé à convertir
 	It holds no circle, small outline or block to make it from	Il ne contient ni cercle, ni petit contour, ni bloc à convertir
 	It holds no block	Il ne contient aucun bloc
+	⚠ The drawing says it is in {declared}, but its doors, walls or ducts are drawn in {unit}: it is read in {unit}.	⚠ Le dessin se dit en {declared}, mais ses portes, ses murs ou ses gaines sont dessinés en {unit} : il est lu en {unit}.
+	Its lines look like ducts, but its name does not say so: windows and stairs look the same	Ses traits ressemblent à des gaines, mais son nom ne le dit pas : des fenêtres et des escaliers se dessinent pareil
 	Its name says nothing: taken from its layer	Son nom ne dit rien : pris d'après son calque
 	The name also says: {role}	Le nom dit aussi : {role}
 	Nothing in the name says what it is	Rien dans le nom ne dit ce que c'est

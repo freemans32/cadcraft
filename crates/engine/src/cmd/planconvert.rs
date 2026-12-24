@@ -152,11 +152,11 @@ pub fn plan_roles() -> Vec<PlanRole> {
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Convert Plan", run).params(
-        "{apply? (false: only the roles found), layers? ({layer: role}: the role to give a layer instead of the one its name says), blocks? ({block: role}), \
+        "{apply? (false: only the roles found), unit? (auto|mm|cm|m|in|ft: the unit the plan is really drawn in, given to the drawing when it declares another; auto finds it from the doors, the walls and the ducts), layers? ({layer: role}: the role to give a layer instead of the one its name says), blocks? ({block: role}), \
          roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallLayerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer of the walls of a thickness), wallStack? (true: every wall side by side is added up), wallCombine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up), wallHeight? (mm, default 2500: the height of the walls), wallSingle? (mm: the lines of the wall layers with no face across from them are walls of this thickness, default 0 = left), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
          style of the walls of a thickness, the nearest by default), aside? (set the converted blocks aside on a frozen layer and turn off the layers \
          that were converted entirely, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
-         role, how, doubt?}], warnings, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
+         role, how, doubt?}], warnings, unit, unitDeclared, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
          block or `none`.",
     )]
 }
@@ -206,6 +206,9 @@ struct BlockRow {
 struct Analysis {
     layers: Vec<LayerRow>,
     blocks: Vec<BlockRow>,
+    /// The unit the plan is drawn in, and the one the drawing declares.
+    unit: Unit,
+    declared: Unit,
 }
 
 fn scan(d: &Drawing) -> (BTreeMap<String, Content>, BTreeMap<String, (usize, String)>) {
@@ -257,7 +260,25 @@ fn content_doubt(role: &str, c: &Content) -> Option<&'static str> {
     }
 }
 
-fn detect_layer(name: &str, c: &Content, ducts: u64) -> (String, &'static str, Option<String>) {
+/// Whether the name of a layer or of a block's guess says the plan carries air: a shaft (« gaine technique ») is a hole in the building, and a
+/// socket or a thermostat is on every plan.
+fn says_air(name: &str) -> bool {
+    let n = name.to_lowercase();
+    !n.contains("techn") && role("hvac").is_some_and(|r| says(&n, r.words)) || guess_layer(name).starts_with("refrigerant")
+}
+
+/// (name, millimetres, INSUNITS).
+type Unit = (&'static str, f64, i64);
+
+/// What HVAC conversion finds in the plan: the duct shapes of each layer, and whether something else than shapes says they are ducts (a name, a
+/// size or an air flow written on one).
+#[derive(Default)]
+struct Ducts {
+    shapes: BTreeMap<String, u64>,
+    said: bool,
+}
+
+fn detect_layer(name: &str, c: &Content, ducts: &Ducts) -> (String, &'static str, Option<String>) {
     let named = named_roles(name);
     if let Some(first) = named.first() {
         let doubt = match (named.get(1), content_doubt(first, c)) {
@@ -271,7 +292,11 @@ fn detect_layer(name: &str, c: &Content, ducts: u64) -> (String, &'static str, O
         "ignore" => ("ignore".into(), "name", None),
         // The layer every drawing has holds anything: two parallel lines on it are not a duct.
         "auto" if name == "0" => ("none".into(), "none", None),
-        "auto" if ducts > 0 => ("hvac".into(), "content", None),
+        // Windows, stairs and axes are parallel lines too: the shape alone makes no duct, the plan has to be one of ventilation.
+        "auto" if ducts.shapes.get(&name.to_lowercase()).is_some_and(|n| *n > 0) => {
+            let role = if ducts.said { "hvac" } else { "none" };
+            (role.into(), "content", Some("looksLikeDucts".into()))
+        }
         "auto" => ("none".into(), "none", None),
         _ => ("hvac".into(), "name", None),
     }
@@ -308,14 +333,31 @@ fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<S
     ("none".into(), "none", None)
 }
 
-/// The ducts the existing tool finds on each layer (it reads shapes, not names).
-fn ducts_found(s: &mut Session) -> BTreeMap<String, u64> {
-    let r = s.execute("ductconvert", &json!({ "preview": true })).unwrap_or(Value::Null);
-    r["found"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_u64().map(|n| (k.to_lowercase(), n))).collect()).unwrap_or_default()
+/// The ducts the existing tool finds on each layer (it reads shapes, not names), and what says so.
+fn ducts_found(s: &mut Session, layers: &BTreeMap<String, Content>, unit: &str) -> (Ducts, Option<Unit>) {
+    let r = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
+    let shapes = r["found"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_u64().map(|n| (k.to_lowercase(), n))).collect()).unwrap_or_default();
+    let block = |b: &Value| {
+        let kind = b["guess"].as_str().unwrap_or("ignore");
+        kind != "ignore" && !kind.contains(':') && b["name"].as_str().is_some_and(|n| detect_block(n, "none").0 == "hvac")
+    };
+    let said = r["labelled"].as_u64() > Some(0) || layers.keys().any(|n| says_air(n)) || r["blocks"].as_array().into_iter().flatten().any(block);
+    // The widths of the ducts give the unit too, on a plan that has some.
+    let unit = r["unit"].as_str().filter(|_| said).and_then(|u| super::planunit::ALL.into_iter().find(|x| x.0 == u));
+    (Ducts { shapes, said }, unit)
 }
 
 fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
-    let ducts = ducts_found(s);
+    let (layers, blocks) = scan(s.doc()?);
+    // The unit is settled first: every step measures with it.
+    let declared = super::planunit::declared(s.doc()?);
+    let known = super::planunit::asked(CMD, p)?.or_else(|| super::planunit::real(s.doc().ok()?));
+    let (mut ducts, by_ducts) = ducts_found(s, &layers, known.map_or("auto", |u| u.0));
+    let unit = known.or(by_ducts).unwrap_or(declared);
+    if known.is_none() && by_ducts.is_none() {
+        // The widths tried another unit for shapes that are no ducts.
+        ducts = ducts_found(s, &layers, unit.0).0;
+    }
     let d = s.doc()?;
     let over = |key: &str| -> Result<BTreeMap<String, String>> {
         let mut out = BTreeMap::new();
@@ -332,10 +374,9 @@ fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
         Ok(out)
     };
     let (layer_over, block_over) = (over("layers")?, over("blocks")?);
-    let (layers, blocks) = scan(d);
     let mut rows = Vec::new();
     for (name, c) in layers.iter().filter(|(_, c)| c.total() > 0) {
-        let (mut role, mut how, mut doubt) = detect_layer(name, c, ducts.get(&name.to_lowercase()).copied().unwrap_or(0));
+        let (mut role, mut how, mut doubt) = detect_layer(name, c, &ducts);
         if let Some(chosen) = layer_over.get(&name.to_lowercase()) {
             role = chosen.clone();
             how = "chosen";
@@ -356,7 +397,7 @@ fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
         }
         brows.push(BlockRow { name: name.clone(), count: *count, layer: layer.clone(), role, how, doubt });
     }
-    Ok(Analysis { layers: rows, blocks: brows })
+    Ok(Analysis { layers: rows, blocks: brows, unit, declared })
 }
 
 fn analysis_json(a: &Analysis) -> Value {
@@ -374,12 +415,15 @@ fn analysis_json(a: &Analysis) -> Value {
         .map(|b| json!({ "name": b.name, "count": b.count, "layer": b.layer, "role": b.role, "how": b.how, "doubt": b.doubt }))
         .collect();
     let roles: Vec<Value> = ROLES.iter().map(|r| json!({ "id": r.id, "label": r.label, "group": r.group, "makes": r.makes })).collect();
-    json!({ "roles": roles, "layers": layers, "blocks": blocks, "warnings": warnings(a) })
+    json!({ "roles": roles, "layers": layers, "blocks": blocks, "warnings": warnings(a), "unit": a.unit.0, "unitDeclared": a.declared.0 })
 }
 
 /// What the caller should look at before converting, as codes with their counts.
 fn warnings(a: &Analysis) -> Vec<Value> {
     let mut out = Vec::new();
+    if a.unit != a.declared {
+        out.push(json!({ "code": "otherUnit", "count": 0 }));
+    }
     let unknown = a.layers.iter().filter(|r| r.role == "none").count();
     if unknown > 0 {
         out.push(json!({ "code": "unknownLayers", "count": unknown }));
@@ -1603,7 +1647,8 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
         }
     }
     // The blocks drawn inside an assembly (a unit with its terminals, pasted as one block) are known by what HVAC conversion reads in it.
-    let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap_or(Value::Null);
+    let unit = super::planunit::declared(s.doc()?).0;
+    let seen = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
     for b in seen["blocks"].as_array().into_iter().flatten() {
         let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
         let assembly = b["nested"] == json!(true) || kind == "ducted";
@@ -1611,7 +1656,7 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
             blocks.push(json!({ "name": name, "as": kind }));
         }
     }
-    let r = exec(s, "ductconvert", &json!({ "layers": layers, "blocks": blocks, "apply": true }))?;
+    let r = exec(s, "ductconvert", &json!({ "layers": layers, "blocks": blocks, "unit": unit, "apply": true }))?;
     let mut done = Done {
         made: r["handles"].as_array().map_or(0, Vec::len),
         skipped: r["unrecognized"].as_u64().unwrap_or(0) as usize,
@@ -1665,7 +1710,7 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "wallHeight", "furnitureModels", "sanitaryKinds"])?;
+    reject_unknown_params(CMD, p, &["apply", "unit", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "wallHeight", "furnitureModels", "sanitaryKinds"])?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1679,6 +1724,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let (aside, rooms) = (bool_or(p, "aside", true), bool_or(p, "rooms", true));
     let wall_styles = p.get("wallStyles").cloned().unwrap_or(Value::Null);
     let assign = Assign::of(&analysis, &only, false);
+    if analysis.unit != analysis.declared {
+        s.doc_mut()?.header.set_i64("INSUNITS", analysis.unit.2);
+    }
     let mut done = Vec::new();
     let mut turned_off: Vec<String> = Vec::new();
     for (id, label_of) in STEPS {
