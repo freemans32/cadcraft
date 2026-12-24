@@ -42,6 +42,7 @@
 | Référence | Sert à | Où |
 |---|---|---|
 | NF C 15-100 (art. 524 en particulier) | installation basse tension, section minimale des conducteurs | `elec_circuits.rs`, palette Électricité |
+| Guide UTE C 15-105 (juillet 2003), tableau GA et C.2.3.10 | résistivité au plus petit court-circuit derrière un disjoncteur (23 cuivre, 37 aluminium, soit 1,25 fois celle à 20 °C ; fusible : 28 et 44), longueur maximale protégée. L'édition en vigueur n'a pas été lue | `electrical.rs` |
 | IEC 60909 | courants de court-circuit (facteur de tension maximal et minimal) | `electrical.rs` |
 | IEC 60898 | courbe de déclenchement magnétique des disjoncteurs | `electrical.rs` |
 | NF EN 1838 | éclairage de secours (niveaux et autonomie : à vérifier par le concepteur) | `elec.rs`, `elec_report.rs` |

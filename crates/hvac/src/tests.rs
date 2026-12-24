@@ -310,13 +310,13 @@ fn short_circuit_currents_follow_the_cable_and_the_origin() {
     // Rc = 2 x 18.5 / 2.5 x 0.02 = 296 mΩ, Xc = 3.2 mΩ: Ik = 241.5 / 0.3044 = 793 A.
     let ik = short_circuit_max_a(10.0, Conductor::Copper, 2.5, 20.0, Phases::Single).unwrap();
     assert!((ik - 793.0).abs() < 2.0, "{ik}");
-    // The smallest one, hot, between the phase and the protective conductor: 0.8 x 230 / (2 x 28.125 / 2.5 x 0.02) = 409 A.
+    // The smallest one, hot, between the phase and the protective conductor: 0.8 x 230 / (2 x 23 / 2.5 x 0.02) = 500 A.
     let min = short_circuit_min_a(Conductor::Copper, 2.5, 20.0).unwrap();
-    assert!((min - 408.9).abs() < 0.5, "{min}");
-    // A C16 breaker trips for sure at 160 A: it sees 409 A at 20 m and no longer past 51 m.
+    assert!((min - 500.0).abs() < 0.5, "{min}");
+    // A C16 breaker trips for sure at 160 A: it sees 500 A at 20 m and no longer past 62 m.
     assert_eq!(magnetic_trip_multiple('c'), Some(10.0));
     let l = max_length_for_magnetic_m(Conductor::Copper, 2.5, 160.0).unwrap();
-    assert!((l - 51.1).abs() < 0.1, "{l}");
+    assert!((l - 62.5).abs() < 0.1, "{l}");
     assert!((short_circuit_min_a(Conductor::Copper, 2.5, l).unwrap() - 160.0).abs() < 0.1);
     // A longer cable, a smaller section, aluminium: less; a stronger origin: more, but not more than the origin.
     assert!(short_circuit_max_a(10.0, Conductor::Copper, 2.5, 100.0, Phases::Single).unwrap() < ik);
