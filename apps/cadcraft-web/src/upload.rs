@@ -18,7 +18,7 @@ use web_sys::js_sys;
 /// The hidden file input (one at a time; a cancelled pick leaves it until the next one).
 const INPUT_ID: &str = "cadcraft_open_input";
 /// What the picker offers: the formats OPEN reads, and the SHX fonts drawings name.
-const ACCEPT: &str = ".dxf,.dwg,.shx,.pdf";
+const ACCEPT: &str = ".dxf,.dwg,.ifc,.shx,.pdf";
 /// What PDFATTACH's picker offers: one PDF.
 const ACCEPT_PDF: &str = ".pdf";
 /// What the Title Block dialog's picker offers: the pictures it reads.

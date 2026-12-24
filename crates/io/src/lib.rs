@@ -19,6 +19,7 @@ mod dxf_table;
 /// PDF underlays (PDFUNDERLAY, PDFDEFINITION).
 mod dxf_underlay;
 mod dxf_write;
+mod ifc_read;
 mod dxf_xref;
 pub mod pdf;
 pub mod pdf_layers;
@@ -159,6 +160,7 @@ fn read_source_with(bytes: &[u8], name: &Path, control: &ReadControl) -> Result<
     }
     let d = match (Format::from_path(name), ext(name).as_str()) {
         (Some(Format::Svg | Format::Svgz), _) => svg_read::read(bytes),
+        _ if ifc_read::is_ifc(bytes) => ifc_read::read(bytes),
         (Some(Format::Dxf), _) => dxf_read::read_with_origin(bytes, false, control),
         (_, e) if bytes.len() > 4 => dxf_read::read_with_origin(bytes, false, control).map_err(|err| match err {
             IoError::Cancelled => IoError::Cancelled,
