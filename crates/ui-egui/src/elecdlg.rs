@@ -222,10 +222,10 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     ui,
                     "devices",
                     "Devices",
-                    &["Device", "Count", "Power (W)", "Flux (lm)"],
+                    &["Device", "Count", "Power (W)", "Flux (lm)", "Power outlets", "Network outlets"],
                     t.devices
                         .iter()
-                        .map(|q| vec![crate::i18n::t(&q.name).to_string(), q.count.to_string(), num(q.power_w), num(q.flux_lm)])
+                        .map(|q| vec![crate::i18n::t(&q.name).to_string(), q.count.to_string(), num(q.power_w), num(q.flux_lm), q.outlets.to_string(), q.data_outlets.to_string()])
                         .collect(),
                 );
                 table(

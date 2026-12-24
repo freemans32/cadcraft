@@ -534,7 +534,12 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
     elec_text(ui, "elecedit", "Tag", "name", &ids, ds.iter().map(|d| d.name.clone()).collect(), &mut action);
     elec_text(ui, "elecedit", "Circuit", "circuit", &ids, ds.iter().map(|d| d.circuit.clone()).collect(), &mut action);
     elec_text(ui, "elecedit", "Address", "address", &ids, ds.iter().map(|d| d.address.clone()).collect(), &mut action);
-    elec_number(ui, ("elecedit", "Power (W)", "power", false), &ids, ds.iter().map(|d| Some(d.power_w)).collect(), bad, &mut action);
+    let power = if ds.iter().any(|d| d.outlets().0 > 1) { "Power of each outlet (W)" } else { "Power (W)" };
+    elec_number(ui, ("elecedit", power, "power", false), &ids, ds.iter().map(|d| Some(d.power_w)).collect(), bad, &mut action);
+    if ds.iter().all(|d| d.kind.is_outlet_block()) {
+        elec_number(ui, ("elecedit", "Power outlets", "outlets", true), &ids, ds.iter().map(|d| Some(d.outlets().0.into())).collect(), bad, &mut action);
+        elec_number(ui, ("elecedit", "Network outlets", "dataOutlets", true), &ids, ds.iter().map(|d| Some(d.outlets().1.into())).collect(), bad, &mut action);
+    }
     if ds.iter().all(|d| d.kind.is_light()) {
         elec_number(ui, ("elecedit", "Flux (lm)", "flux", true), &ids, ds.iter().map(|d| d.flux_lm).collect(), bad, &mut action);
     }
@@ -569,6 +574,17 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
         }
     }
     action
+}
+
+/// From how many cables of a use their menu is split by their conductors.
+const LONG_CABLE_LIST: usize = 12;
+
+/// The name of a cable type as it is shown: the word before its cable translated.
+fn cable_type_label(name: &str) -> String {
+    match name.split_once(' ') {
+        Some((word @ ("Power" | "Aluminium"), rest)) => format!("{} {rest}", crate::i18n::t(word)),
+        _ => name.to_string(),
+    }
 }
 
 /// The label of a use of cables, in the cable type menu.
@@ -656,12 +672,24 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
                     continue;
                 }
                 ui.menu_button(crate::i18n::t(usage_label(usage)), |ui| {
-                    for t in of_use {
-                        if ui.button(&t.name).on_hover_text(t.spec.text()).clicked() {
+                    let mut row = |ui: &mut egui::Ui, t: &cadcraft_doc::CableType| {
+                        if ui.button(cable_type_label(&t.name)).on_hover_text(t.spec.text()).clicked() {
                             action = Some(("elecedit", json!({ "handles": ids, "cableType": t.name })));
                             ui.close();
                         }
+                    };
+                    // A long list by its conductors: 3G, 4G, 5G, aluminium.
+                    let head = |t: &cadcraft_doc::CableType| t.name.split_inclusive('G').next().filter(|h| h.len() < t.name.len()).map(str::to_string);
+                    let mut heads: Vec<String> = Vec::new();
+                    for h in of_use.iter().filter_map(|t| head(t)) {
+                        if of_use.len() > LONG_CABLE_LIST && !heads.contains(&h) {
+                            heads.push(h);
+                        }
                     }
+                    for h in &heads {
+                        ui.menu_button(cable_type_label(h), |ui| of_use.iter().filter(|t| head(t).as_ref() == Some(h)).for_each(|t| row(ui, t)));
+                    }
+                    of_use.iter().filter(|t| head(t).is_none_or(|h| !heads.contains(&h))).for_each(|t| row(ui, t));
                 });
             }
         });
@@ -669,7 +697,7 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
     if let (Some(spec), Some(first)) = (written.as_deref().and_then(cadcraft_doc::parse_cable_spec), cs.first()) {
         prop_row(ui, "Save as cable type", |ui| {
             if let Some(name) = edit_field(ui, ui.scope_id().with(("cable_type_save", &ids)), String::new()).filter(|n| !n.trim().is_empty()) {
-                action = Some(("cabletypeadd", json!({ "name": name.trim(), "spec": spec.text(), "usage": first.usage.name() })));
+                action = Some(("cabletypeadd", json!({ "name": name.trim(), "spec": spec.text(), "usage": first.usage.name(), "conductor": first.conductor.name() })));
             }
         });
     }

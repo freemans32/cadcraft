@@ -138,7 +138,7 @@ const LAYER_KINDS: [(&str, &str); 25] = [
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 48] = [
+const BLOCK_KINDS: [(&str, &str); 58] = [
     ("ignore", "Ignore"),
     ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
@@ -180,6 +180,10 @@ const BLOCK_KINDS: [(&str, &str); 48] = [
     ("control:damperActuator", "Damper actuator"),
     ("control:controller", "Controller"),
     ("elec:socket", "Socket"),
+    ("elec:doubleSocket", "Double socket"),
+    ("elec:socketBlock", "Socket block"),
+    ("elec:floorBox", "Floor box"),
+    ("elec:32ASocket", "32 A socket"),
     ("elec:switch", "Switch"),
     ("elec:presenceDetector", "Presence detector"),
     ("elec:ceilingLight", "Ceiling light"),
@@ -187,6 +191,12 @@ const BLOCK_KINDS: [(&str, &str); 48] = [
     ("elec:downlight", "Downlight"),
     ("elec:emergencyLight", "Emergency light"),
     ("elec:distributionBoard", "Distribution board"),
+    ("elec:smokeDetector", "Smoke detector"),
+    ("elec:heatDetector", "Heat detector"),
+    ("elec:manualCallPoint", "Manual call point"),
+    ("elec:siren", "Siren"),
+    ("elec:warningLight", "Warning light"),
+    ("elec:fireAlarmPanel", "Fire alarm panel"),
 ];
 
 /// The tabs of the window.

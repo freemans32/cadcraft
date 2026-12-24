@@ -36,11 +36,11 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(CableAddM::new(s)))),
         CommandSpec::new("elecedit", "Edit Electrical Object", run_edit).params(
-            "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null), pvMaxV? / pvMpptMin? / pvMpptMax? (V) / pvIscMax? (A) / pvInputs? (an inverter); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
+            "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W; of each power outlet), outlets? / dataOutlets? (a socket block or a floor box: its power and network outlets, or null), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null), pvMaxV? / pvMpptMin? / pvMpptMax? (V) / pvIscMax? (A) / pvInputs? (an inverter); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
              section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
         ),
         CommandSpec::new("cabletypeadd", "Save Cable Type", run_cabletype_add)
-            .params("{name, spec (the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), usage? (power, lighting, data, safety, bus, remote)} → {types}: keeps it in the drawing, for other cables"),
+            .params("{name, spec (the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), usage? (power, lighting, data, safety, bus, remote), conductor? (copper|aluminium)} → {types}: keeps it in the drawing, for other cables"),
         CommandSpec::new("cabletypedelete", "Delete Cable Type", run_cabletype_delete)
             .params("{name} → {deleted}: takes a cable type the drawing kept out of its library (the starting types stay)"),
         CommandSpec::new("cabletypelist", "Cable Types", run_cabletype_list)
@@ -226,6 +226,7 @@ fn change_of(cmd: &str, p: &Value, d: &cadcraft_doc::Drawing) -> Result<CircuitC
         let t = d.cable_type_named(name).ok_or_else(|| bad(cmd, format!("`cableType` {name:?} is not in the cable library: see CABLETYPELIST")))?;
         set_spec(&mut ch, &t.spec);
         ch.usage = ch.usage.or(t.usage);
+        ch.conductor = ch.conductor.or(t.conductor);
     }
     Ok(ch)
 }
@@ -323,9 +324,19 @@ fn options_of(cmd: &str, p: &Value) -> Result<CircuitOptions> {
 }
 
 /// The tag a new device of `kind` takes: its prefix and the number after the devices of that prefix already drawn.
+/// The power and the network outlets of a socket block or a floor box; null gives the kind's back.
+fn outlets(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
+    for (key, slot) in [("outlets", &mut d.outlets), ("dataOutlets", &mut d.data_outlets)] {
+        if let Some(n) = clearable(cmd, p, key)? {
+            *slot = n.map(|n| n.round().clamp(0.0, 1000.0) as u32);
+        }
+    }
+    Ok(())
+}
+
 fn next_tag(d: &cadcraft_doc::Drawing, kind: DeviceKind) -> String {
     let prefix = kind.tag_prefix();
-    let n = d.model.iter().filter_map(|e| device_of(e)).filter(|p| p.name.starts_with(prefix)).count() + 1;
+    let n = d.model.iter().filter_map(|e| device_of(e)).filter(|p| p.name.strip_prefix(prefix).is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()))).count() + 1;
     format!("{prefix}{n}")
 }
 
@@ -404,6 +415,7 @@ pub(super) fn run_device_add(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(h) = number(CMD, p, "height")? {
             dp.height_mm = h;
         }
+        outlets(CMD, p, &mut dp)?;
         board_size(CMD, p, &mut dp)?;
         pv_input(CMD, p, &mut dp)?;
         if let Some(a) = clearable(CMD, p, "supply")? {
@@ -473,7 +485,7 @@ pub(super) fn run_cable_add(s: &mut Session, p: &Value) -> Result<Value> {
 fn cable_type_value(t: &cadcraft_doc::CableType, own: bool) -> Value {
     json!({
         "name": t.name, "usage": t.usage.map(CableUsage::name), "spec": t.spec.text(), "cores": t.spec.cores, "earth": t.spec.earth,
-        "shielded": t.spec.shielded, "sectionMm2": t.spec.section_mm2, "own": own
+        "shielded": t.spec.shielded, "sectionMm2": t.spec.section_mm2, "conductor": t.conductor.map(ElecConductor::name), "own": own
     })
 }
 
@@ -482,7 +494,8 @@ fn run_cabletype_add(s: &mut Session, p: &Value) -> Result<Value> {
     let name = str_param(p, "name").ok_or_else(|| bad(CMD, "`name` is required"))?;
     let spec = str_param(p, "spec").and_then(parse_cable_spec).ok_or_else(|| bad(CMD, "`spec` is a cable such as 3G1.5, 5G2.5 or 2x0.75 blindé"))?;
     let usage = word(CMD, p, "usage", CableUsage::parse)?;
-    s.doc_mut()?.save_cable_type(cadcraft_doc::CableType { name: name.trim().to_string(), usage, spec }).map_err(doc_err)?;
+    let conductor = word(CMD, p, "conductor", ElecConductor::parse)?;
+    s.doc_mut()?.save_cable_type(cadcraft_doc::CableType { name: name.trim().to_string(), usage, spec, conductor }).map_err(doc_err)?;
     Ok(json!({ "types": s.doc()?.cable_types.len() }))
 }
 
@@ -552,6 +565,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
             if let Some(v) = number(CMD, p, "height")? {
                 d.height_mm = v;
             }
+            outlets(CMD, p, &mut d)?;
             board_size(CMD, p, &mut d)?;
             pv_input(CMD, p, &mut d)?;
             if let Some(a) = clearable(CMD, p, "supply")? {

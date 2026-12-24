@@ -167,6 +167,10 @@ pub(in crate::cmd) fn says(name: &str, words: &[&str]) -> bool {
 pub(in crate::cmd) fn guess(name: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| says(&n, words);
+    // A sounder is no air diffuser.
+    if let Some(k) = guess_fire(&n) {
+        return k;
+    }
     if has(&["ventilo-convecteur", "ventiloconvecteur", "ventilo convecteur", "fan coil", "fancoil"]) {
         // The word alone does not say which unit it is: the shape must be named too.
         return match () {
@@ -223,10 +227,32 @@ pub(in crate::cmd) fn guess(name: &str) -> &'static str {
     }
 }
 
+/// The device of a fire alarm a block's name (lower case) says, when it says one in full.
+pub(super) fn guess_fire(n: &str) -> Option<&'static str> {
+    let has = |words: &[&str]| says(n, words);
+    if has(&["détecteur de fumée", "detecteur de fumee", "détecteur fumée", "detecteur fumee", "smoke detector"]) {
+        Some("elec:smokeDetector")
+    } else if has(&["détecteur de chaleur", "detecteur de chaleur", "détecteur thermique", "detecteur thermique", "heat detector"]) {
+        Some("elec:heatDetector")
+    } else if has(&["déclencheur manuel", "declencheur manuel", "manual call point"]) {
+        Some("elec:manualCallPoint")
+    } else if has(&["diffuseur sonore", "sirène", "sirene", "siren"]) {
+        Some("elec:siren")
+    } else if has(&["diffuseur lumineux", "avertisseur lumineux", "flash incendie"]) {
+        Some("elec:warningLight")
+    } else if has(&["centrale incendie", "tableau incendie", "fire alarm panel"]) {
+        Some("elec:fireAlarmPanel")
+    } else {
+        None
+    }
+}
+
 /// What a block's name (lower case) says of a control or electrical device, else `ignore`.
 pub(super) fn guess_device(n: &str) -> &'static str {
     let has = |words: &[&str]| says(n, words);
-    if has(&["thermostat"]) {
+    if let Some(k) = guess_fire(n) {
+        k
+    } else if has(&["thermostat"]) {
         "control:thermostat"
     } else if has(&["télécommande", "telecommande", "madoka", "commande murale", "remote"]) {
         "control:vrfRemote"
@@ -242,6 +268,14 @@ pub(super) fn guess_device(n: &str) -> &'static str {
         "control:controller"
     } else if has(&["détecteur de présence", "detecteur de presence", "presence detector"]) {
         "elec:presenceDetector"
+    } else if has(&["boîte de sol", "boite de sol", "boîtier de sol", "boitier de sol", "floor box"]) {
+        "elec:floorBox"
+    } else if has(&["bloc de prises", "bloc prises", "socket block"]) {
+        "elec:socketBlock"
+    } else if has(&["prise double", "double prise", "double socket"]) {
+        "elec:doubleSocket"
+    } else if has(&["prise 32", "32a socket", "32 a socket"]) {
+        "elec:32ASocket"
     } else if has(&["prise", "socket"]) {
         "elec:socket"
     } else if has(&["interrupteur", "switch"]) {

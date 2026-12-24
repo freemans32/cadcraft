@@ -389,3 +389,21 @@ fn photovoltaic_devices_and_an_earth_conductor_are_drawn_by_command() {
     assert_eq!(e.common.layer, cadcraft_doc::CABLE_EARTH_LAYER);
     assert!(cadcraft_doc::cable_of(e).unwrap().usage.is_signal());
 }
+
+#[test]
+fn the_load_of_a_circuit_and_the_quantities_count_every_outlet_of_a_block() {
+    let mut s = cadcraft_engine::Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let h = s.execute("elecdeviceadd", &json!({"at": [0, 0], "kind": "socket block", "circuit": "TD1-C1", "power": 200})).unwrap()["handles"][0].clone();
+    s.execute("elecedit", &json!({"handle": h, "outlets": 6, "dataOutlets": 2})).unwrap();
+    s.execute("elecdeviceadd", &json!({"at": [2000, 0], "kind": "smoke detector"})).unwrap();
+    s.execute("cableadd", &json!({"points": [[0, 0], [9000, 0]], "circuit": "TD1-C1", "cableType": "Aluminium 4G50"})).unwrap();
+    let r = s.execute("electakeoff", &json!({})).unwrap();
+    assert_eq!(r["circuits"][0]["powerW"], 1200.0, "{r}");
+    let d = s.doc().unwrap();
+    let t = d.elec_takeoff("", &Default::default()).unwrap();
+    let block = t.devices.iter().find(|q| q.name == "Socket block").unwrap();
+    assert_eq!((block.power_w, block.outlets, block.data_outlets), (1200.0, 6, 2));
+    let cable = d.model.iter().find_map(|e| cadcraft_doc::cable_of(e)).unwrap();
+    assert_eq!((cable.conductor, cable.section_mm2), (cadcraft_doc::ElecConductor::Aluminium, Some(50.0)));
+}
