@@ -7,6 +7,7 @@ use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
 use crate::CadApp;
+use crate::emptyhint;
 use crate::theme::Tokens;
 
 /// The trades of the window.
@@ -379,6 +380,16 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 _ => {}
             }
         }
+        let reads = match app.quantities.tab {
+            Tab::Architecture => &emptyhint::ARCHITECTURE,
+            Tab::Structure => &emptyhint::STRUCTURE,
+            Tab::Hvac => &emptyhint::HVAC,
+            Tab::Elec => &emptyhint::ELECTRICITY,
+            Tab::Pv => &emptyhint::PHOTOVOLTAIC,
+            Tab::Controls => &emptyhint::CONTROLS,
+            Tab::Losses => &emptyhint::DUCTS,
+        };
+        emptyhint::or_say(app, ui, reads);
         match app.quantities.tab {
             Tab::Architecture => architecture(app, ui),
             Tab::Structure => structure(app, ui),

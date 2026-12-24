@@ -236,7 +236,17 @@ fn source(s: ValueSource) -> &'static str {
     })
 }
 
-fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
+/// The narrowest screen, in points, the settings fit in with two fields a row.
+const TWO_FIELDS_WIDTH: f32 = 1150.0;
+
+/// Between the two fields of a row: on a narrow screen the second goes on a row of its own.
+fn next_field(ui: &mut egui::Ui, narrow: bool) {
+    if narrow {
+        ui.end_row();
+    }
+}
+
+fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool) -> bool {
     let mut ch = false;
     let used = s.coefficients();
     egui::Grid::new("heatload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
@@ -247,6 +257,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
                 HeatMethod::Express => "Express (G × volume)",
             })
         });
+        next_field(ui, narrow);
         ch |= number(ui, "Outdoor temperature of reference", &mut s.outdoor_c, -60.0..=30.0, 0.5, " °C");
         ui.end_row();
         if s.method == HeatMethod::Detailed {
@@ -257,14 +268,17 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
                     Insulation::Outside => "Outside (ITE)",
                 })
             });
+            next_field(ui, narrow);
             ui.label(crate::tl!("ψ of the junctions: usual values, to check"));
             ui.end_row();
         }
         ch |= combo(ui, "hl_period", "Built or insulated", &mut s.period, &BuildPeriod::ALL, |p| crate::i18n::t(p.name()));
+        next_field(ui, narrow);
         ch |= combo(ui, "hl_zone", "Climatic zone", &mut s.zone, &ClimateZone::ALL, |z| z.name());
         ui.end_row();
         ui.label("");
         ch |= ui.checkbox(&mut s.joule, crate::i18n::t("Electric resistance heating")).changed();
+        next_field(ui, narrow);
         let mut floor = (s.floor_chosen || s.ground_floor).then_some(s.ground_floor);
         if combo(ui, "hl_floor", "Below the rooms", &mut floor, &[None, Some(false), Some(true)], |f| {
             crate::i18n::t(match f {
@@ -297,6 +311,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
             Some(Glazing::DoubleArgon),
             Some(Glazing::TripleArgon),
         ];
+        next_field(ui, narrow);
         if combo(ui, "hl_glazing", "Glazing", &mut glazing, &all, |g| {
             crate::i18n::t(match g {
                 None => "That of the period",
@@ -318,6 +333,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
                 Frame::Pvc => "PVC",
             })
         });
+        next_field(ui, narrow);
         ch |= combo(ui, "hl_door", "Outer doors", &mut s.door, &DoorKind::ALL, |d| {
             crate::i18n::t(match d {
                 DoorKind::Glazed => "Glazed (as the windows)",
@@ -328,9 +344,11 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
         });
         ui.end_row();
         ch |= number(ui, "Air leaking in (volumes an hour)", &mut s.infiltration_ach, 0.0..=20.0, 0.05, "");
+        next_field(ui, narrow);
         ch |= number(ui, "Heat recovered (double flow)", &mut s.recovery, 0.0..=0.95, 0.01, "");
         ui.end_row();
         ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
+        next_field(ui, narrow);
         ch |= number(ui, "Share lost to an unheated room (b)", &mut s.unheated_b, 0.0..=1.0, 0.01, "");
         ui.end_row();
         let e = &mut s.emitters;
@@ -342,8 +360,13 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
             })
         });
         if e.kind != EmitterKind::Units {
-            ch |= number(ui, "Water flow / return (°C)", &mut e.flow_c, 20.0..=95.0, 0.5, " °C");
-            ui.add(egui::DragValue::new(&mut e.return_c).range(15.0..=95.0).speed(0.5).suffix(" °C"));
+            next_field(ui, narrow);
+            let l = ui.label(crate::tl!("Water flow / return (°C)"));
+            // Both in one cell: a fifth column would be past the edge of the window.
+            ui.horizontal(|ui| {
+                ch |= ui.add(egui::DragValue::new(&mut e.flow_c).range(20.0..=95.0).speed(0.5).suffix(" °C")).labelled_by(l.id).changed();
+                ch |= ui.add(egui::DragValue::new(&mut e.return_c).range(15.0..=95.0).speed(0.5).suffix(" °C")).labelled_by(l.id).changed();
+            });
             e.return_c = e.return_c.min(e.flow_c);
         }
         ui.end_row();
@@ -371,7 +394,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
     ch
 }
 
-fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_north: f64) -> bool {
+fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_north: f64, narrow: bool) -> bool {
     let mut ch = false;
     // Until a direction is typed, the north is the drawing's.
     if !c.north_typed {
@@ -379,6 +402,7 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
     }
     egui::Grid::new("coolload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         ch |= number(ui, "Latitude (degrees north)", &mut c.latitude_deg, -66.0..=66.0, 0.1, " °");
+        next_field(ui, narrow);
         if number(ui, "North on the plan (degrees from x, 90: up)", &mut c.north_deg, -360.0..=360.0, 1.0, " °") {
             c.north_typed = true;
             ch = true;
@@ -394,12 +418,15 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
             c.month = m as u32;
             ch = true;
         }
+        next_field(ui, narrow);
         ch |= number(ui, "Outdoor temperature at the hottest hour", &mut c.outdoor_max_c, 0.0..=55.0, 0.5, " °C");
         ui.end_row();
         ch |= number(ui, "Day-night difference", &mut c.daily_range_k, 0.0..=30.0, 0.5, " K");
+        next_field(ui, narrow);
         ch |= number(ui, "Outdoor humidity at that hour (0 to 1)", &mut c.outdoor_rh, 0.0..=1.0, 0.01, "");
         ui.end_row();
         ch |= number(ui, "Humidity kept inside (0 to 1)", &mut c.inside_rh, 0.0..=1.0, 0.01, "");
+        next_field(ui, narrow);
         ch |= combo(ui, "cl_shading", "Sun protection", &mut c.shading, &Shading::ALL, |s| {
             crate::i18n::t(match s {
                 Shading::None => "None",
@@ -409,18 +436,22 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
         });
         ui.end_row();
         ch |= by_hand(ui, "Solar factor of the windows (g)", &mut c.solar_factor, glazing_g * c.shading.factor());
+        next_field(ui, narrow);
         ch |= number(ui, "Sun absorbed by the walls (0.4 light, 0.8 dark)", &mut c.absorptance, 0.0..=1.0, 0.01, "");
         ui.end_row();
         ch |= number(ui, "Occupant, sensible", &mut c.person_sensible_w, 0.0..=1000.0, 1.0, " W");
+        next_field(ui, narrow);
         ch |= number(ui, "Occupant, latent", &mut c.person_latent_w, 0.0..=1000.0, 1.0, " W");
         ui.end_row();
         ch |= number(ui, "Lighting", &mut c.lighting_w_m2, 0.0..=500.0, 0.5, " W/m²");
+        next_field(ui, narrow);
         ch |= number(ui, "Equipment", &mut c.equipment_w_m2, 0.0..=5000.0, 0.5, " W/m²");
         ui.end_row();
         let mut from = c.occupied_from as f64;
         let mut to = c.occupied_to as f64;
         let l = ui.label(crate::tl!("Occupied from (solar hour)"));
         ch |= ui.add(egui::DragValue::new(&mut from).range(0.0..=24.0).speed(0.1).max_decimals(0)).labelled_by(l.id).changed();
+        next_field(ui, narrow);
         let l = ui.label(crate::tl!("to"));
         ch |= ui.add(egui::DragValue::new(&mut to).range(0.0..=24.0).speed(0.1).max_decimals(0)).labelled_by(l.id).changed();
         (c.occupied_from, c.occupied_to) = (from as u32, (to as u32).max(from as u32));
@@ -428,6 +459,7 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
         ch |= number(ui, "Share of the sun that is load at once (1: prudent)", &mut c.storage, 0.0..=1.0, 0.01, "");
         // The building's inertia: a quick way to set that share.
         let mut inertia = c.storage;
+        next_field(ui, narrow);
         if combo(ui, "cl_inertia", "Inertia of the building", &mut inertia, &[1.0, 0.8, 0.65], |v| {
             crate::i18n::t(if v == 1.0 {
                 "Light inertia"
@@ -443,6 +475,7 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
             ch = true;
         }
         use cadcraft_doc::EquipmentKind as K;
+        next_field(ui, narrow);
         ch |= combo(
             ui,
             "cl_unit",
@@ -623,9 +656,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if std::mem::take(&mut st.raise) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     }
-    egui::Window::new(crate::tl!("Heating and Cooling Load")).id(id).open(open_flag).collapsible(false).default_size(vec2(820.0, 600.0)).show(
-        ctx,
-        |ui| {
+    // The window stays in the screen: its settings one below the other on a narrow one, and what is too tall scrolls.
+    let screen = ctx.content_rect();
+    let narrow = screen.width() < TWO_FIELDS_WIDTH;
+    egui::Window::new(crate::tl!("Heating and Cooling Load"))
+        .id(id)
+        .open(open_flag)
+        .collapsible(false)
+        .default_size(vec2(820.0, 600.0))
+        .max_width((screen.width() - 32.0).max(200.0))
+        .max_height((screen.height() - 80.0).max(200.0))
+        .vscroll(true)
+        .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut st.cooling, false, crate::tl!("Heating"));
                 ui.selectable_value(&mut st.cooling, true, crate::tl!("Cooling"));
@@ -634,16 +676,16 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             egui::CollapsingHeader::new(RichText::new(crate::tl!("Walls, windows and air")).strong())
                 .id_salt("hl_walls")
                 .default_open(!st.cooling)
-                .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings));
+                .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow));
             egui::CollapsingHeader::new(RichText::new(crate::tl!("Site: department and altitude")).strong())
                 .id_salt("hl_site")
                 .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));
             if st.cooling {
                 let g = cadcraft_doc::glazing_g(st.settings.glazing());
-                changed |= cooling_ui(ui, &mut st.settings.cooling, g, drawn_north);
+                changed |= cooling_ui(ui, &mut st.settings.cooling, g, drawn_north, narrow);
             }
             ui.separator();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
                 find = ui
                     .button(crate::tl!("Find the rooms on the plan"))
@@ -671,8 +713,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             } else if let Some(l) = &st.load {
                 results_ui(ui, l);
             }
-        },
-    );
+        });
     if changed {
         preview(app);
     }

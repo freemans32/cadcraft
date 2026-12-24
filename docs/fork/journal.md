@@ -13,6 +13,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - Conversion : un calque nommé « CL » n'est plus écarté d'office (il peut vouloir dire climatisation) ; il est signalé comme non reconnu.
 - Bilan thermique : tant qu'on n'a pas dit ce qu'il y a au-dessus et en dessous des locaux, la fenêtre et la réponse de la commande disent « toit et plancher bas non comptés » ; les watts et les anciens dessins ne changent pas.
 - Réseaux d'eau : les coudes, tés et réductions comptent dans la perte de charge (coefficients réglables) ; un té compte une fois par trajet, tout droit ou tourné ; le message et la commande disent leur part.
+- Métré et Vérifications : un onglet qui n'a rien à lire dit quels objets il attend et propose « Convertir un plan existant » ; une vérification sans rien à vérifier ne répond plus « rien d'anormal ». Bilan thermique : départ et retour d'eau dans la même case, un réglage par ligne sur un petit écran, défilement si c'est trop haut.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
