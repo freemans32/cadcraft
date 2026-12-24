@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, HVal, HvacUnits, Line, Space, level_of, wall_of};
+use cadcraft_doc::{Drawing, Entity, EntityKind, HVal, HvacUnits, Line, Space, level_of, slab_of, wall_of};
 use cadcraft_geom::{Vec2, Vec3};
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
          at?: [x, y] (mm: where its origin goes; found from the walls it shares when left out)}], preview?: bool (only say what would be done), building? (the file written, \
          default « <folder> - Bâtiment.dwg » in the folder), overwrite?: bool} → {building, storeys: [{path, name, rank (−1 basement, 0 ground, 1…; 1000 roof; null: the name says no \
          storey), use (whether it is taken by default), elevation, height, walls, at, matched (the lines it shares), aligned (false: to be checked)} | {path, error}]}: a drawing that attaches the \
-         storeys at their heights, and is opened; the height of a storey is that of most of its walls, else 2800; the drawings of the storeys are not changed",
+         storeys at their heights, and is opened; the height of a storey is that of most of its walls, else 2800, and the slab above them; the drawings of the storeys are not changed",
     )]
 }
 
@@ -36,6 +36,8 @@ struct Facts {
     size: Vec2,
     walls: usize,
     height: Option<f64>,
+    /// How thick the slab it stands on is.
+    slab: f64,
     mm: f64,
     /// Where its insertion base is: what an attached drawing is placed by.
     base: Vec2,
@@ -85,6 +87,7 @@ impl Facts {
             size,
             walls: heights.len(),
             height: wall_height(&heights),
+            slab: d.model.iter().filter_map(|e| slab_of(e.as_ref())).filter(|s| s.elevation_mm.abs() < 1.0).map(|s| s.thickness_mm).fold(0.0, f64::max),
             mm,
             base: d.header.point("INSBASE").filter(|p| p.x.is_finite() && p.y.is_finite()).map_or(Vec2::ZERO, |p| p.xy()) * mm,
             north: d.header.get("NORTHDIRECTION").cloned(),
@@ -238,18 +241,29 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let list = storeys(p)?;
     let preview = bool_or(p, "preview", false);
     // The ground floor is at 0 and what is under it below; two drawings of one level stand on it together.
-    let mut levels: Vec<(String, f64, bool)> = Vec::new();
+    // (name, height, basement, whether its height was given, the slab it stands on)
+    let mut levels: Vec<(String, f64, bool, bool, f64)> = Vec::new();
     for (st, _) in list.iter().filter(|x| x.0.take) {
-        let own = st.height.or_else(|| st.facts.as_ref().ok()?.height);
+        let facts = st.facts.as_ref().ok();
+        let (given, slab) = (st.height.is_some(), facts.map_or(0.0, |f| f.slab));
+        let own = st.height.or_else(|| facts?.height);
         match levels.iter_mut().find(|l| l.0.eq_ignore_ascii_case(&st.name)) {
-            Some(l) => l.1 = if st.height.is_some() { own.unwrap_or(l.1) } else { l.1 },
-            None => levels.push((st.name.clone(), own.unwrap_or(STOREY_MM), st.rank.is_some_and(|r| r < 0))),
+            Some(l) => {
+                if let Some(h) = st.height {
+                    (l.1, l.3) = (h, true);
+                }
+                l.4 = l.4.max(slab);
+            }
+            None => levels.push((st.name.clone(), own.unwrap_or(STOREY_MM), st.rank.is_some_and(|r| r < 0), given, slab)),
         }
     }
+    // The walls stop under the slab of the storey above: its thickness is part of the height.
+    let above: Vec<f64> = levels.iter().skip(1).map(|l| l.4).chain([0.0]).collect();
+    levels.iter_mut().zip(above).filter(|(l, _)| !l.3).for_each(|(l, slab)| l.1 += slab);
     let mut floor = -levels.iter().filter(|l| l.2).map(|l| l.1).sum::<f64>();
     let floors: Vec<(String, f64, f64)> = levels
         .into_iter()
-        .map(|(name, h, _)| {
+        .map(|(name, h, ..)| {
             floor += h;
             (name, floor - h, h)
         })
