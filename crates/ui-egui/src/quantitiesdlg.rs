@@ -21,10 +21,11 @@ pub enum Tab {
     Pv,
     Controls,
     Losses,
+    Circuits,
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Pv, Tab::Controls, Tab::Losses];
+    const ALL: [Tab; 8] = [Tab::Architecture, Tab::Structure, Tab::Hvac, Tab::Elec, Tab::Pv, Tab::Controls, Tab::Losses, Tab::Circuits];
 
     fn label(self) -> &'static str {
         match self {
@@ -35,6 +36,7 @@ impl Tab {
             Tab::Pv => "Photovoltaic",
             Tab::Controls => "Controls",
             Tab::Losses => "Pressure by room",
+            Tab::Circuits => "Water circuits",
         }
     }
 }
@@ -66,6 +68,7 @@ pub fn show_tab(app: &mut CadApp, tab: Tab) {
         Tab::Architecture => refresh_arch(app),
         Tab::Structure => refresh_structure(app),
         Tab::Losses => refresh_losses(app),
+        Tab::Circuits => crate::circuitdlg::refresh(app),
         Tab::Pv => crate::pvdlg::refresh(app),
         Tab::Hvac | Tab::Elec | Tab::Controls => {}
     }
@@ -420,6 +423,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 Tab::Architecture => refresh_arch(app),
                 Tab::Structure => refresh_structure(app),
                 Tab::Losses => refresh_losses(app),
+                Tab::Circuits => crate::circuitdlg::refresh(app),
                 Tab::Pv => crate::pvdlg::refresh(app),
                 Tab::Hvac if app.takeoff_dlg.is_none() => crate::takeoffdlg::open_tab(app),
                 Tab::Elec if app.elec_dlg.is_none() => crate::elecdlg::open_tab(app),
@@ -435,6 +439,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             Tab::Pv => &emptyhint::PHOTOVOLTAIC,
             Tab::Controls => &emptyhint::CONTROLS,
             Tab::Losses => &emptyhint::DUCTS,
+            Tab::Circuits => &emptyhint::PIPES,
         };
         emptyhint::or_say(app, ui, reads);
         match app.quantities.tab {
@@ -445,6 +450,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             Tab::Pv => crate::pvdlg::body(app, ui),
             Tab::Controls => crate::ctrldlg::body(app, ui),
             Tab::Losses => losses(app, ui),
+            Tab::Circuits => crate::circuitdlg::body(app, ui),
         }
     });
     app.detached = detached;

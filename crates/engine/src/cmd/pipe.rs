@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("pipeedit", "Edit Pipe", run_pipeedit).params(
             "{handle | handles, service?, leg?, dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), load? (kW, l/h for a condensate drain, or null), \
-             source? (true or false), network? (a name: it is the name of the whole network of each pipe), slope? (% of a drain, or null), glycol? ({kind: propylene|ethylene, percent: 0 to 60 by mass}, or null: plain water; for the whole network of each pipe), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the runs given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every run of the sub-network, or null: the network's colour)} → {changed}",
+             source? (true or false), network? (a name: it is the name of the whole network of each pipe), slope? (% of a drain, or null), deviceLoss? (kPa: what the device at the free end loses, or the generator on the run that starts at the source; or null), glycol? ({kind: propylene|ethylene, percent: 0 to 60 by mass}, or null: plain water; for the whole network of each pipe), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the runs given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every run of the sub-network, or null: the network's colour)} → {changed}",
         ),
     ]
 }
@@ -111,7 +111,7 @@ fn doc_err(e: cadcraft_doc::DocError) -> EngineError {
     other(e.to_string())
 }
 
-fn number(cmd: &str, p: &Value, key: &str, min: f64) -> Result<Option<f64>> {
+pub(super) fn number(cmd: &str, p: &Value, key: &str, min: f64) -> Result<Option<f64>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
@@ -275,6 +275,7 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Null) => Some(None),
         Some(_) => Some(number(CMD, p, "load", 0.0)?),
     };
+    let device_loss: Option<Option<f64>> = p.get("deviceLoss").map(|_| number(CMD, p, "deviceLoss", 0.0)).transpose()?;
     let source = flag(CMD, p, "source")?;
     let glycol = glycol_param(CMD, p)?;
     let d: &Drawing = s.doc()?;
@@ -322,6 +323,7 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(l) = load {
             pp.load_kw = l;
         }
+        pp.device_loss_kpa = device_loss.unwrap_or(pp.device_loss_kpa);
         pp.source = source.unwrap_or(pp.source);
         if let Some(show) = label {
             pp.hide_label = !show;
@@ -390,7 +392,7 @@ fn glycol_param(cmd: &str, p: &Value) -> Result<Option<Option<Glycol>>> {
     Ok(Some(Some(g).filter(|g| g.percent > 0.0)))
 }
 
-fn glycol_json(g: Option<Glycol>) -> Value {
+pub(super) fn glycol_json(g: Option<Glycol>) -> Value {
     g.map_or(Value::Null, |g| json!({ "kind": g.kind, "percent": g.percent, "freezes": g.freezes_c() }))
 }
 
@@ -403,21 +405,21 @@ fn subnetwork_colour(d: &Drawing, network: &str, name: &str) -> Option<String> {
         .and_then(|pp| pp.subnetwork_colour)
 }
 
-fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "pipesize";
+/// What the pipes are sized with, read from the parameters of a command.
+pub(super) fn sizing_param(cmd: &str, p: &Value) -> Result<cadcraft_doc::PipeSizingParams> {
     let mut sizing = cadcraft_doc::PipeSizingParams::default();
     if let Some(dt) = p.get("deltaT").filter(|v| !v.is_null()) {
-        let get = |key: &str| number(CMD, dt, key, 0.5);
+        let get = |key: &str| number(cmd, dt, key, 0.5);
         sizing.delta_t_chilled = get("chilledWater")?.unwrap_or(sizing.delta_t_chilled);
         sizing.delta_t_hot = get("hotWater")?.unwrap_or(sizing.delta_t_hot);
         sizing.delta_t_change_over = get("changeOver")?.unwrap_or(sizing.delta_t_change_over);
     }
-    sizing.criteria.max_velocity_ms = number(CMD, p, "maxVelocity", 0.1)?.or(sizing.criteria.max_velocity_ms);
-    sizing.criteria.max_gradient_pa_m = number(CMD, p, "maxGradient", 1.0)?.unwrap_or(sizing.criteria.max_gradient_pa_m);
-    sizing.criteria.min_dn_mm = number(CMD, p, "minDn", 1.0)?.unwrap_or(sizing.criteria.min_dn_mm);
-    sizing.drain_slope_percent = number(CMD, p, "slope", 0.1)?.unwrap_or(sizing.drain_slope_percent);
+    sizing.criteria.max_velocity_ms = number(cmd, p, "maxVelocity", 0.1)?.or(sizing.criteria.max_velocity_ms);
+    sizing.criteria.max_gradient_pa_m = number(cmd, p, "maxGradient", 1.0)?.unwrap_or(sizing.criteria.max_gradient_pa_m);
+    sizing.criteria.min_dn_mm = number(cmd, p, "minDn", 1.0)?.unwrap_or(sizing.criteria.min_dn_mm);
+    sizing.drain_slope_percent = number(cmd, p, "slope", 0.1)?.unwrap_or(sizing.drain_slope_percent);
     if let Some(z) = p.get("fittings").filter(|v| !v.is_null()) {
-        super::reject_unknown_params(CMD, z, &["elbow90", "elbow45", "teeStraight", "teeBranch", "reducer"])?;
+        super::reject_unknown_params(cmd, z, &["elbow90", "elbow45", "teeStraight", "teeBranch", "reducer"])?;
         let c = &mut sizing.fittings;
         for (key, into) in [
             ("elbow90", &mut c.elbow90),
@@ -426,10 +428,15 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
             ("teeBranch", &mut c.tee_branch),
             ("reducer", &mut c.reducer),
         ] {
-            *into = number(CMD, z, key, 0.0)?.unwrap_or(*into);
+            *into = number(cmd, z, key, 0.0)?.unwrap_or(*into);
         }
-        c.checked().map_err(|e| super::bad(CMD, e.to_string()))?;
+        c.checked().map_err(|e| super::bad(cmd, e.to_string()))?;
     }
+    Ok(sizing)
+}
+
+fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
+    let sizing = sizing_param("pipesize", p)?;
     let (reports, warnings) = s.doc_mut()?.size_pipes(&sizing).map_err(doc_err)?;
     let governing = |g: cadcraft_hvac::PipeGoverning| match g {
         cadcraft_hvac::PipeGoverning::Minimum => "minimum",

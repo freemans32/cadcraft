@@ -89,6 +89,7 @@ pub use zone::ZoneLastUsed;
 mod heatload;
 mod archtakeoff;
 mod phase;
+mod pipecircuit;
 mod roomloss;
 mod openingdims;
 mod planconvert;
@@ -302,6 +303,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(archtakeoff::specs());
         v.extend(phase::specs());
         v.extend(roomloss::specs());
+        v.extend(pipecircuit::specs());
         v.extend(openingdims::specs());
         v.extend(duct::specs());
         v.extend(ductconvert::specs());

@@ -1385,6 +1385,11 @@ fn pipe_section(
             }
         }
     });
+    if ps.iter().all(|p| p.service.has_legs()) {
+        // On the run that starts at the source it is the generator's; else that of what the run feeds.
+        let label = if ps.iter().all(|p| p.source) { "Loss of the generator (kPa)" } else { "Loss of the device at its end (kPa)" };
+        elec_number(ui, ("pipeedit", label, "deviceLoss", true), &ids, ps.iter().map(|p| p.device_loss_kpa).collect(), bad, &mut action);
+    }
     network_rows(ui, &ids, ps.iter().map(|p| p.network.clone()).collect(), styles, &mut action);
     subnetwork_rows(ui, "pipeedit", &ids, ps.iter().map(|p| (p.subnetwork.clone(), p.subnetwork_colour.clone())).collect(), &mut action);
     let source = shared(&ps.iter().map(|p| p.source).collect::<Vec<_>>());

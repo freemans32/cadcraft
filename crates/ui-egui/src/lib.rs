@@ -51,6 +51,7 @@ pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
 pub mod checksdlg;
+pub mod circuitdlg;
 pub mod quantitiesdlg;
 pub mod takeoffdlg;
 pub mod climatemap;
@@ -522,6 +523,8 @@ pub struct CadApp {
     pub ctrl_dlg: Option<ctrldlg::CtrlDlgState>,
     /// The Quantities window: its tab and the counts of the Architecture and Structure tabs ([`quantitiesdlg`]).
     pub quantities: quantitiesdlg::State,
+    /// The Water circuits tab of that window ([`circuitdlg`]).
+    pub circuits: circuitdlg::State,
     pub pv_dlg: pvdlg::PvDlgState,
     /// The Checks window: its tab and the last answer of each check ([`checksdlg`]).
     pub checks: checksdlg::State,
@@ -677,6 +680,7 @@ impl CadApp {
             title_dlg: None,
             ctrl_dlg: None,
             quantities: Default::default(),
+            circuits: Default::default(),
             pv_dlg: Default::default(),
             checks: Default::default(),
             part_lib: None,

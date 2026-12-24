@@ -480,6 +480,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "pvtakeoff" => crate::pvdlg::open,
         "quantities" => crate::quantitiesdlg::open,
         "roomloss" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Losses),
+        "pipecircuit" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Circuits),
         "openingdims" => crate::quantitiesdlg::dimension_openings,
         "plancheck" => |app| crate::checksdlg::show_tab(app, crate::checksdlg::Tab::Plan),
         "roomcheck" => |app| crate::checksdlg::show_tab(app, crate::checksdlg::Tab::Rooms),

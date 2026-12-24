@@ -42,6 +42,7 @@ mod part;
 mod part_library;
 mod pipe;
 mod pipe_fittings;
+mod circuit;
 mod pipe_network;
 mod pipe_network_names;
 mod pipe_networks;
@@ -108,6 +109,7 @@ pub use part_library::{
 };
 pub use pipe::*;
 pub use pipe_fittings::{MAX_FITTING_PIPES, PipeFitting, PipeFittingKind};
+pub use circuit::{CircuitPump, WaterCircuit};
 pub use pipe_network::{MAX_PIPES as MAX_PIPE_RUNS, PathFitting, PipeNetworkReport, PipeResult, PipeSizingParams};
 pub use pipe_network_names::NetworkSummary;
 pub use pipe_networks::*;
