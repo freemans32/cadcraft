@@ -4870,7 +4870,6 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	{label}: {made} made, {skipped} left as they were	{label} : {made} créés, {skipped} laissés tels quels
 	No pair of parallel lines faces another: nothing looks like a wall.	Aucune paire de lignes parallèles ne se fait face : rien ne ressemble à un mur.
 	Some doors were known by their swing alone, on a layer whose name does not say it.	Des portes ont été reconnues à leur seul arc d'ouverture, sur un calque dont le nom ne le dit pas.
-	Some doors or windows are not on a wall and were left.	Des portes ou fenêtres ne sont pas sur un mur et ont été laissées.
 	Each line is a curtain wall of the default height.	Chaque ligne est un mur-rideau de la hauteur par défaut.
 	Each outline is a floor slab: set its thickness in Edit Slab.	Chaque contour est une dalle de plancher : règle son épaisseur dans Modifier la dalle.
 	The roofs are gable roofs of 30 degrees: set each in Edit Roof.	Les toits sont à deux pentes de 30 degrés : règle chacun dans Modifier le toit.
@@ -4879,7 +4878,6 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	The columns have the default section: give each its own in Edit Structure.	Les poteaux ont la section par défaut : donne à chacun la sienne dans Modifier la structure.
 	No circle, small outline or block to make a column from.	Ni cercle, ni petit contour, ni bloc pour faire un poteau.
 	Each piece is the model of the catalogue nearest in size to its block or outline: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc ou de son contour : change-le dans Modifier le mobilier.
-	Some rooms are not closed by walls and were left.	Des locaux ne sont pas fermés par des murs et ont été laissés.
 	Convert Plan	Convertir un plan
 	Ceiling	Plafond
 	Cut tiles	Dalles coupées
@@ -5358,8 +5356,19 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Set in detail	Régler en détail
 	To confirm: tick what is right	À confirmer : cochez ce qui est juste
 	Layer {name}: {role}. {why}	Calque {name} : {role}. {why}
-	{n} blocks {name}: {role}. {why}	{n} blocs {name} : {role}. {why}
+	Block {name} (× {n}): {role}. {why}	Bloc {name} (× {n}) : {role}. {why}
 	Convert what is sure ({layers} layers, {blocks} blocks)	Convertir ce qui est sûr ({layers} calques, {blocks} blocs)
 	Convert what is ticked ({layers} layers, {blocks} blocks)	Convertir ce qui est coché ({layers} calques, {blocks} blocs)
 	What the window is sure of is ticked: Convert makes it. What is doubtful is listed below: tick it if it is right, choose its air, or correct it under Set in detail.	Ce dont la fenêtre est sûre est coché : Convertir le crée. Ce qui est douteux est listé dessous : cochez-le si c'est juste, choisissez son air, ou corrigez-le sous « Régler en détail ».
 	The window opens on the automatic conversion: what it is sure of is already ticked, what is doubtful waits for your tick. The tabs below are under « Set in detail ».	La fenêtre s'ouvre sur la conversion automatique : ce dont elle est sûre est déjà coché, ce qui est douteux attend ta coche. Les onglets ci-dessous sont sous « Régler en détail ».
+	Doors or windows with no wall under them	Portes ou fenêtres sans mur dessous
+	Doors or windows that do not fit in their wall	Portes ou fenêtres qui ne tiennent pas dans leur mur
+	Shapes nothing could be made of	Formes dont rien n'a pu être fait
+	Outlines too small to be the roof	Contours trop petits pour être le toit
+	Blocks or outlines that are no model of the catalogue	Blocs ou contours sans modèle au catalogue
+	Rooms not closed by walls	Pièces non fermées par des murs
+	Lines that are part of no duct or pipe	Traits qui ne font partie d'aucune gaine ni tuyau
+	Blocks on ventilation layers not converted	Blocs non convertis sur les calques de ventilation
+	Left as they were: go and see	Laissés tels quels : aller voir
+	Show {n} of {all}	Voir {n} sur {all}
+	Goes to it on the plan; click again for the next one.	Va le montrer sur le plan ; clique encore pour le suivant.

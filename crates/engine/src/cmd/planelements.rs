@@ -16,7 +16,7 @@ pub(super) const ELEMENTS: &[&str] = &["wall", "slab", "ceiling", "roof", "beam"
 const WIDEST_MM: f64 = 1000.0;
 
 /// Whether `e` is an object CADCraft made (a wall, a door…): a block too, but nothing to convert.
-pub(super) fn made_here(e: &Entity) -> bool {
+pub fn made_here(e: &Entity) -> bool {
     e.common.xdata.iter().any(|t| t.code == 1001 && t.value.starts_with("CADCRAFT_"))
 }
 

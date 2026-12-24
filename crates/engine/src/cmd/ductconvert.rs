@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
          as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector|control:<thermostat, roomTemperature, co2, humidity, occupancy, vrfRemote, valveActuator, \
          damperActuator, controller>|elec:<socket, switch, presenceDetector, ceilingLight, recessedLight600x600, downlight, emergencyLight, distributionBoard>, \
          save? (true: keep it as a model of the drawing), only? (handles: just those references), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, hide? (hide the lines and blocks that were converted), preview?} → \
-         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, layerKind: {layer: what its name says (refrigerantPair, condensate…, control:thermostat…, ignore)}, layerSymbols: {layer (lower case): circles}, blocks: [{name, count, guess (an assembly of a unit and its terminals: ducted), nested (only seen inside a block whose name says nothing), fromLayer (a terminal by its layer, its size and its outline: its name says nothing)}], objects, unrecognized, warnings, problems, handles, blocksLeft (references on duct layers nothing is made of)}",
+         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, layerKind: {layer: what its name says (refrigerantPair, condensate…, control:thermostat…, ignore)}, layerSymbols: {layer (lower case): circles}, blocks: [{name, count, guess (an assembly of a unit and its terminals: ducted), nested (only seen inside a block whose name says nothing), fromLayer (a terminal by its layer, its size and its outline: its name says nothing)}], objects, unrecognized, unrecognizedAt ([[x, y]]: where those lines are, by 2 m squares), warnings, problems, handles, blocksLeft and blocksLeftAt (references on duct layers nothing is made of)}",
     )]
 }
 
@@ -676,7 +676,8 @@ fn read(s: &Session, mm: f64) -> Result<Plan> {
     let mut known = HashMap::new();
     let mut nested = Nested { d, hidden: &hidden, budget: MAX_NESTED, mm, body: Vec::new(), ducts: Vec::new() };
     for e in d.model.iter() {
-        if hidden.contains(&e.common.layer.to_lowercase()) {
+        // (Nor is what CADCraft made: there is nothing to convert in it.)
+        if hidden.contains(&e.common.layer.to_lowercase()) || super::planelements::made_here(e) {
             continue;
         }
         plan.labels.extend(label_of(&e.kind));
@@ -2098,9 +2099,15 @@ fn outlets_of(wanted: &[(&Block, &(String, bool, String))]) -> Vec<(Vec2, bool)>
         .collect()
 }
 
-/// How many of `lines` are part of nothing that is made: neither along a run (an elbow's bend, the end of a duct), nor a fold of a flexible duct,
+/// Where the references on duct layers are of which nothing was made.
+fn blocks_left(plan: &Plan, placed: &HashSet<Handle>, wanted: &[(&Block, &(String, bool, String))]) -> Vec<Vec2> {
+    let used = |b: &Block| placed.contains(&b.handle) || plan.opened.iter().any(|(h, _)| *h == b.handle) || wanted.iter().any(|(w, _)| w.handle == b.handle);
+    plan.blocks.iter().filter(|b| !b.nested && duct_layer(&b.layer) && !used(b)).map(|b| b.centre).collect()
+}
+
+/// The middles of those of `lines` that are part of nothing that is made: neither along a run (an elbow's bend, the end of a duct), nor a fold of a flexible duct,
 /// nor in the drawing of a block that becomes an object.
-fn not_covered(lines: &[Seg], runs: &[Run], flexible: &[Make], wanted: &[(&Block, &(String, bool, String))], mm: f64) -> usize {
+fn not_covered(lines: &[Seg], runs: &[Run], flexible: &[Make], wanted: &[(&Block, &(String, bool, String))], mm: f64) -> Vec<Vec2> {
     let made: Vec<(Seg, f64)> = runs.iter().map(|r| (r.axis, r.d)).chain(flexible.iter().map(|m| (m.axis, m.d))).collect();
     let in_block = |l: &Seg| {
         wanted.iter().any(|(b, _)| {
@@ -2108,7 +2115,7 @@ fn not_covered(lines: &[Seg], runs: &[Run], flexible: &[Make], wanted: &[(&Block
             l.a.dist(b.centre) <= reach && l.b.dist(b.centre) <= reach
         })
     };
-    lines.iter().filter(|l| !in_footprint(&made, mm, l.a, l.b) && !in_block(l)).count()
+    lines.iter().filter(|l| !in_footprint(&made, mm, l.a, l.b) && !in_block(l)).map(|l| (l.a + l.b) * 0.5).collect()
 }
 
 /// What each layer would give as ducts of any section, flexible ones drawn as bellows included (a layer may hold nothing else).
@@ -2218,7 +2225,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, format!("at most {MAX_BLOCKS} blocks at a time")));
     }
     let (mut warnings, mut makes, mut round) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut alone, mut skipped) = (0, 0);
+    let (mut alone, mut skipped) = (Vec::new(), 0);
     let mut flexes: Vec<Make> = Vec::new();
     let cables = cable_layers(&layers, &plan);
     for layer in &layers {
@@ -2229,7 +2236,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let (runs, left) = detect(&d.lines, mm, &layer.kind);
         let flexible = flex_makes(layer, &d.lines, &runs, &plan.labels, &wanted, mm, &mut warnings);
-        alone += not_covered(&left, &runs, &flexible, &wanted, mm);
+        alone.extend(not_covered(&left, &runs, &flexible, &wanted, mm));
         flexes.extend(flexible);
         skipped += d.skipped;
         for r in runs {
@@ -2415,6 +2422,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             layer_air.insert(name.clone(), json!(guess_air(name)));
         }
     }
+    let blocks_left = blocks_left(&plan, &placed, &wanted);
     Ok(json!({
         "unit": unit,
         "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
@@ -2434,13 +2442,15 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
                 "air": m.call["air"], "guess": guess,
             })
         }).collect::<Vec<_>>(),
-        "unrecognized": alone,
+        "unrecognized": alone.len(),
+        "unrecognizedAt": super::planleft::places(alone.iter().copied(), 2000.0 / mm),
         "skipped": skipped,
         "warnings": warnings,
         "problems": problems,
         "handles": handles,
         // The references on duct layers nothing was made of (asked for or not): they stay as drawn.
-        "blocksLeft": plan.blocks.iter().filter(|b| !b.nested && duct_layer(&b.layer) && !placed.contains(&b.handle) && !plan.opened.iter().any(|(h, _)| *h == b.handle) && !wanted.iter().any(|(w, _)| w.handle == b.handle)).count(),
+        "blocksLeft": blocks_left.len(),
+        "blocksLeftAt": super::planleft::places(blocks_left.iter().copied(), 1.0 / mm),
     }))
 }
 

@@ -165,7 +165,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Find Rooms", run).menu(&["Draw", "HVAC", "Find Rooms"]).params(
         "{layers? ([names] of the layers the walls are on; absent: those whose name says mur, cloison, wall, menuiserie, fenêtre, porte…, else \
          all), gap? (mm of a doorway joined, default 1200), reach? (mm around a name the walls are looked for, default 20000), apply? (false: only \
-         listed)} → {rooms: [{name, use, heated, area (m²), occupants, height (m), heightSource, doubt?, handle? (when applied)}], skipped: [{name, \
+         listed)} → {rooms: [{name, use, heated, area (m²), occupants, height (m), heightSource, doubt?, handle? (when applied)}], skipped: [{name, at, \
          doubt}], layers}. A room already drawn as a space is left. Occupants are supposed: 1 per 10 m² in an office or workshop, 1 per 2 m² in a \
          meeting room or restaurant.",
     )]
@@ -284,12 +284,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let traced = room_around(d, &taken, at, &others, &layers, look)
             .or_else(|| (!layers.is_empty()).then(|| room_around(d, &taken, at, &others, &[], look)).flatten());
         let Some(outline) = traced else {
-            skipped.push(json!({"name": name, "doubt": "No closed outline around it."}));
+            skipped.push(json!({"name": name, "at": [at.x, at.y], "doubt": "No closed outline around it."}));
             continue;
         };
         let area = units.area_m2(shoelace(&outline).abs());
         if !(1.0..=1500.0).contains(&area) {
-            skipped.push(json!({"name": name, "area": area, "doubt": "Its outline is not a room's (a doorway may be open)."}));
+            skipped.push(json!({"name": name, "at": [at.x, at.y], "area": area, "doubt": "Its outline is not a room's (a doorway may be open)."}));
             continue;
         }
         let occupants = per.map_or(0, |a| (area / a).round().max(1.0) as u32);

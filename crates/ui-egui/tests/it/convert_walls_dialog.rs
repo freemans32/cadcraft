@@ -127,3 +127,33 @@ fn what_is_sure_is_ticked_at_opening_and_what_is_doubtful_waits_for_a_tick() {
     let made = |of: &dyn Fn(&cadcraft_doc::Entity) -> bool| h.state().session.doc().unwrap().model.iter().any(|e| of(e));
     assert!(made(&|e| cadcraft_doc::wall_of(e).is_some()) && made(&|e| cadcraft_doc::struct_of(e).is_some()));
 }
+
+/// After a conversion, what was left is listed with its reason, and a button goes to it on the plan.
+#[test]
+fn a_door_left_by_the_conversion_is_gone_to_by_its_button() {
+    let line = |y| ("A-MURS", "line", json!({"points": [[0, y], [5000, y]]}));
+    let door = |x, y| ("A-PORTE", "arc", json!({"center": [x, y], "radius": 900, "start": 0, "end": 90}));
+    let mut h = dialog_with(&[line(0), line(200), door(1000, 200), door(1000, 40000)], &[]);
+    h.get_by_label_contains("Convert what is").click();
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("Doors or windows with no wall under them: 1").is_some());
+    assert!(h.query_by_label_contains("To confirm").is_none(), "what was just made is not to be converted again");
+    h.get_by_label("Show").click();
+    h.run_steps(4);
+    let centre = h.state().session.state().unwrap().view().center;
+    assert!((centre.y - 40000.0).abs() < 2000.0, "{centre:?}");
+}
+
+/// Once made, nothing is left ticked: neither a second click nor a new analysis converts the originals, now hidden, a second time.
+#[test]
+fn a_second_conversion_does_not_draw_the_walls_again() {
+    let line = |y| ("A-MURS", "line", json!({"points": [[0, y], [5000, y]]}));
+    let mut h = dialog_with(&[line(0), line(200)], &[]);
+    h.get_by_label_contains("Convert what is").click();
+    h.run_steps(4);
+    let again = |h: &Harness<'static, CadApp>| h.get_by_label_contains("Convert what is").accesskit_node().is_disabled();
+    assert!(again(&h));
+    h.get_by_label("Analyse the drawing again").click();
+    h.run_steps(4);
+    assert!(again(&h));
+}
