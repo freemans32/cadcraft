@@ -15,6 +15,7 @@ use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
 use super::ductconvert::{block_name, guess as hvac_block_guess, guess_layer, says};
+use super::planelements::ELEMENTS;
 use super::spacedetect::WALL_WORDS;
 use super::{CommandSpec, bad, bool_or, reject_unknown_params};
 use crate::{EngineError, Result, Session};
@@ -214,11 +215,16 @@ struct Analysis {
     declared: Unit,
 }
 
-fn scan(d: &Drawing) -> (BTreeMap<String, Content>, BTreeMap<String, (usize, String)>) {
-    let mut layers: BTreeMap<String, Content> = BTreeMap::new();
-    let mut blocks: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    for e in d.model.iter() {
-        let c = layers.entry(e.common.layer.clone()).or_default();
+#[derive(Default)]
+struct Scan {
+    layers: BTreeMap<String, Content>,
+    /// Each block with how many times it is placed and the layer of the first.
+    blocks: BTreeMap<String, (usize, String)>,
+}
+
+impl Scan {
+    fn count(&mut self, e: &Entity, layer: &str) {
+        let c = self.layers.entry(layer.to_string()).or_default();
         match &e.kind {
             EntityKind::Line(_) => c.lines += 1,
             EntityKind::LwPolyline(p) if p.closed => c.closed += 1,
@@ -228,12 +234,39 @@ fn scan(d: &Drawing) -> (BTreeMap<String, Content>, BTreeMap<String, (usize, Str
             EntityKind::Text(_) | EntityKind::MText(_) => c.texts += 1,
             EntityKind::Insert(i) => {
                 c.blocks += 1;
-                blocks.entry(block_name(&i.block)).or_insert_with(|| (0, e.common.layer.clone())).0 += 1;
+                self.blocks.entry(block_name(&i.block)).or_insert_with(|| (0, layer.to_string())).0 += 1;
             }
             _ => c.other += 1,
         }
     }
-    (layers, blocks)
+}
+
+/// The layers and blocks of model space, and of what is inside the blocks that are each one element (a wall, a slab) by the layer they are on:
+/// the doors of a plan exported from a model are in the blocks of its walls. `layers` and `blocks` are the roles the caller gave.
+fn scan(d: &Drawing, layers: &BTreeMap<String, String>, blocks: &BTreeMap<String, String>) -> Scan {
+    let mut out = Scan::default();
+    let by_layer = |layer: &str| match layers.get(&layer.to_lowercase()) {
+        Some(chosen) => ELEMENTS.contains(&chosen.as_str()),
+        None => named_roles(layer).first().is_some_and(|r| ELEMENTS.contains(r)),
+    };
+    for e in d.model.iter() {
+        out.count(e, &e.common.layer);
+        let EntityKind::Insert(i) = &e.kind else { continue };
+        let name = block_name(&i.block);
+        let element = match blocks.get(&name.to_lowercase()) {
+            Some(chosen) => ELEMENTS.contains(&chosen.as_str()),
+            None => by_layer(&e.common.layer) && detect_block(&name, "none").0 == "none",
+        };
+        if element
+            && !super::planelements::made_here(e)
+            && let Some(b) = d.block(&i.block)
+        {
+            for x in b.entities.iter() {
+                out.count(x, if x.common.layer == "0" { &e.common.layer } else { &x.common.layer });
+            }
+        }
+    }
+    out
 }
 
 /// `name` as its words are looked for: a bearing wall (« mur porteur ») is no « porte ».
@@ -335,6 +368,10 @@ fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<S
     if let Some(r) = by_words {
         return (r.into(), "name", None);
     }
+    // On the layer of the walls, the slabs…, it is one of them: a plan exported from a model has a block for each.
+    if ELEMENTS.contains(&layer_role) {
+        return (layer_role.into(), "content", None);
+    }
     // A block that says nothing of itself is what its layer holds, when that is a sort of block.
     if ["door", "window", "sanitary", "furniture", "column"].contains(&layer_role) {
         return (layer_role.into(), "content", Some("fromLayer".into()));
@@ -356,8 +393,25 @@ fn ducts_found(s: &mut Session, layers: &BTreeMap<String, Content>, unit: &str) 
     (Ducts { shapes, said }, unit)
 }
 
+/// The roles the caller gave under `key`, by name in lower case.
+fn over(p: &Value, key: &str) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    match p.get(key) {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(o)) => {
+            for (name, v) in o {
+                let id = v.as_str().filter(|id| valid_role(id)).ok_or_else(|| bad(CMD, format!("`{key}.{name}` is not a role")))?;
+                out.insert(name.to_lowercase(), id.to_string());
+            }
+        }
+        Some(_) => return Err(bad(CMD, format!("`{key}` is an object {{name: role}}"))),
+    }
+    Ok(out)
+}
+
 fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
-    let (layers, blocks) = scan(s.doc()?);
+    let (layer_over, block_over) = (over(p, "layers")?, over(p, "blocks")?);
+    let Scan { layers, blocks } = scan(s.doc()?, &layer_over, &block_over);
     // The unit is settled first: every step measures with it.
     let declared = super::planunit::declared(s.doc()?);
     let known = super::planunit::asked(CMD, p)?.or_else(|| super::planunit::real(s.doc().ok()?));
@@ -368,21 +422,6 @@ fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
         ducts = ducts_found(s, &layers, unit.0).0;
     }
     let d = s.doc()?;
-    let over = |key: &str| -> Result<BTreeMap<String, String>> {
-        let mut out = BTreeMap::new();
-        match p.get(key) {
-            None | Some(Value::Null) => {}
-            Some(Value::Object(o)) => {
-                for (name, v) in o {
-                    let id = v.as_str().filter(|id| valid_role(id)).ok_or_else(|| bad(CMD, format!("`{key}.{name}` is not a role")))?;
-                    out.insert(name.to_lowercase(), id.to_string());
-                }
-            }
-            Some(_) => return Err(bad(CMD, format!("`{key}` is an object {{name: role}}"))),
-        }
-        Ok(out)
-    };
-    let (layer_over, block_over) = (over("layers")?, over("blocks")?);
     let mut rows = Vec::new();
     for (name, c) in layers.iter().filter(|(_, c)| c.total() > 0) {
         let (mut role, mut how, mut doubt) = detect_layer(name, c, &ducts);
@@ -1480,17 +1519,22 @@ fn back_of(b: &BlockBox, depth: f64, rotation: f64) -> [f64; 2] {
     [p.x, p.y]
 }
 
+/// The frozen layer of what was converted, made when the drawing has none.
+fn aside_layer(d: &mut Drawing) {
+    if d.ensure_layer(ASIDE_LAYER)
+        && let Some(l) = d.layer_mut(ASIDE_LAYER)
+    {
+        l.frozen = true;
+    }
+}
+
 /// Puts the converted blocks on a frozen layer of their own.
 fn set_aside(s: &mut Session, handles: &[Handle]) -> Result<()> {
     if handles.is_empty() {
         return Ok(());
     }
     let d = s.doc_mut()?;
-    if d.ensure_layer(ASIDE_LAYER)
-        && let Some(l) = d.layer_mut(ASIDE_LAYER)
-    {
-        l.frozen = true;
-    }
+    aside_layer(d);
     for h in handles {
         let _ = d.modify_entity(*h, |e| e.common.layer = ASIDE_LAYER.into());
     }
@@ -1738,6 +1782,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let mut done = Vec::new();
     let mut turned_off: Vec<String> = Vec::new();
+    // The blocks that are each one element of the building give the steps what they hold.
+    let mm = units_mm(s.doc()?);
+    let opened = super::planelements::open(s, &assign.blocks, mm)?;
     for (id, label_of) in STEPS {
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
         let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "height": p.get("wallHeight"), "sanitaryKinds": p.get("sanitaryKinds") });
@@ -1766,6 +1813,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(None) => {}
             Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "notes": [], "error": e.to_string() })),
         }
+    }
+    let d = s.doc_mut()?;
+    if super::planelements::close(d, opened, if aside { &turned_off } else { &[] }, ASIDE_LAYER) {
+        aside_layer(d);
     }
     out["done"] = json!(done);
     out["turnedOff"] = json!(turned_off);
