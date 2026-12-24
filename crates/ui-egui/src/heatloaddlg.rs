@@ -153,8 +153,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
     let mut v = json!({
         "method": method, "insulation": insulation,
         "zone": s.zone.name(), "department": s.department, "altitude": s.altitude_m, "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
-        "roof": roof,
-        "groundFloor": s.ground_floor, "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
+        "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
         "emitter": emitter,
         "flowTemp": s.emitters.flow_c, "returnTemp": s.emitters.return_c,
         "infiltration": s.infiltration_ach, "recovery": s.recovery, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
@@ -170,6 +169,9 @@ pub fn params(s: &HeatLoadSettings) -> Value {
     });
     if let (Some(all), Value::Object(more)) = (v.as_object_mut(), cooling) {
         all.extend(more);
+        // Until what is above and below the rooms is chosen, the result says that they are not counted.
+        all.insert("roof".into(), json!((s.roof_chosen || s.roof != HeatRoof::None).then_some(roof)));
+        all.insert("groundFloor".into(), json!((s.floor_chosen || s.ground_floor).then_some(s.ground_floor)));
     }
     v
 }
@@ -263,16 +265,29 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
         ui.end_row();
         ui.label("");
         ch |= ui.checkbox(&mut s.joule, crate::i18n::t("Electric resistance heating")).changed();
-        ui.label("");
-        ch |= ui.checkbox(&mut s.ground_floor, crate::i18n::t("The floor loses (crawl space, ground, unheated)")).changed();
-        ui.end_row();
-        ch |= combo(ui, "hl_roof", "Above the rooms", &mut s.roof, &[HeatRoof::None, HeatRoof::Attic, HeatRoof::Flat], |r| {
-            crate::i18n::t(match r {
-                HeatRoof::None => "A heated level",
-                HeatRoof::Attic => "Roof space",
-                HeatRoof::Flat => "Flat roof or unheated room",
+        let mut floor = (s.floor_chosen || s.ground_floor).then_some(s.ground_floor);
+        if combo(ui, "hl_floor", "Below the rooms", &mut floor, &[None, Some(false), Some(true)], |f| {
+            crate::i18n::t(match f {
+                None => "To choose (not counted)",
+                Some(false) => "A heated level",
+                Some(true) => "The floor loses (crawl space, ground, unheated)",
             })
-        });
+        }) {
+            (s.floor_chosen, s.ground_floor, ch) = (floor.is_some(), floor == Some(true), true);
+        }
+        ui.end_row();
+        let mut roof = (s.roof_chosen || s.roof != HeatRoof::None).then_some(s.roof);
+        let all = [None, Some(HeatRoof::None), Some(HeatRoof::Attic), Some(HeatRoof::Flat)];
+        if combo(ui, "hl_roof", "Above the rooms", &mut roof, &all, |r| {
+            crate::i18n::t(match r {
+                None => "To choose (not counted)",
+                Some(HeatRoof::None) => "A heated level",
+                Some(HeatRoof::Attic) => "Roof space",
+                Some(HeatRoof::Flat) => "Flat roof or unheated room",
+            })
+        }) {
+            (s.roof_chosen, s.roof, ch) = (roof.is_some(), roof.unwrap_or_default(), true);
+        }
         let mut glazing = s.glazing;
         let all = [
             None,
@@ -525,6 +540,18 @@ fn emitter_ui(ui: &mut egui::Ui, e: &EmitterNeed) {
     }
 }
 
+/// Says what the load leaves out because nobody chose what is above or below the rooms (the cooling load takes no floor).
+fn left_out_ui(ui: &mut egui::Ui, s: &HeatLoadSettings, cooling: bool) {
+    let (roof, floor) = s.not_counted();
+    let left = match (roof || (cooling && s.roof == HeatRoof::None && !s.roof_chosen), floor && !cooling) {
+        (true, true) => crate::tl!("Roof and lowest floor not counted: choose what is above and below the rooms."),
+        (true, false) => crate::tl!("Roof not counted: choose what is above the rooms."),
+        (false, true) => crate::tl!("Lowest floor not counted: choose what is below the rooms."),
+        (false, false) => return,
+    };
+    ui.label(RichText::new(format!("⚠ {left}")).color(Tokens::get().warn));
+}
+
 fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
     let warn = Tokens::get().warn;
     if l.rooms.is_empty() {
@@ -636,6 +663,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 }
             });
             ui.separator();
+            left_out_ui(ui, &st.settings, st.cooling);
             if st.cooling {
                 if let Some(c) = &st.cool {
                     cool_results_ui(ui, c, &st.units, st.outdoor.as_deref(), &st.dwelling_units);

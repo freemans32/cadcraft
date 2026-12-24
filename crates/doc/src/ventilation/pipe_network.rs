@@ -3,8 +3,9 @@
 //! ends are added up towards it; the flow follows from the load, and the size from the flow.
 
 use cadcraft_geom::Vec2;
-use cadcraft_hvac::{PipeCriteria, PipeGoverning, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe, water_flow_m3h};
+use cadcraft_hvac::{FittingCoefficients, PipeCriteria, PipeGoverning, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe, water_flow_m3h};
 
+use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind};
 use super::pipe_riser::in_shaft;
 use super::{EquipmentKind, PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of};
 use crate::{EntityKind, Handle, Result};
@@ -23,6 +24,8 @@ pub struct PipeSizingParams {
     /// The slope of a condensate drain, %.
     pub drain_slope_percent: f64,
     pub criteria: PipeCriteria,
+    /// ζ of the elbows, tees and reducers of the water networks.
+    pub fittings: FittingCoefficients,
 }
 
 impl Default for PipeSizingParams {
@@ -35,6 +38,7 @@ impl Default for PipeSizingParams {
             delta_t_change_over: 5.0,
             drain_slope_percent: 1.0,
             criteria: PipeCriteria::default(),
+            fittings: FittingCoefficients::water(),
         }
     }
 }
@@ -56,6 +60,32 @@ pub struct PipeResult {
     pub run_loss_kpa: f64,
     pub part_loss_kpa: f64,
     pub parts: Vec<(Handle, f64)>,
+    /// The fitting the run is entered through, seen from it (a tee is passed straight on, or turned in), and what it loses, kPa.
+    pub fitting: Option<PathFitting>,
+    pub fitting_loss_kpa: f64,
+}
+
+/// A fitting as a path of water meets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathFitting {
+    Bend(PipeFittingKind),
+    TeeStraight,
+    TeeBranch,
+    Reducer,
+}
+
+impl PathFitting {
+    /// The word commands give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            PathFitting::Bend(PipeFittingKind::Elbow90) => "elbow90",
+            PathFitting::Bend(PipeFittingKind::Elbow45) => "elbow45",
+            PathFitting::Bend(_) => "elbow",
+            PathFitting::TeeStraight => "teeStraight",
+            PathFitting::TeeBranch => "teeBranch",
+            PathFitting::Reducer => "reducer",
+        }
+    }
 }
 
 /// A sized network: its service and leg, its source run, its total load and its runs.
@@ -65,8 +95,10 @@ pub struct PipeNetworkReport {
     pub leg: PipeLeg,
     pub source: Handle,
     pub total_load: f64,
-    /// The pressure lost from the source to the far end of the most unfavourable run (pipes and parts), kPa, and that run.
+    /// The pressure lost from the source to the far end of the most unfavourable run (pipes, parts and fittings), kPa, and that run.
     pub total_loss_kpa: f64,
+    /// What of it the elbows, tees and reducers on that way lose.
+    pub total_fitting_loss_kpa: f64,
     pub critical: Handle,
     pub runs: Vec<PipeResult>,
     pub warnings: Vec<String>,
@@ -241,6 +273,28 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip]) -
     nodes
 }
 
+/// The unit vector along which node `n` is run through, away from the source.
+fn way(runs: &[Run], n: &Node) -> Option<Vec2> {
+    let r = runs.get(n.run)?;
+    let d = (r.b - r.a).normalized();
+    (d != Vec2::ZERO).then_some(if n.at_start { d } else { d * -1.0 })
+}
+
+/// The fitting node `n` is entered through and its ζ: a tee when the pipe before it feeds several, once for each way through it; else an
+/// elbow where they turn, or a reducer where they are in line and their sizes (mm) differ.
+fn entered_through(runs: &[Run], parent: &Node, n: &Node, siblings: usize, sizes: (f64, f64), c: &FittingCoefficients) -> Option<(PathFitting, f64)> {
+    let bend = bend_deg(way(runs, parent)?, way(runs, n)?);
+    let straight = bend <= STRAIGHT_DEG;
+    match (siblings > 1, straight) {
+        // Through a tee, what turns less than half a right angle is still the straight way.
+        (true, _) if bend < 45.0 => Some((PathFitting::TeeStraight, c.tee_straight)),
+        (true, _) => Some((PathFitting::TeeBranch, c.tee_branch)),
+        (false, false) => Some((PathFitting::Bend(elbow_kind(bend)), c.elbow(bend))),
+        (false, true) if (sizes.0 - sizes.1).abs() > 1e-6 => Some((PathFitting::Reducer, c.reducer)),
+        (false, true) => None,
+    }
+}
+
 fn size_tree(
     runs: &[Run],
     nodes: &[Node],
@@ -282,9 +336,14 @@ fn size_tree(
             *p += t;
         }
     }
-    let has_child: Vec<bool> = (0..nodes.len()).map(|i| nodes.iter().any(|n| n.parent == Some(i))).collect();
+    let mut children = vec![0_usize; nodes.len()];
+    for p in nodes.iter().filter_map(|n| n.parent) {
+        if let Some(c) = children.get_mut(p) {
+            *c += 1;
+        }
+    }
     for (i, n) in nodes.iter().enumerate() {
-        let leaf_without_load = !has_child.get(i).copied().unwrap_or(true) && own.get(i).copied().unwrap_or(0.0) <= 0.0;
+        let leaf_without_load = children.get(i) == Some(&0) && own.get(i).copied().unwrap_or(0.0) <= 0.0;
         if let (true, Some(r)) = (leaf_without_load, runs.get(n.run)) {
             warnings.push(format!(
                 "the {} run ending at ({:.0}, {:.0}) serves no load: type the load of the unit it feeds",
@@ -300,10 +359,10 @@ fn size_tree(
         PipeService::ChangeOver => Some((WaterTemperature::Mixed, sizing.delta_t_change_over)),
         _ => None,
     };
-    let mut results = Vec::new();
+    let mut results: Vec<PipeResult> = Vec::with_capacity(nodes.len());
     let mut changed = Vec::new();
-    // The pressure lost from the source to the far end of each run.
-    let mut path: Vec<f64> = Vec::with_capacity(nodes.len());
+    // The pressure lost from the source to the far end of each run, and what of it is lost in fittings.
+    let mut path: Vec<(f64, f64)> = Vec::with_capacity(nodes.len());
     for (i, n) in nodes.iter().enumerate() {
         let Some(r) = runs.get(n.run) else { continue };
         let load = total.get(i).copied().unwrap_or(0.0);
@@ -341,7 +400,17 @@ fn size_tree(
             }
         }
         let part_loss: f64 = parts.iter().map(|x| x.1).sum();
-        path.push(n.parent.and_then(|pi| path.get(pi)).copied().unwrap_or(0.0) + run_loss + part_loss);
+        let before = n.parent.and_then(|pi| Some((nodes.get(pi)?, results.get(pi)?, *children.get(pi)?)));
+        let through = water.zip(before).and_then(|((temp, _), (parent, sized, siblings))| {
+            entered_through(runs, parent, n, siblings, (sized.dn_mm, p.dn_mm), &sizing.fittings).map(|(f, zeta)| {
+                // On the dynamic pressure of the run entered; of the faster of the two for a reducer.
+                let v = if f == PathFitting::Reducer { size.velocity_ms.max(sized.velocity_ms) } else { size.velocity_ms };
+                (f, zeta * temp.fluid().dynamic_pressure(v) / 1000.0)
+            })
+        });
+        let fitting_loss = through.map_or(0.0, |x| x.1);
+        let (loss, fittings) = n.parent.and_then(|pi| path.get(pi)).copied().unwrap_or((0.0, 0.0));
+        path.push((loss + run_loss + part_loss + fitting_loss, fittings + fitting_loss));
         results.push(PipeResult {
             handle: r.handle,
             dn_mm: p.dn_mm,
@@ -354,13 +423,16 @@ fn size_tree(
             run_loss_kpa: run_loss,
             part_loss_kpa: part_loss,
             parts,
+            fitting: through.map(|x| x.0),
+            fitting_loss_kpa: fitting_loss,
         });
         changed.push((r.handle, p));
     }
     let total_load = total.first().copied().unwrap_or(0.0);
-    let (worst, total_loss_kpa) = path.iter().enumerate().fold((0, 0.0), |m, (i, v)| if *v > m.1 { (i, *v) } else { m });
+    let (worst, (total_loss_kpa, total_fitting_loss_kpa)) =
+        path.iter().enumerate().fold((0, (0.0, 0.0)), |m, (i, v)| if v.0 > m.1.0 { (i, *v) } else { m });
     let critical = results.get(worst).map_or(root_run.handle, |x| x.handle);
-    Ok((PipeNetworkReport { service, leg, source: root_run.handle, total_load, total_loss_kpa, critical, runs: results, warnings }, changed))
+    Ok((PipeNetworkReport { service, leg, source: root_run.handle, total_load, total_loss_kpa, total_fitting_loss_kpa, critical, runs: results, warnings }, changed))
 }
 
 /// How far the end of a tube may be from the body of a refrigerant branch part and still be on it, mm.

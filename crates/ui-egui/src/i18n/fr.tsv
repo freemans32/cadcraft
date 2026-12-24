@@ -1521,7 +1521,7 @@
 	Pressure loss	Perte de charge
 	Pipes	Tuyauteries
 	Size Pipes	Dimensionner les tuyauteries
-	Pipes sized: {n} run(s), load {load}, pressure loss {loss} kPa	Tuyauteries dimensionnées : {n} tronçon(s), charge {load}, perte de charge {loss} kPa
+	Pipes sized: {n} run(s), load {load}, pressure loss {loss} kPa, {fittings} of it in elbows and tees	Tuyauteries dimensionnées : {n} tronçon(s), charge {load}, perte de charge {loss} kPa, dont {fittings} dans les coudes et tés
 	Mark the run that starts at the source of each network, type the load (kW; l/h for a drain) at the free ends, then size: the flow comes from the load, the size from the flow.	Marquez le tronçon qui part de la source de chaque réseau, saisissez la charge (kW ; l/h pour un drain) aux bouts libres, puis dimensionnez : le débit vient de la charge, la taille du débit.
 	Slabs	Dalles
 	Floor slab	Dalle de plancher
@@ -5323,3 +5323,8 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Set Height	Régler la hauteur
 	Also the others of its kind in this storey that have no height	Aussi les autres du même genre de cet étage qui n'ont pas de hauteur
 	Height set on {n} objects.	Hauteur réglée sur {n} objets.
+	Below the rooms	En dessous des locaux
+	To choose (not counted)	À choisir (non compté)
+	Roof and lowest floor not counted: choose what is above and below the rooms.	Toit et plancher bas non comptés : choisissez ce qu'il y a au-dessus et en dessous des locaux.
+	Roof not counted: choose what is above the rooms.	Toit non compté : choisissez ce qu'il y a au-dessus des locaux.
+	Lowest floor not counted: choose what is below the rooms.	Plancher bas non compté : choisissez ce qu'il y a en dessous des locaux.

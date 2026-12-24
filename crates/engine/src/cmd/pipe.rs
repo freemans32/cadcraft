@@ -33,7 +33,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
         CommandSpec::new("pipesize", "Size Pipes", run_pipesize).menu(&["Draw", "HVAC", "Size Pipes"]).params(
             "{deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2), \
-             maxGradient? (Pa/m, default 300), minDn? (mm, default 15), slope? (% of a condensate drain, default 1)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes and parts), critical, runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts}], warnings}], warnings}: \
+             maxGradient? (Pa/m, default 300), minDn? (mm, default 15), slope? (% of a condensate drain, default 1), \
+             fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
              each network starts at the run marked as its source, the loads typed at the free ends (kW; l/h for a drain) are added up towards it",
         ),
         CommandSpec::new("pipefittings", "Pipe Fittings", run_pipefittings).menu(&["Draw", "HVAC", "Pipe Fittings"]).params(
@@ -187,10 +188,7 @@ fn add_run(s: &mut Session, params: &PipeParams, a: Vec2, b: Vec2) -> Result<Han
     PipeParams { length: a.dist(b), ..params.clone() }.validate().map_err(doc_err)?;
     let space = s.space();
     let common = s.current_common();
-    let h = s.doc_mut()?.add_pipe(&space, common, params.clone(), a, b).map_err(doc_err)?;
-    // A pipe drawn on a named network takes its name.
-    super::network::propagate(s);
-    Ok(h)
+    s.doc_mut()?.add_pipe(&space, common, params.clone(), a, b).map_err(doc_err)
 }
 
 fn run_colour_convention(s: &mut Session, p: &Value) -> Result<Value> {
@@ -203,7 +201,15 @@ fn run_colour_convention(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "convention": s.doc()?.colour_convention().name(), "layers": 0, "pipes": 0 }))
 }
 
-pub(super) fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
+fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
+    let made = pipeadd_unnamed(s, p);
+    // A pipe drawn on a named network takes its name.
+    super::network::propagate(s);
+    made
+}
+
+/// PIPEADD without the names of the networks: a conversion spreads them once, after its last pipe.
+pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pipeadd";
     let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
     if pts.len() > MAX_PIPE_POINTS {
@@ -383,6 +389,20 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
     sizing.criteria.max_gradient_pa_m = number(CMD, p, "maxGradient", 1.0)?.unwrap_or(sizing.criteria.max_gradient_pa_m);
     sizing.criteria.min_dn_mm = number(CMD, p, "minDn", 1.0)?.unwrap_or(sizing.criteria.min_dn_mm);
     sizing.drain_slope_percent = number(CMD, p, "slope", 0.1)?.unwrap_or(sizing.drain_slope_percent);
+    if let Some(z) = p.get("fittings").filter(|v| !v.is_null()) {
+        super::reject_unknown_params(CMD, z, &["elbow90", "elbow45", "teeStraight", "teeBranch", "reducer"])?;
+        let c = &mut sizing.fittings;
+        for (key, into) in [
+            ("elbow90", &mut c.elbow90),
+            ("elbow45", &mut c.elbow45),
+            ("teeStraight", &mut c.tee_straight),
+            ("teeBranch", &mut c.tee_branch),
+            ("reducer", &mut c.reducer),
+        ] {
+            *into = number(CMD, z, key, 0.0)?.unwrap_or(*into);
+        }
+        c.checked().map_err(|e| super::bad(CMD, e.to_string()))?;
+    }
     let (reports, warnings) = s.doc_mut()?.size_pipes(&sizing).map_err(doc_err)?;
     let governing = |g: cadcraft_hvac::PipeGoverning| match g {
         cadcraft_hvac::PipeGoverning::Minimum => "minimum",
@@ -399,11 +419,13 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
                 "source": r.source.hex(),
                 "totalLoad": r.total_load,
                 "totalLoss": r.total_loss_kpa,
+                "fittingLoss": r.total_fitting_loss_kpa,
                 "critical": r.critical.hex(),
                 "runs": r.runs.iter().map(|x| json!({
                     "handle": x.handle.hex(), "dn": x.dn_mm, "load": x.load, "flowM3h": x.flow_m3h, "velocity": x.velocity_ms,
                     "gradient": x.gradient_pa_m, "imposed": x.imposed, "governing": governing(x.governing),
                     "runLoss": x.run_loss_kpa, "partLoss": x.part_loss_kpa,
+                    "fitting": x.fitting.map(cadcraft_doc::PathFitting::name), "fittingLoss": x.fitting_loss_kpa,
                     "parts": x.parts.iter().map(|(h, k)| json!({ "handle": h.hex(), "loss": k })).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
                 "warnings": r.warnings,
@@ -488,6 +510,8 @@ impl PipeAddM {
             }
             match self.params(s).and_then(|params| add_run(s, &params, last, p)) {
                 Ok(h) => {
+                    // A pipe drawn on a named network takes its name.
+                    super::network::propagate(s);
                     self.handles.push(h);
                     s.last_used.pipe = self.last.clone();
                 }

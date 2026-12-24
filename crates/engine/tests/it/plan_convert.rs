@@ -800,7 +800,7 @@ fn layers_named_in_other_languages_are_read_without_useless_doubts() {
         ("Escaliers", "stair"),
         ("MUR ESCALIER", "wall"),
         ("TITLE", "ignore"),
-        ("A-CL", "ignore"),
+        ("CL", "none"),
         ("A-CLOISON", "wall"),
         ("A-COTA", "ignore"),
         ("A-DOOR", "door"),

@@ -103,7 +103,7 @@ pub use part_library::{
 };
 pub use pipe::*;
 pub use pipe_fittings::{MAX_FITTING_PIPES, PipeFitting, PipeFittingKind};
-pub use pipe_network::{MAX_PIPES as MAX_PIPE_RUNS, PipeNetworkReport, PipeResult, PipeSizingParams};
+pub use pipe_network::{MAX_PIPES as MAX_PIPE_RUNS, PathFitting, PipeNetworkReport, PipeResult, PipeSizingParams};
 pub use pipe_network_names::NetworkSummary;
 pub use pipe_networks::*;
 pub use pipe_riser::*;

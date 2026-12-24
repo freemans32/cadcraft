@@ -58,3 +58,21 @@ fn a_department_gives_the_zone_and_with_a_table_the_outdoor_temperature_colder_h
     assert!(s.execute("heatload", &json!({"department": "99"})).is_err(), "an unknown department is refused");
     assert!(s.execute("heatload", &json!({"baseTemps": table, "altitude": 3000})).is_err(), "a site above the table is told");
 }
+
+/// Until someone says what is above and below the rooms, the result says that neither is counted; a heated level said is an answer.
+#[test]
+fn a_roof_and_a_floor_nobody_chose_are_said_not_counted() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("spaceadd", &json!({"points": [[0, 0], [4000, 0], [4000, 4000], [0, 4000]], "name": "Bureau", "ceilingHeight": 2.5})).unwrap();
+    let silent = s.execute("heatload", &json!({})).unwrap();
+    assert_eq!(silent["notCounted"], json!(["roof", "floor"]));
+    assert_eq!(s.execute("heatload", &json!({"method": "express"})).unwrap()["notCounted"], json!([]), "G is of the whole building");
+    let heated = s.execute("heatload", &json!({"method": "envelope", "roof": "none"})).unwrap();
+    assert_eq!((&heated["notCounted"], &heated["total"]), (&json!(["floor"]), &silent["total"]));
+    let lost = s.execute("heatload", &json!({"roof": "flat", "groundFloor": true})).unwrap();
+    assert_eq!(lost["notCounted"], json!([]));
+    assert!(lost["total"].as_f64() > silent["total"].as_f64());
+    // Back to not chosen.
+    assert_eq!(s.execute("heatload", &json!({"roof": null, "groundFloor": null})).unwrap()["notCounted"], json!(["roof", "floor"]));
+}

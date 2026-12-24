@@ -563,3 +563,43 @@ fn the_links_of_refrigerant_get_their_elbows_and_cones_too_with_each_tube_at_its
     d.draw_pipe_elbows(&Space::Model).unwrap();
     assert!(get(&d, single).elbow.is_none());
 }
+
+/// The same length of pipe loses more with elbows than straight, and nothing more when it is straight in several runs.
+#[test]
+fn the_elbows_of_a_water_run_add_to_its_loss() {
+    let loss = |points: &[(f64, f64)]| {
+        let mut d = Drawing::new_metric();
+        let last = points.len() - 2;
+        for (i, w) in points.windows(2).enumerate() {
+            add(&mut d, PipeService::HotWater, PipeLeg::Supply, w[0], w[1], (i == last).then_some(20.0), i == 0);
+        }
+        d.size_pipes(&PipeSizingParams::default()).unwrap().0.remove(0)
+    };
+    let one = loss(&[(0.0, 0.0), (10_000.0, 0.0)]);
+    let cut = loss(&[(0.0, 0.0), (4000.0, 0.0), (10_000.0, 0.0)]);
+    let bent = loss(&[(0.0, 0.0), (2000.0, 0.0), (2000.0, 2000.0), (4000.0, 2000.0), (4000.0, 4000.0), (6000.0, 4000.0)]);
+    assert!((one.total_loss_kpa - cut.total_loss_kpa).abs() < 1e-9 && cut.total_fitting_loss_kpa == 0.0);
+    assert!(bent.total_loss_kpa > one.total_loss_kpa);
+    assert!((bent.total_loss_kpa - bent.total_fitting_loss_kpa - one.total_loss_kpa).abs() < 1e-9, "the pipe itself loses the same");
+    assert_eq!(bent.runs.iter().filter(|r| r.fitting == Some(PathFitting::Bend(PipeFittingKind::Elbow90))).count(), 4);
+}
+
+/// A tee is counted once on each way through it: as passed straight on for one, as turned in for the other, whichever way the runs were drawn.
+#[test]
+fn a_tee_is_counted_once_on_each_way_through_it() {
+    for turned_round in [false, true] {
+        let mut d = Drawing::new_metric();
+        let (s, c) = (PipeLeg::Supply, PipeService::HotWater);
+        let ends = |a, b| if turned_round { (b, a) } else { (a, b) };
+        let root = add(&mut d, c, s, (0.0, 0.0), (5000.0, 0.0), None, true);
+        let (a, b) = ends((5000.0, 0.0), (9000.0, 0.0));
+        let on = add(&mut d, c, s, a, b, Some(20.0), false);
+        let (a, b) = ends((5000.0, 0.0), (5000.0, 4000.0));
+        let off = add(&mut d, c, s, a, b, Some(20.0), false);
+        let r = d.size_pipes(&PipeSizingParams::default()).unwrap().0.remove(0);
+        let run = |h| r.runs.iter().find(|x| x.handle == h).unwrap();
+        assert_eq!((run(root).fitting, run(on).fitting, run(off).fitting), (None, Some(PathFitting::TeeStraight), Some(PathFitting::TeeBranch)));
+        assert!(run(off).fitting_loss_kpa > run(on).fitting_loss_kpa);
+        assert_eq!(r.critical, off);
+    }
+}
