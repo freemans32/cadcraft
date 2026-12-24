@@ -51,6 +51,7 @@ pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
 pub mod checksdlg;
+pub mod noisetab;
 pub mod circuitdlg;
 pub mod quantitiesdlg;
 pub mod takeoffdlg;

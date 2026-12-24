@@ -40,6 +40,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **Test fragile corrigé** (`select::tests::kept_block_geometry…`) : les polices chargées par un test voisin faisaient refaire le calcul ; le contexte est lu une fois et passé. Assertion inchangée
 - **E13, conflits entre réseaux** : gaines, tuyauteries, goulottes et appareils sont comparés entre eux, et les trois derniers aux poutres et poteaux, avec leurs hauteurs. Ce qui est raccordé n'est pas un conflit ; ce qui n'a pas d'altitude n'est pas comparé, et leur nombre est écrit. L'onglet « Conflits » ne reste plus vide sans poteau ni poutre
 - **E9, export pour un calcul thermique (gbXML)** : bouton dans le bilan thermique et commande GBXMLOUT. Pièces, murs extérieurs et intérieurs, portes, fenêtres, planchers et toitures avec les coefficients U du bilan. Fichier valide selon le schéma officiel 6.01 ; il n'a été ouvert dans aucun logiciel de calcul
+- **E2, acoustique (première partie)** : onglet « Bruit » des Vérifications et commande DUCTNOISE. Bruit du ventilateur (estimé ou spectre du fabricant), pertes dans les gaines, coudes, dérivations et silencieux, puis niveau en dB(A) et NR dans chaque local. Le bruit propre des diffuseurs n'est pas compté, et c'est écrit. Page `docs/fork/acoustique.md`
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

@@ -11,6 +11,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod acoustics;
 mod air;
 mod balance;
 mod electrical;
@@ -26,6 +27,9 @@ mod sizes;
 mod steel;
 mod vessel;
 
+pub use acoustics::{
+    DuctSize, FanKind, OCTAVES_HZ, Room, Spectrum, air_noise, dba, duct_loss, elbow_loss, end_loss, fan_power, noise_rating, room_level, terminal_powers,
+};
 pub use air::Air;
 pub use balance::{Balancing, balance};
 pub use electrical::{C_MAX, C_MIN, SELECTIVITY_RATIO, SOURCE_COS_PHI, magnetic_trip_multiple, resistivity_cold, resistivity_fault};

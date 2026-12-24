@@ -15,16 +15,18 @@ pub enum Tab {
     Plan,
     Rooms,
     Clashes,
+    Noise,
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Plan, Tab::Rooms, Tab::Clashes];
+    const ALL: [Tab; 4] = [Tab::Plan, Tab::Rooms, Tab::Clashes, Tab::Noise];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Plan => "Plan",
             Tab::Rooms => "Rooms",
             Tab::Clashes => "Clashes",
+            Tab::Noise => "Noise",
         }
     }
 }
@@ -35,6 +37,7 @@ pub struct State {
     pub plan: Option<Value>,
     pub rooms: Option<Value>,
     pub clashes: Option<Value>,
+    pub noise: crate::noisetab::State,
     /// "bedroom=9; living=15": the smallest area of the rooms whose name has the text.
     pub minimums: String,
     pub daylight: String,
@@ -86,6 +89,7 @@ fn run(app: &mut CadApp, tab: Tab) {
             }
             app.run("roomcheck", p).map(|v| app.checks.rooms = Some(v))
         })(),
+        Tab::Noise => crate::noisetab::run(app),
         Tab::Clashes => (|| {
             let mut p = json!({});
             if let Some(c) = number(&app.checks.clearance)? {
@@ -282,6 +286,16 @@ fn frame(ui: &mut egui::Ui, r: &Value, go: &mut Option<Vec<Value>>) {
     });
 }
 
+fn noise(app: &mut CadApp, ui: &mut egui::Ui) {
+    let (go, again) = crate::noisetab::body(app, ui);
+    if let Some(h) = go {
+        show(app, h);
+    }
+    if again {
+        run(app, Tab::Noise);
+    }
+}
+
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let warn = Tokens::get().warn;
     let tab = app.checks.tab;
@@ -311,6 +325,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 Tab::Plan => &[&emptyhint::ARCHITECTURE],
                 Tab::Rooms => &[&emptyhint::ROOMS],
                 Tab::Clashes => &[&emptyhint::NETWORKS],
+                Tab::Noise => &[&emptyhint::DUCTS, &emptyhint::ROOMS],
             };
             if !reads.iter().all(|r| emptyhint::or_say(app, ui, r)) {
                 return;
@@ -319,6 +334,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 Tab::Plan => plan(app, ui),
                 Tab::Rooms => rooms(app, ui),
                 Tab::Clashes => clashes(app, ui),
+                Tab::Noise => noise(app, ui),
             }
         });
     });

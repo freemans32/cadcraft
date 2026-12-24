@@ -485,6 +485,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "wallholes" => crate::quantitiesdlg::draw_wall_holes,
         "plancheck" => |app| crate::checksdlg::show_tab(app, crate::checksdlg::Tab::Plan),
         "roomcheck" => |app| crate::checksdlg::show_tab(app, crate::checksdlg::Tab::Rooms),
+        "ductnoise" => |app| crate::checksdlg::show_tab(app, crate::checksdlg::Tab::Noise),
         "clashes" => |app| crate::checksdlg::show_tab(app, crate::checksdlg::Tab::Clashes),
         "archtakeoff" => crate::quantitiesdlg::open,
         "structtakeoff" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Structure),

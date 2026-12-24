@@ -123,6 +123,7 @@ pub const NO_FILES: &[&str] = &[
     "plancheck",
     "roomcheck",
     "clashes",
+    "ductnoise",
     "radiators",
     "roomloss",
     "projectsteps",
