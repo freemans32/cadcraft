@@ -1,7 +1,7 @@
 //! The Heating Load dialog (HEATLOAD typed with no parameters, or the HVAC tab): the drawing's settings for the heating load, and the load
 //! of each heated room as a table. Calculate runs HEATLOAD, which keeps the settings and writes the load on each room's label.
 
-use cadcraft_doc::{
+use cadcraft_doc::{FloorOver, 
     BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, EmitterKind, EmitterNeed, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod,
     HeatRoof, Insulation, Shading, ValueSource,
 };
@@ -152,7 +152,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
     // In two parts: one `json!` of them all is past the macro's depth.
     let mut v = json!({
         "method": method, "insulation": insulation,
-        "zone": s.zone.name(), "department": s.department, "altitude": s.altitude_m, "period": s.period.key(), "joule": s.joule, "outdoorTemp": s.outdoor_c,
+        "zone": s.zone.name(), "department": s.department, "altitude": s.altitude_m, "period": s.period.key(), "joule": s.joule,
         "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
         "emitter": emitter,
         "flowTemp": s.emitters.flow_c, "returnTemp": s.emitters.return_c,
@@ -161,7 +161,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "expressG": s.express_g,
     });
     let cooling = json!({
-        "latitude": c.latitude_deg, "north": c.north_typed.then_some(c.north_deg), "month": c.month, "outdoorMax": c.outdoor_max_c, "dailyRange": c.daily_range_k,
+        "latitude": c.latitude_deg, "north": c.north_typed.then_some(c.north_deg), "month": c.month, "dailyRange": c.daily_range_k,
         "outdoorRh": c.outdoor_rh, "insideRh": c.inside_rh, "solarFactor": c.solar_factor, "shading": c.shading.key(),
         "absorptance": c.absorptance, "personSensible": c.person_sensible_w, "personLatent": c.person_latent_w, "lighting": c.lighting_w_m2,
         "equipment": c.equipment_w_m2, "occupiedFrom": c.occupied_from, "occupiedTo": c.occupied_to, "storage": c.storage,
@@ -169,6 +169,17 @@ pub fn params(s: &HeatLoadSettings) -> Value {
     });
     if let (Some(all), Value::Object(more)) = (v.as_object_mut(), cooling) {
         all.extend(more);
+        // A value nobody gave is sent as such.
+        all.insert("outdoorTemp".into(), json!((!s.outdoor_supposed()).then_some(s.outdoor_c)));
+        all.insert("outdoorMax".into(), json!((!c.outdoor_supposed()).then_some(c.outdoor_max_c)));
+        all.insert("wallUForAll".into(), json!(s.wall_u_for_all));
+        all.insert("innerU".into(), json!(s.inner_u));
+        let over = match s.floor_over {
+            FloorOver::Outside => "outside",
+            FloorOver::CrawlSpace => "crawlSpace",
+            FloorOver::Ground => "ground",
+        };
+        all.insert("floorOver".into(), json!(over));
         // Until what is above and below the rooms is chosen, the result says that they are not counted.
         all.insert("roof".into(), json!((s.roof_chosen || s.roof != HeatRoof::None).then_some(roof)));
         all.insert("groundFloor".into(), json!((s.floor_chosen || s.ground_floor).then_some(s.ground_floor)));
@@ -212,6 +223,21 @@ fn number(ui: &mut egui::Ui, label: &str, v: &mut f64, range: std::ops::RangeInc
     ui.add(egui::DragValue::new(v).range(range).speed(speed).suffix(suffix)).labelled_by(l.id).changed()
 }
 
+/// An outdoor temperature, marked as supposed until it is typed or said right.
+fn outdoor(ui: &mut egui::Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, supposed: bool) -> bool {
+    let l = ui.label(crate::i18n::t(label));
+    ui.horizontal(|ui| {
+        let mut given = ui.add(egui::DragValue::new(v).range(range).speed(0.5).suffix(" °C")).labelled_by(l.id).changed();
+        if supposed {
+            let why = crate::tl!("Nobody gave it: type that of the site.");
+            crate::supposed::mark(ui, why);
+            given |= ui.small_button(crate::tl!("It is right")).on_hover_text(crate::tl!("Keep this value as that of the site.")).clicked();
+        }
+        given
+    })
+    .inner
+}
+
 /// A value given by hand or that of the tables (`None`), with what the tables give shown beside.
 fn by_hand(ui: &mut egui::Ui, label: &str, v: &mut Option<f64>, used: f64) -> bool {
     let mut on = v.is_some();
@@ -246,7 +272,8 @@ fn next_field(ui: &mut egui::Ui, narrow: bool) {
     }
 }
 
-fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool) -> bool {
+/// `styled_m2`: the outer walls whose U comes from their layers.
+fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled_m2: f64) -> bool {
     let mut ch = false;
     let used = s.coefficients();
     egui::Grid::new("heatload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
@@ -258,7 +285,10 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool) -> boo
             })
         });
         next_field(ui, narrow);
-        ch |= number(ui, "Outdoor temperature of reference", &mut s.outdoor_c, -60.0..=30.0, 0.5, " °C");
+        let supposed = s.outdoor_supposed();
+        if outdoor(ui, "Outdoor temperature of reference", &mut s.outdoor_c, -60.0..=30.0, supposed) {
+            (s.outdoor_chosen, ch) = (true, true);
+        }
         ui.end_row();
         if s.method == HeatMethod::Detailed {
             ch |= combo(ui, "hl_insulation", "Insulation of the walls", &mut s.insulation, &Insulation::ALL, |i| {
@@ -279,15 +309,19 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool) -> boo
         ui.label("");
         ch |= ui.checkbox(&mut s.joule, crate::i18n::t("Electric resistance heating")).changed();
         next_field(ui, narrow);
-        let mut floor = (s.floor_chosen || s.ground_floor).then_some(s.ground_floor);
-        if combo(ui, "hl_floor", "Below the rooms", &mut floor, &[None, Some(false), Some(true)], |f| {
+        let mut floor = (s.floor_chosen || s.ground_floor).then(|| s.ground_floor.then_some(s.floor_over));
+        let all = [None, Some(None), Some(Some(FloorOver::Ground)), Some(Some(FloorOver::CrawlSpace)), Some(Some(FloorOver::Outside))];
+        if combo(ui, "hl_floor", "Below the rooms", &mut floor, &all, |f| {
             crate::i18n::t(match f {
                 None => "To choose (not counted)",
-                Some(false) => "A heated level",
-                Some(true) => "The floor loses (crawl space, ground, unheated)",
+                Some(None) => "A heated level",
+                Some(Some(FloorOver::Ground)) => "The ground (slab on it)",
+                Some(Some(FloorOver::CrawlSpace)) => "A crawl space or an unheated basement",
+                Some(Some(FloorOver::Outside)) => "The outside (open space below)",
             })
         }) {
-            (s.floor_chosen, s.ground_floor, ch) = (floor.is_some(), floor == Some(true), true);
+            let over = floor.flatten();
+            (s.floor_chosen, s.ground_floor, s.floor_over, ch) = (floor.is_some(), over.is_some(), over.unwrap_or_default(), true);
         }
         ui.end_row();
         let mut roof = (s.roof_chosen || s.roof != HeatRoof::None).then_some(s.roof);
@@ -375,6 +409,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool) -> boo
         egui::Grid::new("heatload_coefs").num_columns(3).show(ui, |ui| {
             for (label, v, c) in [
                 ("Walls", &mut s.wall_u, used.wall),
+                ("Inner walls", &mut s.inner_u, used.inner),
                 ("Roof", &mut s.roof_u, used.roof),
                 ("Floor", &mut s.floor_u, used.floor),
                 ("Windows", &mut s.window_u, used.window),
@@ -383,7 +418,30 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool) -> boo
                 ("G of the express method (W/(m³.K))", &mut s.express_g, used.express_g),
             ] {
                 ch |= by_hand(ui, label, v, c.value);
-                ui.label(source(c.source));
+                ui.horizontal(|ui| {
+                    ui.label(source(c.source));
+                    match label {
+                        "Walls" if v.is_some() => {
+                            ch |= ui
+                                .checkbox(&mut s.wall_u_for_all, crate::tl!("For every outer wall"))
+                                .on_hover_text(crate::tl!("Unticked, a CADCraft wall whose layers are known keeps the U of its layers."))
+                                .changed();
+                            if !s.wall_u_for_all && styled_m2 > 0.0 {
+                                let text = crate::tf!("no effect on {a} m² of walls whose layers are known", a = format!("{styled_m2:.0}"));
+                                ui.label(RichText::new(text).color(Tokens::get().warn));
+                            }
+                        }
+                        "Inner walls" => {
+                            let text = if v.is_some() {
+                                crate::tl!("the inner walls whose layers are not known")
+                            } else {
+                                crate::tl!("between two heated rooms; towards an unheated one, the U of the outer walls")
+                            };
+                            ui.label(RichText::new(text).weak());
+                        }
+                        _ => {}
+                    }
+                });
                 ui.end_row();
             }
         });
@@ -419,7 +477,10 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
             ch = true;
         }
         next_field(ui, narrow);
-        ch |= number(ui, "Outdoor temperature at the hottest hour", &mut c.outdoor_max_c, 0.0..=55.0, 0.5, " °C");
+        let supposed = c.outdoor_supposed();
+        if outdoor(ui, "Outdoor temperature at the hottest hour", &mut c.outdoor_max_c, 0.0..=55.0, supposed) {
+            (c.outdoor_chosen, ch) = (true, true);
+        }
         ui.end_row();
         ch |= number(ui, "Day-night difference", &mut c.daily_range_k, 0.0..=30.0, 0.5, " K");
         next_field(ui, narrow);
@@ -586,7 +647,6 @@ fn left_out_ui(ui: &mut egui::Ui, s: &HeatLoadSettings, cooling: bool) {
 }
 
 fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
-    let warn = Tokens::get().warn;
     if l.rooms.is_empty() {
         ui.label(crate::tl!("No heated room: draw the rooms with Space (Draw > HVAC > Space)."));
         return;
@@ -601,13 +661,12 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
                 ui.label(&r.name);
                 ui.label(format!("{:.1}", r.area_m2));
                 if r.height_supposed {
-                    ui.label(RichText::new(format!("{:.2} ?", r.height_m)).color(warn))
-                        .on_hover_text(crate::tl!("Height supposed: give it in the room's properties."));
+                    crate::supposed::value(ui, &format!("{:.2}", r.height_m), crate::tl!("Height supposed: give it in the room's properties."));
                 } else {
                     ui.label(format!("{:.2}", r.height_m));
                 }
                 ui.label(format!("{:.0}", r.delta_t));
-                ui.label(format!("{:.0}", r.walls_w + r.unheated_w + r.doors_w));
+                ui.label(format!("{:.0}", r.walls_w + r.unheated_w + r.cooler_w + r.doors_w));
                 ui.label(format!("{:.0}", r.windows_w));
                 ui.label(format!("{:.0}", r.roof_w + r.floor_w));
                 ui.label(format!("{:.0}", r.bridges_w));
@@ -637,6 +696,18 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
         ))
         .strong(),
     );
+    let cooler: f64 = l.rooms.iter().map(|r| r.cooler_w).sum();
+    if cooler > 0.0 {
+        ui.label(crate::tf!("Of which {w} W go to rooms heated less: they stay in the building.", w = format!("{cooler:.0}")));
+    }
+    if let Some((u, ratio)) = l.floor_ue {
+        ui.label(crate::tf!(
+            "Lowest floor: U {u} instead of {upb}, the ground keeping it warmer (method 3CL-DPE 2021, 2S/P = {r}).",
+            u = format!("{u:.2}"),
+            upb = format!("{:.2}", l.coefficients.floor.value),
+            r = format!("{:.0}", ratio.min(99.0))
+        ));
+    }
     let styled: f64 = l.rooms.iter().map(|r| r.walls_from_styles_m2).sum();
     if styled > 0.0 {
         ui.label(crate::tf!("CADCraft walls: U worked out from their style's layers ({a} m²).", a = format!("{styled:.0}")));
@@ -652,6 +723,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let base_temps = &mut app.base_temps;
+    let styled_m2: f64 = st.load.iter().flat_map(|l| &l.rooms).map(|r| r.walls_from_styles_m2).sum();
     let raise = std::mem::take(&mut st.raise);
     let tool = crate::detach::Tool { key: "heatload", title: crate::tl!("Heating and Cooling Load").to_string(), size: vec2(820.0, 600.0), raise, scroll: true };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
@@ -665,7 +737,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             egui::CollapsingHeader::new(RichText::new(crate::tl!("Walls, windows and air")).strong())
                 .id_salt("hl_walls")
                 .default_open(!st.cooling)
-                .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow));
+                .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow, styled_m2));
             egui::CollapsingHeader::new(RichText::new(crate::tl!("Site: department and altitude")).strong())
                 .id_salt("hl_site")
                 .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));

@@ -161,3 +161,57 @@ fn a_dwelling_adds_its_rooms_up() {
     let cool = c.dwellings.iter().find(|x| x.name == "A12").unwrap();
     assert!(cool.peak_w > 0.0 && cool.peak_w <= c.sum_of_peaks_w + 1e-6);
 }
+
+/// The ground keeps a slab from the cold: the same floor loses less on it than over an open space, and a large one less for each m².
+#[test]
+fn a_slab_on_the_ground_loses_less_than_one_over_the_outside() {
+    let d = row();
+    let load = |over| d.heat_load(&HeatLoadSettings { ground_floor: true, floor_over: over, ..Default::default() }).unwrap();
+    let (out, crawl, ground) = (load(FloorOver::Outside), load(FloorOver::CrawlSpace), load(FloorOver::Ground));
+    assert!(named(&ground, "A").floor_w < named(&out, "A").floor_w && named(&crawl, "A").floor_w < named(&out, "A").floor_w);
+    assert_eq!(named(&ground, "A").floor_m2, named(&out, "A").floor_m2);
+    assert!(out.floor_ue.is_none() && ground.floor_ue.is_some());
+}
+
+/// A bathroom warmer than the room beside it loses through the wall between them; the other gains nothing for it.
+#[test]
+fn a_warmer_room_loses_to_the_cooler_one_beside_it() {
+    let mut d = row();
+    let s = HeatLoadSettings::default();
+    let before = d.heat_load(&s).unwrap();
+    assert!(before.rooms.iter().all(|r| r.cooler_w == 0.0), "the same temperature on both sides");
+    let (h, mut p, _) = d.rooms_in_plan().into_iter().find(|r| r.1.name == "A").unwrap();
+    p.options.winter_c = Some(p.winter_c() + 4.0);
+    d.regenerate_space(h, &p).unwrap();
+    let after = d.heat_load(&s).unwrap();
+    assert!(named(&after, "A").cooler_w > 0.0);
+    assert_eq!(named(&after, "B"), named(&before, "B"));
+}
+
+/// A partition whose layers are known, or the U given for the inner walls, counts towards the unheated room, not the U of the outer walls.
+#[test]
+fn a_wall_to_an_unheated_room_loses_as_it_is_made() {
+    let mut d = row();
+    let s = HeatLoadSettings::default();
+    let lost = |d: &Drawing, s: &HeatLoadSettings| named(&d.heat_load(s).unwrap(), "B").unheated_w;
+    let unknown = lost(&d, &s);
+    let insulated = lost(&d, &HeatLoadSettings { inner_u: Some(0.3), ..s.clone() });
+    assert!(insulated < unknown);
+    let mut wall = crate::wall_of(d.model.iter().find(|e| crate::wall_of(e).is_some()).unwrap()).unwrap();
+    wall.path = vec![Vec2::new(8000.0, 0.0), Vec2::new(8000.0, 4000.0)];
+    d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+    let known = lost(&d, &s);
+    assert!(known < unknown, "an insulated wall is drawn there");
+    assert_eq!(known, lost(&d, &HeatLoadSettings { inner_u: Some(5.0), ..s }), "its layers come first");
+}
+
+/// A U typed for the walls leaves those whose layers are known, unless it is said to be for all.
+#[test]
+fn a_wall_u_by_hand_is_for_the_known_walls_too_only_when_asked() {
+    let d = row();
+    let load = |u, all| named(&d.heat_load(&HeatLoadSettings { wall_u: u, wall_u_for_all: all, ..Default::default() }).unwrap(), "A").clone();
+    let (some, every) = (load(Some(5.0), false), load(Some(5.0), true));
+    assert!(some.walls_from_styles_m2 > 0.0 && every.walls_from_styles_m2 == 0.0);
+    assert!(every.walls_w > some.walls_w);
+    assert_eq!(load(None, true), load(None, false), "nothing typed: nothing to impose");
+}

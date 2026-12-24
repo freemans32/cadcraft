@@ -64,10 +64,11 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ## Où nous en sommes (reprise de session)
 
-*Dernière mise à jour : 21 décembre 2026 (base : officiel a3b897daa du 18 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
+*Dernière mise à jour : 24 décembre 2026 (base : officiel a3b897daa du 18 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
 
 ### Derniers travaux (détail dans le journal)
 
+- **Bilan des outils, lots 1 à 4** (24 décembre ; liste A1 à G6 du bilan) : conversion d'un plan exporté d'une maquette (murs, portes, fenêtres en blocs), unité du plan trouvée d'après ses murs et portes, bloc sans nom parlant lu par son calque, fenêtre posée dans le bon morceau de mur ; deux à quatre fois plus rapide sur un grand plan. Fenêtre de conversion : ce qui est sûr est coché, ce qui est douteux est à confirmer (B1 à B3), aperçu en couleurs (A8), compte rendu cliquable (A9). Fenêtres d'outils détachables (C1, C2 : `detach.rs`)
 - **Conversion CVC** (23 décembre) : blocs « ensemble » ouverts (bouches à leur place, tournées ou en miroir, gainable entre soufflage et reprise), gaines dessinées en bloc ou en polyligne épaisse, blocs non convertis annoncés ; clic sur un texte limité à ses lettres (codes de police non comptés, texte incliné)
 - **Photovoltaïque, étape 4** (23 décembre) : onglet Métrés « Photovoltaïque » (`PVTAKEOFF` : kWc, kg/m², production estimée d'après le productible saisi, matériel chiffré, Excel), champs sur micro-onduleurs (`microModules`, contrôlés), chaînes dans l'unifilaire, IFC `IfcSolarDevice` / `IfcTransformer` INVERTER. Pour la 3D : `PvArrayParams::micro_modules`
 - **Photovoltaïque, étape 3** (23 décembre) : chaînes (`PVSTRING` : réparties toutes seules ou cliquées, couleur, repère « 1.1 », onduleur et entrée MPPT), entrées de l'onduleur dans Propriétés, contrôle `PVCHECK` (tension au plus froid, plage MPPT, courant par entrée, chaînes semblables, rapport de puissance, chute de tension ; températures « à vérifier »), câble « solaire continu ». Pour la 3D : `PvPlaced::string`
@@ -77,20 +78,12 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 - **Nord du dessin** (23 décembre) : commande `north`, boussole (lettres et clic droit), DXF/DWG, charges de climatisation ; hauteur des murs à la conversion ; côté extérieur des murs trouvé sur une grille (cour d'un bâtiment en U)
 - **Convertir un plan** (21-22 décembre) : murs trouvés par épaisseur (une cloison 15|40|15 = 70 mm, un morceau de 220 sans doublage rattaché au mur de 340), « Additionner automatiquement » coché à l'ouverture ; dalles dessinées en hachures, toit en faces 3D ou en traits, poteaux en quatre traits, câbles électriques (un trait ou une polyligne = un câble, avec circuit et section) ; onglet Blocs : modèle au choix avec recherche (meubles, sanitaires, unités CVC) et puissance des unités. Essayé sur une copie du plan de la maison : **à confirmer par Guillaume** (retours de fenêtre pris pour des cloisons)
 - **Niveaux** (22 décembre) : étages nommés (cote, hauteur), niveau courant, autres niveaux estompés ou masqués, IFC par étage ; murs et ouvertures d'étages différents ne se voient pas ; toit pris sur les murs du niveau courant ; cotes d'une façade écrites avec leur plan en DXF/DWG
-- **Tab** (22 décembre) : bornes et pièces ; ossature, lisses, tasseaux, métré maçonnerie, feuilles et panneaux avec poteaux d'angle ; rendu des plans inclinés
-- **Montants** (21 décembre) : 45×145 bois tous les 575 mm, 48×48 acier tous les 600 mm ; dessinés, comptés au métré ; doublage manuel ou au-dessus de 2,50 m (acier, valeur « à vérifier » tirée des fabricants et du DTU 25.41) ; réglable dans le style et dans les Propriétés
-- **Équipements** (21 décembre) : modules hydrauliques mural et au sol avec ballon (dimensions du catalogue, à vérifier) ; Tab (point d'insertion) pour le tableau électrique ; pas encore pour bouches, pièces et commandes
-- Styles de murs : ossature bois / terre crue, couleur par couche, conversion avec la couleur du style (20 décembre)
-- Métré en fenêtre unique à onglets par métier ; vérifications (plan, pièces, conflits, pression par pièce) ; phases existant / démolir / neuf (20 décembre)
-- Conversion d'un plan étendue (murs, ouvertures, toit, dalles, poteaux, mobilier, sanitaires) avec avertissements (20 décembre)
 - Mise à jour sur l'officiel (18 décembre) ; le DWG du web reste par `vendor/craft-dwg`
-- Gaines : manchons ronds tous les 3 m, brides rectangulaires hors métré, un seul Té ou Piquage par raccord
-- Locaux : noms usuels d'un logement, débits par arrêté 1982, contrôle par logement ; références des normes : `docs/fork/references-normes.md`
 - Convertir (`DUCTCONVERT`, 9 décembre) avec guide intégré ; poignées et Tab pour poutres, poteaux, goulottes, murs-rideaux, escalier ; portes/fenêtres, dalles, goulottes, web (décembre, voir le journal)
 
 ### En cours
 
-- Rien en cours : photovoltaïque étape 4 faite (métré et production estimée, micro-onduleurs, unifilaire, IFC) ; à essayer.
+- Bilan des outils, lots 5 à 8 : D2, D3, D4, D8, B6, D10, D11, D9, puis E1, D5 à D7, E3, E7… D13 seulement avec des valeurs confirmées par Guillaume. À essayer : photovoltaïque étape 4, conversion en couleurs.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 

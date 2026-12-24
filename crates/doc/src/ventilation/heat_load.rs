@@ -11,6 +11,7 @@
 use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
 use serde::{Deserialize, Serialize};
 
+use super::ground_floor::{FloorOver, floor_ue};
 use super::{SpaceParams, invalid, space_of};
 use crate::{EntityKind, Handle, OpeningKind, Result};
 
@@ -474,6 +475,12 @@ const EXPRESS_G: [f64; 8] = [1.6, 1.2, 1.2, 1.0, 0.85, 0.75, 0.65, 0.45];
 /// The heat of air: 0.34 Wh/(m³.K) (1.2 kg/m³ × 1005 J/(kg.K) / 3600).
 pub const AIR_HEAT: f64 = 0.34;
 
+/// The outdoor temperature of reference until the user gives that of the site, °C.
+const SUPPOSED_OUTDOOR_C: f64 = -7.0;
+
+/// The U of an inner wall nothing is known of, between two heated rooms, W/(m².K): that of a wall without insulation.
+const INNER_U: f64 = 2.5;
+
 /// What the heating load of a drawing is worked out with: kept in the drawing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -485,6 +492,8 @@ pub struct HeatLoadSettings {
     pub joule: bool,
     /// The outdoor temperature of reference, °C (base temperature of the department at the site's altitude).
     pub outdoor_c: f64,
+    /// Whether the user gave it: until then the result says it is supposed ([`HeatLoadSettings::outdoor_supposed`]).
+    pub outdoor_chosen: bool,
     /// The site's department (`"33"`), picked on the map: it gives the zone, and with the user's table the outdoor temperature.
     pub department: Option<String>,
     /// The site's altitude, m: with the department, the band of the user's table of base temperatures.
@@ -492,6 +501,8 @@ pub struct HeatLoadSettings {
     pub roof: HeatRoof,
     /// Whether the rooms stand on a floor that loses (over a crawl space, an unheated basement, the ground or the outside).
     pub ground_floor: bool,
+    /// What that floor stands over.
+    pub floor_over: FloorOver,
     /// Whether the user said what is above the rooms, and below them: until then a roof or a floor that loses is not counted, and the
     /// result says so ([`HeatLoadSettings::not_counted`]).
     pub roof_chosen: bool,
@@ -510,6 +521,10 @@ pub struct HeatLoadSettings {
     pub unheated_b: f64,
     /// Values given by hand instead of those of the tables.
     pub wall_u: Option<f64>,
+    /// `wall_u` for every outer wall, those whose style's layers are known too.
+    pub wall_u_for_all: bool,
+    /// The U of the inner walls whose layers are not known.
+    pub inner_u: Option<f64>,
     pub roof_u: Option<f64>,
     pub floor_u: Option<f64>,
     pub window_u: Option<f64>,
@@ -533,11 +548,13 @@ impl Default for HeatLoadSettings {
             zone: ClimateZone::H1,
             period: BuildPeriod::Before1975,
             joule: false,
-            outdoor_c: -7.0,
+            outdoor_c: SUPPOSED_OUTDOOR_C,
+            outdoor_chosen: false,
             department: None,
             altitude_m: 0.0,
             roof: HeatRoof::None,
             ground_floor: false,
+            floor_over: FloorOver::Outside,
             roof_chosen: false,
             floor_chosen: false,
             glazing: None,
@@ -548,6 +565,8 @@ impl Default for HeatLoadSettings {
             reheat_w_m2: 0.0,
             unheated_b: 0.8,
             wall_u: None,
+            wall_u_for_all: false,
+            inner_u: None,
             roof_u: None,
             floor_u: None,
             window_u: None,
@@ -594,6 +613,7 @@ fn coef(typed: Option<f64>, table: f64, source: ValueSource) -> Coefficient {
 #[serde(rename_all = "camelCase")]
 pub struct UsedCoefficients {
     pub wall: Coefficient,
+    pub inner: Coefficient,
     pub roof: Coefficient,
     pub floor: Coefficient,
     pub window: Coefficient,
@@ -610,9 +630,25 @@ impl HeatLoadSettings {
         (by_parts && self.roof == HeatRoof::None && !self.roof_chosen, by_parts && !self.ground_floor && !self.floor_chosen)
     }
 
+    /// Whether the outdoor temperature is still the one supposed at the start. A drawing made before the question was asked and that has
+    /// another value was given it.
+    pub fn outdoor_supposed(&self) -> bool {
+        !self.outdoor_chosen && self.outdoor_c == SUPPOSED_OUTDOOR_C
+    }
+
+    /// The U of an outer wall whose layers give `layers`: those, unless the value given by hand is for every wall.
+    pub(crate) fn outer_wall_u(&self, layers: Option<f64>, wall: f64) -> f64 {
+        layers.filter(|_| !(self.wall_u_for_all && self.wall_u.is_some())).unwrap_or(wall)
+    }
+
+    /// The U of a wall to an unheated room: its layers', the one given for the inner walls, or that of the outer walls.
+    pub(crate) fn unheated_wall_u(&self, layers: Option<f64>, wall: f64) -> f64 {
+        layers.or(self.inner_u).unwrap_or(wall)
+    }
+
     pub fn validate(&self) -> Result<()> {
         let u = |v: Option<f64>| v.is_none_or(|v| v.is_finite() && (0.0..=10.0).contains(&v));
-        if ![self.wall_u, self.roof_u, self.floor_u, self.window_u, self.door_u, self.bridges_u, self.express_g].into_iter().all(u) {
+        if ![self.wall_u, self.inner_u, self.roof_u, self.floor_u, self.window_u, self.door_u, self.bridges_u, self.express_g].into_iter().all(u) {
             return Err(invalid("A coefficient given by hand is 0 to 10 W/(m².K)."));
         }
         let e = &self.emitters;
@@ -666,6 +702,7 @@ impl HeatLoadSettings {
         };
         UsedCoefficients {
             wall: coef(self.wall_u, cell(&WALL_U), ValueSource::Table),
+            inner: coef(self.inner_u, INNER_U, ValueSource::Estimate),
             roof: coef(self.roof_u, roof, ValueSource::Table),
             floor: coef(self.floor_u, cell(&FLOOR_U), ValueSource::Table),
             window: coef(self.window_u, window, window_from),
@@ -698,6 +735,8 @@ pub struct RoomLoad {
     pub windows_m2: f64,
     pub doors_m2: f64,
     pub unheated_m2: f64,
+    /// Walls to rooms heated less.
+    pub cooler_m2: f64,
     pub roof_m2: f64,
     pub floor_m2: f64,
     /// Losses, W.
@@ -705,6 +744,8 @@ pub struct RoomLoad {
     pub windows_w: f64,
     pub doors_w: f64,
     pub unheated_w: f64,
+    /// To the rooms heated less: it stays in the building.
+    pub cooler_w: f64,
     pub roof_w: f64,
     pub floor_w: f64,
     pub bridges_w: f64,
@@ -733,6 +774,8 @@ pub struct HeatLoad {
     pub area_m2: f64,
     pub volume_m3: f64,
     pub total_w: f64,
+    /// The U the lowest floor loses with (Ue) and 2S/P, m, when it is on the ground or over a crawl space.
+    pub floor_ue: Option<(f64, f64)>,
     /// Rooms left out: not heated.
     pub unheated: usize,
     /// The dwellings the rooms are in, by name; empty when no room gives one.
@@ -740,13 +783,17 @@ pub struct HeatLoad {
 }
 
 /// The outer faces of a room: its outer walls side by side, its windows and its doors, each with its area (m², the walls' less the openings
-/// in them) and the direction it faces (a unit vector of the drawing, outwards), and the area of its walls on unheated rooms.
+/// in them) and the direction it faces (a unit vector of the drawing, outwards), and its walls on the other rooms.
 pub(crate) struct Envelope {
     /// With the U of the wall's style when CADCraft knows all its layers ([`wall_style_u`]).
     pub walls: Vec<(f64, Vec2, Option<f64>)>,
     pub windows: Vec<(f64, Vec2)>,
     pub doors: Vec<(f64, Vec2)>,
-    pub unheated_m2: f64,
+    /// The walls on unheated rooms, with the U of their layers when known, and their length, m.
+    pub unheated: Vec<(f64, Option<f64>)>,
+    pub unheated_m: f64,
+    /// The walls on other heated rooms, with the U of their layers when known and the temperature kept there, °C.
+    pub heated: Vec<(f64, Option<f64>, f64)>,
     /// The length of the outer walls, m, and of the openings' edges in them (sides and head of a door, all round a window).
     pub outer_m: f64,
     pub opening_edges_m: f64,
@@ -758,6 +805,9 @@ impl Envelope {
     // `+ 0.0`: the sum of nothing is -0, which would show as such.
     pub fn walls_m2(&self) -> f64 {
         self.walls.iter().map(|w| w.0).sum::<f64>() + 0.0
+    }
+    pub fn unheated_m2(&self) -> f64 {
+        self.unheated.iter().map(|w| w.0).sum::<f64>() + 0.0
     }
     pub fn windows_m2(&self) -> f64 {
         self.windows.iter().map(|w| w.0).sum::<f64>() + 0.0
@@ -784,11 +834,27 @@ impl crate::Drawing {
             area_m2: 0.0,
             volume_m3: 0.0,
             total_w: 0.0,
+            floor_ue: None,
             unheated: rooms.iter().filter(|r| !r.1.options.heated).count(),
             dwellings: Vec::new(),
         };
-        for (h, p, outline) in rooms.iter().filter(|r| r.1.options.heated) {
-            let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
+        let height_of = |p: &SpaceParams| p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
+        let mut envelopes = Vec::new();
+        if s.method != HeatMethod::Express {
+            envelopes.extend(rooms.iter().filter(|r| r.1.options.heated).map(|(h, p, outline)| self.envelope(p, outline, &rooms, *h, &openings, height_of(p))));
+        }
+        let mut floor_u = c.floor.value;
+        if s.ground_floor && s.floor_over != FloorOver::Outside && !envelopes.is_empty() {
+            let area: f64 = rooms.iter().filter(|r| r.1.options.heated).map(|r| r.1.area_m2()).sum();
+            let edge: f64 = envelopes.iter().map(|e| e.outer_m + e.unheated_m).sum();
+            // Without an edge (rooms among other buildings' only), as the largest floor of the tables.
+            let ratio = if edge > 0.0 { 2.0 * area / edge } else { f64::MAX };
+            floor_u = floor_ue(s.floor_over, floor_u, ratio, s.period.index() >= BuildPeriod::From2001.index());
+            out.floor_ue = Some((floor_u, ratio));
+        }
+        let mut envelopes = envelopes.into_iter();
+        for (h, p, _) in rooms.iter().filter(|r| r.1.options.heated) {
+            let height = height_of(p);
             let area = p.area_m2();
             let volume = area * height;
             let inside = p.winter_c();
@@ -805,21 +871,22 @@ impl crate::Drawing {
                 delta_t: dt,
                 ..RoomLoad::default()
             };
-            if s.method == HeatMethod::Express {
-                r.air_m3h = 0.0;
-                r.walls_w = c.express_g.value * volume * dt;
-            } else {
-                let env = self.envelope(p, outline, &rooms, *h, &openings, height);
-                (r.walls_m2, r.windows_m2, r.doors_m2, r.unheated_m2) = (env.walls_m2(), env.windows_m2(), env.doors_m2(), env.unheated_m2);
+            if let Some(env) = envelopes.next() {
+                (r.walls_m2, r.windows_m2, r.doors_m2, r.unheated_m2) = (env.walls_m2(), env.windows_m2(), env.doors_m2(), env.unheated_m2());
                 r.roof_m2 = if s.roof == HeatRoof::None { 0.0 } else { area };
                 r.floor_m2 = if s.ground_floor { area } else { 0.0 };
-                r.walls_w = env.walls.iter().map(|w| w.0 * w.2.unwrap_or(c.wall.value)).sum::<f64>() * dt;
-                r.walls_from_styles_m2 = env.walls.iter().filter(|w| w.2.is_some()).map(|w| w.0).sum();
+                r.walls_w = env.walls.iter().map(|w| w.0 * s.outer_wall_u(w.2, c.wall.value)).sum::<f64>() * dt;
+                let by_hand = s.wall_u_for_all && s.wall_u.is_some();
+                r.walls_from_styles_m2 = env.walls.iter().filter(|w| w.2.is_some() && !by_hand).map(|w| w.0).sum();
                 r.windows_w = r.windows_m2 * c.window.value * dt;
                 r.doors_w = r.doors_m2 * c.door.value * dt;
-                r.unheated_w = r.unheated_m2 * c.wall.value * s.unheated_b * dt;
+                r.unheated_w = env.unheated.iter().map(|w| w.0 * s.unheated_wall_u(w.1, c.wall.value)).sum::<f64>() * s.unheated_b * dt;
+                // What a warmer room gives is not taken off: it may not be heated.
+                let cooler = || env.heated.iter().filter(|w| w.2 < inside);
+                r.cooler_m2 = cooler().map(|w| w.0).sum();
+                r.cooler_w = cooler().map(|w| w.0 * w.1.unwrap_or(c.inner.value) * (inside - w.2.max(s.outdoor_c))).sum();
                 r.roof_w = r.roof_m2 * c.roof.value * dt;
-                r.floor_w = r.floor_m2 * c.floor.value * dt;
+                r.floor_w = r.floor_m2 * floor_u * dt;
                 let envelope = r.walls_m2 + r.windows_m2 + r.doors_m2 + r.roof_m2 + r.floor_m2 + r.unheated_m2 * s.unheated_b;
                 r.bridges_w = if s.method == HeatMethod::Detailed {
                     // Junction by junction: the floor below and the roof or floor above along the outer walls (a floor between two
@@ -836,9 +903,11 @@ impl crate::Drawing {
                 let fresh = p.flow().unwrap_or(0.0) * (1.0 - s.recovery);
                 r.air_m3h = fresh.max(s.infiltration_ach * volume);
                 r.air_w = AIR_HEAT * r.air_m3h * dt;
+            } else {
+                r.walls_w = c.express_g.value * volume * dt;
             }
             r.reheat_w = s.reheat_w_m2 * area;
-            r.total_w = r.walls_w + r.windows_w + r.doors_w + r.unheated_w + r.roof_w + r.floor_w + r.bridges_w + r.air_w + r.reheat_w;
+            r.total_w = r.walls_w + r.windows_w + r.doors_w + r.unheated_w + r.cooler_w + r.roof_w + r.floor_w + r.bridges_w + r.air_w + r.reheat_w;
             r.emitter = emitter_need(&s.emitters, r.total_w, area, inside);
             if !r.dwelling.is_empty() {
                 match out.dwellings.iter_mut().find(|x| x.name == r.dwelling) {
@@ -972,16 +1041,17 @@ impl crate::Drawing {
         }
     }
 
-    /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, `Some(heated)` a room.
+    /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, or a room: the temperature it is
+    /// heated at, `None` when it is not.
     /// Without a CADCraft wall there (a plan drawn elsewhere), the wall may be up to 700 mm thick: it is looked past at 300, 500 and 700 mm.
-    fn beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<bool> {
+    fn beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<Option<f64>> {
         let reaches: &[f64] = match walls.under(at, p.units.to_units(400.0)) {
             Some(w) => &[w.thick_mm + 300.0],
             None => &[300.0, 500.0, 700.0],
         };
         reaches.iter().find_map(|r| {
             let probe = at + out * p.units.to_units(*r);
-            rooms.iter().find(|x| x.0 != own && point_in_polygon(&x.2, probe)).map(|x| x.1.options.heated)
+            rooms.iter().find(|x| x.0 != own && point_in_polygon(&x.2, probe)).map(|x| x.1.options.heated.then(|| x.1.winter_c()))
         })
     }
 
@@ -1009,14 +1079,18 @@ impl crate::Drawing {
             walls: Vec::new(),
             windows: Vec::new(),
             doors: Vec::new(),
-            unheated_m2: 0.0,
+            unheated: Vec::new(),
+            unheated_m: 0.0,
+            heated: Vec::new(),
             outer_m: 0.0,
             opening_edges_m: 0.0,
             partitions: 0,
         };
+        // An inner wall has a room's still air on both sides (Rsi 0.13 twice), where the U of its style has the outside's on one (Rse 0.04).
+        let inner_u = |at: Vec2| walls.under(at, p.units.to_units(400.0)).and_then(|w| w.u).map(|u| 1.0 / (1.0 / u + 0.09));
         // What was beyond the last piece looked at: the outside (`None`), a room, or nothing yet.
-        let mut last: Option<Option<bool>> = None;
-        let mut first: Option<Option<bool>> = None;
+        let mut last: Option<Option<Option<f64>>> = None;
+        let mut first: Option<Option<Option<f64>>> = None;
         let n = outline.len();
         for i in 0..n {
             let (Some(&a), Some(&b)) = (outline.get(i), outline.get((i + 1) % n)) else { continue };
@@ -1047,8 +1121,11 @@ impl crate::Drawing {
                             _ => env.walls.push((m(piece) * height, out, u)),
                         }
                     }
-                    Some(false) => env.unheated_m2 += m(piece) * height,
-                    Some(true) => {}
+                    Some(None) => {
+                        env.unheated_m += m(piece);
+                        env.unheated.push((m(piece) * height, inner_u(mid)));
+                    }
+                    Some(Some(there_c)) => env.heated.push((m(piece) * height, inner_u(mid), there_c)),
                 }
             }
         }

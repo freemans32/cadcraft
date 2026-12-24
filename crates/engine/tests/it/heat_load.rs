@@ -76,3 +76,17 @@ fn a_roof_and_a_floor_nobody_chose_are_said_not_counted() {
     // Back to not chosen.
     assert_eq!(s.execute("heatload", &json!({"roof": null, "groundFloor": null})).unwrap()["notCounted"], json!(["roof", "floor"]));
 }
+
+/// The outdoor temperatures are said to be supposed until they are given; the same value given is no longer supposed.
+#[test]
+fn an_outdoor_temperature_nobody_gave_is_said_supposed() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let first = s.execute("heatload", &json!({})).unwrap();
+    assert_eq!(first["supposed"], json!(["outdoorTemp"]));
+    let t = first["settings"]["outdoorC"].clone();
+    assert_eq!(s.execute("heatload", &json!({"outdoorTemp": t})).unwrap()["supposed"], json!([]));
+    assert_eq!(s.execute("heatload", &json!({"outdoorTemp": null})).unwrap()["supposed"], json!(["outdoorTemp"]));
+    assert_eq!(s.execute("coolload", &json!({})).unwrap()["supposed"], json!(["outdoorMax"]));
+    assert_eq!(s.execute("coolload", &json!({"outdoorMax": 35})).unwrap()["supposed"], json!([]));
+}

@@ -41,6 +41,7 @@ pub mod convertguide;
 pub mod credits;
 pub mod ctrldlg;
 pub mod dialogs;
+mod supposed;
 pub mod docking;
 mod drawing_fonts;
 pub mod elecdlg;

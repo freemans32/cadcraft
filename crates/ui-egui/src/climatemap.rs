@@ -109,7 +109,7 @@ pub fn site_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, table: &mut String) 
             match base_temperature(table, d.code, s.altitude_m) {
                 Ok(t) => {
                     if changed {
-                        s.outdoor_c = t;
+                        (s.outdoor_c, s.outdoor_chosen) = (t, true);
                     }
                     crate::tf!("{d}: zone {z}, base temperature {t} °C from your table.", d = d.name, z = d.zone, t = t)
                 }
