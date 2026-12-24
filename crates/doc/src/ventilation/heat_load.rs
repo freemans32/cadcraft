@@ -515,6 +515,9 @@ pub struct HeatLoadSettings {
     pub infiltration_ach: f64,
     /// The heat recovered from the extracted air by a double-flow unit, 0 to 1.
     pub recovery: f64,
+    /// With heat recovery, whether the air that leaks in is added to the fresh air, the unit bringing in as much as it takes out; else the
+    /// larger of the two is counted, as without recovery.
+    pub air_added: bool,
     /// The power added to warm up again after a setback, W/m²; 0: none.
     pub reheat_w_m2: f64,
     /// The share of the loss through a wall to an unheated room (b, 0 to 1).
@@ -562,6 +565,7 @@ impl Default for HeatLoadSettings {
             door: DoorKind::Glazed,
             infiltration_ach: 0.5,
             recovery: 0.0,
+            air_added: false,
             reheat_w_m2: 0.0,
             unheated_b: 0.8,
             wall_u: None,
@@ -634,6 +638,11 @@ impl HeatLoadSettings {
     /// another value was given it.
     pub fn outdoor_supposed(&self) -> bool {
         !self.outdoor_chosen && self.outdoor_c == SUPPOSED_OUTDOOR_C
+    }
+
+    /// The outdoor air counted, m³/h, of `fresh` (less what is recovered) and of what leaks in: the larger, or both.
+    pub(crate) fn air_counted(&self, fresh: f64, leak: f64) -> f64 {
+        if self.air_added && self.recovery > 0.0 { fresh + leak } else { fresh.max(leak) }
     }
 
     /// The U of an outer wall whose layers give `layers`: those, unless the value given by hand is for every wall.
@@ -752,6 +761,9 @@ pub struct RoomLoad {
     /// The outdoor air counted, m³/h, and what warming it takes.
     pub air_m3h: f64,
     pub air_w: f64,
+    /// What it takes with the larger of the fresh air and the leaks, and with both: `air_w` is one of them.
+    pub air_larger_w: f64,
+    pub air_added_w: f64,
     pub reheat_w: f64,
     pub total_w: f64,
     /// What its emitters must give.
@@ -780,6 +792,19 @@ pub struct HeatLoad {
     pub unheated: usize,
     /// The dwellings the rooms are in, by name; empty when no room gives one.
     pub dwellings: Vec<DwellingHeat>,
+}
+
+impl HeatLoad {
+    /// What the building needs when what its rooms give each other is taken off, W: it stays inside.
+    pub fn building_w(&self) -> f64 {
+        self.total_w - self.rooms.iter().map(|r| r.cooler_w).sum::<f64>()
+    }
+
+    /// The total with the larger of the fresh air and the leaks in each room, and with both, W.
+    pub fn by_air(&self) -> (f64, f64) {
+        let with = |air: fn(&RoomLoad) -> f64| self.total_w + self.rooms.iter().map(|r| air(r) - r.air_w).sum::<f64>();
+        (with(|r| r.air_larger_w), with(|r| r.air_added_w))
+    }
 }
 
 /// The outer faces of a room: its outer walls side by side, its windows and its doors, each with its area (m², the walls' less the openings
@@ -899,10 +924,11 @@ impl crate::Drawing {
                 } else {
                     envelope * c.bridges.value * dt
                 };
-                // The larger of the fresh air (less what is recovered) and the air that leaks in, as NF EN 12831-1 keeps.
                 let fresh = p.flow().unwrap_or(0.0) * (1.0 - s.recovery);
-                r.air_m3h = fresh.max(s.infiltration_ach * volume);
+                let leak = s.infiltration_ach * volume;
+                r.air_m3h = s.air_counted(fresh, leak);
                 r.air_w = AIR_HEAT * r.air_m3h * dt;
+                (r.air_larger_w, r.air_added_w) = (AIR_HEAT * fresh.max(leak) * dt, AIR_HEAT * (fresh + leak) * dt);
             } else {
                 r.walls_w = c.express_g.value * volume * dt;
             }

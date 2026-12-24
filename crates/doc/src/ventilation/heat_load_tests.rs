@@ -186,6 +186,8 @@ fn a_warmer_room_loses_to_the_cooler_one_beside_it() {
     let after = d.heat_load(&s).unwrap();
     assert!(named(&after, "A").cooler_w > 0.0);
     assert_eq!(named(&after, "B"), named(&before, "B"));
+    // What it gives its neighbour stays in the building.
+    assert!(after.building_w() < after.total_w && before.building_w() == before.total_w);
 }
 
 /// A partition whose layers are known, or the U given for the inner walls, counts towards the unheated room, not the U of the outer walls.

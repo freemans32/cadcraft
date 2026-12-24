@@ -174,6 +174,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         all.insert("outdoorMax".into(), json!((!c.outdoor_supposed()).then_some(c.outdoor_max_c)));
         all.insert("wallUForAll".into(), json!(s.wall_u_for_all));
         all.insert("innerU".into(), json!(s.inner_u));
+        all.insert("airAdded".into(), json!(s.air_added));
         let over = match s.floor_over {
             FloorOver::Outside => "outside",
             FloorOver::CrawlSpace => "crawlSpace",
@@ -381,6 +382,12 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
         next_field(ui, narrow);
         ch |= number(ui, "Heat recovered (double flow)", &mut s.recovery, 0.0..=0.95, 0.01, "");
         ui.end_row();
+        if s.recovery > 0.0 {
+            ch |= combo(ui, "hl_air", "Fresh air and leaks", &mut s.air_added, &[false, true], |both| {
+                crate::i18n::t(if both { "Added up" } else { "The larger of the two" })
+            });
+            ui.end_row();
+        }
         ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
         next_field(ui, narrow);
         ch |= number(ui, "Share lost to an unheated room (b)", &mut s.unheated_b, 0.0..=1.0, 0.01, "");
@@ -561,7 +568,7 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
     ch
 }
 
-fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, units: &[Option<String>], outdoor: Option<&str>, dwelling_units: &[Option<String>]) {
+fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, storage: f64, units: &[Option<String>], outdoor: Option<&str>, dwelling_units: &[Option<String>]) {
     if c.rooms.is_empty() {
         ui.label(crate::tl!("No cooled room: draw the rooms with Space (Draw > HVAC > Space)."));
         return;
@@ -601,6 +608,18 @@ fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, units: &[Option<String>], ou
         ))
         .strong(),
     );
+    if let (Some(light), Some(medium), Some(heavy)) = (c.peak_storing(storage, 1.0), c.peak_storing(storage, 0.8), c.peak_storing(storage, 0.65)) {
+        let w = |v: f64| format!("{v:.0}");
+        ui.label(crate::tf!(
+            "By the building's inertia: light {l} W, medium {m} W, heavy {h} W (estimates, to check).",
+            l = w(light),
+            m = w(medium),
+            h = w(heavy)
+        ));
+        if storage >= 1.0 {
+            ui.label(RichText::new(crate::tl!("Light inertia counted: the walls store nothing of the sun. It is the prudent value; the units may be larger than needed.")).color(Tokens::get().warn));
+        }
+    }
     ui.label(crate::tl!("Each room's peak sizes its indoor unit; the building's sizes the outdoor unit."));
     for (dw, unit) in c.dwellings.iter().zip(dwelling_units.iter().chain(std::iter::repeat(&None))) {
         ui.label(crate::tf!(
@@ -698,9 +717,20 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
         ))
         .strong(),
     );
-    let cooler: f64 = l.rooms.iter().map(|r| r.cooler_w).sum();
-    if cooler > 0.0 {
-        ui.label(crate::tf!("Of which {w} W go to rooms heated less: they stay in the building.", w = format!("{cooler:.0}")));
+    if l.building_w() < l.total_w {
+        ui.label(crate::tf!(
+            "Rooms added up: {w} W, to size the emitters. Building: {b} W, without what the rooms give each other, to size the boiler or the heat pump. The sources differ on which one to keep: follow the text your contract asks for.",
+            w = format!("{:.0}", l.total_w),
+            b = format!("{:.0}", l.building_w())
+        ));
+    }
+    if l.settings.recovery > 0.0 && l.settings.method != HeatMethod::Express {
+        let (larger, added) = l.by_air();
+        ui.label(crate::tf!(
+            "Fresh air and leaks: {l} W with the larger of the two, {a} W with both added up. Which one to keep is to check in the standard.",
+            l = format!("{larger:.0}"),
+            a = format!("{added:.0}")
+        ));
     }
     if let Some((u, ratio)) = l.floor_ue {
         ui.label(crate::tf!(
@@ -771,7 +801,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             left_out_ui(ui, &st.settings, st.cooling);
             if st.cooling {
                 if let Some(c) = &st.cool {
-                    cool_results_ui(ui, c, &st.units, st.outdoor.as_deref(), &st.dwelling_units);
+                    cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units);
                 }
             } else if let Some(l) = &st.load {
                 results_ui(ui, l);

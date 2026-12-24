@@ -304,6 +304,17 @@ pub struct CoolLoad {
     pub dwellings: Vec<DwellingCool>,
 }
 
+impl CoolLoad {
+    /// The building's peak, W, if `share` of the sun were load at once instead of the `was` it was worked out with; none when that was 0.
+    pub fn peak_storing(&self, was: f64, share: f64) -> Option<f64> {
+        let at = |hour: u32| -> f64 {
+            let loads = self.rooms.iter().flat_map(|r| r.hours.iter()).filter(|l| l.hour == hour);
+            loads.map(|l| HourLoad { solar_w: l.solar_w * share / was, ..*l }.total_w()).sum()
+        };
+        (was > 0.0).then(|| (FIRST_HOUR..=LAST_HOUR).map(at).fold(0.0, f64::max))
+    }
+}
+
 /// The cooling load of a dwelling: its rooms added up hour by hour, at its own peak.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -391,7 +402,7 @@ impl crate::Drawing {
                     l.equipment_w = c.equipment_w_m2 * area;
                 }
                 // The fresh air while occupied (less what is recovered, on the sensible part), the air that leaks in at any hour.
-                let (sens_q, lat_q) = if occupied { ((fresh * (1.0 - heat.recovery)).max(leak), fresh.max(leak)) } else { (leak, leak) };
+                let (sens_q, lat_q) = if occupied { (heat.air_counted(fresh * (1.0 - heat.recovery), leak), heat.air_counted(fresh, leak)) } else { (leak, leak) };
                 l.air_w = AIR_HEAT * sens_q * dt;
                 l.latent_w = AIR_LATENT * lat_q * (x_out - x_in) + if occupied { p.occupants as f64 * c.person_latent_w } else { 0.0 };
                 if l.total_w() > r.peak.total_w() || r.hours.is_empty() {

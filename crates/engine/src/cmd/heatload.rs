@@ -64,6 +64,7 @@ const KEYS: &[&str] = &[
     "floorOver",
     "innerU",
     "wallUForAll",
+    "airAdded",
     "insulation",
     "unitKind",
 ];
@@ -77,11 +78,11 @@ pub fn specs() -> Vec<CommandSpec> {
          `letter;altitude up to;°C`: sets outdoorTemp from the department and altitude), period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference; null: not given, see supposed), roof?: none (a heated level above)|attic|flat, groundFloor? (the floor loses) (null: not chosen, see notCounted), floorOver?: outside|crawlSpace|ground (what that floor stands over: its U is then Ue of the 3CL-DPE method, § 3.2.2), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
-         infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
+         infiltration? (volumes an hour), recovery? (0 to 0.95), airAdded? (with recovery, true: the air that leaks in is added to the fresh air; false: the larger of the two, the default), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
          wallU? wallUForAll? (true: wallU for the walls whose style's layers are known too) innerU? (inner walls whose layers are not known) roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
          volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, cooler (m² of walls to rooms heated less), coolerW, roofW, floorW, bridgesW, \
-         air (m³/h), airW, reheatW, total (W), perM2, dwelling, emitter: {radiatorsDt50W (catalogue power at ΔT 50 K), floorWM2, floorSurfaceC, enough}}], area, volume, total, \
+         air (m³/h), airW, reheatW, total (W), perM2, dwelling, emitter: {radiatorsDt50W (catalogue power at ΔT 50 K), floorWM2, floorSurfaceC, enough}}], area, volume, total (the rooms added up), building (W, without what the rooms give each other), totalByAir: {larger, added} (W, the larger of the fresh air and the leaks, or both), \
          unheated, dwellings: [{name, rooms, areaM2, totalW}], notCounted: [roof|floor] (left out because neither roof nor groundFloor was given), supposed: [outdoorTemp] (never given), floorUe?: {u, ratio (2S/P, m)}}. The settings given are kept in the drawing. U by default: \
          method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Takes COOLLOAD's settings as well.",
         ),
@@ -93,7 +94,7 @@ pub fn specs() -> Vec<CommandSpec> {
              storage? (share of the sun that is load at once), inertia?: light|medium|heavy (sets storage: 1, 0.8, 0.65), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
              peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, dwellings: [{name, rooms, peakHour, cooling, \
          heating, unit}] (each dwelling's rooms added up hour by hour, and its own outdoor unit), hours: [[hour, W]], peakHour, \
-             peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled, notCounted: [roof] (when roof was never given), supposed: [outdoorMax] (never given)}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
+             peak (W, the building's), peakByInertia: {light, medium, heavy} (W), sumOfPeaks, area, solarFactor, uncooled, notCounted: [roof] (when roof was never given), supposed: [outdoorMax] (never given)}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
         ),
     ]
 }
@@ -259,6 +260,7 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     typed(cmd, p, "wallU", &mut s.wall_u)?;
     s.wall_u_for_all = bool_or(p, "wallUForAll", s.wall_u_for_all);
     typed(cmd, p, "innerU", &mut s.inner_u)?;
+    s.air_added = bool_or(p, "airAdded", s.air_added);
     typed(cmd, p, "roofU", &mut s.roof_u)?;
     typed(cmd, p, "floorU", &mut s.floor_u)?;
     typed(cmd, p, "windowU", &mut s.window_u)?;
@@ -344,7 +346,8 @@ fn room_value(r: &RoomLoad) -> Value {
 pub fn load_value(h: &HeatLoad) -> Value {
     json!({
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
-        "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "unheated": h.unheated, "dwellings": h.dwellings, "notCounted": not_counted(&h.settings),
+        "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "building": h.building_w(),
+        "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "notCounted": not_counted(&h.settings),
         "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio)| json!({ "u": u, "ratio": ratio })),
     })
 }
@@ -429,7 +432,7 @@ fn cooling_value(r: &RoomCooling) -> Value {
 }
 
 /// The result of a cooling calculation as a command returns it.
-pub fn cool_value(c: &CoolLoad, units: &[Option<String>]) -> Value {
+pub fn cool_value(c: &CoolLoad, storage: f64, units: &[Option<String>]) -> Value {
     let rooms: Vec<Value> = c
         .rooms
         .iter()
@@ -440,9 +443,10 @@ pub fn cool_value(c: &CoolLoad, units: &[Option<String>]) -> Value {
             v
         })
         .collect();
+    let by_inertia = json!({ "light": c.peak_storing(storage, 1.0), "medium": c.peak_storing(storage, 0.8), "heavy": c.peak_storing(storage, 0.65) });
     json!({
         "rooms": rooms, "hours": c.hours, "peakHour": c.peak_hour, "peak": c.peak_w,
-        "sumOfPeaks": c.sum_of_peaks_w, "area": c.area_m2, "solarFactor": c.solar_factor, "uncooled": c.uncooled,
+        "sumOfPeaks": c.sum_of_peaks_w, "peakByInertia": by_inertia, "area": c.area_m2, "solarFactor": c.solar_factor, "uncooled": c.uncooled,
     })
 }
 
@@ -450,6 +454,7 @@ pub fn cool_value(c: &CoolLoad, units: &[Option<String>]) -> Value {
 fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     let current = s.doc()?.heat_load.clone();
     let settings = settings_from(COOL, p, current.clone())?;
+    let storage = settings.cooling.storage;
     let load = s.doc()?.cool_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
     // The indoor unit proposed for each room: the smallest of the kind chosen that covers its cold and its heat.
     let (units, outdoor, dwellings): (Vec<Option<String>>, Value, Value) = {
@@ -519,7 +524,7 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(u) = outdoor["unit"].as_str() {
         s.echo(format!("Outdoor group: {u}"));
     }
-    let mut v = cool_value(&load, &units);
+    let mut v = cool_value(&load, storage, &units);
     v["notCounted"] = json!(roof_left);
     v["supposed"] = json!(outdoor_left);
     v["outdoor"] = outdoor;
