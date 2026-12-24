@@ -6,7 +6,7 @@
 use std::f64::consts::TAU;
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, RiserSize, TerminalKind, TerminalModel};
+use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
@@ -518,6 +518,7 @@ impl Kit<'_> {
                 }
                 self.block((a * 0.92, a * 0.97), (-hy - 12.0, -hy), (h * 0.45, h * 0.55), Of::Steel);
             }
+            K::Radiator | K::TowelRail | K::ColumnRadiator => self.radiator(q),
             K::HydroWall | K::HydroFloor => {
                 let low = if q.kind == K::HydroWall { h * 0.05 } else { h * 0.03 };
                 if q.kind == K::HydroWall {
@@ -535,6 +536,102 @@ impl Kit<'_> {
                 let (cz, r) = (split + (h - split) * 0.55, hx * 0.24);
                 self.block((-r, r), (-hy - 3.0, -hy), (cz - r * 0.45, cz + r * 0.45), Of::Dark);
             }
+        }
+    }
+
+    /// A radiator, its back (+y) to the wall: steel panels with fins between them, a towel rail or columns; its valves, and the pipes that go into the wall.
+    fn radiator(&mut self, q: &EquipmentParams) {
+        use EquipmentKind as K;
+        /// Between the back of a radiator and its wall, mm: as RADIATORS puts them.
+        const BEHIND: f64 = 40.0;
+        let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
+        let wall = hy + BEHIND;
+        match q.kind {
+            K::TowelRail => {
+                let r = (h * 0.02).clamp(8.0, 18.0).min(hx * 0.2);
+                for x in [-hx + r, hx - r] {
+                    self.rod((x, 0.0, 0.0), Axis::Z, (0.0, h), r, Of::White);
+                    for z in [h * 0.12, h * 0.88] {
+                        self.rod((x, 0.0, z), Axis::Y, (0.0, wall), r * 0.5, Of::White);
+                    }
+                }
+                // The bars, by groups with room for a towel between them.
+                let n = ((h / 70.0).round() as usize).clamp(4, 30);
+                for k in (0..n).filter(|k| k % 6 != 5) {
+                    let z = r * 2.0 + (h - 4.0 * r) * k as f64 / (n - 1) as f64;
+                    self.rod((0.0, -r * 0.6, z), Axis::X, (-hx + r, hx - r), r * 0.7, Of::White);
+                }
+            }
+            K::ColumnRadiator => {
+                // Elements side by side, each of columns between a round top and a round foot.
+                let n = ((2.0 * hx / 60.0).round() as usize).clamp(2, 40);
+                let step = 2.0 * hx / n as f64;
+                let rows = ((2.0 * hy / 45.0).round() as usize).clamp(2, 4);
+                let (r, bar) = ((hy / rows as f64 * 0.62).min(step * 0.42), (h * 0.09).min(50.0));
+                for k in 0..n {
+                    let x = -hx + step * (k as f64 + 0.5);
+                    for z in [0.0, h - bar] {
+                        self.block((x - step * 0.45, x + step * 0.45), (-hy, hy), (z, z + bar), Of::White);
+                    }
+                    for c in 0..rows {
+                        let y = -hy + 2.0 * hy * (c as f64 + 0.5) / rows as f64;
+                        self.block((x - r, x + r), (y - r, y + r), (bar, h - bar), Of::White);
+                    }
+                }
+            }
+            _ => {
+                // One panel, two, or three by its thickness, the first to the room.
+                let sheet = (hy * 0.4).min(14.0);
+                let n = if q.width_mm < 65.0 { 1 } else if q.width_mm < 130.0 { 2 } else { 3 };
+                for k in 0..n {
+                    let y = -hy + if n > 1 { (2.0 * hy - sheet) * k as f64 / (n - 1) as f64 } else { 0.0 };
+                    self.block((-hx, hx), (y, y + sheet), (0.0, h), Of::White);
+                }
+                self.block((-hx + 15.0, hx - 15.0), (-hy + sheet, hy - if n > 1 { sheet } else { 0.0 }), (h * 0.06, h * 0.95), Of::Coil);
+                // The water ways stamped in the front, the grille over the fins, the closed ends.
+                let ways = ((2.0 * hx / 50.0).round() as usize).clamp(4, 60);
+                let step = (2.0 * hx - 40.0) / ways as f64;
+                for k in 0..ways {
+                    let x = -hx + 20.0 + step * (k as f64 + 0.5);
+                    self.block((x - step * 0.3, x + step * 0.3), (-hy - 5.0, -hy), (h * 0.07, h * 0.93), Of::White);
+                }
+                if n > 1 {
+                    self.block((-hx, hx), (-hy + sheet, hy - sheet), (h - 4.0, h - 2.0), Of::Dark);
+                    let bars = ((2.0 * hx / 40.0).round() as usize).clamp(4, 80);
+                    for k in 0..=bars {
+                        let x = -hx + 4.0 + (2.0 * hx - 8.0) * k as f64 / bars as f64;
+                        self.block((x - 4.0, x + 4.0), (-hy + sheet, hy - sheet), (h - 2.0, h), Of::White);
+                    }
+                    for x in [-hx, hx - 2.0] {
+                        self.block((x, x + 2.0), (-hy + sheet, hy - sheet), (0.0, h), Of::White);
+                    }
+                }
+                for x in [-hx * 0.7, hx * 0.7] {
+                    self.block((x - 15.0, x + 15.0), (hy, wall), (h * 0.1, h * 0.9), Of::Steel);
+                }
+            }
+        }
+        let Some(fit) = q.radiator else { return };
+        // Seen from the room, its left is −x. The flow on top with the thermostat, the return below; both at the bottom in the middle otherwise.
+        let r = 9.0;
+        let (flow, back) = match fit.side {
+            RadiatorSide::Below => ((-fit.centres_mm.min(hx) / 2.0, -30.0), (fit.centres_mm.min(hx) / 2.0, -30.0)),
+            side => {
+                let x = if side == RadiatorSide::Left { -hx - 30.0 } else { hx + 30.0 };
+                let half = fit.centres_mm.min(h - 20.0).max(20.0) / 2.0;
+                ((x, h / 2.0 + half), (x, h / 2.0 - half))
+            }
+        };
+        for (x, z) in [flow, back] {
+            if fit.side == RadiatorSide::Below {
+                self.rod((x, 0.0, 0.0), Axis::Z, (z, 0.0), r, Of::Chrome);
+            } else {
+                self.rod((0.0, 0.0, z), Axis::X, if x < 0.0 { (x, -hx) } else { (hx, x) }, r, Of::Chrome);
+            }
+            self.rod((x, 0.0, z), Axis::Y, (-r * 1.5, wall), r, Of::Chrome);
+        }
+        if fit.valve {
+            self.cone((flow.0, 0.0, flow.1), Axis::Y, (-hy - 55.0, -r), (19.0, 23.0), Of::White, true);
         }
     }
 

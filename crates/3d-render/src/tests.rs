@@ -557,3 +557,30 @@ fn a_door_has_its_style_and_its_handle_away_from_the_hinge() {
         assert!((wide * 2.0 - p.width_mm).abs() < 1.0 && (high - p.height_mm).abs() < 1.0, "{style:?}: {wide} {high}");
     }
 }
+
+/// A radiator of every kind stands at its height, fills its size, reaches the wall behind it and has its valve on the side it is connected on.
+#[test]
+fn a_radiator_is_on_its_wall_and_its_valve_on_its_side() {
+    use cadcraft_doc::{EquipmentParams, HvacUnits, RadiatorSide, standard_equipment_models};
+    let models: Vec<_> = standard_equipment_models().into_iter().filter(|m| m.kind.is_radiator()).collect();
+    assert!(!models.is_empty());
+    for m in &models {
+        for side in [RadiatorSide::Left, RadiatorSide::Right, RadiatorSide::Below] {
+            let mut d = Drawing::new_metric();
+            d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+            let mut q = EquipmentParams::from_model(m, "RAD1", HvacUnits::of(&d));
+            q.bottom_mm = Some(150.0);
+            if let Some(r) = &mut q.radiator {
+                (r.side, r.centres_mm) = (side, if side == RadiatorSide::Below { 50.0 } else { r.centres_mm });
+            }
+            d.add_equipment(&Space::Model, Common::default(), &q, Vec2::ZERO, 0.0).unwrap();
+            let s = Scene::of_model(&d);
+            let (lo, hi) = s.bounds().unwrap();
+            assert!((hi.z - 150.0 - m.height_mm).abs() < 60.0 && lo.z > 60.0, "{}: {lo:?} {hi:?}", m.name);
+            assert!(hi.y > m.width_mm / 2.0 + 30.0 && hi.y < m.width_mm / 2.0 + 60.0, "{}: {hi:?}", m.name);
+            let half = m.length_mm / 2.0;
+            let out = (lo.x < -half - 10.0, hi.x > half + 10.0);
+            assert_eq!(out, (side == RadiatorSide::Left, side == RadiatorSide::Right), "{} {side:?}: {lo:?} {hi:?}", m.name);
+        }
+    }
+}

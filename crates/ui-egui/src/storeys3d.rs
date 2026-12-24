@@ -213,8 +213,8 @@ fn folder_ui(ui: &mut egui::Ui, f: &mut Form, beside: Option<&str>) -> (bool, bo
         for r in f.files.iter_mut().rev() {
             let file = std::path::Path::new(&r.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             ui.add_enabled(r.error.is_none(), egui::Checkbox::new(&mut r.on, file));
-            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.name).desired_width(110.0));
-            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.height).desired_width(60.0));
+            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.name).desired_width(110.0).min_size(egui::vec2(110.0, 0.0)));
+            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.height).desired_width(60.0).min_size(egui::vec2(60.0, 0.0)));
             if let Some(e) = &r.error {
                 ui.label(crate::tl!("Not read")).on_hover_text(e);
             } else if r.on && !r.aligned {
