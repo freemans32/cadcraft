@@ -83,7 +83,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let state = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<State>>>(id).clone());
     let Ok(mut st) = state.lock() else { return };
     let mut select: Option<cadcraft_doc::Handle> = None;
-    egui::Window::new(crate::tl!("3D View")).id(id).open(open).default_size([800.0, 560.0]).resizable(true).show(ctx, |ui| {
+    let tool = crate::detach::Tool { key: "view3d", title: crate::tl!("3D View").to_string(), size: egui::vec2(800.0, 560.0), raise: false, scroll: false };
+    let mut detached = std::mem::take(&mut app.detached);
+    crate::detach::show(&mut detached, ctx, tool, open, |ui| {
         let Ok(doc) = app.session.doc() else {
             ui.label(crate::tl!("No drawing open"));
             return;
@@ -175,6 +177,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             select = f.picked(at.x.max(0.0) as u32, at.y.max(0.0) as u32);
         }
     });
+    app.detached = detached;
     drop(st);
     if let Some(h) = select {
         let _ = app.run("select", json!({ "handles": [h.hex()] }));

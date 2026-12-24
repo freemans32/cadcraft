@@ -38,51 +38,49 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut act = None;
     let mut look = false;
     let realistic = crate::main3d::is_realistic();
-    egui::Window::new(crate::tl!("Finishes"))
-        .id(egui::Id::unique("perso3d.finishes"))
-        .open(open)
-        .default_pos([300.0, 100.0])
-        .default_size([460.0, 560.0])
-        .show(ctx, |ui| {
-            let Ok(doc) = app.session.doc() else {
-                ui.label(crate::tl!("No drawing open"));
-                return;
-            };
-            let selected = app.session.selection();
-            ui.label(if selected.is_empty() {
-                crate::tl!("Click a sample: the whole drawing takes it. To finish only some objects, select them first.").to_string()
-            } else {
-                crate::tf!("Click a sample: the {n} selected objects take it.", n = selected.len())
+    let tool = crate::detach::Tool { key: "finishes3d", title: crate::tl!("Finishes").to_string(), size: egui::vec2(460.0, 560.0), raise: false, scroll: false };
+    let mut detached = std::mem::take(&mut app.detached);
+    crate::detach::show(&mut detached, ctx, tool, open, |ui| {
+        let Ok(doc) = app.session.doc() else {
+            ui.label(crate::tl!("No drawing open"));
+            return;
+        };
+        let selected = app.session.selection();
+        ui.label(if selected.is_empty() {
+            crate::tl!("Click a sample: the whole drawing takes it. To finish only some objects, select them first.").to_string()
+        } else {
+            crate::tf!("Click a sample: the {n} selected objects take it.", n = selected.len())
+        });
+        if !realistic {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(crate::tl!("The finishes show in the realistic style."));
+                look = ui.button(crate::tl!("Show it")).clicked();
             });
-            if !realistic {
+        }
+        ui.separator();
+        let usual = defaults(doc);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for (place, usual) in Place::ALL.into_iter().zip(usual) {
+                ui.strong(crate::i18n::t(place.label()));
+                // The selection's own finish when it has one, else the drawing's.
+                let own = selected.first().and_then(|h| doc.entity(*h)).and_then(|e| chosen(&e.common.xdata, place));
+                let now = own.unwrap_or(usual);
                 ui.horizontal_wrapped(|ui| {
-                    ui.weak(crate::tl!("The finishes show in the realistic style."));
-                    look = ui.button(crate::tl!("Show it")).clicked();
-                });
-            }
-            ui.separator();
-            let usual = defaults(doc);
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                for (place, usual) in Place::ALL.into_iter().zip(usual) {
-                    ui.strong(crate::i18n::t(place.label()));
-                    // The selection's own finish when it has one, else the drawing's.
-                    let own = selected.first().and_then(|h| doc.entity(*h)).and_then(|e| chosen(&e.common.xdata, place));
-                    let now = own.unwrap_or(usual);
-                    ui.horizontal_wrapped(|ui| {
-                        for f in FINISHES.iter().filter(|f| f.places.contains(&place)) {
-                            let k = of(f.name);
-                            if tile(ui, k, crate::i18n::t(f.label), k == now) {
-                                act = Some(json!({ "place": place.name(), "finish": f.name }));
-                            }
+                    for f in FINISHES.iter().filter(|f| f.places.contains(&place)) {
+                        let k = of(f.name);
+                        if tile(ui, k, crate::i18n::t(f.label), k == now) {
+                            act = Some(json!({ "place": place.name(), "finish": f.name }));
                         }
-                    });
-                    ui.add_space(6.0);
-                }
-            });
-            if let Some(p) = act.as_mut().filter(|_| !selected.is_empty()) {
-                p["handles"] = selected.iter().map(|h| json!(h.hex())).collect();
+                    }
+                });
+                ui.add_space(6.0);
             }
         });
+        if let Some(p) = act.as_mut().filter(|_| !selected.is_empty()) {
+            p["handles"] = selected.iter().map(|h| json!(h.hex())).collect();
+        }
+    });
+    app.detached = detached;
     if look && let Err(e) = app.run("ui.view3d.look", json!({ "style": "realistic" })) {
         app.session.echo(e);
     }

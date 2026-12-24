@@ -114,16 +114,14 @@ enum Act {
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut act = None;
     let now = app.session.doc().map_or(0, crate::view3d::fingerprint);
-    egui::Window::new(crate::tl!("Holes for Services in 3D"))
-        .id(egui::Id::unique("perso3d.holes"))
-        .open(open)
-        .default_pos([236.0, 112.0])
-        .default_size([470.0, 480.0])
-        .show(ctx, |ui| {
-            if let Ok(mut l) = LIST.lock() {
-                act = list(ui, &mut l, now);
-            }
-        });
+    let tool = crate::detach::Tool { key: "holes3d", title: crate::tl!("Holes for Services in 3D").to_string(), size: egui::vec2(470.0, 480.0), raise: false, scroll: false };
+    let mut detached = std::mem::take(&mut app.detached);
+    crate::detach::show(&mut detached, ctx, tool, open, |ui| {
+        if let Ok(mut l) = LIST.lock() {
+            act = list(ui, &mut l, now);
+        }
+    });
+    app.detached = detached;
     match act {
         Some(Act::Go(i)) => {
             let found = LIST.lock().ok().and_then(|mut l| {

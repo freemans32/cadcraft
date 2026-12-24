@@ -213,7 +213,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut f: Form = ctx.data_mut(|d| d.get_temp(form_id()).unwrap_or_default());
     let (mut pick, mut go, mut counts, mut save) = (false, false, false, false);
     let (mut finds, mut splits) = (false, false);
-    egui::Window::new(crate::tl!("Building Storeys")).id(form_id().with("window")).open(open).default_pos([300.0, 120.0]).default_width(420.0).resizable(true).show(ctx, |ui| {
+    let tool = crate::detach::Tool { key: "storeys3d", title: crate::tl!("Building Storeys").to_string(), size: egui::vec2(440.0, 520.0), raise: false, scroll: true };
+    let mut detached = std::mem::take(&mut app.detached);
+    crate::detach::show(&mut detached, ctx, tool, open, |ui| {
         let Ok(doc) = app.session.doc() else {
             ui.label(crate::tl!("No drawing open"));
             return;
@@ -275,6 +277,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             quantities(ui, q);
         }
     });
+    app.detached = detached;
     if go {
         if app.session.doc().is_ok_and(|d| d.level(f.level.trim()).is_some()) {
             (f.floor, f.height) = Default::default();
