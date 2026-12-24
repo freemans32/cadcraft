@@ -1,7 +1,7 @@
 //! The doors of a plan drawn as lines: a swing in the gap of a wall, two leaves sliding past each other in a gap, then an arc or a leaf on a wall
 //! that has no gap.
 
-use cadcraft_doc::{Drawing, EntityKind, Handle, opening_of};
+use cadcraft_doc::{Drawing, DrawnSwing, EntityKind, Handle, opening_of, straight_sides};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -10,7 +10,7 @@ use super::planconvert::{
     wall_line_point, wall_path,
 };
 use super::planleft::Left;
-use super::planswings::{Swing, WallEnd, doorway, swings};
+use super::planswings::{Says, Swing, WallEnd, doorway, swings};
 use crate::{Result, Session};
 
 /// The least of a door's width that must fit where it is drawn: a narrower place is not its own.
@@ -31,7 +31,10 @@ pub(super) struct Swung {
 pub(super) fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<Swung> {
     let mm = units_mm(s.doc()?);
     let door_layers = a.layers_of("door").to_vec();
-    let found = swings(s.doc()?, mm, &|l| same(l, &a.silent) || same(l, &door_layers), &|b| !a.names_block(b));
+    let found =
+        swings(s.doc()?, mm, &|l| if same(l, &door_layers) { Some(Says::Doors) } else { same(l, &a.silent).then_some(Says::Nothing) }, &|b| {
+            !a.names_block(b)
+        });
     let mut out = Swung::default();
     let (mut ends, mut segs) = (Vec::new(), Vec::new());
     if !found.is_empty() {
@@ -83,11 +86,16 @@ pub(super) fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<Sw
     Ok(out)
 }
 
-/// The side of the wall at `at` that `swing` opens to and the end it is hinged at, as OPENINGADD takes them.
+/// The side of the wall at `at` that `swing` opens to, the end it is hinged at, and how far it is open when it is not square to the wall, as
+/// OPENINGADD takes them. A door square to its wall says no angle: in 3D it is shut, and makes no hole in its façade.
 fn hung_as(d: &Drawing, swing: &Swing, at: Vec2) -> Value {
     let Some(hit) = d.wall_under(at, 1e-6) else { return json!({}) };
     let dir = Vec2::from_angle(hit.angle);
-    json!({ "flipSide": dir.cross(swing.tip - swing.hinge) < 0.0, "flipHand": (swing.hinge - at).dot(dir) > 0.0 })
+    let mut hung = json!({ "flipSide": dir.cross(swing.tip - swing.hinge) < 0.0, "flipHand": (swing.hinge - at).dot(dir) > 0.0 });
+    if let Some(open) = swing.open_deg(dir, at, &swing.sides) {
+        hung["openDeg"] = json!(open);
+    }
+    hung
 }
 
 /// A thin closed rectangle: a leaf seen from above.
@@ -123,6 +131,26 @@ impl Leaf {
             && d.dot(self.dir).abs() < (self.long + o.long) / 2.0
     }
 
+    /// The door it is in `gap` when it stands open there, with no arc: as wide as the gap, one end at a jamb, the other out of the wall.
+    fn open_in(&self, gap: &Gap, mm: f64) -> Option<DrawnSwing> {
+        if !(0.75 * gap.len..=1.05 * gap.len).contains(&self.long) {
+            return None;
+        }
+        let ends = [self.centre - self.dir * (self.long / 2.0), self.centre + self.dir * (self.long / 2.0)];
+        let jambs = [(gap.a, gap.dir), (gap.a + gap.dir * gap.len, gap.dir * -1.0)];
+        let (hinge, free, closed) = jambs.iter().find_map(|(jamb, to)| {
+            let at = |p: Vec2| (p - *jamb).dot(*to).abs() * mm <= 150.0 && (p - *jamb).cross(*to).abs() * mm <= gap.thick / 2.0 + 100.0;
+            [(ends[0], ends[1]), (ends[1], ends[0])].into_iter().find(|(h, _)| at(*h)).map(|(h, f)| (h, f, *to))
+        })?;
+        let (leaf, r) = (free - hinge, self.long);
+        let open = closed.dot(leaf).clamp(-r, r) / r;
+        (open < 10f64.to_radians().cos()).then(|| DrawnSwing {
+            hinge,
+            ends: [hinge + closed * r, free],
+            tip: hinge + closed.rotate(closed.cross(leaf).atan2(closed.dot(leaf)) / 2.0) * r,
+        })
+    }
+
     /// The stretch of `gap` it covers, when it stands in it along the wall.
     fn in_gap(&self, gap: &Gap, mm: f64) -> Option<(f64, f64)> {
         let c = self.centre - gap.a;
@@ -146,6 +174,7 @@ pub(super) fn drawn_doors(s: &mut Session, a: &Assign, swung: &Swung) -> Result<
     let on_layer = || d.model.iter().filter(|e| same(&e.common.layer, &layers));
     let arcs: Vec<(Handle, &cadcraft_doc::Arc)> =
         on_layer().filter_map(|e| if let EntityKind::Arc(c) = &e.kind { Some((e.handle, c)) } else { None }).collect();
+    let sides: Vec<(Vec2, Vec2)> = on_layer().flat_map(|e| straight_sides(&e.kind)).collect();
     let mut leaves: Vec<Leaf> = on_layer()
         .filter_map(|e| Leaf::of(&e.kind))
         .filter(|l| (500.0..=2500.0).contains(&(l.long * mm)) && l.short * mm <= 200.0)
@@ -153,6 +182,7 @@ pub(super) fn drawn_doors(s: &mut Session, a: &Assign, swung: &Swung) -> Result<
         .filter(|l| !arcs.iter().any(|(_, c)| l.centre.dist(c.center.xy()) <= 0.75 * c.radius))
         .collect();
     let mut sliding: Vec<(Vec2, f64)> = Vec::new();
+    let mut askew: Vec<(Vec2, f64, Option<Swing>)> = Vec::new();
     for gap in wall_gaps(d, mm) {
         let here: Vec<(usize, (f64, f64))> = leaves.iter().enumerate().filter_map(|(i, l)| Some((i, l.in_gap(&gap, mm)?))).collect();
         let (lo, hi) = here.iter().fold((f64::MAX, f64::MIN), |(lo, hi), (_, r)| (lo.min(r.0), hi.max(r.1)));
@@ -160,10 +190,14 @@ pub(super) fn drawn_doors(s: &mut Session, a: &Assign, swung: &Swung) -> Result<
             sliding.push((gap.a + gap.dir * (gap.len / 2.0), gap.len * mm));
             let gone: Vec<usize> = here.iter().map(|h| h.0).collect();
             leaves = leaves.into_iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, l)| l).collect();
+        } else if let Some((i, drawn)) = leaves.iter().enumerate().find_map(|(i, l)| Some((i, l.open_in(&gap, mm)?))) {
+            leaves.remove(i);
+            let swing = Swing { drawn, source: Handle::default(), sides: Vec::new() };
+            askew.push((gap.a + gap.dir * (gap.len / 2.0), gap.len * mm, Some(swing)));
         }
     }
     // The door each of the others is: where it is, how wide, and its swing when it has one. A negative width: no wall is near.
-    let mut todo: Vec<(Vec2, f64, Option<Swing>)> = Vec::new();
+    let mut todo = askew;
     for (handle, c) in arcs.iter().filter(|(h, _)| !swung.used.contains(h)) {
         let hinge = c.center.xy();
         // The leaf is on the wall in one of its two positions: the end of the arc on the wall's side is where it closes.
@@ -172,7 +206,12 @@ pub(super) fn drawn_doors(s: &mut Session, a: &Assign, swung: &Swung) -> Result<
         let (best, dist) =
             mids.into_iter().map(|m| (m, wall_distance(&walls, m))).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((hinge, f64::INFINITY));
         let half = (c.end - c.start).rem_euclid(std::f64::consts::TAU) / 2.0;
-        let swing = Swing { hinge, ends, tip: hinge + Vec2::from_angle(c.start + half) * c.radius, source: *handle };
+        let drawn = DrawnSwing { hinge, ends, tip: hinge + Vec2::from_angle(c.start + half) * c.radius };
+        let swing = Swing {
+            drawn,
+            source: *handle,
+            sides: sides.iter().filter(|(a, b)| a.dist(hinge).min(b.dist(hinge)) <= 0.2 * c.radius).copied().collect(),
+        };
         todo.push(if dist <= near { (wall_line_point(&walls, best), c.radius * mm, Some(swing)) } else { (best, -1.0, None) });
     }
     for (i, l) in leaves.iter().enumerate() {

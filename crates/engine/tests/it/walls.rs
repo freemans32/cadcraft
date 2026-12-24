@@ -860,13 +860,18 @@ fn wallelevation_at_the_command_line_takes_the_selected_wall_and_a_point() {
 }
 
 fn door_block(name: &str, width: f64) -> cadcraft_doc::Block {
+    door_block_open(name, width, 90.0)
+}
+
+fn door_block_open(name: &str, width: f64, degrees: f64) -> cadcraft_doc::Block {
     use cadcraft_doc::{Arc as DocArc, Entity, EntityKind, Line};
     let mut b = cadcraft_doc::Block::new(name);
-    // A leaf along x from the hinge at the origin, and the arc of its swing.
-    let leaf = EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(width, 0.0, 0.0) });
-    let swing = EntityKind::Arc(DocArc { center: Vec3::ZERO, radius: width, start: 0.0, end: std::f64::consts::FRAC_PI_2 });
-    for kind in [leaf, swing] {
-        b.entities.push(Entity::new(Handle(0), kind));
+    // A leaf from the hinge at the origin, and the arc of its swing from the x axis.
+    let end = Vec2::from_angle(degrees.to_radians()) * width;
+    let leaf = EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(end.x, end.y, 0.0) });
+    let swing = EntityKind::Arc(DocArc { center: Vec3::ZERO, radius: width, start: 0.0, end: degrees.to_radians() });
+    for (n, kind) in [(1, leaf), (2, swing)] {
+        b.entities.push(Entity::new(Handle(n), kind));
     }
     b
 }
@@ -892,6 +897,23 @@ fn openingconvert_reads_the_side_and_the_hinge_of_a_door_from_the_arc_of_its_blo
     s.execute("openingconvert", &json!({"apply": true})).unwrap();
     let o = openings(&s);
     assert!(o.iter().any(|x| x.1.flip_side && x.1.flip_hand) && o.iter().any(|x| !x.1.flip_side && !x.1.flip_hand));
+}
+
+/// A door block drawn ajar is as open as its arc, mirrored or not; one drawn square to its wall says no angle.
+#[test]
+fn openingconvert_reads_how_far_open_a_door_block_is_drawn() {
+    let mut s = metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [12000, 0]], "style": BRICK})).unwrap();
+    let ajar = door_block_open("PORTE_30", 900.0, 30.0);
+    s.doc_mut().unwrap().blocks.insert("PORTE_30".into(), Arc::new(ajar));
+    s.doc_mut().unwrap().blocks.insert("PORTE_90".into(), Arc::new(door_block("PORTE_90", 900.0)));
+    s.execute("insert", &json!({"name": "PORTE_90", "at": [1000, 0]})).unwrap();
+    s.execute("insert", &json!({"name": "PORTE_30", "at": [4000, 0]})).unwrap();
+    s.execute("insert", &json!({"name": "PORTE_30", "at": [8000, 0], "scale": [-1, 1]})).unwrap();
+    s.execute("openingconvert", &json!({"apply": true})).unwrap();
+    let mut open: Vec<_> = openings(&s).iter().map(|x| x.1.open_deg.map(|v| v.round())).collect();
+    open.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(open, [None, Some(30.0), Some(30.0)]);
 }
 
 #[test]

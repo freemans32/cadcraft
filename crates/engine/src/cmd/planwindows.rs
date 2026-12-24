@@ -19,15 +19,7 @@ pub(super) fn hung(d: &Drawing, layers: &[String], at: Vec2, width: f64) -> Valu
     let half = width / 2.0;
     let (mut sill, mut swing): (Option<(bool, f64, f64)>, Option<(bool, bool, f64)>) = (None, None);
     for e in d.model.iter().filter(|e| super::planconvert::same(&e.common.layer, layers)) {
-        let sides: Vec<(Vec2, Vec2)> = match &e.kind {
-            EntityKind::Line(l) => vec![(l.a.xy(), l.b.xy())],
-            EntityKind::LwPolyline(p) => {
-                let ends = p.vertices.iter().zip(p.vertices.iter().skip(1).chain(p.vertices.first().filter(|_| p.closed)));
-                ends.map(|(a, b)| (a.p, b.p)).collect()
-            }
-            _ => Vec::new(),
-        };
-        for (a, b) in sides {
+        for (a, b) in cadcraft_doc::straight_sides(&e.kind) {
             let ((s0, u0), (s1, u1)) = (local(a), local(b));
             let (lo, hi) = (s0.min(s1), s0.max(s1));
             // The outer edge of the sill: along the wall, out of it, as long as the window or a little longer, in front of it.

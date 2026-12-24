@@ -8,6 +8,8 @@ use cadcraft_geom::Vec2;
 use crate::extents::entity_bounds;
 use crate::{Drawing, EntityKind, Handle, OpeningKind, opening_of, wall_of};
 
+use super::drawn::{DrawnSwing, SWING_DEG, straight_sides};
+
 /// Words that name a door, in a block or a layer name (lower case, without accents).
 pub const DOOR_WORDS: &[&str] = &["door", "porte", "puerta"];
 /// Words that name a window.
@@ -40,6 +42,8 @@ pub struct OpeningCandidate {
     pub flip_side: bool,
     /// The end the door is hinged at: true when it is the end of the wall segment (the default is the start).
     pub flip_hand: bool,
+    /// How far open the leaf is drawn, degrees, when it is not square to the wall.
+    pub open_deg: Option<f64>,
     /// Its centre is past the end of the wall: the plan's wall stops at the opening, and the opening belongs in the gap, on the wall's line.
     pub in_gap: bool,
 }
@@ -134,7 +138,7 @@ impl Drawing {
             if !(WIDTH_RANGE_MM.0..=WIDTH_RANGE_MM.1).contains(&width_mm) {
                 continue;
             }
-            let (flip_side, flip_hand) = if kind == OpeningKind::Door { swing_of(i, block, &hit) } else { (false, false) };
+            let (flip_side, flip_hand, open_deg) = if kind == OpeningKind::Door { swing_of(i, block, &hit) } else { (false, false, None) };
             out.push(OpeningCandidate {
                 block_ref: e.handle,
                 kind,
@@ -145,6 +149,7 @@ impl Drawing {
                 along: hit.along,
                 flip_side,
                 flip_hand,
+                open_deg,
                 in_gap,
             });
             if out.len() >= MAX_CANDIDATES {
@@ -155,24 +160,28 @@ impl Drawing {
     }
 }
 
-/// Where a door block's leaf swings, read from the arc of its swing (a quarter of a circle about the hinge, in the block): the side of the wall it
-/// swings to and the end it is hinged at, as `(flip_side, flip_hand)`. A block with no such arc is left as the default.
-fn swing_of(i: &crate::Insert, block: &crate::Block, hit: &crate::WallHit) -> (bool, bool) {
-    for e in block.entities.iter() {
-        let EntityKind::Arc(a) = &e.kind else { continue };
-        let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU).to_degrees();
-        if !(60.0..=120.0).contains(&sweep) {
-            continue;
-        }
-        let world = |p: Vec2| Vec2::new(i.insert.x, i.insert.y) + Vec2::new(p.x * i.scale.x, p.y * i.scale.y).rotate(i.rotation);
-        let hinge = world(Vec2::new(a.center.x, a.center.y));
-        let mid = (a.start + (a.end - a.start).rem_euclid(std::f64::consts::TAU) / 2.0).rem_euclid(std::f64::consts::TAU);
-        let tip = world(Vec2::new(a.center.x + a.radius * mid.cos(), a.center.y + a.radius * mid.sin()));
-        let dir = Vec2::from_angle(hit.angle);
-        let left = Vec2::new(-dir.y, dir.x);
-        return ((tip - hinge).dot(left) < 0.0, (hinge - hit.foot).dot(dir) > 0.0);
-    }
-    (false, false)
+/// Where a door block's leaf swings, read from the arc of its swing (about the hinge, in the block): the side of the wall it swings to, the end it is
+/// hinged at and how far it is drawn open, as `(flip_side, flip_hand, open_deg)`. A block with no such arc is left as the default.
+fn swing_of(i: &crate::Insert, block: &crate::Block, hit: &crate::WallHit) -> (bool, bool, Option<f64>) {
+    let dir = Vec2::from_angle(hit.angle);
+    let world = |p: Vec2| Vec2::new(i.insert.x, i.insert.y) + Vec2::new(p.x * i.scale.x, p.y * i.scale.y).rotate(i.rotation);
+    let arcs: Vec<&crate::Arc> = block.entities.iter().filter_map(|e| if let EntityKind::Arc(a) = &e.kind { Some(a) } else { None }).collect();
+    // The quarter of a circle first: a door drawn ajar has none, only the widest arc that starts at its closed leaf.
+    let sweep = |a: &crate::Arc| (a.end - a.start).rem_euclid(std::f64::consts::TAU);
+    let swing = |a: &crate::Arc| {
+        let on = |t: f64| world(a.center.xy() + Vec2::from_angle(t) * a.radius);
+        DrawnSwing { hinge: world(a.center.xy()), ends: [on(a.start), on(a.end)], tip: on(a.start + sweep(a) / 2.0) }
+    };
+    let closes = |w: &DrawnSwing| w.ends.iter().any(|p| (*p - w.hinge).normalized().cross(dir).abs() < 0.17);
+    let quarter = arcs.iter().copied().find(|a| (60.0..=120.0).contains(&sweep(a).to_degrees())).map(swing);
+    let ajar = || {
+        let wide = |w: &DrawnSwing| w.hinge.dist(w.ends[0]);
+        arcs.iter().copied().filter(|a| SWING_DEG.contains(&sweep(a).to_degrees())).map(swing).filter(closes).max_by(|x, y| wide(x).total_cmp(&wide(y)))
+    };
+    let Some(w) = quarter.or_else(ajar) else { return (false, false, None) };
+    let sides: Vec<(Vec2, Vec2)> = block.entities.iter().flat_map(|e| straight_sides(&e.kind)).map(|(a, b)| (world(a), world(b))).collect();
+    let open = if closes(&w) { w.open_deg(dir, hit.foot, &sides) } else { None };
+    (dir.cross(w.tip - w.hinge) < 0.0, (w.hinge - hit.foot).dot(dir) > 0.0, open)
 }
 
 /// What a block reference takes on the plan, at its own size and unturned: where its box is centred, its size along and across the reference's

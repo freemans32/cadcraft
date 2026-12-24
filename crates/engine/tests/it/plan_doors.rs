@@ -28,6 +28,13 @@ impl Plan {
         self.on(layer, "line", json!({ "points": [[a.0, a.1], [b.0, b.1]] }));
     }
 
+    /// A drawing in metres: what is drawn next is a thousandth as large.
+    fn in_metres() -> Plan {
+        let mut p = Plan::new();
+        p.0.execute("setvar", &json!({ "name": "INSUNITS", "value": 6 })).unwrap();
+        p
+    }
+
     fn arc(&mut self, hinge: (f64, f64), radius: f64, start: f64) {
         self.on("PORTES", "arc", json!({ "center": [hinge.0, hinge.1], "radius": radius, "start": start, "end": start + 90.0 }));
     }
@@ -221,4 +228,62 @@ fn a_sliding_door_drawn_half_open_does_not_turn_the_walls_inside_out() {
         seen += 1;
     }
     assert!(seen >= 5, "{seen}");
+}
+
+/// A door drawn ajar keeps its angle, by its arc, by its leaf when its arc is a whole quarter, or by its leaf alone. One drawn square to the wall says
+/// no angle: in 3D it is shut, as every door of a plan.
+#[test]
+fn a_door_drawn_ajar_is_as_open_as_drawn_and_a_square_one_says_nothing() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum By {
+        Arc,
+        LeafUnderAQuarter,
+        LeafAlone,
+    }
+    for by in [By::Arc, By::LeafUnderAQuarter, By::LeafAlone] {
+        for deg in [30.0_f64, 60.0, 90.0, 120.0] {
+            if by == By::LeafUnderAQuarter && deg > 90.0 {
+                continue;
+            }
+            // Opening up or down, hinged at the left or the right jamb, in millimetres or in metres.
+            for (up, left, metres) in [(true, true, false), (true, false, false), (false, true, true), (false, false, false), (true, false, true)] {
+                let mut p = if metres { Plan::in_metres() } else { Plan::new() };
+                let k = if metres { 0.001 } else { 1.0 };
+                let at = |x: f64, y: f64| (x * k, y * k);
+                p.rect("MURS", at(0.0, 0.0), at(3000.0, 100.0));
+                p.rect("MURS", at(3900.0, 0.0), at(8000.0, 100.0));
+                let hinge = Vec2::new(if left { 3020.0 } else { 3880.0 }, if up { 100.0 } else { 0.0 });
+                // The angle of the leaf from the closed position, counted from the x axis.
+                let real = |d: f64| match (up, left) {
+                    (true, true) => d,
+                    (true, false) => 180.0 - d,
+                    (false, true) => -d,
+                    (false, false) => 180.0 + d,
+                };
+                let on = |d: f64| hinge + Vec2::from_angle(real(d).to_radians()) * 860.0;
+                if by != By::LeafAlone {
+                    let (a, b) = (real(0.0), real(if by == By::Arc { deg } else { 90.0 }));
+                    let c = at(hinge.x, hinge.y);
+                    p.on("PORTES", "arc", json!({ "center": [c.0, c.1], "radius": 860.0 * k, "start": a.min(b), "end": a.max(b) }));
+                }
+                let end = on(deg);
+                if by == By::LeafAlone {
+                    let side = Vec2::from_angle(real(deg).to_radians()).rotate(std::f64::consts::FRAC_PI_2) * 40.0;
+                    let corners = [hinge, end, end + side, hinge + side].map(|q| [q.x * k, q.y * k]);
+                    p.on("PORTES", "pline", json!({ "points": corners, "closed": true }));
+                } else {
+                    p.line("PORTES", at(hinge.x, hinge.y), at(end.x, end.y));
+                }
+                let r = p.convert();
+                let doors = p.openings();
+                let case = format!("{by:?} {deg} up {up} left {left} metres {metres}: {}", r["done"]);
+                assert_eq!(doors.len(), 1, "{case}");
+                let (o, place, side) = &doors[0];
+                assert!((place.x / k - 3450.0).abs() < 60.0, "in its gap: {place:?} {case}");
+                assert_eq!(side.y > place.y, up, "{case}");
+                assert_eq!(o.open_deg.is_none(), deg == 90.0, "{:?} {case}", o.open_deg);
+                assert!((o.open() - deg).abs() < 4.0, "{} {case}", o.open());
+            }
+        }
+    }
 }

@@ -301,6 +301,7 @@ fn candidate_value(c: &cadcraft_doc::OpeningCandidate) -> Value {
         "wall": c.wall.hex(),
         "flipSide": c.flip_side,
         "flipHand": c.flip_hand,
+        "openDeg": c.open_deg,
         "inGap": c.in_gap,
     })
 }
@@ -324,7 +325,7 @@ fn run_convert(s: &mut Session, p: &Value) -> Result<Value> {
         let mut params = OpeningParams::new(c.kind, units);
         params.width_mm = c.width_mm;
         if c.kind != OpeningKind::Window {
-            (params.flip_side, params.flip_hand) = (c.flip_side, c.flip_hand);
+            (params.flip_side, params.flip_hand, params.open_deg) = (c.flip_side, c.flip_hand, c.open_deg);
         }
         // In a gap of the wall there is no wall to cut: put in the end of the piece beside it, the opening would be beside its place.
         let Some(hit) = s.doc()?.wall_segment(c.wall, c.segment).filter(|_| !c.in_gap) else {
