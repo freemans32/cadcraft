@@ -59,6 +59,9 @@ fn a_drawing_is_written_as_a_well_formed_ifc4_file_with_its_building_objects() {
     s.execute("furnitureadd", &json!({"at": [2000, 3000]})).unwrap();
     s.execute("openingadd", &json!({"type": "door", "at": [3000, 0]})).unwrap();
     s.execute("openingadd", &json!({"type": "window", "at": [6000, 2000]})).unwrap();
+    // A bay above a sill, and one too small to be told from the way of a duct.
+    s.execute("openingadd", &json!({"type": "bay", "at": [3000, 4000], "width": 900, "height": 1000, "sill": 1000})).unwrap();
+    let small = s.execute("openingadd", &json!({"type": "bay", "at": [1000, 4000], "width": 200, "height": 200, "sill": 2000})).unwrap();
     s.execute("beamadd", &json!({"points": [[0, 2000], [6000, 2000]], "section": "IPE 240", "elevation": 2.7})).unwrap();
     s.execute("airterminaladd", &json!({"at": [2500, 1000], "flow": 100})).unwrap();
     s.execute("ahuadd", &json!({"at": [-3000, 0]})).unwrap();
@@ -153,6 +156,8 @@ fn a_drawing_is_written_as_a_well_formed_ifc4_file_with_its_building_objects() {
         let slabs = count(&|e| cadcraft_doc::slab_of(e).is_some());
         (count(&|e| cadcraft_doc::wall_of(e).is_some()), count(&|e| cadcraft_doc::opening_of(e).is_some()), slabs, names)
     };
+    assert!(back.read_notes.iter().any(|n| n.contains("1 empty holes")), "what is left out is said: {:?}", back.read_notes);
+    s.execute("erase", &json!({"handles": [small["handle"]]})).unwrap();
     let drawn = building(s.doc().unwrap());
     assert!(drawn.0 > 0 && drawn.1 > 0 && !drawn.3.is_empty(), "{drawn:?}");
     assert_eq!(building(&back), drawn);

@@ -5382,3 +5382,4 @@ echo	IFC: {a} other objects (columns, stairs, furniture, equipment…) are not r
 echo	IFC: only the level {a} is shown; choose another in the Architecture palette, Levels.	IFC : seul le niveau {a} est affiché ; choisissez-en un autre dans la palette Architecture, Niveaux.
 echo	IFC: {a} walls do not start at the floor of their level: they are drawn from it.	IFC : {a} murs ne partent pas du sol de leur niveau : ils sont dessinés à partir du sol.
 echo	IFC: {a} levels are left out, a drawing has at most {b}.	IFC : {a} niveaux sont laissés de côté, un dessin en a au plus {b}.
+echo	IFC: {a} empty holes of the walls are not read (niches, holes for ducts and pipes).	IFC : {a} trous vides des murs ne sont pas lus (niches, passages de gaines et de tuyaux).

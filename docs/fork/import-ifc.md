@@ -14,7 +14,7 @@
 - Unités : millimètres, mètres, pieds… Le dessin est toujours en millimètres.
 - **Niveaux** : nom et hauteur du sol. Le premier niveau qui a des murs est affiché, les autres sont cachés (palette Architecture, Niveaux).
 - **Murs** droits, ou droits d'un angle au suivant (fermés aussi) : axe, épaisseur, hauteur. Une seule couche, au nom du type de mur. Un mur qui ne part pas du sol de son niveau y est ramené, et c'est dit.
-- **Portes et fenêtres** : à la place et à la taille du trou qu'elles remplissent dans leur mur, sinon dans le mur où elles se trouvent. Un trou vide jusqu'au sol devient une baie libre.
+- **Portes et fenêtres** : à la place et à la taille du trou qu'elles remplissent dans leur mur, sinon dans le mur où elles se trouvent. Un trou vide de 400 × 400 mm ou plus, qui traverse le mur, devient une baie libre ; les autres sont comptés et annoncés.
 - **Locaux** : contour exact, numéro et nom, hauteur. **Dalles** plates : contour, trémies, épaisseur, altitude.
 
 ## Ce qui n'est pas lu est dit
@@ -33,7 +33,7 @@ Chaque ouverture perce maintenant son mur (`IfcOpeningElement`, `IfcRelVoidsElem
 | Maison à combles (IFC4) | 0,03 s | 13 | 16 | 7 | 2 dalles en pente |
 | Deux logements (IFC2x3) | 0,04 s | 57 | 36 | 19 | 2 fenêtres de toit, 2 locaux |
 | Bureaux, 2 niveaux (IFC2x3) | 0,25 s | 487 | 173 | 99 | 0 |
-| Clinique, 2 niveaux (IFC2x3) | 0,8 s | 1 076 | 319 | 269 | 4 murs, 6 portes |
+| Clinique, 2 niveaux (IFC2x3) | 0,8 s | 1 076 | 342 | 269 | 4 murs, 6 portes |
 
 Temps d'un programme non optimisé. Surface des locaux comparée à celle écrite dans le fichier : 19 sur 19 à moins de 1 % pour trois maquettes. Les trois autres écrivent une surface mesurée autrement (toujours plus grande, sans doute à l'axe des murs) : non comparable.
 

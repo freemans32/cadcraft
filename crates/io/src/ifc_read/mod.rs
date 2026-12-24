@@ -21,6 +21,8 @@ use crate::{IoError, Result};
 const MAX_OBJECTS: usize = 50_000;
 /// How much of the box round it a straight wall fills: less, and it is not one (a bend, an arc, several walls in one).
 const STRAIGHT_FILL: f64 = 0.8;
+/// The smallest side of an empty hole read as a bay: less is a way for a duct or a pipe.
+const MIN_BAY_MM: f64 = 400.0;
 /// The walls that could not be read as walls: their outline as it is in the file.
 const LEFT_LAYER: &str = "IFC-OUTLINES";
 
@@ -59,6 +61,8 @@ struct Left {
     openings: usize,
     rooms: usize,
     slabs: usize,
+    /// Holes with nothing in them that are no bay: too small, a niche, or in no wall that was read.
+    holes: usize,
     /// Storeys past the most a drawing has.
     storeys: usize,
     /// Walls whose foot is not at the floor of their storey, drawn from the floor.
@@ -417,7 +421,7 @@ impl Reader<'_> {
         }
     }
 
-    /// The doors and windows, each in the hole it fills, and the holes left open down to the floor.
+    /// The doors and windows, each in the hole it fills, and the large holes left empty.
     fn read_openings(&mut self, walls: &HashMap<u64, Vec<Wall>>) {
         let step = self.shapes.step;
         let related = |kind: &str| -> HashMap<u64, u64> {
@@ -443,10 +447,9 @@ impl Reader<'_> {
         let mut free: Vec<(&u64, &u64)> = host.iter().filter(|(h, _)| !filled.contains(h)).collect();
         free.sort();
         for (hole, wall) in free {
-            // A niche, a hole for a pipe or a hole up in the wall is no way through: not an opening of the plan.
-            if let Some(w) = walls.get(wall).and_then(|w| self.side_round(*hole, w.iter())) {
-                self.add_opening(*hole, *hole, w);
-            }
+            let wall = walls.get(wall).and_then(|w| self.side_round(*hole, w.iter()));
+            let placed = wall.is_some_and(|w| self.add_opening(*hole, *hole, w));
+            self.left.holes += usize::from(!placed);
         }
     }
 
@@ -477,13 +480,16 @@ impl Reader<'_> {
         let (a, b) = ((a - from).max(0.0), (b - from).min(wall.length));
         let (low, high) = pieces.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p.low), r.1.max(p.high)));
         let (width, height, sill) = ((b - a) * self.mm, (high - low) * self.mm, ((low - wall.foot) * self.mm).max(0.0));
+        // A niche stops in the thickness of the wall.
+        let (back, front) = extent(&pts, wall.along.perp());
+        let through = (front - back) * self.mm >= 1.8 * wall.half_mm;
         let kind = match self.step().kind(id) {
             k if k.starts_with("IFCWINDOW") => OpeningKind::Window,
             k if k.starts_with("IFCDOOR") => {
                 let double = self.step().args(id).iter().any(|v| matches!(v, Val::Enum(o) if o.starts_with("DOUBLE_DOOR")));
                 if double { OpeningKind::DoubleDoor } else { OpeningKind::Door }
             }
-            _ if id == hole && sill < 100.0 && width >= 500.0 && height >= 1500.0 => OpeningKind::Bay,
+            _ if id == hole && width >= MIN_BAY_MM && height >= MIN_BAY_MM && through => OpeningKind::Bay,
             _ => return false,
         };
         let units = WallUnits { mm_per_unit: 1.0, metric_patterns: true };
@@ -603,6 +609,9 @@ impl Reader<'_> {
         }
         if l.lifted > 0 {
             notes.push(format!("IFC: {} walls do not start at the floor of their level: they are drawn from it.", l.lifted));
+        }
+        if l.holes > 0 {
+            notes.push(format!("IFC: {} empty holes of the walls are not read (niches, holes for ducts and pipes).", l.holes));
         }
         if l.storeys > 0 {
             notes.push(format!("IFC: {} levels are left out, a drawing has at most {}.", l.storeys, cadcraft_doc::MAX_LEVELS));
