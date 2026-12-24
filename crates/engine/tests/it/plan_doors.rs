@@ -287,3 +287,17 @@ fn a_door_drawn_ajar_is_as_open_as_drawn_and_a_square_one_says_nothing() {
         }
     }
 }
+
+/// The line of a wall that goes on past the hinge, as long as the leaf, is no leaf: the quarter of a circle says the door is square to its wall.
+#[test]
+fn a_line_along_the_wall_behind_the_hinge_is_not_the_leaf() {
+    let mut p = Plan::new();
+    p.rect("MURS", (0.0, 0.0), (3000.0, 100.0));
+    p.rect("MURS", (3900.0, 0.0), (8000.0, 100.0));
+    p.arc((3020.0, 100.0), 860.0, 0.0);
+    p.line("PORTES", (3020.0, 100.0), (2160.0, 100.0));
+    let r = p.convert();
+    let doors = p.openings();
+    assert_eq!(doors.len(), 1, "{}", r["done"]);
+    assert_eq!(doors[0].0.open_deg, None);
+}

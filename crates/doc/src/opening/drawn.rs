@@ -48,7 +48,8 @@ impl DrawnSwing {
             .iter()
             .filter(|(p, q)| (0.85..=1.1).contains(&(p.dist(*q) / r)) && p.dist(self.hinge).min(q.dist(self.hinge)) <= 0.15 * r)
             .map(|(p, q)| angle(if p.dist(self.hinge) < q.dist(self.hinge) { *q - *p } else { *p - *q }))
-            .filter(|v| *v >= *SWING_DEG.start())
+            // (in its arc: a line past it is the wall's, or that of another door)
+            .filter(|v| (*SWING_DEG.start()..=arc + SQUARE_DEG).contains(v))
             .min_by(|x, y| (x - arc).abs().total_cmp(&(y - arc).abs()));
         let open = leaf.unwrap_or(arc);
         ((open - 90.0).abs() > SQUARE_DEG).then(|| open.round().clamp(0.0, 180.0))
