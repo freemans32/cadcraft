@@ -631,12 +631,18 @@ fn kind_here<'a>(plan: &Plan, b: &Block, kind: &'a str) -> &'a str {
     super::ductmute::terminal_of_layer(&b.layer).filter(|_| read).unwrap_or(kind)
 }
 
-/// Whether the block holds, at any depth, one whose name says what it is.
-fn holds_named(d: &cadcraft_doc::Drawing, block: &str, depth: u8) -> bool {
-    d.block(block).into_iter().flat_map(|b| b.entities.iter()).any(|e| match &e.kind {
-        EntityKind::Insert(i) => guess(&base_name(&i.block)) != "ignore" || (depth < 4 && holds_named(d, &i.block, depth + 1)),
+/// Whether the block holds, at any depth, one whose name says what it is. `known` keeps the answer of each block: many hold the same ones.
+fn holds_named(d: &cadcraft_doc::Drawing, block: &str, depth: u8, known: &mut HashMap<String, bool>) -> bool {
+    let key = block.to_lowercase();
+    if let Some(found) = known.get(&key) {
+        return *found;
+    }
+    let found = d.block(block).into_iter().flat_map(|b| b.entities.iter()).any(|e| match &e.kind {
+        EntityKind::Insert(i) => guess(&base_name(&i.block)) != "ignore" || (depth < 4 && holds_named(d, &i.block, depth + 1, known)),
         _ => false,
-    })
+    });
+    known.insert(key, found);
+    found
 }
 
 /// A text with the line it spans.
@@ -667,6 +673,7 @@ fn read(s: &Session, mm: f64) -> Result<Plan> {
     let mut plan = Plan { layers: HashMap::new(), blocks: Vec::new(), guesses: HashMap::new(), opened: Vec::new(), labels: Vec::new() };
     // A layer that is off or frozen is not part of the plan being read (often what CADCraft already drew).
     let hidden: HashSet<String> = d.layers.iter().filter(|l| !l.on || l.frozen).map(|l| l.name.to_lowercase()).collect();
+    let mut known = HashMap::new();
     let mut nested = Nested { d, hidden: &hidden, budget: MAX_NESTED, mm, body: Vec::new(), ducts: Vec::new() };
     for e in d.model.iter() {
         if hidden.contains(&e.common.layer.to_lowercase()) {
@@ -712,7 +719,7 @@ fn read(s: &Session, mm: f64) -> Result<Plan> {
                     nested: false,
                 };
                 let mute = guess(&name) == "ignore";
-                if mute && super::ductmute::is_terminal(d, e, &e.common.layer, mm) && !holds_named(d, &i.block, 0) {
+                if mute && super::ductmute::is_terminal(d, e, &e.common.layer, mm) && !holds_named(d, &i.block, 0, &mut known) {
                     plan.guesses.insert(name.clone(), nested_kind(&block));
                 } else if mute {
                     let from = plan.blocks.len();

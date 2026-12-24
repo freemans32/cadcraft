@@ -588,9 +588,11 @@ impl crate::Drawing {
                 }
                 let past = (-t).max(t - length).max(0.0);
                 let t = t.clamp(0.0, length);
-                // On one line, the current level's wall, then the piece the point is in rather than one that stops before it.
+                // On one line, the current level's wall, then the piece the point is in rather than one that stops before it. Pieces drawn one
+                // after the other are never on one line to the last digit: half a millimetre is.
+                let same = w.units.to_units(0.5);
                 let ahead = (is_current && !best_current) || (is_current == best_current && past < best_past - 1e-9);
-                if best.as_ref().is_none_or(|x| off < x.off - 1e-9 || (off <= x.off + 1e-9 && ahead)) {
+                if best.as_ref().is_none_or(|x| off < x.off - same || (off <= x.off + same && ahead)) {
                     (best_current, best_past) = (is_current, past);
                     best = Some(WallHit {
                         wall: e.handle,

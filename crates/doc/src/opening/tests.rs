@@ -263,3 +263,16 @@ fn the_temporary_dimensions_run_from_the_faces_to_the_edges_and_say_millimetres(
     let EntityKind::Text(t) = &turned[3].kind else { panic!("a text") };
     assert!((t.rotation - std::f64::consts::PI).abs() < 1e-9);
 }
+
+/// Two pieces of one wall drawn one after the other are not on one line to the last digit: the one the point is in is the wall under it, not the
+/// one that stops before it because it is a hair nearer to the line.
+#[test]
+fn the_wall_under_a_point_is_the_piece_it_is_in_not_one_that_stops_before_it() {
+    let (mut d, _) = with_wall();
+    let mut piece = d.model.iter().find_map(|e| wall_of(e)).unwrap();
+    piece.path = vec![Vec2::new(5000.0, 1e-6), Vec2::new(5500.0, 1e-6)];
+    let second = d.add_wall(&Space::Model, Common::default(), piece).unwrap();
+    let hit = d.wall_under(Vec2::new(5250.0, 0.0), 1000.0).unwrap();
+    assert_eq!(hit.wall, second);
+    assert!(hit.foot.dist(Vec2::new(5250.0, 0.0)) < 1.0);
+}

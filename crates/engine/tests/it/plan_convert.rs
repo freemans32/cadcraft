@@ -988,7 +988,6 @@ fn the_openings_of_a_small_bay_face_one_another_in_every_layer() {
                 at.push((i.insert.x, i.insert.y, o.width_mm));
             }
         }
-        eprintln!("DBG pier {pier} {at:?}");
         for (x, y, w) in &at {
             let mid = if *w > 800.0 { (a + b) / 2.0 } else { (c + e) / 2.0 };
             assert!((x - mid).abs() < 20.0, "pier {pier}: {w} wide at {x},{y} instead of {mid} {}", r["done"]);
