@@ -669,3 +669,23 @@ fn a_heated_floor_lies_on_its_floor_and_its_manifold_reaches_it() {
     let loops = |m: &cadcraft_doc::EquipmentModel| EquipmentParams::from_model(m, "C1", units).outlets as usize;
     assert_eq!(count(few) * loops(many), count(many) * loops(few), "as many tubes at the floor for each loop");
 }
+
+/// A fan coil has its water connections out of one end, more of them with four pipes; the same unit on refrigerant has none.
+#[test]
+fn a_fan_coil_has_its_pipes_at_its_end() {
+    use cadcraft_doc::{EquipmentKind, EquipmentParams, HvacUnits, equipment_models_of, standard_equipment_models};
+    for kind in [EquipmentKind::Cassette, EquipmentKind::Ducted, EquipmentKind::CeilingUnit] {
+        let models = equipment_models_of(&standard_equipment_models(), kind);
+        let out = |pipes: Option<bool>| {
+            let m = models.iter().find(|m| m.water.map(|c| c.four_pipes) == pipes).unwrap();
+            let mut d = Drawing::new_metric();
+            d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+            let q = EquipmentParams { bottom_mm: Some(2500.0), ..EquipmentParams::from_model(m, "U1", HvacUnits::of(&d)) };
+            d.add_equipment(&Space::Model, Common::default(), &q, Vec2::ZERO, 0.0).unwrap();
+            let past = m.length_mm / 2.0 + 50.0;
+            Scene::of_model(&d).tris.iter().filter(|t| t.p.iter().any(|p| p.x > past) && t.p.iter().all(|p| p.z > 2500.0)).count()
+        };
+        let (none, two, four) = (out(None), out(Some(false)), out(Some(true)));
+        assert!(none < two && two < four, "{kind:?}: {none} {two} {four}");
+    }
+}

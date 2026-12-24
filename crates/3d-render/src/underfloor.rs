@@ -1,8 +1,8 @@
-//! Heated floors: the tube of each loop, red where the water comes and blue where it goes back, and the manifold they leave from.
+//! Heated floors: the tube of each loop, red where the water comes and blue where it goes back, and the manifold they leave from; the water side of the fan coils.
 //! The tubes lie on the floor, as on site before the screed: at their depth, the floor would hide them.
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{Drawing, EquipmentParams, Handle};
+use cadcraft_doc::{Drawing, EquipmentKind, EquipmentParams, Handle, WaterCoil};
 use cadcraft_geom::{Vec3, bulge_to_arc};
 
 use crate::scene::{Ink, Scene};
@@ -76,6 +76,28 @@ impl Scene {
 }
 
 impl Kit<'_> {
+    /// The water side of a fan coil, on its right end: the flow and the return of each coil, the valve and its head on the return, and the condensates. Those of a
+    /// floor or a wall unit are behind its front.
+    pub(crate) fn fan_coil(&mut self, q: &EquipmentParams, c: &WaterCoil) {
+        if !matches!(q.kind, EquipmentKind::Cassette | EquipmentKind::Ducted | EquipmentKind::CeilingUnit) {
+            return;
+        }
+        let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
+        let (from, to) = (hx * 0.8, hx + 130.0);
+        let hot = c.four_pipes.then_some((-hy * 0.1, c.hot_dn_mm, Of::Red));
+        for (y, dn, ring) in [Some((hy * 0.35, c.dn_mm, Of::Steel)), hot].into_iter().flatten() {
+            let r = (dn * 0.65).min(h * 0.09);
+            for z in [h * 0.38, h * 0.74] {
+                self.rod((0.0, y, z), Axis::X, (from, to), r, Of::Copper);
+                self.rod((0.0, y, z), Axis::X, (hx + 10.0, hx + 10.0 + r * 1.5), r * 1.5, ring);
+            }
+            let (z, x) = (h * 0.74, hx + 85.0);
+            self.rod((0.0, y, z), Axis::X, (x - r * 2.2, x + r * 2.2), r * 1.6, Of::Copper);
+            self.rod((x, y, 0.0), Axis::Z, (z + r, z + r * 3.0 + 30.0), r + 10.0, Of::White);
+        }
+        self.rod((0.0, -hy * 0.5, h * 0.2), Axis::X, (from, to), (c.drain_mm / 2.0).min(h * 0.09), Of::White);
+    }
+
     /// The manifold of the heated floors: an open cabinet, its two bars, a flow meter and a valve for each loop, and the tubes that go down to the floor.
     pub(crate) fn manifold(&mut self, q: &EquipmentParams) {
         let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);

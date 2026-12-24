@@ -377,6 +377,9 @@ impl Kit<'_> {
 
     pub fn equipment(&mut self, q: &EquipmentParams) {
         use EquipmentKind as K;
+        if let Some(c) = &q.water {
+            self.fan_coil(q, c);
+        }
         let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
         let (x, y) = ((-hx, hx), (-hy, hy));
         match q.kind {
@@ -449,9 +452,10 @@ impl Kit<'_> {
                     self.block((-hx * 0.4, hx * 0.4), (-face - out, -face), (h * 0.2, h * 0.8), Of::Galvanised);
                     self.block((-hx * 0.55, hx * 0.55), (face, face + out), (h * 0.2, h * 0.8), Of::Galvanised);
                 }
-                // The service panel under it, and the electrical box on its end.
+                // The service panel under it, and the electrical box on its end: the other one when its water comes in there.
+                let end = if q.water.is_some() { (-hx - 60.0, -hx) } else { (hx, hx + 60.0) };
                 self.block((-hx * 0.6, hx * 0.35), (-hy * 0.7, hy * 0.7), (-2.0, 0.0), Of::Case);
-                self.block((hx, hx + 60.0), (-hy * 0.5, hy * 0.3), (h * 0.2, h * 0.8), Of::Case);
+                self.block(end, (-hy * 0.5, hy * 0.3), (h * 0.2, h * 0.8), Of::Case);
             }
             K::WallUnit | K::DehumidifierWall => {
                 let p = [
