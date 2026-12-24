@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use cadcraft_doc::{
-    AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctShape, Entity, EntityKind, Handle, PipeService, accessory_of, control_of,
-    device_of, part_of, pv_array_of,
+    AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctParams, DuctShape, Entity, EntityKind, EquipmentKind, EquipmentParams, Handle,
+    PipeService, accessory_of, air_terminal_of, control_of, device_of, equipment_of, part_of, pv_array_of,
 };
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -14,6 +14,87 @@ use crate::shapes::{Axis, Kit, Of, part_axis};
 
 /// How far from the side of a run a symbol can be and still belong to it, mm.
 const REACH_MM: f64 = 300.0;
+
+/// How far from the opening of a unit, or from the side of a duct, the end of a duct still goes on it, mm.
+const MEET_MM: f64 = 100.0;
+
+/// The underside of a unit, mm: the one it gives, else under the ceiling, high on the wall or on the floor as its kind is fitted.
+pub(crate) fn equipment_low(q: &EquipmentParams) -> f64 {
+    use EquipmentKind as Q;
+    let fitted = match q.kind {
+        Q::Cassette | Q::Ducted | Q::CeilingUnit => DEFAULT_ALTITUDE_MM - q.height_mm,
+        Q::WallUnit => 2000.0,
+        Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
+        _ => 0.0,
+    };
+    q.bottom_mm.unwrap_or(fitted.max(0.0))
+}
+
+fn duct_size(p: &DuctParams) -> (f64, f64) {
+    if p.shape == DuctShape::Round { (p.diameter_mm, p.diameter_mm) } else { (p.width_mm, p.height_mm) }
+}
+
+/// The undersides, mm, of the ducts that give no altitude and go to a ducted unit: the first has its axis on the unit's opening, those joined
+/// to it are level with it.
+pub fn laid_ducts(d: &Drawing) -> HashMap<Handle, f64> {
+    let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit.max(1e-12);
+    let mut laid = HashMap::new();
+    let units: Vec<_> = d.model.iter().filter_map(|e| Some((e, equipment_of(e).filter(|q| q.kind.takes_ducts())?))).collect();
+    if units.is_empty() {
+        return laid;
+    }
+    let runs: Vec<_> = d
+        .model
+        .iter()
+        .filter_map(|e| {
+            let (p, a, b) = d.duct_ends(e.handle).filter(|r| r.0.altitude_mm().is_none())?;
+            Some((e.handle, storey(floor_of(d, e)), duct_size(&p), [a, b]))
+        })
+        .collect();
+    let mut todo = Vec::new();
+    for (e, q) in units {
+        let EntityKind::Insert(i) = &e.kind else { continue };
+        let (place, floor, axis) = (wall_place(i), storey(floor_of(d, e)), equipment_low(&q) + q.height_mm / 2.0);
+        // Its box with its plenums and the spigots that stand out of them.
+        let (hx, hy) = (q.length_mm / 2.0 + MEET_MM, q.width_mm / 2.0 + q.plenum_mm + 0.12 * q.length_mm.min(q.width_mm) + MEET_MM);
+        let on = |p: &Vec2| {
+            let l = place.to_local(*p) * mm;
+            l.x.abs() <= hx && l.y.abs() <= hy
+        };
+        todo.extend(runs.iter().enumerate().filter(|(_, r)| r.1 == floor && r.3.iter().any(on)).map(|(k, r)| (k, axis - r.2.1 / 2.0)));
+    }
+    let near = |p: Vec2, [a, b]: [Vec2; 2], half: f64| {
+        let along = b - a;
+        let t = (along.dot(p - a) / along.dot(along).max(1e-12)).clamp(0.0, 1.0);
+        (a + along * t).dist(p) * mm <= half + MEET_MM
+    };
+    while let Some((k, low)) = todo.pop() {
+        let Some((h, floor, (w, _), ends)) = runs.get(k) else { continue };
+        if laid.contains_key(h) {
+            continue;
+        }
+        laid.insert(*h, low);
+        let joined = |r: &(Handle, i64, (f64, f64), [Vec2; 2])| {
+            r.1 == *floor && !laid.contains_key(&r.0) && (r.3.iter().any(|p| near(*p, *ends, w / 2.0)) || ends.iter().any(|p| near(*p, r.3, r.2.0 / 2.0)))
+        };
+        todo.extend(runs.iter().enumerate().filter(|(_, r)| joined(r)).map(|(k, _)| (k, low)));
+    }
+    laid
+}
+
+/// How high the axis of the duct that ends over a diffuser is, mm, and its width: its last length comes down to it.
+fn stems(d: &Drawing, mm: f64, runs: &[Carrier]) -> HashMap<Handle, (f64, f64)> {
+    let stem = |e: &Entity| {
+        let (t, EntityKind::Insert(i)) = (air_terminal_of(e)?, &e.kind) else { return None };
+        let (c, floor, reach) = (i.insert.xy(), storey(floor_of(d, e)), t.model.width_mm.min(t.model.depth_mm) / 2.0);
+        let ends = runs.iter().filter(|r| r.air && r.floor == floor).flat_map(|r| [(r.ends.0, r.tops.0, r), (r.ends.1, r.tops.1, r)]);
+        ends.map(|(p, top, r)| (p.dist(c) * mm, (top - r.tall_mm / 2.0, 2.0 * r.half_mm)))
+            .filter(|n| n.0 <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|n| n.1)
+    };
+    d.model.iter().filter_map(|e| Some((e.handle, stem(e)?))).collect()
+}
 
 /// Where a device sits: on the axis of its run, the way the run goes, and the height of the run's top, mm.
 #[derive(Clone, Copy)]
@@ -47,11 +128,11 @@ fn medium(k: ControlKind) -> Result<Option<bool>, ()> {
 }
 
 /// A duct or a pipe.
-fn run(d: &Drawing, e: &Entity, rises: &HashMap<Handle, (f64, f64)>) -> Option<Carrier> {
+fn run(d: &Drawing, e: &Entity, rises: &HashMap<Handle, (f64, f64)>, laid: &HashMap<Handle, f64>) -> Option<Carrier> {
     let floor = storey(floor_of(d, e));
     if let Some((p, a, b)) = d.duct_ends(e.handle) {
-        let (w, t) = if p.shape == DuctShape::Round { (p.diameter_mm, p.diameter_mm) } else { (p.width_mm, p.height_mm) };
-        let low = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM);
+        let (w, t) = duct_size(&p);
+        let low = p.altitude_mm().or(laid.get(&e.handle).copied()).unwrap_or(DEFAULT_ALTITUDE_MM);
         let tops = (low + t, p.end_level_mm.unwrap_or(low) + t);
         return Some(Carrier { floor, air: true, ends: (a, b), half_mm: w / 2.0, tall_mm: t, flat: p.shape == DuctShape::Rectangular, tops });
     }
@@ -138,10 +219,16 @@ pub(crate) struct Mounts {
     pub accessories: HashMap<Handle, AccessoryParams>,
     /// The photovoltaic modules, by floor, when something is fitted under them: the underside of each and the height free below it.
     pub modules: Vec<(i64, Module)>,
+    /// The undersides of the ducts that take the height of their unit, mm.
+    pub laid: HashMap<Handle, f64>,
+    /// The ducts that come down to a diffuser: the height of their axis and their width, mm.
+    pub stems: HashMap<Handle, (f64, f64)>,
 }
 
 pub(crate) fn mounts(d: &Drawing, mm: f64, rises: &HashMap<Handle, (f64, f64)>) -> Mounts {
-    let mut carriers: Vec<Carrier> = d.model.iter().filter_map(|e| run(d, e, rises)).collect();
+    let laid = laid_ducts(d);
+    let mut carriers: Vec<Carrier> = d.model.iter().filter_map(|e| run(d, e, rises, &laid)).collect();
+    let stems = stems(d, mm, &carriers);
     let fittings: Vec<_> = d.model.iter().filter_map(|e| Some((e.handle, fitting(d, e, mm, &carriers)?))).collect();
     let undersides = fittings.iter().map(|(h, f)| (*h, f.1)).collect();
     let accessories = d.model.iter().filter_map(|e| Some((e.handle, sized(d, e, mm, &carriers)?))).collect();
@@ -155,7 +242,7 @@ pub(crate) fn mounts(d: &Drawing, mm: f64, rises: &HashMap<Handle, (f64, f64)>) 
         near.filter(|n| n.0 <= REACH_MM).min_by(|a, b| a.0.total_cmp(&b.0).then(b.1.top_mm.total_cmp(&a.1.top_mm))).map(|m| m.1)
     };
     let devices = d.model.iter().filter_map(|e| Some((e.handle, mount(e)?))).collect();
-    Mounts { devices, undersides, accessories, modules: modules(d, mm) }
+    Mounts { devices, undersides, accessories, modules: modules(d, mm), laid, stems }
 }
 
 /// The underside of a photovoltaic module and the height free below it, drawing units.

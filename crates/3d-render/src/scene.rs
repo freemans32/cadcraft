@@ -13,9 +13,9 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
-use crate::mounts::{Mounts, mounts, under_module};
+use crate::mounts::{Mounts, equipment_low, mounts, under_module};
 use crate::runs::{DuctEnd, drain_rises, round};
-use crate::shapes::Kit;
+use crate::shapes::{Axis, Kit, Of};
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
@@ -826,7 +826,8 @@ impl Scene {
             let ring: Vec<Vec2> = local.iter().map(|p| world(*p)).collect();
             let tall = if column { st.height_mm } else { sec.h_mm };
             self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
-        } else if let Some((p, a, b)) = d.duct_ends(h) {
+        } else if let Some((mut p, a, b)) = d.duct_ends(h) {
+            p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
             self.duct(&p, (a, b), &looks.joined, mm, (k, h));
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             self.brush = of("ceramic");
@@ -872,20 +873,18 @@ impl Scene {
                 }
             }
         } else if let Some(q) = equipment_of(e) {
-            // Without an altitude: ceiling units under the ceiling, wall units high on the wall, the rest on the floor.
-            use cadcraft_doc::EquipmentKind as Q;
-            let fitted = match q.kind {
-                Q::Cassette | Q::Ducted | Q::CeilingUnit => DEFAULT_ALTITUDE_MM - q.height_mm,
-                Q::WallUnit => 2000.0,
-                Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
-                _ => 0.0,
-            };
-            Kit { scene: self, place: &world, z0: q.bottom_mm.unwrap_or(fitted.max(0.0)), mm, ink: k, handle: h }.equipment(&q);
+            Kit { scene: self, place: &world, z0: equipment_low(&q), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
             Kit { scene: self, place: &world, z0: a.bottom_mm.unwrap_or(0.0), mm, ink: k, handle: h }
                 .ahu(&a, a.height_mm.unwrap_or(if a.kind == cadcraft_doc::AhuKind::DoubleFlow { 450.0 } else { 1000.0 }));
         } else if let Some(t) = air_terminal_of(e) {
-            Kit { scene: self, place: &world, z0: t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM), mm, ink: k, handle: h }.terminal(&t.model, TERMINAL_MM);
+            let z0 = t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+            let mut kit = Kit { scene: self, place: &world, z0, mm, ink: k, handle: h };
+            kit.terminal(&t.model, TERMINAL_MM);
+            // The duct over it comes down to its neck.
+            if let Some((axis, wide)) = looks.mounts.stems.get(&h).filter(|s| s.0 > z0 + TERMINAL_MM) {
+                kit.rod((0.0, 0.0, 0.0), Axis::Z, (TERMINAL_MM, axis - z0), wide.min(t.model.neck_mm) / 2.0, Of::Galvanised);
+            }
         } else {
             return self.fitting(d, e, i, (k, mm), looks);
         }

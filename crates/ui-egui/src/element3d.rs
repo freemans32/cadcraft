@@ -63,7 +63,10 @@ impl Element {
 fn height_row(ui: &mut egui::Ui, e: &Element) -> Option<(f64, bool)> {
     let given = cadcraft_engine::cmd::height3d::height_of(&e.inner, e.part)?;
     let id = ui.scope_id().with(("perso3d.height", e.storey, e.part, e.stamp));
-    let mut h = ui.data(|d| d.get_temp::<f64>(id)).or(given).unwrap_or(cadcraft_3d_render::DEFAULT_ALTITUDE_MM);
+    let mut h = ui.data(|d| d.get_temp::<f64>(id)).or(given).unwrap_or_else(|| {
+        // The height it is shown at: a duct can have that of the unit it goes to.
+        cadcraft_3d_render::laid_ducts(&e.inner).get(&e.part).copied().unwrap_or(cadcraft_3d_render::DEFAULT_ALTITUDE_MM)
+    });
     let mut done = false;
     ui.horizontal_wrapped(|ui| {
         let label = ui.label(crate::tl!("Height above the floor"));

@@ -1416,6 +1416,29 @@ mod tests {
         assert!(lo.z < 1600.0 && lo.z > 1000.0 && hi.z > 1600.0, "around its height: {lo:?} {hi:?}");
     }
 
+    /// The ducts of a ducted unit are at the height of its openings, elbow after elbow; one with an altitude keeps it, and the last comes down
+    /// to its diffuser.
+    #[test]
+    fn ducts_take_the_height_of_their_unit() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("equipmentadd", &json!({"at": [0, 0], "kind": "ducted"})).unwrap();
+        s.execute("ductadd", &json!({"points": [[0, -500], [0, -3000], [2000, -3000]], "diameter": 200})).unwrap();
+        s.execute("ductadd", &json!({"points": [[0, 500], [0, 3000]], "diameter": 200, "altitude": 3.5})).unwrap();
+        s.execute("ductadd", &json!({"points": [[9000, 0], [9000, 3000]], "diameter": 200})).unwrap();
+        let d = s.doc().unwrap();
+        let unit = d.model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).unwrap();
+        let laid = cadcraft_3d_render::laid_ducts(d);
+        let axis = unit.bottom_mm.unwrap() + unit.height_mm / 2.0;
+        assert_eq!(laid.len(), 2, "the two runs that go to it, not the one with an altitude nor the one far away");
+        assert!(laid.values().all(|low| (low + 100.0 - axis).abs() < 1.0), "{laid:?} {axis}");
+        // What a diffuser under the last one draws reaches that axis.
+        let h = s.execute("airterminaladd", &json!({"at": [2000, -3000], "type": "squareCeiling"})).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(h["handles"][0].as_str().unwrap()).unwrap();
+        let top = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(0.0, f64::max);
+        assert!((top - axis).abs() < 1.0, "{top} {axis}");
+    }
+
     /// A valve on a pipe shows around the pipe, as long as it is.
     #[test]
     fn a_pipe_part_shows_on_its_pipe() {
