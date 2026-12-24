@@ -958,3 +958,75 @@ fn a_swing_in_the_gap_of_a_wall_is_a_door_whatever_its_layer() {
     assert_eq!(doors.iter().map(|o| o.kind).collect::<Vec<_>>(), [cadcraft_doc::OpeningKind::DoubleDoor]);
     assert_eq!(s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count(), 3, "the gap is closed once");
 }
+
+/// Three layers (180, 98 and 73) with a bay of 1250 and one of 500 either side of a short pier: the openings of a bay face one another in every
+/// layer, whatever the pier; one that cannot be put at its place is left, never moved.
+#[test]
+fn the_openings_of_a_small_bay_face_one_another_in_every_layer() {
+    for pier in [100.0, 150.0, 200.0, 300.0, 500.0, 900.0] {
+        let (a, b) = (3000.0, 4250.0);
+        let (c, e) = (b + pier, b + pier + 500.0);
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        for y in [0.0, 180.0, 278.0, 351.0] {
+            for (p, q) in [(0.0, a), (b, c), (e, 9000.0)] {
+                on(&mut s, "MURS", "line", json!({ "points": [[p, y], [q, y]] }));
+            }
+        }
+        for (p, q) in [(a, b), (c, e)] {
+            for y in [60.0, 120.0, 220.0, 320.0] {
+                on(&mut s, "FENETRES", "line", json!({ "points": [[p, y], [q, y]] }));
+            }
+            for x in [p, q] {
+                on(&mut s, "FENETRES", "line", json!({ "points": [[x, 0], [x, 351]] }));
+            }
+        }
+        let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+        let mut at: Vec<(f64, f64, f64)> = Vec::new();
+        for x in s.doc().unwrap().model.iter() {
+            if let (Some(o), EntityKind::Insert(i)) = (cadcraft_doc::opening_of(x), &x.kind) {
+                at.push((i.insert.x, i.insert.y, o.width_mm));
+            }
+        }
+        eprintln!("DBG pier {pier} {at:?}");
+        for (x, y, w) in &at {
+            let mid = if *w > 800.0 { (a + b) / 2.0 } else { (c + e) / 2.0 };
+            assert!((x - mid).abs() < 20.0, "pier {pier}: {w} wide at {x},{y} instead of {mid} {}", r["done"]);
+        }
+        assert_eq!(at.len(), 6, "pier {pier}: {at:?} {}", r["done"]);
+    }
+}
+
+/// A room between walls that are each a block: it is traced on their faces, not on the insulation drawn inside them on a layer of its own.
+#[test]
+fn a_room_between_walls_in_blocks_is_traced_on_their_faces() {
+    let area = |insulation: bool| {
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        for l in ["A-MURS", "A-MURS-ISOLANT"] {
+            s.doc_mut().unwrap().ensure_layer(l);
+        }
+        // Four walls 300 thick around 4000 x 3000: each a block on the walls' layer, its faces on layer 0.
+        for (i, (x, y, w, h)) in [(0, 0, 4600, 300), (0, 3300, 4600, 300), (0, 300, 300, 3000), (4300, 300, 300, 3000)].into_iter().enumerate() {
+            let last = |s: &Session| s.doc().unwrap().model.last().unwrap().handle.hex();
+            on(&mut s, "0", "pline", json!({ "points": [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], "closed": true }));
+            let mut handles = vec![last(&s)];
+            // Strokes drawn past the face, as loose insulation is.
+            for k in (0..if insulation { w.max(h) / 100 } else { 0 }).filter(|_| i == 0) {
+                on(&mut s, "A-MURS-ISOLANT", "line", json!({ "points": [[x + 100 * k, y + 100], [x + 100 * k + 100, y + 340]] }));
+                handles.push(last(&s));
+            }
+            let name = format!("Mur [{i}]");
+            s.execute("block", &json!({ "name": name, "base": [0, 0], "handles": handles })).unwrap();
+            let h = last(&s);
+            s.execute("laymch", &json!({ "handles": [h], "layer": "A-MURS" })).unwrap();
+        }
+        s.execute("text", &json!({ "at": [2000, 1500], "height": 200, "text": "Bureau" })).unwrap();
+        s.execute("planconvert", &json!({ "apply": true })).unwrap();
+        let areas: Vec<f64> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::space_of(e)).map(|r| r.area_m2()).collect();
+        assert_eq!(areas.len(), 1);
+        areas[0]
+    };
+    let (bare, filled) = (area(false), area(true));
+    assert!((bare - filled).abs() < 0.01, "{bare} {filled}");
+}

@@ -1747,7 +1747,10 @@ fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Res
 }
 
 fn step_rooms(s: &mut Session, a: &Assign) -> Result<Done> {
-    let mut layers: Vec<String> = a.layers_of("wall").to_vec();
+    // Not the layers that are only inside blocks: in the blocks of walls they are what fills them (their insulation, drawn stroke by stroke), and
+    // the room would be traced on it.
+    let drawn: std::collections::HashSet<String> = s.doc()?.model.iter().map(|e| e.common.layer.to_lowercase()).collect();
+    let mut layers: Vec<String> = a.layers_of("wall").iter().filter(|l| drawn.contains(&l.to_lowercase())).cloned().collect();
     layers.push(cadcraft_doc::WALL_LAYER.to_string());
     let r = exec(s, "spacedetect", &json!({ "layers": layers, "apply": true }))?;
     let made = r["rooms"].as_array().map_or(0, |a| a.iter().filter(|x| x["handle"].is_string()).count());
@@ -1828,6 +1831,9 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
 /// The steps whose layers are turned off once everything on them is made into objects (the furniture and the fixtures set their blocks aside instead).
 const ASIDE_BY_TURNING_OFF: &[&str] = &["wall", "door", "curtain", "slab", "roof", "ceiling", "rail", "column", "beam"];
 
+/// The first step that reads no element of the building in its block: those before it do.
+const AFTER_ELEMENTS: &str = "furniture";
+
 /// The steps in order: (id, the role whose label names it).
 const STEPS: &[(&str, &str)] = &[
     ("wall", "wall"),
@@ -1867,8 +1873,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     // The blocks that are each one element of the building give the steps what they hold.
     let mm = units_mm(s.doc()?);
-    let opened = super::planelements::open(s, &assign.blocks, mm)?;
+    let mut opened = Some(super::planelements::open(s, &assign.blocks, mm)?);
+    let mut elements = Vec::new();
     for (id, label_of) in STEPS {
+        // They are whole again before the furniture, the rooms and the ventilation, which do not read them.
+        if *id == AFTER_ELEMENTS
+            && let Some(o) = opened.take()
+        {
+            elements = super::planelements::close(s.doc_mut()?, o);
+        }
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
         let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "height": p.get("wallHeight"), "sanitaryKinds": p.get("sanitaryKinds") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
@@ -1897,9 +1910,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "notes": [], "error": e.to_string() })),
         }
     }
-    let d = s.doc_mut()?;
-    if super::planelements::close(d, opened, if aside { &turned_off } else { &[] }, ASIDE_LAYER) {
-        aside_layer(d);
+    // Those made into objects are set aside whole, last: the rooms are traced on what they show too.
+    if aside {
+        let d = s.doc()?;
+        elements.retain(|h| d.entity(*h).is_some_and(|e| same(&e.common.layer, &turned_off)));
+        set_aside(s, &elements)?;
     }
     out["done"] = json!(done);
     out["turnedOff"] = json!(turned_off);
@@ -1920,6 +1935,17 @@ mod tests {
         for (_, kind) in SANITARY {
             assert!(cadcraft_doc::SanitaryKind::parse(kind).is_some(), "{kind}");
         }
+    }
+
+    /// The elements in blocks are read by the steps before the one that closes them, and by none after: the ventilation step reads the drawing
+    /// again and again, and would do so with all they hold.
+    #[test]
+    fn the_blocks_of_the_elements_are_closed_once_the_steps_that_read_them_are_done() {
+        let at = |id: &str| STEPS.iter().position(|s| s.0 == id).unwrap();
+        for role in ELEMENTS.iter().chain(&["door"]) {
+            assert!(at(role) < at(AFTER_ELEMENTS), "{role}");
+        }
+        assert!(at("hvac") > at(AFTER_ELEMENTS) && at("rooms") > at(AFTER_ELEMENTS));
     }
 
     /// A tool that makes objects from a drawing is in the conversion, or says why it is not.

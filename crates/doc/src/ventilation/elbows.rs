@@ -527,25 +527,25 @@ impl crate::Drawing {
     pub fn ducts_touched_since(&self, before: &crate::Drawing, space: &Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
         // (a unit's collar sizes count: a run that starts on one takes the cone from it)
-        let relevant = |e: &std::sync::Arc<crate::Entity>| {
+        let relevant = |e: &crate::Entity| {
             matches!(e.kind, EntityKind::Insert(_))
                 && (duct_of(e).is_some()
                     || ahu_of(e).is_some()
                     || super::zone_of(e).is_some()
                     || equipment_of(e).is_some_and(|q| q.kind.takes_ducts()))
         };
-        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
-            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+        now.changes_since(then).any(relevant)
     }
 
     /// The ducts of `space` laid by an edge (`kept_edge`) whose width changed since `before` (an older state of this drawing): each axis moves across by
     /// how much the half width changed, so that the edge stays on the line it was laid on. Where runs meet end to end the shared point moves to where
     /// the moved axes cross (a run whose width did not change keeps its axis, the point slides along it). Returns how many runs were moved.
     pub fn keep_duct_edges_since(&mut self, before: &crate::Drawing, space: &Space) -> Result<usize> {
-        let Some(now) = self.space(space) else { return Ok(0) };
+        let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return Ok(0) };
         let moved: Vec<(Handle, f64)> = now
-            .iter()
-            .filter(|e| before.space(space).and_then(|t| t.get(e.handle)).is_some_and(|old| !std::sync::Arc::ptr_eq(old, e)))
+            .changes_since(then)
+            .now
+            .into_iter()
             .filter_map(|e| {
                 let p = duct_of(e)?;
                 let side = p.kept_edge?;
@@ -612,9 +612,8 @@ impl crate::Drawing {
     /// Whether a pipe of `space` was added, changed or removed since `before` (an older state of this drawing).
     pub fn pipes_touched_since(&self, before: &crate::Drawing, space: &Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
-        let relevant = |e: &std::sync::Arc<crate::Entity>| matches!(e.kind, EntityKind::Insert(_)) && super::pipe_of(e).is_some();
-        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
-            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+        let relevant = |e: &crate::Entity| matches!(e.kind, EntityKind::Insert(_)) && super::pipe_of(e).is_some();
+        now.changes_since(then).any(relevant)
     }
 
     /// Gives the elbows and the cones to the pipes of `space`, as it does the ducts: where two pipes of one service (and leg) meet end to end and turn, one of them
@@ -664,9 +663,8 @@ impl crate::Drawing {
     /// Whether a trunking of `space` was added, changed or removed since `before` (an older state of this drawing).
     pub fn trunking_touched_since(&self, before: &crate::Drawing, space: &Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
-        let relevant = |e: &std::sync::Arc<crate::Entity>| matches!(e.kind, EntityKind::Insert(_)) && super::trunking_of(e).is_some();
-        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
-            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+        let relevant = |e: &crate::Entity| matches!(e.kind, EntityKind::Insert(_)) && super::trunking_of(e).is_some();
+        now.changes_since(then).any(relevant)
     }
 
     /// Gives the trunking runs of `space` their fittings: a flat elbow where two of one use meet end to end and turn, a tee where one ends on the side

@@ -105,10 +105,8 @@ pub(super) fn open(s: &mut Session, names: &BTreeMap<String, Vec<String>>, mm: f
     Ok(out)
 }
 
-/// Takes the pieces out again and puts the blocks back; those on a layer of `converted` go on `aside`, which
-/// is told by the answer.
-pub(super) fn close(d: &mut Drawing, opened: Opened, converted: &[String], aside: &str) -> bool {
-    let mut any = false;
+/// Takes the pieces out again and puts the blocks back where they were, on their layer. Returns their handles.
+pub(super) fn close(d: &mut Drawing, opened: Opened) -> Vec<Handle> {
     let mut ranks = opened.ranks;
     for h in opened.pieces {
         d.remove_entity(h);
@@ -118,20 +116,12 @@ pub(super) fn close(d: &mut Drawing, opened: Opened, converted: &[String], aside
     for e in d.model.iter().take_while(|e| !ranks.contains_key(&e.handle)).map(|e| e.handle).collect::<Vec<_>>() {
         ranks.insert(e, 0);
     }
-    for b in opened.blocks {
-        let mut e = Arc::unwrap_or_clone(b);
-        if converted.iter().any(|l| l.eq_ignore_ascii_case(&e.common.layer)) {
-            e.common.layer = aside.to_string();
-            any = true;
+    let blocks: Vec<Handle> = opened.blocks.iter().map(|b| b.handle).collect();
+    if let Some(m) = d.space_mut(&Space::Model).filter(|_| !blocks.is_empty()) {
+        for b in opened.blocks {
+            m.push(Arc::unwrap_or_clone(b));
         }
-        if let Some(m) = d.space_mut(&Space::Model) {
-            m.push(e);
-        }
-    }
-    if !ranks.is_empty()
-        && let Some(m) = d.space_mut(&Space::Model)
-    {
         m.sort_by_key(|e| ranks.get(&e.handle).copied().unwrap_or(usize::MAX));
     }
-    any
+    blocks
 }

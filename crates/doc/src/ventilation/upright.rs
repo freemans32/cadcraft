@@ -8,10 +8,7 @@ impl Drawing {
     /// The objects of `space` added or changed since `before` (an older state of this drawing) that show a text upside down.
     pub fn upside_down_labels_since(&self, before: &Drawing, space: &Space) -> Vec<Handle> {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return Vec::new() };
-        now.iter()
-            .filter(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && self.shows_upside_down(e))
-            .map(|e| e.handle)
-            .collect()
+        now.changes_since(then).now.into_iter().filter(|e| self.shows_upside_down(e)).map(|e| e.handle).collect()
     }
 
     /// Whether object `e`, drawn by CadCraft and not mirrored (a mirrored one turns its texts the other way: it is left as it is), shows a text

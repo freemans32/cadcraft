@@ -104,10 +104,7 @@ impl Drawing {
     /// Whether an object of `space` added or changed since `before` has a moved label to move again (so the drawing is not copied for nothing).
     pub fn labels_to_move_since(&self, before: &Drawing, space: &Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
-        now.iter().any(|e| {
-            then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e))
-                && matches!(&e.kind, EntityKind::Insert(i) if label_move(e).is_some_and(|m| m.block != i.block))
-        })
+        now.changes_since(then).now.into_iter().any(|e| matches!(&e.kind, EntityKind::Insert(i) if label_move(e).is_some_and(|m| m.block != i.block)))
     }
 
     /// Moves the object `h` (a block reference) so that its insertion point is at `to`. `Ok(false)` when it is not one.
@@ -128,8 +125,9 @@ impl Drawing {
     pub fn keep_moved_labels_since(&mut self, before: &Drawing, space: &Space) -> usize {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return 0 };
         let todo: Vec<(Handle, LabelMove, String)> = now
-            .iter()
-            .filter(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)))
+            .changes_since(then)
+            .now
+            .into_iter()
             .filter_map(|e| match &e.kind {
                 EntityKind::Insert(i) => label_move(e).filter(|m| m.block != i.block).map(|m| (e.handle, m, i.block.clone())),
                 _ => None,

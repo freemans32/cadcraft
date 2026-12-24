@@ -35,6 +35,22 @@ pub struct EntityStore {
     token: u64,
 }
 
+/// What changed between two states of a store ([`EntityStore::changes_since`]).
+#[derive(Debug, Default)]
+pub struct Changes<'a> {
+    /// The entities added or changed, as they are now, in draw order.
+    pub now: Vec<&'a Arc<Entity>>,
+    /// The entities removed, as they were.
+    pub gone: Vec<&'a Arc<Entity>>,
+}
+
+impl Changes<'_> {
+    /// Whether an entity `relevant` accepts was added, changed or removed.
+    pub fn any(&self, relevant: impl Fn(&Entity) -> bool) -> bool {
+        self.now.iter().chain(&self.gone).any(|e| relevant(e))
+    }
+}
+
 impl Default for EntityStore {
     fn default() -> Self {
         EntityStore {
@@ -331,6 +347,23 @@ impl EntityStore {
             self.len += 1;
         }
     }
+    /// What changed since `before`, an older state of this store: only the chunks the two do not share are read, so an edit of one entity costs
+    /// a chunk whatever the size of the drawing.
+    pub fn changes_since<'a>(&'a self, before: &'a EntityStore) -> Changes<'a> {
+        if self.token == before.token {
+            return Changes::default();
+        }
+        let shared = |a: &'a EntityStore, b: &EntityStore| -> Vec<&'a Arc<Entity>> {
+            let other: std::collections::HashSet<*const Chunk> = b.chunks.iter().map(Arc::as_ptr).collect();
+            a.chunks.iter().filter(|c| !other.contains(&Arc::as_ptr(c))).flat_map(|c| c.items.iter()).collect()
+        };
+        let mut then: HashMap<Handle, &Arc<Entity>> = shared(before, self).into_iter().map(|e| (e.handle, e)).collect();
+        let now = shared(self, before).into_iter().filter(|e| then.remove(&e.handle).is_none_or(|old| !Arc::ptr_eq(old, e))).collect();
+        // In the order of the drawing, whatever the map's.
+        let mut gone: Vec<&Arc<Entity>> = then.into_values().collect();
+        gone.sort_by_key(|e| e.handle);
+        Changes { now, gone }
+    }
     /// True when `other` shares every chunk with `self` (same draw order, same entities). Holding
     /// a clone of a store makes this exact: any edit to the original copies the touched chunk.
     pub fn same_as(&self, other: &EntityStore) -> bool {
@@ -447,6 +480,29 @@ mod tests {
         assert!(s.get(Handle(1500)).is_none());
         assert_eq!(s.len(), 2999);
         assert_eq!(s.iter().count(), 2999);
+    }
+
+    /// The entities of shared chunks are not read, and what is read is what differs, wherever the edit is.
+    #[test]
+    fn changes_are_read_in_the_chunks_that_differ() {
+        let mut s = EntityStore::new();
+        for h in 1..=5000 {
+            s.push(ent(h));
+        }
+        let before = s.clone();
+        let of = |s: &EntityStore| {
+            let c = s.changes_since(&before);
+            let ids = |v: &[&Arc<Entity>]| v.iter().map(|e| e.handle.0).collect::<Vec<_>>();
+            (ids(&c.now), ids(&c.gone))
+        };
+        assert_eq!(of(&s), (vec![], vec![]));
+        s.modify(Handle(2500), |e| e.common.layer = "X".into());
+        s.push(ent(6000));
+        s.remove(Handle(10));
+        assert_eq!(of(&s), (vec![2500, 6000], vec![10]));
+        // Every chunk rebuilt: still what differs.
+        s.sort_by_key(|e| std::cmp::Reverse(e.handle));
+        assert_eq!(of(&s), (vec![6000, 2500], vec![10]));
     }
 
     #[test]

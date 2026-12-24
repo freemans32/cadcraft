@@ -820,9 +820,8 @@ impl crate::Drawing {
     pub fn walls_touched_since(&self, before: &crate::Drawing, space: &crate::Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
         let relevant =
-            |e: &std::sync::Arc<crate::Entity>| matches!(e.kind, EntityKind::Insert(_)) && (wall_of(e).is_some() || opening_of(e).is_some());
-        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
-            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+            |e: &crate::Entity| matches!(e.kind, EntityKind::Insert(_)) && (wall_of(e).is_some() || opening_of(e).is_some());
+        now.changes_since(then).any(relevant)
     }
 
     /// Works out where the intact walls of `space` meet (L, T and X junctions) and redraws
