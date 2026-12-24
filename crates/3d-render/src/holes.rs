@@ -2,13 +2,14 @@
 //! goes through a wall gives a hole as wide as it is there, with its clearance; holes that touch are one. What goes up or down a shaft gives the
 //! hole of its shaft in the slab, once for the two storeys it joins.
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, HvacUnits, any_riser_of, level_of, pipe_riser_of, trunking_of, wall_of};
+use cadcraft_doc::{
+    Drawing, Entity, EntityKind, Handle, HvacUnits, any_riser_of, drain_rises, laid_ducts, level_of, pipe_riser_of, trunking_of, wall_of,
+};
 use cadcraft_geom::{Vec2, Vec3};
 use rayon::prelude::*;
 
 use crate::conflicts::{Body, Key};
-use crate::mounts::{laid_ducts, section};
-use crate::runs::drain_rises;
+use crate::mounts::section;
 use crate::scene::{DEFAULT_ALTITUDE_MM, block_drawing, floor_of, openings_of, storey, wall_pieces, wall_place};
 
 /// The most holes listed.
@@ -253,7 +254,9 @@ pub fn holes(d: &Drawing, gap_mm: f64) -> Vec<Hole> {
     let mut out: Vec<Hole> = Vec::new();
     for h in found {
         let same = |o: &Hole| {
-            o.wall.is_none() && h.runs.first().map(|r| r.1) == o.runs.first().map(|r| r.1) && o.at.xy().dist(h.at.xy()) * mm < SAME_MM
+            o.wall.is_none()
+                && h.runs.first().map(|r| r.1) == o.runs.first().map(|r| r.1)
+                && o.at.xy().dist(h.at.xy()) * mm < SAME_MM
                 && (o.at.z - h.at.z).abs() * mm < 1000.0
         };
         if h.wall.is_some() || !out.iter().any(same) {

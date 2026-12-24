@@ -1428,7 +1428,7 @@ mod tests {
         s.execute("ductadd", &json!({"points": [[9000, 0], [9000, 3000]], "diameter": 200})).unwrap();
         let d = s.doc().unwrap();
         let unit = d.model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).unwrap();
-        let laid = cadcraft_3d_render::laid_ducts(d);
+        let laid = cadcraft_doc::laid_ducts(d);
         let axis = unit.bottom_mm.unwrap() + unit.height_mm / 2.0;
         assert_eq!(laid.len(), 2, "the two runs that go to it, not the one with an altitude nor the one far away");
         assert!(laid.values().all(|low| (low + 100.0 - axis).abs() < 1.0), "{laid:?} {axis}");

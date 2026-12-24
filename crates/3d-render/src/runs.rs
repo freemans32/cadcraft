@@ -2,11 +2,10 @@
 //! carried along a path: its elbows, reducers and changes of level are bends of that path, where
 //! the plan says they are.
 
-use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use cadcraft_doc::{
-    CableParams, Drawing, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeParams, PipeService, RiserParams, RiserSize, StairParams,
+    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeParams, PipeService, RiserParams, RiserSize, StairParams,
     StructParams, TrunkingParams,
 };
 use cadcraft_geom::{Vec2, Vec3};
@@ -63,53 +62,6 @@ struct Cone {
 
 /// An end of a rectangular duct: where, and its width and height, mm.
 pub(crate) type DuctEnd = (Vec2, f64, f64);
-
-/// How much higher than the outlet each drain with a slope is at its start and its end, mm: going up its network from where it lets out.
-pub(crate) fn drain_rises(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
-    struct Drain {
-        h: Handle,
-        up: Vec2,
-        down: Vec2,
-        forward: bool,
-        slope: f64,
-    }
-    let runs: Vec<Drain> = d
-        .model
-        .iter()
-        .filter_map(|e| {
-            let (p, a, b) = d.pipe_ends(e.handle).filter(|p| p.0.service.is_gravity_drain())?;
-            let forward = p.flow_forward?;
-            let (up, down) = if forward { (a, b) } else { (b, a) };
-            Some(Drain { h: e.handle, up, down, forward, slope: p.slope_pct.unwrap_or(0.0) / 100.0 })
-        })
-        .collect();
-    let near = 20.0 / mm;
-    // The run each one lets out into: at its upper end, or anywhere along it, but not at the outlet they share.
-    // ponytail: every pair is looked at; a grid of the ends if a drawing ever has thousands of drains.
-    let into = |r: &Drain| {
-        runs.iter().position(|n| {
-            let (len, v) = (n.up.dist(n.down), n.down - n.up);
-            let t = if len > 1e-9 { ((r.down - n.up).dot(v) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
-            n.h != r.h && r.down.dist(n.down) > near && (n.up + v * t).dist(r.down) <= near
-        })
-    };
-    let next: Vec<Option<usize>> = runs.iter().map(into).collect();
-    let rise = |mut k: usize| {
-        let mut total = 0.0;
-        // As many steps as there are runs: a loop ends.
-        for _ in 0..runs.len() {
-            let Some(n) = next[k] else { break };
-            total += runs[n].slope * runs[k].down.dist(runs[n].down) * mm;
-            k = n;
-        }
-        total
-    };
-    let ends = runs.iter().enumerate().map(|(k, r)| (r, rise(k))).map(|(r, low)| {
-        let high = low + r.slope * r.up.dist(r.down) * mm;
-        (r.h, if r.forward { (high, low) } else { (low, high) })
-    });
-    ends.filter(|(_, r)| r.0 != r.1 || r.0 != 0.0).collect()
-}
 
 /// A run in its own frame, drawing units: from `a` along `dir`, `len` long, its straight part `span`.
 struct Line<'a> {

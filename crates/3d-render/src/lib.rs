@@ -19,7 +19,6 @@ mod view;
 pub use conflicts::{Body, Conflict, conflicts};
 pub use facade::{Facade, Facades, facades};
 pub use holes::{Hole, holes};
-pub use mounts::laid_ducts;
 pub use scene::{DEFAULT_ALTITUDE_MM, MAX_ITEMS, Scene, Seg, Tri, VIEW_APP, block_drawing, floor_of, strokes, tilted};
 pub use view::{Camera, Frame, MAX_SIDE, PERSPECTIVE_FOV, Style, render, render_styled, visible_segments};
 

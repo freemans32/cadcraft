@@ -13,14 +13,14 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
-use crate::mounts::{Mounts, equipment_low, mounts, under_module};
-use crate::runs::{DuctEnd, drain_rises, round};
+use crate::mounts::{Mounts, mounts, under_module};
+use crate::runs::{DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
-    ceiling_of, control_of, curtain_of, device_of, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of, pv_array_of, rail_of, roof_of,
-    sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    ceiling_of, control_of, curtain_of, device_of, drain_rises, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
+    pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -33,7 +33,7 @@ const ROUND_SIDES: usize = 16;
 /// Height of a terminal, mm.
 const TERMINAL_MM: f64 = 100.0;
 /// The altitude of a run or a terminal nothing places, mm (as the IFC export).
-pub const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
+pub const DEFAULT_ALTITUDE_MM: f64 = cadcraft_doc::USUAL_ALTITUDE_MM;
 /// The extended data of the reference of a 2D drawing of a view: it belongs to the plan and stands in no scene.
 pub const VIEW_APP: &str = "CADCRAFT_VIEW";
 
