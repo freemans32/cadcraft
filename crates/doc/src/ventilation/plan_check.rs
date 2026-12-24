@@ -14,7 +14,8 @@ const MAX_LISTED: usize = 200;
 /// One kind of problem, how many objects have it and the first of them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct PlanIssue {
-    /// `openingOverlap`, `openingOutside`, `openingTooTall`, `wallEmpty`, `roomUnnamed`, `roomNoArea` or `roomNameTwice`.
+    /// `openingOverlap`, `openingOutside`, `openingTooTall`, `wallEmpty`, `roomUnnamed`, `roomNoArea`, `roomNameTwice` or `flexNotNeck`
+    /// (a flexible duct is not of the diameter of the terminal it ends on).
     pub kind: String,
     pub count: usize,
     pub handles: Vec<String>,
@@ -74,6 +75,11 @@ impl crate::Drawing {
         for hs in names.into_values().filter(|h| h.len() > 1) {
             for h in hs {
                 push(&mut found, "roomNameTwice", h);
+            }
+        }
+        if *space == crate::Space::Model {
+            for n in self.neck_mismatches().into_iter().filter(|n| n.flexible) {
+                push(&mut found, "flexNotNeck", n.duct);
             }
         }
         found

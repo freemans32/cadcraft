@@ -5406,3 +5406,19 @@ echo	Only a window has a window style.	Seule une fenêtre a un style de fenêtre
 echo	Window style = {name}	Style de fenêtre = {name}
 echo	The flashing of a window stands out by 0 to {MAX_SILL_MM} mm.	La bavette d'une fenêtre dépasse de 0 à {MAX_SILL_MM} mm.
 echo	The name of a window style has at most {MAX_STYLE_NAME} characters.	Le nom d'un style de fenêtre a au plus {MAX_STYLE_NAME} caractères.
+	Workplace (Ø125 at the least)	Tertiaire (Ø125 au moins)
+	Dwelling (Ø80 at the least)	Logement (Ø80 au moins)
+	Workplace (Ø125)	Tertiaire (Ø125)
+	Dwelling (Ø80)	Logement (Ø80)
+	Another diameter	Autre diamètre
+	Ducts of	Gaines pour
+	Limits	Limites
+	Smallest diameter (mm)	Plus petit diamètre (mm)
+	Main duct (m/s at the most)	Gaine principale (m/s au plus)
+	Branch (m/s at the most)	Antenne (m/s au plus)
+	Last run to a terminal (m/s at the most)	Dernière gaine avant la bouche (m/s au plus)
+	Pressure loss (Pa/m at the most)	Perte de charge (Pa/m au plus)
+	Duct connection (mm)	Raccordement (mm)
+	Usual diameters	Diamètres courants
+	A flexible duct is not of the diameter of its terminal	Un conduit souple n'a pas le diamètre de sa bouche
+echo	A connection of {neck_mm} mm is wider than the face of this terminal, {face} mm.	Un raccordement de {neck_mm} mm est plus large que la face de cette bouche, {face} mm.

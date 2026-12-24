@@ -101,6 +101,9 @@ pub struct DesignCriteria {
     pub roughness_mm: f64,
     pub fittings: FittingCoefficients,
     pub air: Air,
+    /// The smallest round diameter chosen, mm (0: none): one imposed may be smaller.
+    #[serde(default)]
+    pub min_diameter_mm: f64,
     /// Diameters to choose from, mm, smallest first.
     pub diameters_mm: Vec<f64>,
     /// Rectangular ducts are made in widths and heights that are multiples of this, mm.
@@ -122,6 +125,7 @@ impl Default for DesignCriteria {
             roughness_mm: 0.15,
             fittings: FittingCoefficients::default(),
             air: Air::default(),
+            min_diameter_mm: 0.0,
             diameters_mm: ROUND_DIAMETERS_MM.to_vec(),
             side_step_mm: 50.0,
             min_side_mm: 100.0,
@@ -132,7 +136,8 @@ impl Default for DesignCriteria {
 }
 
 impl DesignCriteria {
-    fn checked(&self) -> Result<()> {
+    /// Refuses limits no duct can be sized to.
+    pub fn checked(&self) -> Result<()> {
         checked("main velocity (m/s)", self.max_velocity_main, 0.1, 50.0)?;
         checked("branch velocity (m/s)", self.max_velocity_branch, 0.1, 50.0)?;
         checked("connection velocity (m/s)", self.max_velocity_connection, 0.1, 50.0)?;
@@ -154,6 +159,7 @@ impl DesignCriteria {
             }
             last = d;
         }
+        checked("smallest diameter (mm)", self.min_diameter_mm, 0.0, last)?;
         Ok(())
     }
 
@@ -183,6 +189,8 @@ pub enum Governing {
     Velocity,
     /// The friction limit needs a larger size than the velocity limit.
     Friction,
+    /// A smaller size would do: it is the smallest one made ([`DesignCriteria::min_diameter_mm`]).
+    Minimum,
     /// The user imposed it.
     Imposed,
     /// No listed size meets the limits: the largest is used and a warning says so.
@@ -313,14 +321,22 @@ fn flows(net: &Network, depth: &[usize]) -> Result<Vec<f64>> {
 /// The smallest listed diameter within both limits for `flow` in a segment of `kind`.
 fn choose_diameter(flow: f64, kind: SegmentKind, roughness_mm: f64, c: &DesignCriteria) -> Result<(f64, Governing)> {
     let vmax = c.max_velocity(kind);
-    let mut by_velocity = None;
+    let (mut by_velocity, mut smaller_would_do) = (None, false);
     for &d in &c.diameters_mm {
         let v_ok = velocity(flow, d) <= vmax;
         if v_ok && by_velocity.is_none() {
             by_velocity = Some(d);
         }
         if v_ok && pressure_gradient(flow, d, roughness_mm, &c.air)? <= c.max_gradient_pa_m {
-            let governing = if Some(d) == by_velocity { Governing::Velocity } else { Governing::Friction };
+            if d < c.min_diameter_mm {
+                smaller_would_do = true;
+                continue;
+            }
+            let governing = match by_velocity {
+                _ if smaller_would_do => Governing::Minimum,
+                Some(v) if v == d => Governing::Velocity,
+                _ => Governing::Friction,
+            };
             return Ok((d, governing));
         }
     }

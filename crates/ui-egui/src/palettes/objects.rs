@@ -2029,6 +2029,18 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
             action = edit("flow", json!(f));
         }
     });
+    let neck = shared(&ts.iter().map(|t| format!("{:.0}", t.model.neck_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Duct connection (mm)", |ui| {
+        if let Some(d) = number(edit_field(ui, ui.scope_id().with(("term_neck", &ids)), neck).filter(|t| t != VARIES), bad) {
+            action = edit("neck", json!(d));
+        }
+    });
+    prop_row(ui, "Usual diameters", |ui| {
+        let usual = cadcraft_doc::USUAL_NECKS_MM.map(|d| format!("Ø {d:.0}"));
+        if let Some(d) = pick_menu(ui, "Ø", usual).and_then(|t| t.trim_start_matches(['Ø', ' ']).parse::<f64>().ok()) {
+            action = edit("neck", json!(d));
+        }
+    });
     let air = shared(&ts.iter().map(|t| t.air).collect::<Vec<_>>());
     prop_row(ui, "Air", |ui| {
         let shown = air.map_or(VARIES, |a| match a {
@@ -2050,7 +2062,6 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
             format!("{:.0} × {:.0} mm", m.width_mm, m.depth_mm)
         };
         prop_row(ui, "Face", |ui| read_only(ui, &face));
-        prop_row(ui, "Duct connection", |ui| read_only(ui, &format!("Ø {:.0}", m.neck_mm)));
         prop_row(ui, "Largest flow", |ui| read_only(ui, &format!("{:.0} m³/h", m.max_flow_m3h)));
         prop_row(ui, "Pressure drop", |ui| read_only(ui, &format!("{:.0} Pa", m.pressure_drop_pa)));
         if ts.iter().any(|t| t.flow_m3h > m.max_flow_m3h) {

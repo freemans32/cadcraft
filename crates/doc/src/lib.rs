@@ -198,6 +198,8 @@ pub struct Drawing {
     pub network_styles: Vec<NetworkStyle>,
     /// What the heating load of the rooms is worked out with.
     pub heat_load: HeatLoadSettings,
+    /// What the ducts are sized with.
+    pub duct_sizing: DuctSizing,
     /// Block definitions by name; [`Drawing::block`] looks them up.
     pub blocks: NamedMap<std::sync::Arc<Block>>,
     pub model: EntityStore,
@@ -326,6 +328,7 @@ impl Drawing {
             colour_convention: ColourConvention::Plan,
             network_styles: Vec::new(),
             heat_load: HeatLoadSettings::default(),
+            duct_sizing: DuctSizing::default(),
             blocks: NamedMap::default(),
             model: EntityStore::new(),
             model_page: None,

@@ -78,6 +78,7 @@ mod drafting_spacing;
 mod draw_prompts;
 mod draworder;
 mod duct;
+mod duct_connections;
 mod duct_convert;
 mod dview;
 mod dyn_input;

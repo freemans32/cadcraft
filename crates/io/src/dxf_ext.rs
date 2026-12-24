@@ -133,6 +133,8 @@ pub(crate) const MAX_PART_MODELS: usize = cadcraft_doc::MAX_USER_PART_MODELS;
 pub(crate) const NETWORK_STYLES_KEY: &str = "CADCRAFT_NETWORKSTYLES";
 /// Named-object-dictionary key of the XRECORD holding what the heating load is worked out with (JSON, written only when it is not the default).
 pub(crate) const HEAT_LOAD_KEY: &str = "CADCRAFT_HEATLOAD";
+/// What the ducts are sized with.
+pub(crate) const DUCT_SIZING_KEY: &str = "CADCRAFT_DUCTSIZING";
 /// Most pipe network styles read from a file.
 pub(crate) const MAX_NETWORK_STYLES: usize = cadcraft_doc::MAX_NETWORKS;
 
@@ -1347,6 +1349,22 @@ pub(crate) fn heat_load_chunks(s: &cadcraft_doc::HeatLoadSettings) -> Option<Vec
         return None;
     }
     Some(json_chunks(&serde_json::to_string(s).ok()?))
+}
+
+/// What the ducts are sized with as XRECORD chunks; `None` for the default rules.
+pub(crate) fn duct_sizing_chunks(s: &cadcraft_doc::DuctSizing) -> Option<Vec<String>> {
+    if *s == cadcraft_doc::DuctSizing::default() {
+        return None;
+    }
+    Some(json_chunks(&serde_json::to_string(s).ok()?))
+}
+
+/// What the ducts are sized with, from an XRECORD's text, when it is usable.
+pub(crate) fn parse_duct_sizing(text: &str) -> Option<cadcraft_doc::DuctSizing> {
+    if text.len() > MAX_PAYLOAD {
+        return None;
+    }
+    serde_json::from_str(text).ok().filter(|s: &cadcraft_doc::DuctSizing| s.validate().is_ok())
 }
 
 /// The heating load settings of an XRECORD's text, when they are usable.

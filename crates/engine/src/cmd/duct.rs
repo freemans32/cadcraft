@@ -44,8 +44,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "{terminals? (handles; default every terminal no duct reaches), maxDistance? (mm, default 3000)} → {created (flexible ducts), skipped}",
         ),
         CommandSpec::new("ductsize", "Size Ducts", run_ductsize).menu(&["Draw", "HVAC", "Size Ducts"]).params(
-            "{ahu? (handle; default every unit), maxVelocityMain? (m/s), maxVelocityBranch?, maxVelocityConnection?, \
-             autoCross? (false: the lower of two ducts that cross is not drawn broken by itself), balanceTerminals? (false keeps the terminals' flows; default true: a space's flow is shared between its terminals first), maxGradient? (Pa/m), margin? (mm kept back from the height available, default 100), maxAspect? (width / height of a rectangular duct, default 4), sideStep? (mm, default 50), \
+            "{ahu? (handle; default every unit), minDiameter? (mm: the smallest round duct, default 125, 80 for a dwelling; one set by hand may be smaller), maxVelocityMain? (m/s, default 6), maxVelocityBranch? (4), maxVelocityConnection? (2.5): these four and maxGradient are kept in the drawing, settingsOnly? (true: keeps them and sizes nothing), \
+             autoCross? (false: the lower of two ducts that cross is not drawn broken by itself), balanceTerminals? (false keeps the terminals' flows; default true: a space's flow is shared between its terminals first), maxGradient? (Pa/m, default 1), margin? (mm kept back from the height available, default 100), maxAspect? (width / height of a rectangular duct, default 4), sideStep? (mm, default 50), \
              minSide? (mm, default 100), maxSide? (mm, default 2000)} → {networks: [{ahu, totalFlow (m³/h), requiredPressure (Pa), criticalPath, segments, warnings}]}",
         ),
     ]
@@ -1398,6 +1398,7 @@ fn governing_name(g: Governing) -> &'static str {
     match g {
         Governing::Velocity => "velocity",
         Governing::Friction => "friction",
+        Governing::Minimum => "minimum",
         Governing::Imposed => "imposed",
         Governing::Largest => "largest",
     }
@@ -1518,10 +1519,12 @@ fn space_mismatches(d: &Drawing) -> Vec<Value> {
     out
 }
 
-pub(super) fn criteria(p: &Value) -> Result<DesignCriteria> {
+/// The limits the drawing's ducts are sized to, and those `p` gives for this time.
+pub(super) fn criteria(d: &Drawing, p: &Value) -> Result<DesignCriteria> {
     const CMD: &str = "ductsize";
-    let mut c = DesignCriteria::default();
+    let mut c = d.duct_sizing.criteria();
     for (key, slot) in [
+        ("minDiameter", &mut c.min_diameter_mm),
         ("maxVelocityMain", &mut c.max_velocity_main),
         ("maxVelocityBranch", &mut c.max_velocity_branch),
         ("maxVelocityConnection", &mut c.max_velocity_connection),
@@ -1535,12 +1538,31 @@ pub(super) fn criteria(p: &Value) -> Result<DesignCriteria> {
             *slot = v;
         }
     }
+    c.checked().map_err(|e| other(e.to_string()))?;
     Ok(c)
+}
+
+/// What DUCTSIZE keeps in the drawing of the limits it is given, for the next sizing and what is worked out from it.
+fn sizing_kept(c: &DesignCriteria) -> cadcraft_doc::DuctSizing {
+    cadcraft_doc::DuctSizing {
+        min_diameter_mm: c.min_diameter_mm,
+        max_velocity_main: c.max_velocity_main,
+        max_velocity_branch: c.max_velocity_branch,
+        max_velocity_connection: c.max_velocity_connection,
+        max_gradient_pa_m: c.max_gradient_pa_m,
+    }
 }
 
 fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductsize";
-    let criteria = criteria(p)?;
+    let criteria = criteria(s.doc()?, p)?;
+    let kept = sizing_kept(&criteria);
+    if s.doc()?.duct_sizing != kept {
+        s.doc_mut()?.duct_sizing = kept;
+    }
+    if p.get("settingsOnly").and_then(Value::as_bool) == Some(true) {
+        return Ok(json!({ "settings": kept }));
+    }
     let margin_mm = non_negative(CMD, p, "margin")?.unwrap_or(cadcraft_doc::DEFAULT_MARGIN_MM);
     let only = match p.get("ahu") {
         None | Some(Value::Null) => None,

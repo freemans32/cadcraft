@@ -344,6 +344,8 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut terminal: Option<TerminalKind> = None;
     let mut distribute: Option<Spread> = None;
     let mut size = false;
+    let sizing = app.session.doc().map(|d| d.duct_sizing).unwrap_or_default();
+    let mut limits: Option<serde_json::Value> = None;
     let mut connect = false;
     let unit = app.session.last_used.ahu.kind;
     let mut chosen_unit: Option<AhuKind> = None;
@@ -430,6 +432,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         if row_tip(ui, crate::i18n::t("Size Ducts"), crate::i18n::t("Sizes every network from its terminals (flows, section, velocity) and writes the result on the ducts. Run it again after any change."), Some("Size Ducts"), false, thumbs::paint_size) {
             size = true;
         }
+        limits = super::ductsizes::choices(ui, &sizing);
         if row_tip(ui, crate::i18n::t("Duct Crossing"), crate::i18n::t("Click two ducts that cross: one passes under or over the other, drawn broken or with four 45° elbows."), Some("Duct Crossing"), false, thumbs::paint_crossing) {
             start = Some("ductcross");
         }
@@ -606,6 +609,11 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     } else if size_pipes {
         super::pipesizes::run(app);
+    } else if let Some(mut limits) = limits {
+        limits["settingsOnly"] = serde_json::json!(true);
+        if let Err(e) = app.run("ductsize", limits) {
+            app.session.echo(e.to_string());
+        }
     } else if size {
         // DUCTSIZE asks nothing: it runs at once and says what it did.
         match app.run("ductsize", serde_json::json!({})) {

@@ -224,7 +224,7 @@ pub struct NoteSegment {
     pub fittings_pa: f64,
     pub terminal_pa: f64,
     pub total_pa: f64,
-    /// What set the section: velocity, friction, imposed or largest.
+    /// What set the section: velocity, friction, minimum, imposed or largest.
     pub governing: String,
     /// Whether the run is on the critical path (the one that sets the unit's pressure).
     pub critical: bool,
@@ -353,7 +353,7 @@ fn air_rank(a: AirDirection) -> usize {
 /// their 3 m lengths: the sleeves are counted along the runs), a male/male reducer when the diameters differ.
 fn join_fitting(fittings: &mut Vec<CountQuantity>, up: &super::DuctParams, p: &super::DuctParams) {
     if (p.diameter_mm - up.diameter_mm).abs() >= 1.0 {
-        add_count(fittings, "Reducer, male/male", &format!("{} → {}", up.size_label(), p.size_label()), None);
+        add_count(fittings, "Reducer, male/male", &format!("{} / {}", up.size_label(), p.size_label()), None);
     } else if !p.goes_on_with(up) {
         add_count(fittings, "Sleeve", &p.size_label(), None);
     }
@@ -364,6 +364,13 @@ impl crate::Drawing {
     fn count_fixtures(&self, list: &mut Vec<CountQuantity>) {
         for f in self.model.iter().filter_map(|e| sanitary_of(e)) {
             add_count(list, f.kind.label(), &format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), None);
+        }
+    }
+
+    /// A rigid duct on a terminal of another diameter is joined to it by a reducer.
+    fn count_neck_reducers(&self, list: &mut Vec<CountQuantity>) {
+        for n in self.neck_mismatches().iter().filter(|n| !n.flexible) {
+            add_count(list, "Reducer, male/male", &format!("Ø{:.0} / Ø{:.0}", n.duct_mm, n.neck_mm), None);
         }
     }
 
@@ -411,6 +418,7 @@ impl crate::Drawing {
                 }
             }
         }
+        self.count_neck_reducers(&mut t.fittings);
         for f in self.pipe_fittings() {
             add_count(&mut t.fittings, f.kind.name(), &f.size, None);
         }
@@ -428,11 +436,12 @@ impl crate::Drawing {
                 };
                 add_count(&mut t.accessories, &hood_name(&a), &size, None);
             } else if let Some(x) = air_terminal_of(e) {
-                match t.terminals.iter_mut().find(|q| q.model == x.model.name && q.air == x.air && same_flow(q.flow_m3h, x.flow_m3h)) {
+                let name = self.terminal_label(&x);
+                match t.terminals.iter_mut().find(|q| q.model == name && q.air == x.air && same_flow(q.flow_m3h, x.flow_m3h)) {
                     Some(q) => q.count += 1,
-                    None => t.terminals.push(TerminalQuantity { model: x.model.name.clone(), air: x.air, count: 1, flow_m3h: x.flow_m3h }),
+                    None => t.terminals.push(TerminalQuantity { model: name.clone(), air: x.air, count: 1, flow_m3h: x.flow_m3h }),
                 }
-                terminals.push((Vec2::new(i.insert.x, i.insert.y), x.air, x.flow_m3h, x.model.name.clone()));
+                terminals.push((Vec2::new(i.insert.x, i.insert.y), x.air, x.flow_m3h, name));
             } else if let Some(u) = ahu_of(e) {
                 // The hoods drawn on its collars are accessories like the others.
                 for (_, _, a) in u.hoods() {
@@ -623,7 +632,7 @@ impl crate::Drawing {
                 add_count(fittings, "Sleeve", &p.size_label(), None);
             }
             if let Some(r) = &p.reducer {
-                add_count(fittings, "Reducer", &format!("{:.0} → {}", r.from_mm, p.size_label()), None);
+                add_count(fittings, "Reducer", &format!("{:.0} / {}", r.from_mm, p.size_label()), None);
             }
         }
         for (air, flexible, section, altitude_m, length_m, area_m2, weight_kg) in ducts {
@@ -772,6 +781,7 @@ fn tr(lang: &str, key: &str) -> String {
         "yes" => "oui",
         "velocity" => "vitesse",
         "friction" => "perte de charge",
+        "minimum" => "diamètre minimal",
         "imposed" => "imposé",
         "largest" => "plus grande taille",
         "Warnings" => "Avertissements",

@@ -445,6 +445,9 @@ impl<'a> Objects<'a> {
         if let Some(h) = self.xrecord_text(crate::dxf_ext::HEAT_LOAD_KEY).and_then(|t| crate::dxf_ext::parse_heat_load(&t)) {
             d.heat_load = h;
         }
+        if let Some(s) = self.xrecord_text(crate::dxf_ext::DUCT_SIZING_KEY).and_then(|t| crate::dxf_ext::parse_duct_sizing(&t)) {
+            d.duct_sizing = s;
+        }
         d.layer_states = states;
         // The drawing's plot style tables.
         if let Some(tables) = self.xrecord_text(crate::dxf_ext::PLOT_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_plot_styles(&t)) {
