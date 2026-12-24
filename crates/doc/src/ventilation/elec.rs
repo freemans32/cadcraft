@@ -35,6 +35,10 @@ pub const PANEL_LAYER: &str = "E-PANEL";
 pub const SAFETY_LAYER: &str = "E-SAFETY";
 /// The devices of a photovoltaic installation: inverters, protection boxes, batteries, the earth bar.
 pub const PV_DEVICE_LAYER: &str = "E-PV";
+/// The devices of a fire alarm.
+pub const FIRE_ALARM_LAYER: &str = "E-FIRE";
+/// The most power or network outlets a block has.
+const MAX_OUTLETS: u32 = 48;
 pub const CABLE_EARTH_LAYER: &str = "E-CABLE-EARTH";
 pub const CABLE_SOLAR_LAYER: &str = "E-CABLE-PV";
 
@@ -87,8 +91,16 @@ pub enum CableUsage {
 }
 
 impl CableUsage {
-    pub const ALL: [CableUsage; 8] =
-        [CableUsage::Power, CableUsage::Lighting, CableUsage::Data, CableUsage::Safety, CableUsage::Bus, CableUsage::Remote, CableUsage::Earth, CableUsage::Solar];
+    pub const ALL: [CableUsage; 8] = [
+        CableUsage::Power,
+        CableUsage::Lighting,
+        CableUsage::Data,
+        CableUsage::Safety,
+        CableUsage::Bus,
+        CableUsage::Remote,
+        CableUsage::Earth,
+        CableUsage::Solar,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -440,10 +452,22 @@ pub enum DeviceKind {
     Gateway,
     ChargingPoint,
     EarthBar,
+    // Workstations: sockets that count for more than one.
+    SocketDouble,
+    SocketBlock,
+    FloorBox,
+    Socket32A,
+    // Fire alarm devices: symbols to place and count; nothing is checked against a regulation.
+    SmokeDetector,
+    HeatDetector,
+    ManualCallPoint,
+    Siren,
+    WarningLight,
+    FirePanel,
 }
 
 impl DeviceKind {
-    pub const ALL: [DeviceKind; 32] = [
+    pub const ALL: [DeviceKind; 42] = [
         DeviceKind::Socket,
         DeviceKind::SocketSpecial,
         DeviceKind::Switch,
@@ -476,6 +500,16 @@ impl DeviceKind {
         DeviceKind::Gateway,
         DeviceKind::ChargingPoint,
         DeviceKind::EarthBar,
+        DeviceKind::SocketDouble,
+        DeviceKind::SocketBlock,
+        DeviceKind::FloorBox,
+        DeviceKind::Socket32A,
+        DeviceKind::SmokeDetector,
+        DeviceKind::HeatDetector,
+        DeviceKind::ManualCallPoint,
+        DeviceKind::Siren,
+        DeviceKind::WarningLight,
+        DeviceKind::FirePanel,
     ];
 
     pub fn name(self) -> &'static str {
@@ -512,6 +546,16 @@ impl DeviceKind {
             DeviceKind::Gateway => "Monitoring gateway",
             DeviceKind::ChargingPoint => "Charging point",
             DeviceKind::EarthBar => "Earth bar",
+            DeviceKind::SocketDouble => "Double socket",
+            DeviceKind::SocketBlock => "Socket block",
+            DeviceKind::FloorBox => "Floor box",
+            DeviceKind::Socket32A => "32 A socket",
+            DeviceKind::SmokeDetector => "Smoke detector",
+            DeviceKind::HeatDetector => "Heat detector",
+            DeviceKind::ManualCallPoint => "Manual call point",
+            DeviceKind::Siren => "Siren",
+            DeviceKind::WarningLight => "Warning light",
+            DeviceKind::FirePanel => "Fire alarm panel",
         }
     }
 
@@ -524,7 +568,12 @@ impl DeviceKind {
     /// The prefix of the tag a new device gets ("P1", "I2", "L3").
     pub fn tag_prefix(self) -> &'static str {
         match self {
-            DeviceKind::Socket | DeviceKind::SocketSpecial => "P",
+            DeviceKind::Socket
+            | DeviceKind::SocketSpecial
+            | DeviceKind::SocketDouble
+            | DeviceKind::SocketBlock
+            | DeviceKind::FloorBox
+            | DeviceKind::Socket32A => "P",
             DeviceKind::Switch | DeviceKind::SwitchDouble | DeviceKind::SwitchTwoWay | DeviceKind::PushButton | DeviceKind::Dimmer => "I",
             DeviceKind::Presence => "D",
             DeviceKind::DataOutlet => "RJ",
@@ -544,10 +593,44 @@ impl DeviceKind {
             DeviceKind::Gateway => "GW",
             DeviceKind::ChargingPoint => "IRVE",
             DeviceKind::EarthBar => "MT",
+            DeviceKind::SmokeDetector => "DF",
+            DeviceKind::HeatDetector => "DT",
+            DeviceKind::ManualCallPoint => "DM",
+            DeviceKind::Siren => "DS",
+            DeviceKind::WarningLight => "DL",
+            DeviceKind::FirePanel => "CI",
         }
     }
 
-    /// Whether it belongs to a photovoltaic installation (drawn on its own layer).
+    /// Whether it is part of a fire alarm (drawn on its own layer, in red).
+    pub fn is_fire(self) -> bool {
+        matches!(
+            self,
+            DeviceKind::SmokeDetector
+                | DeviceKind::HeatDetector
+                | DeviceKind::ManualCallPoint
+                | DeviceKind::Siren
+                | DeviceKind::WarningLight
+                | DeviceKind::FirePanel
+        )
+    }
+
+    /// The power outlets and the network outlets it has; `None` for a device that is not an outlet.
+    pub fn default_outlets(self) -> Option<(u32, u32)> {
+        match self {
+            DeviceKind::Socket | DeviceKind::SocketSpecial | DeviceKind::Socket32A => Some((1, 0)),
+            DeviceKind::DataOutlet => Some((0, 1)),
+            DeviceKind::SocketDouble => Some((2, 0)),
+            DeviceKind::SocketBlock | DeviceKind::FloorBox => Some((4, 2)),
+            _ => None,
+        }
+    }
+
+    /// Whether the number of its outlets is the user's to say.
+    pub fn is_outlet_block(self) -> bool {
+        matches!(self, DeviceKind::SocketBlock | DeviceKind::FloorBox)
+    }
+
     /// The generic input values of an inverter, to replace by the ones of its data sheet; `None` for a device that is not an inverter.
     pub fn default_pv_input(self) -> Option<PvInput> {
         let (max_v, mppt_min_v, mppt_max_v, isc_max_a, mppts) = match self {
@@ -558,6 +641,7 @@ impl DeviceKind {
         Some(PvInput { max_v, mppt_min_v, mppt_max_v, isc_max_a, mppts })
     }
 
+    /// Whether it belongs to a photovoltaic installation (drawn on its own layer).
     pub fn is_pv(self) -> bool {
         matches!(
             self,
@@ -598,6 +682,7 @@ impl DeviceKind {
             DeviceKind::Gateway => (150.0, 200.0, 50.0),
             DeviceKind::ChargingPoint => (450.0, 300.0, 150.0),
             DeviceKind::EarthBar => (100.0, 300.0, 50.0),
+            DeviceKind::FirePanel => (400.0, 400.0, 150.0),
             _ => return None,
         })
     }
@@ -614,6 +699,7 @@ impl DeviceKind {
         match self {
             DeviceKind::Panel => PANEL_LAYER,
             k if k.is_pv() => PV_DEVICE_LAYER,
+            k if k.is_fire() => FIRE_ALARM_LAYER,
             DeviceKind::Emergency | DeviceKind::ExitSign => SAFETY_LAYER,
             k if k.is_light() => LIGHT_LAYER,
             _ => DEVICE_LAYER,
@@ -624,7 +710,16 @@ impl DeviceKind {
     /// luminaires at the ceiling; a distribution board, the height of its underside.
     pub fn default_height_mm(self) -> f64 {
         match self {
-            DeviceKind::Socket | DeviceKind::SocketSpecial | DeviceKind::DataOutlet => 300.0,
+            DeviceKind::Socket
+            | DeviceKind::SocketSpecial
+            | DeviceKind::DataOutlet
+            | DeviceKind::SocketDouble
+            | DeviceKind::SocketBlock
+            | DeviceKind::Socket32A => 300.0,
+            DeviceKind::FloorBox => 0.0,
+            DeviceKind::SmokeDetector | DeviceKind::HeatDetector => 2500.0,
+            DeviceKind::ManualCallPoint | DeviceKind::FirePanel => 1200.0,
+            DeviceKind::Siren | DeviceKind::WarningLight => 2200.0,
             DeviceKind::Switch | DeviceKind::SwitchDouble | DeviceKind::SwitchTwoWay | DeviceKind::PushButton | DeviceKind::Dimmer => 1100.0,
             DeviceKind::Presence => 2500.0,
             DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight | DeviceKind::StripLight => 2600.0,
@@ -632,7 +727,12 @@ impl DeviceKind {
             DeviceKind::Emergency => 2200.0,
             DeviceKind::ExitSign => 2200.0,
             DeviceKind::Panel => 1000.0,
-            DeviceKind::StringInverter | DeviceKind::HybridInverter | DeviceKind::DcBox | DeviceKind::AcBox | DeviceKind::JunctionBox | DeviceKind::SurgeBox => 1200.0,
+            DeviceKind::StringInverter
+            | DeviceKind::HybridInverter
+            | DeviceKind::DcBox
+            | DeviceKind::AcBox
+            | DeviceKind::JunctionBox
+            | DeviceKind::SurgeBox => 1200.0,
             // On the roof, under the module.
             DeviceKind::MicroInverter | DeviceKind::Optimiser => 0.0,
             DeviceKind::EmergencyCutOff | DeviceKind::ProductionMeter | DeviceKind::Gateway => 1300.0,
@@ -646,8 +746,10 @@ impl DeviceKind {
     /// The power a new device is given, W: a figure to type over (a design allowance for a socket, a typical figure for a luminaire).
     pub fn default_power_w(self) -> f64 {
         match self {
-            DeviceKind::Socket => 500.0,
+            // Of each outlet.
+            DeviceKind::Socket | DeviceKind::SocketDouble | DeviceKind::SocketBlock | DeviceKind::FloorBox => 500.0,
             DeviceKind::SocketSpecial => 3000.0,
+            DeviceKind::Socket32A => 7000.0,
             DeviceKind::Light | DeviceKind::Recessed => 40.0,
             DeviceKind::DownLight => 20.0,
             DeviceKind::WallLight => 20.0,
@@ -690,9 +792,14 @@ pub struct DeviceParams {
     /// The circuit the device is on; empty for none (a distribution board has none: it is where circuits start).
     #[serde(default)]
     pub circuit: String,
-    /// The power it draws, W.
+    /// The power it draws, W; for a device with several power outlets, that of each ([`DeviceParams::total_power_w`] counts them).
     #[serde(default)]
     pub power_w: f64,
+    /// The power and the network outlets of a socket block or a floor box, when they are not the kind's usual number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlets: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_outlets: Option<u32>,
     /// The luminous flux of a luminaire, lumen.
     #[serde(default)]
     pub flux_lm: Option<f64>,
@@ -728,6 +835,8 @@ impl DeviceParams {
             name: name.trim().to_string(),
             circuit: String::new(),
             power_w: kind.default_power_w(),
+            outlets: None,
+            data_outlets: None,
             flux_lm: kind.default_flux_lm(),
             height_mm: kind.default_height_mm(),
             board_height_mm: None,
@@ -747,6 +856,9 @@ impl DeviceParams {
         check_circuit_name(&self.address, true)?;
         if !(self.power_w.is_finite() && (0.0..=1.0e7).contains(&self.power_w)) {
             return Err(invalid("The power of a device is 0 or more (W)."));
+        }
+        if [self.outlets, self.data_outlets].into_iter().flatten().any(|n| n > MAX_OUTLETS) {
+            return Err(invalid(format!("A block has at most {MAX_OUTLETS} outlets of a kind.")));
         }
         if self.flux_lm.is_some_and(|f| !(f.is_finite() && (0.0..=1.0e6).contains(&f))) {
             return Err(invalid("The flux of a luminaire is 0 or more (lm)."));
@@ -771,6 +883,17 @@ impl DeviceParams {
 
     pub fn layer(&self) -> &'static str {
         self.kind.layer()
+    }
+
+    /// Its power and its network outlets.
+    pub fn outlets(&self) -> (u32, u32) {
+        let (power, data) = self.kind.default_outlets().unwrap_or_default();
+        if self.kind.is_outlet_block() { (self.outlets.unwrap_or(power), self.data_outlets.unwrap_or(data)) } else { (power, data) }
+    }
+
+    /// The power it draws, W, every power outlet counted.
+    pub fn total_power_w(&self) -> f64 {
+        if self.kind.default_outlets().is_some_and(|o| o.0 > 0) { self.power_w * f64::from(self.outlets().0) } else { self.power_w }
     }
 
     /// What its inputs take when it is an inverter: its own values, else the kind's generic ones.
@@ -801,7 +924,14 @@ impl DeviceParams {
 
     /// The text beside the symbol: its tag, and its circuit when it has one.
     pub fn label_text(&self) -> String {
-        let t = [self.name.trim(), self.circuit.trim()].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+        let (power, data) = self.outlets();
+        let count = match (self.kind.is_outlet_block(), power, data) {
+            (false, ..) | (_, 0, 0) => String::new(),
+            (_, p, 0) => format!("{p}PC"),
+            (_, 0, d) => format!("{d}RJ"),
+            (_, p, d) => format!("{p}PC+{d}RJ"),
+        };
+        let t = [self.name.trim(), self.circuit.trim(), &count].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" ");
         format!("{t}{}", address_suffix(&self.address, self.show_address))
     }
 
@@ -820,6 +950,54 @@ impl DeviceParams {
                 if self.kind == DeviceKind::SocketSpecial {
                     shapes.push(circle((0.0, 0.0), 150.0));
                     half_height = 210.0;
+                }
+            }
+            DeviceKind::SocketDouble => {
+                shapes.push(circle((0.0, 0.0), 110.0));
+                shapes.push(line((-110.0, 0.0), (110.0, 0.0)));
+                shapes.push(line((-60.0, 92.0), (-60.0, 210.0)));
+                shapes.push(line((60.0, 92.0), (60.0, 210.0)));
+            }
+            DeviceKind::Socket32A => {
+                shapes.push(circle((0.0, 0.0), 140.0));
+                shapes.push(line((0.0, 140.0), (0.0, 240.0)));
+                shapes.push(text_in((0.0, 0.0), 110.0, "32"));
+            }
+            // A strip along the wall, a socket and a network outlet in it.
+            DeviceKind::SocketBlock => {
+                shapes.push(rect(0.0, 0.0, 250.0, 80.0));
+                shapes.push(circle((-150.0, 0.0), 50.0));
+                shapes.push(circle((0.0, 0.0), 50.0));
+                shapes.push(rect(150.0, 0.0, 50.0, 50.0));
+                half_height = 80.0;
+            }
+            DeviceKind::FloorBox => {
+                shapes.push(rect(0.0, 0.0, 170.0, 170.0));
+                shapes.push(rect(0.0, 0.0, 130.0, 130.0));
+                shapes.push(circle((-60.0, 0.0), 45.0));
+                shapes.push(rect(60.0, 0.0, 45.0, 45.0));
+                half_height = 170.0;
+            }
+            DeviceKind::SmokeDetector | DeviceKind::HeatDetector => {
+                shapes.push(circle((0.0, 0.0), 150.0));
+                shapes.push(circle((0.0, 0.0), 120.0));
+                shapes.push(text_in((0.0, 0.0), 110.0, if self.kind == DeviceKind::SmokeDetector { "F" } else { "T" }));
+            }
+            DeviceKind::ManualCallPoint => {
+                shapes.push(rect(0.0, 0.0, 120.0, 120.0));
+                shapes.push(circle((0.0, 0.0), 55.0));
+                half_height = 120.0;
+            }
+            // A horn: its box and its mouth.
+            DeviceKind::Siren => {
+                shapes.push(rect(0.0, 90.0, 60.0, 60.0));
+                shapes.push(poly(&[(-60.0, 30.0), (60.0, 30.0), (150.0, -120.0), (-150.0, -120.0)], true));
+            }
+            DeviceKind::WarningLight => {
+                shapes.push(circle((0.0, 0.0), 80.0));
+                for k in 0..8 {
+                    let (s, c) = (f64::from(k) * std::f64::consts::FRAC_PI_4).sin_cos();
+                    shapes.push(line((100.0 * c, 100.0 * s), (150.0 * c, 150.0 * s)));
                 }
             }
             DeviceKind::Switch | DeviceKind::SwitchDouble | DeviceKind::SwitchTwoWay | DeviceKind::PushButton | DeviceKind::Dimmer => {
@@ -947,7 +1125,13 @@ pub struct PvInput {
 
 impl Default for PvInput {
     fn default() -> Self {
-        DeviceKind::StringInverter.default_pv_input().unwrap_or(PvInput { max_v: 600.0, mppt_min_v: 90.0, mppt_max_v: 550.0, isc_max_a: 20.0, mppts: 2 })
+        DeviceKind::StringInverter.default_pv_input().unwrap_or(PvInput {
+            max_v: 600.0,
+            mppt_min_v: 90.0,
+            mppt_max_v: 550.0,
+            isc_max_a: 20.0,
+            mppts: 2,
+        })
     }
 }
 
@@ -988,6 +1172,7 @@ pub fn elec_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         DEVICE_LAYER => Some(Color::True(Rgb(0xc0, 0x60, 0x60))),
         LIGHT_LAYER => Some(Color::True(Rgb(0xf0, 0xd0, 0x40))),
         PANEL_LAYER => Some(Color::True(Rgb(0xe0, 0x80, 0x20))),
+        FIRE_ALARM_LAYER => Some(Color::True(Rgb(0xe0, 0x24, 0x24))),
         PV_DEVICE_LAYER => Some(Color::True(Rgb(0x20, 0x70, 0xc0))),
         // Green and yellow, as an earth conductor.
         CABLE_EARTH_LAYER => Some(Color::True(Rgb(0x9a, 0xc8, 0x20))),

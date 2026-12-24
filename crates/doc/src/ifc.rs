@@ -546,9 +546,20 @@ impl Drawing {
                 let class = match dv.kind {
                     DeviceKind::StringInverter | DeviceKind::HybridInverter | DeviceKind::MicroInverter => ("IFCTRANSFORMER", ".INVERTER."),
                     DeviceKind::DcBox | DeviceKind::AcBox | DeviceKind::JunctionBox | DeviceKind::SurgeBox => ("IFCELECTRICDISTRIBUTIONBOARD", "$"),
+                    DeviceKind::FirePanel => ("IFCUNITARYCONTROLELEMENT", ".ALARMPANEL."),
                     _ => ("IFCBUILDINGELEMENTPROXY", "$"),
                 };
                 let solids = cx.boxed(at, rot, w, deep, dv.height_mm, tall);
+                return cx.element((class.0, class.1, ""), &dv.name, h, layer, &solids);
+            } else if dv.kind.is_fire() {
+                let class = match dv.kind {
+                    DeviceKind::SmokeDetector => ("IFCSENSOR", ".SMOKESENSOR."),
+                    DeviceKind::HeatDetector => ("IFCSENSOR", ".HEATSENSOR."),
+                    DeviceKind::ManualCallPoint => ("IFCALARM", ".MANUALPULLBOX."),
+                    DeviceKind::Siren => ("IFCALARM", ".SIREN."),
+                    _ => ("IFCALARM", ".LIGHT."),
+                };
+                let solids = cx.boxed(at, rot, 100.0, 100.0, dv.height_mm, 100.0);
                 return cx.element((class.0, class.1, ""), &dv.name, h, layer, &solids);
             } else {
                 ("IFCOUTLET", 80.0, 80.0, 80.0)

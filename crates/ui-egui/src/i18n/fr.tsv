@@ -5523,3 +5523,18 @@ echo	{name}: no flow is set on it, its branch keeps that of its terminals	{name}
 echo	{name}: its largest flow is {a} m³/h, the terminals after it ask for {b}	{name} : son débit maxi est de {a} m³/h, les bouches qui suivent demandent {b}
 echo	{name}: it keeps {a} m³/h, the terminals after it add up to {b}	{name} : il maintient {a} m³/h, les bouches qui suivent totalisent {b}
 echo	{name}: {n} Pa are counted for it, a supposed value: type the one of its data sheet	{name} : {n} Pa sont comptés pour lui, valeur supposée : saisissez celle de sa fiche technique
+	Double socket	Prise double
+	Socket block	Bloc de prises
+	Floor box	Boîte de sol
+	32 A socket	Prise 32 A
+	Smoke detector	Détecteur de fumée
+	Heat detector	Détecteur de chaleur
+	Manual call point	Déclencheur manuel
+	Siren	Diffuseur sonore
+	Warning light	Diffuseur lumineux
+	Fire alarm panel	Centrale incendie
+	Workstations	Postes de travail
+	Fire alarm	Alarme incendie
+	Power of each outlet (W)	Puissance de chaque prise (W)
+	Power outlets	Prises de courant
+	Network outlets	Prises réseau

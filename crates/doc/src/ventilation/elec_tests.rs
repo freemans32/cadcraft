@@ -147,3 +147,24 @@ fn every_photovoltaic_device_is_drawn_as_its_box_on_its_own_layer_and_keeps_its_
         assert_eq!(DeviceParams::from_xdata(&p.to_xdata().unwrap()).unwrap(), p);
     }
 }
+
+#[test]
+fn a_socket_block_counts_each_of_its_outlets_and_a_fire_device_is_on_its_red_layer() {
+    let units = HvacUnits { mm_per_unit: 1.0 };
+    let mut block = DeviceParams::new(DeviceKind::SocketBlock, "P1", units);
+    let one = block.power_w;
+    block.outlets = Some(3);
+    block.data_outlets = Some(1);
+    assert_eq!((block.total_power_w(), block.outlets()), (3.0 * one, (3, 1)));
+    assert!(block.label_text().contains("3PC+1RJ"));
+    assert_eq!(DeviceParams::from_xdata(&block.to_xdata().unwrap()).unwrap(), block);
+    // A plain socket is drawn and kept as before.
+    let socket = DeviceParams::new(DeviceKind::Socket, "P2", units);
+    assert_eq!(socket.total_power_w(), socket.power_w);
+    assert!(!serde_json::to_string(&socket).unwrap().contains("utlets"));
+    for kind in DeviceKind::ALL.into_iter().filter(|k| k.is_fire()) {
+        let p = DeviceParams::new(kind, "X", units);
+        assert_eq!(p.layer(), FIRE_ALARM_LAYER);
+        assert!(p.generate().unwrap().len() > 2, "{kind:?}");
+    }
+}

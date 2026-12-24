@@ -549,6 +549,7 @@ pub(crate) fn by_block(layer: &'static str) -> &'static str {
         LIGHT_LAYER => "E-LIGHT|ByLayer|ByBlock",
         PANEL_LAYER => "E-PANEL|ByLayer|ByBlock",
         SAFETY_LAYER => "E-SAFETY|ByLayer|ByBlock",
+        FIRE_ALARM_LAYER => "E-FIRE|ByLayer|ByBlock",
         other => other,
     }
 }

@@ -200,6 +200,9 @@ pub struct DeviceQuantity {
     pub power_w: f64,
     /// The luminous flux of the luminaires, lumen.
     pub flux_lm: f64,
+    /// The power and the network outlets they have together.
+    pub outlets: u32,
+    pub data_outlets: u32,
 }
 
 /// An equipment or a unit that draws electrical power.
@@ -275,10 +278,19 @@ impl crate::Drawing {
                 match t.devices.iter_mut().find(|q| q.name == name) {
                     Some(q) => {
                         q.count += 1;
-                        q.power_w += d.power_w;
+                        q.power_w += d.total_power_w();
+                        q.outlets += d.outlets().0;
+                        q.data_outlets += d.outlets().1;
                         q.flux_lm += d.flux_lm.unwrap_or(0.0);
                     }
-                    None => t.devices.push(DeviceQuantity { name, count: 1, power_w: d.power_w, flux_lm: d.flux_lm.unwrap_or(0.0) }),
+                    None => t.devices.push(DeviceQuantity {
+                        name,
+                        count: 1,
+                        power_w: d.total_power_w(),
+                        flux_lm: d.flux_lm.unwrap_or(0.0),
+                        outlets: d.outlets().0,
+                        data_outlets: d.outlets().1,
+                    }),
                 }
             } else if let Some(q) = equipment_of(e) {
                 if q.electric_kw.is_some() || !q.circuit.is_empty() {
@@ -380,8 +392,17 @@ impl ElecTakeoff {
         if !self.trunking.is_empty() {
             wb.sheet("Trunking", super::trunking::trunking_sheet_rows(&self.trunking, str::to_string))?;
         }
-        let mut rows = vec![head(&["Device", "Count", "Power (W)", "Flux (lm)"])];
-        rows.extend(self.devices.iter().map(|q| vec![C::text(q.name.clone()), C::Num(q.count as f64), num(q.power_w), num(q.flux_lm)]));
+        let mut rows = vec![head(&["Device", "Count", "Power (W)", "Flux (lm)", "Power outlets", "Network outlets"])];
+        rows.extend(self.devices.iter().map(|q| {
+            vec![
+                C::text(q.name.clone()),
+                C::Num(q.count as f64),
+                num(q.power_w),
+                num(q.flux_lm),
+                C::Num(q.outlets.into()),
+                C::Num(q.data_outlets.into()),
+            ]
+        }));
         wb.sheet("Devices", rows)?;
         let mut rows = vec![head(&[
             "Circuit",

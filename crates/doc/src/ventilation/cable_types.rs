@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::CableUsage;
+use super::{CableUsage, ElecConductor};
 
 /// The text written after a shielded cable.
 pub const SHIELDED_TEXT: &str = "blindé";
@@ -94,6 +94,9 @@ pub struct CableType {
     #[serde(default)]
     pub usage: Option<CableUsage>,
     pub spec: CableSpec,
+    /// The metal of its conductors, when it says one: a cable given this type takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conductor: Option<ElecConductor>,
 }
 
 impl CableType {
@@ -103,18 +106,28 @@ impl CableType {
     }
 }
 
+/// The sections of the large feeders, mm²: those of the current tables above 35.
+const LARGE_SECTIONS_MM2: [f64; 8] = [50.0, 70.0, 95.0, 120.0, 150.0, 185.0, 240.0, 300.0];
+
 /// The cable types the library starts with, by use: the usual sections of power and lighting cables, the shielded pairs of the buses and the data cables, and the
 /// cables of remote controls and safety circuits.
 pub fn standard_cable_types() -> Vec<CableType> {
     let mut v = Vec::new();
     let mut add = |name: String, usage: CableUsage, cores: u32, earth: bool, shielded: bool, section: f64| {
-        v.push(CableType { name, usage: Some(usage), spec: CableSpec { cores: Some(cores), earth, shielded, section_mm2: section } });
+        v.push(CableType {
+            name,
+            usage: Some(usage),
+            spec: CableSpec { cores: Some(cores), earth, shielded, section_mm2: section },
+            conductor: (usage == CableUsage::Power).then_some(ElecConductor::Copper),
+        });
     };
     for s in [1.5, 2.5, 4.0, 6.0, 10.0, 16.0] {
         add(format!("Power 3G{}", number_text(s)), CableUsage::Power, 3, true, false, s);
     }
-    for s in [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0] {
-        add(format!("Power 5G{}", number_text(s)), CableUsage::Power, 5, true, false, s);
+    for cores in [4, 5] {
+        for s in [1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0, 35.0].into_iter().chain(LARGE_SECTIONS_MM2) {
+            add(format!("Power {cores}G{}", number_text(s)), CableUsage::Power, cores, true, false, s);
+        }
     }
     add("Lighting 3G1.5".into(), CableUsage::Lighting, 3, true, false, 1.5);
     add("Lighting 5G1.5".into(), CableUsage::Lighting, 5, true, false, 1.5);
@@ -137,6 +150,17 @@ pub fn standard_cable_types() -> Vec<CableType> {
     }
     for section in [4.0, 6.0, 10.0] {
         add(format!("Solar cable {}", number_text(section)), CableUsage::Solar, 1, false, false, section);
+    }
+    // Aluminium, for the large feeders.
+    for cores in [4, 5] {
+        for section_mm2 in [16.0, 25.0, 35.0].into_iter().chain(LARGE_SECTIONS_MM2) {
+            v.push(CableType {
+                name: format!("Aluminium {cores}G{}", number_text(section_mm2)),
+                usage: Some(CableUsage::Power),
+                spec: CableSpec { cores: Some(cores), earth: true, shielded: false, section_mm2 },
+                conductor: Some(ElecConductor::Aluminium),
+            });
+        }
     }
     v
 }
@@ -230,17 +254,19 @@ mod tests {
     fn a_drawing_keeps_its_own_cable_types_which_win_over_the_starting_ones() {
         let mut d = crate::Drawing::new_metric();
         let n = d.available_cable_types().len();
-        let mine = CableType { name: "Bus KNX".into(), usage: Some(CableUsage::Bus), spec: parse_cable_spec("2x0.8 blindé").unwrap() };
+        let mine =
+            CableType { name: "Bus KNX".into(), usage: Some(CableUsage::Bus), spec: parse_cable_spec("2x0.8 blindé").unwrap(), conductor: None };
         d.save_cable_type(mine.clone()).unwrap();
         assert_eq!(d.available_cable_types().len(), n + 1);
         assert_eq!(d.cable_type_named("bus knx"), Some(mine));
         // The same name replaces it, a starting name is shadowed, a bad type is refused, and it can be deleted.
-        d.save_cable_type(CableType { name: "BUS KNX".into(), usage: None, spec: parse_cable_spec("2x1").unwrap() }).unwrap();
+        d.save_cable_type(CableType { name: "BUS KNX".into(), usage: None, spec: parse_cable_spec("2x1").unwrap(), conductor: None }).unwrap();
         assert_eq!(d.cable_types.len(), 1);
-        d.save_cable_type(CableType { name: "power 3g1.5".into(), usage: None, spec: parse_cable_spec("3G1.5 blindé").unwrap() }).unwrap();
+        d.save_cable_type(CableType { name: "power 3g1.5".into(), usage: None, spec: parse_cable_spec("3G1.5 blindé").unwrap(), conductor: None })
+            .unwrap();
         assert_eq!(d.available_cable_types().len(), n + 2 - 1, "the one of that name is replaced, not added");
         assert!(d.cable_type_named("Power 3G1.5").unwrap().spec.shielded);
-        assert!(d.save_cable_type(CableType { name: " ".into(), usage: None, spec: parse_cable_spec("3G1.5").unwrap() }).is_err());
+        assert!(d.save_cable_type(CableType { name: " ".into(), usage: None, spec: parse_cable_spec("3G1.5").unwrap(), conductor: None }).is_err());
         assert!(d.delete_cable_type("bus knx") && !d.delete_cable_type("bus knx"));
     }
 }

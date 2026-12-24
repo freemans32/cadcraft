@@ -19,6 +19,7 @@ fn drawing() -> (Drawing, SpaceParams, TerminalParams) {
         name: "Bus KNX".into(),
         usage: Some(cadcraft_doc::CableUsage::Bus),
         spec: cadcraft_doc::parse_cable_spec("2x0.8 blindé").expect("a cable"),
+        conductor: Some(cadcraft_doc::ElecConductor::Aluminium),
     })
     .expect("a cable type");
     let space = SpaceParams {

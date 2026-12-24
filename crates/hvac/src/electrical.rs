@@ -78,8 +78,8 @@ pub fn max_voltage_drop_percent(usage: Usage, own_substation: bool) -> f64 {
 }
 
 /// The standard ratings of circuit breakers, A.
-pub const PROTECTION_RATINGS: [f64; 20] =
-    [2.0, 4.0, 6.0, 10.0, 13.0, 16.0, 20.0, 25.0, 32.0, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 320.0, 400.0];
+pub const PROTECTION_RATINGS: [f64; 24] =
+    [2.0, 4.0, 6.0, 10.0, 13.0, 16.0, 20.0, 25.0, 32.0, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 320.0, 400.0, 500.0, 630.0, 800.0, 1000.0];
 
 /// The smallest standard rating that is at least `ib` amperes.
 pub fn protection_rating(ib: f64) -> Result<f64> {

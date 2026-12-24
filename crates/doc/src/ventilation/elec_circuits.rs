@@ -193,7 +193,7 @@ impl crate::Drawing {
                 }
                 add(&d.circuit.clone(), &mut |a| {
                     a.devices += 1;
-                    a.power_w += d.power_w;
+                    a.power_w += d.total_power_w();
                     a.lights_only &= d.kind.is_light() || d.kind.is_emergency();
                 });
             } else if let Some(q) = equipment_of(e) {

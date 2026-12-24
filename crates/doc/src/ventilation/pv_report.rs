@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use super::xlsx::{SheetCell, Workbook};
 use super::{
-    CableQuantity, CableUsage, CostLine, Costing, CountQuantity, DeviceQuantity, PvSupport, TakeoffSettings, cable_of, device_of, pv_array_of, usable_price,
+    CableQuantity, CableUsage, CostLine, Costing, CountQuantity, DeviceQuantity, PvSupport, TakeoffSettings, cable_of, device_of, pv_array_of,
+    usable_price,
 };
 use crate::Result;
 
@@ -112,7 +113,13 @@ impl crate::Drawing {
                     let micros = p.micro_count();
                     micro += micros;
                     add(&mut t.fixings, "Trunk cable connector", "", micros, None);
-                    add(&mut t.fixings, "Trunk cable end cap", "", p.modules().iter().map(|m| m.row).collect::<std::collections::BTreeSet<_>>().len(), None);
+                    add(
+                        &mut t.fixings,
+                        "Trunk cable end cap",
+                        "",
+                        p.modules().iter().map(|m| m.row).collect::<std::collections::BTreeSet<_>>().len(),
+                        None,
+                    );
                 } else {
                     t.connector_pairs += 2 * p.strings.iter().filter(|s| !s.modules.is_empty()).count();
                 }
@@ -137,7 +144,7 @@ impl crate::Drawing {
                         q.count += 1;
                         q.power_w += d.power_w;
                     }
-                    None => t.devices.push(DeviceQuantity { name, count: 1, power_w: d.power_w, flux_lm: 0.0 }),
+                    None => t.devices.push(DeviceQuantity { name, count: 1, power_w: d.power_w, flux_lm: 0.0, outlets: 0, data_outlets: 0 }),
                 }
             } else if let Some(c) = cable_of(e).filter(|c| c.usage == CableUsage::Solar) {
                 let size = if c.section_mm2.is_some() { c.size_text() } else { "to size".to_string() };
@@ -154,7 +161,7 @@ impl crate::Drawing {
         let name = super::DeviceKind::MicroInverter.name().to_string();
         match t.devices.iter_mut().find(|q| q.name == name) {
             Some(q) => q.count = q.count.max(micro),
-            None if micro > 0 => t.devices.push(DeviceQuantity { name, count: micro, power_w: 0.0, flux_lm: 0.0 }),
+            None if micro > 0 => t.devices.push(DeviceQuantity { name, count: micro, power_w: 0.0, flux_lm: 0.0, outlets: 0, data_outlets: 0 }),
             None => {}
         }
         for q in &mut t.cables {
@@ -274,7 +281,14 @@ impl PvTakeoff {
         if let Some(c) = &self.costing {
             let mut rows = vec![head(&["Group", "Label", "Unit", "Quantity", "Unit price", "Total"])];
             rows.extend(c.lines.iter().map(|l| {
-                vec![C::text(l.group.clone()), C::text(l.label.clone()), C::text(l.unit.clone()), num(l.quantity), C::opt(l.unit_price), C::opt(l.total)]
+                vec![
+                    C::text(l.group.clone()),
+                    C::text(l.label.clone()),
+                    C::text(l.unit.clone()),
+                    num(l.quantity),
+                    C::opt(l.unit_price),
+                    C::opt(l.total),
+                ]
             }));
             rows.push(vec![C::head("Total"), C::Empty, C::Empty, C::Empty, C::Empty, num(c.total)]);
             wb.sheet("Cost", rows)?;

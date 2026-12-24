@@ -20,6 +20,25 @@ fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
         p.line_segment([a, b], s);
     };
     match kind {
+        k if k.is_fire() => paint_fire(p, r, k),
+        DeviceKind::SocketDouble => {
+            p.circle_stroke(c, h * 0.7, s);
+            line(c + vec2(-h * 0.7, 0.0), c + vec2(h * 0.7, 0.0));
+            for x in [-0.35, 0.35] {
+                line(c + vec2(x * h, -h * 0.6), c + vec2(x * h, -h * 1.2));
+            }
+        }
+        DeviceKind::Socket32A => {
+            p.circle_stroke(c, h * 0.9, s);
+            p.text(c, egui::Align2::CENTER_CENTER, "32", egui::FontId::proportional(8.0), t.icon_accent);
+        }
+        DeviceKind::SocketBlock | DeviceKind::FloorBox => {
+            let floor = kind == DeviceKind::FloorBox;
+            let size = if floor { vec2(h * 2.0, h * 2.0) } else { vec2(h * 2.8, h * 1.1) };
+            p.rect_stroke(Rect::from_center_size(c, size), 0.0, s, egui::StrokeKind::Inside);
+            p.circle_stroke(c - vec2(h * 0.45, 0.0), h * 0.3, s);
+            p.rect_stroke(Rect::from_center_size(c + vec2(h * 0.45, 0.0), vec2(h * 0.6, h * 0.6)), 0.0, s, egui::StrokeKind::Inside);
+        }
         DeviceKind::Socket | DeviceKind::SocketSpecial => {
             p.circle_stroke(c, h * 0.7, s);
             line(c + vec2(0.0, -h * 0.7), c + vec2(0.0, -h * 1.2));
@@ -114,6 +133,41 @@ fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
     }
 }
 
+/// A device of a fire alarm, in red.
+fn paint_fire(p: &egui::Painter, r: Rect, kind: DeviceKind) {
+    let red = super::thumbs::SAFETY_RED;
+    let s = Stroke::new(1.2, red);
+    let (c, h) = (r.center(), r.height() / 2.0);
+    let letters = |t: &str| {
+        p.text(c, egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(9.0), red);
+    };
+    match kind {
+        DeviceKind::SmokeDetector | DeviceKind::HeatDetector => {
+            p.circle_stroke(c, h, s);
+            letters(if kind == DeviceKind::SmokeDetector { "F" } else { "T" });
+        }
+        DeviceKind::ManualCallPoint => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(h * 1.8, h * 1.8)), 0.0, s, egui::StrokeKind::Inside);
+            p.circle_filled(c, h * 0.35, red);
+        }
+        DeviceKind::Siren => {
+            let at = |x: f32, y: f32| c + vec2(x * h, y * h);
+            p.add(egui::Shape::closed_line(vec![at(-0.4, -0.9), at(0.4, -0.9), at(0.4, -0.1), at(1.0, 0.9), at(-1.0, 0.9), at(-0.4, -0.1)], s));
+        }
+        DeviceKind::WarningLight => {
+            p.circle_stroke(c, h * 0.45, s);
+            for k in 0..8u8 {
+                let d = egui::Vec2::angled(f32::from(k) * std::f32::consts::FRAC_PI_4);
+                p.line_segment([c + d * h * 0.65, c + d * h], s);
+            }
+        }
+        _ => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(h * 2.2, h * 1.7)), 0.0, s, egui::StrokeKind::Inside);
+            letters("CI");
+        }
+    }
+}
+
 /// A cable as a line with a bend, in the colour of its use.
 fn paint_cable(p: &egui::Painter, r: Rect, usage: CableUsage) {
     let colour = match usage {
@@ -177,7 +231,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             d.insert_temp(sections_id(), sections);
             d.insert_temp(open_id(), true);
         });
-        let groups: [(&str, &[DeviceKind]); 5] = [
+        let groups: [(&str, &[DeviceKind]); 7] = [
             (
                 "Sockets and controls",
                 &[
@@ -192,8 +246,20 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     DeviceKind::DataOutlet,
                 ],
             ),
+            ("Workstations", &[DeviceKind::SocketDouble, DeviceKind::SocketBlock, DeviceKind::FloorBox, DeviceKind::Socket32A]),
             ("Luminaires", &[DeviceKind::Light, DeviceKind::Recessed, DeviceKind::DownLight, DeviceKind::WallLight, DeviceKind::StripLight]),
             ("Safety", &[DeviceKind::Emergency, DeviceKind::ExitSign]),
+            (
+                "Fire alarm",
+                &[
+                    DeviceKind::SmokeDetector,
+                    DeviceKind::HeatDetector,
+                    DeviceKind::ManualCallPoint,
+                    DeviceKind::Siren,
+                    DeviceKind::WarningLight,
+                    DeviceKind::FirePanel,
+                ],
+            ),
             ("Distribution", &[DeviceKind::Panel, DeviceKind::ChargingPoint]),
             (
                 "Photovoltaics",
