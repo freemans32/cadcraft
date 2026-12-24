@@ -361,6 +361,14 @@ pub(super) fn paint_accessory(p: &Painter, r: Rect, kind: AccessoryKind) {
 }
 
 /// An item of HVAC equipment, in plan or elevation.
+/// A fan coil: the unit it is, and the two dots of its water.
+pub(super) fn paint_fan_coil(p: &Painter, r: Rect, kind: EquipmentKind) {
+    paint_equipment(p, r, kind);
+    let t = Th::new(p, r);
+    t.dot(19.0, 23.0);
+    t.dot(23.0, 23.0);
+}
+
 pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
     let t = Th::new(p, r);
     match kind {

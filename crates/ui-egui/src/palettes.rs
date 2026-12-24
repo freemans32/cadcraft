@@ -14,13 +14,14 @@ pub(crate) mod building;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod ductsizes;
+mod fancoil;
 pub(crate) mod floorloop;
 mod electricity;
 mod furniture;
 mod hvachelp;
 #[cfg(test)]
 mod layer_menu_tests;
-mod objects;
+pub(crate) mod objects;
 mod pipesizes;
 mod plumbing;
 pub(crate) use objects::pipe_service_label;
@@ -926,7 +927,9 @@ fn pick_menu(ui: &mut egui::Ui, current: &str, items: impl IntoIterator<Item = S
     // Names are the drawing's own; only the ByLayer/ByBlock keywords are translated.
     let shown = |s: &str| if ["ByLayer", "ByBlock"].contains(&s) { crate::i18n::t(s).to_string() } else { s.to_string() };
     let mut out = None;
-    ui.menu_button(shown(current), |ui| {
+    // A long name is cut at the edge of the panel, not the panel made wider; the whole name on hover.
+    let button = egui::Button::new(shown(current)).truncate();
+    let (r, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
         // A drawing can have more layers or linetypes than fit on the screen (#3400).
         egui::ScrollArea::vertical().max_height(LAYER_MENU_HEIGHT).show(ui, |ui| {
             for it in items {
@@ -937,6 +940,7 @@ fn pick_menu(ui: &mut egui::Ui, current: &str, items: impl IntoIterator<Item = S
             }
         });
     });
+    r.on_hover_text(shown(current));
     out
 }
 

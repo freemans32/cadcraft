@@ -260,7 +260,7 @@ impl crate::Drawing {
                 };
                 match q.kind {
                     EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => g.outdoors.push((e.handle, footprint)),
-                    k if !k.is_outdoor() => g.units.push(Unit { handle: e.handle, footprint, index: q.capacity_kw.unwrap_or(0.0) * INDEX_PER_KW }),
+                    k if !(k.is_outdoor() || k.is_radiator() || k.is_rack() || k == EquipmentKind::Manifold || q.water.is_some()) => g.units.push(Unit { handle: e.handle, footprint, index: q.capacity_kw.unwrap_or(0.0) * INDEX_PER_KW }),
                     _ => {}
                 }
             } else if let (EntityKind::Insert(i), Some(a)) = (&e.kind, ahu_of(e)) {

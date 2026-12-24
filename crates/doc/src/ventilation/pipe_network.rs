@@ -37,6 +37,17 @@ pub struct PipeSizingParams {
     pub tube: SupplyTube,
 }
 
+impl PipeSizingParams {
+    /// How much the water of a network of `service` changes from the flow to the return, K.
+    pub(super) fn delta_t(&self, service: PipeService) -> f64 {
+        match service {
+            PipeService::HotWater => self.delta_t_hot,
+            PipeService::ChangeOver => self.delta_t_change_over,
+            _ => self.delta_t_chilled,
+        }
+    }
+}
+
 impl Default for PipeSizingParams {
     /// 7/12 °C for chilled water, 70/50 °C for hot water, and the chilled-water difference for the change-over network
     /// (its cooling duty is the larger flow).
@@ -137,6 +148,8 @@ pub(super) struct Equip {
     pub(super) loads: Vec<(PipeService, f64)>,
     /// The part, for the ones in the line of a pipe.
     pub(super) part: Option<(crate::Handle, super::PartParams)>,
+    /// The equipment, for the ones that are.
+    pub(super) unit: Option<super::EquipmentParams>,
 }
 
 impl Equip {
@@ -268,6 +281,7 @@ impl crate::Drawing {
                 ));
             }
         }
+        warnings.extend(self.fan_coil_warnings(&equipment, sizing));
         Ok((reports, writes, warnings))
     }
 }
@@ -531,6 +545,7 @@ impl crate::Drawing {
                     chiller: false,
                     loads: Vec::new(),
                     part: Some((e.handle, p)),
+                    unit: None,
                 })
             })
             .collect()
@@ -554,6 +569,7 @@ impl crate::Drawing {
                     chiller: false,
                     loads: Vec::new(),
                     part: Some((e.handle, p)),
+                    unit: None,
                 })
             })
             .collect()
@@ -566,21 +582,15 @@ impl crate::Drawing {
             let EntityKind::Insert(i) = &e.kind else { continue };
             let centre = Vec2::new(i.insert.x, i.insert.y);
             if let Some(p) = equipment_of(e) {
-                let mut loads = Vec::new();
-                if let Some(kw) = p.capacity_kw {
-                    loads.extend([(PipeService::ChilledWater, kw), (PipeService::ChangeOver, kw)]);
-                }
-                if let Some(kw) = p.heating_kw {
-                    loads.push((PipeService::HotWater, kw));
-                }
                 out.push(Equip {
                     centre,
                     rotation: i.rotation,
                     half_length: p.units.to_units(p.length_mm) * i.scale.x.abs() / 2.0,
                     half_width: p.units.to_units(p.width_mm) * i.scale.y.abs() / 2.0,
                     chiller: p.kind == EquipmentKind::Chiller,
-                    loads,
+                    loads: p.water_loads(),
                     part: None,
+                    unit: Some(p),
                 });
             } else if let Some(a) = ahu_of(e) {
                 let loads = [PipeService::ChilledWater, PipeService::HotWater, PipeService::ChangeOver]
@@ -595,6 +605,7 @@ impl crate::Drawing {
                     chiller: false,
                     loads,
                     part: None,
+                    unit: None,
                 });
             }
         }

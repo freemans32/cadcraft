@@ -2259,6 +2259,11 @@ fn zone_section(ui: &mut egui::Ui, sel: &[Handle], zones: &[ZoneParams], bad: &m
 // Equipment (chillers, outdoor and indoor units)
 // =====================================================================================
 
+/// The name of an equipment model as it is read: a library name in the language of the interface, another as it is.
+pub(crate) fn model_label(name: &str) -> String {
+    cadcraft_doc::model_name_with(name, |w| crate::i18n::t(w).to_string()).unwrap_or_else(|| crate::i18n::t(name).to_string())
+}
+
 fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[cadcraft_doc::EquipmentParams], bad: &mut Option<String>) -> Action {
     use cadcraft_doc::EquipmentKind;
     let ids = handles(sel);
@@ -2285,8 +2290,9 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
         let names: Vec<String> = kind
             .map(|k| cadcraft_doc::equipment_models_of(&d.available_equipment_models(), k).into_iter().map(|m| m.name).collect())
             .unwrap_or_default();
-        let shown = if model.is_empty() { "—".to_string() } else { model.clone() };
-        if let Some(n) = pick_menu(ui, &shown, names) {
+        let shown = if model.is_empty() { "—".to_string() } else { model_label(&model) };
+        let labels: Vec<String> = names.iter().map(|n| model_label(n)).collect();
+        if let Some(n) = pick_menu(ui, &shown, labels.clone()).and_then(|c| names.get(labels.iter().position(|l| *l == c)?).cloned()) {
             action = edit("model", json!(n));
         }
     });
@@ -2369,6 +2375,7 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
             }
         });
     }
+    super::fancoil::section(ui, &ids, items, bad, &mut action);
     if refrigerant_system {
         prop_row(ui, "Refrigerant", |ui| {
             let r = shared(&items.iter().map(|e| e.refrigerant.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());

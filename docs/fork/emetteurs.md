@@ -11,6 +11,14 @@
 
 Pour la 3D : `EquipmentKind::{Radiator, TowelRail, ColumnRadiator}` (dos vers +y du bloc, contre le mur à 40 mm), `EquipmentParams::radiator` = `RadiatorFit` (`side`, `centres_mm`, `valve`, `dt50_w`), dessous à 150 mm (sèche-serviettes : 600 mm), `equipment_low` complété.
 
+## Les ventilo-convecteurs : fait
+
+- Une cassette, un gainable, un mural, un plafonnier ou une console a une **alimentation** (Propriétés) : frigorigène, eau 2 tubes, eau 4 tubes. Avec de l'eau, il porte un `WaterCoil` : régimes (7/12 et 45/40 °C proposés), raccords, condensats, pertes de charge lues sur la fiche. Le débit est calculé.
+- 48 modèles génériques, tous à remplacer par la fiche. Ils ne sont jamais choisis tout seuls : il faut demander de l'eau (Bilan thermique, « Alimentation »).
+- « Dimensionner les tuyauteries » lit la puissance au bout des tuyaux. 4 tubes : un réseau d'eau glacée et un d'eau chaude. 2 tubes : sur un réseau change over, le plus grand des deux débits.
+- Ce qui manque est dit : tuyau d'eau, condensats, écart de température du réseau différent de celui de l'appareil. La perte de charge de l'appareil entre dans celle du circuit.
+- Puissance chaude des splits : 1,15 fois le froid, valeur générique arrondie ; si un modèle n'en a pas, le bilan dit que l'hiver n'est pas vérifié.
+
 ## Le plancher chauffant : fait
 
 - `UNDERFLOOR`, et le bouton « Poser le plancher chauffant » du Bilan thermique (émetteurs : plancher chauffant ; forme, pas le plus large).

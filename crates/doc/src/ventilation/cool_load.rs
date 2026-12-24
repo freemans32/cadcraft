@@ -72,6 +72,37 @@ pub fn glazing_g(g: Glazing) -> f64 {
 /// The outdoor temperature at the hottest hour until the user gives that of the site, °C.
 const SUPPOSED_OUTDOOR_C: f64 = 32.0;
 
+/// What the indoor units proposed for the rooms are fed with: refrigerant, or water (fan coils) in two or four pipes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnitFluid {
+    #[default]
+    Refrigerant,
+    TwoPipes,
+    FourPipes,
+}
+
+impl UnitFluid {
+    pub const ALL: [UnitFluid; 3] = [UnitFluid::Refrigerant, UnitFluid::TwoPipes, UnitFluid::FourPipes];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            UnitFluid::Refrigerant => "refrigerant",
+            UnitFluid::TwoPipes => "twoPipes",
+            UnitFluid::FourPipes => "fourPipes",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<UnitFluid> {
+        UnitFluid::ALL.into_iter().find(|f| f.name().eq_ignore_ascii_case(text.trim()))
+    }
+
+    /// The kind of the group outdoors that feeds them.
+    pub fn outdoor_kind(self) -> super::EquipmentKind {
+        if self == UnitFluid::Refrigerant { super::EquipmentKind::SplitOutdoor } else { super::EquipmentKind::Chiller }
+    }
+}
+
 /// What the cooling load is worked out with, past the walls the heating load has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -110,6 +141,8 @@ pub struct CoolingSettings {
     pub storage: f64,
     /// The kind of indoor unit proposed for each room.
     pub unit_kind: super::EquipmentKind,
+    /// What the units proposed are fed with.
+    pub unit_fluid: UnitFluid,
 }
 
 impl Default for CoolingSettings {
@@ -135,6 +168,7 @@ impl Default for CoolingSettings {
             occupied_to: 18,
             storage: 1.0,
             unit_kind: super::EquipmentKind::Cassette,
+            unit_fluid: UnitFluid::Refrigerant,
         }
     }
 }
@@ -402,7 +436,8 @@ impl crate::Drawing {
                     l.equipment_w = c.equipment_w_m2 * area;
                 }
                 // The fresh air while occupied (less what is recovered, on the sensible part), the air that leaks in at any hour.
-                let (sens_q, lat_q) = if occupied { (heat.air_counted(fresh * (1.0 - heat.recovery), leak), heat.air_counted(fresh, leak)) } else { (leak, leak) };
+                let (sens_q, lat_q) =
+                    if occupied { (heat.air_counted(fresh * (1.0 - heat.recovery), leak), heat.air_counted(fresh, leak)) } else { (leak, leak) };
                 l.air_w = AIR_HEAT * sens_q * dt;
                 l.latent_w = AIR_LATENT * lat_q * (x_out - x_in) + if occupied { p.occupants as f64 * c.person_latent_w } else { 0.0 };
                 if l.total_w() > r.peak.total_w() || r.hours.is_empty() {
@@ -441,10 +476,21 @@ impl crate::Drawing {
     }
 }
 
-/// The smallest model of `kind` among `models` that gives `cool_w` W of cold and, for a model whose heating is known, `heat_w` W of heat;
-/// `None` when none is strong enough.
-pub fn unit_for(models: &[super::EquipmentModel], kind: super::EquipmentKind, cool_w: f64, heat_w: f64) -> Option<super::EquipmentModel> {
+/// The smallest model of `kind` fed with `fluid`, among `models`, that gives `cool_w` W of cold and, for a model whose heating is known, `heat_w` W of heat;
+/// `None` when none is strong enough. The caller says so when the heating of the model is not known: the winter was not checked.
+pub fn unit_for(
+    models: &[super::EquipmentModel],
+    (kind, fluid): (super::EquipmentKind, UnitFluid),
+    cool_w: f64,
+    heat_w: f64,
+) -> Option<super::EquipmentModel> {
+    let four = match fluid {
+        UnitFluid::Refrigerant => None,
+        UnitFluid::TwoPipes => Some(false),
+        UnitFluid::FourPipes => Some(true),
+    };
     super::equipment_models_of(models, kind)
         .into_iter()
+        .filter(|m| kind.is_outdoor() || m.water.map(|c| c.four_pipes) == four)
         .find(|m| m.capacity_kw.is_some_and(|c| c * 1000.0 >= cool_w) && m.heating_kw.is_none_or(|h| h * 1000.0 >= heat_w))
 }

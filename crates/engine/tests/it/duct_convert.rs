@@ -441,6 +441,8 @@ fn block_and_layer_names_say_what_they_are_word_by_word() {
         "Bouche de soufflage - Collet rond à face rectangulaire",
         "CLEV-Bouche VMC - Ø125",
         "Thermostat d'ambiance",
+        "Ventilo-convecteur gainable 4 tubes",
+        "Ventilo-convecteur",
     ] {
         lines(&mut s, &[([0.0, 0.0], [600.0, 0.0]), ([600.0, 0.0], [600.0, 600.0])]);
         let drawn: Vec<String> = s
@@ -462,7 +464,14 @@ fn block_and_layer_names_say_what_they_are_word_by_word() {
     assert_eq!(guess("Bouche de soufflage - Collet rond à face rectangulaire").as_deref(), Some("supplyTerminal"));
     assert_eq!(guess("CLEV-Bouche VMC - Ø125").as_deref(), Some("extractTerminal"));
     assert_eq!(guess("Thermostat d'ambiance").as_deref(), Some("control:thermostat"));
+    // A fan coil is known by its shape too; the word alone is left to the user.
+    assert_eq!(guess("Ventilo-convecteur gainable 4 tubes").as_deref(), Some("ducted:water"));
+    assert_eq!(guess("Ventilo-convecteur").as_deref(), Some("ignore"));
     assert_eq!(seen["layerKind"]["VRV BUREAUX RDC"], "refrigerantPair");
+    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Ventilo-convecteur gainable 4 tubes", "as": "ducted:water" }] })).unwrap();
+    assert_eq!(done["objects"], 2, "{done}");
+    let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).unwrap();
+    assert!(unit.water.is_some_and(|c| c.four_pipes), "{unit:?}");
 }
 
 #[test]
@@ -620,7 +629,9 @@ fn the_power_given_to_a_unit_wins_over_the_one_its_label_says() {
     }
     block_of(&mut s, "Cassette 4 voies", &cassette, [5000.0, 0.0]);
     s.execute("mtext", &json!({ "at": [5400.0, 900.0], "text": "P.F : 3,4kW", "height": 100 })).unwrap();
-    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "capacityKw": 5.6, "heatingKw": 6.3 }] })).unwrap();
+    let done = s
+        .execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "capacityKw": 5.6, "heatingKw": 6.3 }] }))
+        .unwrap();
     assert_eq!(done["problems"], json!([]));
     let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
     assert_eq!((unit.capacity_kw, unit.heating_kw), (Some(5.6), Some(6.3)));
@@ -634,7 +645,8 @@ fn the_lines_and_polylines_of_a_layer_become_cables_of_a_circuit_and_a_section()
     s.execute("pline", &json!({ "points": [[0, 1000], [3000, 1000], [3000, 3000]] })).unwrap();
     let before = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::cable_of(e).is_some()).count();
     assert_eq!(before, 0);
-    let r = s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:lighting", "circuit": "TD1-C2", "size": "3G1.5" }] })).unwrap();
+    let r =
+        s.execute("ductconvert", &json!({ "layers": [{ "name": "ELEC", "as": "cable:lighting", "circuit": "TD1-C2", "size": "3G1.5" }] })).unwrap();
     assert_eq!(r["problems"], json!([]), "{r}");
     let cables: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::cable_of(e)).collect();
     assert_eq!(cables.len(), 3, "one run per segment: {r}");
@@ -653,7 +665,8 @@ fn a_library_model_chosen_for_a_unit_gives_its_size_and_its_power() {
         cassette.push((a, b));
     }
     block_of(&mut s, "Cassette 4 voies", &cassette, [5000.0, 0.0]);
-    let done = s.execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "model": "Cassette 950 10 kW" }] })).unwrap();
+    let done =
+        s.execute("ductconvert", &json!({ "blocks": [{ "name": "Cassette 4 voies", "as": "cassette", "model": "Cassette 950 10 kW" }] })).unwrap();
     assert_eq!(done["problems"], json!([]), "{done}");
     let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).expect("a unit");
     assert_eq!((unit.length_mm, unit.capacity_kw), (950.0, Some(10.0)));
@@ -681,7 +694,10 @@ fn with_blocks(layers: &[&str], blocks: Vec<(&str, Vec<(&str, cadcraft_doc::Enti
 }
 
 fn seg(a: [f64; 2], b: [f64; 2]) -> cadcraft_doc::EntityKind {
-    cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: cadcraft_doc::geom::Vec3::new(a[0], a[1], 0.0), b: cadcraft_doc::geom::Vec3::new(b[0], b[1], 0.0) })
+    cadcraft_doc::EntityKind::Line(cadcraft_doc::Line {
+        a: cadcraft_doc::geom::Vec3::new(a[0], a[1], 0.0),
+        b: cadcraft_doc::geom::Vec3::new(b[0], b[1], 0.0),
+    })
 }
 
 fn outline(layer: &'static str, half: f64) -> Vec<(&'static str, cadcraft_doc::EntityKind)> {
@@ -732,8 +748,24 @@ fn an_assembly_block_is_converted_piece_by_piece_where_it_is_placed() {
         &["Soufflage", "Reprise", "Unites"],
         vec![("Diffuseur", outline("0", 300.0)), ("Grille 600x600", outline("0", 300.0)), ("A$C1F2E3D4C", unit)],
     );
-    let turned = s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, cadcraft_doc::Common { layer: "Unites".into(), ..Default::default() }, reference("A$C1F2E3D4C", [10000.0, 0.0], std::f64::consts::FRAC_PI_2, 1.0)).unwrap();
-    let mirrored = s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, cadcraft_doc::Common { layer: "Unites".into(), ..Default::default() }, reference("A$C1F2E3D4C", [20000.0, 0.0], 0.0, -1.0)).unwrap();
+    let turned = s
+        .doc_mut()
+        .unwrap()
+        .add(
+            &cadcraft_doc::Space::Model,
+            cadcraft_doc::Common { layer: "Unites".into(), ..Default::default() },
+            reference("A$C1F2E3D4C", [10000.0, 0.0], std::f64::consts::FRAC_PI_2, 1.0),
+        )
+        .unwrap();
+    let mirrored = s
+        .doc_mut()
+        .unwrap()
+        .add(
+            &cadcraft_doc::Space::Model,
+            cadcraft_doc::Common { layer: "Unites".into(), ..Default::default() },
+            reference("A$C1F2E3D4C", [20000.0, 0.0], 0.0, -1.0),
+        )
+        .unwrap();
     let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
     let guess = |name: &str| seen["blocks"].as_array().unwrap().iter().find(|b| b["name"] == name).map(|b| b["guess"].clone()).unwrap_or_default();
     assert_eq!(guess("A$C1F2E3D4C"), "ducted", "{seen}");
@@ -752,7 +784,14 @@ fn an_assembly_block_is_converted_piece_by_piece_where_it_is_placed() {
     let at = made_at(&s, &done);
     let near = |x: f64, y: f64| at.iter().any(|p| (p.x - x).abs() < 50.0 && (p.y - y).abs() < 50.0);
     // Turned a quarter: +x of the block goes up; mirrored: it goes left.
-    for (x, y, what) in [(10000.0, 2000.0, "turned diffuser"), (10000.0, -2000.0, "turned grille"), (18000.0, 0.0, "mirrored diffuser"), (22000.0, 0.0, "mirrored grille"), (10000.0, 0.0, "turned unit"), (20000.0, 0.0, "mirrored unit")] {
+    for (x, y, what) in [
+        (10000.0, 2000.0, "turned diffuser"),
+        (10000.0, -2000.0, "turned grille"),
+        (18000.0, 0.0, "mirrored diffuser"),
+        (22000.0, 0.0, "mirrored grille"),
+        (10000.0, 0.0, "turned unit"),
+        (20000.0, 0.0, "mirrored unit"),
+    ] {
         assert!(near(x, y), "{what} at {x}, {y}: {at:?}");
     }
     let d = s.doc().unwrap();
@@ -765,7 +804,10 @@ fn a_duct_drawn_as_a_block_or_a_thick_polyline_is_a_duct() {
     let mut s = with_blocks(
         &["Reprise", "Murs"],
         vec![
-            ("*U12", vec![("0", seg([0.0, -125.0], [3000.0, -125.0])), ("0", seg([0.0, 0.0], [3000.0, 0.0])), ("0", seg([0.0, 125.0], [3000.0, 125.0]))]),
+            (
+                "*U12",
+                vec![("0", seg([0.0, -125.0], [3000.0, -125.0])), ("0", seg([0.0, 0.0], [3000.0, 0.0])), ("0", seg([0.0, 125.0], [3000.0, 125.0]))],
+            ),
             ("Grille", outline("0", 300.0)),
         ],
     );
@@ -776,7 +818,10 @@ fn a_duct_drawn_as_a_block_or_a_thick_polyline_is_a_duct() {
     s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Reprise"), reference("Grille", [0.0, -5000.0], 0.0, 1.0)).unwrap();
     let thick = |y: f64| {
         cadcraft_doc::EntityKind::LwPolyline(cadcraft_doc::LwPolyline {
-            vertices: vec![cadcraft_doc::geom::PolyVertex { p: cadcraft_doc::geom::Vec2::new(0.0, y), ..Default::default() }, cadcraft_doc::geom::PolyVertex { p: cadcraft_doc::geom::Vec2::new(4000.0, y), ..Default::default() }],
+            vertices: vec![
+                cadcraft_doc::geom::PolyVertex { p: cadcraft_doc::geom::Vec2::new(0.0, y), ..Default::default() },
+                cadcraft_doc::geom::PolyVertex { p: cadcraft_doc::geom::Vec2::new(4000.0, y), ..Default::default() },
+            ],
             closed: false,
             const_width: 200.0,
             elevation: 0.0,
@@ -786,7 +831,8 @@ fn a_duct_drawn_as_a_block_or_a_thick_polyline_is_a_duct() {
     s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Reprise"), thick(3000.0)).unwrap();
     s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Murs"), thick(6000.0)).unwrap();
     let seen = s.execute("ductconvert", &json!({ "layers": ["Reprise", "Murs"], "preview": true })).unwrap();
-    let counted: Vec<(String, u64)> = seen["runs"].as_array().unwrap().iter().map(|r| (r["size"].as_str().unwrap().to_string(), r["count"].as_u64().unwrap())).collect();
+    let counted: Vec<(String, u64)> =
+        seen["runs"].as_array().unwrap().iter().map(|r| (r["size"].as_str().unwrap().to_string(), r["count"].as_u64().unwrap())).collect();
     assert_eq!(counted, [("Ø200".to_string(), 1), ("Ø250".to_string(), 2)], "the blocks and the polyline on the return layer, not the wall: {seen}");
     let done = s.execute("ductconvert", &json!({ "layers": ["Reprise"], "hide": true })).unwrap();
     assert!(!s.doc().unwrap().entity(duct).unwrap().common.visible, "the block drawing the duct is set aside: {done}");

@@ -4785,7 +4785,6 @@ echo	Rooms found: {a} ({b} names without an outline)	Locaux trouvés : {a} ({b} 
 	None strong enough	Aucune assez puissante
 	Floor-standing	Console
 	Outdoor unit proposed: {u}	Groupe extérieur proposé : {u}
-	No split outdoor unit is strong enough: several groups or a VRF system.	Aucun groupe split assez puissant : plusieurs groupes ou un système DRV.
 echo	Outdoor group: {a}	Groupe extérieur : {a}
 	Detailed (bridges by junction, Uw worked out)	Détaillée (ponts thermiques par liaison, Uw calculé)
 	Insulation of the walls	Isolation des murs
@@ -5676,3 +5675,47 @@ echo	{name}: part of the floor is left, a loop did not fit	{name} : une partie d
 echo	{name}: {n} loops: several manifolds are more usual, put another one nearer to some of the rooms	{name} : {n} boucles : plusieurs collecteurs sont plus courants, en poser un autre plus près d’une partie des pièces
 echo	No heated floor: place them with Place Heated Floors.	Pas de plancher chauffant : les poser avec « Poser les planchers chauffants ».
 echo	{tag}  {room}  {m} m  {f} l/min  {k} kPa  to set: {s} kPa	{tag}  {room}  {m} m  {f} l/min  {k} kPa  à régler : {s} kPa
+	Heat-pump chiller	Groupe d'eau glacée réversible
+	Multi-split outdoor	Groupe multi-split
+	Split outdoor compact	Groupe split compact
+	Split outdoor	Groupe split
+	High-pressure ducted	Gainable haute pression
+	Slim ducted	Gainable extra-plat
+	Fan coil cassette	Ventilo cassette
+	Fan coil ducted	Ventilo gainable
+	Fan coil floor	Ventilo console
+	Fan coil ceiling	Ventilo plafonnier
+	Hydraulic module wall	Module hydraulique mural
+	Hydraulic module floor	Module hydraulique au sol
+	In-row cooler	Climatiseur entre baies
+	Pool dehumidifier unit	Centrale de déshumidification
+	Pool dehumidifier	Déshumidificateur de piscine
+	VRV	VRV
+	Air/water heat pump	Pompe à chaleur air/eau
+	pipes	tubes
+	loops	départs
+	tank	ballon
+	(wall)	(mural)
+	(ducted)	(gainable)
+	Fan coil, cassette	Ventilo cassette
+	Fan coil, ducted	Ventilo gainable
+	Fan coil, ceiling unit	Ventilo plafonnier
+	Fan coil, floor unit	Ventilo console
+	Fed with	Alimentation
+	Water, 2 pipes	Eau, 2 tubes
+	Water, 4 pipes	Eau, 4 tubes
+	Chilled water, flow/return (°C)	Eau glacée, départ/retour (°C)
+	Hot water, flow/return (°C)	Eau chaude, départ/retour (°C)
+	Water connections (DN)	Raccords d'eau (DN)
+	Hot water connections (DN)	Raccords d'eau chaude (DN)
+	Condensate connection (mm)	Raccord des condensats (mm)
+	Loss in the coil, cooling (kPa)	Perte de charge, froid (kPa)
+	Loss in the coil, heating (kPa)	Perte de charge, chaud (kPa)
+	Chilled water flow	Débit d'eau glacée
+	Hot water flow	Débit d'eau chaude
+	Units proposed whose heating power is not known: {n}. The winter is not checked for them.	Unités proposées sans puissance chaude connue : {n}. L'hiver n'est pas vérifié pour elles.
+	No outdoor unit of the library is strong enough: several groups, or another system.	Aucun groupe de la bibliothèque n'est assez puissant : plusieurs groupes, ou un autre système.
+echo	Units proposed whose heating power is not known: {n}. The winter is not checked for them.	Unités proposées sans puissance chaude connue : {n}. L’hiver n’est pas vérifié pour elles.
+echo	{name}: a {n}-pipe fan coil that lacks a water pipe, flow or return	{name} : il manque un tuyau d’eau, départ ou retour, à ce ventilo-convecteur {n} tubes
+echo	{name}: no condensate drain ends on this fan coil	{name} : aucune évacuation de condensats n’arrive à ce ventilo-convecteur
+echo	{name}: its water changes by {a} K, the {tag} network is sized for {b} K	{name} : son eau varie de {a} K, le réseau {tag} est dimensionné pour {b} K

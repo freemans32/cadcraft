@@ -1,9 +1,9 @@
 //! The Heating Load dialog (HEATLOAD typed with no parameters, or the HVAC tab): the drawing's settings for the heating load, and the load
 //! of each heated room as a table. Calculate runs HEATLOAD, which keeps the settings and writes the load on each room's label.
 
-use cadcraft_doc::{FloorOver, 
-    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, EmitterKind, EmitterNeed, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod,
-    HeatRoof, Insulation, Shading, ValueSource, FloorShape,
+use cadcraft_doc::{
+    BuildPeriod, ClimateZone, CoolLoad, CoolingSettings, DoorKind, EmitterKind, EmitterNeed, FloorOver, FloorShape, Frame, Glazing, HeatLoad,
+    HeatLoadSettings, HeatMethod, HeatRoof, Insulation, Shading, ValueSource,
 };
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
@@ -27,6 +27,8 @@ pub struct HeatLoadDlgState {
     pub outdoor: Option<String>,
     /// The split outdoor unit proposed for each dwelling of `cool`, in its order.
     pub dwelling_units: Vec<Option<String>>,
+    /// How many of the units proposed do not say what they heat.
+    pub winter_unknown: usize,
     pub message: Option<String>,
     pub error: bool,
     pub raise: bool,
@@ -107,23 +109,28 @@ fn preview(app: &mut CadApp) {
         match r {
             Ok((l, c)) => {
                 let models = app.session.doc().map(|d| d.available_equipment_models()).unwrap_or_default();
-                st.units = c
+                let fluid = s.cooling.unit_fluid;
+                let units: Vec<Option<cadcraft_doc::EquipmentModel>> = c
                     .rooms
                     .iter()
                     .map(|r| {
                         let heat_w = l.rooms.iter().find(|h| h.handle == r.handle).map_or(0.0, |h| h.total_w);
-                        cadcraft_doc::unit_for(&models, s.cooling.unit_kind, r.peak.total_w(), heat_w).map(|m| m.name)
+                        cadcraft_doc::unit_for(&models, (s.cooling.unit_kind, fluid), r.peak.total_w(), heat_w)
                     })
                     .collect();
+                st.winter_unknown = units.iter().flatten().filter(|m| m.heating_kw.is_none()).count();
+                st.units = units.into_iter().map(|m| m.map(|m| crate::palettes::objects::model_label(&m.name))).collect();
                 st.dwelling_units = c
                     .dwellings
                     .iter()
                     .map(|dw| {
                         let heating = l.dwellings.iter().find(|h| h.name == dw.name).map_or(0.0, |h| h.total_w);
-                        cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, dw.peak_w, heating).map(|m| m.name)
+                        cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), dw.peak_w, heating)
+                            .map(|m| crate::palettes::objects::model_label(&m.name))
                     })
                     .collect();
-                st.outdoor = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, c.peak_w, l.total_w).map(|m| m.name);
+                st.outdoor = cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), c.peak_w, l.total_w)
+                    .map(|m| crate::palettes::objects::model_label(&m.name));
                 (st.load, st.cool, st.error) = (Some(l), Some(c), false);
             }
             Err(e) => (st.message, st.error) = (Some(e), true),
@@ -177,7 +184,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "outdoorRh": c.outdoor_rh, "insideRh": c.inside_rh, "solarFactor": c.solar_factor, "shading": c.shading.key(),
         "absorptance": c.absorptance, "personSensible": c.person_sensible_w, "personLatent": c.person_latent_w, "lighting": c.lighting_w_m2,
         "equipment": c.equipment_w_m2, "occupiedFrom": c.occupied_from, "occupiedTo": c.occupied_to, "storage": c.storage,
-        "unitKind": unit_kind,
+        "unitKind": unit_kind, "unitFluid": c.unit_fluid.name(),
     });
     if let (Some(all), Value::Object(more)) = (v.as_object_mut(), cooling) {
         all.extend(more);
@@ -219,14 +226,21 @@ fn calculate(app: &mut CadApp) {
 /// Works the load out with the settings shown, then puts the radiators it asks for (RADIATORS).
 fn place_radiators(app: &mut CadApp) {
     calculate(app);
-    let Some(ask) = app.heat_load_dlg.as_ref().filter(|st| !st.error).map(|st| json!({ "type": st.panels.name(), "height": st.panel_height })) else { return };
+    let Some(ask) = app.heat_load_dlg.as_ref().filter(|st| !st.error).map(|st| json!({ "type": st.panels.name(), "height": st.panel_height })) else {
+        return;
+    };
     let r = app.run("radiators", ask);
     if let Some(st) = app.heat_load_dlg.as_mut() {
         (st.message, st.error) = match r {
             Ok(v) => {
                 let state = |k: &str| v["rooms"].as_array().into_iter().flatten().filter(|r| r["state"] == k).count();
                 let n = v["created"].as_array().map_or(0, Vec::len);
-                let said = crate::tf!("Radiators placed: {n}. Rooms that have some already: {has}. Rooms without enough wall: {short}.", n = n, has = state("has"), short = state("short"));
+                let said = crate::tf!(
+                    "Radiators placed: {n}. Rooms that have some already: {has}. Rooms without enough wall: {short}.",
+                    n = n,
+                    has = state("has"),
+                    short = state("short")
+                );
                 (Some(said.to_string()), state("short") + state("tooCold") > 0)
             }
             Err(e) => (Some(e), true),
@@ -237,7 +251,10 @@ fn place_radiators(app: &mut CadApp) {
 /// Works the load out with the settings shown, then lays the heated floors it asks for (UNDERFLOOR).
 fn place_floors(app: &mut CadApp) {
     calculate(app);
-    let Some(ask) = app.heat_load_dlg.as_ref().filter(|st| !st.error).map(|st| json!({ "shape": st.floor_shape.name(), "maxPitch": st.floor_pitch })) else { return };
+    let Some(ask) = app.heat_load_dlg.as_ref().filter(|st| !st.error).map(|st| json!({ "shape": st.floor_shape.name(), "maxPitch": st.floor_pitch }))
+    else {
+        return;
+    };
     let r = app.run("underfloor", ask);
     if let Some(st) = app.heat_load_dlg.as_mut() {
         (st.message, st.error) = match r {
@@ -277,7 +294,12 @@ fn report(app: &mut CadApp) {
 
 fn write_report(app: &mut CadApp, path: &str) {
     let Some(settings) = app.heat_load_dlg.as_ref().map(|st| st.settings.clone()) else { return };
-    let title = app.session.state().ok().and_then(|st| st.path.clone()).and_then(|p| std::path::Path::new(&p).file_stem().map(|n| n.to_string_lossy().into_owned()));
+    let title = app
+        .session
+        .state()
+        .ok()
+        .and_then(|st| st.path.clone())
+        .and_then(|p| std::path::Path::new(&p).file_stem().map(|n| n.to_string_lossy().into_owned()));
     let mut all = params(&settings);
     all["path"] = json!(std::path::Path::new(path).with_extension("xlsx").display().to_string());
     all["title"] = json!(title.unwrap_or_default());
@@ -684,12 +706,29 @@ fn cooling_ui(ui: &mut egui::Ui, c: &mut CoolingSettings, glazing_g: f64, drawn_
             },
         );
         ui.end_row();
+        use cadcraft_doc::UnitFluid as F;
+        ch |= combo(ui, "cl_unit_fluid", "Fed with", &mut c.unit_fluid, &F::ALL, |f| {
+            crate::i18n::t(match f {
+                F::Refrigerant => "Refrigerant",
+                F::TwoPipes => "Water, 2 pipes",
+                F::FourPipes => "Water, 4 pipes",
+            })
+        });
+        ui.end_row();
     });
     ui.label(crate::tl!("Clear sky worked out for the latitude and the month, solar hours (summer time is about 2 h ahead). Solar factors, protections and gains per occupant are estimates, to check."));
     ch
 }
 
-fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, storage: f64, units: &[Option<String>], outdoor: Option<&str>, dwelling_units: &[Option<String>]) {
+fn cool_results_ui(
+    ui: &mut egui::Ui,
+    c: &CoolLoad,
+    storage: f64,
+    units: &[Option<String>],
+    outdoor: Option<&str>,
+    dwelling_units: &[Option<String>],
+    winter_unknown: usize,
+) {
     if c.rooms.is_empty() {
         ui.label(crate::tl!("No cooled room: draw the rooms with Space (Draw > HVAC > Space)."));
         return;
@@ -738,8 +777,17 @@ fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, storage: f64, units: &[Optio
             h = w(heavy)
         ));
         if storage >= 1.0 {
-            ui.label(RichText::new(crate::tl!("Light inertia counted: the walls store nothing of the sun. It is the prudent value; the units may be larger than needed.")).color(Tokens::get().warn));
+            ui.label(
+                RichText::new(crate::tl!(
+                    "Light inertia counted: the walls store nothing of the sun. It is the prudent value; the units may be larger than needed."
+                ))
+                .color(Tokens::get().warn),
+            );
         }
+    }
+    if winter_unknown > 0 {
+        let text = crate::tf!("Units proposed whose heating power is not known: {n}. The winter is not checked for them.", n = winter_unknown);
+        ui.label(RichText::new(format!("⚠ {text}")).color(Tokens::get().warn));
     }
     ui.label(crate::tl!("Each room's peak sizes its indoor unit; the building's sizes the outdoor unit."));
     for (dw, unit) in c.dwellings.iter().zip(dwelling_units.iter().chain(std::iter::repeat(&None))) {
@@ -753,9 +801,10 @@ fn cool_results_ui(ui: &mut egui::Ui, c: &CoolLoad, storage: f64, units: &[Optio
     }
     match outdoor {
         Some(u) => ui.label(crate::tf!("Outdoor unit proposed: {u}", u = u)),
-        None => {
-            ui.label(RichText::new(crate::tl!("No split outdoor unit is strong enough: several groups or a VRF system.")).color(Tokens::get().warn))
-        }
+        None => ui.label(
+            RichText::new(crate::tl!("No outdoor unit of the library is strong enough: several groups, or another system."))
+                .color(Tokens::get().warn),
+        ),
     };
 }
 
@@ -877,7 +926,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal, mut floors) = (false, false, false, false, false, false, false, false);
+    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal, mut floors) =
+        (false, false, false, false, false, false, false, false);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
@@ -885,29 +935,35 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let base_temps = &mut app.base_temps;
     let styled_m2: f64 = st.load.iter().flat_map(|l| &l.rooms).map(|r| r.walls_from_styles_m2).sum();
     let raise = std::mem::take(&mut st.raise);
-    let tool = crate::detach::Tool { key: "heatload", title: crate::tl!("Heating and Cooling Load").to_string(), size: vec2(820.0, 600.0), raise, scroll: true };
+    let tool = crate::detach::Tool {
+        key: "heatload",
+        title: crate::tl!("Heating and Cooling Load").to_string(),
+        size: vec2(820.0, 600.0),
+        raise,
+        scroll: true,
+    };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
-            step = crate::stepsline::line(ui, &steps, crate::stepsline::Step::Load);
-            // Its settings one below the other in a narrow screen or window.
-            let narrow = ui.ctx().content_rect().width() < TWO_FIELDS_WIDTH;
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut st.cooling, false, crate::tl!("Heating"));
-                ui.selectable_value(&mut st.cooling, true, crate::tl!("Cooling"));
-            });
-            ui.separator();
-            egui::CollapsingHeader::new(RichText::new(crate::tl!("Walls, windows and air")).strong())
-                .id_salt("hl_walls")
-                .default_open(!st.cooling)
-                .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow, styled_m2));
-            egui::CollapsingHeader::new(RichText::new(crate::tl!("Site: department and altitude")).strong())
-                .id_salt("hl_site")
-                .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));
-            if st.cooling {
-                let g = cadcraft_doc::glazing_g(st.settings.glazing());
-                changed |= cooling_ui(ui, &mut st.settings.cooling, g, drawn_north, narrow);
-            }
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
+        step = crate::stepsline::line(ui, &steps, crate::stepsline::Step::Load);
+        // Its settings one below the other in a narrow screen or window.
+        let narrow = ui.ctx().content_rect().width() < TWO_FIELDS_WIDTH;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut st.cooling, false, crate::tl!("Heating"));
+            ui.selectable_value(&mut st.cooling, true, crate::tl!("Cooling"));
+        });
+        ui.separator();
+        egui::CollapsingHeader::new(RichText::new(crate::tl!("Walls, windows and air")).strong())
+            .id_salt("hl_walls")
+            .default_open(!st.cooling)
+            .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow, styled_m2));
+        egui::CollapsingHeader::new(RichText::new(crate::tl!("Site: department and altitude")).strong())
+            .id_salt("hl_site")
+            .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));
+        if st.cooling {
+            let g = cadcraft_doc::glazing_g(st.settings.glazing());
+            changed |= cooling_ui(ui, &mut st.settings.cooling, g, drawn_north, narrow);
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
                 calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
                 hand_over = ui
                     .button(crate::tl!("Report to hand over (Excel)"))
@@ -979,16 +1035,16 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     ui.label(RichText::new(m).color(c));
                 }
             });
-            ui.separator();
-            left_out_ui(ui, &st.settings, st.cooling);
-            if st.cooling {
-                if let Some(c) = &st.cool {
-                    cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units);
-                }
-            } else if let Some(l) = &st.load {
-                results_ui(ui, l, st.away);
+        ui.separator();
+        left_out_ui(ui, &st.settings, st.cooling);
+        if st.cooling {
+            if let Some(c) = &st.cool {
+                cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units, st.winter_unknown);
             }
-        });
+        } else if let Some(l) = &st.load {
+            results_ui(ui, l, st.away);
+        }
+    });
     if changed {
         preview(app);
     }

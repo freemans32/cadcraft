@@ -1,9 +1,9 @@
 //! HEATLOAD: the heating load of each heated room (space) of the drawing, from the walls and openings drawn around it, its height, its
 //! fresh air and the drawing's settings (period of construction, climatic zone, outdoor temperature of reference…), which it changes and keeps.
 
-use cadcraft_doc::{FloorOver, 
-    BuildPeriod, ClimateZone, CoolLoad, DoorKind, EmitterKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation,
-    RoomCooling, RoomLoad, Shading, ValueSource,
+use cadcraft_doc::{
+    BuildPeriod, ClimateZone, CoolLoad, DoorKind, EmitterKind, FloorOver, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof,
+    Insulation, RoomCooling, RoomLoad, Shading, ValueSource,
 };
 use serde_json::{Value, json};
 
@@ -68,6 +68,7 @@ const KEYS: &[&str] = &[
     "airAdded",
     "insulation",
     "unitKind",
+    "unitFluid",
 ];
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -92,8 +93,8 @@ pub fn specs() -> Vec<CommandSpec> {
              counter-clockwise from x; 90: up), month? (1 to 12), outdoorMax? (°C at the hottest hour; null: not given), dailyRange? (K), outdoorRh? insideRh? (0 to 1), \
              solarFactor? (g of the windows with their protection; null: the glazing's times the shading's), shading?: none|inner|outer, \
              absorptance? (0 to 1), personSensible? personLatent? (W each), lighting? equipment? (W/m²), occupiedFrom? occupiedTo? (solar hours), \
-             storage? (share of the sun that is load at once), inertia?: light|medium|heavy (sets storage: 1, 0.8, 0.65), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
-             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, dwellings: [{name, rooms, peakHour, cooling, \
+             storage? (share of the sun that is load at once), inertia?: light|medium|heavy (sets storage: 1, 0.8, 0.65), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), unitFluid?: refrigerant|twoPipes|fourPipes (what it is fed with; water: a fan coil), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
+             peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null), unitHeatingUnknown (true: the model does not say what it heats, the winter was not checked)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit, or chiller for fan coils, covering both, or null)}, dwellings: [{name, rooms, peakHour, cooling, \
          heating, unit}] (each dwelling's rooms added up hour by hour, and its own outdoor unit), hours: [[hour, W]], peakHour, \
              peak (W, the building's), peakByInertia: {light, medium, heavy} (W), sumOfPeaks, area, solarFactor, uncooled, notCounted: [roof] (when roof was never given), supposed: [outdoorMax] (never given)}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
         ),
@@ -333,6 +334,9 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     })? {
         c.unit_kind = k;
     }
+    if let Some(f) = word(cmd, p, "unitFluid", cadcraft_doc::UnitFluid::parse)? {
+        c.unit_fluid = f;
+    }
     s.validate().map_err(|e| bad(cmd, e.to_string()))?;
     Ok(s)
 }
@@ -439,14 +443,16 @@ fn cooling_value(r: &RoomCooling) -> Value {
 }
 
 /// The result of a cooling calculation as a command returns it.
-pub fn cool_value(c: &CoolLoad, storage: f64, units: &[Option<String>]) -> Value {
+pub fn cool_value(c: &CoolLoad, storage: f64, units: &[Option<cadcraft_doc::EquipmentModel>]) -> Value {
     let rooms: Vec<Value> = c
         .rooms
         .iter()
         .enumerate()
         .map(|(i, r)| {
             let mut v = cooling_value(r);
-            v["unit"] = json!(units.get(i).cloned().flatten());
+            let unit = units.get(i).and_then(Option::as_ref);
+            v["unit"] = json!(unit.map(|m| &m.name));
+            v["unitHeatingUnknown"] = json!(unit.is_some_and(|m| m.heating_kw.is_none()));
             v
         })
         .collect();
@@ -464,27 +470,28 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     let storage = settings.cooling.storage;
     let load = s.doc()?.cool_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
     // The indoor unit proposed for each room: the smallest of the kind chosen that covers its cold and its heat.
-    let (units, outdoor, dwellings): (Vec<Option<String>>, Value, Value) = {
+    let fluid = settings.cooling.unit_fluid;
+    let (units, outdoor, dwellings): (Vec<Option<cadcraft_doc::EquipmentModel>>, Value, Value) = {
         let d = s.doc()?;
         let models = d.available_equipment_models();
         let heat = d.heat_load(&settings).map_err(|e| bad(COOL, e.to_string()))?;
-        let units: Vec<Option<String>> = load
+        let units: Vec<Option<cadcraft_doc::EquipmentModel>> = load
             .rooms
             .iter()
             .map(|r| {
                 let heat_w = heat.rooms.iter().find(|h| h.handle == r.handle).map_or(0.0, |h| h.total_w);
-                cadcraft_doc::unit_for(&models, settings.cooling.unit_kind, r.peak.total_w(), heat_w).map(|m| m.name)
+                cadcraft_doc::unit_for(&models, (settings.cooling.unit_kind, fluid), r.peak.total_w(), heat_w)
             })
             .collect();
         // The outdoor group: the building's peak of cold (the rooms do not all peak together) and its whole heating load.
-        let group = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, load.peak_w, heat.total_w);
+        let group = cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), load.peak_w, heat.total_w);
         // A dwelling has its own outdoor unit: its peak and its heating load.
         let dwellings: Vec<Value> = load
             .dwellings
             .iter()
             .map(|dw| {
                 let heating = heat.dwellings.iter().find(|h| h.name == dw.name).map_or(0.0, |h| h.total_w);
-                let unit = cadcraft_doc::unit_for(&models, cadcraft_doc::EquipmentKind::SplitOutdoor, dw.peak_w, heating).map(|m| m.name);
+                let unit = cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), dw.peak_w, heating).map(|m| m.name);
                 json!({ "name": dw.name, "rooms": dw.rooms, "peakHour": dw.peak_hour, "cooling": dw.peak_w, "heating": heating, "unit": unit })
             })
             .collect();
@@ -531,6 +538,10 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(u) = outdoor["unit"].as_str() {
         s.echo(format!("Outdoor group: {u}"));
     }
+    let winter = units.iter().flatten().filter(|m| m.heating_kw.is_none()).count();
+    if winter > 0 {
+        s.echo(format!("Units proposed whose heating power is not known: {winter}. The winter is not checked for them."));
+    }
     let mut v = cool_value(&load, storage, &units);
     v["notCounted"] = json!(roof_left);
     v["supposed"] = json!(outdoor_left);
@@ -544,7 +555,8 @@ fn run_report(s: &mut Session, p: &Value) -> Result<Value> {
     let mut own = p.clone();
     let mut text = |key: &str| own.as_object_mut().and_then(|o| o.remove(key)).and_then(|v| v.as_str().map(|t| t.trim().to_string()));
     let (path, title, lang) = (text("path"), text("title").unwrap_or_default(), text("lang").unwrap_or_default());
-    let path = path.filter(|x| !x.is_empty() && x.len() <= 1024 && !x.contains('\0')).ok_or_else(|| bad(REPORT, "`path` is the .xlsx file to write"))?;
+    let path =
+        path.filter(|x| !x.is_empty() && x.len() <= 1024 && !x.contains('\0')).ok_or_else(|| bad(REPORT, "`path` is the .xlsx file to write"))?;
     let path = std::path::Path::new(&path);
     if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("xlsx")) {
         return Err(bad(REPORT, "`path` is an .xlsx file"));
@@ -565,5 +577,7 @@ fn run_report(s: &mut Session, p: &Value) -> Result<Value> {
         std::fs::create_dir_all(dir).map_err(failed)?;
     }
     std::fs::write(path, bytes).map_err(failed)?;
-    Ok(json!({ "path": path.display().to_string(), "total": heat.total_w, "building": heat.building_w(), "peak": cool.peak_w, "rooms": heat.rooms.len() }))
+    Ok(
+        json!({ "path": path.display().to_string(), "total": heat.total_w, "building": heat.building_w(), "peak": cool.peak_w, "rooms": heat.rooms.len() }),
+    )
 }

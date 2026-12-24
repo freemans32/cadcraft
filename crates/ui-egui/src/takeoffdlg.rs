@@ -390,7 +390,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             prices_section(ui, &mut store.settings, t);
             let counts = |list: &[cadcraft_doc::CountQuantity]| -> Vec<Vec<String>> {
                 let size = |c: &cadcraft_doc::CountQuantity| c.size.strip_suffix(" loops").map_or_else(|| c.size.clone(), |n| crate::tf!("{n} loops", n = n).to_string());
-                list.iter().map(|c| vec![crate::i18n::t(&c.name).to_string(), size(c), c.count.to_string(), opt(c.power)]).collect()
+                list.iter().map(|c| vec![crate::palettes::objects::model_label(&c.name), size(c), c.count.to_string(), opt(c.power)]).collect()
             };
             table(ui, "fittings", "Fittings", &["Name", "Size", "Count", "Power"], counts(&t.fittings));
             table(ui, "parts", "Pipework parts", &["Name", "Size", "Count", "Power"], counts(&t.parts));

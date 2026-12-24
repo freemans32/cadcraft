@@ -260,6 +260,7 @@ fn a_pipe_that_ends_in_a_shaft_carries_what_the_floors_above_need() {
         weight_kg: None,
         fans: 0,
         connections: String::new(),
+        water: None,
     };
     d.add_equipment(&Space::Model, Common::default(), &EquipmentParams::from_model(&m, "GE", units), Vec2::ZERO, 0.0).unwrap();
     let mut r = riser(chw());

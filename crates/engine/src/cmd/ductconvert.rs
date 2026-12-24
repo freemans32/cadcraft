@@ -53,7 +53,21 @@ const PIPES: [&str; 11] = [
 /// What a block can become, after `ignore`.
 const TERMINALS: [(&str, &str); 4] =
     [("supplyTerminal", "supply"), ("extractTerminal", "extract"), ("freshTerminal", "fresh"), ("exhaustTerminal", "exhaust")];
-const EQUIPMENT: [&str; 8] = ["cassette", "ducted", "wallUnit", "ceilingUnit", "floorUnit", "splitOutdoor", "vrfOutdoor", "chiller"];
+const EQUIPMENT: [&str; 12] = [
+    "cassette",
+    "ducted",
+    "wallUnit",
+    "ceilingUnit",
+    "floorUnit",
+    "splitOutdoor",
+    "vrfOutdoor",
+    "chiller",
+    // The same units fed with water: fan coils.
+    "cassette:water",
+    "ducted:water",
+    "ceilingUnit:water",
+    "floorUnit:water",
+];
 /// A block that is an elbow, a tee or another fitting is not made: CADCraft draws them. It tells the air of the ducts it sits on.
 const FITTING: &str = "fitting";
 /// The air handling units a block can become: a CTA, a ventilation box (caisson VMC).

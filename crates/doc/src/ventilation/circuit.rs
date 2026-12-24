@@ -120,7 +120,9 @@ impl crate::Drawing {
                     b.total_loss_kpa
                 }
             };
-            let device = once(typed(r.handle), same.and_then(|e| typed(e.handle)));
+            // What was typed on the pipes, else what the fan coil at the end says it loses.
+            let own = || at_device(end).and_then(|q| equipment.get(q)?.unit.as_ref()?.water?.loss(supply.service));
+            let device = once(typed(r.handle), same.and_then(|e| typed(e.handle))).or_else(own);
             if device.is_none() {
                 no_device_loss.push(r.handle);
             }

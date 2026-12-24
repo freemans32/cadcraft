@@ -407,7 +407,11 @@ fn a_heated_floor_and_its_manifold_survive_dxf_and_dwg() {
     use cadcraft_doc::{EquipmentKind, FloorLoopParams, floor_loop_of};
     let mut d = Drawing::new_metric();
     let units = HvacUnits::of(&d);
-    let mut p = FloorLoopParams::new("C1.1", vec![Vec2::new(1e6, 0.0), Vec2::new(1e6 + 4000.0, 0.0), Vec2::new(1e6 + 4000.0, 3000.0), Vec2::new(1e6, 3000.0)], units);
+    let mut p = FloorLoopParams::new(
+        "C1.1",
+        vec![Vec2::new(1e6, 0.0), Vec2::new(1e6 + 4000.0, 0.0), Vec2::new(1e6 + 4000.0, 3000.0), Vec2::new(1e6, 3000.0)],
+        units,
+    );
     p.manifold = "C1".into();
     p.room = "Séjour".into();
     let h = d.add_floor_loop(&Space::Model, Common::default(), p).expect("add loop");
@@ -428,4 +432,21 @@ fn a_heated_floor_and_its_manifold_survive_dxf_and_dwg() {
 
 fn m_outlets(d: &Drawing) -> u32 {
     d.model.iter().find_map(|e| equipment_of(e)).map_or(0, |q| q.outlets)
+}
+
+#[test]
+fn a_fan_coil_keeps_its_water_in_dxf_and_dwg() {
+    let mut d = Drawing::new_metric();
+    let units = HvacUnits::of(&d);
+    let m = equipment_model_named(&cadcraft_doc::standard_equipment_models(), "Fan coil ducted 4 pipes 5 kW").expect("the model");
+    let mut q = EquipmentParams::from_model(&m, "VC1", units);
+    if let Some(c) = &mut q.water {
+        (c.cold_c, c.loss_kpa) = ([8.0, 13.0], Some(18.0));
+    }
+    d.add_equipment(&Space::Model, Common::default(), &q, Vec2::new(0.0, 0.0), 0.0).expect("add");
+    for name in ["coil.dxf", "coil.dwg"] {
+        let bytes = cadcraft_io::write(&d, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = cadcraft_io::read(&bytes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(back.model.iter().find_map(|e| equipment_of(e)), Some(q.clone()), "{name}");
+    }
 }

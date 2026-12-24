@@ -1753,7 +1753,7 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
     let seen = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
     for b in seen["blocks"].as_array().into_iter().flatten() {
         let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
-        let assembly = b["nested"] == json!(true) || kind == "ducted" || (b["fromLayer"] == json!(true) && a.blocks.get("hvac").is_some_and(|l| l.iter().any(|n| block_name(n) == name)));
+        let assembly = b["nested"] == json!(true) || kind.starts_with("ducted") || (b["fromLayer"] == json!(true) && a.blocks.get("hvac").is_some_and(|l| l.iter().any(|n| block_name(n) == name)));
         if assembly && kind != "ignore" && !blocks.iter().any(|x| x["name"] == json!(name)) {
             blocks.push(json!({ "name": name, "as": kind }));
         }
