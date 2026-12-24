@@ -444,7 +444,7 @@ impl crate::Drawing {
                 let size = if a.kind == super::AccessoryKind::Hood {
                     format!("{} L{:.0}{}", a.size_text(), a.length_mm, a.air.map_or(String::new(), |x| format!(" {}", x.tag())))
                 } else {
-                    format!("Ø{:.0}", a.diameter_mm)
+                    format!("Ø{:.0} {}", a.diameter_mm, a.flow_text()).trim_end().to_string()
                 };
                 add_count(&mut t.accessories, &hood_name(&a), &size, None);
             } else if let Some(x) = air_terminal_of(e) {
@@ -453,7 +453,9 @@ impl crate::Drawing {
                     Some(q) => q.count += 1,
                     None => t.terminals.push(TerminalQuantity { model: name.clone(), air: x.air, count: 1, flow_m3h: x.flow_m3h }),
                 }
-                terminals.push((Vec2::new(i.insert.x, i.insert.y), x.air, x.flow_m3h, name));
+                if x.model.kind.is_ducted() {
+                    terminals.push((Vec2::new(i.insert.x, i.insert.y), x.air, x.flow_m3h, name));
+                }
             } else if let Some(u) = ahu_of(e) {
                 // The hoods drawn on its collars are accessories like the others.
                 for (_, _, a) in u.hoods() {
@@ -846,6 +848,9 @@ fn tr(lang: &str, key: &str) -> String {
         "silencer" => "Silencieux",
         "flexConnector" => "Manchette souple",
         "hood" => "Sortie couverte",
+        "motorDamper" => "Registre motorisé",
+        "vavBox" => "Boîte à débit variable",
+        "constantFlow" => "Module à débit constant",
         "Hood with bird mesh" => "Capot avec grillage anti-volatiles",
         "Gooseneck" => "Col de cygne",
         "Roof cap" => "Chapeau de toiture",

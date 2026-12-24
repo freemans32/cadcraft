@@ -19,6 +19,8 @@ fn accessory(kind: AccessoryKind) -> AccessoryParams {
         fixed: false,
         overhang_mm: None,
         hood_model: Default::default(),
+        min_flow_m3h: None,
+        max_flow_m3h: None,
     }
 }
 
@@ -301,4 +303,12 @@ fn a_hood_follows_its_duct_until_it_is_set_by_hand() {
     assert_eq!(of(&d, follows).layer(), super::DUCT_EXHAUST_LAYER);
     assert_eq!(of(&d, fixed).diameter_mm, 250.0, "one set by hand stays as it is");
     assert_eq!(d.refresh_hoods().unwrap(), 0, "nothing more to follow");
+}
+
+#[test]
+fn a_box_writes_its_range_and_a_drawing_without_flows_is_written_as_before() {
+    let vav = AccessoryParams { min_flow_m3h: Some(100.0), max_flow_m3h: Some(800.0), ..accessory(AccessoryKind::VavBox) };
+    assert_eq!(texts(&vav.generate().unwrap()), ["VAV Ø250 100-800 m³/h"]);
+    let written = serde_json::to_string(&accessory(AccessoryKind::Damper)).unwrap();
+    assert!(!written.contains("flow"), "{written}");
 }

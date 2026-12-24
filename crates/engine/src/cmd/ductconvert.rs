@@ -72,7 +72,9 @@ const EQUIPMENT: [&str; 12] = [
 const FITTING: &str = "fitting";
 /// The air handling units a block can become: a CTA, a ventilation box (caisson VMC).
 const AHUS: [&str; 5] = ["doubleFlow", "supplyUnit", "extractUnit", "vmcBox", "stackedDoubleFlow"];
-const ACCESSORIES: [&str; 4] = ["damper", "fireDamper", "silencer", "flexConnector"];
+const ACCESSORIES: [&str; 7] = ["damper", "fireDamper", "silencer", "flexConnector", "motorDamper", "vavBox", "constantFlow"];
+/// A transfer grille: a terminal no duct ends on.
+const TRANSFER: &str = "transferTerminal";
 /// What a block may become through the controls and the electrical tools: `control:<kind of CONTROLADD>`, `elec:<kind of ELECDEVICEADD>`.
 const CONTROLS: [&str; 9] =
     ["thermostat", "roomTemperature", "co2", "humidity", "occupancy", "vrfRemote", "valveActuator", "damperActuator", "controller"];
@@ -633,6 +635,7 @@ fn asked_blocks(p: &Value) -> Result<HashMap<String, (String, bool, String)>> {
             continue;
         }
         if kind != FITTING
+            && kind != TRANSFER
             && !TERMINALS.iter().any(|t| t.0 == kind)
             && !EQUIPMENT.contains(&kind)
             && !AHUS.contains(&kind)

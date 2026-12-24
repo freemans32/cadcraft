@@ -175,7 +175,9 @@ fn damper_settings(ui: &mut egui::Ui, t: &Value) -> Option<Value> {
                 ui.label(n(d, "flowM3h"));
                 ui.strong(n(d, "absorbPa"));
                 ui.label(n(d, "zeta"));
-                if d["damper"] == true {
+                if d["byItself"] == true {
+                    ui.label(crate::tl!("Held by the flow module"));
+                } else if d["damper"] == true {
                     ui.label(crate::tl!("Damper drawn"));
                 } else if d["atTerminal"] == true {
                     ui.label(crate::tl!("At the terminal itself"));

@@ -138,13 +138,14 @@ const LAYER_KINDS: [(&str, &str); 25] = [
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 44] = [
+const BLOCK_KINDS: [(&str, &str); 48] = [
     ("ignore", "Ignore"),
     ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
     ("extractTerminal", "Extract terminal"),
     ("freshTerminal", "Fresh air grille"),
     ("exhaustTerminal", "Exhaust grille"),
+    ("transferTerminal", "Transfer grille"),
     ("cassette", "Cassette"),
     ("ducted", "Ducted unit"),
     ("wallUnit", "Wall unit"),
@@ -163,6 +164,9 @@ const BLOCK_KINDS: [(&str, &str); 44] = [
     ("vmcBox", "Ventilation box (VMC)"),
     ("stackedDoubleFlow", "Compact air handling unit"),
     ("damper", "Damper"),
+    ("motorDamper", "Motorised damper"),
+    ("vavBox", "Variable air volume box"),
+    ("constantFlow", "Constant flow module"),
     ("fireDamper", "Fire damper"),
     ("silencer", "Silencer"),
     ("flexConnector", "Flexible connector"),

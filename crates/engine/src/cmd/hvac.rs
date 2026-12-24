@@ -653,7 +653,7 @@ pub(super) fn run_airterminaladd(s: &mut Session, p: &Value) -> Result<Value> {
     let model = choose_model(s.doc()?, str_param(p, "model").unwrap_or(""), kind, each)?;
     let name = model.name.clone();
     // At 2.50 m unless an altitude was given (null for none).
-    let bottom = super::altitude_param(CMD, p)?.unwrap_or(Some(cadcraft_doc::DEFAULT_TERMINAL_BOTTOM_MM));
+    let bottom = super::altitude_param(CMD, p)?.unwrap_or(Some(model.kind.usual_bottom_mm()));
     let handles = place(s, model, each, air, (label_mm, bottom), &points, rotation)?;
     Ok(json!({ "handles": handles.iter().map(|h| h.hex()).collect::<Vec<_>>(), "model": name, "flow": each }))
 }
@@ -703,7 +703,8 @@ impl TerminalAddM {
     fn place_at(&mut self, s: &mut Session, at: &[Vec2], flow: f64, rotation: f64) -> Result<()> {
         let model = choose_model(s.doc()?, &self.last.model, self.last.kind, flow)?;
         let name = model.name.clone();
-        let n = place(s, model, flow, self.last.air, (100.0, Some(cadcraft_doc::DEFAULT_TERMINAL_BOTTOM_MM)), at, rotation)?.len();
+        let bottom = Some(model.kind.usual_bottom_mm());
+        let n = place(s, model, flow, self.last.air, (100.0, bottom), at, rotation)?.len();
         s.echo(format!("{n} × {name}, {flow:.0} m³/h"));
         self.remember(s);
         Ok(())
@@ -816,7 +817,7 @@ impl Interactive for TerminalAddM {
             TermAsk::Location => Prompt::new("Specify location of air terminal", Accept::POINT).kw(&["Type", "Size", "Flow", "Air", "Distribute"]),
             TermAsk::Rotation(at) => Prompt::new("Specify rotation angle", Accept::POINT_OR_NUMBER).base(at).default("0"),
             TermAsk::Type => Prompt::new("Enter air terminal type", super::curves::KW)
-                .kw(&["Square", "Round", "Grille", "Linear", "Extract"])
+                .kw(&["Square", "Round", "Grille", "Linear", "Extract", "SWirl", "Transfer"])
                 .default(self.last.kind.keyword()),
             TermAsk::Size => Prompt::new("Enter model name or [Auto/?]", Accept::TEXT).default(if self.last.model.is_empty() {
                 "Auto".to_string()
@@ -1315,7 +1316,7 @@ pub(super) fn rebalance_terminals(s: &mut Session) -> Result<Vec<Value>> {
     let terminals: Vec<(Handle, Vec2, TerminalParams)> = d
         .model
         .iter()
-        .filter_map(|e| match (&e.kind, cadcraft_doc::air_terminal_of(e)) {
+        .filter_map(|e| match (&e.kind, cadcraft_doc::ducted_terminal_of(e)) {
             (EntityKind::Insert(i), Some(t)) => Some((e.handle, Vec2::new(i.insert.x, i.insert.y), t)),
             _ => None,
         })
@@ -1414,7 +1415,7 @@ impl Interactive for TerminalEditM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             EditAsk::Select => Prompt::new("Select air terminals", Accept::SELECT),
-            EditAsk::Type => Prompt::new("Enter air terminal type", super::curves::KW).kw(&["Square", "Round", "Grille", "Linear", "Extract"]),
+            EditAsk::Type => Prompt::new("Enter air terminal type", super::curves::KW).kw(&["Square", "Round", "Grille", "Linear", "Extract", "SWirl", "Transfer"]),
             EditAsk::Size => Prompt::new("Enter model name or [Auto/?]", Accept::TEXT),
             EditAsk::Flow => Prompt::new("Enter flow per terminal (m³/h)", Accept::NUMBER),
             EditAsk::Air => Prompt::new("Enter air direction", super::curves::KW).kw(&["Supply", "Extract", "Fresh", "Exhaust"]),

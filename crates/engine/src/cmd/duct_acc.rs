@@ -15,12 +15,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("ductaccessoryadd", "Duct Accessory", run_add)
             .menu(&["Draw", "HVAC", "Duct Accessory"])
             .params(
-                "{at (on a duct), type?: damper|fireDamper|silencer|flexConnector|hood (a hood takes the unit collar or the duct end nearest `at`, else stays where it is put), length? (mm), zeta?, pressureDrop? (Pa, wins over zeta), \
+                "{at (on a duct), type?: damper|fireDamper|silencer|flexConnector|hood|motorDamper|vavBox|constantFlow (a hood takes the unit collar or the duct end nearest `at`, else stays where it is put), length? (mm), zeta?, pressureDrop? (Pa, wins over zeta), minFlow? maxFlow? (m³/h: the range of a VAV box; maxFlow alone: what a constant flow module keeps; the branch is sized for it), \
                  labelHeight? (mm), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {handle, duct, type}",
             )
             .interactive(|s| Ok(Box::new(AccessoryAddM::new(s)))),
         CommandSpec::new("ductaccessoryedit", "Edit Duct Accessory", run_edit)
-            .params("{handle | handles, type?, length? (mm), width? (mm), height? (mm, 0 or null: round), overhang? (mm, a hood's casing beyond its opening; 0 or null: none), air? (supply|extract|fresh|exhaust, or null; for a hood: its colour and the takeoff), follow? (bool: a hood follows the size and air of the duct or collar it covers until one of those is set by hand), zeta? (number, or null for the default), pressureDrop? (Pa, or null), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {changed}"),
+            .params("{handle | handles, type?, minFlow? maxFlow? (m³/h, or null), length? (mm), width? (mm), height? (mm, 0 or null: round), overhang? (mm, a hood's casing beyond its opening; 0 or null: none), air? (supply|extract|fresh|exhaust, or null; for a hood: its colour and the takeoff), follow? (bool: a hood follows the size and air of the duct or collar it covers until one of those is set by hand), zeta? (number, or null for the default), pressureDrop? (Pa, or null), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {changed}"),
     ]
 }
 
@@ -43,7 +43,7 @@ fn doc_err(e: cadcraft_doc::DocError) -> EngineError {
 
 fn kind_param(cmd: &str, p: &Value) -> Result<Option<AccessoryKind>> {
     match str_param(p, "type") {
-        Some(t) => AccessoryKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be damper, fireDamper, silencer, flexConnector or hood")),
+        Some(t) => AccessoryKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be damper, fireDamper, silencer, flexConnector, hood, motorDamper, vavBox or constantFlow")),
         None => Ok(None),
     }
 }
@@ -92,6 +92,8 @@ fn on_duct(
         fixed: false,
         overhang_mm: None,
         hood_model: Default::default(),
+        min_flow_m3h: None,
+        max_flow_m3h: None,
     };
     p.validate().map_err(doc_err)?;
     Ok((p, duct, foot, angle))
@@ -132,7 +134,24 @@ pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
             d.regenerate_accessory(h, &a).map_err(doc_err)?;
         }
     }
+    if let Some(mut a) = s.doc()?.entity(h).and_then(|e| cadcraft_doc::accessory_of(e)).filter(|_| p.get("minFlow").is_some() || p.get("maxFlow").is_some()) {
+        flows(CMD, p, &mut a)?;
+        s.doc_mut()?.regenerate_accessory(h, &a).map_err(doc_err)?;
+    }
     Ok(json!({ "handle": h.hex(), "duct": duct.map(|d| d.hex()), "type": kind.name() }))
+}
+
+/// The flows of a box or of a module; null takes one off.
+fn flows(cmd: &str, p: &Value, a: &mut AccessoryParams) -> Result<()> {
+    for (key, slot) in [("minFlow", &mut a.min_flow_m3h), ("maxFlow", &mut a.max_flow_m3h)] {
+        if p.get(key).is_some() {
+            *slot = number(cmd, p, key)?;
+        }
+    }
+    if !a.kind.sets_flow() {
+        (a.min_flow_m3h, a.max_flow_m3h) = (None, None);
+    }
+    a.validate().map_err(doc_err)
 }
 
 fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -192,6 +211,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(x) = pa {
             a.pressure_drop_pa = Some(x);
         }
+        flows(CMD, p, &mut a)?;
         if clear_zeta {
             a.zeta = None;
         }
@@ -246,7 +266,7 @@ impl Interactive for AccessoryAddM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             Ask::Location => {
-                Prompt::new("Specify location of accessory on a duct", Accept::POINT).kw(&["Damper", "Fire", "Silencer", "Flex", "Hood", "Length"])
+                Prompt::new("Specify location of accessory on a duct", Accept::POINT).kw(&["Damper", "Fire", "Silencer", "Flex", "Hood", "Motorised", "VAV", "Constant", "Length"])
             }
             Ask::Length => Prompt::new("Enter accessory length (mm)", Accept::NUMBER)
                 .default(format!("{}", self.length.unwrap_or_else(|| self.kind.default_length_mm()))),

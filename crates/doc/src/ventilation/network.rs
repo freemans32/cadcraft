@@ -7,7 +7,7 @@ use cadcraft_hvac::{DesignCriteria, Fitting, Network, NetworkReport, Section, Se
 use super::duct::{AXIS_REACH, interior_cut};
 use super::{
     AccessoryParams, AhuParams, AirDirection, DuctElbow, DuctKind, DuctParams, DuctReducer, DuctShape, HvacUnits, Loss, RiserParams, RiserSize,
-    TerminalParams, accessory_of, ahu_of, air_terminal_of, invalid, riser_of,
+    TerminalParams, accessory_of, ahu_of, ducted_terminal_of, invalid, riser_of,
 };
 use crate::{EntityKind, Handle, Result};
 
@@ -62,6 +62,8 @@ pub struct DuctNetwork {
     pub dampers: Vec<(Handle, usize)>,
     /// The silencers among them, each with the segment it is on.
     pub silencers: Vec<(Handle, usize)>,
+    /// The constant flow modules and the variable volume boxes among them, each with the segment it is on.
+    pub regulators: Vec<(Handle, usize)>,
     /// Accessories on no duct (set on the first network only).
     pub unplaced: Vec<Handle>,
     /// Ducts no unit reaches (set on the first network only), and how many ducts the drawing has.
@@ -156,7 +158,7 @@ impl crate::Drawing {
                 ducts.push(Duct { handle: e.handle, params, a, b });
             } else if let Some(p) = ahu_of(e) {
                 ahus.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y), i.rotation));
-            } else if let Some(p) = air_terminal_of(e) {
+            } else if let Some(p) = ducted_terminal_of(e) {
                 terminals.push(TerminalAt { handle: e.handle, params: p, at: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation });
             } else if let Some(p) = accessory_of(e) {
                 accessories.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y)));
@@ -287,7 +289,7 @@ impl crate::Drawing {
                 }
                 ducts.push((e.handle, a, b, p.units.to_units(p.plan_width_mm())));
                 points.extend([a, b]);
-            } else if let (Some(_), EntityKind::Insert(i)) = (air_terminal_of(e), &e.kind) {
+            } else if let (Some(_), EntityKind::Insert(i)) = (ducted_terminal_of(e), &e.kind) {
                 points.push(Vec2::new(i.insert.x, i.insert.y));
             }
         }
@@ -613,7 +615,12 @@ fn place_accessories(ducts: &[Duct], accessories: &[(Handle, AccessoryParams, Ve
                     Loss::Pascals(pa) => seg.fixed_pa += pa,
                 }
                 net.accessories.push(*h);
-                if a.kind == super::AccessoryKind::Damper {
+                if a.kind.sets_flow() {
+                    // The branch carries what the module lets through, unless a flow was typed on the duct.
+                    seg.imposed_flow_m3h = seg.imposed_flow_m3h.or(a.branch_flow());
+                    net.regulators.push((*h, i));
+                }
+                if a.kind.balances() {
                     net.dampers.push((*h, i));
                 }
                 if a.kind == super::AccessoryKind::Silencer {
@@ -1102,6 +1109,7 @@ impl Scan<'_> {
             unconnected: Vec::new(),
             accessories: Vec::new(),
             dampers: Vec::new(),
+            regulators: Vec::new(),
             silencers: Vec::new(),
             unplaced: Vec::new(),
             isolated: Vec::new(),

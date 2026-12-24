@@ -250,7 +250,8 @@ impl Drawing {
             let (half, bottom, height, name) = if let Some(q) = equipment_of(o) {
                 ((q.length_mm / 2.0, q.width_mm / 2.0), q.bottom_mm.unwrap_or(0.0), q.height_mm, q.name)
             } else if let Some(t) = air_terminal_of(o) {
-                ((t.model.width_mm / 2.0, t.model.depth_mm / 2.0), t.bottom_mm.unwrap_or(2500.0), 100.0, String::new())
+                let (w, deep, tall) = t.box_mm();
+                ((w / 2.0, deep / 2.0), t.bottom_mm.unwrap_or(2500.0), tall, String::new())
             } else if let Some(a) = ahu_of(o) {
                 ((a.width_mm / 2.0, a.depth_mm / 2.0), a.bottom_mm.unwrap_or(0.0), a.height_mm.unwrap_or(1000.0), a.name)
             } else if let Some(f) = furniture_of(o) {

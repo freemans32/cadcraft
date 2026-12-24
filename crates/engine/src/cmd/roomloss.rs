@@ -121,8 +121,12 @@ fn settings(
     let damper_of = |start: usize| {
         let mut at = start;
         loop {
+            // A constant flow module or a VAV box takes it up by itself.
+            if let Some((h, _)) = net.regulators.iter().find(|(_, i)| *i == at) {
+                return Some((*h, true));
+            }
             if let Some((h, _)) = net.dampers.iter().find(|(_, i)| *i == at) {
-                return Some(*h);
+                return Some((*h, false));
             }
             match children.get(at).map(Vec::as_slice) {
                 Some([next]) if segments[at].terminal.is_none() => at = *next,
@@ -147,7 +151,7 @@ fn settings(
             out.push((
                 pa,
                 json!({
-                    "unit": unit, "air": net.air.name(), "handle": damper.unwrap_or(*duct).hex(), "damper": damper.is_some(), "atTerminal": terminal,
+                    "unit": unit, "air": net.air.name(), "handle": damper.map_or(*duct, |x| x.0).hex(), "damper": damper.is_some(), "byItself": damper.is_some_and(|x| x.1), "atTerminal": terminal,
                     "size": size, "flowM3h": flow.round(), "absorbPa": (pa * 10.0).round() / 10.0, "zeta": zeta, "rooms": rooms.join(", "),
                 }),
             ));

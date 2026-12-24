@@ -198,6 +198,19 @@ fn paint_terminal(p: &egui::Painter, r: Rect, kind: TerminalKind) {
                 p.line_segment([pos2(q.left() + 3.0, c.y + k * q.height() * 0.8), pos2(q.right() - 3.0, c.y + k * q.height() * 0.8 - 2.0)], s);
             }
         }
+        TerminalKind::Swirl => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(2.0 * h, 2.0 * h)), 0.0, s, egui::StrokeKind::Inside);
+            for k in 0..8u8 {
+                let a = f32::from(k) * std::f32::consts::TAU / 8.0;
+                p.line_segment([c + egui::Vec2::angled(a) * h * 0.3, c + egui::Vec2::angled(a + 0.4) * h * 0.85], s);
+            }
+        }
+        TerminalKind::Transfer => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(r.width(), h * 0.4)), 0.0, s, egui::StrokeKind::Inside);
+            for (x, y) in [(-0.2, -0.95), (0.2, 0.95)] {
+                p.arrow(c + vec2(x * r.width(), 0.2 * h * f32::signum(y)), vec2(0.0, y * h * 0.75), s);
+            }
+        }
         TerminalKind::Extract => {
             p.circle_stroke(c, h, s);
             let d = h * 0.7;
@@ -396,7 +409,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
             (TerminalKind::Round, "Round diffuser"),
             (TerminalKind::Rectangular, "Rectangular grille"),
             (TerminalKind::Linear, "Slot diffuser"),
+            (TerminalKind::Swirl, "Swirl diffuser"),
             (TerminalKind::Extract, "Extract valve"),
+            (TerminalKind::Transfer, "Transfer grille"),
         ] {
             if row_button(ui, crate::i18n::t(label), kind == current, |p, r| paint_terminal(p, r, kind)) {
                 terminal = Some(kind);
@@ -454,6 +469,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         header(ui, "Duct Accessories");
         for (kind, label) in [
             (AccessoryKind::Damper, "Damper"),
+            (AccessoryKind::MotorDamper, "Motorised damper"),
+            (AccessoryKind::VavBox, "Variable air volume box"),
+            (AccessoryKind::ConstantFlow, "Constant flow module"),
             (AccessoryKind::FireDamper, "Fire damper"),
             (AccessoryKind::Silencer, "Silencer"),
             (AccessoryKind::FlexConnector, "Flexible connector"),

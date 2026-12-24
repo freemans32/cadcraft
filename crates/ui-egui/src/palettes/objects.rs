@@ -1694,7 +1694,7 @@ fn terminals_in(d: &Drawing, h: Handle) -> Option<(usize, f64)> {
     let mut n = 0;
     let mut flow = 0.0;
     for e in d.model.iter() {
-        let (Some(t), cadcraft_doc::EntityKind::Insert(i)) = (air_terminal_of(e), &e.kind) else { continue };
+        let (Some(t), cadcraft_doc::EntityKind::Insert(i)) = (cadcraft_doc::ducted_terminal_of(e), &e.kind) else { continue };
         if t.air == AirDirection::Supply && cadcraft_geom::point_in_polygon(&outline, cadcraft_geom::Vec2::new(i.insert.x, i.insert.y)) {
             n += 1;
             flow += t.flow_m3h;
@@ -1997,6 +1997,8 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
 
 const KINDS: &[(&str, &str)] = &[
     ("louvre", "Louvre"),
+    ("swirl", "Swirl diffuser"),
+    ("transfer", "Transfer grille"),
     ("squareCeiling", "Square ceiling diffuser"),
     ("round", "Round diffuser"),
     ("rectangular", "Rectangular grille"),
@@ -2034,18 +2036,21 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
             action = edit("flow", json!(f));
         }
     });
-    let neck = shared(&ts.iter().map(|t| format!("{:.0}", t.model.neck_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Duct connection (mm)", |ui| {
-        if let Some(d) = number(edit_field(ui, ui.scope_id().with(("term_neck", &ids)), neck).filter(|t| t != VARIES), bad) {
-            action = edit("neck", json!(d));
-        }
-    });
-    prop_row(ui, "Usual diameters", |ui| {
-        let usual = cadcraft_doc::USUAL_NECKS_MM.map(|d| format!("Ø {d:.0}"));
-        if let Some(d) = pick_menu(ui, "Ø", usual).and_then(|t| t.trim_start_matches(['Ø', ' ']).parse::<f64>().ok()) {
-            action = edit("neck", json!(d));
-        }
-    });
+    // Nothing is connected to a transfer grille.
+    if ts.iter().any(|t| t.model.kind.is_ducted()) {
+        let neck = shared(&ts.iter().map(|t| format!("{:.0}", t.model.neck_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Duct connection (mm)", |ui| {
+            if let Some(d) = number(edit_field(ui, ui.scope_id().with(("term_neck", &ids)), neck).filter(|t| t != VARIES), bad) {
+                action = edit("neck", json!(d));
+            }
+        });
+        prop_row(ui, "Usual diameters", |ui| {
+            let usual = cadcraft_doc::USUAL_NECKS_MM.map(|d| format!("Ø {d:.0}"));
+            if let Some(d) = pick_menu(ui, "Ø", usual).and_then(|t| t.trim_start_matches(['Ø', ' ']).parse::<f64>().ok()) {
+                action = edit("neck", json!(d));
+            }
+        });
+    }
     let air = shared(&ts.iter().map(|t| t.air).collect::<Vec<_>>());
     prop_row(ui, "Air", |ui| {
         let shown = air.map_or(VARIES, |a| match a {
@@ -3221,6 +3226,9 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
             AccessoryKind::Silencer => "Silencer",
             AccessoryKind::FlexConnector => "Flexible connector",
             AccessoryKind::Hood => "Covered outlet",
+            AccessoryKind::MotorDamper => "Motorised damper",
+            AccessoryKind::VavBox => "Variable air volume box",
+            AccessoryKind::ConstantFlow => "Constant flow module",
         };
         let items = [
             ("damper", "Damper"),
@@ -3228,6 +3236,9 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
             ("silencer", "Silencer"),
             ("flexConnector", "Flexible connector"),
             ("hood", "Covered outlet"),
+            ("motorDamper", "Motorised damper"),
+            ("vavBox", "Variable air volume box"),
+            ("constantFlow", "Constant flow module"),
         ];
         if let Some(k) = choice(ui, kind.map_or(VARIES, label), &items) {
             action = Some(("ductaccessoryedit", json!({ "handles": ids, "type": k })));
@@ -3239,6 +3250,13 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
             action = Some(("ductaccessoryedit", json!({ "handles": ids, "length": l })));
         }
     });
+    let cmd = "ductaccessoryedit";
+    if accs.iter().all(|a| a.kind == AccessoryKind::VavBox) {
+        elec_number(ui, (cmd, "Smallest flow (m³/h)", "minFlow", true), &ids, accs.iter().map(|a| a.min_flow_m3h).collect(), bad, &mut action);
+        elec_number(ui, (cmd, "Largest flow (m³/h)", "maxFlow", true), &ids, accs.iter().map(|a| a.max_flow_m3h).collect(), bad, &mut action);
+    } else if accs.iter().all(|a| a.kind == AccessoryKind::ConstantFlow) {
+        elec_number(ui, (cmd, "Flow kept (m³/h)", "maxFlow", true), &ids, accs.iter().map(|a| a.max_flow_m3h).collect(), bad, &mut action);
+    }
     // The coefficient and the pressure drop: the one in use shows its value, the other is empty.
     let zeta =
         shared(&accs.iter().map(|a| if let cadcraft_doc::Loss::Zeta(z) = a.loss() { format!("{z}") } else { String::new() }).collect::<Vec<_>>())

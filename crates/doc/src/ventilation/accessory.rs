@@ -97,11 +97,25 @@ pub enum AccessoryKind {
     /// A covered outlet or inlet (sortie couverte, capot pare-pluie): a hood with a mesh on its face, at the end of a duct, on a unit's
     /// collar or free against a wall. Drawn from its origin outwards, the mesh at the far end.
     Hood,
+    /// A damper moved by a motor (registre motorisé).
+    MotorDamper,
+    /// A variable air volume box (boîte à débit variable): between its smallest and its largest flow.
+    VavBox,
+    /// A constant flow module (module de régulation): it keeps the flow it is set to.
+    ConstantFlow,
 }
 
 impl AccessoryKind {
-    pub const ALL: [AccessoryKind; 5] =
-        [AccessoryKind::Damper, AccessoryKind::FireDamper, AccessoryKind::Silencer, AccessoryKind::FlexConnector, AccessoryKind::Hood];
+    pub const ALL: [AccessoryKind; 8] = [
+        AccessoryKind::Damper,
+        AccessoryKind::FireDamper,
+        AccessoryKind::Silencer,
+        AccessoryKind::FlexConnector,
+        AccessoryKind::Hood,
+        AccessoryKind::MotorDamper,
+        AccessoryKind::VavBox,
+        AccessoryKind::ConstantFlow,
+    ];
 
     pub fn parse(text: &str) -> Option<AccessoryKind> {
         match text.trim().to_ascii_lowercase().as_str() {
@@ -110,6 +124,9 @@ impl AccessoryKind {
             "silencer" | "s" | "silencieux" => Some(AccessoryKind::Silencer),
             "flexconnector" | "flex" | "manchette" => Some(AccessoryKind::FlexConnector),
             "hood" | "h" | "capot" | "sortie couverte" | "sortiecouverte" => Some(AccessoryKind::Hood),
+            "motordamper" | "motorised" | "motorized" | "registre motorise" | "registre motorisé" => Some(AccessoryKind::MotorDamper),
+            "vavbox" | "vav" => Some(AccessoryKind::VavBox),
+            "constantflow" | "constant" => Some(AccessoryKind::ConstantFlow),
             _ => None,
         }
     }
@@ -122,6 +139,9 @@ impl AccessoryKind {
             AccessoryKind::Silencer => "silencer",
             AccessoryKind::FlexConnector => "flexConnector",
             AccessoryKind::Hood => "hood",
+            AccessoryKind::MotorDamper => "motorDamper",
+            AccessoryKind::VavBox => "vavBox",
+            AccessoryKind::ConstantFlow => "constantFlow",
         }
     }
 
@@ -133,6 +153,9 @@ impl AccessoryKind {
             AccessoryKind::Silencer => "SIL",
             AccessoryKind::FlexConnector => "MS",
             AccessoryKind::Hood => "CAP",
+            AccessoryKind::MotorDamper => "RM",
+            AccessoryKind::VavBox => "VAV",
+            AccessoryKind::ConstantFlow => "MR",
         }
     }
 
@@ -144,6 +167,9 @@ impl AccessoryKind {
             AccessoryKind::Silencer => 1000.0,
             AccessoryKind::FlexConnector => 200.0,
             AccessoryKind::Hood => 600.0,
+            AccessoryKind::MotorDamper => 200.0,
+            AccessoryKind::VavBox => 500.0,
+            AccessoryKind::ConstantFlow => 100.0,
         }
     }
 
@@ -155,6 +181,9 @@ impl AccessoryKind {
             AccessoryKind::Silencer => Loss::Pascals(30.0),
             AccessoryKind::FlexConnector => Loss::Zeta(0.05),
             AccessoryKind::Hood => Loss::Zeta(2.5),
+            AccessoryKind::MotorDamper => Loss::Zeta(0.3),
+            // What they need to hold their flow: an order of size, said to be supposed until the sheet's is typed.
+            AccessoryKind::VavBox | AccessoryKind::ConstantFlow => Loss::Pascals(50.0),
         }
     }
 }
@@ -207,6 +236,11 @@ pub struct AccessoryParams {
     /// A hood's model.
     #[serde(default, skip_serializing_if = "HoodModel::is_standard")]
     pub hood_model: HoodModel,
+    /// A variable volume box: its smallest and its largest flow, m³/h. A constant flow module: the largest is the flow it is set to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_flow_m3h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_flow_m3h: Option<f64>,
 }
 
 impl AccessoryParams {
@@ -240,6 +274,11 @@ impl AccessoryParams {
         if self.pressure_drop_pa.is_some_and(|p| !(p.is_finite() && (0.0..=MAX_ACCESSORY_PA).contains(&p))) {
             return Err(invalid(format!("An accessory's pressure drop is 0 to {MAX_ACCESSORY_PA} Pa.")));
         }
+        if [self.min_flow_m3h, self.max_flow_m3h].into_iter().flatten().any(|q| !(q.is_finite() && q > 0.0 && q <= super::MAX_TERMINAL_FLOW_M3H))
+            || matches!((self.min_flow_m3h, self.max_flow_m3h), (Some(a), Some(b)) if a > b)
+        {
+            return Err(invalid("The flows of a box are more than 0 m³/h, the smallest no larger than the largest."));
+        }
         Ok(())
     }
 
@@ -261,8 +300,8 @@ impl AccessoryParams {
             return Vec2::new(self.units.to_units(self.length_mm) / 2.0, r + out);
         }
         let overhang = (0.2 * r).max(self.units.to_units(20.0));
-        // A silencer is wider than its duct.
-        let width = if self.kind == AccessoryKind::Silencer { 1.3 * r } else { r } + overhang;
+        // A silencer and a box are wider than their duct.
+        let width = if matches!(self.kind, AccessoryKind::Silencer | AccessoryKind::VavBox) { 1.3 * r } else { r } + overhang;
         Vec2::new(self.units.to_units(self.length_mm) / 2.0, width)
     }
 
@@ -324,6 +363,20 @@ impl AccessoryParams {
                 // The blade, half open.
                 v.push(line(Vec2::new(-half.x * 0.6, -r), Vec2::new(half.x * 0.6, r)));
             }
+            AccessoryKind::MotorDamper | AccessoryKind::VavBox | AccessoryKind::ConstantFlow => {
+                v.push(poly(corners, true));
+                let blade = if self.kind == AccessoryKind::VavBox { 0.3 } else { 0.6 };
+                v.push(line(Vec2::new(-half.x * blade, -r), Vec2::new(half.x * blade, r)));
+                if self.kind == AccessoryKind::ConstantFlow {
+                    // It closes on itself: the second blade, against the first.
+                    v.push(line(Vec2::new(-half.x * blade, r), Vec2::new(0.0, 0.0)));
+                } else {
+                    // The motor, on the side of the casing.
+                    let m = (0.25 * r).max(self.units.to_units(30.0));
+                    let (a, b) = (Vec2::new(-m, half.y), Vec2::new(m, half.y + 2.0 * m));
+                    v.push(poly(vec![a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)], true));
+                }
+            }
             AccessoryKind::FireDamper => {
                 v.push(poly(corners, true));
                 v.push(line(Vec2::new(-half.x, -half.y), Vec2::new(half.x, half.y)));
@@ -361,7 +414,7 @@ impl AccessoryParams {
                 let air = self.air.map_or(String::new(), |a| format!(" {}", a.tag()));
                 format!("{} {} L{:.0}{air}", self.hood_model.code(), self.size_text(), self.length_mm)
             }
-            _ => format!("{} Ø{:.0}", self.kind.code(), self.diameter_mm),
+            _ => format!("{} Ø{:.0} {}", self.kind.code(), self.diameter_mm, self.flow_text()).trim_end().to_string(),
         };
         let text = match super::altitude_tag(self.bottom_mm) {
             Some(t) => format!("{text} {t}"),

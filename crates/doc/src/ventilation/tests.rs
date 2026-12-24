@@ -306,8 +306,9 @@ fn the_arrow_and_duct_layers_get_their_colours() {
 fn the_larger_models_change_no_choice_already_made() {
     let all = standard_air_terminal_models();
     let added = ["SQ600-250", "SQ600-315", "RD315", "RG600x300", "LN1500-2", "LN1500-3"];
-    let before: Vec<_> = all.iter().filter(|m| !added.contains(&m.name.as_str())).cloned().collect();
-    assert_eq!(all.len(), before.len() + added.len());
+    // Those only chosen by hand came later still.
+    let before: Vec<_> = all.iter().filter(|m| !added.contains(&m.name.as_str()) && !super::library::by_hand(&m.name)).cloned().collect();
+    assert_eq!(all.len(), before.len() + added.len() + all.iter().filter(|m| super::library::by_hand(&m.name)).count());
     let mut gained = 0;
     for kind in TerminalKind::ALL {
         for flow in (10..1500).step_by(10).map(f64::from) {

@@ -319,6 +319,24 @@ pub(super) fn paint_accessory(p: &Painter, r: Rect, kind: AccessoryKind) {
             t.duct(1.0, 23.0, 12.0, t.base);
             t.l((9.0, 17.0), (15.0, 7.0), t.acc);
         }
+        AccessoryKind::MotorDamper => {
+            t.duct(1.0, 23.0, 14.0, t.base);
+            t.l((9.0, 19.0), (15.0, 9.0), t.acc);
+            t.rect(9.5, 2.0, 5.0, 5.0, t.acc);
+        }
+        AccessoryKind::VavBox => {
+            t.l((1.0, 12.0), (5.0, 12.0), t.base);
+            t.l((19.0, 12.0), (23.0, 12.0), t.base);
+            t.rect(5.0, 7.0, 14.0, 12.0, t.base);
+            t.l((10.0, 17.0), (14.0, 9.0), t.acc);
+            t.rect(9.5, 2.0, 5.0, 5.0, t.acc);
+        }
+        AccessoryKind::ConstantFlow => {
+            t.duct(1.0, 23.0, 12.0, t.base);
+            t.rect(9.0, 6.0, 6.0, 12.0, t.acc);
+            t.l((9.0, 18.0), (15.0, 6.0), t.acc);
+            t.l((9.0, 6.0), (12.0, 12.0), t.acc);
+        }
         // A safety device: all in red.
         AccessoryKind::FireDamper => {
             t.duct(1.0, 23.0, 12.0, SAFETY_RED);
