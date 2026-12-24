@@ -98,15 +98,15 @@ pub struct WallHoleAsk {
 }
 
 /// A run that can go through a wall: its axis, the size of its section and its underside at both ends, mm.
-struct Run {
-    handle: Handle,
-    level: Option<String>,
-    ends: (Vec2, Vec2),
-    wide: f64,
-    tall: f64,
-    round: bool,
-    lows: (f64, f64),
-    certain: bool,
+pub(super) struct Run {
+    pub(super) handle: Handle,
+    pub(super) level: Option<String>,
+    pub(super) ends: (Vec2, Vec2),
+    pub(super) wide: f64,
+    pub(super) tall: f64,
+    pub(super) round: bool,
+    pub(super) lows: (f64, f64),
+    pub(super) certain: bool,
 }
 
 /// A hole on the face of a piece of wall: along it and up it, mm.
@@ -164,7 +164,8 @@ fn pieces_of(w: &WallParams, path: &[Vec2], mirrored: bool) -> Vec<Piece> {
 }
 
 impl Drawing {
-    fn wall_hole_runs(&self) -> Vec<Run> {
+    /// The ducts, the pipes and the trunking of model space with their heights.
+    pub(super) fn wall_hole_runs(&self) -> Vec<Run> {
         let (laid, rises) = (laid_ducts(self), drain_rises(self, 1.0 / HvacUnits::of(self).to_units(1.0)));
         let one = |e: &std::sync::Arc<Entity>| {
             let (handle, level) = (e.handle, level_of(e));

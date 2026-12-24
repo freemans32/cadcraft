@@ -253,3 +253,75 @@ fn bricks_sheets_and_panels_are_counted_with_a_post_of_hollow_pieces_at_each_cor
     let t = s.execute("archtakeoff", &json!({})).unwrap();
     assert_eq!(t["wallLayers"].as_array().unwrap().iter().find(|l| l["layer"] == json!("Clay brick")).unwrap()["posts"], json!(2));
 }
+
+fn clashes(s: &mut Session) -> Vec<(String, String)> {
+    let r = s.execute("clashes", &json!({})).unwrap();
+    let kind = |c: &Value, k: usize| c["kinds"][k].as_str().unwrap().to_string();
+    r["runs"].as_array().unwrap().iter().map(|c| (kind(c, 0).min(kind(c, 1)), kind(c, 0).max(kind(c, 1)))).collect()
+}
+
+#[test]
+fn networks_at_the_same_height_clash_and_what_is_joined_or_apart_does_not() {
+    let mut s = metric();
+    s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0], [6000, 5000]], "width": 400, "height": 300, "altitude": 2.5})).unwrap();
+    assert!(clashes(&mut s).is_empty(), "an elbow joins two ducts");
+    // Under the duct, then through it.
+    let pipe = |s: &mut Session, y: f64, altitude: Option<f64>| {
+        let p = json!({"points": [[3000.0, y - 1000.0], [3000.0, y + 1000.0]], "service": "coldWater", "dn": 32, "altitude": altitude});
+        s.execute("pipeadd", &p).unwrap()["handles"][0].clone()
+    };
+    let h = pipe(&mut s, 0.0, Some(2.3));
+    assert!(clashes(&mut s).is_empty());
+    s.execute("pipeedit", &json!({"handle": h, "altitude": 2.6})).unwrap();
+    assert_eq!(clashes(&mut s), [("duct".to_string(), "pipe".to_string())]);
+    // One with no altitude is not compared, and is counted.
+    s.execute("pipeedit", &json!({"handle": h, "altitude": null})).unwrap();
+    let r = s.execute("clashes", &json!({})).unwrap();
+    assert!(r["runs"].as_array().unwrap().is_empty() && r["noAltitude"] == 1, "{r}");
+    // A tee of the same water is no clash; other water at that height is.
+    let main = s.execute("pipeadd", &json!({"points": [[0, 9000], [6000, 9000]], "service": "coldWater", "dn": 40, "altitude": 2.6})).unwrap();
+    assert_eq!(main["handles"].as_array().unwrap().len(), 1);
+    s.execute("pipeadd", &json!({"points": [[2000, 9000], [2000, 10000]], "service": "coldWater", "dn": 20, "altitude": 2.6})).unwrap();
+    assert!(clashes(&mut s).is_empty());
+    s.execute("pipeadd", &json!({"points": [[4000, 8000], [4000, 10000]], "service": "hotWater", "dn": 32, "altitude": 2.6})).unwrap();
+    assert_eq!(clashes(&mut s), [("pipe".to_string(), "pipe".to_string())]);
+}
+
+#[test]
+fn a_unit_keeps_the_pipes_that_go_to_it_and_clashes_with_those_that_go_through() {
+    let mut s = metric();
+    s.execute("equipmentadd", &json!({"at": [0, 0], "kind": "cassette", "altitude": 2.5})).unwrap();
+    s.execute("pipeadd", &json!({"points": [[3000, 0], [200, 0]], "service": "chilledWater", "dn": 25, "altitude": 2.6})).unwrap();
+    assert!(clashes(&mut s).is_empty(), "it ends in the unit");
+    s.execute("pipeadd", &json!({"points": [[100, -3000], [100, 3000]], "service": "wasteWater", "dn": 50, "altitude": 2.6})).unwrap();
+    assert!(clashes(&mut s).contains(&("pipe".to_string(), "unit".to_string())));
+    // A ducted unit with the duct that leaves its plenum.
+    s.execute("equipmentadd", &json!({"at": [20000, 0], "kind": "ducted", "altitude": 2.7})).unwrap();
+    let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::equipment_of(e).filter(|q| q.kind.takes_ducts())).unwrap();
+    let face = unit.width_mm / 2.0 + unit.plenum_mm;
+    let before = clashes(&mut s).len();
+    s.execute("ductadd", &json!({"points": [[20000.0, -face], [20000.0, -face - 3000.0]], "width": 600, "height": 200, "altitude": 2.75})).unwrap();
+    assert_eq!(clashes(&mut s).len(), before);
+    // A beam above them all: clear, then low enough to be met.
+    let beam = s.execute("beamadd", &json!({"points": [[1500, -3000], [1500, 3000]], "section": "IPE 240", "elevation": 3.0})).unwrap()["handles"][0].clone();
+    assert!(!clashes(&mut s).iter().any(|c| c.0 == "beam"));
+    s.execute("structedit", &json!({"handle": beam, "elevation": 2.5})).unwrap();
+    assert!(clashes(&mut s).contains(&("beam".to_string(), "pipe".to_string())));
+}
+
+#[test]
+fn clashes_are_the_same_in_inches_and_in_a_mirrored_plan() {
+    let count = |inches: bool, side: f64| {
+        let mut s = metric();
+        if inches {
+            *s.doc_mut().unwrap() = Drawing::new_imperial();
+        }
+        let u = if inches { 1.0 / 25.4 } else { 1.0 };
+        let at = |x: f64, y: f64| json!([x * u * side, y * u]);
+        s.execute("beamadd", &json!({"points": [at(0.0, 0.0), at(6000.0, 0.0)], "section": "IPE 240", "elevation": 2.5})).unwrap();
+        s.execute("pipeadd", &json!({"points": [at(5000.0, -1000.0), at(5000.0, 1000.0)], "service": "coldWater", "dn": 32, "altitude": 2.6})).unwrap();
+        s.execute("pipeadd", &json!({"points": [at(7000.0, -1000.0), at(7000.0, 1000.0)], "service": "coldWater", "dn": 32, "altitude": 2.6})).unwrap();
+        clashes(&mut s).len()
+    };
+    assert_eq!([count(false, 1.0), count(true, 1.0), count(false, -1.0), count(true, -1.0)], [1; 4]);
+}
