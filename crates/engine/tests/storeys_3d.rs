@@ -427,6 +427,45 @@ fn the_holes_the_runs_need_are_found() {
     assert!(b.execute("holes3d", &json!({"clearance": -1})).is_err());
 }
 
+/// A drain is higher in the wall it crosses far from its outlet, and a cable run that climbs past its storey needs a hole in the slab, one that stops
+/// under it none.
+#[test]
+fn holes_follow_the_slope_and_the_climb() {
+    io();
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    for x in [1000, 19000] {
+        s.execute("walladd", &json!({"points": [[x, -2000], [x, 2000]], "height": 2800})).unwrap();
+    }
+    // It lets out at x = 0.
+    s.execute("pipeadd", &json!({"points": [[20000, 0], [0, 0]], "service": "wasteWater", "dn": 100, "altitude": 0.2})).unwrap();
+    let d = s.doc_mut().unwrap();
+    let (h, mut p) = d.model.iter().find_map(|e| Some((e.handle, cadcraft_engine::doc::pipe_of(e)?))).unwrap();
+    // As sizing the network leaves it.
+    (p.slope_pct, p.flow_forward) = (Some(2.0), Some(true));
+    d.regenerate_pipe(h, &p).unwrap();
+    let r = s.execute("holes3d", &json!({})).unwrap();
+    let mut holes: Vec<(f64, f64)> =
+        r["holes"].as_array().unwrap().iter().map(|h| (h["at"][0].as_f64().unwrap(), h["bottom"].as_f64().unwrap())).collect();
+    holes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(holes.len(), 2, "{r}");
+    assert!((holes[1].1 - holes[0].1 - 360.0).abs() < 5.0, "2 % over 18 m: {holes:?}");
+
+    let dir = temp_dir::TempDir::new("holes-climb");
+    let slabs = |rise: f64| {
+        let mut s = Session::new();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        s.execute("trunkingadd", &json!({"points": [[0, 0], [3000, 0]], "size": "100x60", "level": 2.5, "rise": rise})).unwrap();
+        let path = dir.join(&format!("Floor{rise}.dwg")).to_string_lossy().into_owned();
+        s.execute("saveas", &json!({"path": path})).unwrap();
+        let mut b = Session::new();
+        b.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        b.execute("storeyattach", &json!({"path": path, "height": 3000})).unwrap();
+        b.execute("holes3d", &json!({})).unwrap()["count"].as_u64().unwrap()
+    };
+    assert_eq!((slabs(1.0), slabs(0.3)), (1, 0));
+}
+
 /// A pipe through a duct and a duct through a beam are conflicts, by how much they overlap; one that passes over, two ducts that meet at a corner
 /// and a duct at its own diffuser are not. In a building of attached storeys the same are found, and none between two storeys.
 #[test]

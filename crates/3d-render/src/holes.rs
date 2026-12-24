@@ -2,12 +2,13 @@
 //! goes through a wall gives a hole as wide as it is there, with its clearance; holes that touch are one. What goes up or down a shaft gives the
 //! hole of its shaft in the slab, once for the two storeys it joins.
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, HvacUnits, any_riser_of, level_of, pipe_riser_of, wall_of};
+use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, HvacUnits, any_riser_of, level_of, pipe_riser_of, trunking_of, wall_of};
 use cadcraft_geom::{Vec2, Vec3};
 use rayon::prelude::*;
 
 use crate::conflicts::{Body, Key};
 use crate::mounts::{laid_ducts, section};
+use crate::runs::drain_rises;
 use crate::scene::{DEFAULT_ALTITUDE_MM, block_drawing, floor_of, openings_of, storey, wall_pieces, wall_place};
 
 /// The most holes listed.
@@ -50,8 +51,8 @@ struct Run {
     certain: bool,
 }
 
-fn runs(d: &Drawing) -> Vec<Run> {
-    let laid = laid_ducts(d);
+fn runs(d: &Drawing, mm: f64) -> Vec<Run> {
+    let (laid, rises) = (laid_ducts(d), drain_rises(d, mm));
     let run = |e: &std::sync::Arc<Entity>| {
         let (handle, floor) = (e.handle, storey(floor_of(d, e)));
         if let Some((p, a, b)) = d.duct_ends(e.handle) {
@@ -64,7 +65,10 @@ fn runs(d: &Drawing) -> Vec<Run> {
             let wide = p.plan_width_mm();
             let tall = p.outer_diameter_mm().max(p.dn_mm).max(p.gas_dn_mm) + 2.0 * p.insulation_mm;
             let (low, round) = (p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), wide <= tall * 1.2);
-            return Some(Run { handle, floor, body: Body::Pipe, ends: (a, b), wide, tall, round, lows: (low, low), certain: p.level_mm.is_some() });
+            // A drain with a slope is higher at one end.
+            let up = rises.get(&e.handle).copied().unwrap_or_default();
+            let lows = (low + up.0, low + up.1);
+            return Some(Run { handle, floor, body: Body::Pipe, ends: (a, b), wide, tall, round, lows, certain: p.level_mm.is_some() });
         }
         let (p, a, b) = d.trunking_ends(e.handle)?;
         let low = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
@@ -107,7 +111,7 @@ fn of_storey(d: &Drawing, gap: f64, tall: Option<f64>) -> Vec<Hole> {
     let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
     let own = |h: Handle| (h, Handle(0));
     let mut out = Vec::new();
-    let all = runs(d);
+    let all = runs(d, mm);
     for e in d.model.iter() {
         let floor = floor_of(d, e);
         if let (Some(w), EntityKind::Insert(i)) = (wall_of(e), &e.kind)
@@ -160,7 +164,9 @@ fn of_storey(d: &Drawing, gap: f64, tall: Option<f64>) -> Vec<Hole> {
                 }
             }
         }
-        out.extend(shaft(e, floor, storey_height(d, e).or(tall), mm));
+        let tall = storey_height(d, e).or(tall);
+        out.extend(shaft(e, floor, tall, mm));
+        out.extend(climb(e, floor, tall, gap, mm).into_iter().flatten().flatten());
     }
     out
 }
@@ -198,6 +204,28 @@ fn shaft(e: &Entity, floor: f64, tall: Option<f64>, mm: f64) -> Option<Hole> {
         thick_mm: 0.0,
         certain: true,
     })
+}
+
+/// The holes of a vertical length of trunking: in the slab over its storey, in the one under it, when it goes that far.
+fn climb(e: &Entity, floor: f64, tall: Option<f64>, gap: f64, mm: f64) -> Option<[Option<Hole>; 2]> {
+    let EntityKind::Insert(i) = &e.kind else { return None };
+    let p = trunking_of(e)?;
+    let (low, rise) = (p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), p.rise_mm?);
+    let at = wall_place(i).to_world(Vec2::new(p.length / 2.0, 0.0));
+    let hole = |z: f64| Hole {
+        wall: None,
+        runs: vec![((e.handle, Handle(0)), Body::Trunking)],
+        at: at.to3(floor + z / mm),
+        width_mm: p.length * mm + 2.0 * gap,
+        height_mm: p.height_mm + 2.0 * gap,
+        round: false,
+        bottom_mm: 0.0,
+        thick_mm: 0.0,
+        certain: p.level_mm.is_some(),
+    };
+    let over = tall.filter(|t| low.max(low + rise) > *t && low.min(low + rise) < *t);
+    let under = Some(0.0).filter(|_| low.min(low + rise) < 0.0 && low.max(low + rise) > 0.0);
+    Some([over.map(hole), under.map(hole)])
 }
 
 /// The holes `d` and its attached storeys need, with `gap_mm` free around what goes through, storey by storey.
