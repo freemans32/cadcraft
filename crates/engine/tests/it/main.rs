@@ -321,6 +321,7 @@ mod pv;
 mod walls;
 mod wblock_pick;
 mod window_rotated_text;
+mod window_styles;
 mod wipeout_grips;
 mod xclip;
 mod xdata_api;

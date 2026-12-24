@@ -1,4 +1,4 @@
-//! How the leaves of a door or a window are drawn at the angle they are open to, and a window with its frame, its leaves and its outer sill.
+//! How the leaves of a door or a window are drawn at the angle they are open to, and a window with its frame and its leaves.
 
 use cadcraft_geom::{PolyVertex, Vec2, Vec3};
 
@@ -13,12 +13,12 @@ const SASH_MM: f64 = 50.0;
 /// A window wider than this has two leaves unless its style says so, mm.
 const ONE_LEAF_MM: f64 = 800.0;
 
-fn outline(layer: &'static str, corners: &[Vec2], closed: bool) -> HvacPiece {
+pub(super) fn outline(layer: &'static str, corners: &[Vec2], closed: bool) -> HvacPiece {
     let vertices = corners.iter().map(|p| PolyVertex::new(*p)).collect();
     HvacPiece { layer, kind: EntityKind::LwPolyline(LwPolyline { vertices, closed, const_width: 0.0, elevation: 0.0, plinegen: false }) }
 }
 
-fn line(layer: &'static str, a: Vec2, b: Vec2) -> HvacPiece {
+pub(super) fn line(layer: &'static str, a: Vec2, b: Vec2) -> HvacPiece {
     HvacPiece { layer, kind: EntityKind::Line(Line { a: Vec3::new(a.x, a.y, 0.0), b: Vec3::new(b.x, b.y, 0.0) }) }
 }
 
@@ -82,18 +82,6 @@ impl OpeningParams {
             OpeningStyle::DoubleCasement => true,
             _ => self.width_mm > ONE_LEAF_MM,
         }
-    }
-
-    /// The outer sill: a band standing out of the face away from the side the leaves swing to, longer than the opening at both ends.
-    pub(super) fn outer_sill(&self) -> Option<HvacPiece> {
-        if self.kind != OpeningKind::Window || self.style == OpeningStyle::Skylight || self.sill_out_mm <= 0.0 {
-            return None;
-        }
-        let u = |mm: f64| self.units.to_units(mm);
-        let face = if self.flip_side { u(self.left_mm) } else { u(self.right_mm) };
-        let out = face + if self.flip_side { u(self.sill_out_mm) } else { -u(self.sill_out_mm) };
-        let x = u(self.width_mm / 2.0 + self.sill_over_mm);
-        Some(outline(WINDOW_LAYER, &[Vec2::new(-x, face), Vec2::new(-x, out), Vec2::new(x, out), Vec2::new(x, face)], false))
     }
 
     /// A window between its jambs: its frame, its leaves open as far as they are, with their glass, and the inner sill.

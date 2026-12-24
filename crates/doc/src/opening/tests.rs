@@ -302,3 +302,37 @@ fn a_window_has_its_sill_on_one_side_and_opens_to_the_other() {
     }
     assert!(OpeningParams { open_deg: Some(200.0), ..door() }.validate().is_err() && OpeningParams { sill_out_mm: -1.0, ..door() }.validate().is_err());
 }
+
+/// A drawing made before the sills had a type keeps its windows as they were; one whose sill has no type yet keeps its sill.
+#[test]
+fn an_older_window_gets_no_sill_and_one_with_a_sill_keeps_it() {
+    use crate::SillKind;
+    let read = |extra: &str| {
+        let text = format!(r#"{{"kind": "window", "widthMm": 1200.0, "heightMm": 1200.0, "sillMm": 900.0{extra}}}"#);
+        serde_json::from_str::<OpeningParams>(&text).unwrap()
+    };
+    let old = read("");
+    assert_eq!((old.sill(), old.flashing_mm, old.has_drip()), (SillKind::None, 0.0, false));
+    assert_ne!(read(r#", "sillOutMm": 45.0"#).sill(), SillKind::None);
+    for k in SillKind::ALL {
+        assert_eq!(SillKind::parse(k.name()), Some(k));
+    }
+}
+
+/// The joints of tiles and bricks are between the ends of the sill, bricks closer than tiles; a flashing is one more line, and `none` draws no sill.
+#[test]
+fn the_sill_is_drawn_as_what_it_is_made_of() {
+    use crate::SillKind;
+    let drawn = |kind, flashing_mm| {
+        let p = OpeningParams { sill_kind: Some(kind), flashing_mm, ..OpeningParams::new(OpeningKind::Window, WallUnits::default()) };
+        p.generate().unwrap().len()
+    };
+    let (none, plain) = (drawn(SillKind::None, 0.0), drawn(SillKind::Concrete, 0.0));
+    let (tiles, bricks) = (drawn(SillKind::Terracotta, 0.0), drawn(SillKind::Brick, 0.0));
+    assert!(none < plain && plain < tiles && tiles < bricks, "{none} {plain} {tiles} {bricks}");
+    assert_eq!(drawn(SillKind::Zinc, 20.0), plain + 1);
+    let p = OpeningParams { sill_kind: Some(SillKind::Brick), ..OpeningParams::new(OpeningKind::Window, WallUnits::default()) };
+    let end = p.sill_length_mm() / 2.0;
+    let joints = p.outer_sill().into_iter().filter_map(|x| if let EntityKind::Line(l) = x.kind { Some(l.a.x) } else { None });
+    assert!(joints.into_iter().all(|x| x.abs() < end - 1.0));
+}

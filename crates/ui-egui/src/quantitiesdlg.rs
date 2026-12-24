@@ -310,6 +310,11 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             &["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"],
             rows(t, "openings", &[("tag", false), ("kind", false), ("style", false), ("widthMm", true), ("heightMm", true), ("sillMm", true), ("count", true), ("areaM2", true)]),
         );
+        let mut sills = rows(t, "sills", &[("kind", false), ("count", true), ("lengthM", true)]);
+        for kind in sills.iter_mut().filter_map(|r| r.first_mut()) {
+            *kind = crate::i18n::t(cadcraft_doc::SillKind::parse(kind).unwrap_or_default().label()).to_string();
+        }
+        crate::ctrldlg::table(ui, "arch_sills", "Outer sills", &["Type", "Count", "Length (m)"], sills);
         crate::ctrldlg::table(
             ui,
             "arch_rooms",

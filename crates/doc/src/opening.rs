@@ -22,6 +22,8 @@ pub const WINDOW_LAYER: &str = "A-GLAZ";
 pub const MAX_OPENING_MM: f64 = 20_000.0;
 /// How far an outer sill may stand out or go past its opening, mm.
 const MAX_SILL_MM: f64 = 1000.0;
+/// The longest name of a window style.
+const MAX_STYLE_NAME: usize = 64;
 const XDATA_FORMAT: &str = "OPENING1";
 /// How thick the drawn leaf of a door is, mm.
 const LEAF_MM: f64 = 40.0;
@@ -176,6 +178,18 @@ pub struct OpeningParams {
     pub sill_out_mm: f64,
     #[serde(default)]
     pub sill_over_mm: f64,
+    /// What the outer sill is made of ([`OpeningParams::sill`]). Absent in drawings made before it existed.
+    #[serde(default)]
+    pub sill_kind: Option<SillKind>,
+    /// How far the flashing, the sheet that goes from the foot of the frame over the sill, stands out of the wall, mm (0: none).
+    #[serde(default)]
+    pub flashing_mm: f64,
+    /// Whether the leaves have a drip at their foot ([`OpeningParams::has_drip`]). It does not show in plan.
+    #[serde(default)]
+    pub drip: bool,
+    /// The style its sill, flashing and drip come from (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub window_style: String,
     /// How far the wall's two faces are from its path, mm, to the left (positive) and to the right
     /// (negative): the symbol is drawn across them. Set from the wall when the walls are joined.
     #[serde(default = "default_left")]
@@ -209,8 +223,12 @@ impl OpeningParams {
             flip_side: window,
             flip_hand: false,
             open_deg: window.then_some(0.0),
-            sill_out_mm: if window { 45.0 } else { 0.0 },
-            sill_over_mm: if window { 50.0 } else { 0.0 },
+            sill_out_mm: if window { SILL_OUT_MM } else { 0.0 },
+            sill_over_mm: if window { SILL_OVER_MM } else { 0.0 },
+            sill_kind: window.then_some(SillKind::Concrete),
+            flashing_mm: 0.0,
+            drip: window,
+            window_style: String::new(),
             left_mm: 100.0,
             right_mm: -100.0,
             units,
@@ -230,6 +248,12 @@ impl OpeningParams {
         }
         if ![self.sill_out_mm, self.sill_over_mm].iter().all(|v| (0.0..=MAX_SILL_MM).contains(v)) {
             return Err(invalid(format!("The outer sill of a window stands out and goes past the opening by 0 to {MAX_SILL_MM} mm.")));
+        }
+        if !(0.0..=MAX_SILL_MM).contains(&self.flashing_mm) {
+            return Err(invalid(format!("The flashing of a window stands out by 0 to {MAX_SILL_MM} mm.")));
+        }
+        if self.window_style.chars().count() > MAX_STYLE_NAME || self.window_style.chars().any(char::is_control) {
+            return Err(invalid(format!("The name of a window style has at most {MAX_STYLE_NAME} characters.")));
         }
         if !(self.left_mm.is_finite()
             && self.right_mm.is_finite()
@@ -806,6 +830,8 @@ impl crate::Drawing {
 
 mod joinery;
 mod recognize;
+mod sill;
+pub use sill::{SILL_OUT_MM, SILL_OVER_MM, SillKind, WindowFinish};
 pub use recognize::{BlockBox, DOOR_WORDS, OLD_OPENING_LAYER, OpeningCandidate, WINDOW_WORDS};
 
 #[cfg(test)]
