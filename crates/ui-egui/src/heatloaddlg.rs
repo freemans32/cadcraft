@@ -419,7 +419,9 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
             ] {
                 ch |= by_hand(ui, label, v, c.value);
                 ui.horizontal(|ui| {
-                    ui.label(source(c.source));
+                    let from = RichText::new(source(c.source));
+                    // An estimate is a supposed value: in its colour.
+                    ui.label(if c.source == ValueSource::Estimate { from.color(crate::theme::Tokens::get().warn) } else { from });
                     match label {
                         "Walls" if v.is_some() => {
                             ch |= ui

@@ -395,6 +395,9 @@ pub struct PipeParams {
     /// The run's own length is longer than its drawing by this much (rises, drops, loops), metres: counted in its losses, its take-off and its network.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub extra_m: f64,
+    /// The glycol in the water, the same all over the network ([`crate::Drawing::set_pipe_glycol`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glycol: Option<cadcraft_hvac::Glycol>,
     /// The colours the run is drawn in (its band along the axis depends on it).
     #[serde(default, skip_serializing_if = "ColourConvention::is_plan")]
     pub colours: ColourConvention,
@@ -432,6 +435,7 @@ impl PipeParams {
             extra_m: 0.0,
             subnetwork: String::new(),
             subnetwork_colour: None,
+            glycol: None,
             colours: ColourConvention::Plan,
             units,
         }
@@ -440,6 +444,12 @@ impl PipeParams {
     pub fn validate(&self) -> Result<()> {
         if !(self.length.is_finite() && self.length > 0.0 && self.length <= 1e9) {
             return Err(invalid("A pipe has a usable length."));
+        }
+        if let Some(g) = self.glycol {
+            if !self.service.has_legs() {
+                return Err(invalid("Only chilled, heating and change-over water take glycol."));
+            }
+            g.checked().map_err(|e| invalid(e.to_string()))?;
         }
         if !(self.dn_mm.is_finite() && (PIPE_DIAMETER_MM.0..=PIPE_DIAMETER_MM.1).contains(&self.dn_mm)) {
             return Err(invalid(format!("A pipe is {} to {} mm across.", PIPE_DIAMETER_MM.0, PIPE_DIAMETER_MM.1)));

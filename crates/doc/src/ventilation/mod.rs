@@ -71,6 +71,7 @@ mod clash;
 mod xlsx;
 mod zone;
 
+pub use cadcraft_hvac::{Glycol, GlycolKind};
 pub use accessory::*;
 pub use addresses::*;
 pub use cable_types::*;

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Air, HvacError, Result, checked, pressure_gradient, velocity};
+use crate::{Water, Air, HvacError, Result, checked, pressure_gradient, velocity};
 
 /// Steel pipe sizes, mm: the nominal diameter (ISO 6708), the outer diameter (ISO 4200) and a typical wall
 /// thickness of a medium series, from which the inner diameter follows.
@@ -35,7 +35,7 @@ pub const DRAIN_PIPES: [(f64, f64); 9] =
     [(16.0, 1.5), (20.0, 1.5), (25.0, 1.5), (32.0, 1.8), (40.0, 1.9), (50.0, 2.4), (63.0, 3.0), (75.0, 3.6), (90.0, 4.3)];
 
 /// Heat carried by a cubic metre of water per kelvin, J/(m³·K): ρ·cp for water near 20 °C.
-const WATER_VOLUMETRIC_HEAT: f64 = 4.18e6;
+pub(crate) const WATER_VOLUMETRIC_HEAT: f64 = 4.18e6;
 /// Roughness of the inside of a steel pipe, mm.
 pub const STEEL_ROUGHNESS_MM: f64 = 0.045;
 /// Manning roughness of a smooth plastic drain.
@@ -140,7 +140,7 @@ fn inner_of(dn_mm: f64) -> Option<f64> {
 
 /// The steel pipe of nominal diameter `dn_mm` (or the closest size) with `flow_m3h` in it, within no limit: the inner
 /// diameter, the velocity and the pressure loss. For a pipe whose size was given.
-pub fn check_water_pipe(flow_m3h: f64, dn_mm: f64, water: WaterTemperature, criteria: &PipeCriteria) -> Result<PipeSizing> {
+pub fn check_water_pipe(flow_m3h: f64, dn_mm: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<PipeSizing> {
     let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
     let (dn, inner) = STEEL_PIPES
         .iter()
@@ -148,16 +148,16 @@ pub fn check_water_pipe(flow_m3h: f64, dn_mm: f64, water: WaterTemperature, crit
         .map(|(dn, od, wall)| (*dn, od - 2.0 * wall))
         .ok_or_else(|| HvacError::BadValue("no pipe size".into()))?;
     let v = velocity(flow, inner);
-    let gradient = pressure_gradient(flow, inner, criteria.roughness_mm, &water.fluid())?;
+    let gradient = pressure_gradient(flow, inner, criteria.roughness_mm, &water.into().fluid())?;
     Ok(PipeSizing { dn_mm: dn, inner_mm: inner, velocity_ms: v, gradient_pa_m: gradient, governing: PipeGoverning::Imposed })
 }
 
 /// The smallest steel pipe that carries `flow_m3h` of water within the criteria's velocity (that of its size unless
 /// one is given) and pressure loss. The largest size is returned, over the limit, when none is enough.
-pub fn size_water_pipe(flow_m3h: f64, water: WaterTemperature, criteria: &PipeCriteria) -> Result<PipeSizing> {
+pub fn size_water_pipe(flow_m3h: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<PipeSizing> {
     let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
     let criteria = criteria.checked()?;
-    let fluid = water.fluid();
+    let fluid = water.into().fluid();
     let mut last: Option<PipeSizing> = None;
     // What the size before the one chosen broke: what governs the choice.
     let mut broke = None;
@@ -215,13 +215,13 @@ pub fn steel_inner_diameter_mm(dn_mm: f64) -> Option<f64> {
 
 /// The largest flow, m³/h, that the steel pipe of nominal diameter `dn_mm` carries within the criteria's velocity and
 /// pressure loss (the stricter of the two): the chart that [`size_water_pipe`] reads the other way round.
-pub fn max_flow_m3h(dn_mm: f64, water: WaterTemperature, criteria: &PipeCriteria) -> Result<f64> {
+pub fn max_flow_m3h(dn_mm: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<f64> {
     let criteria = criteria.checked()?;
     let inner = inner_of(dn_mm).ok_or_else(|| HvacError::BadValue(format!("{dn_mm} mm is not a standard steel pipe size")))?;
     let v_limit = criteria.max_velocity_ms.unwrap_or_else(|| max_velocity_ms(dn_mm));
     // The velocity limit gives a flow directly; the pressure loss grows with the flow, so bisect.
     let by_velocity = v_limit * std::f64::consts::PI * (inner / 1000.0).powi(2) / 4.0 * 3600.0;
-    let fluid = water.fluid();
+    let fluid = water.into().fluid();
     let (mut lo, mut hi) = (0.0, by_velocity);
     if pressure_gradient(hi, inner, criteria.roughness_mm, &fluid)? <= criteria.max_gradient_pa_m {
         return Ok(hi);
