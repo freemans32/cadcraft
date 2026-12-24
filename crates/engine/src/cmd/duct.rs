@@ -640,9 +640,26 @@ impl Interactive for AhuAddM {
 /// Distance, in millimetres, within which a point is on a duct.
 const ON_DUCT_MM: f64 = 5.0;
 
+/// The ducts of the drawing a new one may cut, in its order: kept up to date while ducts are added, so a conversion reads the drawing once.
+pub(super) struct Runs(Vec<(Handle, Vec2, Vec2, f64)>);
+
+impl Runs {
+    pub(super) fn of(d: &Drawing) -> Runs {
+        Runs(d.model.iter().filter_map(|e| Runs::entry(d, e.handle)).collect())
+    }
+    fn entry(d: &Drawing, h: Handle) -> Option<(Handle, Vec2, Vec2, f64)> {
+        d.duct_ends(h).map(|(p, a, b)| (h, a, b, p.units.to_units(p.plan_width_mm())))
+    }
+    /// The duct `at` may be inside, from the `from`th on: within its width of its axis.
+    fn next(&self, from: usize, at: Vec2, tol: f64) -> Option<usize> {
+        let near = |(_, a, b, w): &(Handle, Vec2, Vec2, f64)| super::roof::dist_to_segment(at, *a, *b) <= tol + w;
+        self.0.iter().skip(from).position(near).map(|i| from + i)
+    }
+}
+
 /// Adds a duct from `a` to `b` with `params`. A run that starts or ends on the inside of another
 /// cuts it there, so the two meet at their ends and form a tee.
-fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Handle> {
+fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2, runs: &mut Runs) -> Result<Handle> {
     if a.near(b, 1e-9) || !a.is_finite() || !b.is_finite() {
         return Err(other("A duct needs two different points."));
     }
@@ -652,14 +669,22 @@ fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2) -> Result<Han
     let d = s.doc_mut()?;
     let tol = params.units.to_units(ON_DUCT_MM);
     for p in [a, b] {
-        let hit = d.model.iter().filter_map(|e| d.duct_ends(e.handle).map(|_| e.handle)).collect::<Vec<_>>();
-        for h in hit {
-            if d.split_duct_at(&space, h, p, tol).map_err(doc_err)?.is_some() {
+        let mut from = 0;
+        while let Some(i) = runs.next(from, p, tol) {
+            let Some(h) = runs.0.get(i).map(|r| r.0) else { break };
+            if let Some(rest) = d.split_duct_at(&space, h, p, tol).map_err(doc_err)? {
+                if let (Some(slot), Some(cut)) = (runs.0.get_mut(i), Runs::entry(d, h)) {
+                    *slot = cut;
+                }
+                runs.0.extend(Runs::entry(d, rest));
                 break;
             }
+            from = i + 1;
         }
     }
-    d.add_duct(&space, common, params.clone(), a, b).map_err(doc_err)
+    let h = d.add_duct(&space, common, params.clone(), a, b).map_err(doc_err)?;
+    runs.0.extend(Runs::entry(d, h));
+    Ok(h)
 }
 
 fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
@@ -712,6 +737,12 @@ fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctPa
 }
 
 pub(super) fn run_ductadd(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut runs = Runs::of(s.doc()?);
+    ductadd_among(s, p, &mut runs)
+}
+
+/// DUCTADD with the ducts of the drawing already read.
+pub(super) fn ductadd_among(s: &mut Session, p: &Value, runs: &mut Runs) -> Result<Value> {
     const CMD: &str = "ductadd";
     let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
     if pts.len() > MAX_DUCTS {
@@ -740,7 +771,7 @@ pub(super) fn run_ductadd(s: &mut Session, p: &Value) -> Result<Value> {
     let mut handles = Vec::new();
     for w in pts.windows(2) {
         if let [a, b] = w {
-            handles.push(add_run(s, &params, *a, *b)?.hex());
+            handles.push(add_run(s, &params, *a, *b, runs)?.hex());
         }
     }
     Ok(json!({ "handles": handles }))
@@ -800,7 +831,8 @@ impl DuctAddM {
         if let Some(old) = self.handles.get(k).copied() {
             s.doc_mut()?.remove_entity(old);
         }
-        let h = add_run(s, &params, a, b)?;
+        let mut runs = Runs::of(s.doc()?);
+        let h = add_run(s, &params, a, b, &mut runs)?;
         match self.handles.get_mut(k) {
             Some(slot) => *slot = h,
             None => self.handles.push(h),
@@ -1334,6 +1366,7 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
             label_height_mm: 100.0,
             units: units_of(s)?,
         };
+        let mut runs = Runs::of(s.doc()?);
         // A duct wider than the neck gets a rigid collar of the neck's size, which the cone of the reduction is drawn on (as it is for any run that starts on
         // the side of a duct of another width); the flexible duct goes on from its end. Too near the terminal for it, the flexible leaves the duct itself.
         let dir = (at - foot).normalized();
@@ -1341,10 +1374,10 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
         if trunk_mm - t.model.neck_mm > 5.0 && dist * mm >= collar_mm + 150.0 {
             let end = foot + dir * (collar_mm / mm);
             let collar = DuctParams { flexible: false, ..params.clone() };
-            created.push(add_run(s, &collar, foot, end)?.hex());
-            created.push(add_run(s, &params, end, at)?.hex());
+            created.push(add_run(s, &collar, foot, end, &mut runs)?.hex());
+            created.push(add_run(s, &params, end, at, &mut runs)?.hex());
         } else {
-            created.push(add_run(s, &params, foot, at)?.hex());
+            created.push(add_run(s, &params, foot, at, &mut runs)?.hex());
         }
     }
     Ok(json!({ "created": created, "skipped": skipped }))

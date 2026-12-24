@@ -2150,10 +2150,11 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             }
         };
         let mut ducts: Vec<(Seg, Vec<Value>)> = Vec::new();
+        let mut runs = super::duct::Runs::of(s.doc()?);
         // What was really drawn: the footprints of the runs, and the block names placed.
         let mut done: Vec<(Seg, f64)> = Vec::new();
         for m in &makes {
-            let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::run_pipeadd(s, &m.call) } else { super::duct::run_ductadd(s, &m.call) };
+            let made = if PIPES.contains(&m.kind.as_str()) { super::pipe::pipeadd_unnamed(s, &m.call) } else { super::duct::ductadd_among(s, &m.call, &mut runs) };
             match made {
                 Ok(v) => {
                     let new = v["handles"].as_array().cloned().unwrap_or_default();
@@ -2170,6 +2171,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
+        // A pipe drawn on a named network takes its name.
+        super::network::propagate(s);
         let plenums = plenum_zones(&wanted, mm);
         // Units and terminals first: an accessory needs the duct it sits on.
         for (b, (kind, save, air)) in &wanted {

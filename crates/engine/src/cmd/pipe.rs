@@ -187,10 +187,7 @@ fn add_run(s: &mut Session, params: &PipeParams, a: Vec2, b: Vec2) -> Result<Han
     PipeParams { length: a.dist(b), ..params.clone() }.validate().map_err(doc_err)?;
     let space = s.space();
     let common = s.current_common();
-    let h = s.doc_mut()?.add_pipe(&space, common, params.clone(), a, b).map_err(doc_err)?;
-    // A pipe drawn on a named network takes its name.
-    super::network::propagate(s);
-    Ok(h)
+    s.doc_mut()?.add_pipe(&space, common, params.clone(), a, b).map_err(doc_err)
 }
 
 fn run_colour_convention(s: &mut Session, p: &Value) -> Result<Value> {
@@ -203,7 +200,15 @@ fn run_colour_convention(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "convention": s.doc()?.colour_convention().name(), "layers": 0, "pipes": 0 }))
 }
 
-pub(super) fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
+fn run_pipeadd(s: &mut Session, p: &Value) -> Result<Value> {
+    let made = pipeadd_unnamed(s, p);
+    // A pipe drawn on a named network takes its name.
+    super::network::propagate(s);
+    made
+}
+
+/// PIPEADD without the names of the networks: a conversion spreads them once, after its last pipe.
+pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pipeadd";
     let pts = super::points_param(p, "points").filter(|v| v.len() >= 2).ok_or_else(|| bad(CMD, "`points` (two or more [x, y]) is required"))?;
     if pts.len() > MAX_PIPE_POINTS {
@@ -488,6 +493,8 @@ impl PipeAddM {
             }
             match self.params(s).and_then(|params| add_run(s, &params, last, p)) {
                 Ok(h) => {
+                    // A pipe drawn on a named network takes its name.
+                    super::network::propagate(s);
                     self.handles.push(h);
                     s.last_used.pipe = self.last.clone();
                 }

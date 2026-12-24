@@ -792,3 +792,37 @@ fn a_duct_drawn_as_a_block_or_a_thick_polyline_is_a_duct() {
     assert!(!s.doc().unwrap().entity(duct).unwrap().common.visible, "the block drawing the duct is set aside: {done}");
     assert_eq!(done["blocksLeft"], 1, "the grille is left, not the ducts drawn as blocks: {done}");
 }
+
+/// A trunk with branches on both sides is cut at each of them, as when each duct is drawn by hand after the others.
+#[test]
+fn a_trunk_is_cut_at_every_branch_of_the_conversion() {
+    let at = [1500.0, 3000.0, 4200.0, 7000.0];
+    let mut s = metric_on("EXT");
+    lines(&mut s, &[([0.0, -157.5], [9000.0, -157.5]), ([0.0, 157.5], [9000.0, 157.5])]);
+    for (i, x) in at.iter().enumerate() {
+        let (from, to) = if i % 2 == 0 { (157.5, 2157.5) } else { (-157.5, -2157.5) };
+        lines(&mut s, &[([x - 80.0, from], [x - 80.0, to]), ([x + 80.0, from], [x + 80.0, to])]);
+    }
+    s.execute("ductconvert", &json!({ "layers": ["EXT"] })).unwrap();
+    let ends = |s: &Session| {
+        let d = s.doc().unwrap();
+        let mut v: Vec<[i64; 4]> = d
+            .model
+            .iter()
+            .filter_map(|e| d.duct_ends(e.handle))
+            .map(|(_, a, b)| [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)].map(|c| c.round() as i64))
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    let made = ends(&s);
+    let trunk: Vec<(i64, i64)> = made.iter().filter(|r| r[1] == 0 && r[3] == 0).map(|r| (r[0], r[2])).collect();
+    assert_eq!(trunk, [(0, 1500), (1500, 3000), (3000, 4200), (4200, 7000), (7000, 9000)]);
+
+    let mut by_hand = metric_on("EXT");
+    by_hand.execute("ductadd", &json!({ "points": [[0, 0], [9000, 0]], "diameter": 315 })).unwrap();
+    for (i, x) in at.iter().enumerate() {
+        by_hand.execute("ductadd", &json!({ "points": [[x, 0], [x, if i % 2 == 0 { 2157.5 } else { -2157.5 }]], "diameter": 160 })).unwrap();
+    }
+    assert_eq!(ends(&by_hand), made);
+}
