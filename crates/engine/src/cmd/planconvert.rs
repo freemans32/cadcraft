@@ -195,6 +195,8 @@ struct LayerRow {
     how: &'static str,
     doubt: Option<String>,
     hidden: bool,
+    /// Its name says nothing of what it holds, whatever role it was given: a door's swing may be drawn on it.
+    silent: bool,
 }
 
 struct BlockRow {
@@ -318,6 +320,8 @@ type Unit = (&'static str, f64, i64);
 struct Ducts {
     shapes: BTreeMap<String, u64>,
     said: bool,
+    /// The blocks whose name says nothing that are a terminal by their layer, their size and their outline, or a unit by the terminals they hold.
+    read: std::collections::BTreeSet<String>,
 }
 
 fn detect_layer(name: &str, c: &Content, ducts: &Ducts) -> (String, &'static str, Option<String>) {
@@ -358,7 +362,8 @@ fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<S
         Some("sanitary")
     } else if furniture_ids(&n).is_some() {
         Some("furniture")
-    } else if says(&n, role("column").map_or(&[], |r| r.words)) {
+    } else if layer_role != "hvac" && says(&n, role("column").map_or(&[], |r| r.words)) {
+        // (A riser on a ventilation layer is called a column too.)
         Some("column")
     } else if hvac_block_guess(name) != "ignore" {
         Some("hvac")
@@ -390,7 +395,14 @@ fn ducts_found(s: &mut Session, layers: &BTreeMap<String, Content>, unit: &str) 
     let said = r["labelled"].as_u64() > Some(0) || layers.keys().any(|n| says_air(n)) || r["blocks"].as_array().into_iter().flatten().any(block);
     // The widths of the ducts give the unit too, on a plan that has some.
     let unit = r["unit"].as_str().filter(|_| said).and_then(|u| super::planunit::ALL.into_iter().find(|x| x.0 == u));
-    (Ducts { shapes, said }, unit)
+    let read = r["blocks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|b| b["fromLayer"] == json!(true) || b["guess"] == "ducted")
+        .filter_map(|b| b["name"].as_str().map(str::to_string))
+        .collect();
+    (Ducts { shapes, said, read }, unit)
 }
 
 /// The roles the caller gave under `key`, by name in lower case.
@@ -425,19 +437,23 @@ fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
     let mut rows = Vec::new();
     for (name, c) in layers.iter().filter(|(_, c)| c.total() > 0) {
         let (mut role, mut how, mut doubt) = detect_layer(name, c, &ducts);
+        let silent = how != "name" || role == "wall";
         if let Some(chosen) = layer_over.get(&name.to_lowercase()) {
             role = chosen.clone();
             how = "chosen";
             doubt = content_doubt(&role, c).map(str::to_string);
         }
         let hidden = d.layer(name).is_some_and(|l| !l.on || l.frozen);
-        rows.push(LayerRow { name: name.clone(), content: *c, role, how, doubt, hidden });
+        rows.push(LayerRow { name: name.clone(), content: *c, role, how, doubt, hidden, silent });
     }
     let role_of_layer: BTreeMap<&str, &str> = rows.iter().map(|r| (r.name.as_str(), r.role.as_str())).collect();
     let mut brows = Vec::new();
     for (name, (count, layer)) in &blocks {
         let on = role_of_layer.get(layer.as_str()).copied().unwrap_or("none");
         let (mut role, mut how, mut doubt) = detect_block(name, on);
+        if role == "none" && ducts.read.contains(name) {
+            (role, how, doubt) = ("hvac".into(), "content", Some("fromLayer".into()));
+        }
         if let Some(chosen) = block_over.get(&name.to_lowercase()) {
             role = chosen.clone();
             how = "chosen";
@@ -575,6 +591,9 @@ fn sanitary_kind(name: &str) -> Option<&'static str> {
 struct Assign {
     layers: BTreeMap<String, Vec<String>>,
     blocks: BTreeMap<String, Vec<String>>,
+    /// The layers and blocks whose name does not say what they hold: the swings on them that stand in a gap of a wall are doors.
+    silent: Vec<String>,
+    named_blocks: Vec<String>,
 }
 
 impl Assign {
@@ -585,6 +604,8 @@ impl Assign {
         {
             out.layers.entry(r.role.clone()).or_default().push(r.name.clone());
         }
+        out.silent = a.layers.iter().filter(|r| r.silent && (include_hidden || !r.hidden)).map(|r| r.name.clone()).collect();
+        out.named_blocks = a.blocks.iter().filter(|b| b.role != "none" && b.role != "wall").map(|b| b.name.clone()).collect();
         for b in a.blocks.iter().filter(|b| b.role != "none" && b.role != "ignore" && wanted(&b.role)) {
             out.blocks.entry(b.role.clone()).or_default().push(b.name.clone());
         }
@@ -668,7 +689,7 @@ fn step_walls(s: &mut Session, a: &Assign, walls: &Value, single: f64) -> Result
     Ok(done)
 }
 
-fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
+fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
     // Doors and windows go on walls: with none in the drawing there is nothing to put them in.
     if !s.doc()?.model.iter().any(|e| cadcraft_doc::wall_of(e).is_some()) {
         let mut done = Done::default();
@@ -710,12 +731,17 @@ fn step_openings(s: &mut Session, a: &Assign) -> Result<Done> {
     // The walls are joined once, after every opening is in: joining them after each would take the whole drawing each time.
     s.defer_wall_joins = true;
     let lines = linework_openings(s, a);
+    let swung = swing_doors(s, a, aside);
     s.defer_wall_joins = false;
     let space = s.space();
     s.doc_mut()?.cleanup_walls(&space).map_err(|e| EngineError::Other(e.to_string()))?;
     let (made, left, stroked) = lines?;
-    done.made += made;
+    let swung = swung?;
+    done.made += made + swung;
     done.skipped += left;
+    if swung > 0 {
+        done.notes.push("Some doors were known by their swing alone, on a layer whose name does not say it.".into());
+    }
     if done.skipped > 0 {
         done.notes.push("Some doors or windows are not on a wall and were left.".into());
     }
@@ -1127,6 +1153,61 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
         }
     }
     Ok((made, left, stroked))
+}
+
+/// Doors from the swings that stand in a gap of a wall, on the layers and in the blocks whose name does not say that they are doors. The gap is
+/// closed with a piece of the wall that ends at it, and the door hinged as drawn. Returns how many were made.
+fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<usize> {
+    use super::planswings::{WallEnd, doorway, swings};
+    let mm = units_mm(s.doc()?);
+    let found = swings(s.doc()?, mm, &|l| same(l, &a.silent), &|b| !same(&block_name(b), &a.named_blocks));
+    let (mut made, mut used) = (0, Vec::new());
+    let (mut ends, mut segs) = (Vec::new(), Vec::new());
+    if !found.is_empty() {
+        for e in s.doc()?.model.iter() {
+            let (Some(path), Some(w)) = (wall_path(e), cadcraft_doc::wall_of(e)) else { continue };
+            let thick = w.style.thickness();
+            segs.extend(path.windows(2).map(|p| (p[0], p[1], thick)));
+            if let ([a, b, ..], [.., y, z]) = (path.as_slice(), path.as_slice()) {
+                for (at, from) in [(*a, *b), (*z, *y)] {
+                    ends.push(WallEnd { at, out: (at - from).normalized(), thick, style: w.style.name.clone(), height: w.height });
+                }
+            }
+        }
+    }
+    for swing in found.iter().take(MAX_MADE) {
+        let Some(door) = doorway(swing, &found, &ends, &segs, mm) else { continue };
+        let end = &ends[door.wall];
+        // The other leaf of a double door already closed this gap.
+        if segs.iter().any(|(a, b, t)| super::roof::dist_to_segment(door.at, *a, *b) * mm < t / 2.0) {
+            continue;
+        }
+        let piece = json!({ "points": [[end.at.x, end.at.y], [door.to.x, door.to.y]], "style": end.style, "height": end.height, "justification": "center" });
+        if exec(s, "walladd", &piece).is_err() {
+            continue;
+        }
+        segs.push((end.at, door.to, end.thick));
+        let kind = if door.double { "doubleDoor" } else { "door" };
+        let hung = hung_as(s.doc()?, swing, door.at);
+        if add_opening(s, door.at, kind, door.width * mm, &hung).is_ok() {
+            made += 1;
+            used.push(swing.source);
+        }
+    }
+    if aside {
+        // Only what is a door and nothing else goes: the arc itself, not a block that holds more.
+        let d = s.doc()?;
+        used.retain(|h| d.entity(*h).is_some_and(|e| matches!(e.kind, EntityKind::Arc(_))));
+        set_aside(s, &used)?;
+    }
+    Ok(made)
+}
+
+/// The side of the wall at `at` that `swing` opens to and the end it is hinged at, as OPENINGADD takes them.
+fn hung_as(d: &Drawing, swing: &super::planswings::Swing, at: Vec2) -> Value {
+    let Some(hit) = d.wall_under(at, 1e-6) else { return json!({}) };
+    let dir = Vec2::from_angle(hit.angle);
+    json!({ "flipSide": dir.cross(swing.tip - swing.hinge) < 0.0, "flipHand": (swing.hinge - at).dot(dir) > 0.0 })
 }
 
 /// An opening of `kind` at `at`, as wide as `width` mm when the wall is long enough, else as wide as fits (a plan's door is often drawn wider
@@ -1666,7 +1747,10 @@ fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Res
 }
 
 fn step_rooms(s: &mut Session, a: &Assign) -> Result<Done> {
-    let mut layers: Vec<String> = a.layers_of("wall").to_vec();
+    // Not the layers that are only inside blocks: in the blocks of walls they are what fills them (their insulation, drawn stroke by stroke), and
+    // the room would be traced on it.
+    let drawn: std::collections::HashSet<String> = s.doc()?.model.iter().map(|e| e.common.layer.to_lowercase()).collect();
+    let mut layers: Vec<String> = a.layers_of("wall").iter().filter(|l| drawn.contains(&l.to_lowercase())).cloned().collect();
     layers.push(cadcraft_doc::WALL_LAYER.to_string());
     let r = exec(s, "spacedetect", &json!({ "layers": layers, "apply": true }))?;
     let made = r["rooms"].as_array().map_or(0, |a| a.iter().filter(|x| x["handle"].is_string()).count());
@@ -1704,7 +1788,7 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
     let seen = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
     for b in seen["blocks"].as_array().into_iter().flatten() {
         let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
-        let assembly = b["nested"] == json!(true) || kind == "ducted";
+        let assembly = b["nested"] == json!(true) || kind == "ducted" || (b["fromLayer"] == json!(true) && a.blocks.get("hvac").is_some_and(|l| l.iter().any(|n| block_name(n) == name)));
         if assembly && kind != "ignore" && !blocks.iter().any(|x| x["name"] == json!(name)) {
             blocks.push(json!({ "name": name, "as": kind }));
         }
@@ -1726,7 +1810,9 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
     let any = |roles: &[&str]| roles.iter().any(|r| !a.layers_of(r).is_empty() || !a.blocks_of(r).is_empty());
     Ok(match id {
         "wall" if any(&["wall"]) => Some(step_walls(s, a, walls, single)?),
-        "door" if any(&["door", "window"]) => Some(step_openings(s, a)?),
+        "door" if any(&["door", "window"]) => Some(step_openings(s, a, aside)?),
+        // No layer of doors: the plan can still have some, drawn on another.
+        "door" if any(&["wall"]) && !a.silent.is_empty() => Some(step_openings(s, a, aside)?).filter(|d| d.made > 0),
         "curtain" if any(&["curtain"]) => Some(step_runs(s, a, "curtain", "curtainadd", "Each line is a curtain wall of the default height.")?),
         "slab" if any(&["slab"]) => Some(step_outlines(s, a, "slab", "slabadd", &json!({ "kind": "floor" }), "Each outline is a floor slab: set its thickness in Edit Slab.")?),
         "ceiling" if any(&["ceiling"]) => Some(step_outlines(s, a, "ceiling", "ceilingadd", &json!({}), "The ceilings have the default tile: set each in its properties.")?),
@@ -1744,6 +1830,9 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
 
 /// The steps whose layers are turned off once everything on them is made into objects (the furniture and the fixtures set their blocks aside instead).
 const ASIDE_BY_TURNING_OFF: &[&str] = &["wall", "door", "curtain", "slab", "roof", "ceiling", "rail", "column", "beam"];
+
+/// The first step that reads no element of the building in its block: those before it do.
+const AFTER_ELEMENTS: &str = "furniture";
 
 /// The steps in order: (id, the role whose label names it).
 const STEPS: &[(&str, &str)] = &[
@@ -1784,8 +1873,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut turned_off: Vec<String> = Vec::new();
     // The blocks that are each one element of the building give the steps what they hold.
     let mm = units_mm(s.doc()?);
-    let opened = super::planelements::open(s, &assign.blocks, mm)?;
+    let mut opened = Some(super::planelements::open(s, &assign.blocks, mm)?);
+    let mut elements = Vec::new();
     for (id, label_of) in STEPS {
+        // They are whole again before the furniture, the rooms and the ventilation, which do not read them.
+        if *id == AFTER_ELEMENTS
+            && let Some(o) = opened.take()
+        {
+            elements = super::planelements::close(s.doc_mut()?, o);
+        }
         let name = if *id == "rooms" { "Rooms" } else { role(label_of).map_or(*id, |r| r.label) };
         let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "height": p.get("wallHeight"), "sanitaryKinds": p.get("sanitaryKinds") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
@@ -1814,9 +1910,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "notes": [], "error": e.to_string() })),
         }
     }
-    let d = s.doc_mut()?;
-    if super::planelements::close(d, opened, if aside { &turned_off } else { &[] }, ASIDE_LAYER) {
-        aside_layer(d);
+    // Those made into objects are set aside whole, last: the rooms are traced on what they show too.
+    if aside {
+        let d = s.doc()?;
+        elements.retain(|h| d.entity(*h).is_some_and(|e| same(&e.common.layer, &turned_off)));
+        set_aside(s, &elements)?;
     }
     out["done"] = json!(done);
     out["turnedOff"] = json!(turned_off);
@@ -1837,6 +1935,17 @@ mod tests {
         for (_, kind) in SANITARY {
             assert!(cadcraft_doc::SanitaryKind::parse(kind).is_some(), "{kind}");
         }
+    }
+
+    /// The elements in blocks are read by the steps before the one that closes them, and by none after: the ventilation step reads the drawing
+    /// again and again, and would do so with all they hold.
+    #[test]
+    fn the_blocks_of_the_elements_are_closed_once_the_steps_that_read_them_are_done() {
+        let at = |id: &str| STEPS.iter().position(|s| s.0 == id).unwrap();
+        for role in ELEMENTS.iter().chain(&["door"]) {
+            assert!(at(role) < at(AFTER_ELEMENTS), "{role}");
+        }
+        assert!(at("hvac") > at(AFTER_ELEMENTS) && at("rooms") > at(AFTER_ELEMENTS));
     }
 
     /// A tool that makes objects from a drawing is in the conversion, or says why it is not.

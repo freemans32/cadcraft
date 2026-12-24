@@ -302,7 +302,7 @@ impl Drawing {
         if !now.iter().any(|e| elevation_of(e).is_some()) {
             return false;
         }
-        let relevant = |e: &std::sync::Arc<crate::Entity>| {
+        let relevant = |e: &crate::Entity| {
             matches!(e.kind, EntityKind::Insert(_))
                 && (wall_of(e).is_some()
                     || opening_of(e).is_some()
@@ -312,8 +312,7 @@ impl Drawing {
                     || equipment_of(e).is_some()
                     || furniture_of(e).is_some())
         };
-        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
-            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+        now.changes_since(then).any(relevant)
     }
 
     /// Redraws every elevation of model space from its wall as it is now. An elevation whose wall is gone is left as it is.

@@ -888,8 +888,15 @@ fn elements_each_in_its_own_block_are_converted_as_if_drawn_flat() {
                 }
             }
         }
+        // Something drawn over them.
+        on(&mut s, "NOTES", "circle", json!({ "center": [1500, 600], "radius": 50 }));
         let r = s.execute("planconvert", &json!({ "apply": true })).unwrap();
         let d = s.doc().unwrap();
+        let place = |f: &dyn Fn(&Entity) -> bool| d.model.iter().position(|e| f(e));
+        let note = place(&|e| matches!(e.kind, EntityKind::Circle(_)));
+        let over = d.model.iter().enumerate().filter(|(_, e)| matches!(&e.kind, EntityKind::Insert(i) if i.block.ends_with(']'))).all(|(n, _)| Some(n) < note);
+        assert!(over, "what was drawn over the blocks still is");
+        assert!(place(&|e| cadcraft_doc::wall_of(e).is_some()) > note, "what is made is over the drawing");
         let count = |f: &dyn Fn(&Entity) -> bool| d.model.iter().filter(|e| f(e)).count();
         let objects = (
             count(&|e| cadcraft_doc::wall_of(e).is_some()),
@@ -908,4 +915,118 @@ fn elements_each_in_its_own_block_are_converted_as_if_drawn_flat() {
         assert_eq!(objects, flat, "{scale:?} {rotation} {}", r["done"]);
         assert_eq!((kept, loose), (3, 0), "the blocks are set aside whole, nothing is left of what they were read through");
     }
+}
+
+/// Two rooms side by side in walls drawn as lines on `A-MURS`, their doors as a leaf and a quarter circle on a layer that says nothing: one in
+/// the wall between them, one against the corner of the outer wall. `door(radius)` changes the leaf of both.
+fn rooms_with_doors_on(layer: &str, radius: f64) -> Session {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let wall = |s: &mut Session, pts: Value| on(s, "A-MURS", "pline", json!({ "points": pts, "closed": true }));
+    // Outer walls 200 thick around 8000 x 4000, open at the bottom from x 200 to 1100, against the left corner.
+    wall(&mut s, json!([[200, 200], [200, 3800], [3900, 3800], [3900, 2400], [4100, 2400], [4100, 3800], [7800, 3800], [7800, 200], [4100, 200], [4100, 1500], [3900, 1500], [3900, 200], [1100, 200], [1100, 0], [8000, 0], [8000, 4000], [0, 4000], [0, 0], [200, 0]]));
+    for (hinge, start) in [([4100.0, 1500.0], 0.0), ([1100.0, 200.0], 90.0)] {
+        on(&mut s, layer, "arc", json!({ "center": hinge, "radius": radius, "start": start, "end": start + 90.0 }));
+    }
+    s
+}
+
+#[test]
+fn a_swing_in_the_gap_of_a_wall_is_a_door_whatever_its_layer() {
+    let made = |layer: &str, radius: f64| {
+        let mut s = rooms_with_doors_on(layer, radius);
+        s.execute("planconvert", &json!({ "apply": true })).unwrap();
+        let doors: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::opening_of(e)).collect();
+        (doors.len(), doors.iter().all(|o| o.kind == cadcraft_doc::OpeningKind::Door))
+    };
+    assert_eq!(made("Calque 12", 900.0), (2, true), "one between two ends of a wall, one between an end and a corner");
+    assert_eq!(made("Calque 12", 400.0).0, 0, "an arc much smaller than the gap is no door");
+    // A layer that says what it holds is believed.
+    assert_eq!(made("COTES", 900.0).0, 0);
+
+    // Two leaves of 900 in one gap of 1800 are one door.
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for x in [0, 4800] {
+        on(&mut s, "A-MURS", "pline", json!({ "points": [[x, 0], [x + 3000, 0], [x + 3000, 200], [x, 200]], "closed": true }));
+    }
+    for (hinge, start) in [(3000, 0.0), (4800, 90.0)] {
+        on(&mut s, "Calque 12", "arc", json!({ "center": [hinge, 200], "radius": 900, "start": start, "end": start + 90.0 }));
+    }
+    s.execute("planconvert", &json!({ "apply": true })).unwrap();
+    let doors: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::opening_of(e)).collect();
+    assert_eq!(doors.iter().map(|o| o.kind).collect::<Vec<_>>(), [cadcraft_doc::OpeningKind::DoubleDoor]);
+    assert_eq!(s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count(), 3, "the gap is closed once");
+}
+
+/// Three layers (180, 98 and 73) with a bay of 1250 and one of 500 either side of a short pier: the openings of a bay face one another in every
+/// layer, whatever the pier; one that cannot be put at its place is left, never moved.
+#[test]
+fn the_openings_of_a_small_bay_face_one_another_in_every_layer() {
+    for pier in [100.0, 150.0, 200.0, 300.0, 500.0, 900.0] {
+        let (a, b) = (3000.0, 4250.0);
+        let (c, e) = (b + pier, b + pier + 500.0);
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        for y in [0.0, 180.0, 278.0, 351.0] {
+            for (p, q) in [(0.0, a), (b, c), (e, 9000.0)] {
+                on(&mut s, "MURS", "line", json!({ "points": [[p, y], [q, y]] }));
+            }
+        }
+        for (p, q) in [(a, b), (c, e)] {
+            for y in [60.0, 120.0, 220.0, 320.0] {
+                on(&mut s, "FENETRES", "line", json!({ "points": [[p, y], [q, y]] }));
+            }
+            for x in [p, q] {
+                on(&mut s, "FENETRES", "line", json!({ "points": [[x, 0], [x, 351]] }));
+            }
+        }
+        let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+        let mut at: Vec<(f64, f64, f64)> = Vec::new();
+        for x in s.doc().unwrap().model.iter() {
+            if let (Some(o), EntityKind::Insert(i)) = (cadcraft_doc::opening_of(x), &x.kind) {
+                at.push((i.insert.x, i.insert.y, o.width_mm));
+            }
+        }
+        eprintln!("DBG pier {pier} {at:?}");
+        for (x, y, w) in &at {
+            let mid = if *w > 800.0 { (a + b) / 2.0 } else { (c + e) / 2.0 };
+            assert!((x - mid).abs() < 20.0, "pier {pier}: {w} wide at {x},{y} instead of {mid} {}", r["done"]);
+        }
+        assert_eq!(at.len(), 6, "pier {pier}: {at:?} {}", r["done"]);
+    }
+}
+
+/// A room between walls that are each a block: it is traced on their faces, not on the insulation drawn inside them on a layer of its own.
+#[test]
+fn a_room_between_walls_in_blocks_is_traced_on_their_faces() {
+    let area = |insulation: bool| {
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        for l in ["A-MURS", "A-MURS-ISOLANT"] {
+            s.doc_mut().unwrap().ensure_layer(l);
+        }
+        // Four walls 300 thick around 4000 x 3000: each a block on the walls' layer, its faces on layer 0.
+        for (i, (x, y, w, h)) in [(0, 0, 4600, 300), (0, 3300, 4600, 300), (0, 300, 300, 3000), (4300, 300, 300, 3000)].into_iter().enumerate() {
+            let last = |s: &Session| s.doc().unwrap().model.last().unwrap().handle.hex();
+            on(&mut s, "0", "pline", json!({ "points": [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], "closed": true }));
+            let mut handles = vec![last(&s)];
+            // Strokes drawn past the face, as loose insulation is.
+            for k in (0..if insulation { w.max(h) / 100 } else { 0 }).filter(|_| i == 0) {
+                on(&mut s, "A-MURS-ISOLANT", "line", json!({ "points": [[x + 100 * k, y + 100], [x + 100 * k + 100, y + 340]] }));
+                handles.push(last(&s));
+            }
+            let name = format!("Mur [{i}]");
+            s.execute("block", &json!({ "name": name, "base": [0, 0], "handles": handles })).unwrap();
+            let h = last(&s);
+            s.execute("laymch", &json!({ "handles": [h], "layer": "A-MURS" })).unwrap();
+        }
+        s.execute("text", &json!({ "at": [2000, 1500], "height": 200, "text": "Bureau" })).unwrap();
+        s.execute("planconvert", &json!({ "apply": true })).unwrap();
+        let areas: Vec<f64> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::space_of(e)).map(|r| r.area_m2()).collect();
+        assert_eq!(areas.len(), 1);
+        areas[0]
+    };
+    let (bare, filled) = (area(false), area(true));
+    assert!((bare - filled).abs() < 0.01, "{bare} {filled}");
 }

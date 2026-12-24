@@ -206,9 +206,8 @@ impl crate::Drawing {
     /// Whether a control device or a diagram of the controls of `space` was added, changed or removed since `before` (an older state of this drawing).
     pub fn controls_touched_since(&self, before: &crate::Drawing, space: &crate::Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
-        let relevant = |e: &std::sync::Arc<crate::Entity>| matches!(e.kind, EntityKind::Insert(_)) && super::control_of(e).is_some();
-        now.iter().any(|e| then.get(e.handle).is_none_or(|old| !std::sync::Arc::ptr_eq(old, e)) && relevant(e))
-            || then.iter().any(|e| now.get(e.handle).is_none() && relevant(e))
+        let relevant = |e: &crate::Entity| matches!(e.kind, EntityKind::Insert(_)) && super::control_of(e).is_some();
+        now.changes_since(then).any(relevant)
     }
 
     /// Redraws every controls diagram of model space.

@@ -4870,6 +4870,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	{n} layers are not recognised and stay as they are: choose what each is on the Layers tab	{n} calques ne sont pas reconnus et restent tels quels : choisis ce que chacun est dans l'onglet Calques
 	{label}: {made} made, {skipped} left as they were	{label} : {made} créés, {skipped} laissés tels quels
 	No pair of parallel lines faces another: nothing looks like a wall.	Aucune paire de lignes parallèles ne se fait face : rien ne ressemble à un mur.
+	Some doors were known by their swing alone, on a layer whose name does not say it.	Des portes ont été reconnues à leur seul arc d'ouverture, sur un calque dont le nom ne le dit pas.
 	Some doors or windows are not on a wall and were left.	Des portes ou fenêtres ne sont pas sur un mur et ont été laissées.
 	Each line is a curtain wall of the default height.	Chaque ligne est un mur-rideau de la hauteur par défaut.
 	Each outline is a floor slab: set its thickness in Edit Slab.	Chaque contour est une dalle de plancher : règle son épaisseur dans Modifier la dalle.

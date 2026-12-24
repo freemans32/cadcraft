@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
          as: fitting (an elbow or tee: `air` is given to the converted ducts it sits on)|supplyTerminal|extractTerminal|freshTerminal|exhaustTerminal|cassette|ducted|wallUnit|ceilingUnit|floorUnit|splitOutdoor|vrfOutdoor|chiller|damper|fireDamper|silencer|flexConnector|control:<thermostat, roomTemperature, co2, humidity, occupancy, vrfRemote, valveActuator, \
          damperActuator, controller>|elec:<socket, switch, presenceDetector, ceilingLight, recessedLight600x600, downlight, emergencyLight, distributionBoard>, \
          save? (true: keep it as a model of the drawing), only? (handles: just those references), air? (for a fitting: auto|supply|extract|fresh|exhaust)}], connectTerminals? (flexible ducts to the new terminals), edits? ([{key (from `list`), skip?, as?: round|rect|<a pipe service>, size? (\"250\", \"600x300\", \"3/8 - 5/8\", a DN), air?}]: run by run changes), unit?: auto|mm|cm|m, hide? (hide the lines and blocks that were converted), preview?} → \
-         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, layerKind: {layer: what its name says (refrigerantPair, condensate…, control:thermostat…, ignore)}, layerSymbols: {layer (lower case): circles}, blocks: [{name, count, guess (an assembly of a unit and its terminals: ducted), nested (only seen inside a block whose name says nothing)}], objects, unrecognized, warnings, problems, handles, blocksLeft (references on duct layers nothing is made of)}",
+         {unit, runs: [{as, size, count, length (m)}], found: {layer: round ducts}, layerKind: {layer: what its name says (refrigerantPair, condensate…, control:thermostat…, ignore)}, layerSymbols: {layer (lower case): circles}, blocks: [{name, count, guess (an assembly of a unit and its terminals: ducted), nested (only seen inside a block whose name says nothing), fromLayer (a terminal by its layer, its size and its outline: its name says nothing)}], objects, unrecognized, warnings, problems, handles, blocksLeft (references on duct layers nothing is made of)}",
     )]
 }
 
@@ -208,6 +208,11 @@ fn duct_layer(name: &str) -> bool {
     guess_layer(&n) == "auto" && (guess_air(&n) != "auto" || says(&n, &["gaine", "duct", "ventil", "aéraulique", "aeraulique"]))
 }
 
+/// Whether a layer's name says it holds axes: they run far out of what they are the middle of.
+fn axis_layer(name: &str) -> bool {
+    says(&name.to_lowercase(), &["axe", "axis"])
+}
+
 /// The straight sides of a polyline, where `m` puts them; a thick one (a constant width) on a duct layer gives its two edges instead, the
 /// two lines a duct of that width is read from. Returns the number of arcs left out.
 fn polyline_lines(p: &cadcraft_doc::LwPolyline, m: Mat3, thick: bool, out: &mut Vec<Seg>) -> usize {
@@ -239,6 +244,8 @@ struct Nested<'a> {
     hidden: &'a HashSet<String>,
     /// How many objects may still be read.
     budget: usize,
+    /// Millimetres per drawing unit, as well as it is known before the plan is read.
+    mm: f64,
     /// The drawing of the unit: the lines not on a duct layer.
     body: Vec<Seg>,
     /// The lines given to duct layers.
@@ -265,7 +272,7 @@ impl Nested<'_> {
             match &e.kind {
                 EntityKind::Insert(i) => {
                     let name = base_name(&i.block);
-                    if guess(&name) != "ignore" {
+                    if guess(&name) != "ignore" || super::ductmute::is_terminal(d, e, on, self.mm) {
                         plan.blocks.extend(nested_block(d, e, i, m, (top, on), name));
                     } else if depth < 4 {
                         self.read(plan, &i.block, placing(d, i, m), (top, on), depth + 1);
@@ -276,7 +283,7 @@ impl Nested<'_> {
                     if duct_layer(on) {
                         plan.layers.entry(on.to_lowercase()).or_default().lines.push(seg);
                         self.ducts.push(seg);
-                    } else if self.body.len() < 2000 {
+                    } else if self.body.len() < 2000 && !axis_layer(on) {
                         self.body.push(seg);
                     }
                 }
@@ -286,7 +293,7 @@ impl Nested<'_> {
                         let from = drawn.lines.len();
                         drawn.skipped += polyline_lines(p, m, true, &mut drawn.lines);
                         self.ducts.extend(drawn.lines.get(from..).unwrap_or_default().iter().copied());
-                    } else if self.body.len() < 2000 {
+                    } else if self.body.len() < 2000 && !axis_layer(on) {
                         polyline_lines(p, m, false, &mut self.body);
                     }
                 }
@@ -375,7 +382,7 @@ fn base_name(name: &str) -> String {
 }
 
 /// The air a block's name says it carries: `auto` keeps the air of the ducts it sits on.
-fn guess_air(name: &str) -> &'static str {
+pub(super) fn guess_air(name: &str) -> &'static str {
     let n = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
     if has(&["reprise", "extrait", "extraction", "extract"]) {
@@ -617,32 +624,63 @@ pub(super) fn guess_layer(name: &str) -> &'static str {
     }
 }
 
-fn read(s: &Session) -> Result<Plan> {
+/// What the reference `b` becomes, its name being asked to become `kind`: a name that says nothing can be on the supply layer here and on the
+/// return layer there, and each reference then has the air of its own layer, unless another kind than the one read was chosen.
+fn kind_here<'a>(plan: &Plan, b: &Block, kind: &'a str) -> &'a str {
+    let read = guess(&b.name) == "ignore" && plan.guesses.get(&b.name).is_some_and(|g| *g == kind && g.ends_with("Terminal"));
+    super::ductmute::terminal_of_layer(&b.layer).filter(|_| read).unwrap_or(kind)
+}
+
+/// Whether the block holds, at any depth, one whose name says what it is.
+fn holds_named(d: &cadcraft_doc::Drawing, block: &str, depth: u8) -> bool {
+    d.block(block).into_iter().flat_map(|b| b.entities.iter()).any(|e| match &e.kind {
+        EntityKind::Insert(i) => guess(&base_name(&i.block)) != "ignore" || (depth < 4 && holds_named(d, &i.block, depth + 1)),
+        _ => false,
+    })
+}
+
+/// A text with the line it spans.
+fn text_label(t: &cadcraft_doc::Text) -> (Seg, String) {
+    let start = match t.halign {
+        HAlign::Center | HAlign::Middle => 0.5,
+        HAlign::Right => 1.0,
+        _ => 0.0,
+    };
+    let at = if start > 0.0 { t.align_pt.unwrap_or(t.insert).xy() } else { t.insert.xy() };
+    (text_span(at, t.rotation, t.height, &t.value, 0.0, start), t.value.clone())
+}
+
+fn label_of(k: &EntityKind) -> Option<(Seg, String)> {
+    match k {
+        EntityKind::Text(t) => Some(text_label(t)),
+        EntityKind::MText(t) => {
+            // 1..=9: TL TC TR ML MC MR BL BC BR.
+            let start = f64::from((t.attach.clamp(1, 9) - 1) % 3) * 0.5;
+            Some((text_span(t.insert.xy(), t.rotation, t.height, &t.contents, t.width, start), t.contents.clone()))
+        }
+        _ => None,
+    }
+}
+
+fn read(s: &Session, mm: f64) -> Result<Plan> {
     let d = s.doc()?;
     let mut plan = Plan { layers: HashMap::new(), blocks: Vec::new(), guesses: HashMap::new(), opened: Vec::new(), labels: Vec::new() };
     // A layer that is off or frozen is not part of the plan being read (often what CADCraft already drew).
     let hidden: HashSet<String> = d.layers.iter().filter(|l| !l.on || l.frozen).map(|l| l.name.to_lowercase()).collect();
-    let mut nested = Nested { d, hidden: &hidden, budget: MAX_NESTED, body: Vec::new(), ducts: Vec::new() };
+    let mut nested = Nested { d, hidden: &hidden, budget: MAX_NESTED, mm, body: Vec::new(), ducts: Vec::new() };
     for e in d.model.iter() {
         if hidden.contains(&e.common.layer.to_lowercase()) {
             continue;
         }
-        match &e.kind {
-            EntityKind::Text(t) => {
-                let start = match t.halign {
-                    HAlign::Center | HAlign::Middle => 0.5,
-                    HAlign::Right => 1.0,
-                    _ => 0.0,
-                };
-                let at = if start > 0.0 { t.align_pt.unwrap_or(t.insert).xy() } else { t.insert.xy() };
-                plan.labels.push((text_span(at, t.rotation, t.height, &t.value, 0.0, start), t.value.clone()));
+        plan.labels.extend(label_of(&e.kind));
+        if let EntityKind::Insert(i) = &e.kind {
+            plan.labels.extend(i.attribs.iter().filter(|a| !a.invisible).map(|a| text_label(&a.text)));
+            // A label drawn as a block (the size of a pipe, the flow of a duct).
+            if super::ductmute::is_tag(d, &i.block) {
+                let m = placing(d, i, Mat3::IDENTITY);
+                let texts = d.block(&i.block).into_iter().flat_map(|b| b.entities.iter()).filter_map(|x| label_of(&x.kind));
+                plan.labels.extend(texts.map(|(at, t)| (Seg { a: m.apply(at.a), b: m.apply(at.b) }, t)));
             }
-            EntityKind::MText(t) => {
-                // 1..=9: TL TC TR ML MC MR BL BC BR.
-                let start = f64::from((t.attach.clamp(1, 9) - 1) % 3) * 0.5;
-                plan.labels.push((text_span(t.insert.xy(), t.rotation, t.height, &t.contents, t.width, start), t.contents.clone()));
-            }
-            _ => {}
         }
         let drawn = plan.layers.entry(e.common.layer.to_lowercase()).or_default();
         match &e.kind {
@@ -673,7 +711,10 @@ fn read(s: &Session) -> Result<Plan> {
                     layer: e.common.layer.clone(),
                     nested: false,
                 };
-                if guess(&name) == "ignore" {
+                let mute = guess(&name) == "ignore";
+                if mute && super::ductmute::is_terminal(d, e, &e.common.layer, mm) && !holds_named(d, &i.block, 0) {
+                    plan.guesses.insert(name.clone(), nested_kind(&block));
+                } else if mute {
                     let from = plan.blocks.len();
                     nested.body.clear();
                     nested.read(&mut plan, &i.block, m, (e.handle, &e.common.layer), 0);
@@ -697,6 +738,10 @@ fn read(s: &Session) -> Result<Plan> {
 /// The terminal a block inside an assembly is, the air of its layer winning over its name (a « grille » on the return layer extracts).
 fn nested_kind(b: &Block) -> &'static str {
     let kind = guess(&b.name);
+    // Read as a terminal though its name says nothing: its layer said so.
+    if kind == "ignore" {
+        return super::ductmute::terminal_of_layer(&b.layer).unwrap_or(kind);
+    }
     if !kind.ends_with("Terminal") {
         return kind;
     }
@@ -876,10 +921,9 @@ fn merge(mut lines: Vec<Seg>, gap: f64) -> Vec<Seg> {
     out
 }
 
-/// Two parallel lines a duct's width apart are a duct: its runs (their axes) and the number of
-/// lines left alone. A round duct is a standard diameter wide, a rectangular one 100 to 1500 mm.
+/// Two parallel lines a duct's width apart are a duct: its runs (their axes) and the lines left alone. A round duct is a standard diameter wide, a rectangular one 100 to 1500 mm.
 /// `mm` is millimetres per drawing unit.
-fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, usize) {
+fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, Vec<Seg>) {
     // (share of the shorter line covered, covered length, the two lines, the run)
     let mut found = Vec::new();
     for (i, l) in lines.iter().enumerate() {
@@ -947,7 +991,7 @@ fn pair(lines: &[Seg], mm: f64, round: bool) -> (Vec<Run>, usize) {
             runs.push(run);
         }
     }
-    (runs, lines.len().saturating_sub(used.len()))
+    (runs, lines.iter().enumerate().filter(|(i, _)| !used.contains(i)).map(|(_, l)| *l).collect())
 }
 
 /// A pipe is drawn as one line: pieces under 100 mm are symbols; where both tubes of a link are
@@ -1120,11 +1164,67 @@ fn lift_reducers(runs: &mut Vec<Run>, mm: f64) {
     runs.extend(added);
 }
 
-fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, usize) {
+/// The runs of the lines of a layer, and the lines left alone. Lines too far from each other to be one duct are looked at apart: the storeys of
+/// a building drawn side by side cost each its own size, not that of all.
+fn detect(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, Vec<Seg>) {
+    let (mut runs, mut left) = (Vec::new(), Vec::new());
+    for near in clusters(lines, mm) {
+        let (r, l) = detect_near(&near, mm, kind);
+        runs.extend(r);
+        left.extend(l);
+    }
+    (runs, left)
+}
+
+/// The lines in groups at least 3 m apart: the two edges of a duct are at most 1.5 m from each other, and its axis can be drawn between them.
+fn clusters(lines: &[Seg], mm: f64) -> Vec<Vec<Seg>> {
+    let cell = 3100.0 / mm;
+    let span = |a: f64, b: f64| ((a.min(b) / cell).floor() as i64, (a.max(b) / cell).floor() as i64);
+    // A plan with a line across a thousand cells is one group.
+    let wide = |l: &Seg| {
+        let ((x0, x1), (y0, y1)) = (span(l.a.x, l.b.x), span(l.a.y, l.b.y));
+        x1.saturating_sub(x0).saturating_add(1).saturating_mul(y1.saturating_sub(y0).saturating_add(1)) > 1000
+    };
+    if lines.len() < 200 || lines.iter().any(wide) {
+        return vec![lines.to_vec()];
+    }
+    // The cells the box of each line covers; cells side by side are one group.
+    let mut group: HashMap<(i64, i64), Option<usize>> = HashMap::new();
+    for l in lines {
+        let ((x0, x1), (y0, y1)) = (span(l.a.x, l.b.x), span(l.a.y, l.b.y));
+        group.extend((x0..=x1).flat_map(|x| (y0..=y1).map(move |y| ((x, y), None))));
+    }
+    let mut out: Vec<Vec<Seg>> = Vec::new();
+    for l in lines {
+        let start = (span(l.a.x, l.b.x).0, span(l.a.y, l.b.y).0);
+        let mut todo = vec![start];
+        while let Some((x, y)) = todo.pop() {
+            if let Some(g @ None) = group.get_mut(&(x, y)) {
+                *g = Some(out.len());
+                todo.extend((x - 1..=x + 1).flat_map(|i| (y - 1..=y + 1).map(move |j| (i, j))));
+            }
+        }
+        let at = group.get(&start).copied().flatten().unwrap_or(0);
+        if at >= out.len() {
+            out.push(Vec::new());
+        }
+        if let Some(g) = out.get_mut(at) {
+            g.push(*l);
+        }
+    }
+    out
+}
+
+/// Whether a group of the lines of a layer is too big to be looked at.
+fn too_many(lines: &[Seg], mm: f64) -> bool {
+    lines.len() > MAX_LINES && clusters(lines, mm).iter().any(|c| c.len() > MAX_LINES)
+}
+
+fn detect_near(lines: &[Seg], mm: f64, kind: &str) -> (Vec<Run>, Vec<Seg>) {
     if PIPES.contains(&kind) {
         let mut runs = single_lines(lines, mm, kind.starts_with("refrigerantPair") || kind.starts_with("refrigerantTriple"));
         connect(&mut runs, mm, &[]);
-        return (runs, 0);
+        return (runs, Vec::new());
     }
     let (mut runs, alone) = pair(&merge(lines.to_vec(), 300.0 / mm), mm, kind == "round");
     // A round duct is as wide as a standard diameter: its width is that diameter, not the width rounded to 5.
@@ -1300,8 +1400,6 @@ fn settle_pipes(makes: &mut [Make], layers: &[Layer], mm: f64) {
     }
 }
 
-/// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
-/// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
 /// Whether the line from `a` to `b` lies along one of the runs drawn (`done`: axis and width, mm), within 20 mm of its edges.
 fn in_footprint(done: &[(Seg, f64)], mm: f64, a: Vec2, b: Vec2) -> bool {
     done.iter().any(|(axis, d)| {
@@ -1310,6 +1408,8 @@ fn in_footprint(done: &[(Seg, f64)], mm: f64, a: Vec2, b: Vec2) -> bool {
     })
 }
 
+/// Hides what was converted, so the drawing shows the new objects alone: the lines that lie inside the
+/// footprint of a run that was drawn (the bends of elbows too), and the references of the blocks that were placed.
 fn hide_sources(
     s: &mut Session,
     asked: &[Layer],
@@ -1604,6 +1704,21 @@ fn body(b: &Block, mm: f64) -> Option<(Vec2, (f64, f64))> {
     let ((w, h), (bw, bh)) = ((u1 - u0, v1 - v0), b.size);
     // Too small a part of the block to be its body (a grille, a flap).
     (w * h >= 0.1 * bw * bh).then(|| (u * ((u0 + u1) / 2.0) + v * ((v0 + v1) / 2.0), (w, h)))
+}
+
+/// Whether the definition of `block`, as big as `all`, has the body of a unit or of a terminal in it: a closed rectangle of lines.
+pub(super) fn has_body(d: &cadcraft_doc::Drawing, block: &str, all: &cadcraft_doc::geom::Bounds2, mm: f64) -> bool {
+    let b = Block {
+        name: String::new(),
+        handle: Handle(0),
+        centre: all.center(),
+        size: (all.max.x - all.min.x, all.max.y - all.min.y),
+        rotation: 0.0,
+        lines: block_lines(d, block, Mat3::IDENTITY),
+        layer: String::new(),
+        nested: false,
+    };
+    body(&b, mm).is_some()
 }
 
 /// Turns on the layers the new objects are on, and those inside their blocks: a drawing may keep them off, and what was made would not show.
@@ -1976,11 +2091,24 @@ fn outlets_of(wanted: &[(&Block, &(String, bool, String))]) -> Vec<(Vec2, bool)>
         .collect()
 }
 
+/// How many of `lines` are part of nothing that is made: neither along a run (an elbow's bend, the end of a duct), nor a fold of a flexible duct,
+/// nor in the drawing of a block that becomes an object.
+fn not_covered(lines: &[Seg], runs: &[Run], flexible: &[Make], wanted: &[(&Block, &(String, bool, String))], mm: f64) -> usize {
+    let made: Vec<(Seg, f64)> = runs.iter().map(|r| (r.axis, r.d)).chain(flexible.iter().map(|m| (m.axis, m.d))).collect();
+    let in_block = |l: &Seg| {
+        wanted.iter().any(|(b, _)| {
+            let reach = b.size.0.max(b.size.1) / 2.0 + 20.0 / mm;
+            l.a.dist(b.centre) <= reach && l.b.dist(b.centre) <= reach
+        })
+    };
+    lines.iter().filter(|l| !in_footprint(&made, mm, l.a, l.b) && !in_block(l)).count()
+}
+
 /// What each layer would give as ducts of any section, flexible ones drawn as bellows included (a layer may hold nothing else).
 fn layer_counts(plan: &Plan, mm: f64) -> BTreeMap<String, usize> {
     plan.layers
         .iter()
-        .filter(|(_, d)| d.lines.len() <= MAX_LINES)
+        .filter(|(_, d)| !too_many(&d.lines, mm))
         .map(|(name, d)| {
             let runs = detect(&d.lines, mm, "auto").0;
             (name.clone(), runs.len() + bellows(&d.lines, &runs, mm).len())
@@ -1995,7 +2123,7 @@ fn labelled(plan: &Plan, mm: f64) -> usize {
     if texts.is_empty() {
         return 0;
     }
-    let runs: Vec<Run> = plan.layers.values().filter(|d| d.lines.len() <= MAX_LINES).flat_map(|d| detect(&d.lines, mm, "auto").0).collect();
+    let runs: Vec<Run> = plan.layers.values().filter(|d| !too_many(&d.lines, mm)).flat_map(|d| detect(&d.lines, mm, "auto").0).collect();
     let on = |(at, t): &(Seg, String), r: &Run| {
         let fits = |side: f64| (side - r.d).abs() <= 0.1 * r.d;
         (flow_in(t).is_some() || diameter_in(t).is_some_and(|d| d >= 80.0) || sides_in(t).is_some_and(|(w, h)| fits(w) || fits(h)))
@@ -2004,17 +2132,14 @@ fn labelled(plan: &Plan, mm: f64) -> usize {
     texts.iter().filter(|t| runs.iter().any(|r| on(t, r))).count()
 }
 
-/// The unit asked; for `auto` the one the doors and walls of the plan show, or else the drawing's own unless another finds more round ducts on its
+/// The unit `known` (asked, or shown by the doors and walls of the plan), or else the drawing's own unless another finds more round ducts on its
 /// layers (exports often declare a wrong one).
-fn drawn_unit(d: &cadcraft_doc::Drawing, plan: &Plan, asked: Option<(&'static str, f64, i64)>) -> (&'static str, f64, i64) {
-    if let Some(unit) = asked {
+fn drawn_unit(d: &cadcraft_doc::Drawing, plan: &Plan, known: Option<(&'static str, f64, i64)>) -> (&'static str, f64, i64) {
+    if let Some(unit) = known {
         return unit;
     }
     let declared = super::planunit::declared(d);
-    if let Some(real) = super::planunit::real(d) {
-        return real;
-    }
-    let round = |mm: f64| plan.layers.values().filter(|d| d.lines.len() <= MAX_LINES).map(|d| detect(&d.lines, mm, "round").0.len()).sum::<usize>();
+    let round = |mm: f64| plan.layers.values().filter(|d| !too_many(&d.lines, mm)).map(|d| detect(&d.lines, mm, "round").0.len()).sum::<usize>();
     let mut best = (round(declared.1), declared);
     for unit in super::planunit::ALL.into_iter().take(3).filter(|u| *u != declared) {
         let n = round(unit.1);
@@ -2023,6 +2148,13 @@ fn drawn_unit(d: &cadcraft_doc::Drawing, plan: &Plan, asked: Option<(&'static st
         }
     }
     best.1
+}
+
+/// The layers to convert, and what is said of those with too much on them, which are left.
+fn without_big(layers: Vec<Layer>, plan: &Plan, mm: f64) -> (Vec<Layer>, Vec<String>) {
+    let (big, layers): (Vec<Layer>, Vec<Layer>) =
+        layers.into_iter().partition(|l| plan.layers.get(&l.name.to_lowercase()).is_some_and(|d| too_many(&d.lines, mm)));
+    (layers, big.iter().map(|l| format!("layer `{}` has more than {MAX_LINES} lines", l.name)).collect())
 }
 
 /// DUCTCONVERT makes its objects ByLayer whatever the drawing's current colour, so each network shows in its layer's colour; the
@@ -2053,13 +2185,15 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     if !preview && layers.is_empty() && blocks.is_empty() {
         return Err(bad(CMD, "`layers` or `blocks` is required"));
     }
-    let plan = read(s)?;
+    let known = asked.or_else(|| super::planunit::real(s.doc().ok()?));
+    let plan = read(s, known.map_or(HvacUnits::of(s.doc()?).mm_per_unit, |u| u.1))?;
     let drawn = |name: &str| plan.layers.get(&name.to_lowercase());
-    if let Some(l) = layers.iter().find(|l| drawn(&l.name).is_some_and(|d| d.lines.len() > MAX_LINES)) {
-        return Err(bad(CMD, format!("layer `{}` has more than {MAX_LINES} lines", l.name)));
-    }
     let declared = HvacUnits::of(s.doc()?).mm_per_unit;
-    let (unit, mm, insunits) = drawn_unit(s.doc()?, &plan, asked);
+    let (unit, mm, insunits) = drawn_unit(s.doc()?, &plan, known);
+    let (layers, too_big) = without_big(layers, &plan, mm);
+    if let Some(m) = too_big.first().filter(|_| layers.is_empty() && blocks.is_empty()) {
+        return Err(bad(CMD, m));
+    }
     // What each layer would give as ducts of any section, in the unit chosen.
     let found = layer_counts(&plan, mm);
 
@@ -2087,8 +2221,9 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         let (runs, left) = detect(&d.lines, mm, &layer.kind);
-        flexes.extend(flex_makes(layer, &d.lines, &runs, &plan.labels, &wanted, mm, &mut warnings));
-        alone += left;
+        let flexible = flex_makes(layer, &d.lines, &runs, &plan.labels, &wanted, mm, &mut warnings);
+        alone += not_covered(&left, &runs, &flexible, &wanted, mm);
+        flexes.extend(flexible);
         skipped += d.skipped;
         for r in runs {
             let m = make(layer, r, &plan.labels, mm, &mut warnings);
@@ -2131,7 +2266,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         let t = totals.entry((&m.kind, &m.size)).or_default();
         *t = (t.0 + 1, t.1 + m.length);
     }
-    let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), problems_edit);
+    let (mut handles, mut problems): (Vec<Value>, Vec<String>) = (Vec::new(), too_big.into_iter().chain(problems_edit).collect());
     let outlets = outlets_of(&wanted);
     let (powers, models) = (asked_powers(p), asked_models(p));
     let mut placed: HashSet<Handle> = HashSet::new();
@@ -2209,7 +2344,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 continue;
             }
-            match place(s, b, kind, *save, &mut ctx) {
+            match place(s, b, kind_here(&plan, b, kind), *save, &mut ctx) {
                 Ok(v) => {
                     placed.insert(b.handle);
                     handles.extend(v.as_array().into_iter().flatten().cloned());
@@ -2282,6 +2417,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         "layerSymbols": plan.layers.iter().filter(|(_, d)| !d.circles.is_empty()).map(|(n, d)| (n.clone(), json!(d.circles.len()))).collect::<serde_json::Map<_, _>>(),
         "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": plan.guesses.get(*name).copied().unwrap_or_else(|| guess(name)), "air": guess_air(name),
+            "fromLayer": guess(name) == "ignore" && plan.guesses.get(*name).is_some_and(|g| g.ends_with("Terminal")),
             "nested": plan.blocks.iter().filter(|b| b.name == **name).all(|b| b.nested) })).collect::<Vec<_>>(),
         "objects": wanted.len() + cable_lines(&cables),
         "list": makes.iter().zip(&guesses).take(MAX_LIST).map(|(m, guess)| {
