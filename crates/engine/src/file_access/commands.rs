@@ -113,6 +113,7 @@ pub const NO_FILES: &[&str] = &[
     "clashes",
     "roomloss",
     "pipecircuit",
+    "wallholes",
     "phaseexisting",
     "phasedemolish",
     "phasenew",

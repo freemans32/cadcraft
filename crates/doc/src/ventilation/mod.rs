@@ -71,6 +71,7 @@ mod phase;
 mod plan_check;
 mod clash;
 mod xlsx;
+mod wall_holes;
 mod zone;
 
 pub use cadcraft_hvac::{Glycol, GlycolKind};
@@ -136,6 +137,7 @@ pub use phase::*;
 pub use plan_check::*;
 pub use clash::*;
 pub use xlsx::{SheetCell, Workbook};
+pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, wall_hole_of};
 pub use zone::*;
 
 use cadcraft_geom::{Vec2, Vec3};
@@ -171,6 +173,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         EQUIPMENT_ZONE_LAYER => Some(Color::True(Rgb(0x9a, 0x9a, 0x9a))),
         _ => pipe::pipe_layer_color(name)
             .or_else(|| slab::slab_layer_color(name))
+            .or_else(|| wall_holes::wall_hole_layer_color(name))
             .or_else(|| structure::structure_layer_color(name))
             .or_else(|| design::design_layer_color(name))
             .or_else(|| titleblock::titleblock_layer_color(name))

@@ -5277,3 +5277,5 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Its volume is not given	Son volume n'est pas donné
 	Not compared	Pas comparé
 	No expansion vessel does: the safety valve opens too soon for this height of water, or the hottest water is not hotter than the coldest.	Aucun vase ne convient : la soupape s'ouvre trop tôt pour cette hauteur d'eau, ou l'eau la plus chaude n'est pas plus chaude que la plus froide.
+	Wall Holes	Réservations dans les murs
+	Holes in the walls: {n} drawn, {check} to check (an altitude is missing)	Réservations dans les murs : {n} dessinées, {check} à vérifier (une altitude manque)

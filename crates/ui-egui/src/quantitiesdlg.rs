@@ -91,6 +91,17 @@ pub fn dimension_openings(app: &mut CadApp) {
     }
 }
 
+/// WALLHOLES chosen or typed: the labels take the language of the interface, and the command line says what was drawn.
+pub fn draw_wall_holes(app: &mut CadApp) {
+    match app.run("wallholes", json!({ "lang": lang() })) {
+        Ok(r) => {
+            let count = r["holes"].as_array().map_or(0, Vec::len);
+            app.session.echo(crate::tf!("Holes in the walls: {n} drawn, {check} to check (an altitude is missing)", n = count, check = n(&r, "toCheck")));
+        }
+        Err(e) => app.session.echo(e),
+    }
+}
+
 fn phase(app: &CadApp) -> &str {
     if app.quantities.phase.is_empty() { "all" } else { &app.quantities.phase }
 }
