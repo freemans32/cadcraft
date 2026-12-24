@@ -12,6 +12,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **G1, vitesse** : la conversion des gaines relisait tout le dessin deux fois par gaine posée. La liste est lue une seule fois puis tenue à jour. 800 gaines : 5,0 s → 0,7 s ; 800 tuyaux : 1,3 s → 0,2 s (les noms de réseau sont répandus une fois, à la fin). Mêmes gaines et mêmes coupes aux tés.
 - Conversion : un calque nommé « CL » n'est plus écarté d'office (il peut vouloir dire climatisation) ; il est signalé comme non reconnu.
 - Bilan thermique : tant qu'on n'a pas dit ce qu'il y a au-dessus et en dessous des locaux, la fenêtre et la réponse de la commande disent « toit et plancher bas non comptés » ; les watts et les anciens dessins ne changent pas.
+- Réseaux d'eau : les coudes, tés et réductions comptent dans la perte de charge (coefficients réglables) ; un té compte une fois par trajet, tout droit ou tourné ; le message et la commande disent leur part.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

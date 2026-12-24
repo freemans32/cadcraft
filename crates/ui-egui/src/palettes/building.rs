@@ -613,10 +613,11 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
                     let n = net["runs"].as_array().map_or(0, Vec::len);
                     let loss = net["totalLoss"].as_f64().unwrap_or(0.0);
                     app.session.echo(crate::tf!(
-                        "Pipes sized: {n} run(s), load {load}, pressure loss {loss} kPa",
+                        "Pipes sized: {n} run(s), load {load}, pressure loss {loss} kPa, {fittings} of it in elbows and tees",
                         n = n,
                         load = format!("{load:.1}"),
-                        loss = format!("{loss:.1}")
+                        loss = format!("{loss:.1}"),
+                        fittings = format!("{:.1}", net["fittingLoss"].as_f64().unwrap_or(0.0))
                     ));
                     for w in net["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str()) {
                         app.session.echo(w.to_string());

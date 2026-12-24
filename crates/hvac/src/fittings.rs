@@ -42,6 +42,18 @@ impl Default for FittingCoefficients {
 const MAX_ZETA: f64 = 100.0;
 
 impl FittingCoefficients {
+    /// Indicative coefficients for the small steel fittings of a water network (short-radius elbows, equal tees), larger than those of
+    /// a duct; a user sets those of the fittings they install.
+    pub fn water() -> FittingCoefficients {
+        FittingCoefficients { elbow90: 1.0, elbow45: 0.5, tee_straight: 0.5, tee_branch: 1.5, reducer: 0.5 }
+    }
+
+    /// ζ of an elbow of any angle: in proportion between the straight pipe, the 45° elbow and the 90° one, and on past it.
+    pub fn elbow(&self, bend_deg: f64) -> f64 {
+        let b = bend_deg.clamp(0.0, 180.0);
+        if b <= 45.0 { self.elbow45 * b / 45.0 } else { self.elbow45 + (self.elbow90 - self.elbow45) * (b - 45.0) / 45.0 }
+    }
+
     /// The same coefficients, refused if one is negative, too large or not a number.
     pub fn checked(self) -> Result<FittingCoefficients> {
         for (name, z) in [

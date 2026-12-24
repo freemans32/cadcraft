@@ -12,7 +12,7 @@ const MEET_MM: f64 = 10.0;
 /// Most pipes read: a drawing with more is read up to this many.
 pub const MAX_FITTING_PIPES: usize = 4000;
 /// A bend whose angle is within this many degrees of straight is not a bend.
-const STRAIGHT_DEG: f64 = 3.0;
+pub(super) const STRAIGHT_DEG: f64 = 3.0;
 
 /// What a fitting is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +154,22 @@ impl crate::Drawing {
     }
 }
 
+/// How far a pipe that goes along `from` turns to go along `to` (unit vectors), degrees: 0 when it goes straight on.
+pub(super) fn bend_deg(from: Vec2, to: Vec2) -> f64 {
+    from.dot(to).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// The elbow that makes a bend of `bend` degrees.
+pub(super) fn elbow_kind(bend: f64) -> PipeFittingKind {
+    if (bend - 90.0).abs() <= 10.0 {
+        PipeFittingKind::Elbow90
+    } else if (bend - 45.0).abs() <= 10.0 {
+        PipeFittingKind::Elbow45
+    } else {
+        PipeFittingKind::ElbowOther
+    }
+}
+
 /// The fitting on a node, if its pipes make one.
 fn classify(pipes: &[P], n: &Node) -> Option<PipeFitting> {
     let mut ids: Vec<usize> = n.members.iter().map(|(m, _)| *m).collect();
@@ -167,8 +183,8 @@ fn classify(pipes: &[P], n: &Node) -> Option<PipeFitting> {
         0 | 1 => None,
         2 => {
             let (da, db) = (n.members.first()?.1, n.members.get(1)?.1);
-            // The bend: 0° when the two ways are opposite (in line).
-            let bend = 180.0 - da.dot(db).clamp(-1.0, 1.0).acos().to_degrees();
+            // The two ways leave the point: one of them is turned round to follow the pipe through it.
+            let bend = bend_deg(da * -1.0, db);
             if bend <= STRAIGHT_DEG {
                 let (qa, qb) = (pipes.get(n.members.first()?.0)?, pipes.get(n.members.get(1)?.0)?);
                 if qa.p.size_text() == qb.p.size_text() {
@@ -177,14 +193,7 @@ fn classify(pipes: &[P], n: &Node) -> Option<PipeFitting> {
                 let (big, small) = if size_rank(&qa.p) >= size_rank(&qb.p) { (qa, qb) } else { (qb, qa) };
                 return Some(make(PipeFittingKind::Reducer, format!("{} → {}", big.p.size_text(), small.p.size_text())));
             }
-            let kind = if (bend - 90.0).abs() <= 10.0 {
-                PipeFittingKind::Elbow90
-            } else if (bend - 45.0).abs() <= 10.0 {
-                PipeFittingKind::Elbow45
-            } else {
-                PipeFittingKind::ElbowOther
-            };
-            Some(make(kind, biggest.p.size_text()))
+            Some(make(elbow_kind(bend), biggest.p.size_text()))
         }
         3 => Some(make(PipeFittingKind::Tee, biggest.p.size_text())),
         4 => Some(make(PipeFittingKind::Cross, biggest.p.size_text())),
