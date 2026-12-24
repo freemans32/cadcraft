@@ -32,16 +32,16 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// A wall found: its middle line, drawing units, and its thickness, mm.
 #[derive(Clone)]
-struct Found {
-    a: Vec2,
-    b: Vec2,
-    thick_mm: f64,
+pub(super) struct Found {
+    pub(super) a: Vec2,
+    pub(super) b: Vec2,
+    pub(super) thick_mm: f64,
     /// The layer of the face it was found from.
-    layer: String,
+    pub(super) layer: String,
     /// The layers it is made of, mm, from its right face to its left one (along the wall), when lines drawn inside it show them.
-    layers: Vec<f64>,
+    pub(super) layers: Vec<f64>,
     /// The thicknesses (mm, rounded) of the walls it is made of: one for a wall found, several for walls added up.
-    parts: Vec<u64>,
+    pub(super) parts: Vec<u64>,
 }
 
 /// The straight pieces of the curves of `layers`, at least `shortest` long, drawing units.
@@ -292,7 +292,9 @@ fn join(x: &Found, y: &Found, gap: f64, mm: f64, shortest: f64) -> Option<Found>
 
 /// A wall piece in line with a thicker wall, on the same outer face, a door's or window's width away or less (`reach`, drawing units), is a stretch
 /// of that wall (at least 6/10 of it, or under 1.5 m long: a thinner, longer wall is a wall of its own) whose inner layers are not drawn there (the lining stops at an opening): it takes the thickness of the thicker wall, on its line.
-fn continue_thicker(walls: &mut [Found], reach: f64, mm: f64) {
+/// Its inner face is then on a line drawn inside the thicker wall, and an opening is between the two, or the thicker wall goes on past the
+/// piece: a short partition that stands against a façade, flush with it, is neither.
+fn continue_thicker(walls: &mut [Found], pieces: &[(Vec2, Vec2, String)], reach: f64, mm: f64) {
     // Not one shorter than it is thick: that is the end of a wall drawn as an outline, paired with the face of the next.
     let big: Vec<Found> = walls.iter().filter(|w| w.thick_mm >= 100.0 && w.a.dist(w.b) * mm > w.thick_mm).cloned().collect();
     for w in walls.iter_mut() {
@@ -315,6 +317,25 @@ fn continue_thicker(walls: &mut [Found], reach: f64, mm: f64) {
             if lo > blen + reach || hi < -reach {
                 continue;
             }
+            let past = |x: &Found| {
+                let (u, v) = ((x.a - b.a).dot(bd), (x.b - b.a).dot(bd));
+                let on_line = ((x.a - b.a).dot(n).abs()).max((x.b - b.a).dot(n).abs()) * mm <= 10.0;
+                on_line && if lo > blen / 2.0 { u.min(v) >= hi - 1e-9 && u.min(v) <= hi + reach } else { u.max(v) <= lo + 1e-9 && u.max(v) >= lo - reach }
+            };
+            let opening = (lo - blen).max(-hi) * mm >= 300.0;
+            if !(opening || big.iter().any(past)) {
+                continue;
+            }
+            // Where the lines drawn in the thicker wall are, across it, against the inner face of the piece.
+            let inner = off - off.signum() * w.thick_mm / 2.0 / mm;
+            let mut line = -b.thick_mm / 2.0 / mm;
+            let drawn_inside = layers_of(b, pieces, mm, 300.0 / mm).iter().any(|t| {
+                line += t / mm;
+                (line - inner).abs() * mm <= 10.0
+            });
+            if !drawn_inside {
+                continue;
+            }
             let shift = n * off;
             (w.a, w.b) = (w.a - shift, w.b - shift);
             w.thick_mm = b.thick_mm;
@@ -324,11 +345,14 @@ fn continue_thicker(walls: &mut [Found], reach: f64, mm: f64) {
     }
 }
 
-/// Whether another short thin piece (under 1 m) is joined to an end of `w`: two or more such pieces end to end against a thick wall make a pier.
+/// The longest return of a wall at an opening, mm: as deep as the wall and its lining. A longer thin piece is a partition.
+const RETURN_MM: f64 = 400.0;
+
+/// Whether another short thin piece is joined to an end of `w`: two or more such pieces end to end against a thick wall make a pier.
 fn joined_free(found: &[Found], w: &Found, near: f64, mm: f64) -> bool {
     found.iter().any(|o| {
         !(o.a == w.a && o.b == w.b)
-            && o.a.dist(o.b) * mm < 1000.0
+            && o.a.dist(o.b) * mm < RETURN_MM
             && o.thick_mm <= 140.0
             && [o.a, o.b].iter().any(|e| e.dist(w.a) <= near || e.dist(w.b) <= near)
     })
@@ -614,7 +638,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     loop {
         let before = dropped.len();
         for w in &found {
-            let short_thin = w.a.dist(w.b) * hvac.mm_per_unit < 1000.0 && w.thick_mm <= 140.0;
+            let short_thin = w.a.dist(w.b) * hvac.mm_per_unit < RETURN_MM && w.thick_mm <= 140.0;
             let gone = dropped.iter().any(|d| d.0 == w.a && d.1 == w.b);
             let joined = dropped.iter().any(|d| [d.0, d.1].iter().any(|e| touches(*e, w.a) || touches(*e, w.b)));
             let on_wall = on_thick(w.a) || on_thick(w.b);
@@ -628,22 +652,29 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     found.retain(|w| !dropped.iter().any(|d| d.0 == w.a && d.1 == w.b));
-    continue_thicker(&mut found, hvac.to_units(2500.0), hvac.mm_per_unit);
+    continue_thicker(&mut found, &drawn, hvac.to_units(2500.0), hvac.mm_per_unit);
+    super::wallends::once(&mut found, hvac.mm_per_unit);
+    super::wallends::add_short_ends(&mut found, &pieces(d, &layers, hvac.to_units(super::wallends::END_MM)), &boxes, hvac.mm_per_unit);
     for w in &mut found {
         w.layers = layers_of(w, &drawn, hvac.mm_per_unit, hvac.to_units(300.0));
     }
     // Every wall of the outside runs with its exterior face on the right of its lines, so its first layer is the exterior one.
     // The outside is found on a grid: the walls and the openings filled in, the outside the cells reached from the edge.
-    let outside = Outside::new(&found, &boxes, hvac.mm_per_unit);
-    for w in &mut found {
+    let closed: Vec<Found> = found.iter().cloned().chain(super::wallends::across_openings(&found, &boxes, hvac.mm_per_unit)).collect();
+    let outside = Outside::new(&closed, &boxes, hvac.mm_per_unit);
+    let mut told = vec![false; found.len()];
+    for (w, told) in found.iter_mut().zip(&mut told) {
         let (mid, dir) = ((w.a + w.b) * 0.5, (w.b - w.a) / w.a.dist(w.b).max(1e-12));
         let left = Vec2::new(-dir.y, dir.x);
         let off = w.thick_mm / hvac.mm_per_unit / 2.0 + outside.cell * 1.5;
-        if outside.has(mid + left * off) && !outside.has(mid - left * off) {
+        let sides = (outside.has(mid + left * off), outside.has(mid - left * off));
+        *told = sides.0 != sides.1;
+        if sides == (true, false) {
             std::mem::swap(&mut w.a, &mut w.b);
             w.layers.reverse();
         }
     }
+    super::wallends::turn_short_ends(&mut found, &told, hvac.mm_per_unit);
     // The type of each layer of the walls of a thickness: {"340": ["Exterior render", "Clay brick", "Glass wool"]}; "" leaves one as it is.
     let types: std::collections::BTreeMap<String, Vec<String>> = match p.get("layerTypes") {
         None | Some(Value::Null) => Default::default(),

@@ -4,7 +4,7 @@
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
-    OpeningKind, OpeningParams, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
+    OpeningKind, OpeningParams, OpeningStyle, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
     TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of,
     pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
 };
@@ -2095,6 +2095,30 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             }
         });
     }
+    // How far its leaves are open, and the outer sill of a window.
+    let sliding = openings.iter().all(|o| o.style == OpeningStyle::Sliding);
+    let swings = openings.iter().all(|o| o.turns().0);
+    let windows = openings.iter().all(|o| o.kind == OpeningKind::Window);
+    let open_label = if sliding { "Leaves open (%)" } else { "Leaves open (°)" };
+    for (key, label, shown, get) in [
+        ("openDeg", open_label, sliding || swings, (|o: &OpeningParams| o.open()) as fn(&OpeningParams) -> f64),
+        ("sillOut", "Outer sill, standing out (mm)", windows, |o| o.sill_out_mm),
+        ("sillOver", "Outer sill, past each side (mm)", windows, |o| o.sill_over_mm),
+        ("flashing", "Flashing over the sill, standing out (mm)", windows, |o| o.flashing_mm),
+    ] {
+        if !shown {
+            continue;
+        }
+        let value = shared(&openings.iter().map(|o| format!("{:.0}", get(o))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, label, |ui| {
+            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", key, &ids)), value), bad) {
+                action = edit(key, json!(v));
+            }
+        });
+    }
+    if windows {
+        action = window_finish(ui, d, &ids, openings).or(action);
+    }
     // Distances to the edge of the opening, from the face at each end of the wall segment it is in (the
     // face of the wall it meets, or its end): typing one moves it.
     if let ([o], [h]) = (openings, sel)
@@ -2129,6 +2153,46 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             }
         });
     }
+    action
+}
+
+/// What the outer sill of the windows is made of, their drip, and the style that keeps these choices.
+fn window_finish(ui: &mut egui::Ui, d: &Drawing, ids: &[String], openings: &[OpeningParams]) -> Action {
+    let mut action: Action = None;
+    let edit = |key: &str, value: Value| Some(("openingedit", json!({ "handles": ids, key: value })));
+    let sill = shared(&openings.iter().map(OpeningParams::sill).collect::<Vec<_>>());
+    prop_row(ui, "Outer sill, type", |ui| {
+        let items = SillKind::ALL.map(|k| (k.name(), k.label()));
+        if let Some(k) = choice(ui, sill.map_or(VARIES, SillKind::label), &items) {
+            action = edit("sillKind", json!(k));
+        }
+    });
+    if openings.iter().any(|o| OpeningParams { drip: true, ..o.clone() }.has_drip()) {
+        let drip = shared(&openings.iter().map(|o| o.drip).collect::<Vec<_>>());
+        prop_row(ui, "Drip on the leaves", |ui| {
+            if let Some(v) = choice(ui, drip.map_or(VARIES, |x| if x { "Yes" } else { "No" }), &[("yes", "Yes"), ("no", "No")]) {
+                action = edit("drip", json!(v == "yes"));
+            }
+        });
+    }
+    let style = shared(&openings.iter().map(|o| o.window_style.clone()).collect::<Vec<_>>());
+    prop_row(ui, "Window style", |ui| {
+        let none = crate::tl!("None");
+        let shown = style.as_deref().map_or(crate::i18n::t(VARIES), |s| if s.is_empty() { none } else { s });
+        ui.menu_button(shown, |ui| {
+            for name in std::iter::once(String::new()).chain(d.window_styles().into_keys()) {
+                if ui.button(if name.is_empty() { none } else { name.as_str() }).clicked() {
+                    action = edit("windowStyle", json!(name));
+                    ui.close();
+                }
+            }
+        });
+    });
+    prop_row(ui, "Save as window style", |ui| {
+        if let Some(name) = edit_field(ui, ui.scope_id().with(("window_style", ids)), String::new()) {
+            action = edit("saveStyle", json!(name));
+        }
+    });
     action
 }
 

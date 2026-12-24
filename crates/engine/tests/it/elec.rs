@@ -213,15 +213,15 @@ fn the_short_circuit_checks_tell_a_cable_too_long_for_its_breaker_a_weak_breaker
     let ok = t.execute("circuitcheck", &json!({})).unwrap();
     let c = circuit(&ok, "TD1-C1");
     assert!(c["warnings"].as_array().unwrap().is_empty(), "{c}");
-    assert!((c["ikMinA"].as_f64().unwrap() - 409.0).abs() < 1.0 && (c["ikMaxKa"].as_f64().unwrap() - 0.79).abs() < 0.02, "{c}");
+    assert!((c["ikMinA"].as_f64().unwrap() - 500.0).abs() < 1.0 && (c["ikMaxKa"].as_f64().unwrap() - 0.79).abs() < 0.02, "{c}");
     // A weak breaker for the origin is told once for each circuit, and the options are checked.
     let weak = t.execute("circuitcheck", &json!({"sourceKa": 25, "breakingKa": 10})).unwrap();
     assert!(text(circuit(&weak, "TD1-C1")).contains("breaking capacity"), "{weak}");
     let d = t.execute("circuitcheck", &json!({"curve": "D"})).unwrap();
-    // A D16 trips for sure at 320 A, seen up to 26 m of cable: at 20 m it is right still, and the longest cable is shorter than with a C.
+    // A D16 trips for sure at 320 A, seen up to 31 m of cable: at 20 m it is right still, and the longest cable is shorter than with a C.
     assert!(
         circuit(&d, "TD1-C1")["warnings"].as_array().unwrap().is_empty()
-            && (circuit(&d, "TD1-C1")["maxLengthM"].as_f64().unwrap() - 26.0).abs() < 1.0,
+            && (circuit(&d, "TD1-C1")["maxLengthM"].as_f64().unwrap() - 31.0).abs() < 1.0,
         "{d}"
     );
     for bad in [json!({"curve": "E"}), json!({"curve": "CD"}), json!({"sourceKa": 0}), json!({"breakingKa": "x"}), json!({"sourceKa": 5000})] {

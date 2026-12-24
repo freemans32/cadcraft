@@ -87,6 +87,10 @@ if [[ "$IS_NIGHTLY" = 1 ]]; then
   sed -e 's|^StartupWMClass=.*|StartupWMClass=ai.storyteller.cadcraft.nightly-v1|' \
       "$STAGE/usr/share/applications/$APP_ID.desktop" >"$STAGE/usr/share/applications/$APP_ID.desktop.tmp"
   mv "$STAGE/usr/share/applications/$APP_ID.desktop.tmp" "$STAGE/usr/share/applications/$APP_ID.desktop"
+else
+  # The detached tool windows have an app id of their own: a hidden entry gives them the icon.
+  sed -e "s|^StartupWMClass=.*|StartupWMClass=$APP_ID.dialog\nNoDisplay=true|" -e '/^MimeType=/d' \
+      "$HERE/$APP_ID.desktop" >"$STAGE/usr/share/applications/$APP_ID.dialog.desktop"
 fi
 install -Dm644 "$HERE/$APP_ID.mime.xml" "$STAGE/usr/share/mime/packages/$APP_ID.xml"
 mkdir -p "$STAGE/usr/share/metainfo"

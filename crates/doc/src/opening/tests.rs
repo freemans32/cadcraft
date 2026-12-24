@@ -75,7 +75,7 @@ fn every_kind_of_opening_is_drawn_across_the_wall_between_its_jambs() {
             "{kind:?}"
         );
         let glazing = pieces.iter().filter(|x| x.layer == WINDOW_LAYER).count();
-        assert_eq!(glazing, if kind == OpeningKind::Window { 3 } else { 0 }, "{kind:?}");
+        assert!(if kind == OpeningKind::Window { glazing >= 3 } else { glazing == 0 }, "{kind:?}: {glazing}");
     }
     // Sizes a new one starts with, and what is refused.
     assert_eq!(OpeningKind::Door.default_size_mm(), (900.0, 2100.0, 0.0));
@@ -275,4 +275,64 @@ fn the_wall_under_a_point_is_the_piece_it_is_in_not_one_that_stops_before_it() {
     let hit = d.wall_under(Vec2::new(5250.0, 0.0), 1000.0).unwrap();
     assert_eq!(hit.wall, second);
     assert!(hit.foot.dist(Vec2::new(5250.0, 0.0)) < 1.0);
+}
+
+fn corners(pieces: &[crate::ventilation::HvacPiece]) -> Vec<Vec2> {
+    let of = |k: &EntityKind| match k {
+        EntityKind::Line(l) => vec![l.a.xy(), l.b.xy()],
+        EntityKind::LwPolyline(p) => p.vertices.iter().map(|v| v.p).collect(),
+        _ => Vec::new(),
+    };
+    pieces.iter().flat_map(|p| of(&p.kind)).collect()
+}
+
+/// A window of a drawing made before windows had a frame keeps its lines; a new one has its sill outside and its leaves opening inside.
+#[test]
+fn a_window_has_its_sill_on_one_side_and_opens_to_the_other() {
+    let old = OpeningParams { open_deg: None, sill_out_mm: 0.0, sill_over_mm: 0.0, ..OpeningParams::new(OpeningKind::Window, WallUnits::default()) };
+    assert!(old.generate().unwrap().iter().all(|p| matches!(p.kind, EntityKind::Line(_))), "the lines it always had");
+    for flip_side in [false, true] {
+        let inside = if flip_side { -1.0 } else { 1.0 };
+        let window = |deg: f64| OpeningParams { flip_side, width_mm: 600.0, open_deg: Some(deg), ..OpeningParams::new(OpeningKind::Window, WallUnits::default()) };
+        let reach = |deg: f64| corners(&window(deg).generate().unwrap()).iter().map(|p| p.y * inside).fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+        let (closed, ajar, open) = (reach(0.0), reach(40.0), reach(90.0));
+        assert!(closed.0 < -100.0 && closed.1 <= 100.0, "closed, only the sill is out of the wall: {closed:?}");
+        assert!(ajar.1 > closed.1 && open.1 > ajar.1, "the more it is open, the further its leaf is inside");
+        assert!(window(0.0).generate().unwrap().iter().all(|p| !matches!(p.kind, EntityKind::Arc(_))), "a closed leaf has no swing");
+    }
+    assert!(OpeningParams { open_deg: Some(200.0), ..door() }.validate().is_err() && OpeningParams { sill_out_mm: -1.0, ..door() }.validate().is_err());
+}
+
+/// A drawing made before the sills had a type keeps its windows as they were; one whose sill has no type yet keeps its sill.
+#[test]
+fn an_older_window_gets_no_sill_and_one_with_a_sill_keeps_it() {
+    use crate::SillKind;
+    let read = |extra: &str| {
+        let text = format!(r#"{{"kind": "window", "widthMm": 1200.0, "heightMm": 1200.0, "sillMm": 900.0{extra}}}"#);
+        serde_json::from_str::<OpeningParams>(&text).unwrap()
+    };
+    let old = read("");
+    assert_eq!((old.sill(), old.flashing_mm, old.has_drip()), (SillKind::None, 0.0, false));
+    assert_ne!(read(r#", "sillOutMm": 45.0"#).sill(), SillKind::None);
+    for k in SillKind::ALL {
+        assert_eq!(SillKind::parse(k.name()), Some(k));
+    }
+}
+
+/// The joints of tiles and bricks are between the ends of the sill, bricks closer than tiles; a flashing is one more line, and `none` draws no sill.
+#[test]
+fn the_sill_is_drawn_as_what_it_is_made_of() {
+    use crate::SillKind;
+    let drawn = |kind, flashing_mm| {
+        let p = OpeningParams { sill_kind: Some(kind), flashing_mm, ..OpeningParams::new(OpeningKind::Window, WallUnits::default()) };
+        p.generate().unwrap().len()
+    };
+    let (none, plain) = (drawn(SillKind::None, 0.0), drawn(SillKind::Concrete, 0.0));
+    let (tiles, bricks) = (drawn(SillKind::Terracotta, 0.0), drawn(SillKind::Brick, 0.0));
+    assert!(none < plain && plain < tiles && tiles < bricks, "{none} {plain} {tiles} {bricks}");
+    assert_eq!(drawn(SillKind::Zinc, 20.0), plain + 1);
+    let p = OpeningParams { sill_kind: Some(SillKind::Brick), ..OpeningParams::new(OpeningKind::Window, WallUnits::default()) };
+    let end = p.sill_length_mm() / 2.0;
+    let joints = p.outer_sill().into_iter().filter_map(|x| if let EntityKind::Line(l) = x.kind { Some(l.a.x) } else { None });
+    assert!(joints.into_iter().all(|x| x.abs() < end - 1.0));
 }

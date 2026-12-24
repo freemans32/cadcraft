@@ -37,6 +37,9 @@ pub struct Store {
     /// The office of the plan being converted; empty: none.
     #[serde(skip)]
     office: String,
+    /// The share of the window the tables take, once the user has moved the bar below them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<f32>,
 }
 
 impl Memory {

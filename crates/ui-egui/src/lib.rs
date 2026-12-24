@@ -70,6 +70,7 @@ mod panel_state;
 /// The PDF Underlay dialog.
 mod pdfattach_dlg;
 pub mod spacemouse;
+pub mod splitbar;
 #[cfg(feature = "3d")]
 mod view3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]

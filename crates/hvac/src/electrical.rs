@@ -303,10 +303,13 @@ pub fn resistivity_cold(conductor: Conductor) -> f64 {
     }
 }
 
-/// The resistivity for the smallest short-circuit current, with the conductors hot after the fault starts: 1.25 times the working one
-/// (copper 28.1, aluminium 45 Ω·mm²/km).
+/// The resistivity for the smallest short-circuit current of a circuit protected by a **circuit breaker**, in Ω·mm²/km: 1.25 times the one at
+/// 20 °C (copper 23, aluminium 37), guide UTE C 15-105 (July 2003), table GA and C.2.3.10. Behind a fuse the guide takes 1.5 times (28 and 44).
 pub fn resistivity_fault(conductor: Conductor) -> f64 {
-    1.25 * resistivity(conductor)
+    match conductor {
+        Conductor::Copper => 23.0,
+        Conductor::Aluminium => 37.0,
+    }
 }
 
 /// The factor of the voltage for the greatest and for the smallest short-circuit current (IEC 60909: low voltage, 6 % tolerance).

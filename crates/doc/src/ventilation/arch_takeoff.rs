@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{SheetCell, Workbook, furniture_of, furniture_model, space_of};
-use crate::{EntityKind, OpeningKind, Result, wall_of};
+use crate::{EntityKind, OpeningKind, Result, SillKind, wall_of};
 
 /// Most rows a table of the takeoff has.
 const MAX_ROWS: usize = 5000;
@@ -77,6 +77,16 @@ pub struct OpeningQuantity {
     pub handles: Vec<crate::Handle>,
 }
 
+/// The outer sills of the windows, of one kind.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SillQuantity {
+    pub kind: SillKind,
+    pub count: usize,
+    /// All together, with what goes past each side of the windows, m.
+    pub length_m: f64,
+}
+
 /// Two wall ends or vertices closer than this (mm, each way) are one corner.
 const POST_MERGE_MM: f64 = 400.0;
 
@@ -140,6 +150,8 @@ pub struct ArchTakeoff {
     #[serde(default)]
     pub studs: Vec<StudQuantity>,
     pub openings: Vec<OpeningQuantity>,
+    #[serde(default)]
+    pub sills: Vec<SillQuantity>,
     pub rooms: Vec<RoomQuantity>,
     pub furniture: Vec<FurnitureQuantity>,
     pub totals: ArchTotals,
@@ -184,8 +196,14 @@ impl crate::Drawing {
         // The openings, with the wall each is in: what they take off the walls, and their table.
         let mut taken: BTreeMap<crate::Handle, f64> = BTreeMap::new();
         let mut groups: BTreeMap<(u8, String, u64, u64, u64), OpeningQuantity> = BTreeMap::new();
+        let mut sills: BTreeMap<SillKind, SillQuantity> = BTreeMap::new();
         for e in store.iter() {
             let Some((p, hit)) = self.opening_host(e.handle) else { continue };
+            if p.sill() != SillKind::None {
+                let q = sills.entry(p.sill()).or_insert_with(|| SillQuantity { kind: p.sill(), ..SillQuantity::default() });
+                q.count += 1;
+                q.length_m += p.sill_length_mm() / 1000.0;
+            }
             let area = p.width_mm * p.height_mm / 1.0e6;
             if matches!(p.kind, OpeningKind::Door | OpeningKind::DoubleDoor | OpeningKind::Window | OpeningKind::Bay) {
                 *taken.entry(hit.wall).or_default() += area;
@@ -203,6 +221,7 @@ impl crate::Drawing {
             q.area_m2 += area;
             q.handles.push(e.handle);
         }
+        t.sills = sills.into_values().map(|q| SillQuantity { length_m: round2(q.length_m), ..q }).collect();
         let mut next: BTreeMap<u8, usize> = BTreeMap::new();
         for ((kind, ..), mut q) in groups.into_iter().take(MAX_ROWS) {
             let k = OpeningKind::ALL.iter().copied().find(|k| *k as u8 == kind).unwrap_or_default();
@@ -393,6 +412,9 @@ impl ArchTakeoff {
                 String::new(),
             ]);
         }
+        for q in &self.sills {
+            line(vec!["Outer sills".into(), q.kind.label().into(), String::new(), q.count.to_string(), n(q.length_m), String::new(), String::new()]);
+        }
         for r in &self.rooms {
             line(vec!["Rooms".into(), r.name.clone(), String::new(), String::new(), n(r.perimeter_m), n(r.area_m2), r.volume_m3.map(n).unwrap_or_default()]);
         }
@@ -462,6 +484,9 @@ impl ArchTakeoff {
             ]
         }));
         wb.sheet("Openings", rows)?;
+        let mut rows = vec![head(&["Outer sill", "Count", "Length (m)"])];
+        rows.extend(self.sills.iter().map(|q| vec![C::text(q.kind.label()), C::Num(q.count as f64), num(q.length_m)]));
+        wb.sheet("Outer sills", rows)?;
         let mut rows = vec![head(&["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)"])];
         rows.extend(self.rooms.iter().map(|r| {
             vec![C::text(r.name.clone()), num(r.area_m2), num(r.perimeter_m), C::opt(r.height_m), C::opt(r.volume_m3), C::opt(r.wall_m2)]

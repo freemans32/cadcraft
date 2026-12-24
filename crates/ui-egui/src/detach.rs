@@ -1,41 +1,103 @@
 //! Tool windows that can leave the main window: a box « Detach » puts one in a system window of its own, to be moved to another screen. The choice
-//! is kept across restarts. Where there is only one system window (the web), there is no box and the window stays inside.
+//! is kept across restarts, with the size each window was left at. Where there is only one system window (the web), there is no box and the window stays inside.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use egui::{Context, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
+use egui::{Context, Pos2, Rect, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel, vec2};
+use serde::{Deserialize, Serialize};
 
 use crate::CadApp;
 
-/// The windows the user detached, by key.
+/// The smallest window of a detached tool, in points.
+const LEAST: Vec2 = vec2(480.0, 360.0);
+
+/// Where the user left a tool window.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Place {
+    /// In a window of its own.
+    #[serde(default)]
+    out: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<[f32; 2]>,
+    /// The top left, where the system tells it (Wayland does not).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<[f32; 2]>,
+    /// `at` was seen since the start: its screen is still there.
+    #[serde(skip)]
+    seen: bool,
+}
+
+/// What a window was opened with. It is asked for again unchanged at each frame: another size or position would move the window under the user's hand.
+#[derive(Clone, Copy)]
+struct Opened {
+    frame: u64,
+    size: Vec2,
+    at: Option<Pos2>,
+}
+
+/// The tool windows the user detached, by key.
 #[derive(Default)]
 pub struct Detached {
-    keys: BTreeSet<String>,
+    places: BTreeMap<String, Place>,
+    opened: BTreeMap<&'static str, Opened>,
     /// What was typed in a detached window that none of its fields took: the drawing's shortcuts and command line read it.
     typed: Vec<egui::Event>,
     modifiers: Option<egui::Modifiers>,
     /// The top left of the drawing area: a tool window opens there the first time, below the menu and the toolbars.
-    pub start: egui::Pos2,
+    pub start: Pos2,
 }
 
 impl Detached {
     pub fn prefs(&self) -> serde_json::Value {
-        serde_json::json!(self.keys)
+        serde_json::json!(self.places)
     }
 
     pub fn load_prefs(&mut self, v: &serde_json::Value) {
-        self.keys = v.as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)).collect();
+        self.places = match v.as_array() {
+            // Before the places were kept: the keys of the detached windows alone.
+            Some(keys) => keys.iter().filter_map(|k| Some((k.as_str()?.to_string(), Place { out: true, ..Default::default() }))).collect(),
+            None => serde_json::from_value(v.clone()).unwrap_or_default(),
+        };
     }
 
     pub fn is(&self, key: &str) -> bool {
-        self.keys.contains(key)
+        self.places.get(key).is_some_and(|p| p.out)
     }
 
     pub fn set(&mut self, key: &str, detached: bool) {
-        if detached {
-            self.keys.insert(key.to_string());
-        } else {
-            self.keys.remove(key);
+        self.places.entry(key.to_string()).or_default().out = detached;
+    }
+
+    /// The size and position to open `tool` with: where it was left, inside the screen.
+    fn opening(&mut self, ctx: &Context, tool: &Tool) -> Opened {
+        let frame = ctx.cumulative_frame_nr();
+        let screen = ctx.input(|i| i.viewport().monitor_size).filter(|s| s.x > 0.0 && s.y > 0.0);
+        let place = self.places.get(tool.key).cloned().unwrap_or_default();
+        let finite = |v: [f32; 2]| v.iter().all(|x| x.is_finite()).then_some(v);
+        let wanted = place.size.and_then(finite).map_or(tool.size, Vec2::from);
+        let size = wanted.min(screen.map_or(Vec2::INFINITY, |s| s * 0.9)).max(LEAST);
+        // A position from an earlier session may be on a screen that is no longer there: only one on the first screen is sure.
+        let sure = |at: Pos2| place.seen || screen.is_some_and(|s| Rect::from_min_size(Pos2::ZERO, s - LEAST.min(s)).contains(at));
+        let new = Opened { frame, size, at: place.at.and_then(finite).map(Pos2::from).filter(|at| sure(*at)) };
+        let opened = self
+            .opened
+            .entry(tool.key)
+            .and_modify(|o| {
+                if frame > o.frame + 1 {
+                    *o = new
+                }
+            })
+            .or_insert(new);
+        opened.frame = frame;
+        *opened
+    }
+
+    /// Keeps the size and position the window of `key` has now.
+    fn left_at(&mut self, key: &str, size: Vec2, at: Option<Pos2>) {
+        let place = self.places.entry(key.to_string()).or_default();
+        place.size = Some(size.round().into());
+        if let Some(at) = at {
+            (place.at, place.seen) = (Some(at.round().into()), true);
         }
     }
 }
@@ -71,7 +133,7 @@ pub fn show(detached: &mut Detached, ctx: &Context, tool: Tool, open: &mut bool,
     egui::Window::new(tool.title)
         .id(id)
         .open(open)
-        .default_pos(detached.start + egui::vec2(16.0, 16.0))
+        .default_pos(detached.start + vec2(16.0, 16.0))
         .default_size(tool.size.min(screen.size() * 0.9))
         .max_width((screen.width() - 32.0).max(200.0))
         .max_height((screen.height() - 80.0).max(200.0))
@@ -94,10 +156,28 @@ fn detach_box(detached: &mut Detached, ui: &mut Ui, key: &str) {
     });
 }
 
+/// Above the other windows while one of CADCraft's has the keyboard, so that a click on the drawing does not hide it. The file dialog and the other
+/// programs take the keyboard, and a question asked in the main window has to be seen: the window is then an ordinary one. Not on Windows, where the
+/// file dialog stops the program before the level could change. Wayland knows no levels: there, a rule of the desktop on the app id does it.
+fn level(ctx: &Context, blocked: bool) -> WindowLevel {
+    let ours = ctx.input(|i| i.raw.viewports.values().any(|v| v.focused == Some(true)));
+    if ours && !blocked && !cfg!(target_os = "windows") { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
+}
+
 fn own_window(detached: &mut Detached, ctx: &Context, tool: &Tool, open: &mut bool, content: impl FnOnce(&mut Ui)) {
     let blocked = ctx.memory(|m| m.top_modal_layer()).is_some();
     let window = viewport(tool.key);
-    let builder = ViewportBuilder::default().with_title(tool.title.clone()).with_app_id(crate::os_window::app_id()).with_inner_size(tool.size);
+    let opened = detached.opening(ctx, tool);
+    let mut builder = ViewportBuilder::default()
+        .with_title(tool.title.clone())
+        // Its own app id: the desktops that tile their windows can float this one.
+        .with_app_id(format!("{}.dialog", crate::os_window::app_id()))
+        .with_min_inner_size(LEAST)
+        .with_inner_size(opened.size)
+        .with_window_level(level(ctx, blocked));
+    if let Some(at) = opened.at {
+        builder = builder.with_position(at);
+    }
     let mut content = Some(content);
     ctx.show_viewport_immediate(window, builder, |ui, _| {
         let Some(content) = content.take() else { return };
@@ -113,11 +193,19 @@ fn own_window(detached: &mut Detached, ctx: &Context, tool: &Tool, open: &mut bo
                 content(ui);
             }
         });
+        let (whole, at) = ui.input(|i| {
+            let v = i.viewport();
+            ([v.minimized, v.maximized, v.fullscreen].contains(&Some(true)), v.outer_rect.map(|r| r.min))
+        });
+        if !whole {
+            detached.left_at(tool.key, ui.ctx().content_rect().size(), at);
+        }
         if ui.input(|i| i.viewport().close_requested()) {
             *open = false;
         }
         if ui.memory(|m| m.focused().is_none()) && !blocked {
-            let (typed, modifiers) = ui.input(|i| (i.events.iter().filter(|e| crate::docking::forwarded(e)).cloned().collect::<Vec<_>>(), i.modifiers));
+            let (typed, modifiers) =
+                ui.input(|i| (i.events.iter().filter(|e| crate::docking::forwarded(e)).cloned().collect::<Vec<_>>(), i.modifiers));
             if !typed.is_empty() {
                 detached.typed.extend(typed);
                 detached.modifiers = Some(modifiers);

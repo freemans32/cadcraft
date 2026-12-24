@@ -20,6 +20,10 @@ pub const DOOR_LAYER: &str = "A-DOOR";
 pub const WINDOW_LAYER: &str = "A-GLAZ";
 /// Largest side of an opening, mm.
 pub const MAX_OPENING_MM: f64 = 20_000.0;
+/// How far an outer sill may stand out or go past its opening, mm.
+const MAX_SILL_MM: f64 = 1000.0;
+/// The longest name of a window style.
+const MAX_STYLE_NAME: usize = 64;
 const XDATA_FORMAT: &str = "OPENING1";
 /// How thick the drawn leaf of a door is, mm.
 const LEAF_MM: f64 = 40.0;
@@ -165,6 +169,27 @@ pub struct OpeningParams {
     /// Whether the hinge of a single door is at the end of the opening instead of the start.
     #[serde(default)]
     pub flip_hand: bool,
+    /// How far its leaves are open: 0 to 180 degrees, or 0 to 100 percent of the run of a sliding one ([`OpeningParams::open`]). Absent in
+    /// drawings made before it existed, which keep the symbol they had.
+    #[serde(default)]
+    pub open_deg: Option<f64>,
+    /// How far the outer sill of a window stands out of the wall, mm (0: none), and how much longer than the opening it is at each end.
+    #[serde(default)]
+    pub sill_out_mm: f64,
+    #[serde(default)]
+    pub sill_over_mm: f64,
+    /// What the outer sill is made of ([`OpeningParams::sill`]). Absent in drawings made before it existed.
+    #[serde(default)]
+    pub sill_kind: Option<SillKind>,
+    /// How far the flashing, the sheet that goes from the foot of the frame over the sill, stands out of the wall, mm (0: none).
+    #[serde(default)]
+    pub flashing_mm: f64,
+    /// Whether the leaves have a drip at their foot ([`OpeningParams::has_drip`]). It does not show in plan.
+    #[serde(default)]
+    pub drip: bool,
+    /// The style its sill, flashing and drip come from (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub window_style: String,
     /// How far the wall's two faces are from its path, mm, to the left (positive) and to the right
     /// (negative): the symbol is drawn across them. Set from the wall when the walls are joined.
     #[serde(default = "default_left")]
@@ -184,17 +209,26 @@ fn default_right() -> f64 {
 }
 
 impl OpeningParams {
-    /// A new opening of `kind` at its default size, across a wall of 200 mm.
+    /// A new opening of `kind` at its default size, across a wall of 200 mm. The leaves of a window swing to the right of the wall, which is the
+    /// inside: the exterior layer of a wall is on its left.
     pub fn new(kind: OpeningKind, units: WallUnits) -> OpeningParams {
         let (width_mm, height_mm, sill_mm) = kind.default_size_mm();
+        let window = kind == OpeningKind::Window;
         OpeningParams {
             kind,
             style: OpeningStyle::Standard,
             width_mm,
             height_mm,
             sill_mm,
-            flip_side: false,
+            flip_side: window,
             flip_hand: false,
+            open_deg: window.then_some(0.0),
+            sill_out_mm: if window { SILL_OUT_MM } else { 0.0 },
+            sill_over_mm: if window { SILL_OVER_MM } else { 0.0 },
+            sill_kind: window.then_some(SillKind::Concrete),
+            flashing_mm: 0.0,
+            drip: window,
+            window_style: String::new(),
             left_mm: 100.0,
             right_mm: -100.0,
             units,
@@ -208,6 +242,18 @@ impl OpeningParams {
         }
         if !(self.sill_mm.is_finite() && (0.0..=MAX_OPENING_MM).contains(&self.sill_mm)) {
             return Err(invalid(format!("An opening's sill is 0 to {MAX_OPENING_MM} mm.")));
+        }
+        if self.open_deg.is_some_and(|v| !(0.0..=180.0).contains(&v)) {
+            return Err(invalid("The leaves of an opening are open 0 to 180 degrees."));
+        }
+        if ![self.sill_out_mm, self.sill_over_mm].iter().all(|v| (0.0..=MAX_SILL_MM).contains(v)) {
+            return Err(invalid(format!("The outer sill of a window stands out and goes past the opening by 0 to {MAX_SILL_MM} mm.")));
+        }
+        if !(0.0..=MAX_SILL_MM).contains(&self.flashing_mm) {
+            return Err(invalid(format!("The flashing of a window stands out by 0 to {MAX_SILL_MM} mm.")));
+        }
+        if self.window_style.chars().count() > MAX_STYLE_NAME || self.window_style.chars().any(char::is_control) {
+            return Err(invalid(format!("The name of a window style has at most {MAX_STYLE_NAME} characters.")));
         }
         if !(self.left_mm.is_finite()
             && self.right_mm.is_finite()
@@ -232,6 +278,9 @@ impl OpeningParams {
     /// What can be turned on this opening: the side its leaves swing to (`flip_side`) and the end of its hinge (`flip_hand`). A door or
     /// a window with leaves swinging takes the side; one with a single leaf, or a pocket door, takes the hinge.
     pub fn turns(&self) -> (bool, bool) {
+        if self.framed() {
+            return (true, !self.two_leaves());
+        }
         match (self.style, self.kind) {
             (OpeningStyle::Standard, OpeningKind::Door) | (OpeningStyle::Casement, _) => (true, true),
             (OpeningStyle::Standard, OpeningKind::DoubleDoor) | (OpeningStyle::DoubleCasement, _) => (true, false),
@@ -255,38 +304,16 @@ impl OpeningParams {
                 plinegen: false,
             }),
         };
-        let arc = |layer: &'static str, centre: Vec2, radius: f64, start: f64, end: f64| HvacPiece {
-            layer,
-            kind: EntityKind::Arc(crate::Arc { center: v3(centre), radius, start, end }),
-        };
         let mut v = vec![line(DOOR_LAYER, Vec2::new(-hw, right), Vec2::new(-hw, left)), line(DOOR_LAYER, Vec2::new(hw, right), Vec2::new(hw, left))];
         let lay = if self.kind == OpeningKind::Window { WINDOW_LAYER } else { DOOR_LAYER };
-        let (pi, half_pi) = (std::f64::consts::PI, std::f64::consts::FRAC_PI_2);
-        // A leaf of `len` hinged at x = `hinge_x`, open to the side the door swings to: the leaf
-        // across the wall, the arc of its swing back to the closed position.
+        // A leaf of `len` hinged at x = `hinge_x`, open to the side the door swings to, and the arc of its swing from the closed position (which
+        // lies along the wall, toward the far jamb).
         let leaf = |hinge_x: f64, len: f64, toward_right_end: bool| -> Vec<HvacPiece> {
-            let y_face = if self.flip_side { right } else { left };
-            let s = if self.flip_side { -1.0 } else { 1.0 };
+            let (y_face, out) = if self.flip_side { (right, -1.0) } else { (left, 1.0) };
+            let along = Vec2::new(if toward_right_end { 1.0 } else { -1.0 }, 0.0);
+            let swing = joinery::Swing::new(Vec2::new(hinge_x, y_face), along, Vec2::new(0.0, out), len, self.open());
             let half = u(LEAF_MM) / 2.0;
-            let tip = y_face + s * len;
-            let leaf = rect(
-                lay,
-                [
-                    Vec2::new(hinge_x - half, y_face),
-                    Vec2::new(hinge_x + half, y_face),
-                    Vec2::new(hinge_x + half, tip),
-                    Vec2::new(hinge_x - half, tip),
-                ],
-            );
-            // The closed leaf lies along the wall, toward the far jamb: +x when the hinge is at the
-            // start, −x when it is at the end.
-            let (a0, a1) = match (toward_right_end, self.flip_side) {
-                (true, false) => (0.0, half_pi),
-                (true, true) => (3.0 * half_pi, 2.0 * pi),
-                (false, false) => (half_pi, pi),
-                (false, true) => (pi, 3.0 * half_pi),
-            };
-            vec![leaf, arc(lay, Vec2::new(hinge_x, y_face), len, a0, a1)]
+            std::iter::once(swing.leaf(lay, -half, half)).chain(swing.arc(lay)).collect()
         };
         let mid = (left + right) / 2.0;
         let gap = 0.15 * (left - right);
@@ -295,10 +322,17 @@ impl OpeningParams {
         let slab = |x0: f64, x1: f64, y: f64| {
             rect(lay, [Vec2::new(x0, y - leaf_h), Vec2::new(x1, y - leaf_h), Vec2::new(x1, y + leaf_h), Vec2::new(x0, y + leaf_h)])
         };
+        v.extend(self.outer_sill());
+        if self.framed() {
+            v.extend(self.window_joinery());
+            return Ok(v);
+        }
         match self.style {
             OpeningStyle::Standard => {}
             OpeningStyle::Sliding => {
-                v.push(slab(-hw, 0.1 * hw, mid + gap));
+                // Open, the first leaf runs behind the second.
+                let run = 0.9 * hw * (self.open() / 100.0).min(1.0);
+                v.push(slab(-hw + run, 0.1 * hw + run, mid + gap));
                 v.push(slab(-0.1 * hw, hw, mid - gap));
                 return Ok(v);
             }
@@ -794,7 +828,10 @@ impl crate::Drawing {
     }
 }
 
+mod joinery;
 mod recognize;
+mod sill;
+pub use sill::{SILL_OUT_MM, SILL_OVER_MM, SillKind, WindowFinish};
 pub use recognize::{BlockBox, DOOR_WORDS, OLD_OPENING_LAYER, OpeningCandidate, WINDOW_WORDS};
 
 #[cfg(test)]

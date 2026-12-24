@@ -24,7 +24,7 @@ use crate::{EngineError, Result, Session};
 const CMD: &str = "planconvert";
 
 /// Most objects one step makes.
-const MAX_MADE: usize = 3000;
+pub(super) const MAX_MADE: usize = 3000;
 /// The layer the old blocks of a conversion are set aside on (frozen).
 const ASIDE_LAYER: &str = "A-CONVERT-OLD";
 
@@ -589,11 +589,11 @@ fn sanitary_kind(name: &str) -> Option<&'static str> {
 
 /// The names given each role, from the analysis.
 #[derive(Default)]
-struct Assign {
+pub(super) struct Assign {
     layers: BTreeMap<String, Vec<String>>,
     blocks: BTreeMap<String, Vec<String>>,
     /// The layers and blocks whose name does not say what they hold: the swings on them that stand in a gap of a wall are doors.
-    silent: Vec<String>,
+    pub(super) silent: Vec<String>,
     named_blocks: Vec<String>,
 }
 
@@ -612,8 +612,12 @@ impl Assign {
         }
         out
     }
-    fn layers_of(&self, role: &str) -> &[String] {
+    pub(super) fn layers_of(&self, role: &str) -> &[String] {
         self.layers.get(role).map_or(&[], Vec::as_slice)
+    }
+    /// Whether the name of block `name` says what it is.
+    pub(super) fn names_block(&self, name: &str) -> bool {
+        same(&block_name(name), &self.named_blocks)
     }
     fn blocks_of(&self, role: &str) -> &[String] {
         self.blocks.get(role).map_or(&[], Vec::as_slice)
@@ -629,8 +633,8 @@ struct Done {
 }
 
 // Why something was left: the window translates these.
-const NO_WALL: &str = "Doors or windows with no wall under them";
-const NO_ROOM: &str = "Doors or windows that do not fit in their wall";
+pub(super) const NO_WALL: &str = "Doors or windows with no wall under them";
+pub(super) const NO_ROOM: &str = "Doors or windows that do not fit in their wall";
 const NOTHING_MADE: &str = "Shapes nothing could be made of";
 const SMALL_ROOF: &str = "Outlines too small to be the roof";
 const NO_MODEL: &str = "Blocks or outlines that are no model of the catalogue";
@@ -639,7 +643,7 @@ const LOOSE_LINES: &str = "Lines that are part of no duct or pipe";
 const NOT_UNITS: &str = "Blocks on ventilation layers not converted";
 
 /// Runs a command inside the conversion: its undo step is the conversion's, not its own.
-fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
+pub(super) fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
     let kept = s.record_undo;
     s.record_undo = false;
     // The objects are made ByLayer whatever the drawing's current colour, so each shows in the colour its layer has when drawn in CADCraft.
@@ -656,11 +660,11 @@ fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
     r
 }
 
-fn same(a: &str, names: &[String]) -> bool {
+pub(super) fn same(a: &str, names: &[String]) -> bool {
     names.iter().any(|n| n.eq_ignore_ascii_case(a))
 }
 
-fn units_mm(d: &Drawing) -> f64 {
+pub(super) fn units_mm(d: &Drawing) -> f64 {
     cadcraft_doc::WallUnits::of(d).mm_per_unit
 }
 
@@ -731,8 +735,9 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
             done.left.add(NO_WALL, place);
             continue;
         }
-        let flips = json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] });
-        if add_opening(s, at, kind, w, &flips).is_ok() {
+        // (what a window's block shows of its side is not read: it opens to the inside)
+        let flips = if kind == "window" { json!({}) } else { json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] }) };
+        if add_opening(s, at, kind, w, &flips, ANY_FIT).is_ok() {
             done.made += 1;
             if let Some(h) = Handle::parse_hex(block) {
                 set_aside(s, &[h])?;
@@ -744,19 +749,22 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
     // Doors and windows drawn as lines (a swing arc, a few rectangles) are made from their shapes.
     // The walls are joined once, after every opening is in: joining them after each would take the whole drawing each time.
     s.defer_wall_joins = true;
+    // The swings that stand in a gap first: what is left of the doors' lines is no longer read as a door of its own.
+    let swung = super::plandoors::swing_doors(s, a, aside);
+    let doors = swung.as_ref().map_or(Ok((0, Left::default())), |w| super::plandoors::drawn_doors(s, a, w));
     let lines = linework_openings(s, a);
-    let swung = swing_doors(s, a, aside);
     s.defer_wall_joins = false;
     let space = s.space();
     s.doc_mut()?.cleanup_walls(&space).map_err(|e| EngineError::Other(e.to_string()))?;
     let (made, left, stroked) = lines?;
-    let swung = swung?;
-    done.made += made + swung;
+    let (swung, (drawn, not_drawn)) = (swung?, doors?);
+    done.made += made + swung.made + drawn;
+    done.left.append(not_drawn);
     done.left.append(left);
-    if swung > 0 {
+    if swung.silent > 0 {
         done.notes.push("Some doors were known by their swing alone, on a layer whose name does not say it.".into());
     }
-    if made > 0 {
+    if made + drawn + swung.made > swung.silent {
         done.notes.push("Doors and windows drawn as lines were made from their shapes: check the side each opens to.".into());
     }
     if stroked > 0 {
@@ -770,7 +778,7 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
 }
 
 /// The centre line of a wall, which keeps its path from the point it was inserted at; `None` for any other object.
-fn wall_path(e: &cadcraft_doc::Entity) -> Option<Vec<Vec2>> {
+pub(super) fn wall_path(e: &cadcraft_doc::Entity) -> Option<Vec<Vec2>> {
     let EntityKind::Insert(i) = &e.kind else { return None };
     Some(cadcraft_doc::wall_of(e)?.centreline().into_iter().map(|p| p + Vec2::new(i.insert.x, i.insert.y)).collect())
 }
@@ -790,7 +798,7 @@ fn wall_nearest(walls: &[Vec<Vec2>], p: Vec2) -> (f64, Vec2) {
 }
 
 /// `p` set on the line of the nearest wall, even past its end: a window in a gap of the wall is on the line the gap is in.
-fn wall_line_point(walls: &[Vec<Vec2>], p: Vec2) -> Vec2 {
+pub(super) fn wall_line_point(walls: &[Vec<Vec2>], p: Vec2) -> Vec2 {
     let (_, foot) = wall_nearest(walls, p);
     let seg = walls.iter().flat_map(|w| w.windows(2)).min_by(|x, y| {
         let d = |s: &[Vec2]| {
@@ -809,7 +817,7 @@ fn wall_line_point(walls: &[Vec<Vec2>], p: Vec2) -> Vec2 {
     }
 }
 
-fn wall_distance(walls: &[Vec<Vec2>], p: Vec2) -> f64 {
+pub(super) fn wall_distance(walls: &[Vec<Vec2>], p: Vec2) -> f64 {
     wall_nearest(walls, p).0
 }
 
@@ -861,16 +869,16 @@ fn grouped_outlines(d: &Drawing, layers: &[String]) -> Vec<Vec<Vec2>> {
 
 /// A gap in a wall: two pieces of the same thickness that stop face to face on one line. `a` is the end of the first piece, `dir` the way
 /// across the gap, `len` its width (drawing units), `thick` the walls' thickness (mm).
-struct Gap {
-    a: Vec2,
-    dir: Vec2,
-    len: f64,
-    thick: f64,
+pub(super) struct Gap {
+    pub(super) a: Vec2,
+    pub(super) dir: Vec2,
+    pub(super) len: f64,
+    pub(super) thick: f64,
 }
 
 /// The gaps of the walls: each end of a wall with the nearest end of another of the same thickness that faces it on its line, 0.3 to 4 m
 /// away, with no wall across.
-fn wall_gaps(d: &Drawing, mm: f64) -> Vec<Gap> {
+pub(super) fn wall_gaps(d: &Drawing, mm: f64) -> Vec<Gap> {
     let mut ends: Vec<(Vec2, Vec2, f64)> = Vec::new();
     let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
     for e in d.model.iter() {
@@ -1046,11 +1054,11 @@ fn gap_windows(gaps: &[Gap], strokes: &[(Vec2, Vec2, Option<usize>)], mm: f64) -
     out
 }
 
-/// Doors from the swing arcs of the door layers, windows from the grouped rectangles of the window layers, each put on the wall it touches.
+/// Windows from the grouped rectangles and the lines of the window layers, each put on the wall it touches.
 /// Returns how many were made, how many were left (no wall near) and how many of the made are windows found in a gap of the walls.
 fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)> {
-    let (door_layers, window_layers) = (a.layers_of("door").to_vec(), a.layers_of("window").to_vec());
-    if door_layers.is_empty() && window_layers.is_empty() {
+    let window_layers = a.layers_of("window").to_vec();
+    if window_layers.is_empty() {
         return Ok((0, Left::default(), 0));
     }
     let d = s.doc()?;
@@ -1060,34 +1068,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
     if walls.is_empty() {
         return Ok((0, Left::default(), 0));
     }
-    let mut todo: Vec<(&str, Vec2, f64)> = Vec::new();
-    for e in d.model.iter() {
-        if let (EntityKind::Arc(c), true) = (&e.kind, same(&e.common.layer, &door_layers)) {
-            let c0 = Vec2::new(c.center.x, c.center.y);
-            // The leaf is on the wall in one of its two positions: the end of the arc on the wall's side is where it closes.
-            let ends = [c.start, c.end].map(|t| c0 + Vec2::from_angle(t) * c.radius);
-            let mids = ends.map(|p| (c0 + p) / 2.0);
-            let (best, dist) = mids.into_iter().map(|m| (m, wall_distance(&walls, m))).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((c0, f64::INFINITY));
-            todo.push(if dist <= 1.3 * near { ("door", wall_line_point(&walls, best), c.radius * mm) } else { ("door", best, -1.0) });
-        }
-    }
-    // A door drawn as its leaf alone, a thin rectangle: as wide as the leaf is long, unless a swing arc already gave that door.
-    for e in d.model.iter().filter(|e| same(&e.common.layer, &door_layers)) {
-        let EntityKind::LwPolyline(pl) = &e.kind else { continue };
-        if !pl.closed || pl.vertices.len() < 3 {
-            continue;
-        }
-        let (lo, hi) = pl.vertices.iter().fold((pl.vertices[0].p, pl.vertices[0].p), |(lo, hi), v| {
-            (Vec2::new(lo.x.min(v.p.x), lo.y.min(v.p.y)), Vec2::new(hi.x.max(v.p.x), hi.y.max(v.p.y)))
-        });
-        let (long, short) = ((hi.x - lo.x).max(hi.y - lo.y) * mm, (hi.x - lo.x).min(hi.y - lo.y) * mm);
-        let centre = (lo + hi) / 2.0;
-        if !(500.0..=1500.0).contains(&long) || short > 200.0 || todo.iter().any(|(k, at, _)| *k == "door" && at.dist(centre) * mm < 600.0) {
-            continue;
-        }
-        let on = wall_distance(&walls, centre) <= 1.3 * near;
-        todo.push(if on { ("door", wall_line_point(&walls, centre), long) } else { ("door", centre, -1.0) });
-    }
+    let mut todo: Vec<(Vec2, f64)> = Vec::new();
     // Windows drawn as closed outlines on a wall that runs through them; those in a gap are made from the gap below.
     let gaps = wall_gaps(d, mm);
     let in_gap = |p: Vec2| gaps.iter().any(|g| {
@@ -1108,20 +1089,18 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
             continue;
         }
         let on = (300.0..=4000.0).contains(&long) && wall_distance(&walls, centre) <= 2.0 * near;
-        todo.push(if on { ("window", wall_line_point(&walls, centre), long) } else { ("window", centre, -1.0) });
+        todo.push(if on { (wall_line_point(&walls, centre), long) } else { (centre, -1.0) });
     }
     let (mut made, mut left) = (0, Left::default());
-    for (kind, at, width) in todo.into_iter().take(MAX_MADE) {
+    for (at, width) in todo.into_iter().take(MAX_MADE) {
         if width < 0.0 {
             left.add(NO_WALL, Some(at));
             continue;
         }
-        let place = |s: &mut Session| add_opening(s, at, kind, width, &json!({}));
         // A plan's wall lines stop at a doorway: the wall has a gap there, closed with a piece of wall before the opening is put in it.
         // The gap is closed first, so the opening sits in a whole wall and the wall runs through it.
         bridge_gap(s, at, width, None);
-        let placed = place(s);
-        if placed.is_ok() {
+        if add_opening(s, at, "window", width, &super::planwindows::hung(s.doc()?, &window_layers, at, width), ANY_FIT).is_ok() {
             made += 1;
         } else {
             left.add(NO_ROOM, Some(at));
@@ -1147,8 +1126,12 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
     let mut stroked = 0;
     for (g, at, width, style) in found.into_iter().take(MAX_MADE) {
         let placed = match sizes.get(&main[g]) {
-            Some((sill, height)) if main[g] != g => add_opening(s, at, "bay", width, &json!({ "sill": sill, "height": height })),
-            _ => add_opening(s, at, "window", width, &json!({ "style": style })),
+            Some((sill, height)) if main[g] != g => add_opening(s, at, "bay", width, &json!({ "sill": sill, "height": height }), ANY_FIT),
+            _ => {
+                let mut extra = super::planwindows::hung(s.doc()?, &window_layers, at, width);
+                extra["style"] = json!(style);
+                add_opening(s, at, "window", width, &extra, ANY_FIT)
+            }
         };
         if let Ok(v) = &placed
             && !sizes.contains_key(&main[g])
@@ -1166,61 +1149,6 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
     Ok((made, left, stroked))
 }
 
-/// Doors from the swings that stand in a gap of a wall, on the layers and in the blocks whose name does not say that they are doors. The gap is
-/// closed with a piece of the wall that ends at it, and the door hinged as drawn. Returns how many were made.
-fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<usize> {
-    use super::planswings::{WallEnd, doorway, swings};
-    let mm = units_mm(s.doc()?);
-    let found = swings(s.doc()?, mm, &|l| same(l, &a.silent), &|b| !same(&block_name(b), &a.named_blocks));
-    let (mut made, mut used) = (0, Vec::new());
-    let (mut ends, mut segs) = (Vec::new(), Vec::new());
-    if !found.is_empty() {
-        for e in s.doc()?.model.iter() {
-            let (Some(path), Some(w)) = (wall_path(e), cadcraft_doc::wall_of(e)) else { continue };
-            let thick = w.style.thickness();
-            segs.extend(path.windows(2).map(|p| (p[0], p[1], thick)));
-            if let ([a, b, ..], [.., y, z]) = (path.as_slice(), path.as_slice()) {
-                for (at, from) in [(*a, *b), (*z, *y)] {
-                    ends.push(WallEnd { at, out: (at - from).normalized(), thick, style: w.style.name.clone(), height: w.height });
-                }
-            }
-        }
-    }
-    for swing in found.iter().take(MAX_MADE) {
-        let Some(door) = doorway(swing, &found, &ends, &segs, mm) else { continue };
-        let end = &ends[door.wall];
-        // The other leaf of a double door already closed this gap.
-        if segs.iter().any(|(a, b, t)| super::roof::dist_to_segment(door.at, *a, *b) * mm < t / 2.0) {
-            continue;
-        }
-        let piece = json!({ "points": [[end.at.x, end.at.y], [door.to.x, door.to.y]], "style": end.style, "height": end.height, "justification": "center" });
-        if exec(s, "walladd", &piece).is_err() {
-            continue;
-        }
-        segs.push((end.at, door.to, end.thick));
-        let kind = if door.double { "doubleDoor" } else { "door" };
-        let hung = hung_as(s.doc()?, swing, door.at);
-        if add_opening(s, door.at, kind, door.width * mm, &hung).is_ok() {
-            made += 1;
-            used.push(swing.source);
-        }
-    }
-    if aside {
-        // Only what is a door and nothing else goes: the arc itself, not a block that holds more.
-        let d = s.doc()?;
-        used.retain(|h| d.entity(*h).is_some_and(|e| matches!(e.kind, EntityKind::Arc(_))));
-        set_aside(s, &used)?;
-    }
-    Ok(made)
-}
-
-/// The side of the wall at `at` that `swing` opens to and the end it is hinged at, as OPENINGADD takes them.
-fn hung_as(d: &Drawing, swing: &super::planswings::Swing, at: Vec2) -> Value {
-    let Some(hit) = d.wall_under(at, 1e-6) else { return json!({}) };
-    let dir = Vec2::from_angle(hit.angle);
-    json!({ "flipSide": dir.cross(swing.tip - swing.hinge) < 0.0, "flipHand": (swing.hinge - at).dot(dir) > 0.0 })
-}
-
 /// An opening made further than this from where it is drawn, mm, would be wrong: it is left.
 const MOVED_MM: f64 = 100.0;
 
@@ -1235,11 +1163,14 @@ fn moved_by(d: &Drawing, at: Vec2, width: f64) -> f64 {
     (centre - at).dot(Vec2::from_angle(angle)).abs() * mm
 }
 
+/// The shares of its drawn width an opening may be made with, the widest that fits first.
+pub(super) const ANY_FIT: &[f64] = &[1.0, 0.9, 0.8, 0.7, 0.6];
+
 /// An opening of `kind` at `at`, as wide as `width` mm when the wall is long enough, else as wide as fits (a plan's door is often drawn wider
 /// than the gap its walls leave).
-fn add_opening(s: &mut Session, at: Vec2, kind: &str, width: f64, extra: &Value) -> Result<Value> {
+pub(super) fn add_opening(s: &mut Session, at: Vec2, kind: &str, width: f64, extra: &Value, fits: &[f64]) -> Result<Value> {
     let mut last = None;
-    for factor in [1.0, 0.9, 0.8, 0.7, 0.6] {
+    for factor in fits {
         // On a wall too short on that side it would be moved along it: a narrower one may stay in place.
         if matches!(kind, "window" | "bay") && s.doc().is_ok_and(|d| moved_by(d, at, width * factor) > MOVED_MM) {
             last = Some(EngineError::Other("The opening does not fit where it is drawn.".into()));
@@ -1263,7 +1194,7 @@ fn add_opening(s: &mut Session, at: Vec2, kind: &str, width: f64, extra: &Value)
 
 /// Closes the gap of `wall` (the nearest one when it is not known) at `at`: a piece of wall of the style of that wall between the ends that face each other across it, when
 /// they are not further apart than 4 m and the gap is at least 0.8 × `width` mm wide. Returns whether a piece was made.
-fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64, wall: Option<Handle>) -> bool {
+pub(super) fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64, wall: Option<Handle>) -> bool {
     let Ok(d) = s.doc() else { return false };
     let mm = units_mm(d);
     // The pieces of wall with the way they run, their style and height, from the point each was inserted at.
@@ -1645,7 +1576,7 @@ fn aside_layer(d: &mut Drawing) {
 }
 
 /// Puts the converted blocks on a frozen layer of their own.
-fn set_aside(s: &mut Session, handles: &[Handle]) -> Result<()> {
+pub(super) fn set_aside(s: &mut Session, handles: &[Handle]) -> Result<()> {
     if handles.is_empty() {
         return Ok(());
     }

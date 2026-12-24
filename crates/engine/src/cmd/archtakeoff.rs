@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("archtakeoff", "Architecture Quantities", run_archtakeoff).params(
             "{path? (a .xlsx workbook, or a text file with `;` between the columns), decimal?: comma|point (the text file, default comma), lang?: fr|en (fr tags the doors P \
              and the windows F; default en), phase?: all|new|existing|demolish (only the objects on layers of that phase, see PHASENEW; default all)} → {walls: [{style, count, lengthM, grossM2, openingsM2, netM2, volumeM3}], wallLayers: [{style, layer, thicknessMm, areaM2, volumeM3}], \
-             openings: [{tag, kind, style, widthMm, heightMm, sillMm, count, areaM2}], rooms: [{name, areaM2, perimeterM, heightM?, volumeM3?, wallM2?}], furniture: [{name, widthMm, \
+             openings: [{tag, kind, style, widthMm, heightMm, sillMm, count, areaM2}], sills: [{kind, count, lengthM}] (the outer sills of the windows), rooms: [{name, areaM2, perimeterM, heightM?, volumeM3?, wallM2?}], furniture: [{name, widthMm, \
              depthMm, count}], totals, path?}. What STRUCTTAKEOFF adds up (slabs, ceilings, stairs, railings, roofs, curtain walls, columns, beams) is not counted again.",
         ),
         CommandSpec::new("quantities", "Quantities", run_quantities).menu(&["Draw", "Quantities"]).params(

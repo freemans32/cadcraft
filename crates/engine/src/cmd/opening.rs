@@ -3,7 +3,11 @@
 //! its place along the wall by a distance). The wall under an opening is cut when the walls are
 //! joined, which both commands do.
 
-use cadcraft_doc::{Drawing, EntityKind, Handle, OpeningKind, OpeningParams, OpeningStyle, WallHit, WallUnits, opening_of, preview_entities};
+use std::collections::{BTreeMap, HashSet};
+
+use cadcraft_doc::{
+    Drawing, EntityKind, Handle, OpeningKind, OpeningParams, OpeningStyle, SillKind, WallHit, WallUnits, WindowFinish, opening_of, preview_entities,
+};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -17,7 +21,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Opening"])
             .params(
                 "{at ([x, y], put on the nearest wall) | wall (handle) + distance (mm from `from` to the nearest edge of the opening) + from?: start|end \\
-                 + segment? (default 0), type?: door|doubleDoor|window|bay, style?: standard|sliding|pocket|folding|tilting|centreParting|revolving|casement|doubleCasement|fixed|skylight, width? | height? | sill? (mm), flipSide?, flipHand?} → {handle, type}",
+                 + segment? (default 0), type?: door|doubleDoor|window|bay, style?: standard|sliding|pocket|folding|tilting|centreParting|revolving|casement|doubleCasement|fixed|skylight, width? | height? | sill? (mm), flipSide?, flipHand?, \
+                 openDeg? (how far the leaves are open: 0 to 180 degrees, or 0 to 100 percent of a sliding one), sillOut? | sillOver? (mm the outer sill of a window \
+                 stands out of the wall and goes past the opening), sillKind?: none|concrete|stone|terracotta|brick|aluminium|zinc (what the outer sill is made of), \
+                 flashing? (mm the sheet over the sill stands out of the wall, 0: none), drip? (true: a drip at the foot of the leaves), windowStyle? (the name of a \
+                 window style of the drawing, whose sill, flashing and drip it takes)} → {handle, type}",
             )
             .interactive(|s| Ok(Box::new(OpeningAddM::new(s)))),
         CommandSpec::new("cornerwindow", "Corner Window", run_corner)
@@ -35,8 +43,9 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(ConvertM::new(s)))),
         CommandSpec::new("openingedit", "Edit Opening", run_edit).params(
-            "{handle | handles, type?, style?, width? | height? | sill? (mm), flipSide?, flipHand?, distance? (mm from `from` to the nearest edge), \
-             from?: start|end} → {changed}",
+            "{handle | handles, type?, style?, width? | height? | sill? (mm), flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, distance? (mm from `from` to the nearest \
+             edge), from?: start|end, windowStyle? (the windows take the sill, flashing and drip of that style; empty: they leave their style), saveStyle? (the sill, flashing and \
+             drip of the first window are kept under that name, and every window of that style takes them)} → {changed}",
         ),
     ]
 }
@@ -50,11 +59,18 @@ pub struct OpeningLastUsed {
     pub size: Option<(f64, f64, f64)>,
     pub flip_side: bool,
     pub flip_hand: bool,
+    /// The window style chosen or kept last: the next windows have it.
+    pub window_style: Option<(String, WindowFinish)>,
 }
 
 impl OpeningLastUsed {
     pub fn size_mm(&self) -> (f64, f64, f64) {
         self.size.unwrap_or_else(|| self.kind.default_size_mm())
+    }
+
+    /// Whether the leaves swing to the right of the wall: a window's do, to the inside, until it is flipped; a door's do once it is.
+    fn to_right(&self) -> bool {
+        self.flip_side != (self.kind == OpeningKind::Window)
     }
 }
 
@@ -102,6 +118,58 @@ fn style_param(cmd: &str, p: &Value) -> Result<Option<OpeningStyle>> {
         }),
         None => Ok(None),
     }
+}
+
+/// How far the leaves are open, the outer sill, the flashing and the drip, when they are given; or those of a window style of `styles`. A window
+/// whose finish is changed by itself leaves its style.
+fn joinery(cmd: &str, p: &Value, o: &mut OpeningParams, styles: &BTreeMap<String, WindowFinish>) -> Result<()> {
+    o.open_deg = number(cmd, p, "openDeg")?.or(o.open_deg);
+    let before = o.finish();
+    if let Some(name) = str_param(p, "windowStyle").map(str::trim)
+        && o.kind == OpeningKind::Window
+    {
+        if !name.is_empty() {
+            let finish = styles.get(name).ok_or_else(|| other(format!("No window of the drawing has the style {name}.")))?;
+            o.set_finish(finish);
+        }
+        o.window_style = name.to_string();
+        return o.validate().map_err(doc_err);
+    }
+    let out = number(cmd, p, "sillOut")?;
+    o.sill_out_mm = out.unwrap_or(o.sill_out_mm);
+    o.sill_over_mm = number(cmd, p, "sillOver")?.unwrap_or(o.sill_over_mm);
+    o.flashing_mm = number(cmd, p, "flashing")?.unwrap_or(o.flashing_mm);
+    o.drip = flag(cmd, p, "drip")?.unwrap_or(o.drip);
+    if let Some(name) = str_param(p, "sillKind") {
+        let kind = SillKind::parse(name)
+            .ok_or_else(|| bad(cmd, "`sillKind` must be none, concrete, stone, terracotta, brick, aluminium or zinc"))?;
+        o.sill_kind = Some(kind);
+        // A window that had no sill gets one of the usual size.
+        if kind != SillKind::None && out.is_none() && o.sill_out_mm <= 0.0 {
+            (o.sill_out_mm, o.sill_over_mm) = (cadcraft_doc::SILL_OUT_MM, cadcraft_doc::SILL_OVER_MM);
+        }
+    } else if out.is_some_and(|v| v > 0.0) && o.sill_kind == Some(SillKind::None) {
+        o.sill_kind = Some(SillKind::Concrete);
+    }
+    if o.finish() != before {
+        o.window_style.clear();
+    }
+    o.validate().map_err(doc_err)
+}
+
+/// Keeps the finish of the first window of `next` under `name`: those of `next` and every other window of that style take it.
+fn save_style(d: &Drawing, name: &str, next: &mut Vec<(Handle, OpeningParams, Option<Vec2>)>) -> Result<WindowFinish> {
+    let finish = next.iter().find(|(_, o, _)| o.kind == OpeningKind::Window).map(|(_, o, _)| o.finish());
+    let finish = finish.ok_or_else(|| other("Only a window has a window style."))?;
+    let edited: HashSet<Handle> = next.iter().map(|(h, ..)| *h).collect();
+    let others = d.model.iter().filter(|e| !edited.contains(&e.handle));
+    next.extend(others.filter_map(|e| Some((e.handle, opening_of(e).filter(|o| o.window_style == name)?, None))));
+    for (_, o, _) in next.iter_mut().filter(|(_, o, _)| o.kind == OpeningKind::Window) {
+        o.set_finish(&finish);
+        o.window_style = name.to_string();
+        o.validate().map_err(doc_err)?;
+    }
+    Ok(finish)
 }
 
 fn units_of(d: &Drawing) -> WallUnits {
@@ -156,14 +224,19 @@ fn place(s: &mut Session, mut p: OpeningParams, hit: &WallHit, along: f64) -> Re
 
 fn params_of(last: &OpeningLastUsed, units: WallUnits) -> OpeningParams {
     let (width_mm, height_mm, sill_mm) = last.size_mm();
+    let mut new = OpeningParams::new(last.kind, units);
+    if let (OpeningKind::Window, Some((name, finish))) = (last.kind, &last.window_style) {
+        new.set_finish(finish);
+        new.window_style = name.clone();
+    }
     OpeningParams {
         style: last.style,
         width_mm,
         height_mm,
         sill_mm,
-        flip_side: last.flip_side,
+        flip_side: last.to_right(),
         flip_hand: last.flip_hand,
-        ..OpeningParams::new(last.kind, units)
+        ..new
     }
 }
 
@@ -176,8 +249,9 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     params.width_mm = number(CMD, p, "width")?.unwrap_or(dw);
     params.height_mm = number(CMD, p, "height")?.unwrap_or(dh);
     params.sill_mm = number(CMD, p, "sill")?.unwrap_or(ds);
-    params.flip_side = flag(CMD, p, "flipSide")?.unwrap_or(false);
+    params.flip_side = flag(CMD, p, "flipSide")?.unwrap_or(params.flip_side);
     params.flip_hand = flag(CMD, p, "flipHand")?.unwrap_or(false);
+    joinery(CMD, p, &mut params, &s.doc()?.window_styles())?;
     let units = params.units.mm_per_unit;
     let h = if let Some(at) = super::point_param(p, "at") {
         let hit = s.doc()?.wall_under(at, CLICK_REACH_MM / units).ok_or_else(|| other("Place the opening on a wall."))?;
@@ -249,7 +323,9 @@ fn run_convert(s: &mut Session, p: &Value) -> Result<Value> {
     for c in found.iter().take(MAX_CONVERTED) {
         let mut params = OpeningParams::new(c.kind, units);
         params.width_mm = c.width_mm;
-        (params.flip_side, params.flip_hand) = (c.flip_side, c.flip_hand);
+        if c.kind != OpeningKind::Window {
+            (params.flip_side, params.flip_hand) = (c.flip_side, c.flip_hand);
+        }
         // In a gap of the wall there is no wall to cut: put in the end of the piece beside it, the opening would be beside its place.
         let Some(hit) = s.doc()?.wall_segment(c.wall, c.segment).filter(|_| !c.in_gap) else {
             skipped.push(c.block_ref.hex());
@@ -345,6 +421,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`from` must be start or end")),
     };
     let d = s.doc()?;
+    let styles = d.window_styles();
     let mut next: Vec<(Handle, OpeningParams, Option<Vec2>)> = Vec::with_capacity(hs.len());
     for h in &hs {
         let (mut o, hit) = match d.opening_host(*h) {
@@ -358,12 +435,14 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 o.validate().map_err(doc_err)?;
                 let mut o = apply(o, kind, width, height, sill, flip_side, flip_hand)?;
                 o.style = style.unwrap_or(o.style);
+                joinery(CMD, p, &mut o, &styles)?;
                 next.push((*h, o, None));
                 continue;
             }
         };
         o = apply(o, kind, width, height, sill, flip_side, flip_hand)?;
         o.style = style.unwrap_or(o.style);
+        joinery(CMD, p, &mut o, &styles)?;
         let units = o.units.mm_per_unit;
         let seg = d.wall_segment(hit.wall, hit.segment).ok_or_else(|| other("Cannot find the wall of the opening."))?;
         let along = match distance {
@@ -375,6 +454,15 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let dir = Vec2::from_angle(seg.angle);
         next.push((*h, o, Some(seg.foot + dir * along)));
+    }
+    if let Some(name) = str_param(p, "saveStyle").map(str::trim).filter(|n| !n.is_empty()) {
+        let finish = save_style(d, name, &mut next)?;
+        s.last_used.opening.window_style = Some((name.to_string(), finish));
+    } else if let Some(name) = str_param(p, "windowStyle").map(str::trim) {
+        if !next.iter().any(|(_, o, _)| o.kind == OpeningKind::Window) {
+            return Err(other("Only a window has a window style."));
+        }
+        s.last_used.opening.window_style = styles.get(name).map(|f| (name.to_string(), *f));
     }
     let space = s.space();
     let d = s.doc_mut()?;
@@ -403,7 +491,13 @@ fn apply(
     flip_side: Option<bool>,
     flip_hand: Option<bool>,
 ) -> Result<OpeningParams> {
-    o.kind = kind.unwrap_or(o.kind);
+    if let Some(k) = kind.filter(|k| *k != o.kind) {
+        // Of another kind it has the leaves and the finish of a new one.
+        let new = OpeningParams::new(k, o.units);
+        (o.kind, o.open_deg) = (k, new.open_deg);
+        o.set_finish(&new.finish());
+        o.window_style.clear();
+    }
     o.width_mm = width.unwrap_or(o.width_mm);
     o.height_mm = height.unwrap_or(o.height_mm);
     o.sill_mm = sill.unwrap_or(o.sill_mm);
@@ -441,9 +535,12 @@ impl OpeningAddM {
             "Current settings: Type = {}, Style = {}, Width = {w}, Height = {h}, Sill = {sill}, Swing = {}, Hinge = {}",
             self.last.kind.name(),
             self.last.style.name(),
-            if self.last.flip_side { "right" } else { "left" },
+            if self.last.to_right() { "right" } else { "left" },
             if self.last.flip_hand { "end" } else { "start" }
         ));
+        if let (OpeningKind::Window, Some((name, _))) = (self.last.kind, &self.last.window_style) {
+            s.echo(format!("Window style = {name}"));
+        }
     }
     fn size(t: &str) -> Result<f64> {
         t.parse::<f64>()
@@ -540,7 +637,7 @@ impl Interactive for OpeningAddM {
             _ => return Some(format!("A {} {} has no way of opening to change", self.last.style.name(), self.last.kind.name())),
         };
         s.last_used.opening = self.last.clone();
-        Some(format!("Swing = {}, Hinge = {}", if self.last.flip_side { "right" } else { "left" }, if self.last.flip_hand { "end" } else { "start" }))
+        Some(format!("Swing = {}, Hinge = {}", if self.last.to_right() { "right" } else { "left" }, if self.last.flip_hand { "end" } else { "start" }))
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {

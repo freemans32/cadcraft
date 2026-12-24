@@ -821,6 +821,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let path = app.session.state().ok().and_then(|s| s.path.clone());
     let store = &mut app.convert_store;
     let mut office = false;
+    let mut share = store.split;
     let tool = crate::detach::Tool {
         key: "convert",
         title: crate::tl!("Convert Existing Drawing").to_string(),
@@ -931,18 +932,29 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 (st.tab, st.reveal) = (Tab::Runs, true);
                 switched = true;
             }
-        } else if st.tab == Tab::Runs {
-            let (changed, run) = runs_table(ui, st, height);
-            edited |= changed;
-            show = show.or(run);
-        } else if st.tab == Tab::Blocks {
-            ticks |= block_table(ui, st, height);
+            ui.separator();
         } else {
-            let (changed, set) = table(ui, st, height);
-            ticks |= changed;
-            layer_set = set;
+            // At least the header and three rows above, the buttons and three rows below.
+            let split = crate::splitbar::Split::new(ui, share, height + tables::ROW, (4.5 * tables::ROW, 5.0 * tables::ROW));
+            let size = vec2(ui.available_width(), split.top);
+            ui.allocate_ui(size, |ui| {
+                ui.set_min_size(size);
+                // Its header and its horizontal scroll bar are not in the height of a table.
+                let height = split.top - 1.5 * tables::ROW;
+                if st.tab == Tab::Runs {
+                    let (changed, run) = runs_table(ui, st, height);
+                    edited |= changed;
+                    show = show.or(run);
+                } else if st.tab == Tab::Blocks {
+                    ticks |= block_table(ui, st, height);
+                } else {
+                    let (changed, set) = table(ui, st, height);
+                    ticks |= changed;
+                    layer_set = set;
+                }
+            });
+            split.bar(ui, crate::tl!("Share of the table and of the result below"), &mut share);
         }
-        ui.separator();
         ui.horizontal_wrapped(|ui| {
             // (The button of the automatic conversion says how many.)
             if st.tab != Tab::Auto {
@@ -1190,6 +1202,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             }
         });
     });
+    app.convert_store.split = share;
     // Closing, or going to another step, leaves nothing selected by the window.
     if !*open_flag || step.is_some() {
         if let Some(st) = app.convert_dlg.as_mut() {
