@@ -15,6 +15,9 @@ use super::ground_floor::{FloorOver, floor_ue};
 use super::{SpaceParams, invalid, space_of};
 use crate::{EntityKind, Handle, OpeningKind, Result};
 
+mod gbxml;
+pub use gbxml::EnergyModel;
+
 /// A climatic zone of the French regulations (winter): the U of the DPE's tables depend on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1071,13 +1074,18 @@ impl crate::Drawing {
     /// heated at, `None` when it is not.
     /// Without a CADCraft wall there (a plan drawn elsewhere), the wall may be up to 700 mm thick: it is looked past at 300, 500 and 700 mm.
     fn beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<Option<f64>> {
+        Self::room_beyond(p, walls, rooms, own, at, out).and_then(|k| rooms.get(k)).map(|x| x.1.options.heated.then(|| x.1.winter_c()))
+    }
+
+    /// The room of `rooms` beyond the wall there, by its place among them.
+    fn room_beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<usize> {
         let reaches: &[f64] = match walls.under(at, p.units.to_units(400.0)) {
             Some(w) => &[w.thick_mm + 300.0],
             None => &[300.0, 500.0, 700.0],
         };
         reaches.iter().find_map(|r| {
             let probe = at + out * p.units.to_units(*r);
-            rooms.iter().find(|x| x.0 != own && point_in_polygon(&x.2, probe)).map(|x| x.1.options.heated.then(|| x.1.winter_c()))
+            rooms.iter().position(|x| x.0 != own && point_in_polygon(&x.2, probe))
         })
     }
 

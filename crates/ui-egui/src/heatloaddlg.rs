@@ -261,6 +261,40 @@ fn write_report(app: &mut CadApp, path: &str) {
     }
 }
 
+/// Work the load out with the settings shown, which keeps them in the drawing, then write the rooms for a calculation program (GBXMLOUT).
+fn export_thermal(app: &mut CadApp) {
+    calculate(app);
+    if app.heat_load_dlg.as_ref().is_none_or(|st| st.error) {
+        return;
+    }
+    let start = crate::takeoffdlg::beside_drawing(app, crate::tl!("thermal-calculation.xml").to_string());
+    let asked = app.pick_then(crate::Pick::Save(start), |app, path| {
+        let r = app.run("gbxmlout", json!({ "path": std::path::Path::new(&path).with_extension("xml").display().to_string() }));
+        if let Some(st) = app.heat_load_dlg.as_mut() {
+            (st.message, st.error) = match r {
+                Ok(v) => {
+                    let said = crate::tf!(
+                        "Written: {path}. Rooms: {r}, walls: {w}, doors and windows: {o}, not found in a wall: {l}",
+                        path = v["path"].as_str().unwrap_or_default(),
+                        r = v["rooms"],
+                        w = v["walls"],
+                        o = v["openings"],
+                        l = v["openingsLeft"]
+                    );
+                    (Some(said), false)
+                }
+                Err(e) => (Some(e), true),
+            };
+        }
+        Ok(Value::Null)
+    });
+    if asked.is_none()
+        && let Some(st) = app.heat_load_dlg.as_mut()
+    {
+        (st.message, st.error) = (Some(crate::tl!("There is no file dialog here: use the GBXMLOUT command with a file name.").to_string()), true);
+    }
+}
+
 fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, label: &str, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) -> bool {
     let l = ui.label(crate::i18n::t(label));
     let before = *value;
@@ -813,7 +847,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators) = (false, false, false, false, false, false);
+    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal) = (false, false, false, false, false, false, false);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
@@ -848,6 +882,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 hand_over = ui
                     .button(crate::tl!("Report to hand over (Excel)"))
                     .on_hover_text(crate::tl!("The results, every assumption with where it comes from, and the heating and cooling loads room by room."))
+                    .clicked();
+                thermal = ui
+                    .button(crate::tl!("Export for Thermal Calculation"))
+                    .on_hover_text(crate::tl!(
+                        "Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings."
+                    ))
                     .clicked();
                 let to_place = !st.cooling && st.settings.emitters.kind == EmitterKind::Radiators;
                 radiators = to_place
@@ -903,6 +943,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if hand_over {
         report(app);
+    }
+    if thermal {
+        export_thermal(app);
     }
     if radiators {
         place_radiators(app);

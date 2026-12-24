@@ -326,6 +326,7 @@ pub fn write_framed_noted(d: &Drawing, name: impl AsRef<Path>, window: Option<Bo
         Some(Format::Png) => png_framed_noted(d, &Space::Model, 2400, 1600, window)?,
         Some(Format::Pdf) => pdf::pdf_noted(d, &Space::Model, &PdfOptions { compress: true, window, ..PdfOptions::default() })?,
         Some(Format::Ifc) => (d.to_ifc(&name.to_string_lossy()).map(String::into_bytes).map_err(|e| IoError::Format(e.to_string()))?, 0),
+        Some(Format::GbXml) => (d.to_gbxml(&name.to_string_lossy()).map(|g| g.xml.into_bytes()).map_err(|e| IoError::Format(e.to_string()))?, 0),
         _ => return Err(IoError::Unsupported(ext(name))),
     };
     Ok((bytes, undashed_note(undashed).into_iter().collect()))

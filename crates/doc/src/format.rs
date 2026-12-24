@@ -14,13 +14,15 @@ pub enum Format {
     Pdf,
     /// IFC4 (BIM): written only.
     Ifc,
+    /// gbXML (thermal calculation): written only.
+    GbXml,
 }
 
 impl Format {
     /// The formats a drawing can be read from by name. DXF and DWG are also recognised by content.
     pub const READ: &'static [Format] = &[Format::Dxf, Format::Dwg, Format::Svg, Format::Svgz];
     /// The formats a drawing can be written to.
-    pub const WRITE: &'static [Format] = &[Format::Dxf, Format::Dwg, Format::Dwt, Format::Svg, Format::Png, Format::Pdf, Format::Ifc];
+    pub const WRITE: &'static [Format] = &[Format::Dxf, Format::Dwg, Format::Dwt, Format::Svg, Format::Png, Format::Pdf, Format::Ifc, Format::GbXml];
 
     /// The format `path`'s extension names. A name without an extension is DXF; an unknown
     /// extension is `None`.
@@ -35,6 +37,7 @@ impl Format {
             "png" => Format::Png,
             "pdf" => Format::Pdf,
             "ifc" => Format::Ifc,
+            "xml" | "gbxml" => Format::GbXml,
             _ => return None,
         })
     }
@@ -50,6 +53,7 @@ impl Format {
             Format::Png => "png",
             Format::Pdf => "pdf",
             Format::Ifc => "ifc",
+            Format::GbXml => "xml",
         }
     }
 
