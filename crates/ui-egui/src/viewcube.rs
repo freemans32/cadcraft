@@ -431,6 +431,8 @@ mod tests {
         click(&mut app, &ctx, l.center + vec2(0.0, -l.ring), egui::PointerButton::Primary);
         assert!(app.session.pending_window.is_none());
         assert_eq!(view(&app), fitted);
+        // perso-3d: the view goes to where the cube sent it, and a click takes what shows.
+        (0..30).for_each(|_| frame(&mut app, &ctx, Vec::new()));
         // A click in the drawing still reaches the drawing.
         let empty = canvas(&app).center() + vec2(0.0, -300.0);
         click(&mut app, &ctx, empty, egui::PointerButton::Primary);

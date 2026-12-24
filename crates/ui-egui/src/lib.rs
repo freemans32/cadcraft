@@ -75,6 +75,8 @@ mod view3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod main3d;
 #[cfg(feature = "3d")]
+mod glide; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
 mod element3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod snap3d; // perso-3d (FORK-3D.md)

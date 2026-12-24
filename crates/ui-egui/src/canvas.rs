@@ -1250,6 +1250,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     let PointerInput { hover_pos, mods, middle_down, pressed_primary, pressed_secondary, dbl_primary, .. } = pointer;
     // Re-read the view after navigation.
     let view = app.session.state().map(|s| s.view()).unwrap_or(view);
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md): a view chosen on the cube, on its way.
+    let view = crate::main3d::plan_view(app, ui, view);
     let scale = f64::from(rect.height()) / view.height.max(1e-12);
     let xf = Xf { rect, center: view.center, scale, twist: view.twist };
     app.canvas.xf = Some(xf);

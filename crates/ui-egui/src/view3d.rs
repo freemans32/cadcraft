@@ -13,6 +13,7 @@ use cadcraft_geom::Vec3;
 use serde_json::{Value, json};
 
 use crate::CadApp;
+use crate::glide::Way;
 use crate::theme::Tokens;
 
 /// Degrees turned per point dragged.
@@ -37,6 +38,8 @@ struct State {
     stamp: Option<u64>,
     scene: Arc<Scene>,
     cam: Option<Camera>,
+    /// The way to `cam` from the view shown before.
+    glide: Option<(Camera, Way)>,
     style: Style,
     perspective: bool,
     /// The camera, size, stamp and style the texture was drawn with.
@@ -122,12 +125,17 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         let (rect, resp) = ui.allocate_exact_size(avail, egui::Sense::click_and_drag());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, crate::tl!("3D View")));
         let size = [((rect.width() as f64) * ppp).round().max(1.0) as u32, ((rect.height() as f64) * ppp).round().max(1.0) as u32];
+        if let (Some(c), Some(_)) = (st.cam, view) {
+            st.glide = Some((c, Way::default()));
+        }
         if st.cam.is_none() || view.is_some() {
             let (yaw, pitch) = view.unwrap_or((-45.0, 35.264));
             st.cam = Some(Camera::fit(&st.scene, yaw, pitch, size[0], size[1]));
         }
-        let Some(mut cam) = st.cam else { return };
-        cam.fov = if st.perspective { PERSPECTIVE_FOV } else { 0.0 };
+        let Some(mut goal) = st.cam else { return };
+        goal.fov = if st.perspective { PERSPECTIVE_FOV } else { 0.0 };
+        let mut cam = glide_to(&mut st.glide, &goal, ui).unwrap_or(goal);
+        let before = cam;
         let d = resp.drag_delta();
         if resp.dragged_by(egui::PointerButton::Primary) {
             cam.orbit(-f64::from(d.x) * ORBIT_DEG_PER_POINT, f64::from(d.y) * ORBIT_DEG_PER_POINT);
@@ -140,9 +148,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 cam.zoom((f64::from(scroll) / 200.0).exp());
             }
         }
-        st.cam = Some(cam);
+        // Moved by hand on its way: it stays with the hand.
+        if cam != before {
+            st.glide = None;
+        }
+        st.cam = Some(if st.glide.is_some() { goal } else { cam });
         // While the view moves, a quarter of the pixels: four times faster, sharp again when it stops.
-        let moving = resp.dragged() || (resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0));
+        let moving = st.glide.is_some() || resp.dragged() || (resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0));
         let size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
         let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
         let style = st.style;
@@ -160,10 +172,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         if let Some(t) = &st.tex {
             ui.painter().image(t.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
-        if let Some((yaw, pitch)) = cube(ui, rect, &cam, north_of(doc)) {
-            let mut c = cam;
-            (c.yaw, c.pitch) = (yaw, pitch);
-            st.cam = Some(c);
+        if let Some((yaw, pitch)) = cube(ui, rect, (&cam, &goal), north_of(doc)) {
+            st.cam = Some(Camera { yaw, pitch, ..goal });
+            st.glide = Some((cam, Way::default()));
+            ctx.request_repaint();
         } else if resp.clicked()
             && let (Some(p), Some(f)) = (resp.interact_pointer_pos().filter(|p| p.distance(cube_center(rect)) >= CUBE_REACH), &st.frame)
         {
@@ -177,6 +189,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     if let Some(h) = select {
         let _ = app.run("select", json!({ "handles": [h.hex()] }));
     }
+}
+
+/// The camera shown on the way to `goal`, and the next frame asked for; `None` once there, or where animations are off.
+pub(crate) fn glide_to(glide: &mut Option<(Camera, Way)>, goal: &Camera, ui: &egui::Ui) -> Option<Camera> {
+    let (from, way) = glide.as_mut()?;
+    let on = way.at(ui.input(|i| i.time)).filter(|_| ui.style().animation_time > 0.0);
+    let shown = on.map(|k| crate::glide::camera(from, goal, k));
+    match shown {
+        Some(_) => ui.ctx().request_repaint(),
+        None => *glide = None,
+    }
+    shown
 }
 
 /// The direction of north on the plan: degrees counter-clockwise from the Y axis, 0 where the
@@ -272,9 +296,9 @@ fn within(pts: &[egui::Pos2], p: egui::Pos2) -> bool {
     s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
 }
 
-/// Draws the cube itself at `center`, turned as the camera looks, with the four arrows around it and the two curved ones above. Returns
+/// Draws the cube itself at `center`, turned as the camera looks (and on its way to `goal`: the arrows lead on from there), with the four arrows around it and the two curved ones above. Returns
 /// the view chosen by a click.
-pub(crate) fn solid(ui: &egui::Ui, center: egui::Pos2, cam: &Camera, north: f64, sense: egui::Sense) -> Option<(f64, f64)> {
+pub(crate) fn solid(ui: &egui::Ui, center: egui::Pos2, (cam, goal): (&Camera, &Camera), north: f64, sense: egui::Sense) -> Option<(f64, f64)> {
     let tk = Tokens::get();
     let painter = ui.painter();
     let (back, right, up) = cam.axes();
@@ -328,7 +352,7 @@ pub(crate) fn solid(ui: &egui::Ui, center: egui::Pos2, cam: &Camera, north: f64,
         }
     }
     let ink = |r: &egui::Response| if r.hovered() || r.has_focus() { tk.accent } else { tk.control.lerp_to_gamma(tk.text, 0.5) };
-    for (i, ((dx, dy), view)) in around(cam.yaw, cam.pitch).into_iter().enumerate() {
+    for (i, ((dx, dy), view)) in around(goal.yaw, goal.pitch).into_iter().enumerate() {
         let (d, side) = (egui::vec2(dx, dy), egui::vec2(-dy, dx) * 8.0);
         let pts = vec![center + d * 51.0, center + d * 41.0 + side, center + d * 41.0 - side];
         let name = crate::main3d::view_name(view.0, view.1);
@@ -351,8 +375,8 @@ pub(crate) fn solid(ui: &egui::Ui, center: egui::Pos2, cam: &Camera, north: f64,
         painter.add(egui::Shape::convex_polygon(head, ink(&resp), egui::Stroke::new(1.0, tk.border)));
         if resp.clicked() {
             // What is drawn follows the arrow: the eye goes round the other way, from above.
-            let way = if cam.pitch < 0.0 { way } else { -way };
-            clicked = Some((turned(cam.yaw + f64::from(way) * TURN_DEG), cam.pitch));
+            let way = if goal.pitch < 0.0 { way } else { -way };
+            clicked = Some((turned(goal.yaw + f64::from(way) * TURN_DEG), goal.pitch));
         }
     }
     clicked
@@ -388,7 +412,7 @@ fn bearing(deg: f64, north: f64) -> &'static str {
 
 /// Draws the navigation cube ([`solid`]) in the view's top right corner, in the compass the plan view has: a ring with the cardinal points
 /// (`north`: see [`north_of`]) and the home button. Returns the view chosen by a click.
-pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, north: f64) -> Option<(f64, f64)> {
+pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, (cam, goal): (&Camera, &Camera), north: f64) -> Option<(f64, f64)> {
     let tk = Tokens::get();
     let place = crate::viewcube::Layout::new(rect);
     let center = place.center;
@@ -397,7 +421,7 @@ pub(crate) fn cube(ui: &egui::Ui, rect: egui::Rect, cam: &Camera, north: f64) ->
     painter.circle_filled(center, place.ring + 13.0, tk.canvas.gamma_multiply(0.7));
     painter.circle_stroke(center, place.ring, egui::Stroke::new(9.0, tk.control));
     painter.circle_stroke(center, place.ring + 4.5, egui::Stroke::new(1.0, tk.border));
-    let mut clicked = solid(ui, center, cam, north, egui::Sense::click());
+    let mut clicked = solid(ui, center, (cam, goal), north, egui::Sense::click());
     for (l, d, view) in letters(cam, north) {
         let at = center + d * (place.ring + 1.0);
         let name = crate::main3d::view_name(view.0, view.1);

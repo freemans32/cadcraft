@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::CadApp;
 use crate::element3d::Element;
+use crate::glide::Way;
 use crate::snap3d::{APERTURE, Near, Snap3, along};
 use crate::theme::Tokens;
 use crate::view3d::{CUBE_REACH, ORBIT_DEG_PER_POINT, cube, cube_center, fingerprint, north_of};
@@ -69,11 +70,29 @@ pub(crate) fn view_name(yaw: f64, pitch: f64) -> &'static str {
     }
 }
 
+/// The plan's view on its way to one chosen on the cube, kept with the window.
+#[derive(Clone, Copy, Default)]
+struct PlanWay {
+    /// The view as the last frame had it, and as it showed it.
+    seen: Option<(cadcraft_engine::View, cadcraft_engine::View)>,
+    /// Where the way began.
+    from: Option<(cadcraft_engine::View, Way)>,
+}
+
+fn plan_way_id() -> egui::Id {
+    egui::Id::unique("perso3d.plan_way")
+}
+
 #[derive(Default)]
 struct Main {
     /// Whether the drawing area shows the 3D view.
     on: bool,
     cam: Option<Camera>,
+    /// What the last frame showed, and the way from there to `cam`; to the plan when the 3D view is off.
+    shown: Option<Camera>,
+    glide: Option<(Camera, Way)>,
+    /// The next 3D view is reached from the plan as it shows.
+    from_plan: bool,
     /// A view to fit once the drawing area's size is known (yaw, pitch).
     refit: Option<(f64, f64)>,
     stamp: Option<u64>,
@@ -228,6 +247,7 @@ static MAIN: LazyLock<Mutex<Main>> = LazyLock::new(Mutex::default);
 /// that side, `{"sun": {"month", "hour"}}` the sun of the 21st of that month at that solar hour, at the
 /// latitude of the cooling load's settings (`{"sun": null}`: the usual one), `{"section": {"from", "to"}}` the building cut along that plan line and seen from
 /// its right (drawn as a façade); `style`: 2dWireframe, realistic, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
+/// `glide`: true, the drawing area shows the way to the view (what a click on the cube asks for), else it shows the view at once.
 /// Top in 2D Wireframe is the plan view; a side view in 2D Wireframe, the façade's drawing.
 pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     if let Some(v) = params.get("sun") {
@@ -272,8 +292,14 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     }
     let (yaw, pitch) = view.or_else(|| m.cam.filter(|_| m.on).map(|c| (c.yaw, c.pitch))).unwrap_or(TOP);
     app.session.facade.restart();
+    let glide = flag("glide") && view.is_some();
+    if view.is_some() {
+        m.from_plan = glide && !m.on;
+        m.glide = m.shown.filter(|_| glide && m.on).map(|c| (c, Way::default()));
+    }
     if !m.styled && pitch > 89.0 {
         m.on = false;
+        m.from_plan = false;
         drop(m);
         // The plan view draws on the ground.
         app.session.plane_draw = false;
@@ -468,7 +494,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         ui.menu_button(small(crate::i18n::t(view)), |ui| {
             for (name, yaw, pitch) in VIEWS {
                 if ui.selectable_label(name == view, crate::i18n::t(name)).clicked() {
-                    act = Some(json!({"yaw": yaw, "pitch": pitch}));
+                    act = Some(json!({"yaw": yaw, "pitch": pitch, "glide": true}));
                 }
             }
             ui.separator();
@@ -558,12 +584,54 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
 /// Over CADCraft's own cube in the plan view, centred at `c`: the cube of the 3D view seen from above. A bevel, a corner or an arrow looks
 /// at the drawing from there in 3D; a curved arrow turns the plan, held turned by `twist` radians, and the top face puts it straight.
 pub fn plan_cube(app: &mut CadApp, ui: &mut egui::Ui, c: Pos2, twist: f64) {
-    let cam = Camera { yaw: TOP.0 - twist.to_degrees(), pitch: TOP.1, ..Camera::default() };
+    let seen = |twist: f64| Camera { yaw: TOP.0 - twist.to_degrees(), pitch: TOP.1, ..Camera::default() };
+    // Turned as the plan shows; the arrows lead on from where it goes.
+    let (shown, cam) = (seen(twist), seen(app.session.state().map_or(twist, |s| s.view().twist)));
     let north = app.session.doc().map_or(0.0, north_of);
-    let Some((yaw, pitch)) = crate::view3d::solid(ui, c, &cam, north, Sense::click_and_drag()) else { return };
+    let clicked = crate::view3d::solid(ui, c, (&shown, &cam), north, Sense::click_and_drag());
+    if let Some(view) = clicked {
+        plan_click(app, &cam, view);
+    }
+    // What this frame's clicks here changed in the plan's view is shown on its way.
+    let Ok(now) = app.session.state().map(|s| s.view()) else { return };
+    let seen = ui.data(|d| d.get_temp::<PlanWay>(plan_way_id())).and_then(|w| w.seen);
+    if let Some((goal, shown)) = seen
+        && goal != now
+    {
+        let way = PlanWay { seen: Some((now, shown)), from: Some((shown, Way::default())) };
+        ui.data_mut(|d| d.insert_temp(plan_way_id(), way));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The plan's view to draw this frame, on its way to `view` after a click on the cube. Any other change of the view shows at once.
+pub fn plan_view(app: &CadApp, ui: &egui::Ui, view: cadcraft_engine::View) -> cadcraft_engine::View {
+    let mut w = ui.data(|d| d.get_temp::<PlanWay>(plan_way_id())).unwrap_or_default();
+    let same = w.seen.is_some_and(|p| p.0 == view) && app.session.space() == cadcraft_doc::Space::Model;
+    let on = w.from.as_mut().filter(|_| same && ui.style().animation_time > 0.0);
+    let shown = on.and_then(|(from, way)| way.at(ui.input(|i| i.time)).map(|k| crate::glide::plan(from, &view, k)));
+    match shown {
+        Some(_) => ui.ctx().request_repaint(),
+        None => w.from = None,
+    }
+    let shown = shown.unwrap_or(view);
+    w.seen = Some((view, shown));
+    ui.data_mut(|d| d.insert_temp(plan_way_id(), w));
+    shown
+}
+
+/// The camera that shows what the plan does, in an image `height` pixels high, its target at height `z`.
+fn plan_camera(app: &CadApp, height: u32, z: f64) -> Option<Camera> {
+    let v = app.session.state().ok()?.view();
+    let scale = f64::from(height) / v.height;
+    (scale.is_finite() && scale > 0.0).then(|| Camera { target: v.center.to3(z), yaw: TOP.0 - v.twist.to_degrees(), pitch: TOP.1, scale, fov: 0.0 })
+}
+
+/// A click on the cube of the plan, seen as `cam` looks, that chose this yaw and pitch.
+fn plan_click(app: &mut CadApp, cam: &Camera, (yaw, pitch): (f64, f64)) {
     // The top face of a plan already straight shows it whole, as CADCraft's own does.
     let (id, params) = if pitch < 89.0 {
-        ("ui.view3d.look", json!({"yaw": yaw, "pitch": pitch}))
+        ("ui.view3d.look", json!({"yaw": yaw, "pitch": pitch, "glide": true}))
     } else if (yaw - cam.yaw).rem_euclid(360.0) > 1e-6 {
         ("dview", json!({"twist": TOP.0 - yaw}))
     } else {
@@ -574,17 +642,38 @@ pub fn plan_cube(app: &mut CadApp, ui: &mut egui::Ui, c: Pos2, twist: f64) {
     }
 }
 
+/// The camera the view goes to and the one this frame shows, in an image `height` pixels high; `None`: the plan is reached (`leaving`).
+fn travel(m: &mut Main, app: &CadApp, ui: &egui::Ui, height: u32, leaving: bool) -> Option<(Camera, Camera)> {
+    if leaving {
+        m.cam = plan_camera(app, height, m.shown.map_or(0.0, |c| c.target.z));
+    }
+    let mut goal = m.cam?;
+    // 2D Wireframe draws in parallel projection.
+    goal.fov = if m.perspective && m.styled { PERSPECTIVE_FOV } else { 0.0 };
+    if std::mem::take(&mut m.from_plan) {
+        m.glide = plan_camera(app, height, goal.target.z).map(|c| (c, Way::default()));
+    }
+    let on_way = crate::view3d::glide_to(&mut m.glide, &goal, ui);
+    (!leaving || on_way.is_some()).then(|| (goal, on_way.unwrap_or(goal)))
+}
+
 /// Paints the drawing area in 3D and handles its pointer, when the 3D view is on; `false` lets
 /// the plan view draw.
 pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &egui::Response) -> bool {
     let Ok(mut held_view) = MAIN.lock() else { return false };
     let m = &mut *held_view;
     // A layout shows its sheet: the 3D view is the model's.
-    if !m.on || app.session.space() != cadcraft_doc::Space::Model {
+    if app.session.space() != cadcraft_doc::Space::Model {
+        m.glide = None;
+        return false;
+    }
+    // Back to the plan: the 3D view shows until it is seen from straight above.
+    let leaving = !m.on && m.glide.is_some();
+    if !m.on && !leaving {
         return false;
     }
     let Ok(doc) = app.session.doc() else {
-        m.on = false;
+        (m.on, m.glide) = (false, None);
         return false;
     };
     let stamp = refresh(m, doc);
@@ -601,17 +690,21 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if let (Some(z), Some(c)) = (m.zoom.take(), &mut m.cam) {
         *c = z.follow(&m.scene, *c, size);
     }
-    let Some(mut cam) = m.cam else { return false };
-    // 2D Wireframe draws in parallel projection.
-    cam.fov = if m.perspective && m.styled { PERSPECTIVE_FOV } else { 0.0 };
+    let Some((goal, mut cam)) = travel(m, app, ui, size[1], leaving) else { return false };
+    let before = cam;
 
     let with_cube = app.ui.show_viewcube;
     let on_cube = |p: Pos2| with_cube && p.distance(cube_center(rect)) < CUBE_REACH;
     let (hover, scroll, shift) = navigate(m, &mut cam, ui, rect, resp, ppp, on_cube);
-    m.cam = Some(cam);
+    // Moved by hand on its way: it stays with the hand.
+    if cam != before {
+        m.glide = None;
+    }
+    m.cam = Some(if m.glide.is_some() { goal } else { cam });
+    m.shown = Some(cam);
 
     // ---------- picture ----------
-    let moving = resp.dragged() || (hover.is_some() && scroll != 0.0);
+    let moving = m.glide.is_some() || resp.dragged() || (hover.is_some() && scroll != 0.0);
     let shown_size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
     let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
     let sel = app.session.selection();
@@ -631,7 +724,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
     picture(app, &ui.painter_at(rect), &Shown { rect, cam, size, ppp }, &u, m.tex.as_ref());
     let north = app.session.doc().map_or(0.0, north_of);
-    let on = with_cube.then(|| cube(ui, rect, &cam, north)).flatten();
+    let on = with_cube.then(|| cube(ui, rect, (&cam, &goal), north)).flatten();
     let facade = !m.styled && cam.pitch.abs() < 1e-6;
     let running = app.session.running.as_ref().map(|r| r.id.clone()).unwrap_or_default();
     // A point of the work plane, as the running command takes it.
@@ -698,7 +791,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     }
 
     // ---------- clicks ----------
-    let look: Option<Value> = on.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch}));
+    let look: Option<Value> = on.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch, "glide": true}));
     let mut input: Option<Input> = None;
     // The object clicked at a prompt that picks, and the point it was clicked at.
     let mut named: Option<(cadcraft_doc::Handle, Option<Vec2>)> = None;
