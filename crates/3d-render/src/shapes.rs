@@ -366,6 +366,11 @@ impl Kit<'_> {
                 self.block((-hx, hx), (-hy * 0.9, hy * 0.9), (tall * 0.30, tall), Of::Galvanised);
             }
         }
+        // A connection wider than the face takes a plenum box as wide as it, over the ceiling.
+        let box_half = t.neck_mm * 0.54;
+        if matches!(t.kind, TerminalKind::Rectangular | TerminalKind::Linear) && box_half > hx.min(hy) {
+            self.block((-hx.max(box_half), hx.max(box_half)), (-hy.max(box_half), hy.max(box_half)), (tall * 0.6, tall), Of::Galvanised);
+        }
     }
 
     // ---------- air conditioning, heat pumps, racks ----------
