@@ -108,3 +108,14 @@ fn the_unit_proposed_is_the_smallest_that_covers_the_room() {
     assert!(warm.heating_kw.is_none_or(|h| h >= 6.0) && warm.capacity_kw >= small.capacity_kw);
     assert!(unit_for(&models, EquipmentKind::Cassette, 1.0e7, 0.0).is_none());
 }
+
+/// The peak said for another inertia is the one a calculation with it gives.
+#[test]
+fn the_peak_said_for_a_heavier_building_is_the_one_worked_out_with_it() {
+    let d = west_and_east();
+    let with = |storage: f64| d.cool_load(&HeatLoadSettings { cooling: CoolingSettings { storage, ..Default::default() }, ..Default::default() }).unwrap();
+    let (light, heavy) = (with(1.0), with(0.65));
+    assert!((light.peak_storing(1.0, 0.65).unwrap() - heavy.peak_w).abs() < 1e-6);
+    assert!(heavy.peak_w < light.peak_w);
+    assert!(with(0.0).peak_storing(0.0, 1.0).is_none());
+}

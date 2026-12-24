@@ -5206,7 +5206,6 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	no effect on {a} m² of walls whose layers are known	sans effet sur {a} m² de murs dont les couches sont connues
 	the inner walls whose layers are not known	les murs intérieurs dont les couches ne sont pas connues
 	between two heated rooms; towards an unheated one, the U of the outer walls	entre deux pièces chauffées ; vers une pièce non chauffée, le U des murs extérieurs
-	Of which {w} W go to rooms heated less: they stay in the building.	Dont {w} W vont vers des pièces moins chauffées : ils restent dans le bâtiment.
 	Lowest floor: U {u} instead of {upb}, the ground keeping it warmer (method 3CL-DPE 2021, 2S/P = {r}).	Plancher bas : U {u} au lieu de {upb}, car le sol le protège du froid (méthode 3CL-DPE 2021, 2S/P = {r}).
 	Fluid	Fluide
 	Water	Eau
@@ -5215,3 +5214,10 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Glycol (% by mass)	Glycol (% en masse)
 	Freezes at	Gèle à
 	Only chilled, heating and change-over water take glycol.	Seules les eaux glacée, chaude et change-over prennent du glycol.
+	Fresh air and leaks	Air neuf et infiltrations
+	Added up	Additionnés
+	The larger of the two	Le plus grand des deux
+	Rooms added up: {w} W, to size the emitters. Building: {b} W, without what the rooms give each other, to size the boiler or the heat pump. The sources differ on which one to keep: follow the text your contract asks for.	Somme des locaux : {w} W, pour choisir les émetteurs. Bâtiment : {b} W, sans ce que les locaux se donnent entre eux, pour choisir la chaudière ou la pompe à chaleur. Les sources se contredisent sur la valeur à garder : suivez le texte demandé par votre marché.
+	Fresh air and leaks: {l} W with the larger of the two, {a} W with both added up. Which one to keep is to check in the standard.	Air neuf et infiltrations : {l} W en gardant le plus grand des deux, {a} W en les additionnant. La valeur à garder est à vérifier dans la norme.
+	By the building's inertia: light {l} W, medium {m} W, heavy {h} W (estimates, to check).	Selon l'inertie du bâtiment : légère {l} W, moyenne {m} W, lourde {h} W (estimations, à vérifier).
+	Light inertia counted: the walls store nothing of the sun. It is the prudent value; the units may be larger than needed.	Inertie légère comptée : les murs ne stockent rien du soleil. C'est la valeur prudente ; les machines peuvent être plus grosses que nécessaire.

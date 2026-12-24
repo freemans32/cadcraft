@@ -545,3 +545,5 @@ mod slab_tests;
 mod structure_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod worked_examples_tests;
