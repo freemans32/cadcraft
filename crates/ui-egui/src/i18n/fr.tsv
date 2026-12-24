@@ -5472,3 +5472,15 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	{n} layers known	{n} calques connus
 	Forget	Oublier
 	Forgets this office and what was kept for it.	Oublie ce bureau et ce qui était gardé pour lui.
+	 - converted	 - converti
+	The other plans of the folder, with the same choices	Les autres plans du dossier, avec les mêmes choix
+	This drawing has no file yet: open it from the folder of the building.	Ce dessin n'a pas encore de fichier : ouvrez-le depuis le dossier du bâtiment.
+	There is no other plan in the folder of this one.	Il n'y a pas d'autre plan dans le dossier de celui-ci.
+	Each plan ticked is converted into a copy beside it; the plans themselves are not changed.	Chaque plan coché est converti dans une copie, à côté de lui ; les plans eux-mêmes ne sont pas modifiés.
+	Convert the plans ticked	Convertir les plans cochés
+	Conversion under way: you can go on working.	Conversion en cours : vous pouvez continuer à travailler.
+	The conversion stopped	La conversion s'est arrêtée
+	{name}: {n} objects made, in {copy}	{name} : {n} objets créés, dans {copy}
+	Layers the first plan did not have, left as they are: {n}; places to check: {p}	Calques inconnus du premier plan, laissés tels quels : {n} ; endroits à vérifier : {p}
+	Convert Several Drawings	Convertir plusieurs dessins
+	{name}: left alone, {copy} is already there	{name} : laissé tel quel, {copy} existe déjà

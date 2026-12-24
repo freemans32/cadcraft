@@ -5,6 +5,7 @@
 
 mod colors;
 mod offices;
+mod others;
 
 pub use offices::Store;
 
@@ -370,6 +371,8 @@ pub struct ConvertDlgState {
     wall_single: String,
     /// The height of the walls made, mm (empty: 2500).
     wall_height: String,
+    /// The other plans of the folder, to convert with the same choices.
+    others: others::Others,
     /// The name typed for a new design office.
     new_office: String,
     /// The drawing this is about: the choices made for a plan are not those of the next one.
@@ -1180,7 +1183,8 @@ fn plan_summary(v: &Value) -> String {
 
 pub fn convert(app: &mut CadApp) {
     // The walls, openings, roof, furniture… first, then the HVAC: one Undo takes back each.
-    let plan_done = app.convert_dlg.as_ref().and_then(ConvertDlgState::plan_params).map(|p| app.run("planconvert", p));
+    let Some(asked) = app.convert_dlg.as_ref().map(|st| (st.plan_params(), st.params(false))) else { return };
+    let plan_done = asked.0.clone().map(|p| app.run("planconvert", p));
     let Some(p) = app.convert_dlg.as_ref().map(|st| st.params(false)) else { return };
     let hvac_asked = p["layers"].as_array().is_some_and(|a| !a.is_empty()) || p["blocks"].as_array().is_some_and(|a| !a.is_empty());
     let done = match (&plan_done, hvac_asked) {
@@ -1228,6 +1232,7 @@ pub fn convert(app: &mut CadApp) {
                         app.convert_store.keep_block(name, c.clone());
                     }
                 }
+                st.others.asked = Some(asked);
                 // A second click would draw them again.
                 st.preview = None;
                 st.ticked.clear();
@@ -1742,6 +1747,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
+    let path = app.session.state().ok().and_then(|s| s.path.clone());
     let store = &mut app.convert_store;
     let mut office = false;
     let tool = crate::detach::Tool { key: "convert", title: crate::tl!("Convert Existing Drawing").to_string(), size: vec2(820.0, 560.0), raise: false, scroll: false };
@@ -1884,6 +1890,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.checkbox(&mut st.connect_terminals, crate::tl!("Connect the new terminals with flexible ducts"));
             ui.checkbox(&mut st.keep_originals, crate::tl!("Keep the originals visible"));
         });
+        others::section(ui, st, path.as_deref());
         if let Some(m) = &st.message {
             // A report is as long as what was made: it scrolls, and leaves room for what is below it.
             let height = if st.preview.is_none() { f32::INFINITY } else { ui.available_height() * 0.4 };

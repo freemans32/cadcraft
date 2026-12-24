@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use cadcraft_engine::layer_key;
+
 use super::{BlockChoice, ConvertDlgState, LayerChoice};
 use crate::theme::Tokens;
 
@@ -15,7 +17,7 @@ const MAX_OFFICES: usize = 200;
 const FEWEST: usize = 3;
 const SHARE: f64 = 0.4;
 
-/// What each block name, and each layer name (see [`layer_key`]), was converted as before.
+/// What each block name, and each layer name (see [`cadcraft_engine::layer_key`]), was converted as before.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Memory {
     #[serde(default)]
@@ -35,24 +37,6 @@ pub struct Store {
     /// The office of the plan being converted; empty: none.
     #[serde(skip)]
     office: String,
-}
-
-/// Whether `word` names a storey: RDC, SS1, R+2, etage3…
-fn is_storey(word: &str) -> bool {
-    let digits = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit());
-    matches!(word, "rdc" | "rdj") || ["r+", "ss", "etage", "étage", "niveau", "niv"].iter().any(|p| word.strip_prefix(p).is_some_and(digits))
-}
-
-/// The name a layer is remembered by: in lower case, without the drawing it came from (`Plan|WALLS`, `Plan$0$WALLS`), its storey as `#`: the
-/// seven plans of a building name their layers after their storey.
-fn layer_key(name: &str) -> String {
-    let own = name.rsplit(['|', '$']).next().unwrap_or(name).to_lowercase();
-    own.split_inclusive(['-', '_', ' ', '.'])
-        .map(|w| {
-            let word = w.trim_end_matches(['-', '_', ' ', '.']);
-            if is_storey(word) { format!("#{}", &w[word.len()..]) } else { w.to_string() }
-        })
-        .collect()
 }
 
 impl Memory {

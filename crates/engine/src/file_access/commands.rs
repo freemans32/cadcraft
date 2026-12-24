@@ -12,6 +12,7 @@ pub const FILES: &[&str] = &[
     "electakeoff",
     "pvtakeoff",
     "heatreport",
+    "convertfiles",
     "controltakeoff",
     "structtakeoff",
     "archtakeoff",
