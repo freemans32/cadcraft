@@ -47,6 +47,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **E8, aller-retour IFC** : un mur qui fait le tour d'un bâtiment revient comme un mur fermé (avant : un seul mur aussi épais que le bâtiment) ; l'export perce les murs aux ouvertures (`IfcOpeningElement`), et une porte sans trou est posée dans le mur où elle se trouve. Lecture plafonnée pour un gros fichier piégé ; murs qui ne partent pas du sol annoncés
 - **E8, trous vides** : une baie avec allège revient d'un fichier IFC (trou traversant de 400 × 400 mm ou plus) ; niches et passages de gaines sont comptés et annoncés à l'ouverture
 - **D13, longueur protégée par un disjoncteur** : la résistivité au plus petit court-circuit passe de 28,1 à 23 (cuivre) et de 45 à 37 (aluminium), valeurs du guide UTE C 15-105 de juillet 2003 (tableau GA, C.2.3.10) ; la majoration à chaud était comptée deux fois. 2,5 mm² cuivre en C16 : 62 m au lieu de 51 m
+- **Conversion d'un plan, portes et murs courts** : une porte se pose dans son passage, du côté et avec la charnière dessinés (elle partait sur la cloison voisine) ; deux battants face à face font une porte double ; deux vantaux décalés font une baie coulissante ; une cloison courte au ras d'une façade reste une cloison ; un mur n'est plus créé plusieurs fois ; les bouts de façade plus courts qu'épais sont repris, avec leur fenêtre. Maison d'essai : 12 arcs, tous à leur place (1 avant), 41 murs en double → 0
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
