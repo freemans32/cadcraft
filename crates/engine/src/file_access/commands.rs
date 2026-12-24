@@ -693,6 +693,8 @@ pub const NO_FILES: &[&str] = &[
     "flatupdate",
     #[cfg(feature = "3d")]
     "conflicts3d",
+    #[cfg(feature = "3d")]
+    "holes3d",
 ];
 
 /// Why command `id` may not run here; `None` when it may. Without roots in force everything may.

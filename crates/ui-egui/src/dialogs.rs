@@ -38,6 +38,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "finishes3d" => crate::finishes3d::dialog(app, ctx, &mut open),
         #[cfg(feature = "3d")]
         "conflicts3d" => crate::conflicts3d::dialog(app, ctx, &mut open),
+        #[cfg(feature = "3d")]
+        "holes3d" => crate::holes3d::dialog(app, ctx, &mut open),
         "language" => language(app, ctx, &mut open),
         "layers" => crate::layers::dialog(app, ctx, &mut open),
         "qselect" => crate::quick::qselect_dialog(app, ctx, &mut open),

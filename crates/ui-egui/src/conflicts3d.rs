@@ -21,11 +21,29 @@ struct Line {
 }
 
 #[derive(Clone)]
-struct Side {
-    kind: String,
-    object: Handle,
+pub(crate) struct Side {
+    pub kind: String,
+    pub object: Handle,
     /// The reference of its storey and its name.
-    storey: Option<(Handle, String)>,
+    pub storey: Option<(Handle, String)>,
+}
+
+impl Side {
+    /// As the 3D view names it.
+    pub fn key(&self) -> (Handle, Handle) {
+        self.storey.as_ref().map_or((self.object, Handle(0)), |r| (r.0, self.object))
+    }
+
+    /// Selects it, in the drawing of its storey when it is in one.
+    pub fn open(&self, app: &mut CadApp) {
+        let Some((_, name)) = &self.storey else { return app.session.set_selection(vec![self.object]) };
+        let place = app.session.doc().ok().and_then(|d| {
+            let all = &d.block(name)?.entities;
+            let i = all.iter().position(|x| x.handle == self.object)?;
+            Some((i, all.iter().nth(i)?.kind.type_name()))
+        });
+        crate::element3d::open_storey(app, name, place);
+    }
 }
 
 #[derive(Default)]
@@ -41,7 +59,7 @@ struct List {
 
 static LIST: LazyLock<Mutex<List>> = LazyLock::new(Mutex::default);
 
-fn side(v: &Value) -> Option<Side> {
+pub(crate) fn side(v: &Value) -> Option<Side> {
     let handle = |k: &str| v[k].as_str().and_then(Handle::parse_hex);
     Some(Side {
         kind: v["kind"].as_str()?.into(),
@@ -79,13 +97,14 @@ fn search(app: &mut CadApp) -> Result<(), String> {
 }
 
 /// The name of a kind, as the interface shows it.
-fn kind(k: &str) -> &'static str {
+pub(crate) fn kind(k: &str) -> &'static str {
     match k {
         "duct" => crate::tl!("Duct"),
         "pipe" => crate::tl!("Pipe"),
         "trunking" => crate::tl!("Trunking"),
         "unit" => crate::tl!("Equipment"),
         "beam" => crate::tl!("Beam"),
+        "wall" => crate::tl!("Wall"),
         _ => crate::tl!("Column"),
     }
 }
@@ -122,21 +141,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 l.lines.get(i).cloned()
             });
             if let Some(l) = found {
-                let key = |s: &Side| s.storey.as_ref().map_or((s.object, Handle(0)), |r| (r.0, s.object));
-                crate::main3d::mark(app, Some((l.at, [key(&l.a), key(&l.b)])));
+                crate::main3d::mark(app, Some((l.at, [l.a.key(), l.b.key()])));
             }
         }
-        Some(Act::Open(s)) => match &s.storey {
-            None => app.session.set_selection(vec![s.object]),
-            Some((_, name)) => {
-                let place = app.session.doc().ok().and_then(|d| {
-                    let all = &d.block(name)?.entities;
-                    let i = all.iter().position(|x| x.handle == s.object)?;
-                    Some((i, all.iter().nth(i)?.kind.type_name()))
-                });
-                crate::element3d::open_storey(app, name, place);
-            }
-        },
+        Some(Act::Open(s)) => s.open(app),
         Some(Act::Again) => {
             if let Err(e) = search(app) {
                 app.session.echo(e);

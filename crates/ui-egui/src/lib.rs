@@ -79,6 +79,8 @@ mod storeys3d; // perso-3d (FORK-3D.md)
 mod finishes3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod conflicts3d; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
+mod holes3d; // perso-3d (FORK-3D.md)
 pub mod switch;
 // The Edit Text window, opened from the shortcut menu's Edit Text entry.
 pub mod textdlg;

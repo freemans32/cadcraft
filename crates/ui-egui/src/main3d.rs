@@ -376,7 +376,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let mut flatten: Option<Value> = None;
     let mut act: Option<Value> = None;
     let mut sun_change = None;
-    let (mut conflicts, mut update) = (false, false);
+    let (mut lists, mut update) = (None, false);
     let bar = Rect::from_min_size(rect.min + vec2(6.0, 2.0), vec2(420.0, 22.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -397,7 +397,11 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                 }
             }
             ui.separator();
-            conflicts = ui.button(crate::tl!("Conflicts in 3D...")).clicked();
+            for (name, id) in [(crate::tl!("Conflicts in 3D..."), "conflicts3d"), (crate::tl!("Holes for Services in 3D..."), "holes3d")] {
+                if ui.button(name).clicked() {
+                    lists = Some(id);
+                }
+            }
             let r = ui
                 .add_enabled(line.is_some(), egui::Button::new(crate::tl!("Section View on the Selected Line")))
                 .on_disabled_hover_text(crate::tl!("Select one line in the plan: the building is cut along it and seen from its right."));
@@ -460,7 +464,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
             Err(e) => app.session.echo(e),
         }
     }
-    if conflicts && let Err(e) = app.run("conflicts3d", Value::Null) {
+    if let Some(Err(e)) = lists.map(|id| app.run(id, Value::Null)) {
         app.session.echo(e);
     }
     if let Some(params) = act

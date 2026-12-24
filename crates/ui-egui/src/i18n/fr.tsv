@@ -5306,6 +5306,23 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	The Photovoltaic tab of the Quantities window gives the materials, their cost and the production estimated from the local yield you type.	L'onglet Photovoltaïque de la fenêtre Métré donne le matériel, son coût et la production estimée d'après le productible local que vous saisissez.
 	Conflicts in 3D...	Conflits en 3D...
 	Conflicts in 3D	Conflits en 3D
+	Holes for Services in 3D...	Réservations en 3D...
+	Holes for Services in 3D	Réservations en 3D
+	Storey	Étage
+	Goes through	Traverse
+	Underside above the floor (mm)	Dessous au-dessus du sol (mm)
+	For	Pour
+	known	connue
+	to check	à vérifier
+	Clearance all round	Jeu tout autour
+	Walls from	Murs à partir de
+	Thinner walls, such as partitions, are left out of the list	Les murs plus minces, comme les cloisons, ne sont pas listés
+	No duct, pipe or trunking goes through a wall or a slab.	Aucune gaine, aucun tuyau ni chemin de câbles ne traverse un mur ou une dalle.
+	{n} holes	{n} réservations
+	Copy the List	Copier la liste
+	To paste in a spreadsheet	À coller dans un tableur
+	{n} of them are at a height to check: their runs give no altitude; the one of their ducted unit was taken, or the usual one.	Pour {n} d'entre elles, la hauteur est à vérifier : les réseaux n'ont pas d'altitude ; celle de leur gainable a été prise, sinon la hauteur habituelle.
+	bottom {n}	dessous à {n}
 	The drawing has changed since.	Le dessin a changé depuis.
 	Search Again	Chercher à nouveau
 	No duct, pipe or trunking goes through another object.	Aucune gaine, aucun tuyau et aucune goulotte ne traverse un autre objet.

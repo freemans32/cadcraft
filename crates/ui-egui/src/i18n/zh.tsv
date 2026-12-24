@@ -2328,5 +2328,6 @@ menu	View	视图
 	By default the coldest air is -10 °C, the hottest cells 70 °C and the drop limit 1 %: check them in the guide in force; other values are typed with the command (tMin, tCell, maxDrop). A field on micro-inverters is checked module by module, in its Properties.	默认最冷气温为 -10 °C，电池最高温度为 70 °C，压降限值为 1 %：请按现行指南核实；其他值可随命令输入（tMin、tCell、maxDrop）。微型逆变器阵列在其“属性”中逐块检查。
 	The Photovoltaic tab of the Quantities window gives the materials, their cost and the production estimated from the local yield you type.	“工程量”窗口的“光伏”选项卡给出材料、成本，以及根据您输入的当地发电量估算的发电量。
 	Conflicts in 3D...	三维碰撞...
+	Holes for Services in 3D...	三维预留洞...
 	Update 2D Views	更新二维视图
 	Set Height	设置高度

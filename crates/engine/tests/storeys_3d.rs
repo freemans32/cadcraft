@@ -374,6 +374,59 @@ fn photovoltaic_devices_are_on_the_wall_or_under_their_module() {
     }
 }
 
+/// A run through a wall needs a hole there with its clearance, two side by side need one; none at an open door, none along the wall. A shaft that goes
+/// up from a storey and down from the next is one hole in the slab.
+#[test]
+fn the_holes_the_runs_need_are_found() {
+    io();
+    let dir = temp_dir::TempDir::new("holes-3d");
+    let floor = |name: &str, up: bool| {
+        let mut s = Session::new();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        s.execute("walladd", &json!({"points": [[0, 0], [10000, 0]], "height": 2800})).unwrap();
+        s.execute("openingadd", &json!({"at": [8000, 0], "type": "door"})).unwrap();
+        let run = |s: &mut Session, id: &str, x: f64, z: f64| {
+            let size = if id == "ductadd" { json!({"points": [[x, -2000], [x, 2000]], "diameter": 200, "altitude": z}) } else { json!({"points": [[x, -2000], [x, 2000]], "dn": 50, "altitude": z}) };
+            s.execute(id, &size).unwrap();
+        };
+        run(&mut s, "ductadd", 2000.0, 2.2);
+        // Side by side, and through the door.
+        run(&mut s, "ductadd", 5000.0, 2.2);
+        run(&mut s, "pipeadd", 5180.0, 2.3);
+        run(&mut s, "pipeadd", 8000.0, 1.0);
+        // Along the wall.
+        s.execute("pipeadd", &json!({"points": [[500, 20], [4000, -20]], "dn": 50, "altitude": 1.0})).unwrap();
+        s.execute("riseradd", &json!({"points": [[0, 3000], [600, 3000], [600, 3400], [0, 3400]], "direction": if up { "up" } else { "down" }, "size": 250})).unwrap();
+        let path = dir.join(name).to_string_lossy().into_owned();
+        let r = s.execute("holes3d", &json!({"clearance": 50})).unwrap();
+        s.execute("saveas", &json!({"path": path})).unwrap();
+        (path, r)
+    };
+    let (ground, r) = floor("Ground.dwg", true);
+    let (first, _) = floor("First.dwg", false);
+    let list = |r: &serde_json::Value, place: &str| r["holes"].as_array().unwrap().iter().filter(|h| h["in"] == place).cloned().collect::<Vec<_>>();
+    let mut walls = list(&r, "wall");
+    walls.sort_by(|a, b| a["at"][0].as_f64().unwrap().total_cmp(&b["at"][0].as_f64().unwrap()));
+    assert_eq!(walls.len(), 2, "{r}");
+    let n = |h: &serde_json::Value, k: &str| h[k].as_f64().unwrap();
+    assert!(walls[0]["round"] == true && n(&walls[0], "width") == 300.0 && n(&walls[0], "bottom") == 2150.0, "{}", walls[0]);
+    assert!(walls[0]["wallThickness"] == 200.0 && (walls[0]["at"][0].as_f64().unwrap() - 2000.0).abs() < 1.0, "{}", walls[0]);
+    assert!(walls[1]["round"] == false && walls[1]["runs"].as_array().unwrap().len() == 2 && n(&walls[1], "width") > n(&walls[0], "width"), "{}", walls[1]);
+    assert_eq!(list(&r, "slab").len(), 1);
+
+    let mut b = Session::new();
+    b.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    for path in [ground, first] {
+        b.execute("storeyattach", &json!({"path": path, "height": 3000})).unwrap();
+    }
+    let r = b.execute("holes3d", &json!({})).unwrap();
+    assert_eq!((list(&r, "wall").len(), list(&r, "slab").len()), (4, 1), "{r}");
+    let slab = &list(&r, "slab")[0];
+    assert!((slab["at"][2].as_f64().unwrap() - 3000.0).abs() < 1.0, "between the two storeys: {slab}");
+    assert!(list(&r, "wall").iter().any(|h| h["at"][2].as_f64().unwrap() > 5000.0 && h["object"]["storeyName"] == "First"), "{r}");
+    assert!(b.execute("holes3d", &json!({"clearance": -1})).is_err());
+}
+
 /// A pipe through a duct and a duct through a beam are conflicts, by how much they overlap; one that passes over, two ducts that meet at a corner
 /// and a duct at its own diffuser are not. In a building of attached storeys the same are found, and none between two storeys.
 #[test]

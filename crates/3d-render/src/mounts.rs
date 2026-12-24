@@ -30,7 +30,8 @@ pub(crate) fn equipment_low(q: &EquipmentParams) -> f64 {
     q.bottom_mm.unwrap_or(fitted.max(0.0))
 }
 
-fn duct_size(p: &DuctParams) -> (f64, f64) {
+/// The width and the height of a duct, mm.
+pub(crate) fn section(p: &DuctParams) -> (f64, f64) {
     if p.shape == DuctShape::Round { (p.diameter_mm, p.diameter_mm) } else { (p.width_mm, p.height_mm) }
 }
 
@@ -48,7 +49,7 @@ pub fn laid_ducts(d: &Drawing) -> HashMap<Handle, f64> {
         .iter()
         .filter_map(|e| {
             let (p, a, b) = d.duct_ends(e.handle).filter(|r| r.0.altitude_mm().is_none())?;
-            Some((e.handle, storey(floor_of(d, e)), duct_size(&p), [a, b]))
+            Some((e.handle, storey(floor_of(d, e)), section(&p), [a, b]))
         })
         .collect();
     let mut todo = Vec::new();
@@ -131,7 +132,7 @@ fn medium(k: ControlKind) -> Result<Option<bool>, ()> {
 fn run(d: &Drawing, e: &Entity, rises: &HashMap<Handle, (f64, f64)>, laid: &HashMap<Handle, f64>) -> Option<Carrier> {
     let floor = storey(floor_of(d, e));
     if let Some((p, a, b)) = d.duct_ends(e.handle) {
-        let (w, t) = duct_size(&p);
+        let (w, t) = section(&p);
         let low = p.altitude_mm().or(laid.get(&e.handle).copied()).unwrap_or(DEFAULT_ALTITUDE_MM);
         let tops = (low + t, p.end_level_mm.unwrap_or(low) + t);
         return Some(Carrier { floor, air: true, ends: (a, b), half_mm: w / 2.0, tall_mm: t, flat: p.shape == DuctShape::Rectangular, tops });

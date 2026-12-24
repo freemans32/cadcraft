@@ -37,18 +37,21 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "count": rows.len(), "assumed": list.iter().filter(|c| !c.certain).count(), "conflicts": rows }))
 }
 
+/// An object of the building, in an attached storey or in `d` itself.
+pub(super) fn object(d: &Drawing, (outer, part): (Handle, Handle), kind: &str) -> Value {
+    let storey = d.entity(outer).filter(|_| part.0 != 0).and_then(|e| match &e.kind {
+        EntityKind::Insert(i) => Some(i.block.clone()),
+        _ => None,
+    });
+    json!({
+        "handle": if part.0 == 0 { outer.hex() } else { part.hex() },
+        "storey": storey.as_ref().map(|_| outer.hex()),
+        "storeyName": storey,
+        "kind": kind,
+    })
+}
+
 fn row(d: &Drawing, c: &Conflict) -> Value {
-    let one = |((outer, part), body): ((Handle, Handle), Body)| {
-        let storey = d.entity(outer).filter(|_| part.0 != 0).and_then(|e| match &e.kind {
-            EntityKind::Insert(i) => Some(i.block.clone()),
-            _ => None,
-        });
-        json!({
-            "handle": if part.0 == 0 { outer.hex() } else { part.hex() },
-            "storey": storey.as_ref().map(|_| outer.hex()),
-            "storeyName": storey,
-            "kind": body.name(),
-        })
-    };
+    let one = |(key, body): ((Handle, Handle), Body)| object(d, key, body.name());
     json!({ "a": one(c.a), "b": one(c.b), "at": [c.at.x, c.at.y, c.at.z], "depth": c.depth_mm.round(), "certain": c.certain })
 }
