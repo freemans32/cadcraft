@@ -90,6 +90,8 @@ struct Main {
     /// Two objects shown through what hides them, and where the view goes to see them.
     marked: Option<[Key; 2]>,
     aim: Option<Vec3>,
+    /// A zoom of the plan to follow, once the size of the drawing area is known.
+    zoom: Option<Zoom>,
     /// The sun while its slider is dragged: the drawing takes it when the slider is let go.
     sun: Option<(u32, f64)>,
 }
@@ -112,6 +114,63 @@ pub(crate) fn mark(app: &mut CadApp, what: Option<(Vec3, [Key; 2])>) {
     }
     if let Ok(mut m) = MAIN.lock() {
         (m.aim, m.marked) = what.unzip();
+    }
+}
+
+/// A zoom command, as the 3D view follows it.
+#[derive(Clone, Debug, PartialEq)]
+enum Zoom {
+    All,
+    By(f64),
+    Objects(Vec<cadcraft_doc::Handle>),
+}
+
+impl Zoom {
+    /// What command `id` asks; `selected`: what it goes to when it names no object.
+    fn of(id: &str, params: &Value, selected: impl FnOnce() -> Vec<cadcraft_doc::Handle>) -> Option<Zoom> {
+        let mode = match id.strip_prefix("zoom")? {
+            // Typed or from a menu, ZOOM asks what to do: it says nothing yet.
+            "" => params.get("mode")?.as_str()?,
+            rest => rest.strip_prefix('.')?,
+        };
+        match mode {
+            "extents" | "all" => Some(Zoom::All),
+            "in" => Some(Zoom::By(2.0)),
+            "out" => Some(Zoom::By(0.5)),
+            "object" => Some(Zoom::Objects(match params.get("handles").and_then(Value::as_array) {
+                Some(hs) => hs.iter().filter_map(|h| cadcraft_doc::Handle::parse_hex(h.as_str()?)).collect(),
+                None => selected(),
+            })),
+            _ => None,
+        }
+    }
+
+    /// The camera once it has followed; as it was when none of the objects shows.
+    fn follow(&self, scene: &Scene, c: Camera, size: [u32; 2]) -> Camera {
+        match self {
+            Zoom::All => Camera { fov: c.fov, ..Camera::fit(scene, c.yaw, c.pitch, size[0], size[1]) },
+            Zoom::By(k) => Camera { scale: c.scale * k, ..c },
+            Zoom::Objects(hs) => {
+                let those = scene.of_objects(hs);
+                if those.bounds().is_none() {
+                    return c;
+                }
+                let near = Camera::fit(&those, c.yaw, c.pitch, size[0], size[1]);
+                // A valve alone on the screen would not say where it is.
+                let around = f64::from(size[0].min(size[1])) * scene.mm_per_unit / AROUND_MM;
+                Camera { target: near.target, scale: near.scale.min(around), ..c }
+            }
+        }
+    }
+}
+
+/// Makes the 3D view, when it shows, follow a zoom command given to the plan.
+pub(crate) fn zoom(app: &CadApp, id: &str, params: &Value) {
+    let Some(z) = Zoom::of(id, params, || app.session.selection()) else { return };
+    if let Ok(mut m) = MAIN.lock()
+        && m.on
+    {
+        m.zoom = Some(z);
     }
 }
 
@@ -545,6 +604,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if let (Some(at), Some(c)) = (m.aim.take(), &mut m.cam) {
         c.target = at;
         c.scale = f64::from(size[0].min(size[1])) * m.scene.mm_per_unit / AROUND_MM;
+    }
+    if let (Some(z), Some(c)) = (m.zoom.take(), &mut m.cam) {
+        *c = z.follow(&m.scene, *c, size);
     }
     let Some(mut cam) = m.cam else { return false };
     // 2D Wireframe draws in parallel projection.
@@ -1425,6 +1487,27 @@ mod tests {
             ppp: 1.0,
         };
         assert!(grid_lines(&edge, &ground, 10.0, 5).is_empty());
+    }
+
+    /// The 3D view goes to what a zoom of the plan names, with some of the building around it, and does not move for an object it does not show.
+    #[test]
+    fn a_zoom_of_the_plan_is_followed() {
+        let mut d = cadcraft_doc::Drawing::new_metric();
+        let mut line = |x: f64| {
+            let l = cadcraft_doc::Line { a: Vec3::new(x, 0.0, 0.0), b: Vec3::new(x + 100.0, 0.0, 0.0) };
+            d.add(&cadcraft_doc::Space::Model, cadcraft_doc::Common::default(), cadcraft_doc::EntityKind::Line(l)).unwrap()
+        };
+        let (_, far) = (line(0.0), line(90_000.0));
+        let (scene, size) = (Scene::of_model(&d), [800, 600]);
+        let whole = Camera::fit(&scene, -45.0, 35.264, size[0], size[1]);
+        let asked = |p: Value| Zoom::of("zoom", &p, Vec::new);
+        let near = asked(json!({"mode": "object", "handles": [far.hex()]})).unwrap().follow(&scene, whole, size);
+        assert!((near.target - Vec3::new(90_050.0, 0.0, 0.0)).len() < 1.0 && near.scale > whole.scale);
+        assert!(near.scale * 100.0 < 400.0, "not the object alone");
+        assert_eq!((near.yaw, near.pitch), (whole.yaw, whole.pitch));
+        assert_eq!(Zoom::Objects(vec![cadcraft_doc::Handle(0xFFFF)]).follow(&scene, near, size), near);
+        assert_eq!(Zoom::of("zoom.extents", &Value::Null, Vec::new).unwrap().follow(&scene, near, size).scale, whole.scale);
+        assert!(asked(Value::Null).is_none() && asked(json!({"mode": "window"})).is_none());
     }
 
     /// On a wall, ROTATE and MIRROR show the objects turned in the wall's own plane, and MOVE

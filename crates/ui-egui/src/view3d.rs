@@ -51,6 +51,7 @@ struct State {
 }
 
 pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value, String>> {
+    crate::main3d::zoom(app, id, _params);
     match id {
         "ui.view3d" => {
             app.ui.dialog = Some("view3d".into());

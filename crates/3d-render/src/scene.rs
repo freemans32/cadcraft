@@ -358,6 +358,13 @@ impl Scene {
         })
     }
 
+    /// These objects alone (an attached storey is its reference), to see where they are.
+    pub fn of_objects(&self, objects: &[Handle]) -> Scene {
+        let tris = self.tris.iter().filter(|t| objects.contains(&t.handle)).copied().collect();
+        let segs = self.segs.iter().filter(|s| objects.contains(&s.handle)).copied().collect();
+        Scene { tris, segs, ..self.like() }
+    }
+
     /// The model space of `d`.
     /// The first triangle the line from `o` along `d` meets, seen from the eye, and where along
     /// `d`: `both` for a parallel view's line, which runs both ways.
