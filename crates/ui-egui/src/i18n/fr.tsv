@@ -5536,3 +5536,9 @@ echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas p
 	Height shared (mm)	Hauteur commune (mm)
 	This tab reads CADCraft ducts, pipes, trunking and units: the drawing has none yet.	Cet onglet lit les gaines, tuyaux, goulottes et appareils CADCraft : le dessin n’en a pas encore.
 	Ducts against the structure	Gaines contre la structure
+	Export for Thermal Calculation	Exporter pour un calcul thermique (gbXML)
+	Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings.	Écrit un fichier gbXML, lu par la plupart des logiciels de calcul thermique et réglementaire : pièces, murs, fenêtres, portes, planchers et toitures, avec les coefficients U ci-dessus. Calcule d’abord, pour que le fichier ait ces réglages.
+	thermal-calculation.xml	calcul-thermique.xml
+	Written: {path}. Rooms: {r}, walls: {w}, doors and windows: {o}, not found in a wall: {l}	Écrit : {path}. Pièces : {r}, murs : {w}, portes et fenêtres : {o}, hors d’un mur : {l}
+	There is no file dialog here: use the GBXMLOUT command with a file name.	Pas de fenêtre de fichier ici : utiliser la commande GBXMLOUT avec un nom de fichier.
+	The file for thermal calculation is made of the rooms: the drawing has none yet.	Le fichier de calcul thermique est fait à partir des pièces : le dessin n’en a pas encore.

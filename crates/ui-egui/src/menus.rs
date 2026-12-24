@@ -474,7 +474,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "hvactakeoff" => crate::takeoffdlg::open,
         "heatload" => crate::heatloaddlg::open,
         "coolload" => crate::heatloaddlg::open_cooling,
-        "heatreport" => crate::heatloaddlg::open,
+        "heatreport" | "gbxmlout" => crate::heatloaddlg::open,
         "controltakeoff" => crate::ctrldlg::open,
         "electakeoff" => crate::elecdlg::open,
         "pvtakeoff" => crate::pvdlg::open,
