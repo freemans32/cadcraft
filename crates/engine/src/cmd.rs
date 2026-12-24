@@ -77,6 +77,8 @@ mod finish; // perso-3d (FORK-3D.md)
 mod storey; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod storey_split; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
+mod storey_files; // perso-3d (FORK-3D.md)
 mod slab;
 mod structure;
 mod subnet;
@@ -391,6 +393,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(storey::specs());
         #[cfg(feature = "3d")]
         v.extend(storey_split::specs());
+        #[cfg(feature = "3d")]
+        v.extend(storey_files::specs());
         v
     })
 }

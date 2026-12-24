@@ -18,19 +18,19 @@ use super::{CommandSpec, bad, bool_or, reject_unknown_params, str_param};
 use crate::{Result, Session};
 
 /// The height of a storey when nothing says it, mm.
-const STOREY_MM: f64 = 2800.0;
+pub(super) const STOREY_MM: f64 = 2800.0;
 /// The rank of a roof plan, above any storey.
-const ROOF: i64 = 1000;
+pub(super) const ROOF: i64 = 1000;
 /// Lines shorter than this say little of where a storey stands, mm.
 const LONG_MM: f64 = 1000.0;
 /// How far from where its sheet puts it a storey is looked for, mm.
-const REACH_MM: f64 = 25_000.0;
+pub(super) const REACH_MM: f64 = 25_000.0;
 /// Two places nearer than this are the same, mm.
-const BIN_MM: f64 = 20.0;
+pub(super) const BIN_MM: f64 = 20.0;
 /// As many as this alike in direction and length are hatching or a grid, which match anywhere.
 const MANY: usize = 40;
 /// Lines of different lengths that must agree for a storey to be placed by them.
-const AGREE: usize = 4;
+pub(super) const AGREE: usize = 4;
 /// How deep the architect's blocks are opened.
 const DEPTH: usize = 3;
 
@@ -82,7 +82,7 @@ fn plain(name: &str) -> String {
 }
 
 /// The storey a name says: « Sous-sol » −1, « RDC » 0, « R+2 » or « Étage 2 » 2, « Toiture » [`ROOF`].
-fn rank_of(name: &str) -> Option<i64> {
+pub(super) fn rank_of(name: &str) -> Option<i64> {
     let n = plain(name);
     let number = |after: &str| -> Option<i64> {
         let at = n.match_indices(after).find(|(i, _)| !n[..*i].chars().next_back().is_some_and(char::is_alphanumeric))?.0 + after.len();
@@ -110,7 +110,7 @@ fn rank_of(name: &str) -> Option<i64> {
 }
 
 /// The storey's own part of a sheet's name: « CVC02 - rdc 1-50 » is « rdc ».
-fn short(layout: &str) -> String {
+pub(super) fn short(layout: &str) -> String {
     let t = layout.rsplit(" - ").find(|t| rank_of(t).is_some()).unwrap_or(layout);
     let scale = |w: &str| w.strip_prefix('1').and_then(|r| r.strip_prefix(['-', ':', '/'])).is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit()));
     let kept: Vec<&str> = t.split_whitespace().filter(|w| !scale(w)).collect();
@@ -220,9 +220,9 @@ fn opened(d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert) -> Option<Vec<Entit
 }
 
 /// The long straight lines of a storey by direction and length: the middle of each.
-type Lines = HashMap<(i64, i64), Vec<Vec2>>;
+pub(super) type Lines = HashMap<(i64, i64), Vec<Vec2>>;
 
-fn lines(ents: &[Entity], mm: f64) -> Lines {
+pub(super) fn lines<'a>(ents: impl IntoIterator<Item = &'a Entity>, mm: f64) -> Lines {
     let mut out: Lines = HashMap::new();
     let mut add = |a: Vec2, b: Vec2| {
         let len = a.dist(b) * mm;
@@ -252,8 +252,8 @@ fn lines(ents: &[Entity], mm: f64) -> Lines {
     out
 }
 
-/// How far to move `a` to stand on `b`, near `guess`, and how many different lines say so.
-fn stand_on(a: &Lines, b: &Lines, guess: Vec2, mm: f64) -> (Vec2, usize) {
+/// How far to move `a` to stand on `b`, at most `reach` mm from `guess`, and how many different lines say so.
+pub(super) fn stand_on(a: &Lines, b: &Lines, guess: Vec2, mm: f64, reach: f64) -> (Vec2, usize) {
     let bin = |v: Vec2| ((v.x * mm / BIN_MM).round() as i64, (v.y * mm / BIN_MM).round() as i64);
     let mut votes: HashMap<(i64, i64), (usize, Vec2)> = HashMap::new();
     for (key, from) in a {
@@ -262,13 +262,15 @@ fn stand_on(a: &Lines, b: &Lines, guess: Vec2, mm: f64) -> (Vec2, usize) {
         let mut mine = HashSet::new();
         for (p, q) in from.iter().flat_map(|p| to.iter().map(move |q| (*p, *q))) {
             let shift = q - p;
-            if shift.dist(guess) * mm <= REACH_MM && mine.insert(bin(shift)) {
+            if shift.dist(guess) * mm <= reach && mine.insert(bin(shift)) {
                 let v = votes.entry(bin(shift)).or_insert((0, Vec2::ZERO));
                 *v = (v.0 + 1, v.1 + shift);
             }
         }
     }
-    votes.into_values().max_by_key(|v| v.0).map_or((guess, 0), |(n, sum)| (sum / n as f64, n))
+    // As many each way: the nearest, not the one the table gives first.
+    let nearer = |v: &(usize, Vec2)| (v.1 / v.0 as f64).dist(guess);
+    votes.into_values().max_by(|x, y| x.0.cmp(&y.0).then(nearer(y).total_cmp(&nearer(x)))).map_or((guess, 0), |(n, sum)| (sum / n as f64, n))
 }
 
 /// Where each storey stands: how far to move it onto the reference (the ground floor, which stays where it is drawn).
@@ -284,7 +286,7 @@ fn place(found: &[Found], ents: &[Vec<Entity>], mm: f64) -> Vec<(Vec2, usize)> {
         let mut best: Option<(usize, Vec2, usize)> = None;
         for i in (0..found.len()).filter(|i| out[*i].is_none()) {
             for (j, (done, _)) in out.iter().enumerate().filter_map(|(j, o)| o.map(|o| (j, o))) {
-                let (shift, n) = stand_on(&of[i], &of[j], found[j].origin - found[i].origin, mm);
+                let (shift, n) = stand_on(&of[i], &of[j], found[j].origin - found[i].origin, mm, REACH_MM);
                 if best.is_none_or(|b| n > b.2) {
                     best = Some((i, shift + done, n));
                 }
@@ -312,7 +314,7 @@ fn run_find(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 /// `name` as a file's name.
-fn file_name(name: &str) -> String {
+pub(super) fn file_name(name: &str) -> String {
     name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect::<String>().trim().trim_end_matches('.').to_string()
 }
 

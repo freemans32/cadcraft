@@ -169,6 +169,62 @@ fn a_drawing_of_every_storey_side_by_side_becomes_a_building() {
     }
 }
 
+/// A folder with a drawing per storey becomes a building: the storeys are told by the names of the files, the converted copy is taken before the
+/// plan it was made from, and a storey drawn elsewhere is put on the walls it shares with the others.
+#[test]
+fn a_folder_of_storeys_becomes_a_building() {
+    io();
+    let dir = temp_dir::TempDir::new("storeys-3d-folder");
+    let storey = |name: &str, dx: f64, walls: bool, high: f64| {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        for path in [
+            json!([[dx, 0], [dx + 9000.0, 0], [dx + 9000.0, 5000], [dx, 5000], [dx, 0]]),
+            json!([[dx + 3000.0, 0], [dx + 3000.0, 4100]]),
+            json!([[dx + 3000.0, 4100], [dx + 7300.0, 4100]]),
+        ] {
+            let command = if walls { "walladd" } else { "line" };
+            s.execute(command, &if walls { json!({"points": path, "height": high}) } else { json!({"points": path}) }).unwrap();
+        }
+        s.execute("saveas", &json!({"path": dir.path_str(name)})).unwrap();
+    };
+    storey("RDC.dwg", 0.0, false, 0.0);
+    storey("RDC - converti.dwg", 0.0, true, 3000.0);
+    storey("SS1.dwg", 0.0, true, 2500.0);
+    storey("R+1.dwg", 20_000.0, true, 3000.0);
+    std::fs::write(dir.join("R+2.dxf"), b"not a drawing").unwrap();
+    let folder = dir.join("").to_string_lossy().into_owned();
+    let mut s = Session::new();
+    let r = s.execute("buildingassemble", &json!({"folder": folder, "preview": true})).unwrap();
+    let rows = r["storeys"].as_array().unwrap();
+    let used: Vec<_> = rows.iter().filter(|x| x["use"] == json!(true)).collect();
+    assert_eq!(used.iter().map(|x| (x["rank"].as_i64().unwrap(), x["elevation"].as_f64().unwrap())).collect::<Vec<_>>(), [(-1, -2500.0), (0, 0.0), (1, 3000.0)], "{r}");
+    assert!(used[1]["path"].as_str().unwrap().ends_with("converti.dwg"), "{r}");
+    assert!((used[2]["at"][0].as_f64().unwrap() + 20_000.0).abs() < 1.0 && used.iter().all(|x| x["aligned"] == json!(true)), "{r}");
+    assert!(rows.iter().any(|x| x["error"].is_string()), "a file that can't be read is said: {r}");
+    assert!(!std::path::Path::new(r["building"].as_str().unwrap()).exists(), "a preview writes nothing");
+    let r = s.execute("buildingassemble", &json!({"folder": folder})).unwrap();
+    let (lo, hi) = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).bounds().unwrap();
+    assert!((hi.x - lo.x - 9200.0).abs() < 250.0 && (hi.z - lo.z - 8500.0).abs() < 100.0, "{lo:?} {hi:?} {r}");
+    // Two drawings of a level stand on it together, and what is asked is taken as it is.
+    let again = json!({"building": dir.path_str("two.dwg"), "storeys": [
+        {"path": dir.path_str("RDC.dwg"), "name": "RDC", "at": [0, 0]}, {"path": dir.path_str("RDC - converti.dwg"), "name": "RDC", "height": 3200}]});
+    s.execute("buildingassemble", &again).unwrap();
+    let levels = s.doc().unwrap().levels();
+    assert!(levels.len() == 1 && (levels[0].height_mm - 3200.0).abs() < 1e-6 && levels[0].elevation_mm.abs() < 1e-6, "{levels:?}");
+    for (p, why) in [
+        (json!({"folder": folder}), "already there"),
+        (json!({}), "required"),
+        (json!({"storeys": [{"path": dir.path_str("R+2.dxf")}]}), "R+2"),
+        (json!({"storeys": [{"path": dir.path_str("RDC.dwg"), "height": 5}]}), "high"),
+        (json!({"storeys": [{"path": dir.path_str("RDC.dwg")}], "building": dir.path_str("RDC.dwg"), "overwrite": true}), "over one of its storeys"),
+    ] {
+        let e = s.execute("buildingassemble", &p).unwrap_err().to_string();
+        assert!(e.contains(why), "{p}: {e}");
+    }
+}
+
 /// Where a duct or a pipe turns, the elbow meets both lengths: nothing is left open between them.
 #[test]
 fn an_elbow_joins_its_two_lengths() {

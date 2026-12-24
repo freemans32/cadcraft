@@ -5099,6 +5099,14 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Folder	Dossier
 	One DWG per storey is written there, with its walls and openings converted. This drawing is not changed. A large plan takes about a minute.	Un DWG par étage y est écrit, murs et ouvertures convertis. Ce dessin n'est pas modifié. Un grand plan demande environ une minute.
 	Create the building	Créer le bâtiment
+	Or a folder with a drawing per storey:	Ou un dossier avec un dessin par étage :
+	Find the storeys	Trouver les étages
+	Not read	Non lu
+	The search stopped	La recherche s'est arrêtée
+	Too few walls in common with the other storeys: it is placed where it is drawn.	Trop peu de murs en commun avec les autres étages : il est placé là où il est dessiné.
+	The building is a new drawing in this folder that attaches the storeys. Their drawings are not changed.	Le bâtiment est un nouveau dessin dans ce dossier, qui rattache les étages. Leurs dessins ne sont pas modifiés.
+	Assemble the building	Assembler le bâtiment
+	Assemble a Building	Assembler un bâtiment
 	Find the storeys in this drawing	Trouver les étages dans ce dessin
 	Building created: {path}	Bâtiment créé : {path}
 	Find the Storeys	Trouver les étages

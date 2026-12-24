@@ -93,6 +93,8 @@ pub const FILES: &[&str] = &[
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "storeysplit",
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
+    "buildingassemble",
+    #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "buildingtakeoff",
 ];
 

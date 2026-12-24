@@ -1,6 +1,6 @@
 //! perso-3d (FORK-3D.md): Insert ▸ Building Storey, the window that puts a building together from one
 //! drawing per storey: the storeys already there, and the next one (its file, its level's name and
-//! heights). It acts through STOREYATTACH.
+//! heights). It acts through STOREYATTACH, STOREYSPLIT for a drawing that holds every storey, and BUILDINGASSEMBLE for a folder with a drawing each.
 
 use serde_json::{Value, json};
 
@@ -20,6 +20,24 @@ struct Form {
     found: Option<Vec<Row>>,
     /// Where their drawings go, and the height of a storey typed for all.
     folder: String,
+    /// The folder with a drawing per storey, what BUILDINGASSEMBLE saw in it, and the search under way (shared: the form is cloned).
+    from: Option<String>,
+    files: Vec<FileRow>,
+    waits: Option<Waits>,
+}
+
+type Waits = std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Result<Value, String>>>>;
+
+/// A drawing of the folder, as it will be attached.
+#[derive(Clone)]
+struct FileRow {
+    path: String,
+    name: String,
+    height: String,
+    on: bool,
+    aligned: bool,
+    at: Value,
+    error: Option<String>,
 }
 
 /// A storey of a drawing that holds them all, as it will be split off.
@@ -127,6 +145,100 @@ fn found_rows(ui: &mut egui::Ui, rows: &mut [Row], folder: &mut String) -> bool 
     ui.add_enabled(ready, egui::Button::new(crate::tl!("Create the building"))).clicked()
 }
 
+/// Look for the storeys of the folder, apart from the window: its drawings are all read.
+fn look_in_folder(f: &mut Form, ctx: &egui::Context) {
+    f.message.clear();
+    f.files.clear();
+    let (params, ctx) = (json!({ "folder": f.from.as_deref().unwrap_or_default().trim(), "preview": true }), ctx.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let work = move || {
+        // Nobody waits any more when the window was closed.
+        let _ = tx.send(cadcraft_engine::Session::new().execute("buildingassemble", &params).map_err(|e| e.to_string()));
+        ctx.request_repaint();
+    };
+    match std::thread::Builder::new().name("buildingassemble".into()).spawn(work) {
+        Ok(_) => f.waits = Some(std::sync::Arc::new(std::sync::Mutex::new(rx))),
+        Err(e) => f.message = e.to_string(),
+    }
+}
+
+/// Take what the search found, once it is done.
+fn folder_read(f: &mut Form) {
+    use std::sync::mpsc::TryRecvError;
+    let got = match f.waits.as_ref().and_then(|w| w.lock().ok().map(|rx| rx.try_recv())) {
+        None | Some(Err(TryRecvError::Empty)) => return,
+        Some(Err(TryRecvError::Disconnected)) => Err(crate::tl!("The search stopped").to_string()),
+        Some(Ok(r)) => r,
+    };
+    f.waits = None;
+    let row = |x: &Value| FileRow {
+        path: x["path"].as_str().unwrap_or_default().into(),
+        name: x["name"].as_str().unwrap_or_default().into(),
+        height: x["height"].as_f64().map(|h| format!("{h:.0}")).unwrap_or_default(),
+        on: x["use"] == json!(true),
+        aligned: x["aligned"] == json!(true),
+        at: x["at"].clone(),
+        error: x["error"].as_str().map(str::to_string),
+    };
+    match got {
+        Ok(r) => f.files = r["storeys"].as_array().into_iter().flatten().map(row).collect(),
+        Err(e) => f.message = e,
+    }
+}
+
+/// The folder with a drawing per storey: which to take, their names and heights. (Look for them, assemble them.)
+fn folder_ui(ui: &mut egui::Ui, f: &mut Form, beside: Option<&str>) -> (bool, bool) {
+    let mut look = false;
+    let from = f.from.get_or_insert_with(|| {
+        let folder = beside.and_then(|p| std::path::Path::new(p).parent());
+        folder.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+    });
+    ui.label(crate::tl!("Or a folder with a drawing per storey:"));
+    ui.horizontal(|ui| {
+        let l = ui.label(crate::tl!("Folder"));
+        ui.add(egui::TextEdit::singleline(from).desired_width(240.0)).labelled_by(l.id);
+        look = ui.add_enabled(f.waits.is_none() && !from.trim().is_empty(), egui::Button::new(crate::tl!("Find the storeys"))).clicked();
+        if f.waits.is_some() {
+            ui.spinner();
+        }
+    });
+    if f.files.is_empty() {
+        return (look, false);
+    }
+    egui::Grid::new("storeys3d.files").num_columns(4).striped(true).show(ui, |ui| {
+        for label in ["Drawing file", "Level", "Height (mm)", ""] {
+            ui.strong(if label.is_empty() { "" } else { crate::i18n::t(label) });
+        }
+        ui.end_row();
+        for r in f.files.iter_mut().rev() {
+            let file = std::path::Path::new(&r.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            ui.add_enabled(r.error.is_none(), egui::Checkbox::new(&mut r.on, file));
+            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.name).desired_width(110.0));
+            ui.add_enabled(r.on, egui::TextEdit::singleline(&mut r.height).desired_width(60.0));
+            if let Some(e) = &r.error {
+                ui.label(crate::tl!("Not read")).on_hover_text(e);
+            } else if r.on && !r.aligned {
+                ui.label(crate::tl!("Check its position")).on_hover_text(crate::tl!("Too few walls in common with the other storeys: it is placed where it is drawn."));
+            } else {
+                ui.label("");
+            }
+            ui.end_row();
+        }
+    });
+    ui.weak(crate::tl!("The building is a new drawing in this folder that attaches the storeys. Their drawings are not changed."));
+    let make = ui.add_enabled(f.files.iter().any(|r| r.on), egui::Button::new(crate::tl!("Assemble the building"))).clicked();
+    (look, make)
+}
+
+/// Attach the storeys kept in a new drawing, and open it.
+fn assemble(app: &mut CadApp, f: &Form) -> Result<Value, String> {
+    let mut storeys = Vec::new();
+    for r in f.files.iter().filter(|r| r.on) {
+        storeys.push(json!({ "path": r.path, "name": r.name, "height": millimetres(&r.height)?, "at": r.at }));
+    }
+    app.run("buildingassemble", json!({ "storeys": storeys }))
+}
+
 /// The storeys attached: the level, its floor and height, and the drawing on it.
 fn storeys(d: &cadcraft_doc::Drawing) -> Vec<(String, String)> {
     let mut v: Vec<(f64, String, String)> = d
@@ -212,7 +324,9 @@ fn count(app: &mut CadApp, path: Option<String>) -> Result<Value, String> {
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut f: Form = ctx.data_mut(|d| d.get_temp(form_id()).unwrap_or_default());
     let (mut pick, mut go, mut counts, mut save) = (false, false, false, false);
-    let (mut finds, mut splits) = (false, false);
+    let (mut finds, mut splits, mut looks, mut makes) = (false, false, false, false);
+    folder_read(&mut f);
+    let beside = app.session.docs.get(app.session.active).and_then(|d| d.path.clone());
     let tool = crate::detach::Tool { key: "storeys3d", title: crate::tl!("Building Storeys").to_string(), size: egui::vec2(440.0, 520.0), raise: false, scroll: true };
     let mut detached = std::mem::take(&mut app.detached);
     crate::detach::show(&mut detached, ctx, tool, open, |ui| {
@@ -230,6 +344,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             finds = ui.add_enabled(!cfg!(target_arch = "wasm32"), egui::Button::new(crate::tl!("Find the storeys in this drawing"))).clicked();
             if let Some(rows) = &mut f.found {
                 splits = found_rows(ui, rows, &mut f.folder);
+            }
+            if !cfg!(target_arch = "wasm32") {
+                ui.add_space(6.0);
+                (looks, makes) = folder_ui(ui, &mut f, beside.as_deref());
             }
         }
         egui::Grid::new("storeys3d.list").num_columns(2).striped(true).show(ui, |ui| {
@@ -290,8 +408,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     if finds {
         look(app, &mut f);
     }
-    if splits {
-        match split(app, &f) {
+    if looks {
+        look_in_folder(&mut f, ctx);
+    }
+    if splits || makes {
+        match if makes { assemble(app, &f) } else { split(app, &f) } {
             Ok(r) => f = Form { message: crate::tf!("Building created: {path}", path = r["building"].as_str().unwrap_or_default()), ..Form::default() },
             Err(e) => f.message = e,
         }
