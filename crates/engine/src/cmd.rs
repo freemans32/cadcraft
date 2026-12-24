@@ -89,6 +89,7 @@ mod pipecircuit;
 mod together;
 mod convertfiles;
 mod projectsteps;
+mod radiators;
 mod roomloss;
 mod wallholes;
 mod openingdims;
@@ -302,6 +303,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(planconvert::specs());
         v.extend(archtakeoff::specs());
         v.extend(phase::specs());
+        v.extend(radiators::specs());
         v.extend(roomloss::specs());
         v.extend(convertfiles::specs());
         v.extend(projectsteps::specs());

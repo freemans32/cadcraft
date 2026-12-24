@@ -36,6 +36,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **B7** : en haut des fenêtres Convertir, Bilan et Métré, un fil « Plan > Locaux > Bilan thermique > Réseaux > Métré ». Chaque étape dit où elle en est (« à faire », « 8/12 », « 36 »), la première incomplète est en couleur, et un clic ouvre sa fenêtre. Commande `PROJECTSTEPS`. **A11** : les blocs que le premier plan n'avait pas, lus d'après leur nom, sont comptés pour chaque fichier (`blocksUnknown`).
 - Dans un dessin de bâtiment (étages rattachés), Réservations dans les murs, Pression par pièce, Circuits d'eau, le bilan, son rapport et les onglets de Métré disent « Ce que ceci lit est dans les étages rattachés : ouvrez le plan de chaque étage », au lieu de répondre 0 sans rien dire.
 - **E5, plomberie dimensionnée** : « Dimensionner les tuyauteries » lit les appareils sanitaires au bout des tuyaux (simultanéité, unités d'évacuation), choisit eau froide, eau chaude, eaux usées, eaux vannes et chutes ; usage du bâtiment et tube au choix. Avant, ces réseaux suivaient la règle des condensats. Plan : `docs/fork/plomberie.md`
+- **E6, radiateurs posés d'après le bilan** : bouton « Poser les radiateurs » (Bilan thermique), sous les fenêtres d'abord, sinon sur un mur libre ; manque de place annoncé. Nouveaux appareils : radiateur à panneaux, sèche-serviettes, radiateur à colonnes. Reste le plancher chauffant : `docs/fork/emetteurs.md`
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

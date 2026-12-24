@@ -1152,6 +1152,9 @@ pub(super) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static s
         FloorRack => "Floor rack",
         HydroWall => "Hydraulic module (wall)",
         HydroFloor => "Hydraulic module (floor, with tank)",
+        cadcraft_doc::EquipmentKind::Radiator => "Panel radiator",
+        cadcraft_doc::EquipmentKind::TowelRail => "Towel rail",
+        cadcraft_doc::EquipmentKind::ColumnRadiator => "Column radiator",
     }
 }
 

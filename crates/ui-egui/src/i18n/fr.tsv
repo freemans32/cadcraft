@@ -5323,3 +5323,14 @@ echo	the stack {dn} of the riser {name} is too small for its {q} l/s: {mm} is ne
 echo	the stack {dn} of the riser {name} is too small for its {q} l/s, and no larger one is known	la chute {dn} de la colonne {name} est trop petite pour ses {q} l/s, et aucune plus grande n’est connue
 	the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures	le bouclage d’eau chaude n’est pas dimensionné : son débit dépend de la chaleur perdue par ses tuyaux, pas des appareils
 echo	the {tag} run at ({x}, {y}) belongs to no network: mark the run that starts at the source ("Starts at the source")	le tuyau {tag} en ({x}, {y}) n’est sur aucun réseau : cocher « Part de la source » sur le tuyau qui part de la source
+	Place the radiators	Poser les radiateurs
+	Place Radiators	Poser les radiateurs
+	Panel radiator	Radiateur à panneaux
+	Towel rail	Sèche-serviettes
+	Column radiator	Radiateur à colonnes
+	Puts in each heated room the radiators its heating load asks for: under the windows, else along a free wall. A room that has radiators keeps them. Their power is about what steel panels give: check it on the maker's sheet.	Pose dans chaque pièce chauffée les radiateurs que demande son bilan : sous les fenêtres, sinon le long d’un mur libre. Une pièce qui a déjà des radiateurs les garde. Leur puissance est celle, indicative, de panneaux en acier : à vérifier sur la fiche du fabricant.
+	Radiators placed: {n}. Rooms that have some already: {has}. Rooms without enough wall: {short}.	Radiateurs posés : {n}. Pièces qui en ont déjà : {has}. Pièces sans assez de mur : {short}.
+echo	Radiators placed: {n} in {m} rooms	Radiateurs posés : {n} dans {m} pièces
+echo	{name}: no room on the walls for all the power, {a} W of {b} W placed	{name} : pas assez de mur pour toute la puissance, {a} W posés sur {b} W
+echo	{name}: it has radiators already, left as they are	{name} : a déjà des radiateurs, laissés tels quels
+echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas plus chaude que la pièce

@@ -32,12 +32,15 @@ pub struct HeatLoadDlgState {
     pub raise: bool,
     /// Convert the walls on every layer shown, not only those whose name says wall.
     pub shown_layers: bool,
+    /// The radiators to put: their panels and their height, mm.
+    pub panels: cadcraft_doc::PanelType,
+    pub panel_height: f64,
 }
 
 /// Open the dialog on the drawing's settings and its load as it is now.
 pub fn open(app: &mut CadApp) {
     let settings = app.session.doc().map(|d| d.heat_load.clone()).unwrap_or_default();
-    app.heat_load_dlg = Some(HeatLoadDlgState { settings, raise: true, ..Default::default() });
+    app.heat_load_dlg = Some(HeatLoadDlgState { settings, raise: true, panel_height: 600.0, ..Default::default() });
     preview(app);
     app.ui.dialog = Some("heatload".into());
 }
@@ -208,6 +211,24 @@ fn calculate(app: &mut CadApp) {
         }
     }
     preview(app);
+}
+
+/// Works the load out with the settings shown, then puts the radiators it asks for (RADIATORS).
+fn place_radiators(app: &mut CadApp) {
+    calculate(app);
+    let Some(ask) = app.heat_load_dlg.as_ref().filter(|st| !st.error).map(|st| json!({ "type": st.panels.name(), "height": st.panel_height })) else { return };
+    let r = app.run("radiators", ask);
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        (st.message, st.error) = match r {
+            Ok(v) => {
+                let state = |k: &str| v["rooms"].as_array().into_iter().flatten().filter(|r| r["state"] == k).count();
+                let n = v["created"].as_array().map_or(0, Vec::len);
+                let said = crate::tf!("Radiators placed: {n}. Rooms that have some already: {has}. Rooms without enough wall: {short}.", n = n, has = state("has"), short = state("short"));
+                (Some(said.to_string()), state("short") + state("tooCold") > 0)
+            }
+            Err(e) => (Some(e), true),
+        };
+    }
 }
 
 /// Choose where the report goes, then write it (HEATREPORT) with the settings shown.
@@ -792,7 +813,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find, mut walls, mut hand_over) = (false, false, false, false, false);
+    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators) = (false, false, false, false, false, false);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
@@ -828,6 +849,24 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     .button(crate::tl!("Report to hand over (Excel)"))
                     .on_hover_text(crate::tl!("The results, every assumption with where it comes from, and the heating and cooling loads room by room."))
                     .clicked();
+                let to_place = !st.cooling && st.settings.emitters.kind == EmitterKind::Radiators;
+                radiators = to_place
+                    && ui
+                        .button(crate::tl!("Place the radiators"))
+                        .on_hover_text(crate::tl!(
+                            "Puts in each heated room the radiators its heating load asks for: under the windows, else along a free wall. A room that has radiators keeps them. Their power is about what steel panels give: check it on the maker's sheet."
+                        ))
+                        .clicked();
+                if to_place {
+                    let l = ui.label(crate::tl!("Panels"));
+                    let list = egui::ComboBox::from_id_salt("hl_panels").width(50.0).selected_text(st.panels.name()).show_ui(ui, |ui| {
+                        for p in cadcraft_doc::PanelType::ALL {
+                            ui.selectable_value(&mut st.panels, p, p.name());
+                        }
+                    });
+                    list.response.labelled_by(l.id);
+                    number(ui, "Height", &mut st.panel_height, 200.0..=2500.0, 10.0, " mm");
+                }
                 find = ui
                     .button(crate::tl!("Find the rooms on the plan"))
                     .on_hover_text(crate::tl!("For a plan drawn elsewhere: each room name becomes a space traced on the walls around it."))
@@ -864,6 +903,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if hand_over {
         report(app);
+    }
+    if radiators {
+        place_radiators(app);
     }
     if find {
         find_rooms(app);

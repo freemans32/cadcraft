@@ -18,7 +18,7 @@ pub const EQUIPMENT_APP: &str = "CADCRAFT_EQUIP";
 pub const EQUIPMENT_LAYER: &str = "M-HVAC-EQUIP";
 pub const EQUIPMENT_ZONE_LAYER: &str = "M-HVAC-EQUIP-ZONE";
 /// The pieces of an equipment on its layer take the colour given to the equipment (ByBlock): the layer's while it is ByLayer.
-const EQUIPMENT_PIECE: &str = "M-HVAC-EQUIP|ByLayer|ByBlock";
+pub(super) const EQUIPMENT_PIECE: &str = "M-HVAC-EQUIP|ByLayer|ByBlock";
 const XDATA_FORMAT: &str = "EQUIP1";
 /// Largest side of an equipment, mm.
 pub const MAX_EQUIPMENT_MM: f64 = 100_000.0;
@@ -65,10 +65,16 @@ pub enum EquipmentKind {
     HydroWall,
     /// The indoor hydraulic module of a heat pump standing on the floor, with the hot water tank built in.
     HydroFloor,
+    /// A water radiator of steel panels, its back to a wall.
+    Radiator,
+    /// A towel rail.
+    TowelRail,
+    /// A radiator of columns, steel or cast iron.
+    ColumnRadiator,
 }
 
 impl EquipmentKind {
-    pub const ALL: [EquipmentKind; 15] = [
+    pub const ALL: [EquipmentKind; 18] = [
         EquipmentKind::Chiller,
         EquipmentKind::VrfOutdoor,
         EquipmentKind::SplitOutdoor,
@@ -84,6 +90,9 @@ impl EquipmentKind {
         EquipmentKind::FloorRack,
         EquipmentKind::HydroWall,
         EquipmentKind::HydroFloor,
+        EquipmentKind::Radiator,
+        EquipmentKind::TowelRail,
+        EquipmentKind::ColumnRadiator,
     ];
 
     pub fn name(self) -> &'static str {
@@ -103,6 +112,9 @@ impl EquipmentKind {
             EquipmentKind::FloorRack => "floorRack",
             EquipmentKind::HydroWall => "hydroWall",
             EquipmentKind::HydroFloor => "hydroFloor",
+            EquipmentKind::Radiator => "radiator",
+            EquipmentKind::TowelRail => "towelRail",
+            EquipmentKind::ColumnRadiator => "columnRadiator",
         }
     }
 
@@ -124,6 +136,9 @@ impl EquipmentKind {
             "floorrack" | "baieausol" | "baiesol" | "rack" | "baie" => Some(EquipmentKind::FloorRack),
             "hydrowall" | "modulehydraulique" | "modulehydrauliquemural" | "hydraulicmodule" => Some(EquipmentKind::HydroWall),
             "hydrofloor" | "modulehydrauliqueausol" | "modulehydrauliquesol" | "hydraulicmodulewithtank" => Some(EquipmentKind::HydroFloor),
+            "radiator" | "radiateur" | "panelradiator" => Some(EquipmentKind::Radiator),
+            "towelrail" | "secheserviettes" => Some(EquipmentKind::TowelRail),
+            "columnradiator" | "radiateurcolonnes" | "radiateurfonte" | "fonte" => Some(EquipmentKind::ColumnRadiator),
             _ => None,
         }
     }
@@ -136,6 +151,11 @@ impl EquipmentKind {
     /// Whether duct connections can be given to the unit and ducts laid on its sides (the air goes across it).
     pub fn takes_ducts(self) -> bool {
         matches!(self, EquipmentKind::Ducted | EquipmentKind::Dehumidifier)
+    }
+
+    /// Whether it is a radiator: its back against a wall, hot water through it.
+    pub fn is_radiator(self) -> bool {
+        matches!(self, EquipmentKind::Radiator | EquipmentKind::TowelRail | EquipmentKind::ColumnRadiator)
     }
 
     /// Whether it is a computer rack, which the Electricity tab offers (the others are in the HVAC tab).
@@ -156,6 +176,8 @@ impl EquipmentKind {
             | EquipmentKind::FloorRack
             | EquipmentKind::HydroFloor => Some(0.0),
             EquipmentKind::HydroWall => Some(1000.0),
+            EquipmentKind::Radiator | EquipmentKind::ColumnRadiator => Some(150.0),
+            EquipmentKind::TowelRail => Some(600.0),
             EquipmentKind::DehumidifierWall => Some(1500.0),
             EquipmentKind::WallRack => Some(1200.0),
             EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => None,
@@ -269,6 +291,9 @@ pub struct EquipmentParams {
     pub refrigerant: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub charge_kg: Option<f64>,
+    /// A radiator: how it is connected and what its catalogue power is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radiator: Option<super::RadiatorFit>,
     #[serde(default = "default_label_mm")]
     pub label_height_mm: f64,
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
@@ -309,6 +334,7 @@ impl EquipmentParams {
             show_size: true,
             refrigerant: String::new(),
             charge_kg: None,
+            radiator: m.kind.is_radiator().then(|| super::RadiatorFit::of(m.heating_kw, m.height_mm)),
             label_height_mm: 100.0,
             units,
         }
@@ -320,6 +346,9 @@ impl EquipmentParams {
         }
         if self.refrigerant.chars().count() > 32 {
             return Err(invalid("The refrigerant is named in 32 characters at most."));
+        }
+        if let Some(r) = &self.radiator {
+            r.validate()?;
         }
         check_name("equipment", &self.name)?;
         check_label_height(self.label_height_mm)?;
@@ -575,6 +604,9 @@ impl EquipmentParams {
                     });
                     pieces.push(polyline(EQUIPMENT_PIECE, rect_points_at(0.0, 0.72 * hw, 0.7 * hl, 0.2 * hw), true));
                 }
+            }
+            EquipmentKind::Radiator | EquipmentKind::TowelRail | EquipmentKind::ColumnRadiator => {
+                pieces.extend(super::radiators::symbol(self.kind, hl, hw, u(60.0)));
             }
             EquipmentKind::DehumidifierWall => {
                 // Against the wall (the back, +y): a plate, and the curved front of the casing.
@@ -958,6 +990,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     }
     v.extend(server_room_models());
     v.extend(hydraulic_module_models());
+    v.extend(super::radiators::models());
     v
 }
 

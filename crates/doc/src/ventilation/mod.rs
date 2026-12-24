@@ -47,6 +47,7 @@ mod pipe_network;
 mod pipe_network_names;
 mod pipe_networks;
 mod pipe_riser;
+mod radiators;
 mod refrigerant;
 mod refrigerant_charge;
 mod riser;
@@ -116,6 +117,7 @@ pub use pipe_network::{MAX_PIPES as MAX_PIPE_RUNS, PathFitting, PipeNetworkRepor
 pub use pipe_network_names::NetworkSummary;
 pub use pipe_networks::*;
 pub use pipe_riser::*;
+pub use radiators::{PanelType, RadiatorAsk, RadiatorFit, RadiatorRoom, RadiatorSide, RadiatorSpot, RadiatorState};
 pub use refrigerant::{OutletReport, PartReport, RefrigerantNetwork, RefrigerantReport};
 pub use refrigerant_charge::{ChargeReport, ChargeRoom, practical_limit_kg_m3};
 pub use riser::*;

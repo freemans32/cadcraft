@@ -101,6 +101,7 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
         EquipmentKind::Dehumidifier | EquipmentKind::DehumidifierWall => "DSH",
         EquipmentKind::WallRack | EquipmentKind::FloorRack => "BAIE",
         EquipmentKind::HydroWall | EquipmentKind::HydroFloor => "MH",
+        k if k.is_radiator() => "RAD",
         _ => "UI",
     };
     format!("{code}{}", count(d) + 1)
@@ -569,6 +570,9 @@ impl Interactive for EquipAddM {
                     "FloorRack",
                     "HydroWall",
                     "HydroFloor",
+                    "Radiator",
+                    "TowelRail",
+                    "ColumnRadiator",
                 ])
                 .default(self.last.kind.name()),
             Ask::Size => Prompt::new("Enter a model name or a power (kW)", Accept::TEXT).default(self.last.model.clone()),
