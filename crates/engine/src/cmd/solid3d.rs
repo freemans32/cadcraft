@@ -326,6 +326,10 @@ pub fn specs() -> Vec<CommandSpec> {
              → {block, insert, lines}: the view drawn with its hidden lines left out, as lines in one block in model space (layer A-ELEV, the cut \
              edges of a section thicker), to dimension, annotate and lay out.",
         ),
+        CommandSpec::new("flatupdate", "Update 2D Views", run_flatupdate).menu(&["View", "Update 2D Views"]).params(
+            "{name? (a block FLATVIEW made; default: all of them)} → {views: [{block, lines}]}: the 2D drawings of views drawn again from the building as it is \
+             now, each where it was put; what was drawn over them (dimensions, notes) stays",
+        ),
         CommandSpec::new("view3d", "3D View", run_view3d)
             .params(
                 "{yaw? (degrees from +X, counter-clockwise seen from above; default -45), pitch? (degrees above the ground, -89.9 to 89.9; default 35.26: \
@@ -400,25 +404,52 @@ const FLAT_PX: u32 = 3000;
 /// Most lines a 2D drawing of a view may hold.
 const FLAT_MAX: usize = 200_000;
 
-fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
-    use cadcraft_geom::{Vec2, Vec3};
-    reject_unknown_params("flatview", p, &["yaw", "pitch", "section", "at", "name"])?;
-    let num = |k: &str, def: f64, lo: f64, hi: f64| match p.get(k) {
-        None | Some(Value::Null) => Ok(def),
-        Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad("flatview", format!("`{k}` must be a number from {lo} to {hi}"))),
+/// What a 2D drawing of a view shows, kept on its reference ([`cadcraft_3d_render::VIEW_APP`]) so FLATUPDATE draws it again.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct FlatView {
+    yaw: f64,
+    pitch: f64,
+    /// The plan line the building is cut along.
+    section: Option<([f64; 2], [f64; 2])>,
+    /// The place of the view's plane the block's base point stands for.
+    base: [f64; 2],
+}
+
+impl FlatView {
+    fn of(e: &cadcraft_doc::Entity) -> Option<Self> {
+        let start = e.common.xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(cadcraft_3d_render::VIEW_APP))?;
+        let text = e.common.xdata.get(start + 1).filter(|t| t.code == 1000)?;
+        let v: Self = serde_json::from_str(&text.value).ok()?;
+        let ends = v.section.map_or([0.0; 4], |(a, b)| [a[0], a[1], b[0], b[1]]);
+        (v.pitch.abs() < 90.0 && ends.iter().chain(&v.base).all(|x| x.is_finite())).then_some(v)
+    }
+
+    fn tags(&self) -> Result<Vec<RawTag>> {
+        // A string of extended data holds 255 characters: the lengths keep four decimals.
+        let round = |p: [f64; 2]| p.map(|x| (x * 1e4).round() / 1e4);
+        let short = Self { section: self.section.map(|(a, b)| (round(a), round(b))), base: round(self.base), ..*self };
+        let text = serde_json::to_string(&short).map_err(|e| EngineError::Other(e.to_string()))?;
+        Ok(vec![RawTag { code: 1001, value: cadcraft_3d_render::VIEW_APP.into() }, RawTag { code: 1000, value: text }])
+    }
+}
+
+/// A view in lines on its own plane.
+struct Flat {
+    lines: Vec<(Vec2, Vec2)>,
+    /// What a section cuts, closed, to hatch.
+    outlines: Vec<Vec<Vec2>>,
+    min: Vec2,
+}
+
+/// `whole` seen as `v` says, its hidden lines left out.
+fn flatten(cmd: &str, whole: &cadcraft_3d_render::Scene, v: &FlatView) -> Result<Flat> {
+    let Some((lo, hi)) = whole.bounds() else { return Err(bad(cmd, "the model has nothing to draw")) };
+    let cut = match v.section {
+        None => None,
+        Some((from, to)) => section_param(cmd, &json!({"section": {"from": from, "to": to}}))?.map(|(o, n, _)| whole.cut(o, n)),
     };
-    let pt2 = |v: &Value| point3(v).map(|[x, y, _]| Vec2::new(x, y));
-    let (mut yaw, mut pitch) = (num("yaw", -90.0, -3600.0, 3600.0)?, num("pitch", 0.0, -89.9, 89.9)?);
-    let whole = cadcraft_3d_render::Scene::of_model(s.doc()?);
-    let Some((lo, hi)) = whole.bounds() else { return Err(bad("flatview", "the model has nothing to draw")) };
-    let scene = match section_param("flatview", p)? {
-        None => whole,
-        Some((o, n, side)) => {
-            (yaw, pitch) = (side, 0.0);
-            whole.cut(o, n)
-        }
-    };
-    let cam = cadcraft_3d_render::Camera::fit(&scene, yaw, pitch, FLAT_PX, FLAT_PX);
+    let scene = cut.as_ref().unwrap_or(whole);
+    let cam = cadcraft_3d_render::Camera::fit(scene, v.yaw, v.pitch, FLAT_PX, FLAT_PX);
     let (_, right, up) = cam.axes();
     // Only as many pixels as the view spans (the fit centres it), not the whole square.
     let span = |ax: Vec3| {
@@ -426,11 +457,11 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
         ((v.fold(0.0, f64::max) * 2.0 * cam.scale).ceil() as u32 + 8).clamp(16, FLAT_PX)
     };
     let (w, h) = (span(right), span(up));
-    let pieces = cadcraft_3d_render::visible_segments(&scene, &cam, w, h);
+    let pieces = cadcraft_3d_render::visible_segments(scene, &cam, w, h);
     if pieces.len() > FLAT_MAX {
-        return Err(bad("flatview", format!("the view has {} lines, more than {FLAT_MAX}", pieces.len())));
+        return Err(bad(cmd, format!("the view has {} lines, more than {FLAT_MAX}", pieces.len())));
     }
-    let flat = |q: Vec3| Vec2::new((q - cam.target).dot(right), (q - cam.target).dot(up));
+    let flat = |q: Vec3| Vec2::new(q.dot(right), q.dot(up));
     let lines: Vec<(Vec2, Vec2)> =
         pieces.iter().filter(|(.., g)| !g.cut).map(|(a, b, _)| (flat(*a), flat(*b))).filter(|(a, b)| a.dist(*b) > 1e-9).collect();
     // Where a section cuts an object: its outline, closed where it can be, to hatch.
@@ -440,22 +471,17 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let size = (hi - lo).len().max(1e-9);
     let outlines: Vec<Vec<Vec2>> = cuts.into_values().flat_map(|v| chain(v, size * 1e-7)).collect();
-    let Some(min) =
-        lines.iter().flat_map(|(a, b)| [*a, *b]).chain(outlines.iter().flatten().copied()).reduce(|m, q| Vec2::new(m.x.min(q.x), m.y.min(q.y)))
-    else {
-        return Err(bad("flatview", "nothing shows from there"));
-    };
-    let at = match p.get("at") {
-        None | Some(Value::Null) => Vec2::new(hi.x + (hi.x - lo.x).max(hi.y - lo.y) * 0.2, lo.y),
-        Some(v) => pt2(v).ok_or_else(|| bad("flatview", "`at` is [x, y]"))?,
-    };
-    let name = match p.get("name").and_then(Value::as_str) {
-        Some(n) => n.trim().to_string(),
-        None => {
-            let d = s.doc()?;
-            (1..).map(|k| format!("VIEW-{k}")).find(|n| d.block(n).is_none()).unwrap_or_default()
-        }
-    };
+    let min = lines
+        .iter()
+        .flat_map(|(a, b)| [*a, *b])
+        .chain(outlines.iter().flatten().copied())
+        .reduce(|m, q| Vec2::new(m.x.min(q.x), m.y.min(q.y)))
+        .ok_or_else(|| bad(cmd, "nothing shows from there"))?;
+    Ok(Flat { lines, outlines, min })
+}
+
+/// Draws `flat` in the current space, its point `base` at `at`: the objects made.
+fn draw_flat(s: &mut Session, flat: &Flat, base: Vec2, at: Vec2) -> Result<Vec<Handle>> {
     let space = s.space();
     let mm = cadcraft_doc::HvacUnits::of(s.doc()?).mm_per_unit.max(1e-12);
     let d = s.doc_mut()?;
@@ -465,31 +491,106 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
         lineweight: if bold { cadcraft_doc::Lineweight::Mm100(50) } else { cadcraft_doc::Lineweight::ByLayer },
         ..cadcraft_doc::Common::default()
     };
-    let put = |q: Vec2| q - min + at;
-    let mut handles = Vec::with_capacity(lines.len());
-    for (a, b) in lines {
-        let (a, b) = (put(a), put(b));
+    let put = |q: Vec2| q - base + at;
+    let mut handles = Vec::with_capacity(flat.lines.len());
+    for (a, b) in &flat.lines {
+        let (a, b) = (put(*a), put(*b));
         let line = cadcraft_doc::Line { a: Vec3::new(a.x, a.y, 0.0), b: Vec3::new(b.x, b.y, 0.0) };
-        handles.push(d.add(&space, common(false), EntityKind::Line(line))?.hex());
+        handles.push(d.add(&space, common(false), EntityKind::Line(line))?);
     }
     let mut closed = Vec::new();
-    for ring in &outlines {
+    for ring in &flat.outlines {
         let vertices = ring.iter().map(|q| cadcraft_geom::PolyVertex { p: put(*q), ..cadcraft_geom::PolyVertex::default() }).collect();
         let pl = cadcraft_doc::LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false };
-        let h = d.add(&space, common(true), EntityKind::LwPolyline(pl))?.hex();
-        closed.push(h.clone());
+        let h = d.add(&space, common(true), EntityKind::LwPolyline(pl))?;
+        closed.push(h.hex());
         handles.push(h);
     }
-    let n = handles.len();
     if !closed.is_empty() {
         // The cut parts hatched, lines about 50 mm apart.
         let r = s.execute("hatch", &json!({"handles": closed, "pattern": "ANSI31", "scale": 50.0 / mm / 3.175, "associative": false}))?;
-        if let Some(hs) = r["handles"].as_array() {
-            handles.extend(hs.iter().filter_map(Value::as_str).map(str::to_string));
+        handles.extend(r["handles"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(Handle::parse_hex));
+    }
+    Ok(handles)
+}
+
+fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "flatview";
+    reject_unknown_params(CMD, p, &["yaw", "pitch", "section", "at", "name"])?;
+    let num = |k: &str, def: f64, lo: f64, hi: f64| match p.get(k) {
+        None | Some(Value::Null) => Ok(def),
+        Some(v) => v.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or_else(|| bad(CMD, format!("`{k}` must be a number from {lo} to {hi}"))),
+    };
+    let pt2 = |v: &Value| point3(v).map(|[x, y, _]| Vec2::new(x, y));
+    let mut view = FlatView { yaw: num("yaw", -90.0, -3600.0, 3600.0)?, pitch: num("pitch", 0.0, -89.9, 89.9)?, section: None, base: [0.0; 2] };
+    if let Some((.., side)) = section_param(CMD, p)? {
+        let end = |k: &str| p["section"].get(k).and_then(point3).map(|[x, y, _]| [x, y]);
+        (view.yaw, view.pitch, view.section) = (side, 0.0, end("from").zip(end("to")));
+    }
+    let whole = cadcraft_3d_render::Scene::of_model(s.doc()?);
+    let flat = flatten(CMD, &whole, &view)?;
+    view.base = [flat.min.x, flat.min.y];
+    let at = match p.get("at") {
+        None | Some(Value::Null) => {
+            let (lo, hi) = whole.bounds().unwrap_or_default();
+            Vec2::new(hi.x + (hi.x - lo.x).max(hi.y - lo.y) * 0.2, lo.y)
+        }
+        Some(v) => pt2(v).ok_or_else(|| bad(CMD, "`at` is [x, y]"))?,
+    };
+    let name = match p.get("name").and_then(Value::as_str) {
+        Some(n) => n.trim().to_string(),
+        None => {
+            let d = s.doc()?;
+            (1..).map(|k| format!("VIEW-{k}")).find(|n| d.block(n).is_none()).unwrap_or_default()
+        }
+    };
+    let handles = draw_flat(s, &flat, flat.min, at)?;
+    let handles: Vec<String> = handles.iter().map(|h| h.hex()).collect();
+    let r = s.execute("block", &json!({"name": name, "base": [at.x, at.y], "handles": handles, "keep": "convert"}))?;
+    if let Some(h) = r["insert"].as_str().and_then(Handle::parse_hex) {
+        let tags = view.tags()?;
+        s.doc_mut()?.modify_entity(h, |e| e.common.xdata.extend(tags))?;
+    }
+    Ok(json!({"block": r["block"], "insert": r["insert"], "lines": flat.lines.len() + flat.outlines.len()}))
+}
+
+/// The 2D drawings of views, drawn again from the building as it is now; each stays where it was put, with what was drawn over it.
+fn run_flatupdate(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "flatupdate";
+    reject_unknown_params(CMD, p, &["name"])?;
+    let only = p.get("name").and_then(Value::as_str).map(str::trim);
+    let d = s.doc()?;
+    let mut views: Vec<(String, FlatView)> = Vec::new();
+    for e in d.model.iter() {
+        let EntityKind::Insert(i) = &e.kind else { continue };
+        let wanted = only.is_none_or(|n| n.eq_ignore_ascii_case(&i.block)) && !views.iter().any(|v| v.0.eq_ignore_ascii_case(&i.block));
+        if let Some(v) = FlatView::of(e).filter(|_| wanted) {
+            views.push((i.block.clone(), v));
         }
     }
-    let r = s.execute("block", &json!({"name": name, "base": [at.x, at.y], "handles": handles, "keep": "convert"}))?;
-    Ok(json!({"block": r["block"], "insert": r["insert"], "lines": n}))
+    if let Some(n) = only.filter(|_| views.is_empty()) {
+        return Err(bad(CMD, format!("{n} is not a 2D drawing of a view")));
+    }
+    if views.is_empty() {
+        return Ok(json!({"views": []}));
+    }
+    let whole = cadcraft_3d_render::Scene::of_model(d);
+    // All of them first: a view that shows nothing any more leaves the drawing as it was.
+    let flats = views.iter().map(|(_, v)| flatten(CMD, &whole, v)).collect::<Result<Vec<_>>>()?;
+    let selected = s.selection();
+    let mut done = Vec::new();
+    for ((name, v), flat) in views.iter().zip(&flats) {
+        let base = Vec2::new(v.base[0], v.base[1]);
+        let handles = draw_flat(s, flat, base, Vec2::ZERO)?;
+        super::blocks::make_block(s, name, Vec2::ZERO, &handles, super::blocks::Keep::Retain, "")?;
+        let d = s.doc_mut()?;
+        for h in handles {
+            d.remove_entity(h);
+        }
+        done.push(json!({"block": name, "lines": flat.lines.len() + flat.outlines.len()}));
+    }
+    s.set_selection(selected);
+    Ok(json!({"views": done}))
 }
 
 /// `segs` joined end to end into closed rings (points `eps` apart are one); pieces that close
@@ -1171,6 +1272,41 @@ mod tests {
         assert!((x0 - 20000.0).abs() < 1.0 && x1 - x0 > 7000.0 && x1 - x0 < 9000.0, "the façade's width, from `at`: {x0}..{x1}");
         s.execute("undo", &json!({})).unwrap();
         assert_eq!(s.doc().unwrap().model.len(), before, "one undo");
+    }
+
+    /// A façade drawn flat follows the building when it is updated: a window more shows, the drawing stays where it was moved to and does
+    /// not show in itself; one undo takes the update back.
+    #[test]
+    fn a_flat_view_follows_the_building() {
+        let mut s = Session::new();
+        s.execute("units", &json!({"insunits": 4})).unwrap();
+        s.execute("walladd", &json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true})).unwrap();
+        let r = s.execute("flatview", &json!({})).unwrap();
+        let name = r["block"].as_str().unwrap().to_string();
+        s.execute("move", &json!({"handles": [r["insert"]], "from": [0, 0], "to": [500, 700]})).unwrap();
+        let state = |s: &Session| {
+            let d = s.doc().unwrap();
+            let b = d.block(&name).unwrap();
+            let low = b
+                .entities
+                .iter()
+                .filter_map(|e| if let cadcraft_doc::EntityKind::Line(l) = &e.kind { Some(l.a.x.min(l.b.x) - b.base.x) } else { None });
+            let at = d.model.iter().find_map(|e| if let cadcraft_doc::EntityKind::Insert(i) = &e.kind { Some(i.insert) } else { None }).unwrap();
+            (b.entities.len(), low.fold(f64::MAX, f64::min), at, d.model.len())
+        };
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        assert!(scene.bounds().unwrap().1.x < 9000.0, "the drawing beside the building is not in its 3D view");
+        let before = state(&s);
+        assert_eq!(s.execute("flatupdate", &json!({})).unwrap()["views"].as_array().unwrap().len(), 1);
+        let same = state(&s);
+        assert!(same.0 == before.0 && (same.1 - before.1).abs() < 1.0 && same.2 == before.2 && same.3 == before.3, "{same:?} {before:?}");
+        s.execute("openingadd", &json!({"at": [2000, 0], "type": "window"})).unwrap();
+        s.execute("flatupdate", &json!({"name": name})).unwrap();
+        let after = state(&s);
+        assert!(after.0 > before.0 && after.2 == before.2, "{after:?} {before:?}");
+        s.execute("undo", &json!({})).unwrap();
+        assert_eq!(state(&s).0, before.0, "one undo");
+        assert!(s.execute("flatupdate", &json!({"name": "NOTHING"})).is_err());
     }
 
     /// VIEW3D renders a section too, and refuses one along a single point.

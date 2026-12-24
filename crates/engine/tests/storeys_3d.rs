@@ -2,7 +2,7 @@
 #![cfg(feature = "3d")]
 
 use cadcraft_engine::Session;
-use cadcraft_engine::cmd::file::{IoHooks, set_io};
+use cadcraft_engine::cmd::file::{IoHooks, set_io, set_write_as};
 use cadcraft_engine::doc::{EntityKind, HVal, HvacUnits};
 use serde_json::json;
 
@@ -14,6 +14,9 @@ fn io() {
         read: |b, n| cadcraft_io::read(b, n).map_err(|e| e.to_string()),
         write: |d, n| cadcraft_io::write(d, n).map_err(|e| e.to_string()),
         plot: None,
+    });
+    set_write_as(|d, name, o| {
+        cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
     });
     cadcraft_io::dwg_worker::allow_in_process();
 }
@@ -369,4 +372,131 @@ fn photovoltaic_devices_are_on_the_wall_or_under_their_module() {
         let (_, _, z) = cadcraft_engine::doc::roof_plane_at(&roof, cadcraft_geom::Vec2::new(p.x, p.y - 5000.0)).unwrap();
         assert!(p.z > z && p.z < z + field.clearance_mm / 30_f64.to_radians().cos() + 1.0, "{p:?} over {z}");
     }
+}
+
+/// A pipe through a duct and a duct through a beam are conflicts, by how much they overlap; one that passes over, two ducts that meet at a corner
+/// and a duct at its own diffuser are not. In a building of attached storeys the same are found, and none between two storeys.
+#[test]
+fn what_goes_through_what_is_found_in_3d() {
+    io();
+    let new = || {
+        let mut s = Session::new();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        s
+    };
+    let find = |s: &mut Session| s.execute("conflicts3d", &json!({})).unwrap();
+    let kinds = |r: &serde_json::Value| {
+        let one = |c: &serde_json::Value| [c["a"]["kind"].as_str().unwrap().to_string(), c["b"]["kind"].as_str().unwrap().to_string()];
+        let mut all: Vec<_> = r["conflicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                let mut k = one(c);
+                k.sort();
+                k
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let mut s = new();
+    let duct =
+        |s: &mut Session, pts: serde_json::Value, z: f64| s.execute("ductadd", &json!({"points": pts, "diameter": 200, "altitude": z})).unwrap();
+    // A corner of one network, at 2.5 m.
+    duct(&mut s, json!([[0, 0], [5000, 0], [5000, 4000]]), 2.5);
+    let r = find(&mut s);
+    assert_eq!(r["count"], 0, "ducts that meet at a corner are joined: {r}");
+    // Pipes across the first: through it, and 400 mm over it.
+    let pipe = |s: &mut Session, x: f64, z: f64| {
+        s.execute("pipeadd", &json!({"points": [[x, -2000], [x, 2000]], "service": "chilledWater", "dn": 50, "altitude": z})).unwrap()
+    };
+    pipe(&mut s, 1500.0, 2.9);
+    assert_eq!(find(&mut s)["count"], 0, "it passes over");
+    pipe(&mut s, 2500.0, 2.55);
+    let r = find(&mut s);
+    assert_eq!(kinds(&r), [["duct", "pipe"]]);
+    let c = &r["conflicts"][0];
+    let at: Vec<f64> = c["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    assert!((at[0] - 2500.0).abs() < 60.0 && at[1].abs() < 60.0 && at[2] > 2500.0 && at[2] < 2700.0, "{at:?}");
+    assert!(c["certain"] == true && c["depth"].as_f64().unwrap() > 20.0 && c["depth"].as_f64().unwrap() < 200.0, "{c}");
+    // A beam across the second duct, its underside below the duct's top.
+    s.execute("beamadd", &json!({"points": [[3000, 2500], [7000, 2500]], "section": "BA 200x400", "elevation": 2.6})).unwrap();
+    assert_eq!(kinds(&find(&mut s)), [["beam", "duct"], ["duct", "pipe"]]);
+    assert!(s.execute("conflicts3d", &json!({"least": -1})).is_err());
+
+    // The same drawing as two storeys of a building.
+    let dir = temp_dir::TempDir::new("conflicts-3d");
+    let path = dir.join("Floor.dwg").to_string_lossy().into_owned();
+    s.execute("saveas", &json!({ "path": path })).unwrap();
+    let mut b = new();
+    b.execute("storeyattach", &json!({ "path": path, "height": 4000 })).unwrap();
+    b.execute("storeyattach", &json!({ "path": path, "level": "R+1" })).unwrap();
+    let r = find(&mut b);
+    assert_eq!(r["count"], 4, "{r}");
+    assert!(r["conflicts"].as_array().unwrap().iter().all(|c| c["a"]["storey"].is_string() && c["a"]["storey"] == c["b"]["storey"]));
+}
+
+/// The height of an object of an attached storey is set from the building: its file is written, the object goes up and nothing else of it
+/// changes, a storey in metres in a building in millimetres too. An object with no height leaves everything as it was.
+#[test]
+fn a_height_is_set_from_the_building_in_the_storeys_file() {
+    io();
+    let dir = temp_dir::TempDir::new("height-3d");
+    let mut s = Session::new();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(6));
+    s.execute("ductadd", &json!({ "points": [[0, 0], [5, 0]], "diameter": 200 })).unwrap();
+    for y in [6, 8] {
+        s.execute("ductadd", &json!({ "points": [[0, y], [5, y]], "diameter": 160 })).unwrap();
+    }
+    s.execute("pipeadd", &json!({ "points": [[0, 2], [5, 2]], "dn": 50, "service": "hotWater", "altitude": 2.6 })).unwrap();
+    s.execute("line", &json!({ "points": [[0, 3], [5, 3]] })).unwrap();
+    let path = dir.join("Etage.dwg").to_string_lossy().into_owned();
+    s.execute("saveas", &json!({ "path": path })).unwrap();
+    let mut b = Session::new();
+    b.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let storey = b.execute("storeyattach", &json!({ "path": path, "level": "A", "elevation": 3000 })).unwrap()["handle"].clone();
+    // The box of the object number `i` of the storey, and the object.
+    let part = |b: &Session, i: usize| {
+        let d = b.doc().unwrap();
+        let e = d.block("Etage").unwrap().entities.iter().nth(i).unwrap().handle;
+        let reference = cadcraft_engine::doc::Handle::parse_hex(storey.as_str().unwrap()).unwrap();
+        (e.hex(), cadcraft_3d_render::Scene::of_model(d).only(reference, e).bounds())
+    };
+    let kinds: Vec<bool> = b.doc().unwrap().block("Etage").unwrap().entities.iter().map(|e| cadcraft_engine::doc::duct_of(e).is_some()).collect();
+    let duct = kinds.iter().position(|k| *k).unwrap();
+    let (h, before) = part(&b, duct);
+    let r = b.execute("heightset", &json!({ "handle": h, "storey": storey, "height": 2900 })).unwrap();
+    assert!(r["file"].as_str().is_some_and(|f| f.ends_with("Etage.dwg")), "{r}");
+    let (_, after) = part(&b, duct);
+    let ((lo, hi), (lo2, hi2)) = (before.unwrap(), after.unwrap());
+    assert!((lo2.z - lo.z - 400.0).abs() < 1.0, "from the usual 2500 to 2900: {lo:?} {lo2:?}");
+    assert!(
+        (lo2 - lo).xy().len() < 1.0 && (hi2 - hi).xy().len() < 1.0 && ((hi2.z - lo2.z) - (hi.z - lo.z)).abs() < 1.0,
+        "{lo:?} {hi:?} {lo2:?} {hi2:?}"
+    );
+    // The file itself has it.
+    let mut again = Session::new();
+    again.execute("open", &json!({ "path": path })).unwrap();
+    let level = again.doc().unwrap().model.iter().find_map(duct_level);
+    assert_eq!(level, Some(2900.0));
+    // The ducts of the storey with no height take one together; the one that has its own keeps it.
+    let ducts = |b: &Session| -> Vec<(String, Option<f64>)> {
+        let all = &b.doc().unwrap().block("Etage").unwrap().entities;
+        all.iter().filter_map(|e| Some((e.handle.hex(), cadcraft_engine::doc::duct_of(e)?.level_mm))).collect()
+    };
+    let low = ducts(&b).into_iter().find(|d| d.1.is_none()).unwrap().0;
+    let r = b.execute("heightset", &json!({ "handle": low, "storey": storey, "height": 2300, "alike": true })).unwrap();
+    assert_eq!(r["count"], 2, "{r}");
+    let mut levels: Vec<f64> = ducts(&b).into_iter().filter_map(|d| d.1).collect();
+    levels.sort_by(f64::total_cmp);
+    assert_eq!(levels, [2300.0, 2300.0, 2900.0]);
+    // A line has no height: refused, nothing left open.
+    let line = b.doc().unwrap().block("Etage").unwrap().entities.iter().find(|e| matches!(e.kind, EntityKind::Line(_))).unwrap().handle.hex();
+    assert!(b.execute("heightset", &json!({ "handle": line, "storey": storey, "height": 100 })).is_err());
+    assert!(b.doc().unwrap().refedit.is_none());
+}
+
+fn duct_level(e: &std::sync::Arc<cadcraft_engine::doc::Entity>) -> Option<f64> {
+    cadcraft_engine::doc::duct_of(e)?.level_mm
 }

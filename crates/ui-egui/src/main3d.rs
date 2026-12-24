@@ -64,8 +64,11 @@ struct Main {
     scene: Arc<Scene>,
     style: Style,
     perspective: bool,
-    /// What the texture was drawn from: camera, size, drawing, style, selection.
-    drawn: Option<(Camera, [u32; 2], u64, Style, u64)>,
+    /// What `frame` was drawn from.
+    drawn: Option<Drawn>,
+    /// Its pixels before the selection was painted on them, and the selection painted: a click repaints that alone.
+    plain: Vec<u8>,
+    lit: Option<u64>,
     tex: Option<egui::TextureHandle>,
     frame: Option<Frame>,
     /// The current drag began on the cube: it orbits.
@@ -84,8 +87,32 @@ struct Main {
     section: Option<(Vec3, Vec3)>,
     /// The object of an attached storey last clicked.
     element: Option<Element>,
+    /// Two objects shown through what hides them, and where the view goes to see them.
+    marked: Option<[Key; 2]>,
+    aim: Option<Vec3>,
     /// The sun while its slider is dragged: the drawing takes it when the slider is let go.
     sun: Option<(u32, f64)>,
+}
+
+/// An object as a face names it: in an attached storey, its reference and the object of its block; else the object and 0.
+type Key = (cadcraft_doc::Handle, cadcraft_doc::Handle);
+
+/// How much of the building shows around a place the view goes to, mm.
+const AROUND_MM: f64 = 5000.0;
+
+/// Takes the 3D view to a point and shows the two objects that meet there through everything; `None`: no longer.
+pub(crate) fn mark(app: &mut CadApp, what: Option<(Vec3, [Key; 2])>) {
+    let flat = MAIN.lock().is_ok_and(|m| !m.on || !m.styled);
+    if what.is_some()
+        && flat
+        && let Err(e) = app.run("ui.view3d.look", json!({"home": true, "style": "shadedEdges"}))
+    {
+        app.session.echo(e);
+        return;
+    }
+    if let Ok(mut m) = MAIN.lock() {
+        (m.aim, m.marked) = what.unzip();
+    }
 }
 
 /// What dragging a grip of a door, window or device changes in a façade.
@@ -349,6 +376,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let mut flatten: Option<Value> = None;
     let mut act: Option<Value> = None;
     let mut sun_change = None;
+    let (mut conflicts, mut update) = (false, false);
     let bar = Rect::from_min_size(rect.min + vec2(6.0, 2.0), vec2(420.0, 22.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -369,6 +397,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                 }
             }
             ui.separator();
+            conflicts = ui.button(crate::tl!("Conflicts in 3D...")).clicked();
             let r = ui
                 .add_enabled(line.is_some(), egui::Button::new(crate::tl!("Section View on the Selected Line")))
                 .on_disabled_hover_text(crate::tl!("Select one line in the plan: the building is cut along it and seen from its right."));
@@ -383,6 +412,10 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
             if r.clicked() {
                 flatten = flat.clone();
             }
+            update = ui
+                .button(crate::tl!("Update 2D Views"))
+                .on_hover_text(crate::tl!("Draws again the 2D drawings of views from the building as it is now; what you drew over them stays."))
+                .clicked();
         })
         .response
         .on_hover_text(crate::tl!("View"));
@@ -421,6 +454,15 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
             app.session.echo(e);
         }
     }
+    if update {
+        match app.run("flatupdate", json!({})) {
+            Ok(r) => app.session.echo(crate::tf!("{n} 2D views updated.", n = r["views"].as_array().map_or(0, Vec::len))),
+            Err(e) => app.session.echo(e),
+        }
+    }
+    if conflicts && let Err(e) = app.run("conflicts3d", Value::Null) {
+        app.session.echo(e);
+    }
     if let Some(params) = act
         && let Err(e) = app.run("ui.view3d.look", params)
     {
@@ -428,7 +470,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     }
     if let Some(params) = flatten {
         match app.run("flatview", params) {
-            Ok(r) => app.session.echo(crate::tf!("Drawn beside the model, in block {name}.", name = r["block"].as_str().unwrap_or_default())),
+            Ok(r) => app.session.echo(crate::tf!("Drawn beside the model, in block {name}: it shows in the Top view of the plan.", name = r["block"].as_str().unwrap_or_default())),
             Err(e) => app.session.echo(e),
         }
     }
@@ -496,6 +538,10 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if let Some((yaw, pitch)) = m.refit.take().or_else(|| m.cam.is_none().then_some(HOME)) {
         m.cam = Some(Camera::fit(&m.scene, yaw, pitch, size[0], size[1]));
     }
+    if let (Some(at), Some(c)) = (m.aim.take(), &mut m.cam) {
+        c.target = at;
+        c.scale = f64::from(size[0].min(size[1])) * m.scene.mm_per_unit / AROUND_MM;
+    }
     let Some(mut cam) = m.cam else { return false };
     // 2D Wireframe draws in parallel projection.
     cam.fov = if m.perspective && m.styled { PERSPECTIVE_FOV } else { 0.0 };
@@ -513,26 +559,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let sel_key = selection_key(m, &sel);
     // 2D Wireframe: a drawing, its hidden lines left out.
     let style = if m.styled { m.style } else { Style::Hidden };
-    let key = (cam, shown_size, stamp, style, sel_key);
-    if m.drawn != Some(key) {
-        let tk = Tokens::get();
-        let bg = tk.canvas;
-        let mut f = render_styled(&m.scene, &shown, shown_size[0], shown_size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
-        // The selection shows in the selection colour, half and half with the shading.
-        highlight(&mut f, &sel, tk.selection);
-        m.element.iter().for_each(|e| e.highlight(&mut f, &m.scene, &shown, tk.selection));
-        // The realistic style has its own sky and ground, with the shadows on it.
-        if style != Style::Realistic {
-            clear_background(&mut f, (!m.styled).then_some(bg));
-        }
-        let img = egui::ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
-        match &mut m.tex {
-            Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-            None => m.tex = Some(ctx.load_texture("perso3d.main", img, egui::TextureOptions::LINEAR)),
-        }
-        m.frame = Some(f);
-        m.drawn = Some(key);
-    }
+    paint(m, &ctx, (cam, shown_size, stamp, style), &shown, (&sel, sel_key));
     let mut u = app.session.ucs();
     // On the ground, points are on the floor of the level the plan shows.
     let floor = app
@@ -690,6 +717,42 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     true
 }
 
+/// What the picture is drawn from: camera, size, drawing, style.
+type Drawn = (Camera, [u32; 2], u64, Style);
+
+/// Brings the picture up to `key`, seen by the camera `shown`, and the selection painted on it to `sel`, told by its key.
+fn paint(m: &mut Main, ctx: &egui::Context, key: Drawn, shown: &Camera, (sel, sel_key): (&[cadcraft_doc::Handle], u64)) {
+    let (_, shown_size, _, style) = key;
+    let tk = Tokens::get();
+    if m.drawn != Some(key) {
+        let bg = tk.canvas;
+        let mut f = render_styled(&m.scene, shown, shown_size[0], shown_size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
+        // The realistic style has its own sky and ground, with the shadows on it.
+        if style != Style::Realistic {
+            clear_background(&mut f, (!m.styled).then_some(bg));
+        }
+        m.plain.clone_from(&f.rgba);
+        (m.frame, m.drawn, m.lit) = (Some(f), Some(key), None);
+    }
+    if m.lit != Some(sel_key)
+        && let Some(f) = &mut m.frame
+    {
+        f.rgba.copy_from_slice(&m.plain);
+        // The selection shows in the selection colour, half and half with the shading.
+        highlight(f, sel, tk.selection);
+        m.element.iter().for_each(|e| e.highlight(f, &m.scene, shown, tk.selection));
+        if let Some([a, b]) = m.marked {
+            show_through(f, &m.scene, shown, [(a, tk.selection), (b, ORANGE)]);
+        }
+        let img = egui::ColorImage::from_rgba_unmultiplied([f.width as usize, f.height as usize], &f.rgba);
+        match &mut m.tex {
+            Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+            None => m.tex = Some(ctx.load_texture("perso3d.main", img, egui::TextureOptions::LINEAR)),
+        }
+        m.lit = Some(sel_key);
+    }
+}
+
 /// A drawing to open and the object to select in it ([`crate::element3d::open_storey`]).
 type Opens = Option<(String, Option<(usize, &'static str)>)>;
 
@@ -725,7 +788,8 @@ fn click(
 fn selection_key(m: &mut Main, sel: &[cadcraft_doc::Handle]) -> u64 {
     let stamp = m.stamp;
     m.element.take_if(|e| !sel.is_empty() || Some(e.stamp) != stamp);
-    sel.iter().chain(m.element.iter().map(|e| &e.part)).fold(sel.len() as u64, |h, s| h.rotate_left(7) ^ s.0)
+    let marks = m.marked.iter().flatten().flat_map(|k| [&k.0, &k.1]);
+    sel.iter().chain(m.element.iter().map(|e| &e.part)).chain(marks).fold(sel.len() as u64, |h, s| h.rotate_left(7) ^ s.0)
 }
 
 /// Opens the drawing double-clicked, else shows the card of the storey's object last clicked, kept until it is closed.
@@ -735,10 +799,9 @@ fn element_card(app: &mut CadApp, ctx: &egui::Context, rect: Rect, opens: Opens)
         return;
     }
     let Some(e) = MAIN.lock().ok().and_then(|mut m| m.element.take()) else { return };
-    if crate::element3d::card(app, ctx, rect, &e)
-        && let Ok(mut m) = MAIN.lock()
-    {
-        m.element = Some(e);
+    let e = crate::element3d::card(app, ctx, rect, e);
+    if let Ok(mut m) = MAIN.lock() {
+        m.element = e;
     }
 }
 
@@ -808,9 +871,31 @@ fn highlight(f: &mut Frame, sel: &[cadcraft_doc::Handle], hi: egui::Color32) {
     }
     for (px, h) in f.rgba.as_chunks_mut::<4>().0.iter_mut().zip(&f.pick) {
         if h.is_some_and(|h| sel.contains(&h)) {
+            px[3] = 255;
             for (c, t) in px.iter_mut().zip([hi.r(), hi.g(), hi.b()]) {
                 *c = ((u16::from(*c) + u16::from(t)) / 2) as u8;
             }
+        }
+    }
+}
+
+/// The second of two objects that go through one another; the first takes the selection colour.
+const ORANGE: egui::Color32 = egui::Color32::from_rgb(255, 140, 40);
+
+/// Two objects over the picture, whatever hides them, each shaded in its colour.
+fn show_through(f: &mut Frame, scene: &Scene, cam: &Camera, two: [(Key, egui::Color32); 2]) {
+    let [mut one, other] = two.map(|((storey, part), ink)| {
+        let mut s = scene.only(storey, part);
+        for t in &mut s.tris {
+            (t.rgb, t.finish) = (Rgb(ink.r(), ink.g(), ink.b()), 0);
+        }
+        s
+    });
+    one.tris.extend(other.tris);
+    let own = render_styled(&one, cam, f.width, f.height, Rgb(0, 0, 0), Style::ShadedEdges);
+    for ((px, mine), is) in f.rgba.as_chunks_mut::<4>().0.iter_mut().zip(own.rgba.as_chunks::<4>().0).zip(&own.pick) {
+        if is.is_some() {
+            *px = [mine[0], mine[1], mine[2], 255];
         }
     }
 }

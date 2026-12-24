@@ -86,6 +86,8 @@ pub const FILES: &[&str] = &[
     "xref",
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "storeyattach",
+    #[cfg(feature = "3d")]
+    "heightset",
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
     "storeysplit",
     #[cfg(feature = "3d")] // perso-3d (FORK-3D.md)
@@ -687,6 +689,10 @@ pub const NO_FILES: &[&str] = &[
     "devicefit",
     #[cfg(feature = "3d")]
     "flatview",
+    #[cfg(feature = "3d")]
+    "flatupdate",
+    #[cfg(feature = "3d")]
+    "conflicts3d",
 ];
 
 /// Why command `id` may not run here; `None` when it may. Without roots in force everything may.

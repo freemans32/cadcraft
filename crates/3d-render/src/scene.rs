@@ -24,14 +24,22 @@ use cadcraft_doc::{
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
+use rayon::prelude::*;
 
 /// Most triangles and segments a scene holds; past it the rest is left out and [`Scene::truncated`] says so.
 pub const MAX_ITEMS: usize = 4_000_000;
 /// Sides of the polygon a round duct or pipe is drawn with.
 const ROUND_SIDES: usize = 16;
-/// Height of a terminal, mm, and the altitude of a run or a terminal nothing places (as the IFC export).
+/// Height of a terminal, mm.
 const TERMINAL_MM: f64 = 100.0;
-pub(crate) const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
+/// The altitude of a run or a terminal nothing places, mm (as the IFC export).
+pub const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
+/// The extended data of the reference of a 2D drawing of a view: it belongs to the plan and stands in no scene.
+pub const VIEW_APP: &str = "CADCRAFT_VIEW";
+
+fn is_view(e: &Entity) -> bool {
+    e.common.xdata.iter().any(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(VIEW_APP))
+}
 /// How far from a wall the symbol of a device is still on it, mm.
 const BESIDE_MM: f64 = 500.0;
 /// A false ceiling's thickness and a curtain wall's mullion, mm.
@@ -117,6 +125,61 @@ struct Parts {
 }
 
 impl Parts {
+    /// The scene of block `b` as reference `e` shows it, built the first time: its key.
+    fn scene(&mut self, d: &Drawing, e: &Entity, b: &cadcraft_doc::Block, depth: usize) -> (String, bool) {
+        // On a level, the whole drawing stands on it; on none, its objects keep the levels this
+        // drawing knows by name.
+        let placed = cadcraft_doc::level_of(e).is_some();
+        // What takes its colour from the reference: ByBlock, and the ByLayer of layer 0.
+        let layer = d.layer(&e.common.layer).map_or(Color::Index(7), |l| l.color);
+        let own = match e.common.color {
+            Color::ByLayer => layer,
+            Color::ByBlock => Color::Index(7),
+            c => c,
+        };
+        let taken = |x: &Entity| match x.common.color {
+            Color::ByBlock => Some(own),
+            Color::ByLayer if x.common.layer == "0" => Some(layer),
+            _ => None,
+        };
+        let colours = b.entities.iter().any(|x| taken(x).is_some());
+        let key = (if colours { format!("{}|{own:?}|{layer:?}", b.name.to_ascii_lowercase()) } else { b.name.to_ascii_lowercase() }, placed);
+        if !self.scenes.contains_key(&key) {
+            // Held while it is built, so a block that holds itself ends there.
+            self.scenes.insert(key.clone(), Arc::default());
+            let mut inner = block_drawing(d, b, placed);
+            if colours {
+                inner.model.modify_each(taken, |x, c| x.common.color = c);
+            }
+            let scene = Scene::of(&inner, depth - 1, self);
+            self.scenes.insert(key.clone(), Arc::new(scene));
+        }
+        key
+    }
+
+    /// The scenes of the storeys attached to `d`, each built on a thread of its own.
+    fn storeys(d: &Drawing, depth: usize) -> Parts {
+        let mut met: HashSet<(&str, bool)> = HashSet::new();
+        let refs: Vec<_> = d
+            .model
+            .iter()
+            .filter_map(|e| {
+                let EntityKind::Insert(i) = &e.kind else { return None };
+                let b = d.block(&i.block).filter(|b| b.xref_path.is_some() && depth > 0)?;
+                met.insert((b.name.as_str(), cadcraft_doc::level_of(e).is_some())).then_some((e, b))
+            })
+            .collect();
+        let built = refs.into_par_iter().filter_map(|(e, b)| {
+            let mut own = Parts::default();
+            if !own.volumes(d, b) {
+                return None;
+            }
+            let key = own.scene(d, e, b, depth);
+            own.scenes.remove(&key).map(|s| (key, s))
+        });
+        Parts { scenes: built.collect(), ..Parts::default() }
+    }
+
     /// Whether block `b` holds a 3D object or a building object, in itself or in what it refers to.
     fn volumes(&mut self, d: &Drawing, b: &cadcraft_doc::Block) -> bool {
         let key = b.name.to_ascii_lowercase();
@@ -329,12 +392,12 @@ impl Scene {
     }
 
     pub fn of_model(d: &Drawing) -> Scene {
-        Scene::of(d, cadcraft_doc::MAX_BLOCK_DEPTH, &mut Parts::default())
+        Scene::of(d, cadcraft_doc::MAX_BLOCK_DEPTH, &mut Parts::storeys(d, cadcraft_doc::MAX_BLOCK_DEPTH))
     }
 
     /// [`Scene::of_model`], going at most `depth` references deep.
     fn of(d: &Drawing, depth: usize, parts: &mut Parts) -> Scene {
-        let ext = d.model.iter().fold(Bounds2::default(), |b, e| {
+        let ext = d.model.iter().filter(|e| !is_view(e)).fold(Bounds2::default(), |b, e| {
             let eb = cadcraft_doc::extent_bounds(d, e);
             if eb.is_empty() {
                 b
@@ -347,7 +410,26 @@ impl Scene {
         let size = if ext.is_empty() { 1.0 } else { ext.min.dist(ext.max).max(1e-9) };
         // About half a pixel of a 2500-pixel view of the whole drawing.
         let opts = Options { tolerance: size * 2e-4, min_dash: size * 4e-4, ..Options::default() };
-        let dl = cadcraft_render::build(d, &Space::Model, &opts);
+        // The storeys shown as volumes are not drawn as plans too, nor are the 2D drawings of views.
+        let left_out: Vec<Handle> = d
+            .model
+            .iter()
+            .filter(|e| {
+                let EntityKind::Insert(i) = &e.kind else { return false };
+                is_view(e)
+                    || depth > 0 && e.common.extrusion == Vec3::Z && d.block(&i.block).is_some_and(|b| b.xref_path.is_some() && parts.volumes(d, b))
+            })
+            .map(|e| e.handle)
+            .collect();
+        let dl = if left_out.is_empty() {
+            cadcraft_render::build(d, &Space::Model, &opts)
+        } else {
+            let mut rest = d.clone();
+            for h in left_out {
+                rest.model.remove(h);
+            }
+            cadcraft_render::build(&rest, &Space::Model, &opts)
+        };
         let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
         let looks = Looks::of(d, mm);
         let mut s = Scene {
@@ -363,7 +445,7 @@ impl Scene {
         for e in d.model.iter() {
             // An object the plan does not draw (a 3D face with every edge hidden) takes its own colour.
             let k = ink.get(&e.handle).copied().unwrap_or_else(|| own_ink(d, e));
-            if !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()) || d.hidden_by_level(e) {
+            if is_view(e) || !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()) || d.hidden_by_level(e) {
                 continue;
             }
             s.brush = 0;
@@ -647,33 +729,7 @@ impl Scene {
         if !parts.volumes(d, b) {
             return false;
         }
-        // On a level, the whole drawing stands on it; on none, its objects keep the levels this
-        // drawing knows by name.
-        let placed = cadcraft_doc::level_of(e).is_some();
-        // What takes its colour from the reference: ByBlock, and the ByLayer of layer 0.
-        let layer = d.layer(&e.common.layer).map_or(Color::Index(7), |l| l.color);
-        let own = match e.common.color {
-            Color::ByLayer => layer,
-            Color::ByBlock => Color::Index(7),
-            c => c,
-        };
-        let taken = |x: &Entity| match x.common.color {
-            Color::ByBlock => Some(own),
-            Color::ByLayer if x.common.layer == "0" => Some(layer),
-            _ => None,
-        };
-        let colours = b.entities.iter().any(|x| taken(x).is_some());
-        let key = (if colours { format!("{}|{own:?}|{layer:?}", b.name.to_ascii_lowercase()) } else { b.name.to_ascii_lowercase() }, placed);
-        if !parts.scenes.contains_key(&key) {
-            // Held while it is built, so a block that holds itself ends there.
-            parts.scenes.insert(key.clone(), Arc::default());
-            let mut inner = block_drawing(d, b, placed);
-            if colours {
-                inner.model.modify_each(taken, |x, c| x.common.color = c);
-            }
-            let scene = Scene::of(&inner, depth - 1, parts);
-            parts.scenes.insert(key.clone(), Arc::new(scene));
-        }
+        let key = parts.scene(d, e, b, depth);
         let Some(mut part) = parts.scenes.get(&key).cloned() else { return false };
         if let Some(clip) = i.clip.as_ref().filter(|c| c.active()) {
             part = Arc::new(part.within(&clip.polygon(), clip.inverted));

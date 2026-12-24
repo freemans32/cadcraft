@@ -50,6 +50,10 @@ pub mod workplane; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 pub mod onplane; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
+mod conflicts;
+#[cfg(feature = "3d")]
+pub mod height3d; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
 mod finish; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod storey; // perso-3d (FORK-3D.md)
@@ -342,6 +346,10 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(lisp::specs());
         #[cfg(feature = "3d")]
         v.extend(solid3d::specs());
+        #[cfg(feature = "3d")]
+        v.extend(conflicts::specs());
+        #[cfg(feature = "3d")]
+        v.extend(height3d::specs());
         #[cfg(feature = "3d")]
         v.extend(finish::specs());
         #[cfg(feature = "3d")]
