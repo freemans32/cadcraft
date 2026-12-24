@@ -1029,3 +1029,23 @@ fn a_room_between_walls_in_blocks_is_traced_on_their_faces() {
     let (bare, filled) = (area(false), area(true));
     assert!((bare - filled).abs() < 0.01, "{bare} {filled}");
 }
+
+/// What a conversion leaves is said by reason, with where it is, so that the window can go there.
+#[test]
+fn what_is_left_is_given_with_its_reason_and_its_place() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for y in [0, 200] {
+        on(&mut s, "A-MURS", "line", json!({ "points": [[0, y], [8000, y]] }));
+    }
+    // A door in the wall, and one far from any.
+    for (x, y) in [(3000, 200), (3000, 20000)] {
+        on(&mut s, "A-PORTES", "arc", json!({ "center": [x, y], "radius": 900, "start": 0, "end": 90 }));
+    }
+    let r = s.execute("planconvert", &json!({ "apply": true, "rooms": false })).unwrap();
+    let doors = r["done"].as_array().unwrap().iter().find(|d| d["role"] == "door").unwrap();
+    assert_eq!((doors["made"].as_u64(), doors["skipped"].as_u64()), (Some(1), Some(1)));
+    let left = doors["left"].as_array().unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0]["at"][0][1].as_f64().unwrap() > 15000.0, "the place of the one left: {left:?}");
+}

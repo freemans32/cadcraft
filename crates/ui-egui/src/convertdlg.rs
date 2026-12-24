@@ -62,6 +62,14 @@ impl Detected {
     }
 }
 
+impl Row {
+    /// Whether it holds something shown: what is on a layer turned off or frozen is not converted unless asked for (a conversion leaves the
+    /// originals there).
+    fn seen(&self) -> bool {
+        self.objects > 0 && self.on && !self.frozen
+    }
+}
+
 /// Whether `kind` is made by the plan conversion (a wall, a roof, a piece of furniture…) and not by DUCTCONVERT.
 fn is_plan(kind: &str) -> bool {
     cadcraft_engine::plan_roles().iter().any(|r| r.id == kind)
@@ -285,6 +293,38 @@ struct BlockRow {
     plan: Detected,
 }
 
+/// What the last conversion left for one reason, and where.
+#[derive(Clone, Debug)]
+struct LeftOver {
+    why: String,
+    count: u64,
+    at: Vec<(f64, f64)>,
+}
+
+impl LeftOver {
+    fn of(why: &str, count: &Value, at: &Value) -> Option<LeftOver> {
+        let count = count.as_u64().filter(|n| *n > 0)?;
+        Some(LeftOver { why: why.to_string(), count, at: points(at) })
+    }
+}
+
+fn points(at: &Value) -> Vec<(f64, f64)> {
+    at.as_array().into_iter().flatten().filter_map(|p| p[0].as_f64().zip(p[1].as_f64())).collect()
+}
+
+/// A button that goes from one of the places `at` to the next at each click.
+fn next_place(ui: &mut egui::Ui, key: &str, at: &[(f64, f64)]) -> Option<(f64, f64)> {
+    let id = egui::Id::unique(("convert_place", key));
+    let next = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
+    let place = *at.get(next % at.len().max(1))?;
+    let text = if at.len() == 1 { crate::tl!("Show").to_string() } else { crate::tf!("Show {n} of {all}", n = next % at.len() + 1, all = at.len()).to_string() };
+    let clicked = ui.small_button(text).on_hover_text(crate::tl!("Goes to it on the plan; click again for the next one.")).clicked();
+    if clicked {
+        ui.data_mut(|d| d.insert_temp(id, next + 1));
+    }
+    clicked.then_some(place)
+}
+
 /// The window while open.
 #[derive(Clone, Debug, Default)]
 pub struct ConvertDlgState {
@@ -339,6 +379,8 @@ pub struct ConvertDlgState {
     /// The height of the walls made, mm (empty: 2500).
     wall_height: String,
     /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
+    /// What the last conversion left, to go and see.
+    left: Vec<LeftOver>,
     show_pieces: Option<Vec<Value>>,
     /// Whether the drawing already has walls: doors and windows are put on them.
     has_walls: bool,
@@ -371,7 +413,7 @@ impl ConvertDlgState {
     /// The layers the automatic conversion leaves for the user to tick: what they are was read, but not surely.
     fn doubtful_layers(&self, kept: &Store) -> Vec<String> {
         let sure = |r: &Row| kept.layers.contains_key(&r.name.to_lowercase()) || is_annotation(&r.name) || !doubtful(&r.plan);
-        self.rows.iter().filter(|r| r.objects > 0 && r.plan.building().is_some() && !sure(r)).map(|r| r.name.clone()).collect()
+        self.rows.iter().filter(|r| r.seen() && r.plan.building().is_some() && !sure(r)).map(|r| r.name.clone()).collect()
     }
 
     /// The same for the blocks.
@@ -517,7 +559,7 @@ fn read_layers(app: &mut CadApp) {
     let detected = |list: &str, name: &str| plan[list].as_array().and_then(|a| a.iter().find(|x| x["name"] == json!(name))).map(Detected::of);
     let Ok(d) = app.session.doc() else { return };
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-    for e in d.model.iter() {
+    for e in d.model.iter().filter(|e| !cadcraft_engine::made_here(e)) {
         *count.entry(e.common.layer.as_str()).or_default() += 1;
     }
     // The layers that are only inside the blocks of a plan exported from a model (its doors, in the blocks of its walls).
@@ -809,9 +851,10 @@ fn auto_tick(app: &mut CadApp) {
             .filter(|r| {
                 // What was chosen for the layer in another drawing comes first.
                 if let Some(k) = kept.get(&r.name.to_lowercase()) {
-                    return k.kind != "ignore" && r.objects > 0;
+                    return k.kind != "ignore" && r.seen();
                 }
                 !is_annotation(&r.name)
+                    && r.seen()
                     && !unsure.contains(&r.name)
                     && match r.guess.as_str() {
                         "ignore" => false,
@@ -885,7 +928,7 @@ fn doubtful_list(ui: &mut egui::Ui, st: &mut ConvertDlgState, kept: &Store) -> (
     for name in blocks {
         let Some(row) = st.blocks.iter().find(|b| b.name == name) else { continue };
         let role = row.plan.building().map(label).unwrap_or_default();
-        let text = crate::tf!("{n} blocks {name}: {role}. {why}", n = row.count, name = name, role = role, why = doubt_text(&row.plan)).to_string();
+        let text = crate::tf!("Block {name} (× {n}): {role}. {why}", n = row.count, name = name, role = role, why = doubt_text(&row.plan)).to_string();
         let mut on = st.ticked_blocks.contains(&name);
         if ui.checkbox(&mut on, text).changed() {
             changed = true;
@@ -968,15 +1011,11 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, kept: &Store, height:
             }
         }
         let Some(v) = &st.preview else { return };
-        let mut line = |ui: &mut egui::Ui, text: String, at: Option<(f64, f64)>| {
+        let mut line = |ui: &mut egui::Ui, text: String, at: Vec<(f64, f64)>| {
             doubts += 1;
             ui.horizontal(|ui| {
+                ask.show = ask.show.or(next_place(ui, &text, &at));
                 ui.label(RichText::new(text).color(warn));
-                if let Some(a) = at
-                    && ui.small_button(crate::tl!("Show")).clicked()
-                {
-                    ask.show = Some(a);
-                }
             });
         };
         for w in v["warnings"].as_array().into_iter().flatten().take(MAX_WARNINGS) {
@@ -991,27 +1030,27 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, kept: &Store, height:
                 )
                 .to_string()
             };
-            line(ui, text, w["at"][0].as_f64().zip(w["at"][1].as_f64()));
+            line(ui, text, w["at"][0].as_f64().zip(w["at"][1].as_f64()).into_iter().collect());
         }
         let left: Vec<&str> = st.rows.iter().filter(|r| r.ducts.is_some_and(|n| n > 0) && is_annotation(&r.name)).map(|r| r.name.as_str()).collect();
         if !left.is_empty() {
-            line(ui, crate::tf!("Layers left out, they look like annotations: {names}", names = left.join(", ")).to_string(), None);
+            line(ui, crate::tf!("Layers left out, they look like annotations: {names}", names = left.join(", ")).to_string(), Vec::new());
         }
         let unknown: Vec<&BlockRow> = st.blocks.iter().filter(|b| st.block_choices.get(&b.name).is_none_or(|c| c.kind == "ignore")).collect();
         if !unknown.is_empty() {
             let total: u64 = unknown.iter().map(|b| b.count).sum();
-            line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), None);
+            line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), Vec::new());
         }
         let none = st.rows.iter().filter(|r| r.plan.role == "none" && r.objects > 0 && r.ducts.is_none_or(|n| n == 0) && !is_annotation(&r.name)).count();
         if none > 0 {
-            line(ui, crate::tf!("{n} layers are not recognised and stay as they are: choose what each is on the Layers tab", n = none).to_string(), None);
+            line(ui, crate::tf!("{n} layers are not recognised and stay as they are: choose what each is on the Layers tab", n = none).to_string(), Vec::new());
         }
         if let Some(left) = v["blocksLeft"].as_u64().filter(|n| *n > 0) {
-            line(ui, crate::tf!("{n} blocks on ventilation layers are not converted", n = left).to_string(), None);
+            line(ui, crate::tf!("{n} blocks on ventilation layers are not converted", n = left).to_string(), points(&v["blocksLeftAt"]));
         }
         let lines = v["unrecognized"].as_u64().unwrap_or(0);
         if lines > 0 {
-            line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), None);
+            line(ui, crate::tf!("{n} lines are not part of a recognised run", n = lines).to_string(), points(&v["unrecognizedAt"]));
         }
         if doubts == 0 {
             ui.label(crate::tl!("Nothing doubtful: Convert makes everything."));
@@ -1124,6 +1163,14 @@ pub fn convert(app: &mut CadApp) {
         (Some(_), false) => Ok(json!({ "handles": [] })),
         _ => app.run("ductconvert", p),
     };
+    let mut left: Vec<LeftOver> = Vec::new();
+    for l in plan_done.iter().flatten().flat_map(|v| v["done"].as_array()).flatten().flat_map(|step| step["left"].as_array()).flatten() {
+        left.extend(LeftOver::of(l["why"].as_str().unwrap_or(""), &l["count"], &l["at"]));
+    }
+    if let Ok(v) = &done {
+        left.extend(LeftOver::of("Lines that are part of no duct or pipe", &v["unrecognized"], &v["unrecognizedAt"]));
+        left.extend(LeftOver::of("Blocks on ventilation layers not converted", &v["blocksLeft"], &v["blocksLeftAt"]));
+    }
     let plan_text = match &plan_done {
         Some(Ok(v)) => Some(plan_summary(v)),
         Some(Err(e)) => Some(e.clone()),
@@ -1137,14 +1184,11 @@ pub fn convert(app: &mut CadApp) {
                 if hvac_asked || plan_done.is_none() {
                     text.push_str(&crate::tf!("{n} objects created. The originals are hidden; Undo brings them back and removes the new objects.", n = n));
                 }
-                if let Some(left) = v["blocksLeft"].as_u64().filter(|n| *n > 0) {
-                    text.push('\n');
-                    text.push_str(&crate::tf!("{n} blocks on ventilation layers are not converted", n = left));
-                }
                 for p in v["problems"].as_array().into_iter().flatten() {
                     text.push('\n');
                     text.push_str(p.as_str().unwrap_or(""));
                 }
+                st.left = left;
                 (st.message, st.error) = (Some(text), v["problems"].as_array().is_some_and(|p| !p.is_empty()));
                 // Layers changed by hand are converted the same way in the next drawing.
                 for name in &st.ticked {
@@ -1166,6 +1210,9 @@ pub fn convert(app: &mut CadApp) {
                 }
                 // A second click would draw them again.
                 st.preview = None;
+                st.ticked.clear();
+                st.ticked_blocks.clear();
+                st.picked_blocks.clear();
             }
             Err(e) => st.fail(e),
         }
@@ -1670,7 +1717,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let warn = Tokens::get().warn;
     let (mut ticks, mut unit_changed, mut convert_clicked, mut zoom, mut edited) = (false, false, false, false, false);
     let mut layer_set = None;
-    let mut guide = false;
+    let (mut guide, mut again) = (false, false);
     let mut switched = false;
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
@@ -1762,7 +1809,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         let height = (room - (room * 0.4).max(210.0)).max(120.0);
         if st.tab == Tab::Auto {
             let a = auto_panel(ui, st, kept, height);
-            ticks |= a.again || a.ticked;
+            again = a.again;
+            ticks |= a.ticked;
             edited |= a.edited;
             show = show.or(a.show);
             shown_run = a.run;
@@ -1813,7 +1861,21 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.checkbox(&mut st.keep_originals, crate::tl!("Keep the originals visible"));
         });
         if let Some(m) = &st.message {
-            ui.label(if st.error { RichText::new(m).color(warn) } else { RichText::new(m) });
+            // A report is as long as what was made: it scrolls, and leaves room for what is below it.
+            let height = if st.preview.is_none() { f32::INFINITY } else { ui.available_height() * 0.4 };
+            egui::ScrollArea::vertical().id_salt("convert_report").max_height(height).show(ui, |ui| {
+                if !st.left.is_empty() {
+                    ui.label(RichText::new(crate::tl!("Left as they were: go and see")).strong());
+                    for l in &st.left {
+                        ui.horizontal_wrapped(|ui| {
+                            show = show.or(next_place(ui, &l.why, &l.at));
+                            ui.label(RichText::new(format!("{}: {}", crate::i18n::t(&l.why), l.count)).color(warn));
+                        });
+                    }
+                    ui.separator();
+                }
+                ui.label(if st.error { RichText::new(m).color(warn) } else { RichText::new(m) });
+            });
         }
         let has_wall_layers = !st.wall_layers().is_empty();
         let Some(v) = &st.preview else { return };
@@ -2021,7 +2083,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     } else if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
         highlight(app);
     }
-    if ticks || unit_changed {
+    if again {
+        read_layers(app);
+        auto_tick(app);
+    } else if ticks || unit_changed {
         ticked_changed(app);
     } else if edited {
         refresh(app);

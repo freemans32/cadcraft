@@ -8,6 +8,7 @@
 //! with) and one step in [`STEPS`]; the test at the end fails for an object-making command that is in neither this table nor
 //! [`NOT_CONVERTED`], so a new tool is not forgotten.
 
+use super::planleft::Left;
 use std::collections::BTreeMap;
 
 use cadcraft_doc::{BlockBox, DOOR_WORDS, Drawing, Entity, EntityKind, Handle, WINDOW_WORDS};
@@ -160,7 +161,7 @@ pub fn specs() -> Vec<CommandSpec> {
          roles? ([ids]: convert only these), rooms? (find the rooms after the walls, default true), wallLayerTypes? ({\"340\": [\"Exterior render\", \"Clay brick\", \"Glass wool\"]}: the type of each layer of the walls of a thickness), wallStack? (true: every wall side by side is added up), wallCombine? ([[\"120\", \"220\"]]: the walls of these thicknesses that touch are added up), wallHeight? (mm, default 2500: the height of the walls), wallSingle? (mm: the lines of the wall layers with no face across from them are walls of this thickness, default 0 = left), wallStyles? ({\"72\": \"Partition 72/48\"}: the library \
          style of the walls of a thickness, the nearest by default), aside? (set the converted blocks aside on a frozen layer and turn off the layers \
          that were converted entirely, default true)} → {roles: [{id, label, group}], layers: [{name, objects, role, how (name|content|none), doubt?}], blocks: [{name, count, \
-         role, how, doubt?}], warnings, unit, unitDeclared, done? ([{role, label, made, skipped, notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
+         role, how, doubt?}], warnings, unit, unitDeclared, done? ([{role, label, made, skipped, left: [{why, count, at: [[x, y]]}], notes}], when applied)}. A role is one of the ids in `roles`, `hvac:<kind>` for a \
          block or `none`.",
     )]
 }
@@ -251,7 +252,8 @@ fn scan(d: &Drawing, layers: &BTreeMap<String, String>, blocks: &BTreeMap<String
         Some(chosen) => ELEMENTS.contains(&chosen.as_str()),
         None => named_roles(layer).first().is_some_and(|r| ELEMENTS.contains(r)),
     };
-    for e in d.model.iter() {
+    // What CADCraft made is no part of the plan to convert.
+    for e in d.model.iter().filter(|e| !super::planelements::made_here(e)) {
         out.count(e, &e.common.layer);
         let EntityKind::Insert(i) = &e.kind else { continue };
         let name = block_name(&i.block);
@@ -260,7 +262,6 @@ fn scan(d: &Drawing, layers: &BTreeMap<String, String>, blocks: &BTreeMap<String
             None => by_layer(&e.common.layer) && detect_block(&name, "none").0 == "none",
         };
         if element
-            && !super::planelements::made_here(e)
             && let Some(b) = d.block(&i.block)
         {
             for x in b.entities.iter() {
@@ -623,9 +624,19 @@ impl Assign {
 #[derive(Default)]
 struct Done {
     made: usize,
-    skipped: usize,
+    left: Left,
     notes: Vec<String>,
 }
+
+// Why something was left: the window translates these.
+const NO_WALL: &str = "Doors or windows with no wall under them";
+const NO_ROOM: &str = "Doors or windows that do not fit in their wall";
+const NOTHING_MADE: &str = "Shapes nothing could be made of";
+const SMALL_ROOF: &str = "Outlines too small to be the roof";
+const NO_MODEL: &str = "Blocks or outlines that are no model of the catalogue";
+const NOT_CLOSED: &str = "Rooms not closed by walls";
+const LOOSE_LINES: &str = "Lines that are part of no duct or pipe";
+const NOT_UNITS: &str = "Blocks on ventilation layers not converted";
 
 /// Runs a command inside the conversion: its undo step is the conversion's, not its own.
 fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
@@ -701,14 +712,15 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
     };
     let r = exec(s, "openingconvert", &json!({ "doors": words(DOOR_WORDS, "door"), "windows": words(WINDOW_WORDS, "window"), "apply": true }))?;
     let created = r["created"].as_array().map_or(0, Vec::len);
-    let skipped = r["skipped"].as_array().map_or(0, Vec::len);
-    let mut done = Done { made: created, skipped, ..Done::default() };
+    let mut done = Done { made: created, ..Done::default() };
     let mm = units_mm(s.doc()?);
     // A block the wall was too short for (the plan's walls stop at the doorway): the gap is closed and the opening put in again.
     let left: Vec<String> = r["skipped"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
     for c in r["found"].as_array().into_iter().flatten().filter(|c| c["handle"].as_str().is_some_and(|h| left.iter().any(|l| l == h))) {
+        let place = c["at"][0].as_f64().zip(c["at"][1].as_f64()).map(|(x, y)| Vec2::new(x, y));
         let (Some(x), Some(y), Some(w), Some(kind), Some(block)) = (c["at"][0].as_f64(), c["at"][1].as_f64(), c["width"].as_f64(), c["type"].as_str(), c["handle"].as_str())
         else {
+            done.left.add(NO_WALL, place);
             continue;
         };
         // A door's box has its swing in it: its centre is beside the wall, the opening is on the wall's line.
@@ -716,15 +728,17 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
         let path = s.doc()?.model.iter().find(|e| Some(e.handle) == wall).and_then(|e| wall_path(e));
         let at = path.map_or(Vec2::new(x, y), |p| wall_line_point(&[p], Vec2::new(x, y)));
         if !bridge_gap(s, at, w, wall) && c["inGap"] == json!(true) && s.doc()?.wall_under(at, 1e-6).is_none_or(|h| h.foot.dist(at) * mm > 1.0) {
+            done.left.add(NO_WALL, place);
             continue;
         }
         let flips = json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"] });
         if add_opening(s, at, kind, w, &flips).is_ok() {
             done.made += 1;
-            done.skipped -= 1;
             if let Some(h) = Handle::parse_hex(block) {
                 set_aside(s, &[h])?;
             }
+        } else {
+            done.left.add(NO_ROOM, place);
         }
     }
     // Doors and windows drawn as lines (a swing arc, a few rectangles) are made from their shapes.
@@ -738,12 +752,9 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
     let (made, left, stroked) = lines?;
     let swung = swung?;
     done.made += made + swung;
-    done.skipped += left;
+    done.left.append(left);
     if swung > 0 {
         done.notes.push("Some doors were known by their swing alone, on a layer whose name does not say it.".into());
-    }
-    if done.skipped > 0 {
-        done.notes.push("Some doors or windows are not on a wall and were left.".into());
     }
     if made > 0 {
         done.notes.push("Doors and windows drawn as lines were made from their shapes: check the side each opens to.".into());
@@ -1037,17 +1048,17 @@ fn gap_windows(gaps: &[Gap], strokes: &[(Vec2, Vec2, Option<usize>)], mm: f64) -
 
 /// Doors from the swing arcs of the door layers, windows from the grouped rectangles of the window layers, each put on the wall it touches.
 /// Returns how many were made, how many were left (no wall near) and how many of the made are windows found in a gap of the walls.
-fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize)> {
+fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)> {
     let (door_layers, window_layers) = (a.layers_of("door").to_vec(), a.layers_of("window").to_vec());
     if door_layers.is_empty() && window_layers.is_empty() {
-        return Ok((0, 0, 0));
+        return Ok((0, Left::default(), 0));
     }
     let d = s.doc()?;
     let mm = units_mm(d);
     let near = 450.0 / mm;
     let walls: Vec<Vec<Vec2>> = d.model.iter().filter_map(|e| wall_path(e)).collect();
     if walls.is_empty() {
-        return Ok((0, 0, 0));
+        return Ok((0, Left::default(), 0));
     }
     let mut todo: Vec<(&str, Vec2, f64)> = Vec::new();
     for e in d.model.iter() {
@@ -1057,7 +1068,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
             let ends = [c.start, c.end].map(|t| c0 + Vec2::from_angle(t) * c.radius);
             let mids = ends.map(|p| (c0 + p) / 2.0);
             let (best, dist) = mids.into_iter().map(|m| (m, wall_distance(&walls, m))).min_by(|x, y| x.1.total_cmp(&y.1)).unwrap_or((c0, f64::INFINITY));
-            todo.push(("door", wall_line_point(&walls, best), if dist <= 1.3 * near { c.radius * mm } else { -1.0 }));
+            todo.push(if dist <= 1.3 * near { ("door", wall_line_point(&walls, best), c.radius * mm) } else { ("door", best, -1.0) });
         }
     }
     // A door drawn as its leaf alone, a thin rectangle: as wide as the leaf is long, unless a swing arc already gave that door.
@@ -1074,8 +1085,8 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
         if !(500.0..=1500.0).contains(&long) || short > 200.0 || todo.iter().any(|(k, at, _)| *k == "door" && at.dist(centre) * mm < 600.0) {
             continue;
         }
-        let on = wall_line_point(&walls, centre);
-        todo.push(("door", on, if wall_distance(&walls, centre) <= 1.3 * near { long } else { -1.0 }));
+        let on = wall_distance(&walls, centre) <= 1.3 * near;
+        todo.push(if on { ("door", wall_line_point(&walls, centre), long) } else { ("door", centre, -1.0) });
     }
     // Windows drawn as closed outlines on a wall that runs through them; those in a gap are made from the gap below.
     let gaps = wall_gaps(d, mm);
@@ -1096,13 +1107,13 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
         if long < 300.0 {
             continue;
         }
-        let on_wall = wall_line_point(&walls, centre);
-        todo.push(("window", on_wall, if (300.0..=4000.0).contains(&long) && wall_distance(&walls, centre) <= 2.0 * near { long } else { -1.0 }));
+        let on = (300.0..=4000.0).contains(&long) && wall_distance(&walls, centre) <= 2.0 * near;
+        todo.push(if on { ("window", wall_line_point(&walls, centre), long) } else { ("window", centre, -1.0) });
     }
-    let (mut made, mut left) = (0, 0);
+    let (mut made, mut left) = (0, Left::default());
     for (kind, at, width) in todo.into_iter().take(MAX_MADE) {
         if width < 0.0 {
-            left += 1;
+            left.add(NO_WALL, Some(at));
             continue;
         }
         let place = |s: &mut Session| add_opening(s, at, kind, width, &json!({}));
@@ -1113,7 +1124,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
         if placed.is_ok() {
             made += 1;
         } else {
-            left += 1;
+            left.add(NO_ROOM, Some(at));
         }
     }
     // Windows drawn as lines in the gaps the wall lines leave (the doors are in theirs by now).
@@ -1149,7 +1160,7 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, usize, usize
             made += 1;
             stroked += 1;
         } else {
-            left += 1;
+            left.add(NO_ROOM, Some(at));
         }
     }
     Ok((made, left, stroked))
@@ -1340,9 +1351,10 @@ fn bridge_gap(s: &mut Session, at: Vec2, width_mm: f64, wall: Option<Handle>) ->
 fn step_runs(s: &mut Session, a: &Assign, role: &str, command: &str, note: &str) -> Result<Done> {
     let mut done = Done::default();
     for points in runs(s.doc()?, a.layers_of(role)).into_iter().take(MAX_MADE) {
+        let first = points.first().map(|p| Vec2::new(p[0], p[1]));
         match exec(s, command, &json!({ "points": points })) {
             Ok(_) => done.made += 1,
-            Err(_) => done.skipped += 1,
+            Err(_) => done.left.add(NOTHING_MADE, first),
         }
     }
     if done.made > 0 {
@@ -1469,15 +1481,16 @@ fn step_outlines(s: &mut Session, a: &Assign, role: &str, command: &str, extra: 
     let drawing_area = (ext.max.x - ext.min.x) * (ext.max.y - ext.min.y);
     for o in outlines(s.doc()?, a.layers_of(role), role == "roof").into_iter().take(MAX_MADE) {
         // A roof much smaller than the drawing is a canopy or a detail drawn on the roof layer, not the roof of the building.
-        let area = match &o {
-            Outline::Points(v) => Some(polygon_area(v)),
+        let corners = match &o {
+            Outline::Points(v) => v.clone(),
             Outline::Handle(h) => match s.doc()?.entity(*h).map(|e| &e.kind) {
-                Some(EntityKind::LwPolyline(p)) => Some(polygon_area(&p.vertices.iter().map(|v| v.p).collect::<Vec<_>>())),
-                _ => None,
+                Some(EntityKind::LwPolyline(p)) => p.vertices.iter().map(|v| v.p).collect(),
+                _ => Vec::new(),
             },
         };
-        if role == "roof" && area.is_some_and(|a| a < drawing_area * 0.02) {
-            done.skipped += 1;
+        let first = corners.first().copied();
+        if role == "roof" && !corners.is_empty() && polygon_area(&corners) < drawing_area * 0.02 {
+            done.left.add(SMALL_ROOF, first);
             let note = "A very small outline on the roof layer was not made a roof: draw a canopy in Edit Roof if it is one.";
             if !done.notes.iter().any(|n| n == note) {
                 done.notes.push(note.into());
@@ -1493,7 +1506,7 @@ fn step_outlines(s: &mut Session, a: &Assign, role: &str, command: &str, extra: 
         }
         match exec(s, command, &p) {
             Ok(_) => done.made += 1,
-            Err(_) => done.skipped += 1,
+            Err(_) => done.left.add(NOTHING_MADE, first),
         }
     }
     if done.made > 0 {
@@ -1663,7 +1676,7 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
         let (w, d) = (b.width * mm, b.depth * mm);
         let near = |at: Vec2| texts.iter().any(|(p, t)| p.dist(at) * mm < 1500.0 && says(t, NOT_FURNITURE));
         if models.get(&name).is_none() && (says(&name.to_lowercase(), NOT_FURNITURE) || near(b.centre)) {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(b.centre));
             let note = "A projector or a light is left as its symbol: the catalogue has no model for it.";
             if !done.notes.iter().any(|n| n == note) {
                 done.notes.push(note.into());
@@ -1677,7 +1690,7 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
             None => furniture_ids(&name).unwrap_or_else(|| cadcraft_doc::furniture_models().iter().map(|m| m.id).collect()),
         };
         let Some((model, turned)) = nearest_model(&ids, w, d) else {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(b.centre));
             continue;
         };
         let (rotation, depth) = if turned { (b.rotation + std::f64::consts::FRAC_PI_2, b.width) } else { (b.rotation, b.depth) };
@@ -1689,7 +1702,7 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
             done.made += 1;
             converted.push(h);
         } else {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(b.centre));
         }
     }
     // Furniture drawn as closed outlines (a rectangle for a unit, a table…): each is the model nearest in size, turned as its first side.
@@ -1713,12 +1726,12 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
     for (h, centre, w0, d0, rot) in outlines {
         let (w, d) = (w0 * mm, d0 * mm);
         if !(150.0..=4000.0).contains(&w) || !(150.0..=4000.0).contains(&d) {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(centre));
             continue;
         }
         let ids: Vec<&'static str> = cadcraft_doc::furniture_models().iter().map(|m| m.id).collect();
         let Some((model, turned)) = nearest_model(&ids, w, d) else {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(centre));
             continue;
         };
         let (rotation, depth, width_mm, depth_mm) =
@@ -1730,7 +1743,7 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
             done.made += 1;
             converted.push(h);
         } else {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(centre));
         }
     }
     if aside {
@@ -1749,7 +1762,7 @@ fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Res
     for (h, name, b) in list {
         let chosen = kinds.get(&name).and_then(Value::as_str).and_then(cadcraft_doc::SanitaryKind::parse).map(cadcraft_doc::SanitaryKind::name);
         let Some(kind) = chosen.or_else(|| sanitary_kind(&name)) else {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(b.centre));
             continue;
         };
         let at = back_of(&b, b.depth, b.rotation);
@@ -1759,7 +1772,7 @@ fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Res
             done.made += 1;
             converted.push(h);
         } else {
-            done.skipped += 1;
+            done.left.add(NO_MODEL, Some(b.centre));
         }
     }
     if aside {
@@ -1776,10 +1789,9 @@ fn step_rooms(s: &mut Session, a: &Assign) -> Result<Done> {
     layers.push(cadcraft_doc::WALL_LAYER.to_string());
     let r = exec(s, "spacedetect", &json!({ "layers": layers, "apply": true }))?;
     let made = r["rooms"].as_array().map_or(0, |a| a.iter().filter(|x| x["handle"].is_string()).count());
-    let skipped = r["skipped"].as_array().map_or(0, Vec::len);
-    let mut done = Done { made, skipped, ..Done::default() };
-    if skipped > 0 {
-        done.notes.push("Some rooms are not closed by walls and were left.".into());
+    let mut done = Done { made, ..Done::default() };
+    for room in r["skipped"].as_array().into_iter().flatten() {
+        done.left.add(NOT_CLOSED, room["at"][0].as_f64().zip(room["at"][1].as_f64()).map(|(x, y)| Vec2::new(x, y)));
     }
     Ok(done)
 }
@@ -1818,12 +1830,12 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
     let r = exec(s, "ductconvert", &json!({ "layers": layers, "blocks": blocks, "unit": unit, "apply": true }))?;
     let mut done = Done {
         made: r["handles"].as_array().map_or(0, Vec::len),
-        skipped: r["unrecognized"].as_u64().unwrap_or(0) as usize,
+        left: Left::default(),
         notes: r["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).take(10).collect(),
     };
-    if r["blocksLeft"].as_u64() > Some(0) {
-        done.notes.push("Some blocks on ventilation layers are not converted.".into());
-    }
+    let count = |k: &str| r[k].as_u64().unwrap_or(0) as usize;
+    done.left.lines(LOOSE_LINES, count("unrecognized"), &r["unrecognizedAt"]);
+    done.left.lines(NOT_UNITS, count("blocksLeft"), &r["blocksLeftAt"]);
     Ok(done)
 }
 
@@ -1908,11 +1920,12 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let walls = json!({ "styles": wall_styles, "layerTypes": p.get("wallLayerTypes"), "stack": p.get("wallStack"), "combine": p.get("wallCombine"), "furnitureModels": p.get("furnitureModels"), "height": p.get("wallHeight"), "sanitaryKinds": p.get("sanitaryKinds") });
         match run_step(s, id, &assign, aside, rooms, &walls, p.get("wallSingle").and_then(Value::as_f64).unwrap_or(0.0)) {
             Ok(Some(mut d)) => {
+                let skipped = d.left.count();
                 // A layer made entirely into objects is turned off, so the drawing shows them and not the lines they came from.
                 // Doors and windows drawn as lines leave a few that fit no wall: when most were made, the layer is turned off all the same.
-                let mostly = *id == "door" && d.made >= d.skipped;
-                if aside && d.made > 0 && (d.skipped == 0 || mostly) && ASIDE_BY_TURNING_OFF.contains(id) {
-                    if d.skipped > 0 {
+                let mostly = *id == "door" && d.made >= skipped;
+                if aside && d.made > 0 && (skipped == 0 || mostly) && ASIDE_BY_TURNING_OFF.contains(id) {
+                    if skipped > 0 {
                         d.notes.push("Some were not converted and are hidden with their layer: turn it on to see them.".into());
                     }
                     let roles: &[&str] = if *id == "door" { &["door", "window"] } else { &[id] };
@@ -1923,13 +1936,13 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                             turned_off.push(layer.clone());
                         }
                     }
-                } else if d.made > 0 && d.skipped > 0 && ASIDE_BY_TURNING_OFF.contains(id) {
+                } else if d.made > 0 && skipped > 0 && ASIDE_BY_TURNING_OFF.contains(id) {
                     d.notes.push("Some objects were not converted: their layer was left on.".into());
                 }
-                done.push(json!({ "role": id, "label": name, "made": d.made, "skipped": d.skipped, "notes": d.notes }))
+                done.push(json!({ "role": id, "label": name, "made": d.made, "skipped": skipped, "left": d.left.json(), "notes": d.notes }))
             }
             Ok(None) => {}
-            Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "notes": [], "error": e.to_string() })),
+            Err(e) => done.push(json!({ "role": id, "label": name, "made": 0, "skipped": 0, "left": [], "notes": [], "error": e.to_string() })),
         }
     }
     // Those made into objects are set aside whole, last: the rooms are traced on what they show too.
