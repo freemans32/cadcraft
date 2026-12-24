@@ -826,3 +826,56 @@ fn a_trunk_is_cut_at_every_branch_of_the_conversion() {
     }
     assert_eq!(ends(&by_hand), made);
 }
+
+/// The assembly of a unit whose supply diffuser has a name that says nothing: its layer, its size and its outline say it. The same block on a
+/// layer that says nothing, or too big, is left; the axes drawn through the unit are not its body.
+#[test]
+fn a_diffuser_with_a_name_that_says_nothing_is_known_by_its_layer() {
+    let mut unit = outline("Appareils", 500.0);
+    unit.extend([
+        ("Soufflage", reference("ZK77", [2000.0, 0.0], 0.0, 1.0)),
+        ("Reprise", reference("Grille 600x600", [-2000.0, 0.0], 0.0, 1.0)),
+        ("AXES", seg([-9000.0, 0.0], [9000.0, 0.0])),
+    ]);
+    let blocks = || vec![("ZK77", outline("0", 300.0)), ("Grille 600x600", outline("0", 300.0)), ("*U7", unit.clone())];
+    let on = |layer: &str| cadcraft_doc::Common { layer: layer.into(), ..Default::default() };
+    let made = |layer: &str, scale: f64| {
+        let mut s = with_blocks(&["Soufflage", "Reprise", "Appareils", "AXES", "Divers"], blocks());
+        let mut r = reference("ZK77", [0.0, 9000.0], 0.4, 1.0);
+        if let cadcraft_doc::EntityKind::Insert(i) = &mut r {
+            i.scale = cadcraft_doc::geom::Vec3::new(scale, scale, 1.0);
+        }
+        s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on(layer), r).unwrap();
+        let seen = s.execute("ductconvert", &json!({ "preview": true })).unwrap();
+        seen["blocks"].as_array().unwrap().iter().find(|b| b["name"] == "ZK77").map(|b| b["guess"].clone()).unwrap_or_default()
+    };
+    assert_eq!(made("Soufflage", 1.0), "supplyTerminal");
+    assert_eq!(made("Reprise", 1.0), "extractTerminal");
+    assert_eq!(made("Divers", 1.0), "ignore");
+    assert_eq!(made("Soufflage", 5.0), "ignore", "3 m wide: no diffuser");
+
+    let mut s = with_blocks(&["Soufflage", "Reprise", "Appareils", "AXES"], blocks());
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on("Appareils"), reference("*U7", [10000.0, 0.0], 0.0, 1.0)).unwrap();
+    s.execute("planconvert", &json!({ "apply": true })).unwrap();
+    let d = s.doc().unwrap();
+    let mut airs: Vec<String> = d.model.iter().filter_map(|e| cadcraft_doc::air_terminal_of(e)).map(|t| format!("{:?}", t.air)).collect();
+    airs.sort();
+    assert_eq!(airs.len(), 2, "a return grille and a supply diffuser: {airs:?}");
+    assert_ne!(airs[0], airs[1]);
+    let units: Vec<_> = d.model.iter().filter_map(|e| cadcraft_doc::equipment_of(e)).collect();
+    assert_eq!(units.len(), 1, "the unit between them");
+}
+
+/// The size of a refrigerant link is often a block holding a text: it is read where the reference puts it.
+#[test]
+fn a_label_drawn_as_a_block_gives_its_size() {
+    let mut drawn = metric_on("X");
+    drawn.execute("text", &json!({ "at": [0, 0], "height": 100, "text": "3/8\" - 5/8\"" })).unwrap();
+    let text = drawn.doc().unwrap().model.iter().next().unwrap().kind.clone();
+    let mut s = with_blocks(&["Liaisons VRV"], vec![("*U9", vec![("0", text)])]);
+    let on = || cadcraft_doc::Common { layer: "Liaisons VRV".into(), ..Default::default() };
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on(), seg([50_000.0, 0.0], [58_000.0, 0.0])).unwrap();
+    s.doc_mut().unwrap().add(&cadcraft_doc::Space::Model, on(), reference("*U9", [53_000.0, 150.0], 0.0, 1.0)).unwrap();
+    let r = s.execute("ductconvert", &json!({ "layers": [{ "name": "Liaisons VRV", "as": "refrigerantPair" }], "preview": true })).unwrap();
+    assert!(runs(&r)[0].0.contains("3/8"), "{}", r["runs"]);
+}

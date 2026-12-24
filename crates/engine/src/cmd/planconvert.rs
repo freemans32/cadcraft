@@ -320,6 +320,8 @@ type Unit = (&'static str, f64, i64);
 struct Ducts {
     shapes: BTreeMap<String, u64>,
     said: bool,
+    /// The blocks whose name says nothing that are a terminal by their layer, their size and their outline, or a unit by the terminals they hold.
+    read: std::collections::BTreeSet<String>,
 }
 
 fn detect_layer(name: &str, c: &Content, ducts: &Ducts) -> (String, &'static str, Option<String>) {
@@ -360,7 +362,8 @@ fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<S
         Some("sanitary")
     } else if furniture_ids(&n).is_some() {
         Some("furniture")
-    } else if says(&n, role("column").map_or(&[], |r| r.words)) {
+    } else if layer_role != "hvac" && says(&n, role("column").map_or(&[], |r| r.words)) {
+        // (A riser on a ventilation layer is called a column too.)
         Some("column")
     } else if hvac_block_guess(name) != "ignore" {
         Some("hvac")
@@ -392,7 +395,14 @@ fn ducts_found(s: &mut Session, layers: &BTreeMap<String, Content>, unit: &str) 
     let said = r["labelled"].as_u64() > Some(0) || layers.keys().any(|n| says_air(n)) || r["blocks"].as_array().into_iter().flatten().any(block);
     // The widths of the ducts give the unit too, on a plan that has some.
     let unit = r["unit"].as_str().filter(|_| said).and_then(|u| super::planunit::ALL.into_iter().find(|x| x.0 == u));
-    (Ducts { shapes, said }, unit)
+    let read = r["blocks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|b| b["fromLayer"] == json!(true) || b["guess"] == "ducted")
+        .filter_map(|b| b["name"].as_str().map(str::to_string))
+        .collect();
+    (Ducts { shapes, said, read }, unit)
 }
 
 /// The roles the caller gave under `key`, by name in lower case.
@@ -441,6 +451,9 @@ fn analyse(s: &mut Session, p: &Value) -> Result<Analysis> {
     for (name, (count, layer)) in &blocks {
         let on = role_of_layer.get(layer.as_str()).copied().unwrap_or("none");
         let (mut role, mut how, mut doubt) = detect_block(name, on);
+        if role == "none" && ducts.read.contains(name) {
+            (role, how, doubt) = ("hvac".into(), "content", Some("fromLayer".into()));
+        }
         if let Some(chosen) = block_over.get(&name.to_lowercase()) {
             role = chosen.clone();
             how = "chosen";
@@ -1149,11 +1162,9 @@ fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<usize> {
     let mm = units_mm(s.doc()?);
     let found = swings(s.doc()?, mm, &|l| same(l, &a.silent), &|b| !same(&block_name(b), &a.named_blocks));
     let (mut made, mut used) = (0, Vec::new());
-    for swing in found.iter().take(MAX_MADE) {
-        // The walls and the openings are read again for each: the last door closed a gap.
-        let d = s.doc()?;
-        let (mut ends, mut segs) = (Vec::new(), Vec::new());
-        for e in d.model.iter() {
+    let (mut ends, mut segs) = (Vec::new(), Vec::new());
+    if !found.is_empty() {
+        for e in s.doc()?.model.iter() {
             let (Some(path), Some(w)) = (wall_path(e), cadcraft_doc::wall_of(e)) else { continue };
             let thick = w.style.thickness();
             segs.extend(path.windows(2).map(|p| (p[0], p[1], thick)));
@@ -1163,12 +1174,19 @@ fn swing_doors(s: &mut Session, a: &Assign, aside: bool) -> Result<usize> {
                 }
             }
         }
+    }
+    for swing in found.iter().take(MAX_MADE) {
         let Some(door) = doorway(swing, &found, &ends, &segs, mm) else { continue };
         let end = &ends[door.wall];
+        // The other leaf of a double door already closed this gap.
+        if segs.iter().any(|(a, b, t)| super::roof::dist_to_segment(door.at, *a, *b) * mm < t / 2.0) {
+            continue;
+        }
         let piece = json!({ "points": [[end.at.x, end.at.y], [door.to.x, door.to.y]], "style": end.style, "height": end.height, "justification": "center" });
         if exec(s, "walladd", &piece).is_err() {
             continue;
         }
+        segs.push((end.at, door.to, end.thick));
         let kind = if door.double { "doubleDoor" } else { "door" };
         let hung = hung_as(s.doc()?, swing, door.at);
         if add_opening(s, door.at, kind, door.width * mm, &hung).is_ok() {
@@ -1767,7 +1785,7 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
     let seen = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
     for b in seen["blocks"].as_array().into_iter().flatten() {
         let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
-        let assembly = b["nested"] == json!(true) || kind == "ducted";
+        let assembly = b["nested"] == json!(true) || kind == "ducted" || (b["fromLayer"] == json!(true) && a.blocks.get("hvac").is_some_and(|l| l.iter().any(|n| block_name(n) == name)));
         if assembly && kind != "ignore" && !blocks.iter().any(|x| x["name"] == json!(name)) {
             blocks.push(json!({ "name": name, "as": kind }));
         }

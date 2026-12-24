@@ -943,4 +943,18 @@ fn a_swing_in_the_gap_of_a_wall_is_a_door_whatever_its_layer() {
     assert_eq!(made("Calque 12", 400.0).0, 0, "an arc much smaller than the gap is no door");
     // A layer that says what it holds is believed.
     assert_eq!(made("COTES", 900.0).0, 0);
+
+    // Two leaves of 900 in one gap of 1800 are one door.
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for x in [0, 4800] {
+        on(&mut s, "A-MURS", "pline", json!({ "points": [[x, 0], [x + 3000, 0], [x + 3000, 200], [x, 200]], "closed": true }));
+    }
+    for (hinge, start) in [(3000, 0.0), (4800, 90.0)] {
+        on(&mut s, "Calque 12", "arc", json!({ "center": [hinge, 200], "radius": 900, "start": start, "end": start + 90.0 }));
+    }
+    s.execute("planconvert", &json!({ "apply": true })).unwrap();
+    let doors: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::opening_of(e)).collect();
+    assert_eq!(doors.iter().map(|o| o.kind).collect::<Vec<_>>(), [cadcraft_doc::OpeningKind::DoubleDoor]);
+    assert_eq!(s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count(), 3, "the gap is closed once");
 }
