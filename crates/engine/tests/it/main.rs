@@ -195,6 +195,7 @@ mod pick_text;
 mod pickdrag;
 mod convertfiles;
 mod pipecircuit;
+mod projectsteps;
 mod wallholes;
 mod pipe;
 mod pipe_riser;

@@ -20,9 +20,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new(CMD, "Convert Several Drawings", run)
             .params(
                 "{files: [paths], plan?: the parameters of PLANCONVERT with `layers`, `blocks` and `roles`, ducts?: the parameters of DUCTCONVERT with `layers` and `blocks`, \
-                 suffix? (default \" - converted\"), overwrite?: bool} → {files: [{path, saved, objects, layersUnknown, problems} | {path, error, exists? (the copy is already there: nothing was done)}]}: each drawing is converted with \
+                 suffix? (default \" - converted\"), overwrite?: bool} → {files: [{path, saved, objects, layersUnknown, blocksUnknown, problems} | {path, error, exists? (the copy is already there: nothing was done)}]}: each drawing is converted with \
                  the choices made for another one: a layer is found by its name, whatever its storey (RDC, R+1, SS1…) and the drawing it came from; a layer nothing was chosen for is left \
-                 as it is and counted; the result is saved beside the drawing, which is not changed",
+                 as it is and counted, a block nothing was chosen for is read by its name and counted; the result is saved beside the drawing, which is not changed",
             )
             .noundo(),
     ]
@@ -115,6 +115,14 @@ fn convert(path: &str, saved: &Path, p: &Value) -> Result<Value> {
     s.execute("open", &json!({ "path": path }))?;
     let read = s.execute("planconvert", &json!({}))?;
     let layers: Vec<String> = read["layers"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str().map(str::to_string)).collect();
+    // The blocks nothing was chosen for, read by their names as in a drawing converted alone: they are counted.
+    let named = |b: &Value| {
+        let n = b["name"].as_str().unwrap_or_default();
+        let plan = p["plan"]["blocks"].as_object().is_some_and(|m| m.keys().any(|k| k.eq_ignore_ascii_case(n)));
+        plan || p["ducts"]["blocks"].as_array().into_iter().flatten().any(|d| d["name"].as_str().is_some_and(|k| k.eq_ignore_ascii_case(n)))
+    };
+    let read_as = |b: &&Value| !matches!(b["role"].as_str(), None | Some("none" | "ignore" | "hvac"));
+    let blocks_unknown = read["blocks"].as_array().into_iter().flatten().filter(read_as).filter(|b| p["plan"].is_object() && !named(b)).count();
     let before = s.doc()?.model.len();
     let mut problems: Vec<Value> = Vec::new();
     let mut unknown = 0;
@@ -137,7 +145,7 @@ fn convert(path: &str, saved: &Path, p: &Value) -> Result<Value> {
     }
     let made = s.doc()?.model.len().saturating_sub(before);
     s.execute("saveas", &json!({ "path": saved.to_string_lossy(), "overwrite": true }))?;
-    Ok(json!({ "path": path, "saved": saved.to_string_lossy(), "objects": made, "layersUnknown": unknown, "problems": problems }))
+    Ok(json!({ "path": path, "saved": saved.to_string_lossy(), "objects": made, "layersUnknown": unknown, "blocksUnknown": blocks_unknown, "problems": problems }))
 }
 
 fn run(_: &mut Session, p: &Value) -> Result<Value> {

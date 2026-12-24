@@ -5297,3 +5297,11 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Layers the first plan did not have, left as they are: {n}; places to check: {p}	Calques inconnus du premier plan, laissés tels quels : {n} ; endroits à vérifier : {p}
 	Convert Several Drawings	Convertir plusieurs dessins
 	{name}: left alone, {copy} is already there	{name} : laissé tel quel, {copy} existe déjà
+	Blocks the first plan did not have, read by their names: {n}	Blocs que le premier plan n'avait pas, lus d'après leur nom : {n}
+	The walls of the drawing. With none, convert the plan.	Les murs du dessin. S'il n'y en a pas, convertissez le plan.
+	The rooms of the drawing: found by their names in the window of the heating load.	Les pièces du dessin : trouvées d'après leur nom dans la fenêtre du bilan thermique.
+	The heated rooms whose heating load is worked out.	Les pièces chauffées dont le bilan est calculé.
+	The ducts and pipes that have their flow: Size Ducts and Size Pipes give it.	Les gaines et tuyaux qui ont leur débit : Dimensionner les gaines et Dimensionner les tuyauteries le donnent.
+	The quantities of everything drawn.	Les quantités de tout ce qui est dessiné.
+	{step}: to do	{step} : à faire
+	Project Steps	Étapes du projet

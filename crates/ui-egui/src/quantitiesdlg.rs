@@ -398,8 +398,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     // A tab opened by hand reads the drawing the first time it is shown.
     let tab = app.quantities.tab;
     let tool = crate::detach::Tool { key: "quantities", title: crate::tl!("Quantities").to_string(), size: vec2(880.0, 600.0), raise, scroll: false };
+    let steps = crate::stepsline::of(app, ctx);
+    let mut step = None;
     let mut detached = std::mem::take(&mut app.detached);
     crate::detach::show(&mut detached, ctx, tool, open_flag, |ui| {
+        let here = if tab == Tab::Losses { crate::stepsline::Step::Network } else { crate::stepsline::Step::Quantities };
+        step = crate::stepsline::line(ui, &steps, here);
         let mut chosen = tab;
         ui.horizontal(|ui| {
             for t in Tab::ALL {
@@ -465,4 +469,5 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         }
     });
     app.detached = detached;
+    crate::stepsline::go(app, step);
 }

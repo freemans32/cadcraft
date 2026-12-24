@@ -783,12 +783,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     let (mut changed, mut calc, mut find, mut walls, mut hand_over) = (false, false, false, false, false);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
+    let steps = crate::stepsline::of(app, ctx);
+    let mut step = None;
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let base_temps = &mut app.base_temps;
     let styled_m2: f64 = st.load.iter().flat_map(|l| &l.rooms).map(|r| r.walls_from_styles_m2).sum();
     let raise = std::mem::take(&mut st.raise);
     let tool = crate::detach::Tool { key: "heatload", title: crate::tl!("Heating and Cooling Load").to_string(), size: vec2(820.0, 600.0), raise, scroll: true };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
+            step = crate::stepsline::line(ui, &steps, crate::stepsline::Step::Load);
             // Its settings one below the other in a narrow screen or window.
             let narrow = ui.ctx().content_rect().width() < TWO_FIELDS_WIDTH;
             ui.horizontal(|ui| {
@@ -844,6 +847,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if changed {
         preview(app);
     }
+    crate::stepsline::go(app, step);
     if calc {
         calculate(app);
     }
