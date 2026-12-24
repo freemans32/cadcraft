@@ -631,9 +631,9 @@ fn kind_here<'a>(plan: &Plan, b: &Block, kind: &'a str) -> &'a str {
     super::ductmute::terminal_of_layer(&b.layer).filter(|_| read).unwrap_or(kind)
 }
 
-/// Whether the block holds, at any depth, one whose name says what it is. `known` keeps the answer of each block: many hold the same ones.
-fn holds_named(d: &cadcraft_doc::Drawing, block: &str, depth: u8, known: &mut HashMap<String, bool>) -> bool {
-    let key = block.to_lowercase();
+/// Whether the block holds, at any depth, one whose name says what it is. `known` keeps the answer of each block at each depth: many hold the same ones.
+fn holds_named(d: &cadcraft_doc::Drawing, block: &str, depth: u8, known: &mut HashMap<(String, u8), bool>) -> bool {
+    let key = (block.to_lowercase(), depth);
     if let Some(found) = known.get(&key) {
         return *found;
     }

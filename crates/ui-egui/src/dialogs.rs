@@ -64,6 +64,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         o if o.starts_with("textedit:") => crate::textdlg::dialog(app, ctx, o, &mut open),
         other => crate::managers::dialog(app, ctx, other, &mut open),
     }
+    crate::detach::forward(app, ctx);
     // A dialog that closed by opening another (Plot Preview back to Plot) keeps the new one.
     if !open && app.ui.dialog.as_deref() == Some(d.as_str()) {
         app.ui.dialog = None;

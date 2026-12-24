@@ -652,22 +652,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let base_temps = &mut app.base_temps;
-    let id = egui::Id::unique("heatload_dialog");
-    if std::mem::take(&mut st.raise) {
-        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
-    }
-    // The window stays in the screen: its settings one below the other on a narrow one, and what is too tall scrolls.
-    let screen = ctx.content_rect();
-    let narrow = screen.width() < TWO_FIELDS_WIDTH;
-    egui::Window::new(crate::tl!("Heating and Cooling Load"))
-        .id(id)
-        .open(open_flag)
-        .collapsible(false)
-        .default_size(vec2(820.0, 600.0))
-        .max_width((screen.width() - 32.0).max(200.0))
-        .max_height((screen.height() - 80.0).max(200.0))
-        .vscroll(true)
-        .show(ctx, |ui| {
+    let raise = std::mem::take(&mut st.raise);
+    let tool = crate::detach::Tool { key: "heatload", title: crate::tl!("Heating and Cooling Load").to_string(), size: vec2(820.0, 600.0), raise, scroll: true };
+    crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
+            // Its settings one below the other in a narrow screen or window.
+            let narrow = ui.ctx().content_rect().width() < TWO_FIELDS_WIDTH;
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut st.cooling, false, crate::tl!("Heating"));
                 ui.selectable_value(&mut st.cooling, true, crate::tl!("Cooling"));

@@ -4673,7 +4673,6 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	VRF remote control	Télécommande DRV
 	Leave this run out of the conversion	Ne pas convertir ce tronçon
 	Choose the air	Choisir l'air
-	Ticks every layer of ducts, pipes, refrigerant links and devices drawn as circles (thermostats…), and every block the window recognises, so that Convert makes everything. What is doubtful is listed: choose its air here, tick Ignore to leave it out, or fix it on the Runs or Blocks tab.	Coche tous les calques de gaines, de tubes, de liaisons frigorifiques et d'appareils dessinés en cercles (thermostats…), et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : choisis son air ici, coche « Ignorer » pour le laisser de côté, ou corrige-le dans Tronçons ou Blocs.
 	Plenum depth (mm)	Profondeur du plénum (mm)
 	Heating Load	Bilan thermique
 	Works out what each heated room loses on the coldest day, from its walls, windows, height and fresh air, and writes it on the room.	Calcule ce que perd chaque local chauffé le jour le plus froid, d'après ses murs, ses fenêtres, sa hauteur et son air neuf, et l'écrit sur le local.
@@ -5169,3 +5168,12 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	This tab reads CADCraft control devices: the drawing has none yet.	Cet onglet lit les appareils de régulation CADCraft : le dessin n'en a pas encore.
 	This tab reads CADCraft electrical devices, cables and trunking: draw them from the Electricity menu.	Cet onglet lit les appareils électriques, câbles et chemins de câbles CADCraft : dessinez-les depuis le menu Électricité.
 	This tab reads CADCraft photovoltaic panels and inverters: draw them from the Photovoltaic menu.	Cet onglet lit les panneaux photovoltaïques et onduleurs CADCraft : dessinez-les depuis le menu Photovoltaïque.
+	In a window of its own, that can go on another screen.	Dans une fenêtre à part, qui peut aller sur un autre écran.
+	Set in detail	Régler en détail
+	To confirm: tick what is right	À confirmer : cochez ce qui est juste
+	Layer {name}: {role}. {why}	Calque {name} : {role}. {why}
+	{n} blocks {name}: {role}. {why}	{n} blocs {name} : {role}. {why}
+	Convert what is sure ({layers} layers, {blocks} blocks)	Convertir ce qui est sûr ({layers} calques, {blocks} blocs)
+	Convert what is ticked ({layers} layers, {blocks} blocks)	Convertir ce qui est coché ({layers} calques, {blocks} blocs)
+	What the window is sure of is ticked: Convert makes it. What is doubtful is listed below: tick it if it is right, choose its air, or correct it under Set in detail.	Ce dont la fenêtre est sûre est coché : Convertir le crée. Ce qui est douteux est listé dessous : cochez-le si c'est juste, choisissez son air, ou corrigez-le sous « Régler en détail ».
+	The window opens on the automatic conversion: what it is sure of is already ticked, what is doubtful waits for your tick. The tabs below are under « Set in detail ».	La fenêtre s'ouvre sur la conversion automatique : ce dont elle est sûre est déjà coché, ce qui est douteux attend ta coche. Les onglets ci-dessous sont sous « Régler en détail ».

@@ -647,7 +647,7 @@ pub fn show(app: &mut crate::CadApp, ui: &mut egui::Ui) {
 }
 
 /// The events a floating panel's own window hands to the main window: keys, text and the clipboard.
-fn forwarded(event: &egui::Event) -> bool {
+pub(crate) fn forwarded(event: &egui::Event) -> bool {
     matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_))
 }
 
