@@ -256,6 +256,17 @@ thread_local! {
     static HIT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The objects this thread measured to the cursor, and the lines of block references it did.
+    static MEASURED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+#[cfg(test)]
+fn count_measured(objects: usize, lines: usize) {
+    MEASURED.with(|n| n.set((n.get().0 + objects, n.get().1 + lines)));
+}
+
 /// What else the drawing of a block reference depends on and its spatial index does not hold: the header variables (the clip frames,
 /// the point style…), the text styles and the fonts loaded. Read once per pick.
 pub(crate) fn hit_context(d: &Drawing) -> u64 {
@@ -316,6 +327,8 @@ fn box_distance(b: &Bounds2, p: Vec2) -> f64 {
 /// [`entity_distance`] through the layout viewport `view`: to what that viewport draws of the
 /// entity ([`hit_polylines_in`]). With the spatial index `ix`, a block reference's lines are kept there from one call to the next.
 fn entity_distance_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<'a>, p: Vec2, tol: f64, ix: Option<(&spatial::SpatialIndex, u64)>) -> f64 {
+    #[cfg(test)]
+    count_measured(1, 0);
     if let Some((ix, ctx)) = ix
         && matches!(e.kind, EntityKind::Insert(_))
     {
@@ -324,7 +337,15 @@ fn entity_distance_in<'a>(d: &'a Drawing, e: &Entity, view: &mut ViewportBounds<
             return 0.0;
         }
         // Only the lines whose box is nearer than the best so far are measured. A block reference is none of the filled kinds below.
-        return hits.lines.iter().fold(f64::INFINITY, |best, (b, pl)| if box_distance(b, p) >= best { best } else { best.min(dist_to_polyline(pl, p)) });
+        let nearer = |best: f64, (b, pl): &(Bounds2, Vec<Vec2>)| {
+            if box_distance(b, p) >= best {
+                return best;
+            }
+            #[cfg(test)]
+            count_measured(0, 1);
+            best.min(dist_to_polyline(pl, p))
+        };
+        return hits.lines.iter().fold(f64::INFINITY, nearer);
     }
     let mut best = hit_polylines_in(d, e, view, tol).iter().map(|pl| dist_to_polyline(pl, p)).fold(f64::INFINITY, f64::min);
     let filled = matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) | EntityKind::Table(_))
@@ -1277,6 +1298,9 @@ impl SelectMode {
         }
     }
 }
+
+#[cfg(test)]
+mod hover_tests;
 
 #[cfg(test)]
 mod tests {
