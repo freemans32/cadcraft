@@ -8,6 +8,7 @@ use cadcraft_geom::{PolyVertex, Vec2};
 use serde::{Deserialize, Serialize};
 
 use super::label;
+use super::run_heights::{USUAL_ALTITUDE_MM, drain_rises, laid_ducts, section};
 use super::{DuctShape, HvacPiece, HvacUnits, invalid, v3, xdata};
 use crate::wall::Placement;
 use crate::{Drawing, Entity, EntityKind, Handle, Line, LwPolyline, RawTag, Result, Space, WallJustification, WallParams, level_of, opening_of, same_level, wall_of};
@@ -17,8 +18,6 @@ const XDATA_FORMAT: &str = "WALLHOLE1";
 pub const WALL_HOLE_LAYER: &str = "M-HVAC-HOLES";
 /// The most holes drawn.
 pub const MAX_WALL_HOLES: usize = 5000;
-/// Where a run with no altitude is taken to be, mm: under a usual ceiling, as in the 3D view.
-const USUAL_ALTITUDE_MM: f64 = 2500.0;
 /// A run at less than this angle to a wall (its sine) runs along it.
 const ALONG: f64 = 0.2;
 
@@ -98,7 +97,7 @@ pub struct WallHoleAsk {
     pub french: bool,
 }
 
-/// A run that can go through a wall: its axis, the size of its section and its underside, mm.
+/// A run that can go through a wall: its axis, the size of its section and its underside at both ends, mm.
 struct Run {
     handle: Handle,
     level: Option<String>,
@@ -106,7 +105,7 @@ struct Run {
     wide: f64,
     tall: f64,
     round: bool,
-    low: f64,
+    lows: (f64, f64),
     certain: bool,
 }
 
@@ -166,31 +165,26 @@ fn pieces_of(w: &WallParams, path: &[Vec2], mirrored: bool) -> Vec<Piece> {
 
 impl Drawing {
     fn wall_hole_runs(&self) -> Vec<Run> {
+        let (laid, rises) = (laid_ducts(self), drain_rises(self, 1.0 / HvacUnits::of(self).to_units(1.0)));
         let one = |e: &std::sync::Arc<Entity>| {
             let (handle, level) = (e.handle, level_of(e));
-            let run = |ends, (wide, tall), round, low: Option<f64>, sure| Run {
-                handle,
-                level: level.clone(),
-                ends,
-                wide,
-                tall,
-                round,
-                low: low.unwrap_or(USUAL_ALTITUDE_MM),
-                certain: sure && low.is_some(),
-            };
+            let run = |ends, (wide, tall), round, lows, certain| Run { handle, level: level.clone(), ends, wide, tall, round, lows, certain };
             if let Some((p, a, b)) = self.duct_ends(handle) {
-                let round = p.shape == DuctShape::Round;
-                let size = if round { (p.diameter_mm, p.diameter_mm) } else { (p.width_mm, p.height_mm) };
-                // One that goes down on its way is somewhere between its two ends.
-                return Some(run((a, b), size, round, p.altitude_mm(), p.end_level_mm.is_none()));
+                let given = p.altitude_mm();
+                let low = given.or(laid.get(&handle).copied()).unwrap_or(USUAL_ALTITUDE_MM);
+                return Some(run((a, b), section(&p), p.shape == DuctShape::Round, (low, p.end_level_mm.unwrap_or(low)), given.is_some()));
             }
             if let Some((p, a, b)) = self.pipe_ends(handle) {
                 let wide = p.plan_width_mm();
                 let tall = p.outer_diameter_mm().max(p.dn_mm).max(p.gas_dn_mm) + 2.0 * p.insulation_mm;
-                return Some(run((a, b), (wide, tall), wide <= tall * 1.2, p.level_mm, p.slope_pct.unwrap_or(0.0) == 0.0));
+                let (low, up) = (p.level_mm.unwrap_or(USUAL_ALTITUDE_MM), rises.get(&handle).copied().unwrap_or_default());
+                // A slope with no way it flows says no height.
+                let sure = p.level_mm.is_some() && (p.slope_pct.unwrap_or(0.0) == 0.0 || (p.service.is_gravity_drain() && p.flow_forward.is_some()));
+                return Some(run((a, b), (wide, tall), wide <= tall * 1.2, (low + up.0, low + up.1), sure));
             }
             let (p, a, b) = self.trunking_ends(handle)?;
-            Some(run((a, b), (p.width_mm, p.height_mm), false, p.level_mm, true))
+            let low = p.level_mm.unwrap_or(USUAL_ALTITUDE_MM);
+            Some(run((a, b), (p.width_mm, p.height_mm), false, (low, low), p.level_mm.is_some()))
         };
         self.model.iter().filter_map(one).filter(|r| r.ends.0.dist(r.ends.1) > 1e-9 && r.wide > 0.0 && r.tall > 0.0).collect()
     }
@@ -321,17 +315,19 @@ fn cut(r: &Run, piece: &Piece, bays: &[(usize, f64, f64, f64, f64)], (thick, top
     if (from <= 0.0) == (to <= 0.0) {
         return None;
     }
-    let along = (a + (b - a) * (from / (from - to)) - piece.a).dot(piece.dir);
+    let t = from / (from - to);
+    let along = (a + (b - a) * t - piece.a).dot(piece.dir);
+    let low = r.lows.0 + (r.lows.1 - r.lows.0) * t;
     let (sin, cos) = ((to - from).abs() / len, ((b - a).dot(piece.dir) / len).abs());
-    if !(0.0..=piece.len).contains(&along) || sin < ALONG || r.low >= top || r.low + r.tall <= 0.0 {
+    if !(0.0..=piece.len).contains(&along) || sin < ALONG || low >= top || low + r.tall <= 0.0 {
         return None;
     }
-    let axis = r.low + r.tall / 2.0;
+    let axis = low + r.tall / 2.0;
     if bays.iter().any(|o| o.0 == piece.segment && (o.1..=o.2).contains(&along) && (o.3..=o.4).contains(&axis)) {
         return None;
     }
     // Askew, it takes more of the wall.
     let half = (r.wide / sin + thick * cos / sin) / 2.0 + gap;
     let at = along * mm;
-    Some(Cut { along: (at - half, at + half), up: (r.low - gap, r.low + r.tall + gap), round: r.round && cos < 0.1, runs: vec![r.handle], certain: r.certain })
+    Some(Cut { along: (at - half, at + half), up: (low - gap, low + r.tall + gap), round: r.round && cos < 0.1, runs: vec![r.handle], certain: r.certain })
 }

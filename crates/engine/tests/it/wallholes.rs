@@ -71,3 +71,24 @@ fn no_hole_through_an_open_door_nor_for_a_duct_along_the_wall_and_near_ones_are_
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().any(|h| h["runs"].as_array().unwrap().len() == 2));
 }
+
+#[test]
+fn a_duct_that_says_no_height_is_pierced_level_with_the_unit_it_goes_to_and_a_drain_at_the_height_of_its_slope() {
+    let mut s = session(Drawing::new_metric());
+    wall(&mut s, 1.0);
+    duct(&mut s, 1.0, 1500.0, None);
+    let free = holes(&mut s)[0]["bottom"].as_f64().unwrap();
+    // The unit is put at the end of the duct, its underside given.
+    let unit = s.execute("equipmentadd", &json!({"at": [1500, 1800], "kind": "ducted", "name": "UI1"})).unwrap()["handle"].clone();
+    s.execute("equipmentedit", &json!({"handles": [unit], "altitude": 2.0})).unwrap();
+    let on_unit = holes(&mut s);
+    let low = on_unit[0]["bottom"].as_f64().unwrap();
+    assert!(low < free && low > 1900.0, "level with the unit, not under the usual ceiling: {low} {free}");
+    assert_eq!(on_unit[0]["certain"], false, "nobody gave it");
+    // A drain of 2 % that lets out 1 m behind the wall, 1 m above the floor: higher in the wall, by the slope over the way there (1 m, and the wall is 200 mm thick).
+    s.execute("pipeadd", &json!({"points": [[4000, 1000], [4000, -3000]], "source": true, "service": "condensate", "dn": 32, "altitude": 1.0, "slope": 2, "load": 10})).unwrap();
+    s.execute("pipesize", &json!({})).unwrap();
+    let all = holes(&mut s);
+    let drain = all.iter().find(|h| h["bottom"].as_f64().unwrap() < 1500.0).unwrap();
+    assert!((970.0..=974.0).contains(&drain["bottom"].as_f64().unwrap()) && drain["certain"] == true, "{drain}");
+}
