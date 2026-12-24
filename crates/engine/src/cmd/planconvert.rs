@@ -1210,11 +1210,33 @@ fn hung_as(d: &Drawing, swing: &super::planswings::Swing, at: Vec2) -> Value {
     json!({ "flipSide": dir.cross(swing.tip - swing.hinge) < 0.0, "flipHand": (swing.hinge - at).dot(dir) > 0.0 })
 }
 
+/// An opening made further than this from where it is drawn, mm, would be wrong: it is left.
+const MOVED_MM: f64 = 100.0;
+
+/// How far along its wall an opening of `width` mm asked at `at` would be put, mm: the wall must hold the whole of it.
+fn moved_by(d: &Drawing, at: Vec2, width: f64) -> f64 {
+    let mm = units_mm(d);
+    let Some(hit) = d.wall_under(at, 1000.0 / mm) else { return 0.0 };
+    let (half, (lo, hi)) = (width / mm / 2.0, hit.room());
+    let put = hit.along.clamp(half + lo, (hi - half).max(half + lo));
+    // (measured from the point asked: past the end of the wall, its foot is the end itself)
+    let (centre, angle) = hit.at(put);
+    (centre - at).dot(Vec2::from_angle(angle)).abs() * mm
+}
+
 /// An opening of `kind` at `at`, as wide as `width` mm when the wall is long enough, else as wide as fits (a plan's door is often drawn wider
 /// than the gap its walls leave).
 fn add_opening(s: &mut Session, at: Vec2, kind: &str, width: f64, extra: &Value) -> Result<Value> {
     let mut last = None;
     for factor in [1.0, 0.9, 0.8, 0.7, 0.6] {
+        // On a wall too short on that side it would be moved along it: a narrower one may stay in place.
+        if matches!(kind, "window" | "bay") && s.doc().is_ok_and(|d| moved_by(d, at, width * factor) > MOVED_MM) {
+            last = Some(EngineError::Other("The opening does not fit where it is drawn.".into()));
+            if width * factor * 0.9 < 500.0 {
+                break;
+            }
+            continue;
+        }
         let mut p = json!({ "at": [at.x, at.y], "type": kind, "width": (width * factor).round() });
         if let (Some(o), Some(e)) = (p.as_object_mut(), extra.as_object()) {
             o.extend(e.clone());
