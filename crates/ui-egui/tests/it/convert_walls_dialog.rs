@@ -68,3 +68,20 @@ fn doors_cannot_be_converted_before_the_walls() {
     assert!(h.get_by_label("Convert").accesskit_node().is_disabled(), "there is no wall to put the door on");
     assert!(h.query_by_label_contains("Convert the walls first").is_some());
 }
+
+/// The automatic tab leaves a layer whose lines only look like ducts, and says when the drawing declares another unit than its own.
+#[test]
+fn the_automatic_tab_ticks_no_layer_that_only_looks_like_ducts_and_tells_the_unit() {
+    let line = |layer, y| (layer, "line", json!({"points": [[0, y], [5000, y]]}));
+    let mut h = dialog_with(&[line("A-MURS", 0), line("A-MURS", 200), line("XX", 2000), line("XX", 2160)], &[]);
+    h.get_by_label("Automatic conversion").click();
+    h.run_steps(4);
+    let ticked = |h: &Harness<'static, CadApp>| h.state().convert_dlg.as_ref().unwrap().ticked.iter().cloned().collect::<Vec<_>>();
+    assert_eq!(ticked(&h), ["A-MURS"]);
+    assert!(h.query_by_label_contains("The drawing says it is in").is_none());
+
+    h.state_mut().session.doc_mut().unwrap().header.set_i64("INSUNITS", 6);
+    convertdlg::open(h.state_mut());
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("The drawing says it is in m").is_some());
+}

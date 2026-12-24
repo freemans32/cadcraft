@@ -4,6 +4,12 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 24 décembre (bilan des outils : corrections en autonomie)
+
+- **A2, unité** : beaucoup de plans déclarent une unité fausse. La conversion la cherche maintenant avant tout le reste : d'abord les portes (quart de cercle de 550 à 1 300 mm avec son vantail, y compris dans les blocs), sinon l'écart entre les faces des murs, sinon la largeur des gaines. Elle sert à toutes les étapes. La fenêtre prévient quand le dessin se dit dans une autre unité et laisse choisir (pouces et pieds compris). Plan d'architecte d'essai : 40 murs (27 311 m) → 85 murs (143 m), 0 → 2 pièces. Commandes : `unit` et `unitDeclared` dans `PLANCONVERT`, `unit` dans `WALLCONVERT`.
+- **A1, fausses gaines** : deux traits parallèles sur un calque au nom muet ne deviennent des gaines que si le plan parle de ventilation (nom de calque ou de bloc, ou `Ø160`, `400x200`, `630 m³/h` écrit sur une gaine). Sinon le calque reste tel quel, avec la remarque « ressemble à des gaines » ; l'onglet « Conversion automatique » ne le coche plus. Onze plans publics : 190 fausses gaines → 0 ; plan CVC inchangé (487 gaines, 154 bouches).
+- **A4, noms de calques** : portes, fenêtres, murs, poteaux, sanitaires et mobilier reconnus aussi en anglais (codes américains compris), espagnol et allemand ; les escaliers ont leur rôle et restent tels quels. Un calque de portes ne dit plus « dit aussi : murs ». Onze plans publics : 17 → 36 portes et fenêtres hors labyrinthe, sans aucun choix à la main.
+
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
 - **Onglet « Photovoltaïque »** dans la fenêtre Métrés (commande `PVTAKEOFF`) : par champ, la puissance crête, la surface des panneaux, la charge en kg/m² et la production estimée. Cette production vient du productible local saisi en kWh/kWc par an ; rien n'est cherché sur Internet, et sans productible aucune production n'est affichée. Le matériel : panneaux par modèle, rails en mètres, crochets ou bacs ou kits selon le support (estimés, à vérifier avec le système de fixation choisi), connecteurs, coffrets, onduleurs, câble solaire. Chaque ligne a un prix, et l'export Excel est possible.

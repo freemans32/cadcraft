@@ -22,8 +22,6 @@ const MAX_BLOCKS: usize = 2000;
 const MAX_PROBLEMS: usize = 20;
 /// The most runs listed in a preview.
 const MAX_LIST: usize = 3000;
-/// The drawing units offered: name, millimetres per unit, `INSUNITS`.
-const UNITS: [(&str, f64, i64); 3] = [("mm", 1.0, 4), ("cm", 10.0, 5), ("m", 1000.0, 6)];
 /// What a layer of single lines can be (a PIPEADD service).
 const PIPES: [&str; 11] = [
     "refrigerantPair",
@@ -491,10 +489,13 @@ fn air_guesses(makes: &[Make], blocks: &[Block], labels: &[(Seg, String)], mm: f
 }
 
 /// Whether `name` (lower case) says one of `words`: a word of four letters or less starts a word of the name (« CTA », « VMC », a model
-/// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it.
+/// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it, and one written `=case` is a whole word of it
+/// (not « casement »).
 pub(super) fn says(name: &str, words: &[&str]) -> bool {
     words.iter().any(|w| {
-        if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
+        if let Some(whole) = w.strip_prefix('=') {
+            name.split(|c: char| !c.is_alphanumeric()).any(|t| t == whole)
+        } else if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
             name.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))
         } else {
             name.contains(w)
@@ -1987,6 +1988,43 @@ fn layer_counts(plan: &Plan, mm: f64) -> BTreeMap<String, usize> {
         .collect()
 }
 
+/// How many texts of the plan are the size or the air flow of a duct: `Ø160` or `630 m³/h` beside a run, or `400x200` beside one as wide as a side
+/// (a window has its size written beside it too, but is no wider than its wall).
+fn labelled(plan: &Plan, mm: f64) -> usize {
+    let texts: Vec<&(Seg, String)> = plan.labels.iter().filter(|(_, t)| flow_in(t).is_some() || diameter_in(t).is_some_and(|d| d >= 80.0) || sides_in(t).is_some()).collect();
+    if texts.is_empty() {
+        return 0;
+    }
+    let runs: Vec<Run> = plan.layers.values().filter(|d| d.lines.len() <= MAX_LINES).flat_map(|d| detect(&d.lines, mm, "auto").0).collect();
+    let on = |(at, t): &(Seg, String), r: &Run| {
+        let fits = |side: f64| (side - r.d).abs() <= 0.1 * r.d;
+        (flow_in(t).is_some() || diameter_in(t).is_some_and(|d| d >= 80.0) || sides_in(t).is_some_and(|(w, h)| fits(w) || fits(h)))
+            && label_distance(r.axis, *at) * mm <= 500.0
+    };
+    texts.iter().filter(|t| runs.iter().any(|r| on(t, r))).count()
+}
+
+/// The unit asked; for `auto` the one the doors and walls of the plan show, or else the drawing's own unless another finds more round ducts on its
+/// layers (exports often declare a wrong one).
+fn drawn_unit(d: &cadcraft_doc::Drawing, plan: &Plan, asked: Option<(&'static str, f64, i64)>) -> (&'static str, f64, i64) {
+    if let Some(unit) = asked {
+        return unit;
+    }
+    let declared = super::planunit::declared(d);
+    if let Some(real) = super::planunit::real(d) {
+        return real;
+    }
+    let round = |mm: f64| plan.layers.values().filter(|d| d.lines.len() <= MAX_LINES).map(|d| detect(&d.lines, mm, "round").0.len()).sum::<usize>();
+    let mut best = (round(declared.1), declared);
+    for unit in super::planunit::ALL.into_iter().take(3).filter(|u| *u != declared) {
+        let n = round(unit.1);
+        if n > best.0 {
+            best = (n, unit);
+        }
+    }
+    best.1
+}
+
 /// DUCTCONVERT makes its objects ByLayer whatever the drawing's current colour, so each network shows in its layer's colour; the
 /// current colour is put back after.
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -2010,7 +2048,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconvert";
     let layers = asked_layers(p)?;
     let blocks = asked_blocks(p)?;
-    let asked = str_param(p, "unit").unwrap_or("auto");
+    let asked = super::planunit::asked(CMD, p)?;
     let preview = bool_or(p, "preview", false);
     if !preview && layers.is_empty() && blocks.is_empty() {
         return Err(bad(CMD, "`layers` or `blocks` is required"));
@@ -2020,23 +2058,8 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(l) = layers.iter().find(|l| drawn(&l.name).is_some_and(|d| d.lines.len() > MAX_LINES)) {
         return Err(bad(CMD, format!("layer `{}` has more than {MAX_LINES} lines", l.name)));
     }
-    // Auto: the drawing's own unit, unless another finds more round ducts on its layers (exports often declare a wrong one).
     let declared = HvacUnits::of(s.doc()?).mm_per_unit;
-    let mut choices: Vec<_> = UNITS.into_iter().filter(|u| asked == "auto" || u.0 == asked).collect();
-    choices.sort_by_key(|u| u.1 != declared);
-    let mut best: Option<((&str, f64, i64), BTreeMap<String, usize>)> = None;
-    for unit in choices {
-        let found: BTreeMap<String, usize> = plan
-            .layers
-            .iter()
-            .filter(|(_, d)| d.lines.len() <= MAX_LINES)
-            .map(|(name, d)| (name.clone(), detect(&d.lines, unit.1, "round").0.len()))
-            .collect();
-        if best.as_ref().is_none_or(|b| found.values().sum::<usize>() > b.1.values().sum()) {
-            best = Some((unit, found));
-        }
-    }
-    let Some(((unit, mm, insunits), _)) = best else { return Err(bad(CMD, "`unit` is auto, mm, cm or m")) };
+    let (unit, mm, insunits) = drawn_unit(s.doc()?, &plan, asked);
     // What each layer would give as ducts of any section, in the unit chosen.
     let found = layer_counts(&plan, mm);
 
@@ -2251,6 +2274,7 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         "unit": unit,
         "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
         "found": found,
+        "labelled": if preview { labelled(&plan, mm) } else { 0 },
         "layerAir": layer_air,
         "layerSymbols": plan.layers.iter().filter(|(_, d)| !d.circles.is_empty()).map(|(n, d)| (n.clone(), json!(d.circles.len()))).collect::<serde_json::Map<_, _>>(),
         "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),

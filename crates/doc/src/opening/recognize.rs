@@ -9,9 +9,9 @@ use crate::extents::entity_bounds;
 use crate::{Drawing, EntityKind, Handle, OpeningKind, opening_of, wall_of};
 
 /// Words that name a door, in a block or a layer name (lower case, without accents).
-pub const DOOR_WORDS: &[&str] = &["door", "porte"];
+pub const DOOR_WORDS: &[&str] = &["door", "porte", "puerta"];
 /// Words that name a window.
-pub const WINDOW_WORDS: &[&str] = &["window", "fenetre", "vitr", "glaz"];
+pub const WINDOW_WORDS: &[&str] = &["window", "fenetre", "vitr", "glaz", "ventana", "fenster", "wdw"];
 /// Words that say a door has two leaves.
 const DOUBLE_WORDS: &[&str] = &["double", "dbl"];
 /// The frozen layer the converted blocks are set aside on; blocks on it are not proposed again.
