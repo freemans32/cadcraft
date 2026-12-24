@@ -110,7 +110,13 @@ fn losses(app: &mut CadApp, ui: &mut egui::Ui) {
     if ui.button(crate::tl!("Count again")).clicked() {
         refresh_losses(app);
     }
-    let Some(t) = app.quantities.losses.clone() else { return };
+    let Some(mut t) = app.quantities.losses.clone() else { return };
+    for list in ["networks", "rooms", "dampers"] {
+        for row in t[list].as_array_mut().into_iter().flatten() {
+            row["air"] = json!(crate::i18n::t(crate::palettes::building::air_label(row["air"].as_str().unwrap_or(""))));
+        }
+    }
+    let mut go = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.label(crate::tl!("The loss from the unit to the least favoured terminal of each room; the margin is what the damper of the room has to take up."));
         crate::ctrldlg::table(
@@ -127,7 +133,49 @@ fn losses(app: &mut CadApp, ui: &mut egui::Ui) {
             &["Room", "Unit", "Air", "Terminals", "Flow (m³/h)", "Worst loss (Pa)", "Margin (Pa)"],
             rows(&t, "rooms", &[("room", false), ("unit", false), ("air", false), ("terminals", true), ("flowM3h", true), ("worstPa", true), ("marginPa", true)]),
         );
+        go = damper_settings(ui, &t);
     });
+    if let Some(h) = go
+        && let Err(e) = crate::checksdlg::select_and_go(app, vec![h])
+    {
+        (app.quantities.message, app.quantities.error) = (Some(e), true);
+    }
+}
+
+/// What each branch with pressure to spare has to absorb; the object to go to, when one was asked.
+fn damper_settings(ui: &mut egui::Ui, t: &Value) -> Option<Value> {
+    let list = t["dampers"].as_array().filter(|d| !d.is_empty())?;
+    let mut go = None;
+    egui::CollapsingHeader::new(RichText::new(crate::tl!("Damper settings")).strong()).id_salt("loss_dampers").default_open(true).show(ui, |ui| {
+        ui.label(crate::tl!("What to absorb on each branch so that every terminal gets its flow. The opening of the blade is then read on the chart of the damper's maker, with its flow and its pressure or its ζ."));
+        egui::Grid::new("loss_dampers_grid").striped(true).num_columns(9).show(ui, |ui| {
+            for h in ["Unit", "Air", "Rooms", "Section", "Flow (m³/h)", "To absorb (Pa)", "ζ", "Where", ""] {
+                ui.strong(crate::i18n::t(h));
+            }
+            ui.end_row();
+            for d in list {
+                ui.label(s(d, "unit"));
+                ui.label(s(d, "air"));
+                ui.label(s(d, "rooms"));
+                ui.label(s(d, "size"));
+                ui.label(n(d, "flowM3h"));
+                ui.strong(n(d, "absorbPa"));
+                ui.label(n(d, "zeta"));
+                if d["damper"] == true {
+                    ui.label(crate::tl!("Damper drawn"));
+                } else if d["atTerminal"] == true {
+                    ui.label(crate::tl!("At the terminal itself"));
+                } else {
+                    ui.label(RichText::new(crate::tl!("No damper drawn: to add")).color(crate::theme::Tokens::get().warn));
+                }
+                if ui.small_button(crate::tl!("Show")).clicked() {
+                    go = Some(d["handle"].clone());
+                }
+                ui.end_row();
+            }
+        });
+    });
+    go
 }
 
 fn refresh_structure(app: &mut CadApp) {

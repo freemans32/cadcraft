@@ -10,7 +10,7 @@ use crate::icons::{self, Icon};
 use crate::theme::Tokens;
 
 /// The hatch pattern picker.
-mod building;
+pub(crate) mod building;
 /// Rows the engine describes (text, mtext, dimensions).
 mod described;
 mod electricity;

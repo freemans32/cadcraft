@@ -5415,3 +5415,11 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	The results, every assumption with where it comes from, and the heating and cooling loads room by room.	Les résultats, chaque hypothèse avec sa provenance, et les puissances de chauffage et de climatisation local par local.
 	`path` is the .xlsx file to write	`path` est le fichier .xlsx à écrire
 	No room to report: draw the rooms with Space (Draw > HVAC > Space).	Aucun local à mettre au rapport : dessinez les locaux avec Local (Dessin > CVC > Local).
+	Damper settings	Réglage des registres
+	What to absorb on each branch so that every terminal gets its flow. The opening of the blade is then read on the chart of the damper's maker, with its flow and its pressure or its ζ.	Ce que chaque branche doit absorber pour que chaque bouche reçoive son débit. L'ouverture du volet se lit ensuite sur l'abaque du fabricant du registre, avec le débit et la pression ou le ζ.
+	To absorb (Pa)	À absorber (Pa)
+	Damper drawn	Registre dessiné
+	At the terminal itself	À la bouche elle-même
+	No damper drawn: to add	Pas de registre dessiné : à ajouter
+	Supply pipe	Aller
+	Return pipe	Retour

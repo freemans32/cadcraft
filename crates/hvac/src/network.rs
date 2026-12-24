@@ -229,7 +229,7 @@ pub struct NetworkReport {
 
 /// Each segment's depth (0 when it leaves the unit), refusing a bad parent index or a loop.
 /// Each segment is walked once: the walk up stops at the first segment whose depth is known.
-fn depths(net: &Network) -> Result<Vec<usize>> {
+pub(crate) fn depths(net: &Network) -> Result<Vec<usize>> {
     let n = net.segments.len();
     let mut depth: Vec<Option<usize>> = vec![None; n];
     let mut on_walk = vec![false; n];
