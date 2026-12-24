@@ -4,6 +4,8 @@
 //! the use its name says, its height read on the plan, and, for an office or a meeting room, an occupancy supposed from its area. Nothing
 //! of the plan is changed: the spaces are added on their own layer, for the heating and cooling loads.
 
+use std::sync::OnceLock;
+
 use cadcraft_doc::{EntityKind, HvacUnits, SpaceOptions, SpaceParams, space_of};
 use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
 use cadcraft_hvac::RoomUse;
@@ -56,6 +58,9 @@ pub(super) const WALL_WORDS: &[&str] = &[
 
 /// What the tag of a block's attribute that gives a room's name says.
 const NAME_TAGS: &[&str] = &["nom", "name", "local", "design", "désign", "piece", "pièce", "libel", "room", "label"];
+
+/// The most rooms looked for at the same time.
+const MAX_TOGETHER: usize = 6;
 
 /// Most rooms one call looks for.
 const MAX_ROOMS: usize = 2000;
@@ -269,21 +274,28 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             }
         })
         .collect();
-    let door = (units.to_units(400.0), units.to_units(1600.0));
-    for (at, name, known, (room, heated, per)) in names.iter().cloned() {
+    // The extents are read off the whole drawing: once, not for each name.
+    let look = Look { reach, gap, cell, door: (units.to_units(400.0), units.to_units(1600.0)), ext: d.extents(&cadcraft_doc::Space::Model) };
+    // Each name is looked around apart from the others: at the same time. A few at once: each has its grid in memory.
+    let shapes: Vec<OnceLock<Vec<Vec<Vec2>>>> = taken.curves.iter().map(|_| OnceLock::new()).collect();
+    let outlines = super::together::together(&names, MAX_TOGETHER, |(at, name, ..)| {
+        if drawn.iter().any(|o| point_in_polygon(o, *at)) {
+            return None;
+        }
+        // The other rooms' names: a space open onto another room (a kitchen onto the living room) is shared between them.
+        let others: Vec<Vec2> = names.iter().filter(|o| !o.1.eq_ignore_ascii_case(name) && o.0.dist(*at) < reach).map(|o| o.0).collect();
+        // On the walls' layers; on every layer when the room does not close on them (walls on a layer whose name says nothing).
+        room_around(d, (&taken, &shapes), *at, &others, &layers, look)
+            .or_else(|| (!layers.is_empty()).then(|| room_around(d, (&taken, &shapes), *at, &others, &[], look)).flatten())
+    });
+    for ((at, name, known, (room, heated, per)), traced) in names.iter().cloned().zip(outlines) {
         if drawn.iter().chain(found.iter().map(|f| &f.outline)).any(|o| point_in_polygon(o, at)) {
             continue;
         }
         if found.len() >= MAX_ROOMS {
             break;
         }
-        // The other rooms' names: a space open onto another room (a kitchen onto the living room) is shared between them.
-        let others: Vec<Vec2> = names.iter().filter(|o| !o.1.eq_ignore_ascii_case(&name) && o.0.dist(at) < reach).map(|o| o.0).collect();
-        // On the walls' layers; on every layer when the room does not close on them (walls on a layer whose name says nothing).
-        let look = Look { reach, gap, cell, door };
-        let traced = room_around(d, &taken, at, &others, &layers, look)
-            .or_else(|| (!layers.is_empty()).then(|| room_around(d, &taken, at, &others, &[], look)).flatten());
-        let Some(outline) = traced else {
+        let Some(outline) = traced.flatten() else {
             skipped.push(json!({"name": name, "at": [at.x, at.y], "doubt": "No closed outline around it."}));
             continue;
         };
@@ -359,6 +371,8 @@ struct Look {
     gap: f64,
     cell: f64,
     door: (f64, f64),
+    /// The extents of the drawing.
+    ext: cadcraft_geom::Bounds2,
 }
 
 /// Whether `pl` is a door's leaf: a stroke from the hinge `c` out to about the swing's radius `r`, thin across.
@@ -371,22 +385,23 @@ fn leaf(pl: &[Vec2], c: Vec2, r: f64) -> bool {
         && pl.iter().all(|&q| ((q - c).x * along.y - (q - c).y * along.x).abs() < 0.15 * r)
 }
 
-fn room_around(d: &cadcraft_doc::Drawing, plan: &Plan, at: Vec2, others: &[Vec2], layers: &[String], look: Look) -> Option<Vec<Vec2>> {
-    let Look { reach, gap, cell, door } = look;
+/// `shapes`: the curves of the plan as polylines, each made the first time a room looks at it.
+fn room_around(d: &cadcraft_doc::Drawing, (plan, shapes): (&Plan, &[OnceLock<Vec<Vec<Vec2>>>]), at: Vec2, others: &[Vec2], layers: &[String], look: Look) -> Option<Vec<Vec2>> {
+    let Look { reach, gap, cell, door, ext } = look;
     let near = cadcraft_geom::Bounds2::from_points([at - Vec2::new(reach, reach), at + Vec2::new(reach, reach)]);
-    let ext = d.extents(&cadcraft_doc::Space::Model);
     let ftol = super::hatch::outline_tol(ext);
-    let curves: Vec<&cadcraft_doc::Entity> = plan
+    let curves: Vec<(&cadcraft_doc::Entity, &OnceLock<Vec<Vec<Vec2>>>)> = plan
         .curves
         .iter()
-        .filter(|(_, l, b)| b.intersects(&near) && (layers.is_empty() || layers.iter().any(|w| w.eq_ignore_ascii_case(l))))
-        .map(|(e, _, _)| e)
+        .zip(shapes)
+        .filter(|((_, l, b), _)| b.intersects(&near) && (layers.is_empty() || layers.iter().any(|w| w.eq_ignore_ascii_case(l))))
+        .map(|((e, _, _), shape)| (e, shape))
         .collect();
     // A door's swing (a quarter of a circle about its hinge) and its open leaf are not walls: the doorway is closed where the leaf
     // closes, from the hinge to the swing's other end (both ends when the leaf is not drawn apart).
     let swings: Vec<(Vec2, f64, [Vec2; 2])> = curves
         .iter()
-        .filter_map(|e| match &e.kind {
+        .filter_map(|(e, _)| match &e.kind {
             EntityKind::Arc(a) => {
                 let sweep = (a.end - a.start).rem_euclid(std::f64::consts::TAU).to_degrees();
                 let c = a.center.xy();
@@ -398,8 +413,8 @@ fn room_around(d: &cadcraft_doc::Drawing, plan: &Plan, at: Vec2, others: &[Vec2]
         .collect();
     let (leaves, mut polys): (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) = curves
         .iter()
-        .filter(|e| !matches!(&e.kind, EntityKind::Arc(a) if swings.iter().any(|s| s.0 == a.center.xy() && s.1 == a.radius)))
-        .flat_map(|e| super::hatch::object_polys(d, e, ftol, ext))
+        .filter(|(e, _)| !matches!(&e.kind, EntityKind::Arc(a) if swings.iter().any(|s| s.0 == a.center.xy() && s.1 == a.radius)))
+        .flat_map(|(e, shape)| shape.get_or_init(|| super::hatch::object_polys(d, e, ftol, ext)).iter().cloned())
         .partition(|pl| swings.iter().any(|&(c, r, _)| leaf(pl, c, r)));
     for (c, r, ends) in &swings {
         let open = |p: Vec2| leaves.iter().flatten().any(|q| q.dist(p) < 0.15 * r);
@@ -412,7 +427,7 @@ fn room_around(d: &cadcraft_doc::Drawing, plan: &Plan, at: Vec2, others: &[Vec2]
         return None;
     }
     // The exact outline only when it holds no other room's name (a room open onto another).
-    let exact = super::hatch::loop_around(d, &polys, ftol, at, gap).filter(|e| !others.iter().any(|&o| point_in_polygon(e, o)));
+    let exact = super::hatch::loop_around(ext, &polys, ftol, at, gap).filter(|e| !others.iter().any(|&o| point_in_polygon(e, o)));
     let found = match (exact, room_on_grid(&polys, at, others, reach, gap, cell)) {
         (Some(e), Some(g)) if shoelace(&e).abs() <= shoelace(&g).abs() * 1.15 => Some(e),
         (_, Some(g)) => Some(g),

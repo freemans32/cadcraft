@@ -168,26 +168,8 @@ fn run(_: &mut Session, p: &Value) -> Result<Value> {
         let done = crate::file_access::confine(roots.as_ref(), work);
         done.unwrap_or_else(|e| json!({ "path": path, "error": e.to_string() }))
     };
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let together = std::thread::available_parallelism().map_or(2, usize::from).min(MAX_TOGETHER).min(files.len());
-    let mut done: Vec<(usize, Value)> = std::thread::scope(|sc| {
-        let (one, next, files) = (&one, &next, &files);
-        let worker = move || {
-            let mut mine = Vec::new();
-            while let Some((i, f)) = Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).and_then(|i| Some((i, files.get(i)?))) {
-                mine.push((i, one(f)));
-            }
-            mine
-        };
-        let workers: Vec<_> = (0..together).map(|_| sc.spawn(worker)).collect();
-        workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
-    });
     // A drawing whose conversion failed badly still has its line.
-    for (i, f) in files.iter().enumerate() {
-        if !done.iter().any(|d| d.0 == i) {
-            done.push((i, json!({ "path": f, "error": "the conversion stopped" })));
-        }
-    }
-    done.sort_by_key(|d| d.0);
-    Ok(json!({ "files": done.into_iter().map(|d| d.1).collect::<Vec<_>>() }))
+    let done = super::together::together(&files, MAX_TOGETHER, |f| one(f)).into_iter().zip(&files);
+    let done: Vec<Value> = done.map(|(d, f)| d.unwrap_or_else(|| json!({ "path": f, "error": "the conversion stopped" }))).collect();
+    Ok(json!({ "files": done }))
 }

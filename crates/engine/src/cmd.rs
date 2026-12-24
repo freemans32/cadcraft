@@ -73,6 +73,7 @@ mod heatload;
 mod archtakeoff;
 mod phase;
 mod pipecircuit;
+mod together;
 mod convertfiles;
 mod roomloss;
 mod wallholes;

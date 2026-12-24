@@ -621,6 +621,10 @@ impl crate::Drawing {
     /// that has no elbow, where there is one). A pipe that moved away loses them. The links of refrigerant (two or three tubes side by side) have them too: their tubes
     /// turn about one centre, each at its own radius, and close up together at a cone. Returns how many pipes were redrawn.
     pub fn draw_pipe_elbows(&mut self, space: &Space) -> Result<usize> {
+        self.redrawing(|d| d.redraw_pipe_elbows(space))
+    }
+
+    fn redraw_pipe_elbows(&mut self, space: &Space) -> Result<usize> {
         let tol = HvacUnits::of(self).to_units(MEET_MM);
         let runs: Vec<Run<super::PipeParams>> = self
             .space(space)
@@ -805,6 +809,10 @@ impl crate::Drawing {
 
     /// The same as [`Self::draw_duct_elbows`] without spacing the labels again (a drawing just opened keeps its labels where they are).
     pub fn draw_duct_elbows_only(&mut self, space: &Space) -> Result<usize> {
+        self.redrawing(|d| d.redraw_duct_elbows(space))
+    }
+
+    fn redraw_duct_elbows(&mut self, space: &Space) -> Result<usize> {
         let units = HvacUnits::of(self);
         // The connections of the ducted units come first: the cones from their sizes follow.
         let grown = self.draw_equipment_ports(space)?;

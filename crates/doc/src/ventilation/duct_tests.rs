@@ -2716,3 +2716,27 @@ fn a_narrower_run_laid_along_one_side_of_a_wider_one_joins_it_with_a_cone_flat_o
     // No cap is drawn where the narrow run ends inside the wide one.
     assert!(!(b.cap_start || a.cap_end), "the joint is not a free end");
 }
+
+#[test]
+fn runs_redrawn_together_leave_no_block_behind_and_a_block_a_copy_still_shows_is_kept() {
+    let (mut d, [trunk, up, _], _) = tee_and_elbow();
+    let block_of = |d: &Drawing, h| match &d.entity(h).unwrap().kind {
+        EntityKind::Insert(i) => i.block.clone(),
+        _ => panic!("a duct is a reference"),
+    };
+    // A copy of a run shares its block.
+    let shared = block_of(&d, up);
+    let copy = d.entity(up).unwrap().kind.clone();
+    d.add(&Space::Model, Common::default(), copy).unwrap();
+    let before = d.blocks.len();
+    let (trunk_was, p, q) = (block_of(&d, trunk), d.duct_ends(trunk).unwrap().0, d.duct_ends(up).unwrap().0);
+    d.redrawing(|d| {
+        for _ in 0..3 {
+            d.regenerate_duct(trunk, &p).unwrap();
+            d.regenerate_duct(up, &q).unwrap();
+        }
+    });
+    assert!(d.block(&shared).is_some(), "the copy still shows it");
+    assert!(d.block(&trunk_was).is_none());
+    assert_eq!(d.blocks.len(), before + 1, "one more: the run and its copy no longer share theirs");
+}
