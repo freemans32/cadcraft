@@ -75,10 +75,14 @@ pub fn open(app: &mut CadApp) {
     crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Hvac);
 }
 
-/// The file the quantities go to when none was chosen: the name kept (`metre.xlsx` at first), in
-/// the folder of the drawing that is open; just the name for a drawing not saved yet.
+/// The file the quantities go to when none was chosen: the name kept (`metre.xlsx` at first), beside the drawing.
 fn default_path(app: &CadApp, current: &str) -> String {
     let name = std::path::Path::new(current).file_name().map_or_else(|| "metre.xlsx".to_string(), |f| f.to_string_lossy().into_owned());
+    beside_drawing(app, name)
+}
+
+/// `name` in the folder of the drawing that is open; just the name for a drawing not saved yet.
+pub fn beside_drawing(app: &CadApp, name: String) -> String {
     let folder = app
         .session
         .state()

@@ -90,3 +90,37 @@ fn an_outdoor_temperature_nobody_gave_is_said_supposed() {
     assert_eq!(s.execute("coolload", &json!({})).unwrap()["supposed"], json!(["outdoorMax"]));
     assert_eq!(s.execute("coolload", &json!({"outdoorMax": 35})).unwrap()["supposed"], json!([]));
 }
+
+/// The report says each assumption and where it comes from, in the language asked, and leaves the drawing as it was.
+#[test]
+fn heatreport_writes_the_loads_and_what_they_rest_on() {
+    let dir = std::env::temp_dir().join(format!("cadcraft-heatreport-{}", std::process::id()));
+    let path = dir.join("bilan.xlsx");
+    let write = |s: &mut Session, more: serde_json::Value| {
+        let mut p = json!({"path": path.display().to_string(), "title": "Maison & jardin"});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        s.execute("heatreport", &p)
+    };
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    assert!(write(&mut s, json!({})).is_err(), "a drawing without rooms has nothing to report");
+    let room = json!({"points": [[0, 0], [5000, 0], [5000, 4000], [0, 4000]], "name": "Séjour", "use": "living", "ceilingHeight": 2.7});
+    s.execute("spaceadd", &room).unwrap();
+    let before = s.doc().unwrap().heat_load.clone();
+    let r = write(&mut s, json!({"lang": "fr", "wallU": 0.31})).unwrap();
+    assert!(r["total"].as_f64().unwrap() > 0.0);
+    assert_eq!(s.doc().unwrap().heat_load, before);
+    let read = || String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let fr = read();
+    for said in ["Hypothèses", "Séjour", "Maison &amp; jardin", "Supposée, à vérifier", "0.31"] {
+        assert!(fr.contains(said), "{said}");
+    }
+    // The outdoor temperature once given is no longer said to be supposed.
+    let count = |t: &str, w: &str| t.matches(w).count();
+    write(&mut s, json!({"lang": "fr", "outdoorTemp": -9})).unwrap();
+    assert!(count(&read(), "Supposée, à vérifier") < count(&fr, "Supposée, à vérifier"));
+    write(&mut s, json!({})).unwrap();
+    assert!(read().contains("Assumptions"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(s.execute("heatreport", &json!({"path": "bilan.csv"})).is_err());
+}
