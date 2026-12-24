@@ -68,7 +68,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
-- **Bilan des outils, lots 1 à 4** (24 décembre ; liste A1 à G6 du bilan) : conversion d'un plan exporté d'une maquette (murs, portes, fenêtres en blocs), unité du plan trouvée d'après ses murs et portes, bloc sans nom parlant lu par son calque, fenêtre posée dans le bon morceau de mur ; deux à quatre fois plus rapide sur un grand plan. Fenêtre de conversion : ce qui est sûr est coché, ce qui est douteux est à confirmer (B1 à B3), aperçu en couleurs (A8), compte rendu cliquable (A9). Fenêtres d'outils détachables (C1, C2 : `detach.rs`)
+- **Bilan des outils** (24 décembre ; liste A1 à G6 du bilan) : tout ce qui était validé pour `perso` est livré, sauf D13. Conversion : unité trouvée, aperçu en couleurs, compte rendu cliquable, 2 à 4 fois plus rapide. Outils : dimensionner la plomberie (E5), poser les radiateurs d'après le bilan (E6, `emetteurs.md`), collisions des tuyaux, goulottes et appareils (E13), export gbXML pour un calcul thermique (E9), bruit dans les locaux (E2, `acoustique.md`), ouvrir une maquette IFC (E8, `import-ifc.md`). Gros fichiers découpés par sujet (G6)
 - **Conversion CVC** (23 décembre) : blocs « ensemble » ouverts (bouches à leur place, tournées ou en miroir, gainable entre soufflage et reprise), gaines dessinées en bloc ou en polyligne épaisse, blocs non convertis annoncés ; clic sur un texte limité à ses lettres (codes de police non comptés, texte incliné)
 - **Photovoltaïque, étape 4** (23 décembre) : onglet Métrés « Photovoltaïque » (`PVTAKEOFF` : kWc, kg/m², production estimée d'après le productible saisi, matériel chiffré, Excel), champs sur micro-onduleurs (`microModules`, contrôlés), chaînes dans l'unifilaire, IFC `IfcSolarDevice` / `IfcTransformer` INVERTER. Pour la 3D : `PvArrayParams::micro_modules`
 - **Photovoltaïque, étape 3** (23 décembre) : chaînes (`PVSTRING` : réparties toutes seules ou cliquées, couleur, repère « 1.1 », onduleur et entrée MPPT), entrées de l'onduleur dans Propriétés, contrôle `PVCHECK` (tension au plus froid, plage MPPT, courant par entrée, chaînes semblables, rapport de puissance, chute de tension ; températures « à vérifier »), câble « solaire continu ». Pour la 3D : `PvPlaced::string`
@@ -83,7 +83,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- Bilan des outils, lots 5 à 8 : D2, D3, D4, D8, B6, D10, D11, D9, puis E1, D5 à D7, E3, E7… D13 seulement avec des valeurs confirmées par Guillaume. À essayer : photovoltaïque étape 4, conversion en couleurs.
+- **D13** (longueur maximale protégée par un disjoncteur) : valeurs trouvées dans le guide UTE C 15-105 de 2003, à confirmer par Guillaume avant de changer. **Restes** : E6 plancher chauffant et collecteur, E2 bruit propre des diffuseurs, E8 couches des murs, sens des portes, poteaux et réseaux. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 
@@ -92,7 +92,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 **Ordre décidé par Guillaume (vérifié le 18 décembre : fait pour l'essentiel) :**
 1. Murs : recalcul automatique après déplacement (passe après chaque commande), murs en arc (`bulges`), extrémité libre (`startFree` / `endFree`) : **fait**.
 2. Ouvertures : cote depuis la face du mur, cotes provisoires à la pose, élévations (`WALLELEVATION`), reconnaissance des blocs (`OPENINGCONVERT`) : **fait**. Sens d'ouverture lu sur le bloc et élévation qui suit le plan : **fait**. Cotes provisoires d'une ouverture déjà posée : **fait** (saisie dynamique à la poignée). Reste : reconnaissance dans les présentations et les xrefs.
-3. Autres réseaux : tuyauteries et liaisons frigorifiques (`PIPEADD`, `PIPENETWORK`, `PIPESIZE`, `REFRIGERANTCHARGE`) : **fait** ; reste le dimensionnement de la plomberie (collecteurs, chutes, simultanéité EF / ECS) et son métré.
+3. Autres réseaux : tuyauteries et liaisons frigorifiques (`PIPEADD`, `PIPENETWORK`, `PIPESIZE`, `REFRIGERANTCHARGE`) : **fait** ; dimensionnement de la plomberie (EF, ECS, évacuations) : **fait**.
 Reste aussi, sans ordre : une seule cote imposée avec l'autre calculée ; croisement avec une gaine souple ; métré (prix, cumul de niveaux) ; altitude d'un raccord de CTA ou d'une bouche ; perte de charge d'une gaine inclinée ; modèle d'équipement propre au dessin.
 
 Plans détaillés, par projet :
@@ -100,7 +100,7 @@ Plans détaillés, par projet :
 1. **Murs (PR 2 et 3) et ouvertures** : [`docs/fork/murs-ouvertures.md`](docs/fork/murs-ouvertures.md)
 2. **Gaines CVC et autres réseaux** : [`docs/fork/cvc-reseaux.md`](docs/fork/cvc-reseaux.md)
 3. **Onglet Électricité et normes** : [`docs/fork/electricite-normes.md`](docs/fork/electricite-normes.md)
-4. **Export IFC** (BIM).
+4. **IFC** (BIM), export et ouverture : [`docs/fork/import-ifc.md`](docs/fork/import-ifc.md)
 5. Publier en amont, plus tard : une issue de cadrage chez `storytold/cadcraft`, puis les PR des murs une par une.
 
 ## Rappels qui valent partout
