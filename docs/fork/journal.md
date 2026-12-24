@@ -44,6 +44,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **Test de l'aide de `cadcraft-cli`** : il attend maintenant aussi le format `xml` (gbXML), ajouté par E9. Le contrôle de E9 n'avait pas lancé les tests de `cadcraft-cli`
 - **E8, ouvrir une maquette IFC (première partie)** : niveaux, murs droits, portes et fenêtres à la place de leur trou, locaux et dalles deviennent des objets CADCraft, sur PC et sur le web. Ce qui n'est pas lu est compté et annoncé à l'ouverture. Plan et mesures : `docs/fork/import-ifc.md`
 - **G6, gros fichiers découpés** : `ductconvert.rs` 2 460 → 1 002 lignes, `duct.rs` 2 242 → 661, `convertdlg.rs` 2 160 → 1 260 ; dix fichiers par sujet (traits, mots, lecture, pose des blocs ; centrales, dessin, modifications ; tableaux, automatique, sélection). Code déplacé seulement, aucun changement de comportement. Le test de l'export IFC relit maintenant le fichier
+- **E8, aller-retour IFC** : un mur qui fait le tour d'un bâtiment revient comme un mur fermé (avant : un seul mur aussi épais que le bâtiment) ; l'export perce les murs aux ouvertures (`IfcOpeningElement`), et une porte sans trou est posée dans le mur où elle se trouve. Lecture plafonnée pour un gros fichier piégé ; murs qui ne partent pas du sol annoncés
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

@@ -7,6 +7,8 @@ use std::collections::HashMap;
 const MAX_NESTING: usize = 16;
 /// How many times over a file may be read through its references: past it, they turn in circles.
 const MAX_TIMES: usize = 200;
+/// The most bytes read again and again in a large file, whatever its size.
+const MAX_AGAIN: usize = 1 << 30;
 
 /// An argument of an entity.
 #[derive(Clone, Debug, PartialEq)]
@@ -140,7 +142,12 @@ impl<'a> Step<'a> {
                 }
             }
         }
-        Step { bytes, at, by_type, left: Cell::new(bytes.len().saturating_mul(MAX_TIMES)) }
+        Step {
+            bytes,
+            at,
+            by_type,
+            left: Cell::new(bytes.len().saturating_mul(MAX_TIMES).min(bytes.len().saturating_mul(4).saturating_add(MAX_AGAIN))),
+        }
     }
 
     pub fn kind(&self, id: u64) -> &str {
