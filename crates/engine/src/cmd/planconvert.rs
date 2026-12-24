@@ -48,7 +48,7 @@ pub const ROLES: &[Role] = &[
         group: "Other",
         words: &[
             "cote", "cotation", "dim", "texte", "text", "annot", "hach", "hatch", "defpoints", "axe", "axis", "grille", "grid", "cartouche", "titre",
-            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue", "marque", "marker",
+            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue", "marque", "marker", "title", "cota", "anno", "centerline", "=cl", "phone", "employee",
         ],
         makes: &[], blocks: false
     },
@@ -59,12 +59,12 @@ pub const ROLES: &[Role] = &[
         words: &["mur rideau", "mur-rideau", "murrideau", "mur_rideau", "curtain", "facade vitr", "façade vitr"],
         makes: &["curtainadd"], blocks: false
     },
-    Role { id: "door", label: "Doors", group: "Architecture", words: &["porte", "door", "ouverture"], makes: &["openingconvert", "openingadd"], blocks: true },
+    Role { id: "door", label: "Doors", group: "Architecture", words: &["porte", "door", "ouverture", "idoor", "puerta", "tür"], makes: &["openingconvert", "openingadd"], blocks: true },
     Role {
         id: "window",
         label: "Windows",
         group: "Architecture",
-        words: &["fenetre", "fenêtre", "window", "vitr", "glaz", "baie"],
+        words: &["fenetre", "fenêtre", "window", "vitr", "glaz", "baie", "wdw", "mull", "ventana", "fenster"],
         makes: &["openingconvert"], blocks: true
     },
     Role { id: "roof", label: "Roof", group: "Architecture", words: &["toit", "toiture", "roof", "couverture"], makes: &["roofadd"], blocks: false },
@@ -75,7 +75,7 @@ pub const ROLES: &[Role] = &[
         words: &["dalle", "slab", "plancher", "floor", "radier", "fondation", "foundation"],
         makes: &["slabadd"], blocks: false
     },
-    Role { id: "column", label: "Columns", group: "Structure", words: &["poteau", "pilier", "colonne", "column"], makes: &["columnadd"], blocks: true },
+    Role { id: "column", label: "Columns", group: "Structure", words: &["poteau", "pilier", "colonne", "column", "colm", "cols", "pilar"], makes: &["columnadd"], blocks: true },
     Role { id: "beam", label: "Beams", group: "Structure", words: &["poutre", "beam", "solive", "linteau"], makes: &["beamadd"], blocks: false },
     Role {
         id: "ceiling",
@@ -95,14 +95,14 @@ pub const ROLES: &[Role] = &[
         id: "sanitary",
         label: "Sanitary fixtures",
         group: "Plumbing",
-        words: &["sanit", "wc", "toilet", "lavabo", "douche", "baignoire", "vasque", "bidet", "urinoir", "evier", "évier"],
+        words: &["sanit", "wc", "toilet", "lavabo", "douche", "baignoire", "vasque", "bidet", "urinoir", "evier", "évier", "plmb", "plumb", "=bath"],
         makes: &["fixtureadd"], blocks: true
     },
     Role {
         id: "furniture",
         label: "Furniture",
         group: "Furniture",
-        words: &["meuble", "mobilier", "furniture", "ameublement"],
+        words: &["meuble", "mobilier", "furniture", "ameublement", "furn", "chair", "desk", "cabinet", "=case"],
         makes: &["furnitureadd"], blocks: true
     },
     Role {
@@ -116,6 +116,8 @@ pub const ROLES: &[Role] = &[
         makes: &["ductconvert"], blocks: false
     },
     Role { id: "wall", label: "Walls", group: "Architecture", words: WALL_WORDS, makes: &["wallconvert"], blocks: false },
+    // After the walls and the railings, so the wall or the railing of a stair stays what it is.
+    Role { id: "stair", label: "Stairs", group: "Architecture", words: &["stair", "strs", "escal", "treppe"], makes: &[], blocks: false },
 ];
 
 /// The object-making commands the conversion has no step for, and why: a test checks every other one is in [`ROLES`].
@@ -145,9 +147,10 @@ pub struct PlanRole {
     pub blocks: bool,
 }
 
-/// The roles a layer or block can be converted as, apart from « leave it » and the HVAC ones, which the window already has.
+/// The roles a layer or block can be converted as, apart from « leave it » and the HVAC ones, which the window already has, and the stairs, which
+/// are drawn with their tool.
 pub fn plan_roles() -> Vec<PlanRole> {
-    ROLES.iter().filter(|r| !matches!(r.id, "ignore" | "hvac")).map(|r| PlanRole { id: r.id, label: r.label, group: r.group, blocks: r.blocks }).collect()
+    ROLES.iter().filter(|r| !matches!(r.id, "ignore" | "hvac" | "stair")).map(|r| PlanRole { id: r.id, label: r.label, group: r.group, blocks: r.blocks }).collect()
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -241,7 +244,13 @@ fn spoken(name: &str) -> String {
 /// The roles whose words `name` says, in the order of [`ROLES`].
 fn named_roles(name: &str) -> Vec<&'static str> {
     let n = spoken(name);
-    ROLES.iter().filter(|r| says(&n, r.words)).map(|r| r.id).collect()
+    let mut out: Vec<&'static str> = ROLES.iter().filter(|r| says(&n, r.words)).map(|r| r.id).collect();
+    // The words of the walls hold those of the doors, the windows and the columns, for the rooms: such a word says no wall.
+    let said_by = |w: &str| ROLES.iter().any(|r| r.id != "wall" && out.contains(&r.id) && says(w, r.words));
+    if !WALL_WORDS.iter().any(|w| says(&n, &[w]) && !said_by(w)) {
+        out.retain(|r| *r != "wall");
+    }
+    out
 }
 
 /// What is wrong with giving `role` to a layer with this content, as a code the window words.

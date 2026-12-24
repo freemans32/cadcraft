@@ -489,10 +489,13 @@ fn air_guesses(makes: &[Make], blocks: &[Block], labels: &[(Seg, String)], mm: f
 }
 
 /// Whether `name` (lower case) says one of `words`: a word of four letters or less starts a word of the name (« CTA », « VMC », a model
-/// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it.
+/// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it, and one written `=case` is a whole word of it
+/// (not « casement »).
 pub(super) fn says(name: &str, words: &[&str]) -> bool {
     words.iter().any(|w| {
-        if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
+        if let Some(whole) = w.strip_prefix('=') {
+            name.split(|c: char| !c.is_alphanumeric()).any(|t| t == whole)
+        } else if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
             name.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))
         } else {
             name.contains(w)

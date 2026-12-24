@@ -101,6 +101,7 @@ fn detected_cell(ui: &mut egui::Ui, d: &Detected) {
         "none" => crate::tl!("Not recognised").to_string(),
         "ignore" => crate::tl!("Leave as it is").to_string(),
         "hvac" => crate::tl!("HVAC").to_string(),
+        "stair" => crate::tl!("Stairs").to_string(),
         id => cadcraft_engine::plan_roles().iter().find(|r| r.id == id).map_or_else(|| id.to_string(), |r| crate::i18n::t(r.label).to_string()),
     };
     if doubtful(d) {
@@ -512,6 +513,9 @@ fn read_layers(app: &mut CadApp) {
             // A layer that is walls, a roof, furniture… is not read as ducts, though two parallel lines look like one.
             if let Some(role) = plan_of.building() {
                 guess = role.to_string();
+            } else if guess == "auto" && plan_of.role != "hvac" && !plan_of.role.is_empty() {
+                // Nor is a layer the plan conversion does not take for ventilation: windows and stairs are parallel lines too.
+                guess = "ignore".into();
             }
             Some(Row {
                 name: (*name).to_string(),

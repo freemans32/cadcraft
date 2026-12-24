@@ -42,6 +42,16 @@ pub(super) const WALL_WORDS: &[&str] = &[
     "châssis",
     "structure",
     "gros oeuvre",
+    "iwall",
+    "partition",
+    "=shel",
+    "furr",
+    "muro",
+    "pared",
+    "wand",
+    "puerta",
+    "ventana",
+    "fenster",
 ];
 
 /// What the tag of a block's attribute that gives a room's name says.

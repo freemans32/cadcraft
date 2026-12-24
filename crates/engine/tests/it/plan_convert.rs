@@ -774,3 +774,47 @@ fn a_plan_is_read_in_the_unit_it_is_drawn_in_whatever_it_declares() {
     assert_eq!(s.execute("planconvert", &json!({ "unit": "m" })).unwrap()["unit"], json!("m"));
     assert_eq!(cadcraft_doc::HvacUnits::of(s.doc().unwrap()).mm_per_unit, 1000.0);
 }
+
+/// Layers named in English, Spanish and German are read, a word inside another one is not, and the role says no doubt it answers itself.
+#[test]
+fn layers_named_in_other_languages_are_read_without_useless_doubts() {
+    let mut s = plan();
+    let expected = [
+        ("A-PUERTA", "door"),
+        ("IDOORE", "door"),
+        ("TÜREN", "door"),
+        ("A-VENTANA", "window"),
+        ("WDW", "window"),
+        ("E-B-MULL", "window"),
+        ("FENSTER", "window"),
+        ("A-CASEMENT", "none"),
+        ("A-MURO", "wall"),
+        ("WAND", "wall"),
+        ("E-B-SHEL", "wall"),
+        ("E-S-COLM", "column"),
+        ("E-F-PLMB", "sanitary"),
+        ("A-BATHROOM DOOR", "door"),
+        ("A-FURN", "furniture"),
+        ("E-F-CASE", "furniture"),
+        ("A-STRS", "stair"),
+        ("Escaliers", "stair"),
+        ("MUR ESCALIER", "wall"),
+        ("TITLE", "ignore"),
+        ("A-CL", "ignore"),
+        ("A-CLOISON", "wall"),
+        ("A-COTA", "ignore"),
+        ("A-DOOR", "door"),
+        ("A-WINDOW", "window"),
+        ("POTEAUX", "column"),
+    ];
+    for (layer, _) in expected {
+        on(&mut s, layer, "pline", json!({ "points": [[0, 0], [300, 0], [300, 300]], "closed": true }));
+        on(&mut s, layer, "arc", json!({ "center": [0, 0], "radius": 10, "start": 0, "end": 90 }));
+    }
+    let r = s.execute("planconvert", &json!({})).unwrap();
+    for (layer, role) in expected {
+        let (got, _, doubt) = role_of(&r, "layers", layer);
+        assert_eq!(got, role, "{layer}");
+        assert!(doubt.is_none_or(|d| d != "alsoSays:wall"), "{layer} says no wall");
+    }
+}
