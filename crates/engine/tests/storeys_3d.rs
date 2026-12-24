@@ -654,3 +654,25 @@ fn a_height_is_set_from_the_building_in_the_storeys_file() {
 fn duct_level(e: &std::sync::Arc<cadcraft_engine::doc::Entity>) -> Option<f64> {
     cadcraft_engine::doc::duct_of(e)?.level_mm
 }
+
+/// The outline of a room is not drawn on the floor beside its walls, but its label is; without walls the outline is all there is to see.
+#[test]
+fn a_room_between_walls_shows_its_label_without_its_outline() {
+    let lines = |walls: bool| {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        let points = json!([[0, 0], [5000, 0], [5000, 4000], [0, 4000]]);
+        if walls {
+            s.execute("walladd", &json!({"points": points, "closed": true})).unwrap();
+        }
+        s.execute("spaceadd", &json!({"points": points, "name": "Bureau"})).unwrap();
+        let d = s.doc().unwrap();
+        let room = d.model.iter().find(|e| cadcraft_doc::space_of(e).is_some()).unwrap().handle;
+        let scene = cadcraft_3d_render::Scene::of_model(d);
+        let (long, short): (Vec<f64>, Vec<f64>) = scene.segs.iter().filter(|g| g.handle == room).map(|g| (g.b - g.a).len()).partition(|l| *l > 1000.0);
+        (long.len(), short.len() + scene.tris.iter().filter(|t| t.handle == room).count())
+    };
+    let (with, without) = (lines(true), lines(false));
+    assert!(with.0 == 0 && without.0 == 4 && with.1 > 0 && with.1 == without.1, "{with:?} {without:?}");
+}

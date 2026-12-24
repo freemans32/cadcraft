@@ -481,10 +481,12 @@ impl Scene {
             }
         }
         s.brush = 0;
+        // The walls show where a room ends: its outline is a line on the floor beside them. Its label stays.
+        let walled = d.model.iter().filter(|e| cadcraft_doc::space_of(e).is_some() && storeys.contains(&floor_of(d, e))).map(|e| e.handle).collect();
         for floor in storeys {
             s.ground(floor, &looks);
         }
-        s.plan(d, &dl, &ink, &solid);
+        s.plan(d, &dl, &ink, &solid, &walled);
         s
     }
 
@@ -1323,8 +1325,8 @@ impl Scene {
         }
     }
 
-    /// Everything else as the plan draws it, at its object's elevation.
-    fn plan(&mut self, d: &Drawing, dl: &DisplayList, ink: &HashMap<Handle, Ink>, solid: &HashSet<Handle>) {
+    /// Everything else as the plan draws it, at its object's elevation; without the outline of the rooms of `walled`, the first thing their block draws.
+    fn plan(&mut self, d: &Drawing, dl: &DisplayList, ink: &HashMap<Handle, Ink>, solid: &HashSet<Handle>, walled: &HashSet<Handle>) {
         let mut last: Option<(Handle, f64, f64)> = None;
         for p in &dl.prims {
             if solid.contains(&p.handle) {
@@ -1335,6 +1337,9 @@ impl Scene {
                 _ => {
                     let zt = d.model.get(p.handle).map_or((0.0, 0.0), |e| (elevation(e) + floor_of(d, e), e.common.thickness));
                     last = Some((p.handle, zt.0, zt.1));
+                    if walled.contains(&p.handle) && matches!(p.kind, Kind::Polyline) {
+                        continue;
+                    }
                     zt
                 }
             };
