@@ -492,6 +492,10 @@ pub struct HeatLoadSettings {
     pub roof: HeatRoof,
     /// Whether the rooms stand on a floor that loses (over a crawl space, an unheated basement, the ground or the outside).
     pub ground_floor: bool,
+    /// Whether the user said what is above the rooms, and below them: until then a roof or a floor that loses is not counted, and the
+    /// result says so ([`HeatLoadSettings::not_counted`]).
+    pub roof_chosen: bool,
+    pub floor_chosen: bool,
     /// The glazing; `None`: that of the period ([`Glazing::of_period`]).
     pub glazing: Option<Glazing>,
     pub frame: Frame,
@@ -534,6 +538,8 @@ impl Default for HeatLoadSettings {
             altitude_m: 0.0,
             roof: HeatRoof::None,
             ground_floor: false,
+            roof_chosen: false,
+            floor_chosen: false,
             glazing: None,
             frame: Frame::MetalBreak,
             door: DoorKind::Glazed,
@@ -597,6 +603,13 @@ pub struct UsedCoefficients {
 }
 
 impl HeatLoadSettings {
+    /// Whether the roof, and the floor, are left out of the losses without the user having said that they lose nothing. The express
+    /// method's G is that of the whole building: it leaves nothing out.
+    pub fn not_counted(&self) -> (bool, bool) {
+        let by_parts = self.method != HeatMethod::Express;
+        (by_parts && self.roof == HeatRoof::None && !self.roof_chosen, by_parts && !self.ground_floor && !self.floor_chosen)
+    }
+
     pub fn validate(&self) -> Result<()> {
         let u = |v: Option<f64>| v.is_none_or(|v| v.is_finite() && (0.0..=10.0).contains(&v));
         if ![self.wall_u, self.roof_u, self.floor_u, self.window_u, self.door_u, self.bridges_u, self.express_g].into_iter().all(u) {
@@ -742,14 +755,15 @@ pub(crate) struct Envelope {
 }
 
 impl Envelope {
+    // `+ 0.0`: the sum of nothing is -0, which would show as such.
     pub fn walls_m2(&self) -> f64 {
-        self.walls.iter().map(|w| w.0).sum()
+        self.walls.iter().map(|w| w.0).sum::<f64>() + 0.0
     }
     pub fn windows_m2(&self) -> f64 {
-        self.windows.iter().map(|w| w.0).sum()
+        self.windows.iter().map(|w| w.0).sum::<f64>() + 0.0
     }
     pub fn doors_m2(&self) -> f64 {
-        self.doors.iter().map(|w| w.0).sum()
+        self.doors.iter().map(|w| w.0).sum::<f64>() + 0.0
     }
 }
 
