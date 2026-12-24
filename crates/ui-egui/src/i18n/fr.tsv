@@ -4684,7 +4684,6 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Built or insulated	Construit ou isolé
 	Climatic zone	Zone climatique
 	Electric resistance heating	Chauffage par effet Joule
-	The floor loses (crawl space, ground, unheated)	Le plancher bas perd (vide sanitaire, terre-plein, local non chauffé)
 	Above the rooms	Au-dessus des locaux
 	A heated level	Un niveau chauffé
 	Roof space	Des combles
@@ -5381,3 +5380,18 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	To confirm	À confirmer
 	Show in colours on the plan	Voir en couleurs sur le plan
 	Each object in the colour of what it becomes; the rest of the plan is dimmed.	Chaque objet prend la couleur de ce qu'il deviendra ; le reste du plan est estompé.
+	supposed	supposé
+	Nobody gave it: type that of the site.	Personne ne l'a donnée : saisis celle du site.
+	It is right	C'est la bonne
+	Keep this value as that of the site.	Garder cette valeur comme celle du site.
+	The ground (slab on it)	Le sol (dalle sur terre-plein)
+	A crawl space or an unheated basement	Un vide sanitaire ou un sous-sol non chauffé
+	The outside (open space below)	L'extérieur (passage ouvert dessous)
+	Inner walls	Murs intérieurs
+	For every outer wall	Pour tous les murs extérieurs
+	Unticked, a CADCraft wall whose layers are known keeps the U of its layers.	Décoché, un mur CADCraft dont les couches sont connues garde le U de ses couches.
+	no effect on {a} m² of walls whose layers are known	sans effet sur {a} m² de murs dont les couches sont connues
+	the inner walls whose layers are not known	les murs intérieurs dont les couches ne sont pas connues
+	between two heated rooms; towards an unheated one, the U of the outer walls	entre deux pièces chauffées ; vers une pièce non chauffée, le U des murs extérieurs
+	Of which {w} W go to rooms heated less: they stay in the building.	Dont {w} W vont vers des pièces moins chauffées : ils restent dans le bâtiment.
+	Lowest floor: U {u} instead of {upb}, the ground keeping it warmer (method 3CL-DPE 2021, 2S/P = {r}).	Plancher bas : U {u} au lieu de {upb}, car le sol le protège du froid (méthode 3CL-DPE 2021, 2S/P = {r}).

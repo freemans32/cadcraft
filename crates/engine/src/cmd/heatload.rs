@@ -1,7 +1,7 @@
 //! HEATLOAD: the heating load of each heated room (space) of the drawing, from the walls and openings drawn around it, its height, its
 //! fresh air and the drawing's settings (period of construction, climatic zone, outdoor temperature of reference…), which it changes and keeps.
 
-use cadcraft_doc::{
+use cadcraft_doc::{FloorOver, 
     BuildPeriod, ClimateZone, CoolLoad, DoorKind, EmitterKind, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation,
     RoomCooling, RoomLoad, Shading, ValueSource,
 };
@@ -61,6 +61,9 @@ const KEYS: &[&str] = &[
     "occupiedTo",
     "storage",
     "inertia",
+    "floorOver",
+    "innerU",
+    "wallUForAll",
     "insulation",
     "unitKind",
 ];
@@ -72,25 +75,25 @@ pub fn specs() -> Vec<CommandSpec> {
          none|inside|outside (where the walls' insulation is, for the detailed bridges), zone?: H1|H2|H3, department? (code of the site's department, \
          33, 2A: sets its zone; null: none), altitude? (m), baseTemps? (your table of base temperatures, lines `department;letter` and \
          `letter;altitude up to;°C`: sets outdoorTemp from the department and altitude), period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
-         joule? (electric resistance heating), outdoorTemp? (°C of reference), roof?: none (a heated level above)|attic|flat, groundFloor? (the floor loses) (null: not chosen, see notCounted), \
+         joule? (electric resistance heating), outdoorTemp? (°C of reference; null: not given, see supposed), roof?: none (a heated level above)|attic|flat, groundFloor? (the floor loses) (null: not chosen, see notCounted), floorOver?: outside|crawlSpace|ground (what that floor stands over: its U is then Ue of the 3CL-DPE method, § 3.2.2), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
          infiltration? (volumes an hour), recovery? (0 to 0.95), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
-         wallU? roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
+         wallU? wallUForAll? (true: wallU for the walls whose style's layers are known too) innerU? (inner walls whose layers are not known) roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
-         volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, roofW, floorW, bridgesW, \
+         volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, cooler (m² of walls to rooms heated less), coolerW, roofW, floorW, bridgesW, \
          air (m³/h), airW, reheatW, total (W), perM2, dwelling, emitter: {radiatorsDt50W (catalogue power at ΔT 50 K), floorWM2, floorSurfaceC, enough}}], area, volume, total, \
-         unheated, dwellings: [{name, rooms, areaM2, totalW}], notCounted: [roof|floor] (left out because neither roof nor groundFloor was given)}. The settings given are kept in the drawing. U by default: \
+         unheated, dwellings: [{name, rooms, areaM2, totalW}], notCounted: [roof|floor] (left out because neither roof nor groundFloor was given), supposed: [outdoorTemp] (never given), floorUe?: {u, ratio (2S/P, m)}}. The settings given are kept in the drawing. U by default: \
          method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Takes COOLLOAD's settings as well.",
         ),
         CommandSpec::new(COOL, "Cooling Load", run_cool).menu(&["Draw", "HVAC", "Cooling Load"]).params(
             "{HEATLOAD's settings (walls, windows, doors, roof, air), latitude? (degrees north), north? (direction of north on the plan, degrees \
-             counter-clockwise from x; 90: up), month? (1 to 12), outdoorMax? (°C at the hottest hour), dailyRange? (K), outdoorRh? insideRh? (0 to 1), \
+             counter-clockwise from x; 90: up), month? (1 to 12), outdoorMax? (°C at the hottest hour; null: not given), dailyRange? (K), outdoorRh? insideRh? (0 to 1), \
              solarFactor? (g of the windows with their protection; null: the glazing's times the shading's), shading?: none|inner|outer, \
              absorptance? (0 to 1), personSensible? personLatent? (W each), lighting? equipment? (W/m²), occupiedFrom? occupiedTo? (solar hours), \
              storage? (share of the sun that is load at once), inertia?: light|medium|heavy (sets storage: 1, 0.8, 0.65), unitKind?: cassette|ducted|wall|ceiling|floor (the indoor unit proposed), labels?, reset?} → {rooms: [{handle, name, area, insideTemp, peakHour, peakSensible, \
              peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, dwellings: [{name, rooms, peakHour, cooling, \
          heating, unit}] (each dwelling's rooms added up hour by hour, and its own outdoor unit), hours: [[hour, W]], peakHour, \
-             peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled, notCounted: [roof] (when roof was never given)}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
+             peak (W, the building's), sumOfPeaks, area, solarFactor, uncooled, notCounted: [roof] (when roof was never given), supposed: [outdoorMax] (never given)}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
         ),
     ]
 }
@@ -122,12 +125,40 @@ fn word<T>(cmd: &str, p: &Value, key: &str, parse: impl Fn(&str) -> Option<T>) -
     }
 }
 
+/// The outdoor temperatures `p` gives; `null` goes back to the ones supposed.
+fn outdoor(cmd: &str, p: &Value, s: &mut HeatLoadSettings) -> Result<()> {
+    let start = HeatLoadSettings::default();
+    if p.get("outdoorTemp").is_some_and(Value::is_null) {
+        (s.outdoor_c, s.outdoor_chosen) = (start.outdoor_c, false);
+    } else if let Some(t) = number(cmd, p, "outdoorTemp")? {
+        (s.outdoor_c, s.outdoor_chosen) = (t, true);
+    }
+    let c = &mut s.cooling;
+    if p.get("outdoorMax").is_some_and(Value::is_null) {
+        (c.outdoor_max_c, c.outdoor_chosen) = (start.cooling.outdoor_max_c, false);
+    } else if let Some(t) = number(cmd, p, "outdoorMax")? {
+        (c.outdoor_max_c, c.outdoor_chosen) = (t, true);
+    }
+    Ok(())
+}
+
 /// What `p` says is above and below the rooms; `null` goes back to not chosen.
 fn above_and_below(cmd: &str, p: &Value, s: &mut HeatLoadSettings) -> Result<()> {
     match p.get("groundFloor") {
         None => {}
         Some(Value::Null) => (s.ground_floor, s.floor_chosen) = (false, false),
         Some(_) => (s.ground_floor, s.floor_chosen) = (bool_or(p, "groundFloor", s.ground_floor), true),
+    }
+    if let Some(over) = word(cmd, p, "floorOver", |t| match t.to_ascii_lowercase().as_str() {
+        "outside" => Some(FloorOver::Outside),
+        "crawlspace" => Some(FloorOver::CrawlSpace),
+        "ground" => Some(FloorOver::Ground),
+        _ => None,
+    })? {
+        s.floor_over = over;
+        if p.get("groundFloor").is_none() {
+            (s.ground_floor, s.floor_chosen) = (true, true);
+        }
     }
     if p.get("roof").is_some_and(Value::is_null) {
         (s.roof, s.roof_chosen) = (HeatRoof::None, false);
@@ -187,6 +218,7 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     }
     s.joule = bool_or(p, "joule", s.joule);
     above_and_below(cmd, p, &mut s)?;
+    outdoor(cmd, p, &mut s)?;
     if let Some(g) = word(cmd, p, "glazing", |t| if t.eq_ignore_ascii_case("auto") { Some(None) } else { Glazing::parse(t).map(Some) })? {
         s.glazing = g;
     }
@@ -205,7 +237,6 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
         s.emitters.kind = k;
     }
     for (key, into) in [
-        ("outdoorTemp", &mut s.outdoor_c),
         ("infiltration", &mut s.infiltration_ach),
         ("recovery", &mut s.recovery),
         ("reheat", &mut s.reheat_w_m2),
@@ -222,9 +253,12 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
         let code = s.department.clone().ok_or_else(|| bad(cmd, "baseTemps needs the site's department."))?;
         if p.get("outdoorTemp").is_none() {
             s.outdoor_c = cadcraft_doc::base_temperature(t, &code, s.altitude_m).map_err(|e| bad(cmd, e))?;
+            s.outdoor_chosen = true;
         }
     }
     typed(cmd, p, "wallU", &mut s.wall_u)?;
+    s.wall_u_for_all = bool_or(p, "wallUForAll", s.wall_u_for_all);
+    typed(cmd, p, "innerU", &mut s.inner_u)?;
     typed(cmd, p, "roofU", &mut s.roof_u)?;
     typed(cmd, p, "floorU", &mut s.floor_u)?;
     typed(cmd, p, "windowU", &mut s.window_u)?;
@@ -241,7 +275,6 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     for (key, into) in [
         ("latitude", &mut c.latitude_deg),
         ("north", &mut c.north_deg),
-        ("outdoorMax", &mut c.outdoor_max_c),
         ("dailyRange", &mut c.daily_range_k),
         ("outdoorRh", &mut c.outdoor_rh),
         ("insideRh", &mut c.inside_rh),
@@ -300,7 +333,7 @@ fn room_value(r: &RoomLoad) -> Value {
     json!({
         "handle": r.handle.hex(), "name": r.name, "area": r.area_m2, "height": r.height_m, "heightSupposed": r.height_supposed,
         "volume": r.volume_m3, "insideTemp": r.inside_c, "deltaT": r.delta_t,
-        "walls": r.walls_m2, "wallsFromStyles": r.walls_from_styles_m2, "windows": r.windows_m2, "doors": r.doors_m2, "unheated": r.unheated_m2, "roof": r.roof_m2, "floor": r.floor_m2,
+        "walls": r.walls_m2, "wallsFromStyles": r.walls_from_styles_m2, "windows": r.windows_m2, "doors": r.doors_m2, "unheated": r.unheated_m2, "cooler": r.cooler_m2, "coolerW": r.cooler_w, "roof": r.roof_m2, "floor": r.floor_m2,
         "wallsW": r.walls_w, "windowsW": r.windows_w, "doorsW": r.doors_w, "unheatedW": r.unheated_w, "roofW": r.roof_w, "floorW": r.floor_w,
         "bridgesW": r.bridges_w, "air": r.air_m3h, "airW": r.air_w, "reheatW": r.reheat_w, "total": r.total_w, "perM2": r.w_per_m2(),
         "dwelling": r.dwelling, "emitter": r.emitter,
@@ -312,6 +345,7 @@ pub fn load_value(h: &HeatLoad) -> Value {
     json!({
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
         "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "unheated": h.unheated, "dwellings": h.dwellings, "notCounted": not_counted(&h.settings),
+        "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio)| json!({ "u": u, "ratio": ratio })),
     })
 }
 
@@ -375,7 +409,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     for r in &load.rooms {
         s.echo(format!("{}: {:.0} W, {:.0} W/m²{}", r.name, r.total_w, r.w_per_m2(), if r.height_supposed { " (height supposed)" } else { "" }));
     }
-    s.echo(format!("Heating load: {:.0} W for {:.1} m² at {:.0} °C outside", load.total_w, load.area_m2, load.settings.outdoor_c));
+    let supposed = if load.settings.outdoor_supposed() { " (temperature supposed: give outdoorTemp)" } else { "" };
+    s.echo(format!("Heating load: {:.0} W for {:.1} m² at {:.0} °C outside{supposed}", load.total_w, load.area_m2, load.settings.outdoor_c));
     let left = not_counted(&load.settings);
     if !left.is_empty() {
         s.echo(format!("Not counted: {} (say what is above and below the rooms: roof, groundFloor)", left.join(", ")));
@@ -448,6 +483,10 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     if !roof_left.is_empty() {
         s.echo("Not counted: roof (say what is above the rooms: roof)");
     }
+    let outdoor_left: Vec<&str> = if settings.cooling.outdoor_supposed() { vec!["outdoorMax"] } else { Vec::new() };
+    if !outdoor_left.is_empty() {
+        s.echo(format!("Outdoor temperature supposed: {:.0} °C (give that of the site: outdoorMax)", settings.cooling.outdoor_max_c));
+    }
     let mut relabel = Vec::new();
     if bool_or(p, "labels", true) {
         let d = s.doc()?;
@@ -482,6 +521,7 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let mut v = cool_value(&load, &units);
     v["notCounted"] = json!(roof_left);
+    v["supposed"] = json!(outdoor_left);
     v["outdoor"] = outdoor;
     v["dwellings"] = dwellings;
     Ok(v)

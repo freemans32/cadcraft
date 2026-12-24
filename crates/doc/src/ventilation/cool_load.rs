@@ -69,6 +69,9 @@ pub fn glazing_g(g: Glazing) -> f64 {
     }
 }
 
+/// The outdoor temperature at the hottest hour until the user gives that of the site, °C.
+const SUPPOSED_OUTDOOR_C: f64 = 32.0;
+
 /// What the cooling load is worked out with, past the walls the heating load has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -83,6 +86,8 @@ pub struct CoolingSettings {
     pub month: u32,
     /// The outdoor temperature at the hottest hour, °C, and how much cooler it is at night, K.
     pub outdoor_max_c: f64,
+    /// Whether the user gave that temperature.
+    pub outdoor_chosen: bool,
     pub daily_range_k: f64,
     /// The outdoor relative humidity at the hottest hour, and that kept inside, 0 to 1.
     pub outdoor_rh: f64,
@@ -114,7 +119,8 @@ impl Default for CoolingSettings {
             north_deg: 90.0,
             north_typed: false,
             month: 7,
-            outdoor_max_c: 32.0,
+            outdoor_max_c: SUPPOSED_OUTDOOR_C,
+            outdoor_chosen: false,
             daily_range_k: 10.0,
             outdoor_rh: 0.4,
             inside_rh: 0.5,
@@ -134,6 +140,11 @@ impl Default for CoolingSettings {
 }
 
 impl CoolingSettings {
+    /// Whether the outdoor temperature is still the one supposed at the start.
+    pub fn outdoor_supposed(&self) -> bool {
+        !self.outdoor_chosen && self.outdoor_max_c == SUPPOSED_OUTDOOR_C
+    }
+
     pub fn validate(&self) -> Result<()> {
         let within = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
         let ok = within(self.latitude_deg, -66.0, 66.0)
@@ -342,6 +353,7 @@ impl crate::Drawing {
                 env.windows.iter().copied().chain(env.doors.iter().copied().filter(|_| heat.door == DoorKind::Glazed)).collect();
             let solid: Vec<(f64, Vec2)> = env.doors.iter().copied().filter(|_| heat.door != DoorKind::Glazed).collect();
             let roof = if heat.roof == HeatRoof::None { 0.0 } else { area };
+            let unheated_ua: f64 = env.unheated.iter().map(|w| w.0 * heat.unheated_wall_u(w.1, u.wall.value)).sum();
             let envelope_m2 = env.walls_m2() + env.windows_m2() + env.doors_m2() + roof;
             let fresh = p.flow().unwrap_or(0.0);
             let leak = heat.infiltration_ach * volume;
@@ -365,12 +377,12 @@ impl crate::Drawing {
                     l.envelope_w += a * u.window.value * dt;
                 }
                 for (a, dir, style_u) in &env.walls {
-                    l.envelope_w += a * style_u.unwrap_or(u.wall.value) * sol_air(on_wall(c, facing(c, *dir), hf));
+                    l.envelope_w += a * heat.outer_wall_u(*style_u, u.wall.value) * sol_air(on_wall(c, facing(c, *dir), hf));
                 }
                 for (a, dir) in &solid {
                     l.envelope_w += a * u.door.value * sol_air(on_wall(c, facing(c, *dir), hf));
                 }
-                l.envelope_w += env.unheated_m2 * u.wall.value * heat.unheated_b * dt;
+                l.envelope_w += unheated_ua * heat.unheated_b * dt;
                 l.envelope_w += roof * u.roof.value * sol_air(on_roof(c, hf));
                 l.envelope_w += envelope_m2 * u.bridges.value * dt;
                 if occupied {

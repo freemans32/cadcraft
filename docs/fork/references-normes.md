@@ -12,6 +12,7 @@
 | Règles Th-U | valeurs usuelles de U des parois (à vérifier face au bilan d'un bureau d'études) | `heat_load.rs` |
 | NF EN 442 | puissance d'un émetteur selon l'écart de température (ΔT / 50)^1,3 | `heat_load.rs` |
 | NF EN 1264 | température de surface maximale d'un plancher chauffant | `heat_load.rs` |
+| Arrêté du 31 mars 2021 (méthode 3CL-DPE 2021), annexe 1, § 3.2.2 | plancher bas sur terre-plein, vide sanitaire ou sous-sol non chauffé : Ue à la place de Upb, selon 2S/P (tableaux relus le 24 décembre 2026) | `ventilation/ground_floor.rs` |
 | Arrêté du 31 mars 2021 (méthode 3CL-DPE 2021) | ponts thermiques et G par défaut (estimations) | `heat_load.rs`, textes de l'interface |
 | Arrêté du 26 octobre 2010 | zones climatiques (H1a … H3) de la carte de France | carte des départements |
 
