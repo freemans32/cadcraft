@@ -197,11 +197,11 @@ const BLOCK_KINDS: [(&str, &str); 40] = [
 /// The tabs of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
-    #[default]
     Layers,
     Runs,
     Blocks,
-    /// Everything the window knows how to convert, ticked at once, with what is doubtful listed.
+    /// Everything the window is sure of, ticked at once, with what is doubtful listed.
+    #[default]
     Auto,
 }
 
@@ -300,6 +300,8 @@ pub struct ConvertDlgState {
     /// The library models of the units (name, kind), for the model chosen for a unit block.
     unit_models: Vec<(String, String)>,
     tab: Tab,
+    /// The last of the three tabs under « Set in detail » (`Auto`: none yet).
+    detail: Tab,
     /// What was changed run by run, by the key of the run.
     edits: BTreeMap<String, RunEdit>,
     /// The run picked on the drawing: highlighted in the list, which scrolls to it once.
@@ -364,6 +366,18 @@ impl ConvertDlgState {
 
     fn block_shown(&self, r: &BlockRow) -> bool {
         r.name.to_lowercase().contains(&self.search.to_lowercase())
+    }
+
+    /// The layers the automatic conversion leaves for the user to tick: what they are was read, but not surely.
+    fn doubtful_layers(&self, kept: &Store) -> Vec<String> {
+        let sure = |r: &Row| kept.layers.contains_key(&r.name.to_lowercase()) || is_annotation(&r.name) || !doubtful(&r.plan);
+        self.rows.iter().filter(|r| r.objects > 0 && r.plan.building().is_some() && !sure(r)).map(|r| r.name.clone()).collect()
+    }
+
+    /// The same for the blocks.
+    fn doubtful_blocks(&self, kept: &Store) -> Vec<String> {
+        let sure = |b: &BlockRow| kept.blocks.contains_key(&b.name) || !doubtful(&b.plan);
+        self.blocks.iter().filter(|b| b.plan.building().is_some() && !sure(b)).map(|b| b.name.clone()).collect()
     }
 
     fn nothing_ticked(&self) -> bool {
@@ -593,7 +607,7 @@ fn read_layers(app: &mut CadApp) {
     }
 }
 
-/// Open the window, ticking the layers of the selected objects.
+/// Open the window: the layers of the selected objects ticked, or, with none selected, all that is sure.
 pub fn open(app: &mut CadApp) {
     let mut st = app.convert_dlg.take().unwrap_or_else(|| ConvertDlgState { unit: "auto".into(), wall_stack: true, ..Default::default() });
     st.message = None;
@@ -602,10 +616,18 @@ pub fn open(app: &mut CadApp) {
         && !selected.is_empty()
     {
         st.ticked = d.model.iter().filter(|e| selected.contains(&e.handle)).map(|e| e.common.layer.clone()).collect();
+        st.tab = Tab::Layers;
     }
     app.convert_dlg = Some(st);
     read_layers(app);
-    ticked_changed(app);
+    let untouched = app.convert_dlg.as_mut().is_some_and(|st| {
+        let first = st.nothing_ticked();
+        if first {
+            st.tab = Tab::Auto;
+        }
+        first
+    });
+    if untouched { auto_tick(app) } else { ticked_changed(app) }
     app.ui.dialog = Some("ductconvert".into());
 }
 
@@ -778,6 +800,7 @@ fn is_annotation(name: &str) -> bool {
 /// Tick every layer that holds ducts and every block the window knows how to convert.
 fn auto_tick(app: &mut CadApp) {
     if let Some(st) = app.convert_dlg.as_mut() {
+        let (unsure, unsure_blocks) = (st.doubtful_layers(&app.convert_store), st.doubtful_blocks(&app.convert_store));
         // Ducts where two-line runs were found; pipes and devices where the layer's name says so (and it holds lines or circles).
         let kept = &app.convert_store.layers;
         st.ticked = st
@@ -789,6 +812,7 @@ fn auto_tick(app: &mut CadApp) {
                     return k.kind != "ignore" && r.objects > 0;
                 }
                 !is_annotation(&r.name)
+                    && !unsure.contains(&r.name)
                     && match r.guess.as_str() {
                         "ignore" => false,
                         "auto" => r.ducts.is_some_and(|n| n > 0),
@@ -805,7 +829,7 @@ fn auto_tick(app: &mut CadApp) {
             }
         }
         st.ticked_blocks =
-            st.blocks.iter().filter(|r| st.block_choices.get(&r.name).is_some_and(|c| c.kind != "ignore")).map(|r| r.name.clone()).collect();
+            st.blocks.iter().filter(|r| st.block_choices.get(&r.name).is_some_and(|c| c.kind != "ignore") && !unsure_blocks.contains(&r.name)).map(|r| r.name.clone()).collect();
         st.picked_blocks.clear();
     }
     ticked_changed(app);
@@ -826,23 +850,72 @@ struct AutoAsk {
     fix: Option<String>,
     /// A run's air or its leaving out changed.
     edited: bool,
+    /// A doubtful layer or block was ticked or unticked.
+    ticked: bool,
+}
+
+/// The layers and blocks whose meaning was read but is not sure, each to tick or leave, with the reason. How many there are, and whether one changed.
+fn doubtful_list(ui: &mut egui::Ui, st: &mut ConvertDlgState, kept: &Store) -> (usize, bool) {
+    let (layers, blocks) = (st.doubtful_layers(kept), st.doubtful_blocks(kept));
+    let total = layers.len() + blocks.len();
+    if total == 0 {
+        return (0, false);
+    }
+    ui.label(RichText::new(crate::tl!("To confirm: tick what is right")).strong());
+    let mut changed = false;
+    let label = |kind: &str| crate::i18n::t(cadcraft_engine::plan_roles().iter().find(|r| r.id == kind).map_or("", |r| r.label)).to_string();
+    for name in layers {
+        let Some(row) = st.rows.iter().find(|r| r.name == name) else { continue };
+        let Some(kind) = row.plan.building().map(str::to_string) else { continue };
+        let text = crate::tf!("Layer {name}: {role}. {why}", name = name, role = label(&kind), why = doubt_text(&row.plan)).to_string();
+        let mut on = st.ticked.contains(&name);
+        if ui.checkbox(&mut on, text).changed() {
+            changed = true;
+            if on {
+                let c = st.choices.entry(name.clone()).or_default();
+                if c.kind == "auto" {
+                    c.kind = kind;
+                }
+                st.ticked.insert(name);
+            } else {
+                st.ticked.remove(&name);
+            }
+        }
+    }
+    for name in blocks {
+        let Some(row) = st.blocks.iter().find(|b| b.name == name) else { continue };
+        let role = row.plan.building().map(label).unwrap_or_default();
+        let text = crate::tf!("{n} blocks {name}: {role}. {why}", n = row.count, name = name, role = role, why = doubt_text(&row.plan)).to_string();
+        let mut on = st.ticked_blocks.contains(&name);
+        if ui.checkbox(&mut on, text).changed() {
+            changed = true;
+            if on {
+                st.ticked_blocks.insert(name);
+            } else {
+                st.ticked_blocks.remove(&name);
+            }
+        }
+    }
+    ui.separator();
+    (total, changed)
 }
 
 /// The automatic tab: what was ticked and what is doubtful, each with its air to choose, a box to leave it out, a way to see it or fix it.
-fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> AutoAsk {
+fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, kept: &Store, height: f32) -> AutoAsk {
     let mut ask = AutoAsk::default();
     let warn = Tokens::get().warn;
-    ui.horizontal(|ui| {
-        ask.again = ui.button(crate::tl!("Analyse the drawing again")).clicked();
-        ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
-    });
+    ask.again = ui.button(crate::tl!("Analyse the drawing again")).clicked();
     let list: Vec<Value> = st.preview.as_ref().and_then(|v| v["list"].as_array()).cloned().unwrap_or_default();
     egui::ScrollArea::vertical().id_salt("convert_auto").max_height(height).auto_shrink([false, true]).show(ui, |ui| {
+        let to_confirm = doubtful_list(ui, st, kept);
+        ask.ticked = to_confirm.1;
         if st.preview.is_none() {
-            ui.label(crate::tl!("Nothing to convert was found."));
+            if to_confirm.0 == 0 {
+                ui.label(crate::tl!("Nothing to convert was found."));
+            }
             return;
         }
-        let mut doubts = 0;
+        let mut doubts = to_confirm.0;
         for r in &list {
             let Some(key) = r["key"].as_str() else { continue };
             let layer = r["layer"].as_str().unwrap_or("");
@@ -928,10 +1001,6 @@ fn auto_panel(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> AutoA
         if !unknown.is_empty() {
             let total: u64 = unknown.iter().map(|b| b.count).sum();
             line(ui, crate::tf!("{n} blocks are not recognised and stay as they are (see the Blocks tab)", n = total).to_string(), None);
-        }
-        let plan_layers: Vec<&Row> = st.rows.iter().filter(|r| doubtful(&r.plan) && r.plan.role != "none" && r.plan.role != "hvac").collect();
-        for r in plan_layers {
-            line(ui, crate::tf!("{layer}: {why}", layer = r.name, why = doubt_text(&r.plan)).to_string(), None);
         }
         let none = st.rows.iter().filter(|r| r.plan.role == "none" && r.objects > 0 && r.ducts.is_none_or(|n| n == 0) && !is_annotation(&r.name)).count();
         if none > 0 {
@@ -1606,19 +1675,29 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
-    egui::Window::new(crate::tl!("Convert Existing Drawing")).open(open_flag).collapsible(true).default_size(vec2(1100.0, 780.0)).show(ctx, |ui| {
+    let kept = &app.convert_store;
+    let tool = crate::detach::Tool { key: "convert", title: crate::tl!("Convert Existing Drawing").to_string(), size: vec2(820.0, 560.0), raise: false, scroll: false };
+    crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
         let tab_before = st.tab;
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers"));
-            ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
-            ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks"));
             ui.selectable_value(&mut st.tab, Tab::Auto, crate::tl!("Automatic conversion"));
+            if ui.selectable_label(st.tab != Tab::Auto, crate::tl!("Set in detail")).clicked() && st.tab == Tab::Auto {
+                st.tab = if st.detail == Tab::Auto { Tab::Layers } else { st.detail };
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide = ui.button(crate::tl!("Guide")).clicked());
         });
+        if st.tab != Tab::Auto {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut st.tab, Tab::Layers, crate::tl!("Layers"));
+                ui.selectable_value(&mut st.tab, Tab::Blocks, crate::tl!("Blocks"));
+                ui.selectable_value(&mut st.tab, Tab::Runs, crate::tl!("Runs: one by one"));
+            });
+            st.detail = st.tab;
+        }
         switched = st.tab != tab_before;
         let help = if st.tab == Tab::Auto {
             crate::tl!(
-                "Ticks every layer of ducts, pipes, refrigerant links and devices drawn as circles (thermostats…), and every block the window recognises, so that Convert makes everything. What is doubtful is listed: choose its air here, tick Ignore to leave it out, or fix it on the Runs or Blocks tab."
+                "What the window is sure of is ticked: Convert makes it. What is doubtful is listed below: tick it if it is right, choose its air, or correct it under Set in detail."
             )
         } else if st.tab == Tab::Runs {
             crate::tl!(
@@ -1682,8 +1761,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         let room = ui.available_height();
         let height = (room - (room * 0.4).max(210.0)).max(120.0);
         if st.tab == Tab::Auto {
-            let a = auto_panel(ui, st, height);
-            ticks |= a.again;
+            let a = auto_panel(ui, st, kept, height);
+            ticks |= a.again || a.ticked;
             edited |= a.edited;
             show = show.or(a.show);
             shown_run = a.run;
@@ -1704,8 +1783,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             layer_set = set;
         }
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
+        ui.horizontal_wrapped(|ui| {
+            // (The button of the automatic conversion says how many.)
+            if st.tab != Tab::Auto {
+                ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
+            }
             if ui.add_enabled(!st.nothing_ticked(), egui::Button::new(crate::tl!("Zoom to selection"))).clicked() {
                 zoom = true;
             }
@@ -1713,7 +1795,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0))
                 || st.plan_params().is_some();
             let waits = st.waits_for_walls();
-            if ui.add_enabled(ready && !waits && st.height_ok(), egui::Button::new(crate::tl!("Convert"))).clicked() {
+            let label = if st.tab == Tab::Auto {
+                let confirmed = st.doubtful_layers(kept).iter().any(|n| st.ticked.contains(n)) || st.doubtful_blocks(kept).iter().any(|n| st.ticked_blocks.contains(n));
+                let (layers, blocks) = (st.ticked.len(), st.ticked_blocks.len());
+                if confirmed {
+                    crate::tf!("Convert what is ticked ({layers} layers, {blocks} blocks)", layers = layers, blocks = blocks).to_string()
+                } else {
+                    crate::tf!("Convert what is sure ({layers} layers, {blocks} blocks)", layers = layers, blocks = blocks).to_string()
+                }
+            } else {
+                crate::tl!("Convert").to_string()
+            };
+            if ui.add_enabled(ready && !waits && st.height_ok(), egui::Button::new(label)).clicked() {
                 convert_clicked = true;
             }
             ui.checkbox(&mut st.connect_terminals, crate::tl!("Connect the new terminals with flexible ducts"));

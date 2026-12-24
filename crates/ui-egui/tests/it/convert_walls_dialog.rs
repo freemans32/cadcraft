@@ -27,7 +27,7 @@ fn convert_is_available_with_only_a_walls_layer_ticked() {
         app,
     );
     h.run_steps(4);
-    assert!(!h.get_by_label("Convert").accesskit_node().is_disabled(), "walls are ticked: there is something to convert");
+    assert!(!h.get_by_label_contains("Convert what is").accesskit_node().is_disabled(), "walls are ticked: there is something to convert");
 }
 
 fn dialog_with(layers: &[(&str, &str, serde_json::Value)], ticked: &[&str]) -> Harness<'static, CadApp> {
@@ -65,7 +65,7 @@ fn the_wall_pieces_are_listed_by_thickness_with_the_style_each_takes() {
 #[test]
 fn doors_cannot_be_converted_before_the_walls() {
     let h = dialog_with(&[("A-PORTE", "arc", json!({"center": [1000, 100], "radius": 900, "start": 0, "end": 90}))], &["A-PORTE"]);
-    assert!(h.get_by_label("Convert").accesskit_node().is_disabled(), "there is no wall to put the door on");
+    assert!(h.get_by_label_contains("Convert what is").accesskit_node().is_disabled(), "there is no wall to put the door on");
     assert!(h.query_by_label_contains("Convert the walls first").is_some());
 }
 
@@ -98,13 +98,32 @@ fn walls_each_in_a_block_are_converted_with_their_layer() {
     app.run("laymch", json!({"handles": [block], "layer": "A-MURS"})).unwrap();
     convertdlg::open(app);
     h.run_steps(2);
+    h.get_by_label("Set in detail").click();
+    h.run_steps(4);
     h.get_by_label("Blocks").click();
     h.run_steps(4);
     assert!(h.query_by_label("Mur [12]").is_none(), "an element of the building has no choice of its own");
     h.get_by_label("Automatic conversion").click();
     h.run_steps(4);
-    h.get_by_label("Convert").click();
+    h.get_by_label_contains("Convert what is").click();
     h.run_steps(4);
     let walls = h.state().session.doc().unwrap().model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count();
     assert_eq!(walls, 1);
+}
+
+/// Opened on a plan, the window has already ticked what it is sure of; a layer whose name says two things waits to be confirmed.
+#[test]
+fn what_is_sure_is_ticked_at_opening_and_what_is_doubtful_waits_for_a_tick() {
+    let line = |layer, y| (layer, "line", json!({"points": [[0, y], [5000, y]]}));
+    let mut h = dialog_with(&[line("A-MURS", 0), line("A-MURS", 200), line("POUTRES MURS", 3000), line("POUTRES MURS", 3200)], &[]);
+    let ticked = |h: &Harness<'static, CadApp>| h.state().convert_dlg.as_ref().unwrap().ticked.iter().cloned().collect::<Vec<_>>();
+    assert_eq!(ticked(&h), ["A-MURS"]);
+    assert!(h.query_by_label_contains("Convert what is sure").is_some());
+    h.get_by_label_contains("Layer POUTRES MURS").click();
+    h.run_steps(4);
+    assert_eq!(ticked(&h), ["A-MURS", "POUTRES MURS"]);
+    h.get_by_label_contains("Convert what is ticked").click();
+    h.run_steps(4);
+    let made = |of: &dyn Fn(&cadcraft_doc::Entity) -> bool| h.state().session.doc().unwrap().model.iter().any(|e| of(e));
+    assert!(made(&|e| cadcraft_doc::wall_of(e).is_some()) && made(&|e| cadcraft_doc::struct_of(e).is_some()));
 }

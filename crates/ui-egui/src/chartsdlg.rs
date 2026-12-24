@@ -314,11 +314,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let st = app.charts_dlg.get_or_insert_with(ChartsState::default);
     let pages = pages();
     st.page = st.page.min(pages.len().saturating_sub(1));
-    let id = egui::Id::unique("charts_dialog");
-    if std::mem::take(&mut st.raise) {
-        ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
-    }
-    egui::Window::new(crate::tl!("Design Charts")).id(id).open(open_flag).collapsible(false).default_size(vec2(720.0, 520.0)).show(ctx, |ui| {
+    let raise = std::mem::take(&mut st.raise);
+    let tool = crate::detach::Tool { key: "charts", title: crate::tl!("Design Charts").to_string(), size: vec2(720.0, 520.0), raise, scroll: false };
+    crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (i, p) in pages.iter().enumerate() {
                 if ui.selectable_label(st.page == i, crate::i18n::t(p.name)).clicked() {

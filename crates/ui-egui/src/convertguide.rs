@@ -47,6 +47,7 @@ const SECTIONS: &[Section] = &[
     (
         "Layers: ducts and pipes",
         &[
+            "The window opens on the automatic conversion: what it is sure of is already ticked, what is doubtful waits for your tick. The tabs below are under « Set in detail ».",
             "Every layer of the plan is a row. Tick the layers to convert; « Tick all shown » ticks what the search shows, « Only layers with ducts » hides the others.",
             "« Convert as » tells what the layer holds: ducts (round or rectangular, found by their width), a pipe service, or a refrigerant link. « Auto » reads the drawing: a width that is a standard diameter is a round duct, a larger one a rectangular duct.",
             "« Air » is the way the air goes (supply, extract, fresh air, exhaust) and « Size if unlabelled » is the height given to a rectangular duct that has no label. A label such as 500x300 beside a duct always wins.",

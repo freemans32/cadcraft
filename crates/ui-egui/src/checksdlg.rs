@@ -230,7 +230,9 @@ fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let warn = Tokens::get().warn;
     let tab = app.checks.tab;
-    egui::Window::new(crate::tl!("Checks")).id(egui::Id::unique("checks_dialog")).open(open_flag).collapsible(false).default_size(vec2(760.0, 480.0)).show(ctx, |ui| {
+    let tool = crate::detach::Tool { key: "checks", title: crate::tl!("Checks").to_string(), size: vec2(760.0, 480.0), raise: false, scroll: false };
+    let mut detached = std::mem::take(&mut app.detached);
+    crate::detach::show(&mut detached, ctx, tool, open_flag, |ui| {
         let mut chosen = tab;
         ui.horizontal(|ui| {
             for t in Tab::ALL {
@@ -265,4 +267,5 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             }
         });
     });
+    app.detached = detached;
 }
