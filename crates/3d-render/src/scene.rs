@@ -1099,14 +1099,19 @@ impl Scene {
             }
             // An end that stops on another wall is inside it, or flush with its far face: not to be seen.
             let last = path.len().saturating_sub(2);
-            let ends = [(quad[0], quad[3], seg == 0 && w.joints.start.is_some()), (quad[1], quad[2], seg == last && w.joints.end.is_some())];
-            for (p, q, _) in ends.into_iter().filter(|e| e.2 && !w.closed) {
+            // Its upright edges are seen at a corner only (each layer has its own cut there), not where it stops along a wall.
+            let j = &w.joints;
+            let ends = [
+                (quad[0], quad[3], seg == 0 && j.start.is_some(), !j.start_layers.is_empty()),
+                (quad[1], quad[2], seg == last && j.end.is_some(), !j.end_layers.is_empty()),
+            ];
+            for (p, q, _, corner) in ends.into_iter().filter(|e| e.2 && !w.closed) {
                 let along = (q - p).normalized();
                 let on = |v: &Vec3| (v.xy() - p).cross(along).abs() < 1e-6 * len.max(1.0);
                 let mine = self.tris.split_off(t0.min(self.tris.len()));
                 self.tris.extend(mine.into_iter().filter(|t| !t.p.iter().all(on)));
                 let mine = self.segs.split_off(s0.min(self.segs.len()));
-                self.segs.extend(mine.into_iter().filter(|s| s.a.z != s.b.z || !(on(&s.a) && on(&s.b))));
+                self.segs.extend(mine.into_iter().filter(|s| (corner && s.a.z != s.b.z) || !(on(&s.a) && on(&s.b))));
             }
             // Nor across its top or its foot where two of its bands meet.
             let mine = self.segs.split_off(s0.min(self.segs.len()));

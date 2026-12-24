@@ -508,7 +508,11 @@ fn draw_flat(s: &mut Session, flat: &Flat, base: Vec2, at: Vec2) -> Result<Vec<H
     }
     if !closed.is_empty() {
         // The cut parts hatched, lines about 50 mm apart.
-        let r = s.execute("hatch", &json!({"handles": closed, "pattern": "ANSI31", "scale": 50.0 / mm / 3.175, "associative": false}))?;
+        // The drawing lies on the ground, also while a façade or a section is on screen and commands draw in its plane.
+        let in_plane = std::mem::replace(&mut s.plane_draw, false);
+        let r = s.execute("hatch", &json!({"handles": closed, "pattern": "ANSI31", "scale": 50.0 / mm / 3.175, "associative": false}));
+        s.plane_draw = in_plane;
+        let r = r?;
         handles.extend(r["handles"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(Handle::parse_hex));
     }
     Ok(handles)
@@ -1331,6 +1335,33 @@ mod tests {
         let b = d.block(r["block"].as_str().unwrap()).unwrap();
         let loops: usize = b.entities.iter().map(|e| if let cadcraft_doc::EntityKind::Hatch(h) = &e.kind { h.loops.len() } else { 0 }).sum();
         assert!(loops >= 2, "both side walls cut and hatched: {loops}");
+        // The same while that section is on screen, its plane the work plane.
+        s.plane_draw = true;
+        s.execute("ucs", &json!({"option": "face", "origin": [0, 3000, 0], "xPoint": [1, 3000, 0], "xyPoint": [0, 3000, 1]})).unwrap();
+        let on_screen = s.execute("flatview", &json!({"section": {"from": [-500, 3000], "to": [8500, 3000]}})).unwrap();
+        assert_eq!(on_screen["lines"], r["lines"]);
+        assert!(s.plane_draw, "commands draw in the section again");
+    }
+
+    /// A partition that stops on an outer wall doesn't show on the façade; the corner of two walls does.
+    #[test]
+    fn a_partition_does_not_show_on_the_facade() {
+        let uprights = |partition: bool| {
+            let mut s = Session::new();
+            s.execute("units", &json!({"insunits": 4})).unwrap();
+            for w in [[[0, 0], [8000, 0]], [[8000, 0], [8000, 6000]], [[8000, 6000], [0, 6000]], [[0, 6000], [0, 0]]] {
+                s.execute("walladd", &json!({"points": w, "thickness": 300})).unwrap();
+            }
+            if partition {
+                s.execute("walladd", &json!({"points": [[4000, 0], [4000, 6000]], "thickness": 100})).unwrap();
+            }
+            let r = s.execute("flatview", &json!({"yaw": -90})).unwrap();
+            let b = s.doc().unwrap().block(r["block"].as_str().unwrap()).unwrap();
+            let upright = |e: &cadcraft_doc::EntityKind| matches!(e, cadcraft_doc::EntityKind::Line(l) if (l.a.x - l.b.x).abs() < 1.0);
+            b.entities.iter().filter(|e| upright(&e.kind)).count()
+        };
+        assert!(uprights(false) >= 2, "the corners of the building");
+        assert_eq!(uprights(true), uprights(false));
     }
 
     /// A trunking rise stands upright from its level, as tall as it rises.
