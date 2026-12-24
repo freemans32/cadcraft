@@ -97,7 +97,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             json!({"room": room, "handle": handle, "unit": unit, "air": air, "terminals": terminals, "flowM3h": flow.round(), "worstPa": r1(worst), "marginPa": r1((req - worst).max(0.0))})
         })
         .collect();
-    Ok(json!({"rooms": rows, "networks": networks, "dampers": dampers}))
+    Ok(super::noting_storeys(s, &[cadcraft_doc::DUCT_APP], json!({"rooms": rows, "networks": networks, "dampers": dampers})))
 }
 
 /// The least a setting is worth saying, Pa.

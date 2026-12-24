@@ -14,6 +14,8 @@ use crate::theme::Tokens;
 /// The dialog while open.
 #[derive(Clone, Debug, Default)]
 pub struct HeatLoadDlgState {
+    /// The rooms are in the drawings attached to this one.
+    away: bool,
     pub settings: HeatLoadSettings,
     pub load: Option<HeatLoad>,
     /// Whether the cooling tab is shown, and its result.
@@ -85,6 +87,10 @@ pub fn open_cooling(app: &mut CadApp) {
 
 /// Work the load out with the settings shown, without changing the drawing.
 fn preview(app: &mut CadApp) {
+    let away = app.session.doc().is_ok_and(|d| d.only_attached_holds(&[cadcraft_doc::SPACE_APP]));
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        st.away = away;
+    }
     let Some(s) = app.heat_load_dlg.as_ref().map(|st| st.settings.clone()) else { return };
     let r = app
         .session
@@ -697,9 +703,14 @@ fn left_out_ui(ui: &mut egui::Ui, s: &HeatLoadSettings, cooling: bool) {
     ui.label(RichText::new(format!("⚠ {left}")).color(Tokens::get().warn));
 }
 
-fn results_ui(ui: &mut egui::Ui, l: &HeatLoad) {
+/// `away`: the rooms are in the drawings attached to this one.
+fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
     if l.rooms.is_empty() {
-        ui.label(crate::tl!("No heated room: draw the rooms with Space (Draw > HVAC > Space)."));
+        ui.label(if away {
+            crate::tl!("What this reads is in the attached storeys: open the drawing of each storey.")
+        } else {
+            crate::tl!("No heated room: draw the rooms with Space (Draw > HVAC > Space).")
+        });
         return;
     }
     egui::ScrollArea::both().max_height(320.0).show(ui, |ui| {
@@ -841,7 +852,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units);
                 }
             } else if let Some(l) = &st.load {
-                results_ui(ui, l);
+                results_ui(ui, l, st.away);
             }
         });
     if changed {

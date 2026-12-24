@@ -22,6 +22,18 @@ mod duct_acc;
 mod duct_cross;
 mod ductconvert;
 mod ductmute;
+/// Said when what a command reads is only in the drawings attached (the storeys of a building).
+pub(crate) const IN_THE_STOREYS: &str = "What this reads is in the attached storeys: open the drawing of each storey.";
+
+/// Adds that note to the answer `r` of a command that reads the objects of `apps`, and says it, when it is so.
+fn noting_storeys(s: &mut Session, apps: &[&str], mut r: Value) -> Value {
+    if s.doc().is_ok_and(|d| d.only_attached_holds(apps)) {
+        r["note"] = Value::from(IN_THE_STOREYS);
+        s.echo(IN_THE_STOREYS);
+    }
+    r
+}
+
 pub use convertfiles::layer_key;
 pub use projectsteps::{ProjectSteps, StepCount, project_steps};
 pub use ductconvert::block_name as converted_block_name;

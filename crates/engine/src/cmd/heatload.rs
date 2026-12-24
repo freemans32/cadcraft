@@ -398,7 +398,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     if load.rooms.is_empty() {
-        s.echo("No heated room: draw the rooms with Space (Draw > HVAC > Space).");
+        let away = s.doc()?.only_attached_holds(&[cadcraft_doc::SPACE_APP]);
+        s.echo(if away { super::IN_THE_STOREYS } else { "No heated room: draw the rooms with Space (Draw > HVAC > Space)." });
     }
     let c = &load.coefficients;
     if load.settings.method == HeatMethod::Express {
@@ -553,7 +554,9 @@ fn run_report(s: &mut Session, p: &Value) -> Result<Value> {
     let no = |e: cadcraft_doc::DocError| bad(REPORT, e.to_string());
     let (heat, cool) = (d.heat_load(&settings).map_err(no)?, d.cool_load(&settings).map_err(no)?);
     if heat.rooms.is_empty() && cool.rooms.is_empty() {
-        return Err(EngineError::Other("No room to report: draw the rooms with Space (Draw > HVAC > Space).".into()));
+        let away = s.doc()?.only_attached_holds(&[cadcraft_doc::SPACE_APP]);
+        let why = if away { super::IN_THE_STOREYS } else { "No room to report: draw the rooms with Space (Draw > HVAC > Space)." };
+        return Err(EngineError::Other(why.into()));
     }
     let bytes = cadcraft_doc::heat_report(&heat, &cool, &title, &lang).map_err(no)?;
     crate::file_access::check_write(path).map_err(EngineError::Other)?;
