@@ -5328,3 +5328,12 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Roof and lowest floor not counted: choose what is above and below the rooms.	Toit et plancher bas non comptés : choisissez ce qu'il y a au-dessus et en dessous des locaux.
 	Roof not counted: choose what is above the rooms.	Toit non compté : choisissez ce qu'il y a au-dessus des locaux.
 	Lowest floor not counted: choose what is below the rooms.	Plancher bas non compté : choisissez ce qu'il y a en dessous des locaux.
+	This tab reads CADCraft walls, doors, windows and rooms: the drawing has none yet.	Cet onglet lit les murs, portes, fenêtres et locaux CADCraft : le dessin n'en a pas encore.
+	This tab reads CADCraft columns, beams, slabs, roofs and stairs: the drawing has none yet.	Cet onglet lit les poteaux, poutres, dalles, toits et escaliers CADCraft : le dessin n'en a pas encore.
+	This tab reads CADCraft ducts, pipes, terminals and units: the drawing has none yet.	Cet onglet lit les gaines, tuyaux, bouches et appareils CADCraft : le dessin n'en a pas encore.
+	This tab reads CADCraft ducts: the drawing has none yet.	Cet onglet lit les gaines CADCraft : le dessin n'en a pas encore.
+	This tab compares the ducts with CADCraft columns and beams: the drawing has none yet.	Cet onglet compare les gaines aux poteaux et poutres CADCraft : le dessin n'en a pas encore.
+	This tab reads CADCraft rooms: the drawing has none yet.	Cet onglet lit les locaux CADCraft : le dessin n'en a pas encore.
+	This tab reads CADCraft control devices: the drawing has none yet.	Cet onglet lit les appareils de régulation CADCraft : le dessin n'en a pas encore.
+	This tab reads CADCraft electrical devices, cables and trunking: draw them from the Electricity menu.	Cet onglet lit les appareils électriques, câbles et chemins de câbles CADCraft : dessinez-les depuis le menu Électricité.
+	This tab reads CADCraft photovoltaic panels and inverters: draw them from the Photovoltaic menu.	Cet onglet lit les panneaux photovoltaïques et onduleurs CADCraft : dessinez-les depuis le menu Photovoltaïque.

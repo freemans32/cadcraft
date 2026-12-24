@@ -818,3 +818,94 @@ fn layers_named_in_other_languages_are_read_without_useless_doubts() {
         assert!(doubt.is_none_or(|d| d != "alsoSays:wall"), "{layer} says no wall");
     }
 }
+
+/// A plan exported from a building model: each wall (with its door), slab and beam in a block of its own, placed once, turned or mirrored.
+/// The same objects are made as from the same lines drawn flat, and the blocks come back whole, on the layer of what was converted.
+#[test]
+fn elements_each_in_its_own_block_are_converted_as_if_drawn_flat() {
+    let made = |scale: Option<(f64, f64)>, rotation: f64| {
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        let layers = ["A-MURS", "A-PORTES", "A-DALLES", "S-POUTRES"];
+        for l in layers {
+            s.doc_mut().unwrap().ensure_layer(l);
+        }
+        let line = |layer: &str, a: (f64, f64), z: (f64, f64)| {
+            let mut e = Entity::new(Handle(0), EntityKind::Line(Line { a: Vec3::new(a.0, a.1, 0.0), b: Vec3::new(z.0, z.1, 0.0) }));
+            e.common.layer = layer.into();
+            e
+        };
+        let insert = |layer: &str, name: &str, at: (f64, f64)| {
+            let mut e = Entity::new(Handle(0), EntityKind::Insert(cadcraft_doc::Insert { block: name.into(), insert: Vec3::new(at.0, at.1, 0.0), ..Default::default() }));
+            e.common.layer = layer.into();
+            e
+        };
+        let pline = |layer: &str, pts: &[(f64, f64)]| {
+            let vertices = pts.iter().map(|p| cadcraft_geom::PolyVertex { p: cadcraft_geom::Vec2::new(p.0, p.1), ..Default::default() }).collect();
+            let mut e = Entity::new(Handle(0), EntityKind::LwPolyline(cadcraft_doc::LwPolyline { vertices, closed: true, elevation: 0.0, const_width: 0.0, plinegen: false }));
+            e.common.layer = layer.into();
+            e
+        };
+        let d = s.doc_mut().unwrap();
+        // The leaf of a door of 900 mm, seen open.
+        let mut door = Block::new("Porte 900");
+        for (a, z) in [((0.0, 0.0), (900.0, 0.0)), ((0.0, 0.0), (0.0, 900.0)), ((0.0, 900.0), (900.0, 0.0))] {
+            let mut e = line("0", a, z);
+            e.handle = d.new_handle();
+            door.entities.push(e);
+        }
+        d.blocks.insert("Porte 900".into(), Arc::new(door));
+        let wall = vec![
+            line("A-MURS", (0.0, 0.0), (6000.0, 0.0)),
+            line("A-MURS", (0.0, 200.0), (6000.0, 200.0)),
+            insert("A-PORTES", "Porte 900", (2000.0, 100.0)),
+        ];
+        let slab = vec![pline("A-DALLES", &[(0.0, 0.0), (6000.0, 0.0), (6000.0, 4000.0), (0.0, 4000.0)])];
+        // A beam seen from above: the four sides of its outline.
+        let sides = [(0.0, 2000.0), (6000.0, 2000.0), (6000.0, 2300.0), (0.0, 2300.0)];
+        let beam: Vec<Entity> = (0..4).map(|i| line("S-POUTRES", sides[i], sides[(i + 1) % 4])).collect();
+        match scale {
+            None => {
+                for mut e in wall.into_iter().chain(slab).chain([line("S-POUTRES", (0.0, 2150.0), (6000.0, 2150.0))]) {
+                    e.handle = d.new_handle();
+                    d.model.push(e);
+                }
+            }
+            Some((x, y)) => {
+                for (name, layer, content) in [("Mur de base [123]", "A-MURS", wall), ("Sol [124]", "A-DALLES", slab), ("Element [125]", "S-POUTRES", beam)] {
+                    let mut b = Block::new(name);
+                    for mut e in content {
+                        e.handle = d.new_handle();
+                        b.entities.push(e);
+                    }
+                    d.blocks.insert(name.into(), Arc::new(b));
+                    let mut e = insert(layer, name, (1000.0, 500.0));
+                    if let EntityKind::Insert(i) = &mut e.kind {
+                        (i.scale, i.rotation) = (Vec3::new(x, y, 1.0), rotation);
+                    }
+                    e.handle = d.new_handle();
+                    d.model.push(e);
+                }
+            }
+        }
+        let r = s.execute("planconvert", &json!({ "apply": true })).unwrap();
+        let d = s.doc().unwrap();
+        let count = |f: &dyn Fn(&Entity) -> bool| d.model.iter().filter(|e| f(e)).count();
+        let objects = (
+            count(&|e| cadcraft_doc::wall_of(e).is_some()),
+            count(&|e| cadcraft_doc::opening_of(e).is_some()),
+            count(&|e| cadcraft_doc::slab_of(e).is_some()),
+            count(&|e| cadcraft_doc::struct_of(e).is_some()),
+        );
+        let kept = count(&|e| matches!(&e.kind, EntityKind::Insert(i) if i.block.ends_with(']')) && e.common.layer == "A-CONVERT-OLD");
+        let loose = count(&|e| matches!(e.kind, EntityKind::Line(_)));
+        (objects, kept, loose, r)
+    };
+    let (flat, ..) = made(None, 0.0);
+    assert_eq!(flat, (1, 1, 1, 1));
+    for (scale, rotation) in [((1.0, 1.0), 0.0), ((1.0, 1.0), 0.7), ((-1.0, 1.0), 0.0)] {
+        let (objects, kept, loose, r) = made(Some(scale), rotation);
+        assert_eq!(objects, flat, "{scale:?} {rotation} {}", r["done"]);
+        assert_eq!((kept, loose), (3, 0), "the blocks are set aside whole, nothing is left of what they were read through");
+    }
+}

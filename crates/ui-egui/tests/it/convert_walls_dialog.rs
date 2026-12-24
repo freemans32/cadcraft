@@ -85,3 +85,26 @@ fn the_automatic_tab_ticks_no_layer_that_only_looks_like_ducts_and_tells_the_uni
     h.run_steps(4);
     assert!(h.query_by_label_contains("The drawing says it is in m").is_some());
 }
+
+/// A plan exported from a model has a block for each wall: ticking the walls' layer converts them, without a row for each block.
+#[test]
+fn walls_each_in_a_block_are_converted_with_their_layer() {
+    let line = |y| ("A-MURS", "line", json!({"points": [[0, y], [5000, y]]}));
+    let mut h = dialog_with(&[line(0), line(200)], &[]);
+    let app = h.state_mut();
+    let lines: Vec<String> = app.session.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    app.run("block", json!({"name": "Mur [12]", "base": [0, 0], "handles": lines})).unwrap();
+    let block = app.session.doc().unwrap().model.iter().next().unwrap().handle.hex();
+    app.run("laymch", json!({"handles": [block], "layer": "A-MURS"})).unwrap();
+    convertdlg::open(app);
+    h.run_steps(2);
+    h.get_by_label("Blocks").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Mur [12]").is_none(), "an element of the building has no choice of its own");
+    h.get_by_label("Automatic conversion").click();
+    h.run_steps(4);
+    h.get_by_label("Convert").click();
+    h.run_steps(4);
+    let walls = h.state().session.doc().unwrap().model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count();
+    assert_eq!(walls, 1);
+}

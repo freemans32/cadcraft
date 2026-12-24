@@ -56,6 +56,10 @@ impl Detected {
     fn building(&self) -> Option<&str> {
         is_plan(&self.role).then_some(self.role.as_str())
     }
+    /// A block that is one wall, one slab… of a plan exported from a model: it is converted with its layer, and has no choice of its own.
+    fn element(&self) -> bool {
+        cadcraft_engine::plan_roles().iter().any(|r| r.id == self.role && !r.blocks)
+    }
 }
 
 /// Whether `kind` is made by the plan conversion (a wall, a roof, a piece of furniture…) and not by DUCTCONVERT.
@@ -502,6 +506,12 @@ fn read_layers(app: &mut CadApp) {
     for e in d.model.iter() {
         *count.entry(e.common.layer.as_str()).or_default() += 1;
     }
+    // The layers that are only inside the blocks of a plan exported from a model (its doors, in the blocks of its walls).
+    for l in plan["layers"].as_array().into_iter().flatten() {
+        if let (Some(name), Some(n)) = (l["name"].as_str(), l["objects"].as_u64()) {
+            count.entry(name).or_insert(n as usize);
+        }
+    }
     let found = counted.as_ref().ok().map(|v| v["found"].clone()).unwrap_or_default();
     let counted_air = counted.as_ref().ok().map(|v| v["layerAir"].clone()).unwrap_or_default();
     let rows: Vec<Row> = count
@@ -547,6 +557,9 @@ fn read_layers(app: &mut CadApp) {
             for b in v["blocks"].as_array().into_iter().flatten() {
                 let Some(name) = b["name"].as_str() else { continue };
                 let plan_of = plan["blocks"].as_array().and_then(|a| a.iter().find(|x| x["name"] == json!(name))).map(Detected::of).unwrap_or_default();
+                if plan_of.element() {
+                    continue;
+                }
                 st.blocks.push(BlockRow {
                     name: name.to_string(),
                     count: b["count"].as_u64().unwrap_or(0),
@@ -563,6 +576,9 @@ fn read_layers(app: &mut CadApp) {
             for b in plan["blocks"].as_array().into_iter().flatten() {
                 let Some(name) = b["name"].as_str().filter(|n| !st.blocks.iter().any(|r| r.name == *n)) else { continue };
                 let plan_of = Detected::of(b);
+                if plan_of.element() {
+                    continue;
+                }
                 st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0), air: "auto".into(), plan: plan_of.clone() });
                 let kind = plan_of.building().unwrap_or("ignore").to_string();
                 let kept = app.convert_store.blocks.get(name).cloned();

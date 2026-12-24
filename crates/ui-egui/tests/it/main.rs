@@ -94,5 +94,6 @@ mod typed_window_rubber_band;
 mod viewport_double_click_selection;
 mod viewport_frozen_grips;
 mod wall_styles_dialog;
+mod windows_on_a_plain_plan;
 mod workspace_focus;
 mod zoomed_far_in;

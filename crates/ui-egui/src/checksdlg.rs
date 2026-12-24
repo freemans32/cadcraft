@@ -6,6 +6,7 @@ use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
 use crate::CadApp;
+use crate::emptyhint;
 use crate::theme::Tokens;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -246,10 +247,22 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             app.checks.tab = chosen;
             run(app, chosen);
         }
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.checks.tab {
-            Tab::Plan => plan(app, ui),
-            Tab::Rooms => rooms(app, ui),
-            Tab::Clashes => clashes(app, ui),
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // With nothing to check, « nothing wrong found » would be read as a check that passed.
+            let tab = app.checks.tab;
+            let reads: &[&emptyhint::Reads] = match tab {
+                Tab::Plan => &[&emptyhint::ARCHITECTURE],
+                Tab::Rooms => &[&emptyhint::ROOMS],
+                Tab::Clashes => &[&emptyhint::DUCTS, &emptyhint::FRAME],
+            };
+            if !reads.iter().all(|r| emptyhint::or_say(app, ui, r)) {
+                return;
+            }
+            match tab {
+                Tab::Plan => plan(app, ui),
+                Tab::Rooms => rooms(app, ui),
+                Tab::Clashes => clashes(app, ui),
+            }
         });
     });
 }
