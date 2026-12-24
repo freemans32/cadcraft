@@ -5208,3 +5208,10 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	between two heated rooms; towards an unheated one, the U of the outer walls	entre deux pièces chauffées ; vers une pièce non chauffée, le U des murs extérieurs
 	Of which {w} W go to rooms heated less: they stay in the building.	Dont {w} W vont vers des pièces moins chauffées : ils restent dans le bâtiment.
 	Lowest floor: U {u} instead of {upb}, the ground keeping it warmer (method 3CL-DPE 2021, 2S/P = {r}).	Plancher bas : U {u} au lieu de {upb}, car le sol le protège du froid (méthode 3CL-DPE 2021, 2S/P = {r}).
+	Fluid	Fluide
+	Water	Eau
+	Water and propylene glycol	Eau et propylène glycol
+	Water and ethylene glycol	Eau et éthylène glycol
+	Glycol (% by mass)	Glycol (% en masse)
+	Freezes at	Gèle à
+	Only chilled, heating and change-over water take glycol.	Seules les eaux glacée, chaude et change-over prennent du glycol.

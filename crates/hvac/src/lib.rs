@@ -15,6 +15,7 @@ mod air;
 mod electrical;
 mod fittings;
 mod friction;
+mod glycol;
 mod network;
 mod pipe;
 mod rates;
@@ -31,6 +32,7 @@ pub use electrical::{
 };
 pub use fittings::{Fitting, FittingCoefficients};
 pub use friction::{friction_factor, pressure_gradient, reynolds, velocity};
+pub use glycol::{Glycol, GlycolKind, Water};
 pub use network::{DesignCriteria, Governing, Network, NetworkReport, Section, Segment, SegmentKind, SegmentResult, Terminal, size_network};
 pub use pipe::{
     DRAIN_PIPES, PipeCriteria, PipeGoverning, PipeSizing, STEEL_PIPES, STEEL_ROUGHNESS_MM, WaterTemperature, check_water_pipe, drain_capacity_lph,

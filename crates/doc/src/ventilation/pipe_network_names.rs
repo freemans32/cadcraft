@@ -383,6 +383,29 @@ impl crate::Drawing {
         Ok(changed)
     }
 
+    /// Puts `glycol` in the water of the networks of the pipes in `handles`, supply and return when they have one name: one fluid runs
+    /// through them. Returns how many pipes were changed.
+    pub fn set_pipe_glycol(&mut self, handles: &[Handle], glycol: Option<cadcraft_hvac::Glycol>) -> Result<usize> {
+        let comps = self.pipe_components()?;
+        let hit: Vec<&Component> = comps.iter().filter(|c| c.pipes.iter().any(|p| handles.contains(p))).collect();
+        if hit.iter().any(|c| !c.service.has_legs()) {
+            return Err(invalid("Only chilled, heating and change-over water take glycol."));
+        }
+        let same = |c: &Component| hit.iter().any(|x| x.service == c.service && x.names.iter().any(|n| c.names.iter().any(|m| same_network(n, m))));
+        let pipes: Vec<Handle> = comps.iter().filter(|c| same(c)).chain(hit.iter().copied()).flat_map(|c| c.pipes.iter().copied()).collect();
+        let mut changed = 0;
+        for h in pipes {
+            if let Some((mut p, ..)) = self.pipe_ends(h)
+                && p.glycol != glycol
+            {
+                p.glycol = glycol;
+                self.regenerate_pipe(h, &p)?;
+                changed += 1;
+            }
+        }
+        Ok(changed)
+    }
+
     /// Renames network `from` to `to` on every pipe, part and riser line that has it, and moves its style. Returns how many were changed.
     pub fn rename_pipe_network(&mut self, from: &str, to: &str) -> Result<usize> {
         let (from, to) = (from.trim(), to.trim());

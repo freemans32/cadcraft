@@ -379,3 +379,43 @@ fn a_named_sub_network_is_listed_with_its_length_and_can_take_a_colour_of_its_ow
     assert!(s.execute("pipeedit", &json!({"handles": [other.hex()], "subnetworkColour": "#123456"})).is_err(), "no sub-network to colour");
     assert!(s.execute("pipeedit", &json!({"handles": [other.hex()], "subnetworkColour": "orange"})).is_err());
 }
+
+/// Glycol goes to the whole network, supply and return under one name; it takes more flow for the same load, and more pressure.
+#[test]
+fn glycol_in_a_network_raises_its_flow_and_its_loss() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let mut line = |points: Value, more: Value| {
+        let mut p = json!({"points": points, "network": "EG toiture"});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        s.execute("pipeadd", &p).unwrap()["handles"][0].clone()
+    };
+    let supply = line(json!([[0, 0], [10000, 0]]), json!({"source": true, "load": 20, "dn": 32}));
+    let back = line(json!([[0, 5000], [10000, 5000]]), json!({"leg": "return", "dn": 32}));
+    let size = |s: &mut Session| s.execute("pipesize", &json!({})).unwrap()["networks"][0].clone();
+    let water = size(&mut s);
+    assert!(water["glycol"].is_null());
+    s.execute("pipeedit", &json!({"handle": supply, "glycol": {"kind": "propylene", "percent": 40}})).unwrap();
+    let mixed = size(&mut s);
+    assert!(mixed["glycol"]["freezes"].as_f64() < Some(-10.0));
+    assert!(mixed["runs"][0]["flowM3h"].as_f64() > water["runs"][0]["flowM3h"].as_f64());
+    assert!(mixed["totalLoss"].as_f64() > water["totalLoss"].as_f64());
+    let glycol = |s: &Session, h: &Value| {
+        let e = s.doc().unwrap().entity(cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap();
+        cadcraft_doc::pipe_of(e).unwrap().glycol
+    };
+    assert_eq!(glycol(&s, &back), glycol(&s, &supply));
+    // A return drawn once the glycol is given is sized with it too.
+    s.execute("erase", &json!({"handles": [back]})).unwrap();
+    let points = json!([[0, 5000], [10000, 5000]]);
+    let late = json!({"points": points, "network": "EG toiture", "leg": "return", "source": true, "load": 20});
+    let back = s.execute("pipeadd", &late).unwrap()["handles"][0].clone();
+    let sized = s.execute("pipesize", &json!({})).unwrap();
+    assert!(sized["networks"].as_array().unwrap().iter().all(|n| !n["glycol"].is_null()), "{sized}");
+    s.execute("pipeedit", &json!({"handle": back, "glycol": null})).unwrap();
+    assert_eq!(glycol(&s, &supply), None);
+    assert_eq!(size(&mut s)["totalLoss"], water["totalLoss"]);
+    let drain = s.execute("pipeadd", &json!({"points": [[0, 9000], [5000, 9000]], "service": "condensate"})).unwrap()["handles"][0].clone();
+    assert!(s.execute("pipeedit", &json!({"handle": drain, "glycol": {"percent": 30}})).is_err());
+    assert!(s.execute("pipeedit", &json!({"handle": supply, "glycol": {"percent": 90}})).is_err());
+}

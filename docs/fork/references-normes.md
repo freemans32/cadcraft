@@ -60,6 +60,7 @@
 | NF EN ISO 13567 | organisation des calques de dessin | citée, à confirmer son usage |
 | ISO 15924 | codes des écritures (polices) | `fonts`, thème |
 | ISO 8601 | dates des crédits | `credits.rs` |
+| Å. Melinder, *Properties of Secondary Working Fluids for Indirect Systems*, Institut international du froid, 2010 (coefficients repris de CoolProp, licence MIT) | densité, viscosité, chaleur massique et point de gel de l'eau glycolée | `hvac/src/glycol.rs` |
 
 ## À faire pour crédibiliser
 

@@ -2,6 +2,7 @@
 //! condensate drain, refrigerant liquid or gas) one segment at a time, PIPEEDIT changes runs already
 //! drawn. The network the runs make is read from the drawing when it is sized, never stored.
 
+use cadcraft_hvac::{Glycol, GlycolKind};
 use cadcraft_doc::{Drawing, EntityKind, Handle, HvacUnits, PipeLeg, PipeParams, PipeService, same_network};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("pipesize", "Size Pipes", run_pipesize).menu(&["Draw", "HVAC", "Size Pipes"]).params(
             "{deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2), \
              maxGradient? (Pa/m, default 300), minDn? (mm, default 15), slope? (% of a condensate drain, default 1), \
-             fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
+             fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, glycol ({kind, percent, freezes (°C)} or null), runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
              each network starts at the run marked as its source, the loads typed at the free ends (kW; l/h for a drain) are added up towards it",
         ),
         CommandSpec::new("pipefittings", "Pipe Fittings", run_pipefittings).menu(&["Draw", "HVAC", "Pipe Fittings"]).params(
@@ -42,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("pipeedit", "Edit Pipe", run_pipeedit).params(
             "{handle | handles, service?, leg?, dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), load? (kW, l/h for a condensate drain, or null), \
-             source? (true or false), network? (a name: it is the name of the whole network of each pipe), slope? (% of a drain, or null), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the runs given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every run of the sub-network, or null: the network's colour)} → {changed}",
+             source? (true or false), network? (a name: it is the name of the whole network of each pipe), slope? (% of a drain, or null), glycol? ({kind: propylene|ethylene, percent: 0 to 60 by mass}, or null: plain water; for the whole network of each pipe), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the runs given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every run of the sub-network, or null: the network's colour)} → {changed}",
         ),
     ]
 }
@@ -275,6 +276,7 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => Some(number(CMD, p, "load", 0.0)?),
     };
     let source = flag(CMD, p, "source")?;
+    let glycol = glycol_param(CMD, p)?;
     let d: &Drawing = s.doc()?;
     let mut next = Vec::with_capacity(hs.len());
     for h in &hs {
@@ -291,6 +293,7 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if !pp.service.has_legs() {
             pp.leg = PipeLeg::Supply;
+            pp.glycol = None;
         }
         match &dn {
             Some(Some(v)) => (pp.dn_mm, pp.imposed) = (size_value(CMD, "dn", v, pp.service.is_refrigerant())?, true),
@@ -364,7 +367,31 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         s.doc_mut()?.set_pipe_network_name(&hs, n).map_err(doc_err)?;
     }
     super::network::propagate(s);
+    if let Some(g) = glycol {
+        s.doc_mut()?.set_pipe_glycol(&hs, g).map_err(doc_err)?;
+    }
     Ok(json!({ "changed": next.len() }))
+}
+
+/// The glycol PIPEEDIT puts in the water: `None` when it says nothing of it, `Some(None)` for plain water.
+fn glycol_param(cmd: &str, p: &Value) -> Result<Option<Option<Glycol>>> {
+    let Some(v) = p.get("glycol") else { return Ok(None) };
+    if v.is_null() {
+        return Ok(Some(None));
+    }
+    super::reject_unknown_params(cmd, v, &["kind", "percent"])?;
+    let kind = match str_param(v, "kind").unwrap_or("propylene").to_ascii_lowercase().as_str() {
+        "propylene" => GlycolKind::Propylene,
+        "ethylene" => GlycolKind::Ethylene,
+        k => return Err(super::bad(cmd, format!("glycol: {k} is not propylene or ethylene"))),
+    };
+    let percent = number(cmd, v, "percent", 0.0)?.ok_or_else(|| super::bad(cmd, "glycol needs its percent by mass"))?;
+    let g = Glycol { kind, percent }.checked().map_err(|e| super::bad(cmd, e.to_string()))?;
+    Ok(Some(Some(g).filter(|g| g.percent > 0.0)))
+}
+
+fn glycol_json(g: Option<Glycol>) -> Value {
+    g.map_or(Value::Null, |g| json!({ "kind": g.kind, "percent": g.percent, "freezes": g.freezes_c() }))
 }
 
 /// The colour the runs of sub-network `name` of `network` already have, when one has its own.
@@ -421,6 +448,7 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
                 "totalLoss": r.total_loss_kpa,
                 "fittingLoss": r.total_fitting_loss_kpa,
                 "critical": r.critical.hex(),
+                "glycol": glycol_json(r.glycol),
                 "runs": r.runs.iter().map(|x| json!({
                     "handle": x.handle.hex(), "dn": x.dn_mm, "load": x.load, "flowM3h": x.flow_m3h, "velocity": x.velocity_ms,
                     "gradient": x.gradient_pa_m, "imposed": x.imposed, "governing": governing(x.governing),

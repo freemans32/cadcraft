@@ -3,11 +3,13 @@
 //! ends are added up towards it; the flow follows from the load, and the size from the flow.
 
 use cadcraft_geom::Vec2;
-use cadcraft_hvac::{FittingCoefficients, PipeCriteria, PipeGoverning, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe, water_flow_m3h};
+use cadcraft_hvac::{
+    FittingCoefficients, Glycol, PipeCriteria, PipeGoverning, Water, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe,
+};
 
 use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind};
 use super::pipe_riser::in_shaft;
-use super::{EquipmentKind, PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of};
+use super::{EquipmentKind, PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of, same_network};
 use crate::{EntityKind, Handle, Result};
 
 /// How close two ends are to be one point, mm; and, as a share of the wider pipe, how close to its axis.
@@ -100,6 +102,8 @@ pub struct PipeNetworkReport {
     /// What of it the elbows, tees and reducers on that way lose.
     pub total_fitting_loss_kpa: f64,
     pub critical: Handle,
+    /// The glycol the network was sized with.
+    pub glycol: Option<Glycol>,
     pub runs: Vec<PipeResult>,
     pub warnings: Vec<String>,
 }
@@ -353,10 +357,19 @@ fn size_tree(
             ));
         }
     }
+    // One fluid runs through the whole network: that of the run nearest its source that says it, else of the other leg (a return drawn after
+    // the glycol was given), which has the same name.
+    let same_name = |r: &&Run| !r.params.network.is_empty() && r.params.service == service && same_network(&r.params.network, &root_run.params.network);
+    let glycol = nodes
+        .iter()
+        .filter_map(|n| runs.get(n.run))
+        .find_map(|r| r.params.glycol)
+        .or_else(|| runs.iter().filter(same_name).find_map(|r| r.params.glycol));
+    let water_of = |temperature| Water { temperature, glycol };
     let water = match service {
-        PipeService::ChilledWater => Some((WaterTemperature::Cold, sizing.delta_t_chilled)),
-        PipeService::HotWater => Some((WaterTemperature::Hot, sizing.delta_t_hot)),
-        PipeService::ChangeOver => Some((WaterTemperature::Mixed, sizing.delta_t_change_over)),
+        PipeService::ChilledWater => Some((water_of(WaterTemperature::Cold), sizing.delta_t_chilled)),
+        PipeService::HotWater => Some((water_of(WaterTemperature::Hot), sizing.delta_t_hot)),
+        PipeService::ChangeOver => Some((water_of(WaterTemperature::Mixed), sizing.delta_t_change_over)),
         _ => None,
     };
     let mut results: Vec<PipeResult> = Vec::with_capacity(nodes.len());
@@ -369,7 +382,7 @@ fn size_tree(
         let mut p = r.params.clone();
         let (flow, size) = match water {
             Some((temp, dt)) => {
-                let flow = water_flow_m3h(load, dt).map_err(|e| invalid(e.to_string()))?;
+                let flow = temp.flow_m3h(load, dt).map_err(|e| invalid(e.to_string()))?;
                 let size =
                     if p.imposed { check_water_pipe(flow, p.dn_mm, temp, &sizing.criteria) } else { size_water_pipe(flow, temp, &sizing.criteria) }
                         .map_err(|e| invalid(e.to_string()))?;
@@ -432,7 +445,7 @@ fn size_tree(
     let (worst, (total_loss_kpa, total_fitting_loss_kpa)) =
         path.iter().enumerate().fold((0, (0.0, 0.0)), |m, (i, v)| if v.0 > m.1.0 { (i, *v) } else { m });
     let critical = results.get(worst).map_or(root_run.handle, |x| x.handle);
-    Ok((PipeNetworkReport { service, leg, source: root_run.handle, total_load, total_loss_kpa, total_fitting_loss_kpa, critical, runs: results, warnings }, changed))
+    Ok((PipeNetworkReport { service, leg, source: root_run.handle, total_load, total_loss_kpa, total_fitting_loss_kpa, critical, glycol, runs: results, warnings }, changed))
 }
 
 /// How far the end of a tube may be from the body of a refrigerant branch part and still be on it, mm.
@@ -533,14 +546,15 @@ impl crate::Drawing {
             let mut next = riser.clone();
             let margin = riser.units.to_units(MEET_MM);
             for line in &mut next.lines {
-                let from_floor: f64 = reports
+                let here: Vec<&PipeNetworkReport> = reports
                     .iter()
                     .filter(|r| r.service == line.service && (!line.service.has_legs() || r.leg == line.leg))
                     .filter(|r| runs.iter().find(|x| x.handle == r.source).is_some_and(|x| in_shaft(outline, x.a, margin)))
-                    .map(|r| r.total_load)
-                    .sum();
+                    .collect();
+                let from_floor: f64 = here.iter().map(|r| r.total_load).sum();
+                let glycol = here.iter().find_map(|r| r.glycol);
                 let carried = line.incoming.unwrap_or(0.0) + from_floor;
-                match size_line(line, carried, sizing)? {
+                match size_line(line, carried, glycol, sizing)? {
                     Some((flow, size)) => {
                         if !line.imposed {
                             line.dn_mm = size.dn_mm;
@@ -559,19 +573,20 @@ impl crate::Drawing {
 }
 
 /// The flow and the size of a riser line that carries `load` (kW; l/h for a drain); none for refrigerant and for a line that carries nothing.
-fn size_line(line: &super::RiserLine, load: f64, sizing: &PipeSizingParams) -> Result<Option<(f64, cadcraft_hvac::PipeSizing)>> {
+fn size_line(line: &super::RiserLine, load: f64, glycol: Option<Glycol>, sizing: &PipeSizingParams) -> Result<Option<(f64, cadcraft_hvac::PipeSizing)>> {
     if load <= 0.0 || line.service.is_refrigerant() {
         return Ok(None);
     }
+    let water_of = |temperature| Water { temperature, glycol };
     let water = match line.service {
-        PipeService::ChilledWater => Some((WaterTemperature::Cold, sizing.delta_t_chilled)),
-        PipeService::HotWater => Some((WaterTemperature::Hot, sizing.delta_t_hot)),
-        PipeService::ChangeOver => Some((WaterTemperature::Mixed, sizing.delta_t_change_over)),
+        PipeService::ChilledWater => Some((water_of(WaterTemperature::Cold), sizing.delta_t_chilled)),
+        PipeService::HotWater => Some((water_of(WaterTemperature::Hot), sizing.delta_t_hot)),
+        PipeService::ChangeOver => Some((water_of(WaterTemperature::Mixed), sizing.delta_t_change_over)),
         _ => None,
     };
     match water {
         Some((temp, dt)) => {
-            let flow = water_flow_m3h(load, dt).map_err(|e| invalid(e.to_string()))?;
+            let flow = temp.flow_m3h(load, dt).map_err(|e| invalid(e.to_string()))?;
             let size =
                 if line.imposed { check_water_pipe(flow, line.dn_mm, temp, &sizing.criteria) } else { size_water_pipe(flow, temp, &sizing.criteria) }
                     .map_err(|e| invalid(e.to_string()))?;

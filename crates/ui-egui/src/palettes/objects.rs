@@ -1310,6 +1310,9 @@ fn pipe_section(
             }
         });
     }
+    if ps.iter().all(|p| p.service.has_legs()) {
+        glycol_rows(ui, &ids, ps, bad, &mut action);
+    }
     let imposed = shared(&ps.iter().map(|p| p.imposed).collect::<Vec<_>>());
     prop_row(ui, "Size set by", |ui| {
         let shown = imposed.map_or(VARIES, |i| if i { "User" } else { "Sizing" });
@@ -1410,6 +1413,39 @@ fn pipe_section(
         }
     }
     action
+}
+
+/// The fluid of the water networks of the pipes `ps`: water, or water with a glycol, its share and the temperature it freezes at.
+fn glycol_rows(ui: &mut egui::Ui, ids: &[String], ps: &[PipeParams], bad: &mut Option<String>, action: &mut Action) {
+    use cadcraft_doc::GlycolKind;
+    /// The share a glycol starts with when it is chosen, to correct beside it, % by mass.
+    const START_PERCENT: f64 = 30.0;
+    let word = |k: GlycolKind| if k == GlycolKind::Propylene { "propylene" } else { "ethylene" };
+    let edit = |kind: &str, percent: f64| Some(("pipeedit", json!({ "handles": ids, "glycol": { "kind": kind, "percent": percent } })));
+    let now = shared(&ps.iter().map(|p| p.glycol).collect::<Vec<_>>());
+    prop_row(ui, "Fluid", |ui| {
+        let shown = match now {
+            None => VARIES,
+            Some(None) => "Water",
+            Some(Some(g)) if g.kind == GlycolKind::Propylene => "Water and propylene glycol",
+            Some(Some(_)) => "Water and ethylene glycol",
+        };
+        let items = [("water", "Water"), ("propylene", "Water and propylene glycol"), ("ethylene", "Water and ethylene glycol")];
+        if let Some(k) = choice(ui, shown, &items) {
+            *action = if k == "water" {
+                Some(("pipeedit", json!({ "handles": ids, "glycol": null })))
+            } else {
+                edit(k, now.flatten().map_or(START_PERCENT, |g| g.percent))
+            };
+        }
+    });
+    let Some(Some(g)) = now else { return };
+    prop_row(ui, "Glycol (% by mass)", |ui| {
+        if let Some(v) = number(edit_field(ui, ui.scope_id().with(("pipe_glycol", ids)), format!("{}", g.percent)), bad) {
+            *action = edit(word(g.kind), v);
+        }
+    });
+    prop_row(ui, "Freezes at", |ui| read_only(ui, &format!("{:.0} °C", g.freezes_c())));
 }
 
 fn handles(sel: &[Handle]) -> Vec<String> {
@@ -1866,6 +1902,7 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
             }
         }
     });
+    const SUPPOSED: &str = "Supposed: to check";
     let from = shared(&spaces.iter().map(|p| p.options.ceiling_height_m.map(|_| p.options.height_source)).collect::<Vec<_>>());
     let from = match from {
         None => VARIES,
@@ -1874,11 +1911,15 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
         Some(Some(HeightSource::Text)) => "From a text of the plan",
         Some(Some(HeightSource::Ceiling)) => "False ceiling drawn",
         Some(Some(HeightSource::Walls)) => "Height of the walls",
-        Some(Some(HeightSource::Supposed)) => "Supposed: to check",
+        Some(Some(HeightSource::Supposed)) => SUPPOSED,
     };
     prop_row(ui, "Height from", |ui| {
         ui.horizontal(|ui| {
-            read_only(ui, from);
+            if from == SUPPOSED {
+                ui.label(egui::RichText::new(crate::i18n::t(from)).color(crate::theme::Tokens::get().warn));
+            } else {
+                read_only(ui, from);
+            }
             if ui
                 .button(crate::tl!("Read on the plan"))
                 .on_hover_text(crate::tl!("Looks for a text HSP…, the false ceiling, the walls; else the usual height of the use, marked to check"))
