@@ -12,6 +12,7 @@ use crate::{EngineError, Result, Session};
 
 const CMD: &str = "heatload";
 const COOL: &str = "coolload";
+const REPORT: &str = "heatreport";
 
 const KEYS: &[&str] = &[
     "method",
@@ -95,6 +96,11 @@ pub fn specs() -> Vec<CommandSpec> {
              peakLatent, peak (W), perM2, solar, envelope, people, lighting, equipment, air, latent (W at the peak), unit (the smallest model of unitKind that covers the room's cold and heat, or null)}], outdoor: {cooling, heating (W), unit (the smallest split outdoor unit covering both, or null)}, dwellings: [{name, rooms, peakHour, cooling, \
          heating, unit}] (each dwelling's rooms added up hour by hour, and its own outdoor unit), hours: [[hour, W]], peakHour, \
              peak (W, the building's), peakByInertia: {light, medium, heavy} (W), sumOfPeaks, area, solarFactor, uncooled, notCounted: [roof] (when roof was never given), supposed: [outdoorMax] (never given)}. Hours are solar hours, 7 to 20, on the 21st of the month; clear sky.",
+        ),
+        CommandSpec::new(REPORT, "Heat Load Report", run_report).menu(&["Draw", "HVAC", "Heat Load Report"]).params(
+            "{path (an .xlsx file to write), title? (what the report is about), lang? (fr, else English), and HEATLOAD's settings, the drawing's by default} → \
+             {path, total, building (W, heating), peak (W, cooling), rooms}: a workbook with the results, every assumption and where it comes from \
+             (given, supposed, a table, an estimate), and the loads room by room. The drawing is not changed.",
         ),
     ]
 }
@@ -530,4 +536,31 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
     v["outdoor"] = outdoor;
     v["dwellings"] = dwellings;
     Ok(v)
+}
+
+/// HEATREPORT: the heating and cooling loads as a workbook, with their assumptions; the drawing is not changed.
+fn run_report(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut own = p.clone();
+    let mut text = |key: &str| own.as_object_mut().and_then(|o| o.remove(key)).and_then(|v| v.as_str().map(|t| t.trim().to_string()));
+    let (path, title, lang) = (text("path"), text("title").unwrap_or_default(), text("lang").unwrap_or_default());
+    let path = path.filter(|x| !x.is_empty() && x.len() <= 1024 && !x.contains('\0')).ok_or_else(|| bad(REPORT, "`path` is the .xlsx file to write"))?;
+    let path = std::path::Path::new(&path);
+    if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("xlsx")) {
+        return Err(bad(REPORT, "`path` is an .xlsx file"));
+    }
+    let d = s.doc()?;
+    let settings = settings_from(REPORT, &own, d.heat_load.clone())?;
+    let no = |e: cadcraft_doc::DocError| bad(REPORT, e.to_string());
+    let (heat, cool) = (d.heat_load(&settings).map_err(no)?, d.cool_load(&settings).map_err(no)?);
+    if heat.rooms.is_empty() && cool.rooms.is_empty() {
+        return Err(EngineError::Other("No room to report: draw the rooms with Space (Draw > HVAC > Space).".into()));
+    }
+    let bytes = cadcraft_doc::heat_report(&heat, &cool, &title, &lang).map_err(no)?;
+    crate::file_access::check_write(path).map_err(EngineError::Other)?;
+    let failed = |e: std::io::Error| EngineError::Other(format!("Cannot write {}: {e}", path.display()));
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    std::fs::write(path, bytes).map_err(failed)?;
+    Ok(json!({ "path": path.display().to_string(), "total": heat.total_w, "building": heat.building_w(), "peak": cool.peak_w, "rooms": heat.rooms.len() }))
 }

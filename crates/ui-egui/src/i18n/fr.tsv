@@ -5408,3 +5408,10 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Fresh air and leaks: {l} W with the larger of the two, {a} W with both added up. Which one to keep is to check in the standard.	Air neuf et infiltrations : {l} W en gardant le plus grand des deux, {a} W en les additionnant. La valeur à garder est à vérifier dans la norme.
 	By the building's inertia: light {l} W, medium {m} W, heavy {h} W (estimates, to check).	Selon l'inertie du bâtiment : légère {l} W, moyenne {m} W, lourde {h} W (estimations, à vérifier).
 	Light inertia counted: the walls store nothing of the sun. It is the prudent value; the units may be larger than needed.	Inertie légère comptée : les murs ne stockent rien du soleil. C'est la valeur prudente ; les machines peuvent être plus grosses que nécessaire.
+	Heat Load Report	Rapport du bilan thermique
+	heat-load.xlsx	bilan-thermique.xlsx
+	There is no file dialog here: use the HEATREPORT command with a file name.	Pas de fenêtre de choix de fichier ici : utilisez la commande HEATREPORT avec un nom de fichier.
+	Report to hand over (Excel)	Rapport à remettre (Excel)
+	The results, every assumption with where it comes from, and the heating and cooling loads room by room.	Les résultats, chaque hypothèse avec sa provenance, et les puissances de chauffage et de climatisation local par local.
+	`path` is the .xlsx file to write	`path` est le fichier .xlsx à écrire
+	No room to report: draw the rooms with Space (Draw > HVAC > Space).	Aucun local à mettre au rapport : dessinez les locaux avec Local (Dessin > CVC > Local).

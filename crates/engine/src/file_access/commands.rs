@@ -11,6 +11,7 @@ pub const FILES: &[&str] = &[
     "titleblockedit",
     "electakeoff",
     "pvtakeoff",
+    "heatreport",
     "controltakeoff",
     "structtakeoff",
     "archtakeoff",

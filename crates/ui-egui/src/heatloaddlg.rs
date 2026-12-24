@@ -204,6 +204,36 @@ fn calculate(app: &mut CadApp) {
     preview(app);
 }
 
+/// Choose where the report goes, then write it (HEATREPORT) with the settings shown.
+fn report(app: &mut CadApp) {
+    let start = crate::takeoffdlg::beside_drawing(app, crate::tl!("heat-load.xlsx").to_string());
+    let asked = app.pick_then(crate::Pick::Save(start), |app, path| {
+        write_report(app, &path);
+        Ok(Value::Null)
+    });
+    if asked.is_none()
+        && let Some(st) = app.heat_load_dlg.as_mut()
+    {
+        (st.message, st.error) = (Some(crate::tl!("There is no file dialog here: use the HEATREPORT command with a file name.").to_string()), true);
+    }
+}
+
+fn write_report(app: &mut CadApp, path: &str) {
+    let Some(settings) = app.heat_load_dlg.as_ref().map(|st| st.settings.clone()) else { return };
+    let title = app.session.state().ok().and_then(|st| st.path.clone()).and_then(|p| std::path::Path::new(&p).file_stem().map(|n| n.to_string_lossy().into_owned()));
+    let mut all = params(&settings);
+    all["path"] = json!(std::path::Path::new(path).with_extension("xlsx").display().to_string());
+    all["title"] = json!(title.unwrap_or_default());
+    all["lang"] = json!(crate::i18n::current_language());
+    let r = app.run("heatreport", all);
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        (st.message, st.error) = match r {
+            Ok(v) => (Some(crate::tf!("Written: {path}", path = v["path"].as_str().unwrap_or(path))), false),
+            Err(e) => (Some(e), true),
+        };
+    }
+}
+
 fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, label: &str, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) -> bool {
     let l = ui.label(crate::i18n::t(label));
     let before = *value;
@@ -751,7 +781,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find, mut walls) = (false, false, false, false);
+    let (mut changed, mut calc, mut find, mut walls, mut hand_over) = (false, false, false, false, false);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let base_temps = &mut app.base_temps;
@@ -780,6 +810,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
+                hand_over = ui
+                    .button(crate::tl!("Report to hand over (Excel)"))
+                    .on_hover_text(crate::tl!("The results, every assumption with where it comes from, and the heating and cooling loads room by room."))
+                    .clicked();
                 find = ui
                     .button(crate::tl!("Find the rooms on the plan"))
                     .on_hover_text(crate::tl!("For a plan drawn elsewhere: each room name becomes a space traced on the walls around it."))
@@ -812,6 +846,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if calc {
         calculate(app);
+    }
+    if hand_over {
+        report(app);
     }
     if find {
         find_rooms(app);
