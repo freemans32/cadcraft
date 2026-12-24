@@ -222,6 +222,7 @@ mod qdim_modes;
 mod qleader;
 mod query_entities;
 mod quickcalc;
+mod radiators;
 mod rays_xlines_trim_fillet;
 mod recent_commands;
 mod rectang_ortho;

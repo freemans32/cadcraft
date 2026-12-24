@@ -170,3 +170,93 @@ fn the_colours_of_nf_x_08_100_can_be_chosen_for_the_pipes_and_ducts_and_the_plan
     assert!(bands(&s, &chw["handles"][0]).contains("Index(7)"));
     assert!(s.execute("colourconvention", &json!({"convention": "rouge"})).is_err());
 }
+
+/// A fixture of `kind` against a wall along x at (`x`, 0) with a pipe of `service` from it to the collector along y = `y`.
+fn fixture(s: &mut Session, kind: &str, x: f64) {
+    s.execute("fixtureadd", &json!({ "at": [x, 0.0], "kind": kind })).unwrap();
+}
+
+fn pipe(s: &mut Session, service: &str, points: Value, source: bool) -> Vec<String> {
+    let r = s.execute("pipeadd", &json!({ "points": points, "service": service, "source": source })).unwrap();
+    r["handles"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect()
+}
+
+fn run_of<'a>(answer: &'a Value, handle: &str) -> &'a Value {
+    let runs = answer["networks"].as_array().unwrap().iter().flat_map(|n| n["runs"].as_array().unwrap());
+    runs.into_iter().find(|r| r["handle"] == handle).unwrap_or_else(|| panic!("{handle}: {answer}"))
+}
+
+#[test]
+fn a_drain_grows_towards_its_outfall_with_the_fixtures_that_branch_on_it_on_the_way() {
+    let mut s = metric();
+    // Eight washbasins and two water closets along a wall; FIXTURECONNECT brings each down to its collector, on the way of it.
+    for k in 0..8 {
+        fixture(&mut s, "washbasin", 1000.0 * f64::from(k));
+    }
+    for k in 8..10 {
+        fixture(&mut s, "wcFloor", 1000.0 * f64::from(k));
+    }
+    let waste = pipe(&mut s, "wasteWater", json!([[12000.0, -1500.0], [3500.0, -1500.0], [-500.0, -1500.0]]), true);
+    let soil = pipe(&mut s, "soilWater", json!([[12000.0, -2000.0], [7500.0, -2000.0]]), true);
+    let nothing = pipe(&mut s, "coldWater", json!([[0.0, 3000.0], [4000.0, 3000.0]]), true);
+    s.execute("pipeedit", &json!({ "handle": nothing[0], "dn": 26.0 })).unwrap();
+    s.execute("pipeedit", &json!({ "handle": nothing[0], "dn": "auto" })).unwrap();
+    let made = s.execute("fixtureconnect", &json!({ "maxDistance": 3000.0 })).unwrap();
+    assert_eq!(made["created"].as_array().unwrap().len(), 10, "{made}");
+    let r = s.execute("pipesize", &json!({})).unwrap();
+    let (near, far) = (run_of(&r, &waste[0]), run_of(&r, &waste[1]));
+    assert_eq!((near["fixtures"].as_u64(), far["fixtures"].as_u64()), (Some(8), Some(4)), "{r}");
+    assert!(near["dn"].as_f64() >= far["dn"].as_f64() && near["load"].as_f64() > far["load"].as_f64(), "{near} {far}");
+    // Far less than all of them at once, and a water closet never comes out into a smaller pipe than its own.
+    assert!(near["load"].as_f64().unwrap() / 3600.0 < near["baseLs"].as_f64().unwrap());
+    assert!(run_of(&r, &soil[0])["dn"].as_f64().unwrap() >= 100.0, "{r}");
+    // A pipe that serves nothing keeps its size, and is said.
+    assert_eq!(run_of(&r, &nothing[0])["dn"], 26.0);
+    assert!(r["networks"].to_string().contains("serves no fixture"));
+    // Busier rooms ask for more.
+    let public = s.execute("pipesize", &json!({ "usage": "public" })).unwrap();
+    assert!(run_of(&public, &waste[0])["load"].as_f64() > near["load"].as_f64());
+}
+
+#[test]
+fn cold_water_is_sized_for_the_fixtures_at_its_ends_not_for_all_of_them_at_once() {
+    let mut s = metric();
+    for k in 0..8 {
+        fixture(&mut s, "washbasin", 1000.0 * f64::from(k));
+    }
+    let main = pipe(&mut s, "coldWater", json!([[-2000.0, 500.0], [7500.0, 500.0]]), true);
+    let branches: Vec<String> =
+        (0..8).map(|k| 1000.0 * f64::from(k)).map(|x| pipe(&mut s, "coldWater", json!([[x, 500.0], [x, 0.0]]), false).remove(0)).collect();
+    let r = s.execute("pipesize", &json!({})).unwrap();
+    let (m, b) = (run_of(&r, &main[0]), run_of(&r, &branches[3]));
+    assert_eq!((m["fixtures"].as_u64(), b["fixtures"].as_u64()), (Some(8), Some(1)), "{r}");
+    assert!(m["load"].as_f64() > b["load"].as_f64() && m["load"].as_f64().unwrap() < 8.0 * b["load"].as_f64().unwrap());
+    assert!(m["dn"].as_f64() > b["dn"].as_f64(), "{m} {b}");
+    assert!(r["networks"][0]["totalLoss"].as_f64().unwrap() > 0.0);
+    // A size that was given and is too small is said, and kept.
+    s.execute("pipeedit", &json!({ "handle": main[0], "dn": 16.0 })).unwrap();
+    let r = s.execute("pipesize", &json!({})).unwrap();
+    assert_eq!(run_of(&r, &main[0])["dn"], 16.0);
+    assert!(r["networks"][0]["warnings"].to_string().contains("too small"), "{r}");
+}
+
+#[test]
+fn a_stack_is_sized_with_what_the_other_floors_send_down_it() {
+    let mut s = metric();
+    fixture(&mut s, "wcFloor", 0.0);
+    let shaft = json!([[3000.0, -3500.0], [4000.0, -3500.0], [4000.0, -2500.0], [3000.0, -2500.0]]);
+    let dn = |s: &mut Session, incoming: f64| {
+        let line = json!([{ "service": "soilWater", "dn": 40, "incoming": incoming }]);
+        let h = s.execute("piperiseradd", &json!({ "points": shaft, "lines": line, "name": "C1" })).unwrap()["handle"].clone();
+        let r = s.execute("pipesize", &json!({})).unwrap();
+        s.execute("erase", &json!({ "handles": [h] })).unwrap();
+        r["risers"][0]["lines"][0].clone()
+    };
+    pipe(&mut s, "soilWater", json!([[3500.0, -3000.0], [0.0, -3000.0]]), false);
+    s.execute("fixtureconnect", &json!({ "maxDistance": 4000.0 })).unwrap();
+    let (alone, many) = (dn(&mut s, 0.0), dn(&mut s, 30_000.0));
+    assert!(alone["load"].as_f64().unwrap() > 0.0, "{alone}");
+    assert!(many["load"].as_f64() > alone["load"].as_f64(), "{alone} {many}");
+    // The size typed is kept when it is given: here it was, so nothing changes it but a warning says so.
+    assert_eq!(many["dn"], 40.0);
+}

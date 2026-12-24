@@ -150,6 +150,8 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut chosen_pipe: Option<PipeService> = None;
     let mut start: Option<&'static str> = None;
     let mut connect = false;
+    let mut size = false;
+    let (mut usage, mut tube) = (app.session.last_used.pipe.usage, app.session.last_used.pipe.tube);
     let sections = std::mem::take(&mut app.ui.sections);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -202,7 +204,19 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         ) {
             connect = true;
         }
+        if row_tip(
+            ui,
+            crate::i18n::t("Size Pipes"),
+            crate::i18n::t("Finds the size of every pipe from the fixtures it serves, which never all run at once. Tick \"Starts at the source\" on the pipe that leaves the meter, the water heater or the outfall first."),
+            Some("Size Pipes"),
+            false,
+            thumbs::paint_size_pipes,
+        ) {
+            size = true;
+        }
+        super::pipesizes::choices(ui, &mut usage, &mut tube);
     });
+    (app.session.last_used.pipe.usage, app.session.last_used.pipe.tube) = (usage, tube);
     app.ui.sections = ui
         .data_mut(|d| {
             d.insert_temp(open_id(), true);
@@ -233,6 +247,8 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             }
             Err(e) => app.session.echo(e),
         }
+    } else if size {
+        super::pipesizes::run(app);
     } else if let Some(id) = start {
         app.cmd.buffer.clear();
         app.start(id);

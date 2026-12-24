@@ -629,7 +629,7 @@ mod tests {
                 let ap = [0.05, 0.3, 1.5, 30.0][k % 4];
                 let want = select::pick_with(&d, &Space::Model, &None, &[], p, ap);
                 for (sorted_max, budget) in [(0, 0), (0, 1), (0, 50), (0, usize::MAX), (3, 7), (1024, 4096), (usize::MAX, 0)] {
-                    let got = select::pick_scanning(&d, &Space::Model, &ix, &[], p, ap, sorted_max, budget);
+                    let got = select::pick_scanning(&d, &Space::Model, &ix, select::hit_context(&d), &[], p, ap, sorted_max, budget);
                     assert_eq!(got, want, "p {p:?} ap {ap} sorted_max {sorted_max} budget {budget}");
                 }
                 hits += usize::from(want.is_some());
@@ -660,7 +660,7 @@ mod tests {
         assert_eq!(select::pick_with(&d, &Space::Model, &ix, &frozen, p, ap), Some(shown), "topmost-first read");
         assert_eq!(select::pick_with(&d, &Space::Model, &None, &frozen, p, ap), Some(shown), "no index");
         for budget in [0, 1, 3, 9] {
-            assert_eq!(select::pick_scanning(&d, &Space::Model, &ix, &frozen, p, ap, 1024, budget), Some(shown), "below the floor, budget {budget}");
+            assert_eq!(select::pick_scanning(&d, &Space::Model, &ix, select::hit_context(&d), &frozen, p, ap, 1024, budget), Some(shown), "below the floor, budget {budget}");
         }
     }
 
