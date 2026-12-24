@@ -5464,3 +5464,11 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Its volume is not given	Son volume n'est pas donné
 	Not compared	Pas comparé
 	No expansion vessel does: the safety valve opens too soon for this height of water, or the hottest water is not hotter than the coldest.	Aucun vase ne convient : la soupape s'ouvre trop tôt pour cette hauteur d'eau, ou l'eau la plus chaude n'est pas plus chaude que la plus froide.
+	Wall Holes	Réservations dans les murs
+	Holes in the walls: {n} drawn, {check} to check (an altitude is missing)	Réservations dans les murs : {n} dessinées, {check} à vérifier (une altitude manque)
+	Design office	Bureau d'études
+	What you choose for the layers and the blocks is kept for this office, and proposed again on its next plans. A plan that names its layers the same way is recognised by itself.	Vos choix pour les calques et les blocs sont gardés pour ce bureau et proposés à nouveau sur ses plans suivants. Un plan qui nomme ses calques de la même façon est reconnu tout seul.
+	New office	Nouveau bureau
+	{n} layers known	{n} calques connus
+	Forget	Oublier
+	Forgets this office and what was kept for it.	Oublie ce bureau et ce qui était gardé pour lui.
