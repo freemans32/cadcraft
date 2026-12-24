@@ -4,6 +4,9 @@
 //! DUCTCONVERT, SELECT and LAYER.SET.
 
 mod colors;
+mod offices;
+
+pub use offices::Store;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -272,19 +275,6 @@ pub struct BlockChoice {
     model: String,
 }
 
-/// What each block name was converted as before.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct Store {
-    #[serde(default)]
-    blocks: BTreeMap<String, BlockChoice>,
-    /// What each layer name (in lower case) was converted as before.
-    #[serde(default)]
-    layers: BTreeMap<String, LayerChoice>,
-}
-
-/// The most block names remembered.
-const MAX_REMEMBERED: usize = 2000;
-
 /// One block name drawn in model space.
 #[derive(Clone, Debug)]
 struct BlockRow {
@@ -380,6 +370,10 @@ pub struct ConvertDlgState {
     wall_single: String,
     /// The height of the walls made, mm (empty: 2500).
     wall_height: String,
+    /// The name typed for a new design office.
+    new_office: String,
+    /// The drawing this is about: the choices made for a plan are not those of the next one.
+    drawing: Option<u64>,
     /// What the last conversion left, to go and see.
     left: Vec<LeftOver>,
     /// The plan is not coloured by what its objects become.
@@ -418,13 +412,13 @@ impl ConvertDlgState {
 
     /// The layers the automatic conversion leaves for the user to tick: what they are was read, but not surely.
     fn doubtful_layers(&self, kept: &Store) -> Vec<String> {
-        let sure = |r: &Row| kept.layers.contains_key(&r.name.to_lowercase()) || is_annotation(&r.name) || !doubtful(&r.plan);
+        let sure = |r: &Row| kept.layer(&r.name).is_some() || is_annotation(&r.name) || !doubtful(&r.plan);
         self.rows.iter().filter(|r| r.seen() && r.plan.building().is_some() && !sure(r)).map(|r| r.name.clone()).collect()
     }
 
     /// The same for the blocks.
     fn doubtful_blocks(&self, kept: &Store) -> Vec<String> {
-        let sure = |b: &BlockRow| kept.blocks.contains_key(&b.name) || !doubtful(&b.plan);
+        let sure = |b: &BlockRow| kept.block(&b.name).is_some() || !doubtful(&b.plan);
         self.blocks.iter().filter(|b| b.plan.building().is_some() && !sure(b)).map(|b| b.name.clone()).collect()
     }
 
@@ -558,6 +552,7 @@ impl ConvertDlgState {
 /// Read the layers and blocks again, with the ducts each layer holds.
 fn read_layers(app: &mut CadApp) {
     let Some(unit) = app.convert_dlg.as_ref().map(|s| s.unit.clone()) else { return };
+    let uid = app.session.state().ok().map(|s| s.uid);
     // What the names of the layers and blocks say they are, for everything but the HVAC, and the unit all is read in.
     let plan = app.run("planconvert", json!({ "unit": unit })).unwrap_or(Value::Null);
     let units = plan["unit"].as_str().zip(plan["unitDeclared"].as_str()).map(|(u, d)| (u.to_string(), d.to_string()));
@@ -604,9 +599,13 @@ fn read_layers(app: &mut CadApp) {
         })
         .collect();
     let Some(st) = app.convert_dlg.as_mut() else { return };
+    if st.drawing.is_none() {
+        st.drawing = uid;
+        app.convert_store.recognise(rows.iter().map(|r| r.name.as_str()));
+    }
     // A layer converted before in another drawing is converted the same way.
     for r in &rows {
-        if let Some(kept) = app.convert_store.layers.get(&r.name.to_lowercase()) {
+        if let Some(kept) = app.convert_store.layer(&r.name) {
             st.choices.entry(r.name.clone()).or_insert_with(|| kept.clone());
         }
     }
@@ -629,7 +628,7 @@ fn read_layers(app: &mut CadApp) {
                     plan: plan_of.clone(),
                 });
                 let guess = plan_of.building().unwrap_or_else(|| b["guess"].as_str().unwrap_or("ignore"));
-                let kept = app.convert_store.blocks.get(name).cloned();
+                let kept = app.convert_store.block(name).cloned();
                 st.block_choices.entry(name.to_string()).or_insert_with(|| {
                     kept.unwrap_or(BlockChoice { kind: guess.to_string(), save: false, air: b["air"].as_str().unwrap_or("auto").to_string(), model: String::new(), cooling: String::new(), heating: String::new() })
                 });
@@ -643,7 +642,7 @@ fn read_layers(app: &mut CadApp) {
                 }
                 st.blocks.push(BlockRow { name: name.to_string(), count: b["count"].as_u64().unwrap_or(0), air: "auto".into(), plan: plan_of.clone() });
                 let kind = plan_of.building().unwrap_or("ignore").to_string();
-                let kept = app.convert_store.blocks.get(name).cloned();
+                let kept = app.convert_store.block(name).cloned();
                 st.block_choices.entry(name.to_string()).or_insert_with(|| kept.unwrap_or(BlockChoice { kind, save: false, air: "auto".into(), model: String::new(), cooling: String::new(), heating: String::new() }));
             }
             st.ticked_blocks.retain(|n| st.blocks.iter().any(|b| &b.name == n));
@@ -655,8 +654,17 @@ fn read_layers(app: &mut CadApp) {
     }
 }
 
+/// Whether the window was opened for another drawing than the one shown.
+fn of_another_drawing(app: &CadApp) -> bool {
+    let of = app.convert_dlg.as_ref().and_then(|st| st.drawing);
+    of.is_some() && of != app.session.state().ok().map(|s| s.uid)
+}
+
 /// Open the window: the layers of the selected objects ticked, or, with none selected, all that is sure.
 pub fn open(app: &mut CadApp) {
+    if of_another_drawing(app) {
+        app.convert_dlg = None;
+    }
     let mut st = app.convert_dlg.take().unwrap_or_else(|| ConvertDlgState { unit: "auto".into(), wall_stack: true, ..Default::default() });
     st.message = None;
     let selected: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
@@ -857,13 +865,13 @@ fn auto_tick(app: &mut CadApp) {
     if let Some(st) = app.convert_dlg.as_mut() {
         let (unsure, unsure_blocks) = (st.doubtful_layers(&app.convert_store), st.doubtful_blocks(&app.convert_store));
         // Ducts where two-line runs were found; pipes and devices where the layer's name says so (and it holds lines or circles).
-        let kept = &app.convert_store.layers;
+        let kept = &app.convert_store;
         st.ticked = st
             .rows
             .iter()
             .filter(|r| {
                 // What was chosen for the layer in another drawing comes first.
-                if let Some(k) = kept.get(&r.name.to_lowercase()) {
+                if let Some(k) = kept.layer(&r.name) {
                     return k.kind != "ignore" && r.seen();
                 }
                 !is_annotation(&r.name)
@@ -1208,20 +1216,16 @@ pub fn convert(app: &mut CadApp) {
                 (st.message, st.error) = (Some(text), v["problems"].as_array().is_some_and(|p| !p.is_empty()));
                 // Layers changed by hand are converted the same way in the next drawing.
                 for name in &st.ticked {
-                    let key = name.to_lowercase();
                     if let Some(c) = st.choices.get(name)
                         && (c.kind != "auto" || c.air != "auto")
-                        && (app.convert_store.layers.len() < MAX_REMEMBERED || app.convert_store.layers.contains_key(&key))
                     {
-                        app.convert_store.layers.insert(key, c.clone());
+                        app.convert_store.keep_layer(name, c.clone());
                     }
                 }
                 // Blocks are converted the same way in the next drawing.
                 for name in &st.ticked_blocks {
-                    if let Some(c) = st.block_choices.get(name)
-                        && (app.convert_store.blocks.len() < MAX_REMEMBERED || app.convert_store.blocks.contains_key(name))
-                    {
-                        app.convert_store.blocks.insert(name.clone(), c.clone());
+                    if let Some(c) = st.block_choices.get(name) {
+                        app.convert_store.keep_block(name, c.clone());
                     }
                 }
                 // A second click would draw them again.
@@ -1726,7 +1730,7 @@ fn block_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> bool
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
-    if app.convert_dlg.is_none() {
+    if app.convert_dlg.is_none() || of_another_drawing(app) {
         open(app);
     }
     follow_selection(app);
@@ -1738,7 +1742,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut show: Option<(f64, f64)> = None;
     let mut shown_run: Option<ShownRun> = None;
     let Some(st) = app.convert_dlg.as_mut() else { return };
-    let kept = &app.convert_store;
+    let store = &mut app.convert_store;
+    let mut office = false;
     let tool = crate::detach::Tool { key: "convert", title: crate::tl!("Convert Existing Drawing").to_string(), size: vec2(820.0, 560.0), raise: false, scroll: false };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
         let tab_before = st.tab;
@@ -1776,6 +1781,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         };
         ui.label(RichText::new(help).small());
+        office = offices::line(ui, store, st);
+        let kept = &*store;
         if let Some((unit, declared)) = st.units.clone().filter(|(u, d)| u != d) {
             ui.horizontal_wrapped(|ui| {
                 let text = crate::tf!("⚠ The drawing says it is in {declared}, but its doors, walls or ducts are drawn in {unit}: it is read in {unit}.", declared = declared, unit = unit);
@@ -2103,7 +2110,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if recolour {
         highlight(app);
     }
-    if again {
+    if office && let Some(st) = app.convert_dlg.as_mut() {
+        // What was proposed came from the other office.
+        st.choices.clear();
+        st.block_choices.clear();
+    }
+    if again || office {
         read_layers(app);
         auto_tick(app);
     } else if ticks || unit_changed {
