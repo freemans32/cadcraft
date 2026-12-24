@@ -75,7 +75,7 @@ impl Kit<'_> {
     }
 
     /// A plate on the wall about height `z`, `w` wide and `h` high.
-    fn plate(&mut self, z: f64, (w, h): (f64, f64), deep: f64) {
+    pub(crate) fn plate(&mut self, z: f64, (w, h): (f64, f64), deep: f64) {
         self.block((-w / 2.0, w / 2.0), (-deep, 0.0), (z - h / 2.0, z + h / 2.0), Of::White);
     }
 
@@ -426,6 +426,8 @@ impl Kit<'_> {
                 let tip = [(-25.0, -38.0), (35.0, 0.0), (-25.0, 38.0)].map(|(x, z)| self.at(x, -44.5, h + z));
                 self.face(&tip, Of::Lamp, true);
             }
+            D::SocketDouble | D::SocketBlock | D::FloorBox | D::Socket32A => self.outlets(dv),
+            k if k.is_fire() => self.fire_alarm(dv),
             _ => self.energy(dv),
         }
     }

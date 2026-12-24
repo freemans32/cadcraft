@@ -327,9 +327,10 @@ pub(crate) struct Ink {
     pub aci7: bool,
 }
 
-/// Whether a device hangs from the ceiling.
+/// Whether a device goes to no wall: it hangs from the ceiling, or lies in the floor.
 fn hangs(k: DeviceKind) -> bool {
-    matches!(k, DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight | DeviceKind::StripLight | DeviceKind::Presence)
+    use DeviceKind as D;
+    matches!(k, D::Light | D::Recessed | D::DownLight | D::StripLight | D::Presence | D::SmokeDetector | D::HeatDetector | D::FloorBox)
 }
 
 /// The middle of an outline's corners.

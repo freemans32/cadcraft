@@ -710,3 +710,37 @@ fn a_transfer_grille_stands_and_a_swirl_diffuser_hangs() {
         }
     }
 }
+
+/// Beside a wall, a call point goes to its face; a detector and a floor box stay where they are put, under the ceiling and on the floor.
+#[test]
+fn a_detector_and_a_floor_box_go_to_no_wall() {
+    use cadcraft_doc::{DeviceKind, DeviceParams, HvacUnits, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let at = |kind: DeviceKind| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let wall = WallParams {
+            style: standard_wall_styles().remove(0),
+            path: vec![Vec2::ZERO, Vec2::new(4000.0, 0.0)],
+            closed: false,
+            bulges: Vec::new(),
+            justification: WallJustification::Center,
+            height: 2500.0,
+            units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+            joints: Default::default(),
+            start_free: false,
+            end_free: false,
+        };
+        d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+        let p = DeviceParams::new(kind, "X", HvacUnits::of(&d));
+        let h = d.add_device(&Space::Model, Common::default(), &p, Vec2::new(2000.0, 300.0), 0.0).unwrap();
+        let s = Scene::of_model(&d);
+        let all: Vec<Vec3> = s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).collect();
+        let mid = (all.iter().map(|p| p.y).fold(f64::MAX, f64::min) + all.iter().map(|p| p.y).fold(f64::MIN, f64::max)) / 2.0;
+        (mid, all.iter().map(|p| p.z).fold(f64::MIN, f64::max), p.height_mm)
+    };
+    assert!(at(DeviceKind::ManualCallPoint).0 < 250.0);
+    for kind in [DeviceKind::SmokeDetector, DeviceKind::HeatDetector, DeviceKind::FloorBox] {
+        let (y, top, height) = at(kind);
+        assert!((y - 300.0).abs() < 1.0 && (top - height).abs() < 10.0, "{kind:?}: {y} {top}");
+    }
+}

@@ -2,6 +2,7 @@
 //! triangles and segments; [`render`] draws them from a [`Camera`] without a GPU.
 
 mod conflicts;
+mod devices;
 mod doors;
 mod energy;
 mod facade;
