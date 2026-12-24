@@ -132,3 +132,23 @@ fn a_broken_file_is_refused_or_read_in_part() {
         "ISO-10303-21;DATA;#1=IFCPROJECT('p',$,'P',$,$,$,$,$,$);{turns}#2=IFCSHAPEREPRESENTATION($,'Body',$,(#101));#3=IFCPRODUCTDEFINITIONSHAPE($,$,(#2));#4=IFCWALL('w',$,$,$,$,$,#3,$);"
     )));
 }
+
+/// A wall that goes round a building, one shape with a hole in it, is a closed wall, not one as thick as the building.
+#[test]
+fn a_wall_that_goes_round_is_a_closed_wall() {
+    let points = |n: usize, p: [(f64, f64); 4]| -> String {
+        let all: String = p.iter().enumerate().map(|(k, p)| format!("#{}=IFCCARTESIANPOINT(({:?},{:?}));", n + k, p.0, p.1)).collect();
+        format!("{all}#{}=IFCPOLYLINE((#{},#{},#{},#{},#{n}));", n + 5, n, n + 1, n + 2, n + 3)
+    };
+    let text = format!(
+        "ISO-10303-21;DATA;#1=IFCPROJECT('p',$,'P',$,$,$,$,$,#2);#2=IFCUNITASSIGNMENT((#3));{MM}{}{}\
+         #30=IFCARBITRARYPROFILEDEFWITHVOIDS(.AREA.,$,#15,(#25));#31=IFCDIRECTION((0.,0.,1.));#32=IFCEXTRUDEDAREASOLID(#30,$,#31,3000.);\
+         #33=IFCSHAPEREPRESENTATION($,'Body',$,(#32));#34=IFCPRODUCTDEFINITIONSHAPE($,$,(#33));#35=IFCWALL('w',$,$,$,$,$,#34,$);ENDSEC;",
+        points(10, [(0.0, 0.0), (24000.0, 0.0), (24000.0, 12000.0), (0.0, 12000.0)]),
+        // The inside starts at another corner and turns the other way.
+        points(20, [(23600.0, 11600.0), (23600.0, 400.0), (400.0, 400.0), (400.0, 11600.0)]),
+    );
+    let d = read(&text);
+    let w = d.model.iter().find_map(|e| wall_of(e)).expect("a wall");
+    assert!(w.closed && w.path.len() == 4 && (w.style.thickness() - 400.0).abs() < 1.0, "{:?} {}", w.path, w.style.thickness());
+}

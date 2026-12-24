@@ -116,6 +116,9 @@ fn a_drawing_is_written_as_a_well_formed_ifc4_file_with_its_building_objects() {
         ("IFCBEAM", 9),
         ("IFCDOOR", 13),
         ("IFCWINDOW", 13),
+        ("IFCOPENINGELEMENT", 9),
+        ("IFCRELVOIDSELEMENT", 6),
+        ("IFCRELFILLSELEMENT", 6),
         ("IFCDUCTSEGMENT", 9),
         ("IFCPIPESEGMENT", 9),
         ("IFCAIRTERMINAL", 9),
@@ -142,11 +145,26 @@ fn a_drawing_is_written_as_a_well_formed_ifc4_file_with_its_building_objects() {
     assert!(text.contains("IFCRELCONTAINEDINSPATIALSTRUCTURE"));
     assert!(text.contains("'Bureau \\X2\\00E9\\X0\\ ''A'''"), "the name of the space escaped");
     assert_eq!(text, String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap());
-    // Read back, the walls and the room are there again, the room with its name.
+    // Read back, the same building is there again, the room with its name.
     let back = cadcraft_io::read(text.as_bytes(), "plan.ifc").expect("our own file is read");
-    let walls = |d: &Drawing| d.model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()).count();
-    let names = |d: &Drawing| d.model.iter().filter_map(|e| cadcraft_doc::space_of(e)).map(|p| p.name).collect::<Vec<_>>();
-    assert_eq!((walls(&back), names(&back)), (walls(s.doc().unwrap()), names(s.doc().unwrap())));
+    let building = |d: &Drawing| {
+        let count = |f: &dyn Fn(&cadcraft_doc::Entity) -> bool| d.model.iter().filter(|e| f(e)).count();
+        let names: Vec<_> = d.model.iter().filter_map(|e| cadcraft_doc::space_of(e)).map(|p| p.name).collect();
+        let slabs = count(&|e| cadcraft_doc::slab_of(e).is_some());
+        (count(&|e| cadcraft_doc::wall_of(e).is_some()), count(&|e| cadcraft_doc::opening_of(e).is_some()), slabs, names)
+    };
+    let drawn = building(s.doc().unwrap());
+    assert!(drawn.0 > 0 && drawn.1 > 0 && !drawn.3.is_empty(), "{drawn:?}");
+    assert_eq!(building(&back), drawn);
+    // The wall that goes round is as long as it was, between the middles of its sides (72 mm thick, drawn by a face), and closed.
+    let round = |d: &Drawing| d.model.iter().find_map(|e| cadcraft_doc::wall_of(e)).expect("a wall");
+    let long = |w: &cadcraft_doc::WallParams| {
+        let sides = w.path.iter().zip(w.path.iter().cycle().skip(1)).map(|(a, b)| a.dist(*b));
+        sides.sum::<f64>()
+    };
+    let (w, r) = (round(s.doc().unwrap()), round(&back));
+    assert!(r.closed && r.path.len() == 4 && (r.style.thickness() - w.style.thickness()).abs() < 0.5, "{r:?}");
+    assert!((long(&r) - long(&w)).abs() <= 8.0 * w.style.thickness(), "{} {}", long(&r), long(&w));
     // An empty drawing is still a file, with nothing to read in it.
     let empty = cadcraft_io::write(&Drawing::new_metric(), "vide.ifc").unwrap();
     assert!(cadcraft_io::read(&empty, "vide.ifc").is_err());

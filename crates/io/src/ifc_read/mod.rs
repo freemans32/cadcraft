@@ -59,6 +59,10 @@ struct Left {
     openings: usize,
     rooms: usize,
     slabs: usize,
+    /// Storeys past the most a drawing has.
+    storeys: usize,
+    /// Walls whose foot is not at the floor of their storey, drawn from the floor.
+    lifted: usize,
 }
 
 struct Reader<'a> {
@@ -105,6 +109,98 @@ fn straight(outline: &[Vec2]) -> Option<(Vec2, Vec2, f64)> {
     }
     let middle = side * ((y0 + y1) / 2.0);
     Some((way * x0 + middle, way * x1 + middle, thick))
+}
+
+/// The path of a wall and its thickness.
+struct Traced {
+    path: Vec<Vec2>,
+    closed: bool,
+    thick: f64,
+}
+
+/// The path of a wall made of these pieces: straight, going round a building, or straight from one corner to the next.
+fn traced(pieces: &[Piece]) -> Option<Traced> {
+    let covered: f64 = pieces.iter().map(|p| area(&p.outline) - p.holes.iter().map(|h| area(h)).sum::<f64>()).sum();
+    let whole = match pieces {
+        [one] => one.outline.clone(),
+        all => hull(all.iter().flat_map(|p| p.outline.iter().copied()).collect()),
+    };
+    // The pieces of several walls that go round are not a straight one as wide as the building.
+    if let Some((a, b, thick)) = straight(&whole).filter(|(a, b, t)| covered >= STRAIGHT_FILL * a.dist(*b) * t) {
+        return Some(Traced { path: vec![a, b], closed: false, thick });
+    }
+    if let [Piece { outline, holes, .. }] = pieces
+        && let [hole] = holes.as_slice()
+    {
+        return ring(outline, hole);
+    }
+    chain(pieces)
+}
+
+/// A wall that goes round: the path half way between its outside and its inside.
+fn ring(outside: &[Vec2], inside: &[Vec2]) -> Option<Traced> {
+    let open = |p: &[Vec2]| -> Vec<Vec2> {
+        p.iter().take(p.len() - usize::from(p.first().zip(p.last()).is_some_and(|(a, b)| a.dist(*b) < 1e-9))).copied().collect()
+    };
+    let (outside, inside) = (open(outside), open(inside));
+    if outside.len() != inside.len() {
+        return None;
+    }
+    let near = |p: &Vec2| inside.iter().copied().min_by(|a, b| a.dist(*p).total_cmp(&b.dist(*p)));
+    let path: Vec<Vec2> = outside.iter().filter_map(|p| Some((*p + near(p)?) / 2.0)).collect();
+    let round: f64 = path.iter().zip(path.iter().cycle().skip(1)).map(|(a, b)| a.dist(*b)).sum();
+    let thick = (area(&outside) - area(&inside)) / round;
+    // The same thickness all round: the outside of each side is half of it away from the path.
+    let sides = path.iter().zip(path.iter().cycle().skip(1)).zip(&outside);
+    let even = sides.into_iter().all(|((a, b), o)| ((*o - *a).cross((*b - *a).normalized()).abs() - thick / 2.0).abs() <= 0.05 * thick);
+    (thick > 0.0 && even).then_some(Traced { path, closed: true, thick })
+}
+
+/// Straight pieces, each starting where the one before ends: the path turns where their middles cross.
+fn chain(pieces: &[Piece]) -> Option<Traced> {
+    let mut sides: Vec<(Vec2, Vec2)> = Vec::with_capacity(pieces.len());
+    let mut thick = 0.0;
+    for p in pieces {
+        let (a, b, t) = straight(&p.outline)?;
+        if !sides.is_empty() && (t - thick).abs() > 0.01 * t {
+            return None;
+        }
+        thick = t;
+        sides.push((a, b));
+    }
+    // Pieces laid by a face of the wall miss each other by half of its thickness or so.
+    let near = |a: Vec2, b: Vec2| a.dist(b) <= thick;
+    let ((a, b), (c, d)) = (*sides.first()?, *sides.get(1)?);
+    if !(near(b, c) || near(b, d)) {
+        *sides.first_mut()? = (b, a);
+    }
+    let mut path = vec![sides.first()?.0];
+    for k in 1..sides.len() {
+        let (a, b) = *sides.get(k - 1)?;
+        let side = sides.get_mut(k)?;
+        if !near(b, side.0) {
+            *side = (side.1, side.0);
+        }
+        if !near(b, side.0) {
+            return None;
+        }
+        path.push(crossing((a, b), *side)?);
+    }
+    let (first, last) = (*sides.first()?, *sides.last()?);
+    let closed = sides.len() > 2 && near(last.1, first.0);
+    if closed {
+        *path.first_mut()? = crossing(last, first)?;
+    } else {
+        path.push(last.1);
+    }
+    Some(Traced { path, closed, thick })
+}
+
+/// Where two lines cross.
+fn crossing((a, b): (Vec2, Vec2), (c, d): (Vec2, Vec2)) -> Option<Vec2> {
+    let (u, v) = ((b - a).normalized(), (d - c).normalized());
+    let sine = u.cross(v);
+    (sine.abs() > 0.05).then(|| a + u * ((c - a).cross(v) / sine))
 }
 
 /// Millimetres in the file's unit of length, and radians in its unit of angle.
@@ -196,6 +292,8 @@ impl Reader<'_> {
             })
             .collect();
         found.sort_by(|a, b| a.2.total_cmp(&b.2));
+        self.left.storeys = found.len().saturating_sub(cadcraft_doc::MAX_LEVELS);
+        found.truncate(cadcraft_doc::MAX_LEVELS);
         let mut of = HashMap::new();
         for (k, (id, name, floor)) in found.iter().enumerate() {
             let height = found.get(k + 1).map(|n| (n.2 - floor) * self.mm).filter(|h| *h >= 1.0).unwrap_or(3000.0);
@@ -238,32 +336,29 @@ impl Reader<'_> {
         out
     }
 
-    fn read_walls(&mut self) -> HashMap<u64, Wall> {
+    fn read_walls(&mut self) -> HashMap<u64, Vec<Wall>> {
         let mut out = HashMap::new();
         for id in self.products(&WALLS) {
             let a = self.step().args(id);
             let pieces = self.body(&a);
             let storey = self.on.get(&id).copied();
             let (low, high) = pieces.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p.low), r.1.max(p.high)));
-            // Several pieces make one wall when their whole is a straight one.
-            let whole = match pieces.as_slice() {
-                [one] => one.outline.clone(),
-                all => hull(all.iter().flat_map(|p| p.outline.iter().copied()).collect()),
-            };
-            let made = straight(&whole).and_then(|(from, to, thick)| {
-                let handle = self.add_wall(&a, (from * self.mm, to * self.mm), thick * self.mm, (high - low) * self.mm, storey)?;
-                Some(Wall {
+            if let Some(t) = traced(&pieces)
+                && let Some(handle) = self.add_wall(&a, &t, (high - low) * self.mm, storey)
+            {
+                let floor = storey.and_then(|s| self.storeys.get(s)).map_or(0.0, |s| s.floor);
+                self.left.lifted += usize::from(((low - floor) * self.mm).abs() > 50.0);
+                let ends = t.path.iter().zip(t.path.iter().cycle().skip(1)).take(t.path.len() - usize::from(!t.closed));
+                let side = |(from, to): (&Vec2, &Vec2)| Wall {
                     handle,
-                    start: from,
-                    along: (to - from).normalized(),
-                    length: from.dist(to),
-                    half_mm: thick * self.mm / 2.0,
+                    start: *from,
+                    along: (*to - *from).normalized(),
+                    length: from.dist(*to),
+                    half_mm: t.thick * self.mm / 2.0,
                     foot: low,
                     storey,
-                })
-            });
-            if let Some(w) = made {
-                out.insert(id, w);
+                };
+                out.insert(id, ends.map(side).collect());
                 continue;
             }
             self.left.walls += 1;
@@ -274,7 +369,8 @@ impl Reader<'_> {
         out
     }
 
-    fn add_wall(&mut self, a: &[Val], (from, to): (Vec2, Vec2), thickness: f64, height: f64, storey: Option<usize>) -> Option<Handle> {
+    fn add_wall(&mut self, a: &[Val], t: &Traced, height: f64, storey: Option<usize>) -> Option<Handle> {
+        let thickness = t.thick * self.mm;
         // The type a wall is drawn from, else its thickness.
         let name = arg(a, 4).text().and_then(type_name).unwrap_or_else(|| format!("{thickness:.0} mm"));
         let layer = WallComponent {
@@ -293,8 +389,8 @@ impl Reader<'_> {
         let style = WallStyle { name, description: String::new(), components: vec![layer], default_height: height, glazed_above_mm: None };
         let p = WallParams {
             style,
-            path: vec![from, to],
-            closed: false,
+            path: t.path.iter().map(|p| *p * self.mm).collect(),
+            closed: t.closed,
             bulges: Vec::new(),
             justification: cadcraft_doc::WallJustification::Center,
             height,
@@ -322,7 +418,7 @@ impl Reader<'_> {
     }
 
     /// The doors and windows, each in the hole it fills, and the holes left open down to the floor.
-    fn read_openings(&mut self, walls: &HashMap<u64, Wall>) {
+    fn read_openings(&mut self, walls: &HashMap<u64, Vec<Wall>>) {
         let step = self.shapes.step;
         let related = |kind: &str| -> HashMap<u64, u64> {
             let pair = |r: &u64| {
@@ -333,9 +429,14 @@ impl Reader<'_> {
         };
         let (host, fills) = (related("IFCRELVOIDSELEMENT"), related("IFCRELFILLSELEMENT"));
         for id in self.products(&OPENINGS) {
-            let hole = fills.get(&id).copied();
-            let wall = hole.and_then(|h| host.get(&h)).and_then(|w| walls.get(w));
-            let placed = hole.zip(wall).is_some_and(|(h, w)| self.add_opening(id, h, w));
+            let placed = match fills.get(&id) {
+                Some(hole) => {
+                    host.get(hole).and_then(|w| self.side_round(*hole, walls.get(w)?.iter())).is_some_and(|w| self.add_opening(id, *hole, w))
+                }
+                None => self
+                    .side_round(id, walls.values().flatten().filter(|w| w.storey == self.on.get(&id).copied()))
+                    .is_some_and(|w| self.add_opening(id, id, w)),
+            };
             self.left.openings += usize::from(!placed);
         }
         let filled: std::collections::HashSet<u64> = fills.values().copied().collect();
@@ -343,10 +444,24 @@ impl Reader<'_> {
         free.sort();
         for (hole, wall) in free {
             // A niche, a hole for a pipe or a hole up in the wall is no way through: not an opening of the plan.
-            if let Some(w) = walls.get(wall) {
+            if let Some(w) = walls.get(wall).and_then(|w| self.side_round(*hole, w.iter())) {
                 self.add_opening(*hole, *hole, w);
             }
         }
+    }
+
+    /// The straight wall, among these, that hole, door or window `id` stands in.
+    fn side_round<'w>(&self, id: u64, sides: impl Iterator<Item = &'w Wall>) -> Option<&'w Wall> {
+        let pts: Vec<Vec2> = self.body(&self.step().args(id)).into_iter().flat_map(|p| p.outline).collect();
+        let ((x0, x1), (y0, y1)) = (extent(&pts, Vec2::X), extent(&pts, Vec2::Y));
+        let centre = Vec2::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let off = |w: &Wall| {
+            let d = centre - w.start;
+            let along = d.dot(w.along);
+            // Its middle is in the wall, wherever in its thickness.
+            (along > 0.0 && along < w.length).then(|| d.dot(w.along.perp()).abs() * self.mm).filter(|v| *v < w.half_mm + 1.0)
+        };
+        sides.filter_map(|w| Some((off(w)?, w))).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.handle.cmp(&b.1.handle))).map(|f| f.1)
     }
 
     /// Puts door or window `id` (or the hole itself) where `hole` cuts `wall`.
@@ -485,6 +600,12 @@ impl Reader<'_> {
                 "IFC: not read as objects: {} walls, {} doors and windows, {} rooms and {} slabs.",
                 l.walls, l.openings, l.rooms, l.slabs
             ));
+        }
+        if l.lifted > 0 {
+            notes.push(format!("IFC: {} walls do not start at the floor of their level: they are drawn from it.", l.lifted));
+        }
+        if l.storeys > 0 {
+            notes.push(format!("IFC: {} levels are left out, a drawing has at most {}.", l.storeys, cadcraft_doc::MAX_LEVELS));
         }
         if self.storeys.len() > 1 && !self.d.level_view.current.is_empty() {
             notes.push(format!("IFC: only the level {} is shown; choose another in the Architecture palette, Levels.", self.d.level_view.current));

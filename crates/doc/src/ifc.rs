@@ -15,7 +15,9 @@ use std::fmt::Write as _;
 
 use cadcraft_geom::Vec2;
 
-use crate::ventilation::{DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of};
+use crate::ventilation::{
+    DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of,
+};
 use crate::{Drawing, EntityKind, Handle, OpeningKind, Result, level_of, opening_of, wall_of};
 
 /// Most building elements one file holds.
@@ -236,6 +238,39 @@ pub(crate) fn wall_footprints(wall: &crate::WallParams, at: crate::Placement) ->
         .collect()
 }
 
+/// The wall an object is, and where it stands.
+fn wall_placed(e: &crate::Entity) -> Option<(crate::WallParams, crate::Placement)> {
+    let EntityKind::Insert(i) = &e.kind else { return None };
+    let place = crate::Placement {
+        insert: Vec2::new(i.insert.x, i.insert.y),
+        rotation: i.rotation,
+        scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
+    };
+    Some((wall_of(e)?, place))
+}
+
+/// A straight piece of a wall an opening can be cut in (drawing units).
+struct Host {
+    wall: usize,
+    storey: usize,
+    quad: Vec<Vec2>,
+}
+
+impl Host {
+    /// The middle of the wall's thickness across `at`, and that thickness; `None` when `at` is not in the piece.
+    fn across(&self, at: Vec2, slack: f64) -> Option<(Vec2, f64)> {
+        let [a, b, _, d] = self.quad.as_slice() else { return None };
+        let (along, over) = (*b - *a, *d - *a);
+        let (length, thick) = (along.len(), over.len());
+        if !(length > 0.0 && thick > 0.0) {
+            return None;
+        }
+        let (x, y) = ((at - *a).dot(along / length), (at - *a).dot(over / thick));
+        let inside = x >= 0.0 && x <= length && y >= -slack && y <= thick + slack;
+        inside.then(|| (*a + along * (x / length) + over / 2.0, thick))
+    }
+}
+
 /// What the entities of one file are written with: the numbering, the shared placements and the body context.
 struct Ctx {
     s: Step,
@@ -262,6 +297,22 @@ impl Ctx {
         let pset = self.s.add(format!("IFCPROPERTYSET('{}',$,'Pset_CADCRAFT',$,(#{layer_p},#{handle_p}))", guid_of(bits_of(&["pset", class], h.0))));
         self.s.add(format!("IFCRELDEFINESBYPROPERTIES('{}',$,$,$,(#{e}),#{pset})", guid_of(bits_of(&["rel", class], h.0))));
         Some(e)
+    }
+
+    /// The hole of the opening `e` in the wall it stands in, and what fills it: other programs cut the wall from it.
+    fn cut(&mut self, e: &crate::Entity, element: Option<usize>, hosts: &[Host]) {
+        let (EntityKind::Insert(i), Some(op)) = (&e.kind, opening_of(e)) else { return };
+        let at = Vec2::new(i.insert.x, i.insert.y);
+        let mm = self.mm;
+        let found = hosts.iter().filter(|h| h.storey == self.storey_place).find_map(|h| Some((h.wall, h.across(at, 1.0 / mm)?)));
+        let Some((wall, (middle, thick))) = found else { return };
+        // A little deeper than the wall, so that nothing is left of its faces.
+        let solids = self.boxed(middle * mm, i.rotation, op.width_mm, thick * mm + 20.0, op.sill_mm, op.height_mm);
+        let Some(hole) = self.element(("IFCOPENINGELEMENT", ".OPENING.", ""), "Opening", e.handle, &e.common.layer, &solids) else { return };
+        self.s.add(format!("IFCRELVOIDSELEMENT('{}',$,$,$,#{wall},#{hole})", guid_of(bits_of(&["voids"], e.handle.0))));
+        if let Some(filling) = element {
+            self.s.add(format!("IFCRELFILLSELEMENT('{}',$,$,$,#{hole},#{filling})", guid_of(bits_of(&["fills"], e.handle.0))));
+        }
     }
 
     /// A box on the plan: `across` long along `angle` and `deep` wide, centred at `at` (millimetres), from `z0` up by `tall`.
@@ -302,7 +353,12 @@ impl Drawing {
         let new_storey = |s: &mut Step, name: &str, z: f64, key: u64| -> (usize, usize, Vec<usize>) {
             let axis = s.axis3((0.0, 0.0, z), None, None);
             let place = s.add(format!("IFCLOCALPLACEMENT(#{building_place},#{axis})"));
-            let id = s.add(format!("IFCBUILDINGSTOREY('{}',$,{},$,$,#{place},$,$,.ELEMENT.,{})", guid_of(bits_of(&["storey", name], key)), step_text(name), real(z)));
+            let id = s.add(format!(
+                "IFCBUILDINGSTOREY('{}',$,{},$,$,#{place},$,$,.ELEMENT.,{})",
+                guid_of(bits_of(&["storey", name], key)),
+                step_text(name),
+                real(z)
+            ));
             (id, place, Vec::new())
         };
         let default_storey = (self.levels.is_empty() || self.model.iter().any(|e| on_no_level(e))).then(|| {
@@ -319,6 +375,9 @@ impl Drawing {
         }
         let mut cx = Ctx { s, mm: HvacUnits::of(self).mm_per_unit, world, body, storey_place: 0 };
         let mut count = 0usize;
+        // The straight pieces of the walls, and the openings to cut in them: their object, its element and its place.
+        let mut hosts: Vec<Host> = Vec::new();
+        let mut cuts: Vec<(&crate::Entity, Option<usize>, usize)> = Vec::new();
         for e in self.model.iter() {
             if count >= MAX_ELEMENTS {
                 break;
@@ -329,10 +388,21 @@ impl Drawing {
             };
             let Some(at) = at.or(default_storey) else { continue };
             cx.storey_place = storeys[at].1;
-            if let Some(id) = self.ifc_element(&mut cx, e) {
+            let element = self.ifc_element(&mut cx, e);
+            if opening_of(e).is_some() {
+                cuts.push((e, element, cx.storey_place));
+            }
+            if let Some(id) = element {
+                if let Some((w, place)) = wall_placed(e) {
+                    hosts.extend(wall_footprints(&w, place).into_iter().map(|quad| Host { wall: id, storey: cx.storey_place, quad }));
+                }
                 storeys[at].2.push(id);
                 count += 1;
             }
+        }
+        for (e, element, storey) in cuts {
+            cx.storey_place = storey;
+            cx.cut(e, element, &hosts);
         }
         for (k, (storey, _, elements)) in storeys.iter().enumerate() {
             if !elements.is_empty() {
@@ -360,12 +430,7 @@ impl Drawing {
         let EntityKind::Insert(i) = &e.kind else { return None };
         let (h, layer, mm) = (e.handle, e.common.layer.as_str(), cx.mm);
         let (at, rot) = (Vec2::new(i.insert.x, i.insert.y) * mm, i.rotation);
-        if let Some(w) = wall_of(e) {
-            let place = crate::Placement {
-                insert: Vec2::new(i.insert.x, i.insert.y),
-                rotation: i.rotation,
-                scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
-            };
+        if let Some((w, place)) = wall_placed(e) {
             let solids: Vec<usize> = wall_footprints(&w, place)
                 .iter()
                 .filter_map(|f| cx.s.extruded_outline(&f.iter().map(|p| *p * mm).collect::<Vec<_>>(), &[], 0.0, w.height))
@@ -410,6 +475,10 @@ impl Drawing {
                 .collect();
             cx.element(("IFCSOLARDEVICE", ".SOLARPANEL.", ""), &f.name, h, layer, &solids)
         } else if let Some(op) = opening_of(e) {
+            if op.kind == OpeningKind::Bay {
+                // A hole in the wall and nothing in it.
+                return None;
+            }
             let solids = cx.boxed(at, rot, op.width_mm, 150.0, op.sill_mm, op.height_mm);
             // A window and a door each take their own optional attributes after the tag.
             let tail = format!("{},{}", real(op.height_mm), real(op.width_mm));
