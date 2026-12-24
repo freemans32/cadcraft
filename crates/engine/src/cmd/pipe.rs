@@ -2,7 +2,7 @@
 //! condensate drain, refrigerant liquid or gas) one segment at a time, PIPEEDIT changes runs already
 //! drawn. The network the runs make is read from the drawing when it is sized, never stored.
 
-use cadcraft_hvac::{Glycol, GlycolKind};
+use cadcraft_hvac::{DrainUse, Glycol, GlycolKind, SupplyTube};
 use cadcraft_doc::{Drawing, EntityKind, Handle, HvacUnits, PipeLeg, PipeParams, PipeService, same_network};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -33,10 +33,10 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
         CommandSpec::new("pipesize", "Size Pipes", run_pipesize).menu(&["Draw", "HVAC", "Size Pipes"]).params(
-            "{deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2), \
+            "{deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2, and 1.5 for domestic water), usage? (house|collective|public|laboratory: how often the fixtures are used, K of the waste water; default collective), tube? (multilayer|copper: what the domestic water runs in; default multilayer), \
              maxGradient? (Pa/m, default 300), minDn? (mm, default 15), slope? (% of a condensate drain, default 1), \
              fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, glycol ({kind, percent, freezes (°C)} or null), runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
-             each network starts at the run marked as its source, the loads typed at the free ends (kW; l/h for a drain) are added up towards it",
+             each network starts at the run marked as its source, the loads typed at the free ends (kW; l/h for a drain) are added up towards it. Domestic, waste and soil water are sized for the fixtures their runs end at: totalLoad and load are then the flow they ask for together, l/h, `fixtures` their number and `baseLs` the sum of their base flows (or discharge units), l/s",
         ),
         CommandSpec::new("pipefittings", "Pipe Fittings", run_pipefittings).menu(&["Draw", "HVAC", "Pipe Fittings"]).params(
             "{} → {fittings: [{kind, name, at: [x, y], service, leg, size, pipes: [handle]}], counts: {name: n}}: the elbows, tees, crosses, reducers and crossovers read from where the pipes meet and cross",
@@ -62,6 +62,9 @@ pub struct PipeLastUsed {
     /// The liquid tube of a refrigerant link when none was typed, mm; `None`: the default. Set in the Options.
     pub liquid_mm: Option<f64>,
     pub insulation_mm: f64,
+    /// What the window sizes the plumbing with: how often the fixtures are used, and what the domestic water runs in.
+    pub usage: DrainUse,
+    pub tube: SupplyTube,
 }
 
 impl Default for PipeLastUsed {
@@ -74,6 +77,8 @@ impl Default for PipeLastUsed {
             gas2_mm: None,
             liquid_mm: None,
             insulation_mm: 0.0,
+            usage: DrainUse::default(),
+            tube: SupplyTube::default(),
         }
     }
 }
@@ -418,6 +423,29 @@ pub(super) fn sizing_param(cmd: &str, p: &Value) -> Result<cadcraft_doc::PipeSiz
     sizing.criteria.max_gradient_pa_m = number(cmd, p, "maxGradient", 1.0)?.unwrap_or(sizing.criteria.max_gradient_pa_m);
     sizing.criteria.min_dn_mm = number(cmd, p, "minDn", 1.0)?.unwrap_or(sizing.criteria.min_dn_mm);
     sizing.drain_slope_percent = number(cmd, p, "slope", 0.1)?.unwrap_or(sizing.drain_slope_percent);
+    let word = |key: &str| -> Result<Option<String>> {
+        match p.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(w)) => Ok(Some(w.clone())),
+            Some(_) => Err(super::bad(cmd, format!("`{key}` must be a word"))),
+        }
+    };
+    if let Some(w) = word("usage")? {
+        sizing.usage = match w.as_str() {
+            "house" => DrainUse::House,
+            "collective" => DrainUse::Collective,
+            "public" => DrainUse::Public,
+            "laboratory" => DrainUse::Laboratory,
+            _ => return Err(super::bad(cmd, "`usage` is house, collective, public or laboratory")),
+        };
+    }
+    if let Some(w) = word("tube")? {
+        sizing.tube = match w.as_str() {
+            "multilayer" => SupplyTube::Multilayer,
+            "copper" => SupplyTube::Copper,
+            _ => return Err(super::bad(cmd, "`tube` is multilayer or copper")),
+        };
+    }
     if let Some(z) = p.get("fittings").filter(|v| !v.is_null()) {
         super::reject_unknown_params(cmd, z, &["elbow90", "elbow45", "teeStraight", "teeBranch", "reducer"])?;
         let c = &mut sizing.fittings;
@@ -452,6 +480,7 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
                 "leg": r.leg.name(),
                 "source": r.source.hex(),
                 "totalLoad": r.total_load,
+                "fixtures": r.runs.first().and_then(|x| x.plumbing).map(|l| l.fixtures),
                 "totalLoss": r.total_loss_kpa,
                 "fittingLoss": r.total_fitting_loss_kpa,
                 "critical": r.critical.hex(),
@@ -461,6 +490,7 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
                     "gradient": x.gradient_pa_m, "imposed": x.imposed, "governing": governing(x.governing),
                     "runLoss": x.run_loss_kpa, "partLoss": x.part_loss_kpa,
                     "fitting": x.fitting.map(cadcraft_doc::PathFitting::name), "fittingLoss": x.fitting_loss_kpa,
+                    "fixtures": x.plumbing.map(|l| l.fixtures), "baseLs": x.plumbing.map(|l| l.base_ls),
                     "parts": x.parts.iter().map(|(h, k)| json!({ "handle": h.hex(), "loss": k })).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
                 "warnings": r.warnings,

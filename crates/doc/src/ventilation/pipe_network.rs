@@ -4,8 +4,12 @@
 
 use cadcraft_geom::Vec2;
 use cadcraft_hvac::{
-    FittingCoefficients, Glycol, PipeCriteria, PipeGoverning, Water, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe,
+    DrainUse, FittingCoefficients, Glycol, PipeCriteria, PipeGoverning, SupplyTube, Water, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe,
 };
+
+mod plumbing;
+
+pub use plumbing::PlumbingLoad;
 
 use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind};
 use super::pipe_riser::in_shaft;
@@ -28,6 +32,9 @@ pub struct PipeSizingParams {
     pub criteria: PipeCriteria,
     /// ζ of the elbows, tees and reducers of the water networks.
     pub fittings: FittingCoefficients,
+    /// How often the fixtures are used, for the waste and soil water, and what the domestic water runs in.
+    pub usage: DrainUse,
+    pub tube: SupplyTube,
 }
 
 impl Default for PipeSizingParams {
@@ -41,6 +48,8 @@ impl Default for PipeSizingParams {
             drain_slope_percent: 1.0,
             criteria: PipeCriteria::default(),
             fittings: FittingCoefficients::water(),
+            usage: DrainUse::default(),
+            tube: SupplyTube::default(),
         }
     }
 }
@@ -71,6 +80,8 @@ pub struct PipeResult {
     pub inner_mm: f64,
     /// Where it ends, when nothing goes on from there: at a device.
     pub end: Option<Vec2>,
+    /// The fixtures it serves, for a plumbing pipe.
+    pub plumbing: Option<PlumbingLoad>,
 }
 
 /// A fitting as a path of water meets it.
@@ -158,6 +169,8 @@ struct Node {
     at_start: bool,
     /// The parts in the line of the pipe that the run is reached through (indices in the bridges).
     via: Vec<usize>,
+    /// Whether it leaves the run before it on its way, not at its end (plumbing: a branch on a collector).
+    mid: bool,
 }
 
 /// A pipe riser of the drawing with its shaft.
@@ -189,11 +202,11 @@ impl crate::Drawing {
     pub fn size_pipes(&mut self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
         let runs = self.water_runs();
         let risers = self.pipe_risers();
-        let (reports, writes, warnings) = self.sized(&runs, &risers, sizing)?;
+        let (reports, writes, mut warnings) = self.sized(&runs, &risers, sizing)?;
         for (h, p) in writes {
             self.regenerate_pipe(h, &p)?;
         }
-        self.size_riser_lines(&runs, &reports, &risers, sizing)?;
+        warnings.extend(self.size_riser_lines(&runs, &reports, &risers, sizing)?);
         Ok((reports, warnings))
     }
 
@@ -216,6 +229,8 @@ impl crate::Drawing {
         }
         let equipment = self.equipment_footprints();
         let bridges = self.part_bridges();
+        let fixtures = self.fixtures_on_pipes(runs);
+        let mut unsized_loops = 0;
         let mut taken = vec![false; runs.len()];
         let mut reports = Vec::new();
         let mut writes: Vec<(Handle, PipeParams)> = Vec::new();
@@ -228,11 +243,21 @@ impl crate::Drawing {
                 continue;
             }
             let nodes = read_tree(runs, &mut taken, i, &bridges);
-            let (report, changed) = size_tree(runs, &nodes, &equipment, &bridges, risers, sizing)?;
+            let (report, changed) = match group(&root.params).0 {
+                PipeService::HotWaterLoop => {
+                    unsized_loops += 1;
+                    continue;
+                }
+                s if s.is_plumbing() && s != PipeService::RainWater => plumbing::size(runs, &nodes, &fixtures, &bridges, risers, sizing)?,
+                _ => size_tree(runs, &nodes, &equipment, &bridges, risers, sizing)?,
+            };
             writes.extend(changed);
             reports.push(report);
         }
         let mut warnings = Vec::new();
+        if unsized_loops > 0 {
+            warnings.push("the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures".into());
+        }
         for (r, t) in runs.iter().zip(&taken) {
             if !t {
                 warnings.push(format!(
@@ -250,7 +275,7 @@ impl crate::Drawing {
 /// The tree of runs from source run `root`, entered at its start: a run is the child of the run whose far end it
 /// starts on, of the same service and leg.
 fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip]) -> Vec<Node> {
-    let mut nodes = vec![Node { run: root, parent: None, at_start: true, via: Vec::new() }];
+    let mut nodes = vec![Node { run: root, parent: None, at_start: true, via: Vec::new(), mid: false }];
     if let Some(t) = taken.get_mut(root) {
         *t = true;
     }
@@ -279,17 +304,22 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip]) -
                     (0..bridges.len()).filter(|&k| bridges.get(k).is_some_and(|b| b.holds(to, tol) && b.holds(end, tol))).collect();
                 (!through.is_empty()).then_some(through)
             };
+            let on_the_way = |end: Vec2| wanted.0.is_plumbing() && off_axis(end, cur.a, cur.b).is_some_and(|d| d <= tol);
             if let Some(via) = meets(other.a) {
-                found.push((j, true, via));
+                found.push((j, true, via, false));
             } else if let Some(via) = meets(other.b) {
-                found.push((j, false, via));
+                found.push((j, false, via, false));
+            } else if on_the_way(other.a) {
+                found.push((j, true, Vec::new(), true));
+            } else if on_the_way(other.b) {
+                found.push((j, false, Vec::new(), true));
             }
         }
-        for (j, at_start, via) in found {
+        for (j, at_start, via, mid) in found {
             if let Some(t) = taken.get_mut(j) {
                 *t = true;
             }
-            nodes.push(Node { run: j, parent: Some(next), at_start, via });
+            nodes.push(Node { run: j, parent: Some(next), at_start, via, mid });
         }
         next += 1;
         if nodes.len() > MAX_PIPES {
@@ -297,6 +327,13 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip]) -
         }
     }
     nodes
+}
+
+/// How far `p` is from the axis of the run from `a` to `b`, when it is beside it.
+fn off_axis(p: Vec2, a: Vec2, b: Vec2) -> Option<f64> {
+    let along = (b - a).normalized();
+    let t = (p - a).dot(along);
+    (along != Vec2::ZERO && (0.0..=a.dist(b)).contains(&t)).then(|| (a + along * t).dist(p))
 }
 
 /// The unit vector along which node `n` is run through, away from the source.
@@ -464,6 +501,7 @@ fn size_tree(
             length_m: r.params.length_m(),
             inner_mm: size.inner_mm,
             end: (children.get(i) == Some(&0)).then_some(if n.at_start { r.b } else { r.a }),
+            plumbing: None,
         });
         changed.push((r.handle, p));
     }
@@ -567,7 +605,8 @@ impl crate::Drawing {
 impl crate::Drawing {
     /// Sizes the lines of the pipe risers for what they carry at this level: what the line carries to the other floors, as typed, and
     /// the load of the networks of this floor that start in its shaft. A size typed is checked, not changed.
-    fn size_riser_lines(&mut self, runs: &[Run], reports: &[PipeNetworkReport], risers: &[RiserShaft], sizing: &PipeSizingParams) -> Result<()> {
+    fn size_riser_lines(&mut self, runs: &[Run], reports: &[PipeNetworkReport], risers: &[RiserShaft], sizing: &PipeSizingParams) -> Result<Vec<String>> {
+        let mut warnings = Vec::new();
         for (h, riser, outline) in risers {
             let mut next = riser.clone();
             let margin = riser.units.to_units(MEET_MM);
@@ -579,7 +618,16 @@ impl crate::Drawing {
                     .collect();
                 let from_floor: f64 = here.iter().map(|r| r.total_load).sum();
                 let glycol = here.iter().find_map(|r| r.glycol);
-                let carried = line.incoming.unwrap_or(0.0) + from_floor;
+                let mut carried = line.incoming.unwrap_or(0.0) + from_floor;
+                if matches!(line.service, PipeService::WasteWater | PipeService::SoilWater) {
+                    // Probable flows add up as the fixtures behind them do: by their squares.
+                    carried = here.iter().map(|r| r.total_load).chain(line.incoming).map(|q| q * q).sum::<f64>().sqrt();
+                }
+                if let Some(stack) = plumbing::Stack::of(line, carried, sizing)? {
+                    warnings.extend(stack.warning(&riser.name, line.dn_mm));
+                    (line.dn_mm, line.load, line.flow_m3h, line.velocity) = (stack.dn_mm, Some(carried), Some(carried / 1000.0), None);
+                    continue;
+                }
                 match size_line(line, carried, glycol, sizing)? {
                     Some((flow, size)) => {
                         if !line.imposed {
@@ -594,7 +642,7 @@ impl crate::Drawing {
                 self.regenerate_pipe_riser(*h, &next)?;
             }
         }
-        Ok(())
+        Ok(warnings)
     }
 }
 
@@ -602,6 +650,9 @@ impl crate::Drawing {
 fn size_line(line: &super::RiserLine, load: f64, glycol: Option<Glycol>, sizing: &PipeSizingParams) -> Result<Option<(f64, cadcraft_hvac::PipeSizing)>> {
     if load <= 0.0 || line.service.is_refrigerant() {
         return Ok(None);
+    }
+    if line.service.is_plumbing() && line.service != PipeService::RainWater {
+        return plumbing::size_supply_line(line, load, sizing);
     }
     let water_of = |temperature| Water { temperature, glycol };
     let water = match line.service {

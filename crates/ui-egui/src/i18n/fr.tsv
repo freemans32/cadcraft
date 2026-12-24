@@ -5306,3 +5306,20 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	{step}: to do	{step} : à faire
 	Project Steps	Étapes du projet
 	What this reads is in the attached storeys: open the drawing of each storey.	Ce que ceci lit est dans les étages rattachés : ouvrez le plan de chaque étage.
+	Finds the size of every pipe from the fixtures it serves, which never all run at once. Tick "Starts at the source" on the pipe that leaves the meter, the water heater or the outfall first.	Trouve le diamètre de chaque tuyau d’après les appareils qu’il dessert, qui ne fonctionnent jamais tous en même temps. Cocher d’abord « Part de la source » sur le tuyau qui part du compteur, du chauffe-eau ou du point de rejet.
+	House, offices	Maison, bureaux
+	Flats, hotel, school	Immeuble, hôtel, école
+	Public toilets, showers	Sanitaires, douches publics
+	Laboratory	Laboratoire
+	Multilayer tube	Tube multicouche
+	Copper tube	Tube cuivre
+	Domestic water	Eau sanitaire
+	Plumbing sized, {service}: {n} pipe(s) for {fixtures} fixture(s), {flow} l/s together, {loss} kPa lost	Plomberie dimensionnée, {service} : {n} tuyau(x) pour {fixtures} appareil(s), {flow} l/s ensemble, {loss} kPa de perte
+echo	the {tag} run at ({x}, {y}) serves no fixture: end it at one, or type its flow	le tuyau {tag} en ({x}, {y}) ne dessert aucun appareil : le terminer sur un appareil, ou saisir son débit
+echo	the {tag} run at ({x}, {y}) is too small for its {q} l/s: {dn} is needed	le tuyau {tag} en ({x}, {y}) est trop petit pour ses {q} l/s : il faut {dn}
+echo	the {tag} run at ({x}, {y}) is too small for its {q} l/s, and no larger tube is known	le tuyau {tag} en ({x}, {y}) est trop petit pour ses {q} l/s, et aucun tube plus grand n’est connu
+echo	{n} fixtures only: the simultaneity formula is published for more than {m}, check the sizes near the fixtures	{n} appareils seulement : la formule de simultanéité est publiée pour plus de {m}, vérifier les diamètres près des appareils
+echo	the stack {dn} of the riser {name} is too small for its {q} l/s: {mm} is needed	la chute {dn} de la colonne {name} est trop petite pour ses {q} l/s : il faut {mm}
+echo	the stack {dn} of the riser {name} is too small for its {q} l/s, and no larger one is known	la chute {dn} de la colonne {name} est trop petite pour ses {q} l/s, et aucune plus grande n’est connue
+	the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures	le bouclage d’eau chaude n’est pas dimensionné : son débit dépend de la chaleur perdue par ses tuyaux, pas des appareils
+echo	the {tag} run at ({x}, {y}) belongs to no network: mark the run that starts at the source ("Starts at the source")	le tuyau {tag} en ({x}, {y}) n’est sur aucun réseau : cocher « Part de la source » sur le tuyau qui part de la source

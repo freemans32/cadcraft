@@ -19,6 +19,7 @@ mod friction;
 mod glycol;
 mod network;
 mod pipe;
+mod plumbing;
 mod rates;
 mod refrigerant;
 mod sizes;
@@ -40,6 +41,10 @@ pub use network::{DesignCriteria, Governing, Network, NetworkReport, Section, Se
 pub use pipe::{
     DRAIN_PIPES, PipeCriteria, PipeGoverning, PipeSizing, STEEL_PIPES, STEEL_ROUGHNESS_MM, WaterTemperature, check_water_pipe, drain_capacity_lph,
     max_flow_m3h, max_velocity_ms, size_condensate_drain, size_water_pipe, steel_inner_diameter_mm, water_flow_m3h,
+};
+pub use plumbing::{
+    DrainPart, DrainUse, MAX_BRANCH_M, SMALL_GROUP, SUPPLY_VELOCITY_MS, SupplyTube, check_drain, check_supply, simultaneity, size_drain, size_supply,
+    waste_flow_ls,
 };
 pub use rates::{RoomUse, dwelling_extract_rate, dwelling_minimum, fresh_air_rate};
 pub use refrigerant::{
