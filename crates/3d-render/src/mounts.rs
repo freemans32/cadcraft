@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctParams, DuctShape, Entity, EntityKind, Handle, PipeService, accessory_of,
-    air_terminal_of, control_of, device_of, laid_ducts, part_of, pv_array_of,
+    control_of, device_of, ducted_terminal_of, laid_ducts, part_of, pv_array_of,
 };
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -23,7 +23,7 @@ pub(crate) fn section(p: &DuctParams) -> (f64, f64) {
 /// How high the axis of the duct that ends over a diffuser is, mm, and its width: its last length comes down to it.
 fn stems(d: &Drawing, mm: f64, runs: &[Carrier]) -> HashMap<Handle, (f64, f64)> {
     let stem = |e: &Entity| {
-        let (t, EntityKind::Insert(i)) = (air_terminal_of(e)?, &e.kind) else { return None };
+        let (t, EntityKind::Insert(i)) = (ducted_terminal_of(e)?, &e.kind) else { return None };
         let (c, floor, reach) = (i.insert.xy(), storey(floor_of(d, e)), t.model.width_mm.min(t.model.depth_mm) / 2.0);
         let ends = runs.iter().filter(|r| r.air && r.floor == floor).flat_map(|r| [(r.ends.0, r.tops.0, r), (r.ends.1, r.tops.1, r)]);
         ends.map(|(p, top, r)| (p.dist(c) * mm, (top - r.tall_mm / 2.0, 2.0 * r.half_mm)))

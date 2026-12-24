@@ -689,3 +689,24 @@ fn a_fan_coil_has_its_pipes_at_its_end() {
         assert!(none < two && two < four, "{kind:?}: {none} {two} {four}");
     }
 }
+
+/// A swirl diffuser hangs under its duct as wide as it is; a transfer grille stands up, as high as its size says, with a face on each side of its door.
+#[test]
+fn a_transfer_grille_stands_and_a_swirl_diffuser_hangs() {
+    use cadcraft_doc::{AirDirection, HvacUnits, TerminalKind, TerminalParams, standard_air_terminal_models};
+    for m in standard_air_terminal_models().into_iter().filter(|m| matches!(m.kind, TerminalKind::Swirl | TerminalKind::Transfer)) {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let units = HvacUnits::of(&d);
+        let p = TerminalParams { model: m.clone(), flow_m3h: 50.0, air: AirDirection::Supply, label_height_mm: 100.0, bottom_mm: Some(100.0), units };
+        d.add_air_terminal(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
+        let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
+        let (wide, deep, tall) = (hi.x - lo.x, hi.y - lo.y, hi.z - lo.z);
+        assert!((wide - m.width_mm).abs() < 2.0 && (lo.z - 100.0).abs() < 2.0, "{}: {lo:?} {hi:?}", m.name);
+        if m.kind == TerminalKind::Transfer {
+            assert!((tall - m.depth_mm).abs() < 2.0 && lo.y < -20.0 && hi.y > 20.0 && deep < 100.0, "{}: {lo:?} {hi:?}", m.name);
+        } else {
+            assert!((deep - m.width_mm).abs() < 2.0 && tall < m.width_mm, "{}: {lo:?} {hi:?}", m.name);
+        }
+    }
+}

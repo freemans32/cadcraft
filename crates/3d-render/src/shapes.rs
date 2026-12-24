@@ -344,6 +344,8 @@ impl Kit<'_> {
                 self.face(&top, Of::Galvanised, true);
                 self.rod((0.0, 0.0, 0.0), Axis::Z, (up, tall), neck.min(r * 0.95), Of::Galvanised);
             }
+            TerminalKind::Swirl => self.swirl(t, tall),
+            TerminalKind::Transfer => self.transfer(t),
             TerminalKind::Rectangular | TerminalKind::Louvre => {
                 let w = (hx.min(hy) * 0.14).clamp(8.0, 40.0);
                 self.frame(x, y, (0.0, tall * 0.12), w);
@@ -370,6 +372,43 @@ impl Kit<'_> {
         let box_half = t.neck_mm * 0.54;
         if matches!(t.kind, TerminalKind::Rectangular | TerminalKind::Linear) && box_half > hx.min(hy) {
             self.block((-hx.max(box_half), hx.max(box_half)), (-hy.max(box_half), hy.max(box_half)), (tall * 0.6, tall), Of::Galvanised);
+        }
+    }
+
+    /// A swirl diffuser: a plate with slots all round, a tilted vane in each, its plenum box and its neck over it.
+    fn swirl(&mut self, t: &TerminalModel, tall: f64) {
+        let (hx, hy) = (t.width_mm / 2.0, t.width_mm / 2.0);
+        let (x, y, r) = ((-hx, hx), (-hy, hy), hx.min(hy));
+        self.block(x, y, (tall * 0.04, tall * 0.10), Of::Case);
+        let n = ((r / 14.0).round() as u32).clamp(12, 28);
+        let at = |s: &Self, a: f64, k: f64, z: f64| s.at(a.cos() * r * k, a.sin() * r * k, tall * z);
+        for k in 0..n {
+            let a = f64::from(k) * TAU / f64::from(n);
+            // Wider away from the middle; each slot turned from the radius, as its air is.
+            let (d, turn) = (TAU / f64::from(n) * 0.32, 0.22);
+            let slot = [at(self, a - d, 0.34, 0.035), at(self, a + d, 0.34, 0.035), at(self, a + turn + d, 0.90, 0.035), at(self, a + turn - d, 0.90, 0.035)];
+            self.face(&slot, Of::Dark, false);
+            let vane = [at(self, a - d, 0.36, 0.03), at(self, a, 0.36, 0.0), at(self, a + turn, 0.88, 0.0), at(self, a + turn - d, 0.88, 0.03)];
+            self.face(&vane, Of::Case, true);
+        }
+        self.cone((0.0, 0.0, 0.0), Axis::Z, (0.0, tall * 0.04), (r * 0.10, r * 0.14), Of::Case, true);
+        let neck = (t.neck_mm / 2.0).min(r * 0.9);
+        self.block((-hx * 0.94, hx * 0.94), (-hy * 0.94, hy * 0.94), (tall * 0.10, tall * 0.8), Of::Galvanised);
+        self.rod((0.0, 0.0, 0.0), Axis::Z, (tall * 0.8, tall), neck, Of::Galvanised);
+    }
+
+    /// A transfer grille, upright in its door or its wall: a frame and its blades on each side.
+    fn transfer(&mut self, t: &TerminalModel) {
+        /// Through a door leaf and out of it on both sides, mm.
+        const HALF: f64 = 28.0;
+        let (hx, h) = (t.width_mm / 2.0, t.depth_mm);
+        let w = (h * 0.12).clamp(10.0, 25.0);
+        self.block((-hx + w, hx - w), (-HALF * 0.5, HALF * 0.5), (w, h - w), Of::Dark);
+        for (x, z) in [((-hx, hx), (0.0, w)), ((-hx, hx), (h - w, h)), ((-hx, -hx + w), (w, h - w)), ((hx - w, hx), (w, h - w))] {
+            self.block(x, (-HALF, HALF), z, Of::Case);
+        }
+        for (y, back) in [(-HALF * 0.9, false), (HALF * 0.9, true)] {
+            self.louvre((-hx + w, hx - w), (w, h - w), y, HALF * 0.4, back, 22.0);
         }
     }
 

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, accessory_of, ahu_of, air_terminal_of, equipment_of, level_of, part_of, struct_of};
+use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, accessory_of, ahu_of, ducted_terminal_of, equipment_of, level_of, part_of, struct_of};
 use cadcraft_geom::{Vec2, Vec3};
 use rayon::prelude::*;
 
@@ -94,7 +94,7 @@ fn what(d: &Drawing, e: &Entity) -> Option<What> {
     if let Some(a) = ahu_of(e) {
         return alone(Body::Unit, false, a.bottom_mm.is_some());
     }
-    if let Some(t) = air_terminal_of(e) {
+    if let Some(t) = ducted_terminal_of(e) {
         return alone(Body::Duct, true, t.bottom_mm.is_some());
     }
     if let Some(a) = accessory_of(e) {

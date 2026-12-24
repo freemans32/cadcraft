@@ -583,7 +583,7 @@ impl Kit<'_> {
         };
         let flange = 30.0_f64.min(hl * 0.25);
         match a.kind {
-            A::Damper | A::FireDamper => {
+            A::Damper | A::FireDamper | A::MotorDamper => {
                 sleeve(self, (-hl, hl), 8.0, Of::Galvanised);
                 sleeve(self, (-hl, -hl + flange), 28.0, Of::Steel);
                 sleeve(self, (hl - flange, hl), 28.0, Of::Steel);
@@ -593,12 +593,40 @@ impl Kit<'_> {
                     self.rod((0.0, 0.0, h / 2.0), Axis::Y, (y - 30.0, y), 7.0, Of::Steel);
                     self.block((-6.0, 6.0), (y - 34.0, y - 26.0), (h / 2.0 - 10.0, h / 2.0 + 110.0), Of::Red);
                     self.disc((0.0, y - 3.0, h / 2.0), Axis::Y, 60.0_f64.min(h * 0.4), Of::Panel);
+                } else if a.kind == A::MotorDamper {
+                    self.actuator((0.0, y, h / 2.0));
                 } else {
                     let (m, z) = (70.0_f64.min(hl * 0.8), h / 2.0);
                     self.block((-m, m), (y - 85.0, y), (z - 75.0, z + 75.0), Of::Red);
                     self.block((-m * 0.5, m * 0.5), (y - 88.0, y - 85.0), (z + 10.0, z + 45.0), Of::White);
                     self.rod((0.0, 0.0, z - 35.0), Axis::Y, (y - 110.0, y - 85.0), 14.0, Of::Dark);
                 }
+            }
+            A::VavBox => {
+                // Its casing, with the measuring cross and its two tubes before the blade, the controller and its screen on the side.
+                sleeve(self, (-hl, hl), 4.0, Of::Galvanised);
+                sleeve(self, (-hl * 0.55, hl * 0.9), 30.0, Of::Galvanised);
+                for x in [-hl * 0.55, hl * 0.9 - 12.0] {
+                    sleeve(self, (x, x + 12.0), 38.0, Of::Steel);
+                }
+                let (y, z) = (-w / 2.0 - 30.0, h / 2.0);
+                for x in [-hl * 0.86, -hl * 0.74] {
+                    self.rod((x, 0.0, z), Axis::Y, (-w / 2.0 - 45.0, -w / 2.0), 5.0, Of::White);
+                }
+                self.actuator((hl * 0.45, y, z));
+                let (x, m) = (-hl * 0.15, (hl * 0.35).min(85.0));
+                self.block((x - m, x + m), (y - 60.0, y), (z - 60.0, z + 60.0), Of::White);
+                self.block((x - m * 0.6, x + m * 0.6), (y - 62.0, y - 60.0), (z + 5.0, z + 40.0), Of::Dark);
+            }
+            A::ConstantFlow => {
+                // A short ring in the duct, its two seals, and the dial its flow is set on.
+                sleeve(self, (-hl, hl), 5.0, Of::White);
+                for x in [-hl * 0.7, hl * 0.5] {
+                    sleeve(self, (x, x + hl * 0.2), 10.0, Of::Dark);
+                }
+                let y = -w / 2.0;
+                self.disc((0.0, y - 11.0, h / 2.0), Axis::Y, (hl * 0.6).min(h * 0.3), Of::Panel);
+                self.rod((0.0, 0.0, h / 2.0), Axis::Y, (y - 18.0, y), (hl * 0.25).min(h * 0.12), Of::Red);
             }
             A::Silencer => {
                 sleeve(self, (-hl * 0.94, hl * 0.94), 55.0, Of::Galvanised);
@@ -633,6 +661,14 @@ impl Kit<'_> {
                 }
             }
         }
+    }
+
+    /// The motor of a damper on the face at `y`: its spindle clamp, its body and its hand button.
+    fn actuator(&mut self, (x, y, z): (f64, f64, f64)) {
+        self.rod((x, 0.0, z), Axis::Y, (y - 75.0, y), 8.0, Of::Steel);
+        self.block((x - 38.0, x + 38.0), (y - 65.0, y - 12.0), (z - 110.0, z + 32.0), Of::Dark);
+        self.rod((x, 0.0, z), Axis::Y, (y - 72.0, y - 65.0), 22.0, Of::Panel);
+        self.block((x - 8.0, x + 8.0), (y - 70.0, y - 65.0), (z - 85.0, z - 65.0), Of::Yellow);
     }
 
     // ---------- furniture ----------
