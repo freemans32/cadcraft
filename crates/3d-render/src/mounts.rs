@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use cadcraft_doc::{
-    AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctParams, DuctShape, Entity, EntityKind, Handle, PipeService, accessory_of,
-    control_of, device_of, ducted_terminal_of, laid_ducts, part_of, pv_array_of,
+    AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctParams, DuctShape, Entity, EntityKind, Handle, PartKind, PartParams, PipeService,
+    accessory_of, control_of, device_of, ducted_terminal_of, laid_ducts, part_of, pv_array_of,
 };
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -108,12 +108,22 @@ fn sized(d: &Drawing, e: &Entity, mm: f64, runs: &[Carrier]) -> Option<Accessory
     Some(a)
 }
 
-/// A valve, a pump, a damper… and its underside, mm: the one given, else what puts its axis on the axis of its run.
+/// Whether a part stands on the floor when its altitude is not said.
+fn stands(k: PartKind) -> bool {
+    matches!(k, PartKind::ExpansionVessel | PartKind::Tank | PartKind::DecouplingBottle | PartKind::Boiler | PartKind::HeatExchanger)
+}
+
+/// The height of a part, mm: its own, else the usual one of what stands on the floor, and as much as its width for what is on a pipe.
+pub(crate) fn part_height(p: &PartParams) -> f64 {
+    p.height_mm.unwrap_or(if stands(p.kind) { p.kind.default_height_mm() } else { p.width_mm })
+}
+
+/// A valve, a pump, a damper… and its underside, mm: the one given, else what puts its axis on the axis of its run, else the floor for what stands on it.
 fn fitting(d: &Drawing, e: &Entity, mm: f64, runs: &[Carrier]) -> Option<(Carrier, f64)> {
     let EntityKind::Insert(i) = &e.kind else { return None };
     let (air, long, wide, tall, axis, given, usual) = if let Some(p) = part_of(e) {
-        let tall = p.height_mm.unwrap_or(p.width_mm);
-        let usual = DEFAULT_ALTITUDE_MM + p.dn_mm.unwrap_or(0.0) / 2.0 - tall / 2.0;
+        let tall = part_height(&p);
+        let usual = if stands(p.kind) { 0.0 } else { DEFAULT_ALTITUDE_MM + p.dn_mm.unwrap_or(0.0) / 2.0 - tall / 2.0 };
         (false, p.length_mm, p.width_mm, tall, part_axis(p.kind), p.bottom_mm, usual)
     } else {
         let a = sized(d, e, mm, runs)?;

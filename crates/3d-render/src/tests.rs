@@ -804,7 +804,7 @@ fn a_vertical_length_of_trunking_stands_on_its_symbol() {
 #[test]
 fn hot_water_is_made_kept_and_shared_out_as_its_objects_say() {
     use cadcraft_doc::{
-        EquipmentKind, EquipmentParams, HvacUnits, PartKind, SanitaryKind, SanitaryParams, equipment_models_of, standard_equipment_models, standard_part_models,
+        EquipmentKind, EquipmentParams, HvacUnits, PartKind, PartParams, SanitaryKind, SanitaryParams, equipment_models_of, standard_equipment_models, standard_part_models,
     };
     let units = HvacUnits { mm_per_unit: 1.0 };
     let seen = |add: &dyn Fn(&mut Drawing)| {
@@ -837,6 +837,13 @@ fn hot_water_is_made_kept_and_shared_out_as_its_objects_say() {
             assert!(s.tris.iter().flat_map(|t| t.p).any(|q| near(&q)), "{}: outlet {k}", m.name);
         }
     }
+    let foot = |kind: PartKind| {
+        let s = seen(&|d| {
+            d.add_part(&Space::Model, Common::default(), &PartParams::new(kind, "P", units), Vec2::ZERO, 0.0).unwrap();
+        });
+        s.bounds().unwrap().0.z
+    };
+    assert!(foot(PartKind::Boiler).abs() < 1.0 && foot(PartKind::Tank).abs() < 1.0 && foot(PartKind::IsolationValve) > 1000.0);
     let behind = |kind: EquipmentKind| {
         let models = equipment_models_of(&standard_equipment_models(), kind);
         let s = seen(&|d| {

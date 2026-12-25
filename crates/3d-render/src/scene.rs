@@ -15,7 +15,7 @@ use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
 use crate::glazing::Glazing;
 use crate::heaters::unit_place;
-use crate::mounts::{Mounts, mounts, under_module};
+use crate::mounts::{Mounts, mounts, part_height, under_module};
 use crate::runs::{DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
 use crate::trays::{Tray, lying, mouths, trays};
@@ -975,7 +975,7 @@ impl Scene {
             Kit { scene: self, place: &place, z0: m.top_mm, mm, ink: k, handle: h }.mounted(c.kind);
         } else if let Some(pt) = part_of(e) {
             // A valve, a pump or a vessel.
-            let tall = pt.height_mm.unwrap_or(pt.width_mm);
+            let tall = part_height(&pt);
             let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(&pt, (pt.length_mm, pt.width_mm, tall));
         } else if let Some(ac) = looks.mounts.accessories.get(&h) {
