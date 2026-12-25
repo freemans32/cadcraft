@@ -231,6 +231,7 @@ fn a_network_starts_at_a_chiller_and_takes_its_loads_from_the_equipment_at_its_e
             reference: String::new(),
             capacity_kw: Some(kw),
             heating_kw: None,
+            electric_kw: None,
             length_mm: 1000.0,
             width_mm: 800.0,
             height_mm: 500.0,

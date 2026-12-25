@@ -211,7 +211,7 @@ impl Drawing {
             }
             let b = crate::entity_bounds_cached(self, e, 0, &mut cache);
             let at = Bounds2 { min: b.min * mm, max: b.max * mm };
-            if unit.is_some_and(|u| u.kind.is_radiator()) {
+            if unit.is_some_and(|u| u.kind.is_radiator() || u.kind.is_electric_heater()) {
                 radiators.push((at.min + at.max) * 0.5);
             }
             taken.push(at);
@@ -370,6 +370,10 @@ pub(super) fn symbol(kind: EquipmentKind, hl: f64, hw: f64, step: f64) -> Vec<Hv
     }
 }
 
+/// The radiator a new one is, and the type and height one is looked for in by its power.
+pub(super) const USUAL_MODEL: &str = "Panel radiator 22 600x1000 1.7 kW";
+pub(super) const USUAL_FAMILY: &str = "Panel radiator 22 600x";
+
 /// The radiators of the library: usual sizes, the power about what such radiators give at ΔT 50 K.
 pub(super) fn models() -> Vec<EquipmentModel> {
     let model = |name: String, kind, kw: f64, (length_mm, width_mm, height_mm): (f64, f64, f64)| EquipmentModel {
@@ -379,6 +383,7 @@ pub(super) fn models() -> Vec<EquipmentModel> {
         capacity_kw: None,
         water: None,
         heating_kw: Some(kw),
+        electric_kw: None,
         length_mm,
         width_mm,
         height_mm,
@@ -387,10 +392,14 @@ pub(super) fn models() -> Vec<EquipmentModel> {
         connections: String::new(),
     };
     let mut v = Vec::new();
-    for length in [600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 2000.0] {
-        let t = PanelType::T22;
-        let kw = (t.usual_w_per_m(600.0) * length / 1000.0 / 10.0).round() / 100.0;
-        v.push(model(format!("Panel radiator 22 600x{length} {kw} kW"), EquipmentKind::Radiator, kw, (length, t.thickness_mm(), 600.0)));
+    for t in PanelType::ALL {
+        for height in [300.0, 400.0, 500.0, 600.0, 900.0] {
+            for length in [600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 2000.0] {
+                let kw = (t.usual_w_per_m(height) * length / 1000.0 / 10.0).round() / 100.0;
+                let name = format!("Panel radiator {} {height}x{length} {kw} kW", t.name());
+                v.push(model(name, EquipmentKind::Radiator, kw, (length, t.thickness_mm(), height)));
+            }
+        }
     }
     for (kw, l, h) in [(0.5, 500.0, 1200.0), (0.75, 500.0, 1700.0)] {
         v.push(model(format!("Towel rail {l}x{h} {kw} kW"), EquipmentKind::TowelRail, kw, (l, 100.0, h)));

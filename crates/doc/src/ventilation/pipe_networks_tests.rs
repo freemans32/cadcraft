@@ -131,6 +131,7 @@ fn equipment(d: &mut Drawing, kind: EquipmentKind, at: (f64, f64)) {
         reference: String::new(),
         capacity_kw: Some(50.0),
         heating_kw: None,
+        electric_kw: None,
         length_mm: 1000.0,
         width_mm: 600.0,
         height_mm: 500.0,

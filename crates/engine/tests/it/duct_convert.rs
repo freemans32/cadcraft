@@ -925,3 +925,26 @@ fn a_label_drawn_as_a_block_gives_its_size() {
     let r = s.execute("ductconvert", &json!({ "layers": [{ "name": "Liaisons VRV", "as": "refrigerantPair" }], "preview": true })).unwrap();
     assert!(runs(&r)[0].0.contains("3/8"), "{}", r["runs"]);
 }
+
+#[test]
+fn heaters_and_fans_are_proposed_on_plain_names_only() {
+    for (name, kind) in [
+        ("Aérotherme 20kW", "unitHeater"),
+        ("Rideau d'air chaud", "airCurtain"),
+        ("Panneau rayonnant 1500W", "radiantPanel"),
+        ("Tourelle d'extraction T1", "roofFan"),
+        ("Extracteur de gaine 200", "ductFan"),
+        // Smoke extraction and a fan coil whose unit is not said are left alone.
+        ("Tourelle de désenfumage", "ignore"),
+        ("Ventilo-convecteur", "ignore"),
+    ] {
+        let mut s = metric_on("BLOC");
+        lines(&mut s, &[([0.0, 0.0], [600.0, 0.0]), ([600.0, 0.0], [600.0, 600.0]), ([600.0, 600.0], [0.0, 600.0]), ([0.0, 600.0], [0.0, 0.0])]);
+        let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+        s.execute("select", &json!({ "handles": all })).unwrap();
+        s.execute("block", &json!({ "name": name, "base": [0, 0] })).unwrap();
+        s.execute("insert", &json!({ "name": name, "at": [5000, 5000] })).unwrap();
+        let seen = s.execute("ductconvert", &json!({"preview": true})).unwrap();
+        assert_eq!(seen["blocks"][0]["guess"], kind, "{name}: {seen}");
+    }
+}

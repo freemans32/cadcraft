@@ -2,7 +2,7 @@
 //! the family it starts with, then the few words after it.
 
 /// The families, the longer names before the ones they start with.
-pub const MODEL_FAMILIES: [(&str, &str); 30] = [
+pub const MODEL_FAMILIES: [(&str, &str); 35] = [
     ("Heat-pump chiller", "Groupe d'eau glacée réversible"),
     ("Chiller", "Groupe d'eau glacée"),
     ("Multi-split outdoor", "Groupe multi-split"),
@@ -29,6 +29,11 @@ pub const MODEL_FAMILIES: [(&str, &str); 30] = [
     ("Panel radiator", "Radiateur panneau"),
     ("Towel rail", "Sèche-serviettes"),
     ("Column radiator", "Radiateur à colonnes"),
+    ("Radiant panel", "Panneau rayonnant"),
+    ("Electric convector", "Convecteur électrique"),
+    ("Electric towel rail", "Sèche-serviettes électrique"),
+    ("Unit heater", "Aérotherme"),
+    ("Air curtain", "Rideau d'air chaud"),
     ("Manifold", "Collecteur"),
     ("Cassette", "Cassette"),
     ("VRV", "VRV"),
@@ -36,8 +41,10 @@ pub const MODEL_FAMILIES: [(&str, &str); 30] = [
 ];
 
 /// The words that come after the family.
-pub const MODEL_WORDS: [(&str, &str); 7] = [
+pub const MODEL_WORDS: [(&str, &str); 9] = [
     ("pipes", "tubes"),
+    ("electric", "électrique"),
+    ("water", "à eau"),
     ("loops", "départs"),
     ("tank", "ballon"),
     ("monobloc", "monobloc"),

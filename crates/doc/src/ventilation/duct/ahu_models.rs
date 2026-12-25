@@ -31,6 +31,20 @@ const ROWS: [Row; 13] = [
     (20_000.0, (2000.0, 1600.0), 3500.0, 1250.0, rect(1400.0, 800.0)),
 ];
 
+/// The fans, alone in a round casing or on a curb: flow, m³/h, diameter of the connection, mm, weight, kg.
+const FANS: [(f64, f64, f64); 10] = [
+    (150.0, 100.0, 5.0),
+    (220.0, 125.0, 5.0),
+    (350.0, 160.0, 5.0),
+    (550.0, 200.0, 5.0),
+    (900.0, 250.0, 10.0),
+    (1400.0, 315.0, 15.0),
+    (1800.0, 355.0, 20.0),
+    (2300.0, 400.0, 25.0),
+    (3500.0, 500.0, 45.0),
+    (5600.0, 630.0, 70.0),
+];
+
 /// A unit of the range.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AhuModel {
@@ -53,6 +67,16 @@ impl AhuModel {
 
 /// The range of units of `kind`, from the smallest flow to the largest.
 pub fn ahu_models(kind: AhuKind) -> Vec<AhuModel> {
+    if matches!(kind, AhuKind::RoofFan | AhuKind::DuctFan) {
+        return FANS
+            .into_iter()
+            .map(|(flow_m3h, d, weight_kg)| {
+                let (length_mm, width_mm, height_mm) =
+                    if kind == AhuKind::RoofFan { (d + 250.0, d + 250.0, 0.7 * d + 200.0) } else { (d + 200.0, d + 100.0, d + 100.0) };
+                AhuModel { kind, flow_m3h, length_mm, width_mm, height_mm: (height_mm / 10.0).round() * 10.0, weight_kg, port: round(d) }
+            })
+            .collect();
+    }
     ROWS.into_iter()
         .map(|(flow_m3h, (w, h), length, weight, port)| {
             // Two airs: side by side, or one over the other; longer by the heat recovery. A box is a fan in its casing.
@@ -60,7 +84,7 @@ pub fn ahu_models(kind: AhuKind) -> Vec<AhuModel> {
                 AhuKind::DoubleFlow => (1.5 * length, 2.0 * w, h, 2.8 * weight),
                 AhuKind::StackedDoubleFlow => (1.5 * length, w, 2.0 * h, 2.8 * weight),
                 AhuKind::SupplyUnit | AhuKind::ExtractUnit => (length, w, h, weight),
-                AhuKind::VmcBox => (w, w, h, 0.4 * weight),
+                _ => (w, w, h, 0.4 * weight),
             };
             AhuModel { kind, flow_m3h, length_mm, width_mm, height_mm, weight_kg: (weight_kg / 5.0).round() * 5.0, port }
         })

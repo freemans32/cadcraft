@@ -2394,6 +2394,31 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
     // The model: choosing one gives its values, which stay the user's to change afterwards.
     let model = shared(&items.iter().map(|e| e.model.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Model", |ui| {
+        // The panel radiators are many: a list for each type.
+        if kind == Some(EquipmentKind::Radiator) {
+            let shown = if model.is_empty() { "—".to_string() } else { model_label(&model) };
+            egui::containers::menu::MenuButton::from_button(egui::Button::new(shown).truncate()).ui(ui, |ui| {
+                let models = cadcraft_doc::equipment_models_of(&d.available_equipment_models(), EquipmentKind::Radiator);
+                let mut groups: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+                for m in models {
+                    let family = m.name.rsplitn(3, ' ').last().and_then(|f| f.rsplit_once(' ')).map_or(m.name.as_str(), |(f, _)| f).to_string();
+                    groups.entry(family).or_default().push(m.name);
+                }
+                for (family, names) in groups {
+                    ui.menu_button(model_label(&family), |ui| {
+                        egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                            for n in names {
+                                if ui.button(model_label(&n)).clicked() {
+                                    action = edit("model", json!(n));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    });
+                }
+            });
+            return;
+        }
         let names: Vec<String> = kind
             .map(|k| cadcraft_doc::equipment_models_of(&d.available_equipment_models(), k).into_iter().map(|m| m.name).collect())
             .unwrap_or_default();
@@ -2851,6 +2876,8 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
             AhuKind::ExtractUnit => "Extract unit",
             AhuKind::VmcBox => "Ventilation box",
             AhuKind::StackedDoubleFlow => "Double-flow unit, vertical",
+            AhuKind::RoofFan => "Roof extract fan",
+            AhuKind::DuctFan => "Duct fan",
         };
         let items = [
             ("doubleFlow", "Double-flow unit, horizontal"),
@@ -2858,6 +2885,8 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
             ("supplyUnit", "Supply unit"),
             ("extractUnit", "Extract unit"),
             ("vmcBox", "Ventilation box"),
+            ("roofFan", "Roof extract fan"),
+            ("ductFan", "Duct fan"),
         ];
         if let Some(k) = choice(ui, kind.map_or(VARIES, label), &items) {
             action = edit("type", json!(k));

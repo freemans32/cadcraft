@@ -20,13 +20,13 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("ahuadd", "Air Handling Unit", run_ahuadd)
             .menu(&["Draw", "HVAC", "Air Handling Unit"])
             .params(
-                "{at, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow (default doubleFlow), forFlow? (m³/h: the smallest unit of the range that moves it, with its casing, weight and connections; the sizes given besides win), width? (mm), depth? (mm), height? (mm), model?, weight? (kg), rotation? (degrees), \
+                "{at, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan (default doubleFlow), forFlow? (m³/h: the smallest unit of the range that moves it, with its casing, weight and connections; the sizes given besides win), width? (mm), depth? (mm), height? (mm), model?, weight? (kg), rotation? (degrees), \
                  labelHeight? (mm)} → {handle, name} (its ducts and terminals say supply or extract)",
             )
             .interactive(|s| Ok(Box::new(AhuAddM::new(s)))),
         CommandSpec::new("ahuedit", "Edit Air Handling Unit", run_ahuedit)
             .params(
-                "{handle | handles, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
+                "{handle | handles, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
                  hoods? (standard|birdMesh|gooseneck|roofCap, or none: a hood of that model drawn on the collar of one air, counted in the take-off), hoodAir? (fresh|exhaust: the air whose collar takes the hood, fresh by default; never both), \
                  ports? (the direction of the air at each collar, supply|extract|fresh|exhaust, one per collar: four for a double-flux unit or a box, two for a single-flux unit; [] restores the kind's), \
                  flow? | extractFlow? | freshFlow? | exhaustFlow? (m³/h typed for that direction: sizing keeps it and sizes the run that leaves the unit for it; null or auto gives it back)} → {changed}",
@@ -200,7 +200,7 @@ fn duct_air_param(cmd: &str, p: &Value) -> Result<Option<Option<AirDirection>>> 
 fn ahu_kind_param(cmd: &str, p: &Value) -> Result<Option<AhuKind>> {
     match str_param(p, "type") {
         Some(t) => {
-            AhuKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be doubleFlow, supplyUnit, extractUnit, vmcBox or stackedDoubleFlow"))
+            AhuKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be doubleFlow, supplyUnit, extractUnit, vmcBox, stackedDoubleFlow, roofFan or ductFan"))
         }
         None => Ok(None),
     }
@@ -485,7 +485,7 @@ enum AhuAsk {
 }
 
 /// Why no unit of the range is taken.
-const NO_MODEL: &str = "The largest unit of the range moves 20000 m³/h.";
+const NO_MODEL: &str = "No unit of the range moves that much air.";
 
 struct AhuAddM {
     last: AhuLastUsed,
@@ -563,7 +563,7 @@ impl AhuAddM {
             }
             (AhuAsk::Type, _, Some(t)) => {
                 self.last = AhuLastUsed {
-                    kind: AhuKind::parse(t).ok_or_else(|| other("Enter DoubleFlow, Vertical, Supply, Extract or Vmc."))?,
+                    kind: AhuKind::parse(t).ok_or_else(|| other("Enter DoubleFlow, Vertical, Supply, Extract, Vmc, RoofFan or DuctFan."))?,
                     size: None,
                     flow_m3h: None,
                 };
@@ -609,7 +609,7 @@ impl Interactive for AhuAddM {
             AhuAsk::Width => Prompt::new("Enter unit width (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().0)),
             AhuAsk::Depth => Prompt::new("Enter unit depth (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().1)),
             AhuAsk::Type => Prompt::new("Enter unit type", super::curves::KW)
-                .kw(&["DoubleFlow", "Vertical", "Supply", "Extract", "Vmc"])
+                .kw(&["DoubleFlow", "Vertical", "Supply", "Extract", "Vmc", "RoofFan", "DuctFan"])
                 .default(self.last.kind.name()),
         }
     }

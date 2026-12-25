@@ -258,8 +258,9 @@ fn equipment_rows(
     chosen: &mut Option<(cadcraft_doc::EquipmentKind, &'static str)>,
     distribute: &mut Option<Spread>,
 ) {
-    // The racks are in the Electricity tab.
-    for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| !k.is_rack()) {
+    // The racks are in the Electricity tab, what heats a room in its own group.
+    let heating = |k: cadcraft_doc::EquipmentKind| k.is_radiator() || k.is_heater() || k == cadcraft_doc::EquipmentKind::Manifold;
+    for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| !k.is_rack() && !heating(*k)) {
         if row_button(ui, crate::i18n::t(equipment_kind_label(kind)), kind == current, |p, r| thumbs::paint_equipment(p, r, kind)) {
             *chosen = Some((kind, ""));
         }
@@ -269,6 +270,13 @@ fn equipment_rows(
             *chosen = Some((kind, model));
         }
     }
+    header(ui, "Heating");
+    for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| heating(*k)) {
+        if row_button(ui, crate::i18n::t(equipment_kind_label(kind)), kind == current, |p, r| thumbs::paint_equipment(p, r, kind)) {
+            *chosen = Some((kind, ""));
+        }
+    }
+    header(ui, "Equipment Tools");
     if distribute_row(ui, "Distribute Units in a Space", "Spreads indoor units (cassettes, ducted, wall, ceiling or floor units) evenly in a space.")
     {
         *distribute = Some(Spread::Units);
@@ -439,6 +447,8 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
             (AhuKind::ExtractUnit, "Extract unit"),
             (AhuKind::VmcBox, "Ventilation box"),
             (AhuKind::StackedDoubleFlow, "Double-flow unit, vertical"),
+            (AhuKind::RoofFan, "Roof extract fan"),
+            (AhuKind::DuctFan, "Duct fan"),
         ] {
             if row_button(ui, crate::i18n::t(label), kind == unit, |p, r| thumbs::paint_ahu(p, r, kind)) {
                 chosen_unit = Some(kind);
@@ -1198,6 +1208,11 @@ pub(super) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static s
         cadcraft_doc::EquipmentKind::Radiator => "Panel radiator",
         cadcraft_doc::EquipmentKind::TowelRail => "Towel rail",
         cadcraft_doc::EquipmentKind::ColumnRadiator => "Column radiator",
+        cadcraft_doc::EquipmentKind::RadiantPanel => "Radiant panel",
+        cadcraft_doc::EquipmentKind::Convector => "Electric convector",
+        cadcraft_doc::EquipmentKind::ElectricTowelRail => "Electric towel rail",
+        cadcraft_doc::EquipmentKind::UnitHeater => "Unit heater",
+        cadcraft_doc::EquipmentKind::AirCurtain => "Air curtain",
         cadcraft_doc::EquipmentKind::Manifold => "Heated floor manifold",
     }
 }

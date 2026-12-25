@@ -2224,3 +2224,23 @@ fn a_unit_takes_the_smallest_model_that_moves_the_flow_of_its_network() {
     assert!(s.execute("ahuedit", &json!({"handle": h, "forFlow": 50000})).is_err());
     assert!(range.windows(2).all(|w| w[0].length_mm <= w[1].length_mm && w[0].weight_kg < w[1].weight_kg));
 }
+
+#[test]
+fn a_roof_fan_and_a_duct_fan_carry_the_flow_of_what_they_extract() {
+    for kind in ["roofFan", "ductFan"] {
+        let mut s = metric();
+        let u = s.execute("ahuadd", &json!({"at": [0, 0], "type": kind, "forFlow": 800})).unwrap()["handle"].clone();
+        let (tip, _) = {
+            let d = s.doc().unwrap();
+            d.model.iter().find_map(|e| cadcraft_doc::ahu_of(e)).unwrap().port_tips()[0]
+        };
+        s.execute("ductadd", &json!({"points": [[tip.x, tip.y], [tip.x - 4000.0, tip.y]]})).unwrap();
+        s.execute("airterminaladd", &json!({"at": [tip.x - 4000.0, tip.y], "type": "extract", "flow": 90})).unwrap();
+        let r = s.execute("ductsize", &json!({})).unwrap();
+        assert_eq!(r["networks"][0]["totalFlow"], 90.0, "{kind}: {r}");
+        s.execute("ahuedit", &json!({"handle": u, "forFlow": "network"})).unwrap();
+        let a = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::ahu_of(e)).unwrap();
+        let best = cadcraft_doc::ahu_models(a.kind).into_iter().find(|m| m.flow_m3h >= 90.0).unwrap();
+        assert_eq!(a.port_sizes[0], Some(best.port));
+    }
+}

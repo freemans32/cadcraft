@@ -254,6 +254,7 @@ fn a_pipe_that_ends_in_a_shaft_carries_what_the_floors_above_need() {
         reference: String::new(),
         capacity_kw: Some(100.0),
         heating_kw: None,
+        electric_kw: None,
         length_mm: 1000.0,
         width_mm: 600.0,
         height_mm: 500.0,

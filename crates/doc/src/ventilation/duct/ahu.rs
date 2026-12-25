@@ -49,10 +49,22 @@ pub enum AhuKind {
     /// "verticale"): at each end the upper collar is over the lower one, which a plan shows side
     /// by side and close together. Extract over supply on one end, exhaust over fresh air on the other.
     StackedDoubleFlow,
+    /// An extract fan on a roof (tourelle): it stands on its curb and blows straight out.
+    RoofFan,
+    /// A fan set in line on an extract duct.
+    DuctFan,
 }
 
 impl AhuKind {
-    pub const ALL: [AhuKind; 5] = [AhuKind::DoubleFlow, AhuKind::SupplyUnit, AhuKind::ExtractUnit, AhuKind::VmcBox, AhuKind::StackedDoubleFlow];
+    pub const ALL: [AhuKind; 7] = [
+        AhuKind::DoubleFlow,
+        AhuKind::SupplyUnit,
+        AhuKind::ExtractUnit,
+        AhuKind::VmcBox,
+        AhuKind::StackedDoubleFlow,
+        AhuKind::RoofFan,
+        AhuKind::DuctFan,
+    ];
 
     pub fn parse(text: &str) -> Option<AhuKind> {
         match text.trim().to_ascii_lowercase().as_str() {
@@ -61,6 +73,8 @@ impl AhuKind {
             "extractunit" | "extract" | "extraction" | "e" => Some(AhuKind::ExtractUnit),
             "vmcbox" | "vmc" | "box" | "caisson" => Some(AhuKind::VmcBox),
             "stackeddoubleflow" | "stacked" | "compact" | "compacte" | "vertical" | "verticale" => Some(AhuKind::StackedDoubleFlow),
+            "rooffan" | "tourelle" | "tourelledetoiture" => Some(AhuKind::RoofFan),
+            "ductfan" | "extracteurdegaine" => Some(AhuKind::DuctFan),
             _ => None,
         }
     }
@@ -73,6 +87,8 @@ impl AhuKind {
             AhuKind::ExtractUnit => "extractUnit",
             AhuKind::VmcBox => "vmcBox",
             AhuKind::StackedDoubleFlow => "stackedDoubleFlow",
+            AhuKind::RoofFan => "roofFan",
+            AhuKind::DuctFan => "ductFan",
         }
     }
 
@@ -83,6 +99,8 @@ impl AhuKind {
             AhuKind::SupplyUnit => "CTA S",
             AhuKind::ExtractUnit => "CTA E",
             AhuKind::VmcBox => "VMC",
+            AhuKind::RoofFan => "TOU",
+            AhuKind::DuctFan => "EXT",
             AhuKind::StackedDoubleFlow => "CTA DF",
         }
     }
@@ -97,7 +115,8 @@ impl AhuKind {
         match self {
             AhuKind::DoubleFlow | AhuKind::StackedDoubleFlow => &["Left top", "Left bottom", "Right top", "Right bottom"],
             AhuKind::SupplyUnit | AhuKind::ExtractUnit => &["Left", "Right"],
-            AhuKind::VmcBox => &["Left", "Right"],
+            AhuKind::VmcBox | AhuKind::DuctFan => &["Left", "Right"],
+            AhuKind::RoofFan => &["Left"],
         }
     }
 
@@ -110,7 +129,9 @@ impl AhuKind {
             AhuKind::SupplyUnit => vec![Fresh, Supply],
             AhuKind::ExtractUnit => vec![Extract, Exhaust],
             // A VMC box only extracts and exhausts, by one collar each: the air comes in by the extract one and goes out by the exhaust one.
-            AhuKind::VmcBox => vec![Extract, Exhaust],
+            AhuKind::VmcBox | AhuKind::DuctFan => vec![Extract, Exhaust],
+            // A roof fan blows straight out: only the duct it draws from comes to it.
+            AhuKind::RoofFan => vec![Extract],
             AhuKind::StackedDoubleFlow => vec![Exhaust, Fresh, Extract, Supply],
         }
     }
@@ -121,6 +142,8 @@ impl AhuKind {
             AhuKind::DoubleFlow => (2000.0, 1000.0),
             AhuKind::SupplyUnit | AhuKind::ExtractUnit => (2500.0, 900.0),
             AhuKind::VmcBox => (700.0, 550.0),
+            AhuKind::RoofFan => (600.0, 600.0),
+            AhuKind::DuctFan => (450.0, 350.0),
             AhuKind::StackedDoubleFlow => (1600.0, 1510.0),
         }
     }
@@ -331,7 +354,8 @@ impl AhuParams {
                     (Vec2::new(hx + stick, 0.0), r),
                 ]
             }
-            AhuKind::VmcBox => vec![(Vec2::new(-hx - stick, 0.0), l), (Vec2::new(hx + stick, 0.0), r)],
+            AhuKind::VmcBox | AhuKind::DuctFan => vec![(Vec2::new(-hx - stick, 0.0), l), (Vec2::new(hx + stick, 0.0), r)],
+            AhuKind::RoofFan => vec![(Vec2::new(-hx - stick, 0.0), l)],
         }
     }
 
@@ -637,7 +661,13 @@ impl AhuParams {
                     v.push(side_collar(right, 0.0, 0.3 * hy));
                 }
             }
-            AhuKind::VmcBox => {
+            AhuKind::RoofFan => {
+                // Its curb, and the round cap over the fan.
+                v.extend(fan(Vec2::ZERO, 0.45 * hy.min(hx)));
+                v.push(HvacPiece { layer: by_block(AHU_LAYER), kind: EntityKind::Circle(crate::Circle { center: v3(Vec2::ZERO), radius: 0.85 * hy.min(hx) }) });
+                v.push(side_collar(false, 0.0, 0.28 * hy));
+            }
+            AhuKind::VmcBox | AhuKind::DuctFan => {
                 v.extend(fan(Vec2::ZERO, 0.38 * hy.min(hx)));
                 for right in [false, true] {
                     v.push(side_collar(right, 0.0, 0.28 * hy));

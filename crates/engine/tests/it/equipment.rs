@@ -430,3 +430,21 @@ fn an_air_water_heat_pump_takes_water_or_refrigerant_as_it_is_made() {
     assert_eq!(n.len(), 1, "{r}");
     assert!(!n[0]["outdoor"].is_null(), "{r}");
 }
+
+#[test]
+fn an_electric_heater_draws_what_it_gives_and_a_radiator_is_found_by_its_power() {
+    let mut s = metric();
+    let add = |s: &mut Session, p: Value| {
+        let h = s.execute("equipmentadd", &p).unwrap()["handle"].as_str().unwrap().to_string();
+        s.doc().unwrap().model.iter().find(|e| e.handle.hex() == h).and_then(|e| cadcraft_doc::equipment_of(e)).unwrap()
+    };
+    let panel = add(&mut s, json!({"at": [0, 0], "kind": "radiantPanel", "capacity": 1.4}));
+    assert!(panel.heating_kw >= Some(1.4) && panel.electric_kw == panel.heating_kw, "{panel:?}");
+    let curtains = [json!("Air curtain 1000 electric 6 kW"), json!("Air curtain 1000 water 6 kW")].map(|m| add(&mut s, json!({"at": [0, 3000], "model": m})));
+    assert!(curtains[0].electric_kw.is_some() && curtains[1].electric_kw.is_none());
+    // By its power: the shortest of the usual type and height that gives it; the others are chosen by name.
+    let rad = add(&mut s, json!({"at": [0, 6000], "kind": "radiator", "capacity": 1.5}));
+    assert_eq!(rad.height_mm, 600.0);
+    assert!(rad.heating_kw >= Some(1.5) && rad.model.contains(" 22 "), "{}", rad.model);
+    assert_eq!(add(&mut s, json!({"at": [0, 9000], "kind": "radiator"})).length_mm, 1000.0, "the one it always was");
+}

@@ -103,6 +103,9 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
         EquipmentKind::WallRack | EquipmentKind::FloorRack => "BAIE",
         EquipmentKind::HydroWall | EquipmentKind::HydroFloor => "MH",
         k if k.is_radiator() => "RAD",
+        k if k.is_electric_heater() => "RE",
+        EquipmentKind::UnitHeater => "AE",
+        EquipmentKind::AirCurtain => "RID",
         _ => "UI",
     };
     format!("{code}{}", count(d) + 1)
@@ -597,6 +600,11 @@ impl Interactive for EquipAddM {
                     "Radiator",
                     "TowelRail",
                     "ColumnRadiator",
+                    "RadiantPanel",
+                    "Convector",
+                    "ElectricTowelRail",
+                    "UnitHeater",
+                    "AirCurtain",
                     "Manifold",
                 ])
                 .default(self.last.kind.name()),
