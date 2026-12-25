@@ -950,7 +950,7 @@ impl Scene {
             // A valve, a pump or a vessel.
             let tall = pt.height_mm.unwrap_or(pt.width_mm);
             let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
-            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(pt.kind, (pt.length_mm, pt.width_mm, tall));
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(&pt, (pt.length_mm, pt.width_mm, tall));
         } else if let Some(ac) = looks.mounts.accessories.get(&h) {
             let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.accessory(ac);

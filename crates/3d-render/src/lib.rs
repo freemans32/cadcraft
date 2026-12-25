@@ -17,6 +17,7 @@ mod shapes;
 mod solar;
 mod underfloor;
 mod view;
+mod water;
 
 pub use conflicts::{Body, Conflict, conflicts};
 pub use facade::{Facade, Facades, facades};

@@ -256,21 +256,7 @@ impl Kit<'_> {
             }
             S::WashingMachine => self.machine(w, d, COUNTER_MM, true),
             S::Dishwasher => self.dishwasher(w, d, COUNTER_MM),
-            S::WaterHeater => {
-                let (r, y, h) = (hw.min(d / 2.0), -d / 2.0, if w > 700.0 { 1900.0 } else { 1450.0 });
-                let c = (0.0, y, 0.0);
-                self.cone(c, Axis::Z, (0.0, 60.0), (r * 0.8, r * 0.8), Of::Dark, true);
-                self.cone(c, Axis::Z, (60.0, 110.0), (r * 0.85, r), Of::White, true);
-                self.cone(c, Axis::Z, (110.0, h - 70.0), (r, r), Of::White, false);
-                self.cone(c, Axis::Z, (h - 70.0, h), (r, r * 0.8), Of::White, true);
-                self.block((-r * 0.45, r * 0.45), (y - r - 12.0, y - r * 0.85), (170.0, 420.0), Of::Panel);
-                self.disc((0.0, y - r - 13.0, 340.0), Axis::Y, 28.0, Of::Dark);
-                for x in [-0.4, 0.4] {
-                    self.rod((x * r, y, 0.0), Axis::Z, (h - 10.0, h + 160.0), 11.0, Of::Copper);
-                }
-                // Its safety group.
-                self.block((r * 0.4 - 25.0, r * 0.4 + 25.0), (y - 25.0, y + 25.0), (h + 40.0, h + 100.0), Of::Chrome);
-            }
+            S::WaterHeater => self.water_heater(p),
             S::Tap => self.wall_tap(0.0),
         }
     }

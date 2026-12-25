@@ -9,6 +9,7 @@ use cadcraft_doc::{
     StructParams, TrunkingParams,
 };
 use cadcraft_geom::{Vec2, Vec3};
+use cadcraft_hvac::PipeMaterial;
 
 use crate::finish::of;
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Scene};
@@ -370,7 +371,8 @@ impl Scene {
                 }
             }
             _ if coat > 0.0 => "dark",
-            s if s.is_plumbing() => "copper",
+            s if s.is_plumbing() || p.material == PipeMaterial::Copper => "copper",
+            _ if p.material == PipeMaterial::Multilayer => "ceramic",
             _ => "steel",
         });
         let mut y = -whole / 2.0;

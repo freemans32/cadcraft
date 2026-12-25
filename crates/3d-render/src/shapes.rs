@@ -6,7 +6,7 @@
 use std::f64::consts::TAU;
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
+use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, PartParams, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
@@ -437,7 +437,7 @@ impl Kit<'_> {
                     self.fan((c.x, c.y, 0.0), Axis::Z, deck, h, r);
                 }
             }
-            K::SplitOutdoor => {
+            K::SplitOutdoor | K::HeatPumpSplit | K::HeatPumpMonobloc => {
                 // A low box blowing forward: its fans on the front, one over the other on a tall one.
                 let foot = h * 0.05;
                 self.feet(x, y, foot);
@@ -457,6 +457,9 @@ impl Kit<'_> {
                     self.fan((cx, 0.0, cz), Axis::Y, face - 1.0, -hy, r);
                 }
                 self.block((hx * 0.62, hx * 0.98), (face - 6.0, face), (foot + h * 0.05, h * 0.45), Of::Case);
+                if q.kind == K::HeatPumpMonobloc {
+                    self.water_stubs((hx, hy, h));
+                }
             }
             K::Cassette => {
                 let panel = (h * 0.12).clamp(20.0, 45.0);
@@ -872,14 +875,20 @@ impl Kit<'_> {
     // ---------- pumps, vessels, valves ----------
 
     /// A part of the pipework in a box `size` (long, wide, high), its underside at 0.
-    pub fn part(&mut self, kind: PartKind, (l, w, h): (f64, f64, f64)) {
+    pub fn part(&mut self, pt: &PartParams, (l, w, h): (f64, f64, f64)) {
         use PartKind as P;
+        let kind = pt.kind;
         let (hx, hy) = (l / 2.0, w / 2.0);
         let c = (0.0, 0.0, h / 2.0);
         match kind {
             P::Tank | P::ExpansionVessel | P::DecouplingBottle | P::Deaerator | P::DirtSeparator | P::AirVent => {
-                // Upright, with rounded ends.
+                // Upright, with rounded ends; one that has a power is a water heater with its heat pump on it.
                 let r = hx.min(hy);
+                let whole = h;
+                let h = if kind == P::Tank && pt.power_kw.is_some() { h * 0.7 } else { h };
+                if h < whole {
+                    self.tank_head(r, (h, whole));
+                }
                 let dome = (r * 0.45).min(h * 0.2);
                 self.cone(c, Axis::Z, (0.0, h * 0.06), (r * 0.6, r * 0.6), Of::Dark, true);
                 self.cone(c, Axis::Z, (h * 0.05, h * 0.05 + dome), (r * 0.6, r), Of::Case, true);
@@ -919,16 +928,13 @@ impl Kit<'_> {
                     self.rod((0.0, y * hy, z * h), Axis::X, (hx * 0.8, hx), hy.min(h / 2.0) * 0.18, Of::Steel);
                 }
             }
-            P::Manifold | P::RefnetHeader => {
-                self.rod(c, Axis::X, (-hx, hx), (hy * 0.5).min(h * 0.3), Of::Copper);
-                self.block((-hx * 0.9, hx * 0.9), (-hy, hy), (h * 0.44, h * 0.56), Of::Steel);
-            }
+            P::Manifold | P::RefnetHeader => self.header(pt, (l, w, h)),
             P::BranchBox => {
                 self.block((-hx, hx), (-hy, hy), (0.0, h), Of::Galvanised);
                 self.block((-hx * 0.9, hx * 0.2), (-hy - 4.0, -hy), (h * 0.1, h * 0.9), Of::Panel);
-                let n = (l / 90.0).floor().clamp(2.0, 12.0);
-                for k in 0..n as u32 {
-                    let x = -hx + l * (f64::from(k) + 0.5) / n;
+                let n = pt.outlets.max(1);
+                for k in 0..n {
+                    let x = -hx + l * (f64::from(k) + 0.5) / f64::from(n);
                     for (z, r) in [(0.3, 6.0), (0.65, 10.0)] {
                         self.rod((x, 0.0, z * h), Axis::Y, (hy, hy + 60.0), r, Of::Copper);
                     }

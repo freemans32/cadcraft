@@ -798,3 +798,50 @@ fn a_vertical_length_of_trunking_stands_on_its_symbol() {
         assert!(!all.iter().any(off), "{usage:?} is off its symbol");
     }
 }
+
+/// A bigger water heater is higher, a manifold reaches every outlet the plan draws, and the heat pump that makes its water outdoors has its pipes behind it.
+#[test]
+fn hot_water_is_made_kept_and_shared_out_as_its_objects_say() {
+    use cadcraft_doc::{
+        EquipmentKind, EquipmentParams, HvacUnits, PartKind, SanitaryKind, SanitaryParams, equipment_models_of, standard_equipment_models, standard_part_models,
+    };
+    let units = HvacUnits { mm_per_unit: 1.0 };
+    let seen = |add: &dyn Fn(&mut Drawing)| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        add(&mut d);
+        Scene::of_model(&d)
+    };
+    let heater = |litres: f64| {
+        let mut f = SanitaryParams::new(SanitaryKind::WaterHeater, units);
+        f.set_volume(Some(litres));
+        seen(&|d| {
+            d.add_sanitary(&Space::Model, Common::default(), &f, Vec2::ZERO, 0.0).unwrap();
+        })
+        .bounds()
+        .unwrap()
+        .1
+        .z
+    };
+    assert!(heater(30.0) < heater(100.0) && heater(100.0) < heater(300.0));
+    for m in standard_part_models().iter().filter(|m| m.kind == PartKind::Manifold) {
+        let p = m.params("C1", units);
+        let s = seen(&|d| {
+            d.add_part(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
+        });
+        let end = p.width_mm * 1.9;
+        for k in 0..p.outlets {
+            let x = p.length_mm * ((f64::from(k) + 0.5) / f64::from(p.outlets) - 0.5);
+            let near = |q: &Vec3| q.y > end && (q.x - x).abs() < p.length_mm / f64::from(p.outlets) / 2.0;
+            assert!(s.tris.iter().flat_map(|t| t.p).any(|q| near(&q)), "{}: outlet {k}", m.name);
+        }
+    }
+    let behind = |kind: EquipmentKind| {
+        let models = equipment_models_of(&standard_equipment_models(), kind);
+        let s = seen(&|d| {
+            d.add_equipment(&Space::Model, Common::default(), &EquipmentParams::from_model(&models[0], "PAC", units), Vec2::ZERO, 0.0).unwrap();
+        });
+        s.bounds().unwrap().1.y - models[0].width_mm / 2.0
+    };
+    assert!(behind(EquipmentKind::HeatPumpMonobloc) > behind(EquipmentKind::HeatPumpSplit) + 50.0);
+}
