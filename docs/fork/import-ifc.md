@@ -7,7 +7,7 @@
    **Fait** : les couches des murs, de la face extérieure vers l'intérieur.
    **Reste** : les murs d'épaisseur variable (aujourd'hui leur contour).
 3. **Fait** : poteaux et poutres, murs courbes, dalles et toits en pente.
-4. **Reste** : l'usage des locaux d'après leur nom, leurs températures et leurs débits quand le fichier les donne.
+4. **Fait** : l'usage des locaux d'après leur nom ou leur type d'occupation, leurs températures, leurs occupants et leurs débits quand le fichier les donne.
 5. **Reste** : gaines, tuyaux, bouches et équipements d'une maquette de lots techniques.
 
 ## Ce qui est lu
@@ -20,12 +20,12 @@
 - **Sens des portes** : la norme dit qu'un vantail s'ouvre vers l'axe y du repère de la porte, gonds à gauche ou à droite pour qui regarde de ce côté (`IfcDoorTypeOperationEnum`, lu sur la porte ou sur son type). Une porte qui ne le dit pas est comptée et annoncée.
 - **Nos propres fichiers** : chaque objet garde ses données CADCraft (jeu de propriétés `CADCRAFT_Data`). Une fenêtre ou une porte relue retrouve donc son style, son appui et son angle ; sa taille et sa place viennent toujours du trou.
 - **Poteaux et poutres** : droits, de niveau, quand leur section est un profilé de la bibliothèque nommé par le fichier (et dont les cotes sont justes à 3 mm), ou un rectangle ou un cercle plein en béton. Les autres (profilés américains, bois, pentes) restent un contour sur `IFC-OUTLINES`, et c'est dit.
-- **Locaux** : contour exact, numéro et nom, hauteur. **Dalles** : contour, trémies, épaisseur, altitude, sorte (plancher, toit, fondation) et pente. L'épaisseur d'un toit en pente est mesurée à la verticale.
+- **Locaux** : contour exact, numéro et nom, hauteur, usage, occupants, températures d'hiver et d'été, débit (`Pset_SpaceOccupancyRequirements`, `Pset_SpaceThermalRequirements`, `Pset_SpaceThermalDesign`), dans l'unité du fichier. Une valeur hors limites est laissée de côté, et c'est dit. **Dalles** : contour, trémies, épaisseur, altitude, sorte (plancher, toit, fondation) et pente. L'épaisseur d'un toit en pente est mesurée à la verticale.
 - **Murs courbes** : un arc entre deux cercles de même centre, seul ou entre des côtés droits.
 
 ## Ce qui n'est pas lu est dit
 
-À l'ouverture, la ligne de commande donne le nombre d'objets lus et de ceux qui ne le sont pas. Un mur qui n'est pas droit est laissé en contour sur le calque `IFC-OUTLINES`. Une porte dans un mur-rideau ou un toit n'est pas posée. L'usage des locaux est « bureau » par défaut : à vérifier avant tout calcul de débit.
+À l'ouverture, la ligne de commande donne le nombre d'objets lus et de ceux qui ne le sont pas. Un mur qui n'est pas droit est laissé en contour sur le calque `IFC-OUTLINES`. Une porte dans un mur-rideau ou un toit n'est pas posée. Un local dont l'usage n'est pas connu est pris comme un bureau sans personne ; leur nombre est dit : à vérifier avant tout calcul de débit. Les noms sont compris en français et en anglais.
 
 ## Ce que notre export écrit en plus
 

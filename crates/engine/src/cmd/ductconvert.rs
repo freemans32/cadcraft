@@ -22,7 +22,8 @@ pub(super) use self::placing_blocks::has_body;
 use self::placing_blocks::{Placing, block_reducers, blocks_left, layer_symbols, on_a_plenum, outlets_of, place, plenum_zones};
 use self::reading::{kind_here, read};
 use self::words::{air_guesses, altitude_in, base_name, diameter_in, flow_in, label_distance, leading_number, near, near_within, sides_in, tubes_in};
-pub(super) use self::words::{guess, guess_air, guess_layer, plain, says};
+pub(super) use self::words::{guess, guess_air, guess_layer, plain};
+pub(super) use cadcraft_doc::says;
 use super::{CommandSpec, bad, bool_or, str_param};
 use crate::{Result, Session};
 

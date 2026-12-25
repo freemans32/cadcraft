@@ -5,6 +5,7 @@
 mod bent;
 mod layers;
 mod links;
+mod room;
 mod shape;
 mod step;
 mod structure;
@@ -12,8 +13,8 @@ mod structure;
 use std::collections::{BTreeMap, HashMap};
 
 use cadcraft_doc::{
-    Common, Drawing, EntityKind, Handle, HvacUnits, Level, LwPolyline, OpeningKind, OpeningParams, OtherLevels, RoomUse, SlabKind, SlabParams, Space,
-    SpaceParams, WallComponent, WallParams, WallStyle, WallUnits,
+    Common, Drawing, EntityKind, Handle, HvacUnits, Level, LwPolyline, OpeningKind, OpeningParams, OtherLevels, SlabKind, SlabParams, Space,
+    WallComponent, WallParams, WallStyle, WallUnits,
 };
 use cadcraft_geom::{PolyVertex, Vec2};
 
@@ -97,6 +98,9 @@ struct Left {
     /// Walls of one layer because the file says nothing of theirs, or a thickness that is not the wall's; and those whose layers have no side.
     plain: usize,
     sideless: usize,
+    /// Rooms whose use the file does not say in words we know, and those with a temperature, a flow or a number of people out of range.
+    no_use: usize,
+    odd_needs: usize,
     /// Columns and beams that slope or whose section is not known, drawn as what they cover.
     members: usize,
     rooms: usize,
@@ -120,6 +124,8 @@ struct Reader<'a> {
     links: Links,
     /// The columns and beams made.
     made_members: usize,
+    /// Degrees and flows in the file's units.
+    measures: room::Measures,
 }
 
 fn arg(a: &[Val], k: usize) -> &Val {
@@ -360,6 +366,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
         left: Left::default(),
         links: Links::of(&step),
         made_members: 0,
+        measures: room::Measures::of(&step),
     };
     r.read_storeys();
     // First, so that they are drawn under the rest.
@@ -688,38 +695,6 @@ impl Reader<'_> {
         (side, side.zip(left).map(|(side, left)| side == left))
     }
 
-    fn read_rooms(&mut self) {
-        for id in self.products(&["IFCSPACE"]) {
-            let a = self.step().args(id);
-            let pieces = self.body(&a);
-            let known = pieces.iter().filter_map(|p| Some((p, p.foot.as_ref().or(p.upright.then_some(&p.outline))?)));
-            let Some((p, outline)) = known.max_by(|a, b| area(a.1).total_cmp(&area(b.1))) else {
-                self.left.rooms += 1;
-                continue;
-            };
-            let (number, long) = (arg(&a, 2).text().unwrap_or(""), arg(&a, 7).text().unwrap_or(""));
-            let name = short(&if number == long { number.to_string() } else { format!("{number} {long}") }, cadcraft_doc::MAX_HVAC_NAME_CHARS);
-            let height_m = (p.high - p.low) * self.mm / 1000.0;
-            let (low, high) = cadcraft_doc::CEILING_HEIGHT_RANGE_M;
-            let options = cadcraft_doc::SpaceOptions { ceiling_height_m: Some(height_m).filter(|h| (low..=high).contains(h)), ..Default::default() };
-            let room = SpaceParams {
-                name: if name.is_empty() { format!("#{id}") } else { name },
-                room: RoomUse::Office,
-                occupants: 0,
-                collective: true,
-                flow_m3h: None,
-                void_height_mm: None,
-                outline: self.scaled(outline),
-                label_height_mm: 200.0,
-                label_at: None,
-                options,
-                units: HvacUnits::of(&self.d),
-            };
-            let common = self.common("0", self.on.get(&id).copied());
-            self.left.rooms += usize::from(room.validate().is_err() || self.d.add_space(&Space::Model, common, room).is_err());
-        }
-    }
-
     fn read_slabs(&mut self) {
         for id in self.products(&SLABS) {
             let a = self.step().args(id);
@@ -833,10 +808,15 @@ impl Reader<'_> {
         if l.plain > 0 {
             notes.push(format!("IFC: {} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.", l.plain));
         }
+        if l.no_use > 0 {
+            notes.push(format!("IFC: the use of {} rooms is not known: they are taken as offices with nobody in them, check them.", l.no_use));
+        }
+        if l.odd_needs > 0 {
+            notes.push(format!("IFC: {} rooms have a temperature, a flow or a number of people that cannot be used: it is left out.", l.odd_needs));
+        }
         if l.sideless > 0 {
             notes.push(format!("IFC: {} walls do not say which side their layers start from: check their outer side.", l.sideless));
         }
-        notes.push("IFC: check the use of each room: it is not read.".into());
         self.d.read_notes = notes;
     }
 }

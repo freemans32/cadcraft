@@ -1,5 +1,6 @@
 //! What the names of layers and blocks and the texts of a plan say: the air, the kind of object, the size, the altitude, the flow.
 
+use cadcraft_doc::says;
 use super::lines::cross;
 use super::lines::dir;
 use super::lines::distance;
@@ -146,21 +147,6 @@ pub(super) fn air_guesses(makes: &[Make], blocks: &[Block], labels: &[(Seg, Stri
         }
     }
     air
-}
-
-/// Whether `name` (lower case) says one of `words`: a word of four letters or less starts a word of the name (« CTA », « VMC », a model
-/// code such as « fxdq20 »: not the « cta » of « rectangulaire »), a longer one is anywhere in it, and one written `=case` is a whole word of it
-/// (not « casement »).
-pub(in crate::cmd) fn says(name: &str, words: &[&str]) -> bool {
-    words.iter().any(|w| {
-        if let Some(whole) = w.strip_prefix('=') {
-            name.split(|c: char| !c.is_alphanumeric()).any(|t| t == whole)
-        } else if w.chars().count() <= 4 && w.chars().all(char::is_alphanumeric) {
-            name.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))
-        } else {
-            name.contains(w)
-        }
-    })
 }
 
 /// What a block's name says it is.

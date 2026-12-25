@@ -5372,9 +5372,10 @@ echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas p
 echo	IFC: {a} levels, {b} walls, {c} doors and windows, {d} rooms and {e} slabs.	IFC : {a} niveaux, {b} murs, {c} portes et fenêtres, {d} locaux et {e} dalles.
 echo	IFC: not read as objects: {a} walls, {b} doors and windows, {c} rooms and {d} slabs.	IFC : pas lus comme objets : {a} murs, {b} portes et fenêtres, {c} locaux et {d} dalles.
 echo	IFC: {a} other objects (stairs, furniture, equipment…) are not read.	IFC : {a} autres objets (escaliers, mobilier, équipements…) ne sont pas lus.
+echo	IFC: the use of {a} rooms is not known: they are taken as offices with nobody in them, check them.	IFC : l'usage de {a} locaux n'est pas connu : ils sont pris comme des bureaux sans personne, à vérifier.
+echo	IFC: {a} rooms have a temperature, a flow or a number of people that cannot be used: it is left out.	IFC : {a} locaux ont une température, un débit ou un nombre de personnes inutilisable : il est laissé de côté.
 echo	IFC: {a} columns and beams.	IFC : {a} poteaux et poutres.
 echo	IFC: {a} columns and beams are only outlines: they slope, or their section is not in the library.	IFC : {a} poteaux et poutres ne sont que des contours : ils sont en pente, ou leur section n'est pas dans la bibliothèque.
-	IFC: check the use of each room: it is not read.	IFC : vérifiez l'usage de chaque local : il n'est pas lu.
 echo	IFC: {a} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.	IFC : {a} murs ont une seule couche, le fichier n'en donnant pas qui leur aille : donnez leurs couches pour calculer leur U.
 echo	IFC: {a} walls do not say which side their layers start from: check their outer side.	IFC : {a} murs ne disent pas de quel côté commencent leurs couches : vérifiez leur face extérieure.
 echo	IFC: {a} doors do not say how they open: check their hinges.	IFC : {a} portes ne disent pas comment elles s'ouvrent : vérifiez leurs gonds.

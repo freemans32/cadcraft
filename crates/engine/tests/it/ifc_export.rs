@@ -452,3 +452,45 @@ fn a_damaged_ifc_file_with_every_object_is_refused_or_read_in_part() {
         try_with(k, &format!("{head}({}", looped.collect::<Vec<_>>().join(",")));
     }
 }
+
+#[test]
+fn a_room_comes_back_from_an_ifc_file_with_its_use_its_temperatures_and_its_flow() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let square = |x: f64| json!([[x, 0], [x + 5000.0, 0], [x + 5000.0, 4000], [x, 4000]]);
+    for (x, params) in [
+        (0.0, json!({"name": "A 01", "use": "office", "occupants": 4, "winterTemp": 21, "summerTemp": 25, "ceilingHeight": 2.6})),
+        (10000.0, json!({"name": "A 02", "use": "kitchen", "flow": 90, "winterTemp": 18})),
+        (20000.0, json!({"name": "A 03", "use": "meeting", "occupants": 12, "flow": 400})),
+    ] {
+        let mut all = params;
+        all["points"] = square(x);
+        s.execute("spaceadd", &all).unwrap();
+    }
+    let rooms = |d: &Drawing| {
+        let mut all: Vec<_> = d.model.iter().filter_map(|e| cadcraft_doc::space_of(e)).collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
+    };
+    let said = |d: &Drawing| {
+        let line = |p: &cadcraft_doc::SpaceParams| {
+            format!("{} {:?} {} {:?} {:?} {:.0}", p.name, p.room, p.occupants, p.options.winter_c, p.options.summer_c, p.flow().unwrap_or(0.0))
+        };
+        rooms(d).iter().map(line).collect::<Vec<_>>()
+    };
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    let back = |text: &str| cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap();
+    assert_eq!(rooms(&back(&text)), rooms(s.doc().unwrap()));
+    // From another program: what the public properties say is the same.
+    let theirs = text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other");
+    assert_eq!(said(&back(&theirs)), said(s.doc().unwrap()));
+    // Its degrees in kelvins and its flows in litres per second (a cubic decimetre): the same numbers mean something else.
+    let other = theirs.replace(".DEGREE_CELSIUS.", ".KELVIN.").replace("TEMPERATUREMEASURE(21.", "TEMPERATUREMEASURE(294.15");
+    let metre = "IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)";
+    let d = back(&other.replace(metre, "IFCSIUNIT(*,.LENGTHUNIT.,.DECI.,.METRE.)"));
+    let all = rooms(&d);
+    assert!(all[0].options.winter_c == Some(21.0) && all[0].options.summer_c.is_none(), "{:?}", all[0].options);
+    assert!((all[2].flow().unwrap() - 0.4).abs() < 0.05, "{:?}", all[2].flow());
+    assert!(d.read_notes.iter().any(|n| n.contains("cannot be used")), "{:?}", d.read_notes);
+}
