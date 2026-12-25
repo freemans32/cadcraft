@@ -51,10 +51,13 @@ fn main() {
         return;
     }
     let mut res = winresource::WindowsResource::new();
-    res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "CADCraft Nightly" } else { "CADCraft" })
+    // perso-3d (FORK-3D.md): the fork has its own name and icon.
+    let fork = std::env::var_os("CARGO_FEATURE_3D").is_some();
+    let name = if fork { "CADCraft 3D" } else { "CADCraft" };
+    res.set_icon(if fork { "../../assets/app-icon-3d/cadcraft-3d.ico" } else { build_channel::windows_icon_path(nightly) })
+        .set("ProductName", if nightly { "CADCraft Nightly" } else { name })
         .set("FileDescription", if nightly { "CADCraft Nightly computer-aided design" } else { "CADCraft computer-aided design" })
-        .set("CompanyName", "Learning Machines LLC")
+        .set("CompanyName", if fork { "CADCraft 3D (independent fork)" } else { "Learning Machines LLC" })
         .set("LegalCopyright", "Copyright (c) 2026 ArtCraft Team and the CADCraft contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "cadcraft.exe")
         .set("InternalName", "cadcraft");

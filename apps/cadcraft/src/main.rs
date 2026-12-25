@@ -445,10 +445,12 @@ fn window_options(restoring: bool, stencil: u8, frame: Option<&cadcraft_ui_egui:
 /// The key eframe saves the main window state under in its storage.
 const WINDOW_KEY: &str = "window";
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "3d")))]
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/cadcraft-macos-512.png");
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(target_os = "macos"), not(feature = "3d")))]
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/cadcraft-256.png");
+#[cfg(feature = "3d")]
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon-3d/hicolor/256.png");
 
 fn app_icon() -> Option<egui::IconData> {
     eframe::icon_data::from_png_bytes(APP_ICON_PNG).map_err(|e| log::warn!("app icon: {e}")).ok()

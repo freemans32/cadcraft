@@ -32,7 +32,8 @@ impl Default for Runtime {
         Self {
             updater: Updater::new(&crate::UPDATE_APP, VERSION),
             enabled: false,
-            disabled: updates_disabled(std::env::var("CADCRAFT_DISABLE_UPDATES").ok().as_deref()),
+            // perso-3d: the official releases would replace the fork.
+            disabled: cfg!(feature = "3d") || updates_disabled(std::env::var("CADCRAFT_DISABLE_UPDATES").ok().as_deref()),
             check_requested: false,
             result_echoed: false,
             disabled_notice_open: false,

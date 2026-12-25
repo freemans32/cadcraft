@@ -100,9 +100,10 @@ GenericName=Dessin assisté par ordinateur
 Comment=CADCraft Perso avec la 3D (branche perso-3d du fork, noyau solidcore)
 Exec=env CADCRAFT_CONFIG_DIR=$REGLAGES $DEST %F
 TryExec=$DEST
-Icon=$ICI/assets/app-icon/cadcraft-256.png
+Icon=$ICI/assets/app-icon-3d/hicolor/256.png
 Terminal=false
 StartupNotify=true
+StartupWMClass=io.github.freemans32.cadcraft3d
 Categories=Graphics;Engineering;VectorGraphics;
 MimeType=image/vnd.dxf;image/vnd.dwg;application/x-dxf;application/acad;
 Keywords=cad;dao;dxf;dwg;3d;solide;

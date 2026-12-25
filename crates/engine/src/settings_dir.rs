@@ -5,6 +5,10 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+/// The folder's name (perso-3d: the fork has its own, beside the official CADCraft's).
+const FOLDER: &str = if cfg!(feature = "3d") { "CADCraft 3D" } else { "CADCraft" };
+const XDG_FOLDER: &str = if cfg!(feature = "3d") { "cadcraft-3d" } else { "cadcraft" };
+
 /// `None`: no choice yet; `Some(None)`: the host chose to have no settings directory.
 static CHOSEN: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
 
@@ -15,12 +19,12 @@ static CHOSEN: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
 pub fn platform(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        set("HOME").map(|h| h.join("Library/Application Support/CADCraft"))
+        set("HOME").map(|h| h.join("Library/Application Support").join(FOLDER))
     } else if cfg!(windows) {
-        set("APPDATA").map(|a| a.join("CADCraft"))
+        set("APPDATA").map(|a| a.join(FOLDER))
     } else {
         // The XDG spec ignores a relative XDG_CONFIG_HOME.
-        set("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| set("HOME").map(|h| h.join(".config"))).map(|c| c.join("cadcraft"))
+        set("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| set("HOME").map(|h| h.join(".config"))).map(|c| c.join(XDG_FOLDER))
     }
 }
 
@@ -42,7 +46,7 @@ pub fn current() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::platform;
+    use super::{FOLDER, XDG_FOLDER, platform};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -59,16 +63,16 @@ mod tests {
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn linux_and_bsd_follow_xdg_config_home() {
-        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/home/u")])), Some(PathBuf::from("/x/cadcraft")));
-        assert_eq!(platform(env(&[("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config/cadcraft")));
+        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/home/u")])), Some(PathBuf::from("/x").join(XDG_FOLDER)));
+        assert_eq!(platform(env(&[("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config").join(XDG_FOLDER)));
         // The XDG spec says a relative XDG_CONFIG_HOME is ignored.
-        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config/cadcraft")));
+        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config").join(XDG_FOLDER)));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_uses_application_support() {
-        assert_eq!(platform(env(&[("HOME", "/Users/u")])), Some(PathBuf::from("/Users/u/Library/Application Support/CADCraft")));
+        assert_eq!(platform(env(&[("HOME", "/Users/u")])), Some(PathBuf::from("/Users/u/Library/Application Support").join(FOLDER)));
     }
 
     #[cfg(windows)]

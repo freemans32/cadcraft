@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<!-- CADCraft 3D (fork): our own drawing, a building in isometric view over its plan. MIT OR Apache-2.0. -->
+<rect x="64" y="64" width="896" height="896" rx="200" fill="#1c2530"/>
+<path d="M512 846 180 654.500 512 463 844 654.500Z" fill="none" stroke="#5b7086" stroke-width="16" stroke-linejoin="round"/>
+<path d="M346 558.750 678 750.250M678 558.750 346 750.250" stroke="#41546a" stroke-width="12"/>
+<path d="M512 742 268 601V371L512 512Z" fill="#dfe7ee"/>
+<path d="M512 742 756 601V371L512 512Z" fill="#a9b8c6"/>
+<path d="M512 526 244 371 512 216 780 371Z" fill="#f08a3c"/>
+<path d="M512 526 244 371v38l268 155 268-155v-38Z" fill="#c4641c"/>
+<path d="M328 520l92 53v80l-92-53Z" fill="#2f9bea"/>
+<path d="M604 588l84-48.500V642l-84 48.500Z" fill="#1c2530"/>
+</svg>

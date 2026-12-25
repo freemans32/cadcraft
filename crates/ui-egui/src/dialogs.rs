@@ -417,9 +417,20 @@ fn about(ctx: &egui::Context, open: &mut bool) {
                     ui.label(crate::tf!("Version {version}", version = crate::version_text()));
                     ui.label(crate::tl!("Computer-aided design and drafting: an open-source, clean-room CAD application written in pure Rust."));
                     ui.add_space(6.0);
-                    ui.label(RichText::new(crate::tl!("One of the Crafting Apps by the ArtCraft team and community.")).color(t.text_dim));
-                    ui.hyperlink_to("getartcraft.com/apps/cadcraft", "https://getartcraft.com/apps/cadcraft");
-                    ui.hyperlink_to(crate::tl!("Join us on Discord"), "https://discord.gg/artcraft");
+                    #[cfg(not(feature = "3d"))]
+                    {
+                        ui.label(RichText::new(crate::tl!("One of the Crafting Apps by the ArtCraft team and community.")).color(t.text_dim));
+                        ui.hyperlink_to("getartcraft.com/apps/cadcraft", "https://getartcraft.com/apps/cadcraft");
+                        ui.hyperlink_to(crate::tl!("Join us on Discord"), "https://discord.gg/artcraft");
+                    }
+                    // perso-3d: a fork says what it comes from, and does not pass for the original.
+                    #[cfg(feature = "3d")]
+                    {
+                        let what = crate::tl!("An independent fork of CADCraft, not made or supported by its authors. It adds 3D and building services.");
+                        ui.label(RichText::new(what).color(t.text_dim));
+                        ui.hyperlink_to("github.com/freemans32/cadcraft", "https://github.com/freemans32/cadcraft");
+                        ui.hyperlink_to(crate::tl!("The original CADCraft"), "https://github.com/storytold/cadcraft");
+                    }
                     ui.add_space(6.0);
                     ui.label(RichText::new(crate::tl!("MIT OR Apache-2.0. Not affiliated with Autodesk, Inc.")).small().color(t.text_faint));
                 }

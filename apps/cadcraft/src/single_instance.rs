@@ -124,7 +124,7 @@ fn socket_path(profile: Option<&std::path::Path>) -> Option<std::path::PathBuf> 
     if let Some(root) = profile {
         return Some(root.join("single-instance").join(name));
     }
-    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| std::path::PathBuf::from(d).join("CADCraft").join(name))
+    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| std::path::PathBuf::from(d).join(cadcraft_ui_egui::os_window::APP_NAME).join(name))
 }
 
 /// The socket's file name for a Windows session (`SESSIONNAME`: `Console`, `RDP-Tcp#3`…): a 64-bit

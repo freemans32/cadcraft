@@ -9,9 +9,8 @@ artwork, fonts, hatch patterns, linetypes, templates or presets.** Every asset i
 CADCraft contributors or third-party material under an open licence (OSI open source, public domain
 / CC0, or Creative Commons that allows redistribution). Screenshots of Autodesk software are never
 committed. Font files are not added here: shared fonts live in
-[storytold/craft-fonts](https://github.com/storytold/craft-fonts), an optional build input. The one
-exception is the ArtCraft brand in `docs/brand/`: ArtCraft trademarks, not open source, used under
-`docs/brand/LICENSE-brand.txt`.
+[storytold/craft-fonts](https://github.com/storytold/craft-fonts), an optional build input. The
+ArtCraft brand files of the original are not in this fork.
 
 Generated-in-code assets are listed here with their provenance and have no file to list:
 - the UI icon set (`crates/ui-egui/src/icons.rs`);
@@ -76,20 +75,24 @@ Generated-in-code assets are listed here with their provenance and have no file 
 | `assets/app-icon/cadcraft-nightly.ico` | CADCraft contributors | generated from `assets/app-icon/cadcraft-nightly-1024.png` | MIT OR Apache-2.0 | Windows nightly icon (16–256 px entries) for `build.rs` |
 | `assets/app-icon/cadcraft-nightly.icns` | CADCraft contributors | generated from `assets/app-icon/cadcraft-nightly-1024.png` | MIT OR Apache-2.0 | macOS nightly bundle icon (`CFBundleIconFile cadcraft-nightly`) |
 | `assets/app-icon/nightly-provenance.json` | CADCraft contributors | original work for this repository | MIT OR Apache-2.0 | The exact background transform that produced the nightly set |
+| `assets/app-icon-3d/cadcraft-3d.svg` | CADCraft 3D fork (@freemans32) | original drawing for this fork: a building over its plan | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/README.md` | CADCraft 3D fork (@freemans32) | original work for this fork | MIT OR Apache-2.0 | |
+| `assets/app-icon-3d/cadcraft-3d.ico` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/16.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/24.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/32.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/48.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/64.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/128.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/256.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
+| `assets/app-icon-3d/hicolor/512.png` | CADCraft 3D fork (@freemans32) | generated from `assets/app-icon-3d/cadcraft-3d.svg` | MIT OR Apache-2.0 | Icon of CADCraft 3D |
 | `packaging/macos/dmg/background.svg` | @XusBadia | original work for this repository (2026-10-08), "CADCraft macOS DMG window background"; derived from the CADCraft app icon (`assets/app-icon/`, referenced via `<image>`, not copied); text is outlined Inter / JetBrains Mono glyph paths (OFL fonts the project already uses); no third-party material modified | MIT OR Apache-2.0 (same as the code: `LICENSE-MIT`, `LICENSE-APACHE`) | Finder window background of the macOS DMG; `packaging/macos/dmg/generate.py` renders it to `background.tiff` (see `packaging/macos/dmg/README.md`) |
 | `packaging/macos/dmg/background.tiff` | @XusBadia | Rendered from `packaging/macos/dmg/background.svg` by `packaging/macos/dmg/generate.py` | MIT OR Apache-2.0 (same as the code: `LICENSE-MIT`, `LICENSE-APACHE`) | 1x + 2x HiDPI TIFF for the macOS DMG window; includes the app icon (see its row) and LittleCMS's built-in sRGB profile ("No copyright, use freely") |
 | `examples/apartment.dxf` | CADCraft contributors | sample drawing made with cadcraft-cli commands | MIT OR Apache-2.0 | Original |
+| `docs/images-3d/building.png` | CADCraft 3D fork (@freemans32) | screenshot of this application with an invented building | MIT OR Apache-2.0 | README |
 | `docs/images/ui-apartment.png` | CADCraft contributors | screenshot of CADCraft itself (examples/apartment.dxf) | MIT OR Apache-2.0 | Original; no Autodesk UI |
 | `docs/images/ui-layout.png` | CADCraft contributors | screenshot of CADCraft itself (a layout of examples/apartment.dxf) | MIT OR Apache-2.0 | Original; no Autodesk UI |
 | `docs/images/ui-bracket.png` | CADCraft contributors | screenshot of CADCraft itself (sample drawing generated in code) | MIT OR Apache-2.0 | Original; no Autodesk UI |
-| `docs/brand/artcraft-logo-white.png` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-logo-white.svg` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-logo.png` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-logo.svg` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-mark-black.png` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-mark-black.svg` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-mark.png` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
-| `docs/brand/artcraft-mark.svg` | ArtCraft Team | ArtCraft brand kit | ArtCraft brand terms (`docs/brand/LICENSE-brand.txt`) | Trademark, not open source |
 
 ## Interface translations
 
