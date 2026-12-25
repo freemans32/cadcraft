@@ -30,6 +30,10 @@ pub(crate) fn sanitary_kind_label(k: SanitaryKind) -> &'static str {
         SanitaryKind::Dishwasher => "Dishwasher",
         SanitaryKind::WaterHeater => "Water heater",
         SanitaryKind::Tap => "Draw-off tap",
+        SanitaryKind::ShowerAccessible => "Accessible shower",
+        SanitaryKind::BasinAccessible => "Accessible washbasin",
+        SanitaryKind::BasinCollective => "Collective basin",
+        SanitaryKind::WaterFountain => "Drinking fountain",
     }
 }
 
@@ -102,6 +106,29 @@ fn paint_fixture(p: &egui::Painter, r: Rect, kind: SanitaryKind) {
             p.line_segment([q.left_top(), q.right_bottom()], s);
             p.line_segment([q.right_top(), q.left_bottom()], s);
             p.circle_stroke(c, h * 0.2, s);
+        }
+        SanitaryKind::ShowerAccessible => {
+            frame(rect(h * 2.0, h * 1.6));
+            frame(Rect::from_min_size(pos2(c.x - h * 0.4, c.y - h * 0.8), vec2(h * 0.8, h * 0.55)));
+            p.circle_stroke(c + vec2(0.0, h * 0.3), h * 0.18, s);
+            p.line_segment([pos2(c.x + h * 0.75, c.y - h * 0.6), pos2(c.x + h * 0.75, c.y + h * 0.5)], s);
+        }
+        SanitaryKind::BasinAccessible => {
+            frame(Rect::from_min_size(pos2(c.x - h, c.y - h * 0.9), vec2(h * 2.0, h * 1.3)));
+            oval(c - vec2(0.0, h * 0.2), h * 0.65, h * 0.38);
+            p.line_segment([pos2(c.x - h * 0.8, c.y + h * 0.75), pos2(c.x + h * 0.8, c.y + h * 0.75)], s);
+        }
+        SanitaryKind::BasinCollective => {
+            frame(rect(h * 2.2, h * 1.1));
+            for k in [-0.7, 0.0, 0.7] {
+                p.circle_stroke(c + vec2(h * k, -h * 0.25), h * 0.13, s);
+            }
+            p.line_segment([pos2(c.x - h * 0.95, c.y), pos2(c.x + h * 0.95, c.y)], s);
+        }
+        SanitaryKind::WaterFountain => {
+            frame(rect(h * 1.6, h * 1.6));
+            p.circle_stroke(c, h * 0.55, s);
+            p.circle_filled(c, h * 0.15, t.icon_accent);
         }
         SanitaryKind::Bath => {
             frame(rect(h * 2.0, h * 1.0));

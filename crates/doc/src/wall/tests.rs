@@ -58,7 +58,7 @@ fn hatches(p: &[WallPiece]) -> Vec<&Hatch> {
 #[test]
 fn the_standard_styles_are_valid_and_measure_what_their_names_say() {
     let all = standard_wall_styles();
-    assert_eq!(all.len(), 30);
+    assert_eq!(all.len(), 34);
     let mut names: Vec<String> = all.iter().map(|s| s.name.to_lowercase()).collect();
     names.sort();
     names.dedup();
@@ -327,13 +327,13 @@ fn units_turn_millimetres_into_drawing_units() {
 #[test]
 fn a_drawing_style_takes_the_place_of_a_standard_one_of_the_same_name() {
     let mut d = Drawing::new_metric();
-    assert_eq!(d.available_wall_styles().len(), 30);
+    assert_eq!(d.available_wall_styles().len(), 34);
     let mut mine = style("Concrete 200");
     mine.name = "concrete 200".into();
     mine.components[0].thickness = 180.0;
     d.wall_styles.push(mine.clone());
     let all = d.available_wall_styles();
-    assert_eq!(all.len(), 30);
+    assert_eq!(all.len(), 34);
     assert_eq!(all.first(), Some(&mine));
     assert_eq!(d.wall_style_or_standard("CONCRETE 200"), Some(mine));
     assert!(d.wall_style_or_standard("Partition 72/48").is_some());

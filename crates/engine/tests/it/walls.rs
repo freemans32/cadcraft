@@ -182,14 +182,14 @@ fn wallstyleedit_lists_the_drawing_s_styles_then_the_standard_ones() {
     let mut s = metric();
     let r = s.execute("wallstyleedit", &json!({})).unwrap();
     let styles = r["styles"].as_array().unwrap();
-    assert_eq!(styles.len(), 30);
+    assert_eq!(styles.len(), 34);
     assert!(styles.iter().all(|st| st["standard"] == json!(true)));
     assert_eq!(styles[1]["thickness"], json!(347.5));
     s.execute("wallstyleedit", &json!({"name": "Mine", "copyFrom": "Concrete 200", "description": "A copy"})).unwrap();
     let r = s.execute("wallstyleedit", &json!({})).unwrap();
     let names: Vec<&str> = r["styles"].as_array().unwrap().iter().map(|st| st["name"].as_str().unwrap()).collect();
     assert_eq!(names.first(), Some(&"Mine"));
-    assert_eq!(names.len(), 31);
+    assert_eq!(names.len(), 35);
 }
 
 #[test]
@@ -1531,4 +1531,13 @@ fn a_fire_door_is_counted_apart_said_on_the_plan_when_asked_and_exported() {
     // A window has no rating: it leaves with the kind.
     s.execute("openingedit", &json!({"handle": fire, "type": "window"})).unwrap();
     assert_eq!(texts(&s), 0);
+}
+
+#[test]
+fn the_named_thickness_of_a_partition_is_the_one_it_has() {
+    let of = |name: &str| cadcraft_doc::standard_wall_styles().into_iter().find(|s| s.name == name).unwrap_or_else(|| panic!("{name}"));
+    for (name, mm) in [("Partition 84/48", 84.0), ("Partition 120/70", 120.0), ("Partition 140/90", 140.0), ("Partition 160, two rows of studs", 160.0)] {
+        let thick: f64 = of(name).components.iter().map(|c| c.thickness).sum();
+        assert!((thick - mm).abs() < 1e-9, "{name}: {thick}");
+    }
 }

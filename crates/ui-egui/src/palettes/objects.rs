@@ -475,6 +475,18 @@ fn sanitary_section(ui: &mut egui::Ui, sel: &[Handle], fs: &[cadcraft_doc::Sanit
     elec_text(ui, CMD, "Name", "name", &ids, fs.iter().map(|f| f.name.clone()).collect(), &mut action);
     elec_number(ui, (CMD, "Width (mm)", "width", false), &ids, fs.iter().map(|f| Some(f.width_mm)).collect(), bad, &mut action);
     elec_number(ui, (CMD, "Depth (mm)", "depth", false), &ids, fs.iter().map(|f| Some(f.depth_mm)).collect(), bad, &mut action);
+    if let Some(sizes) = kind.map(SanitaryKind::usual_sizes_mm).filter(|s| !s.is_empty()) {
+        prop_row(ui, "Usual sizes", |ui| {
+            ui.menu_button(crate::i18n::t("Choose..."), |ui| {
+                for (w, d) in sizes {
+                    if ui.button(format!("{w:.0} x {d:.0} mm")).clicked() {
+                        action = Some((CMD, json!({ "handles": ids, "width": w, "depth": d })));
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
     if fs.iter().all(|f| f.kind == SanitaryKind::WaterHeater) {
         let litres = |l: Option<f64>| l.map_or_else(|| "-".to_string(), |l| format!("{l:.0} l"));
         prop_row(ui, "Volume", |ui| {
@@ -2158,6 +2170,7 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
     let edit = |key: &str, value: Value| Some(("openingedit", json!({ "handles": ids, key: value })));
     group(ui, "Opening");
     let kind = shared(&openings.iter().map(|o| o.kind).collect::<Vec<_>>());
+    let windows = kind == Some(OpeningKind::Window);
     prop_row(ui, "Type", |ui| {
         let label = |k: OpeningKind| match k {
             OpeningKind::Door => "Door",
@@ -2200,6 +2213,18 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             });
         }
     }
+    if windows {
+        prop_row(ui, "Usual sizes", |ui| {
+            ui.menu_button(crate::i18n::t("Choose..."), |ui| {
+                for (w, h, sill) in cadcraft_doc::WINDOW_SIZES_MM {
+                    if ui.button(format!("{w:.0} x {h:.0} mm")).clicked() {
+                        action = Some(("openingedit", json!({ "handles": ids, "width": w, "height": h, "sill": sill })));
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
     if openings.iter().all(OpeningParams::is_door) {
         const RATINGS: [(&str, &str); 5] = [("0", "None"), ("30", "EI 30"), ("60", "EI 60"), ("90", "EI 90"), ("120", "EI 120")];
         let rating = shared(&openings.iter().map(|o| o.fire_ei.unwrap_or(0)).collect::<Vec<_>>());
@@ -2221,7 +2246,6 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
     // How far its leaves are open, and the outer sill of a window.
     let sliding = openings.iter().all(|o| o.style == OpeningStyle::Sliding);
     let swings = openings.iter().all(|o| o.turns().0);
-    let windows = openings.iter().all(|o| o.kind == OpeningKind::Window);
     let open_label = if sliding { "Leaves open (%)" } else { "Leaves open (°)" };
     for (key, label, shown, get) in [
         ("openDeg", open_label, sliding || swings, (|o: &OpeningParams| o.open()) as fn(&OpeningParams) -> f64),

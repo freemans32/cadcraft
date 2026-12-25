@@ -732,6 +732,8 @@ const WINDOWS: &[Preset] = &[
     ("Wide window", OpeningKind::Window, OpeningStyle::Standard, (2400.0, 1200.0, 900.0)),
     ("Casement window, 1 leaf", OpeningKind::Window, OpeningStyle::Casement, (700.0, 1200.0, 900.0)),
     ("Casement window, 2 leaves", OpeningKind::Window, OpeningStyle::DoubleCasement, (1200.0, 1200.0, 900.0)),
+    ("French window, 1 leaf", OpeningKind::Window, OpeningStyle::Casement, (800.0, 2150.0, 0.0)),
+    ("French window, 2 leaves", OpeningKind::Window, OpeningStyle::DoubleCasement, (1200.0, 2150.0, 0.0)),
     ("Sliding window", OpeningKind::Window, OpeningStyle::Sliding, (1500.0, 1200.0, 900.0)),
     ("Fixed window", OpeningKind::Window, OpeningStyle::Fixed, (1000.0, 1200.0, 900.0)),
     ("Roof window", OpeningKind::Window, OpeningStyle::Skylight, (780.0, 980.0, 0.0)),
@@ -1329,7 +1331,7 @@ mod tests {
 
     fn tab(app: CadApp, name: &'static str) -> egui_kittest::Harness<'static, CadApp> {
         let mut h =
-            egui_kittest::Harness::builder().with_size(vec2(400.0, 2400.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui, name), app);
+            egui_kittest::Harness::builder().with_size(vec2(400.0, 2600.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui, name), app);
         h.run_steps(3);
         h
     }

@@ -58,10 +58,18 @@ pub enum SanitaryKind {
     WaterHeater,
     /// A draw-off tap (robinet de puisage).
     Tap,
+    /// A shower flush with the floor, with its folding seat and its grab bar (douche PMR).
+    ShowerAccessible,
+    /// A washbasin with room for the knees under it (lavabo PMR).
+    BasinAccessible,
+    /// A trough with several taps (lavabo collectif).
+    BasinCollective,
+    /// A drinking fountain (fontaine à eau).
+    WaterFountain,
 }
 
 impl SanitaryKind {
-    pub const ALL: [SanitaryKind; 18] = [
+    pub const ALL: [SanitaryKind; 22] = [
         SanitaryKind::WcWallHung,
         SanitaryKind::WcFloor,
         SanitaryKind::WcAccessible,
@@ -80,6 +88,10 @@ impl SanitaryKind {
         SanitaryKind::Dishwasher,
         SanitaryKind::WaterHeater,
         SanitaryKind::Tap,
+        SanitaryKind::ShowerAccessible,
+        SanitaryKind::BasinAccessible,
+        SanitaryKind::BasinCollective,
+        SanitaryKind::WaterFountain,
     ];
 
     /// The name a command takes.
@@ -103,6 +115,10 @@ impl SanitaryKind {
             SanitaryKind::Dishwasher => "dishwasher",
             SanitaryKind::WaterHeater => "waterHeater",
             SanitaryKind::Tap => "tap",
+            SanitaryKind::ShowerAccessible => "showerAccessible",
+            SanitaryKind::BasinAccessible => "basinAccessible",
+            SanitaryKind::BasinCollective => "basinCollective",
+            SanitaryKind::WaterFountain => "waterFountain",
         }
     }
 
@@ -127,6 +143,10 @@ impl SanitaryKind {
             SanitaryKind::Dishwasher => "Dishwasher",
             SanitaryKind::WaterHeater => "Water heater",
             SanitaryKind::Tap => "Draw-off tap",
+            SanitaryKind::ShowerAccessible => "Shower, accessible",
+            SanitaryKind::BasinAccessible => "Washbasin, accessible",
+            SanitaryKind::BasinCollective => "Collective basin",
+            SanitaryKind::WaterFountain => "Drinking fountain",
         }
     }
 
@@ -150,6 +170,10 @@ impl SanitaryKind {
             "lavelinge" => Some(SanitaryKind::WashingMachine),
             "lavevaisselle" => Some(SanitaryKind::Dishwasher),
             "chauffeeau" | "ballon" | "cumulus" => Some(SanitaryKind::WaterHeater),
+            "douchepmr" => Some(SanitaryKind::ShowerAccessible),
+            "lavabopmr" => Some(SanitaryKind::BasinAccessible),
+            "lavabocollectif" => Some(SanitaryKind::BasinCollective),
+            "fontaine" | "fontaineaeau" | "fontaineàeau" => Some(SanitaryKind::WaterFountain),
             "robinet" | "robinetdepuisage" => Some(SanitaryKind::Tap),
             _ => None,
         })
@@ -174,6 +198,10 @@ impl SanitaryKind {
             SanitaryKind::Dishwasher => "LV",
             SanitaryKind::WaterHeater => "CE",
             SanitaryKind::Tap => "RP",
+            SanitaryKind::ShowerAccessible => "DOU PMR",
+            SanitaryKind::BasinAccessible => "LAV PMR",
+            SanitaryKind::BasinCollective => "LAV COL",
+            SanitaryKind::WaterFountain => "FON",
         }
     }
 
@@ -195,6 +223,23 @@ impl SanitaryKind {
             SanitaryKind::WashingMachine | SanitaryKind::Dishwasher => (600.0, 600.0),
             SanitaryKind::WaterHeater => (550.0, 550.0),
             SanitaryKind::Tap => (80.0, 80.0),
+            SanitaryKind::ShowerAccessible => (1200.0, 900.0),
+            SanitaryKind::BasinAccessible => (650.0, 550.0),
+            SanitaryKind::BasinCollective => (1200.0, 450.0),
+            SanitaryKind::WaterFountain => (350.0, 350.0),
+        }
+    }
+
+    /// The usual sizes to choose from, mm: width, then depth; none for a kind whose size varies little.
+    pub fn usual_sizes_mm(self) -> &'static [(f64, f64)] {
+        match self {
+            SanitaryKind::Shower => {
+                &[(700.0, 700.0), (800.0, 800.0), (900.0, 900.0), (1000.0, 1000.0), (1000.0, 800.0), (1200.0, 800.0), (1200.0, 900.0), (1400.0, 800.0), (1600.0, 800.0)]
+            }
+            SanitaryKind::ShowerAccessible => &[(900.0, 1200.0), (1200.0, 900.0), (1200.0, 1200.0), (1500.0, 1500.0)],
+            SanitaryKind::Bath => &[(1500.0, 700.0), (1600.0, 700.0), (1700.0, 700.0), (1700.0, 750.0), (1800.0, 800.0), (1900.0, 900.0)],
+            SanitaryKind::BasinCollective => &[(1200.0, 450.0), (1800.0, 450.0), (2400.0, 450.0)],
+            _ => &[],
         }
     }
 
@@ -213,8 +258,8 @@ impl SanitaryKind {
     pub fn default_drain_dn_mm(self) -> f64 {
         match self {
             SanitaryKind::WcWallHung | SanitaryKind::WcFloor | SanitaryKind::WcAccessible | SanitaryKind::SlopSink => 100.0,
-            SanitaryKind::HandBasin | SanitaryKind::Bidet | SanitaryKind::WaterHeater => 32.0,
-            SanitaryKind::FloorDrain => 50.0,
+            SanitaryKind::HandBasin | SanitaryKind::Bidet | SanitaryKind::WaterHeater | SanitaryKind::WaterFountain => 32.0,
+            SanitaryKind::FloorDrain | SanitaryKind::ShowerAccessible => 50.0,
             SanitaryKind::Tap => 0.0,
             _ => 40.0,
         }
@@ -228,9 +273,10 @@ impl SanitaryKind {
             SanitaryKind::Washbasin | SanitaryKind::SinkSingle | SanitaryKind::SinkDouble | SanitaryKind::Shower | SanitaryKind::Bidet => {
                 (Some(0.2), Some(0.2))
             }
-            SanitaryKind::SlopSink => (Some(0.2), Some(0.2)),
-            SanitaryKind::HandBasin => (Some(0.1), None),
-            SanitaryKind::DoubleBasin => (Some(0.4), Some(0.4)),
+            SanitaryKind::SlopSink | SanitaryKind::ShowerAccessible | SanitaryKind::BasinAccessible => (Some(0.2), Some(0.2)),
+            SanitaryKind::HandBasin | SanitaryKind::WaterFountain => (Some(0.1), None),
+            // Of its two usual places; to change with their number.
+            SanitaryKind::DoubleBasin | SanitaryKind::BasinCollective => (Some(0.4), Some(0.4)),
             SanitaryKind::Bath => (Some(0.33), Some(0.33)),
             SanitaryKind::WashingMachine => (Some(0.2), None),
             SanitaryKind::Dishwasher => (Some(0.1), None),
@@ -244,7 +290,9 @@ impl SanitaryKind {
         match self {
             SanitaryKind::WcWallHung => 400.0,
             SanitaryKind::Urinal | SanitaryKind::SlopSink | SanitaryKind::Tap => 600.0,
-            SanitaryKind::Washbasin | SanitaryKind::HandBasin | SanitaryKind::DoubleBasin => 850.0,
+            SanitaryKind::Washbasin | SanitaryKind::HandBasin | SanitaryKind::DoubleBasin | SanitaryKind::BasinCollective => 850.0,
+            SanitaryKind::BasinAccessible => 800.0,
+            SanitaryKind::WaterFountain => 900.0,
             SanitaryKind::SinkSingle | SanitaryKind::SinkDouble => 900.0,
             _ => 0.0,
         }
@@ -256,7 +304,7 @@ impl SanitaryKind {
         match self {
             SanitaryKind::WcWallHung | SanitaryKind::Urinal | SanitaryKind::WashingMachine | SanitaryKind::Dishwasher => (0.0, -60.0),
             SanitaryKind::WcFloor | SanitaryKind::WcAccessible => (0.0, -260.0),
-            SanitaryKind::Washbasin | SanitaryKind::HandBasin | SanitaryKind::SlopSink => (0.0, -100.0),
+            SanitaryKind::Washbasin | SanitaryKind::HandBasin | SanitaryKind::SlopSink | SanitaryKind::BasinAccessible | SanitaryKind::BasinCollective => (0.0, -100.0),
             SanitaryKind::DoubleBasin => (-w / 4.0, -120.0),
             SanitaryKind::SinkSingle => (-w / 4.0, -d / 2.0),
             SanitaryKind::SinkDouble => (-w / 4.0, -d / 2.0),
@@ -492,6 +540,36 @@ impl SanitaryParams {
                 shapes.push(line((hw, 0.0), (-hw, -hd)));
                 shapes.push(circle(0.0, -hd / 2.0, 50.0));
             }
+            SanitaryKind::ShowerAccessible => {
+                // Flush with the floor: its slopes dashed by their middle parts, the seat and the bar on the wall.
+                shapes.push(rect(-hw, 0.0, hw, -hd));
+                for (x, y) in [(-hw, 0.0), (hw, 0.0), (hw, -hd), (-hw, -hd)] {
+                    shapes.push(line((x * 0.8, -hd / 2.0 + (y + hd / 2.0) * 0.8), (x * 0.35, -hd / 2.0 + (y + hd / 2.0) * 0.35)));
+                }
+                shapes.push(circle(0.0, -hd / 2.0, 50.0));
+                shapes.push(rect(-225.0, 0.0, 225.0, -350.0));
+                shapes.push(line((hw - 80.0, -60.0), (hw - 80.0, -hd + 100.0)));
+            }
+            SanitaryKind::BasinAccessible => {
+                shapes.push(rect(-hw, 0.0, hw, -hd));
+                shapes.push(ellipse(0.0, -hd * 0.6, hw * 0.7, hd * 0.28));
+                shapes.push(circle(0.0, -hd * 0.13, 15.0));
+                // The room for the wheelchair in front of it.
+                shapes.push(line((-hw * 0.8, -hd - 60.0), (hw * 0.8, -hd - 60.0)));
+            }
+            SanitaryKind::BasinCollective => {
+                shapes.push(rect(-hw, 0.0, hw, -hd));
+                shapes.push(rect(-hw + 50.0, -120.0, hw - 50.0, -hd + 40.0));
+                let taps = (self.width_mm / 600.0).round().clamp(2.0, 12.0) as usize;
+                for k in 0..taps {
+                    shapes.push(circle(-hw + w * (k as f64 + 0.5) / taps as f64, -60.0, 15.0));
+                }
+            }
+            SanitaryKind::WaterFountain => {
+                shapes.push(rect(-hw, 0.0, hw, -hd));
+                shapes.push(circle(0.0, -hd * 0.55, hw * 0.65));
+                shapes.push(circle(0.0, -hd * 0.55, 20.0));
+            }
             SanitaryKind::Bath => {
                 shapes.push(rect(-hw, 0.0, hw, -hd));
                 shapes.push(rect(-hw + 80.0, -80.0, hw - 80.0, -hd + 80.0));
@@ -536,7 +614,13 @@ impl SanitaryParams {
         }
         let mut pieces: Vec<HvacPiece> = shapes.into_iter().map(|kind| HvacPiece { layer: SANITARY_LAYER, kind }).collect();
         let h = u(self.label_height_mm);
-        let below = -u(self.depth_mm.max(if self.kind == SanitaryKind::WcAccessible { 750.0 * sy } else { 0.0 })) - 1.3 * h;
+        // Below all of it: a grab bar or the room for a wheelchair goes past the fixture.
+        let past = match self.kind {
+            SanitaryKind::WcAccessible => 750.0 * sy,
+            SanitaryKind::BasinAccessible => self.depth_mm + 60.0 * sy,
+            _ => 0.0,
+        };
+        let below = -u(self.depth_mm.max(past)) - 1.3 * h;
         let mut text = label(Vec2::new(0.0, below), h, self.label_text());
         if let (EntityKind::Text(t), true) = (&mut text, flip_label) {
             t.rotation = std::f64::consts::PI;

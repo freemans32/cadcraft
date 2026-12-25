@@ -275,6 +275,18 @@ pub(super) fn guess_fire(n: &str) -> Option<&'static str> {
         Some("elec:warningLight")
     } else if has(&["centrale incendie", "tableau incendie", "fire alarm panel"]) {
         Some("elec:fireAlarmPanel")
+    } else if has(&["extincteur", "fire extinguisher"]) {
+        Some("elec:fireExtinguisher")
+    } else if has(&["robinet d'incendie", "robinet incendie", "=ria", "hose reel"]) {
+        Some("elec:fireHoseReel")
+    } else if has(&["borne wifi", "borne wi-fi", "wi-fi access point", "=wifi"]) {
+        Some("elec:wiFiAccessPoint")
+    } else if has(&["caméra", "camera"]) {
+        Some("elec:camera")
+    } else if has(&["lecteur de badge", "contrôle d'accès", "controle d'acces", "badge reader"]) {
+        Some("elec:accessReader")
+    } else if has(&["interphone", "visiophone", "intercom"]) {
+        Some("elec:intercom")
     } else {
         None
     }

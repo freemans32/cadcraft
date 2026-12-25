@@ -934,6 +934,10 @@ fn heaters_and_fans_are_proposed_on_plain_names_only() {
         ("Panneau rayonnant 1500W", "radiantPanel"),
         ("Tourelle d'extraction T1", "roofFan"),
         ("Extracteur de gaine 200", "ductFan"),
+        ("Extincteur CO2", "elec:fireExtinguisher"),
+        ("RIA 33", "elec:fireHoseReel"),
+        ("Borne WiFi", "elec:wiFiAccessPoint"),
+        ("Interphone hall", "elec:intercom"),
         // Smoke extraction and a fan coil whose unit is not said are left alone.
         ("Tourelle de désenfumage", "ignore"),
         ("Ventilo-convecteur", "ignore"),

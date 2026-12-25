@@ -55,6 +55,22 @@ fn plasterboard() -> WallComponent {
     c("Plasterboard", 12.5, Finish).returning().pieces(1200.0, 2500.0, 10.0)
 }
 
+/// One plasterboard of 18 mm.
+fn thick_board() -> WallComponent {
+    WallComponent { thickness: 18.0, ..plasterboard() }
+}
+
+/// A row of metal studs `width` wide with mineral wool between them.
+fn studs(width: f64) -> WallComponent {
+    let name = format!("Studs {width:.0} + mineral wool");
+    partition_core(c(&name, width, Insulation).hatched("ZIGZAG", 4.0).framed(width, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0))
+}
+
+/// `core` between two plasterboards on each side.
+fn doubled(core: Vec<WallComponent>) -> Vec<WallComponent> {
+    [vec![plasterboard(), plasterboard()], core, vec![plasterboard(), plasterboard()]].concat()
+}
+
 /// The standard wall styles, in the order the style list shows them.
 /// The core of a partition: weaker than any finish, so a partition stops on the face of the
 /// wall it meets and only its plasterboard merges with that wall's.
@@ -121,6 +137,19 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
             "Partition 98/48",
             "Acoustic partition: two plasterboards each side of 48 mm metal studs",
             vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0)), plasterboard(), plasterboard()],
+        ),
+        // The usual figures of such partitions: thickness over the width of the studs. 84: one board of 18 mm on each side; the others two of 12.5 mm.
+        style(
+            "Partition 84/48",
+            "Partition: one 18 mm plasterboard each side of 48 mm metal studs with mineral wool",
+            vec![thick_board(), studs(48.0), thick_board()],
+        ),
+        style("Partition 120/70", "Acoustic partition: two plasterboards each side of 70 mm metal studs with mineral wool", doubled(vec![studs(70.0)])),
+        style("Partition 140/90", "Acoustic partition: two plasterboards each side of 90 mm metal studs with mineral wool", doubled(vec![studs(90.0)])),
+        style(
+            "Partition 160, two rows of studs",
+            "Acoustic partition: two plasterboards each side of two separate rows of 48 mm metal studs with mineral wool",
+            doubled(vec![studs(48.0), partition_core(c("Air gap", 14.0, AirGap)), studs(48.0)]),
         ),
         // Demountable glazed partitions, 72 mm: glass in an aluminium frame, full height or on a plasterboard sill. A style is the same over the whole height,
         // so one on a sill is drawn as its lower part is (plasterboard, studs and the line of the glazing above); its glass is not counted apart.

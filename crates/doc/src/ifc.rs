@@ -556,17 +556,22 @@ impl Drawing {
                 let class = match dv.kind {
                     DeviceKind::StringInverter | DeviceKind::HybridInverter | DeviceKind::MicroInverter => ("IFCTRANSFORMER", ".INVERTER."),
                     DeviceKind::DcBox | DeviceKind::AcBox | DeviceKind::JunctionBox | DeviceKind::SurgeBox => ("IFCELECTRICDISTRIBUTIONBOARD", "$"),
+                    DeviceKind::HoseReel => ("IFCFIRESUPPRESSIONTERMINAL", ".HOSEREEL."),
                     DeviceKind::FirePanel => ("IFCUNITARYCONTROLELEMENT", ".ALARMPANEL."),
                     _ => ("IFCBUILDINGELEMENTPROXY", "$"),
                 };
                 let solids = cx.boxed(at, rot, w, deep, dv.height_mm, tall);
                 return cx.element((class.0, class.1, ""), &dv.name, h, layer, &solids);
-            } else if dv.kind.is_fire() {
+            } else if dv.kind.is_fire() || matches!(dv.kind, DeviceKind::WifiAccessPoint | DeviceKind::Camera | DeviceKind::BadgeReader | DeviceKind::Intercom | DeviceKind::Extinguisher) {
                 let class = match dv.kind {
                     DeviceKind::SmokeDetector => ("IFCSENSOR", ".SMOKESENSOR."),
                     DeviceKind::HeatDetector => ("IFCSENSOR", ".HEATSENSOR."),
                     DeviceKind::ManualCallPoint => ("IFCALARM", ".MANUALPULLBOX."),
                     DeviceKind::Siren => ("IFCALARM", ".SIREN."),
+                    DeviceKind::Camera => ("IFCAUDIOVISUALAPPLIANCE", ".CAMERA."),
+                    DeviceKind::BadgeReader => ("IFCSENSOR", ".IDENTIFIERSENSOR."),
+                    DeviceKind::WifiAccessPoint | DeviceKind::Intercom => ("IFCCOMMUNICATIONSAPPLIANCE", "$"),
+                    DeviceKind::Extinguisher => ("IFCFIRESUPPRESSIONTERMINAL", "$"),
                     _ => ("IFCALARM", ".LIGHT."),
                 };
                 let solids = cx.boxed(at, rot, 100.0, 100.0, dv.height_mm, 100.0);

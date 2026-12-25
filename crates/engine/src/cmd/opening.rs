@@ -521,7 +521,8 @@ fn usual_widths(kind: OpeningKind) -> &'static [&'static str] {
     match kind {
         OpeningKind::Door => &["730", "830", "930", "1030"],
         OpeningKind::DoubleDoor => &["1400", "1600", "1800"],
-        _ => &[],
+        OpeningKind::Window => &["600", "800", "1000", "1200", "1400", "1600", "1800"],
+        OpeningKind::Bay => &[],
     }
 }
 

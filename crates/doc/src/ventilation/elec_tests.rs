@@ -162,7 +162,7 @@ fn a_socket_block_counts_each_of_its_outlets_and_a_fire_device_is_on_its_red_lay
     let socket = DeviceParams::new(DeviceKind::Socket, "P2", units);
     assert_eq!(socket.total_power_w(), socket.power_w);
     assert!(!serde_json::to_string(&socket).unwrap().contains("utlets"));
-    for kind in DeviceKind::ALL.into_iter().filter(|k| k.is_fire()) {
+    for kind in DeviceKind::ALL.into_iter().filter(|k| k.is_fire() || k.is_fire_fighting()) {
         let p = DeviceParams::new(kind, "X", units);
         assert_eq!(p.layer(), FIRE_ALARM_LAYER);
         assert!(p.generate().unwrap().len() > 2, "{kind:?}");
