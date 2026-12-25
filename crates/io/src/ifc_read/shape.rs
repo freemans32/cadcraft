@@ -9,6 +9,8 @@ use super::step::{Step, Val};
 const MAX_DEPTH: usize = 40;
 /// The most points kept of one shape: past it, its outline is that of the first ones.
 const MAX_POINTS: usize = 200_000;
+/// How much of a plate's normal is upright, at the least, for it to be a slab and not a wall: 45 degrees.
+const STANDING: f64 = 0.7;
 
 type P3 = [f64; 3];
 
@@ -83,6 +85,22 @@ pub struct Piece {
     pub foot: Option<Vec<Vec2>>,
     /// For a profile that runs sideways: how much of its way goes up (0: level, 1: upright).
     pub rise: Option<f64>,
+    /// For a flat plate that slopes: its upper face.
+    pub slope: Option<Slope>,
+}
+
+/// The upper face of a sloping plate.
+#[derive(Clone, Debug)]
+pub struct Slope {
+    /// Its outline and its holes, seen from above.
+    pub outline: Vec<Vec2>,
+    pub holes: Vec<Vec<Vec2>>,
+    /// How much it falls for a length of 1 on the plan, and the way it falls.
+    pub fall: f64,
+    pub toward: Vec2,
+    /// Its highest point, and how thick the plate is, both along the vertical.
+    pub top: f64,
+    pub thick: f64,
 }
 
 /// What a closed outline covers.
@@ -321,11 +339,12 @@ impl Shapes<'_> {
                         upright: true,
                         foot: None,
                         rise: None,
+                        slope: None,
                     });
                 } else {
                     let far = base.iter().map(|p| std::array::from_fn(|i| p[i] + way[i])).collect::<Vec<P3>>();
                     let rise = unit(way).map(|w| w[2]);
-                    out.extend(covered(&[base, far].concat()).map(|p| Piece { rise, ..p }));
+                    out.extend(covered(&[base, far].concat()).map(|p| Piece { rise, slope: slope(&own, way, &foot(&outline), holes.iter().map(|h| foot(h)).collect()), ..p }));
                 }
             }
             // What is cut off a wall by a roof or an opening leaves its outline as it is.
@@ -409,9 +428,31 @@ impl Shapes<'_> {
     }
 }
 
+/// The upper face of the plate made of the flat outline `base`, standing in `own`, drawn out along `way`; `None` when it stands up more than it lies.
+fn slope(own: &Frame, way: P3, base: &[P3], holes: Vec<Vec<P3>>) -> Option<Slope> {
+    let n = own.axes[2];
+    let up = if n[2] < 0.0 { n.map(|v| -v) } else { n };
+    if up[2] < STANDING {
+        return None;
+    }
+    let through = dot(way, up);
+    let far = through > 0.0;
+    let at = |p: &P3| -> P3 { if far { std::array::from_fn(|i| p[i] + way[i]) } else { *p } };
+    let plan = |l: &[P3]| l.iter().map(|p| Vec2::new(at(p)[0], at(p)[1])).collect::<Vec<_>>();
+    let across = Vec2::new(up[0], up[1]);
+    Some(Slope {
+        outline: plan(base),
+        holes: holes.iter().map(|h| plan(h)).collect(),
+        fall: across.len() / up[2],
+        toward: across.normalized(),
+        top: base.iter().map(|p| at(p)[2]).fold(f64::MIN, f64::max),
+        thick: through.abs() / up[2],
+    })
+}
+
 /// What points cover on the plan.
 fn covered(pts: &[P3]) -> Option<Piece> {
     let outline = hull(pts.iter().map(|p| Vec2::new(p[0], p[1])).collect());
     let (low, high) = pts.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p[2]), r.1.max(p[2])));
-    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None, rise: None })
+    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None, rise: None, slope: None })
 }

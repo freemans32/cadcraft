@@ -221,8 +221,9 @@ fn a_door_comes_back_from_an_ifc_file_as_it_opens() {
     let mut all = Vec::new();
     for (k, (from, to)) in [([0, 0], [20000, 0]), ([20000, 9000], [0, 9000]), ([-5000, 20000], [-5000, 0])].into_iter().enumerate() {
         s.execute("walladd", &json!({"points": [from, to], "justification": "center"})).unwrap();
-        for (n, (kind, style)) in
-            [("door", "standard"), ("door", "sliding"), ("door", "pocket"), ("doubleDoor", "standard"), ("window", "casement")].into_iter().enumerate()
+        for (n, (kind, style)) in [("door", "standard"), ("door", "sliding"), ("door", "pocket"), ("doubleDoor", "standard"), ("window", "casement")]
+            .into_iter()
+            .enumerate()
         {
             let along = 1000 + 3500 * n as i64 + 500 * k as i64;
             let at = if from[0] == to[0] { [from[0], along] } else { [along, from[1]] };
@@ -330,7 +331,124 @@ fn columns_and_beams_come_back_from_an_ifc_file_with_their_section() {
     assert_eq!(members(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap()), drawn);
     // From another program: the same sections at the same place, a beam stopping where it shows it does.
     let theirs = cadcraft_io::read(text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other").as_bytes(), "plan.ifc").unwrap();
-    let sections = |all: &[String]| all.iter().map(|m| m.split(" l").next().unwrap_or(m).to_string()).filter(|m| m.starts_with("column")).collect::<Vec<_>>();
+    let sections =
+        |all: &[String]| all.iter().map(|m| m.split(" l").next().unwrap_or(m).to_string()).filter(|m| m.starts_with("column")).collect::<Vec<_>>();
     assert_eq!(sections(&members(&theirs)), sections(&drawn));
     assert_eq!(members(&theirs).len(), 5, "{:?}", theirs.read_notes);
+}
+
+#[test]
+fn a_curved_wall_comes_back_from_an_ifc_file_as_the_same_arc_with_its_door() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let style = "Brick 200 + mineral wool 120 + plasterboard";
+    // An arc alone, one turning the other way, and one between two straight sides.
+    for (points, bulges) in [
+        (json!([[0, 0], [8000, 0]]), json!([0.5])),
+        (json!([[0, 9000], [6000, 9000]]), json!([-1.0])),
+        (json!([[20000, 0], [26000, 0], [30000, 4000], [30000, 9000]]), json!([0.0, 0.414213562, 0.0])),
+    ] {
+        s.execute("walladd", &json!({"points": points, "bulges": bulges, "style": style, "justification": "center"})).unwrap();
+    }
+    s.execute("openingadd", &json!({"type": "door", "at": [4000, -2000], "flipHand": true})).unwrap();
+    let arcs = |d: &Drawing| {
+        let mut all: Vec<Vec<[i64; 3]>> = Vec::new();
+        for e in d.model.iter() {
+            let (Some(w), cadcraft_doc::EntityKind::Insert(i)) = (cadcraft_doc::wall_of(e), &e.kind) else { continue };
+            assert!((w.style.thickness() - 347.5).abs() < 0.5 && w.style.components.len() == 4, "{:?}", w.style);
+            let bulges = w.bulges.iter().copied().chain(std::iter::repeat(0.0));
+            let at = |(p, b): (&cadcraft_geom::Vec2, f64)| {
+                [(p.x + i.insert.x).round() as i64, (p.y + i.insert.y).round() as i64, (b * 1000.0).round() as i64]
+            };
+            all.push(w.path.iter().zip(bulges).map(at).collect());
+        }
+        all.sort();
+        all
+    };
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    let back = cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap();
+    assert_eq!(arcs(&back), arcs(s.doc().unwrap()));
+    assert_eq!(swings(&back), swings(s.doc().unwrap()));
+}
+
+#[test]
+fn a_sloping_slab_comes_back_from_an_ifc_file_with_its_slope() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for (points, slope, way, kind) in [
+        (json!([[1000, 2000], [9000, 2000], [9000, 7000], [5000, 7000], [5000, 9000], [1000, 9000]]), 57.7, 30.0, "roof"),
+        (json!([[20000, 0], [26000, 0], [26000, 6000], [20000, 6000]]), 2.0, 270.0, "roof"),
+        (json!([[20000, 9000], [26000, 9000], [26000, 15000], [20000, 15000]]), 0.0, 0.0, "foundation"),
+    ] {
+        let made = s.execute("slabadd", &json!({"points": points, "thickness": 200, "elevation": 5.0, "kind": kind})).unwrap();
+        s.execute("slabedit", &json!({"handle": made["handle"], "slope": slope, "slopeDirection": way})).unwrap();
+    }
+    let slabs = |d: &Drawing| {
+        let mut all: Vec<String> = Vec::new();
+        for e in d.model.iter() {
+            let (Some(p), cadcraft_doc::EntityKind::Insert(i)) = (cadcraft_doc::slab_of(e), &e.kind) else { continue };
+            let mut at: Vec<[i64; 2]> = p.outline.iter().map(|v| [(v.x + i.insert.x).round() as i64, (v.y + i.insert.y).round() as i64]).collect();
+            at.sort();
+            let way = p.slope_direction_deg.round().rem_euclid(360.0);
+            all.push(format!("{:?} {at:?} {:.0} {:.0} {:.1} {way}", p.kind, p.thickness_mm, p.elevation_mm, p.slope_pct));
+        }
+        all.sort();
+        all
+    };
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    let drawn = slabs(s.doc().unwrap());
+    assert!(drawn.len() == 3 && drawn.iter().any(|d| d.contains(" 57.7 30")), "{drawn:?}");
+    assert_eq!(slabs(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap()), drawn);
+}
+
+/// Every kind of object we read, in a file damaged in many ways: it is refused or read in part, never a crash nor an endless read.
+#[test]
+fn a_damaged_ifc_file_with_every_object_is_refused_or_read_in_part() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for (command, params) in [
+        ("walladd", json!({"points": [[0, 0], [8000, 0]], "bulges": [0.5], "style": "Brick 200 + mineral wool 120 + plasterboard"})),
+        ("walladd", json!({"points": [[0, 9000], [8000, 9000]]})),
+        ("openingadd", json!({"type": "door", "at": [4000, 9000]})),
+        ("columnadd", json!({"at": [2000, 5000], "section": "BA Ø400"})),
+        ("beamadd", json!({"points": [[0, 5000], [6000, 5000]], "section": "IPE 240"})),
+        ("slabadd", json!({"points": [[0, 0], [8000, 0], [8000, 9000], [0, 9000]], "kind": "roof"})),
+    ] {
+        let made = s.execute(command, &params).unwrap();
+        if command == "slabadd" {
+            s.execute("slabedit", &json!({"handle": made["handle"], "slope": 30.0})).unwrap();
+        }
+    }
+    let good = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    let lines: Vec<&str> = good.lines().collect();
+    let try_with = |k: usize, line: &str| {
+        let mut all = lines.clone();
+        all[k] = line;
+        let _ = cadcraft_io::read(all.join("\n").as_bytes(), "bad.ifc");
+    };
+    for (k, line) in lines.iter().enumerate().filter(|(_, l)| l.starts_with('#')) {
+        try_with(k, "");
+        let Some((head, args)) = line.split_once('(') else { continue };
+        let own = head.split('=').next().unwrap_or("#1");
+        // Its numbers out of any measure, then its references turned back on itself.
+        for wrong in ["1.E308", "-1.", "0."] {
+            let numbers = args.split(',').map(|a| {
+                if a.contains('.') && !a.contains('\'') && a.trim_matches(['(', ')', ';']).parse::<f64>().is_ok() {
+                    a.replace(a.trim_matches(['(', ')', ';']), wrong)
+                } else {
+                    a.to_string()
+                }
+            });
+            let changed = format!("{head}({}", numbers.collect::<Vec<_>>().join(","));
+            if changed != *line {
+                try_with(k, &changed);
+            }
+        }
+        let looped = args
+            .split(',')
+            .map(|a| if a.trim_start_matches('(').starts_with('#') { a.replace(a.trim_matches(['(', ')', ';']), own) } else { a.to_string() });
+        try_with(k, &format!("{head}({}", looped.collect::<Vec<_>>().join(",")));
+    }
 }
