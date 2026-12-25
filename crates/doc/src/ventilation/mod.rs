@@ -68,6 +68,7 @@ mod roof;
 mod sanitary;
 mod single_line;
 mod slab;
+mod placed;
 mod room_names;
 mod space;
 mod structure;

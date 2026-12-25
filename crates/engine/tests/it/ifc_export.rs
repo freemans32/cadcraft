@@ -494,3 +494,65 @@ fn a_room_comes_back_from_an_ifc_file_with_its_use_its_temperatures_and_its_flow
     assert!((all[2].flow().unwrap() - 0.4).abs() < 0.05, "{:?}", all[2].flow());
     assert!(d.read_notes.iter().any(|n| n.contains("cannot be used")), "{:?}", d.read_notes);
 }
+
+#[test]
+fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for (command, params) in [
+        ("ahuadd", json!({"at": [0, 0], "name": "CTA 1", "rotation": 30})),
+        ("ductadd", json!({"points": [[3000, 0], [9000, 0], [9000, 5000]], "diameter": 315, "level": 2700})),
+        ("ductadd", json!({"points": [[6000, -3000], [6000, 3000]], "diameter": 250, "air": "extract", "level": 3200})),
+        ("ductadd", json!({"points": [[0, 8000], [5000, 9000]], "width": 400, "height": 200})),
+        ("pipeadd", json!({"points": [[0, -3000], [7000, -3000]], "service": "hotWater", "dn": 25, "level": 2500})),
+        ("pipeadd", json!({"points": [[0, -4000], [4000, -7000]], "service": "wasteWater", "dn": 100, "slope": 2})),
+        ("airterminaladd", json!({"at": [9000, 5000], "flow": 120, "rotation": 45})),
+        ("ductaccessoryadd", json!({"at": [4000, 0], "kind": "fireDamper", "diameter": 315})),
+        ("equipmentadd", json!({"at": [12000, 0], "kind": "cassette", "rotation": 90})),
+        ("riseradd", json!({"at": [15000, 0], "width": 600, "depth": 400, "name": "VMC 1"})),
+        ("piperiseradd", json!({"points": [[15000, 3000], [15600, 3000], [15600, 3400], [15000, 3400]], "name": "CT 1"})),
+        ("fixtureadd", json!({"at": [18000, 0], "kind": "wc"})),
+        ("elecdeviceadd", json!({"at": [18000, 3000], "kind": "light"})),
+        ("cableadd", json!({"points": [[18000, 3000], [21000, 3000]], "circuit": "TD1-C3"})),
+        ("trunkingadd", json!({"points": [[0, 12000], [6000, 12000], [6000, 15000]], "usage": "electric"})),
+        ("furnitureadd", json!({"at": [22000, 0], "rotation": 90})),
+    ] {
+        s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
+    }
+    let ducts: Vec<u64> = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::duct_of(e).is_some()).map(|e| e.handle.0).collect();
+    s.execute("ductcross", &json!({"under": format!("{:X}", ducts[2]), "over": format!("{:X}", ducts[0])})).unwrap();
+    let objects = |d: &Drawing| {
+        let handle = |h: u64| d.model.iter().find(|e| e.handle.0 == h).and_then(|e| cadcraft_doc::duct_of(e)).map_or(0.0, |p| p.diameter_mm);
+        let mut all: Vec<String> = Vec::new();
+        for e in d.model.iter() {
+            let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { continue };
+            // A mark of a duct passing under another names it by its handle: what it names is the same duct.
+            let marks: Vec<f64> = cadcraft_doc::duct_of(e).map_or(Vec::new(), |p| p.covers.iter().map(|c| handle(c.over)).collect());
+            // What is on no level is read back on the one made for it.
+            let level = r#"{"code":1001,"value":"CADCRAFT_LEVEL"},{"code":1000,"value":"Level 0"},"#;
+            let mut data = serde_json::to_string(&e.common.xdata).unwrap().replace(level, "");
+            if let Some(p) = cadcraft_doc::duct_of(e).filter(|p| !p.covers.is_empty()) {
+                data = format!("{:?} {:?}", p.gaps_mm, p.diameter_mm);
+            }
+            all.push(format!(
+                "{} {:.1} {:.1} {:.3} {} {marks:?} {data}",
+                e.common.layer,
+                i.insert.x + 0.01,
+                i.insert.y + 0.01,
+                i.rotation.sin() + 0.0001,
+                i.scale.x
+            ));
+        }
+        all.sort();
+        all
+    };
+    let drawn = objects(s.doc().unwrap());
+    assert!(drawn.len() == 18 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    let back = objects(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap());
+    for (a, b) in drawn.iter().zip(&back) {
+        assert_eq!(a, b);
+    }
+    assert_eq!(back.len(), drawn.len());
+}
