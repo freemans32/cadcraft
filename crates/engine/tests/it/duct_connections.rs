@@ -93,3 +93,35 @@ fn ducts_are_no_smaller_than_the_drawing_says_and_the_terminal_gets_a_reducer() 
     assert!(s.execute("ductsize", &json!({ "minDiameter": 9000 })).is_err());
     assert_eq!(s.doc().unwrap().duct_sizing.min_diameter_mm, 125.0, "a limit refused is not kept");
 }
+
+#[test]
+fn a_terminal_goes_to_the_flexible_duct_laid_to_it_not_to_the_run_that_stops_beside_it() {
+    // A 600 x 600 terminal 400 mm past the end of its branch, then one 250 mm off the side of the run; without and with its flexible duct.
+    for (at, foot) in [([400.0, 8000.0], [0.0, 8000.0]), ([250.0, 4000.0], [0.0, 4000.0])] {
+        let mut pressures = Vec::new();
+        for flexible in [false, true] {
+            let mut s = metric();
+            s.execute("ahuadd", &json!({ "at": [-1300, 0], "type": "supplyUnit" })).unwrap();
+            s.execute("ductadd", &json!({ "points": [[0, 0], foot], "diameter": 200 })).unwrap();
+            if at[1] < 8000.0 {
+                s.execute("ductadd", &json!({ "points": [foot, [0, 8000]], "diameter": 200 })).unwrap();
+                s.execute("airterminaladd", &json!({ "at": [0, 8000], "flow": 100, "air": "supply" })).unwrap();
+            }
+            s.execute("airterminaladd", &json!({ "at": at, "flow": 200, "air": "supply" })).unwrap();
+            let flex = flexible.then(|| {
+                s.execute("ductadd", &json!({ "points": [foot, at], "diameter": 200, "flexible": true })).unwrap()["handles"][0].clone()
+            });
+            let r = s.execute("ductsize", &json!({ "balanceTerminals": false })).unwrap();
+            let net = &r["networks"][0];
+            let said = net["warnings"].to_string();
+            assert!(!said.contains("leads to no terminal") && !said.contains("not connected"), "{at:?} {flexible}: {said}");
+            let segments = net["segments"].as_array().unwrap();
+            assert_eq!(net["totalFlow"].as_f64(), Some(if at[1] < 8000.0 { 300.0 } else { 200.0 }), "{at:?} {flexible}: {net}");
+            if let Some(flex) = flex {
+                assert!(segments.iter().any(|g| g["handle"] == flex && g["flow"] == 200.0), "the terminal is on its flexible duct: {net}");
+            }
+            pressures.push(net["requiredPressure"].as_f64().unwrap_or_else(|| panic!("{net}")));
+        }
+        assert!(pressures[1] > pressures[0], "{at:?}: the flexible duct loses pressure too: {pressures:?}");
+    }
+}
