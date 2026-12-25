@@ -2,7 +2,7 @@
 //! filters, the grouping and the totals, sees the rows, then lays the table in the drawing. With a schedule selected, it changes that one.
 
 use cadcraft_doc::{
-    EntityKind, EquipmentKind, Handle, OpeningKind, OpeningStyle, ScheduleColumn, ScheduleField, ScheduleFilter, ScheduleKind, ScheduleParams,
+    DoorKind, EntityKind, EquipmentKind, Frame, Glazing, Handle, OpeningKind, OpeningStyle, ScheduleColumn, ScheduleField, ScheduleFilter, ScheduleKind, ScheduleParams,
     ScheduleRows, ScheduleTest, schedule_of,
 };
 use egui::RichText;
@@ -94,7 +94,8 @@ fn words(kind: ScheduleKind) -> Vec<(&'static str, &'static str)> {
         ScheduleKind::Rooms => USES.to_vec(),
         ScheduleKind::Doors | ScheduleKind::Windows => {
             let kinds = OpeningKind::ALL.iter().zip(["Door", "Double door", "Window", "Bay"]).map(|(k, l)| (k.name(), l));
-            kinds.chain(OpeningStyle::ALL.iter().map(|s| (s.name(), style_label(*s)))).collect()
+            let made = Frame::ALL.map(Frame::material).into_iter().chain(Glazing::ALL.map(Glazing::describe)).chain(DoorKind::ALL.map(DoorKind::describe));
+            kinds.chain(OpeningStyle::ALL.iter().map(|s| (s.name(), style_label(*s)))).chain(made.map(|m| (m, m))).collect()
         }
         ScheduleKind::Slabs => vec![("floor", "Floor slab"), ("roof", "Roof slab"), ("foundation", "Foundation slab")],
         ScheduleKind::Equipment => EquipmentKind::ALL.iter().map(|k| (k.name(), crate::palettes::building::equipment_kind_label(*k))).collect(),

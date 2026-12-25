@@ -11,7 +11,8 @@ use std::f64::consts::PI;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::{AIR_HEAT, DoorKind, Glazing, HeatLoadSettings, invalid};
+use super::heat_load::Hole;
+use super::{AIR_HEAT, Glazing, HeatLoadSettings, OpeningHeat, invalid};
 use crate::{Handle, Result};
 
 /// The latent heat of the water of 1 m³/h of air, W per g/kg: 1.2 kg/m³ × 2500 kJ/kg / 3600.
@@ -205,6 +206,11 @@ impl CoolingSettings {
         self.solar_factor.unwrap_or_else(|| glazing_g(heat.glazing()) * self.shading.factor())
     }
 
+    /// The solar factor of one opening: that of its own glass, else the general one.
+    pub fn g_of(&self, heat: &HeatLoadSettings, opening: &OpeningHeat) -> f64 {
+        opening.glazing.map_or_else(|| self.g(heat), |g| glazing_g(g) * self.shading.factor())
+    }
+
     /// The outdoor temperature at solar hour `h`, °C: a sine over the day, the hottest at 15 h.
     pub fn outdoor_c(&self, h: f64) -> f64 {
         self.outdoor_max_c - self.daily_range_k / 2.0 * (1.0 - (2.0 * PI * (h - 15.0) / 24.0).cos())
@@ -374,6 +380,7 @@ impl crate::Drawing {
         let g = c.g(heat);
         let rooms = self.rooms_in_plan();
         let openings = self.openings_in_plan(rooms.first().map(|r| r.1.units).unwrap_or_default(), heat.drawn_window_height_mm);
+        let heats: Vec<OpeningHeat> = openings.iter().map(|(_, o)| heat.opening_heat(&u, o)).collect();
         let x_out = humidity_ratio(c.outdoor_max_c, c.outdoor_rh);
         let mut out = CoolLoad {
             rooms: Vec::new(),
@@ -393,11 +400,9 @@ impl crate::Drawing {
             let volume = area * height;
             let inside = p.summer_c();
             let x_in = humidity_ratio(inside, c.inside_rh);
-            let env = self.envelope(p, outline, &rooms, *h, &openings, height);
+            let env = self.envelope(p, outline, &rooms, *h, (&openings, &heats), height);
             // Glazed doors take the sun as windows do.
-            let glazed: Vec<(f64, Vec2)> =
-                env.windows.iter().copied().chain(env.doors.iter().copied().filter(|_| heat.door == DoorKind::Glazed)).collect();
-            let solid: Vec<(f64, Vec2)> = env.doors.iter().copied().filter(|_| heat.door != DoorKind::Glazed).collect();
+            let (glazed, solid): (Vec<Hole>, Vec<Hole>) = env.windows.iter().chain(&env.doors).copied().partition(|o| o.heat.glazed);
             let roof = slabs.roof(&rooms, k, area, heat, u.roof);
             let unheated_ua: f64 = env.unheated.iter().map(|w| w.0 * heat.unheated_wall_u(w.1, u.wall.value)).sum();
             let envelope_m2 = env.walls_m2() + env.windows_m2() + env.doors_m2() + roof.m2;
@@ -418,15 +423,15 @@ impl crate::Drawing {
                 let sol_air = |i: f64| te + c.absorptance * i / 25.0 - inside;
                 let occupied = c.occupied(hour);
                 let mut l = HourLoad { hour, outdoor_c: te, ..Default::default() };
-                for (a, dir) in &glazed {
-                    l.solar_w += a * g * on_wall(c, facing(c, *dir), hf) * c.storage;
-                    l.envelope_w += a * u.window.value * dt;
+                for o in &glazed {
+                    l.solar_w += o.m2 * c.g_of(heat, &o.heat) * on_wall(c, facing(c, o.out), hf) * c.storage;
+                    l.envelope_w += o.m2 * o.heat.u * dt;
                 }
                 for (a, dir, style_u) in &env.walls {
                     l.envelope_w += a * heat.outer_wall_u(*style_u, u.wall.value) * sol_air(on_wall(c, facing(c, *dir), hf));
                 }
-                for (a, dir) in &solid {
-                    l.envelope_w += a * u.door.value * sol_air(on_wall(c, facing(c, *dir), hf));
+                for o in &solid {
+                    l.envelope_w += o.m2 * o.heat.u * sol_air(on_wall(c, facing(c, o.out), hf));
                 }
                 l.envelope_w += unheated_ua * heat.unheated_b * dt;
                 l.envelope_w += roof.ua * sol_air(on_roof(c, hf));

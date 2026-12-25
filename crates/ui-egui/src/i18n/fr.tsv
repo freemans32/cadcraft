@@ -5846,3 +5846,24 @@ echo	Cannot find slab style "{a}".	Style de dalle « {a} » introuvable.
 echo	Roof: U {a} W/(m².K) from the layers of {b} ({c} m²)	Toiture : U {a} W/(m².K) d'après les couches de {b} ({c} m²)
 echo	Lowest floor: U {a} W/(m².K) from the layers of {b} ({c} m²)	Plancher bas : U {a} W/(m².K) d'après les couches de {b} ({c} m²)
 	To choose (else the roof slab drawn)	À choisir (sinon la dalle dessinée)
+	As the heating load has it	Comme dans le bilan
+	Kind of door	Type de porte
+	Frame	Menuiserie
+	Wood	Bois
+	Wood and metal	Bois et métal
+	Uw of the maker (W/(m².K))	Uw du fabricant (W/(m².K))
+	Ud of the maker (W/(m².K))	Ud du fabricant (W/(m².K))
+	U counted (W/(m².K))	U compté (W/(m².K))
+	Uw or Ud (W/(m².K))	Uw ou Ud (W/(m².K))
+	Double 4/6/4, air	Double 4/6/4, air
+	Double 4/16/4, air, low emissivity	Double 4/16/4, air, peu émissif
+	Double 4/16/4, argon, low emissivity	Double 4/16/4, argon, peu émissif
+	Triple, argon, low emissivity	Triple, argon, peu émissif
+	typed on them	tapé sur elles
+	Windows with their own values: U {u} W/(m².K), {m} ({a} m²).	Fenêtres qui ont leurs propres valeurs : U {u} W/(m².K), {m} ({a} m²).
+	Doors with their own values: U {u} W/(m².K), {m} ({a} m²).	Portes qui ont leurs propres valeurs : U {u} W/(m².K), {m} ({a} m²).
+	The U of a window or a door is 0.1 to 10 W/(m².K).	Le U d'une fenêtre ou d'une porte va de 0,1 à 10 W/(m².K).
+	A bay is a hole: it has no frame, no glass and no U.	Une baie libre est un trou : elle n'a ni menuiserie, ni vitrage, ni U.
+	Only a door has a kind of door.	Seule une porte a un type de porte.
+echo	Windows with their own values: U {a} W/(m².K) ({b}), {c} m²	Fenêtres qui ont leurs propres valeurs : U {a} W/(m².K) ({b}), {c} m²
+echo	Doors with their own values: U {a} W/(m².K) ({b}), {c} m²	Portes qui ont leurs propres valeurs : U {a} W/(m².K) ({b}), {c} m²

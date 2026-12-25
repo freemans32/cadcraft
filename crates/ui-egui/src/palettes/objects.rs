@@ -2,6 +2,7 @@
 //! terminals): when the selection is only such objects of one kind, a group of their own parameters, each change running the object's edit
 //! command so the object is regenerated, as the command line would.
 
+pub(crate) mod opening_thermal;
 mod supports;
 
 use cadcraft_doc::{
@@ -2297,6 +2298,7 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             });
         }
     }
+    action = opening_thermal::thermal_rows(ui, d, &ids, openings, bad).or(action);
     // How far its leaves are open, and the outer sill of a window.
     let sliding = openings.iter().all(|o| o.style == OpeningStyle::Sliding);
     let swings = openings.iter().all(|o| o.turns().0);

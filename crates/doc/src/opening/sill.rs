@@ -1,5 +1,5 @@
 //! What finishes a window outside: its sill and what it is made of, the flashing that covers it and the drip of the leaves; and the window styles,
-//! which are these choices under a name.
+//! which are these choices, with the frame, the glass and the U of the window, under a name.
 
 use std::collections::BTreeMap;
 
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::joinery::{line, outline};
 use super::{OpeningKind, OpeningParams, OpeningStyle, WINDOW_LAYER};
-use crate::ventilation::HvacPiece;
+use crate::ventilation::{HvacPiece, OpeningThermal};
 
 /// How far the sill of a new window stands out of the wall and goes past each side, mm.
 pub const SILL_OUT_MM: f64 = 45.0;
@@ -85,6 +85,7 @@ pub struct WindowFinish {
     pub sill_over_mm: f64,
     pub flashing_mm: f64,
     pub drip: bool,
+    pub thermal: OpeningThermal,
 }
 
 impl OpeningParams {
@@ -114,12 +115,14 @@ impl OpeningParams {
             sill_over_mm: self.sill_over_mm,
             flashing_mm: self.flashing_mm,
             drip: self.drip,
+            thermal: self.thermal,
         }
     }
 
     pub fn set_finish(&mut self, f: &WindowFinish) {
         self.sill_kind = Some(f.sill_kind);
         (self.sill_out_mm, self.sill_over_mm, self.flashing_mm, self.drip) = (f.sill_out_mm, f.sill_over_mm, f.flashing_mm, f.drip);
+        self.thermal = f.thermal;
     }
 
     /// The outer sill, a band standing out of the face away from the side the leaves swing to, longer than the opening at both ends, with the joints

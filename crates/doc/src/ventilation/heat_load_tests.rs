@@ -117,7 +117,7 @@ fn a_cadcraft_wall_takes_the_u_of_its_layers_and_insulation_lowers_it() {
 #[test]
 fn the_detailed_method_works_out_uw_and_its_bridges_follow_where_the_insulation_is() {
     // The Uw worked out from glass and frame lands near the table's for the same window.
-    let worked = uw_worked_out(Glazing::DoubleArgon, Frame::Pvc);
+    let worked = uw_worked_out(Glazing::DoubleArgon, Frame::Pvc).unwrap();
     assert!((worked - 1.4).abs() < 0.3, "{worked}");
     assert!(uw_worked_out(Glazing::Single, Frame::Metal) > uw_worked_out(Glazing::TripleArgon, Frame::Pvc));
     // B, between two rooms, has partitions meeting its outer walls: lining inside, its floors and partitions cut the insulation;

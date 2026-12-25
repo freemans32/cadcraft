@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use cadcraft_doc::{
-    Drawing, EntityKind, Handle, OpeningKind, OpeningParams, OpeningStyle, SillKind, WallHit, WallUnits, WindowFinish, opening_of, preview_entities,
+    DoorKind, Drawing, EntityKind, Frame, Glazing, Handle, OpeningKind, OpeningParams, OpeningStyle, SillKind, WallHit, WallUnits, WindowFinish, opening_of, preview_entities,
 };
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -25,7 +25,9 @@ pub fn specs() -> Vec<CommandSpec> {
                  openDeg? (how far the leaves are open: 0 to 180 degrees, or 0 to 100 percent of a sliding one), sillOut? | sillOver? (mm the outer sill of a window \
                  stands out of the wall and goes past the opening), sillKind?: none|concrete|stone|terracotta|brick|aluminium|zinc (what the outer sill is made of), \
                  flashing? (mm the sheet over the sill stands out of the wall, 0: none), drip? (true: a drip at the foot of the leaves), windowStyle? (the name of a \
-                 window style of the drawing, whose sill, flashing and drip it takes)} → {handle, type}",
+                 window style of the drawing, whose sill, flashing, drip and thermal choices it takes), frame?: metalBreak|metal|pvc|wood|woodMetal and glazing?: \
+                 single|doubleOld|doubleLowE|doubleArgon|tripleArgon (of a window or a glazed door), doorKind?: glazed|insulated|wood|metal (of a door), u? (W/(m².K): the Uw \
+                 or Ud of the maker, before the others; null or left out for these four: the general choice of the heating load)} → {handle, type}",
             )
             .interactive(|s| Ok(Box::new(OpeningAddM::new(s)))),
         CommandSpec::new("cornerwindow", "Corner Window", run_corner)
@@ -43,9 +45,9 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(ConvertM::new(s)))),
         CommandSpec::new("openingedit", "Edit Opening", run_edit).params(
-            "{handle | handles, type?, style?, width? | height? | sill? (mm), fireRating? (30, 60, 90, 120 or null), showFire?, flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, distance? (mm from `from` to the nearest \
-             edge), from?: start|end, windowStyle? (the windows take the sill, flashing and drip of that style; empty: they leave their style), saveStyle? (the sill, flashing and \
-             drip of the first window are kept under that name, and every window of that style takes them)} → {changed}",
+            "{handle | handles, type?, style?, width? | height? | sill? (mm), fireRating? (30, 60, 90, 120 or null), showFire?, flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, frame?, glazing?, doorKind?, u? (as OPENINGADD, null for the general choice of the heating load), distance? (mm from `from` to the nearest \
+             edge), from?: start|end, windowStyle? (the windows take the sill, flashing, drip and thermal choices of that style; empty: they leave their style), saveStyle? (the sill, flashing, \
+             drip and thermal choices of the first window are kept under that name, and every window of that style takes them)} → {changed}",
         ),
     ]
 }
@@ -120,6 +122,25 @@ fn style_param(cmd: &str, p: &Value) -> Result<Option<OpeningStyle>> {
     }
 }
 
+/// `now`, or the word at `key` read by `parse`; `null` gives the general choice of the heating load back.
+fn thermal_word<T>(cmd: &str, p: &Value, key: &str, now: Option<T>, parse: fn(&str) -> Option<T>, all: &[&str]) -> Result<Option<T>> {
+    match p.get(key) {
+        None => Ok(now),
+        Some(Value::Null) => Ok(None),
+        Some(v) => v.as_str().and_then(parse).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is {} or null", all.join(", ")))),
+    }
+}
+
+/// The frame, the glass, the kind of door and the U of the maker, when they are given.
+fn thermal(cmd: &str, p: &Value, o: &mut OpeningParams) -> Result<()> {
+    let t = &mut o.thermal;
+    t.frame = thermal_word(cmd, p, "frame", t.frame, Frame::parse, &Frame::ALL.map(Frame::key))?;
+    t.glazing = thermal_word(cmd, p, "glazing", t.glazing, Glazing::parse, &Glazing::ALL.map(Glazing::key))?;
+    t.door = thermal_word(cmd, p, "doorKind", t.door, DoorKind::parse, &DoorKind::ALL.map(DoorKind::key))?;
+    t.u = if p.get("u").is_some_and(Value::is_null) { None } else { number(cmd, p, "u")?.or(t.u) };
+    Ok(())
+}
+
 /// How far the leaves are open, the outer sill, the flashing and the drip, when they are given; or those of a window style of `styles`. A window
 /// whose finish is changed by itself leaves its style.
 fn joinery(cmd: &str, p: &Value, o: &mut OpeningParams, styles: &BTreeMap<String, WindowFinish>) -> Result<()> {
@@ -139,6 +160,7 @@ fn joinery(cmd: &str, p: &Value, o: &mut OpeningParams, styles: &BTreeMap<String
     }
     o.validate().map_err(doc_err)?;
     let before = o.finish();
+    thermal(cmd, p, o)?;
     if let Some(name) = str_param(p, "windowStyle").map(str::trim)
         && o.kind == OpeningKind::Window
     {

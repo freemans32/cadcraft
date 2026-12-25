@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::{invalid, xdata};
+use super::{DoorKind, Frame, Glazing, invalid, xdata};
 use crate::{Entity, EntityKind, Handle, OpeningKind, RawTag, Result, Table, TableCell};
 
 /// The registered application name of a schedule's extended data.
@@ -89,7 +89,7 @@ const WALLS: &[ScheduleField] = &[
     amount("volume", "Volume without openings (m³)", 2),
 ];
 const OPENINGS: &[ScheduleField] =
-    &[text("tag", "Tag"), TYPE, text("style", "Style"), WIDTH, HEIGHT, number("sill", "Sill (mm)", 0), AREA, text("fire", "Fire rating")];
+    &[text("tag", "Tag"), TYPE, text("style", "Style"), WIDTH, HEIGHT, number("sill", "Sill (mm)", 0), AREA, text("fire", "Fire rating"), text("frame", "Material"), text("glazing", "Glazing"), number("u", "Uw or Ud (W/(m².K))", 2)];
 const SLABS: &[ScheduleField] =
     &[NAME, TYPE, text("style", "Style"), THICKNESS, number("elevation", "Altitude (mm)", 0), AREA, VOLUME, number("u", "U (W/(m².K))", 2)];
 const EQUIPMENT: &[ScheduleField] = &[
@@ -585,6 +585,8 @@ impl crate::Drawing {
             }
             ScheduleKind::Doors | ScheduleKind::Windows => {
                 let o = crate::opening_of(e)?;
+                let heat = self.heat_load.opening_heat(&self.heat_load.coefficients(), &o);
+                let own_frame = o.thermal.frame.filter(|_| heat.glazed).map(Frame::material);
                 if (o.kind == OpeningKind::Window) != (kind == ScheduleKind::Windows) || o.kind == OpeningKind::Bay {
                     return None;
                 }
@@ -597,6 +599,10 @@ impl crate::Drawing {
                     ("sill", o.sill_mm.into()),
                     ("area", (o.width_mm * o.height_mm / 1.0e6).into()),
                     ("fire", o.fire_text().into()),
+                    // What the opening says of itself: the general choice of the heating load is not a choice made for it.
+                    ("frame", o.thermal.door.filter(|_| !heat.glazed).map(DoorKind::describe).or(own_frame).unwrap_or("").into()),
+                    ("glazing", heat.glazing.map_or("", Glazing::describe).into()),
+                    ("u", heat.own.map_or_else(|| "".into(), |_| heat.u.into())),
                 ]
             }
             ScheduleKind::Slabs => {

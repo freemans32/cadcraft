@@ -357,7 +357,7 @@ pub fn load_value(h: &HeatLoad) -> Value {
     json!({
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
         "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "building": h.building_w(),
-        "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "slabs": h.slabs, "notCounted": not_counted(h),
+        "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "slabs": h.slabs, "openings": h.openings, "notCounted": not_counted(h),
         "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio)| json!({ "u": u, "ratio": ratio })),
     })
 }
@@ -419,6 +419,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             c.door.value
         ));
         s.echo(format!("Thermal bridges +{:.2} W/(m².K) ({})", c.bridges.value, source(c.bridges.source)));
+    }
+    for x in &load.openings {
+        let what = if x.door.is_some() { "Doors" } else { "Windows" };
+        s.echo(format!("{what} with their own values: U {:.2} W/(m².K) ({}), {:.1} m²", x.u, source(x.source), x.area_m2));
     }
     for x in &load.slabs {
         let what = if x.roof { "Roof" } else { "Lowest floor" };
