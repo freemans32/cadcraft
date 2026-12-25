@@ -8,7 +8,8 @@
    **Reste** : les murs d'épaisseur variable (aujourd'hui leur contour).
 3. **Fait** : poteaux et poutres, murs courbes, dalles et toits en pente.
 4. **Fait** : l'usage des locaux d'après leur nom ou leur type d'occupation, leurs températures, leurs occupants et leurs débits quand le fichier les donne.
-5. **Reste** : gaines, tuyaux, bouches et équipements d'une maquette de lots techniques.
+5. **Fait pour nos fichiers** : gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils électriques et mobilier reviennent tels qu'ils étaient, là où le fichier les place.
+   **Reste** : ceux des autres logiciels.
 
 ## Ce qui est lu
 

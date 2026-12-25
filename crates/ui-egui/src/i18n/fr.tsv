@@ -5569,6 +5569,7 @@ echo	IFC: not read as objects: {a} walls, {b} doors and windows, {c} rooms and {
 echo	IFC: {a} other objects (stairs, furniture, equipment…) are not read.	IFC : {a} autres objets (escaliers, mobilier, équipements…) ne sont pas lus.
 echo	IFC: the use of {a} rooms is not known: they are taken as offices with nobody in them, check them.	IFC : l'usage de {a} locaux n'est pas connu : ils sont pris comme des bureaux sans personne, à vérifier.
 echo	IFC: {a} rooms have a temperature, a flow or a number of people that cannot be used: it is left out.	IFC : {a} locaux ont une température, un débit ou un nombre de personnes inutilisable : il est laissé de côté.
+echo	IFC: {a} objects of the networks and equipment.	IFC : {a} objets des réseaux et équipements.
 echo	IFC: {a} columns and beams.	IFC : {a} poteaux et poutres.
 echo	IFC: {a} columns and beams are only outlines: they slope, or their section is not in the library.	IFC : {a} poteaux et poutres ne sont que des contours : ils sont en pente, ou leur section n'est pas dans la bibliothèque.
 echo	IFC: {a} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.	IFC : {a} murs ont une seule couche, le fichier n'en donnant pas qui leur aille : donnez leurs couches pour calculer leur U.
@@ -5576,7 +5577,7 @@ echo	IFC: {a} walls do not say which side their layers start from: check their o
 echo	IFC: {a} doors do not say how they open: check their hinges.	IFC : {a} portes ne disent pas comment elles s'ouvrent : vérifiez leurs gonds.
 	Building models (IFC)	Maquettes de bâtiment (IFC)
 	This file holds no IFC project.	Ce fichier ne contient aucun projet IFC.
-	No wall, room or slab could be read from this IFC file.	Aucun mur, local ni dalle n'a pu être lu dans ce fichier IFC.
+	No wall, room, slab, duct or equipment could be read from this IFC file.	Aucun mur, local, dalle, gaine ni équipement n'a pu être lu dans ce fichier IFC.
 	This IFC file refers to itself in circles.	Ce fichier IFC fait référence à lui-même en boucle.
 echo	IFC: only the level {a} is shown; choose another in the Architecture palette, Levels.	IFC : seul le niveau {a} est affiché ; choisissez-en un autre dans la palette Architecture, Niveaux.
 echo	IFC: {a} walls do not start at the floor of their level: they are drawn from it.	IFC : {a} murs ne partent pas du sol de leur niveau : ils sont dessinés à partir du sol.

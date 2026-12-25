@@ -5,12 +5,13 @@
 mod bent;
 mod layers;
 mod links;
+mod network;
 mod room;
 mod shape;
 mod step;
 mod structure;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadcraft_doc::{
     Common, Drawing, EntityKind, Handle, HvacUnits, Level, LwPolyline, OpeningKind, OpeningParams, OtherLevels, SlabKind, SlabParams, Space,
@@ -40,6 +41,11 @@ const OPENINGS: [&str; 4] = ["IFCDOOR", "IFCDOORSTANDARDCASE", "IFCWINDOW", "IFC
 /// Whether `bytes` are an IFC file's: a STEP file.
 pub(crate) fn is_ifc(bytes: &[u8]) -> bool {
     Step::is_step(bytes)
+}
+
+/// Whether the products of this type are parts of the building, read by their own type.
+fn is_building(k: &str) -> bool {
+    [WALLS.as_slice(), &SLABS, &OPENINGS, &["IFCCOLUMN", "IFCBEAM", "IFCSPACE", "IFCOPENINGELEMENT", "IFCSITE"]].iter().any(|l| l.contains(&k))
 }
 
 struct Storey {
@@ -124,6 +130,8 @@ struct Reader<'a> {
     links: Links,
     /// The columns and beams made.
     made_members: usize,
+    /// The objects of the networks made, by their entity.
+    read_others: HashSet<u64>,
     /// Degrees and flows in the file's units.
     measures: room::Measures,
 }
@@ -366,6 +374,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
         left: Left::default(),
         links: Links::of(&step),
         made_members: 0,
+        read_others: HashSet::new(),
         measures: room::Measures::of(&step),
     };
     r.read_storeys();
@@ -375,11 +384,12 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
     r.read_openings(&walls);
     r.read_structure();
     r.read_rooms();
+    r.read_networks();
     if step.exhausted() {
         return Err(IoError::Format("This IFC file refers to itself in circles.".into()));
     }
     if r.d.model.iter().next().is_none() {
-        return Err(IoError::Format("No wall, room or slab could be read from this IFC file.".into()));
+        return Err(IoError::Format("No wall, room, slab, duct or equipment could be read from this IFC file.".into()));
     }
     r.d.cleanup_walls(&Space::Model).map_err(|e| IoError::Format(e.to_string()))?;
     r.show_lowest();
@@ -395,6 +405,12 @@ impl Reader<'_> {
     /// The products of these types, in the order of the file.
     fn products(&self, kinds: &[&str]) -> Vec<u64> {
         kinds.iter().flat_map(|k| self.step().all(k)).copied().take(MAX_OBJECTS).collect()
+    }
+
+    /// Whether `id` is an object that stands somewhere: its sixth and seventh arguments are a placement and a shape.
+    fn is_product(&self, id: u64) -> bool {
+        let a = self.step().args(id);
+        a.len() >= 7 && arg(&a, 5).id().is_some_and(|p| self.step().kind(p) == "IFCLOCALPLACEMENT") && arg(&a, 6).id().is_some()
     }
 
     /// The body of a product, its points in the units of the file.
@@ -790,18 +806,11 @@ impl Reader<'_> {
             notes.push(format!("IFC: only the level {} is shown; choose another in the Architecture palette, Levels.", self.d.level_view.current));
         }
         let step = self.shapes.step;
-        // A product is what has a placement and a shape: its sixth and seventh arguments.
-        let read =
-            |k: &str| WALLS.contains(&k) || SLABS.contains(&k) || OPENINGS.contains(&k) || matches!(k, "IFCCOLUMN" | "IFCBEAM" | "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCSITE");
-        let others = step
-            .kinds()
-            .filter(|(k, _)| !read(k))
-            .flat_map(|(_, ids)| ids)
-            .filter(|id| {
-                let a = step.args(**id);
-                a.len() >= 7 && arg(&a, 5).id().is_some_and(|p| step.kind(p) == "IFCLOCALPLACEMENT") && arg(&a, 6).id().is_some()
-            })
-            .count();
+        let others = step.kinds().filter(|(k, _)| !is_building(k)).flat_map(|(_, ids)| ids);
+        let others = others.filter(|id| !self.read_others.contains(id) && self.is_product(**id)).count();
+        if !self.read_others.is_empty() {
+            notes.push(format!("IFC: {} objects of the networks and equipment.", self.read_others.len()));
+        }
         if others > 0 {
             notes.push(format!("IFC: {others} other objects (stairs, furniture, equipment…) are not read."));
         }

@@ -16,16 +16,20 @@ use std::fmt::Write as _;
 use cadcraft_geom::Vec2;
 
 use crate::ventilation::{
-    DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of,
+    AccessoryKind, DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of,
 };
 use crate::{Drawing, EntityKind, Handle, OpeningKind, OpeningParams, Result, level_of, opening_of, wall_of};
 
 /// Most building elements one file holds.
 /// The property that keeps the whole of a CADCraft object, for CADCraft to read it back as it was.
 pub const IFC_DATA_PROPERTY: &str = "CADCraftData";
+/// The property that keeps the scale of a mirrored or stretched object: "x y".
+pub const IFC_SCALE_PROPERTY: &str = "CADCraftScale";
 const MAX_ELEMENTS: usize = 200_000;
 /// The altitude a terminal or a run is given when nothing says where it is, mm (as a section puts it), and the height of a space, mm.
 const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
+/// The height of a riser that does not say it, mm.
+const DEFAULT_STOREY_MM: f64 = 3000.0;
 const DEFAULT_SPACE_HEIGHT_MM: f64 = 2500.0;
 
 /// The IFC alphabet of the 22-character identifiers.
@@ -217,6 +221,12 @@ impl Step {
     }
 
     /// A profile along a run from `a` to `b` (millimetres, the centre of the section at height `z`): round, or `across` wide and `tall` high.
+    /// An upright round shape, `wide` across, from `z` up by `tall`.
+    fn post(&mut self, at: Vec2, wide: f64, z: f64, tall: f64) -> Vec<usize> {
+        let ring: Vec<Vec2> = (0..24u8).map(|k| at + Vec2::from_angle(f64::from(k) * std::f64::consts::TAU / 24.0) * (wide / 2.0)).collect();
+        self.extruded_outline(&ring, &[], z, tall).into_iter().collect()
+    }
+
     fn run_solid(&mut self, a: Vec2, b: Vec2, z: f64, round: Option<f64>, rect: (f64, f64)) -> Option<usize> {
         let length = a.dist(b);
         if !(length.is_finite() && length > 1.0) {
@@ -347,8 +357,24 @@ impl Ctx {
     fn keep_data(&mut self, element: usize, e: &crate::Entity) {
         if let Ok(json) = serde_json::to_string(&e.common.xdata) {
             let data = self.s.add(format!("IFCPROPERTYSINGLEVALUE('{IFC_DATA_PROPERTY}',$,IFCTEXT({}),$)", step_text(&json)));
-            self.property_set(element, "CADCRAFT_Data", &[data], "data", e.handle);
+            let mut kept = vec![data];
+            if let EntityKind::Insert(i) = &e.kind
+                && (i.scale.x, i.scale.y) != (1.0, 1.0)
+            {
+                kept.push(self.s.add(format!("IFCPROPERTYSINGLEVALUE('{IFC_SCALE_PROPERTY}',$,IFCTEXT('{} {}'),$)", i.scale.x, i.scale.y)));
+            }
+            self.property_set(element, "CADCRAFT_Data", &kept, "data", e.handle);
         }
+    }
+
+    /// What `write` adds, in axes at `at` turned by `angle`: the place of the element is then that of its block.
+    fn placed(&mut self, at: Vec2, angle: f64, write: impl FnOnce(&mut Ctx) -> Option<usize>) -> Option<usize> {
+        let x = Vec2::from_angle(angle);
+        let axis = self.s.axis3((at.x, at.y, 0.0), Some((0.0, 0.0, 1.0)), Some((x.x, x.y, 0.0)));
+        let world = std::mem::replace(&mut self.world, axis);
+        let element = write(self);
+        self.world = world;
+        element
     }
 
     /// What a room is for and what it needs, in the sets of properties made for it: its use and its occupants, its temperatures, its flow.
@@ -667,18 +693,78 @@ impl Drawing {
             };
             let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + hgt / 2.0;
             let round = (p.shape == crate::ventilation::DuctShape::Round).then_some(p.diameter_mm);
-            let solids: Vec<usize> = cx.s.run_solid(a * mm, b * mm, z, round, (w, hgt)).into_iter().collect();
-            cx.element(("IFCDUCTSEGMENT", "$", ""), &format!("Duct {}", p.size_label()), h, layer, &solids)
+            cx.placed(a * mm, rot, |cx| {
+                let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, round, (w, hgt)).into_iter().collect();
+                cx.element(("IFCDUCTSEGMENT", "$", ""), &format!("Duct {}", p.size_label()), h, layer, &solids)
+            })
         } else if let Some((p, a, b)) = self.pipe_ends(h) {
             let diameter = p.dn_mm + 2.0 * p.insulation_mm;
             let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + diameter / 2.0;
-            let solids: Vec<usize> = cx.s.run_solid(a * mm, b * mm, z, Some(diameter), (0.0, 0.0)).into_iter().collect();
-            cx.element(("IFCPIPESEGMENT", "$", ""), p.service.name(), h, layer, &solids)
+            cx.placed(a * mm, rot, |cx| {
+                let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, Some(diameter), (0.0, 0.0)).into_iter().collect();
+                cx.element(("IFCPIPESEGMENT", "$", ""), p.service.name(), h, layer, &solids)
+            })
         } else if let Some((p, a, b)) = self.cable_ends(h) {
-            let solids: Vec<usize> = cx.s.run_solid(a * mm, b * mm, DEFAULT_ALTITUDE_MM + 100.0, Some(20.0), (0.0, 0.0)).into_iter().collect();
-            cx.element(("IFCCABLESEGMENT", "$", ""), &p.circuit, h, layer, &solids)
-        } else {
+            cx.placed(a * mm, rot, |cx| {
+                let along = Vec2::X * (a.dist(b) * mm);
+                let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, along, DEFAULT_ALTITUDE_MM + 100.0, Some(20.0), (0.0, 0.0)).into_iter().collect();
+                cx.element(("IFCCABLESEGMENT", "$", ""), &p.circuit, h, layer, &solids)
+            })
+        } else if space_of(e).is_some() {
             self.ifc_equipment(cx, e, h, layer, (at, rot))
+        } else {
+            cx.placed(at, rot, |cx| self.ifc_networks(cx, e, h, layer).or_else(|| self.ifc_equipment(cx, e, h, layer, (Vec2::ZERO, 0.0))))
+        }
+    }
+
+    /// The risers, accessories and trunkings among the objects, in the axes of their block.
+    fn ifc_networks(&self, cx: &mut Ctx, e: &crate::Entity, h: Handle, layer: &str) -> Option<usize> {
+        let mm = cx.mm;
+        let middle = |outline: &[Vec2]| cadcraft_geom::polygon_centroid(outline).or(outline.first().copied()).unwrap_or(Vec2::ZERO) * mm;
+        if let Some(p) = crate::riser_of(e) {
+            // A riser not sized yet is as wide as its shaft shows.
+            let tall = p.height_mm.unwrap_or(DEFAULT_STOREY_MM);
+            let solid = match p.size {
+                Some(crate::RiserSize::Rectangular { width_mm, height_mm }) => cx.boxed(middle(&p.outline), 0.0, width_mm, height_mm, 0.0, tall),
+                Some(crate::RiserSize::Round { diameter_mm }) => cx.s.post(middle(&p.outline), diameter_mm, 0.0, tall),
+                None => cx.s.extruded_outline(&p.outline.iter().map(|v| *v * mm).collect::<Vec<_>>(), &[], 0.0, tall).into_iter().collect(),
+            };
+            cx.element(("IFCDUCTSEGMENT", "$", ""), &p.name, h, layer, &solid)
+        } else if let Some(p) = crate::pipe_riser_of(e) {
+            let tall = p.height_mm.unwrap_or(DEFAULT_STOREY_MM);
+            let mut at = middle(&p.outline);
+            let mut solids = Vec::new();
+            for l in &p.lines {
+                let wide = l.dn_mm + 2.0 * l.insulation_mm;
+                solids.extend(cx.s.post(at, wide, 0.0, tall));
+                at.x += wide + 50.0;
+            }
+            cx.element(("IFCPIPESEGMENT", "$", ""), &p.name, h, layer, &solids)
+        } else if let Some(p) = crate::accessory_of(e) {
+            let class = match p.kind {
+                AccessoryKind::Damper => ("IFCDAMPER", ".BALANCINGDAMPER."),
+                AccessoryKind::FireDamper => ("IFCDAMPER", ".FIREDAMPER."),
+                AccessoryKind::MotorDamper => ("IFCDAMPER", ".CONTROLDAMPER."),
+                AccessoryKind::Silencer => ("IFCDUCTSILENCER", "$"),
+                AccessoryKind::FlexConnector => ("IFCDUCTFITTING", ".CONNECTOR."),
+                AccessoryKind::Hood => ("IFCAIRTERMINAL", "$"),
+                AccessoryKind::VavBox => ("IFCAIRTERMINALBOX", ".VARIABLEFLOWPRESSUREDEPENDANT."),
+                AccessoryKind::ConstantFlow => ("IFCAIRTERMINALBOX", ".CONSTANTFLOW."),
+            };
+            let z = p.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+            // A hood is drawn from its origin outwards, the others about it.
+            let at = if p.kind == AccessoryKind::Hood { Vec2::X * (p.length_mm / 2.0) } else { Vec2::ZERO };
+            let solids = cx.boxed(at, 0.0, p.length_mm, p.diameter_mm, z, p.height_mm.unwrap_or(p.diameter_mm));
+            cx.element((class.0, class.1, ""), &format!("{} {}", p.kind.name(), p.size_text()), h, layer, &solids)
+        } else if let Some(p) = crate::trunking_of(e) {
+            let z = p.level_mm.unwrap_or(0.0);
+            let solids = match p.rise_mm {
+                Some(rise) => cx.boxed(Vec2::ZERO, 0.0, p.width_mm, p.height_mm, z + rise.min(0.0), rise.abs()),
+                None => cx.boxed(Vec2::X * (p.length * mm / 2.0), 0.0, p.length * mm, p.width_mm, z, p.height_mm),
+            };
+            cx.element(("IFCCABLECARRIERSEGMENT", ".CABLETRUNKINGSEGMENT.", ""), "Trunking", h, layer, &solids)
+        } else {
+            None
         }
     }
 
