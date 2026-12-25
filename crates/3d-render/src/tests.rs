@@ -1124,3 +1124,21 @@ fn a_lift_fills_its_shaft_and_opens_on_every_floor() {
     // Two floors only for three levels: at both ends of its way.
     assert_eq!(doors(&ElevatorParams { stops: 2, ..p.clone() }).len(), 4);
 }
+
+/// The isometric view of a network is a drawing on the plan: the 3D view stays as it was without it.
+#[test]
+fn an_isometric_view_stands_in_no_scene() {
+    use cadcraft_doc::{DuctParams, HvacUnits, IsoViewParams};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let units = HvacUnits::of(&d);
+    let duct = DuctParams { level_mm: Some(2500.0), ..DuctParams::of_size(400.0, Some(200.0), units).unwrap() };
+    let h = d.add_duct(&Space::Model, Common::default(), duct, Vec2::ZERO, Vec2::new(4000.0, 0.0)).unwrap();
+    let seen = |d: &Drawing| {
+        let s = Scene::of_model(d);
+        (s.bounds(), s.tris.len(), s.segs.len())
+    };
+    let bare = seen(&d);
+    d.add_iso_view(&Space::Model, Common::default(), &IsoViewParams::new(&[h], true, units), Vec2::new(20000.0, 20000.0)).unwrap();
+    assert_eq!(seen(&d), bare);
+}

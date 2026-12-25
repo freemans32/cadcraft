@@ -40,8 +40,9 @@ pub const DEFAULT_ALTITUDE_MM: f64 = cadcraft_doc::USUAL_ALTITUDE_MM;
 /// The extended data of the reference of a 2D drawing of a view: it belongs to the plan and stands in no scene.
 pub const VIEW_APP: &str = "CADCRAFT_VIEW";
 
+/// Such a drawing, or the isometric view of a network.
 fn is_view(e: &Entity) -> bool {
-    e.common.xdata.iter().any(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(VIEW_APP))
+    e.common.xdata.iter().any(|t| t.code == 1001 && [VIEW_APP, cadcraft_doc::ISO_VIEW_APP].iter().any(|a| t.value.trim().eq_ignore_ascii_case(a)))
 }
 /// How far from a wall the symbol of a device is still on it, mm.
 const BESIDE_MM: f64 = 500.0;
