@@ -44,7 +44,7 @@ fn a_silencer_and_the_makers_spectrum_change_the_noise_of_the_rooms() {
     let base = level(&mut s, with(taken.clone()), "Far");
     s.execute("ductaccessoryadd", &json!({"at": [2500, 0], "type": "silencer"})).unwrap();
     let r = s.execute("ductnoise", &json!({})).unwrap();
-    assert!(r["silencers"] == 1 && r["silencersCounted"] == false, "{r}");
+    assert!(r["silencers"] == 1 && r["silentSilencers"].as_array().unwrap().len() == 1, "{r}");
     assert!((level(&mut s, with(Value::Null), "Far") - base).abs() < 1e-6);
     assert!((level(&mut s, with(taken), "Far") - (base - 5.0)).abs() < 1e-6);
     let maker = |x: f64| json!({"fanSpectrum": vec![x; 8]});
@@ -91,4 +91,21 @@ fn the_noise_of_a_terminal_and_of_a_damper_counts_once_typed_and_their_model_kee
     s.execute("ductaccessoryedit", &json!({"handle": damper, "noise": null})).unwrap();
     assert!((level(&mut s, fan.clone(), "Far") - quiet.1).abs() < 1e-9);
     assert!(s.execute("ductaccessoryedit", &json!({"handle": damper, "noise": [1, 2]})).is_err());
+}
+
+#[test]
+fn a_silencer_with_its_own_attenuation_needs_no_other() {
+    let mut s = plan(1.0);
+    let fan = json!({"fanSpectrum": vec![80; 8]});
+    let silencer = s.execute("ductaccessoryadd", &json!({"at": [2500, 0], "type": "silencer"})).unwrap()["handle"].clone();
+    let bare = level(&mut s, fan.clone(), "Far");
+    s.execute("ductaccessoryedit", &json!({"handle": silencer, "attenuation": vec![20; 8]})).unwrap();
+    let quiet = level(&mut s, fan.clone(), "Far");
+    assert!(quiet < bare - 10.0, "{quiet} < {bare}");
+    assert_eq!(s.execute("ductnoise", &fan).unwrap()["silentSilencers"], json!([]));
+    // Its own goes before the one given for all.
+    let both = level(&mut s, json!({"fanSpectrum": vec![80; 8], "silencer": vec![1; 8]}), "Far");
+    assert!((both - quiet).abs() < 1e-9);
+    let damper = s.execute("ductaccessoryadd", &json!({"at": [3500, 0], "type": "damper"})).unwrap()["handle"].clone();
+    assert!(s.execute("ductaccessoryedit", &json!({"handle": damper, "attenuation": vec![20; 8]})).is_err());
 }

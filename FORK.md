@@ -84,7 +84,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- **Restes** : vannes et clapets des IFC d'autres logiciels, murs d'épaisseur variable, atténuation propre à chaque silencieux. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
+- **Restes** : vannes et clapets des IFC d'autres logiciels, murs d'épaisseur variable. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 

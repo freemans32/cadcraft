@@ -419,14 +419,15 @@ pub(super) fn elec_number(
     });
 }
 
-/// The noise objects make themselves, typed from the maker's sheet: eight numbers, or nothing.
-fn noise_row(ui: &mut egui::Ui, cmd: &'static str, ids: &[String], values: Vec<Option<[f64; 8]>>, bad: &mut Option<String>, action: &mut Action) {
+/// The noise objects make themselves (`noise`) or take off (`attenuation`), typed from the maker's sheet: eight numbers, or nothing.
+fn noise_row(ui: &mut egui::Ui, (cmd, key): (&'static str, &str), ids: &[String], values: Vec<Option<[f64; 8]>>, bad: &mut Option<String>, action: &mut Action) {
+    let label = if key == "noise" { "Own noise (dB, 63 to 8000 Hz)" } else { "Attenuation (dB, 63 to 8000 Hz)" };
     let texts: Vec<String> = values.iter().map(|v| v.map_or(String::new(), |n| n.map(|x| x.to_string()).join(" "))).collect();
     let v = shared(&texts).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Own noise (dB, 63 to 8000 Hz)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("noise", ids)), v).filter(|t| t != VARIES) {
+    prop_row(ui, label, |ui| {
+        if let Some(t) = edit_field(ui, ui.scope_id().with((key, ids)), v).filter(|t| t != VARIES) {
             match crate::noisetab::eight(&t) {
-                Ok(n) => *action = Some((cmd, json!({ "handles": ids, "noise": n }))),
+                Ok(n) => *action = Some((cmd, json!({ "handles": ids, key: n }))),
                 Err(e) => *bad = Some(e),
             }
         }
@@ -2170,7 +2171,7 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
             prop_row(ui, "Check", |ui| read_only(ui, "Flow above the model's largest"));
         }
     }
-    noise_row(ui, "airterminaledit", &ids, ts.iter().map(|t| t.model.noise_db).collect(), bad, &mut action);
+    noise_row(ui, ("airterminaledit", "noise"), &ids, ts.iter().map(|t| t.model.noise_db).collect(), bad, &mut action);
     altitude_row(ui, "airterminaledit", &ids, ts.iter().map(|t| t.bottom_mm).collect(), bad, &mut action);
     action
 }
@@ -3463,7 +3464,10 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
         }
     });
     if accs.iter().all(|a| a.kind.is_noisy()) {
-        noise_row(ui, cmd, &ids, accs.iter().map(|a| a.noise_db).collect(), bad, &mut action);
+        noise_row(ui, (cmd, "noise"), &ids, accs.iter().map(|a| a.noise_db).collect(), bad, &mut action);
+    }
+    if accs.iter().all(|a| a.kind == AccessoryKind::Silencer) {
+        noise_row(ui, (cmd, "attenuation"), &ids, accs.iter().map(|a| a.attenuation_db).collect(), bad, &mut action);
     }
     if accs.iter().all(|a| a.kind == AccessoryKind::Hood) {
         // A hood's opening and its air (which sets its colour).

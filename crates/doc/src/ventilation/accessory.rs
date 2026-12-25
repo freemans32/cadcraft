@@ -252,6 +252,9 @@ pub struct AccessoryParams {
     /// The noise it makes itself, from its maker's sheet at its flow: sound power, dB from 63 to 8000 Hz.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noise_db: Option<[f64; 8]>,
+    /// A silencer's: what it takes off the noise, from its maker's sheet, dB from 63 to 8000 Hz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attenuation_db: Option<[f64; 8]>,
 }
 
 impl AccessoryParams {
@@ -267,6 +270,7 @@ impl AccessoryParams {
         check_label_height(self.label_height_mm)?;
         super::check_altitude(self.bottom_mm)?;
         super::check_noise(self.noise_db)?;
+        super::check_noise(self.attenuation_db)?;
         self.units.validate()?;
         if !(self.length_mm.is_finite() && self.length_mm > 0.0 && self.length_mm <= MAX_ACCESSORY_LENGTH_MM) {
             return Err(invalid(format!("An accessory is longer than 0 and at most {MAX_ACCESSORY_LENGTH_MM} mm.")));
