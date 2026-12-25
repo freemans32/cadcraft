@@ -513,10 +513,19 @@ pub struct OpeningChain {
     pub angle: f64,
     pub left: f64,
     pub right: f64,
-    /// Where the wall's piece starts and ends along the segment, and the edges of its openings (start, end, height in mm), in order; drawing units.
+    /// Where the wall's piece starts and ends along the segment, and its openings in order; drawing units.
     pub start: f64,
     pub end: f64,
-    pub openings: Vec<(f64, f64, f64)>,
+    pub openings: Vec<ChainedOpening>,
+}
+
+/// An opening of a chain: its edges along the segment, drawing units, its height and its sill, mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChainedOpening {
+    pub start: f64,
+    pub end: f64,
+    pub height_mm: f64,
+    pub sill_mm: f64,
 }
 
 impl crate::Drawing {
@@ -538,11 +547,11 @@ impl crate::Drawing {
                 openings: Vec::new(),
             });
             let half = p.width() / 2.0;
-            c.openings.push((hit.along - half, hit.along + half, p.height_mm));
+            c.openings.push(ChainedOpening { start: hit.along - half, end: hit.along + half, height_mm: p.height_mm, sill_mm: p.sill_mm });
         }
         let mut out: Vec<OpeningChain> = by.into_values().take(MAX_ROWS).collect();
         for c in &mut out {
-            c.openings.sort_by(|a, b| a.0.total_cmp(&b.0));
+            c.openings.sort_by(|a, b| a.start.total_cmp(&b.start));
         }
         out
     }
