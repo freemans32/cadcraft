@@ -24,6 +24,16 @@ impl Phase {
         }
     }
 
+    /// The name commands take.
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::All => "all",
+            Phase::New => "new",
+            Phase::Existing => "existing",
+            Phase::Demolish => "demolish",
+        }
+    }
+
     /// The phase a layer is in: new when its name has no phase suffix.
     pub fn of_layer(layer: &str) -> Phase {
         let up = layer.to_ascii_uppercase();

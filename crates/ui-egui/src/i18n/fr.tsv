@@ -5755,3 +5755,62 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.	Les unités sont lues dans les titres : mm, cm ou m, kW ou W, m³/h ou l/s. Sans unité : mm, kW, m³/h et kg.
 	A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.	Une ligne impossible à lire avec certitude est refusée, avec son numéro et la raison : corrige le fichier et choisis-le de nouveau.
 	Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.	Importe les modèles : ils restent dans ce dessin, dans Mes modèles de cet onglet et dans Propriétés, Modèle.
+	Schedule	Nomenclature
+	Schedule...	Nomenclature...
+	Air terminals	Bouches
+	Electrical devices	Appareils électriques
+	is	est
+	is not	n'est pas
+	contains	contient
+	at least	au moins
+	at most	au plus
+	is empty	est vide
+	is filled	est rempli
+	Sliding	Coulissant
+	Pocket	À galandage
+	Folding	Pliant
+	Tilting	Basculant
+	Centre parting	Ouverture centrale
+	Revolving	À tambour
+	Casement, one sash	Un vantail
+	Casement, two sashes	Deux vantaux
+	Fixed	Fixe
+	Skylight	Fenêtre de toit
+	Office	Bureau
+	Meeting room	Salle de réunion
+	Workshop	Atelier
+	Bathroom	Salle de bains
+	Utility room	Buanderie
+	Main room	Pièce principale
+	Apply to the selected table	Appliquer au tableau sélectionné
+	Place the table	Poser le tableau
+	{n} object(s) listed. The table follows the drawing.	{n} objet(s). Le tableau suit le dessin.
+	Title	Titre
+	Before	Avant
+	After	Après
+	Heading of the column {name}	Titre de la colonne {name}
+	Remove the column	Retirer la colonne
+	Add a column	Ajouter une colonne
+	The column the filter reads	La colonne que le filtre lit
+	The value compared	La valeur comparée
+	The values the drawing has	Les valeurs présentes dans le dessin
+	Remove the filter	Retirer le filtre
+	Add a filter	Ajouter un filtre
+	Sorted by	Trier par
+	The columns, from the first	Les colonnes, dans l'ordre
+	One row for those that say the same, their amounts added	Une seule ligne pour les lignes identiques, quantités additionnées
+	A last row with the totals	Une dernière ligne avec les totaux
+	No object of the drawing passes. Draw some, or change the objects or the filters.	Aucun objet du dessin ne passe. Dessinez-en, ou changez les objets ou les filtres.
+	{n} row(s) do not fit in a table and are left out: add a filter or group the rows.	{n} ligne(s) ne tiennent pas dans un tableau et sont laissées de côté : ajoutez un filtre ou regroupez les lignes.
+	A table of the objects you choose (rooms, doors, equipment...), with your columns, filters and totals. It follows the drawing.	Un tableau des objets que vous choisissez (locaux, portes, équipements...), avec vos colonnes, vos filtres et vos totaux. Il suit le dessin.
+	Area without openings (m²)	Surface sans les ouvertures (m²)
+	Volume without openings (m³)	Volume sans les ouvertures (m³)
+	Altitude (mm)	Altitude (mm)
+	Electric power (kW)	Puissance électrique (kW)
+	Noise (dB(A))	Bruit (dB(A))
+	Velocity (m/s)	Vitesse (m/s)
+	Supply or return	Départ ou retour
+	Water flow (m³/h)	Débit d'eau (m³/h)
+	Drain (mm)	Évacuation (mm)
+	Columns of the table	Colonnes du tableau
+	Change what it lists...	Modifier la nomenclature...

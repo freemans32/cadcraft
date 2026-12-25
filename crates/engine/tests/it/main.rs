@@ -322,6 +322,7 @@ mod arch_takeoff;
 mod plan_convert;
 mod plan_doors;
 mod pv;
+mod schedule;
 mod walls;
 mod wblock_pick;
 mod window_rotated_text;

@@ -482,6 +482,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "archtakeoff" => crate::quantitiesdlg::open,
         "structtakeoff" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Structure),
         "pipepartmodels" => crate::partlibdlg::open,
+        "schedule" => crate::scheduledlg::open,
         "equipmentimport" => crate::cataloguedlg::open,
         "wallstyleedit" => crate::wallstyledlg::open,
         _ => return None,

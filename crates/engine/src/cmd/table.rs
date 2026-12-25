@@ -5,6 +5,7 @@ mod breaks;
 mod cells;
 pub(crate) mod formula;
 mod paste;
+pub(crate) mod schedule;
 
 pub use cells::cell_under;
 pub(crate) use cells::{recalc, tablestyle_cell_style};
@@ -45,6 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{tsv: string, at?: [x,y], text_height?: number} → {handle, rows, cols}"),
     ]
     .into_iter()
+    .chain([schedule::spec()])
     .chain(cells::specs())
     .chain(breaks::specs())
     .collect()

@@ -85,7 +85,7 @@ pub fn is_tsv_table(text: &str) -> bool {
 }
 
 /// Build an `ACAD_TABLE` entity from parsed cell strings, sizing columns and rows cleanly.
-fn build_table(doc: &cadcraft_doc::Drawing, st: &TableStyle, at: Vec2, data: &[Vec<String>], text_height: Option<f64>) -> Table {
+pub(super) fn build_table(doc: &cadcraft_doc::Drawing, st: &TableStyle, at: Vec2, data: &[Vec<String>], text_height: Option<f64>) -> Table {
     let cols = data.first().map_or(1, Vec::len).max(1);
     let th = text_height.unwrap_or_else(|| if st.text_height.is_finite() && st.text_height > 0.0 { st.text_height } else { 2.5 });
     // Why: `cadcraft_render::table::layout` scales the resolved `Data` cell style's text height
@@ -169,15 +169,17 @@ pub(super) fn run_pastetable(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "handle": h.hex(), "rows": rows, "cols": cols }))
 }
 
-struct PasteTableM {
-    table: Table,
-    rows: usize,
-    cols: usize,
+pub(super) struct PasteTableM {
+    pub(super) table: Table,
+    /// The extended data of the table: what a schedule lists.
+    pub(super) xdata: Vec<cadcraft_doc::RawTag>,
+    pub(super) rows: usize,
+    pub(super) cols: usize,
 }
 
 impl Interactive for PasteTableM {
     fn name(&self) -> &'static str {
-        "PASTETABLE"
+        if self.xdata.is_empty() { "PASTETABLE" } else { "SCHEDULE" }
     }
     fn begin(&mut self, _s: &mut Session) -> Result<Step> {
         Ok(Step::Continue)
@@ -192,8 +194,13 @@ impl Interactive for PasteTableM {
                 let mut t = self.table.clone();
                 t.insert = v3(p);
                 let h = s.add_entity(EntityKind::Table(t))?;
+                if self.xdata.is_empty() {
+                    s.echo(format!("Pasted {}x{} table.", self.rows, self.cols));
+                } else {
+                    let tags = std::mem::take(&mut self.xdata);
+                    s.doc_mut()?.modify_entity(h, |e| e.common.xdata = tags)?;
+                }
                 s.set_selection(vec![h]);
-                s.echo(format!("Pasted {}x{} table.", self.rows, self.cols));
                 Ok(Step::Done)
             }
             _ => Ok(Step::Continue),
@@ -239,7 +246,7 @@ impl Session {
         let table = build_table(doc, &st, Vec2::ZERO, &data, text_height);
         self.last_paste_table = Some((tsv.to_string(), text_height));
         let enabled = crate::find_command("pastetable").map_or((|_| Ok(())) as fn(&Session) -> std::result::Result<(), String>, |c| c.enabled);
-        self.launch_interactive("pastetable", enabled, Box::new(PasteTableM { table, rows, cols }))
+        self.launch_interactive("pastetable", enabled, Box::new(PasteTableM { table, xdata: Vec::new(), rows, cols }))
     }
 }
 

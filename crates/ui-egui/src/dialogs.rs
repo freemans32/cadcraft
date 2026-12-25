@@ -52,6 +52,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "heatload" => crate::heatloaddlg::dialog(app, ctx, &mut open),
         "ductconvert" => crate::convertdlg::dialog(app, ctx, &mut open),
         "convertguide" => crate::convertguide::dialog(app, ctx, &mut open),
+        "schedule" => crate::scheduledlg::dialog(app, ctx, &mut open),
         "catalogue" => crate::cataloguedlg::dialog(app, ctx, &mut open),
         "partlib" => crate::partlibdlg::dialog(app, ctx, &mut open),
         "find" => crate::finddlg::dialog(app, ctx, &mut open),

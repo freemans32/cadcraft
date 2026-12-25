@@ -183,7 +183,7 @@ fn tag_letters(k: OpeningKind, french: bool) -> &'static str {
 }
 
 /// The length of a closed or open path, drawing units.
-fn path_length(points: &[cadcraft_geom::Vec2], closed: bool) -> f64 {
+pub(super) fn path_length(points: &[cadcraft_geom::Vec2], closed: bool) -> f64 {
     let open: f64 = points.windows(2).map(|w| w[0].dist(w[1])).sum();
     match (closed, points.first(), points.last()) {
         (true, Some(a), Some(b)) => open + a.dist(*b),

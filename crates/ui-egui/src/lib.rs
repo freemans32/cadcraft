@@ -51,6 +51,7 @@ pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
 pub mod cataloguedlg;
+pub mod scheduledlg;
 pub mod checksdlg;
 pub mod noisetab;
 pub mod circuitdlg;
@@ -529,6 +530,8 @@ pub struct CadApp {
     pub checks: checksdlg::State,
     /// The Pipework Part Library window while open ([`partlibdlg`]).
     pub part_lib: Option<partlibdlg::PartLibState>,
+    /// The Schedule window ([`scheduledlg`]).
+    pub schedule: Option<scheduledlg::ScheduleState>,
     /// The Import Equipment Catalogue window ([`cataloguedlg`]).
     pub catalogue: Option<cataloguedlg::CatalogueState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
@@ -685,6 +688,7 @@ impl CadApp {
             pv_dlg: Default::default(),
             checks: Default::default(),
             part_lib: None,
+            schedule: None,
             catalogue: None,
             hatch_dlg: None,
             array_dlg: None,

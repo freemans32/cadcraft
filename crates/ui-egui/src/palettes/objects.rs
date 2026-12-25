@@ -128,6 +128,11 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     if let [h] = sel
         && let Some(e) = d.entity(*h)
     {
+        if cadcraft_doc::schedule_of(e).is_some() {
+            group(ui, "Schedule");
+            // With no parameters, the command opens its window on the table selected.
+            return ui.button(crate::tl!("Change what it lists...")).clicked().then_some(("schedule", Value::Null));
+        }
         if let Some(c) = ceiling_of(e) {
             return ceiling_section(ui, sel, &c, bad);
         }
@@ -2094,7 +2099,7 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
 // Air terminals
 // =====================================================================================
 
-const KINDS: &[(&str, &str)] = &[
+pub(crate) const TERMINAL_KINDS: &[(&str, &str)] = &[
     ("louvre", "Louvre"),
     ("swirl", "Swirl diffuser"),
     ("transfer", "Transfer grille"),
@@ -2106,7 +2111,7 @@ const KINDS: &[(&str, &str)] = &[
 ];
 
 fn kind_label(k: TerminalKind) -> &'static str {
-    KINDS.iter().find(|(n, _)| *n == k.name()).map_or(VARIES, |(_, l)| l)
+    TERMINAL_KINDS.iter().find(|(n, _)| *n == k.name()).map_or(VARIES, |(_, l)| l)
 }
 
 fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[TerminalParams], bad: &mut Option<String>) -> Action {
@@ -2116,7 +2121,7 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
     group(ui, "Air Terminal");
     let kind = shared(&ts.iter().map(|t| t.model.kind).collect::<Vec<_>>());
     prop_row(ui, "Type", |ui| {
-        if let Some(k) = choice(ui, kind.map_or(VARIES, kind_label), KINDS) {
+        if let Some(k) = choice(ui, kind.map_or(VARIES, kind_label), TERMINAL_KINDS) {
             action = edit("type", json!(k));
         }
     });

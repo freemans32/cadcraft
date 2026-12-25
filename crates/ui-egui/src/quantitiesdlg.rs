@@ -79,7 +79,7 @@ pub fn open(app: &mut CadApp) {
     show_tab(app, Tab::Architecture);
 }
 
-fn lang() -> &'static str {
+pub(crate) fn lang() -> &'static str {
     if crate::i18n::current_language() == "fr" { "fr" } else { "en" }
 }
 
