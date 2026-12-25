@@ -3,8 +3,9 @@
 use cadcraft_geom::Vec2;
 
 use super::{
-    AccessoryParams, AhuParams, CableParams, DeviceParams, DuctParams, EquipmentParams, FurnitureParams, HvacUnits, PipeParams, PipeRiserParams,
-    RiserParams, SanitaryParams, TerminalParams, TrunkingParams,
+    AccessoryParams, AhuParams, CableParams, CeilingParams, ControlParams, CurtainParams, DeviceParams, DuctParams, EquipmentParams, FloorLoopParams,
+    FurnitureParams, HvacUnits, PartParams, PipeParams, PipeRiserParams, RailParams, RiserParams, RoofParams, SanitaryParams, StairParams,
+    TerminalParams, TrunkingParams,
 };
 use crate::{Common, Drawing, Handle, RawTag, Space};
 
@@ -21,7 +22,7 @@ macro_rules! placed {
 }
 
 impl Drawing {
-    /// Adds the duct, pipe, cable, riser, terminal, accessory, unit, equipment, fixture, device or furniture whose data are `tags`, its block at `at`
+    /// Adds the duct, pipe, cable, riser, terminal, accessory, unit, equipment, fixture, device, furniture, part, stair, ceiling, roof… whose data are `tags`, its block at `at`
     /// turned by `rotation`; `None` when they describe none of these, or one that cannot be used.
     pub fn add_placed(&mut self, common: Common, tags: &[RawTag], at: Vec2, rotation: f64) -> Option<Handle> {
         let units = HvacUnits::of(self);
@@ -44,8 +45,36 @@ impl Drawing {
             SanitaryParams => |p, _| self.add_sanitary(&model, common, &p, at, rotation).ok(),
             DeviceParams => |p, _| self.add_device(&model, common, &p, at, rotation).ok(),
             FurnitureParams => |p, _| self.add_furniture(&model, common, &p, at, rotation).ok(),
+            PartParams => |p, _| self.add_part(&model, common, &p, at, rotation).ok(),
+            ControlParams => |p, _| self.add_control(&model, common, &p, at, rotation).ok(),
+            StairParams => |p, _| self.add_stair(&model, common, p, at, rotation).ok(),
+            RailParams => |mut p: RailParams, k: f64| { p.path.iter_mut().for_each(|v| *v = *v * k); let h = self.add_rail(&model, common, p).ok(); self.set_down(h, at, rotation) },
+            CurtainParams => |mut p: CurtainParams, k: f64| { p.path.iter_mut().for_each(|v| *v = *v * k); let h = self.add_curtain(&model, common, p).ok(); self.set_down(h, at, rotation) },
+            CeilingParams => |mut p: CeilingParams, k: f64| {
+                p.outline.iter_mut().for_each(|v| *v = *v * k);
+                p.origin = p.origin * k;
+                let h = self.add_ceiling(&model, common, p).ok();
+                self.set_down(h, at, rotation)
+            },
+            RoofParams => |mut p: RoofParams, k: f64| { p.outline.iter_mut().for_each(|v| *v = *v * k); let h = self.add_roof(&model, common, p).ok(); self.set_down(h, at, rotation) },
+            FloorLoopParams => |mut p: FloorLoopParams, k: f64| {
+                p.outline.iter_mut().chain(p.avoid.iter_mut().flatten()).chain(&mut p.lead).for_each(|v| *v = *v * k);
+                let h = self.add_floor_loop(&model, common, p).ok();
+                self.set_down(h, at, rotation)
+            },
         );
         None
+    }
+
+    /// Puts an object drawn about the origin at `at`, turned by `rotation`.
+    fn set_down(&mut self, h: Option<Handle>, at: Vec2, rotation: f64) -> Option<Handle> {
+        let h = h?;
+        let put = self.modify_entity(h, |e| {
+            if let crate::EntityKind::Insert(i) = &mut e.kind {
+                (i.insert.x, i.insert.y, i.rotation) = (at.x, at.y, rotation);
+            }
+        });
+        put.ok().map(|_| h)
     }
 
     /// The marks where a duct passes under another name that other by its handle: `now` says what it has become in this drawing.

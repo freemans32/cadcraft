@@ -2,13 +2,16 @@
 //! family to open and check. What is written: the walls (one extruded footprint per straight piece of their centre line, arcs as short pieces), the
 //! slabs (with their holes), the columns and beams, the doors and windows, the spaces, the ducts, the pipes, the cables, the air handling units, the
 //! equipment, the air terminals, the furniture, the sanitary fixtures, the electrical devices and the photovoltaic fields (a solar device of one tilted plate per module; the
-//! inverters as transformers of the inverter type), each a swept solid (an extruded outline, or a profile
+//! inverters as transformers of the inverter type), the pipework parts, the control devices, the heated floors, the stairs, railings, curtain walls,
+//! ceilings and roofs, each a swept solid (an extruded outline, or a profile
 //! along a run) in millimetres, with a property set that says its layer and its handle. They sit on one building storey of one building on one site.
 //!
 //! What is not: the junctions of walls (each piece is written as it is, overlapping at the corners), the slopes of ducts and pipes, the fittings
 //! between runs. The file is written from the public description of the schema; it was not checked by a viewer, and says so in its header.
 //!
 //! The entity numbers, the coordinates and the identifiers are made from the drawing alone: the same drawing gives the same file.
+
+mod others;
 
 use std::fmt::Write as _;
 
@@ -712,7 +715,7 @@ impl Drawing {
         } else if space_of(e).is_some() {
             self.ifc_equipment(cx, e, h, layer, (at, rot))
         } else {
-            cx.placed(at, rot, |cx| self.ifc_networks(cx, e, h, layer).or_else(|| self.ifc_equipment(cx, e, h, layer, (Vec2::ZERO, 0.0))))
+            cx.placed(at, rot, |cx| self.ifc_networks(cx, e, h, layer).or_else(|| self.ifc_equipment(cx, e, h, layer, (Vec2::ZERO, 0.0))).or_else(|| self.ifc_others(cx, e, h, layer)))
         }
     }
 

@@ -525,9 +525,21 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         ("cableadd", json!({"points": [[18000, 3000], [21000, 3000]], "circuit": "TD1-C3"})),
         ("trunkingadd", json!({"points": [[0, 12000], [6000, 12000], [6000, 15000]], "usage": "electric"})),
         ("furnitureadd", json!({"at": [22000, 0], "rotation": 90})),
+        ("pipepartadd", json!({"at": [30000, 0], "kind": "isolationValve", "rotation": 90})),
+        ("pipepartadd", json!({"at": [30000, 3000], "kind": "boiler"})),
+        ("controladd", json!({"at": [30000, 6000], "kind": "co2"})),
+        ("stairadd", json!({"at": [35000, 0], "rotation": 30})),
+        ("railadd", json!({"points": [[35000, 5000], [38000, 5000], [38000, 7000]]})),
+        ("curtainadd", json!({"points": [[40000, 0], [46000, 0], [46000, 3000]]})),
+        ("ceilingadd", json!({"points": [[40000, 5000], [46000, 5000], [46000, 9000], [40000, 9000]], "angle": 20})),
+        ("roofadd", json!({"points": [[50000, 0], [60000, 0], [60000, 7000], [50000, 7000]], "kind": "gable"})),
     ] {
         s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     }
+    let floor = [[70000.0, 0.0], [74000.0, 0.0], [74000.0, 3000.0], [70000.0, 3000.0]].map(|p| cadcraft_doc::geom::Vec2::new(p[0], p[1])).to_vec();
+    let units = cadcraft_doc::HvacUnits::of(s.doc().unwrap());
+    let floor_loop = cadcraft_doc::FloorLoopParams::new("C1.1", floor, units);
+    s.doc_mut().unwrap().add_floor_loop(&cadcraft_doc::Space::Model, Default::default(), floor_loop).unwrap();
     let ducts: Vec<u64> = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::duct_of(e).is_some()).map(|e| e.handle.0).collect();
     s.execute("ductcross", &json!({"under": format!("{:X}", ducts[2]), "over": format!("{:X}", ducts[0])})).unwrap();
     let objects = |d: &Drawing| {
@@ -556,7 +568,7 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         all
     };
     let drawn = objects(s.doc().unwrap());
-    assert!(drawn.len() == 18 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
+    assert!(drawn.len() == 27 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
     let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
     check_step(&text);
     let back = objects(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap());
@@ -611,4 +623,27 @@ fn the_networks_of_another_program_are_read_in_their_shapes_at_their_altitude() 
     assert!(back.read_notes.iter().any(|n| n.contains("1 units and fixtures")), "{:?}", back.read_notes);
     assert!(back.model.iter().any(|e| e.common.layer == "IFC-OUTLINES"));
     assert!(back.read_notes.iter().any(|n| n.contains("1 terminals do not say their flow")), "{:?}", back.read_notes);
+}
+
+#[test]
+fn a_valve_of_another_program_is_put_on_the_pipe_it_is_in() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("pipeadd", &json!({"points": [[0, 0], [4000, 3000]], "service": "hotWater", "dn": 25, "altitude": 2.5})).unwrap();
+    s.execute("pipepartadd", &json!({"at": [2000, 1500], "kind": "checkValve"})).unwrap();
+    // No pipe goes through this one: which way it is and what it is on are not known.
+    s.execute("pipepartadd", &json!({"at": [2000, 9000], "kind": "checkValve"})).unwrap();
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    let back = cadcraft_io::read(text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other").as_bytes(), "theirs.ifc").unwrap();
+    let valves: Vec<_> = back
+        .model
+        .iter()
+        .filter_map(|e| match (&e.kind, cadcraft_doc::part_of(e)) {
+            (cadcraft_doc::EntityKind::Insert(i), Some(p)) => Some((p, i.insert, i.rotation)),
+            _ => None,
+        })
+        .collect();
+    let [(p, at, turn)] = valves.as_slice() else { panic!("one valve is read: {valves:?}") };
+    assert_eq!((p.kind, p.dn_mm), (cadcraft_doc::PartKind::CheckValve, Some(25.0)));
+    assert!((at.x - 2000.0).abs() < 1.0 && (at.y - 1500.0).abs() < 1.0 && (turn.tan() - 0.75).abs() < 1e-3, "{at:?} {turn}");
 }
