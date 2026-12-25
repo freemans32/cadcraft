@@ -561,6 +561,11 @@ fn what_goes_through_what_is_found_in_3d() {
     duct(&mut s, json!([[0, 0], [5000, 0], [5000, 4000]]), 2.5);
     let r = find(&mut s);
     assert_eq!(r["count"], 0, "ducts that meet at a corner are joined: {r}");
+    // Two corners on one run, whose elbows share its sides: nothing in the middle of it.
+    let mut two = new();
+    duct(&mut two, json!([[9675, 7050], [8500, 7050], [8500, 4700], [2300, 4700]]), 2.5);
+    let r = find(&mut two);
+    assert_eq!(r["count"], 0, "a run and the elbow at its end are joined: {r}");
     // Pipes across the first: through it, and 400 mm over it.
     let pipe = |s: &mut Session, x: f64, z: f64| {
         s.execute("pipeadd", &json!({"points": [[x, -2000], [x, 2000]], "service": "chilledWater", "dn": 50, "altitude": z})).unwrap()

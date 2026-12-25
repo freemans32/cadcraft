@@ -147,7 +147,8 @@ fn through(p: Vec3, q: Vec3, [a, b, c]: &[Vec3; 3]) -> Option<Vec3> {
     let (d, e1, e2) = (q - p, *b - *a, *c - *a);
     let n = d.cross(e2);
     let det = e1.dot(n);
-    if det.abs() < 1e-12 {
+    // Along the face or nearly (an elbow and the run it goes on from share their sides): where it goes through is anywhere.
+    if det.abs() <= 1e-6 * d.len() * e1.cross(e2).len() {
         return None;
     }
     let s = p - *a;
