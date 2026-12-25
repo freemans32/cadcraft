@@ -6593,3 +6593,43 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 	Text position Y	Position du texte Y
 	Text rotation	Rotation du texte
 	Top center	Haut centre
+	Enter pick mode	Saisissez le mode de sélection
+	Enter file name to import	Saisissez le nom du fichier à importer
+	Select nesting level	Sélectionnez le niveau d'imbrication
+	Enter a dimension style name, [?] or <select dimension>	Saisissez un nom de style de cote, [?] ou <sélectionnez une cote>
+	Enter a dimension style name, [?] or <select dimensions>	Saisissez un nom de style de cote, [?] ou <sélectionnez des cotes>
+	Enter text style(s) to list	Saisissez le ou les styles de texte à lister
+	Specify a spacing between the lines	Spécifiez l'espacement entre les lignes
+	Double hatch area?	Hachurer dans les deux sens ?
+	Specify first corner of the model area to show in the layout, or press ENTER for the whole drawing	Spécifiez le premier coin de la zone de l'espace objet à montrer dans la présentation, ou appuyez sur ENTRÉE pour tout le dessin
+	Enter page setup to plot with	Saisissez la mise en page à utiliser pour le tracé
+	Enter output device or [?]	Saisissez le périphérique de sortie ou [?]
+	Enter paper size or [?]	Saisissez le format de papier ou [?]
+	Which paper units?	Quelles unités de papier ?
+	Which drawing orientation?	Quelle orientation du dessin ?
+	Which plot area?	Quelle aire de tracé ?
+	Specify lower left corner of window	Spécifiez le coin inférieur gauche de la fenêtre
+	Specify upper right corner of window	Spécifiez le coin supérieur droit de la fenêtre
+	Enter view name	Saisissez le nom de la vue
+	Enter plot style table or [?] (. for none)	Saisissez la table de styles de tracé ou [?] (. pour aucune)
+	Which shade plot setting?	Quel réglage de tracé ombré ?
+	Enter output file name	Saisissez le nom du fichier de sortie
+	Specify the side to trim on	Spécifiez le côté à ajuster
+	Enter number of items to array	Saisissez le nombre d'éléments du réseau
+	Enter a copy mode option	Saisissez une option de mode de copie
+	Enter a justification option	Saisissez une option de justification
+	Enter a base point option for scaling	Saisissez une option de point de base pour l'échelle
+	Select a text object with the height to match	Sélectionnez un texte qui a la hauteur voulue
+	Enter name of text style	Saisissez le nom du style de texte
+	Specify full font name or font filename (TTF or SHX)	Spécifiez le nom complet de la police ou son fichier (TTF ou SHX)
+	Create annotative text style?	Créer un style de texte annotatif ?
+	Match text orientation to layout?	Aligner le texte sur la présentation ?
+	Specify paper text height	Spécifiez la hauteur du texte sur papier
+	Vertical?	Vertical ?
+echo	Specify {a} scale factor	Spécifiez le facteur d'échelle {a}
+echo	Really want layer "{a}" (the CURRENT layer) off?	Désactiver vraiment le calque « {a} » (le calque COURANT) ?
+echo	Enter plot scale (plotted {a}=drawing units)	Saisissez l'échelle de tracé ({a} tracés=unités de dessin)
+echo	Enter plot offset in {a} (x,y)	Saisissez le décalage du tracé en {a} (x,y)
+echo	Enter direction for angle {a}	Saisissez la direction de l'angle {a}
+echo	Linetype {a} is already loaded. Reload it?	Le type de ligne {a} est déjà chargé. Le recharger ?
+echo	UCS "{a}" already exists. Replace it?	Le SCU « {a} » existe déjà. Le remplacer ?

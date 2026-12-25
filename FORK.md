@@ -26,7 +26,7 @@ Guillaume a un forfait limité. Lis seulement les passages utiles (`grep`, `sed 
 
 ## Règle n° 4 : le français toujours disponible
 
-Tout texte affiché ajouté sur `perso` (menu, commande, Propriétés, boîte de dialogue) reçoit sa traduction française dans `crates/ui-egui/src/i18n/fr.tsv` dans le même commit. Les tests `french_menus_and_commands_are_fully_translated` et `french_first_prompts_of_commands_are_translated` vérifient les menus, les commandes et leur première question ; les libellés de Propriétés et les autres messages se vérifient à la main (un message avec des valeurs va en entrée `echo`, avec du texte entre deux valeurs).
+Tout texte affiché ajouté sur `perso` (menu, commande, Propriétés, boîte de dialogue) reçoit sa traduction française dans `crates/ui-egui/src/i18n/fr.tsv` dans le même commit. Les tests `french_menus_and_commands_are_fully_translated` et `french_first_prompts_of_commands_are_translated` vérifient les menus, les commandes et leur première question, et `every_marked_text_has_its_french_line` tout texte écrit avec `tl!`, `tf!` ou `i18n::t("…")` ; les libellés passés par une variable et les messages du moteur se vérifient à la main (un message avec des valeurs va en entrée `echo`, avec du texte entre deux valeurs).
 
 ## Les branches
 
