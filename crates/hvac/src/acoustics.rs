@@ -4,6 +4,7 @@
 //! The values are published estimates (`docs/fork/acoustique.md` says where each comes from): the maker's spectrum of the fan, when there is one, is
 //! worth more. The noise a diffuser or a damper makes itself is read on its data sheet: [`terminal_powers`] takes it in.
 
+use crate::lining::{LINING_REACH_M, lining_loss_per_m};
 use crate::{Fitting, HvacError, Network, NetworkReport, Result, checked};
 
 /// The octave bands, Hz.
@@ -139,6 +140,34 @@ impl DuctSize {
     }
 }
 
+/// What the wall of a duct has against noise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DuctWall {
+    #[default]
+    Bare,
+    /// Mineral wool round it: a rectangular one takes off twice what it does bare.
+    Wrapped,
+    /// Mineral wool in it, at least [`crate::LINING_MM`] thick.
+    Lined,
+}
+
+/// What a straight duct takes off over `length_m`, dB, whose high notes find a lining over `reach_m` of it only.
+fn walled_loss((size, wall): (DuctSize, DuctWall), length_m: f64, reach_m: f64) -> Spectrum {
+    let bare = duct_loss(size, length_m);
+    match (wall, size) {
+        (DuctWall::Wrapped, DuctSize::Rect(..)) => bare.map(|x| 2.0 * x),
+        (DuctWall::Lined, DuctSize::Rect(w, h)) => {
+            let lining = lining_loss_per_m(w, h).unwrap_or([0.0; 8]);
+            let mut out = bare;
+            for (b, (o, l)) in out.iter_mut().zip(lining).enumerate() {
+                *o += l * if b < 4 { length_m } else { length_m.min(reach_m) };
+            }
+            out
+        }
+        _ => bare,
+    }
+}
+
 /// What a bare steel duct takes off over `length_m`, dB.
 pub fn duct_loss(size: DuctSize, length_m: f64) -> Spectrum {
     let per_foot = |band: usize| match size {
@@ -199,18 +228,19 @@ pub fn room_level(powers: &[Spectrum], room: &Room) -> Result<Spectrum> {
     }))
 }
 
-/// The power that comes out of each terminal of a network, by segment: `fan` less what the way there takes off. `sizes`: of each segment as it is drawn;
-/// `extra`: what else each takes off (a silencer), dB; `made`: the noise made in each by what sits in it (a damper), dB, taken at its end.
+/// The power that comes out of each terminal of a network, by segment: `fan` less what the way there takes off. `ducts`: the size and the wall of each
+/// segment as it is drawn; `extra`: what else each takes off (a silencer), dB; `made`: the noise made in each by what sits in it (a damper), dB, taken at
+/// its end.
 pub fn terminal_powers(
     net: &Network,
     report: &NetworkReport,
-    sizes: &[DuctSize],
+    ducts: &[(DuctSize, DuctWall)],
     extra: &[Spectrum],
     made: &[Spectrum],
     fan: &Spectrum,
 ) -> Result<Vec<(usize, Spectrum)>> {
     let n = net.segments.len();
-    if report.segments.len() != n || sizes.len() != n || extra.len() != n || made.len() != n {
+    if report.segments.len() != n || ducts.len() != n || extra.len() != n || made.len() != n {
         return Err(HvacError::BadNetwork("a size and a result are needed for each segment".into()));
     }
     let flow = |k: usize| report.segments.get(k).map_or(0.0, |r| r.flow_m3h);
@@ -225,14 +255,23 @@ pub fn terminal_powers(
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by_key(|k| depth.get(*k).copied().unwrap_or(0));
     let mut out_of: Vec<Spectrum> = vec![*fan; n];
+    // How far the air has gone along a lining since the last bend.
+    let mut lined: Vec<f64> = vec![0.0; n];
     let mut found = Vec::new();
     for k in order {
-        let (Some(s), Some(size), Some(more), Some(made)) = (net.segments.get(k), sizes.get(k).copied(), extra.get(k), made.get(k)) else { continue };
+        let (Some(s), Some(duct), Some(more), Some(made)) = (net.segments.get(k), ducts.get(k).copied(), extra.get(k), made.get(k)) else { continue };
         let came = s.parent.and_then(|p| out_of.get(p)).copied().unwrap_or(*fan);
         let all = leaving.get(s.parent.unwrap_or(n)).copied().unwrap_or(0.0);
         let shared = if flow(k) > 0.0 && all > 0.0 { 10.0 * (all / flow(k)).log10() } else { 0.0 };
         let bends = s.fittings.iter().filter(|f| **f == Fitting::Elbow90).count() as f64;
-        let (straight, bend) = (duct_loss(size, s.length_m), elbow_loss(size.width()));
+        let size = duct.0;
+        let before = s.parent.and_then(|p| lined.get(p)).copied().unwrap_or(0.0);
+        let reach = (LINING_REACH_M - before).max(0.0) + bends * LINING_REACH_M;
+        if let Some(l) = lined.get_mut(k) {
+            let here = if duct.1 == DuctWall::Lined { s.length_m } else { 0.0 };
+            *l = if bends > 0.0 { here } else { before + here };
+        }
+        let (straight, bend) = (walled_loss(duct, s.length_m, reach), elbow_loss(size.width()));
         let level: Spectrum = std::array::from_fn(|b| {
             let at = |x: &Spectrum| x.get(b).copied().unwrap_or(0.0);
             at(&came) - shared - at(&straight) - bends * at(&bend) - at(more)
@@ -262,7 +301,7 @@ mod tests {
     fn powers(segments: Vec<Segment>, extra: f64) -> Vec<(usize, Spectrum)> {
         let net = Network { segments };
         let report = size_network(&net, &DesignCriteria::default()).unwrap();
-        let sizes: Vec<DuctSize> = report.segments.iter().map(|r| DuctSize::Round(r.diameter_mm)).collect();
+        let sizes: Vec<_> = report.segments.iter().map(|r| (DuctSize::Round(r.diameter_mm), DuctWall::Bare)).collect();
         let fan = fan_power(FanKind::Backward, report.total_flow_m3h, 200.0).unwrap();
         let mut more = vec![[0.0; 8]; sizes.len()];
         more[0] = [extra; 8];
@@ -287,6 +326,30 @@ mod tests {
             let fan = fan_power(FanKind::Backward, 600.0, 200.0).unwrap();
             assert!(sum(two.iter().map(|t| t.1[4])) < fan[4]);
         }
+    }
+
+    #[test]
+    fn a_lining_takes_off_more_and_its_high_notes_only_so_far_between_bends() {
+        let out = |segments: Vec<Segment>, wall: DuctWall| {
+            let net = Network { segments };
+            let report = size_network(&net, &DesignCriteria::default()).unwrap();
+            let n = net.segments.len();
+            let ducts = vec![(DuctSize::Rect(400.0, 300.0), wall); n];
+            terminal_powers(&net, &report, &ducts, &vec![[0.0; 8]; n], &vec![SILENCE; n], &[80.0; 8]).unwrap()[0].1
+        };
+        let one = |length: f64, wall| out(vec![run(None, length, Some(1000.0))], wall);
+        let (bare, wrapped, lined) = (one(10.0, DuctWall::Bare), one(10.0, DuctWall::Wrapped), one(10.0, DuctWall::Lined));
+        // Wool round the duct is the better of the two in the low notes only.
+        assert!((0..7).all(|b| lined[b] < bare[b] && wrapped[b] < bare[b]), "{lined:?} {wrapped:?} {bare:?}");
+        assert!((2..7).all(|b| lined[b] < wrapped[b]), "{lined:?} {wrapped:?}");
+        // Twice as long: the lining goes on taking the low notes, the high ones only as much as the bare steel.
+        let more = |wall, b: usize| one(10.0, wall)[b] - one(20.0, wall)[b];
+        assert!(more(DuctWall::Lined, 2) > more(DuctWall::Bare, 2) + 1.0);
+        assert!((more(DuctWall::Lined, 5) - more(DuctWall::Bare, 5)).abs() < 1e-9);
+        // Drawn in two pieces, it is the same duct; a bend lets the lining take them again.
+        let two = |fittings: Vec<Fitting>| out(vec![run(None, 5.0, None), Segment { fittings, ..run(Some(0), 5.0, Some(1000.0)) }], DuctWall::Lined);
+        assert!((0..8).all(|b| (two(vec![])[b] - lined[b]).abs() < 1e-9));
+        assert!(two(vec![Fitting::Elbow90])[5] < lined[5] - 10.0);
     }
 
     #[test]
