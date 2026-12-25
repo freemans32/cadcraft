@@ -11,6 +11,8 @@ repository = "https://github.com/storytold/craft-libs"
 # so the web build opens and saves DWG instead of saying to use DXF. acadrust uses `web-time` for its clocks, runs its parallel stages sequentially on
 # wasm32 and memory-maps files only on native targets. Kept here until craft-libs builds the bridge for wasm32; then the `[patch]` in the root
 # Cargo.toml and this directory go, and the `craft-dwg` revision moves.
+#
+# Second change, for speed only (the bytes written are the same): `proxy_transport::text_pairs` copies a value only when it has an escape.
 
 # acadrust is used unmodified, at the revision craft-libs pins; only FreeBSD aarch64 is left out (hakanaktt/acadrust#224).
 [target.'cfg(not(all(target_os = "freebsd", target_arch = "aarch64")))'.dependencies]

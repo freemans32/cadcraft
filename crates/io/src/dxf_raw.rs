@@ -2395,10 +2395,19 @@ fn plan_unknown(
         }
     }
     let ents_end = recs.iter().find(|r| r.sec == "ENTITIES" && r.kind == "ENDSEC").map(|r| r.start);
-    let endblk = |name: &str| {
-        let i = recs.iter().position(|r| r.sec == "BLOCKS" && r.kind == "BLOCK" && val(body(r), 2).is_some_and(|n| up(&n) == up(name)))?;
-        recs.iter().skip(i).find(|r| r.kind == "ENDBLK").map(|r| r.start)
-    };
+    // Where each block ends, by its name: a plan with thousands of blocks reads the records once, not once a block.
+    let mut ends: HashMap<String, usize> = HashMap::new();
+    let mut open: Vec<String> = Vec::new();
+    for r in recs {
+        if r.sec == "BLOCKS" && r.kind == "BLOCK" {
+            open.extend(val(body(r), 2).map(|n| up(&n)));
+        } else if r.kind == "ENDBLK" {
+            for name in open.drain(..) {
+                ends.entry(name).or_insert(r.start);
+            }
+        }
+    }
+    let endblk = |name: &str| ends.get(&up(name)).copied();
     let br = |name: &str| roles.get(&("BLOCK_RECORD".to_string(), up(name))).cloned();
     let first_at = |s: &cadcraft_doc::EntityStore| s.iter().find_map(|e| at.get(&e.handle.hex()).copied());
     // The LAYER and LTYPE tables as written: proxy graphics name layers and linetypes by their
