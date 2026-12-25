@@ -259,7 +259,7 @@ fn electrical_pages() -> Vec<Page> {
             intro: &[
                 "The current a cable carries is read in the table of its laying letter (B in conduit on a wall, C clipped direct, E multi-core on a tray, F single-core on a tray) and insulation (PVC 70 °C, PR 90 °C), for three loaded conductors, in free conditions at 30 °C.",
                 "It is multiplied by K = K1 × K2 × K3: K1 the way of laying, K2 the circuits laid together, K3 the ambient temperature. The smallest section whose corrected current is at least the rating of the breaker is chosen.",
-                "Source: Schneider Electric, technical supplement of the electrical distribution catalogue 2016/2017, pages A46 to A49. The standard (NF C 15-100, UTE C 15-105) decides; check the values there.",
+                "Source: Schneider Electric, technical supplement of the electrical distribution catalogue 2016/2017, pages A46 to A49. It is older than the NF C 15-100 series of August 2024, which decides, with the guide UTE C 15-105: check the values there.",
             ],
             tables: vec![
                 table("Copper, three loaded conductors (A)", &heads, capacity(Conductor::Copper)),

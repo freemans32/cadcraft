@@ -438,8 +438,8 @@ const HELPS: &[Help] = &[
         id: "Check Emergency Lighting",
         steps: &[
             "Place the emergency lights and the exit signs (Safety group) and draw the spaces, naming the escape routes (circulation, couloir, hall, escalier…) and giving each room its occupants.",
-            "The check says where nothing is drawn: an escape route with no emergency light or exit sign, and a room of 100 people or more, or with more than one person for 10 m², with no emergency light.",
-            "It checks the presence only. The levels and the autonomy are those of the arrêté of 14 December 2011 and of the standard NF EN 1838, to be confirmed.",
+            "It follows the arrêté of 14 December 2011 for workplaces. In an escape route: two units at least over 15 m, and 15 m at most between two. From 20 people: escape lighting. From 100 people with more than one for 10 m²: two emergency lights at least, 5 lm/m² (type their flux), and between two at most four times their height.",
+            "It does not see the autonomy (an hour at the least) or the levels of the standard NF EN 1838, nor how a room of fewer than 20 people opens on the way out: check them.",
         ],
         figures: &[("", lighting_fig)],
     },

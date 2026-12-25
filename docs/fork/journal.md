@@ -80,6 +80,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - IFC : les registres, clapets coupe-feu, silencieux et boîtes à débit d’un autre logiciel sont posés sur la gaine qui les traverse, à leur longueur et à leur altitude. Un clapet anti-retour ou de désenfumage n’est pas pris pour autre chose.
 - Bruit : les gaines rectangulaires isolées comptent pour ce qu’elles atténuent (autour ou à l’intérieur, valeurs d’un guide public lu). Les gaines souples et les rondes isolées à l’intérieur restent comptées comme de l’acier nu, et l’onglet dit combien. Rien à dessiner en 3D.
 - IFC : mesuré sur sept modèles publics, 3 murs sur 1 707 restent en contour (un croissant, deux bouts biseautés). Aucun code ajouté.
+- **R4, textes gratuits lus** : ventilation et éclairement du Code du travail identiques à nos valeurs. L’éclairage de sécurité suit maintenant l’arrêté du 14 décembre 2011 : 20 personnes, 15 m entre deux blocs, antipanique (deux blocs, 5 lm/m², quatre fois la hauteur) ; l’aide disait « ou » au lieu de « et ». Registre des normes avec éditions, liste des valeurs à relever dans `valeurs-a-controler.md` ; aucune valeur changée. **R8** : 30 conversions séparées identiques ici ; la surface qui varie vient de `perso-3d`, `storey_split.rs`, `stand_on` : il additionne des décalages en parcourant une `HashMap` (`Lines`), donc dans un ordre différent à chaque lancement. À corriger là-bas avec une `BTreeMap`. Rien à dessiner en 3D.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

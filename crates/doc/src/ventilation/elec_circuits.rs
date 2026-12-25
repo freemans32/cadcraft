@@ -303,7 +303,8 @@ impl crate::Drawing {
     }
 }
 
-/// The smallest section of a copper conductor of a power or lighting circuit, mm² (NF C 15-100, article 524; to be checked in the standard).
+/// The smallest section of a copper conductor of a power or lighting circuit, mm² (article 524 of the NF C 15-100 of 2002, whose part 1 of
+/// August 2024 takes its place; to be checked in it).
 const MIN_POWER_SECTION_MM2: f64 = 1.5;
 
 /// The circuit as the drawing has it, with what it warns of. `origin` is where the circuit's board gets its current: the short-circuit current there (kA)
@@ -359,14 +360,14 @@ fn circuit_report(
     if !written.is_empty() && !usage.is_signal() {
         r.warnings.push(format!("{}: written as text, its section is not known and it is not checked", written.join(", ")));
     }
-    // Power and lighting conductors are at least 1.5 mm² of copper (NF C 15-100, article 524; the minimum of aluminium is not checked here).
+    // Power and lighting conductors are at least 1.5 mm² of copper (the minimum of aluminium is not checked here).
     if let Some(drawn) = r.section_mm2
         && !usage.is_signal()
         && conductor == ElecConductor::Copper
         && drawn < MIN_POWER_SECTION_MM2
     {
         r.warnings.push(format!(
-            "the section drawn ({drawn} mm²) is below the {MIN_POWER_SECTION_MM2} mm² of copper that a power or lighting circuit has at least (NF C 15-100, article 524)"
+            "the section drawn ({drawn} mm²) is below the {MIN_POWER_SECTION_MM2} mm² of copper that a power or lighting circuit has at least (NF C 15-100, part 1; article 524 of the 2002 edition)"
         ));
     }
     if r.power_w <= 0.0 {

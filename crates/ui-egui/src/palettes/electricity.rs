@@ -512,7 +512,7 @@ fn say_circuits(app: &mut CadApp, r: &serde_json::Value) {
     }
 }
 
-/// Says where emergency lighting is missing, and that only its presence is checked.
+/// Says where emergency lighting is missing, and what is left to check.
 fn say_emergency(app: &mut CadApp, r: &serde_json::Value) {
     let problems = r["problems"].as_u64().unwrap_or(0);
     if r["spaces"].as_array().is_none_or(Vec::is_empty) {
@@ -524,7 +524,7 @@ fn say_emergency(app: &mut CadApp, r: &serde_json::Value) {
         app.session.echo(w.to_string());
     }
     app.session
-        .echo(crate::tl!("Presence only: the levels and the autonomy are those of the arrêté du 14 décembre 2011 and of NF EN 1838.").to_string());
+        .echo(crate::tl!("Checked by the arrêté du 14 décembre 2011 (workplaces). To be checked by the designer: the autonomy (an hour at the least) and the levels of NF EN 1838.").to_string());
 }
 
 /// Says each space with its illuminance against its minimum.
