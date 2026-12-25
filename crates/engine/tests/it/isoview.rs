@@ -68,6 +68,15 @@ fn the_view_follows_the_plan() {
     assert!(!has(&picture(&s, &one).0, 3300.0), "and not in the view of one run");
     s.execute("pipeedit", &json!({ "handles": [a], "altitude": 1.75 })).unwrap();
     assert!(has(&picture(&s, &whole).0, 750.0), "the rise between them");
+    // The run it was asked from is gone, not its network.
+    let mut t = metric();
+    let first = pipe(&mut t, json!([[0, 0], [4000, 0]]), json!({}));
+    pipe(&mut t, json!([[4000, 0], [4000, 3000]]), json!({}));
+    let view = t.execute("isoview", &json!({ "handles": [first], "at": [0, -20000] })).unwrap()["handle"].clone();
+    t.execute("erase", &json!({ "handles": [first] })).unwrap();
+    pipe(&mut t, json!([[4000, 3000], [6100, 3000]]), json!({}));
+    let (lines, _) = picture(&t, &view);
+    assert!(has(&lines, 2100.0) && !has(&lines, 4000.0), "{lines:?}");
     // The runs gone, the picture is left.
     let before = picture(&s, &one);
     s.execute("erase", &json!({ "handles": [a] })).unwrap();

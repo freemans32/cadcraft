@@ -105,6 +105,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - **Français, suite.** L'éditeur du style de cote est entièrement en français (lignes, flèches, texte, unités, tolérances), comme les mêmes réglages d'une cote dans Propriétés. Aussi : styles de tableau et de repère, types de ligne, attributs de bloc, fenêtres enregistrées, et les messages après un arrêt anormal. Le test du français vérifie maintenant aussi les commandes, les menus et ces réglages. Pour la 3D : rien à dessiner.
 - **Français, fin.** 40 questions de la ligne de commande restaient en anglais (tracé, style de texte, justification, hachures, présentation) : elles sont traduites. Les réponses du moteur (« New style. ») ne sont pas toutes traduites et restent à relever. Pour la 3D : rien à dessiner.
 - **Français : réponses du moteur.** 85 réponses de la ligne de commande sont traduites (déperditions, photovoltaïque, structure, hachures, styles, états de calques, SCU). Restent en anglais quelques lignes de tableau (références externes, attributs, unités). Pour la 3D : rien à dessiner.
+- **M4, correction.** Si on supprimait le tuyau cliqué au départ, la vue de tout le réseau ne se mettait plus à jour. Elle retient maintenant tous les tronçons qu'elle montre et suit le reste du réseau. Pour la 3D : rien à dessiner.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

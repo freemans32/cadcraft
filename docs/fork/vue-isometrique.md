@@ -7,7 +7,7 @@
 - **Les verticales** viennent des altitudes : deux tronçons qui se rejoignent à deux niveaux différents.
 - **Les vannes et pompes en ligne** sont dessinées et nommées ; le réseau continue de l'autre côté.
 - **Au bout des tronçons** : le nom de l'appareil (équipement, centrale, appareil sanitaire) ou le débit de la bouche.
-- **Elle suit le plan** : déplacer, changer d'altitude, ajouter un tuyau, une vanne ou un appareil la redessine. Si ses tuyaux sont supprimés, elle reste telle quelle.
+- **Elle suit le plan** : déplacer, changer d'altitude, ajouter un tuyau, une vanne ou un appareil la redessine. Si le tuyau choisi au départ est supprimé, elle suit le reste de son réseau ; si tout est supprimé, elle reste telle quelle.
 - **Propriétés** : le coin d'où on regarde (quatre), tout le réseau ou les tronçons choisis, hauteur du texte.
 - Un tronçon sans altitude est dessiné au niveau de celui qu'il rejoint, sinon à zéro, et leur nombre est dit.
 

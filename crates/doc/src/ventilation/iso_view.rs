@@ -34,7 +34,7 @@ fn default_label_mm() -> f64 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IsoViewParams {
-    /// The runs shown, by handle; the first one alone when the view is of the whole network.
+    /// The runs shown, by handle. For the whole network, the ones of its last drawing: it is read again from the first that is still there.
     pub runs: Vec<String>,
     /// Every run joined to the first is shown, the ones drawn later too.
     #[serde(default)]
@@ -91,6 +91,7 @@ pub struct IsoViewSummary {
 
 /// A run in space, mm.
 struct Line3 {
+    handle: Handle,
     /// Its network: only runs of the same one are joined.
     kind: (bool, u8, u8),
     a: Vec2,
@@ -366,6 +367,7 @@ impl Drawing {
         if let Some((p, a, b)) = self.pipe_ends(h) {
             let mm = p.units.mm_per_unit;
             return Some(Line3 {
+                handle: h,
                 kind: (true, p.service as u8, if p.service.has_legs() { p.leg as u8 } else { 0 }),
                 a: a * mm,
                 b: b * mm,
@@ -379,6 +381,7 @@ impl Drawing {
         let (p, a, b) = self.duct_ends(h)?;
         let mm = p.units.mm_per_unit;
         Some(Line3 {
+            handle: h,
             kind: (false, p.air as u8, 0),
             a: a * mm,
             b: b * mm,
@@ -412,6 +415,11 @@ impl Drawing {
 
     /// The picture of a view, its lower left corner at the origin.
     pub fn iso_view_pieces(&self, p: &IsoViewParams) -> Result<(IsoViewSummary, Vec<HvacPiece>)> {
+        self.iso_view_drawn(p).map(|(_, summary, pieces)| (summary, pieces))
+    }
+
+    /// The same with the settings to keep: a view of the whole network remembers the runs it showed.
+    fn iso_view_drawn(&self, p: &IsoViewParams) -> Result<(IsoViewParams, IsoViewSummary, Vec<HvacPiece>)> {
         p.validate()?;
         let bridges = self.iso_bridges(p.units);
         let mut runs = self.iso_runs(p, &bridges);
@@ -500,7 +508,11 @@ impl Drawing {
         for x in &mut pieces {
             place(&mut x.kind, low, p.units);
         }
-        Ok((summary, pieces))
+        let mut kept = p.clone();
+        if p.whole {
+            kept.runs = runs.iter().map(|r| r.handle.hex()).collect();
+        }
+        Ok((kept, summary, pieces))
     }
 
     /// Adds a view with its lower left corner at `at`.
@@ -508,8 +520,8 @@ impl Drawing {
         if !at.is_finite() {
             return Err(invalid("An isometric view needs a usable place."));
         }
-        let (summary, pieces) = self.iso_view_pieces(p)?;
-        common.xdata = xdata::replace(ISO_VIEW_APP, &common.xdata, p.to_xdata()?);
+        let (kept, summary, pieces) = self.iso_view_drawn(p)?;
+        common.xdata = xdata::replace(ISO_VIEW_APP, &common.xdata, kept.to_xdata()?);
         common.layer = ISO_VIEW_LAYER.into();
         self.ensure_layer(ISO_VIEW_LAYER);
         let block = self.hvac_block(pieces, &common.layer);
@@ -519,9 +531,9 @@ impl Drawing {
 
     /// Redraws view `h` with the settings `p`.
     pub fn regenerate_iso_view(&mut self, h: Handle, p: &IsoViewParams) -> Result<IsoViewSummary> {
-        let (summary, pieces) = self.iso_view_pieces(p)?;
+        let (kept, summary, pieces) = self.iso_view_drawn(p)?;
         let old = self.entity(h).ok_or(crate::DocError::NoEntity(h))?.common.xdata.clone();
-        let tags = xdata::replace(ISO_VIEW_APP, &old, p.to_xdata()?);
+        let tags = xdata::replace(ISO_VIEW_APP, &old, kept.to_xdata()?);
         self.regenerate_hvac(h, pieces, tags)?;
         Ok(summary)
     }
