@@ -681,3 +681,23 @@ fn the_dampers_and_boxes_of_another_program_are_put_on_their_duct() {
     let back = cadcraft_io::read(theirs.replace(".BALANCINGDAMPER.", ".BACKDRAFTDAMPER.").as_bytes(), "theirs.ifc").unwrap();
     assert_eq!(found(&back).len(), kinds.len() - 1);
 }
+
+/// EXPORT writes the building model too, named after its file.
+#[test]
+fn export_writes_the_building_model() {
+    cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: None,
+    });
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": "Partition 72/48"})).unwrap();
+    let dir = std::env::temp_dir().join(format!("cc-export-ifc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("maison.ifc");
+    s.execute("export", &json!({"path": path.to_string_lossy()})).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(check_step(&text).iter().any(|e| e.1.starts_with("IFCWALL")) && text.contains("maison"));
+}

@@ -250,3 +250,18 @@ fn renaming_a_folder_table_plot_doesnt_use_is_not_held_back_by_the_drawing() {
     close_manager(&mut h);
     assert!(h.query_by_value("samename.ctb").is_some(), "Plot keeps the drawing's table");
 }
+
+/// A table file given to the window is kept in the plot styles folder and shown in the manager; one of the same name is refused, not replaced.
+#[test]
+fn a_table_file_dropped_on_the_window_is_imported_once() {
+    let _one = isolated();
+    let mut app = CadApp::new(Session::new(), Services::default());
+    let table = |text: &str| cadcraft_doc::PlotStyleTable::named("x.stb", text, Vec::new()).to_file_text();
+    app.open_bytes("Office.STB", table("first").as_bytes()).unwrap();
+    assert_eq!(app.ui.dialog.as_deref(), Some("stylesmanager"));
+    let kept = |app: &CadApp| cadcraft_doc::plot_style_table(app.session.doc().unwrap(), "Office.stb").map(|t| t.description);
+    assert_eq!(kept(&app).as_deref(), Some("first"));
+    assert!(app.open_bytes("Office.STB", table("second").as_bytes()).is_err());
+    assert_eq!(kept(&app).as_deref(), Some("first"));
+    assert_eq!(app.session.docs.len(), 1, "no drawing was opened");
+}

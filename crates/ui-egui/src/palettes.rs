@@ -23,7 +23,7 @@ mod hvachelp;
 mod layer_menu_tests;
 pub(crate) mod objects;
 mod pipesizes;
-mod plumbing;
+pub(crate) mod plumbing;
 pub(crate) use objects::pipe_service_label;
 mod regulation;
 mod thumbs;

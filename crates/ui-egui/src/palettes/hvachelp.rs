@@ -100,6 +100,28 @@ const HELPS: &[Help] = &[
         figures: &[("", crossing)],
     },
     Help {
+        id: "Import Equipment Catalogue",
+        steps: &[
+            "Choose the table of your supplier, a .csv or .xlsx file with one model on each row.",
+            "The columns are found from their headings, in French or in English; correct on the left what was taken wrong.",
+            "The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.",
+            "A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.",
+            "Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.",
+        ],
+        figures: &[("", quantities)],
+    },
+    Help {
+        id: "Supports",
+        steps: &[
+            "Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.",
+            "Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.",
+            "Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.",
+            "The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.",
+            "HVAC Quantities counts them by kind, size and spacing.",
+        ],
+        figures: &[("", supports)],
+    },
+    Help {
         id: "HVAC Quantities",
         steps: &[
             "Draw one drawing per level, then open this tool on the level.",
@@ -438,8 +460,8 @@ const HELPS: &[Help] = &[
         id: "Check Emergency Lighting",
         steps: &[
             "Place the emergency lights and the exit signs (Safety group) and draw the spaces, naming the escape routes (circulation, couloir, hall, escalier…) and giving each room its occupants.",
-            "The check says where nothing is drawn: an escape route with no emergency light or exit sign, and a room of 100 people or more, or with more than one person for 10 m², with no emergency light.",
-            "It checks the presence only. The levels and the autonomy are those of the arrêté of 14 December 2011 and of the standard NF EN 1838, to be confirmed.",
+            "It follows the arrêté of 14 December 2011 for workplaces. In an escape route: two units at least over 15 m, and 15 m at most between two. From 20 people: escape lighting. From 100 people with more than one for 10 m²: two emergency lights at least, 5 lm/m² (type their flux), and between two at most four times their height.",
+            "It does not see the autonomy (an hour at the least) or the levels of the standard NF EN 1838, nor how a room of fewer than 20 people opens on the way out: check them.",
         ],
         figures: &[("", lighting_fig)],
     },
@@ -899,6 +921,22 @@ fn crossing(p: &Painter, r: Rect) {
     text(p, pos2(c.x + 24.0, r.top() + 14.0), "-458", DUCT);
 }
 
+fn supports(p: &Painter, r: Rect) {
+    let y = r.center().y;
+    hduct(p, r.left(), r.right(), y, 40.0);
+    let step = r.width() / 4.0;
+    for k in 0..4 {
+        let x = r.left() + step * (k as f32 + 0.5);
+        p.line_segment([pos2(x, y - 30.0), pos2(x, y + 30.0)], Stroke::new(2.0, ZONE));
+        for side in [-26.0, 26.0] {
+            p.circle_stroke(pos2(x, y + side), 3.5, Stroke::new(1.4, ZONE));
+        }
+    }
+    let (a, b) = (r.left() + step * 0.5, r.left() + step * 1.5);
+    p.line_segment([pos2(a, y + 44.0), pos2(b, y + 44.0)], Stroke::new(1.0, GREY));
+    text(p, pos2((a + b) / 2.0 - 12.0, y + 56.0), "2 m", GREY);
+}
+
 fn quantities(p: &Painter, r: Rect) {
     let rows = [("Ø200", "12", "34,5 m"), ("Ø315", "5", "18,2 m"), ("600×200", "2", "6,0 m")];
     let x = r.left() + 20.0;
@@ -922,7 +960,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 58);
+        assert_eq!(HELPS.len(), 60);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());

@@ -27,7 +27,9 @@ mod elbows;
 mod elec;
 mod elec_circuits;
 mod elec_report;
+mod emergency;
 mod equipment;
+mod equipment_import;
 mod fan_coil;
 mod floor_layout;
 mod floor_loop;
@@ -65,6 +67,7 @@ mod pv;
 mod pv_check;
 mod pv_report;
 mod roof;
+mod schedule;
 mod sanitary;
 mod single_line;
 mod slab;
@@ -72,6 +75,7 @@ mod placed;
 mod room_names;
 mod space;
 mod structure;
+mod supports;
 mod takeoff;
 mod takeoff_cost;
 mod terminal;
@@ -111,6 +115,7 @@ pub use duct::*;
 pub use elec::*;
 pub use elec_circuits::*;
 pub use elec_report::*;
+pub use emergency::EmergencyReport;
 pub use equipment::*;
 pub use fan_coil::WaterCoil;
 pub use model_names::{MODEL_FAMILIES, MODEL_WORDS, model_name_with};
@@ -146,12 +151,14 @@ pub use pv::*;
 pub use pv_check::*;
 pub use pv_report::*;
 pub use roof::*;
+pub use schedule::*;
 pub use sanitary::*;
 pub use single_line::*;
 pub use slab::*;
 pub use room_names::*;
 pub use space::*;
 pub use structure::*;
+pub use supports::*;
 pub use takeoff::*;
 pub use takeoff_cost::*;
 pub use duct_sizing::{DWELLING_MIN_DUCT_MM, DuctSizing, TERTIARY_MIN_DUCT_MM};
@@ -163,6 +170,10 @@ pub use arch_takeoff::*;
 pub use phase::*;
 pub use plan_check::*;
 pub use clash::*;
+pub use equipment_import::{
+    CatalogueColumns, CatalogueField, CatalogueOptions, CatalogueRead, MAX_CATALOGUE_CELL, MAX_CATALOGUE_COLUMNS, MAX_CATALOGUE_ROWS, RefusedRow,
+    read_equipment_catalogue,
+};
 pub use xlsx::{SheetCell, Workbook};
 pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
 pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts};
@@ -195,6 +206,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         AIR_EXTRACT_LAYER | DUCT_EXTRACT_LAYER => Some(Color::True(Rgb(0xff, 0x4d, 0xb8))),
         AIR_FRESH_LAYER | DUCT_FRESH_LAYER => Some(Color::True(Rgb(0x3c, 0xc8, 0x64))),
         AIR_EXHAUST_LAYER | DUCT_EXHAUST_LAYER => Some(Color::True(Rgb(0xff, 0x9a, 0x1e))),
+        SUPPORT_LAYER => Some(Color::True(Rgb(0xb0, 0x8a, 0x5a))),
         DUCT_INSULATION_LAYER => Some(Color::True(Rgb(0xe0, 0xc0, 0x60))),
         ZONE_LAYER => Some(Color::True(Rgb(0x2e, 0xb8, 0xa6))),
         // The safety devices are red.

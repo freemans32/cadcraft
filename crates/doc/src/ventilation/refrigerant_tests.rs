@@ -22,6 +22,8 @@ fn equipment(d: &mut Drawing, kind: EquipmentKind, kw: f64, at: (f64, f64)) -> c
         fans: 0,
         connections: String::new(),
         water: None,
+        air_m3h: None,
+        noise_dba: None,
     };
     d.add_equipment(&Space::Model, Common::default(), &EquipmentParams::from_model(&m, "E", units()), Vec2::new(at.0, at.1), 0.0).unwrap()
 }

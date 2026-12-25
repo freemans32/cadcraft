@@ -286,6 +286,9 @@ pub struct Takeoff {
     pub floor_loops: Vec<super::LoopSetting>,
     pub fittings: Vec<CountQuantity>,
     pub accessories: Vec<CountQuantity>,
+    /// The supports of the ducts, the pipes and the cable trays.
+    #[serde(default)]
+    pub supports: Vec<super::SupportQuantity>,
     /// The parts of the pipework (valves, pumps, vessels, refrigerant branches and boxes), by model and size.
     pub parts: Vec<CountQuantity>,
     pub terminals: Vec<TerminalQuantity>,
@@ -375,7 +378,12 @@ impl crate::Drawing {
     /// The sanitary fixtures, counted with the equipment by kind and size.
     fn count_fixtures(&self, list: &mut Vec<CountQuantity>) {
         for f in self.model.iter().filter_map(|e| sanitary_of(e)) {
-            add_count(list, f.kind.label(), &f.volume_l.map_or_else(|| format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), |l| format!("{l:.0} l")), None);
+            add_count(
+                list,
+                f.kind.label(),
+                &f.volume_l.map_or_else(|| format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), |l| format!("{l:.0} l")),
+                None,
+            );
         }
     }
 
@@ -547,6 +555,7 @@ impl crate::Drawing {
         t.pipes = self.pipe_quantities();
         t.subnetworks = self.subnetwork_quantities();
         t.trunking = self.trunking_quantities(super::TrunkingUsage::Clim);
+        t.supports = self.support_quantities();
         t.floor_loops = self.loop_settings();
         // Totals, and lengths to the centimetre.
         for d in &mut t.ducts {
@@ -725,6 +734,18 @@ fn tr(lang: &str, key: &str) -> String {
         "To set at the valve (kPa)" => "À régler à la vanne (kPa)",
         "2 m lengths" => "Barres de 2 m",
         "Couplers" => "Manchons",
+        "Supports" => "Supports",
+        "Support" => "Support",
+        "Run held" => "Tronçon porté",
+        "Greatest spacing (m)" => "Espacement maximal (m)",
+        "Spacing" => "Espacement",
+        "to be confirmed" => "à confirmer",
+        "given" => "donné",
+        "Trapeze hanger" => "Suspente trapèze",
+        "Pipe clamp on a rod" => "Collier sur tige",
+        "Wall bracket" => "Console murale",
+        "Pipe" => "Tuyau",
+        "Cable tray" => "Chemin de câbles",
         "Flat elbows" => "Coudes plats",
         "Tees" => "Tés",
         "End caps" => "Embouts",
@@ -873,6 +894,27 @@ impl Takeoff {
         wb.sheet(&tr(lang, "Trunking"), super::trunking::trunking_sheet_rows(&super::TRUNKING_COLUMNS, &self.trunking, |k| tr(lang, k)))
     }
 
+    /// The sheet of the supports, when there are some.
+    fn support_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
+        use SheetCell as C;
+        if self.supports.is_empty() {
+            return Ok(());
+        }
+        let t = |k: &str| tr(lang, k);
+        let mut rows = vec![super::SUPPORT_COLUMNS.iter().map(|c| C::head(t(c))).collect::<Vec<_>>()];
+        rows.extend(self.supports.iter().map(|q| {
+            vec![
+                C::text(t(&q.name)),
+                C::text(t(&q.run)),
+                C::text(q.size.clone()),
+                C::Num(q.spacing_mm / 1000.0),
+                C::text(t(q.spacing_state())),
+                C::Num(q.count as f64),
+            ]
+        }));
+        wb.sheet(&t("Supports"), rows)
+    }
+
     /// The sheet of the heated floors: the metres of tube, then how each manifold is set.
     fn floor_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
         use SheetCell as C;
@@ -1018,6 +1060,7 @@ impl Takeoff {
         wb.sheet(&t("Pipes"), rows)?;
         self.subnetwork_sheet(&mut wb, lang)?;
         self.trunking_sheet(&mut wb, lang)?;
+        self.support_sheet(&mut wb, lang)?;
         self.floor_sheet(&mut wb, lang)?;
         // Fittings and accessories.
         let mut rows = Vec::new();
@@ -1134,7 +1177,7 @@ impl Takeoff {
             for l in &c.lines {
                 rows.push(vec![
                     C::text(t(&l.group)),
-                    C::text(l.label.clone()),
+                    C::text(l.label_in(t)),
                     C::text(t(&l.unit)),
                     num(l.quantity),
                     C::opt(l.unit_price),
@@ -1300,6 +1343,14 @@ impl Takeoff {
                 let mut r = vec![q.size.clone()];
                 r.extend(q.numbers().into_iter().map(num));
                 row(&r);
+            }
+        }
+        if !self.supports.is_empty() {
+            row(&[]);
+            row(&["Supports".into()]);
+            row(&super::SUPPORT_COLUMNS.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+            for q in &self.supports {
+                row(&[q.name.clone(), q.run.clone(), q.size.clone(), num(q.spacing_mm / 1000.0), q.spacing_state().into(), q.count.to_string()]);
             }
         }
         if !self.floor_loops.is_empty() {

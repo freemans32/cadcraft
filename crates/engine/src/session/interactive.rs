@@ -697,6 +697,10 @@ impl Session {
             cmd::constraints::after_command(self, before, ok);
         }
         assoc::after_command(self, before, uid);
+        // Last: a schedule lists what the steps before it settled.
+        if uid.is_none_or(|u| self.state().is_ok_and(|st| st.uid == u)) {
+            cmd::table::schedule::after_command(self, before);
+        }
     }
 
     fn resume_suspended(&mut self) {

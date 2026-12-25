@@ -24,7 +24,7 @@ use super::{CommandSpec, bad, point_value, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
 /// Formats EXPORT writes (the io layer picks the writer from the extension).
-pub const EXPORT_FORMATS: &[&str] = &["dxf", "dwg", "svg", "png", "pdf"];
+pub const EXPORT_FORMATS: &[&str] = &["dxf", "dwg", "svg", "png", "pdf", "ifc"];
 /// Default and largest plot preview width, in pixels.
 const PREVIEW_PX: u64 = 1200;
 const MAX_PREVIEW_PX: u64 = 4096;
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("export", "Export...", run_export)
             .menu(&["File", "Export..."])
             .alias(&["exp"])
-            .params("{path? (else returns base64 `data`), format?: dxf|dwg|svg|png|pdf (default: the path's extension), version?: 2000|2004|2007|2010|2013|2018 (DXF and DWG; default: the drawing's own), binary?: false (DXF only)} → {format, bytes, version? (DXF and DWG), path? | data, warnings?: what an image draws short of the drawing}")
+            .params("{path? (else returns base64 `data`), format?: dxf|dwg|svg|png|pdf|ifc (default: the path's extension), version?: 2000|2004|2007|2010|2013|2018 (DXF and DWG; default: the drawing's own), binary?: false (DXF only)} → {format, bytes, version? (DXF and DWG), path? | data, warnings?: what an image draws short of the drawing}")
             .noundo(),
         CommandSpec::new("dxfin", "DXF In", run_dxfin)
             .params("{path | data: base64, name?} (DXF or DWG), at?: [x,y] (default 0,0), scale?: (default 1) → as IMPORT; typed: the file name")
@@ -136,7 +136,7 @@ fn run_export(s: &mut Session, p: &Value) -> Result<Value> {
         None => path.map(extension).unwrap_or_default(),
     };
     if !EXPORT_FORMATS.contains(&format.as_str()) {
-        return Err(bad("export", "`format` must be dxf, dwg, svg, png or pdf (or give a `path` with one of those extensions)"));
+        return Err(bad("export", "`format` must be dxf, dwg, svg, png, pdf or ifc (or give a `path` with one of those extensions)"));
     }
     export_as(s, "export", p, path, &format)
 }
@@ -145,7 +145,9 @@ fn run_export(s: &mut Session, p: &Value) -> Result<Value> {
 /// for it, and what the format can't hold, are reported (EXPORT and DXFOUT alike).
 fn export_as(s: &mut Session, cmd: &str, p: &Value, path: Option<&str>, format: &str) -> Result<Value> {
     let hooks = io().ok_or_else(|| bad(cmd, "file formats are not available in this build"))?;
-    let file = format!("export.{format}");
+    // A building model carries the name of its file, as SAVEAS writes it.
+    let own = path.filter(|_| format == "ifc").and_then(|p| std::path::Path::new(p).file_stem()).map(|n| n.to_string_lossy().into_owned());
+    let file = format!("{}.{format}", own.as_deref().unwrap_or("export"));
     // DXF and DWG take SAVEAS's version and binary options; the drawing keeps its own version and
     // name (an export is not a save).
     let opts = super::file::save_options(cmd, p)?;

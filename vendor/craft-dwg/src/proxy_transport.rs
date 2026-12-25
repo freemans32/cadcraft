@@ -2,6 +2,7 @@
 //! registered entities acadrust has no model for become proxy entities of their class; on writing
 //! one, the DWG gets the source DXF's classes in their places, so every proxy names its own class.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use acadrust::CadDocument;
@@ -191,7 +192,7 @@ fn registered_text(raw: &acadrust::entities::RawRecord) -> Result<ProxyPayload, 
 
 /// ASCII DXF pairs decoded with the bridge's public code-page and escape codecs. A malformed
 /// pair yields `None`, so both class scans fall back rather than guessing its identity.
-pub(super) fn text_pairs(dxf: &[u8]) -> Option<impl Iterator<Item = Option<(i32, String)>> + '_> {
+pub(super) fn text_pairs(dxf: &[u8]) -> Option<impl Iterator<Item = Option<(i32, Cow<'_, str>)>> + '_> {
     use acadrust::io::dxf::code_page::{decode_legacy_escapes, encoding_from_code_page};
 
     if dxf.starts_with(b"AutoCAD Binary DXF") {
@@ -212,16 +213,21 @@ pub(super) fn text_pairs(dxf: &[u8]) -> Option<impl Iterator<Item = Option<(i32,
         let pair = || {
             let code = std::str::from_utf8(code).ok()?.trim().parse().ok()?;
             let text = if let Some(encoding) = encoding {
-                encoding.decode(value).0.into_owned()
+                encoding.decode(value).0
             } else if unicode {
-                String::from_utf8_lossy(value).into_owned()
+                String::from_utf8_lossy(value)
             } else {
                 // The decoder uses UTF-8 with Latin-1 fallback when no encoding was declared.
-                std::str::from_utf8(value).map_or_else(|_| value.iter().map(|&b| char::from(b)).collect(), str::to_string)
+                std::str::from_utf8(value).map_or_else(|_| Cow::Owned(value.iter().map(|&b| char::from(b)).collect()), Cow::Borrowed)
             };
-            let text = decode_legacy_escapes(&text);
+            // Nearly no value has an escape: the others are not copied (a large plan has millions of pairs, read three times).
+            let text = if text.contains('\\') { Cow::Owned(decode_legacy_escapes(&text)) } else { text };
             // DXF's escaped control characters are decoded after CIF/MIF, as in the bridge.
-            let text = text.replace("^J", "\n").replace("^M", "\r").replace("^I", "\t").replace("^ ", "^");
+            let text = if text.contains('^') {
+                Cow::Owned(text.replace("^J", "\n").replace("^M", "\r").replace("^I", "\t").replace("^ ", "^"))
+            } else {
+                text
+            };
             Some((code, text))
         };
         Some(pair())
@@ -304,7 +310,7 @@ pub(super) fn source_classes(dxf: &[u8]) -> Option<Vec<DxfClass>> {
     let (mut section, mut in_classes) = (false, false);
     for pair in pairs {
         let (code, value) = pair?;
-        match (code, value.as_str()) {
+        match (code, value.as_ref()) {
             (0, "ENDSEC") if in_classes => break,
             (0, "SECTION") => section = true,
             (2, name) if section => {

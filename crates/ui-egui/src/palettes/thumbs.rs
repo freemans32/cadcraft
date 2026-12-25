@@ -283,6 +283,18 @@ pub(super) fn paint_trunking(p: &Painter, r: Rect) {
     t.l((12.0, 7.0), (12.0, 17.0), t.acc);
 }
 
+/// A duct on its hangers.
+pub(super) fn paint_supports(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.duct(1.0, 23.0, 12.0, t.base);
+    for x in [6.0, 18.0] {
+        t.l((x, 3.0), (x, 21.0), t.acc);
+        for y in [3.0, 21.0] {
+            t.l((x - 1.5, y), (x + 1.5, y), t.acc);
+        }
+    }
+}
+
 /// A cable tray: its slots, or its mesh.
 pub(super) fn paint_tray(p: &Painter, r: Rect, usage: cadcraft_doc::TrunkingUsage) {
     let t = Th::new(p, r);

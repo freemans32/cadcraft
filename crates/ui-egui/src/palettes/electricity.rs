@@ -383,6 +383,16 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         ) {
             tray_fill = true;
         }
+        if row_tip(
+            ui,
+            crate::i18n::t("Supports"),
+            crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities."),
+            Some("Supports"),
+            false,
+            super::thumbs::paint_supports,
+        ) {
+            start = Some("supports");
+        }
         ui.add_space(6.0);
         separator(ui);
         header(ui, "Circuits");
@@ -512,7 +522,7 @@ fn say_circuits(app: &mut CadApp, r: &serde_json::Value) {
     }
 }
 
-/// Says where emergency lighting is missing, and that only its presence is checked.
+/// Says where emergency lighting is missing, and what is left to check.
 fn say_emergency(app: &mut CadApp, r: &serde_json::Value) {
     let problems = r["problems"].as_u64().unwrap_or(0);
     if r["spaces"].as_array().is_none_or(Vec::is_empty) {
@@ -524,7 +534,7 @@ fn say_emergency(app: &mut CadApp, r: &serde_json::Value) {
         app.session.echo(w.to_string());
     }
     app.session
-        .echo(crate::tl!("Presence only: the levels and the autonomy are those of the arrêté du 14 décembre 2011 and of NF EN 1838.").to_string());
+        .echo(crate::tl!("Checked by the arrêté du 14 décembre 2011 (workplaces). To be checked by the designer: the autonomy (an hour at the least) and the levels of NF EN 1838.").to_string());
 }
 
 /// Says each space with its illuminance against its minimum.

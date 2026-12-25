@@ -55,6 +55,7 @@ fn duct(diameter_mm: f64) -> DuctParams {
         flexible: false,
         reducer: None,
         reducer_len_mm: None,
+        supports: None,
         reducer_shape: None,
         label_shift_mm: None,
         kept_edge: None,

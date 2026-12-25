@@ -26,6 +26,7 @@ pub mod pdf_layers;
 pub mod pdf_read;
 /// PDF pages read for PDF underlays (PDFATTACH).
 pub mod pdf_underlay;
+pub mod plotstyle_file;
 pub mod plotter;
 /// System printers as plot devices, through craft-print.
 pub mod printers;
@@ -33,6 +34,8 @@ pub mod printers;
 pub mod raster;
 /// Open → save → reopen comparison and the real-file corpus harness (gaps FF1, FF5).
 pub mod roundtrip;
+/// Excel workbooks read as plain tables, for the catalogues the user imports.
+pub mod sheet_file;
 pub mod svg;
 mod svg_read;
 /// PDF underlays drawn on plots.

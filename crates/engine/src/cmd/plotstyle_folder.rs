@@ -43,6 +43,25 @@ static READ_ONCE: OnceLock<()> = OnceLock::new();
 /// its older list after the read that follows the change.
 static READING: Mutex<()> = Mutex::new(());
 
+/// Reads a binary table (`.ctb`, `.stb`) of another program, with what of it was left out: installed by the app with the file readers, a
+/// lower layer.
+pub type BinaryTableHook = fn(&[u8]) -> std::result::Result<(PlotStyleTable, Vec<String>), String>;
+
+static BINARY: OnceLock<BinaryTableHook> = OnceLock::new();
+
+pub fn set_binary_tables(h: BinaryTableHook) {
+    let _ = BINARY.set(h);
+}
+
+/// The table in the bytes of a file, our own text or another program's binary table.
+pub fn table_of_bytes(bytes: &[u8]) -> std::result::Result<(PlotStyleTable, Vec<String>), String> {
+    if bytes.starts_with(b"PIAFILEVERSION") {
+        return BINARY.get().ok_or("binary plot style tables can't be read in this build")?(bytes);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "not a plot style table")?;
+    PlotStyleTable::from_file_text(text).map(|t| (t, Vec::new()))
+}
+
 /// Install the host's plot style folder (first call wins).
 pub fn set_plot_style_store(s: PlotStyleStore) {
     let _ = STORE.set(s);

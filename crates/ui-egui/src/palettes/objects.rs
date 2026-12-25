@@ -2,6 +2,8 @@
 //! terminals): when the selection is only such objects of one kind, a group of their own parameters, each change running the object's edit
 //! command so the object is regenerated, as the command line would.
 
+mod supports;
+
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
     OpeningKind, OpeningParams, OpeningStyle, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
@@ -126,6 +128,11 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     if let [h] = sel
         && let Some(e) = d.entity(*h)
     {
+        if cadcraft_doc::schedule_of(e).is_some() {
+            group(ui, "Schedule");
+            // With no parameters, the command opens its window on the table selected.
+            return ui.button(crate::tl!("Change what it lists...")).clicked().then_some(("schedule", Value::Null));
+        }
         if let Some(c) = ceiling_of(e) {
             return ceiling_section(ui, sel, &c, bad);
         }
@@ -1341,6 +1348,9 @@ fn trunking_section(
         elec_number(ui, (CMD, "Reserve wanted (%)", "reserve", true), &ids, ts.iter().map(|t| t.reserve_percent).collect(), bad, &mut action);
     }
     elec_number(ui, (CMD, "Extra length (m)", "extra", false), &ids, ts.iter().map(|t| Some(t.extra_m)).collect(), bad, &mut action);
+    if ts.iter().all(cadcraft_doc::TrunkingParams::can_be_held) {
+        supports::support_rows(ui, cadcraft_doc::HeldRun::Tray, &ids, ts.iter().map(|t| t.supports).collect(), bad, &mut action);
+    }
     subnetwork_rows(ui, CMD, &ids, ts.iter().map(|t| (t.subnetwork.clone(), t.subnetwork_colour.clone())).collect(), &mut action);
     if let [t] = ts {
         if t.rise_mm.is_none() {
@@ -1489,6 +1499,7 @@ fn pipe_section(
         elec_number(ui, ("pipeedit", label, "deviceLoss", true), &ids, ps.iter().map(|p| p.device_loss_kpa).collect(), bad, &mut action);
     }
     network_rows(ui, &ids, ps.iter().map(|p| p.network.clone()).collect(), styles, &mut action);
+    supports::support_rows(ui, cadcraft_doc::HeldRun::Pipe, &ids, ps.iter().map(|p| p.supports).collect(), bad, &mut action);
     subnetwork_rows(ui, "pipeedit", &ids, ps.iter().map(|p| (p.subnetwork.clone(), p.subnetwork_colour.clone())).collect(), &mut action);
     let source = shared(&ps.iter().map(|p| p.source).collect::<Vec<_>>());
     prop_row(ui, "Starts at the source", |ui| {
@@ -2088,7 +2099,7 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
 // Air terminals
 // =====================================================================================
 
-const KINDS: &[(&str, &str)] = &[
+pub(crate) const TERMINAL_KINDS: &[(&str, &str)] = &[
     ("louvre", "Louvre"),
     ("swirl", "Swirl diffuser"),
     ("transfer", "Transfer grille"),
@@ -2100,7 +2111,7 @@ const KINDS: &[(&str, &str)] = &[
 ];
 
 fn kind_label(k: TerminalKind) -> &'static str {
-    KINDS.iter().find(|(n, _)| *n == k.name()).map_or(VARIES, |(_, l)| l)
+    TERMINAL_KINDS.iter().find(|(n, _)| *n == k.name()).map_or(VARIES, |(_, l)| l)
 }
 
 fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[TerminalParams], bad: &mut Option<String>) -> Action {
@@ -2110,7 +2121,7 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
     group(ui, "Air Terminal");
     let kind = shared(&ts.iter().map(|t| t.model.kind).collect::<Vec<_>>());
     prop_row(ui, "Type", |ui| {
-        if let Some(k) = choice(ui, kind.map_or(VARIES, kind_label), KINDS) {
+        if let Some(k) = choice(ui, kind.map_or(VARIES, kind_label), TERMINAL_KINDS) {
             action = edit("type", json!(k));
         }
     });
@@ -2515,13 +2526,15 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
     // Numbers: empty clears a power or the weight. A VRV outdoor unit's power is in CV.
     let all_vrv = items.iter().all(|e| e.kind == EquipmentKind::VrfOutdoor);
     type Get = fn(&cadcraft_doc::EquipmentParams) -> Option<f64>;
-    let numbers: [(&str, &str, Get, bool); 10] = [
+    let numbers: [(&str, &str, Get, bool); 12] = [
         (if all_vrv { "Power (CV)" } else { "Power (kW)" }, "capacityKw", |e| e.capacity_kw, true),
         ("Heating power (kW)", "heatingKw", |e| e.heating_kw, true),
         ("Length (mm)", "length", |e| Some(e.length_mm), false),
         ("Width (mm)", "width", |e| Some(e.width_mm), false),
         ("Height (mm)", "height", |e| Some(e.height_mm), false),
         ("Weight (kg)", "weight", |e| e.weight_kg, true),
+        ("Air flow (m³/h)", "airFlow", |e| e.air_m3h, true),
+        ("Noise on the sheet (dB(A))", "noise", |e| e.noise_dba, true),
         ("Fans", "fans", |e| Some(f64::from(e.fans)), false),
         ("Service clearance (mm)", "clearance", |e| Some(e.clearance_mm), false),
         ("Plenum depth (mm)", "plenum", |e| Some(e.plenum_mm), false),
@@ -3354,6 +3367,7 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], len: &dyn 
     });
     // The length the run has beyond its drawing (rises, drops), counted in its losses and its take-off.
     elec_number(ui, ("ductedit", "Extra length (m)", "extra", false), &ids, ds.iter().map(|p| Some(p.extra_m)).collect(), bad, &mut action);
+    supports::support_rows(ui, cadcraft_doc::HeldRun::Duct, &ids, ds.iter().map(|p| p.supports).collect(), bad, &mut action);
     subnetwork_rows(ui, "ductedit", &ids, ds.iter().map(|p| (p.subnetwork.clone(), p.subnetwork_colour.clone())).collect(), &mut action);
     if let [p] = ds {
         prop_row(ui, "Length", |ui| read_only(ui, &len(p.length)));

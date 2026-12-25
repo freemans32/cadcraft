@@ -161,8 +161,8 @@ fn extension(name: &str) -> Option<String> {
 /// first), anything else only its own type.
 fn save_types(name: &str) -> Vec<String> {
     match extension(name) {
-        Some(e) if e == "dwg" => vec!["dwg".into(), "dxf".into()],
-        Some(e) if e == "dxf" => vec!["dxf".into(), "dwg".into()],
+        Some(e) if e == "dwg" => vec!["dwg".into(), "dxf".into(), "ifc".into()],
+        Some(e) if e == "dxf" => vec!["dxf".into(), "dwg".into(), "ifc".into()],
         Some(e) => vec![e],
         None => Vec::new(),
     }
@@ -346,6 +346,14 @@ pub fn start_pick(inbox: crate::upload::Inbox) -> cadcraft_ui_egui::StartPick {
         }
         cadcraft_ui_egui::Pick::Pdf => {
             inbox.pick_pdf();
+            done(None);
+        }
+        cadcraft_ui_egui::Pick::PlotStyle => {
+            inbox.pick_plot_style();
+            done(None);
+        }
+        cadcraft_ui_egui::Pick::Catalogue => {
+            inbox.pick_catalogue();
             done(None);
         }
         cadcraft_ui_egui::Pick::Image => {

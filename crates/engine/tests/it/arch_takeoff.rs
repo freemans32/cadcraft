@@ -89,13 +89,15 @@ fn opening_dimensions_stack_a_row_of_parts_and_a_whole_row_and_tag_each_opening(
     let w = s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
     s.execute("openingadd", &json!({"wall": w, "distance": 1500, "from": "start", "type": "door"})).unwrap();
     s.execute("openingadd", &json!({"wall": w, "distance": 4000, "from": "start", "type": "window"})).unwrap();
-    let count = |s: &mut Session, kind: &str| s.doc().unwrap().space(&s.space()).unwrap().iter().filter(|e| format!("{:?}", e.kind).to_lowercase().starts_with(kind)).count();
+    let count = |s: &mut Session, kind: &str| {
+        s.doc().unwrap().space(&s.space()).unwrap().iter().filter(|e| format!("{:?}", e.kind).to_lowercase().starts_with(kind)).count()
+    };
     let before = (count(&mut s, "dim"), count(&mut s, "text"));
     let r = s.execute("openingdims", &json!({"lang": "fr"})).unwrap();
     // The parts: wall, door, wall, window, wall (five), and the whole piece.
     assert_eq!((r["dimensions"].as_u64(), r["tags"].as_u64()), (Some(6), Some(2)), "{r}");
     assert_eq!(count(&mut s, "dim") - before.0, 6);
-    assert_eq!(count(&mut s, "text") - before.1, 4, "a tag and a height for each opening");
+    assert_eq!(count(&mut s, "text") - before.1, 5, "a tag and a height for each opening, and the sill of the window");
     assert_eq!(r["heights"], json!(2));
     // One undo step puts the drawing back.
     s.execute("undo", &json!({})).unwrap();
@@ -124,7 +126,8 @@ fn phases_move_objects_to_a_layer_made_from_their_own_and_back() {
     let mut s = metric();
     let h = s.execute("line", &json!({"points": [[0, 0], [1000, 0]]})).unwrap()["handles"][0].clone();
     s.execute("laymch", &json!({"handles": [h], "layer": "WALLS"})).unwrap();
-    let layer_of = |s: &mut Session| s.doc().unwrap().entity(cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap().common.layer.clone();
+    let layer_of =
+        |s: &mut Session| s.doc().unwrap().entity(cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap().common.layer.clone();
     assert_eq!(layer_of(&mut s), "WALLS");
     s.execute("phasedemolish", &json!({"handles": [h]})).unwrap();
     assert_eq!(layer_of(&mut s), "WALLS-DEMOL");
@@ -173,7 +176,11 @@ fn clashes_find_a_duct_through_a_beam_only_where_the_heights_overlap() {
     duct(&mut s, 3000.0, None);
     duct(&mut s, 6000.0, Some(2.4));
     let r = s.execute("clashes", &json!({})).unwrap();
-    assert_eq!((r["certain"].as_u64(), r["uncertain"].as_u64()), (Some(1), Some(1)), "above the beam and away from it: no clash; no altitude: uncertain. {r}");
+    assert_eq!(
+        (r["certain"].as_u64(), r["uncertain"].as_u64()),
+        (Some(1), Some(1)),
+        "above the beam and away from it: no clash; no altitude: uncertain. {r}"
+    );
     assert_eq!(r["clashes"].as_array().unwrap().iter().find(|c| c["certain"] == json!(true)).unwrap()["duct"], low.clone());
     // Room kept around the beam turns the duct just above it into a clash.
     let r = s.execute("clashes", &json!({"clearance": 1000})).unwrap();
@@ -222,7 +229,18 @@ fn doubling_the_studs_of_one_wall_changes_its_count_and_can_go_to_the_whole_styl
     };
     let before = count(&mut s);
     assert!(before > 0);
-    let core = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::wall_of(e)).unwrap().style.components.iter().position(|c| c.studs.is_some()).unwrap();
+    let core = s
+        .doc()
+        .unwrap()
+        .model
+        .iter()
+        .find_map(|e| cadcraft_doc::wall_of(e))
+        .unwrap()
+        .style
+        .components
+        .iter()
+        .position(|c| c.studs.is_some())
+        .unwrap();
     s.execute("walledit", &json!({ "handles": [h], "studs": [{ "index": core, "doubled": true }] })).unwrap();
     assert_eq!(count(&mut s), before * 2);
     assert!(s.execute("walledit", &json!({ "handles": [h], "studs": [{ "index": 99, "doubled": true }] })).is_err());
@@ -303,7 +321,8 @@ fn a_unit_keeps_the_pipes_that_go_to_it_and_clashes_with_those_that_go_through()
     s.execute("ductadd", &json!({"points": [[20000.0, -face], [20000.0, -face - 3000.0]], "width": 600, "height": 200, "altitude": 2.75})).unwrap();
     assert_eq!(clashes(&mut s).len(), before);
     // A beam above them all: clear, then low enough to be met.
-    let beam = s.execute("beamadd", &json!({"points": [[1500, -3000], [1500, 3000]], "section": "IPE 240", "elevation": 3.0})).unwrap()["handles"][0].clone();
+    let beam = s.execute("beamadd", &json!({"points": [[1500, -3000], [1500, 3000]], "section": "IPE 240", "elevation": 3.0})).unwrap()["handles"][0]
+        .clone();
     assert!(!clashes(&mut s).iter().any(|c| c.0 == "beam"));
     s.execute("structedit", &json!({"handle": beam, "elevation": 2.5})).unwrap();
     assert!(clashes(&mut s).contains(&("beam".to_string(), "pipe".to_string())));
@@ -319,8 +338,10 @@ fn clashes_are_the_same_in_inches_and_in_a_mirrored_plan() {
         let u = if inches { 1.0 / 25.4 } else { 1.0 };
         let at = |x: f64, y: f64| json!([x * u * side, y * u]);
         s.execute("beamadd", &json!({"points": [at(0.0, 0.0), at(6000.0, 0.0)], "section": "IPE 240", "elevation": 2.5})).unwrap();
-        s.execute("pipeadd", &json!({"points": [at(5000.0, -1000.0), at(5000.0, 1000.0)], "service": "coldWater", "dn": 32, "altitude": 2.6})).unwrap();
-        s.execute("pipeadd", &json!({"points": [at(7000.0, -1000.0), at(7000.0, 1000.0)], "service": "coldWater", "dn": 32, "altitude": 2.6})).unwrap();
+        s.execute("pipeadd", &json!({"points": [at(5000.0, -1000.0), at(5000.0, 1000.0)], "service": "coldWater", "dn": 32, "altitude": 2.6}))
+            .unwrap();
+        s.execute("pipeadd", &json!({"points": [at(7000.0, -1000.0), at(7000.0, 1000.0)], "service": "coldWater", "dn": 32, "altitude": 2.6}))
+            .unwrap();
         clashes(&mut s).len()
     };
     assert_eq!([count(false, 1.0), count(true, 1.0), count(false, -1.0), count(true, -1.0)], [1; 4]);
@@ -350,4 +371,39 @@ fn one_altitude_is_given_to_all_that_have_none_and_one_undo_takes_it_back() {
     s.execute("undo", &json!({})).unwrap();
     assert_eq!(s.execute("clashes", &json!({})).unwrap()["noAltitude"], before["noAltitude"]);
     assert!(s.execute("altitudefill", &json!({"altitude": -1})).is_err());
+}
+
+/// The texts of the opening dimensions, whatever way the wall was drawn: their size is the one asked, they read from the bottom or the right of the
+/// sheet, and a window says its sill.
+#[test]
+fn opening_dimensions_are_as_high_as_asked_read_the_right_way_up_and_say_the_sill() {
+    use cadcraft_doc::EntityKind;
+    // Drawn each way along both axes.
+    for (points, flat) in [([[0, 0], [6000, 0]], true), ([[6000, 0], [0, 0]], true), ([[0, 0], [0, 6000]], false), ([[0, 6000], [0, 0]], false)] {
+        let mut s = metric();
+        let w = s.execute("walladd", &json!({"points": points, "style": BRICK, "height": 2500})).unwrap()["handle"].clone();
+        s.execute("openingadd", &json!({"wall": w, "distance": 1500, "from": "start", "type": "door"})).unwrap();
+        s.execute("openingadd", &json!({"wall": w, "distance": 4000, "from": "start", "type": "window", "sill": 900})).unwrap();
+        let r = s.execute("openingdims", &json!({"lang": "fr", "textHeight": 180})).unwrap();
+        assert_eq!((r["heights"].as_u64(), r["sills"].as_u64()), (Some(2), Some(1)));
+        let d = s.doc().unwrap();
+        let mut seen = Vec::new();
+        for e in d.model.iter() {
+            match &e.kind {
+                EntityKind::Text(t) => {
+                    let turn = t.rotation.to_degrees().rem_euclid(360.0);
+                    let right_way = if t.value.starts_with(['P', 'F']) || flat { 0.0 } else { 90.0 };
+                    assert!((turn - right_way).abs() < 1e-6, "{} is turned {turn}", t.value);
+                    seen.push(t.value.clone());
+                }
+                EntityKind::Dimension(m) => {
+                    let mut style = d.dim_style(&m.style).unwrap().clone();
+                    style.apply_fields(&m.overrides);
+                    assert!((style.text_height * style.scale - 180.0).abs() < 1e-6);
+                }
+                _ => {}
+            }
+        }
+        assert!(seen.iter().any(|t| t == "Al. 90"), "{seen:?}");
+    }
 }

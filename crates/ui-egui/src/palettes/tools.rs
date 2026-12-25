@@ -19,6 +19,11 @@ const EXISTING: &[Item] = &[(
 
 const QUANTITIES: &[Item] = &[
     (
+        "Schedule...",
+        "A table of the objects you choose (rooms, doors, equipment...), with your columns, filters and totals. It follows the drawing.",
+        "schedule",
+    ),
+    (
         "HVAC Quantities",
         "Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.",
         "hvactakeoff",

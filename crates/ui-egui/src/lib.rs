@@ -50,6 +50,8 @@ pub mod pvdlg;
 pub mod fault;
 pub mod framework;
 pub mod partlibdlg;
+pub mod cataloguedlg;
+pub mod scheduledlg;
 pub mod checksdlg;
 pub mod noisetab;
 pub mod circuitdlg;
@@ -182,6 +184,8 @@ pub struct UiState {
     pub in_window_menu: bool,
     pub start_tab: bool,
     pub dialog: Option<String>,
+    /// A plot style table just imported, which the Plot Style Manager then shows.
+    pub imported_plot_style: Option<String>,
     pub history_lines: usize,
     /// The user's keyboard shortcuts ([`keys`]).
     pub shortcuts: keys::UserKeys,
@@ -278,6 +282,7 @@ impl Default for UiState {
             properties_all: true,
             in_window_menu: !cfg!(target_os = "macos"),
             start_tab: false,
+            imported_plot_style: None,
             dialog: None,
             history_lines: 3,
             shortcuts: keys::UserKeys::new(),
@@ -317,6 +322,10 @@ pub struct Services {
     pub pick_pgp: Option<Box<dyn Fn(Option<&str>) -> Option<String>>>,
     /// Choose a PDF file (PDFATTACH).
     pub pick_pdf: Option<Box<dyn Fn() -> Option<String>>>,
+    /// Choose a plot style table (`.ctb`, `.stb`, or our own `.json`).
+    pub pick_plot_style: Option<Box<dyn Fn() -> Option<String>>>,
+    /// Choose a table of equipment (`.csv`, `.xlsx`).
+    pub pick_catalogue: Option<Box<dyn Fn() -> Option<String>>>,
     /// Choose a picture file (the logos and the picture of a title block).
     pub pick_image: Option<Box<dyn Fn() -> Option<String>>>,
     /// Open a recent file the host keeps by its name (the web, which has no paths): `true` when it
@@ -344,6 +353,10 @@ pub enum Pick {
     Lisp(String),
     Pgp(String),
     Pdf,
+    /// A plot style table.
+    PlotStyle,
+    /// A table of equipment (CSV or Excel).
+    Catalogue,
     /// A picture file (PNG, JPEG, BMP or TIFF).
     Image,
 }
@@ -535,6 +548,10 @@ pub struct CadApp {
     pub checks: checksdlg::State,
     /// The Pipework Part Library window while open ([`partlibdlg`]).
     pub part_lib: Option<partlibdlg::PartLibState>,
+    /// The Schedule window ([`scheduledlg`]).
+    pub schedule: Option<scheduledlg::ScheduleState>,
+    /// The Import Equipment Catalogue window ([`cataloguedlg`]).
+    pub catalogue: Option<cataloguedlg::CatalogueState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
     pub hatch_dlg: Option<hatchdlg::HatchDlgState>,
     /// The Array dialog while open or picking ([`arraydlg`]).
@@ -689,6 +706,8 @@ impl CadApp {
             pv_dlg: Default::default(),
             checks: Default::default(),
             part_lib: None,
+            schedule: None,
+            catalogue: None,
             hatch_dlg: None,
             array_dlg: None,
             attedit: attedit::State::default(),
@@ -741,6 +760,8 @@ impl CadApp {
             Pick::Lisp(_) => self.services.pick_lisp.is_some(),
             Pick::Pgp(_) => self.services.pick_pgp.is_some(),
             Pick::Pdf => self.services.pick_pdf.is_some(),
+            Pick::PlotStyle => self.services.pick_plot_style.is_some(),
+            Pick::Catalogue => self.services.pick_catalogue.is_some(),
             Pick::Image => self.services.pick_image.is_some(),
         };
         if !available {
@@ -775,6 +796,8 @@ impl CadApp {
             Pick::Lisp(dir) => self.services.pick_lisp.as_ref().and_then(|f| f(dir)),
             Pick::Pgp(dir) => self.services.pick_pgp.as_ref().and_then(|f| f(Some(dir.as_str()).filter(|d| !d.is_empty()))),
             Pick::Pdf => self.services.pick_pdf.as_ref().and_then(|f| f()),
+            Pick::PlotStyle => self.services.pick_plot_style.as_ref().and_then(|f| f()),
+            Pick::Catalogue => self.services.pick_catalogue.as_ref().and_then(|f| f()),
             Pick::Image => self.services.pick_image.as_ref().and_then(|f| f()),
         };
         Some(match path {
@@ -1179,6 +1202,14 @@ impl CadApp {
             }
             return;
         }
+        if plotstyles::is_table_file(path) {
+            let _ = plotstyles::import(self, &json!({ "path": path.to_string_lossy() }));
+            return;
+        }
+        if cataloguedlg::is_catalogue_file(path) {
+            let _ = cataloguedlg::show_path(self, &path.to_string_lossy());
+            return;
+        }
         if self.select_open_drawing(path) {
             return;
         }
@@ -1313,7 +1344,14 @@ impl CadApp {
         if is_lisp_file(name) {
             return self.load_lisp(name, &String::from_utf8_lossy(bytes));
         }
+        if cataloguedlg::is_catalogue_file(name) {
+            cataloguedlg::show(self, name, bytes.to_vec());
+            return Ok(());
+        }
         let data = cadcraft_engine::cmd::file::base64_encode(bytes);
+        if plotstyles::is_table_file(name) {
+            return plotstyles::import(self, &json!({ "data": data, "name": name })).map(|_| ());
+        }
         let r = self.run("open", json!({ "data": data, "name": name }));
         let outcome = r.as_ref().map(|_| ()).map_err(Clone::clone);
         self.opened(r);

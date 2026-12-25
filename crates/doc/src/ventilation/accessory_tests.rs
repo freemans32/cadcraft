@@ -114,6 +114,7 @@ fn ducted(accessory_at: Option<(AccessoryKind, f64, f64)>) -> (Drawing, Option<H
         flexible: false,
         reducer: None,
         reducer_len_mm: None,
+        supports: None,
         reducer_shape: None,
         label_shift_mm: None,
         kept_edge: None,

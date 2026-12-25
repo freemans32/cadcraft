@@ -1689,7 +1689,7 @@ mod native {
                     (handle, format, past) = (None, None, false);
                 }
                 5 if in_field && handle.is_none() => handle = u64::from_str_radix(value.trim(), 16).ok().map(acadrust::Handle::new),
-                4 if in_field && !past && format.is_none() => format = Some(value),
+                4 if in_field && !past && format.is_none() => format = Some(value.into_owned()),
                 91 if in_field => past = true,
                 _ => {}
             }
@@ -2077,7 +2077,7 @@ mod native {
         let (mut section, mut in_classes, mut in_class) = (false, false, false);
         for pair in pairs {
             let (code, value) = pair?;
-            match (code, value.as_str()) {
+            match (code, value.as_ref()) {
                 (0, "ENDSEC") if in_classes => break,
                 (0, "SECTION") => section = true,
                 (2, name) if section => {

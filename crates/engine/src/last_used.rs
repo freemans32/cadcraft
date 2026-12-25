@@ -44,6 +44,7 @@ pub struct LastUsed {
     pub pipe: cmd::PipeLastUsed,
     /// TRUNKINGADD's use and size.
     pub trunking: cmd::TrunkingLastUsed,
+    pub supports: cmd::SupportsLastUsed,
     pub part: cmd::PartLastUsed,
     /// CABLEADD's circuit, use, section and protection; ELECDEVICEADD's type and circuit.
     pub cable: cmd::CableLastUsed,
@@ -94,6 +95,7 @@ impl Default for LastUsed {
             duct: cmd::DuctLastUsed::default(),
             pipe: cmd::PipeLastUsed::default(),
             trunking: cmd::TrunkingLastUsed::default(),
+            supports: cmd::SupportsLastUsed::default(),
             part: cmd::PartLastUsed::default(),
             cable: cmd::CableLastUsed::default(),
             device: cmd::DeviceLastUsed::default(),

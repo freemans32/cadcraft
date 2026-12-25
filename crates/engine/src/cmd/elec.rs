@@ -69,8 +69,9 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("emergencycheck", "Check Emergency Lighting", run_emergency).menu(&["Draw", "Electricity", "Check Emergency Lighting"]).params(
             "{} → {spaces: [{space, areaM2, occupants, emergencyLights, exitSigns, ok, warnings}], warnings, problems, note}: where emergency lighting is missing: an escape route (a space named circulation, \
-             couloir, hall, escalier…) with no emergency light or exit sign, and a room of 100 people or more, with more than one person for 10 m², with no emergency light. It checks the presence only: the levels \
-             and the autonomy are those of the arrêté du 14 décembre 2011 and of NF EN 1838, to be checked by the designer",
+             couloir, hall, escalier…) with no emergency light or exit sign, with one when it is over 15 m long, or with more than 15 m between two; a room of 20 people or more with none; a room of 100 people or more, with more \
+             than one person for 10 m², with fewer than two emergency lights, less than 5 lm/m² (when their flux is typed) or more between two than four times their height (arrêté du 14 décembre 2011, articles 5, 6 and 9). \
+             The autonomy (an hour at the least) and the levels of NF EN 1838 are to be checked by the designer",
         ),
         CommandSpec::new("circuitlegend", "Circuit Legend", run_legend).menu(&["Draw", "Electricity", "Circuit Legend"]).params(
             "{at ([x, y]: the upper left corner), title?, labelHeight? (mm)} → {handle}: a row for each circuit, a sample of its cable in its colour and line type, its name, use, cable, length, power and breaker; \
@@ -336,7 +337,13 @@ fn outlets(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
 
 fn next_tag(d: &cadcraft_doc::Drawing, kind: DeviceKind) -> String {
     let prefix = kind.tag_prefix();
-    let n = d.model.iter().filter_map(|e| device_of(e)).filter(|p| p.name.strip_prefix(prefix).is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()))).count() + 1;
+    let n = d
+        .model
+        .iter()
+        .filter_map(|e| device_of(e))
+        .filter(|p| p.name.strip_prefix(prefix).is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())))
+        .count()
+        + 1;
     format!("{prefix}{n}")
 }
 
@@ -356,7 +363,10 @@ fn board_size(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     for (key, field) in [("boardHeight", &mut d.board_height_mm), ("boardWidth", &mut d.board_width_mm), ("boardDepth", &mut d.board_depth_mm)] {
         if let Some(v) = number(cmd, p, key)? {
             if d.kind.default_box_mm().is_none() {
-                return Err(bad(cmd, format!("`{key}` is for a distribution board or another device drawn as a box (an inverter, a protection box, a battery…)")));
+                return Err(bad(
+                    cmd,
+                    format!("`{key}` is for a distribution board or another device drawn as a box (an inverter, a protection box, a battery…)"),
+                ));
             }
             *field = Some(v);
         }
@@ -371,7 +381,8 @@ fn pv_input(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
         return Ok(());
     }
     let mut i = d.pv_input().ok_or_else(|| bad(cmd, "`pvMaxV`, `pvMpptMin`, `pvMpptMax`, `pvIscMax` and `pvInputs` are for an inverter"))?;
-    for (key, field) in [("pvMaxV", &mut i.max_v), ("pvMpptMin", &mut i.mppt_min_v), ("pvMpptMax", &mut i.mppt_max_v), ("pvIscMax", &mut i.isc_max_a)] {
+    for (key, field) in [("pvMaxV", &mut i.max_v), ("pvMpptMin", &mut i.mppt_min_v), ("pvMpptMax", &mut i.mppt_max_v), ("pvIscMax", &mut i.isc_max_a)]
+    {
         *field = number(cmd, p, key)?.unwrap_or(*field);
     }
     if let Some(n) = number(cmd, p, "pvInputs")? {
@@ -1030,7 +1041,7 @@ fn run_emergency(s: &mut Session, _p: &Value) -> Result<Value> {
     let warnings: Vec<String> = reports.iter().flat_map(|r| r.warnings.iter().map(|w| format!("{}: {w}", r.space))).collect();
     Ok(json!({
         "spaces": reports, "warnings": warnings, "problems": reports.iter().filter(|r| !r.ok).count(),
-        "note": "presence only: the levels and the autonomy are those of the arrêté du 14 décembre 2011 and of NF EN 1838",
+        "note": "what is drawn, its spacing and its typed flux, by the arrêté du 14 décembre 2011; the autonomy (an hour at the least) and NF EN 1838 are to be checked by the designer",
     }))
 }
 

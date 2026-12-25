@@ -394,7 +394,8 @@ fn photovoltaic_devices_and_an_earth_conductor_are_drawn_by_command() {
 fn the_load_of_a_circuit_and_the_quantities_count_every_outlet_of_a_block() {
     let mut s = cadcraft_engine::Session::new();
     *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
-    let h = s.execute("elecdeviceadd", &json!({"at": [0, 0], "kind": "socket block", "circuit": "TD1-C1", "power": 200})).unwrap()["handles"][0].clone();
+    let h =
+        s.execute("elecdeviceadd", &json!({"at": [0, 0], "kind": "socket block", "circuit": "TD1-C1", "power": 200})).unwrap()["handles"][0].clone();
     s.execute("elecedit", &json!({"handle": h, "outlets": 6, "dataOutlets": 2})).unwrap();
     s.execute("elecdeviceadd", &json!({"at": [2000, 0], "kind": "smoke detector"})).unwrap();
     s.execute("cableadd", &json!({"points": [[0, 0], [9000, 0]], "circuit": "TD1-C1", "cableType": "Aluminium 4G50"})).unwrap();
@@ -406,4 +407,36 @@ fn the_load_of_a_circuit_and_the_quantities_count_every_outlet_of_a_block() {
     assert_eq!((block.power_w, block.outlets, block.data_outlets), (1200.0, 6, 2));
     let cable = d.model.iter().find_map(|e| cadcraft_doc::cable_of(e)).unwrap();
     assert_eq!((cable.conductor, cable.section_mm2), (cadcraft_doc::ElecConductor::Aluminium, Some(50.0)));
+}
+
+#[test]
+fn the_emergency_lights_are_checked_for_their_number_spacing_and_flux() {
+    // What is said of a room `long` × 10 m (or 2 m, a corridor) with these people and units.
+    let said = |name: &str, long: f64, people: u32, units: &[(f64, Option<f64>)]| -> Vec<String> {
+        let mut s = metric();
+        let deep = if name == "Couloir" { 2000.0 } else { 10000.0 };
+        s.execute("spaceadd", &json!({"points": [[0, 0], [long, 0], [long, deep], [0, deep]], "name": name, "occupants": people})).unwrap();
+        for (x, flux) in units {
+            let r = s.execute("elecdeviceadd", &json!({"at": [x, deep / 2.0], "kind": "emergencyLight", "height": 2500})).unwrap();
+            if let Some(f) = flux {
+                s.execute("elecedit", &json!({"handle": r["handles"][0], "flux": f})).unwrap();
+            }
+        }
+        let e = s.execute("emergencycheck", &json!({})).unwrap();
+        e["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect()
+    };
+    let tells = |w: Vec<String>, what: &str| assert!(w.len() == 1 && w[0].contains(what), "{what}: {w:?}");
+    // A corridor: one unit does while it is short, then two, never far from each other. A flux nobody typed is not judged.
+    assert!(said("Couloir", 12000.0, 0, &[(6000.0, None)]).is_empty());
+    tells(said("Couloir", 24000.0, 0, &[(6000.0, None)]), "one unit");
+    tells(said("Couloir", 24000.0, 0, &[(1000.0, None), (23000.0, None)]), "between two units");
+    assert!(said("Couloir", 24000.0, 0, &[(5000.0, None), (19000.0, None)]).is_empty());
+    // A room: nothing under 20 people, then a unit; crowded, two of them, near and strong enough.
+    assert!(said("Salle", 20000.0, 19, &[]).is_empty());
+    tells(said("Salle", 20000.0, 20, &[]), "from 20");
+    tells(said("Salle", 20000.0, 120, &[]), "anti-panic");
+    tells(said("Salle", 20000.0, 120, &[(10000.0, None)]), "two units");
+    tells(said("Salle", 20000.0, 120, &[(1000.0, None), (19000.0, None)]), "four times");
+    tells(said("Salle", 20000.0, 120, &[(5000.0, Some(300.0)), (14000.0, Some(300.0))]), "lm");
+    assert!(said("Salle", 20000.0, 120, &[(5000.0, Some(600.0)), (14000.0, Some(600.0))]).is_empty());
 }

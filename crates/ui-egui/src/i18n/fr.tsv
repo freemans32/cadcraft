@@ -561,6 +561,37 @@
 	Use for this layout	Utiliser pour cet espace
 	Display plot styles	Afficher les styles de tracé
 	No plot style tables.	Aucune table de styles de tracé.
+	New plot style table	Nouvelle table de styles de tracé
+	Color-dependent (.ctb): a style for each color	Selon la couleur (.ctb) : un style par couleur
+	Named (.stb): styles that layers and objects name	Nommée (.stb) : des styles que les calques et les objets nomment
+	Start from	Partir de
+	No table: object properties	Aucune table : propriétés des objets
+	Save in	Enregistrer dans
+	Plot styles folder: every drawing can use it	Dossier des styles de tracé : tous les dessins peuvent s'en servir
+	This drawing only	Ce dessin seulement
+	Rename {name}	Renommer {name}
+	New name	Nouveau nom
+	Only the file is renamed: drawings that keep a copy of the table keep its old name.	Seul le fichier est renommé : les dessins qui gardent une copie de la table gardent son ancien nom.
+	This drawing's layouts that use the table follow the new name.	Les présentations de ce dessin qui utilisent la table suivent le nouveau nom.
+	Delete {name}?	Supprimer {name} ?
+	The file is removed from the plot styles folder. Undo doesn't bring it back. Drawings that keep a copy of the table still plot with it.	Le fichier est retiré du dossier des styles de tracé. Annuler ne le ramène pas. Les dessins qui gardent une copie de la table tracent toujours avec elle.
+	The table is removed from this drawing. Undo brings it back.	La table est retirée de ce dessin. Annuler la ramène.
+	drawing	dessin
+	folder	dossier
+	Delete...	Supprimer...
+	Saved in the plot styles folder. A layout that chooses it takes a copy into the drawing; later changes to the file don't reach that copy.	Enregistrée dans le dossier des styles de tracé. Une présentation qui la choisit en prend une copie dans le dessin ; les changements suivants du fichier n'atteignent pas cette copie.
+	Kept in this drawing, which plots with it. The plot styles folder has a file of the same name, listed apart.	Gardée dans ce dessin, qui trace avec elle. Le dossier des styles de tracé a un fichier du même nom, listé à part.
+	Kept in this drawing only.	Gardée dans ce dessin seulement.
+	Model: {table}	Modèle : {table}
+	Use for Model	Utiliser pour le modèle
+	Plot styles folder:	Dossier des styles de tracé :
+	Open folder	Ouvrir le dossier
+	There is no plot styles folder here: tables are kept in the drawing.	Il n'y a pas de dossier des styles de tracé ici : les tables sont gardées dans le dessin.
+	Skipped: {why}	Ignoré : {why}
+	Can't open the plot styles folder: {why}	Impossible d'ouvrir le dossier des styles de tracé : {why}
+	Plot style table {name} imported.	Table de styles de tracé {name} importée.
+	Bring in a .ctb or .stb file of another program	Reprendre un fichier .ctb ou .stb d'un autre logiciel
+	Plot style tables (CTB, STB)	Tables de styles de tracé (CTB, STB)
 	A built-in table: editing it keeps an edited copy in the drawing.	Table intégrée : sa modification conserve une copie modifiée dans le dessin.
 	Keep an editable copy of this table in the drawing	Conserver une copie modifiable de cette table dans le dessin
 	Show only colors used in the current drawing	Afficher uniquement les couleurs utilisées dans le dessin
@@ -1878,7 +1909,7 @@
 	Voltage drop and lighting	Chute de tension et éclairement
 	The current a cable carries is read in the table of its laying letter (B in conduit on a wall, C clipped direct, E multi-core on a tray, F single-core on a tray) and insulation (PVC 70 °C, PR 90 °C), for three loaded conductors, in free conditions at 30 °C.	Le courant d'un câble se lit dans le tableau de sa lettre de pose (B sous conduit sur un mur, C fixé directement, E multiconducteur sur chemin de câbles, F unipolaires sur chemin de câbles) et de son isolant (PVC 70 °C, PR 90 °C), pour trois conducteurs chargés, en conditions libres à 30 °C.
 	It is multiplied by K = K1 × K2 × K3: K1 the way of laying, K2 the circuits laid together, K3 the ambient temperature. The smallest section whose corrected current is at least the rating of the breaker is chosen.	Il est multiplié par K = K1 × K2 × K3 : K1 le mode de pose, K2 les circuits regroupés, K3 la température ambiante. On choisit la plus petite section dont le courant corrigé atteint au moins le calibre du disjoncteur.
-	Source: Schneider Electric, technical supplement of the electrical distribution catalogue 2016/2017, pages A46 to A49. The standard (NF C 15-100, UTE C 15-105) decides; check the values there.	Source : Schneider Electric, compléments techniques du catalogue distribution électrique 2016/2017, pages A46 à A49. La norme (NF C 15-100, UTE C 15-105) fait foi : vérifie les valeurs dedans.
+	Source: Schneider Electric, technical supplement of the electrical distribution catalogue 2016/2017, pages A46 to A49. It is older than the NF C 15-100 series of August 2024, which decides, with the guide UTE C 15-105: check the values there.	Source : Schneider Electric, compléments techniques du catalogue distribution électrique 2016/2017, pages A46 à A49. Ce document est plus ancien que la série NF C 15-100 d'août 2024, qui fait foi avec le guide UTE C 15-105 : y vérifier les valeurs.
 	ΔU = b × I × L × (R cos φ + X sin φ): b = 2 for a single-phase circuit and √3 for a three-phase one, R = ρ ÷ S (ρ = 22.5 Ω·mm²/km for copper and 36 for aluminium), X = 0.08 Ω/km counted from 50 mm². The drop is compared with 230 V (single-phase) or 400 V (three-phase).	ΔU = b × I × L × (R cos φ + X sin φ) : b = 2 en monophasé et √3 en triphasé, R = ρ ÷ S (ρ = 22,5 Ω·mm²/km pour le cuivre et 36 pour l'aluminium), X = 0,08 Ω/km compté à partir de 50 mm². La chute est comparée à 230 V (monophasé) ou 400 V (triphasé).
 	The length of a circuit is the length of all its cables: for a branched circuit this is on the safe side.	La longueur d'un circuit est la longueur de tous ses câbles : pour un circuit ramifié, c'est du côté sûr.
 	Illuminance of a room = total flux of its luminaires × utilisation factor × maintenance factor ÷ area. The minimums are those of the Code du travail, article R4223-4.	Éclairement d'un local = flux total de ses luminaires × facteur d'utilisation × facteur de maintenance ÷ surface. Les minimums sont ceux du Code du travail, article R4223-4.
@@ -1919,7 +1950,7 @@
 	Circuit Legend	Légende des circuits
 	No space: draw spaces to check their emergency lighting.	Aucun local : trace des locaux pour contrôler leur éclairage de sécurité.
 	Emergency lighting: {p} space(s) to correct	Éclairage de sécurité : {p} local(aux) à corriger
-	Presence only: the levels and the autonomy are those of the arrêté du 14 décembre 2011 and of NF EN 1838.	Présence seulement : les niveaux et l'autonomie sont ceux de l'arrêté du 14 décembre 2011 et de la NF EN 1838.
+	Checked by the arrêté du 14 décembre 2011 (workplaces). To be checked by the designer: the autonomy (an hour at the least) and the levels of NF EN 1838.	Contrôle selon l'arrêté du 14 décembre 2011 (lieux de travail). À vérifier par le concepteur : l'autonomie (une heure au moins) et les niveaux de la NF EN 1838.
 	Regulation	Régulation
 	Sensors	Capteurs
 	Room controls	Commandes d'ambiance
@@ -3030,6 +3061,7 @@
 	Apply changes to existing references	Appliquer les changements aux références existantes
 	*Cancel*	*Annuler*
 	Too many point modifiers.	Trop de modificateurs de point.
+	A distance alone needs a direction: move the cursor along a tracking path from an acquired point, or give a point (x,y).	Une distance seule a besoin d'une direction : déplacez le curseur le long d'un chemin de suivi depuis un point acquis, ou donnez un point (x,y).
 	Invalid point.	Point non valide.
 	Invalid option keyword.	Mot-clé d'option non valide.
 	Enter a ratio such as 1:50.	Saisissez un rapport comme 1:50.
@@ -3231,6 +3263,19 @@ echo	Block "{a}" defined with {b} object(s).	Bloc « {a} » défini avec {b} obj
 echo	Block "{a}" not found.	Bloc « {a} » introuvable.
 echo	{a} constraint #{b} applied.	Contrainte {a} n° {b} appliquée.
 echo	Current settings: Type = {a}, Controller = {b}	Paramètres actuels : Type = {a}, Régulateur = {b}
+echo	{a}: an escape route: no emergency light or exit sign is drawn in it	{a} : dégagement sans bloc de secours ni bloc de sortie
+echo	{a}: an escape route {b} m long with one unit: over 15 m, two at least are asked	{a} : dégagement de {b} m avec un seul bloc ; au-delà de 15 m, il en faut deux au moins
+echo	{a}: {b} m between two units of an escape route: 15 m at most	{a} : {b} m entre deux blocs d'un dégagement ; 15 m au plus
+echo	{a}: {b} people for {c} m²: anti-panic lighting is asked, and no emergency light is drawn	{a} : {b} personnes pour {c} m² ; il faut un éclairage antipanique, et aucun bloc de secours n'est dessiné
+echo	{a}: anti-panic lighting: two units at least are asked, and one is drawn	{a} : éclairage antipanique ; il faut deux blocs au moins, un seul est dessiné
+echo	{a}: {b} lm of anti-panic lighting: {c} lm at least are asked (5 per m²)	{a} : {b} lm d'éclairage antipanique ; il en faut {c} au moins (5 par m²)
+echo	{a}: {b} m between two anti-panic units: {c} m at most, four times their height	{a} : {b} m entre deux blocs antipanique ; {c} m au plus, quatre fois leur hauteur
+echo	{a}: {b} people: from 20, escape lighting is asked, and no emergency light or exit sign is drawn	{a} : {b} personnes ; à partir de 20, il faut un éclairage d'évacuation, et aucun bloc n'est dessiné
+echo	{a}: the section drawn ({b} mm²) is below the {c} mm² of copper that a power or lighting circuit has at least (NF C 15-100, part 1; article 524 of the 2002 edition)	{a} : la section dessinée ({b} mm²) est sous les {c} mm² de cuivre qu'un circuit de puissance ou d'éclairage a au moins (NF C 15-100, partie 1 ; article 524 de l'édition de 2002)
+echo	{a} style(s) ask for a linetype that has no equal here: the object's is kept.	{a} style(s) demandent un type de ligne sans équivalent ici : celui de l'objet est gardé.
+echo	The table scales the linetypes by {a}: this is not applied.	La table met les types de ligne à l'échelle {a} : ce n'est pas appliqué.
+echo	Only the first {a} styles are read.	Seuls les {a} premiers styles sont lus.
+echo	stylesmanager: plot style table `{a}` already exists	La table de styles de tracé « {a} » existe déjà : renomme ou supprime d'abord celle qui est là.
 echo	Curtain wall {a}: {b} m, {c} panels, {d} m²	Mur-rideau {a} : {b} m, {c} panneaux, {d} m²
 echo	Current settings: Tile = {a} x {b} mm, Underside = {c} m	Paramètres actuels : Dalle = {a} x {b} mm, Sous-face = {c} m
 echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m²	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m²
@@ -3483,8 +3528,8 @@ echo	Current settings: Name = {a}, Circuit = {b}, Direction = {c}	Paramètres ac
 	It compares the result with the minimum of the Code du travail (article R4223-4: 40 lux for a circulation, 120 for a room…) and lists the spaces that are too dark.	Il compare le résultat au minimum du Code du travail (article R4223-4 : 40 lux en circulation, 120 en local…) et liste les locaux trop sombres.
 	It is a quick estimate, not a lighting study: the minimum values are the ones of the regulation, to be confirmed for your building.	C'est une estimation rapide, pas une étude d'éclairage : les minimums sont ceux de la réglementation, à confirmer pour votre bâtiment.
 	Place the emergency lights and the exit signs (Safety group) and draw the spaces, naming the escape routes (circulation, couloir, hall, escalier…) and giving each room its occupants.	Placez les blocs d'éclairage de sécurité et les sorties de secours (groupe Sécurité) et dessinez les locaux en nommant les voies d'évacuation (circulation, couloir, hall, escalier…) et en donnant à chaque local son effectif.
-	The check says where nothing is drawn: an escape route with no emergency light or exit sign, and a room of 100 people or more, or with more than one person for 10 m², with no emergency light.	Le contrôle dit où rien n'est dessiné : une voie d'évacuation sans bloc ni sortie de secours, et un local de 100 personnes ou plus, ou de plus d'une personne pour 10 m², sans bloc d'ambiance.
-	It checks the presence only. The levels and the autonomy are those of the arrêté of 14 December 2011 and of the standard NF EN 1838, to be confirmed.	Il ne contrôle que la présence. Les niveaux et l'autonomie sont ceux de l'arrêté du 14 décembre 2011 et de la norme NF EN 1838, à confirmer.
+	It follows the arrêté of 14 December 2011 for workplaces. In an escape route: two units at least over 15 m, and 15 m at most between two. From 20 people: escape lighting. From 100 people with more than one for 10 m²: two emergency lights at least, 5 lm/m² (type their flux), and between two at most four times their height.	Il suit l'arrêté du 14 décembre 2011 pour les lieux de travail. Dans un dégagement : deux blocs au moins au-delà de 15 m, et 15 m au plus entre deux blocs. À partir de 20 personnes : un éclairage d'évacuation. À partir de 100 personnes avec plus d'une pour 10 m² : deux blocs au moins, 5 lm/m² (saisir leur flux), et entre deux blocs au plus quatre fois leur hauteur.
+	It does not see the autonomy (an hour at the least) or the levels of the standard NF EN 1838, nor how a room of fewer than 20 people opens on the way out: check them.	Il ne voit pas l'autonomie (une heure au moins), ni les niveaux de la norme NF EN 1838, ni comment un local de moins de 20 personnes débouche vers la sortie : à vérifier.
 	Start the tool and click where the upper left corner of the legend goes.	Lancez l'outil et cliquez où va le coin supérieur gauche de la légende.
 	It draws one row for each circuit: a sample of its cable in its colour and line type, its name, its use, its cable, its length, its power and its breaker.	Elle dessine une ligne par circuit : un échantillon de son câble dans sa couleur et son type de ligne, son nom, son usage, son câble, sa longueur, sa puissance et son disjoncteur.
 	It is redrawn by itself when a circuit is named, renamed, sized or changed: there is nothing to run again.	Elle se redessine toute seule quand un circuit est nommé, renommé, dimensionné ou modifié : rien à relancer.
@@ -5841,3 +5886,140 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Partition 120/70	Cloison 120/70
 	Partition 140/90	Cloison 140/90
 	Partition 160, two rows of studs	Cloison 160, double ossature
+	Supports	Supports
+	Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities.	Sélectionnez les gaines, les tuyaux ou les chemins de câbles, puis Entrée : ils reçoivent des supports (trapèze, collier sur tige ou console murale) à intervalle régulier. Les supports suivent le tronçon et sont comptés au métré.
+	Trapeze hanger	Suspente trapèze
+	Pipe clamp on a rod	Collier sur tige
+	Wall bracket	Console murale
+	Greatest spacing of supports (m)	Espacement maximal des supports (m)
+	Spacing used	Espacement utilisé
+	{m} m, to be confirmed	{m} m, à confirmer
+	Bracket on the other side	Console de l'autre côté
+	Run held	Tronçon porté
+	Greatest spacing (m)	Espacement maximal (m)
+	Spacing	Espacement
+	to be confirmed	à confirmer
+	given	donné
+	Select ducts, pipes or cable trays	Sélectionnez des gaines, des tuyaux ou des chemins de câbles
+	Enter the kind of support	Entrez le type de support
+	Enter the greatest spacing (m)	Entrez l'espacement maximal (m)
+	The spacing is a starting value: confirm it with the support maker's data, then type it in Properties.	L'espacement est une valeur de départ : confirmez-le avec les données du fabricant du support, puis tapez-le dans les Propriétés.
+	Select the runs first.	Sélectionnez d'abord les tronçons.
+	The spacing of supports is 100 to 20000 mm.	L'espacement des supports est de 100 à 20000 mm.
+	Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.	Sélectionne les gaines, les tuyaux ou les chemins de câbles, puis Entrée : chacun prend son support habituel, un collier pour ce qui est rond, un trapèze pour le reste.
+	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	Avant Entrée, Kind choisit le support et Spacing la plus grande distance entre deux supports, en mètres ; Delete les enlève.
+	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	Sans espacement tapé, une valeur de départ est utilisée et marquée « à confirmer » : la bonne vient du fabricant du support et de la norme.
+	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	Les supports appartiennent au tronçon : ils le suivent quand on le déplace, l'allonge ou change sa taille. Les Propriétés les modifient.
+	HVAC Quantities counts them by kind, size and spacing.	Le métré les compte par type, taille et espacement.
+echo	Current settings: Kind = {a}, Spacing = {b} m	Paramètres courants : Type = {a}, Espacement = {b} m
+echo	Current settings: Kind = {a}, Spacing = starting value, to be confirmed	Paramètres courants : Type = {a}, Espacement = valeur de départ, à confirmer
+echo	{a} run(s) changed, {b} support(s).	{a} tronçon(s) modifié(s), {b} support(s).
+echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
+	Import Equipment Catalogue...	Importer un catalogue d'appareils...
+	Import Equipment Catalogue	Importer un catalogue d'appareils
+	Reads the CSV or Excel table of your supplier: each row becomes a model of the drawing.	Lit le tableau CSV ou Excel de votre fournisseur : chaque ligne devient un modèle du dessin.
+	Choose the table of your supplier, a .csv or .xlsx file: a row for each model, with its name, length, width and height at least.	Choisissez le tableau de votre fournisseur, un fichier .csv ou .xlsx : une ligne par modèle, avec au moins son nom, sa longueur, sa largeur et sa hauteur.
+	Choose a file...	Choisir un fichier...
+	Sheet	Feuille
+	The first one	La première
+	Columns of the file	Colonnes du fichier
+	Column {n}	Colonne {n}
+	Row {n}	Ligne {n}
+	Type of all the rows	Type de toutes les lignes
+	Import the models	Importer les modèles
+	{n} model(s) ready, {m} row(s) refused	{n} modèle(s) prêt(s), {m} ligne(s) refusée(s)
+	{added} model(s) added, {replaced} replaced. Place them from the HVAC tab, Equipment Tools, My models, or give them to an equipment in Properties, Model.	{added} modèle(s) ajouté(s), {replaced} remplacé(s). Posez-les depuis l'onglet CVC, Outils des équipements, Mes modèles, ou donnez-les à un appareil dans Propriétés, Modèle.
+	Power left out for {n} row(s): a VRV outdoor unit takes CV, the others kW.	Puissance laissée de côté pour {n} ligne(s) : une unité extérieure VRV est en CV, les autres en kW.
+	Rows refused	Lignes refusées
+	Models found	Modèles trouvés
+	The first {n} are shown.	Les {n} premiers sont affichés.
+	Cooling (kW)	Froid (kW)
+	Heating (kW)	Chaud (kW)
+	Air (m³/h)	Air (m³/h)
+	Maker	Marque
+	Cooling power (kW)	Puissance froide (kW)
+	Air flow (m³/h)	Débit d'air (m³/h)
+	Noise on the sheet (dB(A))	Bruit de la fiche (dB(A))
+	My models ({n})	Mes modèles ({n})
+	Tables (CSV, Excel)	Tableaux (CSV, Excel)
+	No name	Pas de nom
+	The name is longer than 64 characters	Le nom dépasse 64 caractères
+	Another row has this name	Une autre ligne a ce nom
+	Type not known	Type inconnu
+	A size is missing (length, width and height are needed)	Il manque une taille (longueur, largeur et hauteur sont nécessaires)
+	Not a number that can be read for sure	Nombre impossible à lire avec certitude
+	Value not accepted	Valeur refusée
+	length	longueur
+	width	largeur
+	height	hauteur
+	An equipment's air flow is more than 0 and at most 1 000 000 m³/h.	Le débit d'air d'un appareil est supérieur à 0 et d'au plus 1 000 000 m³/h.
+	An equipment's noise is 0 to 150 dB(A).	Le bruit d'un appareil est de 0 à 150 dB(A).
+	The file has no rows.	Le fichier n'a aucune ligne.
+	this is not an .xlsx workbook (an older .xls has to be saved again as .xlsx or .csv)	ce n'est pas un classeur .xlsx (un ancien .xls est à enregistrer de nouveau en .xlsx ou en .csv)
+	an older .xls workbook: save it again as .xlsx or .csv	un ancien classeur .xls : enregistrez-le de nouveau en .xlsx ou en .csv
+	the workbook is damaged, or too large	le classeur est abîmé ou trop grand
+	the workbook is empty	le classeur est vide
+	Choose the table of your supplier, a .csv or .xlsx file with one model on each row.	Choisis le tableau de ton fournisseur, un fichier .csv ou .xlsx avec un modèle par ligne.
+	The columns are found from their headings, in French or in English; correct on the left what was taken wrong.	Les colonnes sont trouvées d'après leurs titres, en français ou en anglais ; corrige à gauche ce qui a été mal pris.
+	The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.	Les unités sont lues dans les titres : mm, cm ou m, kW ou W, m³/h ou l/s. Sans unité : mm, kW, m³/h et kg.
+	A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.	Une ligne impossible à lire avec certitude est refusée, avec son numéro et la raison : corrige le fichier et choisis-le de nouveau.
+	Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.	Importe les modèles : ils restent dans ce dessin, dans Mes modèles de cet onglet et dans Propriétés, Modèle.
+	Schedule	Nomenclature
+	Schedule...	Nomenclature...
+	Air terminals	Bouches
+	Electrical devices	Appareils électriques
+	is	est
+	is not	n'est pas
+	contains	contient
+	at least	au moins
+	at most	au plus
+	is empty	est vide
+	is filled	est rempli
+	Sliding	Coulissant
+	Pocket	À galandage
+	Folding	Pliant
+	Tilting	Basculant
+	Centre parting	Ouverture centrale
+	Revolving	À tambour
+	Casement, one sash	Un vantail
+	Casement, two sashes	Deux vantaux
+	Fixed	Fixe
+	Skylight	Fenêtre de toit
+	Office	Bureau
+	Meeting room	Salle de réunion
+	Workshop	Atelier
+	Bathroom	Salle de bains
+	Utility room	Buanderie
+	Main room	Pièce principale
+	Apply to the selected table	Appliquer au tableau sélectionné
+	Place the table	Poser le tableau
+	{n} object(s) listed. The table follows the drawing.	{n} objet(s). Le tableau suit le dessin.
+	Title	Titre
+	Before	Avant
+	After	Après
+	Heading of the column {name}	Titre de la colonne {name}
+	Remove the column	Retirer la colonne
+	Add a column	Ajouter une colonne
+	The column the filter reads	La colonne que le filtre lit
+	The value compared	La valeur comparée
+	The values the drawing has	Les valeurs présentes dans le dessin
+	Remove the filter	Retirer le filtre
+	Add a filter	Ajouter un filtre
+	Sorted by	Trier par
+	The columns, from the first	Les colonnes, dans l'ordre
+	One row for those that say the same, their amounts added	Une seule ligne pour les lignes identiques, quantités additionnées
+	A last row with the totals	Une dernière ligne avec les totaux
+	No object of the drawing passes. Draw some, or change the objects or the filters.	Aucun objet du dessin ne passe. Dessinez-en, ou changez les objets ou les filtres.
+	{n} row(s) do not fit in a table and are left out: add a filter or group the rows.	{n} ligne(s) ne tiennent pas dans un tableau et sont laissées de côté : ajoutez un filtre ou regroupez les lignes.
+	A table of the objects you choose (rooms, doors, equipment...), with your columns, filters and totals. It follows the drawing.	Un tableau des objets que vous choisissez (locaux, portes, équipements...), avec vos colonnes, vos filtres et vos totaux. Il suit le dessin.
+	Area without openings (m²)	Surface sans les ouvertures (m²)
+	Volume without openings (m³)	Volume sans les ouvertures (m³)
+	Altitude (mm)	Altitude (mm)
+	Electric power (kW)	Puissance électrique (kW)
+	Noise (dB(A))	Bruit (dB(A))
+	Velocity (m/s)	Vitesse (m/s)
+	Supply or return	Départ ou retour
+	Water flow (m³/h)	Débit d'eau (m³/h)
+	Drain (mm)	Évacuation (mm)
+	Columns of the table	Colonnes du tableau
+	Change what it lists...	Modifier la nomenclature...

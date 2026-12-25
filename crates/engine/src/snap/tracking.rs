@@ -843,7 +843,15 @@ impl crate::Session {
             _ => candidate_with_frozen(&doc, &space, raw, hit.as_ref(), q.aperture, &cfg, q.base, &frozen),
         };
         let wait = self.tracking.hover(cand, q.now, cfg.shift_acquire, q.shift);
-        if let Some(h) = hit {
+        // Nearest finds a point all along an object, so on a wall it would always end the path that
+        // runs along it from an acquired corner: that path comes first. The precise snaps don't
+        // yield, nor Nearest asked for this one pick.
+        let yields = |t: &Track| t.paths.iter().any(|p| p.kind != PathKind::Polar);
+        if let Some(h) = hit
+            && !(h.mode == mode::NEA
+                && self.snap_override().is_none()
+                && self.tracking.track_with_frozen(&doc, &space, raw, q.aperture, q.tol, &cfg, q.base, &frozen).as_ref().is_some_and(yields))
+        {
             self.tracking.last = None;
             return CursorSnap { point: h.point, snap: Some(h), track: None, wait };
         }

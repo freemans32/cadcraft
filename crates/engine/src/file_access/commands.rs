@@ -8,6 +8,7 @@
 /// Commands that read or write files, each path held to the roots where the file is touched.
 pub const FILES: &[&str] = &[
     "titleblockadd",
+    "equipmentimport",
     "titleblockedit",
     "electakeoff",
     "pvtakeoff",
@@ -132,6 +133,7 @@ pub const NO_FILES: &[&str] = &[
     "projectsteps",
     "pipecircuit",
     "altitudefill",
+    "supports",
     "wallholes",
     "phaseexisting",
     "phasedemolish",
@@ -629,6 +631,7 @@ pub const NO_FILES: &[&str] = &[
     "angle.measure",
     "parallel.check",
     "volume.measure",
+    "schedule",
     "table",
     "table.set",
     "table.insertrow",

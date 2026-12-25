@@ -23,7 +23,8 @@ serde_json = { workspace = true }
 # The pages of PDFs attached on the web, kept in the drawing as PNG text.
 base64 = { workspace = true }
 serde = { workspace = true }
-craft-pdf = { workspace = true, features = ["write", "interpret"] }
+# `filters`: the inflate with a size limit, for the plot style tables.
+craft-pdf = { workspace = true, features = ["write", "interpret", "filters"] }
 quick-xml = { workspace = true }
 image = { workspace = true }
 hayro = { workspace = true }
