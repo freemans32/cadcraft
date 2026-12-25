@@ -265,6 +265,8 @@ pub(super) fn guess_fire(n: &str) -> Option<&'static str> {
         Some("elec:fireExtinguisher")
     } else if has(&["robinet d'incendie", "robinet incendie", "=ria", "hose reel"]) {
         Some("elec:fireHoseReel")
+    } else if has(&["sprinkler", "sprinkleur", "sprinklers", "sprinkleurs"]) {
+        Some("elec:sprinkler")
     } else if has(&["borne wifi", "borne wi-fi", "wi-fi access point", "=wifi"]) {
         Some("elec:wiFiAccessPoint")
     } else if has(&["caméra", "camera"]) {

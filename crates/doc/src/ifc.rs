@@ -834,7 +834,7 @@ impl Drawing {
                 };
                 let solids = cx.boxed(at, rot, w, deep, dv.height_mm, tall);
                 return cx.element((class.0, class.1, ""), &dv.name, h, layer, &solids);
-            } else if dv.kind.is_fire() || matches!(dv.kind, DeviceKind::WifiAccessPoint | DeviceKind::Camera | DeviceKind::BadgeReader | DeviceKind::Intercom | DeviceKind::Extinguisher) {
+            } else if dv.kind.is_fire() || matches!(dv.kind, DeviceKind::WifiAccessPoint | DeviceKind::Camera | DeviceKind::BadgeReader | DeviceKind::Intercom | DeviceKind::Extinguisher | DeviceKind::Sprinkler) {
                 let class = match dv.kind {
                     DeviceKind::SmokeDetector => ("IFCSENSOR", ".SMOKESENSOR."),
                     DeviceKind::HeatDetector => ("IFCSENSOR", ".HEATSENSOR."),
@@ -844,6 +844,7 @@ impl Drawing {
                     DeviceKind::BadgeReader => ("IFCSENSOR", ".IDENTIFIERSENSOR."),
                     DeviceKind::WifiAccessPoint | DeviceKind::Intercom => ("IFCCOMMUNICATIONSAPPLIANCE", "$"),
                     DeviceKind::Extinguisher => ("IFCFIRESUPPRESSIONTERMINAL", "$"),
+                    DeviceKind::Sprinkler => ("IFCFIRESUPPRESSIONTERMINAL", ".SPRINKLER."),
                     _ => ("IFCALARM", ".LIGHT."),
                 };
                 let solids = cx.boxed(at, rot, 100.0, 100.0, dv.height_mm, 100.0);

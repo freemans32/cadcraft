@@ -499,6 +499,16 @@ const HELPS: &[Help] = &[
         figures: &[("", lighting_fig)],
     },
     Help {
+        id: "Sprinklers",
+        steps: &[
+            "Draw the rooms with Space. In the Electricity tab, Fire fighting, choose the hazard: it gives the area a sprinkler covers and the distances, which you can change.",
+            "Select the rooms to protect, or nothing for all of them, and click “Place Sprinklers”. They are put square to the longest wall, at the height of the ceiling when the room has one; a room that has some is left as it is.",
+            "Move, add or remove sprinklers as any device, then click “Check Sprinklers”: it names the rooms with none, with too few, or where they are too far apart or too close.",
+            "The distances are the usual ones, to confirm with the standard NF EN 12845 and the insurer. The tool sees the walls of the room only: not the beams, the ducts, the racks or the false ceilings in the way of the water. The pipes and the pump are not worked out.",
+        ],
+        figures: &[("", sprinkler_fig)],
+    },
+    Help {
         id: "Circuit Legend",
         steps: &[
             "Start the tool and click where the upper left corner of the legend goes.",
@@ -1021,7 +1031,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 64);
+        assert_eq!(HELPS.len(), 65);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1617,6 +1627,21 @@ fn lighting_fig(p: &Painter, r: Rect) {
     text(p, at(0.86, 0.82), "SSI", Color32::from_rgb(0xd0, 0x45, 0x45));
 }
 
+fn sprinkler_fig(p: &Painter, r: Rect) {
+    let at = frac(r);
+    let red = Color32::from_rgb(0xd0, 0x45, 0x45);
+    p.rect_stroke(Rect::from_min_max(at(0.1, 0.14), at(0.7, 0.86)), 0.0, Stroke::new(1.6, WALL), egui::StrokeKind::Inside);
+    for (x, y) in [(0.2, 0.32), (0.4, 0.32), (0.6, 0.32), (0.2, 0.68), (0.4, 0.68), (0.6, 0.68)] {
+        let c = at(x, y);
+        p.circle_stroke(c, 4.0, Stroke::new(1.3, red));
+        p.line_segment([c - vec2(7.0, 0.0), c + vec2(7.0, 0.0)], Stroke::new(1.3, red));
+        p.line_segment([c - vec2(0.0, 7.0), c + vec2(0.0, 7.0)], Stroke::new(1.3, red));
+    }
+    p.line_segment([at(0.23, 0.5), at(0.37, 0.5)], Stroke::new(1.0, Color32::WHITE));
+    text(p, at(0.26, 0.42), "≤ 4 m", Color32::WHITE);
+    text(p, at(0.75, 0.5), "≤ 12 m²", red);
+}
+
 fn single_line_fig(p: &Painter, r: Rect) {
     let at = frac(r);
     p.line_segment([at(0.5, 0.05), at(0.5, 0.22)], Stroke::new(1.6, Color32::WHITE));
@@ -1823,6 +1848,7 @@ mod coverage_tests {
             "Size Circuits",
             "Check Lighting",
             "Check Emergency Lighting",
+            "Sprinklers",
             "Circuit Legend",
             "Single-Line Diagram",
             "Electrical Riser",

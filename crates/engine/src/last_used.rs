@@ -46,6 +46,8 @@ pub struct LastUsed {
     pub route_pipe: bool,
     /// ELEVATORADD: the load of the last lift, kg; 0 before the first.
     pub lift_kg: f64,
+    /// SPRINKLERS and SPRINKLERCHECK: the hazard and the distances.
+    pub sprinkler: cadcraft_doc::SprinklerRule,
     /// TRUNKINGADD's use and size.
     pub trunking: cmd::TrunkingLastUsed,
     pub supports: cmd::SupportsLastUsed,
@@ -100,6 +102,7 @@ impl Default for LastUsed {
             pipe: cmd::PipeLastUsed::default(),
             route_pipe: false,
             lift_kg: 0.0,
+            sprinkler: cadcraft_doc::SprinklerRule::default(),
             trunking: cmd::TrunkingLastUsed::default(),
             supports: cmd::SupportsLastUsed::default(),
             part: cmd::PartLastUsed::default(),

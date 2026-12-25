@@ -11,7 +11,7 @@ use crate::CadApp;
 use crate::theme::Tokens;
 
 /// A small picture of `kind` in `r`, as it is drawn in plan.
-fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
+pub(super) fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
     let t = Tokens::get();
     let s = Stroke::new(1.2, t.icon_accent);
     let c = r.center();
@@ -182,6 +182,11 @@ fn paint_fire(p: &egui::Painter, r: Rect, kind: DeviceKind) {
             p.circle_stroke(c, h * 0.7, s);
             p.circle_stroke(c, h * 0.3, s);
         }
+        DeviceKind::Sprinkler => {
+            p.circle_stroke(c, h * 0.55, s);
+            p.line_segment([c - vec2(h, 0.0), c + vec2(h, 0.0)], s);
+            p.line_segment([c - vec2(0.0, h), c + vec2(0.0, h)], s);
+        }
         DeviceKind::Siren => {
             let at = |x: f32, y: f32| c + vec2(x * h, y * h);
             p.add(egui::Shape::closed_line(vec![at(-0.4, -0.9), at(0.4, -0.9), at(0.4, -0.1), at(1.0, 0.9), at(-1.0, 0.9), at(-0.4, -0.1)], s));
@@ -218,7 +223,7 @@ fn paint_cable(p: &egui::Painter, r: Rect, usage: CableUsage) {
     p.line_segment([b, c], s);
 }
 
-fn paint_check(p: &egui::Painter, r: Rect) {
+pub(super) fn paint_check(p: &egui::Painter, r: Rect) {
     let t = Tokens::get();
     let s = Stroke::new(1.6, t.icon_accent);
     let c = r.center();
@@ -250,6 +255,7 @@ fn paint_lux(p: &egui::Painter, r: Rect) {
 pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let current = app.session.last_used.device.kind;
     let usage = app.session.last_used.cable.usage;
+    let (mut sprinklers, mut rule): (Option<&'static str>, _) = (None, app.session.last_used.sprinkler);
     let mut chosen_device: Option<DeviceKind> = None;
     let mut chosen_usage: Option<CableUsage> = None;
     let mut trunking: Option<cadcraft_doc::TrunkingUsage> = None;
@@ -293,7 +299,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     DeviceKind::FirePanel,
                 ],
             ),
-            ("Fire fighting", &[DeviceKind::Extinguisher, DeviceKind::HoseReel]),
+            ("Fire fighting", &[DeviceKind::Extinguisher, DeviceKind::HoseReel, DeviceKind::Sprinkler]),
             ("Networks and security", &[DeviceKind::WifiAccessPoint, DeviceKind::Camera, DeviceKind::BadgeReader, DeviceKind::Intercom]),
             ("Distribution", &[DeviceKind::Panel, DeviceKind::ChargingPoint]),
             (
@@ -323,6 +329,9 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                 if row_tip(ui, crate::i18n::t(kind.name()), "", Some("Electrical Device"), *kind == current, |p, r| paint_device(p, r, *kind)) {
                     chosen_device = Some(*kind);
                 }
+            }
+            if title == "Fire fighting" {
+                sprinklers = super::sprinklers::rows(ui, &mut rule);
             }
             ui.add_space(6.0);
             separator(ui);
@@ -441,7 +450,10 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         })
         .unwrap_or_default();
     hvachelp::show(ui.ctx());
-    if let Some(kind) = chosen_device {
+    app.session.last_used.sprinkler = rule;
+    if let Some(command) = sprinklers {
+        super::sprinklers::run(app, command);
+    } else if let Some(kind) = chosen_device {
         app.session.last_used.device.kind = kind;
         app.cmd.buffer.clear();
         app.start("elecdeviceadd");
@@ -565,7 +577,7 @@ mod tests {
     use egui_kittest::kittest::Queryable;
 
     fn tab(app: CadApp) -> egui_kittest::Harness<'static, CadApp> {
-        let mut h = egui_kittest::Harness::builder().with_size(vec2(400.0, 2400.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui), app);
+        let mut h = egui_kittest::Harness::builder().with_size(vec2(400.0, 2800.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui), app);
         h.run_steps(3);
         h
     }
