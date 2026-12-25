@@ -999,3 +999,35 @@ fn a_glazed_partition_is_glass_over_its_sill() {
     assert!(glass(&|g| g == Some(0.0)).1.unwrap() < 100.0);
     assert!(glass(&|g| g.is_none()).1.is_none());
 }
+
+/// A duct cut on the slant is shorter on the side the plan has shorter, and a reducer whose corners were moved by hand has them where the plan has them.
+#[test]
+fn a_duct_has_its_slanted_ends_and_its_reducer_set_by_hand() {
+    use cadcraft_doc::{DuctParams, DuctReducer, HvacUnits, ReducerShape};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let duct = DuctParams::of_size(400.0, Some(200.0), HvacUnits::of(&d)).unwrap();
+    let seen = |p: DuctParams| {
+        let mut d = d.clone();
+        d.add_duct(&Space::Model, Common::default(), p, Vec2::ZERO, Vec2::new(4000.0, 0.0)).unwrap();
+        Scene::of_model(&d).tris.iter().flat_map(|t| t.p).collect::<Vec<_>>()
+    };
+    let cut = seen(DuctParams { cut_deg: [45.0, -30.0], ..duct.clone() });
+    let side = |y: f64| {
+        let x = || cut.iter().filter(|p| (p.y - y).abs() < 0.1).map(|p| p.x);
+        (x().fold(f64::MAX, f64::min), x().fold(f64::MIN, f64::max))
+    };
+    let (left, right) = (side(200.0), side(-200.0));
+    assert!((left.0 - right.0 - 400.0).abs() < 1.0 && right.0.abs() < 1.0, "{left:?} {right:?}");
+    assert!((left.1 - right.1 - 400.0 * 30.0_f64.to_radians().tan()).abs() < 1.0 && (left.1 - 4000.0).abs() < 1.0, "{left:?} {right:?}");
+    for at_end in [false, true] {
+        let shape = ReducerShape { near_mm: [0.0, 100.0], far_mm: [500.0, 700.0], near_across_mm: [40.0, 0.0], far_across_mm: [0.0, 0.0] };
+        let reducer = Some(DuctReducer { from_mm: 600.0, at_end, across_mm: 0.0 });
+        let p = DuctParams { reducer, reducer_shape: Some(shape), length: 4000.0, ..duct.clone() };
+        let corners = p.reducer_corners().unwrap();
+        let all = seen(p);
+        for c in corners {
+            assert!(all.iter().any(|q| (q.x - c.x).hypot(q.y - c.y) < 3.0), "{at_end} {c:?}");
+        }
+    }
+}

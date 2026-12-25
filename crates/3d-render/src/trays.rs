@@ -68,7 +68,7 @@ impl Scene {
         let dir = (ends.1 - ends.0) * (1.0 / len);
         let side = Vec3::new(-dir.y, dir.x, 0.0);
         for s in places(len * mm) {
-            let at = |v: f64| Station { p: ends.0 + dir * (v / mm), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+            let at = |v: f64| Station::at(ends.0 + dir * (v / mm));
             if p.usage == TrunkingUsage::WireTray {
                 let here = |part: &Part| !mouths.iter().any(|m| m.cuts(*part) && m.from <= s / mm && s / mm <= m.to);
                 for part in open(p, WIRE_MM).into_iter().filter(here) {

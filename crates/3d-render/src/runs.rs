@@ -29,7 +29,8 @@ const CABLE_MM: f64 = 16.0;
 /// The slab under a flight of stairs, mm.
 const STAIR_SLAB_MM: f64 = 150.0;
 
-/// A place on a run: a point of its axis, how its section is scaled there, and how far it is moved across and up.
+/// A place on a run: a point of its axis, how its section is scaled there, how far it is moved across and up, and
+/// how far along the run it goes for each unit across (0: cut square).
 #[derive(Clone, Copy)]
 pub(crate) struct Station {
     pub p: Vec3,
@@ -37,6 +38,14 @@ pub(crate) struct Station {
     pub tall: f64,
     pub across: f64,
     pub lift: f64,
+    pub skew: f64,
+}
+
+impl Station {
+    /// The section as it is, square to the run.
+    pub(crate) fn at(p: Vec3) -> Self {
+        Self { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0, skew: 0.0 }
+    }
 }
 
 /// A section: its points across the run and up, about its axis.
@@ -51,12 +60,14 @@ pub(crate) fn oblong(w: f64, h: f64) -> Section {
     vec![(-w, -h), (w, -h), (w, h), (-w, h)]
 }
 
-/// The far section of a reducer: its scale, how far it is moved across and up, its place on the run, and whether that is the far end.
+/// A section past the straight part (of a reducer, of an end cut on the slant): its scale, how far it is moved across
+/// and up, its slant, its place on the run, and whether that is the far end.
 struct Cone {
     wide: f64,
     tall: f64,
     across: f64,
     up: f64,
+    skew: f64,
     x: f64,
     at_end: bool,
 }
@@ -74,7 +85,8 @@ struct Line<'a> {
     /// The height of its axis at a place along it, and where that bends.
     height: &'a dyn Fn(f64) -> f64,
     bends: Vec<f64>,
-    cone: Option<Cone>,
+    /// From the straight part outwards.
+    cones: Vec<Cone>,
 }
 
 impl Line<'_> {
@@ -83,7 +95,7 @@ impl Line<'_> {
     }
 
     fn on(&self, x: f64) -> Station {
-        Station { p: self.world(Vec2::new(x, 0.0), (self.height)(x)), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 }
+        Station::at(self.world(Vec2::new(x, 0.0), (self.height)(x)))
     }
 
     /// The places a section is put at, from its start to its end; `mitred`: an elbow is a sharp corner.
@@ -94,8 +106,8 @@ impl Line<'_> {
         if x1 > x0 + 1e-9 {
             out.push(self.on(x1));
         }
-        if let Some(c) = &self.cone {
-            let s = Station { wide: c.wide, tall: c.tall, across: c.across, lift: c.up, ..self.on(c.x) };
+        for c in &self.cones {
+            let s = Station { wide: c.wide, tall: c.tall, across: c.across, lift: c.up, skew: c.skew, ..self.on(c.x) };
             if c.at_end { out.push(s) } else { out.insert(0, s) }
         }
         if let Some(e) = self.elbow {
@@ -118,7 +130,7 @@ impl Line<'_> {
                 // The same, turned half a turn about the run's middle.
                 bend = bend.into_iter().rev().map(|p| Vec2::new(self.len - p.x, -p.y)).collect();
             }
-            let ring = bend.into_iter().map(|p| Station { p: self.world(p, z), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 });
+            let ring = bend.into_iter().map(|p| Station::at(self.world(p, z)));
             if e.at_end {
                 out.extend(ring);
             } else {
@@ -128,6 +140,47 @@ impl Line<'_> {
         out.dedup_by(|a, b| (a.p - b.p).len() < 1e-9);
         out
     }
+}
+
+/// The ends of a duct cut on the slant, as the plan has them: `span` is left with what is whole.
+fn slanted_ends(p: &DuctParams, span: &mut (f64, f64)) -> Vec<Cone> {
+    let half = p.units.to_units(p.plan_width_mm()) / 2.0;
+    let mut out = Vec::new();
+    for (at_end, trim) in [(false, p.trim_start_mm), (true, p.trim_end_mm)] {
+        let slope = p.cut_deg[usize::from(at_end)].to_radians().tan();
+        if slope == 0.0 || trim > 0.0 || p.reducer.is_some_and(|r| r.at_end == at_end) {
+            continue;
+        }
+        let way = if at_end { -1.0 } else { 1.0 };
+        let from = if at_end { &mut span.1 } else { &mut span.0 };
+        let x = *from + way * half * slope.abs();
+        *from += way * 2.0 * half * slope.abs();
+        out.push(Cone { wide: 1.0, tall: 1.0, across: 0.0, up: 0.0, skew: way * slope, x, at_end });
+    }
+    out
+}
+
+/// The two sections of a reducer whose corners were moved by hand, `wide` being the run's width; `square`: as it is otherwise.
+fn by_hand(p: &DuctParams, wide: f64, span: (f64, f64), square: &Cone) -> Option<Vec<Cone>> {
+    p.reducer_shape?;
+    let [near_l, near_r, far_l, far_r] = p.reducer_corners()?;
+    let hair = p.units.to_units(1.0);
+    let made = |l: Vec2, r: Vec2, tall: f64, up: f64| {
+        let across = l.y - r.y;
+        (across > hair).then(|| Cone {
+            wide: across / wide,
+            tall,
+            across: (l.y + r.y) / 2.0,
+            up,
+            skew: (l.x - r.x) / across,
+            x: (l.x + r.x) / 2.0,
+            at_end: square.at_end,
+        })
+    };
+    let mut far = made(far_l, far_r, 1.0, 0.0)?;
+    // A hair off the straight part, which starts at its full width.
+    far.x = if square.at_end { far.x.max(span.1 + hair) } else { far.x.min(span.0 - hair) };
+    Some(vec![far, made(near_l, near_r, square.tall, square.up)?])
 }
 
 impl Scene {
@@ -159,7 +212,7 @@ impl Scene {
                     .iter()
                     .map(|&(x, y)| {
                         let v = side * (x * s.wide + s.across) + up * (y * s.tall + s.lift);
-                        s.p + v + way * (v.dot(way) * more)
+                        s.p + v + way * (v.dot(way) * more) + t * (x * s.wide * s.skew)
                     })
                     .collect()
             })
@@ -253,7 +306,7 @@ impl Scene {
     /// A ring round a run at `x`: `section` carried `wide` long.
     fn band(&mut self, l: &Line, x: f64, wide: f64, section: &[(f64, f64)], ink: (Ink, Handle)) {
         let z = (l.height)(x);
-        let at = |x: f64| Station { p: l.world(Vec2::new(x, 0.0), z), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+        let at = |x: f64| Station::at(l.world(Vec2::new(x, 0.0), z));
         self.carry(&[at(x - wide / 2.0), at(x + wide / 2.0)], section, true, ink);
     }
 
@@ -288,13 +341,14 @@ impl Scene {
         };
         let mut bends: Vec<f64> =
             p.jogs.iter().flat_map(|j| j.elbows_mm()).chain(p.steps.iter().flat_map(|s| [s.at_mm, s.at_mm + s.shift_mm.abs()])).map(u).collect();
-        let span = p.straight_range();
+        let mut span = p.straight_range();
+        let mut cones = slanted_ends(p, &mut span);
         if p.flexible {
             let n = ((span.1 - span.0) / u(45.0)).clamp(2.0, 160.0) as usize;
             bends.extend((1..n).map(|k| span.0 + (span.1 - span.0) * k as f64 / n as f64));
         }
         bends.sort_by(f64::total_cmp);
-        let cone = p.reducer.map(|r| {
+        if let Some(r) = p.reducer {
             let k = r.from_mm / w;
             let x = if r.at_end { len - u(p.trim_end_mm) } else { u(p.trim_start_mm) };
             // The plan keeps the other width; the other height is that of the duct it meets there.
@@ -305,9 +359,10 @@ impl Scene {
                 DuctShape::Rectangular => joined.iter().find(met).map_or(t, |e| e.2),
             };
             // The two undersides are level.
-            Cone { wide: k, tall: tall / t, across: u(r.across_mm), up: u(tall - t) / 2.0, x, at_end: r.at_end }
-        });
-        let l = Line { a, dir: (b - a) / len, len, span, elbow: p.elbow, height: &height, bends, cone };
+            let square = Cone { wide: k, tall: tall / t, across: u(r.across_mm), up: u(tall - t) / 2.0, skew: 0.0, x, at_end: r.at_end };
+            cones.extend(by_hand(p, u(w), span, &square).unwrap_or_else(|| vec![square]));
+        }
+        let l = Line { a, dir: (b - a) / len, len, span, elbow: p.elbow, height: &height, bends, cones };
         let mut path = l.stations(1.0 / mm, false);
         if p.flexible {
             for s in path.iter_mut().step_by(2) {
@@ -329,7 +384,10 @@ impl Scene {
         let ring = made(w + over, t + over);
         let first = if p.shape == DuctShape::Round { u(every - p.piece_used_mm).max(0.0) } else { u(every) };
         let sloping = |x: f64| ((l.height)(x + u(wide)) - (l.height)(x - u(wide))).abs() > u(10.0);
-        let joints = (0..MAX_RINGS).map(|k| first + u(every) * k as f64).skip_while(|x| *x < span.0 + u(wide)).take_while(|x| *x < span.1 - u(wide));
+        let joints = (0..MAX_RINGS)
+            .map(|k| first + u(every) * k as f64)
+            .map(|x| if p.piece_from_end { span.1 - x } else { x })
+            .filter(|x| (span.0 + u(wide)..span.1 - u(wide)).contains(x));
         let ends = [(p.trim_start_mm, span.0), (p.trim_end_mm, span.1)].into_iter().filter(|e| e.0 > 0.0).map(|e| e.1);
         self.brush = of("steel");
         for x in joints.chain(ends).filter(|x| !sloping(*x)) {
@@ -356,9 +414,9 @@ impl Scene {
         let cone = p.reducer.map(|r| {
             let k = r.from_mm / whole;
             let x = if r.at_end { len - u(p.trim_end_mm) } else { u(p.trim_start_mm) };
-            Cone { wide: k, tall: k, across: 0.0, up: u(tallest * (k - 1.0)) / 2.0, x, at_end: r.at_end }
+            Cone { wide: k, tall: k, across: 0.0, up: u(tallest * (k - 1.0)) / 2.0, skew: 0.0, x, at_end: r.at_end }
         });
-        let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &height, bends: Vec::new(), cone };
+        let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &height, bends: Vec::new(), cones: cone.into_iter().collect() };
         let path = l.stations(1.0 / mm, false);
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         let made = of(match p.service {
@@ -401,7 +459,7 @@ impl Scene {
         }
         // A tray is drawn from its bottom.
         let z = u(p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + if p.usage.is_tray() { 0.0 } else { p.height_mm / 2.0 });
-        let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &|_| z, bends: Vec::new(), cone: None };
+        let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &|_| z, bends: Vec::new(), cones: Vec::new() };
         self.brush = of("ceramic");
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         let path = l.stations(1.0 / mm, true);
@@ -431,7 +489,7 @@ impl Scene {
         }
         self.brush = 0;
         let usual = u(DEFAULT_ALTITUDE_MM + 30.0);
-        let at = |p: Vec3| Station { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+        let at = |p: Vec3| Station::at(p);
         let section = round(u(CABLE_MM / 2.0)).into_iter().step_by(2).collect::<Section>();
         let (len, mut path, mut x) = (ends.0.dist(ends.1), Vec::new(), 0.0);
         for &(from, to, height) in lying {
@@ -465,7 +523,7 @@ impl Scene {
     /// A square bar from `a` to `b`, its axis there.
     pub(crate) fn bar(&mut self, a: Vec3, b: Vec3, wide: f64, ink: (Ink, Handle)) {
         if (b - a).len() > 1e-9 {
-            let at = |p: Vec3| Station { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+            let at = |p: Vec3| Station::at(p);
             self.carry(&[at(a), at(b)], &oblong(wide, wide), true, ink);
         }
     }
@@ -473,7 +531,7 @@ impl Scene {
     /// An upright run at `c`, from `z0` to `z1`.
     pub(crate) fn upright(&mut self, c: Vec2, (z0, z1): (f64, f64), section: &[(f64, f64)], finish: &str, ink: (Ink, Handle)) {
         self.brush = of(finish);
-        let at = |z: f64| Station { p: c.to3(z), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+        let at = |z: f64| Station::at(c.to3(z));
         self.carry(&[at(z0), at(z1)], section, true, ink);
     }
 
@@ -490,7 +548,7 @@ impl Scene {
     pub(crate) fn steel_beam(&mut self, st: &StructParams, (a, b): (Vec2, Vec2), z: f64, mm: f64, ink: (Ink, Handle)) {
         let Some(s) = st.section().filter(|_| a.dist(b) > 1e-9) else { return };
         self.brush = of("primer");
-        let at = |p: Vec2| Station { p: p.to3(z), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
+        let at = |p: Vec2| Station::at(p.to3(z));
         let web = if s.family.is_channel() { (s.tw_mm - s.b_mm) / 2.0 } else { 0.0 };
         let half = (s.h_mm - s.tf_mm) / 2.0;
         for (w, t, x, y) in [(s.b_mm, s.tf_mm, 0.0, half), (s.b_mm, s.tf_mm, 0.0, -half), (s.tw_mm, s.h_mm - 2.0 * s.tf_mm, web, 0.0)] {

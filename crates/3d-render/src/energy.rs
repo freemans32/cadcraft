@@ -201,7 +201,7 @@ impl Kit<'_> {
         path.extend((0..=10).map(|k| turn(f64::from(k) / 10.0)).map(|(x, z)| (x, y * 0.8, z)));
         path.push((-hw * 0.7, -d * 0.4, z + 4.0));
         let path: Vec<Station> =
-            path.into_iter().map(|(x, y, z)| Station { p: self.at(x, y, z), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 }).collect();
+            path.into_iter().map(|(x, y, z)| Station::at(self.at(x, y, z))).collect();
         self.scene.brush = crate::finish::of("dark");
         self.scene.carry(&path, &round(8.0 / self.mm), true, (self.ink, self.handle));
     }
