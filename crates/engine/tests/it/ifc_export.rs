@@ -647,3 +647,37 @@ fn a_valve_of_another_program_is_put_on_the_pipe_it_is_in() {
     assert_eq!((p.kind, p.dn_mm), (cadcraft_doc::PartKind::CheckValve, Some(25.0)));
     assert!((at.x - 2000.0).abs() < 1.0 && (at.y - 1500.0).abs() < 1.0 && (turn.tan() - 0.75).abs() < 1e-3, "{at:?} {turn}");
 }
+
+#[test]
+fn the_dampers_and_boxes_of_another_program_are_put_on_their_duct() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("ductadd", &json!({"points": [[0, 0], [9000, 0]], "width": 500, "height": 300, "altitude": 2.5})).unwrap();
+    let kinds = ["damper", "fireDamper", "motorDamper", "silencer", "vavBox"];
+    for (x, kind) in (1..).zip(kinds) {
+        let made = s.execute("ductaccessoryadd", &json!({"at": [1500 * x, 0], "type": kind})).unwrap();
+        s.execute("ductaccessoryedit", &json!({"handle": made["handle"], "altitude": 2.5})).unwrap();
+    }
+    let found = |d: &Drawing| {
+        let mut all: Vec<String> = d
+            .model
+            .iter()
+            .filter_map(|e| match (&e.kind, cadcraft_doc::accessory_of(e)) {
+                (cadcraft_doc::EntityKind::Insert(i), Some(p)) => {
+                    Some(format!("{:?} {} {} {:?} {:.0}", p.kind, p.length_mm, p.diameter_mm, p.bottom_mm, i.insert.x))
+                }
+                _ => None,
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    let theirs = text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other");
+    let drawn = found(s.doc().unwrap());
+    assert_eq!(drawn.len(), kinds.len());
+    assert_eq!(found(&cadcraft_io::read(theirs.as_bytes(), "theirs.ifc").unwrap()), drawn);
+    // A kind that is not ours is not taken for another.
+    let back = cadcraft_io::read(theirs.replace(".BALANCINGDAMPER.", ".BACKDRAFTDAMPER.").as_bytes(), "theirs.ifc").unwrap();
+    assert_eq!(found(&back).len(), kinds.len() - 1);
+}

@@ -12,7 +12,7 @@
    Dans ceux des autres logiciels, les gaines, les tuyaux, les colonnes, les bouches et les radiateurs.
    Leurs luminaires aussi. Leurs autres appareils (chaudières, pompes, centrales, sanitaires, tableaux) sont des contours, comptés : leur sorte, leur face avant ou leurs raccords ne sont pas assez dits.
    Leurs vannes, quand le fichier dit leur sorte (isolement, anti-retour, équilibrage, réglage, détente) et qu'un tuyau dessiné les traverse ; dans le modèle public essayé, les 4 vannes d'isolement sont sur des bouts verticaux non lus et ne sont donc pas posées.
-   **Reste** : leurs clapets et leurs registres (aucun modèle public essayé n'en a).
+   Leurs registres, clapets coupe-feu, silencieux et boîtes à débit variable ou constant, de la même façon, sur la gaine qui les traverse (essayé sur nos fichiers sans leurs données ; aucun modèle public essayé n'en a). Un clapet anti-retour ou de désenfumage n'a pas d'équivalent ici : il n'est pas lu.
 
 ## Ce qui est lu
 

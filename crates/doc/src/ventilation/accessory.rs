@@ -258,6 +258,29 @@ pub struct AccessoryParams {
 }
 
 impl AccessoryParams {
+    /// A new accessory of `kind` across a duct `width_mm` wide in plan.
+    pub fn on_duct(kind: AccessoryKind, width_mm: f64, units: HvacUnits) -> AccessoryParams {
+        AccessoryParams {
+            kind,
+            length_mm: kind.default_length_mm(),
+            diameter_mm: width_mm,
+            zeta: None,
+            pressure_drop_pa: None,
+            label_height_mm: default_label_mm(),
+            bottom_mm: None,
+            units,
+            air: None,
+            height_mm: None,
+            fixed: false,
+            overhang_mm: None,
+            hood_model: Default::default(),
+            min_flow_m3h: None,
+            max_flow_m3h: None,
+            noise_db: None,
+            attenuation_db: None,
+        }
+    }
+
     /// The size as written: "Ø250" or "400×250".
     pub fn size_text(&self) -> String {
         match self.height_mm {

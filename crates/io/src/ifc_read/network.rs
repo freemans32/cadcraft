@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use cadcraft_doc::{
-    AirDirection, DeviceKind, DeviceParams, DuctParams, EquipmentKind, EquipmentParams, Handle, HvacUnits, IFC_SCALE_PROPERTY, PartKind, PartParams,
-    PipeLeg, PipeMaterial, PipeParams, PipeRiserParams, PipeService, RiserLine, RiserParams, RiserSize, Space, TerminalKind, TerminalModel,
-    TerminalParams, says,
+    AccessoryKind, AccessoryParams, AirDirection, DeviceKind, DeviceParams, DuctParams, DuctShape, EquipmentKind, EquipmentParams, Handle, HvacUnits,
+    IFC_SCALE_PROPERTY, PartKind, PartParams, PipeLeg, PipeMaterial, PipeParams, PipeRiserParams, PipeService, RiserLine, RiserParams, RiserSize,
+    Space, TerminalKind, TerminalModel, TerminalParams, says,
 };
 use cadcraft_geom::Vec2;
 
@@ -114,14 +114,25 @@ fn number_before(name: &str, word: &str) -> Option<f64> {
     name.match_indices(word).find_map(|(at, _)| name.get(..at)?.trim_end().rsplit(|c: char| !(c.is_ascii_digit() || c == '.')).next()?.parse().ok())
 }
 
-/// A pipe drawn: its size, the storey it is on and the height of its floor, that of its axis (mm above the zero of the file), and its two ends.
+/// A pipe or a duct drawn: its size (its width in plan for a duct), the storey it is on and the height of its floor, that of its axis (mm above the zero of the file), and its two ends.
 struct Laid {
-    dn: f64,
+    size: f64,
     storey: usize,
     floor: f64,
     axis: f64,
     a: Vec2,
     b: Vec2,
+}
+
+/// Where a run goes through a product: the point of its axis and its direction, the bottom of the product above the floor, its height and its length
+/// along the run, mm.
+struct Through<'l> {
+    run: &'l Laid,
+    foot: Vec2,
+    along: Vec2,
+    bottom: f64,
+    tall: f64,
+    long: f64,
 }
 
 impl Reader<'_> {
@@ -142,7 +153,7 @@ impl Reader<'_> {
         }
         self.d.renumber_covers(|h| now.get(&h).copied());
         self.read_runs();
-        self.read_valves();
+        self.read_in_line();
         for id in self.of_family(Family::Terminal) {
             self.keep(id, Self::add_terminal);
         }
@@ -227,19 +238,30 @@ impl Reader<'_> {
         }
     }
 
-    /// The valves that say what they are, on the pipe drawn through them.
-    fn read_valves(&mut self) {
-        let valves: Vec<(u64, PartKind)> = self.of_family(Family::Between).into_iter().filter_map(|id| Some((id, self.valve_kind(id)?))).collect();
+    /// What is mounted in line and says what it is, on the pipe or the duct drawn through it.
+    fn read_in_line(&mut self) {
+        let mounted: Vec<u64> = [Family::Between, Family::Unit].into_iter().flat_map(|f| self.of_family(f)).collect();
+        let valves: Vec<(u64, PartKind)> = mounted.iter().filter_map(|id| Some((*id, self.valve_kind(*id)?))).collect();
+        let dampers: Vec<(u64, AccessoryKind)> = mounted.iter().filter_map(|id| Some((*id, self.accessory_kind(*id)?))).collect();
         let floors: Vec<(String, f64)> = self.storeys.iter().map(|s| (s.name.clone(), s.floor * self.mm)).collect();
-        let pipe = |e: &cadcraft_doc::Entity| {
-            let (p, a, b) = self.d.pipe_ends(e.handle)?;
+        let laid = |e: &cadcraft_doc::Entity, size: f64, bottom: Option<f64>, half: f64, a: Vec2, b: Vec2| {
             let level = cadcraft_doc::level_of(e)?;
-            let storey = floors.iter().position(|f| f.0.eq_ignore_ascii_case(&level))?;
-            let axis = floors.get(storey)?.1 + p.level_mm? + p.outer_diameter_mm() / 2.0;
-            Some(Laid { dn: p.dn_mm, storey, floor: floors.get(storey)?.1, axis, a, b })
+            let (storey, (_, floor)) = floors.iter().enumerate().find(|(_, f)| f.0.eq_ignore_ascii_case(&level))?;
+            Some(Laid { size, storey, floor: *floor, axis: floor + bottom? + half, a, b })
         };
-        let pipes: Vec<Laid> = self.d.model.iter().filter_map(|e| pipe(e)).collect();
-        if valves.len().saturating_mul(pipes.len()) > MAX_LOOKS {
+        let model = &self.d.model;
+        let pipes = model.iter().filter_map(|e| {
+            let (p, a, b) = self.d.pipe_ends(e.handle)?;
+            laid(e, p.dn_mm, p.level_mm, p.outer_diameter_mm() / 2.0, a, b)
+        });
+        let pipes: Vec<Laid> = pipes.collect();
+        let ducts = model.iter().filter_map(|e| {
+            let (p, a, b) = self.d.duct_ends(e.handle)?;
+            let tall = if p.shape == DuctShape::Round { p.diameter_mm } else { p.height_mm };
+            laid(e, p.plan_width_mm(), p.level_mm, tall / 2.0, a, b)
+        });
+        let ducts: Vec<Laid> = ducts.collect();
+        if valves.len().saturating_mul(pipes.len()).saturating_add(dampers.len().saturating_mul(ducts.len())) > MAX_LOOKS {
             return;
         }
         let mut next = 1;
@@ -247,41 +269,79 @@ impl Reader<'_> {
             self.keep(id, |r, id| r.add_valve(id, (kind, &format!("V{next}")), &pipes));
             next += usize::from(self.read_others.contains(&id));
         }
+        for (id, kind) in dampers {
+            self.keep(id, |r, id| r.add_damper(id, kind, &ducts));
+        }
+    }
+
+    /// The predefined type of a product of `class`, or that of its type.
+    fn predefined(&self, id: u64, class: &str) -> Option<String> {
+        let step = self.step();
+        let of = |id: u64| step.kind(id).starts_with(class).then(|| step.args(id)).and_then(|a| a.last().cloned());
+        [Some(id), self.links.type_of(id)].into_iter().flatten().filter_map(of).find_map(|v| if let Val::Enum(e) = v { Some(e) } else { None })
+    }
+
+    /// What is in the line of a duct. A smoke damper or a non-return one has no kind of its own here: it is left.
+    fn accessory_kind(&self, id: u64) -> Option<AccessoryKind> {
+        let class = self.step().kind(id);
+        let of_type = self.links.type_of(id).map_or("", |t| self.step().kind(t));
+        if [class, of_type].iter().any(|k| k.starts_with("IFCDUCTSILENCER")) {
+            return Some(AccessoryKind::Silencer);
+        }
+        if let Some(e) = self.predefined(id, "IFCDAMPER") {
+            return Some(match e.as_str() {
+                "BALANCINGDAMPER" => AccessoryKind::Damper,
+                "CONTROLDAMPER" => AccessoryKind::MotorDamper,
+                "FIREDAMPER" | "FIRESMOKEDAMPER" => AccessoryKind::FireDamper,
+                _ => return None,
+            });
+        }
+        let e = self.predefined(id, "IFCAIRTERMINALBOX")?;
+        if e.starts_with("VARIABLEFLOW") { Some(AccessoryKind::VavBox) } else { (e == "CONSTANTFLOW").then_some(AccessoryKind::ConstantFlow) }
     }
 
     /// What a valve is by its predefined type, or that of its type.
     fn valve_kind(&self, id: u64) -> Option<PartKind> {
-        let step = self.step();
-        let of = |id: u64| step.kind(id).starts_with("IFCVALVE").then(|| step.args(id)).and_then(|a| a.last().cloned());
-        [Some(id), self.links.type_of(id)].into_iter().flatten().filter_map(of).find_map(|v| {
-            let Val::Enum(e) = v else { return None };
-            Some(match e.as_str() {
-                "ISOLATING" | "STOPCOCK" => PartKind::IsolationValve,
-                "CHECK" => PartKind::CheckValve,
-                "COMMISSIONING" | "DOUBLEREGULATING" => PartKind::BalancingValve,
-                "REGULATING" => PartKind::ControlValve,
-                "PRESSUREREDUCING" => PartKind::PressureReducingValve,
-                _ => return None,
-            })
+        Some(match self.predefined(id, "IFCVALVE")?.as_str() {
+            "ISOLATING" | "STOPCOCK" => PartKind::IsolationValve,
+            "CHECK" => PartKind::CheckValve,
+            "COMMISSIONING" | "DOUBLEREGULATING" => PartKind::BalancingValve,
+            "REGULATING" => PartKind::ControlValve,
+            "PRESSUREREDUCING" => PartKind::PressureReducingValve,
+            _ => return None,
         })
     }
 
-    fn add_valve(&mut self, id: u64, (kind, name): (PartKind, &str), pipes: &[Laid]) -> Option<Handle> {
-        let ([w, d, low, tall], at, ..) = self.standing(id)?;
+    /// The run drawn through a product: where on it and which way. A product the file puts on no storey is on that of its run.
+    fn run_through<'l>(&self, id: u64, runs: &'l [Laid]) -> Option<Through<'l>> {
+        let ([w, d, low, tall], at, turn, _) = self.standing(id)?;
         let (storey, low) = (self.on.get(&id).copied(), low + self.floor_of(id) * self.mm);
-        let on = pipes.iter().filter_map(|l| {
-            let along = (l.b - l.a).normalized();
-            let foot = l.a + along * (at - l.a).dot(along).clamp(0.0, l.a.dist(l.b));
+        let on = runs.iter().filter_map(|run| {
+            let along = (run.b - run.a).normalized();
+            let foot = run.a + along * (at - run.a).dot(along).clamp(0.0, run.a.dist(run.b));
             let near = foot.dist(at);
-            // A valve the file puts on no storey is on that of its pipe.
-            let here = storey.is_none_or(|s| s == l.storey) && (low..=low + tall).contains(&l.axis) && near <= w.min(d) / 2.0;
-            here.then_some((near, l, foot, along))
+            let here = storey.is_none_or(|s| s == run.storey) && (low..=low + tall).contains(&run.axis) && near <= w.min(d) / 2.0;
+            here.then_some((near, Through { run, foot, along, bottom: (low - run.floor).round(), tall, long: 0.0 }))
         });
-        let (_, pipe, foot, along) = on.min_by(|x, y| x.0.total_cmp(&y.0))?;
+        let (_, mut found) = on.min_by(|x, y| x.0.total_cmp(&y.0))?;
+        found.long = if Vec2::from_angle(turn).dot(found.along).abs() > 0.7 { w } else { d };
+        Some(found)
+    }
+
+    fn add_valve(&mut self, id: u64, (kind, name): (PartKind, &str), pipes: &[Laid]) -> Option<Handle> {
+        let t = self.run_through(id, pipes)?;
         let mut p = PartParams::new(kind, name, HvacUnits::of(&self.d));
-        (p.dn_mm, p.bottom_mm, p.height_mm) = (Some(pipe.dn), Some((low - pipe.floor).round()), Some(tall.round()));
-        let common = self.common("0", Some(pipe.storey));
-        self.d.add_part(&Space::Model, common, &p, foot, along.angle()).ok()
+        (p.dn_mm, p.bottom_mm, p.height_mm) = (Some(t.run.size), Some(t.bottom), Some(t.tall.round()));
+        let common = self.common("0", Some(t.run.storey));
+        self.d.add_part(&Space::Model, common, &p, t.foot, t.along.angle()).ok()
+    }
+
+    fn add_damper(&mut self, id: u64, kind: AccessoryKind, ducts: &[Laid]) -> Option<Handle> {
+        let t = self.run_through(id, ducts)?;
+        let mut p = AccessoryParams::on_duct(kind, t.run.size, HvacUnits::of(&self.d));
+        (p.length_mm, p.bottom_mm) = (t.long.round(), Some(t.bottom));
+        let common = self.common("0", Some(t.run.storey));
+        self.d.add_accessory(&Space::Model, common, &p, t.foot, t.along.angle()).ok()
     }
 
     /// A duct or a pipe that is not read: its outline.
