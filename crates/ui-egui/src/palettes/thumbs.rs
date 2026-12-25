@@ -239,6 +239,17 @@ pub(super) fn paint_ahu(p: &Painter, r: Rect, kind: AhuKind) {
             t.l((2.0, 9.0), (5.0, 9.0), t.base);
             t.l((19.0, 15.0), (22.0, 15.0), t.base);
         }
+        AhuKind::RoofFan => {
+            t.rect(6.0, 14.0, 12.0, 7.0, t.base);
+            t.fan(12.0, 9.0, 5.0, t.acc);
+            t.l((3.0, 21.0), (21.0, 21.0), t.base);
+        }
+        AhuKind::DuctFan => {
+            t.duct(1.0, 6.0, 12.0, t.base);
+            t.duct(18.0, 23.0, 12.0, t.base);
+            t.circle(12.0, 12.0, 6.0, t.base);
+            t.fan(12.0, 12.0, 4.0, t.acc);
+        }
         AhuKind::StackedDoubleFlow => {
             t.rect(3.0, 3.0, 18.0, 8.0, t.base);
             t.rect(3.0, 13.0, 18.0, 8.0, t.base);
@@ -490,6 +501,29 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
             t.rect(3.0, 7.0, 18.0, 11.0, t.base);
             for x in [6.0, 9.0, 12.0, 15.0, 18.0] {
                 t.l((x, 9.0), (x, 16.0), t.acc);
+            }
+        }
+        EquipmentKind::RadiantPanel | EquipmentKind::Convector | EquipmentKind::ElectricTowelRail => {
+            let (x, y, w, h) = if kind == EquipmentKind::ElectricTowelRail { (7.0, 2.0, 10.0, 20.0) } else { (3.0, 6.0, 18.0, 12.0) };
+            t.rect(x, y, w, h, t.base);
+            if kind == EquipmentKind::RadiantPanel {
+                t.rect(x + 2.0, y + 2.0, w - 4.0, h - 4.0, t.base);
+            }
+            // The flash of electricity.
+            t.l((13.5, 8.0), (10.5, 12.0), t.acc);
+            t.l((10.5, 12.0), (13.5, 12.0), t.acc);
+            t.l((13.5, 12.0), (10.5, 16.0), t.acc);
+        }
+        EquipmentKind::UnitHeater => {
+            t.rect(4.0, 3.0, 16.0, 13.0, t.base);
+            t.fan(12.0, 9.5, 4.0, t.acc);
+            t.arrow((8.0, 17.0), (8.0, 22.0), t.acc);
+            t.arrow((16.0, 17.0), (16.0, 22.0), t.acc);
+        }
+        EquipmentKind::AirCurtain => {
+            t.rect(2.0, 3.0, 20.0, 5.0, t.base);
+            for x in [5.0, 9.7, 14.3, 19.0] {
+                t.arrow((x, 9.0), (x, 21.0), t.acc);
             }
         }
         EquipmentKind::Manifold => {

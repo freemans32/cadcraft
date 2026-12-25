@@ -4269,7 +4269,7 @@ echo	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, 
 	Select air handling units only.	Sélectionnez uniquement des CTA.
 echo	Current settings: Type = {a}, Name = {b}, Width = {w}, Depth = {d}	Paramètres courants : Type = {a}, Nom = {b}, Largeur = {w}, Profondeur = {d}
 	Requires a size in millimetres.	Nécessite une dimension en millimètres.
-	Enter DoubleFlow, Vertical, Supply, Extract or Vmc.	Saisissez DoubleFlow (double flux), Vertical, Supply (soufflage), Extract (extraction) ou Vmc.
+	Enter DoubleFlow, Vertical, Supply, Extract, Vmc, RoofFan or DuctFan.	Saisissez DoubleFlow (double flux), Vertical, Supply (soufflage), Extract (extraction), Vmc, RoofFan (tourelle) ou DuctFan (extracteur de gaine).
 echo	Current settings: Diameter = {d}, Kind = {a}, Air = {b}, Material = {material}	Paramètres courants : Diamètre = {d}, Rôle = {a}, Air = {b}, Matériau = {material}
 	Requires a diameter in millimetres, a size such as 400x250, or Auto.	Nécessite un diamètre en millimètres, une dimension comme 400x250, ou Auto.
 	Enter Auto, Main, Branch or Connection.	Saisissez Auto, Main (principale), Branch (antenne) ou Connection (raccordement).
@@ -5784,6 +5784,16 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Choose...	Choisir...
 	A door is EI 30, 60, 90 or 120; windows and bays have no fire rating.	Une porte est EI 30, 60, 90 ou 120 ; les fenêtres et les baies n’ont pas de degré coupe-feu.
 	The unit has no flow yet: size the ducts, or type its flow.	La centrale n’a pas encore de débit : dimensionnez les gaines, ou tapez son débit.
-	The largest unit of the range moves 20000 m³/h.	La plus grande centrale de la gamme fait 20000 m³/h.
+	No unit of the range moves that much air.	Aucune centrale de la gamme ne fait autant d’air.
 	Requires a flow in m³/h.	Il faut un débit en m³/h.
 	Enter the flow of the unit (m³/h)	Tapez le débit de la centrale (m³/h)
+	Roof extract fan	Tourelle de toiture
+	Duct fan	Extracteur de gaine
+	Radiant panel	Panneau rayonnant
+	Electric convector	Convecteur électrique
+	Electric towel rail	Sèche-serviettes électrique
+	Unit heater	Aérotherme
+	Air curtain	Rideau d’air chaud
+	Equipment Tools	Outils des équipements
+	electric	électrique
+	water	à eau

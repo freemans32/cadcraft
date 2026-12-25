@@ -181,6 +181,9 @@ pub(in crate::cmd) fn guess(name: &str) -> &'static str {
             () => "ignore",
         };
     }
+    if let Some(k) = guess_heater(&n) {
+        return k;
+    }
     if has(&["pac monobloc", "pompe à chaleur monobloc", "pompe a chaleur monobloc", "monobloc heat pump"]) {
         return "heatPumpMonobloc";
     }
@@ -230,6 +233,30 @@ pub(in crate::cmd) fn guess(name: &str) -> &'static str {
         "vrfOutdoor"
     } else {
         guess_device(&n)
+    }
+}
+
+/// The heater or the fan a block's name (lower case) says, when it says one in full.
+fn guess_heater(n: &str) -> Option<&'static str> {
+    let has = |words: &[&str]| says(n, words);
+    // A smoke extraction fan is another matter.
+    let smoke = has(&["désenfumage", "desenfumage", "smoke"]);
+    if has(&["panneau rayonnant", "radiant panel"]) {
+        Some("radiantPanel")
+    } else if has(&["convecteur électrique", "convecteur electrique", "electric convector"]) || n.trim() == "convecteur" {
+        Some("convector")
+    } else if has(&["sèche-serviettes électrique", "seche-serviettes electrique", "sèche-serviette électrique", "electric towel rail"]) {
+        Some("electricTowelRail")
+    } else if has(&["aérotherme", "aerotherme", "unit heater"]) {
+        Some("unitHeater")
+    } else if has(&["rideau d'air", "rideau air chaud", "air curtain"]) {
+        Some("airCurtain")
+    } else if !smoke && has(&["tourelle d'extraction", "tourelle de toiture", "tourelle extraction", "roof fan"]) {
+        Some("roofFan")
+    } else if !smoke && has(&["extracteur de gaine", "ventilateur de gaine", "duct fan"]) {
+        Some("ductFan")
+    } else {
+        None
     }
 }
 

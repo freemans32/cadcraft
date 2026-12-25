@@ -30,8 +30,10 @@ pub fn equipment_low(q: &EquipmentParams) -> f64 {
         Q::Cassette | Q::Ducted | Q::CeilingUnit => USUAL_ALTITUDE_MM - q.height_mm,
         Q::WallUnit => 2000.0,
         Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
-        Q::Radiator | Q::ColumnRadiator => 150.0,
-        Q::TowelRail => 600.0,
+        Q::Radiator | Q::ColumnRadiator | Q::RadiantPanel | Q::Convector => 150.0,
+        Q::TowelRail | Q::ElectricTowelRail => 600.0,
+        Q::UnitHeater => 2500.0,
+        Q::AirCurtain => 2200.0,
         Q::Manifold => 400.0,
         _ => 0.0,
     };

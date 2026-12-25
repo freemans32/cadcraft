@@ -53,7 +53,7 @@ const PIPES: [&str; 11] = [
 /// What a block can become, after `ignore`.
 const TERMINALS: [(&str, &str); 4] =
     [("supplyTerminal", "supply"), ("extractTerminal", "extract"), ("freshTerminal", "fresh"), ("exhaustTerminal", "exhaust")];
-const EQUIPMENT: [&str; 14] = [
+const EQUIPMENT: [&str; 19] = [
     "cassette",
     "ducted",
     "wallUnit",
@@ -64,6 +64,11 @@ const EQUIPMENT: [&str; 14] = [
     "chiller",
     "heatPumpMonobloc",
     "heatPumpSplit",
+    "radiantPanel",
+    "convector",
+    "electricTowelRail",
+    "unitHeater",
+    "airCurtain",
     // The same units fed with water: fan coils.
     "cassette:water",
     "ducted:water",
@@ -73,7 +78,7 @@ const EQUIPMENT: [&str; 14] = [
 /// A block that is an elbow, a tee or another fitting is not made: CADCraft draws them. It tells the air of the ducts it sits on.
 const FITTING: &str = "fitting";
 /// The air handling units a block can become: a CTA, a ventilation box (caisson VMC).
-const AHUS: [&str; 5] = ["doubleFlow", "supplyUnit", "extractUnit", "vmcBox", "stackedDoubleFlow"];
+const AHUS: [&str; 7] = ["doubleFlow", "supplyUnit", "extractUnit", "vmcBox", "stackedDoubleFlow", "roofFan", "ductFan"];
 const ACCESSORIES: [&str; 7] = ["damper", "fireDamper", "silencer", "flexConnector", "motorDamper", "vavBox", "constantFlow"];
 /// A transfer grille: a terminal no duct ends on.
 const TRANSFER: &str = "transferTerminal";

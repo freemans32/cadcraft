@@ -75,12 +75,20 @@ pub enum EquipmentKind {
     TowelRail,
     /// A radiator of columns, steel or cast iron.
     ColumnRadiator,
+    /// An electric radiant panel, a convector and an electric towel rail, on a wall.
+    RadiantPanel,
+    Convector,
+    ElectricTowelRail,
+    /// A water unit heater (aérotherme), hung high on a wall or under a roof.
+    UnitHeater,
+    /// A warm air curtain over a door, electric or on water.
+    AirCurtain,
     /// The manifold of the heated floors: a cabinet on a wall the loops leave from.
     Manifold,
 }
 
 impl EquipmentKind {
-    pub const ALL: [EquipmentKind; 21] = [
+    pub const ALL: [EquipmentKind; 26] = [
         EquipmentKind::Chiller,
         EquipmentKind::VrfOutdoor,
         EquipmentKind::SplitOutdoor,
@@ -101,6 +109,11 @@ impl EquipmentKind {
         EquipmentKind::Radiator,
         EquipmentKind::TowelRail,
         EquipmentKind::ColumnRadiator,
+        EquipmentKind::RadiantPanel,
+        EquipmentKind::Convector,
+        EquipmentKind::ElectricTowelRail,
+        EquipmentKind::UnitHeater,
+        EquipmentKind::AirCurtain,
         EquipmentKind::Manifold,
     ];
 
@@ -126,6 +139,11 @@ impl EquipmentKind {
             EquipmentKind::Radiator => "radiator",
             EquipmentKind::TowelRail => "towelRail",
             EquipmentKind::ColumnRadiator => "columnRadiator",
+            EquipmentKind::RadiantPanel => "radiantPanel",
+            EquipmentKind::Convector => "convector",
+            EquipmentKind::ElectricTowelRail => "electricTowelRail",
+            EquipmentKind::UnitHeater => "unitHeater",
+            EquipmentKind::AirCurtain => "airCurtain",
             EquipmentKind::Manifold => "manifold",
         }
     }
@@ -153,6 +171,11 @@ impl EquipmentKind {
             "radiator" | "radiateur" | "panelradiator" => Some(EquipmentKind::Radiator),
             "towelrail" | "secheserviettes" => Some(EquipmentKind::TowelRail),
             "columnradiator" | "radiateurcolonnes" | "radiateurfonte" | "fonte" => Some(EquipmentKind::ColumnRadiator),
+            "radiantpanel" | "panneaurayonnant" => Some(EquipmentKind::RadiantPanel),
+            "convector" | "convecteur" => Some(EquipmentKind::Convector),
+            "electrictowelrail" | "secheservietteselectrique" => Some(EquipmentKind::ElectricTowelRail),
+            "unitheater" | "aerotherme" => Some(EquipmentKind::UnitHeater),
+            "aircurtain" | "rideaudair" | "rideaudairchaud" => Some(EquipmentKind::AirCurtain),
             "manifold" | "collecteur" | "floormanifold" => Some(EquipmentKind::Manifold),
             _ => None,
         }
@@ -201,8 +224,10 @@ impl EquipmentKind {
             | EquipmentKind::FloorRack
             | EquipmentKind::HydroFloor => Some(0.0),
             EquipmentKind::HydroWall => Some(1000.0),
-            EquipmentKind::Radiator | EquipmentKind::ColumnRadiator => Some(150.0),
-            EquipmentKind::TowelRail => Some(600.0),
+            EquipmentKind::Radiator | EquipmentKind::ColumnRadiator | EquipmentKind::RadiantPanel | EquipmentKind::Convector => Some(150.0),
+            EquipmentKind::TowelRail | EquipmentKind::ElectricTowelRail => Some(600.0),
+            EquipmentKind::UnitHeater => Some(2500.0),
+            EquipmentKind::AirCurtain => Some(2200.0),
             EquipmentKind::Manifold => Some(400.0),
             EquipmentKind::DehumidifierWall => Some(1500.0),
             EquipmentKind::WallRack => Some(1200.0),
@@ -235,6 +260,9 @@ pub struct EquipmentModel {
     /// Nominal cooling power, kW (CV for a VRV outdoor unit), and heating power, kW, for a heat pump.
     pub capacity_kw: Option<f64>,
     pub heating_kw: Option<f64>,
+    /// What an electric heater draws, kW.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electric_kw: Option<f64>,
     /// Length (along the block's x axis), width (its y axis) and height, mm.
     pub length_mm: f64,
     pub width_mm: f64,
@@ -370,6 +398,7 @@ fn manifolds() -> Vec<EquipmentModel> {
             reference: String::new(),
             capacity_kw: None,
             heating_kw: None,
+            electric_kw: None,
             length_mm: manifold_length_mm(n),
             width_mm: super::floor_layout::MANIFOLD_DEPTH_MM,
             height_mm: 700.0,
@@ -405,7 +434,7 @@ impl EquipmentParams {
             air_ports: Vec::new(),
             plenum_mm: if m.kind == EquipmentKind::Ducted { DEFAULT_PLENUM_MM } else { 0.0 },
             bottom_mm: m.kind.default_bottom_mm(),
-            electric_kw: None,
+            electric_kw: m.electric_kw,
             circuit: String::new(),
             address: String::new(),
             show_address: true,
@@ -698,6 +727,11 @@ impl EquipmentParams {
             EquipmentKind::Radiator | EquipmentKind::TowelRail | EquipmentKind::ColumnRadiator => {
                 pieces.extend(super::radiators::symbol(self.kind, hl, hw, u(60.0)));
             }
+            EquipmentKind::RadiantPanel
+            | EquipmentKind::Convector
+            | EquipmentKind::ElectricTowelRail
+            | EquipmentKind::UnitHeater
+            | EquipmentKind::AirCurtain => pieces.extend(super::heaters::symbol(self.kind, hl, hw)),
             EquipmentKind::Manifold => {
                 // Its two bars, and an outlet of each for every loop.
                 for y in [0.35 * hw, -0.25 * hw] {
@@ -945,6 +979,7 @@ pub(super) fn model(
         reference: String::new(),
         capacity_kw: Some(capacity),
         heating_kw,
+        electric_kw: None,
         length_mm,
         width_mm,
         height_mm,
@@ -1098,6 +1133,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     v.extend(heat_pump_models());
     v.extend(hydraulic_module_models());
     v.extend(super::radiators::models());
+    v.extend(super::heaters::models());
     v.extend(manifolds());
     v.extend(super::fan_coil::models());
     v
@@ -1215,6 +1251,11 @@ fn server_room_models() -> Vec<EquipmentModel> {
 /// The models of `kind`, smallest power first.
 pub fn equipment_models_of(models: &[EquipmentModel], kind: EquipmentKind) -> Vec<EquipmentModel> {
     let mut v: Vec<EquipmentModel> = models.iter().filter(|m| m.kind == kind).cloned().collect();
+    if kind == EquipmentKind::Radiator {
+        // By type, height and length, as the library lists them; the first is the one a new radiator takes.
+        v.sort_by_key(|m| m.name != super::radiators::USUAL_MODEL);
+        return v;
+    }
     // The fan coils after the others: the first model of a kind stays the one it was.
     let water = |m: &EquipmentModel| m.water.map(|c| c.four_pipes);
     v.sort_by(|a, b| water(a).cmp(&water(b)).then(a.capacity_kw.unwrap_or(0.0).total_cmp(&b.capacity_kw.unwrap_or(0.0))).then(a.name.cmp(&b.name)));
@@ -1225,6 +1266,17 @@ pub fn equipment_models_of(models: &[EquipmentModel], kind: EquipmentKind) -> Ve
 pub fn equipment_model_for(models: &[EquipmentModel], kind: EquipmentKind, like: Option<&super::WaterCoil>, power: f64) -> Option<EquipmentModel> {
     let mut of = equipment_models_of(models, kind);
     of.retain(|m| m.water.map(|c| c.four_pipes) == like.map(|c| c.four_pipes));
+    // What only heats is chosen by what it gives; a radiator among those of the usual type and height.
+    if kind.is_radiator() || kind.is_heater() {
+        if kind == EquipmentKind::Radiator {
+            let usual = |m: &EquipmentModel| m.name.starts_with(super::radiators::USUAL_FAMILY);
+            if of.iter().any(usual) {
+                of.retain(usual);
+            }
+        }
+        of.sort_by(|a, b| a.heating_kw.unwrap_or(0.0).total_cmp(&b.heating_kw.unwrap_or(0.0)));
+        return of.iter().find(|m| m.heating_kw.is_some_and(|h| h >= power)).or(of.last()).cloned();
+    }
     of.iter().find(|m| m.capacity_kw.is_some_and(|c| c >= power)).or(of.last()).cloned()
 }
 
@@ -1249,6 +1301,7 @@ impl EquipmentModel {
             && size(self.height_mm)
             && ok(self.capacity_kw)
             && ok(self.heating_kw)
+            && ok(self.electric_kw)
             && ok(self.weight_kg)
             && self.fans <= 64
             && self.reference.chars().count() <= 200
@@ -1303,6 +1356,7 @@ impl EquipmentParams {
             reference: self.reference.clone(),
             capacity_kw: self.capacity_kw,
             heating_kw: self.heating_kw,
+            electric_kw: self.electric_kw,
             length_mm: self.length_mm,
             width_mm: self.width_mm,
             height_mm: self.height_mm,
