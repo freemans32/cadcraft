@@ -2350,3 +2350,9 @@ menu	View	视图
 	Sheet Set	图纸集
 	Package Drawing...	打包图形...
 	Package Drawing	打包图形
+	Fabrication Pieces	预制件
+	Select the ducts to prepare for the workshop, or press Enter to take them all.	选择要为车间准备的风管，或按回车选择全部。
+	Each run gets a mark, D12, and its pieces a number: D12-1, D12-2. The lengths are cut at the joints drawn; elbows, reducers and offsets have theirs.	每个管段获得标记 D12，其各件获得编号：D12-1、D12-2。长度在所绘接头处切断；弯头、变径和偏移也各有编号。
+	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	新增风管后再次运行：已有标记保留，复制的风管获得自己的标记。重新编号从头开始，删除则移除标记。
+	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	要查看清单，请打开明细表并选择预制件；暖通工程量也会将其写入电子表格。
+	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	重量为裸板按参考厚度计算：请与车间核对。

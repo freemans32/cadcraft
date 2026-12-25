@@ -45,7 +45,7 @@ pub(super) const MAX_BELLOWS_VERTICES: usize = 2_000;
 impl DuctParams {
     /// The cone where the run joins a larger or smaller one: the radius it starts from, its length and whether it is at the run's far end. It
     /// starts where the straight run does, after what an elbow at that end takes. `r` is the run's own radius, drawing units.
-    pub(super) fn cone(&self, r: f64) -> Option<(f64, f64, bool)> {
+    pub(in crate::ventilation) fn cone(&self, r: f64) -> Option<(f64, f64, bool)> {
         let (trim0, trim1) = (self.units.to_units(self.trim_start_mm), self.units.to_units(self.trim_end_mm));
         self.reducer.map(|red| {
             let r0 = self.units.to_units(red.from_mm) / 2.0;
@@ -207,17 +207,27 @@ impl DuctParams {
     }
 
     /// Where the joints between pieces of a run are, drawing units along it: every piece length from the end it is entered by, the first one nearer by
-    /// what the run before it left of its length (the offcut goes on), and none within two joint widths of an end of the straight part.
-    pub(super) fn sleeve_xs(&self, (x0, x1): (f64, f64), extra: f64) -> Vec<f64> {
+    /// what the run before it left of its length (the offcut goes on), and none within `margin_mm` of an end of the straight part.
+    fn sleeve_xs(&self, (x0, x1): (f64, f64), extra: f64, margin_mm: f64) -> Vec<f64> {
         let u = |mm: f64| self.units.to_units(mm);
-        let width = if self.shape == DuctShape::Round { SLEEVE_MM.0 } else { FLANGE_MM.0 };
-        let (spacing, used, margin) = (u(self.piece_spacing_mm()), u(self.piece_used_mm % self.piece_spacing_mm()), u(2.0 * width));
+        let (spacing, used, margin) = (u(self.piece_spacing_mm()), u(self.piece_used_mm % self.piece_spacing_mm()), u(margin_mm));
         (1..=MAX_JOINTS)
             .map(|k| spacing * k as f64 - used)
             .take_while(|d| *d <= x1 - x0 + extra - margin)
             .filter(|d| *d >= margin)
             .map(|d| if self.piece_from_end { x1 - d } else { x0 + d })
             .collect()
+    }
+
+    /// Where two pieces of the straight part of a rigid run meet, drawing units along it, none within `margin_mm` of its ends.
+    pub(in crate::ventilation) fn joint_xs(&self, (x0, x1): (f64, f64), margin_mm: f64) -> Vec<f64> {
+        if self.shape == DuctShape::Round {
+            return self.sleeve_xs((x0, x1), 0.0, margin_mm);
+        }
+        // Every piece length from the run's start.
+        let u = |mm: f64| self.units.to_units(mm);
+        let margin = u(margin_mm);
+        (1..=MAX_JOINTS).map(|k| u(self.piece_spacing_mm() * k as f64)).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).collect()
     }
 
     /// Whether this run can go on with the length of duct `up` left (the offcut of a length cut at the joint): both rigid and round, of one diameter.
@@ -236,7 +246,7 @@ impl DuctParams {
             return 0;
         }
         let extra = self.units.to_units((self.length_m() - self.plan_length_m()) * 1000.0);
-        self.sleeve_xs(self.straight_range(), extra).len()
+        self.sleeve_xs(self.straight_range(), extra, 2.0 * SLEEVE_MM.0).len()
     }
 
     /// What is left of the piece in use where the run's straight part ends (the offcut the next run goes on with), mm.
@@ -327,15 +337,8 @@ impl DuctParams {
                 }
             }
         }
-        // Along the straight run, kept clear of its ends and of the stretches that pass under another duct.
-        let xs: Vec<f64> = if self.shape == DuctShape::Round {
-            self.sleeve_xs((x0, x1), 0.0)
-        } else {
-            // Every piece length from the run's start, kept clear of the ends of the straight part.
-            let margin = u(2.0 * len);
-            (1..=MAX_JOINTS).map(|k| u(self.piece_spacing_mm() * k as f64)).take_while(|x| *x <= x1 - margin).filter(|x| *x >= x0 + margin).collect()
-        };
-        for x in xs {
+        // Along the straight run, kept clear of its ends (two joint widths) and of the stretches that pass under another duct.
+        for x in self.joint_xs((x0, x1), 2.0 * len) {
             if solid.iter().any(|(s, e)| x >= *s && x <= *e) {
                 out.push(band(x));
             }
@@ -556,6 +559,7 @@ impl DuctParams {
         if !self.hide_label {
             pieces.push(HvacPiece { layer, kind: t });
         }
+        pieces.extend(self.mark_pieces(r, flip_label));
         Ok(pieces)
     }
 

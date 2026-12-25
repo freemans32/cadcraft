@@ -3396,6 +3396,7 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], len: &dyn 
     });
     // The length the run has beyond its drawing (rises, drops), counted in its losses and its take-off.
     elec_number(ui, ("ductedit", "Extra length (m)", "extra", false), &ids, ds.iter().map(|p| Some(p.extra_m)).collect(), bad, &mut action);
+    elec_text(ui, "ductpieces", "Mark in the workshop", "mark", &ids, ds.iter().map(|p| p.piece_mark.clone()).collect(), &mut action);
     supports::support_rows(ui, cadcraft_doc::HeldRun::Duct, &ids, ds.iter().map(|p| p.supports).collect(), bad, &mut action);
     subnetwork_rows(ui, "ductedit", &ids, ds.iter().map(|p| (p.subnetwork.clone(), p.subnetwork_colour.clone())).collect(), &mut action);
     if let [p] = ds {

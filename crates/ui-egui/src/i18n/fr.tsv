@@ -5926,3 +5926,24 @@ echo	Doors with their own values: U {a} W/(m².K) ({b}), {c} m²	Portes qui ont 
 	the drawing does not hold this plot style table	le dessin ne contient pas cette table de styles de tracé
 	another file has its name: the referenced drawing will not find it	un autre fichier porte son nom : le dessin en référence ne le trouvera pas
 	ZIP archive (ZIP)	Archive ZIP (ZIP)
+	Fabrication Pieces	Pièces à fabriquer
+	Fabrication pieces	Pièces à fabriquer
+	Select ducts, or press Enter for all: each run gets a mark and its lengths, elbows and reducers a number, written on the plan and listed for the workshop.	Sélectionnez des gaines, ou Entrée pour toutes : chaque tronçon reçoit un repère et ses longueurs, coudes et réductions un numéro, écrits sur le plan et listés pour l'atelier.
+	Mark in the workshop	Repère d'atelier
+	Straight duct	Gaine droite
+	Flexible duct	Gaine souple
+	Elbow	Coude
+	Duct offset	Dévoiement
+	Detail	Détail
+	Mark	Repère
+	Accessories	Accessoires
+	Select ducts, or Enter for all	Sélectionnez des gaines, ou Entrée pour toutes
+	Enter the prefix of the marks	Entrez le préfixe des repères
+	Prefix	Préfixe
+	Renumber	Renuméroter
+echo	{a} run(s) changed, {b} piece(s) marked.	{a} tronçon(s) modifié(s), {b} pièce(s) repérée(s).
+	Select the ducts to prepare for the workshop, or press Enter to take them all.	Sélectionne les gaines à préparer pour l'atelier, ou Entrée pour les prendre toutes.
+	Each run gets a mark, D12, and its pieces a number: D12-1, D12-2. The lengths are cut at the joints drawn; elbows, reducers and offsets have theirs.	Chaque tronçon reçoit un repère, D12, et ses pièces un numéro : D12-1, D12-2. Les longueurs sont coupées aux joints dessinés ; coudes, réductions et dévoiements ont le leur.
+	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	Relance-le après de nouvelles gaines : les repères déjà donnés restent, et une gaine copiée reçoit le sien. Renuméroter repart de zéro, Supprimer les enlève.
+	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	Pour la liste, ouvre Nomenclature et choisis Pièces à fabriquer ; le métré CVC la met aussi dans le tableur.
+	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	Le poids est celui de la tôle nue, avec une épaisseur indicative : vérifie-le avec ton atelier.

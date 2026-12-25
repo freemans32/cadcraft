@@ -295,6 +295,21 @@ pub(super) fn paint_supports(p: &Painter, r: Rect) {
     }
 }
 
+/// A duct cut in numbered pieces.
+pub(super) fn paint_pieces(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.duct(1.0, 23.0, 9.0, t.base);
+    for x in [8.0, 16.0] {
+        t.l((x, 4.0), (x, 14.0), t.acc);
+    }
+    for (x, ticks) in [(4.5, 1), (12.0, 2), (19.5, 3)] {
+        for k in 0..ticks {
+            let x = x + 1.8 * (f64::from(k) - f64::from(ticks - 1) / 2.0) as f32;
+            t.l((x, 17.0), (x, 21.0), t.acc);
+        }
+    }
+}
+
 /// A cable tray: its slots, or its mesh.
 pub(super) fn paint_tray(p: &Painter, r: Rect, usage: cadcraft_doc::TrunkingUsage) {
     let t = Th::new(p, r);

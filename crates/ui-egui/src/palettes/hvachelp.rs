@@ -122,6 +122,17 @@ const HELPS: &[Help] = &[
         figures: &[("", supports)],
     },
     Help {
+        id: "Fabrication Pieces",
+        steps: &[
+            "Select the ducts to prepare for the workshop, or press Enter to take them all.",
+            "Each run gets a mark, D12, and its pieces a number: D12-1, D12-2. The lengths are cut at the joints drawn; elbows, reducers and offsets have theirs.",
+            "Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.",
+            "For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.",
+            "The weight is that of the bare sheet at an indicative thickness: check it with your workshop.",
+        ],
+        figures: &[("", quantities)],
+    },
+    Help {
         id: "HVAC Quantities",
         steps: &[
             "Draw one drawing per level, then open this tool on the level.",
@@ -960,7 +971,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 60);
+        assert_eq!(HELPS.len(), 61);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());

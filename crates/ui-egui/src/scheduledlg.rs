@@ -44,6 +44,7 @@ fn kind_label(k: ScheduleKind) -> &'static str {
         ScheduleKind::Sanitary => "Sanitary fixtures",
         ScheduleKind::Furniture => "Furniture",
         ScheduleKind::Sheets => "Sheets",
+        ScheduleKind::Pieces => "Fabrication pieces",
     }
 }
 
@@ -103,6 +104,7 @@ fn words(kind: ScheduleKind) -> Vec<(&'static str, &'static str)> {
         ScheduleKind::Equipment => EquipmentKind::ALL.iter().map(|k| (k.name(), crate::palettes::building::equipment_kind_label(*k))).collect(),
         ScheduleKind::AirTerminals => crate::palettes::objects::TERMINAL_KINDS.iter().copied().chain(AIRS).collect(),
         ScheduleKind::Ducts => AIRS.to_vec(),
+        ScheduleKind::Pieces => cadcraft_doc::PieceKind::ALL.iter().map(|k| (k.name(), k.name())).chain(AIRS).collect(),
         ScheduleKind::Pipes => cadcraft_doc::PipeService::ALL
             .iter()
             .map(|s| (s.name(), crate::palettes::objects::pipe_service_label(*s)))

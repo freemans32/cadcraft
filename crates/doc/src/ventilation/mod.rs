@@ -81,6 +81,7 @@ mod takeoff;
 mod takeoff_cost;
 mod terminal;
 mod terminal_neck;
+mod duct_pieces;
 mod sheet_set;
 mod titleblock;
 mod trunking;
@@ -167,6 +168,7 @@ pub use takeoff_cost::*;
 pub use duct_sizing::{DWELLING_MIN_DUCT_MM, DuctSizing, TERTIARY_MIN_DUCT_MM};
 pub use terminal::*;
 pub use terminal_neck::{NeckMismatch, USUAL_NECKS_MM};
+pub use duct_pieces::*;
 pub use sheet_set::*;
 pub use titleblock::*;
 pub use trunking::*;
@@ -210,6 +212,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         AIR_EXTRACT_LAYER | DUCT_EXTRACT_LAYER => Some(Color::True(Rgb(0xff, 0x4d, 0xb8))),
         AIR_FRESH_LAYER | DUCT_FRESH_LAYER => Some(Color::True(Rgb(0x3c, 0xc8, 0x64))),
         AIR_EXHAUST_LAYER | DUCT_EXHAUST_LAYER => Some(Color::True(Rgb(0xff, 0x9a, 0x1e))),
+        PIECE_LAYER => Some(Color::True(Rgb(0xb8, 0xa0, 0xf0))),
         SUPPORT_LAYER => Some(Color::True(Rgb(0xb0, 0x8a, 0x5a))),
         DUCT_INSULATION_LAYER => Some(Color::True(Rgb(0xe0, 0xc0, 0x60))),
         ZONE_LAYER => Some(Color::True(Rgb(0x2e, 0xb8, 0xa6))),

@@ -124,6 +124,7 @@ fn ducted(accessory_at: Option<(AccessoryKind, f64, f64)>) -> (Drawing, Option<H
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
         piece_mm: None,
+        piece_mark: String::new(),
         piece_used_mm: 0.0,
         piece_from_end: false,
         elbow: None,

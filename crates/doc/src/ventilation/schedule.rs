@@ -40,6 +40,8 @@ pub enum ScheduleKind {
     Furniture,
     /// The sheets of the drawing, as their title blocks say.
     Sheets,
+    /// The pieces of the ducts marked for the workshop.
+    Pieces,
 }
 
 /// A column a schedule can have.
@@ -154,11 +156,24 @@ const SHEETS: &[ScheduleField] = &[
     text("paper", "Paper"),
     text("layout", "Layout"),
 ];
-/// The columns every kind has but the sheets.
+const PIECES: &[ScheduleField] = &[
+    text("mark", "Mark"),
+    text("type", "Type"),
+    SIZE,
+    text("detail", "Detail"),
+    number("length", "Length (mm)", 0),
+    text("air", "Air"),
+    number("insulation", "Insulation (mm)", 0),
+    amount("weight", "Weight (kg)", 1),
+    text("accessories", "Accessories"),
+    text("level", "Level"),
+    amount("count", "Count", 0),
+];
+/// The columns every kind has but the sheets and the pieces.
 const COMMON: &[ScheduleField] = &[text("level", "Level"), text("phase", "Phase"), text("layer", "Layer"), amount("count", "Count", 0)];
 
 impl ScheduleKind {
-    pub const ALL: [ScheduleKind; 13] = [
+    pub const ALL: [ScheduleKind; 14] = [
         ScheduleKind::Rooms,
         ScheduleKind::Walls,
         ScheduleKind::Doors,
@@ -172,6 +187,7 @@ impl ScheduleKind {
         ScheduleKind::Sanitary,
         ScheduleKind::Furniture,
         ScheduleKind::Sheets,
+        ScheduleKind::Pieces,
     ];
 
     /// The name commands take.
@@ -190,6 +206,7 @@ impl ScheduleKind {
             ScheduleKind::Sanitary => "sanitary",
             ScheduleKind::Furniture => "furniture",
             ScheduleKind::Sheets => "sheets",
+            ScheduleKind::Pieces => "pieces",
         }
     }
 
@@ -212,8 +229,9 @@ impl ScheduleKind {
             ScheduleKind::Sanitary => SANITARY,
             ScheduleKind::Furniture => FURNITURE,
             ScheduleKind::Sheets => SHEETS,
+            ScheduleKind::Pieces => PIECES,
         };
-        let common = if self == ScheduleKind::Sheets { &[] } else { COMMON };
+        let common = if matches!(self, ScheduleKind::Sheets | ScheduleKind::Pieces) { &[] } else { COMMON };
         own.iter().chain(common).copied()
     }
 
@@ -236,6 +254,7 @@ impl ScheduleKind {
             ScheduleKind::Devices => &["circuit", "type", "power", "count"],
             ScheduleKind::Sanitary => &["type", "width", "depth", "count"],
             ScheduleKind::Furniture => &["name", "width", "depth", "count"],
+            ScheduleKind::Pieces => &["mark", "type", "size", "detail", "length", "air", "weight"],
             ScheduleKind::Sheets => &["number", "title", "index", "date", "scale", "paper"],
         }
     }
@@ -503,10 +522,10 @@ impl crate::Drawing {
         let columns: Vec<ScheduleField> = p.columns.iter().filter_map(|c| p.kind.field(&c.field)).collect();
         let sort = p.kind.field(&p.sort);
         let mut found: Vec<(Value, Vec<Value>)> = Vec::new();
-        let read: Vec<Vec<(&str, Value)>> = if p.kind == ScheduleKind::Sheets {
-            self.sheets().iter().map(sheet_fields).collect()
-        } else {
-            self.model.iter().filter_map(|e| self.scheduled(p.kind, e, &around)).collect()
+        let read: Vec<Vec<(&str, Value)>> = match p.kind {
+            ScheduleKind::Sheets => self.sheets().iter().map(sheet_fields).collect(),
+            ScheduleKind::Pieces => self.duct_pieces().iter().map(piece_fields).collect(),
+            _ => self.model.iter().filter_map(|e| self.scheduled(p.kind, e, &around)).collect(),
         };
         for read in read {
             let value = |id: &str| read.iter().find(|(k, _)| *k == id).map_or(Value::None, |(_, v)| v.clone());
@@ -575,8 +594,8 @@ impl crate::Drawing {
     /// The fields of `e`, when it is an object of `kind`.
     fn scheduled(&self, kind: ScheduleKind, e: &Entity, around: &Around) -> Option<Vec<(&'static str, Value)>> {
         let mut v = match kind {
-            // Not objects of the drawing: read by `sheet_fields`.
-            ScheduleKind::Sheets => return None,
+            // Not objects of the drawing: read by `sheet_fields` and `piece_fields`.
+            ScheduleKind::Sheets | ScheduleKind::Pieces => return None,
             ScheduleKind::Rooms => {
                 let s = super::space_of(e)?;
                 let round = super::arch_takeoff::path_length(&s.outline, true) * s.units.mm_per_unit / 1000.0;
@@ -774,6 +793,22 @@ fn sheet_fields(s: &super::Sheet) -> Vec<(&'static str, Value)> {
         ("scale", or(&s.scale, &s.view_scale)),
         ("paper", s.paper.as_str().into()),
         ("layout", s.layout.as_str().into()),
+    ]
+}
+
+fn piece_fields(p: &super::DuctPiece) -> Vec<(&'static str, Value)> {
+    vec![
+        ("mark", p.mark.as_str().into()),
+        ("type", p.cut.name().into()),
+        ("size", p.size.as_str().into()),
+        ("detail", p.detail.as_str().into()),
+        ("length", p.length_mm.into()),
+        ("air", p.air.name().into()),
+        ("insulation", p.insulation_mm.into()),
+        ("weight", p.weight_kg.into()),
+        ("accessories", p.accessories_text().into()),
+        ("level", p.level.as_str().into()),
+        ("count", 1.0.into()),
     ]
 }
 
