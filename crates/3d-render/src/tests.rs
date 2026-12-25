@@ -845,3 +845,28 @@ fn hot_water_is_made_kept_and_shared_out_as_its_objects_say() {
     };
     assert!(behind(EquipmentKind::HeatPumpMonobloc) > behind(EquipmentKind::HeatPumpSplit) + 50.0);
 }
+
+/// Where a tray ends on the side of another, that side is open as wide as it, and the other side is whole.
+#[test]
+fn a_tray_is_open_where_a_branch_comes_in() {
+    use cadcraft_doc::{HvacUnits, TrunkingParams, TrunkingUsage};
+    for usage in [TrunkingUsage::PerforatedTray, TrunkingUsage::WireTray] {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let mut p = TrunkingParams::new(usage, HvacUnits::of(&d));
+        p.level_mm = Some(1000.0);
+        let (half, up) = (p.width_mm / 2.0, 1000.0 + p.height_mm * 0.9);
+        let mut lay = |a: Vec2, b: Vec2| d.add_trunking(&Space::Model, Common::default(), p.clone(), a, b).unwrap();
+        let main = lay(Vec2::ZERO, Vec2::new(4000.0, 0.0));
+        lay(Vec2::new(2000.0, half), Vec2::new(2000.0, 1500.0));
+        let s = Scene::of_model(&d);
+        // Whether the top of a side passes at `x`.
+        let shut = |x: f64, left: bool| {
+            s.tris.iter().filter(|t| t.handle == main && t.p.iter().any(|q| q.z > up && (q.y > 0.0) == left)).any(|t| {
+                let (lo, hi) = t.p.iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| (lo.min(q.x), hi.max(q.x)));
+                lo <= x && x <= hi
+            })
+        };
+        assert!(!shut(2000.0, true) && shut(2000.0, false) && shut(1000.0, true) && shut(3000.0, true), "{usage:?}");
+    }
+}

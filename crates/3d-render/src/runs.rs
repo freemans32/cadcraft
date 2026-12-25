@@ -13,6 +13,7 @@ use cadcraft_hvac::PipeMaterial;
 
 use crate::finish::of;
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Scene};
+use crate::trays::Mouth;
 
 /// Sides of a round run.
 const ROUND_SIDES: usize = 16;
@@ -394,7 +395,7 @@ impl Scene {
     }
 
     /// A level length of trunking: its box, its lid, and the couplers between its lengths.
-    pub(crate) fn trunking(&mut self, p: &TrunkingParams, (a, b): (Vec2, Vec2), mm: f64, ink: (Ink, Handle)) {
+    pub(crate) fn trunking(&mut self, p: &TrunkingParams, (a, b): (Vec2, Vec2), mouths: &[Mouth], mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         if !(len > 1e-9 && p.width_mm > 0.0 && p.height_mm > 0.0) {
             return;
@@ -406,7 +407,7 @@ impl Scene {
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         let path = l.stations(1.0 / mm, true);
         if p.usage.is_tray() {
-            return self.tray(p, &path, (l.on(l.span.0).p, l.on(l.span.1).p), mm, ink);
+            return self.tray(p, &path, ((l.on(l.span.0).p, l.on(l.span.1).p), mouths), mm, ink);
         }
         self.carry(&path, &oblong(u(p.width_mm), u(p.height_mm)), true, ink);
         let lid: Section = oblong(u(p.width_mm + 3.0), u(p.height_mm * 0.22)).into_iter().map(|(x, y)| (x, y + u(p.height_mm * 0.40))).collect();

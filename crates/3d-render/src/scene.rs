@@ -16,7 +16,7 @@ use crate::finish::{self, GLASS_FINISH, Place, of};
 use crate::mounts::{Mounts, mounts, under_module};
 use crate::runs::{DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
-use crate::trays::{Tray, lying, trays};
+use crate::trays::{Tray, lying, mouths, trays};
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
@@ -845,7 +845,7 @@ impl Scene {
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
                 Some(rise) => self.trunking_rise(&p, &world, rise, mm, (k, h)),
-                None => self.trunking(&p, (a, b), mm, (k, h)),
+                None => self.trunking(&p, (a, b), &mouths(&looks.trays, floor_of(d, e), &p, (a, b), p.straight_range()), mm, (k, h)),
             }
         } else if let Some(c) = ceiling_of(e) {
             self.brush = of("ceiling");

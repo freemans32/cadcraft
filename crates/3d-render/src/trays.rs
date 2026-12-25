@@ -52,11 +52,14 @@ fn slots(p: &TrunkingParams) -> Vec<(f64, f64)> {
 }
 
 impl Scene {
-    /// A level cable tray along `path`, the bottom of its section at the path; its straight part is from `ends.0` to `ends.1`.
-    pub(crate) fn tray(&mut self, p: &TrunkingParams, path: &[Station], ends: (Vec3, Vec3), mm: f64, ink: (Ink, Handle)) {
+    /// A level cable tray along `path`, the bottom of its section at the path; its straight part is from `ends.0` to `ends.1`, its sides open at `mouths`.
+    pub(crate) fn tray(&mut self, p: &TrunkingParams, path: &[Station], (ends, mouths): ((Vec3, Vec3), &[Mouth]), mm: f64, ink: (Ink, Handle)) {
         self.brush = of("galvanised");
         for part in along(p) {
-            self.carry(path, &section(part, mm), true, ink);
+            let open: Vec<&Mouth> = mouths.iter().filter(|m| m.cuts(part)).collect();
+            for piece in between(path, ends, &open) {
+                self.carry(&piece, &section(part, mm), true, ink);
+            }
         }
         let len = (ends.1 - ends.0).len();
         if len <= 1e-9 {
@@ -67,7 +70,8 @@ impl Scene {
         for s in places(len * mm) {
             let at = |v: f64| Station { p: ends.0 + dir * (v / mm), wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
             if p.usage == TrunkingUsage::WireTray {
-                for part in open(p, WIRE_MM) {
+                let here = |part: &Part| !mouths.iter().any(|m| m.cuts(*part) && m.from <= s / mm && s / mm <= m.to);
+                for part in open(p, WIRE_MM).into_iter().filter(here) {
                     self.carry(&[at(s - WIRE_MM / 2.0), at(s + WIRE_MM / 2.0)], &section(part, mm), true, ink);
                 }
                 continue;
@@ -108,6 +112,67 @@ impl Scene {
             }
         }
     }
+}
+
+/// Where a branch comes into the side of a tray: from and to, drawing units along its straight part, and whether that is its left side.
+pub(crate) struct Mouth {
+    pub from: f64,
+    pub to: f64,
+    left: bool,
+}
+
+impl Mouth {
+    /// Whether it cuts a part of the section: those that stand on its side.
+    fn cuts(&self, ((x0, x1), (y0, _)): Part) -> bool {
+        y0 > 0.0 && (x0 + x1 > 0.0) == self.left
+    }
+}
+
+/// The lengths of `path` left between the mouths, which are in order along its straight part.
+fn between(path: &[Station], ends: (Vec3, Vec3), mouths: &[&Mouth]) -> Vec<Vec<Station>> {
+    let len = (ends.1 - ends.0).len();
+    let place = |p: Vec3| path.iter().position(|s| (s.p - p).len() < 1e-6 * len.max(1.0));
+    let (Some(first), Some(last)) = (place(ends.0), place(ends.1)) else { return vec![path.to_vec()] };
+    if mouths.is_empty() || len <= 1e-9 {
+        return vec![path.to_vec()];
+    }
+    let at = |x: f64| Station { p: ends.0 + (ends.1 - ends.0) * (x / len), ..path[first] };
+    let (mut out, mut piece) = (Vec::new(), path[..=first].to_vec());
+    for m in mouths {
+        piece.push(at(m.from));
+        out.push(std::mem::replace(&mut piece, vec![at(m.to)]));
+    }
+    piece.extend_from_slice(&path[last..]);
+    out.push(piece);
+    out
+}
+
+/// The mouths of the tray from `a` to `b`, along its straight part `span`: where another at its height ends on its side.
+pub(crate) fn mouths(trays: &[Tray], floor: f64, p: &TrunkingParams, (a, b): (Vec2, Vec2), span: (f64, f64)) -> Vec<Mouth> {
+    let (len, height) = (a.dist(b), p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + IN_TRAY_MM);
+    if len <= 1e-9 || !p.usage.is_tray() {
+        return Vec::new();
+    }
+    let (dir, half) = ((b - a) / len, p.units.to_units(p.width_mm) / 2.0);
+    let at = |v: Vec2| ((v - a).dot(dir), (v - a).dot(dir.perp()));
+    let mut all: Vec<Mouth> = Vec::new();
+    for t in trays.iter().filter(|t| t.floor == storey(floor) && (t.height_mm - height).abs() < 1.0) {
+        for (end, other) in [t.ends, (t.ends.1, t.ends.0)] {
+            let ((x, y), (_, away)) = (at(end), at(other));
+            let (from, to) = (x - t.half - span.0, x + t.half - span.0);
+            // It ends on this one, comes from beyond its side, and has room between its ends.
+            if y.abs() <= half * 1.1 && away.abs() > half * 1.1 && from > 0.0 && to < span.1 - span.0 {
+                all.push(Mouth { from, to, left: away > 0.0 });
+            }
+        }
+    }
+    all.sort_by(|m, n| m.from.total_cmp(&n.from));
+    // Two that meet are one.
+    all.dedup_by(|n, m| m.left == n.left && n.from <= m.to && {
+        m.to = m.to.max(n.to);
+        true
+    });
+    all
 }
 
 fn section(((x0, x1), (y0, y1)): Part, mm: f64) -> [(f64, f64); 4] {
