@@ -390,3 +390,51 @@ fn hostile_inputs_never_panic() {
     assert!(polar_angles(1e-9, &[f64::NAN], f64::NAN).len() <= 360);
     assert!(polar_angles(1e-4, &[], 0.0).len() <= 360);
 }
+
+/// Nearest finds a point all along a wall, so it used to end the tracking path that runs along
+/// that wall: the distance typed from the corner was then refused.
+#[test]
+fn the_path_from_an_acquired_corner_comes_before_nearest() {
+    let precise = mode::END | mode::CEN | mode::INT | mode::EXT;
+    for partition in [false, true] {
+        let mut s = session(precise | mode::NEA);
+        line(&mut s, (0.0, 0.0), (0.0, 100.0));
+        line(&mut s, (0.0, 0.0), (100.0, 0.0));
+        if partition {
+            // A partition already drawn beside the path, nearer the cursor than the path is.
+            line(&mut s, (0.05, 20.0), (0.05, 60.0));
+        }
+        s.start("walladd").unwrap();
+        rest(&mut s, v(0.0, 0.0), None);
+        let r = at(&mut s, v(0.06, 40.0), None);
+        assert!(r.track.is_some() && r.snap.is_none(), "partition {partition}: {r:?}");
+        s.cursor = r.point;
+        s.cmdline("36").unwrap();
+        assert!(s.last_point.near(v(0.0, 36.0), 1e-9), "partition {partition}: {:?}", s.last_point);
+        // A precise snap still comes before the path.
+        let end = at(&mut s, v(0.05, 99.9), None);
+        assert_eq!(end.snap.map(|h| h.mode), Some(mode::END));
+    }
+}
+
+/// Without an acquired point, or with Nearest asked for that one pick, Nearest is what is found.
+#[test]
+fn nearest_stays_where_nothing_was_acquired_or_when_it_is_asked_for() {
+    let mut s = session(mode::END | mode::NEA);
+    line(&mut s, (0.0, 0.0), (0.0, 100.0));
+    s.start("line").unwrap();
+    assert_eq!(at(&mut s, v(0.06, 40.0), None).snap.map(|h| h.mode), Some(mode::NEA));
+    rest(&mut s, v(0.0, 0.0), None);
+    s.cmdline("nea").unwrap();
+    assert_eq!(at(&mut s, v(0.06, 40.0), None).snap.map(|h| h.mode), Some(mode::NEA));
+}
+
+/// A distance with neither a path nor a last point to measure from is refused aloud.
+#[test]
+fn a_distance_with_no_direction_says_why_it_is_refused() {
+    let mut s = session(mode::END);
+    s.start("walladd").unwrap();
+    let before = s.log.len();
+    s.cmdline("3600").unwrap();
+    assert!(s.log.len() > before && s.running.is_some());
+}

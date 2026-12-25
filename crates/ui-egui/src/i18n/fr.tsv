@@ -3061,6 +3061,7 @@
 	Apply changes to existing references	Appliquer les changements aux références existantes
 	*Cancel*	*Annuler*
 	Too many point modifiers.	Trop de modificateurs de point.
+	A distance alone needs a direction: move the cursor along a tracking path from an acquired point, or give a point (x,y).	Une distance seule a besoin d'une direction : déplacez le curseur le long d'un chemin de suivi depuis un point acquis, ou donnez un point (x,y).
 	Invalid point.	Point non valide.
 	Invalid option keyword.	Mot-clé d'option non valide.
 	Enter a ratio such as 1:50.	Saisissez un rapport comme 1:50.

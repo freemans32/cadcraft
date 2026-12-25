@@ -186,6 +186,11 @@ impl Session {
                 let dir = if dir == Vec2::ZERO { Vec2::X } else { dir };
                 return self.input(Input::Point(base + dir * dist));
             }
+            // A distance with nothing to measure it from: said, not swallowed by the command.
+            if !prompt.accept.number && !prompt.accept.text && !prompt.accept.select && prompt.base.is_none() && units::parse_distance(tt).is_some() {
+                self.echo("A distance alone needs a direction: move the cursor along a tracking path from an acquired point, or give a point (x,y).");
+                return Ok(());
+            }
         }
         self.input(Input::Text(tt.to_string()))
     }
