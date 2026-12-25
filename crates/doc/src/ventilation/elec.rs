@@ -464,10 +464,18 @@ pub enum DeviceKind {
     Siren,
     WarningLight,
     FirePanel,
+    // Networks and security.
+    WifiAccessPoint,
+    Camera,
+    BadgeReader,
+    Intercom,
+    // First aid against a fire: placed and counted, no circuit.
+    Extinguisher,
+    HoseReel,
 }
 
 impl DeviceKind {
-    pub const ALL: [DeviceKind; 42] = [
+    pub const ALL: [DeviceKind; 48] = [
         DeviceKind::Socket,
         DeviceKind::SocketSpecial,
         DeviceKind::Switch,
@@ -510,6 +518,12 @@ impl DeviceKind {
         DeviceKind::Siren,
         DeviceKind::WarningLight,
         DeviceKind::FirePanel,
+        DeviceKind::WifiAccessPoint,
+        DeviceKind::Camera,
+        DeviceKind::BadgeReader,
+        DeviceKind::Intercom,
+        DeviceKind::Extinguisher,
+        DeviceKind::HoseReel,
     ];
 
     pub fn name(self) -> &'static str {
@@ -556,6 +570,12 @@ impl DeviceKind {
             DeviceKind::Siren => "Siren",
             DeviceKind::WarningLight => "Warning light",
             DeviceKind::FirePanel => "Fire alarm panel",
+            DeviceKind::WifiAccessPoint => "Wi-Fi access point",
+            DeviceKind::Camera => "Camera",
+            DeviceKind::BadgeReader => "Access reader",
+            DeviceKind::Intercom => "Intercom",
+            DeviceKind::Extinguisher => "Fire extinguisher",
+            DeviceKind::HoseReel => "Fire hose reel",
         }
     }
 
@@ -599,7 +619,18 @@ impl DeviceKind {
             DeviceKind::Siren => "DS",
             DeviceKind::WarningLight => "DL",
             DeviceKind::FirePanel => "CI",
+            DeviceKind::WifiAccessPoint => "WIFI",
+            DeviceKind::Camera => "CAM",
+            DeviceKind::BadgeReader => "LB",
+            DeviceKind::Intercom => "INT",
+            DeviceKind::Extinguisher => "EXT",
+            DeviceKind::HoseReel => "RIA",
         }
+    }
+
+    /// Whether it is there to put a fire out: drawn in red with the fire alarm.
+    pub fn is_fire_fighting(self) -> bool {
+        matches!(self, DeviceKind::Extinguisher | DeviceKind::HoseReel)
     }
 
     /// Whether it is part of a fire alarm (drawn on its own layer, in red).
@@ -683,6 +714,7 @@ impl DeviceKind {
             DeviceKind::ChargingPoint => (450.0, 300.0, 150.0),
             DeviceKind::EarthBar => (100.0, 300.0, 50.0),
             DeviceKind::FirePanel => (400.0, 400.0, 150.0),
+            DeviceKind::HoseReel => (700.0, 700.0, 250.0),
             _ => return None,
         })
     }
@@ -699,7 +731,7 @@ impl DeviceKind {
         match self {
             DeviceKind::Panel => PANEL_LAYER,
             k if k.is_pv() => PV_DEVICE_LAYER,
-            k if k.is_fire() => FIRE_ALARM_LAYER,
+            k if k.is_fire() || k.is_fire_fighting() => FIRE_ALARM_LAYER,
             DeviceKind::Emergency | DeviceKind::ExitSign => SAFETY_LAYER,
             k if k.is_light() => LIGHT_LAYER,
             _ => DEVICE_LAYER,
@@ -720,6 +752,9 @@ impl DeviceKind {
             DeviceKind::SmokeDetector | DeviceKind::HeatDetector => 2500.0,
             DeviceKind::ManualCallPoint | DeviceKind::FirePanel => 1200.0,
             DeviceKind::Siren | DeviceKind::WarningLight => 2200.0,
+            DeviceKind::WifiAccessPoint | DeviceKind::Camera => 2500.0,
+            DeviceKind::BadgeReader | DeviceKind::Intercom => 1100.0,
+            DeviceKind::Extinguisher | DeviceKind::HoseReel => 1000.0,
             DeviceKind::Switch | DeviceKind::SwitchDouble | DeviceKind::SwitchTwoWay | DeviceKind::PushButton | DeviceKind::Dimmer => 1100.0,
             DeviceKind::Presence => 2500.0,
             DeviceKind::Light | DeviceKind::Recessed | DeviceKind::DownLight | DeviceKind::StripLight => 2600.0,
@@ -1015,6 +1050,30 @@ impl DeviceParams {
             DeviceKind::Presence => {
                 shapes.push(rect(0.0, 0.0, 130.0, 130.0));
                 shapes.push(text_in((0.0, 0.0), 90.0, "D"));
+            }
+            // Three waves over a dot.
+            DeviceKind::WifiAccessPoint => {
+                shapes.push(circle((0.0, 0.0), 160.0));
+                shapes.push(circle((0.0, -60.0), 18.0));
+                for r in [55.0, 105.0, 155.0] {
+                    let at = |a: f64| (r * a.to_radians().cos(), r * a.to_radians().sin() - 60.0);
+                    shapes.push(poly(&[at(50.0), at(70.0), at(90.0), at(110.0), at(130.0)], false));
+                }
+                half_height = 160.0;
+            }
+            // The body and its lens, looking into the room.
+            DeviceKind::Camera => {
+                shapes.push(rect(0.0, 40.0, 70.0, 110.0));
+                shapes.push(poly(&[(-35.0, -70.0), (35.0, -70.0), (90.0, -150.0), (-90.0, -150.0)], true));
+                half_height = 150.0;
+            }
+            DeviceKind::BadgeReader | DeviceKind::Intercom => {
+                shapes.push(rect(0.0, 0.0, 110.0, 110.0));
+                shapes.push(text_in((0.0, 0.0), 90.0, self.kind.tag_prefix()));
+            }
+            DeviceKind::Extinguisher => {
+                shapes.push(circle((0.0, 0.0), 110.0));
+                shapes.push(text_in((0.0, 0.0), 110.0, "E"));
             }
             DeviceKind::DataOutlet => {
                 shapes.push(rect(0.0, 0.0, 150.0, 110.0));

@@ -25,9 +25,27 @@ const MAX_SILL_MM: f64 = 1000.0;
 /// The longest name of a window style.
 const MAX_STYLE_NAME: usize = 64;
 const XDATA_FORMAT: &str = "OPENING1";
-/// The usual leaf widths of a single and of a double door, mm, and the fire ratings a door can have, minutes.
+/// The usual leaf widths of a single and of a double door, mm.
 pub const DOOR_WIDTHS_MM: [f64; 4] = [730.0, 830.0, 930.0, 1030.0];
 pub const DOUBLE_DOOR_WIDTHS_MM: [f64; 3] = [1400.0, 1600.0, 1800.0];
+/// The usual windows, mm: width, height and sill, their heads at 2.15 m like that of a door; the French windows last, down to the floor.
+pub const WINDOW_SIZES_MM: [(f64, f64, f64); 14] = [
+    (600.0, 750.0, 1400.0),
+    (600.0, 950.0, 1200.0),
+    (800.0, 950.0, 1200.0),
+    (800.0, 1150.0, 1000.0),
+    (1000.0, 1150.0, 1000.0),
+    (1000.0, 1250.0, 900.0),
+    (1200.0, 1250.0, 900.0),
+    (1400.0, 1250.0, 900.0),
+    (1600.0, 1250.0, 900.0),
+    (1800.0, 1250.0, 900.0),
+    (800.0, 2150.0, 0.0),
+    (1200.0, 2150.0, 0.0),
+    (1400.0, 2150.0, 0.0),
+    (1800.0, 2150.0, 0.0),
+];
+/// The fire ratings a door can have, minutes.
 pub const FIRE_RATINGS: [u32; 4] = [30, 60, 90, 120];
 /// How thick the drawn leaf of a door is, mm.
 const LEAF_MM: f64 = 40.0;

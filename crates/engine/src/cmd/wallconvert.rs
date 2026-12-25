@@ -495,6 +495,9 @@ fn layers_of(w: &Found, pieces: &[(Vec2, Vec2, String)], mm: f64, shortest: f64)
 /// The thickness under which a wall is a partition, mm.
 const PARTITION_MAX_MM: f64 = 140.0;
 
+/// Partitions the user chooses: a plan's lines do not tell them from the ones it more often has.
+const CHOSEN_BY_HAND: [&str; 4] = ["Partition 84/48", "Partition 120/70", "Partition 140/90", "Partition 160, two rows of studs"];
+
 /// The library style that suits a wall `thick_mm` thick, with the nearest thickness: a plasterboard partition for a thin wall (a plaster block
 /// comes second), a masonry, concrete or timber build-up for a thick one. `None` when none is near enough (25 mm for a partition, 12 mm or 10 %
 /// for a thick wall).
@@ -502,7 +505,7 @@ fn library_style(thick_mm: f64) -> Option<WallStyle> {
     let partition = thick_mm <= PARTITION_MAX_MM;
     cadcraft_doc::standard_wall_styles()
         .into_iter()
-        .filter(|st| st.glazed_above_mm.is_none() && st.default_height >= 1000.0)
+        .filter(|st| !CHOSEN_BY_HAND.contains(&st.name.as_str()) && st.glazed_above_mm.is_none() && st.default_height >= 1000.0)
         .filter(|st| (st.name.starts_with("Partition") || st.name.starts_with("Plaster block")) == partition)
         .map(|st| {
             // Plasterboard partitions are what a plan has, plaster blocks only when they fit much better.

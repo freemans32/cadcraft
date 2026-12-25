@@ -138,7 +138,7 @@ const LAYER_KINDS: [(&str, &str); 25] = [
 ];
 
 /// What a block can become.
-const BLOCK_KINDS: [(&str, &str); 67] = [
+const BLOCK_KINDS: [(&str, &str); 73] = [
     ("ignore", "Ignore"),
     ("fitting", "Elbow or fitting"),
     ("supplyTerminal", "Supply terminal"),
@@ -206,6 +206,12 @@ const BLOCK_KINDS: [(&str, &str); 67] = [
     ("elec:siren", "Siren"),
     ("elec:warningLight", "Warning light"),
     ("elec:fireAlarmPanel", "Fire alarm panel"),
+    ("elec:fireExtinguisher", "Fire extinguisher"),
+    ("elec:fireHoseReel", "Fire hose reel"),
+    ("elec:wiFiAccessPoint", "Wi-Fi access point"),
+    ("elec:camera", "Camera"),
+    ("elec:accessReader", "Access reader"),
+    ("elec:intercom", "Intercom"),
 ];
 
 /// The tabs of the window.

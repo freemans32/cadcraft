@@ -41,9 +41,9 @@ fn discharge_ls(kind: SanitaryKind) -> f64 {
     match kind {
         SanitaryKind::WcWallHung | SanitaryKind::WcFloor | SanitaryKind::WcAccessible => 2.0,
         SanitaryKind::SlopSink => 0.8,
-        SanitaryKind::DoubleBasin | SanitaryKind::FloorDrain => 0.6,
-        SanitaryKind::Washbasin | SanitaryKind::HandBasin | SanitaryKind::Bidet => 0.3,
-        SanitaryKind::Shower => 0.4,
+        SanitaryKind::DoubleBasin | SanitaryKind::BasinCollective | SanitaryKind::FloorDrain => 0.6,
+        SanitaryKind::Washbasin | SanitaryKind::HandBasin | SanitaryKind::Bidet | SanitaryKind::BasinAccessible | SanitaryKind::WaterFountain => 0.3,
+        SanitaryKind::Shower | SanitaryKind::ShowerAccessible => 0.4,
         SanitaryKind::Tap | SanitaryKind::WaterHeater => 0.0,
         SanitaryKind::Urinal
         | SanitaryKind::SinkSingle

@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Plumbing", "Sanitary Fixture"])
             .params(
                 "{at ([x, y], the middle of its side against the wall) | points ([[x, y]…]: one fixture at each), kind? (wcWallHung, wcFloor, wcAccessible, urinal, \
-                 washbasin, handBasin, doubleBasin, sinkSingle, sinkDouble, shower, bath, bidet, slopSink, floorDrain, washingMachine, dishwasher, waterHeater, tap; \
+                 washbasin, handBasin, doubleBasin, sinkSingle, sinkDouble, shower, bath, bidet, slopSink, floorDrain, washingMachine, dishwasher, waterHeater, tap, showerAccessible, basinAccessible, basinCollective, waterFountain; \
                  default wcWallHung), rotation? (degrees: 0 has the wall along x and the fixture toward -y), volume? (l, a water heater: it takes the size of the closest tank of 15 to 1000 l), width? / depth? (mm), name?, drain? (wasteWater or soilWater), \
                  drainDn? (mm), cold? / hot? (l/s, base flows), altitude? (metres, its underside), labelHeight? (mm)} → {handles}",
             )

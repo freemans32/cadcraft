@@ -20,7 +20,7 @@ fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
         p.line_segment([a, b], s);
     };
     match kind {
-        k if k.is_fire() => paint_fire(p, r, k),
+        k if k.is_fire() || k.is_fire_fighting() => paint_fire(p, r, k),
         DeviceKind::SocketDouble => {
             p.circle_stroke(c, h * 0.7, s);
             line(c + vec2(-h * 0.7, 0.0), c + vec2(h * 0.7, 0.0));
@@ -64,6 +64,29 @@ fn paint_device(p: &egui::Painter, r: Rect, kind: DeviceKind) {
                     ));
                 }
                 _ => {}
+            }
+        }
+        DeviceKind::WifiAccessPoint => {
+            let from = c + vec2(0.0, h * 0.7);
+            p.circle_filled(from, h * 0.16, t.icon_accent);
+            for k in [0.6, 1.05, 1.5] {
+                let arc = (0..=8).map(|i| from + egui::Vec2::angled(-(50.0 + 10.0 * i as f32).to_radians()) * h * k).collect();
+                p.add(egui::Shape::line(arc, s));
+            }
+        }
+        DeviceKind::Camera => {
+            p.rect_stroke(Rect::from_center_size(c - vec2(h * 0.3, 0.0), vec2(h * 1.5, h)), 0.0, s, egui::StrokeKind::Inside);
+            p.add(egui::Shape::closed_line(vec![c + vec2(h * 0.45, 0.0), c + vec2(h * 1.05, -h * 0.5), c + vec2(h * 1.05, h * 0.5)], s));
+        }
+        DeviceKind::BadgeReader | DeviceKind::Intercom => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(h * 1.3, h * 2.0)), 1.0, s, egui::StrokeKind::Inside);
+            if kind == DeviceKind::BadgeReader {
+                p.rect_stroke(Rect::from_center_size(c, vec2(h * 0.7, h * 0.45)), 0.0, s, egui::StrokeKind::Inside);
+            } else {
+                for y in [-0.6, -0.35, -0.1] {
+                    line(c + vec2(-h * 0.35, y * h), c + vec2(h * 0.35, y * h));
+                }
+                p.circle_filled(c + vec2(0.0, h * 0.5), h * 0.17, t.icon_accent);
             }
         }
         DeviceKind::Presence | DeviceKind::DataOutlet => {
@@ -150,6 +173,15 @@ fn paint_fire(p: &egui::Painter, r: Rect, kind: DeviceKind) {
             p.rect_stroke(Rect::from_center_size(c, vec2(h * 1.8, h * 1.8)), 0.0, s, egui::StrokeKind::Inside);
             p.circle_filled(c, h * 0.35, red);
         }
+        DeviceKind::Extinguisher => {
+            p.circle_stroke(c, h, s);
+            letters("E");
+        }
+        DeviceKind::HoseReel => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(h * 2.0, h * 2.0)), 0.0, s, egui::StrokeKind::Inside);
+            p.circle_stroke(c, h * 0.7, s);
+            p.circle_stroke(c, h * 0.3, s);
+        }
         DeviceKind::Siren => {
             let at = |x: f32, y: f32| c + vec2(x * h, y * h);
             p.add(egui::Shape::closed_line(vec![at(-0.4, -0.9), at(0.4, -0.9), at(0.4, -0.1), at(1.0, 0.9), at(-1.0, 0.9), at(-0.4, -0.1)], s));
@@ -232,7 +264,7 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             d.insert_temp(sections_id(), sections);
             d.insert_temp(open_id(), true);
         });
-        let groups: [(&str, &[DeviceKind]); 7] = [
+        let groups: [(&str, &[DeviceKind]); 9] = [
             (
                 "Sockets and controls",
                 &[
@@ -261,6 +293,8 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     DeviceKind::FirePanel,
                 ],
             ),
+            ("Fire fighting", &[DeviceKind::Extinguisher, DeviceKind::HoseReel]),
+            ("Networks and security", &[DeviceKind::WifiAccessPoint, DeviceKind::Camera, DeviceKind::BadgeReader, DeviceKind::Intercom]),
             ("Distribution", &[DeviceKind::Panel, DeviceKind::ChargingPoint]),
             (
                 "Photovoltaics",
