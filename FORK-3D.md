@@ -189,3 +189,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 25 déc. 2026 : lot 6 des catalogues, première partie, en 3D (`crates/3d-render/src/heaters.rs`) : panneau rayonnant, convecteur et sèche-serviettes électriques, aérotherme, rideau d'air chaud (ses tuyaux s'il est à eau), tourelle de toiture, extracteur de gaine (dans l'axe de sa gaine quand rien ne donne son altitude).
 - 25 déc. 2026 : fin du lot 6 en 3D (`devices.rs`, `fixtures.rs`) : borne Wi-Fi au plafond, caméra, lecteur de badge, interphone, extincteur, robinet d'incendie armé ; douche et lavabo PMR, lavabo collectif (un robinet par place), fontaine à eau. Les quatre nouvelles cloisons se dessinent d'elles-mêmes par leur style de mur.
 - 25 déc. 2026 : un poteau rond en béton (`BA Ø400`) est rond en 3D ; il était dessiné carré.
+- 25 déc. 2026 : la pente d'une dalle (terrasse, toit relu d'un IFC) se voit en 3D ; elle était dessinée plate (`Scene::tilt`).

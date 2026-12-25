@@ -939,3 +939,24 @@ fn a_round_column_has_no_corners() {
     };
     assert!(far("BA \u{d8}400") < 201.0 && far("BA 400x400") > 250.0);
 }
+
+/// A slab with a slope falls the way it says, from its elevation, as thick all along.
+#[test]
+fn a_sloping_slab_falls_from_its_highest_edge() {
+    use cadcraft_doc::{HvacUnits, SlabKind, SlabParams};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let outline = [(0.0, 0.0), (4000.0, 0.0), (4000.0, 3000.0), (0.0, 3000.0)].map(|(x, y)| Vec2::new(x, y)).to_vec();
+    let mut p = SlabParams::new("T", SlabKind::Roof, outline, HvacUnits { mm_per_unit: 1.0 });
+    (p.thickness_mm, p.elevation_mm, p.slope_pct, p.slope_direction_deg) = (200.0, 3000.0, 10.0, 0.0);
+    d.add_slab(&Space::Model, Common::default(), p).unwrap();
+    let s = Scene::of_model(&d);
+    let ends = |x: f64| {
+        let z = || s.tris.iter().flat_map(|t| t.p).chain(s.segs.iter().flat_map(|g| [g.a, g.b])).filter(|p| (p.x - x).abs() < 1.0).map(|p| p.z);
+        (z().fold(f64::MAX, f64::min), z().fold(f64::MIN, f64::max))
+    };
+    for (x, top) in [(0.0, 3000.0), (4000.0, 2600.0)] {
+        let (low, high) = ends(x);
+        assert!((high - top).abs() < 1.0 && (high - low - 200.0).abs() < 1.0, "{x}: {low} {high}");
+    }
+}

@@ -791,6 +791,18 @@ impl Scene {
         true
     }
 
+    /// Lets what was drawn since `from` (its triangles, its lines) fall by `fall` for a length of 1 toward the angle `way`, from the highest edge of `outline`.
+    fn tilt(&mut self, from: (usize, usize), outline: &[Vec2], fall: f64, way: f64) {
+        if !(fall > 0.0 && fall.is_finite() && way.is_finite()) {
+            return;
+        }
+        let toward = Vec2::from_angle(way);
+        let start = outline.iter().map(|p| p.dot(toward)).fold(f64::MAX, f64::min);
+        let lower = |p: &mut Vec3| p.z -= (Vec2::new(p.x, p.y).dot(toward) - start) * fall;
+        self.tris.iter_mut().skip(from.0).flat_map(|t| &mut t.p).for_each(lower);
+        self.segs.iter_mut().skip(from.1).flat_map(|s| [&mut s.a, &mut s.b]).for_each(lower);
+    }
+
     /// A building object as solids (sizes as the IFC export writes them); false for any other block reference.
     fn building(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64, looks: &Looks) -> bool {
         let (h, rgb) = (e.handle, k.face());
@@ -819,13 +831,14 @@ impl Scene {
             };
             let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or(place.map(|p| looks.usual(p)));
             self.brush = of("concrete");
-            let (t0, z1) = (self.tris.len(), u(sl.elevation_mm));
+            let (t0, s0, z1) = (self.tris.len(), self.segs.len(), u(sl.elevation_mm));
             self.prism(&outline, &holes, u(sl.elevation_mm - sl.thickness_mm), z1, k, h);
             for t in &mut self.tris[t0..] {
                 if let Some(f) = top.filter(|_| t.p.iter().all(|p| p.z == z1)) {
                     t.finish = f;
                 }
             }
+            self.tilt((t0, s0), &outline, sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians());
         } else if let Some(st) = struct_of(e) {
             let Some(sec) = st.profile() else { return false };
             self.brush = of("concrete");
