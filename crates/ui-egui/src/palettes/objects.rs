@@ -341,7 +341,7 @@ fn pipe_riser_section(ui: &mut egui::Ui, sel: &[Handle], rs: &[PipeRiserParams],
         let unit = match line.service {
             cadcraft_doc::PipeService::Condensate => "l/h",
             s if s.is_refrigerant() => "index",
-            _ => "kW",
+            s => s.load_unit(),
         };
         let label = crate::tf!("Line {n} {tag}: carried to the other floors ({unit})", n = n, tag = tag, unit = unit);
         let incoming = line.incoming.map_or(String::new(), |v| format!("{v}"));
@@ -1281,6 +1281,9 @@ pub(crate) fn pipe_service_label(s: PipeService) -> &'static str {
         PipeService::ColdWater => "Cold water (EF)",
         PipeService::DomesticHotWater => "Domestic hot water (ECS)",
         PipeService::HotWaterLoop => "Hot water return loop",
+        PipeService::NaturalGas => "Natural gas (GN)",
+        PipeService::Propane => "Propane (GP)",
+        PipeService::CompressedAir => "Compressed air (AC)",
     }
 }
 
@@ -1421,6 +1424,9 @@ fn pipe_section(
             ("refrigerantGas", "Refrigerant gas line"),
             ("refrigerantPair", "Refrigerant link (liquid + gas)"),
             ("refrigerantTriple", "Refrigerant link, heat recovery (3 tubes)"),
+            ("naturalGas", "Natural gas (GN)"),
+            ("propane", "Propane (GP)"),
+            ("compressedAir", "Compressed air (AC)"),
         ];
         if let Some(k) = choice(ui, service.map_or(VARIES, pipe_service_label), &items) {
             action = edit("service", json!(k));
@@ -1435,7 +1441,7 @@ fn pipe_section(
             }
         });
     }
-    if ps.iter().all(|p| p.service.has_legs()) {
+    if ps.iter().all(|p| p.service.takes_material(cadcraft_hvac::PipeMaterial::Copper)) {
         let material = shared(&ps.iter().map(|p| p.material).collect::<Vec<_>>());
         prop_row(ui, "Material", |ui| {
             let items = cadcraft_hvac::PipeMaterial::ALL.map(super::pipesizes::material_label);
@@ -1446,7 +1452,9 @@ fn pipe_section(
                     .and_then(|m| edit("material", json!(m)));
             }
         });
-        glycol_rows(ui, &ids, ps, bad, &mut action);
+        if ps.iter().all(|p| p.service.has_legs()) {
+            glycol_rows(ui, &ids, ps, bad, &mut action);
+        }
     }
     let imposed = shared(&ps.iter().map(|p| p.imposed).collect::<Vec<_>>());
     prop_row(ui, "Size set by", |ui| {
@@ -1510,9 +1518,17 @@ fn pipe_section(
             }
         }
     });
-    let drain = ps.iter().all(|p| p.service == PipeService::Condensate);
+    let load_label = if ps.iter().all(|p| p.service == PipeService::Condensate) {
+        "Load at the free end (l/h)"
+    } else if ps.iter().all(|p| p.service == PipeService::CompressedAir) {
+        "Free air drawn at the free end (m³/h)"
+    } else if ps.iter().all(|p| p.service.is_gas()) {
+        "Heat input at the free end (kW)"
+    } else {
+        "Load at the free end (kW)"
+    };
     let load = shared(&ps.iter().map(|p| p.load_kw.map(|l| format!("{l}")).unwrap_or_default()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, if drain { "Load at the free end (l/h)" } else { "Load at the free end (kW)" }, |ui| {
+    prop_row(ui, load_label, |ui| {
         if let Some(t) = edit_field(ui, ui.scope_id().with(("pipe_load", &ids)), load).filter(|t| t != VARIES) {
             if t.trim().is_empty() {
                 action = edit("load", Value::Null);

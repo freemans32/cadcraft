@@ -47,6 +47,9 @@ const NETWORKS: &[(&str, PipeService)] = &[
     ("Hot water return loop", PipeService::HotWaterLoop),
 ];
 
+/// The gases of the tab.
+const GASES: &[PipeService] = &[PipeService::NaturalGas, PipeService::Propane, PipeService::CompressedAir];
+
 /// A small picture of fixture `kind` in `r`, seen from above as it is drawn in plan.
 fn paint_fixture(p: &egui::Painter, r: Rect, kind: SanitaryKind) {
     let t = Tokens::get();
@@ -178,7 +181,8 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut start: Option<&'static str> = None;
     let mut connect = false;
     let mut size = false;
-    let (mut usage, mut tube) = (app.session.last_used.pipe.usage, app.session.last_used.pipe.tube);
+    let last = &app.session.last_used.pipe;
+    let (mut usage, mut tube, mut gas) = (last.usage, last.tube, last.gas);
     let sections = std::mem::take(&mut app.ui.sections);
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -198,6 +202,14 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         header(ui, "Networks");
         for &(label, service) in NETWORKS {
             if row_tip(ui, crate::i18n::t(label), "", Some("Plumbing Networks"), pipe_now == service, |p, r| {
+                thumbs::paint_pipe(p, r, service, PipeLeg::Supply)
+            }) {
+                chosen_pipe = Some(service);
+            }
+        }
+        for &service in GASES {
+            let label = super::objects::pipe_service_label(service);
+            if row_tip(ui, crate::i18n::t(label), "", Some("Gas and Compressed Air"), pipe_now == service, |p, r| {
                 thumbs::paint_pipe(p, r, service, PipeLeg::Supply)
             }) {
                 chosen_pipe = Some(service);
@@ -242,8 +254,10 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             size = true;
         }
         super::pipesizes::choices(ui, &mut usage, &mut tube);
+        super::pipesizes::gas_choices(ui, &mut gas);
     });
-    (app.session.last_used.pipe.usage, app.session.last_used.pipe.tube) = (usage, tube);
+    let last = &mut app.session.last_used.pipe;
+    (last.usage, last.tube, last.gas) = (usage, tube, gas);
     app.ui.sections = ui
         .data_mut(|d| {
             d.insert_temp(open_id(), true);

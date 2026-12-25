@@ -4,7 +4,7 @@
 
 use cadcraft_doc::{Drawing, EntityKind, Handle, HvacUnits, PipeLeg, PipeParams, PipeService, same_network};
 use cadcraft_geom::Vec2;
-use cadcraft_hvac::{DrainUse, Glycol, GlycolKind, PipeMaterial, SupplyTube};
+use cadcraft_hvac::{DrainUse, GasLimits, Glycol, GlycolKind, PipeMaterial, SupplyTube};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, str_param};
@@ -26,15 +26,16 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("pipeadd", "Pipe", run_pipeadd)
             .menu(&["Draw", "HVAC", "Pipe"])
             .params(
-                "{points (2 or more; one pipe per segment), service?: chilledWater|hotWater|changeOver|condensate|refrigerantLiquid|refrigerantGas|refrigerantPair (the liquid and the gas lines drawn as one run)|refrigerantTriple (heat recovery: liquid, suction gas and high/low-pressure gas drawn as one run)|wasteWater (EU)|soilWater (EV)|rainWater (EP)|coldWater (EF)|domesticHotWater (ECS)|hotWaterLoop (its return loop; the plumbing sizes are the tube's outer diameter, mm), slope? (% of a drain, written on it), \
-                 leg?: supply|return (the water networks), material?: steel|copper|multilayer (heating, chilled and change-over water; default steel), dn? (mm: the nominal diameter of a steel pipe, the outer diameter of a copper or multilayer tube; a refrigerant tube takes its outer diameter in mm or in inches, \"3/8\", \"1 1/8\"; for a pair, the liquid tube), gas? (the gas tube of a link, as dn; for a heat-recovery link, the suction gas), hpGas? (the high/low-pressure gas tube of a heat-recovery link), \
-                 insulation? (mm), altitude? (m, the underside), load? (kW at the free end; l/h for a condensate drain), source? (true: the run starts at the source of its network), \
+                "{points (2 or more; one pipe per segment), service?: chilledWater|hotWater|changeOver|condensate|refrigerantLiquid|refrigerantGas|refrigerantPair (the liquid and the gas lines drawn as one run)|refrigerantTriple (heat recovery: liquid, suction gas and high/low-pressure gas drawn as one run)|wasteWater (EU)|soilWater (EV)|rainWater (EP)|coldWater (EF)|domesticHotWater (ECS)|hotWaterLoop (its return loop; the plumbing sizes are the tube's outer diameter, mm)|naturalGas (GN)|propane (GP)|compressedAir (AC), slope? (% of a drain, written on it), \
+                 leg?: supply|return (the water networks), material?: steel|copper|multilayer (heating, chilled and change-over water; gas and compressed air in steel or copper; default steel), dn? (mm: the nominal diameter of a steel pipe, the outer diameter of a copper or multilayer tube; a refrigerant tube takes its outer diameter in mm or in inches, \"3/8\", \"1 1/8\"; for a pair, the liquid tube), gas? (the gas tube of a link, as dn; for a heat-recovery link, the suction gas), hpGas? (the high/low-pressure gas tube of a heat-recovery link), \
+                 insulation? (mm), altitude? (m, the underside), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
                  labelHeight? (mm), network? (a name: the pipes are on that network; one connected to a named network takes its name by itself)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
         CommandSpec::new("pipesize", "Size Pipes", run_pipesize).menu(&["Draw", "HVAC", "Size Pipes"]).params(
             "{deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2, and 1.5 for domestic water), usage? (house|collective|public|laboratory: how often the fixtures are used, K of the waste water; default collective), tube? (multilayer|copper|pex|pe: what the domestic water runs in, pe for the connection laid outdoors; default multilayer), \
              maxGradient? (Pa/m, default 300), minDn? (mm, default 15 for steel, the smallest tube otherwise), slope? (% of a condensate drain, default 1), \
+             gas? ({loss? (mbar allowed from the meter to the last appliance, default 1, to be confirmed), heatingValue? (net, kWh/m³ at 0 °C, natural gas, default 9.5), airPressure? (bar above the atmosphere, default 7), airLoss? (mbar, default 100)}), \
              fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, glycol ({kind, percent, freezes (°C)} or null), runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
              each network starts at the run marked as its source, the loads typed at the free ends (kW; l/h for a drain) are added up towards it. Domestic, waste and soil water are sized for the fixtures their runs end at: totalLoad and load are then the flow they ask for together, l/h, `fixtures` their number and `baseLs` the sum of their base flows (or discharge units), l/s",
         ),
@@ -67,6 +68,8 @@ pub struct PipeLastUsed {
     /// What the window sizes the plumbing with: how often the fixtures are used, and what the domestic water runs in.
     pub usage: DrainUse,
     pub tube: SupplyTube,
+    /// What it sizes the gas and the compressed air with.
+    pub gas: GasLimits,
 }
 
 impl Default for PipeLastUsed {
@@ -82,6 +85,7 @@ impl Default for PipeLastUsed {
             insulation_mm: 0.0,
             usage: DrainUse::default(),
             tube: SupplyTube::default(),
+            gas: GasLimits::default(),
         }
     }
 }
@@ -94,9 +98,9 @@ impl PipeLastUsed {
             .unwrap_or_else(|| self.material().like(PipeMaterial::Steel, default_dn_mm(self.service)))
     }
 
-    /// What the pipe is made of: steel but for the water networks.
+    /// What the pipe is made of: steel where the service does not take what was chosen.
     fn material(&self) -> PipeMaterial {
-        if self.service.has_legs() { self.material } else { PipeMaterial::Steel }
+        if self.service.takes_material(self.material) { self.material } else { PipeMaterial::Steel }
     }
 }
 
@@ -115,6 +119,7 @@ pub fn default_dn_mm(service: PipeService) -> f64 {
         PipeService::SoilWater | PipeService::RainWater => 100.0,
         PipeService::ColdWater | PipeService::DomesticHotWater => 20.0,
         PipeService::HotWaterLoop => 16.0,
+        PipeService::NaturalGas | PipeService::Propane | PipeService::CompressedAir => 20.0,
     }
 }
 
@@ -320,8 +325,8 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
         if !pp.service.has_legs() {
             pp.leg = PipeLeg::Supply;
             pp.glycol = None;
-            pp.material = PipeMaterial::Steel;
-        } else if let Some(m) = material {
+        }
+        if let Some(m) = material.or_else(|| (!pp.service.takes_material(pp.material)).then_some(PipeMaterial::Steel)) {
             pp.dn_mm = m.like(pp.material, pp.dn_mm);
             pp.material = m;
         }
@@ -471,6 +476,19 @@ pub(super) fn sizing_param(cmd: &str, p: &Value) -> Result<cadcraft_doc::PipeSiz
             "pe" => SupplyTube::Pe,
             _ => return Err(super::bad(cmd, "`tube` is multilayer, copper, pex or pe")),
         };
+    }
+    if let Some(g) = p.get("gas").filter(|v| !v.is_null()) {
+        super::reject_unknown_params(cmd, g, &["loss", "heatingValue", "airPressure", "airLoss"])?;
+        let l = &mut sizing.gas;
+        for (key, into) in [
+            ("loss", &mut l.gas_loss_mbar),
+            ("heatingValue", &mut l.natural_kwh_m3),
+            ("airPressure", &mut l.air_bar),
+            ("airLoss", &mut l.air_loss_mbar),
+        ] {
+            *into = number(cmd, g, key, 0.0)?.unwrap_or(*into);
+        }
+        l.checked().map_err(|e| super::bad(cmd, e.to_string()))?;
     }
     if let Some(z) = p.get("fittings").filter(|v| !v.is_null()) {
         super::reject_unknown_params(cmd, z, &["elbow90", "elbow45", "teeStraight", "teeBranch", "reducer"])?;
@@ -644,7 +662,7 @@ impl PipeAddM {
         match (self.ask, text.as_deref()) {
             (PipeAsk::Service, Some(t)) => {
                 self.last.service = PipeService::parse(t).ok_or_else(|| {
-                    other("Enter ChilledWater, HotWater, ChangeOver, Condensate, RefrigerantLiquid, RefrigerantGas, RefrigerantPair or RefrigerantTriple.")
+                    other("Enter ChilledWater, HotWater, ChangeOver, Condensate, RefrigerantLiquid, RefrigerantGas, RefrigerantPair, RefrigerantTriple, NaturalGas, Propane or CompressedAir.")
                 })?;
             }
             (PipeAsk::Leg, Some(t)) => self.last.leg = PipeLeg::parse(t).ok_or_else(|| other("Enter Supply or Return."))?,
@@ -689,6 +707,9 @@ impl Interactive for PipeAddM {
                     "RefrigerantGas",
                     "RefrigerantPair",
                     "RefrigerantTriple",
+                    "NaturalGas",
+                    "Propane",
+                    "CompressedAir",
                 ])
                 .default(self.last.service.name()),
             PipeAsk::Leg => Prompt::new("Enter pipe leg", super::curves::KW).kw(&["Supply", "Return"]).default(self.last.leg.name()),

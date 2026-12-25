@@ -50,6 +50,10 @@ pub const PIPE_EP_LAYER: &str = "P-STRM-EP";
 pub const PIPE_EF_LAYER: &str = "P-DOMW-EF";
 pub const PIPE_ECS_LAYER: &str = "P-DOMW-ECS";
 pub const PIPE_BECS_LAYER: &str = "P-DOMW-BECS";
+/// Natural gas, propane and compressed air.
+pub const PIPE_NATURAL_GAS_LAYER: &str = "P-GAS-GN";
+pub const PIPE_PROPANE_LAYER: &str = "P-GAS-GP";
+pub const PIPE_AIR_LAYER: &str = "P-GAS-AC";
 /// The steepest slope a drain is given, %.
 pub const MAX_PIPE_SLOPE_PCT: f64 = 100.0;
 
@@ -178,10 +182,16 @@ pub enum PipeService {
     DomesticHotWater,
     /// The return loop of the domestic hot water (bouclage ECS).
     HotWaterLoop,
+    /// Natural gas (gaz naturel, GN), at the low pressure of the appliances.
+    NaturalGas,
+    /// Propane (GP), after its last regulator.
+    Propane,
+    /// Compressed air (AC).
+    CompressedAir,
 }
 
 impl PipeService {
-    pub const ALL: [PipeService; 14] = [
+    pub const ALL: [PipeService; 17] = [
         PipeService::ChilledWater,
         PipeService::HotWater,
         PipeService::ChangeOver,
@@ -196,6 +206,9 @@ impl PipeService {
         PipeService::ColdWater,
         PipeService::DomesticHotWater,
         PipeService::HotWaterLoop,
+        PipeService::NaturalGas,
+        PipeService::Propane,
+        PipeService::CompressedAir,
     ];
 
     /// The name a command takes.
@@ -215,6 +228,9 @@ impl PipeService {
             PipeService::ColdWater => "coldWater",
             PipeService::DomesticHotWater => "domesticHotWater",
             PipeService::HotWaterLoop => "hotWaterLoop",
+            PipeService::NaturalGas => "naturalGas",
+            PipeService::Propane => "propane",
+            PipeService::CompressedAir => "compressedAir",
         }
     }
 
@@ -244,6 +260,9 @@ impl PipeService {
             "ef" | "eaufroide" | "cold" | "afs" => Some(PipeService::ColdWater),
             "ecs" | "eauchaudesanitaire" | "dhw" => Some(PipeService::DomesticHotWater),
             "becs" | "bouclage" | "bouclageecs" | "recirculation" | "rcs" => Some(PipeService::HotWaterLoop),
+            "gn" | "gaznaturel" => Some(PipeService::NaturalGas),
+            "gp" | "gazpropane" => Some(PipeService::Propane),
+            "ac" | "aircomprime" | "aircomprimé" => Some(PipeService::CompressedAir),
             _ => None,
         })
     }
@@ -269,6 +288,26 @@ impl PipeService {
                 | PipeService::DomesticHotWater
                 | PipeService::HotWaterLoop
         )
+    }
+
+    /// Whether the service is a gas a network is sized for: a fuel gas or compressed air.
+    pub fn is_gas(self) -> bool {
+        matches!(self, PipeService::NaturalGas | PipeService::Propane | PipeService::CompressedAir)
+    }
+
+    /// Whether the user says what the pipes of the service are made of.
+    pub fn takes_material(self, material: PipeMaterial) -> bool {
+        material.is_steel() || self.has_legs() || (self.is_gas() && material == PipeMaterial::Copper)
+    }
+
+    /// The unit of what is typed at the free end of a pipe of the service; empty for a refrigerant, which adds nothing up.
+    pub fn load_unit(self) -> &'static str {
+        match self {
+            PipeService::CompressedAir => "m³/h",
+            s if s.is_refrigerant() => "",
+            s if s.is_gravity_drain() || s.is_plumbing() => "l/h",
+            _ => "kW",
+        }
     }
 
     /// The short code of the service ("EU", "CHW"…), the one its pipes write without the leg.
@@ -466,8 +505,8 @@ impl PipeParams {
             }
             g.checked().map_err(|e| invalid(e.to_string()))?;
         }
-        if !self.material.is_steel() && !self.service.has_legs() {
-            return Err(invalid("Only chilled, heating and change-over water choose what their pipes are made of."));
+        if !self.service.takes_material(self.material) {
+            return Err(invalid("Only chilled, heating and change-over water choose what their pipes are made of; gas runs in steel or copper."));
         }
         if !(self.dn_mm.is_finite() && (PIPE_DIAMETER_MM.0..=PIPE_DIAMETER_MM.1).contains(&self.dn_mm)) {
             return Err(invalid(format!("A pipe is {} to {} mm across.", PIPE_DIAMETER_MM.0, PIPE_DIAMETER_MM.1)));
@@ -642,6 +681,9 @@ impl PipeParams {
             (PipeService::ColdWater, _) => "EF",
             (PipeService::DomesticHotWater, _) => "ECS",
             (PipeService::HotWaterLoop, _) => "BECS",
+            (PipeService::NaturalGas, _) => "GN",
+            (PipeService::Propane, _) => "GP",
+            (PipeService::CompressedAir, _) => "AC",
         }
     }
 
@@ -801,6 +843,9 @@ fn layer_of(service: PipeService, leg: PipeLeg) -> &'static str {
         (PipeService::ColdWater, _) => PIPE_EF_LAYER,
         (PipeService::DomesticHotWater, _) => PIPE_ECS_LAYER,
         (PipeService::HotWaterLoop, _) => PIPE_BECS_LAYER,
+        (PipeService::NaturalGas, _) => PIPE_NATURAL_GAS_LAYER,
+        (PipeService::Propane, _) => PIPE_PROPANE_LAYER,
+        (PipeService::CompressedAir, _) => PIPE_AIR_LAYER,
     }
 }
 
@@ -847,6 +892,10 @@ pub fn pipe_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         PIPE_EU_LAYER => Some(Color::True(Rgb(0x3f, 0xb5, 0x6a))),
         PIPE_EV_LAYER => Some(Color::True(Rgb(0xa8, 0x6a, 0x38))),
         PIPE_EP_LAYER => Some(Color::True(Rgb(0x39, 0xc2, 0xb0))),
+        // Gas yellow, propane a darker one, compressed air light blue.
+        PIPE_NATURAL_GAS_LAYER => Some(Color::True(Rgb(0xf5, 0xd0, 0x2a))),
+        PIPE_PROPANE_LAYER => Some(Color::True(Rgb(0xc8, 0x9b, 0x1e))),
+        PIPE_AIR_LAYER => Some(Color::True(Rgb(0x7f, 0xd0, 0xe6))),
         _ => None,
     }
 }

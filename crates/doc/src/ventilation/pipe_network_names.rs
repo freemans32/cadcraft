@@ -340,6 +340,7 @@ impl crate::Drawing {
                 PipeService::HotWater => "HW",
                 PipeService::ChangeOver => "CO",
                 PipeService::Condensate => "COND",
+                s if s.is_gas() => s.tag_code(),
                 _ => "REF",
             };
             let n = (1..).find(|n| !used.iter().any(|u| same_network(u, &format!("{prefix}{n}")))).unwrap_or(1);

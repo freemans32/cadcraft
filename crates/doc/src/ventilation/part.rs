@@ -516,13 +516,18 @@ impl PartParams {
 
     /// The pressure loss of the part, kPa, for water of `flow_m3h` running at `velocity_ms` in a pipe losing `gradient_pa_m`.
     pub fn pressure_loss_kpa(&self, flow_m3h: f64, velocity_ms: f64, gradient_pa_m: f64) -> f64 {
-        let zeta = |z: f64| 0.5 * z * velocity_ms * velocity_ms;
+        self.pressure_loss_in(1000.0, flow_m3h, velocity_ms, gradient_pa_m)
+    }
+
+    /// [`Self::pressure_loss_kpa`] for a fluid of `density` kg/m³.
+    pub(super) fn pressure_loss_in(&self, density: f64, flow_m3h: f64, velocity_ms: f64, gradient_pa_m: f64) -> f64 {
+        let zeta = |z: f64| 0.5 * z * density / 1000.0 * velocity_ms * velocity_ms;
         if let Some(k) = self.loss_kpa {
             return k;
         }
         if let Some(kv) = self.kvs {
-            // Δp = (Q / kvs)² bar.
-            return 100.0 * (flow_m3h / kv).powi(2);
+            // Δp = (Q / kvs)² bar for water.
+            return 100.0 * density / 1000.0 * (flow_m3h / kv).powi(2);
         }
         if let Some(l) = self.equivalent_length_m {
             return gradient_pa_m * l / 1000.0;

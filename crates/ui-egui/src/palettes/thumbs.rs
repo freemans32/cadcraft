@@ -652,6 +652,7 @@ pub(super) fn paint_pipe(p: &Painter, r: Rect, service: PipeService, leg: PipeLe
     t.poly(&[(9.0, 20.0), (9.0, 13.0), (21.0, 13.0)], false, side);
     match service {
         PipeService::ChilledWater => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, t.base),
+        s if s.is_gas() => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color(cadcraft_doc::pipe_layer_of(s, PipeLeg::Supply), t.pt)),
         PipeService::Condensate => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color("M-PIPE-BAND-YELLOW", t.pt)),
         _ => {}
     }

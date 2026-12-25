@@ -101,6 +101,9 @@ fn fluid_of(names: &[String]) -> Option<(PipeService, PipeLeg)> {
             () if named(n, &["chilled", "eauglacée", "eauglacee"]) => PipeService::ChilledWater,
             () if named(n, &["domestichot", "=ecs", "eauchaudesanitaire"]) => PipeService::DomesticHotWater,
             () if named(n, &["domesticcold", "coldwater", "eaufroide"]) => PipeService::ColdWater,
+            () if named(n, &["compressedair", "aircomprim"]) => PipeService::CompressedAir,
+            () if named(n, &["propane"]) => PipeService::Propane,
+            () if named(n, &["naturalgas", "fuelgas", "gaznaturel"]) => PipeService::NaturalGas,
             () if named(n, &["hydronic", "heating", "hotwater", "chauffage", "eauchaude"]) => PipeService::HotWater,
             () => return None,
         })

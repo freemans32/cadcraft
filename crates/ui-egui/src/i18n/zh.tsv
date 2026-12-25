@@ -2356,3 +2356,8 @@ menu	View	视图
 	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	新增风管后再次运行：已有标记保留，复制的风管获得自己的标记。重新编号从头开始，删除则移除标记。
 	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	要查看清单，请打开明细表并选择预制件；暖通工程量也会将其写入电子表格。
 	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	重量为裸板按参考厚度计算：请与车间核对。
+	Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.	选择气体，然后从燃气表（或末级调压器、压缩机）到用气设备依次点击管道各点。
+	In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.	在特性中，为第一段管道勾选“从源头开始”，并在每个自由端输入设备铭牌上的热输入（kW），而非有效输出。压缩空气则输入自由空气量（m³/h）。
+	The pipe is steel or copper: Material in Properties.	管道为钢管或铜管：在特性的材料中选择。
+	Size Pipes finds the smallest sizes that keep the loss up to the last appliance under the limit typed below the tool. The limit is to be confirmed: 1 mbar is only a starting value.	“计算管径”会找出使末端设备压力损失不超过工具下方限值的最小管径。该限值需确认：1 mbar 仅为初始值。
+	It is a calculation aid: a gas installation is checked and certified by a qualified professional.	此为计算辅助：燃气装置须由有资质的专业人员检查并认证。

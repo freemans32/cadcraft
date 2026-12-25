@@ -72,10 +72,29 @@ pub(super) fn choices(ui: &mut egui::Ui, usage: &mut DrainUse, tube: &mut Supply
     });
 }
 
+/// What the gas and the compressed air are sized with.
+pub(super) fn gas_choices(ui: &mut egui::Ui, gas: &mut cadcraft_hvac::GasLimits) {
+    let rows: [(&str, &mut f64, std::ops::RangeInclusive<f64>, f64); 4] = [
+        ("Gas: loss allowed (mbar), to be confirmed", &mut gas.gas_loss_mbar, 0.1..=100.0, 0.1),
+        ("Natural gas: net heating value (kWh/m³)", &mut gas.natural_kwh_m3, 5.0..=15.0, 0.1),
+        ("Compressed air: pressure (bar)", &mut gas.air_bar, 1.0..=30.0, 0.1),
+        ("Compressed air: loss allowed (mbar)", &mut gas.air_loss_mbar, 10.0..=1000.0, 5.0),
+    ];
+    for (label, value, range, speed) in rows {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
+            let l = ui.label(crate::i18n::t(label));
+            ui.add(egui::DragValue::new(value).range(range).speed(speed).max_decimals(2)).labelled_by(l.id);
+        });
+    }
+}
+
 /// Runs PIPESIZE, which asks nothing, and says what it did.
 pub(super) fn run(app: &mut CadApp) {
     let last = &app.session.last_used.pipe;
-    match app.run("pipesize", json!({ "usage": last.usage, "tube": last.tube })) {
+    let g = last.gas;
+    let gas = json!({ "loss": g.gas_loss_mbar, "heatingValue": g.natural_kwh_m3, "airPressure": g.air_bar, "airLoss": g.air_loss_mbar });
+    match app.run("pipesize", json!({ "usage": last.usage, "tube": last.tube, "gas": gas })) {
         Ok(r) => {
             for net in r["networks"].as_array().into_iter().flatten() {
                 app.session.echo(network(net));
@@ -96,7 +115,14 @@ fn warnings(app: &mut CadApp, of: &Value) {
 fn network(net: &Value) -> String {
     let load = net["totalLoad"].as_f64().unwrap_or(0.0);
     let runs = net["runs"].as_array().map_or(0, Vec::len);
-    let loss = format!("{:.1}", net["totalLoss"].as_f64().unwrap_or(0.0));
+    let lost = net["totalLoss"].as_f64().unwrap_or(0.0);
+    if let Some(gas) = cadcraft_doc::PipeService::parse(net["service"].as_str().unwrap_or("")).filter(|s| s.is_gas()) {
+        // A gas at low pressure loses tenths of a millibar.
+        let (load, loss) = (format!("{load:.1} {}", gas.load_unit()), format!("{:.2}", lost * 10.0));
+        return crate::tf!("{service} sized: {n} run(s) for {load}, {loss} mbar lost up to the last end", service = gas.tag_code(), n = runs, load = load, loss = loss)
+            .to_string();
+    }
+    let loss = format!("{lost:.1}");
     match net["fixtures"].as_u64() {
         Some(fixtures) => {
             let service = cadcraft_doc::PipeService::parse(net["service"].as_str().unwrap_or("")).map_or("", |s| s.tag_code());

@@ -5947,3 +5947,20 @@ echo	{a} run(s) changed, {b} piece(s) marked.	{a} tronçon(s) modifié(s), {b} p
 	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	Relance-le après de nouvelles gaines : les repères déjà donnés restent, et une gaine copiée reçoit le sien. Renuméroter repart de zéro, Supprimer les enlève.
 	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	Pour la liste, ouvre Nomenclature et choisis Pièces à fabriquer ; le métré CVC la met aussi dans le tableur.
 	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	Le poids est celui de la tôle nue, avec une épaisseur indicative : vérifie-le avec ton atelier.
+	Gas and Compressed Air	Gaz et air comprimé
+	Natural gas (GN)	Gaz naturel (GN)
+	Propane (GP)	Propane (GP)
+	Compressed air (AC)	Air comprimé (AC)
+	Free air drawn at the free end (m³/h)	Air libre consommé au bout libre (m³/h)
+	Heat input at the free end (kW)	Débit calorifique au bout libre (kW)
+	Gas: loss allowed (mbar), to be confirmed	Gaz : perte admise (mbar), à confirmer
+	Natural gas: net heating value (kWh/m³)	Gaz naturel : PCI (kWh/m³)
+	Compressed air: pressure (bar)	Air comprimé : pression (bar)
+	Compressed air: loss allowed (mbar)	Air comprimé : perte admise (mbar)
+	{service} sized: {n} run(s) for {load}, {loss} mbar lost up to the last end	{service} dimensionné : {n} tronçon(s) pour {load}, {loss} mbar perdus jusqu'au dernier bout
+	Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.	Choisis le gaz, puis clique les points du tuyau, du compteur (ou du dernier détendeur, ou du compresseur) jusqu'aux appareils.
+	In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.	Dans les Propriétés, coche « Part de la source » sur le premier tuyau, et tape à chaque bout libre le débit calorifique de l'appareil en kW, celui de sa plaque, pas sa puissance utile. Pour l'air comprimé, tape l'air libre en m³/h.
+	The pipe is steel or copper: Material in Properties.	Le tuyau est en acier ou en cuivre : Matériau dans les Propriétés.
+	Size Pipes finds the smallest sizes that keep the loss up to the last appliance under the limit typed below the tool. The limit is to be confirmed: 1 mbar is only a starting value.	Dimensionner les tuyaux trouve les plus petits diamètres qui gardent la perte jusqu'au dernier appareil sous la limite tapée sous l'outil. Cette limite est à confirmer : 1 mbar n'est qu'une valeur de départ.
+	It is a calculation aid: a gas installation is checked and certified by a qualified professional.	C'est une aide au calcul : une installation de gaz se fait contrôler et certifier par un professionnel qualifié.
+echo	the {a} network loses {b} mbar up to its last end, more than the {c} mbar allowed	le réseau {a} perd {b} mbar jusqu'à son dernier bout, plus que les {c} mbar admis

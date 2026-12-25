@@ -538,6 +538,17 @@ const HELPS: &[Help] = &[
         figures: &[("", plumbing_networks_fig)],
     },
     Help {
+        id: "Gas and Compressed Air",
+        steps: &[
+            "Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.",
+            "In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.",
+            "The pipe is steel or copper: Material in Properties.",
+            "Size Pipes finds the smallest sizes that keep the loss up to the last appliance under the limit typed below the tool. The limit is to be confirmed: 1 mbar is only a starting value.",
+            "It is a calculation aid: a gas installation is checked and certified by a qualified professional.",
+        ],
+        figures: &[("", quantities)],
+    },
+    Help {
         id: "Connect Fixtures",
         steps: &[
             "Draw the collectors first: a waste-water pipe and a soil-water pipe along the rooms, toward the stack.",
@@ -971,7 +982,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 61);
+        assert_eq!(HELPS.len(), 62);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
