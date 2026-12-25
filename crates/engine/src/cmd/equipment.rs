@@ -97,6 +97,7 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
     let code = match kind {
         EquipmentKind::Chiller => "GE",
         EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => "UE",
+        EquipmentKind::HeatPumpMonobloc | EquipmentKind::HeatPumpSplit => "PAC",
         EquipmentKind::ServerCooler => "CRAC",
         EquipmentKind::Dehumidifier | EquipmentKind::DehumidifierWall => "DSH",
         EquipmentKind::WallRack | EquipmentKind::FloorRack => "BAIE",
@@ -329,7 +330,7 @@ fn spread(
     let outline = s.doc()?.space_outline(space).ok_or_else(|| other("Select a space."))?.1;
     let points = distribute_in_polygon(&outline, how).map_err(doc_err)?;
     let first = params_from(s, p, CMD, last)?;
-    if matches!(first.kind, EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor) {
+    if first.kind.is_outdoor() {
         return Err(bad(CMD, "only indoor units are spread in a space (cassette, ducted, wallUnit, ceilingUnit, floorUnit)"));
     }
     let mut handles = Vec::with_capacity(points.len());
@@ -502,7 +503,7 @@ impl EquipAddM {
         match (self.ask, text.as_deref()) {
             (Ask::Type, Some(t)) => {
                 self.last = EquipmentLastUsed {
-                    kind: EquipmentKind::parse(t).ok_or_else(|| other("Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor."))?,
+                    kind: EquipmentKind::parse(t).ok_or_else(|| other("Enter Chiller, Vrv, Split, HeatPumpMonobloc, HeatPumpSplit, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor."))?,
                     model: String::new(),
                 };
             }
@@ -580,6 +581,8 @@ impl Interactive for EquipAddM {
                     "Chiller",
                     "Vrv",
                     "Split",
+                    "HeatPumpMonobloc",
+                    "HeatPumpSplit",
                     "Cassette",
                     "Ducted",
                     "Wall",

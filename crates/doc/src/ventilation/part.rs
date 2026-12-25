@@ -548,7 +548,7 @@ impl PartParams {
             add(format!("{v:.0} l"));
         }
         if let Some(p) = self.power_kw {
-            add(format!("{p:.0} kW"));
+            add(format!("{p} kW"));
         }
         if matches!(self.kind, PartKind::BranchBox | PartKind::RefnetHeader | PartKind::Manifold) {
             add(format!("{}x", self.outlets));

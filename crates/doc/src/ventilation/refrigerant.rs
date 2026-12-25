@@ -259,7 +259,7 @@ impl crate::Drawing {
                     half_width: q.units.to_units(q.width_mm) / 2.0,
                 };
                 match q.kind {
-                    EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => g.outdoors.push((e.handle, footprint)),
+                    k if k.is_refrigerant_outdoor() => g.outdoors.push((e.handle, footprint)),
                     k if !(k.is_outdoor() || k.is_radiator() || k.is_rack() || k == EquipmentKind::Manifold || q.water.is_some()) => g.units.push(Unit { handle: e.handle, footprint, index: q.capacity_kw.unwrap_or(0.0) * INDEX_PER_KW }),
                     _ => {}
                 }

@@ -181,6 +181,12 @@ pub(in crate::cmd) fn guess(name: &str) -> &'static str {
             () => "ignore",
         };
     }
+    if has(&["pac monobloc", "pompe à chaleur monobloc", "pompe a chaleur monobloc", "monobloc heat pump"]) {
+        return "heatPumpMonobloc";
+    }
+    if has(&["pac bi-bloc", "pac bibloc", "pompe à chaleur bi-bloc", "pompe a chaleur bi-bloc"]) {
+        return "heatPumpSplit";
+    }
     if has(&["coude", "piquage", "transformation", "bouchon", "manchon", "elbow", "reducer", "té"]) {
         "fitting"
     } else if has(&["grille de transfert", "transfer grille"]) {

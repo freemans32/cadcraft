@@ -326,9 +326,17 @@ pub fn standard_part_models() -> Vec<PartModel> {
         m("Backflow disconnector (BA)", "Disconnecteur (type BA)", C::Fittings, K::Disconnector).dn(25.0),
         m("Filling group", "Groupe de remplissage", C::Fittings, K::FillingGroup).dn(15.0),
         m("Water meter", "Compteur d'eau", C::Fittings, K::FlowMeter).dn(25.0),
+        m("Hydraulic manifold, 2 circuits", "Collecteur hydraulique, 2 départs", C::Fittings, K::Manifold).dn(50.0).outlets(2).size(400.0, 120.0),
+        m("Hydraulic manifold, 3 circuits", "Collecteur hydraulique, 3 départs", C::Fittings, K::Manifold).dn(50.0).outlets(3).size(500.0, 120.0),
         m("Hydraulic manifold, 4 circuits", "Collecteur hydraulique, 4 départs", C::Fittings, K::Manifold).dn(65.0).outlets(4),
+        m("Hydraulic manifold, 5 circuits", "Collecteur hydraulique, 5 départs", C::Fittings, K::Manifold).dn(65.0).outlets(5).size(800.0, 120.0),
         m("Hydraulic manifold, 6 circuits", "Collecteur hydraulique, 6 départs", C::Fittings, K::Manifold).dn(65.0).outlets(6),
         m("Hydraulic manifold, 8 circuits", "Collecteur hydraulique, 8 départs", C::Fittings, K::Manifold).dn(80.0).outlets(8).size(1100.0, 150.0),
+        m("Hydraulic manifold, 10 circuits", "Collecteur hydraulique, 10 départs", C::Fittings, K::Manifold).dn(80.0).outlets(10).size(1300.0, 120.0),
+        m("Hydraulic manifold, 12 circuits", "Collecteur hydraulique, 12 départs", C::Fittings, K::Manifold)
+            .dn(100.0)
+            .outlets(12)
+            .size(1600.0, 120.0),
         // Air and dirt.
         m("Automatic air vent", "Purgeur d'air automatique", C::AirAndDirt, K::AirVent).dn(15.0),
         m("Manual air vent", "Purgeur d'air manuel", C::AirAndDirt, K::AirVent).dn(15.0),
@@ -352,19 +360,30 @@ pub fn standard_part_models() -> Vec<PartModel> {
         m("Base-mounted pump", "Pompe sur socle", C::Pumps, K::Pump).dn(80.0).size(450.0, 300.0),
         // Vessels and tanks.
         // Sizes rounded from makers' public data sheets (diameter by height, mm); no maker's drawing is used.
+        m("Expansion vessel 8 l", "Vase d'expansion 8 l", C::VesselsAndTanks, K::ExpansionVessel).volume(8.0).size(200.0, 200.0).height(300.0),
+        m("Expansion vessel 12 l", "Vase d'expansion 12 l", C::VesselsAndTanks, K::ExpansionVessel).volume(12.0).size(270.0, 270.0).height(310.0),
         m("Expansion vessel 15 l", "Vase d'expansion 15 l", C::VesselsAndTanks, K::ExpansionVessel).volume(15.0).size(280.0, 280.0).height(340.0),
         m("Expansion vessel 18 l", "Vase d'expansion 18 l", C::VesselsAndTanks, K::ExpansionVessel).volume(18.0).size(290.0, 290.0).height(375.0),
         m("Expansion vessel 24 l", "Vase d'expansion 24 l", C::VesselsAndTanks, K::ExpansionVessel).volume(24.0).size(300.0, 300.0),
+        m("Expansion vessel 35 l", "Vase d'expansion 35 l", C::VesselsAndTanks, K::ExpansionVessel).volume(35.0).size(380.0, 380.0).height(400.0),
         m("Expansion vessel 50 l", "Vase d'expansion 50 l", C::VesselsAndTanks, K::ExpansionVessel).volume(50.0).size(390.0, 390.0).height(610.0),
         m("Expansion vessel 80 l", "Vase d'expansion 80 l", C::VesselsAndTanks, K::ExpansionVessel).volume(80.0).size(450.0, 450.0),
         m("Expansion vessel 100 l", "Vase d'expansion 100 l", C::VesselsAndTanks, K::ExpansionVessel).volume(100.0).size(480.0, 480.0).height(680.0),
+        m("Expansion vessel 140 l", "Vase d'expansion 140 l", C::VesselsAndTanks, K::ExpansionVessel).volume(140.0).size(500.0, 500.0).height(900.0),
+        m("Expansion vessel 200 l", "Vase d'expansion 200 l", C::VesselsAndTanks, K::ExpansionVessel).volume(200.0).size(600.0, 600.0).height(900.0),
         m("Expansion vessel 300 l", "Vase d'expansion 300 l", C::VesselsAndTanks, K::ExpansionVessel).volume(300.0).size(650.0, 650.0),
+        m("Expansion vessel 500 l", "Vase d'expansion 500 l", C::VesselsAndTanks, K::ExpansionVessel).volume(500.0).size(750.0, 750.0).height(1400.0),
         m("Buffer tank 15 l", "Ballon tampon 15 l", C::VesselsAndTanks, K::Tank).volume(15.0).size(300.0, 300.0).height(400.0),
         m("Buffer tank 25 l", "Ballon tampon 25 l", C::VesselsAndTanks, K::Tank).volume(25.0).size(360.0, 360.0).height(530.0),
         m("Buffer tank 50 l", "Ballon tampon 50 l", C::VesselsAndTanks, K::Tank).volume(50.0).size(450.0, 450.0).height(600.0),
+        m("Buffer tank 100 l", "Ballon tampon 100 l", C::VesselsAndTanks, K::Tank).volume(100.0).size(500.0, 500.0).height(900.0),
+        m("Buffer tank 200 l", "Ballon tampon 200 l", C::VesselsAndTanks, K::Tank).volume(200.0).size(600.0, 600.0).height(1200.0),
         m("Buffer tank 300 l", "Ballon tampon 300 l", C::VesselsAndTanks, K::Tank).volume(300.0).size(600.0, 600.0).height(1300.0),
         m("Buffer tank 500 l", "Ballon tampon 500 l", C::VesselsAndTanks, K::Tank).volume(500.0).size(750.0, 750.0).height(1600.0),
+        m("Buffer tank 750 l", "Ballon tampon 750 l", C::VesselsAndTanks, K::Tank).volume(750.0).size(900.0, 900.0).height(1800.0),
         m("Buffer tank 1000 l", "Ballon tampon 1000 l", C::VesselsAndTanks, K::Tank).volume(1000.0).size(950.0, 950.0).height(1900.0),
+        m("Buffer tank 1500 l", "Ballon tampon 1500 l", C::VesselsAndTanks, K::Tank).volume(1500.0).size(1200.0, 1200.0).height(2000.0),
+        m("Buffer tank 2000 l", "Ballon tampon 2000 l", C::VesselsAndTanks, K::Tank).volume(2000.0).size(1300.0, 1300.0).height(2200.0),
         m("Decoupling bottle", "Bouteille de découplage", C::VesselsAndTanks, K::DecouplingBottle).dn(80.0),
         // Body diameter by height; the volume follows from them, about 0.1 m/s inside at the flow given.
         m(
@@ -411,6 +430,16 @@ pub fn standard_part_models() -> Vec<PartModel> {
             .volume(300.0)
             .size(650.0, 650.0)
             .height(1300.0),
+        m("Heat-pump water heater 200 l", "Chauffe-eau thermodynamique 200 l", C::VesselsAndTanks, K::Tank)
+            .volume(200.0)
+            .size(650.0, 650.0)
+            .height(1700.0)
+            .power(1.8),
+        m("Heat-pump water heater 270 l", "Chauffe-eau thermodynamique 270 l", C::VesselsAndTanks, K::Tank)
+            .volume(270.0)
+            .size(650.0, 650.0)
+            .height(2000.0)
+            .power(1.8),
         m("Water softener", "Adoucisseur", C::VesselsAndTanks, K::Tank).size(400.0, 400.0).height(1000.0),
         m("Glycol filling unit", "Station de remplissage glycol", C::VesselsAndTanks, K::Tank).size(500.0, 500.0),
         m("Pressurisation unit", "Groupe de maintien de pression", C::VesselsAndTanks, K::ExpansionVessel).size(500.0, 500.0),

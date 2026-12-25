@@ -260,3 +260,19 @@ fn a_stack_is_sized_with_what_the_other_floors_send_down_it() {
     // The size typed is kept when it is given: here it was, so nothing changes it but a warning says so.
     assert_eq!(many["dn"], 40.0);
 }
+#[test]
+fn a_water_heater_takes_the_size_of_its_volume_and_says_it() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let r = s.execute("fixtureadd", &json!({"at": [0, 0], "kind": "waterHeater", "volume": 200})).unwrap();
+    let h = r["handles"][0].clone();
+    let of = |s: &Session| {
+        let d = s.doc().unwrap();
+        d.model.iter().find_map(|e| cadcraft_doc::sanitary_of(e)).unwrap()
+    };
+    let big = of(&s);
+    assert!(big.label_text().contains("200 l"), "{}", big.label_text());
+    s.execute("fixtureedit", &json!({"handle": h, "volume": 30})).unwrap();
+    assert!(of(&s).width_mm < big.width_mm && of(&s).depth_mm == of(&s).width_mm);
+    assert!(s.execute("fixtureadd", &json!({"at": [0, 0], "kind": "bath", "volume": 200})).is_err());
+}

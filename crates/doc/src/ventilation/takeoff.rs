@@ -375,7 +375,7 @@ impl crate::Drawing {
     /// The sanitary fixtures, counted with the equipment by kind and size.
     fn count_fixtures(&self, list: &mut Vec<CountQuantity>) {
         for f in self.model.iter().filter_map(|e| sanitary_of(e)) {
-            add_count(list, f.kind.label(), &format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), None);
+            add_count(list, f.kind.label(), &f.volume_l.map_or_else(|| format!("{:.0}x{:.0}", f.width_mm, f.depth_mm), |l| format!("{l:.0} l")), None);
         }
     }
 
@@ -1469,7 +1469,7 @@ impl crate::Drawing {
             } else if let Some(p) = super::duct_of(e) {
                 add_subnetwork(&mut out, "duct", p.air.name(), &p.subnetwork, p.size_label(), p.length_m());
             } else if let Some(p) = super::trunking_of(e).filter(|p| p.usage == super::TrunkingUsage::Clim) {
-                add_subnetwork(&mut out, "trunking", "", &p.subnetwork, format!("GT {}", p.size_text()), p.length_m());
+                add_subnetwork(&mut out, "trunking", "", &p.subnetwork, p.size_label(), p.length_m());
             }
         }
         sorted_subnetworks(out)

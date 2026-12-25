@@ -53,7 +53,7 @@ const PIPES: [&str; 11] = [
 /// What a block can become, after `ignore`.
 const TERMINALS: [(&str, &str); 4] =
     [("supplyTerminal", "supply"), ("extractTerminal", "extract"), ("freshTerminal", "fresh"), ("exhaustTerminal", "exhaust")];
-const EQUIPMENT: [&str; 12] = [
+const EQUIPMENT: [&str; 14] = [
     "cassette",
     "ducted",
     "wallUnit",
@@ -62,6 +62,8 @@ const EQUIPMENT: [&str; 12] = [
     "splitOutdoor",
     "vrfOutdoor",
     "chiller",
+    "heatPumpMonobloc",
+    "heatPumpSplit",
     // The same units fed with water: fan coils.
     "cassette:water",
     "ducted:water",

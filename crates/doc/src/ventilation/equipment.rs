@@ -39,8 +39,12 @@ pub enum EquipmentKind {
     Chiller,
     /// A VRV or VRF outdoor unit.
     VrfOutdoor,
-    /// A split, multi-split or Sky Air outdoor unit.
+    /// A split or multi-split outdoor unit.
     SplitOutdoor,
+    /// An air/water heat pump in one casing outdoors: water pipes on it.
+    HeatPumpMonobloc,
+    /// The outdoor unit of an air/water heat pump in two parts: a refrigerant link to its indoor hydraulic module.
+    HeatPumpSplit,
     /// A ceiling cassette.
     Cassette,
     /// A ducted unit (gainable).
@@ -76,10 +80,12 @@ pub enum EquipmentKind {
 }
 
 impl EquipmentKind {
-    pub const ALL: [EquipmentKind; 19] = [
+    pub const ALL: [EquipmentKind; 21] = [
         EquipmentKind::Chiller,
         EquipmentKind::VrfOutdoor,
         EquipmentKind::SplitOutdoor,
+        EquipmentKind::HeatPumpMonobloc,
+        EquipmentKind::HeatPumpSplit,
         EquipmentKind::Cassette,
         EquipmentKind::Ducted,
         EquipmentKind::WallUnit,
@@ -103,6 +109,8 @@ impl EquipmentKind {
             EquipmentKind::Chiller => "chiller",
             EquipmentKind::VrfOutdoor => "vrfOutdoor",
             EquipmentKind::SplitOutdoor => "splitOutdoor",
+            EquipmentKind::HeatPumpMonobloc => "heatPumpMonobloc",
+            EquipmentKind::HeatPumpSplit => "heatPumpSplit",
             EquipmentKind::Cassette => "cassette",
             EquipmentKind::Ducted => "ducted",
             EquipmentKind::WallUnit => "wallUnit",
@@ -128,6 +136,8 @@ impl EquipmentKind {
             "chiller" | "chilleur" | "groupeeau" | "pac" | "pompeachaleur" => Some(EquipmentKind::Chiller),
             "vrfoutdoor" | "vrv" | "vrf" | "vrvoutdoor" | "groupevrv" => Some(EquipmentKind::VrfOutdoor),
             "splitoutdoor" | "split" | "multisplit" | "skyair" | "groupeexterieur" | "outdoor" => Some(EquipmentKind::SplitOutdoor),
+            "heatpumpmonobloc" | "monobloc" | "pacmonobloc" => Some(EquipmentKind::HeatPumpMonobloc),
+            "heatpumpsplit" | "bibloc" | "pacbibloc" => Some(EquipmentKind::HeatPumpSplit),
             "cassette" => Some(EquipmentKind::Cassette),
             "ducted" | "gainable" => Some(EquipmentKind::Ducted),
             "wallunit" | "wall" | "mural" | "murale" => Some(EquipmentKind::WallUnit),
@@ -150,7 +160,17 @@ impl EquipmentKind {
 
     /// Whether the unit stands outdoors (fans over a coil, a service clearance all round).
     pub fn is_outdoor(self) -> bool {
-        matches!(self, EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor)
+        self.is_refrigerant_outdoor() || self.is_water_outdoor()
+    }
+
+    /// Whether it stands outdoors with refrigerant pipes on it: the head of a refrigerant system.
+    pub fn is_refrigerant_outdoor(self) -> bool {
+        matches!(self, EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor | EquipmentKind::HeatPumpSplit)
+    }
+
+    /// Whether it stands outdoors with water pipes on it.
+    pub fn is_water_outdoor(self) -> bool {
+        matches!(self, EquipmentKind::Chiller | EquipmentKind::HeatPumpMonobloc)
     }
 
     /// Whether duct connections can be given to the unit and ducts laid on its sides (the air goes across it).
@@ -186,7 +206,11 @@ impl EquipmentKind {
             EquipmentKind::Manifold => Some(400.0),
             EquipmentKind::DehumidifierWall => Some(1500.0),
             EquipmentKind::WallRack => Some(1200.0),
-            EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => None,
+            EquipmentKind::Chiller
+            | EquipmentKind::VrfOutdoor
+            | EquipmentKind::SplitOutdoor
+            | EquipmentKind::HeatPumpMonobloc
+            | EquipmentKind::HeatPumpSplit => None,
         }
     }
 
@@ -194,7 +218,7 @@ impl EquipmentKind {
     pub fn default_clearance_mm(self) -> f64 {
         match self {
             EquipmentKind::Chiller => 1000.0,
-            EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => 500.0,
+            k if k.is_outdoor() => 500.0,
             _ => 0.0,
         }
     }
@@ -566,7 +590,11 @@ impl EquipmentParams {
         let mut pieces = vec![polyline(EQUIPMENT_PIECE, rect_points(hl, hw), true)];
         let line = |a: Vec2, b: Vec2| HvacPiece { layer: EQUIPMENT_PIECE, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) };
         match self.kind {
-            EquipmentKind::Chiller | EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor => {
+            EquipmentKind::Chiller
+            | EquipmentKind::VrfOutdoor
+            | EquipmentKind::SplitOutdoor
+            | EquipmentKind::HeatPumpMonobloc
+            | EquipmentKind::HeatPumpSplit => {
                 // Fans in one row, or two over a wide unit: a circle crossed by two diameters.
                 let n = self.fans as usize;
                 let rows = if n >= 4 && self.width_mm >= 1600.0 { 2 } else { 1 };
@@ -1067,10 +1095,35 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
         v.push(model(format!("Floor unit {kw} kW"), FloorUnit, kw, heat(kw), (750.0, 238.0, 600.0), 0));
     }
     v.extend(server_room_models());
+    v.extend(heat_pump_models());
     v.extend(hydraulic_module_models());
     v.extend(super::radiators::models());
     v.extend(manifolds());
     v.extend(super::fan_coil::models());
+    v
+}
+
+/// The outdoor units of air/water heat pumps, by their heating power in kW (about what they cool with a heated floor's water): rounded sizes, to be changed
+/// to those of the unit chosen.
+fn heat_pump_models() -> Vec<EquipmentModel> {
+    let mut v = Vec::new();
+    for (kw, l, w, h, fans) in [
+        (4.0, 1000.0, 400.0, 800.0, 1),
+        (6.0, 1000.0, 400.0, 800.0, 1),
+        (8.0, 1100.0, 450.0, 900.0, 1),
+        (10.0, 1100.0, 450.0, 1000.0, 1),
+        (12.0, 1100.0, 450.0, 1400.0, 1),
+        (14.0, 1100.0, 450.0, 1400.0, 1),
+        (16.0, 1100.0, 450.0, 1400.0, 1),
+        (20.0, 1150.0, 500.0, 1550.0, 1),
+        (25.0, 1500.0, 800.0, 1700.0, 1),
+        (30.0, 1800.0, 900.0, 1700.0, 2),
+        (35.0, 1800.0, 900.0, 1700.0, 2),
+    ] {
+        for (kind, word) in [(EquipmentKind::HeatPumpMonobloc, "monobloc"), (EquipmentKind::HeatPumpSplit, "split")] {
+            v.push(model(format!("Air/water heat pump {word} {kw} kW"), kind, kw, Some(kw), (l, w, h), fans));
+        }
+    }
     v
 }
 

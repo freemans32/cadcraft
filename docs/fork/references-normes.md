@@ -34,6 +34,7 @@
 | DTU 60.11 | diamètres d'évacuation et débits de base usuels des appareils sanitaires | `sanitary.rs` |
 | NF DTU 60.11 P1-1 | simultanéité des appareils : 0,8 / √(n − 1), publiée pour plus de 5 appareils ; 1,5 m/s dans les colonnes, 2 m/s en sous-sol (lu dans des documents publics qui la citent, texte de la norme non relu : à vérifier) | `hvac/plumbing.rs` |
 | NF DTU 60.11 P2 et NF EN 12056-2 | évacuations : Qww = K √ΣDU, unités par appareil (tableau 1), K selon l'usage (tableau 4), branchements (tableau 5), chutes (tableau 7), collecteurs à demi pleins (tableau 8) (même réserve) | `hvac/plumbing.rs`, `pipe_network/plumbing.rs` |
+| EN ISO 15875 (PER), EN 12201 (PE), EN 1057 (cuivre), EN ISO 21003 (multicouche) | diamètres extérieurs et épaisseurs usuels des tubes, arrondis ; textes non lus, à confirmer | `hvac/plumbing.rs`, `hvac/pipe.rs` |
 | ISO 6708 / ISO 4200 | diamètre nominal et diamètre extérieur des tuyaux d'acier | `pipe.rs` |
 | EN 10365 / EN 10034 | profils IPE, HEA, HEB, UPN | `steel.rs` |
 

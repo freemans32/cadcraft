@@ -13,6 +13,7 @@
 //! return in the light one.
 
 use cadcraft_geom::Vec2;
+use cadcraft_hvac::PipeMaterial;
 use serde::{Deserialize, Serialize};
 
 use super::pipe_networks::{intern, network_layer};
@@ -330,6 +331,9 @@ pub struct PipeParams {
     pub leg: PipeLeg,
     /// The nominal diameter of a steel pipe, mm; the outer diameter of a refrigerant line's copper tube.
     pub dn_mm: f64,
+    /// What the pipe of a heating or chilled water network is made of; its size is then the nominal diameter of a steel pipe, the outer one of a tube.
+    #[serde(default, skip_serializing_if = "PipeMaterial::is_steel")]
+    pub material: PipeMaterial,
     /// The outer diameter of the gas tube of a refrigerant pair, mm (`dn_mm` is then the liquid tube); 0 for the others.
     #[serde(default)]
     pub gas_dn_mm: f64,
@@ -417,6 +421,7 @@ impl PipeParams {
             service,
             leg: PipeLeg::Supply,
             dn_mm,
+            material: PipeMaterial::Steel,
             gas_dn_mm: if service.has_gas_tube() { 15.88 } else { 0.0 },
             gas2_dn_mm: if service == PipeService::RefrigerantTriple { 19.05 } else { 0.0 },
             imposed: false,
@@ -455,6 +460,9 @@ impl PipeParams {
                 return Err(invalid("Only chilled, heating and change-over water take glycol."));
             }
             g.checked().map_err(|e| invalid(e.to_string()))?;
+        }
+        if !self.material.is_steel() && !self.service.has_legs() {
+            return Err(invalid("Only chilled, heating and change-over water choose what their pipes are made of."));
         }
         if !(self.dn_mm.is_finite() && (PIPE_DIAMETER_MM.0..=PIPE_DIAMETER_MM.1).contains(&self.dn_mm)) {
             return Err(invalid(format!("A pipe is {} to {} mm across.", PIPE_DIAMETER_MM.0, PIPE_DIAMETER_MM.1)));
@@ -526,7 +534,7 @@ impl PipeParams {
 
     /// The outer diameter of the pipe, mm: the steel pipe of the nominal diameter, or the copper tube.
     pub fn outer_diameter_mm(&self) -> f64 {
-        if self.service.is_refrigerant() || self.service.is_plumbing() {
+        if self.service.is_refrigerant() || self.service.is_plumbing() || !self.material.is_steel() {
             return self.dn_mm;
         }
         STEEL_PIPE_SIZES.iter().min_by(|a, b| (a.0 - self.dn_mm).abs().total_cmp(&(b.0 - self.dn_mm).abs())).map_or(self.dn_mm, |(_, od)| *od)
@@ -584,7 +592,18 @@ impl PipeParams {
             PipeService::RefrigerantTriple => format!("{} - {} - {}", inch(self.dn_mm), inch(self.gas_dn_mm), inch(self.gas2_dn_mm)),
             PipeService::RefrigerantLiquid | PipeService::RefrigerantGas => inch(self.dn_mm),
             s if s.is_plumbing() => format!("\u{d8}{:.0}", self.dn_mm),
-            _ => format!("DN{:.0}", self.dn_mm),
+            _ => {
+                let code = match self.material {
+                    PipeMaterial::Steel => return format!("DN{:.0}", self.dn_mm),
+                    PipeMaterial::Copper => "Cu",
+                    PipeMaterial::Multilayer => "MC",
+                };
+                // "Cu 22×1": a tube of the table with its wall.
+                match self.material.closest(self.dn_mm).filter(|s| (s.0 - self.dn_mm).abs() < 0.05) {
+                    Some((_, od, wall)) => format!("{code} {od}×{wall}"),
+                    None => format!("{code} \u{d8}{}", self.dn_mm),
+                }
+            }
         }
     }
 
