@@ -325,3 +325,29 @@ fn clashes_are_the_same_in_inches_and_in_a_mirrored_plan() {
     };
     assert_eq!([count(false, 1.0), count(true, 1.0), count(false, -1.0), count(true, -1.0)], [1; 4]);
 }
+
+#[test]
+fn one_altitude_is_given_to_all_that_have_none_and_one_undo_takes_it_back() {
+    let mut s = metric();
+    s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "diameter": 250})).unwrap();
+    let kept = s.execute("ductadd", &json!({"points": [[0, 3000], [6000, 3000]], "diameter": 250, "altitude": 3.1})).unwrap();
+    s.execute("pipeadd", &json!({"points": [[3000, -1000], [3000, 1000]], "service": "coldWater", "dn": 32})).unwrap();
+    s.execute("pipeadd", &json!({"points": [[0, 6000], [6000, 6000]], "service": "wasteWater", "dn": 100, "slope": 2})).unwrap();
+    s.execute("trunkingadd", &json!({"points": [[0, 8000], [6000, 8000]]})).unwrap();
+    s.execute("equipmentadd", &json!({"at": [20000, 0], "kind": "chiller"})).unwrap();
+    let before = s.execute("clashes", &json!({})).unwrap();
+    let r = s.execute("altitudefill", &json!({"altitude": 2.7})).unwrap();
+    assert_eq!(r, json!({"changed": 3, "drains": 1, "units": 1}));
+    let after = s.execute("clashes", &json!({})).unwrap();
+    assert!(before["runs"].as_array().unwrap().is_empty() && after["runs"].as_array().unwrap().len() == 1, "{after}");
+    let level = |s: &Session, h: &Value| {
+        let h = u64::from_str_radix(h.as_str().unwrap(), 16).unwrap();
+        cadcraft_doc::duct_of(s.doc().unwrap().entity(cadcraft_doc::Handle(h)).unwrap()).unwrap().level_mm
+    };
+    assert_eq!(level(&s, &kept["handles"][0]), Some(3100.0), "a given altitude is never changed");
+    assert_eq!(s.execute("altitudefill", &json!({})).unwrap()["changed"], 0);
+    s.execute("undo", &json!({})).unwrap();
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(s.execute("clashes", &json!({})).unwrap()["noAltitude"], before["noAltitude"]);
+    assert!(s.execute("altitudefill", &json!({"altitude": -1})).is_err());
+}

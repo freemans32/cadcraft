@@ -42,6 +42,8 @@ pub struct State {
     pub minimums: String,
     pub daylight: String,
     pub clearance: String,
+    /// The altitude to give to what has none, m; empty: the usual one.
+    pub altitude: Option<String>,
     pub message: Option<String>,
     pub error: bool,
 }
@@ -211,7 +213,8 @@ fn met_label(kind: &str) -> &'static str {
 }
 
 /// The networks and the units that run into each other or into the structure.
-fn runs(ui: &mut egui::Ui, r: &Value, go: &mut Option<Vec<Value>>) {
+fn runs(ui: &mut egui::Ui, r: &Value, altitude: &mut Option<String>, go: &mut Option<Vec<Value>>) -> bool {
+    let mut fill = false;
     let met = strings(&r["runs"]);
     ui.strong(crate::tl!("Ducts, pipes, trunking and units between them"));
     ui.label(crate::tf!("{n} clash(es) among {c} elements whose altitude is known", n = met.len(), c = r["compared"]));
@@ -220,6 +223,12 @@ fn runs(ui: &mut egui::Ui, r: &Value, go: &mut Option<Vec<Value>>) {
             RichText::new(crate::tf!("Not compared: {n} elements give no altitude. Type it in Properties.", n = r["noAltitude"]))
                 .color(Tokens::get().warn),
         );
+        ui.horizontal(|ui| {
+            let l = ui.label(crate::tl!("Altitude of the underside (m)"));
+            let typed = altitude.get_or_insert_with(|| format!("{:.2}", cadcraft_doc::USUAL_ALTITUDE_MM / 1000.0));
+            ui.add(egui::TextEdit::singleline(typed).desired_width(80.0)).labelled_by(l.id);
+            fill = ui.button(crate::tl!("Give an altitude to all that have none")).clicked();
+        });
     }
     egui::Grid::new("checks_runs").striped(true).num_columns(4).show(ui, |ui| {
         for h in ["First", "Second", "Height shared (mm)", ""] {
@@ -237,10 +246,29 @@ fn runs(ui: &mut egui::Ui, r: &Value, go: &mut Option<Vec<Value>>) {
             ui.end_row();
         }
     });
+    fill
+}
+
+/// Gives the altitude typed to what has none, compares again and says what was changed.
+fn fill_altitudes(app: &mut CadApp) {
+    let typed = app.checks.altitude.clone().unwrap_or_default();
+    let made = number(&typed).and_then(|a| app.run("altitudefill", a.map_or(json!({}), |a| json!({ "altitude": a }))));
+    match made {
+        Ok(r) => {
+            run(app, Tab::Clashes);
+            let left =
+                crate::tf!("Left as they are: {d} sloping pipes, {u} units on the floor, on a wall or outdoors.", d = r["drains"], u = r["units"]);
+            if app.checks.message.is_none() {
+                let changed = crate::tf!("{n} elements were given the altitude.", n = r["changed"]);
+                (app.checks.message, app.checks.error) = (Some(format!("{changed} {left}")), false);
+            }
+        }
+        Err(e) => fail(app, e),
+    }
 }
 
 fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
-    let mut again = false;
+    let (mut again, mut fill) = (false, false);
     ui.horizontal(|ui| {
         let l = ui.label(crate::tl!("Room kept around the structure (mm)"));
         ui.add(egui::TextEdit::singleline(&mut app.checks.clearance).desired_width(80.0)).labelled_by(l.id);
@@ -250,7 +278,7 @@ fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
     });
     let mut go = None;
     if let Some(r) = app.checks.clashes.clone() {
-        runs(ui, &r, &mut go);
+        fill = runs(ui, &r, &mut app.checks.altitude, &mut go);
         ui.add_space(8.0);
         ui.strong(crate::tl!("Ducts against the structure"));
         // With no column or beam, « 0 » would be read as a check that passed.
@@ -261,7 +289,9 @@ fn clashes(app: &mut CadApp, ui: &mut egui::Ui) {
     if let Some(h) = go {
         show(app, h);
     }
-    if again {
+    if fill {
+        fill_altitudes(app);
+    } else if again {
         run(app, Tab::Clashes);
     }
 }
