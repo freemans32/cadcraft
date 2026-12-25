@@ -415,6 +415,9 @@ fn a_damaged_ifc_file_with_every_object_is_refused_or_read_in_part() {
         ("columnadd", json!({"at": [2000, 5000], "section": "BA Ø400"})),
         ("beamadd", json!({"points": [[0, 5000], [6000, 5000]], "section": "IPE 240"})),
         ("slabadd", json!({"points": [[0, 0], [8000, 0], [8000, 9000], [0, 9000]], "kind": "roof"})),
+        ("ductadd", json!({"points": [[0, 6000], [4000, 6000], [4000, 8000]], "diameter": 250})),
+        ("pipeadd", json!({"points": [[0, 7000], [3000, 7000]], "service": "hotWater", "dn": 25})),
+        ("airterminaladd", json!({"at": [4000, 8000], "flow": 120})),
     ] {
         let made = s.execute(command, &params).unwrap();
         if command == "slabadd" {
@@ -422,6 +425,12 @@ fn a_damaged_ifc_file_with_every_object_is_refused_or_read_in_part() {
         }
     }
     let good = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    damage(&good);
+    // The same with nothing of ours to go by: every object is read in its shape.
+    damage(&good.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other"));
+}
+
+fn damage(good: &str) {
     let lines: Vec<&str> = good.lines().collect();
     let try_with = |k: usize, line: &str| {
         let mut all = lines.clone();
@@ -501,10 +510,10 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
     *s.doc_mut().unwrap() = Drawing::new_metric();
     for (command, params) in [
         ("ahuadd", json!({"at": [0, 0], "name": "CTA 1", "rotation": 30})),
-        ("ductadd", json!({"points": [[3000, 0], [9000, 0], [9000, 5000]], "diameter": 315, "level": 2700})),
-        ("ductadd", json!({"points": [[6000, -3000], [6000, 3000]], "diameter": 250, "air": "extract", "level": 3200})),
+        ("ductadd", json!({"points": [[3000, 0], [9000, 0], [9000, 5000]], "diameter": 315, "altitude": 2.7})),
+        ("ductadd", json!({"points": [[6000, -3000], [6000, 3000]], "diameter": 250, "air": "extract", "altitude": 3.2})),
         ("ductadd", json!({"points": [[0, 8000], [5000, 9000]], "width": 400, "height": 200})),
-        ("pipeadd", json!({"points": [[0, -3000], [7000, -3000]], "service": "hotWater", "dn": 25, "level": 2500})),
+        ("pipeadd", json!({"points": [[0, -3000], [7000, -3000]], "service": "hotWater", "dn": 25, "altitude": 2.5})),
         ("pipeadd", json!({"points": [[0, -4000], [4000, -7000]], "service": "wasteWater", "dn": 100, "slope": 2})),
         ("airterminaladd", json!({"at": [9000, 5000], "flow": 120, "rotation": 45})),
         ("ductaccessoryadd", json!({"at": [4000, 0], "kind": "fireDamper", "diameter": 315})),
@@ -555,4 +564,44 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         assert_eq!(a, b);
     }
     assert_eq!(back.len(), drawn.len());
+}
+
+#[test]
+fn the_networks_of_another_program_are_read_in_their_shapes_at_their_altitude() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    for (command, params) in [
+        ("ductadd", json!({"points": [[0, 0], [6000, 0], [6000, 5000]], "diameter": 315, "altitude": 2.7})),
+        ("ductadd", json!({"points": [[0, 8000], [5000, 9000]], "width": 400, "height": 200, "altitude": 2.4})),
+        ("pipeadd", json!({"points": [[0, -3000], [7000, -3000]], "service": "hotWater", "dn": 25, "altitude": 2.5})),
+        ("airterminaladd", json!({"at": [6000, 5000], "flow": 120, "rotation": 30})),
+    ] {
+        s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
+    }
+    let found = |d: &Drawing| {
+        let mut all = Vec::new();
+        for e in d.model.iter() {
+            let run = d.duct_ends(e.handle).map(|(p, a, b)| (format!("duct {:?} {} {:?}", p.shape, p.size_label(), p.level_mm), a, b));
+            let pipe = d.pipe_ends(e.handle).map(|(p, a, b)| (format!("pipe {:?} {} {:?}", p.service, p.dn_mm, p.level_mm), a, b));
+            if let Some((what, a, b)) = run.or(pipe) {
+                let mut ends = [a, b].map(|p| format!("{:.0} {:.0}", p.x + 0.01, p.y + 0.01));
+                ends.sort();
+                all.push(format!("{what} {ends:?}"));
+            }
+            if let Some(t) = cadcraft_doc::air_terminal_of(e) {
+                all.push(format!("terminal {} {} {:?}", t.model.width_mm, t.model.depth_mm, t.bottom_mm));
+            }
+        }
+        all.sort();
+        all
+    };
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    let theirs = text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other").replace("'Duct ", "'Return Air ");
+    let back = cadcraft_io::read(theirs.as_bytes(), "theirs.ifc").unwrap();
+    let drawn = found(s.doc().unwrap());
+    assert!(drawn.len() == 5, "{drawn:#?}");
+    assert_eq!(found(&back), drawn);
+    assert!(back.model.iter().filter_map(|e| cadcraft_doc::duct_of(e)).all(|p| p.air == cadcraft_doc::AirDirection::Extract));
+    // What the file does not say is said.
+    assert!(back.read_notes.iter().any(|n| n.contains("1 terminals do not say their flow")), "{:?}", back.read_notes);
 }

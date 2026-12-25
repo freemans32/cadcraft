@@ -59,3 +59,15 @@ impl Drawing {
         }
     }
 }
+
+impl DuctParams {
+    /// A duct of this section (its diameter when `height_mm` is none), its other settings those of a new one; `None` for a size no duct has.
+    pub fn of_size(width_mm: f64, height_mm: Option<f64>, units: HvacUnits) -> Option<DuctParams> {
+        let shape = if height_mm.is_some() { "rectangular" } else { "round" };
+        let diameter = height_mm.map_or(width_mm, |h| cadcraft_hvac::equivalent_diameter_mm(width_mm, h));
+        let sides = height_mm.map_or((0.0, 0.0), |h| (width_mm, h));
+        // What a drawing older than a setting is read with.
+        let data = serde_json::json!({ "length": 1.0, "diameterMm": diameter, "shape": shape, "widthMm": sides.0, "heightMm": sides.1, "imposed": true, "units": units });
+        serde_json::from_value(data).ok()
+    }
+}

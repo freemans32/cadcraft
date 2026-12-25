@@ -12,7 +12,7 @@ const MAX_POINTS: usize = 200_000;
 /// How much of a plate's normal is upright, at the least, for it to be a slab and not a wall: 45 degrees.
 const STANDING: f64 = 0.7;
 
-type P3 = [f64; 3];
+pub type P3 = [f64; 3];
 
 /// A placement: three axes and an origin.
 #[derive(Clone, Copy, Debug)]
@@ -21,15 +21,15 @@ pub struct Frame {
     origin: P3,
 }
 
-fn dot(a: P3, b: P3) -> f64 {
+pub fn dot(a: P3, b: P3) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn cross(a: P3, b: P3) -> P3 {
+pub fn cross(a: P3, b: P3) -> P3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn unit(a: P3) -> Option<P3> {
+pub fn unit(a: P3) -> Option<P3> {
     let l = dot(a, a).sqrt();
     (l.is_finite() && l > 1e-12).then(|| a.map(|v| v / l))
 }
@@ -87,6 +87,9 @@ pub struct Piece {
     pub rise: Option<f64>,
     /// For a flat plate that slopes: its upper face.
     pub slope: Option<Slope>,
+    /// Its points, and the way its profile runs when it is one drawn out.
+    pub cloud: Vec<P3>,
+    pub way: Option<P3>,
 }
 
 /// The upper face of a sloping plate.
@@ -330,6 +333,7 @@ impl Shapes<'_> {
                 let flat = own.axes[2][2].abs() > 0.9999;
                 if flat && way[0].hypot(way[1]) <= 1e-4 * way[2].abs() {
                     let z = base.first().map_or(0.0, |p| p[2]);
+                    let cloud = base.iter().copied().chain(base.iter().map(|p| std::array::from_fn(|i| p[i] + way[i]))).collect();
                     let plan = |l: &[Vec2]| foot(l).iter().map(|p| Vec2::new(p[0], p[1])).collect::<Vec<_>>();
                     out.push(Piece {
                         outline: plan(&outline),
@@ -340,11 +344,13 @@ impl Shapes<'_> {
                         foot: None,
                         rise: None,
                         slope: None,
+                        cloud,
+                        way: Some(way),
                     });
                 } else {
                     let far = base.iter().map(|p| std::array::from_fn(|i| p[i] + way[i])).collect::<Vec<P3>>();
                     let rise = unit(way).map(|w| w[2]);
-                    out.extend(covered(&[base, far].concat()).map(|p| Piece { rise, slope: slope(&own, way, &foot(&outline), holes.iter().map(|h| foot(h)).collect()), ..p }));
+                    out.extend(covered(&[base, far].concat()).map(|p| Piece { rise, way: Some(way), slope: slope(&own, way, &foot(&outline), holes.iter().map(|h| foot(h)).collect()), ..p }));
                 }
             }
             // What is cut off a wall by a roof or an opening leaves its outline as it is.
@@ -454,5 +460,5 @@ fn slope(own: &Frame, way: P3, base: &[P3], holes: Vec<Vec<P3>>) -> Option<Slope
 fn covered(pts: &[P3]) -> Option<Piece> {
     let outline = hull(pts.iter().map(|p| Vec2::new(p[0], p[1])).collect());
     let (low, high) = pts.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p[2]), r.1.max(p[2])));
-    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None, rise: None, slope: None })
+    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None, rise: None, slope: None, cloud: pts.to_vec(), way: None })
 }

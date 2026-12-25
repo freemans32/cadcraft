@@ -7,6 +7,7 @@ mod layers;
 mod links;
 mod network;
 mod room;
+mod run;
 mod shape;
 mod step;
 mod structure;
@@ -106,6 +107,13 @@ struct Left {
     sideless: usize,
     /// Rooms whose use the file does not say in words we know, and those with a temperature, a flow or a number of people out of range.
     no_use: usize,
+    /// Ducts and pipes left as outlines, risers among them; those whose air is not said; terminals whose flow is not.
+    runs: usize,
+    risers: usize,
+    airless: usize,
+    /// Pipes of heating water of no size of steel.
+    sizeless: usize,
+    flowless: usize,
     odd_needs: usize,
     /// Columns and beams that slope or whose section is not known, drawn as what they cover.
     members: usize,
@@ -132,6 +140,8 @@ struct Reader<'a> {
     made_members: usize,
     /// The objects of the networks made, by their entity.
     read_others: HashSet<u64>,
+    /// The ducts and pipes left as outlines.
+    outlined: HashSet<u64>,
     /// Degrees and flows in the file's units.
     measures: room::Measures,
 }
@@ -375,6 +385,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
         links: Links::of(&step),
         made_members: 0,
         read_others: HashSet::new(),
+        outlined: HashSet::new(),
         measures: room::Measures::of(&step),
     };
     r.read_storeys();
@@ -745,10 +756,11 @@ impl Reader<'_> {
         }
     }
 
-    /// Shows the lowest level that has walls at the datum or above, so that the storeys are not read one over the other.
+    /// Shows the lowest level that has walls (anything, in a file without walls) at the datum or above, so that the storeys are not read one over the other.
     fn show_lowest(&mut self) {
         let mut walls: BTreeMap<usize, usize> = BTreeMap::new();
-        for e in self.d.model.iter().filter(|e| cadcraft_doc::wall_of(e).is_some()) {
+        let walled = self.d.model.iter().any(|e| cadcraft_doc::wall_of(e).is_some());
+        for e in self.d.model.iter().filter(|e| !walled || cadcraft_doc::wall_of(e).is_some()) {
             let level = cadcraft_doc::level_of(e);
             if let Some(k) = self.storeys.iter().position(|s| Some(&s.name) == level.as_ref()) {
                 *walls.entry(k).or_default() += 1;
@@ -807,7 +819,7 @@ impl Reader<'_> {
         }
         let step = self.shapes.step;
         let others = step.kinds().filter(|(k, _)| !is_building(k)).flat_map(|(_, ids)| ids);
-        let others = others.filter(|id| !self.read_others.contains(id) && self.is_product(**id)).count();
+        let others = others.filter(|id| !self.read_others.contains(id) && !self.outlined.contains(id) && self.is_product(**id)).count();
         if !self.read_others.is_empty() {
             notes.push(format!("IFC: {} objects of the networks and equipment.", self.read_others.len()));
         }
@@ -816,6 +828,21 @@ impl Reader<'_> {
         }
         if l.plain > 0 {
             notes.push(format!("IFC: {} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.", l.plain));
+        }
+        if l.runs > 0 {
+            notes.push(format!("IFC: {} ducts and pipes are only outlines: they bend, or what they are or carry is not known.", l.runs));
+        }
+        if l.risers > 0 {
+            notes.push(format!("IFC: {} vertical ducts and pipes are only outlines: they go through no floor.", l.risers));
+        }
+        if l.airless > 0 {
+            notes.push(format!("IFC: {} ducts and terminals do not say their air: they are taken as supply air.", l.airless));
+        }
+        if l.sizeless > 0 {
+            notes.push(format!("IFC: {} pipes are of no size of steel: they are taken as copper, check them.", l.sizeless));
+        }
+        if l.flowless > 0 {
+            notes.push(format!("IFC: {} terminals do not say their flow: it is supposed at 2.5 m/s in their neck, check it.", l.flowless));
         }
         if l.no_use > 0 {
             notes.push(format!("IFC: the use of {} rooms is not known: they are taken as offices with nobody in them, check them.", l.no_use));

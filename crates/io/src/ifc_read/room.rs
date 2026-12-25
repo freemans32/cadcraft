@@ -16,7 +16,7 @@ const SAME_MM: f64 = 2.0;
 pub struct Measures {
     kelvin: bool,
     /// Its unit of flow, m³/h.
-    flow_m3h: f64,
+    pub flow_m3h: f64,
 }
 
 /// A unit in that of the international system it goes with (metre, cubic metre, second).

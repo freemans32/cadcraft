@@ -13,7 +13,7 @@
 //! return in the light one.
 
 use cadcraft_geom::Vec2;
-use cadcraft_hvac::PipeMaterial;
+pub use cadcraft_hvac::PipeMaterial;
 use serde::{Deserialize, Serialize};
 
 use super::pipe_networks::{intern, network_layer};

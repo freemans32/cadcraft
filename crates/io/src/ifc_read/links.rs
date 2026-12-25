@@ -20,6 +20,10 @@ pub struct Links {
     sets: HashMap<u64, Vec<u64>>,
     /// What it is made of.
     materials: HashMap<u64, u64>,
+    /// The systems it is in.
+    groups: HashMap<u64, Vec<u64>>,
+    /// The points a network joins it by.
+    ports: HashMap<u64, Vec<u64>>,
 }
 
 impl Links {
@@ -38,6 +42,26 @@ impl Links {
                 }
             }
         }
+        for r in step.all("IFCRELASSIGNSTOGROUP") {
+            let a = step.args(*r);
+            if let Some(g) = arg(&a, 6).id() {
+                arg(&a, 4).ids().into_iter().for_each(|id| out.groups.entry(id).or_default().push(g));
+            }
+        }
+        // The ports of an object: nested in it (IFC4), or tied to it (IFC2x3).
+        for r in step.all("IFCRELNESTS") {
+            let a = step.args(*r);
+            if let Some(of) = arg(&a, 4).id() {
+                let ports = arg(&a, 5).ids().into_iter().filter(|p| step.kind(*p) == "IFCDISTRIBUTIONPORT");
+                out.ports.entry(of).or_default().extend(ports);
+            }
+        }
+        for r in step.all("IFCRELCONNECTSPORTTOELEMENT") {
+            let a = step.args(*r);
+            if let Some((port, of)) = arg(&a, 4).id().zip(arg(&a, 5).id()) {
+                out.ports.entry(of).or_default().push(port);
+            }
+        }
         for r in step.all("IFCRELASSOCIATESMATERIAL") {
             let a = step.args(*r);
             if let Some(m) = arg(&a, 5).id() {
@@ -45,6 +69,26 @@ impl Links {
             }
         }
         out
+    }
+
+    pub fn ports(&self, id: u64) -> &[u64] {
+        self.ports.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// What says the network of a product, lower case: the names and kinds of its systems, those written beside it, then its own.
+    pub fn network_names(&self, step: &Step, id: u64) -> Vec<String> {
+        let mut out = Vec::new();
+        for g in self.groups.get(&id).into_iter().flatten().take(MAX_SETS) {
+            let a = step.args(*g);
+            out.extend(a.iter().skip(2).filter_map(|v| match v {
+                Val::Enum(e) => Some(e.clone()),
+                v => v.text().map(str::to_string),
+            }));
+        }
+        out.extend(["System Classification", "System Type", "System Name"].iter().filter_map(|n| Some(self.property(step, id, n)?.text()?.to_string())));
+        let a = step.args(id);
+        out.extend([4, 2].iter().filter_map(|k| Some(arg(&a, *k).text()?.to_string())));
+        out.iter().map(|n| n.to_lowercase()).collect()
     }
 
     pub fn type_of(&self, id: u64) -> Option<u64> {

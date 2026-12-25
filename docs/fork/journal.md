@@ -70,6 +70,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - IFC : un mur courbe revient comme un arc, avec sa porte ; une dalle ou un toit en pente revient avec sa pente, son sens et son point haut ; la sorte de dalle (plancher, toit, fondation) est écrite. Les deux pans de toit d’une maquette publique, laissés de côté avant, sont lus. Un balayage abîme un fichier complet ligne par ligne : jamais de plantage.
 - IFC : les locaux reviennent avec leur usage, leurs occupants, leurs températures d’hiver et d’été et leur débit, dans l’unité du fichier. Un usage inconnu est compté et dit, jamais deviné. La reconnaissance des noms comprend aussi l’anglais.
 - IFC : les réseaux d’un fichier écrit par CADCraft reviennent tels quels (gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils), avec leurs croisements et leurs symétries. Les colonnes, les accessoires et les goulottes, qui n’étaient pas écrits, le sont maintenant.
+- IFC : les réseaux des autres logiciels sont lus dans leur forme, à leur altitude : gaines droites et souples, tuyaux, colonnes qui traversent un plancher, bouches, radiateurs. Les axes se rejoignent aux coudes et aux tés. L’air ou le fluide vient du nom du réseau ; ce qui n’est pas dit est compté et annoncé. Une goulotte verticale est écrite au bon endroit.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
