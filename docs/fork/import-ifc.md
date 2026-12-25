@@ -10,7 +10,8 @@
 4. **Fait** : l'usage des locaux d'après leur nom ou leur type d'occupation, leurs températures, leurs occupants et leurs débits quand le fichier les donne.
 5. **Fait** : les réseaux. Dans nos fichiers, gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils électriques et mobilier reviennent tels qu'ils étaient, là où le fichier les place.
    Dans ceux des autres logiciels, les gaines, les tuyaux, les colonnes, les bouches et les radiateurs.
-   **Reste** : les autres équipements, les appareils sanitaires et électriques, les vannes et les clapets d'un autre logiciel.
+   Leurs luminaires aussi. Leurs autres appareils (chaudières, pompes, centrales, sanitaires, tableaux) sont des contours, comptés : leur sorte, leur face avant ou leurs raccords ne sont pas assez dits.
+   **Reste** : leurs vannes et leurs clapets.
 
 ## Ce qui est lu
 

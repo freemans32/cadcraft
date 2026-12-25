@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use cadcraft_doc::{
-    AirDirection, DuctParams, EquipmentKind, EquipmentParams, Handle, HvacUnits, IFC_SCALE_PROPERTY, PipeLeg, PipeMaterial, PipeParams,
-    PipeRiserParams, PipeService, RiserLine, RiserParams, RiserSize, Space, TerminalKind, TerminalModel, TerminalParams, says,
+    AirDirection, DeviceKind, DeviceParams, DuctParams, EquipmentKind, EquipmentParams, Handle, HvacUnits, IFC_SCALE_PROPERTY, PipeLeg, PipeMaterial,
+    PipeParams, PipeRiserParams, PipeService, RiserLine, RiserParams, RiserSize, Space, TerminalKind, TerminalModel, TerminalParams, says,
 };
 use cadcraft_geom::Vec2;
 
@@ -32,6 +32,9 @@ enum Family {
     Between,
     Terminal,
     Heater,
+    Light,
+    /// A unit or a fixture whose kind, front or connections the file does not say well enough to draw it.
+    Unit,
 }
 
 fn family(kind: &str) -> Option<Family> {
@@ -43,6 +46,24 @@ fn family(kind: &str) -> Option<Family> {
         }
         "IFCAIRTERMINAL" => Family::Terminal,
         "IFCSPACEHEATER" => Family::Heater,
+        "IFCLIGHTFIXTURE" => Family::Light,
+        "IFCUNITARYEQUIPMENT"
+        | "IFCBOILER"
+        | "IFCCHILLER"
+        | "IFCCOOLINGTOWER"
+        | "IFCPUMP"
+        | "IFCFAN"
+        | "IFCTANK"
+        | "IFCCOIL"
+        | "IFCHEATEXCHANGER"
+        | "IFCAIRTOAIRHEATRECOVERY"
+        | "IFCCOMPRESSOR"
+        | "IFCCONDENSER"
+        | "IFCEVAPORATOR"
+        | "IFCHUMIDIFIER"
+        | "IFCAIRTERMINALBOX"
+        | "IFCSANITARYTERMINAL"
+        | "IFCELECTRICDISTRIBUTIONBOARD" => Family::Unit,
         _ => return None,
     })
 }
@@ -114,6 +135,13 @@ impl Reader<'_> {
         }
         for id in self.of_family(Family::Heater) {
             self.keep(id, Self::add_heater);
+        }
+        for id in self.of_family(Family::Light) {
+            self.keep(id, Self::add_light);
+        }
+        for id in self.of_family(Family::Unit) {
+            self.left.units += 1;
+            self.leave(id);
         }
     }
 
@@ -189,6 +217,11 @@ impl Reader<'_> {
     /// A duct or a pipe that is not read: its outline.
     fn leave_run(&mut self, id: u64, riser: bool) {
         *(if riser { &mut self.left.risers } else { &mut self.left.runs }) += 1;
+        self.leave(id);
+    }
+
+    /// Only the outline of a product, where it stands.
+    fn leave(&mut self, id: u64) {
         self.outlined.insert(id);
         let storey = self.on.get(&id).copied();
         self.body(&self.step().args(id)).iter().for_each(|p| self.add_outline(&p.outline, storey));
@@ -396,6 +429,15 @@ impl Reader<'_> {
         self.left.flowless += usize::from(given.is_none());
         let common = self.common("0", self.on.get(&id).copied());
         self.d.add_air_terminal(&Space::Model, common, &p, at, turn).ok()
+    }
+
+    fn add_light(&mut self, id: u64) -> Option<Handle> {
+        let ([_, _, low, _], at, turn, _) = self.standing(id)?;
+        let mut p = DeviceParams::new(DeviceKind::Light, "", HvacUnits::of(&self.d));
+        // Neither its power nor its flux is read.
+        (p.power_w, p.flux_lm, p.height_mm) = (0.0, None, low.round());
+        let common = self.common("0", self.on.get(&id).copied());
+        self.d.add_device(&Space::Model, common, &p, at, turn).ok()
     }
 
     fn add_heater(&mut self, id: u64) -> Option<Handle> {
