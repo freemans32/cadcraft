@@ -3,7 +3,7 @@
 //! the lines they share; STOREYSPLIT writes a drawing per storey and the building that attaches them.
 //! The drawing itself is not changed.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use cadcraft_doc::{Drawing, Entity, EntityKind, EntityStore, HvacUnits, Viewport, BlockBoundsCache, extent_bounds_cached, wall_of};
 use cadcraft_geom::{Mat3, Vec2};
@@ -219,11 +219,11 @@ fn opened(d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert) -> Option<Vec<Entit
     Some(out)
 }
 
-/// The long straight lines of a storey by direction and length: the middle of each.
-pub(super) type Lines = HashMap<(i64, i64), Vec<Vec2>>;
+/// The long straight lines of a storey by direction and length: the middle of each. In order: a sum taken over them is the same every time.
+pub(super) type Lines = BTreeMap<(i64, i64), Vec<Vec2>>;
 
 pub(super) fn lines<'a>(ents: impl IntoIterator<Item = &'a Entity>, mm: f64) -> Lines {
-    let mut out: Lines = HashMap::new();
+    let mut out = Lines::new();
     let mut add = |a: Vec2, b: Vec2| {
         let len = a.dist(b) * mm;
         if len.is_finite() && len >= LONG_MM {
@@ -255,7 +255,7 @@ pub(super) fn lines<'a>(ents: impl IntoIterator<Item = &'a Entity>, mm: f64) -> 
 /// How far to move `a` to stand on `b`, at most `reach` mm from `guess`, and how many different lines say so.
 pub(super) fn stand_on(a: &Lines, b: &Lines, guess: Vec2, mm: f64, reach: f64) -> (Vec2, usize) {
     let bin = |v: Vec2| ((v.x * mm / BIN_MM).round() as i64, (v.y * mm / BIN_MM).round() as i64);
-    let mut votes: HashMap<(i64, i64), (usize, Vec2)> = HashMap::new();
+    let mut votes: BTreeMap<(i64, i64), (usize, Vec2)> = BTreeMap::new();
     for (key, from) in a {
         let Some(to) = b.get(key) else { continue };
         // A direction and length votes once for a place: a row of equal windows is not as many proofs.
@@ -477,6 +477,28 @@ fn run_split(s: &mut Session, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// To the last digit, or the same drawing taken apart twice gives two buildings.
+    #[test]
+    fn a_storey_stands_at_the_same_place_every_time() {
+        let storey = |shift: Vec2| -> Vec<Entity> {
+            let line = |k: u32| {
+                let (x, y) = (f64::from(k) * 1234.1 / 3.0, f64::from(k * k) * 0.7);
+                let end = Vec2::new(x + 2000.0 + 37.3 * f64::from(k), y);
+                let own = 0.1 * f64::from(k).sin();
+                let at = |p: Vec2| (p + shift * (1.0 + own * 1e-4)).to3(0.0);
+                Entity::new(cadcraft_doc::Handle(1), EntityKind::Line(cadcraft_doc::Line { a: at(Vec2::new(x, y)), b: at(end) }))
+            };
+            (1..60).map(line).collect()
+        };
+        let (below, above) = (storey(Vec2::ZERO), storey(Vec2::new(1000.1, 700.0 / 3.0)));
+        let found = || stand_on(&lines(&below, 1.0), &lines(&above, 1.0), Vec2::ZERO, 1.0, REACH_MM);
+        let first = found();
+        assert!(first.1 > 20, "{first:?}");
+        for _ in 0..20 {
+            assert_eq!(found(), first);
+        }
+    }
 
     #[test]
     fn a_sheet_s_name_says_its_storey() {
