@@ -6226,8 +6226,8 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 	Y offset (mm)	Décalage Y (mm)
 	Offsets must be within ±100000 mm	Les décalages doivent être entre -100000 et 100000 mm
 	Lines & Arrows	Lignes et flèches
-	Alt prefix	Préfixe secondaire
-	Alt suffix	Suffixe secondaire
+	Alt prefix	Préfixe alternatif
+	Alt suffix	Suffixe alternatif
 	Dim prefix	Préfixe de cote
 	Dim suffix	Suffixe de cote
 	AI Agents	Agents d'IA
@@ -6244,3 +6244,144 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 @plural	{n} object	{n} objet|{n} objets
 	The attributes changed: the value was not applied.	Les attributs ont changé : la valeur n'a pas été appliquée.
 	{layers} layer(s) and {pipes} pipe(s) redrawn.	{layers} calque(s) et {pipes} tuyau(x) redessinés.
+	 ({n} times)	 ({n} fois)
+	Current	Courant
+	Current linetype: {current}	Type de ligne courant : {current}
+	Current name: {name}	Nom courant : {name}
+	Current style: {current}	Style courant : {current}
+	Edit attribute {tag}	Modifier l'attribut {tag}
+	Found in drawing: {refs}	Trouvés dans le dessin : {refs}
+	Modes	Modes
+	Move Down	Descendre
+	Move Up	Monter
+	Place this configuration's viewports in the layout	Placer les fenêtres de cette configuration dans la présentation
+	Properties of {sel}	Propriétés de {sel}
+	Recovery copies of {k} drawings with unsaved changes were autosaved.	Des copies de récupération de {k} dessins non enregistrés ont été sauvegardées.
+	Show this configuration's viewports	Montrer les fenêtres de cette configuration
+	The graphics driver reported an error{times}. CADCraft kept running, but the drawing may not display correctly.	Le pilote graphique a signalé une erreur{times}. CADCraft continue de marcher, mais le dessin peut mal s'afficher.
+	Enter a valid number	Entrez un nombre valable
+	must be 0 or greater	doit être 0 ou plus
+	must be greater than 0	doit être plus grand que 0
+	At Ext Line 1	Près de la ligne d'attache 1
+	At Ext Line 2	Près de la ligne d'attache 2
+	Over Ext Line 1	Sur la ligne d'attache 1
+	Over Ext Line 2	Sur la ligne d'attache 2
+	JIS	JIS
+	Text and arrows	Texte et flèches
+	Arrows	Flèches
+	Best fit	Meilleur ajustement
+	Keep dim line with text	Garder la ligne de cote avec le texte
+	Move text, add leader	Déplacer le texte, ajouter une ligne de repère
+	Move text, no leader	Déplacer le texte, sans ligne de repère
+	Windows desktop	Bureau Windows
+	Architectural stacked	Architecturales superposées
+	Fractional stacked	Fractionnaires superposées
+	Decimal degrees	Degrés décimaux
+	Degrees Minutes Seconds	Degrés minutes secondes
+	Gradians	Grades
+	Horizontal stacking	Superposition horizontale
+	Diagonal stacking	Superposition diagonale
+	Not stacked	Sans superposition
+	Bottom	Bas
+	Middle	Milieu
+	Top	Haut
+	Before text	Avant le texte
+	Above text	Au-dessus du texte
+	Arrow 1	Flèche 1
+	Arrow 2	Flèche 2
+	Arrowheads	Flèches des cotes
+	Arrow size	Taille des flèches
+	Tick size	Taille des traits obliques
+	Dim line color	Couleur de la ligne de cote
+	Dim line linetype	Type de ligne de la ligne de cote
+	Dim line lineweight	Épaisseur de la ligne de cote
+	Dim line ext	Dépassement de la ligne de cote
+	Hide dim line 1	Masquer la ligne de cote 1
+	Hide dim line 2	Masquer la ligne de cote 2
+	Ext line color	Couleur des lignes d'attache
+	Ext line 1 linetype	Type de ligne de l'attache 1
+	Ext line 2 linetype	Type de ligne de l'attache 2
+	Ext line lineweight	Épaisseur des lignes d'attache
+	Ext line ext	Dépassement des lignes d'attache
+	Ext line offset	Décalage des lignes d'attache
+	Ext line length	Longueur des lignes d'attache
+	Hide ext line 1	Masquer la ligne d'attache 1
+	Hide ext line 2	Masquer la ligne d'attache 2
+	Center mark size	Taille de la marque de centre
+	Jog angle	Angle de raccourcissement
+	Arc length symbol	Symbole de longueur d'arc
+	Leader arrow	Flèche de la ligne de repère
+	Baseline spacing	Espacement des lignes de base
+	Text offset	Décalage du texte
+	Text outside align	Texte extérieur horizontal
+	Text pos hor	Position horizontale du texte
+	Text pos vert	Position verticale du texte
+	Text inside align	Texte intérieur horizontal
+	Text vertical position	Hauteur du texte sur la ligne
+	Dim line forced	Ligne de cote forcée
+	Suppress arrows	Supprimer les flèches
+	Dim scale overall	Échelle générale des cotes
+	Text inside	Texte à l'intérieur
+	Text movement	Déplacement du texte
+	Decimal separator	Séparateur décimal
+	Dim roundoff	Arrondi des cotes
+	Dim scale linear	Échelle des longueurs
+	Dim units	Unités des cotes
+	Fraction format	Format des fractions
+	Angle format	Format des angles
+	Angle precision	Précision des angles
+	Prefix and suffix	Préfixe et suffixe
+	Zero suppression	Suppression des zéros
+	Angular zero suppression	Suppression des zéros (angles)
+	Alt enabled	Unités alternatives affichées
+	Alt format	Format alternatif
+	Alt precision	Précision alternative
+	Alt scale factor	Facteur d'échelle alternatif
+	Alt round	Arrondi alternatif
+	Alt prefix and suffix	Préfixe et suffixe alternatifs
+	Alt zero suppression	Suppression des zéros (alternatives)
+	Upper tolerance	Tolérance supérieure
+	Lower tolerance	Tolérance inférieure
+	Tolerance precision	Précision des tolérances
+	Tolerance height	Hauteur des tolérances
+	Tolerance pos vert	Position verticale des tolérances
+	Tolerance zero suppression	Suppression des zéros (tolérances)
+	Appearance	Aspect
+	Solid line	Trait continu
+	Architectural tick	Trait oblique architectural
+	At least	Au moins
+	Bottom center	Bas centre
+	Box blank	Carré vide
+	Box filled	Carré plein
+	Closed blank	Fermée vide
+	Closed filled	Fermée pleine
+	Comma	Virgule
+	Datum triangle	Triangle de référence
+	Datum triangle filled	Triangle de référence plein
+	Dot	Point
+	Dot blank	Point vide
+	Dot small	Petit point
+	Exactly	Exactement
+	Integral	Intégrale
+	Line space distance	Distance entre les lignes
+	Line space factor	Facteur d'interligne
+	Line space style	Style d'interligne
+	Measurement	Mesure
+	Middle center	Milieu centre
+	Middle left	Milieu gauche
+	Middle right	Milieu droite
+	Misc	Divers
+	Obliquing	Inclinaison
+	Open 30	Ouverte 30
+	Open arrow	Ouverte
+	Origin indicator	Indicateur d'origine
+	Origin indicator 2	Indicateur d'origine 2
+	Period	Point (séparateur)
+	Right angle	Angle droit
+	Small	Petit
+	Text alignment X	Alignement du texte X
+	Text alignment Y	Alignement du texte Y
+	Text position X	Position du texte X
+	Text position Y	Position du texte Y
+	Text rotation	Rotation du texte
+	Top center	Haut centre

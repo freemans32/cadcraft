@@ -29,7 +29,7 @@ fn preview(ui: &mut egui::Ui, tiles: &[VportTile], t: &Tokens) {
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<(&'static str, Value)> {
     let t = Tokens::get();
     let Ok(d) = app.session.doc() else {
-        egui::Window::new("Named Viewports").open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(crate::tl!("Named Viewports")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(crate::i18n::t("Open a drawing first."));
         });
         return None;
@@ -44,11 +44,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
     let mut action: Option<(&'static str, Value)> = None;
     let mut restore = false;
     let mut close = false;
-    egui::Window::new("Named Viewports").open(open).default_width(400.0).resizable(false).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("Named Viewports")).open(open).default_width(400.0).resizable(false).show(ctx, |ui| {
         if model {
-            ui.label(format!("Current name: {}", current.as_deref().unwrap_or(VportConfig::ACTIVE)));
+            ui.label(crate::tf!("Current name: {name}", name = current.as_deref().unwrap_or(VportConfig::ACTIVE)));
         } else {
-            ui.label(RichText::new("Saved model space configurations to place in this layout").color(t.text_dim));
+            ui.label(RichText::new(crate::tl!("Saved model space configurations to place in this layout")).color(t.text_dim));
         }
         ui.separator();
         if configs.is_empty() {
@@ -73,11 +73,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
         });
         ui.separator();
         ui.horizontal(|ui| {
-            let hint = if model { "Show this configuration's viewports" } else { "Place this configuration's viewports in the layout" };
-            if ui.add_enabled(sel.is_some(), egui::Button::new("Restore")).on_hover_text(hint).clicked() {
+            let hint = if model {
+                crate::tl!("Show this configuration's viewports")
+            } else {
+                crate::tl!("Place this configuration's viewports in the layout")
+            };
+            if ui.add_enabled(sel.is_some(), egui::Button::new(crate::tl!("Restore"))).on_hover_text(hint).clicked() {
                 restore = true;
             }
-            if ui.add_enabled(sel.is_some(), egui::Button::new("Delete")).on_hover_text(crate::i18n::t("Delete the saved configuration")).clicked()
+            if ui
+                .add_enabled(sel.is_some(), egui::Button::new(crate::tl!("Delete")))
+                .on_hover_text(crate::i18n::t("Delete the saved configuration"))
+                .clicked()
                 && let Some(n) = &sel
             {
                 action = Some(("vports.named", json!({ "name": n, "delete": true })));

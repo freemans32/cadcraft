@@ -210,7 +210,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let mut later = false;
     crate::modal::instant(ctx, egui::Id::unique("cc_drawing_recovery")).show(ctx, |ui| {
         ui.set_width(460.0);
-        ui.label(RichText::new("Drawing Recovery").strong());
+        ui.label(RichText::new(crate::tl!("Drawing Recovery")).strong());
         ui.add_space(4.0);
         ui.label(crate::i18n::t("CADCraft did not close normally. These drawings were autosaved:"));
         ui.add_space(6.0);
@@ -261,7 +261,7 @@ pub fn gpu_notice(app: &mut CadApp, ctx: &egui::Context) {
     let Some(n) = &app.gpu_notice else { return };
     let t = Tokens::get();
     let mut dismiss = false;
-    egui::Window::new("Graphics error")
+    egui::Window::new(crate::tl!("Graphics error"))
         .id(egui::Id::unique("cc_gpu_notice"))
         .collapsible(false)
         .resizable(false)
@@ -271,18 +271,18 @@ pub fn gpu_notice(app: &mut CadApp, ctx: &egui::Context) {
             if n.fault.lost {
                 ui.label(crate::i18n::t("The graphics device stopped working (a driver reset or a GPU that stopped responding). CADCraft can't draw again until it restarts."));
             } else {
-                let times = if n.fault.errors == 1 { String::new() } else { format!(" ({} times)", n.fault.errors) };
-                ui.label(format!("The graphics driver reported an error{times}. CADCraft kept running, but the drawing may not display correctly."));
+                let times = if n.fault.errors == 1 { String::new() } else { crate::tf!(" ({n} times)", n = n.fault.errors) };
+                ui.label(crate::tf!("The graphics driver reported an error{times}. CADCraft kept running, but the drawing may not display correctly.", times = times));
             }
             ui.add_space(4.0);
             match n.autosaved {
                 0 => ui.label(crate::i18n::t("Nothing needed autosaving.")),
                 1 => ui.label(crate::i18n::t("A recovery copy of the open drawing with unsaved changes was autosaved.")),
-                k => ui.label(format!("Recovery copies of {k} drawings with unsaved changes were autosaved.")),
+                k => ui.label(crate::tf!("Recovery copies of {k} drawings with unsaved changes were autosaved.", k = k)),
             };
-            ui.label(RichText::new("Save your work and restart CADCraft. Recovery copies are offered at the next start if needed.").strong());
+            ui.label(RichText::new(crate::tl!("Save your work and restart CADCraft. Recovery copies are offered at the next start if needed.")).strong());
             ui.add_space(4.0);
-            ui.collapsing("Details", |ui| {
+            ui.collapsing(crate::tl!("Details"), |ui| {
                 ui.label(RichText::new(&n.fault.message).color(t.text_dim).monospace());
             });
             // A row just as tall as the button (a plain right-to-left layout takes the rest).
@@ -303,7 +303,7 @@ pub fn failure_notice(app: &mut CadApp, ctx: &egui::Context) {
     let Some(n) = app.autosave_notice.as_ref().filter(|n| !n.dismissed) else { return };
     let t = Tokens::get();
     let mut dismiss = false;
-    egui::Window::new("Autosave failed")
+    egui::Window::new(crate::tl!("Autosave failed"))
         .id(egui::Id::unique("cc_autosave_notice"))
         .collapsible(false)
         .resizable(false)
@@ -311,9 +311,11 @@ pub fn failure_notice(app: &mut CadApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.set_width(440.0);
             ui.label(crate::i18n::t("CADCraft could not write a recovery copy, so recent changes would be lost if the app stopped now."));
-            ui.label(RichText::new("Save your work. Autosave tries again after the SAVETIME interval; its folder is in Options.").strong());
+            ui.label(
+                RichText::new(crate::tl!("Save your work. Autosave tries again after the SAVETIME interval; its folder is in Options.")).strong(),
+            );
             ui.add_space(4.0);
-            ui.collapsing("Details", |ui| {
+            ui.collapsing(crate::tl!("Details"), |ui| {
                 ui.label(RichText::new(&n.message).color(t.text_dim).monospace());
             });
             // A row just as tall as the button (a plain right-to-left layout takes the rest).
