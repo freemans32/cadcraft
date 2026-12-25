@@ -212,12 +212,12 @@ fn climb(e: &Entity, floor: f64, tall: Option<f64>, gap: f64, mm: f64) -> Option
     let EntityKind::Insert(i) = &e.kind else { return None };
     let p = trunking_of(e)?;
     let (low, rise) = (p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), p.rise_mm?);
-    let at = wall_place(i).to_world(Vec2::new(p.length / 2.0, 0.0));
+    let at = wall_place(i).to_world(Vec2::new(0.0, p.height_mm / 2.0 / mm));
     let hole = |z: f64| Hole {
         wall: None,
         runs: vec![((e.handle, Handle(0)), Body::Trunking)],
         at: at.to3(floor + z / mm),
-        width_mm: p.length * mm + 2.0 * gap,
+        width_mm: p.width_mm + 2.0 * gap,
         height_mm: p.height_mm + 2.0 * gap,
         round: false,
         bottom_mm: 0.0,

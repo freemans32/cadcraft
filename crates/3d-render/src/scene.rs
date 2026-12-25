@@ -16,6 +16,7 @@ use crate::finish::{self, GLASS_FINISH, Place, of};
 use crate::mounts::{Mounts, mounts, under_module};
 use crate::runs::{DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
+use crate::trays::{Tray, lying, trays};
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
@@ -218,6 +219,8 @@ struct Looks {
     rises: HashMap<Handle, (f64, f64)>,
     /// Where the valves, the dampers and the probes are on their runs.
     mounts: Mounts,
+    /// The cable trays.
+    trays: Vec<Tray>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -256,7 +259,7 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), joined: Vec::new(), rises, mounts };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), joined: Vec::new(), rises, mounts, trays: trays(d) };
         for (p, a, b) in d.model.iter().filter_map(|e| d.duct_ends(e.handle)).filter(|r| r.0.shape == cadcraft_doc::DuctShape::Rectangular) {
             looks.joined.extend([a, b].map(|at| (at, p.width_mm, p.height_mm)));
         }
@@ -840,16 +843,8 @@ impl Scene {
             p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
             self.duct(&p, (a, b), &looks.joined, mm, (k, h));
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
-            self.brush = of("ceramic");
-            let level = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
-                // A vertical length stands at its origin: its width along the run, its depth across.
-                Some(rise) => {
-                    let (l, hd) = (p.length, u(p.height_mm) / 2.0);
-                    let ring = [world(Vec2::new(0.0, -hd)), world(Vec2::new(l, -hd)), world(Vec2::new(l, hd)), world(Vec2::new(0.0, hd))];
-                    let (z0, z1) = (level.min(level + rise), level.max(level + rise));
-                    self.prism(&ring, &[], u(z0), u(z1), k, h);
-                }
+                Some(rise) => self.trunking_rise(&p, &world, rise, mm, (k, h)),
                 None => self.trunking(&p, (a, b), mm, (k, h)),
             }
         } else if let Some(c) = ceiling_of(e) {
@@ -861,7 +856,7 @@ impl Scene {
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
             self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
-            self.cable(&p, (a, b), &looks.drops, mm, (k, h));
+            self.cable(&p, (a, b), (&looks.drops, &lying(&looks.trays, floor_of(d, e), (a, b))), mm, (k, h));
         } else if self.on_top(e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");

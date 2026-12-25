@@ -397,11 +397,15 @@ impl Scene {
         if !(len > 1e-9 && p.width_mm > 0.0 && p.height_mm > 0.0) {
             return;
         }
-        let z = u(p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + p.height_mm / 2.0);
+        // A tray is drawn from its bottom.
+        let z = u(p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + if p.usage.is_tray() { 0.0 } else { p.height_mm / 2.0 });
         let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &|_| z, bends: Vec::new(), cone: None };
         self.brush = of("ceramic");
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         let path = l.stations(1.0 / mm, true);
+        if p.usage.is_tray() {
+            return self.tray(p, &path, (l.on(l.span.0).p, l.on(l.span.1).p), mm, ink);
+        }
         self.carry(&path, &oblong(u(p.width_mm), u(p.height_mm)), true, ink);
         let lid: Section = oblong(u(p.width_mm + 3.0), u(p.height_mm * 0.22)).into_iter().map(|(x, y)| (x, y + u(p.height_mm * 0.40))).collect();
         self.carry(&path, &lid, true, ink);
@@ -410,18 +414,40 @@ impl Scene {
         }
     }
 
-    /// A cable, laid above the ceiling; at an end beside a device, it goes down to it.
-    pub(crate) fn cable(&mut self, p: &CableParams, ends: (Vec2, Vec2), drops: &[(Vec2, Vec2, f64)], mm: f64, ink: (Ink, Handle)) {
+    /// A cable, laid above the ceiling, or in the trays it follows (`lying`: from, to, height in mm); at an end beside a device, it goes down to it.
+    pub(crate) fn cable(
+        &mut self,
+        p: &CableParams,
+        ends: (Vec2, Vec2),
+        (drops, lying): (&[(Vec2, Vec2, f64)], &[(f64, f64, f64)]),
+        mm: f64,
+        ink: (Ink, Handle),
+    ) {
         let u = |v: f64| v / mm;
         if p.length <= 0.0 || ends.0.dist(ends.1) <= 1e-9 {
             return;
         }
         self.brush = 0;
-        let z = u(DEFAULT_ALTITUDE_MM + 30.0);
+        let usual = u(DEFAULT_ALTITUDE_MM + 30.0);
         let at = |p: Vec3| Station { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0 };
         let section = round(u(CABLE_MM / 2.0)).into_iter().step_by(2).collect::<Section>();
-        self.carry(&[at(ends.0.to3(z)), at(ends.1.to3(z))], &section, true, ink);
-        for end in [ends.0, ends.1] {
+        let (len, mut path, mut x) = (ends.0.dist(ends.1), Vec::new(), 0.0);
+        for &(from, to, height) in lying {
+            if from > x {
+                path.extend([(x, usual), (from, usual)]);
+            }
+            path.extend([(from, u(height)), (to, u(height))]);
+            x = to;
+        }
+        if x < len {
+            path.extend([(x, usual), (len, usual)]);
+        }
+        let (first, last) = (path.first().map_or(usual, |s| s.1), path.last().map_or(usual, |s| s.1));
+        let spot = |(x, z): (f64, f64)| ends.0.lerp(ends.1, x / len).to3(z);
+        for w in path.windows(2).filter(|w| w[0] != w[1]) {
+            self.carry(&[at(spot(w[0])), at(spot(w[1]))], &section, true, ink);
+        }
+        for (end, z) in [(ends.0, first), (ends.1, last)] {
             let near = drops.iter().map(|d| (d.0.dist(end), d)).filter(|d| d.0 <= u(250.0)).min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, (_, real, level))) = near {
                 if real.dist(end) > u(5.0) {

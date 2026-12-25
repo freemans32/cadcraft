@@ -26,3 +26,4 @@ pub use view::{Camera, Frame, MAX_SIDE, PERSPECTIVE_FOV, Style, render, render_s
 
 #[cfg(test)]
 mod tests;
+mod trays;

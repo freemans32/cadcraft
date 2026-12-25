@@ -744,3 +744,57 @@ fn a_detector_and_a_floor_box_go_to_no_wall() {
         assert!((y - 300.0).abs() < 1.0 && (top - height).abs() < 10.0, "{kind:?}: {y} {top}");
     }
 }
+
+/// A cable lies in the tray it follows, at the height of that tray, and one beside it does not; a tray is open: nothing closes its top.
+#[test]
+fn a_cable_lies_in_the_tray_it_follows() {
+    use cadcraft_doc::{CableParams, CableUsage, HvacUnits, TrunkingParams, TrunkingUsage};
+    for usage in [TrunkingUsage::PerforatedTray, TrunkingUsage::WireTray] {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let u = HvacUnits::of(&d);
+        let mut p = TrunkingParams::new(usage, u);
+        p.level_mm = Some(3100.0);
+        let top = 3100.0 + p.height_mm;
+        let half = p.width_mm / 2.0;
+        // Two lengths end to end, then nothing for the last metre of the cable.
+        let trays = [(0.0, 2000.0), (2000.0, 4000.0)]
+            .map(|(a, b)| d.add_trunking(&Space::Model, Common::default(), p.clone(), Vec2::new(a, 0.0), Vec2::new(b, 0.0)).unwrap());
+        let mut cable = |y: f64| {
+            let c = CableParams::new("C1", CableUsage::Power, u);
+            d.add_cable(&Space::Model, Common::default(), c, Vec2::new(0.0, y), Vec2::new(5000.0, y)).unwrap()
+        };
+        let (inside, beside) = (cable(0.3 * half), cable(3.0 * half));
+        let s = Scene::of_model(&d);
+        let z = |h: cadcraft_doc::Handle, x: (f64, f64)| {
+            let all: Vec<f64> = s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).filter(|p| p.x >= x.0 && p.x <= x.1).map(|p| p.z).collect();
+            (all.iter().copied().fold(f64::MAX, f64::min), all.iter().copied().fold(f64::MIN, f64::max))
+        };
+        let (low, high) = z(inside, (0.0, 3900.0));
+        assert!(low >= 3100.0 && high <= top, "{usage:?}: {low} {high}");
+        assert!(z(inside, (4900.0, 5000.0)).1 < 3100.0 && z(beside, (0.0, 5000.0)).1 < 3100.0);
+        let lid = s.tris.iter().filter(|t| trays.contains(&t.handle)).any(|t| {
+            let mid = (t.p[0] + t.p[1] + t.p[2]) * (1.0 / 3.0);
+            mid.z > 3100.0 + p.height_mm * 0.7 && mid.y.abs() < half * 0.8
+        });
+        assert!(!lid, "{usage:?} is closed");
+    }
+}
+
+/// A vertical length of trunking stands on its symbol in plan: centred on its point, on one side of the wall line.
+#[test]
+fn a_vertical_length_of_trunking_stands_on_its_symbol() {
+    use cadcraft_doc::{HvacUnits, TrunkingParams, TrunkingUsage};
+    for usage in TrunkingUsage::ALL {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let p = TrunkingParams::new(usage, HvacUnits::of(&d));
+        let (w, deep) = (p.width_mm, p.height_mm);
+        let h = d.add_trunking_rise(&Space::Model, Common::default(), p, Vec2::new(1000.0, 500.0), 0.0, 900.0).unwrap();
+        let s = Scene::of_model(&d);
+        let all: Vec<Vec3> = s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).collect();
+        assert!(!all.is_empty());
+        let off = |p: &Vec3| (p.x - 1000.0).abs() > w / 2.0 + 1.0 || p.y < 499.0 || p.y > 501.0 + deep;
+        assert!(!all.iter().any(off), "{usage:?} is off its symbol");
+    }
+}
