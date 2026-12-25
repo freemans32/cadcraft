@@ -21,13 +21,13 @@ pub struct NoiseAsk {
     pub fan_spectrum: Option<Spectrum>,
     /// What the filters, the coils and the casing of the unit lose, Pa: the fan gives it on top of what the ducts lose.
     pub internal_pa: f64,
-    /// What each silencer drawn takes off, from its data sheet; without it a silencer counts for nothing.
+    /// What a silencer takes off when its own is not typed; with neither, it counts for nothing.
     pub silencer: Option<Spectrum>,
     pub reverberation_s: f64,
     pub distance_m: f64,
 }
 
-/// The noise a terminal or an accessory makes itself, as its maker's sheet gives it.
+/// The noise a terminal or an accessory makes itself, or takes off, as its maker's sheet gives it.
 pub(super) fn check_noise(noise: Option<Spectrum>) -> Result<()> {
     if noise.is_some_and(|n| !n.iter().all(|x| (0.0..=MAX_NOISE_DB).contains(x))) {
         return Err(invalid(format!("The noise of an object is 8 numbers, 0 to {MAX_NOISE_DB} dB, from 63 to 8000 Hz.")));
@@ -68,6 +68,8 @@ pub struct DuctNoise {
     /// The networks without a unit (they start on a riser): left out unless the maker's spectrum is given.
     pub no_fan: usize,
     pub silencers: usize,
+    /// Those that count for nothing.
+    pub silent_silencers: Vec<Handle>,
     /// The terminals, and the dampers and boxes on the ducts, whose own noise is not typed: it is not counted.
     pub silent_terminals: Vec<Handle>,
     pub silent_accessories: Vec<Handle>,
@@ -107,9 +109,13 @@ impl Drawing {
                 })
                 .collect();
             let mut extra = vec![[0.0; 8]; sizes.len()];
-            for (_, k) in &net.silencers {
+            for (h, k) in &net.silencers {
+                let takes = self.entity(*h).and_then(|e| accessory_of(e)).and_then(|a| a.attenuation_db).or(ask.silencer);
+                if takes.is_none() {
+                    out.silent_silencers.push(*h);
+                }
                 out.silencers += 1;
-                if let (Some(x), Some(s)) = (extra.get_mut(*k), ask.silencer) {
+                if let (Some(x), Some(s)) = (extra.get_mut(*k), takes) {
                     for (a, b) in x.iter_mut().zip(s) {
                         *a += b;
                     }

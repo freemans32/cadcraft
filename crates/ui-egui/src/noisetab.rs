@@ -107,9 +107,11 @@ fn notes(ui: &mut egui::Ui, r: &Value) {
     if left > 0 {
         warn(ui, crate::tf!("{n} network(s) start on a riser: give the maker's spectrum to count them.", n = left));
     }
-    let silencers = r["silencers"].as_u64().unwrap_or(0);
-    if silencers > 0 && r["silencersCounted"] != true {
-        warn(ui, crate::tf!("{n} silencer(s) drawn count for nothing: type what a silencer takes off.", n = silencers));
+    if count("silentSilencers") > 0 {
+        warn(
+            ui,
+            crate::tf!("{n} silencer(s) drawn count for nothing: type what they take off, above or in Properties.", n = count("silentSilencers")),
+        );
     }
     if count("silentTerminals") > 0 {
         warn(

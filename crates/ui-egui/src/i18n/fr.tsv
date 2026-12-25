@@ -5558,12 +5558,13 @@ echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas p
 	What a silencer takes off (dB)	Atténuation d’un silencieux (dB)
 	Eight numbers are needed, from 63 to 8000 Hz, separated by spaces.	Il faut huit nombres, de 63 à 8000 Hz, séparés par des espaces.
 	{n} network(s) start on a riser: give the maker's spectrum to count them.	{n} réseau(x) partent d’une colonne : donner le spectre du fabricant pour les compter.
-	{n} silencer(s) drawn count for nothing: type what a silencer takes off.	{n} silencieux dessiné(s) non comptés : saisir l’atténuation d’un silencieux.
+	{n} silencer(s) drawn count for nothing: type what they take off, above or in Properties.	{n} silencieux dessiné(s) non comptés : saisir leur atténuation, ci-dessus ou dans Propriétés.
 	{n} terminal(s) are in no room.	{n} terminal(aux) dans aucun local.
 	An estimate of the noise of the units through the ducts, with that of the terminals, the dampers and the boxes whose maker's sheet was typed in Properties.	Estimation du bruit des centrales à travers les gaines, avec celui des bouches, des registres et des boîtes dont la fiche du fabricant a été tapée dans Propriétés.
 	Noise of the terminals not counted: {n} of them have none. Type it in Properties, from the maker's sheet.	Bruit des bouches non compté : {n} n'en ont pas. Le taper dans Propriétés, d'après la fiche du fabricant.
 	Noise of the dampers and boxes not counted: {n} of them have none. Type it in Properties, from the maker's sheet.	Bruit des registres et des boîtes non compté : {n} n'en ont pas. Le taper dans Propriétés, d'après la fiche du fabricant.
 	{n}, {s} without their noise	{n}, dont {s} sans leur bruit
+	Attenuation (dB, 63 to 8000 Hz)	Atténuation (dB, 63 à 8000 Hz)
 	Own noise (dB, 63 to 8000 Hz)	Bruit propre (dB, 63 à 8000 Hz)
 	dB(A)	dB(A)
 	NR	NR

@@ -320,6 +320,7 @@ impl AhuParams {
                     min_flow_m3h: None,
                     max_flow_m3h: None,
         noise_db: None,
+        attenuation_db: None,
                 };
                 Some((tip, normal, hood))
             })

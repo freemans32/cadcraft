@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Duct Accessory"])
             .params(
                 "{at (on a duct), type?: damper|fireDamper|silencer|flexConnector|hood|motorDamper|vavBox|constantFlow (a hood takes the unit collar or the duct end nearest `at`, else stays where it is put), length? (mm), zeta?, pressureDrop? (Pa, wins over zeta), minFlow? maxFlow? (m³/h: the range of a VAV box; maxFlow alone: what a constant flow module keeps; the branch is sized for it), \
-                 labelHeight? (mm), noise? (8 numbers, or null: the sound power it makes itself, dB from 63 to 8000 Hz, from the maker's sheet), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {handle, duct, type}",
+                 labelHeight? (mm), noise? (8 numbers, or null: the sound power it makes itself, dB from 63 to 8000 Hz, from the maker's sheet), attenuation? (a silencer's: 8 numbers, or null: what it takes off, dB, from the maker's sheet), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {handle, duct, type}",
             )
             .interactive(|s| Ok(Box::new(AccessoryAddM::new(s)))),
         CommandSpec::new("ductaccessoryedit", "Edit Duct Accessory", run_edit)
@@ -97,6 +97,7 @@ fn on_duct(
         min_flow_m3h: None,
         max_flow_m3h: None,
         noise_db: None,
+        attenuation_db: None,
     };
     p.validate().map_err(doc_err)?;
     Ok((p, duct, foot, angle))
@@ -182,7 +183,8 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     // A key given as null clears the value, so the kind's default applies again.
     let (zeta, pa) = (number(CMD, p, "zeta")?, number(CMD, p, "pressureDrop")?);
     let (clear_zeta, clear_pa) = (p.get("zeta").is_some_and(Value::is_null), p.get("pressureDrop").is_some_and(Value::is_null));
-    let noise = super::ductnoise::noise_param(CMD, p)?;
+    let noise = super::ductnoise::noise_param(CMD, p, "noise")?;
+    let attenuation = super::ductnoise::noise_param(CMD, p, "attenuation")?;
     let d = s.doc()?;
     let mut next = Vec::with_capacity(hs.len());
     for h in &hs {
@@ -218,6 +220,10 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
             a.pressure_drop_pa = Some(x);
         }
         a.noise_db = noise.unwrap_or(a.noise_db);
+        if attenuation.is_some() && a.kind != AccessoryKind::Silencer {
+            return Err(bad(CMD, "`attenuation` is a silencer's."));
+        }
+        a.attenuation_db = attenuation.unwrap_or(a.attenuation_db);
         flows(CMD, p, &mut a)?;
         if clear_zeta {
             a.zeta = None;

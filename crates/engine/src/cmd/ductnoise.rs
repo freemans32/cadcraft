@@ -13,8 +13,8 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Duct Noise", run).menu(&["Draw", "HVAC", "Duct Noise"]).params(
         "{fan? (backward|forward|axial: the unit's fan, default backward), fanSpectrum? (8 numbers: the maker's sound power, dB from 63 to 8000 Hz, instead of the estimate), \
          internalPressure? (Pa: what the filters and the coils of the unit lose, on top of the ducts; default 0), \
-         silencer? (8 numbers: what each silencer drawn takes off, dB), reverberation? (s, default 0.5), distance? (m from the nearest terminal, default 1.5), limit? (dB(A))} → \
-         {rooms: [{room, name, dba, nr, level (dB by octave), over, terminals: [{duct, unit, power (dB(A), through the duct), own (dB(A), or null), velocity, tooFast}]}], outside, noFan, ductsOnly, silencers, silencersCounted, silentTerminals, silentAccessories}: \
+         silencer? (8 numbers: what a silencer takes off when its own `attenuation` is not typed, dB), reverberation? (s, default 0.5), distance? (m from the nearest terminal, default 1.5), limit? (dB(A))} → \
+         {rooms: [{room, name, dba, nr, level (dB by octave), over, terminals: [{duct, unit, power (dB(A), through the duct), own (dB(A), or null), velocity, tooFast}]}], outside, noFan, ductsOnly, silencers, silentSilencers, silentTerminals, silentAccessories}: \
          an estimate. The noise the terminals, the dampers and the boxes make themselves is counted once it is typed in them (`noise` of AIRTERMINALEDIT and DUCTACCESSORYEDIT); \
          silentTerminals and silentAccessories are those without it. ductsOnly: neither the spectrum nor the unit's own loss is given, so the fan is taken to supply the ducts alone and the real noise is higher; \
          noFan: networks that start on a riser, left out without fanSpectrum. The drawing is not changed",
@@ -35,9 +35,9 @@ fn spectrum(cmd: &str, p: &Value, key: &str) -> Result<Option<Spectrum>> {
     list.and_then(|l| Spectrum::try_from(l).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is 8 numbers, 0 to 200 dB, from 63 to 8000 Hz")))
 }
 
-/// `noise`, what an object makes itself: absent keeps, null clears.
-pub(super) fn noise_param(cmd: &str, p: &Value) -> Result<Option<Option<Spectrum>>> {
-    if p.get("noise").is_none() { Ok(None) } else { spectrum(cmd, p, "noise").map(Some) }
+/// `key`, what an object makes itself or takes off: absent keeps, null clears.
+pub(super) fn noise_param(cmd: &str, p: &Value, key: &str) -> Result<Option<Option<Spectrum>>> {
+    if p.get(key).is_none() { Ok(None) } else { spectrum(cmd, p, key).map(Some) }
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -75,7 +75,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .collect();
     Ok(json!({
         "rooms": rooms, "outside": hex(&n.outside), "noFan": n.no_fan, "ductsOnly": ask.fan_spectrum.is_none() && ask.internal_pa == 0.0,
-        "silencers": n.silencers, "silencersCounted": ask.silencer.is_some(),
+        "silencers": n.silencers, "silentSilencers": hex(&n.silent_silencers),
         "silentTerminals": hex(&n.silent_terminals), "silentAccessories": hex(&n.silent_accessories),
     }))
 }

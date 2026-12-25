@@ -956,7 +956,7 @@ pub(super) fn run_modeledit(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(v) = p.get("slots").filter(|v| !v.is_null()) {
         m.slots = v.as_u64().and_then(|n| u8::try_from(n).ok()).ok_or_else(|| bad(CMD, "`slots` must be a whole number"))?;
     }
-    m.noise_db = super::ductnoise::noise_param(CMD, p)?.unwrap_or(m.noise_db);
+    m.noise_db = super::ductnoise::noise_param(CMD, p, "noise")?.unwrap_or(m.noise_db);
     m.validate().map_err(doc_err)?;
     let d = s.doc_mut()?;
     match d.air_terminal_models.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&m.name)) {
@@ -1391,7 +1391,7 @@ fn run_airterminaledit(s: &mut Session, p: &Value) -> Result<Value> {
         },
         neck: positive_param(CMD, p, "neck")?,
         altitude: super::altitude_param(CMD, p)?,
-        noise: super::ductnoise::noise_param(CMD, p)?,
+        noise: super::ductnoise::noise_param(CMD, p, "noise")?,
     };
     let n = edit_terminals(s, &hs, &c)?;
     Ok(json!({ "regenerated": n }))
