@@ -259,6 +259,7 @@ mod setvar_cecolor;
 mod setvar_coverage;
 mod shapes;
 mod slab;
+mod slab_style;
 mod snap_annotations;
 mod snap_blocks;
 mod snap_center_on_curve;

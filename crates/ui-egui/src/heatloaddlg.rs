@@ -472,7 +472,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
         let all = [None, Some(HeatRoof::None), Some(HeatRoof::Attic), Some(HeatRoof::Flat)];
         if combo(ui, "hl_roof", "Above the rooms", &mut roof, &all, |r| {
             crate::i18n::t(match r {
-                None => "To choose (not counted)",
+                None => "To choose (else the roof slab drawn)",
                 Some(HeatRoof::None) => "A heated level",
                 Some(HeatRoof::Attic) => "Roof space",
                 Some(HeatRoof::Flat) => "Flat roof or unheated room",
@@ -826,9 +826,10 @@ fn emitter_ui(ui: &mut egui::Ui, e: &EmitterNeed) {
 }
 
 /// Says what the load leaves out because nobody chose what is above or below the rooms (the cooling load takes no floor).
-fn left_out_ui(ui: &mut egui::Ui, s: &HeatLoadSettings, cooling: bool) {
+fn left_out_ui(ui: &mut egui::Ui, s: &HeatLoadSettings, load: Option<&HeatLoad>, cooling: bool) {
+    let drawn = load.is_some_and(|l| l.settings.not_counted().0 && !l.not_counted().0);
     let (roof, floor) = s.not_counted();
-    let left = match (roof || (cooling && s.roof == HeatRoof::None && !s.roof_chosen), floor && !cooling) {
+    let left = match (!drawn && (roof || (cooling && s.roof == HeatRoof::None && !s.roof_chosen)), floor && !cooling) {
         (true, true) => crate::tl!("Roof and lowest floor not counted: choose what is above and below the rooms."),
         (true, false) => crate::tl!("Roof not counted: choose what is above the rooms."),
         (false, true) => crate::tl!("Lowest floor not counted: choose what is below the rooms."),
@@ -914,6 +915,14 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
             upb = format!("{:.2}", l.coefficients.floor.value),
             r = format!("{:.0}", ratio.min(99.0))
         ));
+    }
+    for x in &l.slabs {
+        let (u, a) = (format!("{:.2}", x.u), format!("{:.1}", x.area_m2));
+        ui.label(if x.roof {
+            crate::tf!("Roof: U {u} W/(m².K) worked out from the layers of the slab {s} ({a} m²).", u = u, s = x.style, a = a)
+        } else {
+            crate::tf!("Lowest floor: U {u} W/(m².K) worked out from the layers of the slab {s} ({a} m²).", u = u, s = x.style, a = a)
+        });
     }
     let styled: f64 = l.rooms.iter().map(|r| r.walls_from_styles_m2).sum();
     if styled > 0.0 {
@@ -1036,7 +1045,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 }
             });
         ui.separator();
-        left_out_ui(ui, &st.settings, st.cooling);
+        left_out_ui(ui, &st.settings, st.load.as_ref(), st.cooling);
         if st.cooling {
             if let Some(c) = &st.cool {
                 cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units, st.winter_unknown);

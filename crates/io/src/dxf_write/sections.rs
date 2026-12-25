@@ -1231,6 +1231,7 @@ fn data_xrecords(d: &Drawing, contexts: bool) -> Vec<(&'static str, Vec<String>)
     keep(dxf_ext::CONSTRAINTS_KEY, dxf_ext::constraint_chunks(&d.constraints, &d.parametric));
     keep(dxf_ext::LAYER_STATES_KEY, dxf_ext::layer_state_chunks(&crate::dxf_layer_states::own(&d.layer_states)));
     keep(dxf_ext::WALL_STYLES_KEY, dxf_ext::wall_style_chunks(&d.wall_styles));
+    keep(dxf_ext::SLAB_STYLES_KEY, dxf_ext::wall_style_chunks(&d.slab_styles));
     keep(dxf_ext::LEVELS_KEY, dxf_ext::level_chunks(&d.levels));
     keep(dxf_ext::FINISHES_KEY, (!d.finishes.is_empty()).then(|| vec![d.finishes.iter().map(|(p, f)| format!("{p}={f}")).collect::<Vec<_>>().join(";")]));
     keep(dxf_ext::NORTH_KEY, d.header.get("NORTHDIRECTION").and_then(|v| v.as_f64()).filter(|a| a.is_finite() && *a != 0.0).map(|a| vec![a.to_string()]));

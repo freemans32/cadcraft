@@ -205,6 +205,7 @@ pub const NO_FILES: &[&str] = &[
     "slabadd",
     "slabedit",
     "slabhole",
+    "slabstyleedit",
     "ceilingadd",
     "stairadd",
     "railadd",

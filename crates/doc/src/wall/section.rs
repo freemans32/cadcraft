@@ -257,7 +257,7 @@ impl Drawing {
             if let Some(w) = wall_of(e) {
                 section_wall(&mut pic, &cut, i, &w, &openings);
             } else if let Some(p) = slab_of(e) {
-                let outline: Vec<Vec2> = p.outline.iter().map(|q| to_world(i, *q)).collect();
+                let outline: Vec<Vec2> = p.edge_outline().iter().map(|q| to_world(i, *q)).collect();
                 let mut holes = Vec::new();
                 for hole in &p.holes {
                     holes.extend(cut.inside(&hole.iter().map(|q| to_world(i, *q)).collect::<Vec<_>>()));

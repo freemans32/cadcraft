@@ -6025,3 +6025,35 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	Change what it lists...	Modifier la nomenclature...
 	An independent fork of CADCraft, not made or supported by its authors. It adds 3D and building services.	Un fork indépendant de CADCraft, ni réalisé ni assisté par ses auteurs. Il ajoute la 3D et les lots techniques du bâtiment.
 	The original CADCraft	Le CADCraft d'origine
+	Slab Styles	Styles de dalles
+	Slab style	Style de dalle
+	Slab layers	Couches des dalles
+	U (W/(m².K))	U (W/(m².K))
+	Layers, from the top down	Couches, de haut en bas
+	U worked out: {f} W/(m².K) as a floor, {r} as a roof	U calculé : {f} W/(m².K) en plancher, {r} en toiture
+	U not known: the name of a layer does not say its material.	U inconnu : le nom d'une couche ne dit pas son matériau.
+	Roof: U {u} W/(m².K) worked out from the layers of the slab {s} ({a} m²).	Toiture : U {u} W/(m².K) calculé d'après les couches de la dalle {s} ({a} m²).
+	Lowest floor: U {u} W/(m².K) worked out from the layers of the slab {s} ({a} m²).	Plancher bas : U {u} W/(m².K) calculé d'après les couches de la dalle {s} ({a} m²).
+	Enter slab style name	Entrez le nom du style de dalle
+	Concrete slab 200	Dalle béton 200
+	Concrete slab 200 on insulation 100	Dalle béton 200 sur isolant 100
+	Steel deck roof, insulation 200, bitumen	Toiture bac acier, isolant 200, étanchéité bitume
+	Concrete roof 200, insulation 140, bitumen, gravel	Toiture béton 200, isolant 140, bitume, gravier
+	Bare concrete floor	Plancher en béton nu
+	Concrete floor on rigid insulation	Plancher en béton sur isolant rigide
+	Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing	Toiture chaude sur bac acier : pare-vapeur, laine minérale et étanchéité bitume
+	Flat roof on a concrete slab: vapour barrier, rigid insulation, bitumen waterproofing and a gravel bed	Toiture-terrasse sur dalle béton : pare-vapeur, isolant rigide, étanchéité bitume et lit de gravier
+	Bitumen waterproofing	Étanchéité bitume
+	Steel deck	Bac acier
+	Vapour barrier	Pare-vapeur
+	Polyurethane	Polyuréthane
+	Gravel	Gravier
+	The thickness of a slab with a style is that of its layers: change the style, or take it off.	L'épaisseur d'une dalle qui a un style est celle de ses couches : change le style, ou enlève-le.
+	Only a roof slab has an overhang.	Seule une dalle de toiture a un débord.
+echo	Slab style: {a}	Style de dalle : {a}
+echo	Slab styles: {a}	Styles de dalles : {a}
+echo	Overhang: {a} mm	Débord : {a} mm
+echo	Cannot find slab style "{a}".	Style de dalle « {a} » introuvable.
+echo	Roof: U {a} W/(m².K) from the layers of {b} ({c} m²)	Toiture : U {a} W/(m².K) d'après les couches de {b} ({c} m²)
+echo	Lowest floor: U {a} W/(m².K) from the layers of {b} ({c} m²)	Plancher bas : U {a} W/(m².K) d'après les couches de {b} ({c} m²)
+	To choose (else the roof slab drawn)	À choisir (sinon la dalle dessinée)

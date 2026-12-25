@@ -819,7 +819,8 @@ impl Scene {
         } else if let Some(op) = opening_of(e) {
             self.opening(&op, &world, k, h);
         } else if let Some(sl) = slab_of(e) {
-            let outline: Vec<Vec2> = sl.outline.iter().map(|p| world(*p)).collect();
+            // To its edge: a roof slab may stand out beyond the walls.
+            let (outline, high): (Vec<Vec2>, f64) = (sl.edge_outline().into_iter().map(world).collect(), sl.edge_elevation_mm());
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|r| r.iter().map(|p| world(*p)).collect()).collect();
             // Its top is what one walks on or what keeps the rain out; a floor outside the walls is a terrace.
             let place = match sl.kind {
@@ -833,8 +834,8 @@ impl Scene {
             };
             let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or(place.map(|p| looks.usual(p)));
             self.brush = of("concrete");
-            let (t0, s0, z1) = (self.tris.len(), self.segs.len(), u(sl.elevation_mm));
-            self.prism(&outline, &holes, u(sl.elevation_mm - sl.thickness_mm), z1, k, h);
+            let (t0, s0, z1) = (self.tris.len(), self.segs.len(), u(high));
+            self.prism(&outline, &holes, u(high - sl.thickness_mm), z1, k, h);
             for t in &mut self.tris[t0..] {
                 if let Some(f) = top.filter(|_| t.p.iter().all(|p| p.z == z1)) {
                     t.finish = f;

@@ -123,7 +123,7 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     }
     let slabs: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| slab_of(e))).collect();
     if !slabs.is_empty() && slabs.len() == sel.len() {
-        return slab_section(ui, sel, &slabs, bad);
+        return slab_section(ui, d, sel, &slabs, bad);
     }
     if let [h] = sel
         && let Some(e) = d.entity(*h)
@@ -1144,7 +1144,7 @@ fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructP
 }
 
 /// The Properties group of slabs: their kind, name, thickness and the elevation of their top, with the area and volume.
-fn slab_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[SlabParams], bad: &mut Option<String>) -> Action {
+fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams], bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("slabedit", json!({ "handles": ids, key: value })));
@@ -1162,11 +1162,38 @@ fn slab_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[SlabParams], bad: &mut 
         }
     });
     let thickness = shared(&ss.iter().map(|p| format!("{}", p.thickness_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    let named = |p: &SlabParams| p.style.as_ref().map_or_else(|| crate::i18n::t("None").to_string(), |s| s.name.clone());
+    let style = shared(&ss.iter().map(named).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Style", |ui| {
+        let none = crate::i18n::t("None").to_string();
+        let styles: Vec<String> = std::iter::once(none.clone()).chain(d.available_slab_styles().into_iter().map(|s| s.name)).collect();
+        if let Some(n) = pick_menu(ui, &style, styles) {
+            action = edit("style", if n == none { Value::Null } else { json!(n) });
+        }
+    });
+    // The layers make the thickness.
+    let styled = ss.iter().any(|p| p.style.is_some());
     prop_row(ui, "Thickness (mm)", |ui| {
-        if let Some(mm) = number(edit_field(ui, ui.scope_id().with(("slab_thickness", &ids)), thickness).filter(|t| t != VARIES), bad) {
+        if styled {
+            read_only(ui, &thickness);
+        } else if let Some(mm) = number(edit_field(ui, ui.scope_id().with(("slab_thickness", &ids)), thickness).filter(|t| t != VARIES), bad) {
             action = edit("thickness", json!(mm));
         }
     });
+    if let [SlabParams { style: Some(st), .. }] = ss {
+        for c in &st.components {
+            prop_row(ui, &c.name, |ui| read_only(ui, &format!("{} mm", c.thickness)));
+        }
+    }
+    if let [p] = ss
+        && p.style.is_some()
+    {
+        prop_row(ui, "U (W/(m².K))", |ui| read_only(ui, &p.u().map_or_else(|| "?".to_string(), |u| format!("{u:.2}"))));
+    }
+    if ss.iter().all(|p| p.kind == cadcraft_doc::SlabKind::Roof) {
+        let over = ss.iter().map(|p| Some(p.overhang_mm)).collect();
+        elec_number(ui, ("slabedit", "Overhang (mm)", "overhang", false), &ids, over, bad, &mut action);
+    }
     let elevation = shared(&ss.iter().map(|p| format!("{}", p.elevation_mm / 1000.0)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Elevation of the top (m)", |ui| {
         if let Some(m) = number(edit_field(ui, ui.scope_id().with(("slab_elevation", &ids)), elevation).filter(|t| t != VARIES), bad) {

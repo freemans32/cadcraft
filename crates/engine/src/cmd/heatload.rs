@@ -357,13 +357,13 @@ pub fn load_value(h: &HeatLoad) -> Value {
     json!({
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
         "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "building": h.building_w(),
-        "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "notCounted": not_counted(&h.settings),
+        "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "slabs": h.slabs, "notCounted": not_counted(h),
         "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio)| json!({ "u": u, "ratio": ratio })),
     })
 }
 
 /// What a load leaves out because nobody said whether it loses, as commands name it.
-fn not_counted(s: &HeatLoadSettings) -> Vec<&'static str> {
+fn not_counted(s: &HeatLoad) -> Vec<&'static str> {
     let (roof, floor) = s.not_counted();
     [(roof, "roof"), (floor, "floor")].into_iter().filter_map(|(left, name)| left.then_some(name)).collect()
 }
@@ -420,12 +420,16 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         ));
         s.echo(format!("Thermal bridges +{:.2} W/(m².K) ({})", c.bridges.value, source(c.bridges.source)));
     }
+    for x in &load.slabs {
+        let what = if x.roof { "Roof" } else { "Lowest floor" };
+        s.echo(format!("{what}: U {:.2} W/(m².K) from the layers of {} ({:.1} m²)", x.u, x.style, x.area_m2));
+    }
     for r in &load.rooms {
         s.echo(format!("{}: {:.0} W, {:.0} W/m²{}", r.name, r.total_w, r.w_per_m2(), if r.height_supposed { " (height supposed)" } else { "" }));
     }
     let supposed = if load.settings.outdoor_supposed() { " (temperature supposed: give outdoorTemp)" } else { "" };
     s.echo(format!("Heating load: {:.0} W for {:.1} m² at {:.0} °C outside{supposed}", load.total_w, load.area_m2, load.settings.outdoor_c));
-    let left = not_counted(&load.settings);
+    let left = not_counted(&load);
     if !left.is_empty() {
         s.echo(format!("Not counted: {} (say what is above and below the rooms: roof, groundFloor)", left.join(", ")));
     }

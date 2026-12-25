@@ -11,7 +11,7 @@ use std::f64::consts::PI;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::{AIR_HEAT, DoorKind, Glazing, HeatLoadSettings, HeatRoof, invalid};
+use super::{AIR_HEAT, DoorKind, Glazing, HeatLoadSettings, invalid};
 use crate::{Handle, Result};
 
 /// The latent heat of the water of 1 m³/h of air, W per g/kg: 1.2 kg/m³ × 2500 kJ/kg / 3600.
@@ -386,7 +386,8 @@ impl crate::Drawing {
             uncooled: rooms.iter().filter(|r| !r.1.options.cooled).count(),
             dwellings: Vec::new(),
         };
-        for (h, p, outline) in rooms.iter().filter(|r| r.1.options.cooled) {
+        let slabs = super::Slabs::of(self, &rooms, heat);
+        for (k, (h, p, outline)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.cooled) {
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
             let area = p.area_m2();
             let volume = area * height;
@@ -397,9 +398,9 @@ impl crate::Drawing {
             let glazed: Vec<(f64, Vec2)> =
                 env.windows.iter().copied().chain(env.doors.iter().copied().filter(|_| heat.door == DoorKind::Glazed)).collect();
             let solid: Vec<(f64, Vec2)> = env.doors.iter().copied().filter(|_| heat.door != DoorKind::Glazed).collect();
-            let roof = if heat.roof == HeatRoof::None { 0.0 } else { area };
+            let roof = slabs.roof(&rooms, k, area, heat, u.roof);
             let unheated_ua: f64 = env.unheated.iter().map(|w| w.0 * heat.unheated_wall_u(w.1, u.wall.value)).sum();
-            let envelope_m2 = env.walls_m2() + env.windows_m2() + env.doors_m2() + roof;
+            let envelope_m2 = env.walls_m2() + env.windows_m2() + env.doors_m2() + roof.m2;
             let fresh = p.flow().unwrap_or(0.0);
             let leak = heat.infiltration_ach * volume;
             let mut r = RoomCooling {
@@ -428,7 +429,7 @@ impl crate::Drawing {
                     l.envelope_w += a * u.door.value * sol_air(on_wall(c, facing(c, *dir), hf));
                 }
                 l.envelope_w += unheated_ua * heat.unheated_b * dt;
-                l.envelope_w += roof * u.roof.value * sol_air(on_roof(c, hf));
+                l.envelope_w += roof.ua * sol_air(on_roof(c, hf));
                 l.envelope_w += envelope_m2 * u.bridges.value * dt;
                 if occupied {
                     l.people_w = p.occupants as f64 * c.person_sensible_w;

@@ -3,14 +3,15 @@
 //!
 //! A room is a space, its outline on the inside of its walls and as high as its ceiling. A wall between two rooms is written once, with both. What is
 //! over and under the rooms is what the settings of the heating load say: with another heated storey there, the ceiling or the floor has its room only.
-//! What is not written: the layers of the walls, the schedules, the shades of the surroundings, the slopes of the roofs, and how the rooms of a storey
+//! A roof or a floor made of one drawn slab has the layers of its style. What is not written: the layers of the walls, the schedules, the shades of the surroundings, the slopes of the roofs, and how the rooms of a storey
 //! meet those of the next.
 
 use std::fmt::Write as _;
 
 use cadcraft_geom::Vec2;
 
-use super::{FloorOver, HeatRoof, Rooms, Walls, shoelace};
+use super::slab_cover::Cover;
+use super::{FloorOver, HeatRoof, LayerResistance, Rooms, Slabs, Walls, layer_resistance, shoelace};
 use crate::ventilation::{SpaceParams, invalid};
 use crate::{Drawing, OpeningKind, OpeningParams, Result, level_of};
 
@@ -81,7 +82,7 @@ fn planar(points: &[Point]) -> String {
 
 /// The U-values written, each a construction named after its value and its use.
 #[derive(Default)]
-struct Constructions(Vec<(String, String)>);
+struct Constructions(Vec<(String, String)>, Vec<String>);
 
 impl Constructions {
     fn id(&mut self, what: &str, u: f64) -> String {
@@ -94,6 +95,49 @@ impl Constructions {
             );
             self.0.push((id.clone(), body));
         }
+        id
+    }
+
+    /// A roof or a floor: the layers of its slab from the outside in when one slab makes all of it, else its U alone.
+    fn covered(&mut self, what: &str, c: &Cover, u: f64) -> String {
+        let [(style, own, m2)] = c.styles.as_slice() else { return self.id(what, u) };
+        if *m2 < 0.999 * c.m2 {
+            return self.id(what, u);
+        }
+        let key = format!("{what}: {}", style.name);
+        if let Some(k) = self.1.iter().position(|x| *x == key) {
+            return format!("{what}-slab-{k}");
+        }
+        let k = self.1.len();
+        self.1.push(key);
+        let id = format!("{what}-slab-{k}");
+        let (mut ids, mut parts) = (String::new(), String::new());
+        let layers: Vec<&crate::WallComponent> = if what == "Roof" { style.components.iter().collect() } else { style.components.iter().rev().collect() };
+        // A membrane has no thickness and resists nothing.
+        for (n, l) in layers.into_iter().filter(|l| l.thickness > 0.0).enumerate() {
+            let own = format!("{id}-{n}");
+            let resists = match layer_resistance(&l.name) {
+                Some(LayerResistance::Conductivity(v)) => format!("<Conductivity unit=\"WPerMeterK\">{}</Conductivity>", num(v)),
+                Some(LayerResistance::Fixed(r)) => format!("<R-value unit=\"SquareMeterKPerW\">{}</R-value>", num(r)),
+                Some(LayerResistance::PerMm(r)) => format!("<R-value unit=\"SquareMeterKPerW\">{}</R-value>", num(r * l.thickness)),
+                Some(LayerResistance::Ventilated) | None => String::new(),
+            };
+            let _ = write!(ids, "<LayerId layerIdRef=\"layer-{own}\"/>");
+            let _ = writeln!(
+                parts,
+                "<Layer id=\"layer-{own}\"><Name>{}</Name><MaterialId materialIdRef=\"material-{own}\"/></Layer>\n\
+                 <Material id=\"material-{own}\"><Name>{}</Name><Thickness unit=\"Meters\">{}</Thickness>{resists}</Material>",
+                text(&l.name),
+                text(&l.name),
+                num(l.thickness / 1000.0)
+            );
+        }
+        let body = format!(
+            "<Construction id=\"{id}\"><Name>{}</Name><U-value unit=\"WPerSquareMeterK\">{}</U-value>{ids}</Construction>\n{parts}",
+            text(&style.name),
+            num(*own)
+        );
+        self.0.push((id.clone(), body));
         id
     }
 }
@@ -190,6 +234,17 @@ impl Drawing {
         let units = all.first().map(|r| r.1.units).unwrap_or_default();
         let m = units.mm_per_unit / 1000.0;
         let (drawn_walls, openings) = (Walls::of(self), self.openings_in_plan(units, s.drawn_window_height_mm));
+        // What the drawn slabs make of the roof and the floor of each room.
+        let slabs = Slabs::of(self, &all, s);
+        let covers: std::collections::HashMap<crate::Handle, (Cover, Cover)> = all
+            .iter()
+            .enumerate()
+            .map(|(k, r)| {
+                let area = r.1.area_m2();
+                (r.0, (slabs.roof(&all, k, area, s, c.roof), slabs.floor(&all, k, area, s, c.floor, &|u| u)))
+            })
+            .collect();
+        let nothing = (Cover::default(), Cover::default());
         // The storeys, each with its rooms: those of one do not look at those of another.
         let mut storeys: Vec<(String, f64, Rooms)> = Vec::new();
         for r in all {
@@ -260,16 +315,20 @@ impl Drawing {
                 if shoelace(&ring) < 0.0 {
                     ring.reverse();
                 }
+                let (above, below) = covers.get(h).unwrap_or(&nothing);
+                let mean = |c: &Cover, u: f64| if c.m2 > 0.0 { c.ua / c.m2 } else { u };
+                let floor_u = mean(below, c.floor.value);
                 let floor = match s.floor_over {
                     _ if !s.ground_floor || f > 0 => ("InteriorFloor", c.floor.value, false),
-                    FloorOver::Outside => ("ExposedFloor", c.floor.value, true),
-                    FloorOver::Ground => ("SlabOnGrade", c.floor.value, false),
-                    _ => ("RaisedFloor", c.floor.value, false),
+                    FloorOver::Outside => ("ExposedFloor", floor_u, true),
+                    FloorOver::Ground => ("SlabOnGrade", floor_u, false),
+                    _ => ("RaisedFloor", floor_u, false),
                 };
-                let roof = if s.roof == HeatRoof::None || f + 1 < tops {
+                let drawn = !above.styles.is_empty();
+                let roof = if !drawn && (above.m2 <= 0.0 || f + 1 < tops) {
                     ("Ceiling", c.inner.value, false)
                 } else {
-                    ("Roof", c.roof.value, s.roof == HeatRoof::Flat)
+                    ("Roof", mean(above, c.roof.value), s.roof != HeatRoof::Attic)
                 };
                 // Seen from outside the room: the top as it is drawn, the underside turned over.
                 let up: Vec<Point> = ring.iter().map(|q| [q.x, q.y, high]).collect();
@@ -278,7 +337,11 @@ impl Drawing {
                     let _ = write!(
                         surfaces,
                         "<Surface id=\"{what}-{id}\" surfaceType=\"{kind}\" constructionIdRef=\"{}\" exposedToSun=\"{sun}\"><AdjacentSpaceId spaceIdRef=\"space-{id}\"/>\n{}</Surface>\n",
-                        cons.id(kind, u),
+                        match (what, kind) {
+                            ("top", "Roof") => cons.covered(kind, above, u),
+                            ("floor", k) if k != "InteriorFloor" => cons.covered(kind, below, u),
+                            _ => cons.id(kind, u),
+                        },
                         planar(&points)
                     );
                 }

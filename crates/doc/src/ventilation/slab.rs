@@ -125,6 +125,12 @@ pub struct SlabParams {
     pub details: bool,
     #[serde(default)]
     pub units: HvacUnits,
+    /// What the slab is made of, its layers from the top down: a copy of the style, so the slab stands on its own. The thickness is then theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<crate::WallStyle>,
+    /// How far a roof slab stands out beyond its outline (the walls'), mm; nothing for the other kinds.
+    #[serde(default, skip_serializing_if = "slope_is_flat")]
+    pub overhang_mm: f64,
 }
 
 fn shown() -> bool {
@@ -165,6 +171,8 @@ impl SlabParams {
             text: String::new(),
             details: true,
             units,
+            style: None,
+            overhang_mm: 0.0,
         }
     }
 
@@ -199,6 +207,12 @@ impl SlabParams {
         if !(self.slope_pct.is_finite() && (0.0..=MAX_SLAB_SLOPE_PCT).contains(&self.slope_pct) && self.slope_direction_deg.is_finite()) {
             return Err(invalid(format!("A slab's slope is 0 to {MAX_SLAB_SLOPE_PCT} per cent.")));
         }
+        if !(self.overhang_mm.is_finite() && (0.0..=super::MAX_OVERHANG_MM).contains(&self.overhang_mm)) {
+            return Err(invalid(format!("A slab's overhang is 0 to {} mm.", super::MAX_OVERHANG_MM)));
+        }
+        if let Some(st) = &self.style {
+            st.validate()?;
+        }
         if self.holes.len() > MAX_SLAB_HOLES {
             return Err(invalid(format!("A slab has at most {MAX_SLAB_HOLES} openings.")));
         }
@@ -216,20 +230,53 @@ impl SlabParams {
         Ok(())
     }
 
-    /// The area, m², without the openings.
+    /// Gives the slab a style, its thickness that of the layers; `None`: no style any more, the thickness staying as it is.
+    pub fn set_style(&mut self, style: Option<crate::WallStyle>) {
+        if let Some(st) = &style {
+            self.thickness_mm = st.thickness();
+        }
+        self.style = style;
+    }
+
+    /// The U of the slab's layers, W/(m².K), the outside beyond it; `None` without a style or when the material of a layer is not known.
+    pub fn u(&self) -> Option<f64> {
+        super::slab_style_u(self.style.as_ref()?, self.kind, false)
+    }
+
+    /// Whether the slab stands out beyond its outline.
+    fn stands_out(&self) -> bool {
+        self.kind == SlabKind::Roof && self.overhang_mm > 0.0
+    }
+
+    /// The real edge of the slab in the block's coordinates: the outline moved out by the overhang of a roof slab, else the outline itself.
+    pub fn edge_outline(&self) -> Vec<Vec2> {
+        if self.stands_out() { super::roof::offset_outline(&self.outline, self.units.to_units(self.overhang_mm)) } else { self.outline.clone() }
+    }
+
+    /// The elevation of the highest point of the edge, mm: a sloping slab goes on rising past the walls, whose highest point is at `elevation_mm`.
+    pub fn edge_elevation_mm(&self) -> f64 {
+        if !self.stands_out() || self.slope_pct <= 0.0 {
+            return self.elevation_mm;
+        }
+        let toward = Vec2::from_angle(self.slope_direction_deg.to_radians());
+        let start = |pts: &[Vec2]| pts.iter().map(|p| p.dot(toward)).fold(f64::MAX, f64::min);
+        self.elevation_mm + (start(&self.outline) - start(&self.edge_outline())) * self.units.mm_per_unit * self.slope_pct / 100.0
+    }
+
     /// The scale the pattern is drawn at: the slab's, made coarser when a big slab would hold more than [`MAX_PATTERN_TILES`] repeats of the pattern
     /// (about 508 mm across at scale 1), which a web build cannot draw or hold.
     pub fn pattern_scale(&self) -> f64 {
         let k = self.units.mm_per_unit;
-        let area_mm2 = shoelace(&self.outline).abs() * k * k;
+        let area_mm2 = shoelace(&self.edge_outline()).abs() * k * k;
         let tile_mm = PATTERN_TILE_MM * self.hatch_scale * k;
         let tiles = if tile_mm > 0.0 { area_mm2 / (tile_mm * tile_mm) } else { 0.0 };
         if tiles.is_finite() && tiles > MAX_PATTERN_TILES { self.hatch_scale * (tiles / MAX_PATTERN_TILES).sqrt() } else { self.hatch_scale }
     }
 
+    /// The area of the slab to its edge, m², without the openings.
     pub fn area_m2(&self) -> f64 {
         let holes: f64 = self.holes.iter().map(|h| shoelace(h).abs()).sum();
-        self.units.area_m2((shoelace(&self.outline).abs() - holes).max(0.0))
+        self.units.area_m2((shoelace(&self.edge_outline()).abs() - holes).max(0.0))
     }
 
     /// The area of the openings, m².
@@ -251,15 +298,22 @@ impl SlabParams {
     /// The outline, its hatch and the label at the outline's first point's centroid.
     pub fn generate(&self) -> Result<Vec<HvacPiece>> {
         self.validate()?;
-        let vertices: Vec<PolyVertex> = self.outline.iter().map(|p| PolyVertex { p: *p, bulge: 0.0, start_width: 0.0, end_width: 0.0 }).collect();
-        let outline = LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false };
-        let mut pieces = vec![HvacPiece { layer: self.kind.layer(), kind: EntityKind::LwPolyline(outline) }];
+        let edge = self.edge_outline();
+        let closed = |pts: &[Vec2]| {
+            let vertices = pts.iter().copied().map(PolyVertex::new).collect();
+            EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false })
+        };
+        let mut pieces = vec![HvacPiece { layer: self.kind.layer(), kind: closed(&edge) }];
+        // The walls' outline inside the edge, as a roof has it.
+        if self.stands_out() {
+            pieces.push(HvacPiece { layer: self.kind.layer(), kind: closed(&self.outline) });
+        }
         let pattern = self.pattern.trim();
         if !pattern.is_empty() {
             let solid = pattern.eq_ignore_ascii_case("SOLID");
             let mut loops = vec![HatchLoop {
                 boundary_flags: None,
-                vertices: self.outline.iter().copied().map(PolyVertex::new).collect(),
+                vertices: edge.iter().copied().map(PolyVertex::new).collect(),
                 outer: true,
                 sources: Vec::new(),
             }];

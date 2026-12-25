@@ -364,9 +364,18 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
             ui,
             "struct_slabs",
             "Slabs",
-            &["Kind", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"],
-            rows(t, "slabs", &[("kind", false), ("count", true), ("areaM2", true), ("volumeM3", true), ("holes", true), ("holesAreaM2", true)]),
+            &["Kind", "Style", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"],
+            rows(t, "slabs", &[("kind", false), ("style", false), ("count", true), ("areaM2", true), ("volumeM3", true), ("holes", true), ("holesAreaM2", true)]),
         );
+        if t["slabLayers"].as_array().is_some_and(|a| !a.is_empty()) {
+            crate::ctrldlg::table(
+                ui,
+                "struct_slab_layers",
+                "Slab layers",
+                &["Material", "Thickness (mm)", "Area (m²)", "Volume (m³)"],
+                rows(t, "slabLayers", &[("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)]),
+            );
+        }
         crate::ctrldlg::table(
             ui,
             "struct_ceilings",

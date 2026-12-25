@@ -493,6 +493,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "schedule" => crate::scheduledlg::open,
         "equipmentimport" => crate::cataloguedlg::open,
         "wallstyleedit" => crate::wallstyledlg::open,
+        "slabstyleedit" => crate::wallstyledlg::open_slabs,
         _ => return None,
     })
 }

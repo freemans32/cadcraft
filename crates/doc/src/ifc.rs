@@ -645,9 +645,9 @@ impl Drawing {
         } else if let Some(sl) = slab_of(e) {
             let world_pts = |pts: &[Vec2]| -> Vec<Vec2> { pts.iter().map(|p| world_point(i, *p) * mm).collect() };
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|hole| world_pts(hole)).collect();
-            let outline = world_pts(&sl.outline);
+            let (outline, top) = (world_pts(&sl.edge_outline()), sl.edge_elevation_mm());
             let solid = if sl.slope_pct > 0.0 {
-                cx.s.sloping_outline(&outline, &holes, sl.elevation_mm, sl.thickness_mm, (sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians()))
+                cx.s.sloping_outline(&outline, &holes, top, sl.thickness_mm, (sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians()))
             } else {
                 cx.s.extruded_outline(&outline, &holes, sl.elevation_mm - sl.thickness_mm, sl.thickness_mm)
             };
@@ -657,7 +657,14 @@ impl Drawing {
                 crate::SlabKind::Roof => ".ROOF.",
                 crate::SlabKind::Foundation => ".BASESLAB.",
             };
-            cx.element(("IFCSLAB", kind, ""), &sl.name, h, layer, &solids)
+            let element = cx.element(("IFCSLAB", kind, ""), &sl.name, h, layer, &solids);
+            if let (Some(e), Some(style)) = (element, &sl.style) {
+                // From the top of the slab down.
+                let set = cx.layer_set(style);
+                let usage = cx.s.add(format!("IFCMATERIALLAYERSETUSAGE(#{set},.AXIS3.,.NEGATIVE.,{},$)", real(sl.elevation_mm)));
+                cx.s.add(format!("IFCRELASSOCIATESMATERIAL('{}',$,$,$,(#{e}),#{usage})", guid_of(bits_of(&["material"], h.0))));
+            }
+            element
         } else if let Some(st) = struct_of(e) {
             cx.member(i, &st, h, layer)
         } else if let Some(f) = pv_array_of(e) {

@@ -785,11 +785,24 @@ pub struct SectionQuantity {
     pub volume_m3: f64,
 }
 
-/// What the slabs of one kind add up to.
+/// What one layer of the slabs with a style adds up to, whatever the style it is in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlabLayerQuantity {
+    pub layer: String,
+    pub thickness_mm: f64,
+    pub area_m2: f64,
+    pub volume_m3: f64,
+}
+
+/// What the slabs of one kind and one style add up to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlabQuantity {
     pub kind: String,
+    /// The style, empty for slabs without one.
+    #[serde(default)]
+    pub style: String,
     pub count: usize,
     pub area_m2: f64,
     pub volume_m3: f64,
@@ -816,6 +829,8 @@ pub struct StructTakeoff {
     pub columns: Vec<SectionQuantity>,
     pub beams: Vec<SectionQuantity>,
     pub slabs: Vec<SlabQuantity>,
+    #[serde(default)]
+    pub slab_layers: Vec<SlabLayerQuantity>,
     /// The false ceilings, the stairs (how many, and how many risers they have) and the railings (how many, and how long they are, m).
     #[serde(default)]
     pub ceilings: Vec<CeilingQuantity>,
@@ -870,7 +885,8 @@ impl StructTakeoff {
             }
         }
         for q in &self.slabs {
-            rows.push(["Slab".into(), q.kind.clone(), q.count.to_string(), String::new(), String::new(), num(q.area_m2), num(q.volume_m3)]);
+            let kind = if q.style.is_empty() { q.kind.clone() } else { format!("{}: {}", q.kind, q.style) };
+            rows.push(["Slab".into(), kind, q.count.to_string(), String::new(), String::new(), num(q.area_m2), num(q.volume_m3)]);
         }
         for q in &self.ceilings {
             rows.push([
@@ -973,11 +989,16 @@ impl StructTakeoff {
             }));
             wb.sheet(name, rows)?;
         }
-        let mut rows = vec![head(&["Kind", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"])];
+        let mut rows = vec![head(&["Kind", "Style", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"])];
         rows.extend(self.slabs.iter().map(|q| {
-            vec![C::text(q.kind.clone()), C::Num(q.count as f64), num(q.area_m2), num(q.volume_m3), C::Num(q.holes as f64), num(q.holes_area_m2)]
+            vec![C::text(q.kind.clone()), C::text(q.style.clone()), C::Num(q.count as f64), num(q.area_m2), num(q.volume_m3), C::Num(q.holes as f64), num(q.holes_area_m2)]
         }));
         wb.sheet("Slabs", rows)?;
+        if !self.slab_layers.is_empty() {
+            let mut rows = vec![head(&["Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"])];
+            rows.extend(self.slab_layers.iter().map(|q| vec![C::text(q.layer.clone()), num(q.thickness_mm), num(q.area_m2), num(q.volume_m3)]));
+            wb.sheet("Slab layers", rows)?;
+        }
         let mut rows = vec![head(&["Ceiling", "Tile", "Whole tiles", "Cut tiles", "Area (m²)"])];
         rows.extend(
             self.ceilings
@@ -1079,7 +1100,15 @@ impl crate::Drawing {
                 let (area, volume, holes) = (p.area_m2(), p.volume_m3(), p.holes_area_m2());
                 t.slab_area_m2 += area;
                 t.slab_volume_m3 += volume;
-                match t.slabs.iter_mut().find(|q| q.kind == kind) {
+                let style = p.style.as_ref().map(|s| s.name.clone()).unwrap_or_default();
+                for c in p.style.iter().flat_map(|s| &s.components) {
+                    let volume = area * c.thickness / 1000.0;
+                    match t.slab_layers.iter_mut().find(|q| q.layer == c.name && q.thickness_mm == c.thickness) {
+                        Some(q) => (q.area_m2, q.volume_m3) = (q.area_m2 + area, q.volume_m3 + volume),
+                        None => t.slab_layers.push(SlabLayerQuantity { layer: c.name.clone(), thickness_mm: c.thickness, area_m2: area, volume_m3: volume }),
+                    }
+                }
+                match t.slabs.iter_mut().find(|q| q.kind == kind && q.style == style) {
                     Some(q) => {
                         q.count += 1;
                         q.area_m2 += area;
@@ -1088,7 +1117,7 @@ impl crate::Drawing {
                         q.holes_area_m2 += holes;
                     }
                     None => {
-                        t.slabs.push(SlabQuantity { kind, count: 1, area_m2: area, volume_m3: volume, holes: p.holes.len(), holes_area_m2: holes })
+                        t.slabs.push(SlabQuantity { kind, style, count: 1, area_m2: area, volume_m3: volume, holes: p.holes.len(), holes_area_m2: holes })
                     }
                 }
             }
@@ -1097,7 +1126,8 @@ impl crate::Drawing {
         let order = |q: &SectionQuantity| parse_section(&q.section).map(|s| (s.family, s.number));
         t.columns.sort_by_key(order);
         t.beams.sort_by_key(order);
-        t.slabs.sort_by(|a, b| a.kind.cmp(&b.kind));
+        t.slabs.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.style.cmp(&b.style)));
+        t.slab_layers.sort_by(|a, b| a.layer.cmp(&b.layer).then(a.thickness_mm.total_cmp(&b.thickness_mm)));
         t
     }
 }

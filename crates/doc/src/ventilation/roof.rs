@@ -30,7 +30,7 @@ pub const MAX_OVERHANG_MM: f64 = 5_000.0;
 
 /// `outline` moved outward by `d` (drawing units; a negative one moves it in): each corner is where the two edges moved by `d` meet (a mitre, no longer than
 /// four times `d` at a sharp corner). It is meant for the plain outlines of buildings: a deep notch with a large `d` may fold on itself.
-fn offset_outline(outline: &[Vec2], d: f64) -> Vec<Vec2> {
+pub(super) fn offset_outline(outline: &[Vec2], d: f64) -> Vec<Vec2> {
     if d == 0.0 || outline.len() < 3 {
         return outline.to_vec();
     }

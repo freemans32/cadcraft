@@ -39,6 +39,8 @@ pub(crate) const HANDSEED_KEY: &str = "CADCRAFT_HANDSEED";
 pub(crate) const MLEADER_STYLE_KEY: &str = "CADCRAFT_MLEADERSTYLE";
 /// Named-object-dictionary key of the drawing's wall styles XRECORD.
 pub(crate) const WALL_STYLES_KEY: &str = "CADCRAFT_WALLSTYLES";
+/// XRECORD key of the drawing's slab styles, stored as the wall styles are.
+pub(crate) const SLAB_STYLES_KEY: &str = "CADCRAFT_SLABSTYLES";
 /// Most wall styles read from a file.
 pub(crate) const MAX_WALL_STYLES: usize = 10_000;
 /// Named-object-dictionary key of the drawing's levels (storeys) XRECORD.

@@ -551,6 +551,22 @@ impl Reader<'_> {
         own.filter(|o| layers(o) == layers(&style)).unwrap_or(style)
     }
 
+    /// What slab `id`, `thickness` mm thick, is made of, from the top down; `None` when the file does not say it or says another thickness.
+    fn slab_layers(&self, id: u64, name: &str, thickness: f64) -> Option<WallStyle> {
+        let found = layers::of(self.step(), &self.links, id, self.mm)?;
+        let total: f64 = found.components.iter().map(|c| c.thickness).sum();
+        if total <= 0.0 || (total - thickness).abs() > (0.02 * thickness).max(1.0) {
+            return None;
+        }
+        let mut components = found.components;
+        if found.from_below == Some(true) {
+            components.reverse();
+        }
+        let name = found.name.map_or_else(|| short(name, 60), |n| short(&n, 60));
+        let style = WallStyle { name, description: String::new(), components, default_height: 2500.0, glazed_above_mm: None };
+        style.validate().is_ok().then_some(style)
+    }
+
     /// Whether the y axis of a wall's placement is on the left of its path, looked at on the side the placement starts from.
     fn on_the_left(&self, a: &[Val], t: &Traced) -> Option<bool> {
         let frame = self.shapes.placed(arg(a, 5));
@@ -751,6 +767,7 @@ impl Reader<'_> {
                     slab.slope_pct = ((s.fall * 1000.0).round() / 10.0).min(cadcraft_doc::MAX_SLAB_SLOPE_PCT);
                     slab.slope_direction_deg = s.toward.angle().to_degrees();
                 }
+                slab.style = self.slab_layers(id, &name, slab.thickness_mm);
                 let common = self.common("0", storey);
                 made += usize::from(self.d.add_slab(&Space::Model, common, slab).is_ok());
             }
