@@ -958,20 +958,29 @@ impl Scan<'_> {
         }
     }
 
-    /// The terminal of `air` at each run's far end.
+    /// The terminals of `air` at the runs' far ends.
     fn attach_terminals(&mut self, nodes: &mut [Node], air: AirDirection) {
-        for n in nodes {
-            let diameter = self.ducts.get(n.duct).map_or(0.0, |d| d.params.plan_width_mm());
-            let reach = self.tol.max(self.units.to_units(AXIS_REACH * diameter));
+        let reach_of = |n: &Node| self.tol.max(self.units.to_units(AXIS_REACH * self.ducts.get(n.duct).map_or(0.0, |d| d.params.plan_width_mm())));
+        let reaches: Vec<f64> = nodes.iter().map(reach_of).collect();
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+        for (ni, (n, reach)) in nodes.iter().zip(&reaches).enumerate() {
             for (ti, t) in self.terminals.iter().enumerate() {
-                if t.params.air == air && !self.touched.get(ti).copied().unwrap_or(true) && t.is_reached(n.to, reach) {
-                    n.terminal = Some((t.handle, t.params.flow_m3h, t.params.model.pressure_drop_pa));
-                    if let Some(x) = self.touched.get_mut(ti) {
-                        *x = true;
-                    }
-                    break;
+                if t.params.air == air && !self.touched.get(ti).copied().unwrap_or(true) && t.is_reached(n.to, *reach) {
+                    pairs.push((n.to.dist(t.at), ni, ti));
                 }
             }
+        }
+        // Each terminal to the run that ends nearest its centre: a branch that stops beside it leaves it to its flexible duct.
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, ni, ti) in pairs {
+            if let (Some(n), Some(t), Some(x)) = (nodes.get_mut(ni).filter(|n| n.terminal.is_none()), self.terminals.get(ti), self.touched.get_mut(ti))
+                && !*x
+            {
+                n.terminal = Some((t.handle, t.params.flow_m3h, t.params.model.pressure_drop_pa));
+                *x = true;
+            }
+        }
+        for (n, reach) in nodes.iter_mut().zip(reaches) {
             // On the roof plan the ducts of a unit end on a riser, with the flow typed on it.
             if n.terminal.is_none() {
                 for (ri, r) in self.risers.iter().enumerate() {
