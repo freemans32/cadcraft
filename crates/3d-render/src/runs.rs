@@ -9,7 +9,7 @@ use cadcraft_doc::{
     StructParams, TrunkingParams,
 };
 use cadcraft_geom::{Vec2, Vec3};
-use cadcraft_hvac::PipeMaterial;
+use cadcraft_doc::PipeMaterial;
 
 use crate::finish::of;
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Scene};

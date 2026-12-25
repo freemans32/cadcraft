@@ -856,7 +856,6 @@ dependencies = [
  "cadcraft-color",
  "cadcraft-doc",
  "cadcraft-geom",
- "cadcraft-hvac",
  "cadcraft-render",
  "rayon",
 ]
