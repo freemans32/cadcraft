@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
+use crate::heaters::unit_place;
 use crate::mounts::{Mounts, mounts, under_module};
 use crate::runs::{DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
@@ -880,8 +881,8 @@ impl Scene {
         } else if let Some(q) = equipment_of(e) {
             Kit { scene: self, place: &world, z0: equipment_low(&q), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
-            Kit { scene: self, place: &world, z0: a.bottom_mm.unwrap_or(0.0), mm, ink: k, handle: h }
-                .ahu(&a, a.height_mm.unwrap_or(if a.kind == cadcraft_doc::AhuKind::DoubleFlow { 450.0 } else { 1000.0 }));
+            let (tall, z0) = unit_place(&a);
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.ahu(&a, tall);
         } else if let Some(t) = air_terminal_of(e) {
             let z0 = t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             let mut kit = Kit { scene: self, place: &world, z0, mm, ink: k, handle: h };

@@ -569,7 +569,8 @@ impl Kit<'_> {
                 }
                 self.block((a * 0.92, a * 0.97), (-hy - 12.0, -hy), (h * 0.45, h * 0.55), Of::Steel);
             }
-            K::Radiator | K::TowelRail | K::ColumnRadiator => self.radiator(q),
+            K::Radiator | K::TowelRail | K::ElectricTowelRail | K::ColumnRadiator => self.radiator(q),
+            K::RadiantPanel | K::Convector | K::UnitHeater | K::AirCurtain => self.heater(q),
             K::Manifold => self.manifold(q),
             K::HydroWall | K::HydroFloor => {
                 let low = if q.kind == K::HydroWall { h * 0.05 } else { h * 0.03 };
@@ -599,7 +600,7 @@ impl Kit<'_> {
         let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
         let wall = hy + BEHIND;
         match q.kind {
-            K::TowelRail => {
+            K::TowelRail | K::ElectricTowelRail => {
                 let r = (h * 0.02).clamp(8.0, 18.0).min(hx * 0.2);
                 for x in [-hx + r, hx - r] {
                     self.rod((x, 0.0, 0.0), Axis::Z, (0.0, h), r, Of::White);
@@ -612,6 +613,11 @@ impl Kit<'_> {
                 for k in (0..n).filter(|k| k % 6 != 5) {
                     let z = r * 2.0 + (h - 4.0 * r) * k as f64 / (n - 1) as f64;
                     self.rod((0.0, -r * 0.6, z), Axis::X, (-hx + r, hx - r), r * 0.7, Of::White);
+                }
+                if q.kind == K::ElectricTowelRail {
+                    // Its heater and its control, at the foot of the right upright.
+                    self.block((hx - r * 2.5, hx + r * 0.5), (-r * 1.6, r * 1.6), (-90.0, 0.0), Of::White);
+                    self.block((hx - r * 2.0, hx), (-r * 1.6 - 2.0, -r * 1.6), (-60.0, -25.0), Of::Dark);
                 }
             }
             K::ColumnRadiator => {
@@ -755,10 +761,15 @@ impl Kit<'_> {
                 RiserSize::Round { diameter_mm } => diameter_mm,
                 RiserSize::Rectangular { height_mm, .. } => height_mm,
             };
-            let mid = if stacked { h * if k % 2 == 0 { 0.74 } else { 0.28 } } else { h * 0.52 };
+            let mid = if stacked { h * if k % 2 == 0 { 0.74 } else { 0.28 } } else if a.kind == AhuKind::DuctFan { h * 0.5 } else { h * 0.52 };
             // At the altitude its duct leaves at, when that is on the unit.
             let given = a.port_levels_mm.get(k).copied().flatten().map(|l| l - self.z0 + tall / 2.0).filter(|z| (0.0..=h).contains(z));
             self.collar((0.0, ty, given.unwrap_or(mid)), Axis::X, (s * hx, tx), size);
+        }
+        match a.kind {
+            AhuKind::RoofFan => return self.roof_fan((hx, hy, h)),
+            AhuKind::DuctFan => return self.duct_fan((hx, hy, h)),
+            _ => {}
         }
         if a.kind == AhuKind::VmcBox {
             self.block((-hx, hx), (-hy, hy), (0.0, h * 0.94), Of::Galvanised);

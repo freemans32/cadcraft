@@ -8,6 +8,7 @@ mod energy;
 mod facade;
 pub mod finish;
 mod fixtures;
+mod heaters;
 mod holes;
 mod light;
 mod mounts;

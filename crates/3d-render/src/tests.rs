@@ -870,3 +870,22 @@ fn a_tray_is_open_where_a_branch_comes_in() {
         assert!(!shut(2000.0, true) && shut(2000.0, false) && shut(1000.0, true) && shut(3000.0, true), "{usage:?}");
     }
 }
+
+/// Every model of a heater is drawn at its size, its back no further than the wall it is on; one on water has its pipes out of its end, an electric one has not.
+#[test]
+fn heaters_are_drawn_at_their_size() {
+    use cadcraft_doc::{EquipmentParams, HvacUnits, standard_equipment_models};
+    let units = HvacUnits { mm_per_unit: 1.0 };
+    let heaters: Vec<_> = standard_equipment_models().into_iter().filter(|m| m.kind.is_heater()).collect();
+    assert!(!heaters.is_empty());
+    for m in heaters {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let q = EquipmentParams { bottom_mm: Some(500.0), ..EquipmentParams::from_model(&m, "R", units) };
+        d.add_equipment(&Space::Model, Common::default(), &q, Vec2::ZERO, 0.0).unwrap();
+        let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
+        assert!((lo.x + m.length_mm / 2.0).abs() < 15.0 && lo.y > -m.width_mm / 2.0 - 15.0, "{}: {lo:?}", m.name);
+        assert!(hi.z >= 499.0 + m.height_mm && hi.z < 700.0 + m.height_mm, "{}: {hi:?}", m.name);
+        assert_eq!(hi.x > m.length_mm / 2.0 + 30.0, m.electric_kw.is_none(), "{}: {hi:?}", m.name);
+    }
+}
