@@ -1,0 +1,120 @@
+name: CADCraft 3D packages
+
+# The fork's own packages (packaging/3d/README.md). It does not call craft-common-actions' release workflow: that one signs with
+# the upstream project's certificates and refuses solidcore, the geometry kernel, which is not a storytold repository.
+on:
+  push:
+    branches: [release-3d]
+    tags: ["3d-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-3d-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+  CRAFT_FONTS_REQUIRED: "1"
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, runner: ubuntu-22.04 }
+          - { name: windows, runner: windows-latest }
+          - { name: macos-aarch64, runner: macos-latest, arch: aarch64 }
+          - { name: macos-x86_64, runner: macos-latest, arch: x86_64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          path: craft-fonts
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Linux
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libasound2-dev desktop-file-utils
+          mkdir -p "$HOME/bin"
+          curl --proto '=https' -fsSL "https://github.com/goreleaser/nfpm/releases/download/v2.47.0/nfpm_2.47.0_Linux_x86_64.tar.gz" | tar -xz -C "$HOME/bin" nfpm
+          curl --proto '=https' -fsSL -o "$HOME/bin/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$HOME/bin/appimagetool"
+          export PATH="$HOME/bin:$PATH"
+          packaging/3d/linux.sh
+          desktop-file-validate packaging/3d/cadcraft-3d.desktop
+          sudo apt-get install -y ./dist/release/*.deb
+          cadcraft-3d-cli --version
+      - name: Windows
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          packaging/3d/windows.ps1
+      - name: macOS
+        if: matrix.arch
+        run: |
+          rustup target add ${{ matrix.arch }}-apple-darwin
+          packaging/3d/macos.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  flatpak:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: dist/release
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder librsvg2-common
+          packaging/3d/flatpak.sh --test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: dist/release/*.flatpak
+          if-no-files-found: error
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/3d-v')
+    needs: [build, flatpak]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd files && sha256sum * > SHA256SUMS)
+          gh release create "$TAG" files/* --draft --verify-tag --title "CADCraft 3D ${TAG#3d-v}" --notes-file packaging/3d/NOTES.md
