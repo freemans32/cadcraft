@@ -6,6 +6,7 @@
 
 use std::sync::OnceLock;
 
+pub use cadcraft_doc::room_of_name;
 use cadcraft_doc::{EntityKind, HvacUnits, SpaceOptions, SpaceParams, space_of};
 use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
 use cadcraft_hvac::RoomUse;
@@ -64,107 +65,6 @@ const MAX_TOGETHER: usize = 6;
 
 /// Most rooms one call looks for.
 const MAX_ROOMS: usize = 2000;
-
-/// The use a room's name says, whether it is heated, and the area per occupant supposed for it (m²; `None`: nobody is counted).
-pub fn room_of_name(name: &str) -> Option<(RoomUse, bool, Option<f64>)> {
-    // « S.D.B. », « Séj. »: the dots of an abbreviation do not count.
-    let n = name.to_lowercase().replace('.', "");
-    let n = n.as_str();
-    // A dwelling's rooms first: "salle de bain" is not a meeting "salle", nor "cuisine" a workplace.
-    let found = if says(n, &["cuisine", "cuis", "kitchenette"]) {
-        (RoomUse::Kitchen, true, None)
-    } else if says(n, &["sdb", "sde", "salle de bain", "salle d'eau", "salle d’eau", "bathroom"]) {
-        (RoomUse::Bathroom, true, None)
-    } else if says(n, &["buanderie", "lingerie", "laverie"]) {
-        (RoomUse::OtherWetRoom, true, None)
-    } else if says(
-        n,
-        &[
-            "chambre", "séjour", "sejour", "séj", "salon", "living", "salle à manger", "salle a manger", "sam", "bedroom", "studio", "suite",
-            "mezzanine", "véranda", "veranda", "pièce de vie", "piece de vie", "salle de jeux", "bibliothèque", "bibliotheque",
-        ],
-    ) || n.split(|c: char| !c.is_alphanumeric()).any(|t| t.strip_prefix("chb").or_else(|| t.strip_prefix("ch")).is_some_and(|r| r.chars().all(|c| c.is_ascii_digit())))
-    {
-        (RoomUse::MainRoom, true, None)
-    } else if says(n, &["wc", "toilette", "sanitaire", "lavabo"]) {
-        (RoomUse::Toilet, true, None)
-    } else if says(n, &["douche", "vestiaire", "shower"]) {
-        (RoomUse::Shower, true, None)
-    } else if says(
-        n,
-        &[
-            "reunion",
-            "réunion",
-            "conference",
-            "conférence",
-            "meeting",
-            "refectoire",
-            "réfectoire",
-            "restaurant",
-            "cafeteria",
-            "cafétéria",
-            "pause",
-            "detente",
-            "détente",
-            "boutique",
-            "vente",
-        ],
-    ) {
-        (RoomUse::DiningSalesMeeting, true, Some(2.0))
-    } else if says(n, &["atelier", "workshop", "labo"]) {
-        (RoomUse::LightWorkshop, true, Some(10.0))
-    } else if says(
-        n,
-        &[
-            "garage", "parking", "chaufferie", "local technique", "ltech", "tgbt", "gaine", "local ordures", "local poubelle", "vide sanitaire",
-            "balcon", "terrasse", "loggia", "cave", "grenier", "combles", "cour", "jardin",
-        ],
-    ) {
-        (RoomUse::Office, false, None)
-    } else if says(
-        n,
-        &[
-            "circulation",
-            "couloir",
-            "degagement",
-            "dégagement",
-            "dgt",
-            "hall",
-            "sas",
-            "escalier",
-            "palier",
-            "entree",
-            "entrée",
-            "accueil",
-            "attente",
-            "stockage",
-            "archive",
-            "rangement",
-            "reserve",
-            "réserve",
-            "local",
-            "menage",
-            "ménage",
-            "cellier",
-            "placard",
-            "dressing",
-            "vestibule",
-            "rangt",
-        ],
-    ) {
-        (RoomUse::Office, true, None)
-    } else if says(
-        n,
-        &["bureau", "office", "open space", "openspace", "direction", "secretariat", "secrétariat", "salle", "classe", "infirmerie", "sport", "dojo"],
-    ) {
-        (RoomUse::Office, true, Some(10.0))
-    } else {
-        return None;
-    };
-    // « Local non chauffé », « garage (non chauffé) »: whatever the use, its name says it is not heated.
-    let unheated = says(n, &["non chauff", "non-chauff", "unheated"]);
-    Some((found.0, found.1 && !unheated, found.2))
-}
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Find Rooms", run).menu(&["Draw", "HVAC", "Find Rooms"]).params(

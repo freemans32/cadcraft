@@ -144,6 +144,14 @@ impl Step {
     }
 
     /// An extruded outline: the polygon (millimetres, closed by this) from `z0` up by `height`, with holes when it has some.
+    fn flow_unit(&mut self) -> usize {
+        let metre = self.add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)".into());
+        let second = self.add("IFCSIUNIT(*,.TIMEUNIT.,$,.SECOND.)".into());
+        let cube = self.add(format!("IFCDERIVEDUNITELEMENT(#{metre},3)"));
+        let per = self.add(format!("IFCDERIVEDUNITELEMENT(#{second},-1)"));
+        self.add(format!("IFCDERIVEDUNIT((#{cube},#{per}),.VOLUMETRICFLOWRATEUNIT.,$)"))
+    }
+
     fn extruded_outline(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], z0: f64, height: f64) -> Option<usize> {
         let place = self.axis3((0.0, 0.0, z0), None, None);
         self.extruded(outline, holes, place, (0.0, 0.0, 1.0), height)
@@ -343,6 +351,29 @@ impl Ctx {
         }
     }
 
+    /// What a room is for and what it needs, in the sets of properties made for it: its use and its occupants, its temperatures, its flow.
+    fn room_needs(&mut self, room: usize, sp: &crate::SpaceParams, h: Handle) {
+        let mut set = |name: &str, key: &str, values: Vec<(&str, String)>| {
+            let values: Vec<usize> = values.into_iter().map(|(n, v)| self.s.add(format!("IFCPROPERTYSINGLEVALUE('{n}',$,{v},$)"))).collect();
+            if !values.is_empty() {
+                self.property_set(room, name, &values, key, h);
+            }
+        };
+        let mut use_of = vec![("OccupancyType", format!("IFCLABEL({})", step_text(crate::name_of_room(sp.room))))];
+        if sp.occupants > 0 {
+            use_of.push(("OccupancyNumber", format!("IFCCOUNTMEASURE({})", sp.occupants)));
+        }
+        set("Pset_SpaceOccupancyRequirements", "use", use_of);
+        let degrees = |t: f64| format!("IFCTHERMODYNAMICTEMPERATUREMEASURE({})", real(t));
+        let o = &sp.options;
+        let given = [("SpaceTemperatureWinterMin", o.winter_c), ("SpaceTemperatureSummerMax", o.summer_c)];
+        set("Pset_SpaceThermalRequirements", "temperatures", given.into_iter().filter_map(|(n, t)| Some((n, degrees(t?)))).collect());
+        // Fresh air for the people of a workplace, else what the room extracts.
+        let name = if sp.room.per_occupant().is_some() { "VentilationAirFlowrate" } else { "ExhaustAirFlowrate" };
+        let flow = sp.flow().ok().filter(|f| *f > 0.0).map(|f| (name, format!("IFCVOLUMETRICFLOWRATEMEASURE({:?})", f / 3600.0)));
+        set("Pset_SpaceThermalDesign", "flow", flow.into_iter().collect());
+    }
+
     /// An element standing on `feet` (millimetres, in the drawing), from `z` up by its height: its placement is at `a`, its x axis toward `b`.
     fn standing(&mut self, (class, name): (&str, &str), h: Handle, layer: &str, (a, b): (Vec2, Vec2), feet: &[Vec<Vec2>], (z, tall): (f64, f64)) -> Option<usize> {
         let x = (b - a).normalized();
@@ -481,10 +512,13 @@ impl Drawing {
             "IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)",
             "IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)",
             "IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)",
+            "IFCSIUNIT(*,.THERMODYNAMICTEMPERATUREUNIT.,$,.DEGREE_CELSIUS.)",
         ]
         .iter()
         .map(|u| s.add((*u).to_string()))
         .collect();
+        // Flows in cubic metres per second.
+        let units = [units, vec![s.flow_unit()]].concat();
         let assignment = s.add(format!("IFCUNITASSIGNMENT(({}))", Step::list(&units)));
         let stem = name.rsplit(['/', '\\']).next().unwrap_or(name).trim_end_matches(".ifc").to_string();
         let project =
@@ -711,7 +745,7 @@ impl Drawing {
         } else if space_of(e).is_some() {
             let (sp, outline) = self.space_outline(h)?;
             let pts: Vec<Vec2> = outline.iter().map(|p| *p * cx.mm).collect();
-            let solids: Vec<usize> = cx.s.extruded_outline(&pts, &[], 0.0, DEFAULT_SPACE_HEIGHT_MM).into_iter().collect();
+            let solids: Vec<usize> = cx.s.extruded_outline(&pts, &[], 0.0, sp.options.ceiling_height_m.map_or(DEFAULT_SPACE_HEIGHT_MM, |m| m * 1000.0)).into_iter().collect();
             if solids.is_empty() {
                 return None;
             }
@@ -720,7 +754,9 @@ impl Drawing {
             let shape = cx.s.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"));
             let place = cx.s.add(format!("IFCLOCALPLACEMENT(#{},#{})", cx.storey_place, cx.world));
             let id = guid_of(bits_of(&["IFCSPACE", &sp.name], h.0));
-            Some(cx.s.add(format!("IFCSPACE('{id}',$,{},$,$,#{place},#{shape},$,.ELEMENT.,$,0.)", step_text(&sp.name))))
+            let room = cx.s.add(format!("IFCSPACE('{id}',$,{},$,$,#{place},#{shape},$,.ELEMENT.,$,0.)", step_text(&sp.name)));
+            cx.room_needs(room, &sp, h);
+            Some(room)
         } else {
             None
         }
