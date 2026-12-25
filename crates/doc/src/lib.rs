@@ -45,6 +45,7 @@ pub use extents::{
 pub use format::Format;
 pub use gdt::*;
 pub use header::{HVal, Header};
+pub use ifc::IFC_DATA_PROPERTY;
 pub use opening::*;
 pub use names::{Named, NamedList, NamedMap};
 pub use plotstyle::*;
