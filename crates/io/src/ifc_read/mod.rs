@@ -110,6 +110,8 @@ struct Left {
     /// Ducts and pipes left as outlines, risers among them; those whose air is not said; terminals whose flow is not.
     runs: usize,
     risers: usize,
+    /// Units and fixtures left as outlines.
+    units: usize,
     airless: usize,
     /// Pipes of heating water of no size of steel.
     sizeless: usize,
@@ -834,6 +836,9 @@ impl Reader<'_> {
         }
         if l.risers > 0 {
             notes.push(format!("IFC: {} vertical ducts and pipes are only outlines: they go through no floor.", l.risers));
+        }
+        if l.units > 0 {
+            notes.push(format!("IFC: {} units and fixtures are only outlines: place them again from the catalogue.", l.units));
         }
         if l.airless > 0 {
             notes.push(format!("IFC: {} ducts and terminals do not say their air: they are taken as supply air.", l.airless));

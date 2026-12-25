@@ -575,6 +575,8 @@ fn the_networks_of_another_program_are_read_in_their_shapes_at_their_altitude() 
         ("ductadd", json!({"points": [[0, 8000], [5000, 9000]], "width": 400, "height": 200, "altitude": 2.4})),
         ("pipeadd", json!({"points": [[0, -3000], [7000, -3000]], "service": "hotWater", "dn": 25, "altitude": 2.5})),
         ("airterminaladd", json!({"at": [6000, 5000], "flow": 120, "rotation": 30})),
+        ("elecdeviceadd", json!({"at": [2000, 4000], "kind": "light", "height": 2600})),
+        ("fixtureadd", json!({"at": [0, 12000], "kind": "wc"})),
     ] {
         s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     }
@@ -588,6 +590,9 @@ fn the_networks_of_another_program_are_read_in_their_shapes_at_their_altitude() 
                 ends.sort();
                 all.push(format!("{what} {ends:?}"));
             }
+            if let Some(l) = cadcraft_doc::device_of(e) {
+                all.push(format!("light {:?}", l.height_mm));
+            }
             if let Some(t) = cadcraft_doc::air_terminal_of(e) {
                 all.push(format!("terminal {} {} {:?}", t.model.width_mm, t.model.depth_mm, t.bottom_mm));
             }
@@ -599,9 +604,11 @@ fn the_networks_of_another_program_are_read_in_their_shapes_at_their_altitude() 
     let theirs = text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other").replace("'Duct ", "'Return Air ");
     let back = cadcraft_io::read(theirs.as_bytes(), "theirs.ifc").unwrap();
     let drawn = found(s.doc().unwrap());
-    assert!(drawn.len() == 5, "{drawn:#?}");
+    assert!(drawn.len() == 6, "{drawn:#?}");
     assert_eq!(found(&back), drawn);
     assert!(back.model.iter().filter_map(|e| cadcraft_doc::duct_of(e)).all(|p| p.air == cadcraft_doc::AirDirection::Extract));
-    // What the file does not say is said.
+    // What the file does not say is said, and what is not read keeps its outline.
+    assert!(back.read_notes.iter().any(|n| n.contains("1 units and fixtures")), "{:?}", back.read_notes);
+    assert!(back.model.iter().any(|e| e.common.layer == "IFC-OUTLINES"));
     assert!(back.read_notes.iter().any(|n| n.contains("1 terminals do not say their flow")), "{:?}", back.read_notes);
 }

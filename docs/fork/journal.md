@@ -74,6 +74,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - Vérifications, onglet Conflits : le bouton « Donner une altitude à tous ceux qui n’en ont pas » (commande ALTITUDEFILL). La valeur est tapée, 2,50 m est proposé. Les altitudes données, les évacuations en pente et les appareils au sol, au mur ou dehors ne changent pas ; une seule annulation.
 - La commande ALTITUDEFILL est classée parmi celles qui ne touchent aucun fichier (test en échec dans la livraison précédente, réparé).
 - Bruit : la puissance sonore propre des bouches, des registres et des boîtes se tape dans Propriétés (huit bandes, fiche du fabricant), reste dans l’objet et, pour une bouche, dans son modèle ; elle compte dans les pièces. Tant qu’elle manque, l’onglet dit « Bruit des bouches non compté ». Reste : l’atténuation propre à chaque silencieux.
+- IFC : les luminaires d’un autre logiciel sont lus, posés à leur hauteur (puissance et flux non lus) ; chaudières, pompes, centrales, sanitaires et tableaux restent des contours, comptés dans le message. Reste : leurs vannes et leurs clapets.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
