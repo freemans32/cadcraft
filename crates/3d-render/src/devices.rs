@@ -132,6 +132,17 @@ impl Kit<'_> {
                 }
                 self.rod((0.0, 0.0, h - 45.0), Axis::Y, (-31.0, -25.0), 17.0, Of::White);
             }
+            DeviceKind::Sprinkler => {
+                // Its rose on the ceiling, its body, the red bulb between the two arms, and the toothed plate that spreads the water.
+                self.cone(axis, Axis::Z, (h - 10.0, h), (28.0, 40.0), Of::White, true);
+                self.rod(axis, Axis::Z, (h - 26.0, h - 10.0), 13.0, Of::Chrome);
+                self.rod(axis, Axis::Z, (h - 52.0, h - 26.0), 3.5, Of::Red);
+                for x in [(-14.0, -10.0), (10.0, 14.0)] {
+                    self.block(x, (-3.0, 3.0), (h - 54.0, h - 24.0), Of::Chrome);
+                }
+                self.block((-14.0, 14.0), (-3.0, 3.0), (h - 57.0, h - 52.0), Of::Chrome);
+                self.rod(axis, Axis::Z, (h - 60.0, h - 57.0), 22.0, Of::Chrome);
+            }
             DeviceKind::Extinguisher => {
                 // Hung on its hook: the bottle, its band, the handle and the hose along it.
                 let (r, y) = (75.0, -90.0);

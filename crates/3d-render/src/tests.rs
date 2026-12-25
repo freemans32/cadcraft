@@ -763,7 +763,7 @@ fn a_detector_and_a_floor_box_go_to_no_wall() {
     };
     assert!(at(DeviceKind::ManualCallPoint).0 < 250.0);
     assert!((at(DeviceKind::WifiAccessPoint).0 - 300.0).abs() < 1.0 && at(DeviceKind::Camera).0 < 250.0);
-    for kind in [DeviceKind::SmokeDetector, DeviceKind::HeatDetector, DeviceKind::FloorBox] {
+    for kind in [DeviceKind::SmokeDetector, DeviceKind::HeatDetector, DeviceKind::Sprinkler, DeviceKind::FloorBox] {
         let (y, top, height) = at(kind);
         assert!((y - 300.0).abs() < 1.0 && (top - height).abs() < 10.0, "{kind:?}: {y} {top}");
     }

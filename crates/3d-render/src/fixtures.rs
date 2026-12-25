@@ -486,7 +486,7 @@ impl Kit<'_> {
             }
             D::SocketDouble | D::SocketBlock | D::FloorBox | D::Socket32A => self.outlets(dv),
             k if k.is_fire() => self.fire_alarm(dv),
-            D::WifiAccessPoint | D::Camera | D::BadgeReader | D::Intercom | D::Extinguisher | D::HoseReel => self.safety(dv),
+            D::WifiAccessPoint | D::Camera | D::BadgeReader | D::Intercom | D::Extinguisher | D::HoseReel | D::Sprinkler => self.safety(dv),
             _ => self.energy(dv),
         }
     }

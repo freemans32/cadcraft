@@ -335,7 +335,7 @@ pub(crate) struct Ink {
 /// Whether a device goes to no wall: it hangs from the ceiling, or lies in the floor.
 fn hangs(k: DeviceKind) -> bool {
     use DeviceKind as D;
-    matches!(k, D::Light | D::Recessed | D::DownLight | D::StripLight | D::Presence | D::SmokeDetector | D::HeatDetector | D::FloorBox | D::WifiAccessPoint)
+    matches!(k, D::Light | D::Recessed | D::DownLight | D::StripLight | D::Presence | D::SmokeDetector | D::HeatDetector | D::FloorBox | D::WifiAccessPoint | D::Sprinkler)
 }
 
 /// Whether its symbol is drawn as it is seen from above, its front to −y.
