@@ -11,6 +11,7 @@ mod fixtures;
 mod glazing;
 mod heaters;
 mod holes;
+mod lift;
 mod light;
 mod mounts;
 mod runs;

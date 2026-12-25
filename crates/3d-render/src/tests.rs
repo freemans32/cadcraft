@@ -539,7 +539,12 @@ fn a_door_has_its_style_and_its_handle_away_from_the_hinge() {
     use cadcraft_doc::{OpeningKind, OpeningParams, OpeningStyle, WallUnits};
     let drawn = |style: OpeningStyle, flip_hand: bool| {
         let mut d = Drawing::new_metric();
-        let p = OpeningParams { style, flip_hand, open_deg: Some(0.0), ..OpeningParams::new(OpeningKind::Door, WallUnits { mm_per_unit: 1.0, metric_patterns: true }) };
+        let p = OpeningParams {
+            style,
+            flip_hand,
+            open_deg: Some(0.0),
+            ..OpeningParams::new(OpeningKind::Door, WallUnits { mm_per_unit: 1.0, metric_patterns: true })
+        };
         d.add_opening(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
         (p, Scene::of_model(&d))
     };
@@ -639,8 +644,8 @@ fn a_radiator_is_on_its_wall_and_its_valve_on_its_side() {
 /// The tube of a heated floor lies on the floor of its storey, red where the water comes, blue where it goes back, with no piece of the room's name on it; the manifold has two tubes a loop down to that floor.
 #[test]
 fn a_heated_floor_lies_on_its_floor_and_its_manifold_reaches_it() {
-    use cadcraft_doc::{EquipmentKind, EquipmentParams, FloorLoopParams, HvacUnits, SpaceParams, equipment_models_of, standard_equipment_models};
     use crate::{Style, render_styled};
+    use cadcraft_doc::{EquipmentKind, EquipmentParams, FloorLoopParams, HvacUnits, SpaceParams, equipment_models_of, standard_equipment_models};
     let mut d = Drawing::new_metric();
     d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
     let units = HvacUnits::of(&d);
@@ -822,7 +827,8 @@ fn a_vertical_length_of_trunking_stands_on_its_symbol() {
 #[test]
 fn hot_water_is_made_kept_and_shared_out_as_its_objects_say() {
     use cadcraft_doc::{
-        EquipmentKind, EquipmentParams, HvacUnits, PartKind, PartParams, SanitaryKind, SanitaryParams, equipment_models_of, standard_equipment_models, standard_part_models,
+        EquipmentKind, EquipmentParams, HvacUnits, PartKind, PartParams, SanitaryKind, SanitaryParams, equipment_models_of,
+        standard_equipment_models, standard_part_models,
     };
     let units = HvacUnits { mm_per_unit: 1.0 };
     let seen = |add: &dyn Fn(&mut Drawing)| {
@@ -1076,4 +1082,45 @@ fn supports_hold_their_run_from_the_storey_above() {
     let (lo, hi, _) = shown(Some(SupportKind::Bracket));
     let beyond = [hi.y - bare_hi.y, bare_lo.y - lo.y];
     assert!(lo.z < bare_lo.z && hi.z <= bare_hi.z + 40.0 && beyond.iter().filter(|b| **b > 10.0).count() == 1, "{lo:?} {hi:?}");
+}
+
+/// A lift goes from its pit to the slab over it, stays in its shaft and has a door at each floor served, where the levels of the drawing are.
+#[test]
+fn a_lift_fills_its_shaft_and_opens_on_every_floor() {
+    use cadcraft_doc::{ElevatorParams, HvacUnits, Level};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    for (name, z) in [("Ground", 0.0), ("First", 3500.0), ("Second", 6300.0)] {
+        d.add_level(Level::new(name, z, 2800.0)).unwrap();
+    }
+    let p = ElevatorParams { travel_mm: 6300.0, stops: 3, ..ElevatorParams::new("L", 630.0, HvacUnits::of(&d)) };
+    let (low, high) = p.shaft_span_mm();
+    let [shaft, _] = p.plan_mm();
+    let doors = |p: &ElevatorParams| {
+        let mut d = d.clone();
+        d.add_elevator(&Space::Model, Common::default(), p, Vec2::ZERO, 0.0).unwrap();
+        let s = Scene::of_model(&d);
+        let (lo, hi) = s.bounds().unwrap();
+        assert!((lo.z - low).abs() < 1.0 && (hi.z - high).abs() < 1.0, "{lo:?} {hi:?}");
+        assert!(lo.x >= shaft.0.x - 1.0 && hi.x <= shaft.1.x + 1.0 && lo.y >= shaft.0.y - 1.0 && hi.y <= shaft.1.y + 1.0, "{lo:?} {hi:?}");
+        // The sills of the leaves on the inner face of the shaft.
+        let leaf = |q: &&Vec3| q.x.abs() < 1.0 && q.y.abs() < p.door_mm / 2.0;
+        let mut z: Vec<i64> = s
+            .tris
+            .iter()
+            .filter(|t| t.finish == crate::finish::of("chrome"))
+            .flat_map(|t| t.p.iter().filter(leaf).map(|q| q.z.round() as i64).collect::<Vec<_>>())
+            .collect();
+        z.sort_unstable();
+        z.dedup();
+        z
+    };
+    let tops = |floors: [i64; 3]| {
+        let mut z: Vec<i64> = floors.iter().flat_map(|f| [*f, f + p.door_height_mm as i64]).collect();
+        z.sort_unstable();
+        z
+    };
+    assert_eq!(doors(&p), tops([0, 3500, 6300]));
+    // Two floors only for three levels: at both ends of its way.
+    assert_eq!(doors(&ElevatorParams { stops: 2, ..p.clone() }).len(), 4);
 }

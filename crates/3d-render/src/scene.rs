@@ -22,7 +22,7 @@ use crate::trays::{Tray, lying, mouths, trays};
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
-    ceiling_of, control_of, curtain_of, device_of, drain_rises, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
+    ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
     pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
@@ -886,7 +886,7 @@ impl Scene {
             self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
             self.cable(&p, (a, b), (&looks.drops, &lying(&looks.trays, floor_of(d, e), (a, b))), mm, (k, h));
-        } else if self.on_top(e, &world, k, mm, looks) {
+        } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");
             self.flight(&st, &world, (k, h));
@@ -1193,12 +1193,14 @@ impl Scene {
         }
     }
 
-    /// A roof or a photovoltaic field.
-    fn on_top(&mut self, e: &Entity, world: &dyn Fn(Vec2) -> Vec2, k: Ink, mm: f64, looks: &Looks) -> bool {
+    /// A roof, a photovoltaic field or a lift.
+    fn whole(&mut self, d: &Drawing, e: &Entity, world: &dyn Fn(Vec2) -> Vec2, k: Ink, mm: f64, looks: &Looks) -> bool {
         if let Some(p) = pv_array_of(e) {
             self.solar(&p, world, mm, (k, e.handle));
         } else if let Some(r) = roof_of(e) {
             self.roof(&r, world, k, e, looks);
+        } else if let Some(p) = elevator_of(e) {
+            self.elevator(d, e, &p, world, k);
         } else {
             return false;
         }
