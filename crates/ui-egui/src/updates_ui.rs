@@ -32,8 +32,7 @@ impl Default for Runtime {
         Self {
             updater: Updater::new(&crate::UPDATE_APP, VERSION),
             enabled: false,
-            // perso-3d: the official releases would replace the fork.
-            disabled: cfg!(feature = "3d") || updates_disabled(std::env::var("CADCRAFT_DISABLE_UPDATES").ok().as_deref()),
+            disabled: updates_disabled(std::env::var("CADCRAFT_DISABLE_UPDATES").ok().as_deref()),
             check_requested: false,
             result_echoed: false,
             disabled_notice_open: false,
@@ -45,6 +44,11 @@ impl CadApp {
     /// Turn on the startup update check (the desktop host does; tests and the web build do not).
     pub fn enable_update_check(&mut self) {
         self.updates_rt.enabled = !self.updates_rt.disabled;
+    }
+
+    /// Turn off every update check, the one in the Help menu too (perso-3d: the official releases would replace the fork).
+    pub fn disable_updates(&mut self) {
+        (self.updates_rt.disabled, self.updates_rt.enabled) = (true, false);
     }
 }
 
