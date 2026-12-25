@@ -17,6 +17,7 @@ mod runs;
 mod scene;
 mod shapes;
 mod solar;
+mod supports;
 mod underfloor;
 mod view;
 mod water;

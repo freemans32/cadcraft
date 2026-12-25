@@ -208,7 +208,7 @@ impl Parts {
 }
 
 /// What the drawing's surfaces are made of where an object says nothing, and what its walls leave outside, by floor.
-struct Looks {
+pub(crate) struct Looks {
     finishes: [u8; 6],
     outside: HashMap<i64, Option<Grid>>,
     /// The straight pieces of the walls, by floor: the first and the last two corners are its faces.
@@ -218,9 +218,9 @@ struct Looks {
     /// The ends of the rectangular ducts, for the reducers that meet them.
     joined: Vec<DuctEnd>,
     /// How much higher its two ends are than where a drain lets out, mm.
-    rises: HashMap<Handle, (f64, f64)>,
+    pub rises: HashMap<Handle, (f64, f64)>,
     /// Where the valves, the dampers and the probes are on their runs.
-    mounts: Mounts,
+    pub mounts: Mounts,
     /// The cable trays.
     trays: Vec<Tray>,
 }
@@ -813,6 +813,7 @@ impl Scene {
             let (x, y) = (p.x * i.scale.x, p.y * i.scale.y);
             Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
         };
+        self.supports(d, e, k, mm, looks);
         if let Some(w) = wall_of(e) {
             self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {

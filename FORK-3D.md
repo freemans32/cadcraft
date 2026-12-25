@@ -195,3 +195,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 25 déc. 2026 : chaudières, ballons, vases d'expansion, bouteilles de découplage et échangeurs sans altitude sont posés au sol, à leur hauteur usuelle (avant : pendus à 2,50 m). Les vannes et les pompes restent sur leur tuyau.
 - 25 déc. 2026 : les gaines suivent le plan pour leurs bouts coupés en biais, les coins d'une réduction déplacés à la main et le bout depuis lequel leurs longueurs sont comptées.
 - 25 déc. 2026 : une gaine et le coude à son bout ne sont plus annoncés comme un conflit (faces presque dans le même plan, `crates/3d-render/src/conflicts.rs`).
+- 25 déc. 2026 : les supports des gaines, tuyaux et chemins de câbles en 3D (`crates/3d-render/src/supports.rs`) : rail et deux tiges d'un trapèze, collier et sa tige, console et sa platine, à la place donnée par `Drawing::supports_of` ; les tiges montent jusqu'au haut du niveau.

@@ -1031,3 +1031,28 @@ fn a_duct_has_its_slanted_ends_and_its_reducer_set_by_hand() {
         }
     }
 }
+
+/// The supports of a run are under it and beside it, up to the storey above; a run without any draws none.
+#[test]
+fn supports_hold_their_run_from_the_storey_above() {
+    use cadcraft_doc::{HvacUnits, RunSupports, SupportKind, TrunkingParams, TrunkingUsage};
+    let shown = |kind: Option<SupportKind>| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let mut p = TrunkingParams::new(TrunkingUsage::PerforatedTray, HvacUnits::of(&d));
+        p.level_mm = Some(2000.0);
+        let h = d.add_trunking(&Space::Model, Common::default(), p.clone(), Vec2::ZERO, Vec2::new(4000.0, 0.0)).unwrap();
+        d.set_run_supports(h, kind.map(|kind| RunSupports { kind, ..Default::default() })).unwrap();
+        let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
+        (lo, hi, p)
+    };
+    let (bare_lo, bare_hi, p) = shown(None);
+    let (lo, hi, _) = shown(Some(SupportKind::Trapeze));
+    assert!(lo.z < bare_lo.z && hi.z > bare_hi.z + 100.0 && hi.y > bare_hi.y && lo.y < bare_lo.y, "{lo:?} {hi:?}");
+    let (lo, hi, _) = shown(Some(SupportKind::Clamp));
+    assert!(hi.z > bare_hi.z + 100.0 && hi.y < p.width_mm / 2.0 + 20.0 && lo.x >= bare_lo.x, "{lo:?} {hi:?}");
+    // A bracket has no rod, and reaches the wall on one side only.
+    let (lo, hi, _) = shown(Some(SupportKind::Bracket));
+    let beyond = [hi.y - bare_hi.y, bare_lo.y - lo.y];
+    assert!(lo.z < bare_lo.z && hi.z <= bare_hi.z + 40.0 && beyond.iter().filter(|b| **b > 10.0).count() == 1, "{lo:?} {hi:?}");
+}
