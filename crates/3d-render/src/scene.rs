@@ -813,7 +813,7 @@ impl Scene {
             let (x, y) = (p.x * i.scale.x, p.y * i.scale.y);
             Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
         };
-        self.supports(d, e, k, mm, looks);
+        self.supports(d, e, mm, looks);
         if let Some(w) = wall_of(e) {
             self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {

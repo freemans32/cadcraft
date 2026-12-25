@@ -1,6 +1,7 @@
 //! What holds the ducts, the pipes and the cable trays: the rail and the rods of a trapeze, a clamp on its rod, a bracket on the wall. Where they are is
 //! the drawing's rule (`Drawing::supports_of`), the same as on the plan and in the take-off.
 
+use cadcraft_color::Rgb;
 use cadcraft_doc::{Drawing, Entity, InsulationSide, SupportKind, SupportPlace};
 use cadcraft_geom::Vec2;
 
@@ -17,10 +18,12 @@ const ROD_MM: f64 = 5.0;
 const BAND_MM: f64 = 3.0;
 /// The rods of a run on no storey, or over the top of its own, mm above the run.
 const FREE_ROD_MM: f64 = 300.0;
+/// Grey whatever colour the run has: in the colour of its duct, a support could not be told from it.
+const STEEL: Ink = Ink { rgb: Rgb(165, 170, 175), aci7: false };
 
 impl Scene {
     /// The supports of a run; nothing for any other object.
-    pub(crate) fn supports(&mut self, d: &Drawing, e: &Entity, ink: Ink, mm: f64, looks: &Looks) {
+    pub(crate) fn supports(&mut self, d: &Drawing, e: &Entity, mm: f64, looks: &Looks) {
         let places = d.supports_of(e.handle);
         let Some((a, b)) = ends(d, e).filter(|_| !places.is_empty()) else { return };
         // A duct says where its sheet is, a pipe where its insulation is.
@@ -33,7 +36,7 @@ impl Scene {
             let z0 = s.low_mm.unwrap_or(usual) - wrap + rise.0 + (rise.1 - rise.0) * t;
             let top = storey.map(|h| h - z0).filter(|h| *h > s.height_mm).unwrap_or(s.height_mm + FREE_ROD_MM);
             let place = |p: Vec2| s.at + s.along * p.x + s.along.perp() * p.y;
-            Kit { scene: self, place: &place, z0, mm, ink, handle: e.handle }.support(s, top);
+            Kit { scene: self, place: &place, z0, mm, ink: STEEL, handle: e.handle }.support(s, top);
         }
     }
 }
