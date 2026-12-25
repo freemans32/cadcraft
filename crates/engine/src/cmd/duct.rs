@@ -20,13 +20,13 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("ahuadd", "Air Handling Unit", run_ahuadd)
             .menu(&["Draw", "HVAC", "Air Handling Unit"])
             .params(
-                "{at, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow (default doubleFlow), width? (mm), depth? (mm), height? (mm), model?, weight? (kg), rotation? (degrees), \
+                "{at, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow (default doubleFlow), forFlow? (m³/h: the smallest unit of the range that moves it, with its casing, weight and connections; the sizes given besides win), width? (mm), depth? (mm), height? (mm), model?, weight? (kg), rotation? (degrees), \
                  labelHeight? (mm)} → {handle, name} (its ducts and terminals say supply or extract)",
             )
             .interactive(|s| Ok(Box::new(AhuAddM::new(s)))),
         CommandSpec::new("ahuedit", "Edit Air Handling Unit", run_ahuedit)
             .params(
-                "{handle | handles, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow, width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
+                "{handle | handles, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
                  hoods? (standard|birdMesh|gooseneck|roofCap, or none: a hood of that model drawn on the collar of one air, counted in the take-off), hoodAir? (fresh|exhaust: the air whose collar takes the hood, fresh by default; never both), \
                  ports? (the direction of the air at each collar, supply|extract|fresh|exhaust, one per collar: four for a double-flux unit or a box, two for a single-flux unit; [] restores the kind's), \
                  flow? | extractFlow? | freshFlow? | exhaustFlow? (m³/h typed for that direction: sizing keeps it and sizes the run that leaves the unit for it; null or auto gives it back)} → {changed}",
@@ -57,11 +57,13 @@ pub struct AhuLastUsed {
     pub kind: AhuKind,
     /// Width and depth the user gave, mm; the kind's own when none.
     pub size: Option<(f64, f64)>,
+    /// The flow the unit is taken for in the range, m³/h: its casing and its connections are then that model's.
+    pub flow_m3h: Option<f64>,
 }
 
 impl Default for AhuLastUsed {
     fn default() -> Self {
-        AhuLastUsed { kind: AhuKind::DoubleFlow, size: None }
+        AhuLastUsed { kind: AhuKind::DoubleFlow, size: None, flow_m3h: None }
     }
 }
 
@@ -243,7 +245,7 @@ pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
     let at = super::point_req(CMD, p, "at")?;
     let kind = ahu_kind_param(CMD, p)?.unwrap_or_default();
     let (default_width, default_depth) = kind.default_size_mm();
-    let params = AhuParams {
+    let mut params = AhuParams {
         name: str_param(p, "name").map(str::to_string).unwrap_or_else(|| s.doc().map(next_ahu_name).unwrap_or_else(|_| "CTA".into())),
         kind,
         ports: vec![],
@@ -275,6 +277,20 @@ pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
         bottom_mm: super::altitude_param(CMD, p)?.unwrap_or_else(|| kind.default_bottom_mm()),
         units: units_of(s)?,
     };
+    if let Some(q) = positive(CMD, p, "forFlow")? {
+        let typed = params.clone();
+        params.set_model_for(q).ok_or_else(|| bad(CMD, NO_MODEL))?;
+        // What was given besides the flow wins over the model.
+        for key in ["width", "depth", "height", "weight", "model"].into_iter().filter(|k| p.get(k).is_some_and(|v| !v.is_null())) {
+            match key {
+                "width" => params.width_mm = typed.width_mm,
+                "depth" => params.depth_mm = typed.depth_mm,
+                "height" => params.height_mm = typed.height_mm,
+                "weight" => params.weight_kg = typed.weight_kg,
+                _ => params.model.clone_from(&typed.model),
+            }
+        }
+    }
     let h = add_ahu(s, &params, at, f64_or(p, "rotation", 0.0).to_radians())?;
     Ok(json!({ "handle": h.hex(), "name": params.name }))
 }
@@ -334,6 +350,11 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (height, weight) = (clearable("height")?, clearable("weight")?);
     let electric = clearable("electricKw")?;
+    // A flow, or that of the network (`None` inside).
+    let for_flow = match p.get("forFlow").and_then(Value::as_str) {
+        Some("network") => Some(None),
+        _ => positive(CMD, p, "forFlow")?.map(Some),
+    };
     // The size of each connection's orifice, one per collar: a diameter, "800x400", or null for none.
     let port_sizes: Option<Vec<Option<cadcraft_doc::RiserSize>>> = match p.get("portSizes") {
         None | Some(Value::Null) => None,
@@ -390,6 +411,10 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
         a.kind = kind.unwrap_or(a.kind);
         if let Some(ports) = ports_param(CMD, p)? {
             a.ports = ports;
+        }
+        if let Some(q) = for_flow {
+            let q = q.or(a.largest_flow_m3h()).ok_or_else(|| other("The unit has no flow yet: size the ducts, or type its flow."))?;
+            a.set_model_for(q).ok_or_else(|| other(NO_MODEL))?;
         }
         a.width_mm = width.unwrap_or(a.width_mm);
         a.depth_mm = depth.unwrap_or(a.depth_mm);
@@ -456,7 +481,11 @@ enum AhuAsk {
     Name,
     Width,
     Depth,
+    Flow,
 }
+
+/// Why no unit of the range is taken.
+const NO_MODEL: &str = "The largest unit of the range moves 20000 m³/h.";
 
 struct AhuAddM {
     last: AhuLastUsed,
@@ -472,128 +501,10 @@ impl AhuAddM {
         let (w, d) = self.last.size_mm();
         s.echo(format!("Current settings: Type = {}, Name = {}, Width = {w}, Depth = {d}", self.last.kind.name(), self.name));
     }
-    fn size(t: &str) -> Result<f64> {
-        t.parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite() && *v > 0.0 && *v <= cadcraft_doc::MAX_AHU_SIZE_MM)
-            .ok_or_else(|| other("Requires a size in millimetres."))
-    }
-    fn option(&mut self, s: &mut Session, i: Input) -> Result<Step> {
-        let text = match &i {
-            Input::Text(t) | Input::Keyword(t) => Some(t.trim().to_string()),
-            _ => None,
-        };
-        match (self.ask, &i, text.as_deref()) {
-            (AhuAsk::Name, _, Some(t)) if !t.is_empty() => self.name = t.to_string(),
-            (AhuAsk::Width, _, Some(t)) => self.last.size = Some((Self::size(t)?, self.last.size_mm().1)),
-            (AhuAsk::Depth, _, Some(t)) => self.last.size = Some((self.last.size_mm().0, Self::size(t)?)),
-            (AhuAsk::Type, _, Some(t)) => {
-                self.last =
-                    AhuLastUsed { kind: AhuKind::parse(t).ok_or_else(|| other("Enter DoubleFlow, Vertical, Supply, Extract or Vmc."))?, size: None };
-            }
-            (AhuAsk::Rotation(at), _, _) => {
-                let angle = match (&i, text.as_deref()) {
-                    (Input::Point(p), _) => (*p - at).angle(),
-                    (_, Some(t)) => {
-                        t.parse::<f64>().ok().filter(|a| a.is_finite()).ok_or_else(|| other("Requires an angle in degrees."))?.to_radians()
-                    }
-                    _ => 0.0,
-                };
-                let (width_mm, depth_mm) = self.last.size_mm();
-                let params = AhuParams {
-                    name: self.name.clone(),
-                    kind: self.last.kind,
-                    ports: vec![],
-                    width_mm,
-                    depth_mm,
-                    flow_m3h: None,
-                    pressure_pa: None,
-                    extract_flow_m3h: None,
-                    extract_pressure_pa: None,
-                    hood: None,
-                    hood_air: None,
-                    fresh_flow_m3h: None,
-                    fresh_pressure_pa: None,
-                    exhaust_flow_m3h: None,
-                    exhaust_pressure_pa: None,
-                    typed_flows: Vec::new(),
-                    port_sizes: Vec::new(),
-                    port_levels_mm: Vec::new(),
-                    height_mm: None,
-                    model: String::new(),
-                    weight_kg: None,
-                    coils: Default::default(),
-                    electric_kw: None,
-                    circuit: String::new(),
-                    address: String::new(),
-                    show_address: true,
-                    label_height_mm: 100.0,
-                    bottom_mm: self.last.kind.default_bottom_mm(),
-                    units: units_of(s)?,
-                };
-                add_ahu(s, &params, at, angle)?;
-                s.last_used.ahu = self.last.clone();
-                self.name = s.doc().map(next_ahu_name).unwrap_or_else(|_| "CTA".into());
-            }
-            (_, Input::Enter | Input::Cancel, _) => {}
-            _ => return Ok(Step::Continue),
-        }
-        self.ask = AhuAsk::Location;
-        self.settings(s);
-        Ok(Step::Continue)
-    }
-}
-
-impl Interactive for AhuAddM {
-    fn name(&self) -> &'static str {
-        "AHUADD"
-    }
-    fn begin(&mut self, s: &mut Session) -> Result<Step> {
-        self.settings(s);
-        Ok(Step::Continue)
-    }
-    fn prompt(&self, _s: &Session) -> Prompt {
-        match self.ask {
-            AhuAsk::Location => Prompt::new("Specify location of air handling unit", Accept::POINT).kw(&["Type", "Name", "Width", "Depth"]),
-            AhuAsk::Rotation(at) => Prompt::new("Specify rotation angle", Accept::POINT_OR_NUMBER).base(at).default("0"),
-            AhuAsk::Name => Prompt::new("Enter unit name", Accept::TEXT).default(self.name.clone()),
-            AhuAsk::Width => Prompt::new("Enter unit width (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().0)),
-            AhuAsk::Depth => Prompt::new("Enter unit depth (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().1)),
-            AhuAsk::Type => Prompt::new("Enter unit type", super::curves::KW)
-                .kw(&["DoubleFlow", "Vertical", "Supply", "Extract", "Vmc"])
-                .default(self.last.kind.name()),
-        }
-    }
-    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
-        if self.ask != AhuAsk::Location {
-            return self.option(s, i);
-        }
-        match i {
-            Input::Keyword(k) => {
-                self.ask = match k.as_str() {
-                    "Name" => AhuAsk::Name,
-                    "Type" => AhuAsk::Type,
-                    "Width" => AhuAsk::Width,
-                    "Depth" => AhuAsk::Depth,
-                    _ => AhuAsk::Location,
-                };
-                Ok(Step::Continue)
-            }
-            Input::Point(p) => {
-                self.ask = AhuAsk::Rotation(p);
-                Ok(Step::Continue)
-            }
-            Input::Enter | Input::Cancel => Ok(Step::Done),
-            _ => Ok(Step::Continue),
-        }
-    }
-    fn preview(&self, _s: &Session, _c: Vec2) -> Vec<EntityKind> {
-        Vec::new()
-    }
-    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
-        let Ok(units) = units_of(s) else { return Vec::new() };
+    /// The unit as it will be placed.
+    fn params(&self, units: HvacUnits) -> AhuParams {
         let (width_mm, depth_mm) = self.last.size_mm();
-        let p = AhuParams {
+        let mut p = AhuParams {
             name: self.name.clone(),
             kind: self.last.kind,
             ports: vec![],
@@ -624,6 +535,114 @@ impl Interactive for AhuAddM {
             bottom_mm: self.last.kind.default_bottom_mm(),
             units,
         };
+        if let Some(q) = self.last.flow_m3h {
+            p.set_model_for(q);
+        }
+        p
+    }
+    fn size(t: &str) -> Result<f64> {
+        t.parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0 && *v <= cadcraft_doc::MAX_AHU_SIZE_MM)
+            .ok_or_else(|| other("Requires a size in millimetres."))
+    }
+    fn option(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        let text = match &i {
+            Input::Text(t) | Input::Keyword(t) => Some(t.trim().to_string()),
+            _ => None,
+        };
+        match (self.ask, &i, text.as_deref()) {
+            (AhuAsk::Name, _, Some(t)) if !t.is_empty() => self.name = t.to_string(),
+            // A size typed by hand is no longer the model's.
+            (AhuAsk::Width, _, Some(t)) => (self.last.size, self.last.flow_m3h) = (Some((Self::size(t)?, self.last.size_mm().1)), None),
+            (AhuAsk::Depth, _, Some(t)) => (self.last.size, self.last.flow_m3h) = (Some((self.last.size_mm().0, Self::size(t)?)), None),
+            (AhuAsk::Flow, _, Some(t)) => {
+                let q = t.parse::<f64>().ok().filter(|q| q.is_finite() && *q > 0.0).ok_or_else(|| other("Requires a flow in m³/h."))?;
+                let m = cadcraft_doc::ahu_models(self.last.kind).into_iter().find(|m| m.flow_m3h >= q).ok_or_else(|| other(NO_MODEL))?;
+                (self.last.size, self.last.flow_m3h) = (Some((m.length_mm, m.width_mm)), Some(m.flow_m3h));
+            }
+            (AhuAsk::Type, _, Some(t)) => {
+                self.last = AhuLastUsed {
+                    kind: AhuKind::parse(t).ok_or_else(|| other("Enter DoubleFlow, Vertical, Supply, Extract or Vmc."))?,
+                    size: None,
+                    flow_m3h: None,
+                };
+            }
+            (AhuAsk::Rotation(at), _, _) => {
+                let angle = match (&i, text.as_deref()) {
+                    (Input::Point(p), _) => (*p - at).angle(),
+                    (_, Some(t)) => {
+                        t.parse::<f64>().ok().filter(|a| a.is_finite()).ok_or_else(|| other("Requires an angle in degrees."))?.to_radians()
+                    }
+                    _ => 0.0,
+                };
+                let params = self.params(units_of(s)?);
+                add_ahu(s, &params, at, angle)?;
+                s.last_used.ahu = self.last.clone();
+                self.name = s.doc().map(next_ahu_name).unwrap_or_else(|_| "CTA".into());
+            }
+            (_, Input::Enter | Input::Cancel, _) => {}
+            _ => return Ok(Step::Continue),
+        }
+        self.ask = AhuAsk::Location;
+        self.settings(s);
+        Ok(Step::Continue)
+    }
+}
+
+impl Interactive for AhuAddM {
+    fn name(&self) -> &'static str {
+        "AHUADD"
+    }
+    fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        self.settings(s);
+        Ok(Step::Continue)
+    }
+    fn prompt(&self, _s: &Session) -> Prompt {
+        match self.ask {
+            AhuAsk::Location => Prompt::new("Specify location of air handling unit", Accept::POINT).kw(&["Type", "Name", "Flow", "Width", "Depth"]),
+            AhuAsk::Rotation(at) => Prompt::new("Specify rotation angle", Accept::POINT_OR_NUMBER).base(at).default("0"),
+            AhuAsk::Name => Prompt::new("Enter unit name", Accept::TEXT).default(self.name.clone()),
+            AhuAsk::Flow => {
+                Prompt::new("Enter the flow of the unit (m³/h)", Accept::NUMBER).default(format!("{}", self.last.flow_m3h.unwrap_or(2000.0)))
+            }
+            AhuAsk::Width => Prompt::new("Enter unit width (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().0)),
+            AhuAsk::Depth => Prompt::new("Enter unit depth (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().1)),
+            AhuAsk::Type => Prompt::new("Enter unit type", super::curves::KW)
+                .kw(&["DoubleFlow", "Vertical", "Supply", "Extract", "Vmc"])
+                .default(self.last.kind.name()),
+        }
+    }
+    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        if self.ask != AhuAsk::Location {
+            return self.option(s, i);
+        }
+        match i {
+            Input::Keyword(k) => {
+                self.ask = match k.as_str() {
+                    "Name" => AhuAsk::Name,
+                    "Type" => AhuAsk::Type,
+                    "Width" => AhuAsk::Width,
+                    "Flow" => AhuAsk::Flow,
+                    "Depth" => AhuAsk::Depth,
+                    _ => AhuAsk::Location,
+                };
+                Ok(Step::Continue)
+            }
+            Input::Point(p) => {
+                self.ask = AhuAsk::Rotation(p);
+                Ok(Step::Continue)
+            }
+            Input::Enter | Input::Cancel => Ok(Step::Done),
+            _ => Ok(Step::Continue),
+        }
+    }
+    fn preview(&self, _s: &Session, _c: Vec2) -> Vec<EntityKind> {
+        Vec::new()
+    }
+    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        let Ok(units) = units_of(s) else { return Vec::new() };
+        let p = self.params(units);
         match self.ask {
             AhuAsk::Location => p.preview(c, 0.0),
             AhuAsk::Rotation(at) if !c.near(at, 1e-9) => p.preview(at, (c - at).angle()),

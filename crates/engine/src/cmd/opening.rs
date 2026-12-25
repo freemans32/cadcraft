@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Opening"])
             .params(
                 "{at ([x, y], put on the nearest wall) | wall (handle) + distance (mm from `from` to the nearest edge of the opening) + from?: start|end \\
-                 + segment? (default 0), type?: door|doubleDoor|window|bay, style?: standard|sliding|pocket|folding|tilting|centreParting|revolving|casement|doubleCasement|fixed|skylight, width? | height? | sill? (mm), flipSide?, flipHand?, \
+                 + segment? (default 0), type?: door|doubleDoor|window|bay, style?: standard|sliding|pocket|folding|tilting|centreParting|revolving|casement|doubleCasement|fixed|skylight, width? | height? | sill? (mm), fireRating? (30, 60, 90 or 120: EI of a door, or null), showFire? (true: the plan says it), flipSide?, flipHand?, \
                  openDeg? (how far the leaves are open: 0 to 180 degrees, or 0 to 100 percent of a sliding one), sillOut? | sillOver? (mm the outer sill of a window \
                  stands out of the wall and goes past the opening), sillKind?: none|concrete|stone|terracotta|brick|aluminium|zinc (what the outer sill is made of), \
                  flashing? (mm the sheet over the sill stands out of the wall, 0: none), drip? (true: a drip at the foot of the leaves), windowStyle? (the name of a \
@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(ConvertM::new(s)))),
         CommandSpec::new("openingedit", "Edit Opening", run_edit).params(
-            "{handle | handles, type?, style?, width? | height? | sill? (mm), flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, distance? (mm from `from` to the nearest \
+            "{handle | handles, type?, style?, width? | height? | sill? (mm), fireRating? (30, 60, 90, 120 or null), showFire?, flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, distance? (mm from `from` to the nearest \
              edge), from?: start|end, windowStyle? (the windows take the sill, flashing and drip of that style; empty: they leave their style), saveStyle? (the sill, flashing and \
              drip of the first window are kept under that name, and every window of that style takes them)} → {changed}",
         ),
@@ -124,6 +124,20 @@ fn style_param(cmd: &str, p: &Value) -> Result<Option<OpeningStyle>> {
 /// whose finish is changed by itself leaves its style.
 fn joinery(cmd: &str, p: &Value, o: &mut OpeningParams, styles: &BTreeMap<String, WindowFinish>) -> Result<()> {
     o.open_deg = number(cmd, p, "openDeg")?.or(o.open_deg);
+    match p.get("fireRating") {
+        None => {}
+        Some(Value::Null) => o.fire_ei = None,
+        Some(v) => {
+            let ei = v.as_u64().and_then(|m| u32::try_from(m).ok()).filter(|m| cadcraft_doc::FIRE_RATINGS.contains(m));
+            o.fire_ei = Some(ei.ok_or_else(|| bad(cmd, "`fireRating` is 30, 60, 90 or 120"))?);
+        }
+    }
+    o.show_fire = flag(cmd, p, "showFire")?.unwrap_or(o.show_fire);
+    // Turned into a window or a bay, it has no rating any more; asked for on one, it is refused below.
+    if !o.is_door() && p.get("fireRating").is_none_or(Value::is_null) {
+        (o.fire_ei, o.show_fire) = (None, false);
+    }
+    o.validate().map_err(doc_err)?;
     let before = o.finish();
     if let Some(name) = str_param(p, "windowStyle").map(str::trim)
         && o.kind == OpeningKind::Window
@@ -141,8 +155,7 @@ fn joinery(cmd: &str, p: &Value, o: &mut OpeningParams, styles: &BTreeMap<String
     o.flashing_mm = number(cmd, p, "flashing")?.unwrap_or(o.flashing_mm);
     o.drip = flag(cmd, p, "drip")?.unwrap_or(o.drip);
     if let Some(name) = str_param(p, "sillKind") {
-        let kind = SillKind::parse(name)
-            .ok_or_else(|| bad(cmd, "`sillKind` must be none, concrete, stone, terracotta, brick, aluminium or zinc"))?;
+        let kind = SillKind::parse(name).ok_or_else(|| bad(cmd, "`sillKind` must be none, concrete, stone, terracotta, brick, aluminium or zinc"))?;
         o.sill_kind = Some(kind);
         // A window that had no sill gets one of the usual size.
         if kind != SillKind::None && out.is_none() && o.sill_out_mm <= 0.0 {
@@ -229,15 +242,7 @@ fn params_of(last: &OpeningLastUsed, units: WallUnits) -> OpeningParams {
         new.set_finish(finish);
         new.window_style = name.clone();
     }
-    OpeningParams {
-        style: last.style,
-        width_mm,
-        height_mm,
-        sill_mm,
-        flip_side: last.to_right(),
-        flip_hand: last.flip_hand,
-        ..new
-    }
+    OpeningParams { style: last.style, width_mm, height_mm, sill_mm, flip_side: last.to_right(), flip_hand: last.flip_hand, ..new }
 }
 
 fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
@@ -498,6 +503,9 @@ fn apply(
         (o.kind, o.open_deg) = (k, new.open_deg);
         o.set_finish(&new.finish());
         o.window_style.clear();
+        if !o.is_door() {
+            (o.fire_ei, o.show_fire) = (None, false);
+        }
     }
     o.width_mm = width.unwrap_or(o.width_mm);
     o.height_mm = height.unwrap_or(o.height_mm);
@@ -506,6 +514,15 @@ fn apply(
     o.flip_hand = flip_hand.unwrap_or(o.flip_hand);
     o.validate().map_err(doc_err)?;
     Ok(o)
+}
+
+/// The usual widths the prompt offers; any other can be typed.
+fn usual_widths(kind: OpeningKind) -> &'static [&'static str] {
+    match kind {
+        OpeningKind::Door => &["730", "830", "930", "1030"],
+        OpeningKind::DoubleDoor => &["1400", "1600", "1800"],
+        _ => &[],
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -638,7 +655,11 @@ impl Interactive for OpeningAddM {
             _ => return Some(format!("A {} {} has no way of opening to change", self.last.style.name(), self.last.kind.name())),
         };
         s.last_used.opening = self.last.clone();
-        Some(format!("Swing = {}, Hinge = {}", if self.last.to_right() { "right" } else { "left" }, if self.last.flip_hand { "end" } else { "start" }))
+        Some(format!(
+            "Swing = {}, Hinge = {}",
+            if self.last.to_right() { "right" } else { "left" },
+            if self.last.flip_hand { "end" } else { "start" }
+        ))
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
@@ -647,7 +668,9 @@ impl Interactive for OpeningAddM {
             Ask::Type => {
                 Prompt::new("Enter opening type", super::curves::KW).kw(&["Door", "DoubleDoor", "Window", "Bay"]).default(self.last.kind.name())
             }
-            Ask::Width => Prompt::new("Enter opening width (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().0)),
+            Ask::Width => {
+                Prompt::new("Enter opening width (mm)", Accept::NUMBER).kw(usual_widths(self.last.kind)).default(format!("{}", self.last.size_mm().0))
+            }
             Ask::Height => Prompt::new("Enter opening height (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().1)),
             Ask::Sill => Prompt::new("Enter sill height (mm)", Accept::NUMBER).default(format!("{}", self.last.size_mm().2)),
             Ask::DistanceWall => Prompt::new("Pick the wall near the end to measure from", Accept::POINT),

@@ -592,7 +592,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     } else if let Some(kind) = chosen_unit {
         // The type clicked becomes AHUADD's, then it starts with it.
         app.session.last_used.ahu.kind = kind;
-        app.session.last_used.ahu.size = None;
+        (app.session.last_used.ahu.size, app.session.last_used.ahu.flow_m3h) = (None, None);
         app.cmd.buffer.clear();
         app.start("ahuadd");
     } else if let Some((service, leg)) = chosen_pipe {

@@ -1504,3 +1504,31 @@ fn tab_turns_the_door_being_placed_round_the_ways_it_can_open() {
     fixed.style = cadcraft_doc::OpeningStyle::Fixed;
     assert_eq!(fixed.turns(), (false, false));
 }
+
+#[test]
+fn a_fire_door_is_counted_apart_said_on_the_plan_when_asked_and_exported() {
+    let mut s = metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [8000, 0]]})).unwrap();
+    let door = |s: &mut Session, x: f64, p: Value| {
+        let mut q = json!({"at": [x, 0], "type": "door", "width": 930});
+        q.as_object_mut().unwrap().extend(p.as_object().unwrap().clone());
+        s.execute("openingadd", &q).unwrap()["handle"].clone()
+    };
+    door(&mut s, 2000.0, json!({}));
+    let fire = door(&mut s, 5000.0, json!({"fireRating": 60, "showFire": true}));
+    let texts = |s: &Session| {
+        let d = s.doc().unwrap();
+        d.blocks.values().flat_map(|b| b.entities.iter()).filter(|e| matches!(&e.kind, cadcraft_doc::EntityKind::Text(t) if t.value == "EI 60")).count()
+    };
+    assert_eq!(texts(&s), 1);
+    let t = s.execute("archtakeoff", &json!({})).unwrap();
+    let ratings: Vec<_> = t["openings"].as_array().unwrap().iter().map(|o| o["fire"].as_str().unwrap().to_string()).collect();
+    assert_eq!(ratings, ["", "EI 60"], "{t}");
+    let ifc = s.doc().unwrap().to_ifc("t").unwrap();
+    assert_eq!(ifc.matches("Pset_DoorCommon").count(), 1);
+    assert!(ifc.contains("IFCLABEL('EI 60')"));
+    assert!(s.execute("openingedit", &json!({"handle": fire, "fireRating": 45})).is_err());
+    // A window has no rating: it leaves with the kind.
+    s.execute("openingedit", &json!({"handle": fire, "type": "window"})).unwrap();
+    assert_eq!(texts(&s), 0);
+}
