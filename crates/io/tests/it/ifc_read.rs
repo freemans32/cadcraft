@@ -106,7 +106,7 @@ fn a_model_is_read_at_its_place_whatever_its_unit() {
         assert_eq!((rooms.len(), rooms[0].0.as_deref(), rooms[0].1.name.as_str(), rooms[0].1.outline.len()), (1, Some("Bas"), "12 Séjour", 6));
         // The bent wall is drawn as its outline, and said; so is the column.
         assert!(d.read_notes.iter().any(|n| n.contains("not read as objects: 1 walls")), "{:?}", d.read_notes);
-        assert!(d.read_notes.iter().any(|n| n.contains("1 other objects")), "{:?}", d.read_notes);
+        assert!(d.read_notes.iter().any(|n| n.contains("1 columns and beams are only outlines")), "{:?}", d.read_notes);
         assert!(d.model.iter().any(|e| e.common.layer == "IFC-OUTLINES"));
     }
 }
