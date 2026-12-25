@@ -2,6 +2,7 @@
 //! schema (ISO 16739). What is not turned into an object is counted in the drawing's reading notes, never left out without a word.
 //! What is read and what is not: `docs/fork/import-ifc.md`.
 
+mod layers;
 mod links;
 mod shape;
 mod step;
@@ -63,6 +64,9 @@ struct Left {
     openings: usize,
     /// Doors that do not say how they open.
     unhinged: usize,
+    /// Walls of one layer because the file says nothing of theirs, or a thickness that is not the wall's; and those whose layers have no side.
+    plain: usize,
+    sideless: usize,
     rooms: usize,
     slabs: usize,
     /// Holes with nothing in them that are no bay: too small, a niche, or in no wall that was read.
@@ -361,9 +365,12 @@ impl Reader<'_> {
             let pieces = self.body(&a);
             let storey = self.on.get(&id).copied();
             let (low, high) = pieces.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p.low), r.1.max(p.high)));
-            if let Some(t) = traced(&pieces)
-                && let Some(handle) = self.add_wall(&a, &t, (high - low) * self.mm, storey)
-            {
+            let made = traced(&pieces).and_then(|mut t| {
+                let height = (high - low) * self.mm;
+                let style = self.wall_style(id, &a, &mut t, height);
+                Some((self.add_wall(style, &t, height, storey)?, t))
+            });
+            if let Some((handle, t)) = made {
                 let floor = storey.and_then(|s| self.storeys.get(s)).map_or(0.0, |s| s.floor);
                 self.left.lifted += usize::from(((low - floor) * self.mm).abs() > 50.0);
                 let ends = t.path.iter().zip(t.path.iter().cycle().skip(1)).take(t.path.len() - usize::from(!t.closed));
@@ -387,8 +394,49 @@ impl Reader<'_> {
         out
     }
 
-    fn add_wall(&mut self, a: &[Val], t: &Traced, height: f64, storey: Option<usize>) -> Option<Handle> {
+    /// What wall `id` is made of, its path turned so that its first layer is on the left, as in every wall of a drawing.
+    fn wall_style(&mut self, id: u64, a: &[Val], t: &mut Traced, height: f64) -> WallStyle {
         let thickness = t.thick * self.mm;
+        let same = |total: f64| (total - thickness).abs() <= (0.02 * thickness).max(1.0);
+        let found = layers::of(self.step(), &self.links, id, self.mm).filter(|l| same(l.components.iter().map(|c| c.thickness).sum()));
+        let mut style = self.one_layer(a, thickness, height);
+        let Some(found) = found else {
+            self.left.plain += 1;
+            return style;
+        };
+        match found.from_y.and_then(|from_y| self.on_the_left(a, t).map(|left| left == from_y)) {
+            Some(true) => {}
+            // The other way round: a closed one keeps its first corner.
+            Some(false) => {
+                t.path.reverse();
+                if t.closed {
+                    t.path.rotate_right(1);
+                }
+            }
+            // The same seen from both sides needs none.
+            None => self.left.sideless += usize::from(!found.components.iter().eq(found.components.iter().rev())),
+        }
+        style.components = found.components;
+        // The whole style, hatches and studs included, when it is still the one we wrote.
+        let own = WallParams::from_xdata(&self.links.own_data(self.step(), id)).map(|w| w.style);
+        let layers = |s: &WallStyle| s.components.iter().map(|c| (c.name.clone(), (c.thickness * 10.0).round() as i64)).collect::<Vec<_>>();
+        own.filter(|o| layers(o) == layers(&style)).unwrap_or(style)
+    }
+
+    /// Whether the y axis of a wall's placement is on the left of its path, looked at on the side the placement starts from.
+    fn on_the_left(&self, a: &[Val], t: &Traced) -> Option<bool> {
+        let frame = self.shapes.placed(arg(a, 5));
+        let (o, y) = (frame.point([0.0; 3]), frame.y());
+        let from = Vec2::new(o[0], o[1]);
+        let sides = t.path.iter().zip(t.path.iter().cycle().skip(1)).take(t.path.len() - usize::from(!t.closed));
+        let along = |(a, b): &(&Vec2, &Vec2)| (**b - **a).normalized();
+        let level = sides.filter(|s| along(s).dot(y).abs() < 0.1);
+        let far = |(a, b): &(&Vec2, &Vec2)| from.dist(**a).min(from.dist(**b));
+        level.min_by(|p, q| far(p).total_cmp(&far(q))).map(|s| along(&s).perp().dot(y) > 0.0)
+    }
+
+    /// A style of one layer, named after the type of the wall.
+    fn one_layer(&self, a: &[Val], thickness: f64, height: f64) -> WallStyle {
         // The type a wall is drawn from, else its thickness.
         let name = arg(a, 4).text().and_then(type_name).unwrap_or_else(|| format!("{thickness:.0} mm"));
         let layer = WallComponent {
@@ -404,7 +452,10 @@ impl Reader<'_> {
             studs: None,
             pieces: None,
         };
-        let style = WallStyle { name, description: String::new(), components: vec![layer], default_height: height, glazed_above_mm: None };
+        WallStyle { name, description: String::new(), components: vec![layer], default_height: height, glazed_above_mm: None }
+    }
+
+    fn add_wall(&mut self, style: WallStyle, t: &Traced, height: f64, storey: Option<usize>) -> Option<Handle> {
         let p = WallParams {
             style,
             path: t.path.iter().map(|p| *p * self.mm).collect(),
@@ -676,7 +727,13 @@ impl Reader<'_> {
         if others > 0 {
             notes.push(format!("IFC: {others} other objects (columns, stairs, furniture, equipment…) are not read."));
         }
-        notes.push("IFC: check the use of each room and the layers of the walls: they are not read.".into());
+        if l.plain > 0 {
+            notes.push(format!("IFC: {} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.", l.plain));
+        }
+        if l.sideless > 0 {
+            notes.push(format!("IFC: {} walls do not say which side their layers start from: check their outer side.", l.sideless));
+        }
+        notes.push("IFC: check the use of each room: it is not read.".into());
         self.d.read_notes = notes;
     }
 }

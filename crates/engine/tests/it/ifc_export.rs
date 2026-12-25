@@ -248,3 +248,47 @@ fn a_door_comes_back_from_an_ifc_file_as_it_opens() {
     };
     assert_eq!(doors(swings(&cadcraft_io::read(theirs.as_bytes(), "plan.ifc").unwrap())), doors(drawn));
 }
+
+#[test]
+fn a_wall_comes_back_from_an_ifc_file_with_its_layers_on_their_side() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let style = "Brick 200 + mineral wool 120 + plasterboard";
+    let paths = [json!([[0, 0], [8000, 0]]), json!([[8000, 5000], [0, 5000]]), json!([[0, 20000], [0, 9000], [9000, 9000]])];
+    for (path, justification) in paths.iter().zip(["left", "right", "center"]) {
+        s.execute("walladd", &json!({"points": path, "style": style, "justification": justification})).unwrap();
+    }
+    s.execute("walladd", &json!({"points": [[20000, 0], [20000, 6000], [29000, 6000], [29000, 0]], "closed": true, "style": style})).unwrap();
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    // The outer face of each side of a wall: where it is, and the style behind it.
+    let outer = |d: &Drawing| {
+        let mut all: Vec<([i64; 2], cadcraft_doc::WallStyle)> = Vec::new();
+        for e in d.model.iter() {
+            let (Some(w), cadcraft_doc::EntityKind::Insert(i)) = (cadcraft_doc::wall_of(e), &e.kind) else { continue };
+            let left = match w.justification {
+                cadcraft_doc::WallJustification::Left => 0.0,
+                cadcraft_doc::WallJustification::Center => w.style.thickness() / 2.0,
+                cadcraft_doc::WallJustification::Right => w.style.thickness(),
+            };
+            let next = w.path.iter().cycle().skip(1);
+            for (a, b) in w.path.iter().zip(next).take(w.path.len() - usize::from(!w.closed)) {
+                let n = (*b - *a).normalized().perp();
+                let (n, on) = (n, *a + n * left + cadcraft_geom::Vec2::new(i.insert.x, i.insert.y));
+                // The face's line, and the way it looks.
+                all.push(([on.dot(n).round() as i64, (n.y.atan2(n.x).to_degrees().round() as i64).rem_euclid(360)], w.style.clone()));
+            }
+        }
+        all.sort_by_key(|f| f.0);
+        all
+    };
+    let drawn = outer(s.doc().unwrap());
+    assert_eq!(drawn.len(), 8);
+    assert_eq!(outer(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap()), drawn);
+    // Another program's file: the same layers at the same place, without our hatches.
+    let theirs = text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other");
+    let plain = |all: Vec<([i64; 2], cadcraft_doc::WallStyle)>| -> Vec<_> {
+        all.into_iter().map(|(at, s)| (at, s.components.into_iter().map(|c| (c.name, c.thickness, c.function)).collect::<Vec<_>>())).collect()
+    };
+    assert_eq!(plain(outer(&cadcraft_io::read(theirs.as_bytes(), "plan.ifc").unwrap())), plain(drawn));
+}

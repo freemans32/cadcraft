@@ -285,6 +285,8 @@ struct Ctx {
     world: usize,
     body: usize,
     storey_place: usize,
+    /// The layer sets written, by their style.
+    layers: Vec<(crate::WallStyle, usize)>,
 }
 
 impl Ctx {
@@ -317,6 +319,53 @@ impl Ctx {
             let data = self.s.add(format!("IFCPROPERTYSINGLEVALUE('{IFC_DATA_PROPERTY}',$,IFCTEXT({}),$)", step_text(&json)));
             self.property_set(element, "CADCRAFT_Data", &[data], "data", e.handle);
         }
+    }
+
+    /// A wall: its placement starts with its path and goes along it, its y axis on its left, where its outer face is.
+    fn wall(&mut self, w: &crate::WallParams, place: crate::Placement, h: Handle, layer: &str) -> Option<usize> {
+        let feet = wall_footprints(w, place);
+        let (a, b) = (feet.first()?.first()?, feet.first()?.get(1)?);
+        let (from, x) = (*a * self.mm, (*b - *a).normalized());
+        let local = |p: &Vec2| Vec2::new((*p * self.mm - from).dot(x), (*p * self.mm - from).dot(x.perp()));
+        let feet: Vec<Vec<Vec2>> = feet.iter().map(|f| f.iter().map(local).collect()).collect();
+        let axis = self.s.axis3((from.x, from.y, 0.0), Some((0.0, 0.0, 1.0)), Some((x.x, x.y, 0.0)));
+        let solids: Vec<usize> = feet.iter().filter_map(|f| self.s.extruded_outline(f, &[], 0.0, w.height)).collect();
+        let world = std::mem::replace(&mut self.world, axis);
+        let element = self.element(("IFCWALL", "$", ""), &w.style.name, h, layer, &solids);
+        self.world = world;
+        if let Some(e) = element {
+            let set = self.layer_set(&w.style);
+            // From the outer face, which is on the x axis, inward; the other way in a mirror.
+            let sense = if place.scale.x * place.scale.y < 0.0 { "POSITIVE" } else { "NEGATIVE" };
+            let usage = self.s.add(format!("IFCMATERIALLAYERSETUSAGE(#{set},.AXIS2.,.{sense}.,0.,$)"));
+            self.s.add(format!("IFCRELASSOCIATESMATERIAL('{}',$,$,$,(#{e}),#{usage})", guid_of(bits_of(&["material"], h.0))));
+        }
+        element
+    }
+
+    /// The layers of a style, from the outside in, written once.
+    fn layer_set(&mut self, style: &crate::WallStyle) -> usize {
+        if let Some((_, id)) = self.layers.iter().find(|(s, _)| s == style) {
+            return *id;
+        }
+        let layers: Vec<usize> = style
+            .components
+            .iter()
+            .map(|c| {
+                let material = self.s.add(format!("IFCMATERIAL({},$,$)", step_text(&c.name)));
+                let (air, category) = match c.function {
+                    crate::ComponentFunction::Structure => (".F.", "'LoadBearing'"),
+                    crate::ComponentFunction::Insulation => (".F.", "'Insulation'"),
+                    crate::ComponentFunction::Finish => (".F.", "'Finish'"),
+                    crate::ComponentFunction::Membrane => (".F.", "$"),
+                    crate::ComponentFunction::AirGap => (".T.", "$"),
+                };
+                self.s.add(format!("IFCMATERIALLAYER(#{material},{},{air},$,$,{category},$)", real(c.thickness)))
+            })
+            .collect();
+        let set = self.s.add(format!("IFCMATERIALLAYERSET(({}),{},$)", Step::list(&layers), step_text(&style.name)));
+        self.layers.push((style.clone(), set));
+        set
     }
 
     /// A door or a window: its placement starts at its left, its y axis the way its leaves open.
@@ -418,7 +467,7 @@ impl Drawing {
         for (k, (from, to)) in [(project, vec![site]), (site, vec![building]), (building, ids)].into_iter().enumerate() {
             s.add(format!("IFCRELAGGREGATES('{}',$,$,$,#{from},({}))", guid_of(bits_of(&["aggregates"], k as u64)), Step::list(&to)));
         }
-        let mut cx = Ctx { s, mm: HvacUnits::of(self).mm_per_unit, world, body, storey_place: 0 };
+        let mut cx = Ctx { s, mm: HvacUnits::of(self).mm_per_unit, world, body, storey_place: 0, layers: Vec::new() };
         let mut count = 0usize;
         // The straight pieces of the walls, and the openings to cut in them: their object, its element and its place.
         let mut hosts: Vec<Host> = Vec::new();
@@ -477,11 +526,7 @@ impl Drawing {
         let (h, layer, mm) = (e.handle, e.common.layer.as_str(), cx.mm);
         let (at, rot) = (Vec2::new(i.insert.x, i.insert.y) * mm, i.rotation);
         if let Some((w, place)) = wall_placed(e) {
-            let solids: Vec<usize> = wall_footprints(&w, place)
-                .iter()
-                .filter_map(|f| cx.s.extruded_outline(&f.iter().map(|p| *p * mm).collect::<Vec<_>>(), &[], 0.0, w.height))
-                .collect();
-            cx.element(("IFCWALL", "$", ""), &w.style.name, h, layer, &solids)
+            cx.wall(&w, place, h, layer)
         } else if let Some(sl) = slab_of(e) {
             let world_pts = |pts: &[Vec2]| -> Vec<Vec2> { pts.iter().map(|p| world_point(i, *p) * mm).collect() };
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|hole| world_pts(hole)).collect();

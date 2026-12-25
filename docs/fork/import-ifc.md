@@ -4,7 +4,8 @@
 
 1. **Fait** : lire le bâtiment. Niveaux, murs droits, portes, fenêtres et passages, locaux, dalles, comme objets CADCraft.
 2. **Fait** : portes doubles, coulissantes, pliantes ou tournantes, côté et gonds, degré coupe-feu.
-   **Reste** : les couches des murs (`IfcMaterialLayerSet`), les murs courbes ou d'épaisseur variable (aujourd'hui leur contour).
+   **Fait** : les couches des murs, de la face extérieure vers l'intérieur.
+   **Reste** : les murs courbes ou d'épaisseur variable (aujourd'hui leur contour).
 3. **Reste** : poteaux et poutres (objets de structure), puis dalles et toits en pente.
 4. **Reste** : l'usage des locaux d'après leur nom, leurs températures et leurs débits quand le fichier les donne.
 5. **Reste** : gaines, tuyaux, bouches et équipements d'une maquette de lots techniques.
@@ -14,7 +15,7 @@
 - Fichier > Ouvrir, un `.ifc` (IFC2x3 et IFC4), sur le PC et sur le web. Le fichier d'origine n'est jamais réécrit : « Enregistrer » demande un nom.
 - Unités : millimètres, mètres, pieds… Le dessin est toujours en millimètres.
 - **Niveaux** : nom et hauteur du sol. Le premier niveau qui a des murs est affiché, les autres sont cachés (palette Architecture, Niveaux).
-- **Murs** droits, ou droits d'un angle au suivant (fermés aussi) : axe, épaisseur, hauteur. Une seule couche, au nom du type de mur. Un mur qui ne part pas du sol de son niveau y est ramené, et c'est dit.
+- **Murs** droits, ou droits d'un angle au suivant (fermés aussi) : axe, épaisseur, hauteur. Leurs couches (`IfcMaterialLayerSet`), la première du fichier sur la face extérieure ; une seule couche quand le fichier n'en donne pas dont l'épaisseur est celle du mur, et c'est dit. Un mur qui ne part pas du sol de son niveau y est ramené, et c'est dit.
 - **Portes et fenêtres** : à la place et à la taille du trou qu'elles remplissent dans leur mur, sinon dans le mur où elles se trouvent. Un trou vide de 400 × 400 mm ou plus, qui traverse le mur, devient une baie libre ; les autres sont comptés et annoncés.
 - **Sens des portes** : la norme dit qu'un vantail s'ouvre vers l'axe y du repère de la porte, gonds à gauche ou à droite pour qui regarde de ce côté (`IfcDoorTypeOperationEnum`, lu sur la porte ou sur son type). Une porte qui ne le dit pas est comptée et annoncée.
 - **Nos propres fichiers** : chaque objet garde ses données CADCraft (jeu de propriétés `CADCRAFT_Data`). Une fenêtre ou une porte relue retrouve donc son style, son appui et son angle ; sa taille et sa place viennent toujours du trou.

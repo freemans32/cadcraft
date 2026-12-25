@@ -16,6 +16,8 @@ pub struct Links {
     types: HashMap<u64, u64>,
     /// Its sets of properties.
     sets: HashMap<u64, Vec<u64>>,
+    /// What it is made of.
+    materials: HashMap<u64, u64>,
 }
 
 impl Links {
@@ -34,7 +36,18 @@ impl Links {
                 }
             }
         }
+        for r in step.all("IFCRELASSOCIATESMATERIAL") {
+            let a = step.args(*r);
+            if let Some(m) = arg(&a, 5).id() {
+                out.materials.extend(arg(&a, 4).ids().into_iter().map(|id| (id, m)));
+            }
+        }
         out
+    }
+
+    /// What the product `id` is made of: said of itself, then of its type.
+    pub fn materials(&self, id: u64) -> Vec<u64> {
+        [Some(&id), self.types.get(&id)].into_iter().flatten().filter_map(|k| self.materials.get(k)).copied().collect()
     }
 
     /// The value of property `name` of the product `id`, else of its type.
