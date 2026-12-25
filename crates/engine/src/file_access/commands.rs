@@ -200,6 +200,8 @@ pub const NO_FILES: &[&str] = &[
     "ceilingadd",
     "stairadd",
     "elevatoradd",
+    "isoview",
+    "isoviewedit",
     "sprinklers",
     "sprinklercheck",
     "elevatoredit",

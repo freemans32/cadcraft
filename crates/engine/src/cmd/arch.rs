@@ -132,6 +132,10 @@ pub(crate) fn after_command(s: &mut Session, before: Option<&std::sync::Arc<Draw
     if st.doc.pipes_touched_since(b, &space) {
         let _ = std::sync::Arc::make_mut(&mut st.doc).draw_pipe_elbows(&space);
     }
+    // The isometric views follow their ducts and pipes.
+    if st.doc.has_iso_views() && (st.doc.ducts_touched_since(b, &space) || st.doc.pipes_touched_since(b, &space)) {
+        std::sync::Arc::make_mut(&mut st.doc).refresh_iso_views();
+    }
     // The trunking: flat elbows, tees and end caps where the runs meet or stop.
     if st.doc.trunking_touched_since(b, &space) {
         let _ = std::sync::Arc::make_mut(&mut st.doc).draw_trunking_fittings(&space);

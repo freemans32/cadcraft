@@ -58,6 +58,7 @@ mod dash_units;
 mod data_extraction;
 mod design;
 mod elevator;
+mod isoview;
 mod sprinkler;
 mod dim_baseline_spacing;
 mod dim_block_text_layer_pick;

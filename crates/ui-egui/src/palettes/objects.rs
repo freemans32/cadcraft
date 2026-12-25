@@ -140,6 +140,9 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if let Some(st) = stair_of(e) {
             return stair_section(ui, sel, &st, bad);
         }
+        if let Some(v) = cadcraft_doc::iso_view_of(e) {
+            return super::isoprops::section(ui, sel, &v, bad);
+        }
         if let Some(l) = cadcraft_doc::elevator_of(e) {
             return super::liftprops::section(ui, sel, &l, bad);
         }
@@ -1255,6 +1258,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || ceiling_of(e).is_some()
             || stair_of(e).is_some()
             || cadcraft_doc::elevator_of(e).is_some()
+            || cadcraft_doc::iso_view_of(e).is_some()
             || rail_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
             || cadcraft_doc::roof_of(e).is_some()

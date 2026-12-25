@@ -501,6 +501,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         if row_tip(ui, crate::i18n::t("Supports"), crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities."), Some("Supports"), false, thumbs::paint_supports) {
             start = Some("supports");
         }
+        if let Some(cmd) = iso_row(ui) {
+            start = Some(cmd);
+        }
         if row_tip(ui, crate::i18n::t("Fabrication Pieces"), crate::i18n::t("Select ducts, or press Enter for all: each run gets a mark and its lengths, elbows and reducers a number, written on the plan and listed for the workshop."), Some("Fabrication Pieces"), false, thumbs::paint_pieces) {
             start = Some("ductpieces");
         }
@@ -1355,6 +1358,12 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
     ) {
         *start = Some("coolload");
     }
+}
+
+/// The row of the isometric view.
+fn iso_row(ui: &mut egui::Ui) -> Option<&'static str> {
+    let tip = crate::i18n::t("Click a pipe or a duct, then Enter, then where the view goes: its whole network is drawn in three dimensions with its sizes, lengths and altitudes. The view follows the plan.");
+    row_tip(ui, crate::i18n::t("Isometric View"), tip, Some("Isometric View"), false, thumbs::paint_iso_view).then_some("isoview")
 }
 
 /// The rows that lay a run or say where it is flat: the command clicked.

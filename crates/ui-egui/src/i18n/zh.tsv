@@ -2383,3 +2383,9 @@ menu	View	视图
 	Select the rooms to protect, or nothing for all of them, and click “Place Sprinklers”. They are put square to the longest wall, at the height of the ceiling when the room has one; a room that has some is left as it is.	选择要保护的房间（不选则为全部），然后点击“布置喷头”。喷头与最长的墙平行布置，房间有吊顶高度时按该高度；已有喷头的房间保持不变。
 	Move, add or remove sprinklers as any device, then click “Check Sprinklers”: it names the rooms with none, with too few, or where they are too far apart or too close.	像其他设备一样移动、添加或删除喷头，然后点击“检查喷头”：它会列出没有喷头、喷头太少、间距过大或过小的房间。
 	The distances are the usual ones, to confirm with the standard NF EN 12845 and the insurer. The tool sees the walls of the room only: not the beams, the ducts, the racks or the false ceilings in the way of the water. The pipes and the pump are not worked out.	这些间距为常用值，需按 NF EN 12845 标准并与保险公司确认。工具只考虑房间的墙：不考虑阻挡喷水的梁、风管、货架或吊顶。管道和水泵不计算。
+	Isometric View	轴测图
+	Edit Isometric View	编辑轴测图
+	Give the pipes or ducts their altitude in Properties: a run with none is drawn at the level of the one it meets.	在“特性”中为管道或风管输入标高：没有标高的管段按与其相接的管段标高绘制。
+	Start the tool, click a pipe or a duct and press Enter. One run alone shows every run joined to it, of the same service; the supply and the return each have their view. Several runs show just those.	启动工具，单击一根管道或风管并按回车。只选一段时显示与其相连的同一系统的所有管段；供水和回水各有自己的视图。选多段时只显示所选管段。
+	Turn changes the corner it is seen from; then click where the lower left corner of the view goes. Each length is written with its size, each change of level is drawn as a vertical with its height, and the altitudes are written at the ends.	Turn 更改观察角度；然后单击视图左下角的位置。每段标注尺寸和长度，每个标高变化画成带高度的立管，端点标注标高。
+	The three directions are at their true length: measure along them. The view follows the plan: move a pipe, change its altitude or add one, and it is drawn again. Its corner, its texts and what it shows are in Properties.	三个方向均为实际长度：可沿其方向测量。视图随平面图更新：移动管道、更改标高或添加管道后会重新绘制。观察角度、文字和显示内容在“特性”中修改。

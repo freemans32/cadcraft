@@ -911,6 +911,13 @@ pub(super) fn paint_lift(p: &Painter, r: Rect) {
     t.l((6.0, 20.0), (15.0, 20.0), t.acc);
 }
 
+/// Pipes along the three directions of an isometric view.
+pub(super) fn paint_iso_view(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(2.0, 14.0), (9.0, 18.0), (9.0, 8.0), (16.0, 4.0), (22.0, 7.5)], false, t.acc);
+    t.l((9.0, 18.0), (16.0, 22.0), t.base);
+}
+
 /// A railing seen in plan: a rail on its posts.
 pub(super) fn paint_railing(p: &Painter, r: Rect) {
     let t = Th::new(p, r);
