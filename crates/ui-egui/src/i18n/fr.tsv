@@ -1155,6 +1155,378 @@
 	Use system title bar	Utiliser la barre de titre du système
 	Show a basic title bar for the window buttons above CADCraft's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme.	Affiche une barre de titre simple avec les boutons de la fenêtre au-dessus de celle de CADCraft. GNOME ne dessine pas de barre de titre pour les applications, celle-ci ne suit donc pas son thème.
 
+	3 Point	3 points
+	3D Mouse Navigation	Navigation à la souris 3D
+	3D Mouse...	Souris 3D...
+	<style overrides>	<remplacements du style>
+	A variable name starts with a letter and has only letters, digits and _	Un nom de variable commence par une lettre et ne contient que des lettres, des chiffres et _
+	Above	Au-dessus
+	Above text	Au-dessus du texte
+	Add Current Scale	Ajouter l'échelle courante
+	Add/Delete Scales...	Ajouter/supprimer des échelles...
+	Additional angles	Angles supplémentaires
+	Add…	Ajouter…
+	Alias	Alias
+	Alias file: {file}	Fichier d'alias : {file}
+	Align Multileaders	Aligner les repères multiples
+	All Scales	Toutes les échelles
+	All properties of {style}	Toutes les propriétés de {style}
+	All styles	Tous les styles
+	Alternate Units	Unités alternatives
+	Analyze Usage	Analyser l'utilisation
+	Angle between	Angle entre
+	Annotative	Annotatif
+	Annotative Object Scale	Échelle des objets annotatifs
+	Annotative Update	Mise à jour annotative
+	Apply	Appliquer
+	Arc length symbol	Symbole de longueur d'arc
+	Architectural tick	Trait oblique architectural
+	Arrow 1	Flèche 1
+	Arrow 2	Flèche 2
+	Arrow size	Taille des flèches
+	Arrows	Flèches
+	Associative	Associatif
+	At least	Au moins
+	Automatic save every	Enregistrement automatique toutes les
+	Automatic save file location	Emplacement des fichiers d'enregistrement automatique
+	Backup copy	Copie de sauvegarde
+	Baseline spacing	Espacement des lignes de base
+	Before text	Avant le texte
+	Best fit	Meilleur ajustement
+	Block to create or edit	Bloc à créer ou à modifier
+	Bottom	Bas
+	Bottom left	En bas à gauche
+	Bottom right	En bas à droite
+	Box blank	Carré vide
+	Box filled	Carré plein
+	Bulleted list	Liste à puces
+	Center mark size	Taille de la marque de centre
+	Centered	Centré
+	Change	Modifier
+	Change Properties	Modifier les propriétés
+	Changed: {n}	Modifiés : {n}
+	Choose the command the alias starts.	Choisissez la commande que lance l'alias.
+	Clear Command History	Effacer l'historique des commandes
+	Clear History	Effacer l'historique
+	Clear Recent Files	Effacer les fichiers récents
+	Click to set new origin	Cliquez pour définir la nouvelle origine
+	Close Block Editor	Fermer l'éditeur de blocs
+	Close Comparison	Fermer la comparaison
+	Close panel	Fermer le panneau
+	Close {panel}	Fermer {panel}
+	Closed blank	Fermée vide
+	Closed filled	Fermée pleine
+	Collapse Palettes	Réduire les palettes
+	Color 1	Couleur 1
+	Color 2	Couleur 2
+	Column spacing	Espacement des colonnes
+	Comma	Virgule
+	Command	Commande
+	Command Mode	Mode commande
+	Command line history	Historique de la ligne de commande
+	Compare	Comparer
+	Compare Drawings...	Comparer des dessins...
+	Compare...	Comparer...
+	Convert	Convertir
+	Convert Text to Mtext	Convertir le texte en texte multiligne
+	Copy as JSON	Copier en JSON
+	Count List	Liste de comptage
+	Count Table	Tableau de comptage
+	Create backup copy with each save	Créer une copie de sauvegarde à chaque enregistrement
+	Create separate hatches	Créer des hachures séparées
+	Crosshair size	Taille du réticule
+	Curved	Courbe
+	Customize	Personnaliser
+	DWG Reference...	Référence DWG...
+	Data Extraction...	Extraction de données...
+	Datum triangle	Triangle de référence
+	Datum triangle filled	Triangle de référence plein
+	Decimal degrees	Degrés décimaux
+	Decimal separator	Séparateur décimal
+	Default Mode	Mode par défaut
+	Default Save Version	Version d'enregistrement par défaut
+	Default save version	Version d'enregistrement par défaut
+	Define each corner of the selection window with a separate click.	Définissez chaque coin de la fenêtre de sélection par un clic distinct.
+	Degrees Minutes Seconds	Degrés minutes secondes
+	Degrees of Freedom	Degrés de liberté
+	Degrees of freedom: {n}	Degrés de liberté : {n}
+	Delete Current Scale	Supprimer l'échelle courante
+	Detach	Détacher
+	Dim line color	Couleur de la ligne de cote
+	Dim line ext	Dépassement de la ligne de cote
+	Dim line forced	Ligne de cote forcée
+	Dim line linetype	Type de ligne de la ligne de cote
+	Dim line lineweight	Épaisseur de la ligne de cote
+	Dim prefix	Préfixe de cote
+	Dim suffix	Suffixe de cote
+	Dimension Break	Coupure de cote
+	Dimension Edit	Modifier la cote
+	Dimension Style	Style de cote
+	Dimension Style Overrides	Remplacements du style de cote
+	Discard	Abandonner
+	Dot	Point
+	Dot blank	Point vide
+	Dot small	Petit point
+	Drag Dynamic Grip	Faire glisser la poignée dynamique
+	Drawing Recovery Manager...	Gestionnaire de récupération de dessins...
+	Dynamic	Dynamique
+	Dynamic Block Data	Données du bloc dynamique
+	Dynamic Block Grips	Poignées du bloc dynamique
+	Dynamic Block Reference	Référence de bloc dynamique
+	ENTER	ENTRÉE
+	Edit Array	Modifier le réseau
+	Edit Multileader	Modifier le repère multiple
+	Edit Table Cell	Modifier la cellule du tableau
+	Edit…	Modifier…
+	End Object Isolation	Terminer l'isolement des objets
+	Evaluate	Évaluer
+	Evaluate LISP	Évaluer du LISP
+	Exactly	Exactement
+	Exclude:	Exclure :
+	Explode Attributes to Text	Décomposer les attributs en texte
+	Export Comparison	Exporter la comparaison
+	Export Table	Exporter le tableau
+	Ext line color	Couleur des lignes d'attache
+	Ext line ext	Dépassement des lignes d'attache
+	Ext line length	Longueur des lignes d'attache
+	Ext line lineweight	Épaisseur des lignes d'attache
+	Ext line offset	Décalage des lignes d'attache
+	Extended Trim	Ajustement étendu
+	External Reference	Référence externe
+	External References	Références externes
+	Fill angle	Angle à remplir
+	Font	Police
+	Fraction format	Format des fractions
+	Gradians	Grades
+	Grid snap	Accrochage à la grille
+	Grip Edit	Modification par poignées
+	Grip Option	Option de poignée
+	Grip size	Taille des poignées
+	Grips	Poignées
+	Group Selection	Sélection de groupe
+	Groups	Groupes
+	Hatch Patterns	Motifs de hachures
+	Hatch and Gradient	Hachures et dégradé
+	Hatch origin	Origine des hachures
+	Hatches	Hachures
+	Hemispherical	Hémisphérique
+	Hide dim line 1	Masquer la ligne de cote 1
+	Hide dim line 2	Masquer la ligne de cote 2
+	Hide ext line 1	Masquer la ligne d'attache 1
+	Hide ext line 2	Masquer la ligne d'attache 2
+	History	Historique
+	Hold Shift to add to the selection	Maintenez Maj pour ajouter à la sélection
+	Ignore	Ignorer
+	Implied Loops	Boucles implicites
+	Import PDF...	Importer un PDF...
+	Import and replace	Importer et remplacer
+	Import…	Importer…
+	Indicate selection area	Indiquer la zone de sélection
+	Infer Constraints	Déduire les contraintes
+	Insert Table Formula	Insérer une formule de tableau
+	Insert tab	Insérer une tabulation
+	Integral	Intégrale
+	Interface language	Langue de l'interface
+	Interface scale	Échelle de l'interface
+	Interface theme	Thème de l'interface
+	Inverted	Inversé
+	Island	Îlot
+	Island detection	Détection des îlots
+	Isolate Objects	Isoler les objets
+	Isometric Plane	Plan isométrique
+	Isometric snap	Accrochage isométrique
+	Italic	Italique
+	Items	Éléments
+	JIS	JIS
+	Justification	Justification
+	Justify	Justifier
+	Keep dim line with text	Garder la ligne de cote avec le texte
+	Largest array	Plus grand réseau
+	Layout paper	Papier de la présentation
+	Leading	Zéros de tête
+	Level spacing	Espacement des niveaux
+	Levels	Niveaux
+	Limits	Limites
+	Line space factor	Facteur d'interligne
+	Line space style	Style d'interligne
+	Lines	Lignes
+	Lines & Arrows	Lignes et flèches
+	Load Application...	Charger une application...
+	Lock viewport	Verrouiller la fenêtre
+	Longer click duration:	Durée du clic long :
+	Lower tolerance	Tolérance inférieure
+	Make it a block of this drawing; its layers become NAME$0$LAYER	En faire un bloc de ce dessin ; ses calques deviennent NOM$0$CALQUE
+	Measurement	Mesure
+	Menu Bar	Barre de menus
+	Middle	Milieu
+	Misc	Divers
+	Model background	Arrière-plan de l'espace objet
+	Modify...	Modifier...
+	More than {n} aliases.	Plus de {n} alias.
+	More toolbar commands	Autres commandes de la barre d'outils
+	Multiline Style...	Style de multiligne...
+	Multiline text	Texte multiligne
+	Multiline...	Multiligne...
+	Multiple Insert	Insertion multiple
+	Named Views...	Vues nommées...
+	New UCS	Nouveau SCU
+	New block	Nouveau bloc
+	New style name	Nom du nouveau style
+	New...	Nouveau...
+	Next Change	Modification suivante
+	No alias file loaded. REINIT replaces these aliases with a file's.	Aucun fichier d'alias chargé. REINIT remplace ces alias par ceux d'un fichier.
+	No objects selected and no command running:	Aucun objet sélectionné et aucune commande en cours :
+	Numbered list	Liste numérotée
+	Object selection limit for display of grips	Limite de sélection d'objets pour l'affichage des poignées
+	Object snap aperture	Ouverture de l'accrochage aux objets
+	Object snap marker size	Taille du marqueur d'accrochage aux objets
+	Objects on locked layers	Objets sur des calques verrouillés
+	Objects selected and no command running:	Objets sélectionnés et aucune commande en cours :
+	Oblique	Oblique
+	Obliquing	Inclinaison
+	Open	Ouvrir
+	Open 30	Ouverte 30
+	Open Recent	Ouvrir un fichier récent
+	Open in Block Editor	Ouvrir dans l'éditeur de blocs
+	Options...	Options...
+	Origin	Origine
+	Origin indicator	Indicateur d'origine
+	Origin indicator 2	Indicateur d'origine 2
+	Origin: {x}, {y}	Origine : {x}, {y}
+	Outer	Extérieur
+	Overlay	Superposition
+	Override Current Style: {style}	Remplacer le style courant : {style}
+	Override...	Remplacer...
+	Pick center	Choisir le centre
+	Pickbox size	Taille de la boîte de sélection
+	Plotter Manager	Gestionnaire de traceurs
+	Plotter Manager...	Gestionnaire de traceurs...
+	Polar angle measurement	Mesure de l'angle polaire
+	Polar distance	Distance polaire
+	PolarSnap	Accrochage polaire
+	Polygonal Viewport	Fenêtre polygonale
+	Precision	Précision
+	Prefix and suffix	Préfixe et suffixe
+	Preview	Aperçu
+	Preview of: {style}	Aperçu de : {style}
+	Preview of: {style} (overrides)	Aperçu de : {style} (remplacements)
+	Previous Change	Modification précédente
+	Primary Units	Unités principales
+	Radians	Radians
+	Raster Image Reference...	Référence d'image raster...
+	Raster Images	Images raster
+	Recalculate Table Formulas	Recalculer les formules du tableau
+	Rectangular snap	Accrochage rectangulaire
+	Reference Manager	Gestionnaire de références
+	Reference Name	Nom de la référence
+	References: {n}	Références : {n}
+	Reinitialize	Réinitialiser
+	Relative to last segment	Relatif au dernier segment
+	Reload	Recharger
+	Reload All	Tout recharger
+	Remove Style Overrides	Supprimer les remplacements du style
+	Repeat last command	Répéter la dernière commande
+	Reset to Defaults	Rétablir les valeurs par défaut
+	Right angle	Angle droit
+	Right-Click Customization	Personnalisation du clic droit
+	Right-Click Customization...	Personnalisation du clic droit...
+	Rows	Rangées
+	Run ALIASEDIT with the file's contents using its text parameter.	Lancez ALIASEDIT avec le contenu du fichier dans son paramètre text.
+	Run Script...	Exécuter un script...
+	Save Block	Enregistrer le bloc
+	Save Block As	Enregistrer le bloc sous
+	Save alias	Enregistrer l'alias
+	Save as New Style...	Enregistrer comme nouveau style...
+	Save changes to block "{name}"?	Enregistrer les modifications du bloc « {name} » ?
+	Save new drawings as	Enregistrer les nouveaux dessins en
+	Save to current style	Enregistrer dans le style courant
+	Saved Path	Chemin enregistré
+	Scale List...	Liste des échelles...
+	Selection Area Effect	Effet de la zone de sélection
+	Selection area opacity:	Opacité de la zone de sélection :
+	Selection effect color	Couleur de l'effet de sélection
+	Selection modes	Modes de sélection
+	Selection preview	Aperçu de la sélection
+	Set Current Viewport	Définir la fenêtre courante
+	Shape	Forme
+	Shortcut Menu	Menu contextuel
+	Shortcut Menu: always enabled	Menu contextuel : toujours activé
+	Shortcut Menu: enabled when command options are present	Menu contextuel : activé quand la commande a des options
+	Show Annotative Objects	Afficher les objets annotatifs
+	Show Quick Properties for selected objects	Afficher les propriétés rapides des objets sélectionnés
+	Show and hide the tools of this category	Afficher et masquer les outils de cette catégorie
+	Show grips	Afficher les poignées
+	Snap type	Type d'accrochage
+	Snap, grid, polar tracking and Dynamic Input:	Accrochage, grille, repérage polaire et saisie dynamique :
+	Spherical	Sphérique
+	Style	Style
+	Styles	Styles
+	Styles in use	Styles utilisés
+	Suppress arrows	Supprimer les flèches
+	Symbols and Arrows	Symboles et flèches
+	Table Breaks	Coupures de tableau
+	Tables	Tableaux
+	Text alignment X	Alignement du texte X
+	Text alignment Y	Alignement du texte Y
+	Text and arrows	Texte et flèches
+	Text color	Couleur du texte
+	Text inside	Texte à l'intérieur
+	Text movement	Déplacement du texte
+	Text offset	Décalage du texte
+	Text position X	Position du texte X
+	Text position Y	Position du texte Y
+	Text rotation	Rotation du texte
+	The aperture is how near the cursor must come to a point for an object snap to find it.	L'ouverture est la distance à laquelle le curseur doit s'approcher d'un point pour que l'accrochage aux objets le trouve.
+	To	À
+	Tolerance...	Tolérance...
+	Tolerances	Tolérances
+	Top	Haut
+	Trailing	Zéros de fin
+	Type an alias name.	Saisissez un nom d'alias.
+	UCS	SCU
+	UCS Icon at Origin	Icône SCU à l'origine
+	Underline	Souligné
+	Units Conversion	Conversion d'unités
+	Units of new drawings	Unités des nouveaux dessins
+	Unload	Décharger
+	Unlock viewport	Déverrouiller la fenêtre
+	Unnamed	Sans nom
+	Unsaved changes	Modifications non enregistrées
+	Upper tolerance	Tolérance supérieure
+	Use the style's value	Utiliser la valeur du style
+	Variable	Variable
+	Variables	Variables
+	Version 2000	Version 2000
+	Version 2004	Version 2004
+	Version 2007	Version 2007
+	Version 2010	Version 2010
+	Version 2013	Version 2013
+	Version 2018	Version 2018
+	Viewport is locked	La fenêtre est verrouillée
+	Viewport scale	Échelle de la fenêtre
+	Visual Effect Settings	Paramètres des effets visuels
+	Visual Effect Settings...	Paramètres des effets visuels...
+	When a command is active	Quand une commande est active
+	When no command is active	Quand aucune commande n'est active
+	While a command runs:	Pendant une commande :
+	Window selection color:	Couleur de la sélection par fenêtre :
+	Windows desktop	Bureau Windows
+	With	Avec
+	World	Général
+	Z	Z
+	Zero suppression	Suppression des zéros
+	Zoom Dynamic	Zoom dynamique
+	built-in	intégré
+	milliseconds	millisecondes
+	min	min
+	objects	objets
+	overrides built-in	remplace l'intégré
+	{alias} is already defined; select it and use Edit.	{alias} est déjà défini ; sélectionnez-le et utilisez Modifier.
+	{command} is an unknown command.	{command} est une commande inconnue.
+	{count} differences	{count} différences
+	{n} more warnings; see the command line.	{n} avertissements de plus ; voir la ligne de commande.
+	{property}: that value can't be used here.	{property} : cette valeur ne peut pas être utilisée ici.
+
 # ArtCraft feature naming
 	Additional Tools	Outils supplémentaires
 	HVAC	CVC
@@ -1177,8 +1549,6 @@
 	Architecture	Architecture
 	Walls	Murs
 	Edit Wall	Modifier le mur
-	Style	Style
-	Justification	Justification
 	Height (mm)	Hauteur (mm)
 	Select walls	Sélectionnez des murs
 	Enter wall style name	Entrez le nom du style de mur
@@ -1286,7 +1656,6 @@
 	section	section
 	size	taille
 	Round	Ronde
-	Styles	Styles
 	Name of the new style	Nom du nouveau style
 	Create	Créer
 	New style (copy of the selected one)	Nouveau style (copie de celui choisi)
@@ -1297,7 +1666,6 @@
 	Total thickness	Épaisseur totale
 	A standard style: Apply keeps a copy of it in the drawing.	Style standard : Appliquer en garde une copie dans le dessin.
 	Modified	Modifié
-	Apply	Appliquer
 	Thickness (mm)	Épaisseur (mm)
 	Function	Fonction
 	Priority	Priorité
@@ -1662,7 +2030,6 @@
 	The shaft where the pipes of a floor go up or down, with the pipes it holds (chilled water, hot water, change-over, condensate, refrigerant links). The pipes of the floor that end in the shaft, or start in it, are read through it.	La trémie où les tuyaux d'un étage montent ou descendent, avec les tuyaux qu'elle contient (eau glacée, eau chaude, change-over, condensats, liaisons frigorifiques). Les tuyaux de l'étage qui finissent dans la trémie, ou y commencent, sont lus à travers elle.
 	Add a line	Ajouter une ligne
 	Remove a line	Retirer une ligne
-	Lines	Lignes
 	Line {n} {tag}: {what}	Ligne {n} {tag} : {what}
 	Line {n} {tag}: carried to the other floors ({unit})	Ligne {n} {tag} : porté vers les autres étages ({unit})
 	Line {n} {tag}: carried here	Ligne {n} {tag} : porté ici
@@ -2089,355 +2456,117 @@
 	Exhaust air flow (m³/h)	Débit de rejet (m³/h)
 	Flow set by	Débit fixé par
 	Pressure (Pa)	Pression (Pa)
-	Add Current Scale	Ajouter l'échelle courante
-	Add/Delete Scales...	Ajouter/supprimer des échelles...
-	Align Multileaders	Aligner les repères multiples
 	All Annotation Objects	Tous les objets d'annotation
-	All Scales	Toutes les échelles
-	Analyze Usage	Analyser l'utilisation
-	Annotative Object Scale	Échelle des objets annotatifs
-	Annotative Update	Mise à jour annotative
 	Bind...	Fusionner...
 	Break-line Symbol	Symbole de ligne de rupture
 	Bring Above Objects	Placer au-dessus des objets
 	Bring Annotations to Front	Annotations au premier plan
-	Change	Modifier
-	Change Properties	Modifier les propriétés
 	Clip	Détourer
 	Clip Viewport	Détourer la fenêtre
 	Clip Xref	Détourer la xref
 	Close Array Editing	Fermer l'édition du réseau
-	Close Block Editor	Fermer l'éditeur de blocs
-	Close Comparison	Fermer la comparaison
 	Collect	Regrouper
 	Collect Multileaders	Regrouper les repères multiples
 	Command Aliases	Alias de commandes
-	Compare Drawings...	Comparer des dessins...
-	Convert Text to Mtext	Convertir le texte en texte multiligne
-	Count List	Liste de comptage
-	Count Table	Tableau de comptage
 	Current Scale Only	Échelle courante seulement
-	Customize	Personnaliser
 	DView	Vue dynamique
-	DWG Reference...	Référence DWG...
 	DXF In	Importer DXF
 	DXF Out	Exporter DXF
-	Data Extraction...	Extraction de données...
 	Data Link...	Liaison de données...
-	Degrees of Freedom	Degrés de liberté
-	Delete Current Scale	Supprimer l'échelle courante
-	Dimension Break	Coupure de cote
-	Dimension Edit	Modifier la cote
 	Dimension Objects Only	Objets de cotation seulement
-	Drag Dynamic Grip	Faire glisser la poignée dynamique
-	Drawing Recovery Manager...	Gestionnaire de récupération de dessins...
-	Dynamic	Dynamique
-	Dynamic Block Data	Données du bloc dynamique
-	Dynamic Block Grips	Poignées du bloc dynamique
-	Dynamic Block Reference	Référence de bloc dynamique
-	Edit Array	Modifier le réseau
 	Edit Command Aliases (PGP)...	Modifier les alias de commandes (PGP)...
-	Edit Multileader	Modifier le repère multiple
-	Edit Table Cell	Modifier la cellule du tableau
-	End Object Isolation	Terminer l'isolement des objets
-	Evaluate LISP	Évaluer du LISP
-	Explode Attributes to Text	Décomposer les attributs en texte
-	Export Comparison	Exporter la comparaison
-	Export Table	Exporter le tableau
-	External Reference	Référence externe
-	External References	Références externes
 	Generate Boundary	Générer la frontière
-	Grip Edit	Modification par poignées
-	Grip Option	Option de poignée
 	Group Options	Options du groupe
-	Group Selection	Sélection de groupe
-	Hatch Patterns	Motifs de hachures
 	Hatch Pick	Choix de hachures
 	Hide Objects	Masquer les objets
-	Implied Loops	Boucles implicites
-	Infer Constraints	Déduire les contraintes
-	Insert Table Formula	Insérer une formule de tableau
 	Inspection	Inspection
-	Isolate Objects	Isoler les objets
-	Isometric Plane	Plan isométrique
 	Jogged	Avec coude
 	Jogged Linear	Linéaire avec coude
 	Leaders Only	Repères seulement
-	Load Application...	Charger une application...
 	Move/Copy/Rotate	Déplacer/Copier/Pivoter
-	Multiline Style...	Style de multiligne...
-	Multiline...	Multiligne...
-	Multiple Insert	Insertion multiple
-	Named Views...	Vues nommées...
-	Next Change	Modification suivante
-	Oblique	Oblique
 	Open Xref	Ouvrir la xref
-	Options...	Options...
 	Parameters	Paramètres
 	Plot Window	Tracer une fenêtre
-	Plotter Manager	Gestionnaire de traceurs
-	Plotter Manager...	Gestionnaire de traceurs...
-	Polygonal Viewport	Fenêtre polygonale
-	Previous Change	Modification précédente
 	Quick Leader	Repère rapide
 	QuickCalc Pick	Choisir pour QuickCalc
-	Raster Image Reference...	Référence d'image raster...
-	Raster Images	Images raster
-	Recalculate Table Formulas	Recalculer les formules du tableau
-	Reference Manager	Gestionnaire de références
-	Reinitialize	Réinitialiser
-	Run Script...	Exécuter un script...
-	Save Block	Enregistrer le bloc
-	Save Block As	Enregistrer le bloc sous
 	Save Layout as Template	Enregistrer la présentation comme modèle
-	Scale List...	Liste des échelles...
 	Select Similar	Sélectionner similaire
 	Send Hatches to Back	Hachures à l'arrière-plan
 	Send Under Objects	Placer sous les objets
-	Set Current Viewport	Définir la fenêtre courante
 	Set Dynamic Property	Définir une propriété dynamique
 	Set Table Cell Style	Définir le style de cellule du tableau
 	Sheet Books to PDF...	Recueils de feuilles vers PDF...
-	Show Annotative Objects	Afficher les objets annotatifs
 	Solid Editing	Édition de solides
 	Synchronize Multiple-scale Positions	Synchroniser les positions à échelles multiples
-	Table Breaks	Coupures de tableau
 	Table Cell Style	Style de cellule du tableau
 	Text Objects Only	Objets texte seulement
-	Tolerance...	Tolérance...
 	Update Data Links	Mettre à jour les liaisons de données
 	Who Has	Qui l'utilise
 	Xref	Xref
 	Xref Clip Frame	Cadre de détourage de xref
-	Zoom Dynamic	Zoom dynamique
 	Zoom Realtime	Zoom temps réel
-	Add…	Ajouter…
-	Additional angles	Angles supplémentaires
 	Add: Pick points	Ajouter : Choisir des points
 	Add: Select objects	Ajouter : Sélectionner des objets
 	A drawing opened from a file keeps that file's format.	Un dessin ouvert depuis un fichier garde le format de ce fichier.
-	Alias	Alias
 	Aliases are saved in your CADCraft profile and survive restarts.	Les alias sont enregistrés dans votre profil CADCraft et survivent aux redémarrages.
-	Alias file: {file}	Fichier d'alias : {file}
-	{alias} is already defined; select it and use Edit.	{alias} est déjà défini ; sélectionnez-le et utilisez Modifier.
 	An array that would create more objects than this is refused.	Un réseau qui créerait plus d'objets que cette limite est refusé.
-	Associative	Associatif
 	Attach DWG...	Attacher un DWG...
-	Automatic save every	Enregistrement automatique toutes les
-	Automatic save file location	Emplacement des fichiers d'enregistrement automatique
-	A variable name starts with a letter and has only letters, digits and _	Un nom de variable commence par une lettre et ne contient que des lettres, des chiffres et _
-	Backup copy	Copie de sauvegarde
 	Bind	Fusionner
-	Block to create or edit	Bloc à créer ou à modifier
 	Both	Les deux
-	Bottom left	En bas à gauche
-	Bottom right	En bas à droite
 	Boundaries	Frontières
 	Boundaries picked: {n}	Frontières choisies : {n}
-	built-in	intégré
-	Bulleted list	Liste à puces
 	CADCraft keeps these preferences, object snap modes and drafting toggles for your user account and restores them when it starts.	CADCraft conserve ces préférences, les modes d'accrochage aux objets et les bascules de dessin pour votre compte et les rétablit au démarrage.
-	Centered	Centré
-	Changed: {n}	Modifiés : {n}
 	Changes apply at once and are kept for next time.	Les changements s'appliquent tout de suite et sont conservés pour la prochaine fois.
-	Choose the command the alias starts.	Choisissez la commande que lance l'alias.
-	Clear History	Effacer l'historique
 	Click the ruler to add a tab stop, right-click to remove one	Cliquez sur la règle pour ajouter un taquet de tabulation, clic droit pour en retirer un
-	Click to set new origin	Cliquez pour définir la nouvelle origine
-	Close {panel}	Fermer {panel}
-	Close panel	Fermer le panneau
-	Collapse Palettes	Réduire les palettes
-	Color 1	Couleur 1
-	Color 2	Couleur 2
-	Command	Commande
-	{command} is an unknown command.	{command} est une commande inconnue.
-	Command line history	Historique de la ligne de commande
-	Command Mode	Mode commande
 	Constant	Constant
-	Convert	Convertir
-	Copy as JSON	Copier en JSON
-	Create backup copy with each save	Créer une copie de sauvegarde à chaque enregistrement
-	Create separate hatches	Créer des hachures séparées
-	Crosshair size	Taille du réticule
 	Crossing selection color:	Couleur de la sélection par intersection :
-	Curved	Courbe
 	Dash	Tiret
-	Default Mode	Mode par défaut
-	Default save version	Version d'enregistrement par défaut
 	Default to boundary extents	Étendue de la frontière par défaut
-	Define each corner of the selection window with a separate click.	Définissez chaque coin de la fenêtre de sélection par un clic distinct.
-	Degrees of freedom: {n}	Degrés de liberté : {n}
-	Detach	Détacher
-	Discard	Abandonner
 	Drawings with no file yet are saved in the default version. 0 minutes turns automatic save off.	Les dessins sans fichier sont enregistrés dans la version par défaut. 0 minute désactive l'enregistrement automatique.
-	Edit…	Modifier…
 	Edit Block Definition	Modifier la définition du bloc
 	Edit Mode	Mode d'édition
-	ENTER	ENTRÉE
-	Evaluate	Évaluer
-	Exclude:	Exclure :
-	Font	Police
 	Get from the Drawing	Prendre dans le dessin
-	Grid snap	Accrochage à la grille
-	Grips	Poignées
-	Grip size	Taille des poignées
-	Groups	Groupes
-	Hatch and Gradient	Hachures et dégradé
-	Hatches	Hachures
-	Hatch origin	Origine des hachures
-	Hemispherical	Hémisphérique
-	History	Historique
-	Hold Shift to add to the selection	Maintenez Maj pour ajouter à la sélection
-	Ignore	Ignorer
 	Imperial (inches)	Impérial (pouces)
-	Import…	Importer…
-	Import and replace	Importer et remplacer
 	Importing a file replaces your {n} aliases, and any changes not applied yet.	L'importation d'un fichier remplace vos {n} alias, ainsi que les changements non encore appliqués.
 	Import: there is no file dialog here; run ALIASEDIT with the file's contents using its text parameter.	Importer : il n'y a pas de boîte de dialogue de fichier ici ; lancez ALIASEDIT avec le contenu du fichier dans son paramètre text.
-	Indicate selection area	Indiquer la zone de sélection
 	Insertion point	Point d'insertion
-	Insert tab	Insérer une tabulation
-	Interface language	Langue de l'interface
-	Interface scale	Échelle de l'interface
-	Interface theme	Thème de l'interface
-	Inverted	Inversé
-	Island	Îlot
-	Island detection	Détection des îlots
-	Isometric snap	Accrochage isométrique
-	Italic	Italique
-	Justify	Justifier
 	Keep my aliases	Garder mes alias
 	Keep the system cursor visible over the drawing area	Garder le curseur du système visible au-dessus de la zone de dessin
-	Largest array	Plus grand réseau
-	Layout paper	Papier de la présentation
-	Lock viewport	Verrouiller la fenêtre
-	Longer click duration:	Durée du clic long :
-	Make it a block of this drawing; its layers become NAME$0$LAYER	En faire un bloc de ce dessin ; ses calques deviennent NOM$0$CALQUE
 	Make it a block of this drawing, keeping its layer names	En faire un bloc de ce dessin, en gardant les noms de ses calques
 	Metric (millimetres)	Métrique (millimètres)
-	milliseconds	millisecondes
-	min	min
-	Model background	Arrière-plan de l'espace objet
-	More than {n} aliases.	Plus de {n} alias.
-	More toolbar commands	Autres commandes de la barre d'outils
 	Multiline: edit it with Edit Attributes	Multiligne : modifiez-le avec Modifier les attributs
-	Multiline text	Texte multiligne
 	New and the first drawing at startup use these units unless a default template is set (QNEWTEMPLATE).	Un nouveau dessin et le premier dessin au démarrage utilisent ces unités, sauf si un modèle par défaut est défini (QNEWTEMPLATE).
-	New block	Nouveau bloc
-	{n} more warnings; see the command line.	{n} avertissements de plus ; voir la ligne de commande.
-	No alias file loaded. REINIT replaces these aliases with a file's.	Aucun fichier d'alias chargé. REINIT remplace ces alias par ceux d'un fichier.
 	No external references are attached.	Aucune référence externe n'est attachée.
-	No objects selected and no command running:	Aucun objet sélectionné et aucune commande en cours :
-	Numbered list	Liste numérotée
 	Object grouping	Regroupement d'objets
-	objects	objets
-	Object selection limit for display of grips	Limite de sélection d'objets pour l'affichage des poignées
-	Object snap aperture	Ouverture de l'accrochage aux objets
-	Object snap marker size	Taille du marqueur d'accrochage aux objets
 	Object Snap Tracking Settings	Paramètres du repérage d'accrochage aux objets
-	Objects on locked layers	Objets sur des calques verrouillés
-	Objects selected and no command running:	Objets sélectionnés et aucune commande en cours :
 	Only in {name}: {n}	Seulement dans {name} : {n}
 	Only in this drawing: {n}	Seulement dans ce dessin : {n}
-	Open	Ouvrir
-	Open in Block Editor	Ouvrir dans l'éditeur de blocs
-	Origin: {x}, {y}	Origine : {x}, {y}
-	Outer	Extérieur
 	Over-constrained	Sur-contraint
-	Overlay	Superposition
 	Overline	Surlignage
-	overrides built-in	remplace l'intégré
 	Paste to Command Line	Coller dans la ligne de commande
-	Pickbox size	Taille de la boîte de sélection
-	Polar angle measurement	Mesure de l'angle polaire
-	Polar distance	Distance polaire
-	PolarSnap	Accrochage polaire
-	Preview	Aperçu
-	Rectangular snap	Accrochage rectangulaire
-	Reference Name	Nom de la référence
-	References: {n}	Références : {n}
-	Relative to last segment	Relatif au dernier segment
-	Reload	Recharger
-	Reload All	Tout recharger
-	Repeat last command	Répéter la dernière commande
 	Reset keeps the interface language.	La réinitialisation garde la langue de l'interface.
-	Reset to Defaults	Rétablir les valeurs par défaut
-	Right-Click Customization	Personnalisation du clic droit
-	Right-Click Customization...	Personnalisation du clic droit...
-	Run ALIASEDIT with the file's contents using its text parameter.	Lancez ALIASEDIT avec le contenu du fichier dans son paramètre text.
-	Save alias	Enregistrer l'alias
-	Save changes to block "{name}"?	Enregistrer les modifications du bloc « {name} » ?
-	Saved Path	Chemin enregistré
-	Save new drawings as	Enregistrer les nouveaux dessins en
 	Screen magnifiers, screen readers and recorders follow the system cursor.	Les loupes d'écran, les lecteurs d'écran et les enregistreurs suivent le curseur du système.
 	Select boundaries to remove	Sélectionner les frontières à retirer
 	Selected Objects Effect	Effet des objets sélectionnés
-	Selection Area Effect	Effet de la zone de sélection
-	Selection area opacity:	Opacité de la zone de sélection :
 	Selection color	Couleur de sélection
-	Selection effect color	Couleur de l'effet de sélection
-	Selection modes	Modes de sélection
-	Selection preview	Aperçu de la sélection
 	Selection Preview Effect	Effet d'aperçu de la sélection
 	Selection Preview Filter	Filtre d'aperçu de la sélection
 	Select objects first, then choose a command	Sélectionnez d'abord des objets, puis choisissez une commande
 	Select using two clicks only	Sélectionner avec deux clics seulement
-	Shape	Forme
-	Shortcut Menu	Menu contextuel
-	Shortcut Menu: always enabled	Menu contextuel : toujours activé
-	Shortcut Menu: enabled when command options are present	Menu contextuel : activé quand la commande a des options
-	Show and hide the tools of this category	Afficher et masquer les outils de cette catégorie
 	Show command prompting near the crosshairs	Afficher les invites de commande près du réticule
-	Show grips	Afficher les poignées
 	Show in Tool Sets	Afficher dans les ensembles d'outils
-	Show Quick Properties for selected objects	Afficher les propriétés rapides des objets sélectionnés
-	Snap, grid, polar tracking and Dynamic Input:	Accrochage, grille, repérage polaire et saisie dynamique :
-	Snap type	Type d'accrochage
 	Specified origin	Origine indiquée
-	Spherical	Sphérique
-	Tables	Tableaux
-	Text color	Couleur du texte
-	The aperture is how near the cursor must come to a point for an object snap to find it.	L'ouverture est la distance à laquelle le curseur doit s'approcher d'un point pour que l'accrochage aux objets le trouve.
 	Thicken	Épaissir
 	Time-sensitive right-click: a quick click is Enter, holding opens the menu	Clic droit sensible à la durée : un clic bref vaut Entrée, un clic maintenu ouvre le menu
-	To	À
 	Track orthogonally only	Repérer en orthogonal seulement
 	Track using all polar angle settings	Repérer avec tous les angles polaires
 	Turned off, a right-click while a command runs does what Right-Click Customization sets for Command mode.	Désactivé, un clic droit pendant une commande fait ce que la personnalisation du clic droit définit pour le mode commande.
 	Turn on time-sensitive right-click	Activer le clic droit sensible à la durée
-	Type an alias name.	Saisissez un nom d'alias.
-	Underline	Souligné
-	Units Conversion	Conversion d'unités
-	Units of new drawings	Unités des nouveaux dessins
-	Unload	Décharger
-	Unlock viewport	Déverrouiller la fenêtre
-	Unsaved changes	Modifications non enregistrées
 	Use current origin	Utiliser l'origine actuelle
-	Variables	Variables
-	Viewport is locked	La fenêtre est verrouillée
-	Viewport scale	Échelle de la fenêtre
-	Visual Effect Settings	Paramètres des effets visuels
-	Visual Effect Settings...	Paramètres des effets visuels...
-	When a command is active	Quand une commande est active
-	When no command is active	Quand aucune commande n'est active
-	While a command runs:	Pendant une commande :
 	While a command runs, a quick click is Enter and a longer click opens the shortcut menu.	Pendant une commande, un clic bref vaut Entrée et un clic long ouvre le menu contextuel.
-	Window selection color:	Couleur de la sélection par fenêtre :
 	Xrefs	Xrefs
-	3D Mouse...	Souris 3D...
-	3D Mouse Navigation	Navigation à la souris 3D
 	Calibrate 3D Mouse	Étalonner la souris 3D
-	Clear Command History	Effacer l'historique des commandes
-	Clear Recent Files	Effacer les fichiers récents
-	Default Save Version	Version d'enregistrement par défaut
 	New from Template...	Nouveau à partir d'un modèle...
-	Open Recent	Ouvrir un fichier récent
-	Version 2000	Version 2000
-	Version 2004	Version 2004
-	Version 2007	Version 2007
-	Version 2010	Version 2010
-	Version 2013	Version 2013
-	Version 2018	Version 2018
 	Open (Ctrl+O)	Ouvrir (Ctrl+O)
 	Save (Ctrl+S)	Enregistrer (Ctrl+S)
 	Undo (Ctrl+Z)	Annuler (Ctrl+Z)
@@ -2970,7 +3099,6 @@
 	Save your work. Autosave tries again after the SAVETIME interval; its folder is in Options.	Enregistrez votre travail. L'enregistrement automatique réessaie après l'intervalle SAVETIME ; son dossier est dans les Options.
 	Graphics error	Erreur graphique
 	Autosave failed	L'enregistrement automatique a échoué
-	Precision	Précision
 	Units to scale inserted content	Unités de mise à l'échelle du contenu inséré
 	Drawing Units	Unités du dessin
 	Part of CADCraft failed, and the app kept running.	Une partie de CADCraft a échoué, et l'application a continué de fonctionner.
@@ -2998,7 +3126,6 @@
 	Distance tolerance	Tolérance de distance
 	Angle tolerance (degrees)	Tolérance d'angle (degrés)
 	Draw new objects with the selected linetype	Dessiner les nouveaux objets avec le type de ligne sélectionné
-	New style name	Nom du nouveau style
 	PDF on the paper chosen below	PDF au format de papier choisi ci-dessous
 	Device properties are not configurable yet.	Les propriétés du périphérique ne sont pas encore configurables.
 	File plotters produce one drawing per output file.	Les traceurs de fichiers produisent un dessin par fichier de sortie.
@@ -3798,7 +3925,6 @@ echo	Walls are drawn as the style has them.	Les murs sont dessinés comme le sty
 	Decimal Degrees	Degrés décimaux
 	Deg/Min/Sec	Deg/Min/Sec
 	Grads	Grades
-	Radians	Radians
 	Surveyor's Units	Unités du géomètre
 	Unitless	Sans unité
 	Inches	Pouces
@@ -3875,7 +4001,6 @@ echo	{layers} layer(s) and {pipes} pipe(s) redrawn.	{layers} calque(s) et {pipes
 	Above the cable	Au-dessus du câble
 	Below the cable	Sous le câble
 	Label of the cables	Étiquette des câbles
-	Above	Au-dessus
 	Below	Dessous
 	Show the label	Afficher l'étiquette
 	Line {n}: direction	Ligne {n} : sens
@@ -3900,52 +4025,26 @@ echo	{layers} layer(s) and {pipes} pipe(s) redrawn.	{layers} calque(s) et {pipes
 	Save these settings in the layout's page setup	Enregistre ces réglages dans la mise en page
 	Set Size Relative to Screen	Définir la taille relative à l'écran
 	Set Size in Absolute Units	Définir la taille en unités absolues
-	Unnamed	Sans nom
 	World (WCS)	Monde (SCG)
 	Page setup of {name}	Mise en page de {name}
 	A dimension style with this name already exists.	Un style de cotation de ce nom existe déjà.
-	All properties of {style}	Toutes les propriétés de {style}
-	All styles	Tous les styles
-	Alternate Units	Unités alternatives
-	Annotative	Annotatif
-	Compare	Comparer
 	Compare Dimension Styles	Comparer les styles de cotation
-	Compare...	Comparer...
 	Create New Dimension Style	Créer un style de cotation
 	Current dimension style: {style}	Style de cotation courant : {style}
 	DXF 2007 and later keep them. Use Save As to keep them in the drawing.	Le DXF 2007 et les suivants les conservent. Utilisez Enregistrer sous pour les garder dans le dessin.
 	DXF 2013 and later keep them. Use Save As to keep them in the drawing.	Le DXF 2013 et les suivants les conservent. Utilisez Enregistrer sous pour les garder dans le dessin.
 	Dimension Style Manager	Gestionnaire des styles de cotation
 	Fit	Ajustement
-	Leading	Zéros de tête
 	Modify Dimension Style: {style}	Modifier le style de cotation : {style}
-	Modify...	Modifier...
 	New Dimension Style: {style}	Nouveau style de cotation : {style}
-	New...	Nouveau...
-	Override Current Style: {style}	Remplacer le style courant : {style}
-	Override...	Remplacer...
 	Overrides the dimension style. Right-click to use the style's value.	Remplace le style de cotation. Clic droit pour reprendre la valeur du style.
 	Paper units	Unités du papier
-	Preview of: {style}	Aperçu de : {style}
-	Preview of: {style} (overrides)	Aperçu de : {style} (remplacements)
-	Primary Units	Unités principales
-	Save to current style	Enregistrer dans le style courant
 	Some of these dimensions take their text height from a fixed-height text style.	Certaines de ces cotes prennent la hauteur de leur texte d'un style de texte à hauteur fixe.
 	Start with	Commencer avec
-	Styles in use	Styles utilisés
-	Symbols and Arrows	Symboles et flèches
-	Tolerances	Tolérances
-	Trailing	Zéros de fin
-	Use the style's value	Utiliser la valeur du style
-	Variable	Variable
 	What one paper-space unit is on this layout	Ce que vaut une unité de l'espace papier sur cette mise en page
-	With	Avec
 	With no command running, a quick click repeats the last command or runs what was typed.	Sans commande en cours, un clic rapide répète la dernière commande ou exécute ce qui est tapé.
-	{count} differences	{count} différences
 	{count} more types	{count} types de plus
 	{n} more files could not be opened; the command line lists them.	{n} autres fichiers n'ont pas pu être ouverts ; la ligne de commande les liste.
-	{property}: that value can't be used here.	{property} : cette valeur ne peut pas être utilisée ici.
-	<style overrides>	<remplacements du style>
 	Add a revision	Ajouter un indice
 	Checked by	Vérifié par
 	Choose a picture...	Choisir une image...
@@ -4062,18 +4161,6 @@ echo	Current settings: Usage = {a}, Size = {b}	Paramètres actuels : Usage = {a}
 	Show the flow	Afficher le débit
 	Area of the outline	Surface du contour
 	Name, thickness and elevation	Nom, épaisseur et niveau
-	3 Point	3 points
-	Dimension Style	Style de cote
-	Dimension Style Overrides	Remplacements du style de cote
-	Menu Bar	Barre de menus
-	New UCS	Nouveau SCU
-	Origin	Origine
-	Remove Style Overrides	Supprimer les remplacements du style
-	Save as New Style...	Enregistrer comme nouveau style...
-	UCS	SCU
-	UCS Icon at Origin	Icône SCU à l'origine
-	World	Général
-	Z	Z
 	An opening's width and height are more than 0 and at most {MAX_OPENING_MM} mm.	La largeur et la hauteur d'une ouverture sont supérieures à 0 et au plus de {MAX_OPENING_MM} mm.
 echo	An opening's width and height are more than 0 and at most {MAX_OPENING_MM} mm.	La largeur et la hauteur d'une ouverture sont supérieures à 0 et au plus de {MAX_OPENING_MM} mm.
 	An opening's sill is 0 to {MAX_OPENING_MM} mm.	L'allège d'une ouverture est de 0 à {MAX_OPENING_MM} mm.
@@ -4558,8 +4645,6 @@ echo	Save changes to block "{name}"?	Enregistrer les modifications du bloc « {n
 	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Capture hatch tile	Capturer le motif de hachure
-	Extended Trim	Ajustement étendu
-	Import PDF...	Importer un PDF...
 	New Layout from Area...	Nouvelle présentation depuis une zone...
 	Next Drawing	Dessin suivant
 	Open Provider File	Ouvrir un fichier du fournisseur
@@ -5089,7 +5174,6 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Shown	Affichés
 	New level	Nouveau niveau
 	Floor (mm)	Sol (mm)
-	Levels	Niveaux
 	Edit Level	Modifier le niveau
 	Delete Level	Supprimer le niveau
 	Set Level	Mettre sur un niveau
@@ -5223,7 +5307,6 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Specify the lower left corner of the field	Indiquez le coin inférieur gauche du champ
 	Module	Module
 	Support	Support
-	Rows	Rangées
 	Gap between modules (mm)	Jeu entre modules (mm)
 	Tilt (°)	Inclinaison (°)
 	Azimuth (°, 180 south)	Azimut (°, 180 sud)
@@ -5683,7 +5766,6 @@ echo	The name of a window style has at most {MAX_STYLE_NAME} characters.	Le nom 
 	Dwelling (Ø80)	Logement (Ø80)
 	Another diameter	Autre diamètre
 	Ducts of	Gaines pour
-	Limits	Limites
 	Smallest diameter (mm)	Plus petit diamètre (mm)
 	Main duct (m/s at the most)	Gaine principale (m/s au plus)
 	Branch (m/s at the most)	Antenne (m/s au plus)
@@ -6285,13 +6367,7 @@ echo	… and {a} more	… et {a} autres
 echo	Isometric view: {a} runs, {b} changes of level, {c} m	Vue isométrique : {a} tronçons, {b} changements de niveau, {c} m
 echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else at zero. Type it in Properties.	{a} tronçon(s) n'ont pas d'altitude : dessinés au niveau de celui qu'ils rejoignent, sinon à zéro. Tapez-la dans Propriétés.
 	Row spacing	Espacement des lignes
-	Level spacing	Espacement des niveaux
 	Row elevation	Élévation des lignes
-	Column spacing	Espacement des colonnes
-	Pick center	Choisir le centre
-	Items	Éléments
-	Angle between	Angle entre
-	Fill angle	Angle à remplir
 	Rotate items	Tourner les éléments
 	Select objects first	Sélectionnez d'abord des objets
 	ATTEDIT: another command is still active.	ATTEDIT : une autre commande est encore active.
@@ -6433,11 +6509,8 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 	X offset (mm)	Décalage X (mm)
 	Y offset (mm)	Décalage Y (mm)
 	Offsets must be within ±100000 mm	Les décalages doivent être entre -100000 et 100000 mm
-	Lines & Arrows	Lignes et flèches
 	Alt prefix	Préfixe alternatif
 	Alt suffix	Suffixe alternatif
-	Dim prefix	Préfixe de cote
-	Dim suffix	Suffixe de cote
 	AI Agents	Agents d'IA
 	3D mouse input is unavailable on this platform	La souris 3D n'est pas prise en charge sur ce système
 	No supported 3D mouse found	Aucune souris 3D prise en charge trouvée
@@ -6474,72 +6547,30 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 	At Ext Line 2	Près de la ligne d'attache 2
 	Over Ext Line 1	Sur la ligne d'attache 1
 	Over Ext Line 2	Sur la ligne d'attache 2
-	JIS	JIS
-	Text and arrows	Texte et flèches
-	Arrows	Flèches
-	Best fit	Meilleur ajustement
-	Keep dim line with text	Garder la ligne de cote avec le texte
 	Move text, add leader	Déplacer le texte, ajouter une ligne de repère
 	Move text, no leader	Déplacer le texte, sans ligne de repère
-	Windows desktop	Bureau Windows
 	Architectural stacked	Architecturales superposées
 	Fractional stacked	Fractionnaires superposées
-	Decimal degrees	Degrés décimaux
-	Degrees Minutes Seconds	Degrés minutes secondes
-	Gradians	Grades
 	Horizontal stacking	Superposition horizontale
 	Diagonal stacking	Superposition diagonale
 	Not stacked	Sans superposition
-	Bottom	Bas
-	Middle	Milieu
-	Top	Haut
-	Before text	Avant le texte
-	Above text	Au-dessus du texte
-	Arrow 1	Flèche 1
-	Arrow 2	Flèche 2
 	Arrowheads	Flèches des cotes
-	Arrow size	Taille des flèches
 	Tick size	Taille des traits obliques
-	Dim line color	Couleur de la ligne de cote
-	Dim line linetype	Type de ligne de la ligne de cote
-	Dim line lineweight	Épaisseur de la ligne de cote
-	Dim line ext	Dépassement de la ligne de cote
-	Hide dim line 1	Masquer la ligne de cote 1
-	Hide dim line 2	Masquer la ligne de cote 2
-	Ext line color	Couleur des lignes d'attache
 	Ext line 1 linetype	Type de ligne de l'attache 1
 	Ext line 2 linetype	Type de ligne de l'attache 2
-	Ext line lineweight	Épaisseur des lignes d'attache
-	Ext line ext	Dépassement des lignes d'attache
-	Ext line offset	Décalage des lignes d'attache
-	Ext line length	Longueur des lignes d'attache
-	Hide ext line 1	Masquer la ligne d'attache 1
-	Hide ext line 2	Masquer la ligne d'attache 2
-	Center mark size	Taille de la marque de centre
 	Jog angle	Angle de raccourcissement
-	Arc length symbol	Symbole de longueur d'arc
 	Leader arrow	Flèche de la ligne de repère
-	Baseline spacing	Espacement des lignes de base
-	Text offset	Décalage du texte
 	Text outside align	Texte extérieur horizontal
 	Text pos hor	Position horizontale du texte
 	Text pos vert	Position verticale du texte
 	Text inside align	Texte intérieur horizontal
 	Text vertical position	Hauteur du texte sur la ligne
-	Dim line forced	Ligne de cote forcée
-	Suppress arrows	Supprimer les flèches
 	Dim scale overall	Échelle générale des cotes
-	Text inside	Texte à l'intérieur
-	Text movement	Déplacement du texte
-	Decimal separator	Séparateur décimal
 	Dim roundoff	Arrondi des cotes
 	Dim scale linear	Échelle des longueurs
 	Dim units	Unités des cotes
-	Fraction format	Format des fractions
 	Angle format	Format des angles
 	Angle precision	Précision des angles
-	Prefix and suffix	Préfixe et suffixe
-	Zero suppression	Suppression des zéros
 	Angular zero suppression	Suppression des zéros (angles)
 	Alt enabled	Unités alternatives affichées
 	Alt format	Format alternatif
@@ -6548,50 +6579,20 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 	Alt round	Arrondi alternatif
 	Alt prefix and suffix	Préfixe et suffixe alternatifs
 	Alt zero suppression	Suppression des zéros (alternatives)
-	Upper tolerance	Tolérance supérieure
-	Lower tolerance	Tolérance inférieure
 	Tolerance precision	Précision des tolérances
 	Tolerance height	Hauteur des tolérances
 	Tolerance pos vert	Position verticale des tolérances
 	Tolerance zero suppression	Suppression des zéros (tolérances)
 	Appearance	Aspect
 	Solid line	Trait continu
-	Architectural tick	Trait oblique architectural
-	At least	Au moins
 	Bottom center	Bas centre
-	Box blank	Carré vide
-	Box filled	Carré plein
-	Closed blank	Fermée vide
-	Closed filled	Fermée pleine
-	Comma	Virgule
-	Datum triangle	Triangle de référence
-	Datum triangle filled	Triangle de référence plein
-	Dot	Point
-	Dot blank	Point vide
-	Dot small	Petit point
-	Exactly	Exactement
-	Integral	Intégrale
 	Line space distance	Distance entre les lignes
-	Line space factor	Facteur d'interligne
-	Line space style	Style d'interligne
-	Measurement	Mesure
 	Middle center	Milieu centre
 	Middle left	Milieu gauche
 	Middle right	Milieu droite
-	Misc	Divers
-	Obliquing	Inclinaison
-	Open 30	Ouverte 30
 	Open arrow	Ouverte
-	Origin indicator	Indicateur d'origine
-	Origin indicator 2	Indicateur d'origine 2
 	Period	Point (séparateur)
-	Right angle	Angle droit
 	Small	Petit
-	Text alignment X	Alignement du texte X
-	Text alignment Y	Alignement du texte Y
-	Text position X	Position du texte X
-	Text position Y	Position du texte Y
-	Text rotation	Rotation du texte
 	Top center	Haut centre
 	Enter pick mode	Saisissez le mode de sélection
 	Enter file name to import	Saisissez le nom du fichier à importer
@@ -6719,3 +6720,214 @@ echo	Resuming {a} command.	Reprise de la commande {a}.
 	Lowest floor	Plancher bas
 echo	  at ({a}, {b}): ducts {c} and {d}	  en ({a}, {b}) : gaines {c} et {d}
 	 (temperature supposed: give outdoorTemp)	 (température supposée : donnez outdoorTemp)
+	Drawing list	Liste des dessins
+	Scroll tabs left	Faire défiler les onglets vers la gauche
+	Scroll tabs right	Faire défiler les onglets vers la droite
+	Lock position	Verrouiller la position
+	Insertion Point	Point d'insertion
+	Specify on-screen	Spécifier à l'écran
+	Text Settings	Paramètres du texte
+	Align below previous attribute definition	Aligner sous la définition d'attribut précédente
+	The tag must not be empty or contain spaces	L'étiquette ne doit être ni vide ni contenir d'espaces
+	Not a positive height: {text}	Hauteur non positive : {text}
+	Not an angle: {text}	Pas un angle : {text}
+	Not a point: {text}	Pas un point : {text}
+	ATTDEF could not start	ATTDEF n'a pas pu démarrer
+	Delta Z	Delta Z
+	Arc length	Longueur d'arc
+	Included angle	Angle décrit
+	Major radius	Grand rayon
+	Minor radius	Petit rayon
+	Segment {n}	Segment {n}
+	Base radius	Rayon de base
+	Top radius	Rayon supérieur
+	Show Menu Bar	Afficher la barre de menus
+	Layout Mode	Mode présentation
+	Show, move, resize and add the model area of every layout	Affiche, déplace, redimensionne et ajoute la zone objet de chaque présentation
+	These clipboard objects are only available in the CADCraft window that copied them.	Ces objets du presse-papiers ne sont disponibles que dans la fenêtre CADCraft qui les a copiés.
+	The picture on the clipboard can't be pasted.	L'image du presse-papiers ne peut pas être collée.
+	Incomplete system clipboard DXF. Paste cancelled.	Le DXF du presse-papiers est incomplet. Collage annulé.
+	Incomplete system clipboard DXF. Using the original drawing copy.	Le DXF du presse-papiers est incomplet. La copie du dessin d'origine est utilisée.
+	Clipboard text is too long for the command line (64 KiB limit)	Le texte du presse-papiers est trop long pour la ligne de commande (limite de 64 Kio)
+	Text Style Manager	Gestionnaire des styles de texte
+	Clear All	Tout désélectionner
+	{selected}/{total} selected	{selected} sur {total} sélectionnés
+	Page Setup	Mise en page
+	Plot Style	Style de tracé
+	Publish to single multi-page PDF	Publier dans un seul PDF de plusieurs pages
+	Add a boundary to enable OK: use {pick} or {select}.	Ajoutez un contour pour activer OK : utilisez {pick} ou {select}.
+	Shift-click: invert this state on all other layers	Maj+clic : inverse cet état sur tous les autres calques
+	The viewport of layout {name} is locked: unlock it to change its area	La fenêtre de la présentation {name} est verrouillée : déverrouillez-la pour changer sa zone
+echo	Layout {a} added.	Présentation {a} ajoutée.
+	Area of layout {name}	Zone de la présentation {name}
+	{name}: draw its area	{name} : dessinez sa zone
+	{name}: no area, click to give it one	{name} : aucune zone, cliquez pour lui en donner une
+	Layout mode: click a rectangle to select it, click a grip and then where to put it, click twice on empty ground to add a layout, double-click to open	Mode présentation : cliquez sur un rectangle pour le sélectionner, cliquez sur une poignée puis à l'endroit voulu, cliquez deux fois dans le vide pour ajouter une présentation, double-cliquez pour ouvrir
+	Layout from Template needs a file system; it is not available in the browser.	La présentation à partir d'un gabarit a besoin d'un système de fichiers ; elle n'est pas disponible dans le navigateur.
+	Another command started while the file dialog was open; choose Layout from Template again.	Une autre commande a démarré pendant que la boîte de fichiers était ouverte ; choisissez de nouveau Présentation à partir d'un gabarit.
+	{n} viewport	{n} fenêtre
+	{n} viewports	{n} fenêtres
+	{n} layout of this name	{n} présentation de ce nom
+	{n} layouts of this name	{n} présentations de ce nom
+	Layout from Template	Présentation à partir d'un gabarit
+	Layouts to add from {file}:	Présentations à ajouter depuis {file} :
+	Select all	Tout sélectionner
+	There is no file system here to open {file} from; choose the file instead.	Il n'y a pas de système de fichiers ici pour ouvrir {file} ; choisissez plutôt le fichier.
+	{name} was not imported: close the open window first.	{name} n'a pas été importé : fermez d'abord la fenêtre ouverte.
+echo	{a}: not loaded, {b}	{a} : non chargé, {b}
+	Text Style Manager requires an active drawing workspace.	Le gestionnaire des styles de texte a besoin d'un dessin ouvert.
+	Ctrl+click or Shift+click pick several layouts	Ctrl+clic ou Maj+clic pour choisir plusieurs présentations
+	{n} layouts selected: a change applies to all of them	{n} présentations sélectionnées : un changement s'applique à toutes
+	Width (in)	Largeur (po)
+	Height (in)	Hauteur (po)
+	Type a size from {min} to {max} in	Tapez une dimension de {min} à {max} po
+	Type a size from {min} to {max} mm	Tapez une dimension de {min} à {max} mm
+	Custom size	Format personnalisé
+	A sheet of the width and height you type	Une feuille de la largeur et de la hauteur que vous tapez
+	Plot several sheets	Tracer plusieurs feuilles
+	All layouts	Toutes les présentations
+	Every layout, in tab order (not the Model tab)	Toutes les présentations, dans l'ordre des onglets (sans l'onglet Objet)
+	Only this one	Seulement celle-ci
+	{n} sheets in one PDF, each with its own page setup (change them in the Page Setup Manager):	{n} feuilles dans un seul PDF, chacune avec sa mise en page (modifiez-les dans le gestionnaire des mises en page) :
+	Type a paper size first	Tapez d'abord un format de papier
+	{sheet} (exports only this sheet)	{sheet} (exporte seulement cette feuille)
+	{sheet} (prints only this sheet)	{sheet} (imprime seulement cette feuille)
+	{n} sheets	{n} feuilles
+	Editing text styles in the dialog.	Modification des styles de texte dans la boîte de dialogue.
+	Save As (file picker)	Enregistrer sous (choix du fichier)
+	The web version has no Bangla font, so the interface stays in English. Use the desktop app for Bangla.	La version web n'a pas de police bengali : l'interface reste en anglais. Utilisez l'application de bureau pour le bengali.
+	No Bangla font is installed, so the interface stays in English. Install one (Nirmala UI or Vrinda) and restart CADCraft to use Bangla.	Aucune police bengali n'est installée : l'interface reste en anglais. Installez-en une (Nirmala UI ou Vrinda) et redémarrez CADCraft pour utiliser le bengali.
+	No Bangla font is installed, so the interface stays in English. Install one (Kohinoor Bangla or Bangla MN) and restart CADCraft to use Bangla.	Aucune police bengali n'est installée : l'interface reste en anglais. Installez-en une (Kohinoor Bangla ou Bangla MN) et redémarrez CADCraft pour utiliser le bengali.
+	No Bangla font is installed, so the interface stays in English. Install one (Noto Sans Bengali or Lohit Bengali) and restart CADCraft to use Bangla.	Aucune police bengali n'est installée : l'interface reste en anglais. Installez-en une (Noto Sans Bengali ou Lohit Bengali) et redémarrez CADCraft pour utiliser le bengali.
+	Object color	Couleur de l'objet
+	Dock the command line below the drawing	Ancrer la ligne de commande sous le dessin
+	Turned off, it floats over the drawing. Drag its top edge to show more or fewer lines.	Désactivée, elle flotte sur le dessin. Faites glisser son bord supérieur pour afficher plus ou moins de lignes.
+	Proxy objects made into blocks or ordinary objects are saved as those, not as the custom objects they were.	Les objets proxy changés en blocs ou en objets ordinaires sont enregistrés ainsi, et non comme les objets personnalisés d'origine.
+	Proxy objects of opened drawings	Objets proxy des dessins ouverts
+	Become ordinary objects	Deviennent des objets ordinaires
+	Become blocks	Deviennent des blocs
+	Stay as they were read	Restent comme ils ont été lus
+	Click empty space to clear the selection	Cliquer dans le vide pour tout désélectionner
+	Turned off, the click starts a selection window and keeps what is selected.	Désactivé, le clic commence une fenêtre de sélection et garde ce qui est sélectionné.
+	Show object details when the cursor rests on an object	Afficher les détails d'un objet quand le curseur reste dessus
+	Editing plot styles in the dialog.	Modification des styles de tracé dans la boîte de dialogue.
+	No file picker available for import.	Aucun sélecteur de fichiers disponible pour l'import.
+	No file picker available for export.	Aucun sélecteur de fichiers disponible pour l'export.
+	Import JSON into drawing...	Importer un JSON dans le dessin...
+	Export JSON...	Exporter en JSON...
+	Drag to resize; double-click to fit	Faites glisser pour redimensionner ; double-cliquez pour ajuster
+	Show only used colors	Afficher seulement les couleurs utilisées
+	Fit columns	Ajuster les colonnes
+	Select all displayed styles	Sélectionner tous les styles affichés
+	Print in grayscale	Imprimer en niveaux de gris
+	Color used by at least one object	Couleur utilisée par au moins un objet
+	Named UCS	SCU nommé
+	Viewport Configurations	Configurations de fenêtres
+	Drawing Template (DWT)	Gabarit de dessin (DWT)
+echo	{a} already exists: choose it in the file dialog to replace it, or give another name	{a} existe déjà : choisissez-le dans la boîte de fichiers pour le remplacer, ou donnez un autre nom
+	SAVEAS: the active drawing changed; reopen Save As for this drawing.	SAUVESOUS : le dessin actif a changé ; rouvrez Enregistrer sous pour ce dessin.
+	SAVEAS: there is no file dialog here; run it with parameters, e.g. saveas {"path": "plan.dxf", "version": 2018}	SAUVESOUS : il n'y a pas de boîte de fichiers ici ; lancez-la avec des paramètres, par exemple saveas {"path": "plan.dxf", "version": 2018}
+	File type	Type de fichier
+	Binary DXF	DXF binaire
+	An export of the drawing as shown: the drawing keeps its own file.	Un export du dessin tel qu'il est affiché : le dessin garde son propre fichier.
+	3D mouse settings must be a JSON object	Les réglages de la souris 3D doivent être un objet JSON
+	Reverse left/right pan	Inverser le panoramique gauche/droite
+	Reverse up/down pan	Inverser le panoramique haut/bas
+	Press a device button to find its row. Calibrate always stays available here.	Appuyez sur un bouton de l'appareil pour trouver sa ligne. Le calibrage reste toujours disponible ici.
+echo	3D mouse button {a} is out of range (1 to {b})	Bouton {a} de la souris 3D hors limites (1 à {b})
+echo	3D mouse button {a}: the command must be 1 to {b} characters	Bouton {a} de la souris 3D : la commande doit avoir de 1 à {b} caractères
+echo	3D mouse button {a}: "{b}" is not a command a button can run	Bouton {a} de la souris 3D : « {b} » n'est pas une commande qu'un bouton peut lancer
+echo	3D mouse button {a}: params must be a JSON object	Bouton {a} de la souris 3D : les paramètres doivent être un objet JSON
+echo	3D mouse button {a}: params are too large or nested too deeply ({b} bytes, {c} levels)	Bouton {a} de la souris 3D : paramètres trop gros ou trop imbriqués ({b} octets, {c} niveaux)
+	Reset all bindings	Réinitialiser toutes les affectations
+	Button {n}	Bouton {n}
+	Restore this button's default	Rétablir l'affectation d'origine de ce bouton
+	Parameters, set through the ui.spacemouse control method	Paramètres, réglés par la méthode de contrôle ui.spacemouse
+	Search commands	Rechercher des commandes
+	No previous attribute definition to align below.	Aucune définition d'attribut précédente sous laquelle s'aligner.
+	Specify the start point.	Spécifiez le point de départ.
+	The second endpoint must differ from the first.	La seconde extrémité doit être différente de la première.
+echo	Room label attribute renamed to {a}. Run ATTSYNC to show its area.	Attribut de l'étiquette de pièce renommé en {a}. Lancez ATTSYNC pour afficher sa surface.
+echo	ATTIN will not read this file back: {a}.	ATTIN ne pourra pas relire ce fichier : {a}.
+echo	Block "{a}" defined.	Bloc « {a} » défini.
+echo	Block "{a}" changed while its attribute values were entered; no room label was placed.	Le bloc « {a} » a changé pendant la saisie de ses attributs ; aucune étiquette de pièce n'a été placée.
+echo	{a}: choose m² or ft² to place it.	{a} : choisissez m² ou ft² pour la placer.
+echo	No room label placed: "{a}" is not m² or ft²; answer the unit question with m² or ft².	Aucune étiquette de pièce placée : « {a} » n'est ni m² ni ft² ; répondez m² ou ft² à la question de l'unité.
+echo	{a} will read: {b}	{a} affichera : {b}
+	The area unit will be checked after entering attributes.	L'unité de surface sera vérifiée après la saisie des attributs.
+echo	{a} reads {b}, in {c}.	{a} affiche {b}, en {c}.
+echo	Not following the outline: {a}.	Ne suit pas le contour : {a}.
+	The drawing or space changed since the line was continued; LINE ended.	Le dessin ou l'espace a changé depuis la reprise de la ligne ; LIGNE est terminée.
+	Clipboard changed. Paste cancelled.	Le presse-papiers a changé. Collage annulé.
+echo	{a} proxy objects made into {b} (PROXYOBJECTSIMPORT).	{a} objets proxy changés en {b} (PROXYOBJECTSIMPORT).
+	ordinary objects	objets ordinaires
+	Pasted picture.	Image collée.
+	Enter Lock or Unlock.	Tapez Verrouiller (Lock) ou Déverrouiller (Unlock).
+	Invalid value: enter 0, 1 or 2.	Valeur incorrecte : tapez 0, 1 ou 2.
+echo	IMLOCK: {a} Enter defaults to {b}.	IMLOCK : {a} Entrée choisit {b}.
+echo	1 image selected ({a}).	1 image sélectionnée ({a}).
+echo	{a} images selected ({b} locked, {c} unlocked).	{a} images sélectionnées ({b} verrouillées, {c} déverrouillées).
+echo	Cannot copy objects to xref-dependent layer "{a}".	Impossible de copier des objets sur le calque « {a} », qui dépend d'une xréf.
+echo	Invalid layer name "{a}".	Nom de calque incorrect « {a} ».
+echo	Layer "{a}" is off or frozen, so the copies are not shown.	Le calque « {a} » est inactif ou gelé : les copies ne sont pas affichées.
+echo	{a} object(s) copied to layer "{b}".	{a} objet(s) copié(s) sur le calque « {b} ».
+echo	no layer `{a}`	aucun calque « {a} »
+	*Invalid option*	*Option incorrecte*
+	The current layer was kept thawed	Le calque courant est resté dégelé
+	Layer Defpoints cannot be plotted: plotting is now off.	Le calque Defpoints ne peut pas être tracé : son tracé est désactivé.
+	A REFEDIT started or ended while this run was waiting for input; nothing was changed.	Une édition de référence (REFEDIT) a commencé ou s'est terminée pendant l'attente ; rien n'a été changé.
+	Every property is switched off in Settings; nothing was changed.	Toutes les propriétés sont désactivées dans les paramètres ; rien n'a été changé.
+echo	{a} will not be set to ByLayer.	{a} ne sera pas mis à DuCalque.
+echo	{a} will be set to ByLayer.	{a} sera mis à DuCalque.
+	No polylines, lines, arcs or splines selected.	Aucune polyligne, ligne, arc ou spline sélectionné.
+echo	JOIN: {a} joined to source; {b} left unchanged.	JOINDRE : {a} joint(s) à la source ; {b} laissé(s) inchangé(s).
+	A multileader with leader points off its landing's plane can't be exploded.	Une ligne de repère multiple dont des points sont hors du plan de son segment horizontal ne peut pas être décomposée.
+	A spline leader was exploded into a polyline that approximates its curve.	Une ligne de repère en spline a été décomposée en une polyligne qui suit à peu près sa courbe.
+echo	SCALE XY left out {a} object(s).	ECHELLE XY a laissé de côté {a} objet(s).
+echo	{a} proxy objects exploded.	{a} objets proxy décomposés.
+	This drawing uses colour-dependent plot styles, which cannot be renamed.	Ce dessin utilise des styles de tracé dépendant de la couleur, qui ne peuvent pas être renommés.
+	Limits checking (ON/OFF) is not supported.	La vérification des limites (ON/OFF) n'est pas prise en charge.
+	Upper right corner must be above and to the right of lower left corner.	Le coin supérieur droit doit être au-dessus et à droite du coin inférieur gauche.
+	A layer name cannot contain a quotation mark.	Un nom de calque ne peut pas contenir de guillemet.
+echo	Vertices moved: {a}	Sommets déplacés : {a}
+echo	Vertices selected: {a}	Sommets sélectionnés : {a}
+	No vertex at that point	Aucun sommet à cet endroit
+	Select at least one vertex	Sélectionnez au moins un sommet
+	menucmd: DIESEL expressions are not evaluated yet; returning nil	menucmd : les expressions DIESEL ne sont pas encore évaluées ; renvoie nil
+	The file is not shown here. To get it as a file, add "path" with a file name.	Le fichier n'est pas affiché ici. Pour l'obtenir, ajoutez « path » avec un nom de fichier.
+	Black	Noir
+	Buttons	Boutons
+	Center the plotted model bounds on the printable area	Centre l'étendue tracée du modèle sur la zone imprimable
+	Change to ByLayer	Changer en DuCalque
+	Copy Objects to New Layer	Copier les objets vers un nouveau calque
+	Edit Selected Vertices	Modifier les sommets sélectionnés
+	Edit Selected Vertices...	Modifier les sommets sélectionnés...
+	Image Frame	Cadre d'image
+	Image Position Lock	Verrouillage de la position des images
+	Invert Other Layer States	Inverser l'état des autres calques
+	Layout Areas	Zones de présentation
+	Layout from Template...	Présentation à partir d'un gabarit...
+	Paste Image	Coller une image
+	Rename Drawing Objects...	Renommer les objets du dessin...
+	Locked	Verrouillé
+	Model-space offset placement is not supported by SVG	Le décalage dans l'espace objet n'est pas pris en charge en SVG
+	No drawing open.	Aucun dessin ouvert.
+	Not changed (edit them one reference at a time, in Edit Attributes): {tags}	Non modifiés (à modifier une référence à la fois, dans Modifier les attributs) : {tags}
+	Preset	Prédéfini
+	Publish...	Publier...
+	Reset	Réinitialiser
+	Room Label...	Étiquette de pièce...
+	Save...	Enregistrer...
+	Set Layout Area	Définir la zone de présentation
+	Turns	Tours
+	Used	Utilisé
+	Verify	Vérifier
+	added as {name}	ajoutée sous le nom {name}
+	locked	verrouillé
+	no alias	aucun alias
+	styles selected	styles sélectionnés
+echo	Animation effects are {a}	Les effets d'animation sont {a}
+echo	Animation effects follow the system setting ({a})	Les effets d'animation suivent le réglage du système ({a})
+echo	Save As will suggest {a}	Enregistrer sous proposera {a}
+	Select an image directly	Sélectionnez directement une image
+	Choose a room label block	Choisissez un bloc d'étiquette de pièce

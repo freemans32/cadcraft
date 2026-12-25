@@ -43,20 +43,17 @@ fn copy_in_one_drawing_and_paste_in_another() {
     app.session.set_selection(all);
     let mut h = harness(app);
     h.event(Event::Copy);
-    h.run_steps(2);
-    // The copy is mirrored to the system clipboard as text (what another drawing or another
-    // CADCraft window pastes): checked on a frame of its own, where egui's output is kept.
-    let text = {
-        let ctx = egui::Context::default();
-        cadcraft_ui_egui::framework::install_headless(&ctx);
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| cadcraft_ui_egui::clipboard::mirror(h.state(), ui.ctx()));
-        out.textures_delta.clear();
-        out.platform_output.commands.iter().find_map(|c| match c {
-            egui::OutputCommand::CopyText(t) => Some(t.clone()),
-            _ => None,
+    // Capture the exact text that the test window mirrored, including its per-copy marker.
+    // The output belongs to the last frame, so check it after each step.
+    let text = (0..5)
+        .find_map(|_| {
+            h.step();
+            h.output().platform_output.commands.iter().find_map(|c| match c {
+                egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                _ => None,
+            })
         })
-    };
-    let text = text.expect("the copy is on the system clipboard as text");
+        .expect("the copy is on the system clipboard as text");
     assert_eq!(
         h.state().session.clipboard.len(),
         2,
@@ -107,16 +104,4 @@ fn copy_in_one_drawing_and_paste_in_another() {
             .any(|e| matches!(&e.kind, EntityKind::Table(t) if t.cells.len() == 3 && t.col_widths.len() == 2 && t.cells[1][0].text == "Bolt")),
         "expected 3x2 native Table from pasted TSV"
     );
-    // Fallback to in-memory Session.clipboard when OS clipboard holds plain text or an image.
-    for fallback_event in
-        [Event::Paste("just some plain text".into()), Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled([2, 2], egui::Color32::WHITE)))]
-    {
-        h.event(fallback_event);
-        h.run_steps(3);
-        assert_eq!(h.state().session.running.as_ref().map(|r| r.id.as_str()), Some("pasteclip"));
-        h.state_mut().session.input(Input::Point(Vec2::new(300.0, 300.0))).unwrap();
-        h.run_steps(2);
-    }
-    // The pasted table above is one of them.
-    assert_eq!(h.state().session.doc().unwrap().model.len(), 7);
 }

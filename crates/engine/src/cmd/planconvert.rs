@@ -49,25 +49,64 @@ pub const ROLES: &[Role] = &[
         label: "Leave as it is",
         group: "Other",
         words: &[
-            "cote", "cotation", "dim", "texte", "text", "annot", "hach", "hatch", "defpoints", "axe", "axis", "grille", "grid", "cartouche", "titre",
-            "legende", "légende", "nomenclature", "viewport", "cadre", "repere", "repère", "vue", "marque", "marker", "title", "cota", "anno", "centerline", "phone", "employee",
+            "cote",
+            "cotation",
+            "dim",
+            "texte",
+            "text",
+            "annot",
+            "hach",
+            "hatch",
+            "defpoints",
+            "axe",
+            "axis",
+            "grille",
+            "grid",
+            "cartouche",
+            "titre",
+            "legende",
+            "légende",
+            "nomenclature",
+            "viewport",
+            "cadre",
+            "repere",
+            "repère",
+            "vue",
+            "marque",
+            "marker",
+            "title",
+            "cota",
+            "anno",
+            "centerline",
+            "phone",
+            "employee",
         ],
-        makes: &[], blocks: false
+        makes: &[],
+        blocks: false,
     },
     Role {
         id: "curtain",
         label: "Curtain wall",
         group: "Architecture",
         words: &["mur rideau", "mur-rideau", "murrideau", "mur_rideau", "curtain", "facade vitr", "façade vitr"],
-        makes: &["curtainadd"], blocks: false
+        makes: &["curtainadd"],
+        blocks: false,
     },
-    Role { id: "door", label: "Doors", group: "Architecture", words: &["porte", "door", "ouverture", "idoor", "puerta", "tür"], makes: &["openingconvert", "openingadd"], blocks: true },
+    Role {
+        id: "door",
+        label: "Doors",
+        group: "Architecture",
+        words: &["porte", "door", "ouverture", "idoor", "puerta", "tür"],
+        makes: &["openingconvert", "openingadd"],
+        blocks: true,
+    },
     Role {
         id: "window",
         label: "Windows",
         group: "Architecture",
         words: &["fenetre", "fenêtre", "window", "vitr", "glaz", "baie", "wdw", "mull", "ventana", "fenster"],
-        makes: &["openingconvert"], blocks: true
+        makes: &["openingconvert"],
+        blocks: true,
     },
     Role { id: "roof", label: "Roof", group: "Architecture", words: &["toit", "toiture", "roof", "couverture"], makes: &["roofadd"], blocks: false },
     Role {
@@ -75,47 +114,73 @@ pub const ROLES: &[Role] = &[
         label: "Slabs and floors",
         group: "Architecture",
         words: &["dalle", "slab", "plancher", "floor", "radier", "fondation", "foundation"],
-        makes: &["slabadd"], blocks: false
+        makes: &["slabadd"],
+        blocks: false,
     },
-    Role { id: "column", label: "Columns", group: "Structure", words: &["poteau", "pilier", "colonne", "column", "colm", "cols", "pilar"], makes: &["columnadd"], blocks: true },
+    Role {
+        id: "column",
+        label: "Columns",
+        group: "Structure",
+        words: &["poteau", "pilier", "colonne", "column", "colm", "cols", "pilar"],
+        makes: &["columnadd"],
+        blocks: true,
+    },
     Role { id: "beam", label: "Beams", group: "Structure", words: &["poutre", "beam", "solive", "linteau"], makes: &["beamadd"], blocks: false },
     Role {
         id: "ceiling",
         label: "Ceilings",
         group: "Architecture",
         words: &["plafond", "ceiling", "faux plafond"],
-        makes: &["ceilingadd"], blocks: false
+        makes: &["ceilingadd"],
+        blocks: false,
     },
     Role {
         id: "rail",
         label: "Railings",
         group: "Architecture",
         words: &["garde-corps", "garde corps", "gardecorps", "rambarde", "balustrade", "railing"],
-        makes: &["railadd"], blocks: false
+        makes: &["railadd"],
+        blocks: false,
     },
     Role {
         id: "sanitary",
         label: "Sanitary fixtures",
         group: "Plumbing",
         words: &["sanit", "wc", "toilet", "lavabo", "douche", "baignoire", "vasque", "bidet", "urinoir", "evier", "évier", "plmb", "plumb", "=bath"],
-        makes: &["fixtureadd"], blocks: true
+        makes: &["fixtureadd"],
+        blocks: true,
     },
     Role {
         id: "furniture",
         label: "Furniture",
         group: "Furniture",
         words: &["meuble", "mobilier", "furniture", "ameublement", "furn", "chair", "desk", "cabinet", "=case"],
-        makes: &["furnitureadd"], blocks: true
+        makes: &["furnitureadd"],
+        blocks: true,
     },
     Role {
         id: "hvac",
         label: "HVAC, controls and electrical devices",
         group: "HVAC",
         words: &[
-            "gaine", "duct", "cvc", "hvac", "ventil", "vmc", "clim", "soufflage", "reprise", "extraction", "air neuf", "frigo", "condensat", "vrv",
+            "gaine",
+            "duct",
+            "cvc",
+            "hvac",
+            "ventil",
+            "vmc",
+            "clim",
+            "soufflage",
+            "reprise",
+            "extraction",
+            "air neuf",
+            "frigo",
+            "condensat",
+            "vrv",
             "vrf",
         ],
-        makes: &["ductconvert"], blocks: false
+        makes: &["ductconvert"],
+        blocks: false,
     },
     Role { id: "wall", label: "Walls", group: "Architecture", words: WALL_WORDS, makes: &["wallconvert"], blocks: false },
     // After the walls and the railings, so the wall or the railing of a stair stays what it is.
@@ -153,7 +218,11 @@ pub struct PlanRole {
 /// The roles a layer or block can be converted as, apart from « leave it » and the HVAC ones, which the window already has, and the stairs, which
 /// are drawn with their tool.
 pub fn plan_roles() -> Vec<PlanRole> {
-    ROLES.iter().filter(|r| !matches!(r.id, "ignore" | "hvac" | "stair")).map(|r| PlanRole { id: r.id, label: r.label, group: r.group, blocks: r.blocks }).collect()
+    ROLES
+        .iter()
+        .filter(|r| !matches!(r.id, "ignore" | "hvac" | "stair"))
+        .map(|r| PlanRole { id: r.id, label: r.label, group: r.group, blocks: r.blocks })
+        .collect()
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -262,9 +331,7 @@ fn scan(d: &Drawing, layers: &BTreeMap<String, String>, blocks: &BTreeMap<String
             Some(chosen) => ELEMENTS.contains(&chosen.as_str()),
             None => by_layer(&e.common.layer) && detect_block(&name, "none").0 == "none",
         };
-        if element
-            && let Some(b) = d.block(&i.block)
-        {
+        if element && let Some(b) = d.block(&i.block) {
             for x in b.entities.iter() {
                 out.count(x, if x.common.layer == "0" { &e.common.layer } else { &x.common.layer });
             }
@@ -389,7 +456,8 @@ fn detect_block(name: &str, layer_role: &str) -> (String, &'static str, Option<S
 /// The ducts the existing tool finds on each layer (it reads shapes, not names), and what says so.
 fn ducts_found(s: &mut Session, layers: &BTreeMap<String, Content>, unit: &str) -> (Ducts, Option<Unit>) {
     let r = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
-    let shapes = r["found"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_u64().map(|n| (k.to_lowercase(), n))).collect()).unwrap_or_default();
+    let shapes =
+        r["found"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_u64().map(|n| (k.to_lowercase(), n))).collect()).unwrap_or_default();
     let block = |b: &Value| {
         let kind = b["guess"].as_str().unwrap_or("ignore");
         kind != "ignore" && !kind.contains(':') && b["name"].as_str().is_some_and(|n| detect_block(n, "none").0 == "hvac")
@@ -551,7 +619,18 @@ const FURNITURE: &[(&[&str], &[&str])] = &[
 ];
 
 /// Words of what the furniture catalogue has no model for: such a block stays a symbol, it is not the nearest piece in size.
-const NOT_FURNITURE: &[&str] = &["projecteur", "projector", "videoprojecteur", "vidéoprojecteur", "luminaire", "lampe", "lampadaire", "spot", "ecran de projection", "écran de projection"];
+const NOT_FURNITURE: &[&str] = &[
+    "projecteur",
+    "projector",
+    "videoprojecteur",
+    "vidéoprojecteur",
+    "luminaire",
+    "lampe",
+    "lampadaire",
+    "spot",
+    "ecran de projection",
+    "écran de projection",
+];
 
 /// The models a furniture block's name allows (all of the catalogue for a generic « meuble »), `None` when it says nothing of furniture.
 fn furniture_ids(name: &str) -> Option<Vec<&'static str>> {
@@ -606,7 +685,10 @@ impl Assign {
     fn of(a: &Analysis, only: &[String], include_hidden: bool) -> Assign {
         let mut out = Assign::default();
         let wanted = |r: &str| only.is_empty() || only.iter().any(|o| o == r || r.starts_with("hvac:") && o == "hvac");
-        for r in a.layers.iter().filter(|r| r.role != "none" && r.role != "ignore" && wanted(&r.role) && (include_hidden || !r.hidden || r.how == "chosen"))
+        for r in a
+            .layers
+            .iter()
+            .filter(|r| r.role != "none" && r.role != "ignore" && wanted(&r.role) && (include_hidden || !r.hidden || r.how == "chosen"))
         {
             out.layers.entry(r.role.clone()).or_default().push(r.name.clone());
         }
@@ -727,7 +809,8 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
     let left: Vec<String> = r["skipped"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
     for c in r["found"].as_array().into_iter().flatten().filter(|c| c["handle"].as_str().is_some_and(|h| left.iter().any(|l| l == h))) {
         let place = c["at"][0].as_f64().zip(c["at"][1].as_f64()).map(|(x, y)| Vec2::new(x, y));
-        let (Some(x), Some(y), Some(w), Some(kind), Some(block)) = (c["at"][0].as_f64(), c["at"][1].as_f64(), c["width"].as_f64(), c["type"].as_str(), c["handle"].as_str())
+        let (Some(x), Some(y), Some(w), Some(kind), Some(block)) =
+            (c["at"][0].as_f64(), c["at"][1].as_f64(), c["width"].as_f64(), c["type"].as_str(), c["handle"].as_str())
         else {
             done.left.add(NO_WALL, place);
             continue;
@@ -741,7 +824,8 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
             continue;
         }
         // (what a window's block shows of its side is not read: it opens to the inside)
-        let flips = if kind == "window" { json!({}) } else { json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"], "openDeg": c["openDeg"] }) };
+        let flips =
+            if kind == "window" { json!({}) } else { json!({ "flipSide": c["flipSide"], "flipHand": c["flipHand"], "openDeg": c["openDeg"] }) };
         if add_opening(s, at, kind, w, &flips, ANY_FIT).is_ok() {
             done.made += 1;
             if let Some(h) = Handle::parse_hex(block) {
@@ -773,7 +857,10 @@ fn step_openings(s: &mut Session, a: &Assign, aside: bool) -> Result<Done> {
         done.notes.push("Doors and windows drawn as lines were made from their shapes: check the side each opens to.".into());
     }
     if stroked > 0 {
-        done.notes.push("Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them.".into());
+        done.notes.push(
+            "Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them."
+                .into(),
+        );
     }
     let windows = s.doc()?.model.iter().filter(|e| cadcraft_doc::opening_of(e).is_some_and(|o| o.kind == cadcraft_doc::OpeningKind::Window)).count();
     if windows == 0 && !a.layers_of("window").is_empty() {
@@ -836,7 +923,9 @@ fn grouped_outlines(d: &Drawing, layers: &[String]) -> Vec<Vec<Vec2>> {
         .filter_map(|e| match &e.kind {
             EntityKind::LwPolyline(p) if p.closed && !p.vertices.is_empty() => {
                 let pts: Vec<Vec2> = p.vertices.iter().map(|v| v.p).collect();
-                let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(lo, hi), v| (Vec2::new(lo.x.min(v.x), lo.y.min(v.y)), Vec2::new(hi.x.max(v.x), hi.y.max(v.y))));
+                let (lo, hi) = pts
+                    .iter()
+                    .fold((pts[0], pts[0]), |(lo, hi), v| (Vec2::new(lo.x.min(v.x), lo.y.min(v.y)), Vec2::new(hi.x.max(v.x), hi.y.max(v.y))));
                 Some((lo, hi, pts))
             }
             _ => None,
@@ -953,7 +1042,9 @@ fn layered_bays(gaps: &[Gap], with_windows: &[usize], mm: f64) -> Vec<usize> {
     let mut ids: Vec<usize> = with_windows.to_vec();
     ids.sort_unstable();
     ids.dedup();
-    ids.sort_by(|&i, &j| (gaps[j].thick, gaps[j].len).partial_cmp(&(gaps[i].thick, gaps[i].len)).unwrap_or(std::cmp::Ordering::Equal).then(i.cmp(&j)));
+    ids.sort_by(|&i, &j| {
+        (gaps[j].thick, gaps[j].len).partial_cmp(&(gaps[i].thick, gaps[i].len)).unwrap_or(std::cmp::Ordering::Equal).then(i.cmp(&j))
+    });
     let same_bay = |a: &Gap, b: &Gap| {
         if a.dir.dot(b.dir).abs() < 0.99 {
             return false;
@@ -1005,8 +1096,10 @@ fn gap_windows(gaps: &[Gap], strokes: &[(Vec2, Vec2, Option<usize>)], mm: f64) -
         let half = (gap.thick / 2.0 + 50.0) / mm;
         let b = gap.a + gap.dir * gap.len;
         let normal = Vec2::new(-gap.dir.y, gap.dir.x);
-        let (k0, k1) = (key(Vec2::new(gap.a.x.min(b.x) - half, gap.a.y.min(b.y) - half)), key(Vec2::new(gap.a.x.max(b.x) + half, gap.a.y.max(b.y) + half)));
-        let mut near: Vec<usize> = (k0.0..=k1.0).flat_map(|x| (k0.1..=k1.1).map(move |y| (x, y))).filter_map(|k| grid.get(&k)).flatten().copied().collect();
+        let (k0, k1) =
+            (key(Vec2::new(gap.a.x.min(b.x) - half, gap.a.y.min(b.y) - half)), key(Vec2::new(gap.a.x.max(b.x) + half, gap.a.y.max(b.y) + half)));
+        let mut near: Vec<usize> =
+            (k0.0..=k1.0).flat_map(|x| (k0.1..=k1.1).map(move |y| (x, y))).filter_map(|k| grid.get(&k)).flatten().copied().collect();
         near.sort_unstable();
         near.dedup();
         let mut spans: Vec<(f64, f64)> = Vec::new();
@@ -1076,10 +1169,12 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
     let mut todo: Vec<(Vec2, f64)> = Vec::new();
     // Windows drawn as closed outlines on a wall that runs through them; those in a gap are made from the gap below.
     let gaps = wall_gaps(d, mm);
-    let in_gap = |p: Vec2| gaps.iter().any(|g| {
-        let along = (p - g.a).dot(g.dir);
-        along >= 0.0 && along <= g.len && (p - g.a).cross(g.dir).abs() * mm <= g.thick / 2.0 + 100.0
-    });
+    let in_gap = |p: Vec2| {
+        gaps.iter().any(|g| {
+            let along = (p - g.a).dot(g.dir);
+            along >= 0.0 && along <= g.len && (p - g.a).cross(g.dir).abs() * mm <= g.thick / 2.0 + 100.0
+        })
+    };
     for pts in grouped_outlines(d, &window_layers) {
         let centre = pts.iter().fold(Vec2::new(0.0, 0.0), |a, p| a + *p) / pts.len() as f64;
         if in_gap(centre) {
@@ -1087,7 +1182,11 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
         }
         // Measured along the wall, so a wall askew on the page is measured right.
         let (_, foot) = wall_nearest(&walls, centre);
-        let dir = walls.iter().flat_map(|w| w.windows(2)).find(|s| super::roof::dist_to_segment(foot, s[0], s[1]) < 1e-9).map_or(Vec2::new(1.0, 0.0), |s| (s[1] - s[0]).normalized());
+        let dir = walls
+            .iter()
+            .flat_map(|w| w.windows(2))
+            .find(|s| super::roof::dist_to_segment(foot, s[0], s[1]) < 1e-9)
+            .map_or(Vec2::new(1.0, 0.0), |s| (s[1] - s[0]).normalized());
         let (lo, hi) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.dot(dir)), hi.max(p.dot(dir))));
         let long = (hi - lo) * mm;
         if long < 300.0 {
@@ -1140,7 +1239,8 @@ fn linework_openings(s: &mut Session, a: &Assign) -> Result<(usize, Left, usize)
         };
         if let Ok(v) = &placed
             && !sizes.contains_key(&main[g])
-            && let Some(o) = v["handle"].as_str().and_then(Handle::parse_hex).and_then(|h| s.doc().ok()?.entity(h).and_then(|e| cadcraft_doc::opening_of(e)))
+            && let Some(o) =
+                v["handle"].as_str().and_then(Handle::parse_hex).and_then(|h| s.doc().ok()?.entity(h).and_then(|e| cadcraft_doc::opening_of(e)))
         {
             sizes.insert(main[g], (o.sill_mm, o.height_mm));
         }
@@ -1404,7 +1504,7 @@ fn outlines(d: &Drawing, layers: &[String], one_piece: bool) -> Vec<Outline> {
     let pts: Vec<Vec2> = on
         .iter()
         .filter(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)))
-        .flat_map(|e| super::hatch::object_polys(d, e, tol, ext))
+        .flat_map(|e| super::hatch::curves_of(d, e, tol, ext))
         .flatten()
         .collect();
     let h = hull(pts);
@@ -1470,7 +1570,7 @@ fn column_centres(d: &Drawing, layers: &[String], blocks: &[String]) -> Vec<[f64
             }
             EntityKind::Hatch(_) | EntityKind::Solid(_) | EntityKind::Face3d(_) if on_layer => {
                 let ext = d.extents(&cadcraft_doc::Space::Model);
-                let pts: Vec<Vec2> = super::hatch::object_polys(d, e, super::hatch::outline_tol(ext), ext).into_iter().flatten().collect();
+                let pts: Vec<Vec2> = super::hatch::curves_of(d, e, super::hatch::outline_tol(ext), ext).into_iter().flatten().collect();
                 if let Some(c) = small_centre(&pts, small) {
                     out.push(c);
                 }
@@ -1485,7 +1585,7 @@ fn column_centres(d: &Drawing, layers: &[String], blocks: &[String]) -> Vec<[f64
         .model
         .iter()
         .filter(|e| same(&e.common.layer, layers) && matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_)))
-        .flat_map(|e| super::hatch::object_polys(d, e, tol, ext))
+        .flat_map(|e| super::hatch::curves_of(d, e, tol, ext))
         .flat_map(|pl| pl.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
         .collect();
     let mut group: Vec<usize> = (0..segs.len()).collect();
@@ -1650,9 +1750,15 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
         .filter_map(|e| match &e.kind {
             EntityKind::LwPolyline(p) if p.closed && p.vertices.len() >= 3 => {
                 let v: Vec<Vec2> = p.vertices.iter().map(|v| v.p).collect();
-                let rect = v.len() == 4 && (v[1] - v[0]).dot(v[2] - v[1]).abs() < 1e-6 * (v[1] - v[0]).len().max(1e-9) * (v[2] - v[1]).len().max(1e-9) + 1e-9;
-                let (lo, hi) = v.iter().fold((v[0], v[0]), |(lo, hi), q| (Vec2::new(lo.x.min(q.x), lo.y.min(q.y)), Vec2::new(hi.x.max(q.x), hi.y.max(q.y))));
-                let (w, d, rot) = if rect { ((v[1] - v[0]).len(), (v[2] - v[1]).len(), (v[1] - v[0]).y.atan2((v[1] - v[0]).x)) } else { (hi.x - lo.x, hi.y - lo.y, 0.0) };
+                let rect = v.len() == 4
+                    && (v[1] - v[0]).dot(v[2] - v[1]).abs() < 1e-6 * (v[1] - v[0]).len().max(1e-9) * (v[2] - v[1]).len().max(1e-9) + 1e-9;
+                let (lo, hi) =
+                    v.iter().fold((v[0], v[0]), |(lo, hi), q| (Vec2::new(lo.x.min(q.x), lo.y.min(q.y)), Vec2::new(hi.x.max(q.x), hi.y.max(q.y))));
+                let (w, d, rot) = if rect {
+                    ((v[1] - v[0]).len(), (v[2] - v[1]).len(), (v[1] - v[0]).y.atan2((v[1] - v[0]).x))
+                } else {
+                    (hi.x - lo.x, hi.y - lo.y, 0.0)
+                };
                 Some((e.handle, (lo + hi) / 2.0, w, d, rot))
             }
             _ => None,
@@ -1670,10 +1776,10 @@ fn step_furniture(s: &mut Session, a: &Assign, aside: bool, models: &Value) -> R
             done.left.add(NO_MODEL, Some(centre));
             continue;
         };
-        let (rotation, depth, width_mm, depth_mm) =
-            if turned { (rot + std::f64::consts::FRAC_PI_2, w0, d, w) } else { (rot, d0, w, d) };
+        let (rotation, depth, width_mm, depth_mm) = if turned { (rot + std::f64::consts::FRAC_PI_2, w0, d, w) } else { (rot, d0, w, d) };
         let p = centre + Vec2::new(0.0, depth / 2.0).rotate(rotation);
-        let sized = json!({ "at": [p.x, p.y], "model": model, "rotation": rotation.to_degrees(), "width": width_mm.round(), "depth": depth_mm.round() });
+        let sized =
+            json!({ "at": [p.x, p.y], "model": model, "rotation": rotation.to_degrees(), "width": width_mm.round(), "depth": depth_mm.round() });
         let plain = json!({ "at": [p.x, p.y], "model": model, "rotation": rotation.to_degrees() });
         if exec(s, "furnitureadd", &sized).or_else(|_| exec(s, "furnitureadd", &plain)).is_ok() {
             done.made += 1;
@@ -1702,7 +1808,8 @@ fn step_sanitary(s: &mut Session, a: &Assign, aside: bool, kinds: &Value) -> Res
             continue;
         };
         let at = back_of(&b, b.depth, b.rotation);
-        let sized = json!({ "at": at, "kind": kind, "rotation": b.rotation.to_degrees(), "width": (b.width * mm).round(), "depth": (b.depth * mm).round() });
+        let sized =
+            json!({ "at": at, "kind": kind, "rotation": b.rotation.to_degrees(), "width": (b.width * mm).round(), "depth": (b.depth * mm).round() });
         let plain = json!({ "at": at, "kind": kind, "rotation": b.rotation.to_degrees() });
         if exec(s, "fixtureadd", &sized).or_else(|_| exec(s, "fixtureadd", &plain)).is_ok() {
             done.made += 1;
@@ -1758,7 +1865,9 @@ fn step_hvac(s: &mut Session, a: &Assign) -> Result<Done> {
     let seen = s.execute("ductconvert", &json!({ "preview": true, "unit": unit })).unwrap_or(Value::Null);
     for b in seen["blocks"].as_array().into_iter().flatten() {
         let (Some(name), Some(kind)) = (b["name"].as_str(), b["guess"].as_str()) else { continue };
-        let assembly = b["nested"] == json!(true) || kind.starts_with("ducted") || (b["fromLayer"] == json!(true) && a.blocks.get("hvac").is_some_and(|l| l.iter().any(|n| block_name(n) == name)));
+        let assembly = b["nested"] == json!(true)
+            || kind.starts_with("ducted")
+            || (b["fromLayer"] == json!(true) && a.blocks.get("hvac").is_some_and(|l| l.iter().any(|n| block_name(n) == name)));
         if assembly && kind != "ignore" && !blocks.iter().any(|x| x["name"] == json!(name)) {
             blocks.push(json!({ "name": name, "as": kind }));
         }
@@ -1784,12 +1893,25 @@ fn run_step(s: &mut Session, id: &str, a: &Assign, aside: bool, rooms: bool, wal
         // No layer of doors: the plan can still have some, drawn on another.
         "door" if any(&["wall"]) && !a.silent.is_empty() => Some(step_openings(s, a, aside)?).filter(|d| d.made > 0),
         "curtain" if any(&["curtain"]) => Some(step_runs(s, a, "curtain", "curtainadd", "Each line is a curtain wall of the default height.")?),
-        "slab" if any(&["slab"]) => Some(step_outlines(s, a, "slab", "slabadd", &json!({ "kind": "floor" }), "Each outline is a floor slab: set its thickness in Edit Slab.")?),
-        "ceiling" if any(&["ceiling"]) => Some(step_outlines(s, a, "ceiling", "ceilingadd", &json!({}), "The ceilings have the default tile: set each in its properties.")?),
+        "slab" if any(&["slab"]) => Some(step_outlines(
+            s,
+            a,
+            "slab",
+            "slabadd",
+            &json!({ "kind": "floor" }),
+            "Each outline is a floor slab: set its thickness in Edit Slab.",
+        )?),
+        "ceiling" if any(&["ceiling"]) => {
+            Some(step_outlines(s, a, "ceiling", "ceilingadd", &json!({}), "The ceilings have the default tile: set each in its properties.")?)
+        }
         "rail" if any(&["rail"]) => Some(step_runs(s, a, "rail", "railadd", "The railings have the default height.")?),
-        "roof" if any(&["roof"]) => Some(step_outlines(s, a, "roof", "roofadd", &json!({}), "The roofs are gable roofs of 30 degrees: set each in Edit Roof.")?),
+        "roof" if any(&["roof"]) => {
+            Some(step_outlines(s, a, "roof", "roofadd", &json!({}), "The roofs are gable roofs of 30 degrees: set each in Edit Roof.")?)
+        }
         "column" if any(&["column"]) => Some(step_columns(s, a)?),
-        "beam" if any(&["beam"]) => Some(step_runs(s, a, "beam", "beamadd", "The beams have the default section: give each its own in Edit Structure.")?),
+        "beam" if any(&["beam"]) => {
+            Some(step_runs(s, a, "beam", "beamadd", "The beams have the default section: give each its own in Edit Structure.")?)
+        }
         "furniture" if any(&["furniture"]) => Some(step_furniture(s, a, aside, walls.get("furnitureModels").unwrap_or(&Value::Null))?),
         "sanitary" if any(&["sanitary"]) => Some(step_sanitary(s, a, aside, walls.get("sanitaryKinds").unwrap_or(&Value::Null))?),
         "rooms" if rooms && any(&["wall"]) => Some(step_rooms(s, a)?),
@@ -1822,7 +1944,27 @@ const STEPS: &[(&str, &str)] = &[
 ];
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["apply", "unit", "layers", "blocks", "roles", "rooms", "aside", "wallStyles", "wallSingle", "wallLayerTypes", "wallStack", "wallCombine", "wallHeight", "furnitureModels", "sanitaryKinds"])?;
+    reject_unknown_params(
+        CMD,
+        p,
+        &[
+            "apply",
+            "unit",
+            "layers",
+            "blocks",
+            "roles",
+            "rooms",
+            "aside",
+            "wallStyles",
+            "wallSingle",
+            "wallLayerTypes",
+            "wallStack",
+            "wallCombine",
+            "wallHeight",
+            "furnitureModels",
+            "sanitaryKinds",
+        ],
+    )?;
     let analysis = analyse(s, p)?;
     let mut out = analysis_json(&analysis);
     if !bool_or(p, "apply", false) {
@@ -1929,6 +2071,9 @@ mod tests {
             .map(|c| c.id)
             .filter(|id| !made.contains(id) && !NOT_CONVERTED.iter().any(|(n, _)| n == id))
             .collect();
-        assert!(missing.is_empty(), "these make objects but the plan conversion neither converts them nor says why not (add each to ROLES or NOT_CONVERTED): {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "these make objects but the plan conversion neither converts them nor says why not (add each to ROLES or NOT_CONVERTED): {missing:?}"
+        );
     }
 }

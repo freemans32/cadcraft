@@ -325,7 +325,7 @@ fn fall_back(name: &str, mime: &str, bytes: &[u8], why: &str) {
 /// and the picture pickers read the files chosen in the background (`inbox`) and answer nothing.
 pub fn start_pick(inbox: crate::upload::Inbox) -> cadcraft_ui_egui::StartPick {
     Box::new(move |pick, done| match pick {
-        cadcraft_ui_egui::Pick::Save(name) => wasm_bindgen_futures::spawn_local(async move {
+        cadcraft_ui_egui::Pick::Save(name) | cadcraft_ui_egui::Pick::PlotStyleSave(name) => wasm_bindgen_futures::spawn_local(async move {
             match save_dialog(&name).await {
                 Ok(Some(h)) => {
                     let chosen = name_of(&h).unwrap_or(name);
@@ -348,7 +348,7 @@ pub fn start_pick(inbox: crate::upload::Inbox) -> cadcraft_ui_egui::StartPick {
             inbox.pick_pdf();
             done(None);
         }
-        cadcraft_ui_egui::Pick::PlotStyle => {
+        cadcraft_ui_egui::Pick::PlotStyleOpen => {
             inbox.pick_plot_style();
             done(None);
         }

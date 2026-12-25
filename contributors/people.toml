@@ -123,9 +123,6 @@ sync_github_name = true
 [people.helenkwok]
 real_name = "Helen Kwok"
 
-[people.ashokram-si]
-real_name = "Ashok Ram"
-
 [people.withshalom]
 sync_github_name = true
 
@@ -149,3 +146,10 @@ sync_github_name = false
 
 [people.iHateStupidPeople]
 sync_github_name = true
+
+[people.ashokram-si]
+real_name = "Ashok Ram"
+
+[people.francescoBV]
+display_name = "FraCiro"
+sync_github_name = false

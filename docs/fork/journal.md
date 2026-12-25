@@ -4,6 +4,12 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 25 décembre (mise à jour avec la version officielle)
+
+- **Mise à jour avec la version officielle (2b505d02f, 25 déc. 2026)** : environ 1 400 commits officiels intégrés, tous les outils du fork gardés. Nouveau : mode présentation (dessiner la zone de chaque présentation), présentation à partir d'un gabarit, tracer plusieurs feuilles, mise en page appliquée à plusieurs présentations, gestionnaire des styles de texte, SETBYLAYER, COPYTOLAYER, VERTEXEDIT, fenêtres Renommer et Réseau, objets proxy ouverts en blocs ou en objets ordinaires, détails d'un objet au survol, boutons de la souris 3D, bengali.
+- **Ce que l'officiel remplace** : le cache de sélection et de survol du fork, l'union, la soustraction et l'intersection de régions (les essais du fork restent et passent sur le code officiel), le motif AR-CONC, la police de traits, la fenêtre des styles de tracé (son filtre « Afficher seulement les couleurs utilisées » remplace le nôtre), la boîte d'export PDF (elle passe par Tracer). Restent du fork : clic milieu sans collage, enregistrer/renommer/supprimer un état de calques depuis la liste (la liste elle-même est officielle), suggestions LISP, import de .ctb/.stb, pages PDF, images de fichiers dans un collage, DWG du web (`vendor/craft-dwg`).
+- Trois modules officiels de `craft-libs` en plus (`craft-fonts-build`, `craft-cfb`, `craft-metafile`), accord de Guillaume le 25 décembre. **Pour la 3D** : `Weights` remplace le booléen des épaisseurs dans `build_mesh` ; `PatternLine` a un champ `file`, `Table` un champ `kept` ; `cadcraft_geom::area_boolean` n'existe plus, voir `bool2d`.
+
 ## 24 décembre (bilan des outils : corrections en autonomie)
 
 - **A2, unité** : beaucoup de plans déclarent une unité fausse. La conversion la cherche maintenant avant tout le reste : d'abord les portes (quart de cercle de 550 à 1 300 mm avec son vantail, y compris dans les blocs), sinon l'écart entre les faces des murs, sinon la largeur des gaines. Elle sert à toutes les étapes. La fenêtre prévient quand le dessin se dit dans une autre unité et laisse choisir (pouces et pieds compris). Plan d'architecte d'essai : 40 murs (27 311 m) → 85 murs (143 m), 0 → 2 pièces. Commandes : `unit` et `unitDeclared` dans `PLANCONVERT`, `unit` dans `WALLCONVERT`.

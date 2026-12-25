@@ -1,5 +1,5 @@
 //! Regions (#510): REGION turns closed objects into region objects; AREA and MASSPROP measure
-//! them; UNION, SUBTRACT and INTERSECT combine regions with line and arc boundaries; they move,
+//! them; UNION, SUBTRACT and INTERSECT combine regions whose boundaries don't meet; they move,
 //! explode and snap like other objects.
 
 use cadcraft_doc::{EntityKind, Handle, Region, Space};
@@ -7,12 +7,10 @@ use cadcraft_engine::Session;
 use cadcraft_geom::{PI, Vec2};
 use serde_json::{Value, json};
 
-/// Parse the handle returned by a command in the test drawing.
 fn h(v: &Value) -> Handle {
     Handle::parse_hex(v["handle"].as_str().unwrap()).unwrap()
 }
 
-/// Read a region and fail the test if the command replaced it with another object type.
 fn region(s: &Session, hd: Handle) -> Region {
     match &s.doc().unwrap().entity(hd).unwrap().kind {
         EntityKind::Region(r) => r.clone(),
@@ -20,7 +18,6 @@ fn region(s: &Session, hd: Handle) -> Region {
     }
 }
 
-/// Compare measured areas with a relative tolerance and a small absolute floor.
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6 * b.abs().max(1.0)
 }
@@ -68,11 +65,25 @@ fn region_from_closed_objects_measures() {
     assert!(near(r0["momentsOfInertia"][1].as_f64().unwrap(), 4000.0 / 3.0), "{r0}");
     assert!(near(r0["productOfInertia"].as_f64().unwrap(), 400.0), "{r0}");
     assert!(m["message"].as_str().unwrap().contains("Centroid"));
-    // The circle's moments about its centre come out as π r⁴ / 4 (principal, both).
+    // The circle's moments about its centre come out as π r⁴ / 4 (principal, both), analytically exact.
     let m = s.execute("massprop", &json!({"handles": [c.hex()]})).unwrap();
     let pm = &m["regions"][0]["principalMoments"];
-    assert!((pm[0].as_f64().unwrap() - 4.0 * PI).abs() < 3e-3 && (pm[1].as_f64().unwrap() - 4.0 * PI).abs() < 3e-3, "{pm}");
+    assert!((pm[0].as_f64().unwrap() - 4.0 * PI).abs() < 1e-9 && (pm[1].as_f64().unwrap() - 4.0 * PI).abs() < 1e-9, "{pm}");
     assert!(s.execute("massprop", &json!({"handles": [line.hex()]})).is_err());
+}
+
+/// #1956: with feet-and-inches units MASSPROP's area is square inches and square feet and its
+/// moments are plain numbers, none of them a feet-and-inches length; the perimeter stays one.
+#[test]
+fn massprop_area_in_architectural_units_is_not_a_length() {
+    let mut s = Session::new();
+    s.cmdline("setvar lunits 4").unwrap();
+    let a = rect_region(&mut s, [0.0, 0.0], [240.0, 120.0]);
+    let m = s.execute("massprop", &json!({"handles": [a.hex()]})).unwrap();
+    let text = m["message"].as_str().unwrap();
+    assert!(text.contains("Area:                    28800.0000 sq in (200.0000 sq ft)"), "{text}");
+    assert!(text.contains("Perimeter:               60'"), "{text}");
+    assert!(text.contains("Moments of inertia:   X: 138240000.0000"), "{text}");
 }
 
 /// #1440: MASSPROP says what it measured and what it skipped, and carries a self-check.
@@ -170,9 +181,39 @@ fn booleans_on_separate_and_nested_regions() {
     let r = s.execute("intersect", &json!({"handles": [a.hex(), c.hex()]})).unwrap();
     assert!(r["handle"].is_null());
     assert_eq!(s.doc().unwrap().model.len(), 0);
+
+    // Overlapping boundaries: UNION, SUBTRACT, INTERSECT produce exact combined regions.
+    let mut s = Session::new();
+    let a = rect_region(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    let b = rect_region(&mut s, [5.0, 5.0], [15.0, 15.0]);
+    assert!(s.execute("subtract", &json!({"from": [a.hex()], "remove": [a.hex()]})).is_err());
+    s.execute("union", &json!({"handles": [a.hex(), b.hex()]})).unwrap();
+    assert!(near(region(&s, a).area(), 175.0));
+    assert_eq!(s.doc().unwrap().model.len(), 1);
+
+    let mut s = Session::new();
+    let a = rect_region(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    let b = rect_region(&mut s, [5.0, 5.0], [15.0, 15.0]);
+    s.execute("subtract", &json!({"from": [a.hex()], "remove": [b.hex()]})).unwrap();
+    let sub = region(&s, a);
+    assert!(near(sub.area(), 75.0));
+    assert!(sub.contains(Vec2::new(2.0, 2.0)) && !sub.contains(Vec2::new(7.0, 7.0)));
+
+    let mut s = Session::new();
+    let a = circle_region(&mut s, [0.0, 0.0], 5.0);
+    let b = circle_region(&mut s, [6.0, 0.0], 5.0);
+    s.execute("intersect", &json!({"handles": [a.hex(), b.hex()]})).unwrap();
+    let lens = 50.0 * (0.6_f64).acos() - 3.0 * (64.0_f64).sqrt();
+    assert!(near(region(&s, a).area(), lens));
+
+    // Rectangle minus overlapping circle notches out an exact semicircular bite.
+    let mut s = Session::new();
+    let a = rect_region(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    let b = circle_region(&mut s, [10.0, 5.0], 3.0);
+    s.execute("subtract", &json!({"from": [a.hex()], "remove": [b.hex()]})).unwrap();
+    assert!(near(region(&s, a).area(), 100.0 - 4.5 * PI));
 }
 
-/// Typed SUBTRACT uses separate source and removal selections to cut an interior hole.
 #[test]
 fn subtract_on_the_command_line() {
     let mut s = Session::new();
@@ -186,7 +227,6 @@ fn subtract_on_the_command_line() {
     assert_eq!(region(&s, a).loops.len(), 2);
 }
 
-/// Region boundaries remain usable by transforms, grips, snaps, selection and EXPLODE.
 #[test]
 fn regions_move_grip_explode_and_snap() {
     let mut s = Session::new();
@@ -218,7 +258,6 @@ fn regions_move_grip_explode_and_snap() {
     assert_eq!(d.model.iter().filter(|e| matches!(e.kind, EntityKind::Arc(_))).count(), 2);
 }
 
-/// Malformed command parameters and extreme imported coordinates never escape as panics.
 #[test]
 fn hostile_region_params_never_panic() {
     let mut s = Session::new();
@@ -237,6 +276,23 @@ fn hostile_region_params_never_panic() {
     for t in ["union", "", "subtract", "", "massprop", ""] {
         let _ = s.cmdline(t);
     }
+}
+
+#[test]
+fn tiny_hole_near_curved_circle_boundary_is_subtracted_accurately() {
+    let mut s = Session::new();
+    let big = circle_region(&mut s, [0.0, 0.0], 10.0);
+    let cx = 7.007_607_818_3_f64;
+    let cy = 7.133_823_145_8_f64;
+    let half = 0.000_02_f64;
+    let hole = rect_region(&mut s, [cx - half, cy - half], [cx + half, cy + half]);
+    s.execute("subtract", &json!({"from": [big.hex()], "remove": [hole.hex()]})).unwrap();
+    let r = region(&s, big);
+    assert_eq!(r.loops.iter().map(|l| l.outer).collect::<Vec<_>>(), vec![true, false]);
+    let expected = 100.0 * PI - 4.0 * half * half;
+    let mp = s.execute("massprop", &json!({"handles": [big.hex()]})).unwrap();
+    let got_area = mp["regions"][0]["area"].as_f64().unwrap();
+    assert!((got_area - expected).abs() < 1e-11, "got={got_area} expected={expected}");
 }
 
 /// F21: crossing regions give the known union, difference and intersection, and the whole
@@ -323,7 +379,7 @@ fn a_failed_later_region_keeps_all_inputs_and_undo() {
     let a = rect_region(&mut s, [0.0, 0.0], [10.0, 10.0]);
     let b = rect_region(&mut s, [5.0, 5.0], [15.0, 15.0]);
     // A malformed boundary in an imported drawing: the combined input exceeds the cap.
-    let bad = Region::from_loop(vec![PolyVertex::new(Vec2::ZERO); cadcraft_geom::area_boolean::MAX_EDGES + 1]);
+    let bad = Region::from_loop(vec![PolyVertex::new(Vec2::ZERO); cadcraft_geom::bool2d::MAX_INPUT_SEGMENTS + 1]);
     let c = s.doc_mut().unwrap().add(&Space::Model, Default::default(), EntityKind::Region(bad)).unwrap();
     let before_a = region(&s, a);
     let before_b = region(&s, b);
@@ -338,13 +394,13 @@ fn a_failed_later_region_keeps_all_inputs_and_undo() {
     assert!(matches!(&s.doc().unwrap().entity(b).unwrap().kind, EntityKind::LwPolyline(_)), "undo still undoes the preceding REGION");
 }
 
-/// An unresolved near-straight arc must never turn overlapping regions into an empty result:
-/// all boolean commands fail atomically and keep the selection, undo and pending redo.
+/// Two regions that overlap by a sliver under a near-straight arc: each boolean gives the area it should, never an empty or a whole
+/// result by mistake, in one undo step.
 #[test]
-fn unresolved_arc_booleans_keep_the_drawing_and_history() {
+fn booleans_across_a_near_straight_arc_give_the_right_area() {
     use cadcraft_geom::PolyVertex;
 
-    for command in ["intersect", "union", "subtract"] {
+    for (command, expected) in [("intersect", 0.0), ("union", 0.55), ("subtract", 0.5)] {
         let mut s = Session::new();
         let a = Region::from_loop(vec![
             PolyVertex::with_bulge(Vec2::new(0.0, 0.5), 1e-6),
@@ -354,22 +410,13 @@ fn unresolved_arc_booleans_keep_the_drawing_and_history() {
         ]);
         let a = s.doc_mut().unwrap().add(&Space::Model, Default::default(), EntityKind::Region(a)).unwrap();
         let b = rect_region(&mut s, [0.01, 0.0], [0.01 + 0.1, 0.5 - 1.5e-7]);
-        s.execute("move", &json!({"handles": [b.hex()], "delta": [0, 1]})).unwrap();
-        s.undo().unwrap();
-        s.set_selection(vec![a, b]);
-        let before = s.state().unwrap().clone();
+        let (before_a, before_b) = (region(&s, a), region(&s, b));
         let params = if command == "subtract" { json!({"from": [a.hex()], "remove": [b.hex()]}) } else { json!({"handles": [a.hex(), b.hex()]}) };
-        let result = s.execute(command, &params);
-        assert!(result.is_err(), "{command} must reject unresolved geometry: {result:?}");
-        assert!(result.unwrap_err().to_string().contains("too close to combine reliably"));
-        let after = s.state().unwrap();
-        assert!(std::sync::Arc::ptr_eq(&before.doc, &after.doc));
-        assert_eq!(after.selection, before.selection);
-        assert_eq!(after.revision, before.revision);
-        assert_eq!(after.undo.len(), before.undo.len());
-        assert_eq!(after.redo.len(), before.redo.len());
-        assert!(s.redo().unwrap().is_some());
-        assert!(region(&s, b).bounds().min.near(Vec2::new(0.01, 1.0), 1e-9));
+        let result = s.execute(command, &params).unwrap();
+        let area = if result["handle"].is_null() { 0.0 } else { region(&s, h(&result)).area() };
+        assert!((area - expected).abs() < 1e-5, "{command}: {area}");
+        s.undo().unwrap();
+        assert_eq!((region(&s, a), region(&s, b)), (before_a, before_b));
     }
 }
 

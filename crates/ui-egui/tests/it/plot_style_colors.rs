@@ -1,4 +1,4 @@
-//! The Plot Style Manager's "Show only colors used in the current drawing" checkbox (#3122):
+//! The Plot Style Manager's "Show only used colors" checkbox (#3122):
 //! it hides the rows of colors no object uses and shows them all again when turned off.
 
 use cadcraft_engine::Session;
@@ -42,7 +42,7 @@ fn harness() -> Harness<'static, CadApp> {
 #[test]
 fn the_filter_hides_unused_colors_and_restores_them() {
     let mut h = harness();
-    let filter = "Show only colors used in the current drawing";
+    let filter = "Show only used colors";
     // The table starts complete.
     assert!(h.query_by_label("Color_1").is_some());
     assert!(h.query_by_label("Color_2").is_some(), "the unused colour starts shown");

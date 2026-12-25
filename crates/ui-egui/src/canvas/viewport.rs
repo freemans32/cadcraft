@@ -1,5 +1,5 @@
 use super::draw::{draw_groups_with_pages, draw_list_with_pages};
-use super::{Bounds2, CadApp, DisplayList, Handle, Kind, Mat3, Rect, Rgb, Shape, Vec2, Xf};
+use super::{Bounds2, CadApp, DisplayList, Handle, Kind, Mat3, Rect, Rgb, Shape, Vec2, Weights, Xf};
 
 /// The active MSPACE viewport when its contents are drawn apart from the layout's list (see
 /// [`VpContent`]), with its clip outline when it is clipped. A clipped viewport is clipped with
@@ -133,6 +133,7 @@ pub(super) fn ensure_vp_content(app: &mut CadApp, xf_paper: &Xf, ctx: &egui::Con
         let area = rect.expand(rect.width().max(rect.height()) * 0.5);
         let opts = cadcraft_render::Options {
             tolerance: 2f64.powi(band) * 0.5,
+            coarser_hatches: &[],
             min_dash: 2f64.powi(band) * 2.0,
             text: true,
             linetypes: true,
@@ -146,6 +147,9 @@ pub(super) fn ensure_vp_content(app: &mut CadApp, xf_paper: &Xf, ctx: &egui::Con
             transparency,
             on_screen: true,
             cancel: None,
+            clip_frames: false,
+            view_twist: 0.0,
+            view_center: cadcraft_geom::Vec2::ZERO,
         };
         c.list = cadcraft_render::viewport_content(&st.doc, &st.space, h, area, &opts);
         c.key = Some(key);
@@ -176,11 +180,11 @@ pub(super) fn draw_vp_content(
     xf_paper: &Xf,
     pages: Vec<(usize, Shape)>,
     bg: Rgb,
-    lwdisplay: bool,
+    weights: Weights,
 ) {
     let xf = &f.xf;
     if !gpu {
-        draw_list_with_pages(p, xf, &c.list, pages, bg, lwdisplay);
+        draw_list_with_pages(p, xf, &c.list, pages, bg, weights);
         return;
     }
     // Images first, under the lines, as in `draw_list_gpu` (`p` clips them to the viewport's
@@ -194,7 +198,7 @@ pub(super) fn draw_vp_content(
     let mesh_hash = |o: Vec2| {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (c.builds, o.x.to_bits(), o.y.to_bits(), bg.0, bg.1, bg.2, lwdisplay).hash(&mut h);
+        (c.builds, o.x.to_bits(), o.y.to_bits(), bg.0, bg.1, bg.2, weights.mesh_key()).hash(&mut h);
         h.finish()
     };
     let view_height = f64::from(xf.rect.height()) / xf.scale.max(1e-300);
@@ -202,7 +206,7 @@ pub(super) fn draw_vp_content(
     let origin = if reuse { c.mesh_origin } else { crate::gpu::choose_origin(&c.list.bounds, xf.center, view_height) };
     let key = mesh_hash(origin);
     if c.mesh_key != Some(key) {
-        let mesh = crate::gpu::build_mesh(&c.list, origin, bg, lwdisplay);
+        let mesh = crate::gpu::build_mesh(&c.list, origin, bg, weights);
         if let Ok(mut slot) = c.mesh_slot.lock() {
             *slot = Some(mesh);
         }
@@ -222,6 +226,7 @@ pub(super) fn draw_vp_content(
                 layer: crate::gpu::LAYER_VIEWPORT,
                 xform: xf.gpu_xform(c.mesh_origin, Mat3::IDENTITY),
                 dash: 0.0,
+                points_per_mm: weights.points_per_mm(),
                 stencil,
                 groups,
             },
@@ -263,7 +268,7 @@ fn draw_vp_mask(c: &mut VpContent, p: &egui::Painter, outline: &[Vec2], xf_paper
         });
         let origin = if fan.bounds.is_empty() { Vec2::ZERO } else { fan.bounds.center() };
         if let Ok(mut slot) = c.mask_slot.lock() {
-            *slot = Some(crate::gpu::build_mesh(&fan, origin, Rgb(0, 0, 0), false));
+            *slot = Some(crate::gpu::build_mesh(&fan, origin, Rgb(0, 0, 0), Weights::Off));
         }
         c.mask_key = Some(key);
         c.mask_origin = origin;
@@ -280,6 +285,7 @@ fn draw_vp_mask(c: &mut VpContent, p: &egui::Painter, outline: &[Vec2], xf_paper
             layer: crate::gpu::LAYER_MASK,
             xform: xf_paper.gpu_xform(c.mask_origin, Mat3::IDENTITY),
             dash: 0.0,
+            points_per_mm: 0.0,
             stencil: crate::gpu::Stencil::Mask,
             groups: crate::gpu::ALL_GROUPS,
         },

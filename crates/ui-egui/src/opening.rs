@@ -117,6 +117,11 @@ impl Opening {
         !self.jobs.is_empty()
     }
 
+    /// The files being read, oldest first.
+    pub(crate) fn paths(&self) -> Vec<PathBuf> {
+        self.jobs.iter().map(|j| j.path.clone()).collect()
+    }
+
     /// Stop every read in progress and forget it: nothing it reads is added, and each reader is
     /// asked to stop at its next check. The paths cancelled, oldest first.
     pub fn cancel_all(&mut self) -> Vec<PathBuf> {
@@ -298,10 +303,10 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use cadcraft_engine::Session;
+    use cadcraft_engine::doc::read_control::{ReadControl, ReadStage};
     use egui::vec2;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
-    use cadcraft_engine::doc::read_control::{ReadControl, ReadStage};
 
     use super::Outcome;
     use crate::{CadApp, Services};

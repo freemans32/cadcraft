@@ -104,6 +104,8 @@ impl Drawing {
             let Some(block) = self.block(&i.block) else { continue };
             // The block at its own size, unturned: its box, and the box's centre as the reference places it.
             let mut flat = e.as_ref().clone();
+            // Measured whatever its layer shows: the walls' step may have put the layer aside.
+            flat.common.layer = "0".into();
             if let EntityKind::Insert(f) = &mut flat.kind {
                 (f.insert, f.rotation, f.cols, f.rows) = (cadcraft_geom::Vec3::ZERO, 0.0, 1, 1);
             }
@@ -176,7 +178,12 @@ fn swing_of(i: &crate::Insert, block: &crate::Block, hit: &crate::WallHit) -> (b
     let quarter = arcs.iter().copied().find(|a| (60.0..=120.0).contains(&sweep(a).to_degrees())).map(swing);
     let ajar = || {
         let wide = |w: &DrawnSwing| w.hinge.dist(w.ends[0]);
-        arcs.iter().copied().filter(|a| SWING_DEG.contains(&sweep(a).to_degrees())).map(swing).filter(closes).max_by(|x, y| wide(x).total_cmp(&wide(y)))
+        arcs.iter()
+            .copied()
+            .filter(|a| SWING_DEG.contains(&sweep(a).to_degrees()))
+            .map(swing)
+            .filter(closes)
+            .max_by(|x, y| wide(x).total_cmp(&wide(y)))
     };
     let Some(w) = quarter.or_else(ajar) else { return (false, false, None) };
     let sides: Vec<(Vec2, Vec2)> = block.entities.iter().flat_map(|e| straight_sides(&e.kind)).map(|(a, b)| (world(a), world(b))).collect();
@@ -203,6 +210,8 @@ impl Drawing {
             return None;
         }
         let mut flat = e.clone();
+        // Measured whatever its layer shows.
+        flat.common.layer = "0".into();
         if let EntityKind::Insert(f) = &mut flat.kind {
             (f.insert, f.rotation, f.cols, f.rows) = (cadcraft_geom::Vec3::ZERO, 0.0, 1, 1);
         }

@@ -28,6 +28,7 @@
 | `crates/engine/src/session/execute.rs`, `session/interactive.rs` | `onplane::enter` et `leave` autour de l'exécution d'une commande, sous `#[cfg(feature = "3d")]` | Idem |
 | `crates/engine/src/cmd/exchange.rs` | `write_file` en `pub(super)` (écrit aussi dans la version web) | Garder les deux côtés |
 | `crates/doc/src/lib.rs`, `crates/io/src/dxf_ext.rs`, `dxf_read/objects.rs`, `dxf_write/sections.rs` | le champ `Drawing::finishes` et son XRECORD `CADCRAFT_FINISHES` (matières de tout le dessin), à côté des niveaux | Garder les deux côtés |
+| `crates/render/src/update.rs` | `finishes: _` dans `same_surroundings`, qui nomme chaque champ de `Drawing` : les matières ne changent rien au plan 2D | Garder la ligne |
 | `crates/ui-egui/src/canvas.rs` | dans `show`, après « Re-read the view after navigation » : 2 lignes sous `#[cfg(feature = "3d")]`, la vue du plan dessinée est celle de `main3d::plan_view` (trajet vers une vue choisie sur le cube) | Garder juste après la relecture de la vue |
 | `crates/ui-egui/src/viewcube.rs` | dans `show`, juste avant la pastille SCU : 2 lignes sous `#[cfg(feature = "3d")]` qui dessinent par-dessus le cube d'origine celui de la vue 3D (`main3d::plan_cube`) ; dans `Layout::new`, le centre 16 points plus bas avec la 3D, pour les flèches courbes ; un test attend la fin du trajet avant de cliquer dans le dessin | Idem |
 | `crates/ui-egui/Cargo.toml` | dépendance optionnelle `cadcraft-3d-render`, `[features] 3d` | Idem |

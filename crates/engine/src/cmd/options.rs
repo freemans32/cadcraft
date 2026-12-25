@@ -54,11 +54,14 @@ pub const PROFILE_VARS: &[&str] = &[
     "COPYMODE",
     "PICKDRAG",
     "MBUTTONPAN",
+    "PICKDESELECT",
     "MAXARRAY",
     "SPELLDICTIONARY",
     "ZOOMWHEEL",
     "MEASUREINIT",
+    "PROXYOBJECTSIMPORT",
     "QNEWTEMPLATE",
+    "DIMLAYER",
 ];
 
 /// The most profile entries [`restore`] reads (a saved profile is untrusted input).
@@ -69,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("options", "Options...", run_options)
             .menu(&["Tools", "Options..."])
             .alias(&["op", "preferences"])
-            .params("{reset?: bool, OSMODE?, PICKBOX?, APERTURE?, GRIPSIZE?, CURSORSIZE?, PICKFIRST?, PICKADD?, PICKDRAG?: 0 (two clicks) | 2 (clicks or drag), …: any profile variable}")
+            .params("{reset?: bool, OSMODE?, PICKBOX?, APERTURE?, GRIPSIZE?, CURSORSIZE?, PICKFIRST?, PICKADD?, PICKDRAG?: 0 (two clicks) | 2 (clicks or drag), PICKDESELECT?: 1 (a click on empty space clears the selection), …: any profile variable}")
             .enabled(always),
     ]
 }
@@ -91,7 +94,7 @@ pub fn profile(s: &Session) -> Value {
 }
 
 /// The profile variables the drawing keeps in its header rather than in the session's settings.
-const DRAWING_VARS: &[&str] = &["SNAPUNIT", "GRIDUNIT"];
+pub const DRAWING_VARS: &[&str] = &["SNAPUNIT", "GRIDUNIT"];
 
 /// Set the profile variables named in `values` (an object; other keys are refused). All or
 /// nothing: one bad name or value leaves every setting, and the drawing, as they were.
@@ -183,6 +186,7 @@ pub fn reset(s: &mut Session) {
     st.copymode = d.copymode;
     st.pickdrag = d.pickdrag;
     st.mbuttonpan = d.mbuttonpan;
+    st.pickdeselect = d.pickdeselect;
     st.maxarray = d.maxarray;
     st.spelldictionary = d.spelldictionary;
     st.zoomwheel = d.zoomwheel;
@@ -202,7 +206,9 @@ pub fn reset(s: &mut Session) {
     st.selectionareaopacity = d.selectionareaopacity;
     st.pickstyle = d.pickstyle;
     st.measureinit = d.measureinit;
+    st.proxy_objects_import = d.proxy_objects_import;
     st.qnewtemplate = d.qnewtemplate;
+    st.dimlayer = d.dimlayer;
 }
 
 fn run_options(s: &mut Session, p: &Value) -> Result<Value> {
@@ -211,6 +217,7 @@ fn run_options(s: &mut Session, p: &Value) -> Result<Value> {
         let mut v = profile(s);
         if let Some(m) = v.as_object_mut() {
             m.insert("message".into(), json!("Options: change profile settings with SETVAR, or OPTIONS {\"NAME\": value}"));
+            m.insert("defaults_file".into(), json!(crate::launch_defaults::template(s)));
         }
         return Ok(v);
     }

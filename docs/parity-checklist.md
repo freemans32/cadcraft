@@ -4,14 +4,14 @@
 
 Menu-breadth parity: a reference menu item counts as covered when a CADCraft command is registered under the same menu label. It measures breadth, not depth; see [target-app-parity.md](target-app-parity.md) for the weighted assessment.
 
-**Menu breadth: 311 / 491 items (63%)** · 666 registered commands.
+**Menu breadth: 312 / 491 items (64%)** · 677 registered commands.
 
 | Menu | Items | Covered | % |
 |---|---|---|---|
 | File | 22 | 14 | 64% |
 | Edit | 13 | 12 | 92% |
 | View | 75 | 38 | 51% |
-| Insert | 11 | 7 | 64% |
+| Insert | 11 | 8 | 73% |
 | Format | 27 | 26 | 96% |
 | Tools | 85 | 73 | 86% |
 | Draw | 87 | 56 | 64% |
@@ -20,7 +20,7 @@ Menu-breadth parity: a reference menu item counts as covered when a CADCraft com
 | Window | 22 | 3 | 14% |
 | Help | 8 | 0 | 0% |
 
-**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 311 yes, 180 no (window 32, os 6, engine-gap 142), 0 partial, 0 unknown.**
+**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 312 yes, 179 no (window 32, os 6, engine-gap 141), 0 partial, 0 unknown.**
 
 A covered item is `headless: yes`: the command that covers it is in the engine registry that `cadcraft-cli` and the MCP server load. An item not covered carries its hand mark from `HEADLESS` in `xtask/src/parity.rs`, or `unknown`.
 
@@ -73,7 +73,6 @@ A covered item is `headless: yes`: the command that covers it is in the engine r
 - View > Lights: headless: no, reach: engine-gap (lights could be created by a command)
 - View > Enter Full Screen: headless: no, reach: window (the desktop window)
 - Insert > Raster Image Reference...: headless: no, reach: engine-gap (the reference could be inserted by a command)
-- Insert > Layout > Layout from Template...: headless: no, reach: engine-gap (layouts could be created by a command)
 - Insert > ACIS File...: headless: no, reach: engine-gap (the import could be a command)
 - Insert > Drawing Exchange Binary...: headless: no, reach: engine-gap (the import could be a command)
 - Format > Transparency: headless: no, reach: engine-gap (transparency could be set by a command)
