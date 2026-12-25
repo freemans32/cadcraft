@@ -72,6 +72,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - IFC : les réseaux d’un fichier écrit par CADCraft reviennent tels quels (gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils), avec leurs croisements et leurs symétries. Les colonnes, les accessoires et les goulottes, qui n’étaient pas écrits, le sont maintenant.
 - IFC : les réseaux des autres logiciels sont lus dans leur forme, à leur altitude : gaines droites et souples, tuyaux, colonnes qui traversent un plancher, bouches, radiateurs. Les axes se rejoignent aux coudes et aux tés. L’air ou le fluide vient du nom du réseau ; ce qui n’est pas dit est compté et annoncé. Une goulotte verticale est écrite au bon endroit.
 - Vérifications, onglet Conflits : le bouton « Donner une altitude à tous ceux qui n’en ont pas » (commande ALTITUDEFILL). La valeur est tapée, 2,50 m est proposé. Les altitudes données, les évacuations en pente et les appareils au sol, au mur ou dehors ne changent pas ; une seule annulation.
+- La commande ALTITUDEFILL est classée parmi celles qui ne touchent aucun fichier (test en échec dans la livraison précédente, réparé).
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 
