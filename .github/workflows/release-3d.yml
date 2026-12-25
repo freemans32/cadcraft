@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: storytold/craft-fonts
-          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          ref: c1db6d1a8ed772191241c3d185e2104be84d8691
           path: craft-fonts
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
