@@ -472,10 +472,12 @@ pub enum DeviceKind {
     // First aid against a fire: placed and counted, no circuit.
     Extinguisher,
     HoseReel,
+    /// A sprinkler head (tête de sprinkler), at the ceiling.
+    Sprinkler,
 }
 
 impl DeviceKind {
-    pub const ALL: [DeviceKind; 48] = [
+    pub const ALL: [DeviceKind; 49] = [
         DeviceKind::Socket,
         DeviceKind::SocketSpecial,
         DeviceKind::Switch,
@@ -524,6 +526,7 @@ impl DeviceKind {
         DeviceKind::Intercom,
         DeviceKind::Extinguisher,
         DeviceKind::HoseReel,
+        DeviceKind::Sprinkler,
     ];
 
     pub fn name(self) -> &'static str {
@@ -576,6 +579,7 @@ impl DeviceKind {
             DeviceKind::Intercom => "Intercom",
             DeviceKind::Extinguisher => "Fire extinguisher",
             DeviceKind::HoseReel => "Fire hose reel",
+            DeviceKind::Sprinkler => "Sprinkler",
         }
     }
 
@@ -625,12 +629,13 @@ impl DeviceKind {
             DeviceKind::Intercom => "INT",
             DeviceKind::Extinguisher => "EXT",
             DeviceKind::HoseReel => "RIA",
+            DeviceKind::Sprinkler => "SPK",
         }
     }
 
     /// Whether it is there to put a fire out: drawn in red with the fire alarm.
     pub fn is_fire_fighting(self) -> bool {
-        matches!(self, DeviceKind::Extinguisher | DeviceKind::HoseReel)
+        matches!(self, DeviceKind::Extinguisher | DeviceKind::HoseReel | DeviceKind::Sprinkler)
     }
 
     /// Whether it is part of a fire alarm (drawn on its own layer, in red).
@@ -749,7 +754,7 @@ impl DeviceKind {
             | DeviceKind::SocketBlock
             | DeviceKind::Socket32A => 300.0,
             DeviceKind::FloorBox => 0.0,
-            DeviceKind::SmokeDetector | DeviceKind::HeatDetector => 2500.0,
+            DeviceKind::SmokeDetector | DeviceKind::HeatDetector | DeviceKind::Sprinkler => 2500.0,
             DeviceKind::ManualCallPoint | DeviceKind::FirePanel => 1200.0,
             DeviceKind::Siren | DeviceKind::WarningLight => 2200.0,
             DeviceKind::WifiAccessPoint | DeviceKind::Camera => 2500.0,
@@ -1070,6 +1075,13 @@ impl DeviceParams {
             DeviceKind::BadgeReader | DeviceKind::Intercom => {
                 shapes.push(rect(0.0, 0.0, 110.0, 110.0));
                 shapes.push(text_in((0.0, 0.0), 90.0, self.kind.tag_prefix()));
+            }
+            // A head and its deflector.
+            DeviceKind::Sprinkler => {
+                shapes.push(circle((0.0, 0.0), 80.0));
+                shapes.push(line((-130.0, 0.0), (130.0, 0.0)));
+                shapes.push(line((0.0, -130.0), (0.0, 130.0)));
+                half_height = 130.0;
             }
             DeviceKind::Extinguisher => {
                 shapes.push(circle((0.0, 0.0), 110.0));

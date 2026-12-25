@@ -2375,3 +2375,11 @@ menu	View	视图
 	In Properties type the car, the door, the shaft, the pit, the headroom, the travel and the floors served. With levels in the drawing, the travel and the floors come from them.	在“属性”中输入轿厢、门、井道、底坑、顶层高度、行程和停靠层数。若图中有楼层，则行程和层数取自楼层。
 	The sizes are usual ones: the drawing of the maker of the lift gives those to build.	这些尺寸为常用值：施工尺寸以电梯厂家图纸为准。
 	Nothing else goes through the shaft: the clash check lists what does, and Automatic Route goes round it.	井道内不得穿过其他管线：碰撞检查会列出穿过者，“自动布线”会绕开井道。
+	Sprinkler	喷头
+	Sprinklers	喷淋
+	Place Sprinklers	布置喷头
+	Check Sprinklers	检查喷头
+	Draw the rooms with Space. In the Electricity tab, Fire fighting, choose the hazard: it gives the area a sprinkler covers and the distances, which you can change.	用“空间”绘制房间。在“电气”选项卡的“消防”中选择危险等级：它给出每个喷头的保护面积和间距，可以修改。
+	Select the rooms to protect, or nothing for all of them, and click “Place Sprinklers”. They are put square to the longest wall, at the height of the ceiling when the room has one; a room that has some is left as it is.	选择要保护的房间（不选则为全部），然后点击“布置喷头”。喷头与最长的墙平行布置，房间有吊顶高度时按该高度；已有喷头的房间保持不变。
+	Move, add or remove sprinklers as any device, then click “Check Sprinklers”: it names the rooms with none, with too few, or where they are too far apart or too close.	像其他设备一样移动、添加或删除喷头，然后点击“检查喷头”：它会列出没有喷头、喷头太少、间距过大或过小的房间。
+	The distances are the usual ones, to confirm with the standard NF EN 12845 and the insurer. The tool sees the walls of the room only: not the beams, the ducts, the racks or the false ceilings in the way of the water. The pipes and the pump are not worked out.	这些间距为常用值，需按 NF EN 12845 标准并与保险公司确认。工具只考虑房间的墙：不考虑阻挡喷水的梁、风管、货架或吊顶。管道和水泵不计算。

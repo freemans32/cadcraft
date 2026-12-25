@@ -936,6 +936,7 @@ fn heaters_and_fans_are_proposed_on_plain_names_only() {
         ("Extracteur de gaine 200", "ductFan"),
         ("Extincteur CO2", "elec:fireExtinguisher"),
         ("RIA 33", "elec:fireHoseReel"),
+        ("Tête sprinkler", "elec:sprinkler"),
         ("Borne WiFi", "elec:wiFiAccessPoint"),
         ("Interphone hall", "elec:intercom"),
         // Smoke extraction and a fan coil whose unit is not said are left alone.

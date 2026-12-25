@@ -35,6 +35,7 @@
 |---|---|---|---|
 | NF EN 378-1, annexe C | NF EN 378-1+A1, octobre 2020 (révision en projet), non lue | charge de frigorigène d'une installation au regard des locaux desservis | `refrigerant_charge.rs` |
 | NF EN 81-20 et NF EN 81-70 | à confirmer, non lues | 75 kg par personne, cabine et porte pour un fauteuil roulant | `elevator.rs` |
+| NF EN 12845 | à confirmer, non lue | surface et écarts des sprinklers par risque | `sprinkler.rs` |
 | NF DTU 61.1 P7 | décembre 2008, non lu | perte de pression admise dans une installation de gaz (1 mbar au départ, à confirmer) | `hvac/gas.rs` |
 | DTU 60.11 | août 2013, non lu | diamètres d'évacuation et débits de base usuels des appareils sanitaires | `sanitary.rs` |
 | NF DTU 60.11 P1-1 | août 2013, non lu | simultanéité des appareils : 0,8 / √(n − 1), publiée pour plus de 5 appareils ; 1,5 m/s dans les colonnes, 2 m/s en sous-sol (lu dans des documents publics qui la citent, texte de la norme non relu : à vérifier) | `hvac/plumbing.rs` |

@@ -6024,3 +6024,34 @@ echo	Lift {a}: {b} persons, {c} floors, {d} m	Ascenseur {a} : {b} personnes, {c}
 	Counterweight, going in	Contrepoids, en entrant
 	On the left	À gauche
 	On the right	À droite
+	Sprinkler	Tête de sprinkler
+	Sprinklers	Sprinklers
+	Place Sprinklers	Poser les sprinklers
+	Check Sprinklers	Contrôler les sprinklers
+	Light hazard	Faible
+	Ordinary hazard	Courant
+	High hazard	Élevé
+	Area, at most	Surface, au plus
+	Spacing, at most	Écart, au plus
+	Spacing, at least	Écart, au moins
+	The usual distances of each hazard, to confirm with NF EN 12845. Change them below if yours differ.	Les distances usuelles de chaque risque, à confirmer avec la NF EN 12845. Changez-les en dessous si les vôtres sont différentes.
+	Puts sprinklers in the rooms selected, or in all of them, the fewest that keep the distances. A room that has some is left as it is.	Pose des sprinklers dans les pièces sélectionnées, ou dans toutes, le moins possible en gardant les distances. Une pièce qui en a déjà reste comme elle est.
+	Says which rooms have no sprinkler, too few, or sprinklers too far apart or too close.	Dit quelles pièces n'ont pas de sprinkler, en ont trop peu, ou en ont de trop éloignés ou trop proches.
+	The distances are the usual ones, to confirm with NF EN 12845; beams, ducts and storage in the way of the spray are not seen.	Les distances sont celles d'usage, à confirmer avec la NF EN 12845 ; les poutres, gaines et stockages qui gênent l'arrosage ne sont pas vus.
+	No room: draw the rooms with Space (Draw > HVAC > Space).	Pas de pièce : dessinez les pièces avec Local (Dessin > CVC > Local).
+	Draw the rooms with Space. In the Electricity tab, Fire fighting, choose the hazard: it gives the area a sprinkler covers and the distances, which you can change.	Dessinez les pièces avec Local. Dans l'onglet Électricité, Lutte contre l'incendie, choisissez le risque : il donne la surface couverte par une tête et les distances, que vous pouvez changer.
+	Select the rooms to protect, or nothing for all of them, and click “Place Sprinklers”. They are put square to the longest wall, at the height of the ceiling when the room has one; a room that has some is left as it is.	Sélectionnez les pièces à protéger, ou rien pour toutes, et cliquez sur « Poser les sprinklers ». Ils sont posés d'équerre avec le mur le plus long, à la hauteur du plafond si la pièce en a une ; une pièce qui en a déjà reste comme elle est.
+	Move, add or remove sprinklers as any device, then click “Check Sprinklers”: it names the rooms with none, with too few, or where they are too far apart or too close.	Déplacez, ajoutez ou supprimez des têtes comme tout appareil, puis cliquez sur « Contrôler les sprinklers » : il nomme les pièces qui n'en ont pas, en ont trop peu, ou en ont de trop éloignés ou trop proches.
+	The distances are the usual ones, to confirm with the standard NF EN 12845 and the insurer. The tool sees the walls of the room only: not the beams, the ducts, the racks or the false ceilings in the way of the water. The pipes and the pump are not worked out.	Les distances sont celles d'usage, à confirmer avec la norme NF EN 12845 et l'assureur. L'outil ne voit que les murs de la pièce : ni les poutres, ni les gaines, ni les rayonnages, ni les faux plafonds qui gênent l'eau. Les tuyaux et la pompe ne sont pas calculés.
+echo	{a}: no sprinkler	{a} : pas de sprinkler
+echo	{a}: {b} sprinkler(s) for {c} m², {d} at least ({e} m² each at the most)	{a} : {b} tête(s) pour {c} m², il en faut au moins {d} ({e} m² chacune au plus)
+echo	{a}: a place of the room is reached by no sprinkler	{a} : un endroit de la pièce n'est atteint par aucune tête
+echo	{a}: a place is {b} m from the nearest sprinkler, {c} m at the most	{a} : un endroit est à {b} m de la tête la plus proche, {c} m au plus
+echo	{a}: two sprinklers are {b} m apart, {c} m at least	{a} : deux têtes sont à {b} m l'une de l'autre, {c} m au moins
+echo	{a}: a sprinkler is {b} m from the next one, {c} m at the most	{a} : une tête est à {b} m de la suivante, {c} m au plus
+echo	{a}: it has sprinklers already, left as they are	{a} : il y a déjà des sprinklers, laissés comme ils sont
+echo	{a}: too large to be filled in one go, split it	{a} : trop grande pour être remplie d'un coup, divisez-la
+echo	Sprinklers placed: {a} in {b} rooms	Sprinklers posés : {a} dans {b} pièces
+echo	Sprinklers: {a} room(s) to correct of {b}	Sprinklers : {a} pièce(s) à corriger sur {b}
+echo	… and {a} more	… et {a} autres
+	Hazard	Risque

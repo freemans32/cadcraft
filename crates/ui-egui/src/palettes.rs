@@ -17,6 +17,7 @@ mod ductsizes;
 mod fancoil;
 pub(crate) mod floorloop;
 mod liftprops;
+mod sprinklers;
 mod electricity;
 mod furniture;
 mod hvachelp;
