@@ -55,7 +55,7 @@ fn pieces(d: &cadcraft_doc::Drawing, layers: &[String], shortest: f64) -> Vec<(V
         if !layers.iter().any(|l| l.eq_ignore_ascii_case(layer)) || cadcraft_doc::drawn_opening_kind(layer).is_some() {
             continue;
         }
-        for pl in super::hatch::object_polys(d, e, tol, ext) {
+        for pl in super::hatch::curves_of(d, e, tol, ext) {
             for w in pl.windows(2) {
                 if let (Some(&a), Some(&b)) = (w.first(), w.get(1))
                     && a.dist(b) >= shortest
@@ -251,9 +251,7 @@ fn union_of(x: &Found, y: &Found, thinnest: f64, thickest: f64, mm: f64, shortes
 fn stack(mut walls: Vec<Found>, gap: f64, mm: f64, shortest: f64, combos: Option<&[Vec<u64>]>) -> Vec<Found> {
     let allowed = |x: &Found, y: &Found| {
         let all: Vec<u64> = x.parts.iter().chain(&y.parts).copied().collect();
-        combos.is_none_or(|c| {
-            c.iter().any(|set| all.iter().all(|t| set.contains(t)) && all.iter().enumerate().all(|(i, t)| !all[..i].contains(t)))
-        })
+        combos.is_none_or(|c| c.iter().any(|set| all.iter().all(|t| set.contains(t)) && all.iter().enumerate().all(|(i, t)| !all[..i].contains(t))))
     };
     loop {
         let mut merged = None;
@@ -339,7 +337,8 @@ fn continue_thicker(walls: &mut [Found], pieces: &[(Vec2, Vec2, String)], reach:
             let past = |x: &Found| {
                 let (u, v) = ((x.a - b.a).dot(bd), (x.b - b.a).dot(bd));
                 let on_line = ((x.a - b.a).dot(n).abs()).max((x.b - b.a).dot(n).abs()) * mm <= 10.0;
-                on_line && if lo > blen / 2.0 { u.min(v) >= hi - 1e-9 && u.min(v) <= hi + reach } else { u.max(v) <= lo + 1e-9 && u.max(v) >= lo - reach }
+                on_line
+                    && if lo > blen / 2.0 { u.min(v) >= hi - 1e-9 && u.min(v) <= hi + reach } else { u.max(v) <= lo + 1e-9 && u.max(v) >= lo - reach }
             };
             let opening = (lo - blen).max(-hi) * mm >= 300.0;
             if !(opening || big.iter().any(past)) {
@@ -387,7 +386,7 @@ fn opening_boxes(d: &cadcraft_doc::Drawing) -> Vec<(Vec2, Vec2)> {
         if cadcraft_doc::drawn_opening_kind(layer).is_none() {
             continue;
         }
-        for pl in super::hatch::object_polys(d, e, tol, ext) {
+        for pl in super::hatch::curves_of(d, e, tol, ext) {
             if pl.is_empty() {
                 continue;
             }
@@ -585,7 +584,11 @@ fn composite(thick_mm: f64, layers: &[f64], types: &[String], height_mm: f64) ->
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         parts.hash(&mut h);
-        name = format!("Converted wall {thick_mm:.0} mm ({}) {:04x}", sizes.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join("+"), h.finish() & 0xffff);
+        name = format!(
+            "Converted wall {thick_mm:.0} mm ({}) {:04x}",
+            sizes.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join("+"),
+            h.finish() & 0xffff
+        );
     }
     WallStyle {
         name,
@@ -597,7 +600,11 @@ fn composite(thick_mm: f64, layers: &[f64], types: &[String], height_mm: f64) ->
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "stack", "combine", "layerTypes", "unit", "apply"])?;
+    reject_unknown_params(
+        CMD,
+        p,
+        &["layers", "shown", "thinnest", "thickest", "height", "styles", "library", "single", "stack", "combine", "layerTypes", "unit", "apply"],
+    )?;
     let apply = bool_or(p, "apply", false);
     let (thinnest, thickest) = (f64_or(p, "thinnest", 50.0), f64_or(p, "thickest", 700.0));
     if !(thinnest.is_finite() && thickest.is_finite() && 10.0 <= thinnest && thinnest < thickest && thickest <= 2000.0) {
@@ -650,7 +657,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     // Short thin pieces at a door or window are its returns, not partitions; a piece of a thick wall in line with a thicker one is part of it.
     let boxes = opening_boxes(d);
     let near = hvac.to_units(100.0);
-    let thick: Vec<(Vec2, Vec2, f64)> = found.iter().filter(|w| w.thick_mm >= 200.0).map(|w| (w.a, w.b, w.thick_mm / hvac.mm_per_unit / 2.0 + near)).collect();
+    let thick: Vec<(Vec2, Vec2, f64)> =
+        found.iter().filter(|w| w.thick_mm >= 200.0).map(|w| (w.a, w.b, w.thick_mm / hvac.mm_per_unit / 2.0 + near)).collect();
     let on_thick = |p: Vec2| thick.iter().any(|&(a, b, reach)| super::roof::dist_to_segment(p, a, b) <= reach);
     let reach = hvac.to_units(250.0);
     let at_opening = |p: Vec2| boxes.iter().any(|(lo, hi)| p.x >= lo.x - reach && p.x <= hi.x + reach && p.y >= lo.y - reach && p.y <= hi.y + reach);
@@ -750,8 +758,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let group_list: Vec<Value> = groups
         .iter()
         .map(|(key, g)| {
-            let pieces: Vec<Value> =
-                found.iter().filter(|w| w.thick_mm.round() as u64 == *key).map(|w| json!({ "a": [w.a.x, w.a.y], "b": [w.b.x, w.b.y], "layer": w.layer })).collect();
+            let pieces: Vec<Value> = found
+                .iter()
+                .filter(|w| w.thick_mm.round() as u64 == *key)
+                .map(|w| json!({ "a": [w.a.x, w.a.y], "b": [w.b.x, w.b.y], "layer": w.layer }))
+                .collect();
             let kinds = types.get(&format!("{:.0}", g.thick)).cloned().unwrap_or_default();
             json!({
                 "thickness": g.thick, "count": g.count, "length": (g.length * 100.0).round() / 100.0, "style": g.style.name, "found": g.found,

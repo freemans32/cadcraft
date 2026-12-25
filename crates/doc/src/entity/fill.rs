@@ -10,7 +10,8 @@ pub struct HatchLoop {
     /// DXF group 92 bits as read, except Derived (4) cleared when the hatch's pixel
     /// size (group 47) was not read with it (AutoCAD rejects the bit without one,
     /// observed #3664; the writer clears it too, #3972). At write the writer sets
-    /// Polyline (2) and derives External (1) from `outer`.
+    /// Polyline (2) and derives External (1) from `outer`. The internal
+    /// [`Self::SAMPLED_CURVE`] bit may also be set (see there); the writer never writes it.
     /// None uses the flags of a locally created loop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boundary_flags: Option<i64>,
@@ -21,12 +22,11 @@ pub struct HatchLoop {
 }
 
 impl HatchLoop {
-    /// Whether the file flagged the loop as not closed (group 92 bit 32, ObjectARX `kNotClosed`):
-    /// edges that don't meet. It encloses nothing, so it is kept and written back but not filled:
-    /// joined into one polygon it would fill whatever lies between its edges.
-    pub fn not_closed(&self) -> bool {
-        self.boundary_flags.is_some_and(|f| f & 32 != 0)
-    }
+    /// Internal `boundary_flags` bit, never a DXF group 92 bit: the reader sets it when an
+    /// elliptic or spline edge was sampled into this loop's vertices. The exact curve is not
+    /// retained, so saving the loop as a polyline changes its geometry rather than only how
+    /// the boundary is encoded.
+    pub const SAMPLED_CURVE: i64 = 1 << 6;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

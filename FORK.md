@@ -64,7 +64,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ## Où nous en sommes (reprise de session)
 
-*Dernière mise à jour : 25 décembre 2026 (base : officiel a3b897daa du 18 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
+*Dernière mise à jour : 25 décembre 2026 (base : officiel 2b505d02f du 25 décembre). L'historique et les plans détaillés sont dans `docs/fork/`.*
 
 ### Derniers travaux (détail dans le journal)
 
@@ -76,7 +76,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 - **Nord du dessin** (23 décembre) : commande `north`, boussole (lettres et clic droit), DXF/DWG, charges de climatisation ; hauteur des murs à la conversion ; côté extérieur des murs trouvé sur une grille (cour d'un bâtiment en U)
 - **Convertir un plan** (21-22 décembre) : murs trouvés par épaisseur (une cloison 15|40|15 = 70 mm, un morceau de 220 sans doublage rattaché au mur de 340), « Additionner automatiquement » coché à l'ouverture ; dalles dessinées en hachures, toit en faces 3D ou en traits, poteaux en quatre traits, câbles électriques (un trait ou une polyligne = un câble, avec circuit et section) ; onglet Blocs : modèle au choix avec recherche (meubles, sanitaires, unités CVC) et puissance des unités. Essayé sur une copie du plan de la maison : **à confirmer par Guillaume** (retours de fenêtre pris pour des cloisons)
 - **Niveaux** (22 décembre) : étages nommés (cote, hauteur), niveau courant, autres niveaux estompés ou masqués, IFC par étage ; murs et ouvertures d'étages différents ne se voient pas ; toit pris sur les murs du niveau courant ; cotes d'une façade écrites avec leur plan en DXF/DWG
-- Mise à jour sur l'officiel (18 décembre) ; le DWG du web reste par `vendor/craft-dwg`
+- Mise à jour sur l'officiel (25 décembre) ; le DWG du web reste par `vendor/craft-dwg`
 - Convertir (`DUCTCONVERT`, 9 décembre) avec guide intégré ; poignées et Tab pour poutres, poteaux, goulottes, murs-rideaux, escalier ; portes/fenêtres, dalles, goulottes, web (décembre, voir le journal)
 
 ### En cours

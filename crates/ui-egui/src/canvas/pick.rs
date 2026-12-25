@@ -1,11 +1,21 @@
+use cadcraft_engine::cmd::WHEEL_NOTCH;
+
 use super::{CadApp, Handle, Input, Vec2};
 
 /// The vertical wheel scroll this frame that zooms, in points, read from the raw wheel events so
 /// each notch zooms by its whole step at once, as in standard CAD (#660). egui's smoothed delta
-/// spreads a notch over several frames, so quick notches lag behind the wheel. Units convert to
-/// points as egui does (a line is `line_scroll_speed` points, a page the view's height), and
-/// events egui turns into a pinch zoom (⌘/Ctrl) or a sideways scroll (⇧) are left out, as it does.
+/// spreads a notch over several frames, so quick notches lag behind the wheel. On the desktop,
+/// units convert to points as egui does (a line is `line_scroll_speed` points, a page the view's
+/// height). On the web, a browser that doesn't count in pixels sends 3 lines (Firefox's default) or
+/// 1 page for a notch, so those convert to one [`WHEEL_NOTCH`]. Events egui turns into a pinch zoom
+/// (⌘/Ctrl) or a sideways scroll (⇧) are left out, as it does.
 pub(super) fn wheel_zoom_points(events: &[egui::Event], opts: &egui::InputOptions, page: f32) -> f32 {
+    let (line, page) = if cfg!(target_arch = "wasm32") {
+        let notch = WHEEL_NOTCH as f32;
+        (notch / 3.0, notch)
+    } else {
+        (opts.line_scroll_speed, page)
+    };
     let points: f32 = events
         .iter()
         .filter_map(|e| match e {
@@ -14,7 +24,7 @@ pub(super) fn wheel_zoom_points(events: &[egui::Event], opts: &egui::InputOption
             {
                 let per = match unit {
                     egui::MouseWheelUnit::Point => 1.0,
-                    egui::MouseWheelUnit::Line => opts.line_scroll_speed,
+                    egui::MouseWheelUnit::Line => line,
                     egui::MouseWheelUnit::Page => page,
                 };
                 Some(delta.y * per)
@@ -66,8 +76,17 @@ pub(super) fn edit_table_cell_at(app: &mut CadApp, p: Vec2) -> bool {
 pub(super) fn hatch_at(app: &CadApp, w: Vec2, scale: f64) -> Option<Handle> {
     let st = app.session.state().ok()?;
     let aperture = app.session.settings.pickbox.max(1.0) * 1.5 / scale.max(1e-12);
-    let h = cadcraft_engine::select::pick_in(&st.doc, &st.edit_space(), st.viewport_frozen(), w, aperture)?;
+    let h = cadcraft_engine::select::pick_in(&st.pick_doc(), &st.edit_space(), st.viewport_frozen(), w, aperture)?;
     matches!(st.doc.entity(h)?.kind, cadcraft_doc::EntityKind::Hatch(_)).then_some(h)
+}
+
+/// The array under world point `w` within the pick aperture (PICKBOX × 1.5 pixels at `scale`
+/// pixels per unit), if any.
+pub(super) fn array_at(app: &CadApp, w: Vec2, scale: f64) -> Option<Handle> {
+    let st = app.session.state().ok()?;
+    let aperture = app.session.settings.pickbox.max(1.0) * 1.5 / scale.max(1e-12);
+    let h = cadcraft_engine::select::pick_in(&st.pick_doc(), &st.edit_space(), st.viewport_frozen(), w, aperture)?;
+    st.doc.array_params(st.doc.entity(h)?).is_some().then_some(h)
 }
 
 /// The wall (or other parametric object drawn as a block reference) under world point `w`
@@ -175,9 +194,10 @@ mod hatch_pick_tests {
 }
 
 /// The block reference under world point `w` in the current space, when the top object the pick
-/// aperture finds is one.
+/// aperture finds is one. An array is drawn by a reference too, and has its own window ([`array_at`]).
 pub(super) fn insert_at(app: &CadApp, w: Vec2) -> Option<Handle> {
     let h = cadcraft_engine::cmd::curves::pick_at(&app.session, w)?;
     let d = app.session.doc().ok()?;
-    matches!(d.entity(h)?.kind, cadcraft_doc::EntityKind::Insert(_)).then_some(h)
+    let e = d.entity(h)?;
+    (matches!(e.kind, cadcraft_doc::EntityKind::Insert(_)) && d.array_params(e).is_none()).then_some(h)
 }

@@ -42,8 +42,10 @@ pub const MAX_TABLE_FILE: usize = 4 << 20;
 /// Format marker and version of our table files.
 const FILE_MARKER: &str = "cadcraftPlotStyleTable";
 const FILE_VERSION: u64 = 1;
+/// Version of a colour-dependent table file that holds exact `#RRGGBB` entries.
+const FILE_VERSION_RGB: u64 = 2;
 
-/// Number of styles in a colour-dependent table (one per index colour 1..=255).
+/// Number of indexed styles in a colour-dependent table (one per index colour 1..=255).
 pub const CTB_STYLES: usize = 255;
 
 /// Line end style of a plot style.
@@ -298,6 +300,25 @@ impl PlotStyleTable {
         self.styles.get(usize::from(aci) - 1)
     }
 
+    /// Whether this is a colour-dependent table with exact `#RRGGBB` entries after its 255
+    /// indexed styles: data a build that predates them drops.
+    pub fn has_rgb_entries(&self) -> bool {
+        self.is_color_dependent() && self.styles.len() > CTB_STYLES
+    }
+
+    /// Exact source colour of an optional CTB entry.
+    pub fn rgb_key(name: &str) -> Option<Rgb> {
+        (name.len() == 7 && name.starts_with('#')).then(|| Rgb::parse_hex(name)).flatten()
+    }
+
+    /// A true colour inherits the nearest pen's settings except its replacement colour.
+    pub fn new_rgb_style(&self, rgb: Rgb) -> PlotStyle {
+        let mut style = self.by_color(cadcraft_color::nearest_aci(rgb)).cloned().unwrap_or_default();
+        style.name = rgb.hex().to_ascii_uppercase();
+        style.color = None;
+        style
+    }
+
     /// The style called `name` (case-insensitive).
     pub fn by_name(&self, name: &str) -> Option<&PlotStyle> {
         self.styles.iter().find(|s| s.name.eq_ignore_ascii_case(name))
@@ -305,7 +326,7 @@ impl PlotStyleTable {
 
     /// The table with hostile or inconsistent values fixed: screening at most 100 %,
     /// lineweights at most 2.11 mm, names at most 255 characters; a colour-dependent table has
-    /// exactly 255 styles named `Color_1`..`Color_255`; a named table has unique, non-empty
+    /// 255 indexed styles followed by optional exact `#RRGGBB` overrides; a named table has unique, non-empty
     /// style names (at most [`MAX_NAMED_STYLES`]) starting with `Normal`.
     pub fn sanitized(mut self) -> PlotStyleTable {
         let cut = |s: &str| s.chars().take(255).collect::<String>();
@@ -320,13 +341,21 @@ impl PlotStyleTable {
         }
         match self.kind {
             PlotStyleKind::ColorDependent => {
-                self.styles.truncate(CTB_STYLES);
+                let mut rgb = self.styles.split_off(self.styles.len().min(CTB_STYLES));
+                let mut seen = std::collections::HashSet::new();
+                rgb.retain_mut(|s| {
+                    let Some(c) = Self::rgb_key(&s.name) else { return false };
+                    s.name = c.hex().to_ascii_uppercase();
+                    seen.insert(c)
+                });
+                rgb.truncate(MAX_NAMED_STYLES);
                 while self.styles.len() < CTB_STYLES {
                     self.styles.push(PlotStyle::object(""));
                 }
                 for (i, s) in self.styles.iter_mut().enumerate() {
                     s.name = format!("Color_{}", i + 1);
                 }
+                self.styles.extend(rgb);
             }
             PlotStyleKind::Named => {
                 let mut seen = std::collections::HashSet::new();
@@ -352,12 +381,26 @@ impl PlotStyleTable {
     }
 
     /// The table as a file in our own format: pretty-printed JSON with a format marker.
+    ///
+    /// A table with exact `#RRGGBB` entries is written as version 2, so that a CADCraft that only
+    /// knows version 1 refuses it instead of reading the 255 indexed styles and dropping the rest.
     pub fn to_file_text(&self) -> String {
+        let version = if self.has_rgb_entries() { FILE_VERSION_RGB } else { FILE_VERSION };
         let mut v = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
         if let Some(o) = v.as_object_mut() {
-            o.insert(FILE_MARKER.into(), FILE_VERSION.into());
+            o.insert(FILE_MARKER.into(), version.into());
         }
         serde_json::to_string_pretty(&v).unwrap_or_default()
+    }
+
+    /// [`PlotStyleTable::to_file_text`], refused when the file would be larger than
+    /// [`MAX_TABLE_FILE`], the most [`PlotStyleTable::from_file_text`] reads back.
+    pub fn to_readable_file_text(&self) -> std::result::Result<String, String> {
+        let text = self.to_file_text();
+        if text.len() > MAX_TABLE_FILE {
+            return Err(format!("the plot style table `{}` is too large to save as a file (at most {} MiB)", self.name, MAX_TABLE_FILE >> 20));
+        }
+        Ok(text)
     }
 
     /// Read a table file written by [`PlotStyleTable::to_file_text`] (sanitized).
@@ -367,7 +410,7 @@ impl PlotStyleTable {
         }
         let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not a CADCraft plot style table: {e}"))?;
         match v.get(FILE_MARKER).and_then(serde_json::Value::as_u64) {
-            Some(FILE_VERSION) => {}
+            Some(FILE_VERSION | FILE_VERSION_RGB) => {}
             Some(n) => return Err(format!("plot style table format version {n} is newer than this CADCraft reads")),
             None => return Err(format!("not a CADCraft plot style table (no `{FILE_MARKER}`)")),
         }
@@ -421,115 +464,6 @@ pub fn plot_style_table(d: &crate::Drawing, name: &str) -> Option<PlotStyleTable
         .or_else(|| PlotStyleTable::builtin(n))
 }
 
-/// The index colours (1..=255) the drawing draws with, for the Plot Style Manager's "show only
-/// colors used in the drawing" filter (#3122): an object's index colour, a true colour's nearest
-/// index colour, a ByLayer object's layer colour and a ByBlock object's block reference colour,
-/// plus the DIMCLRD / DIMCLRE / DIMCLRT colours a dimension or a tolerance draws with.
-/// Objects count in model space, in every layout and in every block definition, so a block no one
-/// has placed yet still shows its colours.
-pub fn plot_style_colors_in_use(d: &crate::Drawing) -> std::collections::BTreeSet<u8> {
-    /// A style component colour (`DIMCLRD` and the like) as it draws: ByLayer takes the layer's
-    /// colour, ByBlock the object's own colour (`own`), and a true colour its nearest index colour.
-    fn component(c: cadcraft_color::Color, layer_color: cadcraft_color::Color, own: cadcraft_color::Color) -> u8 {
-        let c = match c {
-            cadcraft_color::Color::ByLayer => layer_color,
-            cadcraft_color::Color::ByBlock => own,
-            c => c,
-        };
-        match c {
-            cadcraft_color::Color::True(rgb) => cadcraft_color::nearest_aci(rgb),
-            cadcraft_color::Color::Index(i) => i,
-            _ => 7,
-        }
-    }
-    /// Block contents expanded with their reference's colour and layer: layer 0 inside a block
-    /// takes the reference's layer, and ByBlock its colour, as they draw (`render`).
-    fn walk<'a>(
-        d: &'a crate::Drawing,
-        w: &mut Colors<'a>,
-        store: &'a crate::EntityStore,
-        block_color: cadcraft_color::Color,
-        block_layer: Option<&'a str>,
-        depth: usize,
-    ) {
-        if depth > crate::MAX_BLOCK_DEPTH {
-            return;
-        }
-        for e in store.iter() {
-            let layer_name = if e.common.layer == "0" { block_layer.unwrap_or("0") } else { e.common.layer.as_str() };
-            let layer_color = d.layer(layer_name).map_or(cadcraft_color::Color::Index(7), |l| l.color);
-            let own = match e.common.color {
-                cadcraft_color::Color::ByLayer => layer_color,
-                cadcraft_color::Color::ByBlock => block_color,
-                c => c,
-            };
-            // Dimensions and tolerances draw their lines, boxes and text in their style's
-            // colours, which may name a colour no object has (#3122 review).
-            match &e.kind {
-                crate::EntityKind::Dimension(dm) => {
-                    let st = d.dim_style(&dm.style).cloned().unwrap_or_default().with_overrides(&dm.overrides);
-                    for c in [st.dim_line_color, st.ext_line_color, st.text_color] {
-                        w.out.insert(component(c, layer_color, own));
-                    }
-                }
-                crate::EntityKind::Tolerance(t) => {
-                    let st = d.dim_style(&t.style).cloned().unwrap_or_default();
-                    for c in [st.dim_line_color, st.text_color] {
-                        w.out.insert(component(c, layer_color, own));
-                    }
-                }
-                _ => {}
-            }
-            // A layer or reference whose own colour is logical still draws colour 7.
-            let color = match own {
-                cadcraft_color::Color::ByLayer | cadcraft_color::Color::ByBlock => cadcraft_color::Color::Index(7),
-                c => c,
-            };
-            w.out.insert(match color {
-                cadcraft_color::Color::True(rgb) => cadcraft_color::nearest_aci(rgb),
-                cadcraft_color::Color::Index(i) => i,
-                _ => 7,
-            });
-            if let crate::EntityKind::Insert(ins) = &e.kind
-                && depth < crate::MAX_BLOCK_DEPTH
-                && let Some(blk) = d.block(&ins.block)
-            {
-                w.reached.insert(blk.name.as_str());
-                // A hostile drawing can nest references so that every path has its own colour
-                // and layer context; each context is walked once, at its depth, so the walk
-                // stays bounded instead of growing with the nesting (CWE-400).
-                if w.seen.insert((blk.name.as_str(), color, Some(layer_name), depth)) {
-                    walk(d, w, &blk.entities, color, Some(layer_name), depth + 1);
-                }
-            }
-        }
-    }
-    struct Colors<'a> {
-        out: std::collections::BTreeSet<u8>,
-        reached: std::collections::HashSet<&'a str>,
-        seen: std::collections::HashSet<(&'a str, cadcraft_color::Color, Option<&'a str>, usize)>,
-    }
-    let mut w = Colors { out: std::collections::BTreeSet::new(), reached: std::collections::HashSet::new(), seen: std::collections::HashSet::new() };
-    let top = cadcraft_color::Color::Index(7);
-    walk(d, &mut w, &d.model, top, None, 0);
-    for l in &d.layouts {
-        walk(d, &mut w, &l.entities, top, None, 0);
-    }
-    // A definition no reference from the placed content reaches is part of the drawing too: walk
-    // it as a reference outside any block would draw it. The set is taken before these walks so
-    // the answer does not depend on the definitions' order: a definition reached only from
-    // another unplaced one counts both in its parent's context and on its own.
-    let placed = w.reached.clone();
-    for b in d.blocks.values() {
-        if !placed.contains(b.name.as_str()) {
-            walk(d, &mut w, &b.entities, top, None, 0);
-        }
-    }
-    w.out
-}
-
-/// The names of every table a drawing can use: its own, then the built-in ones it doesn't
-/// shadow.
 /// The names of every table a drawing can use: the drawing's own, the folder's, then the built-in
 /// ones, each name once.
 pub fn plot_style_table_names(d: &crate::Drawing) -> Vec<String> {
@@ -630,132 +564,29 @@ mod tests {
     }
 
     #[test]
-    fn colors_in_use_follow_layers_true_colors_and_layouts() {
-        use crate::{Common, Drawing, EntityKind, Line, Space};
-        use cadcraft_geom::Vec3;
-
-        let mut d = Drawing::new_imperial();
-        assert!(plot_style_colors_in_use(&d).is_empty(), "an empty drawing uses no colour");
-        let line = || EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(1.0, 0.0, 0.0) });
-        let common = |color| Common { color, ..Common::default() };
-        // ByLayer on the default layer draws colour 7.
-        d.add(&Space::Model, common(cadcraft_color::Color::ByLayer), line()).unwrap();
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [7]);
-        // A layer's colour, a true colour's nearest index colour, and an object in a layout.
-        d.layers.push(crate::Layer { name: "Red".into(), color: cadcraft_color::Color::Index(1), ..crate::Layer::new("Red") });
-        let on_red = Common { layer: "Red".into(), ..Common::default() };
-        d.add(&Space::Model, on_red, line()).unwrap();
-        d.add(&Space::Model, common(cadcraft_color::Color::True(Rgb(0, 0, 255))), line()).unwrap();
-        d.add(&Space::Paper("Layout1".into()), common(cadcraft_color::Color::Index(4)), line()).unwrap();
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [1, 4, 5, 7]);
+    fn exact_rgb_entries_need_a_reader_that_knows_them() {
+        let mut t = PlotStyleTable::builtin(MONOCHROME_CTB).unwrap();
+        assert!(t.to_file_text().contains("\"cadcraftPlotStyleTable\": 1"));
+        t.styles.push(PlotStyle { name: "#3478B6".into(), color: Some(Rgb(1, 2, 3)), ..PlotStyle::default() });
+        let text = t.to_file_text();
+        assert!(text.contains("\"cadcraftPlotStyleTable\": 2"));
+        assert_eq!(PlotStyleTable::from_file_text(&text).unwrap(), t);
+        // A reader of version 1 only refuses it; ours refuses the versions after 2.
+        assert!(PlotStyleTable::from_file_text(&text.replace("\"cadcraftPlotStyleTable\": 2", "\"cadcraftPlotStyleTable\": 3")).is_err());
     }
 
     #[test]
-    fn colors_in_use_follow_block_references() {
-        use crate::{Common, Drawing, Entity, EntityKind, Handle, Line, Space};
-        use cadcraft_geom::Vec3;
-
-        let mut d = Drawing::new_imperial();
-        let line = || EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(1.0, 0.0, 0.0) });
-        d.layers.push(crate::Layer { name: "Green".into(), color: cadcraft_color::Color::Index(3), ..crate::Layer::new("Green") });
-        let mut blk = crate::Block::new("B");
-        let mut green = Entity::new(Handle(1), line());
-        green.common.layer = "Green".into();
-        let mut by_block = Entity::new(Handle(2), line());
-        by_block.common.color = cadcraft_color::Color::ByBlock;
-        blk.entities.push(green);
-        blk.entities.push(by_block);
-        d.blocks.insert("B".into(), std::sync::Arc::new(blk));
-        // A definition nobody has placed still counts, its ByBlock object drawing colour 7.
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [3, 7]);
-        // Placed with colour 4, its ByBlock object draws that colour, not 7.
-        let insert = EntityKind::Insert(crate::Insert { block: "B".into(), ..crate::Insert::default() });
-        d.add(&Space::Model, Common { color: cadcraft_color::Color::Index(4), ..Common::default() }, insert).unwrap();
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [3, 4]);
-    }
-
-    #[test]
-    fn colors_in_use_include_dimension_component_colors() {
-        use crate::{Common, DimKind, Dimension, Drawing, EntityKind, Space};
-        use cadcraft_geom::Vec3;
-
-        let mut d = Drawing::new_imperial();
-        d.dim_styles.push(crate::DimStyle {
-            name: "Pens".into(),
-            // ByLayer and ByBlock components follow the dimension, as they draw.
-            dim_line_color: cadcraft_color::Color::ByLayer,
-            ext_line_color: cadcraft_color::Color::ByBlock,
-            text_color: cadcraft_color::Color::Index(5),
-            ..crate::DimStyle::default()
-        });
-        let dim = || Dimension {
-            kind: DimKind::Aligned,
-            defpt: Vec3::ZERO,
-            text_mid: Vec3::ZERO,
-            p13: Vec3::ZERO,
-            p14: Vec3::new(1.0, 0.0, 0.0),
-            p15: Vec3::ZERO,
-            p16: Vec3::ZERO,
-            text: String::new(),
-            style: "Pens".into(),
-            measurement: 1.0,
-            text_rotation: 0.0,
-            user_text_pos: false,
-            block: None,
-            insertion_point: Vec3::ZERO,
-            overrides: Default::default(),
-            assoc: Vec::new(),
-            marks: Default::default(),
-        };
-        // DIMCLRD draws the layer colour 7, DIMCLRE the dimension's ByBlock colour 4, DIMCLRT 5.
-        let common = || Common { color: cadcraft_color::Color::Index(4), ..Common::default() };
-        d.add(&Space::Model, common(), EntityKind::Dimension(dim())).unwrap();
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [4, 5, 7]);
-        // A per-dimension override changes the colour DIMCLRT draws on that dimension only.
-        let mut over = dim();
-        over.overrides = serde_json::json!({ "textColor": 2 }).as_object().cloned().unwrap_or_default();
-        d.add(&Space::Model, common(), EntityKind::Dimension(over)).unwrap();
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [2, 4, 5, 7]);
-    }
-
-    #[test]
-    fn colors_in_use_include_tolerance_component_colors() {
-        use crate::{Common, Drawing, EntityKind, Space, Tolerance};
-        use cadcraft_geom::Vec3;
-
-        let mut d = Drawing::new_imperial();
-        d.dim_styles.push(crate::DimStyle {
-            name: "Pens".into(),
-            dim_line_color: cadcraft_color::Color::Index(1),
-            text_color: cadcraft_color::Color::Index(2),
-            ..crate::DimStyle::default()
-        });
-        let t = Tolerance { insert: Vec3::ZERO, dir: Vec3::new(1.0, 0.0, 0.0), style: "Pens".into(), text: "1".into() };
-        // The tolerance's own colour is ByLayer (7); DIMCLRD and DIMCLRT add 1 and 2.
-        d.add(&Space::Model, Common::default(), EntityKind::Tolerance(t)).unwrap();
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [1, 2, 7]);
-    }
-
-    #[test]
-    fn colors_in_use_walk_unplaced_definitions_independently_of_order() {
-        use crate::{Drawing, Entity, EntityKind, Handle, Line};
-        use cadcraft_geom::Vec3;
-
-        let mut d = Drawing::new_imperial();
-        let line = || EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(1.0, 0.0, 0.0) });
-        let mut b = crate::Block::new("B");
-        let mut by_block = Entity::new(Handle(1), line());
-        by_block.common.color = cadcraft_color::Color::ByBlock;
-        b.entities.push(by_block);
-        d.blocks.insert("B".into(), std::sync::Arc::new(b));
-        // Unplaced A places B with colour 3, so B draws 3 inside A and 7 on its own. Walking A
-        // first must not hide B's own context from the answer.
-        let mut a = crate::Block::new("A");
-        let mut insert = Entity::new(Handle(2), EntityKind::Insert(crate::Insert { block: "B".into(), ..crate::Insert::default() }));
-        insert.common.color = cadcraft_color::Color::Index(3);
-        a.entities.push(insert);
-        d.blocks.insert("A".into(), std::sync::Arc::new(a));
-        assert_eq!(plot_style_colors_in_use(&d).into_iter().collect::<Vec<_>>(), [3, 7]);
+    fn a_file_too_large_to_read_back_is_not_written() {
+        // Control characters take six bytes each once JSON escapes them.
+        let heavy = "\u{1}".repeat(255);
+        let styles = (0..MAX_NAMED_STYLES)
+            .map(|i| PlotStyle { name: format!("{i:04}{heavy}"), description: heavy.clone(), linetype: Some(heavy.clone()), ..PlotStyle::default() })
+            .collect();
+        let big = PlotStyleTable::named("big.stb", "", styles);
+        assert!(big.to_file_text().len() > MAX_TABLE_FILE);
+        assert!(big.to_readable_file_text().is_err());
+        let small = PlotStyleTable::builtin(DEFAULT_STB).unwrap();
+        assert_eq!(small.to_readable_file_text().unwrap(), small.to_file_text());
     }
 
     #[test]

@@ -343,7 +343,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         pack.take_fonts(&d, Some(&host), fonts);
     }
     let hooks = io().ok_or_else(|| bad(CMD, "this build cannot write drawings"))?;
-    let (bytes, notes) = write_noted(hooks, &renamed(&d, &names), &name).map_err(|e| bad(CMD, e))?;
+    let (bytes, notes) = write_noted(hooks, &renamed(&d, &names), &name, super::file::ImageBackground::White).map_err(|e| bad(CMD, e))?;
     if let Some(first) = pack.files.first_mut() {
         first.bytes = bytes;
     }

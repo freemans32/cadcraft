@@ -8,7 +8,9 @@ use cadcraft_render::{Options, build, build_plot};
 
 fn drawing(value: &str) -> Drawing {
     let mut d = Drawing::new_metric();
-    let t = Text { backwards: false, upside_down: false,
+    let t = Text {
+        backwards: false,
+        upside_down: false,
         insert: Vec3::new(0.0, 0.0, 0.0),
         align_pt: None,
         height: 2.5,
@@ -81,7 +83,9 @@ fn background_follows_rotated_text_and_attributes() {
     let (code, _) = fields::set_values(&fields::var_code("Title", None), |_| Some("PLATE".into()));
     for deg in [0.0_f64, 90.0, 30.0] {
         let mut d = Drawing::new_metric();
-        let t = Text { backwards: false, upside_down: false,
+        let t = Text {
+            backwards: false,
+            upside_down: false,
             insert: Vec3::new(5.0, 7.0, 0.0),
             align_pt: None,
             height: 2.5,
@@ -138,6 +142,7 @@ fn table_cells_draw_the_cached_value_of_a_field() {
             row_styles: Vec::new(),
             breaks: None,
             data_link: None,
+            kept: Default::default(),
         };
         d.add(&Space::Model, Common::default(), EntityKind::Table(t)).unwrap();
         d

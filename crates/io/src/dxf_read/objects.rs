@@ -39,6 +39,16 @@ pub(super) struct Objects<'a> {
     wipeout_frame: Option<i64>,
     /// DICTIONARY handle (upper case) → the handle of its owner (an MTEXT's extension dictionary).
     dict_owner: HashMap<String, String>,
+    /// PLOTSETTINGS objects: handle → groups (the first object with that handle). Those the
+    /// `ACAD_PLOTSETTINGS` dictionary lists are the named page setups.
+    plot_settings: HashMap<Handle, &'a [Tag]>,
+    /// The named object dictionary's handle (upper case): the first object of the section, when
+    /// it is a dictionary.
+    root: Option<String>,
+    /// DICTIONARY objects: handle -> groups (the first object with that handle).
+    dictionaries: HashMap<Handle, &'a [Tag]>,
+    /// Whether an object has been read (so the next is not the first).
+    started: bool,
 }
 
 /// The owner (group 330 outside the `{ACAD_REACTORS` list) of an object, upper case.
@@ -61,6 +71,7 @@ const MTEXT_RT_KEY: &str = "ACAD_MTEXT_2008_RT";
 impl<'a> Objects<'a> {
     pub(super) fn add(&mut self, kind: &str, tags: &'a [Tag]) {
         let h = T(tags).s(5).map(|h| h.trim().to_ascii_uppercase()).unwrap_or_default();
+        let first = !std::mem::replace(&mut self.started, true);
         match kind {
             "SCALE" if self.scales.len() < cadcraft_doc::MAX_SCALES => {
                 if let Some(s) = crate::dxf_ext::read_scale(tags)
@@ -70,6 +81,14 @@ impl<'a> Objects<'a> {
                 }
             }
             "DICTIONARY" => {
+                if first {
+                    self.root = Some(h.clone());
+                }
+                if self.dictionaries.len() < MAX_OBJECTS
+                    && let Some(k) = Handle::parse_hex(&h)
+                {
+                    self.dictionaries.entry(k).or_insert(tags);
+                }
                 if let Some(o) = owner_of(tags).filter(|_| self.dict_owner.len() < MAX_OBJECTS) {
                     self.dict_owner.insert(h.clone(), o);
                 }
@@ -101,6 +120,11 @@ impl<'a> Objects<'a> {
             "DIMASSOC" if self.dimassocs.len() < MAX_OBJECTS => self.dimassocs.push(tags),
             "MLEADERSTYLE" if self.mleader_styles.len() < MAX_OBJECTS => self.mleader_styles.push((h, tags)),
             "GROUP" if self.groups.len() < MAX_OBJECTS => self.groups.push((h, tags)),
+            "PLOTSETTINGS" if self.plot_settings.len() < MAX_OBJECTS => {
+                if let Some(k) = Handle::parse_hex(&h) {
+                    self.plot_settings.entry(k).or_insert(tags);
+                }
+            }
             "WIPEOUTVARIABLES" => self.wipeout_frame = T(tags).i(70).filter(|v| (0..=2).contains(v)),
             "SORTENTSTABLE" if self.sortents.len() < MAX_OBJECTS => {
                 if let Some(t) = sortents_table(tags) {
@@ -308,6 +332,42 @@ impl<'a> Objects<'a> {
         }
     }
 
+    /// Give each table of another program the groups and `*T` block it was read with, as the
+    /// model stands after its style is known (#4178).
+    fn apply_kept_tables(&self, d: &mut Drawing, rx: &Rx) {
+        for (h, block, groups) in &rx.table_keep {
+            // A block of two tables is no table's own display block: leave both to the model.
+            if rx.table_block_claims.get(block) != Some(&1) {
+                continue;
+            }
+            let Some(block) = rx.table_block_ents.get(block) else { continue };
+            let modern = groups.iter().any(|g| g.code == 301);
+            let Some(EntityKind::Table(now)) = d.entity(*h).map(|e| &e.kind) else { continue };
+            // A table the reader cut down (declared size refused, cell budget used up) is not the
+            // table the groups describe.
+            let declared = |code: i32| groups.iter().find(|g| g.code == code).and_then(|g| g.value.trim().parse::<usize>().ok());
+            if declared(91) != Some(now.row_heights.len()) || declared(92) != Some(now.col_widths.len()) {
+                continue;
+            }
+            let style = d.table_styles.by_name(&now.style).cloned();
+            let _ = d.modify_entity(*h, |e| {
+                let layer = e.common.layer.clone();
+                if let EntityKind::Table(t) = &mut e.kind {
+                    t.kept = None;
+                    let model = t.clone();
+                    t.kept = Some(std::sync::Arc::new(cadcraft_doc::KeptTable {
+                        model,
+                        layer,
+                        style,
+                        groups: groups.clone(),
+                        block: block.clone(),
+                        modern,
+                    }));
+                }
+            });
+        }
+    }
+
     fn apply_mleader_styles(&self, d: &mut Drawing, rx: &Rx) {
         // Multileader styles (named by their ACAD_MLEADERSTYLE dictionary entries); a later style
         // of a name replaces the first.
@@ -362,8 +422,50 @@ impl<'a> Objects<'a> {
         }
     }
 
+    /// The named page setups: the PLOTSETTINGS objects the named object dictionary's (first)
+    /// `ACAD_PLOTSETTINGS` dictionary lists and owns, in its order, each named by its key in that
+    /// dictionary (the first, for an object listed again: the key a save writes it under). Every
+    /// entry is one setup, also one whose name another entry has too: the object stays in the
+    /// drawing as read ([`cadcraft_doc::FileNamedPageSetup`]), and the model holds each of them.
+    /// An object without the AcDbPlotSettings subclass is not one: it stays as read.
+    fn apply_page_setups(&self, d: &mut Drawing) {
+        // Handles are compared as numbers: the writer matches them so, whatever their digits.
+        let Some(root) = self.root.as_deref().and_then(Handle::parse_hex).and_then(|h| self.dictionaries.get(&h)) else { return };
+        let key = crate::dxf_ext::PLOT_SETTINGS_KEY;
+        let Some((_, dictionary)) = dictionary_entries(root).into_iter().find(|(k, _)| k.eq_ignore_ascii_case(key)) else { return };
+        let Some(entries) = self.dictionaries.get(&dictionary) else { return };
+        let mut taken = std::collections::HashSet::new();
+        let mut objects = Vec::new();
+        for (name, handle) in dictionary_entries(entries) {
+            if d.page_setups.len() >= MAX_OBJECTS {
+                break;
+            }
+            let Some(tags) = self.plot_settings.get(&handle).copied() else {
+                continue;
+            };
+            // The plot settings end where the object's xdata starts: that is not a plot setting.
+            let end = tags.iter().position(|t| t.code == 1001).unwrap_or(tags.len());
+            // As `page_setup` finds it (its plot settings start there).
+            let subclass = tags[..end].iter().any(|t| t.code == 100 && t.str() == "AcDbPlotSettings");
+            // An object listed twice is one setup.
+            if !subclass || owner(tags).as_deref().and_then(Handle::parse_hex) != Some(dictionary) || !taken.insert(handle) {
+                continue;
+            }
+            let t = T(&tags[..end]);
+            let model = t.i(70).is_some_and(|f| f & 1024 != 0);
+            let page = page_setup(&t, tags);
+            let file = cadcraft_doc::FileNamedPageSetup { handle, name: name.clone(), model, page: page.clone() };
+            d.page_setups.push(cadcraft_doc::NamedPageSetup { name, model, page, file: Some(file) });
+            objects.push(handle);
+        }
+        if !objects.is_empty() {
+            d.file_page_setups = Some(cadcraft_doc::FilePageSetups { dictionary, objects });
+        }
+    }
+
     pub(super) fn apply(self, d: &mut Drawing, rx: &Rx) {
         self.apply_mtext_contents(d);
+        self.apply_page_setups(d);
         if let Some(v) = self.wipeout_frame {
             d.header.set_i64("WIPEOUTFRAME", v);
         }
@@ -373,6 +475,7 @@ impl<'a> Objects<'a> {
         self.apply_ucs_name(d);
         self.apply_table_styles(d);
         self.apply_table_style_fixes(d, rx);
+        self.apply_kept_tables(d, rx);
         // Parametric constraints and parameters.
         if let Some((c, p)) = self.xrecord_text(crate::dxf_ext::CONSTRAINTS_KEY).and_then(|t| crate::dxf_ext::parse_constraints(&t)) {
             d.constraints = c;
@@ -453,7 +556,7 @@ impl<'a> Objects<'a> {
         }
         d.layer_states = states;
         // The drawing's plot style tables.
-        if let Some(tables) = self.xrecord_text(crate::dxf_ext::PLOT_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_plot_styles(&t)) {
+        if let Some(tables) = crate::dxf_ext::read_plot_style_records(|key| self.xrecord_text(key)) {
             d.plot_style_tables = tables;
         }
         self.apply_mleader_styles(d, rx);
@@ -471,6 +574,25 @@ impl<'a> Objects<'a> {
             dimassoc(d, tags);
         }
     }
+}
+
+/// A dictionary's entries in order: (key, entry handle), a key (group 3) paired with the next 350
+/// or 360 group (an entry whose handle doesn't parse is left out).
+fn dictionary_entries(tags: &[Tag]) -> Vec<(String, Handle)> {
+    let mut out = Vec::new();
+    let mut name: Option<String> = None;
+    for t in tags {
+        match t.code {
+            3 => name = Some(t.str()),
+            350 | 360 => {
+                if let (Some(n), Some(h)) = (name.take(), Handle::parse_hex(&t.str())) {
+                    out.push((n, h));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// An object's owner (its first group 330 outside a `102` group), upper case.
@@ -562,6 +684,11 @@ pub(super) fn page_setup(t: &T, tags: &[Tag]) -> PageSetup {
         _ => "layout",
     }
     .into();
+    // Plot origin offset (groups 46, 47), in millimetres. The pair is kept when both values are
+    // sane lengths, as a plot takes it, else it reads as none: a group that is there but is not a
+    // finite number counts as bad, one that is missing as 0. A page setup that sets an offset asks
+    // the same rule of the kept groups.
+    p.plot_offset = cadcraft_doc::plot_offset_from_tags(t.0, cadcraft_render::paper::MAX_PLOT_OFFSET_MM).unwrap_or([0.0; 2]);
     p.plot_window = [t.fd(48, 0.0), t.fd(49, 0.0), t.fd(140, 0.0), t.fd(141, 0.0)].map(|v| if v.is_finite() { v } else { 0.0 });
     p.plot_style_table = t.s(7).unwrap_or_default();
     // Paper image origin: kept as the file has it, so a save puts the sheet back where it was (#2109).

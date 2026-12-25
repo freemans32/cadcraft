@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 
 use super::ctx::{AssocObj, Ctx};
 use super::{
-    Attrib, Block, Color, Common, DimKind, DimStyle, Dimension, Drawing, Entity, EntityKind, HAlign, Handle, HashMap, Lineweight, Text, Transparency,
-    VAlign, Vec3, Version, W, dxf_ext,
+    Attrib, Block, Color, Common, DimKind, DimStyle, Dimension, Drawing, Entity, EntityKind, HAlign, Handle, HashMap, Lineweight, MText, Text,
+    Transparency, VAlign, Vec3, Version, W, dxf_ext,
 };
 
 /// The most ATTDEF tags the definition indexes on one thread hold in all (a block with none
@@ -191,6 +191,7 @@ pub(super) fn dim_xdata(w: &mut W, dm: &Dimension, cx: &Ctx) {
         ours.extend(dxf_ext::assoc_xdata(&dm.assoc));
     }
     ours.extend(dxf_ext::marks_xdata(&dm.marks));
+    ours.extend(dxf_ext::text_inside_before_xdata(&dm.overrides));
     if !ours.is_empty() {
         w.s(1001, dxf_ext::APP);
         w.xdata(ours);
@@ -328,6 +329,32 @@ fn contents_chunks(encoded: &str) -> Vec<String> {
     out
 }
 
+/// The background mask of multiline text (groups 90, 63/421 and 45), an MTEXT entity's or a
+/// multiline attribute's.
+pub(super) fn background_tags(w: &mut W, t: &MText) {
+    // Why: Strict DXF parsers (e.g. AutoCAD 2027) reject conditional MTEXT background tags
+    // (63/421/45) when group 90 disables the mask or color bit; emit only tags active for
+    // the current bitmask.
+    let Some(bg) = &t.background else { return };
+    let mask = bg.mask & 0x03;
+    if mask == 0 {
+        return;
+    }
+    w.i(90, i64::from(mask));
+    let uses_window_bg = (mask & 2) != 0;
+    if !uses_window_bg && let Some(c) = bg.color {
+        match c {
+            Color::True(rgb) => {
+                w.i(63, i64::from(cadcraft_color::nearest_aci(rgb)));
+                w.i(421, i64::from(rgb.to_u32()));
+            }
+            c => w.i(63, i64::from(c.to_aci())),
+        }
+    }
+    let scale = if bg.scale.is_finite() { bg.scale.clamp(1.0, 5.0) } else { 1.5 };
+    w.f(45, scale);
+}
+
 /// A multiline attribute's groups after its own (DXF 2007 and later): attribute type 2 (ATTRIB)
 /// or 4 (ATTDEF), its alignment point, then its text as embedded MTEXT (`101 Embedded Object`).
 /// Only what differs from unrotated text goes in the embedded object, as AutoCAD writes it.
@@ -350,6 +377,7 @@ pub(super) fn multiline_tags(w: &mut W, a: &Attrib, attdef: bool) {
     }
     w.i(73, if m.line_spacing_exact { 2 } else { 1 });
     w.f(44, m.line_spacing);
+    background_tags(w, &m);
 }
 
 /// ATTRIB/ATTDEF flags (group 70): 1 invisible, 2 constant, 4 verify, 8 preset.
@@ -380,8 +408,8 @@ fn attrib_flags(a: &Attrib) -> i64 {
 /// a letter longer moves the baseline start by less than the tolerance (#3729); one that has not
 /// keeps its stored point whatever the distance, as an empty attribute, or a text in a font
 /// CADCraft lacks, is measured far from where its own program put it.
-fn text_insert(d: &Drawing, t: &Text, since_read: Option<bool>) -> Vec3 {
-    let computed = computed_text_insert(d, t);
+fn text_insert(d: &Drawing, t: &Text, since_read: Option<bool>, rotation: f64) -> Vec3 {
+    let computed = computed_text_insert(d, t, rotation);
     // At the alignment point no text that draws something starts its baseline, and so close a
     // point says nothing of a change of height either.
     if since_read == Some(true) || at_alignment(t) {
@@ -391,7 +419,7 @@ fn text_insert(d: &Drawing, t: &Text, since_read: Option<bool>) -> Vec3 {
         return t.insert;
     }
     let h = t.height.abs();
-    let off = (t.insert.xy() - computed.xy()).rotate(-t.rotation);
+    let off = (t.insert.xy() - computed.xy()).rotate(-rotation);
     let close = if t.value.contains('\n') {
         // A multiline attribute's lines are placed by its embedded MTEXT: a one-line baseline
         // start says little about them, so only the distance counts.
@@ -409,7 +437,7 @@ fn at_alignment(t: &Text) -> bool {
     t.align_pt.is_some_and(|a| a.xy().dist(t.insert.xy()) <= 1e-6 * t.height.abs().max(0.0))
 }
 
-fn computed_text_insert(d: &Drawing, t: &Text) -> Vec3 {
+fn computed_text_insert(d: &Drawing, t: &Text, rotation: f64) -> Vec3 {
     let justified = !matches!((t.halign, t.valign), (HAlign::Left, VAlign::Baseline) | (HAlign::Aligned | HAlign::Fit, _));
     let Some(a) = t.align_pt.filter(|_| justified) else { return t.insert };
     let ts = d.text_style(&t.style).cloned().unwrap_or_default();
@@ -417,8 +445,8 @@ fn computed_text_insert(d: &Drawing, t: &Text) -> Vec3 {
     let p = cadcraft_fonts::TextParams {
         insert: t.insert.xy(),
         align_pt: Some(a.xy()),
-        height: t.height,
-        rotation: t.rotation,
+        height: d.text_height(t),
+        rotation,
         width_factor: t.width_factor,
         oblique: t.oblique,
         h,
@@ -427,7 +455,7 @@ fn computed_text_insert(d: &Drawing, t: &Text) -> Vec3 {
         backwards: t.backwards,
         upside_down: t.upside_down,
     };
-    let q = cadcraft_fonts::baseline_start(&cadcraft_fonts::TextFont::resolve(&ts.font), &t.value, &p);
+    let q = cadcraft_fonts::baseline_start(&cadcraft_render::style_font(&ts), &t.value, &p);
     // Justification recalculates the baseline in XY; group 10 keeps its own elevation.
     if q.is_finite() { Vec3::new(q.x, q.y, t.insert.z) } else { t.insert }
 }
@@ -436,8 +464,9 @@ fn computed_text_insert(d: &Drawing, t: &Text) -> Vec3 {
 /// read from a file and has changed since in what places its baseline start relative to its
 /// alignment point: its string, style, justification, size, width factor, obliquing or flags.
 /// Moving, rotating or scaling it as a whole moves the stored point with it and is no change.
-/// `None` for a text of an entity with no read-time record (made here, or copied): nothing is
-/// known of it.
+/// `None` for a text of an entity with no read-time record: one made here, or a copy that was
+/// not given its original's (COPY, the other copying transforms and the clipboard give it).
+/// Nothing is known of it.
 ///
 /// An attribute is looked for among the records [`records_near`] gives: it is unchanged when it
 /// is as one of them was read. That is sound whichever record it is: a record that agrees in all
@@ -463,6 +492,14 @@ fn records_near(
 /// removed before it, or added. Further off it counts as changed, and its start is computed.
 const MAX_MOVED_ATTRIBS: usize = 64;
 
+/// Whether the text style `name` still draws its texts as `read`, the style it was then, does. The
+/// height last used with the style is no part of that: it is only offered for the next text.
+fn draws_as_read(d: &Drawing, name: &str, read: &cadcraft_doc::TextStyle) -> bool {
+    let default = cadcraft_doc::TextStyle::default();
+    let now = d.text_style(name).unwrap_or(&default);
+    now == read || *now == cadcraft_doc::TextStyle { last_height: now.last_height, ..read.clone() }
+}
+
 /// Whether `t` is as `original` was read, with the text style `style` it had then, in what
 /// places its baseline start relative to its alignment point ([`changed_since_read`]).
 fn as_read(d: &Drawing, t: &Text, original: &Text, style: &cadcraft_doc::TextStyle) -> bool {
@@ -480,7 +517,7 @@ fn as_read(d: &Drawing, t: &Text, original: &Text, style: &cadcraft_doc::TextSty
     same_offset
         && original.value == t.value
         && original.style == t.style
-        && d.text_style(&t.style).map_or_else(|| *style == cadcraft_doc::TextStyle::default(), |now| now == style)
+        && draws_as_read(d, &t.style, style)
         && original.halign == t.halign
         && original.valign == t.valign
         && relative_match(original.width_factor, t.width_factor)
@@ -518,7 +555,7 @@ fn imported_fit_height(d: &Drawing, t: &Text, original: &Text, style: &cadcraft_
     let scale = imported_fit_scale(original, t)?;
     let same = original.value == t.value
         && original.style == t.style
-        && d.text_style(&t.style).map_or_else(|| *style == cadcraft_doc::TextStyle::default(), |now| now == style)
+        && draws_as_read(d, &t.style, style)
         && original.halign == t.halign
         && original.valign == t.valign
         && original.oblique == t.oblique
@@ -535,7 +572,13 @@ pub(super) fn text_tags(
     attrib: Option<(&Attrib, Version)>,
     attdef_prompt: Option<&str>,
     source: (cadcraft_doc::Handle, usize),
+    layout_orientation: bool,
 ) {
+    // Standalone TEXT the layout orientation turns is drawn unrotated, so its
+    // computed baseline follows that rotation; attributes and definitions keep
+    // their stored rotation, as the renderer draws them. Group 50 below still
+    // writes the stored rotation.
+    let rotation = if attrib.is_none() && attdef_prompt.is_none() && layout_orientation { 0.0 } else { t.rotation };
     let fitted;
     let t = if matches!(t.halign, HAlign::Aligned | HAlign::Fit) {
         let mut resolved = t.clone();
@@ -597,13 +640,24 @@ pub(super) fn text_tags(
     let own = if draws_nothing && since_read == Some(false) && t.insert.x.is_finite() && t.insert.y.is_finite() {
         t.insert
     } else {
-        text_insert(d, t, since_read)
+        text_insert(d, t, since_read, rotation)
     };
-    // A definition that changed gets the start of its tag wherever its point was stored: also at
-    // the empty text's own start, which for centred or right-justified text is the alignment point.
-    let stale = own != t.insert || since_read == Some(true);
+    // A definition with no default value is drawn as its tag, so its baseline is
+    // judged from the tag wherever its point was stored — also at the empty
+    // text's own start, which for centred or right-justified text is the
+    // alignment point. An unchanged read definition keeps its stored point
+    // through `text_insert`'s since-read path, as for any text.
     let insert = match attrib {
-        Some((a, _)) if attdef && t.value.is_empty() && stale => text_insert(d, &Text { value: a.tag.clone(), ..t.clone() }, since_read),
+        // An unchanged read definition keeps its stored point even at the
+        // alignment point (the at-alignment shortcut in text_insert would
+        // otherwise shift it by half the tag's width).
+        Some((a, _)) if attdef && t.value.is_empty() => {
+            if since_read == Some(false) && t.insert.x.is_finite() && t.insert.y.is_finite() {
+                t.insert
+            } else {
+                text_insert(d, &Text { value: a.tag.clone(), ..t.clone() }, since_read, rotation)
+            }
+        }
         _ => own,
     };
     w.p(10, insert);
@@ -655,6 +709,9 @@ pub(super) fn text_tags(
             }
             w.s(2, &a.tag);
             w.i(70, attrib_flags(a));
+            if a.modes.field_length != 0 {
+                w.i(73, i64::from(a.modes.field_length));
+            }
             if v != 0 {
                 w.i(74, v);
             }

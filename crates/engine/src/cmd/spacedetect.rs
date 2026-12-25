@@ -319,7 +319,14 @@ fn leaf(pl: &[Vec2], c: Vec2, r: f64) -> bool {
 }
 
 /// `shapes`: the curves of the plan as polylines, each made the first time a room looks at it.
-fn room_around(d: &cadcraft_doc::Drawing, (plan, shapes): (&Plan, &[OnceLock<Vec<Vec<Vec2>>>]), at: Vec2, others: &[Vec2], layers: &[String], look: Look) -> Option<Vec<Vec2>> {
+fn room_around(
+    d: &cadcraft_doc::Drawing,
+    (plan, shapes): (&Plan, &[OnceLock<Vec<Vec<Vec2>>>]),
+    at: Vec2,
+    others: &[Vec2],
+    layers: &[String],
+    look: Look,
+) -> Option<Vec<Vec2>> {
     let Look { reach, gap, cell, door, ext } = look;
     let near = cadcraft_geom::Bounds2::from_points([at - Vec2::new(reach, reach), at + Vec2::new(reach, reach)]);
     let ftol = super::hatch::outline_tol(ext);
@@ -350,7 +357,7 @@ fn room_around(d: &cadcraft_doc::Drawing, (plan, shapes): (&Plan, &[OnceLock<Vec
         .flat_map(|(e, shape)| {
             // The face of a converted opening, shut, goes from its hinge too: it is no leaf.
             let ours = d.entity(e.handle).is_some_and(|e| cadcraft_doc::opening_of(e).is_some());
-            shape.get_or_init(|| super::hatch::object_polys(d, e, ftol, ext)).iter().map(move |pl| (pl.clone(), ours))
+            shape.get_or_init(|| super::hatch::curves_of(d, e, ftol, ext)).iter().map(move |pl| (pl.clone(), ours))
         })
         .partition(|(pl, ours)| !ours && swings.iter().any(|&(c, r, _)| leaf(pl, c, r)));
     let mut polys: Vec<Vec<Vec2>> = polys.into_iter().map(|x| x.0).collect();
@@ -667,9 +674,39 @@ mod tests {
     #[test]
     fn the_usual_names_of_a_flats_rooms_are_known() {
         let names = [
-            "Entrée", "Séjour", "Salon", "Cuisine", "Chambre 1", "Ch. 2", "CH1", "Dressing", "SDB", "S.D.B.", "WC", "Toilettes", "Cellier",
-            "Placard", "Dégagement", "Couloir", "Vestibule", "Studio", "Suite parentale", "Mezzanine", "Véranda", "Buanderie", "Cave",
-            "Balcon", "Terrasse", "Loggia", "Pièce de vie", "Salle de jeux", "Bibliothèque", "Séj.", "Cuis.", "Rangt", "Palier",
+            "Entrée",
+            "Séjour",
+            "Salon",
+            "Cuisine",
+            "Chambre 1",
+            "Ch. 2",
+            "CH1",
+            "Dressing",
+            "SDB",
+            "S.D.B.",
+            "WC",
+            "Toilettes",
+            "Cellier",
+            "Placard",
+            "Dégagement",
+            "Couloir",
+            "Vestibule",
+            "Studio",
+            "Suite parentale",
+            "Mezzanine",
+            "Véranda",
+            "Buanderie",
+            "Cave",
+            "Balcon",
+            "Terrasse",
+            "Loggia",
+            "Pièce de vie",
+            "Salle de jeux",
+            "Bibliothèque",
+            "Séj.",
+            "Cuis.",
+            "Rangt",
+            "Palier",
         ];
         let unknown: Vec<&str> = names.iter().copied().filter(|n| room_of_name(n).is_none()).collect();
         assert!(unknown.is_empty(), "{unknown:?}");

@@ -460,7 +460,7 @@ pub(crate) fn plan(d: &Drawing) -> Plan {
     if make.is_empty() && drop.is_empty() {
         return plan;
     }
-    let mut f = (*d.foreign).clone();
+    let mut f = crate::dxf_write::page_setups_foreign(d).unwrap_or_else(|| (*d.foreign).clone());
     for h in &drop {
         f.fields.remove(h);
         drop_objects(&mut f, *h, false);
@@ -552,7 +552,13 @@ pub(crate) fn fix_list(tags: &mut Vec<Tag>) {
         .filter_map(|(i, _)| tags.get(i + 1..)?.iter().take_while(|t| t.code != 0).find(|t| t.code == 5).map(|t| t.str()))
         .collect();
     if fields.is_empty() {
-        drop_list(tags);
+        // A list that names no field is kept as read; one whose fields are all gone goes with them.
+        let at = |code, name| tags.iter().position(|t: &Tag| t.code == code && t.str() == name);
+        let listed =
+            at(100, "AcDbIdSet").zip(at(100, "AcDbFieldList")).and_then(|(a, b)| tags.get(a..b)).is_some_and(|l| l.iter().any(|t| t.code == 330));
+        if listed {
+            drop_list(tags);
+        }
         return;
     }
     let mut i = 0;

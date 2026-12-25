@@ -1,10 +1,8 @@
-//! Region booleans (UNION, SUBTRACT, INTERSECT) and MASSPROP.
-//!
-//! Boundaries are split at line/arc crossings and coincident ends, then joined around the
-//! resulting area. Holes, disconnected pieces and circular arcs survive the operation.
+//! Exact 2D region booleans (UNION, SUBTRACT, INTERSECT) and analytical MASSPROP over
+//! line+arc boundaries.
 
 use cadcraft_doc::{EntityKind, Handle, HatchLoop, MAX_REGION_LOOPS, Region};
-use cadcraft_geom::area_boolean::{self, Operation};
+use cadcraft_geom::bool2d::{BoolError, BoolOp, boolean_regions};
 use serde_json::{Value, json};
 
 use super::super::machines::{SelOutcome, SelectPhase, SelectRun};
@@ -35,11 +33,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Tools", "Inquiry", "Region/Mass Properties"])
             .params("{handles?} (regions) → properties of each, plus `selfCheck` (found/analyzed/skipped with reasons, caps, implausible values)")
             .noundo()
+            .report_only()
             .interactive(|_| Ok(Box::new(SelectRun::new("massprop", "MASSPROP")))),
     ]
 }
 
-/// Wrap a geometry or selection diagnostic in the engine command error type.
 fn other(m: impl Into<String>) -> EngineError {
     EngineError::Other(m.into())
 }
@@ -56,22 +54,37 @@ fn regions(s: &Session, hs: &[Handle]) -> Result<Vec<(Handle, Region)>> {
         .collect())
 }
 
-/// Combine without mutating the drawing: a failed geometric operation leaves both inputs.
-/// Region loops reuse the hatch loop type, but regions have no boundary associativity:
-/// regions do not refill from those `sources` handles, so rebuilt loops clear them.
-fn combine(a: &Region, b: &Region, op: Operation) -> Result<Region> {
-    // Check before cloning input-sized polylines (the geometry kernel has the same edge cap).
-    let count = a.loops.iter().chain(&b.loops).try_fold(0usize, |n, l| n.checked_add(l.vertices.len()));
-    if count.is_none_or(|n| n > area_boolean::MAX_EDGES) {
-        return Err(other("These regions are too complex to combine."));
-    }
-    let polys = area_boolean::combine(&a.polylines(), &b.polylines(), op).map_err(other)?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Union,
+    Subtract,
+    Intersect,
+}
+
+/// Exact 2D boolean combination of two line+arc regions.
+fn combine(a: &Region, b: &Region, op: Op) -> Result<Region> {
+    let bool_op = match op {
+        Op::Union => BoolOp::Union,
+        Op::Subtract => BoolOp::Subtract,
+        Op::Intersect => BoolOp::Intersect,
+    };
+    let polys = boolean_regions(&a.polylines(), &b.polylines(), bool_op).map_err(|e| match e {
+        BoolError::TooComplex => other("These regions are too complex to combine."),
+        BoolError::NonFinite => other("Regions with non-finite coordinates can't be combined."),
+    })?;
     if polys.len() > MAX_REGION_LOOPS {
         return Err(other("Too many loops."));
     }
-    let loops =
-        polys.into_iter().map(|p| HatchLoop { outer: p.area() > 0.0, vertices: p.vertices, boundary_flags: None, sources: Vec::new() }).collect();
-    Ok(Region { loops })
+    let loops: Vec<HatchLoop> = polys
+        .into_iter()
+        .filter(|p| p.vertices.len() >= 2)
+        .map(|p| HatchLoop { vertices: p.vertices, outer: true, boundary_flags: None, sources: Vec::new() })
+        .collect();
+    let mut r = Region { loops };
+    if !r.renest() {
+        return Err(other("These regions are too complex to combine."));
+    }
+    Ok(r)
 }
 
 /// Replace the first region with `r` (or erase it when empty) and erase the others.
@@ -88,8 +101,7 @@ fn apply(s: &mut Session, keep: Handle, r: Region, erase: &[Handle]) -> Result<(
     Ok(())
 }
 
-/// Combine selected regions in memory, then apply the complete union or intersection once.
-fn fold(s: &mut Session, hs: &[Handle], op: Operation) -> Result<Value> {
+fn fold(s: &mut Session, hs: &[Handle], op: Op) -> Result<Value> {
     let rs = regions(s, hs)?;
     let Some(((h0, first), rest)) = rs.split_first() else { return Err(other("Select at least one region.")) };
     let mut acc = first.clone();
@@ -104,19 +116,16 @@ fn fold(s: &mut Session, hs: &[Handle], op: Operation) -> Result<Value> {
     )
 }
 
-/// Run the JSON UNION form on explicit handles or the current selection.
 fn run_union(s: &mut Session, p: &Value) -> Result<Value> {
     let hs = targets(s, p)?;
-    fold(s, &hs, Operation::Union)
+    fold(s, &hs, Op::Union)
 }
 
-/// Run the JSON INTERSECT form on explicit handles or the current selection.
 fn run_intersect(s: &mut Session, p: &Value) -> Result<Value> {
     let hs = targets(s, p)?;
-    fold(s, &hs, Operation::Intersection)
+    fold(s, &hs, Op::Intersect)
 }
 
-/// Parse a required SUBTRACT handle array, rejecting malformed entries before editing.
 fn handles(p: &Value, key: &str) -> Result<Vec<Handle>> {
     let a = p.get(key).and_then(Value::as_array).ok_or_else(|| bad("subtract", format!("`{key}` (array of handles) is required")))?;
     a.iter()
@@ -125,19 +134,18 @@ fn handles(p: &Value, key: &str) -> Result<Vec<Handle>> {
         .map(super::super::distinct)
 }
 
-/// Union the source regions, subtract each removal region, and apply only a complete result.
 fn subtract(s: &mut Session, from: &[Handle], remove: &[Handle]) -> Result<Value> {
     let (a, b) = (regions(s, from)?, regions(s, remove)?);
     let Some(((h0, first), rest)) = a.split_first() else { return Err(other("Select regions to subtract from.")) };
     let mut acc = first.clone();
     for (_, r) in rest {
-        acc = combine(&acc, r, Operation::Union)?;
+        acc = combine(&acc, r, Op::Union)?;
     }
     for (h, r) in &b {
         if a.iter().any(|(x, _)| x == h) {
             return Err(other("A region can't be subtracted from itself."));
         }
-        acc = combine(&acc, r, Operation::Difference)?;
+        acc = combine(&acc, r, Op::Subtract)?;
     }
     let all: Vec<Handle> = a.iter().chain(&b).map(|(h, _)| *h).collect();
     let empty = acc.loops.is_empty();
@@ -147,7 +155,6 @@ fn subtract(s: &mut Session, from: &[Handle], remove: &[Handle]) -> Result<Value
     )
 }
 
-/// Parse the two SUBTRACT handle lists before combining any region boundaries.
 fn run_subtract(s: &mut Session, p: &Value) -> Result<Value> {
     let (from, remove) = (handles(p, "from")?, handles(p, "remove")?);
     subtract(s, &from, &remove)
@@ -222,6 +229,8 @@ fn run_massprop(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let f = |v: f64| super::fmt_d(s, v);
+    // Moments of inertia are not lengths: a plain number in feet-and-inches units, as a volume is.
+    let moment = |v: f64| super::fmt_volume(s, v);
     let mut out = Vec::new();
     let mut lines = Vec::new();
     for (h, r) in &rs {
@@ -246,7 +255,7 @@ fn run_massprop(s: &mut Session, p: &Value) -> Result<Value> {
         }));
         lines.push(format!(
             "----------------   REGIONS   ----------------\nArea:                    {}\nPerimeter:               {}\nBounding box:         X: {}  --  {}\n                      Y: {}  --  {}\nCentroid:             X: {}\n                      Y: {}\nMoments of inertia:   X: {}\n                      Y: {}\nProduct of inertia:  XY: {}\nRadii of gyration:    X: {}\n                      Y: {}\nPrincipal moments and X-Y directions about centroid:\n                      I: {} along [{:.4} {:.4}]\n                      J: {} along [{:.4} {:.4}]",
-            f(m.area),
+            super::fmt_area(s, m.area),
             f(m.perimeter),
             f(m.bounds.min.x),
             f(m.bounds.max.x),
@@ -254,15 +263,15 @@ fn run_massprop(s: &mut Session, p: &Value) -> Result<Value> {
             f(m.bounds.max.y),
             f(c.x),
             f(c.y),
-            f(m.ixx),
-            f(m.iyy),
-            f(m.ixy),
+            moment(m.ixx),
+            moment(m.iyy),
+            moment(m.ixy),
             f(gyr(m.ixx)),
             f(gyr(m.iyy)),
-            f(i1),
+            moment(i1),
             ang.cos(),
             ang.sin(),
-            f(i2),
+            moment(i2),
             -ang.sin(),
             ang.cos(),
         ));

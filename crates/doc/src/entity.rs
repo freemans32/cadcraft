@@ -57,12 +57,12 @@ pub use xdata::{
 };
 
 pub use block::{Attrib, AttribModes, AttribProps, Insert, MultilineAttrib, TagKey, mtext_literal};
-pub use common::{Common, Handle, Lineweight, RawTag, Transparency};
+pub use common::{Common, Handle, IMAGE_LOCK_APP, IMAGE_LOCK_PAYLOAD, Lineweight, RawTag, Transparency, xdata_locks_position};
 pub use curves::{Arc, Circle, Ellipse, Face3d, Line, LwPolyline, Point, PolyfaceMesh, Polyline3d, RayLine, Solid};
 pub use dim::{AssocSnap, DimAssoc, DimBreak, DimKind, DimMarks, Dimension, Inspection, JoggedRadius, Leader, MLeader};
 pub use fill::{Gradient, Hatch, HatchLoop};
 pub use layout::{
-    Image, PdfUnderlay, Table, TableCell, UNDERLAY_MAX_FADE, UNDERLAY_MAX_PDF_BYTES, UnderlayLayer, Viewport, ViewportUcs, turn_lightness,
+    Image, KeptTable, PdfUnderlay, Table, TableCell, UNDERLAY_MAX_FADE, UNDERLAY_MAX_PDF_BYTES, UnderlayLayer, Viewport, ViewportUcs, turn_lightness,
 };
 pub use proxy::{ProxyTables, TableOrder, proxy_entities};
 pub use text::{HAlign, MText, MTextBackground, MTextColumnType, MTextColumns, Text, VAlign};
@@ -256,7 +256,7 @@ impl EntityKind {
             }
             EntityKind::Region(r) => r.segments().into_iter().map(Prim::Seg).collect(),
             EntityKind::Hatch(h) => {
-                h.loops.iter().filter(|l| !l.not_closed()).flat_map(|l| Polyline { vertices: l.vertices.clone(), closed: true }.segments()).map(Prim::Seg).collect()
+                h.loops.iter().flat_map(|l| Polyline { vertices: l.vertices.clone(), closed: true }.segments()).map(Prim::Seg).collect()
             }
             EntityKind::Wipeout(w) => {
                 w.closed_boundary().windows(2).filter_map(|w| Some(Prim::Seg(Segment::Line(GLine::new(*w.first()?, *w.get(1)?))))).collect()
@@ -378,12 +378,9 @@ impl EntityKind {
                 if let Some(c) = &mut t.columns {
                     c.scale(s);
                 }
-                // MTEXT has no backwards or upside-down flags: mirrored, it reads forward like
-                // a TEXT (#1169).
-                t.rotation = readable_rotation(t.rotation, rot, mirror);
-                if mirror {
-                    keep_mirrored_mtext_box(t, m);
-                }
+                // Reflected, the text takes its mirrored direction, as the contents of a block do.
+                // MIRROR itself keeps the angle (`mirror_kind`).
+                t.rotation = reflected_rotation(t.rotation, rot, mirror);
             }
             EntityKind::Insert(i) => {
                 t3(&mut i.insert);
@@ -571,7 +568,13 @@ impl EntityKind {
     /// already scales (text and helix heights, an insert's Z scale) are left alone; splines,
     /// regions and wipeouts lie in the XY plane.
     pub fn scale_heights(&mut self, base_z: f64, f: f64) {
-        let scale = |h: &mut f64| *h = base_z + (*h - base_z) * f;
+        self.place_heights(base_z, f, base_z);
+    }
+
+    /// [`EntityKind::scale_heights`] with the height `base_z` landing at `at_z`: the heights of a
+    /// block's object where a reference to the block draws it.
+    pub fn place_heights(&mut self, base_z: f64, f: f64, at_z: f64) {
+        let scale = |h: &mut f64| *h = at_z + (*h - base_z) * f;
         let z = |p: &mut Vec3| scale(&mut p.z);
         let text_z = |t: &mut Text| {
             z(&mut t.insert);
@@ -746,34 +749,14 @@ fn transform_text(t: &mut Text, m: &Mat3, s: f64, rot: f64, mirror: bool) {
 
 /// The rotation of text after a transform that turns by `rot`. A mirroring transform leaves it as
 /// it is, so mirrored text keeps reading left to right (MIRRTEXT 0): adding `rot` would turn it
-/// upside down about a vertical mirror line. TEXT, MTEXT and TOLERANCE all follow this rule.
+/// upside down about a vertical mirror line. TEXT and TOLERANCE follow this rule.
 fn readable_rotation(rotation: f64, rot: f64, mirror: bool) -> f64 {
     cadcraft_geom::norm_angle(if mirror { rotation } else { rotation + rot })
 }
 
-/// After `m` mirrored `t` and [`readable_rotation`] kept it reading forward: when the mirror line
-/// crosses the text's direction at right angles (a vertical line for horizontal text), move the
-/// insertion point across the defined width, so the copy fills the box its mirror image would.
-/// A left-attached copy then ends where the mirror image ends instead of running back over the
-/// mirror line; the attachment stays. Mirroring twice gives the insertion point back.
-///
-/// A line along the text or at any other angle keeps the mirrored insertion point, and so does an
-/// MTEXT without a defined width: only the font can measure that width, and `doc` has none.
-fn keep_mirrored_mtext_box(t: &mut MText, m: &Mat3) {
-    if !(t.width.is_finite() && t.width > 0.0) {
-        return;
-    }
-    let dir = Vec2::from_angle(t.rotation);
-    if m.apply_vec(dir).normalized().dot(dir) > -1.0 + 1e-9 {
-        return;
-    }
-    let width = t.columns.as_ref().map_or(t.width, |c| c.total_width(t.width));
-    // Attachment 1-9 runs left, centre, right along each row: the copy's insertion point moves by
-    // a whole width for a left or right attachment and stays for a centred one.
-    let column = f64::from((t.attach.clamp(1, 9) - 1) % 3);
-    let shift = dir * (width * (column - 1.0));
-    t.insert.x += shift.x;
-    t.insert.y += shift.y;
+/// The rotation of text that a mirroring transform reflects along with the rest.
+fn reflected_rotation(rotation: f64, rot: f64, mirror: bool) -> f64 {
+    cadcraft_geom::norm_angle(if mirror { rot - rotation } else { rotation + rot })
 }
 
 /// [`EntityKind::transform`] of an ellipse: its centre and major axis moved, an arc's ends kept on the same points (swapped by a mirror).
@@ -825,4 +808,3 @@ mod grip_tests {
         assert!(g.contains(&Vec2::new(0.0, 0.0)) && g.contains(&Vec2::new(5.0, 0.0)));
     }
 }
-
