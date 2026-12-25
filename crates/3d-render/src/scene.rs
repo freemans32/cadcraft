@@ -334,7 +334,12 @@ pub(crate) struct Ink {
 /// Whether a device goes to no wall: it hangs from the ceiling, or lies in the floor.
 fn hangs(k: DeviceKind) -> bool {
     use DeviceKind as D;
-    matches!(k, D::Light | D::Recessed | D::DownLight | D::StripLight | D::Presence | D::SmokeDetector | D::HeatDetector | D::FloorBox)
+    matches!(k, D::Light | D::Recessed | D::DownLight | D::StripLight | D::Presence | D::SmokeDetector | D::HeatDetector | D::FloorBox | D::WifiAccessPoint)
+}
+
+/// Whether its symbol is drawn as it is seen from above, its front to −y.
+fn drawn_forward(k: DeviceKind) -> bool {
+    hangs(k) || k == DeviceKind::Camera
 }
 
 /// The middle of an outline's corners.
@@ -924,7 +929,7 @@ impl Scene {
             let back = board && near(dv.board_mm().2).is_some_and(|(_, n)| n.dot(world(Vec2::new(0.0, -1.0)) - at) < 0.0);
             let wall = if hangs || board { None } else { near(BESIDE_MM) };
             // Away from a wall, a symbol's stem or half circle shows the way it looks: +y.
-            let turn = if hangs || board && !back { 1.0 } else { -1.0 };
+            let turn = if drawn_forward(dv.kind) || board && !back { 1.0 } else { -1.0 };
             // Any other box is centred on its place, its front towards −y, unless it goes to a wall.
             let boxed = !board && dv.kind.default_box_mm().is_some();
             let free = |p: Vec2| if boxed { world(p + Vec2::new(0.0, u(dv.board_mm().2 / 2.0))) } else { world(p * turn) };

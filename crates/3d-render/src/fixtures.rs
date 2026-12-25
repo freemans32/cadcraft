@@ -258,6 +258,78 @@ impl Kit<'_> {
             S::Dishwasher => self.dishwasher(w, d, COUNTER_MM),
             S::WaterHeater => self.water_heater(p),
             S::Tap => self.wall_tap(0.0),
+            S::ShowerAccessible | S::BasinAccessible | S::BasinCollective | S::WaterFountain => self.shared_sanitary(p),
+        }
+    }
+
+    /// The fixtures of places open to the public.
+    fn shared_sanitary(&mut self, p: &SanitaryParams) {
+        use SanitaryKind as S;
+        let (hw, d, floor) = (p.width_mm / 2.0, p.depth_mm, -self.z0);
+        match p.kind {
+            S::ShowerAccessible => {
+                // Flush with the floor: its drain, the folding seat on the wall, the bars, the thermostat beside.
+                self.block((-hw, hw), (-d, 0.0), (0.0, 4.0), Of::Panel);
+                self.block((-60.0, 60.0), (-d / 2.0 - 60.0, -d / 2.0 + 60.0), (4.0, 5.5), Of::Chrome);
+                let seat = 480.0;
+                self.block((-225.0, 225.0), (-350.0, -20.0), (seat - 25.0, seat), Of::White);
+                self.block((-200.0, 200.0), (-20.0, 0.0), (seat - 90.0, seat + 30.0), Of::Steel);
+                for x in [-170.0, 170.0] {
+                    self.rod((x, -300.0, 0.0), Axis::Z, (4.0, seat - 25.0), 12.0, Of::Chrome);
+                }
+                let (bar, far) = (hw - 80.0, -d + 100.0);
+                self.rod((bar, 0.0, 780.0), Axis::Y, (far, -60.0), 16.0, Of::White);
+                self.rod((bar, -60.0, 0.0), Axis::Z, (780.0, 1500.0), 16.0, Of::White);
+                for (y, z) in [(far, 780.0), (-60.0, 780.0), (-60.0, 1500.0)] {
+                    self.rod((0.0, y, z), Axis::X, (bar, hw), 16.0, Of::White);
+                }
+                let x = (225.0 + bar) / 2.0;
+                self.rod((0.0, -30.0, 1050.0), Axis::X, (x - 90.0, x + 90.0), 22.0, Of::Chrome);
+                self.rod((x, -30.0, 0.0), Axis::Z, (1050.0, 1850.0), 11.0, Of::Chrome);
+                self.cone((x, 0.0, 1650.0), Axis::Y, (-120.0, -40.0), (48.0, 15.0), Of::Chrome, true);
+            }
+            S::BasinAccessible => {
+                // Shallow, its front hollowed, its trap back against the wall: the knees go under it.
+                let (cy, rx, ry) = (-d * 0.6, hw * 0.7, d * 0.28);
+                let foot = (squarish(0.0, -d * 0.48, hw * 0.8, d * 0.42), -115.0);
+                self.basin(foot, (squarish(0.0, -d / 2.0, hw, d / 2.0), 0.0), oval(0.0, cy, rx, ry), (oval(0.0, cy, rx * 0.5, ry * 0.5), -95.0), Of::White);
+                self.mixer((0.0, -d * 0.13, 0.0), 120.0, d * 0.36);
+                self.block((-8.0, 8.0), (-d * 0.42, -d * 0.13), (129.0, 138.0), Of::Chrome);
+                self.trap((0.0, -d * 0.2), -115.0, 200.0);
+            }
+            S::BasinCollective => {
+                let (x, y) = ((-hw + 50.0, hw - 50.0), (-d + 40.0, -120.0));
+                let deep = 150.0;
+                // Its rim round the trough, its apron, and a splash back.
+                self.block((-hw, hw), (y.1, 0.0), (-deep - 20.0, 0.0), Of::White);
+                self.block((-hw, hw), (-d, y.0), (-deep - 20.0, 0.0), Of::White);
+                for side in [(-hw, x.0), (x.1, hw)] {
+                    self.block(side, y, (-deep - 20.0, 0.0), Of::White);
+                }
+                self.block(x, y, (-deep - 20.0, -deep - 2.0), Of::White);
+                self.trough(x, y, (0.0, -deep), Of::White);
+                self.block((-hw, hw), (-20.0, 0.0), (0.0, 150.0), Of::White);
+                // As many taps as on the plan.
+                let taps = (p.width_mm / 600.0).round().clamp(2.0, 12.0);
+                for k in 0..taps as u32 {
+                    self.mixer((-hw + p.width_mm * (f64::from(k) + 0.5) / taps, -60.0, 0.0), 130.0, 130.0);
+                }
+                self.disc((0.0, (y.0 + y.1) / 2.0, -deep + 1.5), Axis::Z, 30.0, Of::Chrome);
+                self.trap((0.0, (y.0 + y.1) / 2.0), -deep - 20.0, 240.0);
+                for x in [-hw * 0.8, hw * 0.8] {
+                    self.block((x - 20.0, x + 20.0), (-d * 0.7, 0.0), (-deep - 60.0, -deep - 20.0), Of::Steel);
+                }
+            }
+            _ => {
+                // A drinking fountain: its column, its bowl, the jet and its button.
+                self.block((-hw, hw), (-d, 0.0), (floor, -60.0), Of::Panel);
+                self.block((-hw * 0.8, hw * 0.8), (-d - 1.0, -d), (floor + 100.0, -200.0), Of::Steel);
+                let (o, i) = (squarish(0.0, -d / 2.0, hw, d / 2.0), oval(0.0, -d * 0.55, hw * 0.65, hw * 0.65));
+                self.basin((o, -60.0), (o, 0.0), i, (oval(0.0, -d * 0.55, hw * 0.4, hw * 0.4), -45.0), Of::Chrome);
+                self.rod((-hw * 0.6, -d * 0.12, 0.0), Axis::Z, (0.0, 45.0), 12.0, Of::Chrome);
+                self.block((-hw * 0.6 - 9.0, -hw * 0.6 + 9.0), (-d * 0.3, -d * 0.12), (38.0, 52.0), Of::Chrome);
+                self.rod((0.0, 0.0, -30.0), Axis::Y, (-d - 10.0, -d), 16.0, Of::Dark);
+            }
         }
     }
 
@@ -414,6 +486,7 @@ impl Kit<'_> {
             }
             D::SocketDouble | D::SocketBlock | D::FloorBox | D::Socket32A => self.outlets(dv),
             k if k.is_fire() => self.fire_alarm(dv),
+            D::WifiAccessPoint | D::Camera | D::BadgeReader | D::Intercom | D::Extinguisher | D::HoseReel => self.safety(dv),
             _ => self.energy(dv),
         }
     }

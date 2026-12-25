@@ -1,4 +1,4 @@
-//! The outlets of a workstation, and the devices of a fire alarm.
+//! The outlets of a workstation, the devices of a fire alarm, those of a network and of security, and what puts a fire out.
 
 use cadcraft_doc::{DeviceKind, DeviceParams};
 
@@ -95,6 +95,70 @@ impl Kit<'_> {
                     let c = w * (-0.32 + 0.16 * f64::from(k));
                     self.on((c - w * 0.045, c + w * 0.045), (h + tall * 0.34, h + tall * 0.42), d + 4.0, 3.0, Of::Panel);
                 }
+            }
+        }
+    }
+
+    /// Networks, access, and first aid against a fire.
+    pub(crate) fn safety(&mut self, dv: &DeviceParams) {
+        let h = dv.height_mm;
+        let axis = (0.0, 0.0, 0.0);
+        match dv.kind {
+            DeviceKind::WifiAccessPoint => {
+                self.rod(axis, Axis::Z, (h - 10.0, h), 70.0, Of::Panel);
+                self.cone(axis, Axis::Z, (h - 36.0, h - 10.0), (88.0, 105.0), Of::White, true);
+                self.disc((0.0, 0.0, h - 36.6), Axis::Z, 9.0, Of::Green);
+            }
+            DeviceKind::Camera => {
+                // Its foot on the wall, its arm, the body and its hood over the lens.
+                self.rod((0.0, 0.0, h), Axis::Y, (-14.0, 0.0), 45.0, Of::White);
+                self.rod((0.0, 0.0, h), Axis::Y, (-80.0, -14.0), 14.0, Of::White);
+                self.rod((0.0, 0.0, h), Axis::Y, (-230.0, -80.0), 36.0, Of::White);
+                self.disc((0.0, -230.6, h), Axis::Y, 30.0, Of::Dark);
+                self.block((-38.0, 38.0), (-260.0, -90.0), (h + 34.0, h + 40.0), Of::White);
+            }
+            DeviceKind::BadgeReader => {
+                self.block((-40.0, 40.0), (-20.0, 0.0), (h - 60.0, h + 60.0), Of::Dark);
+                self.on((-14.0, 14.0), (h + 38.0, h + 43.0), 20.0, 1.0, Of::Green);
+                self.on((-22.0, 22.0), (h - 34.0, h + 14.0), 20.0, 1.0, Of::Panel);
+            }
+            DeviceKind::Intercom => {
+                // The lens, the slots of its speaker, the call button.
+                self.block((-50.0, 50.0), (-25.0, 0.0), (h - 90.0, h + 90.0), Of::Steel);
+                self.disc((0.0, -25.6, h + 58.0), Axis::Y, 14.0, Of::Dark);
+                for k in 0..4 {
+                    let z = h + 6.0 + 9.0 * f64::from(k);
+                    self.on((-26.0, 26.0), (z, z + 3.5), 25.0, 0.8, Of::Dark);
+                }
+                self.rod((0.0, 0.0, h - 45.0), Axis::Y, (-31.0, -25.0), 17.0, Of::White);
+            }
+            DeviceKind::Extinguisher => {
+                // Hung on its hook: the bottle, its band, the handle and the hose along it.
+                let (r, y) = (75.0, -90.0);
+                let on = (0.0, y, 0.0);
+                self.block((-20.0, 20.0), (y, 0.0), (h + 90.0, h + 100.0), Of::Steel);
+                self.rod(on, Axis::Z, (h - 300.0, h + 90.0), r, Of::Red);
+                self.cone(on, Axis::Z, (h + 90.0, h + 130.0), (r, 22.0), Of::Red, true);
+                self.cone(on, Axis::Z, (h - 130.0, h + 10.0), (r + 0.8, r + 0.8), Of::White, false);
+                self.rod(on, Axis::Z, (h + 130.0, h + 160.0), 20.0, Of::Dark);
+                self.block((-10.0, 10.0), (y - 100.0, y + 20.0), (h + 160.0, h + 172.0), Of::Dark);
+                self.block((-10.0, 10.0), (y - 90.0, y + 20.0), (h + 184.0, h + 194.0), Of::Dark);
+                self.rod((r + 12.0, y, 0.0), Axis::Z, (h - 170.0, h + 145.0), 9.0, Of::Dark);
+                self.rod((0.0, y, h + 145.0), Axis::X, (0.0, r + 21.0), 9.0, Of::Dark);
+            }
+            _ => {
+                // A hose reel: the hose between the two red sides of its drum, on its bracket, the nozzle beside.
+                let (tall, w, d) = dv.board_mm();
+                let (r, c) = (w.min(tall) / 2.0, (0.0, 0.0, h + tall / 2.0));
+                let side = d * 0.05;
+                self.block((-w * 0.12, w * 0.12), (-side, 0.0), (c.2 - tall * 0.3, c.2 + tall * 0.3), Of::Steel);
+                self.rod(c, Axis::Y, (-d, 0.0), r * 0.14, Of::Steel);
+                self.rod(c, Axis::Y, (-d + 2.0 * side, -4.0 * side), r * 0.86, Of::Dark);
+                for y in [(-d + side, -d + 2.0 * side), (-4.0 * side, -3.0 * side)] {
+                    self.rod(c, Axis::Y, y, r, Of::Red);
+                }
+                self.disc((0.0, -d + side - 0.6, c.2), Axis::Y, r * 0.55, Of::White);
+                self.rod((r * 0.7, -d - 20.0, 0.0), Axis::Z, (c.2 - r * 0.6, c.2 - r * 0.1), 14.0, Of::Dark);
             }
         }
     }

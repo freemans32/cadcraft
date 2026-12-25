@@ -739,6 +739,7 @@ fn a_detector_and_a_floor_box_go_to_no_wall() {
         (mid, all.iter().map(|p| p.z).fold(f64::MIN, f64::max), p.height_mm)
     };
     assert!(at(DeviceKind::ManualCallPoint).0 < 250.0);
+    assert!((at(DeviceKind::WifiAccessPoint).0 - 300.0).abs() < 1.0 && at(DeviceKind::Camera).0 < 250.0);
     for kind in [DeviceKind::SmokeDetector, DeviceKind::HeatDetector, DeviceKind::FloorBox] {
         let (y, top, height) = at(kind);
         assert!((y - 300.0).abs() < 1.0 && (top - height).abs() < 10.0, "{kind:?}: {y} {top}");
@@ -888,4 +889,39 @@ fn heaters_are_drawn_at_their_size() {
         assert!(hi.z >= 499.0 + m.height_mm && hi.z < 700.0 + m.height_mm, "{}: {hi:?}", m.name);
         assert_eq!(hi.x > m.length_mm / 2.0 + 30.0, m.electric_kw.is_none(), "{}: {hi:?}", m.name);
     }
+}
+
+/// What is made for a wheelchair or for many is so in 3D: room for the knees under the basin, a shower without a step, a tap for each place, a fountain on the floor.
+#[test]
+fn shared_fixtures_are_drawn_for_their_use() {
+    use cadcraft_doc::{HvacUnits, SanitaryKind, SanitaryParams};
+    let points = |kind: SanitaryKind, width: Option<f64>| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let mut f = SanitaryParams::new(kind, HvacUnits { mm_per_unit: 1.0 });
+        f.width_mm = width.unwrap_or(f.width_mm);
+        let depth = f.depth_mm;
+        d.add_sanitary(&Space::Model, Common::default(), &f, Vec2::ZERO, 0.0).unwrap();
+        (depth, Scene::of_model(&d).tris.iter().flat_map(|t| t.p).collect::<Vec<Vec3>>())
+    };
+    let (depth, basin) = points(SanitaryKind::BasinAccessible, None);
+    assert!(basin.iter().filter(|p| p.y < -depth / 2.0).all(|p| p.z > 650.0));
+    let (depth, shower) = points(SanitaryKind::ShowerAccessible, None);
+    assert!(shower.iter().filter(|p| p.y < -depth * 0.95).all(|p| p.z < 20.0));
+    let low = |p: &[Vec3]| p.iter().map(|p| p.z).fold(f64::MAX, f64::min);
+    assert!(low(&points(SanitaryKind::WaterFountain, None).1).abs() < 1.0);
+    let sizes = [1200.0, 2400.0].map(|w| points(SanitaryKind::BasinCollective, Some(w)).1.len());
+    assert!(sizes[0] < sizes[1]);
+}
+
+/// Away from any wall, a camera looks the way its symbol does.
+#[test]
+fn a_camera_looks_as_on_the_plan() {
+    use cadcraft_doc::{DeviceKind, DeviceParams, HvacUnits};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let p = DeviceParams::new(DeviceKind::Camera, "CAM", HvacUnits { mm_per_unit: 1.0 });
+    d.add_device(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
+    let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
+    assert!(-lo.y > 100.0 && hi.y < 50.0, "{lo:?} {hi:?}");
 }
