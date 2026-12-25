@@ -4905,6 +4905,10 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Phase	Phase
 	Check Rooms	Vérifier les pièces
 	Check Clashes	Vérifier les conflits
+	Fill In Altitudes	Donner une altitude
+	Give an altitude to all that have none	Donner une altitude à tous ceux qui n'en ont pas
+	{n} elements were given the altitude.	{n} éléments ont reçu l'altitude.
+	Left as they are: {d} sloping pipes, {u} units on the floor, on a wall or outdoors.	Laissés tels quels : {d} tuyaux en pente, {u} appareils au sol, au mur ou dehors.
 	Checks	Vérifications
 	Plan	Plan
 	Clashes	Conflits

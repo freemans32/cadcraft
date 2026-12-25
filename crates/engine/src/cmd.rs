@@ -104,6 +104,7 @@ pub use structure::StructLastUsed;
 pub use trunking::{TrunkingLastUsed, parse_size as parse_trunking_size};
 pub use zone::ZoneLastUsed;
 mod heatload;
+mod altitudefill;
 mod archtakeoff;
 mod phase;
 mod pipecircuit;
@@ -328,6 +329,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(spacedetect::specs());
         v.extend(wallconvert::specs());
         v.extend(planconvert::specs());
+        v.extend(altitudefill::specs());
         v.extend(archtakeoff::specs());
         v.extend(phase::specs());
         v.extend(radiators::specs());
