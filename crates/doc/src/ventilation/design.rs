@@ -584,7 +584,7 @@ pub(super) fn design_layer_color(name: &str) -> Option<cadcraft_color::Color> {
     match name {
         CEILING_LAYER => Some(Color::True(Rgb(0x70, 0x90, 0xb0))),
         CEILING_GRID_LAYER => Some(Color::True(Rgb(0x60, 0x68, 0x78))),
-        STAIR_LAYER => Some(Color::True(Rgb(0xb0, 0x90, 0x60))),
+        STAIR_LAYER | super::ELEVATOR_LAYER => Some(Color::True(Rgb(0xb0, 0x90, 0x60))),
         RAIL_LAYER => Some(Color::True(Rgb(0x90, 0x70, 0x50))),
         _ => None,
     }

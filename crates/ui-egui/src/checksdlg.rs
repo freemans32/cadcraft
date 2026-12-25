@@ -208,6 +208,7 @@ fn met_label(kind: &str) -> &'static str {
         "trunking" => "Trunking",
         "unit" => "Unit",
         "beam" => "Beam",
+        "lift" => "Lift",
         _ => "Column",
     }
 }

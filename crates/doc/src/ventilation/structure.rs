@@ -836,6 +836,9 @@ pub struct StructTakeoff {
     pub ceilings: Vec<CeilingQuantity>,
     #[serde(default)]
     pub stairs: usize,
+    /// The lifts, by the text on them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lifts: Vec<String>,
     #[serde(default)]
     pub risers: usize,
     #[serde(default)]
@@ -909,6 +912,9 @@ impl StructTakeoff {
                 String::new(),
                 String::new(),
             ]);
+        }
+        for l in &self.lifts {
+            rows.push(["Lift".into(), l.clone(), "1".into(), String::new(), String::new(), String::new(), String::new()]);
         }
         if self.curtain_walls > 0 {
             rows.push([
@@ -1014,6 +1020,11 @@ impl StructTakeoff {
                 vec![C::text("Railings"), C::Num(self.railings as f64), C::text(""), num(self.railing_length_m)],
             ],
         )?;
+        if !self.lifts.is_empty() {
+            let mut rows = vec![head(&["Lifts"])];
+            rows.extend(self.lifts.iter().map(|l| vec![C::text(l.clone())]));
+            wb.sheet("Lifts", rows)?;
+        }
         if self.roofs > 0 {
             wb.sheet(
                 "Roofs",
@@ -1080,6 +1091,9 @@ impl crate::Drawing {
             } else if let Some(st) = super::stair_of(e) {
                 t.stairs += 1;
                 t.risers += st.risers();
+            } else if let Some(l) = super::elevator_of(e) {
+                let car = format!("{:.0}x{:.0} mm", l.car_width_mm, l.car_depth_mm);
+                t.lifts.push(format!("{}, {car}, {} x {:.2} m", l.label_text(), l.stops, l.travel_mm / 1000.0));
             } else if let Some(r) = super::rail_of(e) {
                 t.railings += 1;
                 t.railing_length_m += r.length_mm() / 1000.0;

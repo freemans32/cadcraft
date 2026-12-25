@@ -229,7 +229,7 @@ impl Drawing {
                 if line.len() > 1 {
                     site.laid.push(ribbon(&line));
                 }
-            } else if struct_of(e).is_some_and(|p| p.kind == StructKind::Column) || super::stair_of(e).is_some() {
+            } else if struct_of(e).is_some_and(|p| p.kind == StructKind::Column) || super::stair_of(e).is_some() || super::elevator_of(e).is_some() {
                 let b = self.drawn_box(i);
                 site.fixed.push(world(i, &b.corners()));
             }

@@ -2382,3 +2382,11 @@ menu	View	视图
 	It goes round the beams, columns, units, ducts, pipes and trays that share its altitude, 50 mm away. A wall is gone through straight, never followed inside.	它以 50 mm 间距绕开同一标高的梁、柱、设备、风管、管道和桥架。墙体只会垂直穿过，绝不在墙内敷设。
 	When there is no way at that altitude, nothing is laid and the nearest altitude that has one is given: type it, then click the end again.	若该标高没有通路，则不绘制，并给出最近的可行标高：输入该标高后再次点击终点。
 	What has no altitude cannot be avoided: its number is written after the route. Doors are not looked at.	没有标高的对象无法避开：其数量会在布线后显示。不检查门。
+	Lift	电梯
+	Edit Lift	编辑电梯
+	Lifts	电梯
+	Choose Load to change the rated load, 630 kg to start with: the usual car, door and shaft follow. The line of settings shows them.	选择“Load”更改额定载重，初始为 630 kg：常用轿厢、门和井道随之变化，并显示在设置行。
+	Click the middle of the landing door, on the inner face of the shaft, then a point on the side of the shaft. Draw the walls of the shaft and the opening of the door as any other.	点击井道内侧面上层门的中点，再点击井道一侧的一点。井道墙体和门洞按普通墙体绘制。
+	In Properties type the car, the door, the shaft, the pit, the headroom, the travel and the floors served. With levels in the drawing, the travel and the floors come from them.	在“属性”中输入轿厢、门、井道、底坑、顶层高度、行程和停靠层数。若图中有楼层，则行程和层数取自楼层。
+	The sizes are usual ones: the drawing of the maker of the lift gives those to build.	这些尺寸为常用值：施工尺寸以电梯厂家图纸为准。
+	Nothing else goes through the shaft: the clash check lists what does, and Automatic Route goes round it.	井道内不得穿过其他管线：碰撞检查会列出穿过者，“自动布线”会绕开井道。

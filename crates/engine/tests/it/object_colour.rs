@@ -30,6 +30,7 @@ fn drawn() -> Session {
         ("controladd", json!({"points": [[1000, 50000], [3000, 50000]], "kind": "roomTemperature", "controller": "AU1"})),
         ("ceilingadd", json!({"points": [[60000, 0], [63000, 0], [63000, 2400], [60000, 2400]], "tile": "600x600", "elevation": 2.7})),
         ("stairadd", json!({"at": [70000, 0], "angle": 90, "rise": 3000, "name": "A"})),
+        ("elevatoradd", json!({"at": [74000, 0]})),
         ("railadd", json!({"points": [[80000, 0], [83000, 0]], "height": 1100})),
         ("equipmentadd", json!({"at": [90000, 0], "kind": "cassette", "name": "UI1"})),
         ("elecdeviceadd", json!({"at": [100000, 0], "kind": "downlight", "address": "A3"})),

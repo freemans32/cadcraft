@@ -276,6 +276,17 @@ const HELPS: &[Help] = &[
         figures: &[("", stair)],
     },
     Help {
+        id: "Lift",
+        steps: &[
+            "Choose Load to change the rated load, 630 kg to start with: the usual car, door and shaft follow. The line of settings shows them.",
+            "Click the middle of the landing door, on the inner face of the shaft, then a point on the side of the shaft. Draw the walls of the shaft and the opening of the door as any other.",
+            "In Properties type the car, the door, the shaft, the pit, the headroom, the travel and the floors served. With levels in the drawing, the travel and the floors come from them.",
+            "The sizes are usual ones: the drawing of the maker of the lift gives those to build.",
+            "Nothing else goes through the shaft: the clash check lists what does, and Automatic Route goes round it.",
+        ],
+        figures: &[("", lift)],
+    },
+    Help {
         id: "Railing",
         steps: &[
             "Click the points of the path of the railing, then press Enter.",
@@ -1010,7 +1021,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 63);
+        assert_eq!(HELPS.len(), 64);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1297,6 +1308,21 @@ fn stair(p: &Painter, r: Rect) {
     p.line_segment([b, b + vec2(-5.0, 8.0)], white);
     p.line_segment([b, b + vec2(5.0, 8.0)], white);
     text(p, at(0.66, 0.5), "rise 3000 / 17 risers", GREY);
+}
+
+fn lift(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let grey = Stroke::new(6.0, GREY);
+    let shaft = Rect::from_min_max(at(0.36, 0.1), at(0.62, 0.86));
+    p.rect_stroke(shaft, 0.0, grey, egui::StrokeKind::Outside);
+    let car = Rect::from_min_max(at(0.37, 0.14), at(0.55, 0.72));
+    let white = Stroke::new(1.4, Color32::WHITE);
+    p.rect_stroke(car, 0.0, white, egui::StrokeKind::Inside);
+    p.line_segment([car.left_top(), car.right_bottom()], white);
+    p.line_segment([car.right_top(), car.left_bottom()], white);
+    p.line_segment([at(0.4, 0.82), at(0.52, 0.82)], Stroke::new(3.0, DUCT));
+    p.circle_filled(at(0.46, 0.86), 4.0, DUCT);
+    text(p, at(0.66, 0.5), "630 kg  8 p", GREY);
 }
 
 fn railing(p: &Painter, r: Rect) {
@@ -1773,6 +1799,7 @@ mod coverage_tests {
             "Points List",
             "Ceiling Grid",
             "Stair",
+            "Lift",
             "Railing",
             "Title Block",
             "Curtain Wall",

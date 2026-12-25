@@ -44,6 +44,8 @@ pub struct LastUsed {
     pub pipe: cmd::PipeLastUsed,
     /// AUTOROUTE lays a pipe instead of a duct.
     pub route_pipe: bool,
+    /// ELEVATORADD: the load of the last lift, kg; 0 before the first.
+    pub lift_kg: f64,
     /// TRUNKINGADD's use and size.
     pub trunking: cmd::TrunkingLastUsed,
     pub supports: cmd::SupportsLastUsed,
@@ -97,6 +99,7 @@ impl Default for LastUsed {
             duct: cmd::DuctLastUsed::default(),
             pipe: cmd::PipeLastUsed::default(),
             route_pipe: false,
+            lift_kg: 0.0,
             trunking: cmd::TrunkingLastUsed::default(),
             supports: cmd::SupportsLastUsed::default(),
             part: cmd::PartLastUsed::default(),
