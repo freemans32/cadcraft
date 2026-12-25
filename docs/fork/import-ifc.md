@@ -5,9 +5,8 @@
 1. **Fait** : lire le bâtiment. Niveaux, murs droits, portes, fenêtres et passages, locaux, dalles, comme objets CADCraft.
 2. **Fait** : portes doubles, coulissantes, pliantes ou tournantes, côté et gonds, degré coupe-feu.
    **Fait** : les couches des murs, de la face extérieure vers l'intérieur.
-   **Reste** : les murs courbes ou d'épaisseur variable (aujourd'hui leur contour).
-3. **Fait** : poteaux et poutres.
-   **Reste** : dalles et toits en pente.
+   **Reste** : les murs d'épaisseur variable (aujourd'hui leur contour).
+3. **Fait** : poteaux et poutres, murs courbes, dalles et toits en pente.
 4. **Reste** : l'usage des locaux d'après leur nom, leurs températures et leurs débits quand le fichier les donne.
 5. **Reste** : gaines, tuyaux, bouches et équipements d'une maquette de lots techniques.
 
@@ -21,7 +20,8 @@
 - **Sens des portes** : la norme dit qu'un vantail s'ouvre vers l'axe y du repère de la porte, gonds à gauche ou à droite pour qui regarde de ce côté (`IfcDoorTypeOperationEnum`, lu sur la porte ou sur son type). Une porte qui ne le dit pas est comptée et annoncée.
 - **Nos propres fichiers** : chaque objet garde ses données CADCraft (jeu de propriétés `CADCRAFT_Data`). Une fenêtre ou une porte relue retrouve donc son style, son appui et son angle ; sa taille et sa place viennent toujours du trou.
 - **Poteaux et poutres** : droits, de niveau, quand leur section est un profilé de la bibliothèque nommé par le fichier (et dont les cotes sont justes à 3 mm), ou un rectangle ou un cercle plein en béton. Les autres (profilés américains, bois, pentes) restent un contour sur `IFC-OUTLINES`, et c'est dit.
-- **Locaux** : contour exact, numéro et nom, hauteur. **Dalles** plates : contour, trémies, épaisseur, altitude.
+- **Locaux** : contour exact, numéro et nom, hauteur. **Dalles** : contour, trémies, épaisseur, altitude, sorte (plancher, toit, fondation) et pente. L'épaisseur d'un toit en pente est mesurée à la verticale.
+- **Murs courbes** : un arc entre deux cercles de même centre, seul ou entre des côtés droits.
 
 ## Ce qui n'est pas lu est dit
 
@@ -36,10 +36,10 @@ Chaque ouverture perce maintenant son mur (`IfcOpeningElement`, `IfcRelVoidsElem
 | Maquette | Lecture | Murs | Portes, fenêtres et baies | Locaux | Pas lus |
 |---|---|---|---|---|---|
 | Maison (IFC4) | 0,02 s | 5 | 7 | 4 | 0 |
-| Maison à combles (IFC4) | 0,03 s | 13 | 16 | 7 | 2 dalles en pente |
+| Maison à combles (IFC4) | 0,03 s | 13 | 16 | 7 | 4 poutres (contour) |
 | Deux logements (IFC2x3) | 0,04 s | 57 | 36 | 19 | 2 fenêtres de toit, 2 locaux |
 | Bureaux, 2 niveaux (IFC2x3) | 0,25 s | 487 | 173 | 99 | 0 |
-| Clinique, 2 niveaux (IFC2x3) | 0,8 s | 1 076 | 342 | 269 | 4 murs, 6 portes |
+| Clinique, 2 niveaux (IFC2x3) | 0,8 s | 1 077 | 342 | 269 | 3 murs, 6 portes |
 
 Temps d'un programme non optimisé. Surface des locaux comparée à celle écrite dans le fichier : 19 sur 19 à moins de 1 % pour trois maquettes. Les trois autres écrivent une surface mesurée autrement (toujours plus grande, sans doute à l'axe des murs) : non comparable.
 

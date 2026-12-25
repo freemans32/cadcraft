@@ -2,6 +2,7 @@
 //! schema (ISO 16739). What is not turned into an object is counted in the drawing's reading notes, never left out without a word.
 //! What is read and what is not: `docs/fork/import-ifc.md`.
 
+mod bent;
 mod layers;
 mod links;
 mod shape;
@@ -47,7 +48,8 @@ struct Storey {
     floor: f64,
 }
 
-/// A straight wall of the drawing, with what its openings need.
+/// A straight wall of the drawing, or an arc of one, with what its openings need.
+#[derive(Clone)]
 struct Wall {
     handle: Handle,
     start: Vec2,
@@ -57,6 +59,33 @@ struct Wall {
     /// The height of its foot, in the units of the file.
     foot: f64,
     storey: Option<usize>,
+    /// For an arc: its centre and its radius; `along` is then its chord, counter-clockwise or not.
+    arc: Option<(Vec2, f64)>,
+    /// 1 when an arc turns counter-clockwise from its start, -1 the other way.
+    turns: f64,
+}
+
+impl Wall {
+    /// The straight wall this one is at `at`, in line with it there, and how far `at` is from its middle line; `None` past its ends.
+    fn beside(&self, at: Vec2) -> Option<(f64, Wall)> {
+        let Some((centre, radius)) = self.arc else {
+            let d = at - self.start;
+            let along = d.dot(self.along);
+            return (along > 0.0 && along < self.length).then(|| (d.dot(self.along.perp()).abs(), self.clone()));
+        };
+        let out = (at - centre).normalized();
+        let on = centre + out * radius;
+        // On its side of the chord: an arc is a half turn at most.
+        let end = self.start + self.along * self.length;
+        let middle = self.start.mid(end) - centre;
+        let bulging = if middle.len() > 1e-6 * radius { middle } else { self.along.perp() * -self.turns };
+        if (on - self.start).dot(bulging) < 0.0 {
+            return None;
+        }
+        let tangent = out.perp() * self.turns;
+        let straight = Wall { start: on - tangent * (radius / 2.0), along: tangent, length: radius, arc: None, ..self.clone() };
+        Some((at.dist(on), straight))
+    }
 }
 
 #[derive(Default)]
@@ -132,8 +161,30 @@ fn straight(outline: &[Vec2]) -> Option<(Vec2, Vec2, f64)> {
 /// The path of a wall and its thickness.
 struct Traced {
     path: Vec<Vec2>,
+    /// The bulge of each segment; none when all are straight.
+    bulges: Vec<f64>,
     closed: bool,
     thick: f64,
+}
+
+impl Traced {
+    /// Its segments: their ends and their bulge.
+    fn sides(&self) -> impl Iterator<Item = (Vec2, Vec2, f64)> {
+        let next = self.path.iter().cycle().skip(1);
+        let bulges = self.bulges.iter().copied().chain(std::iter::repeat(0.0));
+        self.path.iter().zip(next).zip(bulges).take(self.path.len() - usize::from(!self.closed)).map(|((a, b), k)| (*a, *b, k))
+    }
+
+    /// The same wall drawn the other way; a closed one keeps its first corner.
+    fn turn_round(&mut self) {
+        let n = self.path.len();
+        self.path.reverse();
+        self.bulges.reverse();
+        self.bulges.iter_mut().for_each(|b| *b = -*b);
+        if self.closed && n > 0 {
+            self.path.rotate_right(1);
+        }
+    }
 }
 
 /// The path of a wall made of these pieces: straight, going round a building, or straight from one corner to the next.
@@ -143,9 +194,16 @@ fn traced(pieces: &[Piece]) -> Option<Traced> {
         [one] => one.outline.clone(),
         all => hull(all.iter().flat_map(|p| p.outline.iter().copied()).collect()),
     };
+    if let [one] = pieces
+        && one.holes.is_empty()
+        && let Some(b) = bent::bent(&one.outline)
+    {
+        let (path, bulges) = b.path();
+        return Some(Traced { path, bulges, closed: false, thick: b.thick });
+    }
     // The pieces of several walls that go round are not a straight one as wide as the building.
     if let Some((a, b, thick)) = straight(&whole).filter(|(a, b, t)| covered >= STRAIGHT_FILL * a.dist(*b) * t) {
-        return Some(Traced { path: vec![a, b], closed: false, thick });
+        return Some(Traced { path: vec![a, b], bulges: Vec::new(), closed: false, thick });
     }
     if let [Piece { outline, holes, .. }] = pieces
         && let [hole] = holes.as_slice()
@@ -171,47 +229,76 @@ fn ring(outside: &[Vec2], inside: &[Vec2]) -> Option<Traced> {
     // The same thickness all round: the outside of each side is half of it away from the path.
     let sides = path.iter().zip(path.iter().cycle().skip(1)).zip(&outside);
     let even = sides.into_iter().all(|((a, b), o)| ((*o - *a).cross((*b - *a).normalized()).abs() - thick / 2.0).abs() <= 0.05 * thick);
-    (thick > 0.0 && even).then_some(Traced { path, closed: true, thick })
+    (thick > 0.0 && even).then_some(Traced { path, bulges: Vec::new(), closed: true, thick })
 }
 
-/// Straight pieces, each starting where the one before ends: the path turns where their middles cross.
+/// Pieces, straight or curved, each starting where the one before ends: the path turns where their middles cross.
 fn chain(pieces: &[Piece]) -> Option<Traced> {
-    let mut sides: Vec<(Vec2, Vec2)> = Vec::with_capacity(pieces.len());
+    let mut sides: Vec<Side> = Vec::with_capacity(pieces.len());
     let mut thick = 0.0;
     for p in pieces {
-        let (a, b, t) = straight(&p.outline)?;
+        let (side, t) = if let Some(b) = bent::bent(&p.outline) {
+            let (path, bulges) = b.path();
+            // An arc of more than a half turn is two segments: it is not read among others.
+            let ([from, to], [bulge]) = (path.as_slice(), bulges.as_slice()) else { return None };
+            (Side { a: *from, b: *to, bulge: *bulge }, b.thick)
+        } else {
+            let (a, b, t) = straight(&p.outline)?;
+            (Side { a, b, bulge: 0.0 }, t)
+        };
         if !sides.is_empty() && (t - thick).abs() > 0.01 * t {
             return None;
         }
         thick = t;
-        sides.push((a, b));
+        sides.push(side);
     }
     // Pieces laid by a face of the wall miss each other by half of its thickness or so.
     let near = |a: Vec2, b: Vec2| a.dist(b) <= thick;
-    let ((a, b), (c, d)) = (*sides.first()?, *sides.get(1)?);
-    if !(near(b, c) || near(b, d)) {
-        *sides.first_mut()? = (b, a);
+    let (first, second) = (*sides.first()?, *sides.get(1)?);
+    if !(near(first.b, second.a) || near(first.b, second.b)) {
+        *sides.first_mut()? = first.reversed();
     }
-    let mut path = vec![sides.first()?.0];
+    let mut path = vec![sides.first()?.a];
     for k in 1..sides.len() {
-        let (a, b) = *sides.get(k - 1)?;
+        let before = *sides.get(k - 1)?;
         let side = sides.get_mut(k)?;
-        if !near(b, side.0) {
-            *side = (side.1, side.0);
+        if !near(before.b, side.a) {
+            *side = side.reversed();
         }
-        if !near(b, side.0) {
+        if !near(before.b, side.a) {
             return None;
         }
-        path.push(crossing((a, b), *side)?);
+        path.push(before.corner(*side)?);
     }
     let (first, last) = (*sides.first()?, *sides.last()?);
-    let closed = sides.len() > 2 && near(last.1, first.0);
+    let closed = sides.len() > 2 && near(last.b, first.a);
     if closed {
-        *path.first_mut()? = crossing(last, first)?;
+        *path.first_mut()? = last.corner(first)?;
     } else {
-        path.push(last.1);
+        path.push(last.b);
     }
-    Some(Traced { path, closed, thick })
+    let bulges = if sides.iter().any(|s| s.bulge != 0.0) { sides.iter().map(|s| s.bulge).collect() } else { Vec::new() };
+    Some(Traced { path, bulges, closed, thick })
+}
+
+/// The middle line of one piece of a wall.
+#[derive(Clone, Copy)]
+struct Side {
+    a: Vec2,
+    b: Vec2,
+    bulge: f64,
+}
+
+impl Side {
+    fn reversed(self) -> Side {
+        Side { a: self.b, b: self.a, bulge: -self.bulge }
+    }
+
+    /// Where the path turns from this side to the `next`: where two straight ones cross, else where one ends and the other starts.
+    fn corner(self, next: Side) -> Option<Vec2> {
+        let straight = self.bulge == 0.0 && next.bulge == 0.0;
+        if straight { crossing((self.a, self.b), (next.a, next.b)) } else { Some(self.b.mid(next.a)) }
+    }
 }
 
 /// Where two lines cross.
@@ -380,17 +467,18 @@ impl Reader<'_> {
             if let Some((handle, t)) = made {
                 let floor = storey.and_then(|s| self.storeys.get(s)).map_or(0.0, |s| s.floor);
                 self.left.lifted += usize::from(((low - floor) * self.mm).abs() > 50.0);
-                let ends = t.path.iter().zip(t.path.iter().cycle().skip(1)).take(t.path.len() - usize::from(!t.closed));
-                let side = |(from, to): (&Vec2, &Vec2)| Wall {
+                let side = |(from, to, bulge): (Vec2, Vec2, f64)| Wall {
                     handle,
-                    start: *from,
-                    along: (*to - *from).normalized(),
-                    length: from.dist(*to),
+                    start: from,
+                    along: (to - from).normalized(),
+                    length: from.dist(to),
+                    arc: cadcraft_doc::arc_centre(from, to, bulge).map(|c| (c, c.dist(from))),
+                    turns: bulge.signum(),
                     half_mm: t.thick * self.mm / 2.0,
                     foot: low,
                     storey,
                 };
-                out.insert(id, ends.map(side).collect());
+                out.insert(id, t.sides().map(side).collect());
                 continue;
             }
             self.left.walls += 1;
@@ -415,10 +503,7 @@ impl Reader<'_> {
             Some(true) => {}
             // The other way round: a closed one keeps its first corner.
             Some(false) => {
-                t.path.reverse();
-                if t.closed {
-                    t.path.rotate_right(1);
-                }
+                t.turn_round();
             }
             // The same seen from both sides needs none.
             None => self.left.sideless += usize::from(!found.components.iter().eq(found.components.iter().rev())),
@@ -435,11 +520,14 @@ impl Reader<'_> {
         let frame = self.shapes.placed(arg(a, 5));
         let (o, y) = (frame.point([0.0; 3]), frame.y());
         let from = Vec2::new(o[0], o[1]);
-        let sides = t.path.iter().zip(t.path.iter().cycle().skip(1)).take(t.path.len() - usize::from(!t.closed));
-        let along = |(a, b): &(&Vec2, &Vec2)| (**b - **a).normalized();
-        let level = sides.filter(|s| along(s).dot(y).abs() < 0.1);
-        let far = |(a, b): &(&Vec2, &Vec2)| from.dist(**a).min(from.dist(**b));
-        level.min_by(|p, q| far(p).total_cmp(&far(q))).map(|s| along(&s).perp().dot(y) > 0.0)
+        // The way a segment goes at its end nearest to the placement, and how far that is.
+        let way = |(a, b, bulge): (Vec2, Vec2, f64)| {
+            let end = if from.dist(a) <= from.dist(b) { a } else { b };
+            let along = cadcraft_doc::arc_centre(a, b, bulge).map_or(b - a, |c| (end - c).perp() * bulge.signum());
+            (from.dist(end), along.normalized())
+        };
+        let level = t.sides().map(way).filter(|(_, along)| along.dot(y).abs() < 0.1);
+        level.min_by(|p, q| p.0.total_cmp(&q.0)).map(|(_, along)| along.perp().dot(y) > 0.0)
     }
 
     /// A style of one layer, named after the type of the wall.
@@ -467,7 +555,7 @@ impl Reader<'_> {
             style,
             path: t.path.iter().map(|p| *p * self.mm).collect(),
             closed: t.closed,
-            bulges: Vec::new(),
+            bulges: t.bulges.clone(),
             justification: cadcraft_doc::WallJustification::Center,
             height,
             units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
@@ -507,11 +595,11 @@ impl Reader<'_> {
         for id in self.products(&OPENINGS) {
             let placed = match fills.get(&id) {
                 Some(hole) => {
-                    host.get(hole).and_then(|w| self.side_round(*hole, walls.get(w)?.iter())).is_some_and(|w| self.add_opening(id, *hole, w))
+                    host.get(hole).and_then(|w| self.side_round(*hole, walls.get(w)?.iter())).is_some_and(|w| self.add_opening(id, *hole, &w))
                 }
                 None => self
                     .side_round(id, walls.values().flatten().filter(|w| w.storey == self.on.get(&id).copied()))
-                    .is_some_and(|w| self.add_opening(id, id, w)),
+                    .is_some_and(|w| self.add_opening(id, id, &w)),
             };
             self.left.openings += usize::from(!placed);
         }
@@ -520,23 +608,18 @@ impl Reader<'_> {
         free.sort();
         for (hole, wall) in free {
             let wall = walls.get(wall).and_then(|w| self.side_round(*hole, w.iter()));
-            let placed = wall.is_some_and(|w| self.add_opening(*hole, *hole, w));
+            let placed = wall.is_some_and(|w| self.add_opening(*hole, *hole, &w));
             self.left.holes += usize::from(!placed);
         }
     }
 
     /// The straight wall, among these, that hole, door or window `id` stands in.
-    fn side_round<'w>(&self, id: u64, sides: impl Iterator<Item = &'w Wall>) -> Option<&'w Wall> {
+    fn side_round<'w>(&self, id: u64, sides: impl Iterator<Item = &'w Wall>) -> Option<Wall> {
         let pts: Vec<Vec2> = self.body(&self.step().args(id)).into_iter().flat_map(|p| p.outline).collect();
         let ((x0, x1), (y0, y1)) = (extent(&pts, Vec2::X), extent(&pts, Vec2::Y));
         let centre = Vec2::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let off = |w: &Wall| {
-            let d = centre - w.start;
-            let along = d.dot(w.along);
-            // Its middle is in the wall, wherever in its thickness.
-            (along > 0.0 && along < w.length).then(|| d.dot(w.along.perp()).abs() * self.mm).filter(|v| *v < w.half_mm + 1.0)
-        };
-        sides.filter_map(|w| Some((off(w)?, w))).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.handle.cmp(&b.1.handle))).map(|f| f.1)
+        // Its middle is in the wall, wherever in its thickness.
+        sides.filter_map(|w| w.beside(centre)).filter(|(off, w)| off * self.mm < w.half_mm + 1.0).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.handle.cmp(&b.1.handle))).map(|f| f.1)
     }
 
     /// Puts door or window `id` (or the hole itself) where `hole` cuts `wall`.
@@ -649,14 +732,21 @@ impl Reader<'_> {
             };
             let name = arg(&a, 2).text().and_then(type_name).unwrap_or_else(|| format!("#{id}"));
             let mut made = 0;
-            // A slope is not read: the slab would be drawn thicker than it is.
-            for p in self.body(&a).iter().filter(|p| p.upright) {
-                let mut slab = SlabParams::new(&name, kind, self.scaled(p.foot.as_ref().unwrap_or(&p.outline)), HvacUnits::of(&self.d));
-                slab.holes = p.holes.iter().map(|h| self.scaled(h)).filter(|h| h.len() >= 3).collect();
+            // A piece that slopes without being a plate would be drawn thicker than it is.
+            for p in self.body(&a).iter().filter(|p| p.upright || p.slope.is_some()) {
+                let (outline, holes) = p.slope.as_ref().map_or((p.foot.as_ref().unwrap_or(&p.outline), &p.holes), |s| (&s.outline, &s.holes));
+                let mut slab = SlabParams::new(&name, kind, self.scaled(outline), HvacUnits::of(&self.d));
+                slab.holes = holes.iter().map(|h| self.scaled(h)).filter(|h| h.len() >= 3).collect();
                 // Drawn as an outline: what stands on it stays readable.
                 slab.pattern = String::new();
                 slab.thickness_mm = (p.high - p.low) * self.mm;
                 slab.elevation_mm = (p.high - floor) * self.mm;
+                if let Some(s) = &p.slope {
+                    slab.thickness_mm = s.thick * self.mm;
+                    slab.elevation_mm = (s.top - floor) * self.mm;
+                    slab.slope_pct = ((s.fall * 1000.0).round() / 10.0).min(cadcraft_doc::MAX_SLAB_SLOPE_PCT);
+                    slab.slope_direction_deg = s.toward.angle().to_degrees();
+                }
                 let common = self.common("0", storey);
                 made += usize::from(self.d.add_slab(&Space::Model, common, slab).is_ok());
             }

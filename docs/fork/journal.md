@@ -67,6 +67,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - IFC : une porte double, coulissante, pliante ou tournante revient comme telle, avec son côté d’ouverture, ses gonds et son degré coupe-feu ; avant, tout revenait en porte simple ouvrant du même côté. Lu aussi dans les maquettes des autres logiciels. Une fenêtre relue de notre fichier garde son style, son appui et son angle.
 - IFC : les couches des murs sont écrites et relues (matériau, épaisseur, rôle), de la face extérieure vers l’intérieur, avec le bon côté même quand le mur est relu dans l’autre sens. Leur U se calcule donc directement sur une maquette reçue. Sur les maquettes publiques, 1 700 murs environ retrouvent leurs couches ; ceux dont le fichier ne dit rien, ou pas le côté, sont comptés et annoncés.
 - IFC : les poteaux et les poutres reviennent comme objets de structure, avec leur section (HEA 200, BA 300x500, BA Ø400), leur hauteur, leur altitude et leur orientation. Une section qui n’est pas dans la bibliothèque (profilé américain, bois) ou une pièce en pente reste un contour, et c’est dit.
+- IFC : un mur courbe revient comme un arc, avec sa porte ; une dalle ou un toit en pente revient avec sa pente, son sens et son point haut ; la sorte de dalle (plancher, toit, fondation) est écrite. Les deux pans de toit d’une maquette publique, laissés de côté avant, sont lus. Un balayage abîme un fichier complet ligne par ligne : jamais de plantage.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

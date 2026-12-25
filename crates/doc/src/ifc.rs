@@ -145,6 +145,12 @@ impl Step {
 
     /// An extruded outline: the polygon (millimetres, closed by this) from `z0` up by `height`, with holes when it has some.
     fn extruded_outline(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], z0: f64, height: f64) -> Option<usize> {
+        let place = self.axis3((0.0, 0.0, z0), None, None);
+        self.extruded(outline, holes, place, (0.0, 0.0, 1.0), height)
+    }
+
+    /// An outline of the plane of `place`, drawn out by `height` along `way`.
+    fn extruded(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], place: usize, way: (f64, f64, f64), height: f64) -> Option<usize> {
         if outline.len() < 3 || !(height.is_finite() && height > 0.0) {
             return None;
         }
@@ -162,9 +168,25 @@ impl Step {
         } else {
             self.add(format!("IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{outer})"))
         };
-        let place = self.axis3((0.0, 0.0, z0), None, None);
-        let up = self.direction(0.0, 0.0, 1.0);
+        let up = self.direction(way.0, way.1, way.2);
         Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{up},{})", real(height))))
+    }
+
+    /// A plate of the outline seen from above (millimetres), its highest point at `top`, falling by `fall` for a length of 1 toward the angle
+    /// `way`; its sides are upright and it is `thick` along the vertical.
+    fn sloping_outline(&mut self, outline: &[Vec2], holes: &[Vec<Vec2>], top: f64, thick: f64, (fall, way): (f64, f64)) -> Option<usize> {
+        let toward = Vec2::from_angle(way);
+        let start = outline.iter().map(|p| p.dot(toward)).fold(f64::MAX, f64::min);
+        // Its lower face is drawn in its own plane, from the point of its highest edge on the line through the datum along the fall.
+        let origin = toward * start;
+        let stretch = fall.hypot(1.0);
+        let side = Vec2::new(-toward.y, toward.x);
+        let flat = |l: &[Vec2]| l.iter().map(|p| Vec2::new((*p - origin).dot(toward) * stretch, (*p - origin).dot(side))).collect::<Vec<_>>();
+        let normal = (toward.x * fall / stretch, toward.y * fall / stretch, 1.0 / stretch);
+        let along = (toward.x / stretch, toward.y / stretch, -fall / stretch);
+        let position = self.axis3((origin.x, origin.y, top - thick), Some(normal), Some(along));
+        // Straight up, in the axes of the plane.
+        self.extruded(&flat(outline), &holes.iter().map(|h| flat(h)).collect::<Vec<_>>(), position, (-fall / stretch, 0.0, 1.0 / stretch), thick)
     }
 
     /// A flat plate: the parallelogram from corner `o` along `u` and `v` (millimetres, in space), `thick` thick on the side its normal points up to.
@@ -360,10 +382,10 @@ impl Ctx {
 
     /// A wall: its placement starts with its path and goes along it, its y axis on its left, where its outer face is.
     fn wall(&mut self, w: &crate::WallParams, place: crate::Placement, h: Handle, layer: &str) -> Option<usize> {
-        let feet = wall_footprints(w, place);
+        let feet = w.segment_outlines();
+        let feet: Vec<Vec<Vec2>> = feet.iter().map(|f| f.iter().map(|p| place.to_world(*p) * self.mm).collect()).collect();
         let (a, b) = (feet.first()?.first()?, feet.first()?.get(1)?);
-        let feet: Vec<Vec<Vec2>> = feet.iter().map(|f| f.iter().map(|p| *p * self.mm).collect()).collect();
-        let element = self.standing(("IFCWALL", &w.style.name), h, layer, (*a * self.mm, *b * self.mm), &feet, (0.0, w.height));
+        let element = self.standing(("IFCWALL", &w.style.name), h, layer, (*a, *b), &feet, (0.0, w.height));
         if let Some(e) = element {
             let set = self.layer_set(&w.style);
             // From the outer face, which is on the x axis, inward; the other way in a mirror.
@@ -561,9 +583,19 @@ impl Drawing {
         } else if let Some(sl) = slab_of(e) {
             let world_pts = |pts: &[Vec2]| -> Vec<Vec2> { pts.iter().map(|p| world_point(i, *p) * mm).collect() };
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|hole| world_pts(hole)).collect();
-            let solids: Vec<usize> =
-                cx.s.extruded_outline(&world_pts(&sl.outline), &holes, sl.elevation_mm - sl.thickness_mm, sl.thickness_mm).into_iter().collect();
-            cx.element(("IFCSLAB", "$", ""), &sl.name, h, layer, &solids)
+            let outline = world_pts(&sl.outline);
+            let solid = if sl.slope_pct > 0.0 {
+                cx.s.sloping_outline(&outline, &holes, sl.elevation_mm, sl.thickness_mm, (sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians()))
+            } else {
+                cx.s.extruded_outline(&outline, &holes, sl.elevation_mm - sl.thickness_mm, sl.thickness_mm)
+            };
+            let solids: Vec<usize> = solid.into_iter().collect();
+            let kind = match sl.kind {
+                crate::SlabKind::Floor => ".FLOOR.",
+                crate::SlabKind::Roof => ".ROOF.",
+                crate::SlabKind::Foundation => ".BASESLAB.",
+            };
+            cx.element(("IFCSLAB", kind, ""), &sl.name, h, layer, &solids)
         } else if let Some(st) = struct_of(e) {
             cx.member(i, &st, h, layer)
         } else if let Some(f) = pv_array_of(e) {

@@ -452,13 +452,18 @@ pub fn bulge_through(a: Vec2, m: Vec2, b: Vec2) -> Option<f64> {
     (bulge.abs() <= MAX_WALL_BULGE + 1e-9).then_some(bulge.clamp(-MAX_WALL_BULGE, MAX_WALL_BULGE))
 }
 
+/// The centre of the arc from `a` to `b` with `bulge`; `None` for a straight segment.
+pub fn arc_centre(a: Vec2, b: Vec2, bulge: f64) -> Option<Vec2> {
+    arc_radius(a, b, bulge)?;
+    // To the left of the chord for a counter-clockwise arc, to the right otherwise.
+    Some((a + b) / 2.0 + (b - a).perp() / (2.0 * (2.0 * bulge.atan()).tan()))
+}
+
 /// The points between `a` and `b` that draw the arc of `bulge` as straight pieces.
 fn arc_points(a: Vec2, b: Vec2, bulge: f64) -> Vec<Vec2> {
     let Some(r) = arc_radius(a, b, bulge) else { return Vec::new() };
     let theta = 4.0 * bulge.atan();
-    let c = a.dist(b);
-    // The centre is to the left of the chord for a counter-clockwise arc, to the right otherwise.
-    let centre = (a + b) / 2.0 + (b - a).perp() / c * ((c / 2.0) / (theta / 2.0).tan());
+    let Some(centre) = arc_centre(a, b, bulge) else { return Vec::new() };
     let first = (a - centre).angle();
     let n = ((theta.abs() / ARC_STEP).ceil() as usize).max(1);
     (1..n)
@@ -613,6 +618,32 @@ impl WallParams {
 
     /// The offsets of the component boundaries from the path (left positive), exterior face
     /// first: one more than there are components.
+    /// What the wall covers, its faces as they are, one outline for each segment of its path, in its own coordinates.
+    pub(crate) fn segment_outlines(&self) -> Vec<Vec<Vec2>> {
+        let bounds = self.boundaries();
+        let (Some(&left), Some(&right)) = (bounds.first(), bounds.last()) else { return Vec::new() };
+        let n = self.path.len();
+        let segments = if self.closed { n } else { n.saturating_sub(1) };
+        let next = self.path.iter().cycle().skip(1);
+        let bulges = self.bulges.iter().copied().chain(std::iter::repeat(0.0));
+        self.path
+            .iter()
+            .zip(next)
+            .zip(bulges)
+            .take(segments)
+            .filter(|((a, b), _)| a.dist(**b) > 1e-9)
+            .map(|((a, b), bulge)| {
+                let centre = arc_centre(*a, *b, bulge);
+                let line: Vec<Vec2> = [vec![*a], arc_points(*a, *b, bulge), vec![*b]].concat();
+                let to_left = |p: &Vec2| centre.map_or((*b - *a).normalized().perp(), |c| (c - *p).normalized() * bulge.signum());
+                let face = |by: f64| line.iter().map(move |p| (*p, by)).map(|(p, by)| p + to_left(&p) * by).collect::<Vec<_>>();
+                let mut out = face(left);
+                out.extend(face(right).into_iter().rev());
+                out
+            })
+            .collect()
+    }
+
     pub(crate) fn boundaries(&self) -> Vec<f64> {
         let total = self.thickness();
         let mut at = match self.justification {
