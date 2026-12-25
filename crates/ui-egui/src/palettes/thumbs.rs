@@ -295,6 +295,32 @@ pub(super) fn paint_supports(p: &Painter, r: Rect) {
     }
 }
 
+/// A way round a thing.
+pub(super) fn paint_route(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for (a, b) in [((9.0, 9.0), (15.0, 9.0)), ((15.0, 9.0), (15.0, 15.0)), ((15.0, 15.0), (9.0, 15.0)), ((9.0, 15.0), (9.0, 9.0))] {
+        t.l(a, b, t.base);
+    }
+    for (a, b) in [((2.0, 20.0), (5.0, 20.0)), ((5.0, 20.0), (5.0, 4.0)), ((5.0, 4.0), (22.0, 4.0))] {
+        t.l(a, b, t.acc);
+    }
+}
+
+/// A duct cut in numbered pieces.
+pub(super) fn paint_pieces(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.duct(1.0, 23.0, 9.0, t.base);
+    for x in [8.0, 16.0] {
+        t.l((x, 4.0), (x, 14.0), t.acc);
+    }
+    for (x, ticks) in [(4.5, 1), (12.0, 2), (19.5, 3)] {
+        for k in 0..ticks {
+            let x = x + 1.8 * (f64::from(k) - f64::from(ticks - 1) / 2.0) as f32;
+            t.l((x, 17.0), (x, 21.0), t.acc);
+        }
+    }
+}
+
 /// A cable tray: its slots, or its mesh.
 pub(super) fn paint_tray(p: &Painter, r: Rect, usage: cadcraft_doc::TrunkingUsage) {
     let t = Th::new(p, r);
@@ -637,6 +663,7 @@ pub(super) fn paint_pipe(p: &Painter, r: Rect, service: PipeService, leg: PipeLe
     t.poly(&[(9.0, 20.0), (9.0, 13.0), (21.0, 13.0)], false, side);
     match service {
         PipeService::ChilledWater => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, t.base),
+        s if s.is_gas() => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color(cadcraft_doc::pipe_layer_of(s, PipeLeg::Supply), t.pt)),
         PipeService::Condensate => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color("M-PIPE-BAND-YELLOW", t.pt)),
         _ => {}
     }

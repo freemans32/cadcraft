@@ -9,6 +9,7 @@
 pub const FILES: &[&str] = &[
     "titleblockadd",
     "equipmentimport",
+    "etransmit",
     "titleblockedit",
     "electakeoff",
     "pvtakeoff",
@@ -633,6 +634,9 @@ pub const NO_FILES: &[&str] = &[
     "parallel.check",
     "volume.measure",
     "schedule",
+    "sheetset",
+    "autoroute",
+    "ductpieces",
     "table",
     "table.set",
     "table.insertrow",

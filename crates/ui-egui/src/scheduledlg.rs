@@ -2,8 +2,8 @@
 //! filters, the grouping and the totals, sees the rows, then lays the table in the drawing. With a schedule selected, it changes that one.
 
 use cadcraft_doc::{
-    EntityKind, EquipmentKind, Handle, OpeningKind, OpeningStyle, ScheduleColumn, ScheduleField, ScheduleFilter, ScheduleKind, ScheduleParams,
-    ScheduleRows, ScheduleTest, schedule_of,
+    DoorKind, EntityKind, EquipmentKind, Frame, Glazing, Handle, OpeningKind, OpeningStyle, ScheduleColumn, ScheduleField, ScheduleFilter,
+    ScheduleKind, ScheduleParams, ScheduleRows, ScheduleTest, schedule_of,
 };
 use egui::RichText;
 use serde_json::json;
@@ -43,6 +43,8 @@ fn kind_label(k: ScheduleKind) -> &'static str {
         ScheduleKind::Devices => "Electrical devices",
         ScheduleKind::Sanitary => "Sanitary fixtures",
         ScheduleKind::Furniture => "Furniture",
+        ScheduleKind::Sheets => "Sheets",
+        ScheduleKind::Pieces => "Fabrication pieces",
     }
 }
 
@@ -94,12 +96,15 @@ fn words(kind: ScheduleKind) -> Vec<(&'static str, &'static str)> {
         ScheduleKind::Rooms => USES.to_vec(),
         ScheduleKind::Doors | ScheduleKind::Windows => {
             let kinds = OpeningKind::ALL.iter().zip(["Door", "Double door", "Window", "Bay"]).map(|(k, l)| (k.name(), l));
-            kinds.chain(OpeningStyle::ALL.iter().map(|s| (s.name(), style_label(*s)))).collect()
+            let made =
+                Frame::ALL.map(Frame::material).into_iter().chain(Glazing::ALL.map(Glazing::describe)).chain(DoorKind::ALL.map(DoorKind::describe));
+            kinds.chain(OpeningStyle::ALL.iter().map(|s| (s.name(), style_label(*s)))).chain(made.map(|m| (m, m))).collect()
         }
         ScheduleKind::Slabs => vec![("floor", "Floor slab"), ("roof", "Roof slab"), ("foundation", "Foundation slab")],
         ScheduleKind::Equipment => EquipmentKind::ALL.iter().map(|k| (k.name(), crate::palettes::building::equipment_kind_label(*k))).collect(),
         ScheduleKind::AirTerminals => crate::palettes::objects::TERMINAL_KINDS.iter().copied().chain(AIRS).collect(),
         ScheduleKind::Ducts => AIRS.to_vec(),
+        ScheduleKind::Pieces => cadcraft_doc::PieceKind::ALL.iter().map(|k| (k.name(), k.name())).chain(AIRS).collect(),
         ScheduleKind::Pipes => cadcraft_doc::PipeService::ALL
             .iter()
             .map(|s| (s.name(), crate::palettes::objects::pipe_service_label(*s)))
@@ -109,7 +114,7 @@ fn words(kind: ScheduleKind) -> Vec<(&'static str, &'static str)> {
         ScheduleKind::Sanitary => {
             cadcraft_doc::SanitaryKind::ALL.iter().map(|k| (k.name(), crate::palettes::plumbing::sanitary_kind_label(*k))).collect()
         }
-        ScheduleKind::Walls | ScheduleKind::Furniture => Vec::new(),
+        ScheduleKind::Walls | ScheduleKind::Furniture | ScheduleKind::Sheets => Vec::new(),
     };
     w.extend(PHASES);
     w.push(("total", "Total"));
@@ -156,10 +161,16 @@ pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some("schedule".into());
 }
 
+/// Open the window on a new list of the sheets of the drawing.
+pub fn open_sheets(app: &mut CadApp) {
+    app.schedule = Some(ScheduleState { title: crate::tl!("List of sheets").to_string(), ..fresh(ScheduleKind::Sheets) });
+    app.ui.dialog = Some("schedule".into());
+}
+
 fn fresh(kind: ScheduleKind) -> ScheduleState {
     let mut params = ScheduleParams::new(kind);
     params.group = params.columns.iter().any(|c| c.field == "count");
-    params.totals = true;
+    params.totals = kind.fields().any(|f| f.sum);
     ScheduleState { params, title: t(kind_label(kind)).to_string(), ..ScheduleState::default() }
 }
 

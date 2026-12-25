@@ -3,7 +3,7 @@
 //!
 //! A room is a space, its outline on the inside of its walls and as high as its ceiling. A wall between two rooms is written once, with both. What is
 //! over and under the rooms is what the settings of the heating load say: with another heated storey there, the ceiling or the floor has its room only.
-//! A roof or a floor made of one drawn slab has the layers of its style. What is not written: the layers of the walls, the schedules, the shades of the surroundings, the slopes of the roofs, and how the rooms of a storey
+//! A roof or a floor made of one drawn slab has the layers of its style; a window with a frame, a glass or a U of its own has a type of its own. What is not written: the layers of the walls, the schedules, the shades of the surroundings, the slopes of the roofs, and how the rooms of a storey
 //! meet those of the next.
 
 use std::fmt::Write as _;
@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use cadcraft_geom::Vec2;
 
 use super::slab_cover::Cover;
-use super::{FloorOver, HeatRoof, LayerResistance, Rooms, Slabs, Walls, layer_resistance, shoelace};
+use super::{FloorOver, Frame, Glazing, HeatRoof, LayerResistance, OpeningHeat, OpeningThermal, Rooms, Slabs, Walls, layer_resistance, shoelace};
 use crate::ventilation::{SpaceParams, invalid};
 use crate::{Drawing, OpeningKind, OpeningParams, Result, level_of};
 
@@ -43,6 +43,8 @@ struct Hole {
     kind: OpeningKind,
     along: (f64, f64),
     up: (f64, f64),
+    thermal: OpeningThermal,
+    heat: OpeningHeat,
 }
 
 /// Text as XML writes it, without what XML 1.0 forbids.
@@ -112,7 +114,8 @@ impl Constructions {
         self.1.push(key);
         let id = format!("{what}-slab-{k}");
         let (mut ids, mut parts) = (String::new(), String::new());
-        let layers: Vec<&crate::WallComponent> = if what == "Roof" { style.components.iter().collect() } else { style.components.iter().rev().collect() };
+        let layers: Vec<&crate::WallComponent> =
+            if what == "Roof" { style.components.iter().collect() } else { style.components.iter().rev().collect() };
         // A membrane has no thickness and resists nothing.
         for (n, l) in layers.into_iter().filter(|l| l.thickness > 0.0).enumerate() {
             let own = format!("{id}-{n}");
@@ -139,6 +142,39 @@ impl Constructions {
         );
         self.0.push((id.clone(), body));
         id
+    }
+}
+
+/// The window types written besides the general one: what each is made of, its U and its solar factor.
+#[derive(Default)]
+struct WindowTypes(Vec<(String, f64, f64)>);
+
+impl WindowTypes {
+    /// The type of `o`, whose solar factor is `g`: the general one, `window`, when the window says nothing of itself.
+    fn id(&mut self, o: &Hole, g: f64) -> String {
+        if o.heat.own.is_none() {
+            return "window".into();
+        }
+        let made: Vec<&str> = o.thermal.frame.map(Frame::material).into_iter().chain(o.thermal.glazing.map(Glazing::describe)).collect();
+        let new = (if made.is_empty() { "Window".into() } else { made.join(", ") }, o.heat.u, g);
+        let k = self.0.iter().position(|t| *t == new).unwrap_or_else(|| {
+            self.0.push(new);
+            self.0.len() - 1
+        });
+        format!("window-{}", k + 1)
+    }
+
+    fn written(&self, (u, g): (f64, f64)) -> String {
+        let one = |id: &str, name: &str, u: f64, g: f64| {
+            format!(
+                "<WindowType id=\"{id}\"><Name>{}</Name><U-value unit=\"WPerSquareMeterK\">{}</U-value><SolarHeatGainCoeff unit=\"Fraction\">{}</SolarHeatGainCoeff></WindowType>\n",
+                text(name),
+                num(u),
+                num(g)
+            )
+        };
+        let own = self.0.iter().enumerate().map(|(k, (name, u, g))| one(&format!("window-{}", k + 1), name, *u, *g));
+        std::iter::once(one("window", "Window", u, g)).chain(own).collect()
     }
 }
 
@@ -187,7 +223,7 @@ fn walls_of(k: usize, rooms: &Rooms, walls: &Walls, (low, high): (f64, f64), u_o
 }
 
 /// Puts opening `o`, centred at `at` (m), in the wall it is in: the nearest, within the thickness of a wall. Whether there is one.
-fn put(walls: &mut [Wall], at: Vec2, o: &OpeningParams) -> bool {
+fn put(walls: &mut [Wall], at: Vec2, o: &OpeningParams, heat: OpeningHeat) -> bool {
     let near = |w: &Wall| {
         let d = (w.b - w.a).normalized();
         let (t, off) = ((at - w.a).dot(d), (at - w.a).cross(d).abs());
@@ -203,7 +239,7 @@ fn put(walls: &mut [Wall], at: Vec2, o: &OpeningParams) -> bool {
     if along.1 - along.0 < least || up.1 - up.0 < least || !w.openings.iter().all(clear) {
         return false;
     }
-    w.openings.push(Hole { kind: o.kind, along, up });
+    w.openings.push(Hole { kind: o.kind, along, up, thermal: o.thermal, heat });
     true
 }
 
@@ -247,6 +283,11 @@ impl Drawing {
         let nothing = (Cover::default(), Cover::default());
         // The storeys, each with its rooms: those of one do not look at those of another.
         let mut storeys: Vec<(String, f64, Rooms)> = Vec::new();
+        let mut cooling = s.cooling.clone();
+        if !cooling.north_typed {
+            cooling.north_deg = 90.0 + self.header.f64("NORTHDIRECTION", 0.0).to_degrees();
+        }
+        let mut types = WindowTypes::default();
         for r in all {
             let e = self.entity(r.0);
             let (level, up) = (e.and_then(|e| level_of(e)).unwrap_or_default(), e.map_or(0.0, |e| self.level_elevation_mm(e)) / 1000.0);
@@ -285,7 +326,7 @@ impl Drawing {
                     mine > other || (mine == other && w.room < b)
                 })
             });
-            left.retain(|(at, o)| !put(&mut walls, *at * m, o));
+            left.retain(|(at, o)| !put(&mut walls, *at * m, o, s.opening_heat(&c, o)));
             for (k, (h, p, outline)) in rooms.iter().enumerate() {
                 let (area, high) = (p.area_m2(), top(p));
                 area_all += area;
@@ -362,8 +403,10 @@ impl Drawing {
                     for o in &w.openings {
                         out.openings += 1;
                         let (kind, by) = match o.kind {
-                            OpeningKind::Window | OpeningKind::Bay => ("OperableWindow", "windowTypeIdRef=\"window\"".to_string()),
-                            _ => ("NonSlidingDoor", format!("constructionIdRef=\"{}\"", cons.id("Door", c.door.value))),
+                            OpeningKind::Window | OpeningKind::Bay => {
+                                ("OperableWindow", format!("windowTypeIdRef=\"{}\"", types.id(o, cooling.g_of(s, &o.heat))))
+                            }
+                            _ => ("NonSlidingDoor", format!("constructionIdRef=\"{}\"", cons.id("Door", o.heat.u))),
                         };
                         let _ = writeln!(
                             surfaces,
@@ -379,17 +422,9 @@ impl Drawing {
         }
         out.openings_left = left.len();
         let stem = name.rsplit(['/', '\\']).next().unwrap_or(name);
-        let mut cooling = s.cooling.clone();
-        if !cooling.north_typed {
-            cooling.north_deg = 90.0 + self.header.f64("NORTHDIRECTION", 0.0).to_degrees();
-        }
         // The turn of the model's y axis from the north, clockwise.
         let azimuth = (cooling.north_deg - 90.0).rem_euclid(360.0);
-        let window = format!(
-            "<WindowType id=\"window\"><Name>Window</Name><U-value unit=\"WPerSquareMeterK\">{}</U-value><SolarHeatGainCoeff unit=\"Fraction\">{}</SolarHeatGainCoeff></WindowType>\n",
-            num(c.window.value),
-            num(cooling.g(s))
-        );
+        let window = types.written((c.window.value, cooling.g(s)));
         out.xml = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gbXML xmlns=\"http://www.gbxml.org/schema\" temperatureUnit=\"C\" lengthUnit=\"Meters\" areaUnit=\"SquareMeters\" \
              volumeUnit=\"CubicMeters\" useSIUnitsForResults=\"true\" version=\"6.01\">\n<Campus id=\"campus\"><Name>{}</Name>\n<Location><ZipcodeOrPostalCode>{}</ZipcodeOrPostalCode>\

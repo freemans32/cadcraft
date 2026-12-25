@@ -130,7 +130,7 @@ pub enum Imposed {
 
 impl Imposed {
     /// Reads `250` as a diameter and `400x250` (or `400×250`, `400*250`) as width and height, mm.
-    fn parse(text: &str) -> Option<Imposed> {
+    pub(super) fn parse(text: &str) -> Option<Imposed> {
         let ok = |v: f64| v.is_finite() && (cadcraft_doc::DUCT_DIAMETER_MM.0..=cadcraft_doc::DUCT_DIAMETER_MM.1).contains(&v);
         match text.trim().split_once(['x', 'X', '×', '*']) {
             Some((w, h)) => {
@@ -142,7 +142,7 @@ impl Imposed {
     }
 
     /// `params` with this size, kept by sizing.
-    fn apply(self, p: &mut DuctParams) {
+    pub(super) fn apply(self, p: &mut DuctParams) {
         p.imposed = true;
         match self {
             Imposed::Round(d) => (p.shape, p.diameter_mm, p.width_mm, p.height_mm) = (DuctShape::Round, d, 0.0, 0.0),
@@ -678,7 +678,7 @@ impl Runs {
 
 /// Adds a duct from `a` to `b` with `params`. A run that starts or ends on the inside of another
 /// cuts it there, so the two meet at their ends and form a tee.
-fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2, runs: &mut Runs) -> Result<Handle> {
+pub(super) fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2, runs: &mut Runs) -> Result<Handle> {
     if a.near(b, 1e-9) || !a.is_finite() || !b.is_finite() {
         return Err(other("A duct needs two different points."));
     }
@@ -706,7 +706,7 @@ fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2, runs: &mut Ru
     Ok(h)
 }
 
-fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
+pub(super) fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctParams> {
     Ok(DuctParams {
         length: 1.0,
         diameter_mm: last.diameter_mm,
@@ -733,6 +733,7 @@ fn duct_params(s: &Session, last: &DuctLastUsed, label_mm: f64) -> Result<DuctPa
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
         piece_mm: None,
+        piece_mark: String::new(),
         piece_used_mm: 0.0,
         piece_from_end: false,
         elbow: None,
@@ -768,6 +769,19 @@ pub(super) fn ductadd_among(s: &mut Session, p: &Value, runs: &mut Runs) -> Resu
     if pts.len() > MAX_DUCTS {
         return Err(bad(CMD, format!("at most {MAX_DUCTS} points")));
     }
+    let params = ductadd_params(s, p)?;
+    let mut handles = Vec::new();
+    for w in pts.windows(2) {
+        if let [a, b] = w {
+            handles.push(add_run(s, &params, *a, *b, runs)?.hex());
+        }
+    }
+    Ok(json!({ "handles": handles }))
+}
+
+/// The duct the parameters of DUCTADD describe.
+pub(super) fn ductadd_params(s: &Session, p: &Value) -> Result<DuctParams> {
+    const CMD: &str = "ductadd";
     let mut last = DuctLastUsed::default();
     if let Some(d) = positive(CMD, p, "diameter")? {
         last.diameter_mm = d;
@@ -788,13 +802,7 @@ pub(super) fn ductadd_among(s: &mut Session, p: &Value, runs: &mut Runs) -> Resu
         (None, None) => {}
         _ => return Err(bad(CMD, "`width` and `height` go together")),
     }
-    let mut handles = Vec::new();
-    for w in pts.windows(2) {
-        if let [a, b] = w {
-            handles.push(add_run(s, &params, *a, *b, runs)?.hex());
-        }
-    }
-    Ok(json!({ "handles": handles }))
+    Ok(params)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1304,9 +1312,12 @@ fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2) -> Option<(Vec2, f64,
         .map(|(p, a, b)| {
             let along = (b - a).normalized();
             let foot = a + along * (at - a).dot(along).clamp(0.0, a.dist(b));
-            (foot, foot.dist(at), p.plan_width_mm(), along)
+            // A duct whose air was only worked out, and is another, may still change: it is taken when it is much nearer.
+            let far = if p.air == air { 1.0 } else { 3.0 };
+            (far * foot.dist(at), (foot, foot.dist(at), p.plan_width_mm(), along))
         })
-        .min_by(|x, y| x.1.total_cmp(&y.1))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|x| x.1)
 }
 
 /// How long the rigid collar that joins a flexible duct `neck_mm` across to a duct `trunk_mm` wide is, mm, drawn at `angle` to the duct: the cone of the
@@ -1366,6 +1377,7 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
             subnetwork_colour: None,
             cut_deg: [0.0, 0.0],
             piece_mm: None,
+            piece_mark: String::new(),
             piece_used_mm: 0.0,
             piece_from_end: false,
             elbow: None,

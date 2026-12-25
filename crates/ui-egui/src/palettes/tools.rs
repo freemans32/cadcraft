@@ -24,6 +24,11 @@ const QUANTITIES: &[Item] = &[
         "schedule",
     ),
     (
+        "Sheet Set...",
+        "The sheets of this drawing: their numbers, titles and revisions, one title block for all, and one PDF.",
+        "sheetset",
+    ),
+    (
         "HVAC Quantities",
         "Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.",
         "hvactakeoff",

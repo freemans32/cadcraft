@@ -2361,3 +2361,24 @@ menu	View	视图
 	Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.	导入型号：它们保存在此图形中，可在本选项卡的“我的型号”和特性的“型号”中找到。
 	Schedule...	明细表...
 	Slab Styles	楼板样式
+	Sheet Set...	图纸集...
+	Sheet Set	图纸集
+	Package Drawing...	打包图形...
+	Package Drawing	打包图形
+	Fabrication Pieces	预制件
+	Select the ducts to prepare for the workshop, or press Enter to take them all.	选择要为车间准备的风管，或按回车选择全部。
+	Each run gets a mark, D12, and its pieces a number: D12-1, D12-2. The lengths are cut at the joints drawn; elbows, reducers and offsets have theirs.	每个管段获得标记 D12，其各件获得编号：D12-1、D12-2。长度在所绘接头处切断；弯头、变径和偏移也各有编号。
+	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	新增风管后再次运行：已有标记保留，复制的风管获得自己的标记。重新编号从头开始，删除则移除标记。
+	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	要查看清单，请打开明细表并选择预制件；暖通工程量也会将其写入电子表格。
+	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	重量为裸板按参考厚度计算：请与车间核对。
+	Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.	选择气体，然后从燃气表（或末级调压器、压缩机）到用气设备依次点击管道各点。
+	In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.	在特性中，为第一段管道勾选“从源头开始”，并在每个自由端输入设备铭牌上的热输入（kW），而非有效输出。压缩空气则输入自由空气量（m³/h）。
+	The pipe is steel or copper: Material in Properties.	管道为钢管或铜管：在特性的材料中选择。
+	Size Pipes finds the smallest sizes that keep the loss up to the last appliance under the limit typed below the tool. The limit is to be confirmed: 1 mbar is only a starting value.	“计算管径”会找出使末端设备压力损失不超过工具下方限值的最小管径。该限值需确认：1 mbar 仅为初始值。
+	It is a calculation aid: a gas installation is checked and certified by a qualified professional.	此为计算辅助：燃气装置须由有资质的专业人员检查并认证。
+	Automatic Route	自动布线
+	Check the line of settings: a duct or a pipe, its size and its altitude. Choose Pipe, Size or Altitude to change them; the rest is what Duct or Pipe last used.	检查设置行：风管或管道、尺寸和标高。选择“管道”“尺寸”或“标高”进行更改；其余沿用上次“风管”或“管道”的设置。
+	Click the start, then the end. The way is square to the walls and takes the fewest elbows and the fewest holes in the walls.	点击起点，然后点击终点。路线与墙体垂直或平行，弯头和穿墙尽量少。
+	It goes round the beams, columns, units, ducts, pipes and trays that share its altitude, 50 mm away. A wall is gone through straight, never followed inside.	它以 50 mm 间距绕开同一标高的梁、柱、设备、风管、管道和桥架。墙体只会垂直穿过，绝不在墙内敷设。
+	When there is no way at that altitude, nothing is laid and the nearest altitude that has one is given: type it, then click the end again.	若该标高没有通路，则不绘制，并给出最近的可行标高：输入该标高后再次点击终点。
+	What has no altitude cannot be avoided: its number is written after the route. Doors are not looked at.	没有标高的对象无法避开：其数量会在布线后显示。不检查门。

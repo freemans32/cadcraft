@@ -14,7 +14,7 @@ use super::{AirDirection, DuctShape, InsulationSide, accessory_of, ahu_of, air_t
 use crate::{EntityKind, Result};
 
 /// Weight of one square metre of steel sheet per millimetre of thickness, kg (7.85 kg/dm³).
-const STEEL_KG_PER_M2_MM: f64 = 7.85;
+pub(super) const STEEL_KG_PER_M2_MM: f64 = 7.85;
 
 /// The thickness of the sheet steel of a rigid duct, mm: indicative values by the largest dimension of the section (up to 500 mm: 0.6; to 1000:
 /// 0.8; to 1500: 1.0; above: 1.2), which a design office's own table replaces.
@@ -289,6 +289,9 @@ pub struct Takeoff {
     /// The supports of the ducts, the pipes and the cable trays.
     #[serde(default)]
     pub supports: Vec<super::SupportQuantity>,
+    /// The pieces of the ducts marked for the workshop.
+    #[serde(default)]
+    pub pieces: Vec<super::PieceLine>,
     /// The parts of the pipework (valves, pumps, vessels, refrigerant branches and boxes), by model and size.
     pub parts: Vec<CountQuantity>,
     pub terminals: Vec<TerminalQuantity>,
@@ -556,6 +559,7 @@ impl crate::Drawing {
         t.subnetworks = self.subnetwork_quantities();
         t.trunking = self.trunking_quantities(super::TrunkingUsage::Clim);
         t.supports = self.support_quantities();
+        t.pieces = self.duct_pieces().iter().map(super::PieceLine::of).collect();
         t.floor_loops = self.loop_settings();
         // Totals, and lengths to the centimetre.
         for d in &mut t.ducts {
@@ -681,7 +685,7 @@ impl crate::Drawing {
 }
 
 /// A label in `lang` ("fr" for French, any other language is English).
-fn tr(lang: &str, key: &str) -> String {
+pub(super) fn tr(lang: &str, key: &str) -> String {
     if !lang.to_ascii_lowercase().starts_with("fr") {
         return key.to_string();
     }
@@ -758,6 +762,14 @@ fn tr(lang: &str, key: &str) -> String {
         "Service" => "Service",
         "Leg" => "Branche",
         "Insulation (mm)" => "Isolant (mm)",
+        "Fabrication pieces" => "Pièces à fabriquer",
+        "Mark" => "Repère",
+        "Detail" => "Détail",
+        "Length (mm)" => "Longueur (mm)",
+        "Straight duct" => "Gaine droite",
+        "Flexible duct" => "Gaine souple",
+        "Elbow" => "Coude",
+        "Duct offset" => "Dévoiement",
         "chilledWater" => "Eau glacée",
         "hotWater" => "Eau chaude",
         "changeOver" => "Change-over",
@@ -1061,6 +1073,7 @@ impl Takeoff {
         self.subnetwork_sheet(&mut wb, lang)?;
         self.trunking_sheet(&mut wb, lang)?;
         self.support_sheet(&mut wb, lang)?;
+        super::duct_pieces::piece_sheet(&self.pieces, &mut wb, lang)?;
         self.floor_sheet(&mut wb, lang)?;
         // Fittings and accessories.
         let mut rows = Vec::new();

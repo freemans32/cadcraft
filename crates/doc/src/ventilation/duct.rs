@@ -274,6 +274,9 @@ pub struct DuctParams {
     /// The length of a piece of a rectangular run, mm: a flange is drawn where two pieces meet. `None`: 1.5 m.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece_mm: Option<f64>,
+    /// The mark of the run in the workshop (`D12`): its pieces are numbered after it and written on the plan. Empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub piece_mark: String,
     /// How much of the first length (3 m) of a rigid round run was already used by the run before it, mm: the offcut of the length cut at the
     /// elbow goes on in this run, so its first sleeve is that much nearer. Written by sizing; 0 where the run starts a new length.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -458,6 +461,7 @@ impl DuctParams {
         if !(self.piece_used_mm.is_finite() && (0.0..PIECE_RANGE_MM.1).contains(&self.piece_used_mm)) {
             return Err(invalid("The length already used of a piece of duct is 0 to 6000 mm."));
         }
+        self.check_piece_mark()?;
         if self.piece_mm.is_some_and(|m| !(m >= PIECE_RANGE_MM.0 && m <= PIECE_RANGE_MM.1)) {
             return Err(invalid(format!("A piece of duct is {} to {} mm long.", PIECE_RANGE_MM.0, PIECE_RANGE_MM.1)));
         }

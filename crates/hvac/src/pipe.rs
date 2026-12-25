@@ -194,20 +194,29 @@ fn inner_of(dn_mm: f64) -> Option<f64> {
 /// The pipe of size `dn_mm` in the material of the criteria (or the closest size) with `flow_m3h` in it, within no limit: the inner
 /// diameter, the velocity and the pressure loss. For a pipe whose size was given.
 pub fn check_water_pipe(flow_m3h: f64, dn_mm: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<PipeSizing> {
+    check_pipe(flow_m3h, dn_mm, &water.into().fluid(), criteria.material)
+}
+
+/// [`check_water_pipe`] for any fluid.
+pub(crate) fn check_pipe(flow_m3h: f64, dn_mm: f64, fluid: &Air, material: PipeMaterial) -> Result<PipeSizing> {
     let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
     let (dn, inner) =
-        criteria.material.closest(dn_mm).map(|(dn, od, wall)| (dn, od - 2.0 * wall)).ok_or_else(|| HvacError::BadValue("no pipe size".into()))?;
+        material.closest(dn_mm).map(|(dn, od, wall)| (dn, od - 2.0 * wall)).ok_or_else(|| HvacError::BadValue("no pipe size".into()))?;
     let v = velocity(flow, inner);
-    let gradient = pressure_gradient(flow, inner, criteria.material.roughness_mm(), &water.into().fluid())?;
+    let gradient = pressure_gradient(flow, inner, material.roughness_mm(), fluid)?;
     Ok(PipeSizing { dn_mm: dn, inner_mm: inner, velocity_ms: v, gradient_pa_m: gradient, governing: PipeGoverning::Imposed })
 }
 
 /// The smallest pipe, in the material of the criteria, that carries `flow_m3h` of water within the criteria's velocity (that of its size unless
 /// one is given) and pressure loss. The largest size is returned, over the limit, when none is enough.
 pub fn size_water_pipe(flow_m3h: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<PipeSizing> {
-    let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
     let criteria = criteria.checked()?;
-    let fluid = water.into().fluid();
+    size_pipe(flow_m3h, &water.into().fluid(), &criteria, |dn| criteria.max_velocity_ms.unwrap_or_else(|| max_velocity_ms(dn)))
+}
+
+/// [`size_water_pipe`] for any fluid, `v_max` the highest velocity in a pipe of a size.
+pub(crate) fn size_pipe(flow_m3h: f64, fluid: &Air, criteria: &PipeCriteria, v_max: impl Fn(f64) -> f64) -> Result<PipeSizing> {
+    let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
     let mut last: Option<PipeSizing> = None;
     // What the size before the one chosen broke: what governs the choice.
     let mut broke = None;
@@ -218,8 +227,8 @@ pub fn size_water_pipe(flow_m3h: f64, water: impl Into<Water>, criteria: &PipeCr
         }
         let inner = od - 2.0 * wall;
         let v = velocity(flow, inner);
-        let gradient = pressure_gradient(flow, inner, criteria.material.roughness_mm(), &fluid)?;
-        let v_limit = criteria.max_velocity_ms.unwrap_or_else(|| max_velocity_ms(dn));
+        let gradient = pressure_gradient(flow, inner, criteria.material.roughness_mm(), fluid)?;
+        let v_limit = v_max(dn);
         if v <= v_limit && gradient <= criteria.max_gradient_pa_m {
             let governing = broke.unwrap_or(PipeGoverning::Minimum);
             return Ok(PipeSizing { dn_mm: dn, inner_mm: inner, velocity_ms: v, gradient_pa_m: gradient, governing });

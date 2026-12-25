@@ -325,6 +325,8 @@ impl crate::Drawing {
             covers: covers_in(cut_mm, cut_mm + rest_mm),
             jogs: jogs_in(cut_mm, cut_mm + rest_mm),
             steps: Vec::new(),
+            // The mark in the workshop stays with the first part: two runs with one mark would give their pieces the same numbers.
+            piece_mark: String::new(),
             ..p
         };
         self.regenerate_duct(h, &first)?;

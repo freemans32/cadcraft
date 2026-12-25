@@ -491,6 +491,8 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "structtakeoff" => |app| crate::quantitiesdlg::show_tab(app, crate::quantitiesdlg::Tab::Structure),
         "pipepartmodels" => crate::partlibdlg::open,
         "schedule" => crate::scheduledlg::open,
+        "sheetset" => crate::sheetsetdlg::open,
+        "etransmit" => crate::packagedlg::open,
         "equipmentimport" => crate::cataloguedlg::open,
         "wallstyleedit" => crate::wallstyledlg::open,
         "slabstyleedit" => crate::wallstyledlg::open_slabs,

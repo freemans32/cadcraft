@@ -10,7 +10,7 @@
 use cadcraft_geom::{PolyVertex, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::ventilation::{HvacPiece, xdata};
+use crate::ventilation::{HvacPiece, OpeningThermal, xdata};
 use crate::{DocError, EntityKind, Line, LwPolyline, RawTag, Result, WallUnits};
 
 /// The registered application name of an opening's extended data.
@@ -230,6 +230,10 @@ pub struct OpeningParams {
     /// The style its sill, flashing and drip come from (empty: none).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub window_style: String,
+    /// Its frame, its glass and its U for the losses, and what the 3D colours the frame by; what is not given is the general choice of the heating
+    /// load.
+    #[serde(default, skip_serializing_if = "OpeningThermal::is_empty")]
+    pub thermal: OpeningThermal,
     /// How long the door holds a fire back, minutes (EI 30, 60, 90, 120), when it was given, and whether the plan says it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire_ei: Option<u32>,
@@ -274,6 +278,7 @@ impl OpeningParams {
             flashing_mm: 0.0,
             drip: window,
             window_style: String::new(),
+            thermal: OpeningThermal::default(),
             fire_ei: None,
             show_fire: false,
             left_mm: 100.0,
@@ -301,6 +306,9 @@ impl OpeningParams {
         }
         if self.window_style.chars().count() > MAX_STYLE_NAME || self.window_style.chars().any(char::is_control) {
             return Err(invalid(format!("The name of a window style has at most {MAX_STYLE_NAME} characters.")));
+        }
+        if let Some(why) = self.thermal_error() {
+            return Err(invalid(why));
         }
         if self.fire_ei.is_some_and(|m| !FIRE_RATINGS.contains(&m) || !self.is_door()) {
             return Err(invalid("A door is EI 30, 60, 90 or 120; windows and bays have no fire rating."));

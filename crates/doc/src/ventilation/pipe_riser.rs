@@ -162,7 +162,7 @@ impl RiserLine {
             t.push_str(&match self.service {
                 PipeService::Condensate => format!(" {l:.0} l/h"),
                 s if s.is_refrigerant() => format!(" i{l:.0}"),
-                _ => format!(" {l:.0} kW"),
+                s => format!(" {l:.0} {}", s.load_unit()),
             });
         }
         t

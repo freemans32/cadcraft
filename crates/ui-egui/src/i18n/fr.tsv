@@ -4192,7 +4192,6 @@ echo	An elevation is within {MAX_STRUCT_MM} mm of the drawing's zero.	Un niveau 
 	The object can't be saved: {e}	L'objet ne peut pas être enregistré : {e}
 echo	The object can't be saved: {e}	L'objet ne peut pas être enregistré : {e}
 	The object has too much data to save: use fewer points or shorter names.	L'objet a trop de données à enregistrer : utilisez moins de points ou des noms plus courts.
-	The workbook is too large.	Le classeur est trop grand.
 	The note is 200 characters at most.	La note fait au plus 200 caractères.
 	Component "{n}": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.	Composant « {n} » : l'épaisseur doit être de 0 à {MAX_WALL_SIZE_MM} mm.
 echo	Component "{n}": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.	Composant « {n} » : l'épaisseur doit être de 0 à {MAX_WALL_SIZE_MM} mm.
@@ -6057,3 +6056,143 @@ echo	Cannot find slab style "{a}".	Style de dalle « {a} » introuvable.
 echo	Roof: U {a} W/(m².K) from the layers of {b} ({c} m²)	Toiture : U {a} W/(m².K) d'après les couches de {b} ({c} m²)
 echo	Lowest floor: U {a} W/(m².K) from the layers of {b} ({c} m²)	Plancher bas : U {a} W/(m².K) d'après les couches de {b} ({c} m²)
 	To choose (else the roof slab drawn)	À choisir (sinon la dalle dessinée)
+	As the heating load has it	Comme dans le bilan
+	Kind of door	Type de porte
+	Frame	Menuiserie
+	Wood	Bois
+	Wood and metal	Bois et métal
+	Uw of the maker (W/(m².K))	Uw du fabricant (W/(m².K))
+	Ud of the maker (W/(m².K))	Ud du fabricant (W/(m².K))
+	U counted (W/(m².K))	U compté (W/(m².K))
+	Uw or Ud (W/(m².K))	Uw ou Ud (W/(m².K))
+	Double 4/6/4, air	Double 4/6/4, air
+	Double 4/16/4, air, low emissivity	Double 4/16/4, air, peu émissif
+	Double 4/16/4, argon, low emissivity	Double 4/16/4, argon, peu émissif
+	Triple, argon, low emissivity	Triple, argon, peu émissif
+	typed on them	tapé sur elles
+	Windows with their own values: U {u} W/(m².K), {m} ({a} m²).	Fenêtres qui ont leurs propres valeurs : U {u} W/(m².K), {m} ({a} m²).
+	Doors with their own values: U {u} W/(m².K), {m} ({a} m²).	Portes qui ont leurs propres valeurs : U {u} W/(m².K), {m} ({a} m²).
+	The U of a window or a door is 0.1 to 10 W/(m².K).	Le U d'une fenêtre ou d'une porte va de 0,1 à 10 W/(m².K).
+	A bay is a hole: it has no frame, no glass and no U.	Une baie libre est un trou : elle n'a ni menuiserie, ni vitrage, ni U.
+	Only a door has a kind of door.	Seule une porte a un type de porte.
+echo	Windows with their own values: U {a} W/(m².K) ({b}), {c} m²	Fenêtres qui ont leurs propres valeurs : U {a} W/(m².K) ({b}), {c} m²
+echo	Doors with their own values: U {a} W/(m².K) ({b}), {c} m²	Portes qui ont leurs propres valeurs : U {a} W/(m².K) ({b}), {c} m²
+	Sheet Set...	Jeu de plans...
+	Sheet Set	Jeu de plans
+	The sheets of this drawing: their numbers, titles and revisions, one title block for all, and one PDF.	Les feuilles de ce dessin : numéros, titres et indices, un cartouche commun et un seul PDF.
+	Sheet number	N° de plan
+	Rev.	Ind.
+	Views	Fenêtres
+	Revision	Indice
+	Sheets	Feuilles
+	For the {n} sheet(s) checked	Pour les {n} feuille(s) cochée(s)
+	Include the sheet {name}	Prendre la feuille {name}
+	Show this sheet	Afficher cette feuille
+	No title block	Pas de cartouche
+	Common title block, taken from	Cartouche commun, pris sur
+	Add one to the sheets without	En ajouter un aux feuilles qui n'en ont pas
+	Give it to the sheets	Le donner aux feuilles
+	The project, the address, the parties, the pictures and the common cells. The number, the title, the revisions, the date and the scale of each sheet stay.	Le projet, l'adresse, les intervenants, les images et les cases communes. Le numéro, le titre, les indices, la date et l'échelle de chaque feuille restent.
+	Fill in the title block of one sheet first.	Remplissez d'abord le cartouche d'une feuille.
+	Numbers: prefix	Numéros : préfixe
+	from	à partir de
+	Number in this order	Numéroter dans cet ordre
+	Write the scale of the views	Écrire l'échelle des fenêtres
+	What changed	Modification
+	By	Par
+	Add the revision	Ajouter l'indice
+	Plot to one PDF...	Tracer dans un seul PDF...
+	Place the list of sheets...	Poser la liste des plans...
+	A table that follows the title blocks.	Un tableau qui suit les cartouches.
+	{n} title block(s) changed.	{n} cartouche(s) modifié(s).
+	{name}: 	{name} : 
+	{n} page(s) in {path}	{n} page(s) dans {path}
+	No file picker here: use PLOT with a path.	Pas de choix de fichier ici : utilisez PLOT avec un chemin.
+	it has no title block	elle n'a pas de cartouche
+	its paper is not A4 to A0: give it a page setup first	son papier n'est pas du A4 au A0 : donnez-lui d'abord une mise en page
+	its title block has no cell for the number	son cartouche n'a pas de case pour le numéro
+	its title block has no cell for the revision	son cartouche n'a pas de case pour l'indice
+	its title block has no cell for the date	son cartouche n'a pas de case pour la date
+	its title block has no cell for the scale	son cartouche n'a pas de case pour l'échelle
+	List of sheets	Liste des plans
+	Package Drawing...	Envoi groupé...
+	Package Drawing	Envoi groupé
+	The file is too large.	Le fichier est trop grand.
+	Drawing	Dessin
+	Referenced drawing	Dessin en référence
+	PDF underlay	Fond de plan PDF
+	One .zip with the drawing and the files it needs. The drawing is not changed.	Un seul .zip avec le dessin et les fichiers dont il a besoin. Le dessin n'est pas modifié.
+	Put the font files in too	Joindre aussi les fichiers de police
+	Many fonts may not be given to others: check their licence.	Beaucoup de polices ne peuvent pas être données à d'autres : vérifiez leur licence.
+	Write the .zip...	Écrire le .zip...
+	No file picker here: use ETRANSMIT with a path.	Pas de choix de fichier ici : utilisez ETRANSMIT avec un chemin.
+	{n} KB	{n} Ko
+	Missing: {n}	Manquants : {n}
+	Fonts the receiver needs: {list}	Polices dont le destinataire a besoin : {list}
+	it is too large to be packed	il est trop grand pour être joint
+	the file was not found	le fichier est introuvable
+	it could not be read as a drawing	il n'a pas pu être lu comme un dessin
+	the file could not be read	le fichier n'a pas pu être lu
+	it is not a file of the kind the drawing says	ce n'est pas un fichier du type annoncé par le dessin
+	the drawing does not hold this plot style table	le dessin ne contient pas cette table de styles de tracé
+	another file has its name: the referenced drawing will not find it	un autre fichier porte son nom : le dessin en référence ne le trouvera pas
+	ZIP archive (ZIP)	Archive ZIP (ZIP)
+	Fabrication Pieces	Pièces à fabriquer
+	Fabrication pieces	Pièces à fabriquer
+	Select ducts, or press Enter for all: each run gets a mark and its lengths, elbows and reducers a number, written on the plan and listed for the workshop.	Sélectionnez des gaines, ou Entrée pour toutes : chaque tronçon reçoit un repère et ses longueurs, coudes et réductions un numéro, écrits sur le plan et listés pour l'atelier.
+	Mark in the workshop	Repère d'atelier
+	Straight duct	Gaine droite
+	Flexible duct	Gaine souple
+	Elbow	Coude
+	Duct offset	Dévoiement
+	Detail	Détail
+	Mark	Repère
+	Accessories	Accessoires
+	Select ducts, or Enter for all	Sélectionnez des gaines, ou Entrée pour toutes
+	Enter the prefix of the marks	Entrez le préfixe des repères
+	Prefix	Préfixe
+	Renumber	Renuméroter
+echo	{a} run(s) changed, {b} piece(s) marked.	{a} tronçon(s) modifié(s), {b} pièce(s) repérée(s).
+	Select the ducts to prepare for the workshop, or press Enter to take them all.	Sélectionne les gaines à préparer pour l'atelier, ou Entrée pour les prendre toutes.
+	Each run gets a mark, D12, and its pieces a number: D12-1, D12-2. The lengths are cut at the joints drawn; elbows, reducers and offsets have theirs.	Chaque tronçon reçoit un repère, D12, et ses pièces un numéro : D12-1, D12-2. Les longueurs sont coupées aux joints dessinés ; coudes, réductions et dévoiements ont le leur.
+	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	Relance-le après de nouvelles gaines : les repères déjà donnés restent, et une gaine copiée reçoit le sien. « Renumber » repart de zéro, « Delete » les enlève.
+	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	Pour la liste, ouvre Nomenclature et choisis Pièces à fabriquer ; le métré CVC la met aussi dans le tableur.
+	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	Le poids est celui de la tôle nue, avec une épaisseur indicative : vérifie-le avec ton atelier.
+	Gas and Compressed Air	Gaz et air comprimé
+	Natural gas (GN)	Gaz naturel (GN)
+	Propane (GP)	Propane (GP)
+	Compressed air (AC)	Air comprimé (AC)
+	Free air drawn at the free end (m³/h)	Air libre consommé au bout libre (m³/h)
+	Heat input at the free end (kW)	Débit calorifique au bout libre (kW)
+	Gas: loss allowed (mbar), to be confirmed	Gaz : perte admise (mbar), à confirmer
+	Natural gas: net heating value (kWh/m³)	Gaz naturel : PCI (kWh/m³)
+	Compressed air: pressure (bar)	Air comprimé : pression (bar)
+	Compressed air: loss allowed (mbar)	Air comprimé : perte admise (mbar)
+	{service} sized: {n} run(s) for {load}, {loss} mbar lost up to the last end	{service} dimensionné : {n} tronçon(s) pour {load}, {loss} mbar perdus jusqu'au dernier bout
+	Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.	Choisis le gaz, puis clique les points du tuyau, du compteur (ou du dernier détendeur, ou du compresseur) jusqu'aux appareils.
+	In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.	Dans les Propriétés, coche « Part de la source » sur le premier tuyau, et tape à chaque bout libre le débit calorifique de l'appareil en kW, celui de sa plaque, pas sa puissance utile. Pour l'air comprimé, tape l'air libre en m³/h.
+	The pipe is steel or copper: Material in Properties.	Le tuyau est en acier ou en cuivre : Matériau dans les Propriétés.
+	Size Pipes finds the smallest sizes that keep the loss up to the last appliance under the limit typed below the tool. The limit is to be confirmed: 1 mbar is only a starting value.	Dimensionner les tuyaux trouve les plus petits diamètres qui gardent la perte jusqu'au dernier appareil sous la limite tapée sous l'outil. Cette limite est à confirmer : 1 mbar n'est qu'une valeur de départ.
+	It is a calculation aid: a gas installation is checked and certified by a qualified professional.	C'est une aide au calcul : une installation de gaz se fait contrôler et certifier par un professionnel qualifié.
+echo	the {a} network loses {b} mbar up to its last end, more than the {c} mbar allowed	le réseau {a} perd {b} mbar jusqu'à son dernier bout, plus que les {c} mbar admis
+	Automatic Route	Tracé automatique
+	Click the start and the end: the duct or the pipe is laid square to the walls, round the beams, columns, units and runs at its altitude. Type its size and its altitude first if they are not right.	Clique le départ et l'arrivée : la gaine ou le tuyau se pose d'équerre avec les murs, en contournant les poutres, poteaux, unités et réseaux à son altitude. Tape d'abord sa taille et son altitude si elles ne conviennent pas.
+	Check the line of settings: a duct or a pipe, its size and its altitude. Choose Pipe, Size or Altitude to change them; the rest is what Duct or Pipe last used.	Vérifie la ligne des paramètres : gaine ou tuyau, taille et altitude. Choisis « Pipe » (tuyau), « Size » (taille) ou « Altitude » pour les changer ; le reste est ce que Gaine ou Tuyauterie a utilisé en dernier.
+	Click the start, then the end. The way is square to the walls and takes the fewest elbows and the fewest holes in the walls.	Clique le départ, puis l'arrivée. Le tracé est d'équerre avec les murs et cherche le moins de coudes et de percements.
+	It goes round the beams, columns, units, ducts, pipes and trays that share its altitude, 50 mm away. A wall is gone through straight, never followed inside.	Il contourne à 50 mm les poutres, poteaux, unités, gaines, tuyaux et chemins de câbles qui sont à la même altitude. Un mur se traverse droit, le tracé ne court jamais dedans.
+	When there is no way at that altitude, nothing is laid and the nearest altitude that has one is given: type it, then click the end again.	S'il n'y a pas de passage à cette altitude, rien n'est posé et l'altitude la plus proche qui en a un est donnée : tape-la, puis clique de nouveau l'arrivée.
+	What has no altitude cannot be avoided: its number is written after the route. Doors are not looked at.	Ce qui n'a pas d'altitude ne peut pas être évité : le nombre est écrit après le tracé. Les portes ne sont pas regardées.
+	Specify the start of the route	Spécifiez le départ du tracé
+	Specify the end of the route	Spécifiez l'arrivée du tracé
+	Enter the diameter (mm) or width x height (mm)	Entrez le diamètre (mm) ou largeur x hauteur (mm)
+	Enter the altitude of the underside (m)	Entrez l'altitude du dessous (m)
+	Altitude	Altitude
+	Requires a diameter in millimetres, or a size such as 400x250.	Il faut un diamètre en millimètres, ou une taille comme 400x250.
+	Requires a diameter in millimetres.	Il faut un diamètre en millimètres.
+	Requires an altitude in metres.	Il faut une altitude en mètres.
+echo	Current settings: Duct, {a} x {b} mm, altitude {c} m	Paramètres courants : gaine, {a} x {b} mm, altitude {c} m
+echo	Current settings: Pipe ({a}), {b} x {c} mm, altitude {d} m	Paramètres courants : tuyau ({a}), {b} x {c} mm, altitude {d} m
+echo	Route laid: {a} m, {b} elbow(s), {c} wall(s) gone through.	Tracé posé : {a} m, {b} coude(s), {c} mur(s) traversé(s).
+echo	{a} run(s) or unit(s) nearby have no altitude: they were not avoided.	{a} réseau(x) ou unité(s) à côté n'ont pas d'altitude : ils n'ont pas été évités.
+echo	No way at {a} m between these points. There is one at {b}.	Pas de passage à {a} m entre ces points. Il y en a un à {b}.
+echo	No way at {a} m between these points: something at that height closes every path.	Pas de passage à {a} m entre ces points : quelque chose à cette hauteur ferme tous les chemins.

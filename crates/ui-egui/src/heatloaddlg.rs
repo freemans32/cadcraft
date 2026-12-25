@@ -8,6 +8,8 @@ use cadcraft_doc::{
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
+use crate::palettes::objects::opening_thermal::glazing_label;
+
 use crate::CadApp;
 use crate::theme::Tokens;
 
@@ -493,11 +495,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
         if combo(ui, "hl_glazing", "Glazing", &mut glazing, &all, |g| {
             crate::i18n::t(match g {
                 None => "That of the period",
-                Some(Glazing::Single) => "Single",
-                Some(Glazing::DoubleOld) => "Double 4/6/4",
-                Some(Glazing::DoubleLowE) => "Double 4/16/4 low-e",
-                Some(Glazing::DoubleArgon) => "Double 4/16/4 argon low-e",
-                Some(Glazing::TripleArgon) => "Triple argon low-e",
+                Some(g) => glazing_label(g),
             })
         }) {
             s.glazing = glazing;
@@ -505,20 +503,11 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
         }
         ui.end_row();
         ch |= combo(ui, "hl_frame", "Window frames", &mut s.frame, &Frame::ALL, |f| {
-            crate::i18n::t(match f {
-                Frame::MetalBreak => "Metal with thermal break",
-                Frame::Metal => "Metal without thermal break",
-                Frame::Pvc => "PVC",
-            })
+            crate::i18n::t(f.material())
         });
         next_field(ui, narrow);
         ch |= combo(ui, "hl_door", "Outer doors", &mut s.door, &DoorKind::ALL, |d| {
-            crate::i18n::t(match d {
-                DoorKind::Glazed => "Glazed (as the windows)",
-                DoorKind::Insulated => "Insulated",
-                DoorKind::Wood => "Solid wood or PVC",
-                DoorKind::Metal => "Solid metal",
-            })
+            crate::i18n::t(d.describe())
         });
         ui.end_row();
         ch |= number(ui, "Air leaking in (volumes an hour)", &mut s.infiltration_ach, 0.0..=20.0, 0.05, "");
@@ -915,6 +904,19 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
             upb = format!("{:.2}", l.coefficients.floor.value),
             r = format!("{:.0}", ratio.min(99.0))
         ));
+    }
+    for x in &l.openings {
+        let made = match (x.source, x.frame, x.glazing, x.door) {
+            (ValueSource::Typed, ..) => crate::tl!("typed on them").to_string(),
+            (_, Some(f), Some(g), _) => format!("{}, {}", crate::i18n::t(f.material()), crate::i18n::t(glazing_label(g))),
+            (_, _, _, d) => crate::i18n::t(d.unwrap_or_default().describe()).to_string(),
+        };
+        let (u, a) = (format!("{:.2}", x.u), format!("{:.1}", x.area_m2));
+        ui.label(if x.door.is_some() {
+            crate::tf!("Doors with their own values: U {u} W/(m².K), {m} ({a} m²).", u = u, m = made, a = a)
+        } else {
+            crate::tf!("Windows with their own values: U {u} W/(m².K), {m} ({a} m²).", u = u, m = made, a = a)
+        });
     }
     for x in &l.slabs {
         let (u, a) = (format!("{:.2}", x.u), format!("{:.1}", x.area_m2));

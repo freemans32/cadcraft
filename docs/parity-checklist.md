@@ -4,11 +4,11 @@
 
 Menu-breadth parity: a reference menu item counts as covered when a CADCraft command is registered under the same menu label. It measures breadth, not depth; see [target-app-parity.md](target-app-parity.md) for the weighted assessment.
 
-**Menu breadth: 310 / 491 items (63%)** · 656 registered commands.
+**Menu breadth: 311 / 491 items (63%)** · 660 registered commands.
 
 | Menu | Items | Covered | % |
 |---|---|---|---|
-| File | 22 | 13 | 59% |
+| File | 22 | 14 | 64% |
 | Edit | 13 | 12 | 92% |
 | View | 75 | 38 | 51% |
 | Insert | 11 | 7 | 64% |
@@ -20,7 +20,7 @@ Menu-breadth parity: a reference menu item counts as covered when a CADCraft com
 | Window | 22 | 3 | 14% |
 | Help | 8 | 0 | 0% |
 
-**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 310 yes, 181 no (window 32, os 6, engine-gap 143), 0 partial, 0 unknown.**
+**Headless ([RFC-0052](https://github.com/storytold/craft-contrib/blob/main/rfcs/0052-headless-reach.md)): 311 yes, 180 no (window 32, os 6, engine-gap 142), 0 partial, 0 unknown.**
 
 A covered item is `headless: yes`: the command that covers it is in the engine registry that `cadcraft-cli` and the MCP server load. An item not covered carries its hand mark from `HEADLESS` in `xtask/src/parity.rs`, or `unknown`.
 
@@ -31,7 +31,6 @@ A covered item is `headless: yes`: the command that covers it is in the engine r
 - File > Open Recent > Clear Menu: headless: no, reach: window (the desktop recent-files list)
 - File > Attach...: headless: no, reach: engine-gap (attaching a reference could be a command)
 - File > Export Layout to Model...: headless: no, reach: engine-gap (the export could be a command)
-- File > Package Drawing...: headless: no, reach: engine-gap (packaging a drawing could be a command)
 - File > DWG Compare...: headless: no, reach: engine-gap (comparing drawings could be a command)
 - File > Markup Import...: headless: no, reach: engine-gap (the import could be a command)
 - File > Share...: headless: no, reach: os (an online sharing service)

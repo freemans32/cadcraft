@@ -487,9 +487,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         if row_tip(ui, crate::i18n::t("Duct"), crate::i18n::t("Click the points of a run (one duct per segment), seen from above. Leave the direction on auto: sizing finds supply or extract from the terminals the run reaches."), Some("Duct"), false, thumbs::paint_duct) {
             start = Some("ductadd");
         }
-        if row_tip(ui, crate::i18n::t("Height Zone"), crate::i18n::t("Draw an outline where ducts have less height (a beam, a low ceiling), seen from above, then type the height available in mm. Ducts crossing it are cut at its edges and sized flat inside. An altitude is optional."), Some("Height Zone"), false, thumbs::paint_zone) {
-            start = Some("zoneadd");
-        }
+        start = laying_rows(ui).or(start);
         if row_tip(ui, crate::i18n::t("Connect Terminals"), crate::i18n::t("Draws a flexible duct from each terminal that no duct reaches to the nearest duct (3 m at most)."), Some("Connect Terminals"), false, thumbs::paint_connect) {
             connect = true;
         }
@@ -502,6 +500,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         if row_tip(ui, crate::i18n::t("Supports"), crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities."), Some("Supports"), false, thumbs::paint_supports) {
             start = Some("supports");
+        }
+        if row_tip(ui, crate::i18n::t("Fabrication Pieces"), crate::i18n::t("Select ducts, or press Enter for all: each run gets a mark and its lengths, elbows and reducers a number, written on the plan and listed for the workshop."), Some("Fabrication Pieces"), false, thumbs::paint_pieces) {
+            start = Some("ductpieces");
         }
         ui.add_space(6.0);
         separator(ui);
@@ -1353,6 +1354,17 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
     ) {
         *start = Some("coolload");
     }
+}
+
+/// The rows that lay a run or say where it is flat: the command clicked.
+fn laying_rows(ui: &mut egui::Ui) -> Option<&'static str> {
+    if row_tip(ui, crate::i18n::t("Automatic Route"), crate::i18n::t("Click the start and the end: the duct or the pipe is laid square to the walls, round the beams, columns, units and runs at its altitude. Type its size and its altitude first if they are not right."), Some("Automatic Route"), false, thumbs::paint_route) {
+        return Some("autoroute");
+    }
+    if row_tip(ui, crate::i18n::t("Height Zone"), crate::i18n::t("Draw an outline where ducts have less height (a beam, a low ceiling), seen from above, then type the height available in mm. Ducts crossing it are cut at its edges and sized flat inside. An altitude is optional."), Some("Height Zone"), false, thumbs::paint_zone) {
+        return Some("zoneadd");
+    }
+    None
 }
 
 #[cfg(test)]

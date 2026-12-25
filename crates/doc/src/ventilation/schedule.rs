@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::{invalid, xdata};
+use super::{DoorKind, Frame, Glazing, invalid, xdata};
 use crate::{Entity, EntityKind, Handle, OpeningKind, RawTag, Result, Table, TableCell};
 
 /// The registered application name of a schedule's extended data.
@@ -38,6 +38,10 @@ pub enum ScheduleKind {
     Devices,
     Sanitary,
     Furniture,
+    /// The sheets of the drawing, as their title blocks say.
+    Sheets,
+    /// The pieces of the ducts marked for the workshop.
+    Pieces,
 }
 
 /// A column a schedule can have.
@@ -89,7 +93,7 @@ const WALLS: &[ScheduleField] = &[
     amount("volume", "Volume without openings (m³)", 2),
 ];
 const OPENINGS: &[ScheduleField] =
-    &[text("tag", "Tag"), TYPE, text("style", "Style"), WIDTH, HEIGHT, number("sill", "Sill (mm)", 0), AREA, text("fire", "Fire rating")];
+    &[text("tag", "Tag"), TYPE, text("style", "Style"), WIDTH, HEIGHT, number("sill", "Sill (mm)", 0), AREA, text("fire", "Fire rating"), text("frame", "Material"), text("glazing", "Glazing"), number("u", "Uw or Ud (W/(m².K))", 2)];
 const SLABS: &[ScheduleField] =
     &[NAME, TYPE, text("style", "Style"), THICKNESS, number("elevation", "Altitude (mm)", 0), AREA, VOLUME, number("u", "U (W/(m².K))", 2)];
 const EQUIPMENT: &[ScheduleField] = &[
@@ -143,11 +147,33 @@ const DEVICES: &[ScheduleField] = &[NAME, TYPE, CIRCUIT, POWER_W, number("height
 const SANITARY: &[ScheduleField] =
     &[NAME, TYPE, WIDTH, DEPTH, number("drain", "Drain (mm)", 0), amount("cold", "Cold water (l/s)", 2), amount("hot", "Hot water (l/s)", 2), ROOM];
 const FURNITURE: &[ScheduleField] = &[NAME, WIDTH, DEPTH, HEIGHT, POWER_W, ROOM];
-/// The columns every kind has.
+const SHEETS: &[ScheduleField] = &[
+    text("number", "Sheet number"),
+    text("title", "Title"),
+    text("index", "Revision"),
+    text("date", "Date"),
+    text("scale", "Scale"),
+    text("paper", "Paper"),
+    text("layout", "Layout"),
+];
+const PIECES: &[ScheduleField] = &[
+    text("mark", "Mark"),
+    text("type", "Type"),
+    SIZE,
+    text("detail", "Detail"),
+    number("length", "Length (mm)", 0),
+    text("air", "Air"),
+    number("insulation", "Insulation (mm)", 0),
+    amount("weight", "Weight (kg)", 1),
+    text("accessories", "Accessories"),
+    text("level", "Level"),
+    amount("count", "Count", 0),
+];
+/// The columns every kind has but the sheets and the pieces.
 const COMMON: &[ScheduleField] = &[text("level", "Level"), text("phase", "Phase"), text("layer", "Layer"), amount("count", "Count", 0)];
 
 impl ScheduleKind {
-    pub const ALL: [ScheduleKind; 12] = [
+    pub const ALL: [ScheduleKind; 14] = [
         ScheduleKind::Rooms,
         ScheduleKind::Walls,
         ScheduleKind::Doors,
@@ -160,6 +186,8 @@ impl ScheduleKind {
         ScheduleKind::Devices,
         ScheduleKind::Sanitary,
         ScheduleKind::Furniture,
+        ScheduleKind::Sheets,
+        ScheduleKind::Pieces,
     ];
 
     /// The name commands take.
@@ -177,6 +205,8 @@ impl ScheduleKind {
             ScheduleKind::Devices => "devices",
             ScheduleKind::Sanitary => "sanitary",
             ScheduleKind::Furniture => "furniture",
+            ScheduleKind::Sheets => "sheets",
+            ScheduleKind::Pieces => "pieces",
         }
     }
 
@@ -198,8 +228,11 @@ impl ScheduleKind {
             ScheduleKind::Devices => DEVICES,
             ScheduleKind::Sanitary => SANITARY,
             ScheduleKind::Furniture => FURNITURE,
+            ScheduleKind::Sheets => SHEETS,
+            ScheduleKind::Pieces => PIECES,
         };
-        own.iter().chain(COMMON).copied()
+        let common = if matches!(self, ScheduleKind::Sheets | ScheduleKind::Pieces) { &[] } else { COMMON };
+        own.iter().chain(common).copied()
     }
 
     pub fn field(self, id: &str) -> Option<ScheduleField> {
@@ -221,6 +254,8 @@ impl ScheduleKind {
             ScheduleKind::Devices => &["circuit", "type", "power", "count"],
             ScheduleKind::Sanitary => &["type", "width", "depth", "count"],
             ScheduleKind::Furniture => &["name", "width", "depth", "count"],
+            ScheduleKind::Pieces => &["mark", "type", "size", "detail", "length", "air", "weight"],
+            ScheduleKind::Sheets => &["number", "title", "index", "date", "scale", "paper"],
         }
     }
 }
@@ -487,8 +522,12 @@ impl crate::Drawing {
         let columns: Vec<ScheduleField> = p.columns.iter().filter_map(|c| p.kind.field(&c.field)).collect();
         let sort = p.kind.field(&p.sort);
         let mut found: Vec<(Value, Vec<Value>)> = Vec::new();
-        for e in self.model.iter() {
-            let Some(read) = self.scheduled(p.kind, e, &around) else { continue };
+        let read: Vec<Vec<(&str, Value)>> = match p.kind {
+            ScheduleKind::Sheets => self.sheets().iter().map(sheet_fields).collect(),
+            ScheduleKind::Pieces => self.duct_pieces().iter().map(piece_fields).collect(),
+            _ => self.model.iter().filter_map(|e| self.scheduled(p.kind, e, &around)).collect(),
+        };
+        for read in read {
             let value = |id: &str| read.iter().find(|(k, _)| *k == id).map_or(Value::None, |(_, v)| v.clone());
             if p.filters.iter().all(|f| p.kind.field(&f.field).is_some_and(|k| p.passes(f, &value(k.id)))) {
                 found.push((sort.map_or(Value::None, |f| value(f.id)), columns.iter().map(|c| value(c.id)).collect()));
@@ -555,6 +594,8 @@ impl crate::Drawing {
     /// The fields of `e`, when it is an object of `kind`.
     fn scheduled(&self, kind: ScheduleKind, e: &Entity, around: &Around) -> Option<Vec<(&'static str, Value)>> {
         let mut v = match kind {
+            // Not objects of the drawing: read by `sheet_fields` and `piece_fields`.
+            ScheduleKind::Sheets | ScheduleKind::Pieces => return None,
             ScheduleKind::Rooms => {
                 let s = super::space_of(e)?;
                 let round = super::arch_takeoff::path_length(&s.outline, true) * s.units.mm_per_unit / 1000.0;
@@ -585,6 +626,8 @@ impl crate::Drawing {
             }
             ScheduleKind::Doors | ScheduleKind::Windows => {
                 let o = crate::opening_of(e)?;
+                let heat = self.heat_load.opening_heat(&self.heat_load.coefficients(), &o);
+                let own_frame = o.thermal.frame.filter(|_| heat.glazed).map(Frame::material);
                 if (o.kind == OpeningKind::Window) != (kind == ScheduleKind::Windows) || o.kind == OpeningKind::Bay {
                     return None;
                 }
@@ -597,6 +640,10 @@ impl crate::Drawing {
                     ("sill", o.sill_mm.into()),
                     ("area", (o.width_mm * o.height_mm / 1.0e6).into()),
                     ("fire", o.fire_text().into()),
+                    // What the opening says of itself: the general choice of the heating load is not a choice made for it.
+                    ("frame", o.thermal.door.filter(|_| !heat.glazed).map(DoorKind::describe).or(own_frame).unwrap_or("").into()),
+                    ("glazing", heat.glazing.map_or("", Glazing::describe).into()),
+                    ("u", heat.own.map_or_else(|| "".into(), |_| heat.u.into())),
                 ]
             }
             ScheduleKind::Slabs => {
@@ -733,6 +780,36 @@ impl crate::Drawing {
         }
         changed
     }
+}
+
+/// What the title block of a sheet says; the scale of its views and the name of its tab when it says none.
+fn sheet_fields(s: &super::Sheet) -> Vec<(&'static str, Value)> {
+    let or = |text: &str, other: &str| Value::from(if text.is_empty() { other } else { text });
+    vec![
+        ("number", s.number.as_str().into()),
+        ("title", or(&s.title, &s.layout)),
+        ("index", s.index.as_str().into()),
+        ("date", s.date.as_str().into()),
+        ("scale", or(&s.scale, &s.view_scale)),
+        ("paper", s.paper.as_str().into()),
+        ("layout", s.layout.as_str().into()),
+    ]
+}
+
+fn piece_fields(p: &super::DuctPiece) -> Vec<(&'static str, Value)> {
+    vec![
+        ("mark", p.mark.as_str().into()),
+        ("type", p.cut.name().into()),
+        ("size", p.size.as_str().into()),
+        ("detail", p.detail.as_str().into()),
+        ("length", p.length_mm.into()),
+        ("air", p.air.name().into()),
+        ("insulation", p.insulation_mm.into()),
+        ("weight", p.weight_kg.into()),
+        ("accessories", p.accessories_text().into()),
+        ("level", p.level.as_str().into()),
+        ("count", 1.0.into()),
+    ]
 }
 
 /// `t` with `rows` for its data; `None` when it already says that. The title, the headings, the widths and the looks of each row stay.

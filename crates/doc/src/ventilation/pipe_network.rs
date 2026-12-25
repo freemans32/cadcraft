@@ -4,9 +4,10 @@
 
 use cadcraft_geom::Vec2;
 use cadcraft_hvac::{
-    DrainUse, FittingCoefficients, Glycol, PipeCriteria, PipeGoverning, SupplyTube, Water, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe,
+    Air, DrainUse, FittingCoefficients, GasLimits, GasLine, Glycol, PipeCriteria, PipeGoverning, SupplyTube, Water, WaterTemperature, check_water_pipe, size_condensate_drain, size_water_pipe,
 };
 
+mod gas;
 mod plumbing;
 
 pub use plumbing::PlumbingLoad;
@@ -35,6 +36,8 @@ pub struct PipeSizingParams {
     /// How often the fixtures are used, for the waste and soil water, and what the domestic water runs in.
     pub usage: DrainUse,
     pub tube: SupplyTube,
+    /// What the gas and the compressed air are sized with.
+    pub gas: GasLimits,
 }
 
 impl PipeSizingParams {
@@ -61,6 +64,7 @@ impl Default for PipeSizingParams {
             fittings: FittingCoefficients::water(),
             usage: DrainUse::default(),
             tube: SupplyTube::default(),
+            gas: GasLimits::default(),
         }
     }
 }
@@ -262,6 +266,7 @@ impl crate::Drawing {
                     continue;
                 }
                 s if s.is_plumbing() && s != PipeService::RainWater => plumbing::size(runs, &nodes, &fixtures, &bridges, risers, sizing)?,
+                s if s.is_gas() => gas::size(runs, &nodes, &equipment, &bridges, risers, sizing)?,
                 _ => size_tree(runs, &nodes, &equipment, &bridges, risers, sizing)?,
             };
             writes.extend(changed);
@@ -372,6 +377,49 @@ fn entered_through(runs: &[Run], parent: &Node, n: &Node, siblings: usize, sizes
     }
 }
 
+/// What runs in a network that [`size_tree`] sizes.
+enum Carried {
+    /// Water and how much its temperature changes, K.
+    Water(Water, f64),
+    Gas(GasLine),
+    /// Condensate, by gravity.
+    Drain,
+}
+
+impl Carried {
+    /// The fluid whose friction loses pressure; none by gravity.
+    fn fluid(&self) -> Option<Air> {
+        match self {
+            Carried::Water(w, _) => Some(w.fluid()),
+            Carried::Gas(g) => Some(g.fluid),
+            Carried::Drain => None,
+        }
+    }
+
+    /// The flow of `load`, m³/h, and the pipe for it: the one of size `imposed`, else the smallest within the criteria.
+    fn size(&self, load: f64, imposed: Option<f64>, criteria: &PipeCriteria, sizing: &PipeSizingParams) -> cadcraft_hvac::Result<(f64, cadcraft_hvac::PipeSizing)> {
+        match self {
+            Carried::Water(water, dt) => {
+                let flow = water.flow_m3h(load, *dt)?;
+                Ok((flow, imposed.map_or_else(|| size_water_pipe(flow, *water, criteria), |dn| check_water_pipe(flow, dn, *water, criteria))?))
+            }
+            Carried::Gas(gas) => {
+                let flow = gas.flow_m3h(load);
+                Ok((flow, imposed.map_or_else(|| gas.size(flow, criteria), |dn| gas.check(flow, dn, criteria.material))?))
+            }
+            Carried::Drain => Ok((load / 1000.0, size_condensate_drain(load, sizing.drain_slope_percent)?)),
+        }
+    }
+
+    /// What a part in the line loses with `flow` m³/h.
+    fn part_loss_kpa(&self, part: &super::PartParams, fluid: &Air, flow: f64, size: &cadcraft_hvac::PipeSizing) -> f64 {
+        match self {
+            Carried::Gas(g) => part.pressure_loss_in(fluid.density, g.in_pipe_m3h(flow), size.velocity_ms, size.gradient_pa_m),
+            _ => part.pressure_loss_kpa(flow, size.velocity_ms, size.gradient_pa_m),
+        }
+    }
+}
+
 fn size_tree(
     runs: &[Run],
     nodes: &[Node],
@@ -439,12 +487,13 @@ fn size_tree(
         .find_map(|r| r.params.glycol)
         .or_else(|| runs.iter().filter(same_name).find_map(|r| r.params.glycol));
     let water_of = |temperature| Water { temperature, glycol };
-    let water = match service {
-        PipeService::ChilledWater => Some((water_of(WaterTemperature::Cold), sizing.delta_t_chilled)),
-        PipeService::HotWater => Some((water_of(WaterTemperature::Hot), sizing.delta_t_hot)),
-        PipeService::ChangeOver => Some((water_of(WaterTemperature::Mixed), sizing.delta_t_change_over)),
-        _ => None,
+    let carried = match service {
+        PipeService::ChilledWater => Carried::Water(water_of(WaterTemperature::Cold), sizing.delta_t_chilled),
+        PipeService::HotWater => Carried::Water(water_of(WaterTemperature::Hot), sizing.delta_t_hot),
+        PipeService::ChangeOver => Carried::Water(water_of(WaterTemperature::Mixed), sizing.delta_t_change_over),
+        _ => gas::line(service, &sizing.gas).map_or(Carried::Drain, Carried::Gas),
     };
+    let fluid = carried.fluid();
     let mut results: Vec<PipeResult> = Vec::with_capacity(nodes.len());
     let mut changed = Vec::new();
     // The pressure lost from the source to the far end of each run, and what of it is lost in fittings.
@@ -454,45 +503,33 @@ fn size_tree(
         let load = total.get(i).copied().unwrap_or(0.0);
         let mut p = r.params.clone();
         let criteria = sizing.criteria.of(p.material);
-        let (flow, size) = match water {
-            Some((temp, dt)) => {
-                let flow = temp.flow_m3h(load, dt).map_err(|e| invalid(e.to_string()))?;
-                let size =
-                    if p.imposed { check_water_pipe(flow, p.dn_mm, temp, &criteria) } else { size_water_pipe(flow, temp, &criteria) }
-                        .map_err(|e| invalid(e.to_string()))?;
-                (flow, size)
-            }
-            None => {
-                let size = size_condensate_drain(load, sizing.drain_slope_percent).map_err(|e| invalid(e.to_string()))?;
-                (load / 1000.0, size)
-            }
-        };
+        let (flow, size) = carried.size(load, p.imposed.then_some(p.dn_mm), &criteria, sizing).map_err(|e| invalid(e.to_string()))?;
         if !p.imposed {
             p.dn_mm = size.dn_mm;
-        } else if water.is_some() && size.velocity_ms > cadcraft_hvac::max_velocity_ms(p.dn_mm) {
+        } else if matches!(carried, Carried::Water(..)) && size.velocity_ms > cadcraft_hvac::max_velocity_ms(p.dn_mm) {
             warnings.push(format!("the {} run at ({:.0}, {:.0}) is too small for its flow: {:.2} m/s", p.tag(), r.a.x, r.a.y, size.velocity_ms));
         }
-        (p.flow_m3h, p.velocity, p.loss_pa_m) = (Some(flow), Some(size.velocity_ms), water.map(|_| size.gradient_pa_m));
+        (p.flow_m3h, p.velocity, p.loss_pa_m) = (Some(flow), Some(size.velocity_ms), fluid.map(|_| size.gradient_pa_m));
         // Which way the fluid runs along the block's x axis: away from the source for a supply, towards it for a return and a drain.
-        let away = service.has_legs() && leg == PipeLeg::Supply;
+        let away = service.is_gas() || (service.has_legs() && leg == PipeLeg::Supply);
         p.flow_forward = Some(away == n.at_start);
         // What the run and the parts before it lose (a drain runs by gravity: nothing).
-        let run_loss = if water.is_some() { size.gradient_pa_m * r.params.length_m() / 1000.0 } else { 0.0 };
+        let run_loss = if fluid.is_some() { size.gradient_pa_m * r.params.length_m() / 1000.0 } else { 0.0 };
         let mut parts: Vec<(Handle, f64)> = Vec::new();
-        if water.is_some() {
+        if let Some(f) = &fluid {
             for k in &n.via {
                 if let Some((h, part)) = bridges.get(*k).and_then(|b| b.part.as_ref()) {
-                    parts.push((*h, part.pressure_loss_kpa(flow, size.velocity_ms, size.gradient_pa_m)));
+                    parts.push((*h, carried.part_loss_kpa(part, f, flow, &size)));
                 }
             }
         }
         let part_loss: f64 = parts.iter().map(|x| x.1).sum();
         let before = n.parent.and_then(|pi| Some((nodes.get(pi)?, results.get(pi)?, *children.get(pi)?)));
-        let through = water.zip(before).and_then(|((temp, _), (parent, sized, siblings))| {
+        let through = fluid.zip(before).and_then(|(fluid, (parent, sized, siblings))| {
             entered_through(runs, parent, n, siblings, (sized.dn_mm, p.dn_mm), &sizing.fittings).map(|(f, zeta)| {
                 // On the dynamic pressure of the run entered; of the faster of the two for a reducer.
                 let v = if f == PathFitting::Reducer { size.velocity_ms.max(sized.velocity_ms) } else { size.velocity_ms };
-                (f, zeta * temp.fluid().dynamic_pressure(v) / 1000.0)
+                (f, zeta * fluid.dynamic_pressure(v) / 1000.0)
             })
         });
         let fitting_loss = through.map_or(0.0, |x| x.1);
@@ -660,7 +697,8 @@ impl crate::Drawing {
 
 /// The flow and the size of a riser line that carries `load` (kW; l/h for a drain); none for refrigerant and for a line that carries nothing.
 fn size_line(line: &super::RiserLine, load: f64, glycol: Option<Glycol>, sizing: &PipeSizingParams) -> Result<Option<(f64, cadcraft_hvac::PipeSizing)>> {
-    if load <= 0.0 || line.service.is_refrigerant() {
+    // A gas is sized for what it loses up to its last end, which one floor does not know.
+    if load <= 0.0 || line.service.is_refrigerant() || line.service.is_gas() {
         return Ok(None);
     }
     if line.service.is_plumbing() && line.service != PipeService::RainWater {

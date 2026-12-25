@@ -15,7 +15,7 @@ mod structure;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use cadcraft_doc::{
-    Common, Drawing, EntityKind, Handle, HvacUnits, Level, LwPolyline, OpeningKind, OpeningParams, OtherLevels, SlabKind, SlabParams, Space,
+    Common, Drawing, EntityKind, Frame, Handle, HvacUnits, Level, LwPolyline, OpeningKind, OpeningParams, OpeningThermal, OtherLevels, SlabKind, SlabParams, Space,
     WallComponent, WallParams, WallStyle, WallUnits,
 };
 use cadcraft_geom::{PolyVertex, Vec2};
@@ -704,9 +704,11 @@ impl Reader<'_> {
         let (side, hand) = self.swing(id, wall, own.as_ref(), operation.and_then(|o| o.2));
         let base = own.unwrap_or_else(|| {
             let fire = self.links.property(self.step(), id, "FireRating");
+            let thermal = self.opening_thermal(id, kind);
             OpeningParams {
                 style: operation.map_or_else(Default::default, |o| o.1),
                 fire_ei: fire.and_then(|v| fire_minutes(v.text()?)).filter(|_| kind != OpeningKind::Window && kind != OpeningKind::Bay),
+                thermal,
                 ..OpeningParams::new(kind, units)
             }
         });
@@ -729,6 +731,16 @@ impl Reader<'_> {
         let made = self.d.add_opening(&Space::Model, common, &p, at, wall.along.y.atan2(wall.along.x)).is_ok();
         self.left.unhinged += usize::from(made && unhinged && kind == OpeningKind::Door);
         made
+    }
+
+    /// What the file says of the losses of a door or a window: its thermal transmittance, and the frame of a window when its material names one.
+    fn opening_thermal(&self, id: u64, kind: OpeningKind) -> OpeningThermal {
+        if kind == OpeningKind::Bay {
+            return OpeningThermal::default();
+        }
+        let u = self.links.property(self.step(), id, "ThermalTransmittance").and_then(|v| v.num()).filter(|u| cadcraft_doc::OPENING_U.contains(u));
+        let frame = (kind == OpeningKind::Window).then(|| self.links.material_names(self.step(), id).iter().find_map(|n| Frame::of_material(n)));
+        OpeningThermal { u, frame: frame.flatten(), ..OpeningThermal::default() }
     }
 
     /// The side of `wall` the leaves of `id` open to and the end their hinges are at, when the file says it.

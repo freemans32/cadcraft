@@ -86,6 +86,25 @@ pub(super) struct Plan {
     pub(super) curves: Vec<(cadcraft_doc::Entity, String, cadcraft_geom::Bounds2)>,
 }
 
+/// Opening `e` shut: the two faces of its wall and its two jambs, on the layer of the wall it is in (its own when it is in none).
+fn shut_opening(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity, layer: &str) -> Option<(Vec<cadcraft_doc::Entity>, String)> {
+    let EntityKind::Insert(i) = &e.kind else { return None };
+    let p = cadcraft_doc::opening_of(e)?;
+    let mm = p.units.mm_per_unit;
+    let along = Vec2::from_angle(i.rotation);
+    let (half, across) = (along * (p.width() / 2.0), along.perp());
+    let faces = [p.left_mm / mm, p.right_mm / mm].map(|off| i.insert.xy() + across * off);
+    let corners = [faces[0] - half, faces[0] + half, faces[1] + half, faces[1] - half];
+    let on = d.opening_host(e.handle).and_then(|(_, hit)| d.entity(hit.wall)).map_or(layer, |w| w.common.layer.as_str());
+    let line = |a: Vec2, b: Vec2| {
+        let mut l = e.clone();
+        l.common.xdata.clear();
+        l.kind = EntityKind::Line(cadcraft_doc::Line { a: a.to3(0.0), b: b.to3(0.0) });
+        l
+    };
+    Some(((0..4).map(|k| line(corners[k], corners[(k + 1) % 4])).collect(), on.to_string()))
+}
+
 pub(super) fn plan(d: &cadcraft_doc::Drawing, walls_off: bool) -> Plan {
     fn walk(d: &cadcraft_doc::Drawing, e: &cadcraft_doc::Entity, layer: &str, depth: usize, out: &mut Plan, walls_off: bool) {
         // A wall on a layer turned off (partitions hidden to show the plan's background) is still a wall, when `walls_off`.
@@ -100,6 +119,20 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing, walls_off: bool) -> Plan {
             return;
         }
         let layer = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
+        // What CADCraft made: a wall, a curtain wall and a column bound a room, an opening is shut across its wall, whether its leaf is
+        // drawn open or not. The others (a washbasin, a grille, a duct…) neither bound nor name one.
+        if walls_off && super::planelements::made_here(e) {
+            if let Some((shut, on)) = shut_opening(d, e, layer) {
+                out.curves.extend(shut.into_iter().map(|e| {
+                    let b = cadcraft_doc::entity_bounds(d, &e, 0);
+                    (e, on.clone(), b)
+                }));
+                return;
+            }
+            if cadcraft_doc::wall_of(e).is_none() && cadcraft_doc::curtain_of(e).is_none() && cadcraft_doc::struct_of(e).is_none() {
+                return;
+            }
+        }
         match &e.kind {
             EntityKind::Text(t) => out.texts.push((t.insert.xy(), plain(&t.value), false)),
             EntityKind::MText(t) => out.texts.push((t.insert.xy(), t.contents.split("\\P").map(plain).collect::<Vec<_>>().join("\n"), false)),
@@ -311,13 +344,18 @@ fn room_around(d: &cadcraft_doc::Drawing, (plan, shapes): (&Plan, &[OnceLock<Vec
             _ => None,
         })
         .collect();
-    let (leaves, mut polys): (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) = curves
+    let (leaves, polys): (Vec<_>, Vec<_>) = curves
         .iter()
         .filter(|(e, _)| !matches!(&e.kind, EntityKind::Arc(a) if swings.iter().any(|s| s.0 == a.center.xy() && s.1 == a.radius)))
-        .flat_map(|(e, shape)| shape.get_or_init(|| super::hatch::object_polys(d, e, ftol, ext)).iter().cloned())
-        .partition(|pl| swings.iter().any(|&(c, r, _)| leaf(pl, c, r)));
+        .flat_map(|(e, shape)| {
+            // The face of a converted opening, shut, goes from its hinge too: it is no leaf.
+            let ours = d.entity(e.handle).is_some_and(|e| cadcraft_doc::opening_of(e).is_some());
+            shape.get_or_init(|| super::hatch::object_polys(d, e, ftol, ext)).iter().map(move |pl| (pl.clone(), ours))
+        })
+        .partition(|(pl, ours)| !ours && swings.iter().any(|&(c, r, _)| leaf(pl, c, r)));
+    let mut polys: Vec<Vec<Vec2>> = polys.into_iter().map(|x| x.0).collect();
     for (c, r, ends) in &swings {
-        let open = |p: Vec2| leaves.iter().flatten().any(|q| q.dist(p) < 0.15 * r);
+        let open = |p: Vec2| leaves.iter().flat_map(|x| &x.0).any(|q| q.dist(p) < 0.15 * r);
         let shut: Vec<Vec2> = ends.iter().copied().filter(|&p| !open(p)).collect();
         for p in if shut.len() == 1 { shut } else { ends.to_vec() } {
             polys.push(vec![*c, p]);

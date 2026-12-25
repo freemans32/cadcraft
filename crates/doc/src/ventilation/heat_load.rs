@@ -16,8 +16,10 @@ use super::{SpaceParams, invalid, space_of};
 use crate::{EntityKind, Handle, OpeningKind, Result};
 
 mod gbxml;
+mod opening_heat;
 mod slab_cover;
 pub use gbxml::EnergyModel;
+pub use opening_heat::{OPENING_U, OpeningHeat, OpeningThermal, OpeningUse};
 pub use slab_cover::SlabUse;
 pub(crate) use slab_cover::Slabs;
 
@@ -269,8 +271,10 @@ const GLASS_EDGE_M_PER_M2: f64 = 2.65;
 
 /// The Uw of a window, W/(m².K), worked out (NF EN ISO 10077-1): Ug over the glass, Uf over the frame (usual values: metal with a
 /// thermal break 3.0, metal 5.9, PVC 1.4) and the spacer's ψg (0.08 in metal, 0.06 in PVC; none for single glazing) along the glass edge.
-pub fn uw_worked_out(glazing: Glazing, frame: Frame) -> f64 {
+/// `None` for a wooden frame: no public source read gives its Uf, so the table's Uw is kept.
+pub fn uw_worked_out(glazing: Glazing, frame: Frame) -> Option<f64> {
     let uf = match frame {
+        Frame::Wood | Frame::WoodMetal => return None,
         Frame::MetalBreak => 3.0,
         Frame::Metal => 5.9,
         Frame::Pvc => 1.4,
@@ -280,7 +284,7 @@ pub fn uw_worked_out(glazing: Glazing, frame: Frame) -> f64 {
         (_, Frame::Pvc) => 0.06,
         _ => 0.08,
     };
-    (1.0 - FRAME_SHARE) * glazing.ug() + FRAME_SHARE * uf + psi_g * GLASS_EDGE_M_PER_M2
+    Some((1.0 - FRAME_SHARE) * glazing.ug() + FRAME_SHARE * uf + psi_g * GLASS_EDGE_M_PER_M2)
 }
 
 /// What is above the rooms of the drawing.
@@ -361,16 +365,21 @@ pub enum Frame {
     /// Metal without a thermal break.
     Metal,
     Pvc,
+    Wood,
+    /// Wood covered with metal outside: the table gives it the values of wood.
+    WoodMetal,
 }
 
 impl Frame {
-    pub const ALL: [Frame; 3] = [Frame::MetalBreak, Frame::Metal, Frame::Pvc];
+    pub const ALL: [Frame; 5] = [Frame::MetalBreak, Frame::Metal, Frame::Pvc, Frame::Wood, Frame::WoodMetal];
 
     pub fn key(self) -> &'static str {
         match self {
             Frame::MetalBreak => "metalBreak",
             Frame::Metal => "metal",
             Frame::Pvc => "pvc",
+            Frame::Wood => "wood",
+            Frame::WoodMetal => "woodMetal",
         }
     }
 
@@ -386,6 +395,8 @@ pub fn window_u(glazing: Glazing, frame: Frame) -> f64 {
         Frame::MetalBreak => [5.8, 3.7, 2.1, 1.8, 1.5],
         Frame::Metal => [6.4, 4.3, 2.7, 2.4, 2.1],
         Frame::Pvc => [4.9, 3.0, 1.6, 1.4, 1.1],
+        // « Les menuiseries mixtes bois métal prendront les caractéristiques du bois ».
+        Frame::Wood | Frame::WoodMetal => [5.4, 3.4, 1.8, 1.6, 1.3],
     };
     row[glazing as usize]
 }
@@ -419,6 +430,15 @@ impl DoorKind {
 
     pub fn parse(t: &str) -> Option<DoorKind> {
         DoorKind::ALL.into_iter().find(|d| d.key().eq_ignore_ascii_case(t.trim()))
+    }
+}
+
+/// The Ud of a solid door, W/(m².K): 3CL-DPE 2021, § 3.3.4. A glazed one is a window.
+fn solid_door_u(kind: DoorKind) -> f64 {
+    match kind {
+        DoorKind::Insulated => 1.5,
+        DoorKind::Glazed | DoorKind::Wood => 3.5,
+        DoorKind::Metal => 5.8,
     }
 }
 
@@ -701,6 +721,12 @@ impl HeatLoadSettings {
         self.glazing.unwrap_or_else(|| Glazing::of_period(self.period))
     }
 
+    /// The Uw of a window by its glass and its frame: worked out by the detailed method when the Uf of the frame is known, else the table's.
+    fn window_u_of(&self, glazing: Glazing, frame: Frame) -> (f64, ValueSource) {
+        let worked = if self.method == HeatMethod::Detailed { uw_worked_out(glazing, frame) } else { None };
+        worked.map_or_else(|| (window_u(glazing, frame), ValueSource::Table), |u| (u, ValueSource::Estimate))
+    }
+
     /// The coefficients of the tables for the period, the zone and the heating, or those given by hand.
     pub fn coefficients(&self) -> UsedCoefficients {
         let (p, col) = (self.period.index(), self.zone.index() * 2 + usize::from(!self.joule));
@@ -709,17 +735,8 @@ impl HeatLoadSettings {
             HeatRoof::Flat => cell(&FLAT_U),
             _ => cell(&ATTIC_U),
         };
-        let (window, window_from) = if self.method == HeatMethod::Detailed {
-            (uw_worked_out(self.glazing(), self.frame), ValueSource::Estimate)
-        } else {
-            (window_u(self.glazing(), self.frame), ValueSource::Table)
-        };
-        let door = match self.door {
-            DoorKind::Glazed => window,
-            DoorKind::Insulated => 1.5,
-            DoorKind::Wood => 3.5,
-            DoorKind::Metal => 5.8,
-        };
+        let (window, window_from) = self.window_u_of(self.glazing(), self.frame);
+        let door = if self.door == DoorKind::Glazed { window } else { solid_door_u(self.door) };
         UsedCoefficients {
             wall: coef(self.wall_u, cell(&WALL_U), ValueSource::Table),
             inner: coef(self.inner_u, INNER_U, ValueSource::Estimate),
@@ -801,6 +818,8 @@ pub struct HeatLoad {
     pub floor_ue: Option<(f64, f64)>,
     /// The slab styles whose layers gave their U in place of the tables'.
     pub slabs: Vec<SlabUse>,
+    /// The windows and doors whose U is their own.
+    pub openings: Vec<OpeningUse>,
     /// Rooms left out: not heated.
     pub unheated: usize,
     /// The dwellings the rooms are in, by name; empty when no room gives one.
@@ -827,13 +846,22 @@ impl HeatLoad {
     }
 }
 
+/// A window or a door in an outer wall: its area, m², the way it faces, how it loses heat, and its place among the openings of the plan.
+#[derive(Clone, Copy)]
+pub(crate) struct Hole {
+    pub m2: f64,
+    pub out: Vec2,
+    pub heat: OpeningHeat,
+    pub index: usize,
+}
+
 /// The outer faces of a room: its outer walls side by side, its windows and its doors, each with its area (m², the walls' less the openings
 /// in them) and the direction it faces (a unit vector of the drawing, outwards), and its walls on the other rooms.
 pub(crate) struct Envelope {
     /// With the U of the wall's style when CADCraft knows all its layers ([`wall_style_u`]).
     pub walls: Vec<(f64, Vec2, Option<f64>)>,
-    pub windows: Vec<(f64, Vec2)>,
-    pub doors: Vec<(f64, Vec2)>,
+    pub windows: Vec<Hole>,
+    pub doors: Vec<Hole>,
     /// The walls on unheated rooms, with the U of their layers when known, and their length, m.
     pub unheated: Vec<(f64, Option<f64>)>,
     pub unheated_m: f64,
@@ -855,10 +883,10 @@ impl Envelope {
         self.unheated.iter().map(|w| w.0).sum::<f64>() + 0.0
     }
     pub fn windows_m2(&self) -> f64 {
-        self.windows.iter().map(|w| w.0).sum::<f64>() + 0.0
+        self.windows.iter().map(|w| w.m2).sum::<f64>() + 0.0
     }
     pub fn doors_m2(&self) -> f64 {
-        self.doors.iter().map(|w| w.0).sum::<f64>() + 0.0
+        self.doors.iter().map(|w| w.m2).sum::<f64>() + 0.0
     }
 }
 
@@ -872,6 +900,7 @@ impl crate::Drawing {
         let c = s.coefficients();
         let rooms = self.rooms_in_plan();
         let openings = self.openings_in_plan(rooms.first().map(|r| r.1.units).unwrap_or_default(), s.drawn_window_height_mm);
+        let heats: Vec<OpeningHeat> = openings.iter().map(|(_, o)| s.opening_heat(&c, o)).collect();
         let mut out = HeatLoad {
             settings: s.clone(),
             coefficients: c,
@@ -881,13 +910,14 @@ impl crate::Drawing {
             total_w: 0.0,
             floor_ue: None,
             slabs: Vec::new(),
+            openings: Vec::new(),
             unheated: rooms.iter().filter(|r| !r.1.options.heated).count(),
             dwellings: Vec::new(),
         };
         let height_of = |p: &SpaceParams| p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
         let mut envelopes = Vec::new();
         if s.method != HeatMethod::Express {
-            envelopes.extend(rooms.iter().filter(|r| r.1.options.heated).map(|(h, p, outline)| self.envelope(p, outline, &rooms, *h, &openings, height_of(p))));
+            envelopes.extend(rooms.iter().filter(|r| r.1.options.heated).map(|(h, p, outline)| self.envelope(p, outline, &rooms, *h, (&openings, &heats), height_of(p))));
         }
         let slabs = Slabs::of(self, &rooms, s);
         let mut ground: Option<f64> = None;
@@ -931,8 +961,13 @@ impl crate::Drawing {
                 r.walls_w = env.walls.iter().map(|w| w.0 * s.outer_wall_u(w.2, c.wall.value)).sum::<f64>() * dt;
                 let by_hand = s.wall_u_for_all && s.wall_u.is_some();
                 r.walls_from_styles_m2 = env.walls.iter().filter(|w| w.2.is_some() && !by_hand).map(|w| w.0).sum();
-                r.windows_w = r.windows_m2 * c.window.value * dt;
-                r.doors_w = r.doors_m2 * c.door.value * dt;
+                r.windows_w = env.windows.iter().map(|w| w.m2 * w.heat.u).sum::<f64>() * dt;
+                r.doors_w = env.doors.iter().map(|w| w.m2 * w.heat.u).sum::<f64>() * dt;
+                for w in env.windows.iter().chain(&env.doors) {
+                    if let Some((_, o)) = openings.get(w.index) {
+                        s.add_opening_use(&mut out.openings, o, &w.heat, w.m2);
+                    }
+                }
                 r.unheated_w = env.unheated.iter().map(|w| w.0 * s.unheated_wall_u(w.1, c.wall.value)).sum::<f64>() * s.unheated_b * dt;
                 // What a warmer room gives is not taken off: it may not be heated.
                 let cooler = || env.heated.iter().filter(|w| w.2 < inside);
@@ -1131,7 +1166,7 @@ impl crate::Drawing {
         outline: &[Vec2],
         rooms: &Rooms,
         own: Handle,
-        openings: &[(Vec2, crate::OpeningParams)],
+        (openings, heats): (&[(Vec2, crate::OpeningParams)], &[OpeningHeat]),
         height: f64,
     ) -> Envelope {
         let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
@@ -1197,17 +1232,17 @@ impl crate::Drawing {
         {
             env.partitions += 1;
         }
-        for (at, o) in openings {
+        for (index, ((at, o), heat)) in openings.iter().zip(heats).enumerate() {
             if let Some(out) = Self::opening_on_outside(p, &walls, outline, rooms, own, *at) {
                 let a = o.width_mm * o.height_mm / 1.0e6;
                 let (w, h) = (o.width_mm / 1000.0, o.height_mm / 1000.0);
                 match o.kind {
                     OpeningKind::Door | OpeningKind::DoubleDoor => {
-                        env.doors.push((a, out));
+                        env.doors.push(Hole { m2: a, out, heat: *heat, index });
                         env.opening_edges_m += 2.0 * h + w;
                     }
                     OpeningKind::Window | OpeningKind::Bay => {
-                        env.windows.push((a, out));
+                        env.windows.push(Hole { m2: a, out, heat: *heat, index });
                         env.opening_edges_m += 2.0 * (w + h);
                     }
                 }
@@ -1218,7 +1253,7 @@ impl crate::Drawing {
         if holes > 0.0 {
             let scale = if holes > gross { gross / holes } else { 1.0 };
             for o in env.windows.iter_mut().chain(env.doors.iter_mut()) {
-                o.0 *= scale;
+                o.m2 *= scale;
             }
             let left = if gross > 0.0 { (gross - holes * scale) / gross } else { 0.0 };
             for w in &mut env.walls {

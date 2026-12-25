@@ -42,6 +42,8 @@ pub struct LastUsed {
     pub duct: cmd::DuctLastUsed,
     /// PIPEADD's service, leg, diameter and insulation.
     pub pipe: cmd::PipeLastUsed,
+    /// AUTOROUTE lays a pipe instead of a duct.
+    pub route_pipe: bool,
     /// TRUNKINGADD's use and size.
     pub trunking: cmd::TrunkingLastUsed,
     pub supports: cmd::SupportsLastUsed,
@@ -94,6 +96,7 @@ impl Default for LastUsed {
             ahu: cmd::AhuLastUsed::default(),
             duct: cmd::DuctLastUsed::default(),
             pipe: cmd::PipeLastUsed::default(),
+            route_pipe: false,
             trunking: cmd::TrunkingLastUsed::default(),
             supports: cmd::SupportsLastUsed::default(),
             part: cmd::PartLastUsed::default(),

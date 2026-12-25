@@ -690,9 +690,24 @@ impl Drawing {
                 return None;
             }
             let e = cx.door_or_window(i, &op, h, layer);
-            if let (Some(e), Some(_)) = (e, op.fire_ei) {
-                let rating = cx.s.add(format!("IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL({}),$)", step_text(&op.fire_text())));
-                cx.property_set(e, "Pset_DoorCommon", &[rating], "fire", h);
+            if let Some(e) = e {
+                let mut said = Vec::new();
+                if op.fire_ei.is_some() {
+                    said.push(cx.s.add(format!("IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL({}),$)", step_text(&op.fire_text()))));
+                }
+                let heat = self.heat_load.opening_heat(&self.heat_load.coefficients(), &op);
+                if heat.own.is_some() {
+                    said.push(cx.s.add(format!("IFCPROPERTYSINGLEVALUE('ThermalTransmittance',$,IFCTHERMALTRANSMITTANCEMEASURE({}),$)", real(heat.u))));
+                }
+                if !said.is_empty() {
+                    cx.property_set(e, if op.is_door() { "Pset_DoorCommon" } else { "Pset_WindowCommon" }, &said, "fire", h);
+                }
+                // The frame of what is glazed; a solid door says its kind.
+                let solid = op.thermal.door.filter(|_| !heat.glazed).map(crate::DoorKind::describe);
+                if let Some(name) = solid.or(op.thermal.frame.filter(|_| heat.glazed).map(crate::Frame::material)) {
+                    let material = cx.s.add(format!("IFCMATERIAL({},$,$)", step_text(name)));
+                    cx.s.add(format!("IFCRELASSOCIATESMATERIAL('{}',$,$,$,(#{e}),#{material})", guid_of(bits_of(&["material"], h.0))));
+                }
             }
             e
         } else if let Some((p, a, b)) = self.duct_ends(h) {

@@ -15,6 +15,7 @@
 | Règles Th-Bât, fascicule « Matériaux » (§ 2.7.3.2, 2.8 et 2.9.1.1) | 20/12/2017, lu en partie | conductivités du bitume, du gravier, de l'acier et du béton des couches de dalle | `heat_load.rs` |
 | Règles Th-Bât, fascicule « Généralités » (§ 3.2, tableau I) | 20/12/2017, lu en partie | résistances superficielles d'un plancher et d'une toiture | `slab_style.rs`, `heat_load.rs` |
 | Arrêté du 31 mars 2021 (méthode 3CL-DPE 2021), annexe 1, § 3.2.2 | 31/03/2021, tableaux lus | plancher bas sur terre-plein, vide sanitaire ou sous-sol non chauffé : Ue à la place de Upb, selon 2S/P (tableaux relus le 24 décembre 2026) | `ventilation/ground_floor.rs` |
+| Arrêté du 31 mars 2021 (méthode 3CL-DPE 2021), annexe 1, § 3.3.2 | 31/03/2021, tableaux lus | Uw d'une fenêtre battante en bois ; les menuiseries mixtes bois métal prennent les valeurs du bois. Le Uf d'un cadre en bois n'a pas été trouvé dans une source publique : la méthode détaillée garde alors la valeur du tableau | `heat_load.rs` |
 | Arrêté du 31 mars 2021 (méthode 3CL-DPE 2021) | 31/03/2021, lu en partie | ponts thermiques et G par défaut (estimations) | `heat_load.rs`, textes de l'interface |
 | Arrêté du 26 octobre 2010 | 26/10/2010, annexe I non lue : comparée le 25/12/2026 à une table publiée (95 départements sur 96 pareils ; Ardèche : H2d ici, H2c là, à vérifier sur Légifrance ; les calculs ne séparent que H1, H2 et H3) | zones climatiques (H1a … H3) de la carte de France | carte des départements |
 
@@ -33,6 +34,7 @@
 | Référence | Édition | Sert à | Où |
 |---|---|---|---|
 | NF EN 378-1, annexe C | NF EN 378-1+A1, octobre 2020 (révision en projet), non lue | charge de frigorigène d'une installation au regard des locaux desservis | `refrigerant_charge.rs` |
+| NF DTU 61.1 P7 | décembre 2008, non lu | perte de pression admise dans une installation de gaz (1 mbar au départ, à confirmer) | `hvac/gas.rs` |
 | DTU 60.11 | août 2013, non lu | diamètres d'évacuation et débits de base usuels des appareils sanitaires | `sanitary.rs` |
 | NF DTU 60.11 P1-1 | août 2013, non lu | simultanéité des appareils : 0,8 / √(n − 1), publiée pour plus de 5 appareils ; 1,5 m/s dans les colonnes, 2 m/s en sous-sol (lu dans des documents publics qui la citent, texte de la norme non relu : à vérifier) | `hvac/plumbing.rs` |
 | NF DTU 60.11 P2 et NF EN 12056-2 | août 2013 ; EN 12056-2 à confirmer ; non lus | évacuations : Qww = K √ΣDU, unités par appareil (tableau 1), K selon l'usage (tableau 4), branchements (tableau 5), chutes (tableau 7), collecteurs à demi pleins (tableau 8) (même réserve) | `hvac/plumbing.rs`, `pipe_network/plumbing.rs` |

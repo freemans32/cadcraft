@@ -213,6 +213,7 @@ impl Takeoff {
             {
                 merge_counts(dst, src);
             }
+            b.pieces.extend(l.pieces.iter().cloned());
             for q in &l.supports {
                 super::supports::merge_supports(&mut b.supports, q);
             }

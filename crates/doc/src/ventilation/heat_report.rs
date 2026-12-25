@@ -2,7 +2,7 @@
 //! table, an estimate), and the loads room by room.
 
 use super::{
-    CoolLoad, DoorKind, EmitterKind, FloorOver, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation, Shading,
+    CoolLoad, EmitterKind, FloorOver, HeatLoad, HeatLoadSettings, HeatMethod, HeatRoof, Insulation, Shading,
     SheetCell as C, ValueSource, Workbook,
 };
 use crate::Result;
@@ -130,9 +130,9 @@ impl Report<'_> {
         if let Some((u, _)) = self.heat.floor_ue {
             push("U of the lowest floor, the ground counted", round(u, 2), "W/(m².K)", TABLE);
         }
-        push("Glazing", word(glazing(s.glazing())), "", if s.glazing.is_some() { GIVEN } else { "That of the period" });
-        push("Window frames", word(frame(s.frame)), "", or_start(s.frame != start.frame));
-        push("Outer doors", word(door(s.door)), "", or_start(s.door != start.door));
+        push("Glazing", word(s.glazing().describe()), "", if s.glazing.is_some() { GIVEN } else { "That of the period" });
+        push("Window frames", word(s.frame.material()), "", or_start(s.frame != start.frame));
+        push("Outer doors", word(s.door.describe()), "", or_start(s.door != start.door));
         if s.method == HeatMethod::Detailed {
             push("Insulation of the walls", word(insulation(s.insulation)), "", or_start(s.insulation != start.insulation));
         }
@@ -147,14 +147,19 @@ impl Report<'_> {
             ("Thermal bridges (added to U)", c.bridges, "W/(m².K)"),
             ("G of the express method", c.express_g, "W/(m³.K)"),
         ] {
-            let from = match k.source {
-                ValueSource::Table => TABLE,
-                ValueSource::Estimate => ESTIMATE,
-                ValueSource::Typed => GIVEN,
-            };
+            let from = source(k.source);
             // The cooling load takes the U whatever the method of the heating load; G is for the express one alone.
             if s.method == HeatMethod::Express || label != "G of the express method" {
                 push(label, round(k.value, 2), unit, from);
+            }
+        }
+        for x in &self.heat.openings {
+            push(if x.door.is_some() { "U of doors with their own values" } else { "U of windows with their own values" }, round(x.u, 2), "W/(m².K)", source(x.source));
+            if let (Some(f), Some(g)) = (x.frame, x.glazing) {
+                push("Their frame", word(f.material()), "", GIVEN);
+                push("Their glazing", word(g.describe()), "", GIVEN);
+            } else if let Some(d) = x.door {
+                push("Their kind", word(d.describe()), "", GIVEN);
             }
         }
         for x in &self.heat.slabs {
@@ -328,30 +333,11 @@ fn floor(f: FloorOver) -> &'static str {
     }
 }
 
-fn glazing(g: Glazing) -> &'static str {
-    match g {
-        Glazing::Single => "Single",
-        Glazing::DoubleOld => "Double 4/6/4, air",
-        Glazing::DoubleLowE => "Double 4/16/4, air, low emissivity",
-        Glazing::DoubleArgon => "Double 4/16/4, argon, low emissivity",
-        Glazing::TripleArgon => "Triple, argon, low emissivity",
-    }
-}
-
-fn frame(f: Frame) -> &'static str {
-    match f {
-        Frame::MetalBreak => "Metal with thermal break",
-        Frame::Metal => "Metal without thermal break",
-        Frame::Pvc => "PVC",
-    }
-}
-
-fn door(d: DoorKind) -> &'static str {
-    match d {
-        DoorKind::Glazed => "Glazed (as the windows)",
-        DoorKind::Insulated => "Insulated",
-        DoorKind::Wood => "Solid wood or PVC",
-        DoorKind::Metal => "Solid metal",
+fn source(s: ValueSource) -> &'static str {
+    match s {
+        ValueSource::Table => TABLE,
+        ValueSource::Estimate => ESTIMATE,
+        ValueSource::Typed => GIVEN,
     }
 }
 
@@ -448,6 +434,13 @@ const WORDS: &[(&str, &str)] = &[
     ("Window frames", "Menuiseries"),
     ("Metal with thermal break", "Métal à rupture de pont thermique"),
     ("Metal without thermal break", "Métal sans rupture de pont thermique"),
+    ("Wood", "Bois"),
+    ("Wood and metal", "Bois et métal"),
+    ("U of windows with their own values", "U de fenêtres qui ont leurs propres valeurs"),
+    ("U of doors with their own values", "U de portes qui ont leurs propres valeurs"),
+    ("Their frame", "Leur menuiserie"),
+    ("Their glazing", "Leur vitrage"),
+    ("Their kind", "Leur type"),
     ("Outer doors", "Portes extérieures"),
     ("Glazed (as the windows)", "Vitrées (comme les fenêtres)"),
     ("Insulated", "Isolées"),

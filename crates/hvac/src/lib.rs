@@ -18,6 +18,7 @@ mod balance;
 mod electrical;
 mod fittings;
 mod friction;
+mod gas;
 mod glycol;
 mod network;
 mod pipe;
@@ -43,6 +44,7 @@ pub use electrical::{
 };
 pub use fittings::{Fitting, FittingCoefficients};
 pub use friction::{friction_factor, pressure_gradient, reynolds, velocity};
+pub use gas::{GasLimits, GasLine};
 pub use glycol::{Glycol, GlycolKind, Water};
 pub use network::{DesignCriteria, Governing, Network, NetworkReport, Section, Segment, SegmentKind, SegmentResult, Terminal, size_network};
 pub use pipe::{

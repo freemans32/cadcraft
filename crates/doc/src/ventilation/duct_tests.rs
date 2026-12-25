@@ -65,6 +65,7 @@ fn duct(diameter_mm: f64) -> DuctParams {
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
         piece_mm: None,
+        piece_mark: String::new(),
         piece_used_mm: 0.0,
         piece_from_end: false,
         elbow: None,

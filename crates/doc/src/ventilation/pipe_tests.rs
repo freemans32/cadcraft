@@ -607,3 +607,48 @@ fn a_tee_is_counted_once_on_each_way_through_it() {
         assert_eq!(r.critical, off);
     }
 }
+
+#[test]
+fn a_gas_network_loses_no_more_than_allowed_up_to_its_last_appliance() {
+    let (s, c) = (PipeLeg::Supply, PipeService::NaturalGas);
+    let drawn = |long: f64| {
+        let mut d = Drawing::new_metric();
+        let root = add(&mut d, c, s, (0.0, 0.0), (long, 0.0), None, true);
+        let boiler = add(&mut d, c, s, (long, 0.0), (long, 3000.0), Some(24.0), false);
+        add(&mut d, c, s, (long, 0.0), (long, -3000.0), Some(8.0), false);
+        (d, root, boiler)
+    };
+    let (mut d, root, boiler) = drawn(8000.0);
+    let (reports, warnings) = d.size_pipes(&PipeSizingParams::default()).unwrap();
+    let r = &reports[0];
+    assert!(warnings.is_empty() && r.warnings.is_empty(), "{warnings:?} {:?}", r.warnings);
+    assert_eq!(r.total_load, 32.0);
+    assert!(r.total_loss_kpa > 0.0 && r.total_loss_kpa <= 0.1 && r.total_fitting_loss_kpa > 0.0, "{}", r.total_loss_kpa);
+    let dn = |d: &Drawing, h| pipe_of(d.entity(h).unwrap()).unwrap().dn_mm;
+    assert!(dn(&d, boiler) <= dn(&d, root));
+    // Farther, the same appliances ask for a wider pipe; a pipe imposed too small is told.
+    let (mut far, far_root, _) = drawn(60_000.0);
+    far.size_pipes(&PipeSizingParams::default()).unwrap();
+    assert!(dn(&far, far_root) > dn(&d, root));
+    let p = pipe_of(far.entity(far_root).unwrap()).unwrap();
+    far.regenerate_pipe(far_root, &PipeParams { dn_mm: 15.0, imposed: true, ..p.clone() }).unwrap();
+    let (reports, _) = far.size_pipes(&PipeSizingParams::default()).unwrap();
+    assert!(reports[0].warnings.iter().any(|w| w.contains("mbar allowed")), "{:?}", reports[0].warnings);
+    // In copper as in steel, not in multilayer tube.
+    let of = |material| PipeParams { material, ..p.clone() };
+    assert!(of(cadcraft_hvac::PipeMaterial::Copper).validate().is_ok() && of(cadcraft_hvac::PipeMaterial::Multilayer).validate().is_err());
+}
+
+#[test]
+fn compressed_air_is_sized_for_the_free_air_its_tools_draw() {
+    let mut d = Drawing::new_metric();
+    let root = add(&mut d, PipeService::CompressedAir, PipeLeg::Supply, (0.0, 0.0), (30_000.0, 0.0), Some(120.0), true);
+    let at = |d: &mut Drawing, bar: f64| {
+        let gas = cadcraft_hvac::GasLimits { air_bar: bar, ..Default::default() };
+        let r = d.size_pipes(&PipeSizingParams { gas, ..PipeSizingParams::default() }).unwrap().0.remove(0);
+        (r.runs[0].dn_mm, r.runs[0].flow_m3h, r.runs[0].velocity_ms)
+    };
+    let (high, low) = (at(&mut d, 10.0), at(&mut d, 1.0));
+    assert!(high.0 < low.0 && high.1 == 120.0 && high.2 <= 6.0, "{high:?} {low:?}");
+    assert!(pipe_of(d.entity(root).unwrap()).unwrap().label_text().contains("AC"));
+}

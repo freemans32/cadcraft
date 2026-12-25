@@ -66,7 +66,7 @@ const WATER: Rgb = Rgb(0x8f, 0xc3, 0x1f);
 const WATER_LIGHT: Rgb = Rgb(0xc4, 0xe0, 0x7a);
 /// Air, light blue.
 const AIR: Rgb = Rgb(0x6e, 0xc6, 0xf5);
-/// Other gases, medium orange-yellow: the refrigerants.
+/// Other gases, medium orange-yellow: the refrigerants and the fuel gases.
 const OTHER_GAS: Rgb = Rgb(0xf2, 0xa9, 0x00);
 /// States.
 const COLD: Rgb = Rgb(0x9b, 0x5f, 0xc0);
@@ -91,7 +91,10 @@ pub fn nf_layer_color(name: &str) -> Option<Color> {
         | PIPE_REFRIGERANT_GAS_LAYER
         | PIPE_REFRIGERANT_PAIR_LAYER
         | PIPE_REFRIGERANT_TRIPLE_LAYER
-        | PIPE_REFRIGERANT_HPLP_LAYER => c(OTHER_GAS),
+        | PIPE_REFRIGERANT_HPLP_LAYER
+        | super::PIPE_NATURAL_GAS_LAYER
+        | super::PIPE_PROPANE_LAYER => c(OTHER_GAS),
+        super::PIPE_AIR_LAYER => c(AIR),
         PIPE_BAND_COLD_LAYER => c(COLD),
         PIPE_BAND_HOT_LAYER => c(HOT),
         PIPE_BAND_POLLUTED_LAYER => c(POLLUTED),
