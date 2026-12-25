@@ -164,6 +164,8 @@ pub struct UiState {
     pub in_window_menu: bool,
     pub start_tab: bool,
     pub dialog: Option<String>,
+    /// A plot style table just imported, which the Plot Style Manager then shows.
+    pub imported_plot_style: Option<String>,
     pub history_lines: usize,
     /// The user's keyboard shortcuts ([`keys`]).
     pub shortcuts: keys::UserKeys,
@@ -260,6 +262,7 @@ impl Default for UiState {
             properties_all: true,
             in_window_menu: !cfg!(target_os = "macos"),
             start_tab: false,
+            imported_plot_style: None,
             dialog: None,
             history_lines: 3,
             shortcuts: keys::UserKeys::new(),
@@ -299,6 +302,8 @@ pub struct Services {
     pub pick_pgp: Option<Box<dyn Fn(Option<&str>) -> Option<String>>>,
     /// Choose a PDF file (PDFATTACH).
     pub pick_pdf: Option<Box<dyn Fn() -> Option<String>>>,
+    /// Choose a plot style table (`.ctb`, `.stb`, or our own `.json`).
+    pub pick_plot_style: Option<Box<dyn Fn() -> Option<String>>>,
     /// Choose a picture file (the logos and the picture of a title block).
     pub pick_image: Option<Box<dyn Fn() -> Option<String>>>,
     /// Open a recent file the host keeps by its name (the web, which has no paths): `true` when it
@@ -326,6 +331,8 @@ pub enum Pick {
     Lisp(String),
     Pgp(String),
     Pdf,
+    /// A plot style table.
+    PlotStyle,
     /// A picture file (PNG, JPEG, BMP or TIFF).
     Image,
 }
@@ -723,6 +730,7 @@ impl CadApp {
             Pick::Lisp(_) => self.services.pick_lisp.is_some(),
             Pick::Pgp(_) => self.services.pick_pgp.is_some(),
             Pick::Pdf => self.services.pick_pdf.is_some(),
+            Pick::PlotStyle => self.services.pick_plot_style.is_some(),
             Pick::Image => self.services.pick_image.is_some(),
         };
         if !available {
@@ -757,6 +765,7 @@ impl CadApp {
             Pick::Lisp(dir) => self.services.pick_lisp.as_ref().and_then(|f| f(dir)),
             Pick::Pgp(dir) => self.services.pick_pgp.as_ref().and_then(|f| f(Some(dir.as_str()).filter(|d| !d.is_empty()))),
             Pick::Pdf => self.services.pick_pdf.as_ref().and_then(|f| f()),
+            Pick::PlotStyle => self.services.pick_plot_style.as_ref().and_then(|f| f()),
             Pick::Image => self.services.pick_image.as_ref().and_then(|f| f()),
         };
         Some(match path {
@@ -1161,6 +1170,10 @@ impl CadApp {
             }
             return;
         }
+        if plotstyles::is_table_file(path) {
+            let _ = plotstyles::import(self, &json!({ "path": path.to_string_lossy() }));
+            return;
+        }
         if self.select_open_drawing(path) {
             return;
         }
@@ -1296,6 +1309,9 @@ impl CadApp {
             return self.load_lisp(name, &String::from_utf8_lossy(bytes));
         }
         let data = cadcraft_engine::cmd::file::base64_encode(bytes);
+        if plotstyles::is_table_file(name) {
+            return plotstyles::import(self, &json!({ "data": data, "name": name })).map(|_| ());
+        }
         let r = self.run("open", json!({ "data": data, "name": name }));
         let outcome = r.as_ref().map(|_| ()).map_err(Clone::clone);
         self.opened(r);

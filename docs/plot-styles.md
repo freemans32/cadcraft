@@ -167,7 +167,13 @@ Reading fixes hostile values:
 - A named table gets unique style names (at most 1024), with `Normal` first.
 - Files over 4 MB are refused.
 
-Binary `.ctb`/`.stb` files are not read. We haven't found a public specification of that format.
+### Files of other programs
+
+`stylesmanager load` (`path`, or `data` in base64), the **Import...** button of the Plot Style Manager and a file dropped on the window read
+the binary `.ctb` and `.stb` files other CAD programs write. The table takes the file's name, so a drawing that names it finds it.
+Colours, true colours, grey scale, screening, lineweights, ends, joins and fills are read. A linetype other than solid, dashed, dotted and
+dash dot, the scale of the linetypes and the settings of pen plotters are not: the reply's `notes` say so. No specification is published:
+`crates/io/src/plotstyle_file.rs` says what the reading relies on. Files are written in our own format only.
 
 ## In DXF files
 

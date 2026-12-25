@@ -192,6 +192,7 @@ pub fn install_io() {
         write: |d, name| cadcraft_io::write_framed_noted(d, name, None).map_err(|e| e.to_string()),
         plot: |d, space, opts| cadcraft_io::plotter::plot_noted(d, space, opts).map_err(|e| e.to_string()),
     });
+    cadcraft_engine::cmd::plotstyle_folder::set_binary_tables(cadcraft_io::plotstyle_file::read_plot_style_table);
     cadcraft_engine::cmd::file::set_image_decoder(|b| cadcraft_io::raster::decode(b).map_err(|e| e.to_string()));
     cadcraft_engine::cmd::file::set_write_as(|d, name, o| {
         cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
@@ -240,6 +241,7 @@ fn services() -> Services {
             file_dialog(&Pick::Pgp(dir.unwrap_or_default().into())).pick_file().map(|p| p.to_string_lossy().to_string())
         })),
         pick_pdf: Some(Box::new(|| file_dialog(&Pick::Pdf).pick_file().map(|p| p.to_string_lossy().to_string()))),
+        pick_plot_style: Some(Box::new(|| file_dialog(&Pick::PlotStyle).pick_file().map(|p| p.to_string_lossy().to_string()))),
         pick_image: Some(Box::new(|| file_dialog(&Pick::Image).pick_file().map(|p| p.to_string_lossy().to_string()))),
         // Recent files are paths here.
         open_recent: None,
@@ -286,6 +288,7 @@ fn filters(pick: &Pick) -> Vec<(&'static str, Vec<&'static str>)> {
         Pick::Lisp(_) => vec![(i18n::t("AutoLISP (LSP)"), vec!["lsp"]), (i18n::t("All files"), vec!["*"])],
         Pick::Pgp(_) => vec![(i18n::t("Alias files (PGP)"), vec!["pgp"])],
         Pick::Pdf => vec![(i18n::t("PDF files"), vec!["pdf"]), (i18n::t("All files"), vec!["*"])],
+        Pick::PlotStyle => vec![(i18n::t("Plot style tables (CTB, STB)"), vec!["ctb", "stb", "json"]), (i18n::t("All files"), vec!["*"])],
         Pick::Image => {
             vec![(i18n::t("Pictures (PNG, JPEG, BMP, TIFF)"), vec!["png", "jpg", "jpeg", "bmp", "tif", "tiff"]), (i18n::t("All files"), vec!["*"])]
         }
@@ -348,11 +351,12 @@ fn split_save_name(name: &str) -> (String, String) {
 /// filter's extension, and macOS accepts only listed extensions, replacing any other with the
 /// first one. DWG must be listed for a `.dwg` name to survive, and a drawing opened from DWG
 /// then defaults to DWG; other names keep DXF first.
-fn filters_for_save(name: &str) -> [(&'static str, &'static str); 8] {
+fn filters_for_save(name: &str) -> [(&'static str, &'static str); 9] {
     let mut filters = [
         ("Drawing (DXF)", "dxf"),
         ("Drawing (DWG)", "dwg"),
         ("Drawing Template (DWT)", "dwt"),
+        ("Building models (IFC)", "ifc"),
         ("SVG", "svg"),
         ("PNG", "png"),
         ("PDF", "pdf"),

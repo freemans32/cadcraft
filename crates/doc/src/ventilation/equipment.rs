@@ -310,6 +310,7 @@ pub struct EquipmentParams {
     pub model: String,
     #[serde(default)]
     pub reference: String,
+    /// The cooling power, kW, but CV (horse power) for a VRV outdoor unit, as its name says: never to be compared with a load.
     #[serde(default)]
     pub capacity_kw: Option<f64>,
     #[serde(default)]

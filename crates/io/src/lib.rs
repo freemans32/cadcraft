@@ -26,6 +26,7 @@ pub mod pdf_layers;
 pub mod pdf_read;
 /// PDF pages read for PDF underlays (PDFATTACH).
 pub mod pdf_underlay;
+pub mod plotstyle_file;
 pub mod plotter;
 /// System printers as plot devices, through craft-print.
 pub mod printers;

@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("stylesmanager", "Plot Style Manager...", run_stylesmanager)
             .menu(&["File", "Plot Styles..."])
             .params(
-                "{action?: list (default)|get|new|set|rename|delete|load|save|reload, name?: table (\"x.ctb\"/\"x.stb\"), where?: folder|drawing (new, load: default drawing; get, set, rename, delete: default the drawing's table, else the folder's), kind?: colorDependent|named (new), from?: table to copy (new), fromWhere?: folder|drawing (new: where `from` is; default the drawing's table, else the folder's, else built-in), freeInDrawing?: bool (new and rename in the folder: also refuse a name the drawing holds), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), removeStyle?: name (set, named tables), to?: new name (rename), path? (load/save; save without one returns `text`), text? (load)} (folder tables are files in the settings folder's `plotstyles` folder; list reports it in `folder`)",
+                "{action?: list (default)|get|new|set|rename|delete|load|save|reload, name?: table (\"x.ctb\"/\"x.stb\"), where?: folder|drawing (new, load: default drawing; get, set, rename, delete: default the drawing's table, else the folder's), kind?: colorDependent|named (new), from?: table to copy (new), fromWhere?: folder|drawing (new: where `from` is; default the drawing's table, else the folder's, else built-in), freeInDrawing?: bool (new and rename in the folder: also refuse a name the drawing holds), description?, style?: {name, color?: \"#rrggbb\"|null, grayscale?, screening?: 0-100, linetype?: name|null, lineweight?: mm|null, end?, join?, fill?, description?} (set), removeStyle?: name (set, named tables), to?: new name (rename), path? (load/save; save without one returns `text`; load also reads the binary .ctb and .stb of other programs), text? | data?: base64 (load), replace?: bool (load, default true: false refuses a name already taken there)} (folder tables are files in the settings folder's `plotstyles` folder; list reports it in `folder`)",
             ),
     ]
 }
@@ -502,22 +502,28 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
         "rename" => run_rename(s, p, cmd),
         "delete" => run_delete(s, p, cmd),
         "load" => {
-            let text = match (str_param(p, "text"), str_param(p, "path")) {
-                (Some(t), _) => t.to_string(),
-                (None, Some(_path)) => {
+            let bytes = match (str_param(p, "text"), str_param(p, "path"), str_param(p, "data")) {
+                (Some(t), ..) => t.as_bytes().to_vec(),
+                (None, None, Some(data)) => super::super::file::base64_decode(data).ok_or_else(|| bad(cmd, "invalid base64"))?,
+                (None, Some(_path), _) => {
                     #[cfg(not(target_arch = "wasm32"))]
                     {
                         crate::file_access::check_read(_path).map_err(|e| bad(cmd, e))?;
-                        let bytes = crate::capped_read::read_capped(std::path::Path::new(_path), cadcraft_doc::MAX_TABLE_FILE)
-                            .map_err(|e| bad(cmd, format!("{_path}: {e}")))?;
-                        String::from_utf8(bytes).map_err(|e| bad(cmd, format!("{_path}: {e}")))?
+                        crate::capped_read::read_capped(std::path::Path::new(_path), cadcraft_doc::MAX_TABLE_FILE)
+                            .map_err(|e| bad(cmd, format!("{_path}: {e}")))?
                     }
                     #[cfg(target_arch = "wasm32")]
-                    return Err(bad(cmd, "files can't be read here: pass `text`"));
+                    return Err(bad(cmd, "files can't be read here: pass `text` or `data`"));
                 }
-                (None, None) => return Err(bad(cmd, "`path` or `text` is required")),
+                (None, None, None) => return Err(bad(cmd, "`path`, `data` or `text` is required")),
             };
-            let mut t = PlotStyleTable::from_file_text(&text).map_err(|e| bad(cmd, e))?;
+            let (mut t, notes) = super::super::plotstyle_folder::table_of_bytes(&bytes).map_err(|e| bad(cmd, e))?;
+            // A binary table has no name of its own: it takes the file's.
+            if t.name.is_empty()
+                && let Some(file) = str_param(p, "path").and_then(|f| std::path::Path::new(f).file_name())
+            {
+                t.name = file.to_string_lossy().chars().take(255).collect();
+            }
             if let Some(n) = str_param(p, "name").map(str::trim).filter(|n| !n.is_empty()) {
                 t.name = n.chars().take(255).collect();
             }
@@ -525,14 +531,26 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(bad(cmd, "the table has no name: pass `name`"));
             }
             t.name = with_ending(cmd, &t, &t.name.clone())?;
-            match where_param(cmd, p)?.unwrap_or(Where::Drawing) {
+            let place = where_param(cmd, p)?.unwrap_or(Where::Drawing);
+            let taken = match place {
+                Where::Folder => in_folder(&t.name),
+                Where::Drawing => in_drawing(s.doc()?, &t.name),
+            };
+            if taken && p.get("replace") == Some(&json!(false)) {
+                return Err(bad(cmd, format!("plot style table `{}` already exists", t.name)));
+            }
+            match place {
                 Where::Folder => {
                     write_folder(cmd, &t)?;
                     s.touch();
                 }
                 Where::Drawing => store(s.doc_mut()?, t.clone()),
             }
-            Ok(table_summary(s.doc()?, &t))
+            let mut out = table_summary(s.doc()?, &t);
+            if !notes.is_empty() {
+                out["notes"] = json!(notes);
+            }
+            Ok(out)
         }
         "save" => {
             let name = table_name(cmd, p)?;

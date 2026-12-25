@@ -561,6 +561,37 @@
 	Use for this layout	Utiliser pour cet espace
 	Display plot styles	Afficher les styles de tracé
 	No plot style tables.	Aucune table de styles de tracé.
+	New plot style table	Nouvelle table de styles de tracé
+	Color-dependent (.ctb): a style for each color	Selon la couleur (.ctb) : un style par couleur
+	Named (.stb): styles that layers and objects name	Nommée (.stb) : des styles que les calques et les objets nomment
+	Start from	Partir de
+	No table: object properties	Aucune table : propriétés des objets
+	Save in	Enregistrer dans
+	Plot styles folder: every drawing can use it	Dossier des styles de tracé : tous les dessins peuvent s'en servir
+	This drawing only	Ce dessin seulement
+	Rename {name}	Renommer {name}
+	New name	Nouveau nom
+	Only the file is renamed: drawings that keep a copy of the table keep its old name.	Seul le fichier est renommé : les dessins qui gardent une copie de la table gardent son ancien nom.
+	This drawing's layouts that use the table follow the new name.	Les présentations de ce dessin qui utilisent la table suivent le nouveau nom.
+	Delete {name}?	Supprimer {name} ?
+	The file is removed from the plot styles folder. Undo doesn't bring it back. Drawings that keep a copy of the table still plot with it.	Le fichier est retiré du dossier des styles de tracé. Annuler ne le ramène pas. Les dessins qui gardent une copie de la table tracent toujours avec elle.
+	The table is removed from this drawing. Undo brings it back.	La table est retirée de ce dessin. Annuler la ramène.
+	drawing	dessin
+	folder	dossier
+	Delete...	Supprimer...
+	Saved in the plot styles folder. A layout that chooses it takes a copy into the drawing; later changes to the file don't reach that copy.	Enregistrée dans le dossier des styles de tracé. Une présentation qui la choisit en prend une copie dans le dessin ; les changements suivants du fichier n'atteignent pas cette copie.
+	Kept in this drawing, which plots with it. The plot styles folder has a file of the same name, listed apart.	Gardée dans ce dessin, qui trace avec elle. Le dossier des styles de tracé a un fichier du même nom, listé à part.
+	Kept in this drawing only.	Gardée dans ce dessin seulement.
+	Model: {table}	Modèle : {table}
+	Use for Model	Utiliser pour le modèle
+	Plot styles folder:	Dossier des styles de tracé :
+	Open folder	Ouvrir le dossier
+	There is no plot styles folder here: tables are kept in the drawing.	Il n'y a pas de dossier des styles de tracé ici : les tables sont gardées dans le dessin.
+	Skipped: {why}	Ignoré : {why}
+	Can't open the plot styles folder: {why}	Impossible d'ouvrir le dossier des styles de tracé : {why}
+	Plot style table {name} imported.	Table de styles de tracé {name} importée.
+	Bring in a .ctb or .stb file of another program	Reprendre un fichier .ctb ou .stb d'un autre logiciel
+	Plot style tables (CTB, STB)	Tables de styles de tracé (CTB, STB)
 	A built-in table: editing it keeps an edited copy in the drawing.	Table intégrée : sa modification conserve une copie modifiée dans le dessin.
 	Keep an editable copy of this table in the drawing	Conserver une copie modifiable de cette table dans le dessin
 	Show only colors used in the current drawing	Afficher uniquement les couleurs utilisées dans le dessin
@@ -3240,6 +3271,10 @@ echo	{a}: {b} lm of anti-panic lighting: {c} lm at least are asked (5 per m²)	{
 echo	{a}: {b} m between two anti-panic units: {c} m at most, four times their height	{a} : {b} m entre deux blocs antipanique ; {c} m au plus, quatre fois leur hauteur
 echo	{a}: {b} people: from 20, escape lighting is asked, and no emergency light or exit sign is drawn	{a} : {b} personnes ; à partir de 20, il faut un éclairage d'évacuation, et aucun bloc n'est dessiné
 echo	{a}: the section drawn ({b} mm²) is below the {c} mm² of copper that a power or lighting circuit has at least (NF C 15-100, part 1; article 524 of the 2002 edition)	{a} : la section dessinée ({b} mm²) est sous les {c} mm² de cuivre qu'un circuit de puissance ou d'éclairage a au moins (NF C 15-100, partie 1 ; article 524 de l'édition de 2002)
+echo	{a} style(s) ask for a linetype that has no equal here: the object's is kept.	{a} style(s) demandent un type de ligne sans équivalent ici : celui de l'objet est gardé.
+echo	The table scales the linetypes by {a}: this is not applied.	La table met les types de ligne à l'échelle {a} : ce n'est pas appliqué.
+echo	Only the first {a} styles are read.	Seuls les {a} premiers styles sont lus.
+echo	stylesmanager: plot style table `{a}` already exists	La table de styles de tracé « {a} » existe déjà : renomme ou supprime d'abord celle qui est là.
 echo	Curtain wall {a}: {b} m, {c} panels, {d} m²	Mur-rideau {a} : {b} m, {c} panneaux, {d} m²
 echo	Current settings: Tile = {a} x {b} mm, Underside = {c} m	Paramètres actuels : Dalle = {a} x {b} mm, Sous-face = {c} m
 echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m²	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m²

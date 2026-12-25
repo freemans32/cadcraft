@@ -137,10 +137,51 @@ const LINEWEIGHTS: [f64; 12] = [0.0, 0.09, 0.13, 0.18, 0.25, 0.3, 0.35, 0.5, 0.7
 /// A command to run after the dialog is drawn.
 type Action = Option<(&'static str, Value)>;
 
+/// Whether a file dropped on the window or opened is a plot style table.
+pub(crate) fn is_table_file(name: impl AsRef<std::path::Path>) -> bool {
+    name.as_ref().extension().is_some_and(|e| e.eq_ignore_ascii_case("ctb") || e.eq_ignore_ascii_case("stb"))
+}
+
+/// Bring a table's file in (`{path}` or `{data, name}`): in the plot styles folder, so every drawing can use it, or in the drawing where there is
+/// no folder. A table of that name already there is kept and the user told. The manager then shows the new table.
+pub(crate) fn import(app: &mut CadApp, file: &Value) -> Result<Value, String> {
+    let folder = cadcraft_engine::cmd::plotstyle_folder::location().is_some();
+    let mut p = json!({ "action": "load", "where": if folder { FOLDER } else { DRAWING }, "replace": false });
+    if let (Some(p), Some(file)) = (p.as_object_mut(), file.as_object()) {
+        p.extend(file.clone());
+    }
+    let r = app.run("stylesmanager", p);
+    match &r {
+        Ok(v) => {
+            let name = v.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+            let mut said = vec![crate::tf!("Plot style table {name} imported.", name = name.as_str())];
+            said.extend(v.get("notes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
+            for line in &said {
+                app.session.echo(line.clone());
+            }
+            app.set_status(said.join(" "));
+            app.ui.imported_plot_style = Some(name);
+            if !app.ui.dialog.as_deref().is_some_and(|d| d.starts_with("stylesmanager")) {
+                app.ui.dialog = Some("stylesmanager".into());
+            }
+        }
+        Err(e) => app.set_status(e.clone()),
+    }
+    r
+}
+
 /// The manager, shown as dialog `name`: `stylesmanager`, or `stylesmanager:<dialog>` when it was
 /// opened from that dialog's plot style table menu ([`open_from`]), which comes back when it closes.
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool) {
+    if let Some(name) = app.ui.imported_plot_style.take() {
+        set_temp(ctx, "pstyle_sel", name);
+        set_temp(ctx, "pstyle_where", if cadcraft_engine::cmd::plotstyle_folder::location().is_some() { FOLDER } else { DRAWING }.to_string());
+    }
     let mut action = window(app, ctx, open);
+    if temp::<bool>(ctx, "pstyle_import") == Some(true) {
+        set_temp(ctx, "pstyle_import", false);
+        let _ = app.pick_then(crate::Pick::PlotStyle, |app, path| import(app, &json!({ "path": path })));
+    }
     if action.is_none() {
         action = pop_window(app, ctx);
     }
@@ -461,6 +502,7 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let mut new_style = temp::<String>(ctx, "pstyle_new").unwrap_or_default();
     let mut only_used = temp::<bool>(ctx, "pstyle_used").unwrap_or(false);
     let mut open_folder: Option<String> = None;
+    let can_import = app.services.pick_plot_style.is_some();
     let mut action: Action = None;
     let set = |table: &str, style: Value| Some(("stylesmanager", json!({ "action": "set", "name": table, "style": style })));
     egui::Window::new(title).id(egui::Id::unique("Plot Style Manager")).open(open).default_size(vec2(760.0, 460.0)).resizable(true).show(ctx, |ui| {
@@ -484,6 +526,9 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                     POP,
                     Pop::New(NewForm { named: named_sel, from: sel.clone(), from_where: (place != BUILTIN).then_some(place), folder: folder.is_some(), ..NewForm::default() }),
                 );
+            }
+            if can_import && ui.add_enabled(!busy, egui::Button::new(crate::tl!("Import..."))).on_hover_text(crate::tl!("Bring in a .ctb or .stb file of another program")).clicked() {
+                set_temp(ctx, "pstyle_import", true);
             }
             if ui.add_enabled(!busy && (in_folder || in_drawing), egui::Button::new(crate::tl!("Rename..."))).clicked() {
                 set_temp(ctx, POP, Pop::Rename { from: sel.clone(), to: sel.clone(), folder: in_folder, error: String::new() });
