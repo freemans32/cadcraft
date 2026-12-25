@@ -5375,6 +5375,11 @@ echo	IFC: {a} other objects (stairs, furniture, equipment…) are not read.	IFC 
 echo	IFC: the use of {a} rooms is not known: they are taken as offices with nobody in them, check them.	IFC : l'usage de {a} locaux n'est pas connu : ils sont pris comme des bureaux sans personne, à vérifier.
 echo	IFC: {a} rooms have a temperature, a flow or a number of people that cannot be used: it is left out.	IFC : {a} locaux ont une température, un débit ou un nombre de personnes inutilisable : il est laissé de côté.
 echo	IFC: {a} objects of the networks and equipment.	IFC : {a} objets des réseaux et équipements.
+echo	IFC: {a} ducts and pipes are only outlines: they bend, or what they are or carry is not known.	IFC : {a} gaines et tuyaux ne sont que des contours : ils se plient, ou ce qu'ils sont ou transportent n'est pas connu.
+echo	IFC: {a} vertical ducts and pipes are only outlines: they go through no floor.	IFC : {a} gaines et tuyaux verticaux ne sont que des contours : ils ne traversent aucun plancher.
+echo	IFC: {a} pipes are of no size of steel: they are taken as copper, check them.	IFC : {a} tuyaux n'ont pas une taille d'acier : ils sont pris en cuivre, à vérifier.
+echo	IFC: {a} ducts and terminals do not say their air: they are taken as supply air.	IFC : {a} gaines et bouches ne disent pas leur air : elles sont prises en soufflage.
+echo	IFC: {a} terminals do not say their flow: it is supposed at 2.5 m/s in their neck, check it.	IFC : {a} bouches ne disent pas leur débit : il est supposé à 2,5 m/s dans leur col, à vérifier.
 echo	IFC: {a} columns and beams.	IFC : {a} poteaux et poutres.
 echo	IFC: {a} columns and beams are only outlines: they slope, or their section is not in the library.	IFC : {a} poteaux et poutres ne sont que des contours : ils sont en pente, ou leur section n'est pas dans la bibliothèque.
 echo	IFC: {a} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.	IFC : {a} murs ont une seule couche, le fichier n'en donnant pas qui leur aille : donnez leurs couches pour calculer leur U.

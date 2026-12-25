@@ -5,9 +5,8 @@
 //! inverters as transformers of the inverter type), each a swept solid (an extruded outline, or a profile
 //! along a run) in millimetres, with a property set that says its layer and its handle. They sit on one building storey of one building on one site.
 //!
-//! What is not: the roofs (their planes are not solids here), the junctions of walls (each piece is written as it is, overlapping at the corners), the
-//! openings as voids in the walls (the doors and windows are written in their place, the wall is not cut), the slopes of slabs and ducts, materials and
-//! the other property sets. The file is written from the public description of the schema; it was not checked by a viewer, and says so in its header.
+//! What is not: the junctions of walls (each piece is written as it is, overlapping at the corners), the slopes of ducts and pipes, the fittings
+//! between runs. The file is written from the public description of the schema; it was not checked by a viewer, and says so in its header.
 //!
 //! The entity numbers, the coordinates and the identifiers are made from the drawing alone: the same drawing gives the same file.
 
@@ -20,11 +19,11 @@ use crate::ventilation::{
 };
 use crate::{Drawing, EntityKind, Handle, OpeningKind, OpeningParams, Result, level_of, opening_of, wall_of};
 
-/// Most building elements one file holds.
 /// The property that keeps the whole of a CADCraft object, for CADCraft to read it back as it was.
 pub const IFC_DATA_PROPERTY: &str = "CADCraftData";
 /// The property that keeps the scale of a mirrored or stretched object: "x y".
 pub const IFC_SCALE_PROPERTY: &str = "CADCraftScale";
+/// Most building elements one file holds.
 const MAX_ELEMENTS: usize = 200_000;
 /// The altitude a terminal or a run is given when nothing says where it is, mm (as a section puts it), and the height of a space, mm.
 const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
@@ -698,7 +697,7 @@ impl Drawing {
                 cx.element(("IFCDUCTSEGMENT", "$", ""), &format!("Duct {}", p.size_label()), h, layer, &solids)
             })
         } else if let Some((p, a, b)) = self.pipe_ends(h) {
-            let diameter = p.dn_mm + 2.0 * p.insulation_mm;
+            let diameter = p.outer_diameter_mm() + 2.0 * p.insulation_mm;
             let z = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM) + diameter / 2.0;
             cx.placed(a * mm, rot, |cx| {
                 let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, Some(diameter), (0.0, 0.0)).into_iter().collect();
@@ -759,7 +758,8 @@ impl Drawing {
         } else if let Some(p) = crate::trunking_of(e) {
             let z = p.level_mm.unwrap_or(0.0);
             let solids = match p.rise_mm {
-                Some(rise) => cx.boxed(Vec2::ZERO, 0.0, p.width_mm, p.height_mm, z + rise.min(0.0), rise.abs()),
+                // Its back is on its point, as its symbol shows it.
+                Some(rise) => cx.boxed(Vec2::Y * (p.height_mm / 2.0), 0.0, p.width_mm, p.height_mm, z + rise.min(0.0), rise.abs()),
                 None => cx.boxed(Vec2::X * (p.length * mm / 2.0), 0.0, p.length * mm, p.width_mm, z, p.height_mm),
             };
             cx.element(("IFCCABLECARRIERSEGMENT", ".CABLETRUNKINGSEGMENT.", ""), "Trunking", h, layer, &solids)
