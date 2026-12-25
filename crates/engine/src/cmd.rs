@@ -13,6 +13,7 @@ mod control;
 mod curtain;
 mod design;
 mod elevator;
+mod isoview;
 mod sprinkler;
 mod dimstyle_cli;
 mod dimstyles;
@@ -369,6 +370,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(north::specs());
         v.extend(design::specs());
         v.extend(elevator::specs());
+        v.extend(isoview::specs());
         v.extend(sprinkler::specs());
         v.extend(titleblock::specs());
         v.push(sheetset::spec());

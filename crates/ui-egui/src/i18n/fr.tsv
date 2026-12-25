@@ -6265,3 +6265,24 @@ echo	Sprinklers placed: {a} in {b} rooms	Sprinklers posés : {a} dans {b} pièce
 echo	Sprinklers: {a} room(s) to correct of {b}	Sprinklers : {a} pièce(s) à corriger sur {b}
 echo	… and {a} more	… et {a} autres
 	Hazard	Risque
+	Isometric View	Vue isométrique
+	Edit Isometric View	Modifier la vue isométrique
+	Click a pipe or a duct, then Enter, then where the view goes: its whole network is drawn in three dimensions with its sizes, lengths and altitudes. The view follows the plan.	Cliquez sur un tuyau ou une gaine, puis Entrée, puis l'endroit de la vue : tout son réseau est dessiné en trois dimensions avec ses tailles, ses longueurs et ses altitudes. La vue suit le plan.
+	Seen from	Vue depuis
+	First corner	Premier coin
+	Second corner	Deuxième coin
+	Third corner	Troisième coin
+	Fourth corner	Quatrième coin
+	Shows	Montre
+	The whole network	Tout le réseau
+	The runs chosen	Les tronçons choisis
+	Text height (mm)	Hauteur du texte (mm)
+	Select a pipe or a duct (one alone shows its whole network)	Sélectionnez un tuyau ou une gaine (un seul montre tout son réseau)
+	Specify the lower left corner of the view	Indiquez le coin inférieur gauche de la vue
+	That is not a duct or a pipe.	Ce n'est ni une gaine ni un tuyau.
+	Give the pipes or ducts their altitude in Properties: a run with none is drawn at the level of the one it meets.	Donnez leur altitude aux tuyaux ou aux gaines dans Propriétés : un tronçon qui n'en a pas est dessiné au niveau de celui qu'il rejoint.
+	Start the tool, click a pipe or a duct and press Enter. One run alone shows every run joined to it, of the same service; the supply and the return each have their view. Several runs show just those.	Lancez l'outil, cliquez sur un tuyau ou une gaine et appuyez sur Entrée. Un seul tronçon montre tous ceux qui lui sont reliés, du même service ; l'aller et le retour ont chacun leur vue. Plusieurs tronçons ne montrent qu'eux.
+	Turn changes the corner it is seen from; then click where the lower left corner of the view goes. Each length is written with its size, each change of level is drawn as a vertical with its height, and the altitudes are written at the ends.	Turn change le coin d'où on regarde ; cliquez ensuite où va le coin inférieur gauche de la vue. Chaque longueur est écrite avec sa taille, chaque changement de niveau est dessiné par une verticale avec sa hauteur, et les altitudes sont écrites aux extrémités.
+	The three directions are at their true length: measure along them. The view follows the plan: move a pipe, change its altitude or add one, and it is drawn again. Its corner, its texts and what it shows are in Properties.	Les trois directions sont à leur vraie longueur : mesurez le long d'elles. La vue suit le plan : déplacez un tuyau, changez son altitude ou ajoutez-en un, et elle est redessinée. Son coin, ses textes et ce qu'elle montre sont dans Propriétés.
+echo	Isometric view: {a} runs, {b} changes of level, {c} m	Vue isométrique : {a} tronçons, {b} changements de niveau, {c} m
+echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else at zero. Type it in Properties.	{a} tronçon(s) n'ont pas d'altitude : dessinés au niveau de celui qu'ils rejoignent, sinon à zéro. Tapez-la dans Propriétés.

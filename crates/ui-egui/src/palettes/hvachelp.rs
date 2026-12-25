@@ -509,6 +509,16 @@ const HELPS: &[Help] = &[
         figures: &[("", sprinkler_fig)],
     },
     Help {
+        id: "Isometric View",
+        steps: &[
+            "Give the pipes or ducts their altitude in Properties: a run with none is drawn at the level of the one it meets.",
+            "Start the tool, click a pipe or a duct and press Enter. One run alone shows every run joined to it, of the same service; the supply and the return each have their view. Several runs show just those.",
+            "Turn changes the corner it is seen from; then click where the lower left corner of the view goes. Each length is written with its size, each change of level is drawn as a vertical with its height, and the altitudes are written at the ends.",
+            "The three directions are at their true length: measure along them. The view follows the plan: move a pipe, change its altitude or add one, and it is drawn again. Its corner, its texts and what it shows are in Properties.",
+        ],
+        figures: &[("", iso_fig)],
+    },
+    Help {
         id: "Circuit Legend",
         steps: &[
             "Start the tool and click where the upper left corner of the legend goes.",
@@ -1031,7 +1041,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 65);
+        assert_eq!(HELPS.len(), 66);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1642,6 +1652,19 @@ fn sprinkler_fig(p: &Painter, r: Rect) {
     text(p, at(0.75, 0.5), "≤ 12 m²", red);
 }
 
+fn iso_fig(p: &Painter, r: Rect) {
+    let at = frac(r);
+    let blue = Color32::from_rgb(0x4a, 0x9e, 0xff);
+    let way = [at(0.1, 0.55), at(0.35, 0.85), at(0.35, 0.4), at(0.65, 0.1)];
+    p.add(egui::Shape::line(way.to_vec(), Stroke::new(1.8, blue)));
+    p.line_segment([at(0.5, 0.25), at(0.75, 0.55)], Stroke::new(1.8, blue));
+    text(p, at(0.24, 0.6), "Ø22  4.00 m", Color32::WHITE);
+    text(p, at(0.37, 0.52), "2.20 m", Color32::WHITE);
+    text(p, at(0.67, 0.12), "+2.60", Color32::WHITE);
+    text(p, at(0.37, 0.88), "+0.40", Color32::WHITE);
+    text(p, at(0.77, 0.58), "Ø16  2.50 m", Color32::WHITE);
+}
+
 fn single_line_fig(p: &Painter, r: Rect) {
     let at = frac(r);
     p.line_segment([at(0.5, 0.05), at(0.5, 0.22)], Stroke::new(1.6, Color32::WHITE));
@@ -1849,6 +1872,7 @@ mod coverage_tests {
             "Check Lighting",
             "Check Emergency Lighting",
             "Sprinklers",
+            "Isometric View",
             "Circuit Legend",
             "Single-Line Diagram",
             "Electrical Riser",
