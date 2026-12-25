@@ -46,7 +46,7 @@ pub fn current() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FOLDER, XDG_FOLDER, platform};
+    use super::platform;
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -63,16 +63,16 @@ mod tests {
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn linux_and_bsd_follow_xdg_config_home() {
-        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/home/u")])), Some(PathBuf::from("/x").join(XDG_FOLDER)));
-        assert_eq!(platform(env(&[("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config").join(XDG_FOLDER)));
+        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/home/u")])), Some(PathBuf::from("/x").join(super::XDG_FOLDER)));
+        assert_eq!(platform(env(&[("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config").join(super::XDG_FOLDER)));
         // The XDG spec says a relative XDG_CONFIG_HOME is ignored.
-        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config").join(XDG_FOLDER)));
+        assert_eq!(platform(env(&[("XDG_CONFIG_HOME", "rel"), ("HOME", "/home/u")])), Some(PathBuf::from("/home/u/.config").join(super::XDG_FOLDER)));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn macos_uses_application_support() {
-        assert_eq!(platform(env(&[("HOME", "/Users/u")])), Some(PathBuf::from("/Users/u/Library/Application Support").join(FOLDER)));
+        assert_eq!(platform(env(&[("HOME", "/Users/u")])), Some(PathBuf::from("/Users/u/Library/Application Support").join(super::FOLDER)));
     }
 
     #[cfg(windows)]
@@ -80,7 +80,7 @@ mod tests {
     fn windows_uses_appdata() {
         assert_eq!(
             platform(env(&[("APPDATA", "C:\\Users\\u\\AppData\\Roaming")])),
-            Some(PathBuf::from("C:\\Users\\u\\AppData\\Roaming").join("CADCraft"))
+            Some(PathBuf::from("C:\\Users\\u\\AppData\\Roaming").join(super::FOLDER))
         );
     }
 }

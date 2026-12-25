@@ -6046,7 +6046,6 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	Steel deck	Bac acier
 	Vapour barrier	Pare-vapeur
 	Polyurethane	Polyuréthane
-	Gravel	Gravier
 	The thickness of a slab with a style is that of its layers: change the style, or take it off.	L'épaisseur d'une dalle qui a un style est celle de ses couches : change le style, ou enlève-le.
 	Only a roof slab has an overhang.	Seule une dalle de toiture a un débord.
 echo	Slab style: {a}	Style de dalle : {a}
