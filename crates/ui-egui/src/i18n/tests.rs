@@ -210,7 +210,9 @@ fn every_marked_text_has_its_french_line() {
     let mut files = Vec::new();
     module_files(&src, &mut files);
     files.retain(|f| !f.starts_with(src.join("i18n")));
-    let missing = unlisted_literals("fr", files, &["crate::tl!(", "crate::tf!(", "crate::i18n::t("]);
+    let mut missing = unlisted_literals("fr", files, &["crate::tl!(", "crate::tf!(", "crate::i18n::t("]);
+    missing.extend(missing_property_labels("fr"));
+    missing.extend(missing_commands_menus_tools_and_snap_labels("fr"));
     assert!(missing.is_empty(), "add them to i18n/fr.tsv: {missing:#?}");
 }
 

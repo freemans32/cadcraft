@@ -98,7 +98,7 @@ fn notice(app: &mut CadApp, ctx: &egui::Context) {
     let Some(message) = app.fault.message.clone() else { return };
     let t = Tokens::get();
     let mut dismiss = false;
-    egui::Window::new("Internal error")
+    egui::Window::new(crate::tl!("Internal error"))
         .id(egui::Id::unique("cc_fault_notice"))
         .collapsible(false)
         .resizable(false)
@@ -107,7 +107,7 @@ fn notice(app: &mut CadApp, ctx: &egui::Context) {
             ui.set_width(440.0);
             ui.label(crate::i18n::t("Part of CADCraft failed, and the app kept running."));
             ui.label(saved_text(app.fault.autosaved));
-            ui.label(RichText::new("Save your work and restart CADCraft.").strong());
+            ui.label(RichText::new(crate::tl!("Save your work and restart CADCraft.")).strong());
             ui.add_space(4.0);
             details(ui, t, &message);
             // A row just as tall as the button (a plain right-to-left layout takes the rest).
@@ -125,7 +125,7 @@ fn notice(app: &mut CadApp, ctx: &egui::Context) {
 /// All that's left once the interface keeps panicking.
 fn broken_window(app: &CadApp, ctx: &egui::Context) {
     let t = Tokens::get();
-    egui::Window::new("CADCraft has to close")
+    egui::Window::new(crate::tl!("CADCraft has to close"))
         .id(egui::Id::unique("cc_fault_broken"))
         .collapsible(false)
         .resizable(false)
@@ -134,7 +134,7 @@ fn broken_window(app: &CadApp, ctx: &egui::Context) {
             ui.set_width(440.0);
             ui.label(crate::i18n::t("Part of CADCraft keeps failing, so it can't continue."));
             ui.label(saved_text(app.fault.autosaved));
-            ui.label(RichText::new("Drawing Recovery offers them at the next start.").strong());
+            ui.label(RichText::new(crate::tl!("Drawing Recovery offers them at the next start.")).strong());
             ui.add_space(4.0);
             if let Some(message) = &app.fault.message {
                 details(ui, t, message);

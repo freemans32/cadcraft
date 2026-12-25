@@ -111,7 +111,7 @@ fn set_temp<T: Clone + Send + Sync + 'static>(ctx: &egui::Context, id: &str, v: 
 }
 
 fn no_drawing(ctx: &egui::Context, title: &str, open: &mut bool) {
-    egui::Window::new(title).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+    egui::Window::new(crate::i18n::t(title)).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
         ui.label(crate::i18n::t("Open a drawing first."));
     });
 }
@@ -141,7 +141,7 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     let mut pick_lin = false;
     egui::Window::new(crate::i18n::t("Linetype Manager")).open(open).default_size(vec2(520.0, 360.0)).resizable(true).show(ctx, |ui| {
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("ltmgr_load").selected_text("Load...").width(110.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("ltmgr_load").selected_text(crate::tl!("Load...")).width(110.0).show_ui(ui, |ui| {
                 if library.is_empty() {
                     ui.label(crate::i18n::t("Every library linetype is loaded."));
                 } else if ui.selectable_label(false, crate::i18n::t("All")).clicked() {
@@ -161,15 +161,15 @@ fn linetype(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                 }
             });
             let is_current = sel.eq_ignore_ascii_case(&current);
-            if ui.add_enabled(!is_current, egui::Button::new("Current")).on_hover_text(crate::i18n::t("Draw new objects with the selected linetype")).clicked() {
+            if ui.add_enabled(!is_current, egui::Button::new(crate::tl!("Current"))).on_hover_text(crate::i18n::t("Draw new objects with the selected linetype")).clicked() {
                 action = Some(("linetype", json!({ "current": sel })));
             }
         });
-        ui.label(RichText::new(format!("Current linetype: {current}")).color(t.text_dim));
+        ui.label(RichText::new(crate::tf!("Current linetype: {current}", current = current)).color(t.text_dim));
         ui.separator();
         egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
             egui::Grid::new("ltmgr_grid").striped(true).num_columns(3).spacing(vec2(16.0, 4.0)).show(ui, |ui| {
-                for h in ["Linetype", "Appearance", "Description"] {
+                for h in [crate::tl!("Linetype"), crate::tl!("Appearance"), crate::tl!("Description")] {
                     ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
@@ -419,8 +419,8 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
     let mut new_name = temp::<String>(ctx, &new_key).unwrap_or_default();
     let mut err_msg = temp::<Option<String>>(ctx, &err_key).flatten().or_else(|| temp::<String>(ctx, &err_key));
     let mut action = None;
-    egui::Window::new(title).open(open).default_size(vec2(540.0, 320.0)).resizable(true).show(ctx, |ui| {
-        ui.label(RichText::new(format!("Current style: {current}")).color(t.text_dim));
+    egui::Window::new(crate::i18n::t(title)).open(open).default_size(vec2(540.0, 320.0)).resizable(true).show(ctx, |ui| {
+        ui.label(RichText::new(crate::tf!("Current style: {current}", current = current)).color(t.text_dim));
         ui.separator();
         ui.columns(2, |cols| {
             let [left, right] = cols else { return };
@@ -437,7 +437,7 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                     }
                 }
             });
-            if left.add_enabled(!sel.eq_ignore_ascii_case(current), egui::Button::new("Set Current")).clicked() {
+            if left.add_enabled(!sel.eq_ignore_ascii_case(current), egui::Button::new(crate::tl!("Set Current"))).clicked() {
                 action = Some((cmd, json!({ "name": sel })));
                 err_msg = None;
             }
@@ -445,14 +445,14 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                 ui.add(egui::TextEdit::singleline(&mut new_name).hint_text(crate::i18n::t("New style name")).desired_width(120.0)).on_hover_text(crate::i18n::t("New style name"));
                 let name = new_name.trim().to_string();
                 let ok = !name.is_empty() && !styles.iter().any(|s| s.name.eq_ignore_ascii_case(&name));
-                if ui.add_enabled(ok, egui::Button::new("New")).clicked() {
+                if ui.add_enabled(ok, egui::Button::new(crate::tl!("New"))).clicked() {
                     action = Some((cmd, json!({ "name": name, "current": false })));
                     sel = name;
                     new_name.clear();
                     err_msg = None;
                 }
             });
-            right.label(RichText::new(format!("Properties of {sel}")).strong());
+            right.label(RichText::new(crate::tf!("Properties of {sel}", sel = sel)).strong());
             if let Some(err) = &err_msg {
                 right.colored_label(t.warn, err);
             }
@@ -462,7 +462,7 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                     for f in &style.fields {
                         let change = match f {
                             Field::Num(key, label, v, rule) => {
-                                let field_label = ui.label(*label);
+                                let field_label = ui.label(crate::i18n::t(label));
                                 if let Some(parsed) = parse_num_field(ui, (cmd, &style.name, *key), *v, Some(field_label.id)) {
                                     match parsed {
                                         Ok(raw) => match rule.validate(raw) {
@@ -471,12 +471,12 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                                                 Some((*key, json!(valid)))
                                             }
                                             Err(why) => {
-                                                err_msg = Some(format!("{label}: {why}"));
+                                                err_msg = Some(format!("{}: {}", crate::i18n::t(label), crate::i18n::t(why)));
                                                 None
                                             }
                                         },
                                         Err(()) => {
-                                            err_msg = Some(format!("{label}: Enter a valid number"));
+                                            err_msg = Some(format!("{}: {}", crate::i18n::t(label), crate::tl!("Enter a valid number")));
                                             None
                                         }
                                     }
@@ -487,13 +487,13 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
                             Field::Bool(key, label, v) => {
                                 ui.label("");
                                 let mut b = *v;
-                                ui.checkbox(&mut b, *label).changed().then(|| {
+                                ui.checkbox(&mut b, crate::i18n::t(label)).changed().then(|| {
                                     err_msg = None;
                                     (*key, json!(b))
                                 })
                             }
                             Field::Choice(key, label, v, choices) => {
-                                ui.label(*label);
+                                ui.label(crate::i18n::t(label));
                                 let mut picked = None;
                                 egui::ComboBox::from_id_salt((cmd, *key)).selected_text(v.as_str()).show_ui(ui, |ui| {
                                     for c in choices.iter() {

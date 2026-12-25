@@ -51,7 +51,7 @@ fn fmt_num(v: f64) -> String {
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<(&'static str, Value)> {
     let t = Tokens::get();
     let Ok(d) = app.session.doc() else {
-        egui::Window::new("Block Attribute Manager").open(open).collapsible(false).resizable(false).show(ctx, |ui| {
+        egui::Window::new(crate::tl!("Block Attribute Manager")).open(open).collapsible(false).resizable(false).show(ctx, |ui| {
             ui.label(crate::i18n::t("Open a drawing first."));
         });
         return None;
@@ -96,7 +96,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
         }
         Some(("battman", p))
     };
-    egui::Window::new("Block Attribute Manager").open(open).default_width(460.0).resizable(false).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("Block Attribute Manager")).open(open).default_width(460.0).resizable(false).show(ctx, |ui| {
         if blocks.is_empty() {
             ui.label(crate::i18n::t("This drawing has no blocks with attributes."));
             return;
@@ -111,13 +111,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
                     }
                 }
             });
-            ui.label(RichText::new(format!("Found in drawing: {refs}")).color(t.text_dim));
+            ui.label(RichText::new(crate::tf!("Found in drawing: {refs}", refs = refs)).color(t.text_dim));
         });
         ui.separator();
         {
             egui::ScrollArea::vertical().max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
                 egui::Grid::new("battman_grid").striped(true).num_columns(4).spacing(vec2(16.0, 4.0)).show(ui, |ui| {
-                    for h in ["Tag", "Prompt", "Default", "Modes"] {
+                    for h in [crate::tl!("Tag"), crate::tl!("Prompt"), crate::tl!("Default"), crate::tl!("Modes")] {
                         ui.label(RichText::new(h).strong());
                     }
                     ui.end_row();
@@ -139,20 +139,20 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Option<
                 }
                 let picked = sel.clone().unwrap_or_default();
                 let i = rows.iter().position(|r| r.tag == picked);
-                if ui.add_enabled(i.is_some_and(|i| i > 0), egui::Button::new("Move Up")).clicked() {
+                if ui.add_enabled(i.is_some_and(|i| i > 0), egui::Button::new(crate::tl!("Move Up"))).clicked() {
                     action = act(json!({ "name": block, "action": "up", "tag": picked }), apply);
                 }
-                if ui.add_enabled(i.is_some_and(|i| i + 1 < rows.len()), egui::Button::new("Move Down")).clicked() {
+                if ui.add_enabled(i.is_some_and(|i| i + 1 < rows.len()), egui::Button::new(crate::tl!("Move Down"))).clicked() {
                     action = act(json!({ "name": block, "action": "down", "tag": picked }), apply);
                 }
-                if ui.add_enabled(i.is_some(), egui::Button::new("Remove")).clicked() {
+                if ui.add_enabled(i.is_some(), egui::Button::new(crate::tl!("Remove"))).clicked() {
                     action = act(json!({ "name": block, "action": "remove", "tag": picked }), apply);
                 }
             });
         }
         ui.separator();
         if let Some(r) = sel.as_ref().and_then(|s| rows.iter().find(|r| r.tag == *s)) {
-            ui.label(RichText::new(format!("Edit attribute {}", r.tag)).strong());
+            ui.label(RichText::new(crate::tf!("Edit attribute {tag}", tag = r.tag)).strong());
             let edit = |key: &str, v: Value| json!({ "name": block, "action": "edit", "tag": r.tag, key: v });
             egui::Grid::new("battman_edit").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
                 let label = ui.label(crate::i18n::t("Tag"));
