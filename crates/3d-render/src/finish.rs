@@ -147,6 +147,8 @@ pub static FINISHES: &[Finish] = &[
     f("grass", "Grass", &[ExteriorFloor], (1800.0, 1800.0), 1.8, |u, v| grass(u, v, [0.30, 0.44, 0.17], [0.42, 0.50, 0.22])),
     // ---------- the program's own: not offered ----------
     f("ceiling", "", &[], (600.0, 600.0), 0.3, |u, v| tiles(u, v, (1.0, 1.0), [0.93, 0.93, 0.92], 0.01, [0.70, 0.70, 0.70], 0.012)),
+    f("ceilingLong", "", &[], (1200.0, 600.0), 0.3, |u, v| tiles(u, v, (1.0, 1.0), [0.93, 0.93, 0.92], 0.01, [0.70, 0.70, 0.70], 0.012)),
+    f("ceilingDeep", "", &[], (600.0, 1200.0), 0.3, |u, v| tiles(u, v, (1.0, 1.0), [0.93, 0.93, 0.92], 0.01, [0.70, 0.70, 0.70], 0.012)),
     f("frame", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.88, 0.89, 0.90], 0.5)),
     f("casing", "", &[], (800.0, 800.0), 0.05, |u, v| grained([0.92, 0.92, 0.90], u, v, 0.008)),
     f("dark", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.13, 0.14, 0.15], 0.5)),
@@ -203,6 +205,17 @@ pub fn of(name: &str) -> u8 {
 /// Finish number `k`.
 pub fn finish(k: u8) -> Option<&'static Finish> {
     FINISHES.get(usize::from(k).checked_sub(1)?)
+}
+
+/// The false ceiling whose tiles are nearest to `x` by `y`, mm.
+pub(crate) fn ceiling(x: f64, y: f64) -> u8 {
+    of(if x > 1.5 * y {
+        "ceilingLong"
+    } else if y > 1.5 * x {
+        "ceilingDeep"
+    } else {
+        "ceiling"
+    })
 }
 
 /// The finish chosen for `place` in an object's extended data.

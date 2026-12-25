@@ -875,7 +875,7 @@ impl Scene {
                 None => self.trunking(&p, (a, b), &mouths(&looks.trays, floor_of(d, e), &p, (a, b), p.straight_range()), mm, (k, h)),
             }
         } else if let Some(c) = ceiling_of(e) {
-            self.brush = of("ceiling");
+            self.brush = finish::ceiling(c.tile_x_mm, c.tile_y_mm);
             let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
             self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);
         } else if let Some(c) = curtain_of(e) {
