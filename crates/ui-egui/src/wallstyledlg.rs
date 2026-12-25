@@ -14,6 +14,8 @@ use crate::theme::Tokens;
 /// The dialog while open.
 #[derive(Clone, Debug, Default)]
 pub struct WallStyleDlgState {
+    /// The styles of the slabs instead of those of the walls.
+    pub slab: bool,
     /// The style the list has selected, by name.
     pub selected: String,
     /// The selected style as edited, and as it was when loaded.
@@ -36,23 +38,37 @@ const FUNCTIONS: [(ComponentFunction, &str); 5] = [
 
 /// Open the dialog; open already, bring it forward.
 pub fn open(app: &mut CadApp) {
+    open_for(app, false);
+}
+
+/// The same for the styles of the slabs (SLABSTYLEEDIT).
+pub fn open_slabs(app: &mut CadApp) {
+    open_for(app, true);
+}
+
+fn open_for(app: &mut CadApp, slab: bool) {
     if app.ui.dialog.as_deref() == Some("wallstyles")
-        && let Some(st) = app.wall_style_dlg.as_mut()
+        && let Some(st) = app.wall_style_dlg.as_mut().filter(|st| st.slab == slab)
     {
         st.raise = true;
         return;
     }
-    app.wall_style_dlg = Some(WallStyleDlgState::default());
+    app.wall_style_dlg = Some(WallStyleDlgState { slab, ..Default::default() });
     app.ui.dialog = Some("wallstyles".into());
 }
 
-fn styles(app: &CadApp) -> Vec<WallStyle> {
-    app.session.doc().map(|d| d.available_wall_styles()).unwrap_or_default()
+fn styles(app: &CadApp, slab: bool) -> Vec<WallStyle> {
+    app.session.doc().map(|d| if slab { d.available_slab_styles() } else { d.available_wall_styles() }).unwrap_or_default()
 }
 
 /// Whether the drawing holds a style of its own named `name` (a standard style is not deleted).
-fn in_drawing(app: &CadApp, name: &str) -> bool {
-    app.session.doc().is_ok_and(|d| d.wall_style(name).is_some())
+fn in_drawing(app: &CadApp, slab: bool, name: &str) -> bool {
+    app.session.doc().is_ok_and(|d| if slab { d.slab_style(name) } else { d.wall_style(name) }.is_some())
+}
+
+/// The command that changes the styles shown.
+fn command(slab: bool) -> &'static str {
+    if slab { "slabstyleedit" } else { "wallstyleedit" }
 }
 
 fn load(st: &mut WallStyleDlgState, style: &WallStyle) {
@@ -76,17 +92,18 @@ fn call(style: &WallStyle) -> Value {
 pub fn apply(app: &mut CadApp) {
     let Some(st) = app.wall_style_dlg.as_ref() else { return };
     let (Some(draft), Some(loaded)) = (st.draft.clone(), st.loaded.clone()) else { return };
-    let mut params = call(&draft);
+    let (slab, mut params) = (st.slab, call(&draft));
+    let cmd = command(slab);
     let renamed = !draft.name.eq_ignore_ascii_case(&loaded.name);
-    let result = if renamed && in_drawing(app, &loaded.name) {
-        app.run("wallstyleedit", json!({ "name": loaded.name, "rename": draft.name })).and_then(|_| app.run("wallstyleedit", params))
+    let result = if renamed && in_drawing(app, slab, &loaded.name) {
+        app.run(cmd, json!({ "name": loaded.name, "rename": draft.name })).and_then(|_| app.run(cmd, params))
     } else {
         if renamed {
             params["copyFrom"] = json!(loaded.name);
         }
-        app.run("wallstyleedit", params)
+        app.run(cmd, params)
     };
-    let fresh = styles(app).into_iter().find(|s| s.name.eq_ignore_ascii_case(&draft.name));
+    let fresh = styles(app, slab).into_iter().find(|s| s.name.eq_ignore_ascii_case(&draft.name));
     let Some(st) = app.wall_style_dlg.as_mut() else { return };
     match result {
         Ok(_) => {
@@ -101,9 +118,10 @@ pub fn apply(app: &mut CadApp) {
 
 /// New style `name`, a copy of the selected one.
 pub fn create(app: &mut CadApp, name: &str) {
-    let Some(from) = app.wall_style_dlg.as_ref().map(|s| s.selected.clone()).filter(|s| !s.is_empty()) else { return };
-    let result = app.run("wallstyleedit", json!({ "name": name.trim(), "copyFrom": from }));
-    let fresh = styles(app).into_iter().find(|s| s.name.eq_ignore_ascii_case(name.trim()));
+    let Some((slab, from)) = app.wall_style_dlg.as_ref().map(|s| (s.slab, s.selected.clone())).filter(|s| !s.1.is_empty()) else { return };
+    let cmd = command(slab);
+    let result = app.run(cmd, json!({ "name": name.trim(), "copyFrom": from }));
+    let fresh = styles(app, slab).into_iter().find(|s| s.name.eq_ignore_ascii_case(name.trim()));
     let Some(st) = app.wall_style_dlg.as_mut() else { return };
     match result {
         Ok(_) => {
@@ -118,9 +136,10 @@ pub fn create(app: &mut CadApp, name: &str) {
 }
 
 pub fn delete(app: &mut CadApp) {
-    let Some(name) = app.wall_style_dlg.as_ref().map(|s| s.selected.clone()).filter(|s| !s.is_empty()) else { return };
-    let result = app.run("wallstyleedit", json!({ "delete": name }));
-    let first = styles(app).into_iter().next();
+    let Some((slab, name)) = app.wall_style_dlg.as_ref().map(|s| (s.slab, s.selected.clone())).filter(|s| !s.1.is_empty()) else { return };
+    let cmd = command(slab);
+    let result = app.run(cmd, json!({ "delete": name }));
+    let first = styles(app, slab).into_iter().next();
     let Some(st) = app.wall_style_dlg.as_mut() else { return };
     match result {
         Ok(_) => {
@@ -147,7 +166,7 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
     egui::ScrollArea::both().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
         egui::Grid::new("wallstyle_layers").striped(true).num_columns(10).show(ui, |ui| {
             let mut head = Vec::new();
-            for h in ["", "Layer", "Thickness (mm)", "Function", "Hatch", "Scale", "Angle", "Priority", "", ""] {
+            for h in ["", "Material", "Thickness (mm)", "Function", "Hatch", "Scale", "Angle", "Priority", "", ""] {
                 head.push(ui.strong(if h.is_empty() { "" } else { crate::i18n::t(h) }).id);
             }
             ui.end_row();
@@ -160,7 +179,7 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                         swap = Some((i, i + 1));
                     }
                 });
-                ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(150.0)).labelled_by(head[1]);
+                ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(150.0).min_size(egui::vec2(150.0, 0.0))).labelled_by(head[1]);
                 let membrane = c.function == ComponentFunction::Membrane;
                 if membrane {
                     c.thickness = 0.0;
@@ -211,7 +230,7 @@ fn studs(ui: &mut egui::Ui, style: &mut WallStyle) {
     ui.strong(crate::tl!("Studs"));
     egui::Grid::new("wallstyle_studs").striped(true).num_columns(8).show(ui, |ui| {
         let mut head = Vec::new();
-        for h in ["Layer", "Width (mm)", "Spacing (mm)", "Doubled studs", "Double above (mm)", "Rails at the top", "Rails at the bottom", "Rail length (mm)"] {
+        for h in ["Material", "Width (mm)", "Spacing (mm)", "Doubled studs", "Double above (mm)", "Rails at the top", "Rails at the bottom", "Rail length (mm)"] {
             head.push(ui.strong(crate::i18n::t(h)).id);
         }
         ui.end_row();
@@ -243,7 +262,7 @@ fn pieces(ui: &mut egui::Ui, style: &mut WallStyle) {
     ui.strong(crate::tl!("Bricks, blocks, sheets and panels"));
     egui::Grid::new("wallstyle_pieces").striped(true).num_columns(5).show(ui, |ui| {
         let mut head = Vec::new();
-        for h in ["Layer", "Piece length (mm)", "Piece height (mm)", "Waste (%)", "Posts at the corners"] {
+        for h in ["Material", "Piece length (mm)", "Piece height (mm)", "Waste (%)", "Posts at the corners"] {
             head.push(ui.strong(crate::i18n::t(h)).id);
         }
         ui.end_row();
@@ -263,7 +282,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.wall_style_dlg.is_none() {
         open(app);
     }
-    let all = styles(app);
+    let slab = app.wall_style_dlg.as_ref().is_some_and(|s| s.slab);
+    let all = styles(app, slab);
     // A first look selects the first style.
     if let Some(st) = app.wall_style_dlg.as_mut()
         && st.draft.is_none()
@@ -271,7 +291,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     {
         load(st, first);
     }
-    let own: Vec<bool> = all.iter().map(|s| in_drawing(app, &s.name)).collect();
+    let own: Vec<bool> = all.iter().map(|s| in_drawing(app, slab, &s.name)).collect();
     let patterns: Vec<&'static str> = cadcraft_doc::library::standard_patterns().into_iter().map(|p| p.name).collect();
     let warn = Tokens::get().warn;
     let (mut apply_clicked, mut create_name, mut delete_clicked, mut close, mut cancel_new) = (false, None::<String>, false, false, false);
@@ -280,7 +300,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if std::mem::take(&mut st.raise) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     }
-    egui::Window::new(crate::tl!("Wall Styles")).id(id).open(open_flag).collapsible(false).default_size(vec2(900.0, 520.0)).show(ctx, |ui| {
+    egui::Window::new(if slab { crate::tl!("Slab Styles") } else { crate::tl!("Wall Styles") }).id(id).open(open_flag).collapsible(false).default_size(vec2(1020.0, 520.0)).show(ctx, |ui| {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(200.0);
@@ -333,12 +353,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         let l = ui.label(crate::tl!("Description"));
                         ui.add(egui::TextEdit::singleline(&mut d.description).desired_width(260.0)).labelled_by(l.id);
                         ui.end_row();
-                        let l = ui.label(crate::tl!("Default height (mm)"));
-                        ui.add(egui::DragValue::new(&mut d.default_height).speed(10.0).range(100.0..=50_000.0)).labelled_by(l.id);
-                        ui.end_row();
+                        if !slab {
+                            let l = ui.label(crate::tl!("Default height (mm)"));
+                            ui.add(egui::DragValue::new(&mut d.default_height).speed(10.0).range(100.0..=50_000.0)).labelled_by(l.id);
+                            ui.end_row();
+                        }
                     });
                     ui.add_space(4.0);
-                    ui.strong(crate::tl!("Layers, from one face to the other"));
+                    ui.strong(if slab { crate::tl!("Layers, from the top down") } else { crate::tl!("Layers, from one face to the other") });
                     layers(ui, d, &patterns);
                     studs(ui, d);
                     pieces(ui, d);
@@ -346,6 +368,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         d.components.push(WallComponent::new("Layer", 100.0, ComponentFunction::Structure));
                     }
                     ui.label(format!("{}: {:.0} mm", crate::tl!("Total thickness"), d.thickness()));
+                    if slab {
+                        let u = |k| cadcraft_doc::slab_style_u(d, k, false);
+                        ui.label(match (u(cadcraft_doc::SlabKind::Floor), u(cadcraft_doc::SlabKind::Roof)) {
+                            (Some(f), Some(r)) => {
+                                crate::tf!("U worked out: {f} W/(m².K) as a floor, {r} as a roof", f = format!("{f:.2}"), r = format!("{r:.2}"))
+                            }
+                            _ => crate::tl!("U not known: the name of a layer does not say its material.").to_string(),
+                        });
+                    }
                     if standard {
                         ui.label(RichText::new(crate::tl!("A standard style: Apply keeps a copy of it in the drawing.")).small());
                     }

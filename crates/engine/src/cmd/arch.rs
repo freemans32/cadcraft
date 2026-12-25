@@ -640,14 +640,14 @@ fn update_walls(d: &mut Drawing, name: &str, new: &WallStyle) -> Result<(usize, 
     Ok((done, kept))
 }
 
-fn components_param(p: &Value) -> Result<Option<Vec<WallComponent>>> {
+pub(super) fn components_param(cmd: &str, p: &Value) -> Result<Option<Vec<WallComponent>>> {
     match p.get("components") {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
             if v.as_array().is_some_and(|a| a.len() > cadcraft_doc::MAX_WALL_COMPONENTS) {
-                return Err(bad("wallstyleedit", format!("a wall style has 1 to {} components", cadcraft_doc::MAX_WALL_COMPONENTS)));
+                return Err(bad(cmd, format!("a style has 1 to {} components", cadcraft_doc::MAX_WALL_COMPONENTS)));
             }
-            serde_json::from_value(v.clone()).map(Some).map_err(|e| bad("wallstyleedit", format!("`components`: {e}")))
+            serde_json::from_value(v.clone()).map(Some).map_err(|e| bad(cmd, format!("`components`: {e}")))
         }
     }
 }
@@ -679,7 +679,7 @@ fn run_wallstyleedit(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(t) = str_param(p, "description") {
         st.description = t.to_string();
     }
-    if let Some(c) = components_param(p)? {
+    if let Some(c) = components_param("wallstyleedit", p)? {
         st.components = c;
     }
     if let Some(h) = p.get("defaultHeight").filter(|v| !v.is_null()) {

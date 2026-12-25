@@ -86,7 +86,7 @@ impl Report<'_> {
         }
         rows.push(vec![]);
         rows.push(self.head(&["To know"]));
-        let (roof, floor) = self.settings().not_counted();
+        let (roof, floor) = self.heat.not_counted();
         let supposed_heights = h.rooms.iter().any(|r| r.height_supposed);
         for (said, note) in [
             (roof, "Roof not counted: nobody said what is above the rooms."),
@@ -156,6 +156,9 @@ impl Report<'_> {
             if s.method == HeatMethod::Express || label != "G of the express method" {
                 push(label, round(k.value, 2), unit, from);
             }
+        }
+        for x in &self.heat.slabs {
+            push(if x.roof { "U of the roof slab drawn" } else { "U of the floor slab drawn" }, round(x.u, 2), "W/(m².K)", &x.style);
         }
         if s.method == HeatMethod::Detailed {
             push("Thermal bridges in the heating load", word("Junction by junction, instead of the value added to U"), "", ESTIMATE);
@@ -461,6 +464,8 @@ const WORDS: &[(&str, &str)] = &[
     ("U of the inner walls", "U des murs intérieurs"),
     ("U of the roof", "U de la toiture"),
     ("U of the lowest floor", "U du plancher bas"),
+    ("U of the roof slab drawn", "U de la dalle de toiture dessinée"),
+    ("U of the floor slab drawn", "U de la dalle basse dessinée"),
     ("U of the windows", "U des fenêtres"),
     ("U of the doors", "U des portes"),
     ("Thermal bridges (added to U)", "Ponts thermiques (ajoutés au U)"),

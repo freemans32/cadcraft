@@ -893,6 +893,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             if row_button(ui, crate::i18n::t("Wall Styles"), false, thumbs::paint_wall_styles) {
                 start = Some("wallstyleedit");
             }
+            if row_tip(ui, crate::i18n::t("Slab Styles"), "", Some("Slab Styles"), false, thumbs::paint_wall_styles) {
+                start = Some("slabstyleedit");
+            }
             if row_tip(ui, crate::i18n::t("Wall Junctions"), "", Some("Wall Junctions"), false, thumbs::paint_junctions) {
                 cleanup = true;
             }

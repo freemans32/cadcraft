@@ -178,6 +178,8 @@ pub struct Drawing {
     pub mline_styles: Vec<MLineStyle>,
     /// Wall styles the drawing defines (new walls can also use [`standard_wall_styles`]).
     pub wall_styles: Vec<WallStyle>,
+    /// Slab styles the drawing defines, their layers from the top down (slabs can also use [`standard_slab_styles`]).
+    pub slab_styles: Vec<WallStyle>,
     /// The levels (storeys) of the building: a name, the height of the floor, the height of the storey; see [`Drawing::levels`].
     pub levels: Vec<Level>,
     /// The level the plan shows, and what it does with the others (not saved).
@@ -319,6 +321,7 @@ impl Drawing {
             table_styles: vec![TableStyle::default()].into(),
             mline_styles: vec![MLineStyle::default()],
             wall_styles: Vec::new(),
+            slab_styles: Vec::new(),
             levels: Vec::new(),
             level_view: LevelView::default(),
             left_blocks: None,

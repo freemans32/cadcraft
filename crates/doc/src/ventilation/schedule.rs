@@ -90,7 +90,8 @@ const WALLS: &[ScheduleField] = &[
 ];
 const OPENINGS: &[ScheduleField] =
     &[text("tag", "Tag"), TYPE, text("style", "Style"), WIDTH, HEIGHT, number("sill", "Sill (mm)", 0), AREA, text("fire", "Fire rating")];
-const SLABS: &[ScheduleField] = &[NAME, TYPE, THICKNESS, number("elevation", "Altitude (mm)", 0), AREA, VOLUME];
+const SLABS: &[ScheduleField] =
+    &[NAME, TYPE, text("style", "Style"), THICKNESS, number("elevation", "Altitude (mm)", 0), AREA, VOLUME, number("u", "U (W/(m².K))", 2)];
 const EQUIPMENT: &[ScheduleField] = &[
     NAME,
     TYPE,
@@ -603,6 +604,8 @@ impl crate::Drawing {
                 vec![
                     ("name", s.name.as_str().into()),
                     ("type", s.kind.name().into()),
+                    ("style", s.style.as_ref().map_or("", |x| x.name.as_str()).into()),
+                    ("u", s.u().into()),
                     ("thickness", s.thickness_mm.into()),
                     ("elevation", s.elevation_mm.into()),
                     ("area", s.area_m2().into()),

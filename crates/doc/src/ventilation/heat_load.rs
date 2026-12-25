@@ -16,7 +16,10 @@ use super::{SpaceParams, invalid, space_of};
 use crate::{EntityKind, Handle, OpeningKind, Result};
 
 mod gbxml;
+mod slab_cover;
 pub use gbxml::EnergyModel;
+pub use slab_cover::SlabUse;
+pub(crate) use slab_cover::Slabs;
 
 /// A climatic zone of the French regulations (winter): the U of the DPE's tables depend on it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -688,6 +691,11 @@ impl HeatLoadSettings {
         self.cooling.validate()
     }
 
+    /// Built or insulated from 2001, for what a floor on the ground loses.
+    fn built_new(&self) -> bool {
+        self.period.index() >= BuildPeriod::From2001.index()
+    }
+
     /// The glazing of the windows: the one chosen, else that of the period.
     pub fn glazing(&self) -> Glazing {
         self.glazing.unwrap_or_else(|| Glazing::of_period(self.period))
@@ -791,6 +799,8 @@ pub struct HeatLoad {
     pub total_w: f64,
     /// The U the lowest floor loses with (Ue) and 2S/P, m, when it is on the ground or over a crawl space.
     pub floor_ue: Option<(f64, f64)>,
+    /// The slab styles whose layers gave their U in place of the tables'.
+    pub slabs: Vec<SlabUse>,
     /// Rooms left out: not heated.
     pub unheated: usize,
     /// The dwellings the rooms are in, by name; empty when no room gives one.
@@ -798,6 +808,13 @@ pub struct HeatLoad {
 }
 
 impl HeatLoad {
+    /// Whether the roof, and the floor, are left out of the losses without anybody having said that they lose nothing: as
+    /// [`HeatLoadSettings::not_counted`], less a roof drawn over every room.
+    pub fn not_counted(&self) -> (bool, bool) {
+        let (roof, floor) = self.settings.not_counted();
+        (roof && (self.rooms.is_empty() || self.rooms.iter().any(|r| r.roof_m2 < 0.99 * r.area_m2)), floor)
+    }
+
     /// What the building needs when what its rooms give each other is taken off, W: it stays inside.
     pub fn building_w(&self) -> f64 {
         self.total_w - self.rooms.iter().map(|r| r.cooler_w).sum::<f64>()
@@ -863,6 +880,7 @@ impl crate::Drawing {
             volume_m3: 0.0,
             total_w: 0.0,
             floor_ue: None,
+            slabs: Vec::new(),
             unheated: rooms.iter().filter(|r| !r.1.options.heated).count(),
             dwellings: Vec::new(),
         };
@@ -871,17 +889,21 @@ impl crate::Drawing {
         if s.method != HeatMethod::Express {
             envelopes.extend(rooms.iter().filter(|r| r.1.options.heated).map(|(h, p, outline)| self.envelope(p, outline, &rooms, *h, &openings, height_of(p))));
         }
-        let mut floor_u = c.floor.value;
+        let slabs = Slabs::of(self, &rooms, s);
+        let mut ground: Option<f64> = None;
         if s.ground_floor && s.floor_over != FloorOver::Outside && !envelopes.is_empty() {
             let area: f64 = rooms.iter().filter(|r| r.1.options.heated).map(|r| r.1.area_m2()).sum();
             let edge: f64 = envelopes.iter().map(|e| e.outer_m + e.unheated_m).sum();
             // Without an edge (rooms among other buildings' only), as the largest floor of the tables.
             let ratio = if edge > 0.0 { 2.0 * area / edge } else { f64::MAX };
-            floor_u = floor_ue(s.floor_over, floor_u, ratio, s.period.index() >= BuildPeriod::From2001.index());
-            out.floor_ue = Some((floor_u, ratio));
+            ground = Some(ratio);
+            out.floor_ue = Some((floor_ue(s.floor_over, c.floor.value, ratio, s.built_new()), ratio));
         }
+        // What a floor of some U loses with, the ground under it counted.
+        let loses = |u: f64| ground.map_or(u, |ratio| floor_ue(s.floor_over, u, ratio, s.built_new()));
+        let mut floors = (0.0, 0.0);
         let mut envelopes = envelopes.into_iter();
-        for (h, p, _) in rooms.iter().filter(|r| r.1.options.heated) {
+        for (k, (h, p, _)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.heated) {
             let height = height_of(p);
             let area = p.area_m2();
             let volume = area * height;
@@ -901,8 +923,11 @@ impl crate::Drawing {
             };
             if let Some(env) = envelopes.next() {
                 (r.walls_m2, r.windows_m2, r.doors_m2, r.unheated_m2) = (env.walls_m2(), env.windows_m2(), env.doors_m2(), env.unheated_m2());
-                r.roof_m2 = if s.roof == HeatRoof::None { 0.0 } else { area };
-                r.floor_m2 = if s.ground_floor { area } else { 0.0 };
+                let (roof, floor) = (slabs.roof(&rooms, k, area, s, c.roof), slabs.floor(&rooms, k, area, s, c.floor, &loses));
+                (r.roof_m2, r.floor_m2) = (roof.m2, floor.m2);
+                (floors.0, floors.1) = (floors.0 + floor.m2, floors.1 + floor.ua);
+                slab_cover::add_uses(&mut out.slabs, &roof, true);
+                slab_cover::add_uses(&mut out.slabs, &floor, false);
                 r.walls_w = env.walls.iter().map(|w| w.0 * s.outer_wall_u(w.2, c.wall.value)).sum::<f64>() * dt;
                 let by_hand = s.wall_u_for_all && s.wall_u.is_some();
                 r.walls_from_styles_m2 = env.walls.iter().filter(|w| w.2.is_some() && !by_hand).map(|w| w.0).sum();
@@ -913,15 +938,15 @@ impl crate::Drawing {
                 let cooler = || env.heated.iter().filter(|w| w.2 < inside);
                 r.cooler_m2 = cooler().map(|w| w.0).sum();
                 r.cooler_w = cooler().map(|w| w.0 * w.1.unwrap_or(c.inner.value) * (inside - w.2.max(s.outdoor_c))).sum();
-                r.roof_w = r.roof_m2 * c.roof.value * dt;
-                r.floor_w = r.floor_m2 * floor_u * dt;
+                r.roof_w = roof.ua * dt;
+                r.floor_w = floor.ua * dt;
                 let envelope = r.walls_m2 + r.windows_m2 + r.doors_m2 + r.roof_m2 + r.floor_m2 + r.unheated_m2 * s.unheated_b;
                 r.bridges_w = if s.method == HeatMethod::Detailed {
                     // Junction by junction: the floor below and the roof or floor above along the outer walls (a floor between two
                     // levels shared by both), the partitions that meet them over their height, the openings' edges.
                     let psi = s.insulation.psi();
                     let below = if s.ground_floor { psi.low_floor } else { psi.floor / 2.0 };
-                    let above = if s.roof == HeatRoof::None { psi.floor / 2.0 } else { psi.roof };
+                    let above = if r.roof_m2 > 0.0 { psi.roof } else { psi.floor / 2.0 };
                     let partitions = env.partitions as f64 * height * psi.partition / 2.0;
                     ((below + above) * env.outer_m + partitions + psi.opening * env.opening_edges_m) * dt
                 } else {
@@ -952,6 +977,10 @@ impl crate::Drawing {
             out.volume_m3 += volume;
             out.total_w += r.total_w;
             out.rooms.push(r);
+        }
+        // With slabs of its own, the floor loses with the mean of what each does.
+        if let Some(f) = out.floor_ue.as_mut().filter(|_| floors.0 > 0.0 && out.slabs.iter().any(|x| !x.roof)) {
+            f.0 = floors.1 / floors.0;
         }
         out.rooms.sort_by(|a, b| a.name.cmp(&b.name).then(a.handle.cmp(&b.handle)));
         out.dwellings.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1366,6 +1395,15 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
         Conductivity(0.13)
     } else if has(&["stone", "pierre"]) {
         Conductivity(2.3)
+    } else if has(&["bitum"]) {
+        // Rules Th-Bât, « matériaux » (20 December 2017), § 2.7.3.2: felts and soaked sheets.
+        Conductivity(0.23)
+    } else if has(&["gravel", "gravier", "gravillon"]) {
+        // The same, § 2.9.1.1: sand and gravel.
+        Conductivity(2.0)
+    } else if has(&["steel deck", "bac acier"]) {
+        // The same, § 2.8: steel. The air in the ribs of the deck is not counted.
+        Conductivity(50.0)
     } else if has(&["stud", "montant"]) {
         Conductivity(0.13)
     } else {
@@ -1380,15 +1418,19 @@ pub fn wall_style_u(style: &crate::WallStyle) -> Option<f64> {
     if style.glazed_above_mm.is_some() || style.components.is_empty() {
         return None;
     }
-    let mut r = 0.13;
-    let mut rse = 0.04;
-    for c in style.components.iter().rev() {
+    layers_u(style.components.iter().rev(), 0.13, 0.04)
+}
+
+/// The U of `layers` given from the inside out, `rsi` and `rse` being the still air at the two faces.
+pub(crate) fn layers_u<'a>(layers: impl Iterator<Item = &'a crate::WallComponent>, rsi: f64, mut rse: f64) -> Option<f64> {
+    let mut r = rsi;
+    for c in layers {
         match layer_resistance(&c.name)? {
             LayerResistance::Conductivity(l) => r += c.thickness / 1000.0 / l,
             LayerResistance::Fixed(x) => r += x,
             LayerResistance::PerMm(x) => r += c.thickness * x,
             LayerResistance::Ventilated => {
-                rse = 0.13;
+                rse = rsi;
                 break;
             }
         }

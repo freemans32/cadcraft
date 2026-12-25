@@ -403,6 +403,9 @@ impl<'a> Objects<'a> {
         if let Some(styles) = self.xrecord_text(crate::dxf_ext::WALL_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_wall_styles(&t)) {
             d.wall_styles = styles;
         }
+        if let Some(styles) = self.xrecord_text(crate::dxf_ext::SLAB_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_wall_styles(&t)) {
+            d.slab_styles = styles;
+        }
         // The drawing's levels.
         if let Some(levels) = self.xrecord_text(crate::dxf_ext::LEVELS_KEY).and_then(|t| crate::dxf_ext::parse_levels(&t)) {
             d.levels = levels;

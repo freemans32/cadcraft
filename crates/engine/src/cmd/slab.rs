@@ -9,6 +9,8 @@ use super::{CommandSpec, bad, str_param};
 
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
+mod styles;
+
 /// The outline of the room around `q`, bounded by walls (or any lines and polylines that close): the boundary the hatch finds at that point, with the
 /// vertices that only carry a wall opening or a hatch break taken out and arcs cut into chords.
 pub(super) fn room_outline_at(s: &Session, q: Vec2) -> Result<Vec<Vec2>> {
@@ -52,12 +54,13 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("slabadd", "Slab", run_slabadd)
             .menu(&["Draw", "Architecture", "Slab"])
             .params(
-                "{points (3 or more) | handle (closed polyline) | inside ([x, y]: a point in a room closed by walls, the slab takes the room's outline), kind?: floor|roof|foundation, name?, thickness? (mm), elevation? (m, the top), \
+                "{points (3 or more) | handle (closed polyline) | inside ([x, y]: a point in a room closed by walls, the slab takes the room's outline), kind?: floor|roof|foundation, name?, style? (SLABSTYLEEDIT: its layers give the thickness), thickness? (mm, without a style), \
+                 overhang? (mm, a roof slab only: how far it stands out beyond the outline all round, 0 to 5000, default the last one used or 0), elevation? (m, the top), \
                  pattern? (hatch name, empty for none), labelHeight? (mm), text? (a free text written on it, e.g. \"Balcony\"), details? (false: the name, thickness and elevation are not written)} → {handle, area (m²), volume (m³)}",
             )
             .interactive(|s| Ok(Box::new(SlabAddM::new(s)))),
         CommandSpec::new("slabedit", "Edit Slab", run_slabedit).params(
-            "{handle | handles, kind?, name?, thickness? (mm), elevation? (m), pattern?, slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
+            "{handle | handles, kind?, name?, style? (a slab style, \"\" for none), thickness? (mm, a slab without a style), overhang? (mm, a roof slab), elevation? (m), pattern?, slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
              hole? ([[x, y]…], 3 or more: an opening (trémie) in the slab), riserHoles? (true: the shaft of every riser inside the slab becomes an opening), \
              clearHoles? (true: no opening any more), text? (a free text written on it, \"\" for none), details? (false: the name, thickness and elevation are not written)} → {changed, holes}",
         ),
@@ -65,6 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Slab Opening"])
             .params("{handle, points (3 or more) | riserHoles: true} → {holes}: cuts an opening (trémie) through a slab, from points or from the shafts of the risers inside it")
             .interactive(|_| Ok(Box::new(SlabHoleM { slab: None, pts: Vec::new() }))),
+        styles::spec(),
     ]
 }
 
@@ -75,11 +79,15 @@ pub struct SlabLastUsed {
     /// The thickness the user typed, mm; `None`: the kind's own.
     pub thickness_mm: Option<f64>,
     pub elevation_mm: f64,
+    /// The slab style, by name; empty for none.
+    pub style: String,
+    /// How far a roof slab stands out beyond its outline, mm.
+    pub overhang_mm: f64,
 }
 
 impl Default for SlabLastUsed {
     fn default() -> Self {
-        SlabLastUsed { kind: SlabKind::Floor, thickness_mm: None, elevation_mm: 0.0 }
+        SlabLastUsed { kind: SlabKind::Floor, thickness_mm: None, elevation_mm: 0.0, style: String::new(), overhang_mm: 0.0 }
     }
 }
 
@@ -100,6 +108,17 @@ fn number(cmd: &str, p: &Value, key: &str, min: f64) -> Result<Option<f64>> {
     }
 }
 
+/// Said when a thickness is given to a slab whose layers make it.
+const STYLED: &str = "The thickness of a slab with a style is that of its layers: change the style, or take it off.";
+const ROOF_ONLY: &str = "Only a roof slab has an overhang.";
+
+fn overhang_param(cmd: &str, p: &Value) -> Result<Option<f64>> {
+    match number(cmd, p, "overhang", 0.0)? {
+        Some(v) if v > cadcraft_doc::MAX_OVERHANG_MM => Err(bad(cmd, format!("`overhang` is 0 to {} mm", cadcraft_doc::MAX_OVERHANG_MM))),
+        v => Ok(v),
+    }
+}
+
 fn kind_param(cmd: &str, p: &Value) -> Result<Option<SlabKind>> {
     match str_param(p, "kind") {
         Some(t) => SlabKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`kind` must be floor, roof or foundation")),
@@ -115,6 +134,12 @@ fn new_slab(s: &Session, last: &SlabLastUsed, outline: Vec<Vec2>) -> Result<Slab
     let mut p = SlabParams::new(&format!("Slab {n}"), last.kind, outline, units);
     p.thickness_mm = last.thickness_mm.unwrap_or_else(|| last.kind.default_thickness_mm());
     p.elevation_mm = last.elevation_mm;
+    if !last.style.is_empty() {
+        p.set_style(Some(styles::named(d, &last.style)?));
+    }
+    if last.kind == SlabKind::Roof {
+        p.overhang_mm = last.overhang_mm;
+    }
     let w = WallUnits::of(d);
     p.hatch_scale = (if w.metric_patterns { 1.0 } else { 25.4 }) / w.mm_per_unit;
     Ok(p)
@@ -124,7 +149,10 @@ fn add_slab(s: &mut Session, p: SlabParams) -> Result<(Handle, f64, f64)> {
     let (area, volume) = (p.area_m2(), p.volume_m3());
     let space = s.space();
     let common = s.current_common();
-    let h = s.doc_mut()?.add_slab(&space, common, p).map_err(doc_err)?;
+    let d = s.doc_mut()?;
+    let style = p.style.clone();
+    let h = d.add_slab(&space, common, p).map_err(doc_err)?;
+    styles::keep(d, style.as_ref());
     Ok((h, area, volume))
 }
 
@@ -152,6 +180,15 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
     last.kind = kind_param(CMD, p)?.unwrap_or(last.kind);
     last.thickness_mm = number(CMD, p, "thickness", 1.0)?;
     last.elevation_mm = p.get("elevation").and_then(Value::as_f64).filter(|e| e.is_finite()).map_or(0.0, |e| e * 1000.0);
+    last.style = str_param(p, "style").unwrap_or_default().trim().to_string();
+    if !last.style.is_empty() && last.thickness_mm.is_some() {
+        return Err(bad(CMD, STYLED));
+    }
+    let overhang = overhang_param(CMD, p)?;
+    if overhang.is_some_and(|o| o > 0.0) && last.kind != SlabKind::Roof {
+        return Err(bad(CMD, ROOF_ONLY));
+    }
+    last.overhang_mm = overhang.unwrap_or(s.last_used.slab.overhang_mm);
     let mut slab = new_slab(s, &last, outline)?;
     if let Some(n) = str_param(p, "name") {
         slab.name = n.to_string();
@@ -167,6 +204,9 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
     }
     slab.label_height_mm = number(CMD, p, "labelHeight", 1.0)?.unwrap_or(slab.label_height_mm);
     let (h, area, volume) = add_slab(s, slab)?;
+    if last.kind == SlabKind::Roof {
+        s.last_used.slab.overhang_mm = last.overhang_mm;
+    }
     Ok(json!({ "handle": h.hex(), "area": area, "volume": volume }))
 }
 
@@ -178,6 +218,7 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let kind = kind_param(CMD, p)?;
     let thickness = number(CMD, p, "thickness", 1.0)?;
+    let overhang = overhang_param(CMD, p)?;
     let elevation = p.get("elevation").and_then(Value::as_f64).filter(|e| e.is_finite()).map(|e| e * 1000.0);
     let slope = number(CMD, p, "slope", 0.0)?;
     let slope_direction = p
@@ -197,11 +238,33 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`hole` is 3 or more [x, y] points")),
     };
     let d = s.doc()?;
+    // The style asked for: `Some(None)` takes it off.
+    let style = match p.get("style") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_str().map(str::trim).ok_or_else(|| bad(CMD, "`style` must be the name of a slab style"))? {
+            "" => Some(None),
+            name => Some(Some(styles::named(d, name)?)),
+        },
+    };
     let mut next = Vec::with_capacity(hs.len());
     for h in &hs {
         let mut sp = d.entity(*h).and_then(|e| slab_of(e)).ok_or_else(|| other("Select slabs only."))?;
         sp.kind = kind.unwrap_or(sp.kind);
+        if let Some(st) = &style {
+            sp.set_style(st.clone());
+        }
+        if thickness.is_some() && sp.style.is_some() {
+            return Err(other(STYLED));
+        }
         sp.thickness_mm = thickness.unwrap_or(sp.thickness_mm);
+        if sp.kind != SlabKind::Roof {
+            if overhang.is_some_and(|o| o > 0.0) {
+                return Err(other(ROOF_ONLY));
+            }
+            sp.overhang_mm = 0.0;
+        }
+        sp.overhang_mm = overhang.unwrap_or(sp.overhang_mm);
         sp.elevation_mm = elevation.unwrap_or(sp.elevation_mm);
         sp.slope_pct = slope.unwrap_or(sp.slope_pct);
         sp.slope_direction_deg = slope_direction.unwrap_or(sp.slope_direction_deg);
@@ -231,6 +294,7 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.doc_mut()?;
     for (h, sp) in &next {
         d.regenerate_slab(*h, sp).map_err(doc_err)?;
+        styles::keep(d, sp.style.as_ref());
     }
     for (h, _) in &next {
         if let Some(outline) = &hole {
@@ -240,6 +304,10 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
             add_riser_holes(d, *h)?;
         }
     }
+    if let Some(o) = overhang {
+        s.last_used.slab.overhang_mm = o;
+    }
+    let d = s.doc()?;
     let total: usize = next.iter().map(|(h, _)| d.entity(*h).and_then(|e| slab_of(e)).map_or(0, |p| p.holes.len())).sum();
     Ok(json!({ "changed": next.len(), "holes": total }))
 }
@@ -387,6 +455,8 @@ enum Ask {
     Kind,
     Thickness,
     Elevation,
+    Style,
+    Overhang,
 }
 
 struct SlabAddM {
@@ -400,14 +470,25 @@ impl SlabAddM {
         SlabAddM { pts: Vec::new(), last: s.last_used.slab.clone(), ask: Ask::Point }
     }
     fn settings(&self, s: &mut Session) {
-        let t = self.last.thickness_mm.unwrap_or_else(|| self.last.kind.default_thickness_mm());
+        let styled = s.doc().ok().and_then(|d| styles::named(d, &self.last.style).ok()).map(|st| st.thickness());
+        let t = styled.or(self.last.thickness_mm).unwrap_or_else(|| self.last.kind.default_thickness_mm());
         s.echo(format!(
             "Current settings: Kind = {}, Thickness = {t:.0} mm, Elevation = {:.2} m",
             self.last.kind.name(),
             self.last.elevation_mm / 1000.0
         ));
+        if !self.last.style.is_empty() {
+            s.echo(format!("Slab style: {}", self.last.style));
+        }
+        if self.last.kind == SlabKind::Roof && self.last.overhang_mm > 0.0 {
+            s.echo(format!("Overhang: {:.0} mm", self.last.overhang_mm));
+        }
     }
     fn finish(&mut self, s: &mut Session, outline: Vec<Vec2>) -> Result<Step> {
+        // A style of another drawing is not in this one.
+        if !self.last.style.is_empty() && styles::named(s.doc()?, &self.last.style).is_err() {
+            self.last.style.clear();
+        }
         let p = new_slab(s, &self.last, outline)?;
         if let Err(e) = p.validate() {
             s.echo(e.to_string());
@@ -439,12 +520,32 @@ impl SlabAddM {
                 self.last.thickness_mm = None;
             }
             (Ask::Thickness, _, Some(t)) => {
+                self.last.style.clear();
                 self.last.thickness_mm =
                     Some(t.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 10.0).ok_or_else(|| other("Requires a thickness in mm."))?);
             }
             (Ask::Elevation, _, Some(t)) => {
                 self.last.elevation_mm =
                     t.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| other("Requires an elevation in metres."))? * 1000.0;
+            }
+            (Ask::Style, _, Some(t)) => {
+                let t = t.trim();
+                if t.is_empty() || t.eq_ignore_ascii_case("none") {
+                    self.last.style.clear();
+                } else {
+                    match styles::named(s.doc()?, t) {
+                        Ok(st) => self.last.style = st.name,
+                        Err(_) => {
+                            let names: Vec<String> = s.doc()?.available_slab_styles().into_iter().map(|st| st.name).collect();
+                            s.echo(format!("Slab styles: {}", names.join(", ")));
+                            return Ok(Step::Continue);
+                        }
+                    }
+                }
+            }
+            (Ask::Overhang, _, Some(t)) => {
+                let v = super::design::parse_number(t).filter(|v| (0.0..=cadcraft_doc::MAX_OVERHANG_MM).contains(v));
+                self.last.overhang_mm = v.ok_or_else(|| other("Requires an overhang of 0 to 5000 mm."))?;
             }
             (Ask::Walls, Input::Point(q), _) => match room_outline_at(s, q) {
                 Ok(outline) => return self.finish(s, outline),
@@ -484,11 +585,23 @@ impl Interactive for SlabAddM {
             Ask::Elevation => {
                 return Prompt::new("Enter elevation of the top (m)", Accept::NUMBER).default(format!("{:.2}", self.last.elevation_mm / 1000.0));
             }
+            Ask::Style => {
+                let now = if self.last.style.is_empty() { "None" } else { &self.last.style };
+                return Prompt::new("Enter slab style name", Accept::TEXT).kw(&["None"]).default(now);
+            }
+            Ask::Overhang => return Prompt::new("Enter the overhang (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.overhang_mm)),
             Ask::Point => {}
         }
         let last = self.pts.last().copied();
         match self.pts.len() {
-            0 => Prompt::new("Specify first point of slab", Accept::POINT).kw(&["Walls", "OBject", "Kind", "Thickness", "Elevation"]),
+            0 => {
+                let p = Prompt::new("Specify first point of slab", Accept::POINT);
+                if self.last.kind == SlabKind::Roof {
+                    p.kw(&["Walls", "OBject", "Kind", "STyle", "Thickness", "OVerhang", "Elevation"])
+                } else {
+                    p.kw(&["Walls", "OBject", "Kind", "STyle", "Thickness", "Elevation"])
+                }
+            }
             1 | 2 => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(last),
             _ => Prompt::new("Specify next point", Accept::POINT).kw(&["Close", "Undo"]).base_opt(last),
         }
@@ -505,6 +618,8 @@ impl Interactive for SlabAddM {
                     "Kind" => self.ask = Ask::Kind,
                     "Thickness" => self.ask = Ask::Thickness,
                     "Elevation" => self.ask = Ask::Elevation,
+                    "STyle" => self.ask = Ask::Style,
+                    "OVerhang" => self.ask = Ask::Overhang,
                     "Undo" => {
                         self.pts.pop();
                     }
