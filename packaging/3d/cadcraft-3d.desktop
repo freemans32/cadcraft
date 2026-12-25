@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=CADCraft 3D
+GenericName=Computer-Aided Design
+GenericName[fr]=Dessin assisté par ordinateur
+Comment=Draw buildings and their services in 2D and 3D; open DXF and DWG files
+Comment[fr]=Dessiner le bâtiment et ses lots techniques en 2D et en 3D ; ouvrir les fichiers DXF et DWG
+Exec=cadcraft-3d %F
+TryExec=cadcraft-3d
+Icon=io.github.freemans32.cadcraft3d
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.freemans32.cadcraft3d
+Categories=Graphics;Engineering;VectorGraphics;
+MimeType=image/vnd.dxf;image/vnd.dwg;application/x-dxf;application/acad;
+Keywords=cad;drafting;dxf;dwg;3d;ifc;architecture;hvac;
+Keywords[fr]=dao;cao;dessin;dxf;dwg;3d;ifc;architecture;cvc;plomberie;

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- CADCraft 3D for the current user: no administrator, and nothing shared with the official CADCraft. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="CADCraft 3D" Manufacturer="freemans32" Version="$(var.Version)" UpgradeCode="A7BFE40E-898F-4231-BA70-FB41E095FAF9" Scope="perUser" Compressed="yes">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of CADCraft 3D is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="App.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="App.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/freemans32/cadcraft" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="CADCraft 3D" />
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="App" Source="$(var.Stage)\cadcraft.exe" KeyPath="yes" />
+        <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="CADCraft 3D" Target="[INSTALLFOLDER]cadcraft.exe" WorkingDirectory="INSTALLFOLDER" Icon="App.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.dxf\OpenWithProgids" Name="CADCraft3D.Drawing" Value="" Type="string" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.dwg\OpenWithProgids" Name="CADCraft3D.Drawing" Value="" Type="string" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\CADCraft3D.Drawing" Value="CADCraft 3D" Type="string" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\CADCraft3D.Drawing\shell\open\command" Value="&quot;[INSTALLFOLDER]cadcraft.exe&quot; &quot;%1&quot;" Type="string" />
+      </Component>
+      <Files Directory="INSTALLFOLDER" Include="$(var.Stage)\**">
+        <Exclude Files="$(var.Stage)\cadcraft.exe" />
+      </Files>
+    </Feature>
+    <StandardDirectory Id="ProgramMenuFolder" />
+  </Package>
+</Wix>

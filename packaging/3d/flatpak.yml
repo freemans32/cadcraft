@@ -1,0 +1,25 @@
+# The Linux tarball as a Flatpak: the same binaries as the other packages. flatpak.sh unpacks it in stage/.
+id: io.github.freemans32.cadcraft3d
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: cadcraft-3d
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --share=network
+  # Files are picked through the portal; these two let a drawing find its references by path.
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-pictures
+modules:
+  - name: cadcraft-3d
+    buildsystem: simple
+    build-commands:
+      - cp -a bin lib share /app/
+      # Flatpak exports only files named after the application.
+      - rm /app/share/applications/io.github.freemans32.cadcraft3d.dialog.desktop
+    sources:
+      - type: dir
+        path: stage

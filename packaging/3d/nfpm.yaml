@@ -1,0 +1,32 @@
+# .deb, .rpm and Arch packages. linux.sh runs it in its staging folder.
+name: cadcraft-3d
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: graphics
+priority: optional
+maintainer: freemans32 <freemans32@users.noreply.github.com>
+homepage: https://github.com/freemans32/cadcraft
+license: MIT OR Apache-2.0
+description: |-
+  Buildings and their services in 2D and 3D, from DWG and DXF plans to IFC.
+  An independent fork of CADCraft, not made or supported by its authors.
+# Windowing and the GPU are loaded at run time, so the binary's own dependencies do not name them.
+overrides:
+  deb:
+    depends: ["libc6 (>= 2.35)", libgcc-s1, libxkbcommon0, "libvulkan1 | libegl1"]
+    recommends: [libwayland-client0, libx11-6, libx11-xcb1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2, mesa-vulkan-drivers, xdg-desktop-portal]
+  rpm:
+    depends: [libxkbcommon, "(vulkan-loader or libglvnd-egl)"]
+    recommends: [libwayland-client, libX11, libX11-xcb, libxkbcommon-x11, libXcursor, libXi, libXrandr, mesa-vulkan-drivers, xdg-desktop-portal]
+  archlinux:
+    depends: [gcc-libs, libxkbcommon, vulkan-icd-loader]
+contents:
+  - src: tree/
+    dst: /usr/
+    type: tree
+scripts:
+  postinstall: postinst.sh
+  postremove: postinst.sh

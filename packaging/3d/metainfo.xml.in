@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.freemans32.cadcraft3d</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>CADCraft 3D</name>
+  <summary>Draw buildings and their services in 2D and 3D</summary>
+  <summary xml:lang="fr">Dessiner le bâtiment et ses lots techniques en 2D et en 3D</summary>
+  <developer id="io.github.freemans32">
+    <name>freemans32</name>
+  </developer>
+  <description>
+    <p>
+      An independent fork of the open-source CADCraft, not made or supported by its authors. It turns
+      received DWG and DXF plans into walls, openings, rooms and networks, shows them in 3D, sizes
+      heating, ventilation, plumbing and electricity, and exports IFC.
+    </p>
+    <p xml:lang="fr">
+      Un fork indépendant du logiciel libre CADCraft, ni réalisé ni assisté par ses auteurs. Il convertit
+      les plans DWG et DXF reçus en murs, ouvertures, locaux et réseaux, les montre en 3D, dimensionne
+      chauffage, ventilation, plomberie et électricité, et exporte en IFC.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.freemans32.cadcraft3d.desktop</launchable>
+  <icon type="stock">io.github.freemans32.cadcraft3d</icon>
+  <url type="homepage">https://github.com/freemans32/cadcraft</url>
+  <categories>
+    <category>Graphics</category>
+    <category>Engineering</category>
+  </categories>
+  <provides>
+    <binary>cadcraft-3d</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
