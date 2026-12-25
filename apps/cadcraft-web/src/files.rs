@@ -352,6 +352,10 @@ pub fn start_pick(inbox: crate::upload::Inbox) -> cadcraft_ui_egui::StartPick {
             inbox.pick_plot_style();
             done(None);
         }
+        cadcraft_ui_egui::Pick::Catalogue => {
+            inbox.pick_catalogue();
+            done(None);
+        }
         cadcraft_ui_egui::Pick::Image => {
             inbox.pick_image();
             done(None);

@@ -274,6 +274,11 @@ pub struct EquipmentModel {
     /// A fan coil: its water side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<super::WaterCoil>,
+    /// The air it moves, m³/h, and the one noise figure its sheet gives, dB(A).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_m3h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_dba: Option<f64>,
 }
 
 /// One duct connection of a ducted unit: on its back side (+y of the block) the air comes in (the return), on its front side (-y) it goes out (the supply), across
@@ -359,6 +364,11 @@ pub struct EquipmentParams {
     /// A fan coil: its water side (none: fed with refrigerant, or not said).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<super::WaterCoil>,
+    /// The air it moves, m³/h, and the one noise figure its sheet gives, dB(A): written down, not used by the noise calculation, which needs eight bands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_m3h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_dba: Option<f64>,
     /// The loops a manifold has outlets for; 0 for anything else.
     #[serde(default, skip_serializing_if = "no_outlets")]
     pub outlets: u32,
@@ -407,6 +417,8 @@ fn manifolds() -> Vec<EquipmentModel> {
             fans: 0,
             connections: String::new(),
             water: None,
+            air_m3h: None,
+            noise_dba: None,
         })
         .collect()
 }
@@ -444,6 +456,8 @@ impl EquipmentParams {
             charge_kg: None,
             radiator: m.kind.is_radiator().then(|| super::RadiatorFit::of(m.heating_kw, m.height_mm)),
             water: m.water,
+            air_m3h: m.air_m3h,
+            noise_dba: m.noise_dba,
             outlets: if m.kind == EquipmentKind::Manifold { manifold_outlets(m.length_mm) } else { 0 },
             label_height_mm: 100.0,
             units,
@@ -481,6 +495,12 @@ impl EquipmentParams {
         }
         if self.weight_kg.is_some_and(|w| !(w.is_finite() && w > 0.0 && w <= 1.0e7)) {
             return Err(invalid("An equipment's weight is more than 0 and at most 10 000 000 kg."));
+        }
+        if self.air_m3h.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= 1.0e6)) {
+            return Err(invalid("An equipment's air flow is more than 0 and at most 1 000 000 m³/h."));
+        }
+        if self.noise_dba.is_some_and(|v| !(v.is_finite() && (0.0..=150.0).contains(&v))) {
+            return Err(invalid("An equipment's noise is 0 to 150 dB(A)."));
         }
         if self.fans > MAX_EQUIPMENT_FANS {
             return Err(invalid(format!("An equipment has at most {MAX_EQUIPMENT_FANS} fans.")));
@@ -988,6 +1008,8 @@ pub(super) fn model(
         fans,
         connections: String::new(),
         water: None,
+        air_m3h: None,
+        noise_dba: None,
     }
 }
 
@@ -1304,6 +1326,8 @@ impl EquipmentModel {
             && ok(self.heating_kw)
             && ok(self.electric_kw)
             && ok(self.weight_kg)
+            && ok(self.air_m3h)
+            && ok(self.noise_dba)
             && self.fans <= 64
             && self.reference.chars().count() <= 200
             && self.connections.chars().count() <= 200
@@ -1365,6 +1389,8 @@ impl EquipmentParams {
             fans: self.fans,
             connections: self.connections.clone(),
             water: self.water,
+            air_m3h: self.air_m3h,
+            noise_dba: self.noise_dba,
         }
     }
 }

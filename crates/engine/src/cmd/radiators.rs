@@ -74,6 +74,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 reference: format!("{} {:.0}x{:.0}", ask.panels.name(), ask.height_mm, spot.length_mm),
                 capacity_kw: None,
                 water: None,
+                air_m3h: None,
+                noise_dba: None,
                 // To 10 W: it is written beside the radiator.
                 heating_kw: Some((spot.gives_w / 10.0).round() / 100.0),
                 electric_kw: None,

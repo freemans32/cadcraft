@@ -100,6 +100,17 @@ const HELPS: &[Help] = &[
         figures: &[("", crossing)],
     },
     Help {
+        id: "Import Equipment Catalogue",
+        steps: &[
+            "Choose the table of your supplier, a .csv or .xlsx file with one model on each row.",
+            "The columns are found from their headings, in French or in English; correct on the left what was taken wrong.",
+            "The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.",
+            "A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.",
+            "Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.",
+        ],
+        figures: &[("", quantities)],
+    },
+    Help {
         id: "Supports",
         steps: &[
             "Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.",
@@ -949,7 +960,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 59);
+        assert_eq!(HELPS.len(), 60);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());

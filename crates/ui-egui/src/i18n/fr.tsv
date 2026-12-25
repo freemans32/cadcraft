@@ -5706,3 +5706,52 @@ echo	Current settings: Kind = {a}, Spacing = {b} m	Paramètres courants : Type =
 echo	Current settings: Kind = {a}, Spacing = starting value, to be confirmed	Paramètres courants : Type = {a}, Espacement = valeur de départ, à confirmer
 echo	{a} run(s) changed, {b} support(s).	{a} tronçon(s) modifié(s), {b} support(s).
 echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
+	Import Equipment Catalogue...	Importer un catalogue d'appareils...
+	Import Equipment Catalogue	Importer un catalogue d'appareils
+	Reads the CSV or Excel table of your supplier: each row becomes a model of the drawing.	Lit le tableau CSV ou Excel de votre fournisseur : chaque ligne devient un modèle du dessin.
+	Choose the table of your supplier, a .csv or .xlsx file: a row for each model, with its name, length, width and height at least.	Choisissez le tableau de votre fournisseur, un fichier .csv ou .xlsx : une ligne par modèle, avec au moins son nom, sa longueur, sa largeur et sa hauteur.
+	Choose a file...	Choisir un fichier...
+	Sheet	Feuille
+	The first one	La première
+	Columns of the file	Colonnes du fichier
+	Column {n}	Colonne {n}
+	Row {n}	Ligne {n}
+	Type of all the rows	Type de toutes les lignes
+	Import the models	Importer les modèles
+	{n} model(s) ready, {m} row(s) refused	{n} modèle(s) prêt(s), {m} ligne(s) refusée(s)
+	{added} model(s) added, {replaced} replaced. Place them from the HVAC tab, Equipment Tools, My models, or give them to an equipment in Properties, Model.	{added} modèle(s) ajouté(s), {replaced} remplacé(s). Posez-les depuis l'onglet CVC, Outils des équipements, Mes modèles, ou donnez-les à un appareil dans Propriétés, Modèle.
+	Power left out for {n} row(s): a VRV outdoor unit takes CV, the others kW.	Puissance laissée de côté pour {n} ligne(s) : une unité extérieure VRV est en CV, les autres en kW.
+	Rows refused	Lignes refusées
+	Models found	Modèles trouvés
+	The first {n} are shown.	Les {n} premiers sont affichés.
+	Cooling (kW)	Froid (kW)
+	Heating (kW)	Chaud (kW)
+	Air (m³/h)	Air (m³/h)
+	Maker	Marque
+	Cooling power (kW)	Puissance froide (kW)
+	Air flow (m³/h)	Débit d'air (m³/h)
+	Noise on the sheet (dB(A))	Bruit de la fiche (dB(A))
+	My models ({n})	Mes modèles ({n})
+	Tables (CSV, Excel)	Tableaux (CSV, Excel)
+	No name	Pas de nom
+	The name is longer than 64 characters	Le nom dépasse 64 caractères
+	Another row has this name	Une autre ligne a ce nom
+	Type not known	Type inconnu
+	A size is missing (length, width and height are needed)	Il manque une taille (longueur, largeur et hauteur sont nécessaires)
+	Not a number that can be read for sure	Nombre impossible à lire avec certitude
+	Value not accepted	Valeur refusée
+	length	longueur
+	width	largeur
+	height	hauteur
+	An equipment's air flow is more than 0 and at most 1 000 000 m³/h.	Le débit d'air d'un appareil est supérieur à 0 et d'au plus 1 000 000 m³/h.
+	An equipment's noise is 0 to 150 dB(A).	Le bruit d'un appareil est de 0 à 150 dB(A).
+	The file has no rows.	Le fichier n'a aucune ligne.
+	this is not an .xlsx workbook (an older .xls has to be saved again as .xlsx or .csv)	ce n'est pas un classeur .xlsx (un ancien .xls est à enregistrer de nouveau en .xlsx ou en .csv)
+	an older .xls workbook: save it again as .xlsx or .csv	un ancien classeur .xls : enregistrez-le de nouveau en .xlsx ou en .csv
+	the workbook is damaged, or too large	le classeur est abîmé ou trop grand
+	the workbook is empty	le classeur est vide
+	Choose the table of your supplier, a .csv or .xlsx file with one model on each row.	Choisis le tableau de ton fournisseur, un fichier .csv ou .xlsx avec un modèle par ligne.
+	The columns are found from their headings, in French or in English; correct on the left what was taken wrong.	Les colonnes sont trouvées d'après leurs titres, en français ou en anglais ; corrige à gauche ce qui a été mal pris.
+	The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.	Les unités sont lues dans les titres : mm, cm ou m, kW ou W, m³/h ou l/s. Sans unité : mm, kW, m³/h et kg.
+	A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.	Une ligne impossible à lire avec certitude est refusée, avec son numéro et la raison : corrige le fichier et choisis-le de nouveau.
+	Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.	Importe les modèles : ils restent dans ce dessin, dans Mes modèles de cet onglet et dans Propriétés, Modèle.

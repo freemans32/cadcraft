@@ -2337,3 +2337,10 @@ menu	View	视图
 	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	未输入间距时使用起始值并标记为待确认：正确的值来自支架制造商和标准。
 	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	支架属于管段：移动、拉伸或改变尺寸时随之变化。可在特性中修改。
 	HVAC Quantities counts them by kind, size and spacing.	暖通工程量按类型、尺寸和间距统计支架。
+	Import Equipment Catalogue...	导入设备目录...
+	Import Equipment Catalogue	导入设备目录
+	Choose the table of your supplier, a .csv or .xlsx file with one model on each row.	选择供应商的表格：.csv 或 .xlsx 文件，每行一个型号。
+	The columns are found from their headings, in French or in English; correct on the left what was taken wrong.	根据法文或英文标题识别各列；识别有误时在左侧更正。
+	The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.	单位从标题读取：mm、cm 或 m，kW 或 W，m³/h 或 l/s。未注明时为 mm、kW、m³/h 和 kg。
+	A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.	无法确定读取的行会被拒绝，并注明行号和原因：更正文件后重新选择。
+	Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.	导入型号：它们保存在此图形中，可在本选项卡的“我的型号”和特性的“型号”中找到。

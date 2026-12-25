@@ -211,6 +211,7 @@ mod web {
             plot: |d, space, opts| cadcraft_io::plotter::plot_noted(d, space, opts).map_err(|e| e.to_string()),
         });
         cadcraft_engine::cmd::plotstyle_folder::set_binary_tables(cadcraft_io::plotstyle_file::read_plot_style_table);
+        cadcraft_engine::cmd::equipmentimport::set_sheet_reader(cadcraft_io::sheet_file::read_xlsx);
         cadcraft_engine::cmd::file::set_image_decoder(|b| cadcraft_io::raster::decode(b).map_err(|e| e.to_string()));
         cadcraft_engine::cmd::file::set_write_as(|d, name, o| {
             cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())
@@ -333,6 +334,12 @@ mod web {
                         let table_picker = inbox.clone();
                         app.services.pick_plot_style = Some(Box::new(move || {
                             table_picker.pick_plot_style();
+                            None
+                        }));
+                        // The Import Equipment Catalogue window: the same picker, limited to tables.
+                        let catalogue_picker = inbox.clone();
+                        app.services.pick_catalogue = Some(Box::new(move || {
+                            catalogue_picker.pick_catalogue();
                             None
                         }));
                         // The Title Block dialog's pictures: the same picker, limited to pictures; the file reaches the dialog when it arrives.

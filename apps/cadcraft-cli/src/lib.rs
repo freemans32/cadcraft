@@ -52,6 +52,7 @@ fn install_io() {
         plot: |d, space, opts| cadcraft_io::plotter::plot_noted(d, space, opts).map_err(|e| e.to_string()),
     });
     cadcraft_engine::cmd::plotstyle_folder::set_binary_tables(cadcraft_io::plotstyle_file::read_plot_style_table);
+    cadcraft_engine::cmd::equipmentimport::set_sheet_reader(cadcraft_io::sheet_file::read_xlsx);
     cadcraft_engine::cmd::file::set_image_decoder(|b| cadcraft_io::raster::decode(b).map_err(|e| e.to_string()));
     cadcraft_engine::cmd::file::set_write_as(|d, name, o| {
         cadcraft_io::write_with(d, name, &cadcraft_io::SaveOptions { version: o.version, binary: o.binary }).map_err(|e| e.to_string())

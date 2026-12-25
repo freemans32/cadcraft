@@ -86,6 +86,8 @@ pub(super) fn models() -> Vec<EquipmentModel> {
             fans: 0,
             connections: String::new(),
             water: None,
+            air_m3h: None,
+            noise_dba: None,
         };
     let mut v = Vec::new();
     for (kw, panel, convector) in

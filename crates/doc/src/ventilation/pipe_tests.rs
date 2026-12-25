@@ -239,6 +239,8 @@ fn a_network_starts_at_a_chiller_and_takes_its_loads_from_the_equipment_at_its_e
             fans: 0,
             connections: String::new(),
             water: None,
+            air_m3h: None,
+            noise_dba: None,
         };
         let p = EquipmentParams::from_model(&m, "E", units);
         d.add_equipment(&Space::Model, Common::default(), &p, cadcraft_geom::Vec2::new(at.0, at.1), 0.0).unwrap();

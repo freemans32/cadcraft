@@ -66,6 +66,7 @@ mod subnet;
 mod takeoff;
 mod titleblock;
 mod supports;
+pub mod equipmentimport;
 mod trunking;
 mod zone;
 pub use control::ControlLastUsed;
@@ -329,6 +330,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(pipe::specs());
         v.extend(trunking::specs());
         v.extend(supports::specs());
+        v.extend(equipmentimport::specs());
         v.extend(elec::specs());
         v.extend(sanitary::specs());
         v.extend(furniture::specs());

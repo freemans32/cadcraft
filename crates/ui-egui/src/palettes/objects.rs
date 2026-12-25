@@ -2521,13 +2521,15 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
     // Numbers: empty clears a power or the weight. A VRV outdoor unit's power is in CV.
     let all_vrv = items.iter().all(|e| e.kind == EquipmentKind::VrfOutdoor);
     type Get = fn(&cadcraft_doc::EquipmentParams) -> Option<f64>;
-    let numbers: [(&str, &str, Get, bool); 10] = [
+    let numbers: [(&str, &str, Get, bool); 12] = [
         (if all_vrv { "Power (CV)" } else { "Power (kW)" }, "capacityKw", |e| e.capacity_kw, true),
         ("Heating power (kW)", "heatingKw", |e| e.heating_kw, true),
         ("Length (mm)", "length", |e| Some(e.length_mm), false),
         ("Width (mm)", "width", |e| Some(e.width_mm), false),
         ("Height (mm)", "height", |e| Some(e.height_mm), false),
         ("Weight (kg)", "weight", |e| e.weight_kg, true),
+        ("Air flow (m³/h)", "airFlow", |e| e.air_m3h, true),
+        ("Noise on the sheet (dB(A))", "noise", |e| e.noise_dba, true),
         ("Fans", "fans", |e| Some(f64::from(e.fans)), false),
         ("Service clearance (mm)", "clearance", |e| Some(e.clearance_mm), false),
         ("Plenum depth (mm)", "plenum", |e| Some(e.plenum_mm), false),

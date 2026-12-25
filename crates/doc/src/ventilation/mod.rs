@@ -29,6 +29,7 @@ mod elec_circuits;
 mod elec_report;
 mod emergency;
 mod equipment;
+mod equipment_import;
 mod fan_coil;
 mod floor_layout;
 mod floor_loop;
@@ -167,6 +168,10 @@ pub use arch_takeoff::*;
 pub use phase::*;
 pub use plan_check::*;
 pub use clash::*;
+pub use equipment_import::{
+    CatalogueColumns, CatalogueField, CatalogueOptions, CatalogueRead, MAX_CATALOGUE_CELL, MAX_CATALOGUE_COLUMNS, MAX_CATALOGUE_ROWS, RefusedRow,
+    read_equipment_catalogue,
+};
 pub use xlsx::{SheetCell, Workbook};
 pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
 pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts};

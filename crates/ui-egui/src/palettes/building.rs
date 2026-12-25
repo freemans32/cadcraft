@@ -255,28 +255,52 @@ const FAN_COILS: [(&str, cadcraft_doc::EquipmentKind, &str); 4] = [
 fn equipment_rows(
     ui: &mut egui::Ui,
     current: cadcraft_doc::EquipmentKind,
-    chosen: &mut Option<(cadcraft_doc::EquipmentKind, &'static str)>,
+    chosen: &mut Option<(cadcraft_doc::EquipmentKind, String)>,
     distribute: &mut Option<Spread>,
+    own: &[(cadcraft_doc::EquipmentKind, String)],
+    import: &mut bool,
 ) {
     // The racks are in the Electricity tab, what heats a room in its own group.
     let heating = |k: cadcraft_doc::EquipmentKind| k.is_radiator() || k.is_heater() || k == cadcraft_doc::EquipmentKind::Manifold;
     for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| !k.is_rack() && !heating(*k)) {
         if row_button(ui, crate::i18n::t(equipment_kind_label(kind)), kind == current, |p, r| thumbs::paint_equipment(p, r, kind)) {
-            *chosen = Some((kind, ""));
+            *chosen = Some((kind, String::new()));
         }
     }
     for (label, kind, model) in FAN_COILS {
         if row_button(ui, crate::i18n::t(label), false, |p, r| thumbs::paint_fan_coil(p, r, kind)) {
-            *chosen = Some((kind, model));
+            *chosen = Some((kind, model.to_string()));
         }
     }
     header(ui, "Heating");
     for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| heating(*k)) {
         if row_button(ui, crate::i18n::t(equipment_kind_label(kind)), kind == current, |p, r| thumbs::paint_equipment(p, r, kind)) {
-            *chosen = Some((kind, ""));
+            *chosen = Some((kind, String::new()));
         }
     }
     header(ui, "Equipment Tools");
+    if row_tip(
+        ui,
+        crate::i18n::t("Import Equipment Catalogue..."),
+        crate::i18n::t("Reads the CSV or Excel table of your supplier: each row becomes a model of the drawing."),
+        Some("Import Equipment Catalogue"),
+        false,
+        thumbs::paint_quantities,
+    ) {
+        *import = true;
+    }
+    if !own.is_empty() {
+        ui.menu_button(crate::tf!("My models ({n})", n = own.len()), |ui| {
+            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                for (kind, name) in own {
+                    if ui.button(name).on_hover_text(crate::i18n::t(equipment_kind_label(*kind))).clicked() {
+                        *chosen = Some((*kind, name.clone()));
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
     if distribute_row(ui, "Distribute Units in a Space", "Spreads indoor units (cassettes, ducted, wall, ceiling or floor units) evenly in a space.")
     {
         *distribute = Some(Spread::Units);
@@ -385,7 +409,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     let accessory = app.session.last_used.accessory.kind;
     let mut chosen_accessory: Option<AccessoryKind> = None;
     let equipment = app.session.last_used.equipment.kind;
-    let mut chosen_equipment: Option<(cadcraft_doc::EquipmentKind, &'static str)> = None;
+    let mut chosen_equipment: Option<(cadcraft_doc::EquipmentKind, String)> = None;
+    let own_models: Vec<_> = app.session.doc().map(|d| d.equipment_models.iter().map(|m| (m.kind, m.name.clone())).collect()).unwrap_or_default();
+    let mut import_catalogue = false;
     let pipe_now = (app.session.last_used.pipe.service, app.session.last_used.pipe.leg);
     let mut chosen_pipe: Option<(PipeService, PipeLeg)> = None;
     let mut material = app.session.last_used.pipe.material;
@@ -497,7 +523,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         separator(ui);
         header(ui, "Equipment");
-        equipment_rows(ui, equipment, &mut chosen_equipment, &mut distribute);
+        equipment_rows(ui, equipment, &mut chosen_equipment, &mut distribute, &own_models, &mut import_catalogue);
         ui.add_space(6.0);
         separator(ui);
         header_with(ui, "Piping", Some("Piping"));
@@ -621,9 +647,11 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         app.start("pipepartadd");
     } else if let Some((kind, model)) = chosen_equipment {
         // The kind clicked becomes EQUIPMENTADD's, at its first model or the fan coil named, then it starts with it.
-        app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model: model.into() };
+        app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model };
         app.cmd.buffer.clear();
         app.start("equipmentadd");
+    } else if import_catalogue {
+        crate::cataloguedlg::open(app);
     } else if let Some(kind) = chosen_accessory {
         // The type clicked becomes DUCTACCESSORYADD's, then it starts with it.
         app.session.last_used.accessory.kind = kind;
@@ -1188,7 +1216,7 @@ const PIPES: &[(&str, PipeService, PipeLeg)] = &[
 ];
 
 /// The label of an equipment kind in the Tool Sets and in Properties.
-pub(super) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static str {
+pub(crate) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static str {
     use cadcraft_doc::EquipmentKind::{
         Cassette, Chiller, Dehumidifier, DehumidifierWall, Ducted, FloorRack, FloorUnit, HydroFloor, HydroWall, ServerCooler, SplitOutdoor, VrfOutdoor, WallRack, WallUnit,
     };

@@ -130,6 +130,13 @@ impl Inbox {
         }
     }
 
+    /// Show the picker of the Import Equipment Catalogue window; the table chosen reaches it through [`Self::drain`], as one that was opened.
+    pub fn pick_catalogue(&self) {
+        if let Err(e) = self.show_picker(".csv,.xlsx", false) {
+            self.push(Upload::picked(String::new(), Err(format!("Catalogue: the browser's file picker is not available ({e})"))));
+        }
+    }
+
     /// Show the picker of PDFATTACH, limited to one PDF; the file chosen is attached under the drawing (`attach_pdf`) when it arrives through
     /// [`Self::drain`], as one that was opened.
     pub fn pick_pdf(&self) {
