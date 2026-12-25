@@ -154,6 +154,7 @@ pub const NO_FILES: &[&str] = &[
     "pipeedit",
     "trunkingadd",
     "trunkingedit",
+    "trayfill",
     "elecdeviceadd",
     "cableadd",
     "elecedit",

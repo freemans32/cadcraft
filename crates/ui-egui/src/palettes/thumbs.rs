@@ -272,6 +272,24 @@ pub(super) fn paint_trunking(p: &Painter, r: Rect) {
     t.l((12.0, 7.0), (12.0, 17.0), t.acc);
 }
 
+/// A cable tray: its slots, or its mesh.
+pub(super) fn paint_tray(p: &Painter, r: Rect, usage: cadcraft_doc::TrunkingUsage) {
+    let t = Th::new(p, r);
+    t.l((1.0, 6.0), (23.0, 6.0), t.base);
+    t.l((1.0, 18.0), (23.0, 18.0), t.base);
+    if usage == cadcraft_doc::TrunkingUsage::WireTray {
+        for x in [4.0, 8.0, 12.0, 16.0, 20.0] {
+            t.l((x, 6.0), (x, 18.0), t.acc);
+        }
+        t.l((1.0, 12.0), (23.0, 12.0), t.acc);
+    } else {
+        for x in [2.0, 9.5, 17.0] {
+            t.l((x, 10.0), (x + 5.0, 10.0), t.acc);
+            t.l((x, 14.0), (x + 5.0, 14.0), t.acc);
+        }
+    }
+}
+
 /// A zone where ducts have less height: a dashed outline with its height.
 pub(super) fn paint_zone(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

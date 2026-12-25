@@ -18,16 +18,30 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("trunkingadd", "Trunking", run_trunkingadd)
             .menu(&["Draw", "HVAC", "Trunking"])
             .params(
-                "{points (2 or more: one run per segment; or 1 with `rise`), usage?: clim|electric (default clim), size? (\"80x60\", width × height mm) | width? and height? (mm; default 80×60 for clim, 60×40 electric), \
+                "{points (2 or more: one run per segment; or 1 with `rise`), usage?: clim|electric|perforatedTray|wireTray (default clim), size? (\"80x60\", width × height mm) | width? and height? (mm; default 80×60 for clim, 60×40 electric, 200×60 for a cable tray), reserve? (percent of a cable tray to leave free), \
                  level? (m: how high it is laid, written on it), rise? (m, above 0 up, below 0 down: a vertical length at the last point, its width along the last segment, or along `angle`, degrees), \
                  angle?, labelHeight? (mm), justification? (center|left|right: the points are the axis, the left side or the right side of the run as it goes)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(TrunkingAddM::new(s)))),
         CommandSpec::new("trunkingedit", "Edit Trunking", run_trunkingedit).params(
             "{handle | handles, usage?, size? (\"80x60\") | width? and/or height? (mm), level? (m or null), rise? (m, a vertical length only), couplers? (false: the couplers every 2 m are not drawn; still counted), \
-             label? (false: the label is not drawn), extra? (m, 0 to 1000), subnetwork? (a name, \"\" to take the runs out), subnetworkColour? (#rrggbb for every run of the sub-network, or null)} → {changed}",
+             label? (false: the label is not drawn), extra? (m, 0 to 1000), reserve? (percent of a cable tray to leave free, or null), subnetwork? (a name, \"\" to take the runs out), subnetworkColour? (#rrggbb for every run of the sub-network, or null)} → {changed}",
+        ),
+        CommandSpec::new("trayfill", "Cable Tray Fill", run_trayfill).menu(&["Draw", "Electricity", "Cable Tray Fill"]).params(
+            "{handles? (the trays; default: all), laying? (false: the cables are left as they are; default: those in a tray take its letter, E, or F with one conductor)} → {trays: [{handle, size, cables, unknown (cables with no section, not counted), \
+             fillPercent, reservePercent, ok, enoughMm (the narrowest tray of that height that suits)}], lettered}: the cables drawn along each tray, at its fullest place; their diameters are estimated from their conductors",
         ),
     ]
+}
+
+fn run_trayfill(s: &mut Session, p: &Value) -> Result<Value> {
+    let only = if p.get("handles").is_some() || p.get("handle").is_some() { super::arch::handles_param("trayfill", p)? } else { Vec::new() };
+    let (trays, letters) = s.doc()?.tray_fill(&only);
+    let mut lettered = 0;
+    if !letters.is_empty() && p.get("laying").and_then(Value::as_bool).unwrap_or(true) {
+        lettered = s.doc_mut()?.give_tray_letters(&letters).map_err(doc_err)?;
+    }
+    Ok(json!({ "trays": trays, "lettered": lettered }))
 }
 
 /// What TRUNKINGADD remembers between uses.
@@ -77,7 +91,9 @@ pub fn parse_size(text: &str) -> Option<(f64, f64)> {
 }
 
 fn usage_param(cmd: &str, p: &Value) -> Result<Option<TrunkingUsage>> {
-    str_param(p, "usage").map(|u| TrunkingUsage::parse(u).ok_or_else(|| bad(cmd, "`usage` is clim or electric"))).transpose()
+    str_param(p, "usage")
+        .map(|u| TrunkingUsage::parse(u).ok_or_else(|| bad(cmd, "`usage` is clim, electric, perforatedTray or wireTray")))
+        .transpose()
 }
 
 /// The size a call gives: `size`, or `width` and `height` (one alone keeps the other side of `current`).
@@ -138,6 +154,7 @@ fn run_trunkingadd(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(h) = number(CMD, p, "labelHeight")? {
         tp.label_height_mm = h;
     }
+    tp.reserve_percent = number(CMD, p, "reserve")?;
     let just = RunJust::param(CMD, p)?.unwrap_or_default();
     let offs = vec![offset(just, &tp); pts.len().saturating_sub(1)];
     let mut handles = Vec::new();
@@ -201,6 +218,9 @@ fn run_trunkingedit(s: &mut Session, p: &Value) -> Result<Value> {
             tp.hide_label = !show;
         }
         tp.extra_m = extra.unwrap_or(tp.extra_m);
+        if p.get("reserve").is_some() {
+            tp.reserve_percent = number(CMD, p, "reserve")?;
+        }
         sub.name_run(&mut tp.subnetwork, &mut tp.subnetwork_colour, |n| {
             super::subnet::known_colour(
                 d.model
@@ -342,7 +362,7 @@ impl TrunkingAddM {
         let ask = std::mem::replace(&mut self.ask, Ask::Point);
         match (ask, text.as_deref()) {
             (Ask::Usage, Some(t)) => {
-                let u = TrunkingUsage::parse(t).ok_or_else(|| other("Enter Clim or Electric."))?;
+                let u = TrunkingUsage::parse(t).ok_or_else(|| other("Enter Clim, Electric, Perforated or Wire."))?;
                 // Another use starts at its usual size.
                 if u != self.last.usage {
                     self.last.size = None;
@@ -377,10 +397,14 @@ impl Interactive for TrunkingAddM {
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
-            Ask::Usage => Prompt::new("Enter trunking use", super::curves::KW).kw(&["Clim", "Electric"]).default(match self.last.usage {
-                TrunkingUsage::Clim => "Clim",
-                TrunkingUsage::Electric => "Electric",
-            }),
+            Ask::Usage => {
+                Prompt::new("Enter trunking use", super::curves::KW).kw(&["Clim", "Electric", "Perforated", "Wire"]).default(match self.last.usage {
+                    TrunkingUsage::Clim => "Clim",
+                    TrunkingUsage::Electric => "Electric",
+                    TrunkingUsage::PerforatedTray => "Perforated",
+                    TrunkingUsage::WireTray => "Wire",
+                })
+            }
             Ask::Size => Prompt::new("Enter trunking size (width x height, mm)", Accept::TEXT).default(self.size_text()),
             Ask::Rise => Prompt::new("Enter height of the vertical length (m, negative: down)", Accept::TEXT),
             Ask::Point => match self.pts.last().copied() {

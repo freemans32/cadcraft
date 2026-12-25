@@ -18,9 +18,15 @@ const TRUNKING_FORMAT: &str = "TRUNKING1";
 /// The layers of the trunking for air conditioning and for electrical cables.
 pub const TRUNKING_CLIM_LAYER: &str = "M-HVAC-TRUNK";
 pub const TRUNKING_ELEC_LAYER: &str = "E-TRUNK";
+pub const CABLE_TRAY_LAYER: &str = "E-TRAY";
 
 /// The length a trunking is sold in, mm: a coupler joins two.
 pub const TRUNKING_BAR_MM: f64 = 2000.0;
+/// The same of a cable tray.
+pub const TRAY_BAR_MM: f64 = 3000.0;
+/// The usual widths and heights of cable trays, mm.
+pub const TRAY_WIDTHS_MM: [f64; 8] = [50.0, 100.0, 150.0, 200.0, 300.0, 400.0, 500.0, 600.0];
+pub const TRAY_HEIGHTS_MM: [f64; 3] = [30.0, 60.0, 100.0];
 
 /// The width and height a trunking may have, mm.
 pub const TRUNKING_WIDTH_MM: (f64, f64) = (10.0, 1000.0);
@@ -37,15 +43,40 @@ pub enum TrunkingUsage {
     Clim,
     /// Electrical cables.
     Electric,
+    /// Electrical cables, on a perforated tray (chemin de câbles, dalle perforée).
+    PerforatedTray,
+    /// Electrical cables, on a welded wire tray (chemin de câbles, fil soudé).
+    WireTray,
 }
 
 impl TrunkingUsage {
-    pub const ALL: [TrunkingUsage; 2] = [TrunkingUsage::Clim, TrunkingUsage::Electric];
+    pub const ALL: [TrunkingUsage; 4] = [TrunkingUsage::Clim, TrunkingUsage::Electric, TrunkingUsage::PerforatedTray, TrunkingUsage::WireTray];
+
+    /// Whether it is an open cable tray, not a closed trunking.
+    pub fn is_tray(self) -> bool {
+        matches!(self, TrunkingUsage::PerforatedTray | TrunkingUsage::WireTray)
+    }
+
+    /// What is written before its size: goulotte, chemin de câbles, chemin de câbles en fil.
+    pub fn code(self) -> &'static str {
+        match self {
+            TrunkingUsage::Clim | TrunkingUsage::Electric => "GT",
+            TrunkingUsage::PerforatedTray => "CDC",
+            TrunkingUsage::WireTray => "CDF",
+        }
+    }
+
+    /// The length it is sold in, mm.
+    pub fn bar_mm(self) -> f64 {
+        if self.is_tray() { TRAY_BAR_MM } else { TRUNKING_BAR_MM }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             TrunkingUsage::Clim => "clim",
             TrunkingUsage::Electric => "electric",
+            TrunkingUsage::PerforatedTray => "perforatedTray",
+            TrunkingUsage::WireTray => "wireTray",
         }
     }
 
@@ -54,6 +85,8 @@ impl TrunkingUsage {
         match self {
             TrunkingUsage::Clim => "Air conditioning",
             TrunkingUsage::Electric => "Electrical",
+            TrunkingUsage::PerforatedTray => "Perforated cable tray",
+            TrunkingUsage::WireTray => "Wire cable tray",
         }
     }
 
@@ -61,6 +94,8 @@ impl TrunkingUsage {
         match text.trim().to_ascii_lowercase().as_str() {
             "clim" | "c" | "ac" | "hvac" | "airconditioning" => Some(TrunkingUsage::Clim),
             "electric" | "electrical" | "e" | "elec" => Some(TrunkingUsage::Electric),
+            "perforatedtray" | "perforated" | "tray" | "p" => Some(TrunkingUsage::PerforatedTray),
+            "wiretray" | "wire" | "w" => Some(TrunkingUsage::WireTray),
             _ => None,
         }
     }
@@ -69,6 +104,7 @@ impl TrunkingUsage {
         match self {
             TrunkingUsage::Clim => TRUNKING_CLIM_LAYER,
             TrunkingUsage::Electric => TRUNKING_ELEC_LAYER,
+            TrunkingUsage::PerforatedTray | TrunkingUsage::WireTray => CABLE_TRAY_LAYER,
         }
     }
 
@@ -77,15 +113,16 @@ impl TrunkingUsage {
         match self {
             TrunkingUsage::Clim => (80.0, 60.0),
             TrunkingUsage::Electric => (60.0, 40.0),
+            TrunkingUsage::PerforatedTray | TrunkingUsage::WireTray => (200.0, 60.0),
         }
     }
 
-    /// The sizes the trade sells, (width, height) mm, offered in the size menus: air-conditioning trunking (Artiplastic, Autogyre, Rehau…), and the
-    /// wall-mounted distribution trunking of the electricians (Legrand, Hager…).
-    pub fn catalogue(self) -> &'static [(f64, f64)] {
+    /// The usual sizes, (width, height) mm, offered in the size menus.
+    pub fn catalogue(self) -> Vec<(f64, f64)> {
         match self {
-            TrunkingUsage::Clim => &[(60.0, 60.0), (80.0, 60.0), (90.0, 60.0), (110.0, 75.0), (140.0, 90.0)],
-            TrunkingUsage::Electric => &[(40.0, 16.0), (60.0, 40.0), (80.0, 40.0), (100.0, 40.0), (80.0, 50.0)],
+            TrunkingUsage::Clim => vec![(60.0, 60.0), (80.0, 60.0), (90.0, 60.0), (110.0, 75.0), (140.0, 90.0)],
+            TrunkingUsage::Electric => vec![(40.0, 16.0), (60.0, 40.0), (80.0, 40.0), (100.0, 40.0), (80.0, 50.0)],
+            _ => TRAY_HEIGHTS_MM.into_iter().flat_map(|h| TRAY_WIDTHS_MM.into_iter().map(move |w| (w, h))).collect(),
         }
     }
 }
@@ -152,6 +189,9 @@ pub struct TrunkingParams {
     pub subnetwork: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subnetwork_colour: Option<String>,
+    /// The share of a cable tray to leave free for later cables, percent, when one is wanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_percent: Option<f64>,
     #[serde(default)]
     pub units: HvacUnits,
 }
@@ -180,6 +220,7 @@ impl TrunkingParams {
             extra_m: 0.0,
             subnetwork: String::new(),
             subnetwork_colour: None,
+            reserve_percent: None,
             units,
         }
     }
@@ -211,6 +252,9 @@ impl TrunkingParams {
         if !(self.extra_m.is_finite() && (0.0..=1000.0).contains(&self.extra_m)) {
             return Err(invalid("The extra length of a trunking is 0 to 1000 m."));
         }
+        if self.reserve_percent.is_some_and(|r| !(0.0..=90.0).contains(&r)) {
+            return Err(invalid("The reserve of a cable tray is 0 to 90 %."));
+        }
         self.units.validate()?;
         super::check_subnetwork(&self.subnetwork, self.subnetwork_colour.as_deref())?;
         check_label_height(self.label_height_mm)
@@ -219,6 +263,11 @@ impl TrunkingParams {
     /// The size as written on the plan: "80×60".
     pub fn size_text(&self) -> String {
         format!("{}×{}", trim_number(self.width_mm), trim_number(self.height_mm))
+    }
+
+    /// Its size after what it is: "GT 80×60", "CDC 300×60".
+    pub fn size_label(&self) -> String {
+        format!("{} {}", self.usage.code(), self.size_text())
     }
 
     pub fn layer(&self) -> &'static str {
@@ -246,7 +295,7 @@ impl TrunkingParams {
             return Vec::new();
         }
         let (x0, x1) = self.straight_range();
-        let bar = self.units.to_units(TRUNKING_BAR_MM);
+        let bar = self.units.to_units(self.usage.bar_mm());
         // A coupler within a centimetre of the end is the fitting's joint, not one more.
         let near = self.units.to_units(10.0);
         (1..).map(|k| x0 + bar * f64::from(k)).take_while(|x| *x < x1 - near).take(10_000).collect()
@@ -255,14 +304,14 @@ impl TrunkingParams {
     /// How many couplers the run needs: those of its straight part in plan, or those of a vertical length.
     pub fn couplers(&self) -> usize {
         match self.rise_mm {
-            Some(r) => ((r.abs() - 10.0) / TRUNKING_BAR_MM).floor().max(0.0) as usize,
+            Some(r) => ((r.abs() - 10.0) / self.usage.bar_mm()).floor().max(0.0) as usize,
             None => self.coupler_positions().len(),
         }
     }
 
     /// The text written on the run: "GT 80×60", its height above the floor, or how far a vertical length rises.
     pub fn label_text(&self) -> String {
-        let mut text = format!("GT {}", self.size_text());
+        let mut text = self.size_label();
         match self.rise_mm {
             Some(r) => text.push_str(&format!(" {}{} m", if r > 0.0 { "+" } else { "-" }, metres(r.abs()))),
             None => {
@@ -316,6 +365,7 @@ impl TrunkingParams {
             if self.cap_end {
                 pieces.push(line(Vec2::new(x1, -r), Vec2::new(x1, r)));
             }
+            pieces.extend(self.tray_marks(x0, x1, r).into_iter().map(|(a, b)| line(a, b)));
             if let Some(e) = self.elbow {
                 pieces.extend(self.mitre(e, r).into_iter().map(|(a, b)| line(a, b)));
             }
@@ -337,6 +387,22 @@ impl TrunkingParams {
             pieces.push(HvacPiece { layer, kind: t });
         }
         Ok(pieces)
+    }
+
+    /// What tells a cable tray from a trunking, from `x0` to `x1`: two rows of slots for a perforated one, its mesh for a wire one. A long run has its
+    /// marks further apart, so a drawing stays light.
+    fn tray_marks(&self, x0: f64, x1: f64, r: f64) -> Vec<(Vec2, Vec2)> {
+        const MOST: f64 = 80.0;
+        let step = self.units.to_units(300.0).max((x1 - x0) / MOST);
+        let at = |x: f64, y: f64| Vec2::new(x, y);
+        let places = (0..MOST as usize).map(|k| x0 + step * (k as f64 + 0.5)).take_while(|x| *x < x1);
+        match self.usage {
+            TrunkingUsage::PerforatedTray => {
+                places.flat_map(|x| [-0.4 * r, 0.4 * r].map(|y| (at((x - 0.25 * step).max(x0), y), at((x + 0.25 * step).min(x1), y)))).collect()
+            }
+            TrunkingUsage::WireTray => places.map(|x| (at(x, -r), at(x, r))).chain([-0.4 * r, 0.4 * r].map(|y| (at(x0, y), at(x1, y)))).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The lines of the flat elbow `e` at the run's start (or its end): the two sides of the corner up to the mitre, the mitre, and the joints with the
@@ -524,6 +590,9 @@ pub struct TrunkingQuantity {
 /// The column headings of a trunking table, in English (the interface and the workbook translate them).
 pub const TRUNKING_COLUMNS: [&str; 8] = ["Size", "Length (m)", "2 m lengths", "Couplers", "Flat elbows", "Tees", "End caps", "Vertical lengths"];
 
+/// The same of a cable tray, sold in longer lengths.
+pub const TRAY_COLUMNS: [&str; 8] = ["Size", "Length (m)", "3 m lengths", "Joints", "Flat elbows", "Tees", "End caps", "Vertical lengths"];
+
 impl TrunkingQuantity {
     /// The row of a table: the size, then the numbers in the order of [`TRUNKING_COLUMNS`].
     pub fn numbers(&self) -> [f64; 7] {
@@ -536,7 +605,7 @@ impl crate::Drawing {
     pub fn trunking_quantities(&self, usage: TrunkingUsage) -> Vec<TrunkingQuantity> {
         let mut out: Vec<TrunkingQuantity> = Vec::new();
         for p in self.model.iter().filter_map(|e| trunking_of(e)).filter(|p| p.usage == usage) {
-            let size = p.size_text();
+            let size = if usage.is_tray() { p.size_label() } else { p.size_text() };
             let i = match out.iter().position(|q| q.size == size) {
                 Some(i) => i,
                 None => {
@@ -553,7 +622,7 @@ impl crate::Drawing {
             q.rises += usize::from(p.rise_mm.is_some());
         }
         for q in &mut out {
-            q.bars = (q.length_m * 1000.0 / TRUNKING_BAR_MM - 1e-6).ceil().max(0.0) as usize;
+            q.bars = (q.length_m * 1000.0 / usage.bar_mm() - 1e-6).ceil().max(0.0) as usize;
             q.length_m = (q.length_m * 100.0).round() / 100.0;
         }
         out.sort_by(|a, b| a.size.cmp(&b.size));
@@ -562,9 +631,9 @@ impl crate::Drawing {
 }
 
 /// The rows of a workbook sheet of trunking, headings in the language `t` gives.
-pub(super) fn trunking_sheet_rows(list: &[TrunkingQuantity], t: impl Fn(&str) -> String) -> Vec<Vec<super::xlsx::SheetCell>> {
+pub(super) fn trunking_sheet_rows(columns: &[&str; 8], list: &[TrunkingQuantity], t: impl Fn(&str) -> String) -> Vec<Vec<super::xlsx::SheetCell>> {
     use super::xlsx::SheetCell as C;
-    let mut rows = vec![TRUNKING_COLUMNS.iter().map(|c| C::head(t(c))).collect::<Vec<_>>()];
+    let mut rows = vec![columns.iter().map(|c| C::head(t(c))).collect::<Vec<_>>()];
     for q in list {
         let mut row = vec![C::text(q.size.clone())];
         row.extend(q.numbers().into_iter().map(C::Num));
