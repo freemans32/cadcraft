@@ -5,11 +5,10 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use cadcraft_doc::{
-    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeParams, PipeService, RiserParams, RiserSize, StairParams,
+    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeMaterial, PipeParams, PipeService, RiserParams, RiserSize, StairParams,
     StructParams, TrunkingParams,
 };
 use cadcraft_geom::{Vec2, Vec3};
-use cadcraft_doc::PipeMaterial;
 
 use crate::finish::of;
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Scene};
