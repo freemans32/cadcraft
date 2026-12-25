@@ -227,6 +227,7 @@ mod query_entities;
 mod quickcalc;
 mod duct_noise;
 mod gbxml;
+mod sheetset;
 mod opening_thermal;
 mod radiators;
 mod underfloor;

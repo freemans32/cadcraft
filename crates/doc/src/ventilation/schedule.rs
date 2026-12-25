@@ -38,6 +38,8 @@ pub enum ScheduleKind {
     Devices,
     Sanitary,
     Furniture,
+    /// The sheets of the drawing, as their title blocks say.
+    Sheets,
 }
 
 /// A column a schedule can have.
@@ -143,11 +145,20 @@ const DEVICES: &[ScheduleField] = &[NAME, TYPE, CIRCUIT, POWER_W, number("height
 const SANITARY: &[ScheduleField] =
     &[NAME, TYPE, WIDTH, DEPTH, number("drain", "Drain (mm)", 0), amount("cold", "Cold water (l/s)", 2), amount("hot", "Hot water (l/s)", 2), ROOM];
 const FURNITURE: &[ScheduleField] = &[NAME, WIDTH, DEPTH, HEIGHT, POWER_W, ROOM];
-/// The columns every kind has.
+const SHEETS: &[ScheduleField] = &[
+    text("number", "Sheet number"),
+    text("title", "Title"),
+    text("index", "Revision"),
+    text("date", "Date"),
+    text("scale", "Scale"),
+    text("paper", "Paper"),
+    text("layout", "Layout"),
+];
+/// The columns every kind has but the sheets.
 const COMMON: &[ScheduleField] = &[text("level", "Level"), text("phase", "Phase"), text("layer", "Layer"), amount("count", "Count", 0)];
 
 impl ScheduleKind {
-    pub const ALL: [ScheduleKind; 12] = [
+    pub const ALL: [ScheduleKind; 13] = [
         ScheduleKind::Rooms,
         ScheduleKind::Walls,
         ScheduleKind::Doors,
@@ -160,6 +171,7 @@ impl ScheduleKind {
         ScheduleKind::Devices,
         ScheduleKind::Sanitary,
         ScheduleKind::Furniture,
+        ScheduleKind::Sheets,
     ];
 
     /// The name commands take.
@@ -177,6 +189,7 @@ impl ScheduleKind {
             ScheduleKind::Devices => "devices",
             ScheduleKind::Sanitary => "sanitary",
             ScheduleKind::Furniture => "furniture",
+            ScheduleKind::Sheets => "sheets",
         }
     }
 
@@ -198,8 +211,10 @@ impl ScheduleKind {
             ScheduleKind::Devices => DEVICES,
             ScheduleKind::Sanitary => SANITARY,
             ScheduleKind::Furniture => FURNITURE,
+            ScheduleKind::Sheets => SHEETS,
         };
-        own.iter().chain(COMMON).copied()
+        let common = if self == ScheduleKind::Sheets { &[] } else { COMMON };
+        own.iter().chain(common).copied()
     }
 
     pub fn field(self, id: &str) -> Option<ScheduleField> {
@@ -221,6 +236,7 @@ impl ScheduleKind {
             ScheduleKind::Devices => &["circuit", "type", "power", "count"],
             ScheduleKind::Sanitary => &["type", "width", "depth", "count"],
             ScheduleKind::Furniture => &["name", "width", "depth", "count"],
+            ScheduleKind::Sheets => &["number", "title", "index", "date", "scale", "paper"],
         }
     }
 }
@@ -487,8 +503,12 @@ impl crate::Drawing {
         let columns: Vec<ScheduleField> = p.columns.iter().filter_map(|c| p.kind.field(&c.field)).collect();
         let sort = p.kind.field(&p.sort);
         let mut found: Vec<(Value, Vec<Value>)> = Vec::new();
-        for e in self.model.iter() {
-            let Some(read) = self.scheduled(p.kind, e, &around) else { continue };
+        let read: Vec<Vec<(&str, Value)>> = if p.kind == ScheduleKind::Sheets {
+            self.sheets().iter().map(sheet_fields).collect()
+        } else {
+            self.model.iter().filter_map(|e| self.scheduled(p.kind, e, &around)).collect()
+        };
+        for read in read {
             let value = |id: &str| read.iter().find(|(k, _)| *k == id).map_or(Value::None, |(_, v)| v.clone());
             if p.filters.iter().all(|f| p.kind.field(&f.field).is_some_and(|k| p.passes(f, &value(k.id)))) {
                 found.push((sort.map_or(Value::None, |f| value(f.id)), columns.iter().map(|c| value(c.id)).collect()));
@@ -555,6 +575,8 @@ impl crate::Drawing {
     /// The fields of `e`, when it is an object of `kind`.
     fn scheduled(&self, kind: ScheduleKind, e: &Entity, around: &Around) -> Option<Vec<(&'static str, Value)>> {
         let mut v = match kind {
+            // Not objects of the drawing: read by `sheet_fields`.
+            ScheduleKind::Sheets => return None,
             ScheduleKind::Rooms => {
                 let s = super::space_of(e)?;
                 let round = super::arch_takeoff::path_length(&s.outline, true) * s.units.mm_per_unit / 1000.0;
@@ -739,6 +761,20 @@ impl crate::Drawing {
         }
         changed
     }
+}
+
+/// What the title block of a sheet says; the scale of its views and the name of its tab when it says none.
+fn sheet_fields(s: &super::Sheet) -> Vec<(&'static str, Value)> {
+    let or = |text: &str, other: &str| Value::from(if text.is_empty() { other } else { text });
+    vec![
+        ("number", s.number.as_str().into()),
+        ("title", or(&s.title, &s.layout)),
+        ("index", s.index.as_str().into()),
+        ("date", s.date.as_str().into()),
+        ("scale", or(&s.scale, &s.view_scale)),
+        ("paper", s.paper.as_str().into()),
+        ("layout", s.layout.as_str().into()),
+    ]
 }
 
 /// `t` with `rows` for its data; `None` when it already says that. The title, the headings, the widths and the looks of each row stay.

@@ -20,7 +20,7 @@ const TEXT_MM: f64 = 150.0;
 
 pub fn spec() -> CommandSpec {
     CommandSpec::new(CMD, "Schedule...", run).menu(&["Draw", "Schedule..."]).params(
-        "{kind: rooms|walls|doors|windows|slabs|equipment|airTerminals|ducts|pipes|devices|sanitary|furniture, columns?: [field | {field, heading}] (default: the usual ones), \
+        "{kind: rooms|walls|doors|windows|slabs|equipment|airTerminals|ducts|pipes|devices|sanitary|furniture|sheets, columns?: [field | {field, heading}] (default: the usual ones), \
          filters?: [{field, test: is|isNot|contains|atLeast|atMost|empty|filled, value}] (all must pass), sort? (a field), group?: bool (rows that say the same are one, their amounts added), \
          totals?: bool (a last row), title?, words?: {value: how it is written}, lang?: fr|en (tags and decimal comma), at?: [x, y] (lay the table there), textHeight? (drawing units), \
          handle? (a schedule laid before: it is changed with what is given here), fields?: bool (only list the fields of the kind)} \

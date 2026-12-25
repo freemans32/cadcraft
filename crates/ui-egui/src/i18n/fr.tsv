@@ -5867,3 +5867,41 @@ echo	Lowest floor: U {a} W/(m².K) from the layers of {b} ({c} m²)	Plancher bas
 	Only a door has a kind of door.	Seule une porte a un type de porte.
 echo	Windows with their own values: U {a} W/(m².K) ({b}), {c} m²	Fenêtres qui ont leurs propres valeurs : U {a} W/(m².K) ({b}), {c} m²
 echo	Doors with their own values: U {a} W/(m².K) ({b}), {c} m²	Portes qui ont leurs propres valeurs : U {a} W/(m².K) ({b}), {c} m²
+	Sheet Set...	Jeu de plans...
+	Sheet Set	Jeu de plans
+	The sheets of this drawing: their numbers, titles and revisions, one title block for all, and one PDF.	Les feuilles de ce dessin : numéros, titres et indices, un cartouche commun et un seul PDF.
+	Sheet number	N° de plan
+	Rev.	Ind.
+	Views	Fenêtres
+	Revision	Indice
+	Sheets	Feuilles
+	For the {n} sheet(s) checked	Pour les {n} feuille(s) cochée(s)
+	Include the sheet {name}	Prendre la feuille {name}
+	Show this sheet	Afficher cette feuille
+	No title block	Pas de cartouche
+	Common title block, taken from	Cartouche commun, pris sur
+	Add one to the sheets without	En ajouter un aux feuilles qui n'en ont pas
+	Give it to the sheets	Le donner aux feuilles
+	The project, the address, the parties, the pictures and the common cells. The number, the title, the revisions, the date and the scale of each sheet stay.	Le projet, l'adresse, les intervenants, les images et les cases communes. Le numéro, le titre, les indices, la date et l'échelle de chaque feuille restent.
+	Fill in the title block of one sheet first.	Remplissez d'abord le cartouche d'une feuille.
+	Numbers: prefix	Numéros : préfixe
+	from	à partir de
+	Number in this order	Numéroter dans cet ordre
+	Write the scale of the views	Écrire l'échelle des fenêtres
+	What changed	Modification
+	By	Par
+	Add the revision	Ajouter l'indice
+	Plot to one PDF...	Tracer dans un seul PDF...
+	Place the list of sheets...	Poser la liste des plans...
+	A table that follows the title blocks.	Un tableau qui suit les cartouches.
+	{n} title block(s) changed.	{n} cartouche(s) modifié(s).
+	{name}: 	{name} : 
+	{n} page(s) in {path}	{n} page(s) dans {path}
+	No file picker here: use PLOT with a path.	Pas de choix de fichier ici : utilisez PLOT avec un chemin.
+	it has no title block	elle n'a pas de cartouche
+	its paper is not A4 to A0: give it a page setup first	son papier n'est pas du A4 au A0 : donnez-lui d'abord une mise en page
+	its title block has no cell for the number	son cartouche n'a pas de case pour le numéro
+	its title block has no cell for the revision	son cartouche n'a pas de case pour l'indice
+	its title block has no cell for the date	son cartouche n'a pas de case pour la date
+	its title block has no cell for the scale	son cartouche n'a pas de case pour l'échelle
+	List of sheets	Liste des plans

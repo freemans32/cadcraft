@@ -64,6 +64,7 @@ mod slab;
 mod structure;
 mod subnet;
 mod takeoff;
+mod sheetset;
 mod titleblock;
 mod supports;
 pub mod equipmentimport;
@@ -343,6 +344,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(north::specs());
         v.extend(design::specs());
         v.extend(titleblock::specs());
+        v.push(sheetset::spec());
         v.extend(curtain::specs());
         v.extend(roof::specs());
         v.extend(pv::specs());
