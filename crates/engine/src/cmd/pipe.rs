@@ -186,7 +186,7 @@ fn altitude_param(cmd: &str, p: &Value) -> Result<Option<Option<f64>>> {
     }
 }
 
-fn pipe_params(s: &Session, last: &PipeLastUsed, label_mm: f64) -> Result<PipeParams> {
+pub(super) fn pipe_params(s: &Session, last: &PipeLastUsed, label_mm: f64) -> Result<PipeParams> {
     let units = HvacUnits::of(s.doc()?);
     let mut p = PipeParams::new(last.service, last.start_dn_mm(), units);
     p.leg = if last.service.has_legs() { last.leg } else { PipeLeg::Supply };
@@ -203,7 +203,7 @@ fn pipe_params(s: &Session, last: &PipeLastUsed, label_mm: f64) -> Result<PipePa
     Ok(p)
 }
 
-fn add_run(s: &mut Session, params: &PipeParams, a: Vec2, b: Vec2) -> Result<Handle> {
+pub(super) fn add_run(s: &mut Session, params: &PipeParams, a: Vec2, b: Vec2) -> Result<Handle> {
     if a.near(b, 1e-9) || !a.is_finite() || !b.is_finite() {
         return Err(other("A pipe needs two different points."));
     }
@@ -244,6 +244,19 @@ pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
     if pts.len() > MAX_PIPE_POINTS {
         return Err(bad(CMD, format!("at most {MAX_PIPE_POINTS} points")));
     }
+    let params = pipeadd_params(s, p)?;
+    let mut handles = Vec::new();
+    for w in pts.windows(2) {
+        if let [a, b] = w {
+            handles.push(add_run(s, &params, *a, *b)?.hex());
+        }
+    }
+    Ok(json!({ "handles": handles }))
+}
+
+/// The pipe the parameters of PIPEADD describe.
+pub(super) fn pipeadd_params(s: &Session, p: &Value) -> Result<PipeParams> {
+    const CMD: &str = "pipeadd";
     let mut last = PipeLastUsed::default();
     last.service = service_param(CMD, p)?.unwrap_or(last.service);
     last.leg = leg_param(CMD, p)?.unwrap_or(last.leg);
@@ -263,13 +276,7 @@ pub(super) fn pipeadd_unnamed(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(n) = str_param(p, "network") {
         params.network = n.trim().to_string();
     }
-    let mut handles = Vec::new();
-    for w in pts.windows(2) {
-        if let [a, b] = w {
-            handles.push(add_run(s, &params, *a, *b)?.hex());
-        }
-    }
-    Ok(json!({ "handles": handles }))
+    Ok(params)
 }
 
 fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {

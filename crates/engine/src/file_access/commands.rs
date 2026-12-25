@@ -625,6 +625,7 @@ pub const NO_FILES: &[&str] = &[
     "volume.measure",
     "schedule",
     "sheetset",
+    "autoroute",
     "ductpieces",
     "table",
     "table.set",

@@ -65,23 +65,26 @@ pub struct RunClashes {
     pub compared: usize,
 }
 
+/// What gives no altitude: its ends, mm, and its level.
+pub(super) type Unplaced = (Vec2, Vec2, Option<String>);
+
 /// A thing in the way: a thick line in plan (mm) between two heights.
-struct Solid {
+pub(super) struct Solid {
     handle: Handle,
-    kind: ClashKind,
-    level: Option<String>,
-    a: Vec2,
-    b: Vec2,
-    half: f64,
+    pub(super) kind: ClashKind,
+    pub(super) level: Option<String>,
+    pub(super) a: Vec2,
+    pub(super) b: Vec2,
+    pub(super) half: f64,
     /// Its underside at `a` and at `b`, and its height, mm.
     lows: (f64, f64),
-    tall: f64,
+    pub(super) tall: f64,
     /// How far out of its side what is joined to it may end, mm.
     skirt: f64,
 }
 
 impl Solid {
-    fn low_at(&self, p: Vec2) -> f64 {
+    pub(super) fn low_at(&self, p: Vec2) -> f64 {
         let len = self.a.dist(self.b);
         let t = if len > 1e-9 { (self.a.dist(p) / len).clamp(0.0, 1.0) } else { 0.0 };
         self.lows.0 + (self.lows.1 - self.lows.0) * t
@@ -126,13 +129,14 @@ fn clash(x: &Solid, y: &Solid, clearance: f64) -> Option<(Vec2, f64)> {
 }
 
 impl Drawing {
-    fn solids(&self) -> (Vec<Solid>, usize) {
+    /// The things in the way, then those that give no altitude: their ends (mm) and their level.
+    pub(super) fn solids(&self) -> (Vec<Solid>, Vec<Unplaced>) {
         let mm = HvacUnits::of(self).mm_per_unit;
-        let mut no_altitude = 0;
+        let mut no_altitude = Vec::new();
         let mut out = Vec::new();
         for r in self.wall_hole_runs() {
             if !r.certain {
-                no_altitude += 1;
+                no_altitude.push((r.ends.0 * mm, r.ends.1 * mm, r.level));
                 continue;
             }
             let Some(e) = self.entity(r.handle) else { continue };
@@ -162,7 +166,7 @@ impl Drawing {
             let (at, dir) = (Vec2::new(i.insert.x, i.insert.y) * mm, Vec2::from_angle(i.rotation));
             if let Some(q) = equipment_of(e) {
                 if q.bottom_mm.is_none() {
-                    no_altitude += 1;
+                    no_altitude.push((at, at, level_of(e)));
                     continue;
                 }
                 // The thick line that fits in its box: along its longer side.
@@ -207,7 +211,8 @@ impl Drawing {
 
     /// Where the networks and the units of model space run into each other or into the structure, `clearance_mm` being kept round the latter.
     pub fn run_clashes(&self, clearance_mm: f64) -> RunClashes {
-        let (mut solids, no_altitude) = self.solids();
+        let (mut solids, unplaced) = self.solids();
+        let no_altitude = unplaced.len();
         let compared = solids.iter().filter(|s| !s.kind.structure()).count();
         // A duct drawn broken or going round another where they cross: that crossing is dealt with.
         let settled: HashSet<(Handle, Handle)> =

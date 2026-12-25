@@ -295,6 +295,17 @@ pub(super) fn paint_supports(p: &Painter, r: Rect) {
     }
 }
 
+/// A way round a thing.
+pub(super) fn paint_route(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for (a, b) in [((9.0, 9.0), (15.0, 9.0)), ((15.0, 9.0), (15.0, 15.0)), ((15.0, 15.0), (9.0, 15.0)), ((9.0, 15.0), (9.0, 9.0))] {
+        t.l(a, b, t.base);
+    }
+    for (a, b) in [((2.0, 20.0), (5.0, 20.0)), ((5.0, 20.0), (5.0, 4.0)), ((5.0, 4.0), (22.0, 4.0))] {
+        t.l(a, b, t.acc);
+    }
+}
+
 /// A duct cut in numbered pieces.
 pub(super) fn paint_pieces(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

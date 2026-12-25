@@ -122,6 +122,17 @@ const HELPS: &[Help] = &[
         figures: &[("", supports)],
     },
     Help {
+        id: "Automatic Route",
+        steps: &[
+            "Check the line of settings: a duct or a pipe, its size and its altitude. Choose Pipe, Size or Altitude to change them; the rest is what Duct or Pipe last used.",
+            "Click the start, then the end. The way is square to the walls and takes the fewest elbows and the fewest holes in the walls.",
+            "It goes round the beams, columns, units, ducts, pipes and trays that share its altitude, 50 mm away. A wall is gone through straight, never followed inside.",
+            "When there is no way at that altitude, nothing is laid and the nearest altitude that has one is given: type it, then click the end again.",
+            "What has no altitude cannot be avoided: its number is written after the route. Doors are not looked at.",
+        ],
+        figures: &[("", route)],
+    },
+    Help {
         id: "Fabrication Pieces",
         steps: &[
             "Select the ducts to prepare for the workshop, or press Enter to take them all.",
@@ -959,6 +970,23 @@ fn supports(p: &Painter, r: Rect) {
     text(p, pos2((a + b) / 2.0 - 12.0, y + 56.0), "2 m", GREY);
 }
 
+/// A way round a column, through a wall straight.
+fn route(p: &Painter, r: Rect) {
+    let (x, y) = (r.left() + 30.0, r.center().y);
+    let grey = Stroke::new(6.0, GREY);
+    p.vline(x + 200.0, r.y_range(), grey);
+    p.rect_filled(Rect::from_center_size(pos2(x + 90.0, y), vec2(26.0, 26.0)), 0.0, GREY);
+    let way = [pos2(x, y), pos2(x + 50.0, y), pos2(x + 50.0, y - 36.0), pos2(x + 270.0, y - 36.0)];
+    for w in way.windows(2) {
+        if let [a, b] = w {
+            p.line_segment([*a, *b], Stroke::new(3.0, Color32::WHITE));
+        }
+    }
+    for end in [way[0], way[3]] {
+        p.circle_filled(end, 5.0, Color32::WHITE);
+    }
+}
+
 fn quantities(p: &Painter, r: Rect) {
     let rows = [("Ø200", "12", "34,5 m"), ("Ø315", "5", "18,2 m"), ("600×200", "2", "6,0 m")];
     let x = r.left() + 20.0;
@@ -982,7 +1010,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 62);
+        assert_eq!(HELPS.len(), 63);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());

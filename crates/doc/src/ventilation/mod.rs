@@ -93,6 +93,7 @@ mod plan_check;
 mod clash;
 mod xlsx;
 mod run_clashes;
+mod run_route;
 mod run_heights;
 mod wall_holes;
 mod zone;
@@ -182,7 +183,8 @@ pub use equipment_import::{
 };
 pub use xlsx::{SheetCell, Workbook, stored_zip};
 pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
-pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts};
+pub use run_route::{Route, RouteAsk};
+pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts, section as duct_section};
 pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, wall_hole_of};
 pub use zone::*;
 

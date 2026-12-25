@@ -64,6 +64,7 @@ mod slab;
 mod structure;
 mod subnet;
 mod takeoff;
+mod autoroute;
 mod ductpieces;
 mod etransmit;
 mod sheetset;
@@ -349,6 +350,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.push(sheetset::spec());
         v.push(etransmit::spec());
         v.push(ductpieces::spec());
+        v.push(autoroute::spec());
         v.extend(curtain::specs());
         v.extend(roof::specs());
         v.extend(pv::specs());

@@ -226,6 +226,7 @@ mod qleader;
 mod query_entities;
 mod quickcalc;
 mod duct_noise;
+mod autoroute;
 mod ductpieces;
 mod etransmit;
 mod gbxml;

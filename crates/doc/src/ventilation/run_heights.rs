@@ -41,7 +41,7 @@ pub fn equipment_low(q: &EquipmentParams) -> f64 {
 }
 
 /// The width and the height of a duct, mm.
-pub(super) fn section(p: &DuctParams) -> (f64, f64) {
+pub fn section(p: &DuctParams) -> (f64, f64) {
     if p.shape == DuctShape::Round { (p.diameter_mm, p.diameter_mm) } else { (p.width_mm, p.height_mm) }
 }
 
