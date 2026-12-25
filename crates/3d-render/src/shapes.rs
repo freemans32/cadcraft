@@ -37,6 +37,8 @@ pub(crate) enum Of {
     Dark,
     /// Ceramic, white plastic, linen.
     White,
+    /// White sheet with upright water ways stamped in it.
+    Stamped,
     /// Dark sheet.
     Sheet,
     Wood,
@@ -88,6 +90,7 @@ impl Kit<'_> {
             Of::Coil => (darker(own), of("coil")),
             Of::Dark => (darker(own), of("dark")),
             Of::White => (own, of("ceramic")),
+            Of::Stamped => (own, of("stamped")),
             Of::Sheet => (own, of("sheet")),
             Of::Chrome => (own, of("chrome")),
             Of::Wood => (own, of("wood")),
@@ -647,12 +650,7 @@ impl Kit<'_> {
                 }
                 self.block((-hx + 15.0, hx - 15.0), (-hy + sheet, hy - if n > 1 { sheet } else { 0.0 }), (h * 0.06, h * 0.95), Of::Coil);
                 // The water ways stamped in the front, the grille over the fins, the closed ends.
-                let ways = ((2.0 * hx / 50.0).round() as usize).clamp(4, 60);
-                let step = (2.0 * hx - 40.0) / ways as f64;
-                for k in 0..ways {
-                    let x = -hx + 20.0 + step * (k as f64 + 0.5);
-                    self.block((x - step * 0.3, x + step * 0.3), (-hy - 5.0, -hy), (h * 0.07, h * 0.93), Of::White);
-                }
+                self.block((-hx + 20.0, hx - 20.0), (-hy - 5.0, -hy), (h * 0.07, h * 0.93), Of::Stamped);
                 if n > 1 {
                     self.block((-hx, hx), (-hy + sheet, hy - sheet), (h - 4.0, h - 2.0), Of::Dark);
                     let bars = ((2.0 * hx / 40.0).round() as usize).clamp(4, 80);
