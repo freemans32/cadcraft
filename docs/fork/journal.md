@@ -78,6 +78,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 - Bruit : chaque silencieux garde son atténuation propre (Propriétés, huit bandes de la fiche) ; celle de l’onglet ne sert plus qu’aux silencieux qui n’en ont pas, et ceux qui ne comptent pour rien sont annoncés.
 - IFC : l’export oubliait sans le dire nos pièces de tuyauterie (vannes, pompes, chaudières, ballons…), la régulation, les planchers chauffants, les escaliers, garde-corps, murs-rideaux, faux plafonds et toits. Ils sont écrits et relus tels quels. Les vannes d’un autre logiciel sont posées sur le tuyau qui les traverse, quand le fichier dit leur sorte. Pas encore ouvert dans un logiciel BIM.
 - IFC : les registres, clapets coupe-feu, silencieux et boîtes à débit d’un autre logiciel sont posés sur la gaine qui les traverse, à leur longueur et à leur altitude. Un clapet anti-retour ou de désenfumage n’est pas pris pour autre chose.
+- Bruit : les gaines rectangulaires isolées comptent pour ce qu’elles atténuent (autour ou à l’intérieur, valeurs d’un guide public lu). Les gaines souples et les rondes isolées à l’intérieur restent comptées comme de l’acier nu, et l’onglet dit combien. Rien à dessiner en 3D.
 
 ## 23 décembre (photovoltaïque étape 4 : métré, production, unifilaire, IFC, micro-onduleurs)
 

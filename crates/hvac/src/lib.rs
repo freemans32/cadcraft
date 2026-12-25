@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod acoustics;
+mod lining;
 mod air;
 mod balance;
 mod electrical;
@@ -29,9 +30,10 @@ mod underfloor;
 mod vessel;
 
 pub use acoustics::{
-    DuctSize, FanKind, OCTAVES_HZ, Room, SILENCE, Spectrum, air_noise, dba, duct_loss, elbow_loss, end_loss, fan_power, noise_rating, room_level, terminal_powers, together,
+    DuctSize, DuctWall, FanKind, OCTAVES_HZ, Room, SILENCE, Spectrum, air_noise, dba, duct_loss, elbow_loss, end_loss, fan_power, noise_rating, room_level, terminal_powers, together,
 };
 pub use air::Air;
+pub use lining::{LINING_MM, lining_loss_per_m};
 pub use balance::{Balancing, balance};
 pub use electrical::{C_MAX, C_MIN, SELECTIVITY_RATIO, SOURCE_COS_PHI, magnetic_trip_multiple, resistivity_cold, resistivity_fault};
 pub use electrical::{

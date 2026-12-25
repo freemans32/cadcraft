@@ -2,12 +2,12 @@
 
 use cadcraft_geom::{Vec2, point_in_polygon};
 use cadcraft_hvac::{
-    DesignCriteria, DuctSize, FanKind, Room, SILENCE, Spectrum, air_noise, dba, fan_power, noise_rating, room_level, size_network, terminal_powers,
-    together,
+    DesignCriteria, DuctSize, DuctWall, FanKind, LINING_MM, Room, SILENCE, Spectrum, air_noise, dba, fan_power, lining_loss_per_m, noise_rating,
+    room_level, size_network, terminal_powers, together,
 };
 
 use super::run_heights::section;
-use super::{DuctShape, accessory_of, ahu_of, air_terminal_of, invalid};
+use super::{DuctShape, InsulationSide, accessory_of, ahu_of, air_terminal_of, invalid};
 use crate::{Drawing, Handle, Result};
 
 /// The most a band of a noise may be, dB.
@@ -73,6 +73,17 @@ pub struct DuctNoise {
     /// The terminals, and the dampers and boxes on the ducts, whose own noise is not typed: it is not counted.
     pub silent_terminals: Vec<Handle>,
     pub silent_accessories: Vec<Handle>,
+    /// The flexible and the insulated ducts counted as bare ones, for want of values: they take off more.
+    pub taken_bare: Vec<Handle>,
+}
+
+/// What a duct has against noise.
+fn wall(p: &super::DuctParams) -> DuctWall {
+    match p.insulation {
+        Some(i) if i.side == InsulationSide::Outside => DuctWall::Wrapped,
+        Some(i) if i.thickness_mm >= LINING_MM => DuctWall::Lined,
+        _ => DuctWall::Bare,
+    }
 }
 
 impl Drawing {
@@ -99,15 +110,24 @@ impl Drawing {
             };
             // As they are drawn, not as they would be sized.
             let ducts: Vec<_> = net.ducts.iter().map(|h| self.duct_ends(*h)).collect();
-            let sizes: Vec<DuctSize> = ducts
+            let sizes: Vec<(DuctSize, DuctWall)> = ducts
                 .iter()
                 .zip(&report.segments)
-                .map(|(d, r)| match d.as_ref().map(|d| (d.0.shape, section(&d.0))) {
-                    Some((DuctShape::Round, (w, _))) => DuctSize::Round(w),
-                    Some((_, (w, h))) => DuctSize::Rect(w, h),
-                    None => DuctSize::Round(r.diameter_mm),
+                .map(|(d, r)| {
+                    let Some((p, ..)) = d else { return (DuctSize::Round(r.diameter_mm), DuctWall::Bare) };
+                    let (w, h) = section(p);
+                    (if p.shape == DuctShape::Round { DuctSize::Round(w) } else { DuctSize::Rect(w, h) }, wall(p))
                 })
                 .collect();
+            for ((h, d), (size, wall)) in net.ducts.iter().zip(&ducts).zip(&sizes) {
+                let Some((p, ..)) = d else { continue };
+                let known = *wall == DuctWall::Lined && matches!(*size, DuctSize::Rect(w, h) if lining_loss_per_m(w, h).is_some());
+                // Wool round a round duct changes next to nothing of what it carries.
+                let lined = p.insulation.is_some_and(|i| i.side == InsulationSide::Inside);
+                if p.flexible || (lined && !known) {
+                    out.taken_bare.push(*h);
+                }
+            }
             let mut extra = vec![[0.0; 8]; sizes.len()];
             for (h, k) in &net.silencers {
                 let takes = self.entity(*h).and_then(|e| accessory_of(e)).and_then(|a| a.attenuation_db).or(ask.silencer);
@@ -131,7 +151,9 @@ impl Drawing {
                 }
             }
             for (k, power) in terminal_powers(&net.network, &report, &sizes, &extra, &made, &fan).map_err(bad)? {
-                let (Some(duct), Some(size), Some(r)) = (net.ducts.get(k).copied(), sizes.get(k), report.segments.get(k)) else { continue };
+                let (Some(duct), Some(size), Some(r)) = (net.ducts.get(k).copied(), sizes.get(k).map(|s| s.0), report.segments.get(k)) else {
+                    continue;
+                };
                 let velocity = r.flow_m3h / 3600.0 / size.area_m2().max(1e-9);
                 let terminal = net.terminals.get(k).copied().flatten();
                 let own = terminal.and_then(|h| self.entity(h)).and_then(|e| air_terminal_of(e)).map(|t| t.model.noise_db);

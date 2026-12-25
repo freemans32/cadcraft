@@ -109,3 +109,26 @@ fn a_silencer_with_its_own_attenuation_needs_no_other() {
     let damper = s.execute("ductaccessoryadd", &json!({"at": [3500, 0], "type": "damper"})).unwrap()["handle"].clone();
     assert!(s.execute("ductaccessoryedit", &json!({"handle": damper, "attenuation": vec![20; 8]})).is_err());
 }
+
+#[test]
+fn an_insulated_duct_is_quieter_and_one_of_no_known_value_is_said() {
+    let fan = json!({"fanSpectrum": vec![80; 8]});
+    let far = |change: Value| {
+        let mut s = plan(1.0);
+        let ducts: Vec<String> = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::duct_of(e).is_some()).map(|e| e.handle.hex()).collect();
+        s.execute("ductedit", &json!({"handles": ducts, "width": 300, "height": 250})).unwrap();
+        let mut p = change;
+        p["handles"] = json!(ducts);
+        s.execute("ductedit", &p).unwrap();
+        let bare = s.execute("ductnoise", &fan).unwrap()["takenBare"].as_array().unwrap().len();
+        (level(&mut s, fan.clone(), "Far"), bare, ducts.len())
+    };
+    let (steel, none, _) = far(json!({"flow": "auto"}));
+    let (wrapped, ..) = far(json!({"insulation": "outside", "insulationThickness": 30}));
+    let (lined, known, _) = far(json!({"insulation": "inside", "insulationThickness": 25}));
+    assert!(lined < wrapped && wrapped < steel && none == 0 && known == 0, "{lined} {wrapped} {steel}");
+    // A thin lining, and a flexible duct, are counted as bare steel and named.
+    let (_, thin, all) = far(json!({"insulation": "inside", "insulationThickness": 10}));
+    assert_eq!(thin, all);
+    assert_eq!(far(json!({"shape": "round", "flexible": true})).1, all);
+}

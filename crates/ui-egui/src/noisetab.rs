@@ -131,6 +131,15 @@ fn notes(ui: &mut egui::Ui, r: &Value) {
             ),
         );
     }
+    if count("takenBare") > 0 {
+        warn(
+            ui,
+            crate::tf!(
+                "{n} flexible or lined duct(s) counted as bare steel, no value is known for them: the real noise is lower.",
+                n = count("takenBare")
+            ),
+        );
+    }
     if count("outside") > 0 {
         warn(ui, crate::tf!("{n} terminal(s) are in no room.", n = count("outside")));
     }
