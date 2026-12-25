@@ -1304,9 +1304,12 @@ fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2) -> Option<(Vec2, f64,
         .map(|(p, a, b)| {
             let along = (b - a).normalized();
             let foot = a + along * (at - a).dot(along).clamp(0.0, a.dist(b));
-            (foot, foot.dist(at), p.plan_width_mm(), along)
+            // A duct whose air was only worked out, and is another, may still change: it is taken when it is much nearer.
+            let far = if p.air == air { 1.0 } else { 3.0 };
+            (far * foot.dist(at), (foot, foot.dist(at), p.plan_width_mm(), along))
         })
-        .min_by(|x, y| x.1.total_cmp(&y.1))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|x| x.1)
 }
 
 /// How long the rigid collar that joins a flexible duct `neck_mm` across to a duct `trunk_mm` wide is, mm, drawn at `angle` to the duct: the cone of the

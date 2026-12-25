@@ -743,6 +743,23 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     done
 }
 
+/// The air most of the runs of each layer seem to carry, by its name in lower case; a layer (`read`) with no run read yet still says something by
+/// its name.
+fn layer_airs<'a>(makes: &[Make], guesses: &[&'static str], read: impl Iterator<Item = &'a String>) -> BTreeMap<String, &'static str> {
+    let mut votes: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
+    for (m, g) in makes.iter().zip(guesses).filter(|(_, g)| **g != "auto") {
+        *votes.entry((m.layer.to_lowercase(), *g)).or_default() += 1;
+    }
+    let mut best: BTreeMap<String, (&'static str, usize)> = BTreeMap::new();
+    for ((l, a), n) in votes {
+        if best.get(&l).is_none_or(|b| b.1 < n) {
+            best.insert(l, (a, n));
+        }
+    }
+    let by_name = read.map(|n| (n.to_lowercase(), guess_air(n))).filter(|(_, a)| *a != "auto");
+    by_name.chain(best.into_iter().map(|(l, (a, _))| (l, a))).collect()
+}
+
 fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ductconvert";
     let layers = asked_layers(p)?;
@@ -827,6 +844,13 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
         true
     });
     settle_pipes(&mut makes, &layers, mm);
+    // The air announced is the air made: a duct whose air was left to be found takes what the plan says of it, else what it says of its layer.
+    let guesses = air_guesses(&makes, &plan.blocks, &plan.labels, mm);
+    let layer_air = layer_airs(&makes, &guesses, found.keys());
+    for (m, guess) in makes.iter_mut().zip(&guesses).filter(|(m, _)| m.call["air"] == "auto") {
+        let of_layer = layer_air.get(&m.layer.to_lowercase()).copied().unwrap_or("auto");
+        m.call["air"] = json!(if *guess == "auto" { of_layer } else { guess });
+    }
     // (what, size) → number of runs and length in metres.
     let mut totals: BTreeMap<(&str, &str), (usize, f64)> = BTreeMap::new();
     for m in &makes {
@@ -964,38 +988,13 @@ fn convert(s: &mut Session, p: &Value) -> Result<Value> {
     // Layers are matched whatever their case: report them as the drawing writes them.
     let found: serde_json::Map<String, Value> =
         s.doc()?.layers.iter().filter_map(|l| Some((l.name.clone(), json!(found.get(&l.name.to_lowercase())?)))).collect();
-    // The air most of a layer's runs seem to carry.
-    let guesses = air_guesses(&makes, &plan.blocks, &plan.labels, mm);
-    let mut votes: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-    for (m, g) in makes.iter().zip(&guesses) {
-        *votes.entry((m.layer.as_str(), *g)).or_default() += 1;
-    }
-    let layer_air: serde_json::Map<String, Value> = votes
-        .iter()
-        .filter(|((_, a), _)| *a != "auto")
-        .fold(BTreeMap::<&str, (&str, usize)>::new(), |mut best, ((l, a), n)| {
-            if best.get(l).is_none_or(|b| b.1 < *n) {
-                best.insert(l, (a, *n));
-            }
-            best
-        })
-        .into_iter()
-        .map(|(l, (a, _))| (l.to_string(), json!(a)))
-        .collect();
-    // A layer with no run read yet still says something by its name.
-    let mut layer_air = layer_air;
-    for name in found.keys() {
-        if !layer_air.contains_key(name) && guess_air(name) != "auto" {
-            layer_air.insert(name.clone(), json!(guess_air(name)));
-        }
-    }
     let blocks_left = blocks_left(&plan, &placed, &wanted);
     Ok(json!({
         "unit": unit,
         "runs": totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect::<Vec<_>>(),
         "found": found,
         "labelled": if preview { labelled(&plan, mm) } else { 0 },
-        "layerAir": layer_air,
+        "layerAir": s.doc()?.layers.iter().filter_map(|l| Some((l.name.clone(), json!(layer_air.get(&l.name.to_lowercase())?)))).collect::<serde_json::Map<_, _>>(),
         "layerSymbols": plan.layers.iter().filter(|(_, d)| !d.circles.is_empty()).map(|(n, d)| (n.clone(), json!(d.circles.len()))).collect::<serde_json::Map<_, _>>(),
         "layerKind": s.doc()?.layers.iter().map(|l| (l.name.clone(), json!(guess_layer(&l.name)))).filter(|(_, k)| k != "auto").collect::<serde_json::Map<_, _>>(),
         "blocks": names.iter().map(|(name, n)| json!({ "name": name, "count": n, "guess": plan.guesses.get(*name).copied().unwrap_or_else(|| guess(name)), "air": guess_air(name),

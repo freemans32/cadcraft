@@ -165,7 +165,26 @@ fn walls(pieces: &[(Vec2, Vec2, String)], thinnest: f64, thickest: f64, shortest
     };
     let keep: Vec<bool> = out.iter().map(|w| !out.iter().any(|o| within(w, o))).collect();
     let out: Vec<Found> = out.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect();
+    let pier: Vec<bool> = out.iter().map(|w| out.iter().any(|o| between_openings(w, o, mm))).collect();
+    let out: Vec<Found> = out.into_iter().zip(pier).filter(|(_, p)| !*p).map(|(w, _)| w).collect();
     overlapping_as_one(out, thinnest, thickest, mm, shortest)
+}
+
+/// Whether `w`, shorter than it is thick, is only the piece of wall `o` between two openings, its two jambs taken for the faces of a wall: `o`
+/// goes square across it, from one jamb to the other.
+fn between_openings(w: &Found, o: &Found, mm: f64) -> bool {
+    let (len, thick, near) = (w.a.dist(w.b), w.thick_mm / mm, 10.0 / mm);
+    let along = (w.b - w.a) / len.max(1e-12);
+    let across = along.perp();
+    let at = |p: Vec2| ((p - w.a).dot(along), (p - w.a).dot(across));
+    let ((s0, t0), (s1, t1)) = (at(o.a), at(o.b));
+    len < thick
+        && o.a.dist(o.b) * mm > o.thick_mm
+        && (s1 - s0).abs() <= 0.03 * (t1 - t0).abs()
+        && t0.min(t1) <= near - thick / 2.0
+        && t0.max(t1) >= thick / 2.0 - near
+        && s0 >= o.thick_mm / mm / 2.0 - near
+        && s0 <= len - o.thick_mm / mm / 2.0 + near
 }
 
 /// Walls that overlap across their thickness are one wall seen through its inner lines: a partition drawn with a line for each face and one at

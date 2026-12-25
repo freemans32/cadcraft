@@ -195,6 +195,7 @@ mod pedit_multiple;
 mod pedit_splinedit;
 mod pick_text;
 mod pickdrag;
+mod convert_received;
 mod convertfiles;
 mod pipecircuit;
 mod projectsteps;

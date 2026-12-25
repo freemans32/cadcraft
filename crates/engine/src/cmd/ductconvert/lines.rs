@@ -165,6 +165,14 @@ pub(super) fn near_end(s: &mut Seg, p: Vec2) -> &mut Vec2 {
     if s.a.dist(p) <= s.b.dist(p) { &mut s.a } else { &mut s.b }
 }
 
+/// Whether `trunk` goes on past `p`, where the axis of `branch` meets it, by more than the corner of an elbow, `branch` stopping at its side:
+/// a branch near the end of a duct, whose end stays.
+fn goes_past(trunk: &Run, branch: &Run, p: Vec2, mm: f64) -> bool {
+    let past = trunk.axis.a.dist(p).min(trunk.axis.b.dist(p));
+    let side = branch.axis.a.dist(p).min(branch.axis.b.dist(p));
+    distance(trunk.axis, p) < 1.0 / mm && past * mm > branch.d / 2.0 + 50.0 && side * mm <= 0.75 * trunk.d + 1.0
+}
+
 /// Makes the runs a network: two neighbouring axes are carried to their crossing (an elbow), and a
 /// branch stopping at the side of a run reaches its axis, which is cut there (a tee).
 pub(super) fn connect(runs: &mut Vec<Run>, mm: f64, locked: &[[bool; 2]]) {
@@ -178,6 +186,9 @@ pub(super) fn connect(runs: &mut Vec<Run>, mm: f64, locked: &[[bool; 2]]) {
             // The end of a run that meets a run of another size in line is where the reducer goes: a branch near it does not take it.
             let held = |i: usize, e: usize| locked.get(i).is_some_and(|l| l[e]);
             let (hg, hh) = (held(first, end(&g.axis)), held(first + 1 + k, end(&h.axis)));
+            if goes_past(g, h, p, mm) || goes_past(h, g, p, mm) {
+                continue;
+            }
             let (u, v) = (near_end(&mut g.axis, p), near_end(&mut h.axis, p));
             if u.dist(p) <= reach && v.dist(p) <= reach && !(hg && hh) {
                 if !hg {
@@ -199,7 +210,7 @@ pub(super) fn connect(runs: &mut Vec<Run>, mm: f64, locked: &[[bool; 2]]) {
             let tee = runs.iter().enumerate().filter(|(g, _)| *g != h).find_map(|(g, trunk)| {
                 let (p, t) = meet(trunk.axis, Seg { a: other, b: end }, 0.3)?;
                 let gap = end.dist(p);
-                (t > 0.01 && t < 0.99 && gap > 1.0 / mm && gap <= 0.75 * trunk.d / mm + 1.0 / mm).then_some((g, p, *trunk))
+                ((t > 0.01 && t < 0.99 || goes_past(trunk, &branch, p, mm)) && gap > 1.0 / mm && gap <= 0.75 * trunk.d / mm + 1.0 / mm).then_some((g, p, *trunk))
             });
             let Some((g, p, trunk)) = tee else { continue };
             if let Some(b) = runs.get_mut(h) {
