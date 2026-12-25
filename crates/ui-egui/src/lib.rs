@@ -53,6 +53,7 @@ pub mod partlibdlg;
 pub mod cataloguedlg;
 pub mod scheduledlg;
 pub mod sheetsetdlg;
+pub mod packagedlg;
 pub mod checksdlg;
 pub mod noisetab;
 pub mod circuitdlg;
@@ -535,6 +536,8 @@ pub struct CadApp {
     pub schedule: Option<scheduledlg::ScheduleState>,
     /// The Sheet Set window ([`sheetsetdlg`]).
     pub sheet_set: Option<sheetsetdlg::SheetSetState>,
+    /// The Package Drawing window ([`packagedlg`]).
+    pub package: Option<packagedlg::PackageState>,
     /// The Import Equipment Catalogue window ([`cataloguedlg`]).
     pub catalogue: Option<cataloguedlg::CatalogueState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
@@ -693,6 +696,7 @@ impl CadApp {
             part_lib: None,
             schedule: None,
             sheet_set: None,
+            package: None,
             catalogue: None,
             hatch_dlg: None,
             array_dlg: None,

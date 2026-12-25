@@ -102,10 +102,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 ui.label(RichText::new(text).color(color));
             }
         });
-    if let Some(a) = asked {
-        act(app, &mut st, a);
-    }
+    let sheets = st.checked();
+    // Back in its place first: a file picker can answer within the call, and says its answer in the window.
     app.sheet_set = Some(st);
+    if let Some(a) = asked
+        && let Some(message) = act(app, sheets, a)
+        && let Some(st) = app.sheet_set.as_mut()
+    {
+        st.message = Some(message);
+    }
 }
 
 fn rows(ui: &mut egui::Ui, st: &mut SheetSetState, asked: &mut Option<Asked>) {
@@ -260,7 +265,8 @@ fn told(v: &Value) -> String {
     text
 }
 
-fn act(app: &mut CadApp, st: &mut SheetSetState, asked: Asked) {
+/// Does what was asked for `sheets`; what the window then says, and whether it failed.
+fn act(app: &mut CadApp, sheets: Vec<String>, asked: Asked) -> Option<(String, bool)> {
     let result = match asked {
         Asked::Run(p) => app.run("sheetset", p).map(|v| Some(told(&v))),
         Asked::Show(name) => app.run("layout.set", json!({ "name": name })).map(|_| None),
@@ -276,7 +282,6 @@ fn act(app: &mut CadApp, st: &mut SheetSetState, asked: Asked) {
         Asked::Plot => {
             let stem = app.session.state().map(|s| s.title.clone()).unwrap_or_default();
             let stem = std::path::Path::new(&stem).file_stem().map_or_else(|| "plan".to_string(), |n| n.to_string_lossy().into_owned());
-            let sheets = st.checked();
             let plotted = app.pick_then(Pick::Save(format!("{stem}.pdf")), move |app, path| {
                 let r = app.run("plot", json!({ "path": path, "layouts": sheets }));
                 if let Some(st) = app.sheet_set.as_mut() {
@@ -291,8 +296,25 @@ fn act(app: &mut CadApp, st: &mut SheetSetState, asked: Asked) {
         }
     };
     match result {
-        Ok(Some(text)) => st.message = Some((text, false)),
-        Ok(None) => {}
-        Err(e) => st.message = Some((e, true)),
+        Ok(text) => text.map(|t| (t, false)),
+        Err(e) => Some((e, true)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picker_that_answers_at_once_still_says_what_it_did() {
+        let mut app = CadApp::new(
+            cadcraft_engine::Session::new(),
+            crate::Services { pick_save: Some(Box::new(|_| Some("/nowhere/plan.pdf".into()))), ..Default::default() },
+        );
+        app.run("new", json!({})).unwrap();
+        open(&mut app);
+        let message = act(&mut app, vec!["No such sheet".into()], Asked::Plot);
+        assert!(message.is_some_and(|m| m.1), "the refusal is told");
+        assert!(app.sheet_set.as_ref().is_some_and(|s| s.message.is_some()), "and by the window itself, for a picker that answers later");
     }
 }

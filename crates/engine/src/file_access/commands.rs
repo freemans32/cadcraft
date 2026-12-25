@@ -9,6 +9,7 @@
 pub const FILES: &[&str] = &[
     "titleblockadd",
     "equipmentimport",
+    "etransmit",
     "titleblockedit",
     "electakeoff",
     "pvtakeoff",

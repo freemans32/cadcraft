@@ -4192,7 +4192,6 @@ echo	An elevation is within {MAX_STRUCT_MM} mm of the drawing's zero.	Un niveau 
 	The object can't be saved: {e}	L'objet ne peut pas être enregistré : {e}
 echo	The object can't be saved: {e}	L'objet ne peut pas être enregistré : {e}
 	The object has too much data to save: use fewer points or shorter names.	L'objet a trop de données à enregistrer : utilisez moins de points ou des noms plus courts.
-	The workbook is too large.	Le classeur est trop grand.
 	The note is 200 characters at most.	La note fait au plus 200 caractères.
 	Component "{n}": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.	Composant « {n} » : l'épaisseur doit être de 0 à {MAX_WALL_SIZE_MM} mm.
 echo	Component "{n}": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.	Composant « {n} » : l'épaisseur doit être de 0 à {MAX_WALL_SIZE_MM} mm.
@@ -5905,3 +5904,25 @@ echo	Doors with their own values: U {a} W/(m².K) ({b}), {c} m²	Portes qui ont 
 	its title block has no cell for the date	son cartouche n'a pas de case pour la date
 	its title block has no cell for the scale	son cartouche n'a pas de case pour l'échelle
 	List of sheets	Liste des plans
+	Package Drawing...	Envoi groupé...
+	Package Drawing	Envoi groupé
+	The file is too large.	Le fichier est trop grand.
+	Drawing	Dessin
+	Referenced drawing	Dessin en référence
+	PDF underlay	Fond de plan PDF
+	One .zip with the drawing and the files it needs. The drawing is not changed.	Un seul .zip avec le dessin et les fichiers dont il a besoin. Le dessin n'est pas modifié.
+	Put the font files in too	Joindre aussi les fichiers de police
+	Many fonts may not be given to others: check their licence.	Beaucoup de polices ne peuvent pas être données à d'autres : vérifiez leur licence.
+	Write the .zip...	Écrire le .zip...
+	No file picker here: use ETRANSMIT with a path.	Pas de choix de fichier ici : utilisez ETRANSMIT avec un chemin.
+	{n} KB	{n} Ko
+	Missing: {n}	Manquants : {n}
+	Fonts the receiver needs: {list}	Polices dont le destinataire a besoin : {list}
+	it is too large to be packed	il est trop grand pour être joint
+	the file was not found	le fichier est introuvable
+	it could not be read as a drawing	il n'a pas pu être lu comme un dessin
+	the file could not be read	le fichier n'a pas pu être lu
+	it is not a file of the kind the drawing says	ce n'est pas un fichier du type annoncé par le dessin
+	the drawing does not hold this plot style table	le dessin ne contient pas cette table de styles de tracé
+	another file has its name: the referenced drawing will not find it	un autre fichier porte son nom : le dessin en référence ne le trouvera pas
+	ZIP archive (ZIP)	Archive ZIP (ZIP)

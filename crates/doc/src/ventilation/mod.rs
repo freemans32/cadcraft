@@ -178,7 +178,7 @@ pub use equipment_import::{
     CatalogueColumns, CatalogueField, CatalogueOptions, CatalogueRead, MAX_CATALOGUE_CELL, MAX_CATALOGUE_COLUMNS, MAX_CATALOGUE_ROWS, RefusedRow,
     read_equipment_catalogue,
 };
-pub use xlsx::{SheetCell, Workbook};
+pub use xlsx::{SheetCell, Workbook, stored_zip};
 pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
 pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts};
 pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, wall_hole_of};

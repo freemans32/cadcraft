@@ -113,9 +113,9 @@ fn u32le(v: &mut Vec<u8>, x: u32) {
     v.extend_from_slice(&x.to_le_bytes());
 }
 
-/// A zip of `files` (name, bytes), the parts stored.
-fn zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
-    let too_big = || invalid("The workbook is too large.");
+/// A zip of `files` (name, bytes), the parts stored: not made smaller.
+pub fn stored_zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
+    let too_big = || invalid("The file is too large.");
     let mut out = Vec::new();
     let mut central = Vec::new();
     for (name, data) in files {
@@ -123,10 +123,12 @@ fn zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
         let size = u32::try_from(data.len()).map_err(|_| too_big())?;
         let name_len = u16::try_from(name.len()).map_err(|_| too_big())?;
         let crc = crc32(data);
+        // Bit 11: the name is UTF-8.
+        let flags = if name.is_ascii() { 0 } else { 0x0800 };
         // Local header.
         u32le(&mut out, 0x0403_4b50);
         u16le(&mut out, 20);
-        u16le(&mut out, 0);
+        u16le(&mut out, flags);
         u16le(&mut out, 0); // stored
         u16le(&mut out, 0); // time
         u16le(&mut out, 0x0021); // date: 1980-01-01
@@ -141,7 +143,7 @@ fn zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
         u32le(&mut central, 0x0201_4b50);
         u16le(&mut central, 20);
         u16le(&mut central, 20);
-        u16le(&mut central, 0);
+        u16le(&mut central, flags);
         u16le(&mut central, 0);
         u16le(&mut central, 0);
         u16le(&mut central, 0x0021);
@@ -278,7 +280,7 @@ impl Workbook {
             ("xl/styles.xml".to_string(), styles.into_bytes()),
         ];
         all.extend(files);
-        zip(&all)
+        stored_zip(&all)
     }
 }
 

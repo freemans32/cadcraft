@@ -64,6 +64,7 @@ mod slab;
 mod structure;
 mod subnet;
 mod takeoff;
+mod etransmit;
 mod sheetset;
 mod titleblock;
 mod supports;
@@ -345,6 +346,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(design::specs());
         v.extend(titleblock::specs());
         v.push(sheetset::spec());
+        v.push(etransmit::spec());
         v.extend(curtain::specs());
         v.extend(roof::specs());
         v.extend(pv::specs());

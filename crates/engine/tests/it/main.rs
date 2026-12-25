@@ -226,6 +226,7 @@ mod qleader;
 mod query_entities;
 mod quickcalc;
 mod duct_noise;
+mod etransmit;
 mod gbxml;
 mod sheetset;
 mod opening_thermal;

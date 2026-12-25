@@ -354,7 +354,7 @@ fn split_save_name(name: &str) -> (String, String) {
 /// filter's extension, and macOS accepts only listed extensions, replacing any other with the
 /// first one. DWG must be listed for a `.dwg` name to survive, and a drawing opened from DWG
 /// then defaults to DWG; other names keep DXF first.
-fn filters_for_save(name: &str) -> [(&'static str, &'static str); 9] {
+fn filters_for_save(name: &str) -> [(&'static str, &'static str); 10] {
     let mut filters = [
         ("Drawing (DXF)", "dxf"),
         ("Drawing (DWG)", "dwg"),
@@ -365,6 +365,7 @@ fn filters_for_save(name: &str) -> [(&'static str, &'static str); 9] {
         ("PDF", "pdf"),
         ("Excel workbook (XLSX)", "xlsx"),
         ("CSV table (CSV)", "csv"),
+        ("ZIP archive (ZIP)", "zip"),
     ];
     let lower = name.to_ascii_lowercase();
     filters.sort_by_key(|(_, ext)| !lower.ends_with(&format!(".{ext}")));
