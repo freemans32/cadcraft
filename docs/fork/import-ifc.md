@@ -6,7 +6,8 @@
 2. **Fait** : portes doubles, coulissantes, pliantes ou tournantes, côté et gonds, degré coupe-feu.
    **Fait** : les couches des murs, de la face extérieure vers l'intérieur.
    **Reste** : les murs courbes ou d'épaisseur variable (aujourd'hui leur contour).
-3. **Reste** : poteaux et poutres (objets de structure), puis dalles et toits en pente.
+3. **Fait** : poteaux et poutres.
+   **Reste** : dalles et toits en pente.
 4. **Reste** : l'usage des locaux d'après leur nom, leurs températures et leurs débits quand le fichier les donne.
 5. **Reste** : gaines, tuyaux, bouches et équipements d'une maquette de lots techniques.
 
@@ -19,6 +20,7 @@
 - **Portes et fenêtres** : à la place et à la taille du trou qu'elles remplissent dans leur mur, sinon dans le mur où elles se trouvent. Un trou vide de 400 × 400 mm ou plus, qui traverse le mur, devient une baie libre ; les autres sont comptés et annoncés.
 - **Sens des portes** : la norme dit qu'un vantail s'ouvre vers l'axe y du repère de la porte, gonds à gauche ou à droite pour qui regarde de ce côté (`IfcDoorTypeOperationEnum`, lu sur la porte ou sur son type). Une porte qui ne le dit pas est comptée et annoncée.
 - **Nos propres fichiers** : chaque objet garde ses données CADCraft (jeu de propriétés `CADCRAFT_Data`). Une fenêtre ou une porte relue retrouve donc son style, son appui et son angle ; sa taille et sa place viennent toujours du trou.
+- **Poteaux et poutres** : droits, de niveau, quand leur section est un profilé de la bibliothèque nommé par le fichier (et dont les cotes sont justes à 3 mm), ou un rectangle ou un cercle plein en béton. Les autres (profilés américains, bois, pentes) restent un contour sur `IFC-OUTLINES`, et c'est dit.
 - **Locaux** : contour exact, numéro et nom, hauteur. **Dalles** plates : contour, trémies, épaisseur, altitude.
 
 ## Ce qui n'est pas lu est dit

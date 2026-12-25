@@ -50,6 +50,11 @@ impl Frame {
         std::array::from_fn(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2])
     }
 
+    /// Its x axis, seen from above.
+    pub fn x(&self) -> Vec2 {
+        Vec2::new(self.axes[0][0], self.axes[0][1])
+    }
+
     /// Its y axis, seen from above.
     pub fn y(&self) -> Vec2 {
         Vec2::new(self.axes[1][0], self.axes[1][1])
@@ -76,6 +81,8 @@ pub struct Piece {
     pub upright: bool,
     /// The true outline of its foot, where a shape made of faces has a flat one (a room under a roof).
     pub foot: Option<Vec<Vec2>>,
+    /// For a profile that runs sideways: how much of its way goes up (0: level, 1: upright).
+    pub rise: Option<f64>,
 }
 
 /// What a closed outline covers.
@@ -313,10 +320,12 @@ impl Shapes<'_> {
                         high: z.max(z + way[2]),
                         upright: true,
                         foot: None,
+                        rise: None,
                     });
                 } else {
                     let far = base.iter().map(|p| std::array::from_fn(|i| p[i] + way[i])).collect::<Vec<P3>>();
-                    out.extend(covered(&[base, far].concat()));
+                    let rise = unit(way).map(|w| w[2]);
+                    out.extend(covered(&[base, far].concat()).map(|p| Piece { rise, ..p }));
                 }
             }
             // What is cut off a wall by a roof or an opening leaves its outline as it is.
@@ -404,5 +413,5 @@ impl Shapes<'_> {
 fn covered(pts: &[P3]) -> Option<Piece> {
     let outline = hull(pts.iter().map(|p| Vec2::new(p[0], p[1])).collect());
     let (low, high) = pts.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p[2]), r.1.max(p[2])));
-    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None })
+    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None, rise: None })
 }

@@ -292,3 +292,45 @@ fn a_wall_comes_back_from_an_ifc_file_with_its_layers_on_their_side() {
     };
     assert_eq!(plain(outer(&cadcraft_io::read(theirs.as_bytes(), "plan.ifc").unwrap())), plain(drawn));
 }
+
+#[test]
+fn columns_and_beams_come_back_from_an_ifc_file_with_their_section() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("columnadd", &json!({"at": [0, 0], "section": "HEA 200", "height": 3000, "rotation": 90})).unwrap();
+    s.execute("columnadd", &json!({"at": [6000, 0], "section": "BA 300x500", "height": 2800, "rotation": 30, "elevation": 0.2})).unwrap();
+    s.execute("columnadd", &json!({"at": [0, 8000], "section": "BA Ø400"})).unwrap();
+    s.execute("beamadd", &json!({"points": [[0, 0], [6000, 0]], "section": "IPE 240", "elevation": 2.7})).unwrap();
+    s.execute("beamadd", &json!({"points": [[9000, 5000], [2000, 1000]], "section": "BA 200x400", "elevation": 2.5})).unwrap();
+    let members = |d: &Drawing| {
+        let mut all: Vec<String> = Vec::new();
+        for e in d.model.iter() {
+            let (Some(p), cadcraft_doc::EntityKind::Insert(i)) = (cadcraft_doc::struct_of(e), &e.kind) else { continue };
+            let turn = i.rotation.to_degrees().round().rem_euclid(360.0);
+            all.push(format!(
+                "{} {} {},{} {turn} z{:.0} h{:.0} l{:.0} {:.0}/{:.0}",
+                p.kind.name(),
+                p.section,
+                i.insert.x.round() as i64,
+                i.insert.y.round() as i64,
+                p.elevation_mm,
+                p.height_mm,
+                p.length,
+                p.trim_start_mm,
+                p.trim_end_mm
+            ));
+        }
+        all.sort();
+        all
+    };
+    let drawn = members(s.doc().unwrap());
+    assert_eq!(drawn.len(), 5);
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    assert_eq!(members(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap()), drawn);
+    // From another program: the same sections at the same place, a beam stopping where it shows it does.
+    let theirs = cadcraft_io::read(text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other").as_bytes(), "plan.ifc").unwrap();
+    let sections = |all: &[String]| all.iter().map(|m| m.split(" l").next().unwrap_or(m).to_string()).filter(|m| m.starts_with("column")).collect::<Vec<_>>();
+    assert_eq!(sections(&members(&theirs)), sections(&drawn));
+    assert_eq!(members(&theirs).len(), 5, "{:?}", theirs.read_notes);
+}

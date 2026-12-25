@@ -6,6 +6,7 @@ mod layers;
 mod links;
 mod shape;
 mod step;
+mod structure;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -67,6 +68,8 @@ struct Left {
     /// Walls of one layer because the file says nothing of theirs, or a thickness that is not the wall's; and those whose layers have no side.
     plain: usize,
     sideless: usize,
+    /// Columns and beams that slope or whose section is not known, drawn as what they cover.
+    members: usize,
     rooms: usize,
     slabs: usize,
     /// Holes with nothing in them that are no bay: too small, a niche, or in no wall that was read.
@@ -86,6 +89,8 @@ struct Reader<'a> {
     on: HashMap<u64, usize>,
     left: Left,
     links: Links,
+    /// The columns and beams made.
+    made_members: usize,
 }
 
 fn arg(a: &[Val], k: usize) -> &Val {
@@ -267,12 +272,14 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
         on: HashMap::new(),
         left: Left::default(),
         links: Links::of(&step),
+        made_members: 0,
     };
     r.read_storeys();
     // First, so that they are drawn under the rest.
     r.read_slabs();
     let walls = r.read_walls();
     r.read_openings(&walls);
+    r.read_structure();
     r.read_rooms();
     if step.exhausted() {
         return Err(IoError::Format("This IFC file refers to itself in circles.".into()));
@@ -696,6 +703,12 @@ impl Reader<'_> {
                 l.walls, l.openings, l.rooms, l.slabs
             ));
         }
+        if self.made_members > 0 {
+            notes.push(format!("IFC: {} columns and beams.", self.made_members));
+        }
+        if l.members > 0 {
+            notes.push(format!("IFC: {} columns and beams are only outlines: they slope, or their section is not in the library.", l.members));
+        }
         if l.unhinged > 0 {
             notes.push(format!("IFC: {} doors do not say how they open: check their hinges.", l.unhinged));
         }
@@ -714,7 +727,7 @@ impl Reader<'_> {
         let step = self.shapes.step;
         // A product is what has a placement and a shape: its sixth and seventh arguments.
         let read =
-            |k: &str| WALLS.contains(&k) || SLABS.contains(&k) || OPENINGS.contains(&k) || matches!(k, "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCSITE");
+            |k: &str| WALLS.contains(&k) || SLABS.contains(&k) || OPENINGS.contains(&k) || matches!(k, "IFCCOLUMN" | "IFCBEAM" | "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCSITE");
         let others = step
             .kinds()
             .filter(|(k, _)| !read(k))
@@ -725,7 +738,7 @@ impl Reader<'_> {
             })
             .count();
         if others > 0 {
-            notes.push(format!("IFC: {others} other objects (columns, stairs, furniture, equipment…) are not read."));
+            notes.push(format!("IFC: {others} other objects (stairs, furniture, equipment…) are not read."));
         }
         if l.plain > 0 {
             notes.push(format!("IFC: {} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.", l.plain));

@@ -9,6 +9,8 @@ use super::step::{Step, Val};
 
 /// The sets of properties of one product that are looked into.
 const MAX_SETS: usize = 64;
+/// How deep materials are grouped: a usage, its set, its layers or profiles, their materials.
+const MATERIAL_DEPTH: usize = 4;
 
 #[derive(Default)]
 pub struct Links {
@@ -43,6 +45,28 @@ impl Links {
             }
         }
         out
+    }
+
+    pub fn type_of(&self, id: u64) -> Option<u64> {
+        self.types.get(&id).copied()
+    }
+
+    /// Whether one of its materials, whatever they are grouped in, has one of `words` (lower case) in its name.
+    pub fn made_of(&self, step: &Step, id: u64, words: &[&str]) -> bool {
+        let mut look = self.materials(id);
+        for _ in 0..MATERIAL_DEPTH {
+            let mut next = Vec::new();
+            for m in look.into_iter().take(MAX_SETS) {
+                let a = step.args(m);
+                let name = arg(&a, 0).text().unwrap_or("").to_lowercase();
+                if step.kind(m) == "IFCMATERIAL" && words.iter().any(|w| name.contains(w)) {
+                    return true;
+                }
+                next.extend(a.iter().flat_map(|v| v.id().into_iter().chain(v.ids())).filter(|x| step.kind(*x).starts_with("IFCMATERIAL")));
+            }
+            look = next;
+        }
+        false
     }
 
     /// What the product `id` is made of: said of itself, then of its type.

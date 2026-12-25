@@ -321,18 +321,49 @@ impl Ctx {
         }
     }
 
+    /// An element standing on `feet` (millimetres, in the drawing), from `z` up by its height: its placement is at `a`, its x axis toward `b`.
+    fn standing(&mut self, (class, name): (&str, &str), h: Handle, layer: &str, (a, b): (Vec2, Vec2), feet: &[Vec<Vec2>], (z, tall): (f64, f64)) -> Option<usize> {
+        let x = (b - a).normalized();
+        let local = |p: &Vec2| Vec2::new((*p - a).dot(x), (*p - a).dot(x.perp()));
+        let axis = self.s.axis3((a.x, a.y, 0.0), Some((0.0, 0.0, 1.0)), Some((x.x, x.y, 0.0)));
+        let solids: Vec<usize> =
+            feet.iter().filter_map(|f| self.s.extruded_outline(&f.iter().map(local).collect::<Vec<_>>(), &[], z, tall)).collect();
+        let world = std::mem::replace(&mut self.world, axis);
+        let element = self.element((class, "$", ""), name, h, layer, &solids);
+        self.world = world;
+        element
+    }
+
+    /// A column or a beam, the box round its section; the section itself is said in the common property set of its class.
+    fn member(&mut self, i: &crate::Insert, st: &crate::ventilation::StructParams, h: Handle, layer: &str) -> Option<usize> {
+        let sec = st.profile()?;
+        let (mm, u) = (self.mm, |v: f64| st.units.to_units(v));
+        let column = st.kind == crate::ventilation::StructKind::Column;
+        let round = sec.concrete.is_some_and(|c| c.round);
+        let foot: Vec<Vec2> = if column && round {
+            (0..32u8).map(|k| Vec2::from_angle(f64::from(k) * std::f64::consts::TAU / 32.0) * u(sec.b_mm / 2.0)).collect()
+        } else if column {
+            let (hx, hy) = (u(sec.b_mm / 2.0), u(sec.h_mm / 2.0));
+            vec![Vec2::new(-hx, -hy), Vec2::new(hx, -hy), Vec2::new(hx, hy), Vec2::new(-hx, hy)]
+        } else {
+            let (x0, x1, half) = (u(st.trim_start_mm), st.length - u(st.trim_end_mm), u(sec.b_mm / 2.0));
+            vec![Vec2::new(x0, -half), Vec2::new(x1, -half), Vec2::new(x1, half), Vec2::new(x0, half)]
+        };
+        let foot: Vec<Vec2> = foot.iter().map(|p| world_point(i, *p) * mm).collect();
+        let (class, set, tall) = if column { ("IFCCOLUMN", "Pset_ColumnCommon", st.height_mm) } else { ("IFCBEAM", "Pset_BeamCommon", sec.h_mm) };
+        let ends = (world_point(i, Vec2::ZERO) * mm, world_point(i, Vec2::X) * mm);
+        let e = self.standing((class, &st.name), h, layer, ends, &[foot], (st.elevation_mm, tall))?;
+        let reference = self.s.add(format!("IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER({}),$)", step_text(&st.designation())));
+        self.property_set(e, set, &[reference], "section", h);
+        Some(e)
+    }
+
     /// A wall: its placement starts with its path and goes along it, its y axis on its left, where its outer face is.
     fn wall(&mut self, w: &crate::WallParams, place: crate::Placement, h: Handle, layer: &str) -> Option<usize> {
         let feet = wall_footprints(w, place);
         let (a, b) = (feet.first()?.first()?, feet.first()?.get(1)?);
-        let (from, x) = (*a * self.mm, (*b - *a).normalized());
-        let local = |p: &Vec2| Vec2::new((*p * self.mm - from).dot(x), (*p * self.mm - from).dot(x.perp()));
-        let feet: Vec<Vec<Vec2>> = feet.iter().map(|f| f.iter().map(local).collect()).collect();
-        let axis = self.s.axis3((from.x, from.y, 0.0), Some((0.0, 0.0, 1.0)), Some((x.x, x.y, 0.0)));
-        let solids: Vec<usize> = feet.iter().filter_map(|f| self.s.extruded_outline(f, &[], 0.0, w.height)).collect();
-        let world = std::mem::replace(&mut self.world, axis);
-        let element = self.element(("IFCWALL", "$", ""), &w.style.name, h, layer, &solids);
-        self.world = world;
+        let feet: Vec<Vec<Vec2>> = feet.iter().map(|f| f.iter().map(|p| *p * self.mm).collect()).collect();
+        let element = self.standing(("IFCWALL", &w.style.name), h, layer, (*a * self.mm, *b * self.mm), &feet, (0.0, w.height));
         if let Some(e) = element {
             let set = self.layer_set(&w.style);
             // From the outer face, which is on the x axis, inward; the other way in a mirror.
@@ -534,20 +565,7 @@ impl Drawing {
                 cx.s.extruded_outline(&world_pts(&sl.outline), &holes, sl.elevation_mm - sl.thickness_mm, sl.thickness_mm).into_iter().collect();
             cx.element(("IFCSLAB", "$", ""), &sl.name, h, layer, &solids)
         } else if let Some(st) = struct_of(e) {
-            let sec = st.profile()?;
-            let u = |v: f64| st.units.to_units(v);
-            let column = st.kind == crate::ventilation::StructKind::Column;
-            let local: Vec<Vec2> = if column {
-                let (hx, hy) = (sec.b_mm / 2.0 / mm, sec.h_mm / 2.0 / mm);
-                vec![Vec2::new(-hx, -hy), Vec2::new(hx, -hy), Vec2::new(hx, hy), Vec2::new(-hx, hy)]
-            } else {
-                let (x0, x1, half) = (u(st.trim_start_mm), st.length - u(st.trim_end_mm), sec.b_mm / 2.0 / mm);
-                vec![Vec2::new(x0, -half), Vec2::new(x1, -half), Vec2::new(x1, half), Vec2::new(x0, half)]
-            };
-            let pts: Vec<Vec2> = local.iter().map(|p| world_point(i, *p) * mm).collect();
-            let (class, height) = if column { ("IFCCOLUMN", st.height_mm) } else { ("IFCBEAM", sec.h_mm) };
-            let solids: Vec<usize> = cx.s.extruded_outline(&pts, &[], st.elevation_mm, height).into_iter().collect();
-            cx.element((class, "$", ""), &st.name, h, layer, &solids)
+            cx.member(i, &st, h, layer)
         } else if let Some(f) = pv_array_of(e) {
             // One solar device for the field, a plate for each module where it stands, at its slope.
             let solids: Vec<usize> = f
