@@ -15,7 +15,7 @@ pub const MAX_BRANCH_M: f64 = 10.0;
 /// The velocity supplies are sized for, m/s: that of the pipes that run through the dwellings (2 m/s is allowed in a basement).
 pub const SUPPLY_VELOCITY_MS: f64 = 1.5;
 /// Roughness of the inside of a plastic or copper tube, mm.
-const SMOOTH_MM: f64 = 0.0015;
+pub(crate) const SMOOTH_MM: f64 = 0.0015;
 /// Kinematic viscosity of waste water, m²/s, and the roughness its collectors are worked out with, m.
 const DRAIN_VISCOSITY: f64 = 1.31e-6;
 const DRAIN_ROUGHNESS_M: f64 = 0.001;
@@ -25,6 +25,10 @@ const GRAVITY: f64 = 9.81;
 const MULTILAYER: [(f64, f64); 8] = [(16.0, 2.0), (20.0, 2.0), (26.0, 3.0), (32.0, 3.0), (40.0, 3.5), (50.0, 4.0), (63.0, 4.5), (75.0, 5.0)];
 const COPPER: [(f64, f64); 10] =
     [(12.0, 1.0), (14.0, 1.0), (16.0, 1.0), (18.0, 1.0), (22.0, 1.0), (28.0, 1.0), (35.0, 1.0), (42.0, 1.0), (54.0, 1.0), (76.1, 1.5)];
+/// Cross-linked polyethylene, and polyethylene for the pipe laid outdoors from the main (16 bar): usual sizes, to be confirmed in EN ISO 15875 and
+/// EN 12201.
+const PEX: [(f64, f64); 6] = [(12.0, 1.1), (16.0, 1.5), (20.0, 1.9), (25.0, 2.3), (32.0, 2.9), (40.0, 3.7)];
+const PE: [(f64, f64); 9] = [(20.0, 1.9), (25.0, 2.3), (32.0, 2.9), (40.0, 3.7), (50.0, 4.6), (63.0, 5.8), (75.0, 6.8), (90.0, 8.2), (110.0, 10.0)];
 const PVC: [(f64, f64); 13] = [
     (32.0, 3.2),
     (40.0, 3.2),
@@ -52,6 +56,14 @@ pub enum SupplyTube {
     #[default]
     Multilayer,
     Copper,
+    /// Cross-linked polyethylene (PER).
+    Pex,
+    /// Polyethylene, for the connection laid outdoors.
+    Pe,
+}
+
+impl SupplyTube {
+    pub const ALL: [SupplyTube; 4] = [SupplyTube::Multilayer, SupplyTube::Copper, SupplyTube::Pex, SupplyTube::Pe];
 }
 
 /// How often the fixtures of a building are used: K of the waste water flow.
@@ -90,10 +102,12 @@ pub fn waste_flow_ls(units: f64, largest: f64, usage: DrainUse) -> f64 {
     (usage.k() * units.max(0.0).sqrt()).max(largest)
 }
 
-fn tubes(tube: SupplyTube) -> &'static [(f64, f64)] {
+pub(crate) fn tubes(tube: SupplyTube) -> &'static [(f64, f64)] {
     match tube {
         SupplyTube::Multilayer => &MULTILAYER,
         SupplyTube::Copper => &COPPER,
+        SupplyTube::Pex => &PEX,
+        SupplyTube::Pe => &PE,
     }
 }
 

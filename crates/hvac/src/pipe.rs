@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Water, Air, HvacError, Result, checked, pressure_gradient, velocity};
+use crate::{Air, HvacError, Result, Water, checked, pressure_gradient, velocity};
 
 /// Steel pipe sizes, mm: the nominal diameter (ISO 6708), the outer diameter (ISO 4200) and a typical wall
 /// thickness of a medium series, from which the inner diameter follows.
@@ -64,6 +64,54 @@ impl WaterTemperature {
     }
 }
 
+/// What the pipes of a heating or chilled water network are made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PipeMaterial {
+    #[default]
+    Steel,
+    Copper,
+    Multilayer,
+}
+
+impl PipeMaterial {
+    pub const ALL: [PipeMaterial; 3] = [PipeMaterial::Steel, PipeMaterial::Copper, PipeMaterial::Multilayer];
+
+    pub fn is_steel(&self) -> bool {
+        *self == PipeMaterial::Steel
+    }
+
+    /// Its sizes: the one written (the nominal diameter of a steel pipe, the outer one of a tube), the outer diameter and the wall, mm.
+    pub fn sizes(self) -> Vec<(f64, f64, f64)> {
+        let tubes = |t| crate::plumbing::tubes(t).iter().map(|(od, wall)| (*od, *od, *wall)).collect();
+        match self {
+            PipeMaterial::Steel => STEEL_PIPES.to_vec(),
+            PipeMaterial::Copper => tubes(crate::SupplyTube::Copper),
+            PipeMaterial::Multilayer => tubes(crate::SupplyTube::Multilayer),
+        }
+    }
+
+    /// Its size closest to `dn_mm`: the one written, the outer diameter and the wall, mm.
+    pub fn closest(self, dn_mm: f64) -> Option<(f64, f64, f64)> {
+        self.sizes().into_iter().min_by(|a, b| (a.0 - dn_mm).abs().total_cmp(&(b.0 - dn_mm).abs()))
+    }
+
+    /// The size of this material that carries what `dn_mm` of `from` does: the smallest with at least nine tenths of its bore.
+    pub fn like(self, from: PipeMaterial, dn_mm: f64) -> f64 {
+        if self == from {
+            return dn_mm;
+        }
+        let bore = from.closest(dn_mm).map_or(dn_mm, |(_, od, wall)| od - 2.0 * wall);
+        let sizes = self.sizes();
+        sizes.iter().find(|(_, od, wall)| od - 2.0 * wall >= 0.9 * bore).or(sizes.last()).map_or(dn_mm, |s| s.0)
+    }
+
+    /// Roughness of the inside, mm.
+    pub fn roughness_mm(self) -> f64 {
+        if self.is_steel() { STEEL_ROUGHNESS_MM } else { crate::plumbing::SMOOTH_MM }
+    }
+}
+
 /// The limits a pipe is sized within.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,15 +120,14 @@ pub struct PipeCriteria {
     pub max_velocity_ms: Option<f64>,
     /// Highest pressure loss, Pa/m.
     pub max_gradient_pa_m: f64,
-    /// Smallest nominal diameter, mm.
-    pub min_dn_mm: f64,
-    /// Roughness of the inside of the pipe, mm.
-    pub roughness_mm: f64,
+    /// Smallest size, mm (nominal of a steel pipe, outer of a tube); `None`: DN15, and the smallest tube.
+    pub min_dn_mm: Option<f64>,
+    pub material: PipeMaterial,
 }
 
 impl Default for PipeCriteria {
     fn default() -> Self {
-        PipeCriteria { max_velocity_ms: None, max_gradient_pa_m: 300.0, min_dn_mm: 15.0, roughness_mm: STEEL_ROUGHNESS_MM }
+        PipeCriteria { max_velocity_ms: None, max_gradient_pa_m: 300.0, min_dn_mm: None, material: PipeMaterial::Steel }
     }
 }
 
@@ -90,9 +137,15 @@ impl PipeCriteria {
             checked("maximum velocity (m/s)", v, 0.1, 10.0)?;
         }
         checked("maximum pressure loss (Pa/m)", self.max_gradient_pa_m, 1.0, 100_000.0)?;
-        checked("smallest diameter (mm)", self.min_dn_mm, 1.0, 1_000.0)?;
-        checked("roughness (mm)", self.roughness_mm, 0.0, 5.0)?;
+        if let Some(d) = self.min_dn_mm {
+            checked("smallest diameter (mm)", d, 1.0, 1_000.0)?;
+        }
         Ok(self)
+    }
+
+    /// The same limits for pipes of `material`.
+    pub fn of(self, material: PipeMaterial) -> PipeCriteria {
+        PipeCriteria { material, ..self }
     }
 }
 
@@ -138,21 +191,18 @@ fn inner_of(dn_mm: f64) -> Option<f64> {
     STEEL_PIPES.iter().find(|(dn, ..)| (*dn - dn_mm).abs() < 1e-6).map(|(_, od, wall)| od - 2.0 * wall)
 }
 
-/// The steel pipe of nominal diameter `dn_mm` (or the closest size) with `flow_m3h` in it, within no limit: the inner
+/// The pipe of size `dn_mm` in the material of the criteria (or the closest size) with `flow_m3h` in it, within no limit: the inner
 /// diameter, the velocity and the pressure loss. For a pipe whose size was given.
 pub fn check_water_pipe(flow_m3h: f64, dn_mm: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<PipeSizing> {
     let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
-    let (dn, inner) = STEEL_PIPES
-        .iter()
-        .min_by(|a, b| (a.0 - dn_mm).abs().total_cmp(&(b.0 - dn_mm).abs()))
-        .map(|(dn, od, wall)| (*dn, od - 2.0 * wall))
-        .ok_or_else(|| HvacError::BadValue("no pipe size".into()))?;
+    let (dn, inner) =
+        criteria.material.closest(dn_mm).map(|(dn, od, wall)| (dn, od - 2.0 * wall)).ok_or_else(|| HvacError::BadValue("no pipe size".into()))?;
     let v = velocity(flow, inner);
-    let gradient = pressure_gradient(flow, inner, criteria.roughness_mm, &water.into().fluid())?;
+    let gradient = pressure_gradient(flow, inner, criteria.material.roughness_mm(), &water.into().fluid())?;
     Ok(PipeSizing { dn_mm: dn, inner_mm: inner, velocity_ms: v, gradient_pa_m: gradient, governing: PipeGoverning::Imposed })
 }
 
-/// The smallest steel pipe that carries `flow_m3h` of water within the criteria's velocity (that of its size unless
+/// The smallest pipe, in the material of the criteria, that carries `flow_m3h` of water within the criteria's velocity (that of its size unless
 /// one is given) and pressure loss. The largest size is returned, over the limit, when none is enough.
 pub fn size_water_pipe(flow_m3h: f64, water: impl Into<Water>, criteria: &PipeCriteria) -> Result<PipeSizing> {
     let flow = checked("flow (m³/h)", flow_m3h, 0.0, 1e7)?;
@@ -161,13 +211,14 @@ pub fn size_water_pipe(flow_m3h: f64, water: impl Into<Water>, criteria: &PipeCr
     let mut last: Option<PipeSizing> = None;
     // What the size before the one chosen broke: what governs the choice.
     let mut broke = None;
-    for (dn, od, wall) in STEEL_PIPES {
-        if dn < criteria.min_dn_mm - 1e-9 {
+    let smallest = criteria.min_dn_mm.unwrap_or(if criteria.material.is_steel() { 15.0 } else { 0.0 });
+    for (dn, od, wall) in criteria.material.sizes() {
+        if dn < smallest - 1e-9 {
             continue;
         }
         let inner = od - 2.0 * wall;
         let v = velocity(flow, inner);
-        let gradient = pressure_gradient(flow, inner, criteria.roughness_mm, &fluid)?;
+        let gradient = pressure_gradient(flow, inner, criteria.material.roughness_mm(), &fluid)?;
         let v_limit = criteria.max_velocity_ms.unwrap_or_else(|| max_velocity_ms(dn));
         if v <= v_limit && gradient <= criteria.max_gradient_pa_m {
             let governing = broke.unwrap_or(PipeGoverning::Minimum);
@@ -223,12 +274,12 @@ pub fn max_flow_m3h(dn_mm: f64, water: impl Into<Water>, criteria: &PipeCriteria
     let by_velocity = v_limit * std::f64::consts::PI * (inner / 1000.0).powi(2) / 4.0 * 3600.0;
     let fluid = water.into().fluid();
     let (mut lo, mut hi) = (0.0, by_velocity);
-    if pressure_gradient(hi, inner, criteria.roughness_mm, &fluid)? <= criteria.max_gradient_pa_m {
+    if pressure_gradient(hi, inner, criteria.material.roughness_mm(), &fluid)? <= criteria.max_gradient_pa_m {
         return Ok(hi);
     }
     for _ in 0..60 {
         let mid = 0.5 * (lo + hi);
-        if pressure_gradient(mid, inner, criteria.roughness_mm, &fluid)? <= criteria.max_gradient_pa_m {
+        if pressure_gradient(mid, inner, criteria.material.roughness_mm(), &fluid)? <= criteria.max_gradient_pa_m {
             lo = mid;
         } else {
             hi = mid;

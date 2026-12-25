@@ -10,7 +10,7 @@
 
 use cadcraft_geom::Vec2;
 
-use super::{EquipmentKind, equipment_of};
+use super::equipment_of;
 use crate::{EntityKind, Handle, Result};
 
 /// The practical limit of a refrigerant, kg per m³ of room, when it is known here.
@@ -66,7 +66,7 @@ impl crate::Drawing {
                 rooms: Vec::new(),
                 warnings: Vec::new(),
             };
-            if !matches!(q.kind, EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor) {
+            if !q.kind.is_refrigerant_outdoor() {
                 continue;
             }
             let Some(limit) = r.limit_kg_m3 else {

@@ -413,6 +413,19 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
             t.fan(8.0, 12.0, 3.5, t.acc);
             t.fan(16.0, 12.0, 3.5, t.acc);
         }
+        EquipmentKind::HeatPumpMonobloc | EquipmentKind::HeatPumpSplit => {
+            t.rect(2.0, 5.0, 14.0, 10.0, t.base);
+            t.fan(7.0, 10.0, 3.5, t.acc);
+            // Two water pipes on one casing, or a link to a second one.
+            if kind == EquipmentKind::HeatPumpMonobloc {
+                t.l((16.0, 8.0), (23.0, 8.0), t.acc);
+                t.l((16.0, 12.0), (23.0, 12.0), t.acc);
+            } else {
+                t.l((9.0, 15.0), (9.0, 19.0), t.acc);
+                t.l((9.0, 19.0), (16.0, 19.0), t.acc);
+                t.rect(16.0, 16.0, 6.0, 6.0, t.base);
+            }
+        }
         EquipmentKind::VrfOutdoor => {
             t.rect(4.0, 4.0, 16.0, 16.0, t.base);
             t.fan(12.0, 12.0, 6.0, t.acc);

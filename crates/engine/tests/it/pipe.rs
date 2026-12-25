@@ -419,3 +419,35 @@ fn glycol_in_a_network_raises_its_flow_and_its_loss() {
     assert!(s.execute("pipeedit", &json!({"handle": drain, "glycol": {"percent": 30}})).is_err());
     assert!(s.execute("pipeedit", &json!({"handle": supply, "glycol": {"percent": 90}})).is_err());
 }
+
+#[test]
+fn a_heating_network_in_copper_or_multilayer_takes_the_tubes_of_its_table() {
+    let mut s = metric();
+    let run = |s: &mut Session, x: f64, extra: Value| {
+        let mut p = json!({"points": [[x, 0], [x, 8000]], "service": "hotWater", "load": 6, "source": true});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        s.execute("pipeadd", &p).unwrap()["handles"][0].clone()
+    };
+    let steel = run(&mut s, 0.0, json!({}));
+    let copper = run(&mut s, 5000.0, json!({"material": "copper"}));
+    let multi = run(&mut s, 10000.0, json!({"material": "multilayer"}));
+    s.execute("pipesize", &json!({})).unwrap();
+    let of = |s: &Session, h: &Value| {
+        let e = s.doc().unwrap().entity(Handle::parse_hex(h.as_str().unwrap()).unwrap()).unwrap().clone();
+        cadcraft_doc::pipe_of(&e).unwrap()
+    };
+    let (st, cu, mc) = (of(&s, &steel), of(&s, &copper), of(&s, &multi));
+    assert!(st.size_text().starts_with("DN") && cu.size_text().starts_with("Cu ") && mc.size_text().starts_with("MC "));
+    assert!(serde_json::to_string(&st).unwrap().find("material").is_none(), "a steel pipe is stored as before");
+    for p in [&cu, &mc] {
+        assert!(p.material.sizes().iter().any(|x| x.0 == p.dn_mm), "{}", p.size_text());
+        assert_eq!(p.outer_diameter_mm(), p.dn_mm);
+    }
+    // Another material keeps about the bore; and only the water networks choose one.
+    s.execute("pipeedit", &json!({"handle": steel, "material": "copper", "dn": "auto"})).unwrap();
+    s.execute("pipesize", &json!({})).unwrap();
+    assert_eq!(of(&s, &steel).size_text(), cu.size_text());
+    s.execute("pipeedit", &json!({"handle": steel, "service": "condensate"})).unwrap();
+    assert!(of(&s, &steel).material.is_steel());
+    assert!(s.execute("pipeadd", &json!({"points": [[0, 0], [1, 0]], "material": "wood"})).is_err());
+}

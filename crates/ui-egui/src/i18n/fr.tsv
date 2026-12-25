@@ -4284,7 +4284,6 @@ echo	Current settings: Circuit = {a}, Usage = {b}, Section = {c}, Protection = {
 	Enter Above, Below or No.	Saisissez Above (au-dessus), Below (en dessous) ou No (non).
 	Select an equipment.	Sélectionnez un équipement.
 	Select equipment only.	Sélectionnez uniquement des équipements.
-	Enter Chiller, Vrv, Split, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor.	Saisissez Chiller (groupe froid), Vrv, Split, Cassette, Ducted (gainable), Wall (mural), Ceiling (plafonnier), Floor (console), ServerCooler (armoire de salle serveurs), Dehumidifier (déshumidificateur), DehumidifierWall (déshumidificateur mural), WallRack (baie murale), FloorRack (baie au sol), HydroWall (module hydraulique mural) ou HydroFloor (module hydraulique au sol avec ballon).
 	Enter a model's name, or a power in kW (? lists the models).	Saisissez le nom d'un modèle, ou une puissance en kW (? liste les modèles).
 	Enter rows x columns, as 2x3.	Saisissez rangées x colonnes, comme 2x3.
 	Enter 1 to {MAX_DISTRIBUTED} units, or rows x columns.	Saisissez de 1 à {MAX_DISTRIBUTED} unités, ou rangées x colonnes.
@@ -5767,3 +5766,13 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	{size}: too full, {w} mm wide would do	{size} : trop rempli, {w} mm de large suffirait
 	{size}: too full, even 600 mm wide at this height	{size} : trop rempli, même en 600 mm de large à cette hauteur
 	Cables given the laying letter of their tray: {n}	Câbles qui ont pris la lettre de pose de leur chemin : {n}
+	PEX tube	Tube PER
+	PE pipe (outdoors)	Tuyau PE (extérieur)
+	Steel pipe	Tuyau acier
+	Only chilled, heating and change-over water choose what their pipes are made of.	Seuls l’eau glacée, le chauffage et le change-over choisissent le matériau de leurs tuyaux.
+	Air/water heat pump, monobloc	PAC air/eau monobloc
+	Air/water heat pump, outdoor unit	PAC air/eau, groupe extérieur
+	monobloc	monobloc
+	split	bi-bloc
+	A water heater holds 1 to 10000 l; the other fixtures have no volume.	Un chauffe-eau contient de 1 à 10000 l ; les autres appareils n’ont pas de volume.
+	Enter Chiller, Vrv, Split, HeatPumpMonobloc, HeatPumpSplit, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor.	Tapez Chiller, Vrv, Split, HeatPumpMonobloc, HeatPumpSplit, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall ou HydroFloor.

@@ -36,8 +36,15 @@ pub const MODEL_FAMILIES: [(&str, &str); 30] = [
 ];
 
 /// The words that come after the family.
-pub const MODEL_WORDS: [(&str, &str); 5] =
-    [("pipes", "tubes"), ("loops", "départs"), ("tank", "ballon"), ("(wall)", "(mural)"), ("(ducted)", "(gainable)")];
+pub const MODEL_WORDS: [(&str, &str); 7] = [
+    ("pipes", "tubes"),
+    ("loops", "départs"),
+    ("tank", "ballon"),
+    ("monobloc", "monobloc"),
+    ("split", "bi-bloc"),
+    ("(wall)", "(mural)"),
+    ("(ducted)", "(gainable)"),
+];
 
 /// `name` with its family and its words said by `say`; `None` when it is of no family.
 pub fn model_name_with(name: &str, say: impl Fn(&str) -> String) -> Option<String> {

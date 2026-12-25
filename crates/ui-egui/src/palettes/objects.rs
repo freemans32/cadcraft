@@ -475,6 +475,20 @@ fn sanitary_section(ui: &mut egui::Ui, sel: &[Handle], fs: &[cadcraft_doc::Sanit
     elec_text(ui, CMD, "Name", "name", &ids, fs.iter().map(|f| f.name.clone()).collect(), &mut action);
     elec_number(ui, (CMD, "Width (mm)", "width", false), &ids, fs.iter().map(|f| Some(f.width_mm)).collect(), bad, &mut action);
     elec_number(ui, (CMD, "Depth (mm)", "depth", false), &ids, fs.iter().map(|f| Some(f.depth_mm)).collect(), bad, &mut action);
+    if fs.iter().all(|f| f.kind == SanitaryKind::WaterHeater) {
+        let litres = |l: Option<f64>| l.map_or_else(|| "-".to_string(), |l| format!("{l:.0} l"));
+        prop_row(ui, "Volume", |ui| {
+            let shown = shared(&fs.iter().map(|f| f.volume_l).collect::<Vec<_>>()).map_or_else(|| VARIES.into(), litres);
+            egui::ComboBox::from_id_salt("water_heater_volume").selected_text(shown).show_ui(ui, |ui| {
+                for t in cadcraft_doc::HOT_WATER_TANKS {
+                    let label = format!("{} - \u{d8}{:.0} x {:.0} mm - {} kW", litres(Some(t.litres)), t.diameter_mm, t.height_mm, t.power_kw);
+                    if ui.selectable_label(fs.iter().all(|f| f.volume_l == Some(t.litres)), label).clicked() {
+                        action = Some((CMD, json!({ "handles": ids, "volume": t.litres })));
+                    }
+                }
+            });
+        });
+    }
     let drain = shared(&fs.iter().map(|f| f.drain).collect::<Vec<_>>());
     let drain_label = |d: Option<PipeService>| d.map_or("None", super::pipe_service_label);
     prop_row(ui, "Drain", |ui| {
@@ -1357,6 +1371,16 @@ fn pipe_section(
         });
     }
     if ps.iter().all(|p| p.service.has_legs()) {
+        let material = shared(&ps.iter().map(|p| p.material).collect::<Vec<_>>());
+        prop_row(ui, "Material", |ui| {
+            let items = cadcraft_hvac::PipeMaterial::ALL.map(super::pipesizes::material_label);
+            if let Some(k) = choice(ui, material.map_or(VARIES, super::pipesizes::material_label), &items.map(|l| (l, l))) {
+                action = cadcraft_hvac::PipeMaterial::ALL
+                    .into_iter()
+                    .find(|m| super::pipesizes::material_label(*m) == k)
+                    .and_then(|m| edit("material", json!(m)));
+            }
+        });
         glycol_rows(ui, &ids, ps, bad, &mut action);
     }
     let imposed = shared(&ps.iter().map(|p| p.imposed).collect::<Vec<_>>());
@@ -1397,7 +1421,8 @@ fn pipe_section(
         }
     } else {
         let dn = shared(&ps.iter().map(|p| format!("{}", p.dn_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, "Nominal diameter (mm)", |ui| {
+        let label = if ps.iter().all(|p| p.material.is_steel()) { "Nominal diameter (mm)" } else { "Outer diameter (mm)" };
+        prop_row(ui, label, |ui| {
             if let Some(mm) = number(edit_field(ui, ui.scope_id().with(("pipe_dn", &ids)), dn).filter(|t| t != VARIES), bad) {
                 action = edit("dn", json!(mm));
             }
@@ -2402,7 +2427,7 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
         ("Refrigerant charge (kg)", "charge", |e| e.charge_kg, true),
     ];
     // The refrigerant and its charge are those of the system an outdoor unit of a refrigerant link is the head of.
-    let refrigerant_system = items.iter().all(|e| matches!(e.kind, EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor));
+    let refrigerant_system = items.iter().all(|e| e.kind.is_refrigerant_outdoor());
     // The fans are drawn on the units that stand outdoors only: no row for the others.
     let any_outdoor = items.iter().any(|e| e.kind.is_outdoor());
     // A plenum is drawn on the units that take ducts only.

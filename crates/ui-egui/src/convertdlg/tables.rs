@@ -276,7 +276,7 @@ pub(super) fn choose_kind(ui: &mut egui::Ui, id: (&str, &str), kinds: &[(&str, &
 /// Whether a block of this kind is an indoor or outdoor unit, which has a power.
 pub(super) fn is_unit(kind: &str) -> bool {
     let kind = kind.strip_suffix(":water").unwrap_or(kind);
-    matches!(kind, "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller")
+    matches!(kind, "cassette" | "ducted" | "wallUnit" | "ceilingUnit" | "floorUnit" | "splitOutdoor" | "vrfOutdoor" | "chiller" | "heatPumpMonobloc" | "heatPumpSplit")
 }
 
 /// The catalogue entry a block becomes (a piece of furniture, a fixture, a unit of the library): a list with a box to find it by typing

@@ -31,12 +31,12 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{at ([x, y], the middle of its side against the wall) | points ([[x, y]…]: one fixture at each), kind? (wcWallHung, wcFloor, wcAccessible, urinal, \
                  washbasin, handBasin, doubleBasin, sinkSingle, sinkDouble, shower, bath, bidet, slopSink, floorDrain, washingMachine, dishwasher, waterHeater, tap; \
-                 default wcWallHung), rotation? (degrees: 0 has the wall along x and the fixture toward -y), width? / depth? (mm), name?, drain? (wasteWater or soilWater), \
+                 default wcWallHung), rotation? (degrees: 0 has the wall along x and the fixture toward -y), volume? (l, a water heater: it takes the size of the closest tank of 15 to 1000 l), width? / depth? (mm), name?, drain? (wasteWater or soilWater), \
                  drainDn? (mm), cold? / hot? (l/s, base flows), altitude? (metres, its underside), labelHeight? (mm)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(FixtureAddM::new(s)))),
         CommandSpec::new("fixtureedit", "Edit Sanitary Fixture", run_edit).params(
-            "{handle | handles, kind? (its size and values become the kind's), width? / depth? (mm), name?, drain? (wasteWater, soilWater, or null for none), drainDn? (mm), \
+            "{handle | handles, kind? (its size and values become the kind's), volume? (l, a water heater, or null), width? / depth? (mm), name?, drain? (wasteWater, soilWater, or null for none), drainDn? (mm), \
              cold? / hot? (l/s, or null for none), altitude? (metres, or null for none)} → {changed}",
         ),
         CommandSpec::new("fixtureconnect", "Connect Fixtures", run_connect).menu(&["Draw", "Plumbing", "Connect Fixtures"]).params(
@@ -84,6 +84,9 @@ fn drain_param(cmd: &str, p: &Value) -> Result<Option<Option<PipeService>>> {
 
 /// Applies the values of `p` that FIXTUREADD and FIXTUREEDIT share to `f`.
 fn apply(cmd: &str, p: &Value, f: &mut SanitaryParams) -> Result<()> {
+    if let Some(l) = clearable(cmd, p, "volume")? {
+        f.set_volume(l);
+    }
     if let Some(w) = number(cmd, p, "width")? {
         f.width_mm = w;
     }

@@ -295,9 +295,8 @@ fn distribute_row(ui: &mut egui::Ui, label: &str, tip: &str) -> bool {
 /// The Distribute option of AIRTERMINALADD (air terminals) or of EQUIPMENTADD (`units`: an indoor unit, the kind in use or else a cassette), then the
 /// space and the count.
 fn start_distribution(app: &mut CadApp, units: bool) {
-    use cadcraft_doc::EquipmentKind::{Chiller, SplitOutdoor, VrfOutdoor};
     let last = &mut app.session.last_used.equipment;
-    if units && matches!(last.kind, Chiller | VrfOutdoor | SplitOutdoor) {
+    if units && last.kind.is_outdoor() {
         *last = cadcraft_engine::cmd::EquipmentLastUsed { kind: cadcraft_doc::EquipmentKind::Cassette, model: String::new() };
     }
     app.cmd.buffer.clear();
@@ -381,6 +380,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut chosen_equipment: Option<(cadcraft_doc::EquipmentKind, &'static str)> = None;
     let pipe_now = (app.session.last_used.pipe.service, app.session.last_used.pipe.leg);
     let mut chosen_pipe: Option<(PipeService, PipeLeg)> = None;
+    let mut material = app.session.last_used.pipe.material;
     let part_now = app.session.last_used.part.model.clone();
     let mut chosen_part: Option<&'static str> = None;
     let mut size_pipes = false;
@@ -488,6 +488,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         separator(ui);
         header_with(ui, "Piping", Some("Piping"));
+        super::pipesizes::material_choice(ui, &mut material);
         for &(label, service, leg) in PIPES {
             let selected = pipe_now.0 == service && (!service.has_legs() || pipe_now.1 == leg);
             if row_button(ui, crate::i18n::t(label), selected, |p, r| thumbs::paint_pipe(p, r, service, leg)) {
@@ -563,6 +564,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         tool_sections(ui, &mut start);
     });
     // The state of the sections goes back to the preferences, and the rows of the next tab are drawn.
+    app.session.last_used.pipe.material = material;
     app.ui.sections = ui
         .data_mut(|d| {
             d.insert_temp(open_id(), true);
@@ -1179,6 +1181,8 @@ pub(super) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static s
         Chiller => "Chiller",
         VrfOutdoor => "VRV outdoor unit",
         SplitOutdoor => "Split outdoor unit",
+        cadcraft_doc::EquipmentKind::HeatPumpMonobloc => "Air/water heat pump, monobloc",
+        cadcraft_doc::EquipmentKind::HeatPumpSplit => "Air/water heat pump, outdoor unit",
         Cassette => "Cassette",
         Ducted => "Ducted unit",
         WallUnit => "Wall unit",

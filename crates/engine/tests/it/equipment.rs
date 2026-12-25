@@ -412,3 +412,21 @@ fn a_ducted_unit_has_its_plenums_and_its_connections_on_their_outer_faces() {
     assert!(tip(&equip(&s, &r["handle"])) < with);
     assert!(s.execute("equipmentedit", &json!({"handle": r["handle"], "plenum": -5})).is_err());
 }
+
+#[test]
+fn an_air_water_heat_pump_takes_water_or_refrigerant_as_it_is_made() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    for (kind, x) in [("heatPumpMonobloc", 0), ("heatPumpSplit", 5000)] {
+        s.execute("equipmentadd", &json!({"at": [x, 0], "kind": kind, "capacity": 8})).unwrap();
+    }
+    s.execute("equipmentadd", &json!({"at": [5000, 6000], "kind": "hydroWall"})).unwrap();
+    s.execute("pipeadd", &json!({"points": [[5000, 200], [5000, 5850]], "service": "refrigerantPair"})).unwrap();
+    let kinds: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::equipment_of(e)).map(|q| (q.kind, q.name)).collect();
+    assert!(kinds[0].0.is_water_outdoor() && kinds[1].0.is_refrigerant_outdoor());
+    assert!(kinds[0].1.starts_with("PAC"), "{kinds:?}");
+    let r = s.execute("refrigerantcheck", &json!({})).unwrap();
+    let n = r["networks"].as_array().unwrap();
+    assert_eq!(n.len(), 1, "{r}");
+    assert!(!n[0]["outdoor"].is_null(), "{r}");
+}

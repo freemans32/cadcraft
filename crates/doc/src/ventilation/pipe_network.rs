@@ -13,7 +13,7 @@ pub use plumbing::PlumbingLoad;
 
 use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind};
 use super::pipe_riser::in_shaft;
-use super::{EquipmentKind, PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of, same_network};
+use super::{PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of, same_network};
 use crate::{EntityKind, Handle, Result};
 
 /// How close two ends are to be one point, mm; and, as a share of the wider pipe, how close to its axis.
@@ -453,11 +453,12 @@ fn size_tree(
         let Some(r) = runs.get(n.run) else { continue };
         let load = total.get(i).copied().unwrap_or(0.0);
         let mut p = r.params.clone();
+        let criteria = sizing.criteria.of(p.material);
         let (flow, size) = match water {
             Some((temp, dt)) => {
                 let flow = temp.flow_m3h(load, dt).map_err(|e| invalid(e.to_string()))?;
                 let size =
-                    if p.imposed { check_water_pipe(flow, p.dn_mm, temp, &sizing.criteria) } else { size_water_pipe(flow, temp, &sizing.criteria) }
+                    if p.imposed { check_water_pipe(flow, p.dn_mm, temp, &criteria) } else { size_water_pipe(flow, temp, &criteria) }
                         .map_err(|e| invalid(e.to_string()))?;
                 (flow, size)
             }
@@ -587,7 +588,7 @@ impl crate::Drawing {
                     rotation: i.rotation,
                     half_length: p.units.to_units(p.length_mm) * i.scale.x.abs() / 2.0,
                     half_width: p.units.to_units(p.width_mm) * i.scale.y.abs() / 2.0,
-                    chiller: p.kind == EquipmentKind::Chiller,
+                    chiller: p.kind.is_water_outdoor(),
                     loads: p.water_loads(),
                     part: None,
                     unit: Some(p),

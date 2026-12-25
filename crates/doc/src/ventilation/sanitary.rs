@@ -267,6 +267,31 @@ impl SanitaryKind {
     }
 }
 
+/// An electric hot water tank: its volume, the size it stands in and the power of its heater, rounded, to be changed to those of the tank chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HotWaterTank {
+    pub litres: f64,
+    pub diameter_mm: f64,
+    pub height_mm: f64,
+    pub power_kw: f64,
+}
+
+const fn tank(litres: f64, diameter_mm: f64, height_mm: f64, power_kw: f64) -> HotWaterTank {
+    HotWaterTank { litres, diameter_mm, height_mm, power_kw }
+}
+
+pub const HOT_WATER_TANKS: [HotWaterTank; 9] = [
+    tank(15.0, 350.0, 350.0, 2.0),
+    tank(30.0, 350.0, 600.0, 2.0),
+    tank(50.0, 500.0, 600.0, 1.2),
+    tank(100.0, 500.0, 900.0, 1.2),
+    tank(150.0, 550.0, 1200.0, 1.6),
+    tank(200.0, 550.0, 1500.0, 2.2),
+    tank(300.0, 600.0, 1800.0, 3.0),
+    tank(500.0, 800.0, 1900.0, 5.0),
+    tank(1000.0, 1000.0, 2200.0, 10.0),
+];
+
 fn default_label_mm() -> f64 {
     100.0
 }
@@ -297,6 +322,9 @@ pub struct SanitaryParams {
     /// The altitude of its underside, mm above the drawing's zero.
     #[serde(default)]
     pub bottom_mm: Option<f64>,
+    /// What a water heater holds, l, when it was chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_l: Option<f64>,
     #[serde(default = "default_label_mm")]
     pub label_height_mm: f64,
     #[serde(default)]
@@ -318,6 +346,7 @@ impl SanitaryParams {
             cold_ls,
             hot_ls,
             bottom_mm: Some(kind.default_bottom_mm()),
+            volume_l: None,
             label_height_mm: default_label_mm(),
             units,
         }
@@ -340,10 +369,22 @@ impl SanitaryParams {
         if [self.cold_ls, self.hot_ls].iter().flatten().any(|q| !(q.is_finite() && (0.0..=20.0).contains(q))) {
             return Err(invalid("A fixture's flows are 0 to 20 l/s."));
         }
+        if self.volume_l.is_some_and(|l| !(l.is_finite() && (1.0..=10_000.0).contains(&l)) || self.kind != SanitaryKind::WaterHeater) {
+            return Err(invalid("A water heater holds 1 to 10000 l; the other fixtures have no volume."));
+        }
         if self.name.chars().count() > 40 {
             return Err(invalid("A fixture's name is 40 characters at most."));
         }
         Ok(())
+    }
+
+    /// Makes it a water heater of `litres`, at the size of the closest tank of the table.
+    pub fn set_volume(&mut self, litres: Option<f64>) {
+        self.volume_l = litres;
+        let near = |l: f64| HOT_WATER_TANKS.into_iter().min_by(|a, b| (a.litres - l).abs().total_cmp(&(b.litres - l).abs()));
+        if let Some(t) = litres.and_then(near) {
+            (self.width_mm, self.depth_mm) = (t.diameter_mm, t.diameter_mm);
+        }
     }
 
     /// Its scale in x and in y against the usual size of its kind.
@@ -363,6 +404,9 @@ impl SanitaryParams {
     /// The text written beside it: its name or the code of its kind, then its drain ("EU Ø40").
     pub fn label_text(&self) -> String {
         let mut t = if self.name.trim().is_empty() { self.kind.code().to_string() } else { self.name.trim().to_string() };
+        if let Some(l) = self.volume_l {
+            t.push_str(&format!(" {l:.0} l"));
+        }
         if let Some(d) = self.drain {
             t.push_str(&format!(" {} \u{d8}{:.0}", d.tag_code(), self.drain_dn_mm));
         }

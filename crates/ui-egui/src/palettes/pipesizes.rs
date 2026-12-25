@@ -1,6 +1,6 @@
 //! PIPESIZE from the palettes: what the plumbing is sized with, and what was found, said in the command line's history.
 
-use cadcraft_hvac::{DrainUse, SupplyTube};
+use cadcraft_hvac::{DrainUse, PipeMaterial, SupplyTube};
 use serde_json::{Value, json};
 
 use crate::CadApp;
@@ -18,7 +18,36 @@ fn tube_label(t: SupplyTube) -> &'static str {
     match t {
         SupplyTube::Multilayer => "Multilayer tube",
         SupplyTube::Copper => "Copper tube",
+        SupplyTube::Pex => "PEX tube",
+        SupplyTube::Pe => "PE pipe (outdoors)",
     }
+}
+
+pub(super) fn material_label(m: PipeMaterial) -> &'static str {
+    match m {
+        PipeMaterial::Steel => "Steel pipe",
+        PipeMaterial::Copper => "Copper tube",
+        PipeMaterial::Multilayer => "Multilayer tube",
+    }
+}
+
+/// What the heating and chilled water pipes drawn next are made of.
+pub(super) fn material_choice(ui: &mut egui::Ui, material: &mut PipeMaterial) {
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(12.0);
+        let l = ui.label(crate::i18n::t("Water pipes"));
+        ui.add_space(6.0);
+        egui::ComboBox::from_id_salt("pipe_material")
+            .width(150.0)
+            .selected_text(crate::i18n::t(material_label(*material)))
+            .show_ui(ui, |ui| {
+                for m in PipeMaterial::ALL {
+                    ui.selectable_value(material, m, crate::i18n::t(material_label(m)));
+                }
+            })
+            .response
+            .labelled_by(l.id);
+    });
 }
 
 /// The two choices the plumbing is sized with.
@@ -37,7 +66,7 @@ pub(super) fn choices(ui: &mut egui::Ui, usage: &mut DrainUse, tube: &mut Supply
         }
     });
     row("Domestic water", "plumbing_tube", tube_label(*tube), &mut |ui| {
-        for t in [SupplyTube::Multilayer, SupplyTube::Copper] {
+        for t in SupplyTube::ALL {
             ui.selectable_value(tube, t, crate::i18n::t(tube_label(t)));
         }
     });
