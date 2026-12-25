@@ -8,6 +8,7 @@
 
 mod accessory;
 mod addresses;
+mod cable_tray;
 mod cable_types;
 mod circuit_legend;
 mod control;
@@ -89,6 +90,7 @@ mod zone;
 pub use cadcraft_hvac::{FloorBuild, Glycol, GlycolKind, RoomUse};
 pub use accessory::*;
 pub use addresses::*;
+pub use cable_tray::*;
 pub use cable_types::*;
 pub use circuit_legend::*;
 pub use control::*;

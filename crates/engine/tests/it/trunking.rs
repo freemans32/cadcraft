@@ -60,3 +60,40 @@ fn trunkingedit_redraws_at_the_new_size_and_hides_the_couplers() {
     assert_eq!(t.couplers(), 2, "but still counted");
     assert!(s.execute("trunkingedit", &json!({"handle": h.hex(), "size": "big"})).is_err());
 }
+
+#[test]
+fn a_cable_tray_says_how_full_it_is_and_gives_its_cables_their_letter() {
+    let mut s = metric();
+    let r = s.execute("trunkingadd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000]], "usage": "wireTray", "size": "100x30", "reserve": 45})).unwrap();
+    let first = r["handles"][0].clone();
+    let layings = |s: &Session| -> Vec<&'static str> { s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::cable_of(e)).map(|c| c.laying.name()).collect() };
+    // Two along it, one crossing it, one beside it, one along it with no section.
+    for (points, section) in [
+        (json!([[100, 20], [5000, 20]]), json!("5G50")),
+        (json!([[3000, -20], [5900, -20]]), json!("1x240")),
+        (json!([[2000, -900], [2000, 900]]), json!("5G16")),
+        (json!([[0, 300], [6000, 300]]), json!("5G16")),
+        (json!([[0, 0], [6000, 0]]), json!(null)),
+    ] {
+        s.execute("cableadd", &json!({"points": points, "section": section})).unwrap();
+    }
+    let before = layings(&s);
+    let look = s.execute("trayfill", &json!({"handles": [first], "laying": false})).unwrap();
+    assert_eq!(layings(&s), before, "only looked at");
+    let t = &look["trays"][0];
+    assert_eq!((t["cables"].as_u64(), t["unknown"].as_u64()), (Some(3), Some(1)), "{look}");
+    let fill = t["fillPercent"].as_f64().unwrap();
+    // Alone, the larger cable takes less; the reserve asks for a wider tray, which then suits.
+    s.execute("trayfill", &json!({})).unwrap();
+    assert_eq!(layings(&s), ["E", "F", "B", "B", "E"]);
+    assert_eq!(t["ok"], false, "{look}");
+    let wide = t["enoughMm"].as_f64().unwrap();
+    s.execute("trunkingedit", &json!({"handle": first, "width": wide})).unwrap();
+    let after = s.execute("trayfill", &json!({"handles": [first]})).unwrap();
+    assert_eq!(after["trays"][0]["ok"], true);
+    assert!(after["trays"][0]["fillPercent"].as_f64().unwrap() < fill && wide > 100.0);
+    // Counted apart from the trunking, in 3 m lengths, elbow included.
+    let d = s.doc().unwrap();
+    let q = d.elec_takeoff("", &Default::default()).unwrap();
+    assert!(q.trunking.is_empty() && q.trays.iter().map(|t| t.elbows).sum::<usize>() == 1 && q.trays.iter().all(|t| t.size.starts_with("CDF")));
+}

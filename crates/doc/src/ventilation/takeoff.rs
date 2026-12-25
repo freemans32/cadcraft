@@ -870,7 +870,7 @@ impl Takeoff {
         if self.trunking.is_empty() {
             return Ok(());
         }
-        wb.sheet(&tr(lang, "Trunking"), super::trunking::trunking_sheet_rows(&self.trunking, |k| tr(lang, k)))
+        wb.sheet(&tr(lang, "Trunking"), super::trunking::trunking_sheet_rows(&super::TRUNKING_COLUMNS, &self.trunking, |k| tr(lang, k)))
     }
 
     /// The sheet of the heated floors: the metres of tube, then how each manifold is set.

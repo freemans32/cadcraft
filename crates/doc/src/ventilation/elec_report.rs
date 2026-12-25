@@ -227,6 +227,9 @@ pub struct ElecTakeoff {
     /// The trunking laid for cables, by size.
     #[serde(default)]
     pub trunking: Vec<super::TrunkingQuantity>,
+    /// The cable trays, by size.
+    #[serde(default)]
+    pub trays: Vec<super::TrunkingQuantity>,
     pub devices: Vec<DeviceQuantity>,
     pub panels: Vec<String>,
     pub hvac: Vec<HvacLoad>,
@@ -311,11 +314,13 @@ impl crate::Drawing {
             q.length_m = round2(q.length_m);
         }
         t.cables.sort_by(|a, b| a.usage.cmp(&b.usage).then(a.size.cmp(&b.size)));
-        for p in self.model.iter().filter_map(|e| super::trunking_of(e)).filter(|p| p.usage == super::TrunkingUsage::Electric) {
-            super::takeoff::add_subnetwork(&mut t.subnetworks, "trunking", "", &p.subnetwork, format!("GT {}", p.size_text()), p.length_m());
+        for p in self.model.iter().filter_map(|e| super::trunking_of(e)).filter(|p| p.usage != super::TrunkingUsage::Clim) {
+            super::takeoff::add_subnetwork(&mut t.subnetworks, "trunking", "", &p.subnetwork, p.size_label(), p.length_m());
         }
         t.subnetworks = super::takeoff::sorted_subnetworks(std::mem::take(&mut t.subnetworks));
         t.trunking = self.trunking_quantities(super::TrunkingUsage::Electric);
+        t.trays =
+            [super::TrunkingUsage::PerforatedTray, super::TrunkingUsage::WireTray].into_iter().flat_map(|u| self.trunking_quantities(u)).collect();
         t.devices.sort_by(|a, b| a.name.cmp(&b.name));
         t.panels.sort();
         t.hvac.sort_by(|a, b| a.name.cmp(&b.name));
@@ -390,7 +395,10 @@ impl ElecTakeoff {
             wb.sheet("Sub-networks", rows)?;
         }
         if !self.trunking.is_empty() {
-            wb.sheet("Trunking", super::trunking::trunking_sheet_rows(&self.trunking, str::to_string))?;
+            wb.sheet("Trunking", super::trunking::trunking_sheet_rows(&super::TRUNKING_COLUMNS, &self.trunking, str::to_string))?;
+        }
+        if !self.trays.is_empty() {
+            wb.sheet("Cable trays", super::trunking::trunking_sheet_rows(&super::TRAY_COLUMNS, &self.trays, str::to_string))?;
         }
         let mut rows = vec![head(&["Device", "Count", "Power (W)", "Flux (lm)", "Power outlets", "Network outlets"])];
         rows.extend(self.devices.iter().map(|q| {

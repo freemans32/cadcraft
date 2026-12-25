@@ -5747,3 +5747,23 @@ echo	{name}: {n} Pa are counted for it, a supposed value: type the one of its da
 	Power of each outlet (W)	Puissance de chaque prise (W)
 	Power outlets	Prises de courant
 	Network outlets	Prises réseau
+	Perforated cable tray	Dalle perforée
+	Wire cable tray	Dalle en fil soudé
+	Cable tray	Chemin de câbles
+	Cable trays	Chemins de câbles
+	Cable Tray Fill	Taux de remplissage
+menu	Cable Tray Fill	Remplissage des chemins de câbles
+	3 m lengths	Longueurs de 3 m
+	Joints	Éclisses
+	Reserve wanted (%)	Réserve voulue (%)
+	The reserve of a cable tray is 0 to 90 %.	La réserve d’un chemin de câbles est de 0 à 90 %.
+	Enter Clim, Electric, Perforated or Wire.	Tapez Clim, Electric, Perforated ou Wire.
+	A cable tray to scale, 50 to 600 mm wide: its elbows and tees are drawn by themselves, a joint every 3 m.	Un chemin de câbles à l’échelle, de 50 à 600 mm de large : ses coudes et ses tés se dessinent tout seuls, une éclisse tous les 3 m.
+	Says how full each cable tray is with the cables drawn in it, and gives these cables the laying letter of a tray (E, or F with one conductor).	Dit le taux de remplissage de chaque chemin de câbles avec les câbles dessinés dedans, et donne à ces câbles la lettre de pose d’un chemin de câbles (E, ou F avec un seul conducteur).
+	No cable tray: draw one, then the cables in it.	Aucun chemin de câbles : dessinez-en un, puis les câbles dedans.
+	{size}: {n} cable(s), {fill} % full (diameters estimated)	{size} : {n} câble(s), rempli à {fill} % (diamètres estimés)
+	{size}: {n} cable(s) with no section yet, not counted	{size} : {n} câble(s) sans section pour l’instant, non comptés
+	{size}: the reserve of {r} % is not kept, {w} mm wide would do	{size} : la réserve de {r} % n’est pas tenue, {w} mm de large suffirait
+	{size}: too full, {w} mm wide would do	{size} : trop rempli, {w} mm de large suffirait
+	{size}: too full, even 600 mm wide at this height	{size} : trop rempli, même en 600 mm de large à cette hauteur
+	Cables given the laying letter of their tray: {n}	Câbles qui ont pris la lettre de pose de leur chemin : {n}

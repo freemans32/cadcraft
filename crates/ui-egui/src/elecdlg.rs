@@ -218,6 +218,22 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                             .collect(),
                     );
                 }
+                if !t.trays.is_empty() {
+                    table(
+                        ui,
+                        "trays",
+                        "Cable trays",
+                        &cadcraft_doc::TRAY_COLUMNS,
+                        t.trays
+                            .iter()
+                            .map(|q| {
+                                let mut r = vec![q.size.clone()];
+                                r.extend(q.numbers().into_iter().map(num));
+                                r
+                            })
+                            .collect(),
+                    );
+                }
                 table(
                     ui,
                     "devices",

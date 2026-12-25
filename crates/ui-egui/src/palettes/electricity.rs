@@ -220,7 +220,8 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
     let usage = app.session.last_used.cable.usage;
     let mut chosen_device: Option<DeviceKind> = None;
     let mut chosen_usage: Option<CableUsage> = None;
-    let mut trunking = false;
+    let mut trunking: Option<cadcraft_doc::TrunkingUsage> = None;
+    let mut tray_fill = false;
     let mut start: Option<&'static str> = None;
     let (mut check, mut size, mut lighting, mut emergency) = (false, false, false, false);
     let mut rack: Option<cadcraft_doc::EquipmentKind> = None;
@@ -323,7 +324,30 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             false,
             super::thumbs::paint_trunking,
         ) {
-            trunking = true;
+            trunking = Some(cadcraft_doc::TrunkingUsage::Electric);
+        }
+        header(ui, "Cable trays");
+        for u in [cadcraft_doc::TrunkingUsage::PerforatedTray, cadcraft_doc::TrunkingUsage::WireTray] {
+            if row_tip(
+                ui,
+                crate::i18n::t(u.label()),
+                crate::i18n::t("A cable tray to scale, 50 to 600 mm wide: its elbows and tees are drawn by themselves, a joint every 3 m."),
+                None,
+                false,
+                |p, r| super::thumbs::paint_tray(p, r, u),
+            ) {
+                trunking = Some(u);
+            }
+        }
+        if row_tip(
+            ui,
+            crate::i18n::t("Cable Tray Fill"),
+            crate::i18n::t("Says how full each cable tray is with the cables drawn in it, and gives these cables the laying letter of a tray (E, or F with one conductor)."),
+            None,
+            false,
+            paint_check,
+        ) {
+            tray_fill = true;
         }
         ui.add_space(6.0);
         separator(ui);
@@ -382,8 +406,10 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model: String::new() };
         app.cmd.buffer.clear();
         app.start("equipmentadd");
-    } else if trunking {
-        super::building::use_trunking(&mut app.session.last_used.trunking, cadcraft_doc::TrunkingUsage::Electric);
+    } else if tray_fill {
+        run_and_say(app, "trayfill", serde_json::json!({}), say_trays);
+    } else if let Some(u) = trunking {
+        super::building::use_trunking(&mut app.session.last_used.trunking, u);
         app.cmd.buffer.clear();
         app.start("trunkingadd");
     } else if let Some(u) = chosen_usage {
@@ -408,6 +434,33 @@ fn run_and_say(app: &mut CadApp, command: &str, params: serde_json::Value, say: 
     match app.run(command, params) {
         Ok(r) => say(app, &r),
         Err(e) => app.session.echo(e),
+    }
+}
+
+/// Says how full each cable tray is.
+fn say_trays(app: &mut CadApp, r: &serde_json::Value) {
+    let trays: Vec<cadcraft_doc::TrayFill> = serde_json::from_value(r["trays"].clone()).unwrap_or_default();
+    if trays.is_empty() {
+        app.session.echo(crate::tl!("No cable tray: draw one, then the cables in it.").to_string());
+        return;
+    }
+    for t in &trays {
+        let fill = format!("{:.0}", t.fill_percent);
+        app.session.echo(crate::tf!("{size}: {n} cable(s), {fill} % full (diameters estimated)", size = t.size, n = t.cables, fill = fill));
+        if t.unknown > 0 {
+            app.session.echo(crate::tf!("{size}: {n} cable(s) with no section yet, not counted", size = t.size, n = t.unknown));
+        }
+        if !t.ok {
+            app.session.echo(match (t.enough_mm, t.reserve_percent) {
+                (Some(w), Some(r)) => crate::tf!("{size}: the reserve of {r} % is not kept, {w} mm wide would do", size = t.size, r = r, w = w),
+                (Some(w), None) => crate::tf!("{size}: too full, {w} mm wide would do", size = t.size, w = w),
+                (None, _) => crate::tf!("{size}: too full, even 600 mm wide at this height", size = t.size),
+            });
+        }
+    }
+    let n = r["lettered"].as_u64().unwrap_or(0);
+    if n > 0 {
+        app.session.echo(crate::tf!("Cables given the laying letter of their tray: {n}", n = n));
     }
 }
 

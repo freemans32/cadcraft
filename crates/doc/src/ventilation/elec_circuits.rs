@@ -321,7 +321,8 @@ fn circuit_report(
     let phases = first.as_ref().map_or(ElecPhases::Single, |c| c.phases);
     let conductor = first.as_ref().map_or(ElecConductor::Copper, |c| c.conductor);
     let insulation = first.as_ref().map_or(ElecInsulation::Pvc, |c| c.insulation);
-    let laying = first.as_ref().map_or(ElecLaying::B, |c| c.laying);
+    // A circuit partly on a tray, partly in conduit carries what its worst part does: the letters are from the lowest to the highest.
+    let laying = ElecLaying::ALL.iter().copied().find(|l| a.cables.iter().any(|(_, c)| c.laying == *l)).unwrap_or(ElecLaying::B);
     let cos_phi = first.as_ref().map_or(0.9, |c| c.cos_phi);
     let panel = circuit_panel(&a.name).to_string();
     let mut r = CircuitReport {

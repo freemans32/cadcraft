@@ -1222,7 +1222,8 @@ fn trunking_section(
     let ids = handles(sel);
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some((CMD, json!({ "handles": ids, key: value })));
-    group(ui, "Trunking");
+    let trays = ts.iter().all(|t| t.usage.is_tray());
+    group(ui, if trays { "Cable tray" } else { "Trunking" });
     let shown = ts.iter().all(|t| !t.hide_label);
     prop_row(ui, "Show the label", |ui| {
         let mut on = shown;
@@ -1233,7 +1234,7 @@ fn trunking_section(
     let usage = shared(&ts.iter().map(|t| t.usage).collect::<Vec<_>>());
     prop_row(ui, "Use", |ui| {
         let shown = usage.map_or(VARIES, cadcraft_doc::TrunkingUsage::label);
-        if let Some(k) = choice(ui, shown, &[("clim", "Air conditioning"), ("electric", "Electrical")]) {
+        if let Some(k) = choice(ui, shown, &cadcraft_doc::TrunkingUsage::ALL.map(|u| (u.name(), u.label()))) {
             action = edit("usage", json!(k));
         }
     });
@@ -1251,11 +1252,20 @@ fn trunking_section(
             }
         });
         ui.menu_button("▾", |ui| {
-            for (w, h) in usage.unwrap_or_default().catalogue() {
+            let sizes = usage.unwrap_or_default().catalogue();
+            let mut row = |ui: &mut egui::Ui, (w, h): (f64, f64)| {
                 if ui.button(format!("{w}×{h}")).clicked() {
                     action = edit("size", json!(format!("{w}x{h}")));
                     ui.close();
                 }
+            };
+            if trays {
+                // Many sizes: by height.
+                for high in cadcraft_doc::TRAY_HEIGHTS_MM {
+                    ui.menu_button(format!("{high} mm"), |ui| sizes.iter().filter(|s| s.1 == high).for_each(|s| row(ui, *s)));
+                }
+            } else {
+                sizes.into_iter().for_each(|s| row(ui, s));
             }
         });
     });
@@ -1285,6 +1295,9 @@ fn trunking_section(
                 action = edit("couplers", json!(on));
             }
         });
+    }
+    if trays {
+        elec_number(ui, (CMD, "Reserve wanted (%)", "reserve", true), &ids, ts.iter().map(|t| t.reserve_percent).collect(), bad, &mut action);
     }
     elec_number(ui, (CMD, "Extra length (m)", "extra", false), &ids, ts.iter().map(|t| Some(t.extra_m)).collect(), bad, &mut action);
     subnetwork_rows(ui, CMD, &ids, ts.iter().map(|t| (t.subnetwork.clone(), t.subnetwork_colour.clone())).collect(), &mut action);
