@@ -131,7 +131,7 @@ impl Line3 {
     }
 }
 
-/// A part in the line of the pipes (a valve, a pump), mm: where it is, and what it is called.
+/// A part in the line of the pipes (a valve, a pump) or a unit at the end of a run, mm: where it is, and what it is called.
 struct Bridge {
     at: Vec2,
     name: String,
@@ -337,6 +337,30 @@ impl Drawing {
         self.part_bridges().into_iter().filter_map(of).collect()
     }
 
+    /// The units the runs end on, with what is written of each: its name, the flow of an air terminal.
+    fn iso_units(&self) -> Vec<Bridge> {
+        let of = |e: &crate::Entity| {
+            let EntityKind::Insert(i) = &e.kind else { return None };
+            let along = Vec2::from_angle(i.rotation);
+            // (the insertion point of a fixture is on its wall)
+            let (name, units, width, depth, back) = if let Some(p) = super::equipment_of(e) {
+                (p.name, p.units, p.length_mm, p.width_mm, 0.0)
+            } else if let Some(p) = super::ahu_of(e) {
+                (p.name, p.units, p.width_mm, p.depth_mm, 0.0)
+            } else if let Some(p) = super::sanitary_of(e) {
+                let name = if p.name.trim().is_empty() { p.kind.code().to_string() } else { p.name };
+                (name, p.units, p.width_mm, p.depth_mm, p.depth_mm / 2.0)
+            } else {
+                let t = super::ducted_terminal_of(e)?;
+                (format!("{:.0} m³/h", t.flow_m3h), t.units, t.model.width_mm, t.model.depth_mm, 0.0)
+            };
+            let at = Vec2::new(i.insert.x, i.insert.y) * units.mm_per_unit - along.perp() * (back * i.scale.y);
+            let half = Vec2::new(width * i.scale.x.abs(), depth * i.scale.y.abs()) / 2.0;
+            (!name.trim().is_empty()).then_some(Bridge { at, name, along, half })
+        };
+        self.model.iter().filter_map(|e| of(e)).collect()
+    }
+
     /// The run `h` is, in space.
     fn line3(&self, h: Handle) -> Option<Line3> {
         if let Some((p, a, b)) = self.pipe_ends(h) {
@@ -406,6 +430,8 @@ impl Drawing {
             lines.push((run.layer, at(r.at, r.low), at(r.at, r.high), format!("{}  {:.2} m", run.size, (r.high - r.low) / 1000.0)));
         }
         let mut levels: Vec<(f64, Vec2)> = Vec::new();
+        let units = self.iso_units();
+        let mut ends: Vec<(&str, Vec2)> = Vec::new();
         let mut parts: Vec<(&Bridge, f64, &Line3)> = Vec::new();
         for (i, r) in runs.iter().enumerate() {
             let (z0, z1) = r.levels.unwrap_or_default();
@@ -423,6 +449,8 @@ impl Drawing {
                 let free = !runs.iter().enumerate().any(|(j, o)| j != i && o.kind == r.kind && o.share_of(r.end(k), r.width).is_some());
                 if free && !bridges.iter().any(|b| b.holds(r.end(k), r.width)) {
                     levels.push((z, seen_at));
+                    let on = units.iter().filter(|u| u.holds(r.end(k), r.width));
+                    ends.extend(on.min_by(|u, v| u.at.dist(r.end(k)).total_cmp(&v.at.dist(r.end(k)))).map(|u| (u.name.as_str(), seen_at)));
                 }
             }
         }
@@ -452,7 +480,7 @@ impl Drawing {
         for (_, a, b, text) in lines.iter().filter(|l| !l.3.is_empty()) {
             labels.along(text, *a, *b);
         }
-        for (name, q) in names {
+        for (name, q) in ends.into_iter().chain(names) {
             labels.beside(name, q);
         }
         for (z, q) in &levels {
@@ -498,9 +526,19 @@ impl Drawing {
         Ok(summary)
     }
 
-    /// Whether model space has isometric views.
-    pub fn has_iso_views(&self) -> bool {
-        self.model.iter().any(|e| iso_view_of(e).is_some())
+    /// Whether model space has isometric views and something they show was added, changed or erased since `before` (an older state of this drawing).
+    pub fn iso_views_touched_since(&self, before: &Drawing) -> bool {
+        let shown = |e: &crate::Entity| {
+            matches!(e.kind, EntityKind::Insert(_))
+                && (super::pipe_of(e).is_some()
+                    || super::duct_of(e).is_some()
+                    || super::part_of(e).is_some()
+                    || super::equipment_of(e).is_some()
+                    || super::ahu_of(e).is_some()
+                    || super::sanitary_of(e).is_some()
+                    || super::ducted_terminal_of(e).is_some())
+        };
+        self.model.iter().any(|e| iso_view_of(e).is_some()) && self.model.changes_since(&before.model).any(|e| shown(e))
     }
 
     /// Redraws the isometric views of model space from the runs as they are now. A view whose runs are gone is left as it is.

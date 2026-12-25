@@ -103,6 +103,23 @@ fn a_valve_joins_the_two_pipes_it_is_between_and_is_named() {
 }
 
 #[test]
+fn what_is_put_on_the_runs_is_named_and_the_view_follows_it() {
+    let mut s = metric();
+    let a = pipe(&mut s, json!([[0, 0], [3000, 0]]), json!({ "altitude": 1 }));
+    let duct = s.execute("ductadd", &json!({ "points": [[0, 9000], [5000, 9000]], "diameter": 160 })).unwrap()["handles"][0].clone();
+    let water = s.execute("isoview", &json!({ "handles": [a], "at": [0, -20000] })).unwrap()["handle"].clone();
+    let air = s.execute("isoview", &json!({ "handles": [duct], "at": [20000, -20000] })).unwrap()["handle"].clone();
+    let shows = |s: &Session, view: &Value, text: &str| picture(s, view).1.iter().any(|t| t == text);
+    // Nothing but the unit, the valve or the terminal changes.
+    let unit = s.execute("equipmentadd", &json!({ "at": [3300, 0], "kind": "cassette", "name": "UI-4" })).unwrap();
+    assert!(shows(&s, &water, "UI-4"), "{unit}");
+    s.execute("pipepartadd", &json!({ "at": [1500, 0], "kind": "isolationValve", "name": "V9" })).unwrap();
+    assert!(shows(&s, &water, "V9"));
+    s.execute("airterminaladd", &json!({ "at": [5000, 9000], "flow": 180, "air": "supply" })).unwrap();
+    assert!(shows(&s, &air, "180 m³/h") && !shows(&s, &water, "180 m³/h"));
+}
+
+#[test]
 fn a_duct_and_the_prompts_draw_a_view_too() {
     let mut s = metric();
     let d = s.execute("ductadd", &json!({ "points": [[0, 0], [5000, 0], [5000, 2000]], "diameter": 250, "altitude": 2.5 })).unwrap()["handles"][0]

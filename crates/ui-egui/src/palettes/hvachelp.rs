@@ -1658,7 +1658,7 @@ fn iso_fig(p: &Painter, r: Rect) {
     let way = [at(0.1, 0.55), at(0.35, 0.85), at(0.35, 0.4), at(0.65, 0.1)];
     p.add(egui::Shape::line(way.to_vec(), Stroke::new(1.8, blue)));
     p.line_segment([at(0.5, 0.25), at(0.75, 0.55)], Stroke::new(1.8, blue));
-    text(p, at(0.24, 0.6), "Ø22  4.00 m", Color32::WHITE);
+    text(p, at(0.05, 0.82), "Ø22  4.00 m", Color32::WHITE);
     text(p, at(0.37, 0.52), "2.20 m", Color32::WHITE);
     text(p, at(0.67, 0.12), "+2.60", Color32::WHITE);
     text(p, at(0.37, 0.88), "+0.40", Color32::WHITE);

@@ -167,7 +167,6 @@ fn missing_commands_menus_tools_and_snap_labels(language: &str) -> Vec<String> {
 }
 
 fn missing_marked_ui_literals(language: &str) -> BTreeSet<String> {
-    let catalog = catalog(language).unwrap();
     let modules = [
         "xrefs",
         "blocks_palette",
@@ -201,13 +200,35 @@ fn missing_marked_ui_literals(language: &str) -> BTreeSet<String> {
         files.push(src.join(format!("{module}.rs")));
         module_files(&src.join(module), &mut files);
     }
+    unlisted_literals(language, files, &["crate::tl!(", "crate::tf!("])
+}
+
+/// The user works in French: a text of the interface with no French line is seen in English in the middle of the window.
+#[test]
+fn every_marked_text_has_its_french_line() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    module_files(&src, &mut files);
+    files.retain(|f| !f.starts_with(src.join("i18n")));
+    let missing = unlisted_literals("fr", files, &["crate::tl!(", "crate::tf!(", "crate::i18n::t("]);
+    assert!(missing.is_empty(), "add them to i18n/fr.tsv: {missing:#?}");
+}
+
+/// The quoted texts after the markers in the files that the catalog of the language does not have.
+fn unlisted_literals(language: &str, files: Vec<std::path::PathBuf>, markers: &[&str]) -> BTreeSet<String> {
+    let catalog = catalog(language).unwrap();
     let mut missing = BTreeSet::new();
     for file in files {
         let source = std::fs::read_to_string(&file).unwrap();
-        for marker in ["crate::tl!(", "crate::tf!("] {
+        // A text cut over several lines is one text.
+        let source: String = source.split("\\\n").enumerate().map(|(i, part)| if i == 0 { part } else { part.trim_start() }).collect();
+        for marker in markers {
             for rest in source.split(marker).skip(1) {
-                // These macros require a quoted literal. Use JSON's string decoding for escapes.
+                // The macros require a quoted literal, the function takes others too. Use JSON's string decoding for escapes.
                 let rest = rest.trim_start();
+                if !rest.starts_with('"') {
+                    continue;
+                }
                 let mut escape = false;
                 let end = rest
                     .char_indices()
