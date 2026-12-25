@@ -5776,3 +5776,14 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	split	bi-bloc
 	A water heater holds 1 to 10000 l; the other fixtures have no volume.	Un chauffe-eau contient de 1 à 10000 l ; les autres appareils n’ont pas de volume.
 	Enter Chiller, Vrv, Split, HeatPumpMonobloc, HeatPumpSplit, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall or HydroFloor.	Tapez Chiller, Vrv, Split, HeatPumpMonobloc, HeatPumpSplit, Cassette, Ducted, Wall, Ceiling, Floor, ServerCooler, Dehumidifier, DehumidifierWall, WallRack, FloorRack, HydroWall ou HydroFloor.
+	Usual widths	Largeurs usuelles
+	Fire rating	Degré coupe-feu
+	Written on the plan	Écrit sur le plan
+	Model by flow	Modèle selon le débit
+	From the flow of the network	D’après le débit du réseau
+	Choose...	Choisir...
+	A door is EI 30, 60, 90 or 120; windows and bays have no fire rating.	Une porte est EI 30, 60, 90 ou 120 ; les fenêtres et les baies n’ont pas de degré coupe-feu.
+	The unit has no flow yet: size the ducts, or type its flow.	La centrale n’a pas encore de débit : dimensionnez les gaines, ou tapez son débit.
+	The largest unit of the range moves 20000 m³/h.	La plus grande centrale de la gamme fait 20000 m³/h.
+	Requires a flow in m³/h.	Il faut un débit en m³/h.
+	Enter the flow of the unit (m³/h)	Tapez le débit de la centrale (m³/h)

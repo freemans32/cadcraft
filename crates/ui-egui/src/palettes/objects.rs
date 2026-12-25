@@ -2181,6 +2181,42 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
                 action = edit(key, json!(v));
             }
         });
+        // The usual widths of doors, beside the free one.
+        let usual: &[f64] = match kind {
+            Some(OpeningKind::Door) => &cadcraft_doc::DOOR_WIDTHS_MM,
+            Some(OpeningKind::DoubleDoor) => &cadcraft_doc::DOUBLE_DOOR_WIDTHS_MM,
+            _ => &[],
+        };
+        if key == "width" && !usual.is_empty() {
+            prop_row(ui, "Usual widths", |ui| {
+                ui.menu_button(crate::i18n::t("Choose..."), |ui| {
+                    for w in usual {
+                        if ui.button(format!("{w:.0} mm")).clicked() {
+                            action = edit("width", json!(w));
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        }
+    }
+    if openings.iter().all(OpeningParams::is_door) {
+        const RATINGS: [(&str, &str); 5] = [("0", "None"), ("30", "EI 30"), ("60", "EI 60"), ("90", "EI 90"), ("120", "EI 120")];
+        let rating = shared(&openings.iter().map(|o| o.fire_ei.unwrap_or(0)).collect::<Vec<_>>());
+        prop_row(ui, "Fire rating", |ui| {
+            let shown = rating.and_then(|r| RATINGS.iter().find(|x| x.0 == r.to_string())).map_or(VARIES, |x| x.1);
+            if let Some(v) = choice(ui, shown, &RATINGS) {
+                action = edit("fireRating", v.parse::<u32>().ok().filter(|m| *m > 0).map_or(Value::Null, |m| json!(m)));
+            }
+        });
+        if rating != Some(0) {
+            prop_row(ui, "Written on the plan", |ui| {
+                let mut on = openings.iter().all(|o| o.show_fire);
+                if ui.checkbox(&mut on, "").changed() {
+                    action = edit("showFire", json!(on));
+                }
+            });
+        }
     }
     // How far its leaves are open, and the outer sill of a window.
     let sliding = openings.iter().all(|o| o.style == OpeningStyle::Sliding);
@@ -2827,6 +2863,24 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
             action = edit("type", json!(k));
         }
     });
+    if let Some(k) = kind {
+        prop_row(ui, "Model by flow", |ui| {
+            ui.menu_button(crate::i18n::t("Choose..."), |ui| {
+                if ui.button(crate::i18n::t("From the flow of the network")).clicked() {
+                    action = edit("forFlow", json!("network"));
+                    ui.close();
+                }
+                ui.separator();
+                for m in cadcraft_doc::ahu_models(k) {
+                    let text = format!("{:.0} m³/h - {:.0} x {:.0} x {:.0} mm - {:.0} kg", m.flow_m3h, m.length_mm, m.width_mm, m.height_mm, m.weight_kg);
+                    if ui.button(text).clicked() {
+                        action = edit("forFlow", json!(m.flow_m3h));
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
     // A double-flux unit lies flat (its collars side by side at each end) or stands (the two collars of an end one over the other).
     if units.iter().all(|p| matches!(p.kind, AhuKind::DoubleFlow | AhuKind::StackedDoubleFlow)) {
         let vertical = shared(&units.iter().map(|p| p.kind == AhuKind::StackedDoubleFlow).collect::<Vec<_>>());

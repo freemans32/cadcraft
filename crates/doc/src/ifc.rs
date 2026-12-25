@@ -299,9 +299,14 @@ impl Ctx {
         let e = self.s.add(format!("{class}('{id}',$,{},$,$,#{place},#{shape},$,{tail}{after})", step_text(name)));
         let layer_p = self.s.add(format!("IFCPROPERTYSINGLEVALUE('Layer',$,IFCLABEL({}),$)", step_text(layer)));
         let handle_p = self.s.add(format!("IFCPROPERTYSINGLEVALUE('Handle',$,IFCLABEL({}),$)", step_text(&h.hex())));
-        let pset = self.s.add(format!("IFCPROPERTYSET('{}',$,'Pset_CADCRAFT',$,(#{layer_p},#{handle_p}))", guid_of(bits_of(&["pset", class], h.0))));
-        self.s.add(format!("IFCRELDEFINESBYPROPERTIES('{}',$,$,$,(#{e}),#{pset})", guid_of(bits_of(&["rel", class], h.0))));
+        self.property_set(e, "Pset_CADCRAFT", &[layer_p, handle_p], class, h);
         Some(e)
+    }
+
+    /// The property set `name` of element `e`; `key` tells it from the other sets of the object `h`.
+    fn property_set(&mut self, e: usize, name: &str, values: &[usize], key: &str, h: Handle) {
+        let pset = self.s.add(format!("IFCPROPERTYSET('{}',$,'{name}',$,({}))", guid_of(bits_of(&["pset", key], h.0)), Step::list(values)));
+        self.s.add(format!("IFCRELDEFINESBYPROPERTIES('{}',$,$,$,(#{e}),#{pset})", guid_of(bits_of(&["rel", key], h.0))));
     }
 
     /// The hole of the opening `e` in the wall it stands in, and what fills it: other programs cut the wall from it.
@@ -488,7 +493,12 @@ impl Drawing {
             // A window and a door each take their own optional attributes after the tag.
             let tail = format!("{},{}", real(op.height_mm), real(op.width_mm));
             let class = if op.kind == OpeningKind::Window { "IFCWINDOW" } else { "IFCDOOR" };
-            cx.element((class, &tail, ",$,$,$"), if op.kind == OpeningKind::Window { "Window" } else { "Door" }, h, layer, &solids)
+            let e = cx.element((class, &tail, ",$,$,$"), if op.kind == OpeningKind::Window { "Window" } else { "Door" }, h, layer, &solids);
+            if let (Some(e), Some(_)) = (e, op.fire_ei) {
+                let rating = cx.s.add(format!("IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL({}),$)", step_text(&op.fire_text())));
+                cx.property_set(e, "Pset_DoorCommon", &[rating], "fire", h);
+            }
+            e
         } else if let Some((p, a, b)) = self.duct_ends(h) {
             let (w, hgt) = match p.shape {
                 crate::ventilation::DuctShape::Round => (p.diameter_mm, p.diameter_mm),

@@ -69,6 +69,9 @@ pub struct OpeningQuantity {
     pub width_mm: f64,
     pub height_mm: f64,
     pub sill_mm: f64,
+    /// "EI 30" for a fire door; empty when no rating was given.
+    #[serde(default)]
+    pub fire: String,
     pub count: usize,
     /// All of this type together, m².
     pub area_m2: f64,
@@ -195,7 +198,7 @@ impl crate::Drawing {
         let Some(store) = self.space(space) else { return t };
         // The openings, with the wall each is in: what they take off the walls, and their table.
         let mut taken: BTreeMap<crate::Handle, f64> = BTreeMap::new();
-        let mut groups: BTreeMap<(u8, String, u64, u64, u64), OpeningQuantity> = BTreeMap::new();
+        let mut groups: BTreeMap<(u8, String, u64, u64, u64, Option<u32>), OpeningQuantity> = BTreeMap::new();
         let mut sills: BTreeMap<SillKind, SillQuantity> = BTreeMap::new();
         for e in store.iter() {
             let Some((p, hit)) = self.opening_host(e.handle) else { continue };
@@ -208,13 +211,15 @@ impl crate::Drawing {
             if matches!(p.kind, OpeningKind::Door | OpeningKind::DoubleDoor | OpeningKind::Window | OpeningKind::Bay) {
                 *taken.entry(hit.wall).or_default() += area;
             }
-            let key = (p.kind as u8, p.style.name().to_string(), p.width_mm.round() as u64, p.height_mm.round() as u64, p.sill_mm.round() as u64);
+            let size = |mm: f64| mm.round() as u64;
+            let key = (p.kind as u8, p.style.name().to_string(), size(p.width_mm), size(p.height_mm), size(p.sill_mm), p.fire_ei);
             let q = groups.entry(key).or_insert_with(|| OpeningQuantity {
                 kind: kind_key(p.kind).into(),
                 style: p.style.name().into(),
                 width_mm: p.width_mm,
                 height_mm: p.height_mm,
                 sill_mm: p.sill_mm,
+                fire: p.fire_text(),
                 ..OpeningQuantity::default()
             });
             q.count += 1;
@@ -405,7 +410,7 @@ impl ArchTakeoff {
             line(vec![
                 "Openings".into(),
                 o.tag.clone(),
-                format!("{} {}x{}, sill {}", o.kind, o.width_mm, o.height_mm, o.sill_mm),
+                format!("{} {}x{}, sill {} {}", o.kind, o.width_mm, o.height_mm, o.sill_mm, o.fire).trim_end().to_string(),
                 o.count.to_string(),
                 String::new(),
                 n(o.area_m2),
@@ -470,7 +475,7 @@ impl ArchTakeoff {
             vec![C::text(q.style.clone()), C::text(if q.rail { "Rails" } else { "Studs" }), C::text(q.component.clone()), num(q.width_mm), num(q.depth_mm), num(q.length_mm), C::Num(q.count as f64), num(q.total_length_m)]
         }));
         wb.sheet("Studs", rows)?;
-        let mut rows = vec![head(&["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"])];
+        let mut rows = vec![head(&["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)", "Fire rating"])];
         rows.extend(self.openings.iter().map(|o| {
             vec![
                 C::text(o.tag.clone()),
@@ -481,6 +486,7 @@ impl ArchTakeoff {
                 num(o.sill_mm),
                 C::Num(o.count as f64),
                 num(o.area_m2),
+                C::text(o.fire.clone()),
             ]
         }));
         wb.sheet("Openings", rows)?;

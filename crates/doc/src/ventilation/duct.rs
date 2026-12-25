@@ -8,10 +8,12 @@ mod edit;
 mod drawn;
 
 mod ahu;
+mod ahu_models;
 
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
+pub use self::ahu_models::{AhuModel, ahu_models};
 pub use self::ahu::{AHU_APP, AHU_LAYER, AhuCoils, AhuKind, AhuParams, MAX_AHU_SIZE_MM, ahu_of};
 use self::drawn::MAX_BELLOWS_VERTICES;
 pub(super) use self::drawn::elbow_arcs;

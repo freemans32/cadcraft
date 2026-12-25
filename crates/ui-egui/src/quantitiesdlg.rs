@@ -309,8 +309,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             ui,
             "arch_openings",
             "Doors and windows",
-            &["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)"],
-            rows(t, "openings", &[("tag", false), ("kind", false), ("style", false), ("widthMm", true), ("heightMm", true), ("sillMm", true), ("count", true), ("areaM2", true)]),
+            &["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)", "Fire rating"],
+            rows(t, "openings", &[("tag", false), ("kind", false), ("style", false), ("widthMm", true), ("heightMm", true), ("sillMm", true), ("count", true), ("areaM2", true), ("fire", false)]),
         );
         let mut sills = rows(t, "sills", &[("kind", false), ("count", true), ("lengthM", true)]);
         for kind in sills.iter_mut().filter_map(|r| r.first_mut()) {

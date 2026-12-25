@@ -2201,3 +2201,26 @@ fn a_transfer_grille_is_never_said_to_lack_a_duct() {
     let c = s.execute("ductconnect", &json!({})).unwrap();
     assert!(c["created"].as_array().unwrap().is_empty() && c["skipped"].as_array().unwrap().is_empty(), "{c}");
 }
+
+#[test]
+fn a_unit_takes_the_smallest_model_that_moves_the_flow_of_its_network() {
+    let mut s = metric();
+    network(&mut s);
+    let unit = |s: &Session| {
+        let d = s.doc().unwrap();
+        d.model.iter().find_map(|e| cadcraft_doc::ahu_of(e).map(|a| (e.handle.hex(), a))).unwrap()
+    };
+    let (h, before) = unit(&s);
+    assert!(s.execute("ahuedit", &json!({"handle": h, "forFlow": "network"})).is_err(), "nothing is sized yet");
+    assert_eq!(unit(&s).1, before);
+    s.execute("ductsize", &json!({})).unwrap();
+    s.execute("ahuedit", &json!({"handle": h, "forFlow": "network"})).unwrap();
+    let small = unit(&s).1;
+    let range = cadcraft_doc::ahu_models(small.kind);
+    let best = range.iter().find(|m| m.flow_m3h >= 500.0).unwrap();
+    assert_eq!((small.width_mm, small.height_mm, small.port_sizes[0]), (best.length_mm, Some(best.height_mm), Some(best.port)));
+    s.execute("ahuedit", &json!({"handle": h, "forFlow": 9000})).unwrap();
+    assert!(unit(&s).1.depth_mm > small.depth_mm && unit(&s).1.weight_kg > small.weight_kg);
+    assert!(s.execute("ahuedit", &json!({"handle": h, "forFlow": 50000})).is_err());
+    assert!(range.windows(2).all(|w| w[0].length_mm <= w[1].length_mm && w[0].weight_kg < w[1].weight_kg));
+}

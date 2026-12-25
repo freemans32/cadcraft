@@ -25,6 +25,10 @@ const MAX_SILL_MM: f64 = 1000.0;
 /// The longest name of a window style.
 const MAX_STYLE_NAME: usize = 64;
 const XDATA_FORMAT: &str = "OPENING1";
+/// The usual leaf widths of a single and of a double door, mm, and the fire ratings a door can have, minutes.
+pub const DOOR_WIDTHS_MM: [f64; 4] = [730.0, 830.0, 930.0, 1030.0];
+pub const DOUBLE_DOOR_WIDTHS_MM: [f64; 3] = [1400.0, 1600.0, 1800.0];
+pub const FIRE_RATINGS: [u32; 4] = [30, 60, 90, 120];
 /// How thick the drawn leaf of a door is, mm.
 const LEAF_MM: f64 = 40.0;
 
@@ -34,6 +38,24 @@ fn invalid(m: impl Into<String>) -> DocError {
 
 fn v3(p: Vec2) -> Vec3 {
     Vec3::new(p.x, p.y, 0.0)
+}
+
+/// A text centred on `at`, turned over when `flip`: a wall running leftward would show it upside down.
+fn middle_text(at: Vec2, height: f64, value: String, flip: bool) -> EntityKind {
+    EntityKind::Text(crate::Text {
+        backwards: false,
+        upside_down: false,
+        insert: v3(at),
+        align_pt: Some(v3(at)),
+        height,
+        value,
+        rotation: if flip { std::f64::consts::PI } else { 0.0 },
+        width_factor: 1.0,
+        oblique: 0.0,
+        style: "Standard".into(),
+        halign: crate::HAlign::Center,
+        valign: crate::VAlign::Middle,
+    })
 }
 
 /// What an opening is.
@@ -190,6 +212,11 @@ pub struct OpeningParams {
     /// The style its sill, flashing and drip come from (empty: none).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub window_style: String,
+    /// How long the door holds a fire back, minutes (EI 30, 60, 90, 120), when it was given, and whether the plan says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_ei: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_fire: bool,
     /// How far the wall's two faces are from its path, mm, to the left (positive) and to the right
     /// (negative): the symbol is drawn across them. Set from the wall when the walls are joined.
     #[serde(default = "default_left")]
@@ -229,6 +256,8 @@ impl OpeningParams {
             flashing_mm: 0.0,
             drip: window,
             window_style: String::new(),
+            fire_ei: None,
+            show_fire: false,
             left_mm: 100.0,
             right_mm: -100.0,
             units,
@@ -255,6 +284,9 @@ impl OpeningParams {
         if self.window_style.chars().count() > MAX_STYLE_NAME || self.window_style.chars().any(char::is_control) {
             return Err(invalid(format!("The name of a window style has at most {MAX_STYLE_NAME} characters.")));
         }
+        if self.fire_ei.is_some_and(|m| !FIRE_RATINGS.contains(&m) || !self.is_door()) {
+            return Err(invalid("A door is EI 30, 60, 90 or 120; windows and bays have no fire rating."));
+        }
         if !(self.left_mm.is_finite()
             && self.right_mm.is_finite()
             && self.left_mm > self.right_mm
@@ -267,6 +299,24 @@ impl OpeningParams {
             return Err(invalid("The drawing units are not usable."));
         }
         Ok(())
+    }
+
+    pub fn is_door(&self) -> bool {
+        matches!(self.kind, OpeningKind::Door | OpeningKind::DoubleDoor)
+    }
+
+    /// "EI 30"; empty when no rating was given.
+    pub fn fire_text(&self) -> String {
+        self.fire_ei.map_or(String::new(), |m| format!("EI {m}"))
+    }
+
+    /// The fire rating as the plan says it, beside the wall on the side the door does not swing to, the right way up for a wall at `rotation`.
+    fn fire_label(&self, rotation: f64) -> Option<HvacPiece> {
+        const HEIGHT_MM: f64 = 100.0;
+        self.fire_ei.filter(|_| self.show_fire)?;
+        let u = |mm: f64| self.units.to_units(mm);
+        let y = if self.flip_side { u(self.left_mm + HEIGHT_MM) } else { u(self.right_mm - HEIGHT_MM) };
+        Some(HvacPiece { layer: DOOR_LAYER, kind: middle_text(Vec2::new(0.0, y), u(HEIGHT_MM), self.fire_text(), rotation.cos() < -1e-9) })
     }
 
     /// Width in drawing units.
@@ -430,19 +480,7 @@ impl OpeningParams {
                 out.push(line(Vec2::new(x, y - tick), Vec2::new(x, y + tick)));
             }
             let at = Vec2::new((from + to) / 2.0, y + if flip { -2.0 } else { 2.0 } * tick);
-            let text = crate::Text { backwards: false, upside_down: false,
-                insert: v3(at),
-                align_pt: Some(v3(at)),
-                height,
-                value: format!("{:.0}", value * self.units.mm_per_unit),
-                rotation: if flip { std::f64::consts::PI } else { 0.0 },
-                width_factor: 1.0,
-                oblique: 0.0,
-                style: "Standard".into(),
-                halign: crate::HAlign::Center,
-                valign: crate::VAlign::Middle,
-            };
-            out.push(HvacPiece { layer: DOOR_LAYER, kind: EntityKind::Text(text) });
+            out.push(HvacPiece { layer: DOOR_LAYER, kind: middle_text(at, height, format!("{:.0}", value * self.units.mm_per_unit), flip) });
         }
         out
     }
@@ -806,7 +844,8 @@ impl crate::Drawing {
         if !at.is_finite() || !rotation.is_finite() {
             return Err(invalid("An opening needs a usable position and angle."));
         }
-        let pieces = p.generate()?;
+        let mut pieces = p.generate()?;
+        pieces.extend(p.fire_label(rotation));
         common.xdata = xdata::replace(OPENING_APP, &common.xdata, p.to_xdata()?);
         common.layer = if p.kind == OpeningKind::Window { WINDOW_LAYER } else { DOOR_LAYER }.into();
         let block = self.hvac_block(pieces, &common.layer);
@@ -818,8 +857,11 @@ impl crate::Drawing {
 
     /// Gives opening `h` the parameters `p`, redrawing it in place.
     pub fn regenerate_opening(&mut self, h: crate::Handle, p: &OpeningParams) -> Result<()> {
-        let pieces = p.generate()?;
-        let old = self.entity(h).ok_or(DocError::NoEntity(h))?.common.xdata.clone();
+        let mut pieces = p.generate()?;
+        let e = self.entity(h).ok_or(DocError::NoEntity(h))?;
+        let rotation = if let EntityKind::Insert(i) = &e.kind { i.rotation } else { 0.0 };
+        pieces.extend(p.fire_label(rotation));
+        let old = e.common.xdata.clone();
         let tags = xdata::replace(OPENING_APP, &old, p.to_xdata()?);
         self.regenerate_hvac(h, pieces, tags)?;
         let layer = if p.kind == OpeningKind::Window { WINDOW_LAYER } else { DOOR_LAYER };
