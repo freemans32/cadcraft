@@ -1419,21 +1419,21 @@
 	Top left	Haut gauche
 	Top right	Haut droite
 	size W×H	taille L×H
-	Draw the outline of the shaft where the air goes up or down. Type the flow that comes from the other floors on it; sizing gives it its section.	Dessine le contour de la trémie où l'air monte ou descend. Saisis dessus le débit venant des autres étages ; le dimensionnement lui donne sa section.
-	Click the points of a run (one duct per segment), seen from above. Leave the direction on auto: sizing finds supply or extract from the terminals the run reaches.	Clique les points d'un tronçon (une gaine par segment), vu de dessus. Laisse la direction en auto : le dimensionnement trouve soufflage ou reprise d'après les bouches atteintes.
-	Draw an outline where ducts have less height (a beam, a low ceiling), seen from above, then type the height available in mm. Ducts crossing it are cut at its edges and sized flat inside. An altitude is optional.	Dessine, vu de dessus, un contour où les gaines ont moins de hauteur (poutre, faux plafond bas), puis saisis la hauteur disponible en mm. Les gaines qui le traversent sont coupées à ses bords et dimensionnées plates à l'intérieur. L'altitude est facultative.
+	Draw the outline of the shaft where the air goes up or down. Type the flow that comes from the other floors on it; sizing gives it its section.	Dessinez le contour de la trémie où l'air monte ou descend. Saisissez dessus le débit venant des autres étages ; le dimensionnement lui donne sa section.
+	Click the points of a run (one duct per segment), seen from above. Leave the direction on auto: sizing finds supply or extract from the terminals the run reaches.	Cliquez les points d'un tronçon (une gaine par segment), vu de dessus. Laissez la direction en auto : le dimensionnement trouve soufflage ou reprise d'après les bouches atteintes.
+	Draw an outline where ducts have less height (a beam, a low ceiling), seen from above, then type the height available in mm. Ducts crossing it are cut at its edges and sized flat inside. An altitude is optional.	Dessinez, vu de dessus, un contour où les gaines ont moins de hauteur (poutre, faux plafond bas), puis saisissez la hauteur disponible en mm. Les gaines qui le traversent sont coupées à ses bords et dimensionnées plates à l'intérieur. L'altitude est facultative.
 	Draws a flexible duct from each terminal that no duct reaches to the nearest duct (3 m at most).	Trace une gaine souple de chaque bouche que aucune gaine n'atteint jusqu'à la gaine la plus proche (3 m au plus).
 	Sizes every network from its terminals (flows, section, velocity) and writes the result on the ducts. Run it again after any change.	Dimensionne chaque réseau d'après ses bouches (débits, section, vitesse) et écrit le résultat sur les gaines. À relancer après chaque modification.
-	Click two ducts that cross: one passes under or over the other, drawn broken or with four 45° elbows.	Clique deux gaines qui se croisent : l'une passe dessous ou dessus, dessinée interrompue ou avec quatre coudes à 45°.
+	Click two ducts that cross: one passes under or over the other, drawn broken or with four 45° elbows.	Cliquez deux gaines qui se croisent : l'une passe dessous ou dessus, dessinée interrompue ou avec quatre coudes à 45°.
 	Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.	Compte les gaines, raccords, bouches, centrales, colonnes et équipements du dessin (un dessin par niveau) et enregistre un tableur.
-	Start the tool and click the corners of the shaft, then press Enter.	Lance l'outil et clique les coins de la trémie, puis Entrée.
-	Type the flow that comes from the other floors in Properties.	Saisis dans Propriétés le débit venant des autres étages.
+	Start the tool and click the corners of the shaft, then press Enter.	Lancez l'outil et cliquez les coins de la trémie, puis Entrée.
+	Type the flow that comes from the other floors in Properties.	Saisissez dans Propriétés le débit venant des autres étages.
 	Size Ducts gives the riser its section; the arrow shows if the air goes up or down.	Dimensionner les gaines donne sa section à la colonne ; la flèche indique si l'air monte ou descend.
-	Click the points of the run: one duct is drawn per segment.	Clique les points du tronçon : une gaine est dessinée par segment.
-	Start on a unit's collar, end on a terminal; start on another duct to make a tee.	Pars d'un raccord de CTA, finis sur une bouche ; pars d'une autre gaine pour faire un piquage.
-	Leave the direction on auto: Size Ducts finds supply or extract from the terminals the run reaches.	Laisse la direction en auto : Dimensionner les gaines trouve soufflage ou reprise d'après les bouches atteintes.
-	Click the corners of the outline where ducts have less height (a beam, a low ceiling), seen from above.	Clique les coins du contour où les gaines ont moins de hauteur (poutre, faux plafond bas), vu de dessus.
-	Type the height available for the ducts, in mm. An altitude is optional.	Saisis la hauteur disponible pour les gaines, en mm. L'altitude est facultative.
+	Click the points of the run: one duct is drawn per segment.	Cliquez les points du tronçon : une gaine est dessinée par segment.
+	Start on a unit's collar, end on a terminal; start on another duct to make a tee.	Partez d'un raccord de CTA, finissez sur une bouche ; partez d'une autre gaine pour faire un piquage.
+	Leave the direction on auto: Size Ducts finds supply or extract from the terminals the run reaches.	Laissez la direction en auto : Dimensionner les gaines trouve soufflage ou reprise d'après les bouches atteintes.
+	Click the corners of the outline where ducts have less height (a beam, a low ceiling), seen from above.	Cliquez les coins du contour où les gaines ont moins de hauteur (poutre, faux plafond bas), vu de dessus.
+	Type the height available for the ducts, in mm. An altitude is optional.	Saisissez la hauteur disponible pour les gaines, en mm. L'altitude est facultative.
 	Size Ducts cuts the ducts at the edges and sizes them flat inside the zone.	Dimensionner les gaines coupe les gaines aux bords et les dimensionne plates dans la zone.
 	No selection needed: every terminal that no duct reaches is taken.	Pas de sélection : toutes les bouches qu'aucune gaine n'atteint sont prises.
 	A flexible duct is drawn from each one to the nearest duct, 3 m at most.	Une gaine souple est tracée de chacune jusqu'à la gaine la plus proche, 3 m au plus.
@@ -1441,10 +1441,10 @@
 	Run it when the ducts and terminals are drawn; it reads each network from its unit or riser.	À lancer quand les gaines et les bouches sont dessinées ; il lit chaque réseau depuis sa CTA ou sa colonne.
 	Each duct gets its section, and its flow and velocity are written on it.	Chaque gaine reçoit sa section, son débit et sa vitesse sont écrits dessus.
 	Run it again after any change: sections and flows are recalculated.	À relancer après chaque modification : sections et débits sont recalculés.
-	Click the two ducts that cross.	Clique les deux gaines qui se croisent.
-	Choose which one passes under or over the other.	Choisis laquelle passe dessous ou dessus.
+	Click the two ducts that cross.	Cliquez les deux gaines qui se croisent.
+	Choose which one passes under or over the other.	Choisissez laquelle passe dessous ou dessus.
 	It is drawn broken, or with four 45° elbows when the duct has to go round the other.	Elle est dessinée interrompue, ou avec quatre coudes à 45° quand la gaine doit contourner l'autre.
-	Draw one drawing per level, then open this tool on the level.	Un dessin par niveau, puis ouvre l'outil sur le niveau.
+	Draw one drawing per level, then open this tool on the level.	Un dessin par niveau, puis ouvrez l'outil sur le niveau.
 	The tables count ducts by section, fittings, terminals, units, risers and equipment.	Les tableaux comptent les gaines par section, les raccords, bouches, centrales, colonnes et équipements.
 	The spreadsheet button saves them for Excel; each level makes its own file.	Le bouton tableur les enregistre pour Excel ; chaque niveau fait son fichier.
 	Export Excel	Exporter vers Excel
@@ -1489,7 +1489,7 @@
 	Timber frame 145 + wood fibre	Ossature bois 145 + laine de bois
 	Timber frame: horizontal cladding, battens, OSB, 145 mm studs every 575 mm with wood fibre between them, a crossed 45 mm wood fibre layer in the metal studs of the plasterboard, and plasterboard	Ossature bois : bardage horizontal, liteaux, OSB, montants de 145 mm tous les 575 mm avec laine de bois entre eux, laine de bois de 45 mm croisée dans l'ossature acier du placo, et plaque de plâtre BA13
 	Raw earth 600	Terre crue 600
-	Raw earth wall (rammed earth, cob or adobe), 600 mm by default: change its thickness, and add a render on either face if wanted	Mur en terre crue (pisé, bauge ou adobe), 600 mm par défaut : change son épaisseur, et ajoute un enduit sur une face ou sur les deux si besoin
+	Raw earth wall (rammed earth, cob or adobe), 600 mm by default: change its thickness, and add a render on either face if wanted	Mur en terre crue (pisé, bauge ou adobe), 600 mm par défaut : changez son épaisseur, et ajoutez un enduit sur une face ou sur les deux si besoin
 	Battens, ventilated air gap	Liteaux, lame d'air ventilée
 	Studs 145 + wood fibre	Montants 145 + laine de bois
 	Wood fibre 45 in the metal studs	Laine de bois 45 dans l'ossature acier
@@ -1701,45 +1701,45 @@
 	All open	Toutes ouvertes
 	All closed	Toutes fermées
 	Remember the last use	Garder l'état de la dernière utilisation
-	Choose a service (chilled water, hot water, change-over, condensate, refrigerant), then click the points of the run: one pipe is drawn per segment, seen from above.	Choisis un service (eau glacée, eau chaude, change-over, condensats, frigorigène), puis clique les points du tracé : un tuyau est dessiné par segment, vu de dessus.
+	Choose a service (chilled water, hot water, change-over, condensate, refrigerant), then click the points of the run: one pipe is drawn per segment, seen from above.	Choisissez un service (eau glacée, eau chaude, change-over, condensats, frigorigène), puis cliquez les points du tracé : un tuyau est dessiné par segment, vu de dessus.
 	At the command line: Service, Leg (supply or return), Diameter (inches for refrigerant: 3/8, 1 1/8) and Insulation. A refrigerant link draws its liquid and gas tubes as one line.	Sur la ligne de commande : Service, Leg (départ ou retour), Diameter (en pouces pour le frigo : 3/8, 1 1/8) et Insulation. Une liaison frigo dessine ses tubes liquide et gaz en un seul trait.
-	Each service has its own colour. To size a network, mark the run that starts at the source, type the loads at the free ends, then use Size Pipes.	Chaque service a sa couleur. Pour dimensionner un réseau, marque le tronçon qui part de la source, saisis les charges aux bouts libres, puis lance Dimensionner les tuyaux.
-	A pipe is joined to another only where their ends meet: start a branch at the end of a run.	Un tuyau n'est relié à un autre que là où leurs bouts se rejoignent : démarre une dérivation au bout d'un tronçon.
-	It sizes chilled water, hot water, change-over and condensate. Refrigerant links are not sized: type their diameters in inches.	Il dimensionne l'eau glacée, l'eau chaude, le change-over et les condensats. Les liaisons frigo ne sont pas dimensionnées : saisis leurs diamètres en pouces.
-	Each network needs a source: tick "Starts at the source" on its first run, or start the run on a chiller or in the shaft of a pipe riser.	Chaque réseau a besoin d'une source : coche « Part de la source » sur son premier tronçon, ou fais-le partir d'un groupe froid ou de la trémie d'une colonne de tuyauterie.
-	Type the load at each free end (kW, l/h for a drain), or end the run in a unit or an air handling unit that has a power: its coil counts.	Saisis la charge à chaque bout libre (kW, l/h pour un siphon), ou termine le tronçon dans une unité ou une CTA qui a une puissance : sa batterie compte.
-	Run it: each pipe gets its size, flow and velocity, and the pressure lost on the most unfavourable circuit is told. A size you typed is checked, not changed. Run it again after any change.	Lance-le : chaque tuyau reçoit son diamètre, son débit et sa vitesse, et la perte de charge du circuit le plus défavorisé est donnée. Un diamètre que tu as saisi est contrôlé, pas changé. Relance-le après toute modification.
-	Click the corners of the shaft, then press Enter. Options: Name (the same on every floor), Lines, Height and Up or Down.	Clique les coins de la trémie, puis Entrée. Options : Name (le même à chaque étage), Lines, Height et Up ou Down.
-	In Lines, type what goes through the shaft, separated by commas: CHW-S, CHW-R, HW-S, HW-R, CO-S, CO-R, COND, REF (liquid and gas), REF-HR (three tubes), REF-L, REF-G.	Dans Lines, tape ce qui traverse la trémie, séparé par des virgules : CHW-S, CHW-R, HW-S, HW-R, CO-S, CO-R, COND, REF (liquide et gaz), REF-HR (trois tubes), REF-L, REF-G.
-	In Properties: the size of each line (inches for refrigerant) and what it carries to the other floors (kW, l/h for a drain, capacity index for refrigerant). Add or remove lines there, and type the height from floor to floor.	Dans Propriétés : le diamètre de chaque ligne (en pouces pour le frigo) et ce qu'elle porte vers les autres étages (kW, l/h pour un siphon, indice de capacité pour le frigo). Ajoute ou retire des lignes là, et saisis la hauteur d'étage à étage.
-	End the pipes of the floor in the shaft, or start them there: they are read through it. Size Pipes sizes the lines, and the takeoff counts them by the height.	Termine les tuyaux de l'étage dans la trémie, ou fais-les y partir : ils sont lus à travers elle. Dimensionner les tuyaux dimensionne les lignes, et le métré les compte selon la hauteur.
+	Each service has its own colour. To size a network, mark the run that starts at the source, type the loads at the free ends, then use Size Pipes.	Chaque service a sa couleur. Pour dimensionner un réseau, marquez le tronçon qui part de la source, saisissez les charges aux bouts libres, puis lancez Dimensionner les tuyaux.
+	A pipe is joined to another only where their ends meet: start a branch at the end of a run.	Un tuyau n'est relié à un autre que là où leurs bouts se rejoignent : démarrez une dérivation au bout d'un tronçon.
+	It sizes chilled water, hot water, change-over and condensate. Refrigerant links are not sized: type their diameters in inches.	Il dimensionne l'eau glacée, l'eau chaude, le change-over et les condensats. Les liaisons frigo ne sont pas dimensionnées : saisissez leurs diamètres en pouces.
+	Each network needs a source: tick "Starts at the source" on its first run, or start the run on a chiller or in the shaft of a pipe riser.	Chaque réseau a besoin d'une source : cochez « Part de la source » sur son premier tronçon, ou faites-le partir d'un groupe froid ou de la trémie d'une colonne de tuyauterie.
+	Type the load at each free end (kW, l/h for a drain), or end the run in a unit or an air handling unit that has a power: its coil counts.	Saisissez la charge à chaque bout libre (kW, l/h pour un siphon), ou terminez le tronçon dans une unité ou une CTA qui a une puissance : sa batterie compte.
+	Run it: each pipe gets its size, flow and velocity, and the pressure lost on the most unfavourable circuit is told. A size you typed is checked, not changed. Run it again after any change.	Lancez-le : chaque tuyau reçoit son diamètre, son débit et sa vitesse, et la perte de charge du circuit le plus défavorisé est donnée. Un diamètre que vous avez saisi est contrôlé, pas changé. Relancez-le après toute modification.
+	Click the corners of the shaft, then press Enter. Options: Name (the same on every floor), Lines, Height and Up or Down.	Cliquez les coins de la trémie, puis Entrée. Options : Name (le même à chaque étage), Lines, Height et Up ou Down.
+	In Lines, type what goes through the shaft, separated by commas: CHW-S, CHW-R, HW-S, HW-R, CO-S, CO-R, COND, REF (liquid and gas), REF-HR (three tubes), REF-L, REF-G.	Dans Lines, tapez ce qui traverse la trémie, séparé par des virgules : CHW-S, CHW-R, HW-S, HW-R, CO-S, CO-R, COND, REF (liquide et gaz), REF-HR (trois tubes), REF-L, REF-G.
+	In Properties: the size of each line (inches for refrigerant) and what it carries to the other floors (kW, l/h for a drain, capacity index for refrigerant). Add or remove lines there, and type the height from floor to floor.	Dans Propriétés : le diamètre de chaque ligne (en pouces pour le frigo) et ce qu'elle porte vers les autres étages (kW, l/h pour un siphon, indice de capacité pour le frigo). Ajoutez ou retirez des lignes là, et saisissez la hauteur d'étage à étage.
+	End the pipes of the floor in the shaft, or start them there: they are read through it. Size Pipes sizes the lines, and the takeoff counts them by the height.	Terminez les tuyaux de l'étage dans la trémie, ou faites-les y partir : ils sont lus à travers elle. Dimensionner les tuyaux dimensionne les lignes, et le métré les compte selon la hauteur.
 	A network is the pipes of one service that are joined end to end, through the parts on them, the units they end in and the shaft of a riser.	Un réseau, ce sont les tuyaux d'un même service reliés bout à bout, à travers les accessoires posés dessus, les unités où ils finissent et la trémie d'une colonne.
 	This tool names every network that has no name (CHW1, HW1…) and gives each its own colour, so that two networks of the same service can be told apart.	Cet outil nomme chaque réseau qui n'a pas de nom (CHW1, HW1…) et lui donne sa couleur, pour distinguer deux réseaux d'un même service.
-	Type a name on one pipe in Properties to name its whole network; there you also choose its colour and, for a print without colour, its line type.	Tape un nom sur un tuyau dans Propriétés pour nommer tout son réseau ; tu y choisis aussi sa couleur et, pour une impression sans couleur, son type de trait.
+	Type a name on one pipe in Properties to name its whole network; there you also choose its colour and, for a print without colour, its line type.	Tapez un nom sur un tuyau dans Propriétés pour nommer tout son réseau ; vous y choisissez aussi sa couleur et, pour une impression sans couleur, son type de trait.
 	A pipe or a part drawn on a named network takes its name. The legend and the takeoff follow the names.	Un tuyau ou un accessoire dessiné sur un réseau nommé en prend le nom. La légende et le métré suivent les noms.
-	Click where the upper left corner of the legend goes.	Clique où va le coin supérieur gauche de la légende.
+	Click where the upper left corner of the legend goes.	Cliquez où va le coin supérieur gauche de la légende.
 	It has a row for each network: a sample in its colour and line type, its name, its pipes and their length.	Elle a une ligne par réseau : un échantillon dans sa couleur et son type de trait, son nom, ses tuyaux et leur longueur.
 	It is redrawn by itself when a network is named, renamed or restyled.	Elle se redessine toute seule quand un réseau est nommé, renommé ou change de style.
-	Click a part, then click where it goes; or drag it onto the drawing to drop it there.	Clique un accessoire, puis clique où le mettre ; ou glisse-le sur le dessin pour le déposer là.
+	Click a part, then click where it goes; or drag it onto the drawing to drop it there.	Cliquez un accessoire, puis cliquez où le mettre ; ou glissez-le sur le dessin pour le déposer là.
 	A valve, a filter or a pump clicked on a pipe turns along it and cuts it. For the others you are asked the orientation: a second click, an angle, or Enter.	Une vanne, un filtre ou une pompe cliqués sur un tuyau s'orientent selon lui et le coupent. Pour les autres, l'orientation est demandée : un second clic, un angle, ou Entrée.
 	In Properties: its tag, its size (height, width, depth), volume, power, pressure loss, the outlets of a box or a header, and another model of the same kind.	Dans Propriétés : son repère, ses dimensions (hauteur, largeur, profondeur), son volume, sa puissance, sa perte de charge, les sorties d'une boîte ou d'une nourrice, et un autre modèle du même type.
-	Keep a part of the drawing as a model of your own (My models): it is saved with the drawing.	Garde un accessoire du dessin comme modèle à toi (Mes modèles) : il est enregistré avec le dessin.
-	Draw the outdoor unit, the links (one line for the liquid and the gas), the Y joints, the headers and the branch boxes, and the indoor units. The pipes must end on them.	Dessine le groupe extérieur, les liaisons (un seul trait pour le liquide et le gaz), les piquages Y, les nourrices et les boîtes de détente, et les unités intérieures. Les tuyaux doivent finir sur eux.
+	Keep a part of the drawing as a model of your own (My models): it is saved with the drawing.	Gardez un accessoire du dessin comme l'un de vos modèles (Mes modèles) : il est enregistré avec le dessin.
+	Draw the outdoor unit, the links (one line for the liquid and the gas), the Y joints, the headers and the branch boxes, and the indoor units. The pipes must end on them.	Dessinez le groupe extérieur, les liaisons (un seul trait pour le liquide et le gaz), les piquages Y, les nourrices et les boîtes de détente, et les unités intérieures. Les tuyaux doivent finir sur eux.
 	It follows the network from each outdoor unit and counts the units and the capacity index (cooling kW × 10) at each outlet.	Il suit le réseau depuis chaque groupe extérieur et compte les unités et l'indice de capacité (kW froid × 10) à chaque sortie.
 	It tells what is over the limits: 5 units and index 140 per outlet of a box, and the joint or header that suits the index below it.	Il signale ce qui dépasse les limites : 5 unités et un indice de 140 par sortie de boîte, et le piquage ou la nourrice qui convient à l'indice en aval.
 	A network can start or end at a pipe riser: what the other floors serve is typed on its line.	Un réseau peut partir d'une colonne de tuyauterie ou y arriver : ce que desservent les autres étages se saisit sur sa ligne.
 	It looks at the door and window blocks of a plan that lie on walls (by the words in their block or layer names).	Il regarde les blocs de portes et de fenêtres d'un plan qui sont sur des murs (d'après les mots de leurs noms de bloc ou de calque).
 	It lists what it found; accept, and each becomes an opening you can change in Properties.	Il liste ce qu'il a trouvé ; accepte, et chacun devient une ouverture modifiable dans Propriétés.
-	The old blocks are kept on a frozen layer, A-OPENING-OLD: thaw it to see them.	Les anciens blocs sont gardés sur un calque gelé, A-OPENING-OLD : dégèle-le pour les voir.
-	Click the wall, then the point where the elevation is drawn, next to the plan.	Clique le mur, puis le point où l'élévation est dessinée, à côté du plan.
+	The old blocks are kept on a frozen layer, A-OPENING-OLD: thaw it to see them.	Les anciens blocs sont gardés sur un calque gelé, A-OPENING-OLD : dégelez-le pour les voir.
+	Click the wall, then the point where the elevation is drawn, next to the plan.	Cliquez le mur, puis le point où l'élévation est dessinée, à côté du plan.
 	It shows the wall seen from the side, with its openings, sills and heights.	Elle montre le mur vu de côté, avec ses ouvertures, ses allèges et ses hauteurs.
-	Run it again after changing the wall or its openings.	Relance-la après avoir modifié le mur ou ses ouvertures.
+	Run it again after changing the wall or its openings.	Relancez-la après avoir modifié le mur ou ses ouvertures.
 	Walls are joined where they meet (corner, tee or cross) as they are drawn, by the priority of their layers.	Les murs sont raccordés là où ils se rejoignent (angle, té ou croix) au fur et à mesure du tracé, selon la priorité de leurs couches.
-	After moving, copying or erasing walls, run this tool: it joins them again.	Après avoir déplacé, copié ou effacé des murs, lance cet outil : il les raccorde de nouveau.
+	After moving, copying or erasing walls, run this tool: it joins them again.	Après avoir déplacé, copié ou effacé des murs, lancez cet outil : il les raccorde de nouveau.
 	A wall drawn first gives way to a wall of higher priority; layers of equal priority are joined without a line.	Un mur cède la place à un mur de priorité plus forte ; les couches de même priorité sont raccordées sans trait.
-	Click near the corner of two walls that meet.	Clique près de l'angle de deux murs qui se rejoignent.
+	Click near the corner of two walls that meet.	Cliquez près de l'angle de deux murs qui se rejoignent.
 	A window is put on each wall, from the corner, of the length given by the Width option (1200 mm by default).	Une fenêtre est posée sur chaque mur, depuis l'angle, de la longueur donnée par l'option Width (1200 mm par défaut).
-	They are two ordinary openings: change each of them in Properties.	Ce sont deux ouvertures ordinaires : modifie chacune dans Propriétés.
+	They are two ordinary openings: change each of them in Properties.	Ce sont deux ouvertures ordinaires : modifiez chacune dans Propriétés.
 	Design Charts	Abaques de dimensionnement
 	The tables and rules the sizing tools apply: refrigerant links, water pipes, drains, ducts.	Les tableaux et règles que les outils de dimensionnement appliquent : liaisons frigorifiques, tuyaux d'eau, siphons, gaines.
 	Refrigerant, heat pump (2 pipes)	Frigo, pompe à chaleur (2 tubes)
@@ -1876,9 +1876,9 @@
 	Emergency light	Bloc de secours
 	Exit sign	Bloc d'évacuation
 	Distribution board	Tableau électrique
-	No circuit: draw cables and devices on a named circuit first.	Aucun circuit : trace d'abord des câbles et des appareils sur un circuit nommé.
+	No circuit: draw cables and devices on a named circuit first.	Aucun circuit : tracez d'abord des câbles et des appareils sur un circuit nommé.
 	Circuits: {n}, to correct: {p}	Circuits : {n}, à corriger : {p}
-	No space: draw spaces to check their lighting.	Aucun local : trace des locaux pour contrôler leur éclairement.
+	No space: draw spaces to check their lighting.	Aucun local : tracez des locaux pour contrôler leur éclairement.
 	{space}: {lux} lux (minimum {min})	{space} : {lux} lux (minimum {min})
 	Cables: {m} m, installed power: {kw} kW, circuits: {n}	Câbles : {m} m, puissance installée : {kw} kW, circuits : {n}
 	Circuits sized, to correct: {n}	Circuits dimensionnés, à corriger : {n}
@@ -1941,14 +1941,14 @@
 	Distribute Units in a Space	Répartir les unités dans un local
 	Spreads air terminals evenly in a space, each with its share of the space's flow.	Répartit des bouches régulièrement dans un local, chacune avec sa part du débit du local.
 	Spreads indoor units (cassettes, ducted, wall, ceiling or floor units) evenly in a space.	Répartit des unités intérieures (cassettes, gainables, murales, plafonniers, consoles) régulièrement dans un local.
-	Start the tool (air terminals) or Distribute Units in a Space (indoor units), then select the space.	Lance l'outil (bouches) ou Répartir les unités dans un local (unités intérieures), puis sélectionne le local.
-	Type how many: 6 spreads six in the most even grid the room's shape allows; 2x3 makes 2 rows by 3 columns.	Tape combien : 6 en répartit six sur la grille la plus régulière que la forme du local permet ; 2x3 fait 2 rangées de 3 colonnes.
+	Start the tool (air terminals) or Distribute Units in a Space (indoor units), then select the space.	Lancez l'outil (bouches) ou Répartir les unités dans un local (unités intérieures), puis sélectionnez le local.
+	Type how many: 6 spreads six in the most even grid the room's shape allows; 2x3 makes 2 rows by 3 columns.	Tapez combien : 6 en répartit six sur la grille la plus régulière que la forme du local permet ; 2x3 fait 2 rangées de 3 colonnes.
 	A grid cell whose centre is outside the space gets nothing, so an L-shaped room is filled by its two arms.	Une case de la grille dont le centre est hors du local ne reçoit rien : un local en L est rempli par ses deux bras.
-	Terminals share the space's flow; units get their model's power. Edit one afterwards, or move it by its grip.	Les bouches se partagent le débit du local ; les unités prennent la puissance de leur modèle. Modifie-en une ensuite, ou déplace-la par sa poignée.
+	Terminals share the space's flow; units get their model's power. Edit one afterwards, or move it by its grip.	Les bouches se partagent le débit du local ; les unités prennent la puissance de leur modèle. Modifiez-en une ensuite, ou déplacez-la par sa poignée.
 	Enter number of units or rows x columns	Nombre d'unités, ou rangées x colonnes
 	Check Emergency Lighting	Contrôler l'éclairage de sécurité
 	Circuit Legend	Légende des circuits
-	No space: draw spaces to check their emergency lighting.	Aucun local : trace des locaux pour contrôler leur éclairage de sécurité.
+	No space: draw spaces to check their emergency lighting.	Aucun local : tracez des locaux pour contrôler leur éclairage de sécurité.
 	Emergency lighting: {p} space(s) to correct	Éclairage de sécurité : {p} local(aux) à corriger
 	Checked by the arrêté du 14 décembre 2011 (workplaces). To be checked by the designer: the autonomy (an hour at the least) and the levels of NF EN 1838.	Contrôle selon l'arrêté du 14 décembre 2011 (lieux de travail). À vérifier par le concepteur : l'autonomie (une heure au moins) et les niveaux de la NF EN 1838.
 	Regulation	Régulation
@@ -1998,7 +1998,7 @@
 	Fault	Défaut
 	Run command	Commande de marche
 	The points each device asks of its controller, the load of each controller and module, and a workbook for the controls package.	Les points que chaque appareil demande à son automate, la charge de chaque automate et module, et un classeur pour le dossier de régulation.
-	No control device: draw sensors, controllers and actuators first.	Aucun appareil de régulation : trace d'abord des sondes, des automates et des organes.
+	No control device: draw sensors, controllers and actuators first.	Aucun appareil de régulation : tracez d'abord des sondes, des automates et des organes.
 	Controls: {n} device(s), {p} point(s), to correct: {w}	Régulation : {n} appareil(s), {p} point(s), à corriger : {w}
 	Devices: {n}, points: {p}, controllers and modules: {c}	Appareils : {n}, points : {p}, automates et modules : {c}
 	Controllers and modules	Automates et modules
@@ -2016,8 +2016,8 @@
 	Digital inputs offered	Entrées TOR offertes
 	Digital outputs offered	Sorties TOR offertes
 	Setpoint 	Consigne
-	Place the controllers and the modules and give each a name: the devices are wired to them by that name.	Place les automates et les modules et donne un nom à chacun : les appareils y sont câblés par ce nom.
-	Place the sensors, the thermostats and the actuators; in Properties type the controller each is wired to and the equipment it serves.	Place les sondes, les thermostats et les organes ; dans les Propriétés, tape l'automate où chacun est câblé et l'équipement qu'il dessert.
+	Place the controllers and the modules and give each a name: the devices are wired to them by that name.	Placez les automates et les modules et donnez un nom à chacun : les appareils y sont câblés par ce nom.
+	Place the sensors, the thermostats and the actuators; in Properties type the controller each is wired to and the equipment it serves.	Placez les sondes, les thermostats et les organes ; dans les Propriétés, tapez l'automate où chacun est câblé et l'équipement qu'il dessert.
 	Check Controls tells what is wrong: a device wired to nothing, a controller with more points than it offers, no circuit that feeds it, a bus with no cable.	Contrôler la régulation dit ce qui ne va pas : un appareil câblé à rien, un automate avec plus de points qu'il n'en offre, aucun circuit qui l'alimente, un bus sans câble.
 	The Points List shows the load and the reserve of each controller and writes the workbook: one line for each point, with the room it is in.	La liste de points montre la charge et la réserve de chaque automate et écrit le classeur : une ligne par point, avec le local où il se trouve.
 	Show Addresses	Afficher les adresses
@@ -2028,38 +2028,38 @@
 	Clip PDF Underlay	Découper le fond de plan PDF
 
 # ArtCraft feature naming
-	Click the corners of the room, then press Enter. Or choose Walls and click inside a room closed by walls, or Room or Object.	Clique les angles de la pièce, puis Entrée. Ou choisis Murs et clique dans une pièce fermée par des murs, ou Pièce ou Objet.
-	In Properties type the tile (600x600, 600x1200…) and the height of the false ceiling.	Dans les Propriétés, tape la dalle (600x600, 600x1200…) et la hauteur du faux plafond.
+	Click the corners of the room, then press Enter. Or choose Walls and click inside a room closed by walls, or Room or Object.	Cliquez les angles de la pièce, puis Entrée. Ou choisissez Murs et cliquez dans une pièce fermée par des murs, ou Pièce ou Objet.
+	In Properties type the tile (600x600, 600x1200…) and the height of the false ceiling.	Dans les Propriétés, tapez la dalle (600x600, 600x1200…) et la hauteur du faux plafond.
 	The whole and cut tiles are counted in the Structure Takeoff; the tile centres are where a diffuser or a luminaire snaps.	Les dalles entières et coupées sont comptées dans le Métré de la structure ; les centres de dalles sont là où se place un diffuseur ou un luminaire.
-	Click the middle of the first riser, then a point in the direction of the way up.	Clique le milieu de la première contremarche, puis un point dans le sens de la montée.
-	In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.	Dans les Propriétés, tape la hauteur à monter d'un plancher à l'autre, la contremarche maximale, le giron et la largeur : le nombre de contremarches en découle.
+	Click the middle of the first riser, then a point in the direction of the way up.	Cliquez le milieu de la première contremarche, puis un point dans le sens de la montée.
+	In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.	Dans les Propriétés, tapez la hauteur à monter d'un plancher à l'autre, la contremarche maximale, le giron et la largeur : le nombre de contremarches en découle.
 	The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).	Le repère dit si l'escalier est confortable : deux fois la contremarche plus le giron entre 600 et 650 mm (Blondel).
-	Click the points of the path of the railing, then press Enter.	Clique les points du tracé du garde-corps, puis Entrée.
-	In Properties type the height and the spacing of the posts.	Dans les Propriétés, tape la hauteur et l'entraxe des poteaux.
+	Click the points of the path of the railing, then press Enter.	Cliquez les points du tracé du garde-corps, puis Entrée.
+	In Properties type the height and the spacing of the posts.	Dans les Propriétés, tapez la hauteur et l'entraxe des poteaux.
 	The railings and their length are counted in the Structure Takeoff.	Les garde-corps et leur longueur sont comptés dans le Métré de la structure.
-	Click the points of the façade, then press Enter. The Height option sets its height.	Clique les points de la façade, puis Entrée. L'option Hauteur règle sa hauteur.
-	In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.	Dans les Propriétés, tape l'entraxe des montants et des traverses, et l'épaisseur de l'ossature.
+	Click the points of the façade, then press Enter. The Height option sets its height.	Cliquez les points de la façade, puis Entrée. L'option Hauteur règle sa hauteur.
+	In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.	Dans les Propriétés, tapez l'entraxe des montants et des traverses, et l'épaisseur de l'ossature.
 	The panels, the mullions, the transoms and the area are counted in the Structure Takeoff.	Les panneaux, les montants, les traverses et la surface sont comptés dans le Métré de la structure.
-	Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.	Clique les angles du toit, puis Entrée. Ou choisis Murs et clique dans une pièce fermée par des murs.
-	Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.	Choisis avec les options mono-pente, deux pans ou quatre pans et la pente en degrés ; le faîtage suit le premier côté.
-	The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.	Le repère donne le sommet du toit. Dans les Propriétés, change le type, la pente, le sens du faîtage et la hauteur de l'égout.
+	Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.	Cliquez les angles du toit, puis Entrée. Ou choisissez Murs et cliquez dans une pièce fermée par des murs.
+	Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.	Choisissez avec les options mono-pente, deux pans ou quatre pans et la pente en degrés ; le faîtage suit le premier côté.
+	The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.	Le repère donne le sommet du toit. Dans les Propriétés, changez le type, la pente, le sens du faîtage et la hauteur de l'égout.
 	The area in plan, the area of the slopes, the rise and the ridge are counted in the Structure Takeoff.	La surface en plan, la surface des pans, la hauteur et le faîtage sont comptés dans le Métré de la structure.
-	Choose the section (family and size) in the list above the tools.	Choisis la section (famille et taille) dans la liste au-dessus des outils.
-	Click where the columns stand: near the corner of two walls, the end of a beam or another column, the click lands on it.	Clique où se dressent les poteaux : près de l'angle de deux murs, de l'extrémité d'une poutre ou d'un autre poteau, le clic s'y place.
-	In Properties type the height of the column and the elevation of its foot.	Dans les Propriétés, tape la hauteur du poteau et la cote de son pied.
-	Click the points of the beams: one beam is drawn for each segment.	Clique les points des poutres : une poutre est tracée par segment.
-	A beam is cut where it meets a column or another beam. In Properties type the elevation of its underside.	Une poutre est coupée là où elle rencontre un poteau ou une autre poutre. Dans les Propriétés, tape la cote de sa sous-face.
-	Select the columns or the beams, then start the tool.	Sélectionne les poteaux ou les poutres, puis lance l'outil.
-	Choose what to change: the section, the height, the elevation or the rotation, and type the new value.	Choisis ce qui change : la section, la hauteur, la cote ou la rotation, et tape la nouvelle valeur.
+	Choose the section (family and size) in the list above the tools.	Choisissez la section (famille et taille) dans la liste au-dessus des outils.
+	Click where the columns stand: near the corner of two walls, the end of a beam or another column, the click lands on it.	Cliquez où se dressent les poteaux : près de l'angle de deux murs, de l'extrémité d'une poutre ou d'un autre poteau, le clic s'y place.
+	In Properties type the height of the column and the elevation of its foot.	Dans les Propriétés, tapez la hauteur du poteau et la cote de son pied.
+	Click the points of the beams: one beam is drawn for each segment.	Cliquez les points des poutres : une poutre est tracée par segment.
+	A beam is cut where it meets a column or another beam. In Properties type the elevation of its underside.	Une poutre est coupée là où elle rencontre un poteau ou une autre poutre. Dans les Propriétés, tapez la cote de sa sous-face.
+	Select the columns or the beams, then start the tool.	Sélectionnez les poteaux ou les poutres, puis lancez l'outil.
+	Choose what to change: the section, the height, the elevation or the rotation, and type the new value.	Choisissez ce qui change : la section, la hauteur, la cote ou la rotation, et tapez la nouvelle valeur.
 	The same values are changed in Properties, with the section list above the tools.	Les mêmes valeurs se changent dans les Propriétés, avec la liste des sections au-dessus des outils.
 	Beams are cut where they meet a column or another beam as they are drawn.	Les poutres sont coupées là où elles rencontrent un poteau ou une autre poutre au fil du tracé.
-	After moving, copying or erasing columns or beams, run this tool: it cuts them again.	Après avoir déplacé, copié ou effacé des poteaux ou des poutres, lance cet outil : il les recoupe.
+	After moving, copying or erasing columns or beams, run this tool: it cuts them again.	Après avoir déplacé, copié ou effacé des poteaux ou des poutres, lancez cet outil : il les recoupe.
 	Nothing is asked: every column and beam of the drawing is redrawn.	Rien n'est demandé : tous les poteaux et toutes les poutres du dessin sont redessinés.
 	No selection needed: the whole drawing is counted.	Aucune sélection : tout le dessin est compté.
 	The steel columns and beams are listed by section with their count, length and mass.	Les poteaux et poutres en acier sont listés par section avec leur nombre, longueur et masse.
 	The slabs, the false ceilings, the stairs, the railings, the curtain walls and the roofs are counted too.	Les dalles, les faux plafonds, les escaliers, les garde-corps, les murs-rideaux et les toits sont comptés aussi.
 	It saves a workbook (.xlsx) or a text file.	Il enregistre un classeur (.xlsx) ou un fichier texte.
-	Select the slab, then click the corners of the opening and press Enter.	Sélectionne la dalle, puis clique les angles de la trémie et Entrée.
+	Select the slab, then click the corners of the opening and press Enter.	Sélectionnez la dalle, puis cliquez les angles de la trémie et Entrée.
 	The area of the opening is taken out of the area and the volume of the slab.	La surface de la trémie est retirée de la surface et du volume de la dalle.
 	Edit Slab changes its kind, its thickness and its elevation afterwards.	Modifier la dalle change ensuite son type, son épaisseur et sa cote.
 	Shed	Mono-pente
@@ -2072,10 +2072,10 @@
 	Slope area (m²)	Surface des pans (m²)
 	Rise (m)	Hauteur du faîtage (m)
 	Ridge length (m)	Longueur du faîtage (m)
-	Click the two ends of the cut line across the plan, so that it goes through the walls, slabs, columns and beams to show.	Clique les deux extrémités de la ligne de coupe à travers le plan, pour qu'elle passe par les murs, dalles, poteaux et poutres à montrer.
-	Click where the section goes, or press Enter to put it to the right of the drawing.	Clique l'endroit où va la coupe, ou Entrée pour la mettre à droite du dessin.
+	Click the two ends of the cut line across the plan, so that it goes through the walls, slabs, columns and beams to show.	Cliquez les deux extrémités de la ligne de coupe à travers le plan, pour qu'elle passe par les murs, dalles, poteaux et poutres à montrer.
+	Click where the section goes, or press Enter to put it to the right of the drawing.	Cliquez l'endroit où va la coupe, ou Entrée pour la mettre à droite du dessin.
 	The cut walls are drawn with their openings, with the slabs, steel columns and beams and false ceilings at their elevations, and the levels in the margin.	Les murs coupés sont dessinés avec leurs ouvertures, avec les dalles, poteaux et poutres en acier et faux plafonds à leur cote, et les niveaux en marge.
-	It is a picture made now: draw a new section after changing the plan. Slopes are not drawn.	C'est une image faite maintenant : redessine une coupe après avoir changé le plan. Les pentes ne sont pas dessinées.
+	It is a picture made now: draw a new section after changing the plan. Slopes are not drawn.	C'est une image faite maintenant : redessinez une coupe après avoir changé le plan. Les pentes ne sont pas dessinées.
 	Building Section	Coupe
 	Concrete (mm)	Béton (mm)
 	Outside	Extérieur
@@ -3275,7 +3275,7 @@ echo	{a}: the section drawn ({b} mm²) is below the {c} mm² of copper that a po
 echo	{a} style(s) ask for a linetype that has no equal here: the object's is kept.	{a} style(s) demandent un type de ligne sans équivalent ici : celui de l'objet est gardé.
 echo	The table scales the linetypes by {a}: this is not applied.	La table met les types de ligne à l'échelle {a} : ce n'est pas appliqué.
 echo	Only the first {a} styles are read.	Seuls les {a} premiers styles sont lus.
-echo	stylesmanager: plot style table `{a}` already exists	La table de styles de tracé « {a} » existe déjà : renomme ou supprime d'abord celle qui est là.
+echo	stylesmanager: plot style table `{a}` already exists	La table de styles de tracé « {a} » existe déjà : renommez ou supprimez d'abord celle qui est là.
 echo	Curtain wall {a}: {b} m, {c} panels, {d} m²	Mur-rideau {a} : {b} m, {c} panneaux, {d} m²
 echo	Current settings: Tile = {a} x {b} mm, Underside = {c} m	Paramètres actuels : Dalle = {a} x {b} mm, Sous-face = {c} m
 echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m²	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m²
@@ -4007,7 +4007,7 @@ echo	{a}: the Save As dialog was cancelled; the drawing was downloaded instead.	
 echo	{a} could not be written ({b}); it was downloaded instead.	{a} n'a pas pu être écrit ({b}) ; il a été téléchargé à la place.
 echo	{a} could not be saved: {b}	{a} n'a pas pu être enregistré : {b}
 	writing the file was not allowed	l'écriture du fichier n'a pas été autorisée
-echo	{a}: the browser no longer knows this file; open it with File > Open.	{a} : le navigateur ne connaît plus ce fichier ; ouvre-le avec Fichier > Ouvrir.
+echo	{a}: the browser no longer knows this file; open it with File > Open.	{a} : le navigateur ne connaît plus ce fichier ; ouvrez-le avec Fichier > Ouvrir.
 echo	{a}: access to the file was not allowed.	{a} : l'accès au fichier n'a pas été autorisé.
 echo	{a} could not be read: {b}	{a} n'a pas pu être lu : {b}
 echo	A file could not be read: {a}	Un fichier n'a pas pu être lu : {a}
@@ -4624,48 +4624,48 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Elbow or fitting	Coude ou raccord
 	Ducts (round or rectangular)	Gaines (circulaires ou rectangulaires)
 	Runs: one by one	Tronçons : un par un
-	Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list.	Tous les tronçons trouvés sur les calques cochés : change leur type, leur taille ou leur air, ou écarte-les. Choisis un objet sur le plan pour retrouver son tronçon dans la liste.
-	No run yet: tick a layer, or pick an object on the drawing.	Aucun tronçon : coche un calque ou choisis un objet sur le plan.
+	Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list.	Tous les tronçons trouvés sur les calques cochés : changez leur type, leur taille ou leur air, ou écartez-les. Choisissez un objet sur le plan pour retrouver son tronçon dans la liste.
+	No run yet: tick a layer, or pick an object on the drawing.	Aucun tronçon : cochez un calque ou choisissez un objet sur le plan.
 	Layer's	Celui du calque
-	{n} more runs: use the search to find them.	{n} tronçons de plus : utilise la recherche pour les trouver.
+	{n} more runs: use the search to find them.	{n} tronçons de plus : utilisez la recherche pour les trouver.
 	Keep	Garder
 	What this tool does	À quoi sert cet outil
 	It turns a plan drawn in other software (lines, polylines, blocks, texts) into CADCraft HVAC objects: ducts, pipes, refrigerant links, terminals, units and accessories.	Il transforme un plan dessiné dans un autre logiciel (lignes, polylignes, blocs, textes) en objets CVC de CADCraft : gaines, tubes, liaisons frigorifiques, bouches, appareils et accessoires.
 	It works the way a person reads a plan: two parallel lines are one duct, a green dotted line with a size beside it is a refrigerant link, a block called « Bouche de soufflage » is a supply terminal. Names help, but what is drawn comes first.	Il lit le plan comme le ferait une personne : deux lignes parallèles forment une gaine, une ligne verte en pointillés avec une taille à côté est une liaison frigorifique, un bloc appelé « Bouche de soufflage » est une bouche de soufflage. Les noms aident, mais ce qui est dessiné passe avant.
-	Nothing is lost: your original drawing stays where it is, the new objects are added, and one Undo removes the whole conversion.	Rien n'est perdu : ton dessin d'origine reste en place, les nouveaux objets sont ajoutés, et un seul Annuler supprime toute la conversion.
+	Nothing is lost: your original drawing stays where it is, the new objects are added, and one Undo removes the whole conversion.	Rien n'est perdu : votre dessin d'origine reste en place, les nouveaux objets sont ajoutés, et un seul Annuler supprime toute la conversion.
 	Before you start	Avant de commencer
-	- Open your plan in CADCraft, preferably a copy of it. DWG, DXF and the other formats CADCraft opens all work.	- Ouvre ton plan dans CADCraft, de préférence une copie. DWG, DXF et les autres formats que CADCraft ouvre fonctionnent tous.
-	- Only the layers that are on are read. Turn off (or freeze) the layers you do not want converted, for example the ones that already hold CADCraft objects.	- Seuls les calques allumés sont lus. Éteins (ou gèle) les calques que tu ne veux pas convertir, par exemple ceux qui contiennent déjà des objets CADCraft.
+	- Open your plan in CADCraft, preferably a copy of it. DWG, DXF and the other formats CADCraft opens all work.	- Ouvrez votre plan dans CADCraft, de préférence une copie. DWG, DXF et les autres formats que CADCraft ouvre fonctionnent tous.
+	- Only the layers that are on are read. Turn off (or freeze) the layers you do not want converted, for example the ones that already hold CADCraft objects.	- Seuls les calques allumés sont lus. Éteignez (ou gelez) les calques que vous ne voulez pas convertir, par exemple ceux qui contiennent déjà des objets CADCraft.
 	- Only model space is read. Walls are not converted by this tool.	- Seul l'espace objet est lu. Les murs ne sont pas convertis par cet outil.
-	- The unit is found by itself (millimetres, centimetres or metres). If it looks wrong, choose it in the « Drawn in » list.	- L'unité est trouvée toute seule (millimètres, centimètres ou mètres). Si elle semble fausse, choisis-la dans la liste « Dessiné en ».
+	- The unit is found by itself (millimetres, centimetres or metres). If it looks wrong, choose it in the « Drawn in » list.	- L'unité est trouvée toute seule (millimètres, centimètres ou mètres). Si elle semble fausse, choisissez-la dans la liste « Dessiné en ».
 	Open the window	Ouvrir la fenêtre
-	Menu Draw > HVAC > Convert Existing Drawing, or type DUCTCONVERT.	Menu Dessin > CVC > Convertir un plan existant, ou tape DUCTCONVERT.
+	Menu Draw > HVAC > Convert Existing Drawing, or type DUCTCONVERT.	Menu Dessin > CVC > Convertir un plan existant, ou tapez DUCTCONVERT.
 	If objects are selected when you open it, their layers are already ticked. Later, clicking an object on the drawing ticks its layer (or its block, or finds its run) by itself.	Si des objets sont sélectionnés à l'ouverture, leurs calques sont déjà cochés. Ensuite, cliquer sur un objet du plan coche son calque (ou son bloc, ou retrouve son tronçon) tout seul.
-	Every layer of the plan is a row. Tick the layers to convert; « Tick all shown » ticks what the search shows, « Only layers with ducts » hides the others.	Chaque calque du plan est une ligne. Coche les calques à convertir ; « Cocher les affichés » coche ce que la recherche montre, « Seulement les calques avec gaines » masque les autres.
+	Every layer of the plan is a row. Tick the layers to convert; « Tick all shown » ticks what the search shows, « Only layers with ducts » hides the others.	Chaque calque du plan est une ligne. Cochez les calques à convertir ; « Cocher les affichés » coche ce que la recherche montre, « Seulement les calques avec gaines » masque les autres.
 	« Convert as » tells what the layer holds: ducts (round or rectangular, found by their width), a pipe service, or a refrigerant link. « Auto » reads the drawing: a width that is a standard diameter is a round duct, a larger one a rectangular duct.	« Convertir en » dit ce que contient le calque : des gaines (rondes ou rectangulaires, trouvées d'après leur largeur), un réseau de tubes ou une liaison frigorifique. « Auto » lit le dessin : une largeur qui est un diamètre standard donne une gaine ronde, une largeur plus grande une gaine rectangulaire.
 	« Air » is the way the air goes (supply, extract, fresh air, exhaust) and « Size if unlabelled » is the height given to a rectangular duct that has no label. A label such as 500x300 beside a duct always wins.	« Sens de l'air » est le sens de l'air (soufflage, reprise, air neuf, rejet) et « Taille sans étiquette » est la hauteur donnée à une gaine rectangulaire sans étiquette. Une étiquette comme 500x300 à côté d'une gaine l'emporte toujours.
-	The table under the list counts what the ticked layers would give, before anything is drawn: it is a preview. To change one run only, use the Runs tab.	Le tableau sous la liste compte ce que les calques cochés donneraient, avant que rien ne soit dessiné : c'est un aperçu. Pour changer un seul tronçon, utilise l'onglet Tronçons.
+	The table under the list counts what the ticked layers would give, before anything is drawn: it is a preview. To change one run only, use the Runs tab.	Le tableau sous la liste compte ce que les calques cochés donneraient, avant que rien ne soit dessiné : c'est un aperçu. Pour changer un seul tronçon, utilisez l'onglet Tronçons.
 	The Layers tab changes a whole layer at once. The Runs tab lists every run found on the ticked layers, so you can change just one.	L'onglet Calques change un calque entier d'un coup. L'onglet Tronçons liste chaque tronçon trouvé sur les calques cochés, pour n'en changer qu'un.
-	- Keep: untick a run to leave it out.	- Garder : décoche un tronçon pour l'écarter.
-	- Convert as: change its type, for example a run found round that is really rectangular.	- Convertir en : change son type, par exemple un tronçon trouvé rond qui est en fait rectangulaire.
-	- Size: type the size (Ø250, 500x300). The grey text is the size that was detected.	- Taille : tape la taille (Ø250, 500x300). Le texte gris est la taille détectée.
+	- Keep: untick a run to leave it out.	- Garder : décochez un tronçon pour l'écarter.
+	- Convert as: change its type, for example a run found round that is really rectangular.	- Convertir en : changez son type, par exemple un tronçon trouvé rond qui est en fait rectangulaire.
+	- Size: type the size (Ø250, 500x300). The grey text is the size that was detected.	- Taille : tapez la taille (Ø250, 500x300). Le texte gris est la taille détectée.
 	- Air: the way the air goes in this run only.	- Sens de l'air : le sens de l'air de ce tronçon seulement.
 	- Show: zooms on the run on the drawing.	- Afficher : zoome sur le tronçon dans le dessin.
-	Pick an object on the drawing and the list scrolls to its run, which is shown in colour.	Choisis un objet sur le plan : la liste défile jusqu'à son tronçon, qui est mis en couleur.
+	Pick an object on the drawing and the list scrolls to its run, which is shown in colour.	Choisissez un objet sur le plan : la liste défile jusqu'à son tronçon, qui est mis en couleur.
 	Terminals, units and accessories are usually blocks. Each block name is a row with the number of times it is inserted, and what CADCraft thinks it is.	Les bouches, appareils et accessoires sont le plus souvent des blocs. Chaque nom de bloc est une ligne, avec le nombre de fois où il est inséré et ce que CADCraft pense qu'il est.
-	Choose what it becomes: supply or extract terminal, indoor or outdoor unit, damper, fire damper, silencer and so on. « Elbow or fitting » is for elbows, tees and reducers drawn as blocks: they are not created, they only give their air direction to the ducts they sit on.	Choisis ce qu'il devient : bouche de soufflage ou de reprise, unité intérieure ou extérieure, clapet, clapet coupe-feu, silencieux, etc. « Coude ou raccord » sert aux coudes, tés et réductions dessinés en blocs : ils ne sont pas créés, ils donnent seulement leur sens d'air aux gaines sur lesquelles ils sont posés.
-	« Save as new model » keeps the block in your library, so the next plan uses it as it is.	« Enregistrer comme nouveau modèle » garde le bloc dans ta bibliothèque, pour que le prochain plan l'utilise tel quel.
-	Convert the ducts first or at the same time: an accessory is placed on a duct, and « Connect the new terminals with flexible ducts » joins each new terminal to the nearest duct.	Convertis les gaines avant ou en même temps : un accessoire se pose sur une gaine, et « Raccorder les nouvelles bouches en souple » relie chaque nouvelle bouche à la gaine la plus proche.
+	Choose what it becomes: supply or extract terminal, indoor or outdoor unit, damper, fire damper, silencer and so on. « Elbow or fitting » is for elbows, tees and reducers drawn as blocks: they are not created, they only give their air direction to the ducts they sit on.	Choisissez ce qu'il devient : bouche de soufflage ou de reprise, unité intérieure ou extérieure, clapet, clapet coupe-feu, silencieux, etc. « Coude ou raccord » sert aux coudes, tés et réductions dessinés en blocs : ils ne sont pas créés, ils donnent seulement leur sens d'air aux gaines sur lesquelles ils sont posés.
+	« Save as new model » keeps the block in your library, so the next plan uses it as it is.	« Enregistrer comme nouveau modèle » garde le bloc dans votre bibliothèque, pour que le prochain plan l'utilise tel quel.
+	Convert the ducts first or at the same time: an accessory is placed on a duct, and « Connect the new terminals with flexible ducts » joins each new terminal to the nearest duct.	Convertissez les gaines avant ou en même temps : un accessoire se pose sur une gaine, et « Raccorder les nouvelles bouches en souple » relie chaque nouvelle bouche à la gaine la plus proche.
 	Convert, then check	Convertir, puis vérifier
-	Press « Convert ». The new objects are drawn over the plan, on CADCraft's own HVAC layers. Turn the original layers off to see only the result: if the layers CADCraft uses are off, turn them on.	Appuie sur « Convertir ». Les nouveaux objets sont dessinés par-dessus le plan, sur les calques CVC propres à CADCraft. Éteins les calques d'origine pour ne voir que le résultat : si les calques utilisés par CADCraft sont éteints, allume-les.
+	Press « Convert ». The new objects are drawn over the plan, on CADCraft's own HVAC layers. Turn the original layers off to see only the result: if the layers CADCraft uses are off, turn them on.	Appuiez sur « Convertir ». Les nouveaux objets sont dessinés par-dessus le plan, sur les calques CVC propres à CADCraft. Éteignez les calques d'origine pour ne voir que le résultat : si les calques utilisés par CADCraft sont éteints, allumez-les.
 	- Elbows are drawn where two runs turn, tees where a branch stops on a run, and a reducer where the size changes, past the tee when there is one.	- Les coudes sont dessinés là où deux tronçons tournent, les tés là où une branche s'arrête sur un tronçon, et une réduction là où la taille change, après le té s'il y en a un.
-	- A label that disagrees with the size measured on the drawing is listed under the table with its position: look at these first.	- Une étiquette qui n'est pas d'accord avec la taille mesurée sur le dessin est listée sous le tableau avec sa position : regarde celles-là en premier.
+	- A label that disagrees with the size measured on the drawing is listed under the table with its position: look at these first.	- Une étiquette qui n'est pas d'accord avec la taille mesurée sur le dessin est listée sous le tableau avec sa position : regardez celles-là en premier.
 	- What could not be placed (for example an accessory that is not on a duct) is reported in a message under the table.	- Ce qui n'a pas pu être placé (par exemple un accessoire qui n'est pas sur une gaine) est signalé dans un message sous le tableau.
 	Good to know	À savoir
-	- Lines that are not parallel to a partner (a single line) are read as pipes, only on a layer you set as a pipe.	- Les traits sans partenaire parallèle (un trait seul) sont lus comme des tubes, uniquement sur un calque que tu as réglé sur un réseau de tubes.
+	- Lines that are not parallel to a partner (a single line) are read as pipes, only on a layer you set as a pipe.	- Les traits sans partenaire parallèle (un trait seul) sont lus comme des tubes, uniquement sur un calque que vous avez réglé sur un réseau de tubes.
 	- A duct drawn with its axis line (two edges and a line between them) is one duct, not three.	- Une gaine dessinée avec son axe (deux bords et un trait entre eux) est une seule gaine, pas trois.
-	- A drawing in which a duct is made of broken or very short lines can give runs cut in pieces: use the Runs tab to leave the pieces out or change them.	- Un dessin où une gaine est faite de traits coupés ou très courts peut donner des tronçons en morceaux : utilise l'onglet Tronçons pour écarter les morceaux ou les changer.
-	- Run the conversion a second time on the same plan and you get the objects twice: Undo first.	- Lance la conversion une seconde fois sur le même plan et tu auras les objets en double : fais Annuler d'abord.
+	- A drawing in which a duct is made of broken or very short lines can give runs cut in pieces: use the Runs tab to leave the pieces out or change them.	- Un dessin où une gaine est faite de traits coupés ou très courts peut donner des tronçons en morceaux : utilisez l'onglet Tronçons pour écarter les morceaux ou les changer.
+	- Run the conversion a second time on the same plan and you get the objects twice: Undo first.	- Lancez la conversion une seconde fois sur le même plan et vous aurez les objets en double : faites Annuler d'abord.
 	Convert Existing Drawing: Guide	Convertir un plan existant : guide
 	Convert Existing Drawing Guide	Guide de la conversion d'un plan existant
 	Open the Convert window	Ouvrir la fenêtre de conversion
@@ -4675,7 +4675,7 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Not found: type it	Non trouvée : à saisir
 	Keep the originals visible	Garder les originaux visibles
 	Automatic conversion	Conversion automatique
-	Ticks every layer with ducts or pipes and every block the window recognises, so that Convert makes everything. What is doubtful is listed: fix it on the Runs or Blocks tab, or leave it.	Coche tous les calques avec des gaines ou des tubes et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : corrige-le dans Tronçons ou Blocs, ou laisse-le.
+	Ticks every layer with ducts or pipes and every block the window recognises, so that Convert makes everything. What is doubtful is listed: fix it on the Runs or Blocks tab, or leave it.	Cochez tous les calques avec des gaines ou des tubes et tous les blocs reconnus : « Convertir » fait tout. Ce qui est douteux est listé : corrigez-le dans Tronçons ou Blocs, ou laissez-le.
 	Analyse the drawing again	Analyser de nouveau le plan
 	Nothing to convert was found.	Rien à convertir n'a été trouvé.
 	Fix in Runs	Corriger dans Tronçons
@@ -4855,7 +4855,7 @@ echo	Outdoor group: {a}	Groupe extérieur : {a}
 	Convert Lines to Walls	Convertir les traits en murs
 	Convert the walls of the plan	Convertir les murs du plan
 	Every layer shown	Tous les calques affichés
-	Turn off the layers that are not walls first, then the walls are read on every layer left on, whatever its name.	Éteins d'abord les calques qui ne sont pas des murs : les murs sont alors lus sur tous les calques restés allumés, quel que soit leur nom.
+	Turn off the layers that are not walls first, then the walls are read on every layer left on, whatever its name.	Éteignez d'abord les calques qui ne sont pas des murs : les murs sont alors lus sur tous les calques restés allumés, quel que soit leur nom.
 	For a plan drawn elsewhere: each pair of parallel lines 5 to 70 cm apart becomes a CADCraft wall as thick, the lines left as they are.	Pour un plan venu d'un autre logiciel : chaque paire de traits parallèles écartés de 5 à 70 cm devient un mur CADCraft de cette épaisseur, les traits restent tels quels.
 	Walls made: {n} ({m} m); give their layers in Wall Styles for their U	Murs créés : {n} ({m} m) ; indiquez leurs couches dans Styles de murs pour leur U
 echo	Walls found: {a} ({b} thicknesses)	Murs trouvés : {a} ({b} épaisseurs)
@@ -4882,8 +4882,8 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Import Attribute Values...	Importer les valeurs d'attributs...
 	Check Parallel	Vérifier le parallélisme
 	List Fonts	Lister les polices
-	Each layer is read by its name: walls, roof, slabs, columns, beams, furniture, ducts, pipes… The column Detected as says what was understood, with a warning mark when it is doubtful; change Convert as to correct it. Ducts are two parallel lines, pipes and refrigerant links one.	Chaque calque est lu par son nom : murs, toit, dalles, poteaux, poutres, mobilier, gaines, tuyaux… La colonne Détecté comme dit ce qui a été compris, avec un ⚠ quand c'est douteux ; change Convertir en pour corriger. Les gaines sont deux lignes parallèles, les tuyaux et liaisons frigorifiques une seule.
-	Doors, windows, furniture, sanitary fixtures, columns, terminals, units and duct accessories drawn as blocks. A block that says nothing of itself is taken from its layer. Convert the ducts first or at the same time: an accessory sits on a duct.	Portes, fenêtres, mobilier, appareils sanitaires, poteaux, bouches, appareils et accessoires de gaine dessinés en blocs. Un bloc dont le nom ne dit rien est pris d'après son calque. Convertis les gaines d'abord ou en même temps : un accessoire se pose sur une gaine.
+	Each layer is read by its name: walls, roof, slabs, columns, beams, furniture, ducts, pipes… The column Detected as says what was understood, with a warning mark when it is doubtful; change Convert as to correct it. Ducts are two parallel lines, pipes and refrigerant links one.	Chaque calque est lu par son nom : murs, toit, dalles, poteaux, poutres, mobilier, gaines, tuyaux… La colonne Détecté comme dit ce qui a été compris, avec un ⚠ quand c'est douteux ; changez Convertir en pour corriger. Les gaines sont deux lignes parallèles, les tuyaux et liaisons frigorifiques une seule.
+	Doors, windows, furniture, sanitary fixtures, columns, terminals, units and duct accessories drawn as blocks. A block that says nothing of itself is taken from its layer. Convert the ducts first or at the same time: an accessory sits on a duct.	Portes, fenêtres, mobilier, appareils sanitaires, poteaux, bouches, appareils et accessoires de gaine dessinés en blocs. Un bloc dont le nom ne dit rien est pris d'après son calque. Convertissez les gaines d'abord ou en même temps : un accessoire se pose sur une gaine.
 	Detected as	Détecté comme
 	Not recognised	Non reconnu
 	Leave as it is	Laisser tel quel
@@ -4907,18 +4907,18 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Nothing in the name says what it is	Rien dans le nom ne dit ce que c'est
 	Taken from what it holds, not from its name	Déduit de son contenu, pas de son nom
 	{layer}: {why}	{layer} : {why}
-	{n} layers are not recognised and stay as they are: choose what each is on the Layers tab	{n} calques ne sont pas reconnus et restent tels quels : choisis ce que chacun est dans l'onglet Calques
+	{n} layers are not recognised and stay as they are: choose what each is on the Layers tab	{n} calques ne sont pas reconnus et restent tels quels : choisissez ce que chacun est dans l'onglet Calques
 	{label}: {made} made, {skipped} left as they were	{label} : {made} créés, {skipped} laissés tels quels
 	No pair of parallel lines faces another: nothing looks like a wall.	Aucune paire de lignes parallèles ne se fait face : rien ne ressemble à un mur.
 	Some doors were known by their swing alone, on a layer whose name does not say it.	Des portes ont été reconnues à leur seul arc d'ouverture, sur un calque dont le nom ne le dit pas.
 	Each line is a curtain wall of the default height.	Chaque ligne est un mur-rideau de la hauteur par défaut.
-	Each outline is a floor slab: set its thickness in Edit Slab.	Chaque contour est une dalle de plancher : règle son épaisseur dans Modifier la dalle.
-	The roofs are gable roofs of 30 degrees: set each in Edit Roof.	Les toits sont à deux pentes de 30 degrés : règle chacun dans Modifier le toit.
-	The ceilings have the default tile: set each in its properties.	Les plafonds ont la dalle par défaut : règle chacun dans ses propriétés.
+	Each outline is a floor slab: set its thickness in Edit Slab.	Chaque contour est une dalle de plancher : réglez son épaisseur dans Modifier la dalle.
+	The roofs are gable roofs of 30 degrees: set each in Edit Roof.	Les toits sont à deux pentes de 30 degrés : réglez chacun dans Modifier le toit.
+	The ceilings have the default tile: set each in its properties.	Les plafonds ont la dalle par défaut : réglez chacun dans ses propriétés.
 	The railings have the default height.	Les garde-corps ont la hauteur par défaut.
-	The columns have the default section: give each its own in Edit Structure.	Les poteaux ont la section par défaut : donne à chacun la sienne dans Modifier la structure.
+	The columns have the default section: give each its own in Edit Structure.	Les poteaux ont la section par défaut : donnez à chacun la sienne dans Modifier la structure.
 	No circle, small outline or block to make a column from.	Ni cercle, ni petit contour, ni bloc pour faire un poteau.
-	Each piece is the model of the catalogue nearest in size to its block or outline: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc ou de son contour : change-le dans Modifier le mobilier.
+	Each piece is the model of the catalogue nearest in size to its block or outline: change it in Edit Furniture.	Chaque meuble est le modèle du catalogue le plus proche en taille de son bloc ou de son contour : changez-le dans Modifier le mobilier.
 	Convert Plan	Convertir un plan
 	Ceiling	Plafond
 	Cut tiles	Dalles coupées
@@ -4989,14 +4989,14 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Wall pieces found, by thickness	Morceaux de mur trouvés, par épaisseur
 	{style} (no library style is near)	{style} (aucun style de la bibliothèque n'est proche)
 	Wall style for {t} mm	Style de mur pour {t} mm
-	Convert the walls first: doors and windows are put on walls, and the drawing has none.	Convertis d'abord les murs : les portes et les fenêtres se posent sur des murs, et le dessin n'en a aucun.
-	There is no wall in the drawing: convert the walls first, doors and windows are put on them.	Il n'y a aucun mur dans le dessin : convertis d'abord les murs, les portes et les fenêtres se posent dessus.
+	Convert the walls first: doors and windows are put on walls, and the drawing has none.	Convertissez d'abord les murs : les portes et les fenêtres se posent sur des murs, et le dessin n'en a aucun.
+	There is no wall in the drawing: convert the walls first, doors and windows are put on them.	Il n'y a aucun mur dans le dessin : convertissez d'abord les murs, les portes et les fenêtres se posent dessus.
 	Some objects were not converted: their layer was left on.	Certains objets n'ont pas été convertis : leur calque est resté affiché.
-	Doors and windows drawn as lines were made from their shapes: check the side each opens to.	Les portes et fenêtres dessinées en traits ont été faites d'après leurs formes : vérifie le côté où chacune s'ouvre.
+	Doors and windows drawn as lines were made from their shapes: check the side each opens to.	Les portes et fenêtres dessinées en traits ont été faites d'après leurs formes : vérifiez le côté où chacune s'ouvre.
 	Existing	Existant
 	To demolish	À démolir
 	Select the {t} mm pieces on the drawing	Sélectionner sur le dessin les morceaux de {t} mm
-	Some were not converted and are hidden with their layer: turn it on to see them.	Certains n'ont pas été convertis et sont cachés avec leur calque : affiche-le pour les voir.
+	Some were not converted and are hidden with their layer: turn it on to see them.	Certains n'ont pas été convertis et sont cachés avec leur calque : affichez-le pour les voir.
 	Lines alone as walls of (mm, 0 = leave them)	Traits seuls en murs de (mm, 0 = les laisser)
 	Mirrored (other side)	Inversé (autre côté)
 	Component	Composant
@@ -5196,7 +5196,6 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	EPDM membrane	Membrane EPDM
 	Bitumen felt	Bitume
 	White PVC membrane	Membrane PVC blanche
-	Gravel	Gravier
 	Planted roof	Toiture végétalisée
 	Oak parquet	Parquet chêne
 	Walnut parquet	Parquet noyer
@@ -5244,7 +5243,7 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Generic 500 Wc	Générique 500 Wc
 	Generic 580 Wc	Générique 580 Wc
 	Generic 380 Wc, 72 cells	Générique 380 Wc, 72 cellules
-	Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them.	Les fenêtres dessinées en traits ont été faites dans les vides des murs avec l'allège et la hauteur habituelles, qu'un plan ne donne pas : vérifie-les.
+	Windows drawn as lines were made in the gaps of the walls with the usual sill and height, which a plan does not give: check them.	Les fenêtres dessinées en traits ont été faites dans les vides des murs avec l'allège et la hauteur habituelles, qu'un plan ne donne pas : vérifiez-les.
 	The window layers hold no window that could be made: no gap of the walls has window lines across it.	Les calques de fenêtres ne donnent aucune fenêtre : aucun vide de mur n'est traversé par des traits de fenêtre.
 	String inverter	Onduleur de chaîne
 	Hybrid inverter	Onduleur hybride
@@ -5375,12 +5374,12 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Search Again	Chercher à nouveau
 	No duct, pipe or trunking goes through another object.	Aucune gaine, aucun tuyau et aucune goulotte ne traverse un autre objet.
 	{n} conflicts	{n} conflits
-	{n} of them stand on a height nobody gave: the usual one was taken. Give the runs their altitude to be sure.	Pour {n} d'entre eux, une hauteur n'est pas renseignée : la hauteur habituelle a été prise. Donne leur altitude aux réseaux pour en être sûr.
+	{n} of them stand on a height nobody gave: the usual one was taken. Give the runs their altitude to be sure.	Pour {n} d'entre eux, une hauteur n'est pas renseignée : la hauteur habituelle a été prise. Donnez leur altitude aux réseaux pour en être sûr.
 	Only where the heights are known	Seulement ceux dont les hauteurs sont connues
 	? : a height was not given, the usual one was taken	? : une hauteur n'est pas renseignée, la hauteur habituelle a été prise
 	Open: {kind}	Ouvrir : {kind}
 	Update 2D Views	Mettre à jour les vues 2D
-	Draws again the 2D drawings of views from the building as it is now; what you drew over them stays.	Redessine les dessins 2D des vues d'après le bâtiment tel qu'il est maintenant ; ce que tu as dessiné par-dessus reste.
+	Draws again the 2D drawings of views from the building as it is now; what you drew over them stays.	Redessine les dessins 2D des vues d'après le bâtiment tel qu'il est maintenant ; ce que vous avez dessiné par-dessus reste.
 	{n} 2D views updated.	{n} vues 2D mises à jour.
 	Height above the floor	Hauteur au-dessus du sol
 	Set	Appliquer
@@ -5411,7 +5410,7 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Convert what is sure ({layers} layers, {blocks} blocks)	Convertir ce qui est sûr ({layers} calques, {blocks} blocs)
 	Convert what is ticked ({layers} layers, {blocks} blocks)	Convertir ce qui est coché ({layers} calques, {blocks} blocs)
 	What the window is sure of is ticked: Convert makes it. What is doubtful is listed below: tick it if it is right, choose its air, or correct it under Set in detail.	Ce dont la fenêtre est sûre est coché : Convertir le crée. Ce qui est douteux est listé dessous : cochez-le si c'est juste, choisissez son air, ou corrigez-le sous « Régler en détail ».
-	The window opens on the automatic conversion: what it is sure of is already ticked, what is doubtful waits for your tick. The tabs below are under « Set in detail ».	La fenêtre s'ouvre sur la conversion automatique : ce dont elle est sûre est déjà coché, ce qui est douteux attend ta coche. Les onglets ci-dessous sont sous « Régler en détail ».
+	The window opens on the automatic conversion: what it is sure of is already ticked, what is doubtful waits for your tick. The tabs below are under « Set in detail ».	La fenêtre s'ouvre sur la conversion automatique : ce dont elle est sûre est déjà coché, ce qui est douteux attend votre coche. Les onglets ci-dessous sont sous « Régler en détail ».
 	Doors or windows with no wall under them	Portes ou fenêtres sans mur dessous
 	Doors or windows that do not fit in their wall	Portes ou fenêtres qui ne tiennent pas dans leur mur
 	Shapes nothing could be made of	Formes dont rien n'a pu être fait
@@ -5422,7 +5421,7 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Blocks on ventilation layers not converted	Blocs non convertis sur les calques de ventilation
 	Left as they were: go and see	Laissés tels quels : aller voir
 	Show {n} of {all}	Voir {n} sur {all}
-	Goes to it on the plan; click again for the next one.	Va le montrer sur le plan ; clique encore pour le suivant.
+	Goes to it on the plan; click again for the next one.	Va le montrer sur le plan ; cliquez encore pour le suivant.
 	Walls and structure	Murs et structure
 	Floors, ceilings, roofs	Dalles, plafonds, toits
 	Furniture and fixtures	Mobilier et sanitaires
@@ -5433,7 +5432,7 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Show in colours on the plan	Voir en couleurs sur le plan
 	Each object in the colour of what it becomes; the rest of the plan is dimmed.	Chaque objet prend la couleur de ce qu'il deviendra ; le reste du plan est estompé.
 	supposed	supposé
-	Nobody gave it: type that of the site.	Personne ne l'a donnée : saisis celle du site.
+	Nobody gave it: type that of the site.	Personne ne l'a donnée : saisissez celle du site.
 	It is right	C'est la bonne
 	Keep this value as that of the site.	Garder cette valeur comme celle du site.
 	The ground (slab on it)	Le sol (dalle sur terre-plein)
@@ -5581,7 +5580,7 @@ echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas p
 	This tab reads CADCraft ducts, pipes, trunking and units: the drawing has none yet.	Cet onglet lit les gaines, tuyaux, goulottes et appareils CADCraft : le dessin n’en a pas encore.
 	Ducts against the structure	Gaines contre la structure
 	Export for Thermal Calculation	Exporter pour un calcul thermique (gbXML)
-	Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings. No calculation program has opened such a file yet: check what it reads.	Écrit un fichier gbXML, lu par la plupart des logiciels de calcul thermique et réglementaire : pièces, murs, fenêtres, portes, planchers et toitures, avec les coefficients U ci-dessus. Calcule d’abord, pour que le fichier ait ces réglages. Aucun logiciel de calcul n’a encore ouvert un tel fichier : vérifier ce qu’il lit.
+	Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings. No calculation program has opened such a file yet: check what it reads.	Écrit un fichier gbXML, lu par la plupart des logiciels de calcul thermique et réglementaire : pièces, murs, fenêtres, portes, planchers et toitures, avec les coefficients U ci-dessus. Calculez d’abord, pour que le fichier ait ces réglages. Aucun logiciel de calcul n’a encore ouvert un tel fichier : vérifier ce qu’il lit.
 	thermal-calculation.xml	calcul-thermique.xml
 	Written: {path}. Rooms: {r}, walls: {w}, doors and windows: {o}, not found in a wall: {l}	Écrit : {path}. Pièces : {r}, murs : {w}, portes et fenêtres : {o}, hors d’un mur : {l}
 	There is no file dialog here: use the GBXMLOUT command with a file name.	Pas de fenêtre de fichier ici : utiliser la commande GBXMLOUT avec un nom de fichier.
@@ -5903,7 +5902,7 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	The spacing is a starting value: confirm it with the support maker's data, then type it in Properties.	L'espacement est une valeur de départ : confirmez-le avec les données du fabricant du support, puis tapez-le dans les Propriétés.
 	Select the runs first.	Sélectionnez d'abord les tronçons.
 	The spacing of supports is 100 to 20000 mm.	L'espacement des supports est de 100 à 20000 mm.
-	Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.	Sélectionne les gaines, les tuyaux ou les chemins de câbles, puis Entrée : chacun prend son support habituel, un collier pour ce qui est rond, un trapèze pour le reste.
+	Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.	Sélectionnez les gaines, les tuyaux ou les chemins de câbles, puis Entrée : chacun prend son support habituel, un collier pour ce qui est rond, un trapèze pour le reste.
 	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	Avant Entrée, Kind choisit le support et Spacing la plus grande distance entre deux supports, en mètres ; Delete les enlève.
 	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	Sans espacement tapé, une valeur de départ est utilisée et marquée « à confirmer » : la bonne vient du fabricant du support et de la norme.
 	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	Les supports appartiennent au tronçon : ils le suivent quand on le déplace, l'allonge ou change sa taille. Les Propriétés les modifient.
@@ -5956,10 +5955,10 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	an older .xls workbook: save it again as .xlsx or .csv	un ancien classeur .xls : enregistrez-le de nouveau en .xlsx ou en .csv
 	the workbook is damaged, or too large	le classeur est abîmé ou trop grand
 	the workbook is empty	le classeur est vide
-	Choose the table of your supplier, a .csv or .xlsx file with one model on each row.	Choisis le tableau de ton fournisseur, un fichier .csv ou .xlsx avec un modèle par ligne.
-	The columns are found from their headings, in French or in English; correct on the left what was taken wrong.	Les colonnes sont trouvées d'après leurs titres, en français ou en anglais ; corrige à gauche ce qui a été mal pris.
+	Choose the table of your supplier, a .csv or .xlsx file with one model on each row.	Choisissez le tableau de votre fournisseur, un fichier .csv ou .xlsx avec un modèle par ligne.
+	The columns are found from their headings, in French or in English; correct on the left what was taken wrong.	Les colonnes sont trouvées d'après leurs titres, en français ou en anglais ; corrigez à gauche ce qui a été mal pris.
 	The units are read in the headings: mm, cm or m, kW or W, m³/h or l/s. Without one: mm, kW, m³/h and kg.	Les unités sont lues dans les titres : mm, cm ou m, kW ou W, m³/h ou l/s. Sans unité : mm, kW, m³/h et kg.
-	A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.	Une ligne impossible à lire avec certitude est refusée, avec son numéro et la raison : corrige le fichier et choisis-le de nouveau.
+	A row that cannot be read for sure is refused, with its number and the reason: correct the file and choose it again.	Une ligne impossible à lire avec certitude est refusée, avec son numéro et la raison : corrigez le fichier et choisissez-le de nouveau.
 	Import the models: they are kept in this drawing, under My models in this tab and in Properties, Model.	Importe les modèles : ils restent dans ce dessin, dans Mes modèles de cet onglet et dans Propriétés, Modèle.
 	Schedule	Nomenclature
 	Schedule...	Nomenclature...
@@ -6044,7 +6043,8 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	Steel deck	Bac acier
 	Vapour barrier	Pare-vapeur
 	Polyurethane	Polyuréthane
-	The thickness of a slab with a style is that of its layers: change the style, or take it off.	L'épaisseur d'une dalle qui a un style est celle de ses couches : change le style, ou enlève-le.
+	Gravel	Gravier
+	The thickness of a slab with a style is that of its layers: change the style, or take it off.	L'épaisseur d'une dalle qui a un style est celle de ses couches : changez le style, ou enlevez-le.
 	Only a roof slab has an overhang.	Seule une dalle de toiture a un débord.
 echo	Slab style: {a}	Style de dalle : {a}
 echo	Slab styles: {a}	Styles de dalles : {a}
@@ -6150,11 +6150,11 @@ echo	Doors with their own values: U {a} W/(m².K) ({b}), {c} m²	Portes qui ont 
 	Prefix	Préfixe
 	Renumber	Renuméroter
 echo	{a} run(s) changed, {b} piece(s) marked.	{a} tronçon(s) modifié(s), {b} pièce(s) repérée(s).
-	Select the ducts to prepare for the workshop, or press Enter to take them all.	Sélectionne les gaines à préparer pour l'atelier, ou Entrée pour les prendre toutes.
+	Select the ducts to prepare for the workshop, or press Enter to take them all.	Sélectionnez les gaines à préparer pour l'atelier, ou Entrée pour les prendre toutes.
 	Each run gets a mark, D12, and its pieces a number: D12-1, D12-2. The lengths are cut at the joints drawn; elbows, reducers and offsets have theirs.	Chaque tronçon reçoit un repère, D12, et ses pièces un numéro : D12-1, D12-2. Les longueurs sont coupées aux joints dessinés ; coudes, réductions et dévoiements ont le leur.
-	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	Relance-le après de nouvelles gaines : les repères déjà donnés restent, et une gaine copiée reçoit le sien. « Renumber » repart de zéro, « Delete » les enlève.
-	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	Pour la liste, ouvre Nomenclature et choisis Pièces à fabriquer ; le métré CVC la met aussi dans le tableur.
-	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	Le poids est celui de la tôle nue, avec une épaisseur indicative : vérifie-le avec ton atelier.
+	Run it again after new ducts: the marks already given stay, and a copied duct gets one of its own. Renumber starts afresh, Delete takes them away.	Relancez-le après de nouvelles gaines : les repères déjà donnés restent, et une gaine copiée reçoit le sien. « Renumber » repart de zéro, « Delete » les enlève.
+	For the list, open Schedule and choose Fabrication pieces; HVAC Quantities puts it in the spreadsheet too.	Pour la liste, ouvrez Nomenclature et choisissez Pièces à fabriquer ; le métré CVC la met aussi dans le tableur.
+	The weight is that of the bare sheet at an indicative thickness: check it with your workshop.	Le poids est celui de la tôle nue, avec une épaisseur indicative : vérifiez-le avec votre atelier.
 	Gas and Compressed Air	Gaz et air comprimé
 	Natural gas (GN)	Gaz naturel (GN)
 	Propane (GP)	Propane (GP)
@@ -6166,18 +6166,18 @@ echo	{a} run(s) changed, {b} piece(s) marked.	{a} tronçon(s) modifié(s), {b} p
 	Compressed air: pressure (bar)	Air comprimé : pression (bar)
 	Compressed air: loss allowed (mbar)	Air comprimé : perte admise (mbar)
 	{service} sized: {n} run(s) for {load}, {loss} mbar lost up to the last end	{service} dimensionné : {n} tronçon(s) pour {load}, {loss} mbar perdus jusqu'au dernier bout
-	Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.	Choisis le gaz, puis clique les points du tuyau, du compteur (ou du dernier détendeur, ou du compresseur) jusqu'aux appareils.
-	In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.	Dans les Propriétés, coche « Part de la source » sur le premier tuyau, et tape à chaque bout libre le débit calorifique de l'appareil en kW, celui de sa plaque, pas sa puissance utile. Pour l'air comprimé, tape l'air libre en m³/h.
+	Choose the gas, then click the points of the pipe from the meter (or the last regulator, or the compressor) to the appliances.	Choisissez le gaz, puis cliquez les points du tuyau, du compteur (ou du dernier détendeur, ou du compresseur) jusqu'aux appareils.
+	In Properties, tick Starts at the source on the first pipe, and type at each free end the heat input of the appliance in kW, the one of its plate, not its useful output. For compressed air, type the free air in m³/h.	Dans les Propriétés, cochez « Part de la source » sur le premier tuyau, et tapez à chaque bout libre le débit calorifique de l'appareil en kW, celui de sa plaque, pas sa puissance utile. Pour l'air comprimé, tapez l'air libre en m³/h.
 	The pipe is steel or copper: Material in Properties.	Le tuyau est en acier ou en cuivre : Matériau dans les Propriétés.
 	Size Pipes finds the smallest sizes that keep the loss up to the last appliance under the limit typed below the tool. The limit is to be confirmed: 1 mbar is only a starting value.	Dimensionner les tuyaux trouve les plus petits diamètres qui gardent la perte jusqu'au dernier appareil sous la limite tapée sous l'outil. Cette limite est à confirmer : 1 mbar n'est qu'une valeur de départ.
 	It is a calculation aid: a gas installation is checked and certified by a qualified professional.	C'est une aide au calcul : une installation de gaz se fait contrôler et certifier par un professionnel qualifié.
 echo	the {a} network loses {b} mbar up to its last end, more than the {c} mbar allowed	le réseau {a} perd {b} mbar jusqu'à son dernier bout, plus que les {c} mbar admis
 	Automatic Route	Tracé automatique
-	Click the start and the end: the duct or the pipe is laid square to the walls, round the beams, columns, units and runs at its altitude. Type its size and its altitude first if they are not right.	Clique le départ et l'arrivée : la gaine ou le tuyau se pose d'équerre avec les murs, en contournant les poutres, poteaux, unités et réseaux à son altitude. Tape d'abord sa taille et son altitude si elles ne conviennent pas.
-	Check the line of settings: a duct or a pipe, its size and its altitude. Choose Pipe, Size or Altitude to change them; the rest is what Duct or Pipe last used.	Vérifie la ligne des paramètres : gaine ou tuyau, taille et altitude. Choisis « Pipe » (tuyau), « Size » (taille) ou « Altitude » pour les changer ; le reste est ce que Gaine ou Tuyauterie a utilisé en dernier.
-	Click the start, then the end. The way is square to the walls and takes the fewest elbows and the fewest holes in the walls.	Clique le départ, puis l'arrivée. Le tracé est d'équerre avec les murs et cherche le moins de coudes et de percements.
+	Click the start and the end: the duct or the pipe is laid square to the walls, round the beams, columns, units and runs at its altitude. Type its size and its altitude first if they are not right.	Cliquez le départ et l'arrivée : la gaine ou le tuyau se pose d'équerre avec les murs, en contournant les poutres, poteaux, unités et réseaux à son altitude. Tapez d'abord sa taille et son altitude si elles ne conviennent pas.
+	Check the line of settings: a duct or a pipe, its size and its altitude. Choose Pipe, Size or Altitude to change them; the rest is what Duct or Pipe last used.	Vérifiez la ligne des paramètres : gaine ou tuyau, taille et altitude. Choisissez « Pipe » (tuyau), « Size » (taille) ou « Altitude » pour les changer ; le reste est ce que Gaine ou Tuyauterie a utilisé en dernier.
+	Click the start, then the end. The way is square to the walls and takes the fewest elbows and the fewest holes in the walls.	Cliquez le départ, puis l'arrivée. Le tracé est d'équerre avec les murs et cherche le moins de coudes et de percements.
 	It goes round the beams, columns, units, ducts, pipes and trays that share its altitude, 50 mm away. A wall is gone through straight, never followed inside.	Il contourne à 50 mm les poutres, poteaux, unités, gaines, tuyaux et chemins de câbles qui sont à la même altitude. Un mur se traverse droit, le tracé ne court jamais dedans.
-	When there is no way at that altitude, nothing is laid and the nearest altitude that has one is given: type it, then click the end again.	S'il n'y a pas de passage à cette altitude, rien n'est posé et l'altitude la plus proche qui en a un est donnée : tape-la, puis clique de nouveau l'arrivée.
+	When there is no way at that altitude, nothing is laid and the nearest altitude that has one is given: type it, then click the end again.	S'il n'y a pas de passage à cette altitude, rien n'est posé et l'altitude la plus proche qui en a un est donnée : tapez-la, puis cliquez de nouveau l'arrivée.
 	What has no altitude cannot be avoided: its number is written after the route. Doors are not looked at.	Ce qui n'a pas d'altitude ne peut pas être évité : le nombre est écrit après le tracé. Les portes ne sont pas regardées.
 	Specify the start of the route	Spécifiez le départ du tracé
 	Specify the end of the route	Spécifiez l'arrivée du tracé
@@ -6214,9 +6214,9 @@ echo	No way at {a} m between these points: something at that height closes every
 	Floors served	Niveaux desservis
 	Shaft height (m)	Hauteur de la gaine (m)
 	Wheelchair (to be confirmed)	Fauteuil roulant (à confirmer)
-	Choose Load to change the rated load, 630 kg to start with: the usual car, door and shaft follow. The line of settings shows them.	Choisis « Load » (charge) pour changer la charge, 630 kg au départ : la cabine, la porte et la gaine usuelles suivent. La ligne des paramètres les montre.
-	Click the middle of the landing door, on the inner face of the shaft, then a point on the side of the shaft. Draw the walls of the shaft and the opening of the door as any other.	Clique le milieu de la porte palière, sur la face intérieure de la gaine, puis un point du côté de la gaine. Dessine les murs de la gaine et l'ouverture de la porte comme les autres.
-	In Properties type the car, the door, the shaft, the pit, the headroom, the travel and the floors served. With levels in the drawing, the travel and the floors come from them.	Dans Propriétés, tape la cabine, la porte, la gaine, la cuvette, la hauteur sous dalle, la course et les niveaux desservis. Si le dessin a des niveaux, la course et les niveaux en viennent.
+	Choose Load to change the rated load, 630 kg to start with: the usual car, door and shaft follow. The line of settings shows them.	Choisissez « Load » (charge) pour changer la charge, 630 kg au départ : la cabine, la porte et la gaine usuelles suivent. La ligne des paramètres les montre.
+	Click the middle of the landing door, on the inner face of the shaft, then a point on the side of the shaft. Draw the walls of the shaft and the opening of the door as any other.	Cliquez le milieu de la porte palière, sur la face intérieure de la gaine, puis un point du côté de la gaine. Dessinez les murs de la gaine et l'ouverture de la porte comme les autres.
+	In Properties type the car, the door, the shaft, the pit, the headroom, the travel and the floors served. With levels in the drawing, the travel and the floors come from them.	Dans Propriétés, tapez la cabine, la porte, la gaine, la cuvette, la hauteur sous dalle, la course et les niveaux desservis. Si le dessin a des niveaux, la course et les niveaux en viennent.
 	The sizes are usual ones: the drawing of the maker of the lift gives those to build.	Les tailles sont des valeurs usuelles : le plan du fabricant de l'ascenseur donne celles à construire.
 	Nothing else goes through the shaft: the clash check lists what does, and Automatic Route goes round it.	Rien d'autre ne passe dans la gaine : le contrôle des conflits liste ce qui y passe, et Tracé automatique la contourne.
 	Enter the load (kg)	Entrez la charge (kg)
