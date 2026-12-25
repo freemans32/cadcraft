@@ -2,12 +2,16 @@
 
 use cadcraft_geom::{Vec2, point_in_polygon};
 use cadcraft_hvac::{
-    DesignCriteria, DuctSize, FanKind, Room, Spectrum, air_noise, dba, fan_power, noise_rating, room_level, size_network, terminal_powers,
+    DesignCriteria, DuctSize, FanKind, Room, SILENCE, Spectrum, air_noise, dba, fan_power, noise_rating, room_level, size_network, terminal_powers,
+    together,
 };
 
 use super::run_heights::section;
-use super::{DuctShape, ahu_of, invalid};
+use super::{DuctShape, accessory_of, ahu_of, air_terminal_of, invalid};
 use crate::{Drawing, Handle, Result};
+
+/// The most a band of a noise may be, dB.
+pub const MAX_NOISE_DB: f64 = 200.0;
 
 /// What the noise is worked out with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,12 +27,22 @@ pub struct NoiseAsk {
     pub distance_m: f64,
 }
 
+/// The noise a terminal or an accessory makes itself, as its maker's sheet gives it.
+pub(super) fn check_noise(noise: Option<Spectrum>) -> Result<()> {
+    if noise.is_some_and(|n| !n.iter().all(|x| (0.0..=MAX_NOISE_DB).contains(x))) {
+        return Err(invalid(format!("The noise of an object is 8 numbers, 0 to {MAX_NOISE_DB} dB, from 63 to 8000 Hz.")));
+    }
+    Ok(())
+}
+
 /// A terminal and the noise that comes out of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerminalNoise {
     pub duct: Handle,
     pub unit: Handle,
+    /// What comes through the duct, and what the terminal makes itself when its sheet was typed.
     pub power: Spectrum,
+    pub own: Option<Spectrum>,
     /// The noise the air makes in the last run, dB: near the power or above it, the run is too fast.
     pub air_db: f64,
     pub velocity: f64,
@@ -54,6 +68,9 @@ pub struct DuctNoise {
     /// The networks without a unit (they start on a riser): left out unless the maker's spectrum is given.
     pub no_fan: usize,
     pub silencers: usize,
+    /// The terminals, and the dampers and boxes on the ducts, whose own noise is not typed: it is not counted.
+    pub silent_terminals: Vec<Handle>,
+    pub silent_accessories: Vec<Handle>,
 }
 
 impl Drawing {
@@ -98,10 +115,24 @@ impl Drawing {
                     }
                 }
             }
-            for (k, power) in terminal_powers(&net.network, &report, &sizes, &extra, &fan).map_err(bad)? {
+            let mut made = vec![SILENCE; sizes.len()];
+            for (h, k) in &net.on_segments {
+                let Some(a) = self.entity(*h).and_then(|e| accessory_of(e)) else { continue };
+                match (a.noise_db, made.get_mut(*k)) {
+                    (Some(n), Some(m)) => *m = together(m, &n),
+                    _ if a.kind.is_noisy() => out.silent_accessories.push(*h),
+                    _ => {}
+                }
+            }
+            for (k, power) in terminal_powers(&net.network, &report, &sizes, &extra, &made, &fan).map_err(bad)? {
                 let (Some(duct), Some(size), Some(r)) = (net.ducts.get(k).copied(), sizes.get(k), report.segments.get(k)) else { continue };
                 let velocity = r.flow_m3h / 3600.0 / size.area_m2().max(1e-9);
-                let noise = TerminalNoise { duct, unit: net.ahu, power, air_db: air_noise(velocity, size.area_m2()), velocity };
+                let terminal = net.terminals.get(k).copied().flatten();
+                let own = terminal.and_then(|h| self.entity(h)).and_then(|e| air_terminal_of(e)).map(|t| t.model.noise_db);
+                if let (Some(None), Some(h)) = (own, terminal) {
+                    out.silent_terminals.push(h);
+                }
+                let noise = TerminalNoise { duct, unit: net.ahu, power, own: own.flatten(), air_db: air_noise(velocity, size.area_m2()), velocity };
                 let end = ducts.get(k).and_then(Option::as_ref).map(|d| if net.entered_at_end.get(k).copied().unwrap_or(false) { d.1 } else { d.2 });
                 match end.and_then(|p| self.room_of(&rooms, duct, p)).and_then(|i| heard.get_mut(i)) {
                     Some(list) => list.push(noise),
@@ -112,7 +143,7 @@ impl Drawing {
         for ((h, p, _), terminals) in rooms.iter().zip(heard).filter(|x| !x.1.is_empty()) {
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
             let room = Room { volume_m3: p.area_m2() * height, reverberation_s: ask.reverberation_s, distance_m: ask.distance_m };
-            let powers: Vec<Spectrum> = terminals.iter().map(|t| t.power).collect();
+            let powers: Vec<Spectrum> = terminals.iter().map(|t| t.own.map_or(t.power, |o| together(&t.power, &o))).collect();
             let level = room_level(&powers, &room).map_err(bad)?;
             out.rooms.push(RoomNoise { room: *h, name: p.name.clone(), level, dba: dba(&level), nr: noise_rating(&level), terminals });
         }

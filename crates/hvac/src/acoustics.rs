@@ -2,7 +2,7 @@
 //! the mouths take off, then the pressure in the room.
 //!
 //! The values are published estimates (`docs/fork/acoustique.md` says where each comes from): the maker's spectrum of the fan, when there is one, is
-//! worth more. The noise a diffuser or a damper makes itself is not in them: it is on its data sheet.
+//! worth more. The noise a diffuser or a damper makes itself is read on its data sheet: [`terminal_powers`] takes it in.
 
 use crate::{Fitting, HvacError, Network, NetworkReport, Result, checked};
 
@@ -71,6 +71,14 @@ impl FanKind {
             FanKind::Axial => [-7.0, -9.0, -7.0, -7.0, -8.0, -11.0, -16.0, -18.0],
         }
     }
+}
+
+/// No noise at all, in every band.
+pub const SILENCE: Spectrum = [f64::NEG_INFINITY; 8];
+
+/// Two noises together, band by band, dB.
+pub fn together(a: &Spectrum, b: &Spectrum) -> Spectrum {
+    std::array::from_fn(|i| sum([a, b].into_iter().filter_map(|s| s.get(i)).copied()))
 }
 
 /// The levels added as powers, dB.
@@ -192,16 +200,17 @@ pub fn room_level(powers: &[Spectrum], room: &Room) -> Result<Spectrum> {
 }
 
 /// The power that comes out of each terminal of a network, by segment: `fan` less what the way there takes off. `sizes`: of each segment as it is drawn;
-/// `extra`: what else each takes off (a silencer), dB.
+/// `extra`: what else each takes off (a silencer), dB; `made`: the noise made in each by what sits in it (a damper), dB, taken at its end.
 pub fn terminal_powers(
     net: &Network,
     report: &NetworkReport,
     sizes: &[DuctSize],
     extra: &[Spectrum],
+    made: &[Spectrum],
     fan: &Spectrum,
 ) -> Result<Vec<(usize, Spectrum)>> {
     let n = net.segments.len();
-    if report.segments.len() != n || sizes.len() != n || extra.len() != n {
+    if report.segments.len() != n || sizes.len() != n || extra.len() != n || made.len() != n {
         return Err(HvacError::BadNetwork("a size and a result are needed for each segment".into()));
     }
     let flow = |k: usize| report.segments.get(k).map_or(0.0, |r| r.flow_m3h);
@@ -218,7 +227,7 @@ pub fn terminal_powers(
     let mut out_of: Vec<Spectrum> = vec![*fan; n];
     let mut found = Vec::new();
     for k in order {
-        let (Some(s), Some(size), Some(more)) = (net.segments.get(k), sizes.get(k).copied(), extra.get(k)) else { continue };
+        let (Some(s), Some(size), Some(more), Some(made)) = (net.segments.get(k), sizes.get(k).copied(), extra.get(k), made.get(k)) else { continue };
         let came = s.parent.and_then(|p| out_of.get(p)).copied().unwrap_or(*fan);
         let all = leaving.get(s.parent.unwrap_or(n)).copied().unwrap_or(0.0);
         let shared = if flow(k) > 0.0 && all > 0.0 { 10.0 * (all / flow(k)).log10() } else { 0.0 };
@@ -228,6 +237,7 @@ pub fn terminal_powers(
             let at = |x: &Spectrum| x.get(b).copied().unwrap_or(0.0);
             at(&came) - shared - at(&straight) - bends * at(&bend) - at(more)
         });
+        let level = together(&level, made);
         if let Some(o) = out_of.get_mut(k) {
             *o = level;
         }
@@ -256,7 +266,7 @@ mod tests {
         let fan = fan_power(FanKind::Backward, report.total_flow_m3h, 200.0).unwrap();
         let mut more = vec![[0.0; 8]; sizes.len()];
         more[0] = [extra; 8];
-        terminal_powers(&net, &report, &sizes, &more, &fan).unwrap()
+        terminal_powers(&net, &report, &sizes, &more, &vec![SILENCE; sizes.len()], &fan).unwrap()
     }
 
     #[test]

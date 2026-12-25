@@ -168,6 +168,7 @@ fn ducted() -> Drawing {
         hood_model: Default::default(),
         min_flow_m3h: None,
         max_flow_m3h: None,
+        noise_db: Some([45.0, 42.0, 38.0, 34.0, 30.0, 26.0, 22.0, 18.0]),
     };
     d.add_accessory(&Space::Model, Common::default(), &silencer, Vec2::new(3000.0, 0.0), 0.0).expect("add accessory");
     let vav = AccessoryParams { kind: AccessoryKind::VavBox, min_flow_m3h: Some(80.0), max_flow_m3h: Some(400.0), ..silencer };

@@ -419,6 +419,20 @@ pub(super) fn elec_number(
     });
 }
 
+/// The noise objects make themselves, typed from the maker's sheet: eight numbers, or nothing.
+fn noise_row(ui: &mut egui::Ui, cmd: &'static str, ids: &[String], values: Vec<Option<[f64; 8]>>, bad: &mut Option<String>, action: &mut Action) {
+    let texts: Vec<String> = values.iter().map(|v| v.map_or(String::new(), |n| n.map(|x| x.to_string()).join(" "))).collect();
+    let v = shared(&texts).unwrap_or_else(|| VARIES.into());
+    prop_row(ui, "Own noise (dB, 63 to 8000 Hz)", |ui| {
+        if let Some(t) = edit_field(ui, ui.scope_id().with(("noise", ids)), v).filter(|t| t != VARIES) {
+            match crate::noisetab::eight(&t) {
+                Ok(n) => *action = Some((cmd, json!({ "handles": ids, "noise": n }))),
+                Err(e) => *bad = Some(e),
+            }
+        }
+    });
+}
+
 /// The Properties group of furniture and appliances: their model, name, size, altitude and power.
 fn furniture_section(ui: &mut egui::Ui, sel: &[Handle], fs: &[cadcraft_doc::FurnitureParams], bad: &mut Option<String>) -> Action {
     const CMD: &str = "furnitureedit";
@@ -2156,6 +2170,7 @@ fn terminal_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ts: &[Termin
             prop_row(ui, "Check", |ui| read_only(ui, "Flow above the model's largest"));
         }
     }
+    noise_row(ui, "airterminaledit", &ids, ts.iter().map(|t| t.model.noise_db).collect(), bad, &mut action);
     altitude_row(ui, "airterminaledit", &ids, ts.iter().map(|t| t.bottom_mm).collect(), bad, &mut action);
     action
 }
@@ -3447,6 +3462,9 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
             action = Some(("ductaccessoryedit", json!({ "handles": ids, "pressureDrop": p })));
         }
     });
+    if accs.iter().all(|a| a.kind.is_noisy()) {
+        noise_row(ui, cmd, &ids, accs.iter().map(|a| a.noise_db).collect(), bad, &mut action);
+    }
     if accs.iter().all(|a| a.kind == AccessoryKind::Hood) {
         // A hood's opening and its air (which sets its colour).
         let width = shared(&accs.iter().map(|a| format!("{:.0}", a.diameter_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());

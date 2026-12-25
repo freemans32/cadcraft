@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Duct Accessory"])
             .params(
                 "{at (on a duct), type?: damper|fireDamper|silencer|flexConnector|hood|motorDamper|vavBox|constantFlow (a hood takes the unit collar or the duct end nearest `at`, else stays where it is put), length? (mm), zeta?, pressureDrop? (Pa, wins over zeta), minFlow? maxFlow? (m³/h: the range of a VAV box; maxFlow alone: what a constant flow module keeps; the branch is sized for it), \
-                 labelHeight? (mm), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {handle, duct, type}",
+                 labelHeight? (mm), noise? (8 numbers, or null: the sound power it makes itself, dB from 63 to 8000 Hz, from the maker's sheet), model? (a hood's: standard|birdMesh|gooseneck|roofCap)} → {handle, duct, type}",
             )
             .interactive(|s| Ok(Box::new(AccessoryAddM::new(s)))),
         CommandSpec::new("ductaccessoryedit", "Edit Duct Accessory", run_edit)
@@ -43,7 +43,9 @@ fn doc_err(e: cadcraft_doc::DocError) -> EngineError {
 
 fn kind_param(cmd: &str, p: &Value) -> Result<Option<AccessoryKind>> {
     match str_param(p, "type") {
-        Some(t) => AccessoryKind::parse(t).map(Some).ok_or_else(|| bad(cmd, "`type` must be damper, fireDamper, silencer, flexConnector, hood, motorDamper, vavBox or constantFlow")),
+        Some(t) => AccessoryKind::parse(t)
+            .map(Some)
+            .ok_or_else(|| bad(cmd, "`type` must be damper, fireDamper, silencer, flexConnector, hood, motorDamper, vavBox or constantFlow")),
         None => Ok(None),
     }
 }
@@ -94,6 +96,7 @@ fn on_duct(
         hood_model: Default::default(),
         min_flow_m3h: None,
         max_flow_m3h: None,
+        noise_db: None,
     };
     p.validate().map_err(doc_err)?;
     Ok((p, duct, foot, angle))
@@ -134,7 +137,9 @@ pub(super) fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
             d.regenerate_accessory(h, &a).map_err(doc_err)?;
         }
     }
-    if let Some(mut a) = s.doc()?.entity(h).and_then(|e| cadcraft_doc::accessory_of(e)).filter(|_| p.get("minFlow").is_some() || p.get("maxFlow").is_some()) {
+    if let Some(mut a) =
+        s.doc()?.entity(h).and_then(|e| cadcraft_doc::accessory_of(e)).filter(|_| p.get("minFlow").is_some() || p.get("maxFlow").is_some())
+    {
         flows(CMD, p, &mut a)?;
         s.doc_mut()?.regenerate_accessory(h, &a).map_err(doc_err)?;
     }
@@ -177,6 +182,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     // A key given as null clears the value, so the kind's default applies again.
     let (zeta, pa) = (number(CMD, p, "zeta")?, number(CMD, p, "pressureDrop")?);
     let (clear_zeta, clear_pa) = (p.get("zeta").is_some_and(Value::is_null), p.get("pressureDrop").is_some_and(Value::is_null));
+    let noise = super::ductnoise::noise_param(CMD, p)?;
     let d = s.doc()?;
     let mut next = Vec::with_capacity(hs.len());
     for h in &hs {
@@ -211,6 +217,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(x) = pa {
             a.pressure_drop_pa = Some(x);
         }
+        a.noise_db = noise.unwrap_or(a.noise_db);
         flows(CMD, p, &mut a)?;
         if clear_zeta {
             a.zeta = None;
@@ -265,9 +272,17 @@ impl Interactive for AccessoryAddM {
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
-            Ask::Location => {
-                Prompt::new("Specify location of accessory on a duct", Accept::POINT).kw(&["Damper", "Fire", "Silencer", "Flex", "Hood", "Motorised", "VAV", "Constant", "Length"])
-            }
+            Ask::Location => Prompt::new("Specify location of accessory on a duct", Accept::POINT).kw(&[
+                "Damper",
+                "Fire",
+                "Silencer",
+                "Flex",
+                "Hood",
+                "Motorised",
+                "VAV",
+                "Constant",
+                "Length",
+            ]),
             Ask::Length => Prompt::new("Enter accessory length (mm)", Accept::NUMBER)
                 .default(format!("{}", self.length.unwrap_or_else(|| self.kind.default_length_mm()))),
         }

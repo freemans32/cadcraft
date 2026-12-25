@@ -62,6 +62,9 @@ pub struct DuctNetwork {
     pub dampers: Vec<(Handle, usize)>,
     /// The silencers among them, each with the segment it is on.
     pub silencers: Vec<(Handle, usize)>,
+    /// All of them, each with the segment it is on, and the terminal at the end of each segment.
+    pub on_segments: Vec<(Handle, usize)>,
+    pub terminals: Vec<Option<Handle>>,
     /// The constant flow modules and the variable volume boxes among them, each with the segment it is on.
     pub regulators: Vec<(Handle, usize)>,
     /// Accessories on no duct (set on the first network only).
@@ -615,6 +618,7 @@ fn place_accessories(ducts: &[Duct], accessories: &[(Handle, AccessoryParams, Ve
                     Loss::Pascals(pa) => seg.fixed_pa += pa,
                 }
                 net.accessories.push(*h);
+                net.on_segments.push((*h, i));
                 if a.kind.sets_flow() {
                     // The branch carries what the module lets through, unless a flow was typed on the duct.
                     seg.imposed_flow_m3h = seg.imposed_flow_m3h.or(a.branch_flow());
@@ -1108,6 +1112,8 @@ impl Scan<'_> {
                 .collect(),
             unconnected: Vec::new(),
             accessories: Vec::new(),
+            on_segments: Vec::new(),
+            terminals: kept.iter().map(|&old| nodes.get(old).and_then(|n| n.terminal).map(|t| t.0)).collect(),
             dampers: Vec::new(),
             regulators: Vec::new(),
             silencers: Vec::new(),

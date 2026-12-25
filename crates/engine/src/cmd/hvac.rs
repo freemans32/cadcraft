@@ -56,12 +56,13 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("airterminaledit", "Edit Air Terminal", run_airterminaledit)
             .params(
                 "{handle | handles, model? (a name or auto), type?, flow? (m³/h), air?: supply|extract|fresh|exhaust, rotation? (degrees), \
-                 neck? (mm: the duct connection of these terminals alone, their model and the others keep theirs)} \
+                 neck? (mm: the duct connection of these terminals alone, their model and the others keep theirs), noise? (8 numbers, or null: the sound power they make themselves, dB from 63 to 8000 Hz, from the maker's sheet; \
+                 their model keeps it)} \
                  → {regenerated}",
             )
             .interactive(|s| Ok(Box::new(TerminalEditM::new(s)))),
         CommandSpec::new("airterminalmodeledit", "Air Terminal Models", run_modeledit).menu(&["Draw", "HVAC", "Air Terminal Models"]).params(
-            "{} → {models} | {name, type?, width? (mm), depth? (mm), slots?, neck? (mm), maxFlow? (m³/h), pressureDrop? (Pa), copyFrom?} \
+            "{} → {models} | {name, type?, width? (mm), depth? (mm), slots?, neck? (mm), maxFlow? (m³/h), pressureDrop? (Pa), noise? (8 numbers: its own sound power, dB from 63 to 8000 Hz), copyFrom?} \
              → {model} | {delete: name}",
         ),
     ]
@@ -929,6 +930,7 @@ pub(super) fn run_modeledit(s: &mut Session, p: &Value) -> Result<Value> {
                 neck_mm: 160.0,
                 max_flow_m3h: 250.0,
                 pressure_drop_pa: 15.0,
+                noise_db: None,
             })
         }),
     };
@@ -954,6 +956,7 @@ pub(super) fn run_modeledit(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(v) = p.get("slots").filter(|v| !v.is_null()) {
         m.slots = v.as_u64().and_then(|n| u8::try_from(n).ok()).ok_or_else(|| bad(CMD, "`slots` must be a whole number"))?;
     }
+    m.noise_db = super::ductnoise::noise_param(CMD, p)?.unwrap_or(m.noise_db);
     m.validate().map_err(doc_err)?;
     let d = s.doc_mut()?;
     match d.air_terminal_models.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&m.name)) {
@@ -1249,6 +1252,8 @@ struct TerminalChange {
     rotation: Option<f64>,
     /// The altitude of the underside, mm: given, or cleared.
     altitude: Option<Option<f64>>,
+    /// The noise they make themselves, from the maker's sheet: given, or cleared. Their model keeps it for the next ones.
+    noise: Option<Option<[f64; 8]>>,
 }
 
 fn selected_terminals(d: &Drawing, hs: &[Handle]) -> Result<Vec<(Handle, TerminalParams)>> {
@@ -1281,6 +1286,7 @@ fn edit_terminals(s: &mut Session, hs: &[Handle], c: &TerminalChange) -> Result<
             _ if auto => p.model = choose_model(d, "", p.model.kind, p.flow_m3h)?,
             _ => {}
         }
+        p.model.noise_db = c.noise.unwrap_or(p.model.noise_db);
         let library = p.model.clone();
         if let Some(neck) = c.neck {
             p.model = p.model.with_neck(neck).map_err(doc_err)?;
@@ -1301,6 +1307,9 @@ fn edit_terminals(s: &mut Session, hs: &[Handle], c: &TerminalChange) -> Result<
         }
         if d.air_terminal_model(&p.model.name).is_none() {
             d.air_terminal_models.push(library.clone());
+        }
+        if let Some((noise, m)) = c.noise.zip(d.air_terminal_models.iter_mut().find(|m| m.name.eq_ignore_ascii_case(&library.name))) {
+            m.noise_db = noise;
         }
     }
     Ok(next.len())
@@ -1382,6 +1391,7 @@ fn run_airterminaledit(s: &mut Session, p: &Value) -> Result<Value> {
         },
         neck: positive_param(CMD, p, "neck")?,
         altitude: super::altitude_param(CMD, p)?,
+        noise: super::ductnoise::noise_param(CMD, p)?,
     };
     let n = edit_terminals(s, &hs, &c)?;
     Ok(json!({ "regenerated": n }))

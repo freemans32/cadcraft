@@ -124,6 +124,9 @@ pub struct TerminalModel {
     pub max_flow_m3h: f64,
     #[serde(default)]
     pub pressure_drop_pa: f64,
+    /// The noise it makes itself, from its maker's sheet at its flow: sound power, dB from 63 to 8000 Hz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_db: Option<[f64; 8]>,
 }
 
 impl TerminalModel {
@@ -139,6 +142,7 @@ impl TerminalModel {
         if !(self.pressure_drop_pa.is_finite() && (0.0..=MAX_TERMINAL_PRESSURE_PA).contains(&self.pressure_drop_pa)) {
             return Err(invalid(format!("A terminal's pressure drop is 0 to {MAX_TERMINAL_PRESSURE_PA} Pa.")));
         }
+        super::check_noise(self.noise_db)?;
         if self.kind == TerminalKind::Linear && !(1..=MAX_SLOTS).contains(&self.slots) {
             return Err(invalid(format!("A linear diffuser has 1 to {MAX_SLOTS} slots.")));
         }

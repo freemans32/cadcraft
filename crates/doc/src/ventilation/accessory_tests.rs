@@ -21,6 +21,7 @@ fn accessory(kind: AccessoryKind) -> AccessoryParams {
         hood_model: Default::default(),
         min_flow_m3h: None,
         max_flow_m3h: None,
+        noise_db: None,
     }
 }
 
