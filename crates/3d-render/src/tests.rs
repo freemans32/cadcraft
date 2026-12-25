@@ -960,3 +960,35 @@ fn a_sloping_slab_falls_from_its_highest_edge() {
         assert!((high - top).abs() < 1.0 && (high - low - 200.0).abs() < 1.0, "{x}: {low} {high}");
     }
 }
+
+/// A glazed partition is glass over its sill and wall under it; the same wall with no glass has none.
+#[test]
+fn a_glazed_partition_is_glass_over_its_sill() {
+    use cadcraft_doc::{WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let glass = |pick: &dyn Fn(Option<f64>) -> bool| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let style = standard_wall_styles().into_iter().find(|s| pick(s.glazed_above_mm)).unwrap();
+        let sill = style.glazed_above_mm;
+        let wall = WallParams {
+            style,
+            path: vec![Vec2::ZERO, Vec2::new(4000.0, 0.0)],
+            closed: false,
+            bulges: Vec::new(),
+            justification: WallJustification::Center,
+            height: 2500.0,
+            units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+            joints: Default::default(),
+            start_free: false,
+            end_free: false,
+        };
+        d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+        let s = Scene::of_model(&d);
+        let low = s.tris.iter().filter(|t| t.finish == crate::finish::GLASS_FINISH).flat_map(|t| t.p).map(|p| p.z).reduce(f64::min);
+        (sill, low, s.bounds().unwrap().1.z)
+    };
+    let (sill, low, top) = glass(&|g| g.is_some_and(|g| g > 0.0));
+    assert!(low.unwrap() > sill.unwrap() && low.unwrap() < sill.unwrap() + 100.0 && (top - 2500.0).abs() < 1.0);
+    assert!(glass(&|g| g == Some(0.0)).1.unwrap() < 100.0);
+    assert!(glass(&|g| g.is_none()).1.is_none());
+}

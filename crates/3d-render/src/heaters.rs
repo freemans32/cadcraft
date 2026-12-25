@@ -1,6 +1,6 @@
-//! The heaters that are no water radiator, and the fans alone on a roof or on a duct.
+//! The heaters that are no water radiator, the fans alone on a roof or on a duct, and the cowls at the end of one.
 
-use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, RiserSize};
+use cadcraft_doc::{AccessoryParams, AhuKind, AhuParams, EquipmentKind, EquipmentParams, HoodModel, RiserSize};
 
 use crate::scene::DEFAULT_ALTITUDE_MM;
 use crate::shapes::{Axis, Kit, Of};
@@ -117,5 +117,49 @@ impl Kit<'_> {
         for y in [-r * 0.6, r * 0.6] {
             self.rod((0.0, y, 0.0), Axis::Z, (h / 2.0 + r * 0.78, h + 150.0), 4.0, Of::Steel);
         }
+    }
+
+    /// A cap over a duct that comes up through a roof, or a gooseneck: the duct turned down. The duct is `w` wide and `h` high, or round.
+    pub(crate) fn cowl(&mut self, a: &AccessoryParams, (w, h, round): (f64, f64, bool)) {
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        if a.hood_model == HoodModel::RoofCap {
+            // As on the plan: about its origin, the cap 1.6 times as wide as its duct.
+            let (r, c) = (w / 2.0, (0.0, 0.0, 0.0));
+            self.cone(c, Axis::Z, (0.0, w * 0.5), (r, r), Of::Galvanised, false);
+            for (s, k) in (0..4).map(|k| (TAU * (f64::from(k) + 0.5) / 4.0).sin_cos()) {
+                self.rod((k * r * 0.96, s * r * 0.96, 0.0), Axis::Z, (w * 0.45, w * 0.8), 5.0, Of::Steel);
+            }
+            self.cone(c, Axis::Z, (w * 0.76, w * 0.8), (r * 1.6, r * 1.6), Of::Galvanised, true);
+            self.cone(c, Axis::Z, (w * 0.8, w * 1.05), (r * 1.6, r * 0.15), Of::Galvanised, true);
+            return;
+        }
+        // Its section: across the duct, and how high over its underside.
+        let section: Vec<(f64, f64)> = if round {
+            (0..24).map(|k| (TAU * f64::from(k) / 24.0).sin_cos()).map(|(s, c)| (c * w / 2.0, h / 2.0 + s * h / 2.0)).collect()
+        } else {
+            vec![(-w / 2.0, 0.0), (w / 2.0, 0.0), (w / 2.0, h), (-w / 2.0, h)]
+        };
+        // It goes on level, then turns down about a line under it, to end at its length.
+        let bend = (w / 2.0).min(a.length_mm * 0.8);
+        let (straight, inner) = (a.length_mm - bend, 0.15);
+        let ring = |s: &Self, turn: f64| -> Vec<_> {
+            let (sin, cos) = turn.sin_cos();
+            section
+                .iter()
+                .map(|&(y, z)| {
+                    let out = (z / h + inner) / (1.0 + inner);
+                    s.at(straight + sin * out * bend, y, cos * (z + inner * h) - inner * h)
+                })
+                .collect()
+        };
+        let start: Vec<_> = section.iter().map(|&(y, z)| self.at(0.0, y, z)).collect();
+        let mut last = ring(self, 0.0);
+        self.sides(&start, &last, Of::Galvanised, !round);
+        for k in 1..=8 {
+            let next = ring(self, FRAC_PI_2 * f64::from(k) / 8.0);
+            self.sides(&last, &next, Of::Galvanised, false);
+            last = next;
+        }
+        self.face(&last, Of::Dark, true);
     }
 }

@@ -4,7 +4,7 @@
 
 use std::f64::consts::TAU;
 
-use cadcraft_doc::{AccessoryKind, AccessoryParams, ControlKind, DeviceKind, DeviceParams, FurnitureParams, SanitaryKind, SanitaryParams};
+use cadcraft_doc::{AccessoryKind, AccessoryParams, ControlKind, DeviceKind, DeviceParams, FurnitureParams, HoodModel, SanitaryKind, SanitaryParams};
 use cadcraft_geom::Vec3;
 
 use crate::shapes::{Axis, Kit, Of, Span};
@@ -706,9 +706,10 @@ impl Kit<'_> {
                 sleeve(self, (-hl, -hl + flange), 22.0, Of::Steel);
                 sleeve(self, (hl - flange, hl), 22.0, Of::Steel);
             }
+            A::Hood if matches!(a.hood_model, HoodModel::RoofCap | HoodModel::Gooseneck) => self.cowl(a, (w, h, round)),
             A::Hood => {
                 // From its origin outwards: the sleeve, a sloping cover, the mesh under it.
-                let (l, m) = (a.length_mm, w / 2.0 * 1.1);
+                let (l, m) = (a.length_mm, w / 2.0 + a.overhang_mm.unwrap_or(w * 0.05));
                 sleeve(self, (0.0, l * 0.35), 4.0, Of::Galvanised);
                 let side = |s: &Self, y: f64| {
                     [(l * 0.3, h * 1.1), (l * 0.3, -h * 0.1), (l * 0.55, -h * 0.1), (l, h * 0.25), (l, h * 0.45)].map(|(x, z)| s.at(x, y, z))

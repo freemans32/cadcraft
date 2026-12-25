@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::facade::{Grid, way_of};
 use crate::finish::{self, GLASS_FINISH, Place, of};
+use crate::glazing::Glazing;
 use crate::heaters::unit_place;
 use crate::mounts::{Mounts, mounts, under_module};
 use crate::runs::{DuctEnd, round};
@@ -1059,7 +1060,8 @@ impl Scene {
         let h = e.handle;
         let (outer, inner) = (looks.on(e, Place::ExteriorWall), looks.on(e, Place::InteriorWall));
         let grid = looks.grid(floor_of(d, e)).filter(|_| w.thickness() >= w.units.to_units(THINNEST_OUTER_MM));
-        self.brush = of("casing");
+        let plain = of("casing");
+        self.brush = plain;
         let place = wall_place(i);
         let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
         let top = w.units.to_units(w.height);
@@ -1096,7 +1098,12 @@ impl Scene {
                 let t = dir.dot(p - a);
                 t > eps && t < len - eps && ends.iter().any(|e| (e - t).abs() <= eps.max(1e-6 * len))
             };
-            let band = |s: &mut Scene, t0: f64, t1: f64, z0: f64, z1: f64| s.prism_cut(&span(t0, t1), &[], (z0, z1), k, h, &seam);
+            let glass = w.style.glazed_above_mm.map(|g| w.units.to_units(g)).filter(|g| *g < top).unwrap_or(top);
+            let glazing = Glazing { start: a + across * (middle - a).dot(across), dir, thick: w.thickness(), mm: w.units.mm_per_unit };
+            let band = |s: &mut Scene, t0: f64, t1: f64, z0: f64, z1: f64| {
+                s.prism_cut(&span(t0, t1), &[], (z0, z1.min(glass)), k, h, &seam);
+                s.glazed(&glazing, (t0, t1), (z0.max(glass), z1), k, h);
+            };
             let mut at = 0.0;
             for &(from, to, sill, head) in &cuts {
                 let (from, to) = (from.clamp(at, len), to.clamp(at, len));
@@ -1151,7 +1158,7 @@ impl Scene {
             self.segs.extend(mine.into_iter().filter(|s| !joint(s)));
             for t in &mut self.tris[t0..] {
                 let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
-                if n.z.abs() < 0.5 && Vec2::new(n.x, n.y).dot(across).abs() > 0.7 {
+                if t.finish == plain && n.z.abs() < 0.5 && Vec2::new(n.x, n.y).dot(across).abs() > 0.7 {
                     let on = (t.p[0].xy() - middle).dot(across);
                     if let Some((_, f)) = faces.iter().find(|(way, _)| way.dot(across) * on >= 0.0) {
                         t.finish = *f;
