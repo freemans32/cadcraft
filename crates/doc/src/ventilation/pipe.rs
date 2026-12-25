@@ -395,6 +395,9 @@ pub struct PipeParams {
     pub trim_start_mm: f64,
     #[serde(default)]
     pub trim_end_mm: f64,
+    /// The supports the run hangs from or stands on, when it has some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports: Option<super::RunSupports>,
     #[serde(default = "default_label_mm")]
     pub label_height_mm: f64,
     /// The label is not drawn (the run keeps its size, flow and sums).
@@ -445,6 +448,7 @@ impl PipeParams {
             extra_m: 0.0,
             subnetwork: String::new(),
             subnetwork_colour: None,
+            supports: None,
             glycol: None,
             colours: ColourConvention::Plan,
             units,
@@ -455,6 +459,7 @@ impl PipeParams {
         if !(self.length.is_finite() && self.length > 0.0 && self.length <= 1e9) {
             return Err(invalid("A pipe has a usable length."));
         }
+        self.supports.map_or(Ok(()), |s| s.validate())?;
         if let Some(g) = self.glycol {
             if !self.service.has_legs() {
                 return Err(invalid("Only chilled, heating and change-over water take glycol."));
@@ -728,6 +733,9 @@ impl PipeParams {
             let head = len * 0.4;
             let side = dir.perp() * (head * 0.6);
             pieces.extend([line(layer, tail, tip), line(layer, tip, tip - dir * head + side), line(layer, tip, tip - dir * head - side)]);
+        }
+        if let Some(s) = self.supports {
+            pieces.extend(s.pieces(super::HeldRun::Pipe, (x0, x1), self.plan_width_mm(), self.units));
         }
         let h = self.units.to_units(self.label_height_mm);
         let up = if flip_label { -1.0 } else { 1.0 };

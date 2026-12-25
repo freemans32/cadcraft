@@ -192,6 +192,9 @@ pub struct TrunkingParams {
     /// The share of a cable tray to leave free for later cables, percent, when one is wanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reserve_percent: Option<f64>,
+    /// The supports the run hangs from or stands on, when it has some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports: Option<super::RunSupports>,
     #[serde(default)]
     pub units: HvacUnits,
 }
@@ -221,6 +224,7 @@ impl TrunkingParams {
             subnetwork: String::new(),
             subnetwork_colour: None,
             reserve_percent: None,
+            supports: None,
             units,
         }
     }
@@ -255,6 +259,7 @@ impl TrunkingParams {
         if self.reserve_percent.is_some_and(|r| !(0.0..=90.0).contains(&r)) {
             return Err(invalid("The reserve of a cable tray is 0 to 90 %."));
         }
+        self.supports.map_or(Ok(()), |s| s.validate())?;
         self.units.validate()?;
         super::check_subnetwork(&self.subnetwork, self.subnetwork_colour.as_deref())?;
         check_label_height(self.label_height_mm)
@@ -268,6 +273,11 @@ impl TrunkingParams {
     /// Its size after what it is: "GT 80×60", "CDC 300×60".
     pub fn size_label(&self) -> String {
         format!("{} {}", self.usage.code(), self.size_text())
+    }
+
+    /// Whether supports hold it: a cable tray laid flat (a trunking is screwed to its wall).
+    pub fn can_be_held(&self) -> bool {
+        self.usage.is_tray() && self.rise_mm.is_none()
     }
 
     pub fn layer(&self) -> &'static str {
@@ -374,6 +384,9 @@ impl TrunkingParams {
                 for x in self.coupler_positions() {
                     pieces.push(line(Vec2::new(x, -1.25 * r), Vec2::new(x, 1.25 * r)));
                 }
+            }
+            if let Some(s) = self.supports.filter(|_| self.can_be_held()) {
+                pieces.extend(s.pieces(super::HeldRun::Tray, (x0, x1), self.width_mm, self.units));
             }
             label_y = r + 1.1 * h;
         }

@@ -1,6 +1,7 @@
 //! How a duct is drawn: its sides, its joints, its reducers, its elbows, its steps, its insulation and its label.
 
 use super::super::AirDirection;
+use super::super::HeldRun;
 use super::super::HvacPiece;
 use super::super::HvacUnits;
 use super::super::label;
@@ -465,6 +466,10 @@ impl DuctParams {
         }
         pieces.extend(self.insulation_pieces(r, (x0, x1)));
         pieces.extend(self.cap_pieces(r));
+        if let Some(s) = self.supports {
+            let around = self.insulation.filter(|i| i.side == InsulationSide::Outside).map_or(0.0, |i| 2.0 * i.thickness_mm);
+            pieces.extend(s.pieces(HeldRun::Duct, (x0, x1), self.plan_width_mm() + around, self.units));
+        }
         // The end line of a cut on the slant, from the one side's end to the other's.
         for at_end in [false, true] {
             let cut = self.cut_at(at_end, cone);

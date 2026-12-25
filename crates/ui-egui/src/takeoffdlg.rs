@@ -183,7 +183,7 @@ fn prices_section(ui: &mut egui::Ui, settings: &mut TakeoffSettings, t: &Takeoff
             ui.end_row();
             for l in &costing.lines {
                 ui.label(crate::i18n::t(&l.group));
-                ui.label(&l.label);
+                ui.label(l.label_in(|k| crate::i18n::t(k).to_string()));
                 ui.label(format!("{} {}", num(l.quantity), crate::i18n::t(&l.unit)));
                 let mut price = l.unit_price.unwrap_or(0.0);
                 if ui.add(egui::DragValue::new(&mut price).speed(0.1).range(0.0..=1.0e6).suffix(" €")).changed() {
@@ -345,6 +345,13 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                         })
                         .collect(),
                 );
+            }
+            if !t.supports.is_empty() {
+                let rows = t.supports.iter().map(|q| {
+                    let word = |k: &str| crate::i18n::t(k).to_string();
+                    vec![word(&q.name), word(&q.run), q.size.clone(), num(q.spacing_mm / 1000.0), word(q.spacing_state()), q.count.to_string()]
+                });
+                table(ui, "supports", "Supports", &cadcraft_doc::SUPPORT_COLUMNS, rows.collect());
             }
             let mut ducts: Vec<Vec<String>> = t
                 .ducts

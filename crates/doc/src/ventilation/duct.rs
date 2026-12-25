@@ -13,8 +13,8 @@ mod ahu_models;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-pub use self::ahu_models::{AhuModel, ahu_models};
 pub use self::ahu::{AHU_APP, AHU_LAYER, AhuCoils, AhuKind, AhuParams, MAX_AHU_SIZE_MM, ahu_of};
+pub use self::ahu_models::{AhuModel, ahu_models};
 use self::drawn::MAX_BELLOWS_VERTICES;
 pub(super) use self::drawn::elbow_arcs;
 use super::{AirDirection, HvacUnits, check_label_height, invalid, xdata};
@@ -205,6 +205,9 @@ pub struct DuctParams {
     /// it. Drawn as an arrow on the run; `None` until the network is sized.
     #[serde(default)]
     pub flow_forward: Option<bool>,
+    /// The supports the run hangs from or stands on, when it has some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports: Option<super::RunSupports>,
     /// The altitude of the run's underside, mm, when a height zone it runs in gives one: written on its label.
     #[serde(default)]
     pub bottom_mm: Option<f64>,
@@ -480,6 +483,7 @@ impl DuctParams {
         if self.flow_set && !self.flow_m3h.is_some_and(|f| f.is_finite() && f > 0.0 && f <= 10_000_000.0) {
             return Err(invalid("A duct's typed flow is more than 0 and at most 10 000 000 m\u{b3}/h."));
         }
+        self.supports.map_or(Ok(()), |s| s.validate())?;
         let metres = self.length * self.units.mm_per_unit / 1000.0;
         if !(self.length.is_finite() && self.length > 0.0 && metres <= MAX_DUCT_LENGTH_M) {
             return Err(invalid(format!("A duct is longer than 0 and at most {MAX_DUCT_LENGTH_M} m.")));

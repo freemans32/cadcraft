@@ -383,6 +383,16 @@ pub(super) fn body(app: &mut CadApp, ui: &mut egui::Ui) {
         ) {
             tray_fill = true;
         }
+        if row_tip(
+            ui,
+            crate::i18n::t("Supports"),
+            crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities."),
+            Some("Supports"),
+            false,
+            super::thumbs::paint_supports,
+        ) {
+            start = Some("supports");
+        }
         ui.add_space(6.0);
         separator(ui);
         header(ui, "Circuits");

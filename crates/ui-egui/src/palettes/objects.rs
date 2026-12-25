@@ -2,6 +2,8 @@
 //! terminals): when the selection is only such objects of one kind, a group of their own parameters, each change running the object's edit
 //! command so the object is regenerated, as the command line would.
 
+mod supports;
+
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
     OpeningKind, OpeningParams, OpeningStyle, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
@@ -1341,6 +1343,9 @@ fn trunking_section(
         elec_number(ui, (CMD, "Reserve wanted (%)", "reserve", true), &ids, ts.iter().map(|t| t.reserve_percent).collect(), bad, &mut action);
     }
     elec_number(ui, (CMD, "Extra length (m)", "extra", false), &ids, ts.iter().map(|t| Some(t.extra_m)).collect(), bad, &mut action);
+    if ts.iter().all(cadcraft_doc::TrunkingParams::can_be_held) {
+        supports::support_rows(ui, cadcraft_doc::HeldRun::Tray, &ids, ts.iter().map(|t| t.supports).collect(), bad, &mut action);
+    }
     subnetwork_rows(ui, CMD, &ids, ts.iter().map(|t| (t.subnetwork.clone(), t.subnetwork_colour.clone())).collect(), &mut action);
     if let [t] = ts {
         if t.rise_mm.is_none() {
@@ -1489,6 +1494,7 @@ fn pipe_section(
         elec_number(ui, ("pipeedit", label, "deviceLoss", true), &ids, ps.iter().map(|p| p.device_loss_kpa).collect(), bad, &mut action);
     }
     network_rows(ui, &ids, ps.iter().map(|p| p.network.clone()).collect(), styles, &mut action);
+    supports::support_rows(ui, cadcraft_doc::HeldRun::Pipe, &ids, ps.iter().map(|p| p.supports).collect(), bad, &mut action);
     subnetwork_rows(ui, "pipeedit", &ids, ps.iter().map(|p| (p.subnetwork.clone(), p.subnetwork_colour.clone())).collect(), &mut action);
     let source = shared(&ps.iter().map(|p| p.source).collect::<Vec<_>>());
     prop_row(ui, "Starts at the source", |ui| {
@@ -3354,6 +3360,7 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], len: &dyn 
     });
     // The length the run has beyond its drawing (rises, drops), counted in its losses and its take-off.
     elec_number(ui, ("ductedit", "Extra length (m)", "extra", false), &ids, ds.iter().map(|p| Some(p.extra_m)).collect(), bad, &mut action);
+    supports::support_rows(ui, cadcraft_doc::HeldRun::Duct, &ids, ds.iter().map(|p| p.supports).collect(), bad, &mut action);
     subnetwork_rows(ui, "ductedit", &ids, ds.iter().map(|p| (p.subnetwork.clone(), p.subnetwork_colour.clone())).collect(), &mut action);
     if let [p] = ds {
         prop_row(ui, "Length", |ui| read_only(ui, &len(p.length)));

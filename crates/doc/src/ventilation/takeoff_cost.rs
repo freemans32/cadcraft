@@ -37,6 +37,16 @@ pub struct CostLine {
     pub total: Option<f64>,
 }
 
+impl CostLine {
+    /// The label with its words given by `t`: a support is named by its kind and what it holds.
+    pub fn label_in(&self, t: impl Fn(&str) -> String) -> String {
+        match self.key.split('|').collect::<Vec<_>>()[..] {
+            ["Support", name, run, size] => format!("{}, {} {size}", t(name), t(run)),
+            _ => self.label.clone(),
+        }
+    }
+}
+
 /// The lines of a takeoff with their prices, and what they come to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +119,14 @@ impl Takeoff {
                 let label = if c.size.is_empty() { c.name.clone() } else { format!("{} {}", c.name, c.size) };
                 push(group, label, "each", c.count as f64, format!("{group}|{}|{}", c.name, c.size));
             }
+        }
+        // A support is priced by its kind and what it holds, whatever the spacing.
+        let mut supports: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
+        for q in &self.supports {
+            *supports.entry((&q.name, &q.run, &q.size)).or_default() += q.count;
+        }
+        for ((name, run, size), count) in supports {
+            push("Support", format!("{name}, {run} {size}"), "each", count as f64, format!("Support|{name}|{run}|{size}"));
         }
         // A model is priced once, whatever its flows.
         let mut models: Vec<(&str, usize)> = Vec::new();
@@ -194,6 +212,9 @@ impl Takeoff {
                 [(&mut b.fittings, &l.fittings), (&mut b.accessories, &l.accessories), (&mut b.parts, &l.parts), (&mut b.equipment, &l.equipment)]
             {
                 merge_counts(dst, src);
+            }
+            for q in &l.supports {
+                super::supports::merge_supports(&mut b.supports, q);
             }
             for q in &l.terminals {
                 match b.terminals.iter_mut().find(|x| x.model == q.model && x.air == q.air && (x.flow_m3h - q.flow_m3h).abs() < 0.5) {

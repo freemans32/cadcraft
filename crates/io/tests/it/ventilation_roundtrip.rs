@@ -119,6 +119,7 @@ fn ducted() -> Drawing {
         flexible: false,
         reducer: None,
         reducer_len_mm: None,
+        supports: None,
         reducer_shape: None,
         label_shift_mm: None,
         kept_edge: None,
@@ -289,6 +290,7 @@ fn named_networks_with_their_styles_and_a_legend_survive_dxf_and_dwg() {
     let p = PipeParams {
         leg: PipeLeg::Supply,
         network: "Réseau toiture".into(),
+        supports: Some(cadcraft_doc::RunSupports { kind: cadcraft_doc::SupportKind::Clamp, spacing_mm: Some(1200.0), flip: false }),
         ..PipeParams::new(PipeService::ChilledWater, 65.0, HvacUnits::default())
     };
     d.add_pipe(&Space::Model, Common::default(), p, Vec2::new(0.0, 0.0), Vec2::new(5000.0, 0.0)).unwrap();
@@ -301,6 +303,7 @@ fn named_networks_with_their_styles_and_a_legend_survive_dxf_and_dwg() {
         let pipes: Vec<PipeParams> = back.model.iter().filter_map(|e| pipe_of(e)).collect();
         assert_eq!(pipes.len(), 1, "{name}");
         assert_eq!(pipes[0].network, "Réseau toiture", "{name}");
+        assert!(!d.support_quantities().is_empty() && back.support_quantities() == d.support_quantities(), "{name}: the supports");
         assert_eq!(back.model.iter().filter(|e| network_legend_of(e).is_some()).count(), 1, "{name}: the legend");
         // The layers kept their colour and line type as they were saved.
         let l = back.layer("M-PIPE-CHWS-RESEAU_TOITURE").unwrap_or_else(|| panic!("{name}: the network's layer"));

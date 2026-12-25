@@ -100,6 +100,17 @@ const HELPS: &[Help] = &[
         figures: &[("", crossing)],
     },
     Help {
+        id: "Supports",
+        steps: &[
+            "Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.",
+            "Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.",
+            "Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.",
+            "The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.",
+            "HVAC Quantities counts them by kind, size and spacing.",
+        ],
+        figures: &[("", supports)],
+    },
+    Help {
         id: "HVAC Quantities",
         steps: &[
             "Draw one drawing per level, then open this tool on the level.",
@@ -899,6 +910,22 @@ fn crossing(p: &Painter, r: Rect) {
     text(p, pos2(c.x + 24.0, r.top() + 14.0), "-458", DUCT);
 }
 
+fn supports(p: &Painter, r: Rect) {
+    let y = r.center().y;
+    hduct(p, r.left(), r.right(), y, 40.0);
+    let step = r.width() / 4.0;
+    for k in 0..4 {
+        let x = r.left() + step * (k as f32 + 0.5);
+        p.line_segment([pos2(x, y - 30.0), pos2(x, y + 30.0)], Stroke::new(2.0, ZONE));
+        for side in [-26.0, 26.0] {
+            p.circle_stroke(pos2(x, y + side), 3.5, Stroke::new(1.4, ZONE));
+        }
+    }
+    let (a, b) = (r.left() + step * 0.5, r.left() + step * 1.5);
+    p.line_segment([pos2(a, y + 44.0), pos2(b, y + 44.0)], Stroke::new(1.0, GREY));
+    text(p, pos2((a + b) / 2.0 - 12.0, y + 56.0), "2 m", GREY);
+}
+
 fn quantities(p: &Painter, r: Rect) {
     let rows = [("Ø200", "12", "34,5 m"), ("Ø315", "5", "18,2 m"), ("600×200", "2", "6,0 m")];
     let x = r.left() + 20.0;
@@ -922,7 +949,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 58);
+        assert_eq!(HELPS.len(), 59);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());

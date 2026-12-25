@@ -5677,3 +5677,32 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Partition 120/70	Cloison 120/70
 	Partition 140/90	Cloison 140/90
 	Partition 160, two rows of studs	Cloison 160, double ossature
+	Supports	Supports
+	Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities.	Sélectionnez les gaines, les tuyaux ou les chemins de câbles, puis Entrée : ils reçoivent des supports (trapèze, collier sur tige ou console murale) à intervalle régulier. Les supports suivent le tronçon et sont comptés au métré.
+	Trapeze hanger	Suspente trapèze
+	Pipe clamp on a rod	Collier sur tige
+	Wall bracket	Console murale
+	Greatest spacing of supports (m)	Espacement maximal des supports (m)
+	Spacing used	Espacement utilisé
+	{m} m, to be confirmed	{m} m, à confirmer
+	Bracket on the other side	Console de l'autre côté
+	Run held	Tronçon porté
+	Greatest spacing (m)	Espacement maximal (m)
+	Spacing	Espacement
+	to be confirmed	à confirmer
+	given	donné
+	Select ducts, pipes or cable trays	Sélectionnez des gaines, des tuyaux ou des chemins de câbles
+	Enter the kind of support	Entrez le type de support
+	Enter the greatest spacing (m)	Entrez l'espacement maximal (m)
+	The spacing is a starting value: confirm it with the support maker's data, then type it in Properties.	L'espacement est une valeur de départ : confirmez-le avec les données du fabricant du support, puis tapez-le dans les Propriétés.
+	Select the runs first.	Sélectionnez d'abord les tronçons.
+	The spacing of supports is 100 to 20000 mm.	L'espacement des supports est de 100 à 20000 mm.
+	Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.	Sélectionne les gaines, les tuyaux ou les chemins de câbles, puis Entrée : chacun prend son support habituel, un collier pour ce qui est rond, un trapèze pour le reste.
+	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	Avant Entrée, Kind choisit le support et Spacing la plus grande distance entre deux supports, en mètres ; Delete les enlève.
+	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	Sans espacement tapé, une valeur de départ est utilisée et marquée « à confirmer » : la bonne vient du fabricant du support et de la norme.
+	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	Les supports appartiennent au tronçon : ils le suivent quand on le déplace, l'allonge ou change sa taille. Les Propriétés les modifient.
+	HVAC Quantities counts them by kind, size and spacing.	Le métré les compte par type, taille et espacement.
+echo	Current settings: Kind = {a}, Spacing = {b} m	Paramètres courants : Type = {a}, Espacement = {b} m
+echo	Current settings: Kind = {a}, Spacing = starting value, to be confirmed	Paramètres courants : Type = {a}, Espacement = valeur de départ, à confirmer
+echo	{a} run(s) changed, {b} support(s).	{a} tronçon(s) modifié(s), {b} support(s).
+echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
