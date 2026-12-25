@@ -3,13 +3,15 @@
 use std::collections::HashMap;
 
 use cadcraft_doc::{
-    AirDirection, DeviceKind, DeviceParams, DuctParams, EquipmentKind, EquipmentParams, Handle, HvacUnits, IFC_SCALE_PROPERTY, PipeLeg, PipeMaterial,
-    PipeParams, PipeRiserParams, PipeService, RiserLine, RiserParams, RiserSize, Space, TerminalKind, TerminalModel, TerminalParams, says,
+    AirDirection, DeviceKind, DeviceParams, DuctParams, EquipmentKind, EquipmentParams, Handle, HvacUnits, IFC_SCALE_PROPERTY, PartKind, PartParams,
+    PipeLeg, PipeMaterial, PipeParams, PipeRiserParams, PipeService, RiserLine, RiserParams, RiserSize, Space, TerminalKind, TerminalModel,
+    TerminalParams, says,
 };
 use cadcraft_geom::Vec2;
 
 use super::run::{Run, join, plan};
 use super::shape::{Frame, P3, area, hull};
+use super::step::Val;
 use super::{Reader, arg, extent, is_building, short};
 
 /// A fitting looks for the runs it joins among all of them: past this many looks, the runs stay as they are in the file.
@@ -112,6 +114,16 @@ fn number_before(name: &str, word: &str) -> Option<f64> {
     name.match_indices(word).find_map(|(at, _)| name.get(..at)?.trim_end().rsplit(|c: char| !(c.is_ascii_digit() || c == '.')).next()?.parse().ok())
 }
 
+/// A pipe drawn: its size, the storey it is on and the height of its floor, that of its axis (mm above the zero of the file), and its two ends.
+struct Laid {
+    dn: f64,
+    storey: usize,
+    floor: f64,
+    axis: f64,
+    a: Vec2,
+    b: Vec2,
+}
+
 impl Reader<'_> {
     pub(super) fn read_networks(&mut self) {
         // In the order of the file, whatever their class: an object CADCraft wrote says itself what it is.
@@ -130,6 +142,7 @@ impl Reader<'_> {
         }
         self.d.renumber_covers(|h| now.get(&h).copied());
         self.read_runs();
+        self.read_valves();
         for id in self.of_family(Family::Terminal) {
             self.keep(id, Self::add_terminal);
         }
@@ -212,6 +225,63 @@ impl Reader<'_> {
                 self.leave_run(id, run.is_riser());
             }
         }
+    }
+
+    /// The valves that say what they are, on the pipe drawn through them.
+    fn read_valves(&mut self) {
+        let valves: Vec<(u64, PartKind)> = self.of_family(Family::Between).into_iter().filter_map(|id| Some((id, self.valve_kind(id)?))).collect();
+        let floors: Vec<(String, f64)> = self.storeys.iter().map(|s| (s.name.clone(), s.floor * self.mm)).collect();
+        let pipe = |e: &cadcraft_doc::Entity| {
+            let (p, a, b) = self.d.pipe_ends(e.handle)?;
+            let level = cadcraft_doc::level_of(e)?;
+            let storey = floors.iter().position(|f| f.0.eq_ignore_ascii_case(&level))?;
+            let axis = floors.get(storey)?.1 + p.level_mm? + p.outer_diameter_mm() / 2.0;
+            Some(Laid { dn: p.dn_mm, storey, floor: floors.get(storey)?.1, axis, a, b })
+        };
+        let pipes: Vec<Laid> = self.d.model.iter().filter_map(|e| pipe(e)).collect();
+        if valves.len().saturating_mul(pipes.len()) > MAX_LOOKS {
+            return;
+        }
+        let mut next = 1;
+        for (id, kind) in valves {
+            self.keep(id, |r, id| r.add_valve(id, (kind, &format!("V{next}")), &pipes));
+            next += usize::from(self.read_others.contains(&id));
+        }
+    }
+
+    /// What a valve is by its predefined type, or that of its type.
+    fn valve_kind(&self, id: u64) -> Option<PartKind> {
+        let step = self.step();
+        let of = |id: u64| step.kind(id).starts_with("IFCVALVE").then(|| step.args(id)).and_then(|a| a.last().cloned());
+        [Some(id), self.links.type_of(id)].into_iter().flatten().filter_map(of).find_map(|v| {
+            let Val::Enum(e) = v else { return None };
+            Some(match e.as_str() {
+                "ISOLATING" | "STOPCOCK" => PartKind::IsolationValve,
+                "CHECK" => PartKind::CheckValve,
+                "COMMISSIONING" | "DOUBLEREGULATING" => PartKind::BalancingValve,
+                "REGULATING" => PartKind::ControlValve,
+                "PRESSUREREDUCING" => PartKind::PressureReducingValve,
+                _ => return None,
+            })
+        })
+    }
+
+    fn add_valve(&mut self, id: u64, (kind, name): (PartKind, &str), pipes: &[Laid]) -> Option<Handle> {
+        let ([w, d, low, tall], at, ..) = self.standing(id)?;
+        let (storey, low) = (self.on.get(&id).copied(), low + self.floor_of(id) * self.mm);
+        let on = pipes.iter().filter_map(|l| {
+            let along = (l.b - l.a).normalized();
+            let foot = l.a + along * (at - l.a).dot(along).clamp(0.0, l.a.dist(l.b));
+            let near = foot.dist(at);
+            // A valve the file puts on no storey is on that of its pipe.
+            let here = storey.is_none_or(|s| s == l.storey) && (low..=low + tall).contains(&l.axis) && near <= w.min(d) / 2.0;
+            here.then_some((near, l, foot, along))
+        });
+        let (_, pipe, foot, along) = on.min_by(|x, y| x.0.total_cmp(&y.0))?;
+        let mut p = PartParams::new(kind, name, HvacUnits::of(&self.d));
+        (p.dn_mm, p.bottom_mm, p.height_mm) = (Some(pipe.dn), Some((low - pipe.floor).round()), Some(tall.round()));
+        let common = self.common("0", Some(pipe.storey));
+        self.d.add_part(&Space::Model, common, &p, foot, along.angle()).ok()
     }
 
     /// A duct or a pipe that is not read: its outline.

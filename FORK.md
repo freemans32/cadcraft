@@ -68,7 +68,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### Derniers travaux (détail dans le journal)
 
-- **Restes et catalogues** (nuit du 24 au 25 décembre) : les 6 points des « restes » et les 6 lots de catalogues sont livrés. IFC : réseaux écrits et relus, gaines, tuyaux, colonnes, bouches, radiateurs et luminaires d'autres logiciels lus à leur altitude, autres appareils en contours (`import-ifc.md`). Altitudes : un bouton de l'onglet Conflits en donne une à tout ce qui n'en a pas (`ALTITUDEFILL`). Bruit propre des bouches, registres et boîtes tapé d'après la fiche (`acoustique.md`)
+- **Restes et catalogues** (nuit du 24 au 25 décembre) : les 6 points des « restes » et les 6 lots de catalogues sont livrés. IFC : réseaux écrits et relus, gaines, tuyaux, colonnes, bouches, radiateurs et luminaires d'autres logiciels lus à leur altitude, autres appareils en contours ; nos vannes, pompes, chaudières, sondes, escaliers, plafonds et toits, que l'export oubliait, sont écrits et relus (`import-ifc.md`). Altitudes : un bouton de l'onglet Conflits en donne une à tout ce qui n'en a pas (`ALTITUDEFILL`). Bruit propre des bouches, registres et boîtes tapé d'après la fiche (`acoustique.md`)
 - **Bilan des outils** (24 décembre ; liste A1 à G6 du bilan) : tout ce qui était validé pour `perso` est livré. Conversion : unité trouvée, aperçu en couleurs, compte rendu cliquable, 2 à 4 fois plus rapide. Outils : dimensionner la plomberie (E5), poser les radiateurs d'après le bilan (E6, `emetteurs.md`), collisions des tuyaux, goulottes et appareils (E13), export gbXML pour un calcul thermique (E9), bruit dans les locaux (E2, `acoustique.md`), ouvrir une maquette IFC (E8, `import-ifc.md`). Gros fichiers découpés par sujet (G6)
 - **Conversion CVC** (23 décembre) : blocs « ensemble » ouverts (bouches à leur place, tournées ou en miroir, gainable entre soufflage et reprise), gaines dessinées en bloc ou en polyligne épaisse, blocs non convertis annoncés ; clic sur un texte limité à ses lettres (codes de police non comptés, texte incliné)
 - **Photovoltaïque, étape 4** (23 décembre) : onglet Métrés « Photovoltaïque » (`PVTAKEOFF` : kWc, kg/m², production estimée d'après le productible saisi, matériel chiffré, Excel), champs sur micro-onduleurs (`microModules`, contrôlés), chaînes dans l'unifilaire, IFC `IfcSolarDevice` / `IfcTransformer` INVERTER. Pour la 3D : `PvArrayParams::micro_modules`
@@ -84,7 +84,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 ### En cours
 
-- **Restes** : vannes et clapets des IFC d'autres logiciels, murs d'épaisseur variable. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
+- **Restes** : clapets des IFC d'autres logiciels, murs d'épaisseur variable. À essayer dans un vrai logiciel : le fichier gbXML (E9) et l'IFC.
 
 ### Ensuite (chaque étape à présenter et faire valider avant de coder)
 

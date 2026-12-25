@@ -8,10 +8,11 @@
    **Reste** : les murs d'épaisseur variable (aujourd'hui leur contour).
 3. **Fait** : poteaux et poutres, murs courbes, dalles et toits en pente.
 4. **Fait** : l'usage des locaux d'après leur nom ou leur type d'occupation, leurs températures, leurs occupants et leurs débits quand le fichier les donne.
-5. **Fait** : les réseaux. Dans nos fichiers, gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils électriques et mobilier reviennent tels qu'ils étaient, là où le fichier les place.
+5. **Fait** : les réseaux. Dans nos fichiers, gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils électriques et mobilier reviennent tels qu'ils étaient, là où le fichier les place. Depuis le 25 décembre aussi : vannes, pompes, chaudières, ballons et autres pièces de tuyauterie, régulation, planchers chauffants, escaliers, garde-corps, murs-rideaux, faux plafonds et toits (avant, l'export les oubliait sans le dire). Un faux plafond et un toit n'ont pas d'épaisseur dans CADCraft : ils sont écrits avec 20 et 200 mm.
    Dans ceux des autres logiciels, les gaines, les tuyaux, les colonnes, les bouches et les radiateurs.
    Leurs luminaires aussi. Leurs autres appareils (chaudières, pompes, centrales, sanitaires, tableaux) sont des contours, comptés : leur sorte, leur face avant ou leurs raccords ne sont pas assez dits.
-   **Reste** : leurs vannes et leurs clapets.
+   Leurs vannes, quand le fichier dit leur sorte (isolement, anti-retour, équilibrage, réglage, détente) et qu'un tuyau dessiné les traverse ; dans le modèle public essayé, les 4 vannes d'isolement sont sur des bouts verticaux non lus et ne sont donc pas posées.
+   **Reste** : leurs clapets et leurs registres (aucun modèle public essayé n'en a).
 
 ## Ce qui est lu
 

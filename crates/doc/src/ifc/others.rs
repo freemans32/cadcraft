@@ -1,0 +1,186 @@
+//! The pipework parts, the control devices, the heated floors and what finishes a building (stairs, railings, curtain walls, ceilings, roofs), written in the
+//! axes of their block.
+
+use cadcraft_geom::Vec2;
+
+use super::{Ctx, DEFAULT_ALTITUDE_MM};
+use crate::ventilation::{ControlKind, PartKind, RoofKind};
+use crate::{Drawing, EntityKind, Handle};
+
+/// The thickness a ceiling and a roof are drawn with: neither says its own, mm.
+const CEILING_MM: f64 = 20.0;
+const ROOF_MM: f64 = 200.0;
+/// The side of the box a control device is drawn as, mm.
+const CONTROL_MM: f64 = 100.0;
+
+/// The class of a part and its predefined type.
+fn part_class(k: PartKind) -> (&'static str, &'static str) {
+    match k {
+        PartKind::IsolationValve | PartKind::ButterflyValve => ("IFCVALVE", ".ISOLATING."),
+        PartKind::CheckValve => ("IFCVALVE", ".CHECK."),
+        PartKind::BalancingValve => ("IFCVALVE", ".COMMISSIONING."),
+        PartKind::ControlValve | PartKind::PicValve => ("IFCVALVE", ".REGULATING."),
+        PartKind::SafetyValve => ("IFCVALVE", ".PRESSURERELIEF."),
+        PartKind::PressureReducingValve => ("IFCVALVE", ".PRESSUREREDUCING."),
+        PartKind::DrainValve => ("IFCVALVE", ".DRAWOFFCOCK."),
+        PartKind::AirVent => ("IFCVALVE", ".AIRRELEASE."),
+        PartKind::ThreeWayValve | PartKind::Disconnector => ("IFCVALVE", "$"),
+        PartKind::Strainer => ("IFCFILTER", ".STRAINER."),
+        PartKind::FlexConnector => ("IFCPIPEFITTING", ".CONNECTOR."),
+        PartKind::Reducer => ("IFCPIPEFITTING", ".TRANSITION."),
+        PartKind::Manifold | PartKind::RefnetJoint | PartKind::RefnetHeader => ("IFCPIPEFITTING", ".JUNCTION."),
+        PartKind::Thermometer => ("IFCFLOWINSTRUMENT", ".THERMOMETER."),
+        PartKind::PressureGauge => ("IFCFLOWINSTRUMENT", ".PRESSUREGAUGE."),
+        PartKind::FlowMeter => ("IFCFLOWMETER", "$"),
+        PartKind::EnergyMeter => ("IFCFLOWMETER", ".ENERGYMETER."),
+        PartKind::Sensor => ("IFCSENSOR", "$"),
+        PartKind::Pump | PartKind::DoublePump => ("IFCPUMP", "$"),
+        PartKind::ExpansionVessel => ("IFCTANK", ".EXPANSION."),
+        PartKind::Tank => ("IFCTANK", ".STORAGE."),
+        PartKind::DecouplingBottle => ("IFCTANK", ".VESSEL."),
+        PartKind::Boiler => ("IFCBOILER", "$"),
+        PartKind::HeatExchanger => ("IFCHEATEXCHANGER", "$"),
+        PartKind::BranchBox => ("IFCUNITARYEQUIPMENT", "$"),
+        PartKind::Deaerator | PartKind::DirtSeparator | PartKind::FillingGroup => ("IFCBUILDINGELEMENTPROXY", "$"),
+    }
+}
+
+/// Whether a part stands on the floor when its altitude is not said; the others are at that of a pipe.
+fn stands(k: PartKind) -> bool {
+    matches!(k, PartKind::ExpansionVessel | PartKind::Tank | PartKind::DecouplingBottle | PartKind::Boiler | PartKind::HeatExchanger)
+}
+
+fn control_class(k: ControlKind) -> (&'static str, &'static str) {
+    match k {
+        ControlKind::RoomTemperature | ControlKind::DuctTemperature | ControlKind::WaterTemperature | ControlKind::OutdoorTemperature => {
+            ("IFCSENSOR", ".TEMPERATURESENSOR.")
+        }
+        ControlKind::Humidity => ("IFCSENSOR", ".HUMIDITYSENSOR."),
+        ControlKind::Co2 => ("IFCSENSOR", ".CO2SENSOR."),
+        ControlKind::Voc => ("IFCSENSOR", ".GASSENSOR."),
+        ControlKind::DifferentialPressure => ("IFCSENSOR", ".PRESSURESENSOR."),
+        ControlKind::Flow => ("IFCSENSOR", ".FLOWSENSOR."),
+        ControlKind::Occupancy => ("IFCSENSOR", ".MOVEMENTSENSOR."),
+        ControlKind::Thermostat => ("IFCUNITARYCONTROLELEMENT", ".THERMOSTAT."),
+        ControlKind::VrfRemote => ("IFCUNITARYCONTROLELEMENT", "$"),
+        ControlKind::ControlCabinet => ("IFCUNITARYCONTROLELEMENT", ".CONTROLPANEL."),
+        ControlKind::ValveActuator | ControlKind::DamperActuator => ("IFCACTUATOR", "$"),
+        ControlKind::EnergyMeter => ("IFCFLOWMETER", ".ENERGYMETER."),
+        ControlKind::Controller => ("IFCCONTROLLER", ".PROGRAMMABLE."),
+        ControlKind::IoModule => ("IFCCONTROLLER", "$"),
+        ControlKind::FrequencyDrive | ControlKind::Gateway | ControlKind::Supervisor => ("IFCBUILDINGELEMENTPROXY", "$"),
+    }
+}
+
+/// The part of `outline` where `below(p) <= 0`, an affine function.
+fn cut_by(outline: &[Vec2], below: impl Fn(Vec2) -> f64) -> Vec<Vec2> {
+    let mut out = Vec::new();
+    for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+        let (x, y) = (below(*a), below(*b));
+        if x <= 0.0 {
+            out.push(*a);
+        }
+        if (x < 0.0 && y > 0.0) || (x > 0.0 && y < 0.0) {
+            out.push(*a + (*b - *a) * (x / (x - y)));
+        }
+    }
+    out
+}
+
+impl Drawing {
+    pub(super) fn ifc_others(&self, cx: &mut Ctx, e: &crate::Entity, h: Handle, layer: &str) -> Option<usize> {
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        if let Some(p) = crate::part_of(e) {
+            let z = p.bottom_mm.unwrap_or(if stands(p.kind) { 0.0 } else { DEFAULT_ALTITUDE_MM });
+            let solids = cx.boxed(Vec2::ZERO, 0.0, p.length_mm, p.width_mm, z, p.height_mm.unwrap_or(p.kind.default_height_mm()));
+            let (class, kind) = part_class(p.kind);
+            cx.element((class, kind, ""), &p.name, h, layer, &solids)
+        } else if let Some(p) = crate::control_of(e) {
+            let solids = cx.boxed(Vec2::ZERO, 0.0, CONTROL_MM, CONTROL_MM, p.height_mm, CONTROL_MM);
+            let (class, kind) = control_class(p.kind);
+            cx.element((class, kind, ""), &p.name, h, layer, &solids)
+        } else {
+            finishing(cx, e, i, h, layer)
+        }
+    }
+}
+
+/// The objects drawn along a path or in an outline. Theirs are the coordinates of the block `i`: a mirrored one has its points on the other side.
+fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, layer: &str) -> Option<usize> {
+    let scale = Vec2::new(i.scale.x, i.scale.y) * cx.mm;
+    let mm = |p: Vec2| Vec2::new(p.x * scale.x, p.y * scale.y);
+    let along = |path: &[Vec2]| -> Vec<(Vec2, Vec2)> { path.iter().zip(path.iter().skip(1)).map(|(a, b)| (mm(*a), mm(*b))).collect() };
+    if let Some(p) = crate::floor_loop_of(e) {
+        let tube = p.tube().ok()?;
+        let vertices = tube.path.iter().map(|v| cadcraft_geom::PolyVertex::with_bulge(v.p, v.bulge)).collect();
+        let path = cadcraft_geom::Polyline { vertices, closed: false }.tessellate(p.units.to_units(5.0));
+        let solids: Vec<usize> =
+            along(&path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, -tube.depth_mm, Some(tube.tube_mm), (0.0, 0.0))).collect();
+        cx.element(("IFCPIPESEGMENT", "$", ""), &p.tag, h, layer, &solids)
+    } else if let Some(p) = crate::stair_of(e) {
+        // A block under each tread, up to it; the last riser is the floor above.
+        let (going, wide) = (p.going_mm * i.scale.x, p.width_mm * i.scale.y.abs());
+        let solids: Vec<usize> = (1..p.risers())
+            .flat_map(|k| cx.boxed(Vec2::X * ((k as f64 - 0.5) * going), 0.0, going.abs(), wide, p.elevation_mm, k as f64 * p.riser_mm()))
+            .collect();
+        cx.element(("IFCSTAIR", ".STRAIGHT_RUN_STAIR.", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::rail_of(e) {
+        let top = p.elevation_mm + p.height_mm;
+        let mut solids: Vec<usize> =
+            along(&p.path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, top - p.rail_mm / 2.0, None, (p.rail_mm, p.rail_mm))).collect();
+        for at in p.posts() {
+            solids.extend(cx.boxed(mm(at), 0.0, p.post_mm, p.post_mm, p.elevation_mm, p.height_mm));
+        }
+        cx.element(("IFCRAILING", "$", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::curtain_of(e) {
+        let middle = p.elevation_mm + p.height_mm / 2.0;
+        let solids: Vec<usize> =
+            along(&p.path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, middle, None, (p.depth_mm, p.height_mm))).collect();
+        cx.element(("IFCCURTAINWALL", "$", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::ceiling_of(e) {
+        let outline: Vec<Vec2> = p.outline.iter().map(|v| mm(*v)).collect();
+        let solids: Vec<usize> = cx.s.extruded_outline(&outline, &[], p.elevation_mm, CEILING_MM).into_iter().collect();
+        cx.element(("IFCCOVERING", ".CEILING.", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::roof_of(e) {
+        let kind = match p.kind {
+            RoofKind::Shed => ".SHED_ROOF.",
+            RoofKind::Gable => ".GABLE_ROOF.",
+            RoofKind::Hip => ".HIP_ROOF.",
+        };
+        let solids = slopes(cx, &p, scale);
+        cx.element(("IFCROOF", kind, ""), &p.name, h, layer, &solids)
+    } else {
+        None
+    }
+}
+
+/// A plate for each slope of a roof: where its plane is the lowest of all, it is the roof.
+fn slopes(cx: &mut Ctx, p: &crate::RoofParams, scale: Vec2) -> Vec<usize> {
+    let (terms, eaves) = (p.height_terms(), p.eaves_outline());
+    let height = |t: &(Vec2, f64), v: Vec2| t.0.dot(v) + t.1;
+    let mut solids = Vec::new();
+    for (k, t) in terms.iter().enumerate() {
+        let others = terms.iter().enumerate().filter(|(j, _)| *j != k);
+        let slope = others.fold(eaves.clone(), |left, (_, o)| cut_by(&left, |v| height(t, v) - height(o, v)));
+        let top = slope.iter().map(|v| height(t, *v)).fold(f64::MIN, f64::max);
+        let outline: Vec<Vec2> = slope.iter().map(|v| Vec2::new(v.x * scale.x, v.y * scale.y)).collect();
+        let fall = Vec2::new(-t.0.x / scale.x, -t.0.y / scale.y);
+        solids.extend(cx.s.sloping_outline(&outline, &[], top, ROOF_MM, (fall.len(), fall.angle())));
+    }
+    solids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut_by;
+    use cadcraft_geom::{Vec2, shoelace};
+
+    #[test]
+    fn the_slopes_of_a_roof_share_its_outline_out() {
+        // An L, cut by the ridge of two planes: nothing is lost and nothing counted twice.
+        let l: Vec<Vec2> = [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 8.0), (0.0, 8.0)].map(|(x, y)| Vec2::new(x, y)).to_vec();
+        let (low, high) = (cut_by(&l, |p| p.y - 3.0), cut_by(&l, |p| 3.0 - p.y));
+        assert!(low.iter().all(|p| p.y <= 3.0) && high.iter().all(|p| p.y >= 3.0));
+        assert!((shoelace(&low).abs() + shoelace(&high).abs() - shoelace(&l).abs()).abs() < 1e-9);
+    }
+}
