@@ -13,6 +13,7 @@ fn model(name: &str, kind: TerminalKind, width_mm: f64, depth_mm: f64, neck_mm: 
         neck_mm,
         max_flow_m3h,
         pressure_drop_pa: 15.0,
+        noise_db: None,
     }
 }
 

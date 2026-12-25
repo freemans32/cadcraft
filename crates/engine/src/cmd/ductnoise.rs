@@ -14,8 +14,9 @@ pub fn specs() -> Vec<CommandSpec> {
         "{fan? (backward|forward|axial: the unit's fan, default backward), fanSpectrum? (8 numbers: the maker's sound power, dB from 63 to 8000 Hz, instead of the estimate), \
          internalPressure? (Pa: what the filters and the coils of the unit lose, on top of the ducts; default 0), \
          silencer? (8 numbers: what each silencer drawn takes off, dB), reverberation? (s, default 0.5), distance? (m from the nearest terminal, default 1.5), limit? (dB(A))} → \
-         {rooms: [{room, name, dba, nr, level (dB by octave), over, terminals: [{duct, unit, power (dB(A)), velocity, tooFast}]}], outside, noFan, ductsOnly, silencers, silencersCounted}: \
-         an estimate, without the noise the terminals make themselves (their data sheet gives it). ductsOnly: neither the spectrum nor the unit's own loss is given, so the fan is taken to supply the ducts alone and the real noise is higher; \
+         {rooms: [{room, name, dba, nr, level (dB by octave), over, terminals: [{duct, unit, power (dB(A), through the duct), own (dB(A), or null), velocity, tooFast}]}], outside, noFan, ductsOnly, silencers, silencersCounted, silentTerminals, silentAccessories}: \
+         an estimate. The noise the terminals, the dampers and the boxes make themselves is counted once it is typed in them (`noise` of AIRTERMINALEDIT and DUCTACCESSORYEDIT); \
+         silentTerminals and silentAccessories are those without it. ductsOnly: neither the spectrum nor the unit's own loss is given, so the fan is taken to supply the ducts alone and the real noise is higher; \
          noFan: networks that start on a riser, left out without fanSpectrum. The drawing is not changed",
     )]
 }
@@ -27,10 +28,16 @@ fn number(p: &Value, key: &str, (low, high): (f64, f64)) -> Result<Option<f64>> 
     }
 }
 
-fn spectrum(p: &Value, key: &str) -> Result<Option<Spectrum>> {
+fn spectrum(cmd: &str, p: &Value, key: &str) -> Result<Option<Spectrum>> {
     let Some(v) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
-    let list: Option<Vec<f64>> = v.as_array().map(|a| a.iter().filter_map(Value::as_f64).filter(|x| (0.0..=200.0).contains(x)).collect());
-    list.and_then(|l| Spectrum::try_from(l).ok()).map(Some).ok_or_else(|| bad(CMD, format!("`{key}` is 8 numbers, 0 to 200 dB, from 63 to 8000 Hz")))
+    let list: Option<Vec<f64>> =
+        v.as_array().map(|a| a.iter().filter_map(Value::as_f64).filter(|x| (0.0..=cadcraft_doc::MAX_NOISE_DB).contains(x)).collect());
+    list.and_then(|l| Spectrum::try_from(l).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is 8 numbers, 0 to 200 dB, from 63 to 8000 Hz")))
+}
+
+/// `noise`, what an object makes itself: absent keeps, null clears.
+pub(super) fn noise_param(cmd: &str, p: &Value) -> Result<Option<Option<Spectrum>>> {
+    if p.get("noise").is_none() { Ok(None) } else { spectrum(cmd, p, "noise").map(Some) }
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
@@ -40,9 +47,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let ask = NoiseAsk {
         fan,
-        fan_spectrum: spectrum(p, "fanSpectrum")?,
+        fan_spectrum: spectrum(CMD, p, "fanSpectrum")?,
         internal_pa: number(p, "internalPressure", (0.0, 5000.0))?.unwrap_or(0.0),
-        silencer: spectrum(p, "silencer")?,
+        silencer: spectrum(CMD, p, "silencer")?,
         reverberation_s: number(p, "reverberation", (0.1, 20.0))?.unwrap_or(0.5),
         distance_m: number(p, "distance", (0.1, 100.0))?.unwrap_or(1.5),
     };
@@ -59,7 +66,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                 .map(|t| {
                     let power = dba(&t.power);
                     // Air as loud as what comes from the fan: the network is not what to look at, the speed is.
-                    json!({ "duct": t.duct.hex(), "unit": t.unit.hex(), "power": power, "velocity": t.velocity, "tooFast": t.air_db >= power })
+                    json!({ "duct": t.duct.hex(), "unit": t.unit.hex(), "power": power, "own": t.own.as_ref().map(dba), "velocity": t.velocity, "tooFast": t.air_db >= power })
                 })
                 .collect();
             let over = limit.is_some_and(|l| r.dba > l);
@@ -69,5 +76,6 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({
         "rooms": rooms, "outside": hex(&n.outside), "noFan": n.no_fan, "ductsOnly": ask.fan_spectrum.is_none() && ask.internal_pa == 0.0,
         "silencers": n.silencers, "silencersCounted": ask.silencer.is_some(),
+        "silentTerminals": hex(&n.silent_terminals), "silentAccessories": hex(&n.silent_accessories),
     }))
 }

@@ -106,6 +106,14 @@ pub enum AccessoryKind {
 }
 
 impl AccessoryKind {
+    /// Whether the air makes a noise going through it: what throttles it, a damper or a box.
+    pub fn is_noisy(self) -> bool {
+        matches!(
+            self,
+            AccessoryKind::Damper | AccessoryKind::FireDamper | AccessoryKind::MotorDamper | AccessoryKind::VavBox | AccessoryKind::ConstantFlow
+        )
+    }
+
     pub const ALL: [AccessoryKind; 8] = [
         AccessoryKind::Damper,
         AccessoryKind::FireDamper,
@@ -241,6 +249,9 @@ pub struct AccessoryParams {
     pub min_flow_m3h: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_flow_m3h: Option<f64>,
+    /// The noise it makes itself, from its maker's sheet at its flow: sound power, dB from 63 to 8000 Hz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_db: Option<[f64; 8]>,
 }
 
 impl AccessoryParams {
@@ -255,6 +266,7 @@ impl AccessoryParams {
     pub fn validate(&self) -> Result<()> {
         check_label_height(self.label_height_mm)?;
         super::check_altitude(self.bottom_mm)?;
+        super::check_noise(self.noise_db)?;
         self.units.validate()?;
         if !(self.length_mm.is_finite() && self.length_mm > 0.0 && self.length_mm <= MAX_ACCESSORY_LENGTH_MM) {
             return Err(invalid(format!("An accessory is longer than 0 and at most {MAX_ACCESSORY_LENGTH_MM} mm.")));

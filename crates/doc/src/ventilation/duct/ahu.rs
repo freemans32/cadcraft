@@ -319,6 +319,7 @@ impl AhuParams {
                     hood_model: model,
                     min_flow_m3h: None,
                     max_flow_m3h: None,
+        noise_db: None,
                 };
                 Some((tip, normal, hood))
             })

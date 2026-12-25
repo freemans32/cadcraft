@@ -60,3 +60,35 @@ fn the_noise_is_the_same_in_inches() {
         assert!((a - b).abs() < 0.2, "{name}: {a} {b}");
     }
 }
+
+#[test]
+fn the_noise_of_a_terminal_and_of_a_damper_counts_once_typed_and_their_model_keeps_it() {
+    let mut s = plan(1.0);
+    let fan = json!({"fanSpectrum": vec![60; 8]});
+    let of = |s: &Session, f: fn(&cadcraft_doc::Entity) -> bool| {
+        s.doc().unwrap().model.iter().filter(|e| f(e)).map(|e| e.handle.hex()).collect::<Vec<_>>()
+    };
+    let terminals = of(&s, |e| cadcraft_doc::air_terminal_of(e).is_some());
+    let r = s.execute("ductnoise", &fan).unwrap();
+    assert_eq!(r["silentTerminals"].as_array().unwrap().len(), 2, "what is not counted is said: {r}");
+    let (near, far) = (level(&mut s, fan.clone(), "Near"), level(&mut s, fan.clone(), "Far"));
+    // The first terminal is the one of the room Near: the other room hears nothing of it.
+    s.execute("airterminaledit", &json!({"handle": terminals[0], "noise": vec![55; 8]})).unwrap();
+    assert!(level(&mut s, fan.clone(), "Near") > near + 1.0);
+    assert!((level(&mut s, fan.clone(), "Far") - far).abs() < 1e-9);
+    // The next one of that model has it from the start.
+    s.execute("airterminaladd", &json!({"at": [0, 20000], "flow": 300})).unwrap();
+    let added = of(&s, |e| cadcraft_doc::air_terminal_of(e).is_some_and(|t| t.model.noise_db.is_some()));
+    assert_eq!(added.len(), 2);
+    // A damper on the trunk is heard in both rooms, less in the farther one.
+    let quiet = (level(&mut s, fan.clone(), "Near"), level(&mut s, fan.clone(), "Far"));
+    let damper = s.execute("ductaccessoryadd", &json!({"at": [2500, 0], "type": "damper"})).unwrap()["handle"].clone();
+    assert_eq!(s.execute("ductnoise", &fan).unwrap()["silentAccessories"], json!([damper]));
+    s.execute("ductaccessoryedit", &json!({"handle": damper, "noise": vec![75; 8]})).unwrap();
+    let loud = (level(&mut s, fan.clone(), "Near"), level(&mut s, fan.clone(), "Far"));
+    assert!(loud.0 > quiet.0 + 1.0 && loud.1 > quiet.1 + 1.0 && s.execute("ductnoise", &fan).unwrap()["silentAccessories"] == json!([]));
+    // Cleared, it counts no more.
+    s.execute("ductaccessoryedit", &json!({"handle": damper, "noise": null})).unwrap();
+    assert!((level(&mut s, fan.clone(), "Far") - quiet.1).abs() < 1e-9);
+    assert!(s.execute("ductaccessoryedit", &json!({"handle": damper, "noise": [1, 2]})).is_err());
+}

@@ -44,7 +44,7 @@ fn fan_label(name: &str) -> &'static str {
 }
 
 /// Eight numbers separated by spaces or semicolons, or nothing.
-fn eight(text: &str) -> Result<Option<Vec<f64>>, String> {
+pub(crate) fn eight(text: &str) -> Result<Option<Vec<f64>>, String> {
     let words: Vec<&str> = text.split([' ', ';']).filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
         return Ok(None);
@@ -111,6 +111,24 @@ fn notes(ui: &mut egui::Ui, r: &Value) {
     if silencers > 0 && r["silencersCounted"] != true {
         warn(ui, crate::tf!("{n} silencer(s) drawn count for nothing: type what a silencer takes off.", n = silencers));
     }
+    if count("silentTerminals") > 0 {
+        warn(
+            ui,
+            crate::tf!(
+                "Noise of the terminals not counted: {n} of them have none. Type it in Properties, from the maker's sheet.",
+                n = count("silentTerminals")
+            ),
+        );
+    }
+    if count("silentAccessories") > 0 {
+        warn(
+            ui,
+            crate::tf!(
+                "Noise of the dampers and boxes not counted: {n} of them have none. Type it in Properties, from the maker's sheet.",
+                n = count("silentAccessories")
+            ),
+        );
+    }
     if count("outside") > 0 {
         warn(ui, crate::tf!("{n} terminal(s) are in no room.", n = count("outside")));
     }
@@ -122,7 +140,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) -> (Option<Vec<Value>>, bool) {
     let mut go = None;
     let Some(r) = app.checks.noise.result.clone() else { return (go, again) };
     ui.label(crate::tl!(
-        "An estimate of the unit's noise through the ducts. The noise the diffusers make themselves is not in it: read it on their data sheet."
+        "An estimate of the noise of the units through the ducts, with that of the terminals, the dampers and the boxes whose maker's sheet was typed in Properties."
     ));
     notes(ui, &r);
     egui::Grid::new("checks_noise").striped(true).num_columns(6).show(ui, |ui| {
@@ -141,7 +159,8 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) -> (Option<Vec<Value>>, bool) {
                 RichText::new(level)
             });
             ui.label(format!("{:.0}", room["nr"].as_f64().unwrap_or(0.0)));
-            ui.label(list.len().to_string());
+            let silent = list.iter().filter(|t| t["own"].is_null()).count();
+            ui.label(if silent == 0 { list.len().to_string() } else { crate::tf!("{n}, {s} without their noise", n = list.len(), s = silent) });
             let speed = list.iter().filter_map(|t| t["velocity"].as_f64()).fold(0.0, f64::max);
             let speed = format!("{speed:.1} m/s");
             let fast = list.iter().any(|t| t["tooFast"] == true);

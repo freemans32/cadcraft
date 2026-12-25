@@ -29,7 +29,7 @@ mod underfloor;
 mod vessel;
 
 pub use acoustics::{
-    DuctSize, FanKind, OCTAVES_HZ, Room, Spectrum, air_noise, dba, duct_loss, elbow_loss, end_loss, fan_power, noise_rating, room_level, terminal_powers,
+    DuctSize, FanKind, OCTAVES_HZ, Room, SILENCE, Spectrum, air_noise, dba, duct_loss, elbow_loss, end_loss, fan_power, noise_rating, room_level, terminal_powers, together,
 };
 pub use air::Air;
 pub use balance::{Balancing, balance};

@@ -386,6 +386,7 @@ impl Reader<'_> {
             neck_mm: round_to(neck),
             max_flow_m3h: flow,
             pressure_drop_pa: 0.0,
+            noise_db: None,
         };
         let units = HvacUnits::of(&self.d);
         let mut p =
