@@ -18,9 +18,11 @@ use cadcraft_geom::Vec2;
 use crate::ventilation::{
     DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of,
 };
-use crate::{Drawing, EntityKind, Handle, OpeningKind, Result, level_of, opening_of, wall_of};
+use crate::{Drawing, EntityKind, Handle, OpeningKind, OpeningParams, Result, level_of, opening_of, wall_of};
 
 /// Most building elements one file holds.
+/// The property that keeps the whole of a CADCraft object, for CADCraft to read it back as it was.
+pub const IFC_DATA_PROPERTY: &str = "CADCraftData";
 const MAX_ELEMENTS: usize = 200_000;
 /// The altitude a terminal or a run is given when nothing says where it is, mm (as a section puts it), and the height of a space, mm.
 const DEFAULT_ALTITUDE_MM: f64 = 2500.0;
@@ -309,6 +311,35 @@ impl Ctx {
         self.s.add(format!("IFCRELDEFINESBYPROPERTIES('{}',$,$,$,(#{e}),#{pset})", guid_of(bits_of(&["rel", key], h.0))));
     }
 
+    /// The whole of object `e`, beside its element.
+    fn keep_data(&mut self, element: usize, e: &crate::Entity) {
+        if let Ok(json) = serde_json::to_string(&e.common.xdata) {
+            let data = self.s.add(format!("IFCPROPERTYSINGLEVALUE('{IFC_DATA_PROPERTY}',$,IFCTEXT({}),$)", step_text(&json)));
+            self.property_set(element, "CADCRAFT_Data", &[data], "data", e.handle);
+        }
+    }
+
+    /// A door or a window: its placement starts at its left, its y axis the way its leaves open.
+    fn door_or_window(&mut self, i: &crate::Insert, op: &OpeningParams, h: Handle, layer: &str) -> Option<usize> {
+        // In a mirror, its side or its hinges change ends.
+        let op = OpeningParams { flip_side: op.flip_side != (i.scale.y < 0.0), flip_hand: op.flip_hand != (i.scale.x < 0.0), ..op.clone() };
+        let y = Vec2::from_angle(i.rotation).perp() * if op.flip_side { -1.0 } else { 1.0 };
+        let x = -y.perp();
+        let from = Vec2::new(i.insert.x, i.insert.y) * self.mm - x * (op.width_mm / 2.0);
+        let axis = self.s.axis3((from.x, from.y, 0.0), Some((0.0, 0.0, 1.0)), Some((x.x, x.y, 0.0)));
+        let solids = self.boxed(Vec2::new(op.width_mm / 2.0, 0.0), 0.0, op.width_mm, 150.0, op.sill_mm, op.height_mm);
+        // Each takes its own optional attributes after the tag.
+        let tail = format!("{},{}", real(op.height_mm), real(op.width_mm));
+        let (class, name, after) = match op.kind {
+            OpeningKind::Window => ("IFCWINDOW", "Window", ",$,$,$".to_string()),
+            _ => ("IFCDOOR", "Door", format!(",$,.{}.,$", op.ifc_operation())),
+        };
+        let world = std::mem::replace(&mut self.world, axis);
+        let element = self.element((class, &tail, &after), name, h, layer, &solids);
+        self.world = world;
+        element
+    }
+
     /// The hole of the opening `e` in the wall it stands in, and what fills it: other programs cut the wall from it.
     fn cut(&mut self, e: &crate::Entity, element: Option<usize>, hosts: &[Host]) {
         let (EntityKind::Insert(i), Some(op)) = (&e.kind, opening_of(e)) else { return };
@@ -318,8 +349,12 @@ impl Ctx {
         let Some((wall, (middle, thick))) = found else { return };
         // A little deeper than the wall, so that nothing is left of its faces.
         let solids = self.boxed(middle * mm, i.rotation, op.width_mm, thick * mm + 20.0, op.sill_mm, op.height_mm);
+        let filled = element.is_some();
         let Some(hole) = self.element(("IFCOPENINGELEMENT", ".OPENING.", ""), "Opening", e.handle, &e.common.layer, &solids) else { return };
         self.s.add(format!("IFCRELVOIDSELEMENT('{}',$,$,$,#{wall},#{hole})", guid_of(bits_of(&["voids"], e.handle.0))));
+        if !filled {
+            self.keep_data(hole, e);
+        }
         if let Some(filling) = element {
             self.s.add(format!("IFCRELFILLSELEMENT('{}',$,$,$,#{hole},#{filling})", guid_of(bits_of(&["fills"], e.handle.0))));
         }
@@ -403,6 +438,7 @@ impl Drawing {
                 cuts.push((e, element, cx.storey_place));
             }
             if let Some(id) = element {
+                cx.keep_data(id, e);
                 if let Some((w, place)) = wall_placed(e) {
                     hosts.extend(wall_footprints(&w, place).into_iter().map(|quad| Host { wall: id, storey: cx.storey_place, quad }));
                 }
@@ -489,11 +525,7 @@ impl Drawing {
                 // A hole in the wall and nothing in it.
                 return None;
             }
-            let solids = cx.boxed(at, rot, op.width_mm, 150.0, op.sill_mm, op.height_mm);
-            // A window and a door each take their own optional attributes after the tag.
-            let tail = format!("{},{}", real(op.height_mm), real(op.width_mm));
-            let class = if op.kind == OpeningKind::Window { "IFCWINDOW" } else { "IFCDOOR" };
-            let e = cx.element((class, &tail, ",$,$,$"), if op.kind == OpeningKind::Window { "Window" } else { "Door" }, h, layer, &solids);
+            let e = cx.door_or_window(i, &op, h, layer);
             if let (Some(e), Some(_)) = (e, op.fire_ei) {
                 let rating = cx.s.add(format!("IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL({}),$)", step_text(&op.fire_text())));
                 cx.property_set(e, "Pset_DoorCommon", &[rating], "fire", h);

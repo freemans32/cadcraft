@@ -888,10 +888,12 @@ impl crate::Drawing {
     }
 }
 
+mod ifc;
 mod joinery;
 mod drawn;
 mod recognize;
 mod sill;
+pub use ifc::door_of_ifc_operation;
 pub use sill::{SILL_OUT_MM, SILL_OVER_MM, SillKind, WindowFinish};
 pub use drawn::{DrawnSwing, SWING_DEG, straight_sides};
 pub use recognize::{BlockBox, DOOR_WORDS, OLD_OPENING_LAYER, OpeningCandidate, WINDOW_WORDS};

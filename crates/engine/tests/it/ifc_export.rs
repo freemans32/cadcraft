@@ -193,3 +193,58 @@ fn each_level_is_a_building_storey_at_the_height_of_its_floor_holding_its_object
     assert!(storeys[0].contains("'Ground'") && storeys[1].contains("'First floor'") && storeys[1].contains("2800."), "{storeys:?}");
     assert_eq!(entities.iter().filter(|(_, n)| n == "IFCRELCONTAINEDINSPATIALSTRUCTURE").count(), 2, "each holds its own wall");
 }
+
+/// Where the leaves of an opening go and the end their hinges are at, in the drawing, whatever the way its wall runs.
+fn swings(d: &Drawing) -> Vec<(String, [i64; 6])> {
+    let mut out: Vec<(String, [i64; 6])> = Vec::new();
+    for e in d.model.iter() {
+        let Some(p) = cadcraft_doc::opening_of(e) else { continue };
+        let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { continue };
+        let turned = |x: f64, y: f64| {
+            let (s, c) = i.rotation.sin_cos();
+            let (x, y) = (x * i.scale.x, y * i.scale.y);
+            [(x * c - y * s).round() as i64, (x * s + y * c).round() as i64]
+        };
+        let (side, hinge) = (turned(0.0, if p.flip_side { -1.0 } else { 1.0 }), turned(if p.flip_hand { 1.0 } else { -1.0 }, 0.0));
+        let at = [i.insert.x.round() as i64, i.insert.y.round() as i64];
+        out.push((format!("{:?} {:?} {:?} {:.0}", p.kind, p.style, p.fire_ei, p.width_mm), [at[0], at[1], side[0], side[1], hinge[0], hinge[1]]));
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn a_door_comes_back_from_an_ifc_file_as_it_opens() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    // Walls both ways, so that at least one is read from its other end.
+    let mut all = Vec::new();
+    for (k, (from, to)) in [([0, 0], [20000, 0]), ([20000, 9000], [0, 9000]), ([-5000, 20000], [-5000, 0])].into_iter().enumerate() {
+        s.execute("walladd", &json!({"points": [from, to], "justification": "center"})).unwrap();
+        for (n, (kind, style)) in
+            [("door", "standard"), ("door", "sliding"), ("door", "pocket"), ("doubleDoor", "standard"), ("window", "casement")].into_iter().enumerate()
+        {
+            let along = 1000 + 3500 * n as i64 + 500 * k as i64;
+            let at = if from[0] == to[0] { [from[0], along] } else { [along, from[1]] };
+            let o = s.execute("openingadd", &json!({"type": kind, "style": style, "at": at})).unwrap();
+            s.execute("openingedit", &json!({"handles": [o["handle"]], "flipSide": n % 2 == 0, "flipHand": (n + k) % 2 == 0})).unwrap();
+            all.push(o["handle"].clone());
+        }
+    }
+    s.execute("openingedit", &json!({"handles": [all[0]], "fireRating": 60})).unwrap();
+    let drawn = swings(s.doc().unwrap());
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    check_step(&text);
+    assert_eq!(swings(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap()), drawn);
+    // Another program's file has none of our own data: the way a door opens and its rating are in what the schema says, neither a window nor a
+    // double door having a hinge side.
+    let theirs = text.replace(cadcraft_doc::IFC_DATA_PROPERTY, "Other");
+    let doors = |all: Vec<(String, [i64; 6])>| {
+        let plain = |(name, [x, y, a, b, c, d]): (String, [i64; 6])| {
+            let two = name.starts_with("DoubleDoor");
+            (name.replace("Pocket", "Sliding"), [x, y, a, b, if two { 0 } else { c }, if two { 0 } else { d }])
+        };
+        all.into_iter().filter(|o| !o.0.starts_with("Window")).map(plain).collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(doors(swings(&cadcraft_io::read(theirs.as_bytes(), "plan.ifc").unwrap())), doors(drawn));
+}

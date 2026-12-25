@@ -50,6 +50,11 @@ impl Frame {
         std::array::from_fn(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2])
     }
 
+    /// Its y axis, seen from above.
+    pub fn y(&self) -> Vec2 {
+        Vec2::new(self.axes[1][0], self.axes[1][1])
+    }
+
     pub fn point(&self, p: P3) -> P3 {
         let t = self.turned(p);
         std::array::from_fn(|i| t[i] + self.origin[i])

@@ -2,6 +2,7 @@
 //! schema (ISO 16739). What is not turned into an object is counted in the drawing's reading notes, never left out without a word.
 //! What is read and what is not: `docs/fork/import-ifc.md`.
 
+mod links;
 mod shape;
 mod step;
 
@@ -13,6 +14,7 @@ use cadcraft_doc::{
 };
 use cadcraft_geom::{PolyVertex, Vec2};
 
+use self::links::Links;
 use self::shape::{Piece, Shapes, area, hull};
 use self::step::{Step, Val};
 use crate::{IoError, Result};
@@ -59,6 +61,8 @@ struct Wall {
 struct Left {
     walls: usize,
     openings: usize,
+    /// Doors that do not say how they open.
+    unhinged: usize,
     rooms: usize,
     slabs: usize,
     /// Holes with nothing in them that are no bay: too small, a niche, or in no wall that was read.
@@ -77,6 +81,7 @@ struct Reader<'a> {
     /// The storey each product stands on.
     on: HashMap<u64, usize>,
     left: Left,
+    links: Links,
 }
 
 fn arg(a: &[Val], k: usize) -> &Val {
@@ -207,6 +212,14 @@ fn crossing((a, b): (Vec2, Vec2), (c, d): (Vec2, Vec2)) -> Option<Vec2> {
     (sine.abs() > 0.05).then(|| a + u * ((c - a).cross(v) / sine))
 }
 
+/// The minutes of a fire rating written the European way: "EI 60", "EI2 30-C".
+fn fire_minutes(text: &str) -> Option<u32> {
+    let after = text.trim().strip_prefix("EI")?;
+    let after = after.strip_prefix(['1', '2']).filter(|t| t.starts_with(' ')).unwrap_or(after).trim_start();
+    let digits = after.split(|c: char| !c.is_ascii_digit()).next()?;
+    digits.parse().ok().filter(|m| cadcraft_doc::FIRE_RATINGS.contains(m))
+}
+
 /// Millimetres in the file's unit of length, and radians in its unit of angle.
 fn units(step: &Step) -> (f64, f64) {
     let (mut mm, mut angle) = (1000.0, 1.0);
@@ -249,6 +262,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
         storeys: Vec::new(),
         on: HashMap::new(),
         left: Left::default(),
+        links: Links::of(&step),
     };
     r.read_storeys();
     // First, so that they are drawn under the rest.
@@ -483,30 +497,54 @@ impl Reader<'_> {
         // A niche stops in the thickness of the wall.
         let (back, front) = extent(&pts, wall.along.perp());
         let through = (front - back) * self.mm >= 1.8 * wall.half_mm;
+        let operation = self.links.door_operation(self.step(), id).and_then(|o| cadcraft_doc::door_of_ifc_operation(&o));
         let kind = match self.step().kind(id) {
             k if k.starts_with("IFCWINDOW") => OpeningKind::Window,
-            k if k.starts_with("IFCDOOR") => {
-                let double = self.step().args(id).iter().any(|v| matches!(v, Val::Enum(o) if o.starts_with("DOUBLE_DOOR")));
-                if double { OpeningKind::DoubleDoor } else { OpeningKind::Door }
-            }
+            k if k.starts_with("IFCDOOR") => operation.map_or(OpeningKind::Door, |o| o.0),
             _ if id == hole && width >= MIN_BAY_MM && height >= MIN_BAY_MM && through => OpeningKind::Bay,
             _ => return false,
         };
         let units = WallUnits { mm_per_unit: 1.0, metric_patterns: true };
+        // What a file says and a plan does not draw (fire rating, sill…) is only kept for the same object.
+        let own = OpeningParams::from_xdata(&self.links.own_data(self.step(), id)).filter(|p| p.kind == kind);
+        let unhinged = operation.is_none() && own.is_none();
+        let (side, hand) = self.swing(id, wall, own.as_ref(), operation.and_then(|o| o.2));
+        let base = own.unwrap_or_else(|| {
+            let fire = self.links.property(self.step(), id, "FireRating");
+            OpeningParams {
+                style: operation.map_or_else(Default::default, |o| o.1),
+                fire_ei: fire.and_then(|v| fire_minutes(v.text()?)).filter(|_| kind != OpeningKind::Window && kind != OpeningKind::Bay),
+                ..OpeningParams::new(kind, units)
+            }
+        });
         let p = OpeningParams {
+            flip_side: side.unwrap_or(base.flip_side),
+            flip_hand: hand.unwrap_or(base.flip_hand),
+            units,
             width_mm: width,
             height_mm: height,
             sill_mm: sill,
             left_mm: wall.half_mm,
             right_mm: -wall.half_mm,
-            ..OpeningParams::new(kind, units)
+            ..base
         };
         if width < 50.0 || p.validate().is_err() || self.d.entity(wall.handle).is_none() {
             return false;
         }
         let at = (wall.start + wall.along * ((a + b) / 2.0)) * self.mm;
         let common = self.common("0", wall.storey);
-        self.d.add_opening(&Space::Model, common, &p, at, wall.along.y.atan2(wall.along.x)).is_ok()
+        let made = self.d.add_opening(&Space::Model, common, &p, at, wall.along.y.atan2(wall.along.x)).is_ok();
+        self.left.unhinged += usize::from(made && unhinged && kind == OpeningKind::Door);
+        made
+    }
+
+    /// The side of `wall` the leaves of `id` open to and the end their hinges are at, when the file says it.
+    fn swing(&self, id: u64, wall: &Wall, own: Option<&OpeningParams>, left: Option<bool>) -> (Option<bool>, Option<bool>) {
+        let left = left.or(own.map(OpeningParams::hinged_left));
+        let y = self.shapes.placed(arg(&self.step().args(id), 5)).y();
+        let across = y.dot(wall.along.perp());
+        let side = (across.abs() > 0.9 && self.step().kind(id) != "IFCOPENINGELEMENT").then_some(across < 0.0);
+        (side, side.zip(left).map(|(side, left)| side == left))
     }
 
     fn read_rooms(&mut self) {
@@ -607,6 +645,9 @@ impl Reader<'_> {
                 l.walls, l.openings, l.rooms, l.slabs
             ));
         }
+        if l.unhinged > 0 {
+            notes.push(format!("IFC: {} doors do not say how they open: check their hinges.", l.unhinged));
+        }
         if l.lifted > 0 {
             notes.push(format!("IFC: {} walls do not start at the floor of their level: they are drawn from it.", l.lifted));
         }
@@ -635,7 +676,7 @@ impl Reader<'_> {
         if others > 0 {
             notes.push(format!("IFC: {others} other objects (columns, stairs, furniture, equipment…) are not read."));
         }
-        notes.push("IFC: check the use of each room, the way each door opens and the layers of the walls: they are not read.".into());
+        notes.push("IFC: check the use of each room and the layers of the walls: they are not read.".into());
         self.d.read_notes = notes;
     }
 }

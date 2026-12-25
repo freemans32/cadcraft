@@ -5372,7 +5372,8 @@ echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas p
 echo	IFC: {a} levels, {b} walls, {c} doors and windows, {d} rooms and {e} slabs.	IFC : {a} niveaux, {b} murs, {c} portes et fenêtres, {d} locaux et {e} dalles.
 echo	IFC: not read as objects: {a} walls, {b} doors and windows, {c} rooms and {d} slabs.	IFC : pas lus comme objets : {a} murs, {b} portes et fenêtres, {c} locaux et {d} dalles.
 echo	IFC: {a} other objects (columns, stairs, furniture, equipment…) are not read.	IFC : {a} autres objets (poteaux, escaliers, mobilier, équipements…) ne sont pas lus.
-	IFC: check the use of each room, the way each door opens and the layers of the walls: they are not read.	IFC : vérifiez l'usage de chaque local, le sens d'ouverture de chaque porte et les couches des murs : ils ne sont pas lus.
+	IFC: check the use of each room and the layers of the walls: they are not read.	IFC : vérifiez l'usage de chaque local et les couches des murs : ils ne sont pas lus.
+echo	IFC: {a} doors do not say how they open: check their hinges.	IFC : {a} portes ne disent pas comment elles s'ouvrent : vérifiez leurs gonds.
 	Building models (IFC)	Maquettes de bâtiment (IFC)
 	This file holds no IFC project.	Ce fichier ne contient aucun projet IFC.
 	No wall, room or slab could be read from this IFC file.	Aucun mur, local ni dalle n'a pu être lu dans ce fichier IFC.
