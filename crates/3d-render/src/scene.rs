@@ -342,6 +342,14 @@ fn drawn_forward(k: DeviceKind) -> bool {
     hangs(k) || k == DeviceKind::Camera
 }
 
+/// What a concrete column of sides `b` and `h` covers, about its middle.
+fn column_foot(b: f64, h: f64, round: bool) -> Vec<Vec2> {
+    if round {
+        return (0..32).map(|k| Vec2::from_angle(f64::from(k) * std::f64::consts::TAU / 32.0) * (b / 2.0)).collect();
+    }
+    [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(x, y)| Vec2::new(x * b, y * h)).to_vec()
+}
+
 /// The middle of an outline's corners.
 fn centre(ring: &[Vec2]) -> Vec2 {
     ring.iter().fold(Vec2::ZERO, |s, p| s + *p) / ring.len().max(1) as f64
@@ -836,8 +844,7 @@ impl Scene {
                 return true;
             }
             let local: Vec<Vec2> = if column {
-                let (hx, hy) = (su(sec.b_mm) / 2.0, su(sec.h_mm) / 2.0);
-                vec![Vec2::new(-hx, -hy), Vec2::new(hx, -hy), Vec2::new(hx, hy), Vec2::new(-hx, hy)]
+                column_foot(su(sec.b_mm), su(sec.h_mm), sec.concrete.is_some_and(|c| c.round))
             } else {
                 let (x0, x1, half) = (su(st.trim_start_mm), st.length - su(st.trim_end_mm), su(sec.b_mm) / 2.0);
                 vec![Vec2::new(x0, -half), Vec2::new(x1, -half), Vec2::new(x1, half), Vec2::new(x0, half)]

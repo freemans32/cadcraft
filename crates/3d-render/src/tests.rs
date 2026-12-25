@@ -925,3 +925,17 @@ fn a_camera_looks_as_on_the_plan() {
     let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
     assert!(-lo.y > 100.0 && hi.y < 50.0, "{lo:?} {hi:?}");
 }
+
+/// A round concrete column is round: nothing of it in the corners of the square around it.
+#[test]
+fn a_round_column_has_no_corners() {
+    use cadcraft_doc::{HvacUnits, StructParams};
+    let far = |section: &str| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let p = StructParams::column_of("P1", section.to_string(), HvacUnits { mm_per_unit: 1.0 });
+        d.add_column(&Space::Model, Common::default(), p, Vec2::ZERO, 0.0).unwrap();
+        Scene::of_model(&d).tris.iter().flat_map(|t| t.p).map(|p| p.x.hypot(p.y)).fold(0.0, f64::max)
+    };
+    assert!(far("BA \u{d8}400") < 201.0 && far("BA 400x400") > 250.0);
+}
