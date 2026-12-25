@@ -117,6 +117,16 @@ impl Hole<'_> {
         self.piece(plate, (0.0, self.u(LEAF_MM + 14.0)), (z - 120.0 * up, z + 80.0 * up), "chrome");
     }
 
+    /// What shuts a fire door by itself: a box at the top of the leaf by its hinge, on the side it opens to, and its arm.
+    fn closer(&mut self, top: f64) {
+        let unit = self.mm;
+        let u = |mm: f64| mm / unit;
+        let (body, arm, face) = ((u(60.0), u(290.0)), (u(10.0), u(200.0)), u(LEAF_MM / 2.0));
+        let (box_z, arm_z) = ((top - u(85.0), top - u(30.0)), (top - u(26.0), top - u(18.0)));
+        self.piece(body, (face + u(22.0), u(44.0)), box_z, "steel");
+        self.piece(arm, (face + u(22.0), u(18.0)), arm_z, "steel");
+    }
+
     /// Leaves that swing: one, its hinge at an end, or two; `side`: where they are across the wall, and the way they open.
     fn swing(&mut self, (a, b): Span, z: Span, op: &OpeningParams, side: Span) {
         let two = op.kind == OpeningKind::DoubleDoor;
@@ -128,6 +138,9 @@ impl Hole<'_> {
                 s.piece((0.0, len), (0.0, s.u(LEAF_MM)), z, "wood");
                 if len > s.u(400.0) && z.1 - z.0 > s.u(1300.0) {
                     s.lever(len, -1.0, z.0);
+                }
+                if op.fire_ei.is_some() && len > s.u(400.0) {
+                    s.closer(z.1);
                 }
             });
         }
