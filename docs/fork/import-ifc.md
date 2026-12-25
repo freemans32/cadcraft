@@ -5,7 +5,7 @@
 1. **Fait** : lire le bâtiment. Niveaux, murs droits, portes, fenêtres et passages, locaux, dalles, comme objets CADCraft.
 2. **Fait** : portes doubles, coulissantes, pliantes ou tournantes, côté et gonds, degré coupe-feu.
    **Fait** : les couches des murs, de la face extérieure vers l'intérieur.
-   **Reste** : les murs d'épaisseur variable (aujourd'hui leur contour).
+   **Murs d'épaisseur variable** : ils restent en contour, et leur nombre est dit. Mesuré le 25 décembre 2026 sur sept modèles publics : 3 murs sur 1 707 (un en croissant, deux bouts biseautés de moins de 30 cm), aucun dont l'épaisseur change par paliers. Les lire demanderait une nouvelle sorte de mur : à reprendre si un vrai fichier en a besoin.
 3. **Fait** : poteaux et poutres, murs courbes, dalles et toits en pente.
 4. **Fait** : l'usage des locaux d'après leur nom ou leur type d'occupation, leurs températures, leurs occupants et leurs débits quand le fichier les donne.
 5. **Fait** : les réseaux. Dans nos fichiers, gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils électriques et mobilier reviennent tels qu'ils étaient, là où le fichier les place. Depuis le 25 décembre aussi : vannes, pompes, chaudières, ballons et autres pièces de tuyauterie, régulation, planchers chauffants, escaliers, garde-corps, murs-rideaux, faux plafonds et toits (avant, l'export les oubliait sans le dire). Un faux plafond et un toit n'ont pas d'épaisseur dans CADCraft : ils sont écrits avec 20 et 200 mm.
