@@ -6633,3 +6633,89 @@ echo	Enter plot offset in {a} (x,y)	Saisissez le décalage du tracé en {a} (x,y
 echo	Enter direction for angle {a}	Saisissez la direction de l'angle {a}
 echo	Linetype {a} is already loaded. Reload it?	Le type de ligne {a} est déjà chargé. Le recharger ?
 echo	UCS "{a}" already exists. Replace it?	Le SCU « {a} » existe déjà. Le remplacer ?
+echo	{a} wall(s) changed; {b} edited by hand or scaled were left as they are.	{a} mur(s) modifié(s) ; {b} retouchés à la main ou mis à l'échelle sont laissés tels quels.
+echo	Block "{a}" was redefined while its attribute values were asked for; nothing was inserted.	Le bloc « {a} » a été redéfini pendant la saisie de ses attributs ; rien n'a été inséré.
+echo	{a} attribute values changed in {b} block references.	{a} valeurs d'attributs modifiées dans {b} références de bloc.
+	Select a block or xref reference.	Sélectionnez une référence de bloc ou externe.
+echo	{a} object(s) in the working set. Use REFCLOSE to save or discard the changes.	{a} objet(s) dans le jeu de travail. Utilisez REFCLOSE pour enregistrer ou abandonner les modifications.
+echo	Named dimension styles: {a}	Styles de cote nommés : {a}
+echo	Dimension style: {a}	Style de cote : {a}
+echo	Differences between {a} and current settings:	Différences entre {a} et les réglages courants :
+echo	{a} dimension(s) take the current settings.	{a} cote(s) prennent les réglages courants.
+echo	Dimension style {a} created from the dimension.	Style de cote {a} créé d'après la cote.
+echo	Current text style:  "{a}"  Text height:  {b}  Annotative:  {c}  Justify:  {d}	Style de texte courant :  « {a} »  Hauteur :  {b}  Annotatif :  {c}  Justification :  {d}
+	Requires a cable as 3G1.5 or 2x0.75 blindé, a section in mm², Auto, or the cable as it is written (80 characters at most).	Il faut un câble comme 3G1.5 ou 2x0.75 blindé, une section en mm², Auto, ou le câble tel qu'il s'écrit (80 caractères au plus).
+echo	Fonts AutoCAD on Windows doesn't have: {a}.	Polices qu'AutoCAD sous Windows n'a pas : {a}.
+echo	Current settings: Type = {a}, Rotation = {b}, Mirror = {c}	Réglages courants : type = {a}, rotation = {b}, miroir = {c}
+	A point's factor is now measured against the selection: the farthest corner of its extents gives 1.	Le facteur d'un point est maintenant mesuré par rapport à la sélection : le coin le plus éloigné de son étendue donne 1.
+	The selection has no size to measure against: a point's factor stays its distance from the base point.	La sélection n'a pas de taille de référence : le facteur d'un point reste sa distance au point de base.
+echo	Available patterns: {a}	Motifs disponibles : {a}
+	Value must be positive and nonzero.	La valeur doit être positive et non nulle.
+echo	Hatch spacing must be greater than {a} drawing units.	L'espacement des hachures doit être supérieur à {a} unités de dessin.
+echo	BOUNDARY created {a} region(s)	BOUNDARY a créé {a} région(s)
+echo	{a} with their own values: U {b} W/(m².K) ({c}), {d} m²	{a} avec leurs propres valeurs : U {b} W/(m².K) ({c}), {d} m²
+echo	{a}: U {b} W/(m².K) from the layers of {c} ({d} m²)	{a} : U {b} W/(m².K) d'après les couches de {c} ({d} m²)
+echo	Heating load: {a} W for {b} m² at {c} °C outside{d}	Déperditions : {a} W pour {b} m² par {c} °C dehors{d}
+echo	Not counted: {a} (say what is above and below the rooms: roof, groundFloor)	Non compté : {a} (dites ce qu'il y a au-dessus et au-dessous des pièces : roof, groundFloor)
+	Not counted: roof (say what is above the rooms: roof)	Non compté : la toiture (dites ce qu'il y a au-dessus des pièces : roof)
+echo	Outdoor temperature supposed: {a} °C (give that of the site: outdoorMax)	Température extérieure supposée : {a} °C (donnez celle du site : outdoorMax)
+	Requires 0 or 1.	Il faut 0 ou 1.
+echo	Cannot move objects to xref-dependent layer "{a}".	Impossible de déplacer des objets sur le calque « {a} », qui dépend d'une référence externe.
+echo	{a} object(s) moved to layer "{b}".	{a} objet(s) déplacé(s) sur le calque « {b} ».
+echo	-LAYER stAte {a} is not available yet.	-LAYER stAte {a} n'est pas encore disponible.
+echo	"{a}" is an invalid layer state name.	« {a} » n'est pas un nom d'état de calques valable.
+echo	Layer state "{a}" already exists.	L'état de calques « {a} » existe déjà.
+	Unknown layer state name.	Nom d'état de calques inconnu.
+	Layer state could not be renamed.	L'état de calques n'a pas pu être renommé.
+echo	{a} already exists.	{a} existe déjà.
+	States	États
+	Layer state	État de calques
+echo	Paper: {a}	Papier : {a}
+echo	Page setup of layout "{a}" saved.	Mise en page de la présentation « {a} » enregistrée.
+echo	Device: {a}	Périphérique : {a}
+echo	The device "{a}" cannot plot: name an output device.	Le périphérique « {a} » ne peut pas tracer : nommez un périphérique de sortie.
+echo	Plot style table: {a}	Table de styles de tracé : {a}
+echo	No plot style table named "{a}": nothing was plotted or saved.	Aucune table de styles de tracé nommée « {a} » : rien n'a été tracé ni enregistré.
+	Select exactly one cutting edge.	Sélectionnez une seule arête de coupe.
+	Pick the side away from the cutting edge.	Cliquez le côté à l'écart de l'arête de coupe.
+	Command has been completely undone.	La commande a été entièrement annulée.
+	Scaling a copy of the selected objects.	Mise à l'échelle d'une copie des objets sélectionnés.
+	1 object this command cannot work on was left out.	1 objet que cette commande ne traite pas a été laissé de côté.
+echo	{a} objects this command cannot work on were left out.	{a} objets que cette commande ne traite pas ont été laissés de côté.
+	A point's factor is now measured against the objects: the farthest corner of their extents gives 1.	Le facteur d'un point est maintenant mesuré par rapport aux objets : le coin le plus éloigné de leur étendue donne 1.
+	The objects have no size to measure against: a point's factor stays its distance from the base point.	Les objets n'ont pas de taille de référence : le facteur d'un point reste sa distance au point de base.
+echo	North is {a} degrees from the up direction of the plan.	Le nord est à {a} degrés du haut du plan.
+echo	Invalid {a} name.	Nom non valable : {a}.
+echo	Cannot rename {a} "{b}".	Impossible de renommer {a} « {b} ».
+	*Invalid*	*Non valable*
+echo	Cannot find {a} "{b}".	Introuvable : {a} « {b} ».
+echo	A {a} named "{b}" already exists.	Ce nom existe déjà ({a}) : « {b} ».
+echo	Photovoltaic fields: {a}, {b} kWc	Champs photovoltaïques : {a}, {b} kWc
+echo	Photovoltaic field: {a} modules, {b} kWc	Champ photovoltaïque : {a} modules, {b} kWc
+	No photovoltaic string in the drawing.	Aucune chaîne photovoltaïque dans le dessin.
+echo	Photovoltaic strings: {a} checked, {b} problems	Chaînes photovoltaïques : {a} contrôlées, {b} problèmes
+	That module is already in this string.	Ce module est déjà dans cette chaîne.
+	A string stays in one field.	Une chaîne reste dans un seul champ.
+	No module there.	Pas de module à cet endroit.
+echo	String {a}: {b} modules	Chaîne {a} : {b} modules
+echo	Pasted {a}x{b} table.	Tableau {a}x{b} collé.
+echo	{a}: no text objects changed.	{a} : aucun texte modifié.
+	Object selected is not text.	L'objet sélectionné n'est pas un texte.
+	Requires a positive scale factor.	Il faut un facteur d'échelle positif.
+echo	"{a}" is now the current text style.	« {a} » est maintenant le style de texte courant.
+	Existing style.	Style existant.
+	New style.	Nouveau style.
+echo	Font {a} is not installed; text is drawn with a substitute.	La police {a} n'est pas installée ; le texte est dessiné avec une police de remplacement.
+	Matching text orientation to layout is not supported; the style keeps its own orientation.	Aligner le texte sur la présentation n'est pas pris en charge ; le style garde son orientation.
+echo	Current ucs name:  {a}	SCU courant :  {a}
+	There is no previous UCS.	Il n'y a pas de SCU précédent.
+echo	{a} UCS name(s) deleted.	{a} nom(s) de SCU supprimé(s).
+echo	UCSICON {a} is not available yet.	UCSICON {a} n'est pas encore disponible.
+	Select a line or a straight polyline segment.	Sélectionnez une ligne ou un segment droit de polyligne.
+	A line has no length, or the lines are too large to measure.	Une ligne n'a pas de longueur, ou les lignes sont trop grandes pour être mesurées.
+echo	; error: {a}	; erreur : {a}
+echo	Resuming {a} command.	Reprise de la commande {a}.
+	The current UCS is tilted out of the XY plane; points are read and shown in the World UCS for now.	Le SCU courant est incliné hors du plan XY ; les points sont lus et affichés dans le SCU général pour l'instant.
+	Lowest floor	Plancher bas
+echo	  at ({a}, {b}): ducts {c} and {d}	  en ({a}, {b}) : gaines {c} et {d}
+	 (temperature supposed: give outdoorTemp)	 (température supposée : donnez outdoorTemp)
