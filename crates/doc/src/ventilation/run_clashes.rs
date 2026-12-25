@@ -8,7 +8,7 @@ use cadcraft_geom::Vec2;
 
 use super::clash::nearest;
 use super::run_heights::equipment_low;
-use super::{HvacUnits, PipeService, StructKind, TrunkingUsage, duct_of, equipment_of, pipe_of, struct_of, trunking_of};
+use super::{HvacUnits, PipeService, StructKind, TrunkingUsage, duct_of, elevator_of, equipment_of, pipe_of, struct_of, trunking_of};
 use crate::{Drawing, EntityKind, Handle, level_of, same_level};
 
 /// The most clashes listed.
@@ -26,6 +26,8 @@ pub enum ClashKind {
     Unit,
     Beam,
     Column,
+    /// The shaft of a lift, which nothing else may go through.
+    Lift,
 }
 
 impl ClashKind {
@@ -37,11 +39,12 @@ impl ClashKind {
             ClashKind::Unit => "unit",
             ClashKind::Beam => "beam",
             ClashKind::Column => "column",
+            ClashKind::Lift => "lift",
         }
     }
 
     fn structure(self) -> bool {
-        matches!(self, ClashKind::Beam | ClashKind::Column)
+        matches!(self, ClashKind::Beam | ClashKind::Column | ClashKind::Lift)
     }
 }
 
@@ -104,10 +107,10 @@ impl Solid {
 
 /// Whether the two are made to be together: joined at an end, or a link in its own trunking.
 fn together(x: &Solid, y: &Solid) -> bool {
-    use ClashKind::{Beam, Column, Duct, Pipe, Trunking, Unit};
+    use ClashKind::{Beam, Column, Duct, Lift, Pipe, Trunking, Unit};
     let meet = || x.joins(y) || y.joins(x);
     match (x.kind, y.kind) {
-        (Beam | Column, Beam | Column) => true,
+        (Beam | Column | Lift, Beam | Column | Lift) => true,
         (Duct, Duct) | (Trunking(_), Trunking(_)) => meet(),
         (Pipe(a), Pipe(b)) => a == b && meet(),
         (Unit, Duct | Pipe(_) | Trunking(_)) => x.joins(y),
@@ -187,6 +190,24 @@ impl Drawing {
                     tall: q.height_mm,
                     skirt,
                 });
+            } else if let Some(p) = elevator_of(e) {
+                let [(low, high), _] = p.plan_mm();
+                let (size, middle) = (high - low, (low + high) * 0.5);
+                let world = |v: Vec2| at + dir * (v.x * i.scale.x.signum()) + dir.perp() * (v.y * i.scale.y.signum());
+                // The thick line that fits in the shaft: along its longer side.
+                let reach = if size.x >= size.y { Vec2::X } else { Vec2::X.perp() } * ((size.x - size.y).abs() / 2.0);
+                let (bottom, top) = p.shaft_span_mm();
+                out.push(Solid {
+                    handle: e.handle,
+                    kind: ClashKind::Lift,
+                    level: level_of(e),
+                    a: world(middle - reach),
+                    b: world(middle + reach),
+                    half: size.x.min(size.y) / 2.0,
+                    lows: (bottom, bottom),
+                    tall: top - bottom,
+                    skirt: 0.0,
+                });
             } else if let Some(p) = struct_of(e) {
                 let Some(profile) = p.profile() else { continue };
                 let (kind, b, half, tall) = match p.kind {
@@ -225,9 +246,11 @@ impl Drawing {
         for (k, x) in solids.iter().enumerate() {
             let right = x.a.x.max(x.b.x) + x.half + clearance;
             for y in solids.iter().skip(k + 1).take_while(|y| left(y) <= right) {
-                // The ducts and the structure are compared by `duct_struct_clashes`.
-                let ducts = matches!((x.kind, y.kind), (ClashKind::Duct, _) if y.kind.structure())
-                    || matches!((x.kind, y.kind), (_, ClashKind::Duct) if x.kind.structure());
+                // The ducts and the beams and columns are compared by `duct_struct_clashes`.
+                let ducts = matches!(
+                    (x.kind, y.kind),
+                    (ClashKind::Duct, ClashKind::Beam | ClashKind::Column) | (ClashKind::Beam | ClashKind::Column, ClashKind::Duct)
+                );
                 if ducts || (clearance == 0.0 && x.box_far(y)) || !same_level(x.level.as_deref(), y.level.as_deref()) {
                     continue;
                 }

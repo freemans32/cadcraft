@@ -529,6 +529,7 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         ("pipepartadd", json!({"at": [30000, 3000], "kind": "boiler"})),
         ("controladd", json!({"at": [30000, 6000], "kind": "co2"})),
         ("stairadd", json!({"at": [35000, 0], "rotation": 30})),
+        ("elevatoradd", json!({"at": [32000, 9000], "angle": 30})),
         ("railadd", json!({"points": [[35000, 5000], [38000, 5000], [38000, 7000]]})),
         ("curtainadd", json!({"points": [[40000, 0], [46000, 0], [46000, 3000]]})),
         ("ceilingadd", json!({"points": [[40000, 5000], [46000, 5000], [46000, 9000], [40000, 9000]], "angle": 20})),
@@ -568,7 +569,7 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         all
     };
     let drawn = objects(s.doc().unwrap());
-    assert!(drawn.len() == 27 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
+    assert!(drawn.len() == 28 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
     let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
     check_step(&text);
     let back = objects(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap());

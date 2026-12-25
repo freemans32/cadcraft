@@ -901,6 +901,16 @@ pub(super) fn paint_stair(p: &Painter, r: Rect) {
     t.l((19.0, 12.0), (16.5, 14.0), t.acc);
 }
 
+/// A lift in plan: its shaft, its car and its door.
+pub(super) fn paint_lift(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(3.0, 3.0), (21.0, 3.0), (21.0, 21.0), (3.0, 21.0)], true, t.base);
+    t.poly(&[(5.0, 5.0), (16.0, 5.0), (16.0, 17.0), (5.0, 17.0)], true, t.acc);
+    t.l((5.0, 5.0), (16.0, 17.0), t.acc);
+    t.l((16.0, 5.0), (5.0, 17.0), t.acc);
+    t.l((6.0, 20.0), (15.0, 20.0), t.acc);
+}
+
 /// A railing seen in plan: a rail on its posts.
 pub(super) fn paint_railing(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

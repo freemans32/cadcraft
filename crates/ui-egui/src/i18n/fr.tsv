@@ -5985,3 +5985,42 @@ echo	Route laid: {a} m, {b} elbow(s), {c} wall(s) gone through.	Tracé posé : {
 echo	{a} run(s) or unit(s) nearby have no altitude: they were not avoided.	{a} réseau(x) ou unité(s) à côté n'ont pas d'altitude : ils n'ont pas été évités.
 echo	No way at {a} m between these points. There is one at {b}.	Pas de passage à {a} m entre ces points. Il y en a un à {b}.
 echo	No way at {a} m between these points: something at that height closes every path.	Pas de passage à {a} m entre ces points : quelque chose à cette hauteur ferme tous les chemins.
+	Lift	Ascenseur
+	Edit Lift	Modifier l'ascenseur
+	Lifts	Ascenseurs
+	Load (kg)	Charge (kg)
+	Persons	Personnes
+	Car, width x depth (mm)	Cabine, largeur x profondeur (mm)
+	Car height (mm)	Hauteur de cabine (mm)
+	Door width (mm)	Passage de porte (mm)
+	Door height (mm)	Hauteur de porte (mm)
+	Door opening	Ouverture des portes
+	To one side	D'un côté
+	From the middle	Par le milieu
+	Doors at both ends	Portes aux deux bouts
+	Shaft, width x depth (mm)	Gaine, largeur x profondeur (mm)
+	Pit (mm)	Cuvette (mm)
+	Headroom (mm)	Hauteur sous dalle au dernier niveau (mm)
+	Lowest floor (m)	Niveau le plus bas (m)
+	Travel (m)	Course (m)
+	Floors served	Niveaux desservis
+	Shaft height (m)	Hauteur de la gaine (m)
+	Wheelchair (to be confirmed)	Fauteuil roulant (à confirmer)
+	Choose Load to change the rated load, 630 kg to start with: the usual car, door and shaft follow. The line of settings shows them.	Choisis « Load » (charge) pour changer la charge, 630 kg au départ : la cabine, la porte et la gaine usuelles suivent. La ligne des paramètres les montre.
+	Click the middle of the landing door, on the inner face of the shaft, then a point on the side of the shaft. Draw the walls of the shaft and the opening of the door as any other.	Clique le milieu de la porte palière, sur la face intérieure de la gaine, puis un point du côté de la gaine. Dessine les murs de la gaine et l'ouverture de la porte comme les autres.
+	In Properties type the car, the door, the shaft, the pit, the headroom, the travel and the floors served. With levels in the drawing, the travel and the floors come from them.	Dans Propriétés, tape la cabine, la porte, la gaine, la cuvette, la hauteur sous dalle, la course et les niveaux desservis. Si le dessin a des niveaux, la course et les niveaux en viennent.
+	The sizes are usual ones: the drawing of the maker of the lift gives those to build.	Les tailles sont des valeurs usuelles : le plan du fabricant de l'ascenseur donne celles à construire.
+	Nothing else goes through the shaft: the clash check lists what does, and Automatic Route goes round it.	Rien d'autre ne passe dans la gaine : le contrôle des conflits liste ce qui y passe, et Tracé automatique la contourne.
+	Enter the load (kg)	Entrez la charge (kg)
+	Specify the middle of the landing door, on the inner face of the shaft	Spécifiez le milieu de la porte palière, sur la face intérieure de la gaine
+	Specify a point on the side of the shaft	Spécifiez un point du côté de la gaine
+	Requires a load of 50 to 20000 kg.	Il faut une charge de 50 à 20000 kg.
+echo	Lift of {a} kg: car {b} x {c} mm, shaft {d} x {e} mm (confirm it with the maker's drawing)	Ascenseur de {a} kg : cabine {b} x {c} mm, gaine {d} x {e} mm (à confirmer avec le plan du fabricant)
+echo	Lift {a}: {b} persons, {c} floors, {d} m	Ascenseur {a} : {b} personnes, {c} niveaux, {d} m
+	The door of a lift is 400 mm wide or more, and no wider than the car.	La porte d'un ascenseur fait 400 mm ou plus, et pas plus que la cabine.
+	The shaft of a lift is 100 mm or more wider and deeper than the car.	La gaine d'un ascenseur est plus large et plus profonde que la cabine d'au moins 100 mm.
+	A lift's pit, headroom (at least the height of the car), elevation or travel is not a usable number.	La cuvette, la hauteur sous dalle (au moins la hauteur de cabine), le niveau ou la course de l'ascenseur n'est pas utilisable.
+	A lift carries 50 to 20000 kg in a car of 500 to 6000 by 500 to 8000 mm, 1800 to 6000 mm high.	Un ascenseur porte 50 à 20000 kg dans une cabine de 500 à 6000 sur 500 à 8000 mm, haute de 1800 à 6000 mm.
+	Counterweight, going in	Contrepoids, en entrant
+	On the left	À gauche
+	On the right	À droite

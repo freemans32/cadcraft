@@ -837,6 +837,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             for (label, cmd, paint) in [
                 ("Ceiling Grid", "ceilingadd", thumbs::paint_ceiling_grid as fn(&egui::Painter, Rect)),
                 ("Stair", "stairadd", thumbs::paint_stair),
+                ("Lift", "elevatoradd", thumbs::paint_lift),
                 ("Railing", "railadd", thumbs::paint_railing),
                 ("Title Block", "titleblockadd", thumbs::paint_title_block),
                 ("Curtain Wall", "curtainadd", thumbs::paint_curtain_wall),
@@ -1377,7 +1378,7 @@ mod tests {
 
     fn tab(app: CadApp, name: &'static str) -> egui_kittest::Harness<'static, CadApp> {
         let mut h =
-            egui_kittest::Harness::builder().with_size(vec2(400.0, 2600.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui, name), app);
+            egui_kittest::Harness::builder().with_size(vec2(400.0, 3000.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui, name), app);
         h.run_steps(3);
         h
     }

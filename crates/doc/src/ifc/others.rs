@@ -124,6 +124,13 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
             .flat_map(|k| cx.boxed(Vec2::X * ((k as f64 - 0.5) * going), 0.0, going.abs(), wide, p.elevation_mm, k as f64 * p.riser_mm()))
             .collect();
         cx.element(("IFCSTAIR", ".STRAIGHT_RUN_STAIR.", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::elevator_of(e) {
+        // The car, at the lowest floor: the shaft is the space its walls leave.
+        let [_, (a, b)] = p.plan_mm();
+        let middle = (a + b) * 0.5;
+        let middle = Vec2::new(middle.x * i.scale.x.signum(), middle.y * i.scale.y.signum());
+        let solids = cx.boxed(middle, 0.0, p.car_depth_mm, p.car_width_mm, p.elevation_mm, p.car_height_mm);
+        cx.element(("IFCTRANSPORTELEMENT", ".ELEVATOR.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::rail_of(e) {
         let top = p.elevation_mm + p.height_mm;
         let mut solids: Vec<usize> =
