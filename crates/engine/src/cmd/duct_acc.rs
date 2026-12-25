@@ -80,25 +80,9 @@ fn on_duct(
         let (dp, ..) = d.duct_ends(duct).ok_or_else(|| other("Place the accessory on a duct."))?;
         (Some(duct), foot, angle, dp.plan_width_mm(), None, None)
     };
-    let p = AccessoryParams {
-        kind,
-        length_mm: length.unwrap_or_else(|| kind.default_length_mm()),
-        diameter_mm: width,
-        zeta,
-        pressure_drop_pa: pa,
-        label_height_mm: label_mm,
-        bottom_mm: None,
-        units: HvacUnits::of(d),
-        air,
-        height_mm: height,
-        fixed: false,
-        overhang_mm: None,
-        hood_model: Default::default(),
-        min_flow_m3h: None,
-        max_flow_m3h: None,
-        noise_db: None,
-        attenuation_db: None,
-    };
+    let mut p = AccessoryParams::on_duct(kind, width, HvacUnits::of(d));
+    p.length_mm = length.unwrap_or(p.length_mm);
+    (p.zeta, p.pressure_drop_pa, p.label_height_mm, p.air, p.height_mm) = (zeta, pa, label_mm, air, height);
     p.validate().map_err(doc_err)?;
     Ok((p, duct, foot, angle))
 }

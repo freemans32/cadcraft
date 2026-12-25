@@ -5,25 +5,7 @@ use super::*;
 use crate::{Common, Drawing, EntityKind, Handle, Space};
 
 fn accessory(kind: AccessoryKind) -> AccessoryParams {
-    AccessoryParams {
-        kind,
-        length_mm: kind.default_length_mm(),
-        diameter_mm: 250.0,
-        zeta: None,
-        pressure_drop_pa: None,
-        label_height_mm: 100.0,
-        bottom_mm: None,
-        units: HvacUnits::default(),
-        air: None,
-        height_mm: None,
-        fixed: false,
-        overhang_mm: None,
-        hood_model: Default::default(),
-        min_flow_m3h: None,
-        max_flow_m3h: None,
-        noise_db: None,
-        attenuation_db: None,
-    }
+    AccessoryParams { label_height_mm: 100.0, ..AccessoryParams::on_duct(kind, 250.0, HvacUnits::default()) }
 }
 
 fn texts(p: &[HvacPiece]) -> Vec<String> {
