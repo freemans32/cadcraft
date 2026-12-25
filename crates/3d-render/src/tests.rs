@@ -591,6 +591,24 @@ fn leaves_open_and_the_sill_is_outside() {
     }
 }
 
+/// A window shows the frame it says it has, and a glazed door is glass.
+#[test]
+fn joinery_looks_like_what_it_is_made_of() {
+    use cadcraft_doc::{DoorKind, Frame, OpeningKind, OpeningParams, OpeningThermal, WallUnits};
+    let units = WallUnits { mm_per_unit: 1.0, metric_patterns: true };
+    let wooden = |kind, thermal| {
+        let mut d = Drawing::new_metric();
+        d.add_opening(&Space::Model, Common::default(), &OpeningParams { thermal, ..OpeningParams::new(kind, units) }, Vec2::ZERO, 0.0).unwrap();
+        Scene::of_model(&d).tris.iter().filter(|t| t.finish == crate::finish::of("wood")).count()
+    };
+    let window = |frame| wooden(OpeningKind::Window, OpeningThermal { frame, ..Default::default() });
+    assert_eq!([window(None), window(Some(Frame::Pvc)), window(Some(Frame::Metal))], [0; 3]);
+    assert!(window(Some(Frame::Wood)) > 0);
+    let door = |door| wooden(OpeningKind::Door, OpeningThermal { door, ..Default::default() });
+    assert!(door(None) > 0 && door(Some(DoorKind::Wood)) > 0);
+    assert_eq!([door(Some(DoorKind::Glazed)), door(Some(DoorKind::Metal))], [0; 2]);
+}
+
 /// A radiator of every kind stands at its height, fills its size, reaches the wall behind it and has its valve on the side it is connected on.
 #[test]
 fn a_radiator_is_on_its_wall_and_its_valve_on_its_side() {

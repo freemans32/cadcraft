@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_4, TAU};
 
-use cadcraft_doc::{Handle, OpeningKind, OpeningParams, OpeningStyle as S, SillKind};
+use cadcraft_doc::{DoorKind, Frame, Handle, OpeningKind, OpeningParams, OpeningStyle as S, SillKind};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
@@ -26,6 +26,16 @@ fn ajar(op: &OpeningParams) -> f64 {
     op.open_deg.unwrap_or(0.0)
 }
 
+/// What the frame of an opening looks like: of the material it says, else as a painted one.
+fn frame_finish(op: &OpeningParams) -> &'static str {
+    match op.thermal.frame {
+        None | Some(Frame::Pvc) => "frame",
+        Some(Frame::Wood) => "wood",
+        // Wood covered with metal shows its metal from the façade.
+        Some(Frame::MetalBreak | Frame::Metal | Frame::WoodMetal) => "chrome",
+    }
+}
+
 /// An opening in its own axes: x along the wall from its middle, y across from the middle of the wall, both drawing units.
 struct Hole<'a> {
     scene: &'a mut Scene,
@@ -34,6 +44,9 @@ struct Hole<'a> {
     mm: f64,
     /// A leaf being drawn: x runs from its hinge and y across it, from this point along these two ways.
     leaf: Option<(Vec2, Vec2, Vec2)>,
+    /// The finishes of its frame and of a solid leaf.
+    frame: &'static str,
+    solid: &'static str,
     ink: Ink,
     handle: Handle,
 }
@@ -98,10 +111,10 @@ impl Hole<'_> {
     /// A leaf of glass in its own frame.
     fn sash(&mut self, x: Span, y: f64, z: Span) {
         let (s, deep) = (self.u(STILE_MM), (y, self.u(LEAF_MM)));
-        self.piece((x.0, x.0 + s), deep, z, "frame");
-        self.piece((x.1 - s, x.1), deep, z, "frame");
-        self.piece((x.0 + s, x.1 - s), deep, (z.0, z.0 + s), "frame");
-        self.piece((x.0 + s, x.1 - s), deep, (z.1 - s, z.1), "frame");
+        self.piece((x.0, x.0 + s), deep, z, self.frame);
+        self.piece((x.1 - s, x.1), deep, z, self.frame);
+        self.piece((x.0 + s, x.1 - s), deep, (z.0, z.0 + s), self.frame);
+        self.piece((x.0 + s, x.1 - s), deep, (z.1 - s, z.1), self.frame);
         self.glass((x.0 + s, y), (x.1 - s, y), (z.0 + s, z.1 - s));
     }
 
@@ -135,7 +148,11 @@ impl Hole<'_> {
         for &(x0, x1) in leaves {
             let at_end = if two { x0 > 0.0 } else { op.flip_hand };
             self.hinged((x0, x1), at_end, side, ajar(op), |s, len| {
-                s.piece((0.0, len), (0.0, s.u(LEAF_MM)), z, "wood");
+                if op.thermal.door == Some(DoorKind::Glazed) {
+                    s.sash((0.0, len), 0.0, z);
+                } else {
+                    s.piece((0.0, len), (0.0, s.u(LEAF_MM)), z, s.solid);
+                }
                 if len > s.u(400.0) && z.1 - z.0 > s.u(1300.0) {
                     s.lever(len, -1.0, z.0);
                 }
@@ -159,7 +176,7 @@ impl Hole<'_> {
         match op.style {
             S::Sliding => self.slide((a, b), z, ajar(op)),
             S::Pocket => {
-                self.piece((a, b), leaf, z, "wood");
+                self.piece((a, b), leaf, z, self.solid);
                 // A pull let into the leaf, away from the pocket.
                 let (w, h) = (self.u(40.0), self.u(80.0));
                 let x = if op.flip_hand { b - self.u(90.0) } else { a + self.u(50.0) };
@@ -169,7 +186,7 @@ impl Hole<'_> {
             S::Folding => {
                 let (n, half, fold) = (((b - a) / self.u(400.0)).round().clamp(2.0, 12.0) as usize / 2 * 2, self.u(15.0), self.u(55.0));
                 let point = |k: usize| (a + (b - a) * k as f64 / n as f64, if k.is_multiple_of(2) { -fold } else { fold });
-                self.scene.brush = of("wood");
+                self.scene.brush = of(self.solid);
                 for k in 0..n {
                     let ((x0, y0), (x1, y1)) = (point(k), point(k + 1));
                     let ring = [(x0, y0 - half), (x1, y1 - half), (x1, y1 + half), (x0, y0 + half)].map(|(x, y)| self.at(x, y));
@@ -207,9 +224,9 @@ impl Hole<'_> {
             let t = FRAC_PI_4 + TAU / 4.0 * f64::from(k);
             self.glass((0.0, 0.0), on(r - s, t), (z0, top));
             let (x, y) = on(r - s, t);
-            self.piece((x - s / 2.0, x + s / 2.0), (y, s), (z0, top), "frame");
+            self.piece((x - s / 2.0, x + s / 2.0), (y, s), (z0, top), self.frame);
         }
-        self.piece((-s / 2.0, s / 2.0), (0.0, s), (z0, top), "frame");
+        self.piece((-s / 2.0, s / 2.0), (0.0, s), (z0, top), self.frame);
         for k in 0..n {
             let (t0, t1) = (TAU * f64::from(k) / f64::from(n), TAU * f64::from(k + 1) / f64::from(n));
             // The quarter at each jamb.
@@ -218,7 +235,7 @@ impl Hole<'_> {
             }
         }
         let ring: Vec<Vec2> = (0..n).map(|k| on(r, TAU * f64::from(k) / f64::from(n))).map(|(x, y)| self.at(x, y)).collect();
-        self.scene.brush = of("frame");
+        self.scene.brush = of(self.frame);
         self.scene.prism(&ring, &[], top, z1, self.ink, self.handle);
     }
 
@@ -342,7 +359,9 @@ impl Scene {
         if op.kind == OpeningKind::Bay || hw <= f || z1 - z0 <= 2.0 * f {
             return;
         }
-        let mut hole = Hole { scene: self, world, mid: (left + right) / 2.0, mm: op.units.mm_per_unit, leaf: None, ink, handle };
+        let frame = frame_finish(op);
+        let solid = if op.thermal.door == Some(DoorKind::Metal) { "steel" } else { "wood" };
+        let mut hole = Hole { scene: self, world, mid: (left + right) / 2.0, mm: op.units.mm_per_unit, leaf: None, frame, solid, ink, handle };
         if door && op.style == S::Revolving {
             hole.door(op, (-hw, hw), (z0, z1), (0.0, 1.0));
             return;
@@ -352,14 +371,14 @@ impl Scene {
         let face = (left - right) / 2.0;
         let y = if door && op.turns().0 { out * (face - f / 2.0).max(0.0) } else { 0.0 };
         for x in [(-hw, -hw + f), (hw - f, hw)] {
-            hole.piece(x, (y, deep), (z0, z1), "frame");
+            hole.piece(x, (y, deep), (z0, z1), frame);
         }
         let within = (-hw + f, hw - f);
-        hole.piece(within, (y, deep), (z1 - f, z1), "frame");
+        hole.piece(within, (y, deep), (z1 - f, z1), frame);
         if door {
             hole.door(op, within, (z0, z1 - f), (y, out));
         } else {
-            hole.piece(within, (0.0, deep), (z0, z0 + f), "frame");
+            hole.piece(within, (0.0, deep), (z0, z0 + f), frame);
             hole.window(op, within, (z0 + f, z1 - f), out);
             hole.sill(op, hw, z0, (-out * deep / 2.0, -out * face), -out);
         }
