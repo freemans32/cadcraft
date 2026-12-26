@@ -3,6 +3,7 @@
 use super::auto::ShownRun;
 use super::{ConvertDlgState, Row, Tab, colors, refresh, ticked_changed};
 use crate::CadApp;
+use crate::theme::Tokens;
 use cadcraft_doc::EntityKind;
 use cadcraft_geom::Vec2;
 use serde_json::Value;
@@ -158,19 +159,32 @@ fn run_on_other_layers(app: &mut CadApp, at: Vec2, reach: f64) -> Option<(String
     run_at(&all, at, reach)
 }
 
+/// Whether the drawing shows a layout, where no run can be clicked.
+pub(super) fn on_a_layout(app: &CadApp) -> bool {
+    app.session.state().is_ok_and(|s| s.space != cadcraft_doc::Space::Model)
+}
+
+/// Says that the runs are on the Model tab; whether its button was clicked.
+pub(super) fn to_the_model_tab(ui: &mut egui::Ui) -> bool {
+    let warn = Tokens::get().warn;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(crate::tl!("Runs are clicked on the Model tab of the drawing, not on a layout.")).color(warn));
+        ui.button(crate::tl!("Go to the Model tab")).clicked()
+    })
+    .inner
+}
+
 /// A click on the plan at `at` while the runs are chosen one by one: the run under it is kept, alone with those clicked before it; with Shift it
 /// is taken back. Whether the click was for the window.
 pub(crate) fn plan_click(app: &mut CadApp, at: Vec2, reach: f64, shift: bool) -> bool {
     if app.session.prompting() || app.ui.dialog.as_deref() != Some("ductconvert") {
         return false;
     }
-    let model = app.session.state().is_ok_and(|s| s.space == cadcraft_doc::Space::Model);
-    let Some(st) = app.convert_dlg.as_mut().filter(|st| st.tab == Tab::Runs) else { return false };
-    if !model {
-        st.message = Some(crate::tl!("Runs are clicked on the Model tab of the drawing, not on a layout.").to_string());
-        st.error = true;
+    // On a layout, the window shows the way to the Model tab.
+    if on_a_layout(app) {
         return false;
     }
+    let Some(st) = app.convert_dlg.as_ref().filter(|st| st.tab == Tab::Runs) else { return false };
     // The drawing was changed since: the runs are read again.
     if app.session.state().is_ok_and(|s| s.revision != st.read) {
         refresh(app);

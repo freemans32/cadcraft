@@ -3328,7 +3328,7 @@ echo	False ceiling {a}: {b} m is not the height of a room, the rooms below keep 
 	Select regions to subtract from ..	Sélectionnez les régions dont soustraire ..
 	Select regions to subtract ..	Sélectionnez les régions à soustraire ..
 	No viewport found there.	Aucune fenêtre trouvée à cet endroit.
-	** Command not allowed in Model Tab ** (switch to a layout first)	** Commande non autorisée dans l'onglet Objet ** (passez d'abord à une présentation)
+	** Command not allowed in Model Tab ** (switch to a layout first)	** Commande non autorisée dans l'onglet Modèle ** (passez d'abord à une présentation)
 	Viewport created, zoomed to the model extents.	Fenêtre créée, zoomée sur l'étendue de l'espace objet.
 	No object found.	Aucun objet trouvé.
 	Clipping boundary deleted.	Frontière de détourage supprimée.
@@ -4727,7 +4727,8 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Keep none	Ne rien garder
 	No run kept: click one on the drawing, or tick it in the list.	Aucun tronçon gardé : cliquez-en un sur le plan, ou cochez-le dans la liste.
 	Runs kept: {n}	Tronçons gardés : {n}
-	Runs are clicked on the Model tab of the drawing, not on a layout.	Les tronçons se cliquent sur l'onglet Objet du dessin, pas sur une présentation.
+	Go to the Model tab	Aller à l'onglet Modèle
+	Runs are clicked on the Model tab of the drawing, not on a layout.	Les tronçons se cliquent sur l'onglet Modèle du dessin, pas sur une présentation.
 	No duct or pipe here: click between the two lines of a duct, or on the line of a pipe.	Pas de gaine ni de tuyau ici : cliquez entre les deux traits d'une gaine, ou sur le trait d'un tuyau.
 	No run yet: tick a layer, or click a duct or a pipe on the drawing.	Aucun tronçon : cochez un calque, ou cliquez une gaine ou un tuyau sur le plan.
 	Layer's	Celui du calque
@@ -6600,7 +6601,7 @@ echo	{a}: not loaded, {b}	{a} : non chargé, {b}
 	A sheet of the width and height you type	Une feuille de la largeur et de la hauteur que vous tapez
 	Plot several sheets	Tracer plusieurs feuilles
 	All layouts	Toutes les présentations
-	Every layout, in tab order (not the Model tab)	Toutes les présentations, dans l'ordre des onglets (sans l'onglet Objet)
+	Every layout, in tab order (not the Model tab)	Toutes les présentations, dans l'ordre des onglets (sans l'onglet Modèle)
 	Only this one	Seulement celle-ci
 	{n} sheets in one PDF, each with its own page setup (change them in the Page Setup Manager):	{n} feuilles dans un seul PDF, chacune avec sa mise en page (modifiez-les dans le gestionnaire des mises en page) :
 	Type a paper size first	Tapez d'abord un format de papier
