@@ -954,7 +954,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         scroll: true,
     };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
-        step = crate::stepsline::line(ui, &steps, crate::stepsline::Step::Load);
+        step = step.or(crate::stepsline::line(ui, &steps, crate::stepsline::Step::Load));
         // Its settings one below the other in a narrow screen or window.
         let narrow = ui.ctx().content_rect().width() < TWO_FIELDS_WIDTH;
         ui.horizontal(|ui| {
@@ -975,19 +975,19 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-                calc = ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
-                hand_over = ui
+                calc |= ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
+                hand_over |= ui
                     .button(crate::tl!("Report to hand over (Excel)"))
                     .on_hover_text(crate::tl!("The results, every assumption with where it comes from, and the heating and cooling loads room by room."))
                     .clicked();
-                thermal = ui
+                thermal |= ui
                     .button(crate::tl!("Export for Thermal Calculation"))
                     .on_hover_text(crate::tl!(
                         "Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings. No calculation program has opened such a file yet: check what it reads."
                     ))
                     .clicked();
                 let to_place = !st.cooling && st.settings.emitters.kind == EmitterKind::Radiators;
-                radiators = to_place
+                radiators |= to_place
                     && ui
                         .button(crate::tl!("Place the radiators"))
                         .on_hover_text(crate::tl!(
@@ -1005,7 +1005,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     number(ui, "Height", &mut st.panel_height, 200.0..=2500.0, 10.0, " mm");
                 }
                 let floor = !st.cooling && st.settings.emitters.kind == EmitterKind::Underfloor;
-                floors = floor
+                floors |= floor
                     && ui
                         .button(crate::tl!("Place the heated floor"))
                         .on_hover_text(crate::tl!(
@@ -1029,11 +1029,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     });
                     list.response.labelled_by(l.id);
                 }
-                find = ui
+                find |= ui
                     .button(crate::tl!("Find the rooms on the plan"))
                     .on_hover_text(crate::tl!("For a plan drawn elsewhere: each room name becomes a space traced on the walls around it."))
                     .clicked();
-                walls = ui
+                walls |= ui
                     .button(crate::tl!("Convert the walls of the plan"))
                     .on_hover_text(crate::tl!(
                         "For a plan drawn elsewhere: each pair of parallel lines 5 to 70 cm apart becomes a CADCraft wall as thick, the lines left as they are."

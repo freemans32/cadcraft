@@ -117,8 +117,9 @@ pub fn viewport(key: &str) -> ViewportId {
     ViewportId::from_hash_of(("tool window", key))
 }
 
-/// Shows `tool` inside the main window, or in its own when it is detached.
-pub fn show(detached: &mut Detached, ctx: &Context, tool: Tool, open: &mut bool, content: impl FnOnce(&mut Ui)) {
+/// Shows `tool` inside the main window, or in its own when it is detached. egui may draw a frame twice (a list that opens is measured first), and what
+/// is not drawn the second time closes: `content` is then called again, without the clicks. It adds what was clicked (`|=`) to what it knows already.
+pub fn show(detached: &mut Detached, ctx: &Context, tool: Tool, open: &mut bool, mut content: impl FnMut(&mut Ui)) {
     let possible = !cfg!(target_arch = "wasm32") && !ctx.embed_viewports();
     if possible && detached.is(tool.key) {
         own_window(detached, ctx, &tool, open, content);
@@ -164,7 +165,7 @@ fn level(ctx: &Context, blocked: bool) -> WindowLevel {
     if ours && !blocked && !cfg!(target_os = "windows") { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
 }
 
-fn own_window(detached: &mut Detached, ctx: &Context, tool: &Tool, open: &mut bool, content: impl FnOnce(&mut Ui)) {
+fn own_window(detached: &mut Detached, ctx: &Context, tool: &Tool, open: &mut bool, mut content: impl FnMut(&mut Ui)) {
     let blocked = ctx.memory(|m| m.top_modal_layer()).is_some();
     let window = viewport(tool.key);
     let opened = detached.opening(ctx, tool);
@@ -178,9 +179,7 @@ fn own_window(detached: &mut Detached, ctx: &Context, tool: &Tool, open: &mut bo
     if let Some(at) = opened.at {
         builder = builder.with_position(at);
     }
-    let mut content = Some(content);
     ctx.show_viewport_immediate(window, builder, |ui, _| {
-        let Some(content) = content.take() else { return };
         egui::CentralPanel::default().show(ui, |ui| {
             // A question asked in the main window waits for its answer.
             if blocked {
@@ -188,7 +187,7 @@ fn own_window(detached: &mut Detached, ctx: &Context, tool: &Tool, open: &mut bo
             }
             detach_box(detached, ui, tool.key);
             if tool.scroll {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, content);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, &mut content);
             } else {
                 content(ui);
             }

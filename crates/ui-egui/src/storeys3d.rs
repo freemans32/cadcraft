@@ -341,13 +341,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.weak(crate::tl!("No storey yet"));
             // A plan with every storey side by side is taken apart; not a building already put together.
             ui.add_space(4.0);
-            finds = ui.add_enabled(!cfg!(target_arch = "wasm32"), egui::Button::new(crate::tl!("Find the storeys in this drawing"))).clicked();
+            finds |= ui.add_enabled(!cfg!(target_arch = "wasm32"), egui::Button::new(crate::tl!("Find the storeys in this drawing"))).clicked();
             if let Some(rows) = &mut f.found {
-                splits = found_rows(ui, rows, &mut f.folder);
+                splits |= found_rows(ui, rows, &mut f.folder);
             }
             if !cfg!(target_arch = "wasm32") {
                 ui.add_space(6.0);
-                (looks, makes) = folder_ui(ui, &mut f, beside.as_deref());
+                let (look, make) = folder_ui(ui, &mut f, beside.as_deref());
+                looks |= look;
+                makes |= make;
             }
         }
         egui::Grid::new("storeys3d.list").num_columns(2).striped(true).show(ui, |ui| {
@@ -364,7 +366,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             let l = ui.label(crate::tl!("Drawing file"));
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut f.path).desired_width(240.0)).labelled_by(l.id);
-                pick = ui.add_enabled(app.services.pick_open.is_some(), egui::Button::new(crate::tl!("Browse..."))).clicked();
+                pick |= ui.add_enabled(app.services.pick_open.is_some(), egui::Button::new(crate::tl!("Browse..."))).clicked();
             });
             ui.end_row();
             let l = ui.label(crate::tl!("Level"));
@@ -382,14 +384,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             ui.weak(crate::tl!("This level is already there: its heights are kept."));
         }
         ui.add_space(6.0);
-        go = ui.add_enabled(!f.path.trim().is_empty(), egui::Button::new(crate::tl!("Add the storey"))).clicked();
+        go |= ui.add_enabled(!f.path.trim().is_empty(), egui::Button::new(crate::tl!("Add the storey"))).clicked();
         if !f.message.is_empty() {
             ui.label(&f.message);
         }
         ui.separator();
         ui.horizontal(|ui| {
-            counts = ui.button(crate::tl!("Count the quantities")).clicked();
-            save = ui.add_enabled(app.services.pick_save.is_some(), egui::Button::new(crate::tl!("Save as Excel..."))).clicked();
+            counts |= ui.button(crate::tl!("Count the quantities")).clicked();
+            save |= ui.add_enabled(app.services.pick_save.is_some(), egui::Button::new(crate::tl!("Save as Excel..."))).clicked();
         });
         if let Some(q) = &f.quantities {
             quantities(ui, q);

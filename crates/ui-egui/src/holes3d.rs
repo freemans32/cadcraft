@@ -118,7 +118,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut detached = std::mem::take(&mut app.detached);
     crate::detach::show(&mut detached, ctx, tool, open, |ui| {
         if let Ok(mut l) = LIST.lock() {
-            act = list(ui, &mut l, now);
+            act = list(ui, &mut l, now).or(act.take());
         }
     });
     app.detached = detached;

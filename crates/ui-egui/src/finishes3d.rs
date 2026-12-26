@@ -54,7 +54,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         if !realistic {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(crate::tl!("The finishes show in the realistic style."));
-                look = ui.button(crate::tl!("Show it")).clicked();
+                look |= ui.button(crate::tl!("Show it")).clicked();
             });
         }
         ui.separator();
