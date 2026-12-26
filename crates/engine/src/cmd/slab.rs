@@ -56,11 +56,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (3 or more) | handle (closed polyline) | inside ([x, y]: a point in a room closed by walls, the slab takes the room's outline), kind?: floor|roof|foundation, name?, style? (SLABSTYLEEDIT: its layers give the thickness), thickness? (mm, without a style), \
                  overhang? (mm, a roof slab only: how far it stands out beyond the outline all round, 0 to 5000, default the last one used or 0), elevation? (m, the top), \
-                 pattern? (hatch name, empty for none), labelHeight? (mm), text? (a free text written on it, e.g. \"Balcony\"), details? (false: the name, thickness and elevation are not written)} → {handle, area (m²), volume (m³)}",
+                 pattern? (what it shows: TOP, the default, the face of its top layer; or TILES, BOARDS, CONCRETE, GRAVEL, STRIPS, a hatch name; empty for none), labelHeight? (mm), text? (a free text written on it, e.g. \"Balcony\"), details? (false: the name, thickness and elevation are not written)} → {handle, area (m²), volume (m³)}",
             )
             .interactive(|s| Ok(Box::new(SlabAddM::new(s)))),
         CommandSpec::new("slabedit", "Edit Slab", run_slabedit).params(
-            "{handle | handles, kind?, name?, style? (a slab style, \"\" for none), thickness? (mm, a slab without a style), overhang? (mm, a roof slab), elevation? (m), pattern?, slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
+            "{handle | handles, kind?, name?, style? (a slab style, \"\" for none), thickness? (mm, a slab without a style), overhang? (mm, a roof slab), elevation? (m), pattern? (as SLABADD), slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
              hole? ([[x, y]…], 3 or more: an opening (trémie) in the slab), riserHoles? (true: the shaft of every riser inside the slab becomes an opening), \
              clearHoles? (true: no opening any more), text? (a free text written on it, \"\" for none), details? (false: the name, thickness and elevation are not written)} → {changed, holes}",
         ),
