@@ -232,6 +232,22 @@ pub fn chosen_of(xdata: &[RawTag], places: &[Place]) -> Option<u8> {
     all.map(|(_, n)| of(n)).filter(|k| *k != 0).last()
 }
 
+/// The finish of a slab at `place` whose top shows `face` ([`cadcraft_doc::SlabParams::top_face`]): the drawing's `usual` one when it is
+/// of that material.
+pub(crate) fn of_face(face: &str, place: Place, usual: u8) -> Option<u8> {
+    let names: &[&str] = match face {
+        "TILES" => &["tilesLight", "tilesGrey", "paving", "cobbles"],
+        "BOARDS" => &["oak", "walnut", "decking"],
+        "CONCRETE" => &["concrete", "polishedConcrete"],
+        "GRAVEL" => &["gravel", "exposedAggregate"],
+        "STRIPS" => &["bitumen", "epdm", "pvcMembrane"],
+        _ => return None,
+    };
+    let all = || names.iter().map(|n| of(n));
+    let made_for = |k: &u8| finish(*k).is_some_and(|f| f.places.contains(&place));
+    all().find(|k| *k == usual).or_else(|| all().find(made_for)).or_else(|| all().next())
+}
+
 /// The finishes of a drawing where nothing else is chosen, in the order of [`Place::ALL`].
 pub fn defaults(d: &cadcraft_doc::Drawing) -> [u8; 6] {
     Place::ALL

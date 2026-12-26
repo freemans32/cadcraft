@@ -836,7 +836,11 @@ impl Scene {
                 }
                 cadcraft_doc::SlabKind::Foundation => None,
             };
-            let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or(place.map(|p| looks.usual(p)));
+            // Its own finish, else that of its top layer, else the drawing's.
+            let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or_else(|| {
+                let (place, usual) = place.map(|p| (p, looks.usual(p)))?;
+                sl.top_face().and_then(|f| finish::of_face(f, place, usual)).or(Some(usual))
+            });
             self.brush = of("concrete");
             let (t0, s0, z1) = (self.tris.len(), self.segs.len(), u(high));
             self.prism(&outline, &holes, u(high - sl.thickness_mm), z1, k, h);

@@ -1184,3 +1184,29 @@ fn the_connections_of_an_air_unit_meet_their_ducts() {
         assert!((lo - low).abs() < 2.0 && (hi - low - wide).abs() < 2.0, "{air:?}: {lo} to {hi}");
     }
 }
+
+/// The top of a slab is of the material of its top layer, in the drawing's own finish when that is one of it; a finish of its own comes first.
+#[test]
+fn the_top_of_a_slab_is_its_top_layer() {
+    use crate::finish::{Place, of, with_finish};
+    use cadcraft_doc::{HvacUnits, SlabKind, SlabParams};
+    let outline = vec![Vec2::ZERO, Vec2::new(4000.0, 0.0), Vec2::new(4000.0, 3000.0), Vec2::new(0.0, 3000.0)];
+    let top = |face: Option<&str>, usual: Option<&str>, own: Option<&str>| {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        d.finishes.extend(usual.map(|u| ("flatRoof".to_string(), u.to_string())));
+        let mut p = SlabParams::new("T", SlabKind::Roof, outline.clone(), HvacUnits { mm_per_unit: 1.0 });
+        p.pattern = face.unwrap_or(&p.pattern).to_string();
+        let h = d.add_slab(&Space::Model, Common::default(), p).unwrap();
+        if let Some(o) = own {
+            d.modify_entity(h, |e| e.common.xdata = with_finish(&e.common.xdata, Place::FlatRoof, Some(o))).unwrap();
+        }
+        let s = Scene::of_model(&d);
+        let high = s.tris.iter().flat_map(|t| t.p).map(|p| p.z).fold(f64::MIN, f64::max);
+        s.tris.iter().find(|t| t.p.iter().all(|p| p.z == high)).unwrap().finish
+    };
+    assert_eq!(top(None, Some("greenRoof"), None), of("greenRoof"), "nothing says its layer: the drawing's");
+    assert_eq!(top(Some("GRAVEL"), Some("greenRoof"), None), of("gravel"));
+    assert_eq!(top(Some("STRIPS"), Some("epdm"), None), of("epdm"));
+    assert_eq!(top(Some("GRAVEL"), None, Some("epdm")), of("epdm"));
+}
