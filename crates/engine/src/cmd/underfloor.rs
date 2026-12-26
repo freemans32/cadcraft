@@ -19,11 +19,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new(CMD, "Place Heated Floors", run).menu(&["Draw", "HVAC", "Place Heated Floors"]).params(
             "{rooms? ([handle]: these rooms only), allLevels? (true: the whole building; default: the current level when there is one), replace? (true: lays the loops of these rooms again), shape?: spiral|serpentine (default spiral), \
              maxPitch? (mm, default 200) and minPitch? (100; by steps of 50), maxLength? (m of tube a loop, default 120), maxLoss? (kPa a loop, default 25), \
-             edge? (mm from the walls, default 100, 50 at the least), tube? (outer diameter, mm, default 16), wall? (mm, default 1.5), covering? (m²·K/W, default 0.02), \
+             edge? (mm from the walls, default 100, 50 at the least), tube? (outer diameter, mm, default 16), wall? (mm, default 1.5), covering? (m²·K/W; default: that of the slab under each room when its style tells it, else 0.02), \
              screed? (W/(m·K), default 1.2), depth? (mm from the finished floor to the axis of the tube, default 65)} \
              → {created: [handle], manifolds: [{handle, name, outlets, new}], rooms: [{handle, name, needs (W), gives, state: placed|has (a heated floor or radiators already, left)|noNeed| \
              tooCold (the water is no warmer than the room)|tooSmall|noWay (no way from the manifold), troubles: [short|tooWarm (the floor would be over 29 °C)|tooLong|losesTooMuch| \
-             underWall (a loop goes under a partition)|partly (a loop did not fit)], loops: [{handle, tag, pitch, length (m), power (W)}]}]}: \
+             underWall (a loop goes under a partition)|insulating (the covering resists more than 0.15 m²·K/W, which is taken)|partly (a loop did not fit)], loops: [{handle, tag, pitch, length (m), power (W)}]}]}: \
              the heating load and the water are those of the settings HEATLOAD keeps; the loops leave the manifold of the drawing, else a new one is put on a free wall",
         ),
         CommandSpec::new(EDIT, "Edit Heated Floor Loop", run_edit).menu(&["Modify", "HVAC", "Heated Floor Loop"]).params(
@@ -70,6 +70,7 @@ fn trouble_name(t: FloorTrouble) -> &'static str {
         FloorTrouble::TooLong => "tooLong",
         FloorTrouble::LosesTooMuch => "losesTooMuch",
         FloorTrouble::UnderWall => "underWall",
+        FloorTrouble::Insulating => "insulating",
         FloorTrouble::Partly => "partly",
     }
 }
@@ -91,6 +92,7 @@ fn ask_of(p: &Value) -> Result<FloorAsk> {
     ] {
         *v = number(CMD, p, key)?.unwrap_or(*v);
     }
+    ask.covering_of_slab = p.get("covering").is_none_or(Value::is_null);
     Ok(ask)
 }
 
@@ -144,6 +146,7 @@ fn say(s: &mut Session, r: &cadcraft_doc::FloorRoom) {
             FloorTrouble::TooLong => format!("{name}: a loop is longer than the most asked"),
             FloorTrouble::LosesTooMuch => format!("{name}: a loop loses more than the most asked"),
             FloorTrouble::UnderWall => format!("{name}: a loop goes under a partition, no door is on its way"),
+            FloorTrouble::Insulating => format!("{name}: its floor covering holds back too much heat for a heated floor, 0.15 m²·K/W is taken"),
             FloorTrouble::Partly => format!("{name}: part of the floor is left, a loop did not fit"),
         });
     }

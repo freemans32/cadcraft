@@ -2461,3 +2461,4 @@ menu	View	视图
 	The unit cooler goes under the ceiling, its back to a wall; the condensing unit stands outdoors, clear in front of its fan.	冷风机装在顶棚下，背靠墙；冷凝机组放在室外，风机前方保持畅通。
 	Cold Room Ceiling and Floor	冷库顶板和地板
 	Lay the ceiling and floor panels covers the room taken from the plan with a ceiling of these panels, and lays its floor when it is insulated.	“Lay the ceiling and floor panels”会在取自平面图的房间上铺设这种板材的顶板；地面保温时也会铺设地板。
+	Structure Takeoff then counts what puts the panels together: U channels, angles and their covers, corner shells, skirting, the panels of the ceiling, its Ts and their hangers. The layout of the ceiling is changed in its Properties.	“结构工程量”随后统计拼装板材所需的配件：地面 U 型槽、阴角线及其盖条、转角盖帽、踢脚、顶板板材、T 型吊梁及吊杆。顶板排版可在其特性中修改。

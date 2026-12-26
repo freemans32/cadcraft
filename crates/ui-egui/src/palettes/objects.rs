@@ -1208,7 +1208,7 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
     });
     if let [SlabParams { style: Some(st), .. }] = ss {
         for c in &st.components {
-            prop_row(ui, &c.name, |ui| read_only(ui, &format!("{} mm", c.thickness)));
+            prop_row(ui, &c.name, |ui| read_only(ui, &format!("{} mm", (c.thickness * 10.0).round() / 10.0)));
         }
     }
     if let [p] = ss
@@ -1219,6 +1219,25 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
     if ss.iter().all(|p| p.kind == cadcraft_doc::SlabKind::Roof) {
         let over = ss.iter().map(|p| Some(p.overhang_mm)).collect();
         elec_number(ui, ("slabedit", "Overhang (mm)", "overhang", false), &ids, over, bad, &mut action);
+    }
+    // A ceiling of sandwich panels: how they are laid.
+    if ss.iter().all(|p| p.kind == cadcraft_doc::SlabKind::Roof && p.style.as_ref().is_some_and(|s| cadcraft_doc::ColdPanel::of(s).is_some())) {
+        type Get = fn(cadcraft_doc::PanelLayout) -> f64;
+        let numbers: [(&str, &str, Get); 5] = [
+            ("Panel width (mm)", "panelWidth", |q| q.width_mm),
+            ("Longest panel (mm)", "panelLength", |q| q.length_mm),
+            ("Direction of the panels (degrees)", "panelAngle", |q| q.angle_deg),
+            ("Shift of the first panel (mm)", "panelShift", |q| q.shift_mm),
+            ("Between the hangers (mm)", "hangerSpacing", |q| q.hanger_mm),
+        ];
+        for (label, key, get) in numbers {
+            elec_number(ui, ("slabedit", label, key, false), &ids, ss.iter().map(|p| p.panels.map(get)).collect(), bad, &mut action);
+        }
+        if let [p] = ss
+            && let Some(laid) = p.laid_panels()
+        {
+            prop_row(ui, "Panels", |ui| read_only(ui, &format!("{} x {:.0} mm", laid.count, laid.length_mm)));
+        }
     }
     let elevation = shared(&ss.iter().map(|p| format!("{}", p.elevation_mm / 1000.0)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Elevation of the top (m)", |ui| {

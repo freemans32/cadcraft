@@ -831,6 +831,9 @@ pub struct StructTakeoff {
     pub slabs: Vec<SlabQuantity>,
     #[serde(default)]
     pub slab_layers: Vec<SlabLayerQuantity>,
+    /// What puts the sandwich panels of cold rooms together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_parts: Vec<super::PanelPart>,
     /// The false ceilings, the stairs (how many, and how many risers they have) and the railings (how many, and how long they are, m).
     #[serde(default)]
     pub ceilings: Vec<CeilingQuantity>,
@@ -890,6 +893,11 @@ impl StructTakeoff {
         for q in &self.slabs {
             let kind = if q.style.is_empty() { q.kind.clone() } else { format!("{}: {}", q.kind, q.style) };
             rows.push(["Slab".into(), kind, q.count.to_string(), String::new(), String::new(), num(q.area_m2), num(q.volume_m3)]);
+        }
+        for q in &self.panel_parts {
+            let name = q.panel_mm.map_or_else(|| q.part.clone(), |mm| format!("{}, {mm} mm", q.part));
+            let count = q.count.map_or_else(String::new, |n| n.to_string());
+            rows.push(["Panel part".into(), name, count, q.length_m.map_or_else(String::new, num), String::new(), String::new(), String::new()]);
         }
         for q in &self.ceilings {
             rows.push([
@@ -1004,6 +1012,14 @@ impl StructTakeoff {
             let mut rows = vec![head(&["Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"])];
             rows.extend(self.slab_layers.iter().map(|q| vec![C::text(q.layer.clone()), num(q.thickness_mm), num(q.area_m2), num(q.volume_m3)]));
             wb.sheet("Slab layers", rows)?;
+        }
+        if !self.panel_parts.is_empty() {
+            let mut rows = vec![head(&["Part", "Panel (mm)", "Count", "Length (m)"])];
+            let cell = |v: Option<f64>| v.map_or_else(|| C::text(""), C::Num);
+            rows.extend(
+                self.panel_parts.iter().map(|q| vec![C::text(q.part.clone()), cell(q.panel_mm), cell(q.count.map(|n| n as f64)), cell(q.length_m)]),
+            );
+            wb.sheet("Panel parts", rows)?;
         }
         let mut rows = vec![head(&["Ceiling", "Tile", "Whole tiles", "Cut tiles", "Area (m²)"])];
         rows.extend(
@@ -1136,6 +1152,7 @@ impl crate::Drawing {
                 }
             }
         }
+        t.panel_parts = self.panel_parts(space);
         // The sections in the order of the table, the slabs in the order of their kinds.
         let order = |q: &SectionQuantity| parse_section(&q.section).map(|s| (s.family, s.number));
         t.columns.sort_by_key(order);

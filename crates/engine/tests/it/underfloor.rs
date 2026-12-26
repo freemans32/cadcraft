@@ -198,3 +198,33 @@ fn the_take_off_counts_the_tubes_and_the_manifold() {
     assert!(sizes.len() == 1 && (sizes[0].2 - tubes).abs() < 0.2, "{sizes:?} for {tubes} m");
     assert!(t.equipment.iter().any(|q| q.size == format!("{} loops", t.floor_loops.len()) && q.count == 1), "{:?}", t.equipment);
 }
+
+#[test]
+fn a_room_takes_the_covering_of_its_slab_unless_one_is_given() {
+    let square = [[0.0, 0.0], [5000.0, 0.0], [5000.0, 5000.0], [0.0, 5000.0]];
+    // What the floor gives a square metre, at one spacing; and what came of the room.
+    let lay = |layers: Option<Value>, more: Value| {
+        let slab = |s: &mut Session| {
+            if let Some(l) = &layers {
+                s.execute("slabstyleedit", &json!({ "name": "Essai", "components": l })).unwrap();
+                s.execute("slabadd", &json!({ "points": square, "style": "Essai" })).unwrap();
+            }
+        };
+        let mut ask = json!({ "minPitch": 200, "maxPitch": 200 });
+        ask.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let (s, r) = one_room(&square, slab, ask);
+        let loops: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| floor_loop_of(e)).collect();
+        (loops[0].build.covering_r, r["rooms"][0]["gives"].as_f64().unwrap(), r["rooms"][0]["troubles"].to_string())
+    };
+    let on = |top: &str, mm: f64| json!([{ "name": top, "thickness": mm, "function": "finish" }, { "name": "Fluid screed", "thickness": 65, "function": "finish" }, { "name": "Concrete", "thickness": 200 }]);
+    let none = lay(None, json!({}));
+    let tiles = lay(Some(on("Carrelage", 10.0)), json!({}));
+    let carpet = lay(Some(on("Moquette", 8.0)), json!({}));
+    assert!(carpet.0 > tiles.0 && carpet.1 < tiles.1, "{carpet:?} {tiles:?}");
+    // A bare slab says nothing of a covering; one given by hand is before that of the slab.
+    assert_eq!(lay(Some(json!([{ "name": "Concrete", "thickness": 200 }])), json!({})), none);
+    assert_eq!(lay(Some(on("Moquette", 8.0)), json!({ "covering": none.0 })), none);
+    // Too thick a carpet is said, and the floor is laid all the same.
+    let thick = lay(Some(on("Moquette", 20.0)), json!({}));
+    assert!(thick.2.contains("insulating") && !carpet.2.contains("insulating") && thick.1 < carpet.1, "{thick:?}");
+}

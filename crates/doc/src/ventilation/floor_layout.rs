@@ -11,8 +11,8 @@ use super::floor_path::{Cells, LEAD_MM, Region, TUBE_CLEAR_MM, beside, best_cell
 use super::radiators::free_walls;
 use super::slab::block_to_world;
 use super::{
-    EquipmentKind, FloorLoopParams, FloorShape, HeatLoad, HvacUnits, MAX_MANIFOLD_OUTLETS, RadiatorAsk, RoomLoad, StructKind, equipment_of,
-    floor_loop_of, furniture_of, invalid, manifold_length_mm, sanitary_of, space_of, struct_of,
+    EquipmentKind, FloorLoopParams, FloorShape, HeatLoad, HvacUnits, MAX_MANIFOLD_OUTLETS, RadiatorAsk, RoomLoad, SlabKind, StructKind, equipment_of,
+    floor_loop_of, furniture_of, invalid, manifold_length_mm, sanitary_of, slab_of, space_of, struct_of,
 };
 use crate::{Drawing, EntityKind, Handle, Insert, OpeningKind, OpeningParams, Result};
 
@@ -33,6 +33,8 @@ const MAX_SQUARES: usize = 4_000_000;
 const MAX_LOOPS: usize = 40;
 /// A loop that would heat less is not worth its outlet, m².
 const MIN_LOOP_M2: f64 = 1.0;
+/// The most a covering may resist over a heated floor, m².K/W.
+const MAX_COVERING_R: f64 = 0.15;
 /// The furniture that never moves.
 const FIXED: [&str; 9] = ["baseUnit", "worktop", "island", "tallUnit", "wardrobe", "fireplace", "woodStove", "barCounter", "reception"];
 
@@ -49,6 +51,8 @@ pub struct FloorAsk {
     pub edge_mm: f64,
     pub depth_mm: f64,
     pub build: FloorBuild,
+    /// A room on a slab whose covering is known has that covering, in place of the one of `build`.
+    pub covering_of_slab: bool,
 }
 
 impl Default for FloorAsk {
@@ -62,6 +66,7 @@ impl Default for FloorAsk {
             edge_mm: 100.0,
             depth_mm: 65.0,
             build: FloorBuild::default(),
+            covering_of_slab: true,
         }
     }
 }
@@ -116,6 +121,8 @@ pub enum FloorTrouble {
     LosesTooMuch,
     /// A loop goes under a partition: no door on its way.
     UnderWall,
+    /// Its covering holds back more heat than the calculation goes up to, which is what was taken.
+    Insulating,
     /// A loop found no way or no room: part of the floor is left.
     Partly,
 }
@@ -159,6 +166,9 @@ struct Task {
     outline: Vec<Vec2>,
     needs_w: f64,
     inside_c: f64,
+    /// The floor asked, with the covering of its own slab; and whether that covering is past [`MAX_COVERING_R`].
+    build: FloorBuild,
+    insulating: bool,
 }
 
 /// What the drawing has that the tubes go round, in millimetres of the drawing.
@@ -295,6 +305,16 @@ impl Drawing {
         Ok(plan)
     }
 
+    /// What the slab under a room puts over a heated floor, m².K/W ([`super::slab_top::covering_r`]): the highest of those under its middle.
+    // ponytail: one covering a room; a room with two of them is drawn as two.
+    fn covering_under(&self, outline: &[Vec2], storey: u64) -> Option<f64> {
+        let middle = super::middle_of(outline)?;
+        let slabs = self.on_floor(storey).filter_map(|e| Some((e.handle, slab_of(e)?)));
+        let under = slabs.filter(|(h, p)| p.kind != SlabKind::Roof && self.slab_contains(*h, &[middle]));
+        let (_, top) = under.max_by(|a, b| a.1.elevation_mm.total_cmp(&b.1.elevation_mm))?;
+        super::slab_top::covering_r(top.style.as_ref()?)
+    }
+
     fn floor_plan_on(&self, storey: u64, rooms: &[&RoomLoad], load: &HeatLoad, ask: &FloorAsk) -> Result<FloorPlan> {
         let units = HvacUnits::of(self);
         let mm = units.mm_per_unit;
@@ -318,6 +338,7 @@ impl Drawing {
         let water = load.settings.emitters;
         for r in rooms {
             let Some((_, outline)) = self.space_outline(r.handle) else { continue };
+            let own = ask.covering_of_slab.then(|| self.covering_under(&outline, storey)).flatten();
             let outline: Vec<Vec2> = outline.iter().map(|p| *p * mm).collect();
             let state = if emitters.iter().any(|p| point_in_polygon(&outline, *p)) {
                 FloorState::Has
@@ -326,7 +347,10 @@ impl Drawing {
             } else if water.flow_c.min(water.return_c) <= r.inside_c {
                 FloorState::TooCold
             } else {
-                tasks.push(Task { index: plan.rooms.len(), outline, needs_w: r.total_w, inside_c: r.inside_c });
+                let r_m2kw = own.unwrap_or(ask.build.covering_r);
+                let build = FloorBuild { covering_r: r_m2kw.min(MAX_COVERING_R), ..ask.build };
+                let insulating = r_m2kw > MAX_COVERING_R;
+                tasks.push(Task { index: plan.rooms.len(), outline, needs_w: r.total_w, inside_c: r.inside_c, build, insulating });
                 FloorState::NoWay
             };
             plan.rooms.push(FloorRoom {
@@ -559,7 +583,7 @@ impl Group<'_> {
         let mut out = Chosen { region, cells: None, gives_w_m2: 0.0 };
         for pitch in self.ask.pitches() {
             let Some(cells) = best_cells(&out.region, pitch, first, WAY_MM).filter(|c| !c.free.is_empty()) else { continue };
-            let q = self.ask.build.output_w_m2(pitch, self.water.0, self.water.1, t.inside_c).map_err(|e| invalid(e.to_string()))?;
+            let q = t.build.output_w_m2(pitch, self.water.0, self.water.1, t.inside_c).map_err(|e| invalid(e.to_string()))?;
             let gives = q * cells.area_m2(cells.free.len());
             if out.cells.as_ref().is_none_or(|c| gives > out.gives_w_m2 * c.area_m2(c.free.len())) {
                 (out.cells, out.gives_w_m2) = (Some(cells), q);
@@ -675,7 +699,7 @@ impl Group<'_> {
             p.lead = back(&s.lead);
             p.angle_deg = self.turn.to_degrees();
             (p.shape, p.pitch_mm, p.edge_mm) = (self.ask.shape, cells.pitch, self.ask.edge_mm);
-            (p.build, p.depth_mm) = (self.ask.build, self.ask.depth_mm);
+            (p.build, p.depth_mm) = (t.build, self.ask.depth_mm);
             p.delta_k = (self.water.0 - self.water.1).clamp(0.5, 50.0);
             match p.tube() {
                 Ok(tube) if tube.heated_m2 >= MIN_LOOP_M2 => {
@@ -693,10 +717,13 @@ impl Group<'_> {
             return f;
         }
         f.state = FloorState::Placed;
+        if t.insulating {
+            trouble(FloorTrouble::Insulating);
+        }
         f.gives_w = heated * c.gives_w_m2;
         if f.gives_w < t.needs_w - 1.0 {
             // The hottest a floor may be, or the water?
-            let most = self.ask.build.output_w_m2(cells.pitch, 90.0, 85.0, t.inside_c).unwrap_or(0.0);
+            let most = t.build.output_w_m2(cells.pitch, 90.0, 85.0, t.inside_c).unwrap_or(0.0);
             trouble(if c.gives_w_m2 >= most - 0.1 { FloorTrouble::TooWarm } else { FloorTrouble::Short });
         }
         let each = (t.needs_w / heated).min(c.gives_w_m2);
