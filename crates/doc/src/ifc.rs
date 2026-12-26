@@ -329,6 +329,8 @@ struct Ctx {
     storey_place: usize,
     /// The layer sets written, by their style.
     layers: Vec<(crate::WallStyle, usize)>,
+    /// The undersides of the ducts that give no altitude.
+    laid: std::collections::HashMap<Handle, f64>,
 }
 
 impl Ctx {
@@ -582,7 +584,15 @@ impl Drawing {
         for (k, (from, to)) in [(project, vec![site]), (site, vec![building]), (building, ids)].into_iter().enumerate() {
             s.add(format!("IFCRELAGGREGATES('{}',$,$,$,#{from},({}))", guid_of(bits_of(&["aggregates"], k as u64)), Step::list(&to)));
         }
-        let mut cx = Ctx { s, mm: HvacUnits::of(self).mm_per_unit, world, body, storey_place: 0, layers: Vec::new() };
+        let mut cx = Ctx {
+            s,
+            mm: HvacUnits::of(self).mm_per_unit,
+            world,
+            body,
+            storey_place: 0,
+            layers: Vec::new(),
+            laid: crate::ventilation::laid_ducts(self),
+        };
         let mut count = 0usize;
         // The straight pieces of the walls, and the openings to cut in them: their object, its element and its place.
         let mut hosts: Vec<Host> = Vec::new();
@@ -715,7 +725,7 @@ impl Drawing {
                 crate::ventilation::DuctShape::Round => (p.diameter_mm, p.diameter_mm),
                 crate::ventilation::DuctShape::Rectangular => (p.width_mm, p.height_mm),
             };
-            let z = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM) + hgt / 2.0;
+            let z = p.altitude_mm().or_else(|| cx.laid.get(&h).copied())? + hgt / 2.0;
             let round = (p.shape == crate::ventilation::DuctShape::Round).then_some(p.diameter_mm);
             cx.placed(a * mm, rot, |cx| {
                 let solids: Vec<usize> = cx.s.run_solid(Vec2::ZERO, Vec2::X * (a.dist(b) * mm), z, round, (w, hgt)).into_iter().collect();

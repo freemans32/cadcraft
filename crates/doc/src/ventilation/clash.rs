@@ -56,6 +56,7 @@ impl crate::Drawing {
     /// The clashes of the ducts of model space with the beams and columns of their storey, `clearance_mm` being the room to keep around the structure.
     pub fn duct_struct_clashes(&self, clearance_mm: f64) -> Vec<StructClash> {
         let hex = |h: Handle| format!("{:X}", h.0);
+        let laid = super::laid_ducts(self);
         let mut ducts = Vec::new();
         let mut structs = Vec::new();
         for e in self.model.iter() {
@@ -85,7 +86,7 @@ impl crate::Drawing {
                     continue;
                 }
                 let certain = dp.altitude_mm().is_some();
-                if let Some(low) = dp.altitude_mm()
+                if let Some(low) = dp.altitude_mm().or_else(|| laid.get(hd).copied())
                     && (low >= top + clearance_mm.max(0.0) || low + thick <= bottom - clearance_mm.max(0.0))
                 {
                     continue;

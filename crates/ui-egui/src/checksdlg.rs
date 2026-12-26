@@ -232,8 +232,11 @@ fn runs(ui: &mut egui::Ui, r: &Value, altitude: &mut Option<String>, go: &mut Op
         );
         ui.horizontal(|ui| {
             let l = ui.label(crate::tl!("Altitude of the underside (m)"));
-            let typed = altitude.get_or_insert_with(|| format!("{:.2}", cadcraft_doc::USUAL_ALTITUDE_MM / 1000.0));
-            ui.add(egui::TextEdit::singleline(typed).desired_width(80.0)).labelled_by(l.id);
+            let usual = format!("{:.2}", cadcraft_doc::USUAL_ALTITUDE_MM / 1000.0);
+            let typed = altitude.get_or_insert_default();
+            ui.add(egui::TextEdit::singleline(typed).desired_width(80.0).hint_text(usual))
+                .labelled_by(l.id)
+                .on_hover_text(crate::tl!("Empty: 2.50 m, and each duct keeps the height worked out for it"));
             fill = ui.button(crate::tl!("Give an altitude to all that have none")).clicked();
         });
     }

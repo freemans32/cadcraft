@@ -2743,3 +2743,79 @@ fn runs_redrawn_together_leave_no_block_behind_and_a_block_a_copy_still_shows_is
     assert!(d.block(&trunk_was).is_none());
     assert_eq!(d.blocks.len(), before + 1, "one more: the run and its copy no longer share theirs");
 }
+
+/// A false ceiling over `min` to `max`, at `height` mm, on `level` when it is named.
+fn false_ceiling(d: &mut Drawing, min: (f64, f64), max: (f64, f64), height: f64, level: &str) -> Handle {
+    let outline = vec![Vec2::new(min.0, min.1), Vec2::new(max.0, min.1), Vec2::new(max.0, max.1), Vec2::new(min.0, max.1)];
+    let p = crate::CeilingParams { elevation_mm: height, ..crate::CeilingParams::new("FP", outline, HvacUnits::default()) };
+    let common = Common { xdata: crate::with_level(&[], level), ..Common::default() };
+    d.add_ceiling(&Space::Model, common, p).unwrap()
+}
+
+#[test]
+fn a_duct_with_no_altitude_is_over_its_false_ceiling_and_its_network_is_level() {
+    let mut d = Drawing::new_metric();
+    let (a, b) = (add_duct(&mut d, (0.0, 0.0), (5000.0, 0.0)), add_duct(&mut d, (5000.0, 0.0), (10000.0, 0.0)));
+    let apart = add_duct(&mut d, (0.0, 9000.0), (5000.0, 9000.0));
+    let low = |d: &Drawing, h: Handle| laid_ducts(d)[&h];
+    let unit = AhuKind::DoubleFlow.default_bottom_mm().unwrap();
+    assert_eq!((low(&d, a), low(&d, b)), (unit, unit), "with no false ceiling, level with a new hung unit");
+
+    let first = false_ceiling(&mut d, (1000.0, -1000.0), (4000.0, 1000.0), 2400.0, "");
+    assert!(low(&d, a) > 2400.0 && low(&d, a) < unit && low(&d, a) == low(&d, b), "the network follows");
+    assert_eq!(low(&d, apart), unit, "not the one that goes elsewhere");
+    false_ceiling(&mut d, (6000.0, -1000.0), (9000.0, 1000.0), 2600.0, "");
+    assert!(low(&d, a) > 2600.0 && low(&d, a) == low(&d, b), "over the higher of the two");
+
+    let mut c = crate::ceiling_of(d.entity(first).unwrap()).unwrap();
+    c.elevation_mm = 3000.0;
+    d.regenerate_ceiling(first, &c).unwrap();
+    assert!(low(&d, b) > 3000.0, "it rises with the ceiling");
+
+    let mut p = duct_of(d.entity(a).unwrap()).unwrap();
+    p.level_mm = Some(2000.0);
+    d.regenerate_duct(a, &p).unwrap();
+    assert!(!laid_ducts(&d).contains_key(&a), "an altitude given is not worked out");
+}
+
+#[test]
+fn the_false_ceiling_of_another_storey_does_not_move_a_duct() {
+    let mut d = Drawing::new_metric();
+    let h = add_duct(&mut d, (0.0, 0.0), (5000.0, 0.0));
+    d.modify_entity(h, |e| e.common.xdata = crate::with_level(&e.common.xdata, "Ground")).unwrap();
+    let alone = laid_ducts(&d)[&h];
+    false_ceiling(&mut d, (0.0, -1000.0), (5000.0, 1000.0), 2300.0, "First");
+    assert_eq!(laid_ducts(&d)[&h], alone);
+    false_ceiling(&mut d, (0.0, -1000.0), (5000.0, 1000.0), 2300.0, "Ground");
+    assert!(laid_ducts(&d)[&h] < alone);
+}
+
+#[test]
+fn a_duct_that_would_miss_its_air_unit_goes_on_its_connection() {
+    let mut d = Drawing::new_metric();
+    let mut u = ahu();
+    (u.kind, u.ports, u.bottom_mm) = (AhuKind::DoubleFlow, Vec::new(), Some(2700.0));
+    d.add_ahu(&Space::Model, Common::default(), &u, Vec2::ZERO, 0.0).unwrap();
+    let tip = u.port_tips()[u.roles().iter().position(|a| *a == AirDirection::Supply).unwrap()].0;
+    let (a, b) = (add_duct(&mut d, (tip.x, tip.y), (6000.0, tip.y)), add_duct(&mut d, (6000.0, tip.y), (9000.0, tip.y)));
+    false_ceiling(&mut d, (7000.0, -2000.0), (9000.0, 2000.0), 2200.0, "");
+    let laid = laid_ducts(&d);
+    let axis = laid[&a] + duct_section(&duct_of(d.entity(a).unwrap()).unwrap()).1 / 2.0;
+    assert!((2700.0..=2700.0 + u.casing_height_mm()).contains(&axis), "{axis}");
+    assert_eq!(laid[&a], laid[&b], "the ducts joined to it follow");
+}
+
+#[test]
+fn a_hung_unit_is_lowered_to_fit_under_the_slab_but_not_through_the_ceiling() {
+    let mut d = Drawing::new_metric();
+    d.add_level(crate::Level::new("Ground", 0.0, 3000.0)).unwrap();
+    d.level_view.current = "Ground".into();
+    false_ceiling(&mut d, (0.0, 0.0), (5000.0, 5000.0), 2500.0, "Ground");
+    let at = Vec2::new(2000.0, 2000.0);
+    let small = hung_at(&d, at, 200.0);
+    assert!(small.low_mm > 2500.0 && small.too_high_for_mm.is_none());
+    let tall = hung_at(&d, at, 450.0);
+    assert!(tall.low_mm >= 2500.0 && tall.low_mm < small.low_mm && tall.low_mm + 450.0 <= 3000.0 && tall.too_high_for_mm.is_none(), "{tall:?}");
+    let huge = hung_at(&d, at, 900.0);
+    assert!(huge.low_mm == 2500.0 && huge.too_high_for_mm.is_some(), "{huge:?}");
+}

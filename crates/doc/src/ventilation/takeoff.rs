@@ -637,6 +637,7 @@ impl crate::Drawing {
 
     fn duct_quantities(&self, fittings: &mut Vec<CountQuantity>) -> Vec<DuctQuantity> {
         // Ducts, by direction, material, section and altitude.
+        let laid = super::laid_ducts(self);
         let mut ducts = Vec::new();
         let mut out: Vec<DuctQuantity> = Vec::new();
         for e in self.model.iter() {
@@ -651,7 +652,7 @@ impl crate::Drawing {
                 p.air,
                 p.flexible,
                 p.size_label(),
-                p.altitude_mm().map(|mm| (mm / 10.0).round() / 100.0),
+                p.altitude_mm().or_else(|| laid.get(&e.handle).copied()).map(|mm| (mm / 10.0).round() / 100.0),
                 length_m,
                 perimeter_m * length_m,
                 weight,

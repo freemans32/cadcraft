@@ -138,11 +138,12 @@ impl Drawing {
         let mut no_altitude = Vec::new();
         let mut out = Vec::new();
         for r in self.wall_hole_runs() {
-            if !r.certain {
+            let Some(e) = self.entity(r.handle) else { continue };
+            // A duct with no altitude has the one of its ceiling or its unit.
+            if !r.certain && duct_of(e).is_none() {
                 no_altitude.push((r.ends.0 * mm, r.ends.1 * mm, r.level));
                 continue;
             }
-            let Some(e) = self.entity(r.handle) else { continue };
             let kind = if duct_of(e).is_some() {
                 ClashKind::Duct
             } else if let Some(p) = pipe_of(e) {

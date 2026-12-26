@@ -329,8 +329,7 @@ impl Drawing {
     /// The air terminals, ducts, units, equipment and pipes the cut line goes through, each at the altitude of its underside.
     fn section_hvac(&self, pic: &mut Picture, cut: &Cut, entities: &[&crate::Entity]) {
         use crate::ventilation::{AHU_LAYER, AIR_TERMINAL_LAYER, EQUIPMENT_LAYER};
-        // Where nothing was given: a duct has its underside at 2.50 m, an air terminal is at 2.50 m.
-        const DEFAULT_DUCT_BOTTOM_MM: f64 = 2500.0;
+        let laid = crate::ventilation::laid_ducts(self);
         // The thickness of a diffuser or a grille, mm, and the height of a unit that has none.
         const TERMINAL_THICKNESS_MM: f64 = 60.0;
         const UNIT_HEIGHT_MM: f64 = 1000.0;
@@ -354,7 +353,7 @@ impl Drawing {
                 let local = [at, at + axis * length];
                 let corners =
                     [local[0] + axis.perp() * half, local[1] + axis.perp() * half, local[1] - axis.perp() * half, local[0] - axis.perp() * half];
-                let bottom = p.altitude_mm().unwrap_or(DEFAULT_DUCT_BOTTOM_MM);
+                let Some(bottom) = p.altitude_mm().or_else(|| laid.get(&e.handle).copied()) else { continue };
                 let tall = match p.shape {
                     crate::ventilation::DuctShape::Round => p.diameter_mm,
                     crate::ventilation::DuctShape::Rectangular => p.height_mm,

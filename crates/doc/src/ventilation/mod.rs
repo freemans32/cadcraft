@@ -191,8 +191,8 @@ pub use equipment_import::{
 pub use xlsx::{SheetCell, Workbook, stored_zip};
 pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
 pub use run_route::{Route, RouteAsk};
-pub use run_heights::{USUAL_ALTITUDE_MM, drain_rises, equipment_low, laid_ducts, section as duct_section};
-pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, wall_hole_of};
+pub use run_heights::{ABOVE_CEILING_MM, Hung, USUAL_ALTITUDE_MM, USUAL_DUCT_MM, drain_rises, equipment_low, hung_at, laid_ducts, section as duct_section, usual_duct_low};
+pub use wall_holes::{MAX_WALL_HOLES, WALL_HOLE_APP, WALL_HOLE_LAYER, WallHoleAsk, WallHoleParams, WallHoles, wall_hole_of};
 pub use zone::*;
 
 use cadcraft_geom::{Vec2, Vec3};

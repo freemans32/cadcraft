@@ -5,7 +5,7 @@
 
 use cadcraft_doc::{
     AirDirection, Distribution, Drawing, EntityKind, Handle, HeightSource, HvacUnits, MAX_DISTRIBUTED, MAX_SPACE_VERTICES, SpaceParams, TerminalKind,
-    TerminalModel, TerminalParams, distribute_in_polygon, smallest_model_for, space_of, standard_air_terminal_models,
+    TerminalModel, TerminalParams, distribute_in_polygon, hung_at, smallest_model_for, space_of, standard_air_terminal_models,
 };
 use cadcraft_geom::Vec2;
 use cadcraft_hvac::RoomUse;
@@ -583,24 +583,29 @@ fn choose_model(d: &Drawing, model: &str, kind: TerminalKind, flow: f64) -> Resu
 }
 
 /// Places one terminal of `model` per point; a standard model used is copied into the drawing.
-/// `look` is the label's height and the altitude of the underside, mm.
+/// `look` is the label's height and the altitude of the underside, mm, when it was given: else it is at the height of the false ceiling over it,
+/// or the usual one of its kind.
 fn place(
     s: &mut Session,
     model: TerminalModel,
     flow: f64,
     air: AirDirection,
-    look: (f64, Option<f64>),
+    look: (f64, Option<Option<f64>>),
     at: &[Vec2],
     rotation: f64,
 ) -> Result<Vec<Handle>> {
-    let (label_mm, bottom_mm) = look;
-    let p = TerminalParams { model, flow_m3h: flow, air, label_height_mm: label_mm, bottom_mm, units: HvacUnits::of(s.doc()?) };
+    let (label_mm, given) = look;
+    let bottom_mm = given.unwrap_or(Some(model.kind.usual_bottom_mm()));
+    let mut p = TerminalParams { model, flow_m3h: flow, air, label_height_mm: label_mm, bottom_mm, units: HvacUnits::of(s.doc()?) };
     p.validate().map_err(doc_err)?;
     let space = s.space();
     let common = s.current_common();
     let d = s.doc_mut()?;
     let mut handles = Vec::with_capacity(at.len());
     for pt in at {
+        if given.is_none() && p.model.kind.in_ceiling() {
+            p.bottom_mm = hung_at(d, *pt, 0.0).ceiling_mm.or(bottom_mm);
+        }
         handles.push(d.add_air_terminal(&space, common.clone(), &p, *pt, rotation).map_err(doc_err)?);
     }
     if d.air_terminal_model(&p.model.name).is_none() {
@@ -663,8 +668,7 @@ pub(super) fn run_airterminaladd(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let model = choose_model(s.doc()?, str_param(p, "model").unwrap_or(""), kind, each)?;
     let name = model.name.clone();
-    // At 2.50 m unless an altitude was given (null for none).
-    let bottom = super::altitude_param(CMD, p)?.unwrap_or(Some(model.kind.usual_bottom_mm()));
+    let bottom = super::altitude_param(CMD, p)?;
     let handles = place(s, model, each, air, (label_mm, bottom), &points, rotation)?;
     Ok(json!({ "handles": handles.iter().map(|h| h.hex()).collect::<Vec<_>>(), "model": name, "flow": each }))
 }
@@ -714,8 +718,7 @@ impl TerminalAddM {
     fn place_at(&mut self, s: &mut Session, at: &[Vec2], flow: f64, rotation: f64) -> Result<()> {
         let model = choose_model(s.doc()?, &self.last.model, self.last.kind, flow)?;
         let name = model.name.clone();
-        let bottom = Some(model.kind.usual_bottom_mm());
-        let n = place(s, model, flow, self.last.air, (100.0, bottom), at, rotation)?.len();
+        let n = place(s, model, flow, self.last.air, (100.0, None), at, rotation)?.len();
         s.echo(format!("{n} × {name}, {flow:.0} m³/h"));
         self.remember(s);
         Ok(())

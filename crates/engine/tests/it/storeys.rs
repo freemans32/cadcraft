@@ -17,7 +17,7 @@ fn building() -> Session {
     let mut s = Session::new();
     *s.doc_mut().unwrap() = Drawing::new_metric();
     run(&mut s, "leveladd", json!({"name": "Ground", "elevation": 0, "height": 2800}));
-    run(&mut s, "leveladd", json!({"name": "First", "height": 2600}));
+    run(&mut s, "leveladd", json!({"name": "First", "height": 2900}));
     s
 }
 

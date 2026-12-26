@@ -1,6 +1,6 @@
 //! AUTOROUTE: a duct or a pipe between two points, round what is in the way (`cadcraft_doc::Drawing::find_route`), laid as DUCTADD and PIPEADD lay theirs.
 
-use cadcraft_doc::{DuctParams, InsulationSide, PipeParams, Route, RouteAsk, USUAL_ALTITUDE_MM, duct_section};
+use cadcraft_doc::{DuctParams, InsulationSide, PipeParams, Route, RouteAsk, USUAL_ALTITUDE_MM, duct_section, usual_duct_low};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -21,14 +21,14 @@ pub fn spec() -> CommandSpec {
     CommandSpec::new(CMD, "Automatic Route", run)
         .menu(&["Draw", "HVAC", "Automatic Route"])
         .params(
-            "{from: [x, y], to: [x, y], run?: duct (default) | pipe, altitude? (m, of the underside; 2.5 by default), clearance? (mm kept free round the run, default 50), \
+            "{from: [x, y], to: [x, y], run?: duct (default) | pipe, altitude? (m, of the underside; by default a pipe is at 2.5, a duct 0.1 over the highest false ceiling it goes over, else at 2.7), clearance? (mm kept free round the run, default 50), \
              elbowCost? / wallCost? (m: the length an elbow, a wall gone through count for; defaults 1.5 and 2), preview? (true: nothing is drawn), and the settings of DUCTADD (diameter, \
              width, height, air...) or PIPEADD (service, leg, dn, material...)} → {points, lengthMm, walls (gone through), noAltitude (runs and units in the area with no altitude, \
              not avoided), altitudeMm, handles}. The way is square to the walls and goes round the beams, columns, units and runs at its height",
         )
         .interactive(|s| {
             let pipe = s.last_used.route_pipe;
-            Ok(Box::new(RouteM { pipe, size: None, altitude_mm: USUAL_ALTITUDE_MM, from: None, ask: Ask::Point }))
+            Ok(Box::new(RouteM { pipe, size: None, altitude_mm: None, from: None, ask: Ask::Point }))
         })
 }
 
@@ -114,6 +114,23 @@ fn find(s: &Session, laid: &Laid, (from, to): (Vec2, Vec2), low_mm: f64, taste: 
     }))
 }
 
+/// The way of `laid` and its altitude, mm: the one `given`, else the usual one of a pipe, or of a duct where it goes.
+fn way(s: &Session, laid: &mut Laid, ends: (Vec2, Vec2), given: Option<f64>, taste: &Taste) -> Result<(Route, f64)> {
+    let usual = |laid: &Laid, path: &[Vec2]| {
+        Ok::<f64, EngineError>(if matches!(laid, Laid::Duct(_)) { usual_duct_low(s.doc()?, path) } else { USUAL_ALTITUDE_MM })
+    };
+    let mut low = given.map_or_else(|| usual(laid, &[ends.0, ends.1]), Ok)?;
+    let mut route = find(s, laid, ends, low, taste)?;
+    // The way found may go over a higher ceiling than the straight line does.
+    let over = usual(laid, &route.points)?;
+    if given.is_none() && over > low {
+        low = over;
+        route = find(s, laid, ends, low, taste)?;
+    }
+    laid.at(low);
+    Ok((route, low))
+}
+
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let ends = (point_req(CMD, p, "from")?, point_req(CMD, p, "to")?);
     if ends.0.near(ends.1, 1e-9) {
@@ -124,15 +141,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         "pipe" => Laid::Pipe(Box::new(pipe::pipeadd_params(s, p)?)),
         _ => return Err(bad(CMD, "`run` is duct or pipe")),
     };
-    let low = super::altitude_param(CMD, p)?.flatten().unwrap_or(USUAL_ALTITUDE_MM);
+    let given = super::altitude_param(CMD, p)?.flatten();
     let usual = Taste::default();
     let taste = Taste {
         clearance: number(CMD, p, "clearance", 0.0)?.unwrap_or(usual.clearance),
         elbow: number(CMD, p, "elbowCost", 0.0)?.map_or(usual.elbow, |m| m * 1000.0),
         wall: number(CMD, p, "wallCost", 0.0)?.map_or(usual.wall, |m| m * 1000.0),
     };
-    laid.at(low);
-    let route = find(s, &laid, ends, low, &taste)?;
+    let (route, low) = way(s, &mut laid, ends, given, &taste)?;
     let handles = if bool_or(p, "preview", false) { Vec::new() } else { laid.lay(s, &route.points)? };
     let mut out = serde_json::to_value(&route).map_err(|e| EngineError::Other(e.to_string()))?;
     out["altitudeMm"] = json!(low);
@@ -150,7 +166,8 @@ enum Ask {
 struct RouteM {
     pipe: bool,
     size: Option<Imposed>,
-    altitude_mm: f64,
+    /// The altitude typed, mm.
+    altitude_mm: Option<f64>,
     from: Option<Vec2>,
     ask: Ask,
 }
@@ -158,7 +175,7 @@ struct RouteM {
 impl RouteM {
     /// The run with the settings DUCTADD or PIPEADD last used.
     fn laid(&self, s: &Session) -> Result<Laid> {
-        let mut laid = if self.pipe {
+        Ok(if self.pipe {
             let mut p = pipe::pipe_params(s, &s.last_used.pipe, 100.0)?;
             if let Some(Imposed::Round(dn)) = self.size {
                 (p.dn_mm, p.imposed) = (dn, true);
@@ -170,14 +187,21 @@ impl RouteM {
                 size.apply(&mut p);
             }
             Laid::Duct(Box::new(p))
+        })
+    }
+
+    /// The altitude the settings show, mm: the one typed, else the usual one from the start of the route.
+    fn shown_mm(&self, s: &Session) -> f64 {
+        let usual = || match (self.pipe, s.doc()) {
+            (false, Ok(d)) => usual_duct_low(d, &self.from.map_or(Vec::new(), |f| vec![f, f])),
+            _ => USUAL_ALTITUDE_MM,
         };
-        laid.at(self.altitude_mm);
-        Ok(laid)
+        self.altitude_mm.unwrap_or_else(usual)
     }
 
     fn settings(&self, s: &mut Session) -> Result<()> {
         let (wide, tall) = self.laid(s)?.section();
-        let altitude = self.altitude_mm / 1000.0;
+        let altitude = self.shown_mm(s) / 1000.0;
         s.echo(if self.pipe {
             format!("Current settings: Pipe ({}), {wide:.0} x {tall:.0} mm, altitude {altitude:.2} m", s.last_used.pipe.service.name())
         } else {
@@ -199,7 +223,7 @@ impl RouteM {
             }
             Ask::Altitude => {
                 let m = text.trim().replace(',', ".").parse::<f64>().ok().filter(|m| (-100.0..=1000.0).contains(m));
-                self.altitude_mm = m.ok_or_else(|| wrong("Requires an altitude in metres."))? * 1000.0;
+                self.altitude_mm = Some(m.ok_or_else(|| wrong("Requires an altitude in metres."))? * 1000.0);
             }
             Ask::Point => {}
         }
@@ -213,9 +237,9 @@ impl RouteM {
             self.from = Some(p);
             return Ok(Step::Continue);
         };
-        let laid = self.laid(s)?;
+        let mut laid = self.laid(s)?;
         // No way: said, and another point or another altitude may be given.
-        let route = match find(s, &laid, (from, p), self.altitude_mm, &Taste::default()) {
+        let (route, low) = match way(s, &mut laid, (from, p), self.altitude_mm, &Taste::default()) {
             Ok(r) => r,
             Err(e) => {
                 s.echo(e.to_string());
@@ -224,10 +248,11 @@ impl RouteM {
         };
         laid.lay(s, &route.points)?;
         s.echo(format!(
-            "Route laid: {:.2} m, {} elbow(s), {} wall(s) gone through.",
+            "Route laid: {:.2} m, {} elbow(s), {} wall(s) gone through, underside at {:.2} m.",
             route.length_mm / 1000.0,
             route.points.len().saturating_sub(2),
-            route.walls
+            route.walls,
+            low / 1000.0
         ));
         if route.no_altitude > 0 {
             s.echo(format!("{} run(s) or unit(s) nearby have no altitude: they were not avoided.", route.no_altitude));
@@ -244,11 +269,11 @@ impl Interactive for RouteM {
         self.settings(s)?;
         Ok(Step::Continue)
     }
-    fn prompt(&self, _s: &Session) -> Prompt {
+    fn prompt(&self, s: &Session) -> Prompt {
         match self.ask {
             Ask::Size => Prompt::new("Enter the diameter (mm) or width x height (mm)", Accept::TEXT),
             Ask::Altitude => {
-                Prompt::new("Enter the altitude of the underside (m)", Accept::TEXT).default(format!("{:.2}", self.altitude_mm / 1000.0))
+                Prompt::new("Enter the altitude of the underside (m)", Accept::TEXT).default(format!("{:.2}", self.shown_mm(s) / 1000.0))
             }
             Ask::Point => {
                 let text = if self.from.is_some() { "Specify the end of the route" } else { "Specify the start of the route" };
