@@ -5936,6 +5936,11 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	Floor tiles	Carrelage
 	Concrete topping slab	Dalle de compression en béton
 	Polystyrene between the joists	Polystyrène entre les poutrelles
+	Top face	Face du dessus
+	By its top layer	Selon la couche du dessus
+	Boards	Parquet
+	Waterproofing strips	Lés d'étanchéité
+	Diagonal lines	Hachures obliques
 	Bare concrete floor	Plancher en béton nu
 	Concrete floor on rigid insulation	Plancher en béton sur isolant rigide
 	Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing	Toiture chaude sur bac acier : pare-vapeur, laine minérale et étanchéité bitume

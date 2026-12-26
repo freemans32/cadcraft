@@ -1178,6 +1178,23 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
             action = edit("style", json!(n));
         }
     });
+    let shows = shared(&ss.iter().map(|p| p.pattern.to_ascii_uppercase()).collect::<Vec<_>>());
+    prop_row(ui, "Top face", |ui| {
+        let items = [
+            (cadcraft_doc::SLAB_TOP, "By its top layer"),
+            ("TILES", "Floor tiles"),
+            ("BOARDS", "Boards"),
+            ("CONCRETE", "Concrete"),
+            ("GRAVEL", "Gravel"),
+            ("STRIPS", "Waterproofing strips"),
+            ("ANSI31", "Diagonal lines"),
+            ("", "None"),
+        ];
+        let label = shows.as_deref().map_or(VARIES, |s| items.iter().find(|(k, _)| *k == s).map_or(s, |(_, l)| l));
+        if let Some(k) = choice(ui, label, &items) {
+            action = edit("pattern", json!(k));
+        }
+    });
     // The layers make the thickness.
     let styled = ss.iter().any(|p| p.style.is_some());
     prop_row(ui, "Thickness (mm)", |ui| {

@@ -111,14 +111,52 @@ fn bad_openings_and_slopes_are_refused() {
 
 #[test]
 fn a_big_slab_has_a_coarser_pattern_so_the_hatch_stays_light() {
-    let square = |side_mm: f64| {
-        let outline = vec![Vec2::new(0.0, 0.0), Vec2::new(side_mm, 0.0), Vec2::new(side_mm, side_mm), Vec2::new(0.0, side_mm)];
-        SlabParams::new("S", SlabKind::Floor, outline, HvacUnits::default())
-    };
+    let square = |side_mm: f64| SlabParams::new("S", SlabKind::Floor, square_outline(side_mm), HvacUnits::default());
     // A room: the pattern keeps its scale. A hall of 60 × 60 m: coarser, so no more than 400 repeats (the old default was AR-CONC, which hung the web build).
     assert_eq!(square(5000.0).pattern_scale(), 1.0);
     let big = square(60_000.0).pattern_scale();
     assert!(big > 3.0 && big.is_finite(), "{big}");
-    // A new slab is hatched with diagonal lines.
-    assert_eq!(square(5000.0).pattern, "ANSI31");
+    // So does the face of a slab: a room's at its real size, a hall's larger.
+    let scale = |side_mm: f64| hatch_of(&square(side_mm)).scale;
+    assert!(scale(5000.0) == scale(8000.0) && scale(60_000.0) > scale(5000.0));
+}
+
+fn square_outline(side: f64) -> Vec<Vec2> {
+    vec![Vec2::new(0.0, 0.0), Vec2::new(side, 0.0), Vec2::new(side, side), Vec2::new(0.0, side)]
+}
+
+fn hatch_of(p: &SlabParams) -> crate::Hatch {
+    p.generate().unwrap().into_iter().find_map(|x| if let EntityKind::Hatch(h) = x.kind { Some(h) } else { None }).unwrap()
+}
+
+#[test]
+fn a_slab_shows_the_face_of_its_top_layer_at_the_size_of_the_drawing() {
+    let mut p = SlabParams::new("S", SlabKind::Floor, square_outline(5000.0), HvacUnits::default());
+    let bare = hatch_of(&p);
+    let styles = crate::standard_slab_styles();
+    let heated = styles.iter().find(|s| s.name.starts_with("Heated")).unwrap();
+    p.set_style(Some(heated.clone()));
+    let tiled = hatch_of(&p);
+    assert_ne!(tiled.pattern_lines, bare.pattern_lines);
+    // The French name of the layer gives the same face.
+    let mut french = p.clone();
+    french.style.as_mut().unwrap().components[0].name = "Carrelage".into();
+    assert_eq!(hatch_of(&french).pattern_lines, tiled.pattern_lines);
+    // A drawing in metres has the same tiles, a thousand times smaller.
+    let mut metres = p.clone();
+    metres.units = HvacUnits { mm_per_unit: 1000.0 };
+    metres.outline = square_outline(5.0);
+    assert!((hatch_of(&metres).scale * 1000.0 - tiled.scale).abs() < 1e-9);
+    // The tiles follow a turned slab.
+    let mut turned = p.clone();
+    turned.outline = square_outline(5000.0).iter().map(|v| v.rotate(0.3)).collect();
+    turned.outline[1] = turned.outline[1] * 1.5;
+    turned.outline[2] = turned.outline[2] + turned.outline[1] / 3.0;
+    assert!((hatch_of(&turned).angle - 0.3).abs() < 1e-9);
+    // A pattern of the library stays what it is, and a slab drawn before keeps its lines until it has a style.
+    p.pattern = "ANSI31".into();
+    assert!(hatch_of(&p).pattern_lines.is_empty());
+    p.style = None;
+    p.set_style(Some(heated.clone()));
+    assert_eq!(hatch_of(&p).pattern_lines, tiled.pattern_lines);
 }

@@ -109,7 +109,7 @@ pub struct SlabParams {
     pub slope_pct: f64,
     #[serde(default)]
     pub slope_direction_deg: f64,
-    /// The hatch pattern; empty for none.
+    /// The hatch pattern, or the face shown: [`super::SLAB_TOP`] for that of the top layer, TILES, BOARDS, CONCRETE, GRAVEL or STRIPS; empty for none.
     #[serde(default = "default_pattern")]
     pub pattern: String,
     /// The pattern's scale in drawing units.
@@ -149,8 +149,7 @@ fn slope_is_flat(v: &f64) -> bool {
 }
 
 fn default_pattern() -> String {
-    // Diagonal lines: light to draw. AR-CONC (random stones and dots) is tens of thousands of marks on a room-sized slab.
-    "ANSI31".into()
+    super::slab_top::DIAGONAL.into()
 }
 
 impl SlabParams {
@@ -165,7 +164,7 @@ impl SlabParams {
             holes: Vec::new(),
             slope_pct: 0.0,
             slope_direction_deg: 0.0,
-            pattern: default_pattern(),
+            pattern: super::SLAB_TOP.into(),
             hatch_scale: default_hatch_scale(),
             label_height_mm: default_label_mm(),
             text: String::new(),
@@ -234,6 +233,10 @@ impl SlabParams {
     pub fn set_style(&mut self, style: Option<crate::WallStyle>) {
         if let Some(st) = &style {
             self.thickness_mm = st.thickness();
+            // A slab from before the faces shows its layers once it has some.
+            if self.style.is_none() && self.pattern == super::slab_top::DIAGONAL {
+                self.pattern = super::SLAB_TOP.into();
+            }
         }
         self.style = style;
     }
@@ -324,19 +327,20 @@ impl SlabParams {
                 outer: false,
                 sources: Vec::new(),
             }));
+            let face = super::slab_top::slab_face(self);
             let hatch = Hatch {
                 pattern: pattern.to_ascii_uppercase(),
                 solid,
                 loops,
-                scale: if solid { 1.0 } else { self.pattern_scale() },
-                angle: 0.0,
+                scale: if solid { 1.0 } else { face.as_ref().map_or_else(|| self.pattern_scale(), |f| f.scale) },
+                angle: face.as_ref().map_or(0.0, |f| f.angle),
                 associative: false,
                 style: 0,
                 elevation: 0.0,
                 gradient: None,
                 origin: Vec2::ZERO,
                 background: None,
-                pattern_lines: Vec::new(),
+                pattern_lines: face.map(|f| f.lines).unwrap_or_default(),
                 pixel_size: None,
             };
             pieces.push(HvacPiece { layer: SLAB_PATTERN_LAYER, kind: EntityKind::Hatch(hatch) });
