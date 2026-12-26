@@ -143,7 +143,7 @@ impl CeilingParams {
     }
 
     /// The inverse of [`Self::to_frame`].
-    fn out_of_frame(&self, q: Vec2) -> Vec2 {
+    pub(super) fn out_of_frame(&self, q: Vec2) -> Vec2 {
         let (c, s) = (self.angle_deg.to_radians().cos(), self.angle_deg.to_radians().sin());
         self.origin + Vec2::new(q.x * c - q.y * s, q.x * s + q.y * c)
     }
@@ -153,14 +153,14 @@ impl CeilingParams {
     }
 
     /// The bounds of the outline in the grid's frame.
-    fn frame_bounds(&self) -> (Vec2, Vec2) {
+    pub(super) fn frame_bounds(&self) -> (Vec2, Vec2) {
         self.frame_outline().iter().fold((Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN)), |(lo, hi), p| {
             (Vec2::new(lo.x.min(p.x), lo.y.min(p.y)), Vec2::new(hi.x.max(p.x), hi.y.max(p.y)))
         })
     }
 
     /// The pieces of the grid lines along one axis of the frame: the segments of the lines `axis = k * pitch` inside the outline.
-    fn lines(&self, vertical: bool) -> Vec<(Vec2, Vec2)> {
+    pub(super) fn lines(&self, vertical: bool) -> Vec<(Vec2, Vec2)> {
         let poly = self.frame_outline();
         let (min, max) = self.frame_bounds();
         let (pitch, lo, hi) = if vertical { (self.tile_x(), min.x, max.x) } else { (self.tile_y(), min.y, max.y) };

@@ -20,6 +20,8 @@ pub const SLAB_PATTERN_LAYER: &str = "A-SLAB-PATT";
 pub const MAX_SLAB_VERTICES: usize = 256;
 /// Most openings (trémies) in one slab, and most vertices of one.
 pub const MAX_SLAB_HOLES: usize = 64;
+/// The width of a T under a ceiling of panels, as drawn, mm.
+const TEE_MM: f64 = 80.0;
 /// Largest slope, per cent.
 pub const MAX_SLAB_SLOPE_PCT: f64 = 100.0;
 /// Largest thickness and elevation, mm.
@@ -131,6 +133,9 @@ pub struct SlabParams {
     /// How far a roof slab stands out beyond its outline (the walls'), mm; nothing for the other kinds.
     #[serde(default, skip_serializing_if = "slope_is_flat")]
     pub overhang_mm: f64,
+    /// How the sandwich panels of a ceiling are laid; none for the other slabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panels: Option<super::PanelLayout>,
 }
 
 fn shown() -> bool {
@@ -172,7 +177,13 @@ impl SlabParams {
             units,
             style: None,
             overhang_mm: 0.0,
+            panels: None,
         }
+    }
+
+    /// The panels of a ceiling as they are laid, in the block's coordinates.
+    pub fn laid_panels(&self) -> Option<super::LaidPanels> {
+        self.panels?.lay(&self.outline, self.units)
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -211,6 +222,12 @@ impl SlabParams {
         }
         if let Some(st) = &self.style {
             st.validate()?;
+        }
+        if let Some(p) = &self.panels {
+            p.validate()?;
+            if self.laid_panels().is_none() {
+                return Err(invalid("That ceiling has too many panels: use wider or longer ones."));
+            }
         }
         if self.holes.len() > MAX_SLAB_HOLES {
             return Err(invalid(format!("A slab has at most {MAX_SLAB_HOLES} openings.")));
@@ -344,6 +361,16 @@ impl SlabParams {
                 pixel_size: None,
             };
             pieces.push(HvacPiece { layer: SLAB_PATTERN_LAYER, kind: EntityKind::Hatch(hatch) });
+        }
+        // The panels of a ceiling: their joints, and the Ts that carry them as two lines with their hangers.
+        if let Some(laid) = self.laid_panels() {
+            let half = self.units.to_units(TEE_MM / 2.0);
+            let tees = laid.tees.iter().flat_map(|(a, b)| {
+                let side = (*b - *a).normalized().perp() * half;
+                [(*a + side, *b + side), (*a - side, *b - side)]
+            });
+            pieces.extend(laid.joints.iter().copied().chain(tees).map(|(a, b)| HvacPiece { layer: SLAB_PATTERN_LAYER, kind: line_between(a, b) }));
+            pieces.extend(laid.hangers.iter().map(|c| HvacPiece { layer: SLAB_PATTERN_LAYER, kind: super::part::circle((c.x, c.y), half) }));
         }
         // The openings, with a cross through each, as they are drawn on a plan.
         for hole in &self.holes {

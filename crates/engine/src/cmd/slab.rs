@@ -60,7 +60,9 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(SlabAddM::new(s)))),
         CommandSpec::new("slabedit", "Edit Slab", run_slabedit).params(
-            "{handle | handles, kind?, name?, style? (a slab style, \"\" for none), thickness? (mm, a slab without a style), overhang? (mm, a roof slab), elevation? (m), pattern? (as SLABADD), slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
+            "{handle | handles, kind?, name?, style? (a slab style, \"\" for none), thickness? (mm, a slab without a style), overhang? (mm, a roof slab), elevation? (m), pattern? (as SLABADD), \
+             panelWidth? (mm: a ceiling of sandwich panels, laid out from then on), panelLength? (mm: the longest one, Ts carry the ends of shorter ones), \
+             panelAngle? (degrees: the way they run), panelShift? (mm left out of the first one), hangerSpacing? (mm between the hangers of a T), slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
              hole? ([[x, y]…], 3 or more: an opening (trémie) in the slab), riserHoles? (true: the shaft of every riser inside the slab becomes an opening), \
              clearHoles? (true: no opening any more), text? (a free text written on it, \"\" for none), details? (false: the name, thickness and elevation are not written)} → {changed, holes}",
         ),
@@ -240,8 +242,41 @@ pub(super) fn lay_panel(
     if kind == SlabKind::Roof {
         // Over what is in the room: its outline alone.
         p.pattern.clear();
+        p.panels = Some(cadcraft_doc::PanelLayout::over(&p.outline));
     }
     Ok(add_slab(s, s.common_beside(room), p)?.0)
+}
+
+/// What `p` changes to the way the panels of the ceiling `sp` are laid.
+fn panel_layout(p: &Value, sp: &mut SlabParams) -> Result<()> {
+    const CMD: &str = "slabedit";
+    let mut q = sp.panels.unwrap_or_else(|| cadcraft_doc::PanelLayout::over(&sp.outline));
+    let mut asked = false;
+    for (key, v) in [
+        ("panelWidth", &mut q.width_mm),
+        ("panelLength", &mut q.length_mm),
+        ("panelAngle", &mut q.angle_deg),
+        ("panelShift", &mut q.shift_mm),
+        ("hangerSpacing", &mut q.hanger_mm),
+    ] {
+        if let Some(x) = number(CMD, p, key, f64::MIN)? {
+            (*v, asked) = (x, true);
+        }
+    }
+    if asked && !is_panel_ceiling(sp) {
+        return Err(other("Only a ceiling of sandwich panels is laid out: a roof slab with their style."));
+    }
+    if asked {
+        sp.panels = Some(q);
+    } else if !is_panel_ceiling(sp) {
+        sp.panels = None;
+    }
+    Ok(())
+}
+
+/// Whether a slab is a ceiling of sandwich panels.
+fn is_panel_ceiling(p: &SlabParams) -> bool {
+    p.kind == SlabKind::Roof && p.style.as_ref().is_some_and(|s| cadcraft_doc::ColdPanel::of(s).is_some())
 }
 
 fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -302,6 +337,7 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         sp.elevation_mm = elevation.unwrap_or(sp.elevation_mm);
         sp.slope_pct = slope.unwrap_or(sp.slope_pct);
         sp.slope_direction_deg = slope_direction.unwrap_or(sp.slope_direction_deg);
+        panel_layout(p, &mut sp)?;
         if clear {
             sp.holes.clear();
         }

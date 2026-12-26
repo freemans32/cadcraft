@@ -6998,3 +6998,25 @@ echo	A cold room has 1 to 4 unit coolers.	Une chambre froide a de 1 à 4 évapor
 	Lay the ceiling and floor panels covers the room taken from the plan with a ceiling of these panels, and lays its floor when it is insulated.	« Poser les panneaux du plafond et du sol » couvre la pièce prise sur le plan d'un plafond de ces panneaux, et pose son sol s'il est isolé.
 	Floor covering (m²·K/W)	Revêtement de sol (m²·K/W)
 echo	{a}: its floor covering holds back too much heat for a heated floor, 0.15 m²·K/W is taken	{a} : son revêtement de sol retient trop la chaleur pour un plancher chauffant, 0,15 m²·K/W est retenu
+	Floor U channel	U de sol
+	Skirting	Plinthe
+	Inside corner angle (no. 1)	Cornière d'angle intérieur (n° 1)
+	Inside corner cover (no. 2)	Couvre-joint d'angle intérieur (n° 2)
+	Corner shell	Coquille d'angle
+	Outside corner angle	Cornière d'angle extérieur
+	Ceiling panel	Panneau de plafond
+	Ceiling T	Té de plafond
+	Hanger of a ceiling T	Suspente de Té
+	Parts of the cold room panels	Accessoires des panneaux de chambre froide
+	Part	Pièce
+	Panel (mm)	Panneau (mm)
+	Panel width (mm)	Largeur d'un panneau (mm)
+	Longest panel (mm)	Panneau le plus long (mm)
+	Direction of the panels (degrees)	Sens des panneaux (degrés)
+	Shift of the first panel (mm)	Décalage du premier panneau (mm)
+	Between the hangers (mm)	Entre les suspentes (mm)
+echo	A ceiling panel is 300 to 3000 mm wide and 0.5 to 20 m long.	Un panneau de plafond a de 300 à 3000 mm de large et de 0,5 à 20 m de long.
+echo	The hangers of a T are 300 to 6000 mm apart, and the shift of the panels is at most their width.	Les suspentes d'un Té sont espacées de 300 à 6000 mm, et le décalage des panneaux ne dépasse pas leur largeur.
+echo	That ceiling has too many panels: use wider or longer ones.	Ce plafond a trop de panneaux : prenez-les plus larges ou plus longs.
+echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style.	Le calepinage ne concerne qu'un plafond en panneaux sandwich : une dalle de toiture qui a leur style.
+	Structure Takeoff then counts what puts the panels together: U channels, angles and their covers, corner shells, skirting, the panels of the ceiling, its Ts and their hangers. The layout of the ceiling is changed in its Properties.	Le métré de la structure compte ensuite ce qui assemble les panneaux : U de sol, cornières et couvre-joints, coquilles d'angle, plinthes, panneaux du plafond, Tés et suspentes. Le calepinage du plafond se change dans ses Propriétés.

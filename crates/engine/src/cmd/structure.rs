@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Structure Takeoff"])
             .params(
                 "{level? (a level of the drawing to count), allLevels? (true: the whole building; default: the current level when there is one), path? (a .xlsx workbook, or a text file with `;` between the columns), decimal?: comma|point (the text file, default comma), phase?: all|new|existing|demolish (only the objects on layers of that phase; default all)} → {columns, beams, slabs, steelKg, \
-                 slabAreaM2, slabVolumeM3}: the steel columns and beams by section (count, length, mass), the slabs by kind (count, net area and volume), the false ceilings (tiles whole and cut), the stairs and the railings",
+                 slabAreaM2, slabVolumeM3}: the steel columns and beams by section (count, length, mass), the slabs by kind (count, net area and volume), the false ceilings (tiles whole and cut), the stairs and the railings, and panelParts: [{part, panelMm?, count?, lengthM?}], what puts together the sandwich panels of cold rooms (U channels, angles and their covers, shells, skirting, the panels of the ceiling, its Ts and their hangers)",
             ),
         CommandSpec::new("structcleanup", "Structure Joints", run_structcleanup)
             .menu(&["Draw", "Architecture", "Structure Joints"])

@@ -440,6 +440,11 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
                 rows(t, "slabLayers", &[("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)]),
             );
         }
+        let mut parts = rows(t, "panelParts", &[("part", false), ("panelMm", true), ("count", true), ("lengthM", true)]);
+        for part in parts.iter_mut().filter_map(|r| r.first_mut()) {
+            *part = crate::i18n::t(part).to_string();
+        }
+        crate::ctrldlg::table(ui, "struct_panel_parts", "Parts of the cold room panels", &["Part", "Panel (mm)", "Count", "Length (m)"], parts);
         crate::ctrldlg::table(
             ui,
             "struct_ceilings",
