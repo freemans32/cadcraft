@@ -441,7 +441,7 @@ impl Kit<'_> {
                     self.fan((c.x, c.y, 0.0), Axis::Z, deck, h, r);
                 }
             }
-            K::SplitOutdoor | K::HeatPumpSplit | K::HeatPumpMonobloc => {
+            K::SplitOutdoor | K::HeatPumpSplit | K::HeatPumpMonobloc | K::CondensingUnit => {
                 // A low box blowing forward: its fans on the front, one over the other on a tall one.
                 let foot = h * 0.05;
                 self.feet(x, y, foot);
@@ -465,6 +465,7 @@ impl Kit<'_> {
                     self.water_stubs((hx, hy, h));
                 }
             }
+            K::UnitCooler => self.unit_cooler(q),
             K::Cassette => {
                 let panel = (h * 0.12).clamp(20.0, 45.0);
                 self.block((-hx * 0.9, hx * 0.9), (-hy * 0.9, hy * 0.9), (panel, h), Of::Galvanised);
@@ -594,6 +595,27 @@ impl Kit<'_> {
                 self.block((-r, r), (-hy - 3.0, -hy), (cz - r * 0.45, cz + r * 0.45), Of::Dark);
             }
         }
+    }
+
+    /// The unit cooler of a cold room, under its ceiling: the coil behind, the fans blowing out in front, the drip tray below.
+    fn unit_cooler(&mut self, q: &EquipmentParams) {
+        let (hx, hy, h) = (q.length_mm / 2.0, q.width_mm / 2.0, q.height_mm);
+        let (front, tray) = (-hy * 0.82, h * 0.12);
+        self.block((-hx * 0.96, hx * 0.96), (front, hy * 0.96), (tray, h * 0.96), Of::Coil);
+        for x in [(-hx, -hx * 0.96), (hx * 0.96, hx)] {
+            self.block(x, (front, hy), (tray, h), Of::Case);
+        }
+        self.block((-hx, hx), (front, hy), (h * 0.96, h), Of::Case);
+        // The front, and a fan in its ring for each it has.
+        self.block((-hx * 0.96, hx * 0.96), (front, front + hy * 0.06), (tray, h * 0.96), Of::Case);
+        let (n, high) = (q.fans.clamp(1, 16), h * 0.96 - tray);
+        let wide = 2.0 * hx * 0.94 / f64::from(n);
+        for k in 0..n {
+            let x = -hx * 0.94 + wide * (f64::from(k) + 0.5);
+            self.fan((x, 0.0, tray + high / 2.0), Axis::Y, front - 1.0, -hy, 0.45 * wide.min(high));
+        }
+        // Lower at the back, where it lets out.
+        self.along((-hx, hx), &[(front, tray), (hy, tray), (hy, 0.0), (hy * 0.7, 0.0), (front, tray * 0.6)], Of::Case);
     }
 
     /// A radiator, its back (+y) to the wall: steel panels with fins between them, a towel rail or columns; its valves, and the pipes that go into the wall.

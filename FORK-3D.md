@@ -221,3 +221,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 26 déc. 2026 : une gaine ronde qui finit sur une bouche descend par un coude jusque sur son col, avec une réduction si les largeurs diffèrent (`mounts::neck`, `Line::down_to`), souple ou rigide, par l'un ou l'autre bout. Sans la place d'un coude (moins de 0,4 diamètre), ou si le bout a déjà un coude, une réduction ou un décalage, la bouche garde son tube droit.
 - 26 déc. 2026 : le menu du niveau met la sélection sur un niveau (`levelset`) : pour un plan déjà dessiné, dont les objets ne sont sur aucun.
 - 26 déc. 2026 : fusion de `perso` (`b14ada637` : parquet, moquette et linoléum dans le U des dalles).
+- 26 déc. 2026 : fusion de `perso` (`6938147dd`, `f886e1249`, `ff2d3a165` : revêtements de sol à choisir, panneaux et bilan de chambre froide). En 3D : le groupe de condensation et l'évaporateur (`unit_cooler`, `shapes.rs`), la moquette et les lés sur une dalle.

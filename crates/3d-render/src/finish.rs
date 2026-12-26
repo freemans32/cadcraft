@@ -241,6 +241,8 @@ pub(crate) fn of_face(face: &str, place: Place, usual: u8) -> Option<u8> {
         "CONCRETE" => &["concrete", "polishedConcrete"],
         "GRAVEL" => &["gravel", "exposedAggregate"],
         "STRIPS" => &["bitumen", "epdm", "pvcMembrane"],
+        "CARPET" => &["carpet"],
+        "SHEET" => &["vinyl"],
         _ => return None,
     };
     let all = || names.iter().map(|n| of(n));

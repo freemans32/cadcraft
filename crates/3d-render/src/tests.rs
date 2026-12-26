@@ -1236,3 +1236,20 @@ fn a_duct_bends_down_to_its_diffuser() {
         assert!(points().any(|p| p.x < -1990.0 && p.z > low + wide * 0.9), "its other end moved");
     }
 }
+
+/// The units of a cold room fill the size of their model, whatever their number of fans.
+#[test]
+fn cold_room_units_are_drawn_at_their_size() {
+    use cadcraft_doc::{EquipmentKind, EquipmentParams, HvacUnits, equipment_models_of, standard_equipment_models};
+    for kind in [EquipmentKind::CondensingUnit, EquipmentKind::UnitCooler] {
+        for m in equipment_models_of(&standard_equipment_models(), kind) {
+            let mut d = Drawing::new_metric();
+            d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+            let q = EquipmentParams { bottom_mm: Some(1000.0), ..EquipmentParams::from_model(&m, "E1", HvacUnits::of(&d)) };
+            d.add_equipment(&Space::Model, Common::default(), &q, Vec2::ZERO, 0.0).unwrap();
+            let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
+            let off = [hi.x - lo.x - m.length_mm, hi.y - lo.y - m.width_mm, hi.z - lo.z - m.height_mm, lo.z - 1000.0];
+            assert!(off.iter().all(|v| v.abs() < 5.0), "{}: {lo:?} {hi:?}", m.name);
+        }
+    }
+}
