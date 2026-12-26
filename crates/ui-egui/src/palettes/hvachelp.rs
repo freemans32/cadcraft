@@ -478,6 +478,16 @@ const HELPS: &[Help] = &[
         figures: &[("", cooling_fig)],
     },
     Help {
+        id: "Cold Room",
+        steps: &[
+            "Draw the room with cold room panels (Wall Styles) and its floor with the cold room floor panel (Slab Styles), then make it a room (Space).",
+            "Select the room and click Take the room selected on the plan, or type its sizes. Give its temperature, its panels and the kilos that come in each day.",
+            "The window shows what each part brings in, then the condensing unit and the unit coolers that are enough. Place on the plan puts each where you click.",
+            "The unit cooler goes under the ceiling, its back to a wall; the condensing unit stands outdoors, clear in front of its fan.",
+        ],
+        figures: &[("", cold_room_fig)],
+    },
+    Help {
         id: "Remote control cable",
         steps: &[
             "Click the wired remote control or the thermostat, then the points of the run up to its unit, and press Enter.",
@@ -1101,7 +1111,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 72);
+        assert_eq!(HELPS.len(), 73);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1664,6 +1674,10 @@ fn heating_fig(p: &Painter, r: Rect) {
 fn cooling_fig(p: &Painter, r: Rect) {
     room_and_arrows(p, r, false, ZONE, "26 °C", "32 °C");
     p.circle_filled(fx(r)(0.9, 0.18), 11.0, LIGHT_YELLOW);
+}
+
+fn cold_room_fig(p: &Painter, r: Rect) {
+    room_and_arrows(p, r, false, ZONE, "2 °C", "25 °C");
 }
 
 /// A thermostat on the left, its unit on the right, the cable between them.

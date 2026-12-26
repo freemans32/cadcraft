@@ -106,6 +106,8 @@ fn next_name(d: &Drawing, kind: EquipmentKind) -> String {
         k if k.is_electric_heater() => "RE",
         EquipmentKind::UnitHeater => "AE",
         EquipmentKind::AirCurtain => "RID",
+        EquipmentKind::CondensingUnit => "GF",
+        EquipmentKind::UnitCooler => "EV",
         _ => "UI",
     };
     format!("{code}{}", count(d) + 1)
@@ -622,6 +624,8 @@ impl Interactive for EquipAddM {
                     "UnitHeater",
                     "AirCurtain",
                     "Manifold",
+                    "CondensingUnit",
+                    "UnitCooler",
                 ])
                 .default(self.last.kind.name()),
             Ask::Size => Prompt::new("Enter a model name or a power (kW)", Accept::TEXT).default(self.last.model.clone()),

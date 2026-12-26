@@ -2432,3 +2432,15 @@ menu	View	视图
 	Its type and its section are changed in Properties; the electrical quantities count its length.	其类型和截面可在“特性”中更改；电气工程量会统计其长度。
 	Floor covering puts tiles, a wooden floor, carpet, linoleum, PVC, stone, resin… on top, at a usual thickness you can change.	“地面饰面”可在楼板顶面铺设瓷砖、木地板、地毯、亚麻油毡、PVC、石材、树脂等，采用常用厚度，您可以修改。
 	A cold room panel has its choices above the layers: the face of each side, the foam and the whole thickness. The floor of a cold room is one of the slab styles.	冷库板的选项在各层上方：每一侧的面板、泡沫和总厚度。冷库地板是楼板样式之一。
+	Cold Room	冷库
+	Condensing unit (cold room)	冷凝机组（冷库）
+	Unit cooler (cold room)	冷风机（冷库）
+	Cold room condensing unit	冷藏冷凝机组
+	Freezer condensing unit	冷冻冷凝机组
+	Cold room unit cooler	冷藏冷风机
+	Freezer unit cooler	冷冻冷风机
+	Works out the power a cold room or a freezer needs (panels, goods, door, people, fans), and chooses its condensing unit and its unit coolers.	计算冷藏或冷冻库所需的制冷量（库板、货物、库门、人员、风机），并选择冷凝机组和冷风机。
+	Draw the room with cold room panels (Wall Styles) and its floor with the cold room floor panel (Slab Styles), then make it a room (Space).	用冷库板（墙样式）绘制库房，用冷库地板板（楼板样式）绘制地面，然后将其设为房间（空间）。
+	Select the room and click Take the room selected on the plan, or type its sizes. Give its temperature, its panels and the kilos that come in each day.	选择房间并点击“采用平面图上选中的房间”，或输入尺寸。填写温度、库板和每天入库的公斤数。
+	The window shows what each part brings in, then the condensing unit and the unit coolers that are enough. Place on the plan puts each where you click.	窗口显示各部分带入的热量，以及足够的冷凝机组和冷风机。“放置到平面图”将其放在您点击的位置。
+	The unit cooler goes under the ceiling, its back to a wall; the condensing unit stands outdoors, clear in front of its fan.	冷风机装在顶棚下，背靠墙；冷凝机组放在室外，风机前方保持畅通。

@@ -304,7 +304,7 @@ impl crate::Drawing {
                         || k.is_radiator()
                         || k.is_heater()
                         || k.is_rack()
-                        || k == EquipmentKind::Manifold
+                        || matches!(k, EquipmentKind::Manifold | EquipmentKind::UnitCooler)
                         || q.water.is_some()) =>
                     {
                         g.units.push(Unit { handle: e.handle, storey, footprint, index: q.capacity_kw.unwrap_or(0.0) * INDEX_PER_KW })

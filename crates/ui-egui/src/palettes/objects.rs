@@ -2645,8 +2645,8 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
     ];
     // The refrigerant and its charge are those of the system an outdoor unit of a refrigerant link is the head of.
     let refrigerant_system = items.iter().all(|e| e.kind.is_refrigerant_outdoor());
-    // The fans are drawn on the units that stand outdoors only: no row for the others.
-    let any_outdoor = items.iter().any(|e| e.kind.is_outdoor());
+    // The fans are drawn on the units that stand outdoors and on unit coolers: no row for the others.
+    let any_outdoor = items.iter().any(|e| e.kind.is_outdoor() || e.kind == EquipmentKind::UnitCooler);
     // A plenum is drawn on the units that take ducts only.
     let all_ducted = items.iter().all(|e| e.kind.takes_ducts());
     for (label, key, get, clearable) in

@@ -2,7 +2,7 @@
 //! the family it starts with, then the few words after it.
 
 /// The families, the longer names before the ones they start with.
-pub const MODEL_FAMILIES: [(&str, &str); 35] = [
+pub const MODEL_FAMILIES: [(&str, &str); 39] = [
     ("Heat-pump chiller", "Groupe d'eau glacée réversible"),
     ("Chiller", "Groupe d'eau glacée"),
     ("Multi-split outdoor", "Groupe multi-split"),
@@ -35,6 +35,10 @@ pub const MODEL_FAMILIES: [(&str, &str); 35] = [
     ("Unit heater", "Aérotherme"),
     ("Air curtain", "Rideau d'air chaud"),
     ("Manifold", "Collecteur"),
+    ("Cold room condensing unit", "Groupe froid positif"),
+    ("Freezer condensing unit", "Groupe froid négatif"),
+    ("Cold room unit cooler", "Évaporateur positif"),
+    ("Freezer unit cooler", "Évaporateur négatif"),
     ("Cassette", "Cassette"),
     ("VRV", "VRV"),
     ("Air/water heat pump", "Pompe à chaleur air/eau"),

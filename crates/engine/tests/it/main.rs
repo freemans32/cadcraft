@@ -46,6 +46,7 @@ mod calibrate;
 mod change_command;
 mod chprop_command;
 mod classic_array;
+mod coldroom;
 mod compare_detail;
 mod compare_export;
 mod constraint_geometry;

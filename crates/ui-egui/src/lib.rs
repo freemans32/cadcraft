@@ -33,6 +33,7 @@ pub mod chrome;
 pub mod clipboard;
 pub mod closing;
 pub mod cmdline;
+pub mod coldroomdlg;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod collab;
 pub mod context_menu;
@@ -570,6 +571,8 @@ pub struct CadApp {
     pub sheet_set: Option<sheetsetdlg::SheetSetState>,
     /// The Package Drawing window ([`packagedlg`]).
     pub package: Option<packagedlg::PackageState>,
+    /// The Cold Room window ([`coldroomdlg`]).
+    pub cold_room: Option<coldroomdlg::ColdRoomState>,
     /// The Import Equipment Catalogue window ([`cataloguedlg`]).
     pub catalogue: Option<cataloguedlg::CatalogueState>,
     /// The Hatch and Gradient dialog while open or picking ([`hatchdlg`]).
@@ -730,6 +733,7 @@ impl CadApp {
             schedule: None,
             sheet_set: None,
             package: None,
+            cold_room: None,
             catalogue: None,
             hatch_dlg: None,
             rename_dlg: None,

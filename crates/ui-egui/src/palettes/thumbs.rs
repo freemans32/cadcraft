@@ -558,6 +558,20 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
             t.arrow((8.0, 17.0), (8.0, 22.0), t.acc);
             t.arrow((16.0, 17.0), (16.0, 22.0), t.acc);
         }
+        EquipmentKind::CondensingUnit => {
+            t.rect(3.0, 6.0, 18.0, 12.0, t.base);
+            t.fan(9.0, 12.0, 4.0, t.acc);
+            t.l((15.0, 6.0), (15.0, 18.0), t.base);
+            t.circle(18.0, 14.0, 2.0, t.base);
+        }
+        EquipmentKind::UnitCooler => {
+            t.l((2.0, 3.0), (22.0, 3.0), t.base);
+            t.rect(3.0, 4.0, 18.0, 9.0, t.base);
+            t.fan(8.0, 8.5, 3.0, t.acc);
+            t.fan(16.0, 8.5, 3.0, t.acc);
+            t.arrow((8.0, 14.0), (8.0, 21.0), t.acc);
+            t.arrow((16.0, 14.0), (16.0, 21.0), t.acc);
+        }
         EquipmentKind::AirCurtain => {
             t.rect(2.0, 3.0, 20.0, 5.0, t.base);
             for x in [5.0, 9.7, 14.3, 19.0] {

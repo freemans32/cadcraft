@@ -85,10 +85,13 @@ pub enum EquipmentKind {
     AirCurtain,
     /// The manifold of the heated floors: a cabinet on a wall the loops leave from.
     Manifold,
+    /// A cold room's compressor and condenser, outdoors, and the coil and fans under its ceiling.
+    CondensingUnit,
+    UnitCooler,
 }
 
 impl EquipmentKind {
-    pub const ALL: [EquipmentKind; 26] = [
+    pub const ALL: [EquipmentKind; 28] = [
         EquipmentKind::Chiller,
         EquipmentKind::VrfOutdoor,
         EquipmentKind::SplitOutdoor,
@@ -115,6 +118,8 @@ impl EquipmentKind {
         EquipmentKind::UnitHeater,
         EquipmentKind::AirCurtain,
         EquipmentKind::Manifold,
+        EquipmentKind::CondensingUnit,
+        EquipmentKind::UnitCooler,
     ];
 
     pub fn name(self) -> &'static str {
@@ -145,6 +150,8 @@ impl EquipmentKind {
             EquipmentKind::UnitHeater => "unitHeater",
             EquipmentKind::AirCurtain => "airCurtain",
             EquipmentKind::Manifold => "manifold",
+            EquipmentKind::CondensingUnit => "condensingUnit",
+            EquipmentKind::UnitCooler => "unitCooler",
         }
     }
 
@@ -177,16 +184,18 @@ impl EquipmentKind {
             "unitheater" | "aerotherme" => Some(EquipmentKind::UnitHeater),
             "aircurtain" | "rideaudair" | "rideaudairchaud" => Some(EquipmentKind::AirCurtain),
             "manifold" | "collecteur" | "floormanifold" => Some(EquipmentKind::Manifold),
+            "condensingunit" | "groupefroid" | "groupedecondensation" => Some(EquipmentKind::CondensingUnit),
+            "unitcooler" | "evaporateur" | "evaporator" => Some(EquipmentKind::UnitCooler),
             _ => None,
         }
     }
 
     /// Whether the unit stands outdoors (fans over a coil, a service clearance all round).
     pub fn is_outdoor(self) -> bool {
-        self.is_refrigerant_outdoor() || self.is_water_outdoor()
+        self.is_refrigerant_outdoor() || self.is_water_outdoor() || self == EquipmentKind::CondensingUnit
     }
 
-    /// Whether it stands outdoors with refrigerant pipes on it: the head of a refrigerant system.
+    /// Whether it stands outdoors with refrigerant pipes on it: the head of a comfort cooling system (a cold room's follows other rules).
     pub fn is_refrigerant_outdoor(self) -> bool {
         matches!(self, EquipmentKind::VrfOutdoor | EquipmentKind::SplitOutdoor | EquipmentKind::HeatPumpSplit)
     }
@@ -216,7 +225,7 @@ impl EquipmentKind {
     pub fn default_bottom_mm(self) -> Option<f64> {
         match self {
             EquipmentKind::Cassette => Some(2500.0),
-            EquipmentKind::WallUnit | EquipmentKind::CeilingUnit => Some(2000.0),
+            EquipmentKind::WallUnit | EquipmentKind::CeilingUnit | EquipmentKind::UnitCooler => Some(2000.0),
             EquipmentKind::Ducted => Some(2700.0),
             EquipmentKind::FloorUnit
             | EquipmentKind::ServerCooler
@@ -235,7 +244,8 @@ impl EquipmentKind {
             | EquipmentKind::VrfOutdoor
             | EquipmentKind::SplitOutdoor
             | EquipmentKind::HeatPumpMonobloc
-            | EquipmentKind::HeatPumpSplit => None,
+            | EquipmentKind::HeatPumpSplit
+            | EquipmentKind::CondensingUnit => None,
         }
     }
 
@@ -753,6 +763,9 @@ impl EquipmentParams {
             | EquipmentKind::ElectricTowelRail
             | EquipmentKind::UnitHeater
             | EquipmentKind::AirCurtain => pieces.extend(super::heaters::symbol(self.kind, hl, hw)),
+            EquipmentKind::CondensingUnit | EquipmentKind::UnitCooler => {
+                pieces.extend(super::cold_units::symbol(self.kind, hl, hw, self.fans));
+            }
             EquipmentKind::Manifold => {
                 // Its two bars, and an outlet of each for every loop.
                 for y in [0.35 * hw, -0.25 * hw] {
@@ -826,6 +839,8 @@ impl EquipmentParams {
             EquipmentKind::WallUnit | EquipmentKind::CeilingUnit | EquipmentKind::FloorUnit => 1.1 * hw.max(h),
             // The supply connections are on the front side: the text goes below them.
             EquipmentKind::Ducted | EquipmentKind::Dehumidifier => self.plenum() + self.collar_depth(),
+            // The air its fans blow out.
+            EquipmentKind::CondensingUnit | EquipmentKind::UnitCooler => 0.7 * hw,
             // The door of a rack swings out in front of it.
             EquipmentKind::WallRack | EquipmentKind::FloorRack => 2.0 * hl,
             _ => 0.0,
@@ -1157,6 +1172,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     v.extend(hydraulic_module_models());
     v.extend(super::radiators::models());
     v.extend(super::heaters::models());
+    v.extend(super::cold_units::models());
     v.extend(manifolds());
     v.extend(super::fan_coil::models());
     v
