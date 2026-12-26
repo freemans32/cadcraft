@@ -405,6 +405,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     });
                     ui.add_space(4.0);
                     ui.strong(if slab { crate::tl!("Layers, from the top down") } else { crate::tl!("Layers, from one face to the other") });
+                    if slab {
+                        ui.menu_button(crate::tl!("Floor covering"), |ui| {
+                            for c in cadcraft_doc::floor_coverings() {
+                                if ui.button(crate::i18n::t(&c.name)).clicked() {
+                                    cadcraft_doc::set_floor_covering(d, c);
+                                    ui.close();
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(crate::tl!("Puts a covering on top of the slab, in place of the one it has."));
+                    }
                     layers(ui, d, &patterns);
                     studs(ui, d);
                     pieces(ui, d);

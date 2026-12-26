@@ -4,6 +4,7 @@ use cadcraft_geom::{Vec2, shoelace};
 
 use super::{HvacUnits, SlabParams};
 use crate::library::PatternLine;
+use crate::wall::{ComponentFunction, WallComponent, WallStyle};
 
 /// The pattern of a slab that shows its top layer, whatever it is.
 pub const SLAB_TOP: &str = "TOP";
@@ -20,6 +21,8 @@ enum Face {
     Concrete,
     Gravel,
     Strips,
+    Carpet,
+    Sheet,
 }
 
 /// A family of lines, in mm: its angle, its origin, the step to the next line (along, across) and its dashes.
@@ -39,7 +42,7 @@ fn triangles(side: f64, step: f64, turn: f64) -> [PatternLine; 3] {
 }
 
 impl Face {
-    const ALL: [Face; 5] = [Face::Tiles, Face::Boards, Face::Concrete, Face::Gravel, Face::Strips];
+    const ALL: [Face; 7] = [Face::Tiles, Face::Boards, Face::Concrete, Face::Gravel, Face::Strips, Face::Carpet, Face::Sheet];
 
     fn name(self) -> &'static str {
         match self {
@@ -48,6 +51,8 @@ impl Face {
             Face::Concrete => "CONCRETE",
             Face::Gravel => "GRAVEL",
             Face::Strips => "STRIPS",
+            Face::Carpet => "CARPET",
+            Face::Sheet => "SHEET",
         }
     }
 
@@ -64,15 +69,22 @@ impl Face {
     fn of_material(name: &str) -> Option<Face> {
         let n = name.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
-        if has(&["tiles", "tiling", "carrelage", "carreau", "paving", "dallage"]) {
+        // Vinyl planks are boards before they are vinyl.
+        if has(&["plank", "lames"]) {
+            Some(Face::Boards)
+        } else if has(&["tiles", "tiling", "carrelage", "carreau", "paving", "dallage", "stone", "pierre"]) {
             Some(Face::Tiles)
-        } else if has(&["parquet", "wood", "board", "timber", "bois", "plancher", "lame"]) {
+        } else if has(&["carpet", "moquette"]) {
+            Some(Face::Carpet)
+        } else if has(&["pvc", "vinyl", "lino", "rubber", "caoutchouc", "cork", "liège", "liege"]) {
+            Some(Face::Sheet)
+        } else if has(&["parquet", "laminate", "stratifi", "wood", "board", "timber", "bois", "plancher", "lame"]) {
             Some(Face::Boards)
         } else if has(&["gravel", "gravier", "gravillon"]) {
             Some(Face::Gravel)
         } else if has(&["bitum", "membrane", "waterproof", "étanch", "etanch"]) {
             Some(Face::Strips)
-        } else if has(&["concrete", "béton", "beton", "screed", "chape", "mortar", "mortier"]) {
+        } else if has(&["concrete", "béton", "beton", "screed", "chape", "mortar", "mortier", "terrazzo", "resin", "résine"]) {
             Some(Face::Concrete)
         } else {
             None
@@ -82,8 +94,8 @@ impl Face {
     /// The side of the square one repeat covers, mm: what the size of the drawing goes by.
     fn repeat_mm(self) -> f64 {
         match self {
-            Face::Tiles | Face::Strips => 3000.0,
-            Face::Boards | Face::Concrete => 1000.0,
+            Face::Tiles | Face::Strips | Face::Sheet => 3000.0,
+            Face::Boards | Face::Concrete | Face::Carpet => 1000.0,
             Face::Gravel => 700.0,
         }
     }
@@ -104,16 +116,57 @@ impl Face {
             Face::Gravel => [triangles(55.0, 330.0, 11.0), triangles(35.0, 410.0, 47.0)].concat(),
             // The rolls, each over the edge of the one before.
             Face::Strips => vec![family(0.0, (0.0, 0.0), (0.0, 1000.0), &[]), family(0.0, (0.0, 100.0), (0.0, 1000.0), &[])],
+            // Short tufts, from a row to the next one the other way.
+            Face::Carpet => {
+                vec![family(45.0, (0.0, 0.0), (120.0, 240.0), &[40.0, -200.0]), family(135.0, (120.0, 0.0), (120.0, 240.0), &[40.0, -200.0])]
+            }
+            // Rolls 2 m wide.
+            Face::Sheet => vec![family(0.0, (0.0, 0.0), (0.0, 2000.0), &[])],
         }
     }
 }
 
 impl SlabParams {
-    /// The face the slab's top shows: `TILES`, `BOARDS`, `CONCRETE`, `GRAVEL` or `STRIPS`, chosen by hand or that of its top layer;
+    /// The face the slab's top shows: `TILES`, `BOARDS`, `CONCRETE`, `GRAVEL`, `STRIPS`, `CARPET` or `SHEET`, chosen by hand or that of its top layer;
     /// `None` when nothing says it (no style, a layer whose name tells nothing, a pattern of the library or none).
     pub fn top_face(&self) -> Option<&'static str> {
         Face::of(self).map(Face::name)
     }
+}
+
+/// The floor coverings on offer for the top of a slab, at a usual thickness.
+pub fn floor_coverings() -> Vec<WallComponent> {
+    [
+        ("Floor tiles", 10.0),
+        ("Natural stone floor", 20.0),
+        ("Terrazzo", 20.0),
+        ("Wooden floor", 14.0),
+        ("Laminate floor", 8.0),
+        ("Vinyl planks", 5.0),
+        ("PVC floor", 3.0),
+        ("Linoleum", 2.5),
+        ("Rubber floor", 3.0),
+        ("Cork floor", 6.0),
+        ("Carpet", 8.0),
+        ("Waxed concrete", 5.0),
+        ("Resin floor", 3.0),
+    ]
+    .map(|(name, mm)| WallComponent::new(name, mm, ComponentFunction::Finish))
+    .to_vec()
+}
+
+/// Puts `covering` on top of the slab style, in place of the covering it has.
+pub fn set_floor_covering(style: &mut WallStyle, covering: WallComponent) {
+    let covers = |c: &WallComponent| {
+        let n = c.name.to_lowercase();
+        let poured = ["terrazzo", "waxed", "ciré", "resin", "résine"].iter().any(|w| n.contains(w));
+        let laid = matches!(Face::of_material(&n), Some(Face::Tiles | Face::Boards | Face::Carpet | Face::Sheet));
+        c.function == ComponentFunction::Finish && (poured || laid)
+    };
+    if style.components.first().is_some_and(covers) {
+        style.components.remove(0);
+    }
+    style.components.insert(0, covering);
 }
 
 /// How a slab's face is drawn: the lines at their size in mm, the scale to the drawing's units and the angle, radians.

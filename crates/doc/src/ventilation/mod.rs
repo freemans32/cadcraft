@@ -168,7 +168,7 @@ pub use sanitary::*;
 pub use single_line::*;
 pub use slab::*;
 pub use slab_style::*;
-pub use slab_top::SLAB_TOP;
+pub use slab_top::{SLAB_TOP, floor_coverings, set_floor_covering};
 pub use room_names::*;
 pub use space::*;
 pub use structure::*;

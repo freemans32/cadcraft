@@ -1185,6 +1185,8 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
             ("TILES", "Floor tiles"),
             ("BOARDS", "Boards"),
             ("CONCRETE", "Concrete"),
+            ("CARPET", "Carpet"),
+            ("SHEET", "Linoleum or PVC sheet"),
             ("GRAVEL", "Gravel"),
             ("STRIPS", "Waterproofing strips"),
             ("ANSI31", "Diagonal lines"),

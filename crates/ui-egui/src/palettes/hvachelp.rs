@@ -431,6 +431,7 @@ const HELPS: &[Help] = &[
         steps: &[
             "A slab style is the list of the layers of a slab, from the top down: waterproofing, insulation, concrete… Pick a style in the list on the left to see it.",
             "To make your own, click New style (copy of the selected one), name it, then change its layers and their thicknesses.",
+            "Floor covering puts tiles, a wooden floor, carpet, linoleum, PVC, stone, resin… on top, at a usual thickness you can change.",
             "The U is worked out from the layers, as a floor and as a roof. If it says U not known, the name of a layer does not say its material: name it concrete, mineral wool, polyurethane…",
             "Click Apply: every slab of the drawing that has this style is redrawn with it.",
             "To give a style to a slab, select the slab and choose its Style in Properties. The heating load then uses its layers.",

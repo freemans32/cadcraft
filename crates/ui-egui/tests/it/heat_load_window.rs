@@ -114,7 +114,7 @@ fn the_recovery_shown_is_the_one_sent() {
 #[test]
 fn the_supplied_layers_keep_their_material_in_french() {
     let styles = standard_wall_styles().into_iter().chain(standard_slab_styles());
-    for c in styles.flat_map(|s| s.components).chain(standard_wall_layers()) {
+    for c in styles.flat_map(|s| s.components).chain(standard_wall_layers()).chain(cadcraft_doc::floor_coverings()) {
         let fr = i18n::tr("fr", &c.name);
         assert_eq!(layer_resistance(fr), layer_resistance(&c.name), "{} / {fr}", c.name);
     }

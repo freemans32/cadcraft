@@ -1557,7 +1557,7 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
         Conductivity(2.0)
     } else if has(&["render", "enduit", "mortier"]) {
         Conductivity(1.0)
-    } else if has(&["osb", "timber", "bois", "wood", "cladding", "bardage", "parquet"]) {
+    } else if has(&["osb", "timber", "bois", "wood", "cladding", "bardage", "parquet", "laminate", "stratifi"]) {
         Conductivity(0.13)
     } else if has(&["stone", "pierre"]) {
         Conductivity(2.3)
@@ -1579,8 +1579,21 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
     } else if has(&["carpet", "moquette"]) {
         // The same, § 2.9.1.3: floor coverings.
         Conductivity(0.06)
-    } else if has(&["linoleum", "linoléum"]) {
+    } else if has(&["linoleum", "linoléum", "lino "]) || n.trim() == "lino" {
         Conductivity(0.17)
+    } else if has(&["rubber", "caoutchouc"]) {
+        Conductivity(0.17)
+    } else if has(&["cork", "liège", "liege"]) {
+        Conductivity(0.065)
+    } else if has(&["terrazzo"]) {
+        // Stone chips in cement: as concrete.
+        Conductivity(2.0)
+    } else if has(&["resin", "résine"]) {
+        // The same, § 2.7: epoxy.
+        Conductivity(0.20)
+    } else if has(&["pvc", "vinyl"]) {
+        // The same: a plastic one.
+        Conductivity(0.25)
     } else if has(&["stud", "montant"]) {
         Conductivity(0.13)
     } else {
