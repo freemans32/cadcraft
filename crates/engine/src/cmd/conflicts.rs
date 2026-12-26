@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 "{least? (mm, default 20: what overlaps by less is left out)} → {conflicts: [{a, b: {handle, storey (the reference of an attached \
                  storey, or null), storeyName, kind: duct|pipe|trunking|unit|beam|column}, at: [x, y, z], depth (mm), certain}], count, assumed}: the \
                  ducts, pipes and trunking that go through one another, through a unit, a beam or a column, in this drawing and its attached storeys, \
-                 the deepest first. `certain` is false (counted in `assumed`) when an object says no height and stands at the usual one",
+                 without the levels the plan hides, the deepest first. `certain` is false (counted in `assumed`) when an object says no height and stands at the usual one",
             )
             .noundo(),
     ]

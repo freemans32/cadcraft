@@ -20,7 +20,8 @@ pub fn specs() -> Vec<CommandSpec> {
                  of a slab): {handle, storey (the reference of an attached storey, or null), storeyName, kind}, runs: [the same, kind: \
                  duct|pipe|trunking], at: [x, y, z], width, height (mm; the other side for a slab), round, bottom (mm, its underside above the \
                  floor), wallThickness (mm), certain}], count, assumed}: what the ducts, pipes and trunking need in the walls they go through, and \
-                 the shafts in the slabs, in this drawing and its attached storeys. Nothing where a door or a window is open; holes that touch are \
+                 the shafts in the slabs, in this drawing and its attached storeys, without the \
+                 levels the plan hides. Nothing where a door or a window is open; holes that touch are \
                  one. `certain` is false (counted in `assumed`) when a run says no height: it stands at that of its ducted unit, or at the usual one",
             )
             .noundo(),

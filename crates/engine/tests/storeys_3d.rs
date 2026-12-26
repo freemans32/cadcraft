@@ -681,3 +681,25 @@ fn a_room_between_walls_shows_its_label_without_its_outline() {
     let (with, without) = (lines(true), lines(false));
     assert!(with.0 == 0 && without.0 == 4 && with.1 > 0 && with.1 == without.1, "{with:?} {without:?}");
 }
+
+/// The same wall and the same duct on two storeys: the holes and the conflicts asked are those of the storeys the plan shows.
+#[test]
+fn a_level_the_plan_hides_has_no_part_in_the_3d_checks() {
+    let mut s = Session::new();
+    for (name, elevation) in [("Ground", 0), ("First", 3000)] {
+        s.execute("leveladd", &json!({"name": name, "elevation": elevation, "height": 3000})).unwrap();
+        s.execute("levelcurrent", &json!({"name": name})).unwrap();
+        s.execute("walladd", &json!({"points": [[0, 0], [5000, 0]]})).unwrap();
+        s.execute("ductadd", &json!({"points": [[2000, -1500], [2000, 1500]], "diameter": 200})).unwrap();
+        s.execute("ductadd", &json!({"points": [[500, 1000], [4000, 1000]], "diameter": 160})).unwrap();
+    }
+    let mut count = |level: &str, id: &str| {
+        s.execute("levelcurrent", &json!({"name": level})).unwrap();
+        s.execute("levelview", &json!({"others": "hide"})).unwrap();
+        s.execute(id, &json!({})).unwrap()["count"].as_u64().unwrap()
+    };
+    for id in ["holes3d", "conflicts3d"] {
+        let (ground, first, both) = (count("Ground", id), count("First", id), count("", id));
+        assert!(ground > 0 && ground == first && both == 2 * ground, "{id}: {ground} {first} {both}");
+    }
+}

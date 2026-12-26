@@ -76,7 +76,7 @@ fn runs(d: &Drawing, mm: f64) -> Vec<Run> {
         let (wide, tall) = (p.width_mm, p.height_mm);
         Some(Run { handle, floor, body: Body::Trunking, ends: (a, b), wide, tall, round: false, lows: (low, low), certain: p.level_mm.is_some() })
     };
-    d.model.iter().filter_map(run).filter(|r| r.ends.0.dist(r.ends.1) > 1e-9 && r.wide > 0.0 && r.tall > 0.0).collect()
+    d.model.iter().filter(|e| !d.hidden_by_level(e)).filter_map(run).filter(|r| r.ends.0.dist(r.ends.1) > 1e-9 && r.wide > 0.0 && r.tall > 0.0).collect()
 }
 
 /// A hole on the face of a wall: along it and up it, mm.
@@ -113,7 +113,7 @@ fn of_storey(d: &Drawing, gap: f64, tall: Option<f64>) -> Vec<Hole> {
     let own = |h: Handle| (h, Handle(0));
     let mut out = Vec::new();
     let all = runs(d, mm);
-    for e in d.model.iter() {
+    for e in d.model.iter().filter(|e| !d.hidden_by_level(e)) {
         let floor = floor_of(d, e);
         if let (Some(w), EntityKind::Insert(i)) = (wall_of(e), &e.kind)
             && !all.is_empty()
@@ -229,11 +229,12 @@ fn climb(e: &Entity, floor: f64, tall: Option<f64>, gap: f64, mm: f64) -> Option
     Some([over.map(hole), under.map(hole)])
 }
 
-/// The holes `d` and its attached storeys need, with `gap_mm` free around what goes through, storey by storey.
+/// The holes `d` and its attached storeys need, with `gap_mm` free around what goes through, storey by storey. As in the 3D view, a level the plan
+/// leaves out is left out here.
 pub fn holes(d: &Drawing, gap_mm: f64) -> Vec<Hole> {
     let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
     let mut found = of_storey(d, gap_mm, None);
-    let storeys: Vec<_> = d.model.iter().collect();
+    let storeys: Vec<_> = d.model.iter().filter(|e| !d.hidden_by_level(e)).collect();
     let attached = storeys.into_par_iter().filter_map(|e| {
         let EntityKind::Insert(i) = &e.kind else { return None };
         let b = d.block(&i.block).filter(|b| b.xref_path.is_some())?;
