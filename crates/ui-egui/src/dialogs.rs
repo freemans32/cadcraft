@@ -31,6 +31,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     // Only the conversion window colours the plan: closed in whatever way, the plan is itself again.
     if app.ui.dialog.as_deref() != Some("ductconvert") {
         app.canvas.tints.set(0, Vec::new());
+        app.canvas.tints.runs.clear();
     }
     app.detached.start = app.canvas.rect.map_or(egui::Pos2::ZERO, |r| r.min);
     let Some(d) = app.ui.dialog.clone() else { return };

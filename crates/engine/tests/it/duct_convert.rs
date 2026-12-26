@@ -953,3 +953,49 @@ fn heaters_and_fans_are_proposed_on_plain_names_only() {
         assert_eq!(seen["blocks"][0]["guess"], kind, "{name}: {seen}");
     }
 }
+
+/// Two ducts of one layer, 2 m apart; in the drawing, or both in one block.
+fn two_ducts(in_a_block: bool) -> Session {
+    let mut s = metric_on("GAINE SOUFFLAGE");
+    lines(
+        &mut s,
+        &[([0.0, 0.0], [4000.0, 0.0]), ([0.0, 200.0], [4000.0, 200.0]), ([0.0, 2000.0], [4000.0, 2000.0]), ([0.0, 2200.0], [4000.0, 2200.0])],
+    );
+    if in_a_block {
+        let all: Vec<String> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+        s.execute("block", &json!({ "name": "PLAN", "handles": all, "base": [0, 0], "mode": "convert" })).unwrap();
+        assert_eq!(count(&s), 1);
+    }
+    s
+}
+
+#[test]
+fn a_run_asked_for_alone_is_the_only_one_made_and_only_its_lines_go() {
+    for in_a_block in [false, true] {
+        let mut s = two_ducts(in_a_block);
+        let ask = |s: &mut Session, more: Value| {
+            let mut p = json!({ "layers": ["GAINE SOUFFLAGE"], "hide": true });
+            p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            s.execute("ductconvert", &p).unwrap()
+        };
+        let seen = ask(&mut s, json!({ "preview": true }));
+        let key = seen["list"].as_array().unwrap().iter().find(|r| r["a"][1].as_f64() < Some(1000.0)).unwrap()["key"].clone();
+        assert_eq!(seen["list"].as_array().unwrap().len(), 2);
+
+        let kept = ask(&mut s, json!({ "preview": true, "only": [key] }));
+        assert_eq!((kept["list"].as_array().unwrap().len(), kept["runs"][0]["count"].as_u64()), (2, Some(1)), "the other stays listed");
+        let done = ask(&mut s, json!({ "only": [key] }));
+        assert_eq!(done["handles"].as_array().unwrap().len(), 1, "{done}");
+
+        // The other one is still drawn, and the only one left to convert.
+        let d = s.doc().unwrap();
+        let left: Vec<bool> = match in_a_block {
+            true => d.block("PLAN").unwrap().entities.iter().map(|e| e.common.visible).collect(),
+            false => d.model.iter().filter(|e| matches!(e.kind, cadcraft_doc::EntityKind::Line(_))).map(|e| e.common.visible).collect(),
+        };
+        assert_eq!(left, [false, false, true, true], "in a block: {in_a_block}");
+        let after = ask(&mut s, json!({ "preview": true }));
+        let after = after["list"].as_array().unwrap();
+        assert!(after.len() == 1 && after[0]["a"][1].as_f64() > Some(1000.0), "{after:?}");
+    }
+}

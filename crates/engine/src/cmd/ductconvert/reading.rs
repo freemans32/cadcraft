@@ -90,7 +90,7 @@ impl Nested<'_> {
             self.budget -= 1;
             // An object on layer 0 takes the layer of its reference.
             let on = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
-            if self.hidden.contains(&on.to_lowercase()) {
+            if !e.common.visible || self.hidden.contains(&on.to_lowercase()) {
                 continue;
             }
             match &e.kind {
@@ -248,7 +248,8 @@ pub(super) fn read(s: &Session, mm: f64) -> Result<Plan> {
     let mut nested = Nested { d, hidden: &hidden, budget: MAX_NESTED, mm, body: Vec::new(), ducts: Vec::new() };
     for e in d.model.iter() {
         // (Nor is what CADCraft made: there is nothing to convert in it.)
-        if hidden.contains(&e.common.layer.to_lowercase()) || super::super::planelements::made_here(e) {
+        // (Nor what is hidden: the lines a first conversion made ducts of.)
+        if !e.common.visible || hidden.contains(&e.common.layer.to_lowercase()) || super::super::planelements::made_here(e) {
             continue;
         }
         plan.labels.extend(label_of(&e.kind));
