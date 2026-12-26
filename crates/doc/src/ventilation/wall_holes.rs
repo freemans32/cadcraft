@@ -89,12 +89,14 @@ impl WallHoleParams {
 }
 
 /// How the holes are found and written.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WallHoleAsk {
     /// Free all round what goes through, mm.
     pub clearance_mm: f64,
     pub label_height_mm: f64,
     pub french: bool,
+    /// The level whose walls are pierced; none: every wall.
+    pub level: Option<String>,
 }
 
 /// A run that can go through a wall: its axis, the size of its section and its underside at both ends, mm.
@@ -223,7 +225,7 @@ impl Drawing {
                 Some((Vec2::new(i.insert.x, i.insert.y), o.sill_mm, o.sill_mm + o.height_mm, level_of(e)))
             })
             .collect();
-        for e in self.model.iter() {
+        for e in self.model.iter().filter(|e| crate::taken_on(ask.level.as_deref(), e)) {
             let (Some(w), EntityKind::Insert(i)) = (wall_of(e), &e.kind) else { continue };
             let place = Placement { insert: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation, scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()) };
             let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
@@ -274,7 +276,7 @@ impl Drawing {
     /// Draws the holes in place of those drawn before; returns how many went and the new ones.
     pub fn draw_wall_holes(&mut self, ask: &WallHoleAsk) -> Result<(usize, Vec<(Handle, WallHoleParams)>)> {
         let holes = self.wall_holes(ask)?;
-        let gone = self.erase_wall_holes();
+        let gone = self.erase_wall_holes(ask.level.as_deref());
         let mut out = Vec::with_capacity(holes.len());
         for (p, at, angle, level) in holes {
             let mut tags = p.to_xdata()?;
@@ -289,12 +291,12 @@ impl Drawing {
         Ok((gone, out))
     }
 
-    /// Erases the holes drawn in model space; returns how many there were.
-    pub fn erase_wall_holes(&mut self) -> usize {
+    /// Erases the holes drawn in model space, on `level` when one is given; returns how many there were.
+    pub fn erase_wall_holes(&mut self, level: Option<&str>) -> usize {
         let old: Vec<(Handle, String)> = self
             .model
             .iter()
-            .filter(|e| wall_hole_of(e).is_some())
+            .filter(|e| wall_hole_of(e).is_some() && crate::taken_on(level, e))
             .filter_map(|e| if let EntityKind::Insert(i) = &e.kind { Some((e.handle, i.block.clone())) } else { None })
             .collect();
         for (h, _) in &old {

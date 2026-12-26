@@ -1323,7 +1323,7 @@ fn edit_terminals(s: &mut Session, hs: &[Handle], c: &TerminalChange) -> Result<
 /// direction (supply, extract) that all carry the same flow are changed: unequal flows are a choice
 /// and stay. The share is rounded up to 10 m³/h, and a terminal whose model can't carry it takes the
 /// smallest one that can. What it did, by space and direction.
-pub(super) fn rebalance_terminals(s: &mut Session) -> Result<Vec<Value>> {
+pub(super) fn rebalance_terminals(s: &mut Session, scope: &super::scope::Scope) -> Result<Vec<Value>> {
     let d = s.doc()?;
     let terminals: Vec<(Handle, Vec2, TerminalParams, u64)> = d
         .model
@@ -1335,7 +1335,7 @@ pub(super) fn rebalance_terminals(s: &mut Session) -> Result<Vec<Value>> {
         .collect();
     let mut done = vec![false; terminals.len()];
     let mut plan: Vec<(String, AirDirection, Vec<(Handle, bool)>, f64, f64)> = Vec::new();
-    for e in d.model.iter() {
+    for e in d.model.iter().filter(|e| scope.takes(e)) {
         let Some((sp, outline)) = d.space_outline(e.handle) else { continue };
         let Ok(need) = sp.flow() else { continue };
         let storey = cadcraft_doc::storey_key(&e.common.xdata);

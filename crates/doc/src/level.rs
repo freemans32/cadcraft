@@ -119,6 +119,11 @@ pub fn storeys_apart(a: u64, b: u64) -> bool {
     a != b && a != 0 && b != 0
 }
 
+/// Whether what is done on `level` takes `e`: it stands on it, or on none. With no level, everything is.
+pub fn taken_on(level: Option<&str>, e: &Entity) -> bool {
+    level.is_none_or(|l| level_of(e).is_none_or(|n| n.eq_ignore_ascii_case(l)))
+}
+
 /// The level named in extended data.
 pub fn level_in(xdata: &[RawTag]) -> Option<String> {
     let start = xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(LEVEL_APP))?;
@@ -160,6 +165,21 @@ impl Drawing {
     /// The height of the floor an object stands on, mm: its level's, 0 when it has none (or its level is no longer in the list).
     pub fn level_elevation_mm(&self, e: &Entity) -> f64 {
         level_of(e).and_then(|n| self.level(&n).map(|l| l.elevation_mm)).unwrap_or(0.0)
+    }
+
+    /// The drawing with only what `keep` takes in model space, to count it alone.
+    pub fn only(&self, keep: impl Fn(&Entity) -> bool) -> Drawing {
+        let mut d = self.clone();
+        let out: Vec<Handle> = self.model.iter().filter(|e| !keep(e)).map(|e| e.handle).collect();
+        for h in out {
+            d.remove_entity(h);
+        }
+        d
+    }
+
+    /// The name of the level of `h`; empty when it is on none.
+    pub fn level_name(&self, h: Handle) -> String {
+        self.entity(h).and_then(|e| level_of(e)).unwrap_or_default()
     }
 
     /// The level the plan shows (`None`: all of them).
@@ -245,7 +265,8 @@ impl Drawing {
         self.level_view.others == OtherLevels::Dim && self.off_current_level(e)
     }
 
-    fn off_current_level(&self, e: &Entity) -> bool {
+    /// Whether an object stands on another level than the current one, however the plan shows the others.
+    pub fn off_current_level(&self, e: &Entity) -> bool {
         let current = &self.level_view.current;
         !current.is_empty() && level_of(e).is_some_and(|n| !n.eq_ignore_ascii_case(current))
     }

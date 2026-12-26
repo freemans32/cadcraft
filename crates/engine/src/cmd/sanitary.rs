@@ -6,6 +6,7 @@ use cadcraft_doc::{Handle, HvacUnits, PipeParams, PipeService, SanitaryKind, San
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -40,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
              cold? / hot? (l/s, or null for none), altitude? (metres, or null for none)} → {changed}",
         ),
         CommandSpec::new("fixtureconnect", "Connect Fixtures", run_connect).menu(&["Draw", "Plumbing", "Connect Fixtures"]).params(
-            "{fixtures? (handles; default every fixture with a drain), maxDistance? (mm, default 6000), slope? (%; default 2 for soil water, 1 for waste water)} → \
+            "{fixtures? (handles; default every fixture with a drain), allLevels? (true: the whole building; default: the current level when there is one), maxDistance? (mm, default 6000), slope? (%; default 2 for soil water, 1 for waste water)} → \
              {created, skipped: [{fixture, reason}]}",
         ),
     ]
@@ -217,6 +218,7 @@ fn run_connect(s: &mut Session, p: &Value) -> Result<Value> {
         ),
         Some(_) => return Err(bad(CMD, format!("`fixtures` must be a list of at most {MAX_FIXTURES} handles"))),
     };
+    let scope = Scope::of(CMD, s, p)?;
     let fixtures: Vec<(Handle, SanitaryParams, Vec2)> = {
         let d = s.doc()?;
         let space = s.space();
@@ -226,7 +228,7 @@ fn run_connect(s: &mut Session, p: &Value) -> Result<Value> {
                 .space(&space)
                 .into_iter()
                 .flat_map(|sp| sp.iter())
-                .filter(|e| sanitary_of(e).is_some())
+                .filter(|e| sanitary_of(e).is_some() && scope.takes(e))
                 .map(|e| e.handle)
                 .take(MAX_FIXTURES)
                 .collect(),
@@ -253,13 +255,12 @@ fn run_connect(s: &mut Session, p: &Value) -> Result<Value> {
         pp.slope_pct = Some(slope.unwrap_or(if service == PipeService::SoilWater { SOIL_SLOPE_PCT } else { WASTE_SLOPE_PCT }));
         PipeParams { length: at.dist(foot), ..pp.clone() }.validate().map_err(doc_err)?;
         // On the level of the fixture, whichever level is current.
-        let level = s.doc()?.entity(h).and_then(|e| cadcraft_doc::level_of(e)).unwrap_or_default();
-        let (space, mut common) = (s.space(), s.current_common());
-        common.xdata = cadcraft_doc::with_level(&common.xdata, &level);
+        let (space, common) = (s.space(), s.common_beside(h));
         let run = s.doc_mut()?.add_pipe(&space, common, pp, at, foot).map_err(doc_err)?;
         created.push(run.hex());
     }
-    Ok(json!({ "created": created, "skipped": skipped }))
+    let n = created.len();
+    Ok(scope.told(s, n, json!({ "created": created, "skipped": skipped })))
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -293,11 +293,16 @@ impl crate::Drawing {
     /// the pieces meet at their ends and the network can be read. Returns how many cuts it made.
     /// Run it before reading the networks of a drawing whose ducts were not all drawn with DUCTADD.
     pub fn split_duct_taps(&mut self, space: &crate::Space) -> Result<usize> {
+        self.split_duct_taps_on(space, None)
+    }
+
+    /// [`Self::split_duct_taps`], for the ducts of `level`.
+    pub fn split_duct_taps_on(&mut self, space: &crate::Space, level: Option<&str>) -> Result<usize> {
         let units = HvacUnits::of(self);
         let tol = units.to_units(MEET_MM);
         let mut ducts: Vec<(Handle, Vec2, Vec2, f64, u64)> = Vec::new();
         let mut points: Vec<(Vec2, u64)> = Vec::new();
-        for e in self.model.iter() {
+        for e in self.model.iter().filter(|e| crate::taken_on(level, e)) {
             let storey = storey_key(&e.common.xdata);
             if let Some((p, a, b)) = self.duct_ends(e.handle) {
                 if ducts.len() >= MAX_DUCTS {
@@ -332,7 +337,7 @@ impl crate::Drawing {
                 }
             }
         }
-        cuts += self.split_ducts_at_zones(space, tol)?;
+        cuts += self.split_ducts_at_zones(space, tol, level)?;
         Ok(cuts)
     }
 
@@ -350,7 +355,7 @@ impl crate::Drawing {
         if zones.is_empty() {
             return Ok(0);
         }
-        let mut changed = self.split_ducts_at_zones(space, units.to_units(MEET_MM))?;
+        let mut changed = self.split_ducts_at_zones(space, units.to_units(MEET_MM), None)?;
         let ducts: Vec<(Handle, u64)> =
             self.model.iter().filter(|e| self.duct_ends(e.handle).is_some()).map(|e| (e.handle, storey_key(&e.common.xdata))).collect();
         for (h, storey) in ducts {
@@ -390,14 +395,18 @@ impl crate::Drawing {
 
     /// Cuts every duct where it enters or leaves a height zone, so each piece lies wholly in or out
     /// of it and is sized for the height there.
-    fn split_ducts_at_zones(&mut self, space: &crate::Space, tol: f64) -> Result<usize> {
+    fn split_ducts_at_zones(&mut self, space: &crate::Space, tol: f64, level: Option<&str>) -> Result<usize> {
         let zones: Vec<(Vec<Vec2>, u64)> =
             self.model.iter().filter_map(|e| self.zone_outline(e.handle).map(|(_, outline)| (outline, storey_key(&e.common.xdata)))).collect();
         if zones.is_empty() {
             return Ok(0);
         }
-        let ducts: Vec<(Handle, u64)> =
-            self.model.iter().filter(|e| self.duct_ends(e.handle).is_some()).map(|e| (e.handle, storey_key(&e.common.xdata))).collect();
+        let ducts: Vec<(Handle, u64)> = self
+            .model
+            .iter()
+            .filter(|e| crate::taken_on(level, e) && self.duct_ends(e.handle).is_some())
+            .map(|e| (e.handle, storey_key(&e.common.xdata)))
+            .collect();
         let (mut cuts, mut total) = (0, ducts.len());
         for (h, storey) in ducts {
             let mut at = h;

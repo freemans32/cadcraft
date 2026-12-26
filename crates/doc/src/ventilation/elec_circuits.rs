@@ -351,6 +351,10 @@ fn circuit_report(
     if !r.panel.is_empty() && !r.panel_drawn && a.name.contains('-') {
         r.warnings.push(format!("the distribution board {} is not drawn", r.panel));
     }
+    let drawn = panels.iter().filter(|p| same_network(p, &r.panel)).count();
+    if drawn > 1 {
+        r.warnings.push(format!("the distribution board {} is drawn {drawn} times: the circuits of the same name are added up", r.panel));
+    }
     if a.cables.is_empty() {
         r.warnings.push("no cable is drawn for this circuit".into());
     }

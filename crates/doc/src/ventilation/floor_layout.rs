@@ -11,8 +11,8 @@ use super::floor_path::{Cells, LEAD_MM, Region, TUBE_CLEAR_MM, beside, best_cell
 use super::radiators::free_walls;
 use super::slab::block_to_world;
 use super::{
-    EquipmentKind, FloorLoopParams, FloorShape, HeatLoad, HvacUnits, MAX_MANIFOLD_OUTLETS, RadiatorAsk, StructKind, equipment_of, floor_loop_of,
-    furniture_of, invalid, manifold_length_mm, sanitary_of, space_of, struct_of,
+    EquipmentKind, FloorLoopParams, FloorShape, HeatLoad, HvacUnits, MAX_MANIFOLD_OUTLETS, RadiatorAsk, RoomLoad, StructKind, equipment_of,
+    floor_loop_of, furniture_of, invalid, manifold_length_mm, sanitary_of, space_of, struct_of,
 };
 use crate::{Drawing, EntityKind, Handle, Insert, OpeningKind, OpeningParams, Result};
 
@@ -198,8 +198,13 @@ fn cut_to(poly: &[Vec2], b: &Bounds2) -> Vec<Vec2> {
 }
 
 impl Drawing {
+    /// The objects of the plan a storey sees: its own, and those on no level.
+    fn on_floor(&self, storey: u64) -> impl Iterator<Item = &std::sync::Arc<crate::Entity>> {
+        self.model.iter().filter(move |e| !crate::storeys_apart(crate::storey_key(&e.common.xdata), storey))
+    }
+
     /// What the tubes of a heated floor go round.
-    fn floor_site(&self, openings: &[(Vec2, OpeningParams)], mm: f64) -> Site {
+    fn floor_site(&self, openings: &[(Vec2, OpeningParams)], mm: f64, storey: u64) -> Site {
         let mut site = Site::default();
         let world = |i: &Insert, v: &[Vec2]| v.iter().map(|p| block_to_world(i, *p) * mm).collect::<Vec<_>>();
         // A box of `w` by `d` mm, its back (the block's +y) at `back`.
@@ -207,7 +212,7 @@ impl Drawing {
             let (x, y0, y1) = ((w / 2.0 + more) / mm, (back - d - more) / mm, (back + more) / mm);
             world(i, &[Vec2::new(-x, y0), Vec2::new(x, y0), Vec2::new(x, y1), Vec2::new(-x, y1)])
         };
-        for e in self.model.iter() {
+        for e in self.on_floor(storey) {
             let EntityKind::Insert(i) = &e.kind else { continue };
             if let Some(p) = space_of(e) {
                 site.rooms.push(world(i, &p.outline));
@@ -240,7 +245,7 @@ impl Drawing {
                 site.fixed.push(h.into_iter().map(|p| p * mm).collect());
             }
         }
-        site.fixed.extend(self.riser_shafts(&crate::Space::Model).into_iter().map(|s| s.into_iter().map(|p| p * mm).collect()));
+        site.fixed.extend(self.riser_shafts(&crate::Space::Model, storey).into_iter().map(|s| s.into_iter().map(|p| p * mm).collect()));
         site.doors = openings.iter().filter(|(_, o)| o.kind != OpeningKind::Window || o.sill_mm < 50.0).map(|(c, o)| (*c, o.width_mm)).collect();
         site
     }
@@ -257,26 +262,61 @@ impl Drawing {
     }
 
     /// The heated floors of the rooms of `load`: the loops, and the manifold they leave from when the drawing has none.
+    // Each storey has its loops and its manifolds.
     pub fn floor_plan(&self, load: &HeatLoad, ask: &FloorAsk) -> Result<FloorPlan> {
         ask.check()?;
+        let mut storeys: Vec<(u64, Vec<&RoomLoad>)> = Vec::new();
+        for r in &load.rooms {
+            let storey = self.entity(r.handle).map_or(0, |e| crate::storey_key(&e.common.xdata));
+            match storeys.iter_mut().find(|s| s.0 == storey) {
+                Some(s) => s.1.push(r),
+                None => storeys.push((storey, vec![r])),
+            }
+        }
+        let mut plan = FloorPlan::default();
+        for (storey, rooms) in storeys {
+            let mut found = self.floor_plan_on(storey, &rooms, load, ask)?;
+            for m in found.manifolds.iter_mut().filter(|m| m.handle.is_none()) {
+                // Its name is that of no other manifold.
+                let names: Vec<String> = self.model.iter().filter_map(|e| equipment_of(e)).map(|q| q.name).collect();
+                let known = |n: &String| names.contains(n) || plan.manifolds.iter().any(|o| o.name == *n);
+                let name = (1..).map(|n| format!("C{n}")).find(|n| !known(n)).unwrap_or_default();
+                for (p, _) in found.rooms.iter_mut().flat_map(|r| &mut r.loops).filter(|(p, _)| p.manifold == m.name) {
+                    p.tag = p.tag.replacen(&m.name, &name, 1);
+                    p.manifold.clone_from(&name);
+                }
+                m.name = name;
+            }
+            let before = plan.manifolds.len();
+            found.rooms.iter_mut().for_each(|r| r.manifold += before);
+            plan.manifolds.append(&mut found.manifolds);
+            plan.rooms.append(&mut found.rooms);
+        }
+        Ok(plan)
+    }
+
+    fn floor_plan_on(&self, storey: u64, rooms: &[&RoomLoad], load: &HeatLoad, ask: &FloorAsk) -> Result<FloorPlan> {
         let units = HvacUnits::of(self);
         let mm = units.mm_per_unit;
-        let openings: Vec<(Vec2, OpeningParams)> =
-            self.openings_in_plan(units, load.settings.drawn_window_height_mm).into_iter().map(|(c, o, _)| (c * mm, o)).collect();
-        let mut site = self.floor_site(&openings, mm);
+        let openings: Vec<(Vec2, OpeningParams)> = self
+            .openings_in_plan(units, load.settings.drawn_window_height_mm)
+            .into_iter()
+            .filter(|o| !crate::storeys_apart(o.2, storey))
+            .map(|(c, o, _)| (c * mm, o))
+            .collect();
+        let mut site = self.floor_site(&openings, mm, storey);
         let mut plan = FloorPlan::default();
         let mut tasks = Vec::new();
         let emitters: Vec<Vec2> = self
-            .model
-            .iter()
+            .on_floor(storey)
             .filter_map(|e| match &e.kind {
                 EntityKind::Insert(i) if equipment_of(e).is_some_and(|q| q.kind.is_radiator()) => Some(i.insert.xy() * mm),
                 _ => None,
             })
-            .chain(self.model.iter().filter_map(|e| Some(self.floor_loop_middle(e.handle)? * mm)))
+            .chain(self.on_floor(storey).filter_map(|e| Some(self.floor_loop_middle(e.handle)? * mm)))
             .collect();
         let water = load.settings.emitters;
-        for r in &load.rooms {
+        for r in rooms {
             let Some((_, outline)) = self.space_outline(r.handle) else { continue };
             let outline: Vec<Vec2> = outline.iter().map(|p| *p * mm).collect();
             let state = if emitters.iter().any(|p| point_in_polygon(&outline, *p)) {
@@ -304,13 +344,13 @@ impl Drawing {
             return Ok(plan);
         }
         let mut given: HashMap<String, u32> = HashMap::new();
-        for p in self.model.iter().filter_map(|e| floor_loop_of(e)) {
+        for p in self.on_floor(storey).filter_map(|e| floor_loop_of(e)) {
             // The number after the last point of its mark: the next one is after the highest.
             let n = p.tag.rsplit('.').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(0).min(100_000);
             let last = given.entry(p.manifold).or_default();
             *last = (*last).max(n);
         }
-        for e in self.model.iter() {
+        for e in self.on_floor(storey) {
             if let (EntityKind::Insert(i), Some(q)) = (&e.kind, equipment_of(e))
                 && q.kind == EquipmentKind::Manifold
             {

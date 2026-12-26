@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use cadcraft_doc::{CalcNote, NoteNetwork, NoteSegment, ahu_of, riser_of};
 use cadcraft_hvac::{Governing, Section};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, bool_or, str_param};
 
 use crate::{EngineError, Result, Session};
@@ -16,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("hvactakeoff", "HVAC Quantities", run)
             .menu(&["Draw", "HVAC", "Quantities"])
             .params(
-                "{level? (the name of the floor, written on the result), path? (a file to write: .xlsx for an Excel workbook with the calculation note, \\
+                "{level? (the name written on the result; that of a level of the drawing counts this one), allLevels? (true: the whole building; default: the current level when there is one), path? (a file to write: .xlsx for an Excel workbook with the calculation note, \\
                  else .csv with `;` between cells), decimal?: comma|point (the decimal mark of a .csv, default comma), lang?: fr|en (the labels of an .xlsx, default en), \\
                  note? (add the calculation note: default true for an .xlsx), prices? ({\"Duct|Ø200\": euros per metre, \"Pipe insulation\": euros per m², \"Elbow 90°|Ø200\": euros each…}: adds `costing`), insulatedAir? (the air directions whose ducts are insulated: supply, extract, fresh, exhaust), levels? (the takeoffs of the other floors, as this command returned them: the result is then the total of the building, this floor replacing the one of the same name), building? (the name of that total, default Building), + the sizing criteria of ductsize} → {level, ducts, fittings, accessories, terminals, units, \\
                  risers, equipment, spaces, totals, levels, costing?, note?, path?}",
@@ -39,7 +40,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some("point") => false,
         Some(_) => return Err(bad(CMD, "`decimal` is comma or point")),
     };
-    let mut t = s.doc()?.takeoff(level).map_err(|e| other(e.to_string()))?;
+    let scope = Scope::counted(CMD, s, p)?;
+    let mut t = s.hvac_takeoff(scope.level().is_none(), level)?;
     if let Some(others) = p.get("levels").filter(|v| !v.is_null()) {
         t = building(&t, others, str_param(p, "building").unwrap_or("Building"))?;
     }
@@ -53,7 +55,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if lang.len() > 16 || lang.chars().any(char::is_control) {
         return Err(bad(CMD, "`lang` is a language code such as fr or en"));
     }
-    let note = if bool_or(p, "note", xlsx) { Some(calc_note(s, p)?) } else { None };
+    let note = if bool_or(p, "note", xlsx) { Some(calc_note(s, p, &scope)?) } else { None };
     if let Some(n) = &note {
         out["note"] = serde_json::to_value(n).map_err(|e| other(e.to_string()))?;
     }
@@ -77,6 +79,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         std::fs::write(path, bytes).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
         out["path"] = json!(path.display().to_string());
     }
+    let read = t.totals.duct_count + t.totals.pipe_count + t.totals.terminals;
+    scope.say(s, read);
     Ok(out)
 }
 
@@ -134,12 +138,12 @@ fn r(v: f64, places: i32) -> f64 {
 
 /// The calculation of each network as sizing computes it now (the same criteria and the same reducers),
 /// without changing the drawing.
-fn calc_note(s: &Session, p: &Value) -> Result<CalcNote> {
+fn calc_note(s: &Session, p: &Value, scope: &Scope) -> Result<CalcNote> {
     let criteria = super::duct::criteria(s.doc()?, p)?;
     let d = s.doc()?;
     let mut note = CalcNote::default();
     for net in d.duct_networks().map_err(|e| other(e.to_string()))? {
-        if net.network.segments.is_empty() {
+        if net.network.segments.is_empty() || !net.ducts.iter().any(|h| scope.has(d, *h)) {
             continue;
         }
         let report = super::duct::size_with_reducers(&net.network, &criteria).map_err(|e| other(e.to_string()))?;

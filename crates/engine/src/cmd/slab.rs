@@ -315,7 +315,8 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
 /// The shafts of the risers inside slab `h` that are not yet openings of it become openings; how many were added.
 fn add_riser_holes(d: &mut cadcraft_doc::Drawing, h: Handle) -> Result<usize> {
     let space = cadcraft_doc::Space::Model;
-    let shafts: Vec<Vec<Vec2>> = d.riser_shafts(&space).into_iter().filter(|sh| d.slab_contains(h, sh)).collect();
+    let storey = d.entity(h).map_or(0, |e| cadcraft_doc::storey_key(&e.common.xdata));
+    let shafts: Vec<Vec<Vec2>> = d.riser_shafts(&space, storey).into_iter().filter(|sh| d.slab_contains(h, sh)).collect();
     let have = d.slab_holes_world(h);
     let mut n = 0;
     for sh in shafts {

@@ -32,7 +32,7 @@ fn yield_of(st: &PvDlgState) -> Option<f64> {
 /// Count the drawing into the tab.
 pub fn refresh(app: &mut CadApp) {
     let y = yield_of(&app.pv_dlg);
-    match app.session.doc() {
+    match app.session.counted(app.quantities.all_levels) {
         Ok(d) => (app.pv_dlg.takeoff, app.pv_dlg.error) = (Some(d.pv_takeoff(y)), false),
         Err(e) => (app.pv_dlg.message, app.pv_dlg.error) = (Some(e.to_string()), true),
     }
@@ -46,7 +46,7 @@ pub fn open(app: &mut CadApp) {
 /// Write the workbook through PVTAKEOFF, with the prices, and say where.
 fn export(app: &mut CadApp) {
     let path = std::path::Path::new(&app.pv_dlg.path).with_extension("xlsx").display().to_string();
-    let mut params = json!({ "path": path });
+    let mut params = json!({ "path": path, "allLevels": app.quantities.all_levels });
     if let Some(y) = yield_of(&app.pv_dlg) {
         params["yield"] = json!(y);
     }

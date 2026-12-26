@@ -6,6 +6,7 @@ use cadcraft_doc::{Drawing, EntityKind, Handle, TrunkingParams, TrunkingUsage};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -28,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
              label? (false: the label is not drawn), extra? (m, 0 to 1000), reserve? (percent of a cable tray to leave free, or null), subnetwork? (a name, \"\" to take the runs out), subnetworkColour? (#rrggbb for every run of the sub-network, or null)} → {changed}",
         ),
         CommandSpec::new("trayfill", "Cable Tray Fill", run_trayfill).menu(&["Draw", "Electricity", "Cable Tray Fill"]).params(
-            "{handles? (the trays; default: all), laying? (false: the cables are left as they are; default: those in a tray take its letter, E, or F with one conductor)} → {trays: [{handle, size, cables, unknown (cables with no section, not counted), \
+            "{handles? (the trays; default: all), allLevels? (true: the whole building; default: the current level when there is one), laying? (false: the cables are left as they are; default: those in a tray take its letter, E, or F with one conductor)} → {trays: [{handle, size, cables, unknown (cables with no section, not counted), \
              fillPercent, reservePercent, ok, enoughMm (the narrowest tray of that height that suits)}], lettered}: the cables drawn along each tray, at its fullest place; their diameters are estimated from their conductors",
         ),
     ]
@@ -36,12 +37,19 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn run_trayfill(s: &mut Session, p: &Value) -> Result<Value> {
     let only = if p.get("handles").is_some() || p.get("handle").is_some() { super::arch::handles_param("trayfill", p)? } else { Vec::new() };
-    let (trays, letters) = s.doc()?.tray_fill(&only);
+    let scope = Scope::of("trayfill", s, p)?;
+    let (mut trays, mut letters) = s.doc()?.tray_fill(&only);
+    if only.is_empty() {
+        let d = s.doc()?;
+        trays.retain(|t| Handle::parse_hex(&t.handle).is_some_and(|h| scope.has(d, h)));
+        letters.retain(|(h, _)| scope.has(d, *h));
+    }
     let mut lettered = 0;
     if !letters.is_empty() && p.get("laying").and_then(Value::as_bool).unwrap_or(true) {
         lettered = s.doc_mut()?.give_tray_letters(&letters).map_err(doc_err)?;
     }
-    Ok(json!({ "trays": trays, "lettered": lettered }))
+    let n = trays.len();
+    Ok(scope.told(s, n, json!({ "trays": trays, "lettered": lettered })))
 }
 
 /// What TRUNKINGADD remembers between uses.

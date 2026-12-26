@@ -4,6 +4,7 @@
 use cadcraft_doc::{Drawing, Handle, HeldRun, RunSupports, SupportKind};
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -14,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new(CMD, "Supports", run)
             .menu(&["Draw", "HVAC", "Supports"])
             .params(
-                "{handles (ducts, pipes, cable trays) | all: true, kind? (trapeze|clamp|bracket|auto: a clamp for a pipe or a round duct, a trapeze for the others; default: the one the run has, else auto), \
+                "{handles (ducts, pipes, cable trays) | all: true, allLevels? (true: the whole building; default: the current level when there is one), kind? (trapeze|clamp|bracket|auto: a clamp for a pipe or a round duct, a trapeze for the others; default: the one the run has, else auto), \
                  spacing? (m, the greatest distance between two supports, 0.1 to 20; null: the starting value, to be confirmed), otherSide? (the arm of a bracket comes from the other side), \
                  remove? (true: the supports are taken away)} → {changed, supports, toConfirm (runs whose spacing nobody gave), skipped (objects that take none: a riser, a trunking on its wall)}",
             )
@@ -84,9 +85,11 @@ fn apply(s: &mut Session, handles: &[Handle], c: Change) -> Result<Value> {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    let handles = if p.get("all").and_then(Value::as_bool) == Some(true) {
+    let scope = Scope::of(CMD, s, p)?;
+    let all = p.get("all").and_then(Value::as_bool) == Some(true);
+    let handles: Vec<Handle> = if all {
         let d = s.doc()?;
-        d.model.iter().map(|e| e.handle).filter(|h| d.run_supports(*h).is_some()).collect()
+        d.model.iter().filter(|e| scope.takes(e)).map(|e| e.handle).filter(|h| d.run_supports(*h).is_some()).collect()
     } else {
         super::arch::handles_param(CMD, p)?
     };
@@ -104,7 +107,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Null) => Some(None),
         Some(v) => Some(Some(v.as_f64().map(|m| m * 1000.0).ok_or_else(|| bad(CMD, "`spacing` is a number of metres, or null"))?)),
     };
-    apply(s, &handles, Change { kind, spacing_mm, flip: flag("otherSide")?, remove: flag("remove")? == Some(true) })
+    let r = apply(s, &handles, Change { kind, spacing_mm, flip: flag("otherSide")?, remove: flag("remove")? == Some(true) })?;
+    Ok(if all { scope.told(s, handles.len(), r) } else { r })
 }
 
 #[derive(Clone, Copy, PartialEq)]

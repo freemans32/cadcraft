@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .noundo()
             .interactive(|_| Ok(Box::<PickM>::default())),
         CommandSpec::new("find", "Find...", run_find).menu(&["Edit", "Find..."]).params(
-            "{find, replace?, matchCase?: bool, wholeWord?: bool, types?: [\"Text\", \"MText\", ...], handles?: [...]} → \
+            "{find, replace?, matchCase?: bool, wholeWord?: bool, types?: [\"Text\", \"MText\", ...], handles?: [...], allLevels? (true: the whole building; default: the current level when there is one)} → \
                  {matches: [{handle, type, count, snippet, hit, hitLen}], total, message}",
         ),
         CommandSpec::new("measuregeom", "Measure Geometry", run_measuregeom)
@@ -317,13 +317,14 @@ fn run_find(s: &mut Session, p: &Value) -> Result<Value> {
     // name the result list shows, so a caller never has to guess the spelling.
     let types: Option<Vec<String>> =
         p.get("types").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect());
+    let scope = super::scope::Scope::of("find", s, p)?;
     let space = s.space();
     let d = s.doc()?;
-    // The whole current space by default; the Find window narrows it to the objects its result
+    // The whole current space by default (its current level, when there is one); the Find window narrows it to the objects its result
     // list already holds, so Replace All touches exactly what the user can see.
     let hs: Vec<Handle> = match p.get("handles").and_then(Value::as_array) {
         Some(a) => super::distinct(a.iter().filter_map(|v| v.as_str().and_then(Handle::parse_hex))),
-        None => d.space(&space).map(|st| st.handles()).unwrap_or_default(),
+        None => d.space(&space).into_iter().flat_map(|st| st.iter()).filter(|e| scope.takes(e)).map(|e| e.handle).collect(),
     };
     let mut found: Vec<Value> = Vec::new();
     let mut total: u64 = 0;

@@ -37,7 +37,8 @@ pub fn open(app: &mut CadApp) {
 /// Count again, after the drawing changed.
 pub fn refresh(app: &mut CadApp) {
     let level = app.elec_dlg.as_ref().map(|s| s.level.clone()).unwrap_or_default();
-    let counted = app.session.doc().map_err(|e| e.to_string()).and_then(|d| d.elec_takeoff(&level, &Default::default()).map_err(|e| e.to_string()));
+    let all = app.quantities.all_levels;
+    let counted = app.session.elec_takeoff(all, &level, &Default::default()).map_err(|e| e.to_string());
     if let Some(st) = app.elec_dlg.as_mut() {
         match counted {
             Ok(t) => (st.takeoff, st.error) = (Some(t), false),
@@ -50,7 +51,7 @@ pub fn refresh(app: &mut CadApp) {
 fn export(app: &mut CadApp, extension: &str) {
     let Some((level, path)) = app.elec_dlg.as_ref().map(|s| (s.level.clone(), s.path.clone())) else { return };
     let path = std::path::Path::new(&path).with_extension(extension).display().to_string();
-    let mut params = json!({ "level": level, "path": path });
+    let mut params = json!({ "level": level, "allLevels": app.quantities.all_levels, "path": path });
     if !app.takeoff_store.settings.prices.is_empty() {
         params["prices"] = json!(app.takeoff_store.settings.prices);
     }

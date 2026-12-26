@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("pipenetwork", "Pipe Networks", run_network)
             .menu(&["Draw", "HVAC", "Pipe Networks"])
             .params(
-                "{} (name every network that has no name, CHW1, HW1, COND1…, and give each name its colour) → {networks} | {handle | handles (a pipe, a part or a riser), name} (the whole network \
+                "{allLevels? (true: the whole building; default: the current level when there is one)} (name every network that has no name, CHW1, HW1, COND1…, and give each name its colour) → {networks} | {handle | handles (a pipe, a part or a riser), name} (the whole network \
                  of each is given that name) → {changed, name} | {rename: {from, to}} → {changed} | {style: {name, color? (1 to 12: Blue, Orange, Green, Vermillion, Pink, Sky blue, Purple, Brown, Teal, Maroon, Olive, Gold; \
                  a name of these; \"#rrggbb\"; or [r, g, b]), linetype? (CONTINUOUS, NET_DASH, NET_DASHDOT, NET_DOT, NET_LONG, or a line type of the drawing)}} → {style} | {list: true} → {networks, palette, linetypes}. \
                  A network is the pipes of one service whose ends meet, through the parts in the line of a pipe, through the equipment and units they end in, and through the shaft of a riser; a name given to one \
@@ -119,8 +119,15 @@ fn run_network(s: &mut Session, p: &Value) -> Result<Value> {
         let changed = s.doc_mut()?.set_pipe_network_name(&hs, name).map_err(doc_err)?;
         return Ok(json!({ "changed": changed, "name": name.trim() }));
     }
-    let networks = s.doc_mut()?.name_pipe_networks().map_err(doc_err)?;
-    Ok(json!({ "networks": networks.iter().map(summary_json).collect::<Vec<_>>() }))
+    let scope = super::scope::Scope::of(CMD, s, p)?;
+    let networks = s.doc_mut()?.name_pipe_networks_on(scope.level()).map_err(doc_err)?;
+    let r = json!({ "networks": networks.iter().map(summary_json).collect::<Vec<_>>() });
+    if s.doc()?.levels.is_empty() {
+        return Ok(r);
+    }
+    let d = s.doc()?;
+    let pipes = d.model.iter().filter(|e| cadcraft_doc::pipe_of(e).is_some() && scope.takes(e)).count();
+    Ok(scope.told(s, pipes, r))
 }
 
 fn legend_at(s: &mut Session, at: Vec2, title: Option<&str>, label: Option<f64>) -> Result<cadcraft_doc::Handle> {

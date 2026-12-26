@@ -234,19 +234,33 @@ impl crate::Drawing {
     /// writing the flow, velocity and pressure loss on the runs and the size on the others. Refrigerant lines are
     /// not sized: their size is the user's. Returns a report per network, and warnings for runs that belong to none.
     pub fn size_pipes(&mut self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
+        self.size_pipes_on(sizing, None)
+    }
+
+    /// [`Self::size_pipes`], for the networks that have a run on `level`: one that a riser takes to other storeys is sized whole.
+    pub fn size_pipes_on(&mut self, sizing: &PipeSizingParams, level: Option<&str>) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
         let runs = self.water_runs();
         let risers = self.pipe_shafts();
-        let (reports, writes, mut warnings) = self.sized(&runs, &risers, sizing)?;
+        let (reports, writes, mut warnings) = self.sized(&runs, &risers, sizing, level)?;
+        // The shafts of the other levels keep what they carry, but for those a network of this one goes through.
+        let here = |h: Handle| self.entity(h).is_some_and(|e| crate::taken_on(level, e));
+        let sized: std::collections::HashSet<Handle> = reports.iter().flat_map(|n| n.runs.iter().map(|r| r.handle)).collect();
+        let touched = |r: &RiserShaft| {
+            let margin = r.1.units.to_units(MEET_MM);
+            let mut on_it = runs.iter().filter(|x| x.storey == r.3 && sized.contains(&x.handle));
+            on_it.any(|x| [x.a, x.b].iter().any(|p| in_shaft(&r.2, *p, margin)))
+        };
+        let kept: Vec<Handle> = risers.iter().filter(|r| level.is_none() || here(r.0) || touched(r)).map(|r| r.0).collect();
         for (h, p) in writes {
             self.regenerate_pipe(h, &p)?;
         }
-        warnings.extend(self.size_riser_lines(&runs, &reports, &risers, sizing)?);
+        warnings.extend(self.size_riser_lines(&runs, &reports, &risers, sizing, &kept)?);
         Ok((reports, warnings))
     }
 
     /// What [`Self::size_pipes`] reports, the drawing left as it is.
     pub(super) fn pipe_networks(&self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
-        self.sized(&self.water_runs(), &self.pipe_shafts(), sizing).map(|(reports, _, warnings)| (reports, warnings))
+        self.sized(&self.water_runs(), &self.pipe_shafts(), sizing, None).map(|(reports, _, warnings)| (reports, warnings))
     }
 
     pub(super) fn pipe_shafts(&self) -> Vec<RiserShaft> {
@@ -264,7 +278,8 @@ impl crate::Drawing {
             .collect()
     }
 
-    fn sized(&self, runs: &[Run], risers: &[RiserShaft], sizing: &PipeSizingParams) -> Result<SizedNetworks> {
+    fn sized(&self, runs: &[Run], risers: &[RiserShaft], sizing: &PipeSizingParams, level: Option<&str>) -> Result<SizedNetworks> {
+        let here = |h: Handle| self.entity(h).is_some_and(|e| crate::taken_on(level, e));
         if runs.len() > MAX_PIPES {
             return Err(invalid(format!("Pipes are sized {MAX_PIPES} at a time at most.")));
         }
@@ -292,6 +307,9 @@ impl crate::Drawing {
                 continue;
             }
             let nodes = read_tree(runs, &mut taken, i, &bridges, risers);
+            if !nodes.iter().filter_map(|n| runs.get(n.run)).any(|r| here(r.handle)) {
+                continue;
+            }
             let (report, changed) = match group(&root.params).0 {
                 PipeService::HotWaterLoop => {
                     unsized_loops += 1;
@@ -309,7 +327,7 @@ impl crate::Drawing {
             warnings.push("the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures".into());
         }
         for (r, t) in runs.iter().zip(&taken) {
-            if !t {
+            if !t && here(r.handle) {
                 warnings.push(format!(
                     "the {} run at ({:.0}, {:.0}) belongs to no network: mark the run that starts at the source (\"Starts at the source\")",
                     r.params.tag(),
@@ -318,6 +336,8 @@ impl crate::Drawing {
                 ));
             }
         }
+        let storey = level.map(|l| storey_key(&crate::with_level(&[], l)));
+        let equipment: Vec<Equip> = equipment.into_iter().filter(|q| q.storey == 0 || storey.is_none_or(|s| s == q.storey)).collect();
         warnings.extend(self.fan_coil_warnings(&equipment, sizing));
         Ok((reports, writes, warnings))
     }
@@ -696,9 +716,16 @@ impl crate::Drawing {
 impl crate::Drawing {
     /// Sizes the lines of the pipe risers for what they carry at this level: what the line carries to the other floors, as typed, and
     /// the load of the networks of this floor that start in its shaft. A size typed is checked, not changed.
-    fn size_riser_lines(&mut self, runs: &[Run], reports: &[PipeNetworkReport], risers: &[RiserShaft], sizing: &PipeSizingParams) -> Result<Vec<String>> {
+    fn size_riser_lines(
+        &mut self,
+        runs: &[Run],
+        reports: &[PipeNetworkReport],
+        risers: &[RiserShaft],
+        sizing: &PipeSizingParams,
+        kept: &[Handle],
+    ) -> Result<Vec<String>> {
         let mut warnings = Vec::new();
-        for shaft in risers {
+        for shaft in risers.iter().filter(|r| kept.contains(&r.0)) {
             let (h, riser, outline, _) = shaft;
             let mut next = riser.clone();
             let margin = riser.units.to_units(MEET_MM);

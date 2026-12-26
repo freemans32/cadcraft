@@ -59,7 +59,7 @@ pub fn run(app: &mut CadApp) -> Result<(), String> {
     let st = &app.checks.noise;
     let p = json!({
         "fan": st.fan, "fanSpectrum": eight(&st.spectrum)?, "silencer": eight(&st.silencer)?,
-        "internalPressure": st.internal, "reverberation": st.reverberation, "distance": st.distance, "limit": st.limit,
+        "internalPressure": st.internal, "reverberation": st.reverberation, "distance": st.distance, "limit": st.limit, "allLevels": app.quantities.all_levels,
     });
     app.checks.noise.result = None;
     app.run("ductnoise", p).map(|v| app.checks.noise.result = Some(v))
@@ -154,14 +154,15 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) -> (Option<Vec<Value>>, bool) {
         "An estimate of the noise of the units through the ducts, with that of the terminals, the dampers and the boxes whose maker's sheet was typed in Properties."
     ));
     notes(ui, &r);
-    egui::Grid::new("checks_noise").striped(true).num_columns(6).show(ui, |ui| {
-        for h in ["Room", "dB(A)", "NR", "Terminals", "Air speed", ""] {
+    egui::Grid::new("checks_noise").striped(true).num_columns(7).show(ui, |ui| {
+        for h in ["Room", "Level", "dB(A)", "NR", "Terminals", "Air speed", ""] {
             ui.strong(crate::i18n::t(h));
         }
         ui.end_row();
         for room in r["rooms"].as_array().into_iter().flatten() {
             let list: Vec<&Value> = room["terminals"].as_array().into_iter().flatten().collect();
             ui.label(room["name"].as_str().unwrap_or_default());
+            ui.label(room["storey"].as_str().unwrap_or_default());
             let level = format!("{:.0}", room["dba"].as_f64().unwrap_or(0.0));
             // Not by the colour alone.
             ui.label(if room["over"] == true {

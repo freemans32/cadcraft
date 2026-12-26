@@ -5,6 +5,7 @@ use cadcraft_doc::{ControlKind, ControlParams, Handle, HvacUnits, control_of};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|_| Ok(Box::new(SchemaM))),
         CommandSpec::new("controltakeoff", "Control Points", run_takeoff).menu(&["Draw", "Controls", "Points List"]).params(
-            "{level?, path? (.xlsx: the controls package; else .csv: the list of points), prices? ({\"Control|Room thermostat\": euros each…}: adds `costing`), decimal?: comma|point} → {level, devices, controllers, points, \
+            "{level? (the name written on the result; that of a level of the drawing counts this one), allLevels? (true: the whole building; default: the current level when there is one), path? (.xlsx: the controls package; else .csv: the list of points), prices? ({\"Control|Room thermostat\": euros each…}: adds `costing`), decimal?: comma|point} → {level, devices, controllers, points, \
              warnings, costing?, path?}",
         ),
     ]
@@ -242,7 +243,10 @@ fn takeoff_json(t: &cadcraft_doc::ControlTakeoff) -> Result<Value> {
 }
 
 fn run_check(s: &mut Session, _p: &Value) -> Result<Value> {
-    takeoff_json(&s.doc()?.control_takeoff(""))
+    let t = s.doc()?.control_takeoff("");
+    // A controller serves the whole building.
+    Scope::default().say(s, t.devices.iter().map(|d| d.count).sum());
+    takeoff_json(&t)
 }
 
 fn run_takeoff(s: &mut Session, p: &Value) -> Result<Value> {
@@ -256,7 +260,9 @@ fn run_takeoff(s: &mut Session, p: &Value) -> Result<Value> {
         Some("point") => false,
         Some(_) => return Err(bad(CMD, "`decimal` is comma or point")),
     };
-    let mut t = s.doc()?.control_takeoff(level);
+    let scope = Scope::counted(CMD, s, p)?;
+    let mut t = s.control_takeoff(scope.level().is_none(), level)?;
+    scope.say(s, t.devices.iter().map(|d| d.count).sum());
     if let Some(prices) = p.get("prices").filter(|v| !v.is_null()) {
         let map = prices.as_object().ok_or_else(|| bad(CMD, "`prices` is an object of unit prices by line"))?;
         if map.len() > 10_000 {

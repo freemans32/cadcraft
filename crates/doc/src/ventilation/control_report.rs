@@ -2,7 +2,6 @@
 //! offers, and what is wrong (a device wired to nothing, a controller over its capacity, an automation device that no circuit feeds, a bus no cable is drawn
 //! for). The list of points is the deliverable of a controls package.
 
-use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -80,13 +79,13 @@ fn round1(v: f64) -> f64 {
 impl crate::Drawing {
     /// The list of points, the load of the controllers and what is wrong, for model space; `level` is the name written on the result.
     pub fn control_takeoff(&self, level: &str) -> ControlTakeoff {
-        let mut devices: Vec<(ControlParams, Vec2)> = Vec::new();
+        let rooms = self.rooms_in_plan();
+        // Each device with the room it is in.
+        let mut devices: Vec<(ControlParams, String)> = Vec::new();
         for e in self.model.iter() {
             let (Some(p), crate::EntityKind::Insert(i)) = (control_of(e), &e.kind) else { continue };
-            devices.push((p, Vec2::new(i.insert.x, i.insert.y)));
+            devices.push((p, Self::room_named(&rooms, e, i.insert.xy())));
         }
-        let spaces: Vec<(String, Vec<Vec2>)> = self.model.iter().filter_map(|e| self.space_outline(e.handle).map(|(sp, o)| (sp.name, o))).collect();
-        let space_of = |at: Vec2| spaces.iter().find(|(_, o)| cadcraft_geom::point_in_polygon(o, at)).map(|(n, _)| n.clone()).unwrap_or_default();
         let mut t = ControlTakeoff { level: level.to_string(), ..ControlTakeoff::default() };
         let mut warnings: Vec<String> = Vec::new();
         // The devices by kind.
@@ -99,7 +98,7 @@ impl crate::Drawing {
         }
         t.devices.sort_by(|a, b| a.name.cmp(&b.name));
         // The controllers and the modules, by name, with what is wired to each.
-        let hosts: Vec<&(ControlParams, Vec2)> =
+        let hosts: Vec<&(ControlParams, String)> =
             devices.iter().filter(|(p, _)| matches!(p.kind, ControlKind::Controller | ControlKind::IoModule)).collect();
         let host_named = |n: &str| hosts.iter().find(|(p, _)| same_network(&p.name, n)).map(|(p, _)| p);
         for (p, at) in &hosts {
@@ -130,7 +129,7 @@ impl crate::Drawing {
                 name: p.name.clone(),
                 kind: p.kind.name().to_string(),
                 extends: if p.kind == ControlKind::IoModule { p.controller.clone() } else { String::new() },
-                space: space_of(*at),
+                space: at.clone(),
                 bus: p.bus.clone(),
                 circuit: p.circuit.clone(),
                 capacity: c,
@@ -167,7 +166,7 @@ impl crate::Drawing {
                     point_type: ty.to_string(),
                     unit: if what == "Fault" || what == "Run command" || what == "Occupancy" { String::new() } else { p.kind.unit().to_string() },
                     controller: p.controller.clone(),
-                    space: space_of(*at),
+                    space: at.clone(),
                     served: p.served.clone(),
                     setpoint: if what == "Setpoint" || what == "Measure" { p.setpoint } else { None },
                     address: p.address.clone(),
@@ -400,7 +399,7 @@ impl crate::Drawing {
 
     /// What is wrong with the buses that have a protocol: the addresses it does not take, too many devices for a segment, too much cable, devices that do not
     /// all say the same protocol.
-    fn bus_profile_warnings(&self, devices: &[(ControlParams, Vec2)], buses: &[&str]) -> Vec<String> {
+    fn bus_profile_warnings(&self, devices: &[(ControlParams, String)], buses: &[&str]) -> Vec<String> {
         let mut warnings: Vec<String> = Vec::new();
         // The communication profile of each bus: the protocol its controllers and gateways say, what it allows, and what is on it.
         for b in buses {

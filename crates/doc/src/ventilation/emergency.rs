@@ -14,6 +14,9 @@ use super::{DeviceKind, HvacUnits, device_of};
 #[serde(rename_all = "camelCase")]
 pub struct EmergencyReport {
     pub space: String,
+    /// The level the room is on; empty when it is on none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     pub area_m2: f64,
     pub occupants: u32,
     /// Emergency lights (ambient and escape) and exit signs drawn in the room.
@@ -34,6 +37,7 @@ const ANTI_PANIC_LM_M2: f64 = 5.0;
 const ANTI_PANIC_STEP: f64 = 4.0;
 
 struct Unit {
+    storey: u64,
     at: Vec2,
     kind: DeviceKind,
     height_mm: f64,
@@ -108,13 +112,14 @@ impl crate::Drawing {
         let units = self.model.iter().filter_map(|e| {
             let d = device_of(e).filter(|d| d.kind.is_emergency())?;
             let crate::EntityKind::Insert(i) = &e.kind else { return None };
-            Some(Unit { at: i.insert.xy(), kind: d.kind, height_mm: d.height_mm, flux_lm: d.flux_lm })
+            Some(Unit { storey: crate::storey_key(&e.common.xdata), at: i.insert.xy(), kind: d.kind, height_mm: d.height_mm, flux_lm: d.flux_lm })
         });
         let units: Vec<Unit> = units.collect();
         let mut out = Vec::new();
         for e in self.model.iter() {
             let Some((sp, outline)) = self.space_outline(e.handle) else { continue };
-            let inside: Vec<&Unit> = units.iter().filter(|u| point_in_polygon(&outline, u.at)).collect();
+            let own = crate::storey_key(&e.common.xdata);
+            let inside: Vec<&Unit> = units.iter().filter(|u| !crate::storeys_apart(u.storey, own) && point_in_polygon(&outline, u.at)).collect();
             let count = |kind: DeviceKind| inside.iter().filter(|u| u.kind == kind).count();
             let area = sp.area_m2();
             let name = sp.name.to_lowercase();
@@ -130,6 +135,7 @@ impl crate::Drawing {
             }
             out.push(EmergencyReport {
                 space: sp.name.clone(),
+                level: self.level_name(e.handle),
                 area_m2: (area * 100.0).round() / 100.0,
                 occupants: sp.occupants,
                 emergency_lights: count(DeviceKind::Emergency),

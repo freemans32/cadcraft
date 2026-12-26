@@ -54,7 +54,7 @@ impl crate::Drawing {
                 }
             }
         }
-        let mut names: BTreeMap<String, Vec<Handle>> = BTreeMap::new();
+        let mut names: BTreeMap<(String, u64), Vec<Handle>> = BTreeMap::new();
         for e in store.iter() {
             if let Some(w) = wall_of(e) {
                 if w.height <= 0.0 || w.centreline().len() < 2 {
@@ -65,7 +65,7 @@ impl crate::Drawing {
                 if name.is_empty() {
                     push(&mut found, "roomUnnamed", e.handle);
                 } else {
-                    names.entry(name).or_default().push(e.handle);
+                    names.entry((name, crate::storey_key(&e.common.xdata))).or_default().push(e.handle);
                 }
                 if s.area_m2() <= 0.0 {
                     push(&mut found, "roomNoArea", e.handle);
@@ -103,6 +103,9 @@ pub struct RoomRules {
 #[serde(rename_all = "camelCase")]
 pub struct RoomReport {
     pub name: String,
+    /// The level the room is on; empty when it is on none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     pub area_m2: f64,
     pub window_m2: f64,
     pub daylight_ratio: f64,
@@ -128,11 +131,18 @@ impl crate::Drawing {
     pub fn room_report(&self, space: &crate::Space, rules: &RoomRules) -> Vec<RoomReport> {
         let Some(store) = self.space(space) else { return Vec::new() };
         let to_units = crate::WallUnits::of(self).to_units(1.0);
-        let mut rooms: Vec<(RoomReport, Vec<cadcraft_geom::Vec2>)> = store
+        let mut rooms: Vec<(RoomReport, Vec<cadcraft_geom::Vec2>, u64)> = store
             .iter()
             .filter_map(|e| {
                 let (p, outline) = self.space_outline(e.handle)?;
-                Some((RoomReport { name: p.name.clone(), area_m2: (p.area_m2() * 100.0).round() / 100.0, handle: format!("{:X}", e.handle.0), ..RoomReport::default() }, outline))
+                let r = RoomReport {
+                    name: p.name.clone(),
+                    level: crate::level_of(e).unwrap_or_default(),
+                    area_m2: (p.area_m2() * 100.0).round() / 100.0,
+                    handle: format!("{:X}", e.handle.0),
+                    ..RoomReport::default()
+                };
+                Some((r, outline, crate::storey_key(&e.common.xdata)))
             })
             .collect();
         for e in store.iter() {
@@ -140,17 +150,19 @@ impl crate::Drawing {
             if !matches!(p.kind, crate::OpeningKind::Window | crate::OpeningKind::Bay) {
                 continue;
             }
+            let own = crate::storey_key(&e.common.xdata);
             let near = rooms
                 .iter()
                 .enumerate()
-                .map(|(i, (_, o))| (i, distance_to_outline(o, hit.foot)))
+                .filter(|(_, r)| !crate::storeys_apart(r.2, own))
+                .map(|(i, (_, o, _))| (i, distance_to_outline(o, hit.foot)))
                 .filter(|(_, d)| *d <= 300.0 * to_units)
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((i, _)) = near {
                 rooms[i].0.window_m2 += p.width_mm * p.height_mm / 1.0e6;
             }
         }
-        let mut out: Vec<RoomReport> = rooms.into_iter().map(|(r, _)| r).collect();
+        let mut out: Vec<RoomReport> = rooms.into_iter().map(|(r, ..)| r).collect();
         for r in &mut out {
             r.window_m2 = (r.window_m2 * 100.0).round() / 100.0;
             r.daylight_ratio = if r.area_m2 > 0.0 { (r.window_m2 / r.area_m2 * 1000.0).round() / 1000.0 } else { 0.0 };

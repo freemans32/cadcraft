@@ -534,6 +534,15 @@ impl Session {
         }
     }
 
+    /// The common properties of an object that goes with `h`: on the level of `h`, whichever is current.
+    pub fn common_beside(&self, h: Handle) -> Common {
+        let mut common = self.current_common();
+        if let Some(e) = self.doc().ok().and_then(|d| d.entity(h)) {
+            common.xdata = cadcraft_doc::with_level(&common.xdata, &cadcraft_doc::level_of(e).unwrap_or_default());
+        }
+        common
+    }
+
     /// The common properties of an object joined to the networks at `points`: on the current level, else on the level of what is there.
     pub fn common_at(&self, points: &[cadcraft_geom::Vec2]) -> Common {
         let mut common = self.current_common();

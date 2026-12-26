@@ -8,6 +8,7 @@ use cadcraft_doc::{
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -63,12 +64,12 @@ pub fn specs() -> Vec<CommandSpec> {
              the rating of its breaker",
         ),
         CommandSpec::new("lightingcheck", "Check Lighting", run_lighting).menu(&["Draw", "Electricity", "Check Lighting"]).params(
-            "{utilisation? (0 to 1: the share of the flux that reaches the work plane, default 0.5), maintenance? (0 to 1, default 0.8)} → {spaces: [{space, areaM2, luminaires, fluxLm, lux, minimumLux, class, ok, warning}], \
+            "{allLevels? (true: the whole building; default: the current level when there is one), utilisation? (0 to 1: the share of the flux that reaches the work plane, default 0.5), maintenance? (0 to 1, default 0.8)} → {spaces: [{space, areaM2, luminaires, fluxLm, lux, minimumLux, class, ok, warning}], \
              warnings, problems}: the illuminance each space gets from the luminaires drawn in it (flux × utilisation × maintenance ÷ area), against the minimum of the Code du travail, article R4223-4 (40 lux for a circulation, \
              60 for stairs and stores, 120 for a workroom, a cloakroom or a toilet; the class follows the space's name)",
         ),
         CommandSpec::new("emergencycheck", "Check Emergency Lighting", run_emergency).menu(&["Draw", "Electricity", "Check Emergency Lighting"]).params(
-            "{} → {spaces: [{space, areaM2, occupants, emergencyLights, exitSigns, ok, warnings}], warnings, problems, note}: where emergency lighting is missing: an escape route (a space named circulation, \
+            "{allLevels? (true: the whole building; default: the current level when there is one)} → {spaces: [{space, areaM2, occupants, emergencyLights, exitSigns, ok, warnings}], warnings, problems, note}: where emergency lighting is missing: an escape route (a space named circulation, \
              couloir, hall, escalier…) with no emergency light or exit sign, with one when it is over 15 m long, or with more than 15 m between two; a room of 20 people or more with none; a room of 100 people or more, with more \
              than one person for 10 m², with fewer than two emergency lights, less than 5 lm/m² (when their flux is typed) or more between two than four times their height (arrêté du 14 décembre 2011, articles 5, 6 and 9). \
              The autonomy (an hour at the least) and the levels of NF EN 1838 are to be checked by the designer",
@@ -85,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .interactive(|_| Ok(Box::new(SingleLineM))),
         CommandSpec::new("electakeoff", "Electrical Quantities", run_takeoff).menu(&["Draw", "Electricity", "Quantities"]).params(
-            "{level? (the name of the floor), path? (a file to write: .xlsx for a workbook, else .csv of the circuits), prices? ({\"Cable|3G2.5\": euros per metre, \"Device|Socket\": euros each…}: adds `costing`), \
+            "{level? (the name written on the result; that of a level of the drawing counts this one), allLevels? (true: the whole building; default: the current level when there is one), path? (a file to write: .xlsx for a workbook, else .csv of the circuits), prices? ({\"Cable|3G2.5\": euros per metre, \"Device|Socket\": euros each…}: adds `costing`), \
              decimal?: comma|point, ownSubstation?, diversity?} → {level, cables, devices, panels, hvac, circuits, cableLengthM, installedPowerW, costing?, path?}",
         ),
     ]
@@ -661,7 +662,9 @@ fn reports_json(reports: &[cadcraft_doc::CircuitReport]) -> Value {
 
 fn run_check(s: &mut Session, p: &Value) -> Result<Value> {
     let opts = options_of("circuitcheck", p)?;
-    Ok(reports_json(&s.doc()?.circuit_reports(&opts)))
+    let reports = s.doc()?.circuit_reports(&opts);
+    // A circuit is one, whatever the levels it feeds.
+    Ok(Scope::default().told(s, reports.len(), reports_json(&reports)))
 }
 
 fn run_size(s: &mut Session, p: &Value) -> Result<Value> {
@@ -946,9 +949,11 @@ fn run_lighting(s: &mut Session, p: &Value) -> Result<Value> {
             *slot = v;
         }
     }
-    let reports = s.doc()?.lighting_reports(&o);
+    let scope = Scope::of(CMD, s, p)?;
+    let reports = scope.drawing(s.doc()?).lighting_reports(&o);
     let warnings: Vec<String> = reports.iter().filter_map(|r| r.warning.as_ref().map(|w| format!("{}: {w}", r.space))).collect();
-    Ok(json!({ "spaces": reports, "warnings": warnings, "problems": reports.iter().filter(|r| !r.ok).count() }))
+    let r = json!({ "spaces": reports, "warnings": warnings, "problems": reports.iter().filter(|r| !r.ok).count() });
+    Ok(scope.told(s, reports.len(), r))
 }
 
 fn run_takeoff(s: &mut Session, p: &Value) -> Result<Value> {
@@ -962,7 +967,8 @@ fn run_takeoff(s: &mut Session, p: &Value) -> Result<Value> {
         Some("point") => false,
         Some(_) => return Err(bad(CMD, "`decimal` is comma or point")),
     };
-    let mut t = s.doc()?.elec_takeoff(level, &options_of(CMD, p)?).map_err(doc_err)?;
+    let scope = Scope::counted(CMD, s, p)?;
+    let mut t = s.elec_takeoff(scope.level().is_none(), level, &options_of(CMD, p)?)?;
     if let Some(prices) = p.get("prices").filter(|v| !v.is_null()) {
         let map = prices.as_object().ok_or_else(|| bad(CMD, "`prices` is an object of unit prices by line"))?;
         if map.len() > 10_000 {
@@ -996,6 +1002,7 @@ fn run_takeoff(s: &mut Session, p: &Value) -> Result<Value> {
         std::fs::write(path, bytes).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
         out["path"] = json!(path.display().to_string());
     }
+    scope.say(s, t.cables.iter().map(|c| c.count).chain(t.devices.iter().map(|d| d.count)).sum());
     Ok(out)
 }
 
@@ -1036,13 +1043,15 @@ impl Interactive for AssignM {
     }
 }
 
-fn run_emergency(s: &mut Session, _p: &Value) -> Result<Value> {
-    let reports = s.doc()?.emergency_reports();
+fn run_emergency(s: &mut Session, p: &Value) -> Result<Value> {
+    let scope = Scope::of("emergencycheck", s, p)?;
+    let reports = scope.drawing(s.doc()?).emergency_reports();
     let warnings: Vec<String> = reports.iter().flat_map(|r| r.warnings.iter().map(|w| format!("{}: {w}", r.space))).collect();
-    Ok(json!({
+    let r = json!({
         "spaces": reports, "warnings": warnings, "problems": reports.iter().filter(|r| !r.ok).count(),
         "note": "what is drawn, its spacing and its typed flux, by the arrêté du 14 décembre 2011; the autonomy (an hour at the least) and NF EN 1838 are to be checked by the designer",
-    }))
+    });
+    Ok(scope.told(s, reports.len(), r))
 }
 
 fn legend_at(s: &mut Session, at: Vec2, title: Option<&str>, label: Option<f64>) -> Result<Handle> {

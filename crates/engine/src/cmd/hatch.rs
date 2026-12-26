@@ -96,9 +96,10 @@ pub(super) fn curves_of(d: &Drawing, e: &Entity, tol: f64, ext: Bounds2) -> Vec<
 }
 
 /// Whether `e` can bound a hatch or be an island in it: it is in the boundary set `only`, if there
-/// is one, and shown, also by the active MSPACE viewport, which does not draw the layers in `frozen`.
+/// is one, and shown, also by the active MSPACE viewport, which does not draw the layers in `frozen`. What stands on
+/// another level than the current one, faded or not, bounds nothing.
 fn candidate(d: &Drawing, frozen: &[String], only: Option<&HashSet<Handle>>, e: &Entity) -> bool {
-    d.is_visible(e) && !crate::select::on_frozen_layer(frozen, e) && only.is_none_or(|hs| hs.contains(&e.handle))
+    d.is_visible(e) && !d.off_current_level(e) && !crate::select::on_frozen_layer(frozen, e) && only.is_none_or(|hs| hs.contains(&e.handle))
 }
 
 /// Tessellated outlines of every visible curve in the space (hatch boundary candidates), each

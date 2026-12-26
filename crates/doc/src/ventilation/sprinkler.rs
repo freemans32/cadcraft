@@ -81,6 +81,9 @@ impl Default for SprinklerRule {
 pub struct SprinklerReport {
     pub handle: String,
     pub space: String,
+    /// The level the room is on; empty when it is on none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     pub area_m2: f64,
     pub sprinklers: usize,
     /// The place of the room the farthest from a sprinkler it sees, m; `None` with no sprinkler.
@@ -118,6 +121,7 @@ struct Room {
     area_m2: f64,
     ceiling_mm: Option<f64>,
     outline: Vec<Vec2>,
+    storey: u64,
 }
 
 fn sides(outline: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
@@ -324,6 +328,7 @@ impl crate::Drawing {
                     area_m2: sp.area_m2(),
                     ceiling_mm: sp.options.ceiling_height_m.map(|m| m * 1000.0),
                     outline: outline.iter().map(|p| *p * to_m).collect(),
+                    storey: crate::storey_key(&e.common.xdata),
                 })
             })
             .collect();
@@ -331,11 +336,11 @@ impl crate::Drawing {
         out
     }
 
-    /// The sprinklers of model space, in metres.
-    fn sprinklers(&self) -> Vec<Vec2> {
+    /// The sprinklers of model space, in metres, each with its storey.
+    fn sprinklers(&self) -> Vec<(Vec2, u64)> {
         let to_m = HvacUnits::of(self).mm_per_unit / 1000.0;
         let at = |e: &crate::Entity| match &e.kind {
-            crate::EntityKind::Insert(i) => Some(i.insert.xy() * to_m),
+            crate::EntityKind::Insert(i) => Some((i.insert.xy() * to_m, crate::storey_key(&e.common.xdata))),
             _ => None,
         };
         self.model.iter().filter(|e| device_of(e).is_some_and(|d| d.kind == DeviceKind::Sprinkler)).filter_map(|e| at(e)).collect()
@@ -346,7 +351,7 @@ impl crate::Drawing {
         let to_unit = 1000.0 / HvacUnits::of(self).mm_per_unit;
         let drawn = self.sprinklers();
         let fill = |r: Room| {
-            let has = drawn.iter().any(|p| point_in_polygon(&r.outline, *p));
+            let has = drawn.iter().any(|(p, on)| !crate::storeys_apart(*on, r.storey) && point_in_polygon(&r.outline, *p));
             let found = if has { Some(Vec::new()) } else { spots(rule, &r) };
             SprinklerSpots {
                 room: r.handle,
@@ -364,13 +369,15 @@ impl crate::Drawing {
     pub fn sprinkler_reports(&self, rule: &SprinklerRule, only: &[Handle]) -> Vec<SprinklerReport> {
         let drawn = self.sprinklers();
         let check = |r: Room| {
-            let heads: Vec<Vec2> = drawn.iter().copied().filter(|p| point_in_polygon(&r.outline, *p)).collect();
+            let heads: Vec<Vec2> =
+                drawn.iter().filter(|(p, on)| !crate::storeys_apart(*on, r.storey) && point_in_polygon(&r.outline, *p)).map(|(p, _)| *p).collect();
             let farthest =
                 if heads.is_empty() { f64::INFINITY } else { places(&r).iter().map(|p| nearest(&r.outline, &heads, *p)).fold(0.0, f64::max) };
             let warnings = faults(rule, &r, &heads, farthest);
             SprinklerReport {
                 handle: r.handle.hex(),
                 space: r.name,
+                level: self.level_name(r.handle),
                 area_m2: (r.area_m2 * 100.0).round() / 100.0,
                 sprinklers: heads.len(),
                 farthest_m: farthest.is_finite().then_some((farthest * 100.0).round() / 100.0),

@@ -62,6 +62,7 @@ mod riser;
 mod pv;
 mod roof;
 mod sanitary;
+pub(crate) mod scope;
 mod section;
 #[cfg(feature = "3d")]
 mod solid3d; // perso-3d (FORK-3D.md)

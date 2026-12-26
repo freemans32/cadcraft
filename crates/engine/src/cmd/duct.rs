@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{terminals? (handles; default every terminal no duct reaches), maxDistance? (mm, default 3000)} → {created (flexible ducts), skipped}",
         ),
         CommandSpec::new("ductsize", "Size Ducts", run_ductsize).menu(&["Draw", "HVAC", "Size Ducts"]).params(
-            "{ahu? (handle; default every unit), minDiameter? (mm: the smallest round duct, default 125, 80 for a dwelling; one set by hand may be smaller), maxVelocityMain? (m/s, default 6), maxVelocityBranch? (4), maxVelocityConnection? (2.5): these four and maxGradient are kept in the drawing, settingsOnly? (true: keeps them and sizes nothing), \
+            "{ahu? (handle; default every unit), allLevels? (true: the whole building; default: the current level when there is one), minDiameter? (mm: the smallest round duct, default 125, 80 for a dwelling; one set by hand may be smaller), maxVelocityMain? (m/s, default 6), maxVelocityBranch? (4), maxVelocityConnection? (2.5): these four and maxGradient are kept in the drawing, settingsOnly? (true: keeps them and sizes nothing), \
              autoCross? (false: the lower of two ducts that cross is not drawn broken by itself), balanceTerminals? (false keeps the terminals' flows; default true: a space's flow is shared between its terminals first), maxGradient? (Pa/m, default 1), margin? (mm kept back from the height available, default 100), maxAspect? (width / height of a rectangular duct, default 4), sideStep? (mm, default 50), \
              minSide? (mm, default 100), maxSide? (mm, default 2000)} → {networks: [{ahu, totalFlow (m³/h), requiredPressure (Pa), criticalPath, segments, warnings}]}",
         ),
@@ -1563,7 +1563,7 @@ fn place(d: &Drawing, h: Handle) -> String {
 
 /// The spaces whose terminals of an air direction do not carry the flow the space needs: name,
 /// air direction, needed and carried (m³/h). A double-flux unit supplies and extracts as much.
-fn space_mismatches(d: &Drawing) -> Vec<Value> {
+fn space_mismatches(d: &Drawing, scope: &super::scope::Scope) -> Vec<Value> {
     let terminals: Vec<(Vec2, AirDirection, f64, u64)> = d
         .model
         .iter()
@@ -1573,7 +1573,7 @@ fn space_mismatches(d: &Drawing) -> Vec<Value> {
         })
         .collect();
     let mut out = Vec::new();
-    for e in d.model.iter() {
+    for e in d.model.iter().filter(|e| scope.takes(e)) {
         let Some((sp, outline)) = d.space_outline(e.handle) else { continue };
         let Ok(need) = sp.flow() else { continue };
         let storey = storey_key(&e.common.xdata);
@@ -1640,16 +1640,33 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(CMD, "`ahu` must be a handle"))?),
     };
+    let scope = super::scope::Scope::of(CMD, s, p)?;
     // The flow a space asks is shared between its terminals first (`balanceTerminals: false` leaves them).
     let rebalanced =
-        if p.get("balanceTerminals").and_then(Value::as_bool).unwrap_or(true) { super::hvac::rebalance_terminals(s)? } else { Vec::new() };
+        if p.get("balanceTerminals").and_then(Value::as_bool).unwrap_or(true) { super::hvac::rebalance_terminals(s, &scope)? } else { Vec::new() };
     // Ducts drawn across one another, or a terminal on a run, are cut so their ends meet.
     let space = s.space();
-    let cuts = s.doc_mut()?.split_duct_taps(&space).map_err(doc_err)?;
-    let nets: Vec<_> =
-        s.doc()?.duct_networks_with_margin(margin_mm).map_err(doc_err)?.into_iter().filter(|n| only.is_none_or(|h| h == n.ahu)).collect();
+    let cuts = s.doc_mut()?.split_duct_taps_on(&space, scope.level()).map_err(doc_err)?;
+    let d = s.doc()?;
+    // Those with a duct on the level: one that a riser takes to other storeys is sized whole.
+    let here = |n: &cadcraft_doc::DuctNetwork| scope.has(d, n.ahu) || n.ducts.iter().any(|h| scope.has(d, *h));
+    let mut nets = d.duct_networks_with_margin(margin_mm).map_err(doc_err)?;
+    // The first network tells the ducts of the drawing none reaches.
+    let (ducts, isolated) = nets.first().map_or((0, 0), |n| match scope.level() {
+        None => (n.duct_count, n.isolated.len()),
+        Some(_) => {
+            let on = d.model.iter().filter(|e| cadcraft_doc::duct_of(e).is_some() && scope.takes(e)).count();
+            (on, n.isolated.iter().filter(|h| scope.has(d, **h)).count())
+        }
+    });
+    nets.retain(|n| only.map_or_else(|| here(n), |h| h == n.ahu));
     if nets.is_empty() {
-        return Err(other("There is no air handling unit or riser to size: place one with AHUADD or RISERADD."));
+        let elsewhere = only.is_none() && scope.level().is_some();
+        return Err(other(if elsewhere {
+            "There is no air handling unit or riser to size on this level: place one with AHUADD or RISERADD, or show all the levels."
+        } else {
+            "There is no air handling unit or riser to size: place one with AHUADD or RISERADD."
+        }));
     }
     let mut out = Vec::new();
     let mut sized = Vec::new();
@@ -1699,7 +1716,7 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
         }));
         sized.push((net, report));
     }
-    let mismatches = space_mismatches(s.doc()?);
+    let mismatches = space_mismatches(s.doc()?, &scope);
     let balance = unit_balance(&sized);
     let d = s.doc_mut()?;
     let mut step_warnings = Vec::new();
@@ -1707,14 +1724,19 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
         step_warnings.extend(d.apply_duct_report(net, report).map_err(doc_err)?);
     }
     // The lower duct of two that cross passes under, where their altitudes are known (`autoCross: false` leaves them).
-    let auto_crossed =
-        if p.get("autoCross").and_then(Value::as_bool).unwrap_or(true) { d.cross_ducts_by_altitude(30.0).map_err(doc_err)? } else { 0 };
+    let auto_crossed = if p.get("autoCross").and_then(Value::as_bool).unwrap_or(true) {
+        d.cross_ducts_by_altitude_on(30.0, scope.level()).map_err(doc_err)?
+    } else {
+        0
+    };
     // Where the ducts one over the other have their sides drawn straight is known once all are sized: the dashes go on the rest.
     d.refresh_cover_straights().map_err(doc_err)?;
     // The air of the ducts is known once sized: the hoods that follow them take it, and their size.
     d.refresh_hoods().map_err(doc_err)?;
-    let ducts = nets.first().map_or(0, |n| n.duct_count);
-    let isolated = nets.first().map_or(0, |n| n.isolated.len());
-    Ok(json!({ "networks": out, "cuts": cuts, "rebalanced": rebalanced, "stepWarnings": step_warnings, "autoCrossed": auto_crossed,
-        "crossings": super::duct_cross::crossings_json(&s.doc()?.duct_crossings().into_iter().filter(|c| !c.resolved).collect::<Vec<_>>()), "spaces": mismatches, "balance": balance, "ducts": ducts, "reached": ducts - isolated }))
+    let count = nets.iter().map(|n| n.ducts.len()).sum();
+    let d = s.doc()?;
+    let crossings: Vec<_> = d.duct_crossings().into_iter().filter(|c| !c.resolved && scope.has(d, c.a)).collect();
+    let r = json!({ "networks": out, "cuts": cuts, "rebalanced": rebalanced, "stepWarnings": step_warnings, "autoCrossed": auto_crossed,
+        "crossings": super::duct_cross::crossings_json(&crossings), "spaces": mismatches, "balance": balance, "ducts": ducts, "reached": ducts - isolated });
+    Ok(scope.told(s, count, r))
 }

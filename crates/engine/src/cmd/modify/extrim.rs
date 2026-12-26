@@ -158,7 +158,7 @@ impl Edge {
         if !edge_kind(&e.kind) {
             return Err(bad("extrim", "the cutting edge must be a line, arc, circle, ellipse, polyline or spline"));
         }
-        if d.space_of(h).as_ref() != Some(&s.space()) || !d.is_visible(e) {
+        if d.space_of(h).as_ref() != Some(&s.space()) || !d.is_visible(e) || d.dimmed_by_level(e) {
             return Err(bad("extrim", format!("object {} is not a visible object of the current space", h.hex())));
         }
         let b = entity_bounds(d, e, 0);

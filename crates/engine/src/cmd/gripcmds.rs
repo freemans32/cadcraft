@@ -1,6 +1,6 @@
 //! `grip.*` commands: the undoable, scriptable form of grip editing (see `crate::grips`).
 
-use cadcraft_doc::{Drawing, Entity, EntityKind, Handle};
+use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, storey_key};
 use cadcraft_geom::{Mat3, Vec2, Vec3};
 use serde_json::{Value, json};
 
@@ -456,7 +456,7 @@ fn stretch_runs(s: &mut Session, hot: &[(Handle, usize)], others: &[Handle], del
                 _ if i == 1 => Vec::new(),
                 _ => vec![from],
             };
-            // The runs of the same kind in the drawing that meet the dragged end: they follow it, unless asked not to.
+            // The runs of the same kind and of the same storey that meet the dragged end: they follow it, unless asked not to.
             let joined: Vec<Handle> =
                 if follow && matches!(kind, RunKind::Duct | RunKind::Pipe | RunKind::Cable | RunKind::Trunking | RunKind::Beam) && !points.is_empty()
                 {
@@ -464,8 +464,8 @@ fn stretch_runs(s: &mut Session, hot: &[(Handle, usize)], others: &[Handle], del
                         .and_then(|sp| d.space(&sp))
                         .into_iter()
                         .flat_map(|st| st.iter())
-                        .filter(|e| e.handle != h && run_kind(e) == Some(kind))
-                        .map(|e| e.handle)
+                        .filter(|o| o.handle != h && run_kind(o) == Some(kind) && storey_key(&o.common.xdata) == storey_key(&e.common.xdata))
+                        .map(|o| o.handle)
                         .take(MAX_GRIPS)
                         .collect()
                 } else {

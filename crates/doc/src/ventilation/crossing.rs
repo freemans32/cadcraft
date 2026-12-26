@@ -111,10 +111,15 @@ impl crate::Drawing {
     /// Draws broken, at every crossing and overlap still to draw, the duct that is lower: where both altitudes
     /// are known and differ by a step or more, the one with the lower underside passes under. Returns how many.
     pub fn cross_ducts_by_altitude(&mut self, clearance_mm: f64) -> Result<usize> {
+        self.cross_ducts_by_altitude_on(clearance_mm, None)
+    }
+
+    /// [`Self::cross_ducts_by_altitude`], for the ducts of `level`.
+    pub fn cross_ducts_by_altitude_on(&mut self, clearance_mm: f64, level: Option<&str>) -> Result<usize> {
         self.refresh_cover_marks()?;
         let mut drawn = 0;
         for x in self.duct_crossings() {
-            if x.resolved {
+            if x.resolved || !self.entity(x.a).is_some_and(|e| crate::taken_on(level, e)) {
                 continue;
             }
             let (Some((pa, ..)), Some((pb, ..))) = (self.duct_ends(x.a), self.duct_ends(x.b)) else { continue };
