@@ -145,10 +145,9 @@ fn new_slab(s: &Session, last: &SlabLastUsed, outline: Vec<Vec2>) -> Result<Slab
     Ok(p)
 }
 
-fn add_slab(s: &mut Session, p: SlabParams) -> Result<(Handle, f64, f64)> {
+fn add_slab(s: &mut Session, common: cadcraft_doc::Common, p: SlabParams) -> Result<(Handle, f64, f64)> {
     let (area, volume) = (p.area_m2(), p.volume_m3());
     let space = s.space();
-    let common = s.current_common();
     let d = s.doc_mut()?;
     let style = p.style.clone();
     let h = d.add_slab(&space, common, p).map_err(doc_err)?;
@@ -203,7 +202,7 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
         slab.pattern = pat.to_string();
     }
     slab.label_height_mm = number(CMD, p, "labelHeight", 1.0)?.unwrap_or(slab.label_height_mm);
-    let (h, area, volume) = add_slab(s, slab)?;
+    let (h, area, volume) = add_slab(s, s.current_common(), slab)?;
     if last.kind == SlabKind::Roof {
         s.last_used.slab.overhang_mm = last.overhang_mm;
     }
@@ -242,7 +241,7 @@ pub(super) fn lay_panel(
         // Over what is in the room: its outline alone.
         p.pattern.clear();
     }
-    Ok(add_slab(s, p)?.0)
+    Ok(add_slab(s, s.common_beside(room), p)?.0)
 }
 
 fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -531,7 +530,7 @@ impl SlabAddM {
             return Ok(Step::Continue);
         }
         s.last_used.slab = self.last.clone();
-        let (_, area, volume) = add_slab(s, p)?;
+        let (_, area, volume) = add_slab(s, s.current_common(), p)?;
         s.echo(format!("Slab: {area:.1} m², {volume:.2} m³"));
         Ok(Step::Done)
     }

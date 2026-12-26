@@ -67,3 +67,34 @@ fn a_room_gets_its_ceiling_and_its_floor_once_and_they_follow_what_is_asked() {
     assert_eq!(slabs(&s).len(), 1, "one step back");
     assert!(s.execute("coldroompanels", &json!({ "room": room["handle"], "panel": 5 })).is_err());
 }
+
+#[test]
+fn the_panels_go_on_the_level_of_their_room_whichever_is_current() {
+    let level = |e: &cadcraft_doc::Entity| cadcraft_doc::level_of(e).map(|l| l.to_string());
+    let names = ["RDC", "Etage 1", "Etage 2"];
+    for current in ["", "RDC", "Etage 1", "Etage 2"] {
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = Drawing::new_metric();
+        let mut room = |s: &mut Session| {
+            let r = s.execute("spaceadd", &json!({ "points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "name": "CF" })).unwrap();
+            r["handle"].clone()
+        };
+        // One on no level, then the same on each.
+        let mut rooms = vec![room(&mut s)];
+        for (i, n) in names.iter().enumerate() {
+            s.execute("leveladd", &json!({ "name": n, "elevation": 2800 * i, "height": 2800 })).unwrap();
+            s.execute("levelcurrent", &json!({ "name": n })).unwrap();
+            rooms.push(room(&mut s));
+        }
+        s.execute("levelcurrent", &json!({ "name": current })).unwrap();
+        for turn in 1..=2 {
+            for r in &rooms {
+                s.execute("coldroompanels", &json!({ "room": r, "floorPanel": 100 })).unwrap();
+            }
+            let on: Vec<_> = s.doc().unwrap().model.iter().filter(|e| slab_of(e).is_some()).map(|e| level(e)).collect();
+            for l in [None].into_iter().chain(names.map(|n| Some(n.to_string()))) {
+                assert_eq!(on.iter().filter(|x| **x == l).count(), 2, "current {current:?}, turn {turn}, {l:?}: {on:?}");
+            }
+        }
+    }
+}
