@@ -213,3 +213,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 26 déc. 2026 : fusion de `perso` (`499ccbe55` : poignées, contrôles, métrés et commandes d'ensemble par niveau).
 - 26 déc. 2026 : fusion de `perso` (`43779f981` : conversion d'un tronçon à la fois, faux plafond et hauteur des pièces liés).
 - 26 déc. 2026 : fusion de `perso` (`4d780ac1a` : comptage des blocs par niveau, hauteur par défaut des gaines 10 cm au-dessus du faux plafond, sinon 2,70 m). La 3D la prend de `laid_ducts` ; deux tests suivent la nouvelle règle.
+- 26 déc. 2026 : fusion de `perso` (`2a4a31fb6` : pièces et murs lus à 5 mm près, bouton vers l'onglet Modèle).
