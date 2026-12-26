@@ -182,6 +182,11 @@ pub static FINISHES: &[Finish] = &[
     f("cellsBlue", "", &[], (CELL_MM, CELL_MM), 0.0, |u, v| cell(u, v, [0.07, 0.13, 0.29], [0.66, 0.69, 0.73])),
     f("cellsBlueClear", "", &[], (CELL_MM, CELL_MM), 0.0, |u, v| cell(u, v, [0.07, 0.13, 0.29], [0.16, 0.20, 0.30])),
     f("panelGrey", "", &[], (1000.0, 1000.0), 0.05, |u, v| grained([0.72, 0.74, 0.76], u, v, 0.01)),
+    // ---------- the faces of special plasterboard left unpainted (no place: nobody picks them) ----------
+    f("boardGreen", "Moisture-resistant plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.66, 0.80, 0.66], u, v, 0.012)),
+    f("boardPink", "Fire-resistant plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.91, 0.70, 0.72], u, v, 0.012)),
+    f("boardBlue", "Acoustic plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.62, 0.74, 0.88], u, v, 0.012)),
+    f("boardYellow", "High-hardness plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.92, 0.85, 0.56], u, v, 0.012)),
 ];
 
 const fn f(
@@ -206,6 +211,16 @@ pub fn of(name: &str) -> u8 {
 /// Finish number `k`.
 pub fn finish(k: u8) -> Option<&'static Finish> {
     FINISHES.get(usize::from(k).checked_sub(1)?)
+}
+
+/// The face a layer of special plasterboard shows.
+pub(crate) fn board(b: cadcraft_doc::Board) -> u8 {
+    of(match b {
+        cadcraft_doc::Board::MoistureResistant => "boardGreen",
+        cadcraft_doc::Board::FireResistant => "boardPink",
+        cadcraft_doc::Board::Acoustic => "boardBlue",
+        cadcraft_doc::Board::HighHardness => "boardYellow",
+    })
 }
 
 /// The false ceiling whose tiles are nearest to `x` by `y`, mm.

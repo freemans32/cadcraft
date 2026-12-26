@@ -1301,3 +1301,33 @@ fn doors_and_shutters_follow_what_the_plan_says() {
         assert!(covers(&shut) >= covers(&open), "{kind:?}: {} {}", covers(&shut), covers(&open));
     }
 }
+
+#[test]
+fn special_plasterboard_shows_its_colour_on_its_own_side() {
+    use cadcraft_doc::{Board, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut style = standard_wall_styles().into_iter().find(|s| s.components.first().is_some_and(|c| c.name == "Plasterboard")).unwrap();
+    style.components.first_mut().unwrap().board = Some(Board::FireResistant);
+    style.components.last_mut().unwrap().board = None;
+    let mut d = Drawing::new_metric();
+    let w = WallParams {
+        // Anticlockwise: the first layer is on the left, inside the room.
+        path: [(0.0, 0.0), (4000.0, 0.0), (4000.0, 3000.0), (0.0, 3000.0)].map(|(x, y)| Vec2::new(x, y)).to_vec(),
+        closed: true,
+        bulges: Vec::new(),
+        height: 2500.0,
+        justification: WallJustification::Center,
+        style,
+        joints: Default::default(),
+        units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+        start_free: false,
+        end_free: false,
+    };
+    d.add_wall(&Space::Model, Common::default(), w).unwrap();
+    let s = Scene::of_model(&d);
+    let pink = crate::finish::of("boardPink");
+    assert!(pink != 0);
+    let inside = |p: cadcraft_geom::Vec3| p.x > 0.0 && p.x < 4000.0 && p.y > 0.0 && p.y < 3000.0;
+    let faces: Vec<_> = s.tris.iter().filter(|t| t.finish == pink).collect();
+    // Not one of them wholly outside the room (a mitre's hidden face may straddle the wall).
+    assert!(!faces.is_empty() && faces.iter().all(|t| t.p.iter().any(|p| inside(*p))), "inside the room only: {}", faces.len());
+}

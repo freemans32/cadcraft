@@ -1072,6 +1072,10 @@ impl Scene {
         let grid = looks.grid(floor_of(d, e)).filter(|_| w.thickness() >= w.units.to_units(THINNEST_OUTER_MM));
         let plain = of("casing");
         self.brush = plain;
+        // Its first and last layers, the ones seen: a special plasterboard keeps its colour until a paint is chosen.
+        let unpainted = finish::chosen(&e.common.xdata, Place::InteriorWall).is_none() && inner == Place::InteriorWall.default_finish();
+        let [first, last] = [w.style.components.first(), w.style.components.last()]
+            .map(|c| c.and_then(|c| c.board).filter(|_| unpainted).map_or(inner, finish::board));
         let place = wall_place(i);
         let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
         let top = w.units.to_units(w.height);
@@ -1080,11 +1084,11 @@ impl Scene {
             // What each of its two faces is made of, by the way it looks: along `across`, or against it.
             let across = dir.perp();
             let middle = quad.iter().fold(Vec2::ZERO, |s, q| s + *q) / 4.0;
-            let made = |f: Vec2, t: Vec2| {
+            let made = |f: Vec2, t: Vec2, inner: u8| {
                 let n = if (f - middle).dot(across) >= 0.0 { across } else { across * -1.0 };
                 (n, if grid.is_some_and(|g| g.seen(f, t, n) > 0.3) { outer } else { inner })
             };
-            let faces = [made(quad[0], quad[1]), made(quad[3], quad[2])];
+            let faces = [made(quad[0], quad[1], first), made(quad[3], quad[2], last)];
             let (t0, s0) = (self.tris.len(), self.segs.len());
             let quad = quad.to_vec();
             // The band of the piece from `t0` to `t1` along it (cut square where that is not an end).
