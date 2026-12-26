@@ -344,7 +344,7 @@ fn room_around(
 ) -> Option<Vec<Vec2>> {
     let Look { reach, gap, cell, door, ext } = look;
     let near = cadcraft_geom::Bounds2::from_points([at - Vec2::new(reach, reach), at + Vec2::new(reach, reach)]);
-    let ftol = super::hatch::outline_tol(ext);
+    let ftol = super::planconvert::plan_tol(d);
     let curves: Vec<(&cadcraft_doc::Entity, &OnceLock<Vec<Vec<Vec2>>>)> = plan
         .curves
         .iter()
@@ -387,7 +387,7 @@ fn room_around(
         return None;
     }
     // The exact outline only when it holds no other room's name (a room open onto another).
-    let exact = super::hatch::loop_around(ext, &polys, ftol, at, gap).filter(|e| !others.iter().any(|&o| point_in_polygon(e, o)));
+    let exact = super::hatch::loop_around(near, &polys, ftol, at, gap).filter(|e| !others.iter().any(|&o| point_in_polygon(e, o)));
     let found = match (exact, room_on_grid(&polys, at, others, reach, gap, cell)) {
         (Some(e), Some(g)) if shoelace(&e).abs() <= shoelace(&g).abs() * 1.15 => Some(e),
         (_, Some(g)) => Some(g),

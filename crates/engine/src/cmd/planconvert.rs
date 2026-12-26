@@ -755,6 +755,12 @@ pub(super) fn units_mm(d: &Drawing) -> f64 {
     cadcraft_doc::WallUnits::of(d).mm_per_unit
 }
 
+/// How closely a plan's lines are read for its walls and rooms, drawing units: 5 mm, whatever the size of the drawing, so nothing drawn
+/// far away changes them.
+pub(super) fn plan_tol(d: &Drawing) -> f64 {
+    5.0 / units_mm(d)
+}
+
 /// The straight corners of a polyline, `None` when it has arcs.
 fn straight_points(e: &Entity) -> Option<Vec<[f64; 2]>> {
     let EntityKind::LwPolyline(p) = &e.kind else { return None };
@@ -1446,7 +1452,7 @@ fn outlines(d: &Drawing, layers: &[String], one_piece: bool) -> Vec<Outline> {
         return closed;
     }
     let ext = d.extents(&cadcraft_doc::Space::Model);
-    let tol = super::hatch::outline_tol(ext);
+    let tol = plan_tol(d);
     let one_m2 = (1000.0 / units_mm(d)).powi(2);
     let mut out: Vec<Outline> = Vec::new();
     let mut seen: Vec<(i64, i64, i64)> = Vec::new();
@@ -1570,7 +1576,7 @@ fn column_centres(d: &Drawing, layers: &[String], blocks: &[String]) -> Vec<[f64
             }
             EntityKind::Hatch(_) | EntityKind::Solid(_) | EntityKind::Face3d(_) if on_layer => {
                 let ext = d.extents(&cadcraft_doc::Space::Model);
-                let pts: Vec<Vec2> = super::hatch::curves_of(d, e, super::hatch::outline_tol(ext), ext).into_iter().flatten().collect();
+                let pts: Vec<Vec2> = super::hatch::curves_of(d, e, plan_tol(d), ext).into_iter().flatten().collect();
                 if let Some(c) = small_centre(&pts, small) {
                     out.push(c);
                 }
@@ -1580,7 +1586,7 @@ fn column_centres(d: &Drawing, layers: &[String], blocks: &[String]) -> Vec<[f64
     }
     // Lines and open polylines that join into a small shape (a square drawn with four lines).
     let ext = d.extents(&cadcraft_doc::Space::Model);
-    let tol = super::hatch::outline_tol(ext);
+    let tol = plan_tol(d);
     let segs: Vec<(Vec2, Vec2)> = d
         .model
         .iter()
