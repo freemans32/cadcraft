@@ -454,7 +454,40 @@ fn style_key(s: Style) -> &'static str {
     }
 }
 
-/// The view and visual style menus at the drawing area's top left (with "+": perspective), in
+/// The menu of the level shown and of what is done with the others, for a drawing that has levels. Returns the command chosen.
+fn level_menu(ui: &mut egui::Ui, doc: &cadcraft_doc::Drawing) -> Option<(&'static str, Value)> {
+    use cadcraft_doc::OtherLevels;
+    let (mut levels, now) = (doc.levels().to_vec(), &doc.level_view);
+    if levels.is_empty() {
+        return None;
+    }
+    // As they stand in the building: the highest first.
+    levels.sort_by(|a, b| b.elevation_mm.total_cmp(&a.elevation_mm));
+    let small = |t: &str| egui::RichText::new(t).font(crate::theme::small()).color(Tokens::get().canvas_ink);
+    let mut chosen = None;
+    ui.label(small("|"));
+    let all = crate::tl!("All levels");
+    ui.menu_button(small(if now.current.is_empty() { all } else { &now.current }), |ui| {
+        for name in std::iter::once("").chain(levels.iter().map(|l| l.name.as_str())) {
+            let shown = if name.is_empty() { all } else { name };
+            if ui.selectable_label(name.eq_ignore_ascii_case(&now.current), shown).clicked() {
+                chosen = Some(("levelcurrent", json!({ "name": name })));
+            }
+        }
+        ui.separator();
+        ui.label(crate::tl!("Other levels"));
+        for (o, name) in [(OtherLevels::Dim, "Faded"), (OtherLevels::Hide, "Hidden"), (OtherLevels::Show, "Shown")] {
+            if ui.selectable_label(o == now.others, crate::i18n::t(name)).clicked() {
+                chosen = Some(("levelview", json!({ "others": o.name() })));
+            }
+        }
+    })
+    .response
+    .on_hover_text(crate::tl!("Level shown"));
+    chosen
+}
+
+/// The view, visual style and level menus at the drawing area's top left (with "+": perspective), in
 /// the plan view and in 3D.
 pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let Ok(m) = MAIN.lock() else { return };
@@ -477,7 +510,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let mut flatten: Option<Value> = None;
     let mut act: Option<Value> = None;
     let mut sun_change = None;
-    let (mut lists, mut update) = (None, false);
+    let (mut lists, mut update, mut level) = (None, false, None);
     let bar = Rect::from_min_size(rect.min + vec2(6.0, 2.0), vec2(420.0, 22.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -546,7 +579,11 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         })
         .0
         .on_hover_text(crate::tl!("Visual style"));
+        level = app.session.doc().ok().and_then(|d| level_menu(ui, d));
     });
+    if let Some(Err(e)) = level.map(|(id, p)| app.run(id, p)) {
+        app.session.echo(e);
+    }
     if let Some(change) = sun_change {
         let (shown, kept) = match change {
             SunChange::Shown(month, hour) => (Some((month, hour)), None),
