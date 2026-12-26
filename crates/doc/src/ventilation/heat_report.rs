@@ -168,7 +168,8 @@ impl Report<'_> {
         if s.method == HeatMethod::Detailed {
             push("Thermal bridges in the heating load", word("Junction by junction, instead of the value added to U"), "", ESTIMATE);
         }
-        push("Air leaking in", round(s.infiltration_ach, 2), "vol/h", or_start(s.infiltration_ach != start.infiltration_ach));
+        let leaks = if s.infiltration_by_period { "By the period of the building, to check" } else { GIVEN };
+        push("Air leaking in", round(s.infiltration(), 2), "vol/h", leaks);
         let unit = self.heat.recovery_from.as_deref();
         push("Heat recovered (double flow)", round(100.0 * s.recovery, 0), "%", unit.unwrap_or_else(|| or_start(s.recovery_typed())));
         if s.recovery > 0.0 {

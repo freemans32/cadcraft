@@ -266,7 +266,6 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
         s.emitters.kind = k;
     }
     for (key, into) in [
-        ("infiltration", &mut s.infiltration_ach),
         ("reheat", &mut s.reheat_w_m2),
         ("unheatedB", &mut s.unheated_b),
         ("flowTemp", &mut s.emitters.flow_c),
@@ -275,6 +274,12 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
         if let Some(v) = number(cmd, p, key)? {
             *into = v;
         }
+    }
+    // A figure typed is kept; `null` gives that of the period back.
+    if p.get("infiltration").is_some_and(Value::is_null) {
+        s.infiltration_by_period = true;
+    } else if let Some(v) = number(cmd, p, "infiltration")? {
+        (s.infiltration_ach, s.infiltration_by_period) = (v, false);
     }
     recovery_from(cmd, p, &mut s)?;
     if let Some(t) = p.get("baseTemps") {

@@ -487,6 +487,8 @@ impl crate::Drawing {
                 v.push(m);
             }
         }
+        // By kind, then from the smallest connection up: a list that mixes the drawing's own with the others stays in order.
+        v.sort_by(|a, b| (a.kind as u8).cmp(&(b.kind as u8)).then(a.neck_mm.total_cmp(&b.neck_mm)));
         v
     }
 

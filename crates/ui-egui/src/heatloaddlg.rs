@@ -240,7 +240,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
         "emitter": emitter,
         "flowTemp": s.emitters.flow_c, "returnTemp": s.emitters.return_c,
-        "infiltration": s.infiltration_ach, "recovery": s.recovery_typed().then_some(s.recovery), "recoveryUnit": s.recovery_unit, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
+        "infiltration": (!s.infiltration_by_period).then_some(s.infiltration_ach), "recovery": s.recovery_typed().then_some(s.recovery), "recoveryUnit": s.recovery_unit, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
         "wallU": s.wall_u, "roofU": s.roof_u, "floorU": s.floor_u, "windowU": s.window_u, "doorU": s.door_u, "bridgesU": s.bridges_u,
         "expressG": s.express_g,
     });
@@ -425,6 +425,24 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, label: &str, value: &
         .response
         .labelled_by(l.id);
     *value != before
+}
+
+/// The air leaking in: that of the period until a figure is typed, and said which.
+fn infiltration(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
+    let l = ui.label(crate::i18n::t("Air leaking in (volumes an hour)"));
+    let mut ch = false;
+    ui.horizontal(|ui| {
+        let mut v = s.infiltration();
+        if ui.add(egui::DragValue::new(&mut v).range(0.0..=20.0).speed(0.05)).labelled_by(l.id).changed() {
+            (s.infiltration_ach, s.infiltration_by_period, ch) = (v, false, true);
+        }
+        if s.infiltration_by_period {
+            ui.label(crate::tl!("by the period, to check"));
+        } else if ui.button(crate::tl!("Follow the period")).clicked() {
+            (s.infiltration_by_period, ch) = (true, true);
+        }
+    });
+    ch
 }
 
 /// The warm-up power after a setback, by how the heating is run, W/m²: orders of magnitude to check, for who does not know the figure.
@@ -628,7 +646,7 @@ fn advanced_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, recove
             crate::i18n::t(d.describe())
         });
         ui.end_row();
-        ch |= number(ui, "Air leaking in (volumes an hour)", &mut s.infiltration_ach, 0.0..=20.0, 0.05, "");
+        ch |= infiltration(ui, s);
         if recovery > 0.0 {
             next_field(ui, narrow);
             ch |= combo(ui, "hl_air", "Fresh air and leaks", &mut s.air_added, &[false, true], |both| {

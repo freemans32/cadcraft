@@ -541,6 +541,10 @@ pub struct HeatLoadSettings {
     pub door: DoorKind,
     /// The outdoor air that leaks in, volumes an hour: the room loses the more of it and of its ventilation.
     pub infiltration_ach: f64,
+    /// Whether the air leaking in is that of the period of the building, nothing having been typed. Not said in a drawing of before this
+    /// choice existed: it keeps its figure.
+    #[serde(default)]
+    pub infiltration_by_period: bool,
     /// The heat recovered from the extracted air by a double-flow unit, 0 to 1: the value typed ([`crate::Drawing::recovery_used`] says the one counted).
     pub recovery: f64,
     /// Whether the user typed it, 0 included: until then it is that of the drawing's double-flow unit.
@@ -596,6 +600,7 @@ impl Default for HeatLoadSettings {
             frame: Frame::MetalBreak,
             door: DoorKind::Glazed,
             infiltration_ach: 0.5,
+            infiltration_by_period: true,
             recovery: 0.0,
             recovery_chosen: false,
             recovery_unit: None,
@@ -661,6 +666,19 @@ pub struct UsedCoefficients {
 }
 
 impl HeatLoadSettings {
+    /// The air leaking in that is counted, volumes an hour. By the period, orders of magnitude to check: no public table of it was found.
+    pub fn infiltration(&self) -> f64 {
+        if !self.infiltration_by_period {
+            return self.infiltration_ach;
+        }
+        match self.period {
+            BuildPeriod::Before1975 => 0.8,
+            BuildPeriod::From2006 => 0.3,
+            BuildPeriod::From2013 => 0.2,
+            _ => 0.5,
+        }
+    }
+
     /// Whether the roof, and the floor, are left out of the losses without the user having said that they lose nothing. The express
     /// method's G is that of the whole building: it leaves nothing out.
     pub fn not_counted(&self) -> (bool, bool) {
@@ -1064,7 +1082,7 @@ impl crate::Drawing {
                     envelope * c.bridges.value * dt
                 };
                 let fresh = p.flow().unwrap_or(0.0) * (1.0 - s.recovery);
-                let leak = s.infiltration_ach * volume;
+                let leak = s.infiltration() * volume;
                 r.air_m3h = s.air_counted(fresh, leak);
                 r.air_w = AIR_HEAT * r.air_m3h * dt;
                 (r.air_larger_w, r.air_added_w) = (AIR_HEAT * fresh.max(leak) * dt, AIR_HEAT * (fresh + leak) * dt);

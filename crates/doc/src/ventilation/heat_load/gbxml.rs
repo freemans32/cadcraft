@@ -344,7 +344,7 @@ impl Drawing {
                     zones,
                     "<Zone id=\"zone-{id}\"><Name>{}</Name><AirChangesPerHour>{}</AirChangesPerHour>",
                     text(&p.name),
-                    num(s.infiltration_ach)
+                    num(s.infiltration())
                 );
                 if let Ok(q) = p.flow() {
                     let _ = write!(zones, "<OAFlowPerZone unit=\"CubicMPerHr\">{}</OAFlowPerZone>", num(q));

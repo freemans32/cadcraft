@@ -70,7 +70,7 @@ fn a_room_loses_through_its_outer_walls_and_windows_and_less_to_an_unheated_neig
 #[test]
 fn a_newer_building_a_milder_climate_and_heat_recovery_each_lower_the_load() {
     let d = row();
-    let base = HeatLoadSettings { recovery: 0.0, infiltration_ach: 0.0, ..Default::default() };
+    let base = HeatLoadSettings { recovery: 0.0, infiltration_ach: 0.0, infiltration_by_period: false, ..Default::default() };
     let total = |s: &HeatLoadSettings| d.heat_load(s).unwrap().total_w;
     let t0 = total(&base);
     assert!(total(&HeatLoadSettings { period: BuildPeriod::From2013, ..base.clone() }) < t0);
@@ -202,6 +202,19 @@ fn the_u_of_a_partition_follows_the_insulant_chosen_not_the_name_of_its_layer() 
     let empty = style(&|c| c.insulant = Some(crate::Insulant::AirGap));
     let typed = style(&|c| (c.insulant, c.lambda) = (Some(crate::Insulant::GlassWool), Some(0.02)));
     assert!(typed < wool && wool < empty && wool < named_only, "{typed} {wool} {empty} {named_only}");
+}
+
+/// The air leaking in follows the period of the building until a figure is typed; a drawing of before keeps its own.
+#[test]
+fn the_air_leaking_in_follows_the_period_until_it_is_typed() {
+    let d = row();
+    // With the fresh air added, so that the leaks show whatever the room's flow.
+    let air = |s: HeatLoadSettings| named(&d.heat_load(&HeatLoadSettings { recovery: 0.8, air_added: true, ..s }).unwrap(), "A").air_w;
+    let at = |period, by_period| air(HeatLoadSettings { period, infiltration_by_period: by_period, ..Default::default() });
+    assert!(at(BuildPeriod::Before1975, true) > at(BuildPeriod::From2013, true));
+    assert_eq!(at(BuildPeriod::Before1975, false), at(BuildPeriod::From2013, false));
+    let before: HeatLoadSettings = serde_json::from_str("{\"infiltrationAch\":0.5}").unwrap();
+    assert!(!before.infiltration_by_period);
 }
 
 /// A bathroom warmer than the room beside it loses through the wall between them; the other gains nothing for it.
