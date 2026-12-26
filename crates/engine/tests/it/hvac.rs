@@ -118,7 +118,8 @@ fn airterminaladd_spreads_a_space_flow_over_its_terminals() {
     assert_eq!(sp["flow"], 600.0);
     let r = s.execute("airterminaladd", &json!({"space": sp["handle"], "count": 4})).unwrap();
     assert_eq!(r["flow"], 150.0);
-    assert_eq!(r["model"], "SQ600-160");
+    // The smallest connection that carries 150 m³/h: Ø125 since that size is in the standard models.
+    assert_eq!(r["model"], "SQ600-125");
     assert_eq!(r["handles"].as_array().unwrap().len(), 4);
     let r = s.execute("airterminaladd", &json!({"space": sp["handle"], "rows": 1, "cols": 3, "type": "linear"})).unwrap();
     assert_eq!(r["flow"], 200.0);

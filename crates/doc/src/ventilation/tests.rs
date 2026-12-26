@@ -118,6 +118,8 @@ fn standard_models_are_valid_and_the_smallest_fitting_one_is_chosen() {
     let models = standard_air_terminal_models();
     assert!(models.iter().all(|m| m.validate().is_ok()));
     let pick = |k, f| smallest_model_for(&models, k, f).map(|m| m.name);
+    let neck = |f| smallest_model_for(&models, TerminalKind::SquareCeiling, f).filter(|m| m.max_flow_m3h >= f).map(|m| m.neck_mm).unwrap();
+    assert!(neck(150.0) < neck(151.0), "a small flow takes the smaller connection");
     assert_eq!(pick(TerminalKind::SquareCeiling, 250.0).as_deref(), Some("SQ600-160"));
     assert_eq!(pick(TerminalKind::SquareCeiling, 251.0).as_deref(), Some("SQ600-200"));
     assert_eq!(pick(TerminalKind::Round, 120.0).as_deref(), Some("RD160"));
