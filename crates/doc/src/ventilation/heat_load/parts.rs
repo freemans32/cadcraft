@@ -4,7 +4,9 @@
 use cadcraft_geom::{Bounds2, Vec2, point_in_polygon};
 use serde::{Deserialize, Serialize};
 
-use super::{DoorKind, Frame, FloorOver, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, Hole, OpeningHeat, Rooms, UsedCoefficients, ValueSource, Walls};
+use super::{
+    DoorKind, FloorOver, Frame, Glazing, HeatLoad, HeatLoadSettings, HeatMethod, Hole, OpeningHeat, Rooms, UsedCoefficients, ValueSource, Walls,
+};
 use crate::{OpeningParams, WallStyle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

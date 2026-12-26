@@ -1859,8 +1859,8 @@
 	Raw earth 600	Terre crue 600
 	Raw earth wall (rammed earth, cob or adobe), 600 mm by default: change its thickness, and add a render on either face if wanted	Mur en terre crue (pisé, bauge ou adobe), 600 mm par défaut : changez son épaisseur, et ajoutez un enduit sur une face ou sur les deux si besoin
 	Battens, ventilated air gap	Liteaux, lame d'air ventilée
-	Studs 145 + wood fibre	Montants 145 + laine de bois
-	Wood fibre 45 in the metal studs	Laine de bois 45 dans l'ossature acier
+	Studs 145 + wood fibre	Montants 145 + fibre de bois
+	Wood fibre 45 in the metal studs	Fibre de bois 45 dans l'ossature acier
 	Raw earth	Terre crue
 	Partition 72/48	Cloison 72/48
 	Partition 98/48	Cloison 98/48
@@ -5097,7 +5097,7 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Type to search	Tapez pour chercher
 	Layer {n} of the {t} mm walls	Couche {n} des murs de {t} mm
 	Exterior render	Enduit extérieur
-	Clay brick	Brique
+	Clay brick	Brique creuse
 	Concrete block	Parpaing
 	Concrete	Béton
 	Stone	Pierre
@@ -6724,3 +6724,106 @@ echo	Save As will suggest {a}	Enregistrer sous proposera {a}
 	Select an image directly	Sélectionnez directement une image
 	Choose a room label block	Choisissez un bloc d'étiquette de pièce
 echo	{a} m² of walls give onto a closed zone without a room ({b} m²): counted as the outside	{a} m² de murs donnent sur une zone fermée sans local ({b} m²) : comptés comme l'extérieur
+	Outer wall	Mur extérieur
+	Wall to an unheated room	Mur vers un local non chauffé
+	Wall to a cooler room	Mur vers un local moins chauffé
+	layers of the plan	couches du plan
+	year: {y}	année : {y}
+	your choice	votre choix
+	not described	non décrit
+	not drawn	non dessiné
+	The express method counts the volume and its G only, not the parts one by one.	La méthode express compte seulement le volume et son G, pas les parois une par une.
+	Opens {s}	Ouvre {s}
+	A style is drawn there, but the material of one of its layers is not known: open the style to see which.	Un style est dessiné là, mais la matière d'une de ses couches est inconnue : ouvrez le style pour voir laquelle.
+	Type a U: {p}	Saisir un U : {p}
+	For every outer wall, in place of their layers.	Pour tous les murs extérieurs, à la place de leurs couches.
+	For all the parts of this kind whose layers are not known.	Pour toutes les parois de ce genre dont les couches ne sont pas connues.
+	The year is of no use here: every part is described.	L'année ne sert à rien ici : toutes les parois sont décrites.
+	The year is used here for: {what}	L'année sert ici pour : {what}
+	thermal bridges	ponts thermiques
+	the G of the express method	le G de la méthode express
+	No roof slab whose layers are known over {a} m² of rooms: the roof takes the value of the year ({y}).	Pas de dalle de toiture aux couches connues au-dessus de {a} m² de locaux : le toit prend la valeur de l'année ({y}).
+	{w} m² of walls give onto a closed zone of {a} m² without a room: they are counted as outer walls.	{w} m² de murs donnent sur une zone fermée de {a} m² sans local : ils sont comptés comme des murs extérieurs.
+	See	Voir
+	Create the room	Créer le local
+	Other zones without a room: {n} ({w} m² of walls).	Autres zones sans local : {n} ({w} m² de murs).
+	The double-flow unit {n} is drawn, but no heat recovery is counted: give its efficiency in its Properties, or type it above.	La centrale double flux {n} est posée, mais aucune récupération de chaleur n'est comptée : donnez son rendement dans ses Propriétés, ou saisissez-le ci-dessus.
+	Several double-flow units are drawn, but no heat recovery is counted: choose the unit above, or type the efficiency.	Plusieurs centrales double flux sont posées, mais aucune récupération de chaleur n'est comptée : choisissez la centrale ci-dessus, ou saisissez le rendement.
+	unit {n}: {p} %	centrale {n} : {p} %
+	unit {n}: not given	centrale {n} : non donné
+	To choose	À choisir
+	Room created: give its name and its use, and say whether it is heated, in its Properties.	Local créé : donnez son nom et son usage, et dites s'il est chauffé, dans ses Propriétés.
+	The walls around this zone are not closed: draw the room with Space.	Les murs autour de cette zone ne sont pas fermés : dessinez le local avec Local.
+	What loses heat: walls, roof, floor, windows	Ce qui perd de la chaleur : murs, toit, sol, fenêtres
+	Settings	Réglages
+	Advanced settings	Réglages avancés
+	Works everything out again from the plan as it is now. It is done by itself when the plan changes, unless the plan is too large.	Recalcule tout d'après le plan tel qu'il est maintenant. Cela se fait tout seul quand le plan change, sauf si le plan est trop gros.
+	The plan has changed: refresh.	Le plan a changé : rafraîchissez.
+	R {r} m².K/W	R {r} m².K/W
+	ventilated: not counted, nor what is beyond	ventilée : non comptée, ni ce qui est au-delà
+	unknown material	matière inconnue
+	The U is read from the names of the layers: name the material, such as concrete, mineral wool or plasterboard.	Le U est lu dans le nom des couches : nommez la matière, par exemple béton, laine minérale ou plaque de plâtre.
+	U worked out: {u} W/(m².K)	U calculé : {u} W/(m².K)
+	Ventilation	Ventilation
+	The air handling unit, chosen before the heating load: a double-flow one gives back heat, which the load counts. Its efficiency is in its Properties.	La centrale de traitement d'air, choisie avant le bilan thermique : une double flux rend de la chaleur, que le bilan compte. Son rendement est dans ses Propriétés.
+	{step}: to choose	{step} : à choisir
+	Year, for the parts not described	Année, pour les parois non décrites
+	Envelope part	Paroi
+	Make-up (mm)	Composition (mm)
+	Where the U comes from	D'où vient le U
+	Type a U	Saisir un U
+	Insulating power	Pouvoir isolant
+	Heat recovery (%, maker's sheet)	Récupération de chaleur (%, fiche du fabricant)
+	Acoustic partition: two plasterboards each side of 48 mm metal studs	Cloison acoustique : deux plaques de plâtre de chaque côté de montants métalliques de 48 mm
+	Acoustic partition: two plasterboards each side of 70 mm metal studs with mineral wool	Cloison acoustique : deux plaques de plâtre de chaque côté de montants métalliques de 70 mm avec laine minérale
+	Acoustic partition: two plasterboards each side of 90 mm metal studs with mineral wool	Cloison acoustique : deux plaques de plâtre de chaque côté de montants métalliques de 90 mm avec laine minérale
+	Acoustic partition: two plasterboards each side of two separate rows of 48 mm metal studs with mineral wool	Cloison acoustique : deux plaques de plâtre de chaque côté de deux rangées séparées de montants métalliques de 48 mm avec laine minérale
+	Aluminium frame	Cadre en aluminium
+	Breather membrane	Pare-pluie
+	Cast concrete shear wall	Voile en béton banché
+	Cast in-place concrete wall	Mur en béton coulé sur place
+	Concrete strip foundation, 550 mm wide and 300 mm high	Semelle filante en béton, 550 mm de large et 300 mm de haut
+	Cut stone	Pierre de taille
+	Demountable partition: one 10 mm glass in a 72 mm aluminium frame, floor to ceiling	Cloison amovible : un verre de 10 mm dans un cadre en aluminium de 72 mm, du sol au plafond
+	Demountable partition: plasterboard sill on metal studs, one 10 mm glass in an aluminium frame above it	Cloison amovible : allège en plaques de plâtre sur montants métalliques, un verre de 10 mm dans un cadre en aluminium au-dessus
+	Demountable partition: plasterboard sill on metal studs, two 6 mm glasses in an aluminium frame above it	Cloison amovible : allège en plaques de plâtre sur montants métalliques, deux verres de 6 mm dans un cadre en aluminium au-dessus
+	Demountable partition: two 6 mm glasses 60 mm apart in a 72 mm aluminium frame, floor to ceiling	Cloison amovible : deux verres de 6 mm écartés de 60 mm dans un cadre en aluminium de 72 mm, du sol au plafond
+	Dressed stone with an air gap, mineral wool and plasterboard	Pierre de taille avec lame d'air, laine minérale et plaque de plâtre
+	Facing brick	Brique de parement
+	Facing brick on cast concrete with an EPS lining and plasterboard	Brique de parement sur béton banché, avec doublage en polystyrène et plaque de plâtre
+	Facing brick, air gap, concrete block, mineral wool and plasterboard	Brique de parement, lame d'air, parpaing, laine minérale et plaque de plâtre
+	Glass 10	Verre 10
+	Glass 6	Verre 6
+	Glazing above the sill	Vitrage au-dessus de l'allège
+	Hollow clay brick with an inside lining of mineral wool and plasterboard on metal studs	Brique creuse avec doublage intérieur en laine minérale et plaque de plâtre sur montants métalliques
+	Hollow concrete block partition, 100 mm	Cloison en parpaings creux de 100 mm
+	Hollow concrete block wall, 150 mm	Mur en parpaings creux de 150 mm
+	Hollow concrete block wall, 200 mm	Mur en parpaings creux de 200 mm
+	Partition: one 18 mm plasterboard each side of 48 mm metal studs with mineral wool	Cloison : une plaque de plâtre de 18 mm de chaque côté de montants métalliques de 48 mm avec laine minérale
+	Plaster block partition, 100 mm	Cloison en carreaux de plâtre de 100 mm
+	Plaster block partition, 50 mm	Cloison en carreaux de plâtre de 50 mm
+	Plaster block partition, 70 mm	Cloison en carreaux de plâtre de 70 mm
+	Plasterboard	Plaque de plâtre
+	Plasterboard partition on 48 mm metal studs with mineral wool	Cloison en plaques de plâtre sur montants métalliques de 48 mm avec laine minérale
+	Plasterboard partition on 70 mm metal studs with mineral wool	Cloison en plaques de plâtre sur montants métalliques de 70 mm avec laine minérale
+	Render	Enduit
+	Rendered cast concrete with an EPS lining and plasterboard	Béton banché enduit avec doublage en polystyrène et plaque de plâtre
+	Rendered clay brick with a mineral wool lining and plasterboard	Brique creuse enduite avec doublage en laine minérale et plaque de plâtre
+	Rendered concrete block with a bonded lining of expanded polystyrene and plasterboard	Parpaing enduit avec doublage collé en polystyrène expansé et plaque de plâtre
+	Rendered concrete block with a mineral wool lining and plasterboard	Parpaing enduit avec doublage en laine minérale et plaque de plâtre
+	Rendered hollow clay brick, mineral wool and plasterboard hung on vertical metal furring channels with top and bottom tracks	Brique creuse enduite, laine minérale et plaque de plâtre sur fourrures métalliques verticales avec lisses haute et basse
+	Rough stone with an air gap, mineral wool and plasterboard	Moellons avec lame d'air, laine minérale et plaque de plâtre
+	Rubble stone	Moellon de pierre
+	Service void	Vide technique
+	Solid facing brick wall	Mur en brique pleine de parement
+	Studs + mineral wool	Montants + laine minérale
+	Studs 145	Montants 145
+	Studs 145 + mineral wool	Montants 145 + laine minérale
+	Studs 48	Montants 48
+	Studs 48 + mineral wool	Montants 48 + laine minérale
+	Studs 70 + mineral wool	Montants 70 + laine minérale
+	Studs 90 + mineral wool	Montants 90 + laine minérale
+	Timber frame: cladding on battens, OSB, insulated studs, service void and plasterboard	Ossature bois : bardage sur tasseaux, OSB, montants isolés, vide technique et plaque de plâtre
+	Vapour control layer	Frein-vapeur
+	Ventilated air gap	Lame d'air ventilée
+	Refresh from the plan	Rafraîchir

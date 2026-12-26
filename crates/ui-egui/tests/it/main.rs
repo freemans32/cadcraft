@@ -37,6 +37,7 @@ mod flatpak_updates;
 mod gpu_origin_stability;
 mod gpu_viewport_stencil;
 mod hatch_ok_hint;
+mod heat_load_window;
 mod hidden_command_line;
 mod hidden_object_grips;
 mod hvac_takeoff_dialog;

@@ -3026,6 +3026,19 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
             }
         });
     }
+    if units.iter().all(|p| p.kind.recovers()) {
+        let given = units.iter().map(|u| u.recovery.map_or(String::new(), |r| format!("{}", (1000.0 * r).round() / 10.0))).collect::<Vec<_>>();
+        let given = shared(&given).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Heat recovery (%, maker's sheet)", |ui| {
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("ahu_recovery", &ids)), given).filter(|t| t != VARIES) {
+                if t.trim().is_empty() {
+                    action = edit("recovery", Value::Null);
+                } else if let Some(n) = number(Some(t), bad) {
+                    action = edit("recovery", json!(n / 100.0));
+                }
+            }
+        });
+    }
     let electric =
         shared(&units.iter().map(|e| e.electric_kw.map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Electrical power (kW)", |ui| {
