@@ -1485,11 +1485,16 @@ mod tests {
         let axis = unit.bottom_mm.unwrap() + unit.height_mm / 2.0;
         let (on, off): (Vec<f64>, Vec<f64>) = laid.values().partition(|low| (*low + 100.0 - axis).abs() < 1.0);
         assert_eq!((on.len(), off), (2, vec![cadcraft_doc::USUAL_DUCT_MM]), "the two runs that go to it, not the one far away; the one with an altitude keeps it");
-        // What a diffuser under the last one draws reaches that axis.
+        // The last one comes down from that axis onto the diffuser put under it: nothing is left open between them.
         let h = s.execute("airterminaladd", &json!({"at": [2000, -3000], "type": "squareCeiling"})).unwrap();
         let h = cadcraft_doc::Handle::parse_hex(h["handles"][0].as_str().unwrap()).unwrap();
-        let top = cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(0.0, f64::max);
-        assert!((top - axis).abs() < 1.0, "{top} {axis}");
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let over = |mine: bool| {
+            let points = scene.tris.iter().filter(move |t| (t.handle == h) == mine).flat_map(|t| t.p);
+            points.filter(|p| (p.x - 2000.0).hypot(p.y + 3000.0) < 150.0).map(|p| p.z)
+        };
+        let (top, foot, high) = (over(true).fold(0.0, f64::max), over(false).fold(f64::MAX, f64::min), over(false).fold(0.0, f64::max));
+        assert!(foot < top && top < axis && high > axis - 100.0, "{foot} {top} {high} {axis}");
     }
 
     /// A valve on a pipe shows around the pipe, as long as it is.
