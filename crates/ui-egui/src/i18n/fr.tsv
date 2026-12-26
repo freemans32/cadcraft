@@ -7286,3 +7286,30 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	Another insulant	Autre isolant (λ saisi)
 	From the name	D'après le nom
 	What insulates this layer, between its studs when it has some. The λ are orders of magnitude, to check against the product.	L'isolant de cette couche, entre ses montants quand elle en a. Les λ sont des ordres de grandeur, à vérifier sur le produit.
+	by the period, to check	selon l'année, à vérifier
+	Follow the period	Suivre l'année
+	By the period of the building, to check	Selon l'année du bâtiment, à vérifier
+	Moisture-resistant plasterboard	Plaque de plâtre hydrofuge
+	Fire-resistant plasterboard	Plaque de plâtre coupe-feu
+	Acoustic plasterboard	Plaque de plâtre phonique
+	High-hardness plasterboard	Plaque de plâtre haute dureté
+	Moisture resistant	Hydrofuge (verte)
+	Fire resistant	Coupe-feu (rose)
+	Acoustic	Phonique (bleue)
+	High hardness	Haute dureté (jaune)
+	Dry rooms, partitions and ceilings.	Pièces sèches : cloisons et plafonds.
+	Damp rooms: bathroom, kitchen, laundry. Not where water runs without a waterproofing.	Pièces humides : salle de bains, cuisine, buanderie. Pas là où l'eau ruisselle sans étanchéité.
+	Holds longer in a fire: ducts, boiler rooms, garages. The rating is that of the whole tested assembly.	Résiste plus longtemps au feu : gaines, chaufferies, garages. Le degré coupe-feu est celui de l'ouvrage entier essayé.
+	Lets less noise through: bedrooms, offices, between dwellings.	Laisse passer moins de bruit : chambres, bureaux, entre logements.
+	Takes knocks and holds what is hung on it: corridors, schools, stairs.	Encaisse les chocs et tient ce qu'on y accroche : couloirs, écoles, escaliers.
+	Select one window or several: a click on each, or a selection window around them.	Sélectionnez une ou plusieurs fenêtres : un clic sur chacune, ou une fenêtre de sélection autour.
+	Click the shutter in the list: every window selected takes it, and every door taken with them.	Cliquez sur le volet dans la liste : chaque fenêtre choisie le reçoit, et chaque porte prise avec elles.
+	With nothing selected, the shutter goes to the windows placed next.	Sans sélection, le volet va aux fenêtres posées ensuite.
+	How far it is open and the height of its box are set in the properties of the window; "No shutter" takes it away.	Son ouverture et la hauteur du coffre se règlent dans les propriétés de la fenêtre ; « Aucun volet » le retire.
+	Electric radiator	Radiateur électrique
+	Of the balance ({k})	Celui du bilan ({k})
+	Of the heating balance	Celui du bilan
+	The emitters of this room alone.	Les émetteurs de ce local seulement.
+	No single model is strong enough: place several.	Aucun modèle ne suffit seul : posez-en plusieurs.
+	Then click where it goes on the plan.	Cliquez ensuite à sa place sur le plan.
+	Place	Poser

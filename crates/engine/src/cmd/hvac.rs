@@ -190,6 +190,14 @@ fn space_options(cmd: &str, p: &Value, mut o: cadcraft_doc::SpaceOptions) -> Res
         Some(Value::Null) => o.area_m2 = None,
         Some(_) => o.area_m2 = positive_param(cmd, p, "area")?,
     }
+    match p.get("emitter") {
+        None => {}
+        Some(v) if v.is_null() || v.as_str() == Some("auto") => o.emitter = None,
+        Some(v) => {
+            let kind = serde_json::from_value(v.clone()).map_err(|_| bad(cmd, "`emitter` is radiators, underfloor, units, electric or auto"))?;
+            o.emitter = Some(kind);
+        }
+    }
     if let Some(name) = str_param(p, "dwelling") {
         o.dwelling = name.trim().to_string();
     }
@@ -1094,6 +1102,7 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
             "dwelling",
             "selfAdjusting",
             "hood",
+            "emitter",
             "ceilingHeight",
             "winterTemp",
             "summerTemp",

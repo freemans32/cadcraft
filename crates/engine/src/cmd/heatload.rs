@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
          `letter;altitude up to;°C`: sets outdoorTemp from the department and altitude), period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference; null: not given, see supposed), roof?: none (a heated level above)|attic|flat, groundFloor? (the floor loses) (null: not chosen, see notCounted), floorOver?: outside|crawlSpace|ground (what that floor stands over: its U is then Ue of the 3CL-DPE method, § 3.2.2), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
-         infiltration? (volumes an hour), recovery? (0 to 0.95, typed; null: that of the only double-flow unit drawn, 0 without one), recoveryUnit? (the name of the double-flow unit whose recovery is taken, among several; null: none chosen), airAdded? (with recovery, true: the air that leaks in is added to the fresh air; false: the larger of the two, the default), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
+         infiltration? (volumes an hour), recovery? (0 to 0.95, typed; null: that of the only double-flow unit drawn, 0 without one), recoveryUnit? (the name of the double-flow unit whose recovery is taken, among several; null: none chosen), airAdded? (with recovery, true: the air that leaks in is added to the fresh air; false: the larger of the two, the default), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units|electric (a room can have its own: spaceedit emitter), flowTemp? returnTemp? (°C of the water, default 45/40), \
          wallU? wallUForAll? (true: wallU for the walls whose style's layers are known too) innerU? (inner walls whose layers are not known) roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
          volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, cooler (m² of walls to rooms heated less), coolerW, roofW, floorW, bridgesW, \
@@ -202,6 +202,16 @@ fn recovery_from(cmd: &str, p: &Value, s: &mut HeatLoadSettings) -> Result<()> {
     Ok(())
 }
 
+/// A figure typed for the air leaking in is kept; `null` gives that of the period back.
+fn infiltration_from(cmd: &str, p: &Value, s: &mut HeatLoadSettings) -> Result<()> {
+    if p.get("infiltration").is_some_and(Value::is_null) {
+        s.infiltration_by_period = true;
+    } else if let Some(v) = number(cmd, p, "infiltration")? {
+        (s.infiltration_ach, s.infiltration_by_period) = (v, false);
+    }
+    Ok(())
+}
+
 /// The settings `p` gives, over `s`.
 pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSettings> {
     reject_unknown_params(cmd, p, KEYS)?;
@@ -261,12 +271,12 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
         "radiators" => Some(EmitterKind::Radiators),
         "underfloor" => Some(EmitterKind::Underfloor),
         "units" => Some(EmitterKind::Units),
+        "electric" => Some(EmitterKind::Electric),
         _ => None,
     })? {
         s.emitters.kind = k;
     }
     for (key, into) in [
-        ("infiltration", &mut s.infiltration_ach),
         ("reheat", &mut s.reheat_w_m2),
         ("unheatedB", &mut s.unheated_b),
         ("flowTemp", &mut s.emitters.flow_c),
@@ -276,6 +286,7 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
             *into = v;
         }
     }
+    infiltration_from(cmd, p, &mut s)?;
     recovery_from(cmd, p, &mut s)?;
     if let Some(t) = p.get("baseTemps") {
         let t = t.as_str().ok_or_else(|| bad(cmd, "baseTemps is a text."))?;
@@ -369,7 +380,7 @@ fn room_value(r: &RoomLoad) -> Value {
         "walls": r.walls_m2, "wallsFromStyles": r.walls_from_styles_m2, "windows": r.windows_m2, "doors": r.doors_m2, "unheated": r.unheated_m2, "cooler": r.cooler_m2, "coolerW": r.cooler_w, "roof": r.roof_m2, "floor": r.floor_m2,
         "wallsW": r.walls_w, "windowsW": r.windows_w, "doorsW": r.doors_w, "unheatedW": r.unheated_w, "roofW": r.roof_w, "floorW": r.floor_w,
         "bridgesW": r.bridges_w, "air": r.air_m3h, "airW": r.air_w, "reheatW": r.reheat_w, "total": r.total_w, "perM2": r.w_per_m2(),
-        "dwelling": r.dwelling, "emitter": r.emitter,
+        "dwelling": r.dwelling, "emitter": r.emitter, "ownEmitter": r.own_emitter,
     })
 }
 
@@ -516,23 +527,25 @@ fn run_cool(s: &mut Session, p: &Value) -> Result<Value> {
             .rooms
             .iter()
             .map(|r| {
-                let heat_w = heat.rooms.iter().find(|h| h.handle == r.handle).map_or(0.0, |h| h.total_w);
+                // A room that chose other emitters is proposed its unit for the cold alone.
+                let fed = |h: &&cadcraft_doc::RoomLoad| h.handle == r.handle && h.own_emitter.is_none_or(|k| k == EmitterKind::Units);
+                let heat_w = heat.rooms.iter().find(fed).map_or(0.0, |h| h.total_w);
                 cadcraft_doc::unit_for(&models, (settings.cooling.unit_kind, fluid), r.peak.total_w(), heat_w)
             })
             .collect();
         // The outdoor group: the building's peak of cold (the rooms do not all peak together) and its whole heating load.
-        let group = cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), load.peak_w, heat.total_w);
+        let group = cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), load.peak_w, heat.units_w(None));
         // A dwelling has its own outdoor unit: its peak and its heating load.
         let dwellings: Vec<Value> = load
             .dwellings
             .iter()
             .map(|dw| {
-                let heating = heat.dwellings.iter().find(|h| h.name == dw.name).map_or(0.0, |h| h.total_w);
+                let heating = heat.units_w(Some(&dw.name));
                 let unit = cadcraft_doc::unit_for(&models, (fluid.outdoor_kind(), fluid), dw.peak_w, heating).map(|m| m.name);
                 json!({ "name": dw.name, "rooms": dw.rooms, "peakHour": dw.peak_hour, "cooling": dw.peak_w, "heating": heating, "unit": unit })
             })
             .collect();
-        (units, json!({ "cooling": load.peak_w, "heating": heat.total_w, "unit": group.map(|m| m.name) }), json!(dwellings))
+        (units, json!({ "cooling": load.peak_w, "heating": heat.units_w(None), "unit": group.map(|m| m.name) }), json!(dwellings))
     };
     // The sun on the roof is a load as well: said when nobody chose what is above the rooms.
     let roof_left: Vec<&str> = if settings.roof == HeatRoof::None && !settings.roof_chosen { vec!["roof"] } else { Vec::new() };

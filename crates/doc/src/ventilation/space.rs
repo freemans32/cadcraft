@@ -107,6 +107,9 @@ pub struct SpaceOptions {
     /// Whether the room is cooled.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cooled: bool,
+    /// The emitters of this room alone; `None`: those of the heating load's settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emitter: Option<super::EmitterKind>,
     /// The heating load found by the last calculation, W, written on the label; `None`: not worked out.
     #[serde(default, rename = "heatLoad", skip_serializing_if = "Option::is_none")]
     pub heat_w: Option<f64>,
@@ -171,6 +174,7 @@ impl Default for SpaceOptions {
             summer_c: None,
             heated: true,
             cooled: true,
+            emitter: None,
             heat_w: None,
             cool_w: None,
         }

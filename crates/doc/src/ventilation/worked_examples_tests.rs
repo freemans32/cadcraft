@@ -41,6 +41,7 @@ fn made() -> HeatLoadSettings {
         roof_u: Some(0.25),
         floor_u: Some(0.4),
         bridges_u: Some(0.05),
+        infiltration_by_period: false,
         ..Default::default()
     }
 }

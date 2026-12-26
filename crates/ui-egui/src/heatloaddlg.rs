@@ -220,6 +220,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         EmitterKind::Radiators => "radiators",
         EmitterKind::Underfloor => "underfloor",
         EmitterKind::Units => "units",
+        EmitterKind::Electric => "electric",
     };
     let roof = match s.roof {
         HeatRoof::None => "none",
@@ -240,7 +241,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
         "emitter": emitter,
         "flowTemp": s.emitters.flow_c, "returnTemp": s.emitters.return_c,
-        "infiltration": s.infiltration_ach, "recovery": s.recovery_typed().then_some(s.recovery), "recoveryUnit": s.recovery_unit, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
+        "infiltration": (!s.infiltration_by_period).then_some(s.infiltration_ach), "recovery": s.recovery_typed().then_some(s.recovery), "recoveryUnit": s.recovery_unit, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
         "wallU": s.wall_u, "roofU": s.roof_u, "floorU": s.floor_u, "windowU": s.window_u, "doorU": s.door_u, "bridgesU": s.bridges_u,
         "expressG": s.express_g,
     });
@@ -427,6 +428,24 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, label: &str, value: &
     *value != before
 }
 
+/// The air leaking in: that of the period until a figure is typed, and said which.
+fn infiltration(ui: &mut egui::Ui, s: &mut HeatLoadSettings) -> bool {
+    let l = ui.label(crate::i18n::t("Air leaking in (volumes an hour)"));
+    let mut ch = false;
+    ui.horizontal(|ui| {
+        let mut v = s.infiltration();
+        if ui.add(egui::DragValue::new(&mut v).range(0.0..=20.0).speed(0.05)).labelled_by(l.id).changed() {
+            (s.infiltration_ach, s.infiltration_by_period, ch) = (v, false, true);
+        }
+        if s.infiltration_by_period {
+            ui.label(crate::tl!("by the period, to check"));
+        } else if ui.button(crate::tl!("Follow the period")).clicked() {
+            (s.infiltration_by_period, ch) = (true, true);
+        }
+    });
+    ch
+}
+
 /// The warm-up power after a setback, by how the heating is run, W/m²: orders of magnitude to check, for who does not know the figure.
 const REHEAT_USES: [(f64, &str); 3] = [
     (0.0, "Heating kept on, or restarted ahead"),
@@ -569,14 +588,8 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, load: 
         ch |= crate::heatparts::recovery(ui, s, load, air_units);
         ui.end_row();
         let e = &mut s.emitters;
-        ch |= combo(ui, "hl_emitter", "Emitters", &mut e.kind, &[EmitterKind::Radiators, EmitterKind::Underfloor, EmitterKind::Units], |k| {
-            crate::i18n::t(match k {
-                EmitterKind::Radiators => "Radiators",
-                EmitterKind::Underfloor => "Underfloor heating",
-                EmitterKind::Units => "Air units",
-            })
-        });
-        if e.kind != EmitterKind::Units {
+        ch |= combo(ui, "hl_emitter", "Emitters", &mut e.kind, &EmitterKind::ALL, |k| crate::i18n::t(k.label()));
+        if matches!(e.kind, EmitterKind::Radiators | EmitterKind::Underfloor) {
             next_field(ui, narrow);
             let l = ui.label(crate::tl!("Water flow / return (°C)"));
             // Both in one cell: a fifth column would be past the edge of the window.
@@ -628,7 +641,7 @@ fn advanced_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, recove
             crate::i18n::t(d.describe())
         });
         ui.end_row();
-        ch |= number(ui, "Air leaking in (volumes an hour)", &mut s.infiltration_ach, 0.0..=20.0, 0.05, "");
+        ch |= infiltration(ui, s);
         if recovery > 0.0 {
             next_field(ui, narrow);
             ch |= combo(ui, "hl_air", "Fresh air and leaks", &mut s.air_added, &[false, true], |both| {
@@ -868,6 +881,10 @@ fn cool_results_ui(
 /// What a room's emitters must give: radiators' catalogue power, or a floor's W/m² and surface temperature, in the warning colour when
 /// they can't give the load.
 fn emitter_ui(ui: &mut egui::Ui, e: &EmitterNeed) {
+    if let Some(w) = e.electric_w {
+        ui.label(format!("{w:.0} W"));
+        return;
+    }
     let text = match (e.radiators_dt50_w, e.floor_w_m2, e.floor_surface_c) {
         (Some(w), _, _) => crate::tf!("{w} W at ΔT 50", w = format!("{w:.0}")),
         (_, Some(q), Some(t)) => format!("{q:.0} W/m², {t:.1} °C"),
@@ -895,15 +912,69 @@ fn left_out_ui(ui: &mut egui::Ui, s: &HeatLoadSettings, load: Option<&HeatLoad>,
     ui.label(RichText::new(format!("⚠ {left}")).color(Tokens::get().warn));
 }
 
+/// What was asked on a room's row of the results.
+enum RowAsk {
+    /// Its emitters.
+    Emitter(cadcraft_doc::Handle, Option<EmitterKind>),
+    /// Place an electric radiator of this model.
+    Place(String),
+}
+
+/// The smallest wall convector of the drawing's models that gives `w` watts, else the strongest there is.
+fn electric_heater(models: &[cadcraft_doc::EquipmentModel], w: f64) -> Option<&cadcraft_doc::EquipmentModel> {
+    let convectors = || models.iter().filter(|m| m.kind == cadcraft_doc::EquipmentKind::Convector);
+    let gives = |m: &&cadcraft_doc::EquipmentModel| m.heating_kw.unwrap_or(0.0);
+    convectors()
+        .filter(|m| gives(m) * 1000.0 >= w)
+        .min_by(|a, b| gives(a).total_cmp(&gives(b)))
+        .or_else(|| convectors().max_by(|a, b| gives(a).total_cmp(&gives(b))))
+}
+
+/// The emitters of one room: chosen from a list, and what they must give.
+fn row_emitter(ui: &mut egui::Ui, r: &cadcraft_doc::RoomLoad, settings: EmitterKind, models: &[cadcraft_doc::EquipmentModel]) -> Option<RowAsk> {
+    let mut ask = None;
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            let balance = crate::tf!("Of the balance ({k})", k = crate::i18n::t(settings.label()));
+            let shown = r.own_emitter.map_or_else(|| balance.clone(), |k| crate::i18n::t(k.label()).to_string());
+            let list = egui::ComboBox::from_id_salt(("hl_room_emitter", r.handle)).width(120.0).selected_text(shown).show_ui(ui, |ui| {
+                for k in std::iter::once(None).chain(EmitterKind::ALL.map(Some)) {
+                    let label = k.map_or_else(|| balance.clone(), |k| crate::i18n::t(k.label()).to_string());
+                    if ui.selectable_label(r.own_emitter == k, label).clicked() {
+                        ask = Some(RowAsk::Emitter(r.handle, k));
+                    }
+                }
+            });
+            list.response.on_hover_text(crate::tl!("The emitters of this room alone."));
+            emitter_ui(ui, &r.emitter);
+        });
+        if let Some(m) = r.emitter.electric_w.and_then(|w| electric_heater(models, w)) {
+            let short = m.heating_kw.unwrap_or(0.0) * 1000.0 < r.total_w;
+            ui.horizontal(|ui| {
+                ui.label(crate::palettes::objects::model_label(&m.name));
+                if short {
+                    ui.label(RichText::new("!").color(Tokens::get().warn))
+                        .on_hover_text(crate::tl!("No single model is strong enough: place several."));
+                }
+                if ui.button(crate::tl!("Place")).on_hover_text(crate::tl!("Then click where it goes on the plan.")).clicked() {
+                    ask = Some(RowAsk::Place(m.name.clone()));
+                }
+            });
+        }
+    });
+    ask
+}
+
 /// `away`: the rooms are in the drawings attached to this one.
-fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
+fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool, models: &[cadcraft_doc::EquipmentModel]) -> Option<RowAsk> {
+    let mut ask = None;
     if l.rooms.is_empty() {
         ui.label(if away {
             crate::tl!("What this reads is in the attached storeys: open the drawing of each storey.")
         } else {
             crate::tl!("No heated room: draw the rooms with Space (Draw > HVAC > Space).")
         });
-        return;
+        return None;
     }
     egui::ScrollArea::both().max_height(320.0).show(ui, |ui| {
         egui::Grid::new("heatload_rooms").striped(true).num_columns(12).show(ui, |ui| {
@@ -927,7 +998,12 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
                 ui.label(format!("{:.0}", r.air_w));
                 ui.strong(format!("{:.0}", r.total_w));
                 ui.label(format!("{:.0}", r.w_per_m2()));
-                emitter_ui(ui, &r.emitter);
+                // The rooms of the attached storeys are chosen in their own drawing.
+                if away {
+                    emitter_ui(ui, &r.emitter);
+                } else {
+                    ask = row_emitter(ui, r, l.settings.emitters.kind, models).or(ask.take());
+                }
                 ui.end_row();
             }
         });
@@ -974,6 +1050,7 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
         ));
     }
     ui.label(crate::tl!("A heating power to size the emitters, not a regulatory thermal study."));
+    ask
 }
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
@@ -983,7 +1060,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     follow(app);
     let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal, mut floors, mut refresh) =
         (false, false, false, false, false, false, false, false, false);
-    let (mut style, mut ask) = (None, None);
+    let (mut style, mut ask, mut row) = (None, None, None);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
@@ -1051,7 +1128,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         "Writes a gbXML file, which most thermal and regulatory calculation programs read: the rooms, walls, windows, doors, floors and roofs with the U-values above. Calculates first, so that the file has these settings. No calculation program has opened such a file yet: check what it reads."
                     ))
                     .clicked();
-                let to_place = !st.cooling && st.settings.emitters.kind == EmitterKind::Radiators;
+                let wanted = |k| st.settings.emitters.kind == k || st.load.as_ref().is_some_and(|l| l.rooms.iter().any(|r| r.own_emitter == Some(k)));
+                let to_place = !st.cooling && wanted(EmitterKind::Radiators);
                 radiators |= to_place
                     && ui
                         .button(crate::tl!("Place the radiators"))
@@ -1069,7 +1147,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     list.response.labelled_by(l.id);
                     number(ui, "Height", &mut st.panel_height, 200.0..=2500.0, 10.0, " mm");
                 }
-                let floor = !st.cooling && st.settings.emitters.kind == EmitterKind::Underfloor;
+                let floor = !st.cooling && wanted(EmitterKind::Underfloor);
                 floors |= floor
                     && ui
                         .button(crate::tl!("Place the heated floor"))
@@ -1121,7 +1199,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units, st.winter_unknown);
             }
         } else if let Some(l) = &st.load {
-            results_ui(ui, l, st.away);
+            let electric = l.rooms.iter().any(|r| r.emitter.electric_w.is_some());
+            let models = app.session.doc().ok().filter(|_| electric).map(|d| d.available_equipment_models()).unwrap_or_default();
+            row = results_ui(ui, l, st.away, &models);
         }
     });
     if changed || refresh {
@@ -1136,6 +1216,20 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         crate::wallstyledlg::open_at(app, &style, slab);
     }
     crate::stepsline::go(app, step);
+    match row {
+        Some(RowAsk::Emitter(room, kind)) => {
+            if let Err(e) = app.run("spaceedit", json!({ "handles": [room.hex()], "emitter": kind }))
+                && let Some(st) = app.heat_load_dlg.as_mut()
+            {
+                (st.message, st.error) = (Some(e), true);
+            }
+        }
+        Some(RowAsk::Place(model)) => {
+            app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind: cadcraft_doc::EquipmentKind::Convector, model };
+            app.start("equipmentadd");
+        }
+        None => {}
+    }
     if calc {
         calculate(app);
     }

@@ -190,10 +190,14 @@ fn a_drawing_model_replaces_the_standard_one_of_its_name() {
     let mut d = Drawing::new_metric();
     let mut m = standard_air_terminal_models().into_iter().next().unwrap();
     m.max_flow_m3h = 300.0;
+    let name = m.name.clone();
     d.air_terminal_models.push(m);
     let all = d.available_air_terminal_models();
-    assert_eq!(all.iter().filter(|x| x.name == "SQ600-160").count(), 1);
-    assert_eq!(all.first().map(|x| x.max_flow_m3h), Some(300.0));
+    for pair in all.windows(2).filter(|p| p[0].kind == p[1].kind) {
+        assert!(pair[0].neck_mm <= pair[1].neck_mm, "{} before {}", pair[0].name, pair[1].name);
+    }
+    assert_eq!(all.iter().filter(|x| x.name == name).count(), 1);
+    assert_eq!(all.iter().find(|x| x.name == name).map(|x| x.max_flow_m3h), Some(300.0));
 }
 
 #[test]

@@ -410,7 +410,7 @@ impl crate::Drawing {
             let unheated_ua: f64 = env.unheated.iter().map(|w| w.0 * heat.unheated_wall_u(w.1, u.wall.value)).sum();
             let envelope_m2 = env.walls_m2() + env.windows_m2() + env.doors_m2() + roof.m2;
             let fresh = p.flow().unwrap_or(0.0);
-            let leak = heat.infiltration_ach * volume;
+            let leak = heat.infiltration() * volume;
             let mut r = RoomCooling {
                 handle: *h,
                 name: p.name.clone(),

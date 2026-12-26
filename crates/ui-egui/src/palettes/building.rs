@@ -121,6 +121,20 @@ pub(super) fn row_tip(
     if tip.is_empty() { clicked } else { resp.on_hover_text(tip).clicked() || clicked }
 }
 
+/// The "i" at the right of a section's header, which opens the help `help`.
+fn section_help(ui: &mut egui::Ui, header: &egui::Response, help: &'static str) {
+    let t = Tokens::get();
+    let i = Rect::from_center_size(pos2(ui.max_rect().right().min(ui.clip_rect().right()) - 14.0, header.rect.center().y), vec2(18.0, 18.0));
+    let ir = ui.interact(i, header.id.with("help"), Sense::click());
+    let colour = if ir.hovered() || ir.has_focus() { t.text } else { t.text_dim };
+    ui.painter().circle_stroke(i.center(), 7.5, Stroke::new(1.0, colour));
+    ui.painter().text(i.center(), egui::Align2::CENTER_CENTER, "i", egui::FontId::proportional(11.0), colour);
+    crate::icons::describe_control(ui, &ir, "Help", None, false);
+    if ir.clicked() {
+        hvachelp::request(ui.ctx(), help);
+    }
+}
+
 /// A wall style's components side by side, as wide as they are thick.
 fn paint_style(p: &egui::Painter, r: Rect, st: &cadcraft_doc::WallStyle) {
     let total = st.thickness().max(1e-9);
@@ -833,6 +847,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             });
             if shown.header_response.clicked() {
                 sections.set(&key, !open);
+            }
+            if title == "Shutters" {
+                section_help(ui, &shown.header_response, "Shutters");
             }
         };
         section(ui, "Levels", true, &mut |ui| level_action = levels_group(ui, &levels, &level_now, level_others));

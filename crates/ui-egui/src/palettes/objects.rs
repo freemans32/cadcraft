@@ -1985,6 +1985,20 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
     {
         prop_row(ui, "Note", |ui| read_only(ui, crate::i18n::t("Type the flow of the product's technical approval")));
     }
+    if spaces.iter().all(|p| p.options.heated) {
+        let own = shared(&spaces.iter().map(|p| format!("{:?}", p.options.emitter)).collect::<Vec<_>>())
+            .map(|_| spaces.first().and_then(|p| p.options.emitter));
+        let label = |k: Option<cadcraft_doc::EmitterKind>| crate::i18n::t(k.map_or("Of the heating balance", cadcraft_doc::EmitterKind::label));
+        prop_row(ui, "Emitters", |ui| {
+            egui::ComboBox::from_id_salt(("space_emitter", &ids)).selected_text(own.map_or(VARIES, label)).show_ui(ui, |ui| {
+                for k in std::iter::once(None).chain(cadcraft_doc::EmitterKind::ALL.map(Some)) {
+                    if ui.selectable_label(own == Some(k), label(k)).clicked() {
+                        action = edit("emitter", json!(k));
+                    }
+                }
+            });
+        });
+    }
     if spaces.iter().any(|p| p.room == RoomUse::Wc) {
         let mut on = spaces.iter().all(|p| p.options.multiple_wc);
         prop_row(ui, "Two toilets or more", |ui| {

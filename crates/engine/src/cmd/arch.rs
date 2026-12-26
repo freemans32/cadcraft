@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{points, bulges? (one per segment, as in a polyline: 0 straight, the tangent of a quarter of the arc's angle, at most 1 in absolute value, positive turning left) | centres? (one per segment: [x, y], the centre of its arc, the arc turning the short way round, or null for a straight one), closed?, style?, justification?: left|center|right, height? (mm)} → {handle}")
             .interactive(|s| Ok(Box::new(WallAddM::new(s)))),
         CommandSpec::new("wallstyleedit", "Wall Styles", run_wallstyleedit).params(
-            "{} → {styles, current} | {name, description?, components?: [{name, thickness (mm), insulant? (glassWool|rockWool|eps|xps|polyurethane|woodFibre|cellulose|cork|airGap), lambda? (W/(m.K), before the insulant and the name), pattern?, patternScale?, \
+            "{} → {styles, current} | {name, description?, components?: [{name, thickness (mm), insulant? (glassWool|rockWool|eps|xps|polyurethane|woodFibre|cellulose|cork|airGap), lambda? (W/(m.K), before the insulant and the name), board? (moistureResistant|fireResistant|acoustic|highHardness: names and colours the layer), pattern?, patternScale?, \
              patternAngle?, color?, priority?, function?: structure|insulation|finish|membrane|airGap, returnsAtOpenings?, studs? ({widthMm, spacingMm, lengthMm? (default: the wall's height), color?, doubled? (true: two side by side), doubleAboveMm? (doubled when the wall is higher than this)})}], \
              defaultHeight? (mm), copyFrom?} → {style, regenerated, kept} | {delete: name} | {name, rename: newName}",
         ),
@@ -657,7 +657,14 @@ pub(super) fn components_param(cmd: &str, p: &Value) -> Result<Option<Vec<WallCo
             if v.as_array().is_some_and(|a| a.len() > cadcraft_doc::MAX_WALL_COMPONENTS) {
                 return Err(bad(cmd, format!("a style has 1 to {} components", cadcraft_doc::MAX_WALL_COMPONENTS)));
             }
-            serde_json::from_value(v.clone()).map(Some).map_err(|e| bad(cmd, format!("`components`: {e}")))
+            let mut layers: Vec<WallComponent> = serde_json::from_value(v.clone()).map_err(|e| bad(cmd, format!("`components`: {e}")))?;
+            // A kind of board brings its name and colour, as it does from the styles window.
+            for c in &mut layers {
+                if let Some(b) = c.board {
+                    c.set_board(Some(b));
+                }
+            }
+            Ok(Some(layers))
         }
     }
 }

@@ -337,6 +337,10 @@ impl Drawing {
             .collect();
         let water = load.settings.emitters;
         for r in rooms {
+            // Not a room that is to be heated otherwise.
+            if !load.takes(r, crate::EmitterKind::Underfloor) {
+                continue;
+            }
             let Some((_, outline)) = self.space_outline(r.handle) else { continue };
             let own = ask.covering_of_slab.then(|| self.covering_under(&outline, storey)).flatten();
             let outline: Vec<Vec2> = outline.iter().map(|p| *p * mm).collect();

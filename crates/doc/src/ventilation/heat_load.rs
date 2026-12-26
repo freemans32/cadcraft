@@ -163,6 +163,21 @@ pub enum EmitterKind {
     Underfloor,
     /// The air units proposed with the cooling load.
     Units,
+    /// An electric radiator on the wall.
+    Electric,
+}
+
+impl EmitterKind {
+    pub const ALL: [EmitterKind; 4] = [EmitterKind::Radiators, EmitterKind::Underfloor, EmitterKind::Units, EmitterKind::Electric];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EmitterKind::Radiators => "Radiators",
+            EmitterKind::Underfloor => "Underfloor heating",
+            EmitterKind::Units => "Air units",
+            EmitterKind::Electric => "Electric radiator",
+        }
+    }
 }
 
 /// The emitters and the water they are fed with.
@@ -190,6 +205,9 @@ pub struct EmitterNeed {
     /// A heated floor: what each m² gives (85 % of the floor covered), W/m², and the floor's surface temperature for it, °C.
     pub floor_w_m2: Option<f64>,
     pub floor_surface_c: Option<f64>,
+    /// An electric radiator: the power it needs, W.
+    #[serde(default)]
+    pub electric_w: Option<f64>,
     /// Whether the emitters can give the load: water warmer than the room, a floor no warmer than 29 °C.
     pub enough: bool,
 }
@@ -215,6 +233,7 @@ pub fn emitter_need(e: &Emitters, load_w: f64, area_m2: f64, inside_c: f64) -> E
             EmitterNeed { floor_w_m2: Some(q), floor_surface_c: Some(surface), enough: surface <= FLOOR_SURFACE_MAX_C, ..EmitterNeed::default() }
         }
         EmitterKind::Units => EmitterNeed { enough: true, ..EmitterNeed::default() },
+        EmitterKind::Electric => EmitterNeed { electric_w: Some(load_w), enough: true, ..EmitterNeed::default() },
     }
 }
 
@@ -541,6 +560,10 @@ pub struct HeatLoadSettings {
     pub door: DoorKind,
     /// The outdoor air that leaks in, volumes an hour: the room loses the more of it and of its ventilation.
     pub infiltration_ach: f64,
+    /// Whether the air leaking in is that of the period of the building, nothing having been typed. Not said in a drawing of before this
+    /// choice existed: it keeps its figure.
+    #[serde(default)]
+    pub infiltration_by_period: bool,
     /// The heat recovered from the extracted air by a double-flow unit, 0 to 1: the value typed ([`crate::Drawing::recovery_used`] says the one counted).
     pub recovery: f64,
     /// Whether the user typed it, 0 included: until then it is that of the drawing's double-flow unit.
@@ -596,6 +619,7 @@ impl Default for HeatLoadSettings {
             frame: Frame::MetalBreak,
             door: DoorKind::Glazed,
             infiltration_ach: 0.5,
+            infiltration_by_period: true,
             recovery: 0.0,
             recovery_chosen: false,
             recovery_unit: None,
@@ -661,6 +685,19 @@ pub struct UsedCoefficients {
 }
 
 impl HeatLoadSettings {
+    /// The air leaking in that is counted, volumes an hour. By the period, orders of magnitude to check: no public table of it was found.
+    pub fn infiltration(&self) -> f64 {
+        if !self.infiltration_by_period {
+            return self.infiltration_ach;
+        }
+        match self.period {
+            BuildPeriod::Before1975 => 0.8,
+            BuildPeriod::From2006 => 0.3,
+            BuildPeriod::From2013 => 0.2,
+            _ => 0.5,
+        }
+    }
+
     /// Whether the roof, and the floor, are left out of the losses without the user having said that they lose nothing. The express
     /// method's G is that of the whole building: it leaves nothing out.
     pub fn not_counted(&self) -> (bool, bool) {
@@ -812,6 +849,9 @@ pub struct RoomLoad {
     pub total_w: f64,
     /// What its emitters must give.
     pub emitter: EmitterNeed,
+    /// The emitters chosen for this room alone; `None`: those of the settings.
+    #[serde(default)]
+    pub own_emitter: Option<EmitterKind>,
 }
 
 impl RoomLoad {
@@ -850,6 +890,22 @@ pub struct HeatLoad {
 }
 
 impl HeatLoad {
+    /// Whether room `r` is one for emitters of `kind`, which are being placed: the rooms that want them; when no room does (they are
+    /// asked for by name), every room that chose no other.
+    pub fn takes(&self, r: &RoomLoad, kind: EmitterKind) -> bool {
+        let wanted = self.settings.emitters.kind == kind || self.rooms.iter().any(|o| o.own_emitter == Some(kind));
+        match r.own_emitter {
+            Some(own) => own == kind,
+            None => !wanted || self.settings.emitters.kind == kind,
+        }
+    }
+
+    /// The heating the air units are asked for, W, of a dwelling or of all: not the rooms that chose to be heated otherwise.
+    pub fn units_w(&self, dwelling: Option<&str>) -> f64 {
+        let fed = |r: &&RoomLoad| r.own_emitter.is_none_or(|k| k == EmitterKind::Units);
+        self.rooms.iter().filter(fed).filter(|r| dwelling.is_none_or(|d| r.dwelling == d)).map(|r| r.total_w).sum()
+    }
+
     /// Whether the roof, and the floor, are left out of the losses without anybody having said that they lose nothing: as
     /// [`HeatLoadSettings::not_counted`], less what is under a drawn roof or a heated room of another storey.
     pub fn not_counted(&self) -> (bool, bool) {
@@ -990,6 +1046,7 @@ impl crate::Drawing {
                 volume_m3: volume,
                 inside_c: inside,
                 delta_t: dt,
+                own_emitter: p.options.emitter,
                 ..RoomLoad::default()
             };
             if let Some((_, env)) = envelopes.next() {
@@ -1064,7 +1121,7 @@ impl crate::Drawing {
                     envelope * c.bridges.value * dt
                 };
                 let fresh = p.flow().unwrap_or(0.0) * (1.0 - s.recovery);
-                let leak = s.infiltration_ach * volume;
+                let leak = s.infiltration() * volume;
                 r.air_m3h = s.air_counted(fresh, leak);
                 r.air_w = AIR_HEAT * r.air_m3h * dt;
                 (r.air_larger_w, r.air_added_w) = (AIR_HEAT * fresh.max(leak) * dt, AIR_HEAT * (fresh + leak) * dt);
@@ -1073,7 +1130,8 @@ impl crate::Drawing {
             }
             r.reheat_w = s.reheat_w_m2 * area;
             r.total_w = r.walls_w + r.windows_w + r.doors_w + r.unheated_w + r.cooler_w + r.roof_w + r.floor_w + r.bridges_w + r.air_w + r.reheat_w;
-            r.emitter = emitter_need(&s.emitters, r.total_w, area, inside);
+            let emitters = Emitters { kind: r.own_emitter.unwrap_or(s.emitters.kind), ..s.emitters };
+            r.emitter = emitter_need(&emitters, r.total_w, area, inside);
             if !r.dwelling.is_empty() {
                 match out.dwellings.iter_mut().find(|x| x.name == r.dwelling) {
                     Some(x) => {
