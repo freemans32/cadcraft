@@ -76,7 +76,8 @@ impl Face {
             Some(Face::Tiles)
         } else if has(&["carpet", "moquette"]) {
             Some(Face::Carpet)
-        } else if has(&["pvc", "vinyl", "lino", "rubber", "caoutchouc", "cork", "liège", "liege"]) {
+        } else if has(&["phenolic", "phénolique", "bakélis", "bakelis", "pvc", "vinyl", "lino", "rubber", "caoutchouc", "cork", "liège", "liege"])
+        {
             Some(Face::Sheet)
         } else if has(&["parquet", "laminate", "stratifi", "wood", "board", "timber", "bois", "plancher", "lame"]) {
             Some(Face::Boards)

@@ -50,6 +50,11 @@ pub fn standard_slab_styles() -> Vec<WallStyle> {
             heated(vec![concrete(120.0)]),
         ),
         style(
+            "Cold room floor panel",
+            "Sandwich panel to walk on: non-slip plywood under phenolic resin, foam, galvanised sheet",
+            crate::ColdPanel { faces: [crate::PANEL_SHEETS, 1], core: 0, thickness_mm: 100.0 }.layers(),
+        ),
+        style(
             "Steel deck roof, insulation 200, bitumen",
             "Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing",
             vec![bitumen(), wool(200.0), barrier(), c("Steel deck", 40.0, Structure)],

@@ -1528,6 +1528,23 @@ pub enum LayerResistance {
     Ventilated,
 }
 
+/// The λ of what is laid on a floor, by its name in lower case, W/(m.K): the screed as a loop of a heated floor takes it, the rest from the rules Th-Bât,
+/// « matériaux » (20 December 2017), §§ 2.4, 2.7 and 2.9.1.3; terrazzo, stone chips in cement, as concrete.
+fn floor_conductivity(name: &str) -> Option<f64> {
+    const FLOORS: [(&[&str], f64); 8] = [
+        (&["screed", "chape"], 1.2),
+        (&["tiles", "carrelage"], 1.04),
+        (&["carpet", "moquette"], 0.06),
+        (&["linoleum", "linoléum", "lino ", "rubber", "caoutchouc"], 0.17),
+        (&["cork", "liège", "liege"], 0.065),
+        (&["terrazzo"], 2.0),
+        (&["resin", "résine"], 0.20),
+        (&["pvc", "vinyl"], 0.25),
+    ];
+    let name = if name.trim() == "lino" { "linoleum" } else { name };
+    FLOORS.iter().find(|(words, _)| words.iter().any(|w| name.contains(w))).map(|(_, l)| *l)
+}
+
 /// What a layer named `name` resists ([`LayerResistance`]), `None` when its material is not known.
 pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
     use LayerResistance::*;
@@ -1541,6 +1558,12 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
         Fixed(0.0)
     } else if has(&["mineral wool", "laine", "wool"]) {
         Conductivity(if has(&["stud", "montant", "ossature"]) { 0.045 } else { 0.035 })
+    } else if has(&["polyurethane panel", "panneau polyur"]) {
+        // The foam of a sandwich panel, closed in by its sheets: 0.022 to 0.028 on makers' sheets.
+        Conductivity(0.026)
+    } else if has(&["steel sheet", "tôle"]) {
+        // Steel; stainless insulates a little more, which nothing this thin shows.
+        Conductivity(50.0)
     } else if has(&["eps", "polystyr", "pse"]) {
         Conductivity(0.038)
     } else if has(&["xps", "polyur", "pir", "pur"]) {
@@ -1557,6 +1580,9 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
         Conductivity(2.0)
     } else if has(&["render", "enduit", "mortier"]) {
         Conductivity(1.0)
+    } else if has(&["phenolic", "phénolique", "bakélis", "bakelis"]) {
+        // Birch plywood under a phenolic film, on makers' sheets.
+        Conductivity(0.17)
     } else if has(&["osb", "timber", "bois", "wood", "cladding", "bardage", "parquet", "laminate", "stratifi"]) {
         Conductivity(0.13)
     } else if has(&["stone", "pierre"]) {
@@ -1570,30 +1596,8 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
     } else if has(&["steel deck", "bac acier"]) {
         // The same, § 2.8: steel. The air in the ribs of the deck is not counted.
         Conductivity(50.0)
-    } else if has(&["screed", "chape"]) {
-        // What a loop of a heated floor takes for its screed.
-        Conductivity(1.2)
-    } else if has(&["tiles", "carrelage"]) {
-        // The same rules, § 2.4: the densest fired clay.
-        Conductivity(1.04)
-    } else if has(&["carpet", "moquette"]) {
-        // The same, § 2.9.1.3: floor coverings.
-        Conductivity(0.06)
-    } else if has(&["linoleum", "linoléum", "lino "]) || n.trim() == "lino" {
-        Conductivity(0.17)
-    } else if has(&["rubber", "caoutchouc"]) {
-        Conductivity(0.17)
-    } else if has(&["cork", "liège", "liege"]) {
-        Conductivity(0.065)
-    } else if has(&["terrazzo"]) {
-        // Stone chips in cement: as concrete.
-        Conductivity(2.0)
-    } else if has(&["resin", "résine"]) {
-        // The same, § 2.7: epoxy.
-        Conductivity(0.20)
-    } else if has(&["pvc", "vinyl"]) {
-        // The same: a plastic one.
-        Conductivity(0.25)
+    } else if let Some(l) = floor_conductivity(&n) {
+        Conductivity(l)
     } else if has(&["stud", "montant"]) {
         Conductivity(0.13)
     } else {

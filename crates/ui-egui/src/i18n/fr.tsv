@@ -5957,6 +5957,24 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	Linoleum or PVC sheet	Lés de linoléum ou de PVC
 	Puts a covering on top of the slab, in place of the one it has.	Pose un revêtement sur la dalle, à la place de celui qu'elle a.
 	Floor covering puts tiles, a wooden floor, carpet, linoleum, PVC, stone, resin… on top, at a usual thickness you can change.	« Revêtement de sol » pose sur le dessus un carrelage, un parquet, une moquette, un linoléum, un sol PVC, une pierre, une résine… à une épaisseur courante que vous pouvez changer.
+	Cold room panel, polyurethane	Panneau de chambre froide, polyuréthane
+	Cold room panel, polystyrene	Panneau de chambre froide, polystyrène
+	Sandwich panel: a metal sheet on each side of polyurethane foam	Panneau sandwich : une tôle de chaque côté d'une mousse polyuréthane
+	Sandwich panel: a metal sheet on each side of polystyrene foam	Panneau sandwich : une tôle de chaque côté d'un polystyrène
+	Painted steel sheet	Tôle acier peinte
+	Galvanised steel sheet	Tôle acier galvanisé
+	Stainless steel sheet	Tôle inox
+	Polyurethane panel foam	Mousse de panneau polyuréthane
+	Polystyrene panel foam	Mousse de panneau polystyrène
+	Sheet, outer face	Tôle, face extérieure
+	Sheet, inner face	Tôle, face intérieure
+	Foam	Mousse
+	Panel thickness (mm)	Épaisseur du panneau (mm)
+	Cold room floor panel	Panneau de sol de chambre froide
+	Sandwich panel to walk on: non-slip plywood under phenolic resin, foam, galvanised sheet	Panneau sandwich de sol : contreplaqué bakélisé antidérapant, mousse, tôle galvanisée
+	Non-slip phenolic plywood	Contreplaqué bakélisé antidérapant
+	Underside	Face du dessous
+	A cold room panel has its choices above the layers: the face of each side, the foam and the whole thickness. The floor of a cold room is one of the slab styles.	Un panneau de chambre froide a ses choix au-dessus des couches : la face de chaque côté, la mousse et l'épaisseur totale. Le sol d'une chambre froide est l'un des styles de dalles.
 	Bare concrete floor	Plancher en béton nu
 	Concrete floor on rigid insulation	Plancher en béton sur isolant rigide
 	Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing	Toiture chaude sur bac acier : pare-vapeur, laine minérale et étanchéité bitume

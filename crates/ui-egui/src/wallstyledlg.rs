@@ -200,6 +200,65 @@ fn conductivity(ui: &mut egui::Ui, c: &WallComponent) {
     ui.label(text);
 }
 
+/// The covering put on top of a slab style.
+fn floor_covering(ui: &mut egui::Ui, style: &mut WallStyle) {
+    let menu = ui.menu_button(crate::tl!("Floor covering"), |ui| {
+        for c in cadcraft_doc::floor_coverings() {
+            if ui.button(crate::i18n::t(&c.name)).clicked() {
+                cadcraft_doc::set_floor_covering(style, c);
+                ui.close();
+            }
+        }
+    });
+    menu.response.on_hover_text(crate::tl!("Puts a covering on top of the slab, in place of the one it has."));
+}
+
+/// The face of each side, the foam and the thickness of a cold room panel, wall or floor (`slab`); nothing for another style.
+fn cold_panel(ui: &mut egui::Ui, style: &mut WallStyle, slab: bool) {
+    let Some(was) = cadcraft_doc::ColdPanel::of(style) else { return };
+    let mut p = was;
+    let pick = |ui: &mut egui::Ui, label: &'static str, names: &[&'static str], at: &mut usize| {
+        let l = ui.label(crate::i18n::t(label));
+        let shown = crate::i18n::t(names.get(*at).copied().unwrap_or_default());
+        let combo = egui::ComboBox::from_id_salt(("wallstyle_panel", label)).selected_text(shown).width(170.0).show_ui(ui, |ui| {
+            for (i, n) in names.iter().enumerate() {
+                ui.selectable_value(at, i, crate::i18n::t(n));
+            }
+        });
+        combo.response.labelled_by(l.id);
+    };
+    egui::Grid::new("wallstyle_panel").num_columns(4).show(ui, |ui| {
+        let faces = &cadcraft_doc::PANEL_FACES;
+        let sheets = &faces[..cadcraft_doc::PANEL_SHEETS];
+        let [first, second] = &mut p.faces;
+        if slab {
+            pick(ui, "Top face", faces, first);
+            pick(ui, "Underside", sheets, second);
+        } else {
+            pick(ui, "Sheet, outer face", sheets, first);
+            pick(ui, "Sheet, inner face", sheets, second);
+        }
+        ui.end_row();
+        pick(ui, "Foam", &cadcraft_doc::PANEL_CORES, &mut p.core);
+        let l = ui.label(crate::tl!("Panel thickness (mm)"));
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut p.thickness_mm).speed(1.0).range(20.0..=400.0)).labelled_by(l.id);
+            ui.menu_button(crate::tl!("Usual sizes"), |ui| {
+                for mm in cadcraft_doc::PANEL_SIZES_MM {
+                    if ui.button(format!("{mm:.0} mm")).clicked() {
+                        p.thickness_mm = mm;
+                        ui.close();
+                    }
+                }
+            });
+        });
+        ui.end_row();
+    });
+    if p != was {
+        p.apply(style);
+    }
+}
+
 /// The layers of the style as a table; true when a layer was added, moved or removed.
 fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
     let mut remove = None;
@@ -406,17 +465,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     ui.add_space(4.0);
                     ui.strong(if slab { crate::tl!("Layers, from the top down") } else { crate::tl!("Layers, from one face to the other") });
                     if slab {
-                        ui.menu_button(crate::tl!("Floor covering"), |ui| {
-                            for c in cadcraft_doc::floor_coverings() {
-                                if ui.button(crate::i18n::t(&c.name)).clicked() {
-                                    cadcraft_doc::set_floor_covering(d, c);
-                                    ui.close();
-                                }
-                            }
-                        })
-                        .response
-                        .on_hover_text(crate::tl!("Puts a covering on top of the slab, in place of the one it has."));
+                        floor_covering(ui, d);
                     }
+                    cold_panel(ui, d, slab);
                     layers(ui, d, &patterns);
                     studs(ui, d);
                     pieces(ui, d);
