@@ -454,8 +454,9 @@ fn style_key(s: Style) -> &'static str {
     }
 }
 
-/// The menu of the level shown and of what is done with the others, for a drawing that has levels. Returns the command chosen.
-fn level_menu(ui: &mut egui::Ui, doc: &cadcraft_doc::Drawing) -> Option<(&'static str, Value)> {
+/// The menu of the level shown, of what is done with the others and of the level the selected objects go to, for a drawing that has levels.
+/// Returns the command chosen.
+fn level_menu(ui: &mut egui::Ui, doc: &cadcraft_doc::Drawing, selected: &[cadcraft_doc::Handle]) -> Option<(&'static str, Value)> {
     use cadcraft_doc::OtherLevels;
     let (mut levels, now) = (doc.levels().to_vec(), &doc.level_view);
     if levels.is_empty() {
@@ -481,6 +482,19 @@ fn level_menu(ui: &mut egui::Ui, doc: &cadcraft_doc::Drawing) -> Option<(&'stati
                 chosen = Some(("levelview", json!({ "others": o.name() })));
             }
         }
+        ui.separator();
+        ui.add_enabled_ui(!selected.is_empty(), |ui| {
+            ui.menu_button(crate::tl!("Put the selection on a level"), |ui| {
+                for name in levels.iter().map(|l| l.name.as_str()).chain([""]) {
+                    if ui.button(if name.is_empty() { crate::tl!("No level") } else { name }).clicked() {
+                        let handles: Vec<String> = selected.iter().map(|h| h.hex()).collect();
+                        chosen = Some(("levelset", json!({ "handles": handles, "level": name })));
+                    }
+                }
+            })
+            .response
+            .on_disabled_hover_text(crate::tl!("Select the objects of the storey in the plan first."));
+        });
     })
     .response
     .on_hover_text(crate::tl!("Level shown"));
@@ -579,10 +593,15 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         })
         .0
         .on_hover_text(crate::tl!("Visual style"));
-        level = app.session.doc().ok().and_then(|d| level_menu(ui, d));
+        level = app.session.doc().ok().and_then(|d| level_menu(ui, d, &app.session.selection()));
     });
-    if let Some(Err(e)) = level.map(|(id, p)| app.run(id, p)) {
-        app.session.echo(e);
+    if let Some((id, p)) = level {
+        let name = p["level"].as_str().filter(|n| !n.is_empty()).map_or_else(|| crate::tl!("No level").to_string(), str::to_string);
+        match app.run(id, p) {
+            Ok(r) if id == "levelset" => app.session.echo(crate::tf!("{n} objects put on: {level}.", n = r["changed"].as_u64().unwrap_or(0), level = name)),
+            Ok(_) => {}
+            Err(e) => app.session.echo(e),
+        }
     }
     if let Some(change) = sun_change {
         let (shown, kept) = match change {

@@ -5185,6 +5185,9 @@ echo	In a facade, this kind of dimension, leaders, hatches and blocks lie in the
 echo	{a} object(s) can't move up or down yet and stay at their height.	{a} objet(s) ne peuvent pas encore monter ou descendre et restent à leur hauteur.
 echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.	{a} objet(s) ne peuvent pas encore se placer dans un plan incliné et restent dans le plan au sol.
 	Level shown	Niveau affiché
+	Put the selection on a level	Mettre la sélection sur un niveau
+	Select the objects of the storey in the plan first.	Sélectionnez d'abord les objets de l'étage sur le plan.
+	{n} objects put on: {level}.	{n} objets mis sur : {level}.
 	All levels	Tous les niveaux
 	Other levels	Autres niveaux
 	Other Levels	Autres niveaux

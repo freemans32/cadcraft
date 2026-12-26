@@ -34,7 +34,7 @@ pub const MAX_ITEMS: usize = 4_000_000;
 /// Sides of the polygon a round duct or pipe is drawn with.
 const ROUND_SIDES: usize = 16;
 /// Height of a terminal, mm.
-const TERMINAL_MM: f64 = 100.0;
+pub(crate) const TERMINAL_MM: f64 = 100.0;
 /// The altitude of a run or a terminal nothing places, mm (as the IFC export).
 pub const DEFAULT_ALTITUDE_MM: f64 = cadcraft_doc::USUAL_ALTITUDE_MM;
 /// The extended data of the reference of a 2D drawing of a view: it belongs to the plan and stands in no scene.
@@ -878,7 +878,7 @@ impl Scene {
             self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
         } else if let Some((mut p, a, b)) = d.duct_ends(h) {
             p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
-            self.duct(&p, (a, b), &looks.joined, mm, (k, h));
+            self.duct(&p, (a, b), (&looks.joined, looks.mounts.necks.get(&h).copied().unwrap_or_default()), mm, (k, h));
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
                 Some(rise) => self.trunking_rise(&p, &world, rise, mm, (k, h)),

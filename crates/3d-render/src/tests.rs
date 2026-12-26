@@ -1210,3 +1210,29 @@ fn the_top_of_a_slab_is_its_top_layer() {
     assert_eq!(top(Some("STRIPS"), Some("epdm"), None), of("epdm"));
     assert_eq!(top(Some("GRAVEL"), None, Some("epdm")), of("epdm"));
 }
+
+/// A round duct that ends over a diffuser bends down onto its neck, from either of its ends, and leaves nothing beyond it.
+#[test]
+fn a_duct_bends_down_to_its_diffuser() {
+    use cadcraft_doc::{AirDirection, DuctParams, HvacUnits, TerminalKind, TerminalParams, standard_air_terminal_models};
+    let model = standard_air_terminal_models().into_iter().find(|m| m.kind == TerminalKind::SquareCeiling).unwrap();
+    for (flexible, low, from_it) in [(true, 2600.0, false), (false, 2600.0, true), (true, 3000.0, true), (false, 3000.0, false)] {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        let units = HvacUnits::of(&d);
+        let wide = model.neck_mm;
+        let duct = DuctParams { level_mm: Some(low), flexible, ..DuctParams::of_size(wide, None, units).unwrap() };
+        let t = TerminalParams { model: model.clone(), flow_m3h: 50.0, air: AirDirection::Supply, label_height_mm: 100.0, bottom_mm: Some(2500.0), units };
+        d.add_air_terminal(&Space::Model, Common::default(), &t, Vec2::ZERO, 0.0).unwrap();
+        let far = Vec2::new(-2000.0, 0.0);
+        let (a, b) = if from_it { (Vec2::ZERO, far) } else { (far, Vec2::ZERO) };
+        let h = d.add_duct(&Space::Model, Common::default(), duct, a, b).unwrap();
+        let s = Scene::of_model(&d);
+        let points = || s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p);
+        let foot = points().map(|p| p.z).fold(f64::MAX, f64::min);
+        assert!(foot > 2500.0 && foot < 2600.0, "on the neck: {foot}");
+        assert!(points().filter(|p| p.z < foot + 5.0).all(|p| p.x.hypot(p.y) < wide * 0.6), "not over the neck");
+        assert!(points().all(|p| p.x < wide * 0.6 && p.y.abs() < wide * 0.6), "beyond the diffuser");
+        assert!(points().any(|p| p.x < -1990.0 && p.z > low + wide * 0.9), "its other end moved");
+    }
+}

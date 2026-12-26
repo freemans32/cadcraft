@@ -11,6 +11,7 @@ use cadcraft_doc::{
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::of;
+use crate::mounts::{Neck, Necks};
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Scene};
 use crate::trays::Mouth;
 
@@ -96,6 +97,28 @@ impl Line<'_> {
 
     fn on(&self, x: f64) -> Station {
         Station::at(self.world(Vec2::new(x, 0.0), (self.height)(x)))
+    }
+
+    /// From one end of the straight part down to the neck of a diffuser: an elbow, then straight down. `wide`: the neck's width for 1 of the duct's.
+    fn down_to(&self, n: &Neck, at_end: bool, unit: f64, wide: f64) -> Vec<Station> {
+        const RINGS: usize = 6;
+        let (x, way) = if at_end { (self.span.1, 1.0) } else { (self.span.0, -1.0) };
+        let (r, z, low) = (n.radius_mm * unit, (self.height)(x), n.low_mm * unit);
+        let foot = x + way * r;
+        // The duct may end a little beside the middle of the diffuser.
+        let beside = n.at - (self.a + self.dir * foot);
+        let at = |x: f64, z: f64, t: f64, k: f64| Station { wide: k, tall: k, ..Station::at((self.a + self.dir * x + beside * t).to3(z)) };
+        let mut out: Vec<Station> = (1..=RINGS)
+            .map(|k| k as f64 / RINGS as f64)
+            .map(|t| (t, (t * FRAC_PI_2).sin_cos()))
+            .map(|(t, (sin, cos))| at(x + way * r * sin, z - r * (1.0 - cos), t, 1.0 + (wide - 1.0) * (2.0 * t - 1.0).max(0.0)))
+            .collect();
+        let drop = z - r - low;
+        if drop > unit {
+            // A hair off the vertical, so that its section does not turn about it.
+            out.push(at(foot + way * drop * 0.01, low, 1.0, wide));
+        }
+        out
     }
 
     /// The places a section is put at, from its start to its end; `mitred`: an elbow is a sharp corner.
@@ -310,7 +333,7 @@ impl Scene {
         self.carry(&[at(x - wide / 2.0), at(x + wide / 2.0)], section, true, ink);
     }
 
-    pub(crate) fn duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), joined: &[DuctEnd], mm: f64, ink: (Ink, Handle)) {
+    pub(crate) fn duct(&mut self, p: &DuctParams, (a, b): (Vec2, Vec2), (joined, necks): (&[DuctEnd], Necks), mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         let (w, t) = match p.shape {
             DuctShape::Round => (p.diameter_mm, p.diameter_mm),
@@ -343,6 +366,9 @@ impl Scene {
             p.jogs.iter().flat_map(|j| j.elbows_mm()).chain(p.steps.iter().flat_map(|s| [s.at_mm, s.at_mm + s.shift_mm.abs()])).map(u).collect();
         let mut span = p.straight_range();
         let mut cones = slanted_ends(p, &mut span);
+        let far = span.1;
+        span.0 += necks[0].map_or(0.0, |n| u(n.radius_mm));
+        span.1 -= necks[1].map_or(0.0, |n| u(n.radius_mm));
         if p.flexible {
             let n = ((span.1 - span.0) / u(45.0)).clamp(2.0, 160.0) as usize;
             bends.extend((1..n).map(|k| span.0 + (span.1 - span.0) * k as f64 / n as f64));
@@ -364,6 +390,10 @@ impl Scene {
         }
         let l = Line { a, dir: (b - a) / len, len, span, elbow: p.elbow, height: &height, bends, cones };
         let mut path = l.stations(1.0 / mm, false);
+        // Over the neck, a little wider than it.
+        let down = |n: Neck, at_end: bool| l.down_to(&n, at_end, 1.0 / mm, (n.wide_mm * 1.04 / w).clamp(0.5, 1.5));
+        path.splice(0..0, necks[0].into_iter().flat_map(|n| down(n, false)).rev().collect::<Vec<_>>());
+        path.extend(necks[1].into_iter().flat_map(|n| down(n, true)));
         if p.flexible {
             for s in path.iter_mut().step_by(2) {
                 (s.wide, s.tall) = (s.wide * 0.92, s.tall * 0.92);
@@ -386,7 +416,7 @@ impl Scene {
         let sloping = |x: f64| ((l.height)(x + u(wide)) - (l.height)(x - u(wide))).abs() > u(10.0);
         let joints = (0..MAX_RINGS)
             .map(|k| first + u(every) * k as f64)
-            .map(|x| if p.piece_from_end { span.1 - x } else { x })
+            .map(|x| if p.piece_from_end { far - x } else { x })
             .filter(|x| (span.0 + u(wide)..span.1 - u(wide)).contains(x));
         let ends = [(p.trim_start_mm, span.0), (p.trim_end_mm, span.1)].into_iter().filter(|e| e.0 > 0.0).map(|e| e.1);
         self.brush = of("steel");
