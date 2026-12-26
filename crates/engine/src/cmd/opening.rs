@@ -619,7 +619,7 @@ impl OpeningAddM {
         match (self.ask, &i, text.as_deref()) {
             (Ask::Type, _, Some(t)) => {
                 let kind = OpeningKind::parse(t).ok_or_else(|| other("Enter Door, DoubleDoor, Window or Bay."))?;
-                self.last = OpeningLastUsed { kind, style: OpeningStyle::Standard, leaf: None, size: None, ..self.last.clone() };
+                self.last = OpeningLastUsed { kind, style: OpeningStyle::Standard, leaf: None, shutter: None, size: None, ..self.last.clone() };
             }
             (Ask::Width, _, Some(t)) => {
                 let (_, h, sill) = self.last.size_mm();
