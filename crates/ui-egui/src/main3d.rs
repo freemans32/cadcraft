@@ -95,6 +95,8 @@ struct Main {
     from_plan: bool,
     /// A view to fit once the drawing area's size is known (yaw, pitch).
     refit: Option<(f64, f64)>,
+    /// Entering from the plan: the view keeps its middle and its scale.
+    from_zoom: bool,
     stamp: Option<u64>,
     scene: Arc<Scene>,
     style: Style,
@@ -308,6 +310,7 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     }
     if view.is_some() || !m.on {
         m.refit = Some((yaw, pitch));
+        m.from_zoom = !m.on;
     }
     m.on = true;
     m.plane_cmd = None;
@@ -737,7 +740,13 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let ppp = f64::from(ctx.pixels_per_point());
     let size = [(f64::from(rect.width()) * ppp).round().max(1.0) as u32, (f64::from(rect.height()) * ppp).round().max(1.0) as u32];
     if let Some((yaw, pitch)) = m.refit.take().or_else(|| m.cam.is_none().then_some(HOME)) {
-        m.cam = Some(Camera::fit(&m.scene, yaw, pitch, size[0], size[1]));
+        let mut c = Camera::fit(&m.scene, yaw, pitch, size[0], size[1]);
+        if std::mem::take(&mut m.from_zoom)
+            && let Some(plan) = plan_camera(app, size[1], c.target.z)
+        {
+            (c.target, c.scale) = (plan.target, plan.scale);
+        }
+        m.cam = Some(c);
     }
     if let (Some(at), Some(c)) = (m.aim.take(), &mut m.cam) {
         c.target = at;

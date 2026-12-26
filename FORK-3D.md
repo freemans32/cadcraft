@@ -224,3 +224,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 26 déc. 2026 : fusion de `perso` (`6938147dd`, `f886e1249`, `ff2d3a165` : revêtements de sol à choisir, panneaux et bilan de chambre froide). En 3D : le groupe de condensation et l'évaporateur (`unit_cooler`, `shapes.rs`), la moquette et les lés sur une dalle.
 - 26 déc. 2026 : fusion de `perso` (`ca7ba699d` à `689fcf4b2` : plafond et sol de chambre froide sur le niveau de la pièce, accessoires des panneaux au métré, plancher chauffant selon le revêtement de la dalle).
 - 26 déc. 2026 : fusion de `perso` (`8f1011946` : sept portes de plus et les volets). En 3D (`doors.rs`) : porte en applique, va-et-vient, lanières, enroulable, sectionnelles, basculante non débordante, épaisseur de vantail, et les dix volets, à l'ouverture dite par le plan.
+- 26 déc. 2026 : en passant du plan à la 3D, la vue garde le centre et l'échelle du plan au lieu de recadrer tout le bâtiment (`main3d.rs`).
