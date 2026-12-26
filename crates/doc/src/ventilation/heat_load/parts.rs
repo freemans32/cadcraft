@@ -194,15 +194,27 @@ const MOST_CELLS: f64 = 1500.0;
 /// The least zone said, m²: a shaft or the gap between a room and its wall is none.
 const LEAST_M2: f64 = 1.0;
 
-/// The closed zones without a room, `outer` being the pieces of outer wall: a point just beyond each and its area, m².
+/// The closed zones without a room, `outer` being the pieces of outer wall: a point just beyond each, its area, m², and its storey.
+pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64, u64)]) -> Vec<BareZone> {
+    let mut storeys: Vec<u64> = Vec::new();
+    for o in outer {
+        if !storeys.contains(&o.2) {
+            storeys.push(o.2);
+        }
+    }
+    storeys.into_iter().flat_map(|storey| bare_zones_on(storey, rooms, walls, outer)).collect()
+}
+
 // The plan on a grid, the outside filled in from its edge over what is neither a wall nor a room: what is left is closed.
-pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64)]) -> Vec<BareZone> {
-    let Some(units) = rooms.first().map(|r| r.1.units) else { return Vec::new() };
-    if outer.is_empty() || walls.lines.is_empty() {
+fn bare_zones_on(storey: u64, rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64, u64)]) -> Vec<BareZone> {
+    let lines = || walls.lines.iter().filter(|w| !crate::storeys_apart(w.3.storey, storey));
+    let rooms = || rooms.iter().filter(|r| !crate::storeys_apart(r.3, storey));
+    let Some(units) = rooms().next().map(|r| r.1.units) else { return Vec::new() };
+    if lines().next().is_none() {
         return Vec::new();
     }
-    let corners = walls.lines.iter().flat_map(|w| [w.0, w.1]).chain(rooms.iter().flat_map(|r| r.2.iter().copied()));
-    let (b, thick) = (Bounds2::from_points(corners), walls.lines.iter().fold(0.0_f64, |m, w| m.max(w.2)));
+    let corners = lines().flat_map(|w| [w.0, w.1]).chain(rooms().flat_map(|r| r.2.iter().copied()));
+    let (b, thick) = (Bounds2::from_points(corners), lines().fold(0.0_f64, |m, w| m.max(w.2)));
     let b = Bounds2 { min: b.min - Vec2::new(thick, thick), max: b.max + Vec2::new(thick, thick) };
     let side = b.width().max(b.height());
     let cell = units.to_units(CELL_MM).max(side / MOST_CELLS);
@@ -221,7 +233,7 @@ pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64)]) ->
     const TAKEN: u32 = 1;
     const OUTSIDE: u32 = 2;
     let mut grid = vec![FREE; nx * ny];
-    for &(from, to, half, _) in &walls.lines {
+    for &(from, to, half, _) in lines() {
         let d = (to - from) / from.dist(to).max(1e-9);
         // Its two faces and its middle, as far as the corner it makes with the next one.
         let (from, to) = (from - d * half, to + d * half);
@@ -233,7 +245,7 @@ pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64)]) ->
             }
         }
     }
-    for (_, _, outline) in rooms {
+    for (_, _, outline, _) in rooms() {
         let rb = Bounds2::from_points(outline.iter().copied());
         let (Some(first), Some(last)) = (cell_of(rb.min), cell_of(rb.max)) else { continue };
         for y in first / nx..=last / nx {
@@ -264,7 +276,7 @@ pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64)]) ->
     };
     fill(0, OUTSIDE);
     let mut zones: Vec<BareZone> = Vec::new();
-    for &(at, m2) in outer {
+    for &(at, m2, _) in outer.iter().filter(|o| o.2 == storey) {
         let Some(i) = cell_of(at) else { continue };
         let next = OUTSIDE + 1 + zones.len() as u32;
         let (n, found) = fill(i, next);

@@ -114,6 +114,11 @@ pub fn storey_key(xdata: &[RawTag]) -> u64 {
     })
 }
 
+/// Whether two objects ([`storey_key`] of each) stand on two different storeys: one on no level is on none in particular, and is apart from nothing.
+pub fn storeys_apart(a: u64, b: u64) -> bool {
+    a != b && a != 0 && b != 0
+}
+
 /// The level named in extended data.
 pub fn level_in(xdata: &[RawTag]) -> Option<String> {
     let start = xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(LEVEL_APP))?;

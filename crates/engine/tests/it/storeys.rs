@@ -188,3 +188,64 @@ fn a_run_drawn_with_no_current_level_takes_the_level_of_what_it_starts_on() {
     let free = run(&mut s, "ductadd", json!({"points": [[20000, 0], [24000, 0]]}));
     assert_eq!(level_of(s.doc().unwrap().entity(hd(&free)).unwrap()), None, "one that joins nothing is on none");
 }
+
+/// A room 5 m deep with its walls and its window, `wide` mm from the left.
+fn room(s: &mut Session, level: &str, wide: i32) {
+    on(s, level);
+    let south = run(s, "walladd", json!({"points": [[0, 0], [wide, 0]]}));
+    for w in [[[wide, 0], [wide, 5000]], [[wide, 5000], [0, 5000]], [[0, 5000], [0, 0]]] {
+        run(s, "walladd", json!({ "points": w }));
+    }
+    run(s, "openingadd", json!({"wall": south["handle"], "distance": 1500, "from": "start", "type": "window", "width": 1200}));
+    let points = [[100, 100], [wide - 100, 100], [wide - 100, 4900], [100, 4900]];
+    run(s, "spaceadd", json!({"points": points, "name": level, "use": "office", "ceilingHeight": 2.5}));
+}
+
+#[test]
+fn a_room_loses_through_the_walls_of_its_own_storey_and_nothing_to_the_heated_room_above_or_below() {
+    let ask = || json!({"roof": "flat", "groundFloor": true, "floorOver": "outside"});
+    let load = |upper: Option<i32>, command: &str| {
+        let mut s = building();
+        room(&mut s, "Ground", 8000);
+        if let Some(wide) = upper {
+            room(&mut s, "First", wide);
+        }
+        let out = run(&mut s, command, if command == "heatload" { ask() } else { json!({"roof": "flat"}) });
+        let of = |name: &str| out["rooms"].as_array().unwrap().iter().find(|r| r["name"] == name).cloned().unwrap_or_default();
+        (of("Ground"), of("First"))
+    };
+    let n = |v: &Value, key: &str| v[key].as_f64().unwrap_or_else(|| panic!("{key} in {v}"));
+    let (alone, _) = load(None, "heatload");
+    let (low, high) = load(Some(8000), "heatload");
+    for key in ["walls", "windows", "doors"] {
+        assert_eq!((n(&low, key), n(&high, key)), (n(&alone, key), n(&alone, key)), "{key}");
+    }
+    assert!(n(&alone, "windows") > 0.0 && n(&alone, "roof") > 0.0 && n(&alone, "floor") > 0.0, "{alone}");
+    assert_eq!((n(&low, "roof"), n(&high, "floor")), (0.0, 0.0), "a heated room on the other side");
+    assert_eq!((n(&low, "floor"), n(&high, "roof")), (n(&alone, "floor"), n(&alone, "roof")));
+    assert!(n(&low, "total") < n(&alone, "total"));
+    // The storey above goes over a part of the room only.
+    let (low, high) = load(Some(4000), "heatload");
+    assert!(n(&low, "roof") > 0.0 && n(&low, "roof") < n(&alone, "roof") && n(&high, "floor") == 0.0, "{low}");
+    let ((alone, _), (low, high)) = (load(None, "coolload"), load(Some(8000), "coolload"));
+    assert!(n(&low, "peak") < n(&alone, "peak"), "no sun on a roof that is a floor: {low}");
+    assert_eq!(n(&high, "peak"), n(&alone, "peak"));
+}
+
+#[test]
+fn the_file_for_thermal_calculation_puts_each_opening_on_its_storey_and_a_roof_only_where_nothing_is_above() {
+    let mut s = building();
+    room(&mut s, "Ground", 8000);
+    room(&mut s, "First", 8000);
+    run(&mut s, "heatload", json!({"roof": "flat", "groundFloor": true}));
+    let model = s.doc().unwrap().to_gbxml("Test").unwrap();
+    let count = |what: &str| model.xml.matches(what).count();
+    assert_eq!((model.openings, model.openings_left), (2, 0));
+    assert_eq!((count("surfaceType=\"Roof\""), count("surfaceType=\"Ceiling\"")), (1, 1));
+    // Alone on the ground, the room under it goes beyond what is above: its roof is one.
+    let mut s = building();
+    room(&mut s, "Ground", 8000);
+    room(&mut s, "First", 3000);
+    run(&mut s, "heatload", json!({"roof": "flat"}));
+    assert_eq!(s.doc().unwrap().to_gbxml("Test").unwrap().xml.matches("surfaceType=\"Roof\"").count(), 2);
+}

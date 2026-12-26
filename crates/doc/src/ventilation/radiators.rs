@@ -199,33 +199,38 @@ impl Drawing {
         ask.check()?;
         let units = HvacUnits::of(self);
         let mm = units.mm_per_unit;
-        let openings: Vec<(Vec2, OpeningParams)> =
-            self.openings_in_plan(units, load.settings.drawn_window_height_mm).into_iter().map(|(c, o)| (c * mm, o)).collect();
+        let openings = self.openings_in_plan(units, load.settings.drawn_window_height_mm);
         let mut cache = crate::BlockBoundsCache::default();
-        let mut taken = Vec::new();
-        let mut radiators = Vec::new();
+        let mut taken: Vec<(Bounds2, u64)> = Vec::new();
+        let mut radiators: Vec<(Vec2, u64)> = Vec::new();
         for e in self.model.iter() {
             let unit = equipment_of(e);
             if unit.is_none() && sanitary_of(e).is_none() {
                 continue;
             }
+            let storey = crate::storey_key(&e.common.xdata);
             let b = crate::entity_bounds_cached(self, e, 0, &mut cache);
             let at = Bounds2 { min: b.min * mm, max: b.max * mm };
             if unit.is_some_and(|u| u.kind.is_radiator() || u.kind.is_electric_heater()) {
-                radiators.push((at.min + at.max) * 0.5);
+                radiators.push(((at.min + at.max) * 0.5, storey));
             }
-            taken.push(at);
+            taken.push((at, storey));
         }
         let mut out = Vec::new();
         for r in &load.rooms {
             let Some((_, outline)) = self.space_outline(r.handle) else { continue };
             let outline: Vec<Vec2> = outline.iter().map(|p| *p * mm).collect();
+            // What is on the storey of the room.
+            let storey = self.entity(r.handle).map_or(0, |e| crate::storey_key(&e.common.xdata));
+            let here = |on: u64| !crate::storeys_apart(on, storey);
             let needs = r.emitter.radiators_dt50_w.filter(|w| w.is_finite());
             let mut room = RadiatorRoom { room: r.handle, name: r.name.clone(), needs_w: needs.unwrap_or(0.0), spots: Vec::new(), state: RadiatorState::Placed };
             match needs {
                 None => room.state = RadiatorState::TooCold,
-                Some(_) if radiators.iter().any(|p| point_in_polygon(&outline, *p)) => room.state = RadiatorState::Has,
+                Some(_) if radiators.iter().any(|(p, on)| here(*on) && point_in_polygon(&outline, *p)) => room.state = RadiatorState::Has,
                 Some(w) if w >= 1.0 => {
+                    let openings: Vec<_> = openings.iter().filter(|o| here(o.2)).map(|(c, o, _)| (*c * mm, o.clone())).collect();
+                    let taken: Vec<Bounds2> = taken.iter().filter(|t| here(t.1)).map(|t| t.0).collect();
                     let walls = free_walls(&outline, &openings, &taken, ask);
                     let share = r.total_w / w;
                     room.spots = share_out(w, walls, ask, share).into_iter().map(|s| RadiatorSpot { at: s.at / mm, ..s }).collect();
