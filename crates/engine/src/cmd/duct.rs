@@ -1563,7 +1563,7 @@ fn place(d: &Drawing, h: Handle) -> String {
 
 /// The spaces whose terminals of an air direction do not carry the flow the space needs: name,
 /// air direction, needed and carried (m³/h). A double-flux unit supplies and extracts as much.
-fn space_mismatches(d: &Drawing) -> Vec<Value> {
+fn space_mismatches(d: &Drawing, scope: &super::scope::Scope) -> Vec<Value> {
     let terminals: Vec<(Vec2, AirDirection, f64, u64)> = d
         .model
         .iter()
@@ -1573,7 +1573,7 @@ fn space_mismatches(d: &Drawing) -> Vec<Value> {
         })
         .collect();
     let mut out = Vec::new();
-    for e in d.model.iter() {
+    for e in d.model.iter().filter(|e| scope.takes(e)) {
         let Some((sp, outline)) = d.space_outline(e.handle) else { continue };
         let Ok(need) = sp.flow() else { continue };
         let storey = storey_key(&e.common.xdata);
@@ -1650,8 +1650,16 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.doc()?;
     // Those with a duct on the level: one that a riser takes to other storeys is sized whole.
     let here = |n: &cadcraft_doc::DuctNetwork| scope.has(d, n.ahu) || n.ducts.iter().any(|h| scope.has(d, *h));
-    let nets: Vec<_> =
-        d.duct_networks_with_margin(margin_mm).map_err(doc_err)?.into_iter().filter(|n| only.map_or_else(|| here(n), |h| h == n.ahu)).collect();
+    let mut nets = d.duct_networks_with_margin(margin_mm).map_err(doc_err)?;
+    // The first network tells the ducts of the drawing none reaches.
+    let (ducts, isolated) = nets.first().map_or((0, 0), |n| match scope.level() {
+        None => (n.duct_count, n.isolated.len()),
+        Some(_) => {
+            let on = d.model.iter().filter(|e| cadcraft_doc::duct_of(e).is_some() && scope.takes(e)).count();
+            (on, n.isolated.iter().filter(|h| scope.has(d, **h)).count())
+        }
+    });
+    nets.retain(|n| only.map_or_else(|| here(n), |h| h == n.ahu));
     if nets.is_empty() {
         let elsewhere = only.is_none() && scope.level().is_some();
         return Err(other(if elsewhere {
@@ -1708,7 +1716,7 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
         }));
         sized.push((net, report));
     }
-    let mismatches = space_mismatches(s.doc()?);
+    let mismatches = space_mismatches(s.doc()?, &scope);
     let balance = unit_balance(&sized);
     let d = s.doc_mut()?;
     let mut step_warnings = Vec::new();
@@ -1725,8 +1733,6 @@ fn run_ductsize(s: &mut Session, p: &Value) -> Result<Value> {
     d.refresh_cover_straights().map_err(doc_err)?;
     // The air of the ducts is known once sized: the hoods that follow them take it, and their size.
     d.refresh_hoods().map_err(doc_err)?;
-    let ducts = nets.first().map_or(0, |n| n.duct_count);
-    let isolated = nets.first().map_or(0, |n| n.isolated.len());
     let count = nets.iter().map(|n| n.ducts.len()).sum();
     let d = s.doc()?;
     let crossings: Vec<_> = d.duct_crossings().into_iter().filter(|c| !c.resolved && scope.has(d, c.a)).collect();

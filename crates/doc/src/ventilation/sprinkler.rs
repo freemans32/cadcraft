@@ -81,6 +81,9 @@ impl Default for SprinklerRule {
 pub struct SprinklerReport {
     pub handle: String,
     pub space: String,
+    /// The level the room is on; empty when it is on none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     pub area_m2: f64,
     pub sprinklers: usize,
     /// The place of the room the farthest from a sprinkler it sees, m; `None` with no sprinkler.
@@ -374,6 +377,7 @@ impl crate::Drawing {
             SprinklerReport {
                 handle: r.handle.hex(),
                 space: r.name,
+                level: self.level_name(r.handle),
                 area_m2: (r.area_m2 * 100.0).round() / 100.0,
                 sprinklers: heads.len(),
                 farthest_m: farthest.is_finite().then_some((farthest * 100.0).round() / 100.0),

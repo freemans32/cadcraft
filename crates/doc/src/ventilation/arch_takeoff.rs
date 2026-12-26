@@ -113,6 +113,9 @@ pub struct StudQuantity {
 #[serde(rename_all = "camelCase")]
 pub struct RoomQuantity {
     pub name: String,
+    /// The level the room is on; empty when it is on none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     pub area_m2: f64,
     pub perimeter_m: f64,
     pub height_m: Option<f64>,
@@ -342,6 +345,7 @@ impl crate::Drawing {
                 if t.rooms.len() < MAX_ROWS {
                     t.rooms.push(RoomQuantity {
                         name: s.name.clone(),
+                        level: crate::level_of(e).unwrap_or_default(),
                         area_m2: round2(s.area_m2()),
                         perimeter_m: round2(perimeter),
                         height_m: height,
@@ -421,7 +425,7 @@ impl ArchTakeoff {
             line(vec!["Outer sills".into(), q.kind.label().into(), String::new(), q.count.to_string(), n(q.length_m), String::new(), String::new()]);
         }
         for r in &self.rooms {
-            line(vec!["Rooms".into(), r.name.clone(), String::new(), String::new(), n(r.perimeter_m), n(r.area_m2), r.volume_m3.map(n).unwrap_or_default()]);
+            line(vec!["Rooms".into(), r.name.clone(), r.level.clone(), String::new(), n(r.perimeter_m), n(r.area_m2), r.volume_m3.map(n).unwrap_or_default()]);
         }
         for f in &self.furniture {
             line(vec!["Furniture".into(), f.name.clone(), format!("{}x{}", f.width_mm, f.depth_mm), f.count.to_string(), String::new(), String::new(), String::new()]);
@@ -493,9 +497,17 @@ impl ArchTakeoff {
         let mut rows = vec![head(&["Outer sill", "Count", "Length (m)"])];
         rows.extend(self.sills.iter().map(|q| vec![C::text(q.kind.label()), C::Num(q.count as f64), num(q.length_m)]));
         wb.sheet("Outer sills", rows)?;
-        let mut rows = vec![head(&["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)"])];
+        let mut rows = vec![head(&["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)", "Level"])];
         rows.extend(self.rooms.iter().map(|r| {
-            vec![C::text(r.name.clone()), num(r.area_m2), num(r.perimeter_m), C::opt(r.height_m), C::opt(r.volume_m3), C::opt(r.wall_m2)]
+            vec![
+                C::text(r.name.clone()),
+                num(r.area_m2),
+                num(r.perimeter_m),
+                C::opt(r.height_m),
+                C::opt(r.volume_m3),
+                C::opt(r.wall_m2),
+                C::text(r.level.clone()),
+            ]
         }));
         wb.sheet("Rooms", rows)?;
         let mut rows = vec![head(&["Furniture", "Width (mm)", "Depth (mm)", "Count"])];

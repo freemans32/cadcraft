@@ -50,14 +50,6 @@ impl Phase {
 impl Drawing {
     /// A copy of the drawing with only the objects of model space that are in `phase`. `All` is the drawing as it is.
     pub fn in_phase(&self, phase: Phase) -> Drawing {
-        let mut d = self.clone();
-        if phase == Phase::All {
-            return d;
-        }
-        let out: Vec<crate::Handle> = self.model.iter().filter(|e| Phase::of_layer(&e.common.layer) != phase).map(|e| e.handle).collect();
-        for h in out {
-            d.remove_entity(h);
-        }
-        d
+        if phase == Phase::All { self.clone() } else { self.only(|e| Phase::of_layer(&e.common.layer) == phase) }
     }
 }

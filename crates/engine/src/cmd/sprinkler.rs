@@ -107,7 +107,10 @@ fn run_place(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn run_check(s: &mut Session, p: &Value) -> Result<Value> {
     let (rule, only) = asked(s, "sprinklercheck", p)?;
-    let rooms = s.doc()?.sprinkler_reports(&rule, &only);
+    let scope = Scope::of("sprinklercheck", s, p)?;
+    let d = s.doc()?;
+    let mut rooms = d.sprinkler_reports(&rule, &only);
+    rooms.retain(|r| !only.is_empty() || Handle::parse_hex(&r.handle).is_some_and(|h| scope.has(d, h)));
     let problems = rooms.iter().filter(|r| !r.ok).count();
     if rooms.is_empty() {
         no_room(s)?;
@@ -122,5 +125,5 @@ fn run_check(s: &mut Session, p: &Value) -> Result<Value> {
         s.echo(format!("Sprinklers: {problems} room(s) to correct of {}", rooms.len()));
         s.echo(CONFIRM);
     }
-    Ok(json!({ "rooms": rooms, "rule": rule, "problems": problems, "note": CONFIRM }))
+    Ok(scope.told(s, rooms.len(), json!({ "rooms": rooms, "rule": rule, "problems": problems, "note": CONFIRM })))
 }

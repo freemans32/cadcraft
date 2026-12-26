@@ -112,7 +112,8 @@ fn browse(app: &mut CadApp) {
 /// Count again, after the drawing changed.
 pub fn refresh(app: &mut CadApp) {
     let level = app.takeoff_dlg.as_ref().map(|s| s.level.clone()).unwrap_or_default();
-    let counted = app.session.doc().map_err(|e| e.to_string()).and_then(|d| d.takeoff(&level).map_err(|e| e.to_string()));
+    let all = app.quantities.all_levels;
+    let counted = app.session.hvac_takeoff(all, &level).map_err(|e| e.to_string());
     if let Some(st) = app.takeoff_dlg.as_mut() {
         match counted {
             Ok(t) => (st.takeoff, st.error) = (Some(t), false),
@@ -125,7 +126,7 @@ pub fn refresh(app: &mut CadApp) {
 pub fn export(app: &mut CadApp) {
     let Some((level, path)) = app.takeoff_dlg.as_ref().map(|s| (s.level.clone(), s.path.clone())) else { return };
     let building = app.takeoff_dlg.as_ref().is_some_and(|s| s.building);
-    let mut params = json!({ "level": level, "path": path, "lang": crate::i18n::current_language() });
+    let mut params = json!({ "level": level, "allLevels": app.quantities.all_levels, "path": path, "lang": crate::i18n::current_language() });
     let settings = &app.takeoff_store.settings;
     if !settings.prices.is_empty() || !settings.insulated_air.is_empty() {
         params["prices"] = json!(settings.prices);

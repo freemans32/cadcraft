@@ -56,6 +56,69 @@ pub struct State {
     pub phase: String,
     pub message: Option<String>,
     pub error: bool,
+    /// Whether the counts and the checks take the whole building, not the current level alone.
+    pub all_levels: bool,
+    /// What the counts shown are about.
+    pub counted: Scope,
+}
+
+/// The level counted, or none for the whole building.
+pub type Scope = Option<String>;
+
+/// What a count made now is about.
+pub(crate) fn scope(app: &CadApp) -> Scope {
+    if app.quantities.all_levels { None } else { app.session.doc().ok()?.current_level().map(|l| l.name.clone()) }
+}
+
+/// Says what is counted, with the choice between the current level and the whole building when there is one.
+pub(crate) fn scope_line(app: &mut CadApp, ui: &mut egui::Ui) {
+    let Ok(d) = app.session.doc() else { return };
+    if d.levels.is_empty() {
+        return;
+    }
+    let level = d.current_level().map(|l| l.name.clone());
+    ui.horizontal(|ui| {
+        ui.label(crate::tl!("Counted"));
+        match level {
+            Some(l) => {
+                ui.selectable_value(&mut app.quantities.all_levels, false, crate::tf!("Level {l}", l = l));
+                ui.selectable_value(&mut app.quantities.all_levels, true, crate::tl!("Whole building"));
+            }
+            None => {
+                ui.label(crate::tl!("Whole building"));
+            }
+        }
+    });
+}
+
+/// Counts again what was counted for another level.
+fn follow_level(app: &mut CadApp) {
+    let now = scope(app);
+    if app.quantities.counted == now {
+        return;
+    }
+    app.quantities.counted = now;
+    if app.quantities.arch.is_some() {
+        refresh_arch(app);
+    }
+    if app.quantities.structure.is_some() {
+        refresh_structure(app);
+    }
+    if app.quantities.losses.is_some() {
+        refresh_losses(app);
+    }
+    if app.pv_dlg.takeoff.is_some() {
+        crate::pvdlg::refresh(app);
+    }
+    if app.takeoff_dlg.is_some() {
+        crate::takeoffdlg::refresh(app);
+    }
+    if app.elec_dlg.is_some() {
+        crate::elecdlg::refresh(app);
+    }
+    if app.ctrl_dlg.is_some() {
+        crate::ctrldlg::refresh(app);
+    }
 }
 
 /// Open the window on a tab: the tab counts again.
@@ -64,6 +127,7 @@ pub fn show_tab(app: &mut CadApp, tab: Tab) {
     app.quantities.raise = true;
     app.quantities.message = None;
     app.ui.dialog = Some("quantities".into());
+    follow_level(app);
     match tab {
         Tab::Architecture => refresh_arch(app),
         Tab::Structure => refresh_structure(app),
@@ -107,14 +171,14 @@ fn phase(app: &CadApp) -> &str {
 }
 
 fn refresh_arch(app: &mut CadApp) {
-    match app.run("archtakeoff", json!({ "lang": lang(), "phase": phase(app) })) {
+    match app.run("archtakeoff", json!({ "lang": lang(), "phase": phase(app), "allLevels": app.quantities.all_levels })) {
         Ok(v) => app.quantities.arch = Some(v),
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
     }
 }
 
 fn refresh_losses(app: &mut CadApp) {
-    match app.run("roomloss", json!({})) {
+    match app.run("roomloss", json!({ "allLevels": app.quantities.all_levels })) {
         Ok(v) => app.quantities.losses = Some(v),
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
     }
@@ -144,8 +208,8 @@ fn losses(app: &mut CadApp, ui: &mut egui::Ui) {
             ui,
             "loss_rooms",
             "Rooms",
-            &["Room", "Unit", "Air", "Terminals", "Flow (m³/h)", "Worst loss (Pa)", "Margin (Pa)"],
-            rows(&t, "rooms", &[("room", false), ("unit", false), ("air", false), ("terminals", true), ("flowM3h", true), ("worstPa", true), ("marginPa", true)]),
+            &["Room", "Unit", "Air", "Terminals", "Flow (m³/h)", "Worst loss (Pa)", "Margin (Pa)", "Level"],
+            rows(&t, "rooms", &[("room", false), ("unit", false), ("air", false), ("terminals", true), ("flowM3h", true), ("worstPa", true), ("marginPa", true), ("level", false)]),
         );
         go = damper_settings(ui, &t);
     });
@@ -195,7 +259,7 @@ fn damper_settings(ui: &mut egui::Ui, t: &Value) -> Option<Value> {
 }
 
 fn refresh_structure(app: &mut CadApp) {
-    match app.run("structtakeoff", json!({ "phase": phase(app) })) {
+    match app.run("structtakeoff", json!({ "phase": phase(app), "allLevels": app.quantities.all_levels })) {
         Ok(v) => app.quantities.structure = Some(v),
         Err(e) => (app.quantities.message, app.quantities.error) = (Some(e), true),
     }
@@ -205,7 +269,7 @@ fn refresh_structure(app: &mut CadApp) {
 fn export(app: &mut CadApp, command: &str, extension: &str) {
     let path = if command == "archtakeoff" { app.quantities.arch_path.clone() } else { app.quantities.struct_path.clone() };
     let path = std::path::Path::new(&path).with_extension(extension).display().to_string();
-    let mut params = json!({ "path": path, "phase": phase(app) });
+    let mut params = json!({ "path": path, "phase": phase(app), "allLevels": app.quantities.all_levels });
     if command == "archtakeoff" {
         params["lang"] = json!(lang());
     }
@@ -321,8 +385,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             ui,
             "arch_rooms",
             "Rooms",
-            &["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)"],
-            rows(t, "rooms", &[("name", false), ("areaM2", true), ("perimeterM", true), ("heightM", true), ("volumeM3", true), ("wallM2", true)]),
+            &["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)", "Level"],
+            rows(t, "rooms", &[("name", false), ("areaM2", true), ("perimeterM", true), ("heightM", true), ("volumeM3", true), ("wallM2", true), ("level", false)]),
         );
         crate::ctrldlg::table(ui, "arch_furniture", "Furniture", &["Furniture", "Width (mm)", "Depth (mm)", "Count"], rows(t, "furniture", &[("name", false), ("widthMm", true), ("depthMm", true), ("count", true)]));
     });
@@ -428,6 +492,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 }
             }
         });
+        if app.quantities.tab != Tab::Circuits {
+            scope_line(app, ui);
+            follow_level(app);
+        }
         if matches!(app.quantities.tab, Tab::Architecture | Tab::Structure) {
             let before = phase(app).to_string();
             ui.horizontal(|ui| {
@@ -486,4 +554,33 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     });
     app.detached = detached;
     crate::stepsline::go(app, step);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_counts_follow_the_current_level_and_the_whole_building_can_be_asked_for() {
+        let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        app.run("new", json!({})).unwrap();
+        for (name, y) in [("Ground", 0.0), ("First", 9000.0)] {
+            app.run("leveladd", json!({ "name": name })).unwrap();
+            app.run("levelcurrent", json!({ "name": name })).unwrap();
+            app.run("walladd", json!({ "points": [[0.0, y], [5000.0, y]] })).unwrap();
+        }
+        let walls = |app: &CadApp| app.quantities.arch.as_ref().unwrap()["totals"]["wallLengthM"].as_f64().unwrap();
+        open(&mut app);
+        let one = walls(&app);
+        let frame = |app: &mut CadApp| {
+            let ctx = egui::Context::default();
+            ctx.run_ui(egui::RawInput::default(), |ui| dialog(app, ui.ctx(), &mut true)).textures_delta.clear();
+        };
+        app.quantities.all_levels = true;
+        frame(&mut app);
+        assert!(one > 0.0 && walls(&app) > one, "the whole building");
+        app.quantities.all_levels = false;
+        frame(&mut app);
+        assert_eq!(walls(&app), one, "the current level again");
+    }
 }

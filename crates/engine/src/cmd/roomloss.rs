@@ -8,6 +8,7 @@ use cadcraft_geom::{Vec2, point_in_polygon};
 use serde_json::{Value, json};
 
 use super::CommandSpec;
+use super::scope::Scope;
 use crate::{EngineError, Result, Session};
 
 /// How far from a room's outline a terminal can be and still be that room's (mm): a terminal in the thickness of the wall.
@@ -16,7 +17,7 @@ const NEAR_MM: f64 = 300.0;
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("roomloss", "Pressure by Room", run).menu(&["Draw", "HVAC", "Pressure by Room"]).params(
-            "{+ the sizing criteria of ductsize} → {rooms: [{room, handle, unit, air, terminals, flowM3h, worstPa, marginPa}], networks: [{unit, air, requiredPa}], dampers: [{unit, air, handle (the damper, or the duct when none is drawn), damper (whether one is drawn), atTerminal, size, flowM3h, absorbPa, zeta, rooms}]}: for each room, the loss from the unit to \\
+            "{allLevels? (true: the whole building; default: the current level when there is one), + the sizing criteria of ductsize} → {rooms: [{room, handle, level, unit, air, terminals, flowM3h, worstPa, marginPa}], networks: [{unit, air, requiredPa}], dampers: [{unit, air, handle (the damper, or the duct when none is drawn), damper (whether one is drawn), atTerminal, size, flowM3h, absorbPa, zeta, rooms}]}: for each room, the loss from the unit to \\
              its least favoured terminal, and how far it is under the critical run (the pressure the damper of the room has to take); terminals in no room are listed as a room with no name; dampers: what each branch with pressure to spare has to absorb, on top of what its damper already loses, so that every way takes what the unit supplies",
         ),
     ]
@@ -42,13 +43,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.doc()?;
     let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
     // The rooms: name, handle and outline.
-    let rooms: Vec<(String, String, Vec<Vec2>)> =
-        d.model.iter().filter_map(|e| d.space_outline(e.handle).map(|(sp, o)| (sp.name, e.handle.hex(), o))).collect();
+    let scope = Scope::of("roomloss", s, p)?;
+    let storey = |h| d.entity(h).map_or(0, |e| cadcraft_doc::storey_key(&e.common.xdata));
+    let rooms: Vec<(String, String, Vec<Vec2>, u64)> =
+        d.model.iter().filter_map(|e| d.space_outline(e.handle).map(|(sp, o)| (sp.name, e.handle.hex(), o, storey(e.handle)))).collect();
     let mut by_room: BTreeMap<(String, String, String, String), (usize, f64, f64)> = BTreeMap::new();
     let mut networks = Vec::new();
     let mut dampers = Vec::new();
     for net in d.duct_networks().map_err(|e| other(e.to_string()))? {
-        if net.network.segments.is_empty() {
+        if net.network.segments.is_empty() || !net.ducts.iter().any(|h| scope.has(d, *h)) {
             continue;
         }
         let report = super::duct::size_with_reducers(&net.network, &criteria).map_err(|e| other(e.to_string()))?;
@@ -62,11 +65,16 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         for (i, seg) in net.network.segments.iter().enumerate() {
             let Some(term) = seg.terminal else { continue };
             let Some((_, a, b)) = net.ducts.get(i).and_then(|h| d.duct_ends(*h)) else { continue };
+            if !net.ducts.get(i).is_some_and(|h| scope.has(d, *h)) {
+                continue;
+            }
+            let own = net.ducts.get(i).map_or(0, |h| storey(*h));
             let end = if net.entered_at_end.get(i).copied().unwrap_or(false) { a } else { b };
             let near = rooms
                 .iter()
                 .enumerate()
-                .map(|(k, (_, _, o))| (k, if point_in_polygon(o, end) { 0.0 } else { distance(o, end) }))
+                .filter(|(_, r)| !cadcraft_doc::storeys_apart(r.3, own))
+                .map(|(k, (_, _, o, _))| (k, if point_in_polygon(o, end) { 0.0 } else { distance(o, end) }))
                 .filter(|(_, dist)| *dist <= NEAR_MM / mm)
                 .min_by(|x, y| x.1.total_cmp(&y.1))
                 .map(|(k, _)| k);
@@ -94,10 +102,13 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .into_iter()
         .map(|((room, handle, unit, air), (terminals, flow, worst))| {
             let req = required.get(&(unit.clone(), air.clone())).copied().unwrap_or(worst);
-            json!({"room": room, "handle": handle, "unit": unit, "air": air, "terminals": terminals, "flowM3h": flow.round(), "worstPa": r1(worst), "marginPa": r1((req - worst).max(0.0))})
+            let level = cadcraft_doc::Handle::parse_hex(&handle).map(|h| d.level_name(h)).unwrap_or_default();
+            json!({"room": room, "handle": handle, "level": level, "unit": unit, "air": air, "terminals": terminals, "flowM3h": flow.round(), "worstPa": r1(worst), "marginPa": r1((req - worst).max(0.0))})
         })
         .collect();
-    Ok(super::noting_storeys(s, &[cadcraft_doc::DUCT_APP], json!({"rooms": rows, "networks": networks, "dampers": dampers})))
+    let served = rows.len();
+    let r = scope.told(s, served, json!({"rooms": rows, "networks": networks, "dampers": dampers}));
+    Ok(super::noting_storeys(s, &[cadcraft_doc::DUCT_APP], r))
 }
 
 /// The least a setting is worth saying, Pa.

@@ -46,6 +46,8 @@ pub struct State {
     pub altitude: Option<String>,
     pub message: Option<String>,
     pub error: bool,
+    /// What the check shown is about.
+    pub counted: crate::quantitiesdlg::Scope,
 }
 
 /// Open the window on a tab and run its check.
@@ -82,10 +84,12 @@ fn number(text: &str) -> Result<Option<f64>, String> {
 
 fn run(app: &mut CadApp, tab: Tab) {
     app.checks.message = None;
+    app.checks.counted = crate::quantitiesdlg::scope(app);
+    let all = app.quantities.all_levels;
     let result = match tab {
-        Tab::Plan => app.run("plancheck", json!({})).map(|v| app.checks.plan = Some(v)),
+        Tab::Plan => app.run("plancheck", json!({ "allLevels": all })).map(|v| app.checks.plan = Some(v)),
         Tab::Rooms => (|| {
-            let mut p = json!({ "minimums": minimums(&app.checks.minimums)? });
+            let mut p = json!({ "minimums": minimums(&app.checks.minimums)?, "allLevels": all });
             if let Some(d) = number(&app.checks.daylight)? {
                 p["daylightRatio"] = json!(d);
             }
@@ -93,7 +97,7 @@ fn run(app: &mut CadApp, tab: Tab) {
         })(),
         Tab::Noise => crate::noisetab::run(app),
         Tab::Clashes => (|| {
-            let mut p = json!({});
+            let mut p = json!({ "allLevels": all });
             if let Some(c) = number(&app.checks.clearance)? {
                 p["clearance"] = json!(c);
             }
@@ -173,14 +177,15 @@ fn rooms(app: &mut CadApp, ui: &mut egui::Ui) {
     let warn = Tokens::get().warn;
     let mut go = None;
     if let Some(r) = app.checks.rooms.clone() {
-        egui::Grid::new("checks_rooms").striped(true).num_columns(6).show(ui, |ui| {
-            for h in ["Room", "Area (m²)", "Windows (m²)", "Windows / floor", "Problems", ""] {
+        egui::Grid::new("checks_rooms").striped(true).num_columns(7).show(ui, |ui| {
+            for h in ["Room", "Level", "Area (m²)", "Windows (m²)", "Windows / floor", "Problems", ""] {
                 ui.strong(crate::i18n::t(h));
             }
             ui.end_row();
             for room in strings(&r["rooms"]) {
                 let bad: Vec<&str> = room["issues"].as_array().map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect());
                 ui.label(room["name"].as_str().unwrap_or_default());
+                ui.label(room["level"].as_str().unwrap_or_default());
                 ui.label(crate::ctrldlg::num(room["areaM2"].as_f64().unwrap_or(0.0)));
                 ui.label(crate::ctrldlg::num(room["windowM2"].as_f64().unwrap_or(0.0)));
                 ui.label(crate::ctrldlg::num(room["daylightRatio"].as_f64().unwrap_or(0.0)));
@@ -253,7 +258,12 @@ fn runs(ui: &mut egui::Ui, r: &Value, altitude: &mut Option<String>, go: &mut Op
 /// Gives the altitude typed to what has none, compares again and says what was changed.
 fn fill_altitudes(app: &mut CadApp) {
     let typed = app.checks.altitude.clone().unwrap_or_default();
-    let made = number(&typed).and_then(|a| app.run("altitudefill", a.map_or(json!({}), |a| json!({ "altitude": a }))));
+    let made = number(&typed).and_then(|a| {
+        app.run("altitudefill", {
+            let all = app.quantities.all_levels;
+            a.map_or(json!({ "allLevels": all }), |a| json!({ "altitude": a, "allLevels": all }))
+        })
+    });
     match made {
         Ok(r) => {
             run(app, Tab::Clashes);
@@ -342,11 +352,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 }
             }
         });
+        crate::quantitiesdlg::scope_line(app, ui);
         if let Some(m) = app.checks.message.clone() {
             ui.label(if app.checks.error { RichText::new(m).color(warn) } else { RichText::new(m) });
         }
         ui.separator();
-        if chosen != tab {
+        if chosen != tab || app.checks.counted != crate::quantitiesdlg::scope(app) {
             app.checks.tab = chosen;
             run(app, chosen);
         }

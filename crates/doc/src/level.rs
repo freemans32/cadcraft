@@ -167,6 +167,21 @@ impl Drawing {
         level_of(e).and_then(|n| self.level(&n).map(|l| l.elevation_mm)).unwrap_or(0.0)
     }
 
+    /// The drawing with only what `keep` takes in model space, to count it alone.
+    pub fn only(&self, keep: impl Fn(&Entity) -> bool) -> Drawing {
+        let mut d = self.clone();
+        let out: Vec<Handle> = self.model.iter().filter(|e| !keep(e)).map(|e| e.handle).collect();
+        for h in out {
+            d.remove_entity(h);
+        }
+        d
+    }
+
+    /// The name of the level of `h`; empty when it is on none.
+    pub fn level_name(&self, h: Handle) -> String {
+        self.entity(h).and_then(|e| level_of(e)).unwrap_or_default()
+    }
+
     /// The level the plan shows (`None`: all of them).
     pub fn current_level(&self) -> Option<&Level> {
         self.level(&self.level_view.current)

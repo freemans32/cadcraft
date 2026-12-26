@@ -5,7 +5,6 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::{DoorKind, Frame, Glazing, invalid, xdata};
@@ -408,7 +407,7 @@ fn natural(a: &str, b: &str) -> Ordering {
 /// What the fields need beyond the object itself, read once.
 #[derive(Default)]
 struct Around {
-    rooms: Vec<(String, Vec<Vec2>)>,
+    rooms: super::heat_load::Rooms,
     tags: BTreeMap<Handle, String>,
     /// The area the openings take off each wall, m².
     opened: BTreeMap<Handle, f64>,
@@ -569,12 +568,7 @@ impl crate::Drawing {
         };
         let mut a = Around::default();
         if uses("room") {
-            a.rooms = self
-                .model
-                .iter()
-                .filter(|e| super::space_of(e).is_some())
-                .filter_map(|e| self.space_outline(e.handle).map(|(s, w)| (s.name, w)))
-                .collect();
+            a.rooms = self.rooms_in_plan();
         }
         match p.kind {
             ScheduleKind::Doors | ScheduleKind::Windows if uses("tag") => {
@@ -751,9 +745,7 @@ impl crate::Drawing {
             }
         };
         if let EntityKind::Insert(i) = &e.kind {
-            let at = Vec2::new(i.insert.x, i.insert.y);
-            let room = around.rooms.iter().find(|(_, outline)| cadcraft_geom::point_in_polygon(outline, at));
-            v.push(("room", room.map_or("", |r| r.0.as_str()).into()));
+            v.push(("room", Self::room_named(&around.rooms, e, i.insert.xy()).into()));
         }
         v.push(("level", crate::level_of(e).unwrap_or_default().into()));
         v.push(("phase", super::Phase::of_layer(&e.common.layer).name().into()));

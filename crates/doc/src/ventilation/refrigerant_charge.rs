@@ -52,7 +52,7 @@ impl crate::Drawing {
             return Err(super::invalid("The height of the rooms is above 0 and at most 100 m."));
         }
         let network = self.check_refrigerant()?;
-        let spaces: Vec<(super::SpaceParams, Vec<Vec2>)> = self.model.iter().filter_map(|e| self.space_outline(e.handle)).collect();
+        let rooms = self.rooms_in_plan();
         let mut out = Vec::new();
         for n in &network.networks {
             let Some(q) = self.entity(n.outdoor).and_then(|e| equipment_of(e)) else { continue };
@@ -82,10 +82,10 @@ impl crate::Drawing {
                 continue;
             };
             for h in &n.unit_handles {
-                let Some(EntityKind::Insert(i)) = self.entity(*h).map(|e| &e.kind) else { continue };
+                let Some((EntityKind::Insert(i), own)) = self.entity(*h).map(|e| (&e.kind, crate::storey_key(&e.common.xdata))) else { continue };
                 let at = Vec2::new(i.insert.x, i.insert.y);
-                match spaces.iter().find(|(_, outline)| cadcraft_geom::point_in_polygon(outline, at)) {
-                    Some((sp, _)) => {
+                match rooms.iter().find(|x| !crate::storeys_apart(x.3, own) && cadcraft_geom::point_in_polygon(&x.2, at)) {
+                    Some((_, sp, ..)) => {
                         if !r.rooms.iter().any(|x| x.space == sp.name) {
                             let volume = sp.area_m2() * height_m;
                             let max = limit * volume;

@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
              each network starts at the run marked as its source, the loads typed at the free ends (kW; l/h for a drain) are added up towards it. Domestic, waste and soil water are sized for the fixtures their runs end at: totalLoad and load are then the flow they ask for together, l/h, `fixtures` their number and `baseLs` the sum of their base flows (or discharge units), l/s",
         ),
         CommandSpec::new("pipefittings", "Pipe Fittings", run_pipefittings).menu(&["Draw", "HVAC", "Pipe Fittings"]).params(
-            "{} → {fittings: [{kind, name, at: [x, y], service, leg, size, pipes: [handle]}], counts: {name: n}}: the elbows, tees, crosses, reducers and crossovers read from where the pipes meet and cross",
+            "{allLevels? (true: the whole building; default: the current level when there is one)} → {fittings: [{kind, name, at: [x, y], service, leg, size, pipes: [handle]}], counts: {name: n}}: the elbows, tees, crosses, reducers and crossovers read from where the pipes meet and cross",
         ),
         CommandSpec::new("pipeedit", "Edit Pipe", run_pipeedit).params(
             "{handle | handles, service?, leg?, material? (steel|copper|multilayer: the pipe takes the size of the same bore, unless dn is given), dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), load? (kW, l/h for a condensate drain, or null), \
@@ -777,8 +777,9 @@ impl Interactive for PipeAddM {
 }
 
 /// PIPEFITTINGS: what the pipes of the drawing need where they meet and cross, as a list and as counts.
-fn run_pipefittings(s: &mut Session, _p: &Value) -> Result<Value> {
-    let fittings = s.doc()?.pipe_fittings();
+fn run_pipefittings(s: &mut Session, p: &Value) -> Result<Value> {
+    let scope = Scope::of("pipefittings", s, p)?;
+    let fittings = scope.drawing(s.doc()?).pipe_fittings();
     let mut counts = serde_json::Map::new();
     for f in &fittings {
         let n = counts.get(f.kind.name()).and_then(Value::as_u64).unwrap_or(0);
@@ -793,5 +794,5 @@ fn run_pipefittings(s: &mut Session, _p: &Value) -> Result<Value> {
             })
         })
         .collect();
-    Ok(json!({ "fittings": list, "counts": counts }))
+    Ok(scope.told(s, list.len(), json!({ "fittings": list, "counts": counts })))
 }

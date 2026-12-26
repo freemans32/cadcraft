@@ -32,6 +32,9 @@ impl Default for LightingOptions {
 #[serde(rename_all = "camelCase")]
 pub struct LightingReport {
     pub space: String,
+    /// The level the room is on; empty when it is on none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub level: String,
     pub area_m2: f64,
     pub luminaires: usize,
     pub flux_lm: f64,
@@ -75,19 +78,21 @@ fn class_name(c: RoomLighting) -> &'static str {
 impl crate::Drawing {
     /// The spaces of model space with the illuminance their luminaires give, against the minimum of the code for their class.
     pub fn lighting_reports(&self, opts: &LightingOptions) -> Vec<LightingReport> {
-        let lights: Vec<(Vec2, f64)> = self
+        let lights: Vec<(Vec2, f64, u64)> = self
             .model
             .iter()
             .filter_map(|e| {
                 let d = device_of(e).filter(|d| d.kind.is_light())?;
                 let crate::EntityKind::Insert(i) = &e.kind else { return None };
-                Some((Vec2::new(i.insert.x, i.insert.y), d.flux_lm.unwrap_or(0.0)))
+                Some((Vec2::new(i.insert.x, i.insert.y), d.flux_lm.unwrap_or(0.0), crate::storey_key(&e.common.xdata)))
             })
             .collect();
         let mut out = Vec::new();
         for e in self.model.iter() {
             let Some((sp, outline)) = self.space_outline(e.handle) else { continue };
-            let inside: Vec<f64> = lights.iter().filter(|(at, _)| cadcraft_geom::point_in_polygon(&outline, *at)).map(|(_, f)| *f).collect();
+            let own = crate::storey_key(&e.common.xdata);
+            let here = |l: &&(Vec2, f64, u64)| !crate::storeys_apart(l.2, own) && cadcraft_geom::point_in_polygon(&outline, l.0);
+            let inside: Vec<f64> = lights.iter().filter(here).map(|l| l.1).collect();
             let class = class_of(&sp.name);
             let area = sp.area_m2();
             let flux: f64 = inside.iter().sum();
@@ -104,6 +109,7 @@ impl crate::Drawing {
             };
             out.push(LightingReport {
                 space: sp.name.clone(),
+                level: self.level_name(e.handle),
                 area_m2: (area * 100.0).round() / 100.0,
                 luminaires: inside.len(),
                 flux_lm: flux.round(),

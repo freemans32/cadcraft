@@ -293,7 +293,7 @@ fn what_a_room_or_a_duct_meets_is_on_its_storey() {
         run(&mut s, "sprinklers", json!({ "rooms": [room] }));
     }
     let heads = |s: &mut Session| {
-        run(s, "sprinklercheck", json!({}))["rooms"].as_array().unwrap().iter().map(|r| r["sprinklers"].clone()).collect::<Vec<_>>()
+        run(s, "sprinklercheck", json!({"allLevels": true}))["rooms"].as_array().unwrap().iter().map(|r| r["sprinklers"].clone()).collect::<Vec<_>>()
     };
     let once = heads(&mut s);
     let below = |e: &cadcraft_doc::Entity| cadcraft_doc::device_of(e).is_some() && level_of(e).as_deref() == Some("Ground");
@@ -383,4 +383,69 @@ fn a_command_for_the_whole_drawing_takes_the_current_level() {
             assert_eq!(both.doc().unwrap().model.iter().count() - before, 2 * (drawn - alone.len()), "{id}: all on a level");
         }
     }
+}
+
+/// The checks and the takeoffs: the current level gives what it gives alone, and the whole building mixes nothing.
+#[test]
+fn a_count_is_about_the_current_level_or_each_level_apart() {
+    let fit = |s: &mut Session, level: &str| {
+        office(s, level);
+        let of = |e: &&std::sync::Arc<cadcraft_doc::Entity>| cadcraft_doc::space_of(e).is_some() && level_of(e).as_deref() == Some(level);
+        let room = s.doc().unwrap().model.iter().find(of).unwrap().handle.hex();
+        run(s, "spaceedit", json!({"handle": room, "name": "Office"}));
+        run(s, "elecdeviceadd", json!({"at": [3000, 2000], "kind": "downlight", "flux": 900, "circuit": "TD1-C1", "power": 50}));
+        run(s, "elecdeviceadd", json!({"at": [3000, 1000], "kind": "exitSign"}));
+        run(s, "elecdeviceadd", json!({"at": [500, 500], "kind": "panel", "name": "TD1"}));
+        run(s, "sprinklers", json!({}));
+    };
+    let (mut one, mut both) = (building(), building());
+    fit(&mut one, "Ground");
+    fit(&mut both, "Ground");
+    fit(&mut both, "First");
+    let rooms = |v: &Value| -> Vec<Value> {
+        let list = v["rooms"].as_array().or(v["spaces"].as_array()).unwrap().iter().cloned();
+        list.map(|mut r| {
+            r["handle"].take();
+            r
+        })
+        .collect()
+    };
+    on(&mut both, "Ground");
+    let before = both.doc().unwrap().clone();
+    for id in ["lightingcheck", "emergencycheck", "sprinklercheck", "roomcheck", "archtakeoff"] {
+        let alone = rooms(&run(&mut one, id, json!({})));
+        assert_eq!(alone.len(), 1, "{id}");
+        let said = run(&mut both, id, json!({}));
+        assert_eq!((rooms(&said), &said["level"]), (alone.clone(), &json!("Ground")), "{id}");
+        // The whole building: the same twice, each room with its level.
+        let all = rooms(&run(&mut both, id, json!({"allLevels": true})));
+        assert_eq!(all.len(), 2, "{id}");
+        for level in ["Ground", "First"] {
+            let mut same = all.iter().find(|r| r["level"] == level).unwrap_or_else(|| panic!("{id} {level}")).clone();
+            same["level"] = json!("Ground");
+            assert_eq!(same, alone[0], "{id} {level}");
+        }
+    }
+    for (id, figure) in [
+        ("hvactakeoff", "/totals/ductLengthM"),
+        ("hvactakeoff", "/totals/pipeLengthM"),
+        ("electakeoff", "/installedPowerW"),
+        ("structtakeoff", "/slabAreaM2"),
+        ("archtakeoff", "/totals/wallLengthM"),
+    ] {
+        let n = |s: &mut Session, p: Value| run(s, id, p).pointer(figure).and_then(Value::as_f64).unwrap_or_else(|| panic!("{id} {figure}"));
+        let (alone, here, all) = (n(&mut one, json!({})), n(&mut both, json!({})), n(&mut both, json!({"allLevels": true})));
+        assert_eq!((here, all), (alone, 2.0 * alone), "{id} {figure}");
+        if id != "structtakeoff" && id != "archtakeoff" {
+            assert_eq!(n(&mut both, json!({"level": "First"})), alone, "{id}: the level named");
+        }
+    }
+    let levels = run(&mut both, "hvactakeoff", json!({"allLevels": true}))["levels"].clone();
+    assert_eq!(levels.as_array().map(Vec::len), Some(both.doc().unwrap().levels.len()), "{levels}");
+    // One name on two storeys is no mistake; one board twice is told, and its circuit stays whole.
+    let twice = |v: &Value| v["issues"].as_array().unwrap().iter().any(|i| i["kind"] == "roomNameTwice");
+    assert!(!twice(&run(&mut both, "plancheck", json!({"allLevels": true}))));
+    let told = |v: &Value| v["warnings"].to_string().contains("TD1 is drawn 2 times");
+    assert!(told(&run(&mut both, "circuitcheck", json!({}))) && !told(&run(&mut one, "circuitcheck", json!({}))));
+    assert!(both.doc().unwrap().model == before.model, "a count changes nothing");
 }

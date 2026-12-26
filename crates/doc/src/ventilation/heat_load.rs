@@ -1246,6 +1246,12 @@ impl crate::Drawing {
         })
     }
 
+    /// The name of the room of `rooms` that `at` is in, on the storey of `e`; empty in none.
+    pub(crate) fn room_named(rooms: &Rooms, e: &crate::Entity, at: Vec2) -> String {
+        let own = crate::storey_key(&e.common.xdata);
+        rooms.iter().find(|r| !crate::storeys_apart(r.3, own) && point_in_polygon(&r.2, at)).map(|r| r.1.name.clone()).unwrap_or_default()
+    }
+
     /// The rooms of model space, with their outline in drawing coordinates.
     pub(crate) fn rooms_in_plan(&self) -> Rooms {
         self.model

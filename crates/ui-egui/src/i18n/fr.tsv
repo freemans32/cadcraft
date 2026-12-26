@@ -3539,6 +3539,10 @@ echo	{a} command alias(es) loaded.	{a} alias de commande chargé(s).
 echo	{a} command alias(es) loaded from {b}.	{a} alias de commande chargé(s) depuis {b}.
 echo	Requires a whole number between 0 and {a}.	Un nombre entier entre 0 et {a} est requis.
 echo	Requires a whole number between 1 and {a}.	Un nombre entier entre 1 et {a} est requis.
+	Counted	Compté
+	Whole building	Tout le bâtiment
+	Level {l}	Niveau {l}
+echo	the distribution board {a} is drawn {b} times: the circuits of the same name are added up	le tableau {a} est dessiné {b} fois : les circuits de même nom sont additionnés
 echo	Level {a}: {b} object(s).	Niveau {a} : {b} objet(s).
 echo	All the levels: {a} object(s).	Tous les niveaux : {a} objet(s).
 echo	{a} object(s) created.	{a} objet(s) créé(s).

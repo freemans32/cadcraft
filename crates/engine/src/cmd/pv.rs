@@ -6,6 +6,7 @@ use cadcraft_geom::{Vec2, point_in_polygon};
 use serde_json::{Value, json};
 
 use super::design::{doc_err, flag, next_name, number, other};
+use super::scope::Scope;
 use super::{CommandSpec, bad, point_value, reject_unknown_params, str_param};
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -63,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
                  iscHot, cableM, section, drop, problems}], inverters: [{tag, power, wc, ratio, problems}], problems}",
             ),
         CommandSpec::new("pvtakeoff", "Photovoltaic Quantities", run_pvtakeoff).menu(&["Draw", "Architecture", "Photovoltaic Quantities"]).params(
-            "{yield? (kWh per kWc and per year where the installation stands, from a local source; gives the estimated production), \
+            "{allLevels? (true: the whole building; default: the current level when there is one), yield? (kWh per kWc and per year where the installation stands, from a local source; gives the estimated production), \
              prices? ({\"PV module|Generic 430 Wc|430 Wc\": euros each, \"PV mounting|Rail\": euros per metre, \"Device|Micro-inverter\": …}: adds `costing`), \
              path? (an .xlsx file to write)} → {fields: [{name, support, model, modules, kwc, moduleM2, planM2, weightKg, kgPerM2, tiltDeg, strings, yearlyKwh}], \
              modules, railsM, fixings (estimated: check with the fixing system), connectorPairs, devices, cables, kwc, moduleM2, weightKg, yieldKwhPerKwc, yearlyKwh, costing?, path?}",
@@ -73,12 +74,13 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn run_pvtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "pvtakeoff";
-    reject_unknown_params(CMD, p, &["yield", "prices", "path"])?;
+    reject_unknown_params(CMD, p, &["yield", "prices", "path", "allLevels"])?;
     let y = number(CMD, p, "yield")?;
     if y.is_some_and(|y| !(0.0..=cadcraft_doc::MAX_PV_YIELD).contains(&y)) {
         return Err(bad(CMD, format!("`yield` is 0 to {} kWh per kWc", cadcraft_doc::MAX_PV_YIELD)));
     }
-    let mut t = s.doc()?.pv_takeoff(y);
+    let scope = Scope::of(CMD, s, p)?;
+    let mut t = scope.drawing(s.doc()?).pv_takeoff(y);
     if let Some(prices) = p.get("prices").filter(|v| !v.is_null()) {
         let map = prices.as_object().ok_or_else(|| bad(CMD, "`prices` is an object of unit prices by line"))?;
         if map.len() > 10_000 {
@@ -112,7 +114,8 @@ fn run_pvtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         s.echo(format!("Photovoltaic fields: {}, {:.2} kWc", t.fields.len(), t.kwc));
     }
-    Ok(out)
+    let modules = out["modules"].as_u64().unwrap_or(0) as usize;
+    Ok(scope.told(s, modules, out))
 }
 
 fn parse_word<T: Copy>(cmd: &str, p: &Value, key: &str, list: &[(&str, T)]) -> Result<Option<T>> {

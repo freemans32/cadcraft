@@ -25,8 +25,7 @@ pub struct AddressRow {
 impl crate::Drawing {
     /// The objects of model space that have an address, by bus and address.
     pub fn address_rows(&self) -> Vec<AddressRow> {
-        let spaces: Vec<(String, Vec<Vec2>)> = self.model.iter().filter_map(|e| self.space_outline(e.handle).map(|(sp, o)| (sp.name, o))).collect();
-        let space_of = |at: Vec2| spaces.iter().find(|(_, o)| cadcraft_geom::point_in_polygon(o, at)).map(|(n, _)| n.clone()).unwrap_or_default();
+        let rooms = self.rooms_in_plan();
         let mut rows = Vec::new();
         for e in self.model.iter() {
             let crate::EntityKind::Insert(i) = &e.kind else { continue };
@@ -46,7 +45,15 @@ impl crate::Drawing {
             if address.trim().is_empty() {
                 continue;
             }
-            rows.push(AddressRow { handle: e.handle.hex(), tag, kind, address: address.trim().to_string(), bus, space: space_of(at), shown });
+            rows.push(AddressRow {
+                handle: e.handle.hex(),
+                tag,
+                kind,
+                address: address.trim().to_string(),
+                bus,
+                space: Self::room_named(&rooms, e, at),
+                shown,
+            });
         }
         rows.sort_by(|a, b| a.bus.to_lowercase().cmp(&b.bus.to_lowercase()).then(a.address.cmp(&b.address)).then(a.tag.cmp(&b.tag)));
         rows
