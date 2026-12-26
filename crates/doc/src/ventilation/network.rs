@@ -216,15 +216,15 @@ impl crate::Drawing {
         let unit_tol = units.to_units(UNIT_MEET_MM);
         for (handle, p, at, rotation) in &ahus {
             let half = p.half();
-            // A duct end within a radius of the unit's face is on it (snapping lands on a line's edge).
+            let tips: Vec<Vec2> = p.port_tips().into_iter().map(|(t, _)| *at + t.rotate(*rotation)).collect();
+            // A duct end within a radius of the unit's face is on it (snapping lands on a line's edge), or on a collar: those of a large unit stand out farther.
             let inside = |q: Vec2, diameter_mm: f64| {
                 let l = (q - *at).rotate(-rotation);
                 let reach = unit_tol.max(units.to_units(AXIS_REACH * diameter_mm));
-                l.x.abs() <= half.x + reach && l.y.abs() <= half.y + reach
+                (l.x.abs() <= half.x + reach && l.y.abs() <= half.y + reach) || tips.iter().any(|t| t.dist(q) <= reach)
             };
             // The direction of the collar a duct end is nearest to, if it is on the unit's face.
             let roles = p.roles();
-            let tips: Vec<Vec2> = p.port_tips().into_iter().map(|(t, _)| *at + t.rotate(*rotation)).collect();
             // The collar a duct end is on, and every collar sharing its point (stacked ones): their directions.
             let port = |q: Vec2| {
                 let (k, d) = tips.iter().enumerate().map(|(k, t)| (k, (*t - q).len())).min_by(|a, b| a.1.total_cmp(&b.1))?;

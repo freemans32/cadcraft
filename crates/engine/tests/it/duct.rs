@@ -2244,3 +2244,43 @@ fn a_roof_fan_and_a_duct_fan_carry_the_flow_of_what_they_extract() {
         assert_eq!(a.port_sizes[0], Some(best.port));
     }
 }
+
+/// A unit that changes size keeps its ducts: they go with their collars, stay straight, and the network has the same flow; a run that ends on a terminal, which
+/// stays where it is, is still connected at both ends.
+#[test]
+fn ducts_follow_the_collars_of_a_unit_that_changes_size() {
+    use cadcraft_geom::Vec2;
+    let mut s = metric();
+    let unit = s.execute("ahuadd", &json!({"at": [0, 0], "type": "doubleFlow", "name": "CTA1"})).unwrap()["handle"].clone();
+    s.execute("ahuedit", &json!({"handle": unit, "forFlow": 3000})).unwrap();
+    let tips = |s: &Session| -> Vec<Vec2> {
+        cadcraft_doc::ahu_of(s.doc().unwrap().entity(hd(&unit)).unwrap()).unwrap().port_tips().into_iter().map(|(t, _)| t).collect()
+    };
+    let start = tips(&s);
+    // Each duct on the right turns a corner; those on the left go straight to a terminal.
+    for (k, t) in start.iter().enumerate().filter(|(_, t)| t.x > 0.0) {
+        let (x, y) = (5000.0 + 1500.0 * k as f64, if t.y > 0.0 { 6000.0 } else { -6000.0 });
+        s.execute("ductadd", &json!({"points": [[t.x, t.y], [x, t.y], [x, y]]})).unwrap();
+        let kind = if k == 2 { "supply" } else { "extract" };
+        s.execute("airterminaladd", &json!({"at": [x, y], "air": kind, "flow": 150})).unwrap();
+        s.execute("airterminaladd", &json!({"at": [x, y / 2.0], "air": kind, "flow": 100})).unwrap();
+    }
+    let read = |s: &mut Session| {
+        let r = s.execute("ductsize", &json!({})).unwrap();
+        let nets = r["networks"].as_array().unwrap().clone();
+        nets.iter()
+            .map(|n| (n["air"].as_str().unwrap().to_string(), n["totalFlow"].as_f64().unwrap(), n["segments"].as_array().unwrap().len()))
+            .collect::<Vec<_>>()
+    };
+    let before = read(&mut s);
+    assert!(before.iter().filter(|n| n.1 > 0.0).count() == 2, "{before:?}");
+    for q in [400.0, 6000.0, 1000.0] {
+        s.execute("ahuedit", &json!({"handle": unit, "forFlow": q})).unwrap();
+        assert!(tips(&s).iter().zip(&start).any(|(a, b)| a.dist(*b) > 50.0), "the collars moved");
+        let d = s.doc().unwrap();
+        let ends: Vec<(Vec2, Vec2)> = d.model.iter().filter_map(|e| d.duct_ends(e.handle)).map(|(_, a, b)| (a, b)).collect();
+        assert_eq!(read(&mut s), before, "for {q}");
+        assert!(ends.iter().all(|(a, b)| (a.x - b.x).abs() < 1e-3 || (a.y - b.y).abs() < 1e-3), "still square: {ends:?}");
+        assert!(tips(&s).iter().filter(|t| t.x > 0.0).all(|t| ends.iter().any(|(a, b)| a.dist(*t) < 1.0 || b.dist(*t) < 1.0)), "on the collars");
+    }
+}

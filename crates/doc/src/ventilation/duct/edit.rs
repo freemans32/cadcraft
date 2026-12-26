@@ -12,6 +12,11 @@ use crate::EntityKind;
 use crate::Result;
 use cadcraft_geom::Vec2;
 
+/// The collars of a unit in drawing coordinates.
+fn collars(i: &crate::Insert, p: &AhuParams) -> Vec<Vec2> {
+    p.port_tips().into_iter().map(|(tip, _)| super::super::slab::block_to_world(i, tip)).collect()
+}
+
 impl crate::Drawing {
     /// Adds unit `p` centred at `at`, its width turned `rotation` radians from the x axis.
     pub fn add_ahu(&mut self, space: &crate::Space, mut common: crate::Common, p: &AhuParams, at: Vec2, rotation: f64) -> Result<crate::Handle> {
@@ -30,9 +35,18 @@ impl crate::Drawing {
     /// Gives unit `h` the parameters `p`, redrawing it in place.
     pub fn regenerate_ahu(&mut self, h: crate::Handle, p: &AhuParams) -> Result<()> {
         let pieces = p.generate()?;
-        let old = self.entity(h).ok_or(crate::DocError::NoEntity(h))?.common.xdata.clone();
-        let tags = xdata::replace(AHU_APP, &old, p.to_xdata()?);
-        self.regenerate_hvac(h, pieces, tags)
+        let e = self.entity(h).ok_or(crate::DocError::NoEntity(h))?;
+        let tags = xdata::replace(AHU_APP, &e.common.xdata, p.to_xdata()?);
+        // The ducts on its collars stay on them when its size moves them.
+        let before = match (&e.kind, super::ahu_of(e)) {
+            (EntityKind::Insert(i), Some(old)) => Some((collars(i, &old), collars(i, p), 0.8 * old.half().x.min(old.half().y))),
+            _ => None,
+        };
+        self.regenerate_hvac(h, pieces, tags)?;
+        if let Some((before, after, reach)) = before {
+            self.follow_collars(h, &before, &after, reach)?;
+        }
+        Ok(())
     }
 
     /// Adds a duct from `a` to `b`; its `length` is set from the two points.
