@@ -598,6 +598,8 @@ impl Reader<'_> {
             returns_at_openings: false,
             studs: None,
             pieces: None,
+            insulant: None,
+            lambda: None,
         };
         WallStyle { name, description: String::new(), components: vec![layer], default_height: height, glazed_above_mm: None }
     }

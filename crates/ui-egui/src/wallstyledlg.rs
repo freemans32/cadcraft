@@ -4,7 +4,7 @@
 //! edited style to WALLSTYLEEDIT, which redraws the walls that use it; New copies the selected style
 //! under a new name. The dialog edits a copy and never touches the drawing until Apply.
 
-use cadcraft_doc::{ComponentFunction, WallComponent, WallStyle};
+use cadcraft_doc::{ComponentFunction, Insulant, WallComponent, WallStyle};
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
@@ -182,11 +182,41 @@ fn name_field(ui: &mut egui::Ui, id: egui::Id, name: &mut String, width: f32) ->
     r
 }
 
+/// The insulant of layer `i`, chosen from a list, and its λ, which can be typed.
+fn insulant(ui: &mut egui::Ui, i: usize, c: &mut WallComponent) {
+    let shown = match (c.insulant, c.lambda) {
+        (Some(k), _) => k.label(),
+        (None, Some(_)) => "Another insulant",
+        (None, None) => "From the name",
+    };
+    ui.horizontal(|ui| {
+        let combo = egui::ComboBox::from_id_salt(("wallstyle_insulant", i)).selected_text(crate::i18n::t(shown)).width(130.0).show_ui(ui, |ui| {
+            if ui.selectable_label(c.insulant.is_none() && c.lambda.is_none(), crate::tl!("From the name")).clicked() {
+                (c.insulant, c.lambda) = (None, None);
+            }
+            // Only a framed layer can have nothing in it.
+            for k in Insulant::ALL.into_iter().filter(|k| *k != Insulant::AirGap || c.studs.is_some()) {
+                if ui.selectable_label(c.insulant == Some(k), crate::i18n::t(k.label())).clicked() {
+                    (c.insulant, c.lambda) = (Some(k), None);
+                }
+            }
+        });
+        combo.response.on_hover_text(crate::tl!(
+            "What insulates this layer, between its studs when it has some. The λ are orders of magnitude, to check against the product."
+        ));
+        if let Some(cadcraft_doc::LayerResistance::Conductivity(mut l)) = cadcraft_doc::component_resistance(c)
+            && ui.add(egui::DragValue::new(&mut l).speed(0.001).range(0.01..=2.0).max_decimals(3).prefix("λ ")).changed()
+        {
+            c.lambda = Some(l);
+        }
+    });
+}
+
 /// How well a layer insulates, as the U counts it; in the colour of a warning when its material is not known.
 fn conductivity(ui: &mut egui::Ui, c: &WallComponent) {
     use cadcraft_doc::LayerResistance as L;
     let r = |x: f64| crate::tf!("R {r} m².K/W", r = format!("{x:.2}"));
-    let text = match cadcraft_doc::layer_resistance(&c.name) {
+    let text = match cadcraft_doc::component_resistance(c) {
         Some(L::Conductivity(l)) => format!("λ {l} W/(m.K)"),
         Some(L::PerMm(x)) => r(x * c.thickness),
         Some(L::Fixed(x)) => r(x),
@@ -286,7 +316,11 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                     c.thickness = 0.0;
                 }
                 ui.add_enabled(!membrane, egui::DragValue::new(&mut c.thickness).speed(1.0).range(0.0..=5000.0)).labelled_by(head[2]);
-                conductivity(ui, c);
+                if c.function == ComponentFunction::Insulation || c.studs.is_some() {
+                    insulant(ui, i, c);
+                } else {
+                    conductivity(ui, c);
+                }
                 let combo = egui::ComboBox::from_id_salt(("wallstyle_function", i))
                     .selected_text(crate::i18n::t(function_label(c.function)))
                     .width(110.0)

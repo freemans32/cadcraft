@@ -1607,6 +1607,19 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
     })
 }
 
+/// What layer `c` resists: by its typed λ, else by the insulant chosen, else by its name.
+pub fn component_resistance(c: &crate::WallComponent) -> Option<LayerResistance> {
+    use LayerResistance::*;
+    if let Some(l) = c.lambda.filter(|l| l.is_finite() && *l > 0.0) {
+        return Some(Conductivity(l));
+    }
+    match c.insulant {
+        // Metal and timber studs cross what is between them: 0.010 more, as a layer named after its studs is counted.
+        Some(kind) => Some(kind.lambda().map_or(Fixed(0.18), |l| Conductivity(if c.studs.is_some() { l + 0.010 } else { l }))),
+        None => layer_resistance(&c.name),
+    }
+}
+
 /// The U of a wall of `style`, W/(m².K): 1 / (Rsi + Σ e/λ + Rse), Rsi 0.13 and Rse 0.04 (horizontal flow), the layers from the inside face
 /// (the last) outwards, up to a ventilated air gap (past which Rse is taken as Rsi). `None` when a layer's material is not known, or the
 /// style is glazed.
@@ -1621,7 +1634,7 @@ pub fn wall_style_u(style: &crate::WallStyle) -> Option<f64> {
 pub(crate) fn layers_u<'a>(layers: impl Iterator<Item = &'a crate::WallComponent>, rsi: f64, mut rse: f64) -> Option<f64> {
     let mut r = rsi;
     for c in layers {
-        match layer_resistance(&c.name)? {
+        match component_resistance(c)? {
             LayerResistance::Conductivity(l) => r += c.thickness / 1000.0 / l,
             LayerResistance::Fixed(x) => r += x,
             LayerResistance::PerMm(x) => r += c.thickness * x,

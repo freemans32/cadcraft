@@ -427,6 +427,33 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, label: &str, value: &
     *value != before
 }
 
+/// The warm-up power after a setback, by how the heating is run, W/m²: orders of magnitude to check, for who does not know the figure.
+const REHEAT_USES: [(f64, &str); 3] = [
+    (0.0, "Heating kept on, or restarted ahead"),
+    (10.0, "Light setback at night (2 to 3 °C)"),
+    (18.0, "Deep setback or weekend off, short restart"),
+];
+
+/// The warm-up chosen by the use it stands for; the figure itself stays beside, to type another.
+fn reheat_by_use(ui: &mut egui::Ui, value: &mut f64) -> bool {
+    let name = |v: f64| crate::i18n::t(REHEAT_USES.iter().find(|u| u.0 == v).map_or("Another value", |u| u.1));
+    let l = ui.label(crate::tl!("Warm-up, by how the heating is run"));
+    let before = *value;
+    egui::ComboBox::from_id_salt("hl_reheat_use")
+        .selected_text(name(*value))
+        .show_ui(ui, |ui| {
+            for (v, _) in REHEAT_USES {
+                ui.selectable_value(value, v, name(v));
+            }
+        })
+        .response
+        .labelled_by(l.id)
+        .on_hover_text(crate::tl!(
+            "The warm-up is the power added to bring a room back to temperature after its heating was lowered. These are orders of magnitude, to check in NF EN 12831 and NF P52-612/CN."
+        ));
+    *value != before
+}
+
 fn number(ui: &mut egui::Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, speed: f64, suffix: &str) -> bool {
     let l = ui.label(crate::i18n::t(label));
     ui.add(egui::DragValue::new(v).range(range).speed(speed).suffix(suffix)).labelled_by(l.id).changed()
@@ -609,8 +636,10 @@ fn advanced_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, recove
             });
         }
         ui.end_row();
-        ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
+        ch |= reheat_by_use(ui, &mut s.reheat_w_m2);
         next_field(ui, narrow);
+        ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
+        ui.end_row();
         ch |= number(ui, "Share lost to an unheated room (b)", &mut s.unheated_b, 0.0..=1.0, 0.01, "");
         ui.end_row();
     });
