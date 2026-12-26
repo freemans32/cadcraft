@@ -413,8 +413,10 @@ fn ductconnect_draws_flexible_ducts_from_the_trunk_to_the_terminals() {
     assert_eq!(r["skipped"].as_array().unwrap().len(), 1, "the extract terminal has no duct near");
     let flex: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e).filter(|p| p.flexible)).collect();
     assert_eq!(flex.len(), 3);
-    // Each is as wide as a 600 mm diffuser's neck (160 mm), imposed, and about as long as the offset.
-    assert!(flex.iter().all(|p| p.diameter_mm == 160.0 && p.imposed && p.kind == DuctKind::Connection));
+    // Each is as wide as the neck of its diffuser, imposed, and about as long as the offset.
+    let necks: Vec<f64> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::air_terminal_of(e)).map(|t| t.model.neck_mm).collect();
+    assert!(necks.windows(2).all(|w| w[0] == w[1]), "one model for all: {necks:?}");
+    assert!(flex.iter().all(|p| p.diameter_mm == necks[0] && p.imposed && p.kind == DuctKind::Connection));
     assert!(flex.iter().all(|p| p.length > 600.0 && p.length < 1600.0), "{:?}", flex.iter().map(|p| p.length).collect::<Vec<_>>());
     // The trunk was cut where each starts, and the whole network now sizes: three diffusers of 150.
     let sized = s.execute("ductsize", &json!({})).unwrap();
@@ -1599,16 +1601,17 @@ fn new_equipment_units_and_terminals_start_at_the_altitudes_asked_and_they_can_b
 #[test]
 fn ductconnect_gives_a_rigid_collar_with_the_cone_of_a_reduction_where_the_trunk_is_wider_than_the_flexible() {
     let mut s = metric();
-    // A rigid Ø315 trunk along x and a terminal with a 160 mm neck two metres away from it.
+    // A rigid Ø315 trunk along x and a terminal with a narrower neck two metres away from it.
     s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "diameter": 315})).unwrap();
-    s.execute("airterminaladd", &json!({"at": [3000, 2000], "flow": 150})).unwrap();
+    let t = s.execute("airterminaladd", &json!({"at": [3000, 2000], "flow": 150})).unwrap();
+    let neck = cadcraft_doc::air_terminal_of(s.doc().unwrap().entity(hd(&t["handles"][0])).unwrap()).unwrap().model.neck_mm;
     let r = s.execute("ductconnect", &json!({})).unwrap();
     let created: Vec<Handle> = r["created"].as_array().unwrap().iter().map(hd).collect();
     assert_eq!(created.len(), 2, "a rigid collar and the flexible duct: {r}");
     let (collar, flex) =
         (duct_of(s.doc().unwrap().entity(created[0]).unwrap()).unwrap(), duct_of(s.doc().unwrap().entity(created[1]).unwrap()).unwrap());
     assert!(!collar.flexible && flex.flexible);
-    assert_eq!((collar.diameter_mm, flex.diameter_mm), (160.0, 160.0), "both as wide as the neck");
+    assert_eq!((collar.diameter_mm, flex.diameter_mm), (neck, neck), "both as wide as the neck");
     // The collar starts on the axis of the trunk: the cone is on it, from the trunk's width, at once.
     assert_eq!(collar.reducer.map(|r| (r.from_mm, r.at_end)), Some((315.0, false)), "{collar:?}");
     assert!(flex.reducer.is_none(), "a flexible duct takes no cone");
