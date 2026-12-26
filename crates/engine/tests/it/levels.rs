@@ -190,3 +190,39 @@ fn a_north_with_a_bad_point_or_an_unknown_parameter_is_refused_and_null_goes_bac
     s.execute("heatload", &json!({ "north": null })).unwrap();
     assert!(!s.doc().unwrap().heat_load.cooling.north_typed);
 }
+
+/// Two lines side by side, one on each level: whichever way it is asked, only the one of the current level is taken, whether the other level is
+/// left out or faded; a level left out is not snapped to either, a faded one is.
+#[test]
+fn what_stands_on_another_level_is_neither_selected_nor_erased() {
+    use cadcraft_doc::Space;
+    use cadcraft_engine::snap::{self, mode};
+    use cadcraft_geom::Vec2;
+    for others in ["hide", "dim"] {
+        let mut s = metric();
+        two_levels(&mut s);
+        s.execute("levelcurrent", &json!({"name": "First"})).unwrap();
+        let high = handle(&s.execute("walladd", &json!({"points": [[0, 3000], [4000, 3000]]})).unwrap());
+        s.execute("select", &json!({"handles": [high.hex()]})).unwrap();
+        s.execute("levelview", &json!({ "others": others })).unwrap();
+        s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+        assert!(s.selection().is_empty(), "{others}: it does not stay selected");
+        let low = handle(&s.execute("walladd", &json!({"points": [[0, 0], [4000, 0]]})).unwrap());
+        for ask in [json!({"window": [[-9000, -9000], [9000, 9000]]}), json!({"window": [[9000, 9000], [-9000, -9000]], "crossing": true})] {
+            s.execute("select", &json!({"clear": true})).unwrap();
+            s.execute("select", &ask).unwrap();
+            assert_eq!(s.selection(), [low], "{others} {ask}");
+        }
+        s.execute("select", &json!({"clear": true})).unwrap();
+        s.execute("select", &json!({"at": [2000, 3000]})).unwrap();
+        assert!(s.selection().is_empty(), "{others}: a click");
+        let d = s.doc().unwrap();
+        let end = snap::osnap(d, &Space::Model, Vec2::new(5.0, 3002.0), 20.0, mode::END, None, false);
+        assert_eq!(end.is_some(), others == "dim", "{others}: the snap");
+        for t in ["erase", "all", ""] {
+            s.cmdline(t).unwrap();
+        }
+        let d = s.doc().unwrap();
+        assert!(d.entity(high).is_some() && d.entity(low).is_none(), "{others}: ERASE All");
+    }
+}

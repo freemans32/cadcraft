@@ -24,6 +24,8 @@ pub struct WallStyleDlgState {
     /// The name field of New, while it is shown.
     pub new_name: Option<String>,
     pub error: Option<String>,
+    /// Opened from the heating load, which comes back when this is closed.
+    pub from_load: bool,
     /// WALLSTYLEEDIT typed again while open: bring the window to the front on the next frame.
     pub raise: bool,
 }
@@ -54,6 +56,14 @@ fn open_for(app: &mut CadApp, slab: bool) {
         return;
     }
     app.wall_style_dlg = Some(WallStyleDlgState { slab, ..Default::default() });
+    app.ui.dialog = Some("wallstyles".into());
+}
+
+/// Open the dialog on `style` from the heating load.
+pub fn open_at(app: &mut CadApp, style: &WallStyle, slab: bool) {
+    let mut st = WallStyleDlgState { slab, from_load: true, ..Default::default() };
+    load(&mut st, style);
+    app.wall_style_dlg = Some(st);
     app.ui.dialog = Some("wallstyles".into());
 }
 
@@ -158,15 +168,47 @@ fn function_label(f: ComponentFunction) -> &'static str {
     FUNCTIONS.iter().find(|x| x.0 == f).map_or("Structure", |x| x.1)
 }
 
+/// A name in the language of the window, kept as it is until it is typed over. While it is typed it shows as typed.
+fn name_field(ui: &mut egui::Ui, id: egui::Id, name: &mut String, width: f32) -> egui::Response {
+    let typing: Option<String> = ui.data(|d| d.get_temp(id)).filter(|_| ui.memory(|m| m.has_focus(id)));
+    let mut text = typing.unwrap_or_else(|| crate::i18n::t(name).to_string());
+    let r = ui.add(egui::TextEdit::singleline(&mut text).id(id).desired_width(width).min_size(egui::vec2(width, 0.0)));
+    if r.changed() {
+        name.clone_from(&text);
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    }
+    r
+}
+
+/// How well a layer insulates, as the U counts it; in the colour of a warning when its material is not known.
+fn conductivity(ui: &mut egui::Ui, c: &WallComponent) {
+    use cadcraft_doc::LayerResistance as L;
+    let r = |x: f64| crate::tf!("R {r} m².K/W", r = format!("{x:.2}"));
+    let text = match cadcraft_doc::layer_resistance(&c.name) {
+        Some(L::Conductivity(l)) => format!("λ {l} W/(m.K)"),
+        Some(L::PerMm(x)) => r(x * c.thickness),
+        Some(L::Fixed(x)) => r(x),
+        Some(L::Ventilated) => crate::tl!("ventilated: not counted, nor what is beyond").to_string(),
+        None => {
+            let t = RichText::new(crate::tl!("unknown material")).color(Tokens::get().warn);
+            ui.label(t).on_hover_text(crate::tl!("The U is read from the names of the layers: name the material, such as concrete, mineral wool or plasterboard."));
+            return;
+        }
+    };
+    ui.label(text);
+}
+
 /// The layers of the style as a table; true when a layer was added, moved or removed.
 fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
     let mut remove = None;
     let mut swap = None;
     let n = style.components.len();
     egui::ScrollArea::both().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-        egui::Grid::new("wallstyle_layers").striped(true).num_columns(10).show(ui, |ui| {
+        egui::Grid::new("wallstyle_layers").striped(true).num_columns(11).show(ui, |ui| {
             let mut head = Vec::new();
-            for h in ["", "Material", "Thickness (mm)", "Function", "Hatch", "Scale", "Angle", "Priority", "", ""] {
+            for h in ["", "Material", "Thickness (mm)", "Insulating power", "Function", "Hatch", "Scale", "Angle", "Priority", "", ""] {
                 head.push(ui.strong(if h.is_empty() { "" } else { crate::i18n::t(h) }).id);
             }
             ui.end_row();
@@ -179,12 +221,13 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                         swap = Some((i, i + 1));
                     }
                 });
-                ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(150.0).min_size(egui::vec2(150.0, 0.0))).labelled_by(head[1]);
+                name_field(ui, egui::Id::unique(("wallstyle_layer", i)), &mut c.name, 190.0).labelled_by(head[1]);
                 let membrane = c.function == ComponentFunction::Membrane;
                 if membrane {
                     c.thickness = 0.0;
                 }
                 ui.add_enabled(!membrane, egui::DragValue::new(&mut c.thickness).speed(1.0).range(0.0..=5000.0)).labelled_by(head[2]);
+                conductivity(ui, c);
                 let combo = egui::ComboBox::from_id_salt(("wallstyle_function", i))
                     .selected_text(crate::i18n::t(function_label(c.function)))
                     .width(110.0)
@@ -193,7 +236,7 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                             ui.selectable_value(&mut c.function, f, crate::i18n::t(label));
                         }
                     });
-                combo.response.labelled_by(head[3]);
+                combo.response.labelled_by(head[4]);
                 let shown = if c.pattern.is_empty() { crate::i18n::t("None").to_string() } else { c.pattern.clone() };
                 let combo = egui::ComboBox::from_id_salt(("wallstyle_pattern", i)).selected_text(shown).width(110.0).show_ui(ui, |ui| {
                     ui.selectable_value(&mut c.pattern, String::new(), crate::i18n::t("None"));
@@ -202,10 +245,10 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                         ui.selectable_value(&mut c.pattern, (*p).to_string(), *p);
                     }
                 });
-                combo.response.labelled_by(head[4]);
-                ui.add(egui::DragValue::new(&mut c.pattern_scale).speed(0.1).range(0.01..=1000.0)).labelled_by(head[5]);
-                ui.add(egui::DragValue::new(&mut c.pattern_angle).speed(1.0).range(-360.0..=360.0)).labelled_by(head[6]);
-                ui.add(egui::DragValue::new(&mut c.priority).speed(1.0).range(0..=1000)).labelled_by(head[7]);
+                combo.response.labelled_by(head[5]);
+                ui.add(egui::DragValue::new(&mut c.pattern_scale).speed(0.1).range(0.01..=1000.0)).labelled_by(head[6]);
+                ui.add(egui::DragValue::new(&mut c.pattern_angle).speed(1.0).range(-360.0..=360.0)).labelled_by(head[7]);
+                ui.add(egui::DragValue::new(&mut c.priority).speed(1.0).range(0..=1000)).labelled_by(head[8]);
                 if ui.small_button("x").on_hover_text(crate::i18n::t("Remove layer")).clicked() {
                     remove = Some(i);
                 }
@@ -236,7 +279,7 @@ fn studs(ui: &mut egui::Ui, style: &mut WallStyle) {
         ui.end_row();
         for c in style.components.iter_mut() {
             let Some(st) = c.studs.as_mut() else { continue };
-            ui.label(&c.name);
+            ui.label(crate::i18n::t(&c.name));
             ui.add(egui::DragValue::new(&mut st.width_mm).speed(1.0).range(1.0..=2000.0)).labelled_by(head[1]);
             ui.add(egui::DragValue::new(&mut st.spacing_mm).speed(5.0).range(st.width_mm..=5000.0)).labelled_by(head[2]);
             ui.checkbox(&mut st.doubled, "").labelled_by(head[3]);
@@ -268,7 +311,7 @@ fn pieces(ui: &mut egui::Ui, style: &mut WallStyle) {
         ui.end_row();
         for c in style.components.iter_mut() {
             let Some(p) = c.pieces.as_mut() else { continue };
-            ui.label(&c.name);
+            ui.label(crate::i18n::t(&c.name));
             ui.add(egui::DragValue::new(&mut p.length_mm).speed(1.0).range(1.0..=20_000.0)).labelled_by(head[1]);
             ui.add(egui::DragValue::new(&mut p.height_mm).speed(1.0).range(1.0..=20_000.0)).labelled_by(head[2]);
             ui.add(egui::DragValue::new(&mut p.waste_pct).speed(0.5).range(0.0..=100.0)).labelled_by(head[3]);
@@ -300,14 +343,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if std::mem::take(&mut st.raise) {
         ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     }
-    egui::Window::new(if slab { crate::tl!("Slab Styles") } else { crate::tl!("Wall Styles") }).id(id).open(open_flag).collapsible(false).default_size(vec2(1020.0, 520.0)).show(ctx, |ui| {
+    egui::Window::new(if slab { crate::tl!("Slab Styles") } else { crate::tl!("Wall Styles") }).id(id).open(open_flag).collapsible(false).default_size(vec2(1180.0, 520.0)).show(ctx, |ui| {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(200.0);
                 ui.strong(crate::tl!("Styles"));
                 egui::ScrollArea::vertical().max_height(300.0).id_salt("wallstyle_list").show(ui, |ui| {
                     for (s, mine) in all.iter().zip(&own) {
-                        let text = if *mine { RichText::new(&s.name) } else { RichText::new(&s.name).weak() };
+                        let text = RichText::new(crate::i18n::t(&s.name));
+                        let text = if *mine { text } else { text.weak() };
                         if ui.selectable_label(st.selected.eq_ignore_ascii_case(&s.name), text).clicked() {
                             load(st, s);
                         }
@@ -348,10 +392,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 if let Some(d) = st.draft.as_mut() {
                     egui::Grid::new("wallstyle_head").num_columns(2).show(ui, |ui| {
                         let l = ui.label(crate::tl!("Name"));
-                        ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(260.0)).labelled_by(l.id);
+                        name_field(ui, egui::Id::unique("wallstyle_name"), &mut d.name, 260.0).labelled_by(l.id);
                         ui.end_row();
                         let l = ui.label(crate::tl!("Description"));
-                        ui.add(egui::TextEdit::singleline(&mut d.description).desired_width(260.0)).labelled_by(l.id);
+                        name_field(ui, egui::Id::unique("wallstyle_description"), &mut d.description, 420.0).labelled_by(l.id);
                         ui.end_row();
                         if !slab {
                             let l = ui.label(crate::tl!("Default height (mm)"));
@@ -375,6 +419,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                                 crate::tf!("U worked out: {f} W/(m².K) as a floor, {r} as a roof", f = format!("{f:.2}"), r = format!("{r:.2}"))
                             }
                             _ => crate::tl!("U not known: the name of a layer does not say its material.").to_string(),
+                        });
+                    } else if d.glazed_above_mm.is_none() {
+                        ui.strong(match cadcraft_doc::wall_style_u(d) {
+                            Some(u) => crate::tf!("U worked out: {u} W/(m².K)", u = format!("{u:.2}")),
+                            None => crate::tl!("U not known: the name of a layer does not say its material.").to_string(),
                         });
                     }
                     if standard {
@@ -410,5 +459,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if close {
         *open_flag = false;
+    }
+    if !*open_flag && app.wall_style_dlg.as_mut().is_some_and(|st| std::mem::take(&mut st.from_load)) {
+        app.ui.dialog = Some("heatload".into());
     }
 }

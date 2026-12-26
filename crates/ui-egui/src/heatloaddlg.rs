@@ -18,6 +18,14 @@ use crate::theme::Tokens;
 pub struct HeatLoadDlgState {
     /// The rooms are in the drawings attached to this one.
     away: bool,
+    /// The drawing and its revision the results are of, and the settings it had then.
+    of: (u64, u64),
+    kept: HeatLoadSettings,
+    /// The last calculation took too long to be done again at each change, and the drawing changed since.
+    slow: bool,
+    stale: bool,
+    /// The double-flow units of the drawing, with the heat they recover.
+    air_units: Vec<(String, Option<f64>)>,
     pub settings: HeatLoadSettings,
     pub load: Option<HeatLoad>,
     /// Whether the cooling tab is shown, and its result.
@@ -47,9 +55,55 @@ pub struct HeatLoadDlgState {
 /// Open the dialog on the drawing's settings and its load as it is now.
 pub fn open(app: &mut CadApp) {
     let settings = app.session.doc().map(|d| d.heat_load.clone()).unwrap_or_default();
-    app.heat_load_dlg = Some(HeatLoadDlgState { settings, raise: true, panel_height: 600.0, floor_pitch: 200, ..Default::default() });
+    app.heat_load_dlg = Some(HeatLoadDlgState { settings: settings.clone(), kept: settings, raise: true, panel_height: 600.0, floor_pitch: 200, ..Default::default() });
     preview(app);
     app.ui.dialog = Some("heatload".into());
+}
+
+/// The longest a calculation may take to be done again by itself at each change of the drawing.
+const QUICK: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Follows the drawing: works the load out again when it changed, or says so when that takes too long. Another drawing brings its own settings.
+fn follow(app: &mut CadApp) {
+    let Ok(d) = app.session.state() else { return };
+    let (now, settings) = ((d.uid, d.revision), &d.doc.heat_load);
+    let Some(st) = app.heat_load_dlg.as_mut().filter(|st| st.of != now) else { return };
+    let same = st.of.0 == now.0;
+    // Settings changed by a command, or undone, are those to show.
+    if !same || *settings != st.kept {
+        (st.settings, st.kept) = (settings.clone(), settings.clone());
+    }
+    if same && st.slow {
+        st.stale = true;
+    } else {
+        preview(app);
+    }
+}
+
+/// Makes a room of a closed zone that has none (SPACEDETECT).
+fn create_room(app: &mut CadApp, z: cadcraft_doc::BareZone) {
+    let r = app.run("spacedetect", json!({ "at": [z.at.x, z.at.y], "name": crate::tl!("Room"), "apply": true }));
+    if let Some(st) = app.heat_load_dlg.as_mut() {
+        (st.message, st.error) = match r {
+            Ok(v) if v["rooms"].as_array().is_some_and(|a| !a.is_empty()) => {
+                (Some(crate::tl!("Room created: give its name and its use, and say whether it is heated, in its Properties.").to_string()), false)
+            }
+            Ok(_) => (Some(crate::tl!("The walls around this zone are not closed: draw the room with Space.").to_string()), true),
+            Err(e) => (Some(e), true),
+        };
+    }
+    preview(app);
+}
+
+/// Shows a zone on the plan.
+fn show_zone(app: &mut CadApp, z: cadcraft_doc::BareZone) {
+    let mm = app.session.doc().map_or(1.0, |d| cadcraft_doc::HvacUnits::of(d).mm_per_unit);
+    let height = (4.0 * z.area_m2.sqrt()).max(6.0) * 1000.0 / mm;
+    if let Err(e) = app.run("zoom", json!({ "mode": "center", "center": [z.at.x, z.at.y], "height": height }))
+        && let Some(st) = app.heat_load_dlg.as_mut()
+    {
+        (st.message, st.error) = (Some(e), true);
+    }
 }
 
 /// Find the rooms of a plan drawn elsewhere by their names (SPACEDETECT), and say how many.
@@ -98,9 +152,14 @@ pub fn open_cooling(app: &mut CadApp) {
 /// Work the load out with the settings shown, without changing the drawing.
 fn preview(app: &mut CadApp) {
     let away = app.session.doc().is_ok_and(|d| d.only_attached_holds(&[cadcraft_doc::SPACE_APP]));
+    let of = app.session.state().map_or((0, 0), |d| (d.uid, d.revision));
+    let air_units = app.session.doc().map(|d| d.double_flow_units()).unwrap_or_default();
     if let Some(st) = app.heat_load_dlg.as_mut() {
-        st.away = away;
+        (st.away, st.of, st.air_units, st.stale) = (away, of, air_units, false);
     }
+    // The web has no clock to read: the load is always worked out again there.
+    #[cfg(not(target_arch = "wasm32"))]
+    let started = std::time::Instant::now();
     let Some(s) = app.heat_load_dlg.as_ref().map(|st| st.settings.clone()) else { return };
     let r = app
         .session
@@ -108,6 +167,10 @@ fn preview(app: &mut CadApp) {
         .map_err(|e| e.to_string())
         .and_then(|d| Ok((d.heat_load(&s).map_err(|e| e.to_string())?, d.cool_load(&s).map_err(|e| e.to_string())?)));
     if let Some(st) = app.heat_load_dlg.as_mut() {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            st.slow = started.elapsed() > QUICK;
+        }
         match r {
             Ok((l, c)) => {
                 let models = app.session.doc().map(|d| d.available_equipment_models()).unwrap_or_default();
@@ -177,7 +240,7 @@ pub fn params(s: &HeatLoadSettings) -> Value {
         "glazing": s.glazing.map_or("auto", Glazing::key), "frame": s.frame.key(), "door": s.door.key(),
         "emitter": emitter,
         "flowTemp": s.emitters.flow_c, "returnTemp": s.emitters.return_c,
-        "infiltration": s.infiltration_ach, "recovery": s.recovery, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
+        "infiltration": s.infiltration_ach, "recovery": s.recovery_typed().then_some(s.recovery), "recoveryUnit": s.recovery_unit, "reheat": s.reheat_w_m2, "unheatedB": s.unheated_b,
         "wallU": s.wall_u, "roofU": s.roof_u, "floorU": s.floor_u, "windowU": s.window_u, "doorU": s.door_u, "bridgesU": s.bridges_u,
         "expressG": s.express_g,
     });
@@ -418,43 +481,17 @@ fn next_field(ui: &mut egui::Ui, narrow: bool) {
     }
 }
 
-/// `styled_m2`: the outer walls whose U comes from their layers.
-fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled_m2: f64) -> bool {
+/// The settings everyone gives.
+fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, load: Option<&HeatLoad>, air_units: &[(String, Option<f64>)]) -> bool {
     let mut ch = false;
-    let used = s.coefficients();
     egui::Grid::new("heatload_settings").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        ch |= combo(ui, "hl_method", "Method", &mut s.method, &[HeatMethod::Envelope, HeatMethod::Detailed, HeatMethod::Express], |m| {
-            crate::i18n::t(match m {
-                HeatMethod::Envelope => "Wall by wall",
-                HeatMethod::Detailed => "Detailed (bridges by junction, Uw worked out)",
-                HeatMethod::Express => "Express (G × volume)",
-            })
-        });
-        next_field(ui, narrow);
         let supposed = s.outdoor_supposed();
         if outdoor(ui, "Outdoor temperature of reference", &mut s.outdoor_c, -60.0..=30.0, supposed) {
             (s.outdoor_chosen, ch) = (true, true);
         }
-        ui.end_row();
-        if s.method == HeatMethod::Detailed {
-            ch |= combo(ui, "hl_insulation", "Insulation of the walls", &mut s.insulation, &Insulation::ALL, |i| {
-                crate::i18n::t(match i {
-                    Insulation::None => "No insulation",
-                    Insulation::Inside => "Inside (lining)",
-                    Insulation::Outside => "Outside (ITE)",
-                })
-            });
-            next_field(ui, narrow);
-            ui.label(crate::tl!("ψ of the junctions: usual values, to check"));
-            ui.end_row();
-        }
-        ch |= combo(ui, "hl_period", "Built or insulated", &mut s.period, &BuildPeriod::ALL, |p| crate::i18n::t(p.name()));
         next_field(ui, narrow);
-        ch |= combo(ui, "hl_zone", "Climatic zone", &mut s.zone, &ClimateZone::ALL, |z| z.name());
+        ch |= combo(ui, "hl_period", "Year, for the parts not described", &mut s.period, &BuildPeriod::ALL, |p| crate::i18n::t(p.name()));
         ui.end_row();
-        ui.label("");
-        ch |= ui.checkbox(&mut s.joule, crate::i18n::t("Electric resistance heating")).changed();
-        next_field(ui, narrow);
         let mut floor = (s.floor_chosen || s.ground_floor).then(|| s.ground_floor.then_some(s.floor_over));
         let all = [None, Some(None), Some(Some(FloorOver::Ground)), Some(Some(FloorOver::CrawlSpace)), Some(Some(FloorOver::Outside))];
         if combo(ui, "hl_floor", "Below the rooms", &mut floor, &all, |f| {
@@ -469,7 +506,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
             let over = floor.flatten();
             (s.floor_chosen, s.ground_floor, s.floor_over, ch) = (floor.is_some(), over.is_some(), over.unwrap_or_default(), true);
         }
-        ui.end_row();
+        next_field(ui, narrow);
         let mut roof = (s.roof_chosen || s.roof != HeatRoof::None).then_some(s.roof);
         let all = [None, Some(HeatRoof::None), Some(HeatRoof::Attic), Some(HeatRoof::Flat)];
         if combo(ui, "hl_roof", "Above the rooms", &mut roof, &all, |r| {
@@ -482,7 +519,7 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
         }) {
             (s.roof_chosen, s.roof, ch) = (roof.is_some(), roof.unwrap_or_default(), true);
         }
-        let mut glazing = s.glazing;
+        ui.end_row();
         let all = [
             None,
             Some(Glazing::Single),
@@ -491,38 +528,18 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
             Some(Glazing::DoubleArgon),
             Some(Glazing::TripleArgon),
         ];
-        next_field(ui, narrow);
-        if combo(ui, "hl_glazing", "Glazing", &mut glazing, &all, |g| {
+        ch |= combo(ui, "hl_glazing", "Glazing", &mut s.glazing, &all, |g| {
             crate::i18n::t(match g {
                 None => "That of the period",
                 Some(g) => glazing_label(g),
             })
-        }) {
-            s.glazing = glazing;
-            ch = true;
-        }
-        ui.end_row();
+        });
+        next_field(ui, narrow);
         ch |= combo(ui, "hl_frame", "Window frames", &mut s.frame, &Frame::ALL, |f| {
             crate::i18n::t(f.material())
         });
-        next_field(ui, narrow);
-        ch |= combo(ui, "hl_door", "Outer doors", &mut s.door, &DoorKind::ALL, |d| {
-            crate::i18n::t(d.describe())
-        });
         ui.end_row();
-        ch |= number(ui, "Air leaking in (volumes an hour)", &mut s.infiltration_ach, 0.0..=20.0, 0.05, "");
-        next_field(ui, narrow);
-        ch |= number(ui, "Heat recovered (double flow)", &mut s.recovery, 0.0..=0.95, 0.01, "");
-        ui.end_row();
-        if s.recovery > 0.0 {
-            ch |= combo(ui, "hl_air", "Fresh air and leaks", &mut s.air_added, &[false, true], |both| {
-                crate::i18n::t(if both { "Added up" } else { "The larger of the two" })
-            });
-            ui.end_row();
-        }
-        ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
-        next_field(ui, narrow);
-        ch |= number(ui, "Share lost to an unheated room (b)", &mut s.unheated_b, 0.0..=1.0, 0.01, "");
+        ch |= crate::heatparts::recovery(ui, s, load, air_units);
         ui.end_row();
         let e = &mut s.emitters;
         ch |= combo(ui, "hl_emitter", "Emitters", &mut e.kind, &[EmitterKind::Radiators, EmitterKind::Underfloor, EmitterKind::Units], |k| {
@@ -544,52 +561,74 @@ fn settings_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, styled
         }
         ui.end_row();
     });
-    egui::CollapsingHeader::new(RichText::new(crate::tl!("Coefficients (W/(m².K))")).strong()).id_salt("hl_coefs").show(ui, |ui| {
-        egui::Grid::new("heatload_coefs").num_columns(3).show(ui, |ui| {
-            for (label, v, c) in [
-                ("Walls", &mut s.wall_u, used.wall),
-                ("Inner walls", &mut s.inner_u, used.inner),
-                ("Roof", &mut s.roof_u, used.roof),
-                ("Floor", &mut s.floor_u, used.floor),
-                ("Windows", &mut s.window_u, used.window),
-                ("Doors", &mut s.door_u, used.door),
-                ("Thermal bridges (added to U)", &mut s.bridges_u, used.bridges),
-                ("G of the express method (W/(m³.K))", &mut s.express_g, used.express_g),
-            ] {
-                ch |= by_hand(ui, label, v, c.value);
-                ui.horizontal(|ui| {
-                    let from = RichText::new(source(c.source));
-                    // An estimate is a supposed value: in its colour.
-                    ui.label(if c.source == ValueSource::Estimate { from.color(crate::theme::Tokens::get().warn) } else { from });
-                    match label {
-                        "Walls" if v.is_some() => {
-                            ch |= ui
-                                .checkbox(&mut s.wall_u_for_all, crate::tl!("For every outer wall"))
-                                .on_hover_text(crate::tl!("Unticked, a CADCraft wall whose layers are known keeps the U of its layers."))
-                                .changed();
-                            if !s.wall_u_for_all && styled_m2 > 0.0 {
-                                let text = crate::tf!("no effect on {a} m² of walls whose layers are known", a = format!("{styled_m2:.0}"));
-                                ui.label(RichText::new(text).color(Tokens::get().warn));
-                            }
-                        }
-                        "Inner walls" => {
-                            let text = if v.is_some() {
-                                crate::tl!("the inner walls whose layers are not known")
-                            } else {
-                                crate::tl!("between two heated rooms; towards an unheated one, the U of the outer walls")
-                            };
-                            ui.label(RichText::new(text).weak());
-                        }
-                        _ => {}
-                    }
-                });
-                ui.end_row();
-            }
+    if let Some(l) = load.filter(|l| !l.rooms.is_empty()) {
+        ui.label(RichText::new(crate::heatparts::period_note(l)).weak());
+    }
+    ch
+}
+
+/// The settings that are right as they are for most drawings.
+fn advanced_ui(ui: &mut egui::Ui, s: &mut HeatLoadSettings, narrow: bool, recovery: f64) -> bool {
+    let mut ch = false;
+    let used = s.coefficients();
+    egui::Grid::new("heatload_advanced").num_columns(4).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+        ch |= combo(ui, "hl_method", "Method", &mut s.method, &[HeatMethod::Envelope, HeatMethod::Detailed, HeatMethod::Express], |m| {
+            crate::i18n::t(match m {
+                HeatMethod::Envelope => "Wall by wall",
+                HeatMethod::Detailed => "Detailed (bridges by junction, Uw worked out)",
+                HeatMethod::Express => "Express (G × volume)",
+            })
         });
-        ui.label(crate::tl!(
-            "By default: method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Thermal bridges and G are estimates, to check."
-        ));
+        next_field(ui, narrow);
+        ch |= combo(ui, "hl_zone", "Climatic zone", &mut s.zone, &ClimateZone::ALL, |z| z.name());
+        ui.end_row();
+        if s.method == HeatMethod::Detailed {
+            ch |= combo(ui, "hl_insulation", "Insulation of the walls", &mut s.insulation, &Insulation::ALL, |i| {
+                crate::i18n::t(match i {
+                    Insulation::None => "No insulation",
+                    Insulation::Inside => "Inside (lining)",
+                    Insulation::Outside => "Outside (ITE)",
+                })
+            });
+            next_field(ui, narrow);
+            ui.label(crate::tl!("ψ of the junctions: usual values, to check"));
+            ui.end_row();
+        }
+        ui.label("");
+        ch |= ui.checkbox(&mut s.joule, crate::i18n::t("Electric resistance heating")).changed();
+        next_field(ui, narrow);
+        ch |= combo(ui, "hl_door", "Outer doors", &mut s.door, &DoorKind::ALL, |d| {
+            crate::i18n::t(d.describe())
+        });
+        ui.end_row();
+        ch |= number(ui, "Air leaking in (volumes an hour)", &mut s.infiltration_ach, 0.0..=20.0, 0.05, "");
+        if recovery > 0.0 {
+            next_field(ui, narrow);
+            ch |= combo(ui, "hl_air", "Fresh air and leaks", &mut s.air_added, &[false, true], |both| {
+                crate::i18n::t(if both { "Added up" } else { "The larger of the two" })
+            });
+        }
+        ui.end_row();
+        ch |= number(ui, "Warm-up after setback (W/m², 0: none)", &mut s.reheat_w_m2, 0.0..=200.0, 0.5, "");
+        next_field(ui, narrow);
+        ch |= number(ui, "Share lost to an unheated room (b)", &mut s.unheated_b, 0.0..=1.0, 0.01, "");
+        ui.end_row();
     });
+    egui::Grid::new("heatload_coefs").num_columns(3).show(ui, |ui| {
+        for (label, v, c) in [
+            ("Thermal bridges (added to U)", &mut s.bridges_u, used.bridges),
+            ("G of the express method (W/(m³.K))", &mut s.express_g, used.express_g),
+        ] {
+            ch |= by_hand(ui, label, v, c.value);
+            let from = RichText::new(source(c.source));
+            // An estimate is a supposed value: in its colour.
+            ui.label(if c.source == ValueSource::Estimate { from.color(crate::theme::Tokens::get().warn) } else { from });
+            ui.end_row();
+        }
+    });
+    ui.label(crate::tl!(
+        "By default: method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Thermal bridges and G are estimates, to check."
+    ));
     ch
 }
 
@@ -905,31 +944,6 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
             r = format!("{:.0}", ratio.min(99.0))
         ));
     }
-    for x in &l.openings {
-        let made = match (x.source, x.frame, x.glazing, x.door) {
-            (ValueSource::Typed, ..) => crate::tl!("typed on them").to_string(),
-            (_, Some(f), Some(g), _) => format!("{}, {}", crate::i18n::t(f.material()), crate::i18n::t(glazing_label(g))),
-            (_, _, _, d) => crate::i18n::t(d.unwrap_or_default().describe()).to_string(),
-        };
-        let (u, a) = (format!("{:.2}", x.u), format!("{:.1}", x.area_m2));
-        ui.label(if x.door.is_some() {
-            crate::tf!("Doors with their own values: U {u} W/(m².K), {m} ({a} m²).", u = u, m = made, a = a)
-        } else {
-            crate::tf!("Windows with their own values: U {u} W/(m².K), {m} ({a} m²).", u = u, m = made, a = a)
-        });
-    }
-    for x in &l.slabs {
-        let (u, a) = (format!("{:.2}", x.u), format!("{:.1}", x.area_m2));
-        ui.label(if x.roof {
-            crate::tf!("Roof: U {u} W/(m².K) worked out from the layers of the slab {s} ({a} m²).", u = u, s = x.style, a = a)
-        } else {
-            crate::tf!("Lowest floor: U {u} W/(m².K) worked out from the layers of the slab {s} ({a} m²).", u = u, s = x.style, a = a)
-        });
-    }
-    let styled: f64 = l.rooms.iter().map(|r| r.walls_from_styles_m2).sum();
-    if styled > 0.0 {
-        ui.label(crate::tf!("CADCraft walls: U worked out from their style's layers ({a} m²).", a = format!("{styled:.0}")));
-    }
     ui.label(crate::tl!("A heating power to size the emitters, not a regulatory thermal study."));
 }
 
@@ -937,19 +951,20 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if app.heat_load_dlg.is_none() {
         open(app);
     }
-    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal, mut floors) =
-        (false, false, false, false, false, false, false, false);
+    follow(app);
+    let (mut changed, mut calc, mut find, mut walls, mut hand_over, mut radiators, mut thermal, mut floors, mut refresh) =
+        (false, false, false, false, false, false, false, false, false);
+    let (mut style, mut ask) = (None, None);
     let drawn_north = 90.0 + app.session.doc().map_or(0.0, |d| d.header.f64("NORTHDIRECTION", 0.0)).to_degrees();
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
     let Some(st) = app.heat_load_dlg.as_mut() else { return };
     let base_temps = &mut app.base_temps;
-    let styled_m2: f64 = st.load.iter().flat_map(|l| &l.rooms).map(|r| r.walls_from_styles_m2).sum();
     let raise = std::mem::take(&mut st.raise);
     let tool = crate::detach::Tool {
         key: "heatload",
         title: crate::tl!("Heating and Cooling Load").to_string(),
-        size: vec2(820.0, 600.0),
+        size: vec2(900.0, 860.0),
         raise,
         scroll: true,
     };
@@ -962,10 +977,24 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             ui.selectable_value(&mut st.cooling, true, crate::tl!("Cooling"));
         });
         ui.separator();
-        egui::CollapsingHeader::new(RichText::new(crate::tl!("Walls, windows and air")).strong())
+        if let Some(l) = st.load.as_ref().filter(|l| !l.rooms.is_empty()) {
+            egui::CollapsingHeader::new(RichText::new(crate::tl!("What loses heat: walls, roof, floor, windows")).strong())
+                .id_salt("hl_parts")
+                .default_open(!st.cooling)
+                .show(ui, |ui| {
+                    let (typed, open) = crate::heatparts::table(ui, &mut st.settings, l);
+                    changed |= typed;
+                    style = style.take().or(open);
+                });
+        }
+        egui::CollapsingHeader::new(RichText::new(crate::tl!("Settings")).strong())
             .id_salt("hl_walls")
             .default_open(!st.cooling)
-            .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow, styled_m2));
+            .show(ui, |ui| changed |= settings_ui(ui, &mut st.settings, narrow, st.load.as_ref(), &st.air_units));
+        egui::CollapsingHeader::new(RichText::new(crate::tl!("Advanced settings")).strong()).id_salt("hl_advanced").show(ui, |ui| {
+            let recovery = st.load.as_ref().map_or(st.settings.recovery, |l| l.settings.recovery);
+            changed |= advanced_ui(ui, &mut st.settings, narrow, recovery);
+        });
         egui::CollapsingHeader::new(RichText::new(crate::tl!("Site: department and altitude")).strong())
             .id_salt("hl_site")
             .show(ui, |ui| changed |= crate::climatemap::site_ui(ui, &mut st.settings, base_temps));
@@ -976,6 +1005,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         ui.separator();
         ui.horizontal_wrapped(|ui| {
                 calc |= ui.button(crate::tl!("Calculate and write on the rooms")).clicked();
+                refresh |= ui
+                    .button(crate::tl!("Refresh from the plan"))
+                    .on_hover_text(crate::tl!("Works everything out again from the plan as it is now. It is done by itself when the plan changes, unless the plan is too large."))
+                    .clicked();
+                if st.stale {
+                    ui.label(RichText::new(crate::tl!("The plan has changed: refresh.")).color(Tokens::get().warn));
+                }
                 hand_over |= ui
                     .button(crate::tl!("Report to hand over (Excel)"))
                     .on_hover_text(crate::tl!("The results, every assumption with where it comes from, and the heating and cooling loads room by room."))
@@ -1048,6 +1084,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             });
         ui.separator();
         left_out_ui(ui, &st.settings, st.load.as_ref(), st.cooling);
+        if let Some(l) = &st.load {
+            ask = ask.take().or(crate::heatparts::warnings(ui, l, &st.air_units));
+        }
         if st.cooling {
             if let Some(c) = &st.cool {
                 cool_results_ui(ui, c, st.settings.cooling.storage, &st.units, st.outdoor.as_deref(), &st.dwelling_units, st.winter_unknown);
@@ -1056,8 +1095,16 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             results_ui(ui, l, st.away);
         }
     });
-    if changed {
+    if changed || refresh {
         preview(app);
+    }
+    match ask {
+        Some(crate::heatparts::Ask::Show(z)) => show_zone(app, z),
+        Some(crate::heatparts::Ask::Room(z)) => create_room(app, z),
+        None => {}
+    }
+    if let Some((style, slab)) = style {
+        crate::wallstyledlg::open_at(app, &style, slab);
     }
     crate::stepsline::go(app, step);
     if calc {

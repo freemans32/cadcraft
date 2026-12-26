@@ -1413,7 +1413,8 @@ pub(crate) fn last_in(store: &cadcraft_doc::EntityStore, space: &Space, frozen: 
     store.iter_rev().find(|e| !kept_as_read(&e.kind) && !is_sheet_viewport(space, e) && !on_frozen_layer(frozen, e)).map(|e| e.handle)
 }
 
-/// Whether a selection can take `e`: the drawing shows it ([`Drawing::is_visible`]), it is not
+/// Whether a selection can take `e`: the drawing shows it ([`Drawing::is_visible`]), not faded because it stands on another level than the
+/// current one (it is snapped to all the same), it is not
 /// on one of the layers in `frozen`, the layers frozen in the layout viewport the selection is
 /// made through ([`crate::DocState::viewport_frozen`]; empty anywhere else), and commands can
 /// edit it. A viewport shows model space, so `frozen` goes with a selection in model space only.
@@ -1422,6 +1423,7 @@ pub(crate) fn last_in(store: &cadcraft_doc::EntityStore, space: &Space, frozen: 
 /// selected: commands can't edit it, and saving writes its record as it was read.
 pub(crate) fn selectable(d: &Drawing, space: &Space, e: &Entity, frozen: &[String]) -> bool {
     d.is_visible(e)
+        && !d.dimmed_by_level(e)
         && !on_frozen_layer(frozen, e)
         && !locked_against_selection(d, e)
         && (!kept_as_read(&e.kind) || (proxies_pickable() && is_drawn_proxy(&e.kind)))
@@ -1434,9 +1436,10 @@ pub fn locked_against_selection(d: &Drawing, e: &Entity) -> bool {
     d.locked_unselectable && d.layer(&e.common.layer).is_some_and(|l| l.locked)
 }
 
-/// `hs` without the objects on a locked layer that [`Drawing::locked_unselectable`] keeps from selection.
+/// `hs` without the objects on a locked layer that [`Drawing::locked_unselectable`] keeps from selection, nor those on a level the plan leaves
+/// out or fades.
 pub(crate) fn unlocked(d: &Drawing, hs: Vec<Handle>) -> Vec<Handle> {
-    hs.into_iter().filter(|h| !d.entity(*h).is_some_and(|e| locked_against_selection(d, e))).collect()
+    hs.into_iter().filter(|h| !d.entity(*h).is_some_and(|e| locked_against_selection(d, e) || d.hidden_by_level(e) || d.dimmed_by_level(e))).collect()
 }
 
 /// Whether `e` is a layout's own paper-space viewport (id 1, [`cadcraft_doc::Viewport::is_sheet`]): the

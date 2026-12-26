@@ -413,8 +413,10 @@ fn ductconnect_draws_flexible_ducts_from_the_trunk_to_the_terminals() {
     assert_eq!(r["skipped"].as_array().unwrap().len(), 1, "the extract terminal has no duct near");
     let flex: Vec<_> = s.doc().unwrap().model.iter().filter_map(|e| duct_of(e).filter(|p| p.flexible)).collect();
     assert_eq!(flex.len(), 3);
-    // Each is as wide as a 600 mm diffuser's neck (160 mm), imposed, and about as long as the offset.
-    assert!(flex.iter().all(|p| p.diameter_mm == 160.0 && p.imposed && p.kind == DuctKind::Connection));
+    // Each is as wide as the neck of its diffuser, imposed, and about as long as the offset.
+    let necks: Vec<f64> = s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::air_terminal_of(e)).map(|t| t.model.neck_mm).collect();
+    assert!(necks.windows(2).all(|w| w[0] == w[1]), "one model for all: {necks:?}");
+    assert!(flex.iter().all(|p| p.diameter_mm == necks[0] && p.imposed && p.kind == DuctKind::Connection));
     assert!(flex.iter().all(|p| p.length > 600.0 && p.length < 1600.0), "{:?}", flex.iter().map(|p| p.length).collect::<Vec<_>>());
     // The trunk was cut where each starts, and the whole network now sizes: three diffusers of 150.
     let sized = s.execute("ductsize", &json!({})).unwrap();
@@ -1599,16 +1601,17 @@ fn new_equipment_units_and_terminals_start_at_the_altitudes_asked_and_they_can_b
 #[test]
 fn ductconnect_gives_a_rigid_collar_with_the_cone_of_a_reduction_where_the_trunk_is_wider_than_the_flexible() {
     let mut s = metric();
-    // A rigid Ø315 trunk along x and a terminal with a 160 mm neck two metres away from it.
+    // A rigid Ø315 trunk along x and a terminal with a narrower neck two metres away from it.
     s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "diameter": 315})).unwrap();
-    s.execute("airterminaladd", &json!({"at": [3000, 2000], "flow": 150})).unwrap();
+    let t = s.execute("airterminaladd", &json!({"at": [3000, 2000], "flow": 150})).unwrap();
+    let neck = cadcraft_doc::air_terminal_of(s.doc().unwrap().entity(hd(&t["handles"][0])).unwrap()).unwrap().model.neck_mm;
     let r = s.execute("ductconnect", &json!({})).unwrap();
     let created: Vec<Handle> = r["created"].as_array().unwrap().iter().map(hd).collect();
     assert_eq!(created.len(), 2, "a rigid collar and the flexible duct: {r}");
     let (collar, flex) =
         (duct_of(s.doc().unwrap().entity(created[0]).unwrap()).unwrap(), duct_of(s.doc().unwrap().entity(created[1]).unwrap()).unwrap());
     assert!(!collar.flexible && flex.flexible);
-    assert_eq!((collar.diameter_mm, flex.diameter_mm), (160.0, 160.0), "both as wide as the neck");
+    assert_eq!((collar.diameter_mm, flex.diameter_mm), (neck, neck), "both as wide as the neck");
     // The collar starts on the axis of the trunk: the cone is on it, from the trunk's width, at once.
     assert_eq!(collar.reducer.map(|r| (r.from_mm, r.at_end)), Some((315.0, false)), "{collar:?}");
     assert!(flex.reducer.is_none(), "a flexible duct takes no cone");
@@ -2242,5 +2245,45 @@ fn a_roof_fan_and_a_duct_fan_carry_the_flow_of_what_they_extract() {
         let a = s.doc().unwrap().model.iter().find_map(|e| cadcraft_doc::ahu_of(e)).unwrap();
         let best = cadcraft_doc::ahu_models(a.kind).into_iter().find(|m| m.flow_m3h >= 90.0).unwrap();
         assert_eq!(a.port_sizes[0], Some(best.port));
+    }
+}
+
+/// A unit that changes size keeps its ducts: they go with their collars, stay straight, and the network has the same flow; a run that ends on a terminal, which
+/// stays where it is, is still connected at both ends.
+#[test]
+fn ducts_follow_the_collars_of_a_unit_that_changes_size() {
+    use cadcraft_geom::Vec2;
+    let mut s = metric();
+    let unit = s.execute("ahuadd", &json!({"at": [0, 0], "type": "doubleFlow", "name": "CTA1"})).unwrap()["handle"].clone();
+    s.execute("ahuedit", &json!({"handle": unit, "forFlow": 3000})).unwrap();
+    let tips = |s: &Session| -> Vec<Vec2> {
+        cadcraft_doc::ahu_of(s.doc().unwrap().entity(hd(&unit)).unwrap()).unwrap().port_tips().into_iter().map(|(t, _)| t).collect()
+    };
+    let start = tips(&s);
+    // Each duct on the right turns a corner; those on the left go straight to a terminal.
+    for (k, t) in start.iter().enumerate().filter(|(_, t)| t.x > 0.0) {
+        let (x, y) = (5000.0 + 1500.0 * k as f64, if t.y > 0.0 { 6000.0 } else { -6000.0 });
+        s.execute("ductadd", &json!({"points": [[t.x, t.y], [x, t.y], [x, y]]})).unwrap();
+        let kind = if k == 2 { "supply" } else { "extract" };
+        s.execute("airterminaladd", &json!({"at": [x, y], "air": kind, "flow": 150})).unwrap();
+        s.execute("airterminaladd", &json!({"at": [x, y / 2.0], "air": kind, "flow": 100})).unwrap();
+    }
+    let read = |s: &mut Session| {
+        let r = s.execute("ductsize", &json!({})).unwrap();
+        let nets = r["networks"].as_array().unwrap().clone();
+        nets.iter()
+            .map(|n| (n["air"].as_str().unwrap().to_string(), n["totalFlow"].as_f64().unwrap(), n["segments"].as_array().unwrap().len()))
+            .collect::<Vec<_>>()
+    };
+    let before = read(&mut s);
+    assert!(before.iter().filter(|n| n.1 > 0.0).count() == 2, "{before:?}");
+    for q in [400.0, 6000.0, 1000.0] {
+        s.execute("ahuedit", &json!({"handle": unit, "forFlow": q})).unwrap();
+        assert!(tips(&s).iter().zip(&start).any(|(a, b)| a.dist(*b) > 50.0), "the collars moved");
+        let d = s.doc().unwrap();
+        let ends: Vec<(Vec2, Vec2)> = d.model.iter().filter_map(|e| d.duct_ends(e.handle)).map(|(_, a, b)| (a, b)).collect();
+        assert_eq!(read(&mut s), before, "for {q}");
+        assert!(ends.iter().all(|(a, b)| (a.x - b.x).abs() < 1e-3 || (a.y - b.y).abs() < 1e-3), "still square: {ends:?}");
+        assert!(tips(&s).iter().filter(|t| t.x > 0.0).all(|t| ends.iter().any(|(a, b)| a.dist(*t) < 1.0 || b.dist(*t) < 1.0)), "on the collars");
     }
 }

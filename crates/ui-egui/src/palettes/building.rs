@@ -618,7 +618,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     if let Some(kind) = terminal {
         // The type clicked becomes AIRTERMINALADD's, at the smallest size for the flow.
         let last = &mut app.session.last_used.air_terminal;
-        last.kind = kind;
+        (last.kind, last.kind_chosen) = (kind, true);
         last.model.clear();
         last.air = if kind == TerminalKind::Extract { AirDirection::Extract } else { AirDirection::Supply };
         app.cmd.buffer.clear();
@@ -626,7 +626,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     } else if let Some(air) = outdoor {
         // A louvre on the outside: fresh air comes in through it, exhaust air goes out.
         let last = &mut app.session.last_used.air_terminal;
-        (last.kind, last.air) = (TerminalKind::Louvre, air);
+        (last.kind, last.kind_chosen, last.air) = (TerminalKind::Louvre, true, air);
         last.model.clear();
         app.cmd.buffer.clear();
         app.start("airterminaladd");
@@ -1226,7 +1226,8 @@ const PIPES: &[(&str, PipeService, PipeLeg)] = &[
 /// The label of an equipment kind in the Tool Sets and in Properties.
 pub(crate) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static str {
     use cadcraft_doc::EquipmentKind::{
-        Cassette, Chiller, Dehumidifier, DehumidifierWall, Ducted, FloorRack, FloorUnit, HydroFloor, HydroWall, ServerCooler, SplitOutdoor, VrfOutdoor, WallRack, WallUnit,
+        Cassette, Chiller, Dehumidifier, DehumidifierWall, Ducted, FloorRack, FloorUnit, HydroFloor, HydroWall, ServerCooler, SplitOutdoor,
+        VrfOutdoor, WallRack, WallUnit,
     };
     match k {
         Chiller => "Chiller",
@@ -1362,16 +1363,36 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
 
 /// The row of the isometric view.
 fn iso_row(ui: &mut egui::Ui) -> Option<&'static str> {
-    let tip = crate::i18n::t("Click a pipe or a duct, then Enter, then where the view goes: its whole network is drawn in three dimensions with its sizes, lengths and altitudes. The view follows the plan.");
+    let tip = crate::i18n::t(
+        "Click a pipe or a duct, then Enter, then where the view goes: its whole network is drawn in three dimensions with its sizes, lengths and altitudes. The view follows the plan.",
+    );
     row_tip(ui, crate::i18n::t("Isometric View"), tip, Some("Isometric View"), false, thumbs::paint_iso_view).then_some("isoview")
 }
 
 /// The rows that lay a run or say where it is flat: the command clicked.
 fn laying_rows(ui: &mut egui::Ui) -> Option<&'static str> {
-    if row_tip(ui, crate::i18n::t("Automatic Route"), crate::i18n::t("Click the start and the end: the duct or the pipe is laid square to the walls, round the beams, columns, units and runs at its altitude. Type its size and its altitude first if they are not right."), Some("Automatic Route"), false, thumbs::paint_route) {
+    if row_tip(
+        ui,
+        crate::i18n::t("Automatic Route"),
+        crate::i18n::t(
+            "Click the start and the end: the duct or the pipe is laid square to the walls, round the beams, columns, units and runs at its altitude. Type its size and its altitude first if they are not right.",
+        ),
+        Some("Automatic Route"),
+        false,
+        thumbs::paint_route,
+    ) {
         return Some("autoroute");
     }
-    if row_tip(ui, crate::i18n::t("Height Zone"), crate::i18n::t("Draw an outline where ducts have less height (a beam, a low ceiling), seen from above, then type the height available in mm. Ducts crossing it are cut at its edges and sized flat inside. An altitude is optional."), Some("Height Zone"), false, thumbs::paint_zone) {
+    if row_tip(
+        ui,
+        crate::i18n::t("Height Zone"),
+        crate::i18n::t(
+            "Draw an outline where ducts have less height (a beam, a low ceiling), seen from above, then type the height available in mm. Ducts crossing it are cut at its edges and sized flat inside. An altitude is optional.",
+        ),
+        Some("Height Zone"),
+        false,
+        thumbs::paint_zone,
+    ) {
         return Some("zoneadd");
     }
     None

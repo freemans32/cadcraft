@@ -4,6 +4,7 @@
 //! network they form is read back from where their ends meet ([`super::DuctNetwork`]), never stored.
 
 mod edit;
+mod follow;
 
 mod drawn;
 

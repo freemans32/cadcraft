@@ -68,6 +68,7 @@ pub mod quantitiesdlg;
 pub mod takeoffdlg;
 pub mod climatemap;
 pub mod heatloaddlg;
+pub mod heatparts;
 mod stepsline;
 pub mod titleblockdlg;
 pub mod wallstyledlg;

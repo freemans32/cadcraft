@@ -169,7 +169,8 @@ impl Report<'_> {
             push("Thermal bridges in the heating load", word("Junction by junction, instead of the value added to U"), "", ESTIMATE);
         }
         push("Air leaking in", round(s.infiltration_ach, 2), "vol/h", or_start(s.infiltration_ach != start.infiltration_ach));
-        push("Heat recovered (double flow)", round(100.0 * s.recovery, 0), "%", or_start(s.recovery != start.recovery));
+        let unit = self.heat.recovery_from.as_deref();
+        push("Heat recovered (double flow)", round(100.0 * s.recovery, 0), "%", unit.unwrap_or_else(|| or_start(s.recovery_typed())));
         if s.recovery > 0.0 {
             push("Fresh air and leaks", word(if s.air_added { "Added up" } else { "The larger of the two" }), "", or_start(s.air_added));
         }

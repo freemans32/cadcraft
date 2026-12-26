@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Find Rooms", run).menu(&["Draw", "HVAC", "Find Rooms"]).params(
         "{layers? ([names] of the layers the walls are on; absent: those whose name says mur, cloison, wall, menuiserie, fenêtre, porte…, else \
          all), gap? (mm of a doorway joined, default 1200), reach? (mm around a name the walls are looked for, default 20000), apply? (false: only \
-         listed)} → {rooms: [{name, use, heated, area (m²), occupants, height (m), heightSource, doubt?, handle? (when applied)}], skipped: [{name, at, \
+         listed), at? ([x, y]: only the room around this point, named or not) + name? (its name, default Room)} → {rooms: [{name, use, heated, area (m²), occupants, height (m), heightSource, doubt?, handle? (when applied)}], skipped: [{name, at, \
          doubt}], layers}. A room already drawn as a space is left. Occupants are supposed: 1 per 10 m² in an office or workshop, 1 per 2 m² in a \
          meeting room or restaurant.",
     )]
@@ -112,10 +112,12 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing, walls_off: bool) -> Plan {
             walls_off
                 && e.common.visible
                 && !d.is_hidden_object(e.handle)
+                && (depth > 0 || !d.hidden_by_level(e))
                 && d.layer(&e.common.layer).is_some_and(|l| !l.frozen && says(&l.name.to_lowercase(), WALL_WORDS))
                 && !matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))
         };
-        if (!d.is_visible(e) && !off_wall()) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
+        let shown = if depth == 0 { d.is_visible(e) } else { d.is_visible_on_its_level(e) };
+        if (!shown && !off_wall()) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
             return;
         }
         let layer = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };
@@ -169,7 +171,7 @@ struct Found {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    reject_unknown_params(CMD, p, &["layers", "gap", "reach", "apply"])?;
+    reject_unknown_params(CMD, p, &["layers", "gap", "reach", "apply", "at", "name"])?;
     let apply = bool_or(p, "apply", false);
     let d = s.doc()?;
     let units = HvacUnits::of(d);
@@ -187,8 +189,14 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut found: Vec<Found> = Vec::new();
     let mut skipped = Vec::new();
     let taken = plan(d, true);
+    let one = super::point_param(p, "at").map(|at| {
+        let name = p.get("name").and_then(Value::as_str).map_or("Room", str::trim).to_string();
+        // Nobody in it: a zone whose use nobody told.
+        let known = room_of_name(&name);
+        (at, name, known.is_some(), known.unwrap_or((RoomUse::Office, true, None)))
+    });
     // The names of rooms on the plan, with what each says.
-    let names: Vec<(Vec2, String, bool, (RoomUse, bool, Option<f64>))> = taken
+    let mut names: Vec<(Vec2, String, bool, (RoomUse, bool, Option<f64>))> = taken
         .texts
         .iter()
         .filter_map(|(at, text, named)| {
@@ -207,6 +215,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             }
         })
         .collect();
+    if let Some(one) = one {
+        names = vec![one];
+    }
     // The extents are read off the whole drawing: once, not for each name.
     let look = Look { reach, gap, cell, door: (units.to_units(400.0), units.to_units(1600.0)), ext: d.extents(&cadcraft_doc::Space::Model) };
     // Each name is looked around apart from the others: at the same time. A few at once: each has its grid in memory.

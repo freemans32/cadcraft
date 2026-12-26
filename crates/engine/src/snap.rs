@@ -1457,7 +1457,7 @@ pub(crate) fn plan_z(common: &cadcraft_doc::Common, ins: &Insert, outer: (f64, f
 /// Whether `e`, inside a block reference or a record's graphics, is drawn: not hidden, and on
 /// layer 0 (which takes the visible layer of what holds it) or a layer that is on and not frozen.
 fn drawn_inside(d: &Drawing, e: &cadcraft_doc::Entity, frozen: &[String]) -> bool {
-    e.common.visible && (e.common.layer == "0" || (d.is_visible(e) && !frozen.iter().any(|l| l.eq_ignore_ascii_case(&e.common.layer))))
+    e.common.visible && (e.common.layer == "0" || (d.is_visible_on_its_level(e) && !frozen.iter().any(|l| l.eq_ignore_ascii_case(&e.common.layer))))
 }
 
 /// Calls `f` with each object the graphics of a record kept as read draw (a proxy's, #2697, or a

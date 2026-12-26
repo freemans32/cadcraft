@@ -243,7 +243,7 @@ impl Drawing {
         let cut = Cut::new(a, b).ok_or_else(|| DocError::Invalid("A section needs a cut line with a length.".into()))?;
         let mut pic = Picture { units: HvacUnits::of(self), pieces: Vec::new(), count: SectionCount::default(), levels: vec![0.0], full: false };
         let Some(store) = self.space(space) else { return Ok((cut.len, pic)) };
-        let entities: Vec<&crate::Entity> = store.iter().map(|e| &**e).filter(|e| self.is_visible(e)).take(MAX_SECTION_OBJECTS).collect();
+        let entities: Vec<&crate::Entity> = store.iter().map(|e| &**e).filter(|e| self.is_visible_on_its_level(e)).take(MAX_SECTION_OBJECTS).collect();
         // The openings, with where they stand, for the walls to look at.
         let openings: Vec<_> = entities
             .iter()

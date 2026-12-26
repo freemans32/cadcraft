@@ -30,6 +30,7 @@ const KEYS: &[&str] = &[
     "door",
     "infiltration",
     "recovery",
+    "recoveryUnit",
     "reheat",
     "unheatedB",
     "emitter",
@@ -80,12 +81,14 @@ pub fn specs() -> Vec<CommandSpec> {
          `letter;altitude up to;°C`: sets outdoorTemp from the department and altitude), period? (a year, or before1975|from1975|from1978|from1983|from1989|from2001|from2006|from2013), \
          joule? (electric resistance heating), outdoorTemp? (°C of reference; null: not given, see supposed), roof?: none (a heated level above)|attic|flat, groundFloor? (the floor loses) (null: not chosen, see notCounted), floorOver?: outside|crawlSpace|ground (what that floor stands over: its U is then Ue of the 3CL-DPE method, § 3.2.2), \
          glazing?: auto|single|doubleOld|doubleLowE|doubleArgon|tripleArgon, frame?: metalBreak|metal|pvc, door?: glazed|insulated|wood|metal, \
-         infiltration? (volumes an hour), recovery? (0 to 0.95), airAdded? (with recovery, true: the air that leaks in is added to the fresh air; false: the larger of the two, the default), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
+         infiltration? (volumes an hour), recovery? (0 to 0.95, typed; null: that of the only double-flow unit drawn, 0 without one), recoveryUnit? (the name of the double-flow unit whose recovery is taken, among several; null: none chosen), airAdded? (with recovery, true: the air that leaks in is added to the fresh air; false: the larger of the two, the default), reheat? (W/m², 0: none), unheatedB? (0 to 1), emitter?: radiators|underfloor|units, flowTemp? returnTemp? (°C of the water, default 45/40), \
          wallU? wallUForAll? (true: wallU for the walls whose style's layers are known too) innerU? (inner walls whose layers are not known) roofU? floorU? windowU? doorU? bridgesU? expressG? (by hand; null: the tables'), labels? (false: the rooms' labels are left), \
          reset? (true: the settings back to their defaults first)} → {settings, coefficients, rooms: [{handle, name, area, height, heightSupposed, \
          volume, insideTemp, deltaT, walls, windows, doors, unheated, roof, floor (m²), wallsFromStyles (m² whose U comes from their style's layers), wallsW, windowsW, doorsW, unheatedW, cooler (m² of walls to rooms heated less), coolerW, roofW, floorW, bridgesW, \
          air (m³/h), airW, reheatW, total (W), perM2, dwelling, emitter: {radiatorsDt50W (catalogue power at ΔT 50 K), floorWM2, floorSurfaceC, enough}}], area, volume, total (the rooms added up), building (W, without what the rooms give each other), totalByAir: {larger, added} (W, the larger of the fresh air and the leaks, or both), \
-         unheated, dwellings: [{name, rooms, areaM2, totalW}], notCounted: [roof|floor] (left out because neither roof nor groundFloor was given), supposed: [outdoorTemp] (never given), floorUe?: {u, ratio (2S/P, m)}}. The settings given are kept in the drawing. U by default: \
+         unheated, dwellings: [{name, rooms, areaM2, totalW}], notCounted: [roof|floor] (left out because neither roof nor groundFloor was given), supposed: [outdoorTemp] (never given), floorUe?: {u, ratio (2S/P, m)}, parts: [{kind: outerWall|unheatedWall|coolerWall|roof|floor|window|door, style (its layers), frame, glazing, door, own, u, \
+         source: layers|typed|period (the tables for the period: nothing says how the part is made)|chosen|estimate, areaM2, watts}], periodUse: {parts, bridges, express} (what period still decides), bareZones: [{at, areaM2, wallsM2}] (closed zones without a room, \
+         whose walls are counted as outer walls: SPACEDETECT's `at` makes a room of one), recoveryFrom (the unit whose recovery is counted, or null)}. The settings given are kept in the drawing. U by default: \
          method 3CL-DPE 2021 (order of 31 March 2021), § 3.2 and 3.3. Takes COOLLOAD's settings as well.",
         ),
         CommandSpec::new(COOL, "Cooling Load", run_cool).menu(&["Draw", "HVAC", "Cooling Load"]).params(
@@ -181,6 +184,24 @@ fn above_and_below(cmd: &str, p: &Value, s: &mut HeatLoadSettings) -> Result<()>
     Ok(())
 }
 
+/// The `recovery` and the `recoveryUnit` of the load: a value typed, that of a unit, or that of the drawing.
+fn recovery_from(cmd: &str, p: &Value, s: &mut HeatLoadSettings) -> Result<()> {
+    match p.get("recovery") {
+        None => {}
+        Some(Value::Null) => (s.recovery, s.recovery_chosen) = (0.0, false),
+        Some(_) => {
+            (s.recovery, s.recovery_chosen) = (number(cmd, p, "recovery")?.unwrap_or(0.0), true);
+            s.recovery_unit = None;
+        }
+    }
+    match p.get("recoveryUnit") {
+        None => {}
+        Some(Value::Null) => s.recovery_unit = None,
+        Some(v) => s.recovery_unit = Some(v.as_str().ok_or_else(|| bad(cmd, "recoveryUnit is the name of a unit."))?.to_string()),
+    }
+    Ok(())
+}
+
 /// The settings `p` gives, over `s`.
 pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<HeatLoadSettings> {
     reject_unknown_params(cmd, p, KEYS)?;
@@ -246,7 +267,6 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
     }
     for (key, into) in [
         ("infiltration", &mut s.infiltration_ach),
-        ("recovery", &mut s.recovery),
         ("reheat", &mut s.reheat_w_m2),
         ("unheatedB", &mut s.unheated_b),
         ("flowTemp", &mut s.emitters.flow_c),
@@ -256,6 +276,7 @@ pub fn settings_from(cmd: &str, p: &Value, mut s: HeatLoadSettings) -> Result<He
             *into = v;
         }
     }
+    recovery_from(cmd, p, &mut s)?;
     if let Some(t) = p.get("baseTemps") {
         let t = t.as_str().ok_or_else(|| bad(cmd, "baseTemps is a text."))?;
         let code = s.department.clone().ok_or_else(|| bad(cmd, "baseTemps needs the site's department."))?;
@@ -354,12 +375,17 @@ fn room_value(r: &RoomLoad) -> Value {
 
 /// The result of a calculation as a command returns it.
 pub fn load_value(h: &HeatLoad) -> Value {
-    json!({
+    let mut v = json!({
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
         "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "building": h.building_w(),
         "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "slabs": h.slabs, "openings": h.openings, "notCounted": not_counted(h),
         "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio)| json!({ "u": u, "ratio": ratio })),
-    })
+    });
+    v["parts"] = json!(h.parts);
+    v["periodUse"] = json!(h.period_use());
+    v["bareZones"] = h.bare_zones.iter().map(|z| json!({ "at": [z.at.x, z.at.y], "areaM2": z.area_m2, "wallsM2": z.walls_m2 })).collect();
+    v["recoveryFrom"] = json!(h.recovery_from);
+    v
 }
 
 /// What a load leaves out because nobody said whether it loses, as commands name it.
@@ -433,6 +459,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let supposed = if load.settings.outdoor_supposed() { " (temperature supposed: give outdoorTemp)" } else { "" };
     s.echo(format!("Heating load: {:.0} W for {:.1} m² at {:.0} °C outside{supposed}", load.total_w, load.area_m2, load.settings.outdoor_c));
+    for z in &load.bare_zones {
+        s.echo(format!("{:.0} m² of walls give onto a closed zone without a room ({:.0} m²): counted as the outside", z.walls_m2, z.area_m2));
+    }
     let left = not_counted(&load);
     if !left.is_empty() {
         s.echo(format!("Not counted: {} (say what is above and below the rooms: roof, groundFloor)", left.join(", ")));

@@ -118,7 +118,8 @@ fn airterminaladd_spreads_a_space_flow_over_its_terminals() {
     assert_eq!(sp["flow"], 600.0);
     let r = s.execute("airterminaladd", &json!({"space": sp["handle"], "count": 4})).unwrap();
     assert_eq!(r["flow"], 150.0);
-    assert_eq!(r["model"], "SQ600-160");
+    // The smallest connection that carries 150 m³/h: Ø125 since that size is in the standard models.
+    assert_eq!(r["model"], "SQ600-125");
     assert_eq!(r["handles"].as_array().unwrap().len(), 4);
     let r = s.execute("airterminaladd", &json!({"space": sp["handle"], "rows": 1, "cols": 3, "type": "linear"})).unwrap();
     assert_eq!(r["flow"], 200.0);
@@ -424,4 +425,26 @@ fn tab_changes_the_point_of_an_air_terminal_the_cursor_holds() {
         s.cmdline(t).unwrap();
     }
     assert!((x_of(&s) - centred).abs() > 1.0, "the terminal keeps its centre on the cursor whatever Tab says");
+}
+
+/// A type chosen stays whatever the air, in one order or the other; a type nobody chose follows the air.
+#[test]
+fn airterminaladd_keeps_the_type_chosen_when_the_air_changes() {
+    let place = |options: &[&str]| {
+        let mut s = metric();
+        for t in [&["airterminaladd"], options, &["0,0", "", ""]].concat() {
+            s.cmdline(t).unwrap();
+        }
+        let all = terminals(&s);
+        assert_eq!(all.len(), 1, "{options:?}");
+        (all[0].1.model.kind, all[0].1.air)
+    };
+    let square = TerminalKind::SquareCeiling;
+    for (word, air) in [("Extract", AirDirection::Extract), ("Fresh", AirDirection::Fresh), ("Exhaust", AirDirection::Exhaust)] {
+        assert_eq!(place(&["Type", "Square", "Flow", "120", "Air", word]), (square, air));
+        assert_eq!(place(&["Air", word, "Type", "Square", "Flow", "120"]), (square, air));
+        assert_ne!(place(&["Flow", "50", "Air", word]).0, square, "nobody chose the type");
+    }
+    assert_eq!(place(&["Type", "SWirl", "Air", "Extract", "Air", "Supply"]), (TerminalKind::Swirl, AirDirection::Supply), "back to supply");
+    assert_eq!(place(&["Size", "SQ600-200", "Air", "Extract", "Size", "Auto", "Air", "Supply", "Air", "Extract"]).0, square, "chosen by its model");
 }

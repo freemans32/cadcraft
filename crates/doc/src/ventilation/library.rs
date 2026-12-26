@@ -70,6 +70,7 @@ fn first_models() -> Vec<TerminalModel> {
     use TerminalKind::{Extract, Linear, Louvre, Rectangular, Round, SquareCeiling, Swirl, Transfer};
     let transfer = |w: f64, h: f64, q: f64| TerminalModel { pressure_drop_pa: 10.0, ..model(&format!("TG{w:.0}x{h:.0}"), Transfer, w, h, 0.0, q) };
     vec![
+        model("SQ600-125", SquareCeiling, 600.0, 600.0, 125.0, 150.0),
         model("SQ600-160", SquareCeiling, 600.0, 600.0, 160.0, 250.0),
         model("SQ600-200", SquareCeiling, 600.0, 600.0, 200.0, 400.0),
         model("SQ600-250", SquareCeiling, 600.0, 600.0, 250.0, 600.0),

@@ -211,7 +211,7 @@ fn walls_of(k: usize, rooms: &Rooms, walls: &Walls, (low, high): (f64, f64), u_o
             let at = |j: usize| a + d * (len * j as f64 / pieces as f64);
             let mid = (at(j) + at(j + 1)) * 0.5;
             let beyond = Drawing::room_beyond(p, walls, rooms, *own, mid, Vec2::new(d.y, -d.x));
-            let key = (beyond, walls.under(mid, p.units.to_units(400.0)).and_then(|w| w.u));
+            let key = (beyond, walls.under(mid, Some(d), p.units.to_units(400.0)).and_then(|w| w.u));
             match out.last_mut().filter(|_| last == Some(key)) {
                 Some(w) => w.b = at(j + 1) * m,
                 None => out.push(Wall { room: k, beyond, a: at(j) * m, b: at(j + 1) * m, low, high, u: u_of(key.1, beyond), openings: Vec::new() }),

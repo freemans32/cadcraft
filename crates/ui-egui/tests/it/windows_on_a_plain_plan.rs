@@ -53,7 +53,9 @@ fn the_heating_load_settings_stay_inside_a_small_screen() {
     for width in [760.0, 1280.0] {
         let mut app = plain_plan();
         heatloaddlg::open(&mut app);
-        let h = window(app, egui::vec2(width, 720.0));
+        let mut h = window(app, egui::vec2(width, 1400.0));
+        h.get_by_label("Advanced settings").click();
+        h.run_steps(20);
         for label in ["Water flow / return (°C)", "Climatic zone"] {
             for node in h.query_all_by_label(label) {
                 assert!(node.rect().right() <= width, "{label} at {:?} on a screen of {width}", node.rect());

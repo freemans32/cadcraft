@@ -124,3 +124,44 @@ fn heatreport_writes_the_loads_and_what_they_rest_on() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(s.execute("heatreport", &json!({"path": "bilan.csv"})).is_err());
 }
+
+/// The closed zone nobody drew as a room is said with a point in it, SPACEDETECT makes a room there, and the load no longer counts its walls as outer ones.
+#[test]
+fn a_zone_without_a_room_is_said_and_made_a_room_from_its_point() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("walladd", &json!({"points": [[0, 0], [8000, 0], [8000, 4000], [0, 4000]], "closed": true})).unwrap();
+    s.execute("walladd", &json!({"points": [[4000, 0], [4000, 4000]]})).unwrap();
+    s.execute("spaceadd", &json!({"points": [[150, 150], [3850, 150], [3850, 3850], [150, 3850]], "name": "Bureau", "use": "office", "ceilingHeight": 2.7})).unwrap();
+    let before = s.execute("heatload", &json!({})).unwrap();
+    let zones = before["bareZones"].as_array().unwrap();
+    assert_eq!(zones.len(), 1, "{before}");
+    let made = s.execute("spacedetect", &json!({"at": zones[0]["at"], "name": "Couloir", "apply": true})).unwrap();
+    assert_eq!(made["rooms"].as_array().unwrap().len(), 1, "{made}");
+    let after = s.execute("heatload", &json!({})).unwrap();
+    assert!(after["bareZones"].as_array().unwrap().is_empty(), "{after}");
+    let bureau = |v: &serde_json::Value| v["rooms"].as_array().unwrap().iter().find(|r| r["name"] == "Bureau").unwrap()["total"].as_f64().unwrap();
+    assert!(bureau(&after) < bureau(&before));
+}
+
+/// The recovery typed on the unit is counted until one is typed for the load, and comes back with null.
+#[test]
+fn the_units_recovery_is_counted_until_one_is_typed() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("ahuadd", &json!({"at": [0, 9000], "name": "CTA1", "kind": "doubleFlow"})).unwrap();
+    let h = s.doc().unwrap().model.iter().find(|e| cadcraft_doc::ahu_of(e).is_some()).unwrap().handle;
+    assert!(s.execute("heatload", &json!({})).unwrap()["recoveryFrom"].is_null(), "never made up");
+    s.execute("ahuedit", &json!({"handle": h.hex(), "recovery": 0.8})).unwrap();
+    let from = |s: &mut Session, p: serde_json::Value| {
+        let r = s.execute("heatload", &p).unwrap();
+        (r["settings"]["recovery"].as_f64().unwrap(), r["recoveryFrom"].as_str().map(str::to_string))
+    };
+    assert_eq!(from(&mut s, json!({})), (0.8, Some("CTA1".into())));
+    assert_eq!(from(&mut s, json!({"recovery": 0})), (0.0, None));
+    assert_eq!(from(&mut s, json!({})), (0.0, None), "the typed value stays");
+    assert_eq!(from(&mut s, json!({"recovery": null})), (0.8, Some("CTA1".into())));
+    s.execute("ahuedit", &json!({"handle": h.hex(), "recovery": null})).unwrap();
+    assert_eq!(from(&mut s, json!({})), (0.0, None));
+    assert!(s.execute("ahuedit", &json!({"handle": h.hex(), "recovery": 80})).is_err());
+}
