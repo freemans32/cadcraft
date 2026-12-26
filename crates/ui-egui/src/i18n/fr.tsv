@@ -3539,6 +3539,8 @@ echo	{a} command alias(es) loaded.	{a} alias de commande chargé(s).
 echo	{a} command alias(es) loaded from {b}.	{a} alias de commande chargé(s) depuis {b}.
 echo	Requires a whole number between 0 and {a}.	Un nombre entier entre 0 et {a} est requis.
 echo	Requires a whole number between 1 and {a}.	Un nombre entier entre 1 et {a} est requis.
+echo	Level {a}: {b} object(s).	Niveau {a} : {b} objet(s).
+echo	All the levels: {a} object(s).	Tous les niveaux : {a} objet(s).
 echo	{a} object(s) created.	{a} objet(s) créé(s).
 echo	Unknown pattern {a}.	Motif {a} inconnu.
 echo	{a} pattern(s) loaded from {b}: {c}	{a} motif(s) chargé(s) depuis {b} : {c}
@@ -4406,6 +4408,7 @@ echo	Current settings: Diameter = {d}, Kind = {a}, Air = {b}, Material = {materi
 	Enter Auto, Main, Branch or Connection.	Saisissez Auto, Main (principale), Branch (antenne) ou Connection (raccordement).
 	Enter Auto, Supply, Extract, Fresh or Exhaust.	Saisissez Auto, Supply (soufflage), Extract (reprise), Fresh (air neuf) ou Exhaust (rejet).
 	Enter Rigid or Flexible.	Saisissez Rigid (rigide) ou Flexible (souple).
+	There is no air handling unit or riser to size on this level: place one with AHUADD or RISERADD, or show all the levels.	Il n'y a pas de CTA ou de colonne à dimensionner sur ce niveau : placez-en une avec AHUADD ou RISERADD, ou affichez tous les niveaux.
 	There is no air handling unit or riser to size: place one with AHUADD or RISERADD.	Il n'y a pas de CTA ou de colonne à dimensionner : placez-en une avec AHUADD ou RISERADD.
 	Place the accessory on a duct.	Placez l'accessoire sur une gaine.
 	Select duct accessories only.	Sélectionnez uniquement des accessoires de gaine.

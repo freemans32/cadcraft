@@ -3,6 +3,7 @@
 use cadcraft_doc::{DeviceKind, DeviceParams, FireHazard, Handle, HvacUnits, SprinklerRule};
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, reject_unknown_params, str_param};
 use crate::{EngineError, Result, Session};
 
@@ -15,7 +16,7 @@ macro_rules! ask {
     ($then:literal) => {
         concat!(
             "{hazard? (light|ordinary|high: gives the usual limits, to confirm with NF EN 12845; default: the last one used), area? (m² a sprinkler covers at the most), \
-             spacing? (m from one to the next at the most), least? (m from one to the next at the least), rooms? ([handle]: these rooms only)} → ",
+             spacing? (m from one to the next at the most), least? (m from one to the next at the least), rooms? ([handle]: these rooms only), allLevels? (true: the whole building; default: the current level when there is one)} → ",
             $then
         )
     };
@@ -34,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// The rule asked for, kept for the next time, and the rooms.
 fn asked(s: &mut Session, cmd: &str, p: &Value) -> Result<(SprinklerRule, Vec<Handle>)> {
-    reject_unknown_params(cmd, p, &["hazard", "area", "spacing", "least", "rooms"])?;
+    reject_unknown_params(cmd, p, &["hazard", "area", "spacing", "least", "rooms", "allLevels"])?;
     let number = |key: &str| match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a number"))),
@@ -69,13 +70,17 @@ fn no_room(s: &mut Session) -> Result<()> {
 fn run_place(s: &mut Session, p: &Value) -> Result<Value> {
     let (rule, only) = asked(s, "sprinklers", p)?;
     let units = HvacUnits::of(s.doc()?);
-    let rooms = s.doc()?.sprinkler_spots(&rule, &only);
-    let (space, common) = (s.space(), s.current_common());
+    let scope = Scope::of("sprinklers", s, p)?;
+    let d = s.doc()?;
+    let mut rooms = d.sprinkler_spots(&rule, &only);
+    rooms.retain(|r| !only.is_empty() || scope.has(d, r.room));
+    let space = s.space();
     let (mut created, mut out) = (Vec::new(), Vec::new());
     for r in &rooms {
         // No tag: a room has dozens of them.
         let mut head = DeviceParams::new(DeviceKind::Sprinkler, "", units);
         head.height_mm = r.ceiling_mm.unwrap_or(head.height_mm);
+        let common = s.common_beside(r.room);
         for at in &r.spots {
             created.push(s.doc_mut()?.add_device(&space, common.clone(), &head, *at, 0.0).map_err(|e| EngineError::Other(e.to_string()))?.hex());
         }
@@ -96,7 +101,8 @@ fn run_place(s: &mut Session, p: &Value) -> Result<Value> {
         s.echo(format!("Sprinklers placed: {} in {} rooms", created.len(), rooms.iter().filter(|r| !r.spots.is_empty()).count()));
         s.echo(CONFIRM);
     }
-    Ok(json!({ "created": created, "rule": rule, "rooms": out, "note": CONFIRM }))
+    let n = created.len();
+    Ok(scope.told(s, n, json!({ "created": created, "rule": rule, "rooms": out, "note": CONFIRM })))
 }
 
 fn run_check(s: &mut Session, p: &Value) -> Result<Value> {

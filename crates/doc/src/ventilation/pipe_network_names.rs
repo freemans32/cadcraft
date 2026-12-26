@@ -329,13 +329,19 @@ impl crate::Drawing {
     /// Names the networks that have no name (by their service: CHW1, HW1, COND1, REF1…), gives each name a style with a hue of its own, and
     /// returns the networks of the drawing.
     pub fn name_pipe_networks(&mut self) -> Result<Vec<NetworkSummary>> {
+        self.name_pipe_networks_on(None)
+    }
+
+    /// [`Self::name_pipe_networks`], for the networks that have a pipe on `level`.
+    pub fn name_pipe_networks_on(&mut self, level: Option<&str>) -> Result<Vec<NetworkSummary>> {
         self.propagate_pipe_networks()?;
         let comps = self.pipe_components()?;
         let mut used: Vec<String> =
             comps.iter().flat_map(|c| c.names.iter().cloned()).chain(self.network_styles.iter().map(|s| s.name.clone())).collect();
         let mut plans: Vec<(usize, String)> = Vec::new();
         for (i, c) in comps.iter().enumerate() {
-            if !c.names.is_empty() {
+            let here = || c.pipes.iter().any(|h| self.entity(*h).is_some_and(|e| crate::taken_on(level, e)));
+            if !c.names.is_empty() || !here() {
                 continue;
             }
             let prefix = match c.service {

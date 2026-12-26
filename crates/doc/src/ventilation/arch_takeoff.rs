@@ -508,6 +508,8 @@ impl ArchTakeoff {
 /// The openings of one straight piece of wall, for the stacked dimensions beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpeningChain {
+    /// The wall it is in.
+    pub wall: crate::Handle,
     /// The start of the segment, its direction (radians), and how far its faces are from the path to the left and to the right (drawing units).
     pub origin: cadcraft_geom::Vec2,
     pub angle: f64,
@@ -538,6 +540,7 @@ impl crate::Drawing {
             let dir = cadcraft_geom::Vec2::from_angle(hit.angle);
             let to_units = crate::WallUnits::of(self).to_units(1.0);
             let c = by.entry((hit.wall, hit.segment)).or_insert_with(|| OpeningChain {
+                wall: hit.wall,
                 origin: hit.foot - dir * hit.along,
                 angle: hit.angle,
                 left: hit.left_mm.abs() * to_units,

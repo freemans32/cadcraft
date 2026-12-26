@@ -7,6 +7,7 @@ use cadcraft_doc::{
 };
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, reject_unknown_params, str_param};
 use crate::{EngineError, Result, Session};
 
@@ -16,7 +17,7 @@ const EDIT: &str = "floorloopedit";
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new(CMD, "Place Heated Floors", run).menu(&["Draw", "HVAC", "Place Heated Floors"]).params(
-            "{rooms? ([handle]: these rooms only), replace? (true: lays the loops of these rooms again), shape?: spiral|serpentine (default spiral), \
+            "{rooms? ([handle]: these rooms only), allLevels? (true: the whole building; default: the current level when there is one), replace? (true: lays the loops of these rooms again), shape?: spiral|serpentine (default spiral), \
              maxPitch? (mm, default 200) and minPitch? (100; by steps of 50), maxLength? (m of tube a loop, default 120), maxLoss? (kPa a loop, default 25), \
              edge? (mm from the walls, default 100, 50 at the least), tube? (outer diameter, mm, default 16), wall? (mm, default 1.5), covering? (m²·K/W, default 0.02), \
              screed? (W/(m·K), default 1.2), depth? (mm from the finished floor to the axis of the tube, default 65)} \
@@ -102,10 +103,10 @@ fn handles(cmd: &'static str, p: &Value, key: &str) -> Result<Option<Vec<Handle>
     }
 }
 
-/// The manifold `m` as the drawing keeps it, with the outlets its loops take.
-fn put_manifold(s: &mut Session, m: &FloorManifold) -> Result<Handle> {
+/// The manifold `m` as the drawing keeps it, with the outlets its loops take, on the level of `room`.
+fn put_manifold(s: &mut Session, m: &FloorManifold, room: Handle) -> Result<Handle> {
     let outlets = m.outlets.max(2);
-    let (space, common) = (s.space(), s.current_common());
+    let (space, common) = (s.space(), s.common_beside(room));
     if let Some(h) = m.handle {
         let q = s.doc()?.entity(h).and_then(|e| equipment_of(e));
         if let Some(mut q) = q.filter(|q| q.outlets < outlets) {
@@ -149,16 +150,29 @@ fn say(s: &mut Session, r: &cadcraft_doc::FloorRoom) {
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
-    const KEYS: [&str; 13] =
-        ["rooms", "replace", "shape", "minPitch", "maxPitch", "maxLength", "maxLoss", "edge", "tube", "wall", "covering", "screed", "depth"];
+    const KEYS: [&str; 14] = [
+        "allLevels",
+        "rooms",
+        "replace",
+        "shape",
+        "minPitch",
+        "maxPitch",
+        "maxLength",
+        "maxLoss",
+        "edge",
+        "tube",
+        "wall",
+        "covering",
+        "screed",
+        "depth",
+    ];
     reject_unknown_params(CMD, p, &KEYS)?;
     let ask = ask_of(p)?;
     let only = handles(CMD, p, "rooms")?;
+    let scope = Scope::of(CMD, s, p)?;
     let d = s.doc()?;
     let mut load = d.heat_load(&d.heat_load).map_err(|e| bad(CMD, e.to_string()))?;
-    if let Some(only) = &only {
-        load.rooms.retain(|r| only.contains(&r.handle));
-    }
+    load.rooms.retain(|r| only.as_ref().map_or_else(|| scope.has(d, r.handle), |o| o.contains(&r.handle)));
     if p.get("replace").and_then(Value::as_bool) == Some(true) {
         let storey = |h: Handle| d.entity(h).map_or(0, |e| cadcraft_doc::storey_key(&e.common.xdata));
         let outlines: Vec<_> = load.rooms.iter().filter_map(|r| Some((storey(r.handle), d.space_outline(r.handle)?.1))).collect();
@@ -182,10 +196,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut created = Vec::new();
     let mut manifolds = Vec::new();
     for (k, m) in plan.manifolds.iter().enumerate() {
-        if !plan.rooms.iter().any(|r| r.manifold == k && !r.loops.is_empty()) {
-            continue;
-        }
-        let h = put_manifold(s, m)?;
+        let Some(first) = plan.rooms.iter().find(|r| r.manifold == k && !r.loops.is_empty()) else { continue };
+        let h = put_manifold(s, m, first.room)?;
         if m.handle.is_none() {
             created.push(h.hex());
         }
@@ -194,10 +206,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
         manifolds.push(json!({ "handle": h.hex(), "name": m.name, "outlets": m.outlets, "new": m.handle.is_none() }));
     }
-    let (space, common) = (s.space(), s.current_common());
+    let space = s.space();
     let (mut rooms, mut laid) = (Vec::new(), 0);
     for r in &plan.rooms {
         let mut loops = Vec::new();
+        let common = s.common_beside(r.room);
         for (q, length) in &r.loops {
             let h = s.doc_mut()?.add_floor_loop(&space, common.clone(), q.clone()).map_err(doc_err)?;
             created.push(h.hex());
@@ -214,7 +227,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         s.echo(format!("Heated floors: {laid} loops in {} rooms", plan.rooms.iter().filter(|r| !r.loops.is_empty()).count()));
     }
-    Ok(json!({ "created": created, "manifolds": manifolds, "rooms": rooms }))
+    Ok(scope.told(s, laid, json!({ "created": created, "manifolds": manifolds, "rooms": rooms })))
 }
 
 fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {

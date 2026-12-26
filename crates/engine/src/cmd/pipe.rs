@@ -7,6 +7,7 @@ use cadcraft_geom::Vec2;
 use cadcraft_hvac::{DrainUse, GasLimits, Glycol, GlycolKind, PipeMaterial, SupplyTube};
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, str_param};
 
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
@@ -33,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
         CommandSpec::new("pipesize", "Size Pipes", run_pipesize).menu(&["Draw", "HVAC", "Size Pipes"]).params(
-            "{deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2, and 1.5 for domestic water), usage? (house|collective|public|laboratory: how often the fixtures are used, K of the waste water; default collective), tube? (multilayer|copper|pex|pe: what the domestic water runs in, pe for the connection laid outdoors; default multilayer), \
+            "{allLevels? (true: the whole building; default: the current level when there is one), deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2, and 1.5 for domestic water), usage? (house|collective|public|laboratory: how often the fixtures are used, K of the waste water; default collective), tube? (multilayer|copper|pex|pe: what the domestic water runs in, pe for the connection laid outdoors; default multilayer), \
              maxGradient? (Pa/m, default 300), minDn? (mm, default 15 for steel, the smallest tube otherwise), slope? (% of a condensate drain, default 1), \
              gas? ({loss? (mbar allowed from the meter to the last appliance, default 1, to be confirmed), heatingValue? (net, kWh/m³ at 0 °C, natural gas, default 9.5), airPressure? (bar above the atmosphere, default 7), airLoss? (mbar, default 100)}), \
              fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, glycol ({kind, percent, freezes (°C)} or null), runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
@@ -516,7 +517,8 @@ pub(super) fn sizing_param(cmd: &str, p: &Value) -> Result<cadcraft_doc::PipeSiz
 
 fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
     let sizing = sizing_param("pipesize", p)?;
-    let (reports, warnings) = s.doc_mut()?.size_pipes(&sizing).map_err(doc_err)?;
+    let scope = Scope::of("pipesize", s, p)?;
+    let (reports, warnings) = s.doc_mut()?.size_pipes_on(&sizing, scope.level()).map_err(doc_err)?;
     let governing = |g: cadcraft_hvac::PipeGoverning| match g {
         cadcraft_hvac::PipeGoverning::Minimum => "minimum",
         cadcraft_hvac::PipeGoverning::Velocity => "velocity",
@@ -553,6 +555,7 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
         .doc()?
         .pipe_risers()
         .into_iter()
+        .filter(|(h, ..)| s.doc().is_ok_and(|d| scope.has(d, *h)))
         .map(|(h, r, _)| {
             json!({
                 "handle": h.hex(), "name": r.name,
@@ -562,7 +565,8 @@ fn run_pipesize(s: &mut Session, p: &Value) -> Result<Value> {
             })
         })
         .collect();
-    Ok(json!({ "networks": networks, "risers": risers, "warnings": warnings }))
+    let n = reports.iter().map(|r| r.runs.len()).sum();
+    Ok(scope.told(s, n, json!({ "networks": networks, "risers": risers, "warnings": warnings })))
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use cadcraft_doc::{Drawing, Handle, duct_of};
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, bool_or, str_param};
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -17,7 +18,7 @@ pub fn spec() -> CommandSpec {
     CommandSpec::new(CMD, "Fabrication Pieces", run)
         .menu(&["Draw", "HVAC", "Fabrication Pieces"])
         .params(
-            "{handles | all: true (default), prefix? (of the marks, default D), renumber? (true: every run gets a new mark; else only those without one, or with the mark of another), \
+            "{handles | all: true (default), allLevels? (true: the whole building; default: the current level when there is one), prefix? (of the marks, default D), renumber? (true: every run gets a new mark; else only those without one, or with the mark of another), \
              mark? (this very mark, for one run; empty takes it away), remove? (true: the marks are taken away)} → {changed, runs (with a mark), pieces: [{run, mark, cut, air, size, detail, lengthMm, \
              insulationMm, weightKg, accessories, level, at, along}]}. A piece is the mark of its run and its place in it: D12-3",
         )
@@ -79,15 +80,21 @@ fn set(s: &mut Session, changes: &[(Handle, String)]) -> Result<usize> {
     Ok(changed)
 }
 
-fn answer(s: &Session, changed: usize) -> Result<Value> {
-    let pieces = s.doc()?.duct_pieces();
+fn answer(s: &mut Session, scope: &Scope, changed: usize) -> Result<Value> {
+    let d = s.doc()?;
+    let pieces: Vec<_> = d.duct_pieces().into_iter().filter(|p| scope.has(d, p.run)).collect();
     let runs: BTreeSet<Handle> = pieces.iter().map(|p| p.run).collect();
-    Ok(json!({ "changed": changed, "runs": runs.len(), "pieces": pieces }))
+    Ok(scope.told(s, runs.len(), json!({ "changed": changed, "runs": runs.len(), "pieces": pieces })))
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    let scope = Scope::of(CMD, s, p)?;
+    // Without a list, those of the level: `None` when that is all of them.
     let handles = match p.get("handles") {
-        None | Some(Value::Null) => None,
+        None | Some(Value::Null) => {
+            let d = s.doc()?;
+            scope.level().map(|_| in_order(d).map(|all| all.into_iter().filter(|h| scope.has(d, *h)).collect::<Vec<_>>())).transpose()?
+        }
         Some(_) => Some(super::arch::handles_param(CMD, p)?),
     };
     let one_word = |key: &str| str_param(p, key).map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
@@ -107,7 +114,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         marks(s, handles.as_deref(), &one_word("prefix").unwrap_or_else(|| PREFIX.into()), bool_or(p, "renumber", false))?
     };
-    answer(s, changed)
+    answer(s, &scope, changed)
 }
 
 struct PiecesM {

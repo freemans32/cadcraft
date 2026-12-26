@@ -4,6 +4,7 @@ use cadcraft_doc::{EquipmentKind, Handle, USUAL_ALTITUDE_MM, duct_of, equipment_
 use serde_json::{Value, json};
 
 use super::pipe::number;
+use super::scope::Scope;
 use super::{CommandSpec, bad};
 use crate::{EngineError, Result, Session};
 
@@ -13,7 +14,7 @@ const MAX_M: f64 = 100.0;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Fill In Altitudes", run).menu(&["Draw", "HVAC", "Fill In Altitudes"]).params(
-        "{altitude? (m above the floor, the underside, default 2.5)} → {changed, drains, units}: gives that altitude to every duct, pipe, trunking and unit hung from the \
+        "{altitude? (m above the floor, the underside, default 2.5), allLevels? (true: the whole building; default: the current level when there is one)} → {changed, drains, units}: gives that altitude to every duct, pipe, trunking and unit hung from the \
          ceiling that has none. An altitude already given is never changed. Left as they are, and counted: `drains`, the sloping pipes, and `units`, the units that stand on the \
          floor, on a wall or outdoors",
     )]
@@ -29,9 +30,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if altitude > MAX_M {
         return Err(bad(CMD, format!("`altitude` is 0 to {MAX_M} m")));
     }
+    let scope = Scope::of(CMD, s, p)?;
     let low = Some(altitude * 1000.0);
     let failed = |e: cadcraft_doc::DocError| EngineError::Other(e.to_string());
-    let handles: Vec<Handle> = s.doc()?.model.iter().map(|e| e.handle).collect();
+    let handles: Vec<Handle> = s.doc()?.model.iter().filter(|e| scope.takes(e)).map(|e| e.handle).collect();
     let (mut changed, mut drains, mut units) = (0, 0, 0);
     let d = s.doc_mut()?;
     for h in handles {
@@ -61,5 +63,5 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
         changed += 1;
     }
-    Ok(json!({ "changed": changed, "drains": drains, "units": units }))
+    Ok(scope.told(s, changed, json!({ "changed": changed, "drains": drains, "units": units })))
 }

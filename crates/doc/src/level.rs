@@ -119,6 +119,11 @@ pub fn storeys_apart(a: u64, b: u64) -> bool {
     a != b && a != 0 && b != 0
 }
 
+/// Whether what is done on `level` takes `e`: it stands on it, or on none. With no level, everything is.
+pub fn taken_on(level: Option<&str>, e: &Entity) -> bool {
+    level.is_none_or(|l| level_of(e).is_none_or(|n| n.eq_ignore_ascii_case(l)))
+}
+
 /// The level named in extended data.
 pub fn level_in(xdata: &[RawTag]) -> Option<String> {
     let start = xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(LEVEL_APP))?;

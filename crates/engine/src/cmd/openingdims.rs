@@ -6,6 +6,7 @@ use cadcraft_doc::{EntityKind, Handle};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
+use super::scope::Scope;
 use super::{CommandSpec, bad, str_param};
 use crate::{Result, Session};
 
@@ -17,7 +18,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("openingdims", "Opening Dimensions", run_openingdims).menu(&["Dimension", "Opening Dimensions"]).params(
             "{side?: left|right (the side of the wall the rows are drawn on, default left of the wall's direction), offset? (mm from the wall's face to the first row, default 5.4 times the text), \
              spacing? (mm between the two rows, default 5.4 times the text), tags?: bool (write the tag, the height and the sill of each opening, default true), \
-             textHeight? (mm, default 150: of the dimensions, the heights, the sills and the tags), unit?: cm|mm, lang?: fr|en (P/F or D/W)} \
+             textHeight? (mm, default 150: of the dimensions, the heights, the sills and the tags), unit?: cm|mm, lang?: fr|en (P/F or D/W), allLevels? (true: the whole building; default: the current level when there is one)} \
              → {dimensions, tags, heights, sills}",
         ),
     ]
@@ -53,6 +54,16 @@ fn exec(s: &mut Session, id: &str, params: &Value) -> Result<Value> {
     r
 }
 
+/// [`exec`] for a command that draws one object, put on the level of `beside`.
+fn draw(s: &mut Session, id: &str, params: &Value, beside: Handle) -> Result<Value> {
+    let h = exec(s, id, params)?["handle"].take();
+    let level = s.doc()?.entity(beside).and_then(|e| cadcraft_doc::level_of(e));
+    if let (Some(made), true) = (h.as_str().and_then(Handle::parse_hex), level != s.doc()?.current_level().map(|l| l.name.clone())) {
+        s.doc_mut()?.set_level(&[made], &level.unwrap_or_default())?;
+    }
+    Ok(h)
+}
+
 fn number(p: &Value, key: &str, default: f64) -> Result<f64> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(default),
@@ -83,13 +94,15 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad("openingdims", "`unit` is cm or mm")),
     };
     let tags = p.get("tags").and_then(Value::as_bool).unwrap_or(true);
+    let scope = Scope::of("openingdims", s, p)?;
     let space = s.space();
     let (chains, tag_at, unit) = {
         let d = s.doc()?;
         let unit = 1.0 / cadcraft_doc::WallUnits::of(d).to_units(1.0);
         let table = d.arch_takeoff(&space, french);
-        let tag_at: Vec<(Handle, String)> = table.openings.iter().flat_map(|o| o.handles.iter().map(|h| (*h, o.tag.clone()))).collect();
-        (d.opening_chains(&space), tag_at, unit)
+        let tag_at: Vec<(Handle, String)> =
+            table.openings.iter().flat_map(|o| o.handles.iter().filter(|h| scope.has(d, **h)).map(|h| (*h, o.tag.clone()))).collect();
+        (d.opening_chains(&space).into_iter().filter(|c| scope.has(d, c.wall)).collect::<Vec<_>>(), tag_at, unit)
     };
     // Millimetres to drawing units.
     let u = |mm: f64| mm / unit;
@@ -114,12 +127,13 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         let (row1, row2) = (u(offset), u(offset + spacing));
         for w in cuts.windows(2) {
             if w[1] - w[0] > 1e-6 && dims.len() < MAX_DIMS {
-                let r = exec(
+                let r = draw(
                     s,
                     "dimaligned",
                     &json!({"p1": pt(at(w[0], 0.0)), "p2": pt(at(w[1], 0.0)), "at": pt(at((w[0] + w[1]) / 2.0, row1)), "text": show(w[1] - w[0])}),
+                    c.wall,
                 )?;
-                dims.push(r["handle"].clone());
+                dims.push(r);
             }
         }
         // Under the line, as the text is read: the height of each opening, then its sill (the width is the dimension's own text, over the line).
@@ -129,7 +143,7 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
             for o in &c.openings {
                 let mut write = |text: String, lines: f64| {
                     let at = at((o.start + o.end) / 2.0, row1) + under * (u(text_h) * lines);
-                    exec(s, "text", &json!({"at": pt(at), "text": text, "height": u(text_h), "justify": "MC", "rotation": turn.to_degrees()}))
+                    draw(s, "text", &json!({"at": pt(at), "text": text, "height": u(text_h), "justify": "MC", "rotation": turn.to_degrees()}), c.wall)
                 };
                 write(show(o.height_mm / unit), 1.0)?;
                 heights += 1;
@@ -140,12 +154,13 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         if c.end - c.start > 1e-6 && !c.openings.is_empty() && dims.len() < MAX_DIMS {
-            let r = exec(
+            let r = draw(
                 s,
                 "dimaligned",
                 &json!({"p1": pt(at(c.start, 0.0)), "p2": pt(at(c.end, 0.0)), "at": pt(at((c.start + c.end) / 2.0, row2)), "text": show(c.end - c.start)}),
+                c.wall,
             )?;
-            dims.push(r["handle"].clone());
+            dims.push(r);
         }
     }
     size_dimensions(s, &dims, u(text_h))?;
@@ -167,10 +182,11 @@ fn run_openingdims(s: &mut Session, p: &Value) -> Result<Value> {
         };
         for (h, at) in positions {
             if let Some((_, tag)) = tag_at.iter().find(|(x, _)| *x == h) {
-                exec(s, "text", &json!({"at": pt(at), "text": tag, "height": u(text_h), "justify": "MC"}))?;
+                draw(s, "text", &json!({"at": pt(at), "text": tag, "height": u(text_h), "justify": "MC"}), h)?;
                 written += 1;
             }
         }
     }
-    Ok(json!({"dimensions": dims.len(), "tags": written, "heights": heights, "sills": sills}))
+    let n = chains.iter().map(|c| c.openings.len()).sum();
+    Ok(scope.told(s, n, json!({"dimensions": dims.len(), "tags": written, "heights": heights, "sills": sills})))
 }

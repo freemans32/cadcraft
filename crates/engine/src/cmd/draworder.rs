@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{handles?, reference: [hex]}")
             .interactive(|_| Ok(Box::new(DrawOrderM::new(Some(Order::Under))))),
         CommandSpec::new("texttofront", "Bring Annotations to Front", run_texttofront)
-            .params("{objects?: \"text\"|\"dimensions\"|\"leaders\"|\"all\" (default all)} → {moved}")
+            .params("{objects?: \"text\"|\"dimensions\"|\"leaders\"|\"all\" (default all)} → {moved}: on the current level, when there is one")
             .interactive(|_| Ok(Box::new(TextToFrontM))),
         CommandSpec::new("texttofront.text", "Text Objects Only", |s, _| annotations_to_front(s, Annot::Text))
             .menu(&["Tools", "Draw Order", "Bring Annotations to Front", "Text Objects Only"])
@@ -197,11 +197,13 @@ impl Annot {
 }
 
 /// Reorder objects across all spaces (model space and all paper space layouts).
+/// On the current level, when there is one.
 fn reorder_all_spaces(s: &mut Session, order: Order, keep: impl Fn(&EntityKind) -> bool) -> Result<usize> {
+    let level = s.doc()?.current_level().map(|l| l.name.clone());
     let d = s.doc_mut()?;
     let mut total = 0;
     // Model space
-    let hs: Vec<Handle> = d.model.iter().filter(|e| keep(&e.kind)).map(|e| e.handle).collect();
+    let hs: Vec<Handle> = d.model.iter().filter(|e| keep(&e.kind) && cadcraft_doc::taken_on(level.as_deref(), e)).map(|e| e.handle).collect();
     total += reorder_store(&mut d.model, &hs, order);
     // All paper space layouts
     for layout in &mut d.layouts {

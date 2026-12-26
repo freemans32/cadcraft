@@ -241,12 +241,13 @@ fn candidates(s: &Session, p: &Value) -> Result<Vec<Handle>> {
         return Ok(s.selection());
     }
     let space = s.space();
-    Ok(s.doc()?
-        .space(&space)
+    let d = s.doc()?;
+    Ok(d.space(&space)
         .map(|st| {
             st.iter()
                 .take(MAX_SCAN)
                 .filter(|e| !crate::select::kept_as_read(&e.kind) && !crate::select::is_sheet_viewport(&space, e))
+                .filter(|e| !d.hidden_by_level(e) && !d.dimmed_by_level(e))
                 .map(|e| e.handle)
                 .collect()
         })

@@ -62,6 +62,7 @@ mod riser;
 mod pv;
 mod roof;
 mod sanitary;
+pub(crate) mod scope;
 mod section;
 mod slab;
 mod structure;
