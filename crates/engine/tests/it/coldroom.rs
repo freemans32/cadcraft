@@ -1,6 +1,6 @@
 //! COLDROOM: the balance of a cold room and the equipment it names, which EQUIPMENTADD places.
 
-use cadcraft_doc::Drawing;
+use cadcraft_doc::{Drawing, slab_of};
 use cadcraft_engine::Session;
 use serde_json::json;
 
@@ -41,4 +41,29 @@ fn what_makes_no_sense_is_refused() {
     ] {
         assert!(s.execute("coldroom", &p).is_err(), "{p}");
     }
+}
+
+#[test]
+fn a_room_gets_its_ceiling_and_its_floor_once_and_they_follow_what_is_asked() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let room =
+        s.execute("spaceadd", &json!({ "points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "name": "CF1", "ceilingHeight": 2.6 })).unwrap();
+    let slabs = |s: &Session| s.doc().unwrap().model.iter().filter_map(|e| slab_of(e)).collect::<Vec<_>>();
+    let first = s.execute("coldroompanels", &json!({ "room": room["handle"], "panel": 80 })).unwrap();
+    assert!(first["floor"].is_null());
+    let again = s.execute("coldroompanels", &json!({ "room": room["handle"], "panel": 120, "floorPanel": 100, "foam": "polystyrene" })).unwrap();
+    assert_eq!(first["ceiling"], again["ceiling"]);
+    let all = slabs(&s);
+    assert_eq!(all.len(), 2);
+    for p in &all {
+        assert!((p.area_m2() - 12.0).abs() < 1e-6);
+        assert!(p.style.as_ref().unwrap().components[1].name.contains("Polystyrene"));
+    }
+    // The ceiling is over the height of the room, whatever its thickness.
+    let ceiling = all.iter().find(|p| p.elevation_mm > 0.0).unwrap();
+    assert!((ceiling.thickness_mm - 120.0).abs() < 1e-6 && (ceiling.elevation_mm - ceiling.thickness_mm - 2600.0).abs() < 1e-6);
+    s.undo().unwrap();
+    assert_eq!(slabs(&s).len(), 1, "one step back");
+    assert!(s.execute("coldroompanels", &json!({ "room": room["handle"], "panel": 5 })).is_err());
 }

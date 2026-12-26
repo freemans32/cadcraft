@@ -63,7 +63,7 @@ pub use tables::*;
 pub use ventilation::*;
 pub use wall::*;
 pub use level::{LEVEL_APP, Level, LevelView, MAX_LEVEL_MM, MAX_LEVEL_NAME, MAX_LEVELS, OtherLevels, level_in, level_of, same_level, storey_key, storeys_apart, taken_on, with_level};
-pub use cold_panel::{ColdPanel, PANEL_CORES, PANEL_FACES, PANEL_SHEETS, PANEL_SIZES_MM};
+pub use cold_panel::{ColdPanel, PANEL_CORES, PANEL_FACES, PANEL_SHEETS, PANEL_SIZES_MM, cold_slab_style};
 pub use wall_library::{standard_wall_layers, standard_wall_styles};
 pub use xclip::{ClipBoundary, MAX_CLIP_VERTICES};
 

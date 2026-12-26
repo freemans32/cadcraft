@@ -92,7 +92,7 @@ pub fn table(ui: &mut egui::Ui, s: &mut HeatLoadSettings, l: &HeatLoad) -> (bool
                 ui.horizontal_top(|ui| {
                     if let Some(style) = &p.style {
                         let slab = matches!(p.kind, LossKind::Roof | LossKind::Floor);
-                        let b = ui.small_button(crate::tl!("Style")).on_hover_text(crate::tf!("Opens {s}", s = crate::i18n::t(&style.name)));
+                        let b = ui.small_button(crate::tl!("Style")).on_hover_text(crate::tf!("Opens {s}", s = crate::i18n::style(&style.name)));
                         if b.clicked() {
                             open = Some((style.clone(), slab));
                         }

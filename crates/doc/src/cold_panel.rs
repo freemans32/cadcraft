@@ -14,8 +14,29 @@ pub const PANEL_SHEETS: usize = 3;
 pub const PANEL_CORES: [&str; 2] = ["Polyurethane panel foam", "Polystyrene panel foam"];
 /// The thicknesses panels are sold in, mm.
 pub const PANEL_SIZES_MM: [f64; 8] = [40.0, 60.0, 80.0, 100.0, 120.0, 150.0, 180.0, 200.0];
+/// The thickness of the styles supplied, mm.
+const SUPPLIED_MM: f64 = 100.0;
 const SHEET_MM: f64 = 0.6;
 const PLYWOOD_MM: f64 = 9.0;
+
+/// The slab style of the ceiling of a cold room, or of its floor, `mm` thick around foam `core` ([`PANEL_CORES`]): the supplied one, else one named after what
+/// it changes.
+pub fn cold_slab_style(floor: bool, core: usize, mm: f64) -> WallStyle {
+    let (name, description, faces) = if floor {
+        ("Cold room floor panel", "Sandwich panel to walk on: non-slip plywood under phenolic resin, foam, galvanised sheet", [PANEL_SHEETS, 1])
+    } else {
+        ("Cold room ceiling panel", "Sandwich panel: a painted steel sheet on each side of a foam", [0, 0])
+    };
+    let foam = if core == 0 { "" } else { ", polystyrene" };
+    let size = if core == 0 && mm == SUPPLIED_MM { String::new() } else { format!(" {mm}") };
+    WallStyle {
+        name: format!("{name}{foam}{size}"),
+        description: description.into(),
+        components: ColdPanel { faces, core, thickness_mm: mm }.layers(),
+        default_height: 2500.0,
+        glazed_above_mm: None,
+    }
+}
 
 /// What a cold room panel is made of: its two faces (the outer one, or the top of a floor, first) and its foam, as places in [`PANEL_FACES`] and
 /// [`PANEL_CORES`], and its whole thickness, mm.

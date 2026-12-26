@@ -3,6 +3,7 @@
 
 use cadcraft_doc::{ColdChoice, ColdGoods, ColdRoom, ColdRoomLoad, EquipmentKind, Handle, PANEL_CORES};
 use egui::{RichText, Ui};
+use serde_json::json;
 
 use crate::CadApp;
 
@@ -11,7 +12,7 @@ use crate::CadApp;
 pub struct ColdRoomState {
     pub room: ColdRoom,
     /// The space the sizes come from, by its name; the sizes typed else.
-    space: Option<String>,
+    space: Option<(Handle, String)>,
     length_m: f64,
     width_m: f64,
     message: Option<String>,
@@ -39,8 +40,8 @@ fn take_space(app: &mut CadApp) {
     let found = selected_space(app);
     let (Some(st), Ok(d)) = (app.cold_room.as_mut(), app.session.doc()) else { return };
     st.message = None;
-    match found.and_then(|h| Some((st.room.set_space(d, h)?, d.space_outline(h)?.0.name))) {
-        Some(((), name)) => st.space = Some(name),
+    match found.and_then(|h| st.room.set_space(d, h).and(d.space_outline(h)).map(|(p, _)| (h, p.name))) {
+        Some(space) => st.space = Some(space),
         None => st.message = Some(crate::tl!("Select a room (Space) on the plan first.").to_string()),
     }
 }
@@ -48,6 +49,21 @@ fn take_space(app: &mut CadApp) {
 fn typed_sizes(st: &mut ColdRoomState) {
     st.space = None;
     (st.room.area_m2, st.room.perimeter_m) = (st.length_m * st.width_m, 2.0 * (st.length_m + st.width_m));
+}
+
+/// Lays the panels of the ceiling, and of the floor when it has some, over the room taken from the plan.
+fn lay_panels(app: &mut CadApp) {
+    let Some((r, h)) = app.cold_room.as_ref().and_then(|st| Some((&st.room, st.space.as_ref()?.0))) else { return };
+    let foam = if r.panel_core == 0 { "polyurethane" } else { "polystyrene" };
+    let ask = json!({ "room": h.hex(), "height": r.height_m, "panel": r.panel_mm, "foam": foam, "floorPanel": r.floor_mm });
+    let message = match app.run("coldroompanels", ask) {
+        Ok(v) if v["floor"].is_null() => crate::tl!("The ceiling is laid.").to_string(),
+        Ok(_) => crate::tl!("The ceiling and the floor are laid.").to_string(),
+        Err(e) => e,
+    };
+    if let Some(st) = app.cold_room.as_mut() {
+        st.message = Some(message);
+    }
 }
 
 /// A label and its number.
@@ -70,7 +86,7 @@ fn choice(ui: &mut Ui, label: &'static str, names: &[&'static str], at: &mut usi
 /// The room itself: its sizes, its panels and its temperatures.
 fn the_room(ui: &mut Ui, st: &mut ColdRoomState) {
     egui::Grid::new("coldroom_room").num_columns(4).show(ui, |ui| {
-        if let Some(name) = &st.space {
+        if let Some((_, name)) = &st.space {
             ui.label(crate::tl!("Room"));
             ui.label(RichText::new(format!("{name}, {:.1} m²", st.room.area_m2)).strong());
         } else if number(ui, "Length (m)", &mut st.length_m, 0.8..=60.0, 0.05) | number(ui, "Width (m)", &mut st.width_m, 0.8..=60.0, 0.05) {
@@ -192,7 +208,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     let start = app.canvas.rect.map_or(egui::pos2(240.0, 110.0), |r| r.min + egui::vec2(20.0, 20.0));
     let Some(st) = app.cold_room.as_mut() else { return };
-    let (mut take, mut place) = (false, None);
+    let (mut take, mut lay, mut place) = (false, false, None);
     egui::Window::new(crate::tl!("Cold Room"))
         .id(egui::Id::unique("coldroom_window"))
         .open(open_flag)
@@ -207,6 +223,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 if st.space.is_some() && ui.button(crate::tl!("Type the sizes")).clicked() {
                     typed_sizes(st);
                 }
+                lay = ui
+                    .add_enabled(st.space.is_some(), egui::Button::new(crate::tl!("Lay the ceiling and floor panels")))
+                    .on_hover_text(crate::tl!(
+                        "Draws a ceiling of these panels over the room, and its floor when it is insulated. Again: they follow what is typed here."
+                    ))
+                    .on_disabled_hover_text(crate::tl!("Take a room of the plan first."))
+                    .clicked();
             });
             if let Some(m) = &st.message {
                 ui.colored_label(ui.visuals().warn_fg_color, m);
@@ -240,6 +263,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         });
     if take {
         take_space(app);
+    }
+    if lay {
+        lay_panels(app);
     }
     if let Some((kind, model)) = place {
         app.session.last_used.equipment = cadcraft_engine::cmd::EquipmentLastUsed { kind, model };

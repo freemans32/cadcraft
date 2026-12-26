@@ -409,7 +409,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 ui.strong(crate::tl!("Styles"));
                 egui::ScrollArea::vertical().max_height(300.0).id_salt("wallstyle_list").show(ui, |ui| {
                     for (s, mine) in all.iter().zip(&own) {
-                        let text = RichText::new(crate::i18n::t(&s.name));
+                        let text = RichText::new(crate::i18n::style(&s.name));
                         let text = if *mine { text } else { text.weak() };
                         if ui.selectable_label(st.selected.eq_ignore_ascii_case(&s.name), text).clicked() {
                             load(st, s);
