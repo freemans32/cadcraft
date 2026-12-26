@@ -274,6 +274,7 @@ mod ductpieces;
 mod etransmit;
 mod gbxml;
 mod sheetset;
+mod opening_shutter;
 mod opening_thermal;
 mod radiators;
 mod underfloor;

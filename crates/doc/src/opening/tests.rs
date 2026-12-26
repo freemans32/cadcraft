@@ -336,3 +336,24 @@ fn the_sill_is_drawn_as_what_it_is_made_of() {
     let joints = p.outer_sill().into_iter().filter_map(|x| if let EntityKind::Line(l) = x.kind { Some(l.a.x) } else { None });
     assert!(joints.into_iter().all(|x| x.abs() < end - 1.0));
 }
+
+#[test]
+fn every_shutter_draws_outside_and_moves_as_it_opens() {
+    use crate::ShutterKind;
+    let bare = OpeningParams::new(OpeningKind::Window, WallUnits::default());
+    let plain = bare.generate().expect("a symbol").len();
+    for kind in ShutterKind::ALL {
+        let at = |open: f64| {
+            let mut p = bare.clone();
+            (p.shutter, p.shutter_open) = (Some(kind), Some(open));
+            let pieces = p.generate().expect("a symbol");
+            assert!(pieces.len() > plain, "{kind:?} draws");
+            assert_eq!(OpeningParams::from_xdata(&p.to_xdata().unwrap()).and_then(|q| q.shutter), Some(kind));
+            format!("{:?}", pieces.iter().map(|x| &x.kind).collect::<Vec<_>>())
+        };
+        // A rolling shutter and a blind look the same in plan, open or closed.
+        let moves = matches!(kind, ShutterKind::SwingOne | ShutterKind::SwingTwo | ShutterKind::Folding | ShutterKind::Sliding);
+        assert_eq!(at(0.0) != at(100.0), moves, "{kind:?}");
+        assert_eq!(ShutterKind::parse(kind.name()), Some(kind));
+    }
+}

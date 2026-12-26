@@ -7230,3 +7230,44 @@ echo	The hangers of a T are 300 to 6000 mm apart, and the shift of the panels is
 echo	That ceiling has too many panels: use wider or longer ones.	Ce plafond a trop de panneaux : prenez-les plus larges ou plus longs.
 echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style.	Le calepinage ne concerne qu'un plafond en panneaux sandwich : une dalle de toiture qui a leur style.
 	Structure Takeoff then counts what puts the panels together: U channels, angles and their covers, corner shells, skirting, the panels of the ceiling, its Ts and their hangers. The layout of the ceiling is changed in its Properties.	Le métré de la structure compte ensuite ce qui assemble les panneaux : U de sol, cornières et couvre-joints, coquilles d'angle, plinthes, panneaux du plafond, Tés et suspentes. Le calepinage du plafond se change dans ses Propriétés.
+	Sliding door on the wall	Porte coulissante en applique
+	Door swinging both ways	Porte va-et-vient
+	Strip curtain	Rideau à lanières
+	Cold room doors	Portes de chambre froide
+	Cold room door, hinged	Porte de chambre froide pivotante
+	Cold room double door	Porte de chambre froide à deux vantaux
+	Cold room door, sliding	Porte de chambre froide coulissante
+	Cold room door, sectional	Porte de chambre froide sectionnelle
+	Service door swinging both ways	Porte de service va-et-vient
+	Fast rolling door	Porte rapide à enroulement
+	Cold room strip curtain	Rideau à lanières de chambre froide
+	Garage doors	Portes de garage
+	Garage door, tilting out	Porte de garage basculante débordante
+	Garage door, tilting inside	Porte de garage basculante non débordante
+	Garage door, sectional	Porte de garage sectionnelle plafond
+	Garage door, side sectional	Porte de garage sectionnelle latérale
+	Garage door, rolling	Porte de garage enroulable
+	Garage door, sliding	Porte de garage coulissante
+	Garage double doors	Porte de garage à deux battants
+	Shutters	Volets
+	Shutter	Volet
+	No shutter	Sans volet
+	Roller shutter, box in the masonry	Volet roulant, coffre tunnel dans la maçonnerie
+	Roller shutter, lintel box	Volet roulant, coffre linteau
+	Roller shutter, inside box	Volet roulant, coffre intérieur
+	Roller shutter, outside box	Volet roulant, coffre extérieur (rénovation)
+	Roller shutter, box on the window	Volet roulant, bloc-baie
+	Swinging shutter, one leaf	Volet battant, un vantail
+	Swinging shutters, two leaves	Volets battants, deux vantaux
+	Folding shutters	Persiennes repliables
+	Sliding shutters	Volets coulissants
+	Outside slatted blind	Brise-soleil orientable
+	Shutter open (%)	Ouverture du volet (%)
+	Shutter box height (mm)	Hauteur du coffre de volet (mm)
+	Leaf thickness (mm)	Épaisseur du vantail (mm)
+	Sliding on the wall	Coulissante en applique
+	Swinging both ways	Va-et-vient
+	Rolling	Enroulable
+	Sectional	Sectionnelle
+	Side sectional	Sectionnelle latérale
+	Tilting inside	Basculante non débordante

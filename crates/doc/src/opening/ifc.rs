@@ -4,13 +4,14 @@
 use super::{OpeningKind, OpeningParams, OpeningStyle};
 
 /// Each operation without its side, and what it is in a drawing. The first of a kind and style is the one written.
-const OPERATIONS: [(&str, OpeningKind, OpeningStyle); 12] = [
+const OPERATIONS: [(&str, OpeningKind, OpeningStyle); 13] = [
     ("SINGLE_SWING", OpeningKind::Door, OpeningStyle::Standard),
     ("DOUBLE_SWING", OpeningKind::Door, OpeningStyle::Standard),
     ("SWING_FIXED", OpeningKind::Door, OpeningStyle::Standard),
     ("SLIDING_TO", OpeningKind::Door, OpeningStyle::Sliding),
     ("SLIDING_TO", OpeningKind::Door, OpeningStyle::Pocket),
     ("FOLDING_TO", OpeningKind::Door, OpeningStyle::Folding),
+    ("ROLLINGUP", OpeningKind::Door, OpeningStyle::Roller),
     ("ROLLINGUP", OpeningKind::Door, OpeningStyle::Tilting),
     ("REVOLVING", OpeningKind::Door, OpeningStyle::Revolving),
     ("DOUBLE_DOOR_SLIDING", OpeningKind::DoubleDoor, OpeningStyle::Sliding),
