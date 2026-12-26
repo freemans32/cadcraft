@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, ControlKind, DeviceKind, Drawing, DuctParams, DuctShape, Entity, EntityKind, Handle, PartKind, PartParams, PipeService,
-    accessory_of, control_of, device_of, ducted_terminal_of, laid_ducts, part_of, pv_array_of,
+    RiserSize, accessory_of, ahu_of, control_of, device_of, ducted_terminal_of, laid_ducts, part_of, pv_array_of,
 };
 use cadcraft_geom::{Vec2, Vec3};
 
@@ -14,6 +14,9 @@ use crate::shapes::{Axis, Kit, Of, part_axis};
 
 /// How far from the side of a run a symbol can be and still belong to it, mm.
 const REACH_MM: f64 = 300.0;
+
+/// How far from a connection of an air unit the end of its duct can be, mm.
+const PORT_REACH_MM: f64 = 100.0;
 
 /// The width and the height of a duct, mm.
 pub(crate) fn section(p: &DuctParams) -> (f64, f64) {
@@ -32,6 +35,40 @@ fn stems(d: &Drawing, mm: f64, runs: &[Carrier]) -> HashMap<Handle, (f64, f64)> 
             .map(|n| n.1)
     };
     d.model.iter().filter_map(|e| Some((e.handle, stem(e)?))).collect()
+}
+
+/// The duct on a connection of an air unit: the height of its axis, mm, and its section.
+pub(crate) type OnPort = Option<(f64, RiserSize)>;
+
+/// The duct each connection of the air units has, in the order of [`cadcraft_doc::AhuParams::port_tips`].
+fn on_ports(d: &Drawing, mm: f64, laid: &HashMap<Handle, f64>) -> HashMap<Handle, Vec<OnPort>> {
+    let units: Vec<(&Entity, _)> = d.model.iter().filter_map(|e| Some((&**e, ahu_of(e)?))).collect();
+    if units.is_empty() {
+        return HashMap::new();
+    }
+    let mut ends = Vec::new();
+    for e in d.model.iter() {
+        let Some((p, a, b)) = d.duct_ends(e.handle) else { continue };
+        let ((w, t), low) = (section(&p), p.altitude_mm().or(laid.get(&e.handle).copied()).unwrap_or(DEFAULT_ALTITUDE_MM));
+        let size = match p.shape {
+            DuctShape::Round => RiserSize::Round { diameter_mm: w },
+            DuctShape::Rectangular => RiserSize::Rectangular { width_mm: w, height_mm: t },
+        };
+        let floor = storey(floor_of(d, e));
+        ends.extend([(a, low), (b, p.end_level_mm.unwrap_or(low))].map(|(at, low)| (floor, at, p.air, (low + t / 2.0, size))));
+    }
+    let ports = |(e, u): (&Entity, cadcraft_doc::AhuParams)| {
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        let (floor, place, roles) = (storey(floor_of(d, e)), wall_place(i), u.roles());
+        // Two connections one over the other are told apart by their air.
+        let duct = |(k, (tip, _)): (usize, (Vec2, Vec2))| {
+            let at = place.to_world(tip);
+            let near = ends.iter().filter(|n| n.0 == floor && roles.get(k) == Some(&n.2)).map(|n| (n.1.dist(at) * mm, n.3));
+            near.filter(|n| n.0 <= PORT_REACH_MM).min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1)
+        };
+        Some((e.handle, u.port_tips().into_iter().enumerate().map(duct).collect()))
+    };
+    units.into_iter().filter_map(ports).collect()
 }
 
 /// Where a device sits: on the axis of its run, the way the run goes, and the height of the run's top, mm.
@@ -171,6 +208,8 @@ pub(crate) struct Mounts {
     pub laid: HashMap<Handle, f64>,
     /// The ducts that come down to a diffuser: the height of their axis and their width, mm.
     pub stems: HashMap<Handle, (f64, f64)>,
+    /// The ducts on the connections of the air units.
+    pub ports: HashMap<Handle, Vec<OnPort>>,
 }
 
 pub(crate) fn mounts(d: &Drawing, mm: f64, rises: &HashMap<Handle, (f64, f64)>) -> Mounts {
@@ -190,7 +229,8 @@ pub(crate) fn mounts(d: &Drawing, mm: f64, rises: &HashMap<Handle, (f64, f64)>) 
         near.filter(|n| n.0 <= REACH_MM).min_by(|a, b| a.0.total_cmp(&b.0).then(b.1.top_mm.total_cmp(&a.1.top_mm))).map(|m| m.1)
     };
     let devices = d.model.iter().filter_map(|e| Some((e.handle, mount(e)?))).collect();
-    Mounts { devices, undersides, accessories, modules: modules(d, mm), laid, stems }
+    let ports = on_ports(d, mm, &laid);
+    Mounts { devices, undersides, accessories, modules: modules(d, mm), laid, stems, ports }
 }
 
 /// The underside of a photovoltaic module and the height free below it, drawing units.

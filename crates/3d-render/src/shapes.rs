@@ -10,6 +10,7 @@ use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, P
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
+use crate::mounts::OnPort;
 use crate::scene::{GLASS, Ink, Scene, darker};
 
 /// Sides of a round part.
@@ -740,28 +741,32 @@ impl Kit<'_> {
 
     /// An air handling unit `h` high: panels in an aluminium frame on a base, doors with their
     /// handles on the front, and its connections; a ventilation box is a sheet box with its motor.
-    pub fn ahu(&mut self, a: &AhuParams, h: f64) {
+    /// `ducts`: what is on each connection.
+    pub(crate) fn ahu(&mut self, a: &AhuParams, h: f64, ducts: &[OnPort]) {
         let (hx, hy) = (a.width_mm / 2.0, a.depth_mm / 2.0);
         let roles = a.roles();
         let stacked = a.kind == AhuKind::StackedDoubleFlow;
         for (k, (tip, dir)) in a.port_tips().into_iter().enumerate() {
             let s = dir.x.signum();
             let (tx, ty) = (tip.x * a.units.mm_per_unit, tip.y * a.units.mm_per_unit);
-            // Where nothing gives a size, one that fits: a third of the end.
+            let duct = ducts.get(k).copied().flatten();
+            // Its own size, else its duct's, else one that fits: a third of the end.
             let room = if stacked { h * 0.36 } else { h * 0.6 };
             let size = a
                 .port_sizes
                 .get(k)
                 .copied()
                 .flatten()
+                .or(duct.map(|d| d.1))
                 .unwrap_or(RiserSize::Round { diameter_mm: (hy * if roles.len() > 2 && !stacked { 0.7 } else { 1.1 }).min(room) });
             let tall = match size {
                 RiserSize::Round { diameter_mm } => diameter_mm,
                 RiserSize::Rectangular { height_mm, .. } => height_mm,
             };
             let mid = if stacked { h * if k % 2 == 0 { 0.74 } else { 0.28 } } else if a.kind == AhuKind::DuctFan { h * 0.5 } else { h * 0.52 };
-            // At the altitude its duct leaves at, when that is on the unit.
-            let given = a.port_levels_mm.get(k).copied().flatten().map(|l| l - self.z0 + tall / 2.0).filter(|z| (0.0..=h).contains(z));
+            // At the altitude its duct leaves at, the one given or the one it is drawn at, when that is on the unit.
+            let set = a.port_levels_mm.get(k).copied().flatten().map(|l| l + tall / 2.0);
+            let given = set.or(duct.map(|d| d.0)).map(|z| z - self.z0).filter(|z| (0.0..=h).contains(z));
             self.collar((0.0, ty, given.unwrap_or(mid)), Axis::X, (s * hx, tx), size);
         }
         match a.kind {

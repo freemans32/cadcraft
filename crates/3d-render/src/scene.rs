@@ -911,7 +911,7 @@ impl Scene {
             Kit { scene: self, place: &world, z0: equipment_low(&q), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
             let (tall, z0) = unit_place(&a);
-            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.ahu(&a, tall);
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.ahu(&a, tall, looks.mounts.ports.get(&h).map_or(&[], Vec::as_slice));
         } else if let Some(t) = air_terminal_of(e) {
             let z0 = t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             let mut kit = Kit { scene: self, place: &world, z0, mm, ink: k, handle: h };

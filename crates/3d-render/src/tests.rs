@@ -1142,3 +1142,30 @@ fn an_isometric_view_stands_in_no_scene() {
     d.add_iso_view(&Space::Model, Common::default(), &IsoViewParams::new(&[h], true, units), Vec2::new(20000.0, 20000.0)).unwrap();
     assert_eq!(seen(&d), bare);
 }
+
+/// The connections of an air unit are at the height of their ducts, and as wide: each duct starts on its own.
+#[test]
+fn the_connections_of_an_air_unit_meet_their_ducts() {
+    use cadcraft_doc::{AhuParams, AirDirection, DuctParams, HvacUnits, RawTag};
+    let mut d = Drawing::new_metric();
+    d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+    let units = HvacUnits::of(&d);
+    let text = r#"{"name":"A","kind":"doubleFlow","ports":[],"widthMm":2000,"depthMm":1000,"flowM3h":null,"pressurePa":null,"labelHeightMm":100,"bottomMm":2500,"units":{"mmPerUnit":1}}"#;
+    let tags = [(1001, cadcraft_doc::AHU_APP), (1000, "AHU1"), (1000, text)].map(|(code, t)| RawTag { code, value: t.into() });
+    let unit = AhuParams::from_xdata(&tags).unwrap();
+    let tips: Vec<(AirDirection, Vec2)> = unit.roles().into_iter().zip(unit.port_tips().into_iter().map(|t| t.0)).collect();
+    let h = d.add_ahu(&Space::Model, Common::default(), &unit, Vec2::ZERO, 0.0).unwrap();
+    let wanted = [(AirDirection::Supply, 200.0, 2750.0), (AirDirection::Extract, 160.0, 2520.0)];
+    for (air, wide, low) in wanted {
+        let at = tips.iter().find(|t| t.0 == air).unwrap().1;
+        let duct = DuctParams { level_mm: Some(low), air, ..DuctParams::of_size(wide, None, units).unwrap() };
+        d.add_duct(&Space::Model, Common::default(), duct, at, at + Vec2::new(3000.0, 0.0)).unwrap();
+    }
+    let s = Scene::of_model(&d);
+    for (air, wide, low) in wanted {
+        let tip = tips.iter().find(|t| t.0 == air).unwrap().1;
+        let zs = || s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).filter(|p| (p.x - tip.x).abs() < 1.0 && p.y * tip.y > 0.0).map(|p| p.z);
+        let (lo, hi) = zs().fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(z), b.max(z)));
+        assert!((lo - low).abs() < 2.0 && (hi - low - wide).abs() < 2.0, "{air:?}: {lo} to {hi}");
+    }
+}
