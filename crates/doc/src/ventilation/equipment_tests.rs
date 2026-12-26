@@ -235,3 +235,15 @@ fn server_coolers_dehumidifiers_and_racks_are_drawn_each_in_its_way_and_the_duct
         assert!(EquipmentKind::parse(k).is_some(), "{k}");
     }
 }
+
+#[test]
+fn the_smallest_refrigerant_sizes_are_offered_and_given_to_a_small_room() {
+    let models = crate::standard_equipment_models();
+    for kind in [EquipmentKind::Ducted, EquipmentKind::WallUnit, EquipmentKind::Cassette] {
+        for kw in [1.7, 2.2] {
+            assert!(models.iter().any(|m| m.kind == kind && m.capacity_kw == Some(kw)), "{kind:?} {kw}");
+        }
+        let chosen = crate::unit_for(&models, (kind, crate::UnitFluid::Refrigerant), 1300.0, 1300.0).unwrap();
+        assert_eq!(chosen.capacity_kw, Some(1.7), "{kind:?}: {}", chosen.name);
+    }
+}

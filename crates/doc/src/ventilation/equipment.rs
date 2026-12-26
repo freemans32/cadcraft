@@ -1117,7 +1117,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
         v.push(model(format!("Multi-split outdoor {kw} kW"), SplitOutdoor, kw, heat(kw), (974.0, 408.0, 734.0), 1));
     }
     // Indoor units, by power in kW.
-    for kw in [2.5, 3.5, 5.0, 6.0] {
+    for kw in [1.7, 2.2, 2.5, 3.5, 5.0, 6.0] {
         v.push(model(format!("Cassette 600 {kw} kW"), Cassette, kw, heat(kw), (620.0, 620.0, 260.0), 0));
     }
     for kw in [7.1, 10.0, 12.5, 14.0] {
@@ -1150,7 +1150,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
     for kw in [20.0, 25.0] {
         v.push(model(format!("High-pressure ducted {kw} kW"), Ducted, kw, heat(kw), (1490.0, 1100.0, 470.0), 0));
     }
-    for kw in [2.0, 2.5, 3.5, 5.0] {
+    for kw in [1.7, 2.0, 2.2, 2.5, 3.5, 5.0] {
         v.push(model(format!("Wall unit {kw} kW"), WallUnit, kw, heat(kw), (804.0, 252.0, 298.0), 0));
     }
     for kw in [6.0, 7.1] {
