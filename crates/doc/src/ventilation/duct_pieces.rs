@@ -258,11 +258,13 @@ impl DuctParams {
 impl Drawing {
     /// The pieces of the runs that have a mark, run by run.
     pub fn duct_pieces(&self) -> Vec<DuctPiece> {
-        let fitted: Vec<(Vec2, String)> = self
+        let fitted: Vec<(Vec2, String, u64)> = self
             .model
             .iter()
             .filter_map(|e| match &e.kind {
-                EntityKind::Insert(i) => accessory_of(e).map(|a| (Vec2::new(i.insert.x, i.insert.y), a.kind.code().to_string())),
+                EntityKind::Insert(i) => {
+                    accessory_of(e).map(|a| (Vec2::new(i.insert.x, i.insert.y), a.kind.code().to_string(), crate::storey_key(&e.common.xdata)))
+                }
                 _ => None,
             })
             .collect();
@@ -272,10 +274,11 @@ impl Drawing {
             let along = (b - a).normalized();
             // A block scaled by hand keeps its pieces at the same shares of its length.
             let per_mm = a.dist(b) / (p.length * p.units.mm_per_unit).max(1e-12);
+            let storey = crate::storey_key(&e.common.xdata);
             let on_run: Vec<(f64, &str)> = fitted
                 .iter()
-                .filter(|(at, _)| (*at - a).cross(along).abs() <= per_mm * p.plan_width_mm() / 2.0)
-                .map(|(at, name)| ((*at - a).dot(along) / per_mm, name.as_str()))
+                .filter(|(at, _, on)| *on == storey && (*at - a).cross(along).abs() <= per_mm * p.plan_width_mm() / 2.0)
+                .map(|(at, name, _)| ((*at - a).dot(along) / per_mm, name.as_str()))
                 .collect();
             let level = crate::level_of(e).unwrap_or_default();
             for (k, c) in p.piece_cuts().iter().enumerate() {

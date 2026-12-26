@@ -66,10 +66,17 @@ fn covers(p: &DuctParams, along_units: f64) -> bool {
 impl crate::Drawing {
     /// The crossings of the ducts in model space, those still to draw broken and those already drawn so.
     pub fn duct_crossings(&self) -> Vec<DuctCrossing> {
+        self.storey_keys(&crate::Space::Model).into_iter().flat_map(|storey| self.crossings_on(storey)).collect()
+    }
+
+    fn crossings_on(&self, storey: u64) -> Vec<DuctCrossing> {
         let units = HvacUnits::of(self);
         let tol = units.to_units(MEET_MM);
-        let ducts: Vec<(Handle, DuctParams, Vec2, Vec2)> =
-            self.model.iter().filter_map(|e| self.duct_ends(e.handle).map(|(p, a, b)| (e.handle, p, a, b))).take(MAX_DUCTS).collect();
+        let ducts: Vec<(Handle, DuctParams, Vec2, Vec2)> = self
+            .on_storey(&crate::Space::Model, storey)
+            .filter_map(|e| self.duct_ends(e.handle).map(|(p, a, b)| (e.handle, p, a, b)))
+            .take(MAX_DUCTS)
+            .collect();
         let reach = |p: &DuctParams| tol.max(AXIS_REACH * p.units.to_units(p.plan_width_mm()));
         let mut out = Vec::new();
         for (i, (ha, pa, a0, a1)) in ducts.iter().enumerate() {

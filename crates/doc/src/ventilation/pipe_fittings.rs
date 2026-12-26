@@ -96,9 +96,12 @@ fn size_rank(p: &PipeParams) -> f64 {
 impl crate::Drawing {
     /// The fittings of the pipes of model space: elbows, tees, crosses, reducers and crossovers.
     pub fn pipe_fittings(&self) -> Vec<PipeFitting> {
+        self.storey_keys(&crate::Space::Model).into_iter().flat_map(|storey| self.fittings_on(storey)).collect()
+    }
+
+    fn fittings_on(&self, storey: u64) -> Vec<PipeFitting> {
         let pipes: Vec<P> = self
-            .model
-            .iter()
+            .on_storey(&crate::Space::Model, storey)
             .filter_map(|e| self.pipe_ends(e.handle).map(|(p, a, b)| P { h: e.handle, mm: p.units.mm_per_unit, p, a, b }))
             .take(MAX_FITTING_PIPES)
             .collect();

@@ -74,18 +74,19 @@ impl crate::Drawing {
         let mut returns: Vec<&PipeNetworkReport> = of_leg(PipeLeg::Return).collect();
         let parts: Vec<(Handle, PartParams)> = self.model.iter().filter_map(|e| part_of(e).map(|p| (e.handle, p))).collect();
         let start = |r: &PipeNetworkReport| self.pipe_ends(r.source).map(|(_, a, _)| a);
+        let on = |r: &PipeNetworkReport| self.entity(r.source).map(|e| crate::storey_key(&e.common.xdata));
         let name_of = |r: &PipeNetworkReport| self.pipe_ends(r.source).map(|(p, ..)| p.network).unwrap_or_default();
         let mut out = Vec::new();
         for supply in of_leg(PipeLeg::Supply) {
             let name = name_of(supply);
-            // Its return: same service and name, the nearest one at the source.
+            // Its return: same service and name, on its storey if it can be, the nearest one at the source.
             let nearest = returns
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| r.service == supply.service && (same_network(&name_of(r), &name) || (name.is_empty() && name_of(r).is_empty())))
-                .filter_map(|(i, r)| Some((i, start(r)?.dist(start(supply)?))))
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            let back = nearest.map(|(i, _)| returns.remove(i));
+                .filter_map(|(i, r)| Some((i, on(r) != on(supply), start(r)?.dist(start(supply)?))))
+                .min_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)));
+            let back = nearest.map(|(i, ..)| returns.remove(i));
             out.push(self.circuit(supply, back, name, &parts));
         }
         // The only circuit and the only vessel of a drawing go together without a name to say so.

@@ -447,7 +447,7 @@ impl crate::Drawing {
         }
         t.fittings.sort_by(|a, b| a.name.cmp(&b.name).then(a.size.cmp(&b.size)));
         // The rest, object by object.
-        let mut terminals: Vec<(Vec2, AirDirection, f64, String)> = Vec::new();
+        let mut terminals: Vec<(Vec2, AirDirection, f64, String, u64)> = Vec::new();
         for e in self.model.iter() {
             let EntityKind::Insert(i) = &e.kind else { continue };
             if let Some(a) = accessory_of(e) {
@@ -465,7 +465,7 @@ impl crate::Drawing {
                     None => t.terminals.push(TerminalQuantity { model: name.clone(), air: x.air, count: 1, flow_m3h: x.flow_m3h }),
                 }
                 if x.model.kind.is_ducted() {
-                    terminals.push((Vec2::new(i.insert.x, i.insert.y), x.air, x.flow_m3h, name));
+                    terminals.push((Vec2::new(i.insert.x, i.insert.y), x.air, x.flow_m3h, name, crate::storey_key(&e.common.xdata)));
                 }
             } else if let Some(u) = ahu_of(e) {
                 // The hoods drawn on its collars are accessories like the others.
@@ -509,16 +509,17 @@ impl crate::Drawing {
         t.equipment.sort_by(|a, b| a.name.cmp(&b.name));
         t.terminals.sort_by(|a, b| air_rank(a.air).cmp(&air_rank(b.air)).then(a.model.cmp(&b.model)));
         // Spaces: the terminals each holds, and the length of duct inside it (sampled along each duct).
-        let axes: Vec<(Vec2, Vec2, f64, AirDirection, bool, String)> = self
+        let axes: Vec<(Vec2, Vec2, f64, AirDirection, bool, String, u64)> = self
             .model
             .iter()
-            .filter_map(|e| self.duct_ends(e.handle))
-            .map(|(p, a, b)| (a, b, p.units.mm_per_unit, p.air, p.flexible, p.size_label()))
+            .filter_map(|e| self.duct_ends(e.handle).map(|d| (d, crate::storey_key(&e.common.xdata))))
+            .map(|((p, a, b), storey)| (a, b, p.units.mm_per_unit, p.air, p.flexible, p.size_label(), storey))
             .collect();
         for e in self.model.iter() {
             let Some((sp, outline)) = self.space_outline(e.handle) else { continue };
             let mut q = SpaceQuantity { name: sp.name.clone(), area_m2: sp.area_m2(), needed_m3h: sp.flow().ok(), ..SpaceQuantity::default() };
-            for (at, air, flow, model) in &terminals {
+            let storey = crate::storey_key(&e.common.xdata);
+            for (at, air, flow, model, _) in terminals.iter().filter(|t| t.4 == storey) {
                 if cadcraft_geom::point_in_polygon(&outline, *at) {
                     match q.terminal_models.iter_mut().find(|m| m.model == *model && m.air == *air && same_flow(m.flow_m3h, *flow)) {
                         Some(m) => m.count += 1,
@@ -531,7 +532,7 @@ impl crate::Drawing {
                     }
                 }
             }
-            for (a, b, mm, air, flexible, section) in &axes {
+            for (a, b, mm, air, flexible, section, _) in axes.iter().filter(|x| x.6 == storey) {
                 let length = a.dist(*b);
                 let n = SAMPLES;
                 let inside = (0..n).filter(|k| cadcraft_geom::point_in_polygon(&outline, *a + (*b - *a) * ((*k as f64 + 0.5) / n as f64))).count();

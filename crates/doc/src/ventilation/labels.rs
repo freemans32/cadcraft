@@ -34,12 +34,14 @@ impl Boxed {
 }
 
 impl Drawing {
-    /// Moves the labels of the duct runs of `space` so that none covers another; returns how many runs were redrawn.
+    /// Moves the labels of the duct runs of `space` so that none covers another of its storey; returns how many runs were redrawn.
     pub fn space_duct_labels(&mut self, space: &Space) -> Result<usize> {
+        self.storey_by_storey(space, Self::space_labels_on)
+    }
+
+    fn space_labels_on(&mut self, space: &Space, storey: u64) -> Result<usize> {
         let mut runs: Vec<(Handle, super::DuctParams, Vec2, f64, f64)> = self
-            .space(space)
-            .into_iter()
-            .flat_map(|s| s.iter())
+            .on_storey(space, storey)
             .filter_map(|e| match (&e.kind, super::duct_of(e)) {
                 // A run whose label is left off takes no room and is not moved.
                 (EntityKind::Insert(i), Some(p)) if !p.hide_label && !crate::Drawing::label_was_moved(e) => {

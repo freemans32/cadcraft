@@ -1325,11 +1325,11 @@ fn edit_terminals(s: &mut Session, hs: &[Handle], c: &TerminalChange) -> Result<
 /// smallest one that can. What it did, by space and direction.
 pub(super) fn rebalance_terminals(s: &mut Session) -> Result<Vec<Value>> {
     let d = s.doc()?;
-    let terminals: Vec<(Handle, Vec2, TerminalParams)> = d
+    let terminals: Vec<(Handle, Vec2, TerminalParams, u64)> = d
         .model
         .iter()
         .filter_map(|e| match (&e.kind, cadcraft_doc::ducted_terminal_of(e)) {
-            (EntityKind::Insert(i), Some(t)) => Some((e.handle, Vec2::new(i.insert.x, i.insert.y), t)),
+            (EntityKind::Insert(i), Some(t)) => Some((e.handle, Vec2::new(i.insert.x, i.insert.y), t, cadcraft_doc::storey_key(&e.common.xdata))),
             _ => None,
         })
         .collect();
@@ -1338,9 +1338,12 @@ pub(super) fn rebalance_terminals(s: &mut Session) -> Result<Vec<Value>> {
     for e in d.model.iter() {
         let Some((sp, outline)) = d.space_outline(e.handle) else { continue };
         let Ok(need) = sp.flow() else { continue };
+        let storey = cadcraft_doc::storey_key(&e.common.xdata);
         for air in [AirDirection::Supply, AirDirection::Extract] {
             let group: Vec<usize> = (0..terminals.len())
-                .filter(|&i| !done[i] && terminals[i].2.air == air && cadcraft_geom::point_in_polygon(&outline, terminals[i].1))
+                .filter(|&i| {
+                    !done[i] && terminals[i].3 == storey && terminals[i].2.air == air && cadcraft_geom::point_in_polygon(&outline, terminals[i].1)
+                })
                 .collect();
             for &i in &group {
                 done[i] = true;

@@ -2,7 +2,7 @@
 //! on a duct (it takes the duct's diameter and direction; a hood goes on the end of a duct or on a unit's collar), DUCTACCESSORYEDIT changes them. Their
 //! losses are added to the duct they sit on when DUCTSIZE sizes the network.
 
-use cadcraft_doc::{AccessoryKind, AccessoryParams, EntityKind, Handle, HvacUnits};
+use cadcraft_doc::{AccessoryKind, AccessoryParams, EntityKind, Handle, HvacUnits, storey_key};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -69,14 +69,15 @@ fn on_duct(
 ) -> Result<(AccessoryParams, Option<Handle>, Vec2, f64)> {
     let (length, zeta, pa, label_mm) = loss;
     let d = s.doc()?;
+    let storey = storey_key(&s.common_at(&[at]).xdata);
     let (duct, foot, angle, width, height, air) = if kind == AccessoryKind::Hood {
         // On the end of a duct or a unit's collar, pointing out; else free at `at` (turn it afterwards).
-        match d.hood_anchor(at) {
+        match d.hood_anchor(at, storey) {
             Some(a) => (a.duct, a.origin, a.angle, a.width_mm, a.height_mm, a.air),
             None => (None, at, 0.0, 400.0, None, None),
         }
     } else {
-        let (duct, foot, angle) = d.duct_under(at).ok_or_else(|| other("Place the accessory on a duct."))?;
+        let (duct, foot, angle) = d.duct_under(at, storey).ok_or_else(|| other("Place the accessory on a duct."))?;
         let (dp, ..) = d.duct_ends(duct).ok_or_else(|| other("Place the accessory on a duct."))?;
         (Some(duct), foot, angle, dp.plan_width_mm(), None, None)
     };
@@ -91,7 +92,7 @@ fn on_duct(
 fn place(s: &mut Session, kind: AccessoryKind, at: Vec2, loss: (Option<f64>, Option<f64>, Option<f64>, f64)) -> Result<(Handle, Option<Handle>)> {
     let (p, duct, foot, angle) = on_duct(s, kind, at, loss)?;
     let space = s.space();
-    let common = s.current_common();
+    let common = s.common_at(&[at]);
     let h = s.doc_mut()?.add_accessory(&space, common, &p, foot, angle).map_err(doc_err)?;
     Ok((h, duct))
 }

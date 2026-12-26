@@ -73,6 +73,7 @@ impl Drawing {
             .filter_map(|e| {
                 let params = sanitary_of(e)?;
                 let EntityKind::Insert(i) = &e.kind else { return None };
+                let storey = crate::storey_key(&e.common.xdata);
                 let outlet = self.sanitary_outlet(e.handle).map(|(_, at)| at);
                 let (sin, cos) = i.rotation.sin_cos();
                 let (hw, depth) = (params.units.to_units(params.width_mm) / 2.0, params.units.to_units(params.depth_mm));
@@ -86,7 +87,7 @@ impl Drawing {
                 let on = runs
                     .iter()
                     .enumerate()
-                    .filter(|(_, r)| unit_of(&params, r.params.service).is_some())
+                    .filter(|(_, r)| r.storey == storey && unit_of(&params, r.params.service).is_some())
                     .flat_map(|(k, r)| {
                         let tol = r.params.units.to_units(MEET_MM.max(0.75 * r.params.plan_width_mm()));
                         let along =
@@ -126,7 +127,7 @@ fn own_loads(runs: &[Run], nodes: &[Node], fixtures: &[Fixture], risers: &[Riser
     for (n, (load, _)) in nodes.iter().zip(&mut out) {
         let Some(r) = runs.get(n.run) else { continue };
         let far = if n.at_start { r.b } else { r.a };
-        load.typed_lph = r.params.load_kw.or_else(|| riser_incoming(risers, &r.params, far)).unwrap_or(0.0);
+        load.typed_lph = r.params.load_kw.or_else(|| riser_incoming(risers, r, far)).unwrap_or(0.0);
     }
     out
 }

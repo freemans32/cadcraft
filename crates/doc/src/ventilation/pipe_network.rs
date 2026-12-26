@@ -15,7 +15,7 @@ pub use plumbing::PlumbingLoad;
 use super::pipe_fittings::{PipeFittingKind, STRAIGHT_DEG, bend_deg, elbow_kind};
 use super::pipe_riser::in_shaft;
 use super::{PipeLeg, PipeParams, PipeRiserParams, PipeService, ahu_of, equipment_of, invalid, part_of, same_network};
-use crate::{EntityKind, Handle, Result};
+use crate::{EntityKind, Handle, Result, storey_key};
 
 /// How close two ends are to be one point, mm; and, as a share of the wider pipe, how close to its axis.
 pub(super) const MEET_MM: f64 = 15.0;
@@ -143,6 +143,8 @@ pub struct PipeNetworkReport {
 /// What a pipe can end in: an equipment or an air handling unit, a rectangle turned about its centre (drawing units),
 /// with the power it asks of each water service, kW.
 pub(super) struct Equip {
+    /// The storey it is on ([`crate::storey_key`]).
+    pub(super) storey: u64,
     pub(super) centre: Vec2,
     pub(super) rotation: f64,
     pub(super) half_length: f64,
@@ -174,6 +176,7 @@ impl Equip {
 
 struct Run {
     handle: Handle,
+    storey: u64,
     params: PipeParams,
     a: Vec2,
     b: Vec2,
@@ -190,22 +193,36 @@ struct Node {
     mid: bool,
 }
 
-/// A pipe riser of the drawing with its shaft.
-type RiserShaft = (Handle, PipeRiserParams, Vec<Vec2>);
+/// A pipe riser of the drawing with its shaft and the storey it is on.
+pub(super) type RiserShaft = (Handle, PipeRiserParams, Vec<Vec2>, u64);
 
 /// The networks, the runs to write with what they were sized to, and the warnings.
 type SizedNetworks = (Vec<PipeNetworkReport>, Vec<(Handle, PipeParams)>, Vec<String>);
 
-/// What a pipe of the network of `params` finds at `at` in a shaft: the line of a riser that is its network.
-fn riser_line_at<'a>(risers: &'a [RiserShaft], params: &PipeParams, at: Vec2) -> Option<&'a super::RiserLine> {
-    let margin = params.units.to_units(MEET_MM);
-    let (service, leg) = group(params);
-    risers.iter().filter(|(_, _, outline)| in_shaft(outline, at, margin)).find_map(|(_, r, _)| r.line_for(service, leg))
+/// Whether the shaft `riser` stands for what is at `at` on `storey`: it holds it, and is on that storey or no shaft of that storey does.
+fn serves(risers: &[RiserShaft], riser: &RiserShaft, storey: u64, at: Vec2, margin: f64) -> bool {
+    in_shaft(&riser.2, at, margin) && (riser.3 == storey || !risers.iter().any(|o| o.3 == storey && in_shaft(&o.2, at, margin)))
+}
+
+/// What pipe `run` finds at `at` in a shaft: the line of a riser that is its network.
+fn riser_line_at<'a>(risers: &'a [RiserShaft], run: &Run, at: Vec2) -> Option<&'a super::RiserLine> {
+    let margin = run.params.units.to_units(MEET_MM);
+    let (service, leg) = group(&run.params);
+    risers.iter().filter(|r| serves(risers, r, run.storey, at, margin)).find_map(|(_, r, ..)| r.line_for(service, leg))
+}
+
+/// Whether a riser takes the end `p` of `run` to the end `q` of `other`, on another storey: its shaft holds both and it has a line of their network.
+/// A line what the other floors take was typed on is where the network ends.
+fn riser_links(risers: &[RiserShaft], run: &Run, p: Vec2, other: &Run, q: Vec2) -> bool {
+    let margin = run.params.units.to_units(MEET_MM);
+    let (service, leg) = group(&run.params);
+    let line = |r: &PipeRiserParams| r.line_for(service, leg).is_some_and(|l| l.incoming.is_none_or(|v| v <= 0.0));
+    run.storey != other.storey && risers.iter().any(|(_, r, outline, _)| line(r) && in_shaft(outline, p, margin) && in_shaft(outline, q, margin))
 }
 
 /// What the line a pipe ends on carries to the other floors, when it was typed.
-fn riser_incoming(risers: &[RiserShaft], params: &PipeParams, at: Vec2) -> Option<f64> {
-    riser_line_at(risers, params, at).and_then(|l| l.incoming).filter(|v| *v > 0.0)
+fn riser_incoming(risers: &[RiserShaft], run: &Run, at: Vec2) -> Option<f64> {
+    riser_line_at(risers, run, at).and_then(|l| l.incoming).filter(|v| *v > 0.0)
 }
 
 fn group(p: &PipeParams) -> (PipeService, PipeLeg) {
@@ -218,7 +235,7 @@ impl crate::Drawing {
     /// not sized: their size is the user's. Returns a report per network, and warnings for runs that belong to none.
     pub fn size_pipes(&mut self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
         let runs = self.water_runs();
-        let risers = self.pipe_risers();
+        let risers = self.pipe_shafts();
         let (reports, writes, mut warnings) = self.sized(&runs, &risers, sizing)?;
         for (h, p) in writes {
             self.regenerate_pipe(h, &p)?;
@@ -229,13 +246,20 @@ impl crate::Drawing {
 
     /// What [`Self::size_pipes`] reports, the drawing left as it is.
     pub(super) fn pipe_networks(&self, sizing: &PipeSizingParams) -> Result<(Vec<PipeNetworkReport>, Vec<String>)> {
-        self.sized(&self.water_runs(), &self.pipe_risers(), sizing).map(|(reports, _, warnings)| (reports, warnings))
+        self.sized(&self.water_runs(), &self.pipe_shafts(), sizing).map(|(reports, _, warnings)| (reports, warnings))
+    }
+
+    pub(super) fn pipe_shafts(&self) -> Vec<RiserShaft> {
+        let storey = |h: Handle| self.entity(h).map_or(0, |e| storey_key(&e.common.xdata));
+        self.pipe_risers().into_iter().map(|(h, r, outline)| (h, r, outline, storey(h))).collect()
     }
 
     fn water_runs(&self) -> Vec<Run> {
         self.model
             .iter()
-            .filter_map(|e| self.pipe_ends(e.handle).map(|(params, a, b)| Run { handle: e.handle, params, a, b }))
+            .filter_map(|e| {
+                self.pipe_ends(e.handle).map(|(params, a, b)| Run { handle: e.handle, storey: storey_key(&e.common.xdata), params, a, b })
+            })
             .filter(|r| !r.params.service.is_refrigerant())
             .collect()
     }
@@ -251,15 +275,23 @@ impl crate::Drawing {
         let mut taken = vec![false; runs.len()];
         let mut reports = Vec::new();
         let mut writes: Vec<(Handle, PipeParams)> = Vec::new();
-        for (i, root) in runs.iter().enumerate() {
-            let from_chiller =
-                root.params.service.has_legs() && equipment.iter().any(|q| q.chiller && q.holds(root.a, root.params.units.to_units(MEET_MM)));
+        // A run a riser may bring its water from another storey starts a network of its own only when no network has come that far.
+        let brought = |r: &Run| {
+            runs.iter().any(|o| {
+                o.storey != r.storey && group(&o.params) == group(&r.params) && [o.a, o.b].iter().any(|p| riser_links(risers, r, r.a, o, *p))
+            })
+        };
+        let (last, first): (Vec<usize>, Vec<usize>) = (0..runs.len()).partition(|&i| runs.get(i).is_some_and(|r| !r.params.source && brought(r)));
+        for i in first.into_iter().chain(last) {
+            let Some(root) = runs.get(i) else { continue };
+            let from_chiller = root.params.service.has_legs()
+                && equipment.iter().any(|q| q.chiller && q.storey == root.storey && q.holds(root.a, root.params.units.to_units(MEET_MM)));
             // A run that starts in a shaft whose riser has a line of its network takes the riser as its source.
-            let from_riser = !root.params.service.is_refrigerant() && riser_line_at(risers, &root.params, root.a).is_some();
+            let from_riser = !root.params.service.is_refrigerant() && riser_line_at(risers, root, root.a).is_some();
             if !(root.params.source || from_chiller || from_riser) || taken.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            let nodes = read_tree(runs, &mut taken, i, &bridges);
+            let nodes = read_tree(runs, &mut taken, i, &bridges, risers);
             let (report, changed) = match group(&root.params).0 {
                 PipeService::HotWaterLoop => {
                     unsized_loops += 1;
@@ -293,7 +325,7 @@ impl crate::Drawing {
 
 /// The tree of runs from source run `root`, entered at its start: a run is the child of the run whose far end it
 /// starts on, of the same service and leg.
-fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip]) -> Vec<Node> {
+fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip], risers: &[RiserShaft]) -> Vec<Node> {
     let mut nodes = vec![Node { run: root, parent: None, at_start: true, via: Vec::new(), mid: false }];
     if let Some(t) = taken.get_mut(root) {
         *t = true;
@@ -315,15 +347,21 @@ fn read_tree(runs: &[Run], taken: &mut [bool], root: usize, bridges: &[Equip]) -
                 .to_units(MEET_MM)
                 .max(0.75 * other.params.units.to_units(other.params.plan_width_mm().max(cur.params.plan_width_mm())));
             // An end meets the point directly, or through a part in the line of the pipe (a valve, a pump) that holds both.
+            // On another storey, only through a riser.
             let meets = |end: Vec2| -> Option<Vec<usize>> {
+                if other.storey != cur.storey {
+                    return riser_links(risers, cur, to, other, end).then(Vec::new);
+                }
                 if end.near(to, tol) {
                     return Some(Vec::new());
                 }
-                let through: Vec<usize> =
-                    (0..bridges.len()).filter(|&k| bridges.get(k).is_some_and(|b| b.holds(to, tol) && b.holds(end, tol))).collect();
+                let through: Vec<usize> = (0..bridges.len())
+                    .filter(|&k| bridges.get(k).is_some_and(|b| b.storey == cur.storey && b.holds(to, tol) && b.holds(end, tol)))
+                    .collect();
                 (!through.is_empty()).then_some(through)
             };
-            let on_the_way = |end: Vec2| wanted.0.is_plumbing() && off_axis(end, cur.a, cur.b).is_some_and(|d| d <= tol);
+            let on_the_way =
+                |end: Vec2| wanted.0.is_plumbing() && other.storey == cur.storey && off_axis(end, cur.a, cur.b).is_some_and(|d| d <= tol);
             if let Some(via) = meets(other.a) {
                 found.push((j, true, via, false));
             } else if let Some(via) = meets(other.b) {
@@ -445,9 +483,9 @@ fn size_tree(
                     leaf.then(|| {
                         equipment
                             .iter()
-                            .filter(|q| q.holds(far, margin))
+                            .filter(|q| q.storey == r.storey && q.holds(far, margin))
                             .find_map(|q| q.power(r.params.service))
-                            .or_else(|| riser_incoming(risers, &r.params, far))
+                            .or_else(|| riser_incoming(risers, r, far))
                     })
                     .flatten()
                 })
@@ -576,6 +614,7 @@ impl crate::Drawing {
                 let p = part_of(e).filter(|p| p.kind.is_inline())?;
                 let EntityKind::Insert(i) = &e.kind else { return None };
                 Some(Equip {
+                    storey: storey_key(&e.common.xdata),
                     centre: Vec2::new(i.insert.x, i.insert.y),
                     rotation: i.rotation,
                     half_length: p.units.to_units(p.length_mm) * i.scale.x.abs() / 2.0,
@@ -600,6 +639,7 @@ impl crate::Drawing {
                 // The tubes end at the outlets, which stand out of the body of the part: the outline is taken wider by the reach of an outlet.
                 let reach = p.units.to_units(BRANCH_REACH_MM);
                 Some(Equip {
+                    storey: storey_key(&e.common.xdata),
                     centre: Vec2::new(i.insert.x, i.insert.y),
                     rotation: i.rotation,
                     half_length: p.units.to_units(p.length_mm) * i.scale.x.abs() / 2.0 + reach,
@@ -621,6 +661,7 @@ impl crate::Drawing {
             let centre = Vec2::new(i.insert.x, i.insert.y);
             if let Some(p) = equipment_of(e) {
                 out.push(Equip {
+                    storey: storey_key(&e.common.xdata),
                     centre,
                     rotation: i.rotation,
                     half_length: p.units.to_units(p.length_mm) * i.scale.x.abs() / 2.0,
@@ -636,6 +677,7 @@ impl crate::Drawing {
                     .filter_map(|s| a.coils.power(s).map(|kw| (s, kw)))
                     .collect();
                 out.push(Equip {
+                    storey: storey_key(&e.common.xdata),
                     centre,
                     rotation: i.rotation,
                     half_length: a.units.to_units(a.width_mm) * i.scale.x.abs() / 2.0,
@@ -656,21 +698,37 @@ impl crate::Drawing {
     /// the load of the networks of this floor that start in its shaft. A size typed is checked, not changed.
     fn size_riser_lines(&mut self, runs: &[Run], reports: &[PipeNetworkReport], risers: &[RiserShaft], sizing: &PipeSizingParams) -> Result<Vec<String>> {
         let mut warnings = Vec::new();
-        for (h, riser, outline) in risers {
+        for shaft in risers {
+            let (h, riser, outline, _) = shaft;
             let mut next = riser.clone();
             let margin = riser.units.to_units(MEET_MM);
             for line in &mut next.lines {
-                let here: Vec<&PipeNetworkReport> = reports
-                    .iter()
-                    .filter(|r| r.service == line.service && (!line.service.has_legs() || r.leg == line.leg))
-                    .filter(|r| runs.iter().find(|x| x.handle == r.source).is_some_and(|x| in_shaft(outline, x.a, margin)))
-                    .collect();
-                let from_floor: f64 = here.iter().map(|r| r.total_load).sum();
-                let glycol = here.iter().find_map(|r| r.glycol);
+                let here: Vec<&PipeNetworkReport> =
+                    reports.iter().filter(|r| r.service == line.service && (!line.service.has_legs() || r.leg == line.leg)).collect();
+                // The networks that start in the shaft, and what goes on to other storeys of those that go through it.
+                let load_here = |r: &&PipeNetworkReport| -> Option<f64> {
+                    let source = runs.iter().find(|x| x.handle == r.source)?;
+                    if serves(risers, shaft, source.storey, source.a, margin) {
+                        return Some(r.total_load);
+                    }
+                    let in_it: Vec<(u64, f64)> = r
+                        .runs
+                        .iter()
+                        .filter_map(|x| Some((runs.iter().find(|y| y.handle == x.handle)?, x.load)))
+                        .filter(|(y, _)| in_shaft(outline, y.a, margin) || in_shaft(outline, y.b, margin))
+                        .map(|(y, load)| (y.storey, load))
+                        .collect();
+                    // The run that comes to the shaft carries the most.
+                    let from = in_it.iter().max_by(|a, b| a.1.total_cmp(&b.1))?.0;
+                    Some(in_it.iter().filter(|x| x.0 != from).map(|x| x.1).sum()).filter(|v| *v > 0.0)
+                };
+                let loads: Vec<f64> = here.iter().filter_map(load_here).collect();
+                let from_floor: f64 = loads.iter().sum();
+                let glycol = here.iter().filter(|r| load_here(r).is_some()).find_map(|r| r.glycol);
                 let mut carried = line.incoming.unwrap_or(0.0) + from_floor;
                 if matches!(line.service, PipeService::WasteWater | PipeService::SoilWater) {
                     // Probable flows add up as the fixtures behind them do: by their squares.
-                    carried = here.iter().map(|r| r.total_load).chain(line.incoming).map(|q| q * q).sum::<f64>().sqrt();
+                    carried = loads.iter().copied().chain(line.incoming).map(|q| q * q).sum::<f64>().sqrt();
                 }
                 if let Some(stack) = plumbing::Stack::of(line, carried, sizing)? {
                     warnings.extend(stack.warning(&riser.name, line.dn_mm));

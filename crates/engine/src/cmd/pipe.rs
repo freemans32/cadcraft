@@ -209,7 +209,7 @@ pub(super) fn add_run(s: &mut Session, params: &PipeParams, a: Vec2, b: Vec2) ->
     }
     PipeParams { length: a.dist(b), ..params.clone() }.validate().map_err(doc_err)?;
     let space = s.space();
-    let common = s.current_common();
+    let common = s.common_at(&[a, b]);
     s.doc_mut()?.add_pipe(&space, common, params.clone(), a, b).map_err(doc_err)
 }
 

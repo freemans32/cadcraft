@@ -194,11 +194,11 @@ fn an_accessory_on_no_duct_is_reported() {
 #[test]
 fn the_duct_under_a_point_is_found_with_its_direction() {
     let (d, _) = ducted(None);
-    let (h, foot, angle) = d.duct_under(Vec2::new(3000.0, 90.0)).expect("on the duct");
+    let (h, foot, angle) = d.duct_under(Vec2::new(3000.0, 90.0), 0).expect("on the duct");
     assert!(d.duct_ends(h).is_some());
     assert!(foot.near(Vec2::new(3000.0, 0.0), 1e-9) && angle.abs() < 1e-12);
-    assert!(d.duct_under(Vec2::new(3000.0, 400.0)).is_none(), "beside it");
-    assert!(d.duct_under(Vec2::new(7000.0, 0.0)).is_none(), "past its end");
+    assert!(d.duct_under(Vec2::new(3000.0, 400.0), 0).is_none(), "beside it");
+    assert!(d.duct_under(Vec2::new(7000.0, 0.0), 0).is_none(), "past its end");
 }
 
 #[test]
@@ -225,12 +225,12 @@ fn a_hood_is_drawn_outwards_from_its_origin_with_a_mesh_at_the_far_end() {
 #[test]
 fn a_hood_covers_the_nearer_end_of_a_duct_and_its_loss_counts() {
     let (mut d, _) = ducted(None);
-    let far = d.hood_anchor(Vec2::new(5900.0, 0.0)).unwrap();
+    let far = d.hood_anchor(Vec2::new(5900.0, 0.0), 0).unwrap();
     assert!(far.angle.abs() < 1e-9 && (far.origin.x - 6000.0).abs() < 5.0 && far.duct.is_some());
-    let near = d.hood_anchor(Vec2::new(600.0, 0.0)).unwrap();
+    let near = d.hood_anchor(Vec2::new(600.0, 0.0), 0).unwrap();
     assert!((near.angle - std::f64::consts::PI).abs() < 1e-9, "angle {near:?}");
     assert!((near.origin.x - 500.0).abs() < 5.0, "origin {near:?}");
-    assert!(d.hood_anchor(Vec2::new(3000.0, 4000.0)).is_none(), "nothing there: the hood goes free");
+    assert!(d.hood_anchor(Vec2::new(3000.0, 4000.0), 0).is_none(), "nothing there: the hood goes free");
 
     let (base, _) = required(&d);
     d.add_accessory(&Space::Model, Common::default(), &accessory(AccessoryKind::Hood), near.origin, near.angle).unwrap();
@@ -263,7 +263,7 @@ fn a_hood_takes_the_layer_and_so_the_colour_of_its_air_and_writes_its_size_lengt
 #[test]
 fn a_hood_on_a_duct_takes_the_air_of_the_duct_and_the_takeoff_counts_it_by_size_length_and_air() {
     let (mut d, _) = ducted(None);
-    let a = d.hood_anchor(Vec2::new(5900.0, 0.0)).unwrap();
+    let a = d.hood_anchor(Vec2::new(5900.0, 0.0), 0).unwrap();
     assert_eq!(a.air, Some(AirDirection::Supply));
     let hood = AccessoryParams { air: a.air, ..accessory(AccessoryKind::Hood) };
     d.add_accessory(&Space::Model, Common::default(), &hood, a.origin, a.angle).unwrap();
@@ -274,7 +274,7 @@ fn a_hood_on_a_duct_takes_the_air_of_the_duct_and_the_takeoff_counts_it_by_size_
 #[test]
 fn a_hood_follows_its_duct_until_it_is_set_by_hand() {
     let (mut d, _) = ducted(None);
-    let a = d.hood_anchor(Vec2::new(5900.0, 0.0)).unwrap();
+    let a = d.hood_anchor(Vec2::new(5900.0, 0.0), 0).unwrap();
     let duct = a.duct.unwrap();
     let make = |d: &mut Drawing, fixed: bool| {
         let p = AccessoryParams { diameter_mm: a.width_mm, air: a.air, fixed, ..accessory(AccessoryKind::Hood) };

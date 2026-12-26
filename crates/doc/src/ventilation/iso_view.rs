@@ -92,8 +92,8 @@ pub struct IsoViewSummary {
 /// A run in space, mm.
 struct Line3 {
     handle: Handle,
-    /// Its network: only runs of the same one are joined.
-    kind: (bool, u8, u8),
+    /// Its network: only runs of the same one, on the same storey, are joined.
+    kind: (bool, u8, u8, u64),
     a: Vec2,
     b: Vec2,
     levels: Option<(f64, f64)>,
@@ -328,18 +328,19 @@ impl Labels {
 }
 
 impl Drawing {
-    fn iso_bridges(&self, units: HvacUnits) -> Vec<Bridge> {
+    /// The parts in the line of the pipes on `storeys`.
+    fn iso_bridges(&self, units: HvacUnits, storeys: &[u64]) -> Vec<Bridge> {
         let mm = units.mm_per_unit;
         let of = |b: super::pipe_network::Equip| {
             let (_, part) = b.part?;
             let name = if part.name.trim().is_empty() { part.kind.name().to_string() } else { part.name.trim().to_string() };
             Some(Bridge { at: b.centre * mm, name, along: Vec2::from_angle(b.rotation), half: Vec2::new(b.half_length, b.half_width) * mm })
         };
-        self.part_bridges().into_iter().filter_map(of).collect()
+        self.part_bridges().into_iter().filter(|b| storeys.contains(&b.storey)).filter_map(of).collect()
     }
 
-    /// The units the runs end on, with what is written of each: its name, the flow of an air terminal.
-    fn iso_units(&self) -> Vec<Bridge> {
+    /// The units on `storeys` the runs end on, with what is written of each: its name, the flow of an air terminal.
+    fn iso_units(&self, storeys: &[u64]) -> Vec<Bridge> {
         let of = |e: &crate::Entity| {
             let EntityKind::Insert(i) = &e.kind else { return None };
             let along = Vec2::from_angle(i.rotation);
@@ -359,16 +360,17 @@ impl Drawing {
             let half = Vec2::new(width * i.scale.x.abs(), depth * i.scale.y.abs()) / 2.0;
             (!name.trim().is_empty()).then_some(Bridge { at, name, along, half })
         };
-        self.model.iter().filter_map(|e| of(e)).collect()
+        self.model.iter().filter(|e| storeys.contains(&crate::storey_key(&e.common.xdata))).filter_map(|e| of(e)).collect()
     }
 
     /// The run `h` is, in space.
     fn line3(&self, h: Handle) -> Option<Line3> {
+        let storey = crate::storey_key(&self.entity(h)?.common.xdata);
         if let Some((p, a, b)) = self.pipe_ends(h) {
             let mm = p.units.mm_per_unit;
             return Some(Line3 {
                 handle: h,
-                kind: (true, p.service as u8, if p.service.has_legs() { p.leg as u8 } else { 0 }),
+                kind: (true, p.service as u8, if p.service.has_legs() { p.leg as u8 } else { 0 }, storey),
                 a: a * mm,
                 b: b * mm,
                 levels: p.level_mm.map(|z| (z, z)),
@@ -382,7 +384,7 @@ impl Drawing {
         let mm = p.units.mm_per_unit;
         Some(Line3 {
             handle: h,
-            kind: (false, p.air as u8, 0),
+            kind: (false, p.air as u8, 0, storey),
             a: a * mm,
             b: b * mm,
             levels: p.altitude_mm().map(|z| (z, p.end_level_mm.unwrap_or(z))),
@@ -421,7 +423,9 @@ impl Drawing {
     /// The same with the settings to keep: a view of the whole network remembers the runs it showed.
     fn iso_view_drawn(&self, p: &IsoViewParams) -> Result<(IsoViewParams, IsoViewSummary, Vec<HvacPiece>)> {
         p.validate()?;
-        let bridges = self.iso_bridges(p.units);
+        let storeys: Vec<u64> =
+            p.runs.iter().filter_map(|h| self.entity(Handle::parse_hex(h)?)).map(|e| crate::storey_key(&e.common.xdata)).collect();
+        let bridges = self.iso_bridges(p.units, &storeys);
         let mut runs = self.iso_runs(p, &bridges);
         if runs.is_empty() {
             return Err(invalid("The isometric view shows ducts and pipes: choose at least one."));
@@ -438,7 +442,7 @@ impl Drawing {
             lines.push((run.layer, at(r.at, r.low), at(r.at, r.high), format!("{}  {:.2} m", run.size, (r.high - r.low) / 1000.0)));
         }
         let mut levels: Vec<(f64, Vec2)> = Vec::new();
-        let units = self.iso_units();
+        let units = self.iso_units(&storeys);
         let mut ends: Vec<(&str, Vec2)> = Vec::new();
         let mut parts: Vec<(&Bridge, f64, &Line3)> = Vec::new();
         for (i, r) in runs.iter().enumerate() {
