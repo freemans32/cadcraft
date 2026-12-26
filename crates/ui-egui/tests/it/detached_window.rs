@@ -130,3 +130,79 @@ fn a_detached_window_is_on_top_only_while_the_program_has_the_keyboard() {
     assert_eq!(main_frame(&ctx, &mut app, true, monitor).window_level, Some(WindowLevel::AlwaysOnTop));
     assert_eq!(main_frame(&ctx, &mut app, false, monitor).window_level, Some(WindowLevel::Normal));
 }
+
+thread_local! {
+    /// The lists and buttons of the child window (its value or name, and its middle), and whether a list is open.
+    static CONTROLS: RefCell<(Vec<(egui::accesskit::Role, String, Pos2)>, bool)> = const { RefCell::new((Vec::new(), false)) };
+}
+
+/// Draws the child window, twice when it is clicked, as egui does each time something has to be measured first.
+fn render_child_with_controls(ctx: &Context, mut child: ImmediateViewport<'_>) {
+    let events = CHILD.with(|c| std::mem::take(&mut c.borrow_mut().0));
+    let mut input = RawInput {
+        viewport_id: child.ids.this,
+        events,
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
+        ..Default::default()
+    };
+    input.viewports.insert(child.ids.this, ViewportInfo { parent: Some(child.ids.parent), ..Default::default() });
+    let mut open = false;
+    let mut out = ctx.run_ui(input, |ui| {
+        if ui.input(|i| i.pointer.any_click()) {
+            ui.ctx().request_discard("test: force a second pass");
+        }
+        (child.viewport_ui_cb)(ui);
+        open = egui::Popup::is_any_open(ui.ctx());
+    });
+    out.textures_delta.clear();
+    let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+    let controls = nodes.iter().filter_map(|(_, n)| {
+        let b = n.bounds()?;
+        let name = n.label().or(n.value()).unwrap_or_default().to_string();
+        Some((n.role(), name, pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)))
+    });
+    CONTROLS.with(|c| *c.borrow_mut() = (controls.collect(), open));
+}
+
+/// The heating load window, detached and drawn.
+fn heat_load_detached() -> (Context, CadApp) {
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    ctx.set_embed_viewports(false);
+    Context::set_immediate_viewport_renderer(render_child_with_controls);
+    let mut app = CadApp::new(cadcraft_engine::Session::new(), Services::default());
+    app.detached.set("heatload", true);
+    app.start("heatload");
+    for _ in 0..3 {
+        frame(&ctx, &mut app);
+    }
+    (ctx, app)
+}
+
+fn click(ctx: &Context, app: &mut CadApp, wanted: impl Fn(egui::accesskit::Role, &str) -> bool) {
+    let pos = CONTROLS.with(|c| c.borrow().0.iter().find(|(role, name, _)| wanted(*role, name)).map(|c| c.2)).expect("the control is in the window");
+    let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    for events in [vec![Event::PointerMoved(pos)], vec![button(true)], vec![button(false)], vec![], vec![]] {
+        CHILD.with(|c| c.borrow_mut().0 = events);
+        frame(ctx, app);
+    }
+}
+
+/// Opening a list has the window drawn twice in one frame, to measure the list: the second time must draw it too.
+#[test]
+fn a_list_of_a_detached_window_opens_and_stays_open() {
+    let (ctx, mut app) = heat_load_detached();
+    assert!(!CONTROLS.with(|c| c.borrow().1));
+    click(&ctx, &mut app, |role, _| role == egui::accesskit::Role::ComboBox);
+    assert!(CONTROLS.with(|c| c.borrow().1), "the list is open after the click");
+}
+
+/// The second time a frame is drawn sees no click: it must not make the window forget the one of the first time.
+#[test]
+fn a_button_of_a_detached_window_works_in_a_frame_drawn_twice() {
+    let (ctx, mut app) = heat_load_detached();
+    let said = |app: &CadApp| app.heat_load_dlg.as_ref().and_then(|d| d.message.clone());
+    let before = said(&app);
+    click(&ctx, &mut app, |_, name| name == "Find the rooms on the plan");
+    assert_ne!(said(&app), before, "the button did its work");
+}

@@ -864,14 +864,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         scroll: false,
     };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
-        step = crate::stepsline::line(ui, &steps, crate::stepsline::Step::Plan);
+        step = step.or(crate::stepsline::line(ui, &steps, crate::stepsline::Step::Plan));
         let tab_before = st.tab;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut st.tab, Tab::Auto, crate::tl!("Automatic conversion"));
             if ui.selectable_label(st.tab != Tab::Auto, crate::tl!("Set in detail")).clicked() && st.tab == Tab::Auto {
                 st.tab = if st.detail == Tab::Auto { Tab::Layers } else { st.detail };
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide = ui.button(crate::tl!("Guide")).clicked());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| guide |= ui.button(crate::tl!("Guide")).clicked());
         });
         if st.tab != Tab::Auto {
             ui.horizontal(|ui| {
@@ -881,7 +881,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             });
             st.detail = st.tab;
         }
-        switched = st.tab != tab_before;
+        switched |= st.tab != tab_before;
         let help = if st.tab == Tab::Auto {
             crate::tl!(
                 "What the window is sure of is ticked: Convert makes it. What is doubtful is listed below: tick it if it is right, choose its air, or correct it under Set in detail."
@@ -900,7 +900,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         };
         ui.label(RichText::new(help).small());
-        office = offices::line(ui, store, st);
+        office |= offices::line(ui, store, st);
         let kept = &*store;
         if let Some((unit, declared)) = st.units.clone().filter(|(u, d)| u != d) {
             ui.horizontal_wrapped(|ui| {
@@ -955,12 +955,12 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         let height = (room - (room * 0.4).max(210.0)).max(120.0);
         if st.tab == Tab::Auto {
             let a = auto_panel(ui, st, kept, height);
-            again = a.again;
-            recolour = a.recolour;
+            again |= a.again;
+            recolour |= a.recolour;
             ticks |= a.ticked;
             edited |= a.edited;
             show = show.or(a.show);
-            shown_run = a.run;
+            shown_run = shown_run.take().or(a.run);
             if let Some(key) = a.fix {
                 st.focus = Some(key);
                 (st.tab, st.reveal) = (Tab::Runs, true);
@@ -984,7 +984,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 } else {
                     let (changed, set) = table(ui, st, height);
                     ticks |= changed;
-                    layer_set = set;
+                    layer_set = layer_set.take().or(set);
                 }
             });
             split.bar(ui, crate::tl!("Share of the table and of the result below"), &mut share);

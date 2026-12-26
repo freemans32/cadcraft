@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 26 décembre
+
+- **Listes déroulantes d'une fenêtre détachée** : elles se refermaient aussitôt (Convertir, Bilan, Métré, Vérifications). egui dessine parfois une image deux fois, et la fenêtre détachée était vide la deuxième fois. Elle est maintenant dessinée à chaque fois, et un clic sur un bouton n'est pas oublié par le deuxième dessin. **Pour la 3D** : `detach::show` prend un `FnMut` ; dans le contenu, un clic s'ajoute (`|=`, `step.or(…)`) au lieu de remplacer.
+
 ## 25 décembre (mise à jour avec la version officielle)
 
 - **Mise à jour avec la version officielle (2b505d02f, 25 déc. 2026)** : environ 1 400 commits officiels intégrés, tous les outils du fork gardés. Nouveau : mode présentation (dessiner la zone de chaque présentation), présentation à partir d'un gabarit, tracer plusieurs feuilles, mise en page appliquée à plusieurs présentations, gestionnaire des styles de texte, SETBYLAYER, COPYTOLAYER, VERTEXEDIT, fenêtres Renommer et Réseau, objets proxy ouverts en blocs ou en objets ordinaires, détails d'un objet au survol, boutons de la souris 3D, bengali.
