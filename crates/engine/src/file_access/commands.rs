@@ -120,6 +120,7 @@ pub const NO_FILES: &[&str] = &[
     "radiators",
     "underfloor",
     "coldroom",
+    "coldroompanels",
     "floorloops",
     "floorloopedit",
     "roomloss",

@@ -671,6 +671,14 @@ pub fn t(source: &str) -> &str {
     CURRENT.with(|l| tr(l.get(), source))
 }
 
+/// The name of a wall or slab style as it is read: one that is known but for the thickness it ends with ("Cold room ceiling panel 120") keeps it.
+pub fn style(name: &str) -> String {
+    match name.rsplit_once(' ') {
+        Some((of, mm)) if t(name) == name && mm.parse::<f64>().is_ok() => format!("{} {mm}", t(of)),
+        _ => t(name).to_string(),
+    }
+}
+
 /// Menu headings can differ from command or object labels (e.g. Czech Kótování / Kóta).
 /// Catalogs without a `menu` entry retain their ordinary translation.
 pub fn tr_menu<'a>(language: &str, source: &'a str) -> &'a str {

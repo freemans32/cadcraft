@@ -49,11 +49,8 @@ pub fn standard_slab_styles() -> Vec<WallStyle> {
             "Tiles, fluid screed with the tubes, flat insulation boards, concrete slab on the ground",
             heated(vec![concrete(120.0)]),
         ),
-        style(
-            "Cold room floor panel",
-            "Sandwich panel to walk on: non-slip plywood under phenolic resin, foam, galvanised sheet",
-            crate::ColdPanel { faces: [crate::PANEL_SHEETS, 1], core: 0, thickness_mm: 100.0 }.layers(),
-        ),
+        crate::cold_slab_style(true, 0, 100.0),
+        crate::cold_slab_style(false, 0, 100.0),
         style(
             "Steel deck roof, insulation 200, bitumen",
             "Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing",

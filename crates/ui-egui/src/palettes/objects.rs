@@ -1266,8 +1266,8 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
 
 /// A drop-down of the wall or slab styles (`None`: no style), the supplied names shown in the user's language as the styles window has them.
 fn pick_style(ui: &mut egui::Ui, current: &str, styles: Vec<Option<String>>) -> Option<Option<String>> {
-    let shown: Vec<String> = styles.iter().map(|s| crate::i18n::t(s.as_deref().unwrap_or("None")).to_string()).collect();
-    let picked = pick_menu(ui, crate::i18n::t(current), shown.clone())?;
+    let shown: Vec<String> = styles.iter().map(|s| crate::i18n::style(s.as_deref().unwrap_or("None"))).collect();
+    let picked = pick_menu(ui, &crate::i18n::style(current), shown.clone())?;
     styles.into_iter().nth(shown.iter().position(|s| *s == picked)?)
 }
 

@@ -483,6 +483,7 @@ const HELPS: &[Help] = &[
             "Draw the room with cold room panels (Wall Styles) and its floor with the cold room floor panel (Slab Styles), then make it a room (Space).",
             "Select the room and click Take the room selected on the plan, or type its sizes. Give its temperature, its panels and the kilos that come in each day.",
             "The window shows what each part brings in, then the condensing unit and the unit coolers that are enough. Place on the plan puts each where you click.",
+            "Lay the ceiling and floor panels covers the room taken from the plan with a ceiling of these panels, and lays its floor when it is insulated.",
             "The unit cooler goes under the ceiling, its back to a wall; the condensing unit stands outdoors, clear in front of its fan.",
         ],
         figures: &[("", cold_room_fig)],

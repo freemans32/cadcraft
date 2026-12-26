@@ -6985,3 +6985,14 @@ echo	The goods come in at -40 to 90 °C.	Les denrées entrent entre -40 et 90 °
 echo	The people or their hours are out of range.	Le nombre de personnes ou leurs heures sont hors limites.
 echo	The room is 3 to 15 K warmer than the refrigerant.	La chambre est de 3 à 15 K plus chaude que le fluide.
 echo	A cold room has 1 to 4 unit coolers.	Une chambre froide a de 1 à 4 évaporateurs.
+	Cold room ceiling panel	Panneau de plafond de chambre froide
+	Cold room ceiling panel, polystyrene	Panneau de plafond de chambre froide, polystyrène
+	Cold room floor panel, polystyrene	Panneau de sol de chambre froide, polystyrène
+	Sandwich panel: a painted steel sheet on each side of a foam	Panneau sandwich : une tôle peinte de chaque côté d'une mousse
+	Cold Room Ceiling and Floor	Plafond et sol de chambre froide
+	Lay the ceiling and floor panels	Poser les panneaux du plafond et du sol
+	Draws a ceiling of these panels over the room, and its floor when it is insulated. Again: they follow what is typed here.	Dessine un plafond de ces panneaux sur la pièce, et son sol s'il est isolé. Un nouveau clic les met à jour selon ce qui est saisi ici.
+	Take a room of the plan first.	Prenez d'abord une pièce du plan.
+	The ceiling is laid.	Le plafond est posé.
+	The ceiling and the floor are laid.	Le plafond et le sol sont posés.
+	Lay the ceiling and floor panels covers the room taken from the plan with a ceiling of these panels, and lays its floor when it is insulated.	« Poser les panneaux du plafond et du sol » couvre la pièce prise sur le plan d'un plafond de ces panneaux, et pose son sol s'il est isolé.

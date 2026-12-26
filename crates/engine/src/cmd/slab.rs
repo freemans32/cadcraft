@@ -1,7 +1,7 @@
 //! Slabs in plan: SLABADD draws a floor, roof or foundation slab over a closed outline (points, or a closed
 //! polyline), SLABEDIT changes slabs already drawn.
 
-use cadcraft_doc::{Handle, HvacUnits, MAX_SLAB_VERTICES, SlabKind, SlabParams, WallUnits, slab_of};
+use cadcraft_doc::{Handle, HvacUnits, MAX_SLAB_VERTICES, SlabKind, SlabParams, WallStyle, WallUnits, slab_of};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -208,6 +208,41 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
         s.last_used.slab.overhang_mm = last.overhang_mm;
     }
     Ok(json!({ "handle": h.hex(), "area": area, "volume": volume }))
+}
+
+/// Lays a slab of sandwich panel of `style`, its top at `top_mm`, over a room (its space, a point in it and its outline): the one of that kind it already
+/// has is changed.
+pub(super) fn lay_panel(
+    s: &mut Session,
+    (room, middle, outline): (Handle, Vec2, &[Vec2]),
+    style: WallStyle,
+    kind: SlabKind,
+    top_mm: f64,
+) -> Result<Handle> {
+    let d = s.doc()?;
+    // The drawing's own of that name, which the user may have changed.
+    let style = d.slab_style(&style.name).cloned().unwrap_or(style);
+    let storey = d.entity(room).map(|e| cadcraft_doc::storey_key(&e.common.xdata));
+    let panel = |p: &SlabParams| p.kind == kind && p.style.as_ref().is_some_and(|st| cadcraft_doc::ColdPanel::of(st).is_some());
+    let there = d.model.iter().find(|e| {
+        slab_of(e).is_some_and(|p| panel(&p)) && Some(cadcraft_doc::storey_key(&e.common.xdata)) == storey && d.slab_contains(e.handle, &[middle])
+    });
+    if let Some((h, mut p)) = there.and_then(|e| Some((e.handle, slab_of(e)?))) {
+        p.elevation_mm = top_mm;
+        p.set_style(Some(style.clone()));
+        let d = s.doc_mut()?;
+        d.regenerate_slab(h, &p).map_err(doc_err)?;
+        styles::keep(d, Some(&style));
+        return Ok(h);
+    }
+    let mut p = new_slab(s, &SlabLastUsed { kind, elevation_mm: top_mm, ..Default::default() }, outline.to_vec())?;
+    p.set_style(Some(style));
+    p.details = false;
+    if kind == SlabKind::Roof {
+        // Over what is in the room: its outline alone.
+        p.pattern.clear();
+    }
+    Ok(add_slab(s, p)?.0)
 }
 
 fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
