@@ -180,7 +180,7 @@ fn a_warmer_room_loses_to_the_cooler_one_beside_it() {
     let s = HeatLoadSettings::default();
     let before = d.heat_load(&s).unwrap();
     assert!(before.rooms.iter().all(|r| r.cooler_w == 0.0), "the same temperature on both sides");
-    let (h, mut p, _) = d.rooms_in_plan().into_iter().find(|r| r.1.name == "A").unwrap();
+    let (h, mut p, ..) = d.rooms_in_plan().into_iter().find(|r| r.1.name == "A").unwrap();
     p.options.winter_c = Some(p.winter_c() + 4.0);
     d.regenerate_space(h, &p).unwrap();
     let after = d.heat_load(&s).unwrap();
@@ -346,7 +346,7 @@ fn the_side_a_wall_is_traced_on_changes_nothing() {
         walls(&mut d, "Partition 72", &[(4000.0, t), (4000.0, 5000.0 - t)], false);
         for (name, x0, x1) in [("A", t, 3964.0), ("B", 4036.0, 8000.0 - t)] {
             room(&mut d, name, 0.0, true);
-            let (h, mut p, _) = d.rooms_in_plan().into_iter().find(|r| r.1.name == name).unwrap();
+            let (h, mut p, ..) = d.rooms_in_plan().into_iter().find(|r| r.1.name == name).unwrap();
             p.outline = vec![Vec2::new(x0, t), Vec2::new(x1, t), Vec2::new(x1, 5000.0 - t), Vec2::new(x0, 5000.0 - t)];
             d.regenerate_space(h, &p).unwrap();
         }

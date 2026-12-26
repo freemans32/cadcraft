@@ -381,7 +381,7 @@ impl crate::Drawing {
         let g = c.g(heat);
         let rooms = self.rooms_in_plan();
         let openings = self.openings_in_plan(rooms.first().map(|r| r.1.units).unwrap_or_default(), heat.drawn_window_height_mm);
-        let heats: Vec<OpeningHeat> = openings.iter().map(|(_, o)| heat.opening_heat(&u, o)).collect();
+        let heats: Vec<OpeningHeat> = openings.iter().map(|(_, o, _)| heat.opening_heat(&u, o)).collect();
         let x_out = humidity_ratio(c.outdoor_max_c, c.outdoor_rh);
         let mut out = CoolLoad {
             rooms: Vec::new(),
@@ -396,13 +396,14 @@ impl crate::Drawing {
         };
         let slabs = super::Slabs::of(self, &rooms, heat);
         let walls = Walls::of(self);
-        for (k, (h, p, outline)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.cooled) {
+        for (k, room) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.cooled) {
+            let (h, p, ..) = room;
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
             let area = p.area_m2();
             let volume = area * height;
             let inside = p.summer_c();
             let x_in = humidity_ratio(inside, c.inside_rh);
-            let env = Self::envelope(p, outline, (&rooms, &walls), *h, (&openings, &heats), height);
+            let env = Self::envelope(room, (&rooms, &walls), (&openings, &heats), height);
             // Glazed doors take the sun as windows do.
             let (glazed, solid): (Vec<Hole>, Vec<Hole>) = env.windows.iter().chain(&env.doors).copied().partition(|o| o.heat.glazed);
             let roof = slabs.roof(&rooms, k, area, heat, u.roof);

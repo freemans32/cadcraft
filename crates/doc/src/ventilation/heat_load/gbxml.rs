@@ -191,7 +191,7 @@ fn rectangle(w: &Wall, (from, to): (f64, f64), (low, high): (f64, f64)) -> [Poin
 
 /// The walls of room `k` of `rooms` (all of one storey), what is beyond each being looked at piece by piece.
 fn walls_of(k: usize, rooms: &Rooms, walls: &Walls, (low, high): (f64, f64), u_of: &dyn Fn(Option<f64>, Option<usize>) -> f64) -> Vec<Wall> {
-    let Some((own, p, outline)) = rooms.get(k) else { return Vec::new() };
+    let Some((own, p, outline, storey)) = rooms.get(k) else { return Vec::new() };
     let m = p.units.mm_per_unit / 1000.0;
     let turned = shoelace(outline) < 0.0;
     let n = outline.len();
@@ -210,8 +210,8 @@ fn walls_of(k: usize, rooms: &Rooms, walls: &Walls, (low, high): (f64, f64), u_o
         for j in 0..pieces {
             let at = |j: usize| a + d * (len * j as f64 / pieces as f64);
             let mid = (at(j) + at(j + 1)) * 0.5;
-            let beyond = Drawing::room_beyond(p, walls, rooms, *own, mid, Vec2::new(d.y, -d.x));
-            let key = (beyond, walls.under(mid, Some(d), p.units.to_units(400.0)).and_then(|w| w.u));
+            let beyond = Drawing::room_beyond(p, walls, rooms, (*own, *storey), mid, Vec2::new(d.y, -d.x));
+            let key = (beyond, walls.under((mid, *storey), Some(d), p.units.to_units(400.0)).and_then(|w| w.u));
             match out.last_mut().filter(|_| last == Some(key)) {
                 Some(w) => w.b = at(j + 1) * m,
                 None => out.push(Wall { room: k, beyond, a: at(j) * m, b: at(j + 1) * m, low, high, u: u_of(key.1, beyond), openings: Vec::new() }),
@@ -299,7 +299,7 @@ impl Drawing {
         storeys.sort_by(|a, b| a.1.total_cmp(&b.1));
         let (mut cons, mut out) = (Constructions::default(), EnergyModel::default());
         let (mut spaces, mut zones, mut surfaces, mut floors) = (String::new(), String::new(), String::new(), String::new());
-        let (mut area_all, mut left, tops) = (0.0, openings, storeys.len());
+        let (mut area_all, mut left) = (0.0, openings);
         for (f, (level, base, rooms)) in storeys.iter().enumerate() {
             let named = if level.is_empty() { "Plan" } else { level };
             let _ = writeln!(floors, "<BuildingStorey id=\"storey-{f}\"><Name>{}</Name><Level>{}</Level></BuildingStorey>", text(named), num(*base));
@@ -326,8 +326,9 @@ impl Drawing {
                     mine > other || (mine == other && w.room < b)
                 })
             });
-            left.retain(|(at, o)| !put(&mut walls, *at * m, o, s.opening_heat(&c, o)));
-            for (k, (h, p, outline)) in rooms.iter().enumerate() {
+            let storey = rooms.first().map_or(0, |r| r.3);
+            left.retain(|(at, o, on)| crate::storeys_apart(*on, storey) || !put(&mut walls, *at * m, o, s.opening_heat(&c, o)));
+            for (k, (h, p, outline, _)) in rooms.iter().enumerate() {
                 let (area, high) = (p.area_m2(), top(p));
                 area_all += area;
                 let id = h.hex();
@@ -366,7 +367,7 @@ impl Drawing {
                     _ => ("RaisedFloor", floor_u, false),
                 };
                 let drawn = !above.styles.is_empty();
-                let roof = if !drawn && (above.m2 <= 0.0 || f + 1 < tops) {
+                let roof = if !drawn && above.m2 <= 0.0 || above.rooms_m2 > area / 2.0 {
                     ("Ceiling", c.inner.value, false)
                 } else {
                     ("Roof", mean(above, c.roof.value), s.roof != HeatRoof::Attic)

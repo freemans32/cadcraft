@@ -77,11 +77,11 @@ impl Drawing {
     /// it does not have it.
     pub fn tray_fill(&self, only: &[Handle]) -> (Vec<TrayFill>, Vec<(Handle, ElecLaying)>) {
         let mm = HvacUnits::of(self).mm_per_unit;
-        let cables: Vec<(Handle, CableParams, Vec2, Vec2)> = self
+        let cables: Vec<(Handle, CableParams, Vec2, Vec2, u64)> = self
             .model
             .iter()
             .filter(|e| cable_of(e).is_some())
-            .filter_map(|e| self.cable_ends(e.handle).map(|(c, a, b)| (e.handle, c, a, b)))
+            .filter_map(|e| self.cable_ends(e.handle).map(|(c, a, b)| (e.handle, c, a, b, crate::storey_key(&e.common.xdata))))
             .collect();
         let (mut fills, mut letters) = (Vec::new(), Vec::new());
         for e in self.model.iter() {
@@ -93,7 +93,8 @@ impl Drawing {
             let (dir, half) = ((b - a).normalized(), p.width_mm / 2.0 / mm);
             let mut runs: Vec<(f64, f64, f64)> = Vec::new();
             let (mut count, mut unknown) = (0, 0);
-            for (h, c, from, to) in &cables {
+            let storey = crate::storey_key(&e.common.xdata);
+            for (h, c, from, to, _) in cables.iter().filter(|c| c.4 == storey) {
                 let Some((s, t)) = within(a, dir, a.dist(b), half, *from, *to) else { continue };
                 count += 1;
                 match cable_diameter_mm(c) {

@@ -2,7 +2,7 @@
 //! FIXTURECONNECT draws the branch from each fixture's drain to the nearest drain pipe of its kind (waste or soil water), as wide as the fixture's
 //! drain and with its slope.
 
-use cadcraft_doc::{Handle, HvacUnits, PipeParams, PipeService, SanitaryKind, SanitaryParams, sanitary_of};
+use cadcraft_doc::{Handle, HvacUnits, PipeParams, PipeService, SanitaryKind, SanitaryParams, sanitary_of, storey_key};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -174,25 +174,25 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "changed": next.len() }))
 }
 
-/// Every drain pipe of the drawing as (service, one end, the other), read once: the branches a command draws are not collectors for the fixtures after them.
-fn drain_pipes(s: &Session) -> Result<Vec<(PipeService, Vec2, Vec2)>> {
+/// Every drain pipe of the drawing as (service, one end, the other, storey), read once: the branches a command draws are not collectors for the fixtures after them.
+fn drain_pipes(s: &Session) -> Result<Vec<(PipeService, Vec2, Vec2, u64)>> {
     let d = s.doc()?;
     let space = s.space();
     Ok(d.space(&space)
         .into_iter()
         .flat_map(|sp| sp.iter())
-        .filter_map(|e| d.pipe_ends(e.handle))
-        .filter(|(p, ..)| p.service.is_gravity_drain())
-        .map(|(p, a, b)| (p.service, a, b))
+        .filter_map(|e| d.pipe_ends(e.handle).map(|r| (r, storey_key(&e.common.xdata))))
+        .filter(|((p, ..), _)| p.service.is_gravity_drain())
+        .map(|((p, a, b), storey)| (p.service, a, b, storey))
         .collect())
 }
 
-/// The nearest of `pipes` of `service` to `at`: the foot of `at` on its axis and the distance, drawing units.
-fn nearest_drain(pipes: &[(PipeService, Vec2, Vec2)], service: PipeService, at: Vec2) -> Option<(Vec2, f64)> {
+/// The nearest of `pipes` of `service` on `storey` to `at`: the foot of `at` on its axis and the distance, drawing units.
+fn nearest_drain(pipes: &[(PipeService, Vec2, Vec2, u64)], service: PipeService, at: Vec2, storey: u64) -> Option<(Vec2, f64)> {
     pipes
         .iter()
-        .filter(|(sv, ..)| *sv == service)
-        .map(|(_, a, b)| {
+        .filter(|(sv, _, _, on)| *sv == service && *on == storey)
+        .map(|(_, a, b, _)| {
             let along = (*b - *a).normalized();
             let foot = *a + along * (at - *a).dot(along).clamp(0.0, a.dist(*b));
             (foot, foot.dist(at))
@@ -238,7 +238,9 @@ fn run_connect(s: &mut Session, p: &Value) -> Result<Value> {
     let (mut created, mut skipped) = (Vec::new(), Vec::new());
     for (h, f, at) in fixtures {
         let Some(service) = f.drain else { continue };
-        let Some((foot, dist)) = nearest_drain(&collectors, service, at).filter(|(_, dist)| dist * mm <= reach_mm) else {
+        let Some((foot, dist)) = nearest_drain(&collectors, service, at, s.doc()?.entity(h).map_or(0, |e| storey_key(&e.common.xdata)))
+            .filter(|(_, dist)| dist * mm <= reach_mm)
+        else {
             skipped.push(json!({ "fixture": h.hex(), "reason": "no drain of its kind within reach" }));
             continue;
         };
@@ -250,7 +252,10 @@ fn run_connect(s: &mut Session, p: &Value) -> Result<Value> {
         pp.imposed = true;
         pp.slope_pct = Some(slope.unwrap_or(if service == PipeService::SoilWater { SOIL_SLOPE_PCT } else { WASTE_SLOPE_PCT }));
         PipeParams { length: at.dist(foot), ..pp.clone() }.validate().map_err(doc_err)?;
-        let (space, common) = (s.space(), s.current_common());
+        // On the level of the fixture, whichever level is current.
+        let level = s.doc()?.entity(h).and_then(|e| cadcraft_doc::level_of(e)).unwrap_or_default();
+        let (space, mut common) = (s.space(), s.current_common());
+        common.xdata = cadcraft_doc::with_level(&common.xdata, &level);
         let run = s.doc_mut()?.add_pipe(&space, common, pp, at, foot).map_err(doc_err)?;
         created.push(run.hex());
     }

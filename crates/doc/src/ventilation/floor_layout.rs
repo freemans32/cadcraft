@@ -262,7 +262,7 @@ impl Drawing {
         let units = HvacUnits::of(self);
         let mm = units.mm_per_unit;
         let openings: Vec<(Vec2, OpeningParams)> =
-            self.openings_in_plan(units, load.settings.drawn_window_height_mm).into_iter().map(|(c, o)| (c * mm, o)).collect();
+            self.openings_in_plan(units, load.settings.drawn_window_height_mm).into_iter().map(|(c, o, _)| (c * mm, o)).collect();
         let mut site = self.floor_site(&openings, mm);
         let mut plan = FloorPlan::default();
         let mut tasks = Vec::new();

@@ -98,6 +98,7 @@ pub fn laid_ducts(d: &Drawing) -> HashMap<Handle, f64> {
 pub fn drain_rises(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
     struct Drain {
         h: Handle,
+        storey: u64,
         up: Vec2,
         down: Vec2,
         forward: bool,
@@ -110,7 +111,7 @@ pub fn drain_rises(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
             let (p, a, b) = d.pipe_ends(e.handle).filter(|p| p.0.service.is_gravity_drain())?;
             let forward = p.flow_forward?;
             let (up, down) = if forward { (a, b) } else { (b, a) };
-            Some(Drain { h: e.handle, up, down, forward, slope: p.slope_pct.unwrap_or(0.0) / 100.0 })
+            Some(Drain { h: e.handle, storey: crate::storey_key(&e.common.xdata), up, down, forward, slope: p.slope_pct.unwrap_or(0.0) / 100.0 })
         })
         .collect();
     let near = 20.0 / mm;
@@ -120,7 +121,7 @@ pub fn drain_rises(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
         runs.iter().position(|n| {
             let (len, v) = (n.up.dist(n.down), n.down - n.up);
             let t = if len > 1e-9 { ((r.down - n.up).dot(v) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
-            n.h != r.h && r.down.dist(n.down) > near && (n.up + v * t).dist(r.down) <= near
+            n.h != r.h && n.storey == r.storey && r.down.dist(n.down) > near && (n.up + v * t).dist(r.down) <= near
         })
     };
     let next: Vec<Option<usize>> = runs.iter().map(into).collect();

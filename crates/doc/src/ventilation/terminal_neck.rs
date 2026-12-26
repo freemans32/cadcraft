@@ -48,30 +48,31 @@ impl crate::Drawing {
 
     /// The round ducts that end on an air terminal of another diameter, the nearest end to each terminal.
     pub fn neck_mismatches(&self) -> Vec<NeckMismatch> {
-        let mut ends: Vec<(Vec2, Handle, f64, bool)> = Vec::new();
+        let mut ends: Vec<(Vec2, Handle, f64, bool, u64)> = Vec::new();
         for e in self.model.iter() {
             if let Some((p, a, b)) = self.duct_ends(e.handle) {
                 let mm = if p.shape == super::DuctShape::Round { p.diameter_mm } else { f64::NAN };
-                ends.extend([a, b].map(|q| (q, e.handle, mm, p.flexible)));
+                ends.extend([a, b].map(|q| (q, e.handle, mm, p.flexible, crate::storey_key(&e.common.xdata))));
             }
         }
         ends.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
         let mut out = Vec::new();
         for e in self.model.iter() {
             let (EntityKind::Insert(i), Some(t)) = (&e.kind, super::ducted_terminal_of(e)) else { continue };
-            let at = i.insert.xy();
+            let (at, storey) = (i.insert.xy(), crate::storey_key(&e.common.xdata));
             let (half, reach) = (t.half(), t.units.to_units(REACH_MM));
             let far = half.len() + reach;
             let first = ends.partition_point(|q| q.0.x < at.x - far);
             let nearest = ends[first..]
                 .iter()
                 .take_while(|q| q.0.x <= at.x + far)
+                .filter(|q| q.4 == storey)
                 .filter(|q| {
                     let local = (q.0 - at).rotate(-i.rotation);
                     local.x.abs() <= half.x + reach && local.y.abs() <= half.y + reach
                 })
                 .min_by(|a, b| a.0.dist(at).total_cmp(&b.0.dist(at)));
-            if let Some((_, duct, mm, flexible)) = nearest.filter(|n| (n.2 - t.model.neck_mm).abs() >= SAME_MM) {
+            if let Some((_, duct, mm, flexible, _)) = nearest.filter(|n| (n.2 - t.model.neck_mm).abs() >= SAME_MM) {
                 out.push(NeckMismatch { duct: *duct, terminal: e.handle, duct_mm: *mm, neck_mm: t.model.neck_mm, flexible: *flexible });
             }
         }

@@ -103,10 +103,10 @@ fn next_tag(d: &Drawing, model: &PartEntry) -> String {
     format!("{prefix}{n}")
 }
 
-/// The pipe nearest `at` within reach: its handle, the point on its axis, its direction (radians) and how far along it the point is.
-fn pipe_under(d: &Drawing, at: Vec2) -> Option<(Handle, Vec2, f64, f64)> {
+/// The pipe of `storey` nearest `at` within reach: its handle, the point on its axis, its direction (radians) and how far along it the point is.
+fn pipe_under(d: &Drawing, at: Vec2, storey: u64) -> Option<(Handle, Vec2, f64, f64)> {
     let mut best: Option<(f64, Handle, Vec2, f64, f64)> = None;
-    for e in d.model.iter() {
+    for e in d.model.iter().filter(|e| cadcraft_doc::storey_key(&e.common.xdata) == storey) {
         let Some((p, a, b)) = d.pipe_ends(e.handle) else { continue };
         let reach = p.units.to_units(REACH_MM.max(p.plan_width_mm() / 2.0));
         let len = a.dist(b);
@@ -137,7 +137,8 @@ fn place(
     let name = name.unwrap_or_else(|| next_tag(d, model));
     let mut p = model.params(&name, HvacUnits::of(d));
     tweak(&mut p);
-    let (at, angle, on) = match (rotation, pipe_under(d, at)) {
+    let common = s.common_at(&[at]);
+    let (at, angle, on) = match (rotation, pipe_under(d, at, cadcraft_doc::storey_key(&common.xdata))) {
         (Some(r), _) => (at, r, None),
         (None, Some((pipe, foot, a, t))) => (foot, a, Some((pipe, t))),
         (None, None) => (at, 0.0, None),
@@ -145,7 +146,6 @@ fn place(
     p.validate().map_err(doc_err)?;
     let (inline, gap) = (p.kind.is_inline(), p.units.to_units(p.length_mm));
     let space = s.space();
-    let common = s.current_common();
     let h = s.doc_mut()?.add_part(&space, common, &p, at, angle).map_err(doc_err)?;
     // A part in the line of a pipe cuts it: the pipe goes up to the part and on from it (when the part fits inside the pipe).
     if let (true, Some((pipe, t))) = (inline, on) {
@@ -510,7 +510,7 @@ impl Interactive for PartAddM {
                 Ok(Step::Continue)
             }
             Input::Point(at) => {
-                let on_pipe = s.doc().ok().and_then(|d| pipe_under(d, at));
+                let on_pipe = s.doc().ok().and_then(|d| pipe_under(d, at, cadcraft_doc::storey_key(&s.common_at(&[at]).xdata)));
                 if model.kind().is_inline() && on_pipe.is_some() {
                     // In the line of the pipe it was clicked on: along it, and the pipe is cut.
                     self.put(s, &model, at, None);
@@ -540,7 +540,7 @@ impl Interactive for PartAddM {
                 let a = along.unwrap_or(0.0);
                 (self.origin(s, &model, at, a), a)
             }
-            None => match pipe_under(d, c) {
+            None => match pipe_under(d, c, cadcraft_doc::storey_key(&s.common_at(&[c]).xdata)) {
                 Some((_, foot, a, _)) if model.kind().is_inline() => (foot, a),
                 _ => (self.origin(s, &model, c, 0.0), 0.0),
             },

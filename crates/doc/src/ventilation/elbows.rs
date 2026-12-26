@@ -18,7 +18,7 @@ use super::{
     AirDirection, AirPort, DuctElbow, DuctParams, DuctReducer, DuctShape, DuctStep, HvacUnits, RiserSize, ahu_of, ducted_terminal_of, duct_of,
     equipment_of, riser_of,
 };
-use crate::{EntityKind, Handle, Result, Space};
+use crate::{EntityKind, Handle, Result, Space, storey_key};
 
 /// Distance, mm, within which two ends are one point.
 const MEET_MM: f64 = 10.0;
@@ -523,6 +523,16 @@ fn plan_elbows<P: RunParams>(runs: &[Run<P>], joints: &[[(usize, bool); 2]]) -> 
 }
 
 impl crate::Drawing {
+    /// Does `each` for every storey of `space` in turn: what stands on two storeys, one over the other in plan, never meets. Adds up what it returns.
+    pub(super) fn storey_by_storey(&mut self, space: &Space, each: fn(&mut Self, &Space, u64) -> Result<usize>) -> Result<usize> {
+        self.storey_keys(space).into_iter().try_fold(0, |n, storey| Ok(n + each(self, space, storey)?))
+    }
+
+    /// The objects of `space` on `storey` ([`crate::storey_key`]).
+    pub(super) fn on_storey(&self, space: &Space, storey: u64) -> impl Iterator<Item = &std::sync::Arc<crate::Entity>> {
+        self.space(space).into_iter().flat_map(|s| s.iter()).filter(move |e| storey_key(&e.common.xdata) == storey)
+    }
+
     /// Whether a duct run of `space` was added, changed or removed since `before` (an older state of this drawing).
     pub fn ducts_touched_since(&self, before: &crate::Drawing, space: &Space) -> bool {
         let (Some(now), Some(then)) = (self.space(space), before.space(space)) else { return false };
@@ -560,19 +570,19 @@ impl crate::Drawing {
         let units = HvacUnits::of(self);
         let tol = units.to_units(MEET_MM);
         // Every run of the space: its ends, the unit normal to its left, and how far its axis moves along it.
-        let runs: Vec<(Handle, Vec2, Vec2, Vec2, f64)> = now
+        let runs: Vec<(Handle, Vec2, Vec2, Vec2, f64, u64)> = now
             .iter()
             .filter_map(|e| {
                 let (_, a, b) = self.duct_ends(e.handle)?;
                 let d = moved.iter().find(|m| m.0 == e.handle).map_or(0.0, |m| m.1);
-                Some((e.handle, a, b, (b - a).normalized().perp(), d))
+                Some((e.handle, a, b, (b - a).normalized().perp(), d, storey_key(&e.common.xdata)))
             })
             .collect();
         // Where a point `p` of the moved runs goes: alone, across by its run's move; shared, where the moved axes of two runs through it cross.
-        let shift = |p: Vec2, own: (Vec2, f64)| -> Vec2 {
+        let shift = |p: Vec2, own: (Vec2, f64), storey: u64| -> Vec2 {
             let others: Vec<(Vec2, f64)> = runs
                 .iter()
-                .filter(|r| r.1.dist(p) <= tol || r.2.dist(p) <= tol)
+                .filter(|r| r.5 == storey && (r.1.dist(p) <= tol || r.2.dist(p) <= tol))
                 .map(|r| (r.3, r.4))
                 .filter(|(n, _)| n.cross(own.0).abs() > 0.2)
                 .collect();
@@ -588,10 +598,10 @@ impl crate::Drawing {
         let mut ends: Vec<(Handle, usize, Vec2)> = Vec::new();
         for r in runs.iter().filter(|r| r.4 != 0.0) {
             for (grip, p) in [(0, r.1), (2, r.2)] {
-                let to = shift(p, (r.3, r.4));
+                let to = shift(p, (r.3, r.4), r.5);
                 ends.push((r.0, grip, to));
                 // The runs that end there follow the shared point (those that did not move slide along their own axis).
-                for o in runs.iter().filter(|o| o.0 != r.0 && o.4 == 0.0) {
+                for o in runs.iter().filter(|o| o.0 != r.0 && o.4 == 0.0 && o.5 == r.5) {
                     for (g, q) in [(0, o.1), (2, o.2)] {
                         if q.dist(p) <= tol && !ends.iter().any(|x| x.0 == o.0 && x.1 == g) {
                             ends.push((o.0, g, to));
@@ -621,15 +631,13 @@ impl crate::Drawing {
     /// that has no elbow, where there is one). A pipe that moved away loses them. The links of refrigerant (two or three tubes side by side) have them too: their tubes
     /// turn about one centre, each at its own radius, and close up together at a cone. Returns how many pipes were redrawn.
     pub fn draw_pipe_elbows(&mut self, space: &Space) -> Result<usize> {
-        self.redrawing(|d| d.redraw_pipe_elbows(space))
+        self.redrawing(|d| d.storey_by_storey(space, Self::redraw_pipe_elbows))
     }
 
-    fn redraw_pipe_elbows(&mut self, space: &Space) -> Result<usize> {
+    fn redraw_pipe_elbows(&mut self, space: &Space, storey: u64) -> Result<usize> {
         let tol = HvacUnits::of(self).to_units(MEET_MM);
         let runs: Vec<Run<super::PipeParams>> = self
-            .space(space)
-            .into_iter()
-            .flat_map(|s| s.iter())
+            .on_storey(space, storey)
             .filter_map(|e| self.pipe_ends(e.handle).map(|(params, a, b)| Run { handle: e.handle, params, a, b }))
             .take(super::MAX_FITTING_PIPES + 1)
             .collect();
@@ -674,10 +682,14 @@ impl crate::Drawing {
     /// Gives the trunking runs of `space` their fittings: a flat elbow where two of one use meet end to end and turn, a tee where one ends on the side
     /// of another (the run stops at that side), an end cap at a free end (not at a vertical length). Returns how many runs were redrawn.
     pub fn draw_trunking_fittings(&mut self, space: &Space) -> Result<usize> {
+        self.storey_by_storey(space, Self::redraw_trunking_fittings)
+    }
+
+    fn redraw_trunking_fittings(&mut self, space: &Space, storey: u64) -> Result<usize> {
         let tol = HvacUnits::of(self).to_units(MEET_MM);
         let mut rises: Vec<Vec2> = Vec::new();
         let mut runs: Vec<Run<super::TrunkingParams>> = Vec::new();
-        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+        for e in self.on_storey(space, storey) {
             let Some((params, a, b)) = self.trunking_ends(e.handle) else { continue };
             if params.rise_mm.is_some() {
                 rises.push(a);
@@ -748,19 +760,17 @@ impl crate::Drawing {
 
     /// Gives the ducted units of `space` a connection where a duct (rigid or flexible) ends on one of their sides and none is there yet, as wide as the duct, on
     /// the back side for the return (the air comes in) and the front side for the supply, along the unit's length; returns how many units were redrawn.
-    pub fn draw_equipment_ports(&mut self, space: &Space) -> Result<usize> {
+    fn draw_equipment_ports(&mut self, space: &Space, storey: u64) -> Result<usize> {
         let units = HvacUnits::of(self);
         let tol = units.to_units(3.0 * MEET_MM);
         let ends: Vec<(Vec2, DuctParams)> = self
-            .space(space)
-            .into_iter()
-            .flat_map(|s| s.iter())
+            .on_storey(space, storey)
             .filter_map(|e| self.duct_ends(e.handle))
             .take(MAX_DUCTS)
             .flat_map(|(p, a, b)| [(a, p.clone()), (b, p)])
             .collect();
         let mut updates = Vec::new();
-        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+        for e in self.on_storey(space, storey) {
             let (EntityKind::Insert(i), Some(mut q)) = (&e.kind, equipment_of(e)) else { continue };
             if !q.kind.takes_ducts() {
                 continue;
@@ -809,18 +819,16 @@ impl crate::Drawing {
 
     /// The same as [`Self::draw_duct_elbows`] without spacing the labels again (a drawing just opened keeps its labels where they are).
     pub fn draw_duct_elbows_only(&mut self, space: &Space) -> Result<usize> {
-        self.redrawing(|d| d.redraw_duct_elbows(space))
+        self.redrawing(|d| d.storey_by_storey(space, Self::redraw_duct_elbows))
     }
 
-    fn redraw_duct_elbows(&mut self, space: &Space) -> Result<usize> {
+    fn redraw_duct_elbows(&mut self, space: &Space, storey: u64) -> Result<usize> {
         let units = HvacUnits::of(self);
         // The connections of the ducted units come first: the cones from their sizes follow.
-        let grown = self.draw_equipment_ports(space)?;
+        let grown = self.draw_equipment_ports(space, storey)?;
         let tol = units.to_units(MEET_MM);
         let runs: Vec<Run> = self
-            .space(space)
-            .into_iter()
-            .flat_map(|s| s.iter())
+            .on_storey(space, storey)
             .filter_map(|e| self.duct_ends(e.handle).map(|(params, a, b)| Run { handle: e.handle, params, a, b }))
             .take(MAX_DUCTS + 1)
             .collect();
@@ -829,21 +837,25 @@ impl crate::Drawing {
         }
         // The free ends are closed: unless a terminal, a unit or a riser is there.
         let (mut terminals, mut units_at, mut risers): (Vec<Vec2>, Vec<(Vec2, f64)>, Vec<Vec<Vec2>>) = (Vec::new(), Vec::new(), Vec::new());
-        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+        for e in self.on_storey(space, storey) {
             let EntityKind::Insert(i) = &e.kind else { continue };
             let at = Vec2::new(i.insert.x, i.insert.y);
             if ducted_terminal_of(e).is_some() {
                 terminals.push(at);
             } else if let Some(a) = ahu_of(e) {
                 units_at.push((at, a.half().len() + units.to_units(200.0)));
-            } else if let Some(r) = riser_of(e) {
+            }
+        }
+        // A riser goes through every storey.
+        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+            if let (EntityKind::Insert(i), Some(r)) = (&e.kind, riser_of(e)) {
                 risers.push(r.outline.iter().map(|q| super::slab::block_to_world(i, *q)).collect());
             }
         }
         let terminal_reach = units.to_units(150.0);
         // The collars of the units that were given a size, where they end.
         let mut ports: Vec<Port> = Vec::new();
-        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+        for e in self.on_storey(space, storey) {
             let (EntityKind::Insert(i), Some(a)) = (&e.kind, ahu_of(e)) else { continue };
             let roles = a.roles();
             for (k, (tip, _)) in a.port_tips().into_iter().enumerate() {
@@ -856,7 +868,7 @@ impl crate::Drawing {
             }
         }
         // The connections of the ducted units: the return (air in) and the supply (air out), each as wide as it was given.
-        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+        for e in self.on_storey(space, storey) {
             let (EntityKind::Insert(i), Some(q)) = (&e.kind, equipment_of(e)) else { continue };
             for (tip, inlet, size) in q.air_port_tips() {
                 let Some(size) = size else { continue };

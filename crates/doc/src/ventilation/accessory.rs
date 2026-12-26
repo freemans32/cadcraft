@@ -543,10 +543,10 @@ const COLLAR_REACH_MM: f64 = 300.0;
 impl crate::Drawing {
     /// The opening a hood put at `at` covers: the nearer end of the duct under `at`, else the collar of a unit within reach.
     /// `None` when there is neither (the hood then goes free, where the user put it). A duct wins: one that starts at a collar
-    /// is covered at its own end, not at the collar it leaves.
-    pub fn hood_anchor(&self, at: Vec2) -> Option<HoodAnchor> {
+    /// is covered at its own end, not at the collar it leaves. Only what is on `storey` ([`crate::storey_key`]) is looked at.
+    pub fn hood_anchor(&self, at: Vec2, storey: u64) -> Option<HoodAnchor> {
         let units = HvacUnits::of(self);
-        if let Some((h, ..)) = self.duct_under(at)
+        if let Some((h, ..)) = self.duct_under(at, storey)
             && let Some((p, a, b)) = self.duct_ends(h)
         {
             let towards_b = at.dist(b) <= at.dist(a);
@@ -563,7 +563,7 @@ impl crate::Drawing {
         }
         let reach = units.to_units(COLLAR_REACH_MM);
         let mut best: Option<(f64, HoodAnchor)> = None;
-        for e in self.model.iter() {
+        for e in self.on_storey(&crate::Space::Model, storey) {
             let (EntityKind::Insert(i), Some(p)) = (&e.kind, super::ahu_of(e)) else { continue };
             let (s, c) = i.rotation.sin_cos();
             let turn = |v: Vec2| Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c);
@@ -589,18 +589,18 @@ impl crate::Drawing {
     /// Gives each hood that follows its opening (not `fixed`) the width, height and air of the duct or collar it covers, when
     /// they changed. A hood is told from other objects by the opening being where it starts. Returns how many changed.
     pub fn refresh_hoods(&mut self) -> Result<usize> {
-        let hoods: Vec<(crate::Handle, AccessoryParams, Vec2)> = self
+        let hoods: Vec<(crate::Handle, AccessoryParams, Vec2, u64)> = self
             .model
             .iter()
             .filter_map(|e| {
                 let a = accessory_of(e).filter(|a| a.kind == AccessoryKind::Hood && !a.fixed)?;
                 let EntityKind::Insert(i) = &e.kind else { return None };
-                Some((e.handle, a, Vec2::new(i.insert.x, i.insert.y)))
+                Some((e.handle, a, Vec2::new(i.insert.x, i.insert.y), crate::storey_key(&e.common.xdata)))
             })
             .collect();
         let mut changed = 0;
-        for (h, mut a, at) in hoods {
-            let Some(found) = self.hood_anchor(at) else { continue };
+        for (h, mut a, at, storey) in hoods {
+            let Some(found) = self.hood_anchor(at, storey) else { continue };
             // The opening it covers has to be where the hood starts, not another one near it.
             if found.origin.dist(at) > a.units.to_units(5.0) {
                 continue;
@@ -617,12 +617,12 @@ impl crate::Drawing {
         Ok(changed)
     }
 
-    /// The duct that `at` is on, with the foot of `at` on its axis and the duct's direction: the
+    /// The duct of `storey` ([`crate::storey_key`]) that `at` is on, with the foot of `at` on its axis and the duct's direction: the
     /// nearest duct whose axis passes within [`super::AXIS_REACH`] diameters of `at`, along its length.
-    pub fn duct_under(&self, at: Vec2) -> Option<(crate::Handle, Vec2, f64)> {
+    pub fn duct_under(&self, at: Vec2, storey: u64) -> Option<(crate::Handle, Vec2, f64)> {
         let units = HvacUnits::of(self);
         let mut best: Option<(f64, crate::Handle, Vec2, f64)> = None;
-        for e in self.model.iter() {
+        for e in self.on_storey(&crate::Space::Model, storey) {
             let Some((p, a, b)) = self.duct_ends(e.handle) else { continue };
             let along = (b - a).normalized();
             let t = (at - a).dot(along);

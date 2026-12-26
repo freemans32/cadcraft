@@ -179,14 +179,14 @@ impl crate::Drawing {
         if units.is_empty() {
             return Vec::new();
         }
-        let ends: Vec<_> = self.model.iter().filter_map(|e| self.pipe_ends(e.handle)).collect();
+        let ends: Vec<_> = self.model.iter().filter_map(|e| self.pipe_ends(e.handle).map(|r| (r, crate::storey_key(&e.common.xdata)))).collect();
         let mut out = Vec::new();
         for (q, foot) in &units {
             let Some(c) = &q.water else { continue };
             let on = |s: PipeService, leg: Option<PipeLeg>| {
-                ends.iter().any(|(p, a, b)| {
+                ends.iter().any(|((p, a, b), storey)| {
                     let margin = p.units.to_units(MEET_MM);
-                    p.service == s && leg.is_none_or(|l| p.leg == l) && (foot.holds(*a, margin) || foot.holds(*b, margin))
+                    *storey == foot.storey && p.service == s && leg.is_none_or(|l| p.leg == l) && (foot.holds(*a, margin) || foot.holds(*b, margin))
                 })
             };
             let both = |s| on(s, Some(PipeLeg::Supply)) && on(s, Some(PipeLeg::Return));

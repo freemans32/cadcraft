@@ -9,7 +9,7 @@ use super::{
     AccessoryParams, AhuParams, AirDirection, DuctElbow, DuctKind, DuctParams, DuctReducer, DuctShape, HvacUnits, Loss, RiserParams, RiserSize,
     TerminalParams, accessory_of, ahu_of, ducted_terminal_of, invalid, riser_of,
 };
-use crate::{EntityKind, Handle, Result};
+use crate::{EntityKind, Handle, Result, storey_key};
 
 /// Most ducts one drawing's networks are read from.
 pub const MAX_DUCTS: usize = 5_000;
@@ -76,6 +76,8 @@ pub struct DuctNetwork {
 
 struct Duct {
     handle: Handle,
+    /// The storey it is on ([`crate::storey_key`]), as for what follows.
+    storey: u64,
     params: DuctParams,
     a: Vec2,
     b: Vec2,
@@ -84,6 +86,7 @@ struct Duct {
 /// A terminal found in the drawing: where it is and how it is turned.
 struct TerminalAt {
     handle: Handle,
+    storey: u64,
     params: TerminalParams,
     at: Vec2,
     rotation: f64,
@@ -104,6 +107,7 @@ impl TerminalAt {
 /// the ducts start; on the roof plan the ducts of a unit end on it, with the flow typed on it.
 struct RiserAt {
     handle: Handle,
+    storey: u64,
     params: RiserParams,
     outline: Vec<Vec2>,
 }
@@ -118,6 +122,11 @@ impl RiserAt {
                 (*a + e * t - q).len() <= reach
             })
     }
+}
+
+/// Whether riser `r` stands for the ends at `p` on `storey`: it is on that storey, or no riser of that storey is there.
+fn riser_serves(risers: &[RiserAt], r: &RiserAt, storey: u64, p: Vec2) -> bool {
+    r.storey == storey || !risers.iter().any(|o| o.storey == storey && o.reaches(p, 0.0))
 }
 
 struct Node {
@@ -148,47 +157,48 @@ impl crate::Drawing {
         let units = HvacUnits::of(self);
         let tol = units.to_units(MEET_MM);
         let mut ducts = Vec::new();
-        let mut ahus: Vec<(Handle, AhuParams, Vec2, f64)> = Vec::new();
+        let mut ahus: Vec<(Handle, AhuParams, Vec2, f64, u64)> = Vec::new();
         let mut terminals: Vec<TerminalAt> = Vec::new();
-        let mut accessories: Vec<(Handle, AccessoryParams, Vec2)> = Vec::new();
+        let mut accessories: Vec<(Handle, AccessoryParams, Vec2, u64)> = Vec::new();
         let mut risers: Vec<RiserAt> = Vec::new();
         for e in self.model.iter() {
             let EntityKind::Insert(i) = &e.kind else { continue };
+            let storey = storey_key(&e.common.xdata);
             if let Some((params, a, b)) = self.duct_ends(e.handle) {
                 if ducts.len() >= MAX_DUCTS {
                     return Err(invalid(format!("The drawing has more than {MAX_DUCTS} ducts.")));
                 }
-                ducts.push(Duct { handle: e.handle, params, a, b });
+                ducts.push(Duct { handle: e.handle, storey, params, a, b });
             } else if let Some(p) = ahu_of(e) {
-                ahus.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y), i.rotation));
+                ahus.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y), i.rotation, storey));
             } else if let Some(p) = ducted_terminal_of(e) {
-                terminals.push(TerminalAt { handle: e.handle, params: p, at: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation });
+                terminals.push(TerminalAt { handle: e.handle, storey, params: p, at: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation });
             } else if let Some(p) = accessory_of(e) {
-                accessories.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y)));
+                accessories.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y), storey));
             } else if let Some(p) = riser_of(e) {
                 let (s, c) = i.rotation.sin_cos();
                 let outline = p.outline.iter().map(|v| Vec2::new(i.insert.x + v.x * c - v.y * s, i.insert.y + v.x * s + v.y * c)).collect();
-                risers.push(RiserAt { handle: e.handle, params: p, outline });
+                risers.push(RiserAt { handle: e.handle, storey, params: p, outline });
             }
         }
         // Where the height available is given: height zones first (a beam is more particular than a
-        // room), then spaces. Each carries its outline, its height and the altitude of the underside.
-        let mut voids: Vec<(Vec<Vec2>, f64, Option<f64>)> = Vec::new();
+        // room), then spaces. Each carries its outline, its height, the altitude of the underside and its storey.
+        let mut voids: Vec<(Vec<Vec2>, f64, Option<f64>, u64)> = Vec::new();
         for e in self.model.iter() {
             if let Some((z, outline)) = self.zone_outline(e.handle) {
-                voids.push((outline, z.void_height_mm, z.bottom_mm));
+                voids.push((outline, z.void_height_mm, z.bottom_mm, storey_key(&e.common.xdata)));
             }
         }
         for e in self.model.iter() {
             if let Some((sp, outline)) = self.space_outline(e.handle)
                 && let Some(h) = sp.void_height_mm
             {
-                voids.push((outline, h, None));
+                voids.push((outline, h, None, storey_key(&e.common.xdata)));
             }
         }
         // The altitude given to a collar of a unit, with where its tip is and the direction of its air.
         let mut collar_levels: std::collections::HashMap<Handle, Vec<(Vec2, AirDirection, f64)>> = std::collections::HashMap::new();
-        for (handle, p, at, rotation) in &ahus {
+        for (handle, p, at, rotation, _) in &ahus {
             let (roles, tips) = (p.roles(), p.port_tips());
             let given: Vec<(Vec2, AirDirection, f64)> = tips
                 .iter()
@@ -214,7 +224,7 @@ impl crate::Drawing {
         };
         let mut out = Vec::new();
         let unit_tol = units.to_units(UNIT_MEET_MM);
-        for (handle, p, at, rotation) in &ahus {
+        for (handle, p, at, rotation, storey) in &ahus {
             let half = p.half();
             let tips: Vec<Vec2> = p.port_tips().into_iter().map(|(t, _)| *at + t.rotate(*rotation)).collect();
             // A duct end within a radius of the unit's face is on it (snapping lands on a line's edge), or on a collar: those of a large unit stand out farther.
@@ -238,7 +248,7 @@ impl crate::Drawing {
                 // `half` is already in drawing units.
                 (d <= 0.8 * half.y.min(half.x) && !same.is_empty()).then_some((k, same))
             };
-            let found = scan.read_unit(*handle, &inside, &port, true);
+            let found = scan.read_unit(*handle, &|d| d.storey == *storey, &inside, &port, true);
             out.extend(found);
         }
         // Then the risers: where a floor's ducts start when no unit is on that floor. A duct a unit
@@ -247,7 +257,9 @@ impl crate::Drawing {
             let inside = |q: Vec2, diameter_mm: f64| r.reaches(q, unit_tol.max(units.to_units(AXIS_REACH * diameter_mm)));
             let air = r.params.air;
             let port = |_: Vec2| Some((0, vec![(air, None)]));
-            out.extend(scan.read_unit(r.handle, &inside, &port, false));
+            // The ducts of another storey too, when that storey has no riser of its own there.
+            let own = |d: &Duct| riser_serves(&risers, r, d.storey, d.a) || riser_serves(&risers, r, d.storey, d.b);
+            out.extend(scan.read_unit(r.handle, &own, &inside, &port, false));
         }
         // A terminal left unreached by every unit is reported on each network: say so once, on the first.
         let lost: Vec<Handle> = terminals.iter().zip(&scan.touched).filter(|(_, t)| !**t).map(|(t, _)| t.handle).collect();
@@ -283,25 +295,29 @@ impl crate::Drawing {
     pub fn split_duct_taps(&mut self, space: &crate::Space) -> Result<usize> {
         let units = HvacUnits::of(self);
         let tol = units.to_units(MEET_MM);
-        let mut ducts: Vec<(Handle, Vec2, Vec2, f64)> = Vec::new();
-        let mut points: Vec<Vec2> = Vec::new();
+        let mut ducts: Vec<(Handle, Vec2, Vec2, f64, u64)> = Vec::new();
+        let mut points: Vec<(Vec2, u64)> = Vec::new();
         for e in self.model.iter() {
+            let storey = storey_key(&e.common.xdata);
             if let Some((p, a, b)) = self.duct_ends(e.handle) {
                 if ducts.len() >= MAX_DUCTS {
                     return Err(invalid(format!("The drawing has more than {MAX_DUCTS} ducts.")));
                 }
-                ducts.push((e.handle, a, b, p.units.to_units(p.plan_width_mm())));
-                points.extend([a, b]);
+                ducts.push((e.handle, a, b, p.units.to_units(p.plan_width_mm()), storey));
+                points.extend([(a, storey), (b, storey)]);
             } else if let (Some(_), EntityKind::Insert(i)) = (ducted_terminal_of(e), &e.kind) {
-                points.push(Vec2::new(i.insert.x, i.insert.y));
+                points.push((Vec2::new(i.insert.x, i.insert.y), storey));
             }
         }
         let mut cuts = 0;
-        for p in points.clone() {
+        for (p, storey) in points {
             // Ducts cut on the way are appended: the point is tried against them too.
             let mut i = 0;
-            while let Some(&(h, a, b, d)) = ducts.get(i) {
+            while let Some(&(h, a, b, d, on)) = ducts.get(i) {
                 i += 1;
+                if on != storey {
+                    continue;
+                }
                 let Some(cut) = interior_cut(a, b, d, p, tol) else { continue };
                 if ducts.len() >= MAX_DUCTS {
                     return Err(invalid(format!("The drawing would have more than {MAX_DUCTS} ducts.")));
@@ -310,7 +326,7 @@ impl crate::Drawing {
                     if let Some(first) = ducts.get_mut(i - 1) {
                         first.2 = cut;
                     }
-                    ducts.push((new, cut, b, d));
+                    ducts.push((new, cut, b, d, on));
                     cuts += 1;
                     break;
                 }
@@ -326,16 +342,22 @@ impl crate::Drawing {
     /// A duct a section was typed for is changed the same way: it could not go under the beam as it was. Returns how many ducts were cut or changed.
     pub fn draw_height_zones(&mut self, space: &crate::Space) -> Result<usize> {
         let units = HvacUnits::of(self);
-        let zones: Vec<(Vec<Vec2>, f64, Option<f64>)> =
-            self.model.iter().filter_map(|e| self.zone_outline(e.handle)).map(|(z, outline)| (outline, z.void_height_mm, z.bottom_mm)).collect();
+        let zones: Vec<(Vec<Vec2>, f64, Option<f64>, u64)> = self
+            .model
+            .iter()
+            .filter_map(|e| self.zone_outline(e.handle).map(|(z, outline)| (outline, z.void_height_mm, z.bottom_mm, storey_key(&e.common.xdata))))
+            .collect();
         if zones.is_empty() {
             return Ok(0);
         }
         let mut changed = self.split_ducts_at_zones(space, units.to_units(MEET_MM))?;
-        let ducts: Vec<Handle> = self.model.iter().filter(|e| self.duct_ends(e.handle).is_some()).map(|e| e.handle).collect();
-        for h in ducts {
+        let ducts: Vec<(Handle, u64)> =
+            self.model.iter().filter(|e| self.duct_ends(e.handle).is_some()).map(|e| (e.handle, storey_key(&e.common.xdata))).collect();
+        for (h, storey) in ducts {
             let Some((p, a, b)) = self.duct_ends(h) else { continue };
-            let Some((_, void, bottom)) = zones.iter().find(|(outline, ..)| cadcraft_geom::point_in_polygon(outline, a.mid(b))) else { continue };
+            let Some((_, void, bottom, _)) = zones.iter().find(|z| z.3 == storey && cadcraft_geom::point_in_polygon(&z.0, a.mid(b))) else {
+                continue;
+            };
             if p.flexible {
                 continue;
             }
@@ -369,19 +391,22 @@ impl crate::Drawing {
     /// Cuts every duct where it enters or leaves a height zone, so each piece lies wholly in or out
     /// of it and is sized for the height there.
     fn split_ducts_at_zones(&mut self, space: &crate::Space, tol: f64) -> Result<usize> {
-        let zones: Vec<Vec<Vec2>> = self.model.iter().filter_map(|e| self.zone_outline(e.handle)).map(|(_, outline)| outline).collect();
+        let zones: Vec<(Vec<Vec2>, u64)> =
+            self.model.iter().filter_map(|e| self.zone_outline(e.handle).map(|(_, outline)| (outline, storey_key(&e.common.xdata)))).collect();
         if zones.is_empty() {
             return Ok(0);
         }
-        let ducts: Vec<Handle> = self.model.iter().filter(|e| self.duct_ends(e.handle).is_some()).map(|e| e.handle).collect();
+        let ducts: Vec<(Handle, u64)> =
+            self.model.iter().filter(|e| self.duct_ends(e.handle).is_some()).map(|e| (e.handle, storey_key(&e.common.xdata))).collect();
         let (mut cuts, mut total) = (0, ducts.len());
-        for h in ducts {
+        for (h, storey) in ducts {
             let mut at = h;
             // The nearest crossing along what is left of the duct, until none is.
             while let Some((_, a, b)) = self.duct_ends(at) {
                 let hit = zones
                     .iter()
-                    .flat_map(|poly| poly.iter().zip(poly.iter().cycle().skip(1)))
+                    .filter(|z| z.1 == storey)
+                    .flat_map(|(poly, _)| poly.iter().zip(poly.iter().cycle().skip(1)))
                     .filter_map(|(c, d)| segments_cross(a, b, *c, *d))
                     .filter(|p| p.dist(a) > tol && p.dist(b) > tol)
                     .min_by(|x, y| x.dist(a).total_cmp(&y.dist(a)));
@@ -394,6 +419,38 @@ impl crate::Drawing {
             }
         }
         Ok(cuts)
+    }
+
+    /// The risers `net` goes through from one storey to another, each with the flow of the runs that leave it on the other storeys.
+    fn flows_through_risers(&self, net: &DuctNetwork, report: &NetworkReport) -> Vec<(Handle, f64)> {
+        let on = |h: Handle| self.entity(h).map(|e| storey_key(&e.common.xdata));
+        // Where the runs that are on another storey than the one before them start, with their flow.
+        let crossing: Vec<(Vec2, f64)> = net
+            .network
+            .segments
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let (h, up) = (*net.ducts.get(i)?, *net.ducts.get(s.parent?)?);
+                let (_, a, b) = self.duct_ends(h).filter(|_| on(h) != on(up))?;
+                Some((if net.entered_at_end.get(i).copied().unwrap_or(false) { b } else { a }, report.segments.get(i)?.flow_m3h))
+            })
+            .collect();
+        if crossing.is_empty() {
+            return Vec::new();
+        }
+        let tol = HvacUnits::of(self).to_units(MEET_MM);
+        let mut out = Vec::new();
+        for e in self.model.iter() {
+            let (EntityKind::Insert(i), Some(params)) = (&e.kind, riser_of(e)) else { continue };
+            let outline = params.outline.iter().map(|q| super::slab::block_to_world(i, *q)).collect();
+            let r = RiserAt { handle: e.handle, storey: 0, params, outline };
+            let total: f64 = crossing.iter().filter(|(p, _)| r.params.air == net.air && r.reaches(*p, tol)).map(|(_, f)| f).sum();
+            if total > 0.0 {
+                out.push((r.handle, total));
+            }
+        }
+        out
     }
 
     /// Gives every duct of `net` its diameter, flow and velocity from `report`, and the unit the
@@ -507,6 +564,14 @@ impl crate::Drawing {
             }
             self.regenerate_riser(net.ahu, &r)?;
         }
+        for (h, total) in self.flows_through_risers(net, report) {
+            let Some(mut r) = self.entity(h).and_then(|e| riser_of(e)).filter(|r| !r.flow_set) else { continue };
+            r.flow_m3h = Some(total);
+            if !r.size_set {
+                r.size = size_riser(&r, total);
+            }
+            self.regenerate_riser(h, &r)?;
+        }
         // The risers the runs end on carry the flow typed on them: sized for it in their shaft.
         for h in &net.riser_ends {
             let Some(mut r) = self.entity(*h).and_then(|e| riser_of(e)) else { continue };
@@ -590,11 +655,16 @@ fn draw_elbows(net: &DuctNetwork, params: &mut [Option<DuctParams>]) {
 
 /// Adds each accessory's loss to the segment of the duct it sits on, and returns the accessories
 /// that sit on no duct. One on a duct left out of every network is dropped without a word.
-fn place_accessories(ducts: &[Duct], accessories: &[(Handle, AccessoryParams, Vec2)], units: HvacUnits, nets: &mut [DuctNetwork]) -> Vec<Handle> {
+fn place_accessories(
+    ducts: &[Duct],
+    accessories: &[(Handle, AccessoryParams, Vec2, u64)],
+    units: HvacUnits,
+    nets: &mut [DuctNetwork],
+) -> Vec<Handle> {
     let mut unplaced = Vec::new();
-    for (h, a, at) in accessories {
+    for (h, a, at, storey) in accessories {
         let mut best: Option<(f64, Handle)> = None;
-        for d in ducts {
+        for d in ducts.iter().filter(|d| d.storey == *storey) {
             let along = (d.b - d.a).normalized();
             let t = (*at - d.a).dot(along);
             let across = (*at - d.a).cross(along).abs();
@@ -657,21 +727,33 @@ struct Scan<'a> {
     touched: Vec<bool>,
     risers: &'a [RiserAt],
     touched_risers: Vec<bool>,
-    /// Where a height available is given: outline, height and the altitude of the underside, mm.
-    voids: Vec<(Vec<Vec2>, f64, Option<f64>)>,
+    /// Where a height available is given: outline, height, the altitude of the underside, mm, and the storey.
+    voids: Vec<(Vec<Vec2>, f64, Option<f64>, u64)>,
     /// What is kept back from that height, mm.
     margin_mm: f64,
 }
 
 impl Scan<'_> {
-    /// The first zone or space that holds `at` and gives a height, with the altitude of the underside.
-    fn void_at(&self, at: Vec2) -> Option<(f64, Option<f64>)> {
-        self.voids.iter().find(|(outline, ..)| cadcraft_geom::point_in_polygon(outline, at)).map(|v| (v.1, v.2))
+    /// The first zone or space of its storey that holds the middle of `d` and gives a height, with the altitude of the underside.
+    fn void_over(&self, d: &Duct) -> Option<(f64, Option<f64>)> {
+        self.voids
+            .iter()
+            .find(|(outline, _, _, storey)| *storey == d.storey && cadcraft_geom::point_in_polygon(outline, d.a.mid(d.b)))
+            .map(|v| (v.1, v.2))
     }
 
-    /// The tallest a duct may be at `at`, mm: the height available there less the margin.
-    fn height_available(&self, at: Vec2) -> Option<f64> {
-        self.void_at(at).map(|(h, _)| h - self.margin_mm)
+    /// The tallest duct `d` may be, mm: the height available there less the margin.
+    fn height_available(&self, d: &Duct) -> Option<f64> {
+        self.void_over(d).map(|(h, _)| h - self.margin_mm)
+    }
+
+    /// Whether a riser takes the air from the end `p` of a duct on `from` to the end `q` of one on `to`: its shaft holds both. A riser the flow of
+    /// the other floors was typed on is where the network ends.
+    fn riser_links(&self, air: AirDirection, (from, p): (u64, Vec2), (to, q): (u64, Vec2)) -> bool {
+        from != to
+            && self.risers.iter().any(|r| {
+                r.params.air == air && r.params.incoming_flow_m3h.is_none_or(|f| f <= 0.0) && r.reaches(p, self.tol) && r.reaches(q, self.tol)
+            })
     }
 
     fn is_free(&self, i: usize, air: AirDirection) -> bool {
@@ -681,7 +763,7 @@ impl Scan<'_> {
     /// The altitude of the underside of duct `i`, mm: the one it was given, else the one its height zone gives.
     fn altitude_of(&self, i: usize) -> Option<f64> {
         let d = self.ducts.get(i)?;
-        d.params.level_mm.or_else(|| self.void_at(d.a.mid(d.b)).and_then(|(_, b)| b))
+        d.params.level_mm.or_else(|| self.void_over(d).and_then(|(_, b)| b))
     }
 
     fn take(&mut self, i: usize) {
@@ -690,13 +772,14 @@ impl Scan<'_> {
         }
     }
 
-    /// The networks leaving unit `ahu`, whose face `inside` tells (a point and a duct diameter): one
+    /// The networks leaving unit `ahu`, among the ducts `own` says it may take, whose face `inside` tells (a point and a duct diameter): one
     /// for each air direction that has a duct leading to a terminal. Each duct leaving the unit is
     /// read with its own tree of runs: its direction is the one it was given, else the one of the
     /// terminals the tree reaches, so a double-flux unit's supply and extract trees stay apart.
     fn read_unit(
         &mut self,
         ahu: Handle,
+        own: &impl Fn(&Duct) -> bool,
         inside: &impl Fn(Vec2, f64) -> bool,
         port: &impl Fn(Vec2) -> Option<(usize, Vec<(AirDirection, Option<RiserSize>)>)>,
         is_unit: bool,
@@ -707,7 +790,7 @@ impl Scan<'_> {
         let mut claimed: Vec<(usize, usize)> = Vec::new();
         // Two passes: a duct freed by a later tree is read as a root of its own.
         for i in (0..self.ducts.len()).chain(0..self.ducts.len()) {
-            let Some(d) = self.ducts.get(i).filter(|_| !self.taken.get(i).copied().unwrap_or(true)) else { continue };
+            let Some(d) = self.ducts.get(i).filter(|d| own(d) && !self.taken.get(i).copied().unwrap_or(true)) else { continue };
             let (from, to) = if inside(d.a, d.params.plan_width_mm()) {
                 (d.a, d.b)
             } else if inside(d.b, d.params.plan_width_mm()) {
@@ -891,15 +974,17 @@ impl Scan<'_> {
         let mut next = 0;
         while let Some(n) = nodes.get(next) {
             let (to, from) = (n.to, n.from);
-            let parent_diameter = self.ducts.get(n.duct).map_or(0.0, |d| d.params.plan_width_mm());
+            let (parent_diameter, storey) = self.ducts.get(n.duct).map_or((0.0, 0), |d| (d.params.plan_width_mm(), d.storey));
             let mut children: Vec<(usize, Vec2, Vec2)> = Vec::new();
             for i in 0..self.ducts.len() {
                 let Some(d) = self.ducts.get(i).filter(|_| self.is_free(i, air)) else { continue };
                 // Ends meet within a radius of the wider duct: snapping lands on a line's edge.
                 let meet = self.tol.max(self.units.to_units(AXIS_REACH * d.params.plan_width_mm().max(parent_diameter)));
-                let (f, t) = if d.a.near(to, meet) {
+                // On one storey the ends meet; from one to another only a riser joins them.
+                let meets = |end: Vec2| if d.storey == storey { end.near(to, meet) } else { self.riser_links(air, (storey, to), (d.storey, end)) };
+                let (f, t) = if meets(d.a) {
                     (d.a, d.b)
-                } else if d.b.near(to, meet) {
+                } else if meets(d.b) {
                     (d.b, d.a)
                 } else {
                     continue;
@@ -964,8 +1049,9 @@ impl Scan<'_> {
         let reaches: Vec<f64> = nodes.iter().map(reach_of).collect();
         let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
         for (ni, (n, reach)) in nodes.iter().zip(&reaches).enumerate() {
+            let storey = self.ducts.get(n.duct).map_or(0, |d| d.storey);
             for (ti, t) in self.terminals.iter().enumerate() {
-                if t.params.air == air && !self.touched.get(ti).copied().unwrap_or(true) && t.is_reached(n.to, *reach) {
+                if t.storey == storey && t.params.air == air && !self.touched.get(ti).copied().unwrap_or(true) && t.is_reached(n.to, *reach) {
                     pairs.push((n.to.dist(t.at), ni, ti));
                 }
             }
@@ -983,12 +1069,14 @@ impl Scan<'_> {
         for (n, reach) in nodes.iter_mut().zip(reaches) {
             // On the roof plan the ducts of a unit end on a riser, with the flow typed on it.
             if n.terminal.is_none() {
+                let storey = self.ducts.get(n.duct).map_or(0, |d| d.storey);
                 for (ri, r) in self.risers.iter().enumerate() {
                     let flow = r.params.incoming_flow_m3h.filter(|f| *f > 0.0);
                     if let Some(flow) = flow
                         && r.params.air == air
                         && !self.touched_risers.get(ri).copied().unwrap_or(true)
                         && r.reaches(n.to, reach)
+                        && riser_serves(self.risers, r, storey, n.to)
                     {
                         n.terminal = Some((r.handle, flow, 0.0));
                         if let Some(x) = self.touched_risers.get_mut(ri) {
@@ -1023,7 +1111,7 @@ impl Scan<'_> {
                     .min_by(|x, y| (x.0 - n.from).len().total_cmp(&(y.0 - n.from).len()))
                     .map(|(.., l)| *l)
             };
-            d.params.level_mm.or_else(collar).or_else(|| self.void_at(d.a.mid(d.b)).and_then(|(_, b)| b))
+            d.params.level_mm.or_else(collar).or_else(|| self.void_over(d).and_then(|(_, b)| b))
         };
         let mut segments = Vec::with_capacity(kept.len());
         let mut handles = Vec::with_capacity(kept.len());
@@ -1092,7 +1180,7 @@ impl Scan<'_> {
                         _ => None,
                     },
                 ),
-                max_height_mm: self.height_available(d.a.mid(d.b)),
+                max_height_mm: self.height_available(d),
                 fixed_pa: 0.0,
                 roughness_mm: d.params.flexible.then_some(FLEX_ROUGHNESS_MM),
                 // A flow typed on the run: sizing sizes it for that, whatever the terminals below add up to.

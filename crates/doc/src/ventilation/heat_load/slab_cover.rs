@@ -3,6 +3,8 @@
 //!
 //! A roof slab is also an answer to « what is above the rooms »: until somebody says it, the rooms under one lose through it. A floor slab is not: one
 //! is drawn in every storey, and nothing in it says that the storey below is cold.
+//!
+//! Under or over a heated room of another storey, nothing is lost.
 
 use cadcraft_geom::{Bounds2, Vec2, point_in_polygon};
 use serde::{Deserialize, Serialize};
@@ -34,12 +36,23 @@ struct Slab {
     u: f64,
 }
 
+/// What is over (or under) a room, as shares of it: each slab, the rooms of the other storeys, and those of them that are heated.
+#[derive(Default)]
+struct Shares {
+    slabs: Vec<(usize, f64)>,
+    covered: f64,
+    heated: f64,
+}
+
 /// The roof, or the lowest floor, of a room.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Cover {
     /// The area that loses, m², and its U added up, W/K.
     pub m2: f64,
     pub ua: f64,
+    /// What is under (or over) a heated room of another storey, m², which loses nothing, and under (or over) any room, heated or not.
+    pub shared_m2: f64,
+    pub rooms_m2: f64,
     /// Each style that gave its U, with its area, m².
     pub styles: Vec<(WallStyle, f64, f64)>,
 }
@@ -64,7 +77,7 @@ impl Slabs {
             slabs.push(Slab { roof, outline, bounds, level_mm: d.level_elevation_mm(e), style, u });
         }
         let level = |h: Handle| d.entity(h).map_or(0.0, |e| d.level_elevation_mm(e));
-        let levels = if slabs.is_empty() { Vec::new() } else { rooms.iter().map(|r| level(r.0)).collect() };
+        let levels: Vec<f64> = rooms.iter().map(|r| level(r.0)).collect();
         Slabs { slabs, levels }
     }
 
@@ -80,11 +93,38 @@ impl Slabs {
         (!between).then_some(i)
     }
 
-    /// The share of room `k` each slab covers.
+    /// The room of another storey right over (or under) point `p` of room `k`, among `others`.
+    fn room_at(&self, rooms: &Rooms, k: usize, others: &[usize], p: Vec2) -> Option<usize> {
+        let own = self.levels.get(k).copied()?;
+        others
+            .iter()
+            .filter(|i| rooms.get(**i).is_some_and(|r| point_in_polygon(&r.2, p)))
+            .filter_map(|i| Some((*i, (self.levels.get(*i)? - own).abs())))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// The share of room `k` that is over heated rooms of the storeys below.
+    pub fn over_heated(&self, rooms: &Rooms, k: usize) -> f64 {
+        self.shares(rooms, k, false).heated
+    }
+
+    /// The share of room `k` each slab covers, and that the rooms of the other storeys do.
     // shortcut: counted on a grid of points, exact for a room wholly under one slab and within a few per cent otherwise; clip the outlines if it matters.
-    fn shares(&self, rooms: &Rooms, k: usize, roof: bool) -> Vec<(usize, f64)> {
-        let Some((_, _, outline)) = rooms.get(k).filter(|_| self.slabs.iter().any(|s| s.roof == roof)) else { return Vec::new() };
+    fn shares(&self, rooms: &Rooms, k: usize, roof: bool) -> Shares {
+        let (Some((_, _, outline, _)), Some(own)) = (rooms.get(k), self.levels.get(k)) else { return Shares::default() };
         let b = Bounds2::from_points(outline.iter().copied());
+        // The rooms of the storeys over it (or under it) that may be there.
+        let beyond = |l: f64| if roof { l - own > 1.0 } else { own - l > 1.0 };
+        let near = |r: &Vec<Vec2>| {
+            let o = Bounds2::from_points(r.iter().copied());
+            o.min.x < b.max.x && b.min.x < o.max.x && o.min.y < b.max.y && b.min.y < o.max.y
+        };
+        let others: Vec<usize> = self.levels.iter().zip(rooms).enumerate().filter(|(_, (l, r))| beyond(**l) && near(&r.2)).map(|(i, _)| i).collect();
+        if others.is_empty() && !self.slabs.iter().any(|s| s.roof == roof) {
+            return Shares::default();
+        }
+        let (mut covered, mut heated) = (0_usize, 0_usize);
         let mut found: Vec<(usize, usize)> = Vec::new();
         let mut inside = 0_usize;
         for n in 0..POINTS * POINTS {
@@ -94,6 +134,13 @@ impl Slabs {
                 continue;
             }
             inside += 1;
+            if let Some(r) = self.room_at(rooms, k, &others, p).and_then(|i| rooms.get(i)) {
+                covered += 1;
+                if r.1.options.heated {
+                    heated += 1;
+                    continue;
+                }
+            }
             if let Some(i) = self.at(rooms, k, p, roof) {
                 match found.iter_mut().find(|f| f.0 == i) {
                     Some(f) => f.1 += 1,
@@ -101,7 +148,8 @@ impl Slabs {
                 }
             }
         }
-        found.into_iter().map(|(i, n)| (i, n as f64 / inside as f64)).collect()
+        let share = |n: usize| n as f64 / inside.max(1) as f64;
+        Shares { slabs: found.into_iter().map(|(i, n)| (i, share(n))).collect(), covered: share(covered), heated: share(heated) }
     }
 
     /// The roof of room `k`, of `area` m², `u` being the U of the settings.
@@ -121,16 +169,12 @@ impl Slabs {
         self.cover(self.shares(rooms, k, false), (area, true), u, loses)
     }
 
-    fn cover(&self, shares: Vec<(usize, f64)>, (area, counted): (f64, bool), u: super::Coefficient, loses: &dyn Fn(f64) -> f64) -> Cover {
+    fn cover(&self, shares: Shares, (area, counted): (f64, bool), u: super::Coefficient, loses: &dyn Fn(f64) -> f64) -> Cover {
         let plain = loses(u.value);
-        if shares.is_empty() {
-            let m2 = if counted { area } else { 0.0 };
-            return Cover { m2, ua: m2 * plain, styles: Vec::new() };
-        }
-        let under: f64 = shares.iter().map(|s| s.1).sum();
-        let rest = if counted { (1.0 - under).max(0.0) * area } else { 0.0 };
-        let mut c = Cover { m2: rest, ua: rest * plain, styles: Vec::new() };
-        for (i, share) in shares {
+        let under: f64 = shares.slabs.iter().map(|s| s.1).sum();
+        let rest = if counted { (1.0 - shares.heated - under).max(0.0) * area } else { 0.0 };
+        let mut c = Cover { m2: rest, ua: rest * plain, shared_m2: shares.heated * area, rooms_m2: shares.covered * area, styles: Vec::new() };
+        for (i, share) in shares.slabs {
             let (Some(slab), m2) = (self.slabs.get(i), share * area) else { continue };
             c.m2 += m2;
             if u.source == ValueSource::Typed {

@@ -789,6 +789,9 @@ pub struct RoomLoad {
     pub cooler_m2: f64,
     pub roof_m2: f64,
     pub floor_m2: f64,
+    /// Its ceiling under a heated room of the storey above, m²: nothing is lost there.
+    #[serde(default)]
+    pub roof_shared_m2: f64,
     /// Losses, W.
     pub walls_w: f64,
     pub windows_w: f64,
@@ -847,10 +850,10 @@ pub struct HeatLoad {
 
 impl HeatLoad {
     /// Whether the roof, and the floor, are left out of the losses without anybody having said that they lose nothing: as
-    /// [`HeatLoadSettings::not_counted`], less a roof drawn over every room.
+    /// [`HeatLoadSettings::not_counted`], less what is under a drawn roof or a heated room of another storey.
     pub fn not_counted(&self) -> (bool, bool) {
         let (roof, floor) = self.settings.not_counted();
-        (roof && (self.rooms.is_empty() || self.rooms.iter().any(|r| r.roof_m2 < 0.99 * r.area_m2)), floor)
+        (roof && (self.rooms.is_empty() || self.rooms.iter().any(|r| r.roof_m2 + r.roof_shared_m2 < 0.99 * r.area_m2)), floor)
     }
 
     /// What the building needs when what its rooms give each other is taken off, W: it stays inside.
@@ -911,8 +914,11 @@ impl Envelope {
     }
 }
 
-/// The rooms of a drawing: each with its handle, its data and its outline in drawing coordinates.
-pub(crate) type Rooms = Vec<(Handle, SpaceParams, Vec<Vec2>)>;
+/// The rooms of a drawing: each with its handle, its data, its outline in drawing coordinates and its storey ([`crate::storey_key`]).
+pub(crate) type Rooms = Vec<(Handle, SpaceParams, Vec<Vec2>, u64)>;
+
+/// An opening of the plan: its centre, what it is and its storey.
+pub(crate) type OpeningAt = (Vec2, crate::OpeningParams, u64);
 
 impl crate::Drawing {
     /// The heating load of every heated room of model space with `s`.
@@ -923,7 +929,7 @@ impl crate::Drawing {
         let c = s.coefficients();
         let rooms = self.rooms_in_plan();
         let openings = self.openings_in_plan(rooms.first().map(|r| r.1.units).unwrap_or_default(), s.drawn_window_height_mm);
-        let heats: Vec<OpeningHeat> = openings.iter().map(|(_, o)| s.opening_heat(&c, o)).collect();
+        let heats: Vec<OpeningHeat> = openings.iter().map(|(_, o, _)| s.opening_heat(&c, o)).collect();
         let mut out = HeatLoad {
             settings: s.clone(),
             coefficients: c,
@@ -944,15 +950,20 @@ impl crate::Drawing {
         let walls = Walls::of(self);
         let mut envelopes = Vec::new();
         if s.method != HeatMethod::Express {
-            envelopes.extend(rooms.iter().filter(|r| r.1.options.heated).map(|(h, p, outline)| Self::envelope(p, outline, (&rooms, &walls), *h, (&openings, &heats), height_of(p))));
+            envelopes.extend(
+                rooms.iter().filter(|r| r.1.options.heated).map(|r| (r.3, Self::envelope(r, (&rooms, &walls), (&openings, &heats), height_of(&r.1)))),
+            );
         }
-        let beyond: Vec<(Vec2, f64)> = envelopes.iter().flat_map(|e: &Envelope| e.beyond.iter().copied()).collect();
+        let beyond: Vec<(Vec2, f64, u64)> =
+            envelopes.iter().flat_map(|(storey, e): &(u64, Envelope)| e.beyond.iter().map(|b| (b.0, b.1, *storey))).collect();
         out.bare_zones = parts::bare_zones(&rooms, &walls, &beyond);
         let slabs = Slabs::of(self, &rooms, s);
         let mut ground: Option<f64> = None;
         if s.ground_floor && s.floor_over != FloorOver::Outside && !envelopes.is_empty() {
-            let area: f64 = rooms.iter().filter(|r| r.1.options.heated).map(|r| r.1.area_m2()).sum();
-            let edge: f64 = envelopes.iter().map(|e| e.outer_m + e.unheated_m).sum();
+            // Of the lowest storey: what is over heated rooms is not on the ground.
+            let low: Vec<f64> = (0..rooms.len()).filter(|k| rooms.get(*k).is_some_and(|r| r.1.options.heated)).map(|k| 1.0 - slabs.over_heated(&rooms, k)).collect();
+            let area: f64 = rooms.iter().filter(|r| r.1.options.heated).zip(&low).map(|(r, low)| r.1.area_m2() * low).sum();
+            let edge: f64 = envelopes.iter().zip(&low).map(|((_, e), low)| (e.outer_m + e.unheated_m) * low).sum();
             // Without an edge (rooms among other buildings' only), as the largest floor of the tables.
             let ratio = if edge > 0.0 { 2.0 * area / edge } else { f64::MAX };
             ground = Some(ratio);
@@ -962,7 +973,7 @@ impl crate::Drawing {
         let loses = |u: f64| ground.map_or(u, |ratio| floor_ue(s.floor_over, u, ratio, s.built_new()));
         let mut floors = (0.0, 0.0);
         let mut envelopes = envelopes.into_iter();
-        for (k, (h, p, _)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.heated) {
+        for (k, (h, p, ..)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.heated) {
             let height = height_of(p);
             let area = p.area_m2();
             let volume = area * height;
@@ -980,10 +991,10 @@ impl crate::Drawing {
                 delta_t: dt,
                 ..RoomLoad::default()
             };
-            if let Some(env) = envelopes.next() {
+            if let Some((_, env)) = envelopes.next() {
                 (r.walls_m2, r.windows_m2, r.doors_m2, r.unheated_m2) = (env.walls_m2(), env.windows_m2(), env.doors_m2(), env.unheated_m2());
                 let (roof, floor) = (slabs.roof(&rooms, k, area, s, c.roof), slabs.floor(&rooms, k, area, s, c.floor, &loses));
-                (r.roof_m2, r.floor_m2) = (roof.m2, floor.m2);
+                (r.roof_m2, r.floor_m2, r.roof_shared_m2) = (roof.m2, floor.m2, roof.shared_m2);
                 (floors.0, floors.1) = (floors.0 + floor.m2, floors.1 + floor.ua);
                 slab_cover::add_uses(&mut out.slabs, &roof, true);
                 slab_cover::add_uses(&mut out.slabs, &floor, false);
@@ -994,7 +1005,7 @@ impl crate::Drawing {
                 r.windows_w = env.windows.iter().map(|w| w.m2 * w.heat.u).sum::<f64>() * dt + 0.0;
                 r.doors_w = env.doors.iter().map(|w| w.m2 * w.heat.u).sum::<f64>() * dt + 0.0;
                 for w in env.windows.iter().chain(&env.doors) {
-                    if let Some((_, o)) = openings.get(w.index) {
+                    if let Some((_, o, _)) = openings.get(w.index) {
                         s.add_opening_use(&mut out.openings, o, &w.heat, w.m2);
                         parts::add(&mut out.parts, s.opening_part(o, w, &w.heat, dt));
                     }
@@ -1043,7 +1054,7 @@ impl crate::Drawing {
                     // Junction by junction: the floor below and the roof or floor above along the outer walls (a floor between two
                     // levels shared by both), the partitions that meet them over their height, the openings' edges.
                     let psi = s.insulation.psi();
-                    let below = if s.ground_floor { psi.low_floor } else { psi.floor / 2.0 };
+                    let below = if s.ground_floor && r.floor_m2 > 0.0 { psi.low_floor } else { psi.floor / 2.0 };
                     let above = if r.roof_m2 > 0.0 { psi.roof } else { psi.floor / 2.0 };
                     let partitions = env.partitions as f64 * height * psi.partition / 2.0;
                     ((below + above) * env.outer_m + partitions + psi.opening * env.opening_edges_m) * dt
@@ -1106,12 +1117,13 @@ impl crate::Drawing {
 
     /// The openings of model space, CADCraft's and the window and door blocks of a plan drawn elsewhere (a block whose name, or else
     /// whose layer, says « fenêtre », « baie », « châssis », « porte »…: as wide as its larger side, windows `window_height_mm` high, doors
-    /// 2100 mm), each with its centre. `units`: those of the drawing.
-    pub(crate) fn openings_in_plan(&self, units: super::HvacUnits, window_height_mm: f64) -> Vec<(Vec2, crate::OpeningParams)> {
+    /// 2100 mm), each with its centre and its storey. `units`: those of the drawing.
+    pub(crate) fn openings_in_plan(&self, units: super::HvacUnits, window_height_mm: f64) -> Vec<OpeningAt> {
         let mut out = Vec::new();
         let mut drawn = Vec::new();
         for e in self.model.iter() {
-            let walk = Walk { m: cadcraft_geom::Mat3::translate(Vec2::new(0.0, 0.0)), depth: 0, layer: &e.common.layer };
+            let storey = crate::storey_key(&e.common.xdata);
+            let walk = Walk { m: cadcraft_geom::Mat3::translate(Vec2::new(0.0, 0.0)), depth: 0, layer: &e.common.layer, storey };
             self.openings_in(e, walk, units, window_height_mm, &mut out, &mut drawn);
         }
         // Windows and doors drawn as lines on their layers: the lines that touch make one opening, as long as it stays as thin as a wall
@@ -1119,12 +1131,12 @@ impl crate::Drawing {
         // ponytail: pairs of boxes compared, O(n²), for the few thousand lines of a floor's joinery; a grid if plans grow past that.
         let near = units.to_units(50.0);
         let thick = units.to_units(700.0);
-        let mut groups: Vec<(cadcraft_geom::Bounds2, OpeningKind)> = Vec::new();
-        for (b, k) in drawn {
+        let mut groups: Vec<(cadcraft_geom::Bounds2, OpeningKind, u64)> = Vec::new();
+        for (b, k, storey) in drawn {
             let mut b = b;
             // Joined to every group it touches that it keeps thin, until none is left.
             loop {
-                let close = |g: &(cadcraft_geom::Bounds2, OpeningKind)| {
+                let close = |g: &(cadcraft_geom::Bounds2, OpeningKind, u64)| {
                     let u = g.0.union(&b);
                     let touch =
                         g.0.min.x - near <= b.max.x && b.min.x - near <= g.0.max.x && g.0.min.y - near <= b.max.y && b.min.y - near <= g.0.max.y;
@@ -1132,14 +1144,14 @@ impl crate::Drawing {
                     let long = |x: &cadcraft_geom::Bounds2| if u.width() >= u.height() { (x.min.x, x.max.x) } else { (x.min.y, x.max.y) };
                     let ((a0, a1), (b0, b1)) = (long(&g.0), long(&b));
                     let facing = a1.min(b1) - a0.max(b0) >= 0.5 * (a1 - a0).min(b1 - b0).max(near);
-                    g.1 == k && (touch || facing) && u.width().min(u.height()) <= thick
+                    g.1 == k && g.2 == storey && (touch || facing) && u.width().min(u.height()) <= thick
                 };
                 let Some(i) = groups.iter().position(close) else { break };
                 b = b.union(&groups.swap_remove(i).0);
             }
-            groups.push((b, k));
+            groups.push((b, k, storey));
         }
-        for (b, kind) in groups {
+        for (b, kind, storey) in groups {
             let wide = units.mm_per_unit * b.width().max(b.height());
             if !(300.0..=30_000.0).contains(&wide) {
                 continue;
@@ -1151,7 +1163,7 @@ impl crate::Drawing {
                 let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
                 o.width_mm = wide / pieces as f64;
                 o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
-                out.push((b.min + (b.max - b.min) * 0.5 - along * 0.5 + along * ((k as f64 + 0.5) / pieces as f64), o));
+                out.push((b.min + (b.max - b.min) * 0.5 - along * 0.5 + along * ((k as f64 + 0.5) / pieces as f64), o, storey));
             }
         }
         out
@@ -1165,8 +1177,8 @@ impl crate::Drawing {
         w: Walk<'_>,
         units: super::HvacUnits,
         window_height_mm: f64,
-        out: &mut Vec<(Vec2, crate::OpeningParams)>,
-        drawn: &mut Vec<(cadcraft_geom::Bounds2, OpeningKind)>,
+        out: &mut Vec<OpeningAt>,
+        drawn: &mut Vec<(cadcraft_geom::Bounds2, OpeningKind, u64)>,
     ) {
         let m = w.m;
         if !self.is_visible_on_its_level(e) || out.len() > 100_000 || drawn.len() > 20_000 {
@@ -1180,12 +1192,12 @@ impl crate::Drawing {
             {
                 let b = crate::entity_bounds(self, e, 0);
                 let corners = [b.min, b.max, Vec2::new(b.min.x, b.max.y), Vec2::new(b.max.x, b.min.y)].map(|c| m.apply(c));
-                drawn.push((cadcraft_geom::Bounds2::from_points(corners), kind));
+                drawn.push((cadcraft_geom::Bounds2::from_points(corners), kind, w.storey));
             }
             return;
         };
         if let Some(o) = crate::opening_of(e) {
-            out.push((m.apply(i.insert.xy()), o));
+            out.push((m.apply(i.insert.xy()), o, w.storey));
             return;
         }
         // CADCraft's other objects are not openings.
@@ -1200,7 +1212,7 @@ impl crate::Drawing {
                 let mut o = crate::OpeningParams::new(kind, crate::WallUnits::default());
                 o.width_mm = wide;
                 o.height_mm = if kind == OpeningKind::Window { window_height_mm } else { 2100.0 };
-                out.push((m.apply((b.min + b.max) * 0.5), o));
+                out.push((m.apply((b.min + b.max) * 0.5), o, w.storey));
             }
             return;
         }
@@ -1208,7 +1220,7 @@ impl crate::Drawing {
         if w.depth < 8
             && let Some(block) = self.block(&i.block)
         {
-            let inner = Walk { m: m.then_before(i.transform(block.base.xy())), depth: w.depth + 1, layer };
+            let inner = Walk { m: m.then_before(i.transform(block.base.xy())), depth: w.depth + 1, layer, storey: w.storey };
             for part in block.entities.iter() {
                 self.openings_in(part, inner, units, window_height_mm, out, drawn);
             }
@@ -1218,37 +1230,40 @@ impl crate::Drawing {
     /// What is beyond the wall at point `at` of room `own`'s side whose outward direction is `out`: `None` the outside, or a room: the temperature it is
     /// heated at, `None` when it is not.
     /// Without a CADCraft wall there (a plan drawn elsewhere), the wall may be up to 700 mm thick: it is looked past at 300, 500 and 700 mm.
-    fn beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<Option<f64>> {
+    fn beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: (Handle, u64), at: Vec2, out: Vec2) -> Option<Option<f64>> {
         Self::room_beyond(p, walls, rooms, own, at, out).and_then(|k| rooms.get(k)).map(|x| x.1.options.heated.then(|| x.1.winter_c()))
     }
 
-    /// The room of `rooms` beyond the wall there, by its place among them.
-    fn room_beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<usize> {
-        let reaches: &[f64] = match walls.under(at, Some(Vec2::new(-out.y, out.x)), p.units.to_units(400.0)) {
+    /// The room of `rooms` beyond the wall there, on the storey of `own` (a room and its storey), by its place among them.
+    fn room_beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: (Handle, u64), at: Vec2, out: Vec2) -> Option<usize> {
+        let reaches: &[f64] = match walls.under((at, own.1), Some(Vec2::new(-out.y, out.x)), p.units.to_units(400.0)) {
             Some(w) => &[w.thick_mm + 300.0],
             None => &[300.0, 500.0, 700.0],
         };
         reaches.iter().find_map(|r| {
             let probe = at + out * p.units.to_units(*r);
-            rooms.iter().position(|x| x.0 != own && point_in_polygon(&x.2, probe))
+            rooms.iter().position(|x| x.0 != own.0 && !crate::storeys_apart(x.3, own.1) && point_in_polygon(&x.2, probe))
         })
     }
 
     /// The rooms of model space, with their outline in drawing coordinates.
     pub(crate) fn rooms_in_plan(&self) -> Rooms {
-        self.model.iter().filter(|e| space_of(e).is_some()).filter_map(|e| self.space_outline(e.handle).map(|(p, w)| (e.handle, p, w))).collect()
+        self.model
+            .iter()
+            .filter(|e| space_of(e).is_some())
+            .filter_map(|e| self.space_outline(e.handle).map(|(p, w)| (e.handle, p, w, crate::storey_key(&e.common.xdata))))
+            .collect()
     }
 
-    /// The outer faces of room `own` (outline `outline`, drawing coordinates) of height `height` m: each side looked at every 500 mm for
-    /// what is beyond it, and the openings of `openings` in its outer walls.
+    /// The outer faces of a room `height` m high: each side looked at every 500 mm for what is beyond it on its storey, and the openings of `openings`
+    /// in its outer walls.
     pub(crate) fn envelope(
-        p: &SpaceParams,
-        outline: &[Vec2],
+        (handle, p, outline, storey): &(Handle, SpaceParams, Vec<Vec2>, u64),
         (rooms, walls): (&Rooms, &Walls),
-        own: Handle,
-        (openings, heats): (&[(Vec2, crate::OpeningParams)], &[OpeningHeat]),
+        (openings, heats): (&[OpeningAt], &[OpeningHeat]),
         height: f64,
     ) -> Envelope {
+        let own = (*handle, *storey);
         let m = |units: f64| units * p.units.mm_per_unit / 1000.0;
         let ccw = shoelace(outline) > 0.0;
         let step = p.units.to_units(500.0);
@@ -1290,7 +1305,7 @@ impl crate::Drawing {
                 }
                 last = Some(there);
                 first.get_or_insert(there);
-                let wall = walls.under(mid, Some(d), p.units.to_units(400.0));
+                let wall = walls.under((mid, own.1), Some(d), p.units.to_units(400.0));
                 let style = wall.map(|w| w.style);
                 match there {
                     None => {
@@ -1317,7 +1332,10 @@ impl crate::Drawing {
         {
             env.partitions += 1;
         }
-        for (index, ((at, o), heat)) in openings.iter().zip(heats).enumerate() {
+        for (index, ((at, o, on), heat)) in openings.iter().zip(heats).enumerate() {
+            if crate::storeys_apart(*on, own.1) {
+                continue;
+            }
             if let Some(out) = Self::opening_on_outside(p, walls, outline, rooms, own, *at) {
                 let a = o.width_mm * o.height_mm / 1.0e6;
                 let (w, h) = (o.width_mm / 1000.0, o.height_mm / 1000.0);
@@ -1350,7 +1368,7 @@ impl crate::Drawing {
 
     /// The direction the opening centred at `at` faces, when it is in an outer wall of room `own`: on one of its sides (within the wall's
     /// thickness), with the outside beyond.
-    fn opening_on_outside(p: &SpaceParams, walls: &Walls, outline: &[Vec2], rooms: &Rooms, own: Handle, at: Vec2) -> Option<Vec2> {
+    fn opening_on_outside(p: &SpaceParams, walls: &Walls, outline: &[Vec2], rooms: &Rooms, own: (Handle, u64), at: Vec2) -> Option<Vec2> {
         // Far from the room (most openings of the plan): not looked into, the walls under it not looked for.
         let far = cadcraft_geom::Bounds2::from_points(outline.iter().copied());
         let m = p.units.to_units(900.0);
@@ -1360,7 +1378,7 @@ impl crate::Drawing {
         let ccw = shoelace(outline) > 0.0;
         // Within the wall's thickness, 600 mm at the least: a plan drawn elsewhere, its walls unknown or made from its lines (a thin
         // wall from a window's frame), has its rooms traced a little inside.
-        let reach = p.units.to_units(walls.under(at, None, p.units.to_units(400.0)).map_or(600.0, |w| (w.thick_mm + 100.0).max(600.0)));
+        let reach = p.units.to_units(walls.under((at, own.1), None, p.units.to_units(400.0)).map_or(600.0, |w| (w.thick_mm + 100.0).max(600.0)));
         let n = outline.len();
         let mut best: Option<(f64, Vec2, Vec2)> = None;
         for i in 0..n {
@@ -1416,15 +1434,14 @@ pub(crate) struct WallNear {
     u: Option<f64>,
     /// Its place in [`Walls::styles`].
     style: usize,
-    /// The wall is on the current level: as near as another, it is the one taken.
-    on_current: bool,
+    /// The storey it is on.
+    storey: u64,
 }
 
 impl Walls {
     pub fn of(d: &crate::Drawing) -> Self {
         let mut out = Vec::new();
         let mut styles: Vec<crate::WallStyle> = Vec::new();
-        let current = Some(d.level_view.current.as_str()).filter(|c| !c.is_empty());
         for e in d.model.iter() {
             let (EntityKind::Insert(i), Some(w)) = (&e.kind, crate::wall_of(e)) else { continue };
             let place = crate::Placement {
@@ -1434,12 +1451,11 @@ impl Walls {
             };
             let bounds = w.boundaries();
             let (Some(&left), Some(&right)) = (bounds.first(), bounds.last()) else { continue };
-            let on_current = current.is_some() && crate::same_level(current, crate::level_of(e).as_deref());
             let style = styles.iter().position(|s| *s == w.style).unwrap_or_else(|| {
                 styles.push(w.style.clone());
                 styles.len() - 1
             });
-            let near = WallNear { thick_mm: (left - right) / w.units.to_units(1.0), u: wall_style_u(&w.style), style, on_current };
+            let near = WallNear { thick_mm: (left - right) / w.units.to_units(1.0), u: wall_style_u(&w.style), style, storey: crate::storey_key(&e.common.xdata) };
             // Between its two faces, whichever of them the path is on.
             let (middle, half) = ((left + right) / 2.0, (left - right) / 2.0);
             let path = w.centreline();
@@ -1455,14 +1471,14 @@ impl Walls {
         Self { lines: out, styles }
     }
 
-    /// The wall whose body is nearest `at`, within `reach` of its faces. `along`: the direction of the side of the room `at` is on; a wall that goes
+    /// The wall of the storey of `at` (a point and its storey) whose body is nearest it, within `reach` of its faces. `along`: the direction of the side of the room `at` is on; a wall that goes
     /// along it is taken before one that only meets it there.
-    fn under(&self, at: Vec2, along: Option<Vec2>, reach: f64) -> Option<WallNear> {
-        // Whether it crosses the side, how far its body is, whether it is on another level than the current one, and how far its middle is.
+    fn under(&self, (at, storey): (Vec2, u64), along: Option<Vec2>, reach: f64) -> Option<WallNear> {
+        // Whether it crosses the side, how far its body is, whether it is on no level when the room is on one, and how far its middle is.
         let mut best: Option<((bool, f64, bool, f64), WallNear)> = None;
         for &(a, b, half, near) in &self.lines {
             let length = a.dist(b);
-            if length <= 1e-9 {
+            if length <= 1e-9 || crate::storeys_apart(near.storey, storey) {
                 continue;
             }
             let d = (b - a) / length;
@@ -1473,7 +1489,7 @@ impl Walls {
             }
             // A thousandth of a unit tells no two walls apart.
             let away = (away * 1e3).round();
-            let key = (along.is_some_and(|x| x.dot(d).abs() < std::f64::consts::FRAC_1_SQRT_2), away, !near.on_current, off);
+            let key = (along.is_some_and(|x| x.dot(d).abs() < std::f64::consts::FRAC_1_SQRT_2), away, near.storey != storey, off);
             if best.is_none_or(|x| key < x.0) {
                 best = Some((key, near));
             }
@@ -1488,6 +1504,8 @@ struct Walk<'a> {
     m: cadcraft_geom::Mat3,
     depth: usize,
     layer: &'a str,
+    /// The storey of the object of the plan it started from.
+    storey: u64,
 }
 
 /// The thermal conductivity λ of a wall layer by its name, W/(m.K), or its resistance R for a given thickness (hollow blocks, air gaps),

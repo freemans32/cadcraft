@@ -3,6 +3,7 @@
 //! changes runs already drawn and DUCTSIZE sizes every network from its terminals back to its unit.
 //! The network is read from the drawing each time (`Drawing::duct_networks`), never stored.
 
+use cadcraft_doc::storey_key;
 use cadcraft_doc::{
     AhuKind, AhuParams, AirDirection, Drawing, DuctInsulation, DuctKind, DuctParams, DuctShape, EntityKind, Handle, HvacUnits, InsulationSide,
     MAX_DUCTS,
@@ -674,18 +675,22 @@ impl Interactive for AhuAddM {
 const ON_DUCT_MM: f64 = 5.0;
 
 /// The ducts of the drawing a new one may cut, in its order: kept up to date while ducts are added, so a conversion reads the drawing once.
-pub(super) struct Runs(Vec<(Handle, Vec2, Vec2, f64)>);
+pub(super) struct Runs(Vec<RunAt>);
+
+/// A duct: its handle, its ends, how wide it is and the storey it is on.
+type RunAt = (Handle, Vec2, Vec2, f64, u64);
 
 impl Runs {
     pub(super) fn of(d: &Drawing) -> Runs {
         Runs(d.model.iter().filter_map(|e| Runs::entry(d, e.handle)).collect())
     }
-    fn entry(d: &Drawing, h: Handle) -> Option<(Handle, Vec2, Vec2, f64)> {
-        d.duct_ends(h).map(|(p, a, b)| (h, a, b, p.units.to_units(p.plan_width_mm())))
+    fn entry(d: &Drawing, h: Handle) -> Option<RunAt> {
+        let storey = storey_key(&d.entity(h)?.common.xdata);
+        d.duct_ends(h).map(|(p, a, b)| (h, a, b, p.units.to_units(p.plan_width_mm()), storey))
     }
-    /// The duct `at` may be inside, from the `from`th on: within its width of its axis.
-    fn next(&self, from: usize, at: Vec2, tol: f64) -> Option<usize> {
-        let near = |(_, a, b, w): &(Handle, Vec2, Vec2, f64)| super::roof::dist_to_segment(at, *a, *b) <= tol + w;
+    /// The duct of `storey` that `at` may be inside, from the `from`th on: within its width of its axis.
+    fn next(&self, from: usize, (at, storey): (Vec2, u64), tol: f64) -> Option<usize> {
+        let near = |(_, a, b, w, on): &RunAt| *on == storey && super::roof::dist_to_segment(at, *a, *b) <= tol + w;
         self.0.iter().skip(from).position(near).map(|i| from + i)
     }
 }
@@ -693,17 +698,23 @@ impl Runs {
 /// Adds a duct from `a` to `b` with `params`. A run that starts or ends on the inside of another
 /// cuts it there, so the two meet at their ends and form a tee.
 pub(super) fn add_run(s: &mut Session, params: &DuctParams, a: Vec2, b: Vec2, runs: &mut Runs) -> Result<Handle> {
+    let common = s.common_at(&[a, b]);
+    add_run_as(s, common, params, a, b, runs)
+}
+
+/// The same with the properties `common`: the duct is on their level, and meets the ducts of that level only.
+fn add_run_as(s: &mut Session, common: cadcraft_doc::Common, params: &DuctParams, a: Vec2, b: Vec2, runs: &mut Runs) -> Result<Handle> {
     if a.near(b, 1e-9) || !a.is_finite() || !b.is_finite() {
         return Err(other("A duct needs two different points."));
     }
     DuctParams { length: a.dist(b), ..params.clone() }.validate().map_err(doc_err)?;
     let space = s.space();
-    let common = s.current_common();
+    let storey = storey_key(&common.xdata);
     let d = s.doc_mut()?;
     let tol = params.units.to_units(ON_DUCT_MM);
     for p in [a, b] {
         let mut from = 0;
-        while let Some(i) = runs.next(from, p, tol) {
+        while let Some(i) = runs.next(from, (p, storey), tol) {
             let Some(h) = runs.0.get(i).map(|r| r.0) else { break };
             if let Some(rest) = d.split_duct_at(&space, h, p, tol).map_err(doc_err)? {
                 if let (Some(slot), Some(cut)) = (runs.0.get_mut(i), Runs::entry(d, h)) {
@@ -1288,12 +1299,12 @@ const MAX_CONNECTED: usize = 2_000;
 const CONNECT_REACH_MM: f64 = 3_000.0;
 
 /// The terminals a DUCTCONNECT works on: the ones named, else every one no duct reaches.
-fn terminals_to_connect(d: &Drawing, only: Option<&[Handle]>) -> Result<Vec<(Handle, cadcraft_doc::TerminalParams, Vec2)>> {
+fn terminals_to_connect(d: &Drawing, only: Option<&[Handle]>) -> Result<Vec<(Handle, cadcraft_doc::TerminalParams, Vec2, u64)>> {
     let all: Vec<_> = d
         .model
         .iter()
         .filter_map(|e| match (&e.kind, cadcraft_doc::ducted_terminal_of(e)) {
-            (EntityKind::Insert(i), Some(t)) => Some((e.handle, t, Vec2::new(i.insert.x, i.insert.y))),
+            (EntityKind::Insert(i), Some(t)) => Some((e.handle, t, Vec2::new(i.insert.x, i.insert.y), storey_key(&e.common.xdata))),
             _ => None,
         })
         .collect();
@@ -1317,10 +1328,11 @@ fn terminals_to_connect(d: &Drawing, only: Option<&[Handle]>) -> Result<Vec<(Han
     Ok(out)
 }
 
-/// The nearest rigid duct of `air` to `at`: its foot on the axis, the distance in drawing units, the width it shows in plan (mm) and the way it runs.
-fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2) -> Option<(Vec2, f64, f64, Vec2)> {
+/// The nearest rigid duct of `air` on `storey` to `at`: its foot on the axis, the distance in drawing units, the width it shows in plan (mm) and the way it runs.
+fn nearest_rigid(d: &Drawing, air: AirDirection, at: Vec2, storey: u64) -> Option<(Vec2, f64, f64, Vec2)> {
     d.model
         .iter()
+        .filter(|e| storey_key(&e.common.xdata) == storey)
         .filter_map(|e| d.duct_ends(e.handle))
         .filter(|(p, ..)| !p.flexible && (!p.air_set || p.air == air))
         .map(|(p, a, b)| {
@@ -1355,8 +1367,8 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
     let terminals = terminals_to_connect(s.doc()?, only.as_deref())?;
     let mm = units_of(s)?.mm_per_unit;
     let (mut created, mut skipped) = (Vec::new(), Vec::new());
-    for (h, t, at) in terminals {
-        let Some((foot, dist, trunk_mm, along)) = nearest_rigid(s.doc()?, t.air, at).filter(|(_, dist, ..)| dist * mm <= reach_mm) else {
+    for (h, t, at, storey) in terminals {
+        let Some((foot, dist, trunk_mm, along)) = nearest_rigid(s.doc()?, t.air, at, storey).filter(|(_, dist, ..)| dist * mm <= reach_mm) else {
             skipped.push(json!({ "terminal": h.hex(), "reason": "no rigid duct of its air direction within reach" }));
             continue;
         };
@@ -1414,6 +1426,10 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
             units: units_of(s)?,
         };
         let mut runs = Runs::of(s.doc()?);
+        // They stand on the level of their terminal, whichever level is current.
+        let level = s.doc()?.entity(h).and_then(|e| cadcraft_doc::level_of(e)).unwrap_or_default();
+        let mut common = s.current_common();
+        common.xdata = cadcraft_doc::with_level(&common.xdata, &level);
         // A duct wider than the neck gets a rigid collar of the neck's size, which the cone of the reduction is drawn on (as it is for any run that starts on
         // the side of a duct of another width); the flexible duct goes on from its end. Too near the terminal for it, the flexible leaves the duct itself.
         let dir = (at - foot).normalized();
@@ -1421,10 +1437,10 @@ pub(super) fn run_ductconnect(s: &mut Session, p: &Value) -> Result<Value> {
         if trunk_mm - t.model.neck_mm > 5.0 && dist * mm >= collar_mm + 150.0 {
             let end = foot + dir * (collar_mm / mm);
             let collar = DuctParams { flexible: false, ..params.clone() };
-            created.push(add_run(s, &collar, foot, end, &mut runs)?.hex());
-            created.push(add_run(s, &params, end, at, &mut runs)?.hex());
+            created.push(add_run_as(s, common.clone(), &collar, foot, end, &mut runs)?.hex());
+            created.push(add_run_as(s, common, &params, end, at, &mut runs)?.hex());
         } else {
-            created.push(add_run(s, &params, foot, at, &mut runs)?.hex());
+            created.push(add_run_as(s, common, &params, foot, at, &mut runs)?.hex());
         }
     }
     Ok(json!({ "created": created, "skipped": skipped }))
@@ -1475,12 +1491,14 @@ pub(super) fn size_with_reducers(
 /// air direction is, when it is within a few metres (the duct may be of the wrong direction, or
 /// stop short).
 fn nearest_end(d: &Drawing, h: Handle) -> String {
-    let Some(EntityKind::Insert(i)) = d.entity(h).map(|e| &e.kind) else { return String::new() };
+    let Some((e, EntityKind::Insert(i))) = d.entity(h).map(|e| (e, &e.kind)) else { return String::new() };
     let at = Vec2::new(i.insert.x, i.insert.y);
     let mm = HvacUnits::of(d).mm_per_unit;
+    let storey = storey_key(&e.common.xdata);
     let nearest = d
         .model
         .iter()
+        .filter(|e| storey_key(&e.common.xdata) == storey)
         .filter_map(|e| d.duct_ends(e.handle))
         .flat_map(|(p, a, b)| [(p.air, p.air_set, a), (p.air, p.air_set, b)])
         .map(|(air, set, end)| (end.dist(at) * mm, air, set))
@@ -1499,10 +1517,12 @@ fn nearest_end(d: &Drawing, h: Handle) -> String {
 fn nearest_duct_end(d: &Drawing, h: Handle) -> String {
     let Some((_, a, b)) = d.duct_ends(h) else { return String::new() };
     let mm = HvacUnits::of(d).mm_per_unit;
+    let on = |h: Handle| d.entity(h).map(|e| storey_key(&e.common.xdata));
+    let storey = on(h);
     let nearest = d
         .model
         .iter()
-        .filter(|e| e.handle != h)
+        .filter(|e| e.handle != h && on(e.handle) == storey)
         .filter_map(|e| d.duct_ends(e.handle))
         .flat_map(|(_, c, e)| [c, e])
         .flat_map(|end| [a, b].map(|mine| end.dist(mine) * mm))
@@ -1544,11 +1564,11 @@ fn place(d: &Drawing, h: Handle) -> String {
 /// The spaces whose terminals of an air direction do not carry the flow the space needs: name,
 /// air direction, needed and carried (m³/h). A double-flux unit supplies and extracts as much.
 fn space_mismatches(d: &Drawing) -> Vec<Value> {
-    let terminals: Vec<(Vec2, AirDirection, f64)> = d
+    let terminals: Vec<(Vec2, AirDirection, f64, u64)> = d
         .model
         .iter()
         .filter_map(|e| match (&e.kind, cadcraft_doc::ducted_terminal_of(e)) {
-            (EntityKind::Insert(i), Some(t)) => Some((Vec2::new(i.insert.x, i.insert.y), t.air, t.flow_m3h)),
+            (EntityKind::Insert(i), Some(t)) => Some((Vec2::new(i.insert.x, i.insert.y), t.air, t.flow_m3h, storey_key(&e.common.xdata))),
             _ => None,
         })
         .collect();
@@ -1556,8 +1576,13 @@ fn space_mismatches(d: &Drawing) -> Vec<Value> {
     for e in d.model.iter() {
         let Some((sp, outline)) = d.space_outline(e.handle) else { continue };
         let Ok(need) = sp.flow() else { continue };
+        let storey = storey_key(&e.common.xdata);
         for air in [AirDirection::Supply, AirDirection::Extract] {
-            let carried: f64 = terminals.iter().filter(|(p, a, _)| *a == air && cadcraft_geom::point_in_polygon(&outline, *p)).map(|(.., f)| f).sum();
+            let carried: f64 = terminals
+                .iter()
+                .filter(|(p, a, _, on)| *a == air && *on == storey && cadcraft_geom::point_in_polygon(&outline, *p))
+                .map(|t| t.2)
+                .sum();
             if carried > 0.0 && (carried - need).abs() > 0.05 * need.max(1.0) {
                 out.push(json!({ "space": sp.name, "air": air.name(), "needed": need, "supplied": carried }));
             }

@@ -168,7 +168,7 @@ impl Drawing {
                 }
             }
         }
-        for ((h, p, _), terminals) in rooms.iter().zip(heard).filter(|x| !x.1.is_empty()) {
+        for ((h, p, ..), terminals) in rooms.iter().zip(heard).filter(|x| !x.1.is_empty()) {
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
             let room = Room { volume_m3: p.area_m2() * height, reverberation_s: ask.reverberation_s, distance_m: ask.distance_m };
             let powers: Vec<Spectrum> = terminals.iter().map(|t| t.own.map_or(t.power, |o| together(&t.power, &o))).collect();
@@ -181,9 +181,8 @@ impl Drawing {
     }
 
     /// The room `p` is in, on the storey of `of`.
-    fn room_of(&self, rooms: &[(Handle, super::SpaceParams, Vec<Vec2>)], of: Handle, p: Vec2) -> Option<usize> {
-        let level = |h: Handle| self.entity(h).and_then(|e| crate::level_of(e));
-        let own = level(of);
-        rooms.iter().position(|r| point_in_polygon(&r.2, p) && crate::same_level(own.as_deref(), level(r.0).as_deref()))
+    fn room_of(&self, rooms: &super::heat_load::Rooms, of: Handle, p: Vec2) -> Option<usize> {
+        let own = crate::storey_key(&self.entity(of)?.common.xdata);
+        rooms.iter().position(|r| r.3 == own && point_in_polygon(&r.2, p))
     }
 }

@@ -87,18 +87,22 @@ impl Footprint {
 
 struct Unit {
     handle: Handle,
+    /// The storey it is on ([`crate::storey_key`]), as for what follows.
+    storey: u64,
     footprint: Footprint,
     index: f64,
 }
 
 struct PartNode {
     handle: Handle,
+    storey: u64,
     params: PartParams,
     /// The connection points in the drawing: where, and the outlet's number (none: the inlet side).
     ports: Vec<(Vec2, Option<usize>)>,
 }
 
 struct Run {
+    storey: u64,
     a: Vec2,
     b: Vec2,
 }
@@ -107,9 +111,9 @@ struct Graph {
     runs: Vec<Run>,
     parts: Vec<PartNode>,
     units: Vec<Unit>,
-    outdoors: Vec<(Handle, Footprint)>,
+    outdoors: Vec<(Handle, Footprint, u64)>,
     /// The pipe risers that have a refrigerant line, with their shafts.
-    risers: Vec<(Handle, PipeRiserParams, Vec<Vec2>)>,
+    risers: Vec<(Handle, PipeRiserParams, Vec<Vec2>, u64)>,
     tol: f64,
     mm: f64,
 }
@@ -135,37 +139,73 @@ struct Walk {
 }
 
 impl Graph {
-    /// Follows what is at `point`: the units whose outline holds it, the pipes that start there and the parts whose connection point is
+    /// Whether the shaft `k` stands for what is at `p` on `storey`: it holds it, and is on that storey or no shaft of that storey does.
+    fn serves(&self, k: usize, storey: u64, p: Vec2) -> bool {
+        let own = |r: &(Handle, PipeRiserParams, Vec<Vec2>, u64)| r.3 == storey;
+        self.risers
+            .get(k)
+            .is_some_and(|r| in_shaft(&r.2, p, self.tol) && (own(r) || !self.risers.iter().any(|o| own(o) && in_shaft(&o.2, p, self.tol))))
+    }
+
+    /// The run of another storey that goes on in the shaft `k` from `p` on `storey`: the nearest one not followed yet.
+    fn run_beyond(&self, k: usize, storey: u64, p: Vec2, w: &Walk) -> Option<usize> {
+        let outline = &self.risers.get(k)?.2;
+        let away = |r: &Run| [r.a, r.b].into_iter().filter(|e| in_shaft(outline, *e, self.tol)).map(|e| e.dist(p)).min_by(f64::total_cmp);
+        self.runs
+            .iter()
+            .enumerate()
+            .filter(|(i, r)| r.storey != storey && !w.seen_runs.get(*i).copied().unwrap_or(true))
+            .filter_map(|(i, r)| Some((i, away(r)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// Follows what is at `point` of `storey`: the units whose outline holds it, the pipes that start there and the parts whose connection point is
     /// there (entered by their inlet), as far down as there is anything.
-    fn below(&self, point: Vec2, w: &mut Walk, depth: usize) -> Below {
+    fn below(&self, (point, storey): (Vec2, u64), w: &mut Walk, depth: usize) -> Below {
         let mut out = Below::default();
         if depth > 500 || w.nodes > MAX_NODES {
             return out;
         }
         for (k, u) in self.units.iter().enumerate() {
-            if u.footprint.holds(point, self.tol) && !w.seen_units.get(k).copied().unwrap_or(true) {
+            if u.storey == storey && u.footprint.holds(point, self.tol) && !w.seen_units.get(k).copied().unwrap_or(true) {
                 if let Some(s) = w.seen_units.get_mut(k) {
                     *s = true;
                 }
                 out.units.push(k);
             }
         }
-        // A shaft with a refrigerant line: what the other floors serve is typed on the line (the next one not taken yet).
-        for (k, (_, riser, outline)) in self.risers.iter().enumerate() {
-            if !in_shaft(outline, point, self.tol) {
+        // A shaft with a refrigerant line: what the other floors serve is typed on the line (the next one not taken yet), or drawn on their storey.
+        let mut up: Vec<usize> = Vec::new();
+        for (k, (_, riser, ..)) in self.risers.iter().enumerate() {
+            if !self.serves(k, storey, point) {
                 continue;
             }
             let used = w.riser_used.get(k).copied().unwrap_or(usize::MAX);
             if let Some(line) = riser.lines.iter().filter(|l| l.service.is_refrigerant()).nth(used) {
-                out.extra += line.incoming.unwrap_or(0.0);
+                match line.incoming.filter(|v| *v > 0.0) {
+                    Some(v) => out.extra += v,
+                    None => up.extend(self.run_beyond(k, storey, point, w)),
+                }
                 if let Some(u) = w.riser_used.get_mut(k) {
                     *u += 1;
                 }
                 w.reached.push(k);
             }
         }
+        for k in up {
+            let Some(r) = self.runs.get(k) else { continue };
+            if let Some(s) = w.seen_runs.get_mut(k) {
+                *s = true;
+            }
+            w.nodes += 1;
+            let far = if r.a.dist(point) <= r.b.dist(point) { r.b } else { r.a };
+            let below = self.below((far, r.storey), w, depth + 1);
+            out.units.extend(below.units);
+            out.extra += below.extra;
+        }
         for (k, r) in self.runs.iter().enumerate() {
-            if w.seen_runs.get(k).copied().unwrap_or(true) {
+            if r.storey != storey || w.seen_runs.get(k).copied().unwrap_or(true) {
                 continue;
             }
             let far = if r.a.near(point, self.tol) {
@@ -179,12 +219,12 @@ impl Graph {
                 *s = true;
             }
             w.nodes += 1;
-            let below = self.below(far, w, depth + 1);
+            let below = self.below((far, r.storey), w, depth + 1);
             out.units.extend(below.units);
             out.extra += below.extra;
         }
         for (k, part) in self.parts.iter().enumerate() {
-            if w.seen_parts.get(k).copied().unwrap_or(true) {
+            if part.storey != storey || w.seen_parts.get(k).copied().unwrap_or(true) {
                 continue;
             }
             // Entered by an inlet: the part passes the refrigerant on to its outlets.
@@ -199,7 +239,7 @@ impl Graph {
             let (mut all, mut all_extra) = (Vec::new(), 0.0);
             for (at, outlet) in &part.ports {
                 if let Some(o) = outlet {
-                    let below = self.below(*at, w, depth + 1);
+                    let below = self.below((*at, storey), w, depth + 1);
                     all.extend(below.units.iter().copied());
                     all_extra += below.extra;
                     if !below.units.is_empty() || below.extra > 0.0 {
@@ -241,16 +281,16 @@ impl crate::Drawing {
             .unwrap_or_else(|| super::HvacUnits::of(self).mm_per_unit);
         let mut g = Graph { runs: Vec::new(), parts: Vec::new(), units: Vec::new(), outdoors: Vec::new(), risers: Vec::new(), tol: MEET_MM / mm, mm };
         for e in self.model.iter() {
-            if let Some((p, a, b)) = self.pipe_ends(e.handle).filter(|(p, ..)| p.service.is_refrigerant()) {
-                let _ = p;
-                g.runs.push(Run { a, b });
+            let storey = crate::storey_key(&e.common.xdata);
+            if let Some((_, a, b)) = self.pipe_ends(e.handle).filter(|(p, ..)| p.service.is_refrigerant()) {
+                g.runs.push(Run { storey, a, b });
             } else if let (EntityKind::Insert(i), Some(p)) =
                 (&e.kind, part_of(e).filter(|p| matches!(p.kind, PartKind::RefnetJoint | PartKind::RefnetHeader | PartKind::BranchBox)))
             {
                 let (s, c) = i.rotation.sin_cos();
                 let at = Vec2::new(i.insert.x, i.insert.y);
                 let ports = p.ports().into_iter().map(|q| (at + Vec2::new(q.at.x * c - q.at.y * s, q.at.x * s + q.at.y * c), q.outlet)).collect();
-                g.parts.push(PartNode { handle: e.handle, params: p, ports });
+                g.parts.push(PartNode { handle: e.handle, storey, params: p, ports });
             } else if let (EntityKind::Insert(i), Some(q)) = (&e.kind, equipment_of(e)) {
                 let footprint = Footprint {
                     centre: Vec2::new(i.insert.x, i.insert.y),
@@ -259,8 +299,16 @@ impl crate::Drawing {
                     half_width: q.units.to_units(q.width_mm) / 2.0,
                 };
                 match q.kind {
-                    k if k.is_refrigerant_outdoor() => g.outdoors.push((e.handle, footprint)),
-                    k if !(k.is_outdoor() || k.is_radiator() || k.is_heater() || k.is_rack() || k == EquipmentKind::Manifold || q.water.is_some()) => g.units.push(Unit { handle: e.handle, footprint, index: q.capacity_kw.unwrap_or(0.0) * INDEX_PER_KW }),
+                    k if k.is_refrigerant_outdoor() => g.outdoors.push((e.handle, footprint, storey)),
+                    k if !(k.is_outdoor()
+                        || k.is_radiator()
+                        || k.is_heater()
+                        || k.is_rack()
+                        || k == EquipmentKind::Manifold
+                        || q.water.is_some()) =>
+                    {
+                        g.units.push(Unit { handle: e.handle, storey, footprint, index: q.capacity_kw.unwrap_or(0.0) * INDEX_PER_KW })
+                    }
                     _ => {}
                 }
             } else if let (EntityKind::Insert(i), Some(a)) = (&e.kind, ahu_of(e)) {
@@ -272,14 +320,14 @@ impl crate::Drawing {
                         half_length: a.units.to_units(a.width_mm) / 2.0,
                         half_width: a.units.to_units(a.depth_mm) / 2.0,
                     };
-                    g.units.push(Unit { handle: e.handle, footprint, index: kw * INDEX_PER_KW });
+                    g.units.push(Unit { handle: e.handle, storey, footprint, index: kw * INDEX_PER_KW });
                 }
             }
             if g.runs.len() + g.parts.len() + g.units.len() > MAX_NODES {
                 return Err(super::invalid(format!("A refrigerant network is read {MAX_NODES} objects at a time at most.")));
             }
         }
-        g.risers = self.pipe_risers().into_iter().filter(|(_, r, _)| r.lines.iter().any(|l| l.service.is_refrigerant())).collect();
+        g.risers = self.pipe_shafts().into_iter().filter(|(_, r, ..)| r.lines.iter().any(|l| l.service.is_refrigerant())).collect();
         let mut walk = Walk {
             seen_runs: vec![false; g.runs.len()],
             seen_parts: vec![false; g.parts.len()],
@@ -290,12 +338,18 @@ impl crate::Drawing {
             nodes: 0,
         };
         let mut networks = Vec::new();
-        for (outdoor, foot) in &g.outdoors {
+        for (outdoor, foot, storey) in &g.outdoors {
             // The pipes that start on the outdoor unit, and the parts put right against it.
-            let mut starts: Vec<Vec2> = g.runs.iter().flat_map(|r| [r.a, r.b]).filter(|p| foot.holds(*p, g.tol)).collect();
+            let mut starts: Vec<Vec2> =
+                g.runs.iter().filter(|r| r.storey == *storey).flat_map(|r| [r.a, r.b]).filter(|p| foot.holds(*p, g.tol)).collect();
             starts.extend(
-                g.parts.iter().flat_map(|p| p.ports.iter().filter(|(_, o)| o.is_none()).map(|(at, _)| *at)).filter(|p| foot.holds(*p, g.tol)),
+                g.parts
+                    .iter()
+                    .filter(|p| p.storey == *storey)
+                    .flat_map(|p| p.ports.iter().filter(|(_, o)| o.is_none()).map(|(at, _)| *at))
+                    .filter(|p| foot.holds(*p, g.tol)),
             );
+            let starts: Vec<_> = starts.into_iter().map(|p| (p, *storey)).collect();
             networks.push(g.network(*outdoor, None, &starts, &mut walk));
         }
         // A riser that no outdoor unit reaches is where a network starts: its outdoor unit is on another floor.
@@ -303,14 +357,14 @@ impl crate::Drawing {
             if walk.riser_used.get(k).copied().unwrap_or(1) > 0 {
                 continue;
             }
-            let Some((handle, riser, outline)) = g.risers.get(k) else { continue };
-            let starts: Vec<Vec2> = g
+            let Some((handle, riser, ..)) = g.risers.get(k) else { continue };
+            let starts: Vec<(Vec2, u64)> = g
                 .runs
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !walk.seen_runs.get(*i).copied().unwrap_or(true))
-                .flat_map(|(_, r)| [r.a, r.b])
-                .filter(|p| in_shaft(outline, *p, g.tol))
+                .flat_map(|(_, r)| [(r.a, r.storey), (r.b, r.storey)])
+                .filter(|(p, storey)| g.serves(k, *storey, *p))
                 .collect();
             if starts.is_empty() {
                 continue;
@@ -332,7 +386,7 @@ impl crate::Drawing {
 
 impl Graph {
     /// The network that starts at `starts` (the ends of the pipes on the outdoor unit or in the shaft of a riser).
-    fn network(&self, outdoor: Handle, source_riser: Option<String>, starts: &[Vec2], w: &mut Walk) -> RefrigerantNetwork {
+    fn network(&self, outdoor: Handle, source_riser: Option<String>, starts: &[(Vec2, u64)], w: &mut Walk) -> RefrigerantNetwork {
         w.found.clear();
         w.reached.clear();
         let mut units: Vec<usize> = Vec::new();
@@ -354,7 +408,7 @@ impl Graph {
         } else if units.is_empty() && extra <= 0.0 {
             warnings.push("no indoor unit is reached from here".to_string());
         }
-        let mut risers: Vec<String> = w.reached.iter().filter_map(|k| self.risers.get(*k)).map(|(_, r, _)| r.name.clone()).collect();
+        let mut risers: Vec<String> = w.reached.iter().filter_map(|k| self.risers.get(*k)).map(|(_, r, ..)| r.name.clone()).collect();
         risers.sort();
         risers.dedup();
         let unit_handles = units.iter().filter_map(|k| self.units.get(*k)).map(|u| u.handle).collect();

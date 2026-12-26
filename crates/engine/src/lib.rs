@@ -534,6 +534,17 @@ impl Session {
         }
     }
 
+    /// The common properties of an object joined to the networks at `points`: on the current level, else on the level of what is there.
+    pub fn common_at(&self, points: &[cadcraft_geom::Vec2]) -> Common {
+        let mut common = self.current_common();
+        if let (true, Ok(d)) = (common.xdata.is_empty(), self.doc())
+            && let Some(level) = d.network_level_at(points)
+        {
+            common.xdata = cadcraft_doc::with_level(&common.xdata, &level);
+        }
+        common
+    }
+
     /// Add an entity to the current space with current properties.
     pub fn add_entity(&mut self, kind: EntityKind) -> Result<Handle> {
         self.add_entity_on(kind, None)

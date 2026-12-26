@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use cadcraft_geom::Vec2;
+
 use crate::{DocError, Drawing, Entity, Handle, RawTag, Result};
 
 /// Application name of the extended data that holds the level of an object.
@@ -99,6 +101,22 @@ pub fn same_level(a: Option<&str>, b: Option<&str>) -> bool {
         (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
         _ => false,
     }
+}
+
+/// What two objects of one storey have in common: a number made from their level's name, case ignored; 0 for those on no level. The ducts and
+/// pipes of two storeys drawn one above the other never meet, unless a riser holds both.
+pub fn storey_key(xdata: &[RawTag]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    level_in(xdata).map_or(0, |name| {
+        let mut h = std::hash::DefaultHasher::new();
+        name.to_lowercase().hash(&mut h);
+        h.finish().max(1)
+    })
+}
+
+/// Whether two objects ([`storey_key`] of each) stand on two different storeys: one on no level is on none in particular, and is apart from nothing.
+pub fn storeys_apart(a: u64, b: u64) -> bool {
+    a != b && a != 0 && b != 0
 }
 
 /// The level named in extended data.
@@ -230,6 +248,52 @@ impl Drawing {
     fn off_current_level(&self, e: &Entity) -> bool {
         let current = &self.level_view.current;
         !current.is_empty() && level_of(e).is_some_and(|n| !n.eq_ignore_ascii_case(current))
+    }
+
+    /// The level of the ducts, pipes and equipment at `points`, when they are all on one: what is joined to them stands on it too.
+    pub fn network_level_at(&self, points: &[Vec2]) -> Option<String> {
+        if self.levels.is_empty() {
+            return None;
+        }
+        let on_run = |p: &Vec2, a: Vec2, b: Vec2, reach: f64| {
+            let along = b - a;
+            let t = ((*p - a).dot(along) / along.dot(along).max(1e-18)).clamp(0.0, 1.0);
+            (a + along * t).dist(*p) <= reach
+        };
+        let touched = |e: &Entity| {
+            if let Some((p, a, b)) = self.duct_ends(e.handle) {
+                return points.iter().any(|q| on_run(q, a, b, p.units.to_units(p.plan_width_mm() / 2.0 + 5.0)));
+            }
+            if let Some((p, a, b)) = self.pipe_ends(e.handle) {
+                return points.iter().any(|q| on_run(q, a, b, p.units.to_units(p.plan_width_mm() / 2.0 + 5.0)));
+            }
+            let equipment = crate::ahu_of(e).is_some() || crate::equipment_of(e).is_some() || crate::ducted_terminal_of(e).is_some();
+            equipment && {
+                let bounds = crate::entity_bounds(self, e, 0);
+                points.iter().any(|q| bounds.contains(*q))
+            }
+        };
+        let mut found: Option<String> = None;
+        for e in self.model.iter().filter(|e| touched(e)) {
+            let level = level_of(e)?;
+            if found.as_ref().is_some_and(|f| !f.eq_ignore_ascii_case(&level)) {
+                return None;
+            }
+            found = Some(level);
+        }
+        found
+    }
+
+    /// The storeys the objects of `space` stand on ([`storey_key`]), each once, in the order they come.
+    pub(crate) fn storey_keys(&self, space: &crate::Space) -> Vec<u64> {
+        let mut out: Vec<u64> = Vec::new();
+        for e in self.space(space).into_iter().flat_map(|s| s.iter()) {
+            let k = storey_key(&e.common.xdata);
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        out
     }
 
     /// The extended data a new object takes: the current level's.

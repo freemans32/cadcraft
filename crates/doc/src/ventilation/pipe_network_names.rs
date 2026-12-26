@@ -7,7 +7,7 @@ use cadcraft_geom::Vec2;
 
 use super::pipe_riser::in_shaft;
 use super::{NetworkStyle, PartParams, PipeLeg, PipeParams, PipeService, invalid, part_of, pipe_riser_of, same_network};
-use crate::{Handle, Result};
+use crate::{Handle, Result, storey_key};
 
 /// How close two ends are to be one point, mm (as the networks are read for sizing).
 const MEET_MM: f64 = 15.0;
@@ -61,6 +61,7 @@ fn union(parent: &mut [usize], a: usize, b: usize) {
 
 struct RunInfo {
     handle: Handle,
+    storey: u64,
     params: PipeParams,
     a: Vec2,
     b: Vec2,
@@ -113,10 +114,10 @@ impl crate::Drawing {
         let runs: Vec<RunInfo> = self
             .model
             .iter()
-            .filter_map(|e| self.pipe_ends(e.handle).map(|(params, a, b)| (e.handle, params, a, b)))
-            .map(|(handle, params, a, b)| {
+            .filter_map(|e| self.pipe_ends(e.handle).map(|(params, a, b)| (e.handle, storey_key(&e.common.xdata), params, a, b)))
+            .map(|(handle, storey, params, a, b)| {
                 let tol = params.units.to_units(MEET_MM).max(0.75 * params.units.to_units(params.plan_width_mm()));
-                RunInfo { handle, params, a, b, tol }
+                RunInfo { handle, storey, params, a, b, tol }
             })
             .collect();
         if runs.len() > MAX_PIPES {
@@ -140,7 +141,7 @@ impl crate::Drawing {
                     for dy in -1..=1 {
                         for (j, other) in grid.get(&(kx + dx, ky + dy)).into_iter().flatten() {
                             let Some(o) = runs.get(*j) else { continue };
-                            if *j != i && o.params.service == r.params.service && other.near(end, r.tol.max(o.tol)) {
+                            if *j != i && o.storey == r.storey && o.params.service == r.params.service && other.near(end, r.tol.max(o.tol)) {
                                 union(&mut parent, i, *j);
                             }
                         }
@@ -156,7 +157,7 @@ impl crate::Drawing {
         for o in &outlines {
             let mut first_of: Vec<(PipeService, usize)> = Vec::new();
             for (i, r) in runs.iter().enumerate() {
-                if ![r.a, r.b].iter().any(|e| o.holds(*e, r.tol)) {
+                if o.storey != r.storey || ![r.a, r.b].iter().any(|e| o.holds(*e, r.tol)) {
                     continue;
                 }
                 match first_of.iter().find(|(s, _)| *s == r.params.service) {
@@ -207,9 +208,11 @@ impl crate::Drawing {
             let crate::EntityKind::Insert(ins) = &e.kind else { continue };
             let at = Vec2::new(ins.insert.x, ins.insert.y);
             let reach = part.units.to_units(part.length_mm.max(part.width_mm)) / 2.0;
+            let storey = storey_key(&e.common.xdata);
             let near = runs
                 .iter()
                 .enumerate()
+                .filter(|(_, r)| r.storey == storey)
                 .map(|(i, r)| (i, distance_to_segment(at, r.a, r.b), r.tol))
                 .filter(|(_, d, tol)| *d <= reach + *tol)
                 .min_by(|x, y| x.1.total_cmp(&y.1));
