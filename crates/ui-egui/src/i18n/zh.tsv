@@ -2408,3 +2408,25 @@ menu	View	视图
 	Scroll tabs left	向左滚动标签页
 	Scroll tabs right	向右滚动标签页
 	Layout from Template...	来自样板的布局...
+	A slab style is the list of the layers of a slab, from the top down: waterproofing, insulation, concrete… Pick a style in the list on the left to see it.	楼板样式是楼板各层的列表，自上而下：防水层、保温层、混凝土……在左侧列表中选择一个样式即可查看。
+	To make your own, click New style (copy of the selected one), name it, then change its layers and their thicknesses.	要创建自己的样式，请单击“新建样式（所选样式的副本）”，为其命名，然后更改各层及其厚度。
+	The U is worked out from the layers, as a floor and as a roof. If it says U not known, the name of a layer does not say its material: name it concrete, mineral wool, polyurethane…	U 值根据各层计算，分别按楼面和屋面给出。如果显示 U 未知，说明某层的名称没有说明材料：请命名为混凝土、矿棉、聚氨酯……
+	Click Apply: every slab of the drawing that has this style is redrawn with it.	单击“应用”：图形中使用此样式的所有楼板都会随之重绘。
+	To give a style to a slab, select the slab and choose its Style in Properties. The heating load then uses its layers.	要为楼板指定样式，请选择楼板并在“特性”中选择其样式。供暖热负荷随后会使用其各层。
+	Click the points along the wall: one length is drawn per segment, and the elbows, tees and end caps are drawn by themselves.	沿墙单击各点：每段绘制一节线槽，弯头、三通和端盖会自动绘制。
+	At the command line, Size changes the width and the height (80×60 for air conditioning and 60×40 for cables to start with).	在命令行中，“尺寸”可更改宽度和高度（初始值：空调为 80×60，电缆为 60×40）。
+	Vertical makes a length that rises or drops at the last point.	“垂直”会在最后一点处绘制上升或下降的一节。
+	Open a copy of the plan. The window reads its layers and its blocks: walls, doors, ducts, pipes, terminals, units…	打开图纸的副本。窗口会读取其图层和图块：墙、门、风管、水管、风口、设备……
+	Automatic conversion: what is sure is already ticked. Look at what is listed as doubtful, tick what is right, then click Convert.	自动转换：确定的内容已勾选。请查看列为可疑的内容，勾选正确的，然后单击“转换”。
+	Set in detail, then Runs: one by one: click a duct or a pipe on the plan to convert it alone; click others to add them, Shift+click to take one back.	“详细设置”，然后“逐段”：在图纸上单击一段风管或水管即可单独转换；单击其他段可添加，Shift+单击可取消。
+	Ctrl+Z undoes the conversion. The Guide button of the window explains everything in detail.	Ctrl+Z 可撤消转换。窗口中的“指南”按钮有详细说明。
+	Draw the walls, the windows and the rooms first (Space), and say in the Properties of each room whether it is heated and to what temperature.	先绘制墙、窗和房间（空间），并在每个房间的“特性”中说明是否供暖以及温度。
+	Give the outside temperature of the site, and what is above and below the rooms. The year is used only for the parts whose layers are not known.	给出当地的室外温度，以及房间上方和下方的情况。年份仅用于各层未知的围护结构。
+	The first table shows each part that loses heat, with its area, its layers, its U and where that U comes from. What is in the warning colour is to be checked.	第一个表格显示每个散热的围护结构及其面积、构造、U 值和 U 值来源。以警告颜色显示的内容需要核实。
+	Calculate and write on the rooms puts the watts on each room. You can then place the radiators or the heated floor, and save the report.	“计算并写入房间”会将瓦数写到每个房间。然后可以布置散热器或地暖，并保存报告。
+	Draw the walls, the windows and the rooms first (Space). The north of the drawing matters: it says which facade has the sun, and when.	先绘制墙、窗和房间（空间）。图纸的北向很重要：它决定哪个立面有日照以及何时有日照。
+	Give the month and the hours of occupation. The sun, the occupants, the lighting, the equipment and the fresh air are added up hour by hour.	给出月份和使用时段。日照、人员、照明、设备和新风会逐小时累加。
+	Each room's peak sizes its indoor unit; the building's sizes the outdoor unit.	各房间的峰值用于选择室内机；建筑的峰值用于选择室外机。
+	Click the wired remote control or the thermostat, then the points of the run up to its unit, and press Enter.	单击有线遥控器或温控器，然后单击直到其设备的路径各点，再按 Enter。
+	The cable is pink: it is neither a bus (violet) nor a power cable.	该电缆为粉色：既不是总线（紫色），也不是动力电缆。
+	Its type and its section are changed in Properties; the electrical quantities count its length.	其类型和截面可在“特性”中更改；电气工程量会统计其长度。
