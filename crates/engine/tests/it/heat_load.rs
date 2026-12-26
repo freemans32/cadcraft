@@ -165,3 +165,17 @@ fn the_units_recovery_is_counted_until_one_is_typed() {
     assert_eq!(from(&mut s, json!({})), (0.0, None));
     assert!(s.execute("ahuedit", &json!({"handle": h.hex(), "recovery": 80})).is_err());
 }
+
+#[test]
+fn a_rooms_own_emitters_are_chosen_and_given_back_by_spaceedit() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let room = json!({"points": [[0, 0], [2000, 0], [2000, 1500], [0, 1500]], "name": "WC", "use": "wc", "ceilingHeight": 2.5});
+    let h = s.execute("spaceadd", &room).unwrap()["handle"].clone();
+    s.execute("spaceedit", &json!({"handles": [h], "emitter": "electric"})).unwrap();
+    let own = s.execute("heatload", &json!({})).unwrap();
+    assert_eq!(own["rooms"][0]["ownEmitter"], "electric");
+    assert!(own["rooms"][0]["emitter"]["electricW"].as_f64().unwrap() > 0.0);
+    s.execute("spaceedit", &json!({"handles": [h], "emitter": null})).unwrap();
+    assert!(s.execute("heatload", &json!({})).unwrap()["rooms"][0]["ownEmitter"].is_null());
+}

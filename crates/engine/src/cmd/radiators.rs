@@ -52,7 +52,11 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let d = s.doc()?;
     let mut load = d.heat_load(&d.heat_load).map_err(|e| bad(CMD, e.to_string()))?;
-    load.rooms.retain(|r| only.as_ref().map_or_else(|| scope.has(d, r.handle), |o| o.contains(&r.handle)));
+    let whole = load.clone();
+    load.rooms.retain(|r| match &only {
+        Some(o) => o.contains(&r.handle),
+        None => scope.has(d, r.handle) && whole.takes(r, cadcraft_doc::EmitterKind::Radiators),
+    });
     // The radiators are asked for whatever the emitters of the settings are.
     let mut settings = load.settings.emitters;
     settings.kind = cadcraft_doc::EmitterKind::Radiators;

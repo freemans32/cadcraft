@@ -163,6 +163,21 @@ pub enum EmitterKind {
     Underfloor,
     /// The air units proposed with the cooling load.
     Units,
+    /// An electric radiator on the wall.
+    Electric,
+}
+
+impl EmitterKind {
+    pub const ALL: [EmitterKind; 4] = [EmitterKind::Radiators, EmitterKind::Underfloor, EmitterKind::Units, EmitterKind::Electric];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EmitterKind::Radiators => "Radiators",
+            EmitterKind::Underfloor => "Underfloor heating",
+            EmitterKind::Units => "Air units",
+            EmitterKind::Electric => "Electric radiator",
+        }
+    }
 }
 
 /// The emitters and the water they are fed with.
@@ -190,6 +205,9 @@ pub struct EmitterNeed {
     /// A heated floor: what each m² gives (85 % of the floor covered), W/m², and the floor's surface temperature for it, °C.
     pub floor_w_m2: Option<f64>,
     pub floor_surface_c: Option<f64>,
+    /// An electric radiator: the power it needs, W.
+    #[serde(default)]
+    pub electric_w: Option<f64>,
     /// Whether the emitters can give the load: water warmer than the room, a floor no warmer than 29 °C.
     pub enough: bool,
 }
@@ -215,6 +233,7 @@ pub fn emitter_need(e: &Emitters, load_w: f64, area_m2: f64, inside_c: f64) -> E
             EmitterNeed { floor_w_m2: Some(q), floor_surface_c: Some(surface), enough: surface <= FLOOR_SURFACE_MAX_C, ..EmitterNeed::default() }
         }
         EmitterKind::Units => EmitterNeed { enough: true, ..EmitterNeed::default() },
+        EmitterKind::Electric => EmitterNeed { electric_w: Some(load_w), enough: true, ..EmitterNeed::default() },
     }
 }
 
@@ -830,6 +849,9 @@ pub struct RoomLoad {
     pub total_w: f64,
     /// What its emitters must give.
     pub emitter: EmitterNeed,
+    /// The emitters chosen for this room alone; `None`: those of the settings.
+    #[serde(default)]
+    pub own_emitter: Option<EmitterKind>,
 }
 
 impl RoomLoad {
@@ -868,6 +890,22 @@ pub struct HeatLoad {
 }
 
 impl HeatLoad {
+    /// Whether room `r` is one for emitters of `kind`, which are being placed: the rooms that want them; when no room does (they are
+    /// asked for by name), every room that chose no other.
+    pub fn takes(&self, r: &RoomLoad, kind: EmitterKind) -> bool {
+        let wanted = self.settings.emitters.kind == kind || self.rooms.iter().any(|o| o.own_emitter == Some(kind));
+        match r.own_emitter {
+            Some(own) => own == kind,
+            None => !wanted || self.settings.emitters.kind == kind,
+        }
+    }
+
+    /// The heating the air units are asked for, W, of a dwelling or of all: not the rooms that chose to be heated otherwise.
+    pub fn units_w(&self, dwelling: Option<&str>) -> f64 {
+        let fed = |r: &&RoomLoad| r.own_emitter.is_none_or(|k| k == EmitterKind::Units);
+        self.rooms.iter().filter(fed).filter(|r| dwelling.is_none_or(|d| r.dwelling == d)).map(|r| r.total_w).sum()
+    }
+
     /// Whether the roof, and the floor, are left out of the losses without anybody having said that they lose nothing: as
     /// [`HeatLoadSettings::not_counted`], less what is under a drawn roof or a heated room of another storey.
     pub fn not_counted(&self) -> (bool, bool) {
@@ -1008,6 +1046,7 @@ impl crate::Drawing {
                 volume_m3: volume,
                 inside_c: inside,
                 delta_t: dt,
+                own_emitter: p.options.emitter,
                 ..RoomLoad::default()
             };
             if let Some((_, env)) = envelopes.next() {
@@ -1091,7 +1130,8 @@ impl crate::Drawing {
             }
             r.reheat_w = s.reheat_w_m2 * area;
             r.total_w = r.walls_w + r.windows_w + r.doors_w + r.unheated_w + r.cooler_w + r.roof_w + r.floor_w + r.bridges_w + r.air_w + r.reheat_w;
-            r.emitter = emitter_need(&s.emitters, r.total_w, area, inside);
+            let emitters = Emitters { kind: r.own_emitter.unwrap_or(s.emitters.kind), ..s.emitters };
+            r.emitter = emitter_need(&emitters, r.total_w, area, inside);
             if !r.dwelling.is_empty() {
                 match out.dwellings.iter_mut().find(|x| x.name == r.dwelling) {
                     Some(x) => {

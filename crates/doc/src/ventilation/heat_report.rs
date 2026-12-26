@@ -178,8 +178,8 @@ impl Report<'_> {
         push("Warm-up after setback", round(s.reheat_w_m2, 1), "W/m²", or_start(s.reheat_w_m2 != start.reheat_w_m2));
         push("Share lost to an unheated room (b)", round(s.unheated_b, 2), "", or_start(s.unheated_b != start.unheated_b));
         let (e, e0) = (&s.emitters, &start.emitters);
-        push("Emitters", word(emitter(e.kind)), "", or_start(e.kind != e0.kind));
-        if e.kind != EmitterKind::Units {
+        push("Emitters", word(e.kind.label()), "", or_start(e.kind != e0.kind));
+        if matches!(e.kind, EmitterKind::Radiators | EmitterKind::Underfloor) {
             push("Water, flow", round(e.flow_c, 1), "°C", or_start(e.flow_c != e0.flow_c));
             push("Water, return", round(e.return_c, 1), "°C", or_start(e.return_c != e0.return_c));
         }
@@ -233,6 +233,8 @@ impl Report<'_> {
             "Warm-up (W)",
             "Total (W)",
             "W/m²",
+            "Emitters",
+            "Electric radiator (W)",
             "Radiators, catalogue power at ΔT 50 (W)",
             "Heated floor (W/m²)",
             "The emitters are enough",
@@ -263,6 +265,8 @@ impl Report<'_> {
                 w(r.reheat_w),
                 w(r.total_w),
                 w(r.w_per_m2()),
+                C::text(self.t(r.own_emitter.unwrap_or(self.heat.settings.emitters.kind).label())),
+                r.emitter.electric_w.map_or(C::Empty, w),
                 r.emitter.radiators_dt50_w.map_or(C::Empty, w),
                 r.emitter.floor_w_m2.map_or(C::Empty, w),
                 C::text(self.t(if r.emitter.enough { "Yes" } else { "No" })),
@@ -348,14 +352,6 @@ fn insulation(i: Insulation) -> &'static str {
         Insulation::None => "None",
         Insulation::Inside => "Inside",
         Insulation::Outside => "Outside",
-    }
-}
-
-fn emitter(e: EmitterKind) -> &'static str {
-    match e {
-        EmitterKind::Radiators => "Radiators",
-        EmitterKind::Underfloor => "Underfloor heating",
-        EmitterKind::Units => "Air units",
     }
 }
 
@@ -475,6 +471,8 @@ const WORDS: &[(&str, &str)] = &[
     ("Warm-up after setback", "Relance après réduit"),
     ("Share lost to an unheated room (b)", "Coefficient b vers un local non chauffé"),
     ("Emitters", "Émetteurs"),
+    ("Electric radiator", "Radiateur électrique"),
+    ("Electric radiator (W)", "Radiateur électrique (W)"),
     ("Radiators", "Radiateurs"),
     ("Underfloor heating", "Plancher chauffant"),
     ("Air units", "Unités à air"),

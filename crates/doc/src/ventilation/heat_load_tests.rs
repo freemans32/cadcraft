@@ -217,6 +217,24 @@ fn the_air_leaking_in_follows_the_period_until_it_is_typed() {
     assert!(!before.infiltration_by_period);
 }
 
+/// A room heated by its own electric radiator is out of what the air units are asked for; the others are as before.
+#[test]
+fn a_room_with_its_own_electric_radiator_is_not_asked_of_the_air_units() {
+    let mut d = row();
+    let settings = HeatLoadSettings::default();
+    let before = d.heat_load(&settings).unwrap();
+    let mut p = crate::space_of(d.model.iter().find(|e| crate::space_of(e).is_some_and(|p| p.name == "A")).unwrap()).unwrap();
+    let h = before.rooms.iter().find(|r| r.name == "A").unwrap().handle;
+    p.options.emitter = Some(EmitterKind::Electric);
+    d.regenerate_space(h, &p).unwrap();
+    let after = d.heat_load(&settings).unwrap();
+    let a = named(&after, "A");
+    assert_eq!((a.total_w, a.emitter.electric_w), (named(&before, "A").total_w, Some(a.total_w)));
+    assert!(after.units_w(None) < before.units_w(None));
+    assert!((before.units_w(None) - after.units_w(None) - a.total_w).abs() < 1e-6);
+    assert!(after.takes(a, EmitterKind::Electric) && !after.takes(a, EmitterKind::Radiators));
+}
+
 /// A bathroom warmer than the room beside it loses through the wall between them; the other gains nothing for it.
 #[test]
 fn a_warmer_room_loses_to_the_cooler_one_beside_it() {
