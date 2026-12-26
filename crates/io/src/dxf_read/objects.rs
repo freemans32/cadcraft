@@ -505,6 +505,7 @@ impl<'a> Objects<'a> {
         // The drawing's wall styles.
         if let Some(styles) = self.xrecord_text(crate::dxf_ext::WALL_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_wall_styles(&t)) {
             d.wall_styles = styles;
+            d.wall_styles.iter_mut().for_each(cadcraft_doc::update_supplied_wall_style);
         }
         if let Some(styles) = self.xrecord_text(crate::dxf_ext::SLAB_STYLES_KEY).and_then(|t| crate::dxf_ext::parse_wall_styles(&t)) {
             d.slab_styles = styles;
