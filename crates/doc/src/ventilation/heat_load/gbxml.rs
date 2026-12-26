@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use cadcraft_geom::Vec2;
 
 use super::slab_cover::Cover;
-use super::{FloorOver, Frame, Glazing, HeatRoof, LayerResistance, OpeningHeat, OpeningThermal, Rooms, Slabs, Walls, layer_resistance, shoelace};
+use super::{FloorOver, Frame, Glazing, HeatRoof, LayerResistance, OpeningHeat, OpeningThermal, Rooms, Slabs, Walls, component_resistance, shoelace};
 use crate::ventilation::{SpaceParams, invalid};
 use crate::{Drawing, OpeningKind, OpeningParams, Result, level_of};
 
@@ -119,7 +119,7 @@ impl Constructions {
         // A membrane has no thickness and resists nothing.
         for (n, l) in layers.into_iter().filter(|l| l.thickness > 0.0).enumerate() {
             let own = format!("{id}-{n}");
-            let resists = match layer_resistance(&l.name) {
+            let resists = match component_resistance(l) {
                 Some(LayerResistance::Conductivity(v)) => format!("<Conductivity unit=\"WPerMeterK\">{}</Conductivity>", num(v)),
                 Some(LayerResistance::Fixed(r)) => format!("<R-value unit=\"SquareMeterKPerW\">{}</R-value>", num(r)),
                 Some(LayerResistance::PerMm(r)) => format!("<R-value unit=\"SquareMeterKPerW\">{}</R-value>", num(r * l.thickness)),

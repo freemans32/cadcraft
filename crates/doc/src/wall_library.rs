@@ -7,9 +7,14 @@
 
 use cadcraft_color::{Color, Rgb};
 
-use crate::wall::{ComponentFunction, WallComponent, WallStyle};
+use crate::wall::{ComponentFunction, Insulant, WallComponent, WallStyle};
 
 use ComponentFunction::{AirGap, Finish, Insulation, Membrane, Structure};
+
+/// `c`, said to be of insulant `kind` where its name would not tell.
+fn of(kind: Insulant, c: WallComponent) -> WallComponent {
+    WallComponent { insulant: Some(kind), ..c }
+}
 
 /// The colour of the timber studs in plan, and of the metal ones.
 const WOOD: Color = Color::True(Rgb(176, 130, 80));
@@ -201,8 +206,8 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
                 c("Timber cladding", 22.0, Finish).hatched("ANSI32", 1.0),
                 battens(27.0),
                 c("OSB", 12.0, Structure).hatched("ANSI33", 0.5),
-                c("Studs 145 + wood fibre", 145.0, Insulation).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD).railed(2, 2, 6000.0),
-                c("Wood fibre 45 in the metal studs", 45.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0),
+                of(Insulant::WoodFibre, c("Studs 145 + wood fibre", 145.0, Insulation)).hatched("ZIGZAG", 8.0).framed(45.0, 575.0, Some(3000.0), WOOD).railed(2, 2, 6000.0),
+                of(Insulant::WoodFibre, c("Wood fibre 45 in the metal studs", 45.0, Insulation)).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0),
                 plasterboard(),
             ],
         ),
@@ -251,7 +256,7 @@ pub fn standard_wall_layers() -> Vec<WallComponent> {
         c("Raw earth", 300.0, Structure).hatched("EARTH", 8.0),
         c("Glass wool", 120.0, Insulation).hatched("ZIGZAG", 8.0),
         c("Mineral wool", 100.0, Insulation).hatched("ZIGZAG", 8.0).pieces(1200.0, 600.0, 5.0),
-        c("Wood fibre", 100.0, Insulation).hatched("ZIGZAG", 8.0),
+        of(Insulant::WoodFibre, c("Wood fibre", 100.0, Insulation)).hatched("ZIGZAG", 8.0),
         c("EPS insulation", 100.0, Insulation).hatched("DOTS", 8.0).pieces(1200.0, 1000.0, 5.0),
         c("Plasterboard BA13", 13.0, Finish).returning(),
         c("Plasterboard BA18", 18.0, Finish).returning(),

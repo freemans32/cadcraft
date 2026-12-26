@@ -131,6 +131,68 @@ pub struct WallComponent {
     /// The pieces a layer is built from (a hollow brick, a block, a sheet of plasterboard, an insulation panel), counted by the takeoff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pieces: Option<PieceSpec>,
+    /// What insulates the layer (what is between its studs, for a framed one), when it was chosen; else its name says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insulant: Option<Insulant>,
+    /// Its λ, W/(m.K), when it was typed: before all the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lambda: Option<f64>,
+}
+
+/// The insulants a layer can be said to be of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Insulant {
+    GlassWool,
+    RockWool,
+    Eps,
+    Xps,
+    Polyurethane,
+    WoodFibre,
+    Cellulose,
+    Cork,
+    /// Nothing between the studs.
+    AirGap,
+}
+
+impl Insulant {
+    pub const ALL: [Insulant; 9] = [
+        Insulant::GlassWool,
+        Insulant::RockWool,
+        Insulant::Eps,
+        Insulant::Xps,
+        Insulant::Polyurethane,
+        Insulant::WoodFibre,
+        Insulant::Cellulose,
+        Insulant::Cork,
+        Insulant::AirGap,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Insulant::GlassWool => "Glass wool",
+            Insulant::RockWool => "Rock wool",
+            Insulant::Eps => "Expanded polystyrene",
+            Insulant::Xps => "Extruded polystyrene",
+            Insulant::Polyurethane => "Polyurethane",
+            Insulant::WoodFibre => "Wood fibre",
+            Insulant::Cellulose => "Cellulose wadding",
+            Insulant::Cork => "Cork",
+            Insulant::AirGap => "None (air gap)",
+        }
+    }
+
+    /// Its usual λ, W/(m.K), an order of magnitude to check against the product; `None` for the air gap, which has a resistance of its own.
+    pub fn lambda(self) -> Option<f64> {
+        match self {
+            Insulant::GlassWool | Insulant::RockWool => Some(0.035),
+            Insulant::Eps | Insulant::WoodFibre => Some(0.038),
+            Insulant::Xps | Insulant::Polyurethane => Some(0.029),
+            Insulant::Cellulose => Some(0.039),
+            Insulant::Cork => Some(0.040),
+            Insulant::AirGap => None,
+        }
+    }
 }
 
 impl WallComponent {
@@ -155,6 +217,8 @@ impl WallComponent {
             returns_at_openings: false,
             studs: None,
             pieces: None,
+            insulant: None,
+            lambda: None,
         }
     }
     /// The same component hatched with `pattern` at `scale`.
@@ -243,6 +307,9 @@ impl WallStyle {
             }
             if !c.thickness.is_finite() || c.thickness < 0.0 || c.thickness > MAX_WALL_SIZE_MM {
                 return Err(invalid(format!("Component \"{n}\": the thickness must be 0 to {MAX_WALL_SIZE_MM} mm.")));
+            }
+            if c.lambda.is_some_and(|l| !(0.001..=500.0).contains(&l)) {
+                return Err(invalid(format!("Component \"{n}\": λ is 0.001 to 500 W/(m.K).")));
             }
             if (c.thickness == 0.0) != (c.function == ComponentFunction::Membrane) {
                 return Err(invalid(format!("Component \"{n}\": only a membrane has no thickness, and a membrane has none.")));

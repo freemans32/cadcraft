@@ -6,6 +6,8 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 26 décembre
 
+- **Type d'isolant au choix** : styles de murs, dalles et toits proposent l'isolant dans une liste, avec le λ modifiable, au lieu de le deviner du nom. La fibre de bois des styles fournis comptait comme du bois plein (λ 0,13) : les murs dessinés désormais avec ces styles sont comptés à 0,038.
+- **Relance après réduit dans une liste** : le bilan la propose par usage (continu 0, léger réduit 10, réduit marqué 18 W/m²), le nombre reste modifiable.
 - **Laine dans toutes les cloisons à montants** : « Cloison 98/48 » avait ses montants vides. Corrigée, et mise à jour à l'ouverture d'un dessin où elle est restée telle que fournie (le remplissage des murs déjà posés apparaît quand ils sont rejoints).
 - **Note « Plancher bas » du bilan** : le « au lieu de » est maintenant le U des dalles dessinées sans le sol, et non plus la valeur du tableau. Les watts ne changent pas.
 - **Portes et volets** : 7 styles de porte de plus (coulissante en applique, va-et-vient, lanières, enroulable, sectionnelle plafond et latérale, basculante non débordante), épaisseur de vantail, et un volet par ouverture (10 types, ouverture et hauteur de coffre), avec sections dans l'onglet Architecture et colonne « Volet » au métré. Dessin en plan seulement ; la 3D est à l'agent 3D.

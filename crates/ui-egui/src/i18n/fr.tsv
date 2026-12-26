@@ -7061,3 +7061,18 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	Sectional	Sectionnelle
 	Side sectional	Sectionnelle latérale
 	Tilting inside	Basculante non débordante
+	Warm-up, by how the heating is run	Relance, selon la conduite du chauffage
+	Heating kept on, or restarted ahead	Chauffage continu, ou relance programmée en avance
+	Light setback at night (2 to 3 °C)	Léger réduit la nuit (2 à 3 °C)
+	Deep setback or weekend off, short restart	Réduit marqué ou week-end coupé, relance courte
+	Another value	Autre valeur
+	The warm-up is the power added to bring a room back to temperature after its heating was lowered. These are orders of magnitude, to check in NF EN 12831 and NF P52-612/CN.	La relance est la puissance ajoutée pour ramener une pièce en température après un réduit. Ce sont des ordres de grandeur, à vérifier dans les normes NF EN 12831 et NF P52-612/CN.
+	Rock wool	Laine de roche
+	Expanded polystyrene	Polystyrène expansé
+	Extruded polystyrene	Polystyrène extrudé
+	Cellulose wadding	Ouate de cellulose
+	Cork	Liège
+	None (air gap)	Aucun (lame d'air)
+	Another insulant	Autre isolant (λ saisi)
+	From the name	D'après le nom
+	What insulates this layer, between its studs when it has some. The λ are orders of magnitude, to check against the product.	L'isolant de cette couche, entre ses montants quand elle en a. Les λ sont des ordres de grandeur, à vérifier sur le produit.

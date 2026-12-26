@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{points, bulges? (one per segment, as in a polyline: 0 straight, the tangent of a quarter of the arc's angle, at most 1 in absolute value, positive turning left) | centres? (one per segment: [x, y], the centre of its arc, the arc turning the short way round, or null for a straight one), closed?, style?, justification?: left|center|right, height? (mm)} → {handle}")
             .interactive(|s| Ok(Box::new(WallAddM::new(s)))),
         CommandSpec::new("wallstyleedit", "Wall Styles", run_wallstyleedit).params(
-            "{} → {styles, current} | {name, description?, components?: [{name, thickness (mm), pattern?, patternScale?, \
+            "{} → {styles, current} | {name, description?, components?: [{name, thickness (mm), insulant? (glassWool|rockWool|eps|xps|polyurethane|woodFibre|cellulose|cork|airGap), lambda? (W/(m.K), before the insulant and the name), pattern?, patternScale?, \
              patternAngle?, color?, priority?, function?: structure|insulation|finish|membrane|airGap, returnsAtOpenings?, studs? ({widthMm, spacingMm, lengthMm? (default: the wall's height), color?, doubled? (true: two side by side), doubleAboveMm? (doubled when the wall is higher than this)})}], \
              defaultHeight? (mm), copyFrom?} → {style, regenerated, kept} | {delete: name} | {name, rename: newName}",
         ),

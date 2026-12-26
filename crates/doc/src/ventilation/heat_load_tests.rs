@@ -186,6 +186,24 @@ fn the_u_of_a_drawn_floor_before_the_ground_is_that_of_its_slab() {
     assert!(without > with_ground, "{without} {with_ground}");
 }
 
+/// The insulant chosen, or the λ typed, is counted whatever the layer is called.
+#[test]
+fn the_u_of_a_partition_follows_the_insulant_chosen_not_the_name_of_its_layer() {
+    let style = |core: &dyn Fn(&mut crate::WallComponent)| {
+        let mut s = standard_wall_styles().into_iter().find(|s| s.name == "Partition 72/48").unwrap();
+        for c in s.components.iter_mut().filter(|c| c.studs.is_some()) {
+            c.name = "Studs 48".into();
+            core(c);
+        }
+        crate::wall_style_u(&s).unwrap()
+    };
+    let named_only = style(&|_| {});
+    let wool = style(&|c| c.insulant = Some(crate::Insulant::GlassWool));
+    let empty = style(&|c| c.insulant = Some(crate::Insulant::AirGap));
+    let typed = style(&|c| (c.insulant, c.lambda) = (Some(crate::Insulant::GlassWool), Some(0.02)));
+    assert!(typed < wool && wool < empty && wool < named_only, "{typed} {wool} {empty} {named_only}");
+}
+
 /// A bathroom warmer than the room beside it loses through the wall between them; the other gains nothing for it.
 #[test]
 fn a_warmer_room_loses_to_the_cooler_one_beside_it() {
