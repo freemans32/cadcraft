@@ -647,6 +647,7 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
     }
     if app.session.state().is_ok_and(|st| st.space == cadcraft_doc::Space::Model) {
         tints::paint(&mut app.canvas, painter, &xf, app.session.active, Color32::from_rgb(bg.0, bg.1, bg.2));
+        tints::paint_runs(&app.canvas, painter, &xf);
     }
     if let Some(vp) = &active_vp {
         // The active viewport: a heavy border, highlights in model units clipped to it.
@@ -1250,6 +1251,11 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                         continue;
                     }
                     app.cmd.options = None;
+                }
+                // The conversion window choosing runs one by one: the press is on a run, not on an object.
+                if crate::convertdlg::plan_click(app, xf.to_world(pos), f64::from(press::TOLERANCE) / xf.scale, m.shift) {
+                    app.canvas.press = Some(press::Press::new(pos, false));
+                    continue;
                 }
                 // Selection cycling: the press picks a row of the open list, or opens the list over
                 // overlapping objects (#1149). Its release must not count again.

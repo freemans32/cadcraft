@@ -10,6 +10,7 @@ mod accessory;
 mod addresses;
 mod cable_tray;
 mod cable_types;
+mod ceiling_rooms;
 mod circuit_legend;
 mod control;
 mod control_report;

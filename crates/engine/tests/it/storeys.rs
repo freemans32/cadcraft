@@ -449,3 +449,29 @@ fn a_count_is_about_the_current_level_or_each_level_apart() {
     assert!(told(&run(&mut both, "circuitcheck", json!({}))) && !told(&run(&mut one, "circuitcheck", json!({}))));
     assert!(both.doc().unwrap().model == before.model, "a count changes nothing");
 }
+
+/// The definition of a block two storeys share is not changed from one of them.
+#[test]
+fn set_by_layer_keeps_the_blocks_of_the_other_storey() {
+    let mut s = building();
+    on(&mut s, "Ground");
+    let made = run(&mut s, "airterminaladd", json!({"at": [2000, 2000], "flow": 120}));
+    run(&mut s, "copy", json!({"handles": made["handles"], "from": [0, 0], "to": [0, 100]}));
+    let copy = s.doc().unwrap().model.iter().last().unwrap().handle.hex();
+    run(&mut s, "levelset", json!({"handle": copy, "level": "First"}));
+    let of = |e: &&std::sync::Arc<cadcraft_doc::Entity>| level_of(e).as_deref() == Some("Ground");
+    let here: Vec<String> = s.doc().unwrap().model.iter().filter(of).map(|e| e.handle.hex()).collect();
+    let block = |s: &Session| {
+        let d = s.doc().unwrap();
+        let cadcraft_doc::EntityKind::Insert(i) = &d.model.iter().next().unwrap().kind else { panic!() };
+        format!("{:?}", d.block(&i.block))
+    };
+    let blocks: std::collections::BTreeSet<String> =
+        s.doc().unwrap().model.iter().filter_map(|e| if let cadcraft_doc::EntityKind::Insert(i) = &e.kind { Some(i.block.clone()) } else { None }).collect();
+    let was = block(&s);
+    let r = run(&mut s, "setbylayer", json!({ "handles": here }));
+    assert_eq!((blocks.len(), block(&s) == was, r["blocksShared"].as_u64()), (1, true, Some(1)), "{r}");
+    on(&mut s, "");
+    run(&mut s, "setbylayer", json!({ "handles": here }));
+    assert_ne!(block(&s), was, "all the levels shown");
+}

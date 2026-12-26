@@ -1,18 +1,20 @@
 //! What is chosen in the drawing and in the window follows one another.
 
 use super::auto::ShownRun;
-use super::{Tab, colors, ticked_changed};
+use super::{ConvertDlgState, Row, Tab, colors, refresh, ticked_changed};
 use crate::CadApp;
 use cadcraft_doc::EntityKind;
+use cadcraft_geom::Vec2;
 use serde_json::Value;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Show on the drawing what is ticked: in colours on the automatic tab, selected on the others, where the selection is what ticks.
+/// Show on the drawing what is ticked: in colours on the automatic tab, selected on the layers and blocks tabs, where the selection is what
+/// ticks. (On the runs tab only the runs kept one by one show: [`kept_runs`].)
 pub(super) fn highlight(app: &mut CadApp) {
-    let (auto, on) = app.convert_dlg.as_ref().map_or((false, false), |st| (st.tab == Tab::Auto, !st.plain));
-    colors::show(app, auto && on);
-    select_ticked(app, !auto);
+    let (tab, on) = app.convert_dlg.as_ref().map_or((Tab::Auto, false), |st| (st.tab, !st.plain));
+    colors::show(app, tab == Tab::Auto && on);
+    select_ticked(app, matches!(tab, Tab::Layers | Tab::Blocks));
 }
 
 /// Select the objects of the ticked layers and blocks on the drawing, or nothing.
@@ -48,7 +50,7 @@ pub(super) fn select_ticked(app: &mut CadApp, on: bool) {
 pub(super) fn follow_selection(app: &mut CadApp) {
     let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
     let Some(st) = app.convert_dlg.as_mut() else { return };
-    if now.is_empty() || now == st.shown {
+    if now.is_empty() || now == st.shown || st.tab == Tab::Runs {
         return;
     }
     let Ok(d) = app.session.doc() else { return };
@@ -71,49 +73,149 @@ pub(super) fn follow_selection(app: &mut CadApp) {
         st.picked_blocks = by_name;
     } else {
         let layers = picked.iter().map(|e| e.common.layer.clone()).filter(|n| st.rows.iter().any(|r| &r.name == n));
-        if st.tab == Tab::Runs {
-            st.ticked.extend(layers);
-        } else {
-            st.ticked = layers.collect();
-        }
+        st.ticked = layers.collect();
     }
-    let centres: Vec<(f64, f64)> = picked
-        .iter()
-        .map(|e| {
-            let b = cadcraft_doc::entity_bounds(d, e, 0);
-            ((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0)
-        })
-        .collect();
     st.shown = now;
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.search, st.only_ducts, st.reveal) = (String::new(), false, true);
     }
     ticked_changed(app);
-    // The run nearest the picked object, in the list of runs.
-    let Some(st) = app.convert_dlg.as_mut() else { return };
-    let per_unit = match st.preview.as_ref().and_then(|v| v["unit"].as_str()) {
+}
+
+/// A run of the preview on the plan: its axis, its width, drawing units.
+struct Listed<'a> {
+    key: &'a str,
+    layer: &'a str,
+    a: Vec2,
+    b: Vec2,
+    width: f64,
+}
+
+fn listed(st: &ConvertDlgState) -> impl Iterator<Item = Listed<'_>> {
+    let mm = match st.preview.as_ref().and_then(|v| v["unit"].as_str()) {
         Some("cm") => 10.0,
         Some("m") => 1000.0,
         Some("in") => 25.4,
         Some("ft") => 304.8,
         _ => 1.0,
     };
-    let reach = 1000.0 / per_unit;
-    let mut best: Option<(f64, String)> = None;
-    for r in st.preview.as_ref().and_then(|v| v["list"].as_array()).into_iter().flatten() {
-        let pt = |k: &str| Some((r[k][0].as_f64()?, r[k][1].as_f64()?));
-        let (Some(a), Some(b), Some(key)) = (pt("a"), pt("b"), r["key"].as_str()) else { continue };
-        for c in &centres {
-            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-            let t = (((c.0 - a.0) * dx + (c.1 - a.1) * dy) / (dx * dx + dy * dy).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
-            let dist = (c.0 - a.0 - dx * t).hypot(c.1 - a.1 - dy * t);
-            if dist <= reach && best.as_ref().is_none_or(|x| dist < x.0) {
-                best = Some((dist, key.to_string()));
+    let pt = |v: &Value| Some(Vec2::new(v[0].as_f64()?, v[1].as_f64()?));
+    st.preview.as_ref().and_then(|v| v["list"].as_array()).into_iter().flatten().filter_map(move |r| {
+        Some(Listed { key: r["key"].as_str()?, layer: r["layer"].as_str()?, a: pt(&r["a"])?, b: pt(&r["b"])?, width: r["width"].as_f64()? / mm })
+    })
+}
+
+/// The runs kept one by one, as the plan colours them: the axis and the width of each.
+pub(super) fn kept_runs(st: &ConvertDlgState) -> Vec<(Vec2, Vec2, f64)> {
+    let Some(only) = st.only().filter(|k| !k.is_empty()) else { return Vec::new() };
+    listed(st).filter(|r| only.contains(r.key)).map(|r| (r.a, r.b, r.width)).collect()
+}
+
+/// The box around the runs kept one by one, else around those listed, with a metre or so of what is around them.
+pub(super) fn runs_box(st: &ConvertDlgState) -> Option<(Vec2, Vec2)> {
+    let mut b = cadcraft_geom::Bounds2::EMPTY;
+    let all = st.only().is_none_or(BTreeSet::is_empty);
+    for r in listed(st).filter(|r| all || st.only().is_some_and(|k| k.contains(r.key))) {
+        b.add(r.a);
+        b.add(r.b);
+    }
+    let around = (b.max.x - b.min.x).max(b.max.y - b.min.y) * 0.2;
+    let m = Vec2::new(around, around);
+    (!b.is_empty()).then(|| (b.min - m, b.max + m))
+}
+
+/// The run under `at`, or within `reach` of its edges: its key and its layer.
+fn run_at(st: &ConvertDlgState, at: Vec2, reach: f64) -> Option<(String, String)> {
+    listed(st)
+        .filter_map(|r| {
+            let (along, length) = ((r.b - r.a).normalized(), r.a.dist(r.b));
+            let (x, y) = ((at - r.a).dot(along), (at - r.a).dot(Vec2::new(-along.y, along.x)).abs());
+            let out = (x - length).max(-x).max(0.0).hypot((y - r.width / 2.0).max(0.0));
+            // Of two that cross, the one whose axis is nearer.
+            (out <= reach).then_some((out, y, r))
+        })
+        .min_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)))
+        .map(|(_, _, r)| (r.key.to_string(), r.layer.to_string()))
+}
+
+/// The run under a point on a layer that is not ticked yet.
+fn run_on_other_layers(app: &mut CadApp, at: Vec2, reach: f64) -> Option<(String, String)> {
+    let mut all = app.convert_dlg.clone()?;
+    let gives_runs = |r: &&Row| match r.guess.as_str() {
+        "ignore" => false,
+        "auto" => r.ducts.is_some_and(|n| n > 0),
+        g => r.objects > 0 && !g.contains(':') && r.plan.building().is_none(),
+    };
+    let others: Vec<Row> =
+        all.rows.iter().filter(|r| r.seen() && !is_annotation(&r.name) && !all.ticked.contains(&r.name)).filter(gives_runs).cloned().collect();
+    all.ticked = others.iter().map(|r| r.name.clone()).collect();
+    (all.kept, all.tab) = (None, Tab::Runs);
+    choose_guessed(&mut all);
+    if others.is_empty() {
+        return None;
+    }
+    all.preview = app.run("ductconvert", all.params(true)).ok();
+    run_at(&all, at, reach)
+}
+
+/// A click on the plan at `at` while the runs are chosen one by one: the run under it is kept, alone with those clicked before it; with Shift it
+/// is taken back. Whether the click was for the window.
+pub(crate) fn plan_click(app: &mut CadApp, at: Vec2, reach: f64, shift: bool) -> bool {
+    if app.session.prompting() || app.ui.dialog.as_deref() != Some("ductconvert") {
+        return false;
+    }
+    let model = app.session.state().is_ok_and(|s| s.space == cadcraft_doc::Space::Model);
+    let Some(st) = app.convert_dlg.as_mut().filter(|st| st.tab == Tab::Runs) else { return false };
+    if !model {
+        st.message = Some(crate::tl!("Runs are clicked on the Model tab of the drawing, not on a layout.").to_string());
+        st.error = true;
+        return false;
+    }
+    // The drawing was changed since: the runs are read again.
+    if app.session.state().is_ok_and(|s| s.revision != st.read) {
+        refresh(app);
+    }
+    let Some(st) = app.convert_dlg.as_ref() else { return false };
+    let found = run_at(st, at, reach).or_else(|| run_on_other_layers(app, at, reach));
+    let Some(st) = app.convert_dlg.as_mut() else { return false };
+    let Some((key, layer)) = found else {
+        st.message = Some(crate::tl!("No duct or pipe here: click between the two lines of a duct, or on the line of a pipe.").to_string());
+        st.error = true;
+        return true;
+    };
+    st.message = None;
+    let new_layer = st.ticked.insert(layer);
+    if new_layer {
+        choose_guessed(st);
+        // The other runs of that layer were not asked for.
+        st.kept.get_or_insert_default();
+    }
+    match (&mut st.kept, shift) {
+        (Some(k), true) => {
+            k.remove(&key);
+        }
+        (None, true) => st.edits.entry(key.clone()).or_default().skip = true,
+        (_, false) => {
+            st.kept.get_or_insert_default().insert(key.clone());
+            if let Some(e) = st.edits.get_mut(&key) {
+                e.skip = false;
             }
         }
     }
-    if let Some((_, key)) = best {
-        (st.focus, st.reveal) = (Some(key), true);
+    (st.search, st.focus, st.reveal) = (String::new(), Some(key), true);
+    if new_layer || !st.recount() {
+        refresh(app);
+    }
+    true
+}
+
+/// A ticked layer whose name says what it holds is converted as that, unless something else was chosen.
+fn choose_guessed(st: &mut ConvertDlgState) {
+    for r in st.rows.iter().filter(|r| r.guess != "auto" && r.guess != "ignore" && st.ticked.contains(&r.name)) {
+        let c = st.choices.entry(r.name.clone()).or_default();
+        if c.kind == "auto" {
+            c.kind = r.guess.clone();
+        }
     }
 }
 
@@ -149,12 +251,7 @@ pub(super) fn auto_tick(app: &mut CadApp) {
             })
             .map(|r| r.name.clone())
             .collect();
-        for r in st.rows.iter().filter(|r| r.guess != "auto" && r.guess != "ignore" && st.ticked.contains(&r.name)) {
-            let c = st.choices.entry(r.name.clone()).or_default();
-            if c.kind == "auto" {
-                c.kind = r.guess.clone();
-            }
-        }
+        choose_guessed(st);
         st.ticked_blocks = st
             .blocks
             .iter()

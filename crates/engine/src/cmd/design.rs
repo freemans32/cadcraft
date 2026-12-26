@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Ceiling Grid"])
             .params(
                 "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls) | space (a room of the HVAC tab: its outline), tile? (\"600x600\", \"1200x600\"…, mm), angle? (degrees), \
-                 elevation? (m, the underside of the false ceiling), name?, labelHeight? (mm)} → {handle, tiles: {whole, cut}, areaM2}",
+                 elevation? (m, the underside of the false ceiling; else the height chosen for the room below, else 2.60. The rooms below take it), name?, labelHeight? (mm)} → {handle, tiles: {whole, cut}, areaM2}",
             )
             .interactive(|s| Ok(Box::new(CeilingAddM::new(s)))),
         CommandSpec::new("stairadd", "Stair", run_stairadd)
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(RailAddM::new(s)))),
         CommandSpec::new("designedit", "Edit Design Object", run_designedit).params(
-            "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees); stair: rise?, riserMax?, going?, width?, up?; \
+            "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees); stair: rise?, riserMax?, going?, width?, up?; \
              railing: height?, postSpacing?} → {changed}",
         ),
     ]
@@ -136,10 +136,15 @@ pub(super) fn next_name(s: &Session, prefix: &str, count: impl Fn(&cadcraft_doc:
     Ok(format!("{prefix}{n}"))
 }
 
-fn add_ceiling(s: &mut Session, p: CeilingParams) -> Result<(Handle, cadcraft_doc::TileCount)> {
+/// Adds a ceiling at the height chosen for the rooms below, unless its own was `typed`; the rooms take the ceiling's.
+fn add_ceiling(s: &mut Session, mut p: CeilingParams, typed: bool) -> Result<(Handle, cadcraft_doc::TileCount)> {
+    if !typed && let Some(h) = super::ceilingheight::chosen_under(s, &p.outline)? {
+        p.elevation_mm = h * 1000.0;
+    }
     p.validate().map_err(doc_err)?;
     let (space, common) = (s.space(), s.current_common());
     let h = s.doc_mut()?.add_ceiling(&space, common, p).map_err(doc_err)?;
+    super::ceilingheight::rooms_follow(s, h)?.into_iter().for_each(|m| s.echo(m));
     let tiles = s.doc()?.entity(h).and_then(|e| ceiling_of(e)).map(|c| c.tiles()).unwrap_or_default();
     Ok((h, tiles))
 }
@@ -181,7 +186,8 @@ fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
     (c.tile_x_mm, c.tile_y_mm, c.elevation_mm) = (last.tile_mm.0, last.tile_mm.1, last.ceiling_mm);
     c.angle_deg = number(CMD, p, "angle")?.unwrap_or(0.0);
     c.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(c.label_height_mm);
-    let (h, tiles) = add_ceiling(s, c)?;
+    let typed = p.get("elevation").is_some_and(|v| !v.is_null());
+    let (h, tiles) = add_ceiling(s, c, typed)?;
     Ok(json!({ "handle": h.hex(), "tiles": { "whole": tiles.whole, "cut": tiles.cut }, "areaM2": tiles.area_m2 }))
 }
 
@@ -335,6 +341,11 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         .map_err(doc_err)?;
     }
+    if elevation.is_some() {
+        for (h, _) in next.iter().filter(|(_, n)| matches!(n, Next::Ceiling(_))) {
+            super::ceilingheight::rooms_follow(s, *h)?.into_iter().for_each(|m| s.echo(m));
+        }
+    }
     Ok(json!({ "changed": next.len() }))
 }
 
@@ -354,17 +365,23 @@ enum CeilingAsk {
     Walls,
     Tile,
     Elevation,
+    /// The height of the ceiling of the room just chosen.
+    RoomHeight,
 }
 
 struct CeilingAddM {
     last: DesignLastUsed,
+    /// Whether the height was typed in this command.
+    typed: bool,
+    /// The height chosen for the room picked, m, which the ceiling is offered.
+    room_m: f64,
     pts: Vec<Vec2>,
     ask: CeilingAsk,
 }
 
 impl CeilingAddM {
     fn new(s: &Session) -> Self {
-        CeilingAddM { last: s.last_used.design.clone(), pts: Vec::new(), ask: CeilingAsk::Point }
+        CeilingAddM { last: s.last_used.design.clone(), typed: false, room_m: 0.0, pts: Vec::new(), ask: CeilingAsk::Point }
     }
     fn settings(&self, s: &mut Session) {
         s.echo(format!(
@@ -383,8 +400,9 @@ impl CeilingAddM {
             return Ok(Step::Continue);
         }
         s.last_used.design = self.last.clone();
-        let (_, t) = add_ceiling(s, c)?;
-        s.echo(format!("Ceiling {name}: {} whole tiles, {} cut, {:.2} m²", t.whole, t.cut, t.area_m2));
+        let (h, t) = add_ceiling(s, c, self.typed)?;
+        let at = s.doc()?.entity(h).and_then(|e| ceiling_of(e)).map_or(0.0, |c| c.elevation_mm / 1000.0);
+        s.echo(format!("Ceiling {name}: {} whole tiles, {} cut, {:.2} m², underside at {at:.2} m", t.whole, t.cut, t.area_m2));
         Ok(Step::Done)
     }
 }
@@ -408,6 +426,9 @@ impl Interactive for CeilingAddM {
             }
             CeilingAsk::Elevation => {
                 return Prompt::new("Enter the height of the underside (m)", Accept::NUMBER).default(format!("{:.2}", self.last.ceiling_mm / 1000.0));
+            }
+            CeilingAsk::RoomHeight => {
+                return Prompt::new("Enter the height of the underside (m)", Accept::NUMBER).default(format!("{:.2}", self.room_m));
             }
             CeilingAsk::Point => {}
         }
@@ -439,7 +460,26 @@ impl Interactive for CeilingAddM {
                     s.echo("Select a room of the HVAC tab (a space).");
                     return Ok(Step::Continue);
                 };
+                // The height of the room is offered; another can be typed.
+                if !self.typed
+                    && let Some(h) = super::ceilingheight::chosen_under(s, &o)?
+                {
+                    (self.pts, self.room_m, self.ask) = (o, h, CeilingAsk::RoomHeight);
+                    return Ok(Step::Continue);
+                }
                 return self.finish(s, o);
+            }
+            (CeilingAsk::RoomHeight, Input::Cancel) => return Ok(Step::Cancel),
+            (CeilingAsk::RoomHeight, _) => {
+                match (&i, text.as_deref().and_then(parse_number)) {
+                    (Input::Enter, _) => {}
+                    (_, Some(v)) => (self.last.ceiling_mm, self.typed) = (v * 1000.0, true),
+                    _ => {
+                        s.echo("Requires a height in metres.");
+                        return Ok(Step::Continue);
+                    }
+                }
+                return self.finish(s, self.pts.clone());
             }
             (CeilingAsk::Walls, Input::Point(q)) => {
                 return match super::slab::room_outline_at(s, *q) {
@@ -461,7 +501,7 @@ impl Interactive for CeilingAddM {
             }
             (CeilingAsk::Elevation, _) => {
                 match text.as_deref().and_then(parse_number) {
-                    Some(v) => self.last.ceiling_mm = v * 1000.0,
+                    Some(v) => (self.last.ceiling_mm, self.typed) = (v * 1000.0, true),
                     None => s.echo("Requires a height in metres."),
                 }
                 self.ask = CeilingAsk::Point;

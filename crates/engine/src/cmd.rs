@@ -7,6 +7,7 @@ pub(crate) mod arch;
 mod array;
 mod audit;
 pub(crate) mod blocks;
+mod ceilingheight;
 pub mod clipboard;
 pub mod constraints;
 mod control;

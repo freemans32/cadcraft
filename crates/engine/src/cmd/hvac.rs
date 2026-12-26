@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
                  area? (m²; null: the outline's), flow? (m³/h; null: the labour code's or the dwelling order's), \
                  voidHeight? (mm available above the false ceiling for ducts; null: the unit's), ceilingHeight? (m, \"auto\" or null), \
                  winterTemp? summerTemp? (°C or null), heated? cooled?} \
-                 → {regenerated, flow, ceilingHeight, heightSource, volume, winterTemp, summerTemp}",
+                 → {regenerated, flow, ceilingHeight, heightSource, volume, winterTemp, summerTemp, notes (the false ceiling over the rooms follows a height given; one that also covers rooms of another height stays, and it is said)}",
             )
             .interactive(|s| Ok(Box::new(SpaceEditM::new(s)))),
         CommandSpec::new("airterminaledit", "Edit Air Terminal", run_airterminaledit)
@@ -228,8 +228,8 @@ fn height_auto(p: &Value) -> bool {
 }
 
 /// Reads the height under the ceiling of space `p` (outline `world`, drawing coordinates) on the plan.
-fn detect_height(d: &Drawing, p: &mut SpaceParams, world: &[Vec2]) {
-    let (h, from) = d.detect_ceiling_height(p, world);
+fn detect_height(d: &Drawing, p: &mut SpaceParams, world: &[Vec2], level: Option<&str>) {
+    let (h, from) = d.detect_ceiling_height(p, world, level);
     (p.options.ceiling_height_m, p.options.height_source) = (Some(h), from);
 }
 
@@ -299,6 +299,14 @@ fn add_space(s: &mut Session, p: SpaceParams) -> Result<(Handle, f64, f64)> {
     let space = s.space();
     let common = s.current_common();
     let h = s.doc_mut()?.add_space(&space, common, p).map_err(doc_err)?;
+    // Drawn under a false ceiling: its height typed moves the ceiling, one not given is the ceiling's.
+    let mut said = super::ceilingheight::ceilings_follow(s, &[h])?;
+    if s.doc()?.entity(h).and_then(|e| space_of(e)).is_some_and(|p| p.options.ceiling_height_m.is_none())
+        && let Some((ceiling, _)) = s.doc()?.ceiling_of_room(h)
+    {
+        said.extend(super::ceilingheight::rooms_follow(s, ceiling)?);
+    }
+    said.into_iter().for_each(|m| s.echo(m));
     Ok((h, area, flow))
 }
 
@@ -361,10 +369,10 @@ fn run_spaceadd(s: &mut Session, p: &Value) -> Result<Value> {
     };
     if height_auto(p) {
         let world = space.outline.clone();
-        detect_height(d, &mut space, &world);
+        detect_height(d, &mut space, &world, d.current_level().map(|l| l.name.as_str()));
     }
-    let height = height_value(&space);
     let (h, area, flow) = add_space(s, space)?;
+    let height = s.doc()?.entity(h).and_then(|e| space_of(e)).map(|p| height_value(&p)).unwrap_or_default();
     Ok(
         json!({ "handle": h.hex(), "area": area, "flow": flow, "ceilingHeight": height["ceilingHeight"], "heightSource": height["heightSource"], "volume": height["volume"] }),
     )
@@ -1034,7 +1042,8 @@ fn edit_spaces(s: &mut Session, hs: &[Handle], c: &SpaceChange) -> Result<(Vec<f
         if c.auto_height
             && let Some((_, world)) = d.space_outline(h)
         {
-            detect_height(d, &mut p, &world);
+            let level = d.level_name(h);
+            detect_height(d, &mut p, &world, Some(level.as_str()).filter(|l| !l.is_empty()));
         }
         p.validate().map_err(doc_err)?;
         next.push((h, p));
@@ -1105,6 +1114,8 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let (flows, heights) = edit_spaces(s, &hs, &c)?;
+    let notes = if p.get("ceilingHeight").is_some() { super::ceilingheight::ceilings_follow(s, &hs)? } else { Vec::new() };
+    notes.iter().for_each(|m| s.echo(m.clone()));
     let one = |v: Vec<Value>| if v.len() == 1 { v.into_iter().next().unwrap_or(Value::Null) } else { Value::Array(v) };
     Ok(json!({
         "regenerated": flows.len(),
@@ -1114,6 +1125,7 @@ fn run_spaceedit(s: &mut Session, p: &Value) -> Result<Value> {
         "volume": one(heights.iter().map(|v| v["volume"].clone()).collect()),
         "winterTemp": one(heights.iter().map(|v| v["winterTemp"].clone()).collect()),
         "summerTemp": one(heights.iter().map(|v| v["summerTemp"].clone()).collect()),
+        "notes": notes,
     }))
 }
 

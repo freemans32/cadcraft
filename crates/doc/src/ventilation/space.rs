@@ -310,23 +310,7 @@ impl SpaceParams {
     /// The point labels and terminals are centred on: the outline's centroid, or, for a shape
     /// whose centroid falls outside it (an L or a U), the middle of its first diagonal inside.
     pub fn label_point(&self) -> Vec2 {
-        if let Some(c) = polygon_centroid(&self.outline)
-            && point_in_polygon(&self.outline, c)
-        {
-            return c;
-        }
-        let n = self.outline.len();
-        for i in 0..n {
-            for j in i + 2..n {
-                if let (Some(a), Some(b)) = (self.outline.get(i), self.outline.get(j)) {
-                    let m = (*a + *b) * 0.5;
-                    if point_in_polygon(&self.outline, m) {
-                        return m;
-                    }
-                }
-            }
-        }
-        self.outline.first().copied().unwrap_or(Vec2::ZERO)
+        middle_of(&self.outline).or_else(|| self.outline.first().copied()).unwrap_or(Vec2::ZERO)
     }
 
     /// The outline, then the name, the area and the flow centred one above the other.
@@ -481,6 +465,16 @@ fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     ((p.x - q.x).powi(2) + (p.y - q.y).powi(2)).sqrt()
 }
 
+/// A point inside `outline`: its centroid, or, for a shape whose centroid falls outside it (an L or a U), the middle of its first diagonal inside.
+pub fn middle_of(outline: &[Vec2]) -> Option<Vec2> {
+    let inside = |p: &Vec2| point_in_polygon(outline, *p);
+    let diagonals = || {
+        let n = outline.len();
+        (0..n).flat_map(move |i| (i + 2..n).filter_map(move |j| Some((*outline.get(i)? + *outline.get(j)?) * 0.5)))
+    };
+    polygon_centroid(outline).filter(inside).or_else(|| diagonals().find(inside))
+}
+
 /// How far `p` is from closed outline `outline` (0 inside).
 fn outline_distance(outline: &[Vec2], p: Vec2) -> f64 {
     if point_in_polygon(outline, p) {
@@ -493,13 +487,14 @@ fn outline_distance(outline: &[Vec2], p: Vec2) -> f64 {
 impl crate::Drawing {
     /// The height under the ceiling of room `p` whose outline, in drawing coordinates, is `outline`, read on what model space holds:
     /// a text « HSP … » in the room or within 1 m of it (the nearest), else the false ceiling drawn over it, else the walls around it (the
-    /// height most of its sides' walls have), else the usual height of its use, [`HeightSource::Supposed`].
-    pub fn detect_ceiling_height(&self, p: &SpaceParams, outline: &[Vec2]) -> (f64, HeightSource) {
+    /// height most of its sides' walls have), else the usual height of its use, [`HeightSource::Supposed`]. Only what stands on the room's
+    /// `level` is read, and what is on none.
+    pub fn detect_ceiling_height(&self, p: &SpaceParams, outline: &[Vec2], level: Option<&str>) -> (f64, HeightSource) {
         let reach = p.units.to_units(1000.0);
         let text = self
             .model
             .iter()
-            .filter(|e| e.common.visible)
+            .filter(|e| e.common.visible && crate::taken_on(level, e))
             .filter_map(|e| match &e.kind {
                 EntityKind::Text(t) => Some((t.insert.xy(), t.value.as_str())),
                 EntityKind::MText(t) => Some((t.insert.xy(), t.contents.as_str())),
@@ -513,20 +508,18 @@ impl crate::Drawing {
         }
         let n = outline.len();
         let inside = (0..n).filter_map(|i| Some((*outline.get(i)? + *outline.get((i + 1) % n)?) * 0.5)).collect::<Vec<_>>();
-        let centre = polygon_centroid(outline).filter(|c| point_in_polygon(outline, *c)).or_else(|| inside.first().copied());
-        if let Some(c) = centre {
-            for e in self.model.iter() {
-                let (EntityKind::Insert(i), Some(ceiling)) = (&e.kind, super::ceiling_of(e)) else { continue };
-                let world: Vec<Vec2> = ceiling.outline.iter().map(|v| super::slab::block_to_world(i, *v)).collect();
-                if point_in_polygon(&world, c) {
-                    return (ceiling.elevation_mm / 1000.0, HeightSource::Ceiling);
-                }
-            }
+        if let Some((_, c)) = self.ceiling_over(outline, level) {
+            return (c.elevation_mm / 1000.0, HeightSource::Ceiling);
         }
         // The wall along each side, by the middle of the side; the height most sides have, the lowest of equals.
         let mut heights: Vec<(f64, usize)> = Vec::new();
         for mid in &inside {
-            let Some(hit) = self.wall_under(*mid, p.units.to_units(400.0)) else { continue };
+            let reach = p.units.to_units(400.0);
+            let hit = match level {
+                Some(_) => self.wall_under_on(*mid, reach, level).or_else(|| self.wall_under_on(*mid, reach, None)),
+                None => self.wall_under(*mid, reach),
+            };
+            let Some(hit) = hit else { continue };
             let Some(w) = self.entity(hit.wall).and_then(|e| crate::wall_of(e)) else { continue };
             let h = (w.height / 10.0).round() / 100.0;
             match heights.iter_mut().find(|(x, _)| (*x - h).abs() < 1e-9) {

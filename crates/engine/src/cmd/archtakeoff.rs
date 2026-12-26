@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("plancheck", "Check Plan", run_plancheck).menu(&["Draw", "Check Plan"]).params(
             "{allLevels? (true: the whole building; default: the current level when there is one)} → {issues: [{kind, count, handles}], total}: what looks wrong in the architecture. kind is openingOverlap (two openings on top of each other), openingOutside (an opening \
-             goes past its wall piece), openingTooTall (sill plus height is above the wall), wallEmpty, roomUnnamed, roomNoArea, roomNameTwice, or flexNotNeck (a flexible duct is not of the diameter of the terminal it ends on)",
+             goes past its wall piece), openingTooTall (sill plus height is above the wall), wallEmpty, roomUnnamed, roomNoArea, roomNameTwice, ceilingNotRoom (a false ceiling is not at the height of the room below), or flexNotNeck (a flexible duct is not of the diameter of the terminal it ends on)",
         ),
         CommandSpec::new("clashes", "Check Clashes", run_clashes).menu(&["Draw", "Check Clashes"]).params(
             "{clearance? (mm kept free around the structure, default 0), allLevels? (true: the whole building; default: the current level when there is one)} → {clashes: [{duct, other, kind: beam|column, tag, at: [x, y], certain}], certain, uncertain, runs: [{a, b, kinds: [duct|pipe|trunking|unit|beam|column, the same], at: [x, y], shared (mm of height)}], noAltitude, compared}: the ducts that meet a beam or a column in plan with heights that overlap. \

@@ -14,6 +14,8 @@ const VEIL: u8 = 150;
 #[derive(Default)]
 pub struct Tints {
     groups: Vec<(Color32, Vec<Handle>)>,
+    /// Runs of a duct or a pipe to colour, whatever draws them (an object, or lines inside a block): the axis and the width, drawing units.
+    pub runs: Vec<(Vec2, Vec2, f64)>,
     /// The drawing they are of (its place in the session).
     doc: usize,
     /// Changes with the groups.
@@ -37,6 +39,18 @@ impl Tints {
     /// The colour `h` is drawn over with.
     pub fn color_of(&self, h: Handle) -> Option<Color32> {
         self.groups.iter().find(|(_, list)| list.contains(&h)).map(|(c, _)| *c)
+    }
+}
+
+/// Colours the runs chosen one by one, over the plan.
+pub(super) fn paint_runs(c: &CanvasState, p: &egui::Painter, xf: &Xf) {
+    let accent = crate::theme::Tokens::get().accent;
+    for (a, b, width) in &c.tints.runs {
+        let along = (*b - *a).normalized();
+        // At least a few points wide: a pipe is one line.
+        let side = Vec2::new(-along.y, along.x) * (width / 2.0).max(3.0 / xf.scale);
+        let corners = [*a + side, *b + side, *b - side, *a - side].map(|q| xf.to_screen(q)).to_vec();
+        p.add(egui::Shape::convex_polygon(corners, accent.gamma_multiply(0.35), egui::Stroke::new(2.0, accent)));
     }
 }
 

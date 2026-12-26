@@ -64,7 +64,7 @@ const SECTIONS: &[Section] = &[
             "- Size: type the size (Ø250, 500x300). The grey text is the size that was detected.",
             "- Air: the way the air goes in this run only.",
             "- Show: zooms on the run on the drawing.",
-            "Pick an object on the drawing and the list scrolls to its run, which is shown in colour.",
+            "Click a run on the drawing to convert it alone: it is coloured, and the list scrolls to it. Click others to add them, Shift+click to take one back; « Keep all » goes back to the whole list.",
         ],
         Some(2),
     ),

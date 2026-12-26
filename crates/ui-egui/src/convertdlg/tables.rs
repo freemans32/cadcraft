@@ -345,16 +345,15 @@ pub(super) fn layer_extra(ui: &mut egui::Ui, c: &mut LayerChoice) -> bool {
 
 /// The table of runs, one by one. Returns whether an edit changed, and a run to show.
 pub(super) fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f32) -> (bool, Option<(f64, f64)>) {
-    const ROWS: usize = 400;
-    let (mut changed, mut show) = (false, None);
+    let (mut changed, mut kept, mut show) = (false, false, None);
     let list: Vec<Value> = st.preview.as_ref().and_then(|v| v["list"].as_array()).cloned().unwrap_or_default();
     if list.is_empty() {
-        ui.label(crate::tl!("No run yet: tick a layer, or pick an object on the drawing."));
+        ui.label(crate::tl!("No run yet: tick a layer, or click a duct or a pipe on the drawing."));
         return (false, None);
     }
     let needle = st.search.to_lowercase();
     let has = |r: &Value, k: &str| r[k].as_str().is_some_and(|l| l.to_lowercase().contains(&needle));
-    let shown: Vec<&Value> = list.iter().filter(|r| needle.is_empty() || has(r, "layer") || has(r, "size")).take(ROWS).collect();
+    let shown: Vec<&Value> = list.iter().filter(|r| needle.is_empty() || has(r, "layer") || has(r, "size")).collect();
     let accent = Tokens::get().accent;
     let reveal = if st.reveal { shown.iter().position(|r| st.focus.as_deref() == r["key"].as_str()) } else { None };
     if reveal.is_some() {
@@ -379,11 +378,20 @@ pub(super) fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f3
                 let detected = r["found"].as_str().or(r["as"].as_str()).unwrap_or("round");
                 let mut e = st.edits.get(key).cloned().unwrap_or_default();
                 let before = (e.skip, e.kind.clone(), e.size.clone(), e.air.clone());
-                let mut on = !e.skip;
+                let mut on = !e.skip && st.kept.as_ref().is_none_or(|k| k.contains(key));
                 row.col(|ui| {
-                    ui.checkbox(&mut on, "");
+                    if ui.checkbox(&mut on, "").changed() {
+                        e.skip = !on && st.kept.is_none();
+                        if let Some(k) = &mut st.kept {
+                            if on {
+                                k.insert(key.to_string())
+                            } else {
+                                k.remove(key)
+                            };
+                            kept = true;
+                        }
+                    }
                 });
-                e.skip = !on;
                 let name = r["layer"].as_str().unwrap_or("");
                 let focused = st.focus.as_deref() == Some(key);
                 row.col(|ui| {
@@ -447,9 +455,7 @@ pub(super) fn runs_table(ui: &mut egui::Ui, st: &mut ConvertDlgState, height: f3
             });
         });
     });
-    if list.len() > ROWS {
-        ui.label(crate::tf!("{n} more runs: use the search to find them.", n = list.len() - ROWS));
-    }
+    changed |= kept && !st.recount();
     (changed, show)
 }
 

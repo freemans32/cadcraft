@@ -130,6 +130,7 @@ fn kind_label(kind: &str) -> &'static str {
         "roomUnnamed" => "A room has no name",
         "roomNoArea" => "A room has no area",
         "flexNotNeck" => "A flexible duct is not of the diameter of its terminal",
+        "ceilingNotRoom" => "The false ceiling is not at the height of the room below",
         "roomNameTwice" => "Two rooms have the same name",
         "tooSmall" => "Smaller than the limit",
         "daylightLow" => "Windows under the limit",

@@ -277,7 +277,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             options: SpaceOptions { heated: f.heated, ..Default::default() },
         };
         let world = sp.outline.clone();
-        let (h, from) = s.doc()?.detect_ceiling_height(&sp, &world);
+        let d = s.doc()?;
+        let (h, from) = d.detect_ceiling_height(&sp, &world, d.current_level().map(|l| l.name.as_str()));
         (sp.options.ceiling_height_m, sp.options.height_source) = (Some(h), from);
         let mut v = json!({
             "name": sp.name, "use": serde_json::to_value(sp.room).unwrap_or(Value::Null), "heated": f.heated, "area": sp.area_m2(),
@@ -287,6 +288,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             let space = s.space();
             let common = s.current_common();
             let handle = s.doc_mut()?.add_space(&space, common, sp).map_err(|e| EngineError::Other(e.to_string()))?;
+            // A height written on the plan is the false ceiling's too.
+            super::ceilingheight::ceilings_follow(s, &[handle])?;
             v["handle"] = json!(handle.hex());
         }
         rooms.push(v);

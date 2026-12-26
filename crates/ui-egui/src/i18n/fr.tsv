@@ -2806,6 +2806,13 @@
 	Enter the height of the column (mm)	Saisissez la hauteur du poteau (mm)
 	Enter the height of the curtain wall (mm)	Saisissez la hauteur du mur-rideau (mm)
 	Enter the height of the railing (mm)	Saisissez la hauteur du garde-corps (mm)
+	False ceiling	Faux plafond
+	The false ceiling is not at the height of the room below	Le faux plafond n'est pas à la hauteur du local dessous
+	Not at the height of this room. A false ceiling over several rooms only moves when they all have the same height.	Pas à la hauteur de ce local. Un faux plafond posé sur plusieurs locaux ne bouge que s'ils ont tous la même hauteur.
+echo	{a} room(s) under false ceiling {b} take its height: {c} m.	{a} local(aux) sous le faux plafond {b} prend(nent) sa hauteur : {c} m.
+echo	False ceiling {a} goes to {b} m with its room.	Le faux plafond {a} passe à {b} m avec son local.
+echo	False ceiling {a} stays at {b} m: it covers {c} rooms, and they do not all have the height {d} m.	Le faux plafond {a} reste à {b} m : il couvre {c} locaux, qui n'ont pas tous la hauteur {d} m.
+echo	False ceiling {a}: {b} m is not the height of a room, the rooms below keep theirs.	Faux plafond {a} : {b} m n'est pas une hauteur de local, les locaux dessous gardent la leur.
 	Enter the height of the underside (m)	Saisissez la hauteur de la sous-face (m)
 	Enter the height to climb (mm)	Saisissez la hauteur à monter (mm)
 	Enter the length of the window along each wall (mm)	Saisissez la longueur de la fenêtre le long de chaque mur (mm)
@@ -3405,7 +3412,7 @@ echo	Only the first {a} styles are read.	Seuls les {a} premiers styles sont lus.
 echo	stylesmanager: plot style table `{a}` already exists	La table de styles de tracé « {a} » existe déjà : renommez ou supprimez d'abord celle qui est là.
 echo	Curtain wall {a}: {b} m, {c} panels, {d} m²	Mur-rideau {a} : {b} m, {c} panneaux, {d} m²
 echo	Current settings: Tile = {a} x {b} mm, Underside = {c} m	Paramètres actuels : Dalle = {a} x {b} mm, Sous-face = {c} m
-echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m²	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m²
+echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m², underside at {e} m	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m², sous-face à {e} m
 echo	Current settings: Rise = {a} mm, Riser = {b} mm at most, Tread = {c} mm, Width = {d} mm	Paramètres actuels : Hauteur à monter = {a} mm, Contremarche = {b} mm au plus, Giron = {c} mm, Largeur = {d} mm
 echo	Stair {a}: {b} risers of {c} mm{d}	Escalier {a} : {b} contremarches de {c} mm{d}
 echo	Railing {a}: {b} m, {c} posts	Garde-corps {a} : {b} m, {c} poteaux
@@ -4395,7 +4402,6 @@ echo	Cannot write {a}: {e}	Impossible d'écrire {a} : {e}
 	Select curtain walls only.	Sélectionnez uniquement des murs-rideaux.
 echo	Curtain wall {name}: {length} m, {a} panels, {b} m²	Mur-rideau {name} : {length} m, {a} panneaux, {b} m²
 	Select ceiling grids, stairs or railings only.	Sélectionnez uniquement des faux plafonds, escaliers ou garde-corps.
-echo	Ceiling {name}: {a} whole tiles, {b} cut, {c} m²	Plafond {name} : {a} dalles entières, {b} coupées, {c} m²
 	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, {posts} poteaux
 echo	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, {posts} poteaux
 	No circle around the center is tangent there.	Aucun cercle autour du centre n'est tangent à cet endroit.
@@ -4716,10 +4722,15 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Elbow or fitting	Coude ou raccord
 	Ducts (round or rectangular)	Gaines (circulaires ou rectangulaires)
 	Runs: one by one	Tronçons : un par un
-	Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list.	Tous les tronçons trouvés sur les calques cochés : changez leur type, leur taille ou leur air, ou écartez-les. Choisissez un objet sur le plan pour retrouver son tronçon dans la liste.
-	No run yet: tick a layer, or pick an object on the drawing.	Aucun tronçon : cochez un calque ou choisissez un objet sur le plan.
+	Every run found on the ticked layers: change its type, size or air, or leave it out. Click a run on the drawing to convert it alone; click others to add them, Shift+click to take one back.	Tous les tronçons trouvés sur les calques cochés : changez leur type, leur taille ou leur air, ou écartez-les. Cliquez un tronçon sur le plan pour le convertir seul ; cliquez-en d'autres pour les ajouter, Maj+clic pour en retirer un.
+	Keep all	Tout garder
+	Keep none	Ne rien garder
+	No run kept: click one on the drawing, or tick it in the list.	Aucun tronçon gardé : cliquez-en un sur le plan, ou cochez-le dans la liste.
+	Runs kept: {n}	Tronçons gardés : {n}
+	Runs are clicked on the Model tab of the drawing, not on a layout.	Les tronçons se cliquent sur l'onglet Objet du dessin, pas sur une présentation.
+	No duct or pipe here: click between the two lines of a duct, or on the line of a pipe.	Pas de gaine ni de tuyau ici : cliquez entre les deux traits d'une gaine, ou sur le trait d'un tuyau.
+	No run yet: tick a layer, or click a duct or a pipe on the drawing.	Aucun tronçon : cochez un calque, ou cliquez une gaine ou un tuyau sur le plan.
 	Layer's	Celui du calque
-	{n} more runs: use the search to find them.	{n} tronçons de plus : utilisez la recherche pour les trouver.
 	Keep	Garder
 	What this tool does	À quoi sert cet outil
 	It turns a plan drawn in other software (lines, polylines, blocks, texts) into CADCraft HVAC objects: ducts, pipes, refrigerant links, terminals, units and accessories.	Il transforme un plan dessiné dans un autre logiciel (lignes, polylignes, blocs, textes) en objets CVC de CADCraft : gaines, tubes, liaisons frigorifiques, bouches, appareils et accessoires.
@@ -4743,7 +4754,7 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	- Size: type the size (Ø250, 500x300). The grey text is the size that was detected.	- Taille : tapez la taille (Ø250, 500x300). Le texte gris est la taille détectée.
 	- Air: the way the air goes in this run only.	- Sens de l'air : le sens de l'air de ce tronçon seulement.
 	- Show: zooms on the run on the drawing.	- Afficher : zoome sur le tronçon dans le dessin.
-	Pick an object on the drawing and the list scrolls to its run, which is shown in colour.	Choisissez un objet sur le plan : la liste défile jusqu'à son tronçon, qui est mis en couleur.
+	Click a run on the drawing to convert it alone: it is coloured, and the list scrolls to it. Click others to add them, Shift+click to take one back; « Keep all » goes back to the whole list.	Cliquez un tronçon sur le plan pour le convertir seul : il est coloré, et la liste défile jusqu'à lui. Cliquez-en d'autres pour les ajouter, Maj+clic pour en retirer un ; « Tout garder » revient à la liste entière.
 	Terminals, units and accessories are usually blocks. Each block name is a row with the number of times it is inserted, and what CADCraft thinks it is.	Les bouches, appareils et accessoires sont le plus souvent des blocs. Chaque nom de bloc est une ligne, avec le nombre de fois où il est inséré et ce que CADCraft pense qu'il est.
 	Choose what it becomes: supply or extract terminal, indoor or outdoor unit, damper, fire damper, silencer and so on. « Elbow or fitting » is for elbows, tees and reducers drawn as blocks: they are not created, they only give their air direction to the ducts they sit on.	Choisissez ce qu'il devient : bouche de soufflage ou de reprise, unité intérieure ou extérieure, clapet, clapet coupe-feu, silencieux, etc. « Coude ou raccord » sert aux coudes, tés et réductions dessinés en blocs : ils ne sont pas créés, ils donnent seulement leur sens d'air aux gaines sur lesquelles ils sont posés.
 	« Save as new model » keeps the block in your library, so the next plan uses it as it is.	« Enregistrer comme nouveau modèle » garde le bloc dans votre bibliothèque, pour que le prochain plan l'utilise tel quel.

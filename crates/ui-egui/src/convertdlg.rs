@@ -14,6 +14,7 @@ mod offices;
 mod others;
 
 pub use offices::Store;
+pub(crate) use picking::plan_click;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -331,6 +332,8 @@ pub struct ConvertDlgState {
     detail: Tab,
     /// What was changed run by run, by the key of the run.
     edits: BTreeMap<String, RunEdit>,
+    /// The runs clicked on the plan, by key: on the runs tab only those are converted (`None`: all the listed ones but those unticked).
+    kept: Option<BTreeSet<String>>,
     /// The run picked on the drawing: highlighted in the list, which scrolls to it once.
     focus: Option<String>,
     /// A pick on the drawing: scroll the list to the first ticked row, once.
@@ -349,6 +352,8 @@ pub struct ConvertDlgState {
     by_ducts: bool,
     /// What DUCTCONVERT would make of what is ticked.
     pub preview: Option<Value>,
+    /// The state of the drawing the preview was read from.
+    read: u64,
     /// The wall pieces the ticked wall layers hold, by thickness, with the style each would take (WALLCONVERT's `groups`).
     wall_groups: Vec<Value>,
     /// The library style chosen for a thickness (mm, as text), instead of the nearest.
@@ -391,6 +396,30 @@ fn height_text_ok(t: &str) -> bool {
 }
 
 impl ConvertDlgState {
+    /// The runs to convert alone, when they are chosen one by one.
+    fn only(&self) -> Option<&BTreeSet<String>> {
+        self.kept.as_ref().filter(|_| self.tab == Tab::Runs)
+    }
+
+    /// Counts the runs kept one by one in the preview there is: reading a big plan again at each click takes seconds. Whether that is all there
+    /// is to do.
+    fn recount(&mut self) -> bool {
+        let (Some(only), Some(v)) = (self.only().cloned(), self.preview.as_mut()) else { return false };
+        let mut totals: BTreeMap<(String, String), (usize, f64)> = BTreeMap::new();
+        for r in v["list"].as_array_mut().into_iter().flatten() {
+            let kept = r["key"].as_str().is_some_and(|k| only.contains(k) && !self.edits.get(k).is_some_and(|e| e.skip));
+            r["skip"] = json!(!kept);
+            if kept {
+                let text = |k: &str| r[k].as_str().unwrap_or("").to_string();
+                let t = totals.entry((text("as"), text("size"))).or_default();
+                *t = (t.0 + 1, t.1 + r["length"].as_f64().unwrap_or(0.0));
+            }
+        }
+        v["runs"] = totals.iter().map(|((kind, size), (n, m))| json!({ "as": kind, "size": size, "count": n, "length": m })).collect();
+        v["objects"] = json!(0);
+        true
+    }
+
     /// The unit the plan is read in: the one chosen, else the one found from its doors, walls and ducts.
     fn read_unit(&self) -> &str {
         match &self.units {
@@ -478,12 +507,19 @@ impl ConvertDlgState {
                 v
             })
             .collect();
-        json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.read_unit(), "preview": preview, "connectTerminals": self.connect_terminals, "hide": !preview && !self.keep_originals })
+        let mut p = json!({ "layers": layers, "blocks": blocks, "edits": edits, "unit": self.read_unit(), "preview": preview, "connectTerminals": self.connect_terminals, "hide": !preview && !self.keep_originals });
+        if let Some(only) = self.only() {
+            p["only"] = json!(only);
+        }
+        p
     }
 
     /// What the plan conversion is asked: the ticked layers and blocks of the kinds it makes (all the others are told `none`, so only what is
     /// ticked is converted), `None` when nothing of the sort is ticked.
     fn plan_params(&self) -> Option<Value> {
+        if self.only().is_some() {
+            return None;
+        }
         // What was chosen for the layer, else what its name says (a layer ticked without touching « Convert as » is converted as it was read).
         let layer_kind = |n: &String| {
             let chosen = self.choices.get(n).map(|c| c.kind.as_str()).filter(|k| is_plan(k));
@@ -737,6 +773,7 @@ pub fn refresh(app: &mut CadApp) {
     };
     if let Some(st) = app.convert_dlg.as_mut() {
         (st.has_walls, st.wall_groups) = (has_walls, groups);
+        st.read = app.session.state().map_or(0, |s| s.revision);
         st.preview = None;
         match counted {
             Some(Ok(v)) => {
@@ -779,7 +816,11 @@ pub fn convert(app: &mut CadApp) {
     for l in plan_done.iter().flatten().flat_map(|v| v["done"].as_array()).flatten().flat_map(|step| step["left"].as_array()).flatten() {
         left.extend(LeftOver::of(l["why"].as_str().unwrap_or(""), &l["count"], &l["at"]));
     }
-    if let Ok(v) = &done {
+    // (Runs chosen one by one: all the rest is left on purpose.)
+    let alone = app.convert_dlg.as_ref().is_some_and(|st| st.only().is_some());
+    if let Ok(v) = &done
+        && !alone
+    {
         left.extend(LeftOver::of("Lines that are part of no duct or pipe", &v["unrecognized"], &v["unrecognizedAt"]));
         left.extend(LeftOver::of("Blocks on ventilation layers not converted", &v["blocksLeft"], &v["blocksLeftAt"]));
     }
@@ -819,12 +860,19 @@ pub fn convert(app: &mut CadApp) {
                         app.convert_store.keep_block(name, c.clone());
                     }
                 }
-                st.others.asked = Some(asked);
+                if !alone {
+                    st.others.asked = Some(asked);
+                }
                 // A second click would draw them again.
                 st.preview = None;
-                st.ticked.clear();
-                st.ticked_blocks.clear();
-                st.picked_blocks.clear();
+                if alone {
+                    // The next runs are clicked on the same layers.
+                    st.kept = Some(BTreeSet::new());
+                } else {
+                    st.ticked.clear();
+                    st.ticked_blocks.clear();
+                    st.picked_blocks.clear();
+                }
             }
             Err(e) => st.fail(e),
         }
@@ -834,6 +882,9 @@ pub fn convert(app: &mut CadApp) {
     read_layers(app);
     if let (Some(st), Some(kept)) = (app.convert_dlg.as_mut(), kept) {
         (st.message, st.error) = kept;
+    }
+    if alone {
+        refresh(app);
     }
 }
 
@@ -888,7 +939,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         } else if st.tab == Tab::Runs {
             crate::tl!(
-                "Every run found on the ticked layers: change its type, size or air, or leave it out. Pick an object on the drawing to find its run in the list."
+                "Every run found on the ticked layers: change its type, size or air, or leave it out. Click a run on the drawing to convert it alone; click others to add them, Shift+click to take one back."
             )
         } else if st.tab == Tab::Blocks {
             crate::tl!(
@@ -922,7 +973,17 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                 if st.tab == Tab::Layers {
                     ui.checkbox(&mut st.only_ducts, crate::tl!("Only layers with ducts"));
                 }
-                if ui.button(crate::tl!("Tick all shown")).clicked() {
+                if st.tab == Tab::Runs {
+                    if ui.button(crate::tl!("Keep all")).clicked() {
+                        st.kept = None;
+                        st.edits.values_mut().for_each(|e| e.skip = false);
+                        edited = true;
+                    }
+                    if ui.button(crate::tl!("Keep none")).clicked() {
+                        st.kept = Some(BTreeSet::new());
+                        edited |= !st.recount();
+                    }
+                } else if ui.button(crate::tl!("Tick all shown")).clicked() {
                     if st.tab == Tab::Blocks {
                         // Only what the window knows how to convert.
                         let names: Vec<String> = st
@@ -939,7 +1000,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                     }
                     ticks = true;
                 }
-                if ui.button(crate::tl!("Untick all")).clicked() {
+                if st.tab != Tab::Runs && ui.button(crate::tl!("Untick all")).clicked() {
                     st.ticked.clear();
                     st.ticked_blocks.clear();
                     st.picked_blocks.clear();
@@ -991,7 +1052,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         }
         ui.horizontal_wrapped(|ui| {
             // (The button of the automatic conversion says how many.)
-            if st.tab != Tab::Auto {
+            if let Some(only) = st.only() {
+                ui.label(crate::tf!("Runs kept: {n}", n = only.len()));
+            } else if st.tab != Tab::Auto {
                 ui.label(crate::tf!("Ticked: {layers} layers, {blocks} blocks", layers = st.ticked.len(), blocks = st.ticked_blocks.len()));
             }
             if ui.add_enabled(!st.nothing_ticked(), egui::Button::new(crate::tl!("Zoom to selection"))).clicked() {
@@ -1000,7 +1063,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             // Ducts or blocks to convert, or walls, doors, a roof… ticked (which DUCTCONVERT has nothing to count for).
             let ready = st.preview.as_ref().is_some_and(|v| v["runs"].as_array().is_some_and(|r| !r.is_empty()) || v["objects"].as_u64() > Some(0))
                 || st.plan_params().is_some();
-            let waits = st.waits_for_walls();
+            let waits = st.only().is_none() && st.waits_for_walls();
             let label = if st.tab == Tab::Auto {
                 let confirmed = st.doubtful_layers(kept).iter().any(|n| st.ticked.contains(n))
                     || st.doubtful_blocks(kept).iter().any(|n| st.ticked_blocks.contains(n));
@@ -1038,6 +1101,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             });
         }
         let has_wall_layers = !st.wall_layers().is_empty();
+        let one_by_one = st.only().is_some();
         let Some(v) = &st.preview else { return };
         // Only walls, doors, a roof… ticked: the answer of DUCTCONVERT is empty and says nothing of them.
         let plan_only = st.plan_params().is_some() && v["unit"].is_null();
@@ -1058,6 +1122,8 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                         ui.end_row();
                     }
                 });
+            } else if one_by_one {
+                ui.label(crate::tl!("No run kept: click one on the drawing, or tick it in the list."));
             } else if !st.ticked.is_empty() && !plan_only {
                 ui.label(RichText::new(crate::tl!("No run found on the ticked layers.")).color(warn));
             }
@@ -1262,8 +1328,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     // A tab shows its own objects on the drawing.
     if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab == Tab::Auto) {
         auto_tick(app);
-    } else if switched && app.convert_dlg.as_ref().is_some_and(|s| s.tab != Tab::Runs) {
+    } else if switched {
         highlight(app);
+        // Runs chosen one by one count on their own tab only.
+        edited |= app.convert_dlg.as_ref().is_some_and(|s| s.kept.is_some());
     }
     if recolour {
         highlight(app);
@@ -1288,7 +1356,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         convert(app);
         highlight(app);
     }
-    if zoom {
+    if zoom && let Some((lo, hi)) = app.convert_dlg.as_ref().filter(|s| s.tab == Tab::Runs).and_then(picking::runs_box) {
+        failed = app.run("zoom", json!({ "mode": "window", "p1": [lo.x, lo.y], "p2": [hi.x, hi.y] })).err();
+    } else if zoom {
         select_ticked(app, true);
         failed = app.run("zoom", json!({ "mode": "object" })).err();
         highlight(app);
@@ -1301,6 +1371,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if let Some(run) = shown_run {
         select_run(app, &run);
     }
+    app.canvas.tints.runs = app.convert_dlg.as_ref().map(picking::kept_runs).unwrap_or_default();
     if let (Some(e), Some(st)) = (failed, app.convert_dlg.as_mut()) {
         st.fail(e);
     }
