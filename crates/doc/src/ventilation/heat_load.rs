@@ -1557,7 +1557,7 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
         Conductivity(2.0)
     } else if has(&["render", "enduit", "mortier"]) {
         Conductivity(1.0)
-    } else if has(&["osb", "timber", "bois", "wood", "cladding", "bardage"]) {
+    } else if has(&["osb", "timber", "bois", "wood", "cladding", "bardage", "parquet"]) {
         Conductivity(0.13)
     } else if has(&["stone", "pierre"]) {
         Conductivity(2.3)
@@ -1576,6 +1576,11 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
     } else if has(&["tiles", "carrelage"]) {
         // The same rules, § 2.4: the densest fired clay.
         Conductivity(1.04)
+    } else if has(&["carpet", "moquette"]) {
+        // The same, § 2.9.1.3: floor coverings.
+        Conductivity(0.06)
+    } else if has(&["linoleum", "linoléum"]) {
+        Conductivity(0.17)
     } else if has(&["stud", "montant"]) {
         Conductivity(0.13)
     } else {

@@ -150,6 +150,23 @@ fn a_heated_floor_has_its_insulation_under_the_screed_and_every_thickness_change
 }
 
 #[test]
+fn a_wooden_floor_insulates_a_little_more_than_tiles() {
+    let mut s = room();
+    let all = s.execute("slabstyleedit", &json!({})).unwrap();
+    let st = all["styles"].as_array().unwrap().iter().find(|x| x["name"] == "Heated floor on the ground").unwrap().clone();
+    let mut u = |covering: &str| {
+        let mut layers = st["components"].as_array().unwrap().clone();
+        layers[0]["name"] = json!(covering);
+        let done = s.execute("slabstyleedit", &json!({"name": "Essai", "components": layers})).unwrap();
+        done["style"]["u"]["floor"].as_f64().unwrap_or_else(|| panic!("{covering}: {done}"))
+    };
+    let tiles = u("Carrelage");
+    for covering in ["Parquet", "Moquette", "Linoléum"] {
+        assert!(u(covering) < tiles, "{covering}");
+    }
+}
+
+#[test]
 fn styles_are_kept_in_the_drawing_and_the_layers_come_back_from_an_ifc_file() {
     cadcraft_io::dwg_worker::allow_in_process();
     let mut s = room();
