@@ -771,7 +771,8 @@ impl WallParams {
             }
             json.push_str(&t.value);
         }
-        let p: WallParams = serde_json::from_str(&json).ok()?;
+        let mut p: WallParams = serde_json::from_str(&json).ok()?;
+        crate::update_supplied_wall_style(&mut p.style);
         p.validate().is_ok().then_some(p)
     }
 

@@ -71,6 +71,23 @@ fn doubled(core: Vec<WallComponent>) -> Vec<WallComponent> {
     [vec![plasterboard(), plasterboard()], core, vec![plasterboard(), plasterboard()]].concat()
 }
 
+fn partition_98() -> WallStyle {
+    style("Partition 98/48", "Acoustic partition: two plasterboards each side of 48 mm metal studs with mineral wool", doubled(vec![studs(48.0)]))
+}
+
+/// Gives a style kept by an older drawing the wool it was supplied without, when it is still exactly as it was supplied: one the user changed
+/// is theirs.
+pub fn update_supplied_wall_style(kept: &mut WallStyle) {
+    if kept.name != "Partition 98/48" {
+        return;
+    }
+    let empty = partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0));
+    let supplied = style("Partition 98/48", "Acoustic partition: two plasterboards each side of 48 mm metal studs", doubled(vec![empty]));
+    if *kept == supplied {
+        *kept = partition_98();
+    }
+}
+
 /// The standard wall styles, in the order the style list shows them.
 /// The core of a partition: weaker than any finish, so a partition stops on the face of the
 /// wall it meets and only its plasterboard merges with that wall's.
@@ -133,11 +150,7 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
             "Plasterboard partition on 48 mm metal studs with mineral wool",
             vec![plasterboard(), partition_core(c("Studs 48 + mineral wool", 48.0, Insulation).hatched("ZIGZAG", 4.0).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0)), plasterboard()],
         ),
-        style(
-            "Partition 98/48",
-            "Acoustic partition: two plasterboards each side of 48 mm metal studs",
-            vec![plasterboard(), plasterboard(), partition_core(c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0)), plasterboard(), plasterboard()],
-        ),
+        partition_98(),
         // The usual figures of such partitions: thickness over the width of the studs. 84: one board of 18 mm on each side; the others two of 12.5 mm.
         style(
             "Partition 84/48",
@@ -337,6 +350,26 @@ fn masonry_wall_styles() -> Vec<WallStyle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_supplied_partition_on_metal_studs_is_empty_and_an_untouched_old_one_is_filled() {
+        let boards = |s: &WallStyle| s.components.first().is_some_and(|c| c.name == "Plasterboard");
+        for s in standard_wall_styles().iter().filter(|s| boards(s)) {
+            assert!(s.components.iter().all(|c| !(c.function == AirGap && c.name.starts_with("Studs"))), "{}", s.name);
+        }
+        let mut old = partition_98();
+        old.description = "Acoustic partition: two plasterboards each side of 48 mm metal studs".into();
+        for core in old.components.iter_mut().filter(|c| c.name.starts_with("Studs")) {
+            let empty = c("Studs 48", 48.0, AirGap).framed(48.0, 600.0, None, STEEL).doubled_above(STEEL_DOUBLE_ABOVE).railed(1, 1, 3000.0);
+            *core = partition_core(empty);
+        }
+        let mut changed = WallStyle { default_height: 2700.0, ..old.clone() };
+        let kept = changed.clone();
+        update_supplied_wall_style(&mut old);
+        update_supplied_wall_style(&mut changed);
+        assert_eq!(old, partition_98());
+        assert_eq!(changed, kept, "a style the user changed is left alone");
+    }
 
     #[test]
     fn the_timber_and_earth_styles_are_valid_and_every_layer_has_a_size_to_change() {
