@@ -65,7 +65,7 @@ impl OpeningParams {
     /// How far the leaves are open: degrees for one that swings, percent of its run for one that slides. An opening that does not say it is drawn
     /// as it always was: a swinging leaf square to the wall, a sliding one closed.
     pub fn open(&self) -> f64 {
-        self.open_deg.unwrap_or(if self.style == OpeningStyle::Sliding { 0.0 } else { 90.0 })
+        self.open_deg.unwrap_or(if self.style.percent() { 0.0 } else { 90.0 })
     }
 
     /// Whether it is a window drawn with its frame and its leaves; one of an older drawing keeps the lines it had.

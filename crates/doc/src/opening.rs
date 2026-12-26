@@ -150,10 +150,24 @@ pub enum OpeningStyle {
     Fixed,
     /// A roof window: the whole thickness of the wall, crossed.
     Skylight,
+    /// A leaf sliding along one face of the wall, on a rail (a barn door, the sliding door of a cold room).
+    SurfaceSliding,
+    /// A leaf that swings both ways.
+    SwingBoth,
+    /// A curtain of hanging strips.
+    Strip,
+    /// A door that rolls up into a box over the opening.
+    Roller,
+    /// A garage door of hinged panels running up under the ceiling.
+    Sectional,
+    /// The same, running along the side wall.
+    SectionalSide,
+    /// A tilting garage door that never stands out of the wall.
+    TiltingFlush,
 }
 
 impl OpeningStyle {
-    pub const ALL: [OpeningStyle; 11] = [
+    pub const ALL: [OpeningStyle; 18] = [
         OpeningStyle::Standard,
         OpeningStyle::Sliding,
         OpeningStyle::Pocket,
@@ -165,7 +179,28 @@ impl OpeningStyle {
         OpeningStyle::DoubleCasement,
         OpeningStyle::Fixed,
         OpeningStyle::Skylight,
+        OpeningStyle::SurfaceSliding,
+        OpeningStyle::SwingBoth,
+        OpeningStyle::Strip,
+        OpeningStyle::Roller,
+        OpeningStyle::Sectional,
+        OpeningStyle::SectionalSide,
+        OpeningStyle::TiltingFlush,
     ];
+
+    /// Whether how far it is open is a percentage of its run rather than an angle.
+    pub fn percent(self) -> bool {
+        matches!(
+            self,
+            OpeningStyle::Sliding
+                | OpeningStyle::SurfaceSliding
+                | OpeningStyle::Tilting
+                | OpeningStyle::TiltingFlush
+                | OpeningStyle::Roller
+                | OpeningStyle::Sectional
+                | OpeningStyle::SectionalSide
+        )
+    }
 
     /// The name a command takes.
     pub fn name(self) -> &'static str {
@@ -181,6 +216,13 @@ impl OpeningStyle {
             OpeningStyle::DoubleCasement => "doubleCasement",
             OpeningStyle::Fixed => "fixed",
             OpeningStyle::Skylight => "skylight",
+            OpeningStyle::SurfaceSliding => "surfaceSliding",
+            OpeningStyle::SwingBoth => "swingBoth",
+            OpeningStyle::Strip => "strip",
+            OpeningStyle::Roller => "roller",
+            OpeningStyle::Sectional => "sectional",
+            OpeningStyle::SectionalSide => "sectionalSide",
+            OpeningStyle::TiltingFlush => "tiltingFlush",
         }
     }
 
@@ -213,6 +255,16 @@ pub struct OpeningParams {
     /// drawings made before it existed, which keep the symbol they had.
     #[serde(default)]
     pub open_deg: Option<f64>,
+    /// How thick the leaf of a door is, mm: 80 to 100 for that of a cold room; absent, the usual 40.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_mm: Option<f64>,
+    /// The shutter of the opening, how far it is open (percent; absent: all of it) and the height of its box, mm (absent: the usual one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter: Option<ShutterKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter_open: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shutter_box_mm: Option<f64>,
     /// How far the outer sill of a window stands out of the wall, mm (0: none), and how much longer than the opening it is at each end.
     #[serde(default)]
     pub sill_out_mm: f64,
@@ -272,6 +324,10 @@ impl OpeningParams {
             flip_side: window,
             flip_hand: false,
             open_deg: window.then_some(0.0),
+            leaf_mm: None,
+            shutter: None,
+            shutter_open: None,
+            shutter_box_mm: None,
             sill_out_mm: if window { SILL_OUT_MM } else { 0.0 },
             sill_over_mm: if window { SILL_OVER_MM } else { 0.0 },
             sill_kind: window.then_some(SillKind::Concrete),
@@ -297,6 +353,15 @@ impl OpeningParams {
         }
         if self.open_deg.is_some_and(|v| !(0.0..=180.0).contains(&v)) {
             return Err(invalid("The leaves of an opening are open 0 to 180 degrees."));
+        }
+        if self.leaf_mm.is_some_and(|v| !(10.0..=250.0).contains(&v)) {
+            return Err(invalid("The leaf of a door is 10 to 250 mm thick."));
+        }
+        if self.shutter_open.is_some_and(|v| !(0.0..=100.0).contains(&v)) {
+            return Err(invalid("A shutter is open 0 to 100 percent."));
+        }
+        if self.shutter_box_mm.is_some_and(|v| !(50.0..=600.0).contains(&v)) {
+            return Err(invalid("The box of a shutter is 50 to 600 mm high."));
         }
         if ![self.sill_out_mm, self.sill_over_mm].iter().all(|v| (0.0..=MAX_SILL_MM).contains(v)) {
             return Err(invalid(format!("The outer sill of a window stands out and goes past the opening by 0 to {MAX_SILL_MM} mm.")));
@@ -361,8 +426,16 @@ impl OpeningParams {
             (OpeningStyle::Standard, OpeningKind::Door) | (OpeningStyle::Casement, _) => (true, true),
             (OpeningStyle::Standard, OpeningKind::DoubleDoor) | (OpeningStyle::DoubleCasement, _) => (true, false),
             (OpeningStyle::Pocket, _) => (false, true),
-            _ => (false, false),
+            (OpeningStyle::SurfaceSliding | OpeningStyle::SectionalSide, _) | (OpeningStyle::SwingBoth, OpeningKind::Door) => (true, true),
+            (OpeningStyle::SwingBoth | OpeningStyle::Roller | OpeningStyle::Sectional | OpeningStyle::TiltingFlush, _) => (true, false),
+            // The shutter says which way it turns when the joinery does not.
+            _ => (self.shutter.is_some(), self.shutter == Some(ShutterKind::SwingOne)),
         }
+    }
+
+    /// How thick the leaf of a door is, mm.
+    pub fn leaf_thickness_mm(&self) -> f64 {
+        self.leaf_mm.unwrap_or(LEAF_MM)
     }
 
     pub fn generate(&self) -> Result<Vec<HvacPiece>> {
@@ -388,23 +461,34 @@ impl OpeningParams {
             let (y_face, out) = if self.flip_side { (right, -1.0) } else { (left, 1.0) };
             let along = Vec2::new(if toward_right_end { 1.0 } else { -1.0 }, 0.0);
             let swing = joinery::Swing::new(Vec2::new(hinge_x, y_face), along, Vec2::new(0.0, out), len, self.open());
-            let half = u(LEAF_MM) / 2.0;
+            let half = u(self.leaf_thickness_mm()) / 2.0;
             std::iter::once(swing.leaf(lay, -half, half)).chain(swing.arc(lay)).collect()
         };
         let mid = (left + right) / 2.0;
         let gap = 0.15 * (left - right);
-        let leaf_h = u(LEAF_MM) / 2.0;
+        let leaf_h = u(self.leaf_thickness_mm()) / 2.0;
         // A leaf across the opening between `x0` and `x1`, centred on `y`.
         let slab = |x0: f64, x1: f64, y: f64| {
             rect(lay, [Vec2::new(x0, y - leaf_h), Vec2::new(x1, y - leaf_h), Vec2::new(x1, y + leaf_h), Vec2::new(x0, y + leaf_h)])
         };
         v.extend(self.outer_sill());
+        v.extend(self.shutter_pieces(lay));
         if self.framed() {
             v.extend(self.window_joinery());
             return Ok(v);
         }
         match self.style {
             OpeningStyle::Standard => {}
+            OpeningStyle::SurfaceSliding
+            | OpeningStyle::SwingBoth
+            | OpeningStyle::Strip
+            | OpeningStyle::Roller
+            | OpeningStyle::Sectional
+            | OpeningStyle::SectionalSide
+            | OpeningStyle::TiltingFlush => {
+                v.extend(self.special_door());
+                return Ok(v);
+            }
             OpeningStyle::Sliding => {
                 // Open, the first leaf runs behind the second.
                 let run = 0.9 * hw * (self.open() / 100.0).min(1.0);
@@ -896,12 +980,15 @@ impl crate::Drawing {
     }
 }
 
+mod doors;
 mod ifc;
 mod joinery;
 mod drawn;
 mod recognize;
+mod shutter;
 mod sill;
 pub use ifc::door_of_ifc_operation;
+pub use shutter::ShutterKind;
 pub use sill::{SILL_OUT_MM, SILL_OVER_MM, SillKind, WindowFinish};
 pub use drawn::{DrawnSwing, SWING_DEG, straight_sides};
 pub use recognize::{BlockBox, DOOR_WORDS, OLD_OPENING_LAYER, OpeningCandidate, WINDOW_WORDS};

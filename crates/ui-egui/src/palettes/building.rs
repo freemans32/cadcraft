@@ -3,7 +3,9 @@
 //! rather than from a fixed list of tools.
 
 use cadcraft_color::Color;
-use cadcraft_doc::{AccessoryKind, AhuKind, AirDirection, ComponentFunction, OpeningKind, OpeningStyle, PipeLeg, PipeService, TerminalKind};
+use cadcraft_doc::{
+    AccessoryKind, AhuKind, AirDirection, ComponentFunction, OpeningKind, OpeningStyle, PipeLeg, PipeService, ShutterKind, TerminalKind,
+};
 use egui::{Rect, Sense, Stroke, pos2, vec2};
 
 use super::{hvachelp, thumbs};
@@ -756,10 +758,33 @@ const DOORS: &[Preset] = &[
     ("Folding single door", OpeningKind::Door, OpeningStyle::Folding, (800.0, 2100.0, 0.0)),
     ("Folding double door", OpeningKind::DoubleDoor, OpeningStyle::Folding, (1600.0, 2100.0, 0.0)),
     ("Pass-through (rectangle)", OpeningKind::Bay, OpeningStyle::Standard, (1000.0, 2100.0, 0.0)),
-    ("Tilting door", OpeningKind::Door, OpeningStyle::Tilting, (2400.0, 2100.0, 0.0)),
     ("Elevator door (centre)", OpeningKind::Door, OpeningStyle::CentreParting, (1100.0, 2100.0, 0.0)),
     ("Elevator door (side)", OpeningKind::Door, OpeningStyle::Sliding, (1100.0, 2100.0, 0.0)),
     ("Revolving door", OpeningKind::Door, OpeningStyle::Revolving, (2000.0, 2200.0, 0.0)),
+    ("Sliding door on the wall", OpeningKind::Door, OpeningStyle::SurfaceSliding, (900.0, 2100.0, 0.0)),
+    ("Door swinging both ways", OpeningKind::Door, OpeningStyle::SwingBoth, (900.0, 2100.0, 0.0)),
+    ("Strip curtain", OpeningKind::Door, OpeningStyle::Strip, (1200.0, 2200.0, 0.0)),
+];
+
+/// The insulated doors of cold rooms, with the thickness of their leaf, mm.
+const COLD_DOORS: &[(Preset, Option<f64>)] = &[
+    (("Cold room door, hinged", OpeningKind::Door, OpeningStyle::Standard, (900.0, 2000.0, 0.0)), Some(80.0)),
+    (("Cold room double door", OpeningKind::DoubleDoor, OpeningStyle::Standard, (1600.0, 2200.0, 0.0)), Some(80.0)),
+    (("Cold room door, sliding", OpeningKind::Door, OpeningStyle::SurfaceSliding, (1200.0, 2200.0, 0.0)), Some(100.0)),
+    (("Cold room door, sectional", OpeningKind::Door, OpeningStyle::Sectional, (2400.0, 2600.0, 0.0)), Some(80.0)),
+    (("Service door swinging both ways", OpeningKind::DoubleDoor, OpeningStyle::SwingBoth, (1400.0, 2100.0, 0.0)), Some(40.0)),
+    (("Fast rolling door", OpeningKind::Door, OpeningStyle::Roller, (2000.0, 2500.0, 0.0)), None),
+    (("Cold room strip curtain", OpeningKind::Door, OpeningStyle::Strip, (1000.0, 2000.0, 0.0)), None),
+];
+
+const GARAGE_DOORS: &[Preset] = &[
+    ("Garage door, tilting out", OpeningKind::Door, OpeningStyle::Tilting, (2400.0, 2000.0, 0.0)),
+    ("Garage door, tilting inside", OpeningKind::Door, OpeningStyle::TiltingFlush, (2400.0, 2000.0, 0.0)),
+    ("Garage door, sectional", OpeningKind::Door, OpeningStyle::Sectional, (2400.0, 2000.0, 0.0)),
+    ("Garage door, side sectional", OpeningKind::Door, OpeningStyle::SectionalSide, (2400.0, 2000.0, 0.0)),
+    ("Garage door, rolling", OpeningKind::Door, OpeningStyle::Roller, (2500.0, 2250.0, 0.0)),
+    ("Garage door, sliding", OpeningKind::Door, OpeningStyle::SurfaceSliding, (2400.0, 2100.0, 0.0)),
+    ("Garage double doors", OpeningKind::DoubleDoor, OpeningStyle::Standard, (2400.0, 2100.0, 0.0)),
 ];
 
 const WINDOWS: &[Preset] = &[
@@ -784,7 +809,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
     let mut takeoff_structure = false;
     let mut design_start: Option<&'static str> = None;
     let last = app.session.last_used.opening.clone();
-    let mut chosen: Option<Preset> = None;
+    let mut chosen: Option<(Preset, Option<f64>)> = None;
+    let mut shutter_chosen: Option<Option<ShutterKind>> = None;
     let mut sections = std::mem::take(&mut app.ui.sections);
     let (levels, level_now, level_others) =
         app.session.doc().map(|d| (d.levels().to_vec(), d.level_view.current.clone(), d.level_view.others)).unwrap_or_default();
@@ -798,9 +824,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         // A section opens or folds as the Options say and the user left it ([`crate::sections`]); a click on its header changes it.
-        let mut section = |ui: &mut egui::Ui, title: &str, _open: bool, body: &mut dyn FnMut(&mut egui::Ui)| {
+        let mut section = |ui: &mut egui::Ui, title: &str, first: bool, body: &mut dyn FnMut(&mut egui::Ui)| {
             let key = format!("Architecture/{title}");
-            let open = sections.is_open(&key);
+            let open = sections.is_open_or(&key, first);
             let shown = egui::CollapsingHeader::new(crate::i18n::t(title)).id_salt(title).open(Some(open)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 body(ui);
@@ -818,16 +844,35 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
             }
         });
-        for (title, list) in [("Doors", DOORS), ("Windows", WINDOWS)] {
-            section(ui, title, true, &mut |ui| {
-                for &(label, kind, style, size) in list {
-                    let selected = last.kind == kind && last.style == style && last.size.unwrap_or_else(|| kind.default_size_mm()) == size;
-                    if row_button(ui, crate::i18n::t(label), selected, |p, r| thumbs::paint_opening(p, r, kind, style, size)) {
-                        chosen = Some((label, kind, style, size));
+        let plain = |list: &[Preset]| list.iter().map(|&p| (p, None)).collect::<Vec<_>>();
+        for (title, list, open) in [
+            ("Doors", plain(DOORS), true),
+            ("Cold room doors", COLD_DOORS.to_vec(), false),
+            ("Garage doors", plain(GARAGE_DOORS), false),
+            ("Windows", plain(WINDOWS), true),
+        ] {
+            section(ui, title, open, &mut |ui| {
+                for &(preset, leaf) in &list {
+                    let (label, kind, style, size) = preset;
+                    let selected =
+                        last.kind == kind && last.style == style && last.leaf == leaf && last.size.unwrap_or_else(|| kind.default_size_mm()) == size;
+                    if row_button(ui, crate::i18n::t(label), selected, |p, r| thumbs::paint_opening(p, r, kind, style, size, None)) {
+                        chosen = Some((preset, leaf));
                     }
                 }
             });
         }
+        // A shutter goes to the windows selected, or to those placed next.
+        section(ui, "Shutters", false, &mut |ui| {
+            for shutter in ShutterKind::ALL.into_iter().map(Some).chain([None]) {
+                let label = crate::i18n::t(shutter.map_or("No shutter", ShutterKind::label));
+                let paint =
+                    |p: &egui::Painter, r| thumbs::paint_opening(p, r, OpeningKind::Window, OpeningStyle::Standard, (1200.0, 1200.0, 900.0), shutter);
+                if row_button(ui, label, shutter.is_some() && last.shutter == shutter, paint) {
+                    shutter_chosen = Some(shutter);
+                }
+            }
+        });
         section(ui, "Slabs", true, &mut |ui| {
             let last = app_slab_kind;
             for (label, kind) in SLABS {
@@ -957,10 +1002,32 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
         app.session.last_used.wall_style = name;
         app.cmd.buffer.clear();
         app.start("walladd");
-    } else if let Some((_, kind, style, size)) = chosen {
+    } else if let Some(shutter) = shutter_chosen {
+        let selected = app.session.doc().ok().map(|d| {
+            let selection = app.session.selection();
+            selection.iter().filter(|h| d.entity(**h).and_then(|e| cadcraft_doc::opening_of(e)).is_some()).map(|h| h.hex()).collect::<Vec<_>>()
+        });
+        match selected.filter(|s| !s.is_empty()) {
+            Some(handles) => {
+                let params = serde_json::json!({ "handles": handles, "shutter": shutter.map_or("none", ShutterKind::name) });
+                if let Err(e) = app.run("openingedit", params) {
+                    app.session.echo(e);
+                }
+            }
+            None => {
+                let last = &mut app.session.last_used.opening;
+                if last.kind != OpeningKind::Window {
+                    (last.kind, last.style, last.leaf, last.size) = (OpeningKind::Window, OpeningStyle::Standard, None, None);
+                }
+                last.shutter = shutter;
+                app.cmd.buffer.clear();
+                app.start("openingadd");
+            }
+        }
+    } else if let Some(((_, kind, style, size), leaf)) = chosen {
         // The opening clicked becomes OPENINGADD's kind, style and size, then it starts with them.
         let last = &mut app.session.last_used.opening;
-        (last.kind, last.style, last.size) = (kind, style, Some(size));
+        (last.kind, last.style, last.size, last.leaf, last.shutter) = (kind, style, Some(size), leaf, None);
         app.cmd.buffer.clear();
         app.start("openingadd");
     } else if let Some(kind) = slab_chosen {
@@ -1422,7 +1489,7 @@ mod tests {
 
     fn tab(app: CadApp, name: &'static str) -> egui_kittest::Harness<'static, CadApp> {
         let mut h =
-            egui_kittest::Harness::builder().with_size(vec2(400.0, 3000.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui, name), app);
+            egui_kittest::Harness::builder().with_size(vec2(400.0, 4500.0)).build_ui_state(move |ui, app: &mut CadApp| body(app, ui, name), app);
         h.run_steps(3);
         h
     }

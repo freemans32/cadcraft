@@ -2,7 +2,9 @@
 //! Drafting and Modeling icons (`Tokens::icon`, `icon_accent`, `icon_point`). Openings are their
 //! own plan symbol, scaled down; the rest are plan or elevation sketches on a 24 x 24 grid.
 
-use cadcraft_doc::{AccessoryKind, AhuKind, EntityKind, EquipmentKind, OpeningKind, OpeningParams, OpeningStyle, PipeLeg, PipeService, WallUnits};
+use cadcraft_doc::{
+    AccessoryKind, AhuKind, EntityKind, EquipmentKind, OpeningKind, OpeningParams, OpeningStyle, PipeLeg, PipeService, ShutterKind, WallUnits,
+};
 use egui::{Color32, Painter, Pos2, Rect, Stroke, pos2, vec2};
 
 use crate::theme::Tokens;
@@ -88,10 +90,12 @@ impl<'a> Th<'a> {
 }
 
 /// The plan symbol of an opening, as it is drawn in a wall, scaled to the slot.
-pub(super) fn paint_opening(p: &Painter, r: Rect, kind: OpeningKind, style: OpeningStyle, size: (f64, f64, f64)) {
+pub(super) fn paint_opening(p: &Painter, r: Rect, kind: OpeningKind, style: OpeningStyle, size: (f64, f64, f64), shutter: Option<ShutterKind>) {
     let t = Tokens::get();
     let mut o = OpeningParams::new(kind, WallUnits::default());
     (o.style, o.width_mm, o.height_mm, o.sill_mm) = (style, size.0, size.1, size.2);
+    // (half open, so that a swinging shutter does not hide against the wall)
+    (o.shutter, o.shutter_open) = (shutter, Some(50.0));
     let Ok(pieces) = o.generate() else { return };
     // The wall either side, a quarter of the opening's width long.
     let hw = o.width_mm / 2.0;

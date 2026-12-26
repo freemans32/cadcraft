@@ -73,6 +73,13 @@ fn style_label(s: OpeningStyle) -> &'static str {
         OpeningStyle::DoubleCasement => "Casement, two sashes",
         OpeningStyle::Fixed => "Fixed",
         OpeningStyle::Skylight => "Skylight",
+        OpeningStyle::SurfaceSliding => "Sliding on the wall",
+        OpeningStyle::SwingBoth => "Swinging both ways",
+        OpeningStyle::Strip => "Strip curtain",
+        OpeningStyle::Roller => "Rolling",
+        OpeningStyle::Sectional => "Sectional",
+        OpeningStyle::SectionalSide => "Side sectional",
+        OpeningStyle::TiltingFlush => "Tilting inside",
     }
 }
 

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use cadcraft_doc::{
-    DoorKind, Drawing, EntityKind, Frame, Glazing, Handle, OpeningKind, OpeningParams, OpeningStyle, SillKind, WallHit, WallUnits, WindowFinish, opening_of, preview_entities,
+    DoorKind, Drawing, EntityKind, Frame, Glazing, Handle, OpeningKind, OpeningParams, OpeningStyle, ShutterKind, SillKind, WallHit, WallUnits, WindowFinish, opening_of, preview_entities,
 };
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -21,8 +21,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Opening"])
             .params(
                 "{at ([x, y], put on the nearest wall) | wall (handle) + distance (mm from `from` to the nearest edge of the opening) + from?: start|end \\
-                 + segment? (default 0), type?: door|doubleDoor|window|bay, style?: standard|sliding|pocket|folding|tilting|centreParting|revolving|casement|doubleCasement|fixed|skylight, width? | height? | sill? (mm), fireRating? (30, 60, 90 or 120: EI of a door, or null), showFire? (true: the plan says it), flipSide?, flipHand?, \
-                 openDeg? (how far the leaves are open: 0 to 180 degrees, or 0 to 100 percent of a sliding one), sillOut? | sillOver? (mm the outer sill of a window \
+                 + segment? (default 0), type?: door|doubleDoor|window|bay, style?: standard|sliding|pocket|folding|tilting|centreParting|revolving|casement|doubleCasement|fixed|skylight|surfaceSliding|swingBoth|strip|roller|sectional|sectionalSide|tiltingFlush, leaf? (mm, how thick the leaf of a door is), shutter?: rollerTunnel|rollerLintel|rollerInside|rollerRenovation|rollerBlock|swingOne|swingTwo|folding|sliding|blind|none, \
+                 shutterOpen? (0 closed to 100 percent), shutterBox? (mm the height of its box), width? | height? | sill? (mm), fireRating? (30, 60, 90 or 120: EI of a door, or null), showFire? (true: the plan says it), flipSide?, flipHand?, \
+                 openDeg? (how far the leaves are open: 0 to 180 degrees, or 0 to 100 percent of a sliding, rolling, sectional or tilting one), sillOut? | sillOver? (mm the outer sill of a window \
                  stands out of the wall and goes past the opening), sillKind?: none|concrete|stone|terracotta|brick|aluminium|zinc (what the outer sill is made of), \
                  flashing? (mm the sheet over the sill stands out of the wall, 0: none), drip? (true: a drip at the foot of the leaves), windowStyle? (the name of a \
                  window style of the drawing, whose sill, flashing, drip and thermal choices it takes), frame?: metalBreak|metal|pvc|wood|woodMetal and glazing?: \
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(ConvertM::new(s)))),
         CommandSpec::new("openingedit", "Edit Opening", run_edit).params(
-            "{handle | handles, type?, style?, width? | height? | sill? (mm), fireRating? (30, 60, 90, 120 or null), showFire?, flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, frame?, glazing?, doorKind?, u? (as OPENINGADD, null for the general choice of the heating load), distance? (mm from `from` to the nearest \
+            "{handle | handles, type?, style?, leaf?, shutter?, shutterOpen?, shutterBox?, width? | height? | sill? (mm), fireRating? (30, 60, 90, 120 or null), showFire?, flipSide?, flipHand?, openDeg?, sillOut?, sillOver?, sillKind?, flashing?, drip?, frame?, glazing?, doorKind?, u? (as OPENINGADD, null for the general choice of the heating load), distance? (mm from `from` to the nearest \
              edge), from?: start|end, windowStyle? (the windows take the sill, flashing, drip and thermal choices of that style; empty: they leave their style), saveStyle? (the sill, flashing, \
              drip and thermal choices of the first window are kept under that name, and every window of that style takes them)} → {changed}",
         ),
@@ -57,6 +58,9 @@ pub fn specs() -> Vec<CommandSpec> {
 pub struct OpeningLastUsed {
     pub kind: OpeningKind,
     pub style: OpeningStyle,
+    /// The thickness of the leaf and the shutter of what was chosen last.
+    pub leaf: Option<f64>,
+    pub shutter: Option<ShutterKind>,
     /// Width, height and sill the user gave, mm; the kind's own when none.
     pub size: Option<(f64, f64, f64)>,
     pub flip_side: bool,
@@ -115,7 +119,7 @@ fn style_param(cmd: &str, p: &Value) -> Result<Option<OpeningStyle>> {
         Some(t) => OpeningStyle::parse(t).map(Some).ok_or_else(|| {
             bad(
                 cmd,
-                "`style` must be standard, sliding, pocket, folding, tilting, centreParting, revolving, casement, doubleCasement, fixed or skylight",
+                "`style` must be standard, sliding, pocket, folding, tilting, centreParting, revolving, casement, doubleCasement, fixed, skylight, surfaceSliding, swingBoth, strip, roller, sectional, sectionalSide or tiltingFlush",
             )
         }),
         None => Ok(None),
@@ -141,10 +145,28 @@ fn thermal(cmd: &str, p: &Value, o: &mut OpeningParams) -> Result<()> {
     Ok(())
 }
 
+/// The thickness of the leaf and the shutter, when they are given.
+fn equipment(cmd: &str, p: &Value, o: &mut OpeningParams) -> Result<()> {
+    o.leaf_mm = number(cmd, p, "leaf")?.or(o.leaf_mm);
+    if let Some(name) = str_param(p, "shutter") {
+        o.shutter = match name {
+            "none" => None,
+            _ => Some(ShutterKind::parse(name).ok_or_else(|| bad(cmd, format!("`shutter` is {} or none", ShutterKind::ALL.map(ShutterKind::name).join(", "))))?),
+        };
+        if o.shutter.is_none() {
+            (o.shutter_open, o.shutter_box_mm) = (None, None);
+        }
+    }
+    o.shutter_open = number(cmd, p, "shutterOpen")?.or(o.shutter_open);
+    o.shutter_box_mm = number(cmd, p, "shutterBox")?.or(o.shutter_box_mm);
+    Ok(())
+}
+
 /// How far the leaves are open, the outer sill, the flashing and the drip, when they are given; or those of a window style of `styles`. A window
 /// whose finish is changed by itself leaves its style.
 fn joinery(cmd: &str, p: &Value, o: &mut OpeningParams, styles: &BTreeMap<String, WindowFinish>) -> Result<()> {
     o.open_deg = number(cmd, p, "openDeg")?.or(o.open_deg);
+    equipment(cmd, p, o)?;
     match p.get("fireRating") {
         None => {}
         Some(Value::Null) => o.fire_ei = None,
@@ -264,7 +286,7 @@ fn params_of(last: &OpeningLastUsed, units: WallUnits) -> OpeningParams {
         new.set_finish(finish);
         new.window_style = name.clone();
     }
-    OpeningParams { style: last.style, width_mm, height_mm, sill_mm, flip_side: last.to_right(), flip_hand: last.flip_hand, ..new }
+    OpeningParams { style: last.style, leaf_mm: last.leaf, shutter: last.shutter, width_mm, height_mm, sill_mm, flip_side: last.to_right(), flip_hand: last.flip_hand, ..new }
 }
 
 fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
@@ -597,7 +619,7 @@ impl OpeningAddM {
         match (self.ask, &i, text.as_deref()) {
             (Ask::Type, _, Some(t)) => {
                 let kind = OpeningKind::parse(t).ok_or_else(|| other("Enter Door, DoubleDoor, Window or Bay."))?;
-                self.last = OpeningLastUsed { kind, style: OpeningStyle::Standard, size: None, ..self.last.clone() };
+                self.last = OpeningLastUsed { kind, style: OpeningStyle::Standard, leaf: None, size: None, ..self.last.clone() };
             }
             (Ask::Width, _, Some(t)) => {
                 let (_, h, sill) = self.last.size_mm();

@@ -7,7 +7,7 @@ mod supports;
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
-    OpeningKind, OpeningParams, OpeningStyle, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
+    OpeningKind, OpeningParams, ShutterKind, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
     TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of,
     pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
 };
@@ -2393,8 +2393,8 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
     }
     action = opening_thermal::thermal_rows(ui, d, &ids, openings, bad).or(action);
     // How far its leaves are open, and the outer sill of a window.
-    let sliding = openings.iter().all(|o| o.style == OpeningStyle::Sliding);
-    let swings = openings.iter().all(|o| o.turns().0);
+    let sliding = openings.iter().all(|o| o.style.percent());
+    let swings = openings.iter().all(|o| o.turns().0 && !o.style.percent());
     let open_label = if sliding { "Leaves open (%)" } else { "Leaves open (°)" };
     for (key, label, shown, get) in [
         ("openDeg", open_label, sliding || swings, (|o: &OpeningParams| o.open()) as fn(&OpeningParams) -> f64),
@@ -2412,6 +2412,15 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             }
         });
     }
+    if openings.iter().all(OpeningParams::is_door) {
+        let value = shared(&openings.iter().map(|o| format!("{:.0}", o.leaf_thickness_mm())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Leaf thickness (mm)", |ui| {
+            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", "leaf", &ids)), value), bad) {
+                action = edit("leaf", json!(v));
+            }
+        });
+    }
+    action = shutter_rows(ui, &ids, openings, bad).or(action);
     if windows {
         action = window_finish(ui, d, &ids, openings).or(action);
     }
@@ -2446,6 +2455,39 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             let shown = hand.map_or(VARIES, |f| if f { "End" } else { "Start" });
             if let Some(v) = choice(ui, shown, &[("start", "Start"), ("end", "End")]) {
                 action = edit("flipHand", json!(v == "end"));
+            }
+        });
+    }
+    action
+}
+
+/// The shutter of the openings, how far it is open and the height of its box.
+fn shutter_rows(ui: &mut egui::Ui, ids: &[String], openings: &[OpeningParams], bad: &mut Option<String>) -> Action {
+    let mut action: Action = None;
+    let edit = |key: &str, value: Value| Some(("openingedit", json!({ "handles": ids, key: value })));
+    let shutter = shared(&openings.iter().map(|o| o.shutter).collect::<Vec<_>>());
+    prop_row(ui, "Shutter", |ui| {
+        let items: Vec<(&str, &str)> =
+            std::iter::once(("none", "No shutter")).chain(ShutterKind::ALL.map(|k| (k.name(), k.label()))).collect();
+        let shown = shutter.map_or(VARIES, |s| s.map_or("No shutter", ShutterKind::label));
+        if let Some(k) = choice(ui, shown, &items) {
+            action = edit("shutter", json!(k));
+        }
+    });
+    if openings.iter().all(|o| o.shutter.is_some()) {
+        let open = shared(&openings.iter().map(|o| format!("{:.0}", o.shutter_open_pct())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Shutter open (%)", |ui| {
+            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", "shutterOpen", ids)), open), bad) {
+                action = edit("shutterOpen", json!(v));
+            }
+        });
+    }
+    if openings.iter().all(|o| o.shutter_box_height_mm().is_some()) {
+        let high = shared(&openings.iter().filter_map(OpeningParams::shutter_box_height_mm).map(|h| format!("{h:.0}")).collect::<Vec<_>>())
+            .unwrap_or_else(|| VARIES.into());
+        prop_row(ui, "Shutter box height (mm)", |ui| {
+            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", "shutterBox", ids)), high), bad) {
+                action = edit("shutterBox", json!(v));
             }
         });
     }

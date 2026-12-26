@@ -48,10 +48,15 @@ pub struct Sections {
 impl Sections {
     /// Whether the section called `key` is open.
     pub fn is_open(&self, key: &str) -> bool {
+        self.is_open_or(key, true)
+    }
+
+    /// As [`Self::is_open`], for a section that is `first` until it was folded or opened once, when the choice is to remember.
+    pub fn is_open_or(&self, key: &str, first: bool) -> bool {
         self.session.get(key).copied().unwrap_or_else(|| match self.mode {
             SectionsMode::Open => true,
             SectionsMode::Closed => false,
-            SectionsMode::Remember => self.kept.get(key).copied().unwrap_or(true),
+            SectionsMode::Remember => self.kept.get(key).copied().unwrap_or(first),
         })
     }
 
