@@ -1483,8 +1483,8 @@ mod tests {
         let unit = d.model.iter().find_map(|e| cadcraft_doc::equipment_of(e)).unwrap();
         let laid = cadcraft_doc::laid_ducts(d);
         let axis = unit.bottom_mm.unwrap() + unit.height_mm / 2.0;
-        assert_eq!(laid.len(), 2, "the two runs that go to it, not the one with an altitude nor the one far away");
-        assert!(laid.values().all(|low| (low + 100.0 - axis).abs() < 1.0), "{laid:?} {axis}");
+        let (on, off): (Vec<f64>, Vec<f64>) = laid.values().partition(|low| (*low + 100.0 - axis).abs() < 1.0);
+        assert_eq!((on.len(), off), (2, vec![cadcraft_doc::USUAL_DUCT_MM]), "the two runs that go to it, not the one far away; the one with an altitude keeps it");
         // What a diffuser under the last one draws reaches that axis.
         let h = s.execute("airterminaladd", &json!({"at": [2000, -3000], "type": "squareCeiling"})).unwrap();
         let h = cadcraft_doc::Handle::parse_hex(h["handles"][0].as_str().unwrap()).unwrap();

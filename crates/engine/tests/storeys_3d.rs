@@ -629,7 +629,7 @@ fn a_height_is_set_from_the_building_in_the_storeys_file() {
     assert!(r["file"].as_str().is_some_and(|f| f.ends_with("Etage.dwg")), "{r}");
     let (_, after) = part(&b, duct);
     let ((lo, hi), (lo2, hi2)) = (before.unwrap(), after.unwrap());
-    assert!((lo2.z - lo.z - 400.0).abs() < 1.0, "from the usual 2500 to 2900: {lo:?} {lo2:?}");
+    assert!((lo2.z - lo.z - (2900.0 - cadcraft_engine::doc::USUAL_DUCT_MM)).abs() < 1.0, "from the usual height to 2900: {lo:?} {lo2:?}");
     assert!(
         (lo2 - lo).xy().len() < 1.0 && (hi2 - hi).xy().len() < 1.0 && ((hi2.z - lo2.z) - (hi.z - lo.z)).abs() < 1.0,
         "{lo:?} {hi:?} {lo2:?} {hi2:?}"
