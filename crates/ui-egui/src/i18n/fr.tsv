@@ -2806,6 +2806,13 @@
 	Enter the height of the column (mm)	Saisissez la hauteur du poteau (mm)
 	Enter the height of the curtain wall (mm)	Saisissez la hauteur du mur-rideau (mm)
 	Enter the height of the railing (mm)	Saisissez la hauteur du garde-corps (mm)
+	False ceiling	Faux plafond
+	The false ceiling is not at the height of the room below	Le faux plafond n'est pas à la hauteur du local dessous
+	Not at the height of this room. A false ceiling over several rooms only moves when they all have the same height.	Pas à la hauteur de ce local. Un faux plafond posé sur plusieurs locaux ne bouge que s'ils ont tous la même hauteur.
+echo	{a} room(s) under false ceiling {b} take its height: {c} m.	{a} local(aux) sous le faux plafond {b} prend(nent) sa hauteur : {c} m.
+echo	False ceiling {a} goes to {b} m with its room.	Le faux plafond {a} passe à {b} m avec son local.
+echo	False ceiling {a} stays at {b} m: it covers {c} rooms, and they do not all have the height {d} m.	Le faux plafond {a} reste à {b} m : il couvre {c} locaux, qui n'ont pas tous la hauteur {d} m.
+echo	False ceiling {a}: {b} m is not the height of a room, the rooms below keep theirs.	Faux plafond {a} : {b} m n'est pas une hauteur de local, les locaux dessous gardent la leur.
 	Enter the height of the underside (m)	Saisissez la hauteur de la sous-face (m)
 	Enter the height to climb (mm)	Saisissez la hauteur à monter (mm)
 	Enter the length of the window along each wall (mm)	Saisissez la longueur de la fenêtre le long de chaque mur (mm)
@@ -3405,7 +3412,7 @@ echo	Only the first {a} styles are read.	Seuls les {a} premiers styles sont lus.
 echo	stylesmanager: plot style table `{a}` already exists	La table de styles de tracé « {a} » existe déjà : renommez ou supprimez d'abord celle qui est là.
 echo	Curtain wall {a}: {b} m, {c} panels, {d} m²	Mur-rideau {a} : {b} m, {c} panneaux, {d} m²
 echo	Current settings: Tile = {a} x {b} mm, Underside = {c} m	Paramètres actuels : Dalle = {a} x {b} mm, Sous-face = {c} m
-echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m²	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m²
+echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m², underside at {e} m	Faux plafond {a} : {b} dalles entières, {c} coupées, {d} m², sous-face à {e} m
 echo	Current settings: Rise = {a} mm, Riser = {b} mm at most, Tread = {c} mm, Width = {d} mm	Paramètres actuels : Hauteur à monter = {a} mm, Contremarche = {b} mm au plus, Giron = {c} mm, Largeur = {d} mm
 echo	Stair {a}: {b} risers of {c} mm{d}	Escalier {a} : {b} contremarches de {c} mm{d}
 echo	Railing {a}: {b} m, {c} posts	Garde-corps {a} : {b} m, {c} poteaux
@@ -4395,7 +4402,6 @@ echo	Cannot write {a}: {e}	Impossible d'écrire {a} : {e}
 	Select curtain walls only.	Sélectionnez uniquement des murs-rideaux.
 echo	Curtain wall {name}: {length} m, {a} panels, {b} m²	Mur-rideau {name} : {length} m, {a} panneaux, {b} m²
 	Select ceiling grids, stairs or railings only.	Sélectionnez uniquement des faux plafonds, escaliers ou garde-corps.
-echo	Ceiling {name}: {a} whole tiles, {b} cut, {c} m²	Plafond {name} : {a} dalles entières, {b} coupées, {c} m²
 	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, {posts} poteaux
 echo	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, {posts} poteaux
 	No circle around the center is tangent there.	Aucun cercle autour du centre n'est tangent à cet endroit.

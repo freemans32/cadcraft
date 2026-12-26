@@ -2041,7 +2041,8 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
         let drawn = shared(&spaces.iter().map(|p| format!("{:.2} m²", p.drawn_area_m2())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
         prop_row(ui, "Area of the outline", |ui| read_only(ui, &drawn));
     }
-    if let Some(a) = thermal_rows(ui, spaces, &ids, bad) {
+    let ceiling = if let [h] = sel { d.ceiling_of_room(*h) } else { None };
+    if let Some(a) = thermal_rows(ui, spaces, &ids, ceiling.map(|c| c.1), bad) {
         action = Some(a);
     }
     if let ([p], [h]) = (spaces, sel)
@@ -2055,9 +2056,16 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
     action
 }
 
-/// The heating and cooling rows of spaces: the height under the ceiling (typed, or read on the plan) with where it comes from, the
+/// The heating and cooling rows of spaces: the height under the ceiling (typed, or read on the plan) with where it comes from, the false
+/// `ceiling` over a room, the
 /// temperatures, and whether the rooms are heated and cooled.
-fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: &mut Option<String>) -> Action {
+fn thermal_rows(
+    ui: &mut egui::Ui,
+    spaces: &[SpaceParams],
+    ids: &[String],
+    ceiling: Option<cadcraft_doc::CeilingParams>,
+    bad: &mut Option<String>,
+) -> Action {
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("spaceedit", json!({ "handles": ids, key: value })));
     group(ui, "Heating and cooling");
@@ -2099,6 +2107,18 @@ fn thermal_rows(ui: &mut egui::Ui, spaces: &[SpaceParams], ids: &[String], bad: 
             }
         });
     });
+    if let (Some(c), [p]) = (ceiling, spaces) {
+        let text = format!("{}: {:.2} m", c.name, c.elevation_mm / 1000.0);
+        prop_row(ui, "False ceiling", |ui| {
+            if p.options.ceiling_height_m.is_some_and(|h| (h * 1000.0 - c.elevation_mm).abs() > 1.0) {
+                ui.label(egui::RichText::new(format!("⚠ {text}")).color(crate::theme::Tokens::get().warn)).on_hover_text(crate::tl!(
+                    "Not at the height of this room. A false ceiling over several rooms only moves when they all have the same height."
+                ));
+            } else {
+                read_only(ui, &text);
+            }
+        });
+    }
     if let Some(v) = shared(&spaces.iter().map(|p| p.volume_m3().map(|v| format!("{v:.1} m³")).unwrap_or_default()).collect::<Vec<_>>())
         && !v.is_empty()
     {

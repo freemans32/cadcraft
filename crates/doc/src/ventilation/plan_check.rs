@@ -14,8 +14,8 @@ const MAX_LISTED: usize = 200;
 /// One kind of problem, how many objects have it and the first of them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct PlanIssue {
-    /// `openingOverlap`, `openingOutside`, `openingTooTall`, `wallEmpty`, `roomUnnamed`, `roomNoArea`, `roomNameTwice` or `flexNotNeck`
-    /// (a flexible duct is not of the diameter of the terminal it ends on).
+    /// `openingOverlap`, `openingOutside`, `openingTooTall`, `wallEmpty`, `roomUnnamed`, `roomNoArea`, `roomNameTwice`, `ceilingNotRoom` (a false ceiling is not at the
+    /// height under the ceiling of the room below) or `flexNotNeck` (a flexible duct is not of the diameter of the terminal it ends on).
     pub kind: String,
     pub count: usize,
     pub handles: Vec<String>,
@@ -66,6 +66,10 @@ impl crate::Drawing {
                     push(&mut found, "roomUnnamed", e.handle);
                 } else {
                     names.entry((name, crate::storey_key(&e.common.xdata))).or_default().push(e.handle);
+                }
+                let ceiling = s.options.ceiling_height_m.zip(self.ceiling_of_room(e.handle));
+                if ceiling.is_some_and(|(h, (_, c))| (h * 1000.0 - c.elevation_mm).abs() > 1.0) {
+                    push(&mut found, "ceilingNotRoom", e.handle);
                 }
                 if s.area_m2() <= 0.0 {
                     push(&mut found, "roomNoArea", e.handle);

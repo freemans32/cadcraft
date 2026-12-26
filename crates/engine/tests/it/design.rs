@@ -341,3 +341,93 @@ fn stairadd_shows_the_flight_with_its_treads_while_it_is_placed() {
     assert!(s.preview(Vec2::new(0.0, 3000.0)).len() > 2, "then towards the way up");
     s.cmdline("").unwrap();
 }
+
+/// A 4 x 3 m room at `x`, its height under the ceiling typed when given.
+fn room(s: &mut Session, x: f64, height: Option<f64>) -> Value {
+    s.execute("spaceadd", &json!({"points": [[x, 0], [x + 4000.0, 0], [x + 4000.0, 3000], [x, 3000]], "use": "office", "ceilingHeight": height}))
+        .unwrap()["handle"]
+        .clone()
+}
+
+fn hsp(s: &Session, room: &Value) -> (Option<f64>, &'static str) {
+    let o = cadcraft_doc::space_of(s.doc().unwrap().entity(hd(room)).unwrap()).unwrap().options;
+    (o.ceiling_height_m, o.height_source.name())
+}
+
+#[test]
+fn a_false_ceiling_and_the_room_below_keep_the_same_height() {
+    let mut s = metric();
+    let a = room(&mut s, 0.0, Some(2.45));
+    let c = s.execute("ceilingadd", &json!({"space": a})).unwrap()["handle"].clone();
+    let up = |s: &Session| ceiling(s, hd(&c)).elevation_mm / 1000.0;
+    assert_eq!((up(&s), hsp(&s, &a)), (2.45, (Some(2.45), "typed")), "the ceiling is put at the height typed for the room");
+
+    s.execute("designedit", &json!({"handle": c, "elevation": 2.7})).unwrap();
+    assert_eq!(hsp(&s, &a), (Some(2.7), "ceiling"), "the room follows its ceiling");
+    s.execute("spaceedit", &json!({"handle": a, "ceilingHeight": 2.3})).unwrap();
+    assert_eq!((up(&s), hsp(&s, &a).0), (2.3, Some(2.3)), "the ceiling follows its room");
+    s.execute("undo", &Value::Null).unwrap();
+    assert_eq!((up(&s), hsp(&s, &a).0), (2.7, Some(2.7)), "one undo takes back both");
+
+    // The ceiling erased, the room keeps its height; a room with no ceiling changes alone.
+    s.execute("erase", &json!({"handles": [c]})).unwrap();
+    assert_eq!(hsp(&s, &a).0, Some(2.7));
+}
+
+#[test]
+fn a_height_nobody_chose_follows_the_ceiling() {
+    let mut s = metric();
+    let a = room(&mut s, 0.0, None);
+    s.execute("spaceedit", &json!({"handle": a, "ceilingHeight": "auto"})).unwrap();
+    assert_eq!(hsp(&s, &a).1, "supposed");
+    s.execute("ceilingadd", &json!({"space": a, "elevation": 2.4})).unwrap();
+    assert_eq!(hsp(&s, &a), (Some(2.4), "ceiling"));
+}
+
+#[test]
+fn a_ceiling_over_two_rooms_does_not_move_for_one_and_says_so() {
+    let mut s = metric();
+    let (a, b) = (room(&mut s, 0.0, None), room(&mut s, 4000.0, None));
+    let c = s.execute("ceilingadd", &json!({"points": [[0, 0], [8000, 0], [8000, 3000], [0, 3000]], "elevation": 2.6})).unwrap()["handle"].clone();
+    let r = s.execute("spaceedit", &json!({"handle": a, "ceilingHeight": 2.4})).unwrap();
+    assert_eq!((ceiling(&s, hd(&c)).elevation_mm, hsp(&s, &b).0), (2600.0, Some(2.6)));
+    assert!(r["notes"][0].as_str().unwrap().contains("stays"), "{r}");
+    let twice = s.execute("plancheck", &json!({})).unwrap();
+    assert!(twice["issues"].as_array().unwrap().iter().any(|i| i["kind"] == "ceilingNotRoom"), "{twice}");
+    // Both rooms at once: the ceiling goes with them.
+    s.execute("spaceedit", &json!({"handles": [a, b], "ceilingHeight": 2.4})).unwrap();
+    assert_eq!(ceiling(&s, hd(&c)).elevation_mm, 2400.0);
+}
+
+#[test]
+fn the_ceiling_of_the_storey_above_is_not_the_rooms() {
+    let mut s = metric();
+    for (level, elevation) in [("Ground", 0), ("First", 3)] {
+        s.execute("leveladd", &json!({"name": level, "elevation": elevation})).unwrap();
+    }
+    s.execute("levelcurrent", &json!({"name": "First"})).unwrap();
+    s.execute("ceilingadd", &json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], "elevation": 2.2})).unwrap();
+    s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+    let a = room(&mut s, 0.0, Some(2.5));
+    s.execute("spaceedit", &json!({"handle": a, "ceilingHeight": "auto"})).unwrap();
+    assert_eq!(hsp(&s, &a).1, "supposed");
+    s.execute("spaceedit", &json!({"handle": a, "ceilingHeight": 2.5})).unwrap();
+    assert!(s.doc().unwrap().model.iter().filter_map(|e| ceiling_of(e)).all(|c| c.elevation_mm == 2200.0));
+}
+
+/// At the command line, the height of the room picked is offered and another can be typed.
+#[test]
+fn ceilingadd_offers_the_height_of_the_room() {
+    let mut s = metric();
+    let a = room(&mut s, 0.0, Some(2.45));
+    for (typed, wanted) in [("", 2450.0), ("2.35", 2350.0)] {
+        s.start("ceilingadd").unwrap();
+        s.input(cadcraft_engine::Input::Keyword("Room".into())).unwrap();
+        s.input(cadcraft_engine::Input::Pick(vec![hd(&a)])).unwrap();
+        s.cmdline(typed).unwrap();
+        let last = s.doc().unwrap().model.iter().filter_map(|e| ceiling_of(e)).last().unwrap();
+        assert_eq!(last.elevation_mm, wanted);
+        assert_eq!(hsp(&s, &a).0, Some(wanted / 1000.0));
+        s.execute("undo", &Value::Null).unwrap();
+    }
+}
