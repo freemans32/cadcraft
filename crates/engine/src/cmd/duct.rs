@@ -20,13 +20,13 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("ahuadd", "Air Handling Unit", run_ahuadd)
             .menu(&["Draw", "HVAC", "Air Handling Unit"])
             .params(
-                "{at, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan (default doubleFlow), forFlow? (m³/h: the smallest unit of the range that moves it, with its casing, weight and connections; the sizes given besides win), width? (mm), depth? (mm), height? (mm), model?, weight? (kg), rotation? (degrees), \
+                "{at, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan (default doubleFlow), forFlow? (m³/h: the smallest unit of the range that moves it, with its casing, weight and connections; the sizes given besides win), width? (mm), depth? (mm), height? (mm), model?, weight? (kg), recovery? (the heat a double-flow unit gives back to the fresh air, 0 to 0.95, from its maker's sheet), rotation? (degrees), \
                  labelHeight? (mm)} → {handle, name} (its ducts and terminals say supply or extract)",
             )
             .interactive(|s| Ok(Box::new(AhuAddM::new(s)))),
         CommandSpec::new("ahuedit", "Edit Air Handling Unit", run_ahuedit)
             .params(
-                "{handle | handles, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
+                "{handle | handles, name?, type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), recovery? (the heat a double-flow unit gives back to the fresh air, 0 to 0.95, or null: not given), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
                  hoods? (standard|birdMesh|gooseneck|roofCap, or none: a hood of that model drawn on the collar of one air, counted in the take-off), hoodAir? (fresh|exhaust: the air whose collar takes the hood, fresh by default; never both), \
                  ports? (the direction of the air at each collar, supply|extract|fresh|exhaust, one per collar: four for a double-flux unit or a box, two for a single-flux unit; [] restores the kind's), \
                  flow? | extractFlow? | freshFlow? | exhaustFlow? (m³/h typed for that direction: sizing keeps it and sizes the run that leaves the unit for it; null or auto gives it back)} → {changed}",
@@ -261,6 +261,7 @@ pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
         fresh_pressure_pa: None,
         exhaust_flow_m3h: None,
         exhaust_pressure_pa: None,
+        recovery: recovery_param(CMD, p)?.flatten(),
         typed_flows: Vec::new(),
         port_sizes: Vec::new(),
         port_levels_mm: Vec::new(),
@@ -323,6 +324,15 @@ fn coils_param(cmd: &str, p: &Value, base: cadcraft_doc::AhuCoils) -> Result<cad
             Some(_) => return Err(bad(cmd, "`coils.electricPhases` is single or three")),
         },
     })
+}
+
+/// The `recovery` of AHUADD and AHUEDIT: a share, or null when it is not known.
+fn recovery_param(cmd: &str, p: &Value) -> Result<Option<Option<f64>>> {
+    match p.get("recovery") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(v) => v.as_f64().map(|r| Some(Some(r))).ok_or_else(|| bad(cmd, "`recovery` is a number of 0 to 0.95 or null")),
+    }
 }
 
 /// The `ports` of AHUEDIT: a direction for each collar.
@@ -424,6 +434,9 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(v) = weight {
             a.weight_kg = v;
         }
+        if let Some(v) = recovery_param(CMD, p)? {
+            a.recovery = v;
+        }
         if let Some(m) = str_param(p, "model") {
             a.model = m.trim().to_string();
         }
@@ -520,6 +533,7 @@ impl AhuAddM {
             fresh_pressure_pa: None,
             exhaust_flow_m3h: None,
             exhaust_pressure_pa: None,
+            recovery: None,
             typed_flows: Vec::new(),
             port_sizes: Vec::new(),
             port_levels_mm: Vec::new(),

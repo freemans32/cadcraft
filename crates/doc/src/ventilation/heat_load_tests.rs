@@ -217,3 +217,106 @@ fn a_wall_u_by_hand_is_for_the_known_walls_too_only_when_asked() {
     assert!(every.walls_w > some.walls_w);
     assert_eq!(load(None, true), load(None, false), "nothing typed: nothing to impose");
 }
+
+/// Walls drawn along `path`, of the style whose name starts with `style`.
+fn walls(d: &mut Drawing, style: &str, path: &[(f64, f64)], closed: bool) {
+    let wall = WallParams {
+        style: standard_wall_styles().into_iter().find(|s| s.name.starts_with(style)).unwrap(),
+        path: path.iter().map(|p| Vec2::new(p.0, p.1)).collect(),
+        closed,
+        justification: WallJustification::Center,
+        height: 2500.0,
+        units: WallUnits::default(),
+        joints: Default::default(),
+        bulges: Vec::new(),
+        start_free: false,
+        end_free: false,
+    };
+    d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+}
+
+/// The table of what loses heat gives the losses of the rooms, neither more nor less, and says where each U comes from.
+#[test]
+fn the_parts_add_up_to_the_losses_and_say_where_their_u_comes_from() {
+    let mut d = row();
+    let roof = HeatLoadSettings { roof: HeatRoof::Flat, ground_floor: true, floor_over: FloorOver::Ground, ..Default::default() };
+    let watts = |h: &HeatLoad| -> f64 { h.parts.iter().map(|p| p.watts).sum() };
+    let lost = |h: &HeatLoad| -> f64 { h.rooms.iter().map(|r| r.walls_w + r.unheated_w + r.cooler_w + r.windows_w + r.doors_w + r.roof_w + r.floor_w).sum() };
+    let source = |h: &HeatLoad, k: LossKind| h.parts.iter().filter(|p| p.kind == k).map(|p| p.source).collect::<Vec<_>>();
+    let h = d.heat_load(&roof).unwrap();
+    assert!((watts(&h) - lost(&h)).abs() < 1e-6 && watts(&h) > 0.0, "{} {}", watts(&h), lost(&h));
+    let drawn = h.parts.iter().find(|p| p.kind == LossKind::OuterWall && p.source == LossSource::Layers).unwrap();
+    assert!(drawn.style.as_ref().is_some_and(|s| s.name.starts_with("Brick 200")));
+    assert!(source(&h, LossKind::OuterWall).contains(&LossSource::Period), "the sides without a wall drawn");
+    // The roof has the value of the year until a slab is drawn over the rooms.
+    assert_eq!(source(&h, LossKind::Roof), [LossSource::Period]);
+    assert!(h.period_use().parts.contains(&LossKind::Roof) && h.roof_by_period_m2() > 0.0);
+    let outline = vec![Vec2::new(-500.0, -500.0), Vec2::new(12_500.0, -500.0), Vec2::new(12_500.0, 4500.0), Vec2::new(-500.0, 4500.0)];
+    let mut slab = crate::SlabParams::new("Toit", crate::SlabKind::Roof, outline, HvacUnits::default());
+    slab.style = crate::standard_slab_styles().into_iter().find(|s| crate::slab_style_u(s, crate::SlabKind::Roof, false).is_some_and(|u| u < 1.0));
+    d.add_slab(&Space::Model, Common::default(), slab).unwrap();
+    let under = d.heat_load(&roof).unwrap();
+    assert_eq!(source(&under, LossKind::Roof), [LossSource::Layers]);
+    assert!(!under.period_use().parts.contains(&LossKind::Roof) && under.roof_by_period_m2() == 0.0);
+    assert!((watts(&under) - lost(&under)).abs() < 1e-6 && under.total_w < h.total_w);
+    // A U typed for every wall is said typed on all of them.
+    let typed = d.heat_load(&HeatLoadSettings { wall_u: Some(1.0), wall_u_for_all: true, ..roof }).unwrap();
+    assert!(source(&typed, LossKind::OuterWall).iter().all(|s| *s == LossSource::Typed));
+    assert!(typed.rooms.iter().all(|r| !r.windows_w.is_sign_negative() && !r.doors_w.is_sign_negative()), "no -0");
+}
+
+/// A corridor nobody drew as a room is found; the open air around the building, or in the hollow of an L, is not one.
+#[test]
+fn a_closed_zone_without_a_room_is_found_and_goes_away_once_it_is_one() {
+    let mut d = Drawing::new_metric();
+    walls(&mut d, "Brick 200", &[(0.0, 0.0), (12_000.0, 0.0), (12_000.0, 4000.0), (0.0, 4000.0)], true);
+    walls(&mut d, "Partition 72", &[(4000.0, 0.0), (4000.0, 4000.0)], false);
+    walls(&mut d, "Partition 72", &[(8000.0, 0.0), (8000.0, 4000.0)], false);
+    // The arm of an L: the outside is on two of its sides.
+    walls(&mut d, "Brick 200", &[(12_000.0, 4000.0), (12_000.0, 9000.0), (9000.0, 9000.0), (9000.0, 4000.0)], false);
+    room(&mut d, "A", 0.0, true);
+    room(&mut d, "C", 8000.0, true);
+    let s = HeatLoadSettings::default();
+    let before = d.heat_load(&s).unwrap();
+    let inside = |z: &BareZone, (x0, y0): (f64, f64), (x1, y1): (f64, f64)| z.at.x > x0 && z.at.x < x1 && z.at.y > y0 && z.at.y < y1;
+    let corridor = |h: &HeatLoad| h.bare_zones.iter().copied().find(|z| inside(z, (4000.0, 0.0), (8000.0, 4000.0)));
+    assert_eq!(before.bare_zones.len(), 2, "the corridor and the arm: {:?}", before.bare_zones);
+    let zone = corridor(&before).unwrap();
+    assert!(zone.area_m2 > 12.0 && zone.area_m2 < 16.5 && zone.walls_m2 > 0.0, "{zone:?}");
+    room(&mut d, "B", 4000.0, true);
+    let after = d.heat_load(&s).unwrap();
+    assert!(corridor(&after).is_none());
+    assert!(named(&after, "A").total_w < named(&before, "A").total_w, "its partition was taken for an outer wall");
+    // Without a wall all round, nothing says that the zone is closed.
+    assert!(row().heat_load(&s).unwrap().bare_zones.is_empty());
+}
+
+fn unit(d: &mut Drawing, name: &str, kind: &str, recovery: Option<f64>) {
+    let p: crate::AhuParams =
+        serde_json::from_value(serde_json::json!({ "name": name, "kind": kind, "widthMm": 1000.0, "depthMm": 600.0, "recovery": recovery })).unwrap();
+    d.add_ahu(&Space::Model, Common::default(), &p, Vec2::new(0.0, 20_000.0), 0.0).unwrap();
+}
+
+/// The only double-flow unit gives its recovery; with two, one is chosen; a value typed, 0 too, comes before the unit that is there.
+#[test]
+fn the_recovery_is_that_of_the_unit_drawn_unless_it_is_typed() {
+    let mut d = row();
+    let s = HeatLoadSettings::default();
+    unit(&mut d, "VMC", "vmcBox", None);
+    unit(&mut d, "CTA1", "doubleFlow", None);
+    assert_eq!(d.recovery_used(&s), (0.0, None), "never made up");
+    let h = d.model.iter().find(|e| crate::ahu_of(e).is_some_and(|a| a.name == "CTA1")).unwrap().handle;
+    let given = crate::AhuParams { recovery: Some(0.8), ..crate::ahu_of(d.entity(h).unwrap()).unwrap() };
+    let without = d.heat_load(&s).unwrap();
+    d.regenerate_ahu(h, &given).unwrap();
+    let with = d.heat_load(&s).unwrap();
+    assert_eq!((with.settings.recovery, with.recovery_from.as_deref()), (0.8, Some("CTA1")));
+    assert!(with.total_w <= without.total_w);
+    let typed = HeatLoadSettings { recovery_chosen: true, ..s.clone() };
+    assert_eq!(d.recovery_used(&typed), (0.0, None), "0 typed is 0");
+    assert_eq!(d.recovery_used(&HeatLoadSettings { recovery: 0.5, ..s.clone() }), (0.5, None), "as in the drawings made before");
+    unit(&mut d, "CTA2", "stackedDoubleFlow", Some(0.7));
+    assert_eq!(d.recovery_used(&s), (0.0, None), "which one is asked");
+    assert_eq!(d.recovery_used(&HeatLoadSettings { recovery_unit: Some("CTA2".into()), ..s }), (0.7, Some("CTA2".into())));
+    assert!(crate::AhuParams { recovery: Some(80.0), ..given }.validate().is_err(), "a share, not a percentage");
+}

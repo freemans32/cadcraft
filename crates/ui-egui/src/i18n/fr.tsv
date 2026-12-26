@@ -6723,3 +6723,4 @@ echo	Animation effects follow the system setting ({a})	Les effets d'animation su
 echo	Save As will suggest {a}	Enregistrer sous proposera {a}
 	Select an image directly	Sélectionnez directement une image
 	Choose a room label block	Choisissez un bloc d'étiquette de pièce
+echo	{a} m² of walls give onto a closed zone without a room ({b} m²): counted as the outside	{a} m² de murs donnent sur une zone fermée sans local ({b} m²) : comptés comme l'extérieur

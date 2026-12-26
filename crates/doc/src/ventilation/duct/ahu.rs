@@ -136,6 +136,11 @@ impl AhuKind {
         }
     }
 
+    /// Whether the unit brings in as much air as it takes out, and so can give the one the heat of the other.
+    pub fn recovers(self) -> bool {
+        matches!(self, AhuKind::DoubleFlow | AhuKind::StackedDoubleFlow)
+    }
+
     /// Width and depth a new unit of the kind starts with, mm.
     pub fn default_size_mm(self) -> (f64, f64) {
         match self {
@@ -250,6 +255,9 @@ pub struct AhuParams {
     /// The directions whose flow was typed, not found by sizing: sizing keeps those flows (and sizes the run that leaves the unit for them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub typed_flows: Vec<AirDirection>,
+    /// The heat a double-flow unit gives back to the fresh air, 0 to 0.95, from its maker's sheet; `None` until it is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<f64>,
     /// The coils the unit has, with their powers.
     #[serde(default)]
     pub coils: AhuCoils,
@@ -476,6 +484,9 @@ impl AhuParams {
         }
         if self.height_mm.is_some_and(|v| !size(v)) || self.weight_kg.is_some_and(|v| !(v.is_finite() && v > 0.0 && v <= 1e7)) {
             return Err(invalid("A unit's height and weight are more than 0 (the height at most 100 000 mm)."));
+        }
+        if self.recovery.is_some_and(|r| !(0.0..=0.95).contains(&r)) {
+            return Err(invalid("The heat a unit recovers is 0 to 0.95."));
         }
         self.coils.validate()?;
         super::super::check_altitude(self.bottom_mm)?;

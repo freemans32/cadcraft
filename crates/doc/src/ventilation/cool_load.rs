@@ -11,7 +11,7 @@ use std::f64::consts::PI;
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::heat_load::Hole;
+use super::heat_load::{Hole, Walls};
 use super::{AIR_HEAT, Glazing, HeatLoadSettings, OpeningHeat, invalid};
 use crate::{Handle, Result};
 
@@ -376,6 +376,7 @@ impl crate::Drawing {
             own.north_deg = 90.0 + self.header.f64("NORTHDIRECTION", 0.0).to_degrees();
         }
         let c = &own;
+        let heat = &HeatLoadSettings { recovery: self.recovery_used(heat).0, ..heat.clone() };
         let u = heat.coefficients();
         let g = c.g(heat);
         let rooms = self.rooms_in_plan();
@@ -394,13 +395,14 @@ impl crate::Drawing {
             dwellings: Vec::new(),
         };
         let slabs = super::Slabs::of(self, &rooms, heat);
+        let walls = Walls::of(self);
         for (k, (h, p, outline)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.cooled) {
             let height = p.options.ceiling_height_m.unwrap_or_else(|| p.usual_ceiling_height_m());
             let area = p.area_m2();
             let volume = area * height;
             let inside = p.summer_c();
             let x_in = humidity_ratio(inside, c.inside_rh);
-            let env = self.envelope(p, outline, &rooms, *h, (&openings, &heats), height);
+            let env = Self::envelope(p, outline, (&rooms, &walls), *h, (&openings, &heats), height);
             // Glazed doors take the sun as windows do.
             let (glazed, solid): (Vec<Hole>, Vec<Hole>) = env.windows.iter().chain(&env.doors).copied().partition(|o| o.heat.glazed);
             let roof = slabs.roof(&rooms, k, area, heat, u.roof);
@@ -427,7 +429,7 @@ impl crate::Drawing {
                     l.solar_w += o.m2 * c.g_of(heat, &o.heat) * on_wall(c, facing(c, o.out), hf) * c.storage;
                     l.envelope_w += o.m2 * o.heat.u * dt;
                 }
-                for (a, dir, style_u) in &env.walls {
+                for (a, dir, style_u, _) in &env.walls {
                     l.envelope_w += a * heat.outer_wall_u(*style_u, u.wall.value) * sol_air(on_wall(c, facing(c, *dir), hf));
                 }
                 for o in &solid {
