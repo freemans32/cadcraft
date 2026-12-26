@@ -1518,7 +1518,11 @@ fn a_fire_door_is_counted_apart_said_on_the_plan_when_asked_and_exported() {
     let fire = door(&mut s, 5000.0, json!({"fireRating": 60, "showFire": true}));
     let texts = |s: &Session| {
         let d = s.doc().unwrap();
-        d.blocks.values().flat_map(|b| b.entities.iter()).filter(|e| matches!(&e.kind, cadcraft_doc::EntityKind::Text(t) if t.value == "EI 60")).count()
+        d.blocks
+            .values()
+            .flat_map(|b| b.entities.iter())
+            .filter(|e| matches!(&e.kind, cadcraft_doc::EntityKind::Text(t) if t.value == "EI 60"))
+            .count()
     };
     assert_eq!(texts(&s), 1);
     let t = s.execute("archtakeoff", &json!({})).unwrap();
@@ -1536,8 +1540,23 @@ fn a_fire_door_is_counted_apart_said_on_the_plan_when_asked_and_exported() {
 #[test]
 fn the_named_thickness_of_a_partition_is_the_one_it_has() {
     let of = |name: &str| cadcraft_doc::standard_wall_styles().into_iter().find(|s| s.name == name).unwrap_or_else(|| panic!("{name}"));
-    for (name, mm) in [("Partition 84/48", 84.0), ("Partition 120/70", 120.0), ("Partition 140/90", 140.0), ("Partition 160, two rows of studs", 160.0)] {
+    for (name, mm) in
+        [("Partition 84/48", 84.0), ("Partition 120/70", 120.0), ("Partition 140/90", 140.0), ("Partition 160, two rows of studs", 160.0)]
+    {
         let thick: f64 = of(name).components.iter().map(|c| c.thickness).sum();
         assert!((thick - mm).abs() < 1e-9, "{name}: {thick}");
+    }
+}
+
+/// A height typed is kept when another style is chosen after it, as when it is typed last.
+#[test]
+fn walladd_keeps_the_height_typed_when_the_style_changes() {
+    for options in [["h", "3210", "st", PARTITION], ["st", PARTITION, "h", "3210"]] {
+        let mut s = metric();
+        for t in [&["walladd"], &options[..], &["0,0", "3000,0", ""]].concat() {
+            s.cmdline(t).unwrap();
+        }
+        let all = walls(&s);
+        assert!(!all.is_empty() && all.iter().all(|(_, w)| w.height == 3210.0 && w.style.name == PARTITION), "{options:?}");
     }
 }

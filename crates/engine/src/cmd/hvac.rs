@@ -72,6 +72,8 @@ pub fn specs() -> Vec<CommandSpec> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerminalLastUsed {
     pub kind: TerminalKind,
+    /// The type was chosen (a tool of the palette, the Type option or a model): it stays whatever the air. Otherwise it follows the air.
+    pub kind_chosen: bool,
     /// The model chosen, or empty for the smallest that carries the flow.
     pub model: String,
     pub flow_m3h: f64,
@@ -80,7 +82,7 @@ pub struct TerminalLastUsed {
 
 impl Default for TerminalLastUsed {
     fn default() -> Self {
-        TerminalLastUsed { kind: TerminalKind::SquareCeiling, model: String::new(), flow_m3h: 150.0, air: AirDirection::Supply }
+        TerminalLastUsed { kind: TerminalKind::SquareCeiling, kind_chosen: false, model: String::new(), flow_m3h: 150.0, air: AirDirection::Supply }
     }
 }
 
@@ -721,6 +723,7 @@ impl TerminalAddM {
         match (self.ask, &i, text.as_deref()) {
             (TermAsk::Type, _, Some(t)) => {
                 self.last.kind = TerminalKind::parse(t).ok_or_else(|| other("Choose one of the listed types."))?;
+                self.last.kind_chosen = true;
                 self.last.model.clear();
             }
             (TermAsk::Size, _, Some("?")) => {
@@ -738,7 +741,7 @@ impl TerminalAddM {
             (TermAsk::Size, _, Some(t)) if t.eq_ignore_ascii_case("auto") => self.last.model.clear(),
             (TermAsk::Size, _, Some(t)) if !t.is_empty() => {
                 let m = model_named(s.doc()?, t)?;
-                self.last.kind = m.kind;
+                (self.last.kind, self.last.kind_chosen) = (m.kind, true);
                 self.last.model = m.name;
             }
             (TermAsk::Flow, _, Some(t)) => {
@@ -750,7 +753,7 @@ impl TerminalAddM {
             }
             (TermAsk::Air, _, Some(t)) => {
                 self.last.air = AirDirection::parse(t).ok_or_else(|| other("Enter Supply, Extract, Fresh or Exhaust."))?;
-                if self.last.model.is_empty() {
+                if !self.last.kind_chosen {
                     self.last.kind = default_kind(self.last.air);
                 }
             }
@@ -1425,7 +1428,9 @@ impl Interactive for TerminalEditM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             EditAsk::Select => Prompt::new("Select air terminals", Accept::SELECT),
-            EditAsk::Type => Prompt::new("Enter air terminal type", super::curves::KW).kw(&["Square", "Round", "Grille", "Linear", "Extract", "SWirl", "Transfer"]),
+            EditAsk::Type => {
+                Prompt::new("Enter air terminal type", super::curves::KW).kw(&["Square", "Round", "Grille", "Linear", "Extract", "SWirl", "Transfer"])
+            }
             EditAsk::Size => Prompt::new("Enter model name or [Auto/?]", Accept::TEXT),
             EditAsk::Flow => Prompt::new("Enter flow per terminal (m³/h)", Accept::NUMBER),
             EditAsk::Air => Prompt::new("Enter air direction", super::curves::KW).kw(&["Supply", "Extract", "Fresh", "Exhaust"]),

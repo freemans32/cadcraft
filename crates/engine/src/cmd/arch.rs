@@ -274,6 +274,8 @@ struct WallAddM {
     justification: WallJustification,
     /// Millimetres.
     height: f64,
+    /// The height was typed: another style keeps it.
+    height_typed: bool,
     ask: Ask,
     /// The walls are drawn turned round: their layers in the opposite order on the same side of the path.
     flip: bool,
@@ -289,6 +291,7 @@ impl WallAddM {
         let style = current_style(s).unwrap_or_else(|_| cadcraft_doc::standard_wall_styles().into_iter().next().unwrap_or_else(fallback_style));
         let height = default_height(s, &style);
         WallAddM {
+            height_typed: false,
             arc_mid: None,
             arc_centre: None,
             pts: Vec::new(),
@@ -448,7 +451,9 @@ impl WallAddM {
             }
             (Ask::Style, Some(t)) if !t.is_empty() => {
                 self.style = style_named(s.doc()?, t)?;
-                self.height = default_height(s, &self.style);
+                if !self.height_typed {
+                    self.height = default_height(s, &self.style);
+                }
             }
             (Ask::Justification, Some(t)) => {
                 self.justification = WallJustification::parse(t).ok_or_else(|| other("Enter Left, Center or Right."))?;
@@ -460,6 +465,7 @@ impl WallAddM {
                     .ok()
                     .filter(|h| h.is_finite() && *h > 0.0 && *h <= cadcraft_doc::MAX_WALL_SIZE_MM)
                     .ok_or_else(|| other("Requires a positive height in millimetres."))?;
+                self.height_typed = true;
             }
             _ => {}
         }
@@ -851,7 +857,12 @@ fn edit_walls(s: &mut Session, handles: &[Handle], c: &WallChange) -> Result<(us
         }
         for (i, doubled, above) in &c.studs {
             let name = w.style.name.clone();
-            let st = w.style.components.get_mut(*i).and_then(|k| k.studs.as_mut()).ok_or_else(|| other(format!("Layer {i} of \"{name}\" has no studs.")))?;
+            let st = w
+                .style
+                .components
+                .get_mut(*i)
+                .and_then(|k| k.studs.as_mut())
+                .ok_or_else(|| other(format!("Layer {i} of \"{name}\" has no studs.")))?;
             st.doubled = doubled.unwrap_or(st.doubled);
             st.double_above_mm = above.unwrap_or(st.double_above_mm);
         }
@@ -1107,7 +1118,11 @@ fn studs_param(p: &Value) -> Result<Vec<(usize, Option<bool>, Option<Option<f64>
     };
     list.iter()
         .map(|x| {
-            let i = x.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).ok_or_else(|| bad(CMD, "each of `studs` has an `index`"))?;
+            let i = x
+                .get("index")
+                .and_then(Value::as_u64)
+                .and_then(|i| usize::try_from(i).ok())
+                .ok_or_else(|| bad(CMD, "each of `studs` has an `index`"))?;
             let doubled = match x.get("doubled") {
                 None | Some(Value::Null) => None,
                 Some(v) => Some(v.as_bool().ok_or_else(|| bad(CMD, "`doubled` must be true or false"))?),
@@ -1116,7 +1131,10 @@ fn studs_param(p: &Value) -> Result<Vec<(usize, Option<bool>, Option<Option<f64>
                 None => None,
                 Some(Value::Null) => Some(None),
                 Some(v) => {
-                    let h = v.as_f64().filter(|h| h.is_finite() && *h >= 0.0).ok_or_else(|| bad(CMD, "`doubleAboveMm` is a height in millimetres, 0 or more"))?;
+                    let h = v
+                        .as_f64()
+                        .filter(|h| h.is_finite() && *h >= 0.0)
+                        .ok_or_else(|| bad(CMD, "`doubleAboveMm` is a height in millimetres, 0 or more"))?;
                     Some((h > 0.0).then_some(h))
                 }
             };
@@ -1183,8 +1201,11 @@ fn run_walledit(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let flip = flag("flip")?.unwrap_or(false);
     let force = flag("force")?.unwrap_or(false);
-    let (n, kept) =
-        edit_walls(s, &handles, &WallChange { style, justification, height, layers, apply_to_style, studs, start_free, end_free, bulges, flip, force })?;
+    let (n, kept) = edit_walls(
+        s,
+        &handles,
+        &WallChange { style, justification, height, layers, apply_to_style, studs, start_free, end_free, bulges, flip, force },
+    )?;
     Ok(json!({ "regenerated": n, "kept": kept }))
 }
 
