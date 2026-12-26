@@ -127,6 +127,29 @@ fn every_supplied_style_has_a_u() {
 }
 
 #[test]
+fn a_heated_floor_has_its_insulation_under_the_screed_and_every_thickness_changes() {
+    let mut s = room();
+    let u = |v: &Value| v["u"]["floor"].as_f64().unwrap();
+    let all = s.execute("slabstyleedit", &json!({})).unwrap();
+    let find = |name: &str| all["styles"].as_array().unwrap().iter().find(|x| x["name"] == name).unwrap().clone();
+    let (crawl, ground) = (find("Heated floor over a crawl space"), find("Heated floor on the ground"));
+    assert!(u(&crawl) < u(&ground), "insulation between the joists too");
+    for st in [crawl, ground] {
+        let layers = st["components"].as_array().unwrap();
+        let of = |f: &str| layers.iter().position(|c| c["function"] == f).unwrap();
+        assert!(of("finish") < of("insulation") && of("insulation") < of("structure"), "{st}");
+        for k in 0..layers.len() {
+            let mut thicker = layers.clone();
+            thicker[k]["thickness"] = json!(layers[k]["thickness"].as_f64().unwrap() + 15.0);
+            s.execute("slabstyleedit", &json!({"name": st["name"], "components": thicker})).unwrap();
+            let now = s.execute("slabstyleedit", &json!({})).unwrap();
+            let now = now["styles"].as_array().unwrap().iter().find(|x| x["name"] == st["name"]).unwrap().clone();
+            assert!(now["thickness"].as_f64() > st["thickness"].as_f64() && u(&now) < u(&st), "layer {k}: {now}");
+        }
+    }
+}
+
+#[test]
 fn styles_are_kept_in_the_drawing_and_the_layers_come_back_from_an_ifc_file() {
     cadcraft_io::dwg_worker::allow_in_process();
     let mut s = room();

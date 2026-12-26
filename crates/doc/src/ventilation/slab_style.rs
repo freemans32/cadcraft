@@ -28,9 +28,27 @@ pub fn standard_slab_styles() -> Vec<WallStyle> {
         default_height: 2500.0,
         glazed_above_mm: None,
     };
+    // Over the slab of a heated floor, from the top: the tubes lie on the insulation, 65 mm under the finished floor as a loop has them.
+    let heated = |under: Vec<WallComponent>| {
+        let over = [c("Floor tiles", 10.0, Finish), c("Fluid screed", 65.0, Finish).hatched("AR-SAND", 1.0), foam(80.0)];
+        over.into_iter().chain(under).collect::<Vec<_>>()
+    };
     vec![
         style("Concrete slab 200", "Bare concrete floor", vec![concrete(200.0)]),
         style("Concrete slab 200 on insulation 100", "Concrete floor on rigid insulation", vec![concrete(200.0), foam(100.0)]),
+        style(
+            "Heated floor over a crawl space",
+            "Tiles, fluid screed with the tubes, flat insulation boards, concrete slab on joists with insulation between them",
+            heated(vec![
+                c("Concrete topping slab", 50.0, Structure).hatched("AR-CONC", 1.0),
+                c("Polystyrene between the joists", 120.0, Insulation).hatched("ZIGZAG", 8.0),
+            ]),
+        ),
+        style(
+            "Heated floor on the ground",
+            "Tiles, fluid screed with the tubes, flat insulation boards, concrete slab on the ground",
+            heated(vec![concrete(120.0)]),
+        ),
         style(
             "Steel deck roof, insulation 200, bitumen",
             "Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing",

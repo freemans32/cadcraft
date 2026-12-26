@@ -1170,13 +1170,12 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
         }
     });
     let thickness = shared(&ss.iter().map(|p| format!("{}", p.thickness_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    let named = |p: &SlabParams| p.style.as_ref().map_or_else(|| crate::i18n::t("None").to_string(), |s| s.name.clone());
+    let named = |p: &SlabParams| p.style.as_ref().map_or_else(|| "None".to_string(), |s| s.name.clone());
     let style = shared(&ss.iter().map(named).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Style", |ui| {
-        let none = crate::i18n::t("None").to_string();
-        let styles: Vec<String> = std::iter::once(none.clone()).chain(d.available_slab_styles().into_iter().map(|s| s.name)).collect();
-        if let Some(n) = pick_menu(ui, &style, styles) {
-            action = edit("style", if n == none { Value::Null } else { json!(n) });
+        let styles = std::iter::once(None).chain(d.available_slab_styles().into_iter().map(|s| Some(s.name))).collect();
+        if let Some(n) = pick_style(ui, &style, styles) {
+            action = edit("style", json!(n));
         }
     });
     // The layers make the thickness.
@@ -1244,6 +1243,13 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
         }
     }
     action
+}
+
+/// A drop-down of the wall or slab styles (`None`: no style), the supplied names shown in the user's language as the styles window has them.
+fn pick_style(ui: &mut egui::Ui, current: &str, styles: Vec<Option<String>>) -> Option<Option<String>> {
+    let shown: Vec<String> = styles.iter().map(|s| crate::i18n::t(s.as_deref().unwrap_or("None")).to_string()).collect();
+    let picked = pick_menu(ui, crate::i18n::t(current), shown.clone())?;
+    styles.into_iter().nth(shown.iter().position(|s| *s == picked)?)
 }
 
 /// Whether object `h` is a parametric object with a Properties group of its own.
@@ -1637,9 +1643,9 @@ fn wall_section(
     let mut action: Action = None;
     group(ui, "Wall");
     let style = shared(&walls.iter().map(|w| w.style.name.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    let styles: Vec<String> = d.available_wall_styles().into_iter().map(|s| s.name).collect();
+    let styles = d.available_wall_styles().into_iter().map(|s| Some(s.name)).collect();
     prop_row(ui, "Style", |ui| {
-        if let Some(n) = pick_menu(ui, &style, styles) {
+        if let Some(Some(n)) = pick_style(ui, &style, styles) {
             action = Some(("walledit", json!({ "handles": ids, "style": n })));
         }
     });

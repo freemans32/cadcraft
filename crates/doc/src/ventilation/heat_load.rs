@@ -1570,6 +1570,12 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
     } else if has(&["steel deck", "bac acier"]) {
         // The same, § 2.8: steel. The air in the ribs of the deck is not counted.
         Conductivity(50.0)
+    } else if has(&["screed", "chape"]) {
+        // What a loop of a heated floor takes for its screed.
+        Conductivity(1.2)
+    } else if has(&["tiles", "carrelage"]) {
+        // The same rules, § 2.4: the densest fired clay.
+        Conductivity(1.04)
     } else if has(&["stud", "montant"]) {
         Conductivity(0.13)
     } else {
