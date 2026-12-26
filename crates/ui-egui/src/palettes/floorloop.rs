@@ -28,11 +28,12 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], loops: &[FloorLoopParam
         }
     });
     type Get = fn(&FloorLoopParams) -> f64;
-    let numbers: [(&str, &str, Get); 7] = [
+    let numbers: [(&str, &str, Get); 8] = [
         ("Tube spacing (mm)", "pitch", |q| q.pitch_mm),
         ("Distance to the walls (mm)", "edge", |q| q.edge_mm),
         ("Tube diameter (mm)", "tube", |q| q.build.tube_mm),
         ("Tube wall (mm)", "wall", |q| q.build.wall_mm),
+        ("Floor covering (m²·K/W)", "covering", |q| (q.build.covering_r * 1000.0).round() / 1000.0),
         ("Depth under the finished floor (mm)", "depth", |q| q.depth_mm),
         ("Power to bring (W)", "power", |q| q.power_w),
         ("Temperature drop (K)", "drop", |q| q.delta_k),

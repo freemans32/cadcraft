@@ -156,14 +156,28 @@ pub fn floor_coverings() -> Vec<WallComponent> {
     .to_vec()
 }
 
+/// Whether a layer is what is laid on a floor to finish it.
+fn covers(c: &WallComponent) -> bool {
+    let n = c.name.to_lowercase();
+    let poured = ["terrazzo", "waxed", "ciré", "resin", "résine"].iter().any(|w| n.contains(w));
+    let laid = matches!(Face::of_material(&n), Some(Face::Tiles | Face::Boards | Face::Carpet | Face::Sheet));
+    c.function == ComponentFunction::Finish && (poured || laid)
+}
+
+/// What a slab of `style` puts over the tubes of a heated floor, m².K/W: all that is over its screed, or without one the coverings on its top. `None` when
+/// it has neither, or a material is not known.
+pub(super) fn covering_r(style: &WallStyle) -> Option<f64> {
+    let layers = &style.components;
+    let screed = |c: &WallComponent| ["screed", "chape"].iter().any(|w| c.name.to_lowercase().contains(w));
+    let over = layers.iter().position(screed).unwrap_or_else(|| layers.iter().take_while(|c| covers(c)).count());
+    if over == 0 && !layers.first().is_some_and(screed) {
+        return None;
+    }
+    Some(1.0 / super::layers_u(layers.iter().take(over), 0.0, 0.0)?)
+}
+
 /// Puts `covering` on top of the slab style, in place of the covering it has.
 pub fn set_floor_covering(style: &mut WallStyle, covering: WallComponent) {
-    let covers = |c: &WallComponent| {
-        let n = c.name.to_lowercase();
-        let poured = ["terrazzo", "waxed", "ciré", "resin", "résine"].iter().any(|w| n.contains(w));
-        let laid = matches!(Face::of_material(&n), Some(Face::Tiles | Face::Boards | Face::Carpet | Face::Sheet));
-        c.function == ComponentFunction::Finish && (poured || laid)
-    };
     if style.components.first().is_some_and(covers) {
         style.components.remove(0);
     }
