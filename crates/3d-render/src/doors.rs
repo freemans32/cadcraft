@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_4, TAU};
 
-use cadcraft_doc::{DoorKind, Frame, Handle, OpeningKind, OpeningParams, OpeningStyle as S, SillKind};
+use cadcraft_doc::{DoorKind, Frame, Handle, OpeningKind, OpeningParams, OpeningStyle as S, ShutterKind, SillKind};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
@@ -26,6 +26,11 @@ fn ajar(op: &OpeningParams) -> f64 {
     op.open_deg.unwrap_or(0.0)
 }
 
+/// What can be turned on the joinery itself: a shutter does not give leaves to a fixed window.
+fn turns(op: &OpeningParams) -> (bool, bool) {
+    OpeningParams { shutter: None, ..op.clone() }.turns()
+}
+
 /// What the frame of an opening looks like: of the material it says, else as a painted one.
 fn frame_finish(op: &OpeningParams) -> &'static str {
     match op.thermal.frame {
@@ -44,6 +49,8 @@ struct Hole<'a> {
     mm: f64,
     /// A leaf being drawn: x runs from its hinge and y across it, from this point along these two ways.
     leaf: Option<(Vec2, Vec2, Vec2)>,
+    /// How thick that leaf is, mm.
+    thick: f64,
     /// The finishes of its frame and of a solid leaf.
     frame: &'static str,
     solid: &'static str,
@@ -91,7 +98,7 @@ impl Hole<'_> {
     /// Draws a leaf of the hole between `x0` and `x1`, its middle at `y` when shut, hinged at one end and open by `deg` towards `out` (1 or −1
     /// across the wall). `draw` gets its length; the hinge is at 0, and the side it opens to at positive y.
     fn hinged(&mut self, (x0, x1): Span, at_end: bool, (y, out): Span, deg: f64, draw: impl FnOnce(&mut Self, f64)) {
-        let (half, (sin, cos)) = (self.u(LEAF_MM) / 2.0, deg.to_radians().sin_cos());
+        let (half, (sin, cos)) = (self.u(self.thick) / 2.0, deg.to_radians().sin_cos());
         let (hinge, way) = if at_end { (x1, -1.0) } else { (x0, 1.0) };
         let (along, out) = (Vec2::new(way, 0.0), Vec2::new(0.0, out));
         let across = out * cos - along * sin;
@@ -126,15 +133,15 @@ impl Hole<'_> {
         };
         let (bar, plate) = (along(45.0, 165.0, self), along(35.0, 75.0, self));
         let (z, up) = (foot + self.u(HANDLE_MM), self.u(1.0));
-        self.piece(bar, (0.0, self.u(LEAF_MM + 100.0)), (z - 10.0 * up, z + 10.0 * up), "chrome");
-        self.piece(plate, (0.0, self.u(LEAF_MM + 14.0)), (z - 120.0 * up, z + 80.0 * up), "chrome");
+        self.piece(bar, (0.0, self.u(self.thick + 60.0 + LEAF_MM)), (z - 10.0 * up, z + 10.0 * up), "chrome");
+        self.piece(plate, (0.0, self.u(self.thick + 14.0)), (z - 120.0 * up, z + 80.0 * up), "chrome");
     }
 
     /// What shuts a fire door by itself: a box at the top of the leaf by its hinge, on the side it opens to, and its arm.
     fn closer(&mut self, top: f64) {
         let unit = self.mm;
         let u = |mm: f64| mm / unit;
-        let (body, arm, face) = ((u(60.0), u(290.0)), (u(10.0), u(200.0)), u(LEAF_MM / 2.0));
+        let (body, arm, face) = ((u(60.0), u(290.0)), (u(10.0), u(200.0)), u(self.thick / 2.0));
         let (box_z, arm_z) = ((top - u(85.0), top - u(30.0)), (top - u(26.0), top - u(18.0)));
         self.piece(body, (face + u(22.0), u(44.0)), box_z, "steel");
         self.piece(arm, (face + u(22.0), u(18.0)), arm_z, "steel");
@@ -151,7 +158,7 @@ impl Hole<'_> {
                 if op.thermal.door == Some(DoorKind::Glazed) {
                     s.sash((0.0, len), 0.0, z);
                 } else {
-                    s.piece((0.0, len), (0.0, s.u(LEAF_MM)), z, s.solid);
+                    s.piece((0.0, len), (0.0, s.u(s.thick)), z, s.solid);
                 }
                 if len > s.u(400.0) && z.1 - z.0 > s.u(1300.0) {
                     s.lever(len, -1.0, z.0);
@@ -172,8 +179,9 @@ impl Hole<'_> {
     }
 
     fn door(&mut self, op: &OpeningParams, (a, b): Span, z: Span, side: Span) {
-        let leaf = (0.0, self.u(LEAF_MM));
+        let leaf = (0.0, self.u(self.thick));
         match op.style {
+            S::SurfaceSliding | S::Strip | S::Roller | S::Sectional | S::SectionalSide | S::TiltingFlush => self.special_door(op, (a, b), z),
             S::Sliding => self.slide((a, b), z, ajar(op)),
             S::Pocket => {
                 self.piece((a, b), leaf, z, self.solid);
@@ -213,6 +221,183 @@ impl Hole<'_> {
             }
             S::Revolving => self.revolve(b, z),
             _ => self.swing((a, b), z, op, side),
+        }
+    }
+
+    /// Slats or panels one over the other between `z0` and `z1`, `pitch` mm each, a narrow joint between two.
+    fn slats(&mut self, x: Span, y: Span, (z0, z1): Span, pitch: f64, finish: &str) {
+        let n = ((z1 - z0) / self.u(pitch)).ceil().clamp(0.0, 80.0);
+        let (step, joint) = ((z1 - z0) / n.max(1.0), self.u(6.0));
+        for k in 0..n as usize {
+            let low = z0 + step * k as f64;
+            self.piece(x, y, (low, (low + step - joint).max(low)), finish);
+            self.piece(x, (y.0, y.1 * 0.4), (low + step - joint, low + step), finish);
+        }
+    }
+
+    /// The doors that are not a plain swinging or sliding leaf. `a` to `b`: inside the frame. Those on a face stand on that of the side the
+    /// door says.
+    fn special_door(&mut self, op: &OpeningParams, (a, b): Span, (z0, z1): Span) {
+        let out = if op.flip_side { -1.0 } else { 1.0 };
+        let face = self.u((op.left_mm - op.right_mm) / 2.0);
+        let (t, hw) = (self.u(self.thick), self.u(op.width_mm) / 2.0);
+        // Across the wall, `d` into the room from that face.
+        let y = |d: f64| out * (face + d);
+        let on_face = |from: f64| (y(from + t / 2.0), t);
+        let open = (ajar(op) / 100.0).clamp(0.0, 1.0);
+        let to = if op.flip_hand { 1.0 } else { -1.0 };
+        let wide = (-hw - self.u(80.0), hw + self.u(80.0));
+        match op.style {
+            S::SurfaceSliding => {
+                let run = to * 2.0 * hw * open;
+                let gap = self.u(10.0);
+                self.piece((wide.0 + run, wide.1 + run), on_face(gap), (z0, z1 + self.u(80.0)), self.solid);
+                let rail = if op.flip_hand { (wide.0, wide.1 + 2.0 * hw) } else { (wide.0 - 2.0 * hw, wide.1) };
+                self.piece(rail, on_face(gap), (z1 + self.u(90.0), z1 + self.u(140.0)), "steel");
+                let x = run - to * (hw - self.u(60.0));
+                self.piece((x - self.u(15.0), x + self.u(15.0)), (y(gap + t + self.u(15.0)), self.u(30.0)), (z0 + self.u(900.0), z0 + self.u(1200.0)), "chrome");
+            }
+            S::Strip => {
+                let n = (op.width_mm / 200.0).ceil().clamp(1.0, 100.0);
+                let step = (b - a) / n;
+                for k in 0..n as usize {
+                    let x = a + step * k as f64;
+                    // Each strip laps over the next one.
+                    self.glass((x, -self.u(8.0)), (x + 1.15 * step, self.u(8.0)), (z0 + self.u(20.0), z1));
+                }
+                self.piece((a, b), (0.0, self.u(50.0)), (z1 - self.u(60.0), z1), "steel");
+            }
+            S::Roller => {
+                let low = z0 + (z1 - z0) * open;
+                self.slats(wide, on_face(0.0), (low, z1), 100.0, "sheet");
+                self.piece(wide, (y(self.u(175.0)), self.u(350.0)), (z1, z1 + self.u(350.0)), "sheet");
+            }
+            S::SectionalSide => {
+                // The panels turn the corner and run along the side wall.
+                let run = 2.0 * hw * open;
+                let (near, far) = (to * hw, -to * hw);
+                let rest = far + to * run;
+                let x = (near.min(rest), near.max(rest));
+                if open < 1.0 {
+                    let n = ((x.1 - x.0) / self.u(500.0)).ceil().clamp(1.0, 40.0);
+                    let step = (x.1 - x.0) / n;
+                    for k in 0..n as usize {
+                        let from = x.0 + step * k as f64;
+                        self.piece((from + self.u(4.0), from + step - self.u(4.0)), on_face(0.0), (z0, z1), "sheet");
+                    }
+                }
+                if open > 0.0 {
+                    let side = (near - to * t / 2.0 - t / 2.0, near - to * t / 2.0 + t / 2.0);
+                    self.piece(side, (y(run / 2.0), run), (z0, z1), "sheet");
+                }
+                self.piece((near - self.u(20.0), near + self.u(20.0)), (y(hw), 2.0 * hw), (z1, z1 + self.u(40.0)), "steel");
+            }
+            _ => {
+                // Up under the ceiling: what is left upright, what runs along the tracks, and the tracks.
+                let len = z1 - z0;
+                if open < 1.0 {
+                    let pitch = if op.style == S::Sectional { 500.0 } else { len * self.mm };
+                    self.slats(wide, on_face(0.0), (z0 + len * open, z1), pitch, "sheet");
+                }
+                if open > 0.0 {
+                    let deep = len * open;
+                    let from = if op.style == S::Sectional { len - deep } else { t };
+                    self.piece(wide, (y(from + deep / 2.0), deep), (z1, z1 + t), "sheet");
+                }
+                if op.style == S::Sectional {
+                    for x in [wide.0, wide.1] {
+                        let x = (x - self.u(20.0), x + self.u(20.0));
+                        self.piece(x, (y(len / 2.0), len), (z1 + t, z1 + t + self.u(40.0)), "steel");
+                        self.piece(x, (y(t + self.u(20.0)), self.u(40.0)), (z0, z1), "steel");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The shutter of a window or of a door, outside: on the face its leaves do not swing to, open as far as it says (all of it when it says
+    /// nothing).
+    fn shutter(&mut self, op: &OpeningParams, (z0, z1): Span) {
+        use ShutterKind as K;
+        let Some(kind) = op.shutter else { return };
+        let out = if op.flip_side { 1.0 } else { -1.0 };
+        let face = out * self.u((op.left_mm - op.right_mm) / 2.0);
+        let (hw, t) = (self.u(op.width_mm) / 2.0, self.u(30.0));
+        let open = (op.shutter_open_pct() / 100.0).clamp(0.0, 1.0);
+        // Across the wall from `from` to `to` mm out of the middle, or out of the face.
+        let span = |a: f64, b: f64| ((a + b) / 2.0, (b - a).abs());
+        let mm = self.mm;
+        let proud = move |v: f64| face + out * v / mm;
+        let box_h = op.shutter_box_height_mm().map_or(0.0, |mm| self.u(mm));
+        match kind {
+            K::RollerTunnel | K::RollerLintel | K::RollerInside | K::RollerRenovation | K::RollerBlock => {
+                let (at, y, z) = match kind {
+                    K::RollerTunnel => (out * self.u(60.0), span(0.0, proud(2.0)), (z1, z1 + box_h)),
+                    K::RollerLintel => (out * self.u(60.0), span(-face, proud(2.0)), (z1, z1 + box_h)),
+                    K::RollerInside => (out * self.u(60.0), span(-face, -face - out * self.u(250.0)), (z1, z1 + box_h)),
+                    K::RollerRenovation => (proud(20.0), span(face, proud(180.0)), (z1, z1 + box_h)),
+                    // The box on the window takes the top of the hole.
+                    _ => (out * self.u(60.0), span(out * self.u(60.0), -out * self.u(140.0)), (z1 - box_h, z1)),
+                };
+                let over = hw + self.u(50.0);
+                self.piece((-over, over), y, z, "frame");
+                for x in [-hw, hw] {
+                    self.piece((x - self.u(15.0), x + self.u(15.0)), (at, self.u(30.0)), (z0, z.0.min(z1)), "frame");
+                }
+                let top = z.0.min(z1);
+                self.slats((-hw, hw), (at, self.u(14.0)), (z0 + (top - z0) * open, top), 55.0, "frame");
+            }
+            K::SwingOne | K::SwingTwo => {
+                let one = kind == K::SwingOne;
+                let thick = std::mem::replace(&mut self.thick, 30.0);
+                let leaves: &[(Span, bool)] =
+                    if one { &[((-hw, hw), false)] } else { &[((-hw, 0.0), false), ((0.0, hw), true)] };
+                for &(x, at_end) in leaves {
+                    let at_end = if one { op.flip_hand } else { at_end };
+                    self.hinged(x, at_end, (proud(15.0), out), 180.0 * open, |s, len| {
+                        s.piece((s.u(3.0), len - s.u(3.0)), (0.0, t), (z0, z1), "wood");
+                        for z in [z0 + (z1 - z0) * 0.15, z1 - (z1 - z0) * 0.15] {
+                            s.piece((s.u(20.0), len - s.u(20.0)), (0.0, t + s.u(16.0)), (z - s.u(45.0), z + s.u(45.0)), "wood");
+                        }
+                    });
+                }
+                self.thick = thick;
+            }
+            K::Folding => {
+                let reach = (hw * (1.0 - open)).max(self.u(80.0).min(hw));
+                self.scene.brush = of("wood");
+                for end in [-1.0, 1.0] {
+                    let x = |k: usize| end * (hw - reach * k as f64 / 4.0);
+                    for k in 0..4 {
+                        let (p, q) = if k % 2 == 0 { (0.0, 2.0 * t) } else { (2.0 * t, 0.0) };
+                        let (p, q) = (face - out * p, face - out * q);
+                        let half = self.u(12.0);
+                        let ring = [(x(k), p - half), (x(k + 1), q - half), (x(k + 1), q + half), (x(k), p + half)].map(|(x, y)| self.at(x, y));
+                        self.scene.prism(&ring, &[], z0, z1, self.ink, self.handle);
+                    }
+                }
+            }
+            K::Sliding => {
+                for end in [-1.0, 1.0] {
+                    let run = end * hw * open;
+                    let x = (run.min(end * hw + run), run.max(end * hw + run));
+                    self.piece(x, (proud(20.0) + out * t / 2.0, t), (z0, z1), "wood");
+                }
+                let reach = 2.0 * hw;
+                self.piece((-reach, reach), (proud(20.0) + out * t / 2.0, t), (z1, z1 + self.u(40.0)), "steel");
+            }
+            K::Blind => {
+                self.piece((-hw, hw), span(face, proud(100.0)), (z1, z1 + box_h), "panelGrey");
+                let low = z0 + (z1 - z0) * open;
+                let n = ((z1 - low) / self.u(80.0)).floor().clamp(0.0, 60.0) as usize;
+                for k in 0..n {
+                    let z = z1 - self.u(80.0) * (k + 1) as f64;
+                    self.bar((-hw, hw), [(proud(20.0), z + self.u(50.0)), (proud(90.0), z + self.u(10.0)), (proud(90.0), z + self.u(16.0)), (proud(20.0), z + self.u(56.0))], "panelGrey");
+                }
+                for x in [-hw, hw] {
+                    self.piece((x - self.u(10.0), x + self.u(10.0)), span(proud(45.0), proud(65.0)), (z0, z1), "panelGrey");
+                }
+            }
         }
     }
 
@@ -257,7 +442,7 @@ impl Hole<'_> {
             });
         };
         // What the plan draws with leaves says which: with one, the hinge can be at either end.
-        match (op.turns(), op.style) {
+        match (turns(op), op.style) {
             ((true, false), _) => {
                 leaf((a, -gap), false, false);
                 leaf((gap, b), true, true);
@@ -361,7 +546,7 @@ impl Scene {
         }
         let frame = frame_finish(op);
         let solid = if op.thermal.door == Some(DoorKind::Metal) { "steel" } else { "wood" };
-        let mut hole = Hole { scene: self, world, mid: (left + right) / 2.0, mm: op.units.mm_per_unit, leaf: None, frame, solid, ink, handle };
+        let mut hole = Hole { scene: self, world, mid: (left + right) / 2.0, mm: op.units.mm_per_unit, leaf: None, thick: if door { op.leaf_thickness_mm() } else { LEAF_MM }, frame, solid, ink, handle };
         if door && op.style == S::Revolving {
             hole.door(op, (-hw, hw), (z0, z1), (0.0, 1.0));
             return;
@@ -369,12 +554,13 @@ impl Scene {
         // The side its leaves open to; those of a door are flush with the wall there.
         let out = if op.flip_side { -1.0 } else { 1.0 };
         let face = (left - right) / 2.0;
-        let y = if door && op.turns().0 { out * (face - f / 2.0).max(0.0) } else { 0.0 };
+        let y = if door && turns(op).0 && !matches!(op.style, S::SwingBoth | S::Strip) { out * (face - f / 2.0).max(0.0) } else { 0.0 };
         for x in [(-hw, -hw + f), (hw - f, hw)] {
             hole.piece(x, (y, deep), (z0, z1), frame);
         }
         let within = (-hw + f, hw - f);
         hole.piece(within, (y, deep), (z1 - f, z1), frame);
+        hole.shutter(op, (z0, z1));
         if door {
             hole.door(op, within, (z0, z1 - f), (y, out));
         } else {

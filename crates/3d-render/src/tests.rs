@@ -559,7 +559,13 @@ fn a_door_has_its_style_and_its_handle_away_from_the_hinge() {
         let xs = || s.tris.iter().flat_map(|t| t.p);
         let wide = xs().map(|p| p.x.abs()).fold(0.0, f64::max);
         let high = xs().map(|p| p.z).fold(0.0, f64::max);
-        assert!((wide * 2.0 - p.width_mm).abs() < 1.0 && (high - p.height_mm).abs() < 1.0, "{style:?}: {wide} {high}");
+        use OpeningStyle as S;
+        // Those on a face of the wall lap over the jambs and have their rail or their box over the hole.
+        if matches!(style, S::SurfaceSliding | S::Roller | S::Sectional | S::SectionalSide | S::TiltingFlush) {
+            assert!(wide * 2.0 > p.width_mm && high > p.height_mm - 1.0, "{style:?}: {wide} {high}");
+        } else {
+            assert!((wide * 2.0 - p.width_mm).abs() < 1.0 && (high - p.height_mm).abs() < 1.0, "{style:?}: {wide} {high}");
+        }
     }
 }
 
@@ -1251,5 +1257,47 @@ fn cold_room_units_are_drawn_at_their_size() {
             let off = [hi.x - lo.x - m.length_mm, hi.y - lo.y - m.width_mm, hi.z - lo.z - m.height_mm, lo.z - 1000.0];
             assert!(off.iter().all(|v| v.abs() < 5.0), "{}: {lo:?} {hi:?}", m.name);
         }
+    }
+}
+
+/// Each door has its own shape, a garage door open goes up under the ceiling, and a shutter stands outside and covers more the more it is shut.
+#[test]
+fn doors_and_shutters_follow_what_the_plan_says() {
+    use cadcraft_doc::{OpeningKind, OpeningParams, OpeningStyle as S, ShutterKind, WallUnits};
+    let drawn = |kind: OpeningKind, change: &dyn Fn(&mut OpeningParams)| {
+        let mut d = Drawing::new_metric();
+        let mut p = OpeningParams::new(kind, WallUnits { mm_per_unit: 1.0, metric_patterns: true });
+        change(&mut p);
+        d.add_opening(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
+        Scene::of_model(&d)
+    };
+    let low = |s: &Scene| s.tris.iter().filter(|t| t.p.iter().all(|p| p.z < 100.0)).count();
+    for style in [S::Roller, S::Sectional, S::TiltingFlush] {
+        let at = |open: f64| drawn(OpeningKind::Door, &|p| (p.style, p.open_deg) = (style, Some(open)));
+        assert!(low(&at(0.0)) > low(&at(100.0)), "{style:?}");
+    }
+    // The door on a face of the wall stands out of it, not inside it.
+    let deep = |style: S| drawn(OpeningKind::Door, &|p| p.style = style).bounds().map_or(0.0, |(lo, hi)| hi.y.max(-lo.y));
+    let wall = OpeningParams::new(OpeningKind::Door, WallUnits { mm_per_unit: 1.0, metric_patterns: true });
+    assert!(deep(S::SurfaceSliding) > (wall.left_mm - wall.right_mm) / 2.0 + 20.0);
+    for style in [S::SurfaceSliding, S::SwingBoth, S::Strip, S::SectionalSide] {
+        assert!(!drawn(OpeningKind::Door, &|p| p.style = style).tris.is_empty(), "{style:?}");
+    }
+    let plain = drawn(OpeningKind::Window, &|p| p.style = S::Fixed).tris.len();
+    for kind in ShutterKind::ALL {
+        let at = |open: f64| drawn(OpeningKind::Window, &|p| (p.style, p.shutter, p.shutter_open) = (S::Fixed, Some(kind), Some(open)));
+        let (shut, open) = (at(0.0), at(100.0));
+        assert!(open.tris.len() > plain, "{kind:?}");
+        // Some of it stands out of the wall, on one side only: the outside.
+        let deep = |shutter: Option<ShutterKind>| {
+            let s = drawn(OpeningKind::Window, &|p| {
+                (p.style, p.shutter, p.shutter_open, p.flashing_mm, p.sill_kind) = (S::Fixed, shutter, Some(0.0), 0.0, Some(cadcraft_doc::SillKind::None));
+            });
+            s.bounds().map_or(0.0, |(lo, hi)| hi.y.max(-lo.y))
+        };
+        assert!(deep(Some(kind)) > deep(None) + 1.0, "{kind:?}: {} {}", deep(Some(kind)), deep(None));
+        // The middle of the opening is covered when shut, not when open.
+        let covers = |s: &Scene| s.tris.iter().filter(|t| t.finish != crate::finish::GLASS_FINISH && t.p.iter().any(|p| p.x < -1.0) && t.p.iter().any(|p| p.x > 1.0)).count();
+        assert!(covers(&shut) >= covers(&open), "{kind:?}: {} {}", covers(&shut), covers(&open));
     }
 }
