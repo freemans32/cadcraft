@@ -211,3 +211,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 26 déc. 2026 : une façade ou une coupe garde ses étages quand on la redessine (`FLATUPDATE`), même si le plan n'en montre qu'un ; faite avec un seul niveau affiché, elle reste celle de ce niveau (deuxième texte des données de la vue).
 - 26 déc. 2026 : le bord d'une dalle de plancher est dessiné 5 mm en retrait en 3D (`recessed`, `scene.rs`) : posée jusqu'au nu extérieur, elle se voyait à travers le mur de l'étage du dessous.
 - 26 déc. 2026 : fusion de `perso` (`499ccbe55` : poignées, contrôles, métrés et commandes d'ensemble par niveau).
+- 26 déc. 2026 : fusion de `perso` (`43779f981` : conversion d'un tronçon à la fois, faux plafond et hauteur des pièces liés).
