@@ -1521,7 +1521,7 @@ pub fn layer_resistance(name: &str) -> Option<LayerResistance> {
         Conductivity(0.038)
     } else if has(&["xps", "polyur", "pir", "pur"]) {
         Conductivity(0.029)
-    } else if has(&["plaster", "plâtre", "platre", "ba13", "placo"]) {
+    } else if has(&["plaster", "plâtre", "platre", "ba13", "placo", "enduit intérieur"]) {
         Conductivity(0.25)
     } else if has(&["concrete block", "parpaing", "bloc béton", "bloc beton"]) {
         PerMm(0.23 / 200.0)
