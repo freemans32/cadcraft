@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|_| Ok(Box::new(SelectRun::new("laycur", "LAYCUR")))),
         CommandSpec::new("setbylayer", "Change to ByLayer", setbylayer::run_setbylayer)
             .menu(&["Modify", "Change to ByLayer"])
-            .params("{handles?, properties?: [color, linetype, lineweight, transparency, plotStyle] (default all), byBlock?: bool (default true: ByBlock values too), includeBlocks?: bool (default true: the definitions of selected block references too; changing a shared definition also changes every instance of it, including instances that were not selected)}")
+            .params("{handles?, properties?: [color, linetype, lineweight, transparency, plotStyle] (default all), byBlock?: bool (default true: ByBlock values too), includeBlocks?: bool (default true: the definitions of selected block references too; changing a shared definition also changes every instance of it, including instances that were not selected; with a current level, a definition also used on another level is left, and counted in `blocksShared`)}")
             .interactive(|_| Ok(Box::new(setbylayer::SetByLayer::default()))),
         CommandSpec::new("layiso", "Isolate Layer", run_layiso).menu(&["Format", "Layer Tools", "Isolate Layer"]).params("{handles?}"),
         CommandSpec::new("layuniso", "Unisolate Layer", run_layuniso).menu(&["Format", "Layer Tools", "Unisolate Layer"]),

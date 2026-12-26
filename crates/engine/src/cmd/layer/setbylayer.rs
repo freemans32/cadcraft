@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 
 use cadcraft_color::Color;
-use cadcraft_doc::{Common, Entity, EntityKind, Handle, Lineweight, Transparency};
+use cadcraft_doc::{Common, Drawing, Entity, EntityKind, Handle, Lineweight, Transparency};
 use serde_json::{Value, json};
 
 use super::super::machines::{SelOutcome, SelectPhase};
@@ -155,6 +155,21 @@ fn would_change(e: &Entity, props: Props, by_block: bool) -> bool {
 /// run that stops here says so (`truncated`), since the definitions past it keep their overrides.
 const MAX_BLOCKS: usize = 100_000;
 
+/// The definitions shown on another level than the current one, those nested in them too: changing one would change that level.
+fn shown_elsewhere(d: &Drawing) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    let mut next: Vec<&Entity> = d.model.iter().map(|e| &**e).filter(|e| d.off_current_level(e)).collect();
+    while let Some(e) = next.pop() {
+        if let EntityKind::Insert(i) = &e.kind
+            && let Some(b) = d.block(&i.block)
+            && seen.insert(b.name.clone())
+        {
+            next.extend(b.entities.iter().map(|e| &**e));
+        }
+    }
+    seen
+}
+
 pub(super) fn run_setbylayer(s: &mut Session, p: &Value) -> Result<Value> {
     let hs = targets(s, p)?;
     let props = Props::from_json(p)?;
@@ -210,6 +225,8 @@ pub(super) fn run_setbylayer(s: &mut Session, p: &Value) -> Result<Value> {
     // The blocks to change: the referenced ones and, breadth first, the ones nested in them.
     let mut inner: Vec<(String, Vec<Handle>)> = Vec::new();
     let mut inner_locked = 0usize;
+    let elsewhere = shown_elsewhere(d);
+    let mut shared = 0usize;
     let mut next = 0;
     while next < blocks.len() && next < MAX_BLOCKS {
         let name = blocks[next].clone();
@@ -217,6 +234,7 @@ pub(super) fn run_setbylayer(s: &mut Session, p: &Value) -> Result<Value> {
         // An xref's objects belong to another file.
         let Some(b) = d.block(&name).filter(|b| b.xref_path.is_none()) else { continue };
         let mut hit = Vec::new();
+        let kept = elsewhere.contains(&b.name);
         for e in b.entities.iter() {
             if on_locked(&e.common) {
                 inner_locked += 1;
@@ -232,7 +250,9 @@ pub(super) fn run_setbylayer(s: &mut Session, p: &Value) -> Result<Value> {
                 blocks.push(nested.name.clone());
             }
         }
-        if !hit.is_empty() {
+        if kept {
+            shared += usize::from(!hit.is_empty());
+        } else if !hit.is_empty() {
             // The definition's own spelling: a reference may spell the name in another case.
             inner.push((b.name.clone(), hit));
         }
@@ -265,6 +285,10 @@ pub(super) fn run_setbylayer(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let skipped = locked.len() + inner_locked;
+    let mut said = message(change.len() + in_blocks, skipped, outside.len(), blocks_left, truncated.then_some(MAX_BLOCKS));
+    if shared > 0 {
+        said.push_str(&format!(" {shared} block definition(s) also used on other levels were left as they are: show all the levels to change them."));
+    }
     Ok(json!({
         "changed": change.len(),
         "changedInBlocks": in_blocks,
@@ -272,9 +296,10 @@ pub(super) fn run_setbylayer(s: &mut Session, p: &Value) -> Result<Value> {
         "lockedInBlocks": inner_locked,
         "outside": outside.iter().map(|h| h.hex()).collect::<Vec<_>>(),
         "blocksLeft": blocks_left,
+        "blocksShared": shared,
         "truncated": truncated,
         "properties": props.names(),
-        "message": message(change.len() + in_blocks, skipped, outside.len(), blocks_left, truncated.then_some(MAX_BLOCKS)),
+        "message": said,
     }))
 }
 
