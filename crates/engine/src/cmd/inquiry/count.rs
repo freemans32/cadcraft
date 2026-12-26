@@ -9,6 +9,7 @@ use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Insert, MAX_BLOCK_DEPTH,
 use cadcraft_geom::{Mat3, Vec2};
 use serde_json::{Value, json};
 
+use super::super::scope::Scope as Levels;
 use super::super::{bad, bool_or, point_req, str_param, targets};
 
 use super::SelfCheck;
@@ -21,7 +22,8 @@ const MAX_HANDLES: usize = 100_000;
 
 /// COUNT's JSON parameters.
 pub(super) const PARAMS: &str = "{block?, object?: handle (count objects like this one), space?: current|model|all|<layout> (default current), \
-     handles?: [...] (count in these objects), nested?: bool (default true), highlight?: bool} → \
+     handles?: [...] (count in these objects), nested?: bool (default true), highlight?: bool, \
+     allLevels? (true: the whole building; default: in model space, the current level when there is one)} → \
      {blocks: {name: n}, nested: {name: n}, spaces: {space: {name: n}}, total} | {block, count, nested, handles}, plus `message` and \
      `selfCheck` (found/analyzed/skipped counts with reasons, and the caps hit: work, handles, blockDepth)";
 
@@ -346,9 +348,8 @@ fn count_block(d: &Drawing, scope: &Scope, nested: bool, b: &str) -> Value {
     })
 }
 
-/// Count the objects in `scope` shaped like `h` (a block reference: references of its block).
-fn count_like(d: &Drawing, scope: &Scope, nested: bool, h: Handle) -> Result<Value> {
-    let e = d.entity(h).ok_or_else(|| bad("count", format!("no object with handle {}", h.hex())))?;
+/// Count the objects of `d` in `scope` shaped like `e` (a block reference: references of its block).
+fn count_like(d: &Drawing, e: &Entity, scope: &Scope, nested: bool) -> Result<Value> {
     if let EntityKind::Insert(i) = &e.kind {
         return Ok(count_block(d, scope, nested, &i.block));
     }
@@ -380,14 +381,24 @@ fn count_like(d: &Drawing, scope: &Scope, nested: bool, h: Handle) -> Result<Val
     Ok(json!({ "object": ty, "count": n, "handles": hex(&hs), "selfCheck": check.to_json(), "message": message }))
 }
 
+/// The level counted: the current one, unless `allLevels`, a layout or a set of objects is asked for.
+fn levels(s: &Session, cmd: &str, p: &Value, scope: &Scope) -> Result<Levels> {
+    match scope {
+        Scope::Space(Space::Model) | Scope::All => Levels::of(cmd, s, p),
+        _ => Ok(Levels::default()),
+    }
+}
+
 /// The body of COUNT and COUNTLIST: list the blocks in scope, count one block, or count the
 /// objects shaped like a picked one. `default_all` makes an omitted `space` mean every space
 /// (COUNTLIST) instead of the current one (COUNT).
 fn run(s: &mut Session, cmd: &str, p: &Value, default_all: bool) -> Result<Value> {
     let scope = Scope::parse(s, cmd, p, default_all)?;
     let nested = bool_or(p, "nested", true);
-    let d = s.doc()?;
-    let r = if let Some(b) = str_param(p, "block") {
+    let level = levels(s, cmd, p, &scope)?;
+    let whole = s.doc()?;
+    let d = &*level.drawing(whole);
+    let mut r = if let Some(b) = str_param(p, "block") {
         count_block(d, &scope, nested, b)
     } else if let Some(v) = p.get("object").filter(|v| !v.is_null()) {
         let h = v
@@ -395,10 +406,17 @@ fn run(s: &mut Session, cmd: &str, p: &Value, default_all: bool) -> Result<Value
             .and_then(Handle::parse_hex)
             .or_else(|| v.as_u64().map(Handle))
             .ok_or_else(|| bad(cmd, format!("`object`: {v} is not an object handle")))?;
-        count_like(d, &scope, nested, h)?
+        let e = whole.entity(h).ok_or_else(|| bad(cmd, format!("no object with handle {}", h.hex())))?;
+        count_like(d, e, &scope, nested)?
     } else {
         list(&tally(d, &scope, nested, None), &scope)
     };
+    if let Some(l) = level.level() {
+        r["level"] = json!(l);
+        if let Some(m) = r["message"].as_str() {
+            r["message"] = json!(format!("Level {l}:\n{m}"));
+        }
+    }
     if bool_or(p, "highlight", false)
         && let Some(hs) = r.get("handles").and_then(Value::as_array)
     {
@@ -429,7 +447,8 @@ pub(super) fn run_counttable(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "counttable";
     let at = point_req(CMD, p, "at")?;
     let scope = Scope::parse(s, CMD, p, false)?;
-    let t = tally(s.doc()?, &scope, bool_or(p, "nested", true), None);
+    let level = levels(s, CMD, p, &scope)?;
+    let t = tally(&level.drawing(s.doc()?), &scope, bool_or(p, "nested", true), None);
     if t.blocks.is_empty() {
         return Err(bad(CMD, format!("No block references in {}.", scope.label())));
     }
@@ -437,12 +456,13 @@ pub(super) fn run_counttable(s: &mut Session, p: &Value) -> Result<Value> {
     let header = Some(vec!["Name".to_string(), "Count".to_string()]);
     let table = super::super::table::make_table(&table_style(s), at, cells.len(), 2, None, None, Some("Block Count"), header, &cells);
     let h = s.add_entity(EntityKind::Table(table))?;
-    Ok(json!({
+    let r = json!({
         "handle": h.hex(),
         "rows": cells.len(),
         "selfCheck": self_check(&t),
         "message": format!("Table of {} block(s) inserted.", cells.len()),
-    }))
+    });
+    Ok(level.told(s, usize::try_from(t.analyzed).unwrap_or(usize::MAX), r))
 }
 
 /// Echo a result's `message` at the command line, one line at a time.

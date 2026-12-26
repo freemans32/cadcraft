@@ -59,10 +59,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{contains?: text (any case; `query` is the same filter; not both with different values), layer?, tag? (attribute tag; wildcards * ? #; comma-separated list; drops non-attributes), block? (attributes of references to this block; wildcards; comma-separated list), layout? (layout name as given: texts whose insertion point is in the model area its viewports that are on show, through their twist and clip; layer visibility is not checked; model space only), window?: [[x,y],[x,y]] (by insertion point), limit? (default 200), offset?} → {count (all matches), returned, offset, texts: [{handle, type, layer, text, at, height, rotation (degrees), style, tag? (attributes)}]}: the readable text of TEXT, MTEXT (formatting removed), block attributes and multileaders")
             .noundo(),
         CommandSpec::new("countlist", "Count List", count::run_countlist)
-            .params("{space?: all (default)|current|model|<layout>, nested?: bool} → per-block counts, as COUNT")
+            .params("{space?: all (default)|current|model|<layout>, nested?: bool, allLevels?: bool} → per-block counts, as COUNT")
             .noundo(),
         CommandSpec::new("counttable", "Count Table", count::run_counttable)
-            .params("{at: [x,y], space?: current (default)|model|all|<layout>, nested?: bool} → {handle}: a table of the block counts")
+            .params("{at: [x,y], space?: current (default)|model|all|<layout>, nested?: bool, allLevels?: bool (true: the whole building; default: the current level when there is one)} → {handle}: a table of the block counts")
             .interactive(|_| Ok(count::table_machine())),
         CommandSpec::new("count", "Count", count::run_count)
             .menu(&["Tools", "Count"])
