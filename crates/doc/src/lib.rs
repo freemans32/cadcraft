@@ -668,9 +668,14 @@ impl Drawing {
         Ok(h)
     }
 
-    /// Effective visibility of an entity (its own flag, its layer on/thawed, not hidden by object
-    /// isolation).
+    /// Effective visibility of an entity of a space: [`Self::is_visible_on_its_level`], and not on a level the plan leaves out.
     pub fn is_visible(&self, e: &Entity) -> bool {
+        self.is_visible_on_its_level(e) && !self.hidden_by_level(e)
+    }
+
+    /// Whether an entity shows when its level does (its own flag, its layer on/thawed, not hidden by object isolation): for what reads the
+    /// whole building, and for the contents of a block, whatever level the plan shows.
+    pub fn is_visible_on_its_level(&self, e: &Entity) -> bool {
         e.common.visible && self.layer(&e.common.layer).is_none_or(Layer::visible) && !self.is_hidden_object(e.handle)
     }
 

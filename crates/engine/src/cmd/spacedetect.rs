@@ -112,10 +112,12 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing, walls_off: bool) -> Plan {
             walls_off
                 && e.common.visible
                 && !d.is_hidden_object(e.handle)
+                && (depth > 0 || !d.hidden_by_level(e))
                 && d.layer(&e.common.layer).is_some_and(|l| !l.frozen && says(&l.name.to_lowercase(), WALL_WORDS))
                 && !matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))
         };
-        if (!d.is_visible(e) && !off_wall()) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
+        let shown = if depth == 0 { d.is_visible(e) } else { d.is_visible_on_its_level(e) };
+        if (!shown && !off_wall()) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
             return;
         }
         let layer = if e.common.layer == "0" { layer } else { e.common.layer.as_str() };

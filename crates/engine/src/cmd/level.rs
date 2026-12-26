@@ -90,13 +90,23 @@ fn run_current(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         d.level(&name).ok_or_else(|| other(format!("No level called {name}.")))?.name.clone()
     };
-    Ok(json!({ "current": d.level_view.current }))
+    let current = d.level_view.current.clone();
+    keep_selectable(s)?;
+    Ok(json!({ "current": current }))
+}
+
+/// What the plan no longer shows, or fades, does not stay selected.
+fn keep_selectable(s: &mut Session) -> Result<()> {
+    let kept = crate::select::unlocked(s.doc()?, s.stored_selection());
+    s.set_selection(kept);
+    Ok(())
 }
 
 fn run_view(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "levelview";
     let mode = str_param(p, "others").and_then(OtherLevels::parse).ok_or_else(|| bad(CMD, "`others` is dim, hide or show"))?;
     s.doc_mut()?.level_view.others = mode;
+    keep_selectable(s)?;
     Ok(json!({ "others": mode.name() }))
 }
 

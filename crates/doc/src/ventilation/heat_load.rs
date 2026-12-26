@@ -1169,7 +1169,7 @@ impl crate::Drawing {
         drawn: &mut Vec<(cadcraft_geom::Bounds2, OpeningKind)>,
     ) {
         let m = w.m;
-        if !self.is_visible(e) || out.len() > 100_000 || drawn.len() > 20_000 {
+        if !self.is_visible_on_its_level(e) || out.len() > 100_000 || drawn.len() > 20_000 {
             return;
         }
         // A part on layer 0 is on its reference's layer.
