@@ -2394,7 +2394,8 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
     action = opening_thermal::thermal_rows(ui, d, &ids, openings, bad).or(action);
     // How far its leaves are open, and the outer sill of a window.
     let sliding = openings.iter().all(|o| o.style.percent());
-    let swings = openings.iter().all(|o| o.turns().0 && !o.style.percent());
+    // Without the shutter, which turns the side of an opening whose leaves do not move.
+    let swings = openings.iter().all(|o| OpeningParams { shutter: None, ..o.clone() }.turns().0 && !o.style.percent());
     let open_label = if sliding { "Leaves open (%)" } else { "Leaves open (°)" };
     for (key, label, shown, get) in [
         ("openDeg", open_label, sliding || swings, (|o: &OpeningParams| o.open()) as fn(&OpeningParams) -> f64),
