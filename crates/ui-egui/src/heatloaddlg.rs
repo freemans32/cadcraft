@@ -936,11 +936,11 @@ fn results_ui(ui: &mut egui::Ui, l: &HeatLoad, away: bool) {
             a = format!("{added:.0}")
         ));
     }
-    if let Some((u, ratio)) = l.floor_ue {
+    if let Some((u, ratio, own)) = l.floor_ue {
         ui.label(crate::tf!(
             "Lowest floor: U {u} instead of {upb}, the ground keeping it warmer (method 3CL-DPE 2021, 2S/P = {r}).",
             u = format!("{u:.2}"),
-            upb = format!("{:.2}", l.coefficients.floor.value),
+            upb = format!("{own:.2}"),
             r = format!("{:.0}", ratio.min(99.0))
         ));
     }

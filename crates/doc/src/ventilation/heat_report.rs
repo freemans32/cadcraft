@@ -127,7 +127,7 @@ impl Report<'_> {
         let (no_roof, no_floor) = (s.roof == HeatRoof::None && !s.roof_chosen, !s.ground_floor && !s.floor_chosen);
         push("Above the rooms", word(roof(s.roof)), "", if no_roof { SUPPOSED } else { GIVEN });
         push("Below the rooms", word(if s.ground_floor { floor(s.floor_over) } else { "Heated rooms" }), "", if no_floor { SUPPOSED } else { GIVEN });
-        if let Some((u, _)) = self.heat.floor_ue {
+        if let Some((u, ..)) = self.heat.floor_ue {
             push("U of the lowest floor, the ground counted", round(u, 2), "W/(m².K)", TABLE);
         }
         push("Glazing", word(s.glazing().describe()), "", if s.glazing.is_some() { GIVEN } else { "That of the period" });
