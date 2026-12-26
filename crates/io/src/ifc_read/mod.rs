@@ -600,6 +600,7 @@ impl Reader<'_> {
             pieces: None,
             insulant: None,
             lambda: None,
+            board: None,
         };
         WallStyle { name, description: String::new(), components: vec![layer], default_height: height, glazed_above_mm: None }
     }

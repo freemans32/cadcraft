@@ -4,7 +4,7 @@
 //! edited style to WALLSTYLEEDIT, which redraws the walls that use it; New copies the selected style
 //! under a new name. The dialog edits a copy and never touches the drawing until Apply.
 
-use cadcraft_doc::{ComponentFunction, Insulant, WallComponent, WallStyle};
+use cadcraft_doc::{Board, ComponentFunction, Insulant, WallComponent, WallStyle};
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
@@ -212,6 +212,34 @@ fn insulant(ui: &mut egui::Ui, i: usize, c: &mut WallComponent) {
     });
 }
 
+/// The kind of plasterboard of layer `i`, and what each is for.
+fn board(ui: &mut egui::Ui, i: usize, c: &mut WallComponent) {
+    let what = |b: Option<Board>| match b {
+        None => ("Standard", "Dry rooms, partitions and ceilings."),
+        Some(Board::MoistureResistant) => {
+            ("Moisture resistant", "Damp rooms: bathroom, kitchen, laundry. Not where water runs without a waterproofing.")
+        }
+        Some(Board::FireResistant) => {
+            ("Fire resistant", "Holds longer in a fire: ducts, boiler rooms, garages. The rating is that of the whole tested assembly.")
+        }
+        Some(Board::Acoustic) => ("Acoustic", "Lets less noise through: bedrooms, offices, between dwellings."),
+        Some(Board::HighHardness) => ("High hardness", "Takes knocks and holds what is hung on it: corridors, schools, stairs."),
+    };
+    ui.horizontal(|ui| {
+        let combo =
+            egui::ComboBox::from_id_salt(("wallstyle_board", i)).selected_text(crate::i18n::t(what(c.board).0)).width(130.0).show_ui(ui, |ui| {
+                for b in std::iter::once(None).chain(Board::ALL.map(Some)) {
+                    let (label, use_) = what(b);
+                    if ui.selectable_label(c.board == b, crate::i18n::t(label)).on_hover_text(crate::i18n::t(use_)).clicked() {
+                        c.set_board(b);
+                    }
+                }
+            });
+        combo.response.on_hover_text(crate::i18n::t(what(c.board).1));
+        conductivity(ui, c);
+    });
+}
+
 /// How well a layer insulates, as the U counts it; in the colour of a warning when its material is not known.
 fn conductivity(ui: &mut egui::Ui, c: &WallComponent) {
     use cadcraft_doc::LayerResistance as L;
@@ -318,6 +346,8 @@ fn layers(ui: &mut egui::Ui, style: &mut WallStyle, patterns: &[&'static str]) {
                 ui.add_enabled(!membrane, egui::DragValue::new(&mut c.thickness).speed(1.0).range(0.0..=5000.0)).labelled_by(head[2]);
                 if c.function == ComponentFunction::Insulation || c.studs.is_some() {
                     insulant(ui, i, c);
+                } else if c.is_board() {
+                    board(ui, i, c);
                 } else {
                     conductivity(ui, c);
                 }

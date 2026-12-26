@@ -137,6 +137,43 @@ pub struct WallComponent {
     /// Its λ, W/(m.K), when it was typed: before all the rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lambda: Option<f64>,
+    /// The kind of plasterboard, when it is not the standard one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Board>,
+}
+
+/// The kinds of plasterboard that are not the standard one, each known by the colour of its face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Board {
+    MoistureResistant,
+    FireResistant,
+    Acoustic,
+    HighHardness,
+}
+
+impl Board {
+    pub const ALL: [Board; 4] = [Board::MoistureResistant, Board::FireResistant, Board::Acoustic, Board::HighHardness];
+
+    /// The name of a layer of it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Board::MoistureResistant => "Moisture-resistant plasterboard",
+            Board::FireResistant => "Fire-resistant plasterboard",
+            Board::Acoustic => "Acoustic plasterboard",
+            Board::HighHardness => "High-hardness plasterboard",
+        }
+    }
+
+    /// Green, pink, blue and yellow, the colours their faces usually have in France.
+    fn color(self) -> Color {
+        Color::Index(match self {
+            Board::MoistureResistant => 3,
+            Board::FireResistant => 221,
+            Board::Acoustic => 5,
+            Board::HighHardness => 2,
+        })
+    }
 }
 
 /// The insulants a layer can be said to be of.
@@ -196,6 +233,35 @@ impl Insulant {
 }
 
 impl WallComponent {
+    /// Whether it is a plasterboard, whose kind can be chosen.
+    pub fn is_board(&self) -> bool {
+        self.board.is_some() || self.name == "Plasterboard" || Board::ALL.iter().any(|b| b.name() == self.name)
+    }
+
+    /// Makes it a board of kind `board`, `None` for the standard one: its colour filled in plan, and its name, unless one was typed.
+    pub fn set_board(&mut self, board: Option<Board>) {
+        let ours = self.is_board();
+        let was_filled = self.board.is_some() && self.pattern == "SOLID";
+        self.board = board;
+        if ours {
+            self.name = board.map_or("Plasterboard", Board::name).to_string();
+        }
+        match board {
+            Some(b) => {
+                self.color = b.color();
+                if self.pattern.trim().is_empty() {
+                    self.pattern = "SOLID".into();
+                }
+            }
+            None => {
+                self.color = crate::wall_library::c("", 0.0, ComponentFunction::Finish).color;
+                if was_filled {
+                    self.pattern.clear();
+                }
+            }
+        }
+    }
+
     /// A component with the default priority of its function.
     pub fn new(name: &str, thickness: f64, function: ComponentFunction) -> Self {
         let priority = match function {
@@ -219,6 +285,7 @@ impl WallComponent {
             pieces: None,
             insulant: None,
             lambda: None,
+            board: None,
         }
     }
     /// The same component hatched with `pattern` at `scale`.

@@ -387,4 +387,14 @@ mod tests {
         assert!(timber.components.iter().any(|c| c.name.starts_with("Studs 145") && c.thickness == 145.0));
         assert!(timber.components.iter().all(|c| c.function != ComponentFunction::Membrane));
     }
+
+    /// A kind of board is written on the layer and seen in plan; the standard one is as it was.
+    #[test]
+    fn a_kind_of_board_names_and_colours_the_layer_and_the_standard_one_is_as_before() {
+        let mut c = plasterboard();
+        c.set_board(Some(crate::Board::FireResistant));
+        assert!(c.is_board() && c.name != "Plasterboard" && c.color != plasterboard().color && !c.pattern.is_empty());
+        c.set_board(None);
+        assert_eq!(c, plasterboard());
+    }
 }
