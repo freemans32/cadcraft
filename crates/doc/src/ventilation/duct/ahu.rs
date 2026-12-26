@@ -107,7 +107,7 @@ impl AhuKind {
 
     /// The altitude of the underside a new unit of the kind starts with, mm: a horizontal double-flow unit hangs at 2.70 m; the others have none.
     pub fn default_bottom_mm(self) -> Option<f64> {
-        (self == AhuKind::DoubleFlow).then_some(2700.0)
+        (self == AhuKind::DoubleFlow).then_some(super::super::USUAL_DUCT_MM)
     }
 
     /// The names of its connections, in the order [`AhuParams::ports`] lists them.
@@ -338,6 +338,25 @@ impl AhuParams {
     /// The direction of the air at each connection: the ones set, else the kind's.
     pub fn roles(&self) -> Vec<AirDirection> {
         if self.ports.len() == self.kind.default_ports().len() { self.ports.clone() } else { self.kind.default_ports() }
+    }
+
+    /// How high the casing is, mm: what was given, else what a unit of the kind usually is.
+    pub fn casing_height_mm(&self) -> f64 {
+        self.height_mm.unwrap_or(match self.kind {
+            AhuKind::DoubleFlow => 450.0,
+            AhuKind::DuctFan => self.depth_mm,
+            AhuKind::RoofFan => self.width_mm * 0.8,
+            _ => 1000.0,
+        })
+    }
+
+    /// How high the middle of connection `k` is on the casing, 0 to 1: those of an end of a vertical unit are one over the other.
+    pub fn port_middle(&self, k: usize) -> f64 {
+        match self.kind {
+            AhuKind::StackedDoubleFlow if k.is_multiple_of(2) => 0.74,
+            AhuKind::StackedDoubleFlow => 0.28,
+            _ => 0.5,
+        }
     }
 
     /// Where each connection ends, in the block's coordinates, and the direction it points out of

@@ -20,9 +20,9 @@ fn holes(s: &mut Session) -> Vec<Value> {
     r["holes"].as_array().unwrap().clone()
 }
 
-/// A wall of 200 mm along x from 0 to 6 m, in the unit of the drawing (`u` units for a millimetre).
+/// A wall of 200 mm along x from 0 to 6 m, 3 m high, in the unit of the drawing (`u` units for a millimetre).
 fn wall(s: &mut Session, u: f64) {
-    s.execute("walladd", &json!({"points": [[0, 0], [6000.0 * u, 0]], "height": 2700})).unwrap();
+    s.execute("walladd", &json!({"points": [[0, 0], [6000.0 * u, 0]], "height": 3000})).unwrap();
 }
 
 fn duct(s: &mut Session, u: f64, x: f64, low: Option<f64>) {
@@ -91,6 +91,16 @@ fn a_duct_that_says_no_height_is_pierced_level_with_the_unit_it_goes_to_and_a_dr
     let all = holes(&mut s);
     let drain = all.iter().find(|h| h["bottom"].as_f64().unwrap() < 1500.0).unwrap();
     assert!((970.0..=974.0).contains(&drain["bottom"].as_f64().unwrap()) && drain["certain"] == true, "{drain}");
+}
+
+#[test]
+fn a_duct_taken_to_pass_over_a_low_wall_is_said() {
+    let mut s = session(Drawing::new_metric());
+    s.execute("walladd", &json!({"points": [[0, 0], [6000, 0]], "height": 2500})).unwrap();
+    duct(&mut s, 1.0, 1500.0, None);
+    duct(&mut s, 1.0, 4000.0, Some(2.8));
+    let r = s.execute("wallholes", &json!({})).unwrap();
+    assert_eq!((r["holes"].as_array().unwrap().len(), &r["over"]), (0, &json!(1)), "the one nobody gave an altitude: {r}");
 }
 
 #[test]

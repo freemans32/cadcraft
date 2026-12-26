@@ -1,15 +1,21 @@
 //! The heights of what gives none, by one rule for the plan and the 3D view: a unit under the ceiling or on the wall as its kind is fitted, a
-//! duct level with the unit it goes to, a drain rising from its outlet.
+//! duct over the false ceiling or level with the unit it goes to, a drain rising from its outlet.
 
 use std::collections::HashMap;
 
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Line, Segment, Vec2, intersect_segments, point_in_polygon};
 
 use super::{DuctParams, DuctShape, EquipmentKind, EquipmentParams, HvacUnits, equipment_of};
 use crate::wall::Placement;
 use crate::{Drawing, Entity, EntityKind, Handle};
 
-/// Where a run with no altitude is taken to be, mm: under a usual ceiling.
+/// The underside of a duct that gives no altitude and has no false ceiling below, mm: that of a new hung air unit.
+pub const USUAL_DUCT_MM: f64 = 2700.0;
+
+/// The room left between a false ceiling and what is hung over it, mm.
+pub const ABOVE_CEILING_MM: f64 = 100.0;
+
+/// Where a pipe, a cable tray or a trunking with no altitude is taken to be, mm: under a usual ceiling.
 pub const USUAL_ALTITUDE_MM: f64 = 2500.0;
 
 /// How far from the opening of a unit, or from the side of a duct, the end of a duct still goes on it, mm.
@@ -45,53 +51,194 @@ pub fn section(p: &DuctParams) -> (f64, f64) {
     if p.shape == DuctShape::Round { (p.diameter_mm, p.diameter_mm) } else { (p.width_mm, p.height_mm) }
 }
 
-/// The undersides, mm, of the ducts that give no altitude and go to a ducted unit: the first has its axis on the unit's opening, those joined
-/// to it are level with it.
+/// A duct that gives no altitude: what it is, the storey it is on, its section (mm) and its ends.
+struct Bare {
+    handle: Handle,
+    params: DuctParams,
+    floor: i64,
+    level: u64,
+    size: (f64, f64),
+    ends: [Vec2; 2],
+}
+
+/// The undersides, mm, of all the ducts that give no altitude. Those joined to each other are level: [`ABOVE_CEILING_MM`] over the highest false
+/// ceiling of their storey they go over, else at [`USUAL_DUCT_MM`]. One that would miss the air unit it goes to is on its connection, one that
+/// goes to a ducted unit has its axis on the unit's opening, and the ducts joined to it follow.
 pub fn laid_ducts(d: &Drawing) -> HashMap<Handle, f64> {
-    let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
-    let mut laid = HashMap::new();
-    let units: Vec<_> = d.model.iter().filter_map(|e| Some((e, equipment_of(e).filter(|q| q.kind.takes_ducts())?))).collect();
-    if units.is_empty() {
-        return laid;
-    }
-    let runs: Vec<_> = d
+    let runs: Vec<Bare> = d
         .model
         .iter()
         .filter_map(|e| {
-            let (p, a, b) = d.duct_ends(e.handle).filter(|r| r.0.altitude_mm().is_none())?;
-            Some((e.handle, storey(d, e), section(&p), [a, b]))
+            let (params, a, b) = d.duct_ends(e.handle).filter(|r| r.0.altitude_mm().is_none())?;
+            let (floor, level, size) = (storey(d, e), crate::storey_key(&e.common.xdata), section(&params));
+            Some(Bare { handle: e.handle, params, floor, level, size, ends: [a, b] })
         })
         .collect();
-    let mut todo = Vec::new();
-    for (e, q) in units {
-        let EntityKind::Insert(i) = &e.kind else { continue };
-        let place = Placement { insert: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation, scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()) };
-        let (floor, axis) = ( storey(d, e), equipment_low(&q) + q.height_mm / 2.0);
+    if runs.is_empty() {
+        return HashMap::new();
+    }
+    let mm = HvacUnits::of(d).mm_per_unit.max(1e-12);
+    let group = joined(&runs, mm);
+    let ceilings = Ceilings::of(d);
+    let mut tops: Vec<Option<f64>> = vec![None; runs.len()];
+    for (r, g) in runs.iter().zip(&group) {
+        let over = ceilings.highest(r.level, r.ends[0], r.ends[1]);
+        tops[*g] = tops[*g].into_iter().chain(over).max_by(f64::total_cmp);
+    }
+    let mut lows: Vec<f64> = tops.into_iter().map(|t| t.map_or(USUAL_DUCT_MM, |top| top + ABOVE_CEILING_MM)).collect();
+    for (k, low) in on_air_units(d, &runs, mm, |k| lows[group[k]]) {
+        lows[group[k]] = low;
+    }
+    for (k, low) in on_ducted_units(d, &runs, mm) {
+        lows[group[k]] = low;
+    }
+    runs.iter().zip(&group).map(|(r, g)| (r.handle, lows[*g])).collect()
+}
+
+/// The group of each duct, the ones joined to each other having the same: the end of the one is on the other.
+fn joined(runs: &[Bare], mm: f64) -> Vec<usize> {
+    let near = |p: Vec2, r: &Bare| {
+        let [a, b] = r.ends;
+        let along = b - a;
+        let t = (along.dot(p - a) / along.dot(along).max(1e-12)).clamp(0.0, 1.0);
+        (a + along * t).dist(p) * mm <= r.size.0 / 2.0 + MEET_MM
+    };
+    let reach = |r: &Bare| (r.size.0 / 2.0 + MEET_MM) / mm;
+    let (left, right) = (|r: &Bare| r.ends[0].x.min(r.ends[1].x) - reach(r), |r: &Bare| r.ends[0].x.max(r.ends[1].x) + reach(r));
+    // From left to right: only those that begin before one ends can meet it.
+    let mut order: Vec<usize> = (0..runs.len()).collect();
+    order.sort_by(|a, b| left(&runs[*a]).total_cmp(&left(&runs[*b])));
+    let mut parent: Vec<usize> = (0..runs.len()).collect();
+    fn root(parent: &mut [usize], mut k: usize) -> usize {
+        while parent[k] != k {
+            parent[k] = parent[parent[k]];
+            k = parent[k];
+        }
+        k
+    }
+    for (n, &i) in order.iter().enumerate() {
+        let (r, end) = (&runs[i], right(&runs[i]));
+        for &j in order[n + 1..].iter().take_while(|j| left(&runs[**j]) <= end) {
+            let o = &runs[j];
+            if r.floor == o.floor && (o.ends.iter().any(|p| near(*p, r)) || r.ends.iter().any(|p| near(*p, o))) {
+                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                parent[a] = b;
+            }
+        }
+    }
+    (0..runs.len()).map(|k| root(&mut parent, k)).collect()
+}
+
+/// The false ceilings of model space: the storey, the outline in drawing coordinates and the height, mm, of each.
+struct Ceilings(Vec<(u64, Vec<Vec2>, f64)>);
+
+impl Ceilings {
+    fn of(d: &Drawing) -> Ceilings {
+        let one = |e: &std::sync::Arc<Entity>| {
+            let (EntityKind::Insert(i), Some(c)) = (&e.kind, super::ceiling_of(e)) else { return None };
+            let outline = c.outline.iter().map(|v| super::slab::block_to_world(i, *v)).collect();
+            Some((crate::storey_key(&e.common.xdata), outline, c.elevation_mm))
+        };
+        Ceilings(d.model.iter().filter_map(one).collect())
+    }
+
+    /// The height, mm, of the highest one of `level` that the run from `a` to `b` goes over.
+    fn highest(&self, level: u64, a: Vec2, b: Vec2) -> Option<f64> {
+        let crosses = |outline: &[Vec2]| {
+            let (run, n) = (Segment::Line(Line { a, b }), outline.len());
+            let side = |k: usize| Segment::Line(Line { a: outline[k], b: outline[(k + 1) % n] });
+            point_in_polygon(outline, a) || point_in_polygon(outline, b) || (0..n).any(|k| !intersect_segments(&run, &side(k)).is_empty())
+        };
+        self.0.iter().filter(|c| !crate::storeys_apart(c.0, level) && crosses(&c.1)).map(|c| c.2).max_by(f64::total_cmp)
+    }
+}
+
+/// The underside, mm, a duct along `path` on the current level has when it gives no altitude and goes to no unit.
+pub fn usual_duct_low(d: &Drawing, path: &[Vec2]) -> f64 {
+    let level = d.current_level().map_or(0, |l| crate::storey_key(&crate::with_level(&[], &l.name)));
+    let ceilings = Ceilings::of(d);
+    let over = path.windows(2).filter_map(|w| ceilings.highest(level, w[0], w[1])).max_by(f64::total_cmp);
+    over.map_or(USUAL_DUCT_MM, |top| top + ABOVE_CEILING_MM)
+}
+
+/// Where something `tall_mm` high is hung at `at` on the current level, mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hung {
+    pub low_mm: f64,
+    /// The false ceiling below it.
+    pub ceiling_mm: Option<f64>,
+    /// The underside of the slab over it, when it does not fit below.
+    pub too_high_for_mm: Option<f64>,
+}
+
+/// The height a new hung unit is put at: [`ABOVE_CEILING_MM`] over the false ceiling, less when the slab leaves no room for it, but never under
+/// the ceiling; [`USUAL_DUCT_MM`] where there is none.
+pub fn hung_at(d: &Drawing, at: Vec2, tall_mm: f64) -> Hung {
+    let level = d.current_level();
+    let key = level.map_or(0, |l| crate::storey_key(&crate::with_level(&[], &l.name)));
+    let floor = level.map_or(0.0, |l| l.elevation_mm);
+    // The slab drawn over the point, else the floor above.
+    let slabs = d.model.iter().filter_map(|e| {
+        let (EntityKind::Insert(i), Some(s)) = (&e.kind, super::slab_of(e)) else { return None };
+        let outline: Vec<Vec2> = s.outline.iter().map(|v| super::slab::block_to_world(i, *v)).collect();
+        let under = d.level_elevation_mm(e) + s.elevation_mm - s.thickness_mm - floor;
+        (under > 1000.0 && point_in_polygon(&outline, at)).then_some(under)
+    });
+    let top = slabs.chain(level.map(|l| l.height_mm)).min_by(f64::total_cmp);
+    let ceiling_mm = Ceilings::of(d).highest(key, at, at);
+    let low_mm = match (ceiling_mm, top) {
+        (Some(c), Some(top)) => (c + ABOVE_CEILING_MM).min(top - tall_mm).max(c),
+        (Some(c), None) => c + ABOVE_CEILING_MM,
+        (None, _) => USUAL_DUCT_MM,
+    };
+    Hung { low_mm, ceiling_mm, too_high_for_mm: top.filter(|t| low_mm + tall_mm > t + 1.0) }
+}
+
+fn place_of(i: &crate::Insert) -> Placement {
+    Placement { insert: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation, scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()) }
+}
+
+/// The ducts on the connections of the air units, with their undersides: at the altitude the connection was given, else level with it when the
+/// height they have (`low_of`) is not on the unit. A unit that gives neither moves nothing.
+fn on_air_units(d: &Drawing, runs: &[Bare], mm: f64, low_of: impl Fn(usize) -> f64) -> Vec<(usize, f64)> {
+    let mut out = Vec::new();
+    for e in d.model.iter() {
+        let (EntityKind::Insert(i), Some(u)) = (&e.kind, super::ahu_of(e)) else { continue };
+        let (floor, place) = (storey(d, e), place_of(i));
+        for (n, ((tip, _), air)) in u.port_tips().into_iter().zip(u.roles()).enumerate() {
+            let at = place.to_world(tip);
+            let far = |r: &Bare| r.ends[0].dist(at).min(r.ends[1].dist(at)) * mm;
+            let on = runs.iter().enumerate().filter(|(_, r)| r.floor == floor && (r.params.air == air || !r.params.air_set) && far(r) <= MEET_MM);
+            let Some((k, r)) = on.min_by(|a, b| far(a.1).total_cmp(&far(b.1))) else { continue };
+            let half = r.size.1 / 2.0;
+            if let Some(given) = u.port_levels_mm.get(n).copied().flatten() {
+                out.push((k, given));
+            } else if let Some(bottom) = u.bottom_mm {
+                let tall = u.casing_height_mm();
+                if !(bottom..=bottom + tall).contains(&(low_of(k) + half)) {
+                    out.push((k, bottom + tall * u.port_middle(n) - half));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The ducts that go to a ducted unit, with the underside that puts their axis on the unit's opening.
+fn on_ducted_units(d: &Drawing, runs: &[Bare], mm: f64) -> Vec<(usize, f64)> {
+    let mut out = Vec::new();
+    for e in d.model.iter() {
+        let (EntityKind::Insert(i), Some(q)) = (&e.kind, equipment_of(e).filter(|q| q.kind.takes_ducts())) else { continue };
+        let (floor, place, axis) = (storey(d, e), place_of(i), equipment_low(&q) + q.height_mm / 2.0);
         // Its box with its plenums and the spigots that stand out of them.
         let (hx, hy) = (q.length_mm / 2.0 + MEET_MM, q.width_mm / 2.0 + q.plenum_mm + 0.12 * q.length_mm.min(q.width_mm) + MEET_MM);
         let on = |p: &Vec2| {
             let l = place.to_local(*p) * mm;
             l.x.abs() <= hx && l.y.abs() <= hy
         };
-        todo.extend(runs.iter().enumerate().filter(|(_, r)| r.1 == floor && r.3.iter().any(on)).map(|(k, r)| (k, axis - r.2.1 / 2.0)));
+        out.extend(runs.iter().enumerate().filter(|(_, r)| r.floor == floor && r.ends.iter().any(on)).map(|(k, r)| (k, axis - r.size.1 / 2.0)));
     }
-    let near = |p: Vec2, [a, b]: [Vec2; 2], half: f64| {
-        let along = b - a;
-        let t = (along.dot(p - a) / along.dot(along).max(1e-12)).clamp(0.0, 1.0);
-        (a + along * t).dist(p) * mm <= half + MEET_MM
-    };
-    while let Some((k, low)) = todo.pop() {
-        let Some((h, floor, (w, _), ends)) = runs.get(k) else { continue };
-        if laid.contains_key(h) {
-            continue;
-        }
-        laid.insert(*h, low);
-        let joined = |r: &(Handle, i64, (f64, f64), [Vec2; 2])| {
-            r.1 == *floor && !laid.contains_key(&r.0) && (r.3.iter().any(|p| near(*p, *ends, w / 2.0)) || ends.iter().any(|p| near(*p, r.3, r.2.0 / 2.0)))
-        };
-        todo.extend(runs.iter().enumerate().filter(|(_, r)| joined(r)).map(|(k, _)| (k, low)));
-    }
-    laid
+    out
 }
 
 /// How much higher than the outlet each drain with a slope is at its start and its end, mm: going up its network from where it lets out.

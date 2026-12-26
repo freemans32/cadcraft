@@ -17,7 +17,7 @@ fn building() -> Session {
     let mut s = Session::new();
     *s.doc_mut().unwrap() = Drawing::new_metric();
     run(&mut s, "leveladd", json!({"name": "Ground", "elevation": 0, "height": 2800}));
-    run(&mut s, "leveladd", json!({"name": "First", "height": 2600}));
+    run(&mut s, "leveladd", json!({"name": "First", "height": 2900}));
     s
 }
 
@@ -474,4 +474,22 @@ fn set_by_layer_keeps_the_blocks_of_the_other_storey() {
     on(&mut s, "");
     run(&mut s, "setbylayer", json!({ "handles": here }));
     assert_ne!(block(&s), was, "all the levels shown");
+}
+
+#[test]
+fn blocks_are_counted_on_the_current_level() {
+    let mut s = building();
+    run(&mut s, "line", json!({"points": [[0, 0], [100, 0]]}));
+    let line = s.doc().unwrap().model.iter().last().unwrap().handle.hex();
+    run(&mut s, "block", json!({"name": "Seat", "base": [0, 0], "handles": [line], "keep": "delete"}));
+    for (level, n) in [("Ground", 2), ("First", 1)] {
+        on(&mut s, level);
+        for x in 0..n {
+            run(&mut s, "insert", json!({"name": "Seat", "at": [x * 1000, 0]}));
+        }
+    }
+    for (ask, n) in [(json!({"block": "Seat"}), 1), (json!({"block": "Seat", "allLevels": true}), 3)] {
+        assert_eq!(run(&mut s, "count", ask)["count"], n);
+    }
+    assert_eq!(run(&mut s, "counttable", json!({"at": [0, 5000]}))["level"], "First");
 }

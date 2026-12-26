@@ -99,6 +99,19 @@ pub struct WallHoleAsk {
     pub level: Option<String>,
 }
 
+/// A hole to draw: the middle of the wall there, the direction of the wall and its level.
+type Placed = (WallHoleParams, Vec2, f64, Option<String>);
+
+/// The holes drawn.
+#[derive(Clone, Debug, Default)]
+pub struct WallHoles {
+    /// How many drawn before went.
+    pub erased: usize,
+    pub holes: Vec<(Handle, WallHoleParams)>,
+    /// The runs nobody gave an altitude that pass over a wall lower than they are taken to be: no hole there.
+    pub over: std::collections::BTreeSet<Handle>,
+}
+
 /// A run that can go through a wall: its axis, the size of its section and its underside at both ends, mm.
 pub(super) struct Run {
     pub(super) handle: Handle,
@@ -174,7 +187,7 @@ impl Drawing {
             let run = |ends, (wide, tall), round, lows, certain| Run { handle, level: level.clone(), ends, wide, tall, round, lows, certain };
             if let Some((p, a, b)) = self.duct_ends(handle) {
                 let given = p.altitude_mm();
-                let low = given.or(laid.get(&handle).copied()).unwrap_or(USUAL_ALTITUDE_MM);
+                let low = given.or_else(|| laid.get(&handle).copied())?;
                 return Some(run((a, b), section(&p), p.shape == DuctShape::Round, (low, p.end_level_mm.unwrap_or(low)), given.is_some()));
             }
             if let Some((p, a, b)) = self.pipe_ends(handle) {
@@ -206,16 +219,16 @@ impl Drawing {
         w.joints.openings.iter().filter_map(bay).collect()
     }
 
-    /// The holes the runs of model space need in its walls, each with its middle and the direction of its wall.
-    pub fn wall_holes(&self, ask: &WallHoleAsk) -> Result<Vec<(WallHoleParams, Vec2, f64, Option<String>)>> {
+    /// The holes the runs of model space need in its walls, and the runs of [`WallHoles::over`].
+    fn wall_holes(&self, ask: &WallHoleAsk) -> Result<(Vec<Placed>, std::collections::BTreeSet<Handle>)> {
         if !(0.0..=500.0).contains(&ask.clearance_mm) || !(1.0..=10_000.0).contains(&ask.label_height_mm) {
             return Err(invalid("The clearance is 0 to 500 mm and the label 1 to 10000 mm high."));
         }
         let (units, runs) = (HvacUnits::of(self), self.wall_hole_runs());
         let mm = 1.0 / units.to_units(1.0);
-        let mut out = Vec::new();
+        let (mut out, mut over) = (Vec::new(), std::collections::BTreeSet::new());
         if runs.is_empty() {
-            return Ok(out);
+            return Ok((out, over));
         }
         let doors: Vec<_> = self
             .model
@@ -234,7 +247,10 @@ impl Drawing {
             let (thick, top) = (w.thickness() * mm, w.units.to_units(w.height) * mm);
             for piece in pieces_of(&w, &path, place.scale.x * place.scale.y < 0.0) {
                 let near = runs.iter().filter(|r| same_level(r.level.as_deref(), level.as_deref()));
-                let holes = merged(near.filter_map(|r| cut(r, &piece, &bays, (thick, top), mm, ask.clearance_mm)).collect());
+                let cuts = near.filter_map(|r| cut(r, &piece, &bays, thick, mm, ask.clearance_mm));
+                let (above, cuts): (Vec<Cut>, Vec<Cut>) = cuts.partition(|c| c.up.0 + ask.clearance_mm >= top);
+                over.extend(above.into_iter().filter(|c| !c.certain).flat_map(|c| c.runs));
+                let holes = merged(cuts);
                 let mut last: Vec<f64> = Vec::new();
                 for c in holes {
                     let (middle, dir) = ((c.along.0 + c.along.1) / 2.0, piece.dir);
@@ -270,13 +286,13 @@ impl Drawing {
                 }
             }
         }
-        Ok(out)
+        Ok((out, over))
     }
 
-    /// Draws the holes in place of those drawn before; returns how many went and the new ones.
-    pub fn draw_wall_holes(&mut self, ask: &WallHoleAsk) -> Result<(usize, Vec<(Handle, WallHoleParams)>)> {
-        let holes = self.wall_holes(ask)?;
-        let gone = self.erase_wall_holes(ask.level.as_deref());
+    /// Draws the holes in place of those drawn before.
+    pub fn draw_wall_holes(&mut self, ask: &WallHoleAsk) -> Result<WallHoles> {
+        let (holes, over) = self.wall_holes(ask)?;
+        let erased = self.erase_wall_holes(ask.level.as_deref());
         let mut out = Vec::with_capacity(holes.len());
         for (p, at, angle, level) in holes {
             let mut tags = p.to_xdata()?;
@@ -288,7 +304,7 @@ impl Drawing {
             let insert = crate::Insert { block, insert: v3(at), rotation: angle, ..Default::default() };
             out.push((self.add(&Space::Model, common, EntityKind::Insert(insert))?, p));
         }
-        Ok((gone, out))
+        Ok(WallHoles { erased, holes: out, over })
     }
 
     /// Erases the holes drawn in model space, on `level` when one is given; returns how many there were.
@@ -307,8 +323,8 @@ impl Drawing {
     }
 }
 
-/// The hole run `r` needs in `piece`, when it goes through it. `thick` and `top`: of the wall, mm.
-fn cut(r: &Run, piece: &Piece, bays: &[(usize, f64, f64, f64, f64)], (thick, top): (f64, f64), mm: f64, gap: f64) -> Option<Cut> {
+/// The hole run `r` needs in `piece`, when it goes through it or over it. `thick`: of the wall, mm.
+fn cut(r: &Run, piece: &Piece, bays: &[(usize, f64, f64, f64, f64)], thick: f64, mm: f64, gap: f64) -> Option<Cut> {
     let ((a, b), len) = (r.ends, r.ends.0.dist(r.ends.1));
     let n = piece.dir.perp();
     let (from, to) = ((a - piece.a).dot(n), (b - piece.a).dot(n));
@@ -320,7 +336,7 @@ fn cut(r: &Run, piece: &Piece, bays: &[(usize, f64, f64, f64, f64)], (thick, top
     let along = (a + (b - a) * t - piece.a).dot(piece.dir);
     let low = r.lows.0 + (r.lows.1 - r.lows.0) * t;
     let (sin, cos) = ((to - from).abs() / len, ((b - a).dot(piece.dir) / len).abs());
-    if !(0.0..=piece.len).contains(&along) || sin < ALONG || low >= top || low + r.tall <= 0.0 {
+    if !(0.0..=piece.len).contains(&along) || sin < ALONG || low + r.tall <= 0.0 {
         return None;
     }
     let axis = low + r.tall / 2.0;

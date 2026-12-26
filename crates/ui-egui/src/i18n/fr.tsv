@@ -6289,7 +6289,11 @@ echo	the {a} network loses {b} mbar up to its last end, more than the {c} mbar a
 	Requires an altitude in metres.	Il faut une altitude en mètres.
 echo	Current settings: Duct, {a} x {b} mm, altitude {c} m	Paramètres courants : gaine, {a} x {b} mm, altitude {c} m
 echo	Current settings: Pipe ({a}), {b} x {c} mm, altitude {d} m	Paramètres courants : tuyau ({a}), {b} x {c} mm, altitude {d} m
-echo	Route laid: {a} m, {b} elbow(s), {c} wall(s) gone through.	Tracé posé : {a} m, {b} coude(s), {c} mur(s) traversé(s).
+	Empty: 2.50 m, and each duct keeps the height worked out for it	Vide : 2,50 m, et chaque gaine garde la hauteur calculée pour elle
+echo	{a}: {b} mm high at {c} m, it does not fit under the slab at {d} m.	{a} : haute de {b} mm à {c} m, elle ne tient pas sous la dalle à {d} m.
+echo	{a} run(s) with no altitude pass over the walls, which are lower: no hole there.	{a} tronçon(s) sans altitude passe(nt) au-dessus des murs, plus bas : pas de trou à cet endroit.
+echo	Level {a}:	Niveau {a} :
+echo	Route laid: {a} m, {b} elbow(s), {c} wall(s) gone through, underside at {d} m.	Tracé posé : {a} m, {b} coude(s), {c} mur(s) traversé(s), sous-face à {d} m.
 echo	{a} run(s) or unit(s) nearby have no altitude: they were not avoided.	{a} réseau(x) ou unité(s) à côté n'ont pas d'altitude : ils n'ont pas été évités.
 echo	No way at {a} m between these points. There is one at {b}.	Pas de passage à {a} m entre ces points. Il y en a un à {b}.
 echo	No way at {a} m between these points: something at that height closes every path.	Pas de passage à {a} m entre ces points : quelque chose à cette hauteur ferme tous les chemins.

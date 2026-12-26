@@ -241,6 +241,17 @@ fn add_ahu(s: &mut Session, p: &AhuParams, at: Vec2, rotation: f64) -> Result<Ha
     s.doc_mut()?.add_ahu(&space, common, p, at, rotation).map_err(doc_err)
 }
 
+/// Hangs a unit of a kind that is hung over the false ceiling at `at`, below the slab; what to say when it does not fit.
+fn hang(d: &Drawing, p: &mut AhuParams, at: Vec2) -> Option<String> {
+    p.kind.default_bottom_mm()?;
+    let tall = p.casing_height_mm();
+    let place = cadcraft_doc::hung_at(d, at, tall);
+    p.bottom_mm = Some(place.low_mm);
+    place.too_high_for_mm.map(|top| {
+        format!("{}: {:.0} mm high at {:.2} m, it does not fit under the slab at {:.2} m.", p.name, tall, place.low_mm / 1000.0, top / 1000.0)
+    })
+}
+
 pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ahuadd";
     let at = super::point_req(CMD, p, "at")?;
@@ -275,8 +286,7 @@ pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
         address: String::new(),
         show_address: true,
         label_height_mm: positive(CMD, p, "labelHeight")?.unwrap_or(100.0),
-        // The altitude of the underside: the one given (null for none), else the kind's own (a horizontal double-flow unit hangs at 2.70 m).
-        bottom_mm: super::altitude_param(CMD, p)?.unwrap_or_else(|| kind.default_bottom_mm()),
+        bottom_mm: None,
         units: units_of(s)?,
     };
     if let Some(q) = positive(CMD, p, "forFlow")? {
@@ -293,8 +303,19 @@ pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    // The altitude of the underside: the one given (null for none), else the kind's own (a horizontal double-flow unit is hung).
+    let note = match super::altitude_param(CMD, p)? {
+        Some(given) => {
+            params.bottom_mm = given;
+            None
+        }
+        None => hang(s.doc()?, &mut params, at),
+    };
     let h = add_ahu(s, &params, at, f64_or(p, "rotation", 0.0).to_radians())?;
-    Ok(json!({ "handle": h.hex(), "name": params.name }))
+    if let Some(n) = &note {
+        s.echo(n.clone());
+    }
+    Ok(json!({ "handle": h.hex(), "name": params.name, "note": note }))
 }
 
 /// The `coils` of AHUADD and AHUEDIT: `{chilledWater?, hotWater?, changeOver?, directExpansion?}` in kW, each a number or null
@@ -591,8 +612,10 @@ impl AhuAddM {
                     }
                     _ => 0.0,
                 };
-                let params = self.params(units_of(s)?);
+                let mut params = self.params(units_of(s)?);
+                let note = hang(s.doc()?, &mut params, at);
                 add_ahu(s, &params, at, angle)?;
+                note.into_iter().for_each(|n| s.echo(n));
                 s.last_used.ahu = self.last.clone();
                 self.name = s.doc().map(next_ahu_name).unwrap_or_else(|_| "CTA".into());
             }

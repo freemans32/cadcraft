@@ -15,7 +15,7 @@ use cadcraft_hvac::RoomUse;
 use egui::{Sense, pos2, vec2};
 use serde_json::{Value, json};
 
-use super::{edit_field, number, pick_menu, prop_row, read_only};
+use super::{edit_field, edit_field_hinted, number, pick_menu, prop_row, read_only};
 use crate::theme::Tokens;
 
 /// The command a change runs, with its parameters.
@@ -80,7 +80,8 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     }
     let ducts: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| duct_of(e))).collect();
     if !ducts.is_empty() && ducts.len() == sel.len() {
-        return duct_section(ui, sel, &ducts, len, bad);
+        let laid = if ducts.iter().any(|p| p.altitude_mm().is_none()) { laid_lows(ui, d, sel) } else { Vec::new() };
+        return duct_section(ui, sel, &ducts, &laid, len, bad);
     }
     let pipes: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| pipe_of(e))).collect();
     if !pipes.is_empty() && pipes.len() == sel.len() {
@@ -3256,7 +3257,21 @@ fn duct_kind_label(k: DuctKind) -> &'static str {
     }
 }
 
-fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], len: &dyn Fn(f64) -> String, bad: &mut Option<String>) -> Action {
+/// The undersides, mm, worked out for the ducts of `sel` that give no altitude; found once for each state of the drawing.
+fn laid_lows(ui: &egui::Ui, d: &Drawing, sel: &[Handle]) -> Vec<f64> {
+    type Kept = (u64, std::sync::Arc<std::collections::HashMap<Handle, f64>>);
+    let (id, token) = (egui::Id::unique("laid_ducts"), d.model.content_token());
+    let kept = ui.data(|m| m.get_temp::<Kept>(id)).filter(|k| k.0 == token);
+    let (_, laid) = kept.unwrap_or_else(|| {
+        let new: Kept = (token, std::sync::Arc::new(cadcraft_doc::laid_ducts(d)));
+        ui.data_mut(|m| m.insert_temp(id, new.clone()));
+        new
+    });
+    sel.iter().filter_map(|h| laid.get(h).copied()).collect()
+}
+
+/// `laid`: the undersides worked out for those that give none, mm.
+fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f64], len: &dyn Fn(f64) -> String, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("ductedit", json!({ "handles": ids, key: value })));
@@ -3430,12 +3445,13 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], len: &dyn 
             }
         });
     }
-    // The altitude of the underside, metres: empty gives it back to the height zone. Where two joined runs
+    // The altitude of the underside, metres: empty gives it back to the height zone, else to the one worked out, shown greyed. Where two joined runs
     // differ, sizing makes the step between them and, where two cross, the lower passes under.
     let altitude = shared(&ds.iter().map(|p| p.level_mm.map(|b| format!("{}", b / 1000.0)).unwrap_or_default()).collect::<Vec<_>>())
         .unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Altitude of the underside (m)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("duct_altitude", &ids)), altitude).filter(|t| t != VARIES) {
+        let hint = shared(&laid.iter().map(|l| format!("{:.2}", l / 1000.0)).collect::<Vec<_>>()).unwrap_or_default();
+        if let Some(t) = edit_field_hinted(ui, ui.scope_id().with(("duct_altitude", &ids)), altitude, hint).filter(|t| t != VARIES) {
             if t.trim().is_empty() {
                 action = edit("altitude", Value::Null);
             } else if let Some(m) = number(Some(t), bad) {

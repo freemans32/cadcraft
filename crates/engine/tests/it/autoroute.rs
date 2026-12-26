@@ -91,7 +91,7 @@ fn a_run_leaves_the_duct_and_the_unit_it_starts_on() {
     let d = s.doc().unwrap();
     assert_eq!(d.model.iter().filter(|e| d.duct_ends(e.handle).is_some()).count(), 2 + r["handles"].as_array().unwrap().len());
     // A pipe is laid with the settings of its own command, and what has no altitude is said.
-    s.execute("ductadd", &json!({ "points": [[0, 5000], [8000, 5000]], "diameter": 315 })).unwrap();
+    s.execute("pipeadd", &json!({ "points": [[0, 5000], [8000, 5000]], "service": "hotWater" })).unwrap();
     let p = route(&mut s, json!({ "from": [500, 6000], "to": [7000, 4000], "run": "pipe", "service": "chilledWater", "dn": 40, "altitude": 2.0 }));
     assert_eq!(p["noAltitude"], 1);
     assert_eq!(p["handles"].as_array().unwrap().len(), points(&p).len() - 1);

@@ -809,10 +809,15 @@ fn read_only_value_box(ui: &mut egui::Ui, text: &str, name: &str) -> egui::Respo
 
 /// An editable numeric/text field that commits on Enter or focus loss.
 fn edit_field(ui: &mut egui::Ui, id: egui::Id, value: String) -> Option<String> {
+    edit_field_hinted(ui, id, value, String::new())
+}
+
+/// The same, `hint` being shown greyed while the field is empty.
+fn edit_field_hinted(ui: &mut egui::Ui, id: egui::Id, value: String, hint: String) -> Option<String> {
     let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| value.clone());
     let w = ui.available_width() - 10.0;
     let te = id.with("te");
-    let resp = ui.add_sized([w, 20.0], egui::TextEdit::singleline(&mut buf).id(te).font(crate::theme::body()));
+    let resp = ui.add_sized([w, 20.0], egui::TextEdit::singleline(&mut buf).id(te).font(crate::theme::body()).hint_text(hint));
     let mut out = None;
     // Keyboard focus from memory: `Response::has_focus` is false while the window itself is
     // unfocused, which dropped the typed text every frame.

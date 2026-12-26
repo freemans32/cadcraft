@@ -100,7 +100,12 @@ impl TerminalKind {
         self != TerminalKind::Transfer
     }
 
-    /// The altitude of the underside a new one is given, mm: under the ceiling, or at the bottom of a door for a transfer grille.
+    /// Whether it goes in a false ceiling: all but the louvre, outside the building, and the transfer grille.
+    pub fn in_ceiling(self) -> bool {
+        !matches!(self, TerminalKind::Louvre | TerminalKind::Transfer)
+    }
+
+    /// The altitude of the underside a new one is given where there is no false ceiling, mm: under the ceiling, or at the bottom of a door for a transfer grille.
     pub fn usual_bottom_mm(self) -> f64 {
         if self.is_ducted() { super::DEFAULT_TERMINAL_BOTTOM_MM } else { 100.0 }
     }

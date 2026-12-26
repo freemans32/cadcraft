@@ -431,3 +431,31 @@ fn ceilingadd_offers_the_height_of_the_room() {
         s.execute("undo", &Value::Null).unwrap();
     }
 }
+
+/// Under a false ceiling, what is placed with no altitude goes with it: a diffuser in it, a hung unit and its duct over it, the hole in the wall at
+/// the duct.
+#[test]
+fn what_is_hung_goes_with_the_false_ceiling() {
+    let mut s = metric();
+    let c = s.execute("ceilingadd", &json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "elevation": 2.4})).unwrap()["handle"].clone();
+    let bottom = |s: &Session, r: &Value| cadcraft_doc::air_terminal_of(s.doc().unwrap().entity(hd(&r["handles"][0])).unwrap()).unwrap().bottom_mm;
+    let within = s.execute("airterminaladd", &json!({"at": [2000, 2000], "flow": 100})).unwrap();
+    let outside = s.execute("airterminaladd", &json!({"at": [20000, 2000], "flow": 100})).unwrap();
+    let typed = s.execute("airterminaladd", &json!({"at": [3000, 2000], "flow": 100, "altitude": 2.1})).unwrap();
+    assert_eq!((bottom(&s, &within), bottom(&s, &typed)), (Some(2400.0), Some(2100.0)));
+    assert_ne!(bottom(&s, &outside), Some(2400.0));
+
+    let unit = s.execute("ahuadd", &json!({"at": [4000, 3000]})).unwrap();
+    let hung = cadcraft_doc::ahu_of(s.doc().unwrap().entity(hd(&unit["handle"])).unwrap()).unwrap().bottom_mm.unwrap();
+    assert!(hung > 2400.0 && hung < 2700.0, "{hung}");
+
+    s.execute("walladd", &json!({"points": [[8000, 0], [8000, 6000]], "height": 3000})).unwrap();
+    let duct = s.execute("ductadd", &json!({"points": [[6000, 1000], [10000, 1000]], "diameter": 200})).unwrap();
+    let low = cadcraft_doc::laid_ducts(s.doc().unwrap())[&hd(&duct["handles"][0])];
+    assert!(low > 2400.0 && low < 2700.0, "{low}");
+    let holes = s.execute("wallholes", &json!({"clearance": 0})).unwrap();
+    assert!((holes["holes"][0]["bottom"].as_f64().unwrap() - low).abs() < 1.0, "{holes}");
+
+    s.execute("designedit", &json!({"handle": c, "elevation": 2.6})).unwrap();
+    assert!(cadcraft_doc::laid_ducts(s.doc().unwrap())[&hd(&duct["handles"][0])] > 2600.0);
+}
