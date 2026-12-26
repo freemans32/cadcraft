@@ -902,6 +902,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let mut shown_run: Option<ShownRun> = None;
     let steps = crate::stepsline::of(app, ctx);
     let mut step = None;
+    let (on_a_layout, mut to_model) = (picking::on_a_layout(app), false);
     let Some(st) = app.convert_dlg.as_mut() else { return };
     let path = app.session.state().ok().and_then(|s| s.path.clone());
     let store = &mut app.convert_store;
@@ -951,6 +952,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             )
         };
         ui.label(RichText::new(help).small());
+        if on_a_layout && st.tab == Tab::Runs {
+            to_model |= picking::to_the_model_tab(ui);
+        }
         office |= offices::line(ui, store, st);
         let kept = &*store;
         if let Some((unit, declared)) = st.units.clone().filter(|(u, d)| u != d) {
@@ -1351,6 +1355,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     }
     if let Some(p) = app.convert_dlg.as_mut().and_then(|st| st.show_pieces.take()) {
         select_wall_pieces(app, &p);
+    }
+    if to_model {
+        failed = app.run("layout.set", json!({ "name": "Model" })).err();
     }
     if convert_clicked {
         convert(app);

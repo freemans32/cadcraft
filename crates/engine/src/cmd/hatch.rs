@@ -79,11 +79,11 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// The tolerance curves are flattened with for boundary tracing, in a space with extents `ext`.
-pub(super) fn outline_tol(ext: Bounds2) -> f64 {
+fn outline_tol(ext: Bounds2) -> f64 {
     (ext.width() + ext.height()).max(1e-9) / 20000.0
 }
 
-/// The closed outline around `p` traced on `polys` ([`curves_of`]) of a drawing with extents `ext`, gaps of up to `gap` between curve ends closed.
+/// The closed outline around `p` traced on `polys` ([`curves_of`]) of a drawing, or a part of it, with extents `ext`, gaps of up to `gap` between curve ends closed.
 pub(crate) fn loop_around(ext: Bounds2, polys: &[Vec<Vec2>], ftol: f64, p: Vec2, gap: f64) -> Option<Vec<Vec2>> {
     let tol = trace_tol(ext);
     let polys = cadcraft_geom::region::snap_ends(polys, ftol, tol);

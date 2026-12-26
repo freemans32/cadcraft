@@ -246,3 +246,23 @@ fn windows_drawn_as_lines_joined_along_a_facade_count_for_the_rooms_they_are_in_
     assert!(a > 0.0 && b > 0.0, "{heat}");
     assert!(a > b, "the left room has the glazing up its wall too: {heat}");
 }
+
+#[test]
+fn a_room_does_not_change_with_what_is_drawn_far_from_it() {
+    let area = |far: bool| {
+        let mut s = Session::new();
+        s.doc_mut().unwrap().header.set_i64("INSUNITS", 4);
+        s.execute("layer.new", &json!({"name": "A-MURS", "current": true})).unwrap();
+        // A round end, and a wall that stops just short of the next one.
+        s.execute("line", &json!({"points": [[5000, 0], [0, 0], [0, 4000], [4997, 4000]]})).unwrap();
+        s.execute("arc", &json!({"center": [5000, 2000], "radius": 2000, "start": -90, "end": 90})).unwrap();
+        s.execute("text", &json!({"at": [2500, 2000], "height": 200, "text": "BUREAU"})).unwrap();
+        if far {
+            s.execute("line", &json!({"points": [[2_000_000, 0], [2_000_000, 100]]})).unwrap();
+        }
+        let r = s.execute("spacedetect", &json!({})).unwrap();
+        r["rooms"][0]["area"].as_f64().unwrap_or_else(|| panic!("no room: {r}"))
+    };
+    let (alone, with) = (area(false), area(true));
+    assert!((alone - with).abs() < 1e-6, "{alone} then {with}");
+}

@@ -48,7 +48,7 @@ pub(super) struct Found {
 fn pieces(d: &cadcraft_doc::Drawing, layers: &[String], shortest: f64) -> Vec<(Vec2, Vec2, String)> {
     let taken = plan(d, false);
     let ext = d.extents(&cadcraft_doc::Space::Model);
-    let tol = super::hatch::outline_tol(ext);
+    let tol = super::planconvert::plan_tol(d);
     let mut out = Vec::new();
     for (e, layer, _) in &taken.curves {
         // Not the windows' and doors': their frames are parallel lines too.
@@ -380,7 +380,7 @@ fn joined_free(found: &[Found], w: &Found, near: f64, mm: f64) -> bool {
 fn opening_boxes(d: &cadcraft_doc::Drawing) -> Vec<(Vec2, Vec2)> {
     let taken = plan(d, false);
     let ext = d.extents(&cadcraft_doc::Space::Model);
-    let tol = super::hatch::outline_tol(ext);
+    let tol = super::planconvert::plan_tol(d);
     let mut out = Vec::new();
     for (e, layer, _) in &taken.curves {
         if cadcraft_doc::drawn_opening_kind(layer).is_none() {
