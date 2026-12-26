@@ -202,7 +202,8 @@ pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64)]) ->
         return Vec::new();
     }
     let corners = walls.lines.iter().flat_map(|w| [w.0, w.1]).chain(rooms.iter().flat_map(|r| r.2.iter().copied()));
-    let b = Bounds2::from_points(corners);
+    let (b, thick) = (Bounds2::from_points(corners), walls.lines.iter().fold(0.0_f64, |m, w| m.max(w.2)));
+    let b = Bounds2 { min: b.min - Vec2::new(thick, thick), max: b.max + Vec2::new(thick, thick) };
     let side = b.width().max(b.height());
     let cell = units.to_units(CELL_MM).max(side / MOST_CELLS);
     if !(side.is_finite() && cell > 0.0) {
@@ -220,10 +221,14 @@ pub(super) fn bare_zones(rooms: &Rooms, walls: &Walls, outer: &[(Vec2, f64)]) ->
     const TAKEN: u32 = 1;
     const OUTSIDE: u32 = 2;
     let mut grid = vec![FREE; nx * ny];
-    for &(from, to, ..) in &walls.lines {
+    for &(from, to, half, _) in &walls.lines {
+        let d = (to - from) / from.dist(to).max(1e-9);
+        // Its two faces and its middle, as far as the corner it makes with the next one.
+        let (from, to) = (from - d * half, to + d * half);
         let steps = (from.dist(to) / (cell * 0.4)).ceil().max(1.0) as usize;
-        for k in 0..=steps {
-            if let Some(g) = cell_of(from + (to - from) * (k as f64 / steps as f64)).and_then(|i| grid.get_mut(i)) {
+        for (k, side) in (0..=steps).flat_map(|k| [-half, 0.0, half].map(|side| (k, side))) {
+            let at = from + (to - from) * (k as f64 / steps as f64) + Vec2::new(-d.y, d.x) * side;
+            if let Some(g) = cell_of(at).and_then(|i| grid.get_mut(i)) {
                 *g = TAKEN;
             }
         }

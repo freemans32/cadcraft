@@ -1224,7 +1224,7 @@ impl crate::Drawing {
 
     /// The room of `rooms` beyond the wall there, by its place among them.
     fn room_beyond(p: &SpaceParams, walls: &Walls, rooms: &Rooms, own: Handle, at: Vec2, out: Vec2) -> Option<usize> {
-        let reaches: &[f64] = match walls.under(at, p.units.to_units(400.0)) {
+        let reaches: &[f64] = match walls.under(at, Some(Vec2::new(-out.y, out.x)), p.units.to_units(400.0)) {
             Some(w) => &[w.thick_mm + 300.0],
             None => &[300.0, 500.0, 700.0],
         };
@@ -1290,7 +1290,7 @@ impl crate::Drawing {
                 }
                 last = Some(there);
                 first.get_or_insert(there);
-                let wall = walls.under(mid, p.units.to_units(400.0));
+                let wall = walls.under(mid, Some(d), p.units.to_units(400.0));
                 let style = wall.map(|w| w.style);
                 match there {
                     None => {
@@ -1360,7 +1360,7 @@ impl crate::Drawing {
         let ccw = shoelace(outline) > 0.0;
         // Within the wall's thickness, 600 mm at the least: a plan drawn elsewhere, its walls unknown or made from its lines (a thin
         // wall from a window's frame), has its rooms traced a little inside.
-        let reach = p.units.to_units(walls.under(at, p.units.to_units(400.0)).map_or(600.0, |w| (w.thick_mm + 100.0).max(600.0)));
+        let reach = p.units.to_units(walls.under(at, None, p.units.to_units(400.0)).map_or(600.0, |w| (w.thick_mm + 100.0).max(600.0)));
         let n = outline.len();
         let mut best: Option<(f64, Vec2, Vec2)> = None;
         for i in 0..n {
@@ -1401,8 +1401,8 @@ pub fn drawn_opening_kind(name: &str) -> Option<OpeningKind> {
     }
 }
 
-/// The CADCraft walls of model space, read once: each straight piece of each wall's path in drawing coordinates, how far it reaches
-/// from its path (drawing units), its thickness (mm) and the U its style gives.
+/// The CADCraft walls of model space, read once: the middle of each straight piece of each wall in drawing coordinates, half its
+/// thickness (drawing units), and what the load takes of it.
 pub(crate) struct Walls {
     lines: Vec<(Vec2, Vec2, f64, WallNear)>,
     /// The styles of the walls, each once.
@@ -1440,31 +1440,42 @@ impl Walls {
                 styles.len() - 1
             });
             let near = WallNear { thick_mm: (left - right) / w.units.to_units(1.0), u: wall_style_u(&w.style), style, on_current };
-            let wide = bounds.iter().fold(0.0_f64, |m, b| m.max(b.abs()));
+            // Between its two faces, whichever of them the path is on.
+            let (middle, half) = ((left + right) / 2.0, (left - right) / 2.0);
             let path = w.centreline();
             let n = path.len();
             for k in 0..if w.closed { n } else { n.saturating_sub(1) } {
                 if let (Some(&a), Some(&b)) = (path.get(k), path.get((k + 1) % n)) {
-                    out.push((place.to_world(a), place.to_world(b), wide, near));
+                    let d = (b - a) / a.dist(b).max(1e-9);
+                    let aside = Vec2::new(-d.y, d.x) * middle;
+                    out.push((place.to_world(a + aside), place.to_world(b + aside), half, near));
                 }
             }
         }
         Self { lines: out, styles }
     }
 
-    /// The wall nearest `at` within `reach` of its path and no farther than its thickness (as [`crate::Drawing::wall_under`]).
-    fn under(&self, at: Vec2, reach: f64) -> Option<WallNear> {
-        let mut best: Option<(f64, WallNear)> = None;
-        for &(a, b, wide, near) in &self.lines {
+    /// The wall whose body is nearest `at`, within `reach` of its faces. `along`: the direction of the side of the room `at` is on; a wall that goes
+    /// along it is taken before one that only meets it there.
+    fn under(&self, at: Vec2, along: Option<Vec2>, reach: f64) -> Option<WallNear> {
+        // Whether it crosses the side, how far its body is, whether it is on another level than the current one, and how far its middle is.
+        let mut best: Option<((bool, f64, bool, f64), WallNear)> = None;
+        for &(a, b, half, near) in &self.lines {
             let length = a.dist(b);
             if length <= 1e-9 {
                 continue;
             }
-            let wide = wide.max(reach);
             let d = (b - a) / length;
             let (t, off) = ((at - a).dot(d), (at - a).cross(d).abs());
-            if off <= wide && t >= -wide && t <= length + wide && best.is_none_or(|x| off < x.0 - 1e-9 || (off <= x.0 + 1e-9 && near.on_current && !x.1.on_current)) {
-                best = Some((off, near));
+            let away = (off - half).max(0.0).hypot((-t).max(t - length).max(0.0));
+            if away > reach {
+                continue;
+            }
+            // A thousandth of a unit tells no two walls apart.
+            let away = (away * 1e3).round();
+            let key = (along.is_some_and(|x| x.dot(d).abs() < std::f64::consts::FRAC_1_SQRT_2), away, !near.on_current, off);
+            if best.is_none_or(|x| key < x.0) {
+                best = Some((key, near));
             }
         }
         best.map(|b| b.1)

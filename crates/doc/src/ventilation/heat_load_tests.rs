@@ -320,3 +320,42 @@ fn the_recovery_is_that_of_the_unit_drawn_unless_it_is_typed() {
     assert_eq!(d.recovery_used(&HeatLoadSettings { recovery_unit: Some("CTA2".into()), ..s }), (0.7, Some("CTA2".into())));
     assert!(crate::AhuParams { recovery: Some(80.0), ..given }.validate().is_err(), "a share, not a percentage");
 }
+
+/// The same building loses the same whichever face of its walls was traced, and is cooled the same.
+#[test]
+fn the_side_a_wall_is_traced_on_changes_nothing() {
+    let outer = standard_wall_styles().into_iter().find(|s| s.name.starts_with("Concrete block 200 + EPS")).unwrap();
+    let t = outer.thickness();
+    // The outer faces are always the rectangle from 0,0 to 8000,5000; the path goes clockwise at `inset` inside them.
+    let loads = |justification: WallJustification, inset: f64| {
+        let mut d = Drawing::new_metric();
+        let (x, y) = (8000.0 - inset, 5000.0 - inset);
+        let wall = WallParams {
+            style: outer.clone(),
+            path: vec![Vec2::new(inset, inset), Vec2::new(inset, y), Vec2::new(x, y), Vec2::new(x, inset)],
+            closed: true,
+            justification,
+            height: 2500.0,
+            units: WallUnits::default(),
+            joints: Default::default(),
+            bulges: Vec::new(),
+            start_free: false,
+            end_free: false,
+        };
+        d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+        walls(&mut d, "Partition 72", &[(4000.0, t), (4000.0, 5000.0 - t)], false);
+        for (name, x0, x1) in [("A", t, 3964.0), ("B", 4036.0, 8000.0 - t)] {
+            room(&mut d, name, 0.0, true);
+            let (h, mut p, _) = d.rooms_in_plan().into_iter().find(|r| r.1.name == name).unwrap();
+            p.outline = vec![Vec2::new(x0, t), Vec2::new(x1, t), Vec2::new(x1, 5000.0 - t), Vec2::new(x0, 5000.0 - t)];
+            d.regenerate_space(h, &p).unwrap();
+        }
+        let s = HeatLoadSettings::default();
+        (d.heat_load(&s).unwrap().total_w, d.cool_load(&s).unwrap().peak_w)
+    };
+    let centre = loads(WallJustification::Center, t / 2.0);
+    for (side, inset) in [(WallJustification::Left, 0.0), (WallJustification::Right, t)] {
+        let other = loads(side, inset);
+        assert!((other.0 - centre.0).abs() < 1e-6 && (other.1 - centre.1).abs() < 1e-6, "{side:?}: {other:?} against {centre:?}");
+    }
+}
