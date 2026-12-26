@@ -379,7 +379,7 @@ pub fn load_value(h: &HeatLoad) -> Value {
         "settings": h.settings, "coefficients": h.coefficients, "rooms": h.rooms.iter().map(room_value).collect::<Vec<_>>(),
         "area": h.area_m2, "volume": h.volume_m3, "total": h.total_w, "building": h.building_w(),
         "totalByAir": json!({ "larger": h.by_air().0, "added": h.by_air().1 }), "unheated": h.unheated, "dwellings": h.dwellings, "slabs": h.slabs, "openings": h.openings, "notCounted": not_counted(h),
-        "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio)| json!({ "u": u, "ratio": ratio })),
+        "supposed": if h.settings.outdoor_supposed() { vec!["outdoorTemp"] } else { Vec::new() }, "floorUe": h.floor_ue.map(|(u, ratio, own)| json!({ "u": u, "ratio": ratio, "ownU": own })),
     });
     v["parts"] = json!(h.parts);
     v["periodUse"] = json!(h.period_use());

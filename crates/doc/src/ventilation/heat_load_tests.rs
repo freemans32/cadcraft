@@ -173,6 +173,19 @@ fn a_slab_on_the_ground_loses_less_than_one_over_the_outside() {
     assert!(out.floor_ue.is_none() && ground.floor_ue.is_some());
 }
 
+/// What the ground is said to spare compares one floor: the drawn slab with and without the ground under it.
+#[test]
+fn the_u_of_a_drawn_floor_before_the_ground_is_that_of_its_slab() {
+    let mut d = row();
+    let outline = vec![Vec2::new(-500.0, -500.0), Vec2::new(12_500.0, -500.0), Vec2::new(12_500.0, 4500.0), Vec2::new(-500.0, 4500.0)];
+    let mut slab = crate::SlabParams::new("Dalle", crate::SlabKind::Floor, outline, HvacUnits::default());
+    slab.style = crate::standard_slab_styles().into_iter().find(|s| crate::slab_style_u(s, crate::SlabKind::Floor, false).is_some_and(|u| u > 1.0));
+    d.add_slab(&Space::Model, Common::default(), slab).unwrap();
+    let h = d.heat_load(&HeatLoadSettings { ground_floor: true, floor_over: FloorOver::Ground, ..Default::default() }).unwrap();
+    let (with_ground, _, without) = h.floor_ue.unwrap();
+    assert!(without > with_ground, "{without} {with_ground}");
+}
+
 /// A bathroom warmer than the room beside it loses through the wall between them; the other gains nothing for it.
 #[test]
 fn a_warmer_room_loses_to_the_cooler_one_beside_it() {

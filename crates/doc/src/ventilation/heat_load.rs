@@ -830,8 +830,9 @@ pub struct HeatLoad {
     pub area_m2: f64,
     pub volume_m3: f64,
     pub total_w: f64,
-    /// The U the lowest floor loses with (Ue) and 2S/P, m, when it is on the ground or over a crawl space.
-    pub floor_ue: Option<(f64, f64)>,
+    /// The U the lowest floor loses with (Ue), 2S/P, m, and the U of the same floor without the ground under it, when it is on the ground
+    /// or over a crawl space.
+    pub floor_ue: Option<(f64, f64, f64)>,
     /// What loses heat, each make-up apart: their watts add up to the losses of the rooms, the thermal bridges and the air left out.
     pub parts: Vec<LossPart>,
     /// The closed zones without a room, whose walls are counted as outer walls.
@@ -967,11 +968,11 @@ impl crate::Drawing {
             // Without an edge (rooms among other buildings' only), as the largest floor of the tables.
             let ratio = if edge > 0.0 { 2.0 * area / edge } else { f64::MAX };
             ground = Some(ratio);
-            out.floor_ue = Some((floor_ue(s.floor_over, c.floor.value, ratio, s.built_new()), ratio));
+            out.floor_ue = Some((floor_ue(s.floor_over, c.floor.value, ratio, s.built_new()), ratio, c.floor.value));
         }
         // What a floor of some U loses with, the ground under it counted.
         let loses = |u: f64| ground.map_or(u, |ratio| floor_ue(s.floor_over, u, ratio, s.built_new()));
-        let mut floors = (0.0, 0.0);
+        let mut floors = (0.0, 0.0, 0.0);
         let mut envelopes = envelopes.into_iter();
         for (k, (h, p, ..)) in rooms.iter().enumerate().filter(|(_, r)| r.1.options.heated) {
             let height = height_of(p);
@@ -996,6 +997,7 @@ impl crate::Drawing {
                 let (roof, floor) = (slabs.roof(&rooms, k, area, s, c.roof), slabs.floor(&rooms, k, area, s, c.floor, &loses));
                 (r.roof_m2, r.floor_m2, r.roof_shared_m2) = (roof.m2, floor.m2, roof.shared_m2);
                 (floors.0, floors.1) = (floors.0 + floor.m2, floors.1 + floor.ua);
+                floors.2 += slabs.floor(&rooms, k, area, s, c.floor, &|u| u).ua;
                 slab_cover::add_uses(&mut out.slabs, &roof, true);
                 slab_cover::add_uses(&mut out.slabs, &floor, false);
                 r.walls_w = env.walls.iter().map(|w| w.0 * s.outer_wall_u(w.2, c.wall.value)).sum::<f64>() * dt;
@@ -1089,7 +1091,7 @@ impl crate::Drawing {
         }
         // With slabs of its own, the floor loses with the mean of what each does.
         if let Some(f) = out.floor_ue.as_mut().filter(|_| floors.0 > 0.0 && out.slabs.iter().any(|x| !x.roof)) {
-            f.0 = floors.1 / floors.0;
+            (f.0, f.2) = (floors.1 / floors.0, floors.2 / floors.0);
         }
         out.parts.sort_by(|a, b| a.kind.cmp(&b.kind).then(b.watts.total_cmp(&a.watts)));
         out.rooms.sort_by(|a, b| a.name.cmp(&b.name).then(a.handle.cmp(&b.handle)));
