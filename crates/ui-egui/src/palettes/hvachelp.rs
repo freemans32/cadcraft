@@ -427,6 +427,64 @@ const HELPS: &[Help] = &[
         figures: &[("", slab_opening)],
     },
     Help {
+        id: "Slab Styles",
+        steps: &[
+            "A slab style is the list of the layers of a slab, from the top down: waterproofing, insulation, concrete… Pick a style in the list on the left to see it.",
+            "To make your own, click New style (copy of the selected one), name it, then change its layers and their thicknesses.",
+            "The U is worked out from the layers, as a floor and as a roof. If it says U not known, the name of a layer does not say its material: name it concrete, mineral wool, polyurethane…",
+            "Click Apply: every slab of the drawing that has this style is redrawn with it.",
+            "To give a style to a slab, select the slab and choose its Style in Properties. The heating load then uses its layers.",
+        ],
+        figures: &[("", slab_styles_fig)],
+    },
+    Help {
+        id: "Trunking",
+        steps: &[
+            "Click the points along the wall: one length is drawn per segment, and the elbows, tees and end caps are drawn by themselves.",
+            "At the command line, Size changes the width and the height (80×60 for air conditioning and 60×40 for cables to start with).",
+            "Vertical makes a length that rises or drops at the last point.",
+        ],
+        figures: &[("", trunking_fig)],
+    },
+    Help {
+        id: "Convert Existing Drawing",
+        steps: &[
+            "Open a copy of the plan. The window reads its layers and its blocks: walls, doors, ducts, pipes, terminals, units…",
+            "Automatic conversion: what is sure is already ticked. Look at what is listed as doubtful, tick what is right, then click Convert.",
+            "Set in detail, then Runs: one by one: click a duct or a pipe on the plan to convert it alone; click others to add them, Shift+click to take one back.",
+            "Ctrl+Z undoes the conversion. The Guide button of the window explains everything in detail.",
+        ],
+        figures: &[("", convert_fig)],
+    },
+    Help {
+        id: "Heating Load",
+        steps: &[
+            "Draw the walls, the windows and the rooms first (Space), and say in the Properties of each room whether it is heated and to what temperature.",
+            "Give the outside temperature of the site, and what is above and below the rooms. The year is used only for the parts whose layers are not known.",
+            "The first table shows each part that loses heat, with its area, its layers, its U and where that U comes from. What is in the warning colour is to be checked.",
+            "Calculate and write on the rooms puts the watts on each room. You can then place the radiators or the heated floor, and save the report.",
+        ],
+        figures: &[("", heating_fig)],
+    },
+    Help {
+        id: "Cooling Load",
+        steps: &[
+            "Draw the walls, the windows and the rooms first (Space). The north of the drawing matters: it says which facade has the sun, and when.",
+            "Give the month and the hours of occupation. The sun, the occupants, the lighting, the equipment and the fresh air are added up hour by hour.",
+            "Each room's peak sizes its indoor unit; the building's sizes the outdoor unit.",
+        ],
+        figures: &[("", cooling_fig)],
+    },
+    Help {
+        id: "Remote control cable",
+        steps: &[
+            "Click the wired remote control or the thermostat, then the points of the run up to its unit, and press Enter.",
+            "The cable is pink: it is neither a bus (violet) nor a power cable.",
+            "Its type and its section are changed in Properties; the electrical quantities count its length.",
+        ],
+        figures: &[("", remote_fig)],
+    },
+    Help {
         id: "Electrical Device",
         steps: &[
             "Choose a kind of device (socket, switch, luminaire, distribution board…), then click where it goes; each click places one. At the command line you can type Name, Circuit, Power and Height first.",
@@ -1041,7 +1099,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 66);
+        assert_eq!(HELPS.len(), 72);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1538,6 +1596,88 @@ fn structure_takeoff(p: &Painter, r: Rect) {
     text(p, at(0.17, 0.93), "section  count  length  mass", GREY);
 }
 
+/// A slab cut open: its layers, from the top down.
+fn slab_styles_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let layers = [(0.12, 0.2, GREY, "1"), (0.2, 0.5, LIGHT_YELLOW, "2"), (0.5, 0.9, WALL, "3")];
+    for (top, bottom, color, name) in layers {
+        let b = Rect::from_min_max(at(0.12, top), at(0.75, bottom));
+        p.rect_filled(b, 0.0, color.gamma_multiply(0.25));
+        p.rect_stroke(b, 0.0, Stroke::new(1.3, color), egui::StrokeKind::Inside);
+        text(p, pos2(at(0.06, 0.0).x, b.center().y), name, color);
+    }
+    p.line_segment([at(0.8, 0.12), at(0.8, 0.9)], Stroke::new(1.0, DUCT));
+    text(p, at(0.82, 0.5), "360 mm", DUCT);
+}
+
+/// A trunking along two walls, its elbow and a tee.
+fn trunking_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.line_segment([at(0.05, 0.1), at(0.9, 0.1)], Stroke::new(3.0, WALL));
+    p.line_segment([at(0.9, 0.1), at(0.9, 0.95)], Stroke::new(3.0, WALL));
+    let runs = [((0.08, 0.17), (0.88, 0.27)), ((0.83, 0.27), (0.88, 0.92)), ((0.4, 0.27), (0.45, 0.75))];
+    for (a, b) in runs {
+        let b = Rect::from_min_max(at(a.0, a.1), at(b.0, b.1));
+        p.rect_filled(b, 0.0, DUCT_FILL);
+        p.rect_stroke(b, 0.0, Stroke::new(1.4, DUCT), egui::StrokeKind::Inside);
+    }
+    text(p, at(0.12, 0.4), "80×60", DUCT);
+}
+
+/// Two parallel lines on the left, the duct made of them on the right.
+fn convert_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let y = r.center().y;
+    for dy in [-14.0, 14.0] {
+        p.line_segment([pos2(at(0.03, 0.0).x, y + dy), pos2(at(0.38, 0.0).x, y + dy)], Stroke::new(1.3, GREY));
+    }
+    p.arrow(at(0.44, 0.5), vec2(0.1 * r.width(), 0.0), Stroke::new(2.0, ZONE));
+    hduct(p, at(0.62, 0.0).x, at(0.97, 0.0).x, y, 28.0);
+    text(p, at(0.74, 0.5), "Ø250", Color32::WHITE);
+}
+
+/// A room, and arrows through its walls: out of it (heat lost) or into it (heat gained).
+fn room_and_arrows(p: &Painter, r: Rect, out: bool, color: Color32, inside: &str, outside: &str) {
+    let at = fx(r);
+    let room = Rect::from_min_max(at(0.3, 0.22), at(0.7, 0.78));
+    p.rect_stroke(room, 0.0, Stroke::new(3.0, WALL), egui::StrokeKind::Inside);
+    text(p, room.center() - vec2(18.0, 0.0), inside, Color32::WHITE);
+    text(p, at(0.03, 0.12), outside, GREY);
+    for (from, way) in [
+        (pos2(room.left(), room.center().y), vec2(-1.0, 0.0)),
+        (pos2(room.right(), room.center().y), vec2(1.0, 0.0)),
+        (pos2(room.center().x, room.top()), vec2(0.0, -1.0)),
+        (pos2(room.center().x, room.bottom()), vec2(0.0, 1.0)),
+    ] {
+        let (near, far) = (from + way * 5.0, from + way * 28.0);
+        let (a, b) = if out { (near, far) } else { (far, near) };
+        p.arrow(a, b - a, Stroke::new(2.0, color));
+    }
+}
+
+fn heating_fig(p: &Painter, r: Rect) {
+    room_and_arrows(p, r, true, CABLE_RED, "20 °C", "-7 °C");
+}
+
+fn cooling_fig(p: &Painter, r: Rect) {
+    room_and_arrows(p, r, false, ZONE, "26 °C", "32 °C");
+    p.circle_filled(fx(r)(0.9, 0.18), 11.0, LIGHT_YELLOW);
+}
+
+/// A thermostat on the left, its unit on the right, the cable between them.
+fn remote_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let pink = Color32::from_rgb(0xff, 0x6f, 0xb5);
+    let run = [at(0.16, 0.7), at(0.45, 0.7), at(0.45, 0.35), at(0.7, 0.35)];
+    p.add(egui::Shape::line(run.to_vec(), Stroke::new(1.8, pink)));
+    p.circle_filled(at(0.14, 0.7), 11.0, DUCT_FILL);
+    p.circle_stroke(at(0.14, 0.7), 11.0, Stroke::new(1.4, Color32::WHITE));
+    text(p, at(0.14, 0.7) - vec2(3.0, 0.0), "T", Color32::WHITE);
+    let unit = Rect::from_min_max(at(0.7, 0.15), at(0.92, 0.55));
+    p.rect_filled(unit, 0.0, DUCT_FILL);
+    p.rect_stroke(unit, 0.0, Stroke::new(1.4, DUCT), egui::StrokeKind::Inside);
+}
+
 fn slab_opening(p: &Painter, r: Rect) {
     let at = fx(r);
     let slab = Rect::from_min_max(at(0.15, 0.1), at(0.85, 0.9));
@@ -1826,6 +1966,23 @@ mod coverage_tests {
             }
         });
         hn.run_steps(2);
+    }
+
+    /// The labels given to an "i" in the tabs: a tool's own commands are in lower case.
+    #[test]
+    fn no_i_of_the_tabs_is_without_its_help() {
+        let tabs = [
+            include_str!("building.rs"),
+            include_str!("electricity.rs"),
+            include_str!("furniture.rs"),
+            include_str!("plumbing.rs"),
+            include_str!("regulation.rs"),
+            include_str!("sprinklers.rs"),
+        ];
+        let asked = tabs.iter().flat_map(|t| t.split("Some(\"").skip(1)).filter_map(|t| t.split_once("\")").map(|x| x.0));
+        let without: Vec<&str> =
+            asked.filter(|id| id.starts_with(char::is_uppercase) && !id.contains('"') && !HELPS.iter().any(|h| h.id == *id)).collect();
+        assert!(without.is_empty(), "nothing opens for {without:?}");
     }
 
     #[test]
