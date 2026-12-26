@@ -58,7 +58,7 @@ fn hatches(p: &[WallPiece]) -> Vec<&Hatch> {
 #[test]
 fn the_standard_styles_are_valid_and_measure_what_their_names_say() {
     let all = standard_wall_styles();
-    assert_eq!(all.len(), 34);
+    assert_eq!(all.len(), 36);
     let mut names: Vec<String> = all.iter().map(|s| s.name.to_lowercase()).collect();
     names.sort();
     names.dedup();
@@ -73,6 +73,33 @@ fn the_standard_styles_are_valid_and_measure_what_their_names_say() {
     let glazed: Vec<&WallStyle> = all.iter().filter(|s| s.name.starts_with("Glazed partition 72")).collect();
     assert_eq!(glazed.len(), 4);
     assert!(glazed.iter().all(|s| (s.thickness() - 72.0).abs() < 1e-9), "every glazed partition is 72 mm");
+}
+
+#[test]
+fn a_cold_room_panel_changes_its_sheets_its_foam_and_its_thickness() {
+    use crate::{ColdPanel, PANEL_FACES};
+    let mut panel = style("Cold room panel, polyurethane");
+    let first = ColdPanel::of(&panel).expect("a panel");
+    let u = |s: &WallStyle| crate::wall_style_u(s).expect("its layers are known");
+    let start = u(&panel);
+    // Another sheet on each side, and half as thick again: the whole panel measures what was asked.
+    let changed = ColdPanel { faces: [1, 2], thickness_mm: first.thickness_mm * 1.5, ..first };
+    changed.apply(&mut panel);
+    assert_eq!([panel.components[0].name.as_str(), &panel.components[2].name], [PANEL_FACES[1], PANEL_FACES[2]]);
+    assert!((panel.thickness() - changed.thickness_mm).abs() < 1e-9 && panel.validate().is_ok());
+    let thick = u(&panel);
+    assert!(thick < start);
+    // Polystyrene insulates less than polyurethane.
+    ColdPanel { core: 1, ..changed }.apply(&mut panel);
+    assert!(u(&panel) > thick);
+    assert_eq!(ColdPanel::of(&brick()), None);
+    // The floor of a cold room: plywood in the place of a sheet is thicker, the whole stays as thick.
+    let floors = crate::standard_slab_styles();
+    let mut floor = floors.into_iter().find(|s| s.name.starts_with("Cold room floor")).expect("a floor");
+    let was = ColdPanel::of(&floor).expect("a panel");
+    let (whole, plywood) = (floor.thickness(), floor.components[0].thickness);
+    ColdPanel { faces: [2, was.faces[1]], ..was }.apply(&mut floor);
+    assert!(floor.components[0].thickness < plywood && (floor.thickness() - whole).abs() < 1e-9);
 }
 
 #[test]
@@ -327,13 +354,13 @@ fn units_turn_millimetres_into_drawing_units() {
 #[test]
 fn a_drawing_style_takes_the_place_of_a_standard_one_of_the_same_name() {
     let mut d = Drawing::new_metric();
-    assert_eq!(d.available_wall_styles().len(), 34);
+    assert_eq!(d.available_wall_styles().len(), 36);
     let mut mine = style("Concrete 200");
     mine.name = "concrete 200".into();
     mine.components[0].thickness = 180.0;
     d.wall_styles.push(mine.clone());
     let all = d.available_wall_styles();
-    assert_eq!(all.len(), 34);
+    assert_eq!(all.len(), 36);
     assert_eq!(all.first(), Some(&mine));
     assert_eq!(d.wall_style_or_standard("CONCRETE 200"), Some(mine));
     assert!(d.wall_style_or_standard("Partition 72/48").is_some());

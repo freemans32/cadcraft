@@ -144,6 +144,24 @@ fn a_slab_shows_the_face_of_its_top_layer_at_the_size_of_the_drawing() {
     french.style.as_mut().unwrap().components[0].name = "Carrelage".into();
     assert_eq!(hatch_of(&french).pattern_lines, tiled.pattern_lines);
     assert!(p.top_face().is_some() && french.top_face() == p.top_face());
+    // Every covering on offer takes the place of the one there, has its own U, and shows a face.
+    let layers = heated.components.len();
+    for covering in crate::floor_coverings() {
+        let mut st = heated.clone();
+        crate::set_floor_covering(&mut st, covering.clone());
+        // Put there twice, it is still one layer.
+        crate::set_floor_covering(&mut st, covering.clone());
+        assert_eq!((st.components.len(), &st.components[0].name), (layers, &covering.name));
+        assert!(crate::slab_style_u(&st, SlabKind::Floor, false).is_some());
+        let mut q = p.clone();
+        q.set_style(Some(st));
+        assert!(q.top_face().is_some(), "{}", covering.name);
+    }
+    // On bare concrete it is a layer more.
+    let mut bare_style = styles[0].clone();
+    let before = bare_style.components.len();
+    crate::set_floor_covering(&mut bare_style, crate::floor_coverings().remove(0));
+    assert_eq!(bare_style.components.len(), before + 1);
     // A drawing in metres has the same tiles, a thousand times smaller.
     let mut metres = p.clone();
     metres.units = HvacUnits { mm_per_unit: 1000.0 };

@@ -1256,6 +1256,8 @@ pub(crate) fn equipment_kind_label(k: cadcraft_doc::EquipmentKind) -> &'static s
         cadcraft_doc::EquipmentKind::UnitHeater => "Unit heater",
         cadcraft_doc::EquipmentKind::AirCurtain => "Air curtain",
         cadcraft_doc::EquipmentKind::Manifold => "Heated floor manifold",
+        cadcraft_doc::EquipmentKind::CondensingUnit => "Condensing unit (cold room)",
+        cadcraft_doc::EquipmentKind::UnitCooler => "Unit cooler (cold room)",
     }
 }
 
@@ -1358,6 +1360,18 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
         thumbs::paint_quantities,
     ) {
         *start = Some("coolload");
+    }
+    if row_tip(
+        ui,
+        crate::i18n::t("Cold Room"),
+        crate::i18n::t(
+            "Works out the power a cold room or a freezer needs (panels, goods, door, people, fans), and chooses its condensing unit and its unit coolers.",
+        ),
+        Some("Cold Room"),
+        false,
+        thumbs::paint_quantities,
+    ) {
+        *start = Some("coldroom");
     }
 }
 

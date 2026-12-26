@@ -431,6 +431,8 @@ const HELPS: &[Help] = &[
         steps: &[
             "A slab style is the list of the layers of a slab, from the top down: waterproofing, insulation, concrete… Pick a style in the list on the left to see it.",
             "To make your own, click New style (copy of the selected one), name it, then change its layers and their thicknesses.",
+            "A cold room panel has its choices above the layers: the face of each side, the foam and the whole thickness. The floor of a cold room is one of the slab styles.",
+            "Floor covering puts tiles, a wooden floor, carpet, linoleum, PVC, stone, resin… on top, at a usual thickness you can change.",
             "The U is worked out from the layers, as a floor and as a roof. If it says U not known, the name of a layer does not say its material: name it concrete, mineral wool, polyurethane…",
             "Click Apply: every slab of the drawing that has this style is redrawn with it.",
             "To give a style to a slab, select the slab and choose its Style in Properties. The heating load then uses its layers.",
@@ -474,6 +476,16 @@ const HELPS: &[Help] = &[
             "Each room's peak sizes its indoor unit; the building's sizes the outdoor unit.",
         ],
         figures: &[("", cooling_fig)],
+    },
+    Help {
+        id: "Cold Room",
+        steps: &[
+            "Draw the room with cold room panels (Wall Styles) and its floor with the cold room floor panel (Slab Styles), then make it a room (Space).",
+            "Select the room and click Take the room selected on the plan, or type its sizes. Give its temperature, its panels and the kilos that come in each day.",
+            "The window shows what each part brings in, then the condensing unit and the unit coolers that are enough. Place on the plan puts each where you click.",
+            "The unit cooler goes under the ceiling, its back to a wall; the condensing unit stands outdoors, clear in front of its fan.",
+        ],
+        figures: &[("", cold_room_fig)],
     },
     Help {
         id: "Remote control cable",
@@ -1099,7 +1111,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 72);
+        assert_eq!(HELPS.len(), 73);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1662,6 +1674,10 @@ fn heating_fig(p: &Painter, r: Rect) {
 fn cooling_fig(p: &Painter, r: Rect) {
     room_and_arrows(p, r, false, ZONE, "26 °C", "32 °C");
     p.circle_filled(fx(r)(0.9, 0.18), 11.0, LIGHT_YELLOW);
+}
+
+fn cold_room_fig(p: &Painter, r: Rect) {
+    room_and_arrows(p, r, false, ZONE, "2 °C", "25 °C");
 }
 
 /// A thermostat on the left, its unit on the right, the cable between them.

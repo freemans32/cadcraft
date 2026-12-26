@@ -514,7 +514,14 @@ fn layers_of(w: &Found, pieces: &[(Vec2, Vec2, String)], mm: f64, shortest: f64)
 const PARTITION_MAX_MM: f64 = 140.0;
 
 /// Partitions the user chooses: a plan's lines do not tell them from the ones it more often has.
-const CHOSEN_BY_HAND: [&str; 4] = ["Partition 84/48", "Partition 120/70", "Partition 140/90", "Partition 160, two rows of studs"];
+const CHOSEN_BY_HAND: [&str; 6] = [
+    "Partition 84/48",
+    "Partition 120/70",
+    "Partition 140/90",
+    "Partition 160, two rows of studs",
+    "Cold room panel, polyurethane",
+    "Cold room panel, polystyrene",
+];
 
 /// The library style that suits a wall `thick_mm` thick, with the nearest thickness: a plasterboard partition for a thin wall (a plaster block
 /// comes second), a masonry, concrete or timber build-up for a thick one. `None` when none is near enough (25 mm for a partition, 12 mm or 10 %

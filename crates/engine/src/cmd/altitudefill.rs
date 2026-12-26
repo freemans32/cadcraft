@@ -22,7 +22,10 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Whether a unit of the kind is hung from the ceiling, as the ducts and the pipes are.
 fn hung(kind: EquipmentKind) -> bool {
-    matches!(kind, EquipmentKind::Cassette | EquipmentKind::Ducted | EquipmentKind::CeilingUnit | EquipmentKind::UnitHeater)
+    matches!(
+        kind,
+        EquipmentKind::Cassette | EquipmentKind::Ducted | EquipmentKind::CeilingUnit | EquipmentKind::UnitHeater | EquipmentKind::UnitCooler
+    )
 }
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {

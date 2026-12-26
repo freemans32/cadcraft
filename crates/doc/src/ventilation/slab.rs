@@ -109,7 +109,7 @@ pub struct SlabParams {
     pub slope_pct: f64,
     #[serde(default)]
     pub slope_direction_deg: f64,
-    /// The hatch pattern, or the face shown: [`super::SLAB_TOP`] for that of the top layer, TILES, BOARDS, CONCRETE, GRAVEL or STRIPS; empty for none.
+    /// The hatch pattern, or the face shown: [`super::SLAB_TOP`] for that of the top layer, TILES, BOARDS, CONCRETE, GRAVEL, STRIPS, CARPET or SHEET; empty for none.
     #[serde(default = "default_pattern")]
     pub pattern: String,
     /// The pattern's scale in drawing units.

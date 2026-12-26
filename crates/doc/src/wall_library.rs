@@ -23,7 +23,7 @@ const FURRING_DEPTH: f64 = 18.0;
 const STEEL: Color = Color::True(Rgb(170, 175, 185));
 
 /// A component with the slightly different tint its function gets, so the layers of a wall tell apart at a glance.
-fn c(name: &str, thickness: f64, function: ComponentFunction) -> WallComponent {
+pub(crate) fn c(name: &str, thickness: f64, function: ComponentFunction) -> WallComponent {
     let tint = match function {
         Structure => Rgb(150, 150, 160),
         Insulation => Rgb(205, 175, 80),
@@ -200,7 +200,17 @@ pub fn standard_wall_styles() -> Vec<WallStyle> {
         ),
     ];
     all.extend(masonry_wall_styles());
+    all.extend(cold_room_styles());
     all
+}
+
+/// The sandwich panels of cold rooms: one for each foam, painted on both sides to start with.
+fn cold_room_styles() -> [WallStyle; 2] {
+    let panel = |core| crate::ColdPanel { faces: [0, 0], core, thickness_mm: 100.0 }.layers();
+    [
+        style("Cold room panel, polyurethane", "Sandwich panel: a metal sheet on each side of polyurethane foam", panel(0)),
+        style("Cold room panel, polystyrene", "Sandwich panel: a metal sheet on each side of polystyrene foam", panel(1)),
+    ]
 }
 
 /// A demountable partition of 72 mm on a plasterboard sill, glazed above it with `glazing` (single or double): drawn as its lower part, with the line of the glazing in the middle.

@@ -126,6 +126,7 @@ mod projectsteps;
 mod ductnoise;
 mod gbxml;
 mod radiators;
+mod coldroom;
 mod underfloor;
 mod roomloss;
 mod wallends;
@@ -361,6 +362,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(phase::specs());
         v.extend(radiators::specs());
         v.extend(underfloor::specs());
+        v.extend(coldroom::specs());
         v.extend(ductnoise::specs());
         v.extend(gbxml::specs());
         v.extend(roomloss::specs());

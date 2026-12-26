@@ -33,7 +33,7 @@ fn storey(d: &Drawing, e: &Entity) -> i64 {
 pub fn equipment_low(q: &EquipmentParams) -> f64 {
     use EquipmentKind as Q;
     let fitted = match q.kind {
-        Q::Cassette | Q::Ducted | Q::CeilingUnit => USUAL_ALTITUDE_MM - q.height_mm,
+        Q::Cassette | Q::Ducted | Q::CeilingUnit | Q::UnitCooler => USUAL_ALTITUDE_MM - q.height_mm,
         Q::WallUnit => 2000.0,
         Q::DehumidifierWall | Q::WallRack | Q::HydroWall => 1500.0 - q.height_mm / 2.0,
         Q::Radiator | Q::ColumnRadiator | Q::RadiantPanel | Q::Convector => 150.0,

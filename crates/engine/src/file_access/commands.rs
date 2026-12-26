@@ -129,6 +129,7 @@ pub const NO_FILES: &[&str] = &[
     "ductnoise",
     "radiators",
     "underfloor",
+    "coldroom",
     "floorloops",
     "floorloopedit",
     "roomloss",

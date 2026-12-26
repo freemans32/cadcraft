@@ -6152,6 +6152,40 @@ echo	{a} object(s) take no support.	{a} objet(s) ne prennent pas de support.
 	Boards	Parquet
 	Waterproofing strips	Lés d'étanchéité
 	Diagonal lines	Hachures obliques
+	Floor covering	Revêtement de sol
+	Wooden floor	Parquet
+	Carpet	Moquette
+	Linoleum	Linoléum
+	PVC floor	Sol PVC
+	Natural stone floor	Pierre naturelle
+	Terrazzo	Terrazzo (granito)
+	Laminate floor	Sol stratifié
+	Vinyl planks	Lames PVC clipsables
+	Rubber floor	Sol caoutchouc
+	Cork floor	Sol liège
+	Waxed concrete	Béton ciré
+	Resin floor	Sol en résine
+	Linoleum or PVC sheet	Lés de linoléum ou de PVC
+	Puts a covering on top of the slab, in place of the one it has.	Pose un revêtement sur la dalle, à la place de celui qu'elle a.
+	Floor covering puts tiles, a wooden floor, carpet, linoleum, PVC, stone, resin… on top, at a usual thickness you can change.	« Revêtement de sol » pose sur le dessus un carrelage, un parquet, une moquette, un linoléum, un sol PVC, une pierre, une résine… à une épaisseur courante que vous pouvez changer.
+	Cold room panel, polyurethane	Panneau de chambre froide, polyuréthane
+	Cold room panel, polystyrene	Panneau de chambre froide, polystyrène
+	Sandwich panel: a metal sheet on each side of polyurethane foam	Panneau sandwich : une tôle de chaque côté d'une mousse polyuréthane
+	Sandwich panel: a metal sheet on each side of polystyrene foam	Panneau sandwich : une tôle de chaque côté d'un polystyrène
+	Painted steel sheet	Tôle acier peinte
+	Galvanised steel sheet	Tôle acier galvanisé
+	Stainless steel sheet	Tôle inox
+	Polyurethane panel foam	Mousse de panneau polyuréthane
+	Polystyrene panel foam	Mousse de panneau polystyrène
+	Sheet, outer face	Tôle, face extérieure
+	Sheet, inner face	Tôle, face intérieure
+	Foam	Mousse
+	Panel thickness (mm)	Épaisseur du panneau (mm)
+	Cold room floor panel	Panneau de sol de chambre froide
+	Sandwich panel to walk on: non-slip plywood under phenolic resin, foam, galvanised sheet	Panneau sandwich de sol : contreplaqué bakélisé antidérapant, mousse, tôle galvanisée
+	Non-slip phenolic plywood	Contreplaqué bakélisé antidérapant
+	Underside	Face du dessous
+	A cold room panel has its choices above the layers: the face of each side, the foam and the whole thickness. The floor of a cold room is one of the slab styles.	Un panneau de chambre froide a ses choix au-dessus des couches : la face de chaque côté, la mousse et l'épaisseur totale. Le sol d'une chambre froide est l'un des styles de dalles.
 	Bare concrete floor	Plancher en béton nu
 	Concrete floor on rigid insulation	Plancher en béton sur isolant rigide
 	Warm roof on a steel deck: vapour barrier, mineral wool and bitumen waterproofing	Toiture chaude sur bac acier : pare-vapeur, laine minérale et étanchéité bitume
@@ -7095,3 +7129,70 @@ echo	{a} m² of walls give onto a closed zone without a room ({b} m²): counted 
 	Click the wired remote control or the thermostat, then the points of the run up to its unit, and press Enter.	Cliquez la télécommande filaire ou le thermostat, puis les points du parcours jusqu'à son appareil, et appuyez sur Entrée.
 	The cable is pink: it is neither a bus (violet) nor a power cable.	Le câble est rose : ce n'est ni un bus (violet) ni un câble de puissance.
 	Its type and its section are changed in Properties; the electrical quantities count its length.	Son type et sa section se changent dans les Propriétés ; le métré électrique compte sa longueur.
+	Cold Room	Chambre froide
+	Condensing unit (cold room)	Groupe froid (chambre froide)
+	Unit cooler (cold room)	Évaporateur (chambre froide)
+	Cold room condensing unit	Groupe froid positif
+	Freezer condensing unit	Groupe froid négatif
+	Cold room unit cooler	Évaporateur positif
+	Freezer unit cooler	Évaporateur négatif
+	Works out the power a cold room or a freezer needs (panels, goods, door, people, fans), and chooses its condensing unit and its unit coolers.	Calcule la puissance qu'il faut à une chambre froide positive ou négative (panneaux, denrées, porte, personnes, ventilateurs), et choisit son groupe froid et ses évaporateurs.
+	Take the room selected on the plan	Prendre la pièce sélectionnée sur le plan
+	Type the sizes	Saisir les dimensions
+	Select a room (Space) on the plan first.	Sélectionnez d'abord une pièce (Espace) sur le plan.
+	Width (m)	Largeur (m)
+	Room temperature (°C)	Température de la chambre (°C)
+	Air around the room (°C)	Air autour de la chambre (°C)
+	Hottest air at the condensing unit (°C)	Air le plus chaud au groupe froid (°C)
+	Insulated floor	Sol isolé
+	Floor panel (mm)	Panneau de sol (mm)
+	Goods	Denrées
+	Meat	Viande
+	Fish	Poisson
+	Fruit and vegetables	Fruits et légumes
+	Goods in each day (kg)	Denrées entrées par jour (kg)
+	Goods come in at (°C)	Température à l'entrée (°C)
+	Goods kept (kg)	Denrées stockées (kg)
+	People in the room	Personnes dans la chambre
+	Hours a day with somebody in it	Heures de présence par jour
+	Room to refrigerant (K)	Écart chambre / évaporation (K)
+	Unit coolers (0: automatic)	Évaporateurs (0 : automatique)
+	Cooling power needed: {kw} kW	Puissance frigorifique nécessaire : {kw} kW
+	{day} kWh a day, brought in {h} h; evaporating at {te} °C	{day} kWh par jour, fournis en {h} h ; évaporation à {te} °C
+	Walls, ceiling and floor	Parois, plafond et sol
+	Goods that come in	Denrées entrées
+	Breathing of the fruit and vegetables	Respiration des fruits et légumes
+	Air of the door	Air de la porte
+	People	Personnes
+	Fans and defrosting	Ventilateurs et dégivrage
+	Panels: U {u}, floor: U {f} W/(m²·K)	Panneaux : U {u}, sol : U {f} W/(m²·K)
+	gives {kw} kW here	donne {kw} kW ici
+	Place on the plan	Placer sur le plan
+	Condensing unit	Groupe froid
+	Unit cooler	Évaporateur
+	Power given for {fluid}.	Puissance donnée pour le {fluid}.
+	A first sizing: have the choice confirmed by the maker of the units, with the lengths of pipe.	Un premier dimensionnement : faites confirmer le choix par le fabricant du matériel, avec les longueurs de liaison.
+	No goods come in: the power only keeps the room cold.	Aucune denrée n'entre : la puissance ne fait que maintenir le froid.
+	The goods freeze in the room: freeze them first in a blast freezer, then store them.	Les denrées congèlent dans la chambre : congelez-les d'abord dans une cellule de congélation rapide, puis stockez-les.
+	A freezer needs an insulated floor, or the ground under it freezes and lifts.	Une chambre négative demande un sol isolé, sinon le terrain gèle dessous et se soulève.
+	Panels of 100 mm or more are usual for a freezer.	Des panneaux de 100 mm ou plus sont d'usage pour une chambre négative.
+	No condensing unit of the library gives this power at these temperatures: share it between several.	Aucun groupe froid de la bibliothèque ne donne cette puissance à ces températures : répartissez-la sur plusieurs.
+	No unit cooler of the library gives this power: add coolers or a larger difference.	Aucun évaporateur de la bibliothèque ne donne cette puissance : ajoutez des évaporateurs ou augmentez l'écart.
+	Draw the room with cold room panels (Wall Styles) and its floor with the cold room floor panel (Slab Styles), then make it a room (Space).	Dessinez la chambre avec les panneaux de chambre froide (Styles de murs) et son sol avec le panneau de sol de chambre froide (Styles de dalles), puis faites-en une pièce (Espace).
+	Select the room and click Take the room selected on the plan, or type its sizes. Give its temperature, its panels and the kilos that come in each day.	Sélectionnez la pièce et cliquez sur Prendre la pièce sélectionnée sur le plan, ou saisissez ses dimensions. Donnez sa température, ses panneaux et les kilos qui entrent chaque jour.
+	The window shows what each part brings in, then the condensing unit and the unit coolers that are enough. Place on the plan puts each where you click.	La fenêtre montre ce que chaque poste apporte, puis le groupe froid et les évaporateurs qui suffisent. Placer sur le plan pose chacun où vous cliquez.
+	The unit cooler goes under the ceiling, its back to a wall; the condensing unit stands outdoors, clear in front of its fan.	L'évaporateur se pose sous le plafond, dos à une paroi ; le groupe froid se place dehors, dégagé devant son ventilateur.
+echo	The floor of a cold room is 0.5 to 2000 m².	Le sol d'une chambre froide fait de 0,5 à 2000 m².
+echo	The walls of a cold room are 2 to 1000 m long.	Les parois d'une chambre froide font de 2 à 1000 m de long.
+echo	The height of a cold room is 1 to 15 m.	La hauteur d'une chambre froide est de 1 à 15 m.
+echo	A cold room is kept between -30 and 15 °C.	Une chambre froide se tient entre -30 et 15 °C.
+echo	The air around the room is no colder than the room, and 50 °C at the most.	L'air autour de la chambre n'est pas plus froid qu'elle, et de 50 °C au plus.
+echo	A relative humidity is 0 to 100 %.	Une humidité relative va de 0 à 100 %.
+echo	The air at the condensing unit is -20 to 60 °C.	L'air au groupe froid est de -20 à 60 °C.
+echo	The foam of the panel is not known.	La mousse du panneau n'est pas connue.
+echo	A panel is 20 to 400 mm thick.	Un panneau a de 20 à 400 mm d'épaisseur.
+echo	The weight of the goods is out of range.	Le poids des denrées est hors limites.
+echo	The goods come in at -40 to 90 °C.	Les denrées entrent entre -40 et 90 °C.
+echo	The people or their hours are out of range.	Le nombre de personnes ou leurs heures sont hors limites.
+echo	The room is 3 to 15 K warmer than the refrigerant.	La chambre est de 3 à 15 K plus chaude que le fluide.
+echo	A cold room has 1 to 4 unit coolers.	Une chambre froide a de 1 à 4 évaporateurs.
