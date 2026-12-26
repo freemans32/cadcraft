@@ -39,15 +39,25 @@ fn triangles(side: f64, step: f64, turn: f64) -> [PatternLine; 3] {
 }
 
 impl Face {
-    fn named(pattern: &str) -> Option<Face> {
-        Some(match pattern {
-            "TILES" => Face::Tiles,
-            "BOARDS" => Face::Boards,
-            "CONCRETE" => Face::Concrete,
-            "GRAVEL" => Face::Gravel,
-            "STRIPS" => Face::Strips,
-            _ => return None,
-        })
+    const ALL: [Face; 5] = [Face::Tiles, Face::Boards, Face::Concrete, Face::Gravel, Face::Strips];
+
+    fn name(self) -> &'static str {
+        match self {
+            Face::Tiles => "TILES",
+            Face::Boards => "BOARDS",
+            Face::Concrete => "CONCRETE",
+            Face::Gravel => "GRAVEL",
+            Face::Strips => "STRIPS",
+        }
+    }
+
+    /// The face chosen for `slab`, or that of its top layer; `None` when neither says one.
+    fn of(slab: &SlabParams) -> Option<Face> {
+        let pattern = slab.pattern.trim();
+        if pattern.eq_ignore_ascii_case(SLAB_TOP) {
+            return Face::of_material(&slab.style.as_ref()?.components.first()?.name);
+        }
+        Face::ALL.into_iter().find(|f| pattern.eq_ignore_ascii_case(f.name()))
     }
 
     /// The face of a layer by its name, English or French; `None` when it says nothing of one.
@@ -98,6 +108,14 @@ impl Face {
     }
 }
 
+impl SlabParams {
+    /// The face the slab's top shows: `TILES`, `BOARDS`, `CONCRETE`, `GRAVEL` or `STRIPS`, chosen by hand or that of its top layer;
+    /// `None` when nothing says it (no style, a layer whose name tells nothing, a pattern of the library or none).
+    pub fn top_face(&self) -> Option<&'static str> {
+        Face::of(self).map(Face::name)
+    }
+}
+
 /// How a slab's face is drawn: the lines at their size in mm, the scale to the drawing's units and the angle, radians.
 pub(super) struct SlabFace {
     pub lines: Vec<PatternLine>,
@@ -115,13 +133,8 @@ fn longest_side(outline: &[Vec2]) -> f64 {
 /// The face `slab` shows; `None` when its pattern is one of the library's. A slab without a style is concrete, a top layer whose
 /// name says nothing is too.
 pub(super) fn slab_face(slab: &SlabParams) -> Option<SlabFace> {
-    let pattern = slab.pattern.trim().to_ascii_uppercase();
-    let face = if pattern == SLAB_TOP {
-        let top = slab.style.as_ref().and_then(|s| s.components.first());
-        top.and_then(|c| Face::of_material(&c.name)).unwrap_or(Face::Concrete)
-    } else {
-        Face::named(&pattern)?
-    };
+    let bare = slab.pattern.trim().eq_ignore_ascii_case(SLAB_TOP).then_some(Face::Concrete);
+    let face = Face::of(slab).or(bare)?;
     let HvacUnits { mm_per_unit } = slab.units;
     let repeats = shoelace(&slab.outline).abs() * mm_per_unit * mm_per_unit / (face.repeat_mm() * face.repeat_mm());
     let larger = (repeats / MAX_REPEATS).sqrt().max(1.0);

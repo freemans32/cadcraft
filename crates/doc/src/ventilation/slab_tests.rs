@@ -133,6 +133,7 @@ fn hatch_of(p: &SlabParams) -> crate::Hatch {
 fn a_slab_shows_the_face_of_its_top_layer_at_the_size_of_the_drawing() {
     let mut p = SlabParams::new("S", SlabKind::Floor, square_outline(5000.0), HvacUnits::default());
     let bare = hatch_of(&p);
+    assert_eq!(p.top_face(), None);
     let styles = crate::standard_slab_styles();
     let heated = styles.iter().find(|s| s.name.starts_with("Heated")).unwrap();
     p.set_style(Some(heated.clone()));
@@ -142,6 +143,7 @@ fn a_slab_shows_the_face_of_its_top_layer_at_the_size_of_the_drawing() {
     let mut french = p.clone();
     french.style.as_mut().unwrap().components[0].name = "Carrelage".into();
     assert_eq!(hatch_of(&french).pattern_lines, tiled.pattern_lines);
+    assert!(p.top_face().is_some() && french.top_face() == p.top_face());
     // A drawing in metres has the same tiles, a thousand times smaller.
     let mut metres = p.clone();
     metres.units = HvacUnits { mm_per_unit: 1000.0 };
