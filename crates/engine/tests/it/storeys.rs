@@ -60,6 +60,7 @@ fn state(s: &Session, level: &str) -> Vec<String> {
                     d.pipe_ends(e.handle).map(|(p, a, b)| format!("{:?} {}", cadcraft_doc::PipeParams { network: String::new(), ..p }, ends(a, b)))
                 })
                 .or_else(|| cadcraft_doc::ducted_terminal_of(e).map(|t| format!("{t:?}")))
+                .or_else(|| d.trunking_ends(e.handle).map(|(t, a, b)| format!("{t:?} {}", ends(a, b))))
         })
         .collect()
 }
@@ -248,4 +249,63 @@ fn the_file_for_thermal_calculation_puts_each_opening_on_its_storey_and_a_roof_o
     room(&mut s, "First", 3000);
     run(&mut s, "heatload", json!({"roof": "flat"}));
     assert_eq!(s.doc().unwrap().to_gbxml("Test").unwrap().xml.matches("surfaceType=\"Roof\"").count(), 2);
+}
+
+/// The ends of runs drawn at the same place on two storeys: a grip takes those of its storey along, not the others.
+#[test]
+fn a_grip_moves_the_runs_of_its_storey_only() {
+    for (add, more) in [("ductadd", json!({"diameter": 200})), ("pipeadd", json!({"service": "hotWater"})), ("trunkingadd", json!({"usage": "clim"}))]
+    {
+        let mut s = building();
+        let mut first = Value::Null;
+        for level in ["Ground", "First"] {
+            on(&mut s, level);
+            for points in [[[0, 0], [3000, 0]], [[3000, 0], [3000, 3000]]] {
+                let mut p = more.clone();
+                p["points"] = json!(points);
+                run(&mut s, add, p);
+            }
+            if level == "Ground" {
+                first = json!(s.doc().unwrap().model.iter().next().unwrap().handle.hex());
+            }
+        }
+        on(&mut s, "Ground");
+        let (ground, above) = (state(&s, "Ground"), state(&s, "First"));
+        run(&mut s, "grip.stretch", json!({"handle": first, "index": 2, "to": [3500, 0]}));
+        assert_ne!(state(&s, "Ground"), ground, "{add}");
+        assert_eq!(state(&s, "First"), above, "{add}");
+    }
+}
+
+#[test]
+fn what_a_room_or_a_duct_meets_is_on_its_storey() {
+    let mut s = building();
+    for level in ["Ground", "First"] {
+        room(&mut s, level, 8000);
+    }
+    for level in ["Ground", "First"] {
+        on(&mut s, level);
+        let of = |e: &&std::sync::Arc<cadcraft_doc::Entity>| cadcraft_doc::space_of(e).is_some() && level_of(e).as_deref() == Some(level);
+        let room = s.doc().unwrap().model.iter().find(of).unwrap().handle.hex();
+        run(&mut s, "sprinklers", json!({ "rooms": [room] }));
+    }
+    let heads = |s: &mut Session| {
+        run(s, "sprinklercheck", json!({}))["rooms"].as_array().unwrap().iter().map(|r| r["sprinklers"].clone()).collect::<Vec<_>>()
+    };
+    let once = heads(&mut s);
+    let below = |e: &cadcraft_doc::Entity| cadcraft_doc::device_of(e).is_some() && level_of(e).as_deref() == Some("Ground");
+    let gone: Vec<String> = s.doc().unwrap().model.iter().filter(|e| below(e)).map(|e| e.handle.hex()).collect();
+    run(&mut s, "erase", json!({ "handles": gone }));
+    let left = heads(&mut s);
+    assert!(once.iter().all(|n| n.as_u64() > Some(0)) && left.contains(&json!(0)) && left != once, "{once:?} {left:?}");
+    // Upstairs, a beam and a riser.
+    on(&mut s, "First");
+    run(&mut s, "beamadd", json!({"points": [[0, 2500], [8000, 2500]], "section": "IPE 240", "elevation": 2.4}));
+    run(&mut s, "riseradd", json!({"at": [4000, 1000], "width": 300, "depth": 300, "air": "exhaust"}));
+    on(&mut s, "Ground");
+    let duct = run(&mut s, "ductadd", json!({"points": [[4000, 500], [4000, 4500]], "diameter": 200, "level": 2.5}));
+    assert!(duct["handles"].is_array() || duct["handle"].is_string(), "{duct}");
+    assert!(s.doc().unwrap().duct_struct_clashes(50.0).is_empty(), "the beam is a storey higher");
+    let slab = run(&mut s, "slabadd", json!({"points": [[0, 0], [8000, 0], [8000, 5000], [0, 5000]]}));
+    assert_eq!(run(&mut s, "slabhole", json!({"handle": slab["handle"], "riserHoles": true}))["holes"], 0);
 }

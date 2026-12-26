@@ -53,27 +53,27 @@ pub(super) fn nearest(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2) -> (f64, Vec2, Vec
 }
 
 impl crate::Drawing {
-    /// The clashes of the ducts of model space with the beams and columns, `clearance_mm` being the room to keep around the structure.
+    /// The clashes of the ducts of model space with the beams and columns of their storey, `clearance_mm` being the room to keep around the structure.
     pub fn duct_struct_clashes(&self, clearance_mm: f64) -> Vec<StructClash> {
         let hex = |h: Handle| format!("{:X}", h.0);
         let mut ducts = Vec::new();
         let mut structs = Vec::new();
         for e in self.model.iter() {
             if let Some((p, a, b)) = self.duct_ends(e.handle) {
-                ducts.push((e.handle, p, a, b));
+                ducts.push((e.handle, p, a, b, crate::storey_key(&e.common.xdata)));
             } else if let (EntityKind::Insert(i), Some(p)) = (&e.kind, struct_of(e)) {
-                structs.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y), i.rotation, i.scale.x));
+                structs.push((e.handle, p, Vec2::new(i.insert.x, i.insert.y), i.rotation, i.scale.x, crate::storey_key(&e.common.xdata)));
             }
         }
         let mut out = Vec::new();
-        for (hd, dp, a, b) in &ducts {
+        for (hd, dp, a, b, storey) in &ducts {
             let mm = dp.units.mm_per_unit;
             let half_d = dp.plan_width_mm() / 2.0;
             let thick = match dp.shape {
                 DuctShape::Round => dp.diameter_mm,
                 DuctShape::Rectangular => dp.height_mm,
             };
-            for (hs, sp, at, rot, scale) in &structs {
+            for (hs, sp, at, rot, scale, _) in structs.iter().filter(|s| !crate::storeys_apart(s.5, *storey)) {
                 let Some(profile) = sp.profile() else { continue };
                 let smm = sp.units.mm_per_unit;
                 let (s0, s1, reach, top, bottom) = match sp.kind {

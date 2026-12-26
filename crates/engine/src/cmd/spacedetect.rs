@@ -112,11 +112,11 @@ pub(super) fn plan(d: &cadcraft_doc::Drawing, walls_off: bool) -> Plan {
             walls_off
                 && e.common.visible
                 && !d.is_hidden_object(e.handle)
-                && (depth > 0 || !d.hidden_by_level(e))
+                && (depth > 0 || !d.off_current_level(e))
                 && d.layer(&e.common.layer).is_some_and(|l| !l.frozen && says(&l.name.to_lowercase(), WALL_WORDS))
                 && !matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))
         };
-        let shown = if depth == 0 { d.is_visible(e) } else { d.is_visible_on_its_level(e) };
+        let shown = if depth == 0 { d.is_visible(e) && !d.off_current_level(e) } else { d.is_visible_on_its_level(e) };
         if (!shown && !off_wall()) || space_of(e).is_some() || out.texts.len() + out.curves.len() > 500_000 {
             return;
         }
@@ -185,7 +185,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(bad(CMD, "`layers` is a list of names.")),
         None => d.layers.iter().filter(|l| says(&l.name.to_lowercase(), WALL_WORDS)).map(|l| l.name.clone()).collect(),
     };
-    let drawn: Vec<Vec<Vec2>> = d.model.iter().filter(|e| space_of(e).is_some()).filter_map(|e| d.space_outline(e.handle).map(|x| x.1)).collect();
+    let drawn: Vec<Vec<Vec2>> =
+        d.model.iter().filter(|e| space_of(e).is_some() && !d.off_current_level(e)).filter_map(|e| d.space_outline(e.handle).map(|x| x.1)).collect();
     let mut found: Vec<Found> = Vec::new();
     let mut skipped = Vec::new();
     let taken = plan(d, true);

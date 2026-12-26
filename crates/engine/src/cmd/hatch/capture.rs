@@ -70,7 +70,7 @@ fn capture_lines(d: &Drawing, space: &Space, a: Vec2, b: Vec2) -> std::result::R
     if !w.is_finite() || !h.is_finite() || w < 1e-9 || h < 1e-9 {
         return Err("Pick two opposite corners for the tile");
     }
-    let entities = || d.space(space).into_iter().flat_map(|store| store.iter()).filter(|entity| d.is_visible(entity));
+    let entities = || d.space(space).into_iter().flat_map(|store| store.iter()).filter(|entity| d.is_visible(entity) && !d.off_current_level(entity));
     let (mut origin, mut u, mut v) = (low, Vec2::new(w, 0.), Vec2::new(0., h));
     let mut guides = Vec::new();
     for entity in entities() {

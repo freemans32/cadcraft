@@ -160,12 +160,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         load.rooms.retain(|r| only.contains(&r.handle));
     }
     if p.get("replace").and_then(Value::as_bool) == Some(true) {
-        let outlines: Vec<_> = load.rooms.iter().filter_map(|r| d.space_outline(r.handle)).map(|x| x.1).collect();
+        let storey = |h: Handle| d.entity(h).map_or(0, |e| cadcraft_doc::storey_key(&e.common.xdata));
+        let outlines: Vec<_> = load.rooms.iter().filter_map(|r| Some((storey(r.handle), d.space_outline(r.handle)?.1))).collect();
         let old: Vec<Handle> = d
             .model
             .iter()
             .filter(|e| match (&e.kind, d.floor_loop_middle(e.handle)) {
-                (EntityKind::Insert(_), Some(c)) => outlines.iter().any(|o| cadcraft_geom::point_in_polygon(o, c)),
+                (EntityKind::Insert(_), Some(c)) => {
+                    outlines.iter().any(|(on, o)| !cadcraft_doc::storeys_apart(*on, storey(e.handle)) && cadcraft_geom::point_in_polygon(o, c))
+                }
                 _ => false,
             })
             .map(|e| e.handle)

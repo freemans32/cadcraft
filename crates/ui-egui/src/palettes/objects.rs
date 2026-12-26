@@ -1844,14 +1844,18 @@ fn choice_text(ui: &mut egui::Ui, shown: impl Into<egui::WidgetText>, items: &[(
     out
 }
 
-/// The supply flow of the terminals inside space `h`, and how many there are.
+/// The supply flow of the terminals inside space `h`, on its storey, and how many there are.
 fn terminals_in(d: &Drawing, h: Handle) -> Option<(usize, f64)> {
     let (_, outline) = d.space_outline(h)?;
+    let storey = cadcraft_doc::storey_key(&d.entity(h)?.common.xdata);
     let mut n = 0;
     let mut flow = 0.0;
     for e in d.model.iter() {
         let (Some(t), cadcraft_doc::EntityKind::Insert(i)) = (cadcraft_doc::ducted_terminal_of(e), &e.kind) else { continue };
-        if t.air == AirDirection::Supply && cadcraft_geom::point_in_polygon(&outline, cadcraft_geom::Vec2::new(i.insert.x, i.insert.y)) {
+        if t.air == AirDirection::Supply
+            && !cadcraft_doc::storeys_apart(cadcraft_doc::storey_key(&e.common.xdata), storey)
+            && cadcraft_geom::point_in_polygon(&outline, cadcraft_geom::Vec2::new(i.insert.x, i.insert.y))
+        {
             n += 1;
             flow += t.flow_m3h;
         }

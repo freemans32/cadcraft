@@ -435,10 +435,11 @@ pub(super) fn world_to_block(i: &crate::Insert, p: Vec2) -> Option<Vec2> {
 
 impl crate::Drawing {
     /// The shaft outlines of the risers of `space` (their trémies), in the drawing's coordinates.
-    pub fn riser_shafts(&self, space: &crate::Space) -> Vec<Vec<Vec2>> {
+    pub fn riser_shafts(&self, space: &crate::Space, storey: u64) -> Vec<Vec<Vec2>> {
         let Some(store) = self.space(space) else { return Vec::new() };
         store
             .iter()
+            .filter(|e| !crate::storeys_apart(crate::storey_key(&e.common.xdata), storey))
             .filter_map(|e| match (&e.kind, super::any_riser_of(e)) {
                 (EntityKind::Insert(i), Some(r)) => Some(r.outline.iter().map(|p| block_to_world(i, *p)).collect()),
                 _ => None,

@@ -73,7 +73,7 @@ impl<'a> EdgeSet<'a> {
         let store = d.space(&s.space()).ok_or(EngineError::NoDocument)?;
         let mut set = EdgeSet { edges, objects: Vec::new(), segs: Vec::new(), budget: crate::snap::MAX_BLOCK_LEAVES };
         let mut visit = |e: &Entity| {
-            if Some(e.handle) != exclude && d.is_visible(e) {
+            if Some(e.handle) != exclude && d.is_visible(e) && !d.dimmed_by_level(e) {
                 set.add(d, e.handle, &e.kind);
             }
         };

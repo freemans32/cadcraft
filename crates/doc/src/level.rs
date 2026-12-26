@@ -245,7 +245,8 @@ impl Drawing {
         self.level_view.others == OtherLevels::Dim && self.off_current_level(e)
     }
 
-    fn off_current_level(&self, e: &Entity) -> bool {
+    /// Whether an object stands on another level than the current one, however the plan shows the others.
+    pub fn off_current_level(&self, e: &Entity) -> bool {
         let current = &self.level_view.current;
         !current.is_empty() && level_of(e).is_some_and(|n| !n.eq_ignore_ascii_case(current))
     }
