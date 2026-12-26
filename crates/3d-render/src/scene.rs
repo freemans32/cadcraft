@@ -821,7 +821,10 @@ impl Scene {
             self.opening(&op, &world, k, h);
         } else if let Some(sl) = slab_of(e) {
             // To its edge: a roof slab may stand out beyond the walls.
-            let (outline, high): (Vec<Vec2>, f64) = (sl.edge_outline().into_iter().map(world).collect(), sl.edge_elevation_mm());
+            let (mut outline, high): (Vec<Vec2>, f64) = (sl.edge_outline().into_iter().map(world).collect(), sl.edge_elevation_mm());
+            if sl.kind == cadcraft_doc::SlabKind::Floor {
+                outline = recessed(&outline, u(RECESS_MM));
+            }
             let holes: Vec<Vec<Vec2>> = sl.holes.iter().map(|r| r.iter().map(|p| world(*p)).collect()).collect();
             // Its top is what one walks on or what keeps the rain out; a floor outside the walls is a terrace.
             let place = match sl.kind {
@@ -1471,6 +1474,23 @@ pub fn strokes(d: &Drawing, e: &Entity) -> (Scene, (Rgb, bool)) {
     }
     let k = own_ink(d, e);
     (s, (k.rgb, k.aci7))
+}
+
+/// How far the edge of a floor stands back, mm: it is often drawn to the outer face of the walls, and the wall of the storey below, which goes up past
+/// it, would be in the same plane.
+const RECESS_MM: f64 = 5.0;
+
+/// `ring` with its edges moved in by `by`.
+fn recessed(ring: &[Vec2], by: f64) -> Vec<Vec2> {
+    let n = ring.len();
+    let area: f64 = (0..n).map(|i| ring[i].cross(ring[(i + 1) % n])).sum();
+    let inward = |a: Vec2, b: Vec2| (b - a).normalized().perp() * area.signum();
+    let corner = |i: usize| {
+        let (at, before, after) = (ring[i], inward(ring[(i + n - 1) % n], ring[i]), inward(ring[i], ring[(i + 1) % n]));
+        // Where the two edges moved in meet; a sharp corner moves by a few times `by` at the most.
+        at + (before + after) * (by / (1.0 + before.dot(after)).max(0.3))
+    };
+    (0..n).map(corner).collect()
 }
 
 /// Whether an object lies in a plane that is not level: its points are world points, whatever its

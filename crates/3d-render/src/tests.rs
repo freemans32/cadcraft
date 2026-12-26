@@ -995,6 +995,21 @@ fn a_sloping_slab_falls_from_its_highest_edge() {
     }
 }
 
+/// A floor drawn to the outer face of the walls stands just behind it, whichever way its outline turns: the wall of the storey below is in front.
+#[test]
+fn the_edge_of_a_floor_stands_behind_the_face_of_the_walls() {
+    use cadcraft_doc::{HvacUnits, SlabKind, SlabParams};
+    let ring = [(0.0, 0.0), (4000.0, 0.0), (4000.0, 1500.0), (2000.0, 1500.0), (2000.0, 3000.0), (0.0, 3000.0)].map(|(x, y)| Vec2::new(x, y));
+    for outline in [ring.to_vec(), ring.iter().rev().copied().collect()] {
+        let mut d = Drawing::new_metric();
+        d.header.set("INSUNITS", cadcraft_doc::HVal::Int(4));
+        d.add_slab(&Space::Model, Common::default(), SlabParams::new("T", SlabKind::Floor, outline, HvacUnits { mm_per_unit: 1.0 })).unwrap();
+        let (lo, hi) = Scene::of_model(&d).bounds().unwrap();
+        let back = [lo.x, lo.y, 4000.0 - hi.x, 3000.0 - hi.y];
+        assert!(back.iter().all(|b| (0.5..50.0).contains(b)), "{back:?}");
+    }
+}
+
 /// A glazed partition is glass over its sill and wall under it; the same wall with no glass has none.
 #[test]
 fn a_glazed_partition_is_glass_over_its_sill() {

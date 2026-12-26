@@ -328,7 +328,8 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("flatupdate", "Update 2D Views", run_flatupdate).menu(&["View", "Update 2D Views"]).params(
             "{name? (a block FLATVIEW made; default: all of them)} → {views: [{block, lines}]}: the 2D drawings of views drawn again from the building as it is \
-             now, each where it was put; what was drawn over them (dimensions, notes) stays",
+             now, each where it was put; what was drawn over them (dimensions, notes) stays. A view keeps the storeys it was made of: all of them, or the \
+             current level alone when the others were hidden",
         ),
         CommandSpec::new("view3d", "3D View", run_view3d)
             .params(
@@ -431,6 +432,19 @@ impl FlatView {
         let text = serde_json::to_string(&short).map_err(|e| EngineError::Other(e.to_string()))?;
         Ok(vec![RawTag { code: 1001, value: cadcraft_3d_render::VIEW_APP.into() }, RawTag { code: 1000, value: text }])
     }
+}
+
+/// The storey a 2D drawing of a view was made of, when the plan left the others out: the text after [`FlatView`]'s own.
+fn level_drawn(e: &cadcraft_doc::Entity) -> Option<String> {
+    let start = e.common.xdata.iter().position(|t| t.code == 1001 && t.value.trim().eq_ignore_ascii_case(cadcraft_3d_render::VIEW_APP))?;
+    e.common.xdata.get(start + 2).filter(|t| t.code == 1000).map(|t| t.value.clone())
+}
+
+/// The building, or one storey of it, whatever the plan shows now.
+fn scene_of(d: &Drawing, level: Option<&str>) -> cadcraft_3d_render::Scene {
+    let mut d = d.clone();
+    d.level_view = cadcraft_doc::LevelView { current: level.unwrap_or_default().into(), others: cadcraft_doc::OtherLevels::Hide };
+    cadcraft_3d_render::Scene::of_model(&d)
 }
 
 /// A view in lines on its own plane.
@@ -552,7 +566,11 @@ fn run_flatview(s: &mut Session, p: &Value) -> Result<Value> {
     let handles: Vec<String> = handles.iter().map(|h| h.hex()).collect();
     let r = s.execute("block", &json!({"name": name, "base": [at.x, at.y], "handles": handles, "keep": "convert"}))?;
     if let Some(h) = r["insert"].as_str().and_then(Handle::parse_hex) {
-        let tags = view.tags()?;
+        let mut tags = view.tags()?;
+        let d = s.doc()?;
+        if let Some(l) = d.current_level().filter(|_| d.level_view.others == cadcraft_doc::OtherLevels::Hide) {
+            tags.push(RawTag { code: 1000, value: l.name.clone() });
+        }
         s.doc_mut()?.modify_entity(h, |e| e.common.xdata.extend(tags))?;
     }
     Ok(json!({"block": r["block"], "insert": r["insert"], "lines": flat.lines.len() + flat.outlines.len()}))
@@ -564,12 +582,12 @@ fn run_flatupdate(s: &mut Session, p: &Value) -> Result<Value> {
     reject_unknown_params(CMD, p, &["name"])?;
     let only = p.get("name").and_then(Value::as_str).map(str::trim);
     let d = s.doc()?;
-    let mut views: Vec<(String, FlatView)> = Vec::new();
+    let mut views: Vec<(String, FlatView, Option<String>)> = Vec::new();
     for e in d.model.iter() {
         let EntityKind::Insert(i) = &e.kind else { continue };
         let wanted = only.is_none_or(|n| n.eq_ignore_ascii_case(&i.block)) && !views.iter().any(|v| v.0.eq_ignore_ascii_case(&i.block));
         if let Some(v) = FlatView::of(e).filter(|_| wanted) {
-            views.push((i.block.clone(), v));
+            views.push((i.block.clone(), v, level_drawn(e)));
         }
     }
     if let Some(n) = only.filter(|_| views.is_empty()) {
@@ -578,12 +596,16 @@ fn run_flatupdate(s: &mut Session, p: &Value) -> Result<Value> {
     if views.is_empty() {
         return Ok(json!({"views": []}));
     }
-    let whole = cadcraft_3d_render::Scene::of_model(d);
     // All of them first: a view that shows nothing any more leaves the drawing as it was.
-    let flats = views.iter().map(|(_, v)| flatten(CMD, &whole, v)).collect::<Result<Vec<_>>>()?;
+    let mut scenes: HashMap<Option<&str>, cadcraft_3d_render::Scene> = HashMap::new();
+    let mut flats = Vec::with_capacity(views.len());
+    for (_, v, level) in &views {
+        let level = level.as_deref();
+        flats.push(flatten(CMD, scenes.entry(level).or_insert_with(|| scene_of(d, level)), v)?);
+    }
     let selected = s.selection();
     let mut done = Vec::new();
-    for ((name, v), flat) in views.iter().zip(&flats) {
+    for ((name, v, _), flat) in views.iter().zip(&flats) {
         let base = Vec2::new(v.base[0], v.base[1]);
         let handles = draw_flat(s, flat, base, Vec2::ZERO)?;
         super::blocks::make_block(s, name, Vec2::ZERO, &handles, super::blocks::Keep::Retain, "")?;
@@ -1311,6 +1333,37 @@ mod tests {
         s.execute("undo", &json!({})).unwrap();
         assert_eq!(state(&s).0, before.0, "one undo");
         assert!(s.execute("flatupdate", &json!({"name": "NOTHING"})).is_err());
+    }
+
+    /// Working on one storey, the others hidden, takes none of them off the façades drawn before; a drawing made of one storey stays of that one.
+    #[test]
+    fn a_flat_view_keeps_its_storeys_whatever_the_plan_shows() {
+        let mut s = Session::new();
+        for (name, elevation) in [("Ground", 0), ("First", 3000)] {
+            s.execute("leveladd", &json!({"name": name, "elevation": elevation, "height": 3000})).unwrap();
+            s.execute("levelcurrent", &json!({"name": name})).unwrap();
+            s.execute("walladd", &json!({"points": [[0, 0], [8000, 0], [8000, 6000], [0, 6000]], "closed": true})).unwrap();
+        }
+        s.execute("levelcurrent", &json!({"name": ""})).unwrap();
+        s.execute("flatview", &json!({"name": "BUILDING"})).unwrap();
+        s.execute("levelcurrent", &json!({"name": "Ground"})).unwrap();
+        s.execute("levelview", &json!({"others": "hide"})).unwrap();
+        s.execute("flatview", &json!({"name": "STOREY", "at": [20000, 0]})).unwrap();
+        let tall = |s: &Session, block: &str| {
+            let ends = s.doc().unwrap().block(block).unwrap().entities.iter().filter_map(|e| match &e.kind {
+                cadcraft_doc::EntityKind::Line(l) => Some([l.a.y, l.b.y]),
+                _ => None,
+            });
+            let (lo, hi) = ends.flatten().fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+            hi - lo
+        };
+        let before = (tall(&s, "BUILDING"), tall(&s, "STOREY"));
+        assert!(before.0 > 1.5 * before.1, "{before:?}");
+        s.execute("flatupdate", &json!({})).unwrap();
+        s.execute("levelcurrent", &json!({"name": ""})).unwrap();
+        s.execute("flatupdate", &json!({})).unwrap();
+        let after = (tall(&s, "BUILDING"), tall(&s, "STOREY"));
+        assert!((after.0 - before.0).abs() < 10.0 && (after.1 - before.1).abs() < 10.0, "{before:?} {after:?}");
     }
 
     /// VIEW3D renders a section too, and refuses one along a single point.
