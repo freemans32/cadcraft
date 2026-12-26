@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 26 décembre
 
+- **Notice des volets** : un « i » sur la rubrique dit comment en poser sur plusieurs fenêtres à la fois.
 - **Types de plaques de plâtre** : hydrofuge (verte), coupe-feu (rose), phonique (bleue), haute dureté (jaune), au choix sur chaque plaque d'un style ; la couche prend le nom du type (légende, métré, propriétés) et sa couleur en plan.
 - **Infiltrations selon l'année** : tant qu'aucun chiffre n'est saisi, 0,8 (avant 1975), 0,5, 0,3 (2006-2012) ou 0,2 (2013 et après), ordres de grandeur à vérifier. Un dessin dont les réglages étaient déjà enregistrés garde le sien. **Modèles de bouches** listés du plus petit raccordement au plus grand.\n- **Type d'isolant au choix** : styles de murs, dalles et toits proposent l'isolant dans une liste, avec le λ modifiable, au lieu de le deviner du nom. La fibre de bois des styles fournis comptait comme du bois plein (λ 0,13) : les murs dessinés désormais avec ces styles sont comptés à 0,038.
 - **Relance après réduit dans une liste** : le bilan la propose par usage (continu 0, léger réduit 10, réduit marqué 18 W/m²), le nombre reste modifiable.

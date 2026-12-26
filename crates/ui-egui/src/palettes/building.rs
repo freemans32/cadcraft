@@ -121,6 +121,35 @@ pub(super) fn row_tip(
     if tip.is_empty() { clicked } else { resp.on_hover_text(tip).clicked() || clicked }
 }
 
+const SHUTTERS_NOTE: &str = "Select one window or several (a click on each, or a selection window), then click the shutter. With nothing selected, it goes to the windows placed next. Its opening and the box height are set in the properties; \"No shutter\" takes it away. Doors taken in the selection get it too.";
+
+/// The "i" at the right of a section's header: `note` shows on hover, and a click (or Enter) writes it under the header.
+fn note_mark(ui: &mut egui::Ui, header: &egui::Response, note: &str) {
+    let t = Tokens::get();
+    let id = header.id.with("note");
+    let i = Rect::from_center_size(pos2(ui.max_rect().right().min(ui.clip_rect().right()) - 14.0, header.rect.center().y), vec2(18.0, 18.0));
+    let ir = ui.interact(i, id, Sense::click());
+    let colour = if ir.hovered() || ir.has_focus() { t.text } else { t.text_dim };
+    ui.painter().circle_stroke(i.center(), 7.5, Stroke::new(1.0, colour));
+    ui.painter().text(i.center(), egui::Align2::CENTER_CENTER, "i", egui::FontId::proportional(11.0), colour);
+    let mut shown = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if ir.clicked() {
+        shown = !shown;
+        ui.data_mut(|d| d.insert_temp(id, shown));
+    }
+    let note = crate::i18n::t(note);
+    crate::icons::describe_control(ui, &ir, note, Some(shown), false);
+    ir.on_hover_text(note);
+    if shown {
+        // Wrapped within what the panel shows, which can be narrower than its content.
+        let width = ui.max_rect().right().min(ui.clip_rect().right()) - ui.cursor().left() - 10.0;
+        ui.scope(|ui| {
+            ui.set_max_width(width);
+            ui.add(egui::Label::new(egui::RichText::new(note).size(11.5).color(t.text_dim)).wrap());
+        });
+    }
+}
+
 /// A wall style's components side by side, as wide as they are thick.
 fn paint_style(p: &egui::Painter, r: Rect, st: &cadcraft_doc::WallStyle) {
     let total = st.thickness().max(1e-9);
@@ -833,6 +862,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             });
             if shown.header_response.clicked() {
                 sections.set(&key, !open);
+            }
+            if title == "Shutters" {
+                note_mark(ui, &shown.header_response, SHUTTERS_NOTE);
             }
         };
         section(ui, "Levels", true, &mut |ui| level_action = levels_group(ui, &levels, &level_now, level_others));
