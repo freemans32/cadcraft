@@ -216,3 +216,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 26 déc. 2026 : fusion de `perso` (`2a4a31fb6` : pièces et murs lus à 5 mm près, bouton vers l'onglet Modèle).
 - 26 déc. 2026 : le niveau affiché se choisit en haut à gauche du dessin, à côté du style visuel (`level_menu`, `main3d.rs`), en plan comme en 3D : tous les niveaux ou un seul, et les autres estompés, masqués ou affichés. Du plus haut au plus bas ; absent d'un dessin sans niveau. Il lance `levelcurrent` et `levelview`, comme la palette Bâtiment, qui garde l'ajout et la suppression.
 - 26 déc. 2026 : fusion de `perso` (`6b72c45bd` : l'aide de six boutons « i » qui n'ouvraient rien).
+- 26 déc. 2026 : fusion de `perso` (`59dcbc48b` : face du dessus des dalles sur le plan, deux styles avec plancher chauffant).
