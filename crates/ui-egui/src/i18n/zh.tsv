@@ -2447,3 +2447,7 @@ menu	View	视图
 	Cold Room Ceiling and Floor	冷库顶板和地板
 	Lay the ceiling and floor panels covers the room taken from the plan with a ceiling of these panels, and lays its floor when it is insulated.	“Lay the ceiling and floor panels”会在取自平面图的房间上铺设这种板材的顶板；地面保温时也会铺设地板。
 	Structure Takeoff then counts what puts the panels together: U channels, angles and their covers, corner shells, skirting, the panels of the ceiling, its Ts and their hangers. The layout of the ceiling is changed in its Properties.	“结构工程量”随后统计拼装板材所需的配件：地面 U 型槽、阴角线及其盖条、转角盖帽、踢脚、顶板板材、T 型吊梁及吊杆。顶板排版可在其特性中修改。
+	Select one window or several: a click on each, or a selection window around them.	选择一个或多个窗户：逐个点击，或框选。
+	Click the shutter in the list: every window selected takes it, and every door taken with them.	在列表中点击百叶窗：所有选中的窗户以及一起选中的门都会装上。
+	With nothing selected, the shutter goes to the windows placed next.	未选择任何对象时，百叶窗用于随后放置的窗户。
+	How far it is open and the height of its box are set in the properties of the window; "No shutter" takes it away.	开启程度和卷帘盒高度在窗户特性中设置；“无百叶窗”可将其移除。

@@ -741,6 +741,16 @@ const HELPS: &[Help] = &[
         ],
         figures: &[("", elec_riser_fig)],
     },
+    Help {
+        id: "Shutters",
+        steps: &[
+            "Select one window or several: a click on each, or a selection window around them.",
+            "Click the shutter in the list: every window selected takes it, and every door taken with them.",
+            "With nothing selected, the shutter goes to the windows placed next.",
+            "How far it is open and the height of its box are set in the properties of the window; \"No shutter\" takes it away.",
+        ],
+        figures: &[("", shutters_fig)],
+    },
 ];
 
 /// Asks for the help of the tool whose label is `id` to open.
@@ -1113,7 +1123,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 73);
+        assert_eq!(HELPS.len(), 74);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1330,6 +1340,21 @@ fn wall_junctions(p: &Painter, r: Rect) {
         // The joint: the middle painted over the lines that crossed it.
         p.circle_filled(c, 4.5, Tokens::get().chrome_dark);
     }
+}
+
+/// A wall seen from above with three windows, the two taken in a selection getting their shutter.
+fn shutters_fig(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let wall = Rect::from_min_max(at(0.05, 0.42), at(0.95, 0.6));
+    p.rect_filled(wall, 0.0, WALL.gamma_multiply(0.35));
+    p.rect_stroke(wall, 0.0, Stroke::new(1.3, WALL), egui::StrokeKind::Inside);
+    for (x, taken) in [(0.12, true), (0.4, true), (0.72, false)] {
+        p.line_segment([at(x, 0.51), at(x + 0.16, 0.51)], Stroke::new(3.0, DUCT));
+        if taken {
+            p.rect_filled(Rect::from_min_max(at(x, 0.6), at(x + 0.16, 0.7)), 0.0, ZONE);
+        }
+    }
+    p.rect_stroke(Rect::from_min_max(at(0.08, 0.26), at(0.6, 0.78)), 0.0, Stroke::new(1.0, DUCT), egui::StrokeKind::Inside);
 }
 
 fn corner_window(p: &Painter, r: Rect) {
