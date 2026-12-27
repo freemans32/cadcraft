@@ -81,6 +81,24 @@ fn terminals_and_luminaires_go_to_the_centre_of_the_ceiling_tile_when_asked() {
 }
 
 #[test]
+fn by_hand_and_when_moved_a_square_face_takes_the_place_of_a_tile() {
+    let mut s = metric();
+    s.execute("ceilingadd", &json!({"points": [[1000, 500], [4000, 500], [4000, 2900], [1000, 2900]]})).unwrap();
+    s.cmdline("elecdeviceadd").unwrap();
+    s.cmdline("Type").unwrap();
+    s.cmdline("recessedLight600x600").unwrap();
+    s.cmdline("1100,600").unwrap();
+    s.cmdline("").unwrap();
+    let light = s.doc().unwrap().model.iter().find(|e| cadcraft_doc::device_of(e).is_some()).unwrap().handle;
+    assert!(at(&s, light).near(Vec2::new(1300.0, 800.0), 1e-9), "{:?}", at(&s, light));
+    s.execute("move", &json!({"handles": [light.hex()], "delta": [1450, 750]})).unwrap();
+    assert!(at(&s, light).near(Vec2::new(2500.0, 1400.0), 1e-9), "{:?}", at(&s, light));
+    // Moved out of the ceiling, it goes where it is put.
+    s.execute("move", &json!({"handles": [light.hex()], "delta": [5000, 17]})).unwrap();
+    assert!(at(&s, light).near(Vec2::new(7500.0, 1417.0), 1e-9), "{:?}", at(&s, light));
+}
+
+#[test]
 fn a_stair_has_its_risers_and_says_when_it_is_uncomfortable_and_is_edited() {
     let mut s = metric();
     let r = s.execute("stairadd", &json!({"at": [0, 0], "angle": 90, "rise": 3000, "name": "Escalier A"})).unwrap();

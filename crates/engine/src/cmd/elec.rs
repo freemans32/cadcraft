@@ -359,6 +359,12 @@ fn put_device(s: &mut Session, p: &DeviceParams, at: Vec2, rotation: f64) -> Res
     Ok(h)
 }
 
+/// Where a device goes: a 600 x 600 luminaire in a false ceiling takes the place of a tile, the others stay where they are put.
+fn device_seat(d: &cadcraft_doc::Drawing, space: &cadcraft_doc::Space, p: &DeviceParams, at: Vec2, rotation: f64) -> (Vec2, f64) {
+    let seat = (p.kind == DeviceKind::Recessed).then(|| d.ceiling_seat(space, at, rotation, 600.0)).flatten();
+    seat.unwrap_or((at, rotation))
+}
+
 /// The size of a device drawn as a box (a board, an inverter, a battery…) typed as `boardHeight`, `boardWidth` and `boardDepth` (mm).
 fn board_size(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     for (key, field) in [("boardHeight", &mut d.board_height_mm), ("boardWidth", &mut d.board_width_mm), ("boardDepth", &mut d.board_depth_mm)] {
@@ -759,7 +765,8 @@ impl Interactive for DeviceAddM {
                 let mut dp = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
                 dp.circuit = self.circuit.clone();
                 let place = self.origin(d, &dp, at);
-                match put_device(s, &dp, place, 0.0) {
+                let (place, turn) = device_seat(d, &s.space(), &dp, place, 0.0);
+                match put_device(s, &dp, place, turn) {
                     Ok(_) => s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() },
                     Err(e) => s.echo(e.to_string()),
                 }
@@ -772,7 +779,8 @@ impl Interactive for DeviceAddM {
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         let Ok(d) = s.doc() else { return Vec::new() };
         let p = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
-        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, self.origin(d, &p, c), 0.0)).unwrap_or_default()
+        let (at, turn) = device_seat(d, &s.space(), &p, self.origin(d, &p, c), 0.0);
+        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, turn)).unwrap_or_default()
     }
 }
 

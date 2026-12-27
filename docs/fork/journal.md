@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 27 décembre
 
+- **Faux plafond** : un luminaire 600 × 600, un diffuseur ou une grille à face carrée se cale sur une dalle de la trame (tournée avec elle), à la pose à la souris, au déplacement et à la copie. Les scripts gardent l'option `ceilingSnap`.
 - **TAB à la pose des appareils électriques** : tous (prises, interrupteurs, plafonniers 600 × 600…) se tiennent par le centre, un coin ou le milieu d'un côté du symbole.
 - **Étiquette d'une CTA** : case « Afficher l'étiquette » dans ses propriétés (nom, débits, fiche à côté ; les repères des piquages restent).
 - **Manchon de régulation** : le module à débit constant (repère MR) porte ce nom partout en français.

@@ -21,11 +21,27 @@ pub(crate) fn transform_entities_quiet(s: &mut Session, hs: &[Handle], m: &Mat3,
     refuse_ole_frames(s, hs, m, copy)?;
     let pairs = clip_pairs(s, hs);
     let spans = mirror_spans(s.doc()?, hs, m);
-    edit_entities(s, hs, copy, &pairs, |e| {
+    let done = edit_entities(s, hs, copy, &pairs, |e| {
         // Of the callers, only grip MIRROR reflects.
         transform_reading_forward(&mut e.kind, m, spans.get(&e.handle).copied());
         e.common.transform_moves(m);
-    })
+    })?;
+    // Moved or copied without turning: what takes the place of a ceiling tile sits on a tile again, once everything has moved (its ceiling may have too).
+    if m.apply(Vec2::new(1.0, 0.0)).dist(m.apply(Vec2::ZERO) + Vec2::new(1.0, 0.0)) < 1e-9
+        && m.apply(Vec2::new(0.0, 1.0)).dist(m.apply(Vec2::ZERO) + Vec2::new(0.0, 1.0)) < 1e-9
+    {
+        let space = s.space();
+        // Only those: taking the drawing to write, even to change nothing, is an undo step.
+        let tiles: Vec<Handle> = done
+            .iter()
+            .copied()
+            .filter(|h| s.doc().ok().and_then(|d| d.entity(*h)).is_some_and(|e| cadcraft_doc::tile_face_mm(e).is_some()))
+            .collect();
+        for h in tiles {
+            s.doc_mut()?.seat_in_ceiling(&space, h)?;
+        }
+    }
+    Ok(done)
 }
 
 /// [`transform_entities_quiet`] reusing pairs a caller computed once for a whole

@@ -135,6 +135,14 @@ pub struct TerminalModel {
 }
 
 impl TerminalModel {
+    /// The side of its face, mm, when it is a square one that can take the place of a ceiling tile: a diffuser or a grille.
+    pub fn square_face_mm(&self) -> Option<f64> {
+        let kind = matches!(self.kind, TerminalKind::SquareCeiling | TerminalKind::Swirl | TerminalKind::Rectangular);
+        (kind && (self.width_mm - self.depth_mm).abs() < 1.0).then_some(self.width_mm)
+    }
+}
+
+impl TerminalModel {
     pub fn validate(&self) -> Result<()> {
         check_name("model", &self.name)?;
         let size = |v: f64| v.is_finite() && v > 0.0 && v <= MAX_TERMINAL_SIZE_MM;
