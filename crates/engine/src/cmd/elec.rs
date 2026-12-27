@@ -684,7 +684,7 @@ struct DeviceAddM {
     kind: DeviceKind,
     circuit: String,
     ask: Option<&'static str>,
-    /// The point of a sized symbol (a distribution board) the cursor holds: Tab goes round them.
+    /// The point of the symbol the cursor holds (its centre, its corners, the middles of its sides): Tab goes round them.
     anchor: super::Anchor,
 }
 
@@ -693,11 +693,16 @@ impl DeviceAddM {
         DeviceAddM { kind: s.last_used.device.kind, circuit: s.last_used.device.circuit.clone(), ask: None, anchor: super::Anchor::CENTRE }
     }
     /// Where the symbol's centre is when the cursor holds its anchor at `at`.
-    fn origin(&self, p: &DeviceParams, at: Vec2) -> Vec2 {
-        match p.footprint_mm() {
-            Some((w, d)) => self.anchor.origin_for(at, p.units, w, d, false, 0.0),
-            None => at,
+    fn origin(&self, d: &cadcraft_doc::Drawing, p: &DeviceParams, at: Vec2) -> Vec2 {
+        if self.anchor == super::Anchor::CENTRE {
+            return at;
         }
+        // The box of what is drawn, its label left out: a symbol is not always centred on its place.
+        let symbol = p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, Vec2::ZERO, 0.0)).unwrap_or_default();
+        let drawn = symbol.iter().filter(|e| !matches!(e.kind, cadcraft_doc::EntityKind::Text(_)));
+        let b = drawn.fold(cadcraft_geom::Bounds2::EMPTY, |b, e| b.union(&cadcraft_doc::entity_bounds(d, e, 0)));
+        let held = b.center() + Vec2::new(f64::from(self.anchor.x) * b.width() / 2.0, f64::from(self.anchor.y) * b.height() / 2.0);
+        if held.is_finite() { at - held } else { at }
     }
     fn settings(&self, s: &mut Session) {
         s.echo(format!("Current settings: Type = {}, Circuit = {}", self.kind.name(), if self.circuit.is_empty() { "-" } else { &self.circuit }));
@@ -712,10 +717,8 @@ impl Interactive for DeviceAddM {
         self.settings(s);
         Ok(Step::Continue)
     }
-    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
-        let d = s.doc().ok()?;
-        let sized = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d)).footprint_mm().is_some();
-        (self.ask.is_none() && sized).then(|| {
+    fn cycle_alignment(&mut self, _s: &mut Session) -> Option<String> {
+        self.ask.is_none().then(|| {
             self.anchor = self.anchor.next();
             format!("Insertion point = {}", self.anchor.name())
         })
@@ -755,7 +758,8 @@ impl Interactive for DeviceAddM {
                 let d = s.doc()?;
                 let mut dp = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
                 dp.circuit = self.circuit.clone();
-                match put_device(s, &dp, self.origin(&dp, at), 0.0) {
+                let place = self.origin(d, &dp, at);
+                match put_device(s, &dp, place, 0.0) {
                     Ok(_) => s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() },
                     Err(e) => s.echo(e.to_string()),
                 }
@@ -768,7 +772,7 @@ impl Interactive for DeviceAddM {
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         let Ok(d) = s.doc() else { return Vec::new() };
         let p = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
-        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, self.origin(&p, c), 0.0)).unwrap_or_default()
+        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, self.origin(d, &p, c), 0.0)).unwrap_or_default()
     }
 }
 

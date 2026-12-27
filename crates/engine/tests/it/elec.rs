@@ -348,10 +348,10 @@ fn a_power_or_lighting_cable_under_1_5_mm2_of_copper_is_told_and_a_signal_cable_
 }
 
 #[test]
-fn tab_changes_the_point_of_a_distribution_board_the_cursor_holds_but_not_of_a_socket() {
+fn tab_changes_the_point_of_the_symbol_the_cursor_holds() {
     let mut s = metric();
     s.cmdline("elecdeviceadd").unwrap();
-    assert!(!s.cycle_alignment(), "a socket is only a point: nothing to choose");
+    assert!(s.cycle_alignment(), "a socket is held by the points of its symbol too");
     s.cmdline("Type").unwrap();
     s.cmdline("distributionBoard").unwrap();
     assert!(s.cycle_alignment(), "a board is a box in plan");
@@ -367,8 +367,8 @@ fn tab_changes_the_point_of_a_distribution_board_the_cursor_holds_but_not_of_a_s
             _ => None,
         })
         .expect("the board");
-    // The right of the board's middle is on the cursor: the board lies to its left.
-    assert!(at.x < 5000.0 && (at.y - 5000.0).abs() < 1e-6, "{at:?}");
+    // Two presses of Tab: the board's front left corner is on the cursor, so the board lies behind it and to its right.
+    assert!(at.x > 5000.0 && at.y > 5000.0, "{at:?}");
 }
 
 #[test]

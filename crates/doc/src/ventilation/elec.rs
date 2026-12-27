@@ -941,19 +941,6 @@ impl DeviceParams {
         self.kind.default_pv_input().map(|d| self.pv_input.clone().unwrap_or(d))
     }
 
-    /// The size of the symbol in plan, width by depth, mm; `None` for a symbol that is only a point on the wall or the ceiling.
-    pub fn footprint_mm(&self) -> Option<(f64, f64)> {
-        match self.kind {
-            DeviceKind::Emergency => Some((340.0, 200.0)),
-            DeviceKind::ExitSign => Some((400.0, 200.0)),
-            k if k.default_box_mm().is_some() => {
-                let (_, w, d) = self.board_mm();
-                Some((w, d))
-            }
-            _ => None,
-        }
-    }
-
     /// The height, width and depth of a device drawn as a box, mm (a point symbol gets a board's usual size). In the block, the box is
     /// centred on the origin, its back towards +y and its front, the side it is worked from, towards -y (the label's side); its underside
     /// is at [`DeviceParams::height_mm`].
