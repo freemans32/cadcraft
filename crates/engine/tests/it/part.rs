@@ -340,3 +340,15 @@ fn a_pre_insulated_coil_adds_no_lagging_and_stops_at_seven_eighths() {
     assert_eq!(lagged(&s), 0.0);
     assert!(s.execute("pipeedit", &json!({"handle": h, "gas": "1 1/8", "preInsulated": true})).is_err());
 }
+
+#[test]
+fn press_tube_comes_in_bars_joined_by_couplings() {
+    let mut s = metric();
+    for material in ["stainlessPress", "multilayer"] {
+        s.execute("pipeadd", &json!({"points": [[0, 0], [14000, 0]], "service": "hotWater", "material": material})).unwrap();
+    }
+    let t = s.doc().unwrap().takeoff("").unwrap();
+    let couplings: Vec<_> = t.fittings.iter().filter(|f| f.name == "Sleeve").collect();
+    assert_eq!(couplings.len(), 1, "{:?}", t.fittings);
+    assert_eq!((couplings[0].count, couplings[0].size.starts_with("Inox")), (2, true), "{couplings:?}");
+}

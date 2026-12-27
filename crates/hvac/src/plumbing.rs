@@ -29,6 +29,14 @@ const COPPER: [(f64, f64); 10] =
 /// EN 12201.
 const PEX: [(f64, f64); 6] = [(12.0, 1.1), (16.0, 1.5), (20.0, 1.9), (25.0, 2.3), (32.0, 2.9), (40.0, 3.7)];
 const PE: [(f64, f64); 9] = [(20.0, 1.9), (25.0, 2.3), (32.0, 2.9), (40.0, 3.7), (50.0, 4.6), (63.0, 5.8), (75.0, 6.8), (90.0, 8.2), (110.0, 10.0)];
+/// Stainless press tube, and the pressure plastics (PVC 16 bar, PVC-C, PP-R 20 bar): the usual series, to be confirmed on the maker's sheet.
+const STAINLESS: [(f64, f64); 10] =
+    [(15.0, 1.0), (18.0, 1.0), (22.0, 1.2), (28.0, 1.2), (35.0, 1.5), (42.0, 1.5), (54.0, 1.5), (76.1, 2.0), (88.9, 2.0), (108.0, 2.0)];
+const PVC_PRESSURE: [(f64, f64); 9] =
+    [(20.0, 1.5), (25.0, 1.9), (32.0, 2.4), (40.0, 3.0), (50.0, 3.7), (63.0, 4.7), (75.0, 5.6), (90.0, 6.7), (110.0, 8.1)];
+const CPVC: [(f64, f64); 7] = [(16.0, 1.8), (20.0, 2.3), (25.0, 2.8), (32.0, 3.6), (40.0, 4.5), (50.0, 5.6), (63.0, 7.0)];
+const PPR: [(f64, f64); 9] =
+    [(20.0, 3.4), (25.0, 4.2), (32.0, 5.4), (40.0, 6.7), (50.0, 8.3), (63.0, 10.5), (75.0, 12.5), (90.0, 15.0), (110.0, 18.3)];
 const PVC: [(f64, f64); 13] = [
     (32.0, 3.2),
     (40.0, 3.2),
@@ -60,10 +68,27 @@ pub enum SupplyTube {
     Pex,
     /// Polyethylene, for the connection laid outdoors.
     Pe,
+    /// Stainless steel joined by press fittings.
+    Stainless,
+    /// Glued PVC for cold water under pressure.
+    PvcPressure,
+    /// Chlorinated PVC (PVC-C, "HTA"), glued, for hot water too.
+    Cpvc,
+    /// Welded polypropylene (PP-R).
+    Ppr,
 }
 
 impl SupplyTube {
-    pub const ALL: [SupplyTube; 4] = [SupplyTube::Multilayer, SupplyTube::Copper, SupplyTube::Pex, SupplyTube::Pe];
+    pub const ALL: [SupplyTube; 8] = [
+        SupplyTube::Multilayer,
+        SupplyTube::Copper,
+        SupplyTube::Pex,
+        SupplyTube::Pe,
+        SupplyTube::Stainless,
+        SupplyTube::PvcPressure,
+        SupplyTube::Cpvc,
+        SupplyTube::Ppr,
+    ];
 }
 
 /// How often the fixtures of a building are used: K of the waste water flow.
@@ -108,6 +133,10 @@ pub(crate) fn tubes(tube: SupplyTube) -> &'static [(f64, f64)] {
         SupplyTube::Copper => &COPPER,
         SupplyTube::Pex => &PEX,
         SupplyTube::Pe => &PE,
+        SupplyTube::Stainless => &STAINLESS,
+        SupplyTube::PvcPressure => &PVC_PRESSURE,
+        SupplyTube::Cpvc => &CPVC,
+        SupplyTube::Ppr => &PPR,
     }
 }
 

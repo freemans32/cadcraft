@@ -658,6 +658,8 @@ impl PipeParams {
                     PipeMaterial::Steel => return format!("DN{:.0}", self.dn_mm),
                     PipeMaterial::Copper => "Cu",
                     PipeMaterial::Multilayer => "MC",
+                    PipeMaterial::StainlessPress => "Inox",
+                    PipeMaterial::ZincPress => "Zn",
                 };
                 // "Cu 22×1": a tube of the table with its wall.
                 match self.material.closest(self.dn_mm).filter(|s| (s.0 - self.dn_mm).abs() < 0.05) {

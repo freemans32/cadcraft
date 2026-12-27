@@ -19,7 +19,11 @@ fn tube_label(t: SupplyTube) -> &'static str {
         SupplyTube::Multilayer => "Multilayer tube",
         SupplyTube::Copper => "Copper tube",
         SupplyTube::Pex => "PEX tube",
-        SupplyTube::Pe => "PE pipe (outdoors)",
+        SupplyTube::Pe => "HDPE pipe (outdoors)",
+        SupplyTube::Stainless => "Stainless press tube",
+        SupplyTube::PvcPressure => "Pressure PVC (glued)",
+        SupplyTube::Cpvc => "PVC-C (hot water)",
+        SupplyTube::Ppr => "PP-R (welded)",
     }
 }
 
@@ -28,6 +32,8 @@ pub(super) fn material_label(m: PipeMaterial) -> &'static str {
         PipeMaterial::Steel => "Steel pipe",
         PipeMaterial::Copper => "Copper tube",
         PipeMaterial::Multilayer => "Multilayer tube",
+        PipeMaterial::StainlessPress => "Stainless press tube",
+        PipeMaterial::ZincPress => "Zinc plated steel press tube",
     }
 }
 

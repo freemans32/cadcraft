@@ -64,6 +64,12 @@ impl WaterTemperature {
     }
 }
 
+/// The length of a bar of press tube, m.
+pub const PRESS_BAR_M: f64 = 6.0;
+/// Zinc plated carbon steel press tube, outer diameter and wall, mm: the usual series, to be confirmed on the maker's sheet.
+const ZINC_PRESS: [(f64, f64); 10] =
+    [(15.0, 1.2), (18.0, 1.2), (22.0, 1.5), (28.0, 1.5), (35.0, 1.5), (42.0, 1.5), (54.0, 1.5), (76.1, 2.0), (88.9, 2.0), (108.0, 2.0)];
+
 /// What the pipes of a heating or chilled water network are made of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,10 +78,20 @@ pub enum PipeMaterial {
     Steel,
     Copper,
     Multilayer,
+    /// Stainless steel tube joined by press fittings, sold in bars.
+    StainlessPress,
+    /// Zinc plated carbon steel tube joined by press fittings, for closed circuits, sold in bars.
+    ZincPress,
 }
 
 impl PipeMaterial {
-    pub const ALL: [PipeMaterial; 3] = [PipeMaterial::Steel, PipeMaterial::Copper, PipeMaterial::Multilayer];
+    pub const ALL: [PipeMaterial; 5] =
+        [PipeMaterial::Steel, PipeMaterial::Copper, PipeMaterial::Multilayer, PipeMaterial::StainlessPress, PipeMaterial::ZincPress];
+
+    /// Whether the tube is bought in straight bars ([`PRESS_BAR_M`]) joined end to end by couplings.
+    pub fn comes_in_bars(self) -> bool {
+        matches!(self, PipeMaterial::StainlessPress | PipeMaterial::ZincPress)
+    }
 
     pub fn is_steel(&self) -> bool {
         *self == PipeMaterial::Steel
@@ -83,11 +99,14 @@ impl PipeMaterial {
 
     /// Its sizes: the one written (the nominal diameter of a steel pipe, the outer one of a tube), the outer diameter and the wall, mm.
     pub fn sizes(self) -> Vec<(f64, f64, f64)> {
-        let tubes = |t| crate::plumbing::tubes(t).iter().map(|(od, wall)| (*od, *od, *wall)).collect();
+        let of = |t: &[(f64, f64)]| t.iter().map(|(od, wall)| (*od, *od, *wall)).collect();
+        let tubes = |t| of(crate::plumbing::tubes(t));
         match self {
             PipeMaterial::Steel => STEEL_PIPES.to_vec(),
             PipeMaterial::Copper => tubes(crate::SupplyTube::Copper),
             PipeMaterial::Multilayer => tubes(crate::SupplyTube::Multilayer),
+            PipeMaterial::StainlessPress => tubes(crate::SupplyTube::Stainless),
+            PipeMaterial::ZincPress => of(&ZINC_PRESS),
         }
     }
 
@@ -108,7 +127,7 @@ impl PipeMaterial {
 
     /// Roughness of the inside, mm.
     pub fn roughness_mm(self) -> f64 {
-        if self.is_steel() { STEEL_ROUGHNESS_MM } else { crate::plumbing::SMOOTH_MM }
+        if matches!(self, PipeMaterial::Steel | PipeMaterial::ZincPress) { STEEL_ROUGHNESS_MM } else { crate::plumbing::SMOOTH_MM }
     }
 }
 
