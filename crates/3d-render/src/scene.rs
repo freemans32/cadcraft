@@ -324,6 +324,21 @@ impl Looks {
             let real = if on_wall { looks.face_near(floor_of(d, e), at, BESIDE_MM / mm, Vec2::ZERO).map_or(at, |f| f.0) } else { at };
             looks.drops.push((at, real, level));
         }
+        // A board is wide: a cable that stops by either side of it goes to it too.
+        let sides: Vec<_> = d
+            .model
+            .iter()
+            .filter_map(|e| {
+                let EntityKind::Insert(i) = &e.kind else { return None };
+                let v = device_of(e).filter(|v| v.kind == DeviceKind::Panel)?;
+                let at = i.insert.xy();
+                let half = Vec2::new(i.rotation.cos(), i.rotation.sin()) * (v.board_mm().1 / 2.0 / mm);
+                let &(_, real, level) = looks.drops.iter().find(|q| q.0 == at)?;
+                Some([(at + half, real, level), (at - half, real, level)])
+            })
+            .flatten()
+            .collect();
+        looks.drops.extend(sides);
         looks
     }
 

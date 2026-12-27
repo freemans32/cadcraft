@@ -1376,3 +1376,20 @@ fn a_cable_comes_down_to_the_unit_it_stops_over() {
     assert!(low(to_shutter) < low(passes) - 50.0, "down to the shutter box: {}", low(to_shutter));
     assert!(low(to_heater) < low(passes) - 500.0, "down to the water heater: {}", low(to_heater));
 }
+
+#[test]
+fn a_cable_that_stops_by_the_side_of_a_board_goes_to_it() {
+    use cadcraft_doc::{CableParams, CableUsage, DeviceKind, DeviceParams, HvacUnits};
+    let mut d = Drawing::new_metric();
+    let u = HvacUnits::of(&d);
+    let board = DeviceParams::new(DeviceKind::Panel, "TD1", u);
+    d.add_device(&Space::Model, Common::default(), &board, Vec2::ZERO, 0.0).unwrap();
+    let mut cable = |end: f64| {
+        let c = CableParams::new("C1", CableUsage::Power, u);
+        d.add_cable(&Space::Model, Common::default(), c, Vec2::new(end, -2000.0), Vec2::new(end, -200.0)).unwrap()
+    };
+    let (by, away) = (cable(250.0), cable(1500.0));
+    let s = Scene::of_model(&d);
+    let low = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min);
+    assert!(low(by) < low(away) - 500.0, "{} {}", low(by), low(away));
+}
