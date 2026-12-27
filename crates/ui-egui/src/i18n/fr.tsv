@@ -2115,7 +2115,6 @@
 	Water pipes	Tuyaux d'eau
 	Condensate drains	Évacuations de condensats
 	Ducts and fresh air	Gaines et air neuf
-	Two pipes: liquid and gas, copper, outer diameters in mm (inch sizes are the same pipes: 6.4 = 1/4, 9.5 = 3/8, 12.7 = 1/2, 15.9 = 5/8, 19.1 = 3/4).	Deux tubes : liquide et gaz, en cuivre, diamètres extérieurs en mm (les pouces sont les mêmes tubes : 6,4 = 1/4, 9,5 = 3/8, 12,7 = 1/2, 15,9 = 5/8, 19,1 = 3/4).
 	A, B, C: from the outdoor unit to the first branch, by the total capacity of the outdoor units (HP).	A, B, C : de l'unité extérieure au premier branchement, selon la puissance totale des unités extérieures (CV).
 	D: between branches, by the capacity index of everything downstream (about ten times the cooling kW); never larger than the pipe A.	D : entre branchements, selon l'indice de capacité de tout ce qui est en aval (environ dix fois les kW froid) ; jamais plus gros que le tube A.
 	E: into one indoor unit, the connection size of that unit. F, G: a branch-selector box and the units behind it.	E : vers une unité intérieure, au diamètre de raccordement de cette unité. F, G : une boîte de détente et les unités derrière elle.
@@ -7104,3 +7103,7 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	Then click where it goes on the plan.	Cliquez ensuite à sa place sur le plan.
 	Place	Poser
 	Show label	Afficher l'étiquette
+	Two pipes: liquid and gas, copper. Diameters are outer ones; the same pipe in millimetres and inches: 6.4 = 1/4, 9.5 = 3/8, 12.7 = 1/2, 15.9 = 5/8, 19.1 = 3/4.	Deux tubes : liquide et gaz, en cuivre. Les diamètres sont extérieurs ; le même tube en millimètres et en pouces : 6,4 = 1/4, 9,5 = 3/8, 12,7 = 1/2, 15,9 = 5/8, 19,1 = 3/4.
+	Diameters	Diamètres
+	Millimetres	Millimètres
+	Pipe ⌀	⌀ du tube

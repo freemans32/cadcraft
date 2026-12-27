@@ -188,6 +188,8 @@ pub struct UiState {
     /// Which sections of the Architecture and HVAC tabs are open ([`sections`]).
     #[serde(skip)]
     pub sections: sections::Sections,
+    /// The refrigerant charts show their diameters in millimetres, not inches.
+    pub chart_mm: bool,
     /// The format Save As suggests: "dxf" or "dwg", for new drawings and opened files alike.
     pub save_format: SaveFormat,
     /// The version ("2000" … "2018") Save As and Export write DXF and DWG files in, for every
@@ -267,6 +269,7 @@ impl Default for UiState {
             show_status_bar: true,
             show_command_line: true,
             show_viewcube: true,
+            chart_mm: false,
             show_layer_list: false,
             system_cursor: false,
             toolset_tab: "Drafting".into(),
