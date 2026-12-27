@@ -182,7 +182,7 @@ pub(in crate::cmd) fn guess(name: &str) -> &'static str {
         "transferTerminal"
     } else if has(&["débit variable", "debit variable", "=vav"]) {
         "vavBox"
-    } else if has(&["débit constant", "debit constant"]) {
+    } else if has(&["débit constant", "debit constant", "manchon de régulation", "manchon de regulation"]) {
         "constantFlow"
     } else if has(&["registre motoris", "motorised damper", "motorized damper"]) {
         "motorDamper"

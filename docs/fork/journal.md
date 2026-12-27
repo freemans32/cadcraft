@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 27 décembre
+
+- **Manchon de régulation** : le module à débit constant (repère MR) porte ce nom partout en français.
+
 ## 26 décembre
 
 - **Petites unités intérieures** : 1,7 et 2,2 kW de froid (les tailles « 15 » et « 20 » des systèmes à débit de réfrigérant variable, ce qu'on appelle 1,5 et 2,0) en mural et en cassette 600×600 ; les gainables les avaient déjà. Cotes reprises de la taille voisine.

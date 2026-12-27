@@ -885,7 +885,7 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "hood" => "Sortie couverte",
         "motorDamper" => "Registre motorisé",
         "vavBox" => "Boîte à débit variable",
-        "constantFlow" => "Module à débit constant",
+        "constantFlow" => "Manchon de régulation",
         "Hood with bird mesh" => "Capot avec grillage anti-volatiles",
         "Gooseneck" => "Col de cygne",
         "Roof cap" => "Chapeau de toiture",
