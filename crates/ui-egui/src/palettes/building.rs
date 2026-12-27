@@ -352,7 +352,12 @@ fn start_distribution(app: &mut CadApp, units: bool) {
     app.cmdline("Distribute");
 }
 
+const SEARCH_TIP: &str = "Type a name (\"water heater\", \"socket\") and press Enter: the element is ready to be put.";
+
 fn charts_row(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
+    if row_tip(ui, crate::i18n::t("Find a Tool"), crate::i18n::t(SEARCH_TIP), None, false, thumbs::paint_quantities) {
+        *start = Some("ui.toolsearch");
+    }
     if row_tip(ui, crate::i18n::t("Design Charts"), crate::i18n::t(CHARTS_TIP), None, false, thumbs::paint_quantities) {
         *start = Some("ui.charts");
     }

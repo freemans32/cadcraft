@@ -66,6 +66,7 @@ pub mod heatloaddlg;
 pub mod heatparts;
 mod stepsline;
 pub mod titleblockdlg;
+pub mod toolsearch;
 pub mod wallstyledlg;
 // The Find and Replace window behind the FIND command.
 pub mod arraydlg;
@@ -553,6 +554,8 @@ pub struct CadApp {
     pub takeoff_store: takeoffdlg::Store,
     /// The design charts window while open ([`chartsdlg`]).
     pub charts_dlg: Option<chartsdlg::ChartsState>,
+    /// The tool search while open ([`toolsearch`]).
+    pub tool_search: Option<toolsearch::SearchState>,
     /// The Electrical Quantities window while open ([`elecdlg`]).
     pub elec_dlg: Option<elecdlg::ElecDlgState>,
     /// The Title Block dialog while open ([`titleblockdlg`]).
@@ -725,6 +728,7 @@ impl CadApp {
             convert_store: Default::default(),
             takeoff_store: Default::default(),
             charts_dlg: None,
+            tool_search: None,
             elec_dlg: None,
             title_dlg: None,
             ctrl_dlg: None,

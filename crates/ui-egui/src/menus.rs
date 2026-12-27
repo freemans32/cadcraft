@@ -96,6 +96,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.saveas.pick", "Save As (file picker)", &[], None),
     ("ui.sample", "Open Sample Drawing", &["Help", "Open Sample Drawing"], None),
     ("ui.charts", "Design Charts", &["Help", "Design Charts"], None),
+    ("ui.toolsearch", "Find a Tool", &["Tools", "Find a Tool"], Some("Cmd+Shift+F")),
     ("ui.toggle.toolsets", "Tool Sets", &["Window", "Tool Sets"], Some("Cmd+3")),
     ("ui.panel.properties", "Properties Inspector", &["Window", "Properties Inspector"], Some("Cmd+1")),
     ("ui.panel.layers", "Layers Palette", &["Window", "Layers Palette"], None),
@@ -623,6 +624,10 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             .unwrap_or(Ok(Value::Null))
         }
         "qsave" if no_path => return user_qsave(app),
+        "ui.toolsearch" => {
+            crate::toolsearch::open(app);
+            Ok(Value::Null)
+        }
         "ui.charts" => {
             crate::chartsdlg::open(app);
             Ok(Value::Null)
@@ -1150,6 +1155,7 @@ pub(crate) fn builtin_shortcuts() -> Vec<(egui::KeyboardShortcut, &'static str)>
         (sc(cmd, Key::P), "plot"),
         (sc(cmd, Key::A), "selectall"),
         (sc(cmd, Key::F), "ui.dialog.find"),
+        (sc(cmd_shift, Key::F), "ui.toolsearch"),
         (sc(cmd_shift, Key::C), "copybase"),
         (sc(cmd, Key::C), "copyclip"),
         (sc(cmd, Key::X), "cutclip"),

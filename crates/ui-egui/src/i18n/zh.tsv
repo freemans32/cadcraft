@@ -2451,3 +2451,4 @@ menu	View	视图
 	Click the shutter in the list: every window selected takes it, and every door taken with them.	在列表中点击百叶窗：所有选中的窗户以及一起选中的门都会装上。
 	With nothing selected, the shutter goes to the windows placed next.	未选择任何对象时，百叶窗用于随后放置的窗户。
 	How far it is open and the height of its box are set in the properties of the window; "No shutter" takes it away.	开启程度和卷帘盒高度在窗户特性中设置；“无百叶窗”可将其移除。
+	Find a Tool	查找工具
