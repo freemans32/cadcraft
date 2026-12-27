@@ -1347,10 +1347,32 @@ fn a_cable_comes_down_to_the_unit_it_stops_over() {
     };
     let (feeds, passes) = (cable(0.0, 5000.0), cable(0.0, 2000.0));
     let to_heater = cable(9000.0, 12000.0);
+    let to_shutter = cable(20000.0, 22000.0);
+    {
+        use cadcraft_doc::{OpeningKind, OpeningParams, ShutterKind, WallJustification, WallParams, WallUnits, standard_wall_styles};
+        let units = WallUnits { mm_per_unit: 1.0, metric_patterns: true };
+        let wall = WallParams {
+            style: standard_wall_styles().remove(0),
+            path: vec![Vec2::new(21000.0, 0.0), Vec2::new(24000.0, 0.0)],
+            closed: false,
+            bulges: Vec::new(),
+            justification: WallJustification::Center,
+            height: 2800.0,
+            units,
+            joints: Default::default(),
+            start_free: false,
+            end_free: false,
+        };
+        d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+        let mut window = OpeningParams::new(OpeningKind::Window, units);
+        window.shutter = Some(ShutterKind::RollerLintel);
+        d.add_opening(&Space::Model, Common::default(), &window, Vec2::new(22000.0, 0.0), 0.0).unwrap();
+    }
     let heater = cadcraft_doc::SanitaryParams::new(cadcraft_doc::SanitaryKind::WaterHeater, u);
     d.add_sanitary(&Space::Model, Common::default(), &heater, Vec2::new(12000.0, 0.0), 0.0).unwrap();
     let s = Scene::of_model(&d);
     let low = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min);
     assert!(low(feeds) < low(passes) - 500.0, "{} {}", low(feeds), low(passes));
+    assert!(low(to_shutter) < low(passes) - 50.0, "down to the shutter box: {}", low(to_shutter));
     assert!(low(to_heater) < low(passes) - 500.0, "down to the water heater: {}", low(to_heater));
 }

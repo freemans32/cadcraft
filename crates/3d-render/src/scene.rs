@@ -254,6 +254,12 @@ fn fed(e: &Entity, mounts: &Mounts) -> Option<(f64, f64, f64)> {
         Some((f.width_mm, f.depth_mm * 2.0, f.bottom_mm.unwrap_or(f.kind.default_bottom_mm()) + tall))
     } else if let Some(p) = part_of(e).filter(|p| matches!(p.kind, P::Pump | P::DoublePump | P::ControlValve | P::ThreeWayValve | P::PicValve)) {
         Some((p.length_mm, p.width_mm, under() + part_height(&p)))
+    } else if let Some((o, head)) = opening_of(e).and_then(|o| o.shutter_box_height_mm().map(|b| (o.sill_mm + o.height_mm + b, o)).map(|(h, o)| (o, h))) {
+        // A shutter's motor is in its box, over the window.
+        Some((o.width_mm, (o.left_mm + o.right_mm) * 2.0, head))
+    } else if let Some(p) = elevator_of(e) {
+        // A lift with no machine room is fed on top of its car.
+        Some((p.car_width_mm * 2.0, p.car_depth_mm * 2.0, p.elevation_mm + p.car_height_mm))
     } else {
         let a = mounts.accessories.get(&e.handle).filter(|a| matches!(a.kind, A::MotorDamper | A::FireDamper))?;
         Some((a.length_mm, a.diameter_mm, under() + a.diameter_mm))
