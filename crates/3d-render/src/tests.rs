@@ -1331,3 +1331,22 @@ fn special_plasterboard_shows_its_colour_on_its_own_side() {
     // Not one of them wholly outside the room (a mitre's hidden face may straddle the wall).
     assert!(!faces.is_empty() && faces.iter().all(|t| t.p.iter().any(|p| inside(*p))), "inside the room only: {}", faces.len());
 }
+
+#[test]
+fn a_cable_comes_down_to_the_unit_it_stops_over() {
+    use cadcraft_doc::{CableParams, CableUsage, EquipmentKind, EquipmentParams, HvacUnits, standard_equipment_models};
+    let mut d = Drawing::new_metric();
+    let u = HvacUnits::of(&d);
+    let m = standard_equipment_models().into_iter().find(|m| m.kind == EquipmentKind::VrfOutdoor).unwrap();
+    let mut q = EquipmentParams::from_model(&m, "GE1", u);
+    q.height_mm = 1200.0;
+    d.add_equipment(&Space::Model, Common::default(), &q, Vec2::new(5000.0, 0.0), 0.0).unwrap();
+    let mut cable = |from: f64, to: f64| {
+        let c = CableParams::new("C1", CableUsage::Power, u);
+        d.add_cable(&Space::Model, Common::default(), c, Vec2::new(from, 0.0), Vec2::new(to, 0.0)).unwrap()
+    };
+    let (feeds, passes) = (cable(0.0, 5000.0), cable(0.0, 2000.0));
+    let s = Scene::of_model(&d);
+    let low = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min);
+    assert!(low(feeds) < low(passes) - 500.0, "{} {}", low(feeds), low(passes));
+}

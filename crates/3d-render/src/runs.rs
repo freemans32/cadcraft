@@ -509,7 +509,7 @@ impl Scene {
         &mut self,
         p: &CableParams,
         ends: (Vec2, Vec2),
-        (drops, lying): (&[(Vec2, Vec2, f64)], &[(f64, f64, f64)]),
+        (drops, units, lying): (&[(Vec2, Vec2, f64)], &[(Vec2, f64, Vec2, f64)], &[(f64, f64, f64)]),
         mm: f64,
         ink: (Ink, Handle),
     ) {
@@ -546,6 +546,14 @@ impl Scene {
                 if (u(*level) - z).abs() > u(20.0) {
                     self.carry(&[at(real.to3(z)), at(real.to3(u(*level)))], &section, true, ink);
                 }
+            } else if let Some(&(_, _, _, top)) = units.iter().find(|(c, turn, half, _)| {
+                // Over a unit, or just beside it: down to its top.
+                let from = end - *c;
+                let (s, k) = turn.sin_cos();
+                (from.x * k + from.y * s).abs() <= half.x + u(250.0) && (from.y * k - from.x * s).abs() <= half.y + u(250.0)
+            }) && u(top) < z - u(20.0)
+            {
+                self.carry(&[at(end.to3(z)), at(end.to3(u(top)))], &section, true, ink);
             }
         }
     }

@@ -216,6 +216,8 @@ pub(crate) struct Looks {
     walls: HashMap<i64, Vec<[Vec2; 4]>>,
     /// The electrical and control devices a cable may go to: where their symbol is, where they really are, and their height, mm.
     drops: Vec<(Vec2, Vec2, f64)>,
+    /// The units a cable may feed: centre and turn, half sizes (drawing units), how high their top is (mm).
+    units: Vec<(Vec2, f64, Vec2, f64)>,
     /// The ends of the rectangular ducts, for the reducers that meet them.
     joined: Vec<DuctEnd>,
     /// How much higher its two ends are than where a drain lets out, mm.
@@ -262,7 +264,7 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), joined: Vec::new(), rises, mounts, trays: trays(d) };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, mounts, trays: trays(d) };
         for (p, a, b) in d.model.iter().filter_map(|e| d.duct_ends(e.handle)).filter(|r| r.0.shape == cadcraft_doc::DuctShape::Rectangular) {
             looks.joined.extend([a, b].map(|at| (at, p.width_mm, p.height_mm)));
         }
@@ -270,6 +272,13 @@ impl Looks {
             let EntityKind::Insert(i) = &e.kind else { continue };
             if let Some(m) = looks.mounts.devices.get(&e.handle) {
                 looks.drops.push((i.insert.xy(), m.at, m.top_mm + 60.0));
+                continue;
+            }
+            let unit = equipment_of(e)
+                .map(|q| (q.length_mm, q.width_mm, equipment_low(&q) + q.height_mm))
+                .or_else(|| ahu_of(e).map(|a| (a.width_mm, a.depth_mm, { let (tall, z0) = unit_place(&a); z0 + tall })));
+            if let Some((long, wide, top)) = unit {
+                looks.units.push((i.insert.xy(), i.rotation, Vec2::new(long, wide) / 2.0 / mm, top));
                 continue;
             }
             let device = device_of(e).map(|v| match v.kind {
@@ -893,7 +902,7 @@ impl Scene {
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
             self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
-            self.cable(&p, (a, b), (&looks.drops, &lying(&looks.trays, floor_of(d, e), (a, b))), mm, (k, h));
+            self.cable(&p, (a, b), (&looks.drops, &looks.units, &lying(&looks.trays, floor_of(d, e), (a, b))), mm, (k, h));
         } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");
