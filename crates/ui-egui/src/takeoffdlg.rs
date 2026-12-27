@@ -360,7 +360,13 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                 .map(|d| {
                     vec![
                         air(d.air).to_string(),
-                        crate::i18n::t(if d.flexible { "Flexible" } else { "Rigid" }).to_string(),
+                        crate::i18n::t(match d.material() {
+                            "rigid" => "Rigid",
+                            "flexible" => "Flexible",
+                            "acoustic 25 mm" => "Acoustic 25 mm",
+                            _ => "Acoustic 50 mm",
+                        })
+                        .to_string(),
                         d.section.clone(),
                         opt(d.altitude_m),
                         d.count.to_string(),

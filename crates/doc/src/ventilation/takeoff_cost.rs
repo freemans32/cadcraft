@@ -82,7 +82,7 @@ impl Takeoff {
         let mut ducts: BTreeMap<String, f64> = BTreeMap::new();
         let mut insulated = 0.0;
         for d in &self.ducts {
-            let name = if d.flexible { format!("{} (flexible)", d.section) } else { d.section.clone() };
+            let name = if d.flexible { format!("{} ({})", d.section, d.material()) } else { d.section.clone() };
             *ducts.entry(name).or_default() += d.length_m;
             if settings.insulated_air.contains(&d.air) && !d.flexible {
                 insulated += d.area_m2;

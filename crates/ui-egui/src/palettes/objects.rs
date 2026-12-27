@@ -3496,18 +3496,41 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
     });
     // The insulation: none, round the duct (outside) or lining it (inside), and how thick.
     let insulation = shared(&ds.iter().map(|p| p.insulation.map(|i| i.side)).collect::<Vec<_>>());
-    prop_row(ui, "Insulation", |ui| {
-        let shown = match insulation {
-            None => VARIES,
-            Some(None) => "None",
-            Some(Some(cadcraft_doc::InsulationSide::Outside)) => "Outside",
-            Some(Some(cadcraft_doc::InsulationSide::Inside)) => "Inside",
-        };
-        if let Some(c) = choice(ui, shown, &[("none", "None"), ("outside", "Outside"), ("inside", "Inside")]) {
-            action = edit("insulation", json!(c));
-        }
-    });
-    if ds.iter().all(|p| p.insulation.is_some()) {
+    let acoustic = shared(&ds.iter().map(|p| p.acoustic_mm()).collect::<Vec<_>>());
+    if flexible == Some(true) {
+        // A flexible duct insulated is an acoustic duct: a blanket of 25 or 50 mm, or none.
+        prop_row(ui, "Acoustic duct", |ui| {
+            let shown = match acoustic {
+                None => VARIES,
+                Some(None) => "None",
+                Some(Some(t)) if t > 37.5 => "50 mm",
+                Some(Some(_)) => "25 mm",
+            };
+            match choice(ui, shown, &[("none", "None"), ("25", "25 mm"), ("50", "50 mm")]) {
+                Some("none") => action = edit("insulation", json!("none")),
+                Some(t) => {
+                    action = Some((
+                        "ductedit",
+                        json!({ "handles": ids, "insulation": "outside", "insulationThickness": if t == "50" { 50.0 } else { 25.0 } }),
+                    ))
+                }
+                None => {}
+            }
+        });
+    } else {
+        prop_row(ui, "Insulation", |ui| {
+            let shown = match insulation {
+                None => VARIES,
+                Some(None) => "None",
+                Some(Some(cadcraft_doc::InsulationSide::Outside)) => "Outside",
+                Some(Some(cadcraft_doc::InsulationSide::Inside)) => "Inside",
+            };
+            if let Some(c) = choice(ui, shown, &[("none", "None"), ("outside", "Outside"), ("inside", "Inside")]) {
+                action = edit("insulation", json!(c));
+            }
+        });
+    }
+    if flexible != Some(true) && ds.iter().all(|p| p.insulation.is_some()) {
         let thickness = shared(&ds.iter().map(|p| p.insulation.map(|i| format!("{}", i.thickness_mm)).unwrap_or_default()).collect::<Vec<_>>())
             .unwrap_or_else(|| VARIES.into());
         prop_row(ui, "Insulation thickness (mm)", |ui| {

@@ -2831,3 +2831,15 @@ fn a_hidden_label_leaves_the_unit_drawn_without_its_name() {
     assert_eq!(named(&hidden), 0);
     assert!(hidden.generate().unwrap().len() > 1, "the unit itself stays");
 }
+
+#[test]
+fn an_insulated_flexible_duct_is_an_acoustic_one_of_25_or_50_mm() {
+    let mut p = duct(200.0);
+    p.flexible = true;
+    p.insulation = Some(crate::DuctInsulation { side: crate::InsulationSide::Inside, thickness_mm: 40.0 });
+    p.snap_flex_insulation();
+    assert_eq!(p.insulation, Some(crate::DuctInsulation { side: crate::InsulationSide::Outside, thickness_mm: 50.0 }));
+    assert_eq!(p.acoustic_mm(), Some(50.0));
+    p.flexible = false;
+    assert_eq!(p.acoustic_mm(), None, "a rigid duct keeps its lagging");
+}

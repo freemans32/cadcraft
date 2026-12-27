@@ -40,6 +40,9 @@ const SAMPLES: usize = 400;
 pub struct DuctQuantity {
     pub air: AirDirection,
     pub flexible: bool,
+    /// The blanket of an acoustic duct (an insulated flexible one), mm: 25 or 50. Its insulation is not counted apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acoustic_mm: Option<f64>,
     /// "Ø200" or "400×250".
     pub section: String,
     /// The altitude of the underside, metres, to the centimetre, when known.
@@ -51,6 +54,18 @@ pub struct DuctQuantity {
     /// The weight of the sheet steel, kg (0 for a flexible duct): the surface times the thickness of the section ([`sheet_thickness_mm`]).
     #[serde(default)]
     pub weight_kg: f64,
+}
+
+impl DuctQuantity {
+    /// What the duct is made as: rigid, flexible, or acoustic with its blanket (a key of the translated labels).
+    pub fn material(&self) -> &'static str {
+        match self.acoustic_mm {
+            Some(t) if t > 37.5 => "acoustic 50 mm",
+            Some(_) => "acoustic 25 mm",
+            None if self.flexible => "flexible",
+            None => "rigid",
+        }
+    }
 }
 
 /// The insulation of the duct runs that carry their own, by side and thickness.
@@ -601,7 +616,8 @@ impl crate::Drawing {
         let mut out: Vec<DuctInsulationQuantity> = Vec::new();
         for e in self.model.iter() {
             let Some((p, ..)) = self.duct_ends(e.handle) else { continue };
-            let Some(ins) = p.insulation else { continue };
+            // An acoustic duct is bought insulated: nothing is added round it.
+            let Some(ins) = p.insulation.filter(|_| !p.flexible) else { continue };
             let (length_m, t) = (p.length_m(), ins.thickness_mm);
             // Sections in mm: the metal's, and the outer one for an insulation round the duct, the clear one for a lining.
             let (metal_perimeter, metal_area, other_perimeter, other_area) = match p.shape {
@@ -651,6 +667,7 @@ impl crate::Drawing {
             ducts.push((
                 p.air,
                 p.flexible,
+                p.acoustic_mm(),
                 p.size_label(),
                 p.altitude_mm().or_else(|| laid.get(&e.handle).copied()).map(|mm| (mm / 10.0).round() / 100.0),
                 length_m,
@@ -664,15 +681,18 @@ impl crate::Drawing {
                 add_count(fittings, "Reducer", &format!("{:.0} / {}", r.from_mm, p.size_label()), None);
             }
         }
-        for (air, flexible, section, altitude_m, length_m, area_m2, weight_kg) in ducts {
-            match out.iter_mut().find(|d| d.air == air && d.flexible == flexible && d.section == section && d.altitude_m == altitude_m) {
+        for (air, flexible, acoustic_mm, section, altitude_m, length_m, area_m2, weight_kg) in ducts {
+            match out
+                .iter_mut()
+                .find(|d| (d.air, d.flexible, d.acoustic_mm, &d.section, d.altitude_m) == (air, flexible, acoustic_mm, &section, altitude_m))
+            {
                 Some(d) => {
                     d.count += 1;
                     d.length_m += length_m;
                     d.area_m2 += area_m2;
                     d.weight_kg += weight_kg;
                 }
-                None => out.push(DuctQuantity { air, flexible, section, altitude_m, count: 1, length_m, area_m2, weight_kg }),
+                None => out.push(DuctQuantity { air, flexible, acoustic_mm, section, altitude_m, count: 1, length_m, area_m2, weight_kg }),
             }
         }
         out.sort_by(|a, b| {
@@ -791,6 +811,8 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "Material" => "Matière",
         "rigid" => "rigide",
         "flexible" => "souple",
+        "acoustic 25 mm" => "isophonique 25 mm",
+        "acoustic 50 mm" => "isophonique 50 mm",
         "Section" => "Section",
         "Altitude (m)" => "Altitude (m)",
         "Count" => "Nombre",
@@ -1020,7 +1042,7 @@ impl Takeoff {
         for d in &self.ducts {
             rows.push(vec![
                 C::text(air(d.air)),
-                C::text(t(if d.flexible { "flexible" } else { "rigid" })),
+                C::text(t(d.material())),
                 C::text(d.section.clone()),
                 C::opt(d.altitude_m),
                 C::Num(d.count as f64),
@@ -1292,7 +1314,7 @@ impl Takeoff {
         for d in &self.ducts {
             row(&[
                 air(d.air),
-                (if d.flexible { "flexible" } else { "rigid" }).into(),
+                d.material().into(),
                 d.section.clone(),
                 opt(d.altitude_m),
                 d.count.to_string(),

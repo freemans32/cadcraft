@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Duct"])
             .params(
                 "{points (2 or more; one round duct per segment), diameter? (mm), kind?: auto|main|branch|connection, \
-                 width? + height? (mm; a rectangular duct), air?: auto|supply|extract|fresh|exhaust (auto: from the terminals it serves), flexible? (true: a flexible duct), insulation? (outside, inside or none) + insulationThickness? (mm, default 30), labelHeight? (mm)} → {handles}",
+                 width? + height? (mm; a rectangular duct), air?: auto|supply|extract|fresh|exhaust (auto: from the terminals it serves), flexible? (true: a flexible duct; with insulation it is an acoustic duct, 25 or 50 mm), insulation? (outside, inside or none) + insulationThickness? (mm, default 30), labelHeight? (mm)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(DuctAddM::new(s)))),
         CommandSpec::new("ductedit", "Edit Duct", run_ductedit)
@@ -843,6 +843,7 @@ pub(super) fn ductadd_params(s: &Session, p: &Value) -> Result<DuctParams> {
     let mut params = duct_params(s, &last, positive(CMD, p, "labelHeight")?.unwrap_or(100.0))?;
     params.imposed = p.get("diameter").is_some_and(|v| !v.is_null());
     params.insulation = insulation_param(CMD, p, None)?.flatten();
+    params.snap_flex_insulation();
     params.level_mm = match p.get("altitude") {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(CMD, "`altitude` must be a number of metres"))? * 1000.0),
@@ -1253,6 +1254,7 @@ pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(ins) = insulation_param(CMD, p, dp.insulation)? {
             dp.insulation = ins;
         }
+        dp.snap_flex_insulation();
         // A flow typed on the run: sizing keeps it and sizes the run for it; auto gives it back.
         match typed_flow_param(CMD, p, "flow")? {
             Some(Some(f)) => (dp.flow_m3h, dp.flow_set) = (Some(f), true),
