@@ -1415,3 +1415,27 @@ fn a_raised_length_of_pipe_comes_down_to_the_next_ones() {
     let middle = low(2400.0, 4600.0);
     assert!(low(1900.0, 2050.0) < middle - 150.0 && low(4950.0, 5100.0) < middle - 150.0, "both ends come down");
 }
+
+#[test]
+fn a_floor_slab_switched_off_leaves_no_floor_to_hide_the_ceiling() {
+    use cadcraft_doc::{HvacUnits, SlabKind, SlabParams, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::new_metric();
+    let outline = vec![Vec2::ZERO, Vec2::new(4000.0, 0.0), Vec2::new(4000.0, 3000.0), Vec2::new(0.0, 3000.0)];
+    let wall = WallParams {
+        style: standard_wall_styles().remove(0),
+        path: outline.clone(),
+        closed: true,
+        bulges: Vec::new(),
+        justification: WallJustification::Center,
+        height: 2800.0,
+        units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+    let slab = d.add_slab(&Space::Model, Common::default(), SlabParams::new("D1", SlabKind::Floor, outline, HvacUnits { mm_per_unit: 1.0 })).unwrap();
+    assert!(!Scene::of_model(&d).floors.is_empty());
+    d.model.modify(slab, |e| e.common.visible = false);
+    assert!(Scene::of_model(&d).floors.is_empty());
+}

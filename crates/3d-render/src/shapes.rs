@@ -427,7 +427,7 @@ impl Kit<'_> {
         let (x, y) = ((-hx, hx), (-hy, hy));
         match q.kind {
             K::Chiller => self.chiller(q),
-            K::VrfOutdoor => {
+            K::VrfOutdoor if q.width_mm >= 600.0 => {
                 // A tall cabinet: coils behind and on the sides, panels in front, the fans on top.
                 let (foot, deck) = (h * 0.05, h * 0.92);
                 self.feet(x, y, foot);
@@ -441,7 +441,8 @@ impl Kit<'_> {
                     self.fan((c.x, c.y, 0.0), Axis::Z, deck, h, r);
                 }
             }
-            K::SplitOutdoor | K::HeatPumpSplit | K::HeatPumpMonobloc | K::CondensingUnit => {
+            // A narrow VRF unit blows forward too, the compact one and the tall one with two fans.
+            K::VrfOutdoor | K::SplitOutdoor | K::HeatPumpSplit | K::HeatPumpMonobloc | K::CondensingUnit => {
                 // A low box blowing forward: its fans on the front, one over the other on a tall one.
                 let foot = h * 0.05;
                 self.feet(x, y, foot);

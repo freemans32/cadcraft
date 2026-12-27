@@ -256,7 +256,7 @@ fn pipe_ramps(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
                     .flat_map(|r| [(r.3, level(&r.2)), (r.4, level(&r.2))])
                     .filter(|(at, _)| {
                         let off = *at - end;
-                        off.len() * mm <= 350.0 && off.dot(way.perp()).abs() * mm <= 60.0
+                        off.len() * mm <= 350.0 && off.dot(way.perp()).abs() * mm <= 120.0
                     })
                     .min_by(|x, y| x.0.dist(end).total_cmp(&y.0.dist(end)))
                     .map_or(0.0, |(_, other)| (level(p) - other).max(0.0))
@@ -554,6 +554,14 @@ impl Scene {
         let ink: HashMap<Handle, Ink> = dl.prims.iter().rev().map(|p| (p.handle, Ink { rgb: p.color, aci7: p.aci7 })).collect();
         let mut solid: HashSet<Handle> = HashSet::new();
         let mut storeys: Vec<f64> = Vec::new();
+        // A floor slab switched off (its layer, or hidden) takes every floor of its storey with it: one looks up at the ceiling.
+        let bare: Vec<f64> = d
+            .model
+            .iter()
+            .filter(|e| slab_of(e).is_some_and(|s| s.kind == cadcraft_doc::SlabKind::Floor))
+            .filter(|e| !e.common.visible || d.layer(&e.common.layer).is_some_and(|l| !l.visible()))
+            .map(|e| floor_of(d, e))
+            .collect();
         for e in d.model.iter() {
             // An object the plan does not draw (a 3D face with every edge hidden) takes its own colour.
             let k = ink.get(&e.handle).copied().unwrap_or_else(|| own_ink(d, e));
@@ -564,7 +572,9 @@ impl Scene {
             if wall_of(e).is_some() && !storeys.contains(&floor_of(d, e)) {
                 storeys.push(floor_of(d, e));
             }
-            if let Some(r) = cadcraft_doc::space_of(e) {
+            if let Some(r) = cadcraft_doc::space_of(e)
+                && !bare.contains(&floor_of(d, e))
+            {
                 s.room(d, e, &r, &looks);
             }
             let (t0, g0, c0, f0) = (s.tris.len(), s.segs.len(), s.centres.len(), s.floors.len());
@@ -589,7 +599,9 @@ impl Scene {
         // The walls show where a room ends: its outline is a line on the floor beside them. Its label stays.
         let walled = d.model.iter().filter(|e| cadcraft_doc::space_of(e).is_some() && storeys.contains(&floor_of(d, e))).map(|e| e.handle).collect();
         for floor in storeys {
-            s.ground(floor, &looks);
+            if !bare.contains(&floor) {
+                s.ground(floor, &looks);
+            }
         }
         s.plan(d, &dl, &ink, &solid, &walled);
         s
