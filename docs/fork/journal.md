@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 27 décembre
 
+- **Groupes VRV étroits à deux ventilateurs** : 4, 5, 6, 8, 10 et 12 CV (900 × 320 × 1345, 940 × 320 × 1430, 940 × 460 × 1615), cotes du tableau en ligne d'un fabricant.
 - **Abaques frigorifiques** : diamètres en pouces (par défaut) ou en millimètres, le choix est gardé.
 - **Faux plafond** : un luminaire 600 × 600, un diffuseur ou une grille à face carrée se cale sur une dalle de la trame (tournée avec elle), à la pose à la souris, au déplacement et à la copie. Les scripts gardent l'option `ceilingSnap`.
 - **TAB à la pose des appareils électriques** : tous (prises, interrupteurs, plafonniers 600 × 600…) se tiennent par le centre, un coin ou le milieu d'un côté du symbole.

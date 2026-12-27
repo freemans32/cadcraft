@@ -45,7 +45,8 @@ pub const MODEL_FAMILIES: [(&str, &str); 39] = [
 ];
 
 /// The words that come after the family.
-pub const MODEL_WORDS: [(&str, &str); 9] = [
+pub const MODEL_WORDS: [(&str, &str); 10] = [
+    ("narrow", "à 2 ventilateurs"),
     ("pipes", "tubes"),
     ("electric", "électrique"),
     ("water", "à eau"),
