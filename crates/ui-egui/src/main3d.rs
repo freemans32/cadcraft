@@ -529,7 +529,13 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     let mut sun_change = None;
     let (mut lists, mut update, mut level) = (None, false, None);
     let bar = Rect::from_min_size(rect.min + vec2(6.0, 2.0), vec2(420.0, 22.0));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+    // A button takes clicks only, so the drawing area under it would still take the press. Laid before the buttons,
+    // over the room they took in the last frame, this takes it instead.
+    let room = egui::Id::unique("perso3d.chips");
+    if let Some(taken) = ui.data(|d| d.get_temp::<Rect>(room)) {
+        ui.interact(taken, room, egui::Sense::click_and_drag());
+    }
+    let chips = ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         let small = |t: &str| egui::RichText::new(t).font(crate::theme::small()).color(Tokens::get().canvas_ink);
         ui.menu_button(small("+"), |ui| {
@@ -598,6 +604,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
         .on_hover_text(crate::tl!("Visual style"));
         level = app.session.doc().ok().and_then(|d| level_menu(ui, d, &app.session.selection()));
     });
+    ui.data_mut(|d| d.insert_temp(room, chips.response.rect));
     if let Some((id, p)) = level {
         let name = p["level"].as_str().filter(|n| !n.is_empty()).map_or_else(|| crate::tl!("No level").to_string(), str::to_string);
         match app.run(id, p) {
