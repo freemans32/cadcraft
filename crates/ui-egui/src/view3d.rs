@@ -60,11 +60,11 @@ pub fn route(app: &mut CadApp, id: &str, _params: &Value) -> Option<Result<Value
     }
 }
 
-/// Changes whenever an object of the model is added, removed or changed (objects are shared
-/// and replaced on change, so their addresses say it).
+/// Changes whenever an object of the model is added, removed or changed. Not by the objects' addresses: a command of
+/// several steps changes one in place the second time.
 pub(crate) fn fingerprint(d: &cadcraft_doc::Drawing) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
-    let objects = d.model.iter().fold(d.model.len() as u64, |h, e| h.rotate_left(5) ^ (Arc::as_ptr(e) as usize as u64));
+    let objects = d.model.content_token();
     // The levels set the height of what stands on them, and the current one what shows.
     let mut h = DefaultHasher::new();
     for l in d.levels() {
@@ -501,5 +501,24 @@ mod tests {
         assert!(at(0.0, 0.0, 0.0, "T").unwrap().y < -0.9 && at(0.0, 0.0, 0.0, "B").unwrap().y > 0.9);
         assert!(at(-45.0, ISO, 0.0, "T").is_none() && at(-90.0, 90.0, 0.0, "B").is_none());
         assert_eq!((bearing(-90.0, 0.0), bearing(-90.0, 180.0), bearing(0.0, 45.0)), ("S", "N", "SE"));
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use cadcraft_doc::{Common, Drawing, DuctParams, HvacUnits, Space};
+    use cadcraft_geom::Vec2;
+
+    /// DUCTCROSS asks in steps: the second changes a duct in place, at the same address.
+    #[test]
+    fn a_change_made_in_place_is_seen() {
+        let mut d = Drawing::new_metric();
+        let u = HvacUnits::of(&d);
+        let mut duct = |a: Vec2, b: Vec2| d.add_duct(&Space::Model, Common::default(), DuctParams::of_size(200.0, None, u).unwrap(), a, b).unwrap();
+        let (under, over) = (duct(Vec2::ZERO, Vec2::new(4000.0, 0.0)), duct(Vec2::new(2000.0, -2000.0), Vec2::new(2000.0, 2000.0)));
+        d.pass_duct_under(under, over, 30.0).unwrap();
+        let before = super::fingerprint(&d);
+        d.jog_duct_around(over, under, false, None, 30.0).unwrap();
+        assert_ne!(before, super::fingerprint(&d));
     }
 }
