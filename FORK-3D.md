@@ -230,3 +230,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 27 déc. 2026 : la 3D suit les modifications faites en plusieurs temps par une même commande (la surélévation de « Croisement de gaines » n'apparaissait pas) : elle se fie au numéro d'édition du dessin et non aux adresses des objets (`view3d.rs`).
 - 27 déc. 2026 : un clic sur les boutons de vue, de style ou de niveau ne démarre plus une fenêtre de sélection dans le plan (`main3d.rs`).
 - 27 déc. 2026 : un câble qui s'arrête près d'un côté du tableau électrique le rejoint, et pas seulement près de son milieu (`scene.rs`).
+- 27 déc. 2026 : un tronçon de tuyau ou de liaison frigorifique plus haut que ses voisins les rejoint par des coudes à 45°, même au-delà d'un raccord (`scene.rs`, `runs.rs`).

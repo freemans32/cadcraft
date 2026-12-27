@@ -223,6 +223,8 @@ pub(crate) struct Looks {
     joined: Vec<DuctEnd>,
     /// How much higher its two ends are than where a drain lets out, mm.
     pub rises: HashMap<Handle, (f64, f64)>,
+    /// What each pipe run comes down by at its two ends, mm.
+    pub ramps: HashMap<Handle, (f64, f64)>,
     /// Where the valves, the dampers and the probes are on their runs.
     pub mounts: Mounts,
     /// The cable trays.
@@ -234,6 +236,36 @@ const OUTSIDE_CELL_MM: f64 = 100.0;
 const THINNEST_OUTER_MM: f64 = 120.0;
 /// The widest gap in the outer walls that is still a window the plan's conversion did not recognise, mm.
 const WIDEST_GAP_MM: f64 = 4000.0;
+
+/// How far the next length of the same pipe lies under each end of a run, mm: where the two heights differ, the higher run
+/// comes down to the other by 45° elbows. The next length is the one that starts where this one ends, or a little further on
+/// in line with it (past a branch fitting).
+fn pipe_ramps(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
+    let runs: Vec<_> = d
+        .model
+        .iter()
+        .filter_map(|e| d.pipe_ends(e.handle).filter(|r| !r.0.service.is_gravity_drain()).map(|(p, a, b)| (e.handle, floor_of(d, e), p, a, b)))
+        .collect();
+    let level = |p: &cadcraft_doc::PipeParams| p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
+    runs.iter()
+        .filter_map(|(h, floor, p, a, b)| {
+            let way = (*b - *a) / a.dist(*b).max(1e-9);
+            let under = |end: Vec2| {
+                runs.iter()
+                    .filter(|r| r.0 != *h && r.1 == *floor && r.2.service == p.service)
+                    .flat_map(|r| [(r.3, level(&r.2)), (r.4, level(&r.2))])
+                    .filter(|(at, _)| {
+                        let off = *at - end;
+                        off.len() * mm <= 350.0 && off.dot(way.perp()).abs() * mm <= 60.0
+                    })
+                    .min_by(|x, y| x.0.dist(end).total_cmp(&y.0.dist(end)))
+                    .map_or(0.0, |(_, other)| (level(p) - other).max(0.0))
+            };
+            let ramps = (under(*a), under(*b));
+            (ramps != (0.0, 0.0)).then_some((*h, ramps))
+        })
+        .collect()
+}
 
 /// What a cable may feed that is no electrical device: its length and width in plan and how high its top is, mm.
 fn fed(e: &Entity, mounts: &Mounts) -> Option<(f64, f64, f64)> {
@@ -296,7 +328,7 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, mounts, trays: trays(d) };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d) };
         for (p, a, b) in d.model.iter().filter_map(|e| d.duct_ends(e.handle)).filter(|r| r.0.shape == cadcraft_doc::DuctShape::Rectangular) {
             looks.joined.extend([a, b].map(|at| (at, p.width_mm, p.height_mm)));
         }
@@ -944,7 +976,8 @@ impl Scene {
         } else if let Some(c) = curtain_of(e) {
             self.curtain(&c, &world, k, h, mm);
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
-            self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), mm, (k, h));
+            let ramps = looks.ramps.get(&h).copied().unwrap_or_default();
+            self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), ramps, mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
             self.cable(&p, (a, b), (&looks.drops, &looks.units, &lying(&looks.trays, floor_of(d, e), (a, b))), mm, (k, h));
         } else if self.whole(d, e, &world, k, mm, looks) {

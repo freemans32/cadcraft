@@ -1393,3 +1393,25 @@ fn a_cable_that_stops_by_the_side_of_a_board_goes_to_it() {
     let low = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min);
     assert!(low(by) < low(away) - 500.0, "{} {}", low(by), low(away));
 }
+
+#[test]
+fn a_raised_length_of_pipe_comes_down_to_the_next_ones() {
+    use cadcraft_doc::{HvacUnits, PipeParams, PipeService};
+    let mut d = Drawing::new_metric();
+    let u = HvacUnits::of(&d);
+    let mut pipe = |from: f64, to: f64, level: f64| {
+        let p = PipeParams { level_mm: Some(level), ..PipeParams::new(PipeService::ColdWater, 25.0, u) };
+        d.add_pipe(&Space::Model, Common::default(), p, Vec2::new(from, 0.0), Vec2::new(to, 0.0)).unwrap()
+    };
+    pipe(0.0, 2000.0, 2500.0);
+    let raised = pipe(2000.0, 5000.0, 2700.0);
+    // Further on, past a fitting.
+    pipe(5300.0, 7000.0, 2500.0);
+    let s = Scene::of_model(&d);
+    let low = |from: f64, to: f64| {
+        let at = s.tris.iter().filter(|t| t.handle == raised).flat_map(|t| t.p).filter(|p| p.x >= from && p.x <= to);
+        at.map(|p| p.z).fold(f64::MAX, f64::min)
+    };
+    let middle = low(2400.0, 4600.0);
+    assert!(low(1900.0, 2050.0) < middle - 150.0 && low(4950.0, 5100.0) < middle - 150.0, "both ends come down");
+}

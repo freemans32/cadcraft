@@ -425,8 +425,9 @@ impl Scene {
         }
     }
 
-    /// A pipe; `rise`: how much higher a drain is at its two ends than where it lets out, mm.
-    pub(crate) fn pipe(&mut self, p: &PipeParams, (a, b): (Vec2, Vec2), rise: (f64, f64), mm: f64, ink: (Ink, Handle)) {
+    /// A pipe; `rise`: how much higher a drain is at its two ends than where it lets out, mm; `down`: how much lower the
+    /// next length lies at each end, mm.
+    pub(crate) fn pipe(&mut self, p: &PipeParams, (a, b): (Vec2, Vec2), rise: (f64, f64), down: (f64, f64), mm: f64, ink: (Ink, Handle)) {
         let (len, u) = (a.dist(b), |v: f64| v / mm);
         let whole = p.plan_width_mm();
         if !(len > 1e-9 && whole > 0.0) {
@@ -440,13 +441,20 @@ impl Scene {
         };
         let tallest = tubes.iter().fold(0.0_f64, |m, d| m.max(d + coat));
         let low = p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
-        let height = |x: f64| u(low + tallest / 2.0 + rise.0 + (rise.1 - rise.0) * (x / len).clamp(0.0, 1.0));
+        // A rise of 45° takes as much length as height; a run too short for both of its ends stays level.
+        let down = if u(down.0 + down.1) < len { down } else { (0.0, 0.0) };
+        let height = |x: f64| {
+            let dips = (down.0 - x * mm).max(0.0) + (down.1 - (len - x) * mm).max(0.0);
+            u(low + tallest / 2.0 + rise.0 + (rise.1 - rise.0) * (x / len).clamp(0.0, 1.0) - dips)
+        };
+        let mut bends: Vec<f64> = [(down.0, u(down.0)), (down.1, len - u(down.1))].into_iter().filter(|d| d.0 > 0.0).map(|d| d.1).collect();
+        bends.sort_by(f64::total_cmp);
         let cone = p.reducer.map(|r| {
             let k = r.from_mm / whole;
             let x = if r.at_end { len - u(p.trim_end_mm) } else { u(p.trim_start_mm) };
             Cone { wide: k, tall: k, across: 0.0, up: u(tallest * (k - 1.0)) / 2.0, skew: 0.0, x, at_end: r.at_end }
         });
-        let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &height, bends: Vec::new(), cones: cone.into_iter().collect() };
+        let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &height, bends, cones: cone.into_iter().collect() };
         let path = l.stations(1.0 / mm, false);
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
         let made = of(match p.service {
