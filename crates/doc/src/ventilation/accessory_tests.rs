@@ -89,6 +89,7 @@ fn unit() -> AhuParams {
         circuit: String::new(),
         address: String::new(),
         show_address: true,
+        hide_label: false,
         label_height_mm: 100.0,
         bottom_mm: None,
         units: HvacUnits::default(),

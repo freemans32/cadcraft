@@ -3049,6 +3049,13 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("ahuedit", json!({ "handles": ids, key: value })));
     group(ui, "Air Handling Unit");
+    let label_shown = shared(&units.iter().map(|u| !u.hide_label).collect::<Vec<_>>());
+    prop_row(ui, "Show label", |ui| {
+        let mut on = label_shown == Some(true);
+        if ui.checkbox(&mut on, "").changed() {
+            action = edit("showLabel", json!(on));
+        }
+    });
     // A hood drawn on the collar of one air (a unit outdoors), of the model chosen, and the air that takes it: fresh or exhaust, never both.
     let hood = shared(&units.iter().map(|u| u.hood).collect::<Vec<_>>());
     prop_row(ui, "Hood", |ui| {

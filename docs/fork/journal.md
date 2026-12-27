@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 27 décembre
 
+- **Étiquette d'une CTA** : case « Afficher l'étiquette » dans ses propriétés (nom, débits, fiche à côté ; les repères des piquages restent).
 - **Manchon de régulation** : le module à débit constant (repère MR) porte ce nom partout en français.
 
 ## 26 décembre
