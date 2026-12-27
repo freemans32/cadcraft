@@ -326,3 +326,17 @@ fn tab_changes_the_point_of_a_part_the_cursor_holds() {
     }
     assert!((x_of(&s) - centred).abs() > 1.0, "the part keeps its centre on the cursor whatever Tab says");
 }
+
+#[test]
+fn a_pre_insulated_coil_adds_no_lagging_and_stops_at_seven_eighths() {
+    let mut s = metric();
+    let r = s
+        .execute("pipeadd", &json!({"points": [[0, 0], [4000, 0]], "service": "refrigerantPair", "dn": "3/8", "gas": "5/8", "insulation": 9}))
+        .unwrap();
+    let lagged = |s: &cadcraft_engine::Session| s.doc().unwrap().takeoff("").unwrap().pipes.iter().map(|q| q.insulation_m2).sum::<f64>();
+    assert!(lagged(&s) > 0.0);
+    let h = r["handles"][0].clone();
+    s.execute("pipeedit", &json!({"handle": h, "preInsulated": true})).unwrap();
+    assert_eq!(lagged(&s), 0.0);
+    assert!(s.execute("pipeedit", &json!({"handle": h, "gas": "1 1/8", "preInsulated": true})).is_err());
+}

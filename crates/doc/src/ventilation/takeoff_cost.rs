@@ -102,7 +102,7 @@ impl Takeoff {
         // Pipes by service and size, whatever the network and the leg.
         let mut pipes: BTreeMap<(String, String), f64> = BTreeMap::new();
         for q in &self.pipes {
-            *pipes.entry((q.service.name().to_string(), q.size.clone())).or_default() += q.length_m;
+            *pipes.entry((q.service.name().to_string(), q.size_listed("pre-insulated coil"))).or_default() += q.length_m;
         }
         for ((service, size), m) in pipes {
             push("Pipe", format!("{service} {size}"), "m", m, format!("Pipe|{service}|{size}"));

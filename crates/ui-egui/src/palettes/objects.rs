@@ -1554,6 +1554,19 @@ fn pipe_section(
             }
         });
     }
+    if ps.iter().all(|p| p.service.is_refrigerant()) {
+        // Pre-insulated coils stop at 7/8": above, the choice is greyed and the tube is bare, lagged on site.
+        let fits = ps.iter().all(|p| p.fits_coil());
+        let coils = shared(&ps.iter().map(|p| p.in_coils()).collect::<Vec<_>>());
+        prop_row(ui, "Copper tube", |ui| {
+            ui.add_enabled_ui(fits, |ui| {
+                let shown = coils.map_or(VARIES, |c| if c { "Pre-insulated coil" } else { "Bare, to be lagged" });
+                if let Some(k) = choice(ui, shown, &[("bare", "Bare, to be lagged"), ("coil", "Pre-insulated coil")]) {
+                    action = edit("preInsulated", json!(k == "coil"));
+                }
+            });
+        });
+    }
     let insulation = shared(&ps.iter().map(|p| format!("{}", p.insulation_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Insulation (mm)", |ui| {
         if let Some(mm) = number(edit_field(ui, ui.scope_id().with(("pipe_insulation", &ids)), insulation).filter(|t| t != VARIES), bad) {

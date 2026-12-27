@@ -57,6 +57,9 @@ pub const PIPE_AIR_LAYER: &str = "P-GAS-AC";
 /// The steepest slope a drain is given, %.
 pub const MAX_PIPE_SLOPE_PCT: f64 = 100.0;
 
+/// The largest copper tube sold pre-insulated in coils, mm (7/8").
+pub const MAX_COIL_TUBE_MM: f64 = 22.3;
+
 /// Copper refrigeration tube sizes, which are given in inches: the label and the outer diameter, mm.
 pub const REFRIGERANT_TUBES: [(&str, f64); 12] = [
     ("1/4", 6.35),
@@ -385,6 +388,9 @@ pub struct PipeParams {
     /// The insulation round the pipe, mm: it widens what a plan shows.
     #[serde(default)]
     pub insulation_mm: f64,
+    /// A refrigerant line run in coils of tube that comes already insulated: nothing is lagged on top ([`PipeParams::in_coils`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_insulated: bool,
     /// The load served at this run's free end, kW (a unit's coil, say), or, for a condensate drain, the flow it
     /// takes in there, l/h. Sizing adds these up the network.
     #[serde(default)]
@@ -468,6 +474,7 @@ impl PipeParams {
             gas2_dn_mm: if service == PipeService::RefrigerantTriple { 19.05 } else { 0.0 },
             imposed: false,
             insulation_mm: 0.0,
+            pre_insulated: false,
             load_kw: None,
             device_loss_kpa: None,
             source: false,
@@ -582,6 +589,16 @@ impl PipeParams {
             return self.dn_mm;
         }
         STEEL_PIPE_SIZES.iter().min_by(|a, b| (a.0 - self.dn_mm).abs().total_cmp(&(b.0 - self.dn_mm).abs())).map_or(self.dn_mm, |(_, od)| *od)
+    }
+
+    /// Whether every tube of the line is small enough to be had pre-insulated in coils: up to 7/8".
+    pub fn fits_coil(&self) -> bool {
+        self.service.is_refrigerant() && [self.dn_mm, self.gas_dn_mm, self.gas2_dn_mm].into_iter().all(|d| d <= MAX_COIL_TUBE_MM)
+    }
+
+    /// Whether the line is counted as pre-insulated coil: chosen, and of a size that exists so.
+    pub fn in_coils(&self) -> bool {
+        self.pre_insulated && self.fits_coil()
     }
 
     /// The outer surface of the insulation per metre of run, m²: each tube of the run with the insulation either side (0 when it has none).

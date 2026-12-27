@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (2 or more; one pipe per segment), service?: chilledWater|hotWater|changeOver|condensate|refrigerantLiquid|refrigerantGas|refrigerantPair (the liquid and the gas lines drawn as one run)|refrigerantTriple (heat recovery: liquid, suction gas and high/low-pressure gas drawn as one run)|wasteWater (EU)|soilWater (EV)|rainWater (EP)|coldWater (EF)|domesticHotWater (ECS)|hotWaterLoop (its return loop; the plumbing sizes are the tube's outer diameter, mm)|naturalGas (GN)|propane (GP)|compressedAir (AC), slope? (% of a drain, written on it), \
                  leg?: supply|return (the water networks), material?: steel|copper|multilayer (heating, chilled and change-over water; gas and compressed air in steel or copper; default steel), dn? (mm: the nominal diameter of a steel pipe, the outer diameter of a copper or multilayer tube; a refrigerant tube takes its outer diameter in mm or in inches, \"3/8\", \"1 1/8\"; for a pair, the liquid tube), gas? (the gas tube of a link, as dn; for a heat-recovery link, the suction gas), hpGas? (the high/low-pressure gas tube of a heat-recovery link), \
-                 insulation? (mm), altitude? (m, the underside), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
+                 insulation? (mm), preInsulated? (a refrigerant line in pre-insulated coils, tubes up to 7/8\": nothing lagged on top), altitude? (m, the underside), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
                  labelHeight? (mm), network? (a name: the pipes are on that network; one connected to a named network takes its name by itself)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
@@ -271,6 +271,10 @@ pub(super) fn pipeadd_params(s: &Session, p: &Value) -> Result<PipeParams> {
     if let Some(a) = altitude_param(CMD, p)? {
         params.level_mm = a;
     }
+    params.pre_insulated = flag(CMD, p, "preInsulated")?.unwrap_or(false);
+    if params.pre_insulated && !params.fits_coil() {
+        return Err(bad(CMD, "`preInsulated` is for refrigerant tubes up to 7/8\""));
+    }
     params.load_kw = number(CMD, p, "load", 0.0)?;
     params.source = flag(CMD, p, "source")?.unwrap_or(false);
     params.slope_pct = number(CMD, p, "slope", 0.0)?;
@@ -356,6 +360,12 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
             pp.gas2_dn_mm = hp_gas.unwrap_or(pp.gas2_dn_mm);
         }
         pp.insulation_mm = insulation.unwrap_or(pp.insulation_mm);
+        if let Some(v) = flag(CMD, p, "preInsulated")? {
+            pp.pre_insulated = v;
+            if v && !pp.fits_coil() {
+                return Err(bad(CMD, "`preInsulated` is for refrigerant tubes up to 7/8\""));
+            }
+        }
         if let Some(i) = slope {
             pp.slope_pct = i;
         }

@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 27 décembre
 
+- **Cuivre frigorifique** : nu à calorifuger ou couronne pré-isolée (tubes jusqu'à 7/8"), dans les propriétés du tube. Au métré, la couronne n'ajoute aucune surface de calorifuge.
 - **Gaine souple isolée = gaine isophonique** (25 ou 50 mm) : au métré, une ligne « isophonique » et **plus aucune surface de calorifuge** pour elle (le métré change).
 - **Groupes VRV étroits à deux ventilateurs** : 4, 5, 6, 8, 10 et 12 CV (900 × 320 × 1345, 940 × 320 × 1430, 940 × 460 × 1615), cotes du tableau en ligne d'un fabricant.
 - **Abaques frigorifiques** : diamètres en pouces (par défaut) ou en millimètres, le choix est gardé.

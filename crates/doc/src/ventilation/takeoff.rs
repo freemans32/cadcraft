@@ -82,6 +82,13 @@ pub struct DuctInsulationQuantity {
     pub volume_m3: f64,
 }
 
+impl PipeQuantity {
+    /// The size as it is listed, with `coil` after it when the tube comes pre-insulated.
+    pub fn size_listed(&self, coil: &str) -> String {
+        if self.pre_insulated { format!("{} ({coil})", self.size) } else { self.size.clone() }
+    }
+}
+
 /// The pipes of one service and leg, one size and one insulation.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +98,9 @@ pub struct PipeQuantity {
     /// "DN50", or "Ø12.7" for a refrigerant tube.
     pub size: String,
     pub insulation_mm: f64,
+    /// Coils of copper tube that comes insulated: no surface of insulation is added.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_insulated: bool,
     /// The network the pipes are in, or empty.
     #[serde(default)]
     pub network: String,
@@ -811,6 +821,7 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "Material" => "Matière",
         "rigid" => "rigide",
         "flexible" => "souple",
+        "pre-insulated coil" => "couronne pré-isolée",
         "acoustic 25 mm" => "isophonique 25 mm",
         "acoustic 50 mm" => "isophonique 50 mm",
         "Section" => "Section",
@@ -1076,7 +1087,7 @@ impl Takeoff {
                 C::text(q.network.clone()),
                 C::text(t(q.service.name())),
                 C::text(if q.service.has_legs() { t(&format!("pipe-{}", q.leg.name())) } else { String::new() }),
-                C::text(q.size.clone()),
+                C::text(q.size_listed(&t("pre-insulated coil"))),
                 num(q.insulation_mm),
                 C::Num(q.count as f64),
                 num(q.length_m),
@@ -1567,45 +1578,54 @@ impl crate::Drawing {
     /// count with them, a length of the riser's height each.
     fn pipe_quantities(&self) -> Vec<PipeQuantity> {
         let mut pipes: Vec<PipeQuantity> = Vec::new();
-        let mut add =
-            |service: super::PipeService, leg: super::PipeLeg, size: String, insulation_mm: f64, network: &str, length_m: f64, per_m: f64| {
-                let network = network.trim().to_string();
-                match pipes.iter_mut().find(|q| {
-                    q.service == service
-                        && q.leg == leg
-                        && q.size == size
-                        && q.insulation_mm == insulation_mm
-                        && super::same_network(&q.network, &network)
-                }) {
-                    Some(q) => {
-                        q.count += 1;
-                        q.length_m += length_m;
-                        q.insulation_m2 += length_m * per_m;
-                        q.insulation_m3 += insulation_volume_m3(insulation_mm, length_m * per_m, length_m);
-                    }
-                    None => pipes.push(PipeQuantity {
-                        service,
-                        leg,
-                        size,
-                        insulation_mm,
-                        network,
-                        count: 1,
-                        length_m,
-                        insulation_m2: length_m * per_m,
-                        insulation_m3: insulation_volume_m3(insulation_mm, length_m * per_m, length_m),
-                    }),
+        let mut add = |service: super::PipeService,
+                       leg: super::PipeLeg,
+                       size: String,
+                       (insulation_mm, pre_insulated): (f64, bool),
+                       network: &str,
+                       length_m: f64,
+                       per_m: f64| {
+            // What comes insulated is not lagged again.
+            let (per_m, lagged_mm) = if pre_insulated { (0.0, 0.0) } else { (per_m, insulation_mm) };
+            let network = network.trim().to_string();
+            match pipes.iter_mut().find(|q| {
+                q.service == service
+                    && q.leg == leg
+                    && q.size == size
+                    && q.insulation_mm == insulation_mm
+                    && q.pre_insulated == pre_insulated
+                    && super::same_network(&q.network, &network)
+            }) {
+                Some(q) => {
+                    q.count += 1;
+                    q.length_m += length_m;
+                    q.insulation_m2 += length_m * per_m;
+                    q.insulation_m3 += insulation_volume_m3(lagged_mm, length_m * per_m, length_m);
                 }
-            };
+                None => pipes.push(PipeQuantity {
+                    service,
+                    leg,
+                    size,
+                    insulation_mm,
+                    pre_insulated,
+                    network,
+                    count: 1,
+                    length_m,
+                    insulation_m2: length_m * per_m,
+                    insulation_m3: insulation_volume_m3(lagged_mm, length_m * per_m, length_m),
+                }),
+            }
+        };
         for e in self.model.iter() {
             let Some((p, ..)) = self.pipe_ends(e.handle) else { continue };
             let leg = if p.service.has_legs() { p.leg } else { super::PipeLeg::Supply };
-            add(p.service, leg, p.size_text(), p.insulation_mm, &p.network, p.length_m(), p.insulation_m2_per_m());
+            add(p.service, leg, p.size_text(), (p.insulation_mm, p.in_coils()), &p.network, p.length_m(), p.insulation_m2_per_m());
         }
         for (_, riser, _) in self.pipe_risers() {
             let metres = riser.height_mm.map_or(0.0, |h| h / 1000.0);
             for line in &riser.lines {
                 let p = line.pipe(riser.units);
-                add(line.service, p.leg, p.size_text(), line.insulation_mm, &line.network, metres, p.insulation_m2_per_m());
+                add(line.service, p.leg, p.size_text(), (line.insulation_mm, false), &line.network, metres, p.insulation_m2_per_m());
             }
         }
         let rank = |s: super::PipeService| super::PipeService::ALL.iter().position(|x| *x == s).unwrap_or(0);

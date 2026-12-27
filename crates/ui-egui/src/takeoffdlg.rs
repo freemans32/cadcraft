@@ -311,7 +311,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                         q.network.clone(),
                         crate::i18n::t(service).to_string(),
                         leg,
-                        q.size.clone(),
+                        q.size_listed(crate::i18n::t("pre-insulated coil")),
                         num(q.insulation_mm),
                         q.count.to_string(),
                         num(q.length_m),
