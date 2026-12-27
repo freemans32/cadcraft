@@ -4,12 +4,17 @@ use cadcraft_doc::{HOT_WATER_TANKS, PartKind, PartParams, SanitaryParams};
 
 use crate::shapes::{Axis, Kit, Of};
 
+/// How tall a water heater stands, mm: that of the nearest tank of its volume.
+pub(crate) fn heater_height(f: &SanitaryParams) -> f64 {
+    let near = |l: f64| HOT_WATER_TANKS.iter().min_by(|a, b| (a.litres - l).abs().total_cmp(&(b.litres - l).abs())).map(|t| t.height_mm);
+    f.volume_l.and_then(near).unwrap_or(if f.width_mm > 700.0 { 1900.0 } else { 1450.0 })
+}
+
 impl Kit<'_> {
     /// An electric water heater, its back to the wall, as high as the tank of its volume.
     pub(crate) fn water_heater(&mut self, f: &SanitaryParams) {
         let (w, d) = (f.width_mm, f.depth_mm);
-        let near = |l: f64| HOT_WATER_TANKS.iter().min_by(|a, b| (a.litres - l).abs().total_cmp(&(b.litres - l).abs())).map(|t| t.height_mm);
-        let h = f.volume_l.and_then(near).unwrap_or(if w > 700.0 { 1900.0 } else { 1450.0 });
+        let h = heater_height(f);
         let (r, y) = ((w / 2.0).min(d / 2.0), -d / 2.0);
         let c = (0.0, y, 0.0);
         self.cone(c, Axis::Z, (0.0, h * 0.04), (r * 0.8, r * 0.8), Of::Dark, true);

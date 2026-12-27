@@ -19,6 +19,7 @@ use crate::mounts::{Mounts, mounts, part_height, under_module};
 use crate::runs::{DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
 use crate::trays::{Tray, lying, mouths, trays};
+use crate::water::heater_height;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
@@ -234,6 +235,31 @@ const THINNEST_OUTER_MM: f64 = 120.0;
 /// The widest gap in the outer walls that is still a window the plan's conversion did not recognise, mm.
 const WIDEST_GAP_MM: f64 = 4000.0;
 
+/// What a cable may feed that is no electrical device: its length and width in plan and how high its top is, mm.
+fn fed(e: &Entity, mounts: &Mounts) -> Option<(f64, f64, f64)> {
+    use cadcraft_doc::{AccessoryKind as A, PartKind as P, SanitaryKind as S};
+    let under = || mounts.undersides.get(&e.handle).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
+    if let Some(q) = equipment_of(e) {
+        Some((q.length_mm, q.width_mm, equipment_low(&q) + q.height_mm))
+    } else if let Some(a) = ahu_of(e) {
+        let (tall, z0) = unit_place(&a);
+        Some((a.width_mm, a.depth_mm, z0 + tall))
+    } else if let Some(f) = sanitary_of(e) {
+        let tall = match f.kind {
+            S::WaterHeater => heater_height(&f),
+            S::WashingMachine | S::Dishwasher => 850.0,
+            _ => return None,
+        };
+        // Its point is on the wall, the appliance in front of it.
+        Some((f.width_mm, f.depth_mm * 2.0, f.bottom_mm.unwrap_or(f.kind.default_bottom_mm()) + tall))
+    } else if let Some(p) = part_of(e).filter(|p| matches!(p.kind, P::Pump | P::DoublePump | P::ControlValve | P::ThreeWayValve | P::PicValve)) {
+        Some((p.length_mm, p.width_mm, under() + part_height(&p)))
+    } else {
+        let a = mounts.accessories.get(&e.handle).filter(|a| matches!(a.kind, A::MotorDamper | A::FireDamper))?;
+        Some((a.length_mm, a.diameter_mm, under() + a.diameter_mm))
+    }
+}
+
 /// Where a riser ends above its floor, mm: at the floor above when it goes up, else just over the runs it takes down.
 fn riser_top(up: bool, height_mm: Option<f64>) -> f64 {
     let storey = height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
@@ -274,10 +300,7 @@ impl Looks {
                 looks.drops.push((i.insert.xy(), m.at, m.top_mm + 60.0));
                 continue;
             }
-            let unit = equipment_of(e)
-                .map(|q| (q.length_mm, q.width_mm, equipment_low(&q) + q.height_mm))
-                .or_else(|| ahu_of(e).map(|a| (a.width_mm, a.depth_mm, { let (tall, z0) = unit_place(&a); z0 + tall })));
-            if let Some((long, wide, top)) = unit {
+            if let Some((long, wide, top)) = fed(e, &looks.mounts) {
                 looks.units.push((i.insert.xy(), i.rotation, Vec2::new(long, wide) / 2.0 / mm, top));
                 continue;
             }

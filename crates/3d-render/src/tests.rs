@@ -1346,7 +1346,11 @@ fn a_cable_comes_down_to_the_unit_it_stops_over() {
         d.add_cable(&Space::Model, Common::default(), c, Vec2::new(from, 0.0), Vec2::new(to, 0.0)).unwrap()
     };
     let (feeds, passes) = (cable(0.0, 5000.0), cable(0.0, 2000.0));
+    let to_heater = cable(9000.0, 12000.0);
+    let heater = cadcraft_doc::SanitaryParams::new(cadcraft_doc::SanitaryKind::WaterHeater, u);
+    d.add_sanitary(&Space::Model, Common::default(), &heater, Vec2::new(12000.0, 0.0), 0.0).unwrap();
     let s = Scene::of_model(&d);
     let low = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min);
     assert!(low(feeds) < low(passes) - 500.0, "{} {}", low(feeds), low(passes));
+    assert!(low(to_heater) < low(passes) - 500.0, "down to the water heater: {}", low(to_heater));
 }
