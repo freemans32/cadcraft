@@ -257,7 +257,7 @@ impl Scene {
     }
 
     /// The cables or the bus of a riser: clipped on a ladder, against the longest side of the shaft.
-    pub(crate) fn cable_ladder(&mut self, r: &RiserParams, world: &dyn Fn(Vec2) -> Vec2, tall: f64, mm: f64, (k, h): (Ink, Handle)) {
+    pub(crate) fn cable_ladder(&mut self, r: &RiserParams, world: &dyn Fn(Vec2) -> Vec2, z: (f64, f64), mm: f64, (k, h): (Ink, Handle)) {
         let u = |v: f64| v / mm;
         let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
         let middle = ring.iter().fold(Vec2::ZERO, |s, p| s + *p) / ring.len().max(1) as f64;
@@ -269,7 +269,7 @@ impl Scene {
         let deep = (middle - a).dot(side).abs();
         let foot = (a + b) / 2.0 + side * u(80.0).min(deep);
         let half = u(60.0 * lines as f64 + 60.0).min(a.dist(b) * 0.9) / 2.0;
-        let top = u(tall);
+        let (low, top) = (u(z.0), u(z.1));
         let bar = |s: &mut Scene, (x0, x1): (f64, f64), (y0, y1): (f64, f64), z: (f64, f64)| {
             let ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| foot + dir * x + side * y);
             s.prism(&ring, &[], z.0, z.1, k, h);
@@ -277,16 +277,16 @@ impl Scene {
         self.brush = of("galvanised");
         let (rail, rung) = (u(4.0), u(300.0));
         for x in [-half, half - rail] {
-            bar(self, (x, x + rail), (-u(30.0), u(30.0)), (0.0, top));
+            bar(self, (x, x + rail), (-u(30.0), u(30.0)), (low, top));
         }
-        for j in 0..((top / rung) as usize).min(MAX_RINGS) {
-            let z = rung * (j as f64 + 0.5);
+        for j in 0..(((top - low) / rung) as usize).min(MAX_RINGS) {
+            let z = low + rung * (j as f64 + 0.5);
             bar(self, (-half + rail, half - rail), (-u(12.0), 0.0), (z, z + u(25.0)));
         }
         let section = round(u(CABLE_MM / 2.0));
         for j in 0..lines {
             let x = -half + 2.0 * half * (j as f64 + 0.5) / lines as f64;
-            self.upright(foot + dir * x + side * u(CABLE_MM / 2.0), (0.0, top), &section, "", (k, h));
+            self.upright(foot + dir * x + side * u(CABLE_MM / 2.0), (low, top), &section, "", (k, h));
         }
     }
 
@@ -584,12 +584,12 @@ impl Scene {
     }
 
     /// A riser's duct in its shaft.
-    pub(crate) fn riser_duct(&mut self, c: Vec2, size: RiserSize, tall: f64, mm: f64, ink: (Ink, Handle)) {
+    pub(crate) fn riser_duct(&mut self, c: Vec2, size: RiserSize, z: (f64, f64), mm: f64, ink: (Ink, Handle)) {
         let section = match size {
             RiserSize::Round { diameter_mm } => round(diameter_mm / 2.0 / mm),
             RiserSize::Rectangular { width_mm, height_mm } => oblong(width_mm / mm, height_mm / mm),
         };
-        self.upright(c, (0.0, tall / mm), &section, "galvanised", ink);
+        self.upright(c, (z.0 / mm, z.1 / mm), &section, "galvanised", ink);
     }
 
     /// A steel beam from `a` to `b`, its axis at `z`: its flanges and its web.

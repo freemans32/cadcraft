@@ -229,6 +229,8 @@ pub(crate) struct Looks {
     pub mounts: Mounts,
     /// The cable trays.
     trays: Vec<Tray>,
+    /// The ends of the runs, for the risers that take them.
+    ends: Vec<RunEnd>,
     /// The rooms given a wall finish of their own: floor, outline, finish.
     rooms: Vec<(i64, Vec<Vec2>, u8)>,
 }
@@ -300,10 +302,56 @@ fn fed(e: &Entity, mounts: &Mounts) -> Option<(f64, f64, f64)> {
     }
 }
 
-/// Where a riser ends above its floor, mm: at the floor above when it goes up, else just over the runs it takes down.
-fn riser_top(up: bool, height_mm: Option<f64>) -> f64 {
+/// What a riser may take: air, pipes or cables.
+#[derive(Clone, Copy, PartialEq)]
+enum Carried {
+    Air,
+    Pipes,
+    Cables,
+}
+
+/// An end of a level run, which a riser may take: its floor, the point, and how high the run goes from and to, mm.
+struct RunEnd {
+    floor: i64,
+    what: Carried,
+    at: Vec2,
+    z: (f64, f64),
+}
+
+/// How near the edge of a shaft an end may stop and still be joined to it, mm.
+const SHAFT_REACH_MM: f64 = 100.0;
+
+fn run_ends(d: &Drawing, laid: &HashMap<Handle, f64>, rises: &HashMap<Handle, (f64, f64)>) -> Vec<RunEnd> {
+    let mut ends = Vec::new();
+    for e in d.model.iter() {
+        let h = e.handle;
+        let (what, at, low, tall, rise) = if let Some((p, a, b)) = d.duct_ends(h) {
+            let low = p.altitude_mm().or_else(|| laid.get(&h).copied()).unwrap_or(DEFAULT_ALTITUDE_MM);
+            let tall = if p.shape == cadcraft_doc::DuctShape::Round { p.diameter_mm } else { p.height_mm };
+            (Carried::Air, [a, b], low, tall, (0.0, 0.0))
+        } else if let Some((p, a, b)) = d.pipe_ends(h) {
+            let tall = p.outer_diameter_mm() + 2.0 * p.insulation_mm;
+            (Carried::Pipes, [a, b], p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), tall, rises.get(&h).copied().unwrap_or_default())
+        } else if let Some((p, a, b)) = d.trunking_ends(h) {
+            (Carried::Cables, [a, b], p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), p.height_mm, (0.0, 0.0))
+        } else {
+            continue;
+        };
+        let floor = storey(floor_of(d, e));
+        ends.extend(at.into_iter().zip([rise.0, rise.1]).map(|(at, r)| RunEnd { floor, what, at, z: (low + r, low + r + tall) }));
+    }
+    ends
+}
+
+/// From and to what height above its floor a riser is drawn, mm. It goes from the runs it takes to the floor above when it
+/// goes up, else from its floor up to them; with none, to the floor above or just over the usual runs.
+fn riser_span(up: bool, height_mm: Option<f64>, taken: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
     let storey = height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
-    if up { storey } else { storey.min(DEFAULT_ALTITUDE_MM + 200.0) }
+    match taken.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
+        Some((low, high)) if up => (low, storey.max(high)),
+        Some((_, high)) => (0.0, high),
+        None => (0.0, if up { storey } else { storey.min(DEFAULT_ALTITUDE_MM + 200.0) }),
+    }
 }
 
 /// A floor's height as a key.
@@ -312,6 +360,19 @@ pub(crate) fn storey(floor: f64) -> i64 {
 }
 
 impl Looks {
+    /// The heights of the runs of `floor` that end in the shaft `ring`, or within `reach` of its edge.
+    fn taken<'a>(&'a self, floor: f64, what: Carried, ring: &'a [Vec2], reach: f64) -> impl Iterator<Item = (f64, f64)> + 'a {
+        let near = move |q: Vec2| {
+            point_in_polygon(ring, q)
+                || ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| {
+                    let e = *b - *a;
+                    let t = ((q - *a).dot(e) / e.dot(e).max(1e-12)).clamp(0.0, 1.0);
+                    (*a + e * t).dist(q) <= reach
+                })
+        };
+        self.ends.iter().filter(move |r| r.floor == storey(floor) && r.what == what && near(r.at)).map(|r| r.z)
+    }
+
     fn of(d: &Drawing, mm: f64) -> Looks {
         let mut quads: HashMap<i64, Vec<[Vec2; 4]>> = HashMap::new();
         for e in d.model.iter() {
@@ -330,7 +391,8 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), rooms: Vec::new() };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), rooms: Vec::new() };
+        looks.ends = run_ends(d, &looks.mounts.laid, &looks.rises);
         looks.rooms = d
             .model
             .iter()
@@ -1106,29 +1168,28 @@ impl Scene {
             let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.accessory(ac);
         } else if let Some((r, middle)) = any_riser_of(e).map(|r| (r.clone(), centre(&r.outline))) {
-            // A riser goes floor to floor: its duct, else its shaft.
-            let tall = riser_top(r.up, r.height_mm);
+            // A riser goes floor to floor, or from or to the run it takes: its duct, else its shaft.
+            let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
+            let what = if r.is_cable() { Carried::Cables } else { Carried::Air };
+            let z = riser_span(r.up, r.height_mm, looks.taken(floor_of(d, e), what, &ring, u(SHAFT_REACH_MM)));
             match r.size {
-                _ if r.is_cable() => self.cable_ladder(&r, &world, tall, mm, (k, h)),
-                Some(size) => self.riser_duct(world(middle), size, tall, mm, (k, h)),
-                None => {
-                    let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
-                    self.prism(&ring, &[], 0.0, u(tall), k, h);
-                }
+                _ if r.is_cable() => self.cable_ladder(&r, &world, z, mm, (k, h)),
+                Some(size) => self.riser_duct(world(middle), size, z, mm, (k, h)),
+                None => self.prism(&ring, &[], u(z.0), u(z.1), k, h),
             }
         } else if let Some(r) = pipe_riser_of(e) {
             // Its pipes side by side in the shaft.
-            let (tall, middle) = (riser_top(r.up, r.height_mm), centre(&r.outline));
+            let (ring, middle): (Vec<Vec2>, _) = (r.outline.iter().map(|p| world(*p)).collect(), centre(&r.outline));
+            let z = riser_span(r.up, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
             let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm)));
             let pipes: Vec<f64> = tubes.filter(|d| d.0 > 0.0).map(|(d, i)| d + 2.0 * i).collect();
             let mut x = -(pipes.iter().sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
             for d in &pipes {
-                self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (0.0, u(tall)), &round(u(d / 2.0)), "pvc", (k, h));
+                self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (u(z.0), u(z.1)), &round(u(d / 2.0)), "pvc", (k, h));
                 x += d + 30.0;
             }
             if pipes.is_empty() {
-                let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
-                self.prism(&ring, &[], 0.0, u(tall), k, h);
+                self.prism(&ring, &[], u(z.0), u(z.1), k, h);
             }
         } else {
             return false;

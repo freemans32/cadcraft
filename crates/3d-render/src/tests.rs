@@ -1487,3 +1487,38 @@ fn a_room_given_finishes_of_its_own_keeps_them_to_itself() {
     assert!(bricked.iter().all(|t| t.p.iter().all(|p| p.x < 4100.0 && p.y > 0.0)));
     assert!(s.floors.iter().any(|t| t.finish == of("oak") && t.p[0].z > 0.0));
 }
+
+/// A riser that goes down stops at the duct it takes and follows it up; one that goes up starts from it.
+#[test]
+fn a_riser_stops_at_the_duct_it_takes() {
+    use cadcraft_doc::{AirDirection, CableData, DuctParams, HvacUnits, RiserMedium, RiserParams};
+    let span = |up: bool, level: f64| {
+        let mut d = Drawing::default();
+        let units = HvacUnits::of(&d);
+        let outline = [(-200.0, -200.0), (200.0, -200.0), (200.0, 200.0), (-200.0, 200.0)].map(|(x, y)| Vec2::new(x, y)).to_vec();
+        let riser = RiserParams {
+            name: "C1".into(),
+            air: AirDirection::Extract,
+            up,
+            outline,
+            incoming_flow_m3h: None,
+            flow_m3h: None,
+            flow_set: false,
+            size: None,
+            incoming_size: None,
+            size_set: false,
+            height_mm: None,
+            label_height_mm: 100.0,
+            units,
+            cable: CableData::of(RiserMedium::Air),
+        };
+        let h = d.add_riser(&Space::Model, Common::default(), riser).unwrap();
+        let duct = DuctParams { level_mm: Some(level), ..DuctParams::of_size(200.0, Some(200.0), units).unwrap() };
+        d.add_duct(&Space::Model, Common::default(), duct, Vec2::ZERO, Vec2::new(4000.0, 0.0)).unwrap();
+        let s = Scene::of_model(&d);
+        s.tris.iter().filter(|t| t.handle == h && t.p.iter().any(|p| p.z > 1.0)).flat_map(|t| t.p).fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z * units.mm_per_unit), z.1.max(p.z * units.mm_per_unit)))
+    };
+    let (low, high) = (span(false, 500.0), span(false, 2000.0));
+    assert!(low.1 < 1000.0 && high.1 > 2000.0 && high.1 < 2500.0, "{low:?} {high:?}");
+    assert!(span(true, 500.0).1 > 2000.0);
+}
