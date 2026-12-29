@@ -7128,3 +7128,6 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	Square diffuser	Diffuseur carré
 	Grille	Grille
 	Linear diffuser	Diffuseur linéaire
+	Drawn as an arc	Tracé en arc
+	Cables are drawn as dashed arcs.	Les câbles sont tracés en arcs interrompus.
+	Cables are drawn straight.	Les câbles sont tracés droits.

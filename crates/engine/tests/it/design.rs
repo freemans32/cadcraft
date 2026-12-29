@@ -477,3 +477,19 @@ fn what_is_hung_goes_with_the_false_ceiling() {
     s.execute("designedit", &json!({"handle": c, "elevation": 2.6})).unwrap();
     assert!(cadcraft_doc::laid_ducts(s.doc().unwrap())[&hd(&duct["handles"][0])] > 2600.0);
 }
+
+#[test]
+fn lighting_cables_are_drawn_as_dashed_arcs_and_keep_their_length() {
+    let mut s = metric();
+    let add = |s: &mut Session, usage: &str| {
+        let r = s.execute("cableadd", &json!({"points": [[0, 0], [2000, 0]], "usage": usage})).unwrap();
+        hd(&r["handles"][0])
+    };
+    let lit = add(&mut s, "lighting");
+    let power = add(&mut s, "power");
+    let cable = |s: &Session, h| cadcraft_doc::cable_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
+    assert!(cable(&s, lit).arc && !cable(&s, power).arc);
+    assert!((cable(&s, lit).length_m() - cable(&s, power).length_m()).abs() < 1e-9);
+    s.execute("elecedit", &json!({"handles": [lit.hex()], "arc": false})).unwrap();
+    assert!(!cable(&s, lit).arc);
+}

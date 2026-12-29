@@ -508,6 +508,9 @@ impl crate::Drawing {
             let (layer, rest) = piece.layer.split_once('|').unwrap_or((piece.layer, "ByLayer"));
             let (linetype, colour_of) = rest.split_once('|').map_or((rest, None), |(l, c)| (l, Some(c)));
             self.ensure_hvac_layer(layer);
+            if linetype != "ByLayer" {
+                self.ensure_network_linetype(linetype);
+            }
             let mut common = crate::Common { layer: layer.into(), linetype: linetype.into(), ..Default::default() };
             // A colour of its own is written "#rrggbb", ByBlock takes the colour given to the object; else it is the colour of the layer named.
             if let Some(c) = colour_of.and_then(|n| match riser::parse_hex_colour(n) {

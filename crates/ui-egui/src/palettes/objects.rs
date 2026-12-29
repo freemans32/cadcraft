@@ -679,6 +679,13 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
             action = Some(("elecedit", json!({ "handles": ids, "labelSide": k })));
         }
     });
+    let arc = shared(&cs.iter().map(|c| c.arc).collect::<Vec<_>>());
+    prop_row(ui, "Drawn as an arc", |ui| {
+        let mut on = arc.unwrap_or(false);
+        if ui.checkbox(&mut on, "").changed() {
+            action = Some(("elecedit", json!({ "handles": ids, "arc": on })));
+        }
+    });
     let usage = shared(&cs.iter().map(|c| c.usage.name().to_string()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Use", |ui| {
         if let Some(u) = pick_menu(ui, crate::i18n::t(&usage), cadcraft_doc::CableUsage::ALL.iter().map(|u| u.name().to_string())) {

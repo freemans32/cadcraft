@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 27 décembre
 
+- **Câbles d’éclairage en arcs** : un câble d’usage « Éclairage » se trace en arc interrompu d’un point à l’autre (option « Arc » de la commande, case « Tracé en arc » des propriétés). Le métré ne change pas.
 - **Chercher un outil** (Ctrl + Maj + F, menu Outils, ou première ligne des onglets CVC et Architecture) : on tape « cumulus », « prise », « cassette »… Entrée ou clic lance la pose.
 - **Tuyauterie** : inox et acier électrozingué à sertir (15 à 108, un manchon tous les 6 m au métré, avec coudes, tés et réductions) ; en eau sanitaire, inox, PVC pression, PVC-C et PP-R pour le dimensionnement ; le PE s'appelle PEHD. Séries à confirmer sur la fiche du fabricant.
 - **Cuivre frigorifique** : nu à calorifuger ou couronne pré-isolée (tubes jusqu'à 7/8"), dans les propriétés du tube. Au métré, la couronne n'ajoute aucune surface de calorifuge.

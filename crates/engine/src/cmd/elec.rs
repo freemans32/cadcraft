@@ -33,12 +33,12 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (2 or more; one cable run per segment), circuit? (\"TD1-C3\": the board, then the circuit: its cables share a colour), usage? (power|lighting|data|safety|bus|remote|earth|solar: a photovoltaic string, its circuit \"OND1-1.2\", checked by PVCHECK), phases? (single|three), \
                  conductor? (copper|aluminium), insulation? (pvc|pr), laying? (B|C|E|F: the selection letter), section? (mm², or the cable as it is written: 3G1.5, 2x0.75 blindé; none while it is to be sized), cableType? (a cable type of the library), protection? (A), cosPhi?, ambient? (°C), \
-                 grouped? (circuits laid together), extra? (m of rises and slack per run), labelHeight? (mm), label? (false: drawn without its label), labelSide? (above|below)} → {handles}",
+                 grouped? (circuits laid together), extra? (m of rises and slack per run), labelHeight? (mm), label? (false: drawn without its label), labelSide? (above|below), arc? (drawn as a dashed arc; default: true for lighting)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(CableAddM::new(s)))),
         CommandSpec::new("elecedit", "Edit Electrical Object", run_edit).params(
             "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W; of each power outlet), outlets? / dataOutlets? (a socket block or a floor box: its power and network outlets, or null), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null), pvMaxV? / pvMpptMin? / pvMpptMax? (V) / pvIscMax? (A) / pvInputs? (an inverter); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
-             section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
+             section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), arc? (drawn as a dashed arc), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
         ),
         CommandSpec::new("cabletypeadd", "Save Cable Type", run_cabletype_add)
             .params("{name, spec (the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), usage? (power, lighting, data, safety, bus, remote), conductor? (copper|aluminium)} → {types}: keeps it in the drawing, for other cables"),
@@ -107,6 +107,8 @@ pub struct CableLastUsed {
     /// The cables are drawn without their label, or with it under them.
     pub hide_label: bool,
     pub label_below: bool,
+    /// Drawn as an arc or straight; none: arcs for lighting, straight for the rest.
+    pub arc: Option<bool>,
     /// The cable as it was typed when it does not read as a section.
     pub written: Option<String>,
 }
@@ -124,6 +126,7 @@ impl Default for CableLastUsed {
             protection_a: None,
             hide_label: false,
             label_below: false,
+            arc: None,
             written: None,
         }
     }
@@ -241,6 +244,14 @@ fn label_side_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
         Some("above") => Ok(Some(false)),
         Some("below") => Ok(Some(true)),
         Some(_) => Err(bad(cmd, "`labelSide` is above or below")),
+    }
+}
+
+/// `arc`: whether a cable is drawn as an arc.
+fn arc_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
+    match p.get("arc") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_bool().map(Some).ok_or_else(|| bad(cmd, "`arc` must be true or false")),
     }
 }
 
@@ -456,6 +467,7 @@ fn cable_params(s: &Session, last: &CableLastUsed) -> Result<CableParams> {
     c.protection_a = last.protection_a;
     c.hide_label = last.hide_label;
     c.label_below = last.label_below;
+    c.arc = last.arc.unwrap_or(last.usage == CableUsage::Lighting);
     c.written = last.written.clone();
     Ok(c)
 }
@@ -488,6 +500,7 @@ pub(super) fn run_cable_add(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(below) = label_side_param(CMD, p)? {
         params.label_below = below;
     }
+    params.arc = arc_param(CMD, p)?.unwrap_or(params.usage == CableUsage::Lighting);
     params.length = 1.0;
     params.validate().map_err(doc_err)?;
     let mut handles = Vec::new();
@@ -558,6 +571,9 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some(below) = label_side_param(CMD, p)? {
                 c.label_below = below;
+            }
+            if let Some(arc) = arc_param(CMD, p)? {
+                c.arc = arc;
             }
             if let Some(n) = &circuit {
                 c.circuit = n.clone();
@@ -846,7 +862,7 @@ impl Interactive for CableAddM {
                 },
             ),
             CableAsk::Point => match self.pts.last().copied() {
-                None => Prompt::new("Specify start point of cable", Accept::POINT).kw(&["Circuit", "Usage", "Section", "Protection", "Label"]),
+                None => Prompt::new("Specify start point of cable", Accept::POINT).kw(&["Circuit", "Usage", "Section", "Protection", "Label", "Arc"]),
                 last => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(last),
             },
         }
@@ -911,6 +927,11 @@ impl Interactive for CableAddM {
                 "Section" => self.ask = CableAsk::Section,
                 "Protection" => self.ask = CableAsk::Protection,
                 "Label" => self.ask = CableAsk::Label,
+                "Arc" => {
+                    let arc = !self.last.arc.unwrap_or(self.last.usage == CableUsage::Lighting);
+                    self.last.arc = Some(arc);
+                    s.echo(if arc { "Cables are drawn as dashed arcs." } else { "Cables are drawn straight." });
+                }
                 "Undo" => {
                     // The last length of cable goes with its point.
                     self.pts.pop();
