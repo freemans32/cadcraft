@@ -427,15 +427,15 @@ impl Kit<'_> {
         let (top, under) = (p.height_mm, p.height_mm - p.beam_mm);
         self.ink = Ink { rgb: ANTHRACITE, aci7: false };
         for c in p.posts() {
-            self.block((c.x - half, c.x + half), (c.y - half, c.y + half), (0.0, under), Of::Case);
+            self.block((c.x - half, c.x + half), (c.y - half, c.y + half), (0.0, under), Of::Dark);
         }
         for y in [(0.0, post), (d - post, d)] {
-            self.block((0.0, w), y, (under, top), Of::Case);
+            self.block((0.0, w), y, (under, top), Of::Dark);
         }
         let n = p.bays();
         for k in 0..=n {
             let x = (w - post) * k as f64 / n as f64;
-            self.block((x, x + post), (post, d - post), (under, top), Of::Case);
+            self.block((x, x + post), (post, d - post), (under, top), Of::Dark);
         }
         self.ink = Ink { rgb: PALE_ALUMINIUM, aci7: false };
         let axes = p.blade_axes();
@@ -447,7 +447,9 @@ impl Kit<'_> {
             let at = |a: f64, b: f64| (y + a * c - b * s, middle + a * s + b * c);
             let profile = [at(-wide, -thick), at(wide, -thick), at(wide, thick), at(-wide, thick)];
             for x in p.blade_spans() {
-                self.along(x, &profile, Of::Case);
+                self.along(x, &profile, Of::Panel);
+                // Its gutter along one edge: what tells the blades apart.
+                self.along(x, &[at(wide - 22.0, thick), at(wide, thick), at(wide, thick + 3.0), at(wide - 22.0, thick + 3.0)], Of::Dark);
             }
         }
     }
