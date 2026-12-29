@@ -64,3 +64,27 @@ fn the_heating_load_settings_stay_inside_a_small_screen() {
         }
     }
 }
+
+#[test]
+fn show_colours_the_walls_of_one_thickness_alone_then_the_whole_plan_again() {
+    let mut app = plain_plan();
+    app.run("layer.new", json!({"name": "MURS", "current": true})).unwrap();
+    let mut wall = |y: f64, thick: f64| {
+        let r = app.run("line", json!({"points": [[0, y], [6000, y]]})).unwrap();
+        app.run("line", json!({"points": [[0, y + thick], [6000, y + thick]]})).unwrap();
+        cadcraft_doc::Handle::parse_hex(r["handles"][0].as_str().unwrap()).unwrap()
+    };
+    let (thin, thick) = (wall(5000.0, 100.0), wall(10000.0, 200.0));
+    app.start("ductconvert");
+    let mut h = window(app, egui::vec2(1400.0, 1400.0));
+    let coloured = |h: &Harness<'static, CadApp>, w| h.state().canvas.tints.color_of(w).is_some();
+    assert!(coloured(&h, thin) && coloured(&h, thick), "the window colours every wall");
+    let click = |h: &mut Harness<'static, CadApp>| {
+        h.get_all_by_label("Show").next().unwrap().click();
+        h.run_steps(4);
+    };
+    click(&mut h);
+    assert!(coloured(&h, thin) && !coloured(&h, thick), "only the walls asked for");
+    click(&mut h);
+    assert!(coloured(&h, thin) && coloured(&h, thick), "asked again, the whole plan");
+}

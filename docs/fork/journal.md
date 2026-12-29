@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 29 décembre
+
+- **Convertir un plan : « Afficher »** montre de nouveau les seuls murs de l’épaisseur choisie, en couleur, le reste du plan estompé ; un second appui rend tout le plan.
+
 ## 27 décembre
 
 - **Câbles d’éclairage en arcs** : un câble d’usage « Éclairage » se trace en arc interrompu d’un point à l’autre (option « Arc » de la commande, case « Tracé en arc » des propriétés). Le métré ne change pas.
