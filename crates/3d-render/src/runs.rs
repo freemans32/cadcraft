@@ -26,7 +26,7 @@ const MAX_RINGS: usize = 200;
 /// Between the tubes of a refrigerant link, mm, as the plan has it.
 const PAIR_GAP_MM: f64 = 20.0;
 /// What a cable looks like it is across, mm.
-const CABLE_MM: f64 = 16.0;
+pub(crate) const CABLE_MM: f64 = 16.0;
 /// The slab under a flight of stairs, mm.
 const STAIR_SLAB_MM: f64 = 150.0;
 
@@ -522,12 +522,12 @@ impl Scene {
         }
     }
 
-    /// A cable, laid above the ceiling, or in the trays it follows (`lying`: from, to, height in mm); at an end beside a device, it goes down to it.
+    /// A cable, laid above the ceiling (or at `lay`: the ground outdoors, under a low roof), or in the trays it follows (`lying`: from, to, height in mm); at an end beside a device, it goes down to it.
     pub(crate) fn cable(
         &mut self,
         p: &CableParams,
         ends: (Vec2, Vec2),
-        (drops, units, lying): (&[(Vec2, Vec2, f64)], &[(Vec2, f64, Vec2, f64)], &[(f64, f64, f64)]),
+        (drops, units, lying, lay): (&[(Vec2, Vec2, f64)], &[(Vec2, f64, Vec2, f64)], &[(f64, f64, f64)], Option<f64>),
         mm: f64,
         ink: (Ink, Handle),
     ) {
@@ -536,7 +536,7 @@ impl Scene {
             return;
         }
         self.brush = 0;
-        let usual = u(DEFAULT_ALTITUDE_MM + 30.0);
+        let usual = lay.unwrap_or(u(DEFAULT_ALTITUDE_MM + 30.0));
         let at = |p: Vec3| Station::at(p);
         let section = round(u(CABLE_MM / 2.0)).into_iter().step_by(2).collect::<Section>();
         let (len, mut path, mut x) = (ends.0.dist(ends.1), Vec::new(), 0.0);
@@ -569,7 +569,7 @@ impl Scene {
                 let from = end - *c;
                 let (s, k) = turn.sin_cos();
                 (from.x * k + from.y * s).abs() <= half.x + u(250.0) && (from.y * k - from.x * s).abs() <= half.y + u(250.0)
-            }) && u(top) < z - u(20.0)
+            }) && (u(top) < z - u(20.0) || lay.is_some() && u(top) > z + u(20.0))
             {
                 self.carry(&[at(end.to3(z)), at(end.to3(u(top)))], &section, true, ink);
             }

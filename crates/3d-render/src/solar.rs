@@ -109,7 +109,7 @@ impl Scene {
         }
     }
 
-    /// The strings of a field: the lead from module to module under them, and on the glass a band of the colour the string has on the plan.
+    /// The strings of a field: the lead from module to module under them, and over the glass, lines of the colour the string has on the plan.
     fn strings(&mut self, p: &PvArrayParams, middles: &HashMap<(u32, u32), (Vec3, Vec3)>, mm: f64, (k, h): (Ink, Handle)) {
         if p.strings.is_empty() {
             return;
@@ -136,8 +136,10 @@ impl Scene {
                     continue;
                 }
                 let (over, side) = (*n * u(p.module.thickness_mm + 6.0), along.cross(*n) * u(BAND_MM / 2.0));
-                self.brush = 0;
-                self.quad([*a + over - side, *b + over - side, *b + over + side, *a + over + side], rgb, h);
+                // Lines, as the plan's other marks: the real lead is under the modules, so the realistic style shows none.
+                for off in [side * -1.0, side * 0.0, side] {
+                    self.seg(*a + over + off, *b + over + off, Ink { rgb, aci7: false }, h);
+                }
             }
         }
     }

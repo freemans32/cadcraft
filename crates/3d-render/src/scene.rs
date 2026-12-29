@@ -16,7 +16,7 @@ use crate::finish::{self, GLASS_FINISH, Place, of};
 use crate::glazing::Glazing;
 use crate::heaters::unit_place;
 use crate::mounts::{Mounts, mounts, part_height, under_module};
-use crate::runs::{DuctEnd, round};
+use crate::runs::{CABLE_MM, DuctEnd, round};
 use crate::shapes::{Axis, Kit, Of};
 use crate::trays::{Tray, lying, mouths, trays};
 use crate::water::heater_height;
@@ -237,6 +237,8 @@ pub(crate) struct Looks {
     roofs: Vec<i64>,
     /// The rooms given a wall finish of their own: floor, outline, finish.
     rooms: Vec<(i64, Vec<Vec2>, u8)>,
+    /// The pitched roofs: the floor they are on, where they are placed (point, turn, scale) and their data.
+    pitched: Vec<(i64, Vec2, f64, Vec2, cadcraft_doc::RoofParams)>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -399,6 +401,14 @@ fn roof_storeys(d: &Drawing) -> Vec<i64> {
     low.into_iter().filter(|s| s.1 > 0.0).map(|s| s.0).collect()
 }
 
+fn pitched(d: &Drawing) -> Vec<(i64, Vec2, f64, Vec2, cadcraft_doc::RoofParams)> {
+    let placed = |e: &Arc<Entity>| match &e.kind {
+        EntityKind::Insert(i) => roof_of(e).map(|r| (storey(floor_of(d, e)), i.insert.xy(), i.rotation, Vec2::new(i.scale.x, i.scale.y), r)),
+        _ => None,
+    };
+    d.model.iter().filter_map(placed).collect()
+}
+
 /// From and to what height above its floor a riser is drawn, mm. It goes from the runs it takes to the floor above when it
 /// goes up, else from its floor up to them; with none, to the floor above or just over the usual runs. One that goes
 /// `through` the floor goes from it to the floor above.
@@ -424,6 +434,26 @@ impl Looks {
     }
 
     /// The heights of the runs of `floor` that end in the shaft `ring`, or within `reach` of its edge.
+    /// The height a cable between `a` and `b` is laid at, when not above a ceiling: on the ground outside the walls, under a
+    /// roof that comes lower than the ceiling would.
+    fn lay(&self, floor: f64, (a, b): (Vec2, Vec2), mm: f64) -> Option<f64> {
+        let mid = a.lerp(b, 0.5);
+        let ground = CABLE_MM / 2.0 / mm;
+        if self.grid(floor).is_some_and(|g| [a, mid, b].iter().all(|p| g.outside(*p))) {
+            return Some(ground);
+        }
+        let under = |(_, at, turn, scale, r): &(i64, Vec2, f64, Vec2, cadcraft_doc::RoofParams), p: Vec2| {
+            let (s, c) = turn.sin_cos();
+            let q = p - *at;
+            let local = Vec2::new((q.x * c + q.y * s) / scale.x, (q.y * c - q.x * s) / scale.y);
+            point_in_polygon(&r.eaves_outline(), local)
+                .then(|| r.units.to_units(r.height_terms().iter().map(|(g, k)| g.dot(local) + k).fold(f64::INFINITY, f64::min)))
+        };
+        let low = self.pitched.iter().filter(|r| r.0 == storey(floor)).flat_map(|r| [a, mid, b].into_iter().filter_map(move |p| under(r, p)));
+        let low = low.reduce(f64::min)?;
+        (low < (DEFAULT_ALTITUDE_MM + 100.0) / mm).then(|| (low - 60.0 / mm).max(ground))
+    }
+
     fn taken(&self, floor: f64, what: Carried, ring: &[Vec2], reach: f64) -> Option<(f64, f64)> {
         let near = move |q: Vec2| {
             point_in_polygon(ring, q)
@@ -455,7 +485,7 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new() };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d) };
         looks.ends = run_ends(d, &looks.mounts.laid, &looks.rises);
         looks.rooms = d
             .model
@@ -1130,7 +1160,8 @@ impl Scene {
             let ramps = looks.ramps.get(&h).copied().unwrap_or_default();
             self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), ramps, mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
-            self.cable(&p, (a, b), (&looks.drops, &looks.units, &lying(&looks.trays, floor_of(d, e), (a, b))), mm, (k, h));
+            let floor = floor_of(d, e);
+            self.cable(&p, (a, b), (&looks.drops, &looks.units, &lying(&looks.trays, floor, (a, b)), looks.lay(floor, (a, b), mm)), mm, (k, h));
         } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");

@@ -1606,3 +1606,32 @@ fn a_pergola_stands_on_its_posts_and_its_blades_turn() {
     let (open, ..) = built(90.0);
     assert!(open < shut, "turned upright, they reach lower: {open} {shut}");
 }
+
+#[test]
+fn a_cable_outside_the_walls_lies_on_the_ground() {
+    use cadcraft_doc::{CableParams, CableUsage, HvacUnits, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::default();
+    let units = WallUnits { mm_per_unit: 25.4, metric_patterns: true };
+    let wall = WallParams {
+        style: standard_wall_styles().remove(0),
+        path: [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (0.0, 200.0)].map(|(x, y)| Vec2::new(x, y)).to_vec(),
+        closed: true,
+        bulges: Vec::new(),
+        justification: WallJustification::Center,
+        height: 2500.0,
+        units,
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+    let cable = |d: &mut Drawing, y: f64| {
+        let p = CableParams::new("", CableUsage::default(), HvacUnits { mm_per_unit: 25.4 });
+        d.add_cable(&Space::Model, Common::default(), p, Vec2::new(50.0, y), Vec2::new(150.0, y)).unwrap()
+    };
+    let (inside, outside) = (cable(&mut d, 100.0), cable(&mut d, -100.0));
+    let s = Scene::of_model(&d);
+    let high = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p.map(|q| q.z * 25.4)).fold(f64::MIN, f64::max);
+    assert!(high(inside) > 2000.0, "indoors, above the ceiling: {}", high(inside));
+    assert!(high(outside) < 100.0, "outdoors, on the ground: {}", high(outside));
+}
