@@ -248,3 +248,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 29 déc. 2026 : les tubes en colonne ont la matière des tubes horizontaux ; un acier à couleur propre la garde ; une centrale à ciel ouvert n'a pas de tiges (`runs.rs`, `scene.rs`, `shapes.rs`).
 - 29 déc. 2026 : la course horizontale qui arrive à une colonne tourne en coude puis monte ou descend (gaines, tubes, chemins de câbles) (`turns.rs`, `runs.rs`, `scene.rs`).
 - 29 déc. 2026 : un câble qui sort descend à l'intérieur du mur ; une borne de recharge sans mur a un poteau (`scene.rs`, `devices.rs`).
+- 29 déc. 2026 : un garde-corps en pente suit sa pente (`scene.rs`).

@@ -1143,7 +1143,7 @@ impl Scene {
 
     /// A building object as solids (sizes as the IFC export writes them); false for any other block reference.
     fn building(&mut self, d: &Drawing, e: &Entity, i: &cadcraft_doc::Insert, k: Ink, mm: f64, looks: &Looks) -> bool {
-        let (h, rgb) = (e.handle, k.face());
+        let h = e.handle;
         let u = |v: f64| v / mm;
         let world = |p: Vec2| {
             let (s, c) = i.rotation.sin_cos();
@@ -1246,17 +1246,18 @@ impl Scene {
         } else if let Some(r) = rail_of(e) {
             self.brush = of("steel");
             let su = |v: f64| r.units.to_units(v);
-            let (z0, z1, p) = (su(r.elevation_mm), su(r.elevation_mm + r.height_mm), su(r.post_mm) / 2.0);
-            for c in r.posts() {
+            // Upright posts, each from its own foot, and rails that follow the slope.
+            let (high, p) = (su(r.height_mm), su(r.post_mm) / 2.0);
+            for (c, foot) in r.post_feet() {
                 let ring: Vec<Vec2> = [(-p, -p), (p, -p), (p, p), (-p, p)].iter().map(|&(x, y)| world(c + Vec2::new(x, y))).collect();
-                self.prism(&ring, &[], z0, z1, k, h);
+                self.prism(&ring, &[], su(foot), su(foot) + high, k, h);
             }
             let w = su(r.rail_mm).max(2.0 * p);
-            for s in r.path.windows(2) {
-                self.run((world(s[0]), world(s[1])), z1 - w / 2.0, (w, w), false, rgb, h);
-                // Two rails under the handrail.
-                for z in [1.0, 2.0].map(|n| z0 + (z1 - z0) * n / 3.0) {
-                    self.run((world(s[0]), world(s[1])), z, (w * 0.5, w * 0.5), false, rgb, h);
+            for s in r.path_feet().windows(2) {
+                // The handrail on top, two rails under it.
+                for (up, wide) in [(high - w / 2.0, w), (high / 3.0, w * 0.5), (high * 2.0 / 3.0, w * 0.5)] {
+                    let at = |(c, foot): (Vec2, f64)| world(c).to3(su(foot) + up);
+                    self.bar(at(s[0]), at(s[1]), wide, (k, h));
                 }
             }
         } else if let Some(q) = equipment_of(e) {

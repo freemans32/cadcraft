@@ -1641,3 +1641,15 @@ fn a_cable_outside_the_walls_lies_on_the_ground() {
     let beyond = s.tris.iter().filter(|t| t.handle == across && t.p.iter().all(|q| q.y < -6.0)).flat_map(|t| t.p.map(|q| q.z * 25.4));
     assert!(beyond.fold(f64::MIN, f64::max) < 100.0, "nothing in the air before the wall");
 }
+
+#[test]
+fn a_sloping_railing_climbs_with_its_path() {
+    use cadcraft_doc::{HvacUnits, RailParams};
+    let mut d = Drawing::default();
+    let mut r = RailParams::new("R1", vec![Vec2::ZERO, Vec2::new(100.0, 0.0)], HvacUnits { mm_per_unit: 25.4 });
+    r.rise_mm = 2000.0;
+    let h = d.add_rail(&Space::Model, Common::default(), r).unwrap();
+    let s = Scene::of_model(&d);
+    let low = |x: f64| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).filter(|p| (p.x - x).abs() < 3.0).map(|p| p.z * 25.4).fold(f64::MAX, f64::min);
+    assert!(low(100.0) > low(0.0) + 1500.0, "{} {}", low(0.0), low(100.0));
+}
