@@ -108,6 +108,23 @@ fn a_stair_has_the_risers_a_storey_needs_and_says_whether_it_is_comfortable() {
 }
 
 #[test]
+fn a_railing_up_a_stair_rises_evenly_from_its_first_point_to_its_last() {
+    let path = vec![Vec2::ZERO, Vec2::new(3000.0, 0.0), Vec2::new(3000.0, 1000.0)];
+    let level = RailParams { elevation_mm: 200.0, ..RailParams::new("G1", path, units()) };
+    assert!(level.path_feet().iter().chain(&level.post_feet()).all(|(_, z)| *z == level.elevation_mm));
+    assert_eq!(level.handrail_mm(), level.length_mm());
+    let p = RailParams { rise_mm: 2000.0, ..level.clone() };
+    let (path, posts) = (p.path_feet(), p.post_feet());
+    // Three quarters of the way at the corner; the posts go up with the path, end to end.
+    assert!((path[1].1 - (p.elevation_mm + p.rise_mm * 0.75)).abs() < 1e-6, "{path:?}");
+    for feet in [&path, &posts] {
+        assert_eq!((feet[0].1, feet[feet.len() - 1].1), (p.elevation_mm, p.elevation_mm + p.rise_mm));
+        assert!(feet.windows(2).all(|w| w[1].1 > w[0].1), "{feet:?}");
+    }
+    assert!(p.handrail_mm() > level.handrail_mm());
+}
+
+#[test]
 fn a_railing_has_a_post_at_each_end_and_evenly_between() {
     let path = vec![Vec2::ZERO, Vec2::new(3000.0, 0.0), Vec2::new(3000.0, 1200.0)];
     let p = RailParams::new("G1", path, units());
@@ -128,6 +145,7 @@ fn a_railing_has_a_post_at_each_end_and_evenly_between() {
         RailParams { height_mm: 10.0, ..ok.clone() },
         RailParams { post_spacing_mm: 1.0, ..ok.clone() },
         RailParams { rail_mm: f64::NAN, ..ok.clone() },
+        RailParams { rise_mm: f64::NAN, ..ok.clone() },
         RailParams { path: vec![Vec2::ZERO, Vec2::new(1.0e8, 0.0)], post_spacing_mm: 200.0, ..ok.clone() },
     ] {
         assert!(bad.validate().is_err() && bad.generate().is_err(), "{bad:?}");

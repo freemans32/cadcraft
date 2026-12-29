@@ -1134,7 +1134,7 @@ impl crate::Drawing {
                 t.lifts.push(format!("{}, {car}, {} x {:.2} m", l.label_text(), l.stops, l.travel_mm / 1000.0));
             } else if let Some(r) = super::rail_of(e) {
                 t.railings += 1;
-                t.railing_length_m += r.length_mm() / 1000.0;
+                t.railing_length_m += r.handrail_mm() / 1000.0;
             } else if let Some(r) = super::roof_of(e) {
                 let n = r.count();
                 t.roofs += 1;

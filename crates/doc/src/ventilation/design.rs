@@ -455,6 +455,9 @@ pub struct RailParams {
     pub rail_mm: f64,
     #[serde(default)]
     pub elevation_mm: f64,
+    /// How much higher the last point is than the first, mm: a railing up a stair (negative: down); 0 for a level one.
+    #[serde(default)]
+    pub rise_mm: f64,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -474,6 +477,7 @@ impl RailParams {
             post_mm: 60.0,
             rail_mm: 40.0,
             elevation_mm: 0.0,
+            rise_mm: 0.0,
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
@@ -503,6 +507,9 @@ impl RailParams {
         if !(self.elevation_mm.is_finite() && self.elevation_mm.abs() <= 1.0e5) {
             return Err(invalid("A railing's elevation is not a usable number."));
         }
+        if !(self.rise_mm.is_finite() && self.rise_mm.abs() <= 20_000.0) {
+            return Err(invalid("A railing rises or falls 20 m at most."));
+        }
         if self.length_mm() <= 0.0 || self.posts().len() > MAX_POSTS {
             return Err(invalid(format!("A railing has a length and at most {MAX_POSTS} posts.")));
         }
@@ -512,6 +519,36 @@ impl RailParams {
     /// The length of the path, mm.
     pub fn length_mm(&self) -> f64 {
         self.path.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>() * self.units.mm_per_unit
+    }
+
+    /// The length of the handrail, mm: longer than its path when it follows a slope.
+    pub fn handrail_mm(&self) -> f64 {
+        self.length_mm().hypot(self.rise_mm)
+    }
+
+    /// How high the foot of the railing is `s` millimetres along the path, mm: the rise is spread evenly.
+    fn foot_mm(&self, s: f64) -> f64 {
+        let total = self.length_mm();
+        self.elevation_mm + if total > 0.0 { self.rise_mm * (s / total).clamp(0.0, 1.0) } else { 0.0 }
+    }
+
+    /// The points of the path (block's coordinates), each with the height of the foot of the railing there, mm.
+    pub fn path_feet(&self) -> Vec<(Vec2, f64)> {
+        let (mut s, mut last) = (0.0, None);
+        self.path
+            .iter()
+            .map(|p| {
+                s += last.replace(*p).map_or(0.0, |q: Vec2| q.dist(*p) * self.units.mm_per_unit);
+                (*p, self.foot_mm(s))
+            })
+            .collect()
+    }
+
+    /// The posts ([`RailParams::posts`]), each with the height of its foot, mm.
+    pub fn post_feet(&self) -> Vec<(Vec2, f64)> {
+        let (posts, total) = (self.posts(), self.length_mm());
+        let gaps = posts.len().saturating_sub(1).max(1) as f64;
+        posts.into_iter().enumerate().map(|(k, p)| (p, self.foot_mm(total * k as f64 / gaps))).collect()
     }
 
     /// The places of the posts, in the block's coordinates: one at each end and one every `post_spacing_mm` along the path, spaced evenly.
