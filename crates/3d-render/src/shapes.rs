@@ -824,7 +824,7 @@ impl Kit<'_> {
     /// An air handling unit `h` high: panels in an aluminium frame on a base, doors with their
     /// handles on the front, and its connections; a ventilation box is a sheet box with its motor.
     /// `ducts`: what is on each connection.
-    pub(crate) fn ahu(&mut self, a: &AhuParams, h: f64, ducts: &[OnPort]) {
+    pub(crate) fn ahu(&mut self, a: &AhuParams, h: f64, ducts: &[OnPort], hung: bool) {
         let (hx, hy) = (a.width_mm / 2.0, a.depth_mm / 2.0);
         let roles = a.roles();
         let stacked = a.kind == AhuKind::StackedDoubleFlow;
@@ -864,7 +864,7 @@ impl Kit<'_> {
             return;
         }
         if a.kind == AhuKind::DoubleFlow {
-            return self.flat_unit((hx, hy, h));
+            return self.flat_unit((hx, hy, h), hung);
         }
         let foot = (h * 0.08).clamp(40.0, 120.0);
         let bar = (h.min(2.0 * hy) * 0.035).clamp(15.0, 50.0);
@@ -928,7 +928,7 @@ impl Kit<'_> {
 
     /// A double-flow unit hung under a ceiling: a low casing of dark sheet, its long side in screwed
     /// panels, one of them with a handle, and its isolator.
-    fn flat_unit(&mut self, (hx, hy, h): (f64, f64, f64)) {
+    fn flat_unit(&mut self, (hx, hy, h): (f64, f64, f64), hung: bool) {
         self.block((-hx, hx), (-hy, hy), (0.0, h), Of::Sheet);
         for x in [(-hx - 2.0, -hx), (hx, hx + 2.0)] {
             self.block(x, (-hy + 20.0, hy - 20.0), (20.0, h - 20.0), Of::Dark);
@@ -961,7 +961,7 @@ impl Kit<'_> {
         self.block((hx * 0.34 - 170.0, hx * 0.34 - 40.0), (front - 5.0, front - 3.0), (h * 0.78, h * 0.94), Of::White);
         self.block((hx * 0.86 - 120.0, hx * 0.86 - 25.0), (front - 5.0, front - 3.0), (h * 0.86, h * 0.94), Of::White);
         // What it hangs from.
-        for (x, y) in [(-0.8, -1.0), (0.8, -1.0), (-0.8, 1.0), (0.8, 1.0)] {
+        for (x, y) in [(-0.8, -1.0), (0.8, -1.0), (-0.8, 1.0), (0.8, 1.0)].into_iter().filter(|_| hung) {
             let (x, y) = (x * hx, y * (hy + 22.0));
             self.block((x - 25.0, x + 25.0), ((y - 22.0).min(y + 22.0), y + 22.0), (h - 6.0, h), Of::Steel);
             self.rod((x, y, 0.0), Axis::Z, (h, h + 150.0), 5.0, Of::Steel);

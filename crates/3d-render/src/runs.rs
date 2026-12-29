@@ -81,6 +81,26 @@ struct Cone {
     at_end: bool,
 }
 
+/// What a pipe of service `s` shows, lagged (`coat`) or bare; a riser does not say its material.
+pub(crate) fn pipe_finish(s: PipeService, material: Option<PipeMaterial>, coat: bool) -> &'static str {
+    match s {
+        s if s.is_gravity_drain() => "pvc",
+        s if s.is_refrigerant() => {
+            if coat {
+                "ceramic"
+            } else {
+                "copper"
+            }
+        }
+        _ if coat => "dark",
+        // Stainless and zinc plated press tube.
+        _ if material.is_some_and(|m| m.comes_in_bars()) => "galvanised",
+        s if s.is_plumbing() || material == Some(PipeMaterial::Copper) => "copper",
+        _ if material == Some(PipeMaterial::Multilayer) => "ceramic",
+        _ => "steel",
+    }
+}
+
 /// An end of a rectangular duct: where, and its width and height, mm.
 pub(crate) type DuctEnd = (Vec2, f64, f64);
 
@@ -465,22 +485,7 @@ impl Scene {
         let l = Line { a, dir: (b - a) / len, len, span: p.straight_range(), elbow: p.elbow, height: &height, bends, cones: cone.into_iter().collect() };
         let path = l.stations(1.0 / mm, false);
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
-        let made = of(match p.service {
-            s if s.is_gravity_drain() => "pvc",
-            s if s.is_refrigerant() => {
-                if coat > 0.0 {
-                    "ceramic"
-                } else {
-                    "copper"
-                }
-            }
-            _ if coat > 0.0 => "dark",
-            // Stainless and zinc plated press tube.
-            _ if p.material.comes_in_bars() => "galvanised",
-            s if s.is_plumbing() || p.material == PipeMaterial::Copper => "copper",
-            _ if p.material == PipeMaterial::Multilayer => "ceramic",
-            _ => "steel",
-        });
+        let made = of(pipe_finish(p.service, Some(p.material), coat > 0.0));
         let mut y = -whole / 2.0;
         for d in tubes.iter().map(|d| d + coat).filter(|d| *d > 0.0) {
             let section = |r: f64| round(u(r)).into_iter().map(|(x, z)| (x + u(y + d / 2.0), z)).collect::<Section>();
@@ -620,7 +625,6 @@ impl Scene {
     /// A steel beam from `a` to `b`, its axis at `z`: its flanges and its web.
     pub(crate) fn steel_beam(&mut self, st: &StructParams, (a, b): (Vec2, Vec2), z: f64, mm: f64, ink: (Ink, Handle)) {
         let Some(s) = st.section().filter(|_| a.dist(b) > 1e-9) else { return };
-        self.brush = of("primer");
         let at = |p: Vec2| Station::at(p.to3(z));
         let web = if s.family.is_channel() { (s.tw_mm - s.b_mm) / 2.0 } else { 0.0 };
         let half = (s.h_mm - s.tf_mm) / 2.0;

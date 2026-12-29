@@ -16,7 +16,7 @@ use crate::finish::{self, GLASS_FINISH, Place, of};
 use crate::glazing::Glazing;
 use crate::heaters::unit_place;
 use crate::mounts::{Mounts, mounts, part_height, under_module};
-use crate::runs::{CABLE_MM, DuctEnd, round};
+use crate::runs::{CABLE_MM, DuctEnd, pipe_finish, round};
 use crate::shapes::{Axis, Kit, Of};
 use crate::trays::{Tray, lying, mouths, trays};
 use crate::water::heater_height;
@@ -452,6 +452,11 @@ impl Looks {
         let low = self.pitched.iter().filter(|r| r.0 == storey(floor)).flat_map(|r| [a, mid, b].into_iter().filter_map(move |p| under(r, p)));
         let low = low.reduce(f64::min)?;
         (low < (DEFAULT_ALTITUDE_MM + 100.0) / mm).then(|| (low - 60.0 / mm).max(ground))
+    }
+
+    /// Whether nothing is above `at`: the floor of a flat roof, or outside the walls.
+    fn open_sky(&self, floor: f64, at: Vec2) -> bool {
+        self.roofs.contains(&storey(floor)) || self.grid(floor).is_some_and(|g| g.outside(at))
     }
 
     fn taken(&self, floor: f64, what: Carried, ring: &[Vec2], reach: f64) -> Option<(f64, f64)> {
@@ -1122,8 +1127,9 @@ impl Scene {
             let su = |v: f64| st.units.to_units(v);
             let column = st.kind == StructKind::Column;
             if let Some(steel) = sec.steel {
+                // In its own colour when it has one, else in its rust paint.
+                self.brush = if e.common.color == cadcraft_color::Color::ByLayer { of("primer") } else { 0 };
                 if column {
-                    self.brush = of("primer");
                     let ring: Vec<Vec2> =
                         cadcraft_doc::StructParams::section_outline_mm(steel).iter().map(|&(x, y)| world(Vec2::new(su(x), su(y)))).collect();
                     self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + st.height_mm), k, h);
@@ -1186,7 +1192,7 @@ impl Scene {
             Kit { scene: self, place: &world, z0: equipment_low(&q), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
             let (tall, z0) = unit_place(&a);
-            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.ahu(&a, tall, looks.mounts.ports.get(&h).map_or(&[], Vec::as_slice));
+            Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.ahu(&a, tall, looks.mounts.ports.get(&h).map_or(&[], Vec::as_slice), !looks.open_sky(floor_of(d, e), world(Vec2::ZERO)));
         } else if let Some(t) = air_terminal_of(e) {
             let z0 = t.bottom_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
             let mut kit = Kit { scene: self, place: &world, z0, mm, ink: k, handle: h };
@@ -1291,11 +1297,11 @@ impl Scene {
             let (ring, middle): (Vec<Vec2>, _) = (r.outline.iter().map(|p| world(*p)).collect(), centre(&r.outline));
             let (above, below) = pipe_sides(&r);
             let z = riser_span(above, above && below, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
-            let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm)));
-            let pipes: Vec<f64> = tubes.filter(|d| d.0 > 0.0).map(|(d, i)| d + 2.0 * i).collect();
-            let mut x = -(pipes.iter().sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
-            for d in &pipes {
-                self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (u(z.0), u(z.1)), &round(u(d / 2.0)), "pvc", (k, h));
+            let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm, l.service)));
+            let pipes: Vec<(f64, &str)> = tubes.filter(|d| d.0 > 0.0).map(|(d, i, s)| (d + 2.0 * i, pipe_finish(s, None, i > 0.0))).collect();
+            let mut x = -(pipes.iter().map(|p| p.0).sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
+            for &(d, made) in &pipes {
+                self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (u(z.0), u(z.1)), &round(u(d / 2.0)), made, (k, h));
                 x += d + 30.0;
             }
             if pipes.is_empty() {
