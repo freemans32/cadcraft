@@ -5,6 +5,12 @@ use cadcraft_doc::{DeviceKind, DeviceParams};
 use crate::shapes::{Axis, Kit, Of};
 
 impl Kit<'_> {
+    /// A post on its plate, `top` mm high, at `y` behind the front of what it holds.
+    pub(crate) fn post(&mut self, top: f64, y: f64) {
+        self.block((-40.0, 40.0), (y - 40.0, y + 40.0), (0.0, top), Of::Galvanised);
+        self.block((-110.0, 110.0), (y - 110.0, y + 110.0), (0.0, 10.0), Of::Steel);
+    }
+
     /// The round of a power outlet at `x`, on a face `deep` out from the wall.
     fn power_outlet(&mut self, x: f64, h: f64, deep: f64) {
         self.disc((x, -deep - 0.6, h), Axis::Y, 21.0, Of::Panel);

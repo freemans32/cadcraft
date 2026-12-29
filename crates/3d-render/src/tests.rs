@@ -1634,4 +1634,10 @@ fn a_cable_outside_the_walls_lies_on_the_ground() {
     let high = |h| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p.map(|q| q.z * 25.4)).fold(f64::MIN, f64::max);
     assert!(high(inside) > 2000.0, "indoors, above the ceiling: {}", high(inside));
     assert!(high(outside) < 100.0, "outdoors, on the ground: {}", high(outside));
+    // One that goes out through the wall comes down inside it.
+    let p = CableParams::new("", CableUsage::default(), HvacUnits { mm_per_unit: 25.4 });
+    let across = d.add_cable(&Space::Model, Common::default(), p, Vec2::new(100.0, 100.0), Vec2::new(100.0, -100.0)).unwrap();
+    let s = Scene::of_model(&d);
+    let beyond = s.tris.iter().filter(|t| t.handle == across && t.p.iter().all(|q| q.y < -6.0)).flat_map(|t| t.p.map(|q| q.z * 25.4));
+    assert!(beyond.fold(f64::MIN, f64::max) < 100.0, "nothing in the air before the wall");
 }

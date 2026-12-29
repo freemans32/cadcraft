@@ -498,11 +498,14 @@ impl Scene {
         for (bend, riser) in bent.iter().flatten() {
             self.carry(bend, &made(w + coat, t + coat), true, (ink.0, *riser));
         }
-        if p.flexible || coat > 0.0 {
+        // Lagging goes over the flanges of a rectangular duct: a bulge of foil shows where they are.
+        let lagged = coat > 0.0 && p.shape == DuctShape::Rectangular;
+        if p.flexible || (coat > 0.0 && !lagged) {
             return;
         }
         // Where its lengths meet.
         let (every, wide, over) = if p.shape == DuctShape::Round { (SLEEVE_EVERY_MM, 40.0, 10.0) } else { (p.piece_spacing_mm(), 40.0, 44.0) };
+        let (wide, over) = if lagged { (90.0, coat + 20.0) } else { (wide, over) };
         let ring = made(w + over, t + over);
         let first = if p.shape == DuctShape::Round { u(every - p.piece_used_mm).max(0.0) } else { u(every) };
         let sloping = |x: f64| ((l.height)(x + u(wide)) - (l.height)(x - u(wide))).abs() > u(10.0);
@@ -511,7 +514,7 @@ impl Scene {
             .map(|x| if p.piece_from_end { far - x } else { x })
             .filter(|x| (span.0 + u(wide)..span.1 - u(wide)).contains(x));
         let ends = [(p.trim_start_mm, span.0), (p.trim_end_mm, span.1)].into_iter().filter(|e| e.0 > 0.0).map(|e| e.1);
-        self.brush = of("steel");
+        self.brush = of(if lagged { "foil" } else { "steel" });
         for x in joints.chain(ends).filter(|x| !sloping(*x)) {
             self.band(&l, x, u(wide), &ring, ink);
         }

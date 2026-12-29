@@ -411,6 +411,9 @@ fn wall_faces(e: &Entity, w: &cadcraft_doc::WallParams, roof: bool, looks: &Look
     })
 }
 
+/// How far in from the outer face of a wall a cable comes down before going out, mm.
+const WALL_IN_MM: f64 = 450.0;
+
 /// A wall lower than this is a parapet, mm.
 const PARAPET_MM: f64 = 1500.0;
 
@@ -487,6 +490,41 @@ impl Looks {
         let low = self.pitched.iter().filter(|r| r.0 == storey(floor)).flat_map(|r| [a, mid, b].into_iter().filter_map(move |p| under(r, p)));
         let low = low.reduce(f64::min)?;
         (low < (DEFAULT_ALTITUDE_MM + 100.0) / mm).then(|| (low - 60.0 / mm).max(ground))
+    }
+
+    /// Where a cable from `a` to `b` runs: the trays it follows, and the height it is laid at otherwise.
+    fn cable_course(&self, floor: f64, (a, b): (Vec2, Vec2), mm: f64) -> (Vec<(f64, f64, f64)>, Option<f64>) {
+        let (mut lie, lay) = (lying(&self.trays, floor, (a, b)), self.lay(floor, (a, b), mm));
+        if let Some(out) = self.leaves(floor, (a, b), mm).filter(|_| lay.is_none()) {
+            // Whatever tray it follows indoors, it is out of it once outside.
+            let (from, to) = if out.0 > 0.0 { (0.0, out.0) } else { (out.1, a.dist(b)) };
+            lie.retain_mut(|l| {
+                (l.0, l.1) = (l.0.max(from), l.1.min(to));
+                l.0 < l.1
+            });
+            lie.insert(if out.0 > 0.0 { lie.len() } else { 0 }, out);
+        }
+        (lie, lay)
+    }
+
+    /// The part of a cable from `a` to `b` that is outdoors when only one of its ends is, from just inside the wall: it comes down
+    /// there and goes on along the ground. As a run lying lower: from, to (along it) and height, mm.
+    fn leaves(&self, floor: f64, (a, b): (Vec2, Vec2), mm: f64) -> Option<(f64, f64, f64)> {
+        let g = self.grid(floor)?;
+        let (first, last) = (g.outside(a), g.outside(b));
+        if first == last {
+            return None;
+        }
+        let (mut inside, mut out) = if last { (0.0, 1.0) } else { (1.0, 0.0) };
+        for _ in 0..20 {
+            let mid = (inside + out) / 2.0;
+            if g.outside(a.lerp(b, mid)) { out = mid } else { inside = mid }
+        }
+        let len = a.dist(b);
+        // The outline of the building is the outer face of its walls.
+        let x = inside * len + if last { -WALL_IN_MM / mm } else { WALL_IN_MM / mm };
+        let x = x.clamp(0.0, len);
+        Some(if last { (x, len, CABLE_MM / 2.0) } else { (0.0, x, CABLE_MM / 2.0) })
     }
 
     /// Whether nothing is above `at`: the floor of a flat roof, or outside the walls.
@@ -1199,7 +1237,8 @@ impl Scene {
             self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), (ramps, looks.turns.get(&h).copied().unwrap_or_default()), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
             let floor = floor_of(d, e);
-            self.cable(&p, (a, b), (&looks.drops, &looks.units, &lying(&looks.trays, floor, (a, b)), looks.lay(floor, (a, b), mm)), mm, (k, h));
+            let (lie, lay) = looks.cable_course(floor, (a, b), mm);
+            self.cable(&p, (a, b), (&looks.drops, &looks.units, &lie, lay), mm, (k, h));
         } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.brush = of("concrete");
@@ -1271,7 +1310,11 @@ impl Scene {
             let boxed = !board && dv.kind.default_box_mm().is_some();
             let free = |p: Vec2| if boxed { world(p + Vec2::new(0.0, u(dv.board_mm().2 / 2.0))) } else { world(p * turn) };
             let place = |p: Vec2| wall.map_or_else(|| free(p), |w| on_face(w, p));
-            Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h }.device(&dv);
+            let mut kit = Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h };
+            kit.device(&dv);
+            if dv.kind == DeviceKind::ChargingPoint && wall.is_none() {
+                kit.post(dv.height_mm - dv.board_mm().0 / 2.0, -dv.board_mm().2 / 2.0);
+            }
         } else if let Some(p) = pergola_of(e) {
             Kit { scene: self, place: &world, z0: p.elevation_mm, mm, ink: k, handle: h }.pergola(&p);
         } else if let Some(f) = furniture_of(e) {
