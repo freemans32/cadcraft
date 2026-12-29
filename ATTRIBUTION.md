@@ -202,3 +202,9 @@ elected for every dependency whose expression has an `OR`.
 | [fiat-crypto](https://crates.io/crates/fiat-crypto) | `MIT OR Apache-2.0 OR BSD-1-Clause` | MIT |
 | [r-efi](https://crates.io/crates/r-efi) | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | MIT |
 | [self_cell](https://crates.io/crates/self_cell) | `Apache-2.0 OR GPL-2.0-only` | Apache-2.0 |
+
+## CADCraft 3D tutorials
+
+| File | Author | Source | Licence |
+|---|---|---|---|
+| `docs/tutoriels-3d/` (pages, screenshots inside them, `plan-a-convertir.dwg`) | CADCraft 3D fork | original work: invented buildings drawn in CADCraft 3D | MIT OR Apache-2.0 |

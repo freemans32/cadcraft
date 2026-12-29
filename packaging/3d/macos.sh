@@ -22,6 +22,7 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@B
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"
 cp "$ROOT"/{LICENSE-MIT,LICENSE-APACHE,NOTICE,ATTRIBUTION.md} "$APP/Contents/Resources/"
+cp "$ROOT/licenses/solidcore/NOTICE" "$APP/Contents/Resources/NOTICE-solidcore"
 copy_font_licences "$APP/Contents/Resources"
 codesign --force --sign - "$APP/Contents/MacOS/cadcraft-cli"
 codesign --force --sign - "$APP"

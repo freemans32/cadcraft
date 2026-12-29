@@ -242,3 +242,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 29 déc. 2026 : un sol (dalle ou pièce) et une toiture plate acceptent toutes les textures ; la section « Sols intérieurs » les liste toutes (`finish.rs`, `finishes3d.rs`, `cmd/finish.rs`, `scene.rs`).
 - 29 déc. 2026 : un niveau dont les murs sont surtout des acrotères (moins de 1,50 m) est une toiture plate : sol en bitume, et les deux faces des acrotères en enduit extérieur (`scene.rs`).
 - 29 déc. 2026 : fusion de `perso` `53c34b6ce` (officiel `ded050758`) et noyau solidcore passé à `49ca14c9`. Suite sur le second PC : 13 662 tests réussis, 1 échec officiel lié aux polices installées (`broken_words_keep_marks_formats_and_codes`, réussi polices masquées).
+- 29 déc. 2026 : tutoriels en ligne dans `docs/tutoriels-3d/` (sources : `src/build.py`), liens et remerciements dans `README.md`, lignes dans `ATTRIBUTION.md`, `licenses/solidcore/NOTICE` ajoutée aux paquets (`packaging/3d/`).

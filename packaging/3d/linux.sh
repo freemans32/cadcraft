@@ -30,6 +30,7 @@ for s in 16 24 32 48 64 128 256 512; do
   install -Dm644 "$ROOT/assets/app-icon-3d/hicolor/$s.png" "$T/share/icons/hicolor/${s}x$s/apps/$ID.png"
 done
 cp "$ROOT"/{LICENSE-MIT,LICENSE-APACHE,NOTICE,ATTRIBUTION.md} "$T/share/doc/cadcraft-3d/"
+cp "$ROOT/licenses/solidcore/NOTICE" "$T/share/doc/cadcraft-3d/NOTICE-solidcore"
 copy_font_licences "$T/share/doc/cadcraft-3d"
 "$T/bin/cadcraft-3d-cli" --version
 

@@ -26,6 +26,14 @@
 
 Calculations help you design; they replace neither an engineer's study nor the standards that apply to your project.
 
+## Tutorials
+
+Two step-by-step pages, in English and French, that work offline: [a project from scratch](docs/tutoriels-3d/tuto-projet-de-zero.html) and
+[converting a received plan](docs/tutoriels-3d/tuto-convertir-un-plan.html), with [its practice drawing](docs/tutoriels-3d/plan-a-convertir.dwg). Download the
+folder and open a page in your browser.
+
+The building rules, sizing methods and drawing habits followed here are mostly French ones: check them against your own.
+
 ## Install
 
 The packages are on the [releases page](https://github.com/freemans32/cadcraft/releases). They are not signed with a paid certificate, so Windows and macOS
@@ -59,11 +67,19 @@ assisté, ni approuvé par elle : signalez les problèmes de cette version ici, 
   conflits, métré.
 - **L'export IFC**, en plus des DWG, DXF, PDF, SVG et PNG de CADCraft.
 
+Deux [tutoriels](docs/tutoriels-3d) pas à pas, en français et en anglais : un projet de zéro, et la conversion d'un plan reçu. Les règles, les méthodes de
+dimensionnement et les habitudes de dessin suivies ici sont surtout françaises.
+
 Les calculs aident à concevoir ; ils ne remplacent ni l'étude d'un bureau d'études ni les normes applicables à votre projet.
 
 Les paquets sont sur la [page des versions](https://github.com/freemans32/cadcraft/releases) ; le tableau ci-dessus dit lequel prendre. Ils ne sont pas signés
 par un certificat payant : Windows (*Informations complémentaires*, puis *Exécuter quand même*) et macOS (*Réglages Système › Confidentialité et sécurité ›
 Ouvrir quand même*) demandent une confirmation la première fois.
+
+## Thanks
+
+To the ArtCraft team, and to the authors of the 187 pull requests of CADCraft that this fork carries ahead of the original: the list is in
+[`perso/pr-integrees.tsv`](perso/pr-integrees.tsv).
 
 ## Under the hood
 

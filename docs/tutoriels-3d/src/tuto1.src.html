@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CADCraft 3D – Un projet de zéro</title>
+<style>
+:root{
+  --paper:#eef1f3;--card:#fff;--ink:#17212b;--soft:#51606d;--line:#d3dae0;--act:#1463bf;--act-ink:#fff;--ok:#17794a;
+  --stage:#1f252c;--s-ink:#e6ebf0;--s-soft:#9aa7b4;--s-line:#38424d;
+  --head:"Bahnschrift","DIN Alternate","Barlow Semi Condensed","Roboto Condensed","Noto Sans Display Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:system-ui,"Segoe UI",Roboto,"Noto Sans",sans-serif;--mono:ui-monospace,"Cascadia Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{--paper:#13181d;--card:#1b2229;--ink:#e6ebf0;--soft:#a3b0bc;--line:#2e3841;--act:#5ea8f5;--act-ink:#0b1420;--ok:#5cc791}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:16px/1.55 var(--body);color:var(--ink);background:var(--paper);display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) clamp(360px,31vw,470px);height:100dvh;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px;border-radius:4px}
+h1,h2,h3{font-family:var(--head);margin:0;line-height:1.12;text-wrap:balance}
+/* haut */
+header{grid-column:1/-1;display:flex;align-items:center;gap:28px;padding:0 20px;height:56px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font-size:20px;font-weight:650;white-space:nowrap}
+.tutos{display:flex;gap:22px;align-self:stretch}
+.tutos>*{display:flex;align-items:center;font-size:15px;color:var(--soft);border-bottom:3px solid transparent;border-top:3px solid transparent;white-space:nowrap}
+.tutos a{text-decoration:none}.tutos a:hover{color:var(--ink)}
+.tutos .on{color:var(--ink);font-weight:600;border-bottom-color:var(--act)}
+.tutos small{margin-left:8px;font-size:13px}
+.lang{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.lang button{padding:6px 12px;font-size:14px}
+.lang [aria-pressed=true]{background:var(--ink);color:var(--card)}
+/* scène */
+#stage{position:relative;background:var(--stage);color:var(--s-ink);overflow:hidden;min-height:0;transition:background .7s}
+#plan,#v3{position:absolute;inset:0 0 64px;width:100%;height:calc(100% - 64px)}
+#plan{transition:opacity .35s}
+#v3{opacity:0;pointer-events:none;transition:opacity .35s}
+#v3 img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .6s}
+#v3 img.on{opacity:1}
+.is3d #plan{opacity:0}.is3d #v3{opacity:1}
+.bar{position:absolute;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:18px;padding:0 18px;border-top:1px solid var(--s-line);background:#191e24;color:#e6ebf0}
+.bar button{height:40px;padding:0 14px;border-radius:7px;font-size:15px}
+#replay{border:1px solid #465260}
+#replay:hover{background:#2a323b}
+#xy{font:13px var(--mono);color:#9aa7b4;font-variant-numeric:tabular-nums;white-space:nowrap}
+.seg{margin-left:auto;display:flex;border:1px solid #465260;border-radius:8px;overflow:hidden}
+.seg button{border-radius:0;display:flex;align-items:center;gap:9px}
+.seg [aria-pressed=true]{background:#e6ebf0;color:#17212b}
+.seg button:disabled{color:#768390;cursor:default}
+.seg img{width:46px;height:32px;object-fit:cover;border-radius:3px}
+.bar :focus-visible,#stage:focus-visible{outline-color:#7cbcff}
+/* panneau */
+aside{border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:0}
+#txt{overflow:auto;padding:26px 26px 20px;flex:1}
+#where{color:var(--soft);font-size:14px;margin:0 0 6px}
+#txt h2{font-size:31px;font-weight:650}
+#lead{margin:12px 0 22px;color:var(--soft);max-width:60ch}
+#txt h3{font-size:17px;font-weight:650;margin:0 0 4px}
+ol.tools{list-style:none;margin:0 0 22px;padding:0}
+ol.tools li{display:grid;grid-template-columns:22px 1fr;gap:0 12px;padding:12px 0;border-top:1px solid var(--line);opacity:.5;transition:opacity .25s}
+ol.tools li.on,ol.tools li.done{opacity:1}
+.sw{width:18px;height:18px;border-radius:5px;margin-top:3px;background:var(--c);display:grid;place-items:center;transition:transform .25s}
+.on .sw{transform:scale(1.25)}
+.sw svg{width:12px;height:12px;opacity:0;stroke:#fff;stroke-width:3;fill:none;paint-order:stroke}
+.done .sw svg{opacity:1}
+.tools b{font-weight:650;display:block}
+.tools .path{font-size:13.5px;color:var(--act);display:block}
+.tools .menu{font-size:13px;color:var(--soft);display:block}
+.tools p{margin:3px 0 0;font-size:15px;color:var(--soft);line-height:1.45}
+table{border-collapse:collapse;width:100%;margin:4px 0 22px;font-size:15px}
+td{padding:7px 0;border-top:1px solid var(--line);color:var(--soft)}
+td:last-child{text-align:right;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:12px}
+table.set td:last-child{white-space:normal}
+.tip{margin:0;padding:13px 15px;border-radius:8px;background:var(--paper);font-size:15px}
+.tip b{display:block;font-weight:650}
+nav.step{display:flex;gap:10px;padding:14px 26px;border-top:1px solid var(--line)}
+nav.step button{height:50px;border-radius:8px;font-weight:600;padding:0 18px}
+#prev{border:1px solid var(--line)}
+#next{flex:1;height:auto;min-height:50px;padding-top:6px;padding-bottom:6px;line-height:1.25;background:var(--act);color:var(--act-ink);display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left}
+#next:hover{filter:brightness(1.08)}
+nav.step button:disabled{opacity:.4;cursor:default}
+/* étapes */
+footer{grid-column:1/-1;display:flex;gap:14px;padding:9px 20px 12px;border-top:1px solid var(--line);background:var(--card)}
+.ph{flex:var(--n);min-width:0}
+.ph span{font-size:13.5px;color:var(--soft);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph.on span{color:var(--ink);font-weight:650}
+.ph div{display:flex;gap:4px}
+.ph button{flex:1;height:24px;display:flex;align-items:center;border-radius:3px}
+.ph button::before{content:"";height:6px;width:100%;border-radius:3px;background:var(--line);transition:height .2s,background .2s}
+.ph button:hover::before{height:12px}
+.ph button.done::before{background:color-mix(in srgb,var(--act) 55%,var(--line))}
+.ph button[aria-current]::before{background:var(--act);height:12px}
+/* dessin */
+#plan{--w:#dfe5ea;--wf:#6d7883;--pf:#4d5863;--floor:#2a323b;--glass:#7cc4ff;--door:#dfe5ea;--fur:#caa36b;--san:#b9c4ce;--sup:#3a97f7;--ext:#f04aa8;--ref:#ec8b3f;--hw:#d0574a;--cw:#45c7d6;--ww:#b58863;--el:#f3c52f;--ok:#4fd08c;--bad:#ff5a4d;--t:#e6ebf0;--ts:#9fb0bf;--gr:#2b333c}
+.sheet #plan{--w:#1b2229;--wf:#b9c1c9;--pf:#d5dadf;--floor:#fff;--glass:#1f86d6;--door:#1b2229;--fur:#94713f;--san:#5d6a76;--sup:#1267c4;--ext:#c0207c;--ref:#b4560f;--hw:#d0574a;--cw:#0f8494;--ww:#7c5432;--el:#a87b00;--t:#17212b;--ts:#51606d;--gr:transparent}
+#stage.sheet{background:#8d98a3}
+#plan text{font-family:var(--head);fill:var(--t);text-anchor:middle}
+#plan .m{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.cur line{stroke:#9fb4c8;stroke-width:14}
+.cur rect{fill:none;stroke:#fff;stroke-width:22}
+.sheet .cur{display:none}
+@media (max-width:900px){
+  body{grid-template:auto 46dvh minmax(0,1fr) auto/minmax(0,1fr)}
+  header{gap:14px;padding:0 14px}header h1,.tutos small{display:none}.tutos{gap:14px;overflow:auto}
+  aside{border-left:0;border-top:1px solid var(--line)}
+  #txt{padding:18px 16px}#txt h2{font-size:25px}nav.step{padding:10px 16px}
+  footer{padding:6px 14px 8px;gap:8px}.ph span{display:none}#xy{display:none}.bar{gap:10px;padding:0 12px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>CADCraft 3D</h1>
+  <div class="tutos"><a href="tuto-projet-de-zero.html" data-t="t1"></a><a href="tuto-convertir-un-plan.html" data-t="t2"></a></div>
+  <div class="lang" role="group" aria-label="Langue / Language"><button data-l="fr" lang="fr">Français</button><button data-l="en" lang="en">English</button></div>
+</header>
+<main id="stage">
+  <svg id="plan" role="img" preserveAspectRatio="xMidYMid meet"></svg>
+  <div id="v3"></div>
+  <div class="bar">
+    <button id="replay"></button><span id="xy" aria-hidden="true"></span>
+    <div class="seg" role="group"><button id="b2"></button><button id="b3"><img alt="" id="thumb"><span></span></button></div>
+  </div>
+</main>
+<aside>
+  <div id="txt" tabindex="-1">
+    <div aria-live="polite"><p id="where"></p><h2 id="title"></h2></div>
+    <p id="lead"></p><h3 data-t="tools"></h3><ol class="tools" id="tools"></ol><div id="more"></div>
+  </div>
+  <nav class="step"><button id="prev"></button><button id="next"><span></span><span aria-hidden="true">→</span></button></nav>
+</aside>
+<footer id="phases"></footer>
+<script>
+"use strict";
+const IMG=/*IMAGES*/{};
+const T={t1:["Un projet de zéro","A project from scratch"],t2:["Convertir un plan existant","Convert an existing drawing"],
+ tools:["Les outils de cette étape","Tools used in this step"],res:["Le résultat","The result"],replay:["Rejouer","Replay"],plan:["Plan","Plan"],d3:["3D","3D"],
+ prev:["Précédent","Back"],end:["Revoir depuis le début","Start again"],step:["Étape {a} sur {b}","Step {a} of {b}"],nav:["Étapes du tutoriel","Tutorial steps"],view:["Vue","View"]};
+const ME="t1",PH=[["Préparer","Set up"],["Bâtir","Build"],["Équiper","Equip"],["Contrôler","Check"],["Livrer","Deliver"]];
+const H=8000,NS="http://www.w3.org/2000/svg",FULL=[-1500,-1250,16900,10500],$=q=>document.querySelector(q);
+let lang=0,cur=0,vb=FULL.slice(),t=0,raf=0,is3=false,TL=[];
+const L=v=>Array.isArray(v)?v[lang]:v;
+
+/* ---------- petit atelier de dessin : le plan est en mm, y vers le haut ---------- */
+const mk=(n,a={},p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
+let G,tool;                                   // groupe de l'étape, outil en cours
+const add=(el,o)=>{tool.items.push({el,...o});return el};
+const d=(p,z)=>p.map((q,i)=>(i?"L":"M")+q[0]+" "+(H-q[1])).join("")+(z?"Z":"");
+// un trait qui se trace ; les tirets apparaissent en fondu
+const ln=(p,c,w=40,o={})=>add(mk("path",{d:d(p,o.z),class:"m",style:`stroke:var(--${c});stroke-width:${w}`+(o.dash?`;stroke-dasharray:${o.dash}`:"")},G),{k:o.dash?"fade":"line",ms:o.ms,cur:!o.dash&&!o.nocur});
+const fill=(p,c,o={})=>add(mk("path",{d:p.map(q=>d(q,1)).join(""),"fill-rule":"evenodd",style:`fill:var(--${c});opacity:${o.op??1}`},G),{k:"fade",ms:o.ms??260,op:o.op??1});
+const box=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+const tx=(x,y,s,v,o={})=>{const e=mk("text",{x,y:H-y,"font-size":s,style:`fill:var(--${o.c||"t"})`+(o.a?`;text-anchor:${o.a}`:"")+(o.b?";font-weight:650":"")},G);if(o.r)e.setAttribute("transform",`rotate(${-o.r} ${x} ${H-y})`);e._v=v;return add(e,{k:"fade",ms:o.ms??180,off:o.off})};
+// un symbole qui se pose : f dessine autour de (0,0), y vers le bas
+const pop=(x,y,f,o={})=>{const g=mk("g",{},G),i=mk("g",{},g);f((n,a)=>mk(n,a,i));return add(i,{k:"pop",ms:o.ms??220,flash:o.flash,off:o.off,at:[x,H-y],r:-(o.r||0),cur:!o.nocur,pt:[x,y]})};
+const S=(c,w=30,f="none")=>({style:`stroke:var(--${c});stroke-width:${w};fill:${f}`,"stroke-linejoin":"round"});
+
+/* ---------- le bâtiment ---------- */
+const E=327.5,A=49,W=12000;
+const rooms=[["Accueil","Reception",0,0,4000,3600,14.4,533,1500],["Bureau 1","Office 1",4098,0,4000,3600,14.4,456,1467],["Bureau 2","Office 2",8196,0,3804,3600,13.7,515,1479],
+ ["Réunion","Meeting",0,5196,5500,2804,15.4,889,2589],["Sanitaires","Restrooms",5598,5196,2500,2804,7.0,241,535],["Local technique","Plant room",8196,5196,3804,2804,10.7,357,535],["Circulation","Corridor",0,3698,12000,1400,16.8,475,1493]];
+const labelAt=r=>({Circulation:[6050,4230],"Local technique":[10700,5560],Sanitaires:[6750,7060],"Réunion":[2350,7640]})[r[0]]||[r[2]+r[4]/2,2330];
+const part=(p,q)=>{const v=p[0]===q[0],b=v?box(p[0]-A,p[1]+A,2*A,q[1]-p[1]-(q[1]===H?A:2*A)):box(p[0],p[1]-A,q[0]-p[0],2*A);
+  ln(v?[[p[0]-A,p[1]],[q[0]-A,q[1]]]:[[p[0],p[1]-A],[q[0],q[1]-A]],"w",26,{ms:170});ln(v?[[p[0]+A,p[1]],[q[0]+A,q[1]]]:[[p[0],p[1]+A],[q[0],q[1]+A]],"w",26,{ms:120,nocur:1});fill([b],"pf",{ms:60})};
+// chaîne de cotes : a = départ, l = longueurs, fixe = position de la ligne, v = verticale, dy = écart du texte
+const chain=(a,l,fixe,v,dy=70)=>{const c="bad",P=q=>v?[fixe,q]:[q,fixe],k=70;let q=a;const tick=q=>{const[x,y]=P(q);ln([[x-k,y-k],[x+k,y+k]],c,30,{ms:12,nocur:1})};
+ ln([P(a),P(a+l.reduce((m,n)=>m+n,0))],c,18,{ms:150});tick(a);for(const n of l){const m=P(q+n/2);tx(v?m[0]-dy:m[0],v?m[1]:m[1]+dy,190,String(n),{c,b:1,a:"middle",r:v?90:0,ms:25});q+=n;tick(q)}};
+const win=(x,y,w)=>pop(x,y+(y?E/2:-E/2),m=>{m("rect",{x:-w/2,y:-E/2-14,width:w,height:E+28,style:"fill:var(--floor)"});m("rect",{x:-w/2,y:-E/2,width:w,height:E,...S("w",24)});for(const k of[-35,35])m("line",{x1:-w/2,x2:w/2,y1:k,y2:k,...S("glass",34)})});
+const door=(x,y,w,r,th=2*A,k=1)=>pop(x,y,m=>{m("rect",{x:-w/2,y:-th/2-16,width:w,height:th+32,style:"fill:var(--floor)"});m("path",{d:`M${-k*w/2} 0V${-w}`,...S("door",42)});m("path",{d:`M${-k*w/2} ${-w}A${w} ${w} 0 0 ${k>0?1:0} ${k*w/2} 0`,...S("door",16)})},{r});
+const diff=(x,y,c)=>pop(x,y,m=>{m("rect",{x:-300,y:-300,width:600,height:600,...S(c,34,"var(--floor)")});m("rect",{x:-150,y:-150,width:300,height:300,...S(c,24)});m("path",{d:"M-300-300L-150-150M300-300L150-150M-300 300L-150 150M300 300L150 150",...S(c,20)})});
+const exh=(x,y)=>pop(x,y,m=>{m("circle",{r:170,...S("ext",34,"var(--floor)")});m("circle",{r:70,...S("ext",24)})});
+const cass=(x,y)=>pop(x,y,m=>{m("rect",{x:-310,y:-310,width:620,height:620,rx:60,...S("san",34,"var(--floor)")});m("rect",{x:-190,y:-190,width:380,height:380,...S("san",20)});m("path",{d:"M-120-250H120M-120 250H120M-250-120V120M250-120V120",...S("ref",34)})});
+const duct=(p,c,w,o={})=>{ln(p,c,w,{ms:o.ms,nocur:o.nocur})};
+
+/* ---------- les étapes ---------- */
+// où l'outil se trouve dans la palette « Ensembles d'outils » : onglet, section
+const PAL={};for(const[fr,en,...noms]of[
+ ["Architecture › Murs","Architecture › Walls","Mur"],["Architecture › Niveaux","Architecture › Levels","Niveau"],["Architecture › Outils","Architecture › Tools","Jonctions de murs"],
+ ["Architecture › Dalles","Architecture › Slabs","Dalle","Dalle de toiture"],["Architecture › Fenêtres","Architecture › Windows","Ouverture : fenêtre"],
+ ["Architecture › Portes","Architecture › Doors","Ouverture : porte"],["Architecture › Conception","Architecture › Design","Cartouche"],
+ ["Mobilier","Furniture","Mobilier"],["Plomberie › Appareils sanitaires","Plumbing › Sanitary fixtures","Appareil sanitaire"],["Plomberie › Réseaux","Plumbing › Networks","Tuyauterie : eau"],
+ ["CVC › Locaux","HVAC › Spaces","Local"],["CVC › Bouches","HVAC › Air Terminals","Bouche"],["CVC › Équipement","HVAC › Equipment","Équipement"],
+ ["CVC › Gaines","HVAC › Ducts","Centrale de traitement d'air","Gaine","Raccorder les bouches","Dimensionner les gaines"],
+ ["CVC › Tuyauteries","HVAC › Piping","Tuyauterie : liaison frigorifique","Dimensionner les tuyauteries"],["CVC › Accessoires de tuyauterie","HVAC › Pipework Parts","Contrôler le frigo"],
+ ["Électricité","Electricity","Appareil électrique"],["Électricité › Câbles","Electricity › Cables","Câble"],["Électricité › Circuits","Electricity › Circuits","Dimensionner les circuits"],
+ ["Outils › Métré","Tools › Quantities","Bilan thermique","Bilan climatisation"]])for(const n of noms)PAL[n]=[fr,en];
+const M=(fr,en)=>[fr.join(" › "),en.join(" › ")];
+const HV=(a,b)=>M(["Dessin","CVC",a],["Draw","HVAC",b]),AR=(a,b)=>M(["Dessin","Architecture",a],["Draw","Architecture",b]),TB=["Ensembles d'outils › Architecture","Tool sets › Architecture"];
+const ST=[
+{p:0,t:["Une page vide, les bons réglages","A blank page, set up properly"],
+ l:["Nous allons dessiner un petit bureau de 96 m² : trois bureaux, une salle de réunion, des sanitaires et un local technique. Tout part d'une feuille vide.","We will draw a small 96 m² office: three offices, a meeting room, restrooms and a plant room. It all starts with a blank sheet."],
+ tools:[{n:["Nouveau dessin","New Drawing"],m:M(["Fichier","Nouveau dessin…"],["File","New Drawing…"]),c:"#7b8794",x:["Ouvre une page vide.","Opens a blank page."],f(){for(let i=-1000;i<=15000;i+=1000)ln([[i,-1900],[i,9200]],"gr",14,{ms:26,nocur:1});for(let i=-1000;i<=9000;i+=1000)ln([[-1400,i],[15300,i]],"gr",14,{ms:26,nocur:1})}},
+  {n:["Unités","Units"],m:M(["Format","Unités…"],["Format","Units…"]),c:"#d0574a",x:["Choisissez le millimètre : 4 m se tape 4000.","Pick millimetres: 4 m is typed as 4000."],f(){ln([[0,0],[2600,0]],"bad",34);ln([[0,0],[0,2600]],"ok",34);tx(2850,-90,260,"X",{c:"bad"});tx(0,2800,260,"Y",{c:"ok"});ln([[4500,0],[4500,-150],[5500,-150],[5500,0]],"ts",24);tx(5000,-560,280,"1 m = 1000 mm",{c:"ts"})}},
+  {n:["Direction du nord","North Direction"],m:["Boussole (en haut à droite du dessin) : clic droit sur l'anneau","Compass (top right of the drawing): right-click the ring"],c:"#d0574a",x:["Le nord n'a pas à être en haut : dessinez le bâtiment bien droit, puis indiquez où il est. « Nord en haut », « en bas », « à gauche », « à droite », ou « Définir le nord… » pour un angle ou deux points, du sud vers le nord. Ici : Nord en haut.","North need not be up: draw the building square to the page, then say where north is. “North up”, “down”, “left”, “right”, or “Set north…” for an angle or two points, from south to north. Here: North up."],f(){const x=12700,y=6600;ln([[x,y],[x,y+1100]],"bad",44,{ms:160});ln([[x-190,y+760],[x,y+1100],[x+190,y+760]],"bad",44,{ms:120});tx(x,y+1230,360,"N",{c:"bad",b:1})}},
+  {n:["Enregistrer sous","Save As"],m:M(["Fichier","Enregistrer sous…"],["File","Save As…"]),c:"#1463bf",x:["Donnez tout de suite un nom : petit-bureau.dwg.","Give it a name right away: small-office.dwg."],f(){tx(6400,4300,520,["petit-bureau.dwg","small-office.dwg"],{b:1});tx(6400,3700,300,["enregistré","saved"],{c:"ts"})}}],
+ only:[1,2,3],tip:["Pourquoi maintenant ?","Why now?","Une mauvaise unité fausse toutes les surfaces. Un mauvais nord fausse le soleil sur les vitrages, donc la climatisation. Le nord peut se corriger à tout moment.","A wrong unit spoils every area. A wrong north puts the sun on the wrong windows, so the cooling is wrong. North can be corrected at any time."]},
+{p:0,t:["Les niveaux du bâtiment","The building's levels"],
+ l:["Un niveau donne une altitude et une hauteur. Tout ce que vous dessinez ensuite s'y range, et la 3D s'empile toute seule.","A level holds a height above ground and a ceiling height. Everything you draw next belongs to it, and the 3D view stacks itself."],
+ tools:[{n:["Niveau","Level"],m:TB,c:"#17794a",x:["Sur la ligne « Nouveau niveau » : nom RDC, sol 0, hauteur 3000, puis Ajouter.","On the “New level” line: name Ground, floor 0, height 3000, then Add."],f(){ln([[1500,2600],[10500,2600]],"w",50);tx(10750,2480,340,["RDC  ±0,00","Ground  ±0.00"],{b:1,a:"start"})}},
+  {n:["Niveau","Level"],m:TB,c:"#17794a",x:["De même : nom Toiture, sol 3000. La hauteur ne sert pas ici, laissez celle proposée.","Same again: name Roof, floor 3000. Its height is not used here, keep the default."],f(){ln([[1500,5600],[10500,5600]],"w",50);tx(10750,5480,340,["Toiture  +3,00","Roof  +3.00"],{b:1,a:"start"});ln([[2300,2600],[2300,5600]],"ts",24);tx(2480,3950,300,["3,00 m","3.00 m"],{c:"ts",a:"start"});ln([[3600,2600],[3600,5600],[9600,5600],[9600,2600]],"ts",24,{dash:"160 110"})}}],
+ only:[0,1],tip:["Avant de dessiner","Before drawing","Dans « Niveau affiché », passez de Tous les niveaux à RDC. Ce que vous dessinez ira sur ce niveau.","In “Level shown”, switch from All levels to Ground. What you draw will go on that level."]},
+{p:1,t:["La dalle et les murs extérieurs","The slab and the outer walls"],
+ l:["Comme sur un chantier : la dalle d'abord, jusqu'à la face extérieure des murs, puis les murs posés dessus.","As on site: first the slab, out to the outer face of the walls, then the walls standing on it."],
+ tools:[{n:["Dalle","Slab"],m:AR("Dalle","Slab"),c:"#59646f",x:["12655 × 8655 : 12000 × 8000 à l'intérieur, plus 327,5 de mur de chaque côté. Tapez T puis 200, cliquez l'angle en bas à gauche, puis tapez @12655,0, @0,8655, @-12655,0 et C.","12655 × 8655: 12000 × 8000 inside, plus 327.5 of wall on each side. Type T then 200, click the bottom left corner, then type @12655,0, @0,8655, @-12655,0 and C."],f(){const o=box(-E,-E,W+2*E,H+2*E);ln(o,"ts",26,{z:1,ms:420});fill([o],"floor")}},
+  {n:["Mur","Wall"],m:TB,c:"#8a96a2",x:["Style « Parpaing 200 + PSE 100 + BA13 ». Tapez H puis 3000, J puis R. Tapez FRO, cliquez l'angle en bas à gauche de la dalle, puis @327.5,327.5 : c'est l'angle intérieur. Continuez avec @0,8000, @12000,0, @0,-8000 et C.","Style “Concrete block 200 + EPS 100 + plasterboard”. Type H then 3000, J then R. Type FRO, click the bottom left corner of the slab, then @327.5,327.5: this is the inner corner. Go on with @0,8000, @12000,0, @0,-8000 and C."],f(){const o=box(-E,-E,W+2*E,H+2*E);ln([[0,0],[0,H],[W,H],[W,0]],"w",40,{z:1,ms:700});ln(o,"w",40,{z:1,ms:500});fill([o,box(0,0,W,H)],"wf");ln(box(-115,-115,W+230,H+230),"w",12,{z:1,ms:160,nocur:1})}}],
+ dims:1,r:[[["Dalle","Slab"],["109,5 m²","109.5 m²"]],[["Surface intérieure","Inside area"],["96 m²","96 m²"]],[["Épaisseur du mur","Wall thickness"],["327,5 mm","327.5 mm"]]],tip:["Pourquoi J puis R ?","Why J then R?","Votre tracé devient alors la face intérieure, et le mur s'épaissit jusqu'au bord de la dalle. En tournant dans le sens des aiguilles d'une montre, l'enduit se place dehors et l'isolant dedans.","Your line then becomes the inner face, and the wall grows out to the edge of the slab. Going clockwise puts the render outside and the insulation inside."]},
+{p:1,t:["Les cloisons","The partitions"],l:["Deux longues cloisons forment le couloir, quatre petites séparent les pièces.","Two long partitions make the corridor, four short ones split the rooms."],
+ tools:[{n:["Partir d'une cote depuis l'angle","Start at a distance from the corner"],m:["Pendant l'outil Mur, avant le premier clic","During the Wall tool, before the first click"],c:"#d0574a",x:["Tapez FRO, cliquez l'angle intérieur, tapez l'écart, Entrée. Les deux longues cloisons partent de la gauche : @0,3600 depuis l'angle du mur, puis @0,1400 depuis la première cloison.","Type FRO, click the inner corner, type the offset, Enter. The two long partitions start on the left: @0,3600 from the wall corner, then @0,1400 from the first partition."],
+   f(){const c="bad",dim=(p,q,v)=>{const u=p[0]===q[0],k=80;ln([p,q],c,22,{ms:130});for(const[x,y]of[p,q])ln(u?[[x-k,y-k],[x+k,y+k]]:[[x-k,y-k],[x+k,y+k]],c,34,{ms:20,nocur:1});tx(u?p[0]+110:(p[0]+q[0])/2,u?(p[1]+q[1])/2-90:p[1]+130,270,v,{c,b:1,a:u?"start":"middle",ms:60})};
+    dim([700,0],[700,3600],"3600");dim([700,3698],[700,5098],"1400");dim([700,5196],[700,H],"2804");dim([0,1100],[4000,1100],"4000");dim([4098,1100],[8098,1100],"4000");dim([8196,1100],[W,1100],"3804");dim([0,7100],[5500,7100],"5500");dim([5598,7100],[8098,7100],"2500")}},
+  {n:["Mur","Wall"],m:TB,c:"#59646f",x:["Style « Cloison 98/48 », H puis 3000, J puis R. Tracez vers la droite ou vers le bas : chaque nombre tapé est alors le vide entre deux faces. Les petites cloisons partent du haut de chaque pièce : @4000,0 ou @5500,0, puis descendez.","Style “Partition 98/48”, H then 3000, J then R. Draw to the right or downwards: every number you type is then the clear gap between two faces. Short partitions start at the top of each room: @4000,0 or @5500,0, then go down."],f(){part([0,3649],[W,3649]);part([0,5147],[W,5147]);part([4049,0],[4049,3649]);part([8147,0],[8147,3649]);part([5549,5147],[5549,H]);part([8147,5147],[8147,H])}},
+  {n:["Jonctions de murs","Wall Junctions"],m:TB,c:"#17794a",x:["Nettoie tous les raccords d'un coup.","Cleans every corner in one go."],f(){for(const[x,y,v]of[[4049,3600,1],[8147,3600,1],[5549,5196,1],[8147,5196,1],[0,3649,0],[0,5147,0],[W,3649,0],[W,5147,0]])pop(x,y,m=>{const a=v?[-A+13,-30,2*A-26,60]:[-30,-A+13,60,2*A-26];m("rect",{x:a[0],y:a[1],width:a[2],height:a[3],style:"fill:var(--pf)"})},{ms:20,nocur:1}),pop(x,y,m=>m("circle",{r:230,...S("ok",30)}),{ms:200,flash:1})}}],
+ only:[0],r:[[["Bureaux","Offices"],"3600 mm"],[["Couloir","Corridor"],"1400 mm"],[["Réunion","Meeting room"],"2804 mm"]],tip:["Une cote ne tombe pas juste ?","A dimension is off?","Sélectionnez la cloison et regardez Propriétés › Justification : elle doit être sur Droite. Les cotes rouges se mesurent de face à face, comme sur un chantier.","Select the partition and look at Properties › Justification: it must read Right. The red dimensions run from face to face, as measured on site."]},
+{p:1,t:["Portes et fenêtres","Doors and windows"],l:["Approchez du mur et cliquez : l'ouverture s'y accroche, le perce, et le suivra s'il bouge.","Move near a wall and click: the opening snaps to it, cuts it, and follows if it moves."],
+ tools:[{n:["Ouverture : fenêtre","Opening: window"],m:AR("Ouverture","Opening"),c:"#3d9be8",x:["Tapez T puis Window, W 1800, H 1250, S 900 pour l'allège. Puis D : cliquez le mur près de son angle gauche et tapez la distance. En bas 1100, 5100, 9100 ; en haut 800, 3100. Celle des sanitaires : W 800, H 600, S 1550, à 6350.","Type T then Window, W 1800, H 1250, S 900 for the sill. Then D: click the wall near its left corner and type the distance. Bottom 1100, 5100, 9100; top 800, 3100. Restrooms: W 800, H 600, S 1550, at 6350."],f(){for(const[x,y,w]of[[2000,0,1800],[6000,0,1800],[10000,0,1800],[1700,H,1800],[4000,H,1800],[6750,H,800]])win(x,y,w)}},
+  {n:["Ouverture : porte","Opening: door"],m:AR("Ouverture","Opening"),c:"#8a96a2",x:["Même méthode avec T puis Door, W 900, H 2040, toujours depuis la gauche. F retourne le sens d'ouverture. Côté bureaux : F, puis 2800, 6900, 8500. Côté réunion : F de nouveau, puis 4300, 6900, 8500. L'entrée : F, W 1000, H 2150, à 3900 de l'angle du bas.","Same method with T then Door, W 900, H 2040, always from the left. F flips the swing. Office side: F, then 2800, 6900, 8500. Meeting side: F again, then 4300, 6900, 8500. Entrance: F, W 1000, H 2150, at 3900 from the bottom corner."],f(){door(-E/2,4400,1000,-90,E,-1);for(const x of[3250,7350,8950])door(x,3649,900,180,2*A,-1);for(const x of[4750,7350,8950])door(x,5147,900,0)}},
+  {n:["Lire les cotes","Reading the dimensions"],m:["Sur le plan, en rouge","On the plan, in red"],c:"#d64545",x:["Les cotes partent de l'angle intérieur des murs. À côté de chaque fenêtre : largeur × hauteur, puis Al., la hauteur d'allège, du sol au bas de la fenêtre.","Dimensions start at the inner corner of the walls. By each window: width × height, then Sill, the height from the floor to the bottom of the window."],
+   f(){chain(0,[1100,1800,2200,1800,2200,1800,1100],-1350);chain(0,[800,1800,500,1800,1450,800,4850],H+540);chain(0,[3900,1000,3100],-600,1,-220);chain(0,[2800,900,3200,900,700,900,2600],3850);chain(0,[4300,900,700,900,1700,900,2600],4770);
+    for(const[x,y,w,h,a]of[[2000,480,1800,1250,900],[6000,480,1800,1250,900],[10000,480,1800,1250,900],[1700,H-300,1800,1250,900],[4000,H-300,1800,1250,900],[6750,H-300,800,600,1550]]){tx(x,y,210,w+" × "+h,{c:"glass",b:1,a:"middle",ms:40});tx(x,y-250,210,["Al. "+a,"Sill "+a],{c:"glass",b:1,a:"middle",ms:40})}}}],only:[2],
+ r:[[["Fenêtres 1800 × 1250, allège 900","Windows 1800 × 1250, sill 900"],"5"],[["Fenêtre 800 × 600, allège 1550","Window 800 × 600, sill 1550"],"1"],[["Portes","Doors"],"7"]],tip:["Vérifiez en 3D","Check in 3D","Le bouton 3D, sous le plan, montre le bâtiment réel à chaque étape.","The 3D button below the plan shows the real building at every step."]},
+{p:1,t:["La toiture","The roof"],v:1,l:["Une toiture plate ferme le volume. Sa composition lui donne d'un coup son épaisseur et son isolation, que le bilan thermique lira tout seul.","A flat roof closes the volume. Its make-up gives it a thickness and an insulation at once, which the heat load then reads by itself."],
+ tools:[{n:["Dalle de toiture","Roof slab"],m:AR("Dalle","Slab"),c:"#b9734a",x:["Passez « Niveau affiché » sur Toiture. Tapez K puis Roof, et E 0.395 : c'est l'altitude du dessus de la dalle, qui se pose ainsi sur les murs. Cliquez leurs angles extérieurs, puis C pour fermer. Pour des pans inclinés, prenez Toit.","Switch “Level shown” to Roof. Type K then Roof, and E 0.395: this is the elevation of the top of the slab, so it sits on the walls. Click their outer corners, then C to close. For sloping roofs, use Roof."],f(){ln(box(-E-90,-E-90,W+2*E+180,H+2*E+180),"ref",34,{z:1,dash:"260 160",ms:700})}},
+  {n:["Sa composition","Its make-up"],m:["Fenêtre › Propriétés","Window › Properties"],c:"#7b8794",x:["Dalle sélectionnée, ligne Style : « Toiture béton 200, isolant 140, bitume, gravier ». L'épaisseur passe à 395 mm et le U s'affiche. « Débord de toit » la fait dépasser des murs ; ici, 0.","With the slab selected, Style line: “Concrete roof 200, insulation 140, bitumen, gravel”. The thickness becomes 395 mm and the U-value shows. “Overhang” takes it past the walls; 0 here."],f(){pop(6000,4400,m=>{m("rect",{x:-2300,y:-700,width:4600,height:1400,rx:160,style:"fill:#1f252c;stroke:var(--ts);stroke-width:14"});for(const[y,fr,en]of[[-330,"Gravier + bitume","Gravel + bitumen"],[90,"Isolant 140","Insulation 140"],[510,"Béton 200","Concrete 200"]]){const e=m("text",{y,"font-size":330,style:"fill:#fff"});e._v=[fr,en]}},{ms:300,nocur:1})}}],
+ only:[0,1],tip:["Pour continuer","To carry on","Remettez « Niveau affiché » sur RDC et « Autres niveaux » sur Masqués : la toiture disparaît du plan, pas du projet.","Set “Level shown” back to Ground and “Other levels” to Hidden: the roof leaves the plan, not the project."]},
+{p:2,names:1,t:["Les locaux","The rooms"],l:["Un local connaît sa surface, son usage et ses occupants. C'est lui qui alimente le bilan, les débits d'air et les métrés.","A room knows its area, its use and its occupants. It feeds the loads, the air flows and the quantities."],
+ tools:[{n:["Local","Space"],m:HV("Local","Space"),c:"#1463bf",x:["Tapez N et le nom, U et l'usage (bureau, réunion, sanitaires), puis cliquez les angles intérieurs et C pour fermer. Une fois par pièce.","Type N and the name, U and the use (office, meeting, restrooms), then click the inner corners and C to close. Once per room."],f(){for(const r of rooms)add(mk("rect",{x:r[2],y:H-r[3]-r[5],width:r[4],height:r[5],style:"fill:var(--sup)",class:"room"},G),{k:"fade",ms:120,op:.1})}},
+  {n:["Propriétés","Properties"],m:["Fenêtre › Propriétés","Window › Properties"],c:"#7b8794",x:["Le nom, l'usage et le nombre d'occupants s'y corrigent à tout moment.","Name, use and number of occupants can be corrected there at any time."],f(){for(const r of rooms){const[x,y]=labelAt(r);tx(x,y,r[0]==="Circulation"?270:r[0]==="Réunion"?245:300,[r[0],r[1]],{b:1,ms:90});if(r[0]!=="Circulation")tx(r[0]==="Réunion"?3430:x,r[0]==="Réunion"?y:y-300,230,[r[6].toLocaleString("fr",{minimumFractionDigits:1})+" m²",r[6].toFixed(1)+" m²"],{c:"ts",ms:60})}}}],
+ set:[[["Locaux à créer","Rooms to create"],["7, Circulation comprise","7, Corridor included"]],[["HSP (hauteur sous plafond)","HSP (ceiling height)"],["2,40 m","2.40 m"]],[["Occupants : accueil et bureaux","Occupants: reception and offices"],"2"],[["Occupants : réunion","Occupants: meeting room"],"8"]],
+ r:[[["Locaux","Rooms"],"7"],[["Surface totale","Total area"],["92,4 m²","92.4 m²"]]],tip:["Pourquoi pas 96 m² ?","Why not 96 m²?","Les cloisons prennent leur place : la surface d'un local se compte entre ses faces.","Partitions take up room: a space is measured between its faces."]},
+{p:2,t:["Mobilier et sanitaires","Furniture and fixtures"],l:["Le mobilier montre si la pièce fonctionne et où ne pas mettre une bouche d'air.","Furniture shows whether the room works, and where not to blow air."],
+ tools:[{n:["Mobilier","Furniture"],m:M(["Dessin","Mobilier","Mobilier"],["Draw","Furniture","Furniture"]),c:"#b98d50",x:["Trois bureaux de 160 cm et une table de réunion pour dix.","Three 160 cm desks and a meeting table for ten."],f(){for(const x of[1900,5900,9900])pop(x,640,m=>{m("rect",{x:-800,y:-400,width:1600,height:800,rx:40,...S("fur",30)});m("circle",{cx:0,cy:-640,r:230,...S("fur",26)})});pop(2750,6500,m=>{m("rect",{x:-1600,y:-560,width:3200,height:1120,rx:200,...S("fur",30)});for(let i=-1200;i<=1200;i+=600)for(const y of[-800,800])m("circle",{cx:i,cy:y,r:170,...S("fur",20)})})}},
+  {n:["Appareil sanitaire","Sanitary Fixture"],m:M(["Dessin","Plomberie","Appareil sanitaire"],["Draw","Plumbing","Sanitary Fixture"]),c:"#8a96a2",x:["Un WC suspendu, un lavabo et une douche collés aux murs, la douche dans l'angle en bas à gauche ; au local technique, un cumulus de 100 L (appareil « Chauffe-eau »).","A wall-hung WC, a washbasin and a shower against the walls, the shower in the bottom left corner; in the plant room, a 100 L hot water cylinder."],f(){pop(6050,H,m=>{m("rect",{x:-200,y:0,width:400,height:150,...S("san",28)});m("ellipse",{cy:370,rx:180,ry:240,...S("san",28)})});pop(7450,H,m=>{m("rect",{x:-300,y:0,width:600,height:460,rx:90,...S("san",28)});m("ellipse",{cy:250,rx:200,ry:140,...S("san",22)})});pop(5598,5650,m=>{m("rect",{x:0,y:-400,width:800,height:800,rx:40,...S("san",28)});m("circle",{cx:400,cy:0,r:70,...S("san",22)})});pop(12000,7300,m=>{m("circle",{cx:-260,cy:0,r:250,...S("san",32)})})}}]},
+{p:2,t:["La ventilation","The ventilation"],l:["Elle vient avant le bilan, car l'air neuf pèse lourd dans le chauffage. Le faux plafond et les bouches d'abord, pour connaître le débit, puis la centrale.","It comes before the loads, as fresh air weighs heavily on heating. False ceiling and terminals first, to know the flow, then the air handling unit."],
+ tools:[{n:["Grille de plafond","Ceiling Grid"],m:AR("Grille de plafond","Ceiling Grid"),c:"#b9734a",x:["Le faux plafond d'abord : les bouches s'y posent et les gaines passent au-dessus. Tapez E puis 2.40, R, et cliquez le contour du local. Une fois par pièce.","The false ceiling first: terminals sit in it and ducts run above it. Type E then 2.40, R, and click the outline of the room. Once per room."],f(){for(const r of rooms){const[x,y,w,h]=[r[2],r[3],r[4],r[5]];let d="";for(let a=600;a<w;a+=600)d+=`M${x+a} ${H-y}V${H-y-h}`;for(let b=600;b<h;b+=600)d+=`M${x} ${H-y-b}H${x+w}`;add(mk("path",{d,style:"fill:none;stroke:var(--ts);stroke-width:10;opacity:.45"},G),{k:"fade",ms:90,op:.45})}}},
+  {n:["Bouche","Air Terminal"],m:HV("Bouche","Air Terminal"),c:"#3a97f7",x:["Soufflage : 50 m³/h dans l'accueil et chaque bureau, 2 × 120 en réunion. Reprise : 60 aux sanitaires ; 100, 110 et 120 au couloir, de gauche à droite. Des débits différents restent tels quels au dimensionnement ; trois débits égaux seraient ramenés au seul besoin du couloir.","Supply: 50 m³/h in the reception and each office, 2 × 120 in the meeting room. Extract: 60 in the restrooms; 100, 110 and 120 in the corridor, left to right. Different flows are kept as typed when sizing; three equal flows would be cut to the corridor's own need."],f(){for(const p of[[900,1500],[4998,1500],[9096,1500],[1500,6696],[3900,6696]])diff(...p,"sup");for(const p of[[6498,6096],[2100,4598],[5100,4598],[7500,4598]])exh(...p)}},
+  {n:["Centrale de traitement d'air","Air Handling Unit"],m:HV("Centrale de traitement d'air","Air Handling Unit"),c:"#8a96a2",x:["Son débit est le total des bouches de soufflage : 3 × 50 + 2 × 120 = 390 m³/h. Tapez F puis 600, la taille au-dessus, pour garder de la marge. Double flux : elle rend à l'air neuf une bonne part de la chaleur extraite.","Its flow is the total of the supply terminals: 3 × 50 + 2 × 120 = 390 m³/h. Type F then 600, the size above, to keep some margin. Double flow: it gives the fresh air much of the extracted heat."],f(){pop(10600,6700,m=>{m("rect",{x:-825,y:-700,width:1650,height:1400,...S("san",40,"var(--floor)")});m("path",{d:"M0-700V700M-825 0H825",...S("san",18)});m("circle",{cx:-410,cy:-350,r:230,...S("ext",26)});m("circle",{cx:-410,cy:350,r:230,...S("sup",26)});m("path",{d:"M150-550L680-150M680-550L150-150M150 150L680 550M680 150L150 550",...S("san",18)})},{ms:380})}},
+  {n:["Propriétés : les hauteurs","Properties: the heights"],m:["Fenêtre › Propriétés","Window › Properties"],c:"#7b8794",x:["Rien à saisir, juste à vérifier, ligne « Altitude du dessous (m) ». Les bouches prennent la hauteur du faux plafond, 2.40. La centrale et les gaines passent 10 cm au-dessus, à 2.50 ; sans faux plafond, à 2.70.","Nothing to type, just check the “Altitude of the underside (m)” line. Terminals take the height of the false ceiling, 2.40. The unit and the ducts sit 10 cm above it, at 2.50; with no false ceiling, at 2.70."],f(){tx(10600,7500,230,["+2,50","+2.50"],{b:1,ms:200});for(const[x,y]of[[900,1500],[4998,1500],[9096,1500],[1500,6696],[3900,6696]])tx(x,y-520,210,["+2,40","+2.40"],{b:1,ms:60})}}],
+ r:[[["Air soufflé","Supply air"],"390 m³/h"],[["Air repris","Extract air"],"390 m³/h"]],tip:["Aligner les bouches","Lining up terminals","Pendant la pose, arrêtez-vous une demi-seconde au centre d'une bouche déjà posée, sans cliquer : un petit + apparaît. Éloignez-vous à l'horizontale ou à la verticale : la ligne verte vous garde aligné. Si rien ne vient, F11.","While placing, rest half a second on the centre of a terminal already there, without clicking: a small + appears. Move away level or straight up: the green line keeps you aligned. If nothing shows, press F11."]},
+{p:2,t:["Les gaines","The ductwork"],l:["Tracez les grandes lignes. Le raccordement et les diamètres sont le travail du logiciel.","Draw the main lines. Connecting and sizing is the software's job."],
+ tools:[{n:["Gaine","Duct"],m:HV("Gaine","Duct"),c:"#3a97f7",x:["Soufflage en bleu, reprise en rose, depuis les piquages de la centrale.","Supply in blue, extract in pink, starting at the unit's ports."],f(){duct([[9775,6350],[9100,6350],[9100,2500]],"sup",110,{ms:380});duct([[9100,4100],[1100,4100],[1100,2500]],"sup",110,{ms:480});duct([[5100,4100],[5100,2500]],"sup",80,{ms:120});duct([[1400,4100],[1400,5800]],"sup",80,{ms:120});duct([[4100,4100],[4100,5800]],"sup",80,{ms:120});duct([[9775,7050],[8500,7050],[8500,4700],[2300,4700]],"ext",110,{ms:560});duct([[6750,4700],[6750,5600]],"ext",80,{ms:100})}},
+  {n:["Raccorder les bouches","Connect Terminals"],m:HV("Raccorder les bouches","Connect Terminals"),c:"#17794a",x:["Pose tous les flexibles entre les gaines et les bouches.","Adds every flexible run between ducts and terminals."],f(){for(const[a,b,c]of[[[1100,2500],[1100,2100],"sup"],[[5100,2500],[5100,2100],"sup"],[[9100,2500],[9100,2100],"sup"],[[1400,5800],[1400,6200],"sup"],[[4100,5800],[4100,6200],"sup"],[[6750,5600],[6750,6130],"ext"],[[2300,4700],[2300,4560],"ext"],[[5000,4700],[5000,4560],"ext"],[[7300,4700],[7300,4560],"ext"]])ln([a,b],c,130,{dash:"24 34",ms:70})}},
+  {n:["Dimensionner les gaines","Size Ducts"],m:HV("Dimensionner les gaines","Size Ducts"),c:"#7b8794",x:["Diamètres d'après les débits, Ø125 au minimum en tertiaire.","Diameters from the flows, never below Ø125 in commercial buildings."],f(){for(const[x,y,s,c,r]of[[7000,3800,"Ø200","sup"],[3000,3800,"Ø160","sup"],[880,3000,"Ø125","sup",90],[4880,3000,"Ø125","sup",90],[7900,4830,"Ø200","ext"],[3600,4830,"Ø160","ext"],[1180,5480,"Ø160","sup",90],[3880,5480,"Ø160","sup",90]])tx(x,y,210,s,{c,r,b:1,ms:70})}}],
+ r:[[["Soufflage","Supply"],["Ø125 à Ø200","Ø125 to Ø200"]],[["Pression au soufflage","Supply pressure"],"38 Pa"],[["Pression à la reprise","Extract pressure"],"31 Pa"]],tip:["Pour commander la centrale","To order the unit","Donnez au fournisseur le débit et la pression ci-dessus : 390 m³/h sous 38 Pa au soufflage, 31 Pa à la reprise, filtres et batteries en plus.","Give the supplier the flow and pressures above: 390 m³/h at 38 Pa supply and 31 Pa extract, filters and coils on top."]},
+{p:2,t:["Bilans chaud et froid","Heating and cooling loads"],heat:1,l:["La ventilation est faite : le bilan peut en tenir compte. Combien faut-il de chaud en hiver, de froid en été ? Le logiciel lit les murs, la toiture, la taille des fenêtres et les occupants ; vous lui dites le reste.","The ventilation is done, so the load can count it. How much heat in winter, how much cooling in summer? The software reads the walls, the roof, window sizes and occupants; you tell it the rest."],
+ tools:[{n:["Bilan thermique","Heating Load"],m:HV("Bilan thermique","Heating Load"),c:"#d0574a",x:["Choisissez le département, tapez −5 °C, puis recopiez les réglages du tableau. Les murs et le toit que vous avez dessinés sont lus couche par couche ; l'année ne sert qu'à ce que le plan ne décrit pas, comme l'isolation du sol. 0,80 : la centrale récupère 80 % de la chaleur ; reprenez la valeur de la fiche de la vôtre, ou 0 sans double flux. Finissez par « Calculer et écrire sur les locaux ».","Pick the location, type −5 °C, then copy the settings from the table. The walls and the roof you drew are read layer by layer; the year is only used for what the plan does not describe, such as the floor insulation. 0.80: the unit recovers 80% of the heat; use the value on your unit's data sheet, or 0 without double flow. End with “Calculate and write on the rooms”."],f(){for(const r of rooms)add(mk("rect",{x:r[2],y:H-r[3]-r[5],width:r[4],height:r[5],style:"fill:var(--bad)"},G),{k:"fade",ms:130,op:.08+.5*r[7]/r[6]/80})}},
+  {n:["Bilan climatisation","Cooling Load"],m:HV("Bilan climatisation","Cooling Load"),c:"#3a97f7",x:["Il donne la pointe de juillet et propose un appareil par local.","It gives the July peak and suggests a unit for each room."],f(){for(const r of rooms){const c=r[0]==="Circulation",x=c?9300:r[2]+r[4]/2,y=c?4230:r[0]==="Local technique"?7680:r[0]==="Sanitaires"?5750:r[3]?5350:3080;pop(x,y,m=>{m("rect",{x:-960,y:-230,width:1920,height:370,rx:60,style:"fill:#1f252c;stroke:var(--ts);stroke-width:14"});const e=m("text",{y:50,"font-size":250,style:"fill:#fff"});e._v=[`${r[7]} | ${r[8].toLocaleString("fr")} W`,`${r[7]} | ${r[8].toLocaleString("en")} W`]},{ms:110,nocur:1})}}}],
+ only:[0,1],set:[[["Construit ou isolé","Built or insulated"],["2013 ou après","2013 or after"]],[["En dessous des locaux","Below the rooms"],["Le sol (dalle sur terre-plein)","The ground (slab on it)"]],[["Au-dessus des locaux","Above the rooms"],["À choisir (sinon la dalle dessinée)","To choose (else the roof slab drawn)"]],[["Vitrage","Glazing"],["Double 4/16/4 argon peu émissif","Double 4/16/4 argon low-e"]],[["Menuiseries","Window frames"],["Métal à rupture de pont thermique","Metal with thermal break"]],[["Rendement de récupération","Heat recovered"],["0,80","0.80"]],[["Émetteurs","Emitters"],["Unités à air","Air units"]],[["Climatisation : température extérieure","Cooling: outdoor temperature"],"34 °C"],[["Climatisation : latitude","Cooling: latitude"],["44,8°","44.8°"]]],
+ r:[[["Chauffage du bâtiment","Building heating"],["3 134 W","3,134 W"]],[["Climatisation, à 13 h","Cooling, at 1 pm"],["9 064 W","9,064 W"]],[["Local le plus chargé","Highest load"],["Réunion","Meeting room"]]],tip:["Bien plus de 3 134 W ?","Far more than 3,134 W?","Regardez sous le tableau des locaux. La ligne « Toiture : U 0,20… » doit y être ; sinon la dalle n'a pas le genre Toiture ou n'a pas de style, et l'année décide à sa place. Comptez aussi 7 locaux : sans la Circulation, ses cloisons passent pour des murs extérieurs.","Look below the table of rooms. The line “Roof: U 0.20…” must be there; if not, the slab is not of the Roof kind or has no style, and the year decides instead. Also count 7 rooms: without the Corridor, its partitions are taken for outer walls."]},
+{p:2,t:["Le chauffage et la clim","Heating and cooling units"],l:["Le bilan dit ce qu'il faut à chaque local ; on pose les appareils qui le fournissent.","The loads tell what each room needs; place the units that give it."],
+ tools:[{n:["Équipement","Equipment"],m:HV("Équipement","Equipment"),c:"#ec8b3f",x:["Quatre cassettes au plafond et un groupe extérieur. La puissance de chacune est dans le bilan climatisation, colonne « Unité proposée ».","Four ceiling cassettes and one outdoor unit. The power of each is in the cooling load, column “Unit proposed”."],f(){for(const p of[[2700,1800],[6700,1800],[10700,1800],[2750,6500]])cass(...p);pop(13400,2200,m=>{m("rect",{x:-300,y:-480,width:600,height:960,rx:40,...S("ref",40,"var(--floor)")});m("circle",{r:230,...S("ref",26)});m("path",{d:"M-160-160L160 160M160-160L-160 160",...S("ref",26)})},{ms:320})}}],
+ r:[[["Accueil et bureaux","Reception and offices"],["2,5 kW chacun","2.5 kW each"]],[["Réunion","Meeting room"],["3,5 kW","3.5 kW"]]]},
+{p:2,t:["Les tuyauteries","The pipework"],l:["Le fluide frigorigène relie les cassettes au groupe, l'eau dessert les sanitaires.","Refrigerant links the cassettes to the outdoor unit; water serves the restrooms."],
+ tools:[{n:["Tuyauterie : liaison frigorifique","Pipe: refrigerant pair"],m:HV("Tuyauterie","Pipe"),c:"#ec8b3f",x:["Une ligne dans le couloir, une branche par cassette. Au droit du groupe, un tronçon à l'altitude 0,30 m.","One line in the corridor, one branch per cassette. Next to the outdoor unit, one run at altitude 0.30 m."],f(){ln([[13400,2680],[12800,2680],[12800,3780],[2700,3780],[2700,2110]],"ref",44,{ms:620});ln([[10700,3780],[10700,2110]],"ref",44,{ms:110});ln([[6700,3780],[6700,2110]],"ref",44,{ms:110});ln([[2700,3780],[2700,6190]],"ref",44,{ms:150})}},
+  {n:["Goulotte verticale","Vertical trunking"],m:HV("Goulotte","Trunking"),c:"#9aa3ad",x:["Pour descendre en façade : cliquez le point, option « Vertical », puis la hauteur (-2.2). La goulotte part de 2,50 m.","To come down the facade: click the point, option “Vertical”, then the height (-2.2). The trunking starts at 2.50 m."],f(){pop(12420,2200,m=>m("rect",{x:-100,y:-100,width:200,height:200,...S("ref",30)}))}},
+  {n:["Tuyauterie : eau","Pipe: water"],m:HV("Tuyauterie","Pipe"),c:"#2aa9b8",x:["Eau froide, puis évacuation avec 2 % de pente. Donnez aux évacuations l'altitude 0,05 m, sinon elles se dessinent en plafond.","Cold water, then drainage with a 2% slope. Give the drains altitude 0.05 m, or they are drawn above the ceiling."],f(){ln([[11700,7900],[6050,7900]],"cw",40,{ms:320});ln([[6050,7700],[8150,7700]],"ww",80,{ms:200});ln([[5700,7900],[5700,5650],[6050,7900]],"cw",40,{ms:200});ln([[6050,7700],[5750,7700],[5750,5650]],"ww",60,{ms:200})}},
+  {n:["Tuyauterie : eau chaude","Pipe: hot water"],m:HV("Tuyauterie","Pipe"),c:"#d0574a",x:["Du cumulus au lavabo et à la douche. Cochez « Départ du réseau » au premier tronçon, celui du cumulus : sans cela il n'est pas dimensionné. De même pour l'eau froide et les évacuations.","From the cylinder to the basin and the shower. Tick “Starts at the source” on the first run, at the cylinder: without it the pipes are not sized. Same for cold water and drains."],f(){ln([[11800,7300],[11800,7600],[5850,7600],[5850,5650]],"hw",34,{ms:380});ln([[7450,7600],[7450,7900]],"hw",34,{ms:120})}},
+  {n:["Dimensionner les tuyauteries","Size Pipes"],m:HV("Dimensionner les tuyauteries","Size Pipes"),c:"#7b8794",x:["Les diamètres suivent les appareils desservis.","Diameters follow the fixtures they serve."],f(){tx(9600,7630,190,["EF Ø20","CW Ø20"],{c:"cw",b:1});tx(6750,7400,190,["EU Ø100","WW Ø100"],{c:"ww",b:1})}},
+  {n:["Contrôler le frigo","Check Refrigerant"],m:HV("Contrôler le frigo","Check Refrigerant"),c:"#17794a",x:["Les quatre cassettes sont bien reliées au groupe.","All four cassettes do reach the outdoor unit."],f(){for(const p of[[2700,1800],[6700,1800],[10700,1800],[2750,6500],[13400,2200]])pop(...p,m=>m("circle",{r:470,...S("ok",36)}),{ms:260,flash:1})}}],
+ r:[[["Liaison frigorifique","Refrigerant line"],["20,8 m","20.8 m"]],[["Eau froide","Cold water"],["8,8 m","8.8 m"]],[["Eau chaude","Hot water"],["8,7 m","8.7 m"]]]},
+{p:2,t:["L'électricité","The electrics"],l:["Éclairage, prises et commandes partent d'un tableau, chacun sur son circuit.","Lights, sockets and switches start from one board, each on its own circuit."],
+ tools:[{n:["Appareil électrique","Electrical Device"],m:M(["Dessin","Électricité","Appareil"],["Draw","Electricity","Device"]),c:"#d5a400",x:["Le tableau TD1, 11 dalles lumineuses, 8 prises doubles, 7 interrupteurs (dont les sanitaires et le local technique), 2 blocs de secours, et une prise dédiée pour le cumulus (2000 W) et pour la centrale (300 W).","Board TD1, 11 light panels, 8 double sockets, 7 switches (restrooms and plant room included), 2 exit signs, and a dedicated socket for the cylinder (2000 W) and for the air handling unit (300 W)."],f(){pop(9850,5320,m=>m("rect",{x:-250,y:-120,width:520,height:240,...S("el",36,"var(--el)")}));for(const p of[[2100,900],[2100,2700],[6198,900],[6198,2700],[10296,900],[10296,2700],[1500,7296],[3900,7296],[2700,5496],[3900,4598],[8700,4598]])pop(...p,m=>{m("rect",{x:-300,y:-300,width:600,height:600,style:"fill:var(--el);fill-opacity:.2;stroke:var(--el);stroke-width:30"});m("path",{d:"M-300-300L300 300M300-300L-300 300",...S("el",16)})},{ms:70});for(const[x,y]of[[300,150],[3700,150],[4300,150],[7700,150],[8300,150],[11700,150],[300,7850],[5200,7850]])pop(x,y,m=>{m("path",{d:"M-130 0A130 130 0 0 1 130 0Z",...S("el",30,"var(--el)")})},{ms:45,r:y>4e3?180:0});for(const p of[[2550,3450],[6550,3450],[9500,3450],[4050,5330],[400,3860],[6750,5290],[9600,5290]])pop(...p,m=>{m("circle",{r:80,...S("el",28)});m("path",{d:"M55-55L190-190",...S("el",28)})},{ms:45})}},
+  {n:["Câble","Cable"],m:M(["Dessin","Électricité","Câble"],["Draw","Electricity","Cable"]),c:"#d5a400",x:["Sept circuits : éclairage, deux de prises, cumulus, groupe extérieur, cassettes et centrale.","Seven circuits: lights, two of sockets, the cylinder, the outdoor unit, the cassettes and the air handling unit."],f(){ln([[9850,5200],[9850,4900],[500,4900]],"el",24,{ms:260});ln([[9850,5200],[9850,3920],[300,3920]],"el",24,{ms:260});for(const p of[[[9850,5200],[11850,5300],[11990,7300]],[[9850,5200],[10000,4000],[12800,4000],[13400,2200]],[[9850,5200],[9700,3750],[2700,3750],[2700,1800]],[[9700,3750],[6700,3750],[6700,1800]],[[10700,3750],[10700,1800]],[[2750,3750],[2750,6500]],[[9850,5200],[10100,5400],[11300,6700],[11300,7990],[10600,7990]]])ln(p,"el",24,{ms:120})}},
+  {n:["Affecter à un circuit","Assign to Circuit"],m:M(["Dessin","Électricité","Affecter à un circuit"],["Draw","Electricity","Assign to Circuit"]),c:"#d5a400",x:["Sélectionnez les cassettes, le groupe et la centrale et donnez-leur leur circuit. Saisissez aussi leur puissance électrique dans les propriétés (ici 0,06 kW par cassette et 2,8 kW pour le groupe ; prenez celles des notices).","Select the cassettes, the outdoor unit and the air handling unit and give them their circuit. Also type their electrical power in the properties (here 0.06 kW per cassette, 2.8 kW for the outdoor unit; take the values of the data sheets)."],f(){for(const p of[[2700,1800],[6700,1800],[10700,1800],[2750,6500],[13400,2200],[10600,6700]])pop(...p,m=>m("circle",{r:420,...S("el",30)}),{ms:150,flash:1})}},
+  {n:["Dimensionner les circuits","Size Circuits"],m:M(["Dessin","Électricité","Dimensionner les circuits"],["Draw","Electricity","Size Circuits"]),c:"#17794a",x:["Sections, protections et chute de tension.","Wire sizes, breakers and voltage drop."],f(){tx(9930,4970,200,"TD1",{c:"el",b:1})}}],
+ r:[[["Éclairage","Lights"],["1,5 mm²","1.5 mm²"]],[["Prises","Sockets"],["2,5 mm², 20 A","2.5 mm², 20 A"]],[["Chute de tension la plus forte","Highest voltage drop"],["1,5 %","1.5%"]]]},
+{p:3,t:["Les conflits en 3D","Clashes in 3D"],vb:[1200,1200,6400,4000],l:["En plan, deux gaines qui se croisent ne disent rien. En hauteur, l'une peut traverser l'autre. Ici, il y en a une.","On a plan, two crossing ducts look harmless. In height, one may run through the other. Here, one does."],
+ tools:[{n:["Conflits en 3D","Conflicts in 3D"],m:M(["Dessin","Conflits en 3D…"],["Draw","Conflicts in 3D…"]),c:"#e0483c",x:["Il en trouve un : la branche de la réunion traverse la reprise.","It finds one: the meeting room branch runs through the extract duct."],f(){pop(4100,4700,m=>{m("circle",{r:330,...S("bad",60)})},{ms:600,off:1});tx(4560,5230,230,["1 conflit","1 clash"],{c:"bad",b:1,a:"start",off:1})}},
+  {n:["Modifier la gaine","Edit Duct"],m:["Sélection de la gaine › Modifier la gaine","Select the duct › Edit Duct"],c:"#3a97f7",x:["Soufflage à 2,75 m, reprise à 2,50 m : elles passent l'une au-dessus de l'autre.","Supply at 2.75 m, extract at 2.50 m: one now passes over the other."],f(){tx(1750,4190,190,["+2,75","+2.75"],{c:"sup",b:1,ms:300});tx(4850,4800,190,["+2,50","+2.50"],{c:"ext",b:1,ms:300});pop(4100,4700,m=>{m("circle",{r:330,style:"stroke:var(--ok);stroke-width:64;fill:var(--ok);fill-opacity:.18"})},{ms:400})}},
+  {n:["Réservations dans les murs","Wall Holes"],m:HV("Réservations dans les murs","Wall Holes"),c:"#17794a",x:["Quinze trous à prévoir, avec leur taille et leur hauteur, pour le maçon et le plaquiste.","Fifteen holes to plan, with sizes and heights, for the builders."],f(){for(const p of[[1100,3649],[5100,3649],[9100,3649],[2700,3649],[6700,3649],[10700,3649],[1400,5147],[4100,5147],[9100,5147],[8500,5147],[6750,5147],[2700,5147],[8147,7900],[8147,7700],[W+E/2,3780]])pop(...p,m=>m("rect",{x:-150,y:-150,width:300,height:300,style:"stroke:var(--ok);stroke-width:36;fill:none"}),{ms:60})}}],
+ only:[0,1,2],r:[[["Conflits avant","Clashes before"],"1"],[["Conflits après","Clashes after"],"0"],[["Réservations","Wall holes"],"16"]]},
+{p:3,t:["Vérifications et métré","Checks and quantities"],l:["Avant d'envoyer quoi que ce soit, le logiciel relit le projet, puis compte tout.","Before anything is sent, the software proofreads the project, then counts everything."],
+ tools:[{n:["Vérifier le plan","Check Plan"],m:M(["Dessin","Vérifier le plan"],["Draw","Check Plan"]),c:"#17794a",x:["Aucun défaut trouvé.","No fault found."],f(){ln(box(-600,-600,W+1200,H+1200),"ok",50,{z:1,ms:700})}},
+  {n:["Vérifier les pièces","Check Rooms"],m:M(["Dessin","Vérifier les pièces"],["Draw","Check Rooms"]),c:"#17794a",x:["Surface et éclairage naturel de chaque pièce.","Area and daylight of every room."],f(){for(const r of rooms)pop(r[2]+r[4]-(r[0]==="Circulation"?500:480),r[3]+(r[3]===3698?700:r[5]-520),m=>{m("circle",{r:230,style:"fill:var(--ok)"});m("path",{d:"M-100 5L-25 85L110-80",style:"stroke:#0d2a1b;stroke-width:52;fill:none"})},{ms:90})}},
+  {n:["Bruit des gaines","Duct Noise"],m:HV("Bruit des gaines","Duct Noise"),c:"#7b8794",x:["Aucun local au-dessus de sa limite.","No room above its limit."],f(){}},
+  {n:["Métré","Quantities"],m:M(["Dessin","Métré"],["Draw","Quantities"]),c:"#1463bf",x:["Murs, cloisons, gaines, tubes, câbles : tout sort en Excel.","Walls, partitions, ducts, pipes, cables: everything exports to Excel."],f(){}}],
+ only:[0,1],r:[[["Murs, ouvertures déduites","Walls, openings deducted"],["205,5 m²","205.5 m²"]],[["Gaines rigides","Rigid ducts"],["32,3 m","32.3 m"]],[["Luminaires","Lights"],"11"],[["Prises doubles","Double sockets"],"8"],[["Niveau sonore maximal","Highest noise level"],"40 dB(A)"]]},
+{p:4,t:["La mise en page","The printed sheet"],sheet:1,vb:[-8600,-4000,24400,16400],l:["Le plan passe sur une feuille A3 à l'échelle 1:50, avec son cartouche, prêt à imprimer.","The plan moves onto an A3 sheet at 1:50, with its title block, ready to print."],
+ tools:[{n:["Nouvelle présentation","New Layout"],m:M(["Insertion","Présentation","Nouvelle présentation"],["Insert","Layout","New Layout"]),c:"#7b8794",x:["Une présentation est une feuille ; le dessin, lui, reste en vraie grandeur.","A layout is a sheet of paper; the drawing itself stays full size."],f(){}},
+  {n:["Gestionnaire des mises en page","Page Setup Manager"],m:M(["Fichier","Gestionnaire des mises en page…"],["File","Page Setup Manager…"]),c:"#1463bf",x:["Papier A3, paysage, en millimètres.","A3 paper, landscape, in millimetres."],f(){ln(box(-7000,-2900,21000+500,14000),"w",40,{z:1,ms:480})}},
+  {n:["Cartouche","Title Block"],m:M(["Insertion","Cartouche"],["Insert","Title Block"]),c:"#17212b",x:["Projet, intervenants, indice, date : on remplit une fois.","Project, parties, revision, date: fill it in once."],f(){ln(box(-7000,-2900,5300,14000),"w",36,{z:1,ms:300});for(const y of[-1900,-900,1000,8600,9600])ln([[-7000,y],[-1700,y]],"w",20,{ms:60,nocur:1});tx(-4350,10150,520,["Petit bureau","Small office"],{b:1});tx(-4350,-70,400,["Plan du rez-de-chaussée","Ground floor plan"],{b:1});tx(-6700,8950,280,["Maîtrise d'ouvrage","Client"],{a:"start",c:"ts"});tx(-6700,-1580,300,["Échelle 1:50","Scale 1:50"],{a:"start"});tx(-2000,-1580,300,"A3",{a:"end"});tx(-6700,-2580,300,["Indice A","Revision A"],{a:"start"});tx(-2000,-2580,300,"25/12/2026",{a:"end"})}},
+  {n:["Exporter en PDF","Export to PDF"],m:M(["Fichier","Exporter en PDF…"],["File","Export to PDF…"]),c:"#d0574a",x:["Le PDF garde l'échelle : 2 cm mesurés valent 1 m.","The PDF keeps the scale: 2 cm measured equals 1 m."],f(){}}],
+ only:[0,1,2,3]},
+{p:4,t:["L'export IFC","The IFC export"],v:1,l:["L'IFC est la maquette que les autres logiciels savent ouvrir. Murs, gaines et appareils y restent de vrais objets, rangés par niveau.","IFC is the model other software can open. Walls, ducts and equipment remain real objects, sorted by level."],
+ tools:[{n:["Enregistrer sous","Save As"],m:M(["Fichier","Enregistrer sous…"],["File","Save As…"]),c:"#1463bf",x:["Tapez petit-bureau.ifc : c'est la fin du nom qui choisit le format.","Type small-office.ifc: the file ending picks the format."],f(){tool.pad=700}},
+  {n:["Exporter pour un calcul thermique","Export for Thermal Calculation"],m:HV("Exporter pour un calcul thermique (gbXML)","Export for Thermal Calculation"),c:"#d0574a",x:["Pour le bureau d'études thermiques.","For the energy consultant."],f(){tool.pad=500}},
+  {n:["Enregistrer sous","Save As"],m:M(["Fichier","Enregistrer sous…"],["File","Save As…"]),c:"#7b8794",x:["Et petit-bureau.dwg, à garder : c'est votre fichier de travail.","And small-office.dwg, to keep: this is your working file."],f(){tool.pad=500}}],
+ r:[[["Niveaux","Levels"],"2"],[["Murs, portes et fenêtres","Walls, doors and windows"],"20"],[["Locaux","Rooms"],"7"],[["Tronçons de gaine","Duct segments"],"31"],[["Bouches et appareils","Terminals and units"],"15"]],
+ tip:["Le projet est-il terminé ?","Is the project finished?","L'IFC ne le prouve pas, il transmet. Un dossier complet, c'est l'IFC, les plans PDF, le métré et des contrôles sans défaut.","The IFC does not prove it, it only hands it over. A full package is the IFC, the PDF plans, the quantities and clean checks."]}
+];
+// l'image 3D de chaque étape
+const V3=[0,0,"murs","cloisons","ouvertures","toit","ouvertures","meubles","ventil","gaines","gaines","appareils","tuyaux","elec","elec","elec","elec","elec"];
+
+/* ---------- construction ---------- */
+const svg=$("#plan"),defs=mk("g",{},svg);
+const paper=mk("rect",{x:-7000,y:H-11100,width:21500,height:14000,style:"fill:#fff;opacity:0;transition:opacity .5s"},defs);
+ST.forEach(s=>{s.g=G=mk("g",{},svg);s.tools.forEach(o=>{tool=o;o.items=[];o.pad=0;o.f()});
+  if(s.dims){tool=s.tools[1];const c="ts";ln([[0,-900],[W,-900]],c,18,{ms:160,nocur:1});ln([[-900,0],[-900,H]],c,18,{ms:120,nocur:1});for(const x of[0,W])ln([[x-90,-990],[x+90,-810]],c,30,{ms:30,nocur:1});for(const y of[0,H])ln([[-990,y-90],[-810,y+90]],c,30,{ms:30,nocur:1});tx(6000,-820,280,"12000",{c});tx(-980,4000,280,"8000",{c,r:90})}
+  let at=250;s.tools.forEach(o=>{o.t0=at;for(const i of o.items){if(i.k==="line")i.len=i.el.getTotalLength();i.ms=i.ms??(i.k==="line"?Math.min(700,Math.max(120,i.len/16)):200);i.t0=at;at+=i.ms*(i.k==="line"?1:.75)}at+=Math.max(o.pad,o.items.length?160:450);o.t1=at});s.end=at+150});
+const cursor=mk("g",{class:"cur",visibility:"hidden"},svg);mk("line",{x1:-9e3,x2:-160},cursor);mk("line",{x1:160,x2:9e3},cursor);mk("line",{y1:-9e3,y2:-160},cursor);mk("line",{y1:160,y2:9e3},cursor);mk("rect",{x:-110,y:-110,width:220,height:220},cursor);
+const ease=x=>1-(1-x)**3;
+function put(i,p){const e=i.el;
+  if(i.flash)e.parentNode.style.opacity=p<1?1:0;
+  if(i.k==="line"){e.style.visibility=p>0?"":"hidden";e.style.strokeDasharray=p<1?i.len+" "+i.len:"";e.style.strokeDashoffset=p<1?i.len*(1-p):""}
+  else if(i.k==="fade")e.style.opacity=p*(i.op??1);
+  else{const z=p<1?ease(p)*(1+.22*Math.sin(Math.PI*p)):1;e.style.opacity=Math.min(1,p*2);e.setAttribute("transform",`translate(${i.at}) rotate(${i.r}) scale(${Math.max(z,.001)})`)}}
+function draw(ms){const s=ST[cur];let pt=null;
+  for(const o of s.tools)for(const i of o.items){let p=Math.min(1,Math.max(0,(ms-i.t0)/i.ms));if(i.off&&ms>=s.tools[i.off].t1-200)p=0;if(p!==i.p){put(i,p);i.p=p}
+    if(p>0&&p<1&&i.cur){if(i.k==="line"){const q=i.el.getPointAtLength(i.len*p);pt=[q.x,q.y]}else pt=i.at}}
+  if(ms>=s.end)cursor.setAttribute("visibility","hidden");
+  if(pt){cursor.setAttribute("visibility","visible");cursor.setAttribute("transform",`translate(${pt})`);const n=v=>(v/1000).toLocaleString(["fr","en"][lang],{minimumFractionDigits:2,maximumFractionDigits:2});$("#xy").textContent=`X ${n(pt[0])} m   Y ${n(H-pt[1])} m`}
+  s.tools.forEach((o,k)=>{const li=$("#tools").children[k];if(li)li.className=ms>=o.t1?"done":ms>=o.t0?"on":""});}
+const calm=matchMedia("(prefers-reduced-motion:reduce)");
+function play(){cancelAnimationFrame(raf);const s=ST[cur],a=vb.slice(),b=s.vb||FULL;let t0=0;
+  $("#thumb").parentElement.disabled=!V3[cur];
+  if(calm.matches){vb=b.slice();svg.setAttribute("viewBox",vb.join(" "));draw(1e9);done();return}
+  const f=n=>{t0||=n;const ms=n-t0,q=Math.min(1,ms/650),z=q<.5?2*q*q:1-2*(1-q)**2;vb=a.map((v,i)=>v+(b[i]-v)*z);svg.setAttribute("viewBox",vb.join(" "));draw(ms);
+    if(ms<s.end)raf=requestAnimationFrame(f);else{draw(1e9);done()}};
+  draw(0);raf=requestAnimationFrame(f)}
+function show3(){for(const i of $("#v3").children)i.classList.toggle("on",i.dataset.k===V3[cur])}
+function done(){show3();if(ST[cur].v)set3(true)}
+function set3(v){is3=!!(v&&V3[cur]);$("#stage").classList.toggle("is3d",is3);$("#b2").setAttribute("aria-pressed",!is3);$("#b3").setAttribute("aria-pressed",is3)}
+function go(k,anim=true){cur=Math.max(0,Math.min(ST.length-1,k));const s=ST[cur];
+  ST.forEach((o,j)=>{o.g.style.display=j>cur?"none":"";o.tools.forEach((q,m)=>{const hide=j<cur&&(o.only?.includes(m)||cur+1>=o.until);for(const i of q.items){i.el.style.display=hide?"none":"";if(j<cur&&i.p!==1){put(i,1);i.p=1}}})});
+  $("#stage").classList.toggle("sheet",!!s.sheet);paper.style.opacity=s.sheet?1:0;
+  // les intitulés des locaux s'effacent quand le plan se remplit
+  ST.forEach((s,k)=>s.names&&s.tools[1].items.forEach(i=>i.el.style.fillOpacity=cur>k+2&&ST[cur].p<4?.55:1));
+  // l'image de l'étape d'avant reste jusqu'à la fin du tracé
+  if(V3[cur]){$("#thumb").src=IMG[V3[cur]];$("#thumb").style.display="";if(!$("#v3 .on"))show3()}else $("#thumb").style.display="none";
+  set3(!s.v&&!s.sheet&&go.keep);if(is3)show3();
+  text();try{history.replaceState(null,"",`#${["fr","en"][lang]}/${cur+1}`)}catch{}
+  if(anim)play();else{vb=(s.vb||FULL).slice();svg.setAttribute("viewBox",vb.join(" "));draw(1e9);done()}}
+function text(){const s=ST[cur],h=(n,c,v)=>{const e=document.createElement(n);if(c)e.className=c;if(v!=null)e.textContent=v;return e};
+  document.documentElement.lang=["fr","en"][lang];document.title="CADCraft 3D – "+L(T[ME]);
+  document.querySelectorAll("[data-t]").forEach(e=>e.textContent=L(T[e.dataset.t]));
+  document.querySelectorAll(".tutos a").forEach(e=>{const on=e.dataset.t===ME;e.className=on?"on":"";on?e.setAttribute("aria-current","page"):e.removeAttribute("aria-current")});
+  document.querySelectorAll("[data-l]").forEach(e=>e.setAttribute("aria-pressed",e.dataset.l===["fr","en"][lang]));
+  svg.querySelectorAll("text").forEach(e=>e.textContent=L(e._v));svg.setAttribute("aria-label",L(s.t));
+  $("#replay").textContent=L(T.replay);$("#b2").textContent=L(T.plan);$("#b3 span").textContent=L(T.d3);$(".seg").setAttribute("aria-label",L(T.view));
+  $("#where").textContent=L(PH[s.p])+" · "+L(T.step).replace("{a}",cur+1).replace("{b}",ST.length);$("#title").textContent=L(s.t);$("#lead").textContent=L(s.l);
+  $("#tools").replaceChildren(...s.tools.map(o=>{const li=h("li"),b=h("span","sw"),c=h("div");b.style.setProperty("--c",o.c);b.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 4.5"/></svg>';c.append(h("b","",L(o.n)),...(PAL[o.n[0]]?[h("span","path",L(["Ensembles d'outils › ","Tool Sets › "])+L(PAL[o.n[0]])),...(o.m===TB?[]:[h("span","menu",L(["ou menu ","or menu "])+L(o.m))])]:[h("span","path",L(o.m))]),h("p","",L(o.x)));li.append(b,c);return li}));
+  const more=$("#more");more.replaceChildren();
+  for(const [rows,title,c] of [[s.set,["Réglages à mettre","Settings to use"],"set"],[s.r,T.res,""]])if(rows){const tb=h("table",c),bd=h("tbody");rows.forEach(([a,b])=>{const r=h("tr");r.append(h("td","",L(a)),h("td","",L(b)));bd.append(r)});tb.append(bd);more.append(h("h3","",L(title)),tb)}
+  if(s.tip){const p=h("p","tip");p.append(h("b","",s.tip[lang]),s.tip[2+lang]);more.append(p)}
+  $("#prev").textContent=L(T.prev);$("#prev").disabled=!cur;$("#next span").textContent=cur+1<ST.length?L(ST[cur+1].t):L(T.end);
+  const f=$("#phases");f.setAttribute("role","navigation");f.setAttribute("aria-label",L(T.nav));
+  f.replaceChildren(...PH.map((p,k)=>{const w=h("div","ph"+(s.p===k?" on":"")),r=h("div");w.append(h("span","",L(p)));ST.forEach((o,j)=>{if(o.p!==k)return;const b=h("button",j<cur?"done":"");b.title=`${j+1}. ${L(o.t)}`;b.setAttribute("aria-label",b.title);if(j===cur)b.setAttribute("aria-current","step");b.onclick=()=>go(j);r.append(b)});w.style.setProperty("--n",r.children.length);w.append(r);return w}));
+  $("#txt").scrollTop=0}
+/* ---------- commandes ---------- */
+const next=()=>go(cur+1<ST.length?cur+1:0),back=()=>cur&&go(cur-1,false);
+$("#next").onclick=next;$("#prev").onclick=back;$("#replay").onclick=()=>{set3(false);play()};
+$("#b2").onclick=()=>{set3(false);go.keep=false};$("#b3").onclick=()=>{set3(true);go.keep=true;show3()};
+document.querySelectorAll("[data-l]").forEach(e=>e.onclick=()=>{lang=e.dataset.l==="en"?1:0;try{localStorage.tutoLang=lang}catch{}text();cancelAnimationFrame(raf);draw(1e9);done()});
+addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const k={ArrowRight:next,ArrowLeft:back,r:()=>$("#replay").click(),v:()=>(is3?$("#b2"):$("#b3")).click()}[e.key];if(k){e.preventDefault();k()}});
+for(const k in IMG){const i=new Image;i.src=IMG[k];i.dataset.k=k;i.alt="";$("#v3").append(i)}
+const hsh=location.hash.match(/^#(fr|en)\/(\d+)(!?)$/);
+try{lang=+(localStorage.tutoLang??(navigator.language.startsWith("fr")?0:1))}catch{lang=navigator.language.startsWith("fr")?0:1}
+if(hsh)lang=hsh[1]==="en"?1:0;
+go(hsh?hsh[2]-1:0,!(hsh&&hsh[3]));
+</script>
+</body>
+</html>

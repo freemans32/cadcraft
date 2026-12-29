@@ -21,6 +21,7 @@ Remove-Item -Recurse -Force "$Target\windows-3d" -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $Stage, $Dist | Out-Null
 Copy-Item "$Target\$Triple\release\cadcraft.exe", "$Target\$Triple\release\cadcraft-cli.exe" $Stage
 Copy-Item "$Root\LICENSE-MIT", "$Root\LICENSE-APACHE", "$Root\NOTICE", "$Root\ATTRIBUTION.md" $Stage
+Copy-Item "$Root\licenses\solidcore\NOTICE" "$Stage\NOTICE-solidcore"
 if ($env:CRAFT_FONTS_DIR) {
   Get-ChildItem "$env:CRAFT_FONTS_DIR\fonts\*\OFL.txt" | ForEach-Object { Copy-Item $_ "$Stage\OFL-$($_.Directory.Name).txt" }
 }
