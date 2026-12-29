@@ -246,3 +246,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 29 déc. 2026 : la pergola à lames de `perso` (`fd43d8a1e`) en 3D : poteaux, cadre anthracite, lames claires à leur inclinaison (`shapes.rs`, `scene.rs`).
 - 29 déc. 2026 : un câble hors des murs est posé au sol, et un câble sous un toit bas passe sous lui ; les bandes des chaînes photovoltaïques sont absentes en réaliste (`runs.rs`, `scene.rs`, `solar.rs`).
 - 29 déc. 2026 : les tubes en colonne ont la matière des tubes horizontaux ; un acier à couleur propre la garde ; une centrale à ciel ouvert n'a pas de tiges (`runs.rs`, `scene.rs`, `shapes.rs`).
+- 29 déc. 2026 : la course horizontale qui arrive à une colonne tourne en coude puis monte ou descend (gaines, tubes, chemins de câbles) (`turns.rs`, `runs.rs`, `scene.rs`).

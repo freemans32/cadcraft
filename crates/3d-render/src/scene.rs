@@ -19,6 +19,7 @@ use crate::mounts::{Mounts, mounts, part_height, under_module};
 use crate::runs::{CABLE_MM, DuctEnd, pipe_finish, round};
 use crate::shapes::{Axis, Kit, Of};
 use crate::trays::{Tray, lying, mouths, trays};
+use crate::turns::{Turn, Turned, turns};
 use crate::water::heater_height;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
@@ -239,6 +240,9 @@ pub(crate) struct Looks {
     rooms: Vec<(i64, Vec<Vec2>, u8)>,
     /// The pitched roofs: the floor they are on, where they are placed (point, turn, scale) and their data.
     pitched: Vec<(i64, Vec2, f64, Vec2, cadcraft_doc::RoofParams)>,
+    /// By run, the bends into risers at its two ends; by riser, what its runs draw for it.
+    turns: HashMap<Handle, [Option<Turn>; 2]>,
+    turned: HashMap<Handle, Turned>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -310,18 +314,26 @@ fn fed(e: &Entity, mounts: &Mounts) -> Option<(f64, f64, f64)> {
 
 /// What a riser may take: air, pipes or cables.
 #[derive(Clone, Copy, PartialEq)]
-enum Carried {
+pub(crate) enum Carried {
     Air,
     Pipes,
     Cables,
 }
 
 /// An end of a level run, which a riser may take: its floor, the point, and how high the run goes from and to, mm.
-struct RunEnd {
-    floor: i64,
-    what: Carried,
-    at: Vec2,
-    z: (f64, f64),
+pub(crate) struct RunEnd {
+    pub floor: i64,
+    pub what: Carried,
+    pub at: Vec2,
+    pub z: (f64, f64),
+    pub handle: Handle,
+    /// Its first end or its second.
+    pub end: usize,
+    /// From the other end to this one.
+    pub dir: Vec2,
+    pub wide_mm: f64,
+    /// The pipes of the run, over their lagging, mm.
+    pub tubes: Vec<f64>,
 }
 
 /// How near the edge of a shaft an end may stop and still be joined to it, mm.
@@ -331,12 +343,15 @@ fn run_ends(d: &Drawing, laid: &HashMap<Handle, f64>, rises: &HashMap<Handle, (f
     let mut ends = Vec::new();
     for e in d.model.iter() {
         let h = e.handle;
+        let (mut wide, mut tubes) = (0.0, Vec::new());
         let (what, at, low, tall, rise) = if let Some((p, a, b)) = d.duct_ends(h) {
             let low = p.altitude_mm().or_else(|| laid.get(&h).copied()).unwrap_or(DEFAULT_ALTITUDE_MM);
             let tall = if p.shape == cadcraft_doc::DuctShape::Round { p.diameter_mm } else { p.height_mm };
             (Carried::Air, [a, b], low, tall, (0.0, 0.0))
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
             let tall = p.outer_diameter_mm() + 2.0 * p.insulation_mm;
+            tubes = crate::runs::tubes(&p).into_iter().map(|d| d + 2.0 * p.insulation_mm).filter(|d| *d > 0.0).collect();
+            wide = p.plan_width_mm();
             (Carried::Pipes, [a, b], p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), tall, rises.get(&h).copied().unwrap_or_default())
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             (Carried::Cables, [a, b], p.level_mm.unwrap_or(DEFAULT_ALTITUDE_MM), p.height_mm, (0.0, 0.0))
@@ -344,7 +359,17 @@ fn run_ends(d: &Drawing, laid: &HashMap<Handle, f64>, rises: &HashMap<Handle, (f
             continue;
         };
         let floor = storey(floor_of(d, e));
-        ends.extend(at.into_iter().zip([rise.0, rise.1]).map(|(at, r)| RunEnd { floor, what, at, z: (low + r, low + r + tall) }));
+        ends.extend([(0, at[0], at[1], rise.0), (1, at[1], at[0], rise.1)].map(|(end, at, from, r)| RunEnd {
+            floor,
+            what,
+            at,
+            z: (low + r, low + r + tall),
+            handle: h,
+            end,
+            dir: (at - from).normalized(),
+            wide_mm: wide,
+            tubes: tubes.clone(),
+        }));
     }
     ends
 }
@@ -409,10 +434,20 @@ fn pitched(d: &Drawing) -> Vec<(i64, Vec2, f64, Vec2, cadcraft_doc::RoofParams)>
     d.model.iter().filter_map(placed).collect()
 }
 
+/// Whether `q` is in the shaft `ring`, or no farther than `reach` from its edge.
+pub(crate) fn near_ring(ring: &[Vec2], q: Vec2, reach: f64) -> bool {
+    point_in_polygon(ring, q)
+        || ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| {
+            let e = *b - *a;
+            let t = ((q - *a).dot(e) / e.dot(e).max(1e-12)).clamp(0.0, 1.0);
+            (*a + e * t).dist(q) <= reach
+        })
+}
+
 /// From and to what height above its floor a riser is drawn, mm. It goes from the runs it takes to the floor above when it
 /// goes up, else from its floor up to them; with none, to the floor above or just over the usual runs. One that goes
 /// `through` the floor goes from it to the floor above.
-fn riser_span(up: bool, through: bool, height_mm: Option<f64>, taken: Option<(f64, f64)>) -> (f64, f64) {
+pub(crate) fn riser_span(up: bool, through: bool, height_mm: Option<f64>, taken: Option<(f64, f64)>) -> (f64, f64) {
     let storey = height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
     match taken {
         _ if through => (0.0, taken.map_or(storey, |t| storey.max(t.1))),
@@ -460,15 +495,7 @@ impl Looks {
     }
 
     fn taken(&self, floor: f64, what: Carried, ring: &[Vec2], reach: f64) -> Option<(f64, f64)> {
-        let near = move |q: Vec2| {
-            point_in_polygon(ring, q)
-                || ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| {
-                    let e = *b - *a;
-                    let t = ((q - *a).dot(e) / e.dot(e).max(1e-12)).clamp(0.0, 1.0);
-                    (*a + e * t).dist(q) <= reach
-                })
-        };
-        let runs = self.ends.iter().filter(|r| r.floor == storey(floor) && r.what == what && near(r.at)).map(|r| r.z);
+        let runs = self.ends.iter().filter(|r| r.floor == storey(floor) && r.what == what && near_ring(ring, r.at, reach)).map(|r| r.z);
         runs.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
@@ -490,8 +517,9 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d) };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d), turns: HashMap::new(), turned: HashMap::new() };
         looks.ends = run_ends(d, &looks.mounts.laid, &looks.rises);
+        (looks.turns, looks.turned) = turns(d, &looks.ends, SHAFT_REACH_MM / mm);
         looks.rooms = d
             .model
             .iter()
@@ -1150,11 +1178,15 @@ impl Scene {
             self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
         } else if let Some((mut p, a, b)) = d.duct_ends(h) {
             p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
-            self.duct(&p, (a, b), (&looks.joined, looks.mounts.necks.get(&h).copied().unwrap_or_default()), mm, (k, h));
+            let turns = looks.turns.get(&h).copied().unwrap_or_default();
+            self.duct(&p, (a, b), (&looks.joined, looks.mounts.necks.get(&h).copied().unwrap_or_default(), turns), mm, (k, h));
         } else if let Some((p, a, b)) = d.trunking_ends(h) {
             match p.rise_mm.filter(|r| r.abs() > 1e-9) {
                 Some(rise) => self.trunking_rise(&p, &world, rise, mm, (k, h)),
-                None => self.trunking(&p, (a, b), &mouths(&looks.trays, floor_of(d, e), &p, (a, b), p.straight_range()), mm, (k, h)),
+                None => {
+                    let turns = looks.turns.get(&h).copied().unwrap_or_default();
+                    self.trunking(&p, (a, b), (&mouths(&looks.trays, floor_of(d, e), &p, (a, b), p.straight_range()), turns), mm, (k, h));
+                }
             }
         } else if let Some(c) = ceiling_of(e) {
             self.brush = finish::ceiling(c.tile_x_mm, c.tile_y_mm);
@@ -1164,7 +1196,7 @@ impl Scene {
             self.curtain(&c, &world, k, h, mm);
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
             let ramps = looks.ramps.get(&h).copied().unwrap_or_default();
-            self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), ramps, mm, (k, h));
+            self.pipe(&p, (a, b), looks.rises.get(&h).copied().unwrap_or_default(), (ramps, looks.turns.get(&h).copied().unwrap_or_default()), mm, (k, h));
         } else if let Some((p, a, b)) = d.cable_ends(h) {
             let floor = floor_of(d, e);
             self.cable(&p, (a, b), (&looks.drops, &looks.units, &lying(&looks.trays, floor, (a, b)), looks.lay(floor, (a, b), mm)), mm, (k, h));
@@ -1277,9 +1309,17 @@ impl Scene {
             let what = if r.is_cable() { Carried::Cables } else { Carried::Air };
             let (above, below) = riser_sides(&r);
             let taken = looks.taken(floor_of(d, e), what, &ring, u(SHAFT_REACH_MM));
-            let z = riser_span(above, above && below, r.height_mm, taken);
+            let mut z = riser_span(above, above && below, r.height_mm, taken);
+            let turned = looks.turned.get(&h);
+            if let Some(bend) = turned.and_then(|t| t.ladder_mm) {
+                z = if above { (bend, z.1.max(bend)) } else { (z.0.min(bend), bend) };
+            }
             if r.is_cable() {
                 self.cable_ladder(&r, &world, z, mm, (k, h));
+                return true;
+            }
+            if turned.is_some() {
+                // Its duct is the run's, turned up or down.
                 return true;
             }
             // The sections it has below and above this floor, where they are known.
@@ -1299,12 +1339,22 @@ impl Scene {
             let z = riser_span(above, above && below, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
             let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm, l.service)));
             let pipes: Vec<(f64, &str)> = tubes.filter(|d| d.0 > 0.0).map(|(d, i, s)| (d + 2.0 * i, pipe_finish(s, None, i > 0.0))).collect();
+            let none = pipes.is_empty();
+            // Those their runs turn into the shaft are theirs to draw.
+            let mut theirs = looks.turned.get(&h).map_or_else(Vec::new, |t| t.pipes.clone());
+            let pipes: Vec<(f64, &str)> = pipes
+                .into_iter()
+                .filter(|p| !theirs.iter().position(|d| (d - p.0).abs() < 0.5).is_some_and(|k| {
+                    theirs.swap_remove(k);
+                    true
+                }))
+                .collect();
             let mut x = -(pipes.iter().map(|p| p.0).sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
             for &(d, made) in &pipes {
                 self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (u(z.0), u(z.1)), &round(u(d / 2.0)), made, (k, h));
                 x += d + 30.0;
             }
-            if pipes.is_empty() {
+            if none {
                 self.prism(&ring, &[], u(z.0), u(z.1), k, h);
             }
         } else {

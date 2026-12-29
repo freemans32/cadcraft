@@ -703,3 +703,33 @@ fn a_level_the_plan_hides_has_no_part_in_the_3d_checks() {
         assert!(ground > 0 && ground == first && both == 2 * ground, "{id}: {ground} {first} {both}");
     }
 }
+
+/// Where a level run takes a riser, a bend joins them: the run stops short of the shaft, the riser's part begins where it
+/// stops and goes up, for ducts, pipes and cable trays.
+#[test]
+fn a_run_turns_up_into_its_riser() {
+    let ring = json!([[3800, -200], [4200, -200], [4200, 200], [3800, 200]]);
+    let families = [
+        ("riseradd", json!({"points": ring, "air": "extract", "direction": "up", "size": "300x200"}), "ductadd", json!({"points": [[0, 0], [4000, 0]], "width": 300, "height": 200})),
+        ("piperiseradd", json!({"points": ring, "up": true, "lines": [{"service": "chilledWater", "dn": 50}]}), "pipeadd", json!({"points": [[0, 0], [4000, 0]], "service": "chilledWater", "diameter": 50})),
+        ("elecriser", json!({"points": ring, "direction": "up"}), "trunkingadd", json!({"points": [[0, 0], [4000, 0]], "usage": "perforatedTray"})),
+    ];
+    for (riser, of_riser, run, of_run) in families {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        s.execute(riser, &of_riser).unwrap();
+        s.execute(run, &of_run).unwrap();
+        let d = s.doc().unwrap();
+        let shaft = d.model.iter().find(|e| cadcraft_engine::doc::any_riser_of(e).is_some() || cadcraft_engine::doc::pipe_riser_of(e).is_some()).unwrap().handle;
+        let scene = cadcraft_3d_render::Scene::of_model(d);
+        let points = |mine: bool| scene.tris.iter().filter(|t| (t.handle == shaft) == mine).flat_map(|t| t.p).collect::<Vec<_>>();
+        let (up, level) = (points(true), points(false));
+        let end = level.iter().map(|p| p.x).fold(f64::MIN, f64::max);
+        let start = up.iter().map(|p| p.x).fold(f64::MAX, f64::min);
+        let top = up.iter().map(|p| p.z).fold(f64::MIN, f64::max);
+        assert!(end < 4000.0, "{run}: the run stops short of the shaft, {end}");
+        assert!((start - end).abs() < 30.0, "{run}: no gap and no overlap, {end} {start}");
+        assert!(top > level.iter().map(|p| p.z).fold(f64::MIN, f64::max), "{run}: it goes up, {top}");
+    }
+}
