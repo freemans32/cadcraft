@@ -834,6 +834,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
     let (levels, level_now, level_others) =
         app.session.doc().map(|d| (d.levels().to_vec(), d.level_view.current.clone(), d.level_view.others)).unwrap_or_default();
     let mut level_action: Option<LevelAction> = None;
+    if let Ok(d) = app.session.doc() {
+        super::lengths::follow(ui, d);
+    }
     let app_slab_kind = app.session.last_used.slab.kind;
     let mut slab_chosen: Option<cadcraft_doc::SlabKind> = None;
     // The section new columns and beams take, and the one chosen in the Structure group this frame.
@@ -1134,24 +1137,26 @@ fn levels_group(ui: &mut egui::Ui, levels: &[cadcraft_doc::Level], current: &str
     for l in levels {
         ui.horizontal_wrapped(|ui| {
             ui.add_space(12.0);
-            ui.label(format!("{}: {:.0} / {:.0} mm", l.name, l.elevation_mm, l.height_mm));
+            ui.label(format!("{}: {}", l.name, super::lengths::pair(ui, " / ", l.elevation_mm, l.height_mm)));
             if ui.small_button(crate::i18n::t("Delete")).clicked() {
                 action = Some(LevelAction::Delete(l.name.clone()));
             }
         });
     }
-    // A level to add: its name, the height of its floor and of its storey (mm), empty for the usual ones.
+    // A level to add: its name, the height of its floor and of its storey, empty for the usual ones.
+    const FLOOR: &str = "Floor (mm)";
+    const TALL: &str = "Height (mm)";
     let id = ui.make_persistent_id("level_add");
     let (mut name, mut floor, mut tall) = ui.data_mut(|d| d.get_temp::<(String, String, String)>(id)).unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
         ui.add_space(12.0);
         let l = ui.label(crate::i18n::t("New level"));
         ui.add(egui::TextEdit::singleline(&mut name).desired_width(80.0).hint_text(crate::i18n::t("Name"))).labelled_by(l.id);
-        ui.add(egui::TextEdit::singleline(&mut floor).desired_width(50.0).hint_text(crate::i18n::t("Floor (mm)"))).labelled_by(l.id);
-        ui.add(egui::TextEdit::singleline(&mut tall).desired_width(50.0).hint_text(crate::i18n::t("Height (mm)"))).labelled_by(l.id);
+        ui.add(egui::TextEdit::singleline(&mut floor).desired_width(50.0).hint_text(super::lengths::label(ui, FLOOR))).labelled_by(l.id);
+        ui.add(egui::TextEdit::singleline(&mut tall).desired_width(50.0).hint_text(super::lengths::label(ui, TALL))).labelled_by(l.id);
         if ui.add_enabled(!name.trim().is_empty(), egui::Button::new(crate::i18n::t("Add"))).clicked() {
-            let num = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
-            action = Some(LevelAction::Add { name: name.trim().to_string(), elevation: num(&floor), height: num(&tall) });
+            let read = |label: &str, t: &str| super::lengths::read(ui, label, Some(t.to_string()), &mut None);
+            action = Some(LevelAction::Add { name: name.trim().to_string(), elevation: read(FLOOR, &floor), height: read(TALL, &tall) });
             (name, floor, tall) = Default::default();
         }
     });
