@@ -325,6 +325,13 @@ pub const MAX_CABLE_LINES: usize = 32;
 /// The most power a riser may carry, kW.
 pub const MAX_RISER_KW: f64 = 100_000.0;
 
+/// One end of an air riser: what goes to, or comes from, the floor above or the floor below.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RiserEnd {
+    pub size: Option<RiserSize>,
+    pub flow_m3h: Option<f64>,
+}
+
 /// A riser: what its block reference keeps to regenerate it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -353,6 +360,10 @@ pub struct RiserParams {
     /// sized for that flow in the shaft. Shown at the lower end of the leader.
     #[serde(default)]
     pub incoming_size: Option<RiserSize>,
+    /// What goes to the floor above and to the floor below was typed side by side: a side with neither size nor flow does not exist, two sides pass
+    /// through this floor. Else the two are told apart by their flows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sided: bool,
     /// Whether the size was typed: sizing leaves it as it is.
     #[serde(default)]
     pub size_set: bool,
@@ -485,16 +496,85 @@ impl RiserParams {
 
     /// What the end of the leader away from the unit says, when the riser goes on to (or comes from) another floor: the part of the flow that is not this
     /// floor's, with its section. `None` when the riser has no such part, or when all of its flow is the one it carries here.
-    pub fn part_text(&self) -> Option<String> {
-        if self.is_cable() {
-            return None;
+    fn part_end(&self) -> Option<RiserEnd> {
+        let flow_m3h = self.incoming_flow_m3h;
+        let there = if self.sided {
+            self.incoming_size.is_some() || flow_m3h.is_some()
+        } else {
+            self.flow_m3h.zip(flow_m3h).is_some_and(|(total, part)| part < total - 0.5)
+        };
+        there.then(|| RiserEnd { size: self.incoming_size.or_else(|| super::network::size_riser(self, flow_m3h?)), flow_m3h })
+    }
+
+    /// The end on the side of the unit, with the whole flow.
+    fn total_end(&self) -> Option<RiserEnd> {
+        if !self.sided {
+            return Some(RiserEnd { size: self.size, flow_m3h: self.flow_m3h.or(self.incoming_flow_m3h) });
         }
-        let (total, part) = (self.flow_m3h?, self.incoming_flow_m3h?);
-        if part >= total - 0.5 {
-            return None;
+        let sized = || super::network::size_riser(self, self.flow_m3h?);
+        (self.size.is_some() || self.flow_m3h.is_some()).then(|| RiserEnd { size: self.size.or_else(sized), flow_m3h: self.flow_m3h })
+    }
+
+    /// What an air riser has toward the floor above and toward the floor below, as the plan shows it: both when it passes through this floor.
+    pub fn ends(&self) -> (Option<RiserEnd>, Option<RiserEnd>) {
+        let (mut total, part) = (self.total_end(), self.part_end());
+        if total.is_none() && part.is_none() {
+            total = Some(RiserEnd { size: None, flow_m3h: None });
         }
-        let size = self.incoming_size.or_else(|| super::network::size_riser(self, part));
-        Some(self.end_text(size, Some(part)))
+        if self.total_above() { (total, part) } else { (part, total) }
+    }
+
+    /// The section of an air riser where one is enough: that of the whole flow, else of its only side.
+    pub fn section(&self) -> Option<RiserSize> {
+        self.total_end().or_else(|| self.part_end()).and_then(|e| e.size)
+    }
+
+    /// The size and the flow kept for the side of the floor above, or below.
+    pub fn side(&self, above: bool) -> (Option<RiserSize>, Option<f64>) {
+        if above == self.total_above() { (self.size, self.flow_m3h) } else { (self.incoming_size, self.incoming_flow_m3h) }
+    }
+
+    /// Types the size or the flow (`None` inside: cleared) of the side of the floor above, or below.
+    pub fn set_side(&mut self, above: bool, size: Option<Option<RiserSize>>, flow: Option<Option<f64>>) {
+        self.sided = true;
+        if above != self.total_above() {
+            self.incoming_size = size.unwrap_or(self.incoming_size);
+            self.incoming_flow_m3h = flow.unwrap_or(self.incoming_flow_m3h);
+            return;
+        }
+        if let Some(s) = size {
+            (self.size, self.size_set) = (s, s.is_some());
+        }
+        if let Some(f) = flow {
+            (self.flow_m3h, self.flow_set) = (f, f.is_some());
+        }
+        // A section that sizing found goes with its flow.
+        if !self.size_set && self.flow_m3h.is_none() {
+            self.size = None;
+        }
+    }
+
+    /// Gives the riser its air and its way; what was typed for a side stays on that side.
+    pub fn turn(&mut self, air: AirDirection, up: bool) {
+        let before = self.total_above();
+        (self.air, self.up) = (air, up);
+        if self.sided && before != self.total_above() {
+            let size = self.size.filter(|_| self.size_set);
+            (self.size, self.incoming_size) = (self.incoming_size, size);
+            std::mem::swap(&mut self.flow_m3h, &mut self.incoming_flow_m3h);
+            (self.size_set, self.flow_set) = (self.size.is_some(), self.flow_m3h.is_some());
+        }
+    }
+
+    /// The flow the ducts of a unit that end on the riser take from it: that of the other floors.
+    pub(super) fn far_flow_m3h(&self) -> Option<f64> {
+        self.incoming_flow_m3h.or(self.flow_m3h.filter(|_| self.sided && self.flow_set))
+    }
+
+    /// The flow typed for the run of this floor that leaves the riser: the whole one, less what passes through.
+    pub(super) fn typed_floor_flow_m3h(&self) -> Option<f64> {
+        let through = self.incoming_flow_m3h.filter(|_| self.sided).unwrap_or(0.0);
+        self.flow_m3h.filter(|_| self.flow_set).map(|f| f - through)
     }
 
     /// The shaft outline, the symbol with its leader and arrow heads (the upper end for the floor above, the lower for the floor below), and the texts.
@@ -511,8 +591,9 @@ impl RiserParams {
         let small = self.units.to_units(w.min(d));
         // The symbol is the riser's section: a circle of its diameter, a rectangle of its two sides, else
         // a circle of a quarter of the shaft.
-        let r = self.size.map_or(0.25 * small, |s| self.units.to_units(s.width_mm() / 2.0)).max(0.8 * h);
-        let rect_half = match self.size {
+        let section = self.section();
+        let r = section.map_or(0.25 * small, |s| self.units.to_units(s.width_mm() / 2.0)).max(0.8 * h);
+        let rect_half = match section {
             Some(RiserSize::Rectangular { width_mm, height_mm }) => {
                 Some(Vec2::new(self.units.to_units(width_mm / 2.0).max(0.8 * h), self.units.to_units(height_mm / 2.0).max(0.8 * h)))
             }
@@ -560,12 +641,10 @@ impl RiserParams {
             let corner = |k: f64| v3(base + side * (k * 0.4 * head));
             HvacPiece { layer, kind: EntityKind::Solid(Solid { corners: [v3(apex), corner(1.0), corner(-1.0), corner(-1.0)] }) }
         };
-        let total_above = self.total_above();
-        let part = self.part_text();
-        for (above, text) in
-            [(true, if total_above { Some(self.text()) } else { part.clone() }), (false, if total_above { part.clone() } else { Some(self.text()) })]
-        {
-            let Some(text) = text else { continue };
+        let ends = self.ends();
+        for (above, said) in [(true, ends.0), (false, ends.1)] {
+            let Some(said) = said else { continue };
+            let text = self.end_text(said.size, said.flow_m3h);
             let sign = if above { 1.0 } else { -1.0 };
             let (start, end) = (c + dir * (sign * edge), c + dir * (sign * (edge + len)));
             pieces.push(line(start, end));

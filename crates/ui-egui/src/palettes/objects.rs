@@ -2925,34 +2925,27 @@ fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad:
         let sides = risers.iter().map(|r| Some(if pick == 0 { r.shaft_mm().0 } else { r.shaft_mm().1 })).collect();
         elec_number(ui, ("riseredit", label, key, false), &ids, sides, bad, &mut action);
     }
-    // The size: 200 for a diameter, 400x250 for a rectangle, empty for none.
-    let size = shared(&risers.iter().map(|r| r.size.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Size (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_size", &ids)), size).filter(|t| t != VARIES) {
-            action = edit("size", json!(if t.trim().is_empty() { "auto" } else { t.trim() }));
-        }
-    });
-    // The section of the part that goes to or comes from the other floors (the lower end of the leader): empty, it is sized for that flow.
-    let lower =
-        shared(&risers.iter().map(|r| r.incoming_size.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Size to other floor (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_incoming_size", &ids)), lower).filter(|t| t != VARIES) {
-            action = edit("incomingSize", json!(if t.trim().is_empty() { Value::Null } else { json!(t.trim()) }));
-        }
-    });
-    // The flows, empty for none: the one from the other floors, and the one carried here.
-    for (label, key) in [("Flow from other floors (m³/h)", "incomingFlow"), ("Flow (m³/h)", "flow")] {
-        let pick = |r: &RiserParams| if key == "flow" { r.flow_m3h } else { r.incoming_flow_m3h };
-        let v =
-            shared(&risers.iter().map(|r| pick(r).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_flow", key, &ids)), v).filter(|t| t != VARIES) {
+    let heights = risers.iter().map(|r| r.height_mm).collect();
+    elec_number(ui, ("riseredit", "Height, floor to floor (mm)", "height", true), &ids, heights, bad, &mut action);
+    // What goes to each of the two other floors: the riser passes through when both are filled.
+    for (above, side, key) in [(true, "To the floor above", "above"), (false, "To the floor below", "below")] {
+        group(ui, side);
+        let sizes: Vec<String> =
+            risers.iter().map(|r| r.side(above).0.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect();
+        prop_row(ui, "Section (mm)", |ui| {
+            let now = shared(&sizes).unwrap_or_else(|| VARIES.into());
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_size", key, &ids)), now).filter(|t| t != VARIES) {
+                action = edit(key, json!({ "size": t.trim() }));
+            }
+        });
+        let flows: Vec<String> = risers.iter().map(|r| r.side(above).1.map_or(String::new(), |f| format!("{f}"))).collect();
+        prop_row(ui, "Flow (m³/h)", |ui| {
+            let now = shared(&flows).unwrap_or_else(|| VARIES.into());
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_flow", key, &ids)), now).filter(|t| t != VARIES) {
                 if t.trim().is_empty() {
-                    action = edit(key, Value::Null);
+                    action = edit(key, json!({ "flow": null }));
                 } else if let Some(f) = number(Some(t), bad) {
-                    action = edit(key, json!(f));
+                    action = edit(key, json!({ "flow": f }));
                 }
             }
         });
@@ -2963,6 +2956,40 @@ fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad:
 // =====================================================================================
 // Air handling units
 // =====================================================================================
+
+/// How high the underside of connection `k` is over the base of the unit, as its maker's sheet says it, with its altitude from the floor beside it.
+fn port_level_row(ui: &mut egui::Ui, u: &AhuParams, (k, name): (usize, &str), ids: &[String], bad: &mut Option<String>, action: &mut Action) {
+    const LABEL: &str = "underside over the unit's base (mm)";
+    let level = u.port_levels_mm.get(k).copied().flatten();
+    let from_floor = level.map(|l| crate::i18n::t("= {a} from the floor").replace("{a}", &lengths::with_unit(ui, l)));
+    let label = format!("{} ({})", crate::i18n::t(name), lengths::label(ui, LABEL).replace(" (", ", ").replace(')', ""));
+    data_row(ui, &label, |ui| {
+        let Some(base) = u.bottom_mm else {
+            read_only(ui, from_floor.as_deref().unwrap_or("Unit's altitude first"));
+            return;
+        };
+        let text = level.map_or(String::new(), |l| lengths::text(ui, LABEL, l - base));
+        let typed = ui.scope(|ui| {
+            ui.set_max_width(if level.is_some() { 70.0 } else { ui.available_width() });
+            edit_field(ui, ui.scope_id().with(("ahu_port_level", k, ids)), text)
+        });
+        if let Some(t) = from_floor {
+            ui.label(t);
+        }
+        let Some(t) = typed.inner else { return };
+        let new = if t.trim().is_empty() { None } else { lengths::read(ui, LABEL, Some(t), bad).map(|v| v + base) };
+        if new.is_none() && bad.is_some() {
+            return;
+        }
+        let mut levels = u.port_levels_mm.clone();
+        levels.resize(u.kind.port_names().len(), None);
+        if let Some(slot) = levels.get_mut(k) {
+            *slot = new;
+        }
+        let metres: Vec<Option<f64>> = levels.iter().map(|l| l.map(|mm| mm / 1000.0)).collect();
+        *action = Some(("ahuedit", json!({ "handles": ids, "portLevels": metres })));
+    });
+}
 
 fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
@@ -3003,30 +3030,6 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
             }
         });
     }
-    // The altitude of each connection, in metres, in the order of the collars, separated by commas ("2.7, 2.7, 3, "): an empty one has none.
-    prop_row(ui, "Connection altitudes (m, one per collar)", |ui| {
-        let text = shared(
-            &units
-                .iter()
-                .map(|p| p.port_levels_mm.iter().map(|l| l.map_or(String::new(), |m| format!("{}", m / 1000.0))).collect::<Vec<_>>().join(", "))
-                .collect::<Vec<_>>(),
-        )
-        .unwrap_or_else(|| VARIES.into());
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("ahu_levels", &ids)), text).filter(|t| t != VARIES) {
-            let parsed: Option<Vec<Value>> = t
-                .split(',')
-                .map(|x| match x.trim() {
-                    "" => Some(Value::Null),
-                    v => v.replace(',', ".").parse::<f64>().ok().filter(|m| m.is_finite()).map(|m| json!(m)),
-                })
-                .collect();
-            match parsed {
-                Some(list) if !t.trim().is_empty() => action = edit("portLevels", Value::Array(list)),
-                Some(_) => action = edit("portLevels", Value::Null),
-                None => *bad = Some(crate::i18n::t("Requires altitudes in metres, separated by commas.").to_string()),
-            }
-        }
-    });
     let kind = shared(&units.iter().map(|p| p.kind).collect::<Vec<_>>());
     prop_row(ui, "Type", |ui| {
         let label = |k: AhuKind| match k {
@@ -3246,6 +3249,7 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
                     }
                 });
             }
+            port_level_row(ui, u, (k, name), &ids, bad, &mut action);
             prop_row(ui, name, |ui| {
                 if let Some(c) = choice(ui, items.iter().find(|i| AirDirection::parse(i.0) == Some(role)).map_or("", |i| i.1), &items)
                     && let Some(new) = AirDirection::parse(c)
@@ -3757,6 +3761,20 @@ mod hvac_tests {
         let p = cadcraft_doc::space_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
         assert_eq!(p.flow_m3h, Some(1200.0));
         assert!(hn.get_all_by_value("1200").next().is_some(), "the Flow field shows the new flow");
+    }
+
+    #[test]
+    fn a_connection_of_an_air_unit_takes_its_height_over_the_base_of_the_unit() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+        let r = app.run("ahuadd", json!({ "at": [0, 0], "type": "supplyUnit" })).unwrap();
+        app.run("ahuedit", json!({ "handle": r["handle"], "altitude": 0.9, "portLevels": [null, 1.023] })).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+        app.session.set_selection(vec![h]);
+        let mut hn = palette(app);
+        type_into(&mut hn, "123", "456");
+        let u = cadcraft_doc::ahu_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
+        assert_eq!(u.port_levels_mm, [None, Some(1356.0)], "900 of the unit and 456 over it, the other one still not given");
     }
 
     #[test]

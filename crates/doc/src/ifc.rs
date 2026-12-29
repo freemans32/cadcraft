@@ -758,7 +758,7 @@ impl Drawing {
         if let Some(p) = crate::riser_of(e) {
             // A riser not sized yet is as wide as its shaft shows.
             let tall = p.height_mm.unwrap_or(DEFAULT_STOREY_MM);
-            let solid = match p.size {
+            let solid = match p.section() {
                 Some(crate::RiserSize::Rectangular { width_mm, height_mm }) => cx.boxed(middle(&p.outline), 0.0, width_mm, height_mm, 0.0, tall),
                 Some(crate::RiserSize::Round { diameter_mm }) => cx.s.post(middle(&p.outline), diameter_mm, 0.0, tall),
                 None => cx.s.extruded_outline(&p.outline.iter().map(|v| *v * mm).collect::<Vec<_>>(), &[], 0.0, tall).into_iter().collect(),

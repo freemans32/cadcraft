@@ -276,7 +276,7 @@ impl crate::Drawing {
                 .iter()
                 .find(|(h, ..)| *h == net.ahu)
                 .and_then(|(_, p, ..)| p.typed_flow(net.air))
-                .or_else(|| risers.iter().find(|r| r.handle == net.ahu).and_then(|r| r.params.flow_set.then_some(r.params.flow_m3h).flatten()))
+                .or_else(|| risers.iter().find(|r| r.handle == net.ahu).and_then(|r| r.params.typed_floor_flow_m3h()))
                 .filter(|f| f.is_finite() && *f > 0.0);
             let roots: Vec<usize> = net.network.segments.iter().enumerate().filter(|(_, s)| s.parent.is_none()).map(|(i, _)| i).collect();
             if let (Some(f), [root]) = (typed, &roots[..])
@@ -584,8 +584,13 @@ impl crate::Drawing {
         // The risers the runs end on carry the flow typed on them: sized for it in their shaft.
         for h in &net.riser_ends {
             let Some(mut r) = self.entity(*h).and_then(|e| riser_of(e)) else { continue };
-            let Some(total) = r.incoming_flow_m3h else { continue };
-            r.flow_m3h = Some(total);
+            let Some(total) = r.far_flow_m3h() else { continue };
+            // Typed side by side, its flows are the ones it has.
+            if !r.sided {
+                r.flow_m3h = Some(total);
+            } else if r.flow_m3h.is_none() {
+                continue;
+            }
             if !r.size_set {
                 r.size = size_riser(&r, total);
             }
@@ -1080,7 +1085,7 @@ impl Scan<'_> {
             if n.terminal.is_none() {
                 let storey = self.ducts.get(n.duct).map_or(0, |d| d.storey);
                 for (ri, r) in self.risers.iter().enumerate() {
-                    let flow = r.params.incoming_flow_m3h.filter(|f| *f > 0.0);
+                    let flow = r.params.far_flow_m3h().filter(|f| *f > 0.0);
                     if let Some(flow) = flow
                         && r.params.air == air
                         && !self.touched_risers.get(ri).copied().unwrap_or(true)
@@ -1156,7 +1161,9 @@ impl Scan<'_> {
             let riser_size = n
                 .terminal
                 .and_then(|t| self.risers.iter().find(|r| r.handle == t.0))
-                .and_then(|r| if r.params.size_set { r.params.size } else { r.params.incoming_flow_m3h.and_then(|f| size_riser(&r.params, f)) })
+                .and_then(|r| {
+                    if r.params.size_set { r.params.size } else { r.params.incoming_size.or_else(|| size_riser(&r.params, r.params.far_flow_m3h()?)) }
+                })
                 .filter(|_| !d.params.imposed);
             segments.push(Segment {
                 parent: n.parent.and_then(index_of),

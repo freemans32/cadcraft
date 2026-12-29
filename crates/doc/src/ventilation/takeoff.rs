@@ -537,7 +537,7 @@ impl crate::Drawing {
                     name: r.name.clone(),
                     air: r.air,
                     up: r.up,
-                    size: r.size.map_or(String::new(), |s| s.label()),
+                    size: r.section().map_or(String::new(), |s| s.label()),
                     flow_m3h: r.flow_m3h,
                     incoming_m3h: r.incoming_flow_m3h,
                     length_m: r.height_mm.map(|h| h / 1000.0),

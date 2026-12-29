@@ -1253,6 +1253,7 @@ fn riser_at(d: &mut Drawing, at: (f64, f64), air: AirDirection, incoming: Option
         flow_set: false,
         size: None,
         incoming_size: None,
+        sided: false,
         size_set: false,
         height_mm: None,
         label_height_mm: 100.0,

@@ -1634,7 +1634,7 @@ menu	View	视图
 	Click two ducts that cross: one passes under or over the other, drawn broken or with four 45° elbows.	点击两根交叉的风管：其中一根从下方或上方通过，以断开或四个45°弯头绘制。
 	Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.	统计本图（每层一张图）的风管、管件、风口、机组、风井和设备，并保存为电子表格。
 	Start the tool and click the corners of the shaft, then press Enter.	启动工具，点击风井的各个角点，然后按回车。
-	Type the flow that comes from the other floors in Properties.	在属性中输入来自其他楼层的风量。
+	In Properties, fill in what goes to the floor above, to the floor below, or both when the riser passes through.	在属性中填写通往上一层、通往下一层的内容；立管贯穿本层时两者都填写。
 	Size Ducts gives the riser its section; the arrow shows if the air goes up or down.	风管计算会给出风井截面；箭头表示空气向上还是向下。
 	Click the points of the run: one duct is drawn per segment.	点击风管段的各点：每段绘制一根风管。
 	Start on a unit's collar, end on a terminal; start on another duct to make a tee.	从机组接口开始，到风口结束；从另一根风管上开始可做三通。

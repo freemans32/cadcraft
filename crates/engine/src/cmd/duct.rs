@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(AhuAddM::new(s)))),
         CommandSpec::new("ahuedit", "Edit Air Handling Unit", run_ahuedit)
             .params(
-                "{handle | handles, name?, showLabel? (the name, figures and spec block beside the unit), type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), recovery? (the heat a double-flow unit gives back to the fresh air, 0 to 0.95, or null: not given), altitude? (m: the underside of the unit, or null), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: an altitude in metres or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
+                "{handle | handles, name?, showLabel? (the name, figures and spec block beside the unit), type?: doubleFlow|supplyUnit|extractUnit|vmcBox|stackedDoubleFlow|roofFan|ductFan, forFlow? (m³/h, or network for the largest flow found by sizing: the smallest unit of the range that moves it, with its casing, weight and connections), width? (mm), depth? (mm), height? (mm or null), model?, weight? (kg or null), recovery? (the heat a double-flow unit gives back to the fresh air, 0 to 0.95, or null: not given), altitude? (m: the underside of the unit, or null; its portLevels move with it), coils? ({chilledWater?, hotWater?, changeOver?, directExpansion?, electric?, electricPhases? (single|three; three by default)}: the power of each coil, kW, or null for none; an electric coil is a load of the unit's circuit; the water pipes that end at the unit take their load from it), portSizes? (one per collar: a diameter, 800x400 or null: the duct that starts on it takes that section), portLevels? (one per collar: the altitude of its underside from the floor, in metres, or null, [] for none: the duct that starts on it is at that altitude, and a step joins it to the run after it where they differ), \
                  hoods? (standard|birdMesh|gooseneck|roofCap, or none: a hood of that model drawn on the collar of one air, counted in the take-off), hoodAir? (fresh|exhaust: the air whose collar takes the hood, fresh by default; never both), \
                  ports? (the direction of the air at each collar, supply|extract|fresh|exhaust, one per collar: four for a double-flux unit or a box, two for a single-flux unit; [] restores the kind's), \
                  flow? | extractFlow? | freshFlow? | exhaustFlow? (m³/h typed for that direction: sizing keeps it and sizes the run that leaves the unit for it; null or auto gives it back)} → {changed}",
@@ -443,6 +443,10 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
             a.ports.clear();
         }
         a.kind = kind.unwrap_or(a.kind);
+        // A kind with fewer collars leaves the sizes and the altitudes of the others.
+        let collars = a.kind.default_ports().len();
+        a.port_sizes.truncate(collars);
+        a.port_levels_mm.truncate(collars);
         if let Some(ports) = ports_param(CMD, p)? {
             a.ports = ports;
         }
@@ -475,6 +479,10 @@ fn run_ahuedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         a.coils = coils_param(CMD, p, a.coils)?;
         if let Some(v) = super::altitude_param(CMD, p)? {
+            // Its connections go up and down with the unit.
+            if let (Some(old), Some(new)) = (a.bottom_mm, v) {
+                a.port_levels_mm.iter_mut().flatten().for_each(|l| *l += new - old);
+            }
             a.bottom_mm = v;
         }
         // The flow of each direction typed on the unit: sizing keeps it, and sizes the run that leaves the unit for it.

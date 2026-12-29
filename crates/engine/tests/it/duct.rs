@@ -829,6 +829,19 @@ fn ahuadd_and_ahuedit_take_the_height_the_make_and_the_weight_of_the_unit() {
 }
 
 #[test]
+fn the_connections_of_a_unit_follow_its_altitude_and_a_kind_with_fewer_collars() {
+    let mut s = metric();
+    let r = s.execute("ahuadd", &json!({"at": [0, 0]})).unwrap();
+    let unit = |s: &Session| ahu_of(s.doc().unwrap().entity(hd(&r["handle"])).unwrap()).unwrap();
+    s.execute("ahuedit", &json!({"handle": r["handle"], "altitude": 1, "portLevels": [2, null, 1.5, 1.5], "portSizes": [200, 200, 200, 200]}))
+        .unwrap();
+    s.execute("ahuedit", &json!({"handle": r["handle"], "altitude": 3})).unwrap();
+    assert_eq!(unit(&s).port_levels_mm, [Some(4000.0), None, Some(3500.0), Some(3500.0)]);
+    s.execute("ahuedit", &json!({"handle": r["handle"], "type": "supplyUnit"})).unwrap();
+    assert_eq!((unit(&s).port_levels_mm.len(), unit(&s).port_sizes.len()), (2, 2));
+}
+
+#[test]
 fn ductsize_shares_the_flow_a_space_asks_between_its_terminals_and_leaves_unequal_ones() {
     let mut s = metric();
     s.execute("ahuadd", &json!({"at": [-3000, 2500]})).unwrap();
