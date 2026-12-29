@@ -4020,8 +4020,9 @@ echo	{layers} layer(s) and {pipes} pipe(s) redrawn.	{layers} calque(s) et {pipes
 	Passes through, going up	Traverse en montant
 	Passes through, going down	Traverse en descendant
 	Back to the circuit colour	Revenir à la couleur du circuit
-	Connection altitudes (m, one per collar)	Altitudes des raccords (m, un par raccord)
-	Requires altitudes in metres, separated by commas.	Il faut des altitudes en mètres, séparées par des virgules.
+	underside over the unit's base (mm)	dessous / bas de la CTA (mm)
+	= {a} from the floor	= {a} du sol
+	Unit's altitude first	Altitude CTA d'abord
 	Altitude of the far end (m)	Altitude de l'autre bout (m)
 	True length (m)	Longueur réelle (m)
 	Save as model of the drawing	Enregistrer comme modèle du dessin
