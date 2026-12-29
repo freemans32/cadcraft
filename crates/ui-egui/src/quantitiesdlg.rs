@@ -455,6 +455,28 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
         if t["roofs"].as_u64().unwrap_or(0) > 0 {
             ui.label(crate::tf!("Roofs: {n}, {plan} m² in plan, {slope} m² of slope", n = n(t, "roofs"), plan = n(t, "roofPlanM2"), slope = n(t, "roofAreaM2")));
         }
+        if t["pergolas"].is_array() {
+            crate::ctrldlg::table(
+                ui,
+                "struct_pergolas",
+                "Pergolas",
+                &["Pergola", "Width (mm)", "Depth (mm)", "Area (m²)", "Posts", "Beams (m)", "Blades", "Length of blades (m)"],
+                rows(
+                    t,
+                    "pergolas",
+                    &[
+                        ("name", false),
+                        ("widthMm", true),
+                        ("depthMm", true),
+                        ("areaM2", true),
+                        ("posts", true),
+                        ("beamM", true),
+                        ("blades", true),
+                        ("bladeM", true),
+                    ],
+                ),
+            );
+        }
         if t["curtainWalls"].as_u64().unwrap_or(0) > 0 {
             ui.label(crate::tf!(
                 "Curtain walls: {n}, {p} panels, {a} m², mullions {m} m, transoms {t} m",

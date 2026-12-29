@@ -314,6 +314,15 @@ const HELPS: &[Help] = &[
         figures: &[("", curtain_wall)],
     },
     Help {
+        id: "Pergola",
+        steps: &[
+            "Click the two ends of its side along the building, then a point on its far side.",
+            "The Height option sets its height; Attached fixes it to the building, without posts on that side.",
+            "In Properties type its sizes, those of the posts and blades, and how far the blades are open.",
+        ],
+        figures: &[("", pergola)],
+    },
+    Help {
         id: "Building Section",
         steps: &[
             "Click the two ends of the cut line across the plan, so that it goes through the walls, slabs, columns and beams to show.",
@@ -1123,7 +1132,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 74);
+        assert_eq!(HELPS.len(), 75);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1475,6 +1484,19 @@ fn curtain_wall(p: &Painter, r: Rect) {
         p.line_segment([pos2(x, a.y - 9.0), pos2(x, a.y + 9.0)], Stroke::new(1.6, FRAME));
     }
     text(p, at(0.3, 0.8), "mullion every 1500 mm", GREY);
+}
+
+fn pergola(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.line_segment([at(0.05, 0.15), at(0.95, 0.15)], Stroke::new(5.0, WALL));
+    p.rect_stroke(Rect::from_two_pos(at(0.2, 0.25), at(0.8, 0.8)), 0.0, Stroke::new(1.6, FRAME), egui::StrokeKind::Inside);
+    for k in 0..8 {
+        let y = 0.32 + 0.06 * k as f32;
+        p.line_segment([at(0.23, y), at(0.77, y)], Stroke::new(1.2, ZONE));
+    }
+    for (x, y) in [(0.215, 0.275), (0.785, 0.275), (0.215, 0.775), (0.785, 0.775)] {
+        p.circle_filled(at(x, y), 4.0, FRAME);
+    }
 }
 
 fn building_section(p: &Painter, r: Rect) {
@@ -2051,6 +2073,7 @@ mod coverage_tests {
             "Railing",
             "Title Block",
             "Curtain Wall",
+            "Pergola",
             "Roof",
             "Photovoltaic Field",
             "Fill with Photovoltaic Modules",

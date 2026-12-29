@@ -144,6 +144,23 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
         let solids: Vec<usize> =
             along(&p.path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, middle, None, (p.depth_mm, p.height_mm))).collect();
         cx.element(("IFCCURTAINWALL", "$", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::pergola_of(e) {
+        // Its own coordinates are millimetres, those of the building's file; a mirrored one has its depth on the other side.
+        let flip = |v: Vec2| Vec2::new(v.x * i.scale.x.signum(), v.y * i.scale.y.signum());
+        let (top, half) = (p.elevation_mm + p.height_mm, p.post_mm / 2.0);
+        let mut solids = Vec::new();
+        for at in p.posts() {
+            solids.extend(cx.boxed(flip(at), 0.0, p.post_mm, p.post_mm, p.elevation_mm, p.height_mm - p.beam_mm));
+        }
+        let mut beam = |a: Vec2, b: Vec2| solids.extend(cx.s.run_solid(flip(a), flip(b), top - p.beam_mm / 2.0, None, (p.post_mm, p.beam_mm)));
+        for y in [half, p.depth_mm - half] {
+            beam(Vec2::new(0.0, y), Vec2::new(p.width_mm, y));
+        }
+        for k in 0..=p.bays() {
+            let x = half + (p.width_mm - p.post_mm) * k as f64 / p.bays() as f64;
+            beam(Vec2::new(x, p.post_mm), Vec2::new(x, p.depth_mm - p.post_mm));
+        }
+        cx.element(("IFCSHADINGDEVICE", ".LOUVER.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::ceiling_of(e) {
         let outline: Vec<Vec2> = p.outline.iter().map(|v| mm(*v)).collect();
         let solids: Vec<usize> = cx.s.extruded_outline(&outline, &[], p.elevation_mm, CEILING_MM).into_iter().collect();

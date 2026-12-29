@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|s| Ok(Box::new(SpaceEditM::new(s)))),
         CommandSpec::new("airterminaledit", "Edit Air Terminal", run_airterminaledit)
             .params(
-                "{handle | handles, model? (a name or auto), type?, flow? (m³/h), air?: supply|extract|fresh|exhaust, rotation? (degrees), \
+                "{handle | handles, model? (a name or auto), type?, flow? (m³/h), air?: supply|extract|fresh|exhaust, rotation? (degrees), altitude? (m: the underside, or null), \
                  neck? (mm: the duct connection of these terminals alone, their model and the others keep theirs), noise? (8 numbers, or null: the sound power they make themselves, dB from 63 to 8000 Hz, from the maker's sheet; \
                  their model keeps it)} \
                  → {regenerated}",

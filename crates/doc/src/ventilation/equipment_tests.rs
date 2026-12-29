@@ -247,3 +247,30 @@ fn the_smallest_refrigerant_sizes_are_offered_and_given_to_a_small_room() {
         assert_eq!(chosen.capacity_kw, Some(1.7), "{kind:?}: {}", chosen.name);
     }
 }
+
+#[test]
+fn a_front_blowing_unit_shows_its_air_going_out_of_the_front() {
+    use crate::EntityKind;
+    // The lowest and the highest point its lines reach, against its half depth.
+    let reach = |m: &EquipmentModel| {
+        let mut p = EquipmentParams::from_model(m, "GE", HvacUnits::default());
+        p.clearance_mm = 0.0;
+        let ends = |q: HvacPiece| match q.kind {
+            EntityKind::Line(l) => vec![l.a.y, l.b.y],
+            _ => Vec::new(),
+        };
+        let ys: Vec<f64> = p.generate().unwrap().into_iter().flat_map(ends).map(|y| y * p.units.mm_per_unit).collect();
+        (p.blows_forward(), ys.iter().copied().fold(0.0, f64::min).abs(), ys.iter().copied().fold(0.0, f64::max), m.width_mm / 2.0)
+    };
+    for m in standard_equipment_models() {
+        let (front, half) = (reach(&m), m.width_mm / 2.0);
+        match m.kind {
+            EquipmentKind::SplitOutdoor | EquipmentKind::HeatPumpSplit | EquipmentKind::HeatPumpMonobloc => {
+                assert!(front.0 && front.1 > 2.0 * half && front.2 < 1.5 * half, "{}: {front:?}", m.name);
+            }
+            EquipmentKind::VrfOutdoor => assert_eq!(front.0, m.name.contains("compact") || m.name.contains("narrow"), "{}", m.name),
+            EquipmentKind::Chiller => assert!(!front.0, "{}", m.name),
+            _ => {}
+        }
+    }
+}

@@ -2481,3 +2481,8 @@ menu	View	视图
 # QLEADER's Settings command.
 	Leader Settings	引线设置
 	Exit	退出
+	Pergola	百叶凉棚
+	Edit Pergola	编辑百叶凉棚
+	Click the two ends of its side along the building, then a point on its far side.	单击其沿建筑一侧的两端，然后单击对侧的一点。
+	The Height option sets its height; Attached fixes it to the building, without posts on that side.	“高度”选项设置其高度；“附着”将其固定在建筑上，该侧不设立柱。
+	In Properties type its sizes, those of the posts and blades, and how far the blades are open.	在“特性”中输入其尺寸、立柱和叶片的尺寸以及叶片的开启角度。

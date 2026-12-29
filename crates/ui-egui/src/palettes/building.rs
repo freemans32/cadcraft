@@ -914,6 +914,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
                 ("Railing", "railadd", thumbs::paint_railing),
                 ("Title Block", "titleblockadd", thumbs::paint_title_block),
                 ("Curtain Wall", "curtainadd", thumbs::paint_curtain_wall),
+                ("Pergola", "pergolaadd", thumbs::paint_pergola),
                 ("Roof", "roofadd", thumbs::paint_roof),
                 ("Photovoltaic Field", "pvadd", thumbs::paint_pv),
                 ("Fill with Photovoltaic Modules", "pvfill", thumbs::paint_pv),

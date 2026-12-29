@@ -647,9 +647,11 @@ impl EquipmentParams {
         let u = |mm: f64| self.units.to_units(mm);
         let (hl, hw) = (u(self.length_mm) / 2.0, u(self.width_mm) / 2.0);
         let h = u(self.label_height_mm);
-        let mut pieces = vec![polyline(EQUIPMENT_PIECE, rect_points(hl, hw), true)];
+        let casing = polyline(EQUIPMENT_PIECE, rect_points(hl, hw), true);
+        let mut pieces = if self.blows_forward() { Vec::new() } else { vec![casing] };
         let line = |a: Vec2, b: Vec2| HvacPiece { layer: EQUIPMENT_PIECE, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) };
         match self.kind {
+            _ if self.blows_forward() => pieces.extend(super::outdoor_units::forward_symbol(self, hl, hw)),
             EquipmentKind::Chiller
             | EquipmentKind::VrfOutdoor
             | EquipmentKind::SplitOutdoor
@@ -836,6 +838,8 @@ impl EquipmentParams {
         let zone = u(self.clearance_mm);
         // A unit with an air outlet draws its arrow under it: the text goes below the arrow.
         let arrow = match self.kind {
+            // The air its fans blow out of the front, past the service clearance when there is none to hold it.
+            _ if self.blows_forward() => (super::outdoor_units::arrow_length(hw) - zone).max(0.0),
             EquipmentKind::WallUnit | EquipmentKind::CeilingUnit | EquipmentKind::FloorUnit => 1.1 * hw.max(h),
             // The supply connections are on the front side: the text goes below them.
             EquipmentKind::Ducted | EquipmentKind::Dehumidifier => self.plenum() + self.collar_depth(),

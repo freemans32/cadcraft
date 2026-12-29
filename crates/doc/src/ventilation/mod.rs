@@ -22,6 +22,7 @@ mod cold_units;
 mod cool_load;
 mod crossing;
 mod curtain;
+mod pergola;
 mod design;
 mod elevator;
 mod iso_view;
@@ -54,6 +55,7 @@ mod model_names;
 mod library;
 mod network;
 mod network_legend;
+mod outdoor_units;
 mod outline_grips;
 mod part;
 mod part_library;
@@ -121,6 +123,7 @@ pub use cold_room::*;
 pub use cool_load::*;
 pub use crossing::DuctCrossing;
 pub use curtain::*;
+pub use pergola::*;
 pub use design::*;
 pub use elevator::*;
 pub use iso_view::{ISO_VIEW_APP, ISO_VIEW_LAYER, IsoViewParams, IsoViewSummary, iso_view_of};
@@ -243,6 +246,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
             .or_else(|| design::design_layer_color(name))
             .or_else(|| titleblock::titleblock_layer_color(name))
             .or_else(|| curtain::curtain_layer_color(name))
+            .or_else(|| pergola::pergola_layer_color(name))
             .or_else(|| roof::roof_layer_color(name))
             .or_else(|| pv::pv_layer_color(name))
             .or_else(|| part::part_layer_color(name))

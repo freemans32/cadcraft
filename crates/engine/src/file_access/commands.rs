@@ -222,6 +222,8 @@ pub const NO_FILES: &[&str] = &[
     "designedit",
     "curtainadd",
     "curtainedit",
+    "pergolaadd",
+    "pergolaedit",
     "roofadd",
     "roofedit",
     "pvadd",
