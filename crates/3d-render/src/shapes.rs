@@ -999,7 +999,7 @@ impl Kit<'_> {
                 }
             }
             P::RefnetJoint => {
-                let r = (hy * 0.35).min(h * 0.4);
+                let r = (hy * 0.35).min(h * 0.4) + pt.insulation_mm;
                 self.rod((0.0, 0.0, h / 2.0), Axis::X, (-hx, hx), r, Of::Copper);
                 self.rod((0.0, hy * 0.6, h / 2.0), Axis::X, (-hx * 0.2, hx), r * 0.8, Of::Copper);
                 self.block((-hx * 0.35, -hx * 0.1), (-r, hy * 0.6 + r * 0.8), (h / 2.0 - r, h / 2.0 + r), Of::Copper);

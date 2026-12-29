@@ -467,6 +467,8 @@ impl Scene {
                 }
             }
             _ if coat > 0.0 => "dark",
+            // Stainless and zinc plated press tube.
+            _ if p.material.comes_in_bars() => "galvanised",
             s if s.is_plumbing() || p.material == PipeMaterial::Copper => "copper",
             _ if p.material == PipeMaterial::Multilayer => "ceramic",
             _ => "steel",

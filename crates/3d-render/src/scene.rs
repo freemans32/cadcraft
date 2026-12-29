@@ -1097,6 +1097,10 @@ impl Scene {
             // A valve, a pump or a vessel.
             let tall = part_height(&pt);
             let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);
+            // Lagged as its pipes are.
+            if pt.insulation_mm > 0.0 {
+                self.brush = of(if pt.kind.is_refrigerant() { "ceramic" } else { "dark" });
+            }
             Kit { scene: self, place: &world, z0, mm, ink: k, handle: h }.part(&pt, (pt.length_mm, pt.width_mm, tall));
         } else if let Some(ac) = looks.mounts.accessories.get(&h) {
             let z0 = looks.mounts.undersides.get(&h).copied().unwrap_or(DEFAULT_ALTITUDE_MM);

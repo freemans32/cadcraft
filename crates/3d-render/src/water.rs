@@ -35,12 +35,13 @@ impl Kit<'_> {
         let (hx, hy, z) = (l / 2.0, w / 2.0, h / 2.0);
         let n = pt.outlets.max(1);
         let step = l / f64::from(n);
-        let bar = hy.min(z) * 0.9;
+        // Lagged, it is as much thicker.
+        let bar = hy.min(z) * 0.9 + pt.insulation_mm;
         let water = pt.kind == PartKind::Manifold;
         let made = if water { Of::Steel } else { Of::Copper };
         self.rod((0.0, 0.0, z), Axis::X, (-hx, hx), bar, made);
         self.rod((0.0, 0.0, z), Axis::X, (-hx - l * 0.15, -hx), bar * 0.7, made);
-        let (r, end) = ((bar * 0.45).min(step * 0.3), hy + w * 1.5);
+        let (r, end) = ((bar * 0.45).min(step * 0.3) + pt.insulation_mm / 2.0, hy + w * 1.5);
         for k in 0..n {
             let x = -hx + step * (f64::from(k) + 0.5);
             self.rod((x, 0.0, z), Axis::Y, (0.0, end), r, made);
