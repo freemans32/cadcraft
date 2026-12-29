@@ -25,7 +25,7 @@ use cadcraft_doc::{
     ColdPanel,
     PipeRiserParams, RiserParams,
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
-    ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
+    ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pergola_of, pipe_riser_of,
     pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
 use cadcraft_geom::{point_in_polygon, Bounds2, Mat4, Vec2, Vec3};
@@ -1203,6 +1203,8 @@ impl Scene {
             let free = |p: Vec2| if boxed { world(p + Vec2::new(0.0, u(dv.board_mm().2 / 2.0))) } else { world(p * turn) };
             let place = |p: Vec2| wall.map_or_else(|| free(p), |w| on_face(w, p));
             Kit { scene: self, place: &place, z0: 0.0, mm, ink: k, handle: h }.device(&dv);
+        } else if let Some(p) = pergola_of(e) {
+            Kit { scene: self, place: &world, z0: p.elevation_mm, mm, ink: k, handle: h }.pergola(&p);
         } else if let Some(f) = furniture_of(e) {
             let out = out_of_wall();
             let place = |p: Vec2| world(p) + out;

@@ -1584,3 +1584,25 @@ fn the_floor_inside_parapets_is_a_flat_roof() {
     assert_eq!(underfoot(600.0), "bitumen");
     assert_eq!(underfoot(2500.0), "oak");
 }
+
+#[test]
+fn a_pergola_stands_on_its_posts_and_its_blades_turn() {
+    use cadcraft_doc::{HvacUnits, PergolaParams};
+    // The lowest point of the pale blades, the lowest of all and the highest, mm.
+    let built = |deg: f64| {
+        let mut d = Drawing::default();
+        let mut p = PergolaParams::new("P1", 4000.0, 3000.0, HvacUnits { mm_per_unit: 25.4 });
+        p.blade_deg = deg;
+        d.add_pergola(&Space::Model, Common::default(), &p, Vec2::ZERO, 0.0).unwrap();
+        let s = Scene::of_model(&d);
+        let z = |t: &crate::Tri| t.p.map(|q| q.z * s.mm_per_unit);
+        let blades = s.tris.iter().filter(|t| t.rgb == crate::shapes::PALE_ALUMINIUM).flat_map(z).fold(f64::MAX, f64::min);
+        let (low, high) = s.tris.iter().flat_map(z).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        (blades, low, high, p.height_mm, p.height_mm - p.beam_mm)
+    };
+    let (shut, low, high, top, under) = built(0.0);
+    assert!(low.abs() < 1.0 && (high - top).abs() < 1.0, "from the ground to the top of the frame: {low} to {high}");
+    assert!(shut > under, "closed, the blades stay inside the frame");
+    let (open, ..) = built(90.0);
+    assert!(open < shut, "turned upright, they reach lower: {open} {shut}");
+}

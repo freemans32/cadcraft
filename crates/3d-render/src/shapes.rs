@@ -6,7 +6,7 @@
 use std::f64::consts::TAU;
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, PartParams, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
+use cadcraft_doc::{PergolaParams, AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, PartParams, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
@@ -20,6 +20,9 @@ const RED: Rgb = Rgb(200, 40, 35);
 const YELLOW: Rgb = Rgb(240, 200, 30);
 const GREEN: Rgb = Rgb(20, 145, 75);
 const LAMP: Rgb = Rgb(255, 250, 225);
+/// Lacquered aluminium: a pergola's frame and posts, and its lighter blades.
+pub(crate) const ANTHRACITE: Rgb = Rgb(72, 76, 82);
+pub(crate) const PALE_ALUMINIUM: Rgb = Rgb(186, 190, 194);
 
 /// What a part is made of.
 #[derive(Clone, Copy, PartialEq)]
@@ -413,6 +416,39 @@ impl Kit<'_> {
         }
         for (y, back) in [(-HALF * 0.9, false), (HALF * 0.9, true)] {
             self.louvre((-hx + w, hx - w), (w, h - w), y, HALF * 0.4, back, 22.0);
+        }
+    }
+
+    // ---------- outdoors ----------
+
+    /// A pergola: posts, the frame and the beams between its bays, and the blades turned as they are set; open, the sky shows between them.
+    pub(crate) fn pergola(&mut self, p: &PergolaParams) {
+        let (w, d, post, half) = (p.width_mm, p.depth_mm, p.post_mm, p.post_mm / 2.0);
+        let (top, under) = (p.height_mm, p.height_mm - p.beam_mm);
+        self.ink = Ink { rgb: ANTHRACITE, aci7: false };
+        for c in p.posts() {
+            self.block((c.x - half, c.x + half), (c.y - half, c.y + half), (0.0, under), Of::Case);
+        }
+        for y in [(0.0, post), (d - post, d)] {
+            self.block((0.0, w), y, (under, top), Of::Case);
+        }
+        let n = p.bays();
+        for k in 0..=n {
+            let x = (w - post) * k as f64 / n as f64;
+            self.block((x, x + post), (post, d - post), (under, top), Of::Case);
+        }
+        self.ink = Ink { rgb: PALE_ALUMINIUM, aci7: false };
+        let axes = p.blade_axes();
+        // Closed, each reaches the next: a full roof.
+        let step = (d - 2.0 * post) / axes.len().max(1) as f64;
+        let (wide, thick, middle) = (p.blade_mm.max(step) / 2.0, 15.0, (under + top) / 2.0);
+        let (s, c) = p.blade_deg.to_radians().sin_cos();
+        for y in axes {
+            let at = |a: f64, b: f64| (y + a * c - b * s, middle + a * s + b * c);
+            let profile = [at(-wide, -thick), at(wide, -thick), at(wide, thick), at(-wide, thick)];
+            for x in p.blade_spans() {
+                self.along(x, &profile, Of::Case);
+            }
         }
     }
 
