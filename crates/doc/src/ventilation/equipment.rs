@@ -1089,7 +1089,7 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
 
     // VRV outdoor units, by power in CV (HP): the compact casing, then single modules.
     for hp in [4.0, 5.0, 6.0] {
-        v.push(model(format!("VRV {hp} CV"), VrfOutdoor, hp, None, (940.0, 500.0, 823.0), 1));
+        v.push(model(format!("VRV compact {hp} CV"), VrfOutdoor, hp, None, (940.0, 460.0, 823.0), 1));
     }
     for (hp, l) in [(8.0, 930.0), (10.0, 930.0), (12.0, 1240.0), (14.0, 1240.0), (16.0, 1240.0), (18.0, 1240.0), (20.0, 1240.0)] {
         v.push(model(format!("VRV {hp} CV"), VrfOutdoor, hp, None, (l, 765.0, 1685.0), if l > 1000.0 { 2 } else { 1 }));
