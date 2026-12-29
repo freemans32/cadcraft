@@ -1025,6 +1025,17 @@ impl Session {
         self.running.as_ref()?.machine.live_value(self, cursor)
     }
 
+    /// The distances on the two sides of what the running command puts along a wall ([`Interactive::side_distances`]).
+    pub fn side_distances(&self, cursor: Vec2) -> Option<crate::prompt::SideDistances> {
+        self.running.as_ref()?.machine.side_distances(self, cursor)
+    }
+
+    /// The point that puts it at a typed distance ([`Interactive::side_point`]).
+    pub fn side_point(&self, cursor: Vec2, second: bool, distance: f64) -> Result<Vec2> {
+        let run = self.running.as_ref().ok_or_else(|| EngineError::Other("No distance is asked for.".into()))?;
+        run.machine.side_point(self, cursor, second, distance)
+    }
+
     /// The scale factor the cursor would give at the active command's prompt (see
     /// [`Interactive::live_factor`]).
     pub fn live_factor(&self, cursor: Vec2) -> Option<f64> {

@@ -65,7 +65,9 @@ pub use cmd::blocks::WblockPicks;
 pub use cmd::blocks::attedit::{AttributeRow, attributes};
 pub use cmd::hatch::{HatchPicks, PatternChoice, PickMode, pattern_choices, pattern_choices_in, register_drawing_patterns};
 pub use cmd::{CommandInfo, CommandSpec, PlanRole, command_specs, find_command, plan_roles};
-pub use prompt::{Accept, AttribAsk, AttribEntry, DisplayOnly, Drag, EditorKind, Input, Interactive, Picker, Prompt, Step, Template, TextEditor};
+pub use prompt::{
+    Accept, AttribAsk, AttribEntry, DisplayOnly, Drag, EditorKind, Input, Interactive, Picker, Prompt, SideDistances, Step, Template, TextEditor,
+};
 
 /// The most selected objects [`Session::selection_anno_others`] shows at their other scales (as
 /// grips, a big selection is drawn without them).

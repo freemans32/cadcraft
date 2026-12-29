@@ -115,6 +115,7 @@ pub mod save_loss;
 pub mod sections;
 pub mod saveas;
 pub mod shortcut_menus;
+pub mod side_dyn;
 pub mod theme;
 pub mod title_bar;
 pub mod touch;

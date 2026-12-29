@@ -314,6 +314,26 @@ impl HvacUnits {
     pub fn to_units(self, mm: f64) -> f64 {
         mm / self.mm_per_unit
     }
+    /// The short name of the drawing's unit, written beside a length.
+    pub fn short_name(self) -> &'static str {
+        [(1.0, "mm"), (10.0, "cm"), (100.0, "dm"), (1000.0, "m"), (25.4, "in"), (304.8, "ft")]
+            .iter()
+            .find(|(u, _)| (u - self.mm_per_unit).abs() < 1e-9)
+            .map_or("", |(_, n)| n)
+    }
+    /// A length of `mm` millimetres written in the drawing's unit, to the thousandth of a millimetre, without its unit nor useless zeros.
+    pub fn length_text(self, mm: f64) -> String {
+        let decimals = 3 + self.mm_per_unit.max(1.0).log10().ceil() as usize;
+        let t = format!("{:.decimals$}", self.to_units(mm));
+        let t = t.trim_end_matches('0').trim_end_matches('.');
+        if t == "-0" { "0".into() } else { t.into() }
+    }
+    /// A length typed in the drawing's unit (`0.85` or `0,85` in metres), in millimetres; `None` when it is not a number.
+    pub fn read_length(self, text: &str) -> Option<f64> {
+        let v = text.trim().trim_end_matches(self.short_name()).trim().replace(',', ".").parse::<f64>().ok()?;
+        // Rounded as it is written, so a length read back from its own text is the same.
+        Some((v * self.mm_per_unit * 1000.0).round() / 1000.0).filter(|v| v.is_finite())
+    }
     /// Square drawing units as square metres.
     pub fn area_m2(self, area_units: f64) -> f64 {
         let m = self.mm_per_unit / 1000.0;

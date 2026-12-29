@@ -570,6 +570,11 @@ impl OpeningParams {
         Ok(v)
     }
 
+    /// How far from the wall's path its provisional dimensions are drawn, drawing units.
+    pub fn dimension_line(&self) -> f64 {
+        self.units.to_units(self.left_mm + 300.0)
+    }
+
     /// The two temporary dimensions shown while the opening is placed, in the block's coordinates:
     /// from the face at the start of the wall to the nearer edge of the opening (`to_start`), and
     /// from the other edge to the face at the end (`to_end`), both in drawing units, drawn beside
@@ -577,7 +582,7 @@ impl OpeningParams {
     /// wall running leftward, so it reads the right way up.
     pub fn provisional_dimensions(&self, to_start: f64, to_end: f64, flip: bool) -> Vec<HvacPiece> {
         let u = |mm: f64| self.units.to_units(mm);
-        let (hw, y) = (u(self.width_mm) / 2.0, u(self.left_mm) + u(300.0));
+        let (hw, y) = (u(self.width_mm) / 2.0, self.dimension_line());
         let (tick, height) = (u(60.0), u(120.0));
         let line = |a: Vec2, b: Vec2| HvacPiece { layer: DOOR_LAYER, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) };
         let mut out = Vec::new();
@@ -590,7 +595,7 @@ impl OpeningParams {
                 out.push(line(Vec2::new(x, y - tick), Vec2::new(x, y + tick)));
             }
             let at = Vec2::new((from + to) / 2.0, y + if flip { -2.0 } else { 2.0 } * tick);
-            out.push(HvacPiece { layer: DOOR_LAYER, kind: middle_text(at, height, format!("{:.0}", value * self.units.mm_per_unit), flip) });
+            out.push(HvacPiece { layer: DOOR_LAYER, kind: middle_text(at, height, self.units.dimension_text(value), flip) });
         }
         out
     }

@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 29 décembre
 
+- **Poser une porte, une fenêtre ou une baie à une cote précise** : curseur sur le mur, tapez la distance au bout gauche ; Tab la fait passer à droite ; Entrée pose, Échap rend la main à la souris. Sans chiffre tapé, Tab tourne toujours l’ouvrant. Les deux cotes provisoires sont dans l’unité du plan.
 - **Groupes extérieurs VRV** : les 4 à 6 CV à un ventilateur s’appellent « VRV compact » et font 460 mm de profondeur (500 avant).
 - **Convertir un plan : « Afficher »** montre de nouveau les seuls murs de l’épaisseur choisie, en couleur, le reste du plan estompé ; un second appui rend tout le plan.
 

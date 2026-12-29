@@ -4,7 +4,7 @@ use cadcraft_doc::{EntityKind, Handle};
 use cadcraft_geom::{Mat3, Vec2, Vec3};
 use serde::Serialize;
 
-use crate::{Result, Session};
+use crate::{EngineError, Result, Session};
 
 /// What the current prompt accepts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -428,6 +428,16 @@ pub enum Step {
     Cancel,
 }
 
+/// The distances on the two sides of what is put along a wall ([`Interactive::side_distances`]): the left one then the right one, as the
+/// plan reads them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SideDistances {
+    /// Where each is written on the plan.
+    pub at: [Vec2; 2],
+    /// What each is written as.
+    pub text: [String; 2],
+}
+
 /// A prompt-driven command.
 pub trait Interactive: Send {
     /// Command-specific vertex handles: world position and selected state.
@@ -450,6 +460,14 @@ pub trait Interactive: Send {
     /// is the one clicked). Returns what is now chosen, or `None` when the command has no such choice (Tab then keeps its other uses).
     fn cycle_alignment(&mut self, _s: &mut Session) -> Option<String> {
         None
+    }
+    /// The two distances that place what is put along a wall, one on each side of it, with the cursor there: each can be typed on the plan.
+    fn side_distances(&self, _s: &Session, _cursor: Vec2) -> Option<SideDistances> {
+        None
+    }
+    /// The point that puts it at `distance` (drawing units) on the first or the `second` side, or why it cannot be there.
+    fn side_point(&self, _s: &Session, _cursor: Vec2, _second: bool, _distance: f64) -> Result<Vec2> {
+        Err(EngineError::Other("No distance is asked for.".into()))
     }
     /// Called once when the command starts (may finish at once, e.g. with a pickfirst selection).
     fn begin(&mut self, _s: &mut Session) -> Result<Step> {

@@ -458,6 +458,10 @@ impl Default for WallUnits {
 }
 
 impl WallUnits {
+    /// A length in drawing units as a plan writes it: rounded to the millimetre, in the drawing's unit.
+    pub fn dimension_text(self, units: f64) -> String {
+        crate::HvacUnits { mm_per_unit: self.mm_per_unit }.length_text((units * self.mm_per_unit).round())
+    }
     /// The units of drawing `d`: its `INSUNITS`, or millimetres in a metric drawing and inches in
     /// an imperial one when it has none.
     pub fn of(d: &crate::Drawing) -> Self {

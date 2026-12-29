@@ -14,7 +14,7 @@ use cadcraft_doc::EntityKind;
 use cadcraft_geom::Vec2;
 
 use crate::cmd::Factory;
-use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
+use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, SideDistances, Step};
 
 pub(crate) struct Guarded {
     inner: Box<dyn Interactive>,
@@ -118,6 +118,15 @@ impl Interactive for Guarded {
             self.broken.set(Some("panic in preview"));
             Vec::new()
         })
+    }
+    fn side_distances(&self, s: &Session, cursor: Vec2) -> Option<SideDistances> {
+        if self.broken.get().is_some() {
+            return None;
+        }
+        catch_unwind(AssertUnwindSafe(|| self.inner.side_distances(s, cursor))).ok().flatten()
+    }
+    fn side_point(&self, s: &Session, cursor: Vec2, second: bool, distance: f64) -> Result<Vec2> {
+        catch_unwind(AssertUnwindSafe(|| self.inner.side_point(s, cursor, second, distance))).unwrap_or_else(|p| Err(self.internal(&*p)))
     }
     fn live_value(&self, s: &Session, cursor: Vec2) -> Option<String> {
         if self.broken.get().is_some() {

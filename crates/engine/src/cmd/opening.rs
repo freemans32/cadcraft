@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::{CommandSpec, bad, str_param};
 
-use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
+use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, SideDistances, Step};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -583,6 +583,11 @@ enum Ask {
     Distance(Handle, usize, bool),
 }
 
+/// Whether what is written along a wall of this direction is turned over to be read.
+fn reads_backwards(angle: f64) -> bool {
+    Vec2::from_angle(angle).x < 0.0
+}
+
 struct OpeningAddM {
     last: OpeningLastUsed,
     ask: Ask,
@@ -604,6 +609,18 @@ impl OpeningAddM {
         if let (OpeningKind::Window, Some((name, _))) = (self.last.kind, &self.last.window_style) {
             s.echo(format!("Window style = {name}"));
         }
+    }
+    /// The opening where the cursor puts it: what it is, the wall under it, and how far its centre is along that wall. `None` off a wall, or
+    /// on one too short for it.
+    fn hover(&self, s: &Session, c: Vec2) -> Option<(OpeningParams, WallHit, f64)> {
+        let (Ask::Location, Ok(d)) = (self.ask, s.doc()) else { return None };
+        let units = units_of(d);
+        let hit = d.wall_under(c, CLICK_REACH_MM / units.mm_per_unit)?;
+        let mut p = params_of(&self.last, units);
+        (p.left_mm, p.right_mm) = (hit.left_mm, hit.right_mm);
+        let half = p.width() / 2.0;
+        let (lo, hi) = hit.room();
+        (hi - lo >= 2.0 * half).then(|| (p, hit, hit.along.clamp(half + lo, (hi - half).max(half + lo))))
     }
     fn size(t: &str) -> Result<f64> {
         t.parse::<f64>()
@@ -764,22 +781,38 @@ impl Interactive for OpeningAddM {
     fn preview(&self, _s: &Session, _c: Vec2) -> Vec<EntityKind> {
         Vec::new()
     }
+    fn side_distances(&self, s: &Session, c: Vec2) -> Option<SideDistances> {
+        let (p, hit, along) = self.hover(s, c)?;
+        let (at, angle) = hit.at(along);
+        let (half, y) = (p.width() / 2.0, p.dimension_line());
+        let (start, end) = (along - half - hit.start_face, hit.end_face - along - half);
+        let place = |x: f64| at + Vec2::new(x, y).rotate(angle);
+        let mut at = [place(-half - start / 2.0), place(half + end / 2.0)];
+        let mut text = [start, end].map(|v| p.units.dimension_text(v));
+        // A wall drawn leftward reads the other way round.
+        if reads_backwards(angle) {
+            at.reverse();
+            text.reverse();
+        }
+        Some(SideDistances { at, text })
+    }
+    fn side_point(&self, s: &Session, c: Vec2, second: bool, distance: f64) -> Result<Vec2> {
+        let (p, hit, _) = self.hover(s, c).ok_or_else(|| other("Place the opening on a wall."))?;
+        let from_end = second != reads_backwards(hit.at(hit.along).1);
+        let mm = p.units.mm_per_unit;
+        let along = centre_along(&hit, p.width_mm, distance * mm, from_end, mm);
+        if distance < 0.0 || !within(&hit, along, p.width()) {
+            return Err(other("The opening does not fit there: the distance puts it off the wall."));
+        }
+        Ok(hit.at(along).0)
+    }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         // The opening where it would go, on the wall under the cursor, across that wall.
-        let (Ask::Location, Ok(d)) = (self.ask, s.doc()) else { return Vec::new() };
-        let units = units_of(d);
-        let Some(hit) = d.wall_under(c, CLICK_REACH_MM / units.mm_per_unit) else { return Vec::new() };
-        let mut p = params_of(&self.last, units);
-        (p.left_mm, p.right_mm) = (hit.left_mm, hit.right_mm);
+        let Some((p, hit, along)) = self.hover(s, c) else { return Vec::new() };
         let half = p.width() / 2.0;
-        let (lo, hi) = hit.room();
-        if hi - lo < 2.0 * half {
-            return Vec::new();
-        }
-        let along = hit.along.clamp(half + lo, hi - half);
         let (at, angle) = hit.at(along);
         // The symbol, and the two dimensions from the faces at the ends of the wall to it.
-        let flip = Vec2::from_angle(angle).x < 0.0;
+        let flip = reads_backwards(angle);
         let to_start = along - half - hit.start_face;
         let to_end = hit.end_face - along - half;
         p.generate()
