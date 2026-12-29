@@ -9,10 +9,11 @@ use super::objects::Action;
 use super::{edit_field, number, read_only};
 
 /// Sizes that name a product: they stay in millimetres on every plan.
-const DESIGNATIONS: [&str; 8] = [
+const DESIGNATIONS: [&str; 9] = [
     "Condensate connection (mm)",
     "Drain diameter (mm)",
     "Duct connection (mm)",
+    "Insulation (mm)",
     "Insulation thickness (mm)",
     "Leaf thickness (mm)",
     "Nominal diameter (mm)",

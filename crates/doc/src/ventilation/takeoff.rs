@@ -351,6 +351,15 @@ fn add_part(list: &mut Vec<CountQuantity>, pt: &super::PartParams) {
         _ => String::new(),
     };
     add_count(list, &name, &size, pt.power_kw);
+    // A shell for each piece that is lagged.
+    if pt.insulation_mm > 0.0 {
+        let shell = match pt.kind {
+            super::PartKind::RefnetJoint => "Insulation shell, Y joint",
+            super::PartKind::RefnetHeader => "Insulation shell, header",
+            _ => "Insulation shell, manifold",
+        };
+        add_count(list, shell, &format!("{} mm", pt.insulation_mm), None);
+    }
 }
 
 /// The name and the size a unit is counted under: a manifold by its loops.
@@ -900,6 +909,9 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "largest" => "plus grande taille",
         "Warnings" => "Avertissements",
         "Elbow 90°" => "Coude 90°",
+        "Insulation shell, Y joint" => "Coque isolante, piquage Y",
+        "Insulation shell, header" => "Coque isolante, nourrice",
+        "Insulation shell, manifold" => "Coque isolante, collecteur",
         "Elbow 45°" => "Coude 45°",
         "WC, wall-hung" => "WC suspendu",
         "WC, floor-standing" => "WC au sol",

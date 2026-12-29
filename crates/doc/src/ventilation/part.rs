@@ -215,6 +215,11 @@ impl PartKind {
         }
     }
 
+    /// Whether the part can be lagged: the joints, headers and manifolds, which carry on the insulation of their pipes.
+    pub fn takes_insulation(self) -> bool {
+        matches!(self, PartKind::RefnetJoint | PartKind::RefnetHeader | PartKind::Manifold)
+    }
+
     /// Whether the part belongs to a refrigerant network.
     pub fn is_refrigerant(self) -> bool {
         self.layer() == PART_REFRIGERANT_LAYER
@@ -437,6 +442,9 @@ pub struct PartParams {
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
     #[serde(default)]
     pub bottom_mm: Option<f64>,
+    /// The insulation round a Y joint, a header or a manifold, mm: 0 when it is bare ([`PartKind::takes_insulation`]).
+    #[serde(default)]
+    pub insulation_mm: f64,
     #[serde(default)]
     pub units: HvacUnits,
 }
@@ -477,6 +485,7 @@ impl PartParams {
             network: String::new(),
             label_height_mm: default_label_mm(),
             bottom_mm: None,
+            insulation_mm: 0.0,
             units,
         }
     }
@@ -489,6 +498,13 @@ impl PartParams {
         let side = |v: f64| v.is_finite() && (20.0..=MAX_PART_MM).contains(&v);
         if !(side(self.length_mm) && side(self.width_mm)) {
             return Err(invalid(format!("A part's sizes are 20 to {MAX_PART_MM} mm.")));
+        }
+        let thickest = if self.kind.takes_insulation() { super::MAX_PIPE_INSULATION_MM } else { 0.0 };
+        if !(self.insulation_mm.is_finite() && (0.0..=thickest).contains(&self.insulation_mm)) {
+            return Err(invalid(format!(
+                "A Y joint, a header or a manifold takes 0 to {} mm of insulation, the other parts none.",
+                super::MAX_PIPE_INSULATION_MM
+            )));
         }
         if self.outlets > MAX_PART_OUTLETS {
             return Err(invalid(format!("A part has at most {MAX_PART_OUTLETS} outlets.")));
@@ -576,10 +592,15 @@ impl PartParams {
         let u = self.units;
         let (l, w) = (u.to_units(self.length_mm), u.to_units(self.width_mm));
         let mut pieces: Vec<HvacPiece> = symbol(self.kind, l, w, self.outlets).into_iter().map(|kind| HvacPiece { layer, kind }).collect();
+        // The insulation: its outline, dashed, round the body.
+        let lag = u.to_units(self.insulation_mm);
+        if lag > 0.0 {
+            pieces.push(HvacPiece { layer: "0|NET_DASH", kind: rect(0.0, 0.0, l / 2.0 + lag, w / 2.0 + lag) });
+        }
         let h = u.to_units(self.label_height_mm);
         let text = self.label_text();
         if !text.is_empty() {
-            pieces.push(HvacPiece { layer, kind: label(Vec2::new(0.0, -(lowest(self.kind, l, w) + 1.1 * h)), h, text) });
+            pieces.push(HvacPiece { layer, kind: label(Vec2::new(0.0, -(lowest(self.kind, l, w) + lag + 1.1 * h)), h, text) });
         }
         Ok(pieces)
     }

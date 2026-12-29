@@ -795,6 +795,10 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
             action = edit("model", json!(chosen));
         }
     });
+    if ps.iter().all(|p| p.kind.takes_insulation()) {
+        let lagging = ps.iter().map(|p| Some(p.insulation_mm)).collect();
+        elec_number(ui, ("pipepartedit", "Insulation (mm)", "insulation", false), &ids, lagging, bad, &mut action);
+    }
     // Numbers that may be left empty (not known): a number sets, empty clears.
     for (label, key, get) in [
         ("Nominal diameter (mm)", "dn", (|p: &PartParams| p.dn_mm) as fn(&PartParams) -> Option<f64>),
