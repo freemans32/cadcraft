@@ -2,6 +2,7 @@
 //! goes through a wall gives a hole as wide as it is there, with its clearance; holes that touch are one. What goes up or down a shaft gives the
 //! hole of its shaft in the slab, once for the two storeys it joins.
 
+use crate::scene::{pipe_sides, riser_sides};
 use cadcraft_doc::{
     Drawing, Entity, EntityKind, Handle, HvacUnits, any_riser_of, drain_rises, laid_ducts, level_of, pipe_riser_of, trunking_of, wall_of,
 };
@@ -166,7 +167,7 @@ fn of_storey(d: &Drawing, gap: f64, tall: Option<f64>) -> Vec<Hole> {
             }
         }
         let tall = storey_height(d, e).or(tall);
-        out.extend(shaft(e, floor, tall, mm));
+        out.extend(shaft(e, floor, tall, mm).into_iter().flatten().flatten());
         out.extend(climb(e, floor, tall, gap, mm).into_iter().flatten().flatten());
     }
     out
@@ -177,14 +178,14 @@ fn storey_height(d: &Drawing, e: &Entity) -> Option<f64> {
     d.level(&level_of(e)?).map(|l| l.height_mm).filter(|h| *h > 0.0)
 }
 
-/// The hole of a shaft: in the slab over its storey when it goes up, else in the one under it.
-fn shaft(e: &Entity, floor: f64, tall: Option<f64>, mm: f64) -> Option<Hole> {
+/// The holes of a shaft: in the slab over its storey when it goes up, in the one under it when it goes down.
+fn shaft(e: &Entity, floor: f64, tall: Option<f64>, mm: f64) -> Option<[Option<Hole>; 2]> {
     let EntityKind::Insert(i) = &e.kind else { return None };
-    let (outline, up, height, body) = if let Some(r) = any_riser_of(e) {
-        (r.outline.clone(), r.up, r.height_mm, if r.is_cable() { Body::Trunking } else { Body::Duct })
+    let (outline, (above, below), height, body) = if let Some(r) = any_riser_of(e) {
+        (r.outline.clone(), riser_sides(&r), r.height_mm, if r.is_cable() { Body::Trunking } else { Body::Duct })
     } else {
         let r = pipe_riser_of(e)?;
-        (r.outline.clone(), r.up, r.height_mm, Body::Pipe)
+        (r.outline.clone(), pipe_sides(&r), r.height_mm, Body::Pipe)
     };
     let place = wall_place(i);
     let ring: Vec<Vec2> = outline.iter().map(|p| place.to_world(*p)).collect();
@@ -194,17 +195,18 @@ fn shaft(e: &Entity, floor: f64, tall: Option<f64>, mm: f64) -> Option<Hole> {
     let ((x0, x1), (y0, y1)) = (span(way), span(way.perp()));
     let at = way * ((x0 + x1) / 2.0) + way.perp() * ((y0 + y1) / 2.0);
     let over = tall.or(height).unwrap_or(DEFAULT_ALTITUDE_MM) / mm;
-    Some(Hole {
+    let hole = |z: f64| Hole {
         wall: None,
         runs: vec![((e.handle, Handle(0)), body)],
-        at: at.to3(floor + if up { over } else { 0.0 }),
+        at: at.to3(floor + z),
         width_mm: (x1 - x0) * mm,
         height_mm: (y1 - y0) * mm,
         round: false,
         bottom_mm: 0.0,
         thick_mm: 0.0,
         certain: true,
-    })
+    };
+    Some([above.then(|| hole(over)), below.then(|| hole(0.0))])
 }
 
 /// The holes of a vertical length of trunking: in the slab over its storey, in the one under it, when it goes that far.

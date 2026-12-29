@@ -237,3 +237,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 29 déc. 2026 : dans les deux vues 3D, le pincement à deux doigts (pavé tactile dans le navigateur, écran tactile) zoome comme la molette (`main3d.rs`, `view3d.rs`).
 - 29 déc. 2026 (demande de perso) : une colonne d’air, de tuyaux ou de câbles qui descend s’arrête à la gaine, au tuyau ou au chemin de câbles raccordé, et une colonne qui monte en part (`scene.rs`, `runs.rs`).
 - 29 déc. 2026 (correction de perso) : une colonne qui traverse l’étage est dessinée du sol au plancher du dessus, avec ses deux sections et une réduction entre elles (`scene.rs`, `runs.rs`).
+- 29 déc. 2026 (fusion de `perso`, `88533aa43`) : les colonnes d’air suivent ce qu’elles ont vers l’étage du dessus et du dessous (`ends()`), et non plus le sens de l’air ; une colonne qui traverse perce les deux dalles (`scene.rs`, `holes.rs`).

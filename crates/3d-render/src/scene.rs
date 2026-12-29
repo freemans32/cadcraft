@@ -22,6 +22,7 @@ use crate::trays::{Tray, lying, mouths, trays};
 use crate::water::heater_height;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
+    PipeRiserParams, RiserParams,
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
     ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
     pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
@@ -341,6 +342,22 @@ fn run_ends(d: &Drawing, laid: &HashMap<Handle, f64>, rises: &HashMap<Handle, (f
         ends.extend(at.into_iter().zip([rise.0, rise.1]).map(|(at, r)| RunEnd { floor, what, at, z: (low + r, low + r + tall) }));
     }
     ends
+}
+
+/// Whether an air or a cable riser goes to the floor above, and to the floor below.
+pub(crate) fn riser_sides(r: &RiserParams) -> (bool, bool) {
+    if !r.is_cable() {
+        let (above, below) = r.ends();
+        return (above.is_some(), below.is_some());
+    }
+    let through = r.cable.lines.iter().any(|l| l.passes_through());
+    (through || r.up, through || !r.up)
+}
+
+/// The same for pipes: a line that takes a part here and a part further goes through.
+pub(crate) fn pipe_sides(r: &PipeRiserParams) -> (bool, bool) {
+    let through = r.lines.iter().any(|l| l.incoming.zip(l.load).is_some_and(|(part, all)| part > 0.0 && all > part));
+    (through || r.up, through || !r.up)
 }
 
 /// From and to what height above its floor a riser is drawn, mm. It goes from the runs it takes to the floor above when it
@@ -1174,27 +1191,28 @@ impl Scene {
             // A riser goes floor to floor, or from or to the run it takes: its duct, else its shaft.
             let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
             let what = if r.is_cable() { Carried::Cables } else { Carried::Air };
-            // It goes through when it says so: a part of its flow, or of its cables, is another floor's.
-            let through = if r.is_cable() { r.cable.lines.iter().any(|l| l.passes_through()) } else { r.incoming_size.is_some() || r.part_text().is_some() };
+            let (above, below) = riser_sides(&r);
             let taken = looks.taken(floor_of(d, e), what, &ring, u(SHAFT_REACH_MM));
-            let z = riser_span(r.up, through, r.height_mm, taken);
-            match r.size {
-                _ if r.is_cable() => self.cable_ladder(&r, &world, z, mm, (k, h)),
-                Some(size) if through => {
-                    // The section on the side of the unit, and the one of the other floors.
-                    let other = r.incoming_size.unwrap_or(size);
-                    let ends = if r.air.leaves_the_unit() != r.up { (other, size) } else { (size, other) };
+            let z = riser_span(above, above && below, r.height_mm, taken);
+            if r.is_cable() {
+                self.cable_ladder(&r, &world, z, mm, (k, h));
+                return true;
+            }
+            // The sections it has below and above this floor, where they are known.
+            let (up, down) = r.ends();
+            match (down.and_then(|e| e.size), up.and_then(|e| e.size)) {
+                (Some(low), Some(high)) => {
                     let split = taken.unwrap_or(((z.0 + z.1) / 2.0, (z.0 + z.1) / 2.0));
-                    self.riser_through(world(middle), ends, z, split, mm, (k, h));
+                    self.riser_through(world(middle), (low, high), z, split, mm, (k, h));
                 }
-                Some(size) => self.riser_duct(world(middle), size, z, mm, (k, h)),
-                None => self.prism(&ring, &[], u(z.0), u(z.1), k, h),
+                (Some(size), None) | (None, Some(size)) => self.riser_duct(world(middle), size, z, mm, (k, h)),
+                (None, None) => self.prism(&ring, &[], u(z.0), u(z.1), k, h),
             }
         } else if let Some(r) = pipe_riser_of(e) {
             // Its pipes side by side in the shaft.
             let (ring, middle): (Vec<Vec2>, _) = (r.outline.iter().map(|p| world(*p)).collect(), centre(&r.outline));
-            let through = r.lines.iter().any(|l| l.incoming.zip(l.load).is_some_and(|(part, all)| part > 0.0 && all > part));
-            let z = riser_span(r.up, through, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
+            let (above, below) = pipe_sides(&r);
+            let z = riser_span(above, above && below, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
             let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm)));
             let pipes: Vec<f64> = tubes.filter(|d| d.0 > 0.0).map(|(d, i)| d + 2.0 * i).collect();
             let mut x = -(pipes.iter().sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;

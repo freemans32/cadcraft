@@ -1507,6 +1507,7 @@ fn a_riser_stops_at_the_duct_it_takes() {
             size: None,
             incoming_size: other.map(|diameter_mm| cadcraft_doc::RiserSize::Round { diameter_mm }),
             size_set: false,
+            sided: other.is_some(),
             height_mm: None,
             label_height_mm: 100.0,
             units,
