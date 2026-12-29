@@ -12,8 +12,8 @@ workspace = true
 [dependencies]
 # SolidCraft's kernel, Apache-2.0 (NOTICE: port of NVIDIA SMLib). Pinned: bump only through
 # scripts/maj-3d.sh --noyau <rev>, after its tests pass (FORK-3D.md).
-solidcore-ops = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
-solidcore-tess = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
+solidcore-ops = { git = "https://github.com/tangency-labs/solidcore", rev = "49ca14c9e2942c4982f6fb1a55a755c8d30375ae" }
+solidcore-tess = { git = "https://github.com/tangency-labs/solidcore", rev = "49ca14c9e2942c4982f6fb1a55a755c8d30375ae" }
 # Its profile types (already built as a dependency of solidcore-ops): extrusion profiles.
-solidcore-record = { git = "https://github.com/tangency-labs/solidcore", rev = "c5ec64ae2ff5334cadc174e7205d4a83503673d1" }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore", rev = "49ca14c9e2942c4982f6fb1a55a755c8d30375ae" }
 thiserror = { workspace = true }
