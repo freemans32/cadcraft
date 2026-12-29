@@ -13,8 +13,9 @@
 //!   (`rightClickCommand`: the menu, Enter, or the menu only when the prompt has options).
 //!   With it off, `rightClickDefault` and `rightClickEdit` can make a right-click with no command
 //!   running repeat the last command instead of opening the menu.
-//! - **Shift/Ctrl+right-click** ([`snap_entries`]): the object snap menu. Its items type the point
-//!   modifiers and snap overrides (`_from`, `_endp`, `_non`…) at the current point prompt.
+//! - **Shift/Ctrl+right-click** ([`snap_entries`]), or a middle click with MBUTTONPAN 0
+//!   ([`middle_snap_menu`]): the object snap menu. Its items type the point modifiers and snap
+//!   overrides (`_from`, `_endp`, `_non`…) at the current point prompt.
 //!
 //! An item for a command appears only when that command is registered, so the menus pick up
 //! commands as they land. Choosing an item ([`choose`]) starts its command like the menu bar, or
@@ -56,6 +57,9 @@ pub const ENTER: &str = "key:enter";
 pub const CANCEL: &str = "key:cancel";
 /// Types the rest at the prompt (Recent Input, Pan/Zoom).
 pub const TYPE: &str = "type:";
+/// Prefix of the item that repeats a command the drawing's LISP defines: the name after it goes to
+/// [`CadApp::repeat`] as it is, so a routine named like another prefix (`type:line`) is still itself.
+pub const REPEAT_LISP: &str = "repeatlisp:";
 /// Gives the running command the keyword that follows.
 pub const KEYWORD: &str = "keyword:";
 /// An object snap menu item ([`choose_snap`]).
@@ -134,7 +138,15 @@ fn push(groups: &mut Vec<Vec<Entry>>, group: Vec<Entry>) {
 pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
     let mut groups = Vec::new();
     let mut first = Vec::new();
-    if let Some((name, id, enabled)) = app.session.last_command.as_deref().and_then(|c| command_target(app, c)) {
+    if let Some(last) = app.session.repeat_routine() {
+        // A command the drawing's LISP defines, also one named like an alias or a built-in command.
+        first.push(Entry::Item {
+            label: crate::tf!("Repeat {command}", command = last.to_uppercase()),
+            id: format!("{REPEAT_LISP}{last}"),
+            shortcut: None,
+            enabled: true,
+        });
+    } else if let Some((name, id, enabled)) = app.session.repeat_command().and_then(|c| command_target(app, c)) {
         first.push(Entry::Item { label: crate::tf!("Repeat {command}", command = name), id, shortcut: None, enabled });
     }
     first.extend(sub("Recent Commands", recent_entries(app)));
@@ -195,7 +207,7 @@ fn object_commands(app: &CadApp) -> Vec<(&'static str, Option<&'static str>)> {
         EntityKind::Dimension(_) => vec![("dimtedit", None)],
         EntityKind::MLeader(_) => vec![("mleaderedit", None)],
         EntityKind::Viewport(_) => vec![("vpclip", None)],
-        EntityKind::Image(_) => vec![("imageclip", None)],
+        EntityKind::Image(_) => vec![("imageadjust", Some("Adjust Image...")), ("imageclip", None)],
         _ => Vec::new(),
     }
 }
@@ -330,6 +342,9 @@ pub fn choose(app: &mut CadApp, id: &str) {
         app.cmdline("");
     } else if id == CANCEL {
         crate::cmdline::escape(app);
+    } else if let Some(name) = id.strip_prefix(REPEAT_LISP) {
+        app.cmd.buffer.clear();
+        app.repeat(name);
     } else if let Some(text) = id.strip_prefix(TYPE) {
         app.cmd.buffer.clear();
         app.cmdline(text);
@@ -452,9 +467,9 @@ pub fn show(app: &mut CadApp, resp: &egui::Response) {
             crate::cmdline::submit(app);
             return;
         }
-        if let Some(last) = app.session.last_command.clone() {
+        if let Some(last) = app.session.repeat_command().map(str::to_string) {
             if clicked {
-                app.start(&last);
+                app.repeat(&last);
             }
             return;
         }
@@ -535,7 +550,7 @@ pub fn in_command(app: &mut CadApp, ui: &egui::Ui, inside: bool, right_clicked: 
         // Between commands a quick click is Enter too (as in AutoCAD): it runs the typed command,
         // or repeats the last one; held, it opens the shortcut menu. A grip with options keeps
         // its menu.
-        let something = !app.cmd.buffer.trim().is_empty() || app.session.last_command.is_some();
+        let something = !app.cmd.buffer.trim().is_empty() || app.session.repeat_command().is_some();
         return timed && quick && inside && right_clicked && !app.canvas.snap_menu && app.canvas.grip_menu.is_none() && something;
     }
     let mut clicked = None;

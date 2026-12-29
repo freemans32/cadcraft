@@ -1,4 +1,4 @@
-//! Moving drawings in and out: EXPORT (DXF, DWG, SVG, PNG or PDF), IMPORT (the objects of another
+//! Moving drawings in and out: EXPORT (DXF, DWG, SVG, PNG, JPEG or PDF), IMPORT (the objects of another
 //! DXF/DWG file), DXFOUT and DXFIN (AutoCAD's names for writing a DXF and bringing one in),
 //! PREVIEW (a picture of the plot) and PUBLISH (plot several sheets at once).
 //! ATTACH, SHARE and 3DORBIT are registered so the tool bar and command line say they are not
@@ -20,14 +20,14 @@ use cadcraft_render::paper::{self, Sheet};
 use cadcraft_render::raster::{RasterOptions, View};
 use serde_json::{Value, json};
 
-use super::file::ImageBackground;
+use super::file::{ImageBackground, ImageOptions};
 use super::file::{base64_decode, base64_encode, io};
 use super::{CommandSpec, bad, point_value, str_param};
 
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
 
 /// Formats EXPORT writes (the io layer picks the writer from the extension).
-pub const EXPORT_FORMATS: &[&str] = &["dxf", "dwg", "svg", "png", "pdf", "ifc"];
+pub const EXPORT_FORMATS: &[&str] = &["dxf", "dwg", "svg", "png", "jpg", "jpeg", "pdf", "ifc"];
 /// Default and largest plot preview width, in pixels.
 const PREVIEW_PX: u64 = 1200;
 const MAX_PREVIEW_PX: u64 = 4096;
@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("export", "Export...", run_export)
             .menu(&["File", "Export..."])
             .alias(&["exp"])
-            .params("{path? (else returns base64 `data`), format?: dxf|dwg|svg|png|pdf|ifc (default: the path's extension), version?: 2000|2004|2007|2010|2013|2018 (DXF and DWG; default: the drawing's own), binary?: false (DXF only), background?: white|transparent (SVG only; page background only, opaque entities such as WIPEOUT still paint as before; default white)} → {format, bytes, version? (DXF and DWG), path? | data, warnings?: what an image draws short of the drawing}")
+            .params("{path? (else returns base64 `data`), format?: dxf|dwg|svg|png|jpg|pdf|ifc (default: the path's extension), version?: 2000|2004|2007|2010|2013|2018 (DXF and DWG; default: the drawing's own), binary?: false (DXF only), background?: white|transparent (SVG only; page background only, opaque entities such as WIPEOUT still paint as before; default white), trueSize?: false (SVG only; width and height in mm at the drawing's own size, no margin, only layers that plot, for laser cutters and other CAM; the units come from INSUNITS, and a unitless drawing counts as mm)} → {format, bytes, version? (DXF and DWG), path? | data, warnings?: what an image draws short of the drawing}")
             .noundo(),
         CommandSpec::new("dxfin", "DXF In", run_dxfin)
             .params("{path | data: base64, name?} (DXF or DWG), at?: [x,y] (default 0,0), scale?: (default 1) → as IMPORT; typed: the file name")
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .noundo(),
         CommandSpec::new("publish", "Batch Publish...", run_publish)
             .menu(&["File", "Batch Publish..."])
-            .params("{path?: \"NAME.pdf\", layouts?: [name | \"Model\"] (default: non-empty \"Model\" then paper layouts in tab order), singlePdf?: bool (default false)} → singlePdf false: writes NAME-<sheet>.pdf per sheet or returns base64 `data` in each `sheets` entry ({sheets, message}); singlePdf true: one combined multi-page PDF ({path? | data, pages, bytes} as exportpdf)")
+            .params("{path?: \"NAME.pdf\", layouts?: [name | \"Model\"] (default: non-empty \"Model\" then paper layouts in tab order), singlePdf?: bool (default false), strict?: bool (default false; true: when an xref is missing from a sheet, fail before anything is written)} → singlePdf false: writes NAME-<sheet>.pdf per sheet or returns base64 `data` in each `sheets` entry ({sheets, message}); singlePdf true: one combined multi-page PDF ({path? | data, pages, bytes} as exportpdf). Both add missingXrefs: [{name, path (null for a nested xref), status: Not Found|Unresolved|Not loaded, sheets: [name]}], also said in `warnings`; an xref unloaded with -XREF is not listed")
             .noundo(),
         CommandSpec::new("pdfbook", "Sheet Books to PDF...", run_pdfbook)
             .menu(&["File", "Sheet Books to PDF..."])
@@ -114,12 +114,13 @@ pub(super) fn deliver_file(cmd: &str, path: &str, bytes: &[u8], hook: Option<sup
     let mime = match extension(&name).as_str() {
         "svg" => "image/svg+xml",
         "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
         "pdf" => "application/pdf",
         "zip" => "application/zip",
         _ => "application/octet-stream",
     };
     let deliver = hook.ok_or_else(|| bad(cmd, "files can't be written in this build; omit `path` to get the file as base64 `data`"))?;
-    deliver(&name, mime, bytes).map_err(|e| bad(cmd, format!("{name}: {e}")))
+    deliver(&name, mime, bytes, super::file::Delivery::Export).map_err(|e| bad(cmd, format!("{name}: {e}")))
 }
 
 // ---------- EXPORT ----------
@@ -140,7 +141,7 @@ fn run_export(s: &mut Session, p: &Value) -> Result<Value> {
         None => path.map(extension).unwrap_or_default(),
     };
     if !EXPORT_FORMATS.contains(&format.as_str()) {
-        return Err(bad("export", "`format` must be dxf, dwg, svg, png, pdf or ifc (or give a `path` with one of those extensions)"));
+        return Err(bad("export", "`format` must be dxf, dwg, svg, png, jpg, pdf or ifc (or give a `path` with one of those extensions)"));
     }
     export_as(s, "export", p, path, &format)
 }
@@ -171,13 +172,29 @@ fn export_as(s: &mut Session, cmd: &str, p: &Value, path: Option<&str>, format: 
     if asked_background.is_some() && format != "svg" {
         return Err(bad("export", "`background` applies to SVG files only"));
     }
-    super::file::update_room_labels(s)?;
-    let (bytes, notes) = if opts.version.is_some() || opts.binary {
-        let w = super::file::write_as().ok_or_else(|| bad(cmd, "exporting at a chosen version or as binary DXF is not available in this build"))?;
-        (w(s.doc()?, &file, &opts).map_err(|e| bad(cmd, e))?, Vec::new())
-    } else {
-        super::file::write_noted(hooks, s.doc()?, &file, background).map_err(|e| bad(cmd, e))?
+    let true_size = match p.get("trueSize").filter(|v| !v.is_null()) {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad("export", "`trueSize` must be true or false"))?,
     };
+    if true_size && format != "svg" {
+        return Err(bad("export", "`trueSize` applies to SVG files only"));
+    }
+    super::file::update_room_labels(s)?;
+    let state = s.state()?;
+    let mut d = state.shown_drawing();
+    if drawing_format && let Some(name) = state.edited_key() {
+        crate::blockedit::copies::for_export(&mut d, name);
+    }
+    let image = ImageOptions { background, true_size: if true_size { Some(1.0 / units_per_mm(&d)) } else { None } };
+    let (bytes, mut notes) = if opts.version.is_some() || opts.binary {
+        let w = super::file::write_as().ok_or_else(|| bad(cmd, "exporting at a chosen version or as binary DXF is not available in this build"))?;
+        (w(&d, &file, &opts).map_err(|e| bad(cmd, e))?, Vec::new())
+    } else {
+        super::file::write_noted(hooks, &d, &file, image).map_err(|e| bad(cmd, e))?
+    };
+    if true_size && d.header.i64("INSUNITS", 0) == 0 {
+        notes.push("The drawing has no insertion unit, so one drawing unit was written as 1 mm. Set the unit with UNITS for another size.".into());
+    }
     let folder = path.and_then(super::file::new_folder);
     let mut r = match path {
         Some(path) => {
@@ -190,7 +207,7 @@ fn export_as(s: &mut Session, cmd: &str, p: &Value, path: Option<&str>, format: 
         o.insert("version".into(), json!(v.year()));
     }
     super::file::report_new_folder(s, &mut r, folder);
-    super::file::report_loss(s, &mut r, &file, opts.version);
+    super::file::report_loss(s, &mut r, &d, &file, opts.version);
     super::file::report_notes(s, &mut r, notes);
     Ok(r)
 }
@@ -267,7 +284,7 @@ pub fn set_pdf_import(hook: PdfImportHook) {
     let _ = PDF_IMPORT.set(hook);
 }
 
-fn is_pdf(bytes: &[u8]) -> bool {
+pub(super) fn is_pdf(bytes: &[u8]) -> bool {
     bytes.starts_with(b"%PDF-")
 }
 
@@ -466,7 +483,9 @@ fn import_drawing(s: &mut Session, src: &Drawing, at: Vec2, scale: f64, file: &s
     // After the model space's objects: a dictionary's link to one of them follows it to its copy.
     let cleared = crate::cmd::merge::adopt_record_xdicts(&mut d, src, &copied, &placed);
     roomtag::relink(&mut d, &placed.into_iter().collect::<Vec<_>>());
+    let notes = renames.case_notes(&d);
     *s.doc_mut()? = d;
+    notes.into_iter().for_each(|n| s.echo(n));
     s.set_selection(handles.clone());
     // The objects as ZOOM Extents counts them: none on a frozen layer.
     let d = s.doc()?;
@@ -531,29 +550,10 @@ fn adopt(d: &mut Drawing, e: &Entity, renames: &Renames) -> Entity {
     let mut e = e.clone();
     e.handle = d.new_handle();
     super::blocks::roomtag::cut(&mut e);
-    match &mut e.kind {
-        EntityKind::Insert(i) => {
-            if let Some(n) = renames.get(&i.block) {
-                i.block = n.clone();
-            }
-        }
-        EntityKind::Dimension(dm) => {
-            dm.assoc.clear();
-            if let Some(n) = dm.block.as_ref().and_then(|b| renames.get(b)) {
-                dm.block = Some(n.clone());
-            }
-            crate::cmd::merge::rename_override_arrows(&mut dm.overrides, renames);
-        }
-        EntityKind::Leader(l) => crate::cmd::merge::rename_override_arrows(&mut l.overrides, renames),
-        EntityKind::MLeader(m) => {
-            if let Some(b) = &mut m.block
-                && let Some(n) = renames.get(&b.block)
-            {
-                b.block = n.clone();
-            }
-        }
-        _ => {}
+    if let EntityKind::Dimension(dm) = &mut e.kind {
+        dm.assoc.clear();
     }
+    crate::cmd::merge::rename_object_blocks(&mut e, renames);
     e
 }
 
@@ -684,7 +684,7 @@ fn run_preview(s: &mut Session, p: &Value) -> Result<Value> {
     } else if fit || space == Space::Model {
         (if b.is_empty() { Vec2::ZERO } else { b.center() }, plot_scale(&b, &sheet, fit, scale), sheet.printable.center())
     } else {
-        (Vec2::ZERO, plot_scale(&b, &sheet, fit, scale), Vec2::ZERO)
+        (Vec2::ZERO, plot_scale(&b, &sheet, fit, scale), paper::layout_offset(&page, sheet.unit_mm))
     };
     let world = Bounds2::new((Vec2::ZERO - to) / k + from, (sheet.size - to) / k + from);
     if ![world.min.x, world.min.y, world.max.x, world.max.y].iter().all(|v| v.is_finite()) {
@@ -752,6 +752,22 @@ fn publish_file_parts(sheets: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// List the xrefs `missing` from the published sheets in the reply, and warn about them.
+fn report_missing_xrefs(s: &mut Session, r: &mut Value, missing: &[Value]) {
+    if let Some(o) = r.as_object_mut() {
+        o.insert("missingXrefs".into(), json!(missing));
+    }
+    if !missing.is_empty() {
+        super::file::report_notes(s, r, vec![format!("External references missing from the published sheets: {}", xref_list(missing))]);
+    }
+}
+
+/// Missing xrefs as text: `site (Not Found), plan|part (Unresolved)`.
+fn xref_list(missing: &[Value]) -> String {
+    let text = |x: &Value| format!("{} ({})", x["name"].as_str().unwrap_or_default(), x["status"].as_str().unwrap_or_default());
+    missing.iter().map(text).collect::<Vec<_>>().join(", ")
+}
+
 fn run_publish(s: &mut Session, p: &Value) -> Result<Value> {
     let d = s.doc()?;
     let sheets: Vec<String> = match p.get("layouts") {
@@ -785,15 +801,26 @@ fn run_publish(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(bad("publish", "`singlePdf` must be a boolean")),
     };
+    let strict = match p.get("strict") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("publish", "`strict` must be a boolean")),
+    };
+    let missing = super::blocks::xref::missing_on(d, &sheets);
+    if strict && !missing.is_empty() {
+        return Err(EngineError::Other(format!("nothing was published: external references are missing: {}", xref_list(&missing))));
+    }
     if single_pdf {
         let mut q = json!({ "layouts": sheets });
         if let Some(path) = str_param(p, "path") {
             q["path"] = json!(path);
         }
-        return s.execute("exportpdf", &q).map_err(|e| match e {
+        let mut r = s.execute("exportpdf", &q).map_err(|e| match e {
             crate::EngineError::BadParams { msg, .. } => bad("publish", msg),
             other => other,
-        });
+        })?;
+        report_missing_xrefs(s, &mut r, &missing);
+        return Ok(r);
     }
     let base = str_param(p, "path").map(|path| {
         let pb = std::path::Path::new(path);
@@ -817,7 +844,9 @@ fn run_publish(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => format!("Published {} sheet(s): {}", out.len(), out.iter().filter_map(|r| r["path"].as_str()).collect::<Vec<_>>().join(", ")),
         None => format!("Published {} sheet(s)", out.len()),
     };
-    Ok(json!({ "sheets": out, "message": message }))
+    let mut r = json!({ "sheets": out, "message": message });
+    report_missing_xrefs(s, &mut r, &missing);
+    Ok(r)
 }
 
 // ---------- PDFBOOK ----------
@@ -981,7 +1010,7 @@ mod tests {
     use cadcraft_doc::{Block, Circle, Common, Handle, Insert, Layer, Line};
     use cadcraft_geom::Vec3;
 
-    use super::super::file::{IoHooks, set_io};
+    use super::super::file::{Delivery, IoHooks, set_io};
 
     use super::super::resolve_alias;
     use super::*;
@@ -989,7 +1018,8 @@ mod tests {
 
     static DELIVERED: std::sync::Mutex<Vec<(String, String, usize)>> = std::sync::Mutex::new(Vec::new());
 
-    fn record(name: &str, mime: &str, bytes: &[u8]) -> std::result::Result<(), String> {
+    fn record(name: &str, mime: &str, bytes: &[u8], delivery: Delivery) -> std::result::Result<(), String> {
+        assert_eq!(delivery, Delivery::Export);
         DELIVERED.lock().map_err(|e| e.to_string())?.push((name.into(), mime.into(), bytes.len()));
         Ok(())
     }
@@ -1144,6 +1174,10 @@ mod tests {
         assert_eq!(r["format"], "png");
         assert_eq!(std::fs::read(&path).unwrap(), b"export.png:2");
         let _ = std::fs::remove_file(&path);
+        for format in ["jpg", "jpeg"] {
+            let r = s.execute("export", &json!({ "format": format })).unwrap();
+            assert_eq!(base64_decode(r["data"].as_str().unwrap()).unwrap(), format!("export.{format}:2").into_bytes());
+        }
         let st = s.state().unwrap();
         assert!(st.path.is_none() && st.title == "Drawing1", "the drawing keeps its name");
     }

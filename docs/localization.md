@@ -106,7 +106,7 @@ November 2026 were reviewed by a native Spanish speaker. The older rows were pro
 line in November 2026, and their corrections were reviewed by a native speaker. The bundled
 egui fonts cover `Á É Í Ó Ú Ü Ñ á é í ó ú ü ñ ¿ ¡`.
 
-Traditional Chinese has 2,396 catalog rows: it covers the Ukrainian reference and most of the
+Traditional Chinese has 2,397 catalog rows: it covers the Ukrainian reference and most of the
 other catalogs, with five contextual menu headings and two count templates, plus eight
 interface strings that no other catalog had yet. It does not yet cover the full union of the
 other catalogs (`Attribute Editor` is one string without a row); text without a row shows in

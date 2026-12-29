@@ -201,6 +201,7 @@
 	Drawing Limits	Limites du dessin
 	Drawing Utilities	Utilitaires de dessin
 	Drawings (DWG, DXF)	Dessins (DWG, DXF)
+	Raster images (PNG, JPEG, BMP, TIFF)	Images raster (PNG, JPEG, BMP, TIFF)
 	Dynamic Dimensions	Cotes dynamiques
 	Dynamic Input	Saisie dynamique
 	Dynamic Input (F12)	Saisie dynamique (F12)
@@ -7137,3 +7138,162 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	Insulation shell, Y joint	Coque isolante, piquage Y
 	Insulation shell, header	Coque isolante, nourrice
 	Insulation shell, manifold	Coque isolante, collecteur
+	Exit	Quitter
+	*VARIES* values stay as each image has them until you change them.	Les valeurs *VARIE* restent celles de chaque image tant que vous ne les changez pas.
+	0 is any angle	0 = tout angle
+	A multiline style with this name already exists.	Un style de multiligne porte déjà ce nom.
+	Adjust Image	Régler l’image
+	Adjust...	Régler...
+	Alternate font	Police de remplacement
+	Always left justify	Toujours justifier à gauche
+	Angle Constraints	Contraintes d’angle
+	Angle: enter 10 to 170 degrees	Angle : entrez de 10 à 170 degrés
+	Angular precision	Précision angulaire
+	Angular units	Unités angulaires
+	Annotation Reuse	Réutilisation de l’annotation
+	Annotation Type	Type d’annotation
+	Arrowhead	Pointe de flèche
+	Attach the image in the desktop app,	Attachez l’image dans l’application de bureau,
+	Automatic	Automatique
+	Brightness	Luminosité
+	Browse Layers	Parcourir les calques
+	Browse Layers...	Parcourir les calques...
+	Caps	Extrémités
+	Change Text Case	Changer la casse du texte
+	Changes apply to the current dimension style at once and are kept for new drawings. Other drawings keep their own styles.	Les modifications s’appliquent tout de suite au style de cote courant et sont gardées pour les nouveaux dessins. Les autres dessins gardent leurs propres styles.
+	Close and show the layers as they were	Fermer et afficher les calques comme avant
+	Color, element {number}	Couleur, élément {number}
+	Comma (,)	Virgule (,)
+	Command Line Width	Largeur de la ligne de commande
+	Command line width	Largeur de la ligne de commande
+	Contrast	Contraste
+	Current dimension style	Style de cote courant
+	Current multiline style: {style}	Style de multiligne courant : {style}
+	Degrees, minutes, seconds	Degrés, minutes, secondes
+	Dimension style's	Celle du style de cote
+	Display joints	Afficher les joints
+	Edit as JSON	Modifier en JSON
+	Elements	Éléments
+	Export SVG	Exporter en SVG
+	Export failed: {error}	Échec de l’export : {error}
+	Extension beyond dimension line	Dépassement de la ligne de cote
+	Extension line offset	Décalage des lignes d’attache
+	Fade	Estompage
+	Fallback fonts	Polices de secours
+	Fallback fonts (names separated by commas) are searched for characters a text's own font lacks.	Les polices de secours (noms séparés par des virgules) fournissent les caractères absents de la police d’un texte.
+	Fill	Remplissage
+	Fill color	Couleur de remplissage
+	Fit Text	Ajuster le texte
+	Forget defaults for new drawings	Oublier les valeurs des nouveaux dessins
+	Hold	Garder
+	Hold {layer}	Garder {layer}
+	How many drawing units a length on paper shows. A ratio such as 1:50 typed in either field sets both.	Nombre d’unités du dessin que montre une longueur sur le papier. Un rapport comme 1:50 tapé dans l’un des champs remplit les deux.
+	How much one notch of the mouse wheel zooms.	Force du zoom pour un cran de la molette.
+	IMAGEATTACH: no file system here to read an image from.	IMAGEATTACH : pas de système de fichiers ici pour lire une image.
+	IMAGEATTACH: no file system here; see the command history	IMAGEATTACH : pas de système de fichiers ici ; voir l’historique des commandes
+	Image	Image
+	In millimetres, without a margin, and only the layers that plot.	En millimètres, sans marge, et seulement les calques qui se tracent.
+	Inner arcs	Arcs intérieurs
+	Interface state	État de l’interface
+	Keep this layer in view while you look at others	Garder ce calque visible pendant que vous en regardez d’autres
+	LISP command	Commande LISP
+	Leader Line	Ligne de repère
+	Leader Settings	Paramètres du repère
+	Leave these layers on, turn the others off, and close	Laisser ces calques actifs, désactiver les autres et fermer
+	Linear scale factor	Facteur d’échelle linéaire
+	Linear units	Unités linéaires
+	Linetype, element {number}	Type de ligne, élément {number}
+	MText options	Options du texte multiligne
+	Maximum	Maximum
+	Model space	Espace objet
+	Modify Multiline Style: {style}	Modifier le style de multiligne : {style}
+	Mouse wheel zoom speed	Vitesse de zoom de la molette
+	Multiline Style Manager	Gestionnaire des styles de multiligne
+	Multilines use this style, so only its description can change. New makes a copy to edit.	Des multilignes utilisent ce style : seule sa description peut changer. Nouveau en fait une copie à modifier.
+	New Multiline Style	Nouveau style de multiligne
+	Next vertex	Sommet suivant
+	No drawing is open: these values are kept for new drawings.	Aucun dessin ouvert : ces valeurs sont gardées pour les nouveaux dessins.
+	No limit	Sans limite
+	No matching layers	Aucun calque correspondant
+	Not in this drawing	Absent de ce dessin
+	Not valid JSON	JSON non valide
+	Number Text	Numéroter les textes
+	Number of Points	Nombre de points
+	Object Frames	Cadres des objets
+	Objects: {n}	Objets : {n}
+	Offset from dimension line	Décalage par rapport à la ligne de cote
+	Offset, element {number}	Décalage, élément {number}
+	Offset: enter a valid number	Décalage : entrez un nombre valide
+	Only layers with objects	Seulement les calques avec des objets
+	Outer arc	Arc extérieur
+	Overall scale	Échelle générale
+	Panels, toolbars and recent files	Panneaux, barres d’outils et fichiers récents
+	Part of a name, or a pattern such as A-*	Une partie du nom, ou un motif comme A-*
+	Period (.)	Point (.)
+	Pick Objects	Choisir des objets
+	Precision (decimal places)	Précision (décimales)
+	Previous vertex	Sommet précédent
+	Prompt for width	Demander la largeur
+	Remove, element {number}	Retirer, élément {number}
+	Reuse Current	Réutiliser l’actuelle
+	Reuse Next	Réutiliser la suivante
+	Reverse wheel zoom direction	Inverser le sens de zoom de la molette
+	Rotate Text in Place	Tourner le texte sur place
+	Round off to	Arrondir à
+	SVG draws the sheet at 1:1: Fit to paper and the scale do not apply	Le SVG dessine la feuille à 1:1 : l’ajustement au papier et l’échelle ne s’appliquent pas
+	Scale: drawing units	Échelle : unités du dessin
+	Scale: in on paper	Échelle : pouces sur le papier
+	Scale: mm on paper	Échelle : mm sur le papier
+	Select objects on the layers to show, then press Enter	Sélectionnez des objets sur les calques à afficher, puis appuyez sur Entrée
+	Show every layer, also those off or frozen	Afficher tous les calques, même désactivés ou gelés
+	Show the images as their files have them	Afficher les images telles que dans leurs fichiers
+	Show the layers of the objects you select	Afficher les calques des objets que vous sélectionnez
+	Showing {shown} of {total} layers	{shown} calques affichés sur {total}
+	Straight	Droite
+	Suffix	Suffixe
+	Suppress leading zeros	Supprimer les zéros de tête
+	Suppress trailing zeros	Supprimer les zéros de fin
+	Text on left side	Texte à gauche
+	Text on right side	Texte à droite
+	Text position	Position du texte
+	The alternate font replaces a text style font that can't be found; empty: the built-in drafting font.	La police de remplacement sert quand la police d’un style de texte est introuvable ; vide : la police de dessin intégrée.
+	The default template and the automatic save file location are on Open and Save.	Le gabarit par défaut et l’emplacement des sauvegardes automatiques sont dans Ouvrir et enregistrer.
+	The drawing this window was opened for is closed; nothing was exported.	Le dessin de cette fenêtre est fermé ; rien n’a été exporté.
+	The settings must be a JSON object.	Les réglages doivent être un objet JSON.
+	This multiline style was changed or removed meanwhile. Cancel and open it again.	Ce style de multiligne a été modifié ou supprimé entre-temps. Annulez et rouvrez-le.
+	Transparent background	Fond transparent
+	True size for a laser cutter or CAM	Taille réelle pour découpe laser ou FAO
+	Underline bottom line	Souligner la dernière ligne
+	Unknown setting	Réglage inconnu
+	Vertex	Sommet
+	Zoom to model extents on open	Zoom étendu de l’espace objet à l’ouverture
+	drawing units	unités du dessin
+	in =	po =
+	mm =	mm =
+	or with IMAGEATTACH's JSON form and the file's `data`.	ou avec la forme JSON d’IMAGEATTACH et le `data` du fichier.
+	{command} is not defined in this drawing. Load its LISP file first.	{command} n’est pas définie dans ce dessin. Chargez d’abord son fichier LISP.
+	{count} images	{count} images
+	{n} settings	{n} réglages
+	{path}: a drawing can't store this file name. Take the backslash, or the space or quotation mark at its end, out of the name first.	{path} : un dessin ne peut pas enregistrer ce nom de fichier. Retirez d’abord du nom la barre oblique inverse, ou l’espace ou le guillemet à la fin.
+	Select images	Sélectionnez des images
+	Select text to stretch or shrink	Sélectionnez le texte à étirer ou à réduire
+	A name has up to 31 characters and none of < > / \ " : ; ? * | , = `	Un nom a 31 caractères au plus, sans < > / \ " : ; ? * | , = `
+	All settings	Tous les réglages
+	Files	Fichiers
+	Cannot undo: the drawing was changed outside this command since that step.	Annulation impossible : le dessin a été modifié hors de cette commande depuis cette étape.
+	Enter an image setting to change	Choisissez le réglage d’image à changer
+	Enter how to sort the text	Choisissez l’ordre des textes
+	Enter image file name	Saisissez le nom du fichier image
+	Enter join type	Choisissez le type de raccord
+	Enter layer names to show	Saisissez les noms des calques à afficher
+	Enter new value for FRAME	Saisissez la nouvelle valeur de FRAME
+	Enter the new case	Choisissez la nouvelle casse
+	Enter the starting number,increment	Saisissez le numéro de départ,l’incrément
+	Enter the tag of the attribute to number	Saisissez l’étiquette de l’attribut à numéroter
+	Enter the text the number replaces	Saisissez le texte que le numéro remplace
+	Enter viewport scale	Saisissez l’échelle de la fenêtre
+	Enter where to place the number	Choisissez où placer le numéro
+	Specify center of the viewport	Spécifiez le centre de la fenêtre
+	Specify first corner of the model area to show in the viewport	Spécifiez le premier coin de la zone objet à montrer dans la fenêtre
+	Specify end point	Spécifiez le point final
+	Specify new angle for the text	Spécifiez le nouvel angle du texte

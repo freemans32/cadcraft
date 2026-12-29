@@ -427,8 +427,6 @@ fn stretch_moves_an_objects_vertices_only_by_its_own_windows() {
     assert_eq!(verts(&s, b), [(25.0, 0.0), (35.0, 0.0), (35.0, 5.0), (25.0, 5.0)]);
 }
 
-/// UNDO forgets the windows of the selection it drops: an object picked afterwards stretches
-/// whole, not by a window from before the UNDO.
 /// An object picked first keeps moving whole when a later crossing window also takes it in,
 /// as in STRETCH's own selection; after a grip edit the windows no longer apply and STRETCH asks
 /// for objects again.
@@ -464,6 +462,36 @@ fn a_pick_beats_a_later_window_and_an_edit_drops_the_windows() {
     assert!(s.prompt_text().contains("Select objects"), "{}", s.prompt_text());
 }
 
+/// An object a window selected still takes a new window after a grip edit left the old ones
+/// behind: STRETCH stretches it by the new window instead of moving it whole.
+#[test]
+fn a_new_window_stretches_a_window_selected_object_after_a_grip_edit() {
+    let mut s = Session::new();
+    s.viewport_px = (1000.0, 1000.0);
+    s.state_mut().unwrap().set_view(View { center: Vec2::new(5.0, 2.5), height: 20.0, twist: 0.0 });
+    s.cmdline("LINE 0,0 10,0").unwrap();
+    s.cmdline("").unwrap();
+    let l = s.doc().unwrap().model.last().unwrap().handle;
+    // A crossing window over the line's right end, then that end moved by its grip.
+    s.idle_click(Vec2::new(12.0, 1.0), false).unwrap();
+    s.idle_click(Vec2::new(8.0, -1.0), false).unwrap();
+    let end = s.grips_of(l).unwrap().iter().position(|g| *g == Vec2::new(10.0, 0.0)).unwrap();
+    s.grip_edit(l, end, Vec2::new(10.0, 1.0), crate::grips::GripMode::Stretch).unwrap();
+    assert_eq!(s.selection_windows(), None);
+    assert_eq!(s.selection(), vec![l]);
+    // A new crossing window over its left end.
+    s.idle_click(Vec2::new(1.0, 2.0), false).unwrap();
+    s.idle_click(Vec2::new(-1.0, -1.0), false).unwrap();
+    assert_eq!(s.selection_windows().map(|w| w.len()), Some(1));
+    s.cmdline("STRETCH").unwrap();
+    s.cmdline("0,0").unwrap();
+    s.cmdline("0,3").unwrap();
+    match &s.doc().unwrap().entity(l).unwrap().kind {
+        EntityKind::Line(ln) => assert!(ln.a.xy() == Vec2::new(0.0, 3.0) && ln.b.xy() == Vec2::new(10.0, 1.0), "only the left end stretches: {ln:?}"),
+        _ => panic!(),
+    }
+}
+
 /// The Block Editor starts and ends with nothing selected, and with no selection windows left
 /// over to stretch by.
 #[test]
@@ -479,11 +507,16 @@ fn the_block_editor_forgets_the_selection_windows() {
     assert!(s.selection_windows().is_some_and(|w| w.len() == 1));
     s.execute("bedit", &json!({ "name": "B" })).unwrap();
     assert_eq!(s.selection_windows(), Some(Vec::new()), "entering the Block Editor");
-    s.state_mut().unwrap().selection_windows.push((cadcraft_geom::Bounds2::new(Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0)), Vec::new()));
+    s.state_mut()
+        .unwrap()
+        .selection_windows
+        .push((crate::select::SelectArea::Box(cadcraft_geom::Bounds2::new(Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0))), Vec::new()));
     s.execute("bclose", &json!({ "save": false })).unwrap();
     assert_eq!(s.selection_windows(), Some(Vec::new()), "leaving it");
 }
 
+/// UNDO forgets the windows of the selection it drops: an object picked afterwards stretches
+/// whole, not by a window from before the UNDO.
 #[test]
 fn undo_forgets_the_selection_windows() {
     let mut s = Session::new();
@@ -1154,11 +1187,28 @@ fn sysvars_roundtrip() {
     assert!(s.execute("setvar", &json!({"name": "ORTHOMODE", "value": "x"})).is_err());
     assert_eq!(sysvars::get(&s, "orthomode"), Some(json!(0)));
     // FONTALT is a process-wide font setting, not a drawing header variable.
+    let r = s.execute("setvar", &json!({"name": "FONTALT", "value": "no-such-font-130"})).unwrap();
+    assert!(r["warnings"][0].as_str().is_some_and(|w| w.contains("no-such-font-130")), "a font that isn't found is reported: {r}");
+    for line in ["SETVAR", "FONTALT", "/no/such/folder/no-such-font-130.ttc"] {
+        s.cmdline(line).unwrap();
+    }
+    assert!(s.log.iter().any(|l| l.contains("/no/such/folder/no-such-font-130.ttc was not found")), "{:?}", s.log);
     s.execute("setvar", &json!({"name": "FONTALT", "value": "no-such-font-130"})).unwrap();
     assert_eq!(sysvars::get(&s, "fontalt"), Some(json!("no-such-font-130")));
     assert!(s.doc().unwrap().header.get("FONTALT").is_none());
     assert!(s.execute("setvar", &json!({"name": "FONTALT", "value": 3})).is_err());
-    s.execute("setvar", &json!({"name": "FONTALT", "value": "."})).unwrap();
+    let roots = crate::file_access::AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap();
+    crate::file_access::confine(roots.as_ref(), || {
+        let r = s.execute("setvar", &json!({"name": "FONTALT", "value": "missing-under-roots.ttf"})).unwrap();
+        assert!(r.get("warnings").is_none(), "{r}");
+        for line in ["SETVAR", "FONTALT", "missing-under-roots-2.ttf"] {
+            s.cmdline(line).unwrap();
+        }
+        assert_eq!(sysvars::get(&s, "FONTALT"), Some(json!("missing-under-roots-2.ttf")));
+        assert!(!s.log.iter().any(|l| l.contains("missing-under-roots-2.ttf was not found")));
+    });
+    let r = s.execute("setvar", &json!({"name": "FONTALT", "value": "."})).unwrap();
+    assert!(r.get("warnings").is_none(), "cleared, nothing is missing: {r}");
     assert_eq!(sysvars::get(&s, "FONTALT"), Some(json!("")));
 }
 
@@ -2553,7 +2603,7 @@ fn explode_has_xp_and_xplode_aliases() {
 #[test]
 fn additional_tools_keeps_compatible_command_ids() {
     assert_eq!(crate::cmd::resolve_alias("-blockreplace"), "blockreplace");
-    for id in ["blockreplace", "burst", "breakline", "mocoro", "txt2mtxt", "justifytext", "scaletext"] {
+    for id in ["blockreplace", "burst", "breakline", "mocoro", "txt2mtxt", "justifytext", "scaletext", "tcase", "tcount", "torient", "textfit"] {
         let command = crate::cmd::find_command(id).expect("existing command id");
         assert!(command.menu.contains(&"Additional Tools"), "{id}: {:?}", command.menu);
         assert!(!command.menu.contains(&"Express Tools"));

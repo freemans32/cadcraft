@@ -445,6 +445,9 @@ impl GcM {
 }
 
 impl Interactive for GcM {
+    fn holds_point(&self) -> bool {
+        !self.picks.is_empty()
+    }
     fn name(&self) -> &'static str {
         "GEOMCONSTRAINT"
     }
@@ -505,6 +508,9 @@ const GEOM_KW: &[&str] = &[
 ];
 
 impl Interactive for GeomM {
+    fn holds_point(&self) -> bool {
+        self.inner.as_ref().is_some_and(|m| m.holds_point())
+    }
     fn name(&self) -> &'static str {
         "GEOMCONSTRAINT"
     }
@@ -671,6 +677,9 @@ impl DcM {
 const DC_KW: &[&str] = &["LInear", "Horizontal", "Vertical", "ALigned", "ANgular", "Radius", "Diameter"];
 
 impl Interactive for DcM {
+    fn holds_point(&self) -> bool {
+        !self.refs.is_empty()
+    }
     fn name(&self) -> &'static str {
         "DIMCONSTRAINT"
     }
@@ -919,7 +928,8 @@ fn rename_parameter(s: &mut Session, old: &str, new: &str) -> Result<()> {
     }
     let mut d = s.doc()?.clone();
     cs::rename_parameter(&mut d, old, new).map_err(err)?;
-    *s.doc_mut()? = d;
+    let was = std::mem::replace(s.doc_mut()?, d);
+    super::groups::tell(s, |m| m.parameter_named(&was, old, new));
     Ok(())
 }
 
@@ -1138,11 +1148,12 @@ fn infer_after(s: &mut Session, before: &Drawing) {
     let mut others: Vec<Handle> = Vec::new();
     let mut parallel: Option<(f64, Handle)> = None;
     let near = pts.first().copied().unwrap_or_default();
+    let mut cache = cadcraft_doc::BlockBoundsCache::default();
     for e in store.iter().take(MAX_INFER_SCAN) {
         if placed.contains(&e.handle) || !cs::supported(&e.kind) || !d.is_visible(e) {
             continue;
         }
-        let b = cadcraft_doc::entity_bounds(d, e, 0).expand(tol);
+        let b = cadcraft_doc::entity_bounds_cached(d, e, 0, &mut cache).expand(tol);
         if pts.iter().any(|p| b.contains(*p)) {
             if others.len() < 150 {
                 others.push(e.handle);
@@ -1172,6 +1183,24 @@ fn infer_after(s: &mut Session, before: &Drawing) {
     }
 }
 
+/// Remove the constraints whose objects are gone.
+pub(crate) fn purge(s: &mut Session) -> Result<()> {
+    if s.doc()?.constraints.is_empty() {
+        return Ok(());
+    }
+    let mut d = s.doc()?.clone();
+    let purged = cs::purge_invalid(&mut d).len();
+    if purged > 0 {
+        s.state_mut()?.doc = Arc::new(d);
+        s.echo(removed_message(purged));
+    }
+    Ok(())
+}
+
+fn removed_message(n: usize) -> String {
+    format!("{n} constraint(s) removed with their objects.")
+}
+
 /// Called after every command (programmatic or interactive). With CONSTRAINTINFER on, first
 /// infer constraints for what the command placed ([`infer_after`]). When the command changed the
 /// drawing and its constraints no longer hold, re-solve them, keeping the geometry the command
@@ -1199,7 +1228,7 @@ pub fn after_command(s: &mut Session, before: Option<&Arc<Drawing>>, ok: bool) {
     }
     let mut msg = Vec::new();
     if !purged.is_empty() {
-        msg.push(format!("{} constraint(s) removed with their objects.", purged.len()));
+        msg.push(removed_message(purged.len()));
     }
     if !satisfied {
         let mut keep: Vec<Handle> = Vec::new();

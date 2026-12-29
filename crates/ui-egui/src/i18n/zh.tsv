@@ -122,6 +122,7 @@
 	Command History	命令行历史
 	Command Line	命令行
 	Command Line History Lines	命令行历史行数
+	Command Line Width	命令行宽度
 	Command Reference	命令参考
 	Commits	提交
 	Company	公司
@@ -210,6 +211,7 @@
 	Drawing Limits	图形界限
 	Drawing Utilities	图形实用工具
 	Drawings (DWG, DXF)	图形 (DWG, DXF)
+	Raster images (PNG, JPEG, BMP, TIFF)	光栅图像 (PNG, JPEG, BMP, TIFF)
 	Dynamic Dimensions	动态标注
 	Dynamic Input	动态输入
 	Dynamic Input (F12)	动态输入 (F12)
@@ -381,6 +383,7 @@
 	Intersection	交点
 	Isolate	隔离
 	Isolate Layer	隔离图层
+	Browse Layers...	浏览图层...
 	Isometric Drafting	等轴测制图
 	Join	合并
 	Join the ArtCraft Discord…	加入 ArtCraft Discord…
@@ -1456,6 +1459,10 @@
 	Collect Multileaders	合并多重引线
 	Convert Text to Mtext	将文字转换为多行文字
 	Justify Text	文字对正
+	Number Text	文字编号
+	Change Text Case	更改文字大小写
+	Rotate Text in Place	原位旋转文字
+	Fit Text	调整文字宽度
 	Scale Text	文字缩放
 	Customize	自定义
 	Drag Dynamic Grip	拖动动态夹点
@@ -1576,6 +1583,7 @@ menu	View	视图
 	Clip Xref	剪裁外部参照
 	Xref	外部参照
 	Xref Clip Frame	外部参照剪裁边框
+	Object Frames	对象边框
 	Ctrl+Enter to apply	Ctrl+Enter 应用
 	Edit Text	编辑文字
 	The drawing changed. Close the window and open it again.	图纸已切换。请关闭窗口后重新打开。
@@ -2452,3 +2460,9 @@ menu	View	视图
 	With nothing selected, the shutter goes to the windows placed next.	未选择任何对象时，百叶窗用于随后放置的窗户。
 	How far it is open and the height of its box are set in the properties of the window; "No shutter" takes it away.	开启程度和卷帘盒高度在窗户特性中设置；“无百叶窗”可将其移除。
 	Find a Tool	查找工具
+	Image	图像
+	Adjust...	调整...
+
+# QLEADER's Settings command.
+	Leader Settings	引线设置
+	Exit	退出

@@ -56,6 +56,8 @@ const SESSION_VARS: &[&str] = &[
     "SELECTIONCYCLING",
     "SELECTSIMILARMODE",
     "OBJECTISOLATIONMODE",
+    // Computed from the three frame variables, so the header never holds it.
+    "FRAME",
     "QPMODE",
     "HIGHLIGHT",
     "SELECTIONEFFECT",
@@ -89,6 +91,7 @@ const SESSION_VARS: &[&str] = &[
     "SPELLDICTIONARY",
     "ZOOMFACTOR",
     "ZOOMWHEEL",
+    "ZOOMONOPEN",
     "MEASUREINIT",
     "LASTPOINT",
     "AREA",
@@ -103,6 +106,20 @@ const SESSION_VARS: &[&str] = &[
     "TEXTEVAL",
     "POPUPS",
 ];
+
+/// The variables FRAME reads and sets together: clipped references, raster images and wipeouts.
+pub(crate) const FRAME_VARS: [&str; 3] = ["XCLIPFRAME", "IMAGEFRAME", "WIPEOUTFRAME"];
+
+/// What FRAME shows when the variables of [`FRAME_VARS`] differ.
+pub(crate) const FRAME_MIXED: i64 = 3;
+
+/// FRAME: the value the variables of [`FRAME_VARS`] share (0 hidden, 1 shown and plotted, 2 shown
+/// but not plotted), else [`FRAME_MIXED`].
+fn frame(s: &Session) -> Option<i64> {
+    let [clip, image, wipeout] = FRAME_VARS.map(|n| table::get(s, n).and_then(|v| v.as_i64()));
+    let shared = clip.filter(|v| (0..=2).contains(v) && image == clip && wipeout == clip);
+    s.doc().ok().map(|_| shared.unwrap_or(FRAME_MIXED))
+}
 
 /// The DIMASSOC mode DIMASO turned off, kept in the drawing's header so undo restores it.
 /// `CADCRAFT_` names are not listed by SYSVARS and no file writes this one.
@@ -193,6 +210,7 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
         "SELECTSIMILARMODE" => json!(st.selectsimilarmode),
         // Isolation is temporary: hidden objects show again when the drawing is reopened.
         "OBJECTISOLATIONMODE" => json!(0),
+        "FRAME" => json!(frame(s)?),
         "QPMODE" => json!(i32::from(st.qpmode)),
         "HIGHLIGHT" => json!(i32::from(st.highlight)),
         "SELECTIONEFFECT" => json!(st.selectioneffect),
@@ -226,6 +244,7 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
         "SPELLDICTIONARY" => json!(st.spelldictionary),
         "ZOOMFACTOR" => json!(st.zoomfactor),
         "ZOOMWHEEL" => json!(i32::from(st.zoomwheel)),
+        "ZOOMONOPEN" => json!(i32::from(st.zoom_on_open)),
         "MEASUREINIT" => json!(i32::from(st.measureinit)),
         "LASTPOINT" => {
             let p = s.last_point3();
@@ -272,7 +291,7 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
         // drawing's own `$ACADVER` (its file version) is left alone for the save version.
         "ACADVER" => json!(ACADVER_TEXT),
         "PLATFORM" => json!(std::env::consts::OS),
-        // The clock, in UTC: the workspace's chrono has no time zone support (no `clock` feature).
+        // The computer's clock, in its time zone.
         "CDATE" => json!(cdate(now_secs()?)?),
         "DATE" => json!(julian_date(now_secs()?)?),
         "BLOCKEDITOR" => json!(i32::from(s.state().is_ok_and(|d| d.block_edit.is_some()))),
@@ -344,16 +363,9 @@ fn dwg_prefix(path: &str) -> String {
     }
 }
 
-/// Whole seconds since 1970 from the system clock (`None` for a clock set before 1970).
-#[cfg(not(target_arch = "wasm32"))]
+/// The local time as whole seconds since 1970 (`None` in the web build, which has no clock here).
 fn now_secs() -> Option<i64> {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
-    i64::try_from(since.as_secs()).ok()
-}
-/// The web build has no clock in std (`SystemTime::now` panics there), so CDATE and DATE read nil.
-#[cfg(target_arch = "wasm32")]
-fn now_secs() -> Option<i64> {
-    None
+    Some(crate::lisp::local_now()?.and_utc().timestamp())
 }
 
 /// CDATE: `secs` since 1970 as the real YYYYMMDD.HHMMSS, to the second like AutoCAD 2017 on.
@@ -461,6 +473,16 @@ pub fn format_angle_list(angles: &[f64]) -> String {
     angles.iter().map(|a| format!("{}", (a.to_degrees() * 1e6).round() / 1e6)).collect::<Vec<_>>().join(";")
 }
 
+/// What to tell the user about the value `name` was just given, when it is kept but can't take effect.
+pub(crate) fn warning(name: &str) -> Option<String> {
+    // As with style.fonts, automation under roots must not query installed fonts.
+    if bare_name(name) != "FONTALT" || crate::file_access::current().is_some() {
+        return None;
+    }
+    let missing = cadcraft_fonts::ttf::missing_font_alt();
+    (!missing.is_empty()).then(|| format!("Font {} was not found in the font folders, so FONTALT can't use it.", missing.join(", ")))
+}
+
 /// Set a system variable, refusing values out of its range and folders the automation roots can't hold.
 pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
     let n = bare_name(name);
@@ -502,6 +524,15 @@ pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
             st.polaraddang = parse_angle_list(&text).ok_or_else(bad)?;
         }
         "POLARDIST" => st.polardist = as_f64(v).filter(|d| *d >= 0.0 && *d < 1e12).ok_or_else(bad)?,
+        // FRAME_MIXED only reports that the three differ: given as a value, it changes nothing.
+        "FRAME" => match table::int_value(v).filter(|i| !v.is_boolean() && (0..=FRAME_MIXED).contains(i)).ok_or_else(bad)? {
+            FRAME_MIXED => {}
+            mode => {
+                for n in FRAME_VARS {
+                    set(s, n, &json!(mode))?;
+                }
+            }
+        },
         "SNAPTYPE" => st.polarsnap = as_i(v).filter(|b| (0..=1).contains(b)).ok_or_else(bad)? == 1,
         "AUTOSNAP" => {
             let bits = as_i(v).filter(|b| (0..=63).contains(b)).ok_or_else(bad)?;
@@ -576,6 +607,7 @@ pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
         "MAXARRAY" => st.maxarray = as_f64(v).ok_or_else(bad)?.clamp(100.0, 10_000_000.0) as u64,
         "ZOOMFACTOR" => st.zoomfactor = as_i(v).filter(|z| (3..=100).contains(z)).ok_or_else(bad)? as u32,
         "ZOOMWHEEL" => st.zoomwheel = small(v, 1).ok_or_else(bad)? == 1,
+        "ZOOMONOPEN" => st.zoom_on_open = small(v, 1).ok_or_else(bad)? == 1,
         "MEASUREINIT" => st.measureinit = small(v, 1).ok_or_else(bad)? == 1,
         "FONTALT" => cadcraft_fonts::ttf::set_font_alt(v.as_str().ok_or_else(bad)?),
         "FONTFALLBACK" => cadcraft_fonts::ttf::set_fallback_fonts(v.as_str().ok_or_else(bad)?),

@@ -1,4 +1,4 @@
-//! CPU rasteriser: draws a display list with tiny-skia (PNG export, plot preview, tests).
+//! CPU rasteriser: draws a display list with tiny-skia (PNG and JPEG export, plot preview, tests).
 
 use cadcraft_color::Rgb;
 use cadcraft_geom::{Bounds2, Vec2};
@@ -344,10 +344,11 @@ fn image(pm: &mut Pixmap, img: &DImage, view: &View, alpha: u8, antialias: bool)
     let Ok(mask) = clip_mask(pm, img, view, antialias) else { return };
     // tiny-skia wants premultiplied pixels; opaque ones already are.
     let owned;
-    let pixels = if r.opaque() {
+    let table = img.tone.table();
+    let pixels = if r.opaque() && table.is_none() {
         tiny_skia::PixmapRef::from_bytes(r.rgba(), r.width(), r.height())
     } else {
-        owned = premultiplied(r);
+        owned = premultiplied(r, table.as_ref());
         owned.as_ref().map(Pixmap::as_ref)
     };
     let Some(pixels) = pixels else { return };
@@ -417,10 +418,13 @@ fn outline_path(outline: &[Vec2], view: &View) -> Option<tiny_skia::Path> {
 }
 
 /// The pixels of `r` with each colour multiplied by its alpha.
-fn premultiplied(r: &cadcraft_doc::Raster) -> Option<Pixmap> {
+fn premultiplied(r: &cadcraft_doc::Raster, table: Option<&[u8; 256]>) -> Option<Pixmap> {
     let mut data = Vec::with_capacity(r.rgba().len());
     for [red, green, blue, a] in r.rgba().as_chunks::<4>().0 {
-        let m = |c: &u8| ((u16::from(*c) * u16::from(*a) + 127) / 255) as u8;
+        let m = |c: &u8| {
+            let c = table.map_or(*c, |t| t[usize::from(*c)]);
+            ((u16::from(c) * u16::from(*a) + 127) / 255) as u8
+        };
         data.extend_from_slice(&[m(red), m(green), m(blue), *a]);
     }
     Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(r.width(), r.height())?)
@@ -471,6 +475,26 @@ pub fn encode_png(pixmap: &Pixmap) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Encode an opaque pixmap as JPEG, with `dpi` as its resolution. The colours are stored at full
+/// resolution: chroma subsampling would smear thin coloured lines.
+pub fn encode_jpeg(pixmap: &Pixmap, dpi: Option<f64>) -> Option<Vec<u8>> {
+    use craft_image_codecs::{ChannelLayout, EncodeOptions, Format, Image};
+    let rgb = pixmap.pixels().iter().flat_map(|p| [p.red(), p.green(), p.blue()]).collect();
+    let mut img = Image::from_u8(pixmap.width(), pixmap.height(), ChannelLayout::Rgb, rgb).ok()?;
+    img.meta.dpi = dpi.map(|v| (v as f32, v as f32));
+    craft_image_codecs::encode(&img, Format::Jpeg, &EncodeOptions { jpeg_chroma_subsampling: false, ..EncodeOptions::default() }).ok()
+}
+
+/// Render and encode as JPEG.
+pub fn render_jpeg(list: &DisplayList, view: &View, o: &RasterOptions) -> Option<Vec<u8>> {
+    render_jpeg_over(list, view, o, &[])
+}
+
+/// [`render_jpeg`] over `under`.
+pub fn render_jpeg_over(list: &DisplayList, view: &View, o: &RasterOptions, under: &[Underlay]) -> Option<Vec<u8>> {
+    encode_jpeg(&render_over(list, view, o, under)?, None)
+}
+
 /// Render and encode as PNG.
 pub fn render_png(list: &DisplayList, view: &View, o: &RasterOptions) -> Option<Vec<u8>> {
     encode_png(&render(list, view, o)?)
@@ -478,7 +502,7 @@ pub fn render_png(list: &DisplayList, view: &View, o: &RasterOptions) -> Option<
 
 /// [`render_png`] over `under`.
 pub fn render_png_over(list: &DisplayList, view: &View, o: &RasterOptions, under: &[Underlay]) -> Option<Vec<u8>> {
-    render_over(list, view, o, under)?.encode_png().ok()
+    encode_png(&render_over(list, view, o, under)?)
 }
 
 /// Straight RGB pixels and their alpha (rows top to bottom) as a PNG file: a PDF underlay's page
