@@ -2925,6 +2925,8 @@ fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad:
         let sides = risers.iter().map(|r| Some(if pick == 0 { r.shaft_mm().0 } else { r.shaft_mm().1 })).collect();
         elec_number(ui, ("riseredit", label, key, false), &ids, sides, bad, &mut action);
     }
+    let heights = risers.iter().map(|r| r.height_mm).collect();
+    elec_number(ui, ("riseredit", "Height, floor to floor (mm)", "height", true), &ids, heights, bad, &mut action);
     // The size: 200 for a diameter, 400x250 for a rectangle, empty for none.
     let size = shared(&risers.iter().map(|r| r.size.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect::<Vec<_>>())
         .unwrap_or_else(|| VARIES.into());

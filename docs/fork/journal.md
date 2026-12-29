@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 29 décembre
 
+- **Colonne montante de gaines : sa hauteur d’un plancher à l’autre dans Propriétés**, comme les colonnes électriques. C’est sa longueur au métré ; vide, elle n’y est pas comptée.
 - **Altitude de chaque raccord de CTA, sous sa taille** : Propriétés, « Gauche haut (dessous / bas de la CTA) » et les autres : la cote de la fiche du fabricant, avec l’altitude depuis le sol à côté. Remplace le champ « Altitudes des raccords » séparées par des virgules. `portLevels` reste depuis le sol ; changer l’altitude de la CTA déplace ses raccords ; un type à moins de raccords n’est plus refusé.
 - **Calorifuge des refnets, nourrices et collecteurs** : Propriétés, « Isolant (mm) ». Contour interrompu sur le plan, une coque comptée par pièce au métré ; une pièce posée sur un tuyau isolé en prend l’épaisseur. Paramètre `insulation` de `PIPEPARTADD` et `PIPEPARTEDIT`, donnée `PartParams.insulation_mm`.
 - **Propriétés : une seule unité de longueur, celle du plan** : hauteurs, altitudes, largeurs et longueurs s’affichent et se tapent en mm sur un plan en mm, en m sur un plan en m ; le libellé le dit. Les DN, Ø, sections écrites `400x250`, isolants et épaisseurs de vantail restent en mm. Les commandes gardent leurs unités.
