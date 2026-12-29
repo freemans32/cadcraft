@@ -542,6 +542,17 @@ fn paste_into_buffer(buffer: &mut String, text: &str) {
 /// hostile text payload is cloned or normalised.
 pub(crate) const MAX_PASTED_BUFFER_BYTES: usize = 64 * 1024;
 
+/// Tab sends the distance typed to the other side of the opening, else changes the justification or the insertion point of what is
+/// being placed; Shift+Tab (and Tab where there is nothing to change) go round the snaps and the like.
+fn tab_key(app: &mut CadApp, shift: bool) {
+    if !shift && crate::side_dyn::tab(app) {
+        return;
+    }
+    if shift || !app.cmd.buffer.is_empty() || !app.session.cycle_alignment() {
+        tab(app);
+    }
+}
+
 /// Handle keyboard input destined for the command line (with nothing or the drawing focused).
 /// While Tools ▸ Shortcuts records a key, every key is the recorder's, drawn later in the pass.
 /// While the MTEXT editor is open every key is the editor's: a line entered here would replace the
@@ -721,15 +732,7 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
                     }
                 }
                 Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End if !modifiers.any() => app.cmd.move_caret(key),
-                // Tab changes the justification or the insertion point of what is being placed; Shift+Tab
-                // (and Tab where there is nothing to change) go round the snaps and the like.
-                Key::Tab => {
-                    if !modifiers.shift && crate::side_dyn::tab(app) {
-                        // The distance typed goes to the other side of the opening.
-                    } else if modifiers.shift || !app.cmd.buffer.is_empty() || !app.session.cycle_alignment() {
-                        tab(app);
-                    }
-                }
+                Key::Tab => tab_key(app, modifiers.shift),
                 Key::Delete => forward_delete(app, repeat, modifiers),
                 _ => {}
             },

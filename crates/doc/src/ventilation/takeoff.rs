@@ -422,6 +422,18 @@ impl crate::Drawing {
         }
     }
 
+    /// Press tube comes in bars: a coupling every bar's length along a run.
+    fn count_bar_sleeves(&self, list: &mut Vec<CountQuantity>) {
+        for e in self.model.iter() {
+            let Some((p, ..)) = self.pipe_ends(e.handle) else { continue };
+            if p.material.comes_in_bars() && p.service.takes_material(p.material) {
+                for _ in 0..((p.length_m() - 0.001) / cadcraft_hvac::PRESS_BAR_M) as usize {
+                    add_count(list, "Sleeve", &p.size_text(), None);
+                }
+            }
+        }
+    }
+
     /// The quantities of the HVAC objects in model space, for the level named `level`.
     pub fn takeoff(&self, level: &str) -> Result<Takeoff> {
         let mut t = Takeoff { level: level.to_string(), ..Takeoff::default() };
@@ -470,15 +482,7 @@ impl crate::Drawing {
         for f in self.pipe_fittings() {
             add_count(&mut t.fittings, f.kind.name(), &f.size, None);
         }
-        // Press tube comes in bars: a coupling every bar's length along a run.
-        for e in self.model.iter() {
-            let Some((p, ..)) = self.pipe_ends(e.handle) else { continue };
-            if p.material.comes_in_bars() && p.service.takes_material(p.material) {
-                for _ in 0..((p.length_m() - 0.001) / cadcraft_hvac::PRESS_BAR_M) as usize {
-                    add_count(&mut t.fittings, "Sleeve", &p.size_text(), None);
-                }
-            }
-        }
+        self.count_bar_sleeves(&mut t.fittings);
         t.fittings.sort_by(|a, b| a.name.cmp(&b.name).then(a.size.cmp(&b.size)));
         // The rest, object by object.
         let mut terminals: Vec<(Vec2, AirDirection, f64, String, u64)> = Vec::new();
