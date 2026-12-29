@@ -56,6 +56,14 @@ pub(crate) fn round(r: f64) -> Section {
     (0..ROUND_SIDES).map(|k| (TAU * k as f64 / ROUND_SIDES as f64).sin_cos()).map(|(s, c)| (c * r, s * r)).collect()
 }
 
+/// The section of a riser's duct, drawing units.
+fn section_of(size: RiserSize, mm: f64) -> Section {
+    match size {
+        RiserSize::Round { diameter_mm } => round(diameter_mm / 2.0 / mm),
+        RiserSize::Rectangular { width_mm, height_mm } => oblong(width_mm / mm, height_mm / mm),
+    }
+}
+
 pub(crate) fn oblong(w: f64, h: f64) -> Section {
     let (w, h) = (w / 2.0, h / 2.0);
     vec![(-w, -h), (w, -h), (w, h), (-w, h)]
@@ -585,11 +593,28 @@ impl Scene {
 
     /// A riser's duct in its shaft.
     pub(crate) fn riser_duct(&mut self, c: Vec2, size: RiserSize, z: (f64, f64), mm: f64, ink: (Ink, Handle)) {
-        let section = match size {
-            RiserSize::Round { diameter_mm } => round(diameter_mm / 2.0 / mm),
-            RiserSize::Rectangular { width_mm, height_mm } => oblong(width_mm / mm, height_mm / mm),
+        self.upright(c, (z.0 / mm, z.1 / mm), &section_of(size, mm), "galvanised", ink);
+    }
+
+    /// The duct of a riser that goes through its floor: its `ends` sections, below and above the run it takes at `split`,
+    /// with a taper between two of the same shape.
+    pub(crate) fn riser_through(&mut self, c: Vec2, ends: (RiserSize, RiserSize), z: (f64, f64), split: (f64, f64), mm: f64, ink: (Ink, Handle)) {
+        self.riser_duct(c, ends.0, (z.0, split.0), mm, ink);
+        self.riser_duct(c, ends.1, (split.1, z.1), mm, ink);
+        let taper = match ends {
+            (RiserSize::Round { diameter_mm: a }, RiserSize::Round { diameter_mm: b }) => Some((b / a, b / a)),
+            (RiserSize::Rectangular { width_mm: a, height_mm: h }, RiserSize::Rectangular { width_mm: b, height_mm: g }) => Some((b / a, g / h)),
+            _ => None,
         };
-        self.upright(c, (z.0 / mm, z.1 / mm), &section, "galvanised", ink);
+        match taper {
+            Some((wide, tall)) if split.1 > split.0 => {
+                let at = |z: f64| Station::at(c.to3(z / mm));
+                self.brush = of("galvanised");
+                self.carry(&[at(split.0), Station { wide, tall, ..at(split.1) }], &section_of(ends.0, mm), false, ink);
+            }
+            // A round one on a square one: the lower carries on to the upper.
+            _ => self.riser_duct(c, ends.0, split, mm, ink),
+        }
     }
 
     /// A steel beam from `a` to `b`, its axis at `z`: its flanges and its web.

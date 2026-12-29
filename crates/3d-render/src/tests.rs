@@ -1492,7 +1492,7 @@ fn a_room_given_finishes_of_its_own_keeps_them_to_itself() {
 #[test]
 fn a_riser_stops_at_the_duct_it_takes() {
     use cadcraft_doc::{AirDirection, CableData, DuctParams, HvacUnits, RiserMedium, RiserParams};
-    let span = |up: bool, level: f64| {
+    let span = |up: bool, level: f64, other: Option<f64>| {
         let mut d = Drawing::default();
         let units = HvacUnits::of(&d);
         let outline = [(-200.0, -200.0), (200.0, -200.0), (200.0, 200.0), (-200.0, 200.0)].map(|(x, y)| Vec2::new(x, y)).to_vec();
@@ -1505,7 +1505,7 @@ fn a_riser_stops_at_the_duct_it_takes() {
             flow_m3h: None,
             flow_set: false,
             size: None,
-            incoming_size: None,
+            incoming_size: other.map(|diameter_mm| cadcraft_doc::RiserSize::Round { diameter_mm }),
             size_set: false,
             height_mm: None,
             label_height_mm: 100.0,
@@ -1518,7 +1518,9 @@ fn a_riser_stops_at_the_duct_it_takes() {
         let s = Scene::of_model(&d);
         s.tris.iter().filter(|t| t.handle == h && t.p.iter().any(|p| p.z > 1.0)).flat_map(|t| t.p).fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z * units.mm_per_unit), z.1.max(p.z * units.mm_per_unit)))
     };
-    let (low, high) = (span(false, 500.0), span(false, 2000.0));
+    let (low, high) = (span(false, 500.0, None), span(false, 2000.0, None));
     assert!(low.1 < 1000.0 && high.1 > 2000.0 && high.1 < 2500.0, "{low:?} {high:?}");
-    assert!(span(true, 500.0).1 > 2000.0);
+    assert!(span(true, 500.0, None).1 > 2000.0);
+    // One that goes through the floor goes on past the duct, to the floor above.
+    assert!(span(false, 500.0, Some(300.0)).1 > 2000.0);
 }

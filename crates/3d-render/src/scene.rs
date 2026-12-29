@@ -344,10 +344,12 @@ fn run_ends(d: &Drawing, laid: &HashMap<Handle, f64>, rises: &HashMap<Handle, (f
 }
 
 /// From and to what height above its floor a riser is drawn, mm. It goes from the runs it takes to the floor above when it
-/// goes up, else from its floor up to them; with none, to the floor above or just over the usual runs.
-fn riser_span(up: bool, height_mm: Option<f64>, taken: impl Iterator<Item = (f64, f64)>) -> (f64, f64) {
+/// goes up, else from its floor up to them; with none, to the floor above or just over the usual runs. One that goes
+/// `through` the floor goes from it to the floor above.
+fn riser_span(up: bool, through: bool, height_mm: Option<f64>, taken: Option<(f64, f64)>) -> (f64, f64) {
     let storey = height_mm.unwrap_or(DEFAULT_ALTITUDE_MM);
-    match taken.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
+    match taken {
+        _ if through => (0.0, taken.map_or(storey, |t| storey.max(t.1))),
         Some((low, high)) if up => (low, storey.max(high)),
         Some((_, high)) => (0.0, high),
         None => (0.0, if up { storey } else { storey.min(DEFAULT_ALTITUDE_MM + 200.0) }),
@@ -361,7 +363,7 @@ pub(crate) fn storey(floor: f64) -> i64 {
 
 impl Looks {
     /// The heights of the runs of `floor` that end in the shaft `ring`, or within `reach` of its edge.
-    fn taken<'a>(&'a self, floor: f64, what: Carried, ring: &'a [Vec2], reach: f64) -> impl Iterator<Item = (f64, f64)> + 'a {
+    fn taken(&self, floor: f64, what: Carried, ring: &[Vec2], reach: f64) -> Option<(f64, f64)> {
         let near = move |q: Vec2| {
             point_in_polygon(ring, q)
                 || ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| {
@@ -370,7 +372,8 @@ impl Looks {
                     (*a + e * t).dist(q) <= reach
                 })
         };
-        self.ends.iter().filter(move |r| r.floor == storey(floor) && r.what == what && near(r.at)).map(|r| r.z)
+        let runs = self.ends.iter().filter(|r| r.floor == storey(floor) && r.what == what && near(r.at)).map(|r| r.z);
+        runs.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
     fn of(d: &Drawing, mm: f64) -> Looks {
@@ -1171,16 +1174,27 @@ impl Scene {
             // A riser goes floor to floor, or from or to the run it takes: its duct, else its shaft.
             let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
             let what = if r.is_cable() { Carried::Cables } else { Carried::Air };
-            let z = riser_span(r.up, r.height_mm, looks.taken(floor_of(d, e), what, &ring, u(SHAFT_REACH_MM)));
+            // It goes through when it says so: a part of its flow, or of its cables, is another floor's.
+            let through = if r.is_cable() { r.cable.lines.iter().any(|l| l.passes_through()) } else { r.incoming_size.is_some() || r.part_text().is_some() };
+            let taken = looks.taken(floor_of(d, e), what, &ring, u(SHAFT_REACH_MM));
+            let z = riser_span(r.up, through, r.height_mm, taken);
             match r.size {
                 _ if r.is_cable() => self.cable_ladder(&r, &world, z, mm, (k, h)),
+                Some(size) if through => {
+                    // The section on the side of the unit, and the one of the other floors.
+                    let other = r.incoming_size.unwrap_or(size);
+                    let ends = if r.air.leaves_the_unit() != r.up { (other, size) } else { (size, other) };
+                    let split = taken.unwrap_or(((z.0 + z.1) / 2.0, (z.0 + z.1) / 2.0));
+                    self.riser_through(world(middle), ends, z, split, mm, (k, h));
+                }
                 Some(size) => self.riser_duct(world(middle), size, z, mm, (k, h)),
                 None => self.prism(&ring, &[], u(z.0), u(z.1), k, h),
             }
         } else if let Some(r) = pipe_riser_of(e) {
             // Its pipes side by side in the shaft.
             let (ring, middle): (Vec<Vec2>, _) = (r.outline.iter().map(|p| world(*p)).collect(), centre(&r.outline));
-            let z = riser_span(r.up, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
+            let through = r.lines.iter().any(|l| l.incoming.zip(l.load).is_some_and(|(part, all)| part > 0.0 && all > part));
+            let z = riser_span(r.up, through, r.height_mm, looks.taken(floor_of(d, e), Carried::Pipes, &ring, u(SHAFT_REACH_MM)));
             let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm)));
             let pipes: Vec<f64> = tubes.filter(|d| d.0 > 0.0).map(|(d, i)| d + 2.0 * i).collect();
             let mut x = -(pipes.iter().sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
