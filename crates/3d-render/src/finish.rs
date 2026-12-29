@@ -223,6 +223,8 @@ impl Finish {
 
 /// See-through: tinted, not painted.
 pub(crate) const GLASS_FINISH: u8 = 255;
+/// A mark of the plan laid on an object (a solar string): shown by every style but the realistic one.
+pub(crate) const PLAN_MARK: u8 = 254;
 
 /// The number of the finish named `name`, 0 for none.
 pub fn of(name: &str) -> u8 {

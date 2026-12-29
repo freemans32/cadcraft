@@ -6,7 +6,7 @@ use cadcraft_color::Rgb;
 use cadcraft_doc::{DeviceKind, EntityKind, Handle, PV_STRING_LAYER, PvArrayParams, PvCells, PvFrame, PvGlass, PvPlaced, PvSupport};
 use cadcraft_geom::{Vec2, Vec3};
 
-use crate::finish::of;
+use crate::finish::{PLAN_MARK, of};
 use crate::mounts::Module;
 use crate::scene::{Ink, Scene, darker};
 
@@ -109,7 +109,7 @@ impl Scene {
         }
     }
 
-    /// The strings of a field: the lead from module to module under them, and over the glass, lines of the colour the string has on the plan.
+    /// The strings of a field: the lead from module to module under them, and on the glass a band of the colour the string has on the plan (not in the realistic style).
     fn strings(&mut self, p: &PvArrayParams, middles: &HashMap<(u32, u32), (Vec3, Vec3)>, mm: f64, (k, h): (Ink, Handle)) {
         if p.strings.is_empty() {
             return;
@@ -136,10 +136,9 @@ impl Scene {
                     continue;
                 }
                 let (over, side) = (*n * u(p.module.thickness_mm + 6.0), along.cross(*n) * u(BAND_MM / 2.0));
-                // Lines, as the plan's other marks: the real lead is under the modules, so the realistic style shows none.
-                for off in [side * -1.0, side * 0.0, side] {
-                    self.seg(*a + over + off, *b + over + off, Ink { rgb, aci7: false }, h);
-                }
+                // A mark of the plan, not a thing: the real lead is under the modules.
+                self.brush = PLAN_MARK;
+                self.quad([*a + over - side, *b + over - side, *b + over + side, *a + over + side], rgb, h);
             }
         }
     }

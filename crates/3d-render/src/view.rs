@@ -391,7 +391,9 @@ impl Eye {
             [r.get(..3).and_then(|r| flat([r[0], r[1], r[2]])), r.get(..4).and_then(|r| flat([r[0], r[2], r[3]]))]
         };
         let clear = |f: &Flat| split && faces[0].get(f.id as usize).is_some_and(|t| t.finish == crate::finish::GLASS_FINISH);
-        let all = faces[0].par_iter().chain(faces[1].par_iter()).enumerate().with_min_len(4096);
+        // The realistic style shows things, not the plan's marks on them.
+        let shown = |(_, t): &(usize, &Tri)| !(split && t.finish == crate::finish::PLAN_MARK);
+        let all = faces[0].par_iter().chain(faces[1].par_iter()).enumerate().with_min_len(4096).filter(shown);
         all.flat_map_iter(|x| one(x).into_iter().flatten()).partition(|f| !clear(f))
     }
 }
