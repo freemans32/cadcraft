@@ -83,6 +83,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let Ok(mut st) = state.lock() else { return };
     let mut select: Option<cadcraft_doc::Handle> = None;
     let tool = crate::detach::Tool { key: "view3d", title: crate::tl!("3D View").to_string(), size: egui::vec2(800.0, 560.0), raise: false, scroll: false };
+    let animate = app.shows_animations();
     let mut detached = std::mem::take(&mut app.detached);
     crate::detach::show(&mut detached, ctx, tool, open, |ui| {
         let Ok(doc) = app.session.doc() else {
@@ -142,11 +143,9 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         } else if resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) {
             cam.pan(f64::from(d.x) * ppp, f64::from(d.y) * ppp);
         }
-        if resp.hovered() {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                cam.zoom((f64::from(scroll) / 200.0).exp());
-            }
+        let zoom = if resp.hovered() { crate::main3d::wheel_zoom(ui, animate) } else { 1.0 };
+        if zoom != 1.0 {
+            cam.zoom(zoom);
         }
         // Moved by hand on its way: it stays with the hand.
         if cam != before {
@@ -154,7 +153,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         }
         st.cam = Some(if st.glide.is_some() { goal } else { cam });
         // While the view moves, a quarter of the pixels: four times faster, sharp again when it stops.
-        let moving = st.glide.is_some() || resp.dragged() || (resp.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.0));
+        let moving = st.glide.is_some() || resp.dragged() || zoom != 1.0;
         let size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
         let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
         let style = st.style;

@@ -767,7 +767,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
 
     let with_cube = app.ui.show_viewcube;
     let on_cube = |p: Pos2| with_cube && p.distance(cube_center(rect)) < CUBE_REACH;
-    let (hover, scroll, shift) = navigate(m, &mut cam, ui, rect, resp, ppp, on_cube);
+    let zoom = wheel_zoom(ui, app.shows_animations());
+    let (hover, shift) = navigate(m, &mut cam, ui, rect, resp, (ppp, zoom), on_cube);
     // Moved by hand on its way: it stays with the hand.
     if cam != before {
         m.glide = None;
@@ -776,7 +777,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     m.shown = Some(cam);
 
     // ---------- picture ----------
-    let moving = m.glide.is_some() || resp.dragged() || (hover.is_some() && scroll != 0.0);
+    let moving = m.glide.is_some() || resp.dragged() || (hover.is_some() && zoom != 1.0);
     let shown_size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
     let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
     let sel = app.session.selection();
@@ -1033,9 +1034,9 @@ fn navigate(
     ui: &egui::Ui,
     rect: Rect,
     resp: &egui::Response,
-    ppp: f64,
+    (ppp, zoom): (f64, f64),
     on_cube: impl Fn(Pos2) -> bool,
-) -> (Option<Pos2>, f32, bool) {
+) -> (Option<Pos2>, bool) {
     let hover = resp.hover_pos().filter(|p| rect.contains(*p));
     let d = resp.drag_delta();
     if resp.drag_started_by(egui::PointerButton::Primary) {
@@ -1050,19 +1051,25 @@ fn navigate(
     if !resp.dragged() {
         m.cube_drag = false;
     }
-    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
     if let Some(at) = hover
-        && scroll != 0.0
+        && zoom != 1.0
     {
         // The point under the pointer stays there.
-        let f = (f64::from(scroll) / 200.0).exp();
+        let f = zoom;
         let (_, right, up) = cam.axes();
         let (dx, dy) = (f64::from(at.x - rect.center().x) * ppp, f64::from(rect.center().y - at.y) * ppp);
         let k = 1.0 / cam.scale - 1.0 / (cam.scale * f);
         cam.target = cam.target + right * (dx * k) + up * (dy * k);
         cam.zoom(f);
     }
-    (hover, scroll, shift)
+    (hover, shift)
+}
+
+/// How much this frame's wheel, two-finger scroll or pinch zooms: above 1 closer. A pinch, and in a
+/// browser that of a trackpad too, comes as a zoom and not as a scroll.
+pub(crate) fn wheel_zoom(ui: &egui::Ui, animate: bool) -> f64 {
+    let opts = ui.ctx().options(|o| o.input_options);
+    ui.input(|i| (f64::from(i.smooth_scroll_delta.y) / 200.0).exp() * f64::from(crate::animation::zoom_delta(i, &opts, animate)))
 }
 
 /// The object at pixel (`x`, `y`): a line or a text within `reach` pixels before the face it is
