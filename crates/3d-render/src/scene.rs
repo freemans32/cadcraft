@@ -26,7 +26,7 @@ use cadcraft_doc::{
     ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
     pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
 };
-use cadcraft_geom::{Bounds2, Mat4, Vec2, Vec3};
+use cadcraft_geom::{point_in_polygon, Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
 use rayon::prelude::*;
 
@@ -229,6 +229,8 @@ pub(crate) struct Looks {
     pub mounts: Mounts,
     /// The cable trays.
     trays: Vec<Tray>,
+    /// The rooms given a wall finish of their own: floor, outline, finish.
+    rooms: Vec<(i64, Vec<Vec2>, u8)>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -328,7 +330,17 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d) };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), rooms: Vec::new() };
+        looks.rooms = d
+            .model
+            .iter()
+            .filter_map(|e| {
+                let EntityKind::Insert(i) = &e.kind else { return None };
+                let finish = finish::chosen(&e.common.xdata, Place::InteriorWall)?;
+                let place = wall_place(i);
+                Some((storey(floor_of(d, e)), cadcraft_doc::space_of(e)?.outline.iter().map(|p| place.to_world(*p)).collect(), finish))
+            })
+            .collect();
         for (p, a, b) in d.model.iter().filter_map(|e| d.duct_ends(e.handle)).filter(|r| r.0.shape == cadcraft_doc::DuctShape::Rectangular) {
             looks.joined.extend([a, b].map(|at| (at, p.width_mm, p.height_mm)));
         }
@@ -1187,6 +1199,11 @@ impl Scene {
                 (n, if grid.is_some_and(|g| g.seen(f, t, n) > 0.3) { outer } else { inner })
             };
             let faces = [made(quad[0], quad[1], first), made(quad[3], quad[2], last)];
+            // A face running past several rooms is cut where one with a finish of its own begins or ends.
+            let rooms: Vec<_> = looks.rooms.iter().filter(|r| r.0 == storey(floor_of(d, e))).collect();
+            let mut splits: Vec<f64> = rooms.iter().flat_map(|r| r.1.iter().map(|p| dir.dot(*p - a))).filter(|t| *t > 0.0 && *t < len).collect();
+            splits.sort_by(f64::total_cmp);
+            splits.dedup_by(|x, y| (*x - *y).abs() < len * 1e-6);
             let (t0, s0) = (self.tris.len(), self.segs.len());
             let quad = quad.to_vec();
             // The band of the piece from `t0` to `t1` along it (cut square where that is not an end).
@@ -1204,7 +1221,7 @@ impl Scene {
             let mut cuts: Vec<(f64, f64, f64, f64)> = openings.iter().filter(|o| o.0 == seg).map(|o| (o.1, o.2, o.3, o.4)).collect();
             cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
             // Where bands meet, no edge up the wall: only the openings' jambs, from sill to head.
-            let ends: Vec<f64> = cuts.iter().flat_map(|c| [c.0, c.1]).collect();
+            let ends: Vec<f64> = cuts.iter().flat_map(|c| [c.0, c.1]).chain(splits.iter().copied()).collect();
             let eps = len * 1e-9 + 1e-9;
             let seam = |p: Vec2| {
                 let t = dir.dot(p - a);
@@ -1213,8 +1230,12 @@ impl Scene {
             let glass = w.style.glazed_above_mm.map(|g| w.units.to_units(g)).filter(|g| *g < top).unwrap_or(top);
             let glazing = Glazing { start: a + across * (middle - a).dot(across), dir, thick: w.thickness(), mm: w.units.mm_per_unit };
             let band = |s: &mut Scene, t0: f64, t1: f64, z0: f64, z1: f64| {
-                s.prism_cut(&span(t0, t1), &[], (z0, z1.min(glass)), k, h, &seam);
-                s.glazed(&glazing, (t0, t1), (z0.max(glass), z1), k, h);
+                let mut from = t0;
+                for to in splits.iter().copied().filter(|t| *t > t0 && *t < t1).chain([t1]) {
+                    s.prism_cut(&span(from, to), &[], (z0, z1.min(glass)), k, h, &seam);
+                    s.glazed(&glazing, (from, to), (z0.max(glass), z1), k, h);
+                    from = to;
+                }
             };
             let mut at = 0.0;
             for &(from, to, sill, head) in &cuts {
@@ -1268,14 +1289,22 @@ impl Scene {
                 s.a.z == s.b.z && (s.a.z == top || s.a.z == 0.0) && seam(s.a.xy()) && seam(s.b.xy()) && (s.b - s.a).xy().dot(dir).abs() < eps
             };
             self.segs.extend(mine.into_iter().filter(|s| !joint(s)));
-            for t in &mut self.tris[t0..] {
-                let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
-                if t.finish == plain && n.z.abs() < 0.5 && Vec2::new(n.x, n.y).dot(across).abs() > 0.7 {
-                    let on = (t.p[0].xy() - middle).dot(across);
-                    if let Some((_, f)) = faces.iter().find(|(way, _)| way.dot(across) * on >= 0.0) {
-                        t.finish = *f;
-                    }
-                }
+            self.paint_faces(t0, plain, (middle, across), &faces, &rooms);
+        }
+    }
+
+    /// Gives the upright triangles of a wall piece, from `t0` on, the finish of the face they are on.
+    fn paint_faces(&mut self, t0: usize, plain: u8, (middle, across): (Vec2, Vec2), faces: &[(Vec2, u8)], rooms: &[&(i64, Vec<Vec2>, u8)]) {
+        for t in &mut self.tris[t0..] {
+            let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
+            if t.finish != plain || n.z.abs() >= 0.5 || Vec2::new(n.x, n.y).dot(across).abs() <= 0.7 {
+                continue;
+            }
+            let on = (t.p[0].xy() - middle).dot(across);
+            if let Some((way, f)) = faces.iter().find(|(way, _)| way.dot(across) * on >= 0.0) {
+                // Just off the face, in the room it looks into.
+                let off = (t.p[0] + t.p[1] + t.p[2]).xy() / 3.0 + *way * (50.0 / self.mm_per_unit);
+                t.finish = rooms.iter().find(|r| point_in_polygon(&r.1, off)).map_or(*f, |r| r.2);
             }
         }
     }
@@ -1295,7 +1324,9 @@ impl Scene {
     fn room(&mut self, d: &Drawing, e: &Entity, r: &cadcraft_doc::SpaceParams, looks: &Looks) {
         let EntityKind::Insert(i) = &e.kind else { return };
         let place = wall_place(i);
-        let z = floor_of(d, e) - 5.0 / self.mm_per_unit;
+        // A finish chosen for this room is laid over a floor slab; else the slab shows.
+        let lift = if finish::chosen(&e.common.xdata, Place::Floor).is_some() { 2.0 } else { -5.0 };
+        let z = floor_of(d, e) + lift / self.mm_per_unit;
         let finish = looks.on(e, Place::Floor);
         let outline: Vec<Vec2> = r.outline.iter().map(|p| place.to_world(*p)).collect();
         for t in triangulate_evenodd(&[outline]).as_chunks::<3>().0 {

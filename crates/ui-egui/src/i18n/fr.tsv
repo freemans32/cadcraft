@@ -5316,6 +5316,7 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Asphalt	Enrobé
 	Grass	Gazon
 	Click a sample: the whole drawing takes it. To finish only some objects, select them first.	Cliquez un échantillon : tout le dessin le prend. Pour quelques objets seulement, sélectionnez-les d'abord.
+	A selected room takes a floor and wall finish of its own.	Une pièce sélectionnée reçoit son propre revêtement de sol et de murs.
 	Click a sample: the {n} selected objects take it.	Cliquez un échantillon : les {n} objets sélectionnés le prennent.
 	The finishes show in the realistic style.	Les matières se voient dans le style réaliste.
 	Show it	L'afficher

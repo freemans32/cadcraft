@@ -1439,3 +1439,51 @@ fn a_floor_slab_switched_off_leaves_no_floor_to_hide_the_ceiling() {
     d.model.modify(slab, |e| e.common.visible = false);
     assert!(Scene::of_model(&d).floors.is_empty());
 }
+
+#[test]
+fn a_room_given_finishes_of_its_own_keeps_them_to_itself() {
+    use crate::finish::{Place, of, with_finish};
+    use cadcraft_doc::{HvacUnits, RoomUse, SlabKind, SlabParams, SpaceParams, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let mut d = Drawing::new_metric();
+    // One wall runs past two rooms, over one floor slab.
+    let wall = WallParams {
+        style: standard_wall_styles().remove(0),
+        path: vec![Vec2::ZERO, Vec2::new(8000.0, 0.0)],
+        closed: false,
+        bulges: Vec::new(),
+        justification: WallJustification::Center,
+        height: 2800.0,
+        units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+        joints: Default::default(),
+        start_free: false,
+        end_free: false,
+    };
+    d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+    let rect = |x0: f64, x1: f64| vec![Vec2::new(x0, 150.0), Vec2::new(x1, 150.0), Vec2::new(x1, 3000.0), Vec2::new(x0, 3000.0)];
+    d.add_slab(&Space::Model, Common::default(), SlabParams::new("D1", SlabKind::Floor, rect(0.0, 8000.0), HvacUnits { mm_per_unit: 1.0 })).unwrap();
+    let room = SpaceParams {
+        name: "A".into(),
+        room: RoomUse::Office,
+        occupants: 1,
+        collective: true,
+        flow_m3h: None,
+        outline: rect(0.0, 4000.0),
+        void_height_mm: None,
+        label_height_mm: 250.0,
+        label_at: None,
+        units: HvacUnits { mm_per_unit: 1.0 },
+        options: Default::default(),
+    };
+    let room = d.add_space(&Space::Model, Common::default(), room).unwrap();
+    let red = of("brick");
+    d.modify_entity(room, |e| {
+        e.common.xdata = with_finish(&e.common.xdata, Place::InteriorWall, Some("brick"));
+        e.common.xdata = with_finish(&e.common.xdata, Place::Floor, Some("oak"));
+    })
+    .unwrap();
+    let s = Scene::of_model(&d);
+    let bricked: Vec<_> = s.tris.iter().filter(|t| t.finish == red).collect();
+    assert!(!bricked.is_empty());
+    assert!(bricked.iter().all(|t| t.p.iter().all(|p| p.x < 4100.0 && p.y > 0.0)));
+    assert!(s.floors.iter().any(|t| t.finish == of("oak") && t.p[0].z > 0.0));
+}

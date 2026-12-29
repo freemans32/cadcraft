@@ -51,6 +51,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
         } else {
             crate::tf!("Click a sample: the {n} selected objects take it.", n = selected.len())
         });
+        ui.weak(crate::tl!("A selected room takes a floor and wall finish of its own."));
         if !realistic {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(crate::tl!("The finishes show in the realistic style."));

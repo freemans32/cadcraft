@@ -418,6 +418,48 @@ impl Kit<'_> {
 
     // ---------- air conditioning, heat pumps, racks ----------
 
+    /// A low box blowing forward: its fans on the front, one over the other on a tall one.
+    fn front_blowing(&mut self, q: &EquipmentParams, (hx, hy, h): (f64, f64, f64)) {
+        use EquipmentKind as K;
+        let (x, y) = ((-hx, hx), (-hy, hy));
+        let foot = h * 0.05;
+        self.feet(x, y, foot);
+        let face = -hy + hy * 0.12;
+        self.block(x, (face, hy), (foot, h), Of::Case);
+        self.louvre((-hx * 0.92, hx * 0.92), (foot + h * 0.06, h * 0.94), hy, 1.0, true, 1e9);
+        let n = q.fans.max(1) as usize;
+        let stacked = n > 1 && h > q.length_mm * 0.9;
+        let (cols, rows) = if stacked { (1, n) } else { (n, 1) };
+        // The room to the right of the fans holds the compressor and the connections.
+        let (wide, high) = (2.0 * hx * 0.76, h * 0.92 - foot);
+        let r = 0.45 * (wide / cols as f64).min(high / rows as f64);
+        for k in 0..n {
+            let (col, row) = if stacked { (0, k) } else { (k, 0) };
+            let cx = -hx + 2.0 * hx * 0.02 + (col as f64 + 0.5) * wide / cols as f64;
+            let cz = foot + h * 0.03 + (row as f64 + 0.5) * high / rows as f64;
+            self.fan((cx, 0.0, cz), Axis::Y, face - 1.0, -hy, r);
+            // A VRF's fans are behind flat guard bars.
+            if q.kind == K::VrfOutdoor {
+                for i in -2..=2 {
+                    let z = cz + f64::from(i) * r * 0.36;
+                    self.block((cx - r, cx + r), (-hy - 4.0, -hy), (z - 4.0, z + 4.0), Of::Dark);
+                }
+            }
+        }
+        // Its service door: the full height on a VRF, which also has a cap and a base band; half of it on a split.
+        let door = if q.kind == K::VrfOutdoor {
+            self.block(x, (face - 14.0, hy), (h * 0.965, h), Of::Case);
+            self.block(x, (face - 14.0, face), (foot, foot + h * 0.05), Of::Case);
+            0.95
+        } else {
+            0.45
+        };
+        self.block((hx * 0.62, hx * 0.98), (face - 6.0, face), (foot + h * 0.05, h * door), Of::Case);
+        if q.kind == K::HeatPumpMonobloc {
+            self.water_stubs((hx, hy, h));
+        }
+    }
+
     pub fn equipment(&mut self, q: &EquipmentParams) {
         use EquipmentKind as K;
         if let Some(c) = &q.water {
@@ -443,28 +485,7 @@ impl Kit<'_> {
             }
             // A narrow VRF unit blows forward too, the compact one and the tall one with two fans.
             K::VrfOutdoor | K::SplitOutdoor | K::HeatPumpSplit | K::HeatPumpMonobloc | K::CondensingUnit => {
-                // A low box blowing forward: its fans on the front, one over the other on a tall one.
-                let foot = h * 0.05;
-                self.feet(x, y, foot);
-                let face = -hy + hy * 0.12;
-                self.block(x, (face, hy), (foot, h), Of::Case);
-                self.louvre((-hx * 0.92, hx * 0.92), (foot + h * 0.06, h * 0.94), hy, 1.0, true, 1e9);
-                let n = q.fans.max(1) as usize;
-                let stacked = n > 1 && h > q.length_mm * 0.9;
-                let (cols, rows) = if stacked { (1, n) } else { (n, 1) };
-                // The room to the right of the fans holds the compressor and the connections.
-                let (wide, high) = (2.0 * hx * 0.76, h * 0.92 - foot);
-                let r = 0.45 * (wide / cols as f64).min(high / rows as f64);
-                for k in 0..n {
-                    let (col, row) = if stacked { (0, k) } else { (k, 0) };
-                    let cx = -hx + 2.0 * hx * 0.02 + (col as f64 + 0.5) * wide / cols as f64;
-                    let cz = foot + h * 0.03 + (row as f64 + 0.5) * high / rows as f64;
-                    self.fan((cx, 0.0, cz), Axis::Y, face - 1.0, -hy, r);
-                }
-                self.block((hx * 0.62, hx * 0.98), (face - 6.0, face), (foot + h * 0.05, h * 0.45), Of::Case);
-                if q.kind == K::HeatPumpMonobloc {
-                    self.water_stubs((hx, hy, h));
-                }
+                self.front_blowing(q, (hx, hy, h));
             }
             K::UnitCooler => self.unit_cooler(q),
             K::Cassette => {
