@@ -542,6 +542,17 @@ fn paste_into_buffer(buffer: &mut String, text: &str) {
 /// hostile text payload is cloned or normalised.
 pub(crate) const MAX_PASTED_BUFFER_BYTES: usize = 64 * 1024;
 
+/// Tab sends the distance typed to the other side of the opening, else changes the justification or the insertion point of what is
+/// being placed; Shift+Tab (and Tab where there is nothing to change) go round the snaps and the like.
+fn tab_key(app: &mut CadApp, shift: bool) {
+    if !shift && crate::side_dyn::tab(app) {
+        return;
+    }
+    if shift || !app.cmd.buffer.is_empty() || !app.session.cycle_alignment() {
+        tab(app);
+    }
+}
+
 /// Handle keyboard input destined for the command line (with nothing or the drawing focused).
 /// While Tools ▸ Shortcuts records a key, every key is the recorder's, drawn later in the pass.
 /// While the MTEXT editor is open every key is the editor's: a line entered here would replace the
@@ -721,13 +732,7 @@ pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {
                     }
                 }
                 Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End if !modifiers.any() => app.cmd.move_caret(key),
-                // Tab changes the justification or the insertion point of what is being placed; Shift+Tab
-                // (and Tab where there is nothing to change) go round the snaps and the like.
-                Key::Tab => {
-                    if modifiers.shift || !app.cmd.buffer.is_empty() || !app.session.cycle_alignment() {
-                        tab(app);
-                    }
-                }
+                Key::Tab => tab_key(app, modifiers.shift),
                 Key::Delete => forward_delete(app, repeat, modifiers),
                 _ => {}
             },
@@ -814,6 +819,9 @@ fn escape_with(app: &mut CadApp, may_cancel_open: bool) {
     if only_the_opens && app.cancel_opening() {
         return;
     }
+    if crate::side_dyn::clear(app) {
+        return;
+    }
     app.paste.cancel();
     app.cmd.clear_entry();
     app.cmd.preedit.clear();
@@ -823,7 +831,7 @@ fn escape_with(app: &mut CadApp, may_cancel_open: bool) {
 pub fn submit(app: &mut CadApp) {
     app.cmd.preedit.clear();
     // Grip dimensional input: the typed lengths and angles place the grip.
-    if crate::grip_dyn::submit(app) {
+    if crate::grip_dyn::submit(app) || crate::side_dyn::submit(app) {
         return;
     }
     // Dynamic Input: a split entry (`40,30`, `40<90`, `40,`) is completed from the cursor and

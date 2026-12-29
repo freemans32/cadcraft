@@ -3,7 +3,7 @@
 use cadcraft_doc::{HeldRun, RunSupports, SupportKind};
 use serde_json::{Value, json};
 
-use super::{Action, VARIES, choice, elec_number, prop_row, read_only, shared};
+use super::{Action, VARIES, choice, elec_number, lengths, prop_row, read_only, shared};
 
 const CMD: &str = "supports";
 const KINDS: [(&str, &str); 4] = [("none", "None"), ("trapeze", "Trapeze hanger"), ("clamp", "Pipe clamp on a rod"), ("bracket", "Wall bracket")];
@@ -35,8 +35,8 @@ pub(super) fn support_rows(
         action,
     );
     if all.iter().any(|s| s.spacing_mm.is_none()) {
-        let m = run.starting_spacing_mm() / 1000.0;
-        prop_row(ui, "Spacing used", |ui| read_only(ui, &crate::tf!("{m} m, to be confirmed", m = m)));
+        let length = lengths::with_unit(ui, run.starting_spacing_mm());
+        prop_row(ui, "Spacing used", |ui| read_only(ui, &crate::tf!("{length}, to be confirmed", length = length)));
     }
     if all.iter().any(|s| s.kind == SupportKind::Bracket) {
         prop_row(ui, "Bracket on the other side", |ui| {

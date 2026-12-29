@@ -326,3 +326,54 @@ fn tab_changes_the_point_of_a_part_the_cursor_holds() {
     }
     assert!((x_of(&s) - centred).abs() > 1.0, "the part keeps its centre on the cursor whatever Tab says");
 }
+
+#[test]
+fn a_pre_insulated_coil_adds_no_lagging_and_stops_at_seven_eighths() {
+    let mut s = metric();
+    let r = s
+        .execute("pipeadd", &json!({"points": [[0, 0], [4000, 0]], "service": "refrigerantPair", "dn": "3/8", "gas": "5/8", "insulation": 9}))
+        .unwrap();
+    let lagged = |s: &cadcraft_engine::Session| s.doc().unwrap().takeoff("").unwrap().pipes.iter().map(|q| q.insulation_m2).sum::<f64>();
+    assert!(lagged(&s) > 0.0);
+    let h = r["handles"][0].clone();
+    s.execute("pipeedit", &json!({"handle": h, "preInsulated": true})).unwrap();
+    assert_eq!(lagged(&s), 0.0);
+    assert!(s.execute("pipeedit", &json!({"handle": h, "gas": "1 1/8", "preInsulated": true})).is_err());
+}
+
+#[test]
+fn press_tube_comes_in_bars_joined_by_couplings() {
+    let mut s = metric();
+    for material in ["stainlessPress", "multilayer"] {
+        s.execute("pipeadd", &json!({"points": [[0, 0], [14000, 0]], "service": "hotWater", "material": material})).unwrap();
+    }
+    let t = s.doc().unwrap().takeoff("").unwrap();
+    let couplings: Vec<_> = t.fittings.iter().filter(|f| f.name == "Sleeve").collect();
+    assert_eq!(couplings.len(), 1, "{:?}", t.fittings);
+    assert_eq!((couplings[0].count, couplings[0].size.starts_with("Inox")), (2, true), "{couplings:?}");
+}
+
+#[test]
+fn a_joint_is_lagged_as_its_pipe_or_as_typed_and_its_shell_is_counted() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    s.execute("pipeadd", &json!({ "points": [[0, 0], [5000, 0]], "service": "refrigerantPair", "insulation": 13 })).unwrap();
+    let add = |s: &mut Session, p: serde_json::Value| Handle::parse_hex(s.execute("pipepartadd", &p).unwrap()["handle"].as_str().unwrap()).unwrap();
+    let joint = add(&mut s, json!({ "at": [2500, 0], "kind": "refnetJoint" }));
+    let header = add(&mut s, json!({ "at": [0, 3000], "kind": "refnetHeader" }));
+    let valve = add(&mut s, json!({ "at": [0, 6000], "kind": "isolationValve" }));
+    assert_eq!((part(&s, joint).insulation_mm, part(&s, header).insulation_mm), (13.0, 0.0));
+    let shells = |s: &Session| {
+        let t = s.doc().unwrap().takeoff("").unwrap();
+        t.parts.iter().filter(|c| c.name.starts_with("Insulation shell")).map(|c| (c.size.clone(), c.count)).collect::<Vec<_>>()
+    };
+    assert_eq!(shells(&s), [("13 mm".to_string(), 1)]);
+    s.execute("pipepartedit", &json!({ "handles": [joint.hex(), header.hex()], "insulation": 19 })).unwrap();
+    assert_eq!(shells(&s), [("19 mm".to_string(), 1), ("19 mm".to_string(), 1)]);
+    // Another model keeps it, 0 takes it off, and a valve has none.
+    s.execute("pipepartedit", &json!({ "handle": joint.hex(), "model": "Refrigerant Y joint, index 290 to 640" })).unwrap();
+    assert_eq!(part(&s, joint).insulation_mm, 19.0);
+    s.execute("pipepartedit", &json!({ "handles": [joint.hex(), header.hex()], "insulation": 0 })).unwrap();
+    assert!(shells(&s).is_empty());
+    assert!(s.execute("pipepartedit", &json!({ "handle": valve.hex(), "insulation": 19 })).is_err());
+}

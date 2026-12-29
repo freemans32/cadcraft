@@ -62,6 +62,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "wallstyles" => crate::wallstyledlg::dialog(app, ctx, &mut open),
         "titleblock" => crate::titleblockdlg::dialog(app, ctx, &mut open),
         "charts" => crate::chartsdlg::dialog(app, ctx, &mut open),
+        "toolsearch" => crate::toolsearch::dialog(app, ctx, &mut open),
         "quantities" => crate::quantitiesdlg::dialog(app, ctx, &mut open),
         "checks" => crate::checksdlg::dialog(app, ctx, &mut open),
         "heatload" => crate::heatloaddlg::dialog(app, ctx, &mut open),

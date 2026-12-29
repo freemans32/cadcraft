@@ -81,6 +81,24 @@ fn terminals_and_luminaires_go_to_the_centre_of_the_ceiling_tile_when_asked() {
 }
 
 #[test]
+fn by_hand_and_when_moved_a_square_face_takes_the_place_of_a_tile() {
+    let mut s = metric();
+    s.execute("ceilingadd", &json!({"points": [[1000, 500], [4000, 500], [4000, 2900], [1000, 2900]]})).unwrap();
+    s.cmdline("elecdeviceadd").unwrap();
+    s.cmdline("Type").unwrap();
+    s.cmdline("recessedLight600x600").unwrap();
+    s.cmdline("1100,600").unwrap();
+    s.cmdline("").unwrap();
+    let light = s.doc().unwrap().model.iter().find(|e| cadcraft_doc::device_of(e).is_some()).unwrap().handle;
+    assert!(at(&s, light).near(Vec2::new(1300.0, 800.0), 1e-9), "{:?}", at(&s, light));
+    s.execute("move", &json!({"handles": [light.hex()], "delta": [1450, 750]})).unwrap();
+    assert!(at(&s, light).near(Vec2::new(2500.0, 1400.0), 1e-9), "{:?}", at(&s, light));
+    // Moved out of the ceiling, it goes where it is put.
+    s.execute("move", &json!({"handles": [light.hex()], "delta": [5000, 17]})).unwrap();
+    assert!(at(&s, light).near(Vec2::new(7500.0, 1417.0), 1e-9), "{:?}", at(&s, light));
+}
+
+#[test]
 fn a_stair_has_its_risers_and_says_when_it_is_uncomfortable_and_is_edited() {
     let mut s = metric();
     let r = s.execute("stairadd", &json!({"at": [0, 0], "angle": 90, "rise": 3000, "name": "Escalier A"})).unwrap();
@@ -458,4 +476,20 @@ fn what_is_hung_goes_with_the_false_ceiling() {
 
     s.execute("designedit", &json!({"handle": c, "elevation": 2.6})).unwrap();
     assert!(cadcraft_doc::laid_ducts(s.doc().unwrap())[&hd(&duct["handles"][0])] > 2600.0);
+}
+
+#[test]
+fn lighting_cables_are_drawn_as_dashed_arcs_and_keep_their_length() {
+    let mut s = metric();
+    let add = |s: &mut Session, usage: &str| {
+        let r = s.execute("cableadd", &json!({"points": [[0, 0], [2000, 0]], "usage": usage})).unwrap();
+        hd(&r["handles"][0])
+    };
+    let lit = add(&mut s, "lighting");
+    let power = add(&mut s, "power");
+    let cable = |s: &Session, h| cadcraft_doc::cable_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
+    assert!(cable(&s, lit).arc && !cable(&s, power).arc);
+    assert!((cable(&s, lit).length_m() - cable(&s, power).length_m()).abs() < 1e-9);
+    s.execute("elecedit", &json!({"handles": [lit.hex()], "arc": false})).unwrap();
+    assert!(!cable(&s, lit).arc);
 }

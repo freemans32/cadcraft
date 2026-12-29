@@ -45,19 +45,22 @@ fn table(title: &'static str, head: &[&str], rows: Vec<Vec<String>>) -> Table {
     Table { title, head: head.iter().map(|h| (*h).to_string()).collect(), rows }
 }
 
-fn refrigerant_pages() -> Vec<Page> {
-    let hp_main = HP_MAIN.iter().map(|r| vec![format!("≤ {}", r.0), mm(r.1), mm(r.2)]).collect();
-    let hp_branch = HP_BRANCH.iter().map(|r| vec![bound(r.0), mm(r.1), mm(r.2)]).collect();
-    let unit = UNIT_LINK.iter().map(|r| vec![format!("≤ {}", r.0), mm(r.1), mm(r.2)]).collect();
-    let boxes = BOX_LINK.iter().map(|r| vec![format!("≤ {}", r.0), mm(r.1), mm(r.2)]).collect();
-    let hr_main = HR_MAIN.iter().map(|r| vec![format!("≤ {}", r.0), mm(r.1), mm(r.2), mm(r.3)]).collect();
-    let hr_branch = HR_BRANCH.iter().map(|r| vec![bound(r.0), mm(r.1), mm(r.2), mm(r.3)]).collect();
-    let wall = MIN_WALL.iter().map(|r| vec![format!("≤ {}", r.0), format!("{:.2}", r.1)]).collect();
+/// The refrigerant charts, their diameters in inches (as the trade speaks them) or in millimetres.
+fn refrigerant_pages(in_mm: bool) -> Vec<Page> {
+    // A table of the sizing tools rounds 9.52 to 9.5: the label finds the tube again.
+    let d = |v: f64| if in_mm { mm(v) } else { cadcraft_doc::refrigerant_size_label(v) };
+    let hp_main = HP_MAIN.iter().map(|r| vec![format!("≤ {}", r.0), d(r.1), d(r.2)]).collect();
+    let hp_branch = HP_BRANCH.iter().map(|r| vec![bound(r.0), d(r.1), d(r.2)]).collect();
+    let unit = UNIT_LINK.iter().map(|r| vec![format!("≤ {}", r.0), d(r.1), d(r.2)]).collect();
+    let boxes = BOX_LINK.iter().map(|r| vec![format!("≤ {}", r.0), d(r.1), d(r.2)]).collect();
+    let hr_main = HR_MAIN.iter().map(|r| vec![format!("≤ {}", r.0), d(r.1), d(r.2), d(r.3)]).collect();
+    let hr_branch = HR_BRANCH.iter().map(|r| vec![bound(r.0), d(r.1), d(r.2), d(r.3)]).collect();
+    let wall = MIN_WALL.iter().map(|r| vec![format!("≤ {}", d(r.0)), format!("{:.2}", r.1)]).collect();
     vec![
         Page {
             name: "Refrigerant, heat pump (2 pipes)",
             intro: &[
-                "Two pipes: liquid and gas, copper, outer diameters in mm (inch sizes are the same pipes: 6.4 = 1/4, 9.5 = 3/8, 12.7 = 1/2, 15.9 = 5/8, 19.1 = 3/4).",
+                "Two pipes: liquid and gas, copper. Diameters are outer ones; the same pipe in millimetres and inches: 6.4 = 1/4, 9.5 = 3/8, 12.7 = 1/2, 15.9 = 5/8, 19.1 = 3/4.",
                 "A, B, C: from the outdoor unit to the first branch, by the total capacity of the outdoor units (HP).",
                 "D: between branches, by the capacity index of everything downstream (about ten times the cooling kW); never larger than the pipe A.",
                 "E: into one indoor unit, the connection size of that unit. F, G: a branch-selector box and the units behind it.",
@@ -88,7 +91,7 @@ fn refrigerant_pages() -> Vec<Page> {
                 "A branch kit on a box takes at most 5 units and an index of 140 (250 when it joins two outlets). The Check Refrigerant tool tests this.",
                 "The check does not size the links yet: it only reports what exceeds these limits.",
             ],
-            tables: vec![table("Minimal wall thickness", &["Pipe ⌀ (mm)", "Wall (mm)"], wall)],
+            tables: vec![table("Minimal wall thickness", &["Pipe ⌀", "Wall (mm)"], wall)],
         },
     ]
 }
@@ -292,8 +295,8 @@ fn electrical_pages() -> Vec<Page> {
 }
 
 /// Every chart of the window, in order.
-pub fn pages() -> Vec<Page> {
-    let mut v = refrigerant_pages();
+pub fn pages(in_mm: bool) -> Vec<Page> {
+    let mut v = refrigerant_pages(in_mm);
     v.push(water_page());
     v.push(condensate_page());
     v.push(air_page());
@@ -312,7 +315,8 @@ pub fn open(app: &mut CadApp) {
 
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let st = app.charts_dlg.get_or_insert_with(ChartsState::default);
-    let pages = pages();
+    let mut in_mm = app.ui.chart_mm;
+    let pages = pages(in_mm);
     st.page = st.page.min(pages.len().saturating_sub(1));
     let raise = std::mem::take(&mut st.raise);
     let tool = crate::detach::Tool { key: "charts", title: crate::tl!("Design Charts").to_string(), size: vec2(720.0, 520.0), raise, scroll: false };
@@ -326,6 +330,13 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         });
         ui.separator();
         let Some(page) = pages.get(st.page) else { return };
+        if page.name.starts_with("Refrigerant") {
+            ui.horizontal(|ui| {
+                ui.label(crate::tl!("Diameters"));
+                ui.radio_value(&mut in_mm, false, crate::tl!("Inches"));
+                ui.radio_value(&mut in_mm, true, crate::tl!("Millimetres"));
+            });
+        }
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             for line in page.intro {
                 ui.label(crate::i18n::t(line));
@@ -348,6 +359,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
             }
         });
     });
+    app.ui.chart_mm = in_mm;
 }
 
 #[cfg(test)]
@@ -356,7 +368,7 @@ mod tests {
 
     #[test]
     fn every_table_is_rectangular_and_filled() {
-        for p in pages() {
+        for p in pages(false) {
             assert!(!p.intro.is_empty() && !p.tables.is_empty(), "{}", p.name);
             for t in &p.tables {
                 assert!(!t.rows.is_empty(), "{}: {}", p.name, t.title);
@@ -368,7 +380,7 @@ mod tests {
     /// The rectangular chart lists the most used sizes with the flow of each at the usual velocities, from the same functions the sizing tools call.
     #[test]
     fn the_rectangular_chart_gives_the_flow_of_each_size() {
-        let page = pages().into_iter().find(|p| p.name == "Rectangular ducts").expect("the chart is there");
+        let page = pages(false).into_iter().find(|p| p.name == "Rectangular ducts").expect("the chart is there");
         let rows = &page.tables[0].rows;
         assert_eq!(rows.len(), COMMON_RECT_MM.len());
         // 400 x 200 mm is 0.08 m²: 0.08 x 5 m/s x 3600 = 1440 m³/h at 5 m/s, 864 at 3 m/s and 2304 at 8 m/s.
@@ -380,7 +392,14 @@ mod tests {
             assert!(q.windows(2).all(|w| w[0] < w[1]), "{r:?}");
         }
         // The charts are on the HVAC tab only (a row elsewhere would be a second way in to the same window).
-        assert!(pages().iter().filter(|p| p.name == "Rectangular ducts").count() == 1);
+        assert!(pages(false).iter().filter(|p| p.name == "Rectangular ducts").count() == 1);
+    }
+
+    #[test]
+    fn refrigerant_diameters_show_in_inches_or_in_millimetres() {
+        let first = |in_mm| pages(in_mm)[0].tables[0].rows[0][1].clone();
+        assert!(first(false).contains('/'), "{}", first(false));
+        assert!(first(true).parse::<f64>().is_ok(), "{}", first(true));
     }
 
     #[test]

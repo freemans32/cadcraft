@@ -28,13 +28,13 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Pipe"])
             .params(
                 "{points (2 or more; one pipe per segment), service?: chilledWater|hotWater|changeOver|condensate|refrigerantLiquid|refrigerantGas|refrigerantPair (the liquid and the gas lines drawn as one run)|refrigerantTriple (heat recovery: liquid, suction gas and high/low-pressure gas drawn as one run)|wasteWater (EU)|soilWater (EV)|rainWater (EP)|coldWater (EF)|domesticHotWater (ECS)|hotWaterLoop (its return loop; the plumbing sizes are the tube's outer diameter, mm)|naturalGas (GN)|propane (GP)|compressedAir (AC), slope? (% of a drain, written on it), \
-                 leg?: supply|return (the water networks), material?: steel|copper|multilayer (heating, chilled and change-over water; gas and compressed air in steel or copper; default steel), dn? (mm: the nominal diameter of a steel pipe, the outer diameter of a copper or multilayer tube; a refrigerant tube takes its outer diameter in mm or in inches, \"3/8\", \"1 1/8\"; for a pair, the liquid tube), gas? (the gas tube of a link, as dn; for a heat-recovery link, the suction gas), hpGas? (the high/low-pressure gas tube of a heat-recovery link), \
-                 insulation? (mm), altitude? (m, the underside), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
+                 leg?: supply|return (the water networks), material?: steel|copper|multilayer|stainlessPress|zincPress (heating, chilled and change-over water; gas and compressed air in steel or copper; default steel), dn? (mm: the nominal diameter of a steel pipe, the outer diameter of a copper or multilayer tube; a refrigerant tube takes its outer diameter in mm or in inches, \"3/8\", \"1 1/8\"; for a pair, the liquid tube), gas? (the gas tube of a link, as dn; for a heat-recovery link, the suction gas), hpGas? (the high/low-pressure gas tube of a heat-recovery link), \
+                 insulation? (mm), preInsulated? (a refrigerant line in pre-insulated coils, tubes up to 7/8\": nothing lagged on top), altitude? (m, the underside), load? (kW at the free end: the heat input of the appliance for a gas; l/h for a condensate drain, m³/h of free air for compressed air), source? (true: the run starts at the source of its network), \
                  labelHeight? (mm), network? (a name: the pipes are on that network; one connected to a named network takes its name by itself)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(PipeAddM::new(s)))),
         CommandSpec::new("pipesize", "Size Pipes", run_pipesize).menu(&["Draw", "HVAC", "Size Pipes"]).params(
-            "{allLevels? (true: the whole building; default: the current level when there is one), deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2, and 1.5 for domestic water), usage? (house|collective|public|laboratory: how often the fixtures are used, K of the waste water; default collective), tube? (multilayer|copper|pex|pe: what the domestic water runs in, pe for the connection laid outdoors; default multilayer), \
+            "{allLevels? (true: the whole building; default: the current level when there is one), deltaT? ({chilledWater?, hotWater?, changeOver?}: the temperature difference of each water network, K; default 5, 20 and 5), maxVelocity? (m/s; default: by size, 0.7 to 2, and 1.5 for domestic water), usage? (house|collective|public|laboratory: how often the fixtures are used, K of the waste water; default collective), tube? (multilayer|copper|pex|pe|stainless|pvcPressure|cpvc|ppr: what the domestic water runs in, pe for the connection laid outdoors; default multilayer), \
              maxGradient? (Pa/m, default 300), minDn? (mm, default 15 for steel, the smallest tube otherwise), slope? (% of a condensate drain, default 1), \
              gas? ({loss? (mbar allowed from the meter to the last appliance, default 1, to be confirmed), heatingValue? (net, kWh/m³ at 0 °C, natural gas, default 9.5), airPressure? (bar above the atmosphere, default 7), airLoss? (mbar, default 100)}), \
              fittings? ({elbow90?, elbow45?, teeStraight?, teeBranch?, reducer?}: the loss coefficients ζ of the water fittings, default 1, 0.5, 0.5, 1.5 and 0.5, indicative)} → {risers: [{handle, name, lines: [{tag, dn, imposed, load, flowM3h, velocity, incoming}]}] (the lines of the pipe risers, sized for what they carry here: the load of the networks that start in the shaft and `incoming`), networks: [{service, leg, source, totalLoad, totalLoss (kPa from the source to the far end of the most unfavourable run, pipes, parts and fittings), fittingLoss (what of it the fittings lose), critical, glycol ({kind, percent, freezes (°C)} or null), runs: [{handle, dn, load, flowM3h, velocity, gradient, imposed, governing, runLoss, partLoss, parts, fitting (elbow90|elbow45|elbow|teeStraight|teeBranch|reducer: the one the run is entered through, or null), fittingLoss}], warnings}], warnings}: \
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{allLevels? (true: the whole building; default: the current level when there is one)} → {fittings: [{kind, name, at: [x, y], service, leg, size, pipes: [handle]}], counts: {name: n}}: the elbows, tees, crosses, reducers and crossovers read from where the pipes meet and cross",
         ),
         CommandSpec::new("pipeedit", "Edit Pipe", run_pipeedit).params(
-            "{handle | handles, service?, leg?, material? (steel|copper|multilayer: the pipe takes the size of the same bore, unless dn is given), dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), load? (kW, l/h for a condensate drain, or null), \
+            "{handle | handles, service?, leg?, material? (steel|copper|multilayer|stainlessPress|zincPress: the pipe takes the size of the same bore, unless dn is given), dn? (mm, inches for a refrigerant tube, or auto: sizing chooses the size), gas? (mm or inches: the gas tube of a link), hpGas? (the high/low-pressure gas tube of a heat-recovery link), insulation? (mm), altitude? (m or null), load? (kW, l/h for a condensate drain, or null), \
              source? (true or false), network? (a name: it is the name of the whole network of each pipe), slope? (% of a drain, or null), deviceLoss? (kPa: what the device at the free end loses, or the generator on the run that starts at the source; or null), glycol? ({kind: propylene|ethylene, percent: 0 to 60 by mass}, or null: plain water; for the whole network of each pipe), label? (false: the label is not drawn), extra? (m: the run is longer than drawn by this, rises and drops, 0 to 1000), subnetwork? (a name for the runs given, \"\" to take them out: listed with its length in the take-off), subnetworkColour? (#rrggbb for every run of the sub-network, or null: the network's colour)} → {changed}",
         ),
     ]
@@ -227,7 +227,9 @@ fn run_colour_convention(s: &mut Session, p: &Value) -> Result<Value> {
 fn material_param(cmd: &str, p: &Value) -> Result<Option<PipeMaterial>> {
     match p.get("material") {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => serde_json::from_value(v.clone()).map(Some).map_err(|_| bad(cmd, "`material` is steel, copper or multilayer")),
+        Some(v) => {
+            serde_json::from_value(v.clone()).map(Some).map_err(|_| bad(cmd, "`material` is steel, copper, multilayer, stainlessPress or zincPress"))
+        }
     }
 }
 
@@ -270,6 +272,10 @@ pub(super) fn pipeadd_params(s: &Session, p: &Value) -> Result<PipeParams> {
     let mut params = pipe_params(s, &last, number(CMD, p, "labelHeight", 1.0)?.unwrap_or(100.0))?;
     if let Some(a) = altitude_param(CMD, p)? {
         params.level_mm = a;
+    }
+    params.pre_insulated = flag(CMD, p, "preInsulated")?.unwrap_or(false);
+    if params.pre_insulated && !params.fits_coil() {
+        return Err(bad(CMD, "`preInsulated` is for refrigerant tubes up to 7/8\""));
     }
     params.load_kw = number(CMD, p, "load", 0.0)?;
     params.source = flag(CMD, p, "source")?.unwrap_or(false);
@@ -356,6 +362,12 @@ fn run_pipeedit(s: &mut Session, p: &Value) -> Result<Value> {
             pp.gas2_dn_mm = hp_gas.unwrap_or(pp.gas2_dn_mm);
         }
         pp.insulation_mm = insulation.unwrap_or(pp.insulation_mm);
+        if let Some(v) = flag(CMD, p, "preInsulated")? {
+            pp.pre_insulated = v;
+            if v && !pp.fits_coil() {
+                return Err(bad(CMD, "`preInsulated` is for refrigerant tubes up to 7/8\""));
+            }
+        }
         if let Some(i) = slope {
             pp.slope_pct = i;
         }
@@ -481,7 +493,11 @@ pub(super) fn sizing_param(cmd: &str, p: &Value) -> Result<cadcraft_doc::PipeSiz
             "multilayer" => SupplyTube::Multilayer,
             "copper" => SupplyTube::Copper,
             "pex" => SupplyTube::Pex,
-            "pe" => SupplyTube::Pe,
+            "pe" | "pehd" => SupplyTube::Pe,
+            "stainless" | "inox" => SupplyTube::Stainless,
+            "pvcpressure" => SupplyTube::PvcPressure,
+            "cpvc" | "pvcc" | "hta" => SupplyTube::Cpvc,
+            "ppr" | "pp" => SupplyTube::Ppr,
             _ => return Err(super::bad(cmd, "`tube` is multilayer, copper, pex or pe")),
         };
     }

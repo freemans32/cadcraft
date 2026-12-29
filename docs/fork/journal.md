@@ -4,6 +4,28 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 29 décembre
+
+- **Calorifuge des refnets, nourrices et collecteurs** : Propriétés, « Isolant (mm) ». Contour interrompu sur le plan, une coque comptée par pièce au métré ; une pièce posée sur un tuyau isolé en prend l’épaisseur. Paramètre `insulation` de `PIPEPARTADD` et `PIPEPARTEDIT`, donnée `PartParams.insulation_mm`.
+- **Propriétés : une seule unité de longueur, celle du plan** : hauteurs, altitudes, largeurs et longueurs s’affichent et se tapent en mm sur un plan en mm, en m sur un plan en m ; le libellé le dit. Les DN, Ø, sections écrites `400x250`, isolants et épaisseurs de vantail restent en mm. Les commandes gardent leurs unités.
+- **Poser une porte, une fenêtre ou une baie à une cote précise** : curseur sur le mur, tapez la distance au bout gauche ; Tab la fait passer à droite ; Entrée pose, Échap rend la main à la souris. Sans chiffre tapé, Tab tourne toujours l’ouvrant. Les deux cotes provisoires sont dans l’unité du plan.
+- **Groupes extérieurs VRV** : les 4 à 6 CV à un ventilateur s’appellent « VRV compact » et font 460 mm de profondeur (500 avant).
+- **Convertir un plan : « Afficher »** montre de nouveau les seuls murs de l’épaisseur choisie, en couleur, le reste du plan estompé ; un second appui rend tout le plan.
+
+## 27 décembre
+
+- **Câbles d’éclairage en arcs** : un câble d’usage « Éclairage » se trace en arc interrompu d’un point à l’autre (option « Arc » de la commande, case « Tracé en arc » des propriétés). Le métré ne change pas.
+- **Chercher un outil** (Ctrl + Maj + F, menu Outils, ou première ligne des onglets CVC et Architecture) : on tape « cumulus », « prise », « cassette »… Entrée ou clic lance la pose.
+- **Tuyauterie** : inox et acier électrozingué à sertir (15 à 108, un manchon tous les 6 m au métré, avec coudes, tés et réductions) ; en eau sanitaire, inox, PVC pression, PVC-C et PP-R pour le dimensionnement ; le PE s'appelle PEHD. Séries à confirmer sur la fiche du fabricant.
+- **Cuivre frigorifique** : nu à calorifuger ou couronne pré-isolée (tubes jusqu'à 7/8"), dans les propriétés du tube. Au métré, la couronne n'ajoute aucune surface de calorifuge.
+- **Gaine souple isolée = gaine isophonique** (25 ou 50 mm) : au métré, une ligne « isophonique » et **plus aucune surface de calorifuge** pour elle (le métré change).
+- **Groupes VRV étroits à deux ventilateurs** : 4, 5, 6, 8, 10 et 12 CV (900 × 320 × 1345, 940 × 320 × 1430, 940 × 460 × 1615), cotes du tableau en ligne d'un fabricant.
+- **Abaques frigorifiques** : diamètres en pouces (par défaut) ou en millimètres, le choix est gardé.
+- **Faux plafond** : un luminaire 600 × 600, un diffuseur ou une grille à face carrée se cale sur une dalle de la trame (tournée avec elle), à la pose à la souris, au déplacement et à la copie. Les scripts gardent l'option `ceilingSnap`.
+- **TAB à la pose des appareils électriques** : tous (prises, interrupteurs, plafonniers 600 × 600…) se tiennent par le centre, un coin ou le milieu d'un côté du symbole.
+- **Étiquette d'une CTA** : case « Afficher l'étiquette » dans ses propriétés (nom, débits, fiche à côté ; les repères des piquages restent).
+- **Manchon de régulation** : le module à débit constant (repère MR) porte ce nom partout en français.
+
 ## 26 décembre
 
 - **Petites unités intérieures** : 1,7 et 2,2 kW de froid (les tailles « 15 » et « 20 » des systèmes à débit de réfrigérant variable, ce qu'on appelle 1,5 et 2,0) en mural et en cassette 600×600 ; les gainables les avaient déjà. Cotes reprises de la taille voisine.

@@ -726,7 +726,18 @@ impl TerminalAddM {
     fn place_at(&mut self, s: &mut Session, at: &[Vec2], flow: f64, rotation: f64) -> Result<()> {
         let model = choose_model(s.doc()?, &self.last.model, self.last.kind, flow)?;
         let name = model.name.clone();
-        let n = place(s, model, flow, self.last.air, (100.0, None), at, rotation)?.len();
+        // By hand, a square face put in a false ceiling takes the place of a tile (a script asks for it: ceilingSnap).
+        let (space, mut turn) = (s.space(), rotation);
+        let mut seated = at.to_vec();
+        if let Some(face) = model.square_face_mm() {
+            let d = s.doc()?;
+            for p in &mut seated {
+                if let Some(seat) = d.ceiling_seat(&space, *p, rotation, face) {
+                    (*p, turn) = seat;
+                }
+            }
+        }
+        let n = place(s, model, flow, self.last.air, (100.0, None), &seated, turn)?.len();
         s.echo(format!("{n} × {name}, {flow:.0} m³/h"));
         self.remember(s);
         Ok(())
@@ -899,15 +910,17 @@ impl Interactive for TerminalAddM {
             bottom_mm: None,
             units: HvacUnits::of(d),
         };
-        match self.ask {
-            TermAsk::Location => p.preview(self.origin(d, c, 0.0), 0.0),
+        let (at, turn) = match self.ask {
+            TermAsk::Location => (self.origin(d, c, 0.0), 0.0),
             TermAsk::Rotation(at) if !c.near(at, 1e-9) => {
                 let a = (c - at).angle();
-                p.preview(self.origin(d, at, a), a)
+                (self.origin(d, at, a), a)
             }
-            TermAsk::Rotation(at) => p.preview(self.origin(d, at, 0.0), 0.0),
-            _ => Vec::new(),
-        }
+            TermAsk::Rotation(at) => (self.origin(d, at, 0.0), 0.0),
+            _ => return Vec::new(),
+        };
+        let (at, turn) = p.model.square_face_mm().and_then(|face| d.ceiling_seat(&s.space(), at, turn, face)).unwrap_or((at, turn));
+        p.preview(at, turn)
     }
 }
 

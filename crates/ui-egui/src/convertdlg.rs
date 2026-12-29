@@ -19,6 +19,7 @@ pub(crate) use picking::plan_click;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cadcraft_color::Color;
+use cadcraft_geom::Vec2;
 use egui::{RichText, vec2};
 use serde_json::{Value, json};
 
@@ -383,7 +384,9 @@ pub struct ConvertDlgState {
     /// The colours on the plan: each with what it stands for and its number of objects.
     legend: Vec<(egui::Color32, &'static str, usize)>,
     /// The wall pieces of a thickness to show on the drawing, asked by a Show button.
-    show_pieces: Option<Vec<Value>>,
+    show_pieces: Option<Value>,
+    /// The walls of the thickness shown alone on the plan: the axis and the width of each.
+    shown_walls: Vec<(Vec2, Vec2, f64)>,
     /// Whether the drawing already has walls: doors and windows are put on them.
     has_walls: bool,
     pub message: Option<String>,
@@ -1199,7 +1202,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
                             edited = true;
                         }
                         if ui.button(crate::tl!("Show")).on_hover_text(crate::tf!("Select the {t} mm pieces on the drawing", t = key)).clicked() {
-                            st.show_pieces = g["pieces"].as_array().cloned();
+                            st.show_pieces = Some(g.clone());
                         }
                         ui.end_row();
                         // The layers found in the wall, each of a type chosen from the individual layers.
@@ -1378,7 +1381,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     if let Some(run) = shown_run {
         select_run(app, &run);
     }
-    app.canvas.tints.runs = app.convert_dlg.as_ref().map(picking::kept_runs).unwrap_or_default();
+    app.canvas.tints.runs = app.convert_dlg.as_ref().map(|st| [picking::kept_runs(st), st.shown_walls.clone()].concat()).unwrap_or_default();
     if let (Some(e), Some(st)) = (failed, app.convert_dlg.as_mut()) {
         st.fail(e);
     }

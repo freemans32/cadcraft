@@ -20,13 +20,13 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Pipework Part"])
             .params(
                 "{at ([x, y]), model (a name of the library, in English or French; see pipepartmodels) | kind?, name? (the tag; default V1, P2…), rotation? (degrees; default along the pipe it is put on), \
-                 dn? (mm), outlets? (a header or a box: its length follows), volume? (l), power? (kW), height? | length? | width? (mm: the part's H, and L along the pipe and P across), connections?, labelHeight? (mm)} → {handle, name, model}",
+                 dn? (mm), outlets? (a header or a box: its length follows), volume? (l), power? (kW), height? | length? | width? (mm: the part's H, and L along the pipe and P across), connections?, labelHeight? (mm), insulation? (mm, for a Y joint, a header or a manifold; default that of the pipe it is put on)} → {handle, name, model}",
             )
             .interactive(|s| Ok(Box::new(PartAddM::new(s)))),
         CommandSpec::new("pipepartedit", "Edit Pipework Part", run_edit).params(
             "{handle | handles, name?, model?, brand?, dn? (mm or null), outlets?, volume? (l or null), power? (kW or null), flow? (m³/h or null), head? (kPa or null), \
              weight? (kg or null), loss? (kPa at the design flow, or null) | kvs? (m³/h for 1 bar) | equivalentLength? (m of pipe) | zeta? (loss coefficient): the pressure the part \
-             loses in a network, the first given in that order, else the kind's indicative one; connections?, height? (mm or null), length? | width? (mm: L along the pipe, P across); model? a model of the library: the part takes its size, outlets and connections (its tag and its pipe size stay)} → {changed}",
+             loses in a network, the first given in that order, else the kind's indicative one; connections?, insulation? (mm round a Y joint, a header or a manifold, 0 for none), height? (mm or null), length? | width? (mm: L along the pipe, P across); model? a model of the library: the part takes its size, outlets and connections (its tag and its pipe size stay)} → {changed}",
         ),
         CommandSpec::new("refrigerantcheck", "Check Refrigerant", run_check).menu(&["Draw", "HVAC", "Check Refrigerant"]).params(
             "{} → {networks: [{outdoor (an outdoor unit, or the pipe riser the network starts at when its outdoor unit is on another floor), sourceRiser?, risers (the pipe risers it reaches: what the other floors serve is typed on their lines and added to the index), units, index, parts: [{handle, kind, model, units, index, outlets: [{outlet, units, index}], recommended?}], warnings}], unconnected, warnings}: \
@@ -83,6 +83,11 @@ fn clearable(cmd: &str, p: &Value, key: &str) -> Result<Option<Option<f64>>> {
     }
 }
 
+/// The insulation of a joint, mm: 0 takes it off.
+fn insulation_param(cmd: &str, p: &Value) -> Result<Option<f64>> {
+    if p.get("insulation").and_then(Value::as_f64) == Some(0.0) { Ok(Some(0.0)) } else { number(cmd, p, "insulation") }
+}
+
 /// A whole number from a command: `6` or `6.0` (a palette field sends the second).
 fn whole(cmd: &str, p: &Value, key: &str) -> Result<Option<u32>> {
     match p.get(key) {
@@ -136,13 +141,17 @@ fn place(
     let d = s.doc()?;
     let name = name.unwrap_or_else(|| next_tag(d, model));
     let mut p = model.params(&name, HvacUnits::of(d));
-    tweak(&mut p);
     let common = s.common_at(&[at]);
     let (at, angle, on) = match (rotation, pipe_under(d, at, cadcraft_doc::storey_key(&common.xdata))) {
         (Some(r), _) => (at, r, None),
         (None, Some((pipe, foot, a, t))) => (foot, a, Some((pipe, t))),
         (None, None) => (at, 0.0, None),
     };
+    // A joint put on a lagged pipe is lagged as it is.
+    if let Some(pipe) = on.and_then(|(h, _)| d.pipe_ends(h)).filter(|_| p.kind.takes_insulation()) {
+        p.insulation_mm = pipe.0.insulation_mm;
+    }
+    tweak(&mut p);
     p.validate().map_err(doc_err)?;
     let (inline, gap) = (p.kind.is_inline(), p.units.to_units(p.length_mm));
     let space = s.space();
@@ -182,6 +191,7 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     let outlets = whole(CMD, p, "outlets")?;
     let height = number(CMD, p, "height")?;
     let connections = str_param(p, "connections").map(str::to_string);
+    let insulation = insulation_param(CMD, p)?;
     let (loss, kvs) = (number(CMD, p, "loss")?, number(CMD, p, "kvs")?);
     let h = place(s, &model, str_param(p, "name").map(str::to_string), at, rotation, |part| {
         part.dn_mm = dn.or(part.dn_mm);
@@ -191,6 +201,7 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
         part.width_mm = width.unwrap_or(part.width_mm);
         part.label_height_mm = label.unwrap_or(part.label_height_mm);
         part.height_mm = height.or(part.height_mm);
+        part.insulation_mm = insulation.unwrap_or(part.insulation_mm);
         (part.loss_kpa, part.kvs) = (loss.or(part.loss_kpa), kvs.or(part.kvs));
         if let Some(n) = outlets {
             part.outlets = n;
@@ -220,7 +231,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let (loss, kvs) = (clearable(CMD, p, "loss")?, clearable(CMD, p, "kvs")?);
     let (eq_length, zeta) = (clearable(CMD, p, "equivalentLength")?, clearable(CMD, p, "zeta")?);
     let (length, width) = (number(CMD, p, "length")?, number(CMD, p, "width")?);
-    let height = clearable(CMD, p, "height")?;
+    let (height, insulation) = (clearable(CMD, p, "height")?, insulation_param(CMD, p)?);
     let outlets = whole(CMD, p, "outlets")?;
     let d = s.doc()?;
     let mut next = Vec::with_capacity(hs.len());
@@ -254,6 +265,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         pp.zeta = zeta.unwrap_or(pp.zeta);
         pp.length_mm = length.unwrap_or(pp.length_mm);
         pp.width_mm = width.unwrap_or(pp.width_mm);
+        pp.insulation_mm = insulation.unwrap_or(pp.insulation_mm);
         pp.height_mm = height.unwrap_or(pp.height_mm);
         if let Some(v) = super::altitude_param(CMD, p)? {
             pp.bottom_mm = v;
@@ -281,7 +293,8 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
 fn take_model(pp: &mut PartParams, m: &PartEntry) {
     let dn = pp.dn_mm;
     let fresh = m.params(&pp.name, pp.units);
-    *pp = PartParams { dn_mm: dn.or(fresh.dn_mm), label_height_mm: pp.label_height_mm, ..fresh };
+    let insulation_mm = if fresh.kind.takes_insulation() { pp.insulation_mm } else { 0.0 };
+    *pp = PartParams { dn_mm: dn.or(fresh.dn_mm), label_height_mm: pp.label_height_mm, insulation_mm, ..fresh };
 }
 
 fn category_name(c: PartCategory) -> &'static str {

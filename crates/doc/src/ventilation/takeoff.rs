@@ -40,6 +40,9 @@ const SAMPLES: usize = 400;
 pub struct DuctQuantity {
     pub air: AirDirection,
     pub flexible: bool,
+    /// The blanket of an acoustic duct (an insulated flexible one), mm: 25 or 50. Its insulation is not counted apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acoustic_mm: Option<f64>,
     /// "Ø200" or "400×250".
     pub section: String,
     /// The altitude of the underside, metres, to the centimetre, when known.
@@ -51,6 +54,18 @@ pub struct DuctQuantity {
     /// The weight of the sheet steel, kg (0 for a flexible duct): the surface times the thickness of the section ([`sheet_thickness_mm`]).
     #[serde(default)]
     pub weight_kg: f64,
+}
+
+impl DuctQuantity {
+    /// What the duct is made as: rigid, flexible, or acoustic with its blanket (a key of the translated labels).
+    pub fn material(&self) -> &'static str {
+        match self.acoustic_mm {
+            Some(t) if t > 37.5 => "acoustic 50 mm",
+            Some(_) => "acoustic 25 mm",
+            None if self.flexible => "flexible",
+            None => "rigid",
+        }
+    }
 }
 
 /// The insulation of the duct runs that carry their own, by side and thickness.
@@ -67,6 +82,13 @@ pub struct DuctInsulationQuantity {
     pub volume_m3: f64,
 }
 
+impl PipeQuantity {
+    /// The size as it is listed, with `coil` after it when the tube comes pre-insulated.
+    pub fn size_listed(&self, coil: &str) -> String {
+        if self.pre_insulated { format!("{} ({coil})", self.size) } else { self.size.clone() }
+    }
+}
+
 /// The pipes of one service and leg, one size and one insulation.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,6 +98,9 @@ pub struct PipeQuantity {
     /// "DN50", or "Ø12.7" for a refrigerant tube.
     pub size: String,
     pub insulation_mm: f64,
+    /// Coils of copper tube that comes insulated: no surface of insulation is added.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_insulated: bool,
     /// The network the pipes are in, or empty.
     #[serde(default)]
     pub network: String,
@@ -326,6 +351,15 @@ fn add_part(list: &mut Vec<CountQuantity>, pt: &super::PartParams) {
         _ => String::new(),
     };
     add_count(list, &name, &size, pt.power_kw);
+    // A shell for each piece that is lagged.
+    if pt.insulation_mm > 0.0 {
+        let shell = match pt.kind {
+            super::PartKind::RefnetJoint => "Insulation shell, Y joint",
+            super::PartKind::RefnetHeader => "Insulation shell, header",
+            _ => "Insulation shell, manifold",
+        };
+        add_count(list, shell, &format!("{} mm", pt.insulation_mm), None);
+    }
 }
 
 /// The name and the size a unit is counted under: a manifold by its loops.
@@ -397,6 +431,18 @@ impl crate::Drawing {
         }
     }
 
+    /// Press tube comes in bars: a coupling every bar's length along a run.
+    fn count_bar_sleeves(&self, list: &mut Vec<CountQuantity>) {
+        for e in self.model.iter() {
+            let Some((p, ..)) = self.pipe_ends(e.handle) else { continue };
+            if p.material.comes_in_bars() && p.service.takes_material(p.material) {
+                for _ in 0..((p.length_m() - 0.001) / cadcraft_hvac::PRESS_BAR_M) as usize {
+                    add_count(list, "Sleeve", &p.size_text(), None);
+                }
+            }
+        }
+    }
+
     /// The quantities of the HVAC objects in model space, for the level named `level`.
     pub fn takeoff(&self, level: &str) -> Result<Takeoff> {
         let mut t = Takeoff { level: level.to_string(), ..Takeoff::default() };
@@ -445,6 +491,7 @@ impl crate::Drawing {
         for f in self.pipe_fittings() {
             add_count(&mut t.fittings, f.kind.name(), &f.size, None);
         }
+        self.count_bar_sleeves(&mut t.fittings);
         t.fittings.sort_by(|a, b| a.name.cmp(&b.name).then(a.size.cmp(&b.size)));
         // The rest, object by object.
         let mut terminals: Vec<(Vec2, AirDirection, f64, String, u64)> = Vec::new();
@@ -601,7 +648,8 @@ impl crate::Drawing {
         let mut out: Vec<DuctInsulationQuantity> = Vec::new();
         for e in self.model.iter() {
             let Some((p, ..)) = self.duct_ends(e.handle) else { continue };
-            let Some(ins) = p.insulation else { continue };
+            // An acoustic duct is bought insulated: nothing is added round it.
+            let Some(ins) = p.insulation.filter(|_| !p.flexible) else { continue };
             let (length_m, t) = (p.length_m(), ins.thickness_mm);
             // Sections in mm: the metal's, and the outer one for an insulation round the duct, the clear one for a lining.
             let (metal_perimeter, metal_area, other_perimeter, other_area) = match p.shape {
@@ -651,6 +699,7 @@ impl crate::Drawing {
             ducts.push((
                 p.air,
                 p.flexible,
+                p.acoustic_mm(),
                 p.size_label(),
                 p.altitude_mm().or_else(|| laid.get(&e.handle).copied()).map(|mm| (mm / 10.0).round() / 100.0),
                 length_m,
@@ -664,15 +713,18 @@ impl crate::Drawing {
                 add_count(fittings, "Reducer", &format!("{:.0} / {}", r.from_mm, p.size_label()), None);
             }
         }
-        for (air, flexible, section, altitude_m, length_m, area_m2, weight_kg) in ducts {
-            match out.iter_mut().find(|d| d.air == air && d.flexible == flexible && d.section == section && d.altitude_m == altitude_m) {
+        for (air, flexible, acoustic_mm, section, altitude_m, length_m, area_m2, weight_kg) in ducts {
+            match out
+                .iter_mut()
+                .find(|d| (d.air, d.flexible, d.acoustic_mm, &d.section, d.altitude_m) == (air, flexible, acoustic_mm, &section, altitude_m))
+            {
                 Some(d) => {
                     d.count += 1;
                     d.length_m += length_m;
                     d.area_m2 += area_m2;
                     d.weight_kg += weight_kg;
                 }
-                None => out.push(DuctQuantity { air, flexible, section, altitude_m, count: 1, length_m, area_m2, weight_kg }),
+                None => out.push(DuctQuantity { air, flexible, acoustic_mm, section, altitude_m, count: 1, length_m, area_m2, weight_kg }),
             }
         }
         out.sort_by(|a, b| {
@@ -791,6 +843,9 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "Material" => "Matière",
         "rigid" => "rigide",
         "flexible" => "souple",
+        "pre-insulated coil" => "couronne pré-isolée",
+        "acoustic 25 mm" => "isophonique 25 mm",
+        "acoustic 50 mm" => "isophonique 50 mm",
         "Section" => "Section",
         "Altitude (m)" => "Altitude (m)",
         "Count" => "Nombre",
@@ -854,6 +909,9 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "largest" => "plus grande taille",
         "Warnings" => "Avertissements",
         "Elbow 90°" => "Coude 90°",
+        "Insulation shell, Y joint" => "Coque isolante, piquage Y",
+        "Insulation shell, header" => "Coque isolante, nourrice",
+        "Insulation shell, manifold" => "Coque isolante, collecteur",
         "Elbow 45°" => "Coude 45°",
         "WC, wall-hung" => "WC suspendu",
         "WC, floor-standing" => "WC au sol",
@@ -885,7 +943,7 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "hood" => "Sortie couverte",
         "motorDamper" => "Registre motorisé",
         "vavBox" => "Boîte à débit variable",
-        "constantFlow" => "Module à débit constant",
+        "constantFlow" => "Manchon de régulation",
         "Hood with bird mesh" => "Capot avec grillage anti-volatiles",
         "Gooseneck" => "Col de cygne",
         "Roof cap" => "Chapeau de toiture",
@@ -1020,7 +1078,7 @@ impl Takeoff {
         for d in &self.ducts {
             rows.push(vec![
                 C::text(air(d.air)),
-                C::text(t(if d.flexible { "flexible" } else { "rigid" })),
+                C::text(t(d.material())),
                 C::text(d.section.clone()),
                 C::opt(d.altitude_m),
                 C::Num(d.count as f64),
@@ -1054,7 +1112,7 @@ impl Takeoff {
                 C::text(q.network.clone()),
                 C::text(t(q.service.name())),
                 C::text(if q.service.has_legs() { t(&format!("pipe-{}", q.leg.name())) } else { String::new() }),
-                C::text(q.size.clone()),
+                C::text(q.size_listed(&t("pre-insulated coil"))),
                 num(q.insulation_mm),
                 C::Num(q.count as f64),
                 num(q.length_m),
@@ -1292,7 +1350,7 @@ impl Takeoff {
         for d in &self.ducts {
             row(&[
                 air(d.air),
-                (if d.flexible { "flexible" } else { "rigid" }).into(),
+                d.material().into(),
                 d.section.clone(),
                 opt(d.altitude_m),
                 d.count.to_string(),
@@ -1545,45 +1603,54 @@ impl crate::Drawing {
     /// count with them, a length of the riser's height each.
     fn pipe_quantities(&self) -> Vec<PipeQuantity> {
         let mut pipes: Vec<PipeQuantity> = Vec::new();
-        let mut add =
-            |service: super::PipeService, leg: super::PipeLeg, size: String, insulation_mm: f64, network: &str, length_m: f64, per_m: f64| {
-                let network = network.trim().to_string();
-                match pipes.iter_mut().find(|q| {
-                    q.service == service
-                        && q.leg == leg
-                        && q.size == size
-                        && q.insulation_mm == insulation_mm
-                        && super::same_network(&q.network, &network)
-                }) {
-                    Some(q) => {
-                        q.count += 1;
-                        q.length_m += length_m;
-                        q.insulation_m2 += length_m * per_m;
-                        q.insulation_m3 += insulation_volume_m3(insulation_mm, length_m * per_m, length_m);
-                    }
-                    None => pipes.push(PipeQuantity {
-                        service,
-                        leg,
-                        size,
-                        insulation_mm,
-                        network,
-                        count: 1,
-                        length_m,
-                        insulation_m2: length_m * per_m,
-                        insulation_m3: insulation_volume_m3(insulation_mm, length_m * per_m, length_m),
-                    }),
+        let mut add = |service: super::PipeService,
+                       leg: super::PipeLeg,
+                       size: String,
+                       (insulation_mm, pre_insulated): (f64, bool),
+                       network: &str,
+                       length_m: f64,
+                       per_m: f64| {
+            // What comes insulated is not lagged again.
+            let (per_m, lagged_mm) = if pre_insulated { (0.0, 0.0) } else { (per_m, insulation_mm) };
+            let network = network.trim().to_string();
+            match pipes.iter_mut().find(|q| {
+                q.service == service
+                    && q.leg == leg
+                    && q.size == size
+                    && q.insulation_mm == insulation_mm
+                    && q.pre_insulated == pre_insulated
+                    && super::same_network(&q.network, &network)
+            }) {
+                Some(q) => {
+                    q.count += 1;
+                    q.length_m += length_m;
+                    q.insulation_m2 += length_m * per_m;
+                    q.insulation_m3 += insulation_volume_m3(lagged_mm, length_m * per_m, length_m);
                 }
-            };
+                None => pipes.push(PipeQuantity {
+                    service,
+                    leg,
+                    size,
+                    insulation_mm,
+                    pre_insulated,
+                    network,
+                    count: 1,
+                    length_m,
+                    insulation_m2: length_m * per_m,
+                    insulation_m3: insulation_volume_m3(lagged_mm, length_m * per_m, length_m),
+                }),
+            }
+        };
         for e in self.model.iter() {
             let Some((p, ..)) = self.pipe_ends(e.handle) else { continue };
             let leg = if p.service.has_legs() { p.leg } else { super::PipeLeg::Supply };
-            add(p.service, leg, p.size_text(), p.insulation_mm, &p.network, p.length_m(), p.insulation_m2_per_m());
+            add(p.service, leg, p.size_text(), (p.insulation_mm, p.in_coils()), &p.network, p.length_m(), p.insulation_m2_per_m());
         }
         for (_, riser, _) in self.pipe_risers() {
             let metres = riser.height_mm.map_or(0.0, |h| h / 1000.0);
             for line in &riser.lines {
                 let p = line.pipe(riser.units);
-                add(line.service, p.leg, p.size_text(), line.insulation_mm, &line.network, metres, p.insulation_m2_per_m());
+                add(line.service, p.leg, p.size_text(), (line.insulation_mm, false), &line.network, metres, p.insulation_m2_per_m());
             }
         }
         let rank = |s: super::PipeService| super::PipeService::ALL.iter().position(|x| *x == s).unwrap_or(0);

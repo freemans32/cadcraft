@@ -271,6 +271,15 @@ impl CeilingParams {
     }
 }
 
+/// The side of the face of an object that takes the place of a tile of a false ceiling, mm: a 600 x 600 luminaire, a diffuser or a grille with a square
+/// face.
+pub fn tile_face_mm(e: &crate::Entity) -> Option<f64> {
+    if super::device_of(e).is_some_and(|d| d.kind == super::DeviceKind::Recessed) {
+        return Some(600.0);
+    }
+    super::air_terminal_of(e)?.model.square_face_mm()
+}
+
 /// The ceiling grid an object is, when it is a block reference carrying usable data.
 pub fn ceiling_of(e: &crate::Entity) -> Option<CeilingParams> {
     match &e.kind {
@@ -631,8 +640,13 @@ impl crate::Drawing {
     /// The centre of the ceiling tile that holds `p` (drawing coordinates), in the nearest ceiling grid of `space` that has `p` in a tile whose centre
     /// is in its room within `tol` of `p`: where a diffuser or a luminaire of a false ceiling goes.
     pub fn ceiling_tile_centre(&self, space: &crate::Space, p: Vec2) -> Option<Vec2> {
+        self.ceiling_tile(space, p).map(|(c, ..)| c)
+    }
+
+    /// The tile of a false ceiling of `space` that holds `p`: its centre, the turn of its grid, radians, and its narrower side, mm.
+    fn ceiling_tile(&self, space: &crate::Space, p: Vec2) -> Option<(Vec2, f64, f64)> {
         let store = self.space(space)?;
-        let mut best: Option<(f64, Vec2)> = None;
+        let mut best: Option<(f64, (Vec2, f64, f64))> = None;
         for e in store.iter() {
             let (EntityKind::Insert(i), Some(c)) = (&e.kind, ceiling_of(e)) else { continue };
             let Some(local) = world_to_block(i, p) else { continue };
@@ -642,11 +656,36 @@ impl crate::Drawing {
             if let Some(centre) = c.tile_centre(local) {
                 let world = block_to_world(i, centre);
                 if best.is_none_or(|(d, _)| world.dist(p) < d) {
-                    best = Some((world.dist(p), world));
+                    best = Some((world.dist(p), (world, i.rotation + c.angle_deg.to_radians(), c.tile_x_mm.min(c.tile_y_mm))));
                 }
             }
         }
-        best.map(|(_, c)| c)
+        best.map(|(_, tile)| tile)
+    }
+
+    /// Where a piece with a square face of `face_mm`, at `at` and turned `rotation`, sits in the false ceiling it is under, as the tile it replaces: the
+    /// centre of the tile, turned with the grid (the quarter turn nearest its own). `None` outside a ceiling, or when the face is wider than a tile.
+    pub fn ceiling_seat(&self, space: &crate::Space, at: Vec2, rotation: f64, face_mm: f64) -> Option<(Vec2, f64)> {
+        let (centre, grid, narrowest_mm) = self.ceiling_tile(space, at)?;
+        let quarter = std::f64::consts::FRAC_PI_2;
+        (face_mm <= narrowest_mm + 0.5).then(|| (centre, grid + ((rotation - grid) / quarter).round() * quarter))
+    }
+
+    /// Seats in its false ceiling the object `h` of `space`, when it is one that takes the place of a tile ([`tile_face_mm`]).
+    pub fn seat_in_ceiling(&mut self, space: &crate::Space, h: crate::Handle) -> Result<()> {
+        let Some((at, turn)) = self.entity(h).and_then(|e| match &e.kind {
+            EntityKind::Insert(i) => self.ceiling_seat(space, i.insert.xy(), i.rotation, tile_face_mm(e)?),
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        self.modify_entity(h, |e| {
+            if let EntityKind::Insert(i) = &mut e.kind {
+                i.insert = cadcraft_geom::Vec3::new(at.x, at.y, i.insert.z);
+                i.rotation = turn;
+            }
+        })?;
+        Ok(())
     }
 
     /// Adds a stair at `at` (the middle of its first riser), its flight turned `rotation` radians.

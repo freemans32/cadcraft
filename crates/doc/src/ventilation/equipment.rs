@@ -1089,10 +1089,21 @@ pub fn standard_equipment_models() -> Vec<EquipmentModel> {
 
     // VRV outdoor units, by power in CV (HP): the compact casing, then single modules.
     for hp in [4.0, 5.0, 6.0] {
-        v.push(model(format!("VRV {hp} CV"), VrfOutdoor, hp, None, (940.0, 500.0, 823.0), 1));
+        v.push(model(format!("VRV compact {hp} CV"), VrfOutdoor, hp, None, (940.0, 460.0, 823.0), 1));
     }
     for (hp, l) in [(8.0, 930.0), (10.0, 930.0), (12.0, 1240.0), (14.0, 1240.0), (16.0, 1240.0), (18.0, 1240.0), (20.0, 1240.0)] {
         v.push(model(format!("VRV {hp} CV"), VrfOutdoor, hp, None, (l, 765.0, 1685.0), if l > 1000.0 { 2 } else { 1 }));
+    }
+    // The narrow series with two fans in front: a shallow casing, taller than the compact one. After the others, so a unit asked for by its power alone stays one of those.
+    for (hp, size) in [
+        (4.0, (900.0, 320.0, 1345.0)),
+        (5.0, (900.0, 320.0, 1345.0)),
+        (6.0, (900.0, 320.0, 1345.0)),
+        (8.0, (940.0, 320.0, 1430.0)),
+        (10.0, (940.0, 460.0, 1615.0)),
+        (12.0, (940.0, 460.0, 1615.0)),
+    ] {
+        v.push(model(format!("VRV narrow {hp} CV"), VrfOutdoor, hp, None, size, 2));
     }
     // The split units heat as well: about 1.15 times what they cool, at 7 °C outdoors. A rounded figure, to be changed to the maker's.
     let heat = |kw: f64| Some((kw * 11.5).round() / 10.0);

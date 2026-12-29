@@ -196,6 +196,8 @@ pub struct CanvasState {
     pub hot_grips: Vec<(Handle, usize)>,
     /// Grip dimensional input: the value fields of the grip being stretched.
     pub grip_dyn: crate::grip_dyn::GripDyn,
+    /// The distances to the ends of the wall typed while an opening is being put.
+    pub side_dyn: crate::side_dyn::SideDyn,
     /// A GRIP edit was running last frame (its grips go cold when it ends).
     grip_editing: bool,
     /// The grip whose menu (Stretch, Add Vertex, Lengthen…) a right-click opened.
@@ -859,7 +861,8 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
         // A stretched grip shows its dimensions instead of the pointer boxes; a prompt asking for
         // a distance shows its one field and keeps the prompt and its options.
         let fields = crate::grip_dyn::draw(app, painter, AidSurface { model: t.canvas, paper: paper_for_aids });
-        if !fields || app.session.current_prompt().is_some_and(|p| p.distance) {
+        let sides = crate::side_dyn::draw(app, painter);
+        if !sides && (!fields || app.session.current_prompt().is_some_and(|p| p.distance)) {
             dynamic_input(app, painter, hp, fields);
             tooltip = true;
         }
@@ -1607,7 +1610,7 @@ fn track_cursor(app: &mut CadApp, raw: Option<Vec2>, xf: &Xf, ctx: &egui::Contex
             app.canvas.track = None;
         }
         // Grip dimensional input: typed lengths and angles hold the grip and override snaps.
-        let grip_held = crate::grip_dyn::constrain(app, eff);
+        let grip_held = crate::grip_dyn::constrain(app, eff).or_else(|| crate::side_dyn::constrain(app, eff));
         if let Some(q) = grip_held {
             eff = q;
             app.canvas.snap = None;
@@ -1685,6 +1688,7 @@ fn pick_command_point(app: &mut CadApp, p: Vec2, raw: Vec2, shift: bool, frame: 
         }
         // Clicking places the point; a value typed into the Dynamic Input boxes is used up.
         app.cmd.clear_entry();
+        app.canvas.side_dyn = Default::default();
     }
     if shift
         && app.session.active_command_id() == Some("vertexedit")
@@ -1905,7 +1909,11 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             draw_list(painter, &xf, &list, bg, Weights::Off);
         }
     } else if let (Some(c), true) = (cursor, app.session.prompting()) {
-        let ents = app.session.preview(c);
+        let mut ents = app.session.preview(c);
+        // The fields say what the dimensions under them would.
+        if let Some(sides) = crate::side_dyn::shown(app) {
+            ents.retain(|e| !matches!(&e.kind, cadcraft_doc::EntityKind::Text(t) if sides.text.contains(&t.value)));
+        }
         if !ents.is_empty()
             && let Ok(st) = app.session.state()
         {

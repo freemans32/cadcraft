@@ -312,6 +312,21 @@ pub struct DuctParams {
     pub units: HvacUnits,
 }
 
+impl DuctParams {
+    /// An insulated flexible duct is an acoustic duct, sold ready made round a 25 or a 50 mm blanket: the blanket is the nearer of the two, or `None`.
+    pub fn acoustic_mm(&self) -> Option<f64> {
+        let ins = self.insulation.filter(|_| self.flexible)?;
+        Some(if ins.thickness_mm > 37.5 { 50.0 } else { 25.0 })
+    }
+
+    /// Gives an insulated flexible duct the insulation it can have: round it, 25 or 50 mm.
+    pub fn snap_flex_insulation(&mut self) {
+        if let Some(thickness_mm) = self.acoustic_mm() {
+            self.insulation = Some(DuctInsulation { side: InsulationSide::Outside, thickness_mm });
+        }
+    }
+}
+
 /// Where the insulation of a duct is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

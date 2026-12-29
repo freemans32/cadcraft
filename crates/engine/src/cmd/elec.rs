@@ -33,12 +33,12 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (2 or more; one cable run per segment), circuit? (\"TD1-C3\": the board, then the circuit: its cables share a colour), usage? (power|lighting|data|safety|bus|remote|earth|solar: a photovoltaic string, its circuit \"OND1-1.2\", checked by PVCHECK), phases? (single|three), \
                  conductor? (copper|aluminium), insulation? (pvc|pr), laying? (B|C|E|F: the selection letter), section? (mm², or the cable as it is written: 3G1.5, 2x0.75 blindé; none while it is to be sized), cableType? (a cable type of the library), protection? (A), cosPhi?, ambient? (°C), \
-                 grouped? (circuits laid together), extra? (m of rises and slack per run), labelHeight? (mm), label? (false: drawn without its label), labelSide? (above|below)} → {handles}",
+                 grouped? (circuits laid together), extra? (m of rises and slack per run), labelHeight? (mm), label? (false: drawn without its label), labelSide? (above|below), arc? (drawn as a dashed arc; default: true for lighting)} → {handles}",
             )
             .interactive(|s| Ok(Box::new(CableAddM::new(s)))),
         CommandSpec::new("elecedit", "Edit Electrical Object", run_edit).params(
             "{handle | handles, for a device: name?, circuit?, address? (on its KNX or DALI line), power? (W; of each power outlet), outlets? / dataOutlets? (a socket block or a floor box: its power and network outlets, or null), flux? (lm or null), height? (mm; the underside of a device drawn as a box), boardHeight? / boardWidth? / boardDepth? (mm, a device drawn as a box), supply? (A or null), pvMaxV? / pvMpptMin? / pvMpptMax? (V) / pvIscMax? (A) / pvInputs? (an inverter); for a cable: circuit?, usage?, phases?, conductor?, insulation?, laying?, \
-             section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
+             section? (mm², null or auto: to be sized; or the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), cableType? (a cable type of the library: its cable and its use), protection? (A or null), cosPhi?, ambient?, grouped?, extra?, label? (whether its label is drawn), labelSide? (above|below), arc? (drawn as a dashed arc), subnetwork? (a name, \"\" to take the cables out), subnetworkColour? (#rrggbb for every cable of the sub-network, or null)} → {changed}",
         ),
         CommandSpec::new("cabletypeadd", "Save Cable Type", run_cabletype_add)
             .params("{name, spec (the cable as it is written: 3G1.5, 5G2.5, 2x0.75 blindé), usage? (power, lighting, data, safety, bus, remote), conductor? (copper|aluminium)} → {types}: keeps it in the drawing, for other cables"),
@@ -107,6 +107,8 @@ pub struct CableLastUsed {
     /// The cables are drawn without their label, or with it under them.
     pub hide_label: bool,
     pub label_below: bool,
+    /// Drawn as an arc or straight; none: arcs for lighting, straight for the rest.
+    pub arc: Option<bool>,
     /// The cable as it was typed when it does not read as a section.
     pub written: Option<String>,
 }
@@ -124,6 +126,7 @@ impl Default for CableLastUsed {
             protection_a: None,
             hide_label: false,
             label_below: false,
+            arc: None,
             written: None,
         }
     }
@@ -244,6 +247,14 @@ fn label_side_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
     }
 }
 
+/// `arc`: whether a cable is drawn as an arc.
+fn arc_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
+    match p.get("arc") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_bool().map(Some).ok_or_else(|| bad(cmd, "`arc` must be true or false")),
+    }
+}
+
 pub(super) fn label_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
     match p.get("label") {
         None | Some(Value::Null) => Ok(None),
@@ -359,6 +370,12 @@ fn put_device(s: &mut Session, p: &DeviceParams, at: Vec2, rotation: f64) -> Res
     Ok(h)
 }
 
+/// Where a device goes: a 600 x 600 luminaire in a false ceiling takes the place of a tile, the others stay where they are put.
+fn device_seat(d: &cadcraft_doc::Drawing, space: &cadcraft_doc::Space, p: &DeviceParams, at: Vec2, rotation: f64) -> (Vec2, f64) {
+    let seat = (p.kind == DeviceKind::Recessed).then(|| d.ceiling_seat(space, at, rotation, 600.0)).flatten();
+    seat.unwrap_or((at, rotation))
+}
+
 /// The size of a device drawn as a box (a board, an inverter, a battery…) typed as `boardHeight`, `boardWidth` and `boardDepth` (mm).
 fn board_size(cmd: &str, p: &Value, d: &mut DeviceParams) -> Result<()> {
     for (key, field) in [("boardHeight", &mut d.board_height_mm), ("boardWidth", &mut d.board_width_mm), ("boardDepth", &mut d.board_depth_mm)] {
@@ -450,6 +467,7 @@ fn cable_params(s: &Session, last: &CableLastUsed) -> Result<CableParams> {
     c.protection_a = last.protection_a;
     c.hide_label = last.hide_label;
     c.label_below = last.label_below;
+    c.arc = last.arc.unwrap_or(last.usage == CableUsage::Lighting);
     c.written = last.written.clone();
     Ok(c)
 }
@@ -482,6 +500,7 @@ pub(super) fn run_cable_add(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(below) = label_side_param(CMD, p)? {
         params.label_below = below;
     }
+    params.arc = arc_param(CMD, p)?.unwrap_or(params.usage == CableUsage::Lighting);
     params.length = 1.0;
     params.validate().map_err(doc_err)?;
     let mut handles = Vec::new();
@@ -552,6 +571,9 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some(below) = label_side_param(CMD, p)? {
                 c.label_below = below;
+            }
+            if let Some(arc) = arc_param(CMD, p)? {
+                c.arc = arc;
             }
             if let Some(n) = &circuit {
                 c.circuit = n.clone();
@@ -684,7 +706,7 @@ struct DeviceAddM {
     kind: DeviceKind,
     circuit: String,
     ask: Option<&'static str>,
-    /// The point of a sized symbol (a distribution board) the cursor holds: Tab goes round them.
+    /// The point of the symbol the cursor holds (its centre, its corners, the middles of its sides): Tab goes round them.
     anchor: super::Anchor,
 }
 
@@ -693,11 +715,16 @@ impl DeviceAddM {
         DeviceAddM { kind: s.last_used.device.kind, circuit: s.last_used.device.circuit.clone(), ask: None, anchor: super::Anchor::CENTRE }
     }
     /// Where the symbol's centre is when the cursor holds its anchor at `at`.
-    fn origin(&self, p: &DeviceParams, at: Vec2) -> Vec2 {
-        match p.footprint_mm() {
-            Some((w, d)) => self.anchor.origin_for(at, p.units, w, d, false, 0.0),
-            None => at,
+    fn origin(&self, d: &cadcraft_doc::Drawing, p: &DeviceParams, at: Vec2) -> Vec2 {
+        if self.anchor == super::Anchor::CENTRE {
+            return at;
         }
+        // The box of what is drawn, its label left out: a symbol is not always centred on its place.
+        let symbol = p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, Vec2::ZERO, 0.0)).unwrap_or_default();
+        let drawn = symbol.iter().filter(|e| !matches!(e.kind, cadcraft_doc::EntityKind::Text(_)));
+        let b = drawn.fold(cadcraft_geom::Bounds2::EMPTY, |b, e| b.union(&cadcraft_doc::entity_bounds(d, e, 0)));
+        let held = b.center() + Vec2::new(f64::from(self.anchor.x) * b.width() / 2.0, f64::from(self.anchor.y) * b.height() / 2.0);
+        if held.is_finite() { at - held } else { at }
     }
     fn settings(&self, s: &mut Session) {
         s.echo(format!("Current settings: Type = {}, Circuit = {}", self.kind.name(), if self.circuit.is_empty() { "-" } else { &self.circuit }));
@@ -712,10 +739,8 @@ impl Interactive for DeviceAddM {
         self.settings(s);
         Ok(Step::Continue)
     }
-    fn cycle_alignment(&mut self, s: &mut Session) -> Option<String> {
-        let d = s.doc().ok()?;
-        let sized = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d)).footprint_mm().is_some();
-        (self.ask.is_none() && sized).then(|| {
+    fn cycle_alignment(&mut self, _s: &mut Session) -> Option<String> {
+        self.ask.is_none().then(|| {
             self.anchor = self.anchor.next();
             format!("Insertion point = {}", self.anchor.name())
         })
@@ -755,7 +780,9 @@ impl Interactive for DeviceAddM {
                 let d = s.doc()?;
                 let mut dp = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
                 dp.circuit = self.circuit.clone();
-                match put_device(s, &dp, self.origin(&dp, at), 0.0) {
+                let place = self.origin(d, &dp, at);
+                let (place, turn) = device_seat(d, &s.space(), &dp, place, 0.0);
+                match put_device(s, &dp, place, turn) {
                     Ok(_) => s.last_used.device = DeviceLastUsed { kind: self.kind, circuit: self.circuit.clone() },
                     Err(e) => s.echo(e.to_string()),
                 }
@@ -768,7 +795,8 @@ impl Interactive for DeviceAddM {
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         let Ok(d) = s.doc() else { return Vec::new() };
         let p = DeviceParams::new(self.kind, &next_tag(d, self.kind), HvacUnits::of(d));
-        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, self.origin(&p, c), 0.0)).unwrap_or_default()
+        let (at, turn) = device_seat(d, &s.space(), &p, self.origin(d, &p, c), 0.0);
+        p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, turn)).unwrap_or_default()
     }
 }
 
@@ -834,7 +862,7 @@ impl Interactive for CableAddM {
                 },
             ),
             CableAsk::Point => match self.pts.last().copied() {
-                None => Prompt::new("Specify start point of cable", Accept::POINT).kw(&["Circuit", "Usage", "Section", "Protection", "Label"]),
+                None => Prompt::new("Specify start point of cable", Accept::POINT).kw(&["Circuit", "Usage", "Section", "Protection", "Label", "Arc"]),
                 last => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(last),
             },
         }
@@ -899,6 +927,11 @@ impl Interactive for CableAddM {
                 "Section" => self.ask = CableAsk::Section,
                 "Protection" => self.ask = CableAsk::Protection,
                 "Label" => self.ask = CableAsk::Label,
+                "Arc" => {
+                    let arc = !self.last.arc.unwrap_or(self.last.usage == CableUsage::Lighting);
+                    self.last.arc = Some(arc);
+                    s.echo(if arc { "Cables are drawn as dashed arcs." } else { "Cables are drawn straight." });
+                }
                 "Undo" => {
                     // The last length of cable goes with its point.
                     self.pts.pop();

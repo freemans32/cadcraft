@@ -4,7 +4,7 @@ use cadcraft_doc::{ElevatorParams, Handle, LiftDoor};
 use serde_json::json;
 
 use super::objects::{Action, choice, elec_number, elec_text, group, handles};
-use super::{prop_row, read_only};
+use super::{lengths, prop_row, read_only};
 
 const CMD: &str = "elevatoredit";
 
@@ -13,10 +13,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], l: &ElevatorParams, bad
     let mut action: Action = None;
     group(ui, "Lift");
     elec_text(ui, CMD, "Tag", "name", &ids, vec![l.name.clone()], &mut action);
-    let size = |w: f64, d: f64| vec![format!("{w:.0}x{d:.0}")];
     elec_number(ui, (CMD, "Load (kg)", "load", false), &ids, vec![Some(l.load_kg)], bad, &mut action);
     prop_row(ui, "Persons", |ui| read_only(ui, &l.persons().to_string()));
-    elec_text(ui, CMD, "Car, width x depth (mm)", "car", &ids, size(l.car_width_mm, l.car_depth_mm), &mut action);
+    lengths::sides_row(ui, (CMD, "Car, width x depth (mm)", "car"), &ids, (l.car_width_mm, l.car_depth_mm), bad, &mut action);
     elec_number(ui, (CMD, "Car height (mm)", "carHeight", false), &ids, vec![Some(l.car_height_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Door width (mm)", "door", false), &ids, vec![Some(l.door_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Door height (mm)", "doorHeight", false), &ids, vec![Some(l.door_height_mm)], bad, &mut action);
@@ -40,7 +39,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], l: &ElevatorParams, bad
             action = Some((CMD, json!({ "handles": ids, "counterweight": k })));
         }
     });
-    elec_text(ui, CMD, "Shaft, width x depth (mm)", "shaft", &ids, size(l.shaft_width_mm, l.shaft_depth_mm), &mut action);
+    lengths::sides_row(ui, (CMD, "Shaft, width x depth (mm)", "shaft"), &ids, (l.shaft_width_mm, l.shaft_depth_mm), bad, &mut action);
     for (label, key, v) in [
         ("Pit (mm)", "pit", l.pit_mm),
         ("Headroom (mm)", "headroom", l.headroom_mm),
@@ -51,7 +50,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], l: &ElevatorParams, bad
         elec_number(ui, (CMD, label, key, true), &ids, vec![Some(v)], bad, &mut action);
     }
     let (low, high) = l.shaft_span_mm();
-    prop_row(ui, "Shaft height (m)", |ui| read_only(ui, &format!("{:.2}", (high - low) / 1000.0)));
+    lengths::shown(ui, "Shaft height (m)", high - low);
     prop_row(ui, "Wheelchair (to be confirmed)", |ui| read_only(ui, if l.wheelchair() { "OK" } else { "!" }));
     action
 }

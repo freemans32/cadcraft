@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::part::{circle, half_circle, line, poly, rect, text_in};
 use super::pipe_networks::network_layer;
 use super::{CableSpec, HvacPiece, HvacUnits, check_label_height, invalid, label, v3, xdata};
-use crate::{EntityKind, RawTag, Result};
+use crate::{Arc, EntityKind, RawTag, Result};
 
 pub const CABLE_APP: &str = "CADCRAFT_CABLE";
 pub const DEVICE_APP: &str = "CADCRAFT_ELECDEVICE";
@@ -243,6 +243,9 @@ pub struct CableParams {
     /// The label is under the cable instead of above it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub label_below: bool,
+    /// The run is drawn as a dashed arc from one end to the other, as on a lighting plan. Its length stays the distance between its ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arc: bool,
     /// The cable as the user wrote it when it does not read as a section ("U/UTP cat 6 LSOH"): written in the label as it is; the cable has no section and
     /// is not sized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -279,6 +282,7 @@ impl CableParams {
             label_height_mm: default_label_mm(),
             hide_label: false,
             label_below: false,
+            arc: false,
             written: None,
             subnetwork: String::new(),
             subnetwork_colour: None,
@@ -365,13 +369,26 @@ impl CableParams {
     pub fn generate(&self, flip_label: bool) -> Result<Vec<HvacPiece>> {
         self.validate()?;
         let layer = super::subnetwork_layer("0", self.subnetwork_colour.as_deref());
-        let mut pieces = vec![HvacPiece { layer, kind: line((0.0, 0.0), (self.length, 0.0)) }];
+        let half = self.length / 2.0;
+        let rise = if self.arc { 0.24 * half } else { 0.0 };
+        let run = if self.arc {
+            let dashed = self.subnetwork_colour.as_deref().map_or_else(|| "0|NET_DASH".to_string(), |c| format!("0|NET_DASH|{c}"));
+            let radius = (half * half + rise * rise) / (2.0 * rise);
+            let start = (radius - rise).atan2(half);
+            HvacPiece {
+                layer: super::pipe_networks::intern(dashed).unwrap_or(layer),
+                kind: EntityKind::Arc(Arc { center: v3(Vec2::new(half, rise - radius)), radius, start, end: std::f64::consts::PI - start }),
+            }
+        } else {
+            HvacPiece { layer, kind: line((0.0, 0.0), (self.length, 0.0)) }
+        };
+        let mut pieces = vec![run];
         let text = self.label_text();
         if !text.is_empty() && !self.hide_label {
             let h = self.units.to_units(self.label_height_mm);
             // Above the cable as it reads, or under it.
             let up = if flip_label { -1.0 } else { 1.0 } * if self.label_below { -1.0 } else { 1.0 };
-            let mut t = label(Vec2::new(self.length / 2.0, 1.2 * h * up), h, text);
+            let mut t = label(Vec2::new(half, rise + 1.2 * h * up), h, text);
             if let EntityKind::Text(x) = &mut t {
                 x.rotation = if flip_label { std::f64::consts::PI } else { 0.0 };
             }
@@ -939,19 +956,6 @@ impl DeviceParams {
     /// What its inputs take when it is an inverter: its own values, else the kind's generic ones.
     pub fn pv_input(&self) -> Option<PvInput> {
         self.kind.default_pv_input().map(|d| self.pv_input.clone().unwrap_or(d))
-    }
-
-    /// The size of the symbol in plan, width by depth, mm; `None` for a symbol that is only a point on the wall or the ceiling.
-    pub fn footprint_mm(&self) -> Option<(f64, f64)> {
-        match self.kind {
-            DeviceKind::Emergency => Some((340.0, 200.0)),
-            DeviceKind::ExitSign => Some((400.0, 200.0)),
-            k if k.default_box_mm().is_some() => {
-                let (_, w, d) = self.board_mm();
-                Some((w, d))
-            }
-            _ => None,
-        }
     }
 
     /// The height, width and depth of a device drawn as a box, mm (a point symbol gets a board's usual size). In the block, the box is

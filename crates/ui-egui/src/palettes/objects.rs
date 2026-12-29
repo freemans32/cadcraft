@@ -15,7 +15,7 @@ use cadcraft_hvac::RoomUse;
 use egui::{Sense, pos2, vec2};
 use serde_json::{Value, json};
 
-use super::{edit_field, edit_field_hinted, number, pick_menu, prop_row, read_only};
+use super::{data_row, edit_field, edit_field_hinted, lengths, number, pick_menu, prop_row, read_only};
 use crate::theme::Tokens;
 
 /// The command a change runs, with its parameters.
@@ -39,6 +39,7 @@ pub(super) const VARIES: &str = "*VARIES*";
 /// The parametric objects' group of the Properties palette, when every selected object is one
 /// of a single kind; returns the command a change asks for.
 pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn Fn(f64) -> String, bad: &mut Option<String>) -> Action {
+    lengths::follow(ui, d);
     let walls: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| wall_of(e))).collect();
     if !walls.is_empty() && walls.len() == sel.len() {
         return wall_section(ui, d, sel, &walls, len, bad);
@@ -279,17 +280,7 @@ fn pipe_riser_section(ui: &mut egui::Ui, sel: &[Handle], rs: &[PipeRiserParams],
             action = edit("up", json!(k == "up"));
         }
     });
-    let height =
-        shared(&rs.iter().map(|r| r.height_mm.map_or(String::new(), |h| format!("{h}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Height (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_height", &ids)), height).filter(|t| t != VARIES) {
-            if t.trim().is_empty() {
-                action = edit("height", Value::Null);
-            } else if let Some(n) = number(Some(t), bad) {
-                action = edit("height", json!(n));
-            }
-        }
-    });
+    elec_number(ui, ("piperiseredit", "Height (mm)", "height", true), &ids, rs.iter().map(|r| r.height_mm).collect(), bad, &mut action);
     // The lines of one riser: their size, and what they carry to the other floors.
     let [r] = rs else { return action };
     for (i, line) in r.lines.iter().enumerate() {
@@ -387,17 +378,8 @@ fn pipe_riser_section(ui: &mut egui::Ui, sel: &[Handle], rs: &[PipeRiserParams],
 
 /// The "Altitude of the underside (m)" row of an element that has one (stored in mm): empty clears it.
 fn altitude_row(ui: &mut egui::Ui, cmd: &'static str, ids: &[String], values: Vec<Option<f64>>, bad: &mut Option<String>, action: &mut Action) {
-    let texts: Vec<String> = values.iter().map(|v| v.map_or(String::new(), |b| format!("{}", b / 1000.0))).collect();
-    let v = shared(&texts).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Altitude of the underside (m)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("altitude_row", cmd, ids)), v).filter(|t| t != VARIES) {
-            if t.trim().is_empty() {
-                *action = Some((cmd, json!({ "handles": ids, "altitude": Value::Null })));
-            } else if let Some(m) = number(Some(t), bad) {
-                *action = Some((cmd, json!({ "handles": ids, "altitude": m })));
-            }
-        }
-    });
+    let metres = values.iter().map(|v| v.map(|b| b / 1000.0)).collect();
+    elec_number(ui, (cmd, "Altitude of the underside (m)", "altitude", true), ids, metres, bad, action);
 }
 
 /// A text field of the electrical groups: what the objects share (or varies), and the command a change asks for.
@@ -410,7 +392,7 @@ pub(super) fn elec_text(ui: &mut egui::Ui, cmd: &'static str, label: &str, key: 
     });
 }
 
-/// A number field of the electrical groups; empty clears it when `clearable`.
+/// A number field; empty clears it when `clearable`. A length is shown and typed in the plan's unit.
 pub(super) fn elec_number(
     ui: &mut egui::Ui,
     (cmd, label, key, clearable): (&'static str, &str, &str, bool),
@@ -419,15 +401,15 @@ pub(super) fn elec_number(
     bad: &mut Option<String>,
     action: &mut Action,
 ) {
-    let texts: Vec<String> = values.iter().map(|v| v.map_or(String::new(), |f| format!("{f}"))).collect();
+    let texts: Vec<String> = values.iter().map(|v| v.map_or(String::new(), |f| lengths::text(ui, label, f))).collect();
     let v = shared(&texts).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, label, |ui| {
+    data_row(ui, &lengths::label(ui, label), |ui| {
         if let Some(t) = edit_field(ui, ui.scope_id().with(("elec_number", key, ids)), v).filter(|t| t != VARIES) {
             if t.trim().is_empty() {
                 if clearable {
                     *action = Some((cmd, json!({ "handles": ids, key: Value::Null })));
                 }
-            } else if let Some(n) = number(Some(t), bad) {
+            } else if let Some(n) = lengths::read(ui, label, Some(t), bad) {
                 *action = Some((cmd, json!({ "handles": ids, key: n })));
             }
         }
@@ -509,7 +491,7 @@ fn sanitary_section(ui: &mut egui::Ui, sel: &[Handle], fs: &[cadcraft_doc::Sanit
         prop_row(ui, "Usual sizes", |ui| {
             ui.menu_button(crate::i18n::t("Choose..."), |ui| {
                 for (w, d) in sizes {
-                    if ui.button(format!("{w:.0} x {d:.0} mm")).clicked() {
+                    if ui.button(lengths::pair(ui, " x ", *w, *d)).clicked() {
                         action = Some((CMD, json!({ "handles": ids, "width": w, "depth": d })));
                         ui.close();
                     }
@@ -679,6 +661,13 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
             action = Some(("elecedit", json!({ "handles": ids, "labelSide": k })));
         }
     });
+    let arc = shared(&cs.iter().map(|c| c.arc).collect::<Vec<_>>());
+    prop_row(ui, "Drawn as an arc", |ui| {
+        let mut on = arc.unwrap_or(false);
+        if ui.checkbox(&mut on, "").changed() {
+            action = Some(("elecedit", json!({ "handles": ids, "arc": on })));
+        }
+    });
     let usage = shared(&cs.iter().map(|c| c.usage.name().to_string()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Use", |ui| {
         if let Some(u) = pick_menu(ui, crate::i18n::t(&usage), cadcraft_doc::CableUsage::ALL.iter().map(|u| u.name().to_string())) {
@@ -771,7 +760,7 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
     elec_number(ui, ("elecedit", "Extra length (m)", "extra", false), &ids, cs.iter().map(|c| Some(c.extra_m)).collect(), bad, &mut action);
     subnetwork_rows(ui, "elecedit", &ids, cs.iter().map(|c| (c.subnetwork.clone(), c.subnetwork_colour.clone())).collect(), &mut action);
     let len: f64 = cs.iter().map(|c| c.length_m()).sum();
-    prop_row(ui, "Length (m)", |ui| read_only(ui, &format!("{len:.2}")));
+    lengths::shown(ui, "Length (m)", len * 1000.0);
     action
 }
 
@@ -806,6 +795,10 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
             action = edit("model", json!(chosen));
         }
     });
+    if ps.iter().all(|p| p.kind.takes_insulation()) {
+        let lagging = ps.iter().map(|p| Some(p.insulation_mm)).collect();
+        elec_number(ui, ("pipepartedit", "Insulation (mm)", "insulation", false), &ids, lagging, bad, &mut action);
+    }
     // Numbers that may be left empty (not known): a number sets, empty clears.
     for (label, key, get) in [
         ("Nominal diameter (mm)", "dn", (|p: &PartParams| p.dn_mm) as fn(&PartParams) -> Option<f64>),
@@ -819,16 +812,7 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
         ("Equivalent length (m)", "equivalentLength", |p| p.equivalent_length_m),
         ("Loss coefficient ζ", "zeta", |p| p.zeta),
     ] {
-        let v = shared(&ps.iter().map(|p| get(p).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("part_value", key, &ids)), v).filter(|t| t != VARIES) {
-                if t.trim().is_empty() {
-                    action = edit(key, Value::Null);
-                } else if let Some(n) = number(Some(t), bad) {
-                    action = edit(key, json!(n));
-                }
-            }
-        });
+        elec_number(ui, ("pipepartedit", label, key, true), &ids, ps.iter().map(get).collect(), bad, &mut action);
     }
     // The dimensions, in the order the data sheets give them: height, width (along the pipe), depth.
     group(ui, "Dimensions (H × W × D)");
@@ -837,16 +821,7 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
         ("Width W (mm)", "length", |p| Some(p.length_mm)),
         ("Depth D (mm)", "width", |p| Some(p.width_mm)),
     ] {
-        let v = shared(&ps.iter().map(|p| get(p).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("part_dim", key, &ids)), v).filter(|t| t != VARIES) {
-                if t.trim().is_empty() && key == "height" {
-                    action = edit(key, Value::Null);
-                } else if let Some(n) = number(Some(t), bad) {
-                    action = edit(key, json!(n));
-                }
-            }
-        });
+        elec_number(ui, ("pipepartedit", label, key, key == "height"), &ids, ps.iter().map(get).collect(), bad, &mut action);
     }
     if ps.iter().any(|p| p.outlets > 0) {
         let outlets = shared(&ps.iter().map(|p| p.outlets.to_string()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
@@ -902,10 +877,10 @@ fn stair_section(ui: &mut egui::Ui, sel: &[Handle], st: &cadcraft_doc::StairPara
     ] {
         elec_number(ui, ("designedit", label, key, false), &ids, vec![Some(v)], bad, &mut action);
     }
-    prop_row(ui, "Risers", |ui| read_only(ui, &format!("{} x {:.0} mm", st.risers(), st.riser_mm())));
-    prop_row(ui, "Run (mm)", |ui| read_only(ui, &format!("{:.0}", st.run_mm())));
+    prop_row(ui, "Risers", |ui| read_only(ui, &format!("{} x {}", st.risers(), lengths::with_unit(ui, st.riser_mm()))));
+    lengths::shown(ui, "Run (mm)", st.run_mm());
     prop_row(ui, "Comfort (2 riser + tread)", |ui| {
-        read_only(ui, &format!("{:.0} mm {}", 2.0 * st.riser_mm() + st.going_mm, if st.comfortable() { "OK" } else { "!" }))
+        read_only(ui, &format!("{} {}", lengths::with_unit(ui, 2.0 * st.riser_mm() + st.going_mm), if st.comfortable() { "OK" } else { "!" }))
     });
     action
 }
@@ -918,7 +893,7 @@ fn rail_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RailParams,
     elec_text(ui, "designedit", "Tag", "name", &ids, vec![r.name.clone()], &mut action);
     elec_number(ui, ("designedit", "Height (mm)", "height", false), &ids, vec![Some(r.height_mm)], bad, &mut action);
     elec_number(ui, ("designedit", "Post spacing (mm)", "postSpacing", false), &ids, vec![Some(r.post_spacing_mm)], bad, &mut action);
-    prop_row(ui, "Length (m)", |ui| read_only(ui, &format!("{:.3}", r.length_mm() / 1000.0)));
+    lengths::shown(ui, "Length (m)", r.length_mm());
     prop_row(ui, "Posts", |ui| read_only(ui, &r.posts().len().to_string()));
     action
 }
@@ -943,8 +918,8 @@ fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams,
     let n = r.count();
     prop_row(ui, "Plan area (m²)", |ui| read_only(ui, &format!("{:.2}", n.plan_m2)));
     prop_row(ui, "Slope area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
-    prop_row(ui, "Rise (m)", |ui| read_only(ui, &format!("{:.2}", n.rise_m)));
-    prop_row(ui, "Ridge length (m)", |ui| read_only(ui, &format!("{:.2}", n.ridge_m)));
+    lengths::shown(ui, "Rise (m)", n.rise_m * 1000.0);
+    lengths::shown(ui, "Ridge length (m)", n.ridge_m * 1000.0);
     action
 }
 
@@ -1107,7 +1082,7 @@ fn curtain_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CurtainP
     elec_number(ui, (CMD, "Frame depth (mm)", "depth", false), &ids, vec![Some(c.depth_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Elevation (m)", "elevation", true), &ids, vec![Some(c.elevation_mm / 1000.0)], bad, &mut action);
     let n = c.count();
-    prop_row(ui, "Length (m)", |ui| read_only(ui, &format!("{:.3}", c.length_mm() / 1000.0)));
+    lengths::shown(ui, "Length (m)", c.length_mm());
     prop_row(ui, "Panels", |ui| read_only(ui, &n.panels.to_string()));
     prop_row(ui, "Area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
     action
@@ -1139,9 +1114,9 @@ fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructP
     };
     elec_number(ui, ("structedit", label, key, false), &ids, ss.iter().map(|p| Some(p.elevation_mm / 1000.0)).collect(), bad, &mut action);
     if let [p] = ss {
-        prop_row(ui, "Top (m)", |ui| read_only(ui, &format!("{:+.2}", p.top_mm() / 1000.0)));
+        lengths::shown(ui, "Top (m)", p.top_mm());
         if p.kind == StructKind::Beam {
-            prop_row(ui, "Length (m)", |ui| read_only(ui, &format!("{:.3}", p.length_mm() / 1000.0)));
+            lengths::shown(ui, "Length (m)", p.length_mm());
         }
         prop_row(ui, "Mass (kg)", |ui| read_only(ui, &format!("{:.1}", p.mass_kg())));
     } else {
@@ -1236,15 +1211,11 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
         if let [p] = ss
             && let Some(laid) = p.laid_panels()
         {
-            prop_row(ui, "Panels", |ui| read_only(ui, &format!("{} x {:.0} mm", laid.count, laid.length_mm)));
+            prop_row(ui, "Panels", |ui| read_only(ui, &format!("{} x {}", laid.count, lengths::with_unit(ui, laid.length_mm))));
         }
     }
-    let elevation = shared(&ss.iter().map(|p| format!("{}", p.elevation_mm / 1000.0)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Elevation of the top (m)", |ui| {
-        if let Some(m) = number(edit_field(ui, ui.scope_id().with(("slab_elevation", &ids)), elevation).filter(|t| t != VARIES), bad) {
-            action = edit("elevation", json!(m));
-        }
-    });
+    let tops = ss.iter().map(|p| Some(p.elevation_mm / 1000.0)).collect();
+    elec_number(ui, ("slabedit", "Elevation of the top (m)", "elevation", false), &ids, tops, bad, &mut action);
     // A free text on the label (a balcony, a terrace…), and whether the name, thickness and elevation are written too.
     let text = shared(&ss.iter().map(|p| p.text.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Text", |ui| {
@@ -1441,7 +1412,7 @@ fn trunking_section(
             prop_row(ui, "Length", |ui| read_only(ui, &len(t.length)));
             prop_row(ui, "Couplers", |ui| read_only(ui, &t.couplers().to_string()));
         }
-        prop_row(ui, "Length counted (m)", |ui| read_only(ui, &format!("{:.2}", t.length_m())));
+        lengths::shown(ui, "Length counted (m)", t.length_m() * 1000.0);
     }
     action
 }
@@ -1554,23 +1525,26 @@ fn pipe_section(
             }
         });
     }
+    if ps.iter().all(|p| p.service.is_refrigerant()) {
+        // Pre-insulated coils stop at 7/8": above, the choice is greyed and the tube is bare, lagged on site.
+        let fits = ps.iter().all(|p| p.fits_coil());
+        let coils = shared(&ps.iter().map(|p| p.in_coils()).collect::<Vec<_>>());
+        prop_row(ui, "Copper tube", |ui| {
+            ui.add_enabled_ui(fits, |ui| {
+                let shown = coils.map_or(VARIES, |c| if c { "Pre-insulated coil" } else { "Bare, to be lagged" });
+                if let Some(k) = choice(ui, shown, &[("bare", "Bare, to be lagged"), ("coil", "Pre-insulated coil")]) {
+                    action = edit("preInsulated", json!(k == "coil"));
+                }
+            });
+        });
+    }
     let insulation = shared(&ps.iter().map(|p| format!("{}", p.insulation_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Insulation (mm)", |ui| {
         if let Some(mm) = number(edit_field(ui, ui.scope_id().with(("pipe_insulation", &ids)), insulation).filter(|t| t != VARIES), bad) {
             action = edit("insulation", json!(mm));
         }
     });
-    let altitude = shared(&ps.iter().map(|p| p.level_mm.map(|b| format!("{}", b / 1000.0)).unwrap_or_default()).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Altitude of the underside (m)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("pipe_altitude", &ids)), altitude).filter(|t| t != VARIES) {
-            if t.trim().is_empty() {
-                action = edit("altitude", Value::Null);
-            } else if let Some(m) = number(Some(t), bad) {
-                action = edit("altitude", json!(m));
-            }
-        }
-    });
+    altitude_row(ui, "pipeedit", &ids, ps.iter().map(|p| p.level_mm).collect(), bad, &mut action);
     let load_label = if ps.iter().all(|p| p.service == PipeService::Condensate) {
         "Load at the free end (l/h)"
     } else if ps.iter().all(|p| p.service == PipeService::CompressedAir) {
@@ -1610,7 +1584,7 @@ fn pipe_section(
     if let [p] = ps {
         prop_row(ui, "Length", |ui| read_only(ui, &len(p.length)));
         if p.extra_m > 0.0 {
-            prop_row(ui, "Length counted (m)", |ui| read_only(ui, &format!("{:.2}", p.length_m())));
+            lengths::shown(ui, "Length counted (m)", p.length_m() * 1000.0);
         }
         if let Some(f) = p.flow_m3h {
             let text = if p.service == PipeService::Condensate { format!("{:.1} l/h", f * 1000.0) } else { format!("{f:.2} m³/h") };
@@ -1727,12 +1701,7 @@ fn wall_section(
             action = Some(("walledit", json!({ "handles": ids, "flip": true })));
         }
     });
-    let height = shared(&walls.iter().map(|w| format!("{:.0}", w.height)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Height (mm)", |ui| {
-        if let Some(h) = number(edit_field(ui, ui.scope_id().with(("wall_height", &ids)), height), bad) {
-            action = Some(("walledit", json!({ "handles": ids, "height": h })));
-        }
-    });
+    elec_number(ui, ("walledit", "Height (mm)", "height", false), &ids, walls.iter().map(|w| Some(w.height)).collect(), bad, &mut action);
     // Whether each end of an open wall is joined to the walls it meets, or left as drawn.
     if walls.iter().all(|w| !w.closed) {
         for (label, key, joined) in
@@ -1746,7 +1715,7 @@ fn wall_section(
             });
         }
     }
-    let thickness = shared(&walls.iter().map(|w| format!("{:.0} mm", w.style.thickness())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
+    let thickness = shared(&walls.iter().map(|w| lengths::with_unit(ui, w.style.thickness())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Thickness", |ui| read_only(ui, &thickness));
     // The layers, each with its own thickness: a change is for these walls only, the button gives
     // the whole style the thicknesses shown. Walls of different layers are not listed together.
@@ -1777,10 +1746,13 @@ fn wall_section(
                     action = Some(("walledit", json!({ "handles": ids, "studs": [{ "index": i, "doubled": on }] })));
                 }
             });
-            let above = shared(&walls.iter().map(|w| format!("{:.0}", of(w).and_then(|s| s.double_above_mm).unwrap_or(0.0))).collect::<Vec<_>>())
-                .unwrap_or_else(|| VARIES.into());
-            prop_row(ui, &format!("{}: {}", crate::i18n::t("Double above (mm)"), c.name), |ui| {
-                if let Some(h) = number(edit_field(ui, ui.scope_id().with(("wall_stud_above", &ids, i)), above), bad) {
+            const ABOVE: &str = "Double above (mm)";
+            let above =
+                shared(&walls.iter().map(|w| lengths::text(ui, ABOVE, of(w).and_then(|s| s.double_above_mm).unwrap_or(0.0))).collect::<Vec<_>>())
+                    .unwrap_or_else(|| VARIES.into());
+            data_row(ui, &format!("{}: {}", lengths::label(ui, ABOVE), c.name), |ui| {
+                let typed = edit_field(ui, ui.scope_id().with(("wall_stud_above", &ids, i)), above);
+                if let Some(h) = lengths::read(ui, ABOVE, typed, bad) {
                     action = Some(("walledit", json!({ "handles": ids, "studs": [{ "index": i, "doubleAboveMm": h }] })));
                 }
             });
@@ -2052,17 +2024,15 @@ fn space_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], spaces: &[Space
         }
     });
     // The height available above the false ceiling for ducts: empty or 0 leaves it to the unit's.
-    let void = shared(&spaces.iter().map(|p| p.void_height_mm.map(|v| format!("{v:.0}")).unwrap_or_default()).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Height available (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("space_void", &ids)), void) {
-            if t.trim().is_empty() || t.trim() == "0" {
-                action = edit("voidHeight", Value::Null);
-            } else if let Some(v) = number(Some(t), bad) {
-                action = edit("voidHeight", json!(v));
-            }
-        }
-    });
+    elec_number(
+        ui,
+        ("spaceedit", "Height available (mm)", "voidHeight", true),
+        &ids,
+        spaces.iter().map(|p| p.void_height_mm).collect(),
+        bad,
+        &mut action,
+    );
+    lengths::zero_clears(&mut action, "voidHeight");
     let origin = shared(
         &spaces
             .iter()
@@ -2128,17 +2098,9 @@ fn thermal_rows(
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("spaceedit", json!({ "handles": ids, key: value })));
     group(ui, "Heating and cooling");
-    let hsp = shared(&spaces.iter().map(|p| p.options.ceiling_height_m.map(|h| format!("{h:.2}")).unwrap_or_default()).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Height under the ceiling (m)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("space_hsp", ids)), hsp).filter(|t| t != VARIES) {
-            if t.trim().is_empty() || t.trim() == "0" {
-                action = edit("ceilingHeight", Value::Null);
-            } else if let Some(v) = number(Some(t.replace(',', ".")), bad) {
-                action = edit("ceilingHeight", json!(v));
-            }
-        }
-    });
+    let hsp = spaces.iter().map(|p| p.options.ceiling_height_m).collect();
+    elec_number(ui, ("spaceedit", "Height under the ceiling (m)", "ceilingHeight", true), ids, hsp, bad, &mut action);
+    lengths::zero_clears(&mut action, "ceilingHeight");
     const SUPPOSED: &str = "Supposed: to check";
     let from = shared(&spaces.iter().map(|p| p.options.ceiling_height_m.map(|_| p.options.height_source)).collect::<Vec<_>>());
     let from = match from {
@@ -2167,7 +2129,7 @@ fn thermal_rows(
         });
     });
     if let (Some(c), [p]) = (ceiling, spaces) {
-        let text = format!("{}: {:.2} m", c.name, c.elevation_mm / 1000.0);
+        let text = format!("{}: {}", c.name, lengths::with_unit(ui, c.elevation_mm));
         prop_row(ui, "False ceiling", |ui| {
             if p.options.ceiling_height_m.is_some_and(|h| (h * 1000.0 - c.elevation_mm).abs() > 1.0) {
                 ui.label(egui::RichText::new(format!("⚠ {text}")).color(crate::theme::Tokens::get().warn)).on_hover_text(crate::tl!(
@@ -2350,12 +2312,7 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
         ("height", "Height (mm)", |o| o.height_mm),
         ("sill", "Sill (mm)", |o| o.sill_mm),
     ] {
-        let value = shared(&openings.iter().map(|o| format!("{:.0}", get(o))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", key, &ids)), value), bad) {
-                action = edit(key, json!(v));
-            }
-        });
+        elec_number(ui, ("openingedit", label, key, false), &ids, openings.iter().map(|o| Some(get(o))).collect(), bad, &mut action);
         // The usual widths of doors, beside the free one.
         let usual: &[f64] = match kind {
             Some(OpeningKind::Door) => &cadcraft_doc::DOOR_WIDTHS_MM,
@@ -2366,7 +2323,7 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
             prop_row(ui, "Usual widths", |ui| {
                 ui.menu_button(crate::i18n::t("Choose..."), |ui| {
                     for w in usual {
-                        if ui.button(format!("{w:.0} mm")).clicked() {
+                        if ui.button(lengths::with_unit(ui, *w)).clicked() {
                             action = edit("width", json!(w));
                             ui.close();
                         }
@@ -2379,7 +2336,7 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
         prop_row(ui, "Usual sizes", |ui| {
             ui.menu_button(crate::i18n::t("Choose..."), |ui| {
                 for (w, h, sill) in cadcraft_doc::WINDOW_SIZES_MM {
-                    if ui.button(format!("{w:.0} x {h:.0} mm")).clicked() {
+                    if ui.button(lengths::pair(ui, " x ", w, h)).clicked() {
                         action = Some(("openingedit", json!({ "handles": ids, "width": w, "height": h, "sill": sill })));
                         ui.close();
                     }
@@ -2420,12 +2377,7 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
         if !shown {
             continue;
         }
-        let value = shared(&openings.iter().map(|o| format!("{:.0}", get(o))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", key, &ids)), value), bad) {
-                action = edit(key, json!(v));
-            }
-        });
+        elec_number(ui, ("openingedit", label, key, false), &ids, openings.iter().map(|o| Some(get(o))).collect(), bad, &mut action);
     }
     if openings.iter().all(OpeningParams::is_door) {
         let value = shared(&openings.iter().map(|o| format!("{:.0}", o.leaf_thickness_mm())).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
@@ -2447,8 +2399,10 @@ fn opening_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], openings: &[O
         let mm = o.units.mm_per_unit;
         let (from_start, from_end) = ((hit.along - o.width() / 2.0 - hit.start_face) * mm, (hit.end_face - hit.along - o.width() / 2.0) * mm);
         for (from, label, value) in [("start", "From the start (mm)", from_start), ("end", "From the end (mm)", from_end)] {
-            prop_row(ui, label, |ui| {
-                if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening_distance", from, &ids)), format!("{value:.0}")), bad) {
+            let now = lengths::text(ui, label, value.round());
+            data_row(ui, &lengths::label(ui, label), |ui| {
+                let typed = edit_field(ui, ui.scope_id().with(("opening_distance", from, &ids)), now);
+                if let Some(v) = lengths::read(ui, label, typed, bad) {
                     action = Some(("openingedit", json!({ "handles": ids, "distance": v, "from": from })));
                 }
             });
@@ -2498,13 +2452,8 @@ fn shutter_rows(ui: &mut egui::Ui, ids: &[String], openings: &[OpeningParams], b
         });
     }
     if openings.iter().all(|o| o.shutter_box_height_mm().is_some()) {
-        let high = shared(&openings.iter().filter_map(OpeningParams::shutter_box_height_mm).map(|h| format!("{h:.0}")).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-        prop_row(ui, "Shutter box height (mm)", |ui| {
-            if let Some(v) = number(edit_field(ui, ui.scope_id().with(("opening", "shutterBox", ids)), high), bad) {
-                action = edit("shutterBox", json!(v));
-            }
-        });
+        let high = openings.iter().map(OpeningParams::shutter_box_height_mm).collect();
+        elec_number(ui, ("openingedit", "Shutter box height (mm)", "shutterBox", false), ids, high, bad, &mut action);
     }
     action
 }
@@ -2564,24 +2513,17 @@ fn zone_section(ui: &mut egui::Ui, sel: &[Handle], zones: &[ZoneParams], bad: &m
             action = edit("name", json!(n));
         }
     });
-    let height = shared(&zones.iter().map(|z| format!("{:.0}", z.void_height_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Height available (mm)", |ui| {
-        if let Some(v) = number(edit_field(ui, ui.scope_id().with(("zone_height", &ids)), height), bad) {
-            action = edit("voidHeight", json!(v));
-        }
-    });
-    // The altitude of the underside of the ducts, in metres as plans write it: empty or 0 for none.
-    let altitude = shared(&zones.iter().map(|z| z.bottom_mm.map(|b| format!("{}", b / 1000.0)).unwrap_or_default()).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Altitude of the underside (m)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("zone_altitude", &ids)), altitude) {
-            if t.trim().is_empty() || t.trim() == "0" {
-                action = edit("altitude", Value::Null);
-            } else if let Some(m) = number(Some(t), bad) {
-                action = edit("altitude", json!(m));
-            }
-        }
-    });
+    elec_number(
+        ui,
+        ("zoneedit", "Height available (mm)", "voidHeight", false),
+        &ids,
+        zones.iter().map(|z| Some(z.void_height_mm)).collect(),
+        bad,
+        &mut action,
+    );
+    // The altitude of the underside of the ducts: empty or 0 for none.
+    altitude_row(ui, "zoneedit", &ids, zones.iter().map(|z| z.bottom_mm).collect(), bad, &mut action);
+    lengths::zero_clears(&mut action, "altitude");
     // A free line written under the height: "Under the beam", for instance.
     let note = shared(&zones.iter().map(|z| z.note.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Note", |ui| {
@@ -2728,16 +2670,7 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
     for (label, key, get, clearable) in
         numbers.into_iter().filter(|n| (n.1 != "fans" || any_outdoor) && (n.1 != "charge" || refrigerant_system) && (n.1 != "plenum" || all_ducted))
     {
-        let v = shared(&items.iter().map(|e| get(e).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("equip_num", key, &ids)), v).filter(|t| t != VARIES) {
-                if t.trim().is_empty() && clearable {
-                    action = edit(key, Value::Null);
-                } else if let Some(n) = number(Some(t), bad) {
-                    action = edit(key, json!(n));
-                }
-            }
-        });
+        elec_number(ui, ("equipmentedit", label, key, clearable), &ids, items.iter().map(get).collect(), bad, &mut action);
     }
     super::fancoil::section(ui, &ids, items, bad, &mut action);
     if refrigerant_system {
@@ -2824,25 +2757,17 @@ fn cable_riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &
         }
     });
     for (label, key, pick) in [("Shaft width (mm)", "width", 0), ("Shaft depth (mm)", "depth", 1)] {
-        let v = shared(&risers.iter().map(|r| format!("{:.0}", if pick == 0 { r.shaft_mm().0 } else { r.shaft_mm().1 })).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(n) = number(edit_field(ui, ui.scope_id().with(("criser_shaft", key, &ids)), v), bad) {
-                action = edit(key, json!(n));
-            }
-        });
+        let sides = risers.iter().map(|r| Some(if pick == 0 { r.shaft_mm().0 } else { r.shaft_mm().1 })).collect();
+        elec_number(ui, ("riseredit", label, key, false), &ids, sides, bad, &mut action);
     }
-    let height =
-        shared(&risers.iter().map(|r| r.height_mm.map_or(String::new(), |h| format!("{h}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Height, floor to floor (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("criser_height", &ids)), height).filter(|t| t != VARIES) {
-            if t.trim().is_empty() {
-                action = edit("height", Value::Null);
-            } else if let Some(n) = number(Some(t), bad) {
-                action = edit("height", json!(n));
-            }
-        }
-    });
+    elec_number(
+        ui,
+        ("riseredit", "Height, floor to floor (mm)", "height", true),
+        &ids,
+        risers.iter().map(|r| r.height_mm).collect(),
+        bad,
+        &mut action,
+    );
     // The lines of one riser: each is a cable (or a bus) that goes through the shaft.
     let [r] = risers else { return action };
     for (i, line) in r.cable.lines.iter().enumerate() {
@@ -2997,13 +2922,8 @@ fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad:
     });
     // The shaft (trémie): a rectangle around the same centre.
     for (label, key, pick) in [("Shaft width (mm)", "width", 0), ("Shaft depth (mm)", "depth", 1)] {
-        let v = shared(&risers.iter().map(|r| format!("{:.0}", if pick == 0 { r.shaft_mm().0 } else { r.shaft_mm().1 })).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(n) = number(edit_field(ui, ui.scope_id().with(("riser_shaft", key, &ids)), v), bad) {
-                action = edit(key, json!(n));
-            }
-        });
+        let sides = risers.iter().map(|r| Some(if pick == 0 { r.shaft_mm().0 } else { r.shaft_mm().1 })).collect();
+        elec_number(ui, ("riseredit", label, key, false), &ids, sides, bad, &mut action);
     }
     // The size: 200 for a diameter, 400x250 for a rectangle, empty for none.
     let size = shared(&risers.iter().map(|r| r.size.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect::<Vec<_>>())
@@ -3049,6 +2969,13 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("ahuedit", json!({ "handles": ids, key: value })));
     group(ui, "Air Handling Unit");
+    let label_shown = shared(&units.iter().map(|u| !u.hide_label).collect::<Vec<_>>());
+    prop_row(ui, "Show label", |ui| {
+        let mut on = label_shown == Some(true);
+        if ui.checkbox(&mut on, "").changed() {
+            action = edit("showLabel", json!(on));
+        }
+    });
     // A hood drawn on the collar of one air (a unit outdoors), of the model chosen, and the air that takes it: fresh or exhaust, never both.
     let hood = shared(&units.iter().map(|u| u.hood).collect::<Vec<_>>());
     prop_row(ui, "Hood", |ui| {
@@ -3201,16 +3128,7 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
         ("Height (mm)", "height", |u| u.height_mm),
         ("Weight (kg)", "weight", |u| u.weight_kg),
     ] {
-        let v = shared(&units.iter().map(|u| get(u).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("ahu_size", key, &ids)), v).filter(|t| t != VARIES) {
-                if t.trim().is_empty() && (key == "height" || key == "weight") {
-                    action = edit(key, Value::Null);
-                } else if let Some(n) = number(Some(t), bad) {
-                    action = edit(key, json!(n));
-                }
-            }
-        });
+        elec_number(ui, ("ahuedit", label, key, key == "height" || key == "weight"), &ids, units.iter().map(get).collect(), bad, &mut action);
     }
     let model = shared(&units.iter().map(|p| p.model.clone()).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
     prop_row(ui, "Make and model", |ui| {
@@ -3423,26 +3341,14 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
             action = edit("diameter", json!(mm));
         }
     });
-    let side = |f: fn(&DuctParams) -> f64| {
-        shared(&ds.iter().map(|p| if p.shape == DuctShape::Rectangular { format!("{:.0}", f(p)) } else { String::new() }).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into())
-    };
-    let (width, height) = (side(|p| p.width_mm), side(|p| p.height_mm));
     // A side typed changes that side of every duct selected (the other is the duct's own, or its diameter when it is round); an empty field left as
     // it was changes nothing.
-    prop_row(ui, "Width (mm)", |ui| {
-        if let Some(w) = number(edit_field(ui, ui.scope_id().with(("duct_width", &ids)), width).filter(|t| !t.trim().is_empty() && t != VARIES), bad)
-        {
-            action = edit("width", json!(w));
-        }
-    });
-    prop_row(ui, "Height (mm)", |ui| {
-        if let Some(h) =
-            number(edit_field(ui, ui.scope_id().with(("duct_height", &ids)), height).filter(|t| !t.trim().is_empty() && t != VARIES), bad)
-        {
-            action = edit("height", json!(h));
-        }
-    });
+    for (label, key, get) in
+        [("Width (mm)", "width", (|p: &DuctParams| p.width_mm) as fn(&DuctParams) -> f64), ("Height (mm)", "height", |p| p.height_mm)]
+    {
+        let sides = ds.iter().map(|p| (p.shape == DuctShape::Rectangular).then(|| get(p))).collect();
+        elec_number(ui, ("ductedit", label, key, false), &ids, sides, bad, &mut action);
+    }
     let kind = shared(&ds.iter().map(|p| p.kind).collect::<Vec<_>>());
     prop_row(ui, "Kind", |ui| {
         let items = [("auto", "Auto"), ("main", "Main"), ("branch", "Branch"), ("connection", "Connection")];
@@ -3489,18 +3395,41 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
     });
     // The insulation: none, round the duct (outside) or lining it (inside), and how thick.
     let insulation = shared(&ds.iter().map(|p| p.insulation.map(|i| i.side)).collect::<Vec<_>>());
-    prop_row(ui, "Insulation", |ui| {
-        let shown = match insulation {
-            None => VARIES,
-            Some(None) => "None",
-            Some(Some(cadcraft_doc::InsulationSide::Outside)) => "Outside",
-            Some(Some(cadcraft_doc::InsulationSide::Inside)) => "Inside",
-        };
-        if let Some(c) = choice(ui, shown, &[("none", "None"), ("outside", "Outside"), ("inside", "Inside")]) {
-            action = edit("insulation", json!(c));
-        }
-    });
-    if ds.iter().all(|p| p.insulation.is_some()) {
+    let acoustic = shared(&ds.iter().map(|p| p.acoustic_mm()).collect::<Vec<_>>());
+    if flexible == Some(true) {
+        // A flexible duct insulated is an acoustic duct: a blanket of 25 or 50 mm, or none.
+        prop_row(ui, "Acoustic duct", |ui| {
+            let shown = match acoustic {
+                None => VARIES,
+                Some(None) => "None",
+                Some(Some(t)) if t > 37.5 => "50 mm",
+                Some(Some(_)) => "25 mm",
+            };
+            match choice(ui, shown, &[("none", "None"), ("25", "25 mm"), ("50", "50 mm")]) {
+                Some("none") => action = edit("insulation", json!("none")),
+                Some(t) => {
+                    action = Some((
+                        "ductedit",
+                        json!({ "handles": ids, "insulation": "outside", "insulationThickness": if t == "50" { 50.0 } else { 25.0 } }),
+                    ))
+                }
+                None => {}
+            }
+        });
+    } else {
+        prop_row(ui, "Insulation", |ui| {
+            let shown = match insulation {
+                None => VARIES,
+                Some(None) => "None",
+                Some(Some(cadcraft_doc::InsulationSide::Outside)) => "Outside",
+                Some(Some(cadcraft_doc::InsulationSide::Inside)) => "Inside",
+            };
+            if let Some(c) = choice(ui, shown, &[("none", "None"), ("outside", "Outside"), ("inside", "Inside")]) {
+                action = edit("insulation", json!(c));
+            }
+        });
+    }
+    if flexible != Some(true) && ds.iter().all(|p| p.insulation.is_some()) {
         let thickness = shared(&ds.iter().map(|p| p.insulation.map(|i| format!("{}", i.thickness_mm)).unwrap_or_default()).collect::<Vec<_>>())
             .unwrap_or_else(|| VARIES.into());
         prop_row(ui, "Insulation thickness (mm)", |ui| {
@@ -3511,17 +3440,8 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
     }
     // The length of a piece of a rectangular run, mm: empty is the usual 1500.
     if ds.iter().any(|p| p.shape == cadcraft_doc::DuctShape::Rectangular) {
-        let piece = shared(&ds.iter().map(|p| format!("{}", p.piece_mm.unwrap_or(cadcraft_doc::FLANGE_SPACING_MM))).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-        prop_row(ui, "Piece length (mm)", |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("duct_piece", &ids)), piece).filter(|t| t != VARIES) {
-                if t.trim().is_empty() {
-                    action = edit("pieceLength", Value::Null);
-                } else if let Some(mm) = number(Some(t), bad) {
-                    action = edit("pieceLength", json!(mm));
-                }
-            }
-        });
+        let piece = ds.iter().map(|p| Some(p.piece_mm.unwrap_or(cadcraft_doc::FLANGE_SPACING_MM))).collect();
+        elec_number(ui, ("ductedit", "Piece length (mm)", "pieceLength", true), &ids, piece, bad, &mut action);
     }
     // The ends cut on the slant (whistles), degrees: 0 or empty is square.
     for (label, key, id, at_end) in
@@ -3548,30 +3468,22 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
     }
     // The altitude of the underside, metres: empty gives it back to the height zone, else to the one worked out, shown greyed. Where two joined runs
     // differ, sizing makes the step between them and, where two cross, the lower passes under.
-    let altitude = shared(&ds.iter().map(|p| p.level_mm.map(|b| format!("{}", b / 1000.0)).unwrap_or_default()).collect::<Vec<_>>())
+    const UNDER: &str = "Altitude of the underside (m)";
+    let altitude = shared(&ds.iter().map(|p| p.level_mm.map(|b| lengths::text(ui, UNDER, b / 1000.0)).unwrap_or_default()).collect::<Vec<_>>())
         .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Altitude of the underside (m)", |ui| {
-        let hint = shared(&laid.iter().map(|l| format!("{:.2}", l / 1000.0)).collect::<Vec<_>>()).unwrap_or_default();
+    data_row(ui, &lengths::label(ui, UNDER), |ui| {
+        let hint = shared(&laid.iter().map(|l| lengths::text(ui, UNDER, l.round() / 1000.0)).collect::<Vec<_>>()).unwrap_or_default();
         if let Some(t) = edit_field_hinted(ui, ui.scope_id().with(("duct_altitude", &ids)), altitude, hint).filter(|t| t != VARIES) {
             if t.trim().is_empty() {
                 action = edit("altitude", Value::Null);
-            } else if let Some(m) = number(Some(t), bad) {
+            } else if let Some(m) = lengths::read(ui, UNDER, Some(t), bad) {
                 action = edit("altitude", json!(m));
             }
         }
     });
     // A sloping run: the altitude of its far end, metres (empty: level). Its true length, which loses the pressure, is longer than its length in plan.
-    let end = shared(&ds.iter().map(|p| p.end_level_mm.map(|b| format!("{}", b / 1000.0)).unwrap_or_default()).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Altitude of the far end (m)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("duct_end_altitude", &ids)), end).filter(|t| t != VARIES) {
-            if t.trim().is_empty() {
-                action = edit("endAltitude", Value::Null);
-            } else if let Some(m) = number(Some(t), bad) {
-                action = edit("endAltitude", json!(m));
-            }
-        }
-    });
+    let ends = ds.iter().map(|p| p.end_level_mm.map(|b| b / 1000.0)).collect();
+    elec_number(ui, ("ductedit", "Altitude of the far end (m)", "endAltitude", true), &ids, ends, bad, &mut action);
     // The length the run has beyond its drawing (rises, drops), counted in its losses and its take-off.
     elec_number(ui, ("ductedit", "Extra length (m)", "extra", false), &ids, ds.iter().map(|p| Some(p.extra_m)).collect(), bad, &mut action);
     elec_text(ui, "ductpieces", "Mark in the workshop", "mark", &ids, ds.iter().map(|p| p.piece_mark.clone()).collect(), &mut action);
@@ -3580,7 +3492,7 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
     if let [p] = ds {
         prop_row(ui, "Length", |ui| read_only(ui, &len(p.length)));
         if p.rise_mm().abs() > 0.5 || p.extra_m > 0.0 {
-            prop_row(ui, "True length (m)", |ui| read_only(ui, &format!("{:.2}", p.length_m())));
+            lengths::shown(ui, "True length (m)", p.length_m() * 1000.0);
         }
         // The flow the run carries: typed here, sizing keeps it and sizes the run for it; empty gives it back to the terminals.
         let flow = p.flow_m3h.map_or(String::new(), |f| format!("{f:.0}"));
@@ -3655,12 +3567,7 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
             action = Some(("ductaccessoryedit", json!({ "handles": ids, "type": k })));
         }
     });
-    let length = shared(&accs.iter().map(|a| format!("{:.0}", a.length_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Length (mm)", |ui| {
-        if let Some(l) = number(edit_field(ui, ui.scope_id().with(("acc_length", &ids)), length), bad) {
-            action = Some(("ductaccessoryedit", json!({ "handles": ids, "length": l })));
-        }
-    });
+    elec_number(ui, ("ductaccessoryedit", "Length (mm)", "length", false), &ids, accs.iter().map(|a| Some(a.length_mm)).collect(), bad, &mut action);
     let cmd = "ductaccessoryedit";
     if accs.iter().all(|a| a.kind == AccessoryKind::VavBox) {
         elec_number(ui, (cmd, "Smallest flow (m³/h)", "minFlow", true), &ids, accs.iter().map(|a| a.min_flow_m3h).collect(), bad, &mut action);
@@ -3693,26 +3600,16 @@ fn accessory_section(ui: &mut egui::Ui, sel: &[Handle], accs: &[AccessoryParams]
     }
     if accs.iter().all(|a| a.kind == AccessoryKind::Hood) {
         // A hood's opening and its air (which sets its colour).
-        let width = shared(&accs.iter().map(|a| format!("{:.0}", a.diameter_mm)).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, "Width (mm)", |ui| {
-            if let Some(w) = number(edit_field(ui, ui.scope_id().with(("acc_width", &ids)), width), bad) {
-                action = Some(("ductaccessoryedit", json!({ "handles": ids, "width": w })));
-            }
-        });
-        let height = shared(&accs.iter().map(|a| a.height_mm.map_or_else(String::new, |h| format!("{h:.0}"))).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-        prop_row(ui, "Height (mm), empty if round", |ui| {
-            if let Some(h) = number(edit_field(ui, ui.scope_id().with(("acc_height", &ids)), height), bad) {
-                action = Some(("ductaccessoryedit", json!({ "handles": ids, "height": h })));
-            }
-        });
-        let over = shared(&accs.iter().map(|a| a.overhang_mm.map_or_else(|| "0".to_string(), |o| format!("{o:.0}"))).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-        prop_row(ui, "Hood overhang (mm)", |ui| {
-            if let Some(o) = number(edit_field(ui, ui.scope_id().with(("acc_overhang", &ids)), over), bad) {
-                action = Some(("ductaccessoryedit", json!({ "handles": ids, "overhang": o })));
-            }
-        });
+        elec_number(ui, (cmd, "Width (mm)", "width", false), &ids, accs.iter().map(|a| Some(a.diameter_mm)).collect(), bad, &mut action);
+        elec_number(ui, (cmd, "Height (mm), empty if round", "height", false), &ids, accs.iter().map(|a| a.height_mm).collect(), bad, &mut action);
+        elec_number(
+            ui,
+            (cmd, "Hood overhang (mm)", "overhang", false),
+            &ids,
+            accs.iter().map(|a| Some(a.overhang_mm.unwrap_or(0.0))).collect(),
+            bad,
+            &mut action,
+        );
         let follows = shared(&accs.iter().map(|a| !a.fixed).collect::<Vec<_>>());
         prop_row(ui, "Follows its opening", |ui| {
             let shown = follows.map_or(VARIES, |f| if f { "Yes" } else { "No" });
@@ -4027,7 +3924,7 @@ mod hvac_tests {
         let h = cadcraft_doc::Handle::parse_hex(r["handles"][0].as_str().unwrap()).unwrap();
         app.session.set_selection(vec![h]);
         let mut hn = palette(app);
-        for label in ["Section", "Height (mm)", "Elevation of the foot (m)", "Top (m)", "Mass (kg)"] {
+        for label in ["Section", "Height (mm)", "Elevation of the foot (mm)", "Top (mm)", "Mass (kg)"] {
             assert!(hn.query_by_label(label).is_some(), "{label} is shown");
         }
         type_into(&mut hn, "3000", "3600");
@@ -4039,6 +3936,45 @@ mod hvac_tests {
         type_into(&mut hn, "IPN 300", "XYZ 1");
         let p = cadcraft_doc::struct_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
         assert_eq!(p.section, "IPN 300");
+    }
+
+    #[test]
+    fn a_length_is_shown_in_the_unit_of_the_plan_and_typed_back_leaves_the_object_as_it_is() {
+        for (insunits, unit, height, elevation, size) in [(4, "mm", "2345", "1250", "1100x1400"), (6, "m", "2.345", "1.25", "1.1x1.4")] {
+            let mut app = CadApp::new(Session::new(), Services::default());
+            let mut d = cadcraft_doc::Drawing::new_metric();
+            d.header.set_i64("INSUNITS", insunits);
+            *app.session.doc_mut().unwrap() = d;
+            let r = app.run("columnadd", json!({ "at": [0, 0], "section": "HEA 200", "height": 2345, "elevation": 1.25 })).unwrap();
+            let h = cadcraft_doc::Handle::parse_hex(r["handles"][0].as_str().unwrap()).unwrap();
+            app.session.set_selection(vec![h]);
+            let mut hn = palette(app);
+            // One stored in millimetres and one in metres: the same unit for both, said by the labels.
+            for label in ["Height", "Elevation of the foot", "Top"] {
+                assert!(hn.query_by_label(&format!("{label} ({unit})")).is_some(), "{label} in {unit}");
+            }
+            let column = |hn: &egui_kittest::Harness<'static, CadApp>| {
+                let p = cadcraft_doc::struct_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
+                (p.height_mm, p.elevation_mm)
+            };
+            // Another value, then the one that was shown: the column is as it was.
+            for shown in [height, elevation] {
+                let other = if unit == "m" { "3" } else { "3000" };
+                type_into(&mut hn, shown, other);
+                assert_ne!(column(&hn), (2345.0, 1250.0), "{shown} {unit} was changed");
+                type_into(&mut hn, other, shown);
+                assert_eq!(column(&hn), (2345.0, 1250.0), "{shown} {unit}");
+            }
+            // The two sides of a lift car, typed together.
+            let mut app = std::mem::replace(hn.state_mut(), CadApp::new(Session::new(), Services::default()));
+            let r = app.run("elevatoradd", json!({ "at": [0, 0], "car": "1100x1400" })).unwrap();
+            let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+            app.session.set_selection(vec![h]);
+            let mut hn = palette(app);
+            type_into(&mut hn, size, if unit == "m" { "1.2x1.5" } else { "1200x1500" });
+            let l = cadcraft_doc::elevator_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
+            assert_eq!((l.car_width_mm, l.car_depth_mm), (1200.0, 1500.0));
+        }
     }
 
     #[test]
@@ -4138,7 +4074,7 @@ mod hvac_tests {
         let z = cadcraft_doc::zone_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
         assert_eq!((z.void_height_mm, z.bottom_mm), (300.0, Some(2450.0)));
         // The altitude is shown in metres.
-        type_into(&mut hn, "2.45", "2.7");
+        type_into(&mut hn, "2450", "2700");
         let z = cadcraft_doc::zone_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
         assert_eq!(z.bottom_mm, Some(2700.0));
     }
@@ -4235,7 +4171,7 @@ mod hvac_tests {
         let h = cadcraft_doc::Handle::parse_hex(r["handles"][0].as_str().unwrap()).unwrap();
         app.session.set_selection(vec![h]);
         let mut hn = palette(app);
-        type_into(&mut hn, "2.5", "2.8");
+        type_into(&mut hn, "2500", "2800");
         let p = cadcraft_doc::duct_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
         assert_eq!(p.level_mm, Some(2800.0));
     }

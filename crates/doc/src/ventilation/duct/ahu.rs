@@ -271,6 +271,9 @@ pub struct AhuParams {
     pub address: String,
     #[serde(default = "super::super::yes")]
     pub show_address: bool,
+    /// The name, figures and spec block written beside the unit are not drawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_label: bool,
     #[serde(default = "default_label_mm")]
     pub label_height_mm: f64,
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
@@ -561,7 +564,9 @@ impl AhuParams {
             _ => Vec2::new(0.0, half.y * 0.8),
         };
         pieces.push(HvacPiece { layer: by_block(AHU_LAYER), kind: label(code_at, h, self.kind.code().into()) });
-        pieces.push(HvacPiece { layer: by_block(AHU_LAYER), kind: label(Vec2::new(0.0, -half.y - 1.2 * h), h, text) });
+        if !self.hide_label {
+            pieces.push(HvacPiece { layer: by_block(AHU_LAYER), kind: label(Vec2::new(0.0, -half.y - 1.2 * h), h, text) });
+        }
         pieces.extend(self.port_marks(h));
         // The hoods on the collars of fresh and exhaust air, as a hood is drawn, turned to point out of each.
         for (tip, normal, hood) in self.hoods() {
@@ -575,7 +580,7 @@ impl AhuParams {
         }
         // The spec block to the right, beyond the collars' arrows, its lines under one another.
         let x = half.x + 0.9 * half.x.min(half.y) + 3.0 * h;
-        for (i, line) in self.spec_lines().into_iter().enumerate() {
+        for (i, line) in self.spec_lines().into_iter().enumerate().filter(|_| !self.hide_label) {
             pieces.push(HvacPiece {
                 layer: by_block(AHU_LAYER),
                 kind: super::super::label_left(Vec2::new(x, half.y - (i as f64) * 1.6 * h - h), h, line),

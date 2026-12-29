@@ -4,7 +4,7 @@ use cadcraft_doc::{Drawing, FloorLoopParams, FloorShape, Handle};
 use serde_json::json;
 
 use super::objects::{Action, VARIES, choice, elec_number, elec_text, group, handles, shared};
-use super::{prop_row, read_only};
+use super::{lengths, prop_row, read_only};
 
 /// The label of the way a loop goes over the floor.
 pub(crate) fn shape_label(s: FloorShape) -> &'static str {
@@ -46,7 +46,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], loops: &[FloorLoopParam
     {
         prop_row(ui, "Room", |ui| read_only(ui, &q.room));
         prop_row(ui, "Manifold", |ui| read_only(ui, &q.manifold));
-        prop_row(ui, "Tube length", |ui| read_only(ui, &format!("{:.1} m", tube.length_m)));
+        prop_row(ui, "Tube length", |ui| read_only(ui, &lengths::with_unit(ui, tube.length_m * 1000.0)));
         prop_row(ui, "Area", |ui| read_only(ui, &format!("{:.2} m²", tube.heated_m2)));
         if let Ok(w) = q.water(&tube) {
             prop_row(ui, "Flow", |ui| read_only(ui, &format!("{:.2} l/min", w.flow_l_min)));

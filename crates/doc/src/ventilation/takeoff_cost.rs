@@ -82,7 +82,7 @@ impl Takeoff {
         let mut ducts: BTreeMap<String, f64> = BTreeMap::new();
         let mut insulated = 0.0;
         for d in &self.ducts {
-            let name = if d.flexible { format!("{} (flexible)", d.section) } else { d.section.clone() };
+            let name = if d.flexible { format!("{} ({})", d.section, d.material()) } else { d.section.clone() };
             *ducts.entry(name).or_default() += d.length_m;
             if settings.insulated_air.contains(&d.air) && !d.flexible {
                 insulated += d.area_m2;
@@ -102,7 +102,7 @@ impl Takeoff {
         // Pipes by service and size, whatever the network and the leg.
         let mut pipes: BTreeMap<(String, String), f64> = BTreeMap::new();
         for q in &self.pipes {
-            *pipes.entry((q.service.name().to_string(), q.size.clone())).or_default() += q.length_m;
+            *pipes.entry((q.service.name().to_string(), q.size_listed("pre-insulated coil"))).or_default() += q.length_m;
         }
         for ((service, size), m) in pipes {
             push("Pipe", format!("{service} {size}"), "m", m, format!("Pipe|{service}|{size}"));

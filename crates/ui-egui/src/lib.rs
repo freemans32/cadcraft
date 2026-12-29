@@ -72,6 +72,7 @@ pub mod heatloaddlg;
 pub mod heatparts;
 mod stepsline;
 pub mod titleblockdlg;
+pub mod toolsearch;
 pub mod wallstyledlg;
 // The Find and Replace window behind the FIND command.
 pub mod arraydlg;
@@ -138,6 +139,7 @@ pub mod save_loss;
 pub mod sections;
 pub mod saveas;
 pub mod shortcut_menus;
+pub mod side_dyn;
 pub mod theme;
 pub mod title_bar;
 pub mod touch;
@@ -212,6 +214,8 @@ pub struct UiState {
     /// Which sections of the Architecture and HVAC tabs are open ([`sections`]).
     #[serde(skip)]
     pub sections: sections::Sections,
+    /// The refrigerant charts show their diameters in millimetres, not inches.
+    pub chart_mm: bool,
     /// The format Save As suggests: "dxf" or "dwg", for new drawings and opened files alike.
     pub save_format: SaveFormat,
     /// The version ("2000" … "2018") Save As and Export write DXF and DWG files in, for every
@@ -291,6 +295,7 @@ impl Default for UiState {
             show_status_bar: true,
             show_command_line: true,
             show_viewcube: true,
+            chart_mm: false,
             show_layer_list: false,
             system_cursor: false,
             toolset_tab: "Drafting".into(),
@@ -574,6 +579,8 @@ pub struct CadApp {
     pub takeoff_store: takeoffdlg::Store,
     /// The design charts window while open ([`chartsdlg`]).
     pub charts_dlg: Option<chartsdlg::ChartsState>,
+    /// The tool search while open ([`toolsearch`]).
+    pub tool_search: Option<toolsearch::SearchState>,
     /// The Electrical Quantities window while open ([`elecdlg`]).
     pub elec_dlg: Option<elecdlg::ElecDlgState>,
     /// The Title Block dialog while open ([`titleblockdlg`]).
@@ -746,6 +753,7 @@ impl CadApp {
             convert_store: Default::default(),
             takeoff_store: Default::default(),
             charts_dlg: None,
+            tool_search: None,
             elec_dlg: None,
             title_dlg: None,
             ctrl_dlg: None,

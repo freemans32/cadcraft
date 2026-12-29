@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// ticks. (On the runs tab only the runs kept one by one show: [`kept_runs`].)
 pub(super) fn highlight(app: &mut CadApp) {
     let (tab, on) = app.convert_dlg.as_ref().map_or((Tab::Auto, false), |st| (st.tab, !st.plain));
+    if let Some(st) = app.convert_dlg.as_mut() {
+        st.shown_walls.clear();
+    }
     colors::show(app, tab == Tab::Auto && on);
     select_ticked(app, matches!(tab, Tab::Layers | Tab::Blocks));
 }
@@ -277,44 +280,61 @@ pub(super) fn auto_tick(app: &mut CadApp) {
     ticked_changed(app);
 }
 
-/// Select the lines a run was read from, so it stands out on the drawing: those of its layer within half a metre of it.
-/// Selects the lines the wall pieces of a thickness were found from, and zooms to them.
-pub(super) fn select_wall_pieces(app: &mut CadApp, pieces: &[Value]) {
+/// Shows the walls of one thickness alone: coloured where they are, whatever draws them, with the rest of the plan dimmed, their lines
+/// selected, and the plan zoomed to them. The same thickness asked again shows the whole plan as before.
+pub(super) fn select_wall_pieces(app: &mut CadApp, group: &Value) {
     let Ok(d) = app.session.doc() else { return };
-    let reach = 500.0 / cadcraft_doc::HvacUnits::of(d).mm_per_unit;
-    let boxes: Vec<(f64, f64, f64, f64, String)> = pieces
-        .iter()
-        .filter_map(|p| {
-            let (a, b) = (&p["a"], &p["b"]);
-            let (ax, ay, bx, by) = (a[0].as_f64()?, a[1].as_f64()?, b[0].as_f64()?, b[1].as_f64()?);
-            Some((ax.min(bx) - reach, ay.min(by) - reach, ax.max(bx) + reach, ay.max(by) + reach, p["layer"].as_str()?.to_string()))
-        })
-        .collect();
-    let handles: Vec<String> = d
+    let mm = cadcraft_doc::HvacUnits::of(d).mm_per_unit;
+    let (reach, width) = (500.0 / mm, group["thickness"].as_f64().unwrap_or(0.0) / mm);
+    let pt = |v: &Value| Some(Vec2::new(v[0].as_f64()?, v[1].as_f64()?));
+    let pieces: Vec<(Vec2, Vec2, &str)> =
+        group["pieces"].as_array().into_iter().flatten().filter_map(|p| Some((pt(&p["a"])?, pt(&p["b"])?, p["layer"].as_str()?))).collect();
+    let walls: Vec<(Vec2, Vec2, f64)> = pieces.iter().map(|(a, b, _)| (*a, *b, width)).collect();
+    if app.convert_dlg.as_ref().is_some_and(|st| st.shown_walls == walls) {
+        highlight(app);
+        return;
+    }
+    let mut whole = cadcraft_geom::Bounds2::EMPTY;
+    let mut boxes = Vec::new();
+    for (a, b, layer) in &pieces {
+        let m = Vec2::new(reach, reach);
+        let (lo, hi) = (Vec2::new(a.x.min(b.x), a.y.min(b.y)) - m, Vec2::new(a.x.max(b.x), a.y.max(b.y)) + m);
+        whole.add(lo);
+        whole.add(hi);
+        boxes.push((lo, hi, *layer));
+    }
+    let found: Vec<cadcraft_doc::Handle> = d
         .model
         .iter()
         .filter(|e| e.common.visible)
         .filter(|e| {
             let bb = cadcraft_doc::entity_bounds(d, e, 0);
-            boxes.iter().any(|(x0, y0, x1, y1, l)| {
-                e.common.layer.eq_ignore_ascii_case(l) && bb.min.x >= *x0 && bb.min.y >= *y0 && bb.max.x <= *x1 && bb.max.y <= *y1
+            boxes.iter().any(|(lo, hi, l)| {
+                e.common.layer.eq_ignore_ascii_case(l) && bb.min.x >= lo.x && bb.min.y >= lo.y && bb.max.x <= hi.x && bb.max.y <= hi.y
             })
         })
-        .map(|e| e.handle.hex())
+        .map(|e| e.handle)
         .collect();
-    if handles.is_empty() {
+    if whole.is_empty() {
+        if let Some(st) = app.convert_dlg.as_mut() {
+            st.fail(crate::tl!("No wall of this thickness was found on the plan.").to_string());
+        }
         return;
     }
-    let done = app.run("select", json!({ "handles": handles })).and_then(|_| app.run("zoom", json!({ "mode": "object" })));
+    let selection = if found.is_empty() { json!({ "clear": true }) } else { json!({ "handles": found.iter().map(|h| h.hex()).collect::<Vec<_>>() }) };
+    let window = json!({ "mode": "window", "p1": [whole.min.x, whole.min.y], "p2": [whole.max.x, whole.max.y] });
+    let done = app.run("select", selection).and_then(|_| app.run("zoom", window));
     let now: std::collections::HashSet<_> = app.session.selection().into_iter().collect();
+    app.canvas.tints.set(app.session.active, vec![(Tokens::get().preview[0], found)]);
     if let Some(st) = app.convert_dlg.as_mut() {
-        st.shown = now;
+        (st.shown, st.shown_walls) = (now, walls);
         if let Err(e) = done {
             st.fail(e);
         }
     }
 }
 
+/// Select the lines a run was read from, so it stands out on the drawing: those of its layer within half a metre of it.
 pub(super) fn select_run(app: &mut CadApp, (a, b, layer): &ShownRun) {
     let Ok(d) = app.session.doc() else { return };
     let reach = 500.0 / cadcraft_doc::HvacUnits::of(d).mm_per_unit;

@@ -33,6 +33,7 @@ fn ahu() -> AhuParams {
         circuit: String::new(),
         address: String::new(),
         show_address: true,
+        hide_label: false,
         label_height_mm: 100.0,
         bottom_mm: None,
         units: HvacUnits::default(),
@@ -2818,4 +2819,27 @@ fn a_hung_unit_is_lowered_to_fit_under_the_slab_but_not_through_the_ceiling() {
     assert!(tall.low_mm >= 2500.0 && tall.low_mm < small.low_mm && tall.low_mm + 450.0 <= 3000.0 && tall.too_high_for_mm.is_none(), "{tall:?}");
     let huge = hung_at(&d, at, 900.0);
     assert!(huge.low_mm == 2500.0 && huge.too_high_for_mm.is_some(), "{huge:?}");
+}
+
+#[test]
+fn a_hidden_label_leaves_the_unit_drawn_without_its_name() {
+    let named =
+        |a: &AhuParams| a.generate().unwrap().iter().filter(|x| matches!(&x.kind, crate::EntityKind::Text(t) if t.value.contains(&a.name))).count();
+    let shown = ahu();
+    assert!(named(&shown) > 0);
+    let hidden = AhuParams { hide_label: true, ..ahu() };
+    assert_eq!(named(&hidden), 0);
+    assert!(hidden.generate().unwrap().len() > 1, "the unit itself stays");
+}
+
+#[test]
+fn an_insulated_flexible_duct_is_an_acoustic_one_of_25_or_50_mm() {
+    let mut p = duct(200.0);
+    p.flexible = true;
+    p.insulation = Some(crate::DuctInsulation { side: crate::InsulationSide::Inside, thickness_mm: 40.0 });
+    p.snap_flex_insulation();
+    assert_eq!(p.insulation, Some(crate::DuctInsulation { side: crate::InsulationSide::Outside, thickness_mm: 50.0 }));
+    assert_eq!(p.acoustic_mm(), Some(50.0));
+    p.flexible = false;
+    assert_eq!(p.acoustic_mm(), None, "a rigid duct keeps its lagging");
 }
