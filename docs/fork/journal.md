@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 29 décembre
 
+- **Une colonne de gaines qui traverse l’étage** : Propriétés a deux groupes, « Vers l’étage du dessus » et « Vers l’étage du dessous », section et débit chacun. Les deux remplis, elle traverse (même section ou non, débit facultatif) ; un seul, elle s’arrête à cet étage. `RISEREDIT above / below`, donnée `RiserParams.sided`, lecture par `RiserParams::ends()`. Un plan déjà dessiné ne change pas tant qu’on n’y touche pas.
 - **Colonne montante de gaines : sa hauteur d’un plancher à l’autre dans Propriétés**, comme les colonnes électriques. C’est sa longueur au métré ; vide, elle n’y est pas comptée.
 - **Altitude de chaque raccord de CTA, sous sa taille** : Propriétés, « Gauche haut (dessous / bas de la CTA) » et les autres : la cote de la fiche du fabricant, avec l’altitude depuis le sol à côté. Remplace le champ « Altitudes des raccords » séparées par des virgules. `portLevels` reste depuis le sol ; changer l’altitude de la CTA déplace ses raccords ; un type à moins de raccords n’est plus refusé.
 - **Calorifuge des refnets, nourrices et collecteurs** : Propriétés, « Isolant (mm) ». Contour interrompu sur le plan, une coque comptée par pièce au métré ; une pièce posée sur un tuyau isolé en prend l’épaisseur. Paramètre `insulation` de `PIPEPARTADD` et `PIPEPARTEDIT`, donnée `PartParams.insulation_mm`.

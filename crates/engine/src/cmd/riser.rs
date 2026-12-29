@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(RiserAddM::with_medium(s, RiserMedium::Bus)))),
         CommandSpec::new("riseredit", "Edit Riser", run_edit).params(
-            "{handle | handles, name?, air?, direction?, width? + depth? (the shaft, mm), incomingFlow? (or null), incomingSize? (or null), flow? (or null), size? (or \"auto\"), height? (mm, or null); for a riser of cables: medium? (air|power|lighting|data|safety|bus), circuit?, load? (kW or null), \
+            "{handle | handles, name?, air?, direction?, width? + depth? (the shaft, mm), incomingFlow? (or null), incomingSize? (or null), flow? (or null), size? (or \"auto\"), above? | below? ({size?, flow?}: what goes to or comes from the floor above, the floor below; both: the riser passes through; null: nothing on that side), height? (mm, or null); for a riser of cables: medium? (air|power|lighting|data|safety|bus), circuit?, load? (kW or null), \
              incomingLoad? (kW or null), section? (mm² or null), \
              line? ({index (from 1), circuit?, section?, load?, incomingLoad?, colour? (#rrggbb or null), way? (up|down|throughUp|throughDown|auto: the riser's)})} → {changed}",
         ),
@@ -201,6 +201,7 @@ fn run_add_as(s: &mut Session, p: &Value, cmd: &str, default: Option<RiserMedium
                 flow_set: false,
                 size: None,
                 incoming_size: None,
+                sided: false,
                 size_set: false,
                 height_mm: None,
                 label_height_mm: 100.0,
@@ -224,6 +225,7 @@ fn run_add_as(s: &mut Session, p: &Value, cmd: &str, default: Option<RiserMedium
         flow_set: number(cmd, p, "flow")?.is_some(),
         size: size_param(cmd, p)?.flatten(),
         incoming_size: incoming_size_param(cmd, p)?.flatten(),
+        sided: false,
         size_set: size_param(cmd, p)?.flatten().is_some(),
         height_mm: number(cmd, p, "height")?,
         label_height_mm: number(cmd, p, "labelHeight")?.unwrap_or(100.0),
@@ -321,6 +323,23 @@ fn cable_data(cmd: &str, p: &Value, medium: RiserMedium) -> Result<CableData> {
     Ok(data)
 }
 
+/// A side of a riser as typed: whether it is the floor above, its size and its flow (`None` inside: cleared).
+type TypedSide = (bool, Option<Option<RiserSize>>, Option<Option<f64>>);
+
+/// The `above` and `below` of a riser call: {size?, flow?}, or null for nothing on that side.
+fn sides_param(cmd: &str, p: &Value) -> Result<Vec<TypedSide>> {
+    let mut sides = Vec::new();
+    for (key, above) in [("above", true), ("below", false)] {
+        match p.get(key) {
+            None => {}
+            Some(Value::Null) => sides.push((above, Some(None), Some(None))),
+            Some(v) if v.is_object() => sides.push((above, size_param(cmd, v)?, clearable(cmd, v, "flow")?)),
+            Some(_) => return Err(bad(cmd, format!("`{key}` is {{size?, flow?}} or null"))),
+        }
+    }
+    Ok(sides)
+}
+
 fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "riseredit";
     let hs = super::arch::handles_param(CMD, p)?;
@@ -331,6 +350,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let incoming_size = incoming_size_param(CMD, p)?;
     let (incoming, flow) = (clearable(CMD, p, "incomingFlow")?, clearable(CMD, p, "flow")?);
     let height = clearable(CMD, p, "height")?;
+    let sides = sides_param(CMD, p)?;
     let medium = medium_param(CMD, p)?;
     let remove = match p.get("removeLine").filter(|v| !v.is_null()) {
         Some(v) => Some(v.as_u64().filter(|n| *n >= 1).ok_or_else(|| bad(CMD, "`removeLine` is the number of a line, from 1"))? as usize),
@@ -344,8 +364,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(n) = str_param(p, "name") {
             r.name = n.to_string();
         }
-        r.air = air.unwrap_or(r.air);
-        r.up = up.unwrap_or(r.up);
+        r.turn(air.unwrap_or(r.air), up.unwrap_or(r.up));
         edit_cable_lines(CMD, p, &mut r, medium, remove)?;
         if let Some(v) = incoming {
             r.incoming_flow_m3h = v;
@@ -362,6 +381,9 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(v) = size {
             (r.size, r.size_set) = (v, v.is_some());
+        }
+        for (above, size, flow) in &sides {
+            r.set_side(*above, *size, *flow);
         }
         match shaft {
             (None, None) => {}
@@ -477,6 +499,7 @@ impl RiserAddM {
             flow_set: false,
             size: None,
             incoming_size: None,
+            sided: false,
             size_set: false,
             height_mm: None,
             label_height_mm: 100.0,

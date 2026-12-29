@@ -334,3 +334,37 @@ fn each_line_of_a_riser_of_cables_can_go_its_own_way_or_pass_through() {
     s.execute("riseredit", &json!({"handle": r["handle"], "direction": "down", "load": 3})).unwrap();
     assert_eq!(riser(&s).cable.lines[0].way, None);
 }
+
+#[test]
+fn a_riser_that_passes_through_gives_its_floor_only_the_difference_of_its_two_flows() {
+    let mut s = metric();
+    let r = s.execute("riseradd", &json!({"at": [0, 0], "width": 800, "depth": 800, "air": "supply", "direction": "down"})).unwrap();
+    s.execute("riseredit", &json!({"handle": r["handle"], "above": {"flow": 2400, "size": 400}, "below": {"flow": 1500, "size": 315}})).unwrap();
+    let duct = s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "air": "supply"})).unwrap();
+    s.execute("airterminaladd", &json!({"at": [6000, 0], "flow": 900})).unwrap();
+    s.execute("ductsize", &json!({})).unwrap();
+    let run = cadcraft_doc::duct_of(s.doc().unwrap().entity(hd(&duct["handles"][0])).unwrap()).unwrap();
+    assert_eq!(run.flow_m3h, Some(900.0));
+    let p = riser(&s, hd(&r["handle"]));
+    let flows = (p.ends().0.unwrap().flow_m3h, p.ends().1.unwrap().flow_m3h);
+    assert_eq!(flows, (Some(2400.0), Some(1500.0)), "sizing keeps what was typed");
+    s.execute("riseredit", &json!({"handle": r["handle"], "below": null})).unwrap();
+    assert!(riser(&s, hd(&r["handle"])).ends().1.is_none());
+    assert!(s.execute("riseredit", &json!({"handle": r["handle"], "above": 3})).is_err());
+}
+
+#[test]
+fn on_the_roof_the_ducts_of_the_unit_carry_the_flow_typed_for_the_floor_below() {
+    for direction in ["up", "down"] {
+        let mut s = metric();
+        s.execute("ahuadd", &json!({"at": [0, 0], "type": "supplyUnit"})).unwrap();
+        let r = s.execute("riseradd", &json!({"at": [6000, 0], "width": 800, "depth": 800, "air": "supply", "direction": direction})).unwrap();
+        s.execute("riseredit", &json!({"handle": r["handle"], "below": {"flow": 3000}})).unwrap();
+        let duct = s.execute("ductadd", &json!({"points": [[1300, 0], [5700, 0]], "air": "supply"})).unwrap();
+        s.execute("ductsize", &json!({})).unwrap();
+        let run = cadcraft_doc::duct_of(s.doc().unwrap().entity(hd(&duct["handles"][0])).unwrap()).unwrap();
+        assert_eq!(run.flow_m3h, Some(3000.0), "{direction}");
+        let p = riser(&s, hd(&r["handle"]));
+        assert!(p.ends().0.is_none() && p.ends().1.unwrap().size.is_some(), "{direction}: {p:?}");
+    }
+}

@@ -14,6 +14,7 @@ fn riser() -> RiserParams {
         flow_set: false,
         size: None,
         incoming_size: None,
+        sided: false,
         size_set: false,
         height_mm: None,
         label_height_mm: 100.0,
@@ -246,4 +247,25 @@ fn a_line_passing_through_a_level_is_marked_both_ways_and_written_at_both_ends()
     let through = cable_riser(vec![CableLine { circuit: "A".into(), way: Some(LineWay::ThroughUp), ..CableLine::new(CableUsage::Power) }]);
     assert!(texts(&through) > texts(&starts), "the line is written where it comes from and where it goes on to");
     assert!(marks(&through) > marks(&starts), "a dot and a cross, and a leader at both ends");
+}
+
+#[test]
+fn a_riser_typed_side_by_side_passes_through_with_one_size_or_two_and_no_flow() {
+    let round = |d: f64| Some(RiserSize::Round { diameter_mm: d });
+    for air in [AirDirection::Extract, AirDirection::Supply] {
+        for up in [true, false] {
+            let mut p = RiserParams { air, up, ..riser() };
+            p.set_side(false, Some(round(315.0)), None);
+            let sizes = |p: &RiserParams| (p.ends().0.map(|e| e.size), p.ends().1.map(|e| e.size));
+            assert_eq!(sizes(&p), (None, Some(round(315.0))), "it stops at this floor");
+            assert_eq!(heads_and_texts(&p).1, [("VMC 3-Ø315".to_string(), false)]);
+            p.set_side(true, Some(round(315.0)), None);
+            assert_eq!(heads_and_texts(&p).1.len(), 2, "the same size on both sides");
+            p.set_side(true, Some(round(400.0)), None);
+            p.turn(air, !up);
+            assert_eq!(sizes(&p), (Some(round(400.0)), Some(round(315.0))), "each side keeps its size when the air turns");
+            p.set_side(false, Some(None), None);
+            assert_eq!(sizes(&p), (Some(round(400.0)), None));
+        }
+    }
 }

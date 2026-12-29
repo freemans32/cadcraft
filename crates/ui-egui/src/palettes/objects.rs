@@ -2927,34 +2927,25 @@ fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad:
     }
     let heights = risers.iter().map(|r| r.height_mm).collect();
     elec_number(ui, ("riseredit", "Height, floor to floor (mm)", "height", true), &ids, heights, bad, &mut action);
-    // The size: 200 for a diameter, 400x250 for a rectangle, empty for none.
-    let size = shared(&risers.iter().map(|r| r.size.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect::<Vec<_>>())
-        .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Size (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_size", &ids)), size).filter(|t| t != VARIES) {
-            action = edit("size", json!(if t.trim().is_empty() { "auto" } else { t.trim() }));
-        }
-    });
-    // The section of the part that goes to or comes from the other floors (the lower end of the leader): empty, it is sized for that flow.
-    let lower =
-        shared(&risers.iter().map(|r| r.incoming_size.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect::<Vec<_>>())
-            .unwrap_or_else(|| VARIES.into());
-    prop_row(ui, "Size to other floor (mm)", |ui| {
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_incoming_size", &ids)), lower).filter(|t| t != VARIES) {
-            action = edit("incomingSize", json!(if t.trim().is_empty() { Value::Null } else { json!(t.trim()) }));
-        }
-    });
-    // The flows, empty for none: the one from the other floors, and the one carried here.
-    for (label, key) in [("Flow from other floors (m³/h)", "incomingFlow"), ("Flow (m³/h)", "flow")] {
-        let pick = |r: &RiserParams| if key == "flow" { r.flow_m3h } else { r.incoming_flow_m3h };
-        let v =
-            shared(&risers.iter().map(|r| pick(r).map_or(String::new(), |f| format!("{f}"))).collect::<Vec<_>>()).unwrap_or_else(|| VARIES.into());
-        prop_row(ui, label, |ui| {
-            if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_flow", key, &ids)), v).filter(|t| t != VARIES) {
+    // What goes to each of the two other floors: the riser passes through when both are filled.
+    for (above, side, key) in [(true, "To the floor above", "above"), (false, "To the floor below", "below")] {
+        group(ui, side);
+        let sizes: Vec<String> =
+            risers.iter().map(|r| r.side(above).0.map_or(String::new(), |s| s.label().replace('Ø', "").replace('×', "x"))).collect();
+        prop_row(ui, "Section (mm)", |ui| {
+            let now = shared(&sizes).unwrap_or_else(|| VARIES.into());
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_size", key, &ids)), now).filter(|t| t != VARIES) {
+                action = edit(key, json!({ "size": t.trim() }));
+            }
+        });
+        let flows: Vec<String> = risers.iter().map(|r| r.side(above).1.map_or(String::new(), |f| format!("{f}"))).collect();
+        prop_row(ui, "Flow (m³/h)", |ui| {
+            let now = shared(&flows).unwrap_or_else(|| VARIES.into());
+            if let Some(t) = edit_field(ui, ui.scope_id().with(("riser_flow", key, &ids)), now).filter(|t| t != VARIES) {
                 if t.trim().is_empty() {
-                    action = edit(key, Value::Null);
+                    action = edit(key, json!({ "flow": null }));
                 } else if let Some(f) = number(Some(t), bad) {
-                    action = edit(key, json!(f));
+                    action = edit(key, json!({ "flow": f }));
                 }
             }
         });
