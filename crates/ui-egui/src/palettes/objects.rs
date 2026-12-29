@@ -896,7 +896,8 @@ fn rail_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RailParams,
     elec_text(ui, "designedit", "Tag", "name", &ids, vec![r.name.clone()], &mut action);
     elec_number(ui, ("designedit", "Height (mm)", "height", false), &ids, vec![Some(r.height_mm)], bad, &mut action);
     elec_number(ui, ("designedit", "Post spacing (mm)", "postSpacing", false), &ids, vec![Some(r.post_spacing_mm)], bad, &mut action);
-    lengths::shown(ui, "Length (m)", r.length_mm());
+    elec_number(ui, ("designedit", "Rise (mm)", "rise", false), &ids, vec![Some(r.rise_mm)], bad, &mut action);
+    lengths::shown(ui, "Length (m)", r.handrail_mm());
     prop_row(ui, "Posts", |ui| read_only(ui, &r.posts().len().to_string()));
     action
 }

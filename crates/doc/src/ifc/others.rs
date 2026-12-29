@@ -132,11 +132,14 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
         let solids = cx.boxed(middle, 0.0, p.car_depth_mm, p.car_width_mm, p.elevation_mm, p.car_height_mm);
         cx.element(("IFCTRANSPORTELEMENT", ".ELEVATOR.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::rail_of(e) {
-        let top = p.elevation_mm + p.height_mm;
-        let mut solids: Vec<usize> =
-            along(&p.path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, top - p.rail_mm / 2.0, None, (p.rail_mm, p.rail_mm))).collect();
-        for at in p.posts() {
-            solids.extend(cx.boxed(mm(at), 0.0, p.post_mm, p.post_mm, p.elevation_mm, p.height_mm));
+        let top = p.height_mm - p.rail_mm / 2.0;
+        let feet = p.path_feet();
+        let mut solids: Vec<usize> = feet
+            .windows(2)
+            .filter_map(|w| cx.s.sloped_solid((mm(w[0].0), w[0].1 + top), (mm(w[1].0), w[1].1 + top), None, (p.rail_mm, p.rail_mm)))
+            .collect();
+        for (at, foot) in p.post_feet() {
+            solids.extend(cx.boxed(mm(at), 0.0, p.post_mm, p.post_mm, foot, p.height_mm));
         }
         cx.element(("IFCRAILING", "$", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::curtain_of(e) {

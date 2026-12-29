@@ -34,12 +34,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("railadd", "Railing", run_railadd)
             .menu(&["Draw", "Architecture", "Railing"])
             .params(
-                "{points (2 or more), height? (mm, default 1000), postSpacing? (mm, default 1200), elevation? (m), name?, labelHeight? (mm)} → {handle, posts, length (m)}",
+                "{points (2 or more), height? (mm, default 1000), postSpacing? (mm, default 1200), elevation? (m), rise? (mm: how much higher the last point is than the first, for a stair; negative: down), name?, labelHeight? (mm)} → {handle, posts, length (m, of the handrail)}",
             )
             .interactive(|s| Ok(Box::new(RailAddM::new(s)))),
         CommandSpec::new("designedit", "Edit Design Object", run_designedit).params(
             "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees); stair: rise?, riserMax?, going?, width?, up?; \
-             railing: height?, postSpacing?} → {changed}",
+             railing: height?, postSpacing?, rise? (mm)} → {changed}",
         ),
     ]
 }
@@ -228,7 +228,7 @@ fn run_stairadd(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn add_rail(s: &mut Session, p: RailParams) -> Result<(Handle, usize, f64)> {
     p.validate().map_err(doc_err)?;
-    let (posts, length) = (p.posts().len(), p.length_mm() / 1000.0);
+    let (posts, length) = (p.posts().len(), p.handrail_mm() / 1000.0);
     let (space, common) = (s.space(), s.current_common());
     let h = s.doc_mut()?.add_rail(&space, common, p).map_err(doc_err)?;
     Ok((h, posts, length))
@@ -250,6 +250,7 @@ fn run_railadd(s: &mut Session, p: &Value) -> Result<Value> {
     r.height_mm = number(CMD, p, "height")?.unwrap_or(r.height_mm);
     r.post_spacing_mm = number(CMD, p, "postSpacing")?.unwrap_or(r.post_spacing_mm);
     r.elevation_mm = number(CMD, p, "elevation")?.map_or(0.0, |m| m * 1000.0);
+    r.rise_mm = number(CMD, p, "rise")?.unwrap_or(0.0);
     r.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(r.label_height_mm);
     let (h, posts, length) = add_rail(s, r)?;
     Ok(json!({ "handle": h.hex(), "posts": posts, "length": length }))
@@ -316,12 +317,13 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
             st.validate().map_err(doc_err)?;
             next.push((*h, Next::Stair(st)));
         } else if let Some(mut r) = rail_of(e) {
-            if tile.is_some() || angle.is_some() || rise.is_some() || riser_max.is_some() || going.is_some() || width.is_some() || up.is_some() {
-                return Err(wrong("tile, angle, rise, riserMax, going, width, up"));
+            if tile.is_some() || angle.is_some() || riser_max.is_some() || going.is_some() || width.is_some() || up.is_some() {
+                return Err(wrong("tile, angle, riserMax, going, width, up"));
             }
             r.height_mm = height.unwrap_or(r.height_mm);
             r.post_spacing_mm = post_spacing.unwrap_or(r.post_spacing_mm);
             r.elevation_mm = elevation.unwrap_or(r.elevation_mm);
+            r.rise_mm = rise.unwrap_or(r.rise_mm);
             r.show_label = show.unwrap_or(r.show_label);
             if let Some(n) = &name {
                 r.name = n.clone();

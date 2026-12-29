@@ -230,8 +230,14 @@ impl Step {
     }
 
     fn run_solid(&mut self, a: Vec2, b: Vec2, z: f64, round: Option<f64>, rect: (f64, f64)) -> Option<usize> {
-        let length = a.dist(b);
-        if !(length.is_finite() && length > 1.0) {
+        self.sloped_solid((a, z), (b, z), round, rect)
+    }
+
+    /// A run whose ends are not at the same height.
+    fn sloped_solid(&mut self, (a, za): (Vec2, f64), (b, zb): (Vec2, f64), round: Option<f64>, rect: (f64, f64)) -> Option<usize> {
+        let plan = a.dist(b);
+        let length = plan.hypot(zb - za);
+        if !(length.is_finite() && plan > 1.0) {
             return None;
         }
         let d = (b - a) / length;
@@ -245,7 +251,7 @@ impl Step {
             }
             _ => return None,
         };
-        let place = self.axis3((a.x, a.y, z), Some((d.x, d.y, 0.0)), Some((0.0, 0.0, 1.0)));
+        let place = self.axis3((a.x, a.y, za), Some((d.x, d.y, (zb - za) / length)), Some((0.0, 0.0, 1.0)));
         let along = self.direction(0.0, 0.0, 1.0);
         Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{along},{})", real(length))))
     }
