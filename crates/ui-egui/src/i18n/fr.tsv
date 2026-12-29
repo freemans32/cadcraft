@@ -7297,3 +7297,31 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	Specify first corner of the model area to show in the viewport	Spécifiez le premier coin de la zone objet à montrer dans la fenêtre
 	Specify end point	Spécifiez le point final
 	Specify new angle for the text	Spécifiez le nouvel angle du texte
+	Pergola	Pergola
+	Edit Pergola	Modifier la pergola
+	Pergolas	Pergolas
+	Frame height (mm)	Hauteur du cadre (mm)
+	Post (mm)	Poteau (mm)
+	Blade width (mm)	Largeur des lames (mm)
+	Blade tilt (°)	Inclinaison des lames (°)
+	Fixed to the building	Fixée au bâtiment
+	Blades	Lames
+	Beams (m)	Poutres (m)
+	Length of blades (m)	Longueur de lames (m)
+	Click the two ends of its side along the building, then a point on its far side.	Cliquez les deux extrémités de son côté le long du bâtiment, puis un point du côté opposé.
+	The Height option sets its height; Attached fixes it to the building, without posts on that side.	L’option Hauteur règle sa hauteur ; Adossée la fixe au bâtiment, sans poteau de ce côté.
+	In Properties type its sizes, those of the posts and blades, and how far the blades are open.	Dans Propriétés, saisissez ses dimensions, celles des poteaux et des lames, et l’ouverture des lames.
+	Enter the height of the pergola (mm)	Saisissez la hauteur de la pergola (mm)
+	Specify first corner of the pergola, along the building	Spécifiez le premier angle de la pergola, le long du bâtiment
+	Specify second corner, along the building	Spécifiez le deuxième angle, le long du bâtiment
+	Specify the far side of the pergola	Spécifiez le côté opposé de la pergola
+	Requires a height of 1800 to 6000 mm.	Une hauteur de 1800 à 6000 mm est nécessaire.
+	The pergola is fixed to the building.	La pergola est fixée au bâtiment.
+	The pergola stands free.	La pergola est autoportée.
+	Select pergolas only.	Sélectionnez uniquement des pergolas.
+	A pergola is 1000 to 30000 mm wide and 1000 to 10000 mm deep.	Une pergola fait 1000 à 30000 mm de large et 1000 à 10000 mm de profondeur.
+	A pergola is 1800 to 6000 mm high, with a frame 80 to 600 mm high and posts of 50 to 400 mm.	Une pergola fait 1800 à 6000 mm de haut, avec un cadre de 80 à 600 mm de haut et des poteaux de 50 à 400 mm.
+	The blades of a pergola are 60 to 400 mm wide and turn from 0 to 135 degrees.	Les lames d’une pergola font 60 à 400 mm de large et tournent de 0 à 135 degrés.
+	A pergola's elevation is not a usable number.	La cote de la pergola n’est pas un nombre utilisable.
+	Attached	Adossée
+echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b} poteaux, {c} lames

@@ -151,6 +151,9 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if let Some(r) = rail_of(e) {
             return rail_section(ui, sel, &r, bad);
         }
+        if let Some(g) = cadcraft_doc::pergola_of(e) {
+            return pergola_section(ui, sel, &g, bad);
+        }
         if let Some(c) = cadcraft_doc::curtain_of(e) {
             return curtain_section(ui, sel, &c, bad);
         }
@@ -1088,6 +1091,38 @@ fn curtain_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CurtainP
     action
 }
 
+/// The Properties group of a pergola: name, sizes, posts, blades and how far they are open, with its area.
+fn pergola_section(ui: &mut egui::Ui, sel: &[Handle], g: &cadcraft_doc::PergolaParams, bad: &mut Option<String>) -> Action {
+    let ids = handles(sel);
+    let mut action: Action = None;
+    group(ui, "Pergola");
+    const CMD: &str = "pergolaedit";
+    elec_text(ui, CMD, "Tag", "name", &ids, vec![g.name.clone()], &mut action);
+    for (label, key, value) in [
+        ("Width (mm)", "width", g.width_mm),
+        ("Depth (mm)", "depth", g.depth_mm),
+        ("Height (mm)", "height", g.height_mm),
+        ("Frame height (mm)", "beam", g.beam_mm),
+        ("Post (mm)", "post", g.post_mm),
+        ("Blade width (mm)", "blade", g.blade_mm),
+        ("Blade tilt (°)", "open", g.blade_deg),
+        ("Elevation (m)", "elevation", g.elevation_mm / 1000.0),
+    ] {
+        elec_number(ui, (CMD, label, key, false), &ids, vec![Some(value)], bad, &mut action);
+    }
+    prop_row(ui, "Fixed to the building", |ui| {
+        let mut on = g.attached;
+        if ui.checkbox(&mut on, "").changed() {
+            action = Some((CMD, json!({ "handles": ids, "attached": on })));
+        }
+    });
+    let n = g.count();
+    prop_row(ui, "Posts", |ui| read_only(ui, &n.posts.to_string()));
+    prop_row(ui, "Blades", |ui| read_only(ui, &n.blades.to_string()));
+    prop_row(ui, "Area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
+    action
+}
+
 /// The Properties group of columns and beams: tag, section, height (a column), elevation, with the mass and the top.
 fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructParams], bad: &mut Option<String>) -> Action {
     use cadcraft_doc::StructKind;
@@ -1277,6 +1312,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || cadcraft_doc::iso_view_of(e).is_some()
             || rail_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
+            || cadcraft_doc::pergola_of(e).is_some()
             || cadcraft_doc::roof_of(e).is_some()
             || cadcraft_doc::pv_array_of(e).is_some()
             || part_of(e).is_some()

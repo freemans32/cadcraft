@@ -210,6 +210,34 @@ fn a_curtain_wall_is_drawn_counted_and_edited() {
 }
 
 #[test]
+fn a_pergola_is_drawn_counted_and_edited() {
+    use cadcraft_doc::pergola_of;
+    let mut s = metric();
+    let r = s.execute("pergolaadd", &json!({"at": [0, 0], "width": 4500, "depth": 3500, "name": "P"})).unwrap();
+    let h = Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+    s.execute("pergolaedit", &json!({"handle": r["handle"], "attached": true, "open": 90})).unwrap();
+    let g = pergola_of(s.doc().unwrap().entity(h).unwrap()).expect("a pergola");
+    assert!(g.attached && (g.posts().len() as u64) < r["posts"].as_u64().unwrap(), "{g:?}");
+    assert!(s.execute("pergolaadd", &json!({"at": [0, 0], "width": 4500})).is_err());
+    assert!(s.execute("pergolaedit", &json!({"handle": r["handle"], "blade": 5000})).is_err());
+    // Clicked, its depth goes to the side of the third point, whichever way the first two run.
+    for (first, second) in [("0,-1000", "4000,-1000"), ("14000,-1000", "10000,-1000")] {
+        for t in ["pergolaadd", first, second, "2000,-4000"] {
+            s.cmdline(t).unwrap();
+        }
+    }
+    let d = s.doc().unwrap();
+    let mut middles = Vec::new();
+    for e in d.model.iter() {
+        let (Some(g), cadcraft_doc::EntityKind::Insert(i)) = (pergola_of(e).filter(|g| g.name != "P"), &e.kind) else { continue };
+        middles.push(i.insert.xy() + Vec2::new(g.width_mm / 2.0, g.depth_mm / 2.0).rotate(i.rotation));
+    }
+    assert!(middles.len() == 2 && middles.iter().all(|m| m.y < -1000.0 && m.y > -4000.0), "{middles:?}");
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    assert_eq!(t["pergolas"].as_array().map(Vec::len), Some(3), "{t}");
+}
+
+#[test]
 fn a_roof_is_drawn_from_points_or_from_a_room_and_edited() {
     use cadcraft_doc::{RoofKind, roof_of};
     let mut s = metric();

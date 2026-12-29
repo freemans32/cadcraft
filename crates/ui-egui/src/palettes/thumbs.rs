@@ -467,16 +467,14 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
             t.fan(16.0, 12.0, 3.5, t.acc);
         }
         EquipmentKind::HeatPumpMonobloc | EquipmentKind::HeatPumpSplit => {
-            t.rect(2.0, 5.0, 14.0, 10.0, t.base);
-            t.fan(7.0, 10.0, 3.5, t.acc);
+            paint_front_blowing(&t);
             // Two water pipes on one casing, or a link to a second one.
             if kind == EquipmentKind::HeatPumpMonobloc {
-                t.l((16.0, 8.0), (23.0, 8.0), t.acc);
-                t.l((16.0, 12.0), (23.0, 12.0), t.acc);
+                t.l((21.0, 5.5), (23.5, 5.5), t.acc);
+                t.l((21.0, 9.5), (23.5, 9.5), t.acc);
             } else {
-                t.l((9.0, 15.0), (9.0, 19.0), t.acc);
-                t.l((9.0, 19.0), (16.0, 19.0), t.acc);
-                t.rect(16.0, 16.0, 6.0, 6.0, t.base);
+                t.l((18.0, 12.0), (18.0, 16.0), t.acc);
+                t.rect(15.5, 16.0, 6.0, 6.0, t.base);
             }
         }
         EquipmentKind::VrfOutdoor => {
@@ -484,9 +482,7 @@ pub(super) fn paint_equipment(p: &Painter, r: Rect, kind: EquipmentKind) {
             t.fan(12.0, 12.0, 6.0, t.acc);
         }
         EquipmentKind::SplitOutdoor => {
-            t.rect(4.0, 7.0, 16.0, 10.0, t.base);
-            t.fan(12.0, 12.0, 3.5, t.acc);
-            t.l((4.0, 17.0), (20.0, 17.0), t.base);
+            paint_front_blowing(&t);
         }
         EquipmentKind::Cassette => {
             t.rect(4.0, 4.0, 16.0, 16.0, t.base);
@@ -965,6 +961,29 @@ pub(super) fn paint_curtain_wall(p: &Painter, r: Rect) {
     for x in [3.0, 9.0, 15.0, 21.0] {
         t.l((x, 9.5), (x, 15.5), t.base);
     }
+}
+
+/// A pergola seen in plan: its frame, a post at each corner and its blades.
+pub(super) fn paint_pergola(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.rect(3.0, 5.0, 18.0, 14.0, t.base);
+    for (x, y) in [(3.0, 5.0), (18.0, 5.0), (3.0, 16.0), (18.0, 16.0)] {
+        t.rect(x, y, 3.0, 3.0, t.base);
+    }
+    for y in [9.0, 11.0, 13.0, 15.0] {
+        t.l((5.0, y), (19.0, y), t.acc);
+    }
+}
+
+/// An outdoor unit that blows out of its front, seen in plan: the coil at the back, the blades edge on behind the grille, the air's arrow.
+fn paint_front_blowing(t: &Th) {
+    t.rect(3.0, 3.0, 18.0, 9.0, t.base);
+    t.l((4.0, 5.0), (15.0, 5.0), t.base);
+    t.l((15.5, 3.0), (15.5, 12.0), t.base);
+    t.poly(&[(4.5, 9.5), (9.5, 8.0), (14.5, 9.5), (9.5, 11.0)], true, t.acc);
+    t.l((9.5, 13.0), (9.5, 21.0), t.acc);
+    t.l((9.5, 21.0), (7.5, 18.0), t.acc);
+    t.l((9.5, 21.0), (11.5, 18.0), t.acc);
 }
 
 /// A hip roof seen in plan: the outline, the ridge and the four hips.

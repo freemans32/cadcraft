@@ -859,6 +859,9 @@ pub struct StructTakeoff {
     pub curtain_mullion_m: f64,
     #[serde(default)]
     pub curtain_transom_m: f64,
+    /// The pergolas, one by one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pergolas: Vec<super::PergolaQuantity>,
     /// The roofs: how many, their area in plan and the area of their slopes (m²).
     #[serde(default)]
     pub roofs: usize,
@@ -932,6 +935,17 @@ impl StructTakeoff {
                 String::new(),
                 String::new(),
                 num(self.curtain_area_m2),
+                String::new(),
+            ]);
+        }
+        for g in &self.pergolas {
+            rows.push([
+                "Pergola".into(),
+                format!("{} {:.0}x{:.0} mm, {} posts, {} blades", g.name, g.width_mm, g.depth_mm, g.posts, g.blades),
+                "1".into(),
+                String::new(),
+                num(g.beam_m + g.blade_m),
+                num(g.area_m2),
                 String::new(),
             ]);
         }
@@ -1065,6 +1079,14 @@ impl StructTakeoff {
                 ],
             )?;
         }
+        if !self.pergolas.is_empty() {
+            let mut rows = vec![head(&["Pergola", "Width (mm)", "Depth (mm)", "Area (m²)", "Posts", "Beams (m)", "Blades", "Length of blades (m)"])];
+            for g in &self.pergolas {
+                let numbers = [g.width_mm, g.depth_mm, g.area_m2, g.posts as f64, g.beam_m, g.blades as f64, g.blade_m];
+                rows.push(std::iter::once(C::Text(g.name.clone())).chain(numbers.map(num)).collect());
+            }
+            wb.sheet("Pergolas", rows)?;
+        }
         wb.to_bytes()
     }
 }
@@ -1125,6 +1147,8 @@ impl crate::Drawing {
                 t.curtain_area_m2 += n.area_m2;
                 t.curtain_mullion_m += n.mullion_m;
                 t.curtain_transom_m += n.transom_m;
+            } else if let Some(g) = super::pergola_of(e) {
+                t.pergolas.push(g.count());
             } else if let Some(p) = super::slab_of(e) {
                 let kind = p.kind.name().to_string();
                 let (area, volume, holes) = (p.area_m2(), p.volume_m3(), p.holes_area_m2());
