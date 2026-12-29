@@ -49,8 +49,19 @@ fn text_params(d: &Drawing, t: &cadcraft_doc::Text) -> (cadcraft_fonts::TextFont
 /// Lay out an MTEXT with its style's font, at the height it is laid out at
 /// ([`Drawing::mtext_height`]).
 pub fn layout_mtext_entity(d: &Drawing, t: &cadcraft_doc::MText) -> cadcraft_fonts::MTextLayout {
+    cadcraft_fonts::layout_mtext_with(&t.contents, &mtext_params(d, t))
+}
+
+/// [`layout_mtext_entity`] without the geometry: the rows of text, where each starts and the
+/// boxes, for a caller that draws nothing ([`cadcraft_fonts::layout_mtext_rows`]).
+pub fn layout_mtext_rows_entity(d: &Drawing, t: &cadcraft_doc::MText) -> cadcraft_fonts::MTextLayout {
+    cadcraft_fonts::layout_mtext_rows(&t.contents, &mtext_params(d, t))
+}
+
+/// What an MTEXT is laid out by: its own sizes and its style's font.
+fn mtext_params(d: &Drawing, t: &cadcraft_doc::MText) -> cadcraft_fonts::MTextParams {
     let ts = text_style(d, &t.style);
-    let params = cadcraft_fonts::MTextParams {
+    cadcraft_fonts::MTextParams {
         insert: t.insert.xy(),
         height: d.mtext_height(t),
         width: t.width,
@@ -69,13 +80,13 @@ pub fn layout_mtext_entity(d: &Drawing, t: &cadcraft_doc::MText) -> cadcraft_fon
             heights: if c.kind == cadcraft_doc::MTextColumnType::Dynamic && !c.auto_height { c.heights.clone() } else { Vec::new() },
             reversed: c.flow_reversed,
         }),
-    };
-    cadcraft_fonts::layout_mtext_with(&t.contents, &params)
+        break_long_words: false,
+    }
 }
 
 /// The ink of an MTEXT run with inline colour `c`: `rgb` (the object's) when there is none,
 /// `layer` (its layer's) for ByLayer.
-fn mtext_color(c: Option<cadcraft_fonts::MTextColor>, rgb: Ink, layer: Ink) -> Ink {
+pub(crate) fn mtext_color(c: Option<cadcraft_fonts::MTextColor>, rgb: Ink, layer: Ink) -> Ink {
     match c {
         Some(cadcraft_fonts::MTextColor::Aci(256)) => layer,
         Some(cadcraft_fonts::MTextColor::Aci(i)) => {
@@ -95,8 +106,9 @@ pub(crate) fn mtext(b: &mut Builder, ctx: &Ctx, layer: &str, t: &cadcraft_doc::M
     let t = if cadcraft_doc::fields::has_fields(&t.contents) {
         if field_display(b, ctx) {
             // The fields' glyphs, found by colouring them with a marker colour.
-            let marked =
-                cadcraft_doc::fields::display_with(&t.contents, |v| format!("{{\\c{FIELD_MARK};{}}}", cadcraft_doc::fields::mtext_escape(v)));
+            let marked = cadcraft_doc::fields::display_with(&t.contents, |v| {
+                format!("{{\\c{};{}}}", cadcraft_fonts::swap_red_blue(FIELD_MARK), cadcraft_doc::fields::mtext_escape(v))
+            });
             let probe = cadcraft_doc::MText { contents: marked.into_owned(), ..t.clone() };
             let l = layout_mtext_entity(ctx.d, &probe);
             for p in l.pieces.iter().filter(|p| p.color == Some(cadcraft_fonts::MTextColor::Rgb(FIELD_MARK))) {
@@ -113,8 +125,7 @@ pub(crate) fn mtext(b: &mut Builder, ctx: &Ctx, layer: &str, t: &cadcraft_doc::M
     let layer_color = ctx.layer_color(layer_name).unwrap_or(Color::Index(7));
     if b.opts.fill
         && let Some(bg) = &t.background
-        && (bg.mask & 0x03) != 0
-        && let tris = mtext_bg_tris(ctx.d, t, &l, bg.scale)
+        && let tris = mtext_background(ctx.d, t, &l)
         && !tris.is_empty()
     {
         let n = b.list.prims.len();
@@ -173,6 +184,15 @@ pub(crate) fn field_text_background(b: &mut Builder, ctx: &Ctx, t: &cadcraft_doc
         _ => t.rotation,
     };
     field_background(b, ctx, &sh.outlines(), t.justify_point(), rot, t.height);
+}
+
+/// The triangles an MTEXT laid out as `l` ([`layout_mtext_entity`]) draws behind its letters:
+/// none when its background is off.
+pub fn mtext_background(d: &Drawing, t: &cadcraft_doc::MText, l: &cadcraft_fonts::MTextLayout) -> Vec<cadcraft_geom::Vec2> {
+    match &t.background {
+        Some(bg) if (bg.mask & 0x03) != 0 => mtext_bg_tris(d, t, l, bg.scale),
+        _ => Vec::new(),
+    }
 }
 
 /// The background's triangles: two per column, each column's box grown by its own text and the

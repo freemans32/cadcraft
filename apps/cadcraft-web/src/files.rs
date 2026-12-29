@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use cadcraft_engine::cmd::file::Delivery;
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::js_sys::{self, Array, Object, Reflect};
@@ -264,7 +265,7 @@ async fn write(handle: &JsValue, bytes: &[u8]) -> Result<(), JsValue> {
 /// the file the user gave under that name (opened, or chosen in Save As); a drawing never given, or
 /// another file (a PDF, a picture, a take-off) not just chosen, asks where with the Save As dialog.
 /// Where the browser refuses, the file is downloaded as before.
-pub fn deliver(name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
+pub fn deliver(name: &str, mime: &str, bytes: &[u8], delivery: Delivery) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("a file name is required".into());
     }
@@ -299,11 +300,11 @@ pub fn deliver(name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
         match handle {
             Some(h) => match write(&h, &bytes).await {
                 Ok(()) => notice(format!("Saved {}.", name_of(&h).unwrap_or(name))),
-                Err(e) if cancelled(&e) => fall_back(&name, &mime, &bytes, "writing the file was not allowed"),
-                Err(e) => fall_back(&name, &mime, &bytes, &js_error(&e)),
+                Err(e) if cancelled(&e) => fall_back(&name, &mime, &bytes, delivery, "writing the file was not allowed"),
+                Err(e) => fall_back(&name, &mime, &bytes, delivery, &js_error(&e)),
             },
             None => {
-                if let Err(e) = crate::download::download(&name, &mime, &bytes) {
+                if let Err(e) = crate::download::download(&name, &mime, &bytes, delivery) {
                     notice(format!("{name} could not be saved: {e}"));
                 }
             }
@@ -313,8 +314,8 @@ pub fn deliver(name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// The file could not be written: it is downloaded, and the status bar says why.
-fn fall_back(name: &str, mime: &str, bytes: &[u8], why: &str) {
-    match crate::download::download(name, mime, bytes) {
+fn fall_back(name: &str, mime: &str, bytes: &[u8], delivery: Delivery, why: &str) {
+    match crate::download::download(name, mime, bytes, delivery) {
         Ok(()) => notice(format!("{name} could not be written ({why}); it was downloaded instead.")),
         Err(e) => notice(format!("{name} could not be saved: {why}; {e}")),
     }

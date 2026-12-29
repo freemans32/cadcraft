@@ -54,12 +54,14 @@ struct Upload {
     name: String,
     bytes: Result<Vec<u8>, String>,
     from_host: bool,
+    /// That page gave it this name and stores it there again on SAVE (not a name made up for a file it sent without).
+    named: bool,
     pdf: Option<PdfPlacement>,
 }
 
 impl Upload {
     fn picked(name: String, bytes: Result<Vec<u8>, String>) -> Self {
-        Upload { name, bytes, from_host: false, pdf: None }
+        Upload { name, bytes, from_host: false, named: false, pdf: None }
     }
 }
 
@@ -231,24 +233,25 @@ impl Inbox {
     }
 
     /// A file sent by the page embedding CADCraft: opened on the next frame like a picked file, or
-    /// refused when too large to open. Either way that page is told if it doesn't open.
-    pub fn receive(&self, name: String, bytes: Vec<u8>) {
+    /// refused when too large to open. Either way that page is told if it doesn't open. `named`: `name` is
+    /// the page's own name for the file, not one made up for a file it sent without.
+    pub fn receive(&self, name: String, bytes: Vec<u8>, named: bool) {
         let bytes = match size_error(&name, bytes.len() as u64) {
             Some(e) => Err(e),
             None => Ok(bytes),
         };
-        self.push(Upload { name, bytes, from_host: true, pdf: None });
+        self.push(Upload { name, bytes, from_host: true, named, pdf: None });
     }
 
     /// A PDF page the host asked to attach, kept in arrival order with opened drawings and
     /// attached on the next frame.
     pub fn attach_pdf(&self, name: String, bytes: Vec<u8>, placement: PdfPlacement) {
-        self.push(Upload { name, bytes: Ok(bytes), from_host: true, pdf: Some(placement) });
+        self.push(Upload { name, bytes: Ok(bytes), from_host: true, named: true, pdf: Some(placement) });
     }
 
     /// A file the embedding page sent, refused before it was read (`error` says why).
     pub fn refuse(&self, name: String, error: String) {
-        self.push(Upload { name, bytes: Err(error), from_host: true, pdf: None });
+        self.push(Upload { name, bytes: Err(error), from_host: true, named: false, pdf: None });
     }
 
     fn push(&self, upload: Upload) {
@@ -287,6 +290,7 @@ impl Inbox {
             }
             let opened = match upload.bytes {
                 Ok(bytes) if upload.pdf.is_some() || is_pdf(&upload.name) => attach_pdf(app, &upload.name, &bytes, upload.pdf),
+                Ok(bytes) if upload.named => app.open_host_bytes(&upload.name, &bytes),
                 Ok(bytes) => {
                     let opened = app.open_bytes(&upload.name, &bytes);
                     // A file the user gave (the system's Open dialog, Open Recent): Save writes it back.

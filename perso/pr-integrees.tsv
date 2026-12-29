@@ -49,7 +49,7 @@
 994	Properties palette: the described rows' shared inputs in one struct, within #2239's limit	écartée	conflit avec main
 996	i18n: read Arabic labels right to left (the visual-order pass)	écartée	conflit avec main
 997	Merge upstream/main into perf/cjk-text	écartée	compilation : GENERATION redéfini (#997)
-999	Merge upstream/main into fix/stretch-pickfirst	intégrée	
+999	Merge upstream/main into fix/stretch-pickfirst	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 1000	DWG: only the CLASSES section's CLASS records name classes	écartée	conflit avec main
 1005	Merge main into autocad-3d	écartée	conflit avec main
 1007	fix(svg): read the T/t smooth-quadratic endpoint as an (x, y) pair (#944)	écartée	conflit avec les PR intégrées avant : crates/io/src/tests.rs
@@ -200,7 +200,7 @@
 1445	doc: text, attribute definitions and an insert's attributes move by the Z delta	écartée	compilation : Insert sans le champ clip
 1446	feat: add portable extension system	écartée	conflit avec main
 1450	fix(pointmod): flip TK axis from the axis used, guard non-finite cursor	écartée	conflit avec main
-1451	fix(hatch): a copy made with part of its boundary is detached; a handle named twice is edited once	intégrée	
+1451	fix(hatch): a copy made with part of its boundary is detached; a handle named twice is edited once	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 1452	Merge remote-tracking branch 'upstream/main' into feat/menubar-toolbar-cmds	écartée	libellé « Menu Bar » sans traduction chinoise (test i18n)
 1460	Merge remote-tracking branch 'upstream/main' into feat/dimstyle-manager	intégrée	
 1461	Fail to offset a polyline whose segments collapse or flip	intégrée	
@@ -491,7 +491,7 @@
 2447	Merge branch 'main' into fix/region-prompts-for-objects	intégrée	
 2451	Reject splines with mismatched weight counts	écartée	test constraints control_template_drops_unused_data échoue
 2459	Merge remote-tracking branch 'upstream/main' into feat/dxfin-dxfout	intégrée	
-2461	Merge remote-tracking branch 'upstream/main' into fix/open-failure-alert	intégrée	
+2461	Merge remote-tracking branch 'upstream/main' into fix/open-failure-alert	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 2462	fix(ui): key text style in-use cache on document uid and revision	écartée	conflit avec les PR intégrées avant : crates/ui-egui/src/managers.rs crates/ui-egui/tests/it/style_dialogs.rs
 2463	Library palette: a folder of DXF/DWG block files, one group per sub-folder, click to insert	écartée	conflit avec main
 2469	Merge upstream main (a3d9348f) into xdata-api	écartée	conflit avec les PR intégrées avant : crates/engine/src/cmd/props.rs crates/engine/src/lisp/drawing.rs docs/autolisp.md
@@ -537,12 +537,12 @@
 2705	SPLINE: a closed spline keeps its seam and its tangent where it closes	écartée	conflit avec main
 2714	Merge branch 'main' into fix/sec-lisp-flush-linear	intégrée	
 2718	Merge branch 'main' into fix/sec-mcp-token-endpoint	écartée	conflit avec main
-2719	Merge upstream main into feat/disable-updates-env	intégrée	
+2719	Merge upstream main into feat/disable-updates-env	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 2722	Greek keyboard: match a Greek word in any case, accent or final sigma	écartée	conflit avec main
 2723	address review: correct tessellate_within doc	intégrée	
 2725	JOIN: whole objects by their ends, the circle question, the source's space	intégrée	
 2726	Merge main into feat/copy-autocad; NO_OR is 29 long	écartée	conflit avec les PR intégrées avant : crates/engine/src/cmd/modify/select_then.rs
-2727	test(ui): the MBUTTONPAN 0 snap menu opens at the middle press and stays there	intégrée	
+2727	test(ui): the MBUTTONPAN 0 snap menu opens at the middle press and stays there	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 2728	address review: trim colour text before length limit	intégrée	
 2731	Improve layers palette interactions	écartée	conflit avec main
 2732	review: honour the name alias and Unicode case in exact xrefs, reserve Windows device basenames, charge line headers, skip non-directories in the module walk	écartée	plateforme
@@ -558,7 +558,7 @@
 2744	fix(render): charge boundary transforms and scanline sorts to the shared hatch budget	écartée	conflit avec main
 2745	fix: persist portable eframe state in app.ron	écartée	plateforme/paquets/CI
 2746	docs(ui): the fallback faces now include the embedded Georgian one	intégrée	
-2758	start_failure: an app start-up error doesn't blame the graphics	intégrée	
+2758	start_failure: an app start-up error doesn't blame the graphics	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 2759	fix(engine): clarify JSON TRIM and EXTEND pick diagnostics (#2750)	écartée	conflit avec main
 2760	OPTIONS: a refused change puts the same drawing back	écartée	conflit avec les PR intégrées avant : crates/engine/src/cmd/options.rs
 2761	ARRAY: counts take a whole number as typed, as AutoCAD 2024 does	intégrée	
@@ -642,7 +642,7 @@
 2944	i18n(es): proofread the older Spanish rows	intégrée	
 2945	test(naming): guard neutral display labels	intégrée	
 2948	Web: document start()	écartée	conflit avec les PR intégrées avant : apps/cadcraft-web/src/main.rs
-2954	Fonts: the MTEXT strip test expects a short \U+ escape to keep its digits	intégrée	
+2954	Fonts: the MTEXT strip test expects a short \U+ escape to keep its digits	intégrée	fusionnée dans l’officiel (base ded050758, 29 déc. 2026) : version officielle gardée
 2956	Reject control characters in block names	intégrée	
 2962	Reject repeated minus signs after the feet mark in parse_distance	intégrée	
 2963	Merge release 0.19.0 into main	intégrée	

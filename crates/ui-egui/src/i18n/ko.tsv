@@ -265,6 +265,7 @@
 	Drawing Template (DWT)	도면 템플릿(DWT)
 	Drawing Utilities	도면 유틸리티
 	Drawings (DWG, DXF)	도면(DWG, DXF)
+	Raster images (PNG, JPEG, BMP, TIFF)	래스터 이미지(PNG, JPEG, BMP, TIFF)
 	SVG drawings (SVG, SVGZ)	SVG 도면(SVG, SVGZ)
 	Dynamic	동적
 	Dynamic Dimensions	동적 치수
@@ -1322,3 +1323,4 @@ menu	Modify	수정
 	Drawing list	도면 목록
 	Scroll tabs left	탭을 왼쪽으로 스크롤
 	Scroll tabs right	탭을 오른쪽으로 스크롤
+	Exit	종료

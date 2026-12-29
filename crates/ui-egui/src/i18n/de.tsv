@@ -202,6 +202,7 @@
 	Drawing Limits	Zeichnungsgrenzen
 	Drawing Utilities	Zeichnungsdienstprogramme
 	Drawings (DWG, DXF)	Zeichnungen (DWG, DXF)
+	Raster images (PNG, JPEG, BMP, TIFF)	Rasterbilder (PNG, JPEG, BMP, TIFF)
 	Dynamic Dimensions	Dynamische Bemaßungen
 	Dynamic Input	Dynamische Eingabe
 	Dynamic Input (F12)	Dynamische Eingabe (F12)
@@ -1120,3 +1121,4 @@
 	Drawing list	Zeichnungsliste
 	Scroll tabs left	Register nach links blättern
 	Scroll tabs right	Register nach rechts blättern
+	Exit	Beenden
