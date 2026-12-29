@@ -67,7 +67,10 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 let own = selected.first().and_then(|h| doc.entity(*h)).and_then(|e| chosen(&e.common.xdata, place));
                 let now = own.unwrap_or(usual);
                 ui.horizontal_wrapped(|ui| {
-                    for f in FINISHES.iter().filter(|f| f.places.contains(&place)) {
+                    // Its own samples first. The interior floors list every texture: a roof drawn as a floor is found there.
+                    let own = FINISHES.iter().filter(|f| f.places.contains(&place));
+                    let others = FINISHES.iter().filter(|f| place == Place::Floor && !f.places.contains(&place) && f.offered(place));
+                    for f in own.chain(others) {
                         let k = of(f.name);
                         if tile(ui, k, crate::i18n::t(f.label), k == now) {
                             act = Some(json!({ "place": place.name(), "finish": f.name }));

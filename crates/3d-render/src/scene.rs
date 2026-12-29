@@ -22,6 +22,7 @@ use crate::trays::{Tray, lying, mouths, trays};
 use crate::water::heater_height;
 use cadcraft_color::{Color, Rgb};
 use cadcraft_doc::{
+    ColdPanel,
     PipeRiserParams, RiserParams,
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
     ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pipe_riser_of,
@@ -232,6 +233,8 @@ pub(crate) struct Looks {
     trays: Vec<Tray>,
     /// The ends of the runs, for the risers that take them.
     ends: Vec<RunEnd>,
+    /// The floors that are a flat roof: most of their walls are no higher than a parapet.
+    roofs: Vec<i64>,
     /// The rooms given a wall finish of their own: floor, outline, finish.
     rooms: Vec<(i64, Vec<Vec2>, u8)>,
 }
@@ -360,6 +363,42 @@ pub(crate) fn pipe_sides(r: &PipeRiserParams) -> (bool, bool) {
     (through || r.up, through || !r.up)
 }
 
+/// What the first and the last layer of a wall show, each (seen indoors, seen outdoors).
+fn wall_faces(e: &Entity, w: &cadcraft_doc::WallParams, roof: bool, looks: &Looks) -> [(u8, u8); 2] {
+    let (outer, inner) = (looks.on(e, Place::ExteriorWall), looks.on(e, Place::InteriorWall));
+    // A cold room panel shows its sheets, indoors as outdoors.
+    let sheets = ColdPanel::of(&w.style).map(|p| p.faces);
+    let chosen = finish::chosen_of(&e.common.xdata, &[Place::ExteriorWall, Place::InteriorWall]);
+    // A special plasterboard keeps its colour until a paint is chosen.
+    let unpainted = finish::chosen(&e.common.xdata, Place::InteriorWall).is_none() && inner == Place::InteriorWall.default_finish();
+    let layers = [w.style.components.first(), w.style.components.last()];
+    std::array::from_fn(|k| {
+        if let Some(f) = sheets.and_then(|s| finish::panel_face(s[k], chosen)) {
+            return (f, f);
+        }
+        // Behind a parapet is outdoors too.
+        if roof {
+            return (outer, outer);
+        }
+        (layers[k].and_then(|c| c.board).filter(|_| unpainted).map_or(inner, finish::board), outer)
+    })
+}
+
+/// A wall lower than this is a parapet, mm.
+const PARAPET_MM: f64 = 1500.0;
+
+/// The floors where the parapets are longer than the other walls: one walks there on a flat roof.
+fn roof_storeys(d: &Drawing) -> Vec<i64> {
+    // By floor, the length of the parapets less that of the other walls.
+    let mut low: HashMap<i64, f64> = HashMap::new();
+    for e in d.model.iter() {
+        let Some(w) = wall_of(e) else { continue };
+        let len: f64 = w.centreline().windows(2).map(|s| s[0].dist(s[1])).sum();
+        *low.entry(storey(floor_of(d, e))).or_default() += if w.height < PARAPET_MM { len } else { -len };
+    }
+    low.into_iter().filter(|s| s.1 > 0.0).map(|s| s.0).collect()
+}
+
 /// From and to what height above its floor a riser is drawn, mm. It goes from the runs it takes to the floor above when it
 /// goes up, else from its floor up to them; with none, to the floor above or just over the usual runs. One that goes
 /// `through` the floor goes from it to the floor above.
@@ -379,6 +418,11 @@ pub(crate) fn storey(floor: f64) -> i64 {
 }
 
 impl Looks {
+    /// What one walks on at `floor` when nothing says: the floor of a room, or the felt of a flat roof.
+    fn underfoot(&self, floor: f64) -> Place {
+        if self.roofs.contains(&storey(floor)) { Place::FlatRoof } else { Place::Floor }
+    }
+
     /// The heights of the runs of `floor` that end in the shaft `ring`, or within `reach` of its edge.
     fn taken(&self, floor: f64, what: Carried, ring: &[Vec2], reach: f64) -> Option<(f64, f64)> {
         let near = move |q: Vec2| {
@@ -411,7 +455,7 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), rooms: Vec::new() };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new() };
         looks.ends = run_ends(d, &looks.mounts.laid, &looks.rises);
         looks.rooms = d
             .model
@@ -1023,7 +1067,7 @@ impl Scene {
                 cadcraft_doc::SlabKind::Floor => {
                     let mid = outline.iter().fold(Vec2::ZERO, |a, p| a + *p) / outline.len().max(1) as f64;
                     let out = looks.grid(floor_of(d, e)).is_some_and(|g| g.outside(mid));
-                    Some(if out { Place::ExteriorFloor } else { Place::Floor })
+                    Some(if out { Place::ExteriorFloor } else { looks.underfoot(floor_of(d, e)) })
                 }
                 cadcraft_doc::SlabKind::Foundation => None,
             };
@@ -1032,14 +1076,15 @@ impl Scene {
                 let (place, usual) = place.map(|p| (p, looks.usual(p)))?;
                 sl.top_face().and_then(|f| finish::of_face(f, place, usual)).or(Some(usual))
             });
+            // A cold room panel shows its two sheets: the one of the ceiling is seen from under it.
+            let chosen = finish::chosen_of(&e.common.xdata, &[Place::ExteriorWall, Place::InteriorWall]);
+            let sheets = sl.style.as_ref().and_then(ColdPanel::of).map(|p| p.faces.map(|f| finish::panel_face(f, chosen)));
+            let [over, under] = sheets.unwrap_or_default();
+            let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or(over).or(top);
             self.brush = of("concrete");
-            let (t0, s0, z1) = (self.tris.len(), self.segs.len(), u(high));
-            self.prism(&outline, &holes, u(high - sl.thickness_mm), z1, k, h);
-            for t in &mut self.tris[t0..] {
-                if let Some(f) = top.filter(|_| t.p.iter().all(|p| p.z == z1)) {
-                    t.finish = f;
-                }
-            }
+            let (t0, s0, z0, z1) = (self.tris.len(), self.segs.len(), u(high - sl.thickness_mm), u(high));
+            self.prism(&outline, &holes, z0, z1, k, h);
+            self.paint_flat(t0, [(z1, top), (z0, under)]);
             self.tilt((t0, s0), &outline, sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians());
         } else if let Some(st) = struct_of(e) {
             let Some(sec) = st.profile() else { return false };
@@ -1275,14 +1320,10 @@ impl Scene {
     /// its height, less its openings (below the sill and above the head stay).
     fn wall(&mut self, d: &Drawing, e: &Entity, w: &cadcraft_doc::WallParams, i: &cadcraft_doc::Insert, k: Ink, looks: &Looks) {
         let h = e.handle;
-        let (outer, inner) = (looks.on(e, Place::ExteriorWall), looks.on(e, Place::InteriorWall));
         let grid = looks.grid(floor_of(d, e)).filter(|_| w.thickness() >= w.units.to_units(THINNEST_OUTER_MM));
         let plain = of("casing");
         self.brush = plain;
-        // Its first and last layers, the ones seen: a special plasterboard keeps its colour until a paint is chosen.
-        let unpainted = finish::chosen(&e.common.xdata, Place::InteriorWall).is_none() && inner == Place::InteriorWall.default_finish();
-        let [first, last] = [w.style.components.first(), w.style.components.last()]
-            .map(|c| c.and_then(|c| c.board).filter(|_| unpainted).map_or(inner, finish::board));
+        let [first, last] = wall_faces(e, w, looks.underfoot(floor_of(d, e)) == Place::FlatRoof, looks);
         let place = wall_place(i);
         let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
         let top = w.units.to_units(w.height);
@@ -1291,7 +1332,7 @@ impl Scene {
             // What each of its two faces is made of, by the way it looks: along `across`, or against it.
             let across = dir.perp();
             let middle = quad.iter().fold(Vec2::ZERO, |s, q| s + *q) / 4.0;
-            let made = |f: Vec2, t: Vec2, inner: u8| {
+            let made = |f: Vec2, t: Vec2, (inner, outer): (u8, u8)| {
                 let n = if (f - middle).dot(across) >= 0.0 { across } else { across * -1.0 };
                 (n, if grid.is_some_and(|g| g.seen(f, t, n) > 0.3) { outer } else { inner })
             };
@@ -1390,6 +1431,15 @@ impl Scene {
         }
     }
 
+    /// Gives the level triangles from `t0` on the finish of their height, where one is given.
+    fn paint_flat(&mut self, t0: usize, faces: [(f64, Option<u8>); 2]) {
+        for t in &mut self.tris[t0..] {
+            if let Some(f) = faces.iter().find(|(z, _)| t.p.iter().all(|p| p.z == *z)).and_then(|f| f.1) {
+                t.finish = f;
+            }
+        }
+    }
+
     /// Gives the upright triangles of a wall piece, from `t0` on, the finish of the face they are on.
     fn paint_faces(&mut self, t0: usize, plain: u8, (middle, across): (Vec2, Vec2), faces: &[(Vec2, u8)], rooms: &[&(i64, Vec<Vec2>, u8)]) {
         for t in &mut self.tris[t0..] {
@@ -1412,7 +1462,7 @@ impl Scene {
         for c in looks.grid(floor).map(Grid::inside).unwrap_or_default() {
             let c = c.map(|p| p.to3(z));
             for p in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
-                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), part: Handle::default(), finish: looks.usual(Place::Floor) });
+                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), part: Handle::default(), finish: looks.usual(looks.underfoot(floor)) });
             }
         }
     }
@@ -1422,9 +1472,10 @@ impl Scene {
         let EntityKind::Insert(i) = &e.kind else { return };
         let place = wall_place(i);
         // A finish chosen for this room is laid over a floor slab; else the slab shows.
-        let lift = if finish::chosen(&e.common.xdata, Place::Floor).is_some() { 2.0 } else { -5.0 };
+        let chosen = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]);
+        let lift = if chosen.is_some() { 2.0 } else { -5.0 };
         let z = floor_of(d, e) + lift / self.mm_per_unit;
-        let finish = looks.on(e, Place::Floor);
+        let finish = chosen.unwrap_or_else(|| looks.usual(looks.underfoot(floor_of(d, e))));
         let outline: Vec<Vec2> = r.outline.iter().map(|p| place.to_world(*p)).collect();
         for t in triangulate_evenodd(&[outline]).as_chunks::<3>().0 {
             self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, part: Handle::default(), finish });

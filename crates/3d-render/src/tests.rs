@@ -1525,3 +1525,62 @@ fn a_riser_stops_at_the_duct_it_takes() {
     // One that goes through the floor goes on past the duct, to the floor above.
     assert!(span(false, 500.0, Some(300.0)).1 > 2000.0);
 }
+
+/// A wall of cold room panels shows its sheets, white or metal as the style says, in the profile chosen for it.
+#[test]
+fn a_cold_room_wall_shows_its_sheets() {
+    use cadcraft_doc::{PANEL_FACES, WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let seen = |sheet: usize, chosen: Option<&str>| {
+        let mut d = Drawing::default();
+        let mut style = standard_wall_styles().into_iter().find(|s| s.name.starts_with("Cold room panel")).unwrap();
+        for k in [0, 2] {
+            style.components[k].name = PANEL_FACES[sheet].into();
+        }
+        let wall = WallParams {
+            style,
+            path: vec![Vec2::ZERO, Vec2::new(3000.0, 0.0)],
+            closed: false,
+            bulges: Vec::new(),
+            justification: WallJustification::Center,
+            height: 2500.0,
+            units: WallUnits { mm_per_unit: 1.0, metric_patterns: true },
+            joints: Default::default(),
+            start_free: false,
+            end_free: false,
+        };
+        let common = Common { xdata: crate::finish::with_finish(&[], crate::finish::Place::InteriorWall, chosen), ..Common::default() };
+        d.add_wall(&Space::Model, common, wall).unwrap();
+        let s = Scene::of_model(&d);
+        s.tris.iter().filter_map(|t| crate::finish::finish(t.finish)).map(|f| f.name).find(|n| n.starts_with("panel")).unwrap_or("")
+    };
+    assert_eq!(seen(0, None), "panelLined");
+    assert_eq!(seen(1, Some("panelRibbed")), "panelRibbedGalva");
+    assert_eq!(seen(2, Some("panelSmooth")), "panelSmoothInox");
+    assert_eq!(seen(0, Some("brick")), "", "another finish, when chosen, is the one shown");
+}
+
+/// Inside parapets one walks on a flat roof, not on the floor of a room.
+#[test]
+fn the_floor_inside_parapets_is_a_flat_roof() {
+    use cadcraft_doc::{WallJustification, WallParams, WallUnits, standard_wall_styles};
+    let underfoot = |height: f64| {
+        let mut d = Drawing::default();
+        let wall = WallParams {
+            style: standard_wall_styles().remove(0),
+            path: [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (0.0, 200.0)].map(|(x, y)| Vec2::new(x, y)).to_vec(),
+            closed: true,
+            bulges: Vec::new(),
+            justification: WallJustification::Center,
+            height,
+            units: WallUnits { mm_per_unit: 25.4, metric_patterns: true },
+            joints: Default::default(),
+            start_free: false,
+            end_free: false,
+        };
+        d.add_wall(&Space::Model, Common::default(), wall).unwrap();
+        let s = Scene::of_model(&d);
+        s.floors.first().and_then(|t| crate::finish::finish(t.finish)).map_or("", |f| f.name)
+    };
+    assert_eq!(underfoot(600.0), "bitumen");
+    assert_eq!(underfoot(2500.0), "oak");
+}

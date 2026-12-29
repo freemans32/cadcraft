@@ -49,7 +49,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let choices: Map<String, Value> = Place::ALL
             .iter()
-            .map(|p| (p.name().to_string(), FINISHES.iter().filter(|f| f.places.contains(p)).map(|f| json!(f.name)).collect()))
+            .map(|p| (p.name().to_string(), FINISHES.iter().filter(|f| f.offered(*p)).map(|f| json!(f.name)).collect()))
             .collect();
         return Ok(json!({ "finishes": names(s)?, "sun": sun_json(s)?, "choices": choices }));
     };
@@ -59,7 +59,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let chosen = if name.is_empty() {
         None
     } else {
-        let known = finish(of(name)).filter(|f| f.places.contains(&place));
+        let known = finish(of(name)).filter(|f| f.offered(place));
         Some(known.ok_or_else(|| bad(CMD, format!("no finish `{name}` for {}", place.name())))?.name)
     };
     let some = p.get("handles").is_some_and(|h| !h.is_null());
@@ -99,6 +99,8 @@ mod tests {
         s.execute("finish", &json!({"place": "roof", "finish": "slate"})).unwrap();
         s.execute("finish", &json!({"place": "exteriorWall", "finish": "brick", "handles": [wall.hex()]})).unwrap();
         assert!(s.execute("finish", &json!({"place": "roof", "finish": "carpet"})).is_err());
+        // A floor takes any texture: a flat roof drawn as a floor still gets its felt.
+        s.execute("finish", &json!({"place": "floor", "finish": "bitumen", "handles": [wall.hex()]})).unwrap();
         s.execute("finish", &json!({"sun": {"month": 12, "hour": 9.25}})).unwrap();
         assert!(s.execute("finish", &json!({"sun": {"month": 13, "hour": 9}})).is_err());
         for format in ["dxf", "dwg"] {

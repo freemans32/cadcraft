@@ -5289,6 +5289,9 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Wood cladding	Bardage bois
 	Metal cladding	Bardage métallique
 	White paint	Peinture blanche
+	Panel, smooth	Panneau lisse
+	Panel, grooved	Panneau rainuré
+	Panel, micro-ribbed	Panneau micro-nervuré
 	Beige paint	Peinture beige
 	Blue-grey paint	Peinture bleu-gris
 	Wall tiles	Faïence

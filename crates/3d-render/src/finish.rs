@@ -145,7 +145,21 @@ pub static FINISHES: &[Finish] = &[
     f("decking", "Wood decking", &[ExteriorFloor], (2400.0, 1450.0), 1.4, |u, v| boards(v, u, 10.0, 1.0, [0.55, 0.40, 0.27], 0.20)),
     f("asphalt", "Asphalt", &[ExteriorFloor], (700.0, 700.0), 1.0, |u, v| speckled(u, v, [0.24, 0.24, 0.25], 0.22)),
     f("grass", "Grass", &[ExteriorFloor], (1800.0, 1800.0), 1.8, |u, v| grass(u, v, [0.30, 0.44, 0.17], [0.42, 0.50, 0.22])),
+    f("panelSmooth", "Panel, smooth", &[ExteriorWall, InteriorWall], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 0, 0)),
+    f("panelLined", "Panel, grooved", &[ExteriorWall, InteriorWall], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 1, 0)),
+    f("panelRibbed", "Panel, micro-ribbed", &[ExteriorWall, InteriorWall], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 2, 0)),
     // ---------- the program's own: not offered ----------
+    f("panelSmoothGalva", "", &[], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 0, 1)),
+    f("panelSmoothInox", "", &[], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 0, 2)),
+    f("panelLinedGalva", "", &[], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 1, 1)),
+    f("panelLinedInox", "", &[], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 1, 2)),
+    f("panelRibbedGalva", "", &[], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 2, 1)),
+    f("panelRibbedInox", "", &[], (1200.0, 1200.0), 1.4, |u, v| panel(u, v, 2, 2)),
+    // The walked face of a cold room floor panel: dark phenolic film pressed with a rough square pattern.
+    f("phenolic", "", &[], (300.0, 300.0), 0.8, |u, v| {
+        let k = inset((u * 30.0).fract(), 0.2).min(inset((v * 30.0).fract(), 0.2));
+        (tint([0.20, 0.12, 0.09], 0.85 + 0.2 * k), k * 0.6)
+    }),
     f("ceiling", "", &[], (600.0, 600.0), 0.3, |u, v| tiles(u, v, (1.0, 1.0), [0.93, 0.93, 0.92], 0.01, [0.70, 0.70, 0.70], 0.012)),
     f("ceilingLong", "", &[], (1200.0, 600.0), 0.3, |u, v| tiles(u, v, (1.0, 1.0), [0.93, 0.93, 0.92], 0.01, [0.70, 0.70, 0.70], 0.012)),
     f("ceilingDeep", "", &[], (600.0, 1200.0), 0.3, |u, v| tiles(u, v, (1.0, 1.0), [0.93, 0.93, 0.92], 0.01, [0.70, 0.70, 0.70], 0.012)),
@@ -200,6 +214,13 @@ const fn f(
     Finish { name, label, places, size_mm, relief, paint }
 }
 
+impl Finish {
+    /// Whether it may be chosen for `place`: a floor, indoors or out, and a flat roof take any of those offered.
+    pub fn offered(&self, place: Place) -> bool {
+        self.places.contains(&place) || (matches!(place, Floor | ExteriorFloor | FlatRoof) && !self.places.is_empty())
+    }
+}
+
 /// See-through: tinted, not painted.
 pub(crate) const GLASS_FINISH: u8 = 255;
 
@@ -221,6 +242,46 @@ pub(crate) fn board(b: cadcraft_doc::Board) -> u8 {
         cadcraft_doc::Board::Acoustic => "boardBlue",
         cadcraft_doc::Board::HighHardness => "boardYellow",
     })
+}
+
+/// What a face of a cold room panel shows: its sheet ([`cadcraft_doc::PANEL_FACES`]) in the profile chosen for the object,
+/// grooved when none is. `None` when a finish that is not a panel was chosen: that one is shown.
+pub(crate) fn panel_face(sheet: usize, chosen: Option<u8>) -> Option<u8> {
+    let profiles = ["panelSmooth", "panelLined", "panelRibbed"];
+    let profile = match chosen {
+        None => "panelLined",
+        Some(k) => profiles.into_iter().find(|p| of(p) == k)?,
+    };
+    Some(match sheet {
+        0 => of(profile),
+        1 => of(&format!("{profile}Galva")),
+        2 => of(&format!("{profile}Inox")),
+        _ => of("phenolic"),
+    })
+}
+
+/// A sandwich panel 1.2 m wide, its joint in the middle of the tile (at its edge it would read as a seam): `profile` smooth (0), grooved every 150 mm (1) or ribbed
+/// every 75 mm (2), of a white painted (0), galvanised (1) or stainless (2) sheet.
+fn panel(u: f32, v: f32, profile: u8, sheet: u8) -> Dab {
+    let (shade, high) = match profile {
+        1 => {
+            let groove = ((0.14 - ((u * 8.0).fract() - 0.5).abs()) / 0.04).clamp(0.0, 1.0);
+            (1.0 - 0.22 * groove, 0.6 - 0.45 * groove)
+        }
+        2 => {
+            let rib = ((u * 16.0).fract() - 0.5).abs() * 2.0;
+            (0.82 + 0.22 * rib, 0.2 + 0.6 * rib)
+        }
+        _ => (1.0, 0.6),
+    };
+    let joint = inset((u + 0.5).fract(), 0.009);
+    let c = match sheet {
+        1 => spangle(u, v).0,
+        // Brushed up the panel.
+        2 => tint([0.74, 0.73, 0.70], 0.90 + 0.18 * noise(u, v, 300, 4, 113)),
+        _ => tint([0.93, 0.94, 0.95], 0.99 + 0.02 * noise(u, v, 4, 4, 114)),
+    };
+    (tint(c, shade * (0.62 + 0.38 * joint)), high * joint)
 }
 
 /// The false ceiling whose tiles are nearest to `x` by `y`, mm.
