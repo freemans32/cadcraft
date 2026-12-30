@@ -457,7 +457,10 @@ impl Scene {
             return;
         }
         let low = p.altitude_mm().unwrap_or(DEFAULT_ALTITUDE_MM);
-        let fall = p.end_level_mm.map_or(0.0, |e| (e - low) / len);
+        // A run that slopes does so between its elbows, which are level: a hair of it stays level too, so that it is mitred there.
+        let (rise, hair) = (p.end_level_mm.map_or(0.0, |e| e - low), u(1.0));
+        let slope = { let (x0, x1) = p.straight_range(); (x0 + hair, x1 - hair) };
+        let fall = move |x: f64| rise * ((x - slope.0) / (slope.1 - slope.0).max(1e-9)).clamp(0.0, 1.0);
         // How far a rise of 45° has come at `x` when it starts at `from` and is `by` high.
         let ramp = |x: f64, from: f64, by: f64| ((x - u(from)) / u(by.abs()).max(1e-9)).clamp(0.0, 1.0) * by;
         let height = |x: f64| {
@@ -474,10 +477,13 @@ impl Scene {
                     (ramp(x, p0, by) - ramp(x, p2, by)) * if j.down { -1.0 } else { 1.0 }
                 })
                 .sum();
-            u(low + t / 2.0 + fall * x + steps + jogs)
+            u(low + t / 2.0 + fall(x) + steps + jogs)
         };
         let mut bends: Vec<f64> =
             p.jogs.iter().flat_map(|j| j.elbows_mm()).chain(p.steps.iter().flat_map(|s| [s.at_mm, s.at_mm + s.shift_mm.abs()])).map(u).collect();
+        if rise != 0.0 {
+            bends.extend([slope.0, slope.1]);
+        }
         let mut span = p.straight_range();
         let mut cones = slanted_ends(p, &mut span);
         let far = span.1;

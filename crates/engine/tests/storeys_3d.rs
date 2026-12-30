@@ -786,24 +786,53 @@ fn unit_with(s: &mut Session, kind: &str, edit: Value) -> (Value, cadcraft_engin
     (h, unit)
 }
 
-/// The rain hood of a unit starts from the underside of the connection of its air, whichever that is.
+/// The hood of a unit starts from the underside of the connection of its air and stays within it, whatever its model; a gooseneck turns down.
 #[test]
 fn a_hood_stands_on_the_connection_of_its_air() {
-    for air in ["fresh", "exhaust"] {
+    for (air, model) in [("fresh", "standard"), ("exhaust", "birdMesh"), ("fresh", "gooseneck")] {
         let mut s = Session::new();
         s.execute("new", &json!({"units": "metric"})).unwrap();
         s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
-        let levels = [0.2, 0.4, 0.9, 1.1];
+        let levels = [0.2, 0.6, 1.0, 1.4];
         let (h, unit) = unit_with(&mut s, "stackedDoubleFlow", json!({"portSizes": ["400x300", "400x300", "400x300", "400x300"], "portLevels": levels}));
         let points = |s: &Session| cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).tris.iter().map(|t| t.p).collect::<Vec<_>>();
         let far = points(&s).iter().flatten().map(|p| p.x.abs()).fold(0.0, f64::max);
-        s.execute("ahuedit", &json!({"handle": h, "hoods": "standard", "hoodAir": air})).unwrap();
+        let top = points(&s).iter().flatten().map(|p| p.z).fold(0.0, f64::max);
+        assert!(top > 1700.0, "the casing of the unit is drawn, up to {top}");
+        s.execute("ahuedit", &json!({"handle": h, "hoods": model, "hoodAir": air})).unwrap();
         // What reaches further than the unit did without it is the hood.
         let hood: Vec<_> = points(&s).into_iter().filter(|t| t.iter().any(|p| p.x.abs() > far + 1.0)).flatten().collect();
         let low = hood.iter().map(|p| p.z).fold(f64::MAX, f64::min);
         let k = unit.roles().iter().position(|r| format!("{r:?}").eq_ignore_ascii_case(air)).unwrap();
-        assert!((low - levels[k] * 1000.0).abs() < 1.0, "{air}: on the connection at {}, not {low}", levels[k]);
+        let (tip, level) = (unit.port_tips()[k].0, levels[k] * 1000.0);
+        assert!(hood.iter().all(|p| (p.y - tip.y).abs() < 201.0 && p.z < level + 301.0), "{model}: within its connection");
+        if model == "gooseneck" {
+            assert!(low < level - 20.0, "{model}: turned down under its connection, {low}");
+        } else {
+            assert!((low - level).abs() < 1.0, "{model}: on the connection at {level}, not {low}");
+        }
     }
+}
+
+/// A duct that slopes comes down to the run it goes on with: their ends are at one height.
+#[test]
+fn the_low_end_of_a_sloping_duct_meets_the_next() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let add = |s: &mut Session, points: Value, altitude: f64| {
+        s.execute("ductadd", &json!({"points": points, "width": 400, "height": 200, "altitude": altitude})).unwrap()["handles"][0].clone()
+    };
+    let high = add(&mut s, json!([[0, 0], [3000, 0]]), 2.37);
+    let low = add(&mut s, json!([[3000, 0], [6000, 0]]), 0.4);
+    s.execute("ductedit", &json!({"handles": [high], "endAltitude": 0.4})).unwrap();
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+    let end = |h: &Value| {
+        let points = scene.tris.iter().filter(|t| Some(t.handle.hex().as_str()) == h.as_str()).flat_map(|t| t.p);
+        points.filter(|p| (p.x - 3000.0).abs() < 2.0).fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z), z.1.max(p.z)))
+    };
+    let (a, b) = (end(&high), end(&low));
+    assert!((a.0 - b.0).abs() < 5.0 && (a.1 - b.1).abs() < 5.0, "{a:?} {b:?}");
 }
 
 /// The cone of a duct on a connection starts with the whole section of that connection, at its height.

@@ -6,7 +6,7 @@
 use std::f64::consts::TAU;
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{PergolaParams, AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, PartParams, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
+use cadcraft_doc::{AccessoryParams, HoodModel, PergolaParams, AhuKind, AhuParams, EquipmentKind, EquipmentParams, Handle, PartKind, PartParams, RadiatorSide, RiserSize, TerminalKind, TerminalModel};
 use cadcraft_geom::{Vec2, Vec3};
 
 use crate::finish::{GLASS_FINISH, of};
@@ -857,17 +857,11 @@ impl Kit<'_> {
                 hooded.push((z - tall / 2.0, size));
             }
         }
-        // A sloping rain hood on its connection, its underside at the connection's.
+        // The hood of its connection, no wider nor higher than it, its underside at the connection's.
         for ((start, dir, hood), (z, size)) in a.hoods().into_iter().zip(hooded) {
-            let (sx, y, w) = (start.x * a.units.mm_per_unit, start.y * a.units.mm_per_unit, size.width_mm() * 0.6);
-            let (tall, out) = (size.height_mm() * 1.2, hood.length_mm.max(150.0));
-            let s = dir.x.signum();
-            let side = |k: &Self, y: f64| [k.at(sx, y, z), k.at(sx, y, z + tall), k.at(sx + s * out, y, z + tall / 2.0)];
-            let (l, r) = (side(self, y - w), side(self, y + w));
-            self.face(&l, Of::Galvanised, true);
-            self.face(&r, Of::Galvanised, true);
-            self.face(&[l[1], r[1], r[2], l[2]], Of::Galvanised, true);
-            self.face(&[l[0], r[0], r[2], l[2]], Of::Dark, true);
+            let (sx, sy) = (start.x * a.units.mm_per_unit, start.y * a.units.mm_per_unit);
+            let section = (size.width_mm(), size.height_mm(), matches!(size, RiserSize::Round { .. }));
+            self.hood(&hood, (sx, sy, z), dir.x.signum(), section);
         }
         match a.kind {
             AhuKind::RoofFan => return self.roof_fan((hx, hy, h)),
@@ -929,6 +923,44 @@ impl Kit<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// A hood going out of the side of a unit towards `s` (±1) from `start`, on a connection `w` wide and `h` high: a gooseneck turned
+    /// down, else a casing under its roof, its face a mesh, finer against birds.
+    fn hood(&mut self, a: &AccessoryParams, (sx, sy, z): (f64, f64, f64), s: f64, (w, h, round): (f64, f64, bool)) {
+        let out = a.length_mm.max(150.0);
+        if a.hood_model == HoodModel::Gooseneck {
+            let outer = self.place;
+            let step = self.mm;
+            // The frame of the hood: its start at the connection, x going out.
+            let place = move |p: Vec2| outer(Vec2::new(sx / step + s * p.x, sy / step + s * p.y));
+            let mut own = Kit { scene: &mut *self.scene, place: &place, z0: self.z0 + z, mm: self.mm, ink: self.ink, handle: self.handle };
+            own.cowl(a, (w, h, round));
+            return;
+        }
+        let (front, y) = (sx + s * out, w / 2.0);
+        // Its roof leans to the front.
+        let side = |k: &Self, y: f64| [k.at(sx, y, z), k.at(sx, y, z + h), k.at(front, y, z + h * 0.85), k.at(front, y, z)];
+        let (l, r) = (side(self, sy - y), side(self, sy + y));
+        self.face(&l, Of::Galvanised, true);
+        self.face(&r, Of::Galvanised, true);
+        self.face(&[l[1], r[1], r[2], l[2]], Of::Galvanised, true);
+        self.face(&[l[0], r[0], r[3], l[3]], Of::Galvanised, true);
+        // The dark behind the mesh, set back in the casing.
+        let back = front - s * out * 0.3;
+        let dark = [self.at(back, sy - y, z), self.at(back, sy + y, z), self.at(back, sy + y, z + h * 0.85), self.at(back, sy - y, z + h * 0.85)];
+        self.face(&dark, Of::Dark, false);
+        let gap: f64 = if a.hood_model == HoodModel::BirdMesh { 30.0 } else { 70.0 };
+        let x = (front.min(front - s * 4.0), front.max(front - s * 4.0));
+        let top = h * 0.85;
+        for k in 0..=((w / gap) as u32).min(80) {
+            let c = sy - y + (w - 5.0) * f64::from(k) / f64::from(((w / gap) as u32).clamp(1, 80));
+            self.block(x, (c, c + 5.0), (z, z + top), Of::Galvanised);
+        }
+        for k in 0..=((top / gap) as u32).min(80) {
+            let c = z + (top - 5.0) * f64::from(k) / f64::from(((top / gap) as u32).clamp(1, 80));
+            self.block(x, (sy - y, sy + y), (c, c + 5.0), Of::Galvanised);
         }
     }
 

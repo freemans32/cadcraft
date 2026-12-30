@@ -253,3 +253,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 29 déc. 2026 : un câble qui sort descend à l'intérieur du mur ; une borne de recharge sans mur a un poteau (`scene.rs`, `devices.rs`).
 - 29 déc. 2026 : un garde-corps en pente suit sa pente (`scene.rs`).
 - 30 déc. 2026 : poignées en 3D : celles du plan (sauf l’étiquette), à la hauteur de l’objet, tirées sur le plan horizontal avec les accrochages 3D, `grip.move` (`ui-egui/src/grips3d.rs`, module déclaré dans `lib.rs`).
+- 30 déc. 2026 (fusion de `perso`, `af44e635a`) : une gaine en pente descend sur sa partie droite, avec un onglet à chaque bout ; le capot d’une CTA tient dans son raccord et suit son modèle (caisson grillagé, grillage fin anti-volatiles, col de cygne) (`runs.rs`, `shapes.rs`).
