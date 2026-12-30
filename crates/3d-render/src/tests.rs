@@ -1675,3 +1675,18 @@ fn a_unit_on_a_stand_has_steel_from_the_roof_to_its_underside() {
         assert!(stood.0 < 600.0 && stood.1 > bare.1, "{kind:?}: {stood:?} {bare:?}");
     }
 }
+
+/// The wireframe's outlines are those of the view asked for, not of one drawn before.
+#[test]
+fn the_outlines_of_a_round_thing_follow_the_view() {
+    use crate::{Style, render_styled};
+    let mut d = Drawing::default();
+    let thick = Common { thickness: 30.0, ..Common::default() };
+    add(&mut d, EntityKind::Circle(cadcraft_doc::Circle { center: Vec3::new(0.0, 0.0, 0.0), radius: 10.0 }), thick);
+    let s = Scene::of_model(&d);
+    let (first, then) = (Camera::fit(&s, -90.0, 20.0, 200, 200), Camera::fit(&s, -40.0, 20.0, 200, 200));
+    let wire = |s: &Scene, c: &Camera| render_styled(s, c, 200, 200, BLACK, Style::Wireframe).rgba;
+    let _ = wire(&s, &first);
+    assert_eq!(wire(&s, &then), wire(&Scene::of_model(&d), &then));
+    assert_ne!(wire(&s, &first), wire(&s, &then));
+}

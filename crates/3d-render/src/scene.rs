@@ -103,6 +103,8 @@ pub struct Scene {
     pub(crate) sun_at: Option<(f64, f64)>,
     /// [`Scene::loose`], once asked for.
     loose: OnceLock<Vec<Seg>>,
+    /// What the wireframe style needs to find the outlines, once asked for.
+    pub(crate) outlines: OnceLock<crate::view::Outlines>,
     /// The finish the next faces take.
     pub(crate) brush: u8,
     /// The [`Tri::open`] the next faces take.
@@ -123,6 +125,7 @@ impl Default for Scene {
             sun: OnceLock::new(),
             sun_at: None,
             loose: OnceLock::new(),
+            outlines: OnceLock::new(),
             brush: 0,
             pierced: [0, 0],
         }

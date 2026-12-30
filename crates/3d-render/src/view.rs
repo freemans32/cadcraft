@@ -12,7 +12,7 @@ use cadcraft_doc::Handle;
 use cadcraft_geom::Vec3;
 
 use rayon::prelude::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{Scene, Seg, Tri};
 
@@ -248,7 +248,6 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
             }
         });
     }
-    let edged: HashSet<Handle> = if matches!(style, Style::Wireframe) { scene.segs.iter().map(|s| s.handle).collect() } else { HashSet::new() };
     // A room's name is not written on its floor; nor in pieces on what lies there.
     let named: Vec<Seg> = if real {
         let floors: HashSet<Handle> = scene.floors.iter().map(|t| t.handle).collect();
@@ -261,7 +260,7 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
         Style::Shaded => scene.loose(),
         _ => &scene.segs,
     };
-    let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, &edged, eye.back) } else { Vec::new() };
+    let wires: Vec<Seg> = if style == Style::Wireframe { silhouettes(scene, eye.back) } else { Vec::new() };
     let dark = background.0 as u32 + background.1 as u32 + background.2 as u32 <= 384;
     let ink = if dark { Rgb(255, 255, 255) } else { Rgb(0, 0, 0) };
     f.lines(&eye, [segs, &wires], (!real).then_some(ink));
@@ -663,35 +662,65 @@ pub fn visible_segments(scene: &Scene, cam: &Camera, width: u32, height: u32) ->
     out
 }
 
+/// The sides of the faces that can show as outlines. Which faces share a side does not change
+/// with the view, and finding it is most of the work: it is kept with the scene.
+#[derive(Clone, Debug)]
+pub(crate) struct Outlines {
+    /// The open sides of objects with no edge of their own: seen from anywhere.
+    always: Vec<Seg>,
+    /// The other sides, each with where its faces end in `faces`.
+    sides: Vec<(Seg, usize)>,
+    faces: Vec<u32>,
+}
+
+impl Outlines {
+    fn of(scene: &Scene) -> Outlines {
+        let key = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+        let side = |a: Vec3, b: Vec3, h: Handle| {
+            let (ka, kb) = (key(a), key(b));
+            (h, if ka <= kb { [ka, kb] } else { [kb, ka] })
+        };
+        let edged: HashSet<Handle> = scene.segs.iter().map(|s| s.handle).collect();
+        let mut shared: HashMap<(Handle, [[u64; 3]; 2]), (Seg, Vec<u32>)> = HashMap::new();
+        for (i, t) in scene.tris.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (t.p[k], t.p[(k + 1) % 3]);
+                let seg = Seg { a, b, rgb: t.rgb, aci7: false, handle: t.handle, cut: false };
+                shared.entry(side(a, b, t.handle)).or_insert_with(|| (seg, Vec::new())).1.push(i as u32);
+            }
+        }
+        // A side that is already an edge of its object is drawn as that edge.
+        for g in &scene.segs {
+            shared.remove(&side(g.a, g.b, g.handle));
+        }
+        let mut out = Outlines { always: Vec::new(), sides: Vec::new(), faces: Vec::new() };
+        for (seg, faces) in shared.into_values() {
+            if faces.len() > 1 {
+                out.faces.extend(faces);
+                out.sides.push((seg, out.faces.len()));
+            } else if !edged.contains(&seg.handle) {
+                out.always.push(seg);
+            }
+        }
+        out
+    }
+}
+
 /// The outlines seen along `back`: the sides between a triangle turned towards the eye and one
 /// turned away (the sides of a cylinder, the rim of a sphere), and the open sides of objects with
 /// no edge of their own.
-fn silhouettes(scene: &Scene, edged: &HashSet<Handle>, back: Vec3) -> Vec<Seg> {
-    use std::collections::HashMap;
-    let key = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
-    let mut sides: HashMap<(Handle, [[u64; 3]; 2]), (Vec3, Vec3, crate::Tri, Vec<bool>)> = HashMap::new();
-    for t in &scene.tris {
-        let front = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).dot(back) > 0.0;
-        for k in 0..3 {
-            let (a, b) = (t.p[k], t.p[(k + 1) % 3]);
-            let (ka, kb) = (key(a), key(b));
-            let id = if ka <= kb { [ka, kb] } else { [kb, ka] };
-            sides.entry((t.handle, id)).or_insert_with(|| (a, b, *t, Vec::new())).3.push(front);
+fn silhouettes(scene: &Scene, back: Vec3) -> Vec<Seg> {
+    let kept = scene.outlines.get_or_init(|| Outlines::of(scene));
+    let front: Vec<bool> = scene.tris.par_iter().with_min_len(4096).map(|t| (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).dot(back) > 0.0).collect();
+    let mut out = kept.always.clone();
+    let mut from = 0;
+    for (seg, end) in &kept.sides {
+        let turned = |f: &u32| front.get(*f as usize).copied().unwrap_or(false);
+        let faces = kept.faces.get(from..*end).unwrap_or(&[]);
+        if faces.iter().any(turned) && !faces.iter().all(turned) {
+            out.push(*seg);
         }
+        from = *end;
     }
-    // A side that is already an edge of its object is drawn as that edge.
-    let drawn: HashSet<(Handle, [[u64; 3]; 2])> = scene
-        .segs
-        .iter()
-        .map(|g| {
-            let (ka, kb) = (key(g.a), key(g.b));
-            (g.handle, if ka <= kb { [ka, kb] } else { [kb, ka] })
-        })
-        .collect();
-    sides.retain(|k, _| !drawn.contains(k));
-    sides
-        .into_values()
-        .filter(|(_, _, t, f)| (f.len() == 1 && !edged.contains(&t.handle)) || f.iter().any(|x| *x) && f.iter().any(|x| !*x))
-        .map(|(a, b, t, _)| Seg { a, b, rgb: t.rgb, aci7: false, handle: t.handle, cut: false })
-        .collect()
+    out
 }
