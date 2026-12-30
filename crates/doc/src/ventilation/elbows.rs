@@ -32,6 +32,10 @@ trait RunParams {
     const ELBOW_RADIUS_PER_WIDTH: f64;
     /// The width a plan shows, mm.
     fn width_mm(&self) -> f64;
+    /// Whether a unit's connection of `size` is of another height than its section, both not being round (a diameter says it all): ducts only.
+    fn other_height(&self, _size: RiserSize) -> bool {
+        false
+    }
     fn length_mm(&self) -> f64;
     fn elbow(&self) -> Option<DuctElbow>;
     fn reducer(&self) -> Option<DuctReducer>;
@@ -61,6 +65,10 @@ impl RunParams for DuctParams {
 
     const ELBOW_RADIUS_PER_WIDTH: f64 = 1.0;
     const ECCENTRIC: bool = true;
+    fn other_height(&self, size: RiserSize) -> bool {
+        let round = self.shape == DuctShape::Round && matches!(size, RiserSize::Round { .. });
+        !round && (size.height_mm() - super::run_heights::section(self).1).abs() > 0.5
+    }
     fn units_per_mm(&self) -> f64 {
         1.0 / self.units.mm_per_unit
     }
@@ -312,14 +320,14 @@ fn steps(runs: &[Run], joints: &[[(usize, bool); 2]], next: &[(Option<DuctElbow>
 /// A collar of a unit with the size it was given: where it ends, and the width of each collar that ends there (stacked ones share the point), by air direction.
 struct Port {
     at: Vec2,
-    sizes: Vec<(AirDirection, f64)>,
+    sizes: Vec<(AirDirection, RiserSize)>,
 }
 
 impl Port {
-    /// The width of the collar a run `r` starts on here: the one of its own air direction when that was set, else the widest.
-    fn width_for(&self, role: Option<AirDirection>) -> Option<f64> {
-        let own = role.and_then(|air| self.sizes.iter().find(|(a, _)| *a == air).map(|(_, w)| *w));
-        own.or_else(|| self.sizes.iter().map(|(_, w)| *w).reduce(f64::max))
+    /// The size of the collar a run `r` starts on here: the one of its own air direction when that was set, else the widest.
+    fn size_for(&self, role: Option<AirDirection>) -> Option<RiserSize> {
+        let own = role.and_then(|air| self.sizes.iter().find(|(a, _)| *a == air).map(|(_, s)| *s));
+        own.or_else(|| self.sizes.iter().map(|(_, s)| *s).max_by(|a, b| a.width_mm().total_cmp(&b.width_mm())))
     }
 }
 
@@ -343,7 +351,7 @@ fn reducers<P: RunParams>(
     }
     fn set(out: &mut [Option<DuctReducer>], k: usize, at_end: bool, from_mm: f64, differs: bool) {
         if let Some(slot) = out.get_mut(k) {
-            *slot = differs.then_some(DuctReducer { from_mm, at_end, across_mm: 0.0 });
+            *slot = differs.then_some(DuctReducer { from_mm, at_end, across_mm: 0.0, from_size: None });
         }
     }
     // How far the axis of the run `other` joins is from `holder`'s, mm across its block (positive to the left of its start to its end): an eccentric reducer.
@@ -385,9 +393,14 @@ fn reducers<P: RunParams>(
                 continue;
             }
             // A run that starts on the collar of a unit that was given a size: the cone from that size.
-            if let Some(w) = ports.iter().find(|q| q.at.dist(p) <= 3.0 * tol).and_then(|q| q.width_for(r.params.air_role())) {
+            if let Some(size) = ports.iter().find(|q| q.at.dist(p) <= 3.0 * tol).and_then(|q| q.size_for(r.params.air_role())) {
+                let w = size.width_mm();
+                let taller = r.params.other_height(size);
                 if can_hold(&out, k, at_end) {
-                    set(&mut out, k, at_end, w, (w - width(k)).abs() > 0.5);
+                    set(&mut out, k, at_end, w, taller || (w - width(k)).abs() > 0.5);
+                    if let Some(Some(red)) = out.get_mut(k) {
+                        red.from_size = taller.then_some(size);
+                    }
                 }
                 continue;
             }
@@ -813,8 +826,23 @@ impl crate::Drawing {
 
     /// Gives the elbows to the runs of `space` that turn where they meet, and takes them from those that no longer do; returns how many runs were redrawn.
     pub fn draw_duct_elbows(&mut self, space: &Space) -> Result<usize> {
+        self.level_on_air_units(space)?;
         let moved = self.draw_duct_elbows_only(space)?;
         Ok(moved + self.space_duct_labels(space)?)
+    }
+
+    /// The ducts with an altitude of their own that are on a connection of an air unit take the connection's: the change of level is on the run after.
+    fn level_on_air_units(&mut self, space: &Space) -> Result<()> {
+        if *space != Space::Model {
+            return Ok(());
+        }
+        for (h, at_end, low) in super::run_heights::off_their_connection(self) {
+            let Some((mut p, ..)) = self.duct_ends(h) else { continue };
+            // A run that slopes keeps its other end.
+            *if at_end && p.end_level_mm.is_some() { &mut p.end_level_mm } else { &mut p.level_mm } = Some(low);
+            self.regenerate_duct(h, &p)?;
+        }
+        Ok(())
     }
 
     /// The same as [`Self::draw_duct_elbows`] without spacing the labels again (a drawing just opened keeps its labels where they are).
@@ -862,8 +890,8 @@ impl crate::Drawing {
                 let (Some(size), Some(role)) = (a.port_sizes.get(k).copied().flatten(), roles.get(k).copied()) else { continue };
                 let at = super::slab::block_to_world(i, tip);
                 match ports.iter_mut().find(|q| q.at.dist(at) <= 1e-6) {
-                    Some(q) => q.sizes.push((role, size.width_mm())),
-                    None => ports.push(Port { at, sizes: vec![(role, size.width_mm())] }),
+                    Some(q) => q.sizes.push((role, size)),
+                    None => ports.push(Port { at, sizes: vec![(role, size)] }),
                 }
             }
         }
@@ -873,7 +901,7 @@ impl crate::Drawing {
             for (tip, inlet, size) in q.air_port_tips() {
                 let Some(size) = size else { continue };
                 let (at, role) = (super::slab::block_to_world(i, tip), if inlet { AirDirection::Extract } else { AirDirection::Supply });
-                ports.push(Port { at, sizes: vec![(role, size.width_mm())] });
+                ports.push(Port { at, sizes: vec![(role, size)] });
             }
         }
         let blocked = |p: Vec2| {

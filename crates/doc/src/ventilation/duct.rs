@@ -436,6 +436,16 @@ pub struct DuctReducer {
     /// straight, when the two runs are laid along one side.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub across_mm: f64,
+    /// The whole section it starts from, when it is a unit's connection as high as the run is not: `from_mm` says the width only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_size: Option<super::RiserSize>,
+}
+
+impl DuctReducer {
+    /// The section it starts from, as written in the quantities: its width, or both sides when they are known.
+    pub fn from_label(&self) -> String {
+        self.from_size.map_or_else(|| format!("{:.0}", self.from_mm), |s| s.label())
+    }
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -474,11 +484,8 @@ impl DuctParams {
         if self.reducer_shape.is_some_and(|s| !s.near_mm.iter().chain(&s.far_mm).all(|v| v.is_finite() && v.abs() <= 1.0e6)) {
             return Err(invalid("The corners of a reducer are numbers of millimetres."));
         }
-        let half_run = self.length / self.units.to_units(1.0) / 2.0;
-        if !self.cut_deg.iter().all(|c| c.is_finite() && c.abs() <= MAX_CUT_DEG)
-            || [false, true].into_iter().any(|end| self.cut_deg[usize::from(end)] != 0.0 && self.slant_mm(end) > half_run)
-        {
-            return Err(invalid(format!("An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.")));
+        if !self.cut_deg.iter().all(|c| c.is_finite() && c.abs() <= MAX_CUT_DEG) {
+            return Err(invalid(format!("An end cut is at most {MAX_CUT_DEG} degrees.")));
         }
         if !(self.piece_used_mm.is_finite() && (0.0..PIECE_RANGE_MM.1).contains(&self.piece_used_mm)) {
             return Err(invalid("The length already used of a piece of duct is 0 to 6000 mm."));
@@ -583,22 +590,48 @@ impl DuctParams {
         }
     }
 
-    /// How far the short side of an end cut on the slant stops before the other, mm: the underside, when it is cut downwards.
-    fn slant_mm(&self, at_end: bool) -> f64 {
-        let k = usize::from(at_end);
-        let across = match self.shape {
-            DuctShape::Rectangular if self.cut_down[k] => self.height_mm,
+    /// The size an end is cut across, mm: the height when it is cut downwards, else the width.
+    fn cut_across_mm(&self, at_end: bool) -> f64 {
+        match self.shape {
+            DuctShape::Rectangular if self.cut_down[usize::from(at_end)] => self.height_mm,
             _ => self.plan_width_mm(),
-        };
-        across * self.cut_deg[k].abs().to_radians().tan()
+        }
+    }
+
+    /// How far the short side of an end stops before the other with the cut asked for, mm: 0 where an elbow or a cone is.
+    fn slant_asked_mm(&self, at_end: bool) -> f64 {
+        let k = usize::from(at_end);
+        let taken = [self.trim_start_mm, self.trim_end_mm][k] > 0.0 || self.reducer.is_some_and(|r| r.at_end == at_end);
+        if taken { 0.0 } else { self.cut_across_mm(at_end) * self.cut_deg[k].abs().to_radians().tan() }
+    }
+
+    fn straight_mm(&self) -> f64 {
+        let (x0, x1) = self.straight_range();
+        (x1 - x0) / self.units.to_units(1.0)
+    }
+
+    /// Whether the slants of the two ends hold in the straight part of the run, between its elbows and its cone.
+    pub fn cuts_fit(&self) -> bool {
+        self.slant_asked_mm(false) + self.slant_asked_mm(true) <= self.straight_mm() + 1e-6
+    }
+
+    /// The cut of an end as it is drawn, degrees: the one asked for, 0 where an elbow or a cone is, and less steep where the straight part became too
+    /// short for it (the run was shortened, made bigger or joined to another since).
+    pub fn cut_drawn_deg(&self, at_end: bool) -> f64 {
+        let (asked, other) = (self.slant_asked_mm(at_end), self.slant_asked_mm(!at_end));
+        let cut = self.cut_deg[usize::from(at_end)];
+        if asked == 0.0 || self.cuts_fit() {
+            return if asked == 0.0 { 0.0 } else { cut };
+        }
+        let room = self.straight_mm() / if other > 0.0 { 2.0 } else { 1.0 };
+        (asked.min(room) / self.cut_across_mm(at_end)).atan().to_degrees().copysign(cut)
     }
 
     /// The end cut downwards and closed by a mesh, when there is one: how far its underside stops before its top, mm. `None` at a square end, one cut
     /// sideways, and where an elbow or a cone is.
     pub fn mesh_end_mm(&self, at_end: bool) -> Option<f64> {
-        let k = usize::from(at_end);
-        let taken = [self.trim_start_mm, self.trim_end_mm][k] > 0.0 || self.reducer.is_some_and(|r| r.at_end == at_end);
-        (self.cut_down[k] && self.cut_deg[k] != 0.0 && !taken).then(|| self.slant_mm(at_end))
+        let cut = self.cut_drawn_deg(at_end);
+        (self.cut_down[usize::from(at_end)] && cut != 0.0).then(|| self.cut_across_mm(at_end) * cut.abs().to_radians().tan())
     }
 
     /// The size as written on the plan: "Ø200" or "400×250".

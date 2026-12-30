@@ -503,6 +503,7 @@ impl crate::Drawing {
                 from_mm: w,
                 at_end: net.entered_at_end.get(i).copied().unwrap_or(false),
                 across_mm: 0.0,
+                from_size: None,
             });
             (p.elbow, p.trim_start_mm, p.trim_end_mm) = (None, 0.0, 0.0);
             p.bottom_mm = net.bottoms_mm.get(i).copied().flatten();

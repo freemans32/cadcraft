@@ -4198,6 +4198,7 @@ echo	An accessory's pressure drop is 0 to {MAX_ACCESSORY_PA} Pa.	La perte de cha
 	The height of a device is 0 to 50000 mm.	La hauteur d'un appareil est de 0 à 50000 mm.
 	The clearance is 0 to 1000 mm.	Le jeu est de 0 à 1000 mm.
 	Select ducts only.	Sélectionnez uniquement des gaines.
+	The slant of the cut is longer than the straight part of the duct: lengthen the duct or take a smaller angle.	Le biais de la coupe est plus long que la partie droite de la gaine : allongez la gaine ou prenez un angle plus petit.
 	The two ducts do not cross, and the first is not wholly inside the width of the second.	Les deux gaines ne se croisent pas, et la première n'est pas entièrement dans la largeur de la seconde.
 	The two ducts do not cross.	Les deux gaines ne se croisent pas.
 	The four elbows do not fit on the duct: the crossing is too near its ends.	Les quatre coudes ne tiennent pas sur la gaine : le croisement est trop près de ses extrémités.
@@ -4211,8 +4212,8 @@ echo	Place 1 to {MAX_DISTRIBUTED} terminals.	Placez de 1 à {MAX_DISTRIBUTED} bo
 	The terminals don't fit inside the space: place them one by one.	Les bouches ne tiennent pas dans le local : placez-les une par une.
 	The extra length of a duct is 0 to 1000 m.	La longueur en plus d'une gaine est de 0 à 1000 m.
 	The corners of a reducer are numbers of millimetres.	Les angles d'une réduction sont des nombres de millimètres.
-	An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.	Une coupe d'extrémité fait au plus {MAX_CUT_DEG} degrés, et le biais doit être plus court que la moitié du tronçon.
-echo	An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.	Une coupe d'extrémité fait au plus {MAX_CUT_DEG} degrés, et le biais doit être plus court que la moitié du tronçon.
+	An end cut is at most {MAX_CUT_DEG} degrees.	Une coupe d'extrémité fait au plus {MAX_CUT_DEG} degrés.
+echo	An end cut is at most {MAX_CUT_DEG} degrees.	Une coupe d'extrémité fait au plus {MAX_CUT_DEG} degrés.
 	An elbow turns by 0 to 180 degrees, with a radius above 0.	Un coude tourne de 0 à 180 degrés, avec un rayon supérieur à 0.
 	The insulation inside a duct leaves a clear section.	L'isolant intérieur d'une gaine laisse une section libre.
 	The altitude of a duct's underside is a number of millimetres.	L'altitude du dessous d'une gaine est un nombre de millimètres.

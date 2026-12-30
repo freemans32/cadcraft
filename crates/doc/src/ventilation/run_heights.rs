@@ -61,19 +61,33 @@ struct Bare {
     ends: [Vec2; 2],
 }
 
+fn ducts(d: &Drawing, wanted: impl Fn(&DuctParams) -> bool) -> Vec<Bare> {
+    let one = |e: &std::sync::Arc<Entity>| {
+        let (params, a, b) = d.duct_ends(e.handle).filter(|r| wanted(&r.0))?;
+        let (floor, level, size) = (storey(d, e), crate::storey_key(&e.common.xdata), section(&params));
+        Some(Bare { handle: e.handle, params, floor, level, size, ends: [a, b] })
+    };
+    d.model.iter().filter_map(one).collect()
+}
+
+/// The ducts with an altitude that is not the one of the air unit's connection they are on: which end is on it, and the underside, mm, it gives them.
+pub(super) fn off_their_connection(d: &Drawing) -> Vec<(Handle, bool, f64)> {
+    let runs = ducts(d, |p| p.altitude_mm().is_some());
+    let own = |k: usize, at_end: bool| {
+        let p = &runs[k].params;
+        p.end_level_mm.filter(|_| at_end).or(p.altitude_mm()).unwrap_or(0.0)
+    };
+    // One altitude for a run between two units, always the same one.
+    let given: std::collections::BTreeMap<usize, (bool, f64)> =
+        on_air_units(d, &runs, HvacUnits::of(d).mm_per_unit.max(1e-12), own).into_iter().map(|(k, e, low)| (k, (e, low))).collect();
+    given.into_iter().filter(|(k, (e, low))| (own(*k, *e) - low).abs() > 0.5).map(|(k, (e, low))| (runs[k].handle, e, low)).collect()
+}
+
 /// The undersides, mm, of all the ducts that give no altitude. Those joined to each other are level: [`ABOVE_CEILING_MM`] over the highest false
 /// ceiling of their storey they go over, else at [`USUAL_DUCT_MM`]. One that would miss the air unit it goes to is on its connection, one that
 /// goes to a ducted unit has its axis on the unit's opening, and the ducts joined to it follow.
 pub fn laid_ducts(d: &Drawing) -> HashMap<Handle, f64> {
-    let runs: Vec<Bare> = d
-        .model
-        .iter()
-        .filter_map(|e| {
-            let (params, a, b) = d.duct_ends(e.handle).filter(|r| r.0.altitude_mm().is_none())?;
-            let (floor, level, size) = (storey(d, e), crate::storey_key(&e.common.xdata), section(&params));
-            Some(Bare { handle: e.handle, params, floor, level, size, ends: [a, b] })
-        })
-        .collect();
+    let runs = ducts(d, |p| p.altitude_mm().is_none());
     if runs.is_empty() {
         return HashMap::new();
     }
@@ -86,7 +100,7 @@ pub fn laid_ducts(d: &Drawing) -> HashMap<Handle, f64> {
         tops[*g] = tops[*g].into_iter().chain(over).max_by(f64::total_cmp);
     }
     let mut lows: Vec<f64> = tops.into_iter().map(|t| t.map_or(USUAL_DUCT_MM, |top| top + ABOVE_CEILING_MM)).collect();
-    for (k, low) in on_air_units(d, &runs, mm, |k| lows[group[k]]) {
+    for (k, _, low) in on_air_units(d, &runs, mm, |k, _| lows[group[k]]) {
         lows[group[k]] = low;
     }
     for (k, low) in on_ducted_units(d, &runs, mm) {
@@ -199,8 +213,8 @@ fn place_of(i: &crate::Insert) -> Placement {
 }
 
 /// The ducts on the connections of the air units, with their undersides: at the altitude the connection was given, else level with it when the
-/// height they have (`low_of`) is not on the unit. A unit that gives neither moves nothing.
-fn on_air_units(d: &Drawing, runs: &[Bare], mm: f64, low_of: impl Fn(usize) -> f64) -> Vec<(usize, f64)> {
+/// height they have (`low_of`, at the end on it) is not on the unit. A unit that gives neither moves nothing.
+fn on_air_units(d: &Drawing, runs: &[Bare], mm: f64, low_of: impl Fn(usize, bool) -> f64) -> Vec<(usize, bool, f64)> {
     let mut out = Vec::new();
     for e in d.model.iter() {
         let (EntityKind::Insert(i), Some(u)) = (&e.kind, super::ahu_of(e)) else { continue };
@@ -210,13 +224,13 @@ fn on_air_units(d: &Drawing, runs: &[Bare], mm: f64, low_of: impl Fn(usize) -> f
             let far = |r: &Bare| r.ends[0].dist(at).min(r.ends[1].dist(at)) * mm;
             let on = runs.iter().enumerate().filter(|(_, r)| r.floor == floor && (r.params.air == air || !r.params.air_set) && far(r) <= MEET_MM);
             let Some((k, r)) = on.min_by(|a, b| far(a.1).total_cmp(&far(b.1))) else { continue };
-            let half = r.size.1 / 2.0;
+            let (half, at_end) = (r.size.1 / 2.0, r.ends[1].dist(at) < r.ends[0].dist(at));
             if let Some(given) = u.port_levels_mm.get(n).copied().flatten() {
-                out.push((k, given));
+                out.push((k, at_end, given));
             } else if let Some(bottom) = u.bottom_mm {
                 let tall = u.casing_height_mm();
-                if !(bottom..=bottom + tall).contains(&(low_of(k) + half)) {
-                    out.push((k, bottom + tall * u.port_middle(n) - half));
+                if !(bottom..=bottom + tall).contains(&(low_of(k, at_end) + half)) {
+                    out.push((k, at_end, bottom + tall * u.port_middle(n) - half));
                 }
             }
         }

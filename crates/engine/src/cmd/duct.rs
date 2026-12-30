@@ -1174,6 +1174,10 @@ impl EndCuts {
         Ok(EndCuts { degrees: [degrees("cutStart")?, degrees("cutEnd")?], down: [down("cutStartWay")?, down("cutEndWay")?] })
     }
 
+    fn asked(&self) -> bool {
+        self.degrees.iter().any(Option::is_some) || self.down.iter().any(Option::is_some)
+    }
+
     fn apply(&self, d: &mut DuctParams) {
         for k in 0..2 {
             d.cut_deg[k] = self.degrees[k].unwrap_or(d.cut_deg[k]);
@@ -1301,6 +1305,9 @@ pub(super) fn run_ductedit(s: &mut Session, p: &Value) -> Result<Value> {
             dp.piece_mm = m;
         }
         cuts.apply(&mut dp);
+        if cuts.asked() && !dp.cuts_fit() {
+            return Err(other("The slant of the cut is longer than the straight part of the duct: lengthen the duct or take a smaller angle."));
+        }
         if cone_auto {
             (dp.reducer_len_mm, dp.reducer_shape) = (None, None);
         }
