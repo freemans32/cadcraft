@@ -4690,6 +4690,7 @@ echo	ATTSYNC block {block}?	ATTSYNC le bloc {block} ?
 	Visible	Visible
 	Show or hide this layer	Afficher ou masquer ce calque
 	Convert Existing Drawing	Convertir un plan existant
+	Beta tool, with plenty of room for improvement: check and correct the result.	Outil bêta, avec encore une grande marge de progression : relisez et corrigez le résultat.
 	Turns the ducts, pipes, units and accessories of a drawing made elsewhere into HVAC objects, with their sizes and lengths.	Transforme les gaines, tubes, appareils et accessoires d'un plan fait ailleurs en objets CVC, avec leurs tailles et longueurs.
 	Round duct	Gaine circulaire
 	Rectangular duct	Gaine rectangulaire
