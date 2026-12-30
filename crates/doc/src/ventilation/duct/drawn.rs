@@ -196,6 +196,17 @@ impl DuctParams {
         }
     }
 
+    /// The altitude of the underside at one end, mm: that of a sloping run is not the same at both.
+    pub fn altitude_at_mm(&self, at_end: bool) -> Option<f64> {
+        self.end_level_mm.filter(|_| at_end).or(self.altitude_mm())
+    }
+
+    /// The altitude of the underside at `x`, drawing units along the run, mm: a run slopes on its straight part, its elbows are level.
+    pub fn altitude_along_mm(&self, x: f64) -> Option<f64> {
+        let (x0, x1) = self.straight_range();
+        Some(self.altitude_mm()? + self.rise_mm() * ((x - x0) / (x1 - x0).max(1e-9)).clamp(0.0, 1.0))
+    }
+
     /// The true length of the run, metres: its length in plan, and its rise if it slopes. It is what loses pressure and what is bought.
     pub fn length_m(&self) -> f64 {
         self.plan_length_m().hypot(self.rise_mm() / 1000.0) + self.extra_m
@@ -598,7 +609,7 @@ impl DuctParams {
         }
         // A sloping run says where it ends and how steep it is.
         if let (Some(e), true) = (self.end_level_mm, self.rise_mm().abs() > 0.5) {
-            text.push_str(&format!("→{:.2} {:+.1}%", e / 1000.0, 100.0 * self.rise_mm() / 1000.0 / self.plan_length_m().max(1e-9)));
+            text.push_str(&format!("→{:.2} {:+.1}%", e / 1000.0, 100.0 * self.rise_mm() / self.straight_mm().max(1e-6)));
         }
         text
     }

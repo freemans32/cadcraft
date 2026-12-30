@@ -462,6 +462,17 @@ impl crate::Drawing {
         out
     }
 
+    /// The altitude, mm, the run `k` of `net` has where the run `i` is entered (`k` itself, or the one before it); a run that slopes is not level.
+    fn level_met(&self, net: &DuctNetwork, k: usize, i: usize) -> Option<f64> {
+        let low = net.bottoms_mm.get(k).copied().flatten()?;
+        let (Some((p, a, b)), Some((_, start, end))) = (self.duct_ends(*net.ducts.get(k)?), self.duct_ends(*net.ducts.get(i)?)) else {
+            return Some(low);
+        };
+        let at = if net.entered_at_end.get(i).copied().unwrap_or(false) { end } else { start };
+        let there = p.altitude_along_mm((at - a).dot((b - a).normalized()));
+        Some(there.filter(|_| p.rise_mm() != 0.0).unwrap_or(low))
+    }
+
     /// Gives every duct of `net` its diameter, flow and velocity from `report`, and the unit the
     /// flow and pressure it must supply.
     ///
@@ -512,8 +523,8 @@ impl crate::Drawing {
             p.flow_forward = Some(net.air.leaves_the_unit() != net.entered_at_end.get(i).copied().unwrap_or(false));
             // The step to this level, where the run leaves the one before it, drawn at that end.
             p.steps.clear();
-            let before = net.network.segments.get(i).and_then(|s| s.parent).and_then(|k| net.bottoms_mm.get(k).copied().flatten());
-            if let Some(shift) = step_between(before, net.bottoms_mm.get(i).copied().flatten()) {
+            let parent = net.network.segments.get(i).and_then(|s| s.parent);
+            if let Some(shift) = parent.and_then(|k| step_between(self.level_met(net, k, i), self.level_met(net, i, i))) {
                 let length_mm = p.length * p.units.mm_per_unit;
                 if shift.abs() + 100.0 <= length_mm {
                     let at_mm = if net.entered_at_end.get(i).copied().unwrap_or(false) { length_mm - shift.abs() } else { 0.0 };

@@ -5,7 +5,7 @@
 //!
 //! Where two runs of another width meet (end to end, or a run ending on the side of another) the one that joins the other gets a reducer, the cone from the
 //! other's width; it is drawn again when either run changes size or shape, and taken away when the widths are equal again. A reducer the sizing drew stays on
-//! the run that has it. Where two runs at other altitudes meet end to end, the later one gets the step between them (two 45° elbows) as soon as both have an
+//! the run that has it. Where two runs at other altitudes meet end to end, the later one (the other when it is too short) gets the step between them (two 45° elbows) as soon as both have an
 //! altitude, and loses it when they are at one again.
 //! At a joint that has an elbow the cone is on the other run (the elbow is drawn at its own run's width, and the cone goes from that
 //! width to the other run's), just before the bend.
@@ -30,6 +30,8 @@ const MAX_TURN_DEG: f64 = 170.0;
 trait RunParams {
     /// The radius of the axis through a bend, as a multiple of the run's width.
     const ELBOW_RADIUS_PER_WIDTH: f64;
+    /// The same of the tight elbow made where a run is too short for a usual one: none is made otherwise.
+    const TIGHT_RADIUS_PER_WIDTH: Option<f64> = None;
     /// The width a plan shows, mm.
     fn width_mm(&self) -> f64;
     /// Whether a unit's connection of `size` is of another height than its section, both not being round (a diameter says it all): ducts only.
@@ -64,6 +66,7 @@ impl RunParams for DuctParams {
     }
 
     const ELBOW_RADIUS_PER_WIDTH: f64 = 1.0;
+    const TIGHT_RADIUS_PER_WIDTH: Option<f64> = Some(0.6);
     const ECCENTRIC: bool = true;
     fn other_height(&self, size: RiserSize) -> bool {
         let round = self.shape == DuctShape::Round && matches!(size, RiserSize::Round { .. });
@@ -280,8 +283,9 @@ fn carry_pieces(
     out
 }
 
-/// The steps each run has once the elbows are decided: where two runs meet end to end at other altitudes, the later one has the step between them, at that
-/// end, on the straight part (not over an elbow); a step there that was written for the joint on either run is replaced. Steps elsewhere are left.
+/// The steps each run has once the elbows are decided: where two runs meet end to end at other altitudes, the later one (the other when
+/// that one is too short) has the step between them, at that end, on the straight part (not over an elbow); a step there that was written for the joint on
+/// either run is replaced. Steps elsewhere are left.
 fn steps(runs: &[Run], joints: &[[(usize, bool); 2]], next: &[(Option<DuctElbow>, f64, f64)], mm_per_unit: f64) -> Vec<Vec<DuctStep>> {
     let mut out: Vec<Vec<DuctStep>> = runs.iter().map(|r| r.params.steps.clone()).collect();
     let length = |k: usize| runs.get(k).map_or(0.0, |r| r.params.length * mm_per_unit);
@@ -304,13 +308,17 @@ fn steps(runs: &[Run], joints: &[[(usize, bool); 2]], next: &[(Option<DuctElbow>
                 *slot = kept;
             }
         }
-        let (Some(from), Some(to)) = (ra.params.altitude_mm(), rb.params.altitude_mm()) else { continue };
-        let shift = to - from;
-        let (lo, hi) = (trims(b).0, length(b) - trims(b).1);
-        if shift.abs() >= LEVEL_STEP_MIN_MM && hi - lo >= shift.abs() + STEP_CLEARANCE_MM {
-            let at_mm = if be { hi - shift.abs() } else { lo };
-            if let Some(slot) = out.get_mut(b) {
-                slot.push(DuctStep { at_mm, shift_mm: shift });
+        // A run that slopes is at the altitude of the end that is on the joint.
+        let (Some(from), Some(to)) = (ra.params.altitude_at_mm(ae), rb.params.altitude_at_mm(be)) else { continue };
+        // The later run has the step; one too short for it leaves it to the other.
+        for (k, e, shift) in [(b, be, to - from), (a, ae, from - to)] {
+            let (lo, hi) = (trims(k).0, length(k) - trims(k).1);
+            if shift.abs() >= LEVEL_STEP_MIN_MM && hi - lo >= shift.abs() + STEP_CLEARANCE_MM {
+                let at_mm = if e { hi - shift.abs() } else { lo };
+                if let Some(slot) = out.get_mut(k) {
+                    slot.push(DuctStep { at_mm, shift_mm: shift });
+                }
+                break;
             }
         }
     }
@@ -468,6 +476,40 @@ fn free_ends<P>(runs: &[Run<P>], tol: f64, blocked: &dyn Fn(Vec2) -> bool) -> Ve
         .collect()
 }
 
+/// The corners left where a run is too short for a usual elbow get a tight one, where both runs have the length for it beside their other bends and cones.
+fn tight_elbows<P: RunParams>(
+    runs: &[Run<P>],
+    joints: &[[(usize, bool); 2]],
+    next: &mut [(Option<DuctElbow>, f64, f64)],
+    holder: &mut [Option<usize>],
+) {
+    let Some(per_width) = P::TIGHT_RADIUS_PER_WIDTH else { return };
+    let mut room: Vec<f64> = runs.iter().map(|r| if r.params.reducer().is_some() { 0.4 } else { 0.95 } * r.params.length_mm()).collect();
+    for (j, h) in joints.iter().zip(holder.iter()) {
+        let Some(taken) = h.and_then(|s| next.get(j[s].0)).and_then(|n| n.0).map(|e| e.tangent_mm()) else { continue };
+        for (k, _) in j {
+            room[*k] -= taken;
+        }
+    }
+    for (j, h) in joints.iter().zip(holder.iter_mut()).filter(|x| x.1.is_none()) {
+        for side in [1usize, 0] {
+            let ((c, ce), (p, pe)) = (j[side], j[1 - side]);
+            if next[c].0.is_some() {
+                continue;
+            }
+            let turn = turn_deg(&runs[p], pe, &runs[c], ce);
+            let elbow = DuctElbow { angle_deg: turn, radius_mm: per_width * runs[c].params.width_mm(), at_end: ce };
+            let taken = elbow.tangent_mm();
+            if (MIN_TURN_DEG..=MAX_TURN_DEG).contains(&turn.abs()) && taken <= room[c].min(room[p]) {
+                next[c].0 = Some(elbow);
+                (room[c], room[p]) = (room[c] - taken, room[p] - taken);
+                *h = Some(side);
+            }
+            break;
+        }
+    }
+}
+
 /// The elbows the runs have, and what each gives up to them (mm at its start and at its end): the ones already there stay while the joint they are at still
 /// turns that much and the run is still the size they were drawn for; one at no joint (or that no longer fits) is dropped; a joint with none gives one to the later
 /// of its two runs; each of the two gives up the length the bend takes. `joints` are the joints where exactly two runs meet end to end that may have an elbow.
@@ -521,6 +563,7 @@ fn plan_elbows<P: RunParams>(runs: &[Run<P>], joints: &[[(usize, bool); 2]]) -> 
             break;
         }
     }
+    tight_elbows(runs, joints, &mut next, &mut holder);
     // Each run gives up to the elbow, at the end of the joint, the length the bend takes.
     for (j, h) in joints.iter().zip(&holder) {
         let Some(&(c, ce)) = h.and_then(|s| j.get(s)) else { continue };

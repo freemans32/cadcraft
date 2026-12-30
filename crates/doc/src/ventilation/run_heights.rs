@@ -73,10 +73,7 @@ fn ducts(d: &Drawing, wanted: impl Fn(&DuctParams) -> bool) -> Vec<Bare> {
 /// The ducts with an altitude that is not the one of the air unit's connection they are on: which end is on it, and the underside, mm, it gives them.
 pub(super) fn off_their_connection(d: &Drawing) -> Vec<(Handle, bool, f64)> {
     let runs = ducts(d, |p| p.altitude_mm().is_some());
-    let own = |k: usize, at_end: bool| {
-        let p = &runs[k].params;
-        p.end_level_mm.filter(|_| at_end).or(p.altitude_mm()).unwrap_or(0.0)
-    };
+    let own = |k: usize, at_end: bool| runs[k].params.altitude_at_mm(at_end).unwrap_or(0.0);
     // One altitude for a run between two units, always the same one.
     let given: std::collections::BTreeMap<usize, (bool, f64)> =
         on_air_units(d, &runs, HvacUnits::of(d).mm_per_unit.max(1e-12), own).into_iter().map(|(k, e, low)| (k, (e, low))).collect();
