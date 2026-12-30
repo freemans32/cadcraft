@@ -69,7 +69,7 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if risers.iter().all(RiserParams::is_cable) {
             return cable_riser_section(ui, d, sel, &risers, bad);
         }
-        return riser_section(ui, sel, &risers, bad);
+        return riser_section(ui, d, sel, &risers, bad);
     }
     let units: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| ahu_of(e))).collect();
     if !units.is_empty() && units.len() == sel.len() {
@@ -94,7 +94,7 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     }
     let pipe_risers: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| pipe_riser_of(e))).collect();
     if !pipe_risers.is_empty() && pipe_risers.len() == sel.len() {
-        return pipe_riser_section(ui, sel, &pipe_risers, bad);
+        return pipe_riser_section(ui, d, sel, &pipe_risers, bad);
     }
     let parts: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| part_of(e))).collect();
     if !parts.is_empty() && parts.len() == sel.len() {
@@ -263,9 +263,15 @@ fn network_rows(ui: &mut egui::Ui, ids: &[String], networks: Vec<String>, styles
     });
 }
 
+/// How risers are turned about the centre of their shaft, degrees.
+fn riser_turn_row(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cmd: &'static str, bad: &mut Option<String>, action: &mut Action) {
+    let turns = sel.iter().map(|h| d.riser_rotation(*h).map(f64::to_degrees)).collect();
+    elec_number(ui, (cmd, "Rotation (degrees)", "rotation", false), &handles(sel), turns, bad, action);
+}
+
 /// The Properties group of pipe risers: their name, direction and height, and the lines each holds (its size, and what it carries to
 /// the other floors), with what sizing found; lines are added and removed.
-fn pipe_riser_section(ui: &mut egui::Ui, sel: &[Handle], rs: &[PipeRiserParams], bad: &mut Option<String>) -> Action {
+fn pipe_riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], rs: &[PipeRiserParams], bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("piperiseredit", json!({ "handles": ids, key: value })));
@@ -284,6 +290,7 @@ fn pipe_riser_section(ui: &mut egui::Ui, sel: &[Handle], rs: &[PipeRiserParams],
         }
     });
     elec_number(ui, ("piperiseredit", "Height (mm)", "height", true), &ids, rs.iter().map(|r| r.height_mm).collect(), bad, &mut action);
+    riser_turn_row(ui, d, sel, "piperiseredit", bad, &mut action);
     // The lines of one riser: their size, and what they carry to the other floors.
     let [r] = rs else { return action };
     for (i, line) in r.lines.iter().enumerate() {
@@ -961,7 +968,7 @@ fn pv_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], f: &cadcraft_doc::
         }
     });
     elec_number(ui, (CMD, "Rows", "rows", false), &ids, vec![Some(f64::from(f.rows))], bad, &mut action);
-    elec_number(ui, (CMD, "Columns", "columns", false), &ids, vec![Some(f64::from(f.columns))], bad, &mut action);
+    elec_number(ui, (CMD, "Modules per row", "columns", false), &ids, vec![Some(f64::from(f.columns))], bad, &mut action);
     elec_number(ui, (CMD, "Gap between modules (mm)", "gap", false), &ids, vec![Some(f.gap_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Tilt (°)", "tilt", false), &ids, vec![Some(f.tilt_deg)], bad, &mut action);
     elec_number(ui, (CMD, "Azimuth (°, 180 south)", "azimuth", false), &ids, vec![Some(f.azimuth_deg().round())], bad, &mut action);
@@ -2805,6 +2812,7 @@ fn cable_riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &
         bad,
         &mut action,
     );
+    riser_turn_row(ui, d, sel, "riseredit", bad, &mut action);
     // The lines of one riser: each is a cable (or a bus) that goes through the shaft.
     let [r] = risers else { return action };
     for (i, line) in r.cable.lines.iter().enumerate() {
@@ -2926,7 +2934,7 @@ fn cable_riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &
     action
 }
 
-fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad: &mut Option<String>) -> Action {
+fn riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &[RiserParams], bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     let edit = |key: &str, value: Value| Some(("riseredit", json!({ "handles": ids, key: value })));
@@ -2964,6 +2972,7 @@ fn riser_section(ui: &mut egui::Ui, sel: &[Handle], risers: &[RiserParams], bad:
     }
     let heights = risers.iter().map(|r| r.height_mm).collect();
     elec_number(ui, ("riseredit", "Height, floor to floor (mm)", "height", true), &ids, heights, bad, &mut action);
+    riser_turn_row(ui, d, sel, "riseredit", bad, &mut action);
     // What goes to each of the two other floors: the riser passes through when both are filled.
     for (above, side, key) in [(true, "To the floor above", "above"), (false, "To the floor below", "below")] {
         group(ui, side);
@@ -3498,6 +3507,17 @@ fn duct_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[DuctParams], laid: &[f6
                 }
             }
         });
+        // Which way the slant opens, once there is one.
+        if ds.iter().any(|p| p.cut_deg[usize::from(at_end)] != 0.0) {
+            let down = shared(&ds.iter().map(|p| p.cut_down[usize::from(at_end)]).collect::<Vec<_>>());
+            let (label, key) = if at_end { ("End cut opens", "cutEndWay") } else { ("Start cut opens", "cutStartWay") };
+            prop_row(ui, label, |ui| {
+                let shown = down.map_or(VARIES, |d| if d { "Downwards, with a mesh" } else { "Sideways" });
+                if let Some(k) = choice(ui, shown, &[("side", "Sideways"), ("down", "Downwards, with a mesh")]) {
+                    action = edit(key, json!(k));
+                }
+            });
+        }
     }
     // A reducer whose cone was shaped by its grips: this gives back the symmetric 15 degree one.
     if ds.iter().any(|p| p.reducer.is_some() && (p.reducer_shape.is_some() || p.reducer_len_mm.is_some())) {

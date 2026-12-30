@@ -66,6 +66,7 @@ fn duct(diameter_mm: f64) -> DuctParams {
         subnetwork: String::new(),
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
+        cut_down: [false, false],
         piece_mm: None,
         piece_mark: String::new(),
         piece_used_mm: 0.0,
@@ -2693,6 +2694,27 @@ fn a_whistle_cuts_the_end_on_the_slant_and_only_where_the_end_is_free() {
     let coned = DuctParams { reducer: Some(DuctReducer { from_mm: 300.0, at_end: true, across_mm: 0.0 }), ..cut.clone() };
     assert!((least(&sides(&coned)) - reach(&sides(&coned))).abs() < 1e-6);
     assert!(DuctParams { cut_deg: [0.0, 80.0], ..square }.validate().is_err());
+}
+
+#[test]
+fn an_end_cut_downwards_keeps_its_sides_and_stays_at_its_end_when_the_duct_is_split() {
+    let mut d = Drawing::new_metric();
+    let flat = DuctParams { shape: DuctShape::Rectangular, width_mm: 500.0, height_mm: 300.0, cut_deg: [0.0, 45.0], ..duct(400.0) };
+    let down = DuctParams { length: 4000.0, cut_down: [false, true], ..flat };
+    // Seen from above both sides reach the end; the underside stops short by the height of the duct, not by its width.
+    let ends: Vec<f64> = polylines(&down.generate(false).unwrap()).iter().filter(|l| l.len() == 2 && l[0].y == l[1].y).map(|l| l[1].x).collect();
+    assert!(ends.iter().all(|x| (x - 4000.0).abs() < 1e-6), "{ends:?}");
+    let short = down.mesh_end_mm(true).unwrap();
+    assert!((short - 300.0).abs() < 1e-6, "{short}");
+    assert_eq!(down.mesh_end_mm(false), None);
+    let other = add_duct(&mut d, (0.0, 9000.0), (4000.0, 9000.0));
+    let common = d.entity(other).unwrap().common.clone();
+    let h = d.add_duct(&Space::Model, common, down, Vec2::new(0.0, 0.0), Vec2::new(4000.0, 0.0)).unwrap();
+    let far = d.split_duct_at(&Space::Model, h, Vec2::new(2000.0, 0.0), 10.0).unwrap().unwrap();
+    let meshes = |d: &Drawing, h: Handle| [false, true].map(|e| duct_of(d.entity(h).unwrap()).unwrap().mesh_end_mm(e).is_some());
+    assert_eq!((meshes(&d, h), meshes(&d, far)), ([false, false], [false, true]));
+    let t = d.takeoff("RDC").unwrap();
+    assert_eq!(t.accessories.iter().map(|a| a.count).sum::<usize>(), 1, "one mesh, once: {:?}", t.accessories);
 }
 
 #[test]

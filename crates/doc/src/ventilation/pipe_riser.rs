@@ -375,6 +375,34 @@ impl crate::Drawing {
         Some((p, world))
     }
 
+    /// How a riser of any kind is turned, radians.
+    pub fn riser_rotation(&self, h: crate::Handle) -> Option<f64> {
+        let e = self.entity(h)?;
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        (pipe_riser_of(e).is_some() || super::any_riser_of(e).is_some()).then_some(i.rotation)
+    }
+
+    /// Turns riser `h` of any kind to `angle` (radians) about the centre of its shaft, which stays where it is: its tubes then stand along the wall
+    /// it is on, whatever way that wall goes.
+    pub fn turn_riser(&mut self, h: crate::Handle, angle: f64) -> Result<()> {
+        let e = self.entity(h).ok_or(crate::DocError::NoEntity(h))?;
+        let outline = pipe_riser_of(e).map(|p| p.outline).or_else(|| super::any_riser_of(e).map(|p| p.outline));
+        let outline = outline.ok_or_else(|| invalid("The object is not a riser."))?;
+        if !angle.is_finite() {
+            return Err(invalid("A riser is turned by a number of degrees."));
+        }
+        let centre = polygon_centroid(&outline).or_else(|| outline.first().copied()).unwrap_or(Vec2::ZERO);
+        self.modify_entity(h, |e| {
+            if let EntityKind::Insert(i) = &mut e.kind {
+                let turned = |a: f64| Vec2::new(centre.x * a.cos() - centre.y * a.sin(), centre.x * a.sin() + centre.y * a.cos());
+                let moved = turned(i.rotation) - turned(angle);
+                i.insert.x += moved.x;
+                i.insert.y += moved.y;
+                i.rotation = angle;
+            }
+        })
+    }
+
     /// Every pipe riser of model space with its shaft in drawing coordinates.
     pub fn pipe_risers(&self) -> Vec<(crate::Handle, PipeRiserParams, Vec<Vec2>)> {
         self.model.iter().filter_map(|e| self.pipe_riser_outline(e.handle).map(|(p, o)| (e.handle, p, o))).collect()

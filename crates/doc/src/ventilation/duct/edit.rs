@@ -331,6 +331,9 @@ impl crate::Drawing {
             gaps_mm: p.gaps_mm.iter().filter_map(|g| clip(g, 0.0, cut_mm)).collect(),
             covers: covers_in(0.0, cut_mm),
             jogs: jogs_in(0.0, cut_mm),
+            // An end cut on the slant stays at that end: the two parts meet square.
+            cut_deg: [p.cut_deg[0], 0.0],
+            cut_down: [p.cut_down[0], false],
             steps: Vec::new(),
             ..p.clone()
         };
@@ -338,6 +341,8 @@ impl crate::Drawing {
             gaps_mm: p.gaps_mm.iter().filter_map(|g| clip(g, cut_mm, cut_mm + rest_mm)).collect(),
             covers: covers_in(cut_mm, cut_mm + rest_mm),
             jogs: jogs_in(cut_mm, cut_mm + rest_mm),
+            cut_deg: [0.0, p.cut_deg[1]],
+            cut_down: [false, p.cut_down[1]],
             steps: Vec::new(),
             // The mark in the workshop stays with the first part: two runs with one mark would give their pieces the same numbers.
             piece_mark: String::new(),

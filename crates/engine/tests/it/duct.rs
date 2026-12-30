@@ -2300,3 +2300,22 @@ fn ducts_follow_the_collars_of_a_unit_that_changes_size() {
         assert!(tips(&s).iter().filter(|t| t.x > 0.0).all(|t| ends.iter().any(|(a, b)| a.dist(*t) < 1.0 || b.dist(*t) < 1.0)), "on the collars");
     }
 }
+
+#[test]
+fn an_end_of_a_duct_is_cut_downwards_with_a_mesh_and_made_square_again() {
+    let mut s = metric();
+    let h =
+        s.execute("ductadd", &json!({"points": [[0, 0], [4000, 0]], "width": 500, "height": 300, "air": "exhaust"})).unwrap()["handles"][0].clone();
+    let end = |s: &Session| cadcraft_doc::duct_of(s.doc().unwrap().entity(hd(&h)).unwrap()).unwrap().mesh_end_mm(true);
+    let meshes = |s: &mut Session| s.execute("hvactakeoff", &json!({})).unwrap()["accessories"].as_array().unwrap().len();
+    s.execute("ductedit", &json!({"handles": [h], "cutEnd": 30})).unwrap();
+    assert_eq!((end(&s), meshes(&mut s)), (None, 0), "cut sideways, without a mesh");
+    s.execute("ductedit", &json!({"handles": [h], "cutEndWay": "down"})).unwrap();
+    assert!(end(&s).is_some_and(|mm| mm < 300.0), "the angle typed is kept: {:?}", end(&s));
+    assert_eq!(meshes(&mut s), 1);
+    s.execute("ductedit", &json!({"handles": [h], "cutEnd": null})).unwrap();
+    assert_eq!((end(&s), meshes(&mut s)), (None, 0));
+    s.execute("ductedit", &json!({"handles": [h], "cutEndWay": "down"})).unwrap();
+    assert!(end(&s).is_some(), "a square end asked to open downwards gets a slant");
+    assert!(s.execute("ductedit", &json!({"handles": [h], "cutEndWay": "up"})).is_err());
+}

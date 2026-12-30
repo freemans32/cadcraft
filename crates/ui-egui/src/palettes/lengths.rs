@@ -53,7 +53,7 @@ pub(super) fn label(ui: &egui::Ui, english: &str) -> String {
 
 /// The value of a row, as its field shows it.
 pub(super) fn text(ui: &egui::Ui, english: &str, v: f64) -> String {
-    stored(english).map_or_else(|| v.to_string(), |(_, mm)| units(ui).length_text(v * mm))
+    stored(english).map_or_else(|| ((v * 1e6).round() / 1e6).to_string(), |(_, mm)| units(ui).length_text(v * mm))
 }
 
 /// The value typed in a row's field, in the unit of its command.

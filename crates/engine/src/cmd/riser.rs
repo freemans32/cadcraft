@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(RiserAddM::with_medium(s, RiserMedium::Bus)))),
         CommandSpec::new("riseredit", "Edit Riser", run_edit).params(
-            "{handle | handles, name?, air?, direction?, width? + depth? (the shaft, mm), incomingFlow? (or null), incomingSize? (or null), flow? (or null), size? (or \"auto\"), above? | below? ({size?, flow?}: what goes to or comes from the floor above, the floor below; both: the riser passes through; null: nothing on that side), height? (mm, or null); for a riser of cables: medium? (air|power|lighting|data|safety|bus), circuit?, load? (kW or null), \
+            "{handle | handles, name?, air?, direction?, width? + depth? (the shaft, mm), rotation? (degrees: the shaft turned about its centre), incomingFlow? (or null), incomingSize? (or null), flow? (or null), size? (or \"auto\"), above? | below? ({size?, flow?}: what goes to or comes from the floor above, the floor below; both: the riser passes through; null: nothing on that side), height? (mm, or null); for a riser of cables: medium? (air|power|lighting|data|safety|bus), circuit?, load? (kW or null), \
              incomingLoad? (kW or null), section? (mm² or null), \
              line? ({index (from 1), circuit?, section?, load?, incomingLoad?, colour? (#rrggbb or null), way? (up|down|throughUp|throughDown|auto: the riser's)})} → {changed}",
         ),
@@ -399,6 +399,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     for (h, r) in &next {
         d.regenerate_riser(*h, r).map_err(doc_err)?;
     }
+    super::pipe_riser::turn_risers(CMD, d, &hs, p)?;
     Ok(json!({ "changed": next.len() }))
 }
 

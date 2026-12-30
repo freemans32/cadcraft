@@ -422,7 +422,7 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
         ));
         let section = [("section", false), ("count", true), ("lengthM", true), ("massKg", true), ("volumeM3", true)];
         let heads = ["Section", "Count", "Length (m)", "Mass (kg)", "Volume (m³)"];
-        crate::ctrldlg::table(ui, "struct_columns", "Columns", &heads, rows(t, "columns", &section));
+        crate::ctrldlg::table(ui, "struct_columns", "Structural columns", &heads, rows(t, "columns", &section));
         crate::ctrldlg::table(ui, "struct_beams", "Beams", &heads, rows(t, "beams", &section));
         crate::ctrldlg::table(
             ui,
