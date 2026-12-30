@@ -281,11 +281,51 @@ const HELPS: &[Help] = &[
     Help {
         id: "Stair",
         steps: &[
-            "Click the middle of the first riser, then a point in the direction of the way up.",
+            "Click the middle of the first riser, then a point in the direction of the way up. Shape chooses a straight, turning or spiral stair, Turn its side, Build what carries the steps.",
             "In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.",
+            "In Properties change the shape, the landings and the turning steps, the risers of each flight, the material of the steps and the railings.",
+            "Open the slab above, in Properties, cuts the opening of the stair in the slab it climbs to, with 2 m of headroom.",
             "The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).",
         ],
         figures: &[("", stair)],
+    },
+    Help {
+        id: "Crossover",
+        steps: &[
+            "Click the duct, the pipe or the cable tray to go over: the crossover is laid square over it, wide and high enough. Free draws it by its two ends.",
+            "In Properties change its width, its height, the slope and the make of its stairs, its railing and its floor.",
+            "A line in Properties warns when a size is outside the usual guide marks. It blocks nothing, and the strength is not checked.",
+        ],
+        figures: &[("", crossover)],
+    },
+    Help {
+        id: "Walkway",
+        steps: &[
+            "Click the points of the middle of the walkway, at any angle, then press Enter. Height and Width set its sizes before the first point.",
+            "In Properties choose the floor, the beams, what holds it up, the railing of each side, a width for each length and a height for each point.",
+            "The grips on the plan move its points; a length that climbs too much for a floor becomes steps.",
+            "The floor, the beams, the legs, the railings and the stairs are counted in the Structure Takeoff.",
+            "Type a name in Keep these settings as to use them again on another walkway, in any drawing.",
+        ],
+        figures: &[("", walkway)],
+    },
+    Help {
+        id: "Platform",
+        steps: &[
+            "Click the corners of the platform, of any shape, then press Enter. Or choose Unit and click an air handling unit on the side where the platform goes.",
+            "In Properties choose the floor, the beams, what holds it up and the railing of each side.",
+            "A line in Properties warns when a size is outside the usual guide marks. It blocks nothing, and the strength is not checked.",
+        ],
+        figures: &[("", platform)],
+    },
+    Help {
+        id: "Walkway Access",
+        steps: &[
+            "Click the edge of a walkway, a crossover or a platform where the way up goes: the railing opens there.",
+            "Kind chooses a stair, a ladder with or without a cage, a ramp, a gate, a chain or a simple opening.",
+            "In Properties, with the walkway selected, change each way up, its edge and its place, or take it away.",
+        ],
+        figures: &[("", walkway_access)],
     },
     Help {
         id: "Lift",
@@ -301,9 +341,19 @@ const HELPS: &[Help] = &[
     Help {
         id: "Railing",
         steps: &[
-            "Click the points of the path of the railing, then press Enter.",
-            "In Properties type the height and the spacing of the posts.",
-            "The railings and their length are counted in the Structure Takeoff.",
+            "Click the points of the path of the railing, then press Enter. Choose Slab instead to click in a slab: the railing goes around its edge, at its height.",
+            "Choose Fill for rails, upright bars, a mesh, cables, a perforated sheet or glass; Height for its height.",
+            "In Properties change the tubes, the posts, the toe board, how it is fixed (base plates, edge of the floor, counterweights), the finish and the openings.",
+            "The railings, their posts, gates and toe boards are counted in the Structure Takeoff.",
+        ],
+        figures: &[("", railing)],
+    },
+    Help {
+        id: "Railing Opening",
+        steps: &[
+            "Click on the railing where the opening goes: the posts on its two sides are added.",
+            "Width sets its width; Kind closes it with a hinged gate, a sliding gate or a chain, or leaves it open.",
+            "In Properties, with the railing selected, change each opening or take it away.",
         ],
         figures: &[("", railing)],
     },
@@ -1163,7 +1213,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 76);
+        assert_eq!(HELPS.len(), 81);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1492,6 +1542,51 @@ fn railing(p: &Painter, r: Rect) {
         p.rect_filled(Rect::from_center_size(q, vec2(7.0, 7.0)), 0.0, Color32::WHITE);
     }
     text(p, at(0.1, 0.9), "post spacing", GREY);
+}
+
+fn crossover(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let steel = Stroke::new(3.0, ZONE);
+    p.add(egui::Shape::line(vec![at(0.15, 0.85), at(0.35, 0.5), at(0.65, 0.5), at(0.85, 0.85)], steel));
+    p.add(egui::Shape::line(vec![at(0.15, 0.5), at(0.35, 0.15), at(0.65, 0.15), at(0.85, 0.5)], Stroke::new(1.6, Color32::WHITE)));
+    for x in [0.35, 0.5, 0.65] {
+        p.line_segment([at(x, 0.15), at(x, 0.5)], Stroke::new(1.6, Color32::WHITE));
+    }
+    p.rect_stroke(Rect::from_two_pos(at(0.42, 0.6), at(0.58, 0.85)), 0.0, Stroke::new(2.0, DUCT), egui::StrokeKind::Inside);
+}
+
+fn walkway(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let pts = [at(0.1, 0.2), at(0.8, 0.2), at(0.8, 0.9), at(0.62, 0.9), at(0.62, 0.48), at(0.1, 0.48)];
+    p.add(egui::Shape::closed_line(pts.to_vec(), Stroke::new(2.0, ZONE)));
+    p.add(egui::Shape::line(vec![at(0.1, 0.34), at(0.71, 0.34), at(0.71, 0.9)], Stroke::new(1.0, GREY)));
+    for q in [at(0.1, 0.34), at(0.71, 0.34), at(0.71, 0.9)] {
+        p.circle_filled(q, 4.0, Color32::WHITE);
+    }
+}
+
+fn platform(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.rect_stroke(Rect::from_two_pos(at(0.2, 0.08), at(0.8, 0.35)), 0.0, Stroke::new(2.0, DUCT), egui::StrokeKind::Inside);
+    p.rect_stroke(Rect::from_two_pos(at(0.2, 0.38), at(0.8, 0.65)), 0.0, Stroke::new(2.0, ZONE), egui::StrokeKind::Inside);
+    steps_up(p, r);
+    text(p, at(0.23, 0.2), "AHU", GREY);
+}
+
+/// A flight that comes up to an edge from under it.
+fn steps_up(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.rect_stroke(Rect::from_two_pos(at(0.43, 0.65), at(0.57, 0.95)), 0.0, Stroke::new(1.6, Color32::WHITE), egui::StrokeKind::Inside);
+    for y in [0.725, 0.8, 0.875] {
+        p.line_segment([at(0.43, y), at(0.57, y)], Stroke::new(1.0, Color32::WHITE));
+    }
+}
+
+fn walkway_access(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.rect_stroke(Rect::from_two_pos(at(0.1, 0.25), at(0.9, 0.65)), 0.0, Stroke::new(2.0, ZONE), egui::StrokeKind::Inside);
+    steps_up(p, r);
+    p.circle_filled(at(0.5, 0.65), 4.0, DUCT);
 }
 
 fn title_block(p: &Painter, r: Rect) {
@@ -2102,6 +2197,7 @@ mod coverage_tests {
             "Stair",
             "Lift",
             "Railing",
+            "Railing Opening",
             "Title Block",
             "Curtain Wall",
             "Pergola",

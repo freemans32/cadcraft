@@ -848,6 +848,9 @@ pub struct StructTakeoff {
     pub railings: usize,
     #[serde(default)]
     pub railing_length_m: f64,
+    /// What the railings, the walkways and the stairs of metal are made of, line by line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metalwork: Vec<super::WorkQuantity>,
     /// The curtain walls: how many, their panels, area (m²), and the length of mullions and transoms (m).
     #[serde(default)]
     pub curtain_walls: usize,
@@ -971,6 +974,18 @@ impl StructTakeoff {
                 String::new(),
             ]);
         }
+        for q in &self.metalwork {
+            let text = |v: Option<f64>| v.map_or_else(String::new, num);
+            rows.push([
+                q.object.clone(),
+                format!("{}: {}", q.item, q.detail),
+                q.count.map_or_else(String::new, |n| n.to_string()),
+                text(q.length_m),
+                text(q.mass_kg),
+                text(q.area_m2),
+                String::new(),
+            ]);
+        }
         rows
     }
 
@@ -1050,6 +1065,23 @@ impl StructTakeoff {
                 vec![C::text("Railings"), C::Num(self.railings as f64), C::text(""), num(self.railing_length_m)],
             ],
         )?;
+        if !self.metalwork.is_empty() {
+            let mut rows = vec![head(&["Object", "Part", "Type", "Count", "Length (m)", "Area (m²)", "Mass (kg)"])];
+            let cell = |v: Option<f64>| v.map_or_else(|| C::text(""), num);
+            rows.extend(self.metalwork.iter().map(|q| {
+                let count = q.count.map_or_else(|| C::text(""), |n| C::Num(n as f64));
+                vec![
+                    C::text(q.object.clone()),
+                    C::text(q.item.clone()),
+                    C::text(q.detail.clone()),
+                    count,
+                    cell(q.length_m),
+                    cell(q.area_m2),
+                    cell(q.mass_kg),
+                ]
+            }));
+            wb.sheet("Railings and metalwork", rows)?;
+        }
         if !self.lifts.is_empty() {
             let mut rows = vec![head(&["Lifts"])];
             rows.extend(self.lifts.iter().map(|l| vec![C::text(l.clone())]));
@@ -1129,12 +1161,16 @@ impl crate::Drawing {
             } else if let Some(st) = super::stair_of(e) {
                 t.stairs += 1;
                 t.risers += st.risers();
+                super::metalwork::add_quantities(&mut t.metalwork, st.quantities());
             } else if let Some(l) = super::elevator_of(e) {
                 let car = format!("{:.0}x{:.0} mm", l.car_width_mm, l.car_depth_mm);
                 t.lifts.push(format!("{}, {car}, {} x {:.2} m", l.label_text(), l.stops, l.travel_mm / 1000.0));
             } else if let Some(r) = super::rail_of(e) {
                 t.railings += 1;
                 t.railing_length_m += r.handrail_mm() / 1000.0;
+                super::metalwork::add_quantities(&mut t.metalwork, r.quantities());
+            } else if let Some(w) = super::walk_of(e) {
+                super::metalwork::add_quantities(&mut t.metalwork, w.quantities());
             } else if let Some(r) = super::roof_of(e) {
                 let n = r.count();
                 t.roofs += 1;

@@ -153,7 +153,10 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
             return super::liftprops::section(ui, sel, &l, bad);
         }
         if let Some(r) = rail_of(e) {
-            return rail_section(ui, sel, &r, bad);
+            return super::railprops::section(ui, sel, &r, bad);
+        }
+        if let Some(w) = cadcraft_doc::walk_of(e) {
+            return super::walkprops::section(ui, sel, &w, bad);
         }
         if let Some(g) = cadcraft_doc::pergola_of(e) {
             return pergola_section(ui, sel, &g, bad);
@@ -897,21 +900,7 @@ fn stair_section(ui: &mut egui::Ui, sel: &[Handle], st: &cadcraft_doc::StairPara
     prop_row(ui, "Comfort (2 riser + tread)", |ui| {
         read_only(ui, &format!("{} {}", lengths::with_unit(ui, 2.0 * st.riser_mm() + st.going_mm), if st.comfortable() { "OK" } else { "!" }))
     });
-    action
-}
-
-/// The Properties group of a railing: name, height, spacing of the posts, with its length and posts.
-fn rail_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RailParams, bad: &mut Option<String>) -> Action {
-    let ids = handles(sel);
-    let mut action: Action = None;
-    group(ui, "Railing");
-    elec_text(ui, "designedit", "Tag", "name", &ids, vec![r.name.clone()], &mut action);
-    elec_number(ui, ("designedit", "Height (mm)", "height", false), &ids, vec![Some(r.height_mm)], bad, &mut action);
-    elec_number(ui, ("designedit", "Elevation of the foot (m)", "elevation", false), &ids, vec![Some(r.elevation_mm / 1000.0)], bad, &mut action);
-    elec_number(ui, ("designedit", "Post spacing (mm)", "postSpacing", false), &ids, vec![Some(r.post_spacing_mm)], bad, &mut action);
-    elec_number(ui, ("designedit", "Rise (mm)", "rise", false), &ids, vec![Some(r.rise_mm)], bad, &mut action);
-    lengths::shown(ui, "Length (m)", r.handrail_mm());
-    prop_row(ui, "Posts", |ui| read_only(ui, &r.posts().len().to_string()));
+    super::walkprops::stair_rows(ui, &ids, st, bad, &mut action);
     action
 }
 
@@ -1325,6 +1314,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || cadcraft_doc::elevator_of(e).is_some()
             || cadcraft_doc::iso_view_of(e).is_some()
             || rail_of(e).is_some()
+            || cadcraft_doc::walk_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
             || cadcraft_doc::pergola_of(e).is_some()
             || cadcraft_doc::roof_of(e).is_some()
@@ -4092,6 +4082,25 @@ mod hvac_tests {
         type_into(&mut hn, "600x600", "600x1200");
         let cp = cadcraft_doc::ceiling_of(hn.state().session.doc().unwrap().entity(hc).unwrap()).unwrap();
         assert_eq!((cp.tile_x_mm, cp.tile_y_mm), (600.0, 1200.0));
+    }
+
+    #[test]
+    fn a_selected_walkway_shows_its_settings_and_changes_one_railing_or_way_up_alone() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+        let r = app.run("walkwayadd", json!({ "points": [[0, 0], [5000, 0]], "width": 500 })).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+        app.session.set_selection(vec![h]);
+        let mut hn = palette(app);
+        for label in ["Height of the floor (mm)", "Grating mesh (bars x cross bars)", "Held by", "Toe board (mm)", "Keep these settings as"] {
+            assert!(hn.query_by_label(label).is_some(), "{label} is shown");
+        }
+        assert!(hn.query_all_by_label_contains("600 mm wide").next().is_some(), "it warns that it is narrow");
+        // A size of the railing goes to the railing, the others stay.
+        type_into(&mut hn, "100", "120");
+        type_into(&mut hn, "30 x 30", "19x19");
+        let w = cadcraft_doc::walk_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
+        assert_eq!((w.rail.toe_mm, w.mesh_mm, w.width_mm, w.accesses.len()), (120.0, (19.0, 19.0), 500.0, 1));
     }
 
     #[test]

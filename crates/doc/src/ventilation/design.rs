@@ -1,11 +1,13 @@
 //! Design objects of a plan: the grid of a false ceiling, a straight stair and a railing. Like the other plan objects each is a block reference to
 //! an anonymous block, its data travelling as extended data of its own registered application.
 
-use cadcraft_geom::{PolyVertex, Vec2, point_in_polygon, polygon_centroid, shoelace};
+use cadcraft_geom::{PolyVertex, Vec2, Vec3, point_in_polygon, polygon_centroid, shoelace};
 use serde::{Deserialize, Serialize};
 
 use super::part::{line, poly};
+use super::railing::{MAX_RAIL_OPENINGS, RailOpening, RailSizes, RailStyle, RailWork, rail_work};
 use super::slab::{block_to_world, world_to_block};
+use super::stairwork::{StairSizes, StairStyle, StairWork, stair_work};
 use super::{HvacPiece, HvacUnits, check_label_height, check_name, invalid, label, v3, xdata};
 use crate::{EntityKind, LwPolyline, RawTag, Result};
 
@@ -311,6 +313,9 @@ pub struct StairParams {
     /// Whether the arrow points the way up (along the flight) or down.
     #[serde(default = "yes")]
     pub up: bool,
+    /// The way it goes, what carries it and its railings; the stairs drawn before there was a choice are straight, on a concrete slab.
+    #[serde(default)]
+    pub style: StairStyle,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -330,6 +335,7 @@ impl StairParams {
             riser_max_mm: 180.0,
             elevation_mm: 0.0,
             up: true,
+            style: StairStyle::default(),
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
@@ -356,6 +362,10 @@ impl StairParams {
         if self.risers() > MAX_RISERS {
             return Err(invalid(format!("A stair has at most {MAX_RISERS} risers.")));
         }
+        self.style.validate()?;
+        if self.risers() < self.style.fewest_risers() {
+            return Err(invalid(format!("A stair of this shape has at least {} risers.", self.style.fewest_risers())));
+        }
         Ok(())
     }
 
@@ -369,9 +379,41 @@ impl StairParams {
         self.rise_mm / self.risers() as f64
     }
 
-    /// The length of the flight in plan, mm: one tread less than there are risers, the last riser being the floor above.
+    /// Its steps, for what builds it.
+    pub fn sizes(&self) -> StairSizes {
+        StairSizes { width_mm: self.width_mm, going_mm: self.going_mm, riser_mm: self.riser_mm(), risers: self.risers() }
+    }
+
+    /// Its steps, its carcass and its railings, from the middle of its first riser, at the height of the lower floor.
+    pub fn build(&self) -> StairWork {
+        stair_work(self.sizes(), &self.style)
+    }
+
+    /// Its pieces, at their height in the building.
+    pub fn metalwork(&self) -> super::Metalwork {
+        let mut m = self.build().all();
+        m.lift(self.elevation_mm);
+        m
+    }
+
+    /// How far it goes in plan along its first flight, mm: a straight one has one tread less than there are risers, the last riser being the floor above.
     pub fn run_mm(&self) -> f64 {
-        (self.risers() - 1) as f64 * self.going_mm
+        let (low, high) = self.span(|p| p.x);
+        high - low
+    }
+
+    /// How far it goes in plan across its first flight, mm.
+    pub fn across_mm(&self) -> f64 {
+        let (low, high) = self.span(|p| p.y);
+        high - low
+    }
+
+    fn span(&self, of: impl Fn(&Vec2) -> f64) -> (f64, f64) {
+        // The noses that go over the steps under them are not counted.
+        let plain = StairStyle { nosing_mm: 0.0, rail_left: false, rail_right: false, ..self.style.clone() };
+        let steps = stair_work(self.sizes(), &plain).steps;
+        let (low, high) = steps.iter().flat_map(|s| &s.0).map(of).fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+        if low > high { (0.0, 0.0) } else { (low, high) }
     }
 
     /// Blondel's rule of the step: twice the riser and the tread add up to 600 to 650 mm for a comfortable stair.
@@ -383,35 +425,64 @@ impl StairParams {
         format!("{} {} x {:.0} / {:.0} mm", self.name, self.risers(), self.riser_mm(), self.going_mm)
     }
 
-    /// The flight along +x from its first riser, centred on the x axis: the outline, a line at each riser, the walking line and its arrow.
+    /// The stair from its first riser, its first flight along +x: each step and landing, the walking line and its arrow, the railings.
     pub fn generate(&self) -> Result<Vec<HvacPiece>> {
         self.validate()?;
         let u = |mm: f64| self.units.to_units(mm);
-        let (len, half) = (u(self.run_mm()), u(self.width_mm / 2.0));
-        let mut pieces = vec![HvacPiece { layer: STAIR_LAYER, kind: poly(&[(0.0, -half), (len, -half), (len, half), (0.0, half)], true) }];
-        for k in 1..self.risers().saturating_sub(1) + 1 {
-            let x = u(k as f64 * self.going_mm);
-            if x < len - 1e-9 {
-                pieces.push(HvacPiece { layer: STAIR_LAYER, kind: line((x, -half), (x, half)) });
-            }
+        let at = |p: Vec2| (u(p.x), u(p.y));
+        let built = self.build();
+        let mut pieces: Vec<HvacPiece> = Vec::new();
+        let mut add = |kind| pieces.push(HvacPiece { layer: STAIR_LAYER, kind });
+        for ring in &built.outlines {
+            add(poly(&ring.iter().map(|p| at(*p)).collect::<Vec<_>>(), true));
+        }
+        for (a, b) in &built.noses {
+            add(line(at(*a), at(*b)));
         }
         // The walking line from the middle of the first tread to the middle of the last, with an arrowhead at the end the way goes to.
-        let (x0, x1) = (u(self.going_mm / 2.0).min(len / 2.0), (len - u(self.going_mm / 2.0)).max(len / 2.0));
-        if x1 > x0 {
-            let (to, dir) = if self.up { (x1, 1.0) } else { (x0, -1.0) };
-            let head = u(150.0).min((x1 - x0) / 3.0);
-            pieces.push(HvacPiece { layer: STAIR_LAYER, kind: line((x0, 0.0), (x1, 0.0)) });
-            for side in [-1.0, 1.0] {
-                pieces.push(HvacPiece { layer: STAIR_LAYER, kind: line((to, 0.0), (to - dir * head, side * head / 2.0)) });
+        let half = self.going_mm / 2.0;
+        let mut walk = built.walk.clone();
+        walk.dedup_by(|a, b| a.dist(*b) < 1.0);
+        if let [first, second, ..] = walk[..]
+            && first.dist(second) > 2.0 * half
+        {
+            walk[0] = first + (second - first).normalized() * half;
+        }
+        if let [.., before, last] = walk[..]
+            && before.dist(last) > 2.0 * half
+        {
+            let n = walk.len() - 1;
+            walk[n] = last + (before - last).normalized() * half;
+        }
+        let long: f64 = walk.windows(2).map(|w| w[0].dist(w[1])).sum();
+        if long > 1.0 {
+            add(match walk[..] {
+                [a, b] => line(at(a), at(b)),
+                _ => poly(&walk.iter().map(|p| at(*p)).collect::<Vec<_>>(), false),
+            });
+            if !self.up {
+                walk.reverse();
+            }
+            let (to, from) = (walk[walk.len() - 1], walk[walk.len() - 2]);
+            let back = (from - to).normalized() * 150.0_f64.min(long / 3.0);
+            for side in [-0.5, 0.5] {
+                add(line(at(to), at(to + back + back.perp() * side)));
             }
         }
+        for r in &built.rails {
+            pieces.extend(r.plan(40.0, self.units, STAIR_LAYER));
+        }
+        let points = || built.steps.iter().flat_map(|s| &s.0);
+        let (len, top) = (points().map(|p| p.x).fold(0.0, f64::max), points().map(|p| p.y).fold(0.0, f64::max));
+        let low = points().map(|p| p.y).fold(0.0, f64::min);
+        let (len, half, low) = (u(len), u(top), u(low));
         if self.show_label {
             let h = u(self.label_height_mm);
             pieces.push(HvacPiece { layer: STAIR_LAYER, kind: label(Vec2::new(len / 2.0, half + 1.1 * h), h, self.label_text()) });
             // "UP" or "DN" at the start of the walking line.
             pieces.push(HvacPiece {
                 layer: STAIR_LAYER,
-                kind: label(Vec2::new(u(self.going_mm / 2.0), -half - 1.1 * h), h, if self.up { "UP" } else { "DN" }.into()),
+                kind: label(Vec2::new(u(self.going_mm / 2.0), low - 1.1 * h), h, if self.up { "UP" } else { "DN" }.into()),
             });
         }
         Ok(pieces)
@@ -424,6 +495,13 @@ impl StairParams {
     pub fn from_xdata(tags: &[RawTag]) -> Option<StairParams> {
         let p: StairParams = xdata::from_xdata(STAIR_APP, STAIR_FORMAT, tags)?;
         p.validate().is_ok().then_some(p)
+    }
+}
+
+impl StairParams {
+    /// What it takes, for the takeoff.
+    pub fn quantities(&self) -> Vec<super::WorkQuantity> {
+        self.build().quantities("Stair", self.sizes(), &self.style)
     }
 }
 
@@ -458,6 +536,12 @@ pub struct RailParams {
     /// How much higher the last point is than the first, mm: a railing up a stair (negative: down); 0 for a level one.
     #[serde(default)]
     pub rise_mm: f64,
+    /// What fills it, how it is fixed and what it is made of; the railings drawn before there was a choice are made of rails.
+    #[serde(default)]
+    pub style: RailStyle,
+    /// Its openings and gates, along the path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<RailOpening>,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -478,6 +562,8 @@ impl RailParams {
             rail_mm: 40.0,
             elevation_mm: 0.0,
             rise_mm: 0.0,
+            style: RailStyle { corner_posts: true, ..RailStyle::default() },
+            openings: Vec::new(),
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
@@ -510,7 +596,11 @@ impl RailParams {
         if !(self.rise_mm.is_finite() && self.rise_mm.abs() <= 20_000.0) {
             return Err(invalid("A railing rises or falls 20 m at most."));
         }
-        if self.length_mm() <= 0.0 || self.posts().len() > MAX_POSTS {
+        self.style.validate(self.height_mm)?;
+        if self.openings.len() > MAX_RAIL_OPENINGS || self.openings.iter().any(|o| !(ok(o.at_mm, 0.0, 1.0e9) && ok(o.width_mm, 100.0, 20_000.0))) {
+            return Err(invalid(format!("A railing has at most {MAX_RAIL_OPENINGS} openings, 100 to 20000 mm wide.")));
+        }
+        if self.length_mm() <= 0.0 || self.length_mm() / self.post_spacing_mm > MAX_POSTS as f64 {
             return Err(invalid(format!("A railing has a length and at most {MAX_POSTS} posts.")));
         }
         Ok(())
@@ -521,9 +611,28 @@ impl RailParams {
         self.path.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>() * self.units.mm_per_unit
     }
 
-    /// The length of the handrail, mm: longer than its path when it follows a slope.
+    /// The length of the handrail, mm: longer than its path when it follows a slope, and without the openings.
     pub fn handrail_mm(&self) -> f64 {
-        self.length_mm().hypot(self.rise_mm)
+        let length = self.length_mm();
+        let whole = length.hypot(self.rise_mm);
+        if self.openings.is_empty() || length <= 0.0 { whole } else { whole * self.build().map_or(0.0, |w| w.standing_mm()) / length }
+    }
+
+    /// Its sizes.
+    pub fn sizes(&self) -> RailSizes {
+        RailSizes { height_mm: self.height_mm, post_spacing_mm: self.post_spacing_mm, post_mm: self.post_mm, rail_mm: self.rail_mm }
+    }
+
+    /// Its pieces: the posts, the rails and what fills it.
+    pub fn build(&self) -> Option<RailWork> {
+        let k = self.units.mm_per_unit;
+        let feet: Vec<Vec3> = self.path_feet().into_iter().map(|(p, z)| (p * k).to3(z)).collect();
+        rail_work(&feet, self.sizes(), &self.style, &self.openings)
+    }
+
+    /// What it takes, for the takeoff.
+    pub fn quantities(&self) -> Vec<super::WorkQuantity> {
+        self.build().map_or_else(Vec::new, |w| w.quantities("Railing", self.sizes(), &self.style))
     }
 
     /// How high the foot of the railing is `s` millimetres along the path, mm: the rise is spread evenly.
@@ -544,24 +653,15 @@ impl RailParams {
             .collect()
     }
 
-    /// The posts ([`RailParams::posts`]), each with the height of its foot, mm.
+    /// The posts, in the block's coordinates, each with the height of its foot, mm.
     pub fn post_feet(&self) -> Vec<(Vec2, f64)> {
-        let (posts, total) = (self.posts(), self.length_mm());
-        let gaps = posts.len().saturating_sub(1).max(1) as f64;
-        posts.into_iter().enumerate().map(|(k, p)| (p, self.foot_mm(total * k as f64 / gaps))).collect()
+        let k = self.units.mm_per_unit;
+        self.build().map_or_else(Vec::new, |w| w.posts.iter().map(|p| (p.xy() / k, p.z)).collect())
     }
 
-    /// The places of the posts, in the block's coordinates: one at each end and one every `post_spacing_mm` along the path, spaced evenly.
+    /// The places of the posts, in the block's coordinates: one at each end, at each corner when asked, and evenly between.
     pub fn posts(&self) -> Vec<Vec2> {
-        let total = self.length_mm();
-        if !(total.is_finite() && total > 0.0) || self.post_spacing_mm <= 0.0 {
-            return Vec::new();
-        }
-        let n = ((total / self.post_spacing_mm).ceil() as usize).max(1);
-        if n > MAX_POSTS {
-            return vec![Vec2::ZERO; MAX_POSTS + 1];
-        }
-        (0..=n).filter_map(|k| self.at_mm(total * k as f64 / n as f64)).collect()
+        self.post_feet().into_iter().map(|(p, _)| p).collect()
     }
 
     /// The point `s` millimetres along the path.
@@ -581,22 +681,12 @@ impl RailParams {
         format!("{} h={:.2} m", self.name, self.height_mm / 1000.0)
     }
 
-    /// The rail as a polyline of the rail's width, a square at each post, and the label.
+    /// The rail as a polyline of the rail's width, its posts, its gates, and the label.
     pub fn generate(&self) -> Result<Vec<HvacPiece>> {
         self.validate()?;
         let u = |mm: f64| self.units.to_units(mm);
-        let vertices: Vec<PolyVertex> = self.path.iter().map(|p| PolyVertex { p: *p, bulge: 0.0, start_width: 0.0, end_width: 0.0 }).collect();
-        let mut pieces = vec![HvacPiece {
-            layer: RAIL_LAYER,
-            kind: EntityKind::LwPolyline(LwPolyline { vertices, closed: false, const_width: u(self.rail_mm), elevation: 0.0, plinegen: false }),
-        }];
-        let half = u(self.post_mm / 2.0);
-        for p in self.posts() {
-            pieces.push(HvacPiece {
-                layer: RAIL_LAYER,
-                kind: poly(&[(p.x - half, p.y - half), (p.x + half, p.y - half), (p.x + half, p.y + half), (p.x - half, p.y + half)], true),
-            });
-        }
+        let work = self.build().ok_or_else(|| invalid("A railing has a length."))?;
+        let mut pieces = work.plan(self.rail_mm, self.units, RAIL_LAYER);
         if self.show_label
             && let Some(mid) = self.at_mm(self.length_mm() / 2.0)
         {
@@ -747,6 +837,24 @@ impl crate::Drawing {
         self.regenerate_hvac(h, pieces, tags)?;
         self.ensure_layer(STAIR_LAYER);
         Ok(())
+    }
+
+    /// How far railing `h` passes from `at` (drawing coordinates), and how far along its path the nearest point is, mm.
+    pub fn rail_place(&self, h: crate::Handle, at: Vec2) -> Option<(f64, f64)> {
+        let e = self.entity(h)?;
+        let (EntityKind::Insert(i), Some(p)) = (&e.kind, rail_of(e)) else { return None };
+        let local = world_to_block(i, at)?;
+        let (mut best, mut before) = (None, 0.0);
+        for w in p.path.windows(2) {
+            let (d, len) = (w[1] - w[0], w[0].dist(w[1]));
+            let t = if len > 1e-12 { ((local - w[0]).dot(d) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+            let away = local.dist(w[0] + d * t);
+            if best.is_none_or(|(b, _)| away < b) {
+                best = Some((away, before + len * t));
+            }
+            before += len;
+        }
+        best.map(|(a, s)| (a * p.units.mm_per_unit, s * p.units.mm_per_unit))
     }
 
     /// Adds a railing along `path` (drawing coordinates).

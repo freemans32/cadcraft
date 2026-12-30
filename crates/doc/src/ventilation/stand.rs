@@ -352,6 +352,16 @@ impl Drawing {
         self.entity(h).and_then(|e| stood(e)).map(|u| u.low_mm)
     }
 
+    /// The length and the width of unit `h` and its underside, mm above the zero of its level; `None` for what is not laid on a floor or a roof.
+    pub fn laid_unit(&self, h: Handle) -> Option<((f64, f64), f64)> {
+        self.entity(h).and_then(|e| stood(e)).map(|u| (u.size, u.low_mm))
+    }
+
+    /// The slab or roof under `at`, below an object `h` that is `low_mm` over the zero of its level: its height over that zero, mm, 0 for none.
+    pub fn floor_under(&self, h: Handle, at: Vec2, low_mm: f64) -> f64 {
+        self.entity(h).map_or(0.0, |e| self.deck_under(&self.decks(), at, self.level_elevation_mm(e), low_mm))
+    }
+
     /// Gives unit `h` that stand, or takes it away, and puts its underside at `low_mm` when it is given. `Ok(false)` when it takes none.
     pub fn set_unit_stand(&mut self, h: Handle, stand: Option<UnitStand>, low_mm: Option<f64>) -> Result<bool> {
         if let Some(s) = &stand {

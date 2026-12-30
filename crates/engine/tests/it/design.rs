@@ -528,3 +528,145 @@ fn lighting_cables_are_drawn_as_dashed_arcs_and_keep_their_length() {
     s.execute("elecedit", &json!({"handles": [lit.hex()], "arc": false})).unwrap();
     assert!(!cable(&s, lit).arc);
 }
+
+#[test]
+fn a_railing_goes_around_a_slab_and_takes_a_gate_where_it_is_clicked() {
+    let mut s = metric();
+    let slab = s.execute("slabadd", &json!({"points": [[0, 0], [5000, 0], [5000, 4000], [0, 4000]], "elevation": 3.5})).unwrap();
+    let r = s.execute("railadd", &json!({"slab": slab["handle"], "fill": "bars", "toe": 100, "finish": "galvanised"})).unwrap();
+    let h = hd(&r["handle"]);
+    let p = rail(&s, h);
+    assert_eq!(p.elevation_mm, 3500.0, "it stands on the slab");
+    assert!(p.length_mm() < 18_000.0 && p.length_mm() > 17_000.0, "just inside its edge");
+    assert_eq!((p.style.fill.id(), p.style.toe_mm, p.style.finish.id()), ("bars", 100.0, "galvanised"));
+    // A gate near the middle of the south side, then another in the same place.
+    let gate = json!({"at": [2500, -80], "width": 1000});
+    assert_eq!(s.execute("railopening", &gate).unwrap()["openings"], json!(1));
+    assert!(s.execute("railopening", &gate).is_err(), "there is one already");
+    assert!(rail(&s, h).handrail_mm() < p.handrail_mm());
+    // Changed and taken away, then what is not a railing's.
+    s.execute("designedit", &json!({"handle": h.hex(), "openings": [], "fill": "mesh", "mount": "side"})).unwrap();
+    let q = rail(&s, h);
+    assert!(q.openings.is_empty() && q.style.fill.id() == "mesh" && q.style.gap_mm < p.style.gap_mm, "a mesh is finer than bars");
+    for bad in [json!({"fill": "gold"}), json!({"midRails": -4}), json!({"openings": 3}), json!({"openings": [{"at": 0}]})] {
+        let mut b = bad.clone();
+        b["handle"] = json!(h.hex());
+        assert!(s.execute("designedit", &b).is_err(), "{bad}");
+    }
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    let lines = t["metalwork"].as_array().unwrap();
+    assert!(lines.iter().any(|l| l["item"] == "Railing post" && l["count"].as_u64() > Some(4)), "{lines:?}");
+}
+
+#[test]
+fn a_stair_of_another_make_is_added_changed_and_opens_the_slab_above() {
+    let mut s = metric();
+    let slab = s.execute("slabadd", &json!({"points": [[-1000, -4000], [9000, -4000], [9000, 4000], [-1000, 4000]], "elevation": 3.0})).unwrap();
+    let r = s
+        .execute(
+            "stairadd",
+            &json!({"at": [0, 0], "rise": 3000, "shape": "half", "build": "sides", "tread": "wood", "railing": {"fill": "bars"}, "railLeft": true}),
+        )
+        .unwrap();
+    let h = hd(&r["handle"]);
+    let st = stair(&s, h);
+    assert_eq!((st.style.shape.id(), st.style.build.id(), st.style.rail.fill.id(), st.style.rail_left), ("half", "sides", "bars", true));
+    let o = s.execute("slabhole", &json!({"stair": h.hex()})).unwrap();
+    assert_eq!((&o["slab"], &o["holes"]), (&slab["handle"], &json!(1)));
+    assert!(s.execute("slabhole", &json!({"stair": h.hex()})).is_err(), "it is open already");
+    s.execute("designedit", &json!({"handle": h.hex(), "shape": "spiral", "spiral": 300})).unwrap();
+    assert_eq!(stair(&s, h).style.shape.id(), "spiral");
+    for bad in [json!({"shape": "knot"}), json!({"fill": "bars"}), json!({"winders": -3}), json!({"flights": "two"})] {
+        let mut b = bad.clone();
+        b["handle"] = json!(h.hex());
+        assert!(s.execute("designedit", &b).is_err(), "{bad}");
+    }
+    // Far from any slab, there is nothing to open.
+    let far = s.execute("stairadd", &json!({"at": [50000, 0]})).unwrap();
+    assert!(s.execute("slabhole", &json!({"stair": far["handle"]})).is_err());
+}
+
+fn walk(s: &Session, h: Handle) -> cadcraft_doc::WalkParams {
+    cadcraft_doc::walk_of(s.doc().unwrap().entity(h).unwrap()).expect("a walkway")
+}
+
+#[test]
+fn a_crossover_goes_square_over_the_duct_that_is_clicked() {
+    let mut s = metric();
+    let duct =
+        s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "shape": "rectangular", "width": 800, "height": 400, "altitude": 0})).unwrap();
+    let duct = duct["handles"].get(0).or(duct.get("handle")).cloned().unwrap_or_else(|| panic!("{duct}"));
+    let r = s.execute("crossoveradd", &json!({"over": duct, "at": [3000, 100]})).unwrap();
+    let w = walk(&s, hd(&r["handle"]));
+    assert!(w.length_mm() > 800.0 && w.under_mm() > 400.0, "{} {}", w.length_mm(), w.under_mm());
+    assert!((w.path[1] - w.path[0]).x.abs() < 1e-6, "square over it");
+    assert!(!w.warnings().iter().any(|t| t.contains("touches")));
+    // The same by clicking the duct.
+    s.start("crossoveradd").unwrap();
+    s.cmdline("4000,50").unwrap();
+    assert!(s.running.is_none(), "one click is enough");
+    let n = s.doc().unwrap().model.iter().filter(|e| cadcraft_doc::walk_of(e).is_some()).count();
+    assert_eq!(n, 2);
+}
+
+#[test]
+fn a_walkway_takes_a_way_up_where_it_is_clicked_and_is_changed_side_by_side() {
+    let mut s = metric();
+    let r = s.execute("walkwayadd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000]], "width": 1000, "accesses": []})).unwrap();
+    let h = hd(&r["handle"]);
+    let a = s.execute("walkwayaccess", &json!({"at": [3000, -700], "kind": "cagedLadder"})).unwrap();
+    assert_eq!((&a["edge"], &a["accesses"]), (&json!("right1"), &json!(1)));
+    let edit = |s: &mut Session, mut v: serde_json::Value| {
+        v["handle"] = json!(h.hex());
+        s.execute("walkwayedit", &v)
+    };
+    edit(&mut s, json!({"access": {"index": 0, "kind": "stair", "slope": 45, "stair": {"shape": "quarter"}}})).unwrap();
+    let w = walk(&s, h);
+    assert_eq!((w.accesses.len(), w.accesses[0].kind.id(), w.accesses[0].slope_deg, w.accesses[0].stair.shape.id()), (1, "stair", 45.0, "quarter"));
+    edit(&mut s, json!({"side": {"edge": "left1", "on": false}, "floor": "chequer", "support": "hangers", "railing": {"fill": "mesh"}})).unwrap();
+    edit(&mut s, json!({"side": {"edge": "left2", "height": 1300}})).unwrap();
+    assert_eq!(walk(&s, h).sides.len(), 2);
+    edit(&mut s, json!({"side": {"edge": "left1", "on": true}})).unwrap();
+    edit(&mut s, json!({"access": {"index": 0, "remove": true}})).unwrap();
+    let w = walk(&s, h);
+    assert!(w.sides.len() == 1 && w.accesses.is_empty());
+    // Its make given to another, which keeps its place.
+    let m = s.execute("walkwaymodel", &json!({"handle": h.hex()})).unwrap();
+    let o = hd(&s.execute("platformadd", &json!({"points": [[0, 9000], [3000, 9000], [3000, 11000]]})).unwrap()["handle"]);
+    s.execute("walkwayedit", &json!({"handle": o.hex(), "model": m["model"]})).unwrap();
+    let q = walk(&s, o);
+    assert_eq!((q.floor.id(), q.kind.id(), q.path.len(), q.accesses.len()), ("chequer", "platform", 3, 1));
+    for bad in [
+        json!({"floor": "gold"}),
+        json!({"access": {"index": 9}}),
+        json!({"beam": "x"}),
+        json!({"mesh": [1]}),
+        json!({"model": 3}),
+        json!({"width": -1}),
+    ] {
+        assert!(edit(&mut s, bad.clone()).is_err(), "{bad}");
+    }
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    assert!(t["metalwork"].as_array().unwrap().iter().any(|l| l["item"] == "Walking surface" && l["areaM2"].as_f64() > Some(5.0)));
+}
+
+#[test]
+fn a_platform_stands_in_front_of_the_side_of_the_unit_that_is_clicked() {
+    let mut s = metric();
+    let u = s.execute("ahuadd", &json!({"at": [0, 0], "width": 3000, "depth": 1500, "height": 1500})).unwrap();
+    let r = s.execute("platformadd", &json!({"unit": u["handle"], "at": [0, 3000]})).unwrap();
+    let h = hd(&r["handle"]);
+    let w = walk(&s, h);
+    let cadcraft_doc::EntityKind::Insert(i) = &s.doc().unwrap().entity(h).unwrap().kind else { panic!() };
+    assert!(w.path.iter().all(|p| p.y + i.insert.y > 740.0), "on the side clicked");
+    assert!(w.sides.iter().any(|x| !x.on), "open towards the unit");
+    // On a roof, a crossover stands on the roof, not on the floor below.
+    s.execute("slabadd", &json!({"points": [[9000, 0], [19000, 0], [19000, 9000], [9000, 9000]], "elevation": 3.5})).unwrap();
+    let r = s
+        .execute("ductadd", &json!({"points": [[10000, 4000], [18000, 4000]], "shape": "rectangular", "width": 500, "height": 300, "altitude": 3.8}))
+        .unwrap();
+    let duct = r["handles"].get(0).cloned().unwrap();
+    let c = s.execute("crossoveradd", &json!({"over": duct})).unwrap();
+    let w = walk(&s, hd(&c["handle"]));
+    assert!(w.elevation_mm == 3500.0 && w.height_mm < 1500.0, "{} {}", w.elevation_mm, w.height_mm);
+}

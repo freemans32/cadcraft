@@ -13,6 +13,8 @@ pub mod constraints;
 mod control;
 mod curtain;
 mod pergola;
+mod railing;
+mod walkway;
 mod design;
 mod elevator;
 mod isoview;
@@ -405,6 +407,8 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(level::specs());
         v.extend(north::specs());
         v.extend(design::specs());
+        v.extend(railing::specs());
+        v.extend(walkway::specs());
         v.extend(elevator::specs());
         v.extend(isoview::specs());
         v.extend(sprinkler::specs());

@@ -15,7 +15,7 @@ mod others;
 
 use std::fmt::Write as _;
 
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Vec2, Vec3};
 
 use crate::ventilation::{
     AccessoryKind, DeviceKind, HvacUnits, ahu_of, air_terminal_of, device_of, equipment_of, furniture_of, pv_array_of, sanitary_of, slab_of, space_of, struct_of,
@@ -184,6 +184,22 @@ impl Step {
         };
         let up = self.direction(way.0, way.1, way.2);
         Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{up},{})", real(height))))
+    }
+
+    /// A plate anywhere in space: its outer face, going round anticlockwise as it is seen, and `thick` behind it.
+    fn plate_in_space(&mut self, outline: &[Vec3], holes: &[Vec<Vec3>], thick: f64) -> Option<usize> {
+        let start = *outline.first()?;
+        let turns = outline.iter().zip(outline.iter().cycle().skip(1)).fold(Vec3::ZERO, |n, (a, b)| n + (*a - start).cross(*b - start));
+        let x = outline.iter().map(|p| *p - start).find(|d| d.len() > 1.0)?.normalized();
+        if turns.len() < 1.0 {
+            return None;
+        }
+        let normal = turns.normalized();
+        let y = normal.cross(x);
+        let flat = |ring: &[Vec3]| -> Vec<Vec2> { ring.iter().map(|p| Vec2::new((*p - start).dot(x), (*p - start).dot(y))).collect() };
+        let holes: Vec<Vec<Vec2>> = holes.iter().map(|h| flat(h)).collect();
+        let place = self.axis3((start.x, start.y, start.z), Some((normal.x, normal.y, normal.z)), Some((x.x, x.y, x.z)));
+        self.extruded(&flat(outline), &holes, place, (0.0, 0.0, -1.0), thick)
     }
 
     /// A plate of the outline seen from above (millimetres), its highest point at `top`, falling by `fall` for a length of 1 toward the angle

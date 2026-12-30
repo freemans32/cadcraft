@@ -51,6 +51,7 @@ mod heat_load;
 mod heat_report;
 mod label_grip;
 mod labels;
+mod metalwork;
 mod model_names;
 mod library;
 mod network;
@@ -79,7 +80,12 @@ mod roof;
 mod schedule;
 mod sanitary;
 mod single_line;
+mod railing;
 mod slab;
+mod stairwork;
+mod walkway;
+#[cfg(test)]
+mod walkway_tests;
 mod slab_style;
 mod slab_top;
 mod placed;
@@ -175,7 +181,11 @@ pub use roof::*;
 pub use schedule::*;
 pub use sanitary::*;
 pub use single_line::*;
+pub use metalwork::{Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate, WorkQuantity, WorkRole};
+pub use railing::*;
 pub use slab::*;
+pub use stairwork::*;
+pub use walkway::*;
 pub use slab_style::*;
 pub use slab_top::{SLAB_TOP, floor_coverings, set_floor_covering};
 pub use room_names::*;
@@ -249,6 +259,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
             .or_else(|| titleblock::titleblock_layer_color(name))
             .or_else(|| curtain::curtain_layer_color(name))
             .or_else(|| pergola::pergola_layer_color(name))
+            .or_else(|| walkway::walk_layer_color(name))
             .or_else(|| roof::roof_layer_color(name))
             .or_else(|| pv::pv_layer_color(name))
             .or_else(|| part::part_layer_color(name))

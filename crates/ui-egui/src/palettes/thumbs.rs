@@ -955,6 +955,60 @@ pub(super) fn paint_railing(p: &Painter, r: Rect) {
     }
 }
 
+/// A gate in a railing seen in plan: the railing on both sides and the leaf open.
+pub(super) fn paint_railing_opening(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.l((3.0, 16.0), (8.0, 16.0), t.base);
+    t.l((17.0, 16.0), (21.0, 16.0), t.base);
+    t.poly(&[(8.0, 16.0), (8.0, 7.0), (12.0, 8.0), (15.0, 11.0), (17.0, 16.0)], false, t.acc);
+}
+
+/// A crossover seen from the side: two stairs and a floor over a duct.
+pub(super) fn paint_crossover(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(2.0, 20.0), (7.0, 12.0), (17.0, 12.0), (22.0, 20.0)], false, t.acc);
+    t.poly(&[(2.0, 13.0), (7.0, 5.0), (17.0, 5.0), (22.0, 13.0)], false, t.base);
+    for x in [7.0, 12.0, 17.0] {
+        t.l((x, 5.0), (x, 12.0), t.base);
+    }
+    t.rect(9.0, 15.0, 6.0, 5.0, t.base);
+}
+
+/// A walkway seen in plan: its floor with its joints, and a turn.
+pub(super) fn paint_walkway(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(3.0, 4.0), (21.0, 4.0), (21.0, 21.0), (14.0, 21.0), (14.0, 11.0), (3.0, 11.0)], true, t.acc);
+    for x in [6.5, 10.0, 14.0] {
+        t.l((x, 4.0), (x, 11.0), t.base);
+    }
+    for y in [11.0, 14.5, 18.0] {
+        t.l((14.0, y), (21.0, y), t.base);
+    }
+}
+
+/// A platform seen in plan: its floor and a stair up to it.
+pub(super) fn paint_platform(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.rect(3.0, 3.0, 18.0, 11.0, t.acc);
+    t.l((3.0, 8.5), (21.0, 8.5), t.base);
+    t.l((12.0, 3.0), (12.0, 14.0), t.base);
+    t.rect(9.0, 14.0, 6.0, 8.0, t.base);
+    for y in [16.0, 18.0, 20.0] {
+        t.l((9.0, y), (15.0, y), t.base);
+    }
+}
+
+/// A stair that comes to the edge of a walkway, seen in plan.
+pub(super) fn paint_walkway_access(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.l((2.0, 6.0), (8.0, 6.0), t.base);
+    t.l((16.0, 6.0), (22.0, 6.0), t.base);
+    t.rect(8.0, 6.0, 8.0, 15.0, t.acc);
+    for y in [9.0, 12.0, 15.0, 18.0] {
+        t.l((8.0, y), (16.0, y), t.acc);
+    }
+}
+
 /// A title block: a column of cells down the right of a sheet, with a picture and a logo in it.
 pub(super) fn paint_title_block(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

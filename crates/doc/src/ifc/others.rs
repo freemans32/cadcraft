@@ -1,7 +1,7 @@
 //! The pipework parts, the control devices, the heated floors and what finishes a building (stairs, railings, curtain walls, ceilings, roofs), written in the
 //! axes of their block.
 
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Vec2, Vec3};
 
 use super::{Ctx, DEFAULT_ALTITUDE_MM};
 use crate::ventilation::{ControlKind, PartKind, RoofKind};
@@ -105,6 +105,38 @@ impl Drawing {
     }
 }
 
+/// The bars and the plates of `work`, an object placed by `i`.
+fn work_solids(cx: &mut Ctx, work: &crate::Metalwork, i: &crate::Insert) -> Vec<usize> {
+    let (sx, sy) = (i.scale.x.signum(), i.scale.y.signum());
+    let flip = |v: Vec3| Vec2::new(v.x * sx, v.y * sy);
+    let mut solids = Vec::new();
+    for b in &work.bars {
+        let (p, q) = (flip(b.a), flip(b.b));
+        if p.dist(q) > 1.0 {
+            solids.extend(cx.s.sloped_solid((p, b.a.z), (q, b.b.z), b.round.then_some(b.wide_mm), (b.wide_mm, b.high_mm)));
+        } else if b.round {
+            solids.extend(cx.s.post(p, b.wide_mm, b.a.z.min(b.b.z), (b.b.z - b.a.z).abs()));
+        } else {
+            let way = Vec2::from_angle(b.turn);
+            let turn = Vec2::new(way.x * sx, way.y * sy).angle();
+            solids.extend(cx.boxed(p, turn, b.wide_mm, b.high_mm, b.a.z.min(b.b.z), (b.b.z - b.a.z).abs()));
+        }
+    }
+    for p in &work.plates {
+        let turn = |v: &[Vec3]| -> Vec<Vec3> {
+            let mut ring: Vec<Vec3> = v.iter().map(|q| flip(*q).to3(q.z)).collect();
+            // A mirrored outline goes round the other way: its thickness stays on its own side.
+            if sx * sy < 0.0 {
+                ring.reverse();
+            }
+            ring
+        };
+        let holes: Vec<Vec<Vec3>> = p.holes.iter().map(|h| turn(h)).collect();
+        solids.extend(cx.s.plate_in_space(&turn(&p.outline), &holes, p.thick_mm));
+    }
+    solids
+}
+
 /// The objects drawn along a path or in an outline. Theirs are the coordinates of the block `i`: a mirrored one has its points on the other side.
 fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, layer: &str) -> Option<usize> {
     let scale = Vec2::new(i.scale.x, i.scale.y) * cx.mm;
@@ -118,12 +150,16 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
             along(&path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, -tube.depth_mm, Some(tube.tube_mm), (0.0, 0.0))).collect();
         cx.element(("IFCPIPESEGMENT", "$", ""), &p.tag, h, layer, &solids)
     } else if let Some(p) = crate::stair_of(e) {
-        // A block under each tread, up to it; the last riser is the floor above.
-        let (going, wide) = (p.going_mm * i.scale.x, p.width_mm * i.scale.y.abs());
-        let solids: Vec<usize> = (1..p.risers())
-            .flat_map(|k| cx.boxed(Vec2::X * ((k as f64 - 0.5) * going), 0.0, going.abs(), wide, p.elevation_mm, k as f64 * p.riser_mm()))
-            .collect();
-        cx.element(("IFCSTAIR", ".STRAIGHT_RUN_STAIR.", ""), &p.name, h, layer, &solids)
+        let solids = work_solids(cx, &p.metalwork(), i);
+        let shape = match p.style.shape {
+            crate::StairShape::Straight if p.style.landing_mm > 0.0 => ".TWO_STRAIGHT_RUN_STAIR.",
+            crate::StairShape::Straight => ".STRAIGHT_RUN_STAIR.",
+            crate::StairShape::Quarter => ".QUARTER_TURN_STAIR.",
+            crate::StairShape::Half => ".HALF_TURN_STAIR.",
+            crate::StairShape::TwoQuarters => ".TWO_QUARTER_TURN_STAIR.",
+            crate::StairShape::Spiral => ".SPIRAL_STAIR.",
+        };
+        cx.element(("IFCSTAIR", shape, ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::elevator_of(e) {
         // The car, at the lowest floor: the shaft is the space its walls leave.
         let [_, (a, b)] = p.plan_mm();
@@ -132,16 +168,11 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
         let solids = cx.boxed(middle, 0.0, p.car_depth_mm, p.car_width_mm, p.elevation_mm, p.car_height_mm);
         cx.element(("IFCTRANSPORTELEMENT", ".ELEVATOR.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::rail_of(e) {
-        let top = p.height_mm - p.rail_mm / 2.0;
-        let feet = p.path_feet();
-        let mut solids: Vec<usize> = feet
-            .windows(2)
-            .filter_map(|w| cx.s.sloped_solid((mm(w[0].0), w[0].1 + top), (mm(w[1].0), w[1].1 + top), None, (p.rail_mm, p.rail_mm)))
-            .collect();
-        for (at, foot) in p.post_feet() {
-            solids.extend(cx.boxed(mm(at), 0.0, p.post_mm, p.post_mm, foot, p.height_mm));
-        }
+        let solids = p.build().map_or_else(Vec::new, |w| work_solids(cx, &w.work, i));
         cx.element(("IFCRAILING", "$", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::walk_of(e) {
+        let solids = work_solids(cx, &p.metalwork(), i);
+        cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::curtain_of(e) {
         let middle = p.elevation_mm + p.height_mm / 2.0;
         let solids: Vec<usize> =
