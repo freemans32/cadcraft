@@ -1560,3 +1560,61 @@ fn walladd_keeps_the_height_typed_when_the_style_changes() {
         assert!(!all.is_empty() && all.iter().all(|(_, w)| w.height == 3210.0 && w.style.name == PARTITION), "{options:?}");
     }
 }
+
+#[test]
+fn an_outer_wall_keeps_its_windows_whatever_meets_it() {
+    // Two wings at 120°, partitions along both, and one that starts in the inner corner.
+    let (h, k) = (8300.0, 3f64.sqrt() / 2.0);
+    let wing = |u: f64, v: f64| [10700.0 + 0.5 * u - k * (v - h), h + k * u + 0.5 * (v - h)];
+    let elbow = |y: f64| [10700.0 + (h - y) / 3f64.sqrt(), y];
+    let e = 348.0;
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let outer = json!([[-e, h + e], elbow(h + e), wing(6250.0 + e, h + e), wing(6250.0 + e, -e), elbow(-e), [-e, -e]]);
+    let wall = s
+        .execute("walladd", &json!({"points": outer, "closed": true, "style": "Brick 200 + mineral wool 120 + plasterboard", "justification": "left", "height": 2600}))
+        .unwrap()["handle"]
+        .as_str()
+        .map(|t| cadcraft_doc::Handle::parse_hex(t).unwrap())
+        .unwrap();
+    let windows: Vec<[f64; 2]> = [1900.0, 5300.0, 8300.0, 12200.0]
+        .map(|x| [x, -e])
+        .into_iter()
+        .chain([1000.0, 2600.0, 4600.0, 8250.0].map(|x| [x, h + e]))
+        .chain([1150.0, 2650.0, 4150.0, 5550.0].map(|u| wing(u, h + e)))
+        .chain([-2400.0, 2050.0, 4950.0].map(|u| wing(u, -e)))
+        .collect();
+    for at in &windows {
+        s.execute("openingadd", &json!({"at": at, "type": "window", "width": 700})).unwrap();
+    }
+    let kept = |s: &Session| cadcraft_doc::wall_of(s.doc().unwrap().entity(wall).unwrap()).unwrap().joints;
+    assert_eq!(kept(&s).openings.len(), windows.len());
+    let mut partition = |a: [f64; 2], b: [f64; 2]| {
+        s.execute("walladd", &json!({"points": [a, b], "style": "Partition 98/48", "justification": "center", "height": 2500})).unwrap();
+        assert_eq!(kept(&s).openings.len(), windows.len(), "the windows after the partition {a:?} {b:?}");
+        assert!(!kept(&s).foreign.is_empty(), "the junctions after the partition {a:?} {b:?}");
+    };
+    for (a, b) in [
+        ([0.0, 3850.0], [6850.0, 3850.0]),
+        ([3550.0, 0.0], [3550.0, 3850.0]),
+        ([6850.0, 0.0], [6850.0, 3850.0]),
+        ([0.0, 4600.0], [2550.0, 4600.0]),
+        ([3550.0, 5000.0], [3550.0, h]),
+        ([5650.0, 5000.0], [5650.0, h]),
+        ([6180.0, 7000.0], [6180.0, h]),
+        ([6850.0, 5000.0], [6850.0, h]),
+        ([9150.0, 5000.0], [9150.0, h]),
+    ] {
+        partition(a, b);
+    }
+    for (a, b) in [
+        ((0.0, 3850.0), (6250.0, 3850.0)),
+        ((0.0, 0.0), (0.0, 3850.0)),
+        ((0.0, 5000.0), (0.0, h)),
+        ((3600.0, 3850.0), (3600.0, h)),
+        ((4200.0, 0.0), (4200.0, 3850.0)),
+        ((4700.0, 6850.0), (4700.0, h)),
+    ] {
+        partition(wing(a.0, a.1), wing(b.0, b.1));
+    }
+}
