@@ -272,6 +272,10 @@ pub struct DuctParams {
     /// The end cut on the slant (a whistle), degrees, at the start and at the far end: 0 is square. Drawn only at an end with no elbow or cone.
     #[serde(default, skip_serializing_if = "is_square")]
     pub cut_deg: [f64; 2],
+    /// The slant of an end is seen from the side, not from above: the underside stops short and the opening, closed by a mesh, looks down,
+    /// so that rain stays out. The sign of its angle then says nothing.
+    #[serde(default, skip_serializing_if = "cuts_level")]
+    pub cut_down: [bool; 2],
     /// The length of a piece of a rectangular run, mm: a flange is drawn where two pieces meet. `None`: 1.5 m.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece_mm: Option<f64>,
@@ -397,6 +401,10 @@ fn is_square(c: &[f64; 2]) -> bool {
     *c == [0.0, 0.0]
 }
 
+fn cuts_level(c: &[bool; 2]) -> bool {
+    *c == [false, false]
+}
+
 /// The most a run's end can be cut on the slant, degrees.
 pub const MAX_CUT_DEG: f64 = 75.0;
 
@@ -466,11 +474,9 @@ impl DuctParams {
         if self.reducer_shape.is_some_and(|s| !s.near_mm.iter().chain(&s.far_mm).all(|v| v.is_finite() && v.abs() <= 1.0e6)) {
             return Err(invalid("The corners of a reducer are numbers of millimetres."));
         }
+        let half_run = self.length / self.units.to_units(1.0) / 2.0;
         if !self.cut_deg.iter().all(|c| c.is_finite() && c.abs() <= MAX_CUT_DEG)
-            || self
-                .cut_deg
-                .iter()
-                .any(|c| 2.0 * (self.plan_width_mm() / 2.0) * c.abs().to_radians().tan() > self.length / self.units.to_units(1.0) / 2.0 && *c != 0.0)
+            || [false, true].into_iter().any(|end| self.cut_deg[usize::from(end)] != 0.0 && self.slant_mm(end) > half_run)
         {
             return Err(invalid(format!("An end cut is at most {MAX_CUT_DEG} degrees, and the slant must be shorter than half the run.")));
         }
@@ -575,6 +581,24 @@ impl DuctParams {
             DuctShape::Round => self.diameter_mm,
             DuctShape::Rectangular => self.width_mm,
         }
+    }
+
+    /// How far the short side of an end cut on the slant stops before the other, mm: the underside, when it is cut downwards.
+    fn slant_mm(&self, at_end: bool) -> f64 {
+        let k = usize::from(at_end);
+        let across = match self.shape {
+            DuctShape::Rectangular if self.cut_down[k] => self.height_mm,
+            _ => self.plan_width_mm(),
+        };
+        across * self.cut_deg[k].abs().to_radians().tan()
+    }
+
+    /// The end cut downwards and closed by a mesh, when there is one: how far its underside stops before its top, mm. `None` at a square end, one cut
+    /// sideways, and where an elbow or a cone is.
+    pub fn mesh_end_mm(&self, at_end: bool) -> Option<f64> {
+        let k = usize::from(at_end);
+        let taken = [self.trim_start_mm, self.trim_end_mm][k] > 0.0 || self.reducer.is_some_and(|r| r.at_end == at_end);
+        (self.cut_down[k] && self.cut_deg[k] != 0.0 && !taken).then(|| self.slant_mm(at_end))
     }
 
     /// The size as written on the plan: "Ø200" or "400×250".

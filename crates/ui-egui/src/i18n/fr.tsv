@@ -4995,7 +4995,10 @@ echo	No layer says it holds walls: give the walls' layers.	Aucun calque ne dit c
 	Leave as it is	Laisser tel quel
 	Curtain wall	Mur-rideau
 	Slabs and floors	Dalles et planchers
-	Columns	Poteaux
+	Columns	Colonnes
+	Structural columns	Poteaux
+	Modules per row	Panneaux par rangée
+	Rotation (degrees)	Rotation (degrés)
 	Beams	Poutres
 	Ceilings	Plafonds
 	Railings	Garde-corps
@@ -6345,6 +6348,11 @@ echo	{a} run(s) have no altitude: drawn at the level of the run they meet, else 
 	{objects} written to "{path}".	{objects} écrits dans « {path} ».
 	Start cut (degrees)	Coupe au début (degrés)
 	End cut (degrees)	Coupe à la fin (degrés)
+	Start cut opens	Ouverture de la coupe au début
+	End cut opens	Ouverture de la coupe à la fin
+	Sideways	Sur le côté
+	Downwards, with a mesh	Vers le bas, avec grillage
+	Slanted end with mesh	Sifflet avec grillage
 	Pipework parts	Accessoires de tuyauterie
 	Recent Commands	Commandes récentes
 	LISP Commands	Commandes LISP

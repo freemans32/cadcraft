@@ -346,12 +346,11 @@ impl DuctParams {
         out
     }
 
-    /// The lines that close the free ends of the run (across it, as wide as it is at that end).
-    /// The cut on the slant at an end, degrees: what was asked, but 0 where an elbow or a cone is.
+    /// The cut on the slant at an end as seen from above, degrees: what was asked, but 0 where an elbow or a cone is, and for an end cut downwards.
     pub(super) fn cut_at(&self, at_end: bool, cone: Option<(f64, f64, bool)>) -> f64 {
         let trim = if at_end { self.trim_end_mm } else { self.trim_start_mm };
         let cut = self.cut_deg[usize::from(at_end)];
-        if trim > 0.0 || cone.is_some_and(|c| c.2 == at_end) { 0.0 } else { cut }
+        if trim > 0.0 || cone.is_some_and(|c| c.2 == at_end) || self.cut_down[usize::from(at_end)] { 0.0 } else { cut }
     }
 
     /// How much shorter the side at `sign` (+1 or -1 across) is than the square end, drawing units, for a cut of `cut` degrees on a run of half-width `r`.
@@ -359,11 +358,34 @@ impl DuctParams {
         r * cut.abs().to_radians().tan() * (1.0 + sign * cut.signum())
     }
 
+    /// An end cut downwards, seen from above: its end, the line where the underside stops and, between them, the mesh of the opening under it.
+    fn mesh_pieces(&self, r: f64, layer: &'static str) -> Vec<HvacPiece> {
+        const CELLS: u32 = 6;
+        let mut out = Vec::new();
+        for at_end in [false, true] {
+            let Some(slant) = self.mesh_end_mm(at_end) else { continue };
+            let slant = self.units.to_units(slant);
+            let (end, way) = if at_end { (self.length, -1.0) } else { (0.0, 1.0) };
+            let mut line = |a: Vec2, b: Vec2| out.push(HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(a), b: v3(b) }) });
+            let rows = ((slant * f64::from(CELLS) / (2.0 * r)).round() as u32).clamp(1, 4 * CELLS);
+            for k in 0..=rows {
+                let x = end + way * slant * f64::from(k) / f64::from(rows);
+                line(Vec2::new(x, -r), Vec2::new(x, r));
+            }
+            for k in 1..CELLS {
+                let y = r * (2.0 * f64::from(k) / f64::from(CELLS) - 1.0);
+                line(Vec2::new(end, y), Vec2::new(end + way * slant, y));
+            }
+        }
+        out
+    }
+
+    /// The lines that close the free ends of the run (across it, as wide as it is at that end).
     pub(super) fn cap_pieces(&self, r: f64) -> Vec<HvacPiece> {
         let cone = self.cone(r);
         let mut pieces = Vec::new();
         for (on, x, at_end) in [(self.cap_start, 0.0, false), (self.cap_end, self.length, true)] {
-            if !on || self.cut_at(at_end, cone) != 0.0 {
+            if !on || self.cut_at(at_end, cone) != 0.0 || self.mesh_end_mm(at_end).is_some() {
                 continue;
             }
             let half = match cone {
@@ -469,6 +491,7 @@ impl DuctParams {
         }
         pieces.extend(self.insulation_pieces(r, (x0, x1)));
         pieces.extend(self.cap_pieces(r));
+        pieces.extend(self.mesh_pieces(r, layer));
         if let Some(s) = self.supports {
             let around = self.insulation.filter(|i| i.side == InsulationSide::Outside).map_or(0.0, |i| 2.0 * i.thickness_mm);
             pieces.extend(s.pieces(HeldRun::Duct, (x0, x1), self.plan_width_mm() + around, self.units));

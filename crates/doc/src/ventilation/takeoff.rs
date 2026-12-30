@@ -443,6 +443,15 @@ impl crate::Drawing {
         }
     }
 
+    /// The duct ends cut downwards: each has a mesh to make and fix.
+    fn count_mesh_ends(&self, list: &mut Vec<CountQuantity>) {
+        for p in self.model.iter().filter_map(|e| super::duct_of(e)) {
+            for _ in [false, true].into_iter().filter(|end| p.mesh_end_mm(*end).is_some()) {
+                add_count(list, "Slanted end with mesh", &format!("{} {}", p.size_label(), p.air.tag()), None);
+            }
+        }
+    }
+
     /// The quantities of the HVAC objects in model space, for the level named `level`.
     pub fn takeoff(&self, level: &str) -> Result<Takeoff> {
         let mut t = Takeoff { level: level.to_string(), ..Takeoff::default() };
@@ -492,6 +501,7 @@ impl crate::Drawing {
             add_count(&mut t.fittings, f.kind.name(), &f.size, None);
         }
         self.count_bar_sleeves(&mut t.fittings);
+        self.count_mesh_ends(&mut t.accessories);
         t.fittings.sort_by(|a, b| a.name.cmp(&b.name).then(a.size.cmp(&b.size)));
         // The rest, object by object.
         let mut terminals: Vec<(Vec2, AirDirection, f64, String, u64)> = Vec::new();
@@ -946,6 +956,7 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "constantFlow" => "Manchon de régulation",
         "Hood with bird mesh" => "Capot avec grillage anti-volatiles",
         "Gooseneck" => "Col de cygne",
+        "Slanted end with mesh" => "Sifflet avec grillage",
         "Roof cap" => "Chapeau de toiture",
         "supply" => "Soufflage",
         "extract" => "Reprise",

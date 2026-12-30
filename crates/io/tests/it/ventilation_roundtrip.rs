@@ -130,6 +130,7 @@ fn ducted() -> Drawing {
         subnetwork: String::new(),
         subnetwork_colour: None,
         cut_deg: [0.0, 0.0],
+        cut_down: [false, false],
         piece_mm: None,
         piece_mark: String::new(),
         piece_used_mm: 0.0,

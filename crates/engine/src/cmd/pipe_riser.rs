@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(PipeRiserAddM::new(s)))),
         CommandSpec::new("piperiseredit", "Edit Pipe Riser", run_edit).params(
-            "{handle | handles, name?, up?, height? (mm or null), lines? (replace them all, as for piperiseradd) | addLines? (appended) | removeLine? (the number of a line, from 1), \\
+            "{handle | handles, name?, up?, height? (mm or null), rotation? (degrees: the shaft turned about its centre, so that its tubes stand along a wall), lines? (replace them all, as for piperiseradd) | addLines? (appended) | removeLine? (the number of a line, from 1), \\
              line? ({index (from 1), dn?, gas?, hpGas?, insulation?, direction? (up|down|null), incoming? (or null), imposed?}: one line changed)} → {changed}",
         ),
     ]
@@ -190,6 +190,16 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "handle": h.hex(), "name": placed.name, "lines": placed.lines.iter().map(|l| l.pipe(placed.units).tag()).collect::<Vec<_>>() }))
 }
 
+/// `rotation` (degrees) of an edit of risers of any kind: each turned about the centre of its shaft.
+pub(super) fn turn_risers(cmd: &str, d: &mut Drawing, hs: &[Handle], p: &Value) -> Result<()> {
+    let Some(v) = p.get("rotation") else { return Ok(()) };
+    let degrees = v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| bad(cmd, "`rotation` must be a number of degrees"))?;
+    for h in hs {
+        d.turn_riser(*h, degrees.rem_euclid(360.0).to_radians()).map_err(doc_err)?;
+    }
+    Ok(())
+}
+
 fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "piperiseredit";
     let hs = super::arch::handles_param(CMD, p)?;
@@ -243,6 +253,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     for (h, r) in &next {
         d.regenerate_pipe_riser(*h, r).map_err(doc_err)?;
     }
+    turn_risers(CMD, d, &hs, p)?;
     super::network::propagate(s);
     Ok(json!({ "changed": next.len() }))
 }

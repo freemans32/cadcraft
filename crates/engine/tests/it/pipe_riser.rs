@@ -164,3 +164,30 @@ fn each_line_of_a_pipe_riser_can_be_given_its_own_direction_and_a_drain_always_g
     );
     s.execute("piperiseredit", &json!({"handle": r["handle"], "line": {"index": 3, "direction": "down"}})).unwrap();
 }
+
+#[test]
+fn a_riser_turns_about_the_centre_of_its_shaft_whatever_it_carries() {
+    let mut s = metric();
+    let pipes = s.execute("piperiseradd", &json!({"points": SHAFT, "lines": ["CHW-S"]})).unwrap()["handle"].clone();
+    let air = s.execute("riseradd", &json!({"at": [5000, 0], "width": 800, "depth": 500, "air": "supply"})).unwrap()["handle"].clone();
+    let shaft = |s: &Session, h: &Value| -> Vec<cadcraft_geom::Vec2> {
+        let d = s.doc().unwrap();
+        let cadcraft_doc::EntityKind::Insert(i) = &d.entity(hd(h)).unwrap().kind else { panic!() };
+        let e = d.entity(hd(h)).unwrap();
+        let outline = pipe_riser_of(e).map(|p| p.outline).or_else(|| cadcraft_doc::any_riser_of(e).map(|p| p.outline)).unwrap();
+        let (sin, cos) = i.rotation.sin_cos();
+        outline.iter().map(|p| cadcraft_geom::Vec2::new(i.insert.x + p.x * cos - p.y * sin, i.insert.y + p.x * sin + p.y * cos)).collect()
+    };
+    let middle = |r: &[cadcraft_geom::Vec2]| r.iter().fold(cadcraft_geom::Vec2::ZERO, |a, p| a + *p) / r.len() as f64;
+    let wide = |r: &[cadcraft_geom::Vec2]| r.iter().map(|p| p.x).fold(f64::MIN, f64::max) - r.iter().map(|p| p.x).fold(f64::MAX, f64::min);
+    for (cmd, h) in [("piperiseredit", &pipes), ("riseredit", &air)] {
+        let before = shaft(&s, h);
+        s.execute(cmd, &json!({"handles": [h], "rotation": 90})).unwrap();
+        let after = shaft(&s, h);
+        assert!(middle(&after).dist(middle(&before)) < 1e-6, "{cmd}: the shaft stays where it is");
+        assert!((wide(&before) - 800.0).abs() < 1e-6 && (wide(&after) - 500.0).abs() < 1e-6, "{cmd}: its long side goes the other way");
+        s.execute(cmd, &json!({"handles": [h], "rotation": 0})).unwrap();
+        assert!(shaft(&s, h).iter().zip(&before).all(|(a, b)| a.dist(*b) < 1e-6), "{cmd}: and back");
+        assert!(s.execute(cmd, &json!({"handles": [h], "rotation": "east"})).is_err());
+    }
+}
