@@ -118,6 +118,8 @@ struct Main {
     plane_cmd: Option<u64>,
     /// The façade grip being dragged.
     hot: Option<FacadeGrip>,
+    /// The grips of the selection.
+    grips: crate::grips3d::Grips,
     /// What the pointer can snap to, as the camera shows it.
     near: Near,
     /// A section: the plane's point and the side (towards the eye) cut away.
@@ -777,7 +779,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     m.shown = Some(cam);
 
     // ---------- picture ----------
-    let moving = m.glide.is_some() || resp.dragged() || (hover.is_some() && zoom != 1.0);
+    // A grip dragged moves no camera: the picture stays whole and its points can be snapped to.
+    let moving = m.glide.is_some() || (resp.dragged() && !m.grips.held()) || (hover.is_some() && zoom != 1.0);
     let shown_size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
     let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
     let sel = app.session.selection();
@@ -817,7 +820,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     let osmode = if picks { 0 } else { app.session.snap_override().unwrap_or(settings.osmode) };
     let shown = Shown { rect, cam, size, ppp };
     let scene = Arc::clone(&m.scene);
-    if app.session.prompting() && !moving {
+    m.grips.update(app, &scene, &sel, (stamp, sel_key));
+    if (app.session.prompting() || m.grips.held()) && !moving {
         m.near.update(&scene, &shown, stamp);
     }
     // The prompt's base point. Outside a drawing command a façade point has no height of its own:
@@ -863,6 +867,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
         }
     }
 
+    let moved = m.grips.show(ui, resp, &shown, |x, y, on| aim(x, y, on).map(|a| a.world));
     // ---------- clicks ----------
     let look: Option<Value> = on.map(|(yaw, pitch)| json!({"yaw": yaw, "pitch": pitch, "glide": true}));
     let mut input: Option<Input> = None;
@@ -874,7 +879,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if resp.clicked()
         && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
     {
-        if !on_cube(at) {
+        if !on_cube(at) && !m.grips.covers(&shown, at) {
             let (x, y) = (f64::from(at.x - rect.min.x) * ppp, f64::from(at.y - rect.min.y) * ppp);
             let under = m.frame.as_ref().and_then(|f| {
                 let k = f64::from(f.width) / f64::from(size[0]);
@@ -921,7 +926,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     } else if resp.secondary_clicked() && app.session.prompting() {
         input = Some(Input::Enter);
     }
-    let edits = if facade && !app.session.prompting() { facade_grips(m, app, ui, resp, &shown, &u) } else { Vec::new() };
+    let mut edits = if facade && !app.session.prompting() { facade_grips(m, app, ui, resp, &shown, &u) } else { Vec::new() };
+    edits.extend(moved);
     drop(held_view);
     element_card(app, &ctx, rect, opens);
     apply(app, Acts { edits, plane, look, input, named, pick, shift });
