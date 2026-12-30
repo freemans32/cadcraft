@@ -909,3 +909,23 @@ fn a_riser_goes_the_way_its_direction_says() {
         assert_eq!((over, under), (way == "up", way == "down"), "{way}");
     }
 }
+
+/// The feet of an H frame stand on the roof slab under them, not through it down to the zero of the level.
+#[test]
+fn an_h_frame_stands_on_the_roof_slab_under_it() {
+    let lowest = |slab: bool| {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        if slab {
+            s.execute("slabadd", &json!({"points": [[-500, -2000], [6500, -2000], [6500, 2000], [-500, 2000]], "kind": "roof", "thickness": 200, "elevation": 0.8})).unwrap();
+        }
+        s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "width": 600, "height": 400, "altitude": 1.5, "air": "supply"})).unwrap();
+        let duct = s.doc().unwrap().model.iter().find(|e| s.doc().unwrap().duct_ends(e.handle).is_some()).unwrap().handle;
+        s.execute("supports", &json!({"all": true, "kind": "feet"})).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        scene.tris.iter().filter(|t| t.handle == duct).flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min)
+    };
+    let (ground, roof) = (lowest(false), lowest(true));
+    assert!(ground.abs() < 1.0 && (roof - 800.0).abs() < 1.0, "{ground} {roof}");
+}

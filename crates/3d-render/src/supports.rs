@@ -1,9 +1,9 @@
-//! What holds the ducts, the pipes and the cable trays: the rail and the rods of a trapeze, a clamp on its rod, a bracket on the wall. Where they are is
+//! What holds the ducts, the pipes and the cable trays: the rail and the rods of a trapeze, a clamp on its rod, a bracket on the wall, a frame on its feet. Where they are is
 //! the drawing's rule (`Drawing::supports_of`), the same as on the plan and in the take-off.
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{Drawing, Entity, InsulationSide, SupportKind, SupportPlace};
-use cadcraft_geom::Vec2;
+use cadcraft_doc::{Drawing, Entity, EntityKind, InsulationSide, SUPPORT_FOOT_MM, SlabKind, SupportKind, SupportPlace, slab_of};
+use cadcraft_geom::{Vec2, point_in_polygon};
 
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Looks, Scene};
 use crate::shapes::{Axis, Kit, Of};
@@ -20,6 +20,10 @@ const BAND_MM: f64 = 3.0;
 const FREE_ROD_MM: f64 = 300.0;
 /// Grey whatever colour the run has: in the colour of its duct, a support could not be told from it.
 const STEEL: Ink = Ink { rgb: Rgb(165, 170, 175), aci7: false };
+/// The feet of a frame, in black rubber: how thick their edge is, and how high they rise round the post, mm.
+const RUBBER: Ink = Ink { rgb: Rgb(45, 45, 48), aci7: false };
+const FOOT_EDGE_MM: f64 = 20.0;
+const FOOT_HIGH_MM: f64 = 75.0;
 
 impl Scene {
     /// The supports of a run; nothing for any other object.
@@ -36,9 +40,26 @@ impl Scene {
             let z0 = s.low_mm.unwrap_or(usual) - wrap + rise.0 + (rise.1 - rise.0) * t;
             let top = storey.map(|h| h - z0).filter(|h| *h > s.height_mm).unwrap_or(s.height_mm + FREE_ROD_MM);
             let place = |p: Vec2| s.at + s.along * p.x + s.along.perp() * p.y;
-            Kit { scene: self, place: &place, z0, mm, ink: STEEL, handle: e.handle }.support(s, top);
+            // A frame stands on the roof slab under its feet, else on the zero of the level.
+            let deck = if s.kind == SupportKind::Feet { deck_under(d, e, &s.rods, z0 - RAIL_MM) } else { 0.0 };
+            Kit { scene: self, place: &place, z0, mm, ink: STEEL, handle: e.handle }.support(s, top, deck);
         }
     }
+}
+
+/// The highest top of a slab of the run's level under one of the feet and below `under`, mm; 0 when there is none.
+fn deck_under(d: &Drawing, run: &Entity, feet: &[Vec2], under: f64) -> f64 {
+    let level = cadcraft_doc::level_of(run);
+    let tops = d.model.iter().filter(|e| cadcraft_doc::level_of(e) == level).filter_map(|e| {
+        let EntityKind::Insert(i) = &e.kind else { return None };
+        let slab = slab_of(e).filter(|s| s.kind != SlabKind::Foundation)?;
+        let (sin, cos) = i.rotation.sin_cos();
+        let world = |p: Vec2| Vec2::new(i.insert.x + p.x * i.scale.x * cos - p.y * i.scale.y * sin, i.insert.y + p.x * i.scale.x * sin + p.y * i.scale.y * cos);
+        let outline: Vec<Vec2> = slab.edge_outline().into_iter().map(world).collect();
+        let top = slab.edge_elevation_mm();
+        (top < under && feet.iter().any(|f| point_in_polygon(&outline, *f))).then_some(top)
+    });
+    tops.reduce(f64::max).unwrap_or(0.0)
 }
 
 fn ends(d: &Drawing, e: &Entity) -> Option<(Vec2, Vec2)> {
@@ -48,7 +69,7 @@ fn ends(d: &Drawing, e: &Entity) -> Option<(Vec2, Vec2)> {
 
 impl Kit<'_> {
     /// A support: x along the run, z 0 at the underside of what it holds; its rods go up to `top`, mm.
-    fn support(&mut self, s: &SupportPlace, top: f64) {
+    fn support(&mut self, s: &SupportPlace, top: f64, deck: f64) {
         let across = |p: &Vec2| (*p - s.at).dot(s.along.perp()) * self.mm;
         let rods: Vec<f64> = s.rods.iter().map(across).collect();
         let plate = s.plate.as_ref().map(across);
@@ -69,6 +90,22 @@ impl Kit<'_> {
                 }
                 for y in rods {
                     self.rod((0.0, y, 0.0), Axis::Z, (high, top), ROD_MM, Of::Steel);
+                }
+            }
+            SupportKind::Feet => {
+                self.block(rail, (-half - BEYOND_MM, half + BEYOND_MM), (-RAIL_MM, 0.0), Of::Galvanised);
+                // The posts go on up beside the run.
+                let floor = deck - self.z0;
+                let head = (high / 2.0).max(150.0);
+                for y in rods {
+                    let post = (y - HALF_RAIL_MM, y + HALF_RAIL_MM);
+                    self.block(rail, post, (floor.min(-RAIL_MM), head), Of::Galvanised);
+                    self.ink = RUBBER;
+                    let square = |r: f64| ((-r, r), (y - r, y + r));
+                    let (wide, neck) = (square(SUPPORT_FOOT_MM / 2.0), square(HALF_RAIL_MM + 10.0));
+                    self.block(wide.0, wide.1, (floor, floor + FOOT_EDGE_MM), Of::Sheet);
+                    self.taper((wide.0, wide.1, floor + FOOT_EDGE_MM), (neck.0, neck.1, floor + FOOT_HIGH_MM), Of::Sheet);
+                    self.ink = STEEL;
                 }
             }
             SupportKind::Bracket => {

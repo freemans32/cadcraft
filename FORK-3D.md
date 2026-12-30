@@ -256,3 +256,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 30 déc. 2026 (fusion de `perso`, `af44e635a`) : une gaine en pente descend sur sa partie droite, avec un onglet à chaque bout ; le capot d’une CTA tient dans son raccord et suit son modèle (caisson grillagé, grillage fin anti-volatiles, col de cygne) (`runs.rs`, `shapes.rs`).
 - 30 déc. 2026 : une colonne reste dessinée quand la gaine qui y arrive est plus courte que le coude (coude resserré, réduction tassée) ; une colonne d’air qui traverse l’étage prend la couleur de son air (`runs.rs`, `scene.rs`).
 - 30 déc. 2026 (fusion de `perso`, `9688c17d8`) : le « Sens » d’une colonne de gaines est suivi en 3D ; test dans `storeys_3d.rs`.
+- 30 déc. 2026 (fusion de `perso`, `88709b325`) : le support en H sur pieds est dessiné en 3D, pieds posés sur la dalle sous eux, sinon au zéro du niveau (`supports.rs`).

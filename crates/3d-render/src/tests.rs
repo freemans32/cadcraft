@@ -1099,6 +1099,9 @@ fn supports_hold_their_run_from_the_storey_above() {
     assert!(lo.z < bare_lo.z && hi.z > bare_hi.z + 100.0 && hi.y > bare_hi.y && lo.y < bare_lo.y, "{lo:?} {hi:?}");
     let (lo, hi, _) = shown(Some(SupportKind::Clamp));
     assert!(hi.z > bare_hi.z + 100.0 && hi.y < p.width_mm / 2.0 + 20.0 && lo.x >= bare_lo.x, "{lo:?} {hi:?}");
+    // A frame stands on the floor, its posts beside the run and lower than a hung support.
+    let (lo, hi, _) = shown(Some(SupportKind::Feet));
+    assert!(lo.z.abs() < 1.0 && hi.z < bare_hi.z + 200.0 && hi.y > bare_hi.y && lo.y < bare_lo.y, "{lo:?} {hi:?}");
     // A bracket has no rod, and reaches the wall on one side only.
     let (lo, hi, _) = shown(Some(SupportKind::Bracket));
     let beyond = [hi.y - bare_hi.y, bare_lo.y - lo.y];
