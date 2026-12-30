@@ -243,6 +243,8 @@ pub(crate) struct Looks {
     /// By run, the bends into risers at its two ends; by riser, what its runs draw for it.
     turns: HashMap<Handle, [Option<Turn>; 2]>,
     turned: HashMap<Handle, Turned>,
+    /// The slabs and the roofs the units stand on; none is looked for when no unit has a stand.
+    decks: Vec<cadcraft_doc::Deck>,
 }
 
 /// Cells the walls are laid on to tell the outside, and the thinnest wall that can have a face outdoors, mm.
@@ -555,7 +557,7 @@ impl Looks {
         let outside = quads.iter().map(|(k, q)| (*k, Grid::shut(q, OUTSIDE_CELL_MM / mm, WIDEST_GAP_MM / mm).filter(Grid::closed))).collect();
         let rises = drain_rises(d, mm);
         let mounts = mounts(d, mm, &rises);
-        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d), turns: HashMap::new(), turned: HashMap::new() };
+        let mut looks = Looks { finishes: finish::defaults(d), outside, walls: quads, drops: Vec::new(), units: Vec::new(), joined: Vec::new(), rises, ramps: pipe_ramps(d, mm), mounts, trays: trays(d), ends: Vec::new(), roofs: roof_storeys(d), rooms: Vec::new(), pitched: pitched(d), turns: HashMap::new(), turned: HashMap::new(), decks: if d.model.iter().any(|e| d.unit_stand(e.handle).flatten().is_some()) { d.decks() } else { Vec::new() } };
         looks.ends = run_ends(d, &looks.mounts.laid, &looks.rises);
         (looks.turns, looks.turned) = turns(d, &looks.ends, SHAFT_REACH_MM / mm);
         looks.rooms = d
@@ -1151,6 +1153,7 @@ impl Scene {
             Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
         };
         self.supports(d, e, mm, looks);
+        self.stand(d, e, mm, &looks.decks);
         if let Some(w) = wall_of(e) {
             self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {

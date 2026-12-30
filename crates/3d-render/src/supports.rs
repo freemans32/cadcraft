@@ -2,7 +2,7 @@
 //! the drawing's rule (`Drawing::supports_of`), the same as on the plan and in the take-off.
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{Drawing, Entity, EntityKind, InsulationSide, SUPPORT_FOOT_MM, SlabKind, SupportKind, SupportPlace, slab_of};
+use cadcraft_doc::{Deck, Drawing, Entity, EntityKind, InsulationSide, SUPPORT_FOOT_MM, SlabKind, StandKind, SupportKind, SupportPlace, slab_of};
 use cadcraft_geom::{Vec2, point_in_polygon};
 
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Looks, Scene};
@@ -47,6 +47,52 @@ impl Scene {
     }
 }
 
+impl Scene {
+    /// The stand of a unit laid on a roof; nothing for any other object.
+    pub(crate) fn stand(&mut self, d: &Drawing, e: &Entity, mm: f64, decks: &[Deck]) {
+        let Some(s) = d.stand_of(e.handle, decks) else { return };
+        let k = (STEEL, e.handle);
+        self.brush = crate::finish::of("steel");
+        let at = |p: Vec2, z: f64| p.to3(z / mm);
+        let wide = RAIL_MM / mm;
+        // A flat bar whose top is at `top`.
+        let level = |scene: &mut Scene, (a, b): (Vec2, Vec2), top: f64| scene.bar(at(a, top - HALF_RAIL_MM), at(b, top - HALF_RAIL_MM), wide, k);
+        match s.kind {
+            StandKind::Feet => {
+                for r in &s.cross {
+                    level(self, *r, s.low_mm);
+                }
+                for r in &s.rails {
+                    level(self, *r, s.low_mm - RAIL_MM);
+                }
+                for f in &s.feet {
+                    let way = s.rails.first().map_or(Vec2::new(1.0, 0.0), |r| (r.1 - r.0).normalized());
+                    let place = |p: Vec2| f.at + way * p.x + way.perp() * p.y;
+                    let mut kit = Kit { scene: self, place: &place, z0: f.deck_mm, mm, ink: STEEL, handle: e.handle };
+                    let (post, top) = ((-HALF_RAIL_MM, HALF_RAIL_MM), s.low_mm - 2.0 * RAIL_MM - f.deck_mm);
+                    kit.block(post, post, (0.0, top.max(FOOT_HIGH_MM)), Of::Galvanised);
+                    kit.foot(0.0, 0.0);
+                }
+            }
+            StandKind::Pitched => {
+                // The bars laid across the roof, then the arms: one along the roof, one level under the unit, a post between them at the low side.
+                let decks: Vec<f64> = s.feet.iter().map(|f| f.deck_mm).collect();
+                for (r, z) in s.cross.iter().zip(decks.iter().step_by(2)) {
+                    level(self, *r, z + RAIL_MM);
+                }
+                if let [h0, h1, l0, l1] = s.feet.as_slice() {
+                    for (h, l) in [(h0, l0), (h1, l1)] {
+                        self.bar(at(h.at, h.deck_mm + RAIL_MM + HALF_RAIL_MM), at(l.at, l.deck_mm + RAIL_MM + HALF_RAIL_MM), wide, k);
+                        level(self, (h.at, l.at), s.low_mm);
+                        let low = h.at + (l.at - h.at) * 0.92;
+                        self.bar(at(low, l.deck_mm + (h.deck_mm - l.deck_mm) * 0.08 + 2.0 * RAIL_MM), at(low, s.low_mm - RAIL_MM), wide, k);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The highest top of a slab of the run's level under one of the feet and below `under`, mm; 0 when there is none.
 fn deck_under(d: &Drawing, run: &Entity, feet: &[Vec2], under: f64) -> f64 {
     let level = cadcraft_doc::level_of(run);
@@ -68,6 +114,16 @@ fn ends(d: &Drawing, e: &Entity) -> Option<(Vec2, Vec2)> {
 }
 
 impl Kit<'_> {
+    /// The rubber foot round a post at `y`, laid at `floor`, mm.
+    fn foot(&mut self, y: f64, floor: f64) {
+        self.ink = RUBBER;
+        let square = |r: f64| ((-r, r), (y - r, y + r));
+        let (wide, neck) = (square(SUPPORT_FOOT_MM / 2.0), square(HALF_RAIL_MM + 10.0));
+        self.block(wide.0, wide.1, (floor, floor + FOOT_EDGE_MM), Of::Sheet);
+        self.taper((wide.0, wide.1, floor + FOOT_EDGE_MM), (neck.0, neck.1, floor + FOOT_HIGH_MM), Of::Sheet);
+        self.ink = STEEL;
+    }
+
     /// A support: x along the run, z 0 at the underside of what it holds; its rods go up to `top`, mm.
     fn support(&mut self, s: &SupportPlace, top: f64, deck: f64) {
         let across = |p: &Vec2| (*p - s.at).dot(s.along.perp()) * self.mm;
@@ -100,12 +156,7 @@ impl Kit<'_> {
                 for y in rods {
                     let post = (y - HALF_RAIL_MM, y + HALF_RAIL_MM);
                     self.block(rail, post, (floor.min(-RAIL_MM), head), Of::Galvanised);
-                    self.ink = RUBBER;
-                    let square = |r: f64| ((-r, r), (y - r, y + r));
-                    let (wide, neck) = (square(SUPPORT_FOOT_MM / 2.0), square(HALF_RAIL_MM + 10.0));
-                    self.block(wide.0, wide.1, (floor, floor + FOOT_EDGE_MM), Of::Sheet);
-                    self.taper((wide.0, wide.1, floor + FOOT_EDGE_MM), (neck.0, neck.1, floor + FOOT_HIGH_MM), Of::Sheet);
-                    self.ink = STEEL;
+                    self.foot(y, floor);
                 }
             }
             SupportKind::Bracket => {

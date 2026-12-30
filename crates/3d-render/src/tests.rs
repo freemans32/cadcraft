@@ -1657,3 +1657,21 @@ fn a_sloping_railing_climbs_with_its_path() {
     let low = |x: f64| s.tris.iter().filter(|t| t.handle == h).flat_map(|t| t.p).filter(|p| (p.x - x).abs() < 3.0).map(|p| p.z * 25.4).fold(f64::MAX, f64::min);
     assert!(low(100.0) > low(0.0) + 1500.0, "{} {}", low(0.0), low(100.0));
 }
+
+#[test]
+fn a_unit_on_a_stand_has_steel_from_the_roof_to_its_underside() {
+    use cadcraft_doc::{EquipmentKind, EquipmentParams, HvacUnits, StandKind, UnitStand, equipment_models_of, standard_equipment_models};
+    for kind in StandKind::ALL {
+        let mut d = Drawing::new_metric();
+        let model = &equipment_models_of(&standard_equipment_models(), EquipmentKind::SplitOutdoor)[0];
+        let q = EquipmentParams::from_model(model, "UE1", HvacUnits::of(&d));
+        let h = d.add_equipment(&Space::Model, Common::default(), &q, Vec2::ZERO, 0.0).unwrap();
+        let reach = |d: &Drawing| Scene::of_model(d).tris.iter().flat_map(|t| t.p).map(|p| (p.z, p.x.abs())).fold((f64::MAX, 0.0), |a: (f64, f64), p| (a.0.min(p.0), a.1.max(p.1)));
+        let bare = reach(&d);
+        let stand = UnitStand { kind, slope_deg: 20.0, ..Default::default() };
+        d.set_unit_stand(h, Some(stand), Some(600.0)).unwrap();
+        let stood = reach(&d);
+        // The steel goes down from the unit, and beyond its sides.
+        assert!(stood.0 < 600.0 && stood.1 > bare.1, "{kind:?}: {stood:?} {bare:?}");
+    }
+}
