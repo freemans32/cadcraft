@@ -1943,6 +1943,242 @@
 	Design	Conception
 	Ceiling Grid	Grille de plafond
 	Stair	Escalier
+	Railing Opening	Ouverture de garde-corps
+	Galvanised steel	Acier galvanisé
+	Raw steel	Acier brut
+	Painted dark grey	Peint gris foncé
+	Painted safety yellow	Peint jaune de sécurité
+	Painted white	Peint blanc
+	Stainless steel	Inox
+	Composite	Composite
+	Glass	Verre
+	Horizontal rails	Lisses horizontales
+	Upright bars	Barreaux verticaux
+	Wire mesh	Grillage
+	Perforated sheet	Tôle perforée
+	Solid sheet	Tôle pleine
+	Nothing	Rien
+	Square tube	Tube carré
+	Round tube	Tube rond
+	Flat bar	Fer plat
+	Set in the floor	Scellés dans le sol
+	On base plates	Sur platines
+	On the edge of the floor	Sur le chant du plancher
+	Free-standing, with counterweights	Autoportants, avec contrepoids
+	Not made to come off	Fixe
+	Removable	Démontable
+	Folding down	Rabattable
+	Cut straight	Coupés droits
+	Turned back to the post	Retournés vers le poteau
+	Hinged gate	Portillon battant
+	Sliding gate	Portillon coulissant
+	Chain	Chaînette
+	Left open	Passage libre
+	Filled with	Remplissage
+	Rails under the handrail	Lisses sous la main courante
+	Gap between two (mm)	Vide entre deux (mm)
+	Mesh opening (mm)	Maille (mm)
+	Tubes	Tubes
+	Handrail (mm)	Main courante (mm)
+	Toe board (mm)	Plinthe (mm)
+	Second handrail, height (mm)	Deuxième main courante, hauteur (mm)
+	Leaning inwards (°)	Incliné vers l'intérieur (°)
+	Posts fixed	Fixation des poteaux
+	Can be taken off	Démontage
+	Ends of the handrail	Bouts de la main courante
+	Metal finish	Finition
+	A post at each corner	Un poteau à chaque angle
+	Outer side on the left	Extérieur à gauche du tracé
+	Closed by	Fermée par
+	Opens to the other side	S'ouvre de l'autre côté
+	Take this opening away	Retirer cette ouverture
+	Railings and metalwork	Garde-corps et serrurerie
+	Railing post	Poteau de garde-corps
+	Toe board	Plinthe
+	Gate	Portillon
+	Click in the slab to put the railing around	Cliquez dans la dalle à entourer du garde-corps
+	Choose what fills the railing	Choisissez le remplissage du garde-corps
+	There is no slab there.	Il n'y a pas de dalle à cet endroit.
+	Click on the railing where the opening goes	Cliquez sur le garde-corps à l'endroit de l'ouverture
+	Enter the width of the opening (mm)	Saisissez la largeur de l'ouverture (mm)
+	Choose what closes the opening	Choisissez ce qui ferme l'ouverture
+	Select a railing.	Sélectionnez un garde-corps.
+	There is already an opening there.	Il y a déjà une ouverture à cet endroit.
+	The slab is too small for a railing.	La dalle est trop petite pour un garde-corps.
+	A railing has at most 12 rails, and 10 to 1000 mm between two bars.	Un garde-corps a 12 lisses au plus, et 10 à 1000 mm entre deux barreaux.
+	The toe board of a railing is at most 400 mm high, and less than half the railing.	La plinthe d'un garde-corps fait 400 mm de haut au plus, et moins de la moitié du garde-corps.
+	A railing leans 0 to 45 degrees.	Un garde-corps s'incline de 0 à 45 degrés.
+	The second handrail is at least 100 mm high, and under the first.	La deuxième main courante est à 100 mm de haut au moins, et sous la première.
+	Click the points of the path of the railing, then press Enter. Choose Slab instead to click in a slab: the railing goes around its edge, at its height.	Cliquez les points du tracé du garde-corps, puis appuyez sur Entrée. Choisissez Dalle pour cliquer plutôt dans une dalle : le garde-corps en fait le tour, à sa hauteur.
+	Choose Fill for rails, upright bars, a mesh, cables, a perforated sheet or glass; Height for its height.	Choisissez Remplissage pour des lisses, des barreaux, un grillage, des câbles, une tôle perforée ou du verre ; Hauteur pour sa hauteur.
+	In Properties change the tubes, the posts, the toe board, how it is fixed (base plates, edge of the floor, counterweights), the finish and the openings.	Dans Propriétés, changez les tubes, les poteaux, la plinthe, la fixation (platines, chant du plancher, contrepoids), la finition et les ouvertures.
+	The railings, their posts, gates and toe boards are counted in the Structure Takeoff.	Les garde-corps, leurs poteaux, portillons et plinthes sont comptés dans le métré de structure.
+	Click on the railing where the opening goes: the posts on its two sides are added.	Cliquez sur le garde-corps à l'endroit de l'ouverture : les poteaux de chaque côté sont ajoutés.
+	Width sets its width; Kind closes it with a hinged gate, a sliding gate or a chain, or leaves it open.	Largeur règle sa largeur ; Type la ferme par un portillon battant, un portillon coulissant ou une chaînette, ou la laisse libre.
+	In Properties, with the railing selected, change each opening or take it away.	Dans Propriétés, le garde-corps sélectionné, changez chaque ouverture ou retirez-la.
+	Bars	Barreaux
+	Mesh	Grillage
+	Perforated	Perforée
+	Crossover	Enjambeur
+	Walkway	Passerelle
+	Platform	Plate-forme
+	Walkway Access	Accès de passerelle
+	Edit Walkway	Modifier la passerelle
+	Walkway Model	Modèle de passerelle
+	Pressed grating	Caillebotis pressé
+	Welded grating	Caillebotis électroforgé
+	Composite grating	Caillebotis composite
+	Chequer plate	Tôle larmée
+	Wooden boards	Platelage bois
+	Legs on base plates	Pieds sur platines
+	Adjustable feet	Pieds réglables
+	Soft pads for a waterproof roof	Plots souples pour étanchéité
+	Weighted feet	Patins lestés
+	Wall brackets	Consoles murales
+	Hanging rods	Tiges de suspension
+	Resting on its two ends	Posée à ses deux extrémités
+	Ladder	Échelle
+	Ladder with a cage	Échelle à crinoline
+	Ramp	Rampe
+	Straight flight	Volée droite
+	Quarter turn	Quart tournant
+	Half turn, two flights	Demi-tour, deux volées
+	Half turn, three flights	Demi-tour, trois volées
+	Concrete slab	Paillasse béton
+	A stringer on each side	Un limon de chaque côté
+	One stringer in the middle	Un limon central
+	Grating	Caillebotis
+	Wooden treads	Marches bois
+	Stone or tiles	Pierre ou carrelage
+	Walking surface	Surface de marche
+	Support leg	Pied d'appui
+	Hanging rod	Tige de suspension
+	Cross bracing	Contreventement en croix
+	Edge plate	Tôle de bordure
+	serrated	cranté
+	Tread	Marche
+	Landing	Palier
+	Stringer	Limon
+	The way through is less than 600 mm wide.	Le passage fait moins de 600 mm de large.
+	The way through is less than 800 mm wide: for occasional use only.	Le passage fait moins de 800 mm de large : pour un usage occasionnel seulement.
+	A railing is less than 1100 mm high.	Un garde-corps fait moins de 1100 mm de haut.
+	A side has no railing.	Un côté n'a pas de garde-corps.
+	There is more than 500 mm between two rails.	Il y a plus de 500 mm entre deux lisses.
+	The toe board is less than 100 mm high.	La plinthe fait moins de 100 mm de haut.
+	A stair is steeper than 45°: it is no longer an ordinary stair.	Un escalier dépasse 45° : ce n'est plus un escalier courant.
+	A stair is steeper than the usual 30 to 38°.	Un escalier est plus raide que les 30 à 38° habituels.
+	Tread + 2 risers of a stair is not within 600 to 660 mm.	Giron + 2 hauteurs d'un escalier n'est pas compris entre 600 et 660 mm.
+	The structure touches what it goes over.	La structure touche ce qu'elle franchit.
+	Turns right on the way up	Tourne à droite en montant
+	Turn of the spiral (°)	Rotation de l'hélice (°)
+	Post in the middle (mm)	Fût central (mm)
+	Landing halfway (mm, 0 for none)	Palier à mi-hauteur (mm, 0 : aucun)
+	Turning steps (0 for a landing)	Marches balancées (0 : un palier)
+	Gap between the flights (mm)	Jour entre les volées (mm)
+	Steps carried by	Marches portées par
+	Steps made of	Marches en
+	Tread thickness (mm)	Épaisseur des marches (mm)
+	Nosing (mm)	Nez de marche (mm)
+	Open risers	Sans contremarche
+	Material of the structure	Matière de la structure
+	Railing on the left	Garde-corps à gauche
+	Railing on the right	Garde-corps à droite
+	Railing height (mm)	Hauteur du garde-corps (mm)
+	Risers of each flight	Hauteurs de chaque volée
+	Type the risers of each flight, like 6 8 6	Tapez le nombre de hauteurs de chaque volée, par exemple 6 8 6
+	Open the slab above	Percer la dalle au-dessus
+	Height of the floor (mm)	Hauteur du plancher (mm)
+	Width of each length (mm)	Largeur de chaque tronçon (mm)
+	Height added at each point (mm)	Hauteur ajoutée à chaque point (mm)
+	Floor area (m²)	Surface du plancher (m²)
+	Free under it (mm)	Libre dessous (mm)
+	Walkway Floor	Plancher
+	Bars along the walkway	Barres dans le sens de la marche
+	Serrated bars	Barres crantées
+	Floor thickness (mm)	Épaisseur du plancher (mm)
+	Plate around the floor	Tôle autour du plancher
+	Walkway Structure	Structure et appuis
+	Beam section	Profil des poutres
+	Cross beam spacing (mm)	Écart des traverses (mm)
+	Held by	Tenue par
+	Rod over the floor (mm)	Tige au-dessus du plancher (mm)
+	Leg section	Profil des pieds
+	Support spacing (mm)	Écart des appuis (mm)
+	Place of each support (mm)	Position de chaque appui (mm)
+	Walkway Railing	Garde-corps de la passerelle
+	Usual mesh	Maille courante
+	Choose	Choisir
+	Grating mesh (bars x cross bars)	Maille (barres x entretoises)
+	Start of the walkway	Début de la passerelle
+	End of the walkway	Fin de la passerelle
+	Left side	Côté gauche
+	Right side	Côté droit
+	Platform side	Côté
+	Railing side by side	Garde-corps côté par côté
+	Ways onto it	Accès
+	Way up	Type d'accès
+	On the edge	Sur le bord
+	Place along the edge (0 to 1)	Position sur le bord (0 à 1)
+	Slope (°)	Pente (°)
+	Floor it starts from (mm)	Sol de départ (mm)
+	Take this way up away	Supprimer cet accès
+	Add a way up	Ajouter un accès
+	Walkway Models	Modèles de passerelles
+	Use the settings of	Reprendre les réglages de
+	No model is kept yet	Aucun modèle enregistré
+	Use this model	Utiliser ce modèle
+	Forget this model	Oublier ce modèle
+	Keep these settings as	Enregistrer ces réglages sous
+	Click the duct, pipe or cable tray to go over	Cliquez la gaine, le tuyau ou le chemin de câbles à franchir
+	There is no duct, pipe or cable tray there. Free draws the crossover by its two ends.	Il n'y a ni gaine, ni tuyau, ni chemin de câbles ici. Libre dessine l'enjambeur par ses deux extrémités.
+	Enter the height of the floor (mm)	Entrez la hauteur du plancher (mm)
+	Enter the width of the walkway (mm)	Entrez la largeur de la passerelle (mm)
+	Specify first corner of the platform	Spécifiez le premier angle de la plate-forme
+	Specify start point of the walkway	Spécifiez le point de départ de la passerelle
+	Click the unit on the side where the platform goes	Cliquez l'appareil du côté où va la plate-forme
+	There is no unit there.	Il n'y a pas d'appareil ici.
+	Choose the way onto the walkway	Choisissez l'accès à la passerelle
+	Click the edge of the walkway where the stair or the gate goes	Cliquez le bord de la passerelle où va l'escalier ou le portillon
+	Select a walkway.	Sélectionnez une passerelle.
+	Select walkways only.	Sélectionnez uniquement des passerelles.
+	Select a duct, a pipe or a cable tray.	Sélectionnez une gaine, un tuyau ou un chemin de câbles.
+	Select a unit.	Sélectionnez un appareil.
+	Choose the shape of the stair	Choisissez la forme de l'escalier
+	Choose what carries the steps	Choisissez ce qui porte les marches
+	The stair turns right on the way up.	L'escalier tourne à droite en montant.
+	The stair turns left on the way up.	L'escalier tourne à gauche en montant.
+	There is no slab over this stair, at the height it climbs to.	Il n'y a pas de dalle au-dessus de cet escalier, à la hauteur où il monte.
+	The slab over this stair is already open there.	La dalle au-dessus de cet escalier est déjà percée ici.
+echo	Walkway {name}: its floor is {height} mm high	Passerelle {name} : son plancher est à {height} mm de haut
+	Click the middle of the first riser, then a point in the direction of the way up. Shape chooses a straight, turning or spiral stair, Turn its side, Build what carries the steps.	Cliquez le milieu de la première contremarche, puis un point dans le sens de la montée. Forme choisit un escalier droit, tournant ou hélicoïdal, Tourner son côté, Structure ce qui porte les marches.
+	In Properties change the shape, the landings and the turning steps, the risers of each flight, the material of the steps and the railings.	Dans Propriétés, changez la forme, les paliers et les marches balancées, les hauteurs de chaque volée, la matière des marches et les garde-corps.
+	Open the slab above, in Properties, cuts the opening of the stair in the slab it climbs to, with 2 m of headroom.	Percer la dalle au-dessus, dans Propriétés, découpe la trémie de l'escalier dans la dalle où il arrive, avec 2 m d'échappée.
+	Click the duct, the pipe or the cable tray to go over: the crossover is laid square over it, wide and high enough. Free draws it by its two ends.	Cliquez la gaine, le tuyau ou le chemin de câbles à franchir : l'enjambeur se pose d'équerre dessus, assez large et assez haut. Libre le dessine par ses deux extrémités.
+	In Properties change its width, its height, the slope and the make of its stairs, its railing and its floor.	Dans Propriétés, changez sa largeur, sa hauteur, la pente et la construction de ses escaliers, son garde-corps et son plancher.
+	A line in Properties warns when a size is outside the usual guide marks. It blocks nothing, and the strength is not checked.	Une ligne dans Propriétés prévient quand une dimension sort des repères habituels. Elle ne bloque rien, et la résistance n'est pas vérifiée.
+	Click the points of the middle of the walkway, at any angle, then press Enter. Height and Width set its sizes before the first point.	Cliquez les points de l'axe de la passerelle, à n'importe quel angle, puis appuyez sur Entrée. Hauteur et Largeur règlent ses dimensions avant le premier point.
+	In Properties choose the floor, the beams, what holds it up, the railing of each side, a width for each length and a height for each point.	Dans Propriétés, choisissez le plancher, les poutres, les appuis, le garde-corps de chaque côté, une largeur par tronçon et une hauteur par point.
+	The grips on the plan move its points; a length that climbs too much for a floor becomes steps.	Les poignées sur le plan déplacent ses points ; un tronçon trop pentu pour un plancher devient des marches.
+	The floor, the beams, the legs, the railings and the stairs are counted in the Structure Takeoff.	Le plancher, les poutres, les pieds, les garde-corps et les escaliers sont comptés dans le Métré de structure.
+	Type a name in Keep these settings as to use them again on another walkway, in any drawing.	Tapez un nom dans Enregistrer ces réglages sous pour les reprendre sur une autre passerelle, dans n'importe quel dessin.
+	Click the corners of the platform, of any shape, then press Enter. Or choose Unit and click an air handling unit on the side where the platform goes.	Cliquez les angles de la plate-forme, de n'importe quelle forme, puis appuyez sur Entrée. Ou choisissez Unité et cliquez une centrale de traitement d'air du côté où va la plate-forme.
+	In Properties choose the floor, the beams, what holds it up and the railing of each side.	Dans Propriétés, choisissez le plancher, les poutres, les appuis et le garde-corps de chaque côté.
+	Click the edge of a walkway, a crossover or a platform where the way up goes: the railing opens there.	Cliquez le bord d'une passerelle, d'un enjambeur ou d'une plate-forme où va l'accès : le garde-corps s'ouvre à cet endroit.
+	Kind chooses a stair, a ladder with or without a cage, a ramp, a gate, a chain or a simple opening.	Type choisit un escalier, une échelle avec ou sans crinoline, une rampe, un portillon, une chaînette ou une simple ouverture.
+	In Properties, with the walkway selected, change each way up, its edge and its place, or take it away.	Dans Propriétés, passerelle sélectionnée, changez chaque accès, son bord et sa position, ou supprimez-le.
+	Spiral stair	Hélicoïdal
+	Solid tread	Marche pleine
+	Free	Libre
+	Turn	Tourner
+	Build	Structure
+	Quarter	Quart
+	Half	Demi
+	Two	Deux quarts
+	SPiral	Hélice
+	Sides	Limons
+	CAged	Crinoline
+	CHain	Chaînette
+	Width	Largeur
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit
@@ -2402,12 +2638,8 @@
 	Click the corners of the room, then press Enter. Or choose Walls and click inside a room closed by walls, or Room or Object.	Cliquez les angles de la pièce, puis Entrée. Ou choisissez Murs et cliquez dans une pièce fermée par des murs, ou Pièce ou Objet.
 	In Properties type the tile (600x600, 600x1200…) and the height of the false ceiling.	Dans les Propriétés, tapez la dalle (600x600, 600x1200…) et la hauteur du faux plafond.
 	The whole and cut tiles are counted in the Structure Takeoff; the tile centres are where a diffuser or a luminaire snaps.	Les dalles entières et coupées sont comptées dans le Métré de la structure ; les centres de dalles sont là où se place un diffuseur ou un luminaire.
-	Click the middle of the first riser, then a point in the direction of the way up.	Cliquez le milieu de la première contremarche, puis un point dans le sens de la montée.
 	In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.	Dans les Propriétés, tapez la hauteur à monter d'un plancher à l'autre, la contremarche maximale, le giron et la largeur : le nombre de contremarches en découle.
 	The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).	Le repère dit si l'escalier est confortable : deux fois la contremarche plus le giron entre 600 et 650 mm (Blondel).
-	Click the points of the path of the railing, then press Enter.	Cliquez les points du tracé du garde-corps, puis Entrée.
-	In Properties type the height and the spacing of the posts.	Dans les Propriétés, tapez la hauteur et l'entraxe des poteaux.
-	The railings and their length are counted in the Structure Takeoff.	Les garde-corps et leur longueur sont comptés dans le Métré de la structure.
 	Click the points of the façade, then press Enter. The Height option sets its height.	Cliquez les points de la façade, puis Entrée. L'option Hauteur règle sa hauteur.
 	In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.	Dans les Propriétés, tapez l'entraxe des montants et des traverses, et l'épaisseur de l'ossature.
 	The panels, the mullions, the transoms and the area are counted in the Structure Takeoff.	Les panneaux, les montants, les traverses et la surface sont comptés dans le Métré de la structure.

@@ -302,6 +302,16 @@ fn rows(v: &Value, list: &str, cols: &[(&str, bool)]) -> Vec<Vec<String>> {
     v[list].as_array().map_or_else(Vec::new, |a| a.iter().map(|q| cols.iter().map(|(k, num)| if *num { n(q, k) } else { s(q, k) }).collect()).collect())
 }
 
+/// The rows of the metalwork: its names in the interface language, and each part of its details that has a name.
+fn metalwork_rows(t: &Value) -> Vec<Vec<String>> {
+    let cols = [("object", false), ("item", false), ("detail", false), ("count", true), ("lengthM", true), ("areaM2", true), ("massKg", true)];
+    let mut all = rows(t, "metalwork", &cols);
+    for c in all.iter_mut().flat_map(|r| r.iter_mut().take(3)) {
+        *c = c.split(", ").map(crate::i18n::t).collect::<Vec<_>>().join(", ");
+    }
+    all
+}
+
 fn file_bar(ui: &mut egui::Ui, path: &mut String, refresh: &mut bool, excel: &mut bool, csv: &mut bool) {
     ui.horizontal(|ui| {
         if ui.button(crate::tl!("Count again")).clicked() {
@@ -454,6 +464,15 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
         );
         if t["roofs"].as_u64().unwrap_or(0) > 0 {
             ui.label(crate::tf!("Roofs: {n}, {plan} m² in plan, {slope} m² of slope", n = n(t, "roofs"), plan = n(t, "roofPlanM2"), slope = n(t, "roofAreaM2")));
+        }
+        if t["metalwork"].is_array() {
+            crate::ctrldlg::table(
+                ui,
+                "struct_metalwork",
+                "Railings and metalwork",
+                &["Object", "Part", "Type", "Count", "Length (m)", "Area (m²)", "Mass (kg)"],
+                metalwork_rows(t),
+            );
         }
         if t["pergolas"].is_array() {
             crate::ctrldlg::table(

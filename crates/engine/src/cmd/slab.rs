@@ -68,7 +68,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         CommandSpec::new("slabhole", "Slab Opening", run_slabhole)
             .menu(&["Draw", "Architecture", "Slab Opening"])
-            .params("{handle, points (3 or more) | riserHoles: true} → {holes}: cuts an opening (trémie) through a slab, from points or from the shafts of the risers inside it")
+            .params(
+                "{handle, points (3 or more) | riserHoles: true} → {holes}: cuts an opening (trémie) through a slab, from points or from the shafts of the risers inside it; \
+                 {stair (its handle), headroom? (mm, 2000)} → {holes, slab}: the opening of a stair in the slab above it",
+            )
             .interactive(|_| Ok(Box::new(SlabHoleM { slab: None, pts: Vec::new() }))),
         styles::spec(),
     ]
@@ -400,8 +403,29 @@ fn add_riser_holes(d: &mut cadcraft_doc::Drawing, h: Handle) -> Result<usize> {
     Ok(n)
 }
 
+/// The headroom left over the steps of a stair, mm.
+const HEADROOM_MM: f64 = 2000.0;
+
+/// Cuts the opening of stair `st` in the slab above it, unless there is one there already; the slab.
+fn stair_hole(s: &mut Session, st: Handle, headroom: f64) -> Result<Handle> {
+    let d = s.doc()?;
+    let (slab, ring) = d.stair_opening(st, headroom).ok_or_else(|| other("There is no slab over this stair, at the height it climbs to."))?;
+    let middle = ring.iter().fold(Vec2::ZERO, |a, b| a + *b) / ring.len() as f64;
+    if d.slab_holes_world(slab).iter().any(|h| cadcraft_geom::point_in_polygon(h, middle)) {
+        return Err(other("The slab over this stair is already open there."));
+    }
+    s.doc_mut()?.add_slab_hole(slab, &ring).map_err(doc_err)?;
+    Ok(slab)
+}
+
 fn run_slabhole(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "slabhole";
+    if let Some(st) = super::curves::handle_param(p, "stair") {
+        let headroom = super::design::number(CMD, p, "headroom")?.unwrap_or(HEADROOM_MM);
+        let slab = stair_hole(s, st, headroom)?;
+        let holes = s.doc()?.entity(slab).and_then(|e| slab_of(e)).map_or(0, |p| p.holes.len());
+        return Ok(json!({ "holes": holes, "slab": slab.hex() }));
+    }
     let h = super::curves::handle_param(p, "handle").ok_or_else(|| bad(CMD, "`handle` (a slab) is required"))?;
     if s.doc()?.entity(h).and_then(|e| slab_of(e)).is_none() {
         return Err(other("Select a slab."));
@@ -443,6 +467,16 @@ impl Interactive for SlabHoleM {
         "SLABHOLE"
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        // A stair already selected opens the slab above it, with nothing to draw.
+        if let [h] = s.selection()[..]
+            && s.doc()?.entity(h).is_some_and(|e| cadcraft_doc::stair_of(e).is_some())
+        {
+            match stair_hole(s, h, HEADROOM_MM) {
+                Ok(_) => s.echo("Slab opening added."),
+                Err(e) => s.echo(e.to_string()),
+            }
+            return Ok(Step::Done);
+        }
         // A slab already selected is the one.
         self.slab = s.selection().into_iter().find(|h| s.doc().ok().and_then(|d| d.entity(*h)).and_then(|e| slab_of(e)).is_some());
         Ok(Step::Continue)

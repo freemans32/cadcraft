@@ -27,19 +27,16 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "Architecture", "Stair"])
             .params(
                 "{at ([x, y]: the middle of the first riser), angle? (degrees: the way up along the flight), rise? (mm, floor to floor, default 3000), riserMax? (mm, default 180), \
-                 going? (mm, default 280), width? (mm, default 1000), up? (false: the arrow points down), elevation? (m, the lower floor), name?, labelHeight? (mm)} \
+                 going? (mm, default 280), width? (mm, default 1000), up? (false: the arrow points down), elevation? (m, the lower floor), \
+                 shape? (straight|quarter|half|twoQuarters|spiral), right? (turns right on the way up), flights? ([risers of each flight]), landing? (mm, 0 for none), winders? (turning steps in a corner, 0 for a landing), \
+                 well? (mm between two flights, or the post of a spiral), spiral? (degrees), build? (slab|sides|centre), tread? (solid|grating|chequer|wood|stone), treadThickness?, nosing? (mm), openRisers?, finish?, \
+                 railLeft?, railRight?, railHeight?, railSpacing? (mm), railing? ({what RAILADD takes for its make}), name?, labelHeight? (mm)} \
                  → {handle, risers, riser (mm), run (mm), comfortable (Blondel: 2 riser + going within 600 to 650 mm)}",
             )
             .interactive(|s| Ok(Box::new(StairAddM::new(s)))),
-        CommandSpec::new("railadd", "Railing", run_railadd)
-            .menu(&["Draw", "Architecture", "Railing"])
-            .params(
-                "{points (2 or more), height? (mm, default 1000), postSpacing? (mm, default 1200), elevation? (m), rise? (mm: how much higher the last point is than the first, for a stair; negative: down), name?, labelHeight? (mm)} → {handle, posts, length (m, of the handrail)}",
-            )
-            .interactive(|s| Ok(Box::new(RailAddM::new(s)))),
         CommandSpec::new("designedit", "Edit Design Object", run_designedit).params(
-            "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees); stair: rise?, riserMax?, going?, width?, up?; \
-             railing: height?, postSpacing?, rise? (mm)} → {changed}",
+            "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees); stair: rise?, riserMax?, going?, width?, up?, and all STAIRADD takes for its make; \
+             railing: height?, postSpacing?, rise? (mm), and all RAILADD takes for its make} → {changed}",
         ),
     ]
 }
@@ -55,8 +52,11 @@ pub struct DesignLastUsed {
     pub riser_max_mm: f64,
     pub going_mm: f64,
     pub width_mm: f64,
-    /// A railing's height, mm.
+    /// What the last stair was made of.
+    pub stair_style: cadcraft_doc::StairStyle,
+    /// A railing's height, mm, and its make.
     pub rail_height_mm: f64,
+    pub rail_style: cadcraft_doc::RailStyle,
     /// A curtain wall's height, mm.
     pub curtain_height_mm: f64,
     /// A roof's slope, degrees, and the kind of the last one.
@@ -77,7 +77,9 @@ impl Default for DesignLastUsed {
             riser_max_mm: 180.0,
             going_mm: 280.0,
             width_mm: 1000.0,
+            stair_style: cadcraft_doc::StairStyle::default(),
             rail_height_mm: 1000.0,
+            rail_style: cadcraft_doc::RailStyle { corner_posts: true, ..Default::default() },
             curtain_height_mm: 3000.0,
             roof_pitch_deg: 30.0,
             roof_kind: cadcraft_doc::RoofKind::Gable,
@@ -200,6 +202,7 @@ fn add_stair(s: &mut Session, p: StairParams, at: Vec2, rotation: f64) -> Result
 fn stair_from(s: &Session, last: &DesignLastUsed, name: &str) -> Result<StairParams> {
     let mut st = StairParams::new(name, HvacUnits::of(s.doc()?));
     (st.rise_mm, st.riser_max_mm, st.going_mm, st.width_mm) = (last.rise_mm, last.riser_max_mm, last.going_mm, last.width_mm);
+    st.style = last.stair_style.clone();
     Ok(st)
 }
 
@@ -219,41 +222,12 @@ fn run_stairadd(s: &mut Session, p: &Value) -> Result<Value> {
     st.up = flag(CMD, p, "up")?.unwrap_or(true);
     st.elevation_mm = number(CMD, p, "elevation")?.map_or(0.0, |m| m * 1000.0);
     st.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(st.label_height_mm);
+    super::walkway::change_stair(CMD, p, &mut st.style)?;
     let angle = number(CMD, p, "angle")?.unwrap_or(0.0).to_radians();
     st.validate().map_err(doc_err)?;
     let (risers, riser, run, comfortable) = (st.risers(), st.riser_mm(), st.run_mm(), st.comfortable());
     let h = add_stair(s, st, at, angle)?;
     Ok(json!({ "handle": h.hex(), "risers": risers, "riser": riser, "run": run, "comfortable": comfortable }))
-}
-
-fn add_rail(s: &mut Session, p: RailParams) -> Result<(Handle, usize, f64)> {
-    p.validate().map_err(doc_err)?;
-    let (posts, length) = (p.posts().len(), p.handrail_mm() / 1000.0);
-    let (space, common) = (s.space(), s.current_common());
-    let h = s.doc_mut()?.add_rail(&space, common, p).map_err(doc_err)?;
-    Ok((h, posts, length))
-}
-
-fn run_railadd(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "railadd";
-    let raw = p.get("points").and_then(Value::as_array).ok_or_else(|| bad(CMD, "`points` (2 or more) is required"))?;
-    if raw.len() > MAX_POINTS {
-        return Err(bad(CMD, format!("a railing has at most {MAX_POINTS} points")));
-    }
-    let pts: Option<Vec<Vec2>> = raw.iter().map(super::point_value).collect();
-    let path = super::distinct_points(&pts.ok_or_else(|| bad(CMD, "`points` must be [x, y] points"))?);
-    let name = match str_param(p, "name") {
-        Some(n) => n.to_string(),
-        None => next_name(s, "G", |e| rail_of(e).is_some())?,
-    };
-    let mut r = RailParams::new(&name, path, HvacUnits::of(s.doc()?));
-    r.height_mm = number(CMD, p, "height")?.unwrap_or(r.height_mm);
-    r.post_spacing_mm = number(CMD, p, "postSpacing")?.unwrap_or(r.post_spacing_mm);
-    r.elevation_mm = number(CMD, p, "elevation")?.map_or(0.0, |m| m * 1000.0);
-    r.rise_mm = number(CMD, p, "rise")?.unwrap_or(0.0);
-    r.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(r.label_height_mm);
-    let (h, posts, length) = add_rail(s, r)?;
-    Ok(json!({ "handle": h.hex(), "posts": posts, "length": length }))
 }
 
 fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -286,8 +260,10 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
                 || up.is_some()
                 || height.is_some()
                 || post_spacing.is_some()
+                || super::railing::names_make(p)
+                || super::railing::names_any(p, super::walkway::STAIR_KEYS)
             {
-                return Err(wrong("rise, riserMax, going, width, up, height, postSpacing"));
+                return Err(wrong("rise, riserMax, going, width, up, height, postSpacing, or what a railing or a stair is made of"));
             }
             if let Some((x, y)) = tile {
                 (c.tile_x_mm, c.tile_y_mm) = (x, y);
@@ -301,9 +277,15 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
             c.validate().map_err(doc_err)?;
             next.push((*h, Next::Ceiling(c)));
         } else if let Some(mut st) = stair_of(e) {
-            if tile.is_some() || angle.is_some() || height.is_some() || post_spacing.is_some() {
-                return Err(wrong("tile, angle, height, postSpacing"));
+            if tile.is_some()
+                || angle.is_some()
+                || height.is_some()
+                || post_spacing.is_some()
+                || super::railing::names_any(p, &["fill", "midRails", "mount", "openings"])
+            {
+                return Err(wrong("tile, angle, height, postSpacing, or what a railing is made of"));
             }
+            super::walkway::change_stair(CMD, p, &mut st.style)?;
             st.rise_mm = rise.unwrap_or(st.rise_mm);
             st.riser_max_mm = riser_max.unwrap_or(st.riser_max_mm);
             st.going_mm = going.unwrap_or(st.going_mm);
@@ -317,13 +299,21 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
             st.validate().map_err(doc_err)?;
             next.push((*h, Next::Stair(st)));
         } else if let Some(mut r) = rail_of(e) {
-            if tile.is_some() || angle.is_some() || riser_max.is_some() || going.is_some() || width.is_some() || up.is_some() {
-                return Err(wrong("tile, angle, riserMax, going, width, up"));
+            if tile.is_some()
+                || angle.is_some()
+                || riser_max.is_some()
+                || going.is_some()
+                || width.is_some()
+                || up.is_some()
+                || super::railing::names_any(p, super::walkway::STAIR_KEYS)
+            {
+                return Err(wrong("tile, angle, riserMax, going, width, up, or what a stair is made of"));
             }
             r.height_mm = height.unwrap_or(r.height_mm);
             r.post_spacing_mm = post_spacing.unwrap_or(r.post_spacing_mm);
             r.elevation_mm = elevation.unwrap_or(r.elevation_mm);
             r.rise_mm = rise.unwrap_or(r.rise_mm);
+            super::railing::change_make(CMD, p, &mut r)?;
             r.show_label = show.unwrap_or(r.show_label);
             if let Some(n) = &name {
                 r.name = n.clone();
@@ -562,7 +552,20 @@ enum StairAsk {
     Rise,
     Width,
     Going,
+    Shape,
+    Build,
 }
+
+/// The shapes and the makes of a stair as they are typed.
+const SHAPES: [(&str, cadcraft_doc::StairShape); 5] = [
+    ("Straight", cadcraft_doc::StairShape::Straight),
+    ("Quarter", cadcraft_doc::StairShape::Quarter),
+    ("Half", cadcraft_doc::StairShape::Half),
+    ("Two", cadcraft_doc::StairShape::TwoQuarters),
+    ("SPiral", cadcraft_doc::StairShape::Spiral),
+];
+const BUILDS: [(&str, cadcraft_doc::StairBuild); 3] =
+    [("Concrete", cadcraft_doc::StairBuild::Slab), ("Sides", cadcraft_doc::StairBuild::Sides), ("Middle", cadcraft_doc::StairBuild::Centre)];
 
 struct StairAddM {
     last: DesignLastUsed,
@@ -596,7 +599,11 @@ impl Interactive for StairAddM {
             StairAsk::Width => Prompt::new("Enter the width of the flight (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.width_mm)),
             StairAsk::Going => Prompt::new("Enter the depth of a tread (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.going_mm)),
             StairAsk::Direction => Prompt::new("Specify a point along the way up", Accept::POINT).base_opt(self.start),
-            StairAsk::Start => Prompt::new("Specify the middle of the first riser", Accept::POINT).kw(&["Rise", "Width", "Going"]),
+            StairAsk::Start => {
+                Prompt::new("Specify the middle of the first riser", Accept::POINT).kw(&["Rise", "Width", "Going", "Shape", "Turn", "Build"])
+            }
+            StairAsk::Shape => Prompt::new("Choose the shape of the stair", Accept::TEXT).kw(&SHAPES.map(|x| x.0)),
+            StairAsk::Build => Prompt::new("Choose what carries the steps", Accept::TEXT).kw(&BUILDS.map(|x| x.0)),
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
@@ -615,12 +622,31 @@ impl Interactive for StairAddM {
             self.settings(s);
             return Ok(Step::Continue);
         }
+        if matches!(self.ask, StairAsk::Shape | StairAsk::Build) {
+            let said = text.unwrap_or_default();
+            let st = &mut self.last.stair_style;
+            if let Some(x) = SHAPES.iter().find(|x| self.ask == StairAsk::Shape && x.0.eq_ignore_ascii_case(&said)) {
+                st.shape = x.1;
+            }
+            if let Some(x) = BUILDS.iter().find(|x| self.ask == StairAsk::Build && x.0.eq_ignore_ascii_case(&said)) {
+                super::walkway::change_stair("stairadd", &json!({ "build": x.1.id() }), st)?;
+            }
+            self.ask = StairAsk::Start;
+            return Ok(Step::Continue);
+        }
         match (self.ask, i) {
             (StairAsk::Start, Input::Keyword(k)) => {
                 match k.as_str() {
                     "Rise" => self.ask = StairAsk::Rise,
                     "Width" => self.ask = StairAsk::Width,
                     "Going" => self.ask = StairAsk::Going,
+                    "Shape" => self.ask = StairAsk::Shape,
+                    "Build" => self.ask = StairAsk::Build,
+                    "Turn" => {
+                        let st = &mut self.last.stair_style;
+                        st.right = !st.right;
+                        s.echo(if st.right { "The stair turns right on the way up." } else { "The stair turns left on the way up." });
+                    }
                     _ => {}
                 }
                 Ok(Step::Continue)
@@ -668,93 +694,5 @@ impl Interactive for StairAddM {
         let Ok(mut st) = stair_from(s, &self.last, "E") else { return Vec::new() };
         st.show_label = false;
         st.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, angle)).unwrap_or_default()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RailAsk {
-    Point,
-    Height,
-}
-
-struct RailAddM {
-    last: DesignLastUsed,
-    pts: Vec<Vec2>,
-    ask: RailAsk,
-}
-
-impl RailAddM {
-    fn new(s: &Session) -> Self {
-        RailAddM { last: s.last_used.design.clone(), pts: Vec::new(), ask: RailAsk::Point }
-    }
-    fn finish(&mut self, s: &mut Session) -> Result<Step> {
-        let name = next_name(s, "G", |e| rail_of(e).is_some())?;
-        let mut r = RailParams::new(&name, self.pts.clone(), HvacUnits::of(s.doc()?));
-        r.height_mm = self.last.rail_height_mm;
-        match add_rail(s, r) {
-            Ok((_, posts, length)) => {
-                s.last_used.design = self.last.clone();
-                s.echo(format!("Railing {name}: {length:.2} m, {posts} posts"));
-                Ok(Step::Done)
-            }
-            Err(e) => {
-                s.echo(e.to_string());
-                Ok(Step::Continue)
-            }
-        }
-    }
-}
-
-impl Interactive for RailAddM {
-    fn name(&self) -> &'static str {
-        "RAILADD"
-    }
-    fn prompt(&self, _s: &Session) -> Prompt {
-        if self.ask == RailAsk::Height {
-            return Prompt::new("Enter the height of the railing (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.rail_height_mm));
-        }
-        match self.pts.len() {
-            0 => Prompt::new("Specify start point of the railing", Accept::POINT).kw(&["Height"]),
-            _ => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(self.pts.last().copied()),
-        }
-    }
-    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
-        if self.ask == RailAsk::Height {
-            match &i {
-                Input::Text(t) | Input::Keyword(t) => match parse_number(t).filter(|v| (300.0..=3000.0).contains(v)) {
-                    Some(v) => self.last.rail_height_mm = v,
-                    None => s.echo("Requires a height of 300 to 3000 mm."),
-                },
-                _ => {}
-            }
-            self.ask = RailAsk::Point;
-            return Ok(Step::Continue);
-        }
-        match i {
-            Input::Keyword(k) => {
-                match k.as_str() {
-                    "Height" => self.ask = RailAsk::Height,
-                    "Undo" => {
-                        self.pts.pop();
-                    }
-                    _ => {}
-                }
-                Ok(Step::Continue)
-            }
-            Input::Point(p) => {
-                if self.pts.len() < MAX_POINTS && !self.pts.last().is_some_and(|l| l.near(p, 1e-9)) {
-                    self.pts.push(p);
-                }
-                Ok(Step::Continue)
-            }
-            Input::Enter if self.pts.len() >= 2 => self.finish(s),
-            Input::Enter | Input::Cancel => Ok(Step::Cancel),
-            _ => Ok(Step::Continue),
-        }
-    }
-    fn preview(&self, _s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
-        let mut pts = self.pts.clone();
-        pts.push(c);
-        pts.windows(2).map(|w| cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: w[0].to3(0.0), b: w[1].to3(0.0) })).collect()
     }
 }

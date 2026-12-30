@@ -195,7 +195,37 @@ struct Held {
     ends: (Vec2, Vec2),
 }
 
+/// A run to walk over: its nearest point, the way it goes, and how wide and how high it is, mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrossedRun {
+    pub at: Vec2,
+    pub along: Vec2,
+    pub width_mm: f64,
+    pub high_mm: f64,
+    /// Its top above the zero of its level, when it gives its altitude.
+    pub top_mm: Option<f64>,
+    /// How far `at` is from the point asked for, mm.
+    pub away_mm: f64,
+}
+
 impl Drawing {
+    /// The duct, pipe or cable tray `h` where it passes nearest `at`, its insulation included.
+    pub fn crossed_run(&self, h: Handle, at: Vec2) -> Option<CrossedRun> {
+        let r = self.held(h)?;
+        let (a, b) = r.ends;
+        let d = b - a;
+        let t = if d.dot(d) > 1e-12 { ((at - a).dot(d) / d.dot(d)).clamp(0.0, 1.0) } else { return None };
+        let on = a + d * t;
+        Some(CrossedRun {
+            at: on,
+            along: d.normalized(),
+            width_mm: r.width_mm,
+            high_mm: r.height_mm,
+            top_mm: r.low_mm.map(|(l0, l1)| l0.max(l1) + r.height_mm),
+            away_mm: on.dist(at) * r.units.mm_per_unit,
+        })
+    }
+
     fn held(&self, h: Handle) -> Option<Held> {
         if let Some((p, a, b)) = self.duct_ends(h) {
             let (w, high) = super::run_heights::section(&p);

@@ -1225,6 +1225,9 @@ impl CadApp {
             "baseTemps": self.base_temps,
             "detachedWindows": self.detached.prefs(),
         });
+        if !self.session.last_used.walk_models.is_empty() {
+            prefs["walkwayModels"] = json!(self.session.last_used.walk_models);
+        }
         if let Some(u) = self.session.default_insunits {
             prefs["defaultInsunits"] = json!(u);
         }
@@ -1273,6 +1276,10 @@ impl CadApp {
         }
         if let Some(keys) = v.get("detachedWindows") {
             self.detached.load_prefs(keys);
+        }
+        if let Some(list) = v.get("walkwayModels").and_then(Value::as_array) {
+            // One that cannot be read is left out, not the others.
+            self.session.last_used.walk_models = list.iter().filter_map(|m| serde_json::from_value(m.clone()).ok()).collect();
         }
         if let Some(t) = v.get("baseTemps").and_then(Value::as_str) {
             self.base_temps = t.to_string();

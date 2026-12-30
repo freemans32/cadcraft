@@ -127,7 +127,8 @@ fn a_railing_up_a_stair_rises_evenly_from_its_first_point_to_its_last() {
 #[test]
 fn a_railing_has_a_post_at_each_end_and_evenly_between() {
     let path = vec![Vec2::ZERO, Vec2::new(3000.0, 0.0), Vec2::new(3000.0, 1200.0)];
-    let p = RailParams::new("G1", path, units());
+    // As the drawings made before there was a choice have them.
+    let p = RailParams { style: crate::RailStyle::default(), ..RailParams::new("G1", path, units()) };
     // 4200 mm with posts at most 1200 mm apart: 4 gaps of 1050 mm, 5 posts, the first and the last at the ends.
     let posts = p.posts();
     assert_eq!(posts.len(), 5);
@@ -156,4 +157,106 @@ fn a_railing_has_a_post_at_each_end_and_evenly_between() {
         .unwrap();
     assert_eq!(rail_of(d.entity(h).unwrap()).map(|r| r.path), Some(vec![Vec2::ZERO, Vec2::new(2000.0, 0.0)]), "from the first point");
     assert_eq!(d.entity(h).unwrap().common.layer, RAIL_LAYER);
+}
+
+#[test]
+fn a_railing_has_what_its_style_says_and_stops_at_its_openings() {
+    use crate::{GateKind, RailFill, RailMount, RailOpening, RailStyle, WorkRole};
+    let square = vec![Vec2::ZERO, Vec2::new(4000.0, 0.0), Vec2::new(4000.0, 3000.0), Vec2::new(0.0, 3000.0), Vec2::ZERO];
+    let plain = RailParams::new("G1", square, units());
+    let built = |p: &RailParams| p.build().unwrap();
+    let posts = built(&plain).posts;
+    for corner in &plain.path[..4] {
+        assert_eq!(posts.iter().filter(|p| p.xy().dist(*corner) < 1.0).count(), 1, "one post at the corner {corner:?}");
+    }
+    // What fills it: bars, or a panel between two posts.
+    for (id, _) in RailFill::ALL {
+        let fill = RailFill::parse(id).unwrap();
+        let p = RailParams { style: RailStyle { fill, ..plain.style.clone() }, ..plain.clone() };
+        let filled = built(&p).work.count(WorkRole::Infill);
+        assert_eq!(filled == 0, matches!(fill, RailFill::Rails | RailFill::Open), "{id}: {filled}");
+        assert_eq!(RailParams::from_xdata(&p.to_xdata().unwrap()).as_ref(), Some(&p));
+    }
+    // An opening takes its width off the railing and has a post on each side; one past the end changes nothing.
+    let opening = |at_mm: f64| RailOpening { at_mm, width_mm: 900.0, kind: GateKind::Gate, flip: false };
+    let gate = RailParams { openings: vec![opening(1000.0)], ..plain.clone() };
+    assert!((plain.handrail_mm() - gate.handrail_mm() - 900.0).abs() < 1.0);
+    let w = built(&gate);
+    assert!(w.gates.len() == 1 && w.work.count(WorkRole::Gate) > 0);
+    for x in [1000.0, 1900.0] {
+        assert!(w.posts.iter().any(|p| p.xy().dist(Vec2::new(x, 0.0)) < 1.0), "a post at {x}");
+    }
+    assert!(!w.posts.iter().any(|p| p.y < 1.0 && p.x > 1001.0 && p.x < 1899.0), "nothing in the way");
+    assert_eq!(built(&RailParams { openings: vec![opening(1.0e6)], ..plain.clone() }).gates.len(), 0);
+    // On the edge of the floor it goes down along it, outside its path; leaning, its top is further in than its feet.
+    let side = built(&RailParams { style: RailStyle { mount: RailMount::Side, ..plain.style.clone() }, ..plain.clone() });
+    assert!(side.work.bars.iter().filter(|b| b.role == WorkRole::Post).all(|b| b.a.z < 0.0));
+    assert!(side.posts.iter().all(|p| p.x < 0.0 || p.x > 4000.0 || p.y < 0.0 || p.y > 3000.0));
+    let lean = built(&RailParams { style: RailStyle { lean_deg: 15.0, ..plain.style.clone() }, ..plain.clone() });
+    let middle = Vec2::new(2000.0, 1500.0);
+    assert!(lean.work.bars.iter().filter(|b| b.role == WorkRole::Post).all(|b| b.b.xy().dist(middle) < b.a.xy().dist(middle)));
+    // What cannot be.
+    for style in [
+        RailStyle { mid_rails: 99, ..plain.style.clone() },
+        RailStyle { gap_mm: f64::NAN, ..plain.style.clone() },
+        RailStyle { gap_mm: 0.0, ..plain.style.clone() },
+        RailStyle { toe_mm: 900.0, ..plain.style.clone() },
+        RailStyle { lean_deg: 90.0, ..plain.style.clone() },
+        RailStyle { low_rail_mm: 5000.0, ..plain.style.clone() },
+    ] {
+        assert!(RailParams { style, ..plain.clone() }.generate().is_err());
+    }
+    assert!(RailParams { openings: vec![RailOpening { width_mm: f64::INFINITY, ..opening(0.0) }], ..plain }.generate().is_err());
+}
+
+#[test]
+fn a_stair_of_any_shape_climbs_one_riser_at_a_time_up_to_the_floor_above() {
+    use crate::{StairBuild, StairShape, StairStyle};
+    for (id, _) in StairShape::ALL {
+        for (winders, right, landing_mm) in [(0, false, 0.0), (3, true, 0.0), (4, false, 1500.0), (2, true, 0.0)] {
+            for build in [StairBuild::Slab, StairBuild::Sides, StairBuild::Centre] {
+                let shape = StairShape::parse(id).unwrap();
+                let style = StairStyle { shape, winders, right, landing_mm, build, rail_left: true, rail_right: true, ..StairStyle::default() };
+                let p = StairParams { style, ..StairParams::new("E1", units()) };
+                let w = p.build();
+                let what = format!("{id} {winders} {right} {build:?}");
+                assert_eq!(w.treads + w.landings, w.steps.len());
+                let mut z = 0.0;
+                for (ring, at) in &w.steps {
+                    assert!((at - z - p.riser_mm()).abs() < 0.01 || ((at - z).abs() < 0.01 && w.landings > 0), "{what}: from {z} to {at}");
+                    assert!(cadcraft_geom::shoelace(ring) > 1000.0, "{what}: a step has room for a foot");
+                    z = *at;
+                }
+                assert!((z + p.riser_mm() - p.rise_mm).abs() < 0.01, "{what}: the last riser is the floor above");
+                let ends = |l: &[cadcraft_geom::Vec3]| (l[l.len() - 1].z - p.rise_mm).abs() < 0.01;
+                assert!(w.left.is_empty() || ends(&w.left), "{what}");
+                assert!(w.right.is_empty() || ends(&w.right), "{what}");
+                assert!(!w.rails.is_empty() && p.generate().is_ok(), "{what}");
+                assert_eq!(StairParams::from_xdata(&p.to_xdata().unwrap()), Some(p));
+            }
+        }
+    }
+    // It turns the way it is told, and a turn takes it out of its first line.
+    let turn =
+        |shape, right| StairParams { style: StairStyle { shape, right, ..StairStyle::default() }, ..StairParams::new("E1", units()) }.build().exit;
+    assert!(turn(StairShape::Quarter, false).y > 0.0 && turn(StairShape::Quarter, true).y < 0.0 && turn(StairShape::Straight, true).y == 0.0);
+    assert!(turn(StairShape::Half, false).x < turn(StairShape::Quarter, false).x, "it comes back");
+    // Too low for its corners, or sizes that are none.
+    let low = StairParams {
+        rise_mm: 300.0,
+        style: StairStyle { shape: StairShape::TwoQuarters, winders: 4, ..StairStyle::default() },
+        ..StairParams::new("E1", units())
+    };
+    assert!(low.generate().is_err());
+    for style in [
+        StairStyle { winders: 1000, ..StairStyle::default() },
+        StairStyle { well_mm: f64::NAN, ..StairStyle::default() },
+        StairStyle { spiral_deg: 1.0e9, ..StairStyle::default() },
+        StairStyle { landing_mm: -1.0, ..StairStyle::default() },
+        StairStyle { flights: vec![u32::MAX; 40], ..StairStyle::default() },
+    ] {
+        assert!(StairParams { style, ..StairParams::new("E1", units()) }.generate().is_err());
+    }
+    let odd = StairStyle { shape: StairShape::TwoQuarters, flights: vec![u32::MAX, 0], ..StairStyle::default() };
+    assert_eq!(StairParams { style: odd, ..StairParams::new("E1", units()) }.build().steps.len() + 1, StairParams::new("E1", units()).risers());
 }

@@ -27,7 +27,9 @@ mod liftprops;
 pub(crate) mod objects;
 mod pipesizes;
 pub(crate) mod plumbing;
+mod railprops;
 mod sprinklers;
+mod walkprops;
 pub(crate) use objects::pipe_service_label;
 mod regulation;
 mod thumbs;
@@ -1822,6 +1824,7 @@ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui, sel: &[cadcraft_engin
         });
     };
     // Walls (and the other parametric objects) show their own parameters first.
+    walkprops::follow(ui, app.session.last_used.walk_models.iter().map(|m| m.0.clone()).collect());
     let object_action = objects::section(ui, d, sel, &len, &mut bad);
     // Text, mtext, dimensions and layout viewports: the rows the engine describes, for one or many of them.
     let desc = described::described(ui, app, sel);

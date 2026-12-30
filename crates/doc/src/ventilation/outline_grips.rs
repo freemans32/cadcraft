@@ -1,4 +1,4 @@
-//! The grips of the objects drawn by an outline or a path (slabs, ceilings, roofs, zones, shafts, rooms, curtain walls and railings): one
+//! The grips of the objects drawn by an outline or a path (slabs, ceilings, roofs, zones, shafts, rooms, curtain walls, railings and walkways): one
 //! at each vertex to reshape the object, and one in its middle to move it.
 
 use cadcraft_geom::Vec2;
@@ -17,6 +17,7 @@ enum Shaped {
     Space(super::SpaceParams),
     Curtain(super::CurtainParams),
     Rail(super::RailParams),
+    Walk(Box<super::WalkParams>),
 }
 
 impl Shaped {
@@ -34,6 +35,7 @@ impl Shaped {
             .or_else(|| super::space_of(e).map(Shaped::Space))
             .or_else(|| super::curtain_of(e).map(Shaped::Curtain))
             .or_else(|| super::rail_of(e).map(Shaped::Rail))
+            .or_else(|| super::walk_of(e).map(|p| Shaped::Walk(Box::new(p))))
     }
     fn points(&mut self) -> &mut Vec<Vec2> {
         match self {
@@ -46,11 +48,12 @@ impl Shaped {
             Shaped::Space(p) => &mut p.outline,
             Shaped::Curtain(p) => &mut p.path,
             Shaped::Rail(p) => &mut p.path,
+            Shaped::Walk(p) => &mut p.path,
         }
     }
     /// A path keeps its first point at the block's origin.
     fn starts_at_origin(&self) -> bool {
-        matches!(self, Shaped::Curtain(_) | Shaped::Rail(_))
+        matches!(self, Shaped::Curtain(_) | Shaped::Rail(_) | Shaped::Walk(_))
     }
     /// A room's first two grips are its point and its label: its vertices come after.
     fn first_vertex_grip(&self) -> usize {
@@ -112,6 +115,9 @@ impl crate::Drawing {
             for p in pts.iter_mut() {
                 *p -= o;
             }
+            if let Shaped::Walk(p) = &mut shaped {
+                p.holes.iter_mut().flatten().for_each(|v| *v -= o);
+            }
             insert = block_to_world(&i, o);
         }
         let old = self.entity(h).cloned();
@@ -128,6 +134,7 @@ impl crate::Drawing {
             Shaped::Space(p) => self.regenerate_space(h, p),
             Shaped::Curtain(p) => self.regenerate_curtain(h, p),
             Shaped::Rail(p) => self.regenerate_rail(h, p),
+            Shaped::Walk(p) => self.regenerate_walkway(h, p),
         };
         // A shape refused (crossing itself, too small) leaves the object as it was.
         if done.is_err() {

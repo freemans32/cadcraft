@@ -497,11 +497,50 @@ impl crate::Drawing {
         }
     }
 
+    /// The edge of slab `h` moved in by `inset_mm`, in the drawing's coordinates, and its elevation, mm.
+    pub fn slab_edge(&self, h: crate::Handle, inset_mm: f64) -> Option<(Vec<Vec2>, f64)> {
+        let e = self.entity(h)?;
+        let (EntityKind::Insert(i), Some(p)) = (&e.kind, slab_of(e)) else { return None };
+        let edge = super::roof::offset_outline(&p.edge_outline(), -p.units.to_units(inset_mm));
+        Some((edge.iter().map(|v| block_to_world(i, *v)).collect(), p.edge_elevation_mm()))
+    }
+
     /// Whether every vertex of `outline` (drawing coordinates) is inside slab `h`'s outline.
     pub fn slab_contains(&self, h: crate::Handle, outline: &[Vec2]) -> bool {
         let Some(e) = self.entity(h) else { return false };
         let (EntityKind::Insert(i), Some(p)) = (&e.kind, slab_of(e)) else { return false };
         outline.iter().all(|q| world_to_block(i, *q).is_some_and(|l| point_in_polygon(&p.outline, l)))
+    }
+
+    /// The opening stair `h` needs in the slab above it, in the drawing's coordinates: over its steps from which there would be less than `headroom_mm` under
+    /// that slab; and the slab: the one that holds the opening whose top is nearest the top of the stair.
+    pub fn stair_opening(&self, h: crate::Handle, headroom_mm: f64) -> Option<(crate::Handle, Vec<Vec2>)> {
+        let e = self.entity(h)?;
+        let (EntityKind::Insert(i), Some(st)) = (&e.kind, super::stair_of(e)) else { return None };
+        let top = self.level_elevation_mm(e) + st.elevation_mm + st.rise_mm;
+        let built = st.build();
+        let space = self.space(&crate::Space::Model)?;
+        let mut best: Option<(f64, crate::Handle, Vec<Vec2>)> = None;
+        for s in space.iter() {
+            let Some(p) = slab_of(s) else { continue };
+            let away = (self.level_elevation_mm(s) + p.elevation_mm - top).abs();
+            if away > st.rise_mm / 2.0 || best.as_ref().is_some_and(|b| b.0 <= away) {
+                continue;
+            }
+            let low = st.rise_mm - p.thickness_mm - headroom_mm;
+            let over = built.steps.iter().filter(|(_, z)| *z > low).flat_map(|(o, _)| o);
+            let (a, b) = over.fold((Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN)), |(a, b), v| {
+                (Vec2::new(a.x.min(v.x), a.y.min(v.y)), Vec2::new(b.x.max(v.x), b.y.max(v.y)))
+            });
+            if a.x >= b.x || a.y >= b.y {
+                continue;
+            }
+            let ring = [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)].map(|v| block_to_world(i, v / st.units.mm_per_unit)).to_vec();
+            if self.slab_contains(s.handle, &ring) {
+                best = Some((away, s.handle, ring));
+            }
+        }
+        best.map(|(_, h, ring)| (h, ring))
     }
 
     /// Adds slab `p` to `space`, its outline given in drawing coordinates.

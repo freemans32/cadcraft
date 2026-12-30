@@ -1687,6 +1687,36 @@ menu	View	视图
 	Design	设计
 	Ceiling Grid	吊顶网格
 	Stair	楼梯
+	Railing Opening	栏杆开口
+	Crossover	跨越平台
+	Walkway	检修走道
+	Platform	平台
+	Walkway Access	走道入口
+	Edit Walkway	编辑走道
+	Walkway Model	走道样板
+	Click the points of the path of the railing, then press Enter. Choose Slab instead to click in a slab: the railing goes around its edge, at its height.	单击栏杆路径的各点，然后按 Enter。或选择 Slab 并在楼板内单击：栏杆沿楼板边缘并按其标高布置。
+	Choose Fill for rails, upright bars, a mesh, cables, a perforated sheet or glass; Height for its height.	选择 Fill 可设置横杆、立杆、网片、钢索、穿孔板或玻璃；选择 Height 可设置高度。
+	In Properties change the tubes, the posts, the toe board, how it is fixed (base plates, edge of the floor, counterweights), the finish and the openings.	在特性中更改管材、立柱、踢脚板、固定方式（底板、楼板边缘、配重）、饰面和开口。
+	The railings, their posts, gates and toe boards are counted in the Structure Takeoff.	栏杆及其立柱、门和踢脚板计入结构工程量。
+	Click on the railing where the opening goes: the posts on its two sides are added.	在栏杆上单击开口位置：两侧会自动添加立柱。
+	Width sets its width; Kind closes it with a hinged gate, a sliding gate or a chain, or leaves it open.	Width 设置宽度；Kind 用平开门、推拉门或链条封闭，或保持敞开。
+	In Properties, with the railing selected, change each opening or take it away.	选中栏杆后，在特性中更改或移除每个开口。
+	Click the middle of the first riser, then a point in the direction of the way up. Shape chooses a straight, turning or spiral stair, Turn its side, Build what carries the steps.	单击第一级踢面的中点，再单击上行方向的一点。Shape 选择直跑、转折或螺旋楼梯，Turn 选择转向，Build 选择踏步的支承方式。
+	In Properties change the shape, the landings and the turning steps, the risers of each flight, the material of the steps and the railings.	在特性中更改形状、休息平台和扇形踏步、每跑级数、踏步材料和栏杆。
+	Open the slab above, in Properties, cuts the opening of the stair in the slab it climbs to, with 2 m of headroom.	特性中的“在上方楼板开洞”会在楼梯到达的楼板上切出洞口，保留 2 m 净高。
+	Click the duct, the pipe or the cable tray to go over: the crossover is laid square over it, wide and high enough. Free draws it by its two ends.	单击要跨越的风管、水管或电缆桥架：跨越平台会垂直布置在其上方，宽度和高度足够。Free 通过两端点绘制。
+	In Properties change its width, its height, the slope and the make of its stairs, its railing and its floor.	在特性中更改宽度、高度、楼梯坡度与构造、栏杆和铺板。
+	A line in Properties warns when a size is outside the usual guide marks. It blocks nothing, and the strength is not checked.	当尺寸超出常用参考范围时，特性中会显示提示。它不会阻止操作，也不校核强度。
+	Click the points of the middle of the walkway, at any angle, then press Enter. Height and Width set its sizes before the first point.	以任意角度单击走道中心线的各点，然后按 Enter。在第一点之前可用 Height 和 Width 设置尺寸。
+	In Properties choose the floor, the beams, what holds it up, the railing of each side, a width for each length and a height for each point.	在特性中选择铺板、梁、支承方式、每侧栏杆、每段宽度和每点高度。
+	The grips on the plan move its points; a length that climbs too much for a floor becomes steps.	平面上的夹点可移动各点；坡度过陡的一段会变为踏步。
+	The floor, the beams, the legs, the railings and the stairs are counted in the Structure Takeoff.	铺板、梁、支腿、栏杆和楼梯计入结构工程量。
+	Type a name in Keep these settings as to use them again on another walkway, in any drawing.	在“将这些设置保存为”中输入名称，即可在任何图形的其他走道上重复使用。
+	Click the corners of the platform, of any shape, then press Enter. Or choose Unit and click an air handling unit on the side where the platform goes.	单击任意形状平台的各角点，然后按 Enter。或选择 Unit，并在平台所在一侧单击空调机组。
+	In Properties choose the floor, the beams, what holds it up and the railing of each side.	在特性中选择铺板、梁、支承方式和每侧栏杆。
+	Click the edge of a walkway, a crossover or a platform where the way up goes: the railing opens there.	在走道、跨越平台或平台的边缘单击入口位置：栏杆会在该处打开。
+	Kind chooses a stair, a ladder with or without a cage, a ramp, a gate, a chain or a simple opening.	Kind 选择楼梯、带或不带护笼的爬梯、坡道、门、链条或简单开口。
+	In Properties, with the walkway selected, change each way up, its edge and its place, or take it away.	选中走道后，在特性中更改每个入口及其所在边缘和位置，或将其移除。
 	Railing	栏杆
 	Roof	屋顶
 	Edit Roof	编辑屋顶
@@ -1936,12 +1966,8 @@ menu	View	视图
 	Click the corners of the room, then press Enter. Or choose Walls and click inside a room closed by walls, or Room or Object.	点击房间的角点，然后按 Enter。或选择“墙体”并点击墙体围合的房间内部，或选择“房间”或“对象”。
 	In Properties type the tile (600x600, 600x1200…) and the height of the false ceiling.	在特性中输入面板规格（600x600、600x1200…）和吊顶高度。
 	The whole and cut tiles are counted in the Structure Takeoff; the tile centres are where a diffuser or a luminaire snaps.	整块和切割的面板计入结构统计；面板中心是风口或灯具的捕捉位置。
-	Click the middle of the first riser, then a point in the direction of the way up.	点击第一级踏步的中点，然后点击上行方向上的一点。
 	In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.	在特性中输入层高、最大踢面高、踏面宽和梯段宽度：踏步数随之得出。
 	The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).	标签会说明楼梯是否舒适：两倍踢面高加踏面宽在 600 至 650 mm 之间（Blondel 公式）。
-	Click the points of the path of the railing, then press Enter.	点击栏杆路径上的点，然后按 Enter。
-	In Properties type the height and the spacing of the posts.	在特性中输入高度和立柱间距。
-	The railings and their length are counted in the Structure Takeoff.	栏杆及其长度计入结构统计。
 	Click the points of the façade, then press Enter. The Height option sets its height.	点击立面上的点，然后按 Enter。“高度”选项设置其高度。
 	In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.	在特性中输入竖框和横框的间距以及框架厚度。
 	The panels, the mullions, the transoms and the area are counted in the Structure Takeoff.	面板、竖框、横框和面积计入结构统计。

@@ -62,6 +62,8 @@ pub struct LastUsed {
     pub slab: cmd::SlabLastUsed,
     /// CEILINGADD, STAIRADD and RAILADD: the tile, the heights and the sizes.
     pub design: cmd::DesignLastUsed,
+    /// The settings of walkways kept to use again, by name.
+    pub walk_models: Vec<(String, cadcraft_doc::WalkParams)>,
     /// COLUMNADD and BEAMADD: the section and the elevations.
     pub structure: cmd::StructLastUsed,
     /// DUCTACCESSORYADD's type.
@@ -116,6 +118,7 @@ impl Default for LastUsed {
             control: cmd::ControlLastUsed::default(),
             slab: cmd::SlabLastUsed::default(),
             design: cmd::DesignLastUsed::default(),
+            walk_models: Vec::new(),
             structure: cmd::StructLastUsed::default(),
             accessory: cmd::AccessoryLastUsed::default(),
             zone: cmd::ZoneLastUsed::default(),
