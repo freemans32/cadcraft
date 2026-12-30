@@ -32,6 +32,24 @@ simples points de départ, écrits **« à confirmer »** tant que l'utilisateur
 
 Pour un support en H, `rods` donne les deux montants, `SUPPORT_FOOT_MM` le côté du pied ; il est posé au zéro du niveau (le dessus du toit).
 
+## Les supports d'appareils (`STAND`)
+
+Un appareil posé en toiture porte un réglage `stand` (`UnitStand`) : groupe extérieur, CTA (sauf tourelle et extracteur de gaine), déshumidificateur,
+pompe, ballon, vase, bouteille, échangeur, chaudière.
+
+| Genre | Ce que c'est |
+|---|---|
+| Châssis sur pieds (`feet`) | des rails dans la longueur, une traverse à chaque rangée de pieds, un pied de 300 mm sous chaque croisement ; 400 mm de haut au départ |
+| Châssis pour toit incliné (`pitched`) | deux bras dans la pente, sur deux barres posées en travers du toit ; l'appareil reste de niveau, à 100 mm du toit côté haut au départ |
+
+- **Une seule hauteur** : l'altitude de l'appareil. Donner une hauteur au support règle l'altitude d'après la dalle ou le toit dessiné dessous
+  (`Drawing::decks`) ; changer l'altitude allonge les pieds. Un appareil déjà 150 à 1500 mm au-dessus du toit garde son altitude quand on lui met des pieds.
+- **La pente** et son côté sont lus sur le toit à la pose, puis gardés : après avoir déplacé ou tourné l'appareil, choisir de nouveau sa hauteur.
+- **Les raccords d'une CTA** montent avec elle ; une gaine ou un tuyau qui a sa propre altitude ne bouge pas.
+- **Espacement des pieds** : 2 m au départ, sans source lue, écrit « à confirmer ».
+- **Poids par pied** : le poids de l'appareil divisé par le nombre de pieds, sans le châssis ni le vent ni un centre de gravité décalé.
+- **La 3D** lit `Drawing::stand_of(h, &decks)` : barres, pieds avec la hauteur de ce qu'il y a dessous, dessous de l'appareil.
+
 ## Pas fait
 
 - La longueur des tiges : elle demande la hauteur du plafond au-dessus de chaque support.

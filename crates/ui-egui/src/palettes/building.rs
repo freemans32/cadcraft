@@ -522,7 +522,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         if row_tip(ui, crate::i18n::t("Supports"), crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod, a wall bracket or an H frame on two feet) every so far. They follow the run and are counted in the quantities."), Some("Supports"), false, thumbs::paint_supports) {
             start = Some("supports");
         }
-        if let Some(cmd) = iso_row(ui) {
+        if let Some(cmd) = stand_row(ui).or(iso_row(ui)) {
             start = Some(cmd);
         }
         if row_tip(ui, crate::i18n::t("Fabrication Pieces"), crate::i18n::t("Select ducts, or press Enter for all: each run gets a mark and its lengths, elbows and reducers a number, written on the plan and listed for the workshop."), Some("Fabrication Pieces"), false, thumbs::paint_pieces) {
@@ -1468,6 +1468,14 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
     ) {
         *start = Some("coldroom");
     }
+}
+
+/// The row of the stands of the units on a roof.
+fn stand_row(ui: &mut egui::Ui) -> Option<&'static str> {
+    let tip = crate::i18n::t(
+        "Select the outdoor units, the air handling units or the tanks laid on a roof, then Enter: each is put on a stand, on feet for a flat roof, or made for the slope of a pitched one. It follows the unit and is counted in the quantities.",
+    );
+    row_tip(ui, crate::i18n::t("Equipment Stands"), tip, Some("Equipment Stands"), false, thumbs::paint_stand).then_some("stand")
 }
 
 /// The row of the isometric view.

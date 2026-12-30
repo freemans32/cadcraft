@@ -374,6 +374,7 @@ mod stretch_pickfirst;
 mod stretch_select;
 mod stretch_window_ortho;
 mod structure;
+mod stand;
 mod supports;
 mod table_formulas;
 mod table_malformed_handle;

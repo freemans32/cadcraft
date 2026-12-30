@@ -442,6 +442,9 @@ pub struct PartParams {
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
     #[serde(default)]
     pub bottom_mm: Option<f64>,
+    /// What it stands on, laid on a roof; none on the ground, hung or on a wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stand: Option<super::UnitStand>,
     /// The insulation round a Y joint, a header or a manifold, mm: 0 when it is bare ([`PartKind::takes_insulation`]).
     #[serde(default)]
     pub insulation_mm: f64,
@@ -485,6 +488,7 @@ impl PartParams {
             network: String::new(),
             label_height_mm: default_label_mm(),
             bottom_mm: None,
+            stand: None,
             insulation_mm: 0.0,
             units,
         }
@@ -494,6 +498,7 @@ impl PartParams {
         check_name("part", &self.name)?;
         check_label_height(self.label_height_mm)?;
         super::check_altitude(self.bottom_mm)?;
+        self.stand.map_or(Ok(()), |s| s.validate())?;
         self.units.validate()?;
         let side = |v: f64| v.is_finite() && (20.0..=MAX_PART_MM).contains(&v);
         if !(side(self.length_mm) && side(self.width_mm)) {
@@ -597,10 +602,13 @@ impl PartParams {
         if lag > 0.0 {
             pieces.push(HvacPiece { layer: "0|NET_DASH", kind: rect(0.0, 0.0, l / 2.0 + lag, w / 2.0 + lag) });
         }
+        let (size, stand) = ((self.length_mm, self.width_mm), self.stand.filter(|_| self.kind.takes_stand()));
+        pieces.extend(stand.iter().flat_map(|s| s.pieces(size, u)));
         let h = u.to_units(self.label_height_mm);
         let text = self.label_text();
         if !text.is_empty() {
-            pieces.push(HvacPiece { layer, kind: label(Vec2::new(0.0, -(lowest(self.kind, l, w) + lag + 1.1 * h)), h, text) });
+            let low = lowest(self.kind, l, w).max(stand.map_or(0.0, |s| w / 2.0 + u.to_units(s.beyond_mm(size))));
+            pieces.push(HvacPiece { layer, kind: label(Vec2::new(0.0, -(low + lag + 1.1 * h)), h, text) });
         }
         Ok(pieces)
     }

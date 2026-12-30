@@ -51,6 +51,8 @@ pub struct LastUsed {
     /// TRUNKINGADD's use and size.
     pub trunking: cmd::TrunkingLastUsed,
     pub supports: cmd::SupportsLastUsed,
+    /// STAND: the kind and the height.
+    pub stand: cmd::StandLastUsed,
     pub part: cmd::PartLastUsed,
     /// CABLEADD's circuit, use, section and protection; ELECDEVICEADD's type and circuit.
     pub cable: cmd::CableLastUsed,
@@ -107,6 +109,7 @@ impl Default for LastUsed {
             sprinkler: cadcraft_doc::SprinklerRule::default(),
             trunking: cmd::TrunkingLastUsed::default(),
             supports: cmd::SupportsLastUsed::default(),
+            stand: cmd::StandLastUsed::default(),
             part: cmd::PartLastUsed::default(),
             cable: cmd::CableLastUsed::default(),
             device: cmd::DeviceLastUsed::default(),

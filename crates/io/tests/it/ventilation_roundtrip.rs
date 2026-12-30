@@ -102,6 +102,7 @@ fn ducted() -> Drawing {
         hide_label: false,
         label_height_mm: 100.0,
         bottom_mm: None,
+        stand: Some(cadcraft_doc::UnitStand { spacing_mm: Some(1500.0), ..Default::default() }),
         units,
     };
     d.add_ahu(&Space::Model, Common::default(), &ahu, Vec2::ZERO, 0.0).expect("add unit");

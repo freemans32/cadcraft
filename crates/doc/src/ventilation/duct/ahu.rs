@@ -279,6 +279,9 @@ pub struct AhuParams {
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
     #[serde(default)]
     pub bottom_mm: Option<f64>,
+    /// What it stands on, laid on a roof; none on the ground, hung or on a wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stand: Option<super::super::UnitStand>,
     #[serde(default)]
     pub units: HvacUnits,
 }
@@ -512,6 +515,7 @@ impl AhuParams {
         }
         self.coils.validate()?;
         super::super::check_altitude(self.bottom_mm)?;
+        self.stand.map_or(Ok(()), |s| s.validate())?;
         if self.model.chars().count() > super::super::MAX_HVAC_NAME_CHARS || self.model.chars().any(char::is_control) {
             return Err(invalid(format!("A unit's model has at most {} characters, without control characters.", super::super::MAX_HVAC_NAME_CHARS)));
         }
@@ -564,8 +568,11 @@ impl AhuParams {
             _ => Vec2::new(0.0, half.y * 0.8),
         };
         pieces.push(HvacPiece { layer: by_block(AHU_LAYER), kind: label(code_at, h, self.kind.code().into()) });
+        let (size, stand) = ((self.width_mm, self.depth_mm), self.stand.filter(|_| self.kind.takes_stand()));
+        pieces.extend(stand.iter().flat_map(|s| s.pieces(size, self.units)));
         if !self.hide_label {
-            pieces.push(HvacPiece { layer: by_block(AHU_LAYER), kind: label(Vec2::new(0.0, -half.y - 1.2 * h), h, text) });
+            let beyond = self.units.to_units(stand.map_or(0.0, |s| s.beyond_mm(size)));
+            pieces.push(HvacPiece { layer: by_block(AHU_LAYER), kind: label(Vec2::new(0.0, -half.y - beyond - 1.2 * h), h, text) });
         }
         pieces.extend(self.port_marks(h));
         // The hoods on the collars of fresh and exhaust air, as a hood is drawn, turned to point out of each.

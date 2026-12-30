@@ -5812,6 +5812,35 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	Avant Entrée, Kind choisit le support et Spacing la plus grande distance entre deux supports, en mètres ; Delete les enlève.
 	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	Sans espacement tapé, une valeur de départ est utilisée et marquée « à confirmer » : la bonne vient du fabricant du support et de la norme.
 	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	Les supports appartiennent au tronçon : ils le suivent quand on le déplace, l'allonge ou change sa taille. Les Propriétés les modifient.
+	Equipment Stands	Supports d'appareils
+	Select the outdoor units, the air handling units or the tanks laid on a roof, then Enter: each is put on a stand, on feet for a flat roof, or made for the slope of a pitched one. It follows the unit and is counted in the quantities.	Sélectionnez les groupes extérieurs, les CTA ou les ballons posés en toiture, puis Entrée : chacun reçoit un châssis, sur pieds pour un toit plat, ou adapté à la pente d'un toit incliné. Le châssis suit l'appareil et est compté au métré.
+	Stand	Support
+	Frame on feet	Châssis sur pieds
+	Frame for a pitched roof	Châssis pour toit incliné
+	Foot of a frame	Pied de châssis
+	Height of the stand (mm)	Hauteur du support (mm)
+	Greatest spacing of feet (m)	Espacement maximal des pieds (m)
+	Slope of the roof (°)	Pente du toit (°)
+	Downhill side of the unit	Côté bas de la pente
+	Front	Avant
+	Back	Arrière
+	Weight on each foot, evenly shared	Poids par pied, réparti également
+	Select the units to put on a stand	Sélectionnez les appareils à poser sur un support
+	Enter the kind of stand	Entrez le type de support
+	Enter the height of the stand (mm)	Entrez la hauteur du support (mm)
+	Select the units first.	Sélectionnez d'abord les appareils.
+	No pitched roof is drawn under the unit: type its slope in Properties.	Aucun toit incliné n'est dessiné sous l'appareil : tapez sa pente dans les Propriétés.
+	The height of a stand is 100 to 5000 mm.	La hauteur d'un support est de 100 à 5000 mm.
+	The slope under a stand is 0 to 60 degrees.	La pente sous un support est de 0 à 60 degrés.
+	Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.	Sélectionnez les appareils posés en toiture, puis Entrée : chacun est mis sur un châssis à pieds, et son altitude est réglée d'après le toit dessiné dessous.
+	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Pitched avec Kind avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
+	Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.	Height est la distance du toit au dessous de l'appareil ; Delete enlève le support et repose l'appareil.
+	Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.	Les Propriétés donnent le poids par pied quand le poids de l'appareil est renseigné : vérifiez-le avec le fabricant du support et avec la toiture.
+	The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.	Les gaines et les tuyaux qui ont leur propre altitude ne montent pas avec l'appareil : changez aussi la leur.
+echo	Current settings: Kind = {a}, Height = {b} mm	Paramètres courants : Type = {a}, Hauteur = {b} mm
+echo	{a} stand(s) changed.	{a} support(s) modifié(s).
+echo	Heaviest foot: {a} kg, the weight evenly shared.	Pied le plus chargé : {a} kg, poids réparti également.
+echo	{a} object(s) take no stand.	{a} objet(s) ne prennent pas de support.
 	HVAC Quantities counts them by kind, size and spacing.	Le métré les compte par type, taille et espacement.
 echo	Current settings: Kind = {a}, Spacing = {b} m	Paramètres courants : Type = {a}, Espacement = {b} m
 echo	Current settings: Kind = {a}, Spacing = starting value, to be confirmed	Paramètres courants : Type = {a}, Espacement = valeur de départ, à confirmer

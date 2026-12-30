@@ -127,6 +127,7 @@ pub const NO_FILES: &[&str] = &[
     "projectsteps",
     "pipecircuit",
     "altitudefill",
+    "stand",
     "supports",
     "wallholes",
     "phaseexisting",
