@@ -27,7 +27,7 @@ use cadcraft_doc::{
     PipeRiserParams, RiserParams,
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
     ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pergola_of, pipe_riser_of,
-    pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, wall_of,
+    pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, walk_of, wall_of,
 };
 use cadcraft_geom::{point_in_polygon, Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -66,6 +66,8 @@ pub struct Tri {
     pub part: Handle,
     /// What it is made of in the realistic style, by number ([`crate::finish::finish`]); 0: its colour.
     pub finish: u8,
+    /// The openings of a grating, a mesh or a perforated sheet, and the way its bars go (`metalwork::covers`); 0: it is whole.
+    pub open: [u8; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +105,8 @@ pub struct Scene {
     loose: OnceLock<Vec<Seg>>,
     /// The finish the next faces take.
     pub(crate) brush: u8,
+    /// The [`Tri::open`] the next faces take.
+    pub(crate) pierced: [u8; 2],
 }
 
 impl Default for Scene {
@@ -120,6 +124,7 @@ impl Default for Scene {
             sun_at: None,
             loose: OnceLock::new(),
             brush: 0,
+            pierced: [0, 0],
         }
     }
 }
@@ -1005,7 +1010,7 @@ impl Scene {
 
     pub(crate) fn tri(&mut self, p: [Vec3; 3], rgb: Rgb, handle: Handle) {
         if !self.full() {
-            self.tris.push(Tri { p, rgb, handle, part: Handle::default(), finish: self.brush });
+            self.tris.push(Tri { p, rgb, handle, part: Handle::default(), finish: self.brush, open: self.pierced });
         }
     }
 
@@ -1244,25 +1249,13 @@ impl Scene {
             self.cable(&p, (a, b), (&looks.drops, &looks.units, &lie, lay), mm, (k, h));
         } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
-            self.brush = of("concrete");
-            self.flight(&st, &world, (k, h));
+            self.metalwork(&st.metalwork(), st.units, &world, (k, h));
         } else if let Some(r) = rail_of(e) {
-            self.brush = of("steel");
-            let su = |v: f64| r.units.to_units(v);
-            // Upright posts, each from its own foot, and rails that follow the slope.
-            let (high, p) = (su(r.height_mm), su(r.post_mm) / 2.0);
-            for (c, foot) in r.post_feet() {
-                let ring: Vec<Vec2> = [(-p, -p), (p, -p), (p, p), (-p, p)].iter().map(|&(x, y)| world(c + Vec2::new(x, y))).collect();
-                self.prism(&ring, &[], su(foot), su(foot) + high, k, h);
+            if let Some(work) = r.build() {
+                self.metalwork(&work.work, r.units, &world, (k, h));
             }
-            let w = su(r.rail_mm).max(2.0 * p);
-            for s in r.path_feet().windows(2) {
-                // The handrail on top, two rails under it.
-                for (up, wide) in [(high - w / 2.0, w), (high / 3.0, w * 0.5), (high * 2.0 / 3.0, w * 0.5)] {
-                    let at = |(c, foot): (Vec2, f64)| world(c).to3(su(foot) + up);
-                    self.bar(at(s[0]), at(s[1]), wide, (k, h));
-                }
-            }
+        } else if let Some(w) = walk_of(e) {
+            self.metalwork(&w.metalwork(), w.units, &world, (k, h));
         } else if let Some(q) = equipment_of(e) {
             Kit { scene: self, place: &world, z0: equipment_low(&q), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {
@@ -1604,7 +1597,7 @@ impl Scene {
         for c in looks.grid(floor).map(Grid::inside).unwrap_or_default() {
             let c = c.map(|p| p.to3(z));
             for p in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
-                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), part: Handle::default(), finish: looks.usual(looks.underfoot(floor)) });
+                self.floors.push(Tri { p, rgb: LIGHT_GREY, handle: Handle::default(), part: Handle::default(), finish: looks.usual(looks.underfoot(floor)), open: [0, 0] });
             }
         }
     }
@@ -1620,7 +1613,7 @@ impl Scene {
         let finish = chosen.unwrap_or_else(|| looks.usual(looks.underfoot(floor_of(d, e))));
         let outline: Vec<Vec2> = r.outline.iter().map(|p| place.to_world(*p)).collect();
         for t in triangulate_evenodd(&[outline]).as_chunks::<3>().0 {
-            self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, part: Handle::default(), finish });
+            self.floors.push(Tri { p: t.map(|p| p.to3(z)), rgb: LIGHT_GREY, handle: e.handle, part: Handle::default(), finish, open: [0, 0] });
         }
     }
 

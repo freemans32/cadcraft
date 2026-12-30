@@ -5,7 +5,7 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use cadcraft_doc::{
-    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeMaterial, PipeParams, PipeService, RiserParams, RiserSize, StairParams,
+    CableParams, DuctElbow, DuctParams, DuctShape, Handle, InsulationSide, PipeMaterial, PipeParams, PipeService, RiserParams, RiserSize,
     StructParams, TrunkingParams,
 };
 use cadcraft_geom::{Vec2, Vec3};
@@ -28,8 +28,6 @@ const MAX_RINGS: usize = 200;
 const PAIR_GAP_MM: f64 = 20.0;
 /// What a cable looks like it is across, mm.
 pub(crate) const CABLE_MM: f64 = 16.0;
-/// The slab under a flight of stairs, mm.
-const STAIR_SLAB_MM: f64 = 150.0;
 
 /// A place on a run: a point of its axis, how its section is scaled there, how far it is moved across and up, and
 /// how far along the run it goes for each unit across (0: cut square).
@@ -384,42 +382,6 @@ impl Scene {
         for j in 0..lines {
             let x = -half + 2.0 * half * (j as f64 + 0.5) / lines as f64;
             self.upright(foot + dir * x + side * u(CABLE_MM / 2.0), (low, top), &section, "", (k, h));
-        }
-    }
-
-    /// A flight of stairs: its steps on a slab that slopes with them. The last riser is the floor above.
-    pub(crate) fn flight(&mut self, st: &StairParams, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, Handle)) {
-        let su = |v: f64| st.units.to_units(v);
-        let (going, riser, foot, half) = (su(st.going_mm), su(st.riser_mm()), su(st.elevation_mm), su(st.width_mm / 2.0));
-        let thick = su(STAIR_SLAB_MM) * riser.hypot(going) / going.max(1e-9);
-        let under = |j: usize| foot + (j as f64 * riser - thick).max(0.0);
-        let rgb = k.face();
-        let at = |j: usize, y: f64, z: f64| world(Vec2::new(j as f64 * going, y)).to3(z);
-        let across = |a: (usize, f64), b: (usize, f64)| [at(a.0, -half, a.1), at(a.0, half, a.1), at(b.0, half, b.1), at(b.0, -half, b.1)];
-        let last = st.risers().saturating_sub(1);
-        self.brush = of("concrete");
-        for j in 0..last {
-            let (low, top) = (foot + j as f64 * riser, foot + (j + 1) as f64 * riser);
-            self.quad(across((j, low), (j, top)), rgb, h);
-            self.quad(across((j, top), (j + 1, top)), rgb, h);
-            self.quad(across((j, under(j)), (j + 1, under(j + 1))), rgb, h);
-            for y in [-half, half] {
-                self.quad([at(j, y, under(j)), at(j + 1, y, under(j + 1)), at(j + 1, y, top), at(j, y, top)], rgb, h);
-                self.seg(at(j, y, low), at(j, y, top), k, h);
-                self.seg(at(j, y, top), at(j + 1, y, top), k, h);
-                self.seg(at(j, y, under(j)), at(j + 1, y, under(j + 1)), k, h);
-            }
-            for (i, z) in [(j, low), (j, top)] {
-                self.seg(at(i, -half, z), at(i, half, z), k, h);
-            }
-        }
-        let top = foot + last as f64 * riser;
-        self.quad(across((last, under(last)), (last, top)), rgb, h);
-        for z in [under(last), top] {
-            self.seg(at(last, -half, z), at(last, half, z), k, h);
-        }
-        for y in [-half, half] {
-            self.seg(at(last, y, under(last)), at(last, y, top), k, h);
         }
     }
 

@@ -12,6 +12,7 @@ mod glazing;
 mod heaters;
 mod holes;
 mod lift;
+mod metalwork;
 mod light;
 mod mounts;
 mod runs;

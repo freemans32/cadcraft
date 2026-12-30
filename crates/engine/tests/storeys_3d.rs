@@ -929,3 +929,24 @@ fn an_h_frame_stands_on_the_roof_slab_under_it() {
     let (ground, roof) = (lowest(false), lowest(true));
     assert!(ground.abs() < 1.0 && (roof - 800.0).abs() < 1.0, "{ground} {roof}");
 }
+
+/// Crossovers, platforms and stairs are drawn, and the openings of a grated floor are openings.
+#[test]
+fn walkways_and_stairs_are_drawn_and_a_grating_is_open() {
+    for (cmd, args) in [
+        ("platformadd", json!({"points": [[0, 0], [4000, 0], [4000, 3000], [0, 3000]]})),
+        ("walkwayadd", json!({"points": [[0, 0], [6000, 0], [6000, 4000]], "railing": {"fill": "mesh"}})),
+        ("stairadd", json!({"at": [0, 0], "shape": "quarter", "winders": 3, "build": "sides", "tread": "wood", "railLeft": true})),
+    ] {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        s.execute(cmd, &args).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let (lo, hi) = scene.bounds().unwrap();
+        assert!(hi.x - lo.x > 500.0 && hi.z - lo.z > 500.0, "{cmd}: {lo:?} {hi:?}");
+        if cmd == "platformadd" {
+            assert!(scene.tris.iter().any(|t| t.open[0] != 0), "its floor is pierced");
+        }
+    }
+}

@@ -215,9 +215,12 @@ pub fn render_styled(scene: &Scene, cam: &Camera, width: u32, height: u32, backg
     let none: &[Tri] = &[];
     let faces = [if style == Style::Wireframe { none } else { &scene.tris }, if real { &scene.floors } else { none }];
     let (solid, glass) = eye.flats(faces, real);
-    let (depth, ids) = nearest(&solid, w, h);
-    let mut f = Frame { width: w, height: h, rgba: vec![255; w as usize * h as usize * 4], pick: vec![None; depth.len()], depth };
     let tri = |id: u32| faces[0].get(id as usize).or_else(|| faces[1].get((id as usize).checked_sub(faces[0].len())?));
+    // Gratings and meshes are laid after the rest, pixel by pixel where they have matter.
+    let (open, solid): (Vec<Flat>, Vec<Flat>) = solid.into_iter().partition(|f| tri(f.id).is_some_and(|t| t.open[0] != 0));
+    let (mut depth, mut ids) = nearest(&solid, w, h);
+    eye.pierce(&open, &tri, scene.mm_per_unit, w, (&mut depth, &mut ids));
+    let mut f = Frame { width: w, height: h, rgba: vec![255; w as usize * h as usize * 4], pick: vec![None; depth.len()], depth };
     if real {
         crate::light::shade(scene, &eye, &ids, &tri, &mut f);
         f.glaze(&glass, &tri);
@@ -395,6 +398,34 @@ impl Eye {
         let shown = |(_, t): &(usize, &Tri)| !(split && t.finish == crate::finish::PLAN_MARK);
         let all = faces[0].par_iter().chain(faces[1].par_iter()).enumerate().with_min_len(4096).filter(shown);
         all.flat_map_iter(|x| one(x).into_iter().flatten()).partition(|f| !clear(f))
+    }
+}
+
+impl Eye {
+    fn pierce<'a>(&self, open: &[Flat], tri: &(impl Fn(u32) -> Option<&'a Tri> + Sync), mm: f64, w: u32, (depth, ids): (&mut [f64], &mut [u32])) {
+        if open.is_empty() {
+            return;
+        }
+        let h = (depth.len() / w.max(1) as usize) as u32;
+        let size = band(w, h);
+        depth.par_chunks_mut(size).zip(ids.par_chunks_mut(size)).enumerate().for_each(|(k, (ds, is))| {
+            let (first, end) = rows(k, size, ds.len(), w);
+            cover(open, w, (first, end), |id, i0, i1, mut z, dz| {
+                let (Some(ds), Some(is), Some(t)) = (ds.get_mut(i0..i1), is.get_mut(i0..i1), tri(id)) else { return };
+                let n = (t.p[1] - t.p[0]).cross(t.p[2] - t.p[0]).normalized();
+                for (j, (d, i)) in ds.iter_mut().zip(is).enumerate() {
+                    if z >= *d {
+                        let at = i0 + j;
+                        let (x, y) = (at % w as usize, first as usize + at / w as usize);
+                        let p = self.point(x as f64 + 0.5, y as f64 + 0.5, z) * mm;
+                        if crate::metalwork::covers(t.open, p, n, self.pixel(z) * mm, (x, y)) {
+                            (*d, *i) = (z, id);
+                        }
+                    }
+                    z += dz;
+                }
+            });
+        });
     }
 }
 
