@@ -4009,6 +4009,8 @@ echo	{layers} layer(s) and {pipes} pipe(s) redrawn.	{layers} calque(s) et {pipes
 	Enter the overhang (mm)	Entrez le débord de toit (mm)
 	Requires an overhang of 0 to 5000 mm.	Il faut un débord de 0 à 5000 mm.
 	Use it for every drawing I open	L'utiliser pour chaque dessin que j'ouvre
+	A drawing that already holds CADCraft objects keeps its own unit.	Un dessin qui contient déjà des objets CADCraft garde son unité.
+	The drawing's unit was replaced by the one you chose for every drawing (Format > Units).	L'unité du dessin a été remplacée par celle que vous avez choisie pour tous les dessins (Format > Unités).
 	Line {n}: section or cable (3G1.5, 2x0.75…)	Ligne {n} : section ou câble (3G1.5, 2x0.75…)
 	Line {n}: colour (#rrggbb)	Ligne {n} : couleur (#rrggbb)
 	Line {n}: colour	Ligne {n} : couleur
