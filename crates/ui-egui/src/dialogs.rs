@@ -383,7 +383,8 @@ fn units(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             pick(ui, "units_insunits", ins, &names);
             ui.end_row();
             ui.label("");
-            ui.checkbox(&mut keep, crate::tl!("Use it for every drawing I open"));
+            ui.checkbox(&mut keep, crate::tl!("Use it for every drawing I open"))
+                .on_hover_text(crate::tl!("A drawing that already holds CADCraft objects keeps its own unit."));
             ui.end_row();
             ui.strong(crate::tl!("Sample output"));
             ui.end_row();

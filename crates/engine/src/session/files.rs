@@ -27,6 +27,9 @@ impl DocState {
     }
 }
 
+/// Said when a drawing that is opened takes the unit chosen for every drawing.
+const UNIT_REPLACED: &str = "The drawing's unit was replaced by the one you chose for every drawing (Format > Units).";
+
 impl Session {
     /// Append a new untitled drawing (`DrawingN`, metric or imperial default view), end a running command, make it active, bump the document epoch and return its index.
     pub fn new_drawing(&mut self, metric: bool) -> usize {
@@ -68,7 +71,9 @@ impl Session {
     /// changes the drawing next (RECOVER) and says it, if still true, afterwards.
     pub(crate) fn open_drawing_unsaid(&mut self, d: Drawing, title: &str, path: Option<String>, zoom_on_open: bool) -> usize {
         let mut st = DocState::new(d, title, path);
-        self.apply_default_insunits(&mut st);
+        if self.apply_default_insunits(&mut st) {
+            self.echo(UNIT_REPLACED);
+        }
         st.zoom_on_open = zoom_on_open;
         // The first pick or snap in a large drawing found no spatial index and built it then,
         // freezing the window for a second or more: start it now, beside the rest of opening
@@ -110,13 +115,16 @@ impl Session {
         self.active
     }
 
-    /// Gives a drawing that is opened or made the unit the user chose to be used every time (INSUNITS 0 to 24), when there is one.
-    fn apply_default_insunits(&self, st: &mut DocState) {
-        if let Some(u) = self.default_insunits.filter(|u| (0..=24).contains(u))
-            && st.doc.header.i64("INSUNITS", 1) != u
-        {
-            std::sync::Arc::make_mut(&mut st.doc).header.set_i64("INSUNITS", u);
+    /// Gives a drawing that is opened or made the unit the user chose to be used every time (INSUNITS 0 to 24), when there is one; returns
+    /// whether its unit changed. A drawing that holds objects made here keeps its own: their sizes are in millimetres and their places in its
+    /// unit, so another unit would draw them larger or smaller where they stand.
+    fn apply_default_insunits(&self, st: &mut DocState) -> bool {
+        let Some(u) = self.default_insunits.filter(|u| (0..=24).contains(u) && st.doc.header.i64("INSUNITS", 1) != *u) else { return false };
+        if st.doc.model.iter().chain(st.doc.layouts.iter().flat_map(|l| l.entities.iter())).any(|e| cmd::made_here(e)) {
+            return false;
         }
+        std::sync::Arc::make_mut(&mut st.doc).header.set_i64("INSUNITS", u);
+        true
     }
 
     /// Refit the Model tab of drawing `i` when it opened on extents. The extents
