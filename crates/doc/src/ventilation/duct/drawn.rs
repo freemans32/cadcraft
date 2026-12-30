@@ -54,7 +54,10 @@ impl DuctParams {
                 (Some(sh), _) => self.units.to_units(sh.far_mm[0].max(sh.far_mm[1])).clamp(0.0, room),
                 (None, Some(mm)) => self.units.to_units(mm).min(room),
                 (None, None) => {
-                    { ((r0 - r).abs() + self.units.to_units(red.across_mm).abs()) / REDUCER_HALF_ANGLE_DEG.to_radians().tan() }.min(0.4 * room)
+                    // Its underside is level: all of a difference in height is on its top.
+                    let tall = red.from_size.map_or(0.0, |s| self.units.to_units(s.height_mm() - super::super::run_heights::section(self).1).abs());
+                    let wide = (r0 - r).abs() + self.units.to_units(red.across_mm).abs();
+                    (wide.max(tall) / REDUCER_HALF_ANGLE_DEG.to_radians().tan()).min(0.4 * room)
                 }
             };
             (r0, len, red.at_end)
@@ -347,10 +350,8 @@ impl DuctParams {
     }
 
     /// The cut on the slant at an end as seen from above, degrees: what was asked, but 0 where an elbow or a cone is, and for an end cut downwards.
-    pub(super) fn cut_at(&self, at_end: bool, cone: Option<(f64, f64, bool)>) -> f64 {
-        let trim = if at_end { self.trim_end_mm } else { self.trim_start_mm };
-        let cut = self.cut_deg[usize::from(at_end)];
-        if trim > 0.0 || cone.is_some_and(|c| c.2 == at_end) || self.cut_down[usize::from(at_end)] { 0.0 } else { cut }
+    pub(super) fn cut_at(&self, at_end: bool) -> f64 {
+        if self.cut_down[usize::from(at_end)] { 0.0 } else { self.cut_drawn_deg(at_end) }
     }
 
     /// How much shorter the side at `sign` (+1 or -1 across) is than the square end, drawing units, for a cut of `cut` degrees on a run of half-width `r`.
@@ -385,7 +386,7 @@ impl DuctParams {
         let cone = self.cone(r);
         let mut pieces = Vec::new();
         for (on, x, at_end) in [(self.cap_start, 0.0, false), (self.cap_end, self.length, true)] {
-            if !on || self.cut_at(at_end, cone) != 0.0 || self.mesh_end_mm(at_end).is_some() {
+            if !on || self.cut_at(at_end) != 0.0 || self.mesh_end_mm(at_end).is_some() {
                 continue;
             }
             let half = match cone {
@@ -464,10 +465,10 @@ impl DuctParams {
                 }
                 let (mut s, mut e) = (s, e);
                 if k == 0 {
-                    s += Self::cut_back(self.cut_at(false, cone), sign, r);
+                    s += Self::cut_back(self.cut_at(false), sign, r);
                 }
                 if k + 1 == solid.len() {
-                    e -= Self::cut_back(self.cut_at(true, cone), sign, r);
+                    e -= Self::cut_back(self.cut_at(true), sign, r);
                 }
                 pts.extend(self.side_points(s, e.max(s), sign * r));
                 if let (Some((r0, _, true)), true) = (cone, k + 1 == solid.len()) {
@@ -498,7 +499,7 @@ impl DuctParams {
         }
         // The end line of a cut on the slant, from the one side's end to the other's.
         for at_end in [false, true] {
-            let cut = self.cut_at(at_end, cone);
+            let cut = self.cut_at(at_end);
             if cut != 0.0 {
                 let x = |sign: f64| if at_end { self.length - Self::cut_back(cut, sign, r) } else { Self::cut_back(cut, sign, r) };
                 pieces.push(HvacPiece { layer, kind: EntityKind::Line(Line { a: v3(Vec2::new(x(1.0), r)), b: v3(Vec2::new(x(-1.0), -r)) }) });

@@ -171,7 +171,7 @@ impl DuctParams {
         }
         if let (Some(r), Some((_, len, at_end))) = (self.reducer, self.cone(self.units.to_units(self.plan_width_mm()) / 2.0)) {
             let (from_mm, to_mm) = if at_end { (s1, s1 + len * mm) } else { (s0 - len * mm, s0) };
-            out.push(PieceCut { detail: format!("{:.0} / {}", r.from_mm, self.size_label()), ..cut(PieceKind::Reducer, from_mm, to_mm) });
+            out.push(PieceCut { detail: format!("{} / {}", r.from_label(), self.size_label()), ..cut(PieceKind::Reducer, from_mm, to_mm) });
         }
         // The changes of level inside the run, then the lengths between them, cut at the joints.
         let jogs = self.jogs.iter().map(|j| (j.elbows_mm()[0], j.elbows_mm()[3], j.shift_mm, true));

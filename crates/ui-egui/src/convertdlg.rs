@@ -914,13 +914,14 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let tool = crate::detach::Tool {
         key: "convert",
         title: crate::tl!("Convert Existing Drawing").to_string(),
-        size: vec2(820.0, 560.0),
+        size: vec2(820.0, 585.0),
         raise: false,
         scroll: false,
     };
     crate::detach::show(&mut app.detached, ctx, tool, open_flag, |ui| {
         step = step.or(crate::stepsline::line(ui, &steps, crate::stepsline::Step::Plan));
         let tab_before = st.tab;
+        ui.label(RichText::new(crate::tl!("Beta tool, with plenty of room for improvement: check and correct the result.")).color(warn));
         ui.horizontal(|ui| {
             ui.selectable_value(&mut st.tab, Tab::Auto, crate::tl!("Automatic conversion"));
             if ui.selectable_label(st.tab != Tab::Auto, crate::tl!("Set in detail")).clicked() && st.tab == Tab::Auto {

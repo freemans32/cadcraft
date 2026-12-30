@@ -1481,7 +1481,9 @@ fn a_duct_drawn_on_a_collar_with_a_size_has_its_cone_at_once_and_follows_the_col
     let reducer = |s: &Session| duct_of(s.doc().unwrap().entity(hd(&r["handles"][0])).unwrap()).unwrap().reducer.map(|r| r.from_mm);
     assert_eq!(reducer(&s), Some(1500.0), "the 1500 mm collar and the 1000 mm duct: a cone, without sizing");
     s.execute("ahuedit", &json!({"handle": ahu.0.hex(), "portSizes": [null, null, "1000x300", null]})).unwrap();
-    assert_eq!(reducer(&s), None, "as wide as the collar now");
+    assert_eq!(reducer(&s), Some(1000.0), "as wide as the collar now, but not as high");
+    s.execute("ahuedit", &json!({"handle": ahu.0.hex(), "portSizes": [null, null, "1000x200", null]})).unwrap();
+    assert_eq!(reducer(&s), None, "the size of the collar");
     s.execute("ahuedit", &json!({"handle": ahu.0.hex(), "portSizes": [null, null, "800x300", null]})).unwrap();
     assert_eq!(reducer(&s), Some(800.0));
 }
@@ -2318,4 +2320,27 @@ fn an_end_of_a_duct_is_cut_downwards_with_a_mesh_and_made_square_again() {
     s.execute("ductedit", &json!({"handles": [h], "cutEndWay": "down"})).unwrap();
     assert!(end(&s).is_some(), "a square end asked to open downwards gets a slant");
     assert!(s.execute("ductedit", &json!({"handles": [h], "cutEndWay": "up"})).is_err());
+}
+
+#[test]
+fn an_end_is_cut_as_far_as_the_elbow_before_it_and_no_further() {
+    let mut s = metric();
+    let hs = s
+        .execute("ductadd", &json!({"points": [[0, 0], [2500, 0], [2500, -1500]], "width": 800, "height": 400, "air": "exhaust"}))
+        .unwrap()["handles"]
+        .clone();
+    let last = hs[1].clone();
+    let duct = |s: &Session| cadcraft_doc::duct_of(s.doc().unwrap().entity(hd(&last)).unwrap()).unwrap();
+    let p = duct(&s);
+    let straight = p.length - p.trim_start_mm;
+    assert!(p.trim_start_mm > 0.0 && p.length / 2.0 < 800.0 && straight > 800.0, "a slant longer than half the run, in what the elbow leaves");
+    s.execute("ductedit", &json!({"handles": [last], "cutEnd": 45})).unwrap();
+    assert!((duct(&s).cut_drawn_deg(true) - 45.0).abs() < 1e-6);
+    let e = s.execute("ductedit", &json!({"handles": [last], "cutEnd": 60})).unwrap_err().to_string();
+    assert!(e.contains("straight part"), "{e}");
+    // Made wider since, the duct keeps an end cut within its straight part.
+    let wide = cadcraft_doc::DuctParams { width_mm: 1200.0, ..duct(&s) };
+    let deg = wide.cut_drawn_deg(true);
+    assert!(deg > 0.0 && deg < 45.0 && 1200.0 * deg.to_radians().tan() <= straight + 1e-6, "{deg}");
+    wide.generate(false).unwrap();
 }

@@ -50,6 +50,13 @@ impl RiserSize {
         }
     }
 
+    pub fn height_mm(self) -> f64 {
+        match self {
+            RiserSize::Round { diameter_mm } => diameter_mm,
+            RiserSize::Rectangular { height_mm, .. } => height_mm,
+        }
+    }
+
     /// The size as written on the plan: "Ø200" or "400×250".
     pub fn label(self) -> String {
         match self {

@@ -720,7 +720,7 @@ impl crate::Drawing {
                 add_count(fittings, "Sleeve", &p.size_label(), None);
             }
             if let Some(r) = &p.reducer {
-                add_count(fittings, "Reducer", &format!("{:.0} / {}", r.from_mm, p.size_label()), None);
+                add_count(fittings, "Reducer", &format!("{} / {}", r.from_label(), p.size_label()), None);
             }
         }
         for (air, flexible, acoustic_mm, section, altitude_m, length_m, area_m2, weight_kg) in ducts {
