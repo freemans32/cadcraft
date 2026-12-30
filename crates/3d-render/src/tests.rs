@@ -1070,7 +1070,7 @@ fn a_duct_has_its_slanted_ends_and_its_reducer_set_by_hand() {
     assert!((left.1 - right.1 - 400.0 * 30.0_f64.to_radians().tan()).abs() < 1.0 && (left.1 - 4000.0).abs() < 1.0, "{left:?} {right:?}");
     for at_end in [false, true] {
         let shape = ReducerShape { near_mm: [0.0, 100.0], far_mm: [500.0, 700.0], near_across_mm: [40.0, 0.0], far_across_mm: [0.0, 0.0] };
-        let reducer = Some(DuctReducer { from_mm: 600.0, at_end, across_mm: 0.0 });
+        let reducer = Some(DuctReducer { from_mm: 600.0, at_end, across_mm: 0.0, from_size: None });
         let p = DuctParams { reducer, reducer_shape: Some(shape), length: 4000.0, ..duct.clone() };
         let corners = p.reducer_corners().unwrap();
         let all = seen(p);

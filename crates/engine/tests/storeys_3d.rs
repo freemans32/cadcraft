@@ -4,7 +4,7 @@
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, set_io, set_write_as};
 use cadcraft_engine::doc::{EntityKind, HVal, HvacUnits};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
@@ -300,7 +300,7 @@ fn a_rectangular_reducer_takes_the_height_of_the_duct_it_meets() {
     let d = s.doc_mut().unwrap();
     let (h, mut p) =
         d.model.iter().find(|e| format!("{:X}", e.handle.0) == small).and_then(|e| Some((e.handle, cadcraft_engine::doc::duct_of(e)?))).unwrap();
-    (p.reducer, p.trim_start_mm) = (Some(cadcraft_engine::doc::DuctReducer { from_mm: 600.0, at_end: false, across_mm: 0.0 }), 0.0);
+    (p.reducer, p.trim_start_mm) = (Some(cadcraft_engine::doc::DuctReducer { from_mm: 600.0, at_end: false, across_mm: 0.0, from_size: None }), 0.0);
     d.regenerate_duct(h, &p).unwrap();
     let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
     let span = |mine: bool| {
@@ -774,5 +774,59 @@ fn a_duct_end_cut_downwards_opens_towards_the_ground_behind_a_mesh() {
         assert!(reach(high) > reach(low) + 100.0, "{size}: the top goes further, {} {}", reach(high), reach(low));
         let made = |name: &str| scene.tris.iter().any(|t| t.finish == cadcraft_3d_render::finish::of(name) && t.p.iter().all(|p| p.x > 3700.0));
         assert!(made("dark") && made("galvanised"), "{size}: a mesh in front of the dark");
+    }
+}
+
+fn unit_with(s: &mut Session, kind: &str, edit: Value) -> (Value, cadcraft_engine::doc::AhuParams) {
+    let h = s.execute("ahuadd", &json!({"at": [0, 0], "type": kind, "height": 1800})).unwrap()["handle"].clone();
+    let mut edit = edit;
+    edit["handle"] = h.clone();
+    s.execute("ahuedit", &edit).unwrap();
+    let unit = s.doc().unwrap().model.iter().find_map(|e| cadcraft_engine::doc::ahu_of(e)).unwrap();
+    (h, unit)
+}
+
+/// The rain hood of a unit starts from the underside of the connection of its air, whichever that is.
+#[test]
+fn a_hood_stands_on_the_connection_of_its_air() {
+    for air in ["fresh", "exhaust"] {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        let levels = [0.2, 0.4, 0.9, 1.1];
+        let (h, unit) = unit_with(&mut s, "stackedDoubleFlow", json!({"portSizes": ["400x300", "400x300", "400x300", "400x300"], "portLevels": levels}));
+        let points = |s: &Session| cadcraft_3d_render::Scene::of_model(s.doc().unwrap()).tris.iter().map(|t| t.p).collect::<Vec<_>>();
+        let far = points(&s).iter().flatten().map(|p| p.x.abs()).fold(0.0, f64::max);
+        s.execute("ahuedit", &json!({"handle": h, "hoods": "standard", "hoodAir": air})).unwrap();
+        // What reaches further than the unit did without it is the hood.
+        let hood: Vec<_> = points(&s).into_iter().filter(|t| t.iter().any(|p| p.x.abs() > far + 1.0)).flatten().collect();
+        let low = hood.iter().map(|p| p.z).fold(f64::MAX, f64::min);
+        let k = unit.roles().iter().position(|r| format!("{r:?}").eq_ignore_ascii_case(air)).unwrap();
+        assert!((low - levels[k] * 1000.0).abs() < 1.0, "{air}: on the connection at {}, not {low}", levels[k]);
+    }
+}
+
+/// The cone of a duct on a connection starts with the whole section of that connection, at its height.
+#[test]
+fn a_reducer_starts_over_the_whole_of_its_connection() {
+    for levels in [json!([0.3, 0.3]), json!([])] {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        let (_, unit) = unit_with(&mut s, "supplyUnit", json!({"portSizes": ["900x600", "900x600"], "portLevels": levels}));
+        let (tip, dir) = unit.port_tips()[0];
+        let air = format!("{:?}", unit.roles()[0]).to_lowercase();
+        let run = json!({"points": [[tip.x, tip.y], [tip.x + dir.x * 3000.0, tip.y]], "width": 700, "height": 300, "air": air, "altitude": 0.5});
+        let h = s.execute("ductadd", &run).unwrap()["handles"][0].clone();
+        let duct = s.doc().unwrap().model.iter().find(|e| e.handle.hex() == h.as_str().unwrap()).unwrap().handle;
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        // The height of what stands at the tip: the collar of the unit, and the duct that leaves it.
+        let span = |mine: bool| {
+            let at = scene.tris.iter().filter(|t| (t.handle == duct) == mine).flat_map(|t| t.p);
+            let at = at.filter(|p| (p.x - tip.x).abs() < 1.0 && (p.y - tip.y).abs() < 460.0);
+            at.fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z), z.1.max(p.z)))
+        };
+        let (collar, cone) = (span(false), span(true));
+        assert!((collar.0 - cone.0).abs() < 30.0 && (collar.1 - cone.1).abs() < 30.0, "{levels}: {collar:?} {cone:?}");
     }
 }

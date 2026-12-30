@@ -828,6 +828,8 @@ impl Kit<'_> {
         let (hx, hy) = (a.width_mm / 2.0, a.depth_mm / 2.0);
         let roles = a.roles();
         let stacked = a.kind == AhuKind::StackedDoubleFlow;
+        // The underside and the section of each connection the hoods go on, in the order of `hoods()`.
+        let mut hooded = Vec::new();
         for (k, (tip, dir)) in a.port_tips().into_iter().enumerate() {
             let s = dir.x.signum();
             let (tx, ty) = (tip.x * a.units.mm_per_unit, tip.y * a.units.mm_per_unit);
@@ -846,10 +848,26 @@ impl Kit<'_> {
                 RiserSize::Rectangular { height_mm, .. } => height_mm,
             };
             let mid = if stacked { h * if k % 2 == 0 { 0.74 } else { 0.28 } } else if a.kind == AhuKind::DuctFan { h * 0.5 } else { h * 0.52 };
-            // At the altitude its duct leaves at, the one given or the one it is drawn at, when that is on the unit.
-            let set = a.port_levels_mm.get(k).copied().flatten().map(|l| l + tall / 2.0);
-            let given = set.or(duct.map(|d| d.0)).map(|z| z - self.z0).filter(|z| (0.0..=h).contains(z));
-            self.collar((0.0, ty, given.unwrap_or(mid)), Axis::X, (s * hx, tx), size);
+            // Its underside at the altitude given to it, else at its duct's, when that is on the unit.
+            let set = a.port_levels_mm.get(k).copied().flatten();
+            let given = set.or(duct.map(|d| d.0 - d.1.height_mm() / 2.0)).map(|z| z - self.z0 + tall / 2.0).filter(|z| (0.0..=h).contains(z));
+            let z = given.unwrap_or(mid);
+            self.collar((0.0, ty, z), Axis::X, (s * hx, tx), size);
+            if roles.get(k) == Some(&a.hood_on()) {
+                hooded.push((z - tall / 2.0, size));
+            }
+        }
+        // A sloping rain hood on its connection, its underside at the connection's.
+        for ((start, dir, hood), (z, size)) in a.hoods().into_iter().zip(hooded) {
+            let (sx, y, w) = (start.x * a.units.mm_per_unit, start.y * a.units.mm_per_unit, size.width_mm() * 0.6);
+            let (tall, out) = (size.height_mm() * 1.2, hood.length_mm.max(150.0));
+            let s = dir.x.signum();
+            let side = |k: &Self, y: f64| [k.at(sx, y, z), k.at(sx, y, z + tall), k.at(sx + s * out, y, z + tall / 2.0)];
+            let (l, r) = (side(self, y - w), side(self, y + w));
+            self.face(&l, Of::Galvanised, true);
+            self.face(&r, Of::Galvanised, true);
+            self.face(&[l[1], r[1], r[2], l[2]], Of::Galvanised, true);
+            self.face(&[l[0], r[0], r[2], l[2]], Of::Dark, true);
         }
         match a.kind {
             AhuKind::RoofFan => return self.roof_fan((hx, hy, h)),
@@ -911,18 +929,6 @@ impl Kit<'_> {
                     }
                 }
             }
-        }
-        for (start, dir, hood) in a.hoods() {
-            // A sloping rain hood on its connection.
-            let (sx, y, w) = (start.x * a.units.mm_per_unit, start.y * a.units.mm_per_unit, hood.diameter_mm * 0.6);
-            let (tall, out) = (hood.height_mm.unwrap_or(hood.diameter_mm) * 1.2, hood.length_mm.max(150.0));
-            let (z, s) = (h * 0.52, dir.x.signum());
-            let side = |k: &Self, y: f64| [k.at(sx, y, z - tall / 2.0), k.at(sx, y, z + tall / 2.0), k.at(sx + s * out, y, z)];
-            let (l, r) = (side(self, y - w), side(self, y + w));
-            self.face(&l, Of::Galvanised, true);
-            self.face(&r, Of::Galvanised, true);
-            self.face(&[l[1], r[1], r[2], l[2]], Of::Galvanised, true);
-            self.face(&[l[0], r[0], r[2], l[2]], Of::Dark, true);
         }
     }
 

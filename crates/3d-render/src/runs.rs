@@ -250,9 +250,9 @@ pub(crate) fn tubes(p: &PipeParams) -> Vec<f64> {
 fn slanted_ends(p: &DuctParams, span: &mut (f64, f64)) -> Vec<Cone> {
     let half = p.units.to_units(p.plan_width_mm()) / 2.0;
     let mut out = Vec::new();
-    for (at_end, trim) in [(false, p.trim_start_mm), (true, p.trim_end_mm)] {
-        let slope = p.cut_deg[usize::from(at_end)].to_radians().tan();
-        if slope == 0.0 || p.cut_down[usize::from(at_end)] || trim > 0.0 || p.reducer.is_some_and(|r| r.at_end == at_end) {
+    for at_end in [false, true] {
+        let slope = p.cut_drawn_deg(at_end).to_radians().tan();
+        if slope == 0.0 || p.cut_down[usize::from(at_end)] {
             continue;
         }
         let way = if at_end { -1.0 } else { 1.0 };
@@ -483,7 +483,7 @@ impl Scene {
         let far = span.1;
         // An end cut downwards: the top goes to the end, the underside stops short of it, the sides slant between them.
         let mesh: [Option<f64>; 2] = [0, 1].map(|k| {
-            p.mesh_end_mm(k == 1).map(u).filter(|m| necks[k].is_none() && turns[k].is_none() && *m < (span.1 - span.0) / 2.0)
+            p.mesh_end_mm(k == 1).map(u).filter(|_| necks[k].is_none() && turns[k].is_none())
         });
         let whole = span;
         span.0 += mesh[0].unwrap_or(0.0);
@@ -501,10 +501,13 @@ impl Scene {
             // The plan keeps the other width; the other height is that of the duct it meets there.
             let at = if r.at_end { b } else { a };
             let met = |e: &&DuctEnd| (e.1 - r.from_mm).abs() < 1.0 && e.0.dist(at) <= u(r.across_mm.abs() + 5.0);
-            let tall = match p.shape {
-                DuctShape::Round => r.from_mm,
-                DuctShape::Rectangular => joined.iter().find(met).map_or(t, |e| e.2),
-            };
+            let tall = r.from_size.map_or_else(
+                || match p.shape {
+                    DuctShape::Round => r.from_mm,
+                    DuctShape::Rectangular => joined.iter().find(met).map_or(t, |e| e.2),
+                },
+                |s| s.height_mm(),
+            );
             // The two undersides are level.
             let square = Cone { wide: k, tall: tall / t, across: u(r.across_mm), up: u(tall - t) / 2.0, skew: 0.0, x, at_end: r.at_end };
             cones.extend(by_hand(p, u(w), span, &square).unwrap_or_else(|| vec![square]));
