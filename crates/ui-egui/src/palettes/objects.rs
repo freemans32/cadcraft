@@ -891,7 +891,8 @@ fn stair_section(ui: &mut egui::Ui, sel: &[Handle], st: &cadcraft_doc::StairPara
     ] {
         elec_number(ui, ("designedit", label, key, false), &ids, vec![Some(v)], bad, &mut action);
     }
-    prop_row(ui, "Risers", |ui| read_only(ui, &format!("{} x {}", st.risers(), lengths::with_unit(ui, st.riser_mm()))));
+    elec_number(ui, ("designedit", "Elevation of the foot (m)", "elevation", false), &ids, vec![Some(st.elevation_mm / 1000.0)], bad, &mut action);
+    prop_row(ui, "Number of risers", |ui| read_only(ui, &format!("{} x {}", st.risers(), lengths::with_unit(ui, st.riser_mm()))));
     lengths::shown(ui, "Run (mm)", st.run_mm());
     prop_row(ui, "Comfort (2 riser + tread)", |ui| {
         read_only(ui, &format!("{} {}", lengths::with_unit(ui, 2.0 * st.riser_mm() + st.going_mm), if st.comfortable() { "OK" } else { "!" }))
@@ -906,6 +907,7 @@ fn rail_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RailParams,
     group(ui, "Railing");
     elec_text(ui, "designedit", "Tag", "name", &ids, vec![r.name.clone()], &mut action);
     elec_number(ui, ("designedit", "Height (mm)", "height", false), &ids, vec![Some(r.height_mm)], bad, &mut action);
+    elec_number(ui, ("designedit", "Elevation of the foot (m)", "elevation", false), &ids, vec![Some(r.elevation_mm / 1000.0)], bad, &mut action);
     elec_number(ui, ("designedit", "Post spacing (mm)", "postSpacing", false), &ids, vec![Some(r.post_spacing_mm)], bad, &mut action);
     elec_number(ui, ("designedit", "Rise (mm)", "rise", false), &ids, vec![Some(r.rise_mm)], bad, &mut action);
     lengths::shown(ui, "Length (m)", r.handrail_mm());
@@ -4073,7 +4075,7 @@ mod hvac_tests {
         let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
         app.session.set_selection(vec![h]);
         let mut hn = palette(app);
-        for label in ["Rise (mm)", "Tread (mm)", "Risers", "Comfort (2 riser + tread)"] {
+        for label in ["Rise (mm)", "Tread (mm)", "Number of risers", "Comfort (2 riser + tread)"] {
             assert!(hn.query_by_label(label).is_some(), "{label} is shown");
         }
         type_into(&mut hn, "3000", "3400");
