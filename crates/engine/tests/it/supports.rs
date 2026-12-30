@@ -104,3 +104,18 @@ fn typed_at_the_prompt_the_settings_apply_to_the_selection() {
     s.execute("undo", &json!({})).unwrap();
     assert!(s.doc().unwrap().supports_of(h).is_empty());
 }
+
+#[test]
+fn a_frame_on_feet_has_a_post_clear_of_each_side_of_the_duct_and_a_foot_under_each() {
+    let mut s = session();
+    let h = run(&mut s, "ductadd", json!({ "points": [[0, 0], [7000, 0]], "width": 900, "height": 700, "altitude": 0.5 }));
+    s.execute("supports", &json!({ "handles": [h.hex()], "kind": "trapeze" })).unwrap();
+    let hung = drawn(&s, h);
+    s.execute("supports", &json!({ "handles": [h.hex()], "kind": "feet" })).unwrap();
+    let place = s.doc().unwrap().supports_of(h)[0].clone();
+    assert_eq!((place.kind, place.rods.len()), (SupportKind::Feet, 2));
+    assert!(place.rods[0].y * place.rods[1].y < 0.0 && place.rods.iter().all(|r| r.y.abs() > 450.0), "{place:?}");
+    assert!(drawn(&s, h) > hung, "the feet show on the plan");
+    let q = s.doc().unwrap().support_quantities();
+    assert!(q.len() == 1 && q[0].name == SupportKind::Feet.name() && q[0].count == s.doc().unwrap().supports_of(h).len());
+}

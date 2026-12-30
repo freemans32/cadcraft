@@ -2355,6 +2355,7 @@ menu	View	视图
 	Cable Tray Fill	电缆桥架填充率
 	Supports	支架
 	Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.	选择风管、管道或电缆桥架，然后按回车：圆形的用管夹，其余用门型吊架。
+	On a flat roof, choose the H frame on two feet: a rail between two posts, laid on the roof and not fixed through it.	在平屋顶上，请选择双脚 H 型支架：两根立柱之间的横梁，直接放置在屋面上，无需穿透屋面。
 	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	按回车之前，Kind 选择支架类型，Spacing 设定两个支架之间的最大距离（米）；Delete 删除支架。
 	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	未输入间距时使用起始值并标记为待确认：正确的值来自支架制造商和标准。
 	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	支架属于管段：移动、拉伸或改变尺寸时随之变化。可在特性中修改。

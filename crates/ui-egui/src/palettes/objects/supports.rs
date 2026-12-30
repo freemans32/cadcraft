@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use super::{Action, VARIES, choice, elec_number, lengths, prop_row, read_only, shared};
 
 const CMD: &str = "supports";
-const KINDS: [(&str, &str); 4] = [("none", "None"), ("trapeze", "Trapeze hanger"), ("clamp", "Pipe clamp on a rod"), ("bracket", "Wall bracket")];
+const KINDS: [(&str, &str); 5] =
+    [("none", "None"), ("trapeze", "Trapeze hanger"), ("clamp", "Pipe clamp on a rod"), ("bracket", "Wall bracket"), ("feet", "H frame on two feet")];
 
 /// The rows, for runs of one sort (`run`) with the supports they have.
 pub(super) fn support_rows(

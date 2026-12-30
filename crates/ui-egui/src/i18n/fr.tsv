@@ -5787,8 +5787,9 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Partition 140/90	Cloison 140/90
 	Partition 160, two rows of studs	Cloison 160, double ossature
 	Supports	Supports
-	Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities.	Sélectionnez les gaines, les tuyaux ou les chemins de câbles, puis Entrée : ils reçoivent des supports (trapèze, collier sur tige ou console murale) à intervalle régulier. Les supports suivent le tronçon et sont comptés au métré.
+	Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod, a wall bracket or an H frame on two feet) every so far. They follow the run and are counted in the quantities.	Sélectionnez les gaines, les tuyaux ou les chemins de câbles, puis Entrée : ils reçoivent des supports (trapèze, collier sur tige, console murale ou support en H sur pieds) à intervalle régulier. Les supports suivent le tronçon et sont comptés au métré.
 	Trapeze hanger	Suspente trapèze
+	H frame on two feet	Support en H sur pieds
 	Pipe clamp on a rod	Collier sur tige
 	Wall bracket	Console murale
 	Greatest spacing of supports (m)	Espacement maximal des supports (m)
@@ -5807,6 +5808,7 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Select the runs first.	Sélectionnez d'abord les tronçons.
 	The spacing of supports is 100 to 20000 mm.	L'espacement des supports est de 100 à 20000 mm.
 	Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.	Sélectionnez les gaines, les tuyaux ou les chemins de câbles, puis Entrée : chacun prend son support habituel, un collier pour ce qui est rond, un trapèze pour le reste.
+	On a flat roof, choose the H frame on two feet: a rail between two posts, laid on the roof and not fixed through it.	En toiture-terrasse, choisissez le support en H sur pieds : une traverse entre deux montants, posée sur le toit sans le percer.
 	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	Avant Entrée, Kind choisit le support et Spacing la plus grande distance entre deux supports, en mètres ; Delete les enlève.
 	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	Sans espacement tapé, une valeur de départ est utilisée et marquée « à confirmer » : la bonne vient du fabricant du support et de la norme.
 	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	Les supports appartiennent au tronçon : ils le suivent quand on le déplace, l'allonge ou change sa taille. Les Propriétés les modifient.

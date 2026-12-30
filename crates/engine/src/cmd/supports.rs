@@ -1,4 +1,4 @@
-//! SUPPORTS: gives the ducts, the pipes and the cable trays their supports (a trapeze, a clamp or a wall bracket every so far), changes them or takes
+//! SUPPORTS: gives the ducts, the pipes and the cable trays their supports (a trapeze, a clamp, a wall bracket or a frame on feet every so far), changes them or takes
 //! them away. They are a setting of the run (`cadcraft_doc::RunSupports`), so they follow it.
 
 use cadcraft_doc::{Drawing, Handle, HeldRun, RunSupports, SupportKind};
@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new(CMD, "Supports", run)
             .menu(&["Draw", "HVAC", "Supports"])
             .params(
-                "{handles (ducts, pipes, cable trays) | all: true, allLevels? (true: the whole building; default: the current level when there is one), kind? (trapeze|clamp|bracket|auto: a clamp for a pipe or a round duct, a trapeze for the others; default: the one the run has, else auto), \
+                "{handles (ducts, pipes, cable trays) | all: true, allLevels? (true: the whole building; default: the current level when there is one), kind? (trapeze|clamp|bracket|feet (an H frame laid on the roof or the floor)|auto: a clamp for a pipe or a round duct, a trapeze for the others; default: the one the run has, else auto), \
                  spacing? (m, the greatest distance between two supports, 0.1 to 20; null: the starting value, to be confirmed), otherSide? (the arm of a bracket comes from the other side), \
                  remove? (true: the supports are taken away)} → {changed, supports, toConfirm (runs whose spacing nobody gave), skipped (objects that take none: a riser, a trunking on its wall)}",
             )
@@ -100,7 +100,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let kind = match p.get("kind") {
         None | Some(Value::Null) => None,
         Some(Value::String(t)) if t.eq_ignore_ascii_case("auto") => Some(None),
-        Some(v) => Some(Some(v.as_str().and_then(SupportKind::parse).ok_or_else(|| bad(CMD, "`kind` is trapeze, clamp, bracket or auto"))?)),
+        Some(v) => Some(Some(v.as_str().and_then(SupportKind::parse).ok_or_else(|| bad(CMD, "`kind` is trapeze, clamp, bracket, feet or auto"))?)),
     };
     let spacing_mm = match p.get("spacing") {
         None => None,
@@ -131,6 +131,7 @@ impl SupportsM {
             Some(SupportKind::Trapeze) => "Trapeze",
             Some(SupportKind::Clamp) => "Clamp",
             Some(SupportKind::Bracket) => "Bracket",
+            Some(SupportKind::Feet) => "Feet",
         }
     }
 
@@ -172,9 +173,9 @@ impl Interactive for SupportsM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             Ask::Select => Prompt::new("Select ducts, pipes or cable trays", Accept::SELECT).kw(&["Kind", "Spacing", "Delete"]),
-            Ask::Kind => {
-                Prompt::new("Enter the kind of support", super::curves::KW).kw(&["Auto", "Trapeze", "Clamp", "Bracket"]).default(self.kind_name())
-            }
+            Ask::Kind => Prompt::new("Enter the kind of support", super::curves::KW)
+                .kw(&["Auto", "Trapeze", "Clamp", "Bracket", "Feet"])
+                .default(self.kind_name()),
             Ask::Spacing => {
                 let p = Prompt::new("Enter the greatest spacing (m)", Accept::TEXT);
                 match self.last.spacing_mm {

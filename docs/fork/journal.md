@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 30 décembre
 
+- **Support en H sur pieds** pour les gaines, tuyaux et chemins de câbles en toiture : une traverse sous le tronçon, deux montants, deux pieds posés. Commande « Supports » (genre `feet`, mot-clé « Feet ») ou Propriétés → Supports ; suit le tronçon, compté au métré. Ni la charge admise ni l'espacement ne sont calculés : ils viennent du fabricant.
 - **Colonne de gaines, « Sens » dit où elle va** : Propriétés a six choix (Monte, Descend, Arrive du dessus, Arrive du dessous, Traverse en montant, Traverse en descendant) ; la flèche, le côté écrit et la 3D (`RiserParams::ends()`) suivent, même sans section ni débit. Ce qui était tapé suit la colonne. `RISERADD` « Haut » / « Bas » envoie la colonne au-dessus / au-dessous. Paramètre `way` de `riseradd` et `riseredit`, donnée `RiserParams.floors` ; `direction` garde son sens d'avant (le sens de l'air). Un plan déjà dessiné ne change pas.
 
 ## 29 décembre
