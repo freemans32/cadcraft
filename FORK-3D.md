@@ -259,3 +259,4 @@ Un solide est un **polyface** (lu par DXF, DWG et tous les logiciels de CAO, ar�
 - 30 déc. 2026 (fusion de `perso`, `88709b325`) : le support en H sur pieds est dessiné en 3D, pieds posés sur la dalle sous eux, sinon au zéro du niveau (`supports.rs`).
 - 30 déc. 2026 (fusion de `perso`, `229e313ee`) : les châssis sous les appareils posés en toiture sont dessinés en 3D (`supports.rs`, `Scene::stand`). Les supports en H ne suivent pas encore la pente d’une dalle.
 - 30 déc. 2026 (fusion de `perso`, `7dbfa933c`) : enjambeurs, passerelles, plates-formes, garde-corps et escaliers dessinés en 3D d’après leurs pièces (`metalwork.rs`) ; caillebotis, grillage et tôle perforée ajourés (`Tri::open`). Leurs ombres restent pleines.
+- 30 déc. 2026 : le style filaire calcule les contours une fois par scène (`Outlines`, `view.rs`) : bâtiment d’essai 150 → 21 ms par image.
