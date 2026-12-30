@@ -1692,6 +1692,8 @@
 	Section (mm)	Section (mm)
 	Goes up	Monte
 	Goes down	Descend
+	Comes from above	Arrive du dessus
+	Comes from below	Arrive du dessous
 	Direction	Sens
 	Specify first point of zone	Spécifiez le premier point de la zone
 	Enter zone name	Entrez le nom de la zone
@@ -1798,7 +1800,7 @@
 	Click two ducts that cross: one passes under or over the other, drawn broken or with four 45° elbows.	Cliquez deux gaines qui se croisent : l'une passe dessous ou dessus, dessinée interrompue ou avec quatre coudes à 45°.
 	Counts the ducts, fittings, terminals, units, risers and equipment of this drawing (one drawing per level), and saves a spreadsheet.	Compte les gaines, raccords, bouches, centrales, colonnes et équipements du dessin (un dessin par niveau) et enregistre un tableur.
 	Start the tool and click the corners of the shaft, then press Enter.	Lancez l'outil et cliquez les coins de la trémie, puis Entrée.
-	In Properties, fill in what goes to the floor above, to the floor below, or both when the riser passes through.	Dans Propriétés, remplissez ce qui va vers l'étage du dessus, vers l'étage du dessous, ou les deux quand la colonne traverse.
+	In Properties, Direction says where the riser goes: to the floor above, to the floor below, or through this floor; then fill in each side.	Dans Propriétés, « Sens » dit où va la colonne : vers l'étage du dessus, vers l'étage du dessous, ou à travers cet étage ; remplissez ensuite chaque côté.
 	Size Ducts gives the riser its section; the arrow shows if the air goes up or down.	Dimensionner les gaines donne sa section à la colonne ; la flèche indique si l'air monte ou descend.
 	Click the points of the run: one duct is drawn per segment.	Cliquez les points du tronçon : une gaine est dessinée par segment.
 	Start on a unit's collar, end on a terminal; start on another duct to make a tee.	Partez d'un raccord de CTA, finissez sur une bouche ; partez d'une autre gaine pour faire un piquage.

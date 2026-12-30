@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Draw", "HVAC", "Riser"])
             .params(
                 "{points | handle (closed polyline) | at + width + depth (mm), name?, air? (supply|extract|fresh|exhaust), direction? (up|down), \\
-                 incomingFlow? (m³/h that comes from, or goes on to, the other floors: written at the lower end of the leader), incomingSize? (its section; default: sized for that flow), flow? (m³/h), size? (diameter, \"400x250\" or \"auto\"), height? (mm, floor to floor), labelHeight? (mm)} → {handle, name}",
+                 way? (up|down: it goes to the floor above, below; fromAbove|fromBelow: it comes from there and stops here; throughUp|throughDown), incomingFlow? (m³/h that comes from, or goes on to, the other floors: written at the lower end of the leader), incomingSize? (its section; default: sized for that flow), flow? (m³/h), size? (diameter, \"400x250\" or \"auto\"), height? (mm, floor to floor), labelHeight? (mm)} → {handle, name}",
             )
             .interactive(|s| Ok(Box::new(RiserAddM::new(s)))),
         CommandSpec::new("elecriser", "Electrical Riser", run_add_power)
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(RiserAddM::with_medium(s, RiserMedium::Bus)))),
         CommandSpec::new("riseredit", "Edit Riser", run_edit).params(
-            "{handle | handles, name?, air?, direction?, width? + depth? (the shaft, mm), rotation? (degrees: the shaft turned about its centre), incomingFlow? (or null), incomingSize? (or null), flow? (or null), size? (or \"auto\"), above? | below? ({size?, flow?}: what goes to or comes from the floor above, the floor below; both: the riser passes through; null: nothing on that side), height? (mm, or null); for a riser of cables: medium? (air|power|lighting|data|safety|bus), circuit?, load? (kW or null), \
+            "{handle | handles, name?, air?, direction?, way? (air: up|down|fromAbove|fromBelow|throughUp|throughDown), width? + depth? (the shaft, mm), rotation? (degrees: the shaft turned about its centre), incomingFlow? (or null), incomingSize? (or null), flow? (or null), size? (or \"auto\"), above? | below? ({size?, flow?}: what goes to or comes from the floor above, the floor below; both: the riser passes through; null: nothing on that side), height? (mm, or null); for a riser of cables: medium? (air|power|lighting|data|safety|bus), circuit?, load? (kW or null), \
              incomingLoad? (kW or null), section? (mm² or null), \
              line? ({index (from 1), circuit?, section?, load?, incomingLoad?, colour? (#rrggbb or null), way? (up|down|throughUp|throughDown|auto: the riser's)})} → {changed}",
         ),
@@ -98,6 +98,16 @@ fn direction_param(cmd: &str, p: &Value) -> Result<Option<bool>> {
         Some("up" | "u" | "monte") => Ok(Some(true)),
         Some("down" | "d" | "descend") => Ok(Some(false)),
         Some(_) => Err(bad(cmd, "`direction` is up or down")),
+    }
+}
+
+/// The `way` of an air riser: where it goes or comes from.
+fn way_param(cmd: &str, p: &Value) -> Result<Option<cadcraft_doc::RiserWay>> {
+    let parse =
+        |t: &str| cadcraft_doc::RiserWay::parse(t).ok_or_else(|| bad(cmd, "`way` is up, down, fromAbove, fromBelow, throughUp or throughDown"));
+    match p.get("way") {
+        None => Ok(None),
+        Some(v) => parse(v.as_str().unwrap_or_default()).map(Some),
     }
 }
 
@@ -202,6 +212,7 @@ fn run_add_as(s: &mut Session, p: &Value, cmd: &str, default: Option<RiserMedium
                 size: None,
                 incoming_size: None,
                 sided: false,
+                floors: None,
                 size_set: false,
                 height_mm: None,
                 label_height_mm: 100.0,
@@ -226,12 +237,17 @@ fn run_add_as(s: &mut Session, p: &Value, cmd: &str, default: Option<RiserMedium
         size: size_param(cmd, p)?.flatten(),
         incoming_size: incoming_size_param(cmd, p)?.flatten(),
         sided: false,
+        floors: None,
         size_set: size_param(cmd, p)?.flatten().is_some(),
         height_mm: number(cmd, p, "height")?,
         label_height_mm: number(cmd, p, "labelHeight")?.unwrap_or(100.0),
         units,
         cable: cable_data(cmd, p, medium)?,
     };
+    let mut params = params;
+    if let Some(w) = way_param(cmd, p)? {
+        params.set_way(w);
+    }
     let name = params.name.clone();
     let h = add_riser(s, params)?;
     Ok(json!({ "handle": h.hex(), "name": name }))
@@ -350,7 +366,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     let incoming_size = incoming_size_param(CMD, p)?;
     let (incoming, flow) = (clearable(CMD, p, "incomingFlow")?, clearable(CMD, p, "flow")?);
     let height = clearable(CMD, p, "height")?;
-    let sides = sides_param(CMD, p)?;
+    let (sides, way) = (sides_param(CMD, p)?, way_param(CMD, p)?);
     let medium = medium_param(CMD, p)?;
     let remove = match p.get("removeLine").filter(|v| !v.is_null()) {
         Some(v) => Some(v.as_u64().filter(|n| *n >= 1).ok_or_else(|| bad(CMD, "`removeLine` is the number of a line, from 1"))? as usize),
@@ -365,6 +381,9 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
             r.name = n.to_string();
         }
         r.turn(air.unwrap_or(r.air), up.unwrap_or(r.up));
+        if let Some(w) = way.filter(|_| !r.is_cable()) {
+            r.set_way(w);
+        }
         edit_cable_lines(CMD, p, &mut r, medium, remove)?;
         if let Some(v) = incoming {
             r.incoming_flow_m3h = v;
@@ -501,6 +520,7 @@ impl RiserAddM {
             size: None,
             incoming_size: None,
             sided: false,
+            floors: None,
             size_set: false,
             height_mm: None,
             label_height_mm: 100.0,
@@ -516,7 +536,10 @@ impl RiserAddM {
     }
     /// Adds the riser; the points stay when it can't be added, with the reason.
     fn finish(&mut self, s: &mut Session, outline: Vec<Vec2>) -> Result<Step> {
-        let p = self.params(s, outline)?;
+        let mut p = self.params(s, outline)?;
+        if self.medium == RiserMedium::Air {
+            p.set_way(if p.up { cadcraft_doc::RiserWay::Up } else { cadcraft_doc::RiserWay::Down });
+        }
         if let Err(e) = p.validate() {
             s.echo(e.to_string());
             return Ok(Step::Continue);

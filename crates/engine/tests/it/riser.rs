@@ -368,3 +368,20 @@ fn on_the_roof_the_ducts_of_the_unit_carry_the_flow_typed_for_the_floor_below() 
         assert!(p.ends().0.is_none() && p.ends().1.unwrap().size.is_some(), "{direction}: {p:?}");
     }
 }
+
+#[test]
+fn a_riser_sent_down_carries_the_flow_of_the_ducts_and_stays_down_when_they_are_sized() {
+    for air in ["supply", "extract"] {
+        let mut s = metric();
+        let r = s.execute("riseradd", &json!({"at": [0, 0], "width": 800, "depth": 800, "air": air, "way": "down"})).unwrap();
+        s.execute("ductadd", &json!({"points": [[0, 0], [6000, 0]], "air": air})).unwrap();
+        s.execute("airterminaladd", &json!({"at": [6000, 0], "flow": 100, "air": air})).unwrap();
+        s.execute("ductsize", &json!({})).unwrap();
+        let p = riser(&s, hd(&r["handle"]));
+        let below = p.ends().1.unwrap();
+        assert!(p.ends().0.is_none() && below.size.is_some() && below.flow_m3h == Some(100.0), "{air}: {p:?}");
+        s.execute("riseredit", &json!({"handle": r["handle"], "way": "throughUp"})).unwrap();
+        assert_eq!(riser(&s, hd(&r["handle"])).way(), cadcraft_doc::RiserWay::ThroughUp);
+        assert!(s.execute("riseredit", &json!({"handle": r["handle"], "way": "sideways"})).is_err());
+    }
+}

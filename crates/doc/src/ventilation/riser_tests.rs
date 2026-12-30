@@ -15,6 +15,7 @@ fn riser() -> RiserParams {
         size: None,
         incoming_size: None,
         sided: false,
+        floors: None,
         size_set: false,
         height_mm: None,
         label_height_mm: 100.0,
@@ -266,6 +267,38 @@ fn a_riser_typed_side_by_side_passes_through_with_one_size_or_two_and_no_flow() 
             assert_eq!(sizes(&p), (Some(round(400.0)), Some(round(315.0))), "each side keeps its size when the air turns");
             p.set_side(false, Some(None), None);
             assert_eq!(sizes(&p), (Some(round(400.0)), None));
+        }
+    }
+}
+
+#[test]
+fn an_air_riser_goes_where_its_way_says_and_keeps_what_was_typed() {
+    let round = |d: f64| Some(RiserSize::Round { diameter_mm: d });
+    for air in [AirDirection::Extract, AirDirection::Supply] {
+        let mut p = RiserParams { air, ..riser() };
+        (p.size, p.size_set, p.flow_m3h, p.flow_set) = (round(500.0), true, Some(900.0), true);
+        for way in RiserWay::ALL.into_iter().chain([RiserWay::Down, RiserWay::Up]) {
+            p.set_way(way);
+            let (above, below) = p.ends();
+            assert_eq!(p.way(), way);
+            assert_eq!((above.is_some(), below.is_some()), way.floors(), "{way:?}");
+            assert!(above.into_iter().chain(below).all(|e| e.size == round(500.0)), "{way:?}: {p:?}");
+            assert!(above.into_iter().chain(below).any(|e| e.flow_m3h == Some(900.0)), "{way:?}: {p:?}");
+            assert!(heads_and_texts(&p).0.iter().all(|h| (*h > 0.0) == way.flows_up()), "{way:?}");
+        }
+        // Another air does not send it elsewhere, and a side that is filled or emptied changes the way.
+        p.turn(if air == AirDirection::Supply { AirDirection::Extract } else { AirDirection::Supply }, p.up);
+        assert_eq!((p.way(), p.side(true)), (RiserWay::Up, (round(500.0), Some(900.0))));
+        p.set_side(false, Some(round(315.0)), None);
+        assert_eq!(p.way(), RiserWay::ThroughUp);
+        p.set_side(true, Some(None), Some(None));
+        assert_eq!(p.way(), RiserWay::FromBelow);
+        // Nothing typed at all: the way is enough.
+        let mut bare = RiserParams { air, ..riser() };
+        (bare.size, bare.size_set, bare.flow_m3h, bare.flow_set, bare.incoming_flow_m3h, bare.incoming_size) = (None, false, None, false, None, None);
+        for way in RiserWay::ALL {
+            bare.set_way(way);
+            assert_eq!(RiserParams::from_xdata(&bare.to_xdata().unwrap()).unwrap().way(), way);
         }
     }
 }
