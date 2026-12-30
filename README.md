@@ -48,7 +48,7 @@ The building rules, sizing methods and drawing habits followed here are mostly F
 ## Install
 
 The packages are on the [releases page](https://github.com/freemans32/cadcraft/releases). They are not signed with a paid certificate, so Windows and macOS
-ask for a confirmation the first time. The first release holds the Linux and Windows packages; the macOS ones will follow.
+ask for a confirmation the first time. The current release holds the Linux, Windows and macOS (Intel) packages; the one for Apple chips will follow.
 
 | System | File | How |
 |---|---|---|
@@ -87,7 +87,7 @@ Les calculs aident à concevoir ; ils ne remplacent ni l'étude d'un bureau d'é
 
 Les paquets sont sur la [page des versions](https://github.com/freemans32/cadcraft/releases) ; le tableau ci-dessus dit lequel prendre. Ils ne sont pas signés
 par un certificat payant : Windows (*Informations complémentaires*, puis *Exécuter quand même*) et macOS (*Réglages Système › Confidentialité et sécurité ›
-Ouvrir quand même*) demandent une confirmation la première fois. La première version contient les paquets Linux et Windows ; ceux de macOS suivront.
+Ouvrir quand même*) demandent une confirmation la première fois. La version actuelle contient les paquets Linux, Windows et macOS (Intel) ; celui des puces Apple suivra.
 
 ## Thanks
 
