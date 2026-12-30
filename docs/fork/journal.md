@@ -6,6 +6,7 @@ Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le
 
 ## 30 décembre
 
+- **Garde-corps et escaliers : « Cote du pied »** dans Propriétés. La commande et la 3D la connaissaient déjà, le panneau ne la montrait pas.
 - **Unité choisie pour tous les dessins** : elle ne remplace plus celle d'un plan qui contient déjà des objets CADCraft (un plan en centimètres ouvert avec « Millimètres » coché montrait des machines dix fois trop grandes, à la même place). Pour un plan sans objet CADCraft elle s'applique encore, et la ligne de commande le dit.
 - **Supports d'appareils en toiture** : groupes extérieurs, CTA, déshumidificateurs, pompes, ballons, chaudières. Commande `STAND` (« Supports d'appareils ») ou Propriétés → Support : châssis sur pieds (toit plat) ou châssis pour toit incliné, dont la pente est lue sur le toit dessiné dessous. L'altitude de l'appareil suit la hauteur du support ; dessiné en plan, compté au métré (châssis et pieds), poids par pied affiché. Donnée `UnitStand` (`stand` de l'appareil), règle dans `ventilation/stand.rs`, `Drawing::stand_of` pour la 3D.
 - **Support en H sur pieds** pour les gaines, tuyaux et chemins de câbles en toiture : une traverse sous le tronçon, deux montants, deux pieds posés. Commande « Supports » (genre `feet`, mot-clé « Feet ») ou Propriétés → Supports ; suit le tronçon, compté au métré. Ni la charge admise ni l'espacement ne sont calculés : ils viennent du fabricant.

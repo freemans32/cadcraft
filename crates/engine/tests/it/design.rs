@@ -142,6 +142,8 @@ fn a_railing_has_posts_and_a_height_and_commands_work_from_the_command_line() {
     assert!(up["length"].as_f64().unwrap() > 3.0, "{up}");
     s.execute("designedit", &json!({"handle": up["handle"], "rise": -500})).unwrap();
     assert_eq!(rail(&s, hd(&up["handle"])).rise_mm, -500.0);
+    s.execute("designedit", &json!({"handle": h.hex(), "elevation": 3.5})).unwrap();
+    assert_eq!((rail(&s, h).elevation_mm, rail(&s, h).height_mm), (3500.0, 900.0), "raised on its slab, no taller");
     for bad in [
         json!({"points": [[0, 0]]}),
         json!({"points": [[0, 0], [0, 0]]}),
