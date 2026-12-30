@@ -9,6 +9,7 @@ câbles). Le tronçon s'allonge, se déplace ou change de taille : ses supports 
 |---|---|
 | Trapèze (`trapeze`) | un rail en travers, plus large que le tronçon, et une tige de chaque côté |
 | Collier (`clamp`) | un trait en travers et une tige sur l'axe |
+| Support en H sur pieds (`feet`) | une traverse, un montant de chaque côté et le pied carré de 300 mm sous chacun |
 | Console (`bracket`) | un bras en travers et sa platine, du côté du mur (réglage « autre côté ») |
 
 ## La règle de pose
@@ -28,6 +29,8 @@ simples points de départ, écrits **« à confirmer »** tant que l'utilisateur
 
 `Drawing::supports_of(h)` : pour chaque support d'un tronçon, son point sur l'axe, la direction du tronçon, le genre, la largeur et la hauteur portées
 (isolant compris), le dessous quand il est connu, et le point en plan de chaque tige. C'est la même fonction que le dessin 2D et le métré.
+
+Pour un support en H, `rods` donne les deux montants, `SUPPORT_FOOT_MM` le côté du pied ; il est posé au zéro du niveau (le dessus du toit).
 
 ## Pas fait
 

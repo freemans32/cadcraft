@@ -17,6 +17,8 @@ const SHORT_MM: f64 = 500.0;
 const BEYOND_MM: f64 = 40.0;
 /// The radius a threaded rod is drawn with, mm: wider than it is, so it shows on a plan.
 const ROD_MM: f64 = 15.0;
+/// The side of the foot of a frame, mm.
+pub const SUPPORT_FOOT_MM: f64 = 300.0;
 /// Most supports one run is given.
 const MOST: f64 = 10_000.0;
 
@@ -30,16 +32,19 @@ pub enum SupportKind {
     Clamp,
     /// An arm fixed to the wall.
     Bracket,
+    /// A rail between two posts, each on a foot laid on the floor or on a flat roof.
+    Feet,
 }
 
 impl SupportKind {
-    pub const ALL: [SupportKind; 3] = [SupportKind::Trapeze, SupportKind::Clamp, SupportKind::Bracket];
+    pub const ALL: [SupportKind; 4] = [SupportKind::Trapeze, SupportKind::Clamp, SupportKind::Bracket, SupportKind::Feet];
 
     pub fn key(self) -> &'static str {
         match self {
             SupportKind::Trapeze => "trapeze",
             SupportKind::Clamp => "clamp",
             SupportKind::Bracket => "bracket",
+            SupportKind::Feet => "feet",
         }
     }
 
@@ -49,6 +54,7 @@ impl SupportKind {
             SupportKind::Trapeze => "Trapeze hanger",
             SupportKind::Clamp => "Pipe clamp on a rod",
             SupportKind::Bracket => "Wall bracket",
+            SupportKind::Feet => "H frame on two feet",
         }
     }
 
@@ -115,10 +121,11 @@ impl RunSupports {
         (0..n as usize).map(|k| x0 + (x1 - x0) * (k as f64 + 0.5) / n).collect()
     }
 
-    /// Where the rods of a support are, across the run from its axis, mm. A bracket has none.
+    /// Where the rods of a support are (the posts of a frame), across the run from its axis, mm. A bracket has none.
     fn rods(&self, width_mm: f64) -> Vec<f64> {
         match self.kind {
             SupportKind::Trapeze => [-1.0, 1.0].map(|s| s * (width_mm / 2.0 + BEYOND_MM / 2.0)).to_vec(),
+            SupportKind::Feet => [-1.0, 1.0].map(|s| s * (width_mm / 2.0 + BEYOND_MM)).to_vec(),
             SupportKind::Clamp => vec![0.0],
             SupportKind::Bracket => Vec::new(),
         }
@@ -137,6 +144,13 @@ impl RunSupports {
             if self.kind == SupportKind::Bracket {
                 // Its plate, on the wall.
                 out.push(line(Vec2::new(x - mm(BEYOND_MM), side), Vec2::new(x + mm(BEYOND_MM), side)));
+            }
+            if self.kind == SupportKind::Feet {
+                let half = mm(SUPPORT_FOOT_MM / 2.0);
+                for y in self.rods(width_mm) {
+                    let c = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(i, j)| Vec2::new(x + i * half, mm(y) + j * half));
+                    out.extend([(c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])].map(|(a, b)| line(a, b)));
+                }
             }
             out.extend(
                 self.rods(width_mm).into_iter().map(|y| piece(EntityKind::Circle(Circle { center: v3(Vec2::new(x, mm(y))), radius: mm(ROD_MM) }))),
@@ -160,7 +174,7 @@ pub struct SupportPlace {
     pub height_mm: f64,
     /// The underside of the run there, mm above the zero of its level, when the run gives one.
     pub low_mm: Option<f64>,
-    /// Its rods in plan (none for a bracket).
+    /// Its rods in plan, the posts of a frame on feet (none for a bracket).
     pub rods: Vec<Vec2>,
     /// The plate of a bracket, on the wall.
     pub plate: Option<Vec2>,

@@ -115,6 +115,7 @@ const HELPS: &[Help] = &[
         steps: &[
             "Select the ducts, the pipes or the cable trays, then press Enter: each takes its usual support, a clamp for what is round, a trapeze for the others.",
             "Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.",
+            "On a flat roof, choose the H frame on two feet: a rail between two posts, laid on the roof and not fixed through it.",
             "Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.",
             "The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.",
             "HVAC Quantities counts them by kind, size and spacing.",

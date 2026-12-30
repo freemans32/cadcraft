@@ -519,7 +519,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         if row_tip(ui, crate::i18n::t("Duct Crossing"), crate::i18n::t("Click two ducts that cross: one passes under or over the other, drawn broken or with four 45° elbows."), Some("Duct Crossing"), false, thumbs::paint_crossing) {
             start = Some("ductcross");
         }
-        if row_tip(ui, crate::i18n::t("Supports"), crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod or a wall bracket) every so far. They follow the run and are counted in the quantities."), Some("Supports"), false, thumbs::paint_supports) {
+        if row_tip(ui, crate::i18n::t("Supports"), crate::i18n::t("Select the ducts, the pipes or the cable trays, then Enter: they are given supports (a trapeze, a clamp on a rod, a wall bracket or an H frame on two feet) every so far. They follow the run and are counted in the quantities."), Some("Supports"), false, thumbs::paint_supports) {
             start = Some("supports");
         }
         if let Some(cmd) = iso_row(ui) {

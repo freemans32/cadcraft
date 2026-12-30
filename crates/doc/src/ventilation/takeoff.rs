@@ -812,6 +812,7 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "Trapeze hanger" => "Suspente trapèze",
         "Pipe clamp on a rod" => "Collier sur tige",
         "Wall bracket" => "Console murale",
+        "H frame on two feet" => "Support en H sur pieds",
         "Pipe" => "Tuyau",
         "Cable tray" => "Chemin de câbles",
         "Flat elbows" => "Coudes plats",
