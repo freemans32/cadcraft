@@ -733,3 +733,24 @@ fn a_run_turns_up_into_its_riser() {
         assert!(top > level.iter().map(|p| p.z).fold(f64::MIN, f64::max), "{run}: it goes up, {top}");
     }
 }
+
+/// A line of a pipe shaft a hair off the link that takes it stays out of the links' way.
+#[test]
+fn two_links_in_one_shaft_stand_side_by_side() {
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    let line = |dn: u32, gas: u32| json!({"service": "refrigerantPair", "dn": dn, "gas": gas, "insulation": 13});
+    let shaft = json!([[3920, -180], [4080, -180], [4080, 180], [3920, 180]]);
+    s.execute("piperiseradd", &json!({"points": shaft, "up": true, "height": 2600, "lines": [line(6, 12), line(10, 16)]})).unwrap();
+    for (y, dn, gas) in [(-90, 6, 12), (90, 10, 16)] {
+        s.execute("pipeadd", &json!({"points": [[0, y], [4000, y]], "service": "refrigerantPair", "dn": dn, "gas": gas, "insulation": 9})).unwrap();
+    }
+    let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+    // At the top, four tubes: their widths, lagged, and the gaps between them.
+    let top = scene.tris.iter().flat_map(|t| t.p).map(|p| p.z).fold(f64::MIN, f64::max);
+    let mut ys: Vec<f64> = scene.tris.iter().flat_map(|t| t.p).filter(|p| p.z > top - 1.0).map(|p| p.y).collect();
+    ys.sort_by(f64::total_cmp);
+    let tubes = 1 + ys.windows(2).filter(|w| w[1] - w[0] > 15.0).count();
+    assert_eq!(tubes, 4, "no tube of the shaft through those of the links: {ys:?}");
+}

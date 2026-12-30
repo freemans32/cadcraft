@@ -1384,18 +1384,22 @@ impl Scene {
             let tubes = r.lines.iter().flat_map(|l| [l.dn_mm, l.gas_dn_mm, l.gas2_dn_mm].map(|d| (d, l.insulation_mm, l.service)));
             let pipes: Vec<(f64, &str)> = tubes.filter(|d| d.0 > 0.0).map(|(d, i, s)| (d + 2.0 * i, pipe_finish(s, None, i > 0.0))).collect();
             let none = pipes.is_empty();
-            // Those their runs turn into the shaft are theirs to draw.
-            let mut theirs = looks.turned.get(&h).map_or_else(Vec::new, |t| t.pipes.clone());
-            let pipes: Vec<(f64, &str)> = pipes
-                .into_iter()
-                .filter(|p| !theirs.iter().position(|d| (d - p.0).abs() < 0.5).is_some_and(|k| {
-                    theirs.swap_remove(k);
-                    true
-                }))
-                .collect();
-            let mut x = -(pipes.iter().map(|p| p.0).sum::<f64>() + 30.0 * pipes.len().saturating_sub(1) as f64) / 2.0;
-            for &(d, made) in &pipes {
-                self.upright(world(middle + Vec2::new(u(x + d / 2.0), 0.0)), (u(z.0), u(z.1)), &round(u(d / 2.0)), made, (k, h));
+            // Those their runs turn into the shaft are theirs to draw, each the nearest in size; the others stand beside them.
+            let turned = looks.turned.get(&h);
+            let mut left = pipes;
+            for d in turned.iter().flat_map(|t| &t.pipes) {
+                if let Some(k) = (0..left.len()).min_by(|a, b| (left[*a].0 - d).abs().total_cmp(&(left[*b].0 - d).abs())) {
+                    left.remove(k);
+                }
+            }
+            let (across, mut x) = match turned {
+                Some(t) => (t.beside.0, t.beside.1 + 30.0),
+                None => (Vec2::new(1.0, 0.0), -(left.iter().map(|p| p.0).sum::<f64>() + 30.0 * left.len().saturating_sub(1) as f64) / 2.0),
+            };
+            // `across` is the drawing's already, `middle` still the block's.
+            let at = world(middle);
+            for &(d, made) in &left {
+                self.upright(at + across * u(x + d / 2.0), (u(z.0), u(z.1)), &round(u(d / 2.0)), made, (k, h));
                 x += d + 30.0;
             }
             if none {

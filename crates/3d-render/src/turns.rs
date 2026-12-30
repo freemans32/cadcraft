@@ -26,6 +26,8 @@ pub(crate) struct Turn {
 pub(crate) struct Turned {
     /// The diameters over lagging of the pipes drawn by their runs, mm.
     pub pipes: Vec<f64>,
+    /// The side the runs stand on in the shaft, and how far along it they reach from its middle, mm.
+    pub beside: (Vec2, f64),
     /// Where a cable ladder starts or stops, at the end of the tray's bend, mm.
     pub ladder_mm: Option<f64>,
 }
@@ -91,6 +93,7 @@ pub(crate) fn turns(d: &Drawing, ends: &[RunEnd], reach: f64) -> (HashMap<Handle
             turns.entry(r.handle).or_default()[r.end] = Some(turn);
             let t = turned.entry(e.handle).or_default();
             t.pipes.extend(r.tubes.iter().copied());
+            t.beside = (across, whole / 2.0);
             if what == Carried::Cables {
                 let axis = (r.z.0 + r.z.1) / 2.0;
                 let radius = tray_radius(r.z.1 - r.z.0);
