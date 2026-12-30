@@ -2409,6 +2409,7 @@ fn two_runs_at_other_altitudes_get_the_step_between_them_as_soon_as_they_are_lai
     let c = add_duct(&mut d, (8000.0, 0.0), (8200.0, 0.0));
     set_level(&mut d, c, Some(3500.0));
     assert!(steps(&d, c).is_empty(), "200 mm of run for a 990 mm step");
+    assert!(steps(&d, b).iter().any(|t| t.at_mm > 2000.0 && t.shift_mm < 0.0), "the run before it has the length: it goes up at its end");
 }
 
 #[test]
@@ -2901,4 +2902,29 @@ fn an_insulated_flexible_duct_is_an_acoustic_one_of_25_or_50_mm() {
     assert_eq!(p.acoustic_mm(), Some(50.0));
     p.flexible = false;
     assert_eq!(p.acoustic_mm(), None, "a rigid duct keeps its lagging");
+}
+
+#[test]
+fn a_run_that_slopes_down_to_the_next_one_makes_no_step_as_well_and_a_short_run_before_it_still_turns_in_an_elbow() {
+    let mut d = Drawing::new_metric();
+    let p = |level: f64| DuctParams { shape: DuctShape::Rectangular, width_mm: 900.0, height_mm: 720.0, level_mm: Some(level), ..duct(315.0) };
+    let add = |d: &mut Drawing, p: DuctParams, a: (f64, f64), b: (f64, f64)| {
+        d.add_duct(&Space::Model, Common::default(), p, Vec2::new(a.0, a.1), Vec2::new(b.0, b.1)).unwrap()
+    };
+    // The low run first: the one that slopes is the later one of their joint. It leaves the high one by its start.
+    let low = add(&mut d, p(400.0), (2000.0, 2200.0), (2000.0, 9000.0));
+    let high = add(&mut d, p(2400.0), (1250.0, 0.0), (2000.0, 0.0));
+    let slope = add(&mut d, DuctParams { end_level_mm: Some(400.0), ..p(2400.0) }, (2000.0, 0.0), (2000.0, 2200.0));
+    d.draw_duct_elbows(&Space::Model).unwrap();
+    let of = |d: &Drawing, h| duct_of(d.entity(h).unwrap()).unwrap();
+    for h in [low, high, slope] {
+        assert!(of(&d, h).steps.is_empty(), "the slope is the change of level");
+    }
+    // Too short for a usual elbow: a tight one, that both runs have the length for.
+    let bend = [high, slope].iter().filter_map(|h| of(&d, *h).elbow).next().expect("the corner is an elbow");
+    assert!(bend.radius_mm < 900.0 && bend.radius_mm > 450.0 && of(&d, high).trim_end_mm < 750.0);
+    // It comes down on its straight part: at the high level all through the elbow.
+    let s = of(&d, slope);
+    assert_eq!(s.altitude_along_mm(s.trim_start_mm / 2.0), Some(2400.0));
+    assert_eq!(d.draw_duct_elbows(&Space::Model).unwrap(), 0, "and that is all");
 }
