@@ -1055,8 +1055,8 @@ impl crate::Drawing {
             let mut p = w.params;
             p.joints = j;
             if p.validate().is_err() {
-                // Too much to keep, or a junction the wall can't draw: on its own.
-                p.joints = WallJoints::default();
+                // Too much to keep, or a junction the wall can't draw: on its own, but always with its openings.
+                p.joints = WallJoints { openings: std::mem::take(&mut p.joints.openings), ..WallJoints::default() };
                 if w_unchanged(&p, h, self) {
                     continue;
                 }

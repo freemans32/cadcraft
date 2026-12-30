@@ -126,6 +126,44 @@ impl WallJoints {
 // Convex polygons
 // =====================================================================================
 
+/// The bands of a wall with the neighbours of one priority made one (the two boards of a facing): the walls they meet have that much less to keep.
+fn merged(bands: Vec<(Vec<Vec2>, u16)>, tol: f64) -> Vec<(Vec<Vec2>, u16)> {
+    let mut out: Vec<(Vec<Vec2>, u16)> = Vec::with_capacity(bands.len());
+    for (q, p) in bands {
+        match out.last_mut().filter(|(_, was)| *was == p).and_then(|(last, _)| side_by_side(last, &q, tol).map(|one| (last, one))) {
+            Some((last, one)) => *last = one,
+            None => out.push((q, p)),
+        }
+    }
+    out
+}
+
+/// The quadrilateral two others make when they have a whole side in common and the sides next to it go on straight.
+fn side_by_side(a: &[Vec2], b: &[Vec2], tol: f64) -> Option<Vec<Vec2>> {
+    if a.len() != 4 || b.len() != 4 {
+        return None;
+    }
+    let turned = |q: &[Vec2], k: usize| -> Vec<Vec2> { q.iter().cycle().skip(k).take(4).copied().collect() };
+    let straight = |p: Vec2, mid: Vec2, q: Vec2| cross((q - p).normalized(), mid - p).abs() <= tol && (mid - p).dot(q - mid) > 0.0;
+    (0..16).find_map(|k| {
+        let (a, b) = (turned(a, k / 4), turned(b, k % 4));
+        let (&[a0, a1, a2, a3], &[b0, b1, b2, b3]) = (a.as_slice(), b.as_slice()) else { return None };
+        // `a2 a3` is the side in common, run the other way in `b`.
+        let common = a2.near(b1, tol) && a3.near(b0, tol);
+        (common && straight(a1, a2, b2) && straight(a0, a3, b3)).then(|| vec![a0, a1, b2, b3])
+    })
+}
+
+/// Whether a side of the convex `p` (either way round) parts it from `q` by more than `tol`.
+fn apart(p: &[Vec2], q: &[Vec2], tol: f64) -> bool {
+    let span = |c: &[Vec2], n: Vec2| c.iter().map(|v| v.dot(n)).fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+    p.iter().zip(p.iter().cycle().skip(1)).any(|(a, b)| {
+        let n = (*b - *a).normalized().perp();
+        let ((p0, p1), (q0, q1)) = (span(p, n), span(q, n));
+        q0 > p1 + tol || p0 > q1 + tol
+    })
+}
+
 fn cross(a: Vec2, b: Vec2) -> f64 {
     a.x * b.y - a.y * b.x
 }
@@ -814,13 +852,19 @@ pub fn work_out_joints(walls: &[Placed]) -> Vec<WallJoints> {
                 bands(start, end)
             });
         let pri = |k: usize| w.params.style.components.get(k).map_or(u16::MAX, |c| c.priority);
-        world_bands.push(got.unwrap_or_default().into_iter().map(|(k, q)| (q.iter().map(|p| w.at.to_world(*p)).collect(), pri(k))).collect());
+        let bands: Vec<(Vec<Vec2>, u16)> =
+            got.unwrap_or_default().into_iter().map(|(k, q)| (q.iter().map(|p| w.at.to_world(*p)).collect(), pri(k))).collect();
+        world_bands.push(merged(bands, 1e-6 * w.params.thickness().max(1.0)));
     }
     // 3. The other walls' outlines that touch each wall's.
     let boxes: Vec<Vec<(Vec2, Vec2)>> = world_bands.iter().map(|bs| bs.iter().map(|(q, _)| bbox(q)).collect()).collect();
     let mut out = Vec::with_capacity(walls.len());
     for (i, w) in walls.iter().enumerate() {
         let tol = 1e-6 * w.params.thickness().max(1.0);
+        // Written with the digits that count only (well under the tolerances): walls at an angle would otherwise fill the extended data of a wall that
+        // meets many others.
+        let digits = 10f64.powi(8 - w.params.thickness().max(1e-6).log10().floor() as i32);
+        let short = |v: f64| (v * digits).round() / digits;
         let mut foreign = Vec::new();
         for (j, bands) in world_bands.iter().enumerate() {
             if j == i {
@@ -828,8 +872,15 @@ pub fn work_out_joints(walls: &[Placed]) -> Vec<WallJoints> {
             }
             for (q, (corners, pri)) in bands.iter().enumerate() {
                 let Some(b) = boxes.get(j).and_then(|v| v.get(q)) else { continue };
-                if boxes.get(i).is_some_and(|mine| mine.iter().any(|m| overlaps(m, b, tol))) && foreign.len() < MAX_FOREIGN_BANDS {
-                    foreign.push(ForeignBand { corners: corners.iter().map(|p| w.at.to_local(*p)).collect(), priority: *pri, yields: j < i });
+                let mine = boxes.get(i).into_iter().flatten().zip(world_bands.get(i).into_iter().flatten());
+                // The boxes first, then the outlines themselves: the box of a wall at an angle takes in much that the wall is far from.
+                let meets = mine.into_iter().any(|(m, (own, _))| overlaps(m, b, tol) && !apart(own, corners, tol) && !apart(corners, own, tol));
+                if meets && foreign.len() < MAX_FOREIGN_BANDS {
+                    foreign.push(ForeignBand {
+                        corners: corners.iter().map(|p| w.at.to_local(*p)).map(|p| Vec2::new(short(p.x), short(p.y))).collect(),
+                        priority: *pri,
+                        yields: j < i,
+                    });
                 }
             }
         }
