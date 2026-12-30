@@ -78,6 +78,8 @@ jobs:
 
   flatpak:
     needs: build
+    # The Linux package is enough: a macOS runner GitHub never gave must not take the Flatpak with it.
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
