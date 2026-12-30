@@ -22,7 +22,7 @@
 
 > [!NOTE]
 > **An independent fork.** CADCraft 3D is based on [CADCraft](https://github.com/storytold/cadcraft) by the ArtCraft team, whose work is the foundation of
-> everything here. It is not made, supported or endorsed by them: problems of this version are not theirs.
+> everything here. It is not made, supported or endorsed by them: please [report problems of this version here](https://github.com/freemans32/cadcraft/issues), not there.
 
 ## What it adds to CADCraft
 
@@ -68,7 +68,7 @@ From source, with a recent stable Rust: `cargo run --release -p cadcraft --featu
 
 **Du plan reçu au bâtiment et à ses lots techniques, en 2D et en 3D.** CADCraft 3D est un fork indépendant de
 [CADCraft](https://github.com/storytold/cadcraft), réalisé par l'équipe ArtCraft, dont le travail est la base de tout ce qui est ici. Il n'est ni réalisé, ni
-assisté, ni approuvé par elle : les problèmes de cette version ne sont pas les siens.
+assisté, ni approuvé par elle : [signalez les problèmes de cette version ici](https://github.com/freemans32/cadcraft/issues), pas là-bas.
 
 [Voir le film (90 s, en français)](docs/video-3d/cadcraft-3d-fr.mp4).
 
