@@ -28,7 +28,7 @@
 
 - **3D in the drawing window.** Walls, openings, slabs, roofs, furniture, equipment, ducts, pipes, cable trays and their supports show where the plan puts
   them. Turn, cut, look from a side, draw on a façade.
-- **Plan conversion.** A received DWG or DXF made of plain lines becomes walls with their layers, doors, windows, rooms, equipment and networks.
+- **Plan conversion (beta).** It is still far from complete: check and correct its result. A received DWG or DXF made of plain lines becomes walls with their layers, doors, windows, rooms, equipment and networks.
 - **Architecture**: walls by composition, openings, slabs, roofs, stairs, storeys, room schedules.
 - **Building services**: heating, ventilation and air conditioning, plumbing, electricity, control, photovoltaics; heating and cooling loads, duct and pipe
   sizing, noise, clash detection, quantities.
@@ -73,7 +73,7 @@ assisté, ni approuvé par elle : les problèmes de cette version ne sont pas le
 [Voir le film (90 s, en français)](docs/video-3d/cadcraft-3d-fr.mp4).
 
 - **La 3D dans la fenêtre de dessin** : murs, ouvertures, dalles, toits, mobilier, appareils, gaines, tuyaux, chemins de câbles et leurs supports, à leur place.
-- **La conversion de plan** : un DWG ou un DXF reçu, fait de simples traits, devient des murs avec leurs couches, des portes, des fenêtres, des locaux, des
+- **La conversion de plan (bêta)** : elle a encore une grande marge de progression, relisez et corrigez son résultat. Un DWG ou un DXF reçu, fait de simples traits, devient des murs avec leurs couches, des portes, des fenêtres, des locaux, des
   appareils et des réseaux.
 - **L'architecture** : murs par composition, menuiseries, dalles, toits, escaliers, niveaux, tableaux des locaux.
 - **Les lots techniques** : CVC, plomberie, électricité, régulation, photovoltaïque ; bilans thermiques, dimensionnement des gaines et des tuyaux, bruit,
