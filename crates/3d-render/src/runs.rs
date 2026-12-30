@@ -41,12 +41,14 @@ pub(crate) struct Station {
     pub across: f64,
     pub lift: f64,
     pub skew: f64,
+    /// The same seen from the side: how far the section leans along the run for each unit of height.
+    pub rake: f64,
 }
 
 impl Station {
     /// The section as it is, square to the run.
     pub(crate) fn at(p: Vec3) -> Self {
-        Self { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0, skew: 0.0 }
+        Self { p, wide: 1.0, tall: 1.0, across: 0.0, lift: 0.0, skew: 0.0, rake: 0.0 }
     }
 }
 
@@ -250,7 +252,7 @@ fn slanted_ends(p: &DuctParams, span: &mut (f64, f64)) -> Vec<Cone> {
     let mut out = Vec::new();
     for (at_end, trim) in [(false, p.trim_start_mm), (true, p.trim_end_mm)] {
         let slope = p.cut_deg[usize::from(at_end)].to_radians().tan();
-        if slope == 0.0 || trim > 0.0 || p.reducer.is_some_and(|r| r.at_end == at_end) {
+        if slope == 0.0 || p.cut_down[usize::from(at_end)] || trim > 0.0 || p.reducer.is_some_and(|r| r.at_end == at_end) {
             continue;
         }
         let way = if at_end { -1.0 } else { 1.0 };
@@ -287,7 +289,12 @@ fn by_hand(p: &DuctParams, wide: f64, span: (f64, f64), square: &Cone) -> Option
 
 impl Scene {
     /// Carries `section` along `path`; `caps`: its ends closed.
-    pub(crate) fn carry(&mut self, path: &[Station], section: &[(f64, f64)], caps: bool, (k, h): (Ink, Handle)) {
+    pub(crate) fn carry(&mut self, path: &[Station], section: &[(f64, f64)], caps: bool, ink: (Ink, Handle)) {
+        self.carry_ends(path, section, [caps; 2], ink);
+    }
+
+    /// The same, saying which of its two ends is closed.
+    fn carry_ends(&mut self, path: &[Station], section: &[(f64, f64)], caps: [bool; 2], (k, h): (Ink, Handle)) {
         if path.len() < 2 || section.len() < 3 {
             return;
         }
@@ -314,7 +321,7 @@ impl Scene {
                     .iter()
                     .map(|&(x, y)| {
                         let v = side * (x * s.wide + s.across) + up * (y * s.tall + s.lift);
-                        s.p + v + way * (v.dot(way) * more) + t * (x * s.wide * s.skew)
+                        s.p + v + way * (v.dot(way) * more) + t * (x * s.wide * s.skew + y * s.tall * s.rake)
                     })
                     .collect()
             })
@@ -326,11 +333,9 @@ impl Scene {
                 self.quad([w[0][j], w[0][q], w[1][q], w[1][j]], rgb, h);
             }
         }
-        if caps {
-            for r in [&rings[0], &rings[last]] {
-                for j in 1..n - 1 {
-                    self.tri([r[0], r[j], r[j + 1]], rgb, h);
-                }
+        for (r, _) in [&rings[0], &rings[last]].into_iter().zip(caps).filter(|c| c.1) {
+            for j in 1..n - 1 {
+                self.tri([r[0], r[j], r[j + 1]], rgb, h);
             }
         }
     }
@@ -406,6 +411,36 @@ impl Scene {
     }
 
     /// A ring round a run at `x`: `section` carried `wide` long.
+    /// The mesh closing an opening cut on the slant, about `c`: its frame and its wires, the dark of the duct behind.
+    /// `rake`: how far it leans along `dir` for each unit of height; `way`: which way along `dir` is out of the duct.
+    fn mesh(&mut self, c: Vec3, dir: Vec2, (w, t, round_one): (f64, f64, bool), (rake, way): (f64, f64), mm: f64, ink: (Ink, Handle)) {
+        const MESH_MM: f64 = 50.0;
+        let u = |v: f64| v / mm;
+        let (side, along) = (dir.perp().to3(0.0), dir.to3(0.0));
+        let at = |x: f64, y: f64| c + side * x + Vec3::new(0.0, 0.0, y) + along * (y * rake);
+        let edge = if round_one { round(w / 2.0) } else { oblong(w, t) };
+        // The dark inside, set back a little.
+        self.brush = of("dark");
+        let back: Vec<Vec3> = edge.iter().map(|&(x, y)| at(x * 0.98, y * 0.98) - along * (way * u(60.0))).collect();
+        for j in 1..back.len() - 1 {
+            self.tri([back[0], back[j], back[j + 1]], ink.0.face(), ink.1);
+        }
+        self.brush = of("galvanised");
+        for (a, b) in edge.iter().zip(edge.iter().cycle().skip(1)) {
+            self.bar(at(a.0, a.1), at(b.0, b.1), u(18.0), ink);
+        }
+        // Wires both ways, each as long as the opening is there.
+        for (size, other, upright) in [(w, t, true), (t, w, false)] {
+            let n = (size / u(MESH_MM)).ceil().clamp(1.0, 40.0) as usize;
+            for k in 1..n {
+                let v = size * (k as f64 / n as f64 - 0.5);
+                let half = other / 2.0 * if round_one { (1.0 - (2.0 * v / size).powi(2)).max(0.0).sqrt() } else { 1.0 };
+                let (a, b) = if upright { (at(v, -half), at(v, half)) } else { (at(-half, v), at(half, v)) };
+                self.bar(a, b, u(5.0), ink);
+            }
+        }
+    }
+
     fn band(&mut self, l: &Line, x: f64, wide: f64, section: &[(f64, f64)], ink: (Ink, Handle)) {
         let z = (l.height)(x);
         let at = |x: f64| Station::at(l.world(Vec2::new(x, 0.0), z));
@@ -446,6 +481,13 @@ impl Scene {
         let mut span = p.straight_range();
         let mut cones = slanted_ends(p, &mut span);
         let far = span.1;
+        // An end cut downwards: the top goes to the end, the underside stops short of it, the sides slant between them.
+        let mesh: [Option<f64>; 2] = [0, 1].map(|k| {
+            p.mesh_end_mm(k == 1).map(u).filter(|m| necks[k].is_none() && turns[k].is_none() && *m < (span.1 - span.0) / 2.0)
+        });
+        let whole = span;
+        span.0 += mesh[0].unwrap_or(0.0);
+        span.1 -= mesh[1].unwrap_or(0.0);
         span.0 += necks[0].map_or(0.0, |n| u(n.radius_mm));
         span.1 -= necks[1].map_or(0.0, |n| u(n.radius_mm));
         if p.flexible {
@@ -483,6 +525,13 @@ impl Scene {
         let down = |n: Neck, at_end: bool| l.down_to(&n, at_end, 1.0 / mm, (n.wide_mm * 1.04 / w).clamp(0.5, 1.5));
         path.splice(0..0, necks[0].into_iter().flat_map(|n| down(n, false)).rev().collect::<Vec<_>>());
         path.extend(necks[1].into_iter().flat_map(|n| down(n, true)));
+        let slanted = |x: f64, rake: f64| Station { rake, ..l.on(x) };
+        if let Some(m) = mesh[0] {
+            path.insert(0, slanted(whole.0 + m / 2.0, -m / u(t)));
+        }
+        if let Some(m) = mesh[1] {
+            path.push(slanted(whole.1 - m / 2.0, m / u(t)));
+        }
         if p.flexible {
             for s in path.iter_mut().step_by(2) {
                 (s.wide, s.tall) = (s.wide * 0.92, s.tall * 0.92);
@@ -494,7 +543,14 @@ impl Scene {
         let made = |w: f64, t: f64| if p.shape == DuctShape::Round { round(u(w / 2.0)) } else { oblong(u(w), u(t)) };
         let caps = p.trim_start_mm <= 0.0 || p.trim_end_mm <= 0.0;
         self.centres.extend([l.on(0.0).p, l.on(len).p]);
-        self.carry(&path, &made(w + coat, t + coat), caps, ink);
+        self.carry_ends(&path, &made(w + coat, t + coat), [caps && mesh[0].is_none(), caps && mesh[1].is_none()], ink);
+        let foil = self.brush;
+        for (k, m) in mesh.iter().enumerate() {
+            let Some(m) = *m else { continue };
+            let (x, way) = if k == 1 { (whole.1 - m / 2.0, 1.0) } else { (whole.0 + m / 2.0, -1.0) };
+            self.mesh(l.on(x).p, l.dir, (u(w), u(t), p.shape == DuctShape::Round), (way * m / u(t), way), mm, ink);
+        }
+        self.brush = foil;
         for (bend, riser) in bent.iter().flatten() {
             self.carry(bend, &made(w + coat, t + coat), true, (ink.0, *riser));
         }

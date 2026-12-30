@@ -754,3 +754,25 @@ fn two_links_in_one_shaft_stand_side_by_side() {
     let tubes = 1 + ys.windows(2).filter(|w| w[1] - w[0] > 15.0).count();
     assert_eq!(tubes, 4, "no tube of the shaft through those of the links: {ys:?}");
 }
+
+/// A duct end cut downwards: its top goes further than its underside, and a mesh in front of the dark closes it.
+#[test]
+fn a_duct_end_cut_downwards_opens_towards_the_ground_behind_a_mesh() {
+    for size in [json!({"width": 500, "height": 300}), json!({"diameter": 315, "shape": "round"})] {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        let mut run = size.clone();
+        run["points"] = json!([[0, 0], [4000, 0]]);
+        run["air"] = json!("exhaust");
+        let h = s.execute("ductadd", &run).unwrap()["handles"][0].clone();
+        s.execute("ductedit", &json!({"handles": [h], "cutEnd": 30, "cutEndWay": "down"})).unwrap();
+        let scene = cadcraft_3d_render::Scene::of_model(s.doc().unwrap());
+        let points = || scene.tris.iter().flat_map(|t| t.p);
+        let (low, high) = points().fold((f64::MAX, f64::MIN), |z, p| (z.0.min(p.z), z.1.max(p.z)));
+        let reach = |z: f64| points().filter(|p| (p.z - z).abs() < 20.0).map(|p| p.x).fold(f64::MIN, f64::max);
+        assert!(reach(high) > reach(low) + 100.0, "{size}: the top goes further, {} {}", reach(high), reach(low));
+        let made = |name: &str| scene.tris.iter().any(|t| t.finish == cadcraft_3d_render::finish::of(name) && t.p.iter().all(|p| p.x > 3700.0));
+        assert!(made("dark") && made("galvanised"), "{size}: a mesh in front of the dark");
+    }
+}
