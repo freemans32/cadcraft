@@ -299,6 +299,19 @@ pub(super) fn paint_supports(p: &Painter, r: Rect) {
     }
 }
 
+/// A unit on a frame with its feet.
+pub(super) fn paint_stand(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for (a, b) in [((5.0, 3.0), (19.0, 3.0)), ((19.0, 3.0), (19.0, 13.0)), ((19.0, 13.0), (5.0, 13.0)), ((5.0, 13.0), (5.0, 3.0))] {
+        t.l(a, b, t.base);
+    }
+    t.l((2.0, 15.0), (22.0, 15.0), t.acc);
+    for x in [5.0, 19.0] {
+        t.l((x, 15.0), (x, 21.0), t.acc);
+        t.l((x - 3.0, 21.0), (x + 3.0, 21.0), t.acc);
+    }
+}
+
 /// A way round a thing.
 pub(super) fn paint_route(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

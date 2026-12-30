@@ -387,6 +387,9 @@ pub struct EquipmentParams {
     /// The altitude of the underside of the element, mm above the drawing's zero, when it is given: written beside it ("Ai:2.50") and kept for the takeoff.
     #[serde(default)]
     pub bottom_mm: Option<f64>,
+    /// What it stands on, laid on a roof; none on the ground, hung or on a wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stand: Option<super::UnitStand>,
     #[serde(default)]
     pub units: HvacUnits,
 }
@@ -457,6 +460,7 @@ impl EquipmentParams {
             air_ports: Vec::new(),
             plenum_mm: if m.kind == EquipmentKind::Ducted { DEFAULT_PLENUM_MM } else { 0.0 },
             bottom_mm: m.kind.default_bottom_mm(),
+            stand: None,
             electric_kw: m.electric_kw,
             circuit: String::new(),
             address: String::new(),
@@ -522,6 +526,7 @@ impl EquipmentParams {
             return Err(invalid("The service clearance is 0 to 10 000 mm."));
         }
         super::check_altitude(self.bottom_mm)?;
+        self.stand.map_or(Ok(()), |s| s.validate())?;
         if self.air_ports.len() > MAX_AIR_PORTS {
             return Err(invalid(format!("A unit has at most {MAX_AIR_PORTS} duct connections.")));
         }
@@ -834,8 +839,10 @@ impl EquipmentParams {
                 }
             }
         }
+        let (size, stand) = ((self.length_mm, self.width_mm), self.stand.filter(|_| self.kind.takes_stand()));
+        pieces.extend(stand.iter().flat_map(|s| s.pieces(size, self.units)));
         // The name and power below; the spec lines to the right.
-        let zone = u(self.clearance_mm);
+        let zone = u(self.clearance_mm.max(stand.map_or(0.0, |s| s.beyond_mm(size))));
         // A unit with an air outlet draws its arrow under it: the text goes below the arrow.
         let arrow = match self.kind {
             // The air its fans blow out of the front, past the service clearance when there is none to hold it.

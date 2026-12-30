@@ -3,6 +3,7 @@
 //! command so the object is regenerated, as the command line would.
 
 pub(crate) mod opening_thermal;
+mod stand;
 mod supports;
 
 use cadcraft_doc::{
@@ -62,7 +63,8 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     }
     let equipment: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| cadcraft_doc::equipment_of(e))).collect();
     if !equipment.is_empty() && equipment.len() == sel.len() {
-        return equipment_section(ui, d, sel, &equipment, bad);
+        let edited = equipment_section(ui, d, sel, &equipment, bad);
+        return stand::stand_rows(ui, d, sel, bad).or(edited);
     }
     let risers: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| cadcraft_doc::any_riser_of(e))).collect();
     if !risers.is_empty() && risers.len() == sel.len() {
@@ -73,7 +75,8 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     }
     let units: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| ahu_of(e))).collect();
     if !units.is_empty() && units.len() == sel.len() {
-        return ahu_section(ui, sel, &units, bad);
+        let edited = ahu_section(ui, sel, &units, bad);
+        return stand::stand_rows(ui, d, sel, bad).or(edited);
     }
     let accessories: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| accessory_of(e))).collect();
     if !accessories.is_empty() && accessories.len() == sel.len() {
@@ -98,7 +101,8 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
     }
     let parts: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| part_of(e))).collect();
     if !parts.is_empty() && parts.len() == sel.len() {
-        return part_section(ui, sel, &parts, &d.part_library(), bad);
+        let edited = part_section(ui, sel, &parts, &d.part_library(), bad);
+        return stand::stand_rows(ui, d, sel, bad).or(edited);
     }
     let controls: Vec<_> = sel.iter().filter_map(|h| d.entity(*h).and_then(|e| cadcraft_doc::control_of(e))).collect();
     if !controls.is_empty() && controls.len() == sel.len() {

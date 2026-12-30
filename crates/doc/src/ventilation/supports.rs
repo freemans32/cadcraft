@@ -297,7 +297,7 @@ impl Drawing {
             .collect()
     }
 
-    /// The supports of model space, by kind, run, size and spacing.
+    /// The supports of model space, by kind, run, size and spacing, with the stands of the units.
     pub fn support_quantities(&self) -> Vec<SupportQuantity> {
         let mut out: Vec<SupportQuantity> = Vec::new();
         for e in self.model.iter() {
@@ -318,6 +318,9 @@ impl Drawing {
                     count,
                 },
             );
+        }
+        for q in self.stand_quantities() {
+            merge_supports(&mut out, &q);
         }
         out.sort_by(|a, b| (&a.run, &a.name, &a.size).cmp(&(&b.run, &b.name, &b.size)).then(a.spacing_mm.total_cmp(&b.spacing_mm)));
         out
@@ -343,7 +346,16 @@ pub const SUPPORT_COLUMNS: [&str; 6] = ["Support", "Run held", "Size", "Greatest
 impl SupportQuantity {
     /// What is said of its spacing.
     pub fn spacing_state(&self) -> &'static str {
-        if self.to_confirm { "to be confirmed" } else { "given" }
+        match self.to_confirm {
+            true => "to be confirmed",
+            false if self.spacing_mm > 0.0 => "given",
+            false => "—",
+        }
+    }
+
+    /// Its spacing, m; none for what stands under a unit in one piece.
+    pub fn spacing_m(&self) -> Option<f64> {
+        (self.spacing_mm > 0.0).then_some(self.spacing_mm / 1000.0)
     }
 }
 

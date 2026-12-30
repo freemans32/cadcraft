@@ -288,6 +288,7 @@ pub(super) fn run_ahuadd(s: &mut Session, p: &Value) -> Result<Value> {
         hide_label: false,
         label_height_mm: positive(CMD, p, "labelHeight")?.unwrap_or(100.0),
         bottom_mm: None,
+        stand: None,
         units: units_of(s)?,
     };
     if let Some(q) = positive(CMD, p, "forFlow")? {
@@ -580,6 +581,7 @@ impl AhuAddM {
             hide_label: false,
             label_height_mm: 100.0,
             bottom_mm: self.last.kind.default_bottom_mm(),
+            stand: None,
             units,
         };
         if let Some(q) = self.last.flow_m3h {

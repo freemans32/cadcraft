@@ -991,7 +991,7 @@ impl Takeoff {
                 C::text(t(&q.name)),
                 C::text(t(&q.run)),
                 C::text(q.size.clone()),
-                C::Num(q.spacing_mm / 1000.0),
+                q.spacing_m().map_or_else(|| C::text("—".to_string()), C::Num),
                 C::text(t(q.spacing_state())),
                 C::Num(q.count as f64),
             ]
@@ -1435,7 +1435,14 @@ impl Takeoff {
             row(&["Supports".into()]);
             row(&super::SUPPORT_COLUMNS.iter().map(|c| c.to_string()).collect::<Vec<_>>());
             for q in &self.supports {
-                row(&[q.name.clone(), q.run.clone(), q.size.clone(), num(q.spacing_mm / 1000.0), q.spacing_state().into(), q.count.to_string()]);
+                row(&[
+                    q.name.clone(),
+                    q.run.clone(),
+                    q.size.clone(),
+                    q.spacing_m().map_or_else(|| "—".into(), num),
+                    q.spacing_state().into(),
+                    q.count.to_string(),
+                ]);
             }
         }
         if !self.floor_loops.is_empty() {

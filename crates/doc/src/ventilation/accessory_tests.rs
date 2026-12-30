@@ -92,6 +92,7 @@ fn unit() -> AhuParams {
         hide_label: false,
         label_height_mm: 100.0,
         bottom_mm: None,
+        stand: None,
         units: HvacUnits::default(),
     }
 }

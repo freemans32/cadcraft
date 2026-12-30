@@ -154,6 +154,7 @@ impl PartModel {
             network: String::new(),
             label_height_mm: 100.0,
             bottom_mm: None,
+            stand: None,
             insulation_mm: 0.0,
             units,
         }

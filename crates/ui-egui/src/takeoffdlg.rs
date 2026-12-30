@@ -350,7 +350,14 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
             if !t.supports.is_empty() {
                 let rows = t.supports.iter().map(|q| {
                     let word = |k: &str| crate::i18n::t(k).to_string();
-                    vec![word(&q.name), word(&q.run), q.size.clone(), num(q.spacing_mm / 1000.0), word(q.spacing_state()), q.count.to_string()]
+                    vec![
+                        word(&q.name),
+                        word(&q.run),
+                        q.size.clone(),
+                        q.spacing_m().map_or_else(|| "—".into(), num),
+                        word(q.spacing_state()),
+                        q.count.to_string(),
+                    ]
                 });
                 table(ui, "supports", "Supports", &cadcraft_doc::SUPPORT_COLUMNS, rows.collect());
             }

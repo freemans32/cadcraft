@@ -294,7 +294,14 @@ fn take_model(pp: &mut PartParams, m: &PartEntry) {
     let dn = pp.dn_mm;
     let fresh = m.params(&pp.name, pp.units);
     let insulation_mm = if fresh.kind.takes_insulation() { pp.insulation_mm } else { 0.0 };
-    *pp = PartParams { dn_mm: dn.or(fresh.dn_mm), label_height_mm: pp.label_height_mm, insulation_mm, ..fresh };
+    *pp = PartParams {
+        dn_mm: dn.or(fresh.dn_mm),
+        label_height_mm: pp.label_height_mm,
+        insulation_mm,
+        bottom_mm: pp.bottom_mm,
+        stand: pp.stand,
+        ..fresh
+    };
 }
 
 fn category_name(c: PartCategory) -> &'static str {

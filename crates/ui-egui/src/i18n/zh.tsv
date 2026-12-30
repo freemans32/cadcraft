@@ -2374,6 +2374,12 @@ menu	View	视图
 	Before Enter, Kind chooses the support and Spacing the greatest distance between two of them, in metres; Delete takes them away.	按回车之前，Kind 选择支架类型，Spacing 设定两个支架之间的最大距离（米）；Delete 删除支架。
 	Without a spacing of yours, a starting value is used and marked to be confirmed: the right one comes from the support maker and the standard.	未输入间距时使用起始值并标记为待确认：正确的值来自支架制造商和标准。
 	The supports belong to the run: they follow it when it is moved, stretched or resized. Properties changes them.	支架属于管段：移动、拉伸或改变尺寸时随之变化。可在特性中修改。
+	Equipment Stands	设备支座
+	Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.	选择屋顶上的设备，然后按回车：每台设备放在带脚的支架上，其标高根据下方绘制的屋顶确定。
+	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	在坡屋顶上，按回车之前用 Kind 选择 Pitched：坡度及其方向从设备下方绘制的屋顶读取。
+	Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.	Height 是屋顶到设备底面的距离；Delete 删除支架并将设备放下。
+	Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.	给出设备重量后，特性中显示每只脚的承重：请与支架制造商及屋顶承载力核对。
+	The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.	有自己标高的风管和管道不会随设备升高：也请修改它们的标高。
 	HVAC Quantities counts them by kind, size and spacing.	暖通工程量按类型、尺寸和间距统计支架。
 	Import Equipment Catalogue...	导入设备目录...
 	Import Equipment Catalogue	导入设备目录

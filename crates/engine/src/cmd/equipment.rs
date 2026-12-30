@@ -387,6 +387,7 @@ pub(super) fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
                 name: e.name.clone(),
                 label_height_mm: e.label_height_mm,
                 bottom_mm: e.bottom_mm,
+                stand: e.stand,
                 circuit: e.circuit.clone(),
                 address: e.address.clone(),
                 show_address: e.show_address,

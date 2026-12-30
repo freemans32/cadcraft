@@ -123,6 +123,17 @@ const HELPS: &[Help] = &[
         figures: &[("", supports)],
     },
     Help {
+        id: "Equipment Stands",
+        steps: &[
+            "Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.",
+            "On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.",
+            "Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.",
+            "Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.",
+            "The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.",
+        ],
+        figures: &[("", stand)],
+    },
+    Help {
         id: "Automatic Route",
         steps: &[
             "Check the line of settings: a duct or a pipe, its size and its altitude. Choose Pipe, Size or Altitude to change them; the rest is what Duct or Pipe last used.",
@@ -1093,6 +1104,25 @@ fn supports(p: &Painter, r: Rect) {
     text(p, pos2((a + b) / 2.0 - 12.0, y + 56.0), "2 m", GREY);
 }
 
+/// A unit on its frame, seen from the side.
+fn stand(p: &Painter, r: Rect) {
+    let (c, ground) = (r.center(), r.bottom() - 14.0);
+    p.hline(r.x_range(), ground, Stroke::new(2.0, GREY));
+    let steel = Stroke::new(3.0, ZONE);
+    let rail = ground - 26.0;
+    p.rect_stroke(
+        Rect::from_min_max(pos2(c.x - 60.0, rail - 62.0), pos2(c.x + 60.0, rail - 3.0)),
+        2.0,
+        Stroke::new(2.0, DUCT),
+        egui::StrokeKind::Middle,
+    );
+    p.line_segment([pos2(c.x - 74.0, rail), pos2(c.x + 74.0, rail)], steel);
+    for x in [c.x - 62.0, c.x + 62.0] {
+        p.line_segment([pos2(x, rail), pos2(x, ground)], steel);
+        p.line_segment([pos2(x - 14.0, ground - 2.0), pos2(x + 14.0, ground - 2.0)], Stroke::new(5.0, GREY));
+    }
+}
+
 /// A way round a column, through a wall straight.
 fn route(p: &Painter, r: Rect) {
     let (x, y) = (r.left() + 30.0, r.center().y);
@@ -1133,7 +1163,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 75);
+        assert_eq!(HELPS.len(), 76);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
