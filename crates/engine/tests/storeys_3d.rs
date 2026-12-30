@@ -859,3 +859,33 @@ fn a_reducer_starts_over_the_whole_of_its_connection() {
         assert!((collar.0 - cone.0).abs() < 30.0 && (collar.1 - cone.1).abs() < 30.0, "{levels}: {collar:?} {cone:?}");
     }
 }
+
+/// A riser stays drawn when the duct that turns into it is shorter than its elbow, and a riser is in the colour of its air.
+#[test]
+fn a_riser_shows_after_a_short_duct_and_in_the_colour_of_its_air() {
+    let ring = json!([[3800, -250], [4200, -250], [4200, 250], [3800, 250]]);
+    for (from, direction) in [(3650, "up"), (3650, "down")] {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        s.execute("riseradd", &json!({"points": ring, "air": "supply", "direction": direction, "size": "500", "height": 3000})).unwrap();
+        s.execute("ductadd", &json!({"points": [[from, 0], [4000, 0]], "diameter": 500, "shape": "round", "air": "supply", "altitude": 1.0})).unwrap();
+        let d = s.doc().unwrap();
+        let shaft = d.model.iter().find(|e| cadcraft_engine::doc::any_riser_of(e).is_some()).unwrap().handle;
+        let scene = cadcraft_3d_render::Scene::of_model(d);
+        // Its own part, up or down out of the duct's height; its symbol stays on the floor.
+        let out = |z: f64| z > 100.0 && !(960.0..=1540.0).contains(&z);
+        assert!(scene.tris.iter().filter(|t| t.handle == shaft).flat_map(|t| t.p).any(|p| out(p.z)), "{direction}: the riser is drawn");
+    }
+    // Through the floor, no run draws it.
+    let mut s = Session::new();
+    s.execute("new", &json!({"units": "metric"})).unwrap();
+    s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+    s.execute("riseradd", &json!({"points": ring, "air": "supply", "direction": "up", "size": "500", "incomingSize": "500"})).unwrap();
+    s.execute("ductadd", &json!({"points": [[0, 2000], [3000, 2000]], "diameter": 500, "shape": "round", "air": "supply"})).unwrap();
+    let d = s.doc().unwrap();
+    let shaft = d.model.iter().find(|e| cadcraft_engine::doc::any_riser_of(e).is_some()).unwrap().handle;
+    let scene = cadcraft_3d_render::Scene::of_model(d);
+    let colour = |mine: bool| scene.tris.iter().find(|t| (t.handle == shaft) == mine).map(|t| t.rgb).unwrap();
+    assert_eq!(colour(true), colour(false), "in the colour of the supply ducts");
+}

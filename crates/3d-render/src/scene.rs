@@ -1366,6 +1366,8 @@ impl Scene {
                 // Its duct is the run's, turned up or down.
                 return true;
             }
+            // In the colour of its air, as the ones its runs draw, unless it was given its own.
+            let k = if e.common.color == cadcraft_color::Color::ByLayer { air_ink(d, r.air).unwrap_or(k) } else { k };
             // The sections it has below and above this floor, where they are known.
             let (up, down) = r.ends();
             match (down.and_then(|e| e.size), up.and_then(|e| e.size)) {
@@ -1950,6 +1952,19 @@ fn own_ink(d: &Drawing, e: &Entity) -> Ink {
     let aci7 = matches!(e.common.color, cadcraft_color::Color::Index(7) | cadcraft_color::Color::ByBlock)
         || (e.common.color == cadcraft_color::Color::ByLayer && matches!(layer, cadcraft_color::Color::Index(7)));
     Ink { rgb: e.common.color.resolve(layer, cadcraft_color::Color::Index(7)), aci7 }
+}
+
+/// The colour of the ducts of an air, else of its arrows.
+fn air_ink(d: &Drawing, air: cadcraft_doc::AirDirection) -> Option<Ink> {
+    use cadcraft_doc::AirDirection as A;
+    let (duct, arrows) = match air {
+        A::Supply => ("M-HVAC-DUCT-SUP", "M-HVAC-SUPPLY"),
+        A::Extract => ("M-HVAC-DUCT-EXTR", "M-HVAC-EXTRACT"),
+        A::Fresh => ("M-HVAC-DUCT-FRESH", "M-HVAC-FRESH"),
+        A::Exhaust => ("M-HVAC-DUCT-EXH", "M-HVAC-EXHAUST"),
+    };
+    let layer = d.layer(duct).or_else(|| d.layer(arrows))?.color;
+    Some(Ink { rgb: layer.resolve(layer, cadcraft_color::Color::Index(7)), aci7: matches!(layer, cadcraft_color::Color::Index(7)) })
 }
 
 pub(crate) fn darker(c: Rgb) -> Rgb {

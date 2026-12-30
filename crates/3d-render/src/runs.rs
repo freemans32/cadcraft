@@ -127,14 +127,27 @@ impl Line<'_> {
     }
 
     /// An end of the run turned into its riser, `radius` about the axis: the straight part is shortened to where the bend starts.
-    /// Gives the riser's part, along the run: the bend and the upright, its section scaled `wide` × `tall`; nothing on a run too short for it.
+    /// Gives the riser's part, along the run: the bend and the upright, its section scaled `wide` × `tall`.
     fn turn(&mut self, t: &Turn, at_end: bool, radius: f64, (wide, tall): (f64, f64), unit: f64) -> Option<(Vec<Station>, Handle)> {
         const RINGS: usize = 6;
         let way = if at_end { 1.0 } else { -1.0 };
         let (x, side) = ((t.to - self.a).dot(self.dir), (t.to - self.a).dot(self.dir.perp()));
-        let foot = x - way * radius;
-        if (at_end && (foot <= self.span.0 || self.elbow.is_some_and(|e| e.at_end))) || (!at_end && (foot >= self.span.1 || self.elbow.is_some_and(|e| !e.at_end))) {
+        if self.elbow.is_some_and(|e| e.at_end == at_end) {
             return None;
+        }
+        // A run too short for it bends tighter, and its cone at the other end is squeezed: the riser is never left out.
+        let other = if at_end { self.span.0 } else { self.span.1 };
+        let edge = self.cones.iter().filter(|c| c.at_end != at_end).map(|c| c.x).fold(other, |a, b| if at_end { a.min(b) } else { a.max(b) });
+        let room = way * (x - edge);
+        let radius = if way * (x - other) > radius { radius } else { (0.6 * radius).min(0.9 * room) };
+        if radius <= 1e-9 {
+            return None;
+        }
+        let foot = x - way * radius;
+        if way * (foot - other) <= 0.0 {
+            // A hair of it stays straight.
+            let next = foot - way * (0.05 * radius).min(0.5 * (room - radius));
+            if at_end { self.span.0 = next } else { self.span.1 = next }
         }
         if at_end {
             self.span.1 = foot;
