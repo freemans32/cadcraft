@@ -210,6 +210,8 @@ pub fn shape_stroke_dir(text: &str, height: f64, width_factor: f64, oblique: f64
     // Retained fallback-outline points over the line, as the TrueType path caps them: a short string
     // repeating one detailed glyph would otherwise copy its outline per occurrence.
     let mut points_left = ttf::MAX_SHAPED_POINTS;
+    // Where the last letter of the stroke font is drawn, for the marks another font draws on it.
+    let mut letter: Option<(f64, f64)> = None;
     // The simple path lays a line out left to right: one asked to run right to left goes through
     // the bidi path even without right-to-left letters.
     if (complex::needed(text) || base_rtl == Some(true))
@@ -224,21 +226,28 @@ pub fn shape_stroke_dir(text: &str, height: f64, width_factor: f64, oblique: f64
         let mut adv = char_advance(character) * normalized_height * scale_x;
         gap = stroke::GAP * stroke_scale * scale_x;
         match stroke::glyph(character) {
-            Some((_, spec)) => draw_stroke_glyph(&mut out, spec, pen_x, stroke_scale, scale_x, shear),
+            Some((_, spec)) => {
+                draw_stroke_glyph(&mut out, spec, pen_x, stroke_scale, scale_x, shear);
+                letter = Some((pen_x, pen_x + adv - gap));
+            }
             None if !character.is_whitespace() => match ttf::fallback_glyph(character) {
                 Some(glyph) => {
                     let (origin_y, scale) = stroke_fallback_metrics(&glyph, character, normalized_height);
+                    if !bidi::is_mark(character) {
+                        letter = None;
+                    }
+                    let glyph_x = letter.map_or(pen_x, |letter| over_letter(&glyph.contours, letter, scale * scale_x));
                     let contours = match points_left.checked_sub(glyph.points) {
                         Some(rest) => {
                             points_left = rest;
-                            ttf::place_glyph_at(&glyph, Vec2::new(pen_x, origin_y), scale, scale_x, shear)
+                            ttf::place_glyph_at(&glyph, Vec2::new(glyph_x, origin_y), scale, scale_x, shear)
                         }
                         None => Vec::new(),
                     };
                     if !contours.is_empty() {
                         out.push_glyph(
                             contours,
-                            ttf::text_glyph_at(&glyph, character, Vec2::new(pen_x + origin_y * shear, origin_y), scale, scale_x, shear),
+                            ttf::text_glyph_at(&glyph, character, Vec2::new(glyph_x + origin_y * shear, origin_y), scale, scale_x, shear),
                         );
                     }
                     adv = glyph.advance * scale * scale_x;
@@ -246,7 +255,7 @@ pub fn shape_stroke_dir(text: &str, height: f64, width_factor: f64, oblique: f64
                 }
                 None => missing_glyph_box(&mut out, pen_x, normalized_height, stroke_scale * scale_x),
             },
-            None => {}
+            None => letter = None,
         }
         // Decorations.
         match (under, under_start) {
@@ -278,6 +287,18 @@ pub fn shape_stroke_dir(text: &str, height: f64, width_factor: f64, oblique: f64
     }
     out.width = end;
     out
+}
+
+/// Where the origin of a combining mark drawn as `contours` goes so that it sits in the middle of
+/// `letter` (left and right): a font places its marks on its own letters, which are of another
+/// width. A mark wider than a letter at the start of the line stays inside the line.
+fn over_letter(contours: &[Vec<Vec2>], letter: (f64, f64), scale: f64) -> f64 {
+    let (left, right) = contours.iter().flatten().map(|p| p.x * scale).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+    if left > right {
+        return letter.0;
+    }
+    let at = (letter.0 + letter.1 - left - right) / 2.0;
+    if scale > 0.0 { at.max(-left) } else { at }
 }
 
 /// Draw stroke-font glyph `spec` with its left edge at `x` (`sc` = text height / cap height).
@@ -1129,6 +1150,16 @@ mod ttf_tests {
         assert_eq!(r.get(r.len().wrapping_sub(2)).map(String::as_str), Some("unifont"), "a last resort, but ahead of unknown fonts");
         assert_eq!(r.last().map(String::as_str), Some("zapfino"));
         assert_eq!(r.len(), stems.len());
+    }
+
+    #[test]
+    fn a_mark_of_another_font_sits_in_the_middle_of_its_letter_and_inside_the_line() {
+        let mark = |left: f64| vec![vec![cadcraft_geom::Vec2::new(left, 0.0), cadcraft_geom::Vec2::new(left + 4.0, 0.0)]];
+        // Wherever the font draws it from: before its origin, or after.
+        for left in [-9.0, 0.0, 7.0] {
+            assert!((crate::over_letter(&mark(left), (20.0, 30.0), 1.0) + left - 23.0).abs() < 1e-9, "{left}");
+            assert!((crate::over_letter(&mark(left), (0.0, 1.0), 1.0) + left).abs() < 1e-9, "{left}: a thin first letter");
+        }
     }
 
     #[test]
