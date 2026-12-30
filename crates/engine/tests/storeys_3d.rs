@@ -889,3 +889,23 @@ fn a_riser_shows_after_a_short_duct_and_in_the_colour_of_its_air() {
     let colour = |mine: bool| scene.tris.iter().find(|t| (t.handle == shaft) == mine).map(|t| t.rgb).unwrap();
     assert_eq!(colour(true), colour(false), "in the colour of the supply ducts");
 }
+
+/// A riser's duct goes the way its Direction says: a supply one set to go up is over its run, set to go down under it.
+#[test]
+fn a_riser_goes_the_way_its_direction_says() {
+    for way in ["up", "down"] {
+        let mut s = Session::new();
+        s.execute("new", &json!({"units": "metric"})).unwrap();
+        s.doc_mut().unwrap().header.set("INSUNITS", HVal::Int(4));
+        let ring = json!([[3800, -250], [4200, -250], [4200, 250], [3800, 250]]);
+        s.execute("riseradd", &json!({"points": ring, "air": "supply", "size": "300x200", "height": 3000, "way": way})).unwrap();
+        s.execute("ductadd", &json!({"points": [[0, 0], [4000, 0]], "width": 300, "height": 200, "altitude": 1.0, "air": "supply"})).unwrap();
+        let d = s.doc().unwrap();
+        let shaft = d.model.iter().find(|e| cadcraft_engine::doc::any_riser_of(e).is_some()).unwrap().handle;
+        let scene = cadcraft_3d_render::Scene::of_model(d);
+        let points = || scene.tris.iter().filter(|t| t.handle == shaft).flat_map(|t| t.p);
+        // Its symbol stays on the floor.
+        let (over, under) = (points().any(|p| p.z > 1600.0), points().any(|p| p.z > 100.0 && p.z < 900.0));
+        assert_eq!((over, under), (way == "up", way == "down"), "{way}");
+    }
+}

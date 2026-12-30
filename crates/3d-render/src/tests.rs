@@ -1500,6 +1500,7 @@ fn a_riser_stops_at_the_duct_it_takes() {
             name: "C1".into(),
             air: AirDirection::Extract,
             up,
+            floors: None,
             outline,
             incoming_flow_m3h: None,
             flow_m3h: None,
