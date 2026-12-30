@@ -4,6 +4,10 @@
 
 Les plus récents en haut. 1 à 3 lignes par nouvelle étape (règle n° 2) ; le détail technique est dans les commits.
 
+## 30 décembre
+
+- **Colonne de gaines, « Sens » dit où elle va** : Propriétés a six choix (Monte, Descend, Arrive du dessus, Arrive du dessous, Traverse en montant, Traverse en descendant) ; la flèche, le côté écrit et la 3D (`RiserParams::ends()`) suivent, même sans section ni débit. Ce qui était tapé suit la colonne. `RISERADD` « Haut » / « Bas » envoie la colonne au-dessus / au-dessous. Paramètre `way` de `riseradd` et `riseredit`, donnée `RiserParams.floors` ; `direction` garde son sens d'avant (le sens de l'air). Un plan déjà dessiné ne change pas.
+
 ## 29 décembre
 
 - **Mise à jour avec la version officielle (ded050758, 29 déc. 2026)** : 1 187 commits officiels, 74 fichiers en conflit, tous les outils du fork gardés. Nouveau : `LAYWALK` (parcourir les calques), fenêtre des réglages de `QLEADER`, `TCASE`, `TCOUNT`, `TEXTFIT`, `TORIENT`, `FRAME`, réglage de luminosité et contraste des images (`IMAGEADJUST`), images calées par fichier de géoréférencement, export JPEG et SVG à la taille réelle, onglets Cotes et Emplacements des Options. Le refus des mises à jour officielles (`CADCRAFT_DISABLE_UPDATES`) est maintenant dans l’officiel. Aucune dépendance nouvelle.

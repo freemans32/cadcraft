@@ -7,7 +7,7 @@ mod supports;
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
-    OpeningKind, OpeningParams, ShutterKind, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, SlabParams, SpaceParams, TerminalKind,
+    OpeningKind, OpeningParams, ShutterKind, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, RiserWay, SlabParams, SpaceParams, TerminalKind,
     TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of,
     pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
 };
@@ -2958,11 +2958,20 @@ fn riser_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], risers: &[Riser
             action = edit("air", json!(a));
         }
     });
-    let up = shared(&risers.iter().map(|r| r.up).collect::<Vec<_>>());
+    // Where it goes: the plan's arrows and the 3D follow.
+    let way = shared(&risers.iter().map(|r| r.way()).collect::<Vec<_>>());
     prop_row(ui, "Direction", |ui| {
-        let shown = up.map_or(VARIES, |u| if u { "Goes up" } else { "Goes down" });
-        if let Some(d) = choice(ui, shown, &[("up", "Goes up"), ("down", "Goes down")]) {
-            action = edit("direction", json!(d));
+        let words = |w: RiserWay| match w {
+            RiserWay::Up => "Goes up",
+            RiserWay::Down => "Goes down",
+            RiserWay::FromAbove => "Comes from above",
+            RiserWay::FromBelow => "Comes from below",
+            RiserWay::ThroughUp => "Passes through, going up",
+            RiserWay::ThroughDown => "Passes through, going down",
+        };
+        let items = RiserWay::ALL.map(|w| (w.name(), words(w)));
+        if let Some(w) = choice(ui, way.map_or(VARIES, words), &items) {
+            action = edit("way", json!(w));
         }
     });
     // The shaft (trémie): a rectangle around the same centre.

@@ -453,6 +453,7 @@ impl Reader<'_> {
                     size: Some(size),
                     incoming_size: None,
                     sided: false,
+                    floors: None,
                     size_set: true,
                     height_mm,
                     label_height_mm: 100.0,

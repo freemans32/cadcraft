@@ -332,6 +332,56 @@ pub const MAX_CABLE_LINES: usize = 32;
 /// The most power a riser may carry, kW.
 pub const MAX_RISER_KW: f64 = 100_000.0;
 
+/// Where an air riser goes at this level, or comes from, and the way its arrows point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RiserWay {
+    /// Starts here and goes up to the floor above.
+    Up,
+    /// Starts here and goes down to the floor below.
+    Down,
+    /// Comes down from the floor above and stops here.
+    FromAbove,
+    /// Comes up from the floor below and stops here.
+    FromBelow,
+    ThroughUp,
+    ThroughDown,
+}
+
+impl RiserWay {
+    pub const ALL: [RiserWay; 6] =
+        [RiserWay::Up, RiserWay::Down, RiserWay::FromAbove, RiserWay::FromBelow, RiserWay::ThroughUp, RiserWay::ThroughDown];
+
+    /// The name a command takes and gives.
+    pub fn name(self) -> &'static str {
+        match self {
+            RiserWay::Up => "up",
+            RiserWay::Down => "down",
+            RiserWay::FromAbove => "fromAbove",
+            RiserWay::FromBelow => "fromBelow",
+            RiserWay::ThroughUp => "throughUp",
+            RiserWay::ThroughDown => "throughDown",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<RiserWay> {
+        Self::ALL.into_iter().find(|w| w.name().eq_ignore_ascii_case(text.trim()))
+    }
+
+    /// Whether the arrows point up.
+    pub fn flows_up(self) -> bool {
+        matches!(self, RiserWay::Up | RiserWay::FromBelow | RiserWay::ThroughUp)
+    }
+
+    /// Whether it reaches the floor above, and the floor below.
+    pub fn floors(self) -> (bool, bool) {
+        match self {
+            RiserWay::Up | RiserWay::FromAbove => (true, false),
+            RiserWay::Down | RiserWay::FromBelow => (false, true),
+            RiserWay::ThroughUp | RiserWay::ThroughDown => (true, true),
+        }
+    }
+}
+
 /// One end of an air riser: what goes to, or comes from, the floor above or the floor below.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RiserEnd {
@@ -371,6 +421,9 @@ pub struct RiserParams {
     /// through this floor. Else the two are told apart by their flows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sided: bool,
+    /// Whether the riser reaches the floor above and the floor below, once its way was chosen: then no size and no flow is needed to say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floors: Option<(bool, bool)>,
     /// Whether the size was typed: sizing leaves it as it is.
     #[serde(default)]
     pub size_set: bool,
@@ -524,6 +577,13 @@ impl RiserParams {
 
     /// What an air riser has toward the floor above and toward the floor below, as the plan shows it: both when it passes through this floor.
     pub fn ends(&self) -> (Option<RiserEnd>, Option<RiserEnd>) {
+        if let Some((above, below)) = self.floors {
+            let end = |above: bool| {
+                let (size, flow_m3h) = self.side(above);
+                RiserEnd { size: size.or_else(|| super::network::size_riser(self, flow_m3h?)), flow_m3h }
+            };
+            return (above.then(|| end(true)), below.then(|| end(false)));
+        }
         let (mut total, part) = (self.total_end(), self.part_end());
         if total.is_none() && part.is_none() {
             total = Some(RiserEnd { size: None, flow_m3h: None });
@@ -533,16 +593,83 @@ impl RiserParams {
 
     /// The section of an air riser where one is enough: that of the whole flow, else of its only side.
     pub fn section(&self) -> Option<RiserSize> {
-        self.total_end().or_else(|| self.part_end()).and_then(|e| e.size)
+        let (above, below) = self.ends();
+        let (total, part) = if self.total_above() { (above, below) } else { (below, above) };
+        total.or(part).and_then(|e| e.size)
+    }
+
+    /// Where the riser goes or comes from.
+    pub fn way(&self) -> RiserWay {
+        let (above, below) = self.ends();
+        match (above.is_some(), below.is_some(), self.up) {
+            (true, true, true) => RiserWay::ThroughUp,
+            (true, true, false) => RiserWay::ThroughDown,
+            (true, false, true) => RiserWay::Up,
+            (true, false, false) => RiserWay::FromAbove,
+            (false, _, true) => RiserWay::FromBelow,
+            (false, _, false) => RiserWay::Down,
+        }
+    }
+
+    /// Sends the riser where `way` says. What was typed goes along to the side that stays; a riser that now passes through has its section on both sides,
+    /// and how much goes on to the other floor is left to type.
+    pub fn set_way(&mut self, way: RiserWay) {
+        let total = (self.size.filter(|_| self.size_set), self.flow_m3h.filter(|_| self.flow_set));
+        let part = (self.incoming_size, self.incoming_flow_m3h);
+        let was_above = self.total_above();
+        let typed = |above: bool| if above == was_above { (total, part) } else { (part, total) };
+        let (floors, through) = (way.floors(), way.floors() == (true, true));
+        let of = |above: bool, there: bool| {
+            let (own, other) = typed(above);
+            if there { (own.0.or(other.0), own.1.or(other.1.filter(|_| !through))) } else { (None, None) }
+        };
+        let (above, below) = (of(true, floors.0), of(false, floors.1));
+        (self.up, self.sided, self.floors) = (way.flows_up(), true, Some(floors));
+        let (total, part) = if self.total_above() { (above, below) } else { (below, above) };
+        (self.incoming_size, self.incoming_flow_m3h) = part;
+        // What sizing found stays until the next sizing; what was typed has moved.
+        if self.size_set || total.0.is_some() {
+            self.size = total.0;
+        }
+        if self.flow_set || total.1.is_some() {
+            self.flow_m3h = total.1;
+        }
+        (self.size_set, self.flow_set) = (total.0.is_some(), total.1.is_some());
     }
 
     /// The size and the flow kept for the side of the floor above, or below.
     pub fn side(&self, above: bool) -> (Option<RiserSize>, Option<f64>) {
-        if above == self.total_above() { (self.size, self.flow_m3h) } else { (self.incoming_size, self.incoming_flow_m3h) }
+        let (total, part) = ((self.size, self.flow_m3h), (self.incoming_size, self.incoming_flow_m3h));
+        let (own, other) = if above == self.total_above() { (total, part) } else { (part, total) };
+        match self.floors {
+            // The only side shows what the riser has, wherever sizing wrote it.
+            Some((a, b)) if a != b => {
+                if above == a {
+                    (own.0.or(other.0), own.1.or(other.1))
+                } else {
+                    (None, None)
+                }
+            }
+            _ => own,
+        }
     }
 
     /// Types the size or the flow (`None` inside: cleared) of the side of the floor above, or below.
     pub fn set_side(&mut self, above: bool, size: Option<Option<RiserSize>>, flow: Option<Option<f64>>) {
+        self.store_side(above, size, flow);
+        // A side that is filled exists, one that is emptied does not, unless it is the only one.
+        let Some((a, b)) = self.floors else { return };
+        let filled = if above == self.total_above() {
+            self.size.is_some() || self.flow_m3h.is_some()
+        } else {
+            self.incoming_size.is_some() || self.incoming_flow_m3h.is_some()
+        };
+        let other = if above { b } else { a };
+        let there = filled || !other;
+        self.floors = Some(if above { (there, b) } else { (a, there) });
+    }
+
+    fn store_side(&mut self, above: bool, size: Option<Option<RiserSize>>, flow: Option<Option<f64>>) {
         self.sided = true;
         if above != self.total_above() {
             self.incoming_size = size.unwrap_or(self.incoming_size);
