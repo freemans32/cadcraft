@@ -260,7 +260,10 @@ pub fn facades(d: &Drawing) -> Facades {
         let path: Vec<Vec2> = c.path.iter().map(|p| place.to_world(*p)).filter(|p| p.is_finite()).collect();
         for w in path.windows(2).filter(|w| w[0].dist(w[1]) > 1e-9) {
             let side = ((w[1] - w[0]) / w[0].dist(w[1])).perp() * (c.depth_mm / mm / 2.0);
-            glass.push(([w[0] + side, w[1] + side, w[1] - side, w[0] - side], c.height_mm / mm));
+            // Its solid panels are not glass.
+            let count = c.count();
+            let seen = 1.0 - (count.solid_m2 / count.area_m2.max(1e-9)).clamp(0.0, 1.0);
+            glass.push(([w[0] + side, w[1] + side, w[1] - side, w[0] - side], c.height_mm / mm * seen));
         }
     }
     let quads: Vec<[Vec2; 4]> = walls.iter().flat_map(|w| &w.3).map(|p| p.quad).chain(glass.iter().map(|q| q.0)).collect();

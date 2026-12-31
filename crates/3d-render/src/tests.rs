@@ -1796,3 +1796,17 @@ fn a_floor_on_joists_shows_them() {
     };
     assert!(wood(Some(SlabJoists::usual(JoistKind::Timber))) > wood(None));
 }
+
+/// A beam that rises stands higher at its far end.
+#[test]
+fn a_beam_that_rises_is_drawn_rising() {
+    use cadcraft_doc::{HvacUnits, StructParams};
+    let top = |rise: f64| {
+        let mut d = Drawing::new_metric();
+        let mut p = StructParams::beam_of("B1", "IPE 240".into(), 4000.0, HvacUnits::of(&d));
+        p.rise_mm = rise;
+        d.add_beam(&Space::Model, Common::default(), p, Vec2::ZERO, Vec2::new(4000.0, 0.0)).unwrap();
+        Scene::of_model(&d).bounds().unwrap().1.z
+    };
+    assert!(top(1000.0) > top(0.0) + 800.0);
+}

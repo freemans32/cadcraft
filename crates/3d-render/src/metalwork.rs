@@ -77,6 +77,8 @@ struct Laid<'a> {
     world: &'a dyn Fn(Vec2) -> Vec2,
     k: Ink,
     h: cadcraft_doc::Handle,
+    /// The slot of its rails looks down.
+    slot_down: bool,
 }
 
 impl Laid<'_> {
@@ -99,7 +101,22 @@ impl Laid<'_> {
         };
         let up = d.cross(side).normalized();
         let (x, y) = (wide / 2.0, high / 2.0);
-        let ring: Vec<Vec2> = match b.section.as_deref() {
+        let rings: Vec<Vec<Vec2>> = match b.section.as_deref() {
+            Some(s) if s.ends_with("rail") => {
+                // A channel with its lips turned in; two back to back are one over the other.
+                let unit = self.units.to_units(1.0);
+                let channel = |low: f64, high: f64, down: bool| {
+                    let (t, g, lip) = (2.5 * unit, 11.0 * unit, 9.0 * unit);
+                    let ring = [
+                        (-x, low), (x, low), (x, high), (g, high), (g, high - lip), (g + t, high - lip), (g + t, high - t), (x - t, high - t),
+                        (x - t, low + t), (-x + t, low + t), (-x + t, high - t), (-g - t, high - t), (-g - t, high - lip), (-g, high - lip), (-g, high), (-x, high),
+                    ];
+                    // Turned over when the slot looks down.
+                    ring.iter().map(|&(x, y)| Vec2::new(x, if down { low + high - y } else { y })).collect::<Vec<_>>()
+                };
+                if s.starts_with("2 x") { vec![channel(0.0, y, false), channel(-y, 0.0, true)] } else { vec![channel(-y, y, self.slot_down)] }
+            }
+            section => vec![match section {
             _ if b.round => (0..SIDES).map(|j| Vec2::from_angle(std::f64::consts::TAU * j as f64 / SIDES as f64)).map(|c| Vec2::new(c.x * x, c.y * y)).collect(),
             Some(s) => {
                 let (web, flange) = (wide * 0.06, high * 0.07);
@@ -111,12 +128,13 @@ impl Laid<'_> {
                     flat(&[(-x, -y), (x, -y), (x, -tall), (w, -tall), (w, tall), (x, tall), (x, y), (-x, y), (-x, tall), (-w, tall), (-w, -tall), (-x, -tall)])
                 }
             }
-            None => vec![Vec2::new(-x, -y), Vec2::new(x, -y), Vec2::new(x, y), Vec2::new(-x, y)],
+            _ => vec![Vec2::new(-x, -y), Vec2::new(x, -y), Vec2::new(x, y), Vec2::new(-x, y)],
+            }],
         };
         let rgb = self.k.face();
         let edge = Ink { rgb: darker(rgb), aci7: false };
         let point = |end: Vec3, c: Vec2| end + side * c.x + up * c.y;
-        for (p, q) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        for (p, q) in rings.iter().flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1))) {
             let [p0, q0, q1, p1] = [point(a, *p), point(a, *q), point(end, *q), point(end, *p)];
             scene.quad([p0, q0, q1, p1], rgb, self.h);
             if !b.round {
@@ -125,7 +143,7 @@ impl Laid<'_> {
                 scene.seg(p1, q1, edge, self.h);
             }
         }
-        for t in triangulate_evenodd(std::slice::from_ref(&ring)).as_chunks::<3>().0 {
+        for t in triangulate_evenodd(&rings).as_chunks::<3>().0 {
             for z in [a, end] {
                 scene.tri(t.map(|c| point(z, c)), rgb, self.h);
             }
@@ -227,7 +245,7 @@ impl Laid<'_> {
 impl Scene {
     /// The timber or the steel of a roof frame, placed by `world`; `own`: in the colour the user gave it.
     pub(crate) fn roof_frame(&mut self, p: &FrameParams, own: bool, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
-        let laid = Laid { units: p.units, world, k, h };
+        let laid = Laid { units: p.units, world, k, h, slot_down: false };
         for q in p.pieces() {
             // The grain follows the piece: along a lying one, up an upright or steep one.
             let along = q.b - q.a;
@@ -247,7 +265,7 @@ impl Scene {
 
     /// The pieces of a railing, a walkway or a stair, placed by `world`.
     pub(crate) fn metalwork(&mut self, m: &Metalwork, units: HvacUnits, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
-        let laid = Laid { units, world, k, h };
+        let laid = Laid { units, world, k, h, slot_down: false };
         for b in &m.bars {
             self.brush = finish_of(b.finish);
             laid.bar(self, b);
@@ -255,6 +273,37 @@ impl Scene {
         for p in &m.plates {
             self.brush = finish_of(p.finish);
             laid.plate(self, p);
+        }
+    }
+
+    /// A support in slotted rail: its bars, and a cap on each end that has one.
+    pub(crate) fn rack(&mut self, p: &cadcraft_doc::RackParams, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
+        let built = p.build();
+        let laid = Laid { units: p.units, world, k, h, slot_down: p.slot_down };
+        for b in &built.work.bars {
+            self.brush = finish_of(b.finish);
+            laid.bar(self, b);
+        }
+        for plate in &built.work.plates {
+            self.brush = finish_of(plate.finish);
+            laid.plate(self, plate);
+        }
+        let high = p.used().high_mm() + 4.0;
+        self.brush = 0;
+        for &(at, way) in &built.caps {
+            let cap = cadcraft_doc::WorkBar {
+                a: at,
+                b: at + way * 7.0,
+                wide_mm: 45.0,
+                high_mm: high,
+                round: false,
+                turn: way.y.atan2(way.x),
+                section: None,
+                role: cadcraft_doc::WorkRole::Brace,
+                finish: cadcraft_doc::WorkFinish::Galvanised,
+            };
+            let dark = Ink { rgb: cadcraft_color::Rgb(40, 40, 42), aci7: false };
+            Laid { units: p.units, world, k: dark, h, slot_down: false }.bar(self, &cap);
         }
     }
 }

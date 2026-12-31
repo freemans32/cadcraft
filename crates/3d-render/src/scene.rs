@@ -1278,32 +1278,7 @@ impl Scene {
             }
             self.tilt((t0, s0), &outline, sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians());
         } else if let Some(st) = struct_of(e) {
-            let Some(sec) = st.profile() else { return false };
-            self.brush = of("concrete");
-            let su = |v: f64| st.units.to_units(v);
-            let column = st.kind == StructKind::Column;
-            if let Some(steel) = sec.steel {
-                // In its own colour when it has one, else in its rust paint.
-                self.brush = if e.common.color == cadcraft_color::Color::ByLayer { of("primer") } else { 0 };
-                if column {
-                    let ring: Vec<Vec2> =
-                        cadcraft_doc::StructParams::section_outline_mm(steel).iter().map(|&(x, y)| world(Vec2::new(su(x), su(y)))).collect();
-                    self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + st.height_mm), k, h);
-                } else {
-                    let ends = (world(Vec2::new(su(st.trim_start_mm), 0.0)), world(Vec2::new(st.length - su(st.trim_end_mm), 0.0)));
-                    self.steel_beam(&st, ends, su(st.elevation_mm + steel.h_mm / 2.0), mm, (k, h));
-                }
-                return true;
-            }
-            let local: Vec<Vec2> = if column {
-                column_foot(su(sec.b_mm), su(sec.h_mm), sec.concrete.is_some_and(|c| c.round))
-            } else {
-                let (x0, x1, half) = (su(st.trim_start_mm), st.length - su(st.trim_end_mm), su(sec.b_mm) / 2.0);
-                vec![Vec2::new(x0, -half), Vec2::new(x1, -half), Vec2::new(x1, half), Vec2::new(x0, half)]
-            };
-            let ring: Vec<Vec2> = local.iter().map(|p| world(*p)).collect();
-            let tall = if column { st.height_mm } else { sec.h_mm };
-            self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
+            return self.structure(e, &st, &world, (k, h), mm);
         } else if let Some((mut p, a, b)) = d.duct_ends(h) {
             p.level_mm = p.level_mm.or_else(|| looks.mounts.laid.get(&h).copied());
             let turns = looks.turns.get(&h).copied().unwrap_or_default();
@@ -1330,6 +1305,8 @@ impl Scene {
         } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(st) = stair_of(e) {
             self.metalwork(&st.metalwork(), st.units, &world, (k, h));
+        } else if let Some(r) = cadcraft_doc::rack_of(e) {
+            self.rack(&r, &world, (k, h));
         } else if let Some(r) = rail_of(e) {
             if let Some(work) = r.build() {
                 self.metalwork(&work.work, r.units, &world, (k, h));
@@ -1493,42 +1470,66 @@ impl Scene {
 
     /// A curtain wall: glass along its path, mullions every panel and at the ends, transoms
     /// every row and at the foot and the head.
+    /// A curtain wall from the pieces the plan and the take-off read: uprights, rails and what fills each cell.
     fn curtain(&mut self, c: &cadcraft_doc::CurtainParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, h: Handle, mm: f64) {
+        use cadcraft_doc::{CURTAIN_BAR_MM, CURTAIN_SOLID_MM, CurtainFill, CurtainGlazing};
         let u = |v: f64| v / mm;
-        let (z0, z1, m, deep) = (u(c.elevation_mm), u(c.elevation_mm + c.height_mm), u(MULLION_MM), u(c.depth_mm).max(u(MULLION_MM)));
-        let (panel, row) = (u(c.panel_mm), u(c.transom_mm));
-        if !(z1 > z0 && panel > 0.0 && row > 0.0) {
-            return;
+        let built = c.build();
+        let at = |p: Vec2| world(p / mm);
+        let rgb = u32::from_str_radix(c.colour.trim_start_matches('#'), 16).map_or(k.face(), |n| Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8));
+        let ink = Ink { rgb, aci7: false };
+        let (z0, z1) = (u(c.elevation_mm), u(c.elevation_mm + c.height_mm));
+        for m in &built.mullions {
+            self.brush = 0;
+            let ring: Vec<Vec2> = c.mullion_ring(m).iter().map(|p| at(*p)).collect();
+            self.prism(&ring, &[], z0, z1, ink, h);
         }
-        let rgb = k.face();
-        let path: Vec<Vec2> = c.path.iter().map(|p| world(*p)).collect();
-        for s in path.windows(2) {
-            let (a, b) = (s[0], s[1]);
+        for r in &built.rails {
+            self.brush = 0;
+            self.run((at(r.a), at(r.b)), u(c.elevation_mm + r.z_mm), (u(c.depth_mm), u(CURTAIN_BAR_MM)), false, rgb, h);
+        }
+        for p in &built.panels {
+            let (a, b) = (at(p.a), at(p.b));
+            let (low, high) = (u(c.elevation_mm + p.z0_mm), u(c.elevation_mm + p.z1_mm));
             let len = a.dist(b);
-            if len <= 1e-9 {
+            if len <= 1e-9 || high <= low {
                 continue;
             }
-            let dir = (b - a) / len;
-            let side = Vec2::new(-dir.y, dir.x) * (deep / 2.0);
-            let at = |t: f64, z: f64| {
-                let p = a + dir * t;
-                Vec3::new(p.x, p.y, z)
-            };
-            self.brush = GLASS_FINISH;
-            self.quad([at(0.0, z0), at(len, z0), at(len, z1), at(0.0, z1)], GLASS, h);
-            self.brush = of("frame");
-            // ponytail: at most 500 mullions and rows a piece, past it a long façade shows fewer.
-            let cols = ((len / panel).ceil() as usize).min(500);
-            for j in 0..=cols {
-                let t = (j as f64 * panel).min(len);
-                let (t0, t1) = ((t - m / 2.0).max(0.0), (t + m / 2.0).min(len));
-                let ring = [a + dir * t0 - side, a + dir * t1 - side, a + dir * t1 + side, a + dir * t0 + side];
-                self.prism(&ring, &[], z0, z1, k, h);
+            let dir = (b - a) * (1.0 / len);
+            if p.fill == CurtainFill::Solid {
+                let side = dir.perp() * (u(CURTAIN_SOLID_MM) / 2.0);
+                self.brush = 0;
+                self.prism(&[a - side, b - side, b + side, a + side], &[], low, high, ink, h);
+                continue;
             }
-            let rows = (((z1 - z0) / row).ceil() as usize).min(500);
-            for j in 0..=rows {
-                let z = (z0 + j as f64 * row).min(z1);
-                self.run((a, b), z.clamp(z0 + m / 2.0, z1 - m / 2.0), (deep, m), false, rgb, h);
+            // Clear and tinted glass are seen through; milky and mirror glass are not.
+            let (brush, glass) = match c.glazing {
+                CurtainGlazing::Clear => (GLASS_FINISH, GLASS),
+                CurtainGlazing::Tinted => (GLASS_FINISH, Rgb(90, 110, 120)),
+                CurtainGlazing::Opal => (0, Rgb(232, 234, 232)),
+                CurtainGlazing::Mirror => (0, Rgb(150, 176, 200)),
+            };
+            self.brush = brush;
+            self.quad([a.to3(low), b.to3(low), b.to3(high), a.to3(high)], glass, h);
+            if matches!(p.fill, CurtainFill::Window | CurtainFill::Door) {
+                // Its own frame inside the cell, and the handle of a door outside and in.
+                self.brush = 0;
+                let (w, deep) = (u(CURTAIN_BAR_MM), dir.perp() * (u(c.depth_mm) * 0.3));
+                let on = |t: f64| a + dir * t;
+                for (from, to) in [(w / 2.0, w * 1.5), (len - w * 1.5, len - w / 2.0)] {
+                    self.prism(&[on(from) - deep, on(to) - deep, on(to) + deep, on(from) + deep], &[], low, high, ink, h);
+                }
+                for z in [low, high - w] {
+                    self.run((on(w * 1.5), on(len - w * 1.5)), z + w / 2.0, (deep.len() * 2.0, w), false, rgb, h);
+                }
+                if p.fill == CurtainFill::Door {
+                    let t = len - w * 2.5;
+                    let out = dir.perp() * (u(c.depth_mm) * 0.6);
+                    for side in [out, -out] {
+                        let q = [on(t) + side, on(t + w / 3.0) + side, on(t + w / 3.0) + side * 1.15, on(t) + side * 1.15];
+                        self.prism(&q, &[], low + u(850.0), low + u(1350.0), Ink { rgb: Rgb(200, 204, 208), aci7: false }, h);
+                    }
+                }
             }
         }
     }
@@ -1850,6 +1851,48 @@ impl Scene {
             }
         }
         self.roof_edges(r, world, thick, h);
+    }
+
+    /// A column or a beam of concrete, wood or steel, with the plates and gussets of a steel one.
+    fn structure(&mut self, e: &Entity, st: &cadcraft_doc::StructParams, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, Handle), mm: f64) -> bool {
+            let Some(sec) = st.profile() else { return false };
+        let from = (self.tris.len(), self.segs.len());
+            self.brush = of("concrete");
+            let su = |v: f64| st.units.to_units(v);
+            let column = st.kind == StructKind::Column;
+            if let Some(steel) = sec.steel {
+                // In its own colour when it has one, else in its rust paint.
+                self.brush = if e.common.color == cadcraft_color::Color::ByLayer { of("primer") } else { 0 };
+                if column {
+                    let ring: Vec<Vec2> =
+                        cadcraft_doc::StructParams::section_outline_mm(steel).iter().map(|&(x, y)| world(Vec2::new(su(x), su(y)))).collect();
+                    self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + st.height_mm), k, h);
+                } else {
+                    let ends = (world(Vec2::new(su(st.trim_start_mm), 0.0)), world(Vec2::new(st.length - su(st.trim_end_mm), 0.0)));
+                    self.steel_beam(st, ends, su(st.elevation_mm + steel.h_mm / 2.0), mm, (k, h));
+                }
+            } else {
+            let local: Vec<Vec2> = if column {
+                column_foot(su(sec.b_mm), su(sec.h_mm), sec.concrete.is_some_and(|c| c.round))
+            } else {
+                let (x0, x1, half) = (su(st.trim_start_mm), st.length - su(st.trim_end_mm), su(sec.b_mm) / 2.0);
+                vec![Vec2::new(x0, -half), Vec2::new(x1, -half), Vec2::new(x1, half), Vec2::new(x0, half)]
+            };
+            let ring: Vec<Vec2> = local.iter().map(|p| world(*p)).collect();
+            let tall = if column { st.height_mm } else { sec.h_mm };
+            self.prism(&ring, &[], su(st.elevation_mm), su(st.elevation_mm + tall), k, h);
+        }
+        // ponytail: a sloping beam is the flat one sheared, so its height upright is that of its section.
+        if st.kind == StructKind::Beam && st.rise_mm != 0.0 {
+            let (a, b) = (world(Vec2::ZERO), world(Vec2::new(st.length, 0.0)));
+            let along = (b - a) * (1.0 / a.dist(b).max(1e-9).powi(2));
+            let rise = su(st.rise_mm);
+            let lift = |p: &mut Vec3| p.z += (Vec2::new(p.x, p.y) - a).dot(along) * rise;
+            self.tris.iter_mut().skip(from.0).flat_map(|t| &mut t.p).for_each(lift);
+            self.segs.iter_mut().skip(from.1).flat_map(|s| [&mut s.a, &mut s.b]).for_each(lift);
+        }
+        self.metalwork(&st.fittings(), st.units, world, (k, h));
+        true
     }
 
     /// A false ceiling: its tiles; a soffit under a porch or a balcony: boards of its colour.
