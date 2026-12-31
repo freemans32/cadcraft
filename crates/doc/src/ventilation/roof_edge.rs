@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use super::metalwork::choices;
 use super::part::{circle, poly};
-use super::roof::offset_outline;
 use super::{HvacPiece, RoofParams, WorkQuantity, invalid};
 use crate::Result;
 
@@ -682,12 +681,12 @@ impl RoofParams {
                         w.boards.push(EdgeBoard { edge: s.edge, kind: s.kind, outline, out: s.out, thick_mm: BOARD_MM });
                     }
                     let wanted = |f: &&RoofSoffit| own.and_then(|o| o.soffit).unwrap_or(has(s, None) && (s.kind != RoofEdge::Verge || f.verges));
-                    if let Some(f) = trim.soffit.as_ref().filter(wanted).filter(|_| self.overhang_mm > 1.0) {
+                    if let Some(f) = trim.soffit.as_ref().filter(wanted).filter(|_| self.overhang_of(s.edge) > 1.0) {
                         // At a corner it goes to the corner of the wall, elsewhere straight back.
                         let back = |t: f64, p: Vec2| match t {
                             t if t < 1e-9 => s.wall.0,
                             t if t > 1.0 - 1e-9 => s.wall.1,
-                            _ => p - s.out * self.overhang_mm,
+                            _ => p - s.out * self.overhang_of(s.edge),
                         };
                         let (c, d) = (back(p[1], b), back(p[0], a));
                         let level = s.kind == RoofEdge::Low && !f.sloping;
@@ -732,8 +731,14 @@ impl RoofParams {
                 if let Some(by_hand) = trim.side(s.edge).and_then(|o| o.pipes_mm.as_ref()) {
                     return by_hand.iter().copied().filter(|x| (lo..=hi).contains(x)).collect();
                 }
-                let (left, right, middle) = (lo + PIPE_INSET_MM, hi - PIPE_INSET_MM, (lo + hi) / 2.0);
-                if hi - lo < 4.0 * PIPE_INSET_MM {
+                // Where the next side stands out by its own, the wall under this one starts further in.
+                let inset = |wall: Vec2, end: Vec2, at_end: bool| {
+                    let past = if at_end && !self.own_sides.is_empty() { (wall - end).cross(s.out).abs() } else { 0.0 };
+                    PIPE_INSET_MM.max(past)
+                };
+                let (left, right) = (lo + inset(s.wall.0, s.a, *from < 1e-9), hi - inset(s.wall.1, s.b, *to > 1.0 - 1e-9));
+                let middle = (lo + hi) / 2.0;
+                if hi - lo < 4.0 * PIPE_INSET_MM || left >= right {
                     return vec![middle];
                 }
                 match g.places {
@@ -794,7 +799,7 @@ impl RoofParams {
                 let from = top + (s.out * (gutter_width(g.shape, girth) / 2.0)).to3(-hang);
                 // Down along the wall.
                 let edge = s.a.lerp(s.b, x / s.len());
-                let foot = edge - s.out * (self.overhang_mm - size / 2.0 - PIPE_GAP_MM);
+                let foot = edge - s.out * (self.overhang_of(s.edge) - size / 2.0 - PIPE_GAP_MM);
                 let low = (from.z - 100.0).min(edge.to3(top.z).z - trim.boards.as_ref().map_or(0.0, |b| b.height_mm) - 50.0);
                 let bend = (from.xy() - foot).len();
                 let knee = low - 0.45 * bend;
@@ -815,7 +820,7 @@ impl RoofParams {
     pub(super) fn trim_pieces(&self) -> Vec<HvacPiece> {
         let Some(g) = self.trim.as_ref().and_then(|t| t.gutters.as_ref()) else { return Vec::new() };
         let (w, units) = (self.works(), self.units);
-        let ring = |d: f64| offset_outline(&self.outline, units.to_units(self.overhang_mm + d));
+        let ring = |d: f64| self.outline_at(d);
         let mut pieces = Vec::new();
         let sides = self.roof_sides();
         for r in &w.gutters {

@@ -186,6 +186,8 @@ impl Reader<'_> {
         let mut out: Vec<u64> = known
             .flat_map(|(k, ids)| ids.iter().map(move |id| (k, *id)))
             .filter(|(k, id)| own(k, *id) == Some(wanted) && !self.read_others.contains(id) && self.is_product(*id))
+            // A gutter comes back with its roof.
+            .filter(|(_, id)| self.links.property(step, *id, cadcraft_doc::IFC_PART_PROPERTY).is_none())
             .map(|(_, id)| id)
             .collect();
         out.sort_unstable();

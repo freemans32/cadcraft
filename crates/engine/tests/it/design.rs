@@ -837,3 +837,41 @@ fn a_soffit_is_drawn_by_itself_with_its_boards() {
     }
     assert!(s.doc().unwrap().model.iter().filter_map(|e| ceiling_of(e)).any(|c| c.lining.is_some_and(|f| f.kind == cadcraft_doc::SoffitKind::Wood)));
 }
+
+#[test]
+fn a_side_of_a_roof_has_its_own_slope_and_overhang() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+    let r = s
+        .execute(
+            "roofadd",
+            &json!({"points": [[0, 0], [10000, 0], [10000, 8000], [0, 8000]], "kind": "gable", "pitch": 30, "overhang": 400, "elevation": 3}),
+        )
+        .unwrap();
+    let h = r["handle"].clone();
+    let roof = |s: &Session| {
+        let h = cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap();
+        cadcraft_doc::roof_of(s.doc().unwrap().entity(h).unwrap()).unwrap()
+    };
+    let even = roof(&s).count();
+    // The general computation gives an even roof what the simple one does.
+    s.execute("roofedit", &json!({"handle": h, "sides": [{"edge": 0, "overhang": 400}]})).unwrap();
+    let same = roof(&s).count();
+    for (a, b) in [(even.plan_m2, same.plan_m2), (even.area_m2, same.area_m2), (even.rise_m, same.rise_m), (even.ridge_m, same.ridge_m)] {
+        assert!((a - b).abs() < 1e-6, "{even:?} {same:?}");
+    }
+    s.execute("roofedit", &json!({"handle": h, "sides": [{"edge": 0, "pitch": 45, "overhang": 1000}]})).unwrap();
+    let steep = roof(&s);
+    assert!(steep.count().rise_m > even.rise_m && steep.count().plan_m2 > even.plan_m2 && (steep.count().ridge_m - even.ridge_m).abs() < 1e-6);
+    // Both slopes start at the walls, at the same height, and only that side goes further out.
+    let height = |x: f64, y: f64| steep.height_terms().iter().map(|(g, c)| g.dot(cadcraft_geom::Vec2::new(x, y)) + c).fold(f64::MAX, f64::min);
+    assert!((height(5000.0, 0.0) - height(5000.0, 8000.0)).abs() < 1e-6);
+    let eaves = steep.eaves_outline();
+    let (low, high) = eaves.iter().fold((f64::MAX, f64::MIN), |m, p| (m.0.min(p.y), m.1.max(p.y)));
+    assert!(-low > high - 8000.0 + 1.0);
+    // A verge has no slope of its own, a frame has the same slope on both sides, and the whole comes back.
+    assert!(s.execute("roofedit", &json!({"handle": h, "sides": [{"edge": 1, "pitch": 20}]})).is_err());
+    assert!(s.execute("roofframeadd", &json!({"roof": h})).is_err());
+    s.execute("roofedit", &json!({"handle": h, "sides": [{"edge": 0, "pitch": null, "overhang": null}]})).unwrap();
+    assert_eq!(roof(&s).count(), even);
+}

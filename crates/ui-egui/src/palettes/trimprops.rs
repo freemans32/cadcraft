@@ -97,14 +97,14 @@ pub(super) fn section(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, bad: &m
             ui.label(crate::tl!("The roof has no overhang: there is nothing to close."));
         }
     }
-    if ids.len() == 1 && r.trim.is_some() {
+    if ids.len() == 1 {
         sides(ui, ids, r, a);
     }
 }
 
 /// Side by side: what each edge has, and where its downpipes are.
 fn sides(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, a: &mut Action) {
-    let Some(t) = &r.trim else { return };
+    let t = &r.trim.clone().unwrap_or_default();
     egui::CollapsingHeader::new(crate::tl!("Side by side")).id_salt(("roof_sides", ids)).show(ui, |ui| {
         let works = r.works();
         for (edge, kind, len) in r.sides() {
@@ -116,6 +116,18 @@ fn sides(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, a: &mut Action) {
             };
             ui.label(crate::tf!("Side {n}: {what}, {len} m", n = edge + 1, what = crate::i18n::t(what), len = format!("{:.2}", len / 1000.0)));
             let mut set = |key: &str, v: Value| *a = Some((CMD, json!({ "handles": ids, "sides": [{ "edge": edge, key: v }] })));
+            for (label, key, now) in [("Pitch (°)", "pitch", r.pitch_of(edge)), ("Overhang (mm)", "overhang", Some(r.overhang_of(edge)))] {
+                let Some(now) = now.map(|v| format!("{v}")) else { continue };
+                prop_row(ui, label, |ui| {
+                    let typed = edit_field(ui, ui.scope_id().with(("roof_side", key, edge, ids)), now.clone()).filter(|t| t.trim() != now);
+                    let Some(typed) = typed else { return };
+                    if typed.trim().is_empty() {
+                        set(key, Value::Null);
+                    } else if let Ok(v) = typed.trim().replace(',', ".").parse::<f64>() {
+                        set(key, json!(v));
+                    }
+                });
+            }
             let gutter = works.gutters.iter().any(|g| g.edge == edge);
             ui.horizontal(|ui| {
                 for (key, label, there, on) in [
@@ -152,6 +164,6 @@ fn sides(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, a: &mut Action) {
                 });
             }
         }
-        ui.label(crate::tl!("Seen from outside. Emptied, the distances are chosen again."));
+        ui.label(crate::tl!("Seen from outside. Emptied, a box takes back what the whole roof has."));
     });
 }
