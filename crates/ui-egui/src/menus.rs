@@ -777,7 +777,10 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         }
         #[cfg(not(target_arch = "wasm32"))]
         "ui.updates.check" => {
+            #[cfg(not(feature = "3d"))]
             crate::updates_ui::check_now(app);
+            #[cfg(feature = "3d")]
+            crate::updates_ui::check_3d(app); // perso-3d (FORK-3D.md)
             Ok(Value::Null)
         }
         "ui.dialog.close" => {

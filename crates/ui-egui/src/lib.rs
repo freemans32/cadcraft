@@ -152,6 +152,8 @@ pub mod title_bar;
 pub mod touch;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates_ui;
+#[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+mod updates3d; // perso-3d (FORK-3D.md)
 pub mod viewcube;
 pub mod vpscale;
 pub mod wblock;

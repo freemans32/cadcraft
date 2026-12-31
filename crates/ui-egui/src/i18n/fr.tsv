@@ -7815,3 +7815,7 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	A pergola's elevation is not a usable number.	La cote de la pergola n’est pas un nombre utilisable.
 	Attached	Adossée
 echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b} poteaux, {c} lames
+	Download	Télécharger
+	CADCraft 3D is up to date.	CADCraft 3D est à jour.
+	CADCraft 3D {version} is available.	CADCraft 3D {version} est disponible.
+	Nothing is installed by itself: download it from its page.	Rien ne s’installe tout seul : téléchargez-la depuis sa page.
