@@ -1723,3 +1723,35 @@ fn the_cards_view_is_the_cameras() {
         }
     }
 }
+
+#[test]
+fn a_roof_frame_is_built_of_its_pieces_under_its_roof() {
+    let mut d = Drawing::new_metric();
+    let p = cadcraft_doc::FrameParams::new("T", 8000.0, 12000.0, cadcraft_doc::HvacUnits::default());
+    let common = Common { xdata: p.to_xdata().unwrap(), ..Common::default() };
+    add(&mut d, EntityKind::Insert(cadcraft_doc::Insert::default()), common);
+    let tris = Scene::of_model(&d).tris;
+    assert!(tris.len() >= p.pieces().len() * 12);
+    let top = tris.iter().flat_map(|t| t.p).map(|q| q.z).fold(f64::MIN, f64::max);
+    // The rafters reach the underside of the roof laid on them, and nothing crosses it.
+    assert!(top <= p.ridge_mm() + 1.0 && top > p.ridge_mm() - 200.0, "{top} {}", p.ridge_mm());
+}
+
+#[test]
+fn a_roof_on_a_frame_is_thick_and_the_walls_go_up_to_it() {
+    let p = cadcraft_doc::FrameParams::new("T", 8000.0, 12000.0, cadcraft_doc::HvacUnits::default());
+    let ring = vec![Vec2::ZERO, Vec2::new(12000.0, 0.0), Vec2::new(12000.0, 8000.0), Vec2::new(0.0, 8000.0)];
+    let roof = |d: &mut Drawing| {
+        let mut r = cadcraft_doc::RoofParams::new("R", ring.clone(), cadcraft_doc::HvacUnits::default());
+        (r.pitch_deg, r.elevation_mm) = (p.pitch_deg, p.cover_mm());
+        add(d, EntityKind::Insert(cadcraft_doc::Insert::default()), Common { xdata: r.to_xdata().unwrap(), ..Common::default() });
+    };
+    let lowest = |d: &Drawing| Scene::of_model(d).tris.iter().flat_map(|t| t.p).map(|q| q.z).fold(f64::MAX, f64::min);
+    let mut alone = Drawing::new_metric();
+    roof(&mut alone);
+    let mut held = Drawing::new_metric();
+    roof(&mut held);
+    add(&mut held, EntityKind::Insert(cadcraft_doc::Insert::default()), Common { xdata: p.to_xdata().unwrap(), ..Common::default() });
+    assert!(lowest(&alone) >= p.cover_mm() - 1.0);
+    assert!(lowest(&held) <= p.elevation_mm + 1.0);
+}

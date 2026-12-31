@@ -114,7 +114,7 @@ pub static FINISHES: &[Finish] = &[
     f("flatTiles", "Flat tiles", &[Roof], (1360.0, 1600.0), 1.5, |u, v| scales(u, v, 8.0, 16.0, [0.60, 0.31, 0.22], 0.30)),
     f("slate", "Slate", &[Roof, ExteriorWall], (1760.0, 1760.0), 1.3, |u, v| scales(u, v, 8.0, 16.0, [0.27, 0.30, 0.34], 0.24)),
     f("zinc", "Standing-seam zinc", &[Roof, ExteriorWall], (1720.0, 1720.0), 1.3, |u, v| seams(u, v, 4.0, [0.55, 0.58, 0.61])),
-    f("steelDeck", "Steel sheets", &[Roof], (1000.0, 1000.0), 1.6, |u, v| ribs(u, v, 4.0, [0.33, 0.37, 0.41])),
+    f("steelDeck", "Ribbed steel sheets", &[Roof], (1000.0, 1000.0), 1.6, |u, v| ribs(u, v, 4.0, [0.33, 0.37, 0.41])),
     f("solarPanels", "Solar panels", &[Roof, FlatRoof], (2080.0, 1720.0), 0.6, panels),
     // ---------- flat roofs ----------
     f("epdm", "EPDM membrane", &[FlatRoof], (6000.0, 6000.0), 0.4, |u, v| membrane(u, v, 4.0, [0.16, 0.17, 0.18], 0.03)),
@@ -201,6 +201,25 @@ pub static FINISHES: &[Finish] = &[
     f("boardPink", "Fire-resistant plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.91, 0.70, 0.72], u, v, 0.012)),
     f("boardBlue", "Acoustic plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.62, 0.74, 0.88], u, v, 0.012)),
     f("boardYellow", "High-hardness plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.92, 0.85, 0.56], u, v, 0.012)),
+    // Timber that lies: "wood" turned, its grain along the piece.
+    f("woodLong", "", &[], (2400.0, 1400.0), 0.1, |u, v| {
+        let grain = noise(v, u, 24, 3, 71) * 0.6 + noise(v, u, 70, 5, 72) * 0.4;
+        (tint([0.66, 0.47, 0.30], 0.86 + 0.28 * grain), 0.5)
+    }),
+    // Fired clay, tile by tile.
+    f("tileA", "", &[], (500.0, 500.0), 0.1, |u, v| grained([0.68, 0.37, 0.26], u, v, 0.07)),
+    f("tileB", "", &[], (500.0, 500.0), 0.1, |u, v| grained([0.62, 0.32, 0.22], u, v, 0.07)),
+    f("tileC", "", &[], (500.0, 500.0), 0.1, |u, v| grained([0.74, 0.43, 0.29], u, v, 0.07)),
+    f("tileD", "", &[], (500.0, 500.0), 0.1, |u, v| grained([0.42, 0.27, 0.21], u, v, 0.07)),
+    f("tileE", "", &[], (500.0, 500.0), 0.1, |u, v| grained([0.37, 0.23, 0.18], u, v, 0.07)),
+    f("tileF", "", &[], (500.0, 500.0), 0.1, |u, v| grained([0.47, 0.31, 0.24], u, v, 0.07)),
+    // Steel coverings: their shape is built (tiles.rs), the pattern is what a flat roof and the swatch show.
+    f("corrugatedSheet", "Corrugated steel sheets", &[Roof], (760.0, 760.0), 1.2, |u, v| ribs(u, v, 10.0, [0.33, 0.37, 0.41])),
+    f("sandwichPanel", "Insulated panels, 40 mm", &[Roof], (1000.0, 1000.0), 1.0, |u, v| ribs(u, v, 3.0, [0.33, 0.37, 0.41])),
+    f("sandwichPanelThick", "Insulated panels, 80 mm", &[Roof], (1000.0, 1000.0), 1.0, |u, v| ribs(u, v, 3.0, [0.33, 0.37, 0.41])),
+    // RAL 7016, and the foam in a panel.
+    f("lacquer", "", &[], (500.0, 500.0), 0.0, |u, v| grained([0.22, 0.24, 0.26], u, v, 0.01)),
+    f("foam", "", &[], (300.0, 300.0), 0.2, |u, v| speckled(u, v, [0.92, 0.82, 0.48], 0.06)),
 ];
 
 const fn f(

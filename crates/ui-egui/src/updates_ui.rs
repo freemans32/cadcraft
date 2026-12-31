@@ -22,11 +22,22 @@ pub struct Runtime {
     check_requested: bool,
     /// The current result was already written to the command history.
     result_echoed: bool,
+    /// perso-3d (FORK-3D.md): CADCraft 3D's own check.
+    #[cfg(feature = "3d")]
+    three: crate::updates3d::Check,
 }
 
 impl Default for Runtime {
     fn default() -> Self {
-        Self { updater: Updater::new(&crate::UPDATE_APP, VERSION), enabled: false, disabled: false, check_requested: false, result_echoed: false }
+        Self {
+            updater: Updater::new(&crate::UPDATE_APP, VERSION),
+            enabled: false,
+            disabled: false,
+            check_requested: false,
+            result_echoed: false,
+            #[cfg(feature = "3d")]
+            three: Default::default(),
+        }
     }
 }
 
@@ -56,6 +67,16 @@ pub fn check_now(app: &mut CadApp) {
     app.updates_rt.result_echoed = false;
 }
 
+/// perso-3d (FORK-3D.md): Help ▸ Check for Updates… looks for a CADCraft 3D release.
+#[cfg(feature = "3d")]
+pub fn check_3d(app: &mut CadApp) {
+    if app.updates_rt.disabled {
+        check_now(app);
+    } else {
+        app.updates_rt.three.ask();
+    }
+}
+
 /// Whether the startup check runs: the host asked for it and the user did not turn it off
 /// (Options ▸ User Preferences, `checkUpdatesAtStart`).
 fn checks_at_start(app: &CadApp) -> bool {
@@ -69,9 +90,12 @@ pub fn tick(app: &mut CadApp, ctx: &egui::Context) {
     if rt.disabled {
         return;
     }
+    // perso-3d (FORK-3D.md): CADCraft 3D's releases are looked for by `updates3d`, not by the update library at startup.
+    #[cfg(feature = "3d")]
+    rt.three.tick(ctx, at_start);
     if std::mem::take(&mut rt.check_requested) {
         rt.updater.check_now();
-    } else if at_start {
+    } else if at_start && !cfg!(feature = "3d") {
         rt.updater.check_at_start();
     }
     rt.updater.tick(ctx);
@@ -107,6 +131,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         app.framework_dialogs.take::<HostedAlert>();
         return;
     }
+    #[cfg(feature = "3d")]
+    app.updates_rt.three.show(ctx);
     // An update the user is asking for closes the app with drawings unsaved: the close path asks Save / Don't Save /
     // Cancel about each. With the prompt dismissed (Later), a finished installation waits until nothing is unsaved.
     let clean = !app.session.docs.iter().any(|d| d.is_dirty());

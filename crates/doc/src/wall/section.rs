@@ -34,6 +34,8 @@ pub struct SectionCount {
     pub ceilings: usize,
     /// The roofs the line crosses.
     pub roofs: usize,
+    /// The pieces of roof frames the line goes through.
+    pub frames: usize,
     /// The ducts, the air terminals, the units and equipment, and the pipes the line goes through (a duct it crosses twice counts twice).
     pub ducts: usize,
     pub terminals: usize,
@@ -299,6 +301,8 @@ impl Drawing {
                 }
             } else if let Some(r) = roof_of(e) {
                 section_roof(&mut pic, &cut, i, &r);
+            } else if let Some(f) = crate::frame_of(e) {
+                section_frame(&mut pic, &cut, i, &f);
             } else if let Some(c) = ceiling_of(e) {
                 let outline: Vec<Vec2> = c.outline.iter().map(|q| to_world(i, *q)).collect();
                 let stretches = cut.inside(&outline);
@@ -475,6 +479,58 @@ fn to_local(i: &Insert, p: Vec2) -> Vec2 {
 
 /// How thick a roof is drawn in a section, mm (a roof has no thickness of its own).
 const SECTION_ROOF_THICKNESS_MM: f64 = 200.0;
+
+/// A roof frame: what the cut line goes through, filled, and when it goes across the building, the nearest truss, seen beyond it.
+fn section_frame(pic: &mut Picture, cut: &Cut, i: &Insert, f: &crate::FrameParams) {
+    use crate::ventilation::FRAME_LAYER;
+    let (k, long) = (pic.u(1.0), cut.len);
+    let plan = |v: cadcraft_geom::Vec3| to_world(i, v.xy() * k);
+    let flat = |v: cadcraft_geom::Vec3| (Vec2::new(cut.station(plan(v)), v.z * k), cut.offset(plan(v)));
+    let ring = |r: &[Vec2]| {
+        EntityKind::LwPolyline(LwPolyline {
+            vertices: r.iter().map(|p| PolyVertex::new(*p)).collect(),
+            closed: true,
+            const_width: 0.0,
+            elevation: 0.0,
+            plinegen: false,
+        })
+    };
+    let kept = |r: &[Vec2]| r.iter().all(|p| p.x >= -1e-6 && p.x <= long + 1e-6);
+    let ridge = (to_world(i, Vec2::new(1.0, 0.0)) - to_world(i, Vec2::ZERO)).normalized();
+    let here = to_local(i, cut.a + cut.d * (long / 2.0)).x / k;
+    let gap = f.gaps_m().into_iter().fold(0.0, f64::max) * 1000.0;
+    let seen = (ridge.dot(cut.d).abs() < 0.1)
+        .then(|| f.built_trusses().into_iter().enumerate().map(|(n, x)| (n, x, (x - here).abs())).min_by(|a, b| a.2.total_cmp(&b.2)))
+        .flatten()
+        .filter(|t| t.2 <= gap);
+    for q in f.pieces() {
+        if q.truss.is_some() && q.truss == seen.map(|t| t.0) {
+            let h = q.up * (q.size.h / 2.0);
+            let side = [q.a - h, q.b - h, q.b + h, q.a + h].map(|v| flat(v).0);
+            if kept(&side) {
+                pic.push(HvacPiece { layer: FRAME_LAYER, kind: ring(&side) });
+            }
+            continue;
+        }
+        let rings = q.cut(flat);
+        if rings.is_empty() || !rings.iter().all(|r| kept(r)) {
+            continue;
+        }
+        pic.count.frames += 1;
+        for r in &rings {
+            pic.push(HvacPiece { layer: SECTION_LAYER, kind: ring(r) });
+        }
+        if let [r] = &rings[..] {
+            pic.push(HvacPiece { layer: SECTION_LAYER, kind: EntityKind::Hatch(solid_hatch(r)) });
+        }
+    }
+    for h in f.haunches().iter().filter(|h| seen.is_some_and(|t| (t.1 - h[0].x).abs() < 1.0)) {
+        let r = h.map(|v| flat(v).0);
+        if kept(&r) {
+            pic.push(HvacPiece { layer: FRAME_LAYER, kind: ring(&r) });
+        }
+    }
+}
 
 /// A roof the cut line crosses: the line of its surface, with the slopes where the planes meet (the ridge) and where the overhang ends, and the same line
 /// a little lower, closed at both ends.

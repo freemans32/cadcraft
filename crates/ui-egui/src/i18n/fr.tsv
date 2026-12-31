@@ -2179,6 +2179,286 @@ echo	Walkway {name}: its floor is {height} mm high	Passerelle {name} : son planc
 	CAged	Crinoline
 	CHain	Chaînette
 	Width	Largeur
+	Timber	Bois
+	Roof frame	Charpente
+	Sized in advance, for a drawing and a price. An engineer checks it before anything is ordered or built.	Prédimensionnement, pour un plan et un chiffrage. Un bureau d'études vérifie avant toute commande et toute construction.
+	Strength used (%)	Taux de travail (%)
+	Stopped by	Limité par
+	Bending of a truss in the end	Flèche finale d'une ferme
+	Share of the bending allowed	Part de la flèche admise
+	At each bearing of a truss	À chaque appui d'une ferme
+	Down, without safety factor	Vers le bas, sans pondération
+	Sideways, without safety factor	Horizontal, sans pondération
+	Down, with the safety factors	Vers le bas, pondéré
+	Pulled up by the wind, with the safety factors	Soulèvement par le vent, pondéré
+	Sideways, with the safety factors	Horizontal, pondéré
+	Along the ridge, to be held by the bracing	Dans le sens du faîtage, à reprendre par le contreventement
+	Wind on the gable	Vent sur le pignon
+	Earthquake	Séisme
+	Span between the axes of the walls	Portée entre axes des murs
+	Length along the ridge	Longueur dans le sens du faîtage
+	Four slopes	Quatre pans
+	Trusses	Fermes
+	Widest gap between two trusses	Plus grand entraxe des fermes
+	Purlins on each slope, between the wall and the ridge	Pannes par versant, entre le mur et le faîtage
+	Purlins standing upright	Pannes posées d'aplomb
+	Between two rafters	Entraxe des chevrons
+	Overhang	Débord
+	Top of the walls above the ground	Haut des murs au-dessus du terrain
+	Covering	Couverture
+	Plasterboard ceiling	Plafond en plaques de plâtre
+	Solar panels	Panneaux solaires
+	Ducts and units hung	Gaines et appareils suspendus
+	Weight of the slope	Poids du versant
+	Snow region	Région de neige
+	Snow guards	Arrêts de neige
+	Snow on the ground	Neige au sol
+	Snow on the roof	Neige sur le toit
+	Exceptional snow on the roof	Neige exceptionnelle sur le toit
+	Wind region	Région de vent
+	Surroundings	Environnement
+	Relief factor	Coefficient de relief
+	A large door can stay open	Une grande porte peut rester ouverte
+	Peak wind pressure at the ridge	Pression de pointe du vent au faîtage
+	Fire resistance	Résistance au feu
+	Seismic zone	Zone sismique
+	Ground	Sol
+	Most strength used by a section chosen by the tool	Taux de travail visé par le choix automatique
+	Force (kN)	Effort (kN)
+	Made with	Réalisation
+	Traditional truss	Ferme traditionnelle
+	Truss with a raised tie, for a loft	Ferme à entrait retroussé, pour comble habitable
+	Trussed rafters in a W	Fermettes en W
+	Trussed rafters for a loft	Fermettes pour comble habitable
+	Single slope, glued laminated beams	Une pente, poutres en lamellé-collé
+	Main beam	Poutre principale
+	Principal rafter	Arbalétrier
+	Tie beam	Entrait
+	King post	Poinçon
+	Strut	Contrefiche
+	Low stud	Jambette
+	Web	Fiche ou diagonale
+	Raised tie	Entrait retroussé
+	Purlin	Panne
+	Rafter	Chevron
+	Hip rafter	Arêtier
+	Brace	Lien et contreventement
+	Bolts	Boulons
+	Interlocking tiles, 45 kg/m²	Tuiles mécaniques, 45 kg/m²
+	Small plain tiles, 55 kg/m²	Tuiles plates petit moule, 55 kg/m²
+	Large plain tiles, 75 kg/m²	Tuiles plates grand moule, 75 kg/m²
+	Barrel tiles, 55 kg/m²	Tuiles canal, 55 kg/m²
+	Slates, 28 kg/m²	Ardoises, 28 kg/m²
+	Zinc on boards, 25 kg/m²	Zinc sur voliges, 25 kg/m²
+	Steel sheet, 8 kg/m²	Bac acier, 8 kg/m²
+	Region 1, 79 km/h	Région 1, 79 km/h
+	Region 2, 86 km/h	Région 2, 86 km/h
+	Region 3, 94 km/h	Région 3, 94 km/h
+	Region 4, 101 km/h	Région 4, 101 km/h
+	Countryside with hedges	Campagne avec des haies
+	Open country	Rase campagne
+	Sea or large lake	Mer ou grand lac
+	Small town, industrial estate	Bourg, zone industrielle
+	Dense town	Ville dense
+	A, rock	A, rocher
+	B, very firm	B, très ferme
+	C, average	C, moyen
+	D, soft	D, mou
+	E, soft over rock	E, mou sur rocher
+	Homes, usual offices	Habitation, bureaux courants
+	No long stay	Sans séjour prolongé
+	School, many people	École, public nombreux
+	Rescue, hospital	Secours, hôpital
+	strength	résistance
+	buckling	flambement
+	side buckling	déversement
+	shear	cisaillement
+	deflection	flèche
+	section burnt away	section brûlée
+	notch at the foot	embrèvement du pied
+	notch	embrèvement
+	contact at its head	contact en tête
+	weight	poids
+	snow	neige
+	exceptional snow	neige exceptionnelle
+	snow and wind	neige et vent
+	wind	vent
+	wind on the face	vent de face
+	wind from behind	vent arrière
+	wind on the gable	vent de pignon
+	roof lifted by the wind	toit soulevé par le vent
+	someone on the roof	une personne sur le toit
+	floor of the loft	plancher du comble
+	floor of the loft and snow	plancher du comble et neige
+	fire	incendie
+	the most loaded	le cas le plus chargé
+	Bolts, with a steel plate in the middle of the timber	Boulons, avec une plaque d'acier au centre du bois
+	Steel fitting, to be sized for this force	Ferrure en acier, à faire dimensionner pour cet effort
+	Foot of the principal rafter in the tie beam	Pied d'arbalétrier dans l'entrait
+	Notch, and timber left behind it	Embrèvement, puis talon
+	King post on the tie beam and on the rafters	Poinçon sur l'entrait et sur les arbalétriers
+	Struts, each end	Contrefiches, chaque bout
+	Notch and a holding bolt	Embrèvement et un boulon de maintien
+	Splice of the tie beam, longer than 6 m	Enture de l'entrait, au-delà de 6 m
+	Foot of the principal rafter when the roof is lifted	Pied d'arbalétrier quand le toit est soulevé
+	Raised tie on the principal rafters	Entrait retroussé sur les arbalétriers
+	Low studs, each end	Jambettes, chaque bout
+	Cut to lean, and a holding bolt	Coupe d'appui et un boulon de maintien
+	Ends of the principal rafters	Bouts des arbalétriers
+	Ends of the tie beams	Bouts des entraits
+	Ends of the webs	Bouts des fiches et diagonales
+	Ends of the raised ties	Bouts des entraits retroussés
+	Toothed plates, chosen by their maker for this force	Plaques à dents, choisies par leur fabricant pour cet effort
+	Bearing on the wall, downwards	Appui sur le mur, vers le bas
+	Timber laid on the wall, at least	Bois posé sur le mur, au moins
+	Truss to the wall, upwards	Ancrage de la ferme au mur, vers le haut
+	Anchor held by at least this much concrete	Ancrage tenu par au moins ce volume de béton
+	Not lifted: a usual anchor against sliding	Pas de soulèvement : ancrage courant contre le glissement
+	Push sideways on the wall	Poussée horizontale sur le mur
+	Ring beam, slab or tie rod	Chaînage, dalle ou tirant
+	Rafter on a purlin at the edge of the roof, upwards	Chevron sur panne en rive de toit, vers le haut
+	Screw or bracket given for this force	Vis ou équerre donnée pour cet effort
+	Purlin on a truss at the edge of the roof, upwards	Panne sur ferme en rive de toit, vers le haut
+	Cleat and bracket given for this force	Échantignole et équerre données pour cet effort
+	Hip rafter, bottom and top	Arêtier, bas et haut
+	Shoe or cut joint given for this force	Sabot ou assemblage taillé donné pour cet effort
+	Ridge braces, each end	Liens de faîtage, chaque bout
+	A section is too weak: take a larger one, bring the trusses closer or add purlins.	Une section est trop faible : prenez-en une plus forte, rapprochez les fermes ou ajoutez des pannes.
+	A joint does not hold: take larger sections.	Un assemblage ne tient pas : prenez des sections plus fortes.
+	Above 1000 m, snow drifts, the ice at the eaves and the snow guards have to be studied apart.	Au-dessus de 1000 m, les accumulations de neige, la glace en rive et les arrêts de neige sont à étudier à part.
+	Trussed rafters are too thin to stand a fire bare: a ceiling has to protect them.	Les fermettes sont trop minces pour tenir au feu sans protection : un plafond doit les protéger.
+	A raised tie pushes on the walls: a floor or a ring beam has to hold them.	Un entrait retroussé pousse sur les murs : un plancher ou un chaînage doit les retenir.
+	In this seismic zone, the bracing and the anchoring have to be studied by an engineer.	Dans cette zone sismique, le contreventement et les ancrages sont à étudier par un bureau d'études.
+	Without purlins, the rafters go from the wall to the ridge and the struts are left out.	Sans panne, les chevrons vont du mur au faîtage et les contrefiches sont supprimées.
+	Under 40°, a loft has little headroom.	Sous 40°, un comble a peu de hauteur utile.
+	This roof frame does not stand: check its slope, its purlins and its sections.	Cette charpente ne tient pas debout : vérifiez sa pente, ses pannes et ses sections.
+	This frame has no truss: its purlins go from gable to gable.	Cette charpente n'a pas de ferme : ses pannes vont d'un pignon à l'autre.
+	A roof frame needs a usable place.	Une charpente a besoin d'un emplacement utilisable.
+	too low for a bolt of 12 mm	trop bas pour un boulon de 12 mm
+	This frame needs another slope: 12 to 60° for a truss, 30° at least for a raised tie, 35° for a trussed loft, 2 to 60° for a single slope and for steel.	Cette charpente demande une autre pente : 12 à 60° pour une ferme, 30° au moins pour un entrait retroussé, 35° pour des fermettes de comble, 2 à 60° pour une seule pente et pour l'acier.
+	A roof frame goes 0 to 1500 mm past the walls, whose top is 0.5 to 50 m above the ground.	Une charpente dépasse les murs de 0 à 1500 mm, et le haut des murs est de 0,5 à 50 m au-dessus du terrain.
+	Four slopes need traditional trusses and a length at least 1 m more than the span.	Quatre pans demandent des fermes traditionnelles et une longueur dépassant la portée d'au moins 1 m.
+	Trusses are 300 to 8000 mm apart, rafters 200 to 1200 mm, with 15 purlins at most on a slope.	Les fermes sont espacées de 300 à 8000 mm, les chevrons de 200 à 1200 mm, avec 15 pannes au plus par versant.
+	A frame has at most 400 trusses, each placed along the ridge.	Une charpente a au plus 400 fermes, chacune placée le long du faîtage.
+	The room of a loft is 1.5 to 6 m high and 1 to 20 m wide.	La pièce d'un comble fait 1,5 à 6 m de haut et 1 à 20 m de large.
+	The altitude is 0 to 2000 m, the relief 0.5 to 2 and the seismic zone 1 to 5.	L'altitude va de 0 à 2000 m, le relief de 0,5 à 2 et la zone sismique de 1 à 5.
+	The insulation is 1 m at most, what is hung 500 kg/m², the strength used 0.3 to 1, and the fire 0, 15 or 30 minutes.	L'isolation fait 1 m au plus, les charges suspendues 500 kg/m², le taux de travail va de 0,3 à 1, et le feu 0, 15 ou 30 minutes.
+	A section of timber is written like 75x225, 20 to 2000 mm.	Une section de bois s'écrit comme 75x225, de 20 à 2000 mm.
+	Two trusses are more than 8 m apart.	Deux fermes sont espacées de plus de 8 m.
+	15 min	15 min
+	30 min	30 min
+	{used} % used: {by}, {when}	Taux {used} % : {by}, {when}
+	Let the tool choose	Laisser l'outil choisir
+	Roof Frame	Charpente
+	Edit Roof Frame	Modifier la charpente
+	Check Roof Frame	Vérifier la charpente
+	Roof Frame Elevation	Élévation de charpente
+	Roof Frame Calculation Note	Note de calcul de charpente
+	Lay the Roof on the Frame	Poser la toiture sur la charpente
+	Span between the walls (mm)	Portée entre murs (mm)
+	Length along the ridge (mm)	Longueur au faîtage (mm)
+	Top of the walls (m)	Haut des murs (m)
+	Largest truss spacing (mm)	Entraxe maxi des fermes (mm)
+	Purlins on each slope	Pannes par versant
+	Upright purlins	Pannes d'aplomb
+	Rafter spacing (mm)	Entraxe des chevrons (mm)
+	Height of the loft (mm)	Hauteur du comble (mm)
+	Width of the loft (mm)	Largeur du comble (mm)
+	Top of the ridge (m)	Haut du faîtage (m)
+	Sections of the Frame	Sections de la charpente
+	Strength used at most (0 to 1)	Taux de travail maxi (0 à 1)
+	Bending of a truss (mm)	Flèche d'une ferme (mm)
+	Sized in advance: an engineer checks it before anything is ordered.	Prédimensionnement : un bureau d'études vérifie avant toute commande.
+	Loads of the Frame	Charges de la charpente
+	Ducts and units hung (kg/m²)	Gaines et appareils suspendus (kg/m²)
+	Site of the Frame	Site de la charpente
+	Relief factor (1 on flat land)	Coefficient de relief (1 en terrain plat)
+	Walls above the ground (mm)	Murs au-dessus du terrain (mm)
+	Large door left open	Grande porte laissée ouverte
+	Seismic zone (1 to 5)	Zone sismique (1 à 5)
+	Wind pressure	Pression du vent
+	On the Walls and Joints	Sur les murs et assemblages
+	Down on each bearing	Vers le bas, par appui
+	Pulled up by the wind	Soulèvement par le vent
+	Push sideways	Poussée horizontale
+	Calculation note...	Note de calcul...
+	Draw a truss seen straight on	Dessiner une ferme vue de face
+	Lay the roof on the rafters	Poser la toiture sur les chevrons
+	Trusses placed at (mm)	Fermes placées à (mm)
+	Select a roof frame first.	Sélectionnez d'abord une charpente.
+	There is no file dialog here: use the ROOFFRAMENOTE command with a file name.	Il n'y a pas de fenêtre de fichiers ici : utilisez la commande ROOFFRAMENOTE avec un nom de fichier.
+	Select roof frames only.	Sélectionnez uniquement des charpentes.
+	A roof frame covers a rectangle: for another shape, give one frame to each part of the building with Points.	Une charpente couvre un rectangle : pour une autre forme, donnez une charpente à chaque partie du bâtiment avec Points.
+	The other wall must be away from the first one.	L'autre mur doit être à l'écart du premier.
+	No roof of the same shape is over this frame.	Aucune toiture de la même forme n'est au-dessus de cette charpente.
+	Its loads, its wind and its sections are in Properties. An engineer checks it before anything is ordered.	Ses charges, son vent et ses sections sont dans Propriétés. Un bureau d'études vérifie avant toute commande.
+	Click under a roof, or inside a rectangular room	Cliquez sous une toiture, ou dans une pièce rectangulaire
+	Specify a corner, on the axis of a wall that carries the frame	Spécifiez un angle, sur l'axe d'un mur qui porte la charpente
+	Specify the other end of that wall, along the ridge	Spécifiez l'autre bout de ce mur, dans le sens du faîtage
+	Specify a point on the axis of the other wall	Spécifiez un point sur l'axe de l'autre mur
+	Select a roof frame	Sélectionnez une charpente
+	Specify where the elevation goes: the top of its first wall	Spécifiez où va l'élévation : le haut de son premier mur
+echo	Roof {name}: laid on the rafters, its planes start at {z} m	Toiture {name} : posée sur les chevrons, ses pans partent à {z} m
+echo	Roof frame {name}: {n} trusses, the most used section at {p} %	Charpente {name} : {n} fermes, section la plus sollicitée à {p} %
+	Click under a roof that is drawn, or inside a rectangular room: the frame lies on its walls, and the roof on its rafters. Points takes three points instead, for one part of a building.	Cliquez sous une toiture dessinée, ou dans une pièce rectangulaire : la charpente se pose sur ses murs, et la toiture sur ses chevrons. Points demande trois points à la place, pour une partie de bâtiment.
+	In Properties choose the shape: a traditional truss, a raised tie for a loft, trussed rafters, a single slope of glued laminated beams, or in steel a portal and a truss on posts for a shed.	Dans Propriétés, choisissez la forme : ferme traditionnelle, entrait retroussé pour un comble, fermettes, une seule pente en lamellé-collé, ou en acier, pour un hangar, portique et ferme treillis sur poteaux.
+	For a building in an L or a T, give each wing its own roof and frame, then say at which end the frame of the wing runs onto the next roof: its rafters and its covering go on up to the valley.	Pour un bâtiment en L ou en T, donnez à chaque aile son toit et sa charpente, puis indiquez par quel bout la charpente de l'aile se prolonge sur le toit voisin : ses chevrons et sa couverture vont jusqu'à la noue.
+	Give the department, the altitude, what is around the building and the covering: the snow and the wind come from them, and the sections are chosen again at each change.	Donnez le département, l'altitude, ce qui entoure le bâtiment et la couverture : la neige et le vent en découlent, et les sections sont rechoisies à chaque modification.
+	Each section says how much of its strength it uses and what stops it. Type another one to keep it; empty it to let the tool choose.	Chaque section indique son taux de travail et ce qui la limite. Tapez-en une autre pour l'imposer ; videz-la pour laisser l'outil choisir.
+	Calculation note writes the assumptions, the sections, the joints and the timber or steel to order in a workbook; it is in the Structure Takeoff too.	Note de calcul écrit les hypothèses, les sections, les assemblages et le bois ou l'acier à commander dans un classeur ; ils sont aussi dans le métré de structure.
+	It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered or built.	C'est un prédimensionnement, pour un plan et un chiffrage : un bureau d'études vérifie avant toute commande et toute construction.
+	Steel portal	Portique en acier
+	Steel truss on posts	Ferme treillis en acier, sur poteaux
+	Rafter of the portal	Traverse
+	Top chord	Membrure haute
+	Bottom chord	Membrure basse
+	Post	Poteau
+	Valley board	Planche de noue
+	Haunch	Jarret
+	First end	Premier bout
+	Second end	Second bout
+	Class	Classe
+	Steel	Acier
+	Roof frames	Charpentes
+	Runs onto the next roof	Se prolonge sur le toit voisin
+	Slope of that roof (°)	Pente de ce toit (°)
+	Overhang past the gables (mm)	Débord en pignon (mm)
+	Height of the posts (m)	Hauteur des poteaux (m)
+	Height of the truss (mm)	Hauteur du treillis (mm)
+	Heads of the posts moved by the wind (mm)	Têtes de poteaux déplacées par le vent (mm)
+	On the Ground and Joints	Au sol et assemblages
+	{count}{what}: {force} {unit}. {fix} {size}{used}	{count}{what} : {force} {unit}. {fix} {size}{used}
+	A roof frame spans 2 to 25 m, 40 m in steel, and is 1 to 200 m long.	Une charpente a une portée de 2 à 25 m, 40 m en acier, et une longueur de 1 à 200 m.
+	A roof goes 0 to 1500 mm past its gables.	Un toit dépasse ses pignons de 0 à 1500 mm.
+	The posts of a steel frame are 2 to 20 m high, and its trusses 0.3 to 5 m.	Les poteaux d'une charpente en acier ont de 2 à 20 m de haut, et ses treillis de 0,3 à 5 m.
+	Only a truss with purlins and two slopes runs onto another roof, whose slope is 12 to 60°.	Seule une ferme à pannes et deux pentes se prolonge sur un autre toit, dont la pente est de 12 à 60°.
+	A section of timber is written like 75x225, 20 to 2000 mm; one of steel like IPE 200, or 80x80x4 for a tube, and D20 for a brace.	Une section de bois s'écrit 75x225, de 20 à 2000 mm ; une d'acier IPE 200, ou 80x80x4 pour un tube, et D20 pour un tirant.
+	earthquake	séisme
+	Haunch, end plate and 8.8 bolts, estimated	Jarret, platine et boulons 8.8, estimation
+	Knee of the portal, the post and the rafter	Angle du portique, poteau et traverse
+	Lower flange of the rafter	Semelle basse de la traverse
+	Stay to every second purlin: the side buckling is worked out with them	Bracon une panne sur deux : le déversement est calculé avec eux
+	Weld at the ends of the top chords	Soudure au bout des membrures hautes
+	Weld at the ends of the bottom chords	Soudure au bout des membrures basses
+	Weld at the ends of the webs	Soudure au bout des fiches et diagonales
+	Weld all round, its throat	Cordon tout autour, gorge
+	Posts, at half their height	Poteaux, à mi-hauteur
+	Rail of the cladding that keeps them from going sideways	Lisse de bardage qui les empêche de partir de côté
+	Foot of a post, downwards	Pied de poteau, vers le bas
+	Base plate on its footing	Platine sur son massif
+	Foot of a post, upwards	Pied de poteau, vers le haut
+	Foot of a post, sideways	Pied de poteau, horizontal
+	Anchor bolts and footing	Tiges d'ancrage et massif
+	Foot of a post, bending	Pied de poteau, encastrement
+	Base plate, anchor bolts and footing, to be studied	Platine, tiges d'ancrage et massif, à étudier
+	Bolted cleat given for this force	Échantignole boulonnée donnée pour cet effort
+	Cross braces of the walls and of the slopes	Croix de stabilité des murs et des versants
+	Rod pulled alone, tightened	Tirant rond, tendu, un seul travaille
+	Bare steel does not stand a fire: a ceiling, a paint or boards have to protect it.	L'acier nu ne tient pas au feu : un plafond, une peinture ou des plaques doivent le protéger.
+	Only steel sheet goes from purlin to purlin: another covering needs its own support.	Seul le bac acier va de panne en panne : une autre couverture demande son propre support.
+	The posts of a portal push outwards at their feet: the footings or a tie in the ground have to hold them.	Les poteaux d'un portique poussent vers l'extérieur au pied : les massifs ou un tirant au sol doivent les retenir.
+	These posts are held at their feet: the footings take their bending.	Ces poteaux sont encastrés au pied : les massifs reprennent leur flexion.
+	Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.	Là où il se prolonge sur le toit voisin, les chevrons de ce toit le portent et la neige s'accumule dans les noues : vérifiez-les à cet endroit.
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit
@@ -5545,7 +5825,6 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 	Slate	Ardoise
 	Standing-seam zinc	Zinc à joint debout
 	Steel sheets	Bac acier
-	Solar panels	Panneaux solaires
 	EPDM membrane	Membrane EPDM
 	Bitumen felt	Bitume
 	White PVC membrane	Membrane PVC blanche
@@ -7819,3 +8098,11 @@ echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b
 	Graphics Card	Carte graphique
 	Graphics Card (not available here)	Carte graphique (indisponible ici)
 	Processor	Processeur
+	Download	Télécharger
+	CADCraft 3D is up to date.	CADCraft 3D est à jour.
+	CADCraft 3D {version} is available.	CADCraft 3D {version} est disponible.
+	Nothing is installed by itself: download it from its page.	Rien ne s’installe tout seul : téléchargez-la depuis sa page.
+	Ribbed steel sheets	Bac acier nervuré
+	Corrugated steel sheets	Tôle ondulée en acier
+	Insulated panels, 40 mm	Panneaux sandwich isolés, 40 mm
+	Insulated panels, 80 mm	Panneaux sandwich isolés, 80 mm

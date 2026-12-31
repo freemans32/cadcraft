@@ -217,6 +217,80 @@ fn a_curtain_wall_is_drawn_counted_and_edited() {
 }
 
 #[test]
+fn a_roof_frame_goes_on_the_walls_and_its_roof_on_the_rafters() {
+    use cadcraft_doc::{frame_of, roof_of};
+    let handle = |v: &serde_json::Value| cadcraft_doc::Handle::parse_hex(v["handle"].as_str().unwrap()).unwrap();
+    let mut s = metric();
+    let walls = json!({"points": [[0, 0], [12000, 0], [12000, 8000], [0, 8000], [0, 0]], "height": 2600, "justification": "center"});
+    s.execute("walladd", &walls).unwrap();
+    let r = s.execute("roofadd", &json!({"inside": [6000, 4000], "pitch": 35, "overhang": 400, "angle": 0})).unwrap();
+    let roof = |s: &Session| roof_of(s.doc().unwrap().entity(handle(&r)).unwrap()).unwrap();
+    let before = roof(&s).elevation_mm;
+    let f = s.execute("roofframeadd", &json!({"inside": [6000, 4000], "department": "73", "altitude": 900})).unwrap();
+    let frame = |s: &Session| frame_of(s.doc().unwrap().entity(handle(&f)).unwrap()).unwrap();
+    let p = frame(&s);
+    assert!(
+        (p.span_mm - 8000.0).abs() < 1.0 && (p.length_mm - 12000.0).abs() < 1.0,
+        "from the axis of a wall to that of the other: {} {}",
+        p.span_mm,
+        p.length_mm
+    );
+    assert_eq!((p.elevation_mm, p.pitch_deg), (2600.0, 35.0));
+    assert!(roof(&s).elevation_mm > before, "the roof is laid on the rafters");
+    assert_eq!(f["study"]["holds"], true, "{f}");
+    // Another slope: the roof follows, and the sections still hold.
+    let e = s.execute("roofframeedit", &json!({"handle": f["handle"], "pitch": 45, "model": "collar", "sections": {"purlin": "100x300"}})).unwrap();
+    assert_eq!(roof(&s).pitch_deg, 45.0);
+    assert_eq!(e["study"]["holds"], true, "{e}");
+    assert_eq!(frame(&s).sections["purlin"], "100x300");
+    assert!(s.execute("roofframeedit", &json!({"handle": f["handle"], "sections": {"tie": "75x200"}})).is_err(), "a raised tie has no tie beam");
+    assert!(s.execute("roofframeedit", &json!({"handle": f["handle"], "department": "99"})).is_err());
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    assert!(t["timber"].as_array().is_some_and(|l| l.iter().any(|q| q["part"] == "Purlin" && q["volumeM3"].as_f64() > Some(0.0))), "{t}");
+    s.execute("roofframeelevation", &json!({"handle": f["handle"], "at": [30000, 0]})).unwrap();
+    let path = std::env::temp_dir().join(format!("cadcraft-frame-{}.xlsx", std::process::id()));
+    s.execute("roofframenote", &json!({"handle": f["handle"], "path": path.to_string_lossy(), "lang": "fr"})).unwrap();
+    assert!(std::fs::metadata(&path).unwrap().len() > 1000);
+    std::fs::remove_file(path).unwrap();
+    // An L is refused in words, not covered by a rectangle.
+    let l = json!({"points": [[0, 20000], [9000, 20000], [9000, 24000], [4000, 24000], [4000, 30000], [0, 30000]]});
+    let l = s.execute("roofadd", &l).unwrap();
+    assert!(s.execute("roofframeadd", &json!({"roof": l["handle"]})).is_err());
+}
+
+#[test]
+fn the_roof_of_a_wing_follows_its_frame_to_the_valley_and_a_section_shows_the_frames() {
+    use cadcraft_doc::roof_of;
+    let mut s = metric();
+    // A building in a T: the ridge of the wing runs along y, onto the first slope of the main roof.
+    let roof = |s: &mut Session, pts: serde_json::Value, angle: f64| {
+        s.execute("roofadd", &json!({"points": pts, "pitch": 40, "overhang": 400, "angle": angle})).unwrap()["handle"].clone()
+    };
+    let main = roof(&mut s, json!([[0, 0], [16000, 0], [16000, 8000], [0, 8000]]), 0.0);
+    let wing = roof(&mut s, json!([[5000, -7000], [11000, -7000], [11000, 0], [5000, 0]]), 90.0);
+    let elevation = json!(2.6);
+    s.execute("roofframeadd", &json!({"roof": main, "model": "traditional", "elevation": elevation})).unwrap();
+    let f = s.execute("roofframeadd", &json!({"roof": wing, "model": "traditional", "elevation": elevation, "valley": "end"})).unwrap();
+    let h = Handle::parse_hex(wing.as_str().unwrap()).unwrap();
+    let tip = |s: &Session| {
+        let d = s.doc().unwrap();
+        let r = roof_of(d.entity(h).unwrap()).unwrap();
+        r.outline.iter().map(|p| d.world_point(h, *p).unwrap()).fold(Vec2::new(0.0, f64::MIN), |a, p| if p.y > a.y { p } else { a })
+    };
+    // Two roofs of the same slope: the valley goes as far as half the span of the wing, over its middle.
+    let t = tip(&s);
+    assert!((t.x - 8000.0).abs() < 1.0 && (t.y - 3000.0).abs() < 50.0, "{t:?}");
+    s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "none"})).unwrap();
+    assert!(tip(&s).y.abs() < 1.0, "a gable again: {:?}", tip(&s));
+    s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "end", "valleyPitch": 30})).unwrap();
+    assert!(tip(&s).y > t.y + 500.0, "a gentler slope is met farther");
+    // Across the main building, the section shows its purlins cut and a truss behind them.
+    let across = s.execute("sectionadd", &json!({"a": [2000, -1000], "b": [2000, 9000], "name": "A"})).unwrap();
+    assert!(across["frames"].as_u64() > Some(3), "{across}");
+    assert_eq!(s.execute("sectionadd", &json!({"a": [30000, 0], "b": [30000, 9000], "name": "B"})).unwrap()["frames"], 0);
+}
+
+#[test]
 fn a_pergola_is_drawn_counted_and_edited() {
     use cadcraft_doc::pergola_of;
     let mut s = metric();

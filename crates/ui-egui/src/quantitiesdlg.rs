@@ -474,6 +474,23 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
                 metalwork_rows(t),
             );
         }
+        if t["timber"].is_array() {
+            let mut list = rows(
+                t,
+                "timber",
+                &[("part", false), ("section", false), ("class", false), ("count", true), ("lengthM", true), ("volumeM3", true), ("massKg", true)],
+            );
+            for part in list.iter_mut().filter_map(|r| r.first_mut()) {
+                *part = crate::i18n::t(part).to_string();
+            }
+            crate::ctrldlg::table(
+                ui,
+                "struct_timber",
+                "Roof frames",
+                &["Part", "Section", "Class", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"],
+                list,
+            );
+        }
         if t["pergolas"].is_array() {
             crate::ctrldlg::table(
                 ui,

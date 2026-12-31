@@ -46,6 +46,7 @@ mod furniture;
 mod furniture_catalog;
 mod france;
 mod france_outlines;
+mod framing;
 mod ground_floor;
 mod heat_load;
 mod heat_report;
@@ -183,6 +184,7 @@ pub use sanitary::*;
 pub use single_line::*;
 pub use metalwork::{Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate, WorkQuantity, WorkRole};
 pub use railing::*;
+pub use framing::*;
 pub use slab::*;
 pub use stairwork::*;
 pub use walkway::*;
@@ -261,6 +263,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
             .or_else(|| pergola::pergola_layer_color(name))
             .or_else(|| walkway::walk_layer_color(name))
             .or_else(|| roof::roof_layer_color(name))
+            .or_else(|| framing::frame_layer_color(name))
             .or_else(|| pv::pv_layer_color(name))
             .or_else(|| part::part_layer_color(name))
             .or_else(|| elec::elec_layer_color(name))

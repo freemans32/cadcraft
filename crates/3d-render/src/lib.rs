@@ -14,6 +14,7 @@ mod heaters;
 mod holes;
 mod lift;
 mod metalwork;
+mod tiles;
 mod light;
 mod mounts;
 mod runs;

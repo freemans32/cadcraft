@@ -38,6 +38,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The app tells its users of a release by its number: the tag and `updates3d.rs` must agree.
+      - name: Release number
+        if: startsWith(github.ref, 'refs/tags/3d-v')
+        shell: bash
+        run: |
+          number=$(sed -n 's/.*concat!(env!("CARGO_PKG_VERSION"), "-\([0-9]*\)").*/\1/p' crates/ui-egui/src/updates3d.rs)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "${GITHUB_REF_NAME#3d-v}" = "$version-$number" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: storytold/craft-fonts
