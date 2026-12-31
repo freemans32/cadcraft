@@ -314,6 +314,9 @@ pub struct Takeoff {
     /// The supports of the ducts, the pipes and the cable trays.
     #[serde(default)]
     pub supports: Vec<super::SupportQuantity>,
+    /// What the supports made of slotted rail need: rail, rods, brackets, plates, bolts, caps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rails: Vec<super::WorkQuantity>,
     /// The pieces of the ducts marked for the workshop.
     #[serde(default)]
     pub pieces: Vec<super::PieceLine>,
@@ -617,6 +620,7 @@ impl crate::Drawing {
         t.subnetworks = self.subnetwork_quantities();
         t.trunking = self.trunking_quantities(super::TrunkingUsage::Clim);
         t.supports = self.support_quantities();
+        t.rails = self.rail_quantities();
         t.pieces = self.duct_pieces().iter().map(super::PieceLine::of).collect();
         t.floor_loops = self.loop_settings();
         // Totals, and lengths to the centimetre.
@@ -803,6 +807,31 @@ pub(super) fn tr(lang: &str, key: &str) -> String {
         "2 m lengths" => "Barres de 2 m",
         "Couplers" => "Manchons",
         "Supports" => "Supports",
+        "Rails and brackets" => "Rails et équerres",
+        "Rail support" => "Support en rail",
+        "Rail" => "Rail",
+        "Hung on threaded rods" => "Suspendu par tiges filetées",
+        "Hung on rails" => "Suspendu par rails",
+        "On wall brackets" => "Consoles murales",
+        "Frame on the floor" => "Cadre au sol",
+        "Large, 2 + 2 holes" => "Grande, 2 + 2 trous",
+        "Small, 1 + 1 hole" => "Petite, 1 + 1 trou",
+        "Threaded rod" => "Tige filetée",
+        "length to measure" => "longueur à mesurer",
+        "Nut" => "Écrou",
+        "Square washer" => "Rondelle carrée",
+        "Rail bracket" => "Équerre de rail",
+        "Bolt with its slot nut" => "Boulon avec son écrou de rail",
+        "Plate for an upright rail" => "Platine de montant",
+        "Wall plate of an arm" => "Platine murale de console",
+        "Strut under an arm" => "Jambe de force",
+        "Plug or anchor" => "Cheville ou ancrage",
+        "Rail end cap" => "Capuchon de rail",
+        "Support leg" => "Pied",
+        "Weighted feet" => "Pieds lestés",
+        "Object" => "Objet",
+        "Part" => "Pièce",
+        "Mass (kg)" => "Masse (kg)",
         "Support" => "Support",
         "Run held" => "Tronçon porté",
         "Greatest spacing (m)" => "Espacement maximal (m)",
@@ -999,6 +1028,22 @@ impl Takeoff {
         wb.sheet(&t("Supports"), rows)
     }
 
+    /// The sheet of the rails and of what goes with them, when there are some.
+    fn rail_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
+        use SheetCell as C;
+        if self.rails.is_empty() {
+            return Ok(());
+        }
+        let t = |k: &str| tr(lang, k);
+        let num = |v: Option<f64>| v.map_or_else(|| C::text(""), |v| C::Num((v * 100.0).round() / 100.0));
+        let mut rows = vec![super::RAIL_COLUMNS.iter().map(|c| C::head(t(c))).collect::<Vec<_>>()];
+        rows.extend(self.rails.iter().map(|q| {
+            let count = num(q.count.map(|n| n as f64));
+            vec![C::text(t(&q.object)), C::text(t(&q.item)), C::text(t(&q.detail)), count, num(q.length_m), num(q.mass_kg)]
+        }));
+        wb.sheet(&t("Rails and brackets"), rows)
+    }
+
     /// The sheet of the heated floors: the metres of tube, then how each manifold is set.
     fn floor_sheet(&self, wb: &mut Workbook, lang: &str) -> Result<()> {
         use SheetCell as C;
@@ -1145,6 +1190,7 @@ impl Takeoff {
         self.subnetwork_sheet(&mut wb, lang)?;
         self.trunking_sheet(&mut wb, lang)?;
         self.support_sheet(&mut wb, lang)?;
+        self.rail_sheet(&mut wb, lang)?;
         super::duct_pieces::piece_sheet(&self.pieces, &mut wb, lang)?;
         self.floor_sheet(&mut wb, lang)?;
         // Fittings and accessories.
@@ -1443,6 +1489,16 @@ impl Takeoff {
                     q.spacing_state().into(),
                     q.count.to_string(),
                 ]);
+            }
+        }
+        if !self.rails.is_empty() {
+            row(&[]);
+            row(&["Rails and brackets".into()]);
+            row(&super::RAIL_COLUMNS.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+            for q in &self.rails {
+                let cell = |v: Option<f64>| v.map_or_else(String::new, num);
+                let count = q.count.map_or_else(String::new, |n| n.to_string());
+                row(&[q.object.clone(), q.item.clone(), q.detail.clone(), count, cell(q.length_m), cell(q.mass_kg)]);
             }
         }
         if !self.floor_loops.is_empty() {

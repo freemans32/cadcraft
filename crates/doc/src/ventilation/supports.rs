@@ -4,7 +4,7 @@
 use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
-use super::{HvacPiece, HvacUnits, duct_of, invalid, pipe_of, trunking_of, v3};
+use super::{HvacPiece, HvacUnits, RailPick, RailUsed, WorkQuantity, duct_of, invalid, pipe_of, trunking_of, v3};
 use crate::{Circle, Drawing, EntityKind, Handle, Line, Result};
 
 /// The layer the supports are drawn on.
@@ -74,6 +74,9 @@ pub struct RunSupports {
     /// The arm of a bracket comes from the other side of the run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flip: bool,
+    /// The slotted rail a trapeze, a bracket or a frame is made of; `None` while nobody asked for one: the take-off then counts the supports alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail: Option<RailPick>,
 }
 
 /// What a support holds.
@@ -105,7 +108,7 @@ impl RunSupports {
         if self.spacing_mm.is_some_and(|s| !(s.is_finite() && (SUPPORT_SPACING_MM.0..=SUPPORT_SPACING_MM.1).contains(&s))) {
             return Err(invalid(format!("The spacing of supports is {} to {} mm.", SUPPORT_SPACING_MM.0, SUPPORT_SPACING_MM.1)));
         }
-        Ok(())
+        self.rail.map_or(Ok(()), |r| r.validate())
     }
 
     /// The supports on a straight part from `x0` to `x1`, drawing units along the run: evenly spread, half a step at each end, so that two runs one
@@ -193,6 +196,91 @@ struct Held {
     low_mm: Option<(f64, f64)>,
     units: HvacUnits,
     ends: (Vec2, Vec2),
+    kg_m: Option<f64>,
+}
+
+/// The density of the insulation of a duct, kg/m³, and the wall of a tube that is not of steel, mm: both on the heavy side, a load is never read too light.
+const INSULATION_KG_M3: f64 = 50.0;
+const TUBE_WALL_MM: f64 = 1.5;
+const COPPER_KG_M3: f64 = 8900.0;
+const STEEL_KG_M3: f64 = 7850.0;
+
+/// What a metre of duct weighs, kg: its sheet, a tenth more for its joints, and its insulation.
+fn duct_kg_m(p: &super::DuctParams) -> f64 {
+    let (w, h) = super::run_heights::section(p);
+    let round = p.shape == super::DuctShape::Round;
+    let around = |grow: f64| if round { std::f64::consts::PI * (w + grow) / 1000.0 } else { 2.0 * (w + h + 2.0 * grow) / 1000.0 };
+    let sheet = around(0.0) * super::takeoff::sheet_thickness_mm(p) * super::takeoff::STEEL_KG_PER_M2_MM * 1.1;
+    sheet + p.insulation.map_or(0.0, |i| around(i.thickness_mm) * i.thickness_mm / 1000.0 * INSULATION_KG_M3)
+}
+
+/// What a metre of pipe weighs full of water, kg. The nominal diameter of a steel pipe is taken as its bore, a little less than it is: its wall counts for more.
+fn pipe_kg_m(p: &super::PipeParams) -> f64 {
+    let ring = |d: f64| std::f64::consts::FRAC_PI_4 * (d / 1000.0).powi(2);
+    let tube = |out: f64, bore: f64, metal: f64| (ring(out) - ring(bore)).max(0.0) * metal + ring(bore) * 1000.0;
+    let copper = |d: f64| if d > 0.0 { tube(d, (d - 2.0 * TUBE_WALL_MM).max(0.0), COPPER_KG_M3) } else { 0.0 };
+    match p.service {
+        super::PipeService::RefrigerantPair => copper(p.dn_mm) + copper(p.gas_dn_mm),
+        super::PipeService::RefrigerantTriple => copper(p.dn_mm) + copper(p.gas_dn_mm) + copper(p.gas2_dn_mm),
+        _ if p.outer_diameter_mm() > p.dn_mm => tube(p.outer_diameter_mm(), p.dn_mm, STEEL_KG_M3),
+        _ => copper(p.dn_mm),
+    }
+}
+
+/// A run as a rail under it meets it.
+pub(super) struct HeldRunLine {
+    pub ends: (Vec2, Vec2),
+    /// Its underside at its two ends, mm, when it gives it.
+    pub low_mm: Option<(f64, f64)>,
+    /// What a metre of it weighs, kg; unknown for a cable tray, whose cables are not.
+    pub kg_m: Option<f64>,
+}
+
+impl Held {
+    /// The rail of its supports, what each carries, kg, and the length of one, mm.
+    fn rail(&self) -> Option<(RailUsed, Option<f64>, f64)> {
+        let s = self.supports.filter(|s| s.kind != SupportKind::Clamp)?;
+        let spacing = s.spacing_mm.unwrap_or(self.run.starting_spacing_mm());
+        let load = self.kg_m.map(|kg| kg * spacing / 1000.0);
+        let arm = s.kind == SupportKind::Bracket;
+        let span = self.width_mm + if arm { BEYOND_MM } else { 2.0 * BEYOND_MM };
+        Some((s.rail?.used(load.unwrap_or(0.0), span, arm), load, span))
+    }
+
+    /// What its supports of rail are made of. The length of the rods is not known: nothing says how high the ceiling is.
+    fn rail_quantities(&self) -> Vec<WorkQuantity> {
+        let (Some((used, _, span)), Some(s)) = (self.rail(), self.supports) else { return Vec::new() };
+        let n = s.positions(self.run, self.straight, self.units).len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let object = s.kind.name();
+        let line = |item: &str, detail: String, count: usize| WorkQuantity { count: Some(count), ..WorkQuantity::new(object, item, detail) };
+        let metres = n as f64 * span / 1000.0;
+        let mut out = vec![WorkQuantity { length_m: Some(metres), mass_kg: Some(metres * used.kg_m()), ..line("Rail", used.text(), n) }];
+        let ends = match s.kind {
+            SupportKind::Trapeze => {
+                out.push(line("Threaded rod", "length to measure".into(), 2 * n));
+                out.push(line("Nut", String::new(), 4 * n));
+                out.push(line("Square washer", String::new(), 4 * n));
+                out.push(line("Plug or anchor", String::new(), 2 * n));
+                2
+            }
+            SupportKind::Bracket => {
+                out.push(line("Wall plate of an arm", String::new(), n));
+                out.push(line("Plug or anchor", String::new(), 2 * n));
+                1
+            }
+            SupportKind::Feet => {
+                out.push(line("Support leg", "length to measure".into(), 2 * n));
+                out.push(line("Support", "Weighted feet".into(), 2 * n));
+                2
+            }
+            SupportKind::Clamp => 0,
+        };
+        out.push(line("Rail end cap", used.size.label().into(), ends * n * if used.double { 2 } else { 1 }));
+        out
+    }
 }
 
 /// A run to walk over: its nearest point, the way it goes, and how wide and how high it is, mm.
@@ -226,6 +314,31 @@ impl Drawing {
         })
     }
 
+    pub(super) fn held_run(&self, h: Handle) -> Option<HeldRunLine> {
+        self.held(h).map(|r| HeldRunLine { ends: r.ends, low_mm: r.low_mm, kg_m: r.kg_m })
+    }
+
+    /// The rail of the supports of run `h`, when they are made of rail, with what each of them carries, kg.
+    pub fn run_rail(&self, h: Handle) -> Option<(RailUsed, Option<f64>)> {
+        let r = self.held(h)?;
+        let (used, load, _) = r.rail()?;
+        Some((used, load))
+    }
+
+    /// The rail, the rods, the plates and the caps of the supports of the runs, and those of the rows of rail supports.
+    pub fn rail_quantities(&self) -> Vec<WorkQuantity> {
+        let mut out = Vec::new();
+        for e in self.model.iter() {
+            if let Some(r) = super::rack_of(e) {
+                super::metalwork::add_quantities(&mut out, r.quantities());
+            } else if let Some(r) = self.held(e.handle) {
+                super::metalwork::add_quantities(&mut out, r.rail_quantities());
+            }
+        }
+        out.sort_by(|a, b| (&a.object, &a.item, &a.detail).cmp(&(&b.object, &b.item, &b.detail)));
+        out
+    }
+
     fn held(&self, h: Handle) -> Option<Held> {
         if let Some((p, a, b)) = self.duct_ends(h) {
             let (w, high) = super::run_heights::section(&p);
@@ -242,6 +355,7 @@ impl Drawing {
                 low_mm: low,
                 units: p.units,
                 ends: (a, b),
+                kg_m: Some(duct_kg_m(&p)),
             });
         }
         if let Some((p, a, b)) = self.pipe_ends(h) {
@@ -256,6 +370,7 @@ impl Drawing {
                 low_mm: p.level_mm.map(|l| (l, l)),
                 units: p.units,
                 ends: (a, b),
+                kg_m: Some(pipe_kg_m(&p)),
             });
         }
         let (p, a, b) = self.trunking_ends(h).filter(|t| t.0.can_be_held())?;
@@ -270,6 +385,7 @@ impl Drawing {
             low_mm: p.level_mm.map(|l| (l, l)),
             units: p.units,
             ends: (a, b),
+            kg_m: None,
         })
     }
 

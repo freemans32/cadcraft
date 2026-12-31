@@ -66,6 +66,8 @@ pub struct LastUsed {
     pub walk_models: Vec<(String, cadcraft_doc::WalkParams)>,
     /// The last roof frame: the next one starts from its model, its loads and its site.
     pub frame: Option<cadcraft_doc::FrameParams>,
+    /// The last rail support: the next one starts from its settings.
+    pub rack: Option<cadcraft_doc::RackParams>,
     /// COLUMNADD and BEAMADD: the section and the elevations.
     pub structure: cmd::StructLastUsed,
     /// DUCTACCESSORYADD's type.
@@ -122,6 +124,7 @@ impl Default for LastUsed {
             design: cmd::DesignLastUsed::default(),
             walk_models: Vec::new(),
             frame: None,
+            rack: None,
             structure: cmd::StructLastUsed::default(),
             accessory: cmd::AccessoryLastUsed::default(),
             zone: cmd::ZoneLastUsed::default(),

@@ -123,6 +123,18 @@ const HELPS: &[Help] = &[
         figures: &[("", supports)],
     },
     Help {
+        id: "Rail Support",
+        steps: &[
+            "Before the first point, Mount chooses rods, rails, wall brackets or a frame on the floor; Span, Levels, Height and Distance set the sizes.",
+            "Click the middle of the first support, on the runs it holds, then the last one: those between are set out evenly. Enter after the first point lays one alone.",
+            "The load of each level is read from the ducts and the pipes that lie on it, full of water, and the lightest rail that carries it is chosen. Without an altitude, a run lies on the lowest level.",
+            "In Properties choose a rail yourself, two back to back, the slot, the end caps, the rods, the corner brackets with 2 + 2 or 1 + 1 holes, or type the load. A cable tray is not weighed: type its load.",
+            "HVAC Quantities counts the metres and the weight of rail, the rods, the nuts, the washers, the brackets, the bolts, the plates, the anchors and the caps.",
+            "Only the rail is checked. The rods, the plugs, the brackets and the frame are to be checked with the maker.",
+        ],
+        figures: &[("", rail_support)],
+    },
+    Help {
         id: "Equipment Stands",
         steps: &[
             "Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.",
@@ -391,8 +403,10 @@ const HELPS: &[Help] = &[
         id: "Curtain Wall",
         steps: &[
             "Click the points of the façade, then press Enter. The Height option sets its height.",
-            "In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.",
-            "The panels, the mullions, the transoms and the area are counted in the Structure Takeoff.",
+            "In Properties set the widest module, or the width of the first modules one by one, and how many transoms there are or their heights.",
+            "Under Panel by panel, click a panel to make it glazed, solid, an opening light or a door. A mullion stands at each corner.",
+            "Choose the glass (clear, tinted, milky white or mirror), the colour of the frame and the side that is outside, where the doors open.",
+            "The Structure Takeoff counts everything: glass, solid panels, doors, opening lights, mullions, transoms, caps, seals, blocks and brackets. The thickness of the glass and of the frame is not checked.",
         ],
         figures: &[("", curtain_wall)],
     },
@@ -1199,6 +1213,23 @@ fn supports(p: &Painter, r: Rect) {
     text(p, pos2((a + b) / 2.0 - 12.0, y + 56.0), "2 m", GREY);
 }
 
+/// Two rails on two rods, a duct on the lower one and pipes on the upper one, seen from the front.
+fn rail_support(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.line_segment([at(0.08, 0.08), at(0.92, 0.08)], Stroke::new(2.0, GREY));
+    for x in [0.22, 0.78] {
+        p.line_segment([at(x, 0.08), at(x, 0.92)], Stroke::new(1.6, Color32::WHITE));
+    }
+    for y in [0.42, 0.84] {
+        p.rect_stroke(Rect::from_two_pos(at(0.15, y), at(0.85, y + 0.06)), 0.0, Stroke::new(2.0, ZONE), egui::StrokeKind::Inside);
+    }
+    p.rect_stroke(Rect::from_two_pos(at(0.3, 0.6), at(0.62, 0.84)), 0.0, Stroke::new(2.0, DUCT), egui::StrokeKind::Inside);
+    for (x, colour) in [(0.36, PIPE_BLUE), (0.5, PIPE_RED), (0.64, PIPE_BLUE)] {
+        let c = at(x, 0.42);
+        p.circle_stroke(pos2(c.x, c.y - 9.0), 8.0, Stroke::new(2.0, colour));
+    }
+}
+
 /// A unit on its frame, seen from the side.
 fn stand(p: &Painter, r: Rect) {
     let (c, ground) = (r.center(), r.bottom() - 14.0);
@@ -1258,7 +1289,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 85);
+        assert_eq!(HELPS.len(), 86);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());

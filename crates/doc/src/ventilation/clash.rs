@@ -78,13 +78,21 @@ impl crate::Drawing {
                 let Some(profile) = sp.profile() else { continue };
                 let smm = sp.units.mm_per_unit;
                 let (s0, s1, reach, top, bottom) = match sp.kind {
-                    StructKind::Beam => (*at, *at + Vec2::from_angle(*rot) * (sp.length * scale), profile.b_mm / 2.0, sp.elevation_mm + profile.h_mm, sp.elevation_mm),
+                    StructKind::Beam => (*at, *at + Vec2::from_angle(*rot) * (sp.length * scale), profile.b_mm / 2.0, sp.upright_mm(), 0.0),
                     StructKind::Column => (*at, *at, profile.b_mm.max(profile.h_mm) / 2.0, sp.elevation_mm + sp.height_mm, sp.elevation_mm),
                 };
                 let (dist, p1, p2) = nearest(*a * mm, *b * mm, s0 * smm, s1 * smm);
                 if dist > half_d + reach + clearance_mm.max(0.0) {
                     continue;
                 }
+                // A sloping beam is at its own height where the duct is nearest.
+                let (top, bottom) = match sp.kind {
+                    StructKind::Beam => {
+                        let low = sp.low_at_mm(p2.dist(s0 * smm) / sp.length_mm().max(1.0));
+                        (low + top, low + bottom)
+                    }
+                    StructKind::Column => (top, bottom),
+                };
                 let certain = dp.altitude_mm().is_some();
                 if let Some(low) = dp.altitude_mm().or_else(|| laid.get(hd).copied())
                     && (low >= top + clearance_mm.max(0.0) || low + thick <= bottom - clearance_mm.max(0.0))

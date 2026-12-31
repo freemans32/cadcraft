@@ -870,8 +870,10 @@ impl crate::Drawing {
                 let beam = line(ends[0], ends[1]);
                 let crosses = |k: usize| !cadcraft_geom::intersect_segments(&beam, &line(outline[k], outline[(k + 1) % outline.len()])).is_empty();
                 let meets = point_in_polygon(outline, ends[0].lerp(ends[1], 0.5)) || (0..outline.len()).any(crosses);
-                if meets && up + o.elevation_mm > over_mm {
-                    beams.push((ends, up + o.elevation_mm));
+                // A ceiling hangs under the lower end of a beam that slopes.
+                let low = up + o.elevation_mm + o.rise_mm.min(0.0);
+                if meets && low > over_mm {
+                    beams.push((ends, low));
                 }
             }
         }

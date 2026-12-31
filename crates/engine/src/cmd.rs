@@ -15,6 +15,7 @@ mod curtain;
 mod frame;
 mod pergola;
 mod railing;
+mod rack;
 mod walkway;
 mod design;
 mod elevator;
@@ -413,6 +414,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(ceiling::specs());
         v.extend(railing::specs());
         v.extend(walkway::specs());
+        v.extend(rack::specs());
         v.extend(elevator::specs());
         v.extend(isoview::specs());
         v.extend(sprinkler::specs());

@@ -53,5 +53,5 @@ pompe, ballon, vase, bouteille, échangeur, chaudière.
 ## Pas fait
 
 - La longueur des tiges : elle demande la hauteur du plafond au-dessus de chaque support.
-- La charge portée et le choix du profil.
+- La charge d'un chemin de câbles. Le rail des autres supports : `supports-rail.md`.
 - Un support déplacé à la main, un support évité au droit d'un clapet ou d'une trappe.

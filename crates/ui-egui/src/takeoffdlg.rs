@@ -361,6 +361,14 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                 });
                 table(ui, "supports", "Supports", &cadcraft_doc::SUPPORT_COLUMNS, rows.collect());
             }
+            if !t.rails.is_empty() {
+                let word = |k: &str| crate::i18n::t(k).to_string();
+                let rows = t.rails.iter().map(|q| {
+                    let count = q.count.map_or_else(String::new, |n| n.to_string());
+                    vec![word(&q.object), word(&q.item), word(&q.detail), count, opt(q.length_m), opt(q.mass_kg)]
+                });
+                table(ui, "rails", "Rails and brackets", &cadcraft_doc::RAIL_COLUMNS, rows.collect());
+            }
             let mut ducts: Vec<Vec<String>> = t
                 .ducts
                 .iter()

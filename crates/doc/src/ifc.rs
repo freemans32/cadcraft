@@ -505,7 +505,16 @@ impl Ctx {
         let foot: Vec<Vec2> = foot.iter().map(|p| world_point(i, *p) * mm).collect();
         let (class, set, tall) = if column { ("IFCCOLUMN", "Pset_ColumnCommon", st.height_mm) } else { ("IFCBEAM", "Pset_BeamCommon", sec.h_mm) };
         let ends = (world_point(i, Vec2::ZERO) * mm, world_point(i, Vec2::X) * mm);
-        let e = self.standing((class, &st.name), h, layer, ends, &[foot], (st.elevation_mm, tall))?;
+        let e = if !column && st.rise_mm != 0.0 {
+            // It slopes: the section is swept along its own axis, half its height over its underside.
+            let mid = |x_mm: f64| st.low_at_mm(x_mm / st.length_mm()) + st.upright_mm() / 2.0;
+            let (x0, x1) = (st.trim_start_mm, st.length_mm() - st.trim_end_mm);
+            let at = |x: f64| world_point(i, Vec2::new(u(x), 0.0)) * mm;
+            let solid = self.s.sloped_solid((at(x0), mid(x0)), (at(x1), mid(x1)), None, (sec.b_mm, sec.h_mm));
+            self.element((class, "$", ""), &st.name, h, layer, solid.as_slice())?
+        } else {
+            self.standing((class, &st.name), h, layer, ends, &[foot], (st.elevation_mm, tall))?
+        };
         let reference = self.s.add(format!("IFCPROPERTYSINGLEVALUE('Reference',$,IFCIDENTIFIER({}),$)", step_text(&st.designation())));
         self.property_set(e, set, &[reference], "section", h);
         Some(e)

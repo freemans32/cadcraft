@@ -128,6 +128,21 @@ impl Takeoff {
         for ((name, run, size), count) in supports {
             push("Support", format!("{name}, {run} {size}"), "each", count as f64, format!("Support|{name}|{run}|{size}"));
         }
+        // The rail is priced by the metre, what goes with it by the piece, whatever it is a part of.
+        let mut rails: BTreeMap<(&str, &str, bool), f64> = BTreeMap::new();
+        for q in self.rails.iter().filter(|q| q.item != "Support") {
+            let by_metre = q.length_m.is_some();
+            *rails.entry((&q.item, &q.detail, by_metre)).or_default() += q.length_m.unwrap_or(q.count.unwrap_or(0) as f64);
+        }
+        for ((item, detail, by_metre), quantity) in rails {
+            push(
+                "Rail support",
+                format!("{item} {detail}").trim().into(),
+                if by_metre { "m" } else { "each" },
+                quantity,
+                format!("Rail support|{item}|{detail}"),
+            );
+        }
         // A model is priced once, whatever its flows.
         let mut models: Vec<(&str, usize)> = Vec::new();
         for q in &self.terminals {
@@ -217,6 +232,7 @@ impl Takeoff {
             for q in &l.supports {
                 super::supports::merge_supports(&mut b.supports, q);
             }
+            super::metalwork::add_quantities(&mut b.rails, l.rails.clone());
             for q in &l.terminals {
                 match b.terminals.iter_mut().find(|x| x.model == q.model && x.air == q.air && (x.flow_m3h - q.flow_m3h).abs() < 0.5) {
                     Some(x) => x.count += q.count,

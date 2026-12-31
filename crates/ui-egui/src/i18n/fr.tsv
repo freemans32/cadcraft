@@ -2694,13 +2694,133 @@ echo	Roof frame {a} cannot carry its ceiling: {b}	Charpente {a} : ne peut pas po
 	The slopes of this roof are not the same: a roof frame has the same slope on both sides.	Les pentes de ce toit ne sont pas les mêmes : une charpente a la même pente des deux côtés.
 	Seen from outside. Emptied, a box takes back what the whole roof has.	Vu de l'extérieur. Une case vidée reprend la valeur du toit entier.
 echo	Roof frame {name}: it does not follow its roof, whose slopes are not the same	Charpente {name} : elle ne suit pas son toit, dont les pentes ne sont pas les mêmes
+	Rail Support	Support en rail
+	Edit Rail Support	Modifier le support en rail
+	Click the first support on the runs, then the last: a row of supports of slotted rail, hung, on the wall or on the floor, on one or more levels. The rail is chosen for what lies on it, and every piece is counted in the quantities.	Cliquez le premier support sur les réseaux, puis le dernier : une rangée de supports en rail à fente, suspendus, au mur ou au sol, sur un ou plusieurs niveaux. Le rail est choisi selon ce qu'il porte, et chaque pièce est comptée dans le métré.
+	Before the first point, Mount chooses rods, rails, wall brackets or a frame on the floor; Span, Levels, Height and Distance set the sizes.	Avant le premier point, Mount choisit des tiges, des rails, des consoles murales ou un cadre au sol ; Span, Levels, Height et Distance règlent les dimensions.
+	Click the middle of the first support, on the runs it holds, then the last one: those between are set out evenly. Enter after the first point lays one alone.	Cliquez le milieu du premier support, sur les réseaux qu'il porte, puis le dernier : ceux du milieu sont répartis également. Entrée après le premier point en pose un seul.
+	The load of each level is read from the ducts and the pipes that lie on it, full of water, and the lightest rail that carries it is chosen. Without an altitude, a run lies on the lowest level.	La charge de chaque niveau est lue sur les gaines et les tuyaux posés dessus, pleins d'eau, et le rail le plus léger qui la porte est choisi. Un réseau sans altitude est posé sur le niveau le plus bas.
+	In Properties choose a rail yourself, two back to back, the slot, the end caps, the rods, the corner brackets with 2 + 2 or 1 + 1 holes, or type the load. A cable tray is not weighed: type its load.	Dans Propriétés, choisissez vous-même le rail, deux rails dos à dos, la fente, les capuchons, les tiges, les équerres à 2 + 2 ou 1 + 1 trous, ou tapez la charge. Un chemin de câbles n'est pas pesé : tapez sa charge.
+	HVAC Quantities counts the metres and the weight of rail, the rods, the nuts, the washers, the brackets, the bolts, the plates, the anchors and the caps.	Le métré CVC compte les mètres et le poids de rail, les tiges, les écrous, les rondelles, les équerres, les boulons, les platines, les chevilles et les capuchons.
+	Only the rail is checked. The rods, the plugs, the brackets and the frame are to be checked with the maker.	Seul le rail est vérifié. Les tiges, les chevilles, les équerres et le cadre sont à vérifier avec le fabricant.
+	Hung on threaded rods	Suspendu par tiges filetées
+	Hung on rails	Suspendu par rails
+	On wall brackets	Consoles murales
+	Frame on the floor	Cadre au sol
+	Large, 2 + 2 holes	Grande, 2 + 2 trous
+	Small, 1 + 1 hole	Petite, 1 + 1 trou
+	Span of the rail (mm)	Portée du rail (mm)
+	Height of the highest rail (mm)	Hauteur du rail le plus haut (mm)
+	Height shared by the levels (mm)	Hauteur partagée entre les niveaux (mm)
+	From the lowest rail to the ceiling (mm)	Du rail le plus bas au plafond (mm)
+	Top of the lowest rail (m)	Dessus du rail le plus bas (m)
+	Supports in the row	Supports dans la rangée
+	Distance between two (mm)	Distance entre deux (mm)
+	Two rails back to back	Deux rails dos à dos
+	Slot on the underside	Fente en dessous
+	Threaded rods	Tiges filetées
+	Corner brackets	Équerres
+	Strut under each arm	Jambe de force sous chaque console
+	Wall on the other side	Mur de l'autre côté
+	Load	Charge
+	Load of a level (kg)	Charge d'un niveau (kg)
+	Load given by	Charge donnée par
+	Read from the runs on it	Lue sur les réseaux posés dessus
+	Read the load from the runs again	Relire la charge sur les réseaux
+	Rail used	Rail retenu
+	Carries at most, per level (kg)	Porte au plus, par niveau (kg)
+	Share of it used (%)	Part utilisée (%)
+	Length of the row (m)	Longueur de la rangée (m)
+	Not said	Non précisé
+	The rail is overloaded: take a stronger rail, two back to back, or a shorter span.	Le rail est trop chargé : prenez un rail plus fort, deux rails dos à dos ou une portée plus courte.
+	Only the rail is checked. The rods, the plugs, the brackets and the frame are not.	Seul le rail est vérifié. Les tiges, les chevilles, les équerres et le cadre ne le sont pas.
+	Rails and brackets	Rails et équerres
+	Rail support	Support en rail
+	Threaded rod	Tige filetée
+	length to measure	longueur à mesurer
+	Nut	Écrou
+	Square washer	Rondelle carrée
+	Rail bracket	Équerre de rail
+	Bolt with its slot nut	Boulon avec son écrou de rail
+	Plate for an upright rail	Platine de montant
+	Wall plate of an arm	Platine murale de console
+	Strut under an arm	Jambe de force
+	Plug or anchor	Cheville ou ancrage
+	Rail end cap	Capuchon de rail
+	This rail is not made double: choose 41x21x2, 41x41x2 or 41x62x2.5.	Ce rail n'existe pas en double : choisissez 41x21x2, 41x41x2 ou 41x62x2.5.
+	A rail support spans 200 to 3000 mm, is 100 to 6000 mm high, and stands 100 to 10000 mm from the next.	Un support en rail a une portée de 200 à 3000 mm, une hauteur de 100 à 6000 mm et se trouve à 100 à 10000 mm du suivant.
+	A rail support has 1 to 5 levels, and there are 1 to 500 in a row.	Un support en rail a 1 à 5 niveaux, et une rangée en compte 1 à 500.
+	The levels of a rail support are at least 150 mm apart: make it higher, or take a level away.	Les niveaux d'un support en rail sont écartés d'au moins 150 mm : augmentez la hauteur ou enlevez un niveau.
+	The load of a level is 0 to 10000 kg.	La charge d'un niveau est de 0 à 10000 kg.
+	The threaded rods are M8, M10 or M12.	Les tiges filetées sont en M8, M10 ou M12.
+	The elevation of a rail support is not a usable number.	L'altitude d'un support en rail n'est pas un nombre utilisable.
+	A rail support needs a usable place.	Un support en rail demande un emplacement utilisable.
+	Select rail supports only.	Sélectionnez uniquement des supports en rail.
+	Choose how the rail support is held	Choisissez la fixation du support en rail
+	Enter the span of the rail (mm)	Entrez la portée du rail (mm)
+	Enter the height of the rail support (mm)	Entrez la hauteur du support en rail (mm)
+	Enter the greatest distance between two supports (mm)	Entrez la plus grande distance entre deux supports (mm)
+	Click the middle of the first support, on the runs it holds	Cliquez le milieu du premier support, sur les réseaux qu'il porte
+	Click the last support, or press Enter for one alone	Cliquez le dernier support, ou appuyez sur Entrée pour un seul
+	The weight of the cable trays on it is not known: type the load in Properties.	Le poids des chemins de câbles posés dessus n'est pas connu : tapez la charge dans Propriétés.
+echo	Rail support {name}: {count} in the row, rail {rail}, {load} kg on a level out of {most} kg	Support en rail {name} : {count} dans la rangée, rail {rail}, {load} kg sur un niveau pour {most} kg admis
+	Rise to the far end (mm)	Montée vers l'autre bout (mm)
+	Plate at each end (mm, 0 for none)	Platine à chaque bout (mm, 0 pour aucune)
+	Gussets (mm, 0 for none)	Goussets (mm, 0 pour aucun)
+	Steel plate	Platine acier
+	Gusset	Gousset
+	Anchor or bolt of a plate	Ancrage ou boulon de platine
+	Bolt of an end plate	Boulon de platine d'about
+	A plate is 0 to 100 mm thick, and a gusset 0 to 1000 mm long.	Une platine a une épaisseur de 0 à 100 mm, et un gousset une longueur de 0 à 1000 mm.
+	Only a steel column or beam has plates and gussets.	Seuls un poteau ou une poutre en acier ont des platines et des goussets.
+	A beam rises at most three times its length in plan.	Une poutre monte au plus de trois fois sa longueur en plan.
+	Clear glass	Verre clair
+	Tinted glass	Verre teinté
+	Milky white glass	Verre opale, blanc laiteux
+	Mirror glass	Verre miroir
+	Glazed	Vitré
+	Solid panel	Panneau plein
+	Opening light	Ouvrant
+	Glazed door	Porte vitrée
+	Mullion	Montant
+	Corner mullion	Montant d'angle
+	Transom	Traverse
+	Foot and head rail	Traverse basse et haute
+	Pressure plate and cover cap	Serreur et capot
+	Seal	Joint
+	Setting block	Cale de vitrage
+	Fixing bracket of a mullion	Patte de fixation d'un montant
+	Hardware set of a door	Quincaillerie d'une porte
+	Hardware set of an opening light	Quincaillerie d'un ouvrant
+	Colour of the frame	Couleur des profilés
+	Outside on the other side	Extérieur de l'autre côté
+	Grid	Trame
+	Widest module (mm)	Module le plus large (mm)
+	Width of the first modules (mm)	Largeur des premiers modules (mm)
+	Transoms	Traverses
+	Heights of the transoms (mm)	Hauteurs des traverses (mm)
+	Panel by panel	Panneau par panneau
+	· glazed   ■ solid   △ opening light   ∩ door	· vitré   ■ plein   △ ouvrant   ∩ porte
+	Module {b}, row {r}: {what}	Module {b}, rangée {r} : {what}
+	The first {n} modules are shown.	Les {n} premiers modules sont affichés.
+	Foot row solid	Rangée basse pleine
+	Foot row glazed	Rangée basse vitrée
+	Glazed area (m²)	Surface vitrée (m²)
+	Solid area (m²)	Surface pleine (m²)
+	A module is too narrow for a 900 mm way through its door.	Un module est trop étroit pour laisser un passage de 900 mm par sa porte.
+	A panel set one by one is outside the grid: it is not drawn.	Un panneau réglé à part est hors de la trame : il n'est pas dessiné.
+	Each module of a curtain wall is 200 to 10000 mm wide.	Chaque module d'un mur-rideau a une largeur de 200 à 10000 mm.
+	The colour of the frame is written "#rrggbb".	La couleur des profilés s'écrit « #rrggbb ».
+	In Properties set the widest module, or the width of the first modules one by one, and how many transoms there are or their heights.	Dans Propriétés, réglez le module le plus large, ou la largeur des premiers modules un par un, puis le nombre de traverses ou leurs hauteurs.
+	Under Panel by panel, click a panel to make it glazed, solid, an opening light or a door. A mullion stands at each corner.	Sous « Panneau par panneau », cliquez sur un panneau pour le rendre vitré, plein, ouvrant ou en faire une porte. Il y a un montant à chaque angle.
+	Choose the glass (clear, tinted, milky white or mirror), the colour of the frame and the side that is outside, where the doors open.	Choisissez le vitrage (clair, teinté, opale ou miroir), la couleur des profilés et le côté extérieur, celui où les portes s'ouvrent.
+	The Structure Takeoff counts everything: glass, solid panels, doors, opening lights, mullions, transoms, caps, seals, blocks and brackets. The thickness of the glass and of the frame is not checked.	Le métré de la structure compte tout : vitrages, panneaux pleins, portes, ouvrants, montants, traverses, capots, joints, cales et pattes. L'épaisseur du verre et des profilés n'est pas vérifiée.
+	Side {n} is not level with the next one at the corner: an overhang of {mm} mm would level them.	Le côté {n} n'est pas de niveau avec son voisin à l'angle : un débord de {mm} mm les mettrait à la même hauteur.
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit
 	Curtain Wall	Mur-rideau
 	Edit Curtain Wall	Modifier le mur-rideau
-	Mullion spacing (mm)	Entraxe des montants (mm)
-	Transom spacing (mm)	Entraxe des traverses (mm)
 	Frame depth (mm)	Épaisseur de l'ossature (mm)
 	Panels	Panneaux
 	Edit Design Object	Modifier l'objet de conception
@@ -3156,8 +3276,6 @@ echo	Roof frame {name}: it does not follow its roof, whose slopes are not the sa
 	In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.	Dans les Propriétés, tapez la hauteur à monter d'un plancher à l'autre, la contremarche maximale, le giron et la largeur : le nombre de contremarches en découle.
 	The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).	Le repère dit si l'escalier est confortable : deux fois la contremarche plus le giron entre 600 et 650 mm (Blondel).
 	Click the points of the façade, then press Enter. The Height option sets its height.	Cliquez les points de la façade, puis Entrée. L'option Hauteur règle sa hauteur.
-	In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.	Dans les Propriétés, tapez l'entraxe des montants et des traverses, et l'épaisseur de l'ossature.
-	The panels, the mullions, the transoms and the area are counted in the Structure Takeoff.	Les panneaux, les montants, les traverses et la surface sont comptés dans le Métré de la structure.
 	Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.	Cliquez les angles du toit, puis Entrée. Ou choisissez Murs et cliquez dans une pièce fermée par des murs.
 	Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.	Choisissez avec les options mono-pente, deux pans ou quatre pans et la pente en degrés ; le faîtage suit le premier côté.
 	The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.	Le repère donne le sommet du toit. Dans les Propriétés, changez le type, la pente, le sens du faîtage et la hauteur de l'égout.

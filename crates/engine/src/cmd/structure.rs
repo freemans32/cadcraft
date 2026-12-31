@@ -38,7 +38,8 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(BeamAddM::new(s)))),
         CommandSpec::new("structedit", "Edit Structure", run_structedit).params(
-            "{handle | handles, section?, name?, height? (mm, a column), elevation? (m: a column's foot, a beam's underside), rotation? (degrees, a column), showLabel?, labelHeight? (mm)} → {changed}",
+            "{handle | handles, section?, name?, height? (mm, a column), elevation? (m: a column's foot, a beam's underside), rotation? (degrees, a column), rise? (mm: how much higher the far end of a beam is), plate? (mm: the thickness of a steel plate at each end, 0 for none), \
+             gusset? (mm: the side of the triangular gussets, 0 for none), showLabel?, labelHeight? (mm)} → {changed}",
         ),
         CommandSpec::new("structtakeoff", "Structure Takeoff", run_structtakeoff)
             .menu(&["Draw", "Architecture", "Structure Takeoff"])
@@ -363,6 +364,7 @@ fn run_structedit(s: &mut Session, p: &Value) -> Result<Value> {
     let height = number(CMD, p, "height")?;
     let elevation = number(CMD, p, "elevation")?.map(|m| m * 1000.0);
     let rotation = number(CMD, p, "rotation")?.map(f64::to_radians);
+    let (rise, plate, gusset) = (number(CMD, p, "rise")?, number(CMD, p, "plate")?, number(CMD, p, "gusset")?);
     let label = number(CMD, p, "labelHeight")?;
     let show = p.get("showLabel").and_then(Value::as_bool);
     let mut next: Vec<(Handle, StructParams)> = Vec::with_capacity(hs.len());
@@ -391,6 +393,14 @@ fn run_structedit(s: &mut Session, p: &Value) -> Result<Value> {
         if rotation.is_some() && o.kind != StructKind::Column {
             return Err(bad(CMD, "`rotation` is for a column: a beam follows its two points"));
         }
+        if let Some(v) = rise {
+            if o.kind != StructKind::Beam {
+                return Err(bad(CMD, "`rise` is for a beam: a column stands upright"));
+            }
+            o.rise_mm = v;
+        }
+        o.plate_mm = plate.unwrap_or(o.plate_mm);
+        o.gusset_mm = gusset.unwrap_or(o.gusset_mm);
         o.elevation_mm = elevation.unwrap_or(o.elevation_mm);
         o.label_height_mm = label.unwrap_or(o.label_height_mm);
         o.show_label = show.unwrap_or(o.show_label);

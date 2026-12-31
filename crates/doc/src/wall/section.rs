@@ -175,11 +175,16 @@ impl Picture {
 
     /// A rectangle from station `x0` to `x1` and from elevation `y0` to `y1` (mm), outlined, and filled when `fill`.
     fn rect(&mut self, x0: f64, x1: f64, y0_mm: f64, y1_mm: f64, fill: bool) {
-        if !(x1 - x0 > 1e-9 && y1_mm - y0_mm > 1e-9) {
+        self.band((x0, x1), (y0_mm, y0_mm), y1_mm - y0_mm, fill);
+    }
+
+    /// What is `tall_mm` high from station `x0` to `x1` over the elevation `lows` of each (mm), outlined, and filled when `fill`.
+    fn band(&mut self, (x0, x1): (f64, f64), lows: (f64, f64), tall_mm: f64, fill: bool) {
+        if !(x1 - x0 > 1e-9 && tall_mm > 1e-9) {
             return;
         }
-        let (y0, y1) = (self.u(y0_mm), self.u(y1_mm));
-        let corners = [Vec2::new(x0, y0), Vec2::new(x1, y0), Vec2::new(x1, y1), Vec2::new(x0, y1)];
+        let (low, high) = ((self.u(lows.0), self.u(lows.1)), (self.u(lows.0 + tall_mm), self.u(lows.1 + tall_mm)));
+        let corners = [Vec2::new(x0, low.0), Vec2::new(x1, low.1), Vec2::new(x1, high.1), Vec2::new(x0, high.0)];
         self.push(HvacPiece {
             layer: SECTION_LAYER,
             kind: EntityKind::LwPolyline(LwPolyline {
@@ -296,7 +301,11 @@ impl Drawing {
                         }
                         crate::ventilation::StructKind::Beam => {
                             pic.count.beams += 1;
-                            pic.rect(x0, x1, s.elevation_mm, s.elevation_mm + sec.h_mm, true);
+                            // How high it is where the cut goes in and where it comes out.
+                            let (from, to) = (to_world(i, Vec2::ZERO), to_world(i, Vec2::new(s.length, 0.0)));
+                            let axis = to - from;
+                            let low = |x: f64| s.low_at_mm((cut.a + cut.d * x - from).dot(axis) / axis.dot(axis));
+                            pic.band((x0, x1), (low(x0), low(x1)), s.upright_mm(), true);
                         }
                     }
                 }

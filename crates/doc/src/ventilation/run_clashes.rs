@@ -212,7 +212,7 @@ impl Drawing {
             } else if let Some(p) = struct_of(e) {
                 let Some(profile) = p.profile() else { continue };
                 let (kind, b, half, tall) = match p.kind {
-                    StructKind::Beam => (ClashKind::Beam, at + dir * (p.length * i.scale.x * mm), profile.b_mm / 2.0, profile.h_mm),
+                    StructKind::Beam => (ClashKind::Beam, at + dir * (p.length * i.scale.x * mm), profile.b_mm / 2.0, p.upright_mm()),
                     StructKind::Column => (ClashKind::Column, at, profile.b_mm.min(profile.h_mm) / 2.0, p.height_mm),
                 };
                 out.push(Solid {
@@ -222,7 +222,7 @@ impl Drawing {
                     a: at,
                     b,
                     half,
-                    lows: (p.elevation_mm, p.elevation_mm),
+                    lows: (p.elevation_mm, p.elevation_mm + if p.kind == StructKind::Beam { p.rise_mm } else { 0.0 }),
                     tall,
                     skirt: 0.0,
                 });

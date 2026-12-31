@@ -217,6 +217,54 @@ fn a_curtain_wall_is_drawn_counted_and_edited() {
 }
 
 #[test]
+fn a_curtain_wall_takes_its_grid_its_panels_and_its_doors() {
+    use cadcraft_doc::curtain_of;
+    let mut s = metric();
+    let r = s
+        .execute(
+            "curtainadd",
+            &json!({"points": [[0, 0], [6000, 0], [6000, 3000]], "height": 3000, "bays": [900], "transoms": 2, "glazing": "opal", "colour": "#AA3322",
+                    "panels": [{"row": 1, "fill": "solid"}, {"bay": 2, "fill": "door"}, {"bay": 3, "row": 3, "fill": "window"}]}),
+        )
+        .unwrap();
+    assert_eq!((r["doors"].as_u64(), r["windows"].as_u64()), (Some(1), Some(1)), "{r}");
+    let sum = r["glazedArea"].as_f64().unwrap() + r["solidArea"].as_f64().unwrap();
+    assert!(r["solidArea"].as_f64().unwrap() > 0.0 && (sum - r["area"].as_f64().unwrap()).abs() < 1e-9, "{r}");
+    let edit = |s: &mut Session, mut p: Value| {
+        p["handle"] = r["handle"].clone();
+        s.execute("curtainedit", &p)
+    };
+    let wall = |s: &Session| curtain_of(s.doc().unwrap().entity(hd(&r["handle"])).unwrap()).unwrap();
+    // No transom at all, then by their heights, then a spacing again.
+    edit(&mut s, json!({"transoms": 0})).unwrap();
+    assert!(wall(&s).levels().is_empty());
+    edit(&mut s, json!({"transoms": [1000, 2200]})).unwrap();
+    assert_eq!(wall(&s).levels(), [1000.0, 2200.0]);
+    edit(&mut s, json!({"transom": 1500})).unwrap();
+    assert_eq!(wall(&s).levels(), [1500.0]);
+    for bad in [
+        json!({"bays": [5]}),
+        json!({"bays": 3}),
+        json!({"transoms": 2.5}),
+        json!({"transoms": [2000, 1000]}),
+        json!({"glazing": "green"}),
+        json!({"colour": "red"}),
+        json!({"panels": [{"bay": 99, "fill": "solid"}]}),
+        json!({"panels": [{"bay": 1}]}),
+        json!({"panels": 3}),
+    ] {
+        assert!(edit(&mut s, bad.clone()).is_err(), "{bad}");
+    }
+    // The opening light of the third row is there again with it.
+    edit(&mut s, json!({"transoms": 2})).unwrap();
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    let lines = t["metalwork"].as_array().unwrap();
+    assert!(lines.iter().any(|q| q["item"] == "Glazed door") && lines.iter().any(|q| q["item"] == "Corner mullion"), "{t}");
+    let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    assert!(text.contains(".CURTAIN_PANEL.") && text.contains("IFCDOOR(") && text.contains("IFCWINDOW("));
+}
+
+#[test]
 fn a_roof_frame_goes_on_the_walls_and_its_roof_on_the_rafters() {
     use cadcraft_doc::{frame_of, roof_of};
     let handle = |v: &serde_json::Value| cadcraft_doc::Handle::parse_hex(v["handle"].as_str().unwrap()).unwrap();

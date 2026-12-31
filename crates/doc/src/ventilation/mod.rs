@@ -97,6 +97,7 @@ mod room_names;
 mod space;
 mod stand;
 mod structure;
+mod rail_support;
 mod supports;
 mod takeoff;
 mod takeoff_cost;
@@ -201,6 +202,7 @@ pub use room_names::*;
 pub use space::*;
 pub use stand::*;
 pub use structure::*;
+pub use rail_support::*;
 pub use supports::*;
 pub use takeoff::*;
 pub use takeoff_cost::*;
@@ -269,6 +271,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
             .or_else(|| curtain::curtain_layer_color(name))
             .or_else(|| pergola::pergola_layer_color(name))
             .or_else(|| walkway::walk_layer_color(name))
+            .or_else(|| rail_support::rack_layer_color(name))
             .or_else(|| roof::roof_layer_color(name))
             .or_else(|| framing::frame_layer_color(name))
             .or_else(|| pv::pv_layer_color(name))
