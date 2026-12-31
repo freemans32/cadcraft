@@ -16,8 +16,6 @@ use crate::{Camera, Scene, finish};
 pub const FACE_STRIDE: u64 = 44;
 /// Bytes of a line's vertex: position (3 × f32) and colour (4 × u8).
 pub const LINE_STRIDE: u64 = 16;
-/// Side of the picture the sun takes of the scene.
-pub const SHADOW_SIDE: u32 = 4096;
 /// The `f32` of a view ([`Card::view`]); the last four are the selection's colour, left to the caller.
 pub const VIEW_LEN: usize = 60;
 
@@ -217,7 +215,7 @@ impl Card {
             r = [-self.radius, self.radius, -self.radius, self.radius];
         }
         let target = self.centre + right * ((r[0] + r[1]) / 2.0) + up * ((r[2] + r[3]) / 2.0);
-        let half = ((r[1] - r[0]).max(r[3] - r[2]) / 2.0).max(1e-9) * f64::from(SHADOW_SIDE) / f64::from(SHADOW_SIDE - 4);
+        let half = ((r[1] - r[0]).max(r[3] - r[2]) / 2.0).max(1e-9) * f64::from(crate::quality::shadow_side()) / f64::from(crate::quality::shadow_side() - 4);
         let deep = 2.0 * self.radius;
         let sun_rows = [row(right, 1.0 / half, target, 0.0), row(up, 1.0 / half, target, 0.0), row(back, -0.5 / deep, target, 0.5), (none.0, 1.0)];
 
@@ -238,7 +236,7 @@ impl Card {
             }
         }
         take([eye.back.x, eye.back.y, eye.back.z, if eye.persp { 1.0 } else { 0.0 }]);
-        take([back.x, back.y, back.z, 3.0 * half / f64::from(SHADOW_SIDE)]);
+        take([back.x, back.y, back.z, 3.0 * half / f64::from(crate::quality::shadow_side())]);
         let shown = self.ground.is_some() && eye.back.z > 0.02;
         take([self.ground.unwrap_or(0.0), half * 2.0 * 1.6, if shown { 1.0 } else { 0.0 }, 0.0]);
         take([self.centre.x, self.centre.y, self.centre.z, scene.mm_per_unit]);

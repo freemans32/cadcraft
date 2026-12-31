@@ -81,7 +81,11 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
                 "preferences" => preferences(app, ui, &mut changes),
                 "profiles" => profiles(app, ui, &mut changes),
                 "agents" => agents(app, ui),
-                _ => display(app, ui, &mut changes),
+                _ => {
+                    display(app, ui, &mut changes);
+                    #[cfg(feature = "3d")]
+                    crate::gpu3d::options(ui); // perso-3d (FORK-3D.md)
+                }
             }
             // The same height on every tab, so switching tabs doesn't move the buttons.
             ui.add_space((MIN_TAB_HEIGHT - (ui.cursor().top() - top)).max(8.0));

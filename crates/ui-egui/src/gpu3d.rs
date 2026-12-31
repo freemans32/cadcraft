@@ -2,11 +2,11 @@
 //! `cadcraft_3d_render::card`; picking, the other styles, the command line and agents keep the software renderer, and so does the
 //! window where the card cannot take a scene.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cadcraft_3d_render::card::{Card, FACE_STRIDE, LINE_STRIDE, SHADOW_SIDE, VIEW_LEN};
-use cadcraft_3d_render::{Camera, Scene};
+use cadcraft_3d_render::card::{Card, FACE_STRIDE, LINE_STRIDE, VIEW_LEN};
+use cadcraft_3d_render::{Camera, Scene, quality};
 use cadcraft_doc::Handle;
 use egui::mutex::RwLock;
 use egui_wgpu::wgpu;
@@ -22,17 +22,92 @@ struct Device {
     queue: wgpu::Queue,
     renderer: Arc<RwLock<egui_wgpu::Renderer>>,
     number: u64,
+    /// The processor imitates a card: slower than drawing without one.
+    imitated: bool,
 }
 
-/// The processor is chosen to draw the realistic style: kept in the user profile ([`crate::CadApp::profile_json`]).
-pub(crate) static PROCESSOR: AtomicBool = AtomicBool::new(false);
+/// What draws the realistic style and how much of it, as chosen in the options and kept in the user profile
+/// ([`crate::CadApp::profile_json`]): a place in [`ENGINES`] and in [`QUALITIES`].
+static ENGINE: AtomicU8 = AtomicU8::new(0);
+static QUALITY: AtomicU8 = AtomicU8::new(0);
+
+/// The choices: the name agents and the profile use, and the one shown.
+pub(crate) const ENGINES: [(&str, &str); 3] = [("auto", "Automatic"), ("gpu", "Graphics Card"), ("cpu", "Processor")];
+pub(crate) const QUALITIES: [(&str, &str); 4] = [("auto", "Automatic"), ("low", "Performance"), ("balanced", "Balanced"), ("best", "Best")];
+
+pub(crate) fn engine() -> &'static str {
+    ENGINES.get(usize::from(ENGINE.load(Ordering::Relaxed))).map_or("auto", |e| e.0)
+}
+
+pub(crate) fn quality_key() -> &'static str {
+    QUALITIES.get(usize::from(QUALITY.load(Ordering::Relaxed))).map_or("auto", |q| q.0)
+}
+
+/// False for a name that is none of [`ENGINES`].
+pub(crate) fn set_engine(name: &str) -> bool {
+    let at = ENGINES.iter().position(|e| e.0 == name);
+    at.inspect(|at| ENGINE.store(*at as u8, Ordering::Relaxed)).is_some()
+}
+
+pub(crate) fn set_quality(name: &str) -> bool {
+    let at = QUALITIES.iter().position(|q| q.0 == name);
+    at.inspect(|at| QUALITY.store(*at as u8, Ordering::Relaxed)).is_some()
+}
+
+/// Whether the processor draws: chosen, or left to the app where the "card" is the processor imitating one.
+pub(crate) fn by_processor() -> bool {
+    match engine() {
+        "cpu" => true,
+        "gpu" => false,
+        _ => DEVICE.lock().is_ok_and(|d| d.as_ref().is_some_and(|d| d.imitated)),
+    }
+}
+
+/// Hands the renderer the quality that applies now, and returns it: left to the app, the best on a card, else balanced.
+pub(crate) fn apply_quality() -> u8 {
+    let level = match quality_key() {
+        "low" => quality::LOW,
+        "balanced" => quality::BALANCED,
+        "best" => quality::BEST,
+        _ if available() && !by_processor() => quality::BEST,
+        _ => quality::BALANCED,
+    };
+    quality::set(level);
+    level
+}
+
+/// The 3D section of the Options (Display). Each choice takes effect at once.
+pub(crate) fn options(ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    ui.strong(crate::tl!("3D Realistic Rendering"));
+    let row = |ui: &mut egui::Ui, label: &str, choices: &[(&str, &str)], now: &str, set: fn(&str) -> bool| {
+        ui.horizontal(|ui| {
+            let caption = ui.label(label);
+            let shown = choices.iter().find(|c| c.0 == now).map_or("", |c| c.1);
+            egui::ComboBox::from_id_salt(("perso3d", label))
+                .selected_text(crate::i18n::t(shown))
+                .show_ui(ui, |ui| {
+                    for (key, name) in choices {
+                        if ui.selectable_label(*key == now, crate::i18n::t(name)).clicked() {
+                            set(key);
+                        }
+                    }
+                })
+                .response
+                .labelled_by(caption.id);
+        });
+    };
+    row(ui, crate::tl!("Rendering Engine"), &ENGINES, engine(), set_engine);
+    row(ui, crate::tl!("Quality"), &QUALITIES, quality_key(), set_quality);
+    ui.weak(crate::tl!("Performance draws no shadows and leaves coverings flat; Best makes the shadows finer."));
+}
 
 static DEVICE: Mutex<Option<Device>> = Mutex::new(None);
 
 pub(crate) fn install(rs: &egui_wgpu::RenderState) {
     if let Ok(mut d) = DEVICE.lock() {
         let number = d.as_ref().map_or(1, |d| d.number + 1);
-        *d = Some(Device { device: rs.device.clone(), queue: rs.queue.clone(), renderer: rs.renderer.clone(), number });
+        *d = Some(Device { device: rs.device.clone(), queue: rs.queue.clone(), renderer: rs.renderer.clone(), number, imitated: rs.adapter.get_info().device_type == wgpu::DeviceType::Cpu });
     }
 }
 
@@ -229,6 +304,8 @@ struct Made {
     pipes: Pipes,
     uniform: wgpu::Buffer,
     sun_map: wgpu::TextureView,
+    /// The side of `sun_map`.
+    sun_side: u32,
     sun_group: wgpu::BindGroup,
     loaded: Option<Loaded>,
     targets: Option<Targets>,
@@ -252,14 +329,14 @@ impl Made {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let side = SHADOW_SIDE.min(d.device.limits().max_texture_dimension_2d);
+        let side = quality::shadow_side().min(d.device.limits().max_texture_dimension_2d);
         let sun_map = texture(&d.device, (side, side), DEPTH, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let sun_group = d.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipes.sun_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
         });
-        Made { d, pipes, uniform, sun_map, sun_group, loaded: None, targets: None, id: None }
+        Made { d, pipes, uniform, sun_map, sun_side: quality::shadow_side(), sun_group, loaded: None, targets: None, id: None }
     }
 
     fn load(&self, scene: &Scene, stamp: u64) -> Result<Loaded, String> {
@@ -331,7 +408,7 @@ impl Painter {
     /// Draws `scene` seen by `cam`, `size` pixels, the objects `chosen` painted over in `colour`; the texture egui shows.
     pub(crate) fn draw(&mut self, scene: &Scene, stamp: u64, cam: &Camera, size: [u32; 2], chosen: &[Handle], colour: egui::Color32) -> Result<egui::TextureId, String> {
         let Some(device) = DEVICE.lock().ok().and_then(|d| d.clone()) else { return Err("No graphics card to draw with.".into()) };
-        if self.0.as_ref().is_none_or(|m| m.d.number != device.number) {
+        if self.0.as_ref().is_none_or(|m| m.d.number != device.number || m.sun_side != quality::shadow_side()) {
             self.0 = Some(Made::new(device));
         }
         let Some(m) = &mut self.0 else { return Err("No graphics card to draw with.".into()) };
@@ -406,7 +483,7 @@ impl Painter {
             pass.set_pipeline(&m.pipes.shadow);
             pass.set_bind_group(0, &m.sun_group, &[]);
             pass.set_vertex_buffer(0, l.faces.slice(..));
-            pass.draw(0..l.card.casting, 0..1);
+            pass.draw(0..if quality::level() > quality::LOW { l.card.casting } else { 0 }, 0..1);
         }
         // Two passes: what colour 7 is written over must be read from a picture already made.
         let picture = |load| wgpu::RenderPassColorAttachment {

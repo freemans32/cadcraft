@@ -8106,3 +8106,9 @@ echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b
 	Corrugated steel sheets	Tôle ondulée en acier
 	Insulated panels, 40 mm	Panneaux sandwich isolés, 40 mm
 	Insulated panels, 80 mm	Panneaux sandwich isolés, 80 mm
+	Balanced	Équilibrée
+	Performance	Rapide
+	Best	Maximale
+	3D Realistic Rendering	Rendu réaliste 3D
+	Performance draws no shadows and leaves coverings flat; Best makes the shadows finer.	« Rapide » ne dessine pas les ombres et laisse les couvertures plates ; « Maximale » affine les ombres.
+	Rendering Engine	Moteur de rendu

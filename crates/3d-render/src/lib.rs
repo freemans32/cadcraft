@@ -2,6 +2,7 @@
 //! triangles and segments; [`render`] draws them from a [`Camera`] without a GPU.
 
 pub mod card;
+pub mod quality;
 mod conflicts;
 mod devices;
 mod doors;

@@ -750,7 +750,8 @@ impl CadApp {
         // perso-3d (FORK-3D.md): what draws the realistic 3D style.
         #[cfg(feature = "3d")]
         {
-            profile["render3dByProcessor"] = crate::gpu3d::PROCESSOR.load(std::sync::atomic::Ordering::Relaxed).into();
+            profile["render3dEngine"] = crate::gpu3d::engine().into();
+            profile["render3dQuality"] = crate::gpu3d::quality_key().into();
         }
         profile.to_string()
     }
@@ -763,8 +764,10 @@ impl CadApp {
         }
         let Ok(v) = serde_json::from_str::<Value>(json) else { return };
         #[cfg(feature = "3d")]
-        if let Some(by_processor) = v.get("render3dByProcessor").and_then(Value::as_bool) {
-            crate::gpu3d::PROCESSOR.store(by_processor, std::sync::atomic::Ordering::Relaxed); // perso-3d (FORK-3D.md)
+        {
+            // perso-3d (FORK-3D.md): an unknown name leaves the choice as it is.
+            v.get("render3dEngine").and_then(Value::as_str).map(crate::gpu3d::set_engine);
+            v.get("render3dQuality").and_then(Value::as_str).map(crate::gpu3d::set_quality);
         }
         if let Some(vars) = v.get("sysvars") {
             cadcraft_engine::cmd::options::restore(&mut self.session, vars);

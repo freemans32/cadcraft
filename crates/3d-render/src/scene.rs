@@ -1747,7 +1747,7 @@ impl Scene {
                 Vec3::new(q.x, q.y, z(ti, p) + thick)
             };
             let slope = crate::tiles::Slope { area: &area, g: ti.0 * r.units.mm_per_unit, mm };
-            let shaped = match sheet {
+            let shaped = crate::quality::level() > crate::quality::LOW && match sheet {
                 Some(sheet) => self.sheeted(&slope, &lift, sheet, (rgb, h)),
                 None => tones.is_some_and(|tones| self.tiled(&slope, &lift, tones, (rgb, h))),
             };

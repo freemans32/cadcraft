@@ -9,7 +9,6 @@
 //! on the cube orbits, the wheel zooms about the pointer. A click selects the object under the
 //! pointer, or gives it at a prompt. The command line works as in the plan view.
 
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use cadcraft_3d_render::{Camera, Frame, PERSPECTIVE_FOV, Scene, Style, render_styled};
@@ -279,11 +278,13 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     }
     match params.get("engine").map(|v| v.as_str()) {
         None => {}
-        Some(Some(k @ ("gpu" | "cpu"))) => {
-            crate::gpu3d::PROCESSOR.store(k == "cpu", Ordering::Relaxed);
-            m.card_error = None;
-        }
-        Some(_) => return Err("`engine` must be gpu or cpu.".into()),
+        Some(Some(k)) if crate::gpu3d::set_engine(k) => m.card_error = None,
+        Some(_) => return Err("`engine` must be auto, gpu or cpu.".into()),
+    }
+    match params.get("quality").map(|v| v.as_str()) {
+        None => {}
+        Some(Some(k)) if crate::gpu3d::set_quality(k) => {}
+        Some(_) => return Err("`quality` must be auto, low, balanced or best.".into()),
     }
     if let Some(v) = params.get("perspective") {
         m.perspective = v.as_bool().ok_or("`perspective` must be true or false.")?;
@@ -302,8 +303,8 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         }
         (_, true, ..) => Some(HOME),
         (_, _, Some(y), Some(p)) if (-90.0..=90.0).contains(&p) => Some((y, p)),
-        (_, _, None, None) if ["style", "perspective", "sun", "engine"].iter().any(|k| params.get(k).is_some()) => None,
-        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style, perspective, sun or engine.".into()),
+        (_, _, None, None) if ["style", "perspective", "sun", "engine", "quality"].iter().any(|k| params.get(k).is_some()) => None,
+        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style, perspective, sun, engine or quality.".into()),
     };
     // A section lasts until the view changes.
     if view.is_some() {
@@ -355,7 +356,7 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
 /// Brings the scene up to the drawing and the section; returns its stamp.
 fn refresh(m: &mut Main, doc: &cadcraft_doc::Drawing) -> u64 {
     let cut = m.section.map_or(0, |(o, n)| [o.x, o.y, o.z, n.x, n.y].iter().fold(0u64, |h, v| h.rotate_left(13) ^ v.to_bits()));
-    let stamp = fingerprint(doc) ^ cut;
+    let stamp = fingerprint(doc) ^ cut ^ (u64::from(crate::gpu3d::apply_quality()) << 56);
     if m.stamp != Some(stamp) {
         let whole = Scene::of_model(doc);
         m.scene = Arc::new(match m.section {
@@ -534,7 +535,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     };
     let style = if m.styled && on { m.style.name() } else { "2D Wireframe" };
     let perspective = m.perspective;
-    let (processor, card_error) = (crate::gpu3d::PROCESSOR.load(Ordering::Relaxed), m.card_error.clone());
+    let (engine, card_error) = (crate::gpu3d::engine(), m.card_error.clone());
     let sun = m.sun.or_else(|| app.session.doc().ok().and_then(cadcraft_3d_render::finish::sun));
     // What a 2D drawing of this view takes: its side, or its section.
     let flat = m.cam.filter(|c| on && c.pitch.abs() < 89.9).map(|c| match m.section {
@@ -616,17 +617,16 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
             ui.separator();
             ui.label(crate::tl!("Realistic Style Drawn By"));
             let usable = card_error.is_none() && crate::gpu3d::available();
-            let name = if usable { crate::tl!("Graphics Card") } else { crate::tl!("Graphics Card (not available here)") };
-            let r = ui.selectable_label(!processor, name);
-            let r = match &card_error {
-                Some(why) => r.on_hover_text(why),
-                None => r,
-            };
-            if r.clicked() {
-                act = Some(json!({"engine": "gpu"}));
-            }
-            if ui.selectable_label(processor, crate::tl!("Processor")).clicked() {
-                act = Some(json!({"engine": "cpu"}));
+            for (key, name) in crate::gpu3d::ENGINES {
+                let name = if key == "gpu" && !usable { crate::tl!("Graphics Card (not available here)") } else { crate::i18n::t(name) };
+                let r = ui.selectable_label(engine == key, name);
+                let r = match &card_error {
+                    Some(why) if key == "gpu" => r.on_hover_text(why),
+                    _ => r,
+                };
+                if r.clicked() {
+                    act = Some(json!({"engine": key}));
+                }
             }
             if style == Style::Realistic.name()
                 && let Ok(doc) = app.session.doc()
@@ -989,7 +989,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
 /// through what hides them, is painted by the processor.
 fn on_card(m: &Main, style: Style) -> bool {
     style == Style::Realistic
-        && !crate::gpu3d::PROCESSOR.load(Ordering::Relaxed)
+        && !crate::gpu3d::by_processor()
         && m.card_error.is_none()
         && m.element.is_none()
         && m.marked.is_none()

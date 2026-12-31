@@ -13,9 +13,6 @@ use crate::{Camera, Frame, Scene, Tri};
 /// Where the sun is unless said ([`Scene::set_sun`]): its azimuth, clockwise from the north, and its height, degrees. South-west in the
 /// afternoon, so two sides of a building are lit unequally.
 pub(crate) const AFTERNOON: (f64, f64) = (213.0, 47.0);
-/// Side of the picture the sun takes of the scene, to know what it reaches.
-const SHADOW_SIDE: u32 = 2048;
-
 const SKY_LOW: [f32; 3] = [0.91, 0.93, 0.94];
 const SKY_HIGH: [f32; 3] = [0.62, 0.74, 0.86];
 const GROUND: [f32; 3] = [0.74, 0.73, 0.69];
@@ -28,6 +25,8 @@ pub(crate) struct Sun {
     back: Vec3,
     target: Vec3,
     scale: f64,
+    /// The side of `depth`, texels.
+    side: u32,
     depth: Vec<f32>,
     /// The foot of what stands there.
     ground: Option<f64>,
@@ -39,6 +38,7 @@ impl Sun {
         let north = 90.0 + if scene.north.is_finite() { scene.north } else { 0.0 };
         let mut cam = Camera { yaw: north - azimuth, pitch, ..Camera::default() };
         // The faces alone: a drawing's frame far away takes no part.
+        let side = crate::quality::shadow_side();
         let (back, right, up) = cam.axes();
         let mut r = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
         for v in scene.tris.iter().flat_map(|t| t.p) {
@@ -47,11 +47,13 @@ impl Sun {
         }
         if r[0] <= r[1] {
             cam.target = right * ((r[0] + r[1]) / 2.0) + up * ((r[2] + r[3]) / 2.0);
-            cam.scale = f64::from(SHADOW_SIDE - 4) / (r[1] - r[0]).max(r[3] - r[2]).max(1e-9);
+            cam.scale = f64::from(side - 4) / (r[1] - r[0]).max(r[3] - r[2]).max(1e-9);
         }
-        let eye = Eye::new(&cam, SHADOW_SIDE, SHADOW_SIDE);
-        let (solid, _) = eye.flats([&scene.tris, &[]], true);
-        let (depth, _) = nearest(&solid, SHADOW_SIDE, SHADOW_SIDE);
+        let eye = Eye::new(&cam, side, side);
+        // With no shadows, nothing stands before the sun.
+        let casting: &[Tri] = if crate::quality::level() > crate::quality::LOW { &scene.tris } else { &[] };
+        let (solid, _) = eye.flats([casting, &[]], true);
+        let (depth, _) = nearest(&solid, side, side);
         let ground = scene.tris.iter().flat_map(|t| t.p).map(|p| p.z).fold(f64::MAX, f64::min);
         Sun {
             ground: (ground < f64::MAX).then_some(ground),
@@ -60,6 +62,7 @@ impl Sun {
             back,
             target: cam.target,
             scale: cam.scale,
+            side,
             depth: depth.into_iter().map(|d| d as f32).collect(),
         }
     }
@@ -69,15 +72,15 @@ impl Sun {
         let texel = 1.0 / self.scale;
         // Read a little off the face, so that it does not shade itself.
         let v = p + n * (1.5 * texel) - self.target;
-        let half = f64::from(SHADOW_SIDE) / 2.0;
+        let half = f64::from(self.side) / 2.0;
         let (x, y) = (half + v.dot(self.eye_right) * self.scale - 0.5, half - v.dot(self.eye_up) * self.scale - 0.5);
-        if !(x >= 0.0 && y >= 0.0 && x < f64::from(SHADOW_SIDE - 1) && y < f64::from(SHADOW_SIDE - 1)) {
+        if !(x >= 0.0 && y >= 0.0 && x < f64::from(self.side - 1) && y < f64::from(self.side - 1)) {
             return 1.0;
         }
         let z = (v.dot(self.back) + 0.7 * texel) as f32;
         let (i, j) = (x as usize, y as usize);
         let (s, t) = ((x - i as f64) as f32, (y - j as f64) as f32);
-        let lit = |i: usize, j: usize| self.depth.get(j * SHADOW_SIDE as usize + i).map_or(1.0, |d| if *d > z { 0.0 } else { 1.0 });
+        let lit = |i: usize, j: usize| self.depth.get(j * self.side as usize + i).map_or(1.0, |d| if *d > z { 0.0 } else { 1.0 });
         (lit(i, j) * (1.0 - s) + lit(i + 1, j) * s) * (1.0 - t) + (lit(i, j + 1) * (1.0 - s) + lit(i + 1, j + 1) * s) * t
     }
 }
@@ -146,7 +149,7 @@ pub(crate) fn shade<'a>(scene: &Scene, eye: &Eye, ids: &[u32], tri: &(impl Fn(u3
     // The ground lies at the foot of what stands; seen from under it there is none.
     let ground = sun.ground.filter(|_| eye.back.z > 0.02);
     // How far the ground is drawn before it melts into the sky.
-    let reach = f64::from(SHADOW_SIDE) / sun.scale * 1.6;
+    let reach = f64::from(sun.side) / sun.scale * 1.6;
     f.rgba.par_chunks_mut(w * 4).zip(f.pick.par_chunks_mut(w)).enumerate().with_min_len(8).for_each(|(y, (cs, ps))| {
         let py = y as f64 + 0.5;
         let sky_at = (py / (eye.cy * 2.0)) as f32;
