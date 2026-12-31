@@ -201,6 +201,11 @@ pub static FINISHES: &[Finish] = &[
     f("boardPink", "Fire-resistant plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.91, 0.70, 0.72], u, v, 0.012)),
     f("boardBlue", "Acoustic plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.62, 0.74, 0.88], u, v, 0.012)),
     f("boardYellow", "High-hardness plasterboard", &[], (800.0, 800.0), 0.12, |u, v| grained([0.92, 0.85, 0.56], u, v, 0.012)),
+    // Timber that lies: "wood" turned, its grain along the piece.
+    f("woodLong", "", &[], (2400.0, 1400.0), 0.1, |u, v| {
+        let grain = noise(v, u, 24, 3, 71) * 0.6 + noise(v, u, 70, 5, 72) * 0.4;
+        (tint([0.66, 0.47, 0.30], 0.86 + 0.28 * grain), 0.5)
+    }),
 ];
 
 const fn f(

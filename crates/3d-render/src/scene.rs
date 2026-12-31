@@ -27,7 +27,7 @@ use cadcraft_doc::{
     PipeRiserParams, RiserParams,
     DeviceKind, Drawing, Entity, EntityKind, Handle, HvacUnits, Space, StructKind, WallJustification, ahu_of, air_terminal_of, any_riser_of,
     ceiling_of, control_of, curtain_of, device_of, drain_rises, elevator_of, equipment_low, equipment_of, furniture_of, opening_of, part_of, pergola_of, pipe_riser_of,
-    pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, walk_of, wall_of,
+    frame_of, pv_array_of, rail_of, roof_of, sanitary_of, slab_of, stair_of, struct_of, walk_of, wall_of,
 };
 use cadcraft_geom::{point_in_polygon, Bounds2, Mat4, Vec2, Vec3};
 use cadcraft_render::{DisplayList, Kind, Options, triangulate_evenodd};
@@ -1259,6 +1259,8 @@ impl Scene {
             }
         } else if let Some(w) = walk_of(e) {
             self.metalwork(&w.metalwork(), w.units, &world, (k, h));
+        } else if let Some(p) = frame_of(e) {
+            self.timber(&p, e.common.color != cadcraft_color::Color::ByLayer, &world, (k, h));
         } else if let Some(q) = equipment_of(e) {
             Kit { scene: self, place: &world, z0: equipment_low(&q), mm, ink: k, handle: h }.equipment(&q);
         } else if let Some(a) = ahu_of(e) {

@@ -1,7 +1,7 @@
 //! Railings, walkways and stairs: the bars and plates the drawing says they are built of (`cadcraft_doc::Metalwork`, the same pieces as on the plan and in
-//! the take-off). An open floor or infill is one face pierced where it is drawn, not thousands of bars.
+//! the take-off), and the timber of a roof frame. An open floor or infill is one face pierced where it is drawn, not thousands of bars.
 
-use cadcraft_doc::{HvacUnits, Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate};
+use cadcraft_doc::{FrameParams, FramePiece, HvacUnits, Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate};
 use cadcraft_geom::{Vec2, Vec3};
 use cadcraft_render::triangulate_evenodd;
 
@@ -132,6 +132,25 @@ impl Laid<'_> {
         }
     }
 
+    /// A piece of timber: the box round its axis, its height along its own `up`.
+    fn beam(&self, scene: &mut Scene, q: &FramePiece) {
+        let (side, up) = (q.side() * (q.size.b / 2.0), q.up * (q.size.h / 2.0));
+        let ring = [side * -1.0 - up, side - up, side + up, up - side];
+        let (a, b) = (ring.map(|c| self.at(q.a + c)), ring.map(|c| self.at(q.b + c)));
+        let rgb = self.k.face();
+        let edge = Ink { rgb: darker(rgb), aci7: false };
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let (Some(&p0), Some(&q0), Some(&q1), Some(&p1)) = (a.get(i), a.get(j), b.get(j), b.get(i)) else { continue };
+            scene.quad([p0, q0, q1, p1], rgb, self.h);
+            scene.seg(p0, p1, edge, self.h);
+            scene.seg(p0, q0, edge, self.h);
+            scene.seg(p1, q1, edge, self.h);
+        }
+        scene.quad(a, rgb, self.h);
+        scene.quad(b, rgb, self.h);
+    }
+
     fn plate(&self, scene: &mut Scene, p: &WorkPlate) {
         let loops: Vec<Vec<Vec3>> = std::iter::once(&p.outline).chain(&p.holes).filter(|r| r.len() >= 3).map(|r| r.iter().map(|q| self.at(*q)).collect()).collect();
         let Some(outline) = loops.first() else { return };
@@ -183,6 +202,18 @@ impl Laid<'_> {
 }
 
 impl Scene {
+    /// The timber of a roof frame, placed by `world`; `own`: in the colour the user gave it, not as wood.
+    pub(crate) fn timber(&mut self, p: &FrameParams, own: bool, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
+        let laid = Laid { units: p.units, world, k, h };
+        for q in p.pieces() {
+            // The grain follows the piece: along a lying one, up an upright or steep one.
+            let along = q.b - q.a;
+            let lying = along.z.abs() < along.x.hypot(along.y);
+            self.brush = if own { 0 } else { of(if lying { "woodLong" } else { "wood" }) };
+            laid.beam(self, &q);
+        }
+    }
+
     /// The pieces of a railing, a walkway or a stair, placed by `world`.
     pub(crate) fn metalwork(&mut self, m: &Metalwork, units: HvacUnits, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
         let laid = Laid { units, world, k, h };

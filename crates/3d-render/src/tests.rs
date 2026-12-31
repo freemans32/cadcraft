@@ -1690,3 +1690,16 @@ fn the_outlines_of_a_round_thing_follow_the_view() {
     assert_eq!(wire(&s, &then), wire(&Scene::of_model(&d), &then));
     assert_ne!(wire(&s, &first), wire(&s, &then));
 }
+
+#[test]
+fn a_roof_frame_is_built_of_its_pieces_under_its_roof() {
+    let mut d = Drawing::new_metric();
+    let p = cadcraft_doc::FrameParams::new("T", 8000.0, 12000.0, cadcraft_doc::HvacUnits::default());
+    let common = Common { xdata: p.to_xdata().unwrap(), ..Common::default() };
+    add(&mut d, EntityKind::Insert(cadcraft_doc::Insert::default()), common);
+    let tris = Scene::of_model(&d).tris;
+    assert!(tris.len() >= p.pieces().len() * 12);
+    let top = tris.iter().flat_map(|t| t.p).map(|q| q.z).fold(f64::MIN, f64::max);
+    // The rafters reach the underside of the roof laid on them, and nothing crosses it.
+    assert!(top <= p.ridge_mm() + 1.0 && top > p.ridge_mm() - 200.0, "{top} {}", p.ridge_mm());
+}
