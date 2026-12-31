@@ -1762,3 +1762,22 @@ fn a_roof_on_a_frame_is_thick_and_the_walls_go_up_to_it() {
     assert!(lowest(&alone) >= p.cover_mm() - 1.0);
     assert!(lowest(&held) <= p.elevation_mm + 1.0);
 }
+
+/// A finished roof has its gutters outside the covering and its downpipes down the wall; its soffit closes the overhang.
+#[test]
+fn the_edges_of_a_finished_roof_are_drawn() {
+    use cadcraft_doc::{HvacUnits, RoofKind, RoofParams, RoofTrim};
+    let drawn = |trim: Option<RoofTrim>| {
+        let mut d = Drawing::new_metric();
+        let outline = vec![Vec2::ZERO, Vec2::new(8000.0, 0.0), Vec2::new(8000.0, 6000.0), Vec2::new(0.0, 6000.0)];
+        let mut r = RoofParams::new("R1", outline, HvacUnits::of(&d));
+        r.kind = RoofKind::Gable;
+        (r.elevation_mm, r.overhang_mm, r.trim) = (2600.0, 400.0, trim);
+        d.add_roof(&Space::Model, Common::default(), r).unwrap();
+        Scene::of_model(&d)
+    };
+    let (bare, done) = (drawn(None), drawn(Some(RoofTrim::usual())));
+    let box_of = |s: &Scene| s.bounds().unwrap();
+    assert!(box_of(&done).0.y < box_of(&bare).0.y);
+    assert!(box_of(&done).0.z < 500.0 && box_of(&bare).0.z > 2000.0);
+}

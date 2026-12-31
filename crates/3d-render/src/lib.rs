@@ -6,6 +6,7 @@ pub mod quality;
 mod conflicts;
 mod devices;
 mod doors;
+mod edges;
 mod energy;
 mod facade;
 pub mod finish;

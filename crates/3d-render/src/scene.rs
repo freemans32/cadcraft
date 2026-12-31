@@ -1227,8 +1227,7 @@ impl Scene {
         if let Some(w) = wall_of(e) {
             self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {
-            let host = d.opening_host(e.handle).and_then(|(_, hit)| d.entity(hit.wall)).and_then(|wall| wall_of(wall));
-            self.opening(&op, host.is_some_and(|w| ColdPanel::of(&w.style).is_some()), &world, k, h);
+            self.opening(&op, in_panels(d, h), &world, k, h);
         } else if let Some(sl) = slab_of(e) {
             // To its edge: a roof slab may stand out beyond the walls.
             let (mut outline, high): (Vec<Vec2>, f64) = (sl.edge_outline().into_iter().map(world).collect(), sl.edge_elevation_mm());
@@ -1301,9 +1300,7 @@ impl Scene {
                 }
             }
         } else if let Some(c) = ceiling_of(e) {
-            self.brush = finish::ceiling(c.tile_x_mm, c.tile_y_mm);
-            let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
-            self.prism(&outline, &[], u(c.elevation_mm), u(c.elevation_mm + CEILING_MM), k, h);
+            self.ceiling(c, &world, (k, h));
         } else if let Some(c) = curtain_of(e) {
             self.curtain(&c, &world, k, h, mm);
         } else if let Some((p, a, b)) = d.pipe_ends(h) {
@@ -1830,6 +1827,25 @@ impl Scene {
                 self.quad([base(w[0].0), base(w[1].0), high(w[1]), high(w[0])], rgb, h);
             }
         }
+        self.roof_edges(r, world, thick, h);
+    }
+
+    /// A false ceiling: its tiles; a soffit under a porch or a balcony: boards of its colour.
+    fn ceiling(&mut self, c: cadcraft_doc::CeilingParams, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, Handle)) {
+        let u = |mm: f64| c.units.to_units(mm);
+        let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
+        let (z0, z1) = (u(c.elevation_mm), u(c.elevation_mm + CEILING_MM));
+        let Some(lining) = &c.lining else {
+            self.brush = finish::ceiling(c.tile_x_mm, c.tile_y_mm);
+            self.prism(&outline, &[], z0, z1, k, h);
+            return;
+        };
+        let rgb = u32::from_str_radix(lining.colour.trim_start_matches('#'), 16).map_or(k.rgb, |n| Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8));
+        self.brush = 0;
+        self.prism(&outline, &[], z0, z1, Ink { rgb, aci7: false }, h);
+        if lining.kind.boards() {
+            self.soffit_boards(&outline, (z0, c.angle_deg, u(c.tile_y_mm)), rgb, h);
+        }
     }
 
     /// A vertical prism: `outline` (with `holes`) from `z0` up to `z1`, with its edges drawn.
@@ -2093,6 +2109,12 @@ fn air_ink(d: &Drawing, air: cadcraft_doc::AirDirection) -> Option<Ink> {
     };
     let layer = d.layer(duct).or_else(|| d.layer(arrows))?.color;
     Some(Ink { rgb: layer.resolve(layer, cadcraft_color::Color::Index(7)), aci7: matches!(layer, cadcraft_color::Color::Index(7)) })
+}
+
+/// Whether the opening `h` is in a wall of cold room panels.
+fn in_panels(d: &Drawing, h: Handle) -> bool {
+    let wall = d.opening_host(h).and_then(|(_, hit)| d.entity(hit.wall)).and_then(|wall| wall_of(wall));
+    wall.is_some_and(|w| ColdPanel::of(&w.style).is_some())
 }
 
 pub(crate) fn darker(c: Rgb) -> Rgb {
