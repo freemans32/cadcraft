@@ -434,12 +434,24 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
         let heads = ["Section", "Count", "Length (m)", "Mass (kg)", "Volume (m³)"];
         crate::ctrldlg::table(ui, "struct_columns", "Structural columns", &heads, rows(t, "columns", &section));
         crate::ctrldlg::table(ui, "struct_beams", "Beams", &heads, rows(t, "beams", &section));
+        let mut slabs =
+            rows(t, "slabs", &[("kind", false), ("style", false), ("count", true), ("areaM2", true), ("volumeM3", true), ("holes", true), ("holesAreaM2", true)]);
+        for r in &mut slabs {
+            if let [kind, style, ..] = r.as_mut_slice() {
+                let name = match kind.as_str() {
+                    "roof" => "Roof slab",
+                    "foundation" => "Foundation slab",
+                    _ => "Floor slab",
+                };
+                (*kind, *style) = (crate::i18n::t(name).to_string(), crate::i18n::style(style));
+            }
+        }
         crate::ctrldlg::table(
             ui,
             "struct_slabs",
             "Slabs",
             &["Kind", "Style", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"],
-            rows(t, "slabs", &[("kind", false), ("style", false), ("count", true), ("areaM2", true), ("volumeM3", true), ("holes", true), ("holesAreaM2", true)]),
+            slabs,
         );
         if t["slabLayers"].as_array().is_some_and(|a| !a.is_empty()) {
             crate::ctrldlg::table(
@@ -455,6 +467,9 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
             *part = crate::i18n::t(part).to_string();
         }
         crate::ctrldlg::table(ui, "struct_panel_parts", "Parts of the cold room panels", &["Part", "Panel (mm)", "Count", "Length (m)"], parts);
+        for text in t["panelNotes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            ui.label(egui::RichText::new(format!("⚠ {}", crate::i18n::t(text))).color(ui.visuals().warn_fg_color));
+        }
         crate::ctrldlg::table(
             ui,
             "struct_ceilings",
@@ -466,13 +481,15 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
             ui.label(crate::tf!("Roofs: {n}, {plan} m² in plan, {slope} m² of slope", n = n(t, "roofs"), plan = n(t, "roofPlanM2"), slope = n(t, "roofAreaM2")));
         }
         if t["metalwork"].is_array() {
-            crate::ctrldlg::table(
-                ui,
-                "struct_metalwork",
-                "Railings and metalwork",
-                &["Object", "Part", "Type", "Count", "Length (m)", "Area (m²)", "Mass (kg)"],
-                metalwork_rows(t),
-            );
+            // What makes the ceilings and the floors apart from the railings.
+            let (inside, works): (Vec<_>, Vec<_>) =
+                t["metalwork"].as_array().into_iter().flatten().cloned().partition(|q| matches!(q["object"].as_str(), Some("Ceiling" | "Slab")));
+            for (id, title, list) in [("struct_metalwork", "Railings and metalwork", works), ("struct_inside", "Ceilings and floors", inside)] {
+                if !list.is_empty() {
+                    let columns = ["Object", "Part", "Type", "Count", "Length (m)", "Area (m²)", "Mass (kg)"];
+                    crate::ctrldlg::table(ui, id, title, &columns, metalwork_rows(&serde_json::json!({ "metalwork": list })));
+                }
+            }
         }
         if t["timber"].is_array() {
             let mut list = rows(

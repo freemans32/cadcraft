@@ -865,12 +865,15 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
 fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
-    group(ui, if c.lining.is_some() { "Soffit" } else { "Ceiling Grid" });
+    group(ui, if c.lining.is_some() { "Soffit" } else { "Ceiling" });
     elec_text(ui, "designedit", "Tag", "name", &ids, vec![c.name.clone()], &mut action);
     if let Some(f) = &c.lining {
         super::trimprops::finish_rows(ui, "designedit", &ids, f, bad, &mut action);
         elec_number(ui, ("designedit", "Way of the boards (°)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
     } else {
+        super::ceilprops::kind_row(ui, &ids, c, &mut action);
+    }
+    if c.tiled() {
         elec_text(ui, "designedit", "Tile (mm)", "tile", &ids, vec![format!("{:.0}x{:.0}", c.tile_x_mm, c.tile_y_mm)], &mut action);
         elec_number(ui, ("designedit", "Grid angle (degrees)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
     }
@@ -882,8 +885,11 @@ fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingP
         bad,
         &mut action,
     );
+    if let Some(b) = &c.build {
+        super::ceilprops::rows(ui, &ids, (c, b), bad, &mut action);
+    }
     let t = c.tiles();
-    if c.lining.is_none() {
+    if c.tiled() {
         prop_row(ui, "Tiles", |ui| read_only(ui, &format!("{} + {}", t.whole, t.cut)));
     }
     prop_row(ui, "Area", |ui| read_only(ui, &format!("{:.2} m²", t.area_m2)));
@@ -1226,6 +1232,11 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
             action = edit("pattern", json!(k));
         }
     });
+    if let [p] = ss
+        && p.kind != cadcraft_doc::SlabKind::Foundation
+    {
+        super::ceilprops::joist_rows(ui, &ids, p, bad, &mut action);
+    }
     // The layers make the thickness.
     let styled = ss.iter().any(|p| p.style.is_some());
     prop_row(ui, "Thickness (mm)", |ui| {

@@ -1685,7 +1685,6 @@ menu	View	视图
 	Isc min (A)	最小短路电流 (A)
 	Board / breaker	配电箱 / 断路器
 	Design	设计
-	Ceiling Grid	吊顶网格
 	Stair	楼梯
 	Railing Opening	栏杆开口
 	Crossover	跨越平台
@@ -1736,6 +1735,19 @@ menu	View	视图
 	Click the corners of what to close from below (a porch, a canopy, a balcony), then press Enter. Under the overhang of a roof it comes with the roof.	单击需要从下方封闭的区域（门廊、雨篷、阳台）的各角点，然后按 Enter。屋顶挑檐下的檐底板随屋顶一起生成。
 	Material chooses PVC, wood, aluminium, panels or render; Elevation the height of the underside.	Material 选择 PVC、木材、铝材、板材或抹灰；Elevation 设置底面高度。
 	In Properties change the colour, the width and the way of the boards, and how the air goes through. The Structure Takeoff counts the area and the boards.	在“特性”中更改颜色、板宽、板的方向和通风方式。结构算量会统计面积和板材。
+	Ceiling Casing	吊顶包管
+	Ceiling Hatch	吊顶检修口
+	Kind chooses how it is made: tiles on a grid, plasterboard on furring, plasterboard on studs without hangers (corridors), panelling or plaster.	“类型”选择做法：网格板块、龙骨石膏板、无吊杆的竖龙骨石膏板（走廊）、镶板或抹灰。
+	The hangers go on what is drawn above: roof trusses, joists, a slab, beams. Move or change it and they follow; under a roof space the insulation and its vapour barrier are added.	吊杆固定在上方已绘制的构件上：屋架、搁栅、楼板、梁。移动或修改它们，吊杆随之更新；在阁楼下会自动加上保温层和隔汽层。
+	In Properties choose the boards, the insulation and the spacing. The load of a hanger and what is wrong are shown there; the Structure Takeoff counts everything.	在“特性”中选择板材、保温层和间距。吊杆荷载和问题会显示在那里；结构工程量统计全部内容。
+	For tiles, type the tile (600x600, 600x1200…) and the height of the false ceiling.	对于板块，请输入板块尺寸（600x600、600x1200…）和吊顶高度。
+	Click a duct that comes out under a ceiling of plasterboard: the casing takes its width and goes under it, with 50 mm round it.	单击露出石膏板吊顶下方的风管：包管取其宽度并绕到其下方，四周留 50 毫米。
+	Or choose Points, trace the lower part of the ceiling, press Enter and type how far it goes down.	或选择“点”，描出吊顶的下沉部分，按 Enter 并输入下沉高度。
+	The boards of its faces are counted in the Structure Takeoff. In Properties of the ceiling, a button takes the casings away.	其各面的板材计入结构工程量。在吊顶的“特性”中，有按钮可移除包管。
+	Click on a ceiling where the hatch goes, one click for each. Size changes its side, 600 mm by default.	在吊顶上单击检修口的位置，每个单击一次。“尺寸”更改其边长，默认 600 毫米。
+	It is squared to the furring and counted in the Structure Takeoff.	检修口与龙骨对齐，并计入结构工程量。
+	In Properties of the ceiling, a button takes the hatches away.	在吊顶的“特性”中，一个按钮可删除检修口。
+	Ceiling	吊顶
 	Railing	栏杆
 	Roof	屋顶
 	Edit Roof	编辑屋顶
@@ -2044,7 +2056,7 @@ menu	View	视图
 	Choose a kind of device (socket, switch, luminaire, distribution board…), then click where it goes; each click places one. At the command line you can type Name, Circuit, Power and Height first.	选择设备类型（插座、开关、灯具、配电箱……），然后点击放置位置；每次点击放置一个。在命令行中可先输入名称、回路、功率和高度。
 	Give each device its circuit, written board-circuit (TD1-C3): the board's name, a hyphen, the circuit's number. Devices with the same circuit name are on the same circuit.	为每个设备指定回路，写作 配电箱-回路（TD1-C3）：配电箱名称、连字符、回路编号。回路名称相同的设备属于同一回路。
 	The power (W) is what the circuit carries; a luminaire's flux (lm) is what Check Lighting uses. A distribution board has a main breaker (A) and a size, and is the source of its circuits.	功率（W）是回路承载的负荷；灯具的光通量（lm）用于照明检查。配电箱有总断路器（A）和尺寸，是其回路的电源。
-	A ceiling light can snap to the centre of the ceiling tile it is on (Ceiling Snap, see Ceiling Grid). The address of a KNX or DALI device is written beside it.	吊顶灯可吸附到所在吊顶板的中心（见吊顶网格）。KNX 或 DALI 设备的地址写在设备旁边。
+	A ceiling light can snap to the centre of the ceiling tile it is on (Ceiling Snap, see Ceiling). The address of a KNX or DALI device is written beside it.	吊顶灯可吸附到所在吊顶板的中心（见吊顶网格）。KNX 或 DALI 设备的地址写在设备旁边。
 	Everything can be changed later in Properties: name, circuit, power, height, address. Several selected devices change together.	之后都可在“特性”中修改：名称、回路、功率、高度、地址。选中多个设备时一起修改。
 	Choose the use (power, lighting, data, safety), then click the points of the run: one cable is drawn per segment, seen from above, in the colour of its use.	选择用途（动力、照明、弱电、安全），然后点击线路的各点：每段绘制一根电缆，俯视显示，颜色由用途决定。
 	Name its circuit (TD1-C3): the cables of one circuit share a colour, and the check, the sizing and the quantities group them by circuit.	命名其回路（TD1-C3）：同一回路的电缆颜色相同，检查、选型和统计都按回路分组。

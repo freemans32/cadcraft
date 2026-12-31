@@ -450,6 +450,50 @@ fn wing_outline(d: &cadcraft_doc::Drawing, (h, f): (Handle, &FrameParams), (over
     ring.iter().map(|p| d.block_point(over, d.world_point(h, *p * (1.0 / k))?)).collect::<Option<Vec<_>>>().unwrap_or_else(|| r.outline.clone())
 }
 
+/// The roof frames take the weight of the ceilings drawn under them in the place of the one they suppose, and give it back when there is none left.
+pub(super) fn take_ceilings(s: &mut Session) -> Result<()> {
+    let d = s.doc()?;
+    let hung: Vec<(Option<String>, Vec2, f64)> = d
+        .model
+        .iter()
+        .filter_map(|e| {
+            let c = cadcraft_doc::ceiling_of(e)?;
+            let b = c.build.as_ref().filter(|b| !b.above.bearers.is_empty())?;
+            use cadcraft_doc::CeilingSupport::{Rafters, Steel, Trusses};
+            let on = matches!(b.above.support, Trusses | Rafters | Steel) && b.kind != cadcraft_doc::CeilingKind::Studs;
+            on.then_some((cadcraft_doc::level_of(e), d.world_point(e.handle, cadcraft_doc::middle_of(&c.outline)?)?, c.study().kg_m2))
+        })
+        .collect();
+    let mut next = Vec::new();
+    for e in d.model.iter() {
+        let Some(f) = frame_of(e) else { continue };
+        let level = cadcraft_doc::level_of(e);
+        let under = |p: Vec2| d.block_point(e.handle, p).is_some_and(|q| cadcraft_geom::point_in_polygon(&f.corners(), q));
+        // The heaviest: every truss is made for it.
+        let kg = hung.iter().filter(|c| c.0 == level && under(c.1)).map(|c| c.2).max_by(f64::total_cmp);
+        if kg.map(|v| (v * 10.0).round()) != f.drawn_ceiling_kg_m2.map(|v| (v * 10.0).round()) {
+            next.push((e.handle, FrameParams { drawn_ceiling_kg_m2: kg, ..f.clone() }, f));
+        }
+    }
+    for (h, mut f, old) in next {
+        let st = match f.choose_sections() {
+            Ok(st) => st,
+            Err(e) => {
+                s.echo(format!("Roof frame {} cannot carry its ceiling: {e}", f.name));
+                continue;
+            }
+        };
+        s.doc_mut()?.regenerate_frame(h, &f).map_err(doc_err)?;
+        lay_roofs(s, h, Some(&old))?;
+        let used = st.worst() * 100.0;
+        match f.drawn_ceiling_kg_m2 {
+            Some(kg) => s.echo(format!("Roof frame {}: carries the ceiling drawn under it, {kg:.1} kg/m², {used:.0} % of its strength used", f.name)),
+            None => s.echo(format!("Roof frame {}: counts again the ceiling it supposes, {used:.0} % of its strength used", f.name)),
+        }
+    }
+    Ok(())
+}
+
 /// Gives the roofs over frame `h` its slope and lays them on its rafters: every one, or those that lay on it when it was `before`.
 fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result<usize> {
     let f = frame(s, h)?;

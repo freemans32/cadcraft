@@ -308,6 +308,24 @@ impl Drawing {
         }
         parts.list()
     }
+
+    /// Why some of `parts` are not counted: the rooms and the ceilings they are read from are not drawn as such.
+    pub fn panel_notes(&self, space: &crate::Space, parts: &[PanelPart]) -> Vec<String> {
+        let Some(store) = self.space(space) else { return Vec::new() };
+        let mut out = Vec::new();
+        if store.iter().any(|e| wall_of(e).is_some_and(|w| ColdPanel::of(&w.style).is_some()))
+            && !parts.iter().any(|p| p.part == PANEL_PARTS[SKIRTING])
+        {
+            out.push("Put a room (a space) in the cold room to count the skirtings and the corner angles.".into());
+        }
+        let floor = |p: &SlabParams| p.kind != SlabKind::Roof && p.style.as_ref().is_some_and(ColdPanel::for_ceiling);
+        if store.iter().any(|e| slab_of(e).is_some_and(|p| floor(&p))) {
+            out.push(
+                "A slab with a cold room ceiling panel is not a roof slab: change its kind in Properties to count its panels, Ts and hangers.".into(),
+            );
+        }
+        out
+    }
 }
 
 /// The parts seen in a room, and those outside its corners, when most of its walls are panels.

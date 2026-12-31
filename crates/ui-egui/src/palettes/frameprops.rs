@@ -27,7 +27,7 @@ fn study(ui: &egui::Ui, f: &FrameParams) -> Option<FrameStudy> {
     st
 }
 
-fn note(ui: &mut egui::Ui, text: String, warn: bool) {
+pub(super) fn note(ui: &mut egui::Ui, text: String, warn: bool) {
     let color = if warn { ui.visuals().warn_fg_color } else { crate::theme::Tokens::get().text_dim };
     // Clear of the scroll bar.
     let wide = ui.available_width() - 14.0;
@@ -151,8 +151,14 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
 
     group(ui, "Loads of the Frame");
     pick_row(ui, (CMD, "Covering", "cover"), ids, f.cover.label(), FrameCover::ALL, a);
-    number(ui, ("Insulation (mm)", "insulation"), f.insulation_mm, a);
-    tick_row(ui, (CMD, "Plasterboard ceiling", "ceiling"), ids, f.ceiling, a);
+    match f.drawn_ceiling_kg_m2 {
+        // The one drawn under it says it all.
+        Some(kg) => prop_row(ui, "Ceiling drawn under it (kg/m²)", |ui| read_only(ui, &format!("{kg:.1}"))),
+        None => {
+            number(ui, ("Insulation (mm)", "insulation"), f.insulation_mm, a);
+            tick_row(ui, (CMD, "Plasterboard ceiling", "ceiling"), ids, f.ceiling, a);
+        }
+    }
     tick_row(ui, (CMD, "Solar panels", "solar"), ids, f.solar, a);
     number(ui, ("Ducts and units hung (kg/m²)", "hung"), f.hung_kg_m2, a);
     let fire = format!("{:.0}", f.fire_min);

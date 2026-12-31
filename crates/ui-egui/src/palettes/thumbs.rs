@@ -1074,6 +1074,21 @@ pub(super) fn paint_roof(p: &Painter, r: Rect) {
     }
 }
 
+/// A ceiling cut through, lower round a duct.
+pub(super) fn paint_ceiling_casing(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(2.0, 7.0), (6.0, 7.0), (6.0, 17.0), (18.0, 17.0), (18.0, 7.0), (22.0, 7.0)], false, t.base);
+    t.poly(&[(8.5, 8.0), (15.5, 8.0), (15.5, 14.0), (8.5, 14.0)], true, t.acc);
+}
+
+/// A hatch in a ceiling: a square with its diagonal in the ceiling.
+pub(super) fn paint_ceiling_hatch(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(3.0, 4.0), (21.0, 4.0), (21.0, 20.0), (3.0, 20.0)], true, t.base);
+    t.poly(&[(8.0, 8.0), (16.0, 8.0), (16.0, 16.0), (8.0, 16.0)], true, t.acc);
+    t.l((8.0, 8.0), (16.0, 16.0), t.acc);
+}
+
 /// A soffit seen from below: the wall, the boards under the overhang and the edge with its gutter.
 pub(super) fn paint_soffit(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

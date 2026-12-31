@@ -908,7 +908,9 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
         });
         section(ui, "Design", true, &mut |ui| {
             for (label, cmd, paint) in [
-                ("Ceiling Grid", "ceilingadd", thumbs::paint_ceiling_grid as fn(&egui::Painter, Rect)),
+                ("Ceiling", "ceilingadd", thumbs::paint_ceiling_grid as fn(&egui::Painter, Rect)),
+                ("Ceiling Casing", "ceilingcasing", thumbs::paint_ceiling_casing),
+                ("Ceiling Hatch", "ceilinghatch", thumbs::paint_ceiling_hatch),
                 ("Stair", "stairadd", thumbs::paint_stair),
                 ("Lift", "elevatoradd", thumbs::paint_lift),
                 ("Railing", "railadd", thumbs::paint_railing),
@@ -1607,7 +1609,7 @@ mod tests {
     #[test]
     fn the_design_group_starts_the_ceiling_stair_and_railing_commands() {
         let mut hn = tab(app(SectionsMode::Open), "Architecture");
-        for label in ["Design", "Ceiling Grid", "Stair", "Railing"] {
+        for label in ["Design", "Ceiling", "Stair", "Railing"] {
             assert!(hn.query_by_label(label).is_some(), "{label}");
         }
         hn.get_by_label("Stair").click();

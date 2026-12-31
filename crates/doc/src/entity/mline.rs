@@ -592,7 +592,7 @@ fn cut_fill_segment(cuts: &[MLineCut], top: (usize, Vec2, Vec2), bottom: (usize,
 }
 
 /// Clips a polygon to the half-plane `keep(p) >= 0.0`.
-fn clip_half_plane(poly: &[Vec2], keep: impl Fn(Vec2) -> f64) -> Vec<Vec2> {
+pub(crate) fn clip_half_plane(poly: &[Vec2], keep: impl Fn(Vec2) -> f64) -> Vec<Vec2> {
     if poly.is_empty() {
         return Vec::new();
     }
