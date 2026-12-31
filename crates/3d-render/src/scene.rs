@@ -450,6 +450,23 @@ fn pitched(d: &Drawing) -> Vec<(i64, Vec2, f64, Vec2, cadcraft_doc::RoofParams)>
 /// The thickness of a covering lying on a frame, mm.
 const COVER_MM: f64 = 25.0;
 
+/// How far the covering under `at` stands over the planes of its roof, mm, when it is thick: the insulating core of a panel, and
+/// the lift of a covering lying on a frame.
+fn panel_lift(d: &Drawing, at: Vec2, floor: f64, looks: &Looks) -> f64 {
+    let under = d.model.iter().filter(|e| storey(floor_of(d, e)) == storey(floor)).find_map(|e| {
+        let (r, EntityKind::Insert(i)) = (roof_of(e)?, &e.kind) else { return None };
+        let (s, c) = i.rotation.sin_cos();
+        let world = move |p: Vec2| Vec2::new(i.insert.x + p.x * i.scale.x * c - p.y * i.scale.y * s, i.insert.y + p.x * i.scale.x * s + p.y * i.scale.y * c);
+        let ring: Vec<Vec2> = r.eaves_outline().iter().map(|p| world(*p)).collect();
+        point_in_polygon(&ring, at).then_some((e, r, world))
+    });
+    let Some((e, r, world)) = under else { return 0.0 };
+    let place = if r.pitch_deg > 6.0 { Place::Roof } else { Place::FlatRoof };
+    let brush = finish::chosen_of(&e.common.xdata, &[Place::Roof, Place::FlatRoof]).unwrap_or(looks.usual(place));
+    let core = crate::tiles::SHEETS.iter().find(|(name, _)| finish::of(name) == brush).map_or(0.0, |(_, s)| s.core);
+    if core > 0.0 && frame_under(d, &r, &world, floor).is_some() { core + COVER_MM } else { core }
+}
+
 /// The frame roof `r` lies on, placed by `world` on `floor`: its middle is under the roof and the planes start where its
 /// timber or its steel ends, lower by what the outline stands out beyond the axis of the walls.
 fn frame_under(d: &Drawing, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, floor: f64) -> Option<FrameParams> {
@@ -496,6 +513,31 @@ pub(crate) fn storey(floor: f64) -> i64 {
 }
 
 impl Looks {
+    /// How far the walls of `floor` stand out of the outline of roof `r`, mm: half their thickness where it follows their axis.
+    fn face_out(&self, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, floor: f64) -> f64 {
+        let ring: Vec<Vec2> = r.outline.iter().map(|p| world(*p)).collect();
+        let reach = r.units.to_units(WALL_IN_MM);
+        let mut out: f64 = 0.0;
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let len = a.dist(*b);
+            let along = (*b - *a) * (1.0 / len.max(1e-12));
+            let side = along.perp();
+            let outward = if point_in_polygon(&ring, a.lerp(*b, 0.5) + side * (reach * 0.01)) { -side } else { side };
+            // The sides of the walls that run along this side of the roof, outside it.
+            for quad in self.walls.get(&storey(floor)).into_iter().flatten() {
+                for (p, q) in quad.iter().zip(quad.iter().cycle().skip(1)) {
+                    let middle = p.lerp(*q, 0.5) - *a;
+                    let d = middle.dot(outward);
+                    let run = (*q - *p).normalized();
+                    if run.cross(along).abs() < 0.02 && (-reach..=len + reach).contains(&middle.dot(along)) && d <= reach {
+                        out = out.max(d);
+                    }
+                }
+            }
+        }
+        out * r.units.mm_per_unit
+    }
+
     /// What one walks on at `floor` when nothing says: the floor of a room, or the felt of a flat roof.
     fn underfoot(&self, floor: f64) -> Place {
         if self.roofs.contains(&storey(floor)) { Place::FlatRoof } else { Place::Floor }
@@ -1645,9 +1687,14 @@ impl Scene {
     /// A roof, a photovoltaic field or a lift.
     fn whole(&mut self, d: &Drawing, e: &Entity, world: &dyn Fn(Vec2) -> Vec2, k: Ink, mm: f64, looks: &Looks) -> bool {
         if let Some(p) = pv_array_of(e) {
+            let from = (self.tris.len(), self.segs.len());
             self.solar(&p, world, mm, (k, e.handle));
+            let at = p.modules().first().map(|m| world(m.corners[0]));
+            let up = Vec3::Z * at.map_or(0.0, |at| panel_lift(d, at, floor_of(d, e), looks) / mm);
+            self.tris.iter_mut().skip(from.0).for_each(|t| t.p = t.p.map(|q| q + up));
+            self.segs.iter_mut().skip(from.1).for_each(|s| (s.a, s.b) = (s.a + up, s.b + up));
         } else if let Some(r) = roof_of(e) {
-            self.roof(&r, world, k, e, (looks, frame_under(d, &r, world, floor_of(d, e))));
+            self.roof(&r, world, k, e, (looks, frame_under(d, &r, world, floor_of(d, e)), floor_of(d, e)));
         } else if let Some(p) = elevator_of(e) {
             self.elevator(d, e, &p, world, k);
         } else {
@@ -1658,7 +1705,7 @@ impl Scene {
 
     /// A roof: each of its planes over the part of the eaves' outline where it is the lowest
     /// (`height_terms`), so the ridge and the hips fall where the planes meet.
-    fn roof(&mut self, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, e: &Entity, (looks, frame): (&Looks, Option<FrameParams>)) {
+    fn roof(&mut self, r: &cadcraft_doc::RoofParams, world: &dyn Fn(Vec2) -> Vec2, k: Ink, e: &Entity, (looks, frame, floor): (&Looks, Option<FrameParams>, f64)) {
         let h = e.handle;
         // Lying on a frame, the covering has a thickness above its planes, which are the top of the timber.
         let thick = if frame.is_some() { r.units.to_units(COVER_MM) } else { 0.0 };
@@ -1741,9 +1788,14 @@ impl Scene {
         let eave = r.units.to_units(frame.as_ref().map_or(r.elevation_mm, |f| f.elevation_mm.min(r.elevation_mm)));
         // The two sides of the point of a wing lie on the next roof: no wall there.
         let square = frame.as_ref().filter(|f| f.valley != cadcraft_doc::FrameValley::None).map(|_| Vec2::from_angle(r.angle_deg.to_radians()));
-        let n = r.outline.len();
+        // On a frame they stand on the outer face of the walls, which the roof's outline may follow by their axis.
+        let ring = match &frame {
+            Some(_) => cadcraft_doc::RoofParams { overhang_mm: looks.face_out(r, world, floor), ..r.clone() }.eaves_outline(),
+            None => r.outline.clone(),
+        };
+        let n = ring.len();
         for j in 0..n {
-            let (a, b) = (r.outline[j], r.outline[(j + 1) % n]);
+            let (a, b) = (ring[j], ring[(j + 1) % n]);
             if square.is_some_and(|ridge| {
                 let d = (b - a).normalized();
                 d.dot(ridge).abs() > 0.01 && d.cross(ridge).abs() > 0.01
