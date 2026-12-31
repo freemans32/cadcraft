@@ -2,8 +2,8 @@
 //! study of one, ROOFFRAMEELEVATION draws a truss of it seen straight on, ROOFFRAMENOTE writes its calculation note, ROOFFRAMECOVER lays the roof on it.
 
 use cadcraft_doc::{
-    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameSection, FrameStudy, FrameValley, Handle, HvacUnits, RoofKind, RoofParams,
-    SnowZone, SoilClass, Terrain, TimberClass, WallJustification, WindRegion, frame_climate, frame_note, frame_of, roof_of, wall_of,
+    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameSection, FrameStudy, FrameValley, FrameWing, Handle, HvacUnits, RoofKind,
+    RoofParams, SnowZone, SoilClass, Terrain, TimberClass, WallJustification, WindRegion, frame_climate, frame_note, frame_of, roof_of, wall_of,
 };
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -29,7 +29,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("roofframeedit", "Edit Roof Frame", run_edit).params(
             "{handle | handles: roof frames, model? (traditional, collar, trussedW, trussedLoft, mono, portal and steelTruss in steel), span?, length? (mm: between the axes of the walls, along the ridge), pitch? (degrees), overhang? (mm, \
      seen from above), gableOverhang? (mm: past the axis of a gable wall), valley? (none, start, end: the end that runs onto the slope of the next roof), valleyPitch? \
-     (degrees: the slope of that roof, null: the same), trussHeight? (mm: a steel truss over its posts), elevation? (m: the top of the walls or of the posts above the floor), wallHeight? (mm: above the ground, for the wind), hipped? (four slopes), spacing? (mm: the most between two \
+     (degrees: the slope of that roof, null: the same), wingSpan? (mm: between the walls of a wing that runs onto this frame, 0: none; set by itself when the frame of the wing is drawn), \
+     wingPitch? (degrees), wingPurlins? (on each slope of the wing), trussHeight? (mm: a steel truss over its posts), elevation? (m: the top of the walls or of the posts above the floor), wallHeight? (mm: above the ground, for the wind), hipped? (four slopes), spacing? (mm: the most between two \
      trusses), trussesAt? ([mm]: their places along the ridge, empty: evenly spaced), purlins? (on each slope, between the wall and the ridge), rafterSpacing? (mm), uprightPurlins?, \
      loftHeight?, loftWidth? (mm), department? (33, 2A: sets the snow and the wind; null: none), snowZone? (A1, A2, B1, B2, C1, C2, D, E), altitude? (m), snowGuards?, windRegion? (1 to 4), \
      terrain? (0, II, IIIa, IIIb, IV), relief? (1 on flat land), openDoor?, cover? (tiles, smallPlain, largePlain, barrel, slate, zinc, steel), insulation? (mm), ceiling?, solar?, \
@@ -93,6 +94,11 @@ fn change(cmd: &str, p: &Value, f: &mut FrameParams) -> Result<FrameStudy> {
     if p.get("valleyPitch").is_some() {
         f.valley_pitch_deg = number(cmd, p, "valleyPitch")?;
     }
+    let mut w = f.wing.unwrap_or(FrameWing { span_mm: 0.0, pitch_deg: f.pitch_deg, purlins: f.purlins });
+    w.span_mm = number(cmd, p, "wingSpan")?.unwrap_or(w.span_mm);
+    w.pitch_deg = number(cmd, p, "wingPitch")?.unwrap_or(w.pitch_deg);
+    w.purlins = number(cmd, p, "wingPurlins")?.map_or(w.purlins, |n| n.round().clamp(0.0, 1000.0) as u32);
+    f.wing = (w.span_mm != 0.0).then_some(w);
     // Another spacing gives back evenly spaced trusses.
     if number(cmd, p, "spacing")?.is_some() {
         f.trusses_at_mm.clear();
@@ -164,7 +170,7 @@ fn study_json(f: &FrameParams, st: &FrameStudy) -> Value {
             "name": j.name, "count": j.count, "force": r(j.force_kn), "unit": j.unit, "fix": j.fix, "size": j.size, "used": j.rate.map(r), "ok": j.ok
         })).collect::<Vec<_>>(),
         "bearing": { "down": r(b.down), "side": r(b.side), "downSafe": r(b.down_safe), "upSafe": r(b.up_safe), "sideSafe": r(b.side_safe) },
-        "snow": r(st.snow.roof), "exceptionalSnow": r(st.snow.exceptional), "wind": r(st.wind.peak),
+        "snow": r(st.snow.roof), "exceptionalSnow": r(st.snow.exceptional), "valleySnow": r(st.snow.valley), "wind": r(st.wind.peak),
         "bend": r(st.bend_mm), "bendUsed": r(st.bend_rate), "lean": r(st.lean_mm), "alongWind": r(st.along_wind), "alongQuake": r(st.along_quake),
         "warnings": st.warnings,
     })
@@ -270,7 +276,7 @@ fn fresh(s: &Session, place: &Place) -> Result<FrameParams> {
     let mut f = FrameParams::new(&name, place.span * k, place.length * k, units);
     if let Some(last) = &s.last_used.frame {
         f = FrameParams { name, span_mm: f.span_mm, length_mm: f.length_mm, units, trusses_at_mm: Vec::new(), by_hand: Vec::new(), ..last.clone() };
-        (f.hipped, f.valley) = (false, FrameValley::None);
+        (f.hipped, f.valley, f.wing) = (false, FrameValley::None, None);
     } else if let Some((code, (snow, wind))) = d.heat_load.department.as_deref().and_then(|c| Some((c, frame_climate(c)?))) {
         (f.department, f.snow_zone, f.wind_region) = (Some(code.to_string()), snow, wind);
         f.altitude_m = d.heat_load.altitude_m.clamp(0.0, 2000.0);
@@ -355,7 +361,47 @@ fn put(s: &mut Session, f: &FrameParams, place: &Place) -> Result<Handle> {
     let h = s.doc_mut()?.add_frame(&space, common, f, place.at, place.way.angle()).map_err(doc_err)?;
     s.last_used.frame = Some(f.clone());
     lay_roofs(s, h, None)?;
+    tell_carrier(s, h, None)?;
     Ok(h)
+}
+
+/// Tells the frame that wing `h` runs onto what it carries, and works its sections out again. A wing that ran onto it when it was `before` is forgotten;
+/// of several wings, the widest counts.
+fn tell_carrier(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result<()> {
+    let f = frame(s, h)?;
+    let d = s.doc()?;
+    // The end of its ridge: over the frame that carries it, square to its own.
+    let tip = |f: &FrameParams| {
+        let x = if f.valley == FrameValley::Start { -f.valley_mm() } else { f.length_mm + f.valley_mm() };
+        d.world_point(h, Vec2::new(f.units.to_units(x), f.units.to_units(f.span_mm / 2.0)))
+    };
+    let way = |h: Handle| Some((d.world_point(h, Vec2::new(1.0, 0.0))? - d.world_point(h, Vec2::ZERO)?).normalized());
+    let (old, new) = (before.and_then(FrameParams::as_wing), f.as_wing());
+    let ends: Vec<Vec2> = [new.and_then(|_| tip(&f)), before.filter(|_| old.is_some()).and_then(tip)].into_iter().flatten().collect();
+    let (Some(store), Some(along)) = (d.space(&s.space()), way(h)) else { return Ok(()) };
+    let mine = d.entity(h).map(|e| cadcraft_doc::level_of(e));
+    let mut next = Vec::new();
+    for e in store.iter().filter(|e| e.handle != h && Some(cadcraft_doc::level_of(e)) == mine) {
+        let Some(g) = frame_of(e).filter(|g| g.model.takes_valley()) else { continue };
+        let over = |p: &Vec2| d.block_point(e.handle, *p).is_some_and(|q| cadcraft_geom::point_in_polygon(&g.corners(), q));
+        if !ends.iter().any(over) || way(e.handle).is_none_or(|w| w.dot(along).abs() > 0.1) {
+            continue;
+        }
+        let kept = g.wing.filter(|w| Some(*w) != old);
+        let runs_here = new.filter(|_| ends.first().is_some_and(over));
+        let wing = [kept, runs_here].into_iter().flatten().max_by(|a, b| a.span_mm.total_cmp(&b.span_mm));
+        if wing != g.wing {
+            next.push((e.handle, FrameParams { wing, ..g.clone() }, g));
+        }
+    }
+    for (h, mut g, old) in next {
+        let st = g.choose_sections().map_err(doc_err)?;
+        s.doc_mut()?.regenerate_frame(h, &g).map_err(doc_err)?;
+        lay_roofs(s, h, Some(&old))?;
+        let text = if g.wing.is_some() { "now carries the wing" } else { "no longer carries a wing" };
+        s.echo(format!("Roof frame {}: {text}, {:.0} % of its strength used", g.name, st.worst() * 100.0));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -464,6 +510,7 @@ fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
     for (h, old, f, _) in &next {
         s.doc_mut()?.regenerate_frame(*h, f).map_err(doc_err)?;
         lay_roofs(s, *h, Some(old))?;
+        tell_carrier(s, *h, Some(old))?;
     }
     let study = next.first().map(|(_, _, f, st)| study_json(f, st));
     s.last_used.frame = next.first().map(|n| n.2.clone());

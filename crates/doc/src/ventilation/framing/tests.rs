@@ -258,3 +258,35 @@ fn an_upright_plane_cuts_a_piece_where_it_crosses_it() {
     let along = q.cut(|p| (Vec2::new(p.x, p.z), p.y - 10.0));
     assert!((cadcraft_geom::shoelace(&along[0]).abs() - 200_000.0).abs() < 1.0);
 }
+
+#[test]
+fn snow_gathers_in_the_valley_and_the_frame_under_a_wing_takes_more_timber() {
+    let mut p = FrameParams { pitch_deg: 30.0, ..frame(FrameModel::Traditional) };
+    let alone = p.choose_sections().unwrap();
+    assert_eq!(alone.snow.valley, 0.0);
+    // Two slopes of 30°: twice the snow of a plain roof at the bottom of the valley.
+    let wing = FrameWing { span_mm: 7000.0, pitch_deg: 30.0, purlins: 2 };
+    let mut under = FrameParams { wing: Some(wing), ..p.clone() };
+    let same = under.study().unwrap();
+    assert!((same.snow.valley / same.snow.roof - 2.0).abs() < 1e-9);
+    for part in [FramePart::Rafter, FramePart::Purlin, FramePart::Principal] {
+        assert!(same.check(part).unwrap().rate > alone.check(part).unwrap().rate, "{part:?}");
+    }
+    assert!(under.choose_sections().unwrap().holds());
+    let wider = FrameParams { wing: Some(FrameWing { span_mm: 8500.0, ..wing }), ..under.clone() }.study().unwrap();
+    assert!(wider.worst() > under.study().unwrap().worst());
+    // The wing itself: its last purlins and its last truss reach out over the next roof.
+    let out = FrameParams { valley: FrameValley::End, ..p.clone() };
+    assert!(out.study().unwrap().check(FramePart::Purlin).unwrap().rate > alone.check(FramePart::Purlin).unwrap().rate);
+    assert_eq!(out.as_wing().map(|w| w.span_mm), Some(p.span_mm));
+    // Nothing is lost nor made up: over a slope, the two valleys leave between half of the end of the wing and all of it.
+    let s = calc::Shape::of(&under);
+    let end = wing.span_mm / 2000.0 * wing.span_mm / 2000.0;
+    let steps = 200;
+    let fine = calc::Shape { step: s.slant / steps as f64, purlins: steps - 1, gap: 1e-6, ..s };
+    let l = valley::Landing::of(&FrameParams { wing: Some(FrameWing { purlins: 15, ..wing }), ..under.clone() }).unwrap();
+    let steps_of_wing = 16.0;
+    let each = wing.span_mm / 2000.0 / steps_of_wing;
+    let sum: f64 = (1..steps_of_wing as usize).map(|k| 2.0 * l.on_truss(k as f64 * each, &fine)).sum();
+    assert!(sum > 0.45 * end && sum < 1.1 * end, "{sum} of {end}");
+}

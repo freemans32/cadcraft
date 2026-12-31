@@ -2458,7 +2458,12 @@ echo	Roof frame {name}: {n} trusses, the most used section at {p} %	Charpente {n
 	Only steel sheet goes from purlin to purlin: another covering needs its own support.	Seul le bac acier va de panne en panne : une autre couverture demande son propre support.
 	The posts of a portal push outwards at their feet: the footings or a tie in the ground have to hold them.	Les poteaux d'un portique poussent vers l'extérieur au pied : les massifs ou un tirant au sol doivent les retenir.
 	These posts are held at their feet: the footings take their bending.	Ces poteaux sont encastrés au pied : les massifs reprennent leur flexion.
-	Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.	Là où il se prolonge sur le toit voisin, les chevrons de ce toit le portent et la neige s'accumule dans les noues : vérifiez-les à cet endroit.
+	The next roof carries the end of this one: its own frame counts it when it says which wing it carries. A roof without a frame here has to be checked apart.	Le toit voisin porte le bout de celui-ci : sa charpente en tient compte quand elle indique l'aile qu'elle porte. Un toit sans charpente à cet endroit est à vérifier à part.
+	Sized under the wing it carries, where the snow gathers: away from the wing, smaller sections may do.	Dimensionnée sous l'aile qu'elle porte, là où la neige s'accumule : loin de l'aile, des sections plus petites peuvent suffire.
+	Span of the wing it carries (mm, 0: none)	Portée de l'aile portée (mm, 0 : aucune)
+	Slope of that wing (°)	Pente de cette aile (°)
+	Purlins on each slope of that wing	Pannes par versant de cette aile
+	Only a truss with purlins and two or four slopes carries a wing, 1 to 25 m wide with a slope of 12 to 60°.	Seule une ferme avec pannes, à deux ou quatre versants, porte une aile de 1 à 25 m de large et de 12 à 60° de pente.
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit

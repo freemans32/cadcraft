@@ -272,6 +272,9 @@ fn the_roof_of_a_wing_follows_its_frame_to_the_valley_and_a_section_shows_the_fr
     s.execute("roofframeadd", &json!({"roof": main, "model": "traditional", "elevation": elevation})).unwrap();
     let f = s.execute("roofframeadd", &json!({"roof": wing, "model": "traditional", "elevation": elevation, "valley": "end"})).unwrap();
     let h = Handle::parse_hex(wing.as_str().unwrap()).unwrap();
+    // The main frame knows the wing it carries, and forgets it with its valley.
+    let carried = |s: &Session| s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::frame_of(e)?.wing).map(|w| w.span_mm).collect::<Vec<_>>();
+    assert_eq!(carried(&s), [6000.0]);
     let tip = |s: &Session| {
         let d = s.doc().unwrap();
         let r = roof_of(d.entity(h).unwrap()).unwrap();
@@ -282,6 +285,7 @@ fn the_roof_of_a_wing_follows_its_frame_to_the_valley_and_a_section_shows_the_fr
     assert!((t.x - 8000.0).abs() < 1.0 && (t.y - 3000.0).abs() < 50.0, "{t:?}");
     s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "none"})).unwrap();
     assert!(tip(&s).y.abs() < 1.0, "a gable again: {:?}", tip(&s));
+    assert!(carried(&s).is_empty());
     s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "end", "valleyPitch": 30})).unwrap();
     assert!(tip(&s).y > t.y + 500.0, "a gentler slope is met farther");
     // Across the main building, the section shows its purlins cut and a truss behind them.

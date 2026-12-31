@@ -24,6 +24,9 @@ pub struct Snow {
     pub ground: f64,
     pub roof: f64,
     pub exceptional: f64,
+    /// The same two at the bottom of a valley, 0 without one.
+    pub valley: f64,
+    pub valley_exceptional: f64,
 }
 
 impl FrameParams {
@@ -46,7 +49,15 @@ impl FrameParams {
         // Water that does not run off a nearly flat roof.
         let flat = if a.to_radians().tan() <= 0.03 { 0.2 } else { 0.0 };
         let ground = base + more;
-        Snow { ground, roof: shape * ground + flat, exceptional: if exceptional > 0.0 { shape * exceptional + flat } else { 0.0 } }
+        // A valley between slopes of 12° or more always runs off.
+        let valley = self.valley_shape().unwrap_or(0.0);
+        Snow {
+            ground,
+            roof: shape * ground + flat,
+            exceptional: if exceptional > 0.0 { shape * exceptional + flat } else { 0.0 },
+            valley: valley * ground,
+            valley_exceptional: valley * exceptional,
+        }
     }
 }
 
