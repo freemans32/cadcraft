@@ -26,6 +26,8 @@ use crate::{Drawing, EntityKind, Handle, OpeningKind, OpeningParams, Result, lev
 pub const IFC_DATA_PROPERTY: &str = "CADCraftData";
 /// The property that keeps the scale of a mirrored or stretched object: "x y".
 pub const IFC_SCALE_PROPERTY: &str = "CADCraftScale";
+/// The property of an element that is a part of an object written beside it: what it is a part of. It is not read back by itself.
+pub const IFC_PART_PROPERTY: &str = "CADCraftPart";
 /// Most building elements one file holds.
 const MAX_ELEMENTS: usize = 200_000;
 /// The altitude a terminal or a run is given when nothing says where it is, mm (as a section puts it), and the height of a space, mm.
@@ -398,6 +400,25 @@ impl Ctx {
         let handle_p = self.s.add(format!("IFCPROPERTYSINGLEVALUE('Handle',$,IFCLABEL({}),$)", step_text(&h.hex())));
         self.property_set(e, "Pset_CADCRAFT", &[layer_p, handle_p], class, h);
         Some(e)
+    }
+
+    /// Puts `parts` (their class, name and solids) under element `whole` of object `h`.
+    fn parts_of(&mut self, whole: usize, h: Handle, layer: &str, parts: &[((&str, &str), String, Vec<usize>)]) {
+        let mut written = Vec::new();
+        for ((class, tail), name, solids) in parts.iter().filter(|p| !p.2.is_empty()) {
+            let rep = self.s.add(format!("IFCSHAPEREPRESENTATION(#{},'Body','SweptSolid',({}))", self.body, Step::list(solids)));
+            let shape = self.s.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"));
+            let place = self.s.add(format!("IFCLOCALPLACEMENT(#{},#{})", self.storey_place, self.world));
+            let id = guid_of(bits_of(&[class, name, layer], h.0));
+            let e = self.s.add(format!("{class}('{id}',$,{},$,$,#{place},#{shape},$,{tail})", step_text(name)));
+            let part = self.s.add(format!("IFCPROPERTYSINGLEVALUE('{IFC_PART_PROPERTY}',$,IFCLABEL({}),$)", step_text(&h.hex())));
+            self.property_set(e, "Pset_CADCRAFT", &[part], name, h);
+            written.push(e);
+        }
+        if !written.is_empty() {
+            let id = guid_of(bits_of(&["parts"], h.0));
+            self.s.add(format!("IFCRELAGGREGATES('{id}',$,$,$,#{whole},({}))", Step::list(&written)));
+        }
     }
 
     /// The property set `name` of element `e`; `key` tells it from the other sets of the object `h`.

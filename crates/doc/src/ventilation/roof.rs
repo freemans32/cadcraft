@@ -31,7 +31,12 @@ pub const MAX_OVERHANG_MM: f64 = 5_000.0;
 /// `outline` moved outward by `d` (drawing units; a negative one moves it in): each corner is where the two edges moved by `d` meet (a mitre, no longer than
 /// four times `d` at a sharp corner). It is meant for the plain outlines of buildings: a deep notch with a large `d` may fold on itself.
 pub(super) fn offset_outline(outline: &[Vec2], d: f64) -> Vec<Vec2> {
-    if d == 0.0 || outline.len() < 3 {
+    offset_sides(outline, &vec![d; outline.len()])
+}
+
+/// The same with a distance for each side, the side `i` going from the point `i` to the next one.
+pub(super) fn offset_sides(outline: &[Vec2], by: &[f64]) -> Vec<Vec2> {
+    if by.iter().all(|d| *d == 0.0) || outline.len() < 3 || by.len() != outline.len() {
         return outline.to_vec();
     }
     // The outward side of an edge is its right for a counter-clockwise outline and its left for a clockwise one.
@@ -46,12 +51,20 @@ pub(super) fn offset_outline(outline: &[Vec2], d: f64) -> Vec<Vec2> {
         .map(|i| {
             let (prev, at, next) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
             let (n0, n1) = (normal(prev, at), normal(at, next));
+            let (d0, d1) = (by[(i + n - 1) % n], by[i]);
+            let turn = n0.cross(n1);
+            if d0 != d1 && turn.abs() > 1e-6 {
+                // Where the two sides moved out meet.
+                let v = Vec2::new(d0 * n1.y - d1 * n0.y, d1 * n0.x - d0 * n1.x) / turn;
+                let most = 4.0 * d0.abs().max(d1.abs());
+                return at + if v.len() > most { v / v.len() * most } else { v };
+            }
             let k = 1.0 + n0.dot(n1);
             let mut v = if k.abs() < 1e-9 { n0 } else { (n0 + n1) / k };
             if v.len() > 4.0 {
                 v = v / v.len() * 4.0;
             }
-            at + v * d
+            at + v * d0.max(d1)
         })
         .collect()
 }
@@ -109,6 +122,9 @@ pub struct RoofParams {
     /// The planes go on past the walls at the same slope, so the edge of the roof is lower than the wall plate by this times the slope.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub overhang_mm: f64,
+    /// The sides that have a slope or an overhang of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_sides: Vec<OwnSide>,
     /// The gutters, the boards and the soffit along its edges; none for a roof of before they came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trim: Option<super::RoofTrim>,
@@ -118,6 +134,18 @@ pub struct RoofParams {
     pub label_height_mm: f64,
     #[serde(default)]
     pub units: HvacUnits,
+}
+
+/// What one side of a roof has of its own: `None` is what the whole roof has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnSide {
+    /// The side of the outline: from this point to the next one.
+    pub edge: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_deg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overhang_mm: Option<f64>,
 }
 
 /// What a roof is: its areas and heights.
@@ -162,6 +190,7 @@ impl RoofParams {
             angle_deg,
             elevation_mm: 3000.0,
             overhang_mm: 0.0,
+            own_sides: Vec::new(),
             trim: None,
             show_label: true,
             label_height_mm: default_label_mm(),
@@ -179,11 +208,16 @@ impl RoofParams {
         {
             return Err(invalid(format!("A roof's outline has 3 to {MAX_DESIGN_VERTICES} usable points.")));
         }
-        if !(self.pitch_deg.is_finite() && (1.0..=80.0).contains(&self.pitch_deg)) || !self.angle_deg.is_finite() {
+        let pitches = self.own_sides.iter().filter_map(|s| s.pitch_deg).chain([self.pitch_deg]);
+        if pitches.into_iter().any(|p| !(1.0..=80.0).contains(&p)) || !self.angle_deg.is_finite() {
             return Err(invalid("A roof's slope is 1 to 80 degrees."));
         }
-        if !(self.overhang_mm.is_finite() && (0.0..=MAX_OVERHANG_MM).contains(&self.overhang_mm)) {
+        let overhangs = self.own_sides.iter().filter_map(|s| s.overhang_mm).chain([self.overhang_mm]);
+        if overhangs.into_iter().any(|o| !(0.0..=MAX_OVERHANG_MM).contains(&o)) {
             return Err(invalid(format!("A roof's overhang is 0 to {MAX_OVERHANG_MM} mm.")));
+        }
+        if self.own_sides.len() > self.outline.len() || self.own_sides.iter().any(|s| s.edge >= self.outline.len()) {
+            return Err(invalid("A roof has no such side."));
         }
         if !(self.elevation_mm.is_finite() && self.elevation_mm.abs() <= 1.0e5) {
             return Err(invalid("A roof's eaves height is not a usable number."));
@@ -196,7 +230,117 @@ impl RoofParams {
 
     /// The edge of the roof: the outline moved out by the overhang (the outline itself when there is none).
     pub fn eaves_outline(&self) -> Vec<Vec2> {
-        offset_outline(&self.outline, self.units.to_units(self.overhang_mm))
+        self.outline_at(0.0)
+    }
+
+    /// The outline `more` mm beyond the edge of the roof.
+    pub(super) fn outline_at(&self, more: f64) -> Vec<Vec2> {
+        let by: Vec<f64> = (0..self.outline.len()).map(|e| self.units.to_units(self.overhang_of(e) + more)).collect();
+        offset_sides(&self.outline, &by)
+    }
+
+    fn own_side(&self, edge: usize) -> Option<&OwnSide> {
+        self.own_sides.iter().find(|s| s.edge == edge)
+    }
+
+    /// How far side `edge` stands out, mm.
+    pub fn overhang_of(&self, edge: usize) -> f64 {
+        self.own_side(edge).and_then(|s| s.overhang_mm).unwrap_or(self.overhang_mm)
+    }
+
+    /// The way up from side `edge`, across it.
+    fn way_in(&self, edge: usize) -> Vec2 {
+        let side = self.outline[(edge + 1) % self.outline.len()] - self.outline[edge];
+        side.normalized().perp() * if shoelace(&self.outline) >= 0.0 { 1.0 } else { -1.0 }
+    }
+
+    /// The slope that goes up along `way`, degrees: that of the side it starts from.
+    fn pitch_along(&self, way: Vec2) -> f64 {
+        let own = self.own_sides.iter().filter(|s| s.edge < self.outline.len() && self.way_in(s.edge).dot(way) > 0.99);
+        own.filter_map(|s| s.pitch_deg).next().unwrap_or(self.pitch_deg)
+    }
+
+    /// The ways up of its slopes.
+    fn ways(&self) -> Vec<Vec2> {
+        let u = Vec2::from_angle(self.angle_deg.to_radians());
+        let v = u.perp();
+        match self.kind {
+            RoofKind::Shed => vec![v],
+            RoofKind::Gable => vec![v, -v],
+            RoofKind::Hip => vec![v, -v, u, -u],
+        }
+    }
+
+    /// The slope that starts from side `edge`, degrees; `None` for a side no slope starts from.
+    pub fn pitch_of(&self, edge: usize) -> Option<f64> {
+        let way = self.way_in(edge);
+        self.ways().into_iter().find(|w| w.dot(way) > 0.99).map(|w| self.pitch_along(w))
+    }
+
+    /// Whether a slope is not that of the others.
+    pub fn has_own_pitch(&self) -> bool {
+        self.ways().into_iter().any(|w| (self.pitch_along(w) - self.pitch_deg).abs() > 1e-9)
+    }
+
+    /// Gives side `edge` its own slope or overhang, or takes it back with `None`. The sides one slope starts from have the same.
+    pub fn set_side(&mut self, edge: usize, change: impl Fn(&mut OwnSide)) {
+        let mut own = self.own_side(edge).copied().unwrap_or(OwnSide { edge, ..OwnSide::default() });
+        let before = own.pitch_deg;
+        change(&mut own);
+        if own.pitch_deg != before {
+            let way = self.way_in(edge);
+            let same: Vec<usize> = (0..self.outline.len()).filter(|e| self.way_in(*e).dot(way) > 0.99).collect();
+            self.own_sides.iter_mut().filter(|s| same.contains(&s.edge)).for_each(|s| s.pitch_deg = None);
+        }
+        self.own_sides.retain(|s| s.edge != edge && (s.pitch_deg.is_some() || s.overhang_mm.is_some()));
+        if own.pitch_deg.is_some() || own.overhang_mm.is_some() {
+            self.own_sides.push(own);
+        }
+    }
+
+    /// The part of `outline` under each slope: where its plane is the lowest.
+    fn shares(&self, outline: &[Vec2]) -> Vec<Vec<Vec2>> {
+        let terms = self.height_terms();
+        let height = |t: &(Vec2, f64), p: Vec2| t.0.dot(p) + t.1;
+        let share = |k: usize| {
+            let others = terms.iter().enumerate().filter(|(j, _)| *j != k);
+            others.fold(outline.to_vec(), |left, (_, o)| super::cut_by(&left, |p| height(&terms[k], p) - height(o, p)))
+        };
+        (0..terms.len()).map(share).collect()
+    }
+
+    /// The ridge and the hips: the two slopes each is between, and its ends.
+    fn creases(&self, outline: &[Vec2]) -> Vec<(usize, usize, Vec2, Vec2)> {
+        let terms = self.height_terms();
+        let height = |k: usize, p: Vec2| terms[k].0.dot(p) + terms[k].1;
+        let mut out = Vec::new();
+        for (k, share) in self.shares(outline).iter().enumerate() {
+            for (a, b) in share.iter().zip(share.iter().cycle().skip(1)).filter(|(a, b)| !a.near(**b, 1e-9)) {
+                let with = (k + 1..terms.len()).find(|j| [*a, *b].iter().all(|p| (height(k, *p) - height(*j, *p)).abs() < 1e-3));
+                out.extend(with.map(|j| (k, j, *a, *b)));
+            }
+        }
+        out
+    }
+
+    /// The areas and the heights of a roof whose sides are not all the same.
+    fn uneven_count(&self) -> RoofCount {
+        let (k, terms, eaves) = (self.units.mm_per_unit, self.height_terms(), self.eaves_outline());
+        let area_m2 = self.shares(&eaves).iter().zip(&terms).map(|(s, t)| self.units.area_m2(shoelace(s).abs()) * (t.0.len() / k).hypot(1.0)).sum();
+        let over_walls = self.shares(&self.outline);
+        let top = over_walls.iter().zip(&terms).flat_map(|(s, t)| s.iter().map(|p| t.0.dot(*p) + t.1)).fold(self.elevation_mm, f64::max);
+        let ridge = self
+            .creases(&eaves)
+            .iter()
+            .filter(|c| terms[c.0].0.normalized().dot(terms[c.1].0.normalized()) < -0.99)
+            .map(|c| c.2.dist(c.3))
+            .sum::<f64>();
+        RoofCount {
+            plan_m2: self.units.area_m2(shoelace(&eaves).abs()),
+            area_m2,
+            rise_m: (top - self.elevation_mm) / 1000.0,
+            ridge_m: ridge * k / 1000.0,
+        }
     }
 
     /// The frame of the walls' outline, which gives the rise.
@@ -230,6 +374,9 @@ impl RoofParams {
     }
 
     pub fn count(&self) -> RoofCount {
+        if !self.own_sides.is_empty() {
+            return self.uneven_count();
+        }
         let k = self.units.mm_per_unit;
         // The roof covers the edge of its eaves; the rise is measured from the walls' outline, where the planes start, and the ridge of a gable runs to the
         // edge of the roof at each end.
@@ -254,9 +401,11 @@ impl RoofParams {
     pub fn height_terms(&self) -> Vec<(Vec2, f64)> {
         let f = self.frame();
         let k = self.units.mm_per_unit;
-        let tan = self.pitch_deg.to_radians().tan();
         // `a · p` in drawing units makes `a · p * k` millimetres.
-        let plane = |dir: Vec2, from: f64| (dir * (tan * k), self.elevation_mm - tan * k * from);
+        let plane = |dir: Vec2, from: f64| {
+            let tan = self.pitch_along(dir).to_radians().tan();
+            (dir * (tan * k), self.elevation_mm - tan * k * from)
+        };
         let (up_v, down_v) = (plane(f.v, f.v_min), plane(-f.v, -f.v_max));
         match self.kind {
             RoofKind::Shed => vec![up_v],
@@ -267,7 +416,9 @@ impl RoofParams {
 
     pub fn label_text(&self) -> String {
         let n = self.count();
-        format!("{} {} {:.0}\u{b0} top {:+.2} m", self.name, self.kind.name(), self.pitch_deg, self.elevation_mm / 1000.0 + n.rise_m)
+        let mut pitches: Vec<String> = self.ways().into_iter().map(|w| format!("{:.0}\u{b0}", self.pitch_along(w))).collect();
+        pitches.dedup();
+        format!("{} {} {} top {:+.2} m", self.name, self.kind.name(), pitches.join(" / "), self.elevation_mm / 1000.0 + n.rise_m)
     }
 
     /// The outline, the ridge and the hips, the arrows of the falls, and the label.
@@ -278,7 +429,7 @@ impl RoofParams {
         let f = self.frame_of(&eaves);
         let pts: Vec<(f64, f64)> = eaves.iter().map(|p| (p.x, p.y)).collect();
         let mut pieces = vec![HvacPiece { layer: ROOF_LAYER, kind: poly(&pts, true) }];
-        if self.overhang_mm > 0.0 {
+        if (0..self.outline.len()).any(|e| self.overhang_of(e) > 0.0) {
             let walls: Vec<(f64, f64)> = self.outline.iter().map(|p| (p.x, p.y)).collect();
             pieces.push(HvacPiece { layer: ROOF_LAYER, kind: poly(&walls, true) });
         }
@@ -286,14 +437,25 @@ impl RoofParams {
         let seg = |a: Vec2, b: Vec2| HvacPiece { layer: ROOF_LAYER, kind: line((a.x, a.y), (b.x, b.y)) };
         // An arrow of a fall: from `at` along `dir`, with a head.
         let size = ((f.u_max - f.u_min).min(f.v_max - f.v_min) / 6.0).max(1e-9);
-        let arrow = |pieces: &mut Vec<HvacPiece>, at: Vec2, dir: Vec2| {
+        let arrow_of = |pieces: &mut Vec<HvacPiece>, at: Vec2, dir: Vec2, size: f64| {
             let tip = at + dir * size;
             let side = Vec2::new(-dir.y, dir.x);
             pieces.push(seg(at, tip));
             pieces.push(seg(tip, tip - dir * (size * 0.3) + side * (size * 0.18)));
             pieces.push(seg(tip, tip - dir * (size * 0.3) - side * (size * 0.18)));
         };
+        let arrow = |pieces: &mut Vec<HvacPiece>, at: Vec2, dir: Vec2| arrow_of(pieces, at, dir, size);
         match self.kind {
+            _ if !self.own_sides.is_empty() => {
+                pieces.extend(self.creases(&eaves).iter().map(|c| seg(c.2, c.3)));
+                for (share, t) in self.shares(&eaves).iter().zip(self.height_terms()).filter(|(s, _)| s.len() > 2) {
+                    let middle = share.iter().fold(Vec2::ZERO, |m, p| m + *p) / share.len() as f64;
+                    let down = -t.0.normalized();
+                    let reach = share.iter().map(|p| p.dot(down)).fold((f64::MAX, f64::MIN), |m, v| (m.0.min(v), m.1.max(v)));
+                    let size = size.min((reach.1 - reach.0) * 0.5);
+                    arrow_of(&mut pieces, middle - down * (size / 2.0), down, size);
+                }
+            }
             RoofKind::Shed => arrow(&mut pieces, f.at(um, vm + size / 2.0), -f.v),
             RoofKind::Gable => {
                 if let Some((lo, hi)) = Self::crossing(&eaves, &f, vm) {

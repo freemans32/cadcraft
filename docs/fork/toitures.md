@@ -36,8 +36,18 @@ Hypothèses à confirmer avec le fabricant : les gouttières carrées, moulurée
 
 Les deux se suivent. Changer la forme, la pente, le débord ou la hauteur du toit change la charpente qui le porte et rechoisit ses sections, et l'inverse. Une charpente qui ne peut pas prendre la forme demandée reste comme elle est et le dit. Si le faîtage tourne, il faut redessiner la charpente.
 
+## Pente et débord par côté
+
+Dans Propriétés, « Côté par côté » : chaque bord d'où part une pente a la sienne, chaque bord a son débord ; une case vidée reprend la valeur du toit. En commande : `sides: [{edge, pitch, overhang}]`. Toutes les pentes partent des murs, à la même hauteur : la plus raide pousse le faîtage vers l'autre côté.
+
+Une charpente a la même pente des deux côtés : elle ne se pose pas sous un toit dissymétrique, et une charpente déjà là garde sa forme (c'est dit). Un débord propre à un côté ne change pas la charpente : ses chevrons gardent le débord général.
+
+## Export IFC
+
+Le toit est un `IfcRoof` ; gouttières et descentes (`IfcPipeSegment`), planches et sous-face (`IfcCovering`) en sont les parties (`IfcRelAggregates`). Relues par CADCraft, elles reviennent avec le toit, pas à part. Les crochets et les colliers ne sont pas exportés.
+
 ## Dans le code
 
 `crates/doc/src/ventilation/roof_edge.rs` : `RoofTrim` (réglages, dans `RoofParams::trim`), `RoofParams::works()` (toutes les pièces en millimètres, lues par le plan, la coupe et le métré), `gutter_profile()`. Calque du plan : `A-ROOF-GUTR`.
 
-Pas encore fait : l'export IFC des gouttières, des planches et de la sous-face d'un toit ; une pente et un débord différents par côté ; les lucarnes.
+Pas encore fait : les lucarnes.

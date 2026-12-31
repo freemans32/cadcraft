@@ -705,3 +705,22 @@ fn export_writes_the_building_model() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(check_step(&text).iter().any(|e| e.1.starts_with("IFCWALL")) && text.contains("maison"));
 }
+
+#[test]
+fn the_gutters_the_boards_and_the_soffit_go_with_their_roof() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    s.execute("roofadd", &json!({"points": [[0, 0], [10000, 0], [10000, 7000], [0, 7000]], "kind": "hip", "overhang": 500})).unwrap();
+    let write = |s: &Session| String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
+    let text = write(&s);
+    check_step(&text);
+    for part in [".GUTTER.", ".RIGIDSEGMENT.", ".MOLDING.", ".CLADDING."] {
+        assert_eq!(text.matches(part).count(), 1, "{part}");
+    }
+    // Read back, a gutter is not a pipe: it comes with the roof.
+    let back = cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap();
+    assert_eq!(back.model.iter().count(), 1);
+    let h = s.doc().unwrap().model.iter().next().unwrap().handle.hex();
+    s.execute("roofedit", &json!({"handle": h, "gutters": false, "boards": false, "soffit": false})).unwrap();
+    assert!(!write(&s).contains(".GUTTER."));
+}

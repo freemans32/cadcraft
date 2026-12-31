@@ -10,6 +10,9 @@ use crate::{Drawing, EntityKind, Handle};
 /// The thickness a ceiling and a roof are drawn with: neither says its own, mm.
 const CEILING_MM: f64 = 20.0;
 const ROOF_MM: f64 = 200.0;
+/// The thickness of a soffit and of the sheet of a gutter, mm.
+const SOFFIT_MM: f64 = 10.0;
+const GUTTER_SHEET_MM: f64 = 2.0;
 /// The side of the box a control device is drawn as, mm.
 const CONTROL_MM: f64 = 100.0;
 
@@ -201,10 +204,81 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
             RoofKind::Hip => ".HIP_ROOF.",
         };
         let solids = slopes(cx, &p, scale);
-        cx.element(("IFCROOF", kind, ""), &p.name, h, layer, &solids)
+        let roof = cx.element(("IFCROOF", kind, ""), &p.name, h, layer, &solids)?;
+        roof_edges(cx, &p, roof, i, (h, layer));
+        Some(roof)
     } else {
         None
     }
+}
+
+/// The gutters, the downpipes, the boards and the soffit of a roof, as its parts.
+fn roof_edges(cx: &mut Ctx, p: &crate::RoofParams, roof: usize, i: &crate::Insert, (h, layer): (Handle, &str)) {
+    let (sx, sy) = (i.scale.x.signum(), i.scale.y.signum());
+    let flip = |v: Vec3| Vec3::new(v.x * sx, v.y * sy, v.z);
+    // An outline seen from the side `out`, going round anticlockwise.
+    let facing = |ring: &[Vec3], out: Vec3| -> Vec<Vec3> {
+        let mut ring: Vec<Vec3> = ring.iter().map(|v| flip(*v)).collect();
+        let turns = ring.iter().zip(ring.iter().cycle().skip(1)).fold(Vec3::ZERO, |n, (a, b)| n + (*a - ring[0]).cross(*b - ring[0]));
+        if turns.dot(out) < 0.0 {
+            ring.reverse();
+        }
+        ring
+    };
+    let w = p.works();
+    let shape = p.trim.as_ref().and_then(|t| t.gutters.as_ref()).map(|g| g.shape).unwrap_or_default();
+    let mut gutters = Vec::new();
+    for g in &w.gutters {
+        let out = flip(g.out.to3(0.0));
+        let (mut a, mut b) = (flip(g.a), flip(g.b));
+        // Its section stands upright: seen along the way it is drawn out, the way out is on the right.
+        if (b - a).cross(out).z < 0.0 {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let way = (b - a).normalized();
+        let place = cx.s.axis3((a.x, a.y, a.z), Some((way.x, way.y, way.z)), Some((out.x, out.y, out.z)));
+        let line: Vec<Vec2> = crate::ventilation::gutter_profile(shape, g.girth_mm).into_iter().map(|(x, y)| Vec2::new(x, y)).collect();
+        gutters.extend(cx.s.extruded(&sheet(&line, GUTTER_SHEET_MM), &[], place, (0.0, 0.0, 1.0), (b - a).len()));
+    }
+    let mut pipes = Vec::new();
+    for d in &w.pipes {
+        for s in d.points.windows(2) {
+            let (a, b) = (flip(s[0]), flip(s[1]));
+            if a.xy().dist(b.xy()) > 1.0 {
+                pipes.extend(cx.s.sloped_solid((a.xy(), a.z), (b.xy(), b.z), Some(d.size_mm), (0.0, 0.0)));
+            } else {
+                pipes.extend(cx.s.post(a.xy(), d.size_mm, a.z.min(b.z), (a.z - b.z).abs()));
+            }
+        }
+    }
+    let mut boards = Vec::new();
+    for b in &w.boards {
+        let out = b.out.to3(0.0);
+        boards.extend(cx.s.plate_in_space(&facing(&b.outline.map(|v| v + out * b.thick_mm), flip(out)), &[], b.thick_mm));
+    }
+    let down = Vec3::new(0.0, 0.0, -1.0);
+    let soffits: Vec<usize> = w.soffits.iter().filter_map(|s| cx.s.plate_in_space(&facing(&s.outline, down), &[], SOFFIT_MM)).collect();
+    let named = |what: &str| format!("{} {what}", p.name);
+    cx.parts_of(
+        roof,
+        h,
+        layer,
+        &[
+            (("IFCPIPESEGMENT", ".GUTTER."), named("gutters"), gutters),
+            (("IFCPIPESEGMENT", ".RIGIDSEGMENT."), named("downpipes"), pipes),
+            (("IFCCOVERING", ".MOLDING."), named("fascia boards"), boards),
+            (("IFCCOVERING", ".CLADDING."), named("soffit"), soffits),
+        ],
+    );
+}
+
+/// The section of a sheet `thick` mm thick bent along `line`.
+fn sheet(line: &[Vec2], thick: f64) -> Vec<Vec2> {
+    let side = |k: usize| {
+        let (a, b) = (line[k.saturating_sub(1)], line[(k + 1).min(line.len() - 1)]);
+        (b - a).normalized().perp() * thick
+    };
+    line.iter().copied().chain((0..line.len()).rev().map(|k| line[k] + side(k))).collect()
 }
 
 /// A plate for each slope of a roof: where its plane is the lowest of all, it is the roof.

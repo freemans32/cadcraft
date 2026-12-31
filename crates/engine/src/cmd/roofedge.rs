@@ -32,7 +32,7 @@ macro_rules! trim_doc {
              soffit? (true: under the overhang), ",
             super::roofedge::soffit_doc!(),
             ", soffitAcross? (the boards go from the edge to the wall), soffitSloping? (along the slope, not level), soffitVerges? (under the verges too), \
-             sides? ([{edge (the side of the outline, from 0), gutter?, board?, soffit? (true, false, or null: as its place on the roof gives it), pipes? ([m from the left end seen from outside], or null: by themselves)}])"
+             sides? ([{edge (the side of the outline, from 0), gutter?, board?, soffit? (true, false, or null: as its place on the roof gives it), pipes? ([m from the left end seen from outside], or null: by themselves), pitch? (degrees, on a side a slope starts from; null: that of the roof), overhang? (mm; null: that of the roof)}])"
         )
     };
 }
@@ -105,6 +105,25 @@ pub(super) fn change_trim(cmd: &str, p: &Value, r: &mut RoofParams) -> Result<()
     }
     change_sides(cmd, p, edges, &mut t)?;
     r.trim = (!t.is_empty()).then_some(t);
+    change_slopes(cmd, p, r)
+}
+
+/// The slope and the overhang the sides of `r` have of their own; its sides are checked by then.
+fn change_slopes(cmd: &str, p: &Value, r: &mut RoofParams) -> Result<()> {
+    for q in p.get("sides").and_then(Value::as_array).into_iter().flatten() {
+        let Some(edge) = q.get("edge").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()) else { continue };
+        if q.get("pitch").is_some() {
+            let pitch = number(cmd, q, "pitch")?;
+            if r.pitch_of(edge).is_none() {
+                return Err(other("No slope of the roof starts from that side: it has no pitch of its own."));
+            }
+            r.set_side(edge, |s| s.pitch_deg = pitch);
+        }
+        if q.get("overhang").is_some() {
+            let overhang = number(cmd, q, "overhang")?;
+            r.set_side(edge, |s| s.overhang_mm = overhang);
+        }
+    }
     Ok(())
 }
 

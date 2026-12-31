@@ -290,10 +290,15 @@ fn fresh(s: &Session, place: &Place) -> Result<FrameParams> {
     Ok(f)
 }
 
+const UNEVEN: &str = "The slopes of this roof are not the same: a roof frame has the same slope on both sides.";
+
 /// The frame of a roof: its shape, its slope and its overhang are those of the roof.
 fn under_roof(s: &Session, h: Handle) -> Result<(FrameParams, Place)> {
     let d = s.doc()?;
     let r = d.entity(h).and_then(|e| roof_of(e)).ok_or_else(|| other("Select a roof."))?;
+    if r.has_own_pitch() {
+        return Err(other(UNEVEN));
+    }
     let world = |p: Vec2| d.world_point(h, p).ok_or_else(|| other("Select a roof."));
     let outline = r.outline.iter().map(|p| world(*p)).collect::<Result<Vec<_>>>()?;
     let way = (world(Vec2::from_angle(r.angle_deg.to_radians()))? - world(Vec2::ZERO)?).normalized();
@@ -508,7 +513,7 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
         let over = d.block_point(e.handle, middle).is_some_and(|q| cadcraft_geom::point_in_polygon(&r.outline, q));
         let lay = before.is_none_or(|b| (r.elevation_mm - laid_mm(b, &r)).abs() < 1.0 && (r.pitch_deg - b.pitch_deg).abs() < 1e-6);
         // A roof of two slopes does not lie on a frame of one.
-        if over && lay && (r.kind == RoofKind::Shed) == (before.unwrap_or(&f).model == FrameModel::Mono) {
+        if over && lay && !r.has_own_pitch() && (r.kind == RoofKind::Shed) == (before.unwrap_or(&f).model == FrameModel::Mono) {
             if let Some(b) = before {
                 r.overhang_mm = (r.overhang_mm + f.overhang_mm - b.overhang_mm).max(0.0);
                 r.kind = match f.model {
@@ -538,10 +543,10 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
 pub(super) fn follow_roof(s: &mut Session, h: Handle, old: &RoofParams) -> Result<()> {
     let d = s.doc()?;
     let Some(now) = d.entity(h).and_then(|e| roof_of(e)) else { return Ok(()) };
-    let shape = |r: &RoofParams| (r.kind, r.pitch_deg, r.angle_deg, r.elevation_mm, r.overhang_mm);
+    let shape = |r: &RoofParams| (r.kind, r.pitch_deg, r.angle_deg, r.elevation_mm, r.overhang_mm, r.has_own_pitch());
     let Some(store) = d.space(&s.space()).filter(|_| shape(&now) != shape(old)) else { return Ok(()) };
     let mine = d.entity(h).map(|e| cadcraft_doc::level_of(e));
-    let (mut next, mut turned) = (Vec::new(), Vec::new());
+    let (mut next, mut turned, mut uneven) = (Vec::new(), Vec::new(), Vec::new());
     for e in store.iter().filter(|e| Some(cadcraft_doc::level_of(e)) == mine) {
         let Some(f) = frame_of(e) else { continue };
         let half = Vec2::new(f.units.to_units(f.length_mm / 2.0), f.units.to_units(f.span_mm / 2.0));
@@ -549,6 +554,10 @@ pub(super) fn follow_roof(s: &mut Session, h: Handle, old: &RoofParams) -> Resul
         let under = middle.is_some_and(|q| cadcraft_geom::point_in_polygon(&old.outline, q));
         let laid = (old.elevation_mm - laid_mm(&f, old)).abs() < 1.0 && (old.pitch_deg - f.pitch_deg).abs() < 1e-6;
         if !(under && laid && (old.kind == RoofKind::Shed) == (f.model == FrameModel::Mono)) {
+            continue;
+        }
+        if now.has_own_pitch() {
+            uneven.push(f.name);
             continue;
         }
         if now.angle_deg != old.angle_deg {
@@ -570,6 +579,9 @@ pub(super) fn follow_roof(s: &mut Session, h: Handle, old: &RoofParams) -> Resul
         (g.overhang_mm, g.gable_mm) = ((g.overhang_mm + wider).max(0.0), (g.gable_mm + wider).max(0.0));
         g.elevation_mm += now.elevation_mm - old.elevation_mm;
         next.push((e.handle, f, g));
+    }
+    for name in uneven {
+        s.echo(format!("Roof frame {name}: it does not follow its roof, whose slopes are not the same"));
     }
     for name in turned {
         s.echo(format!("Roof frame {name}: the ridge has turned, draw the frame again"));

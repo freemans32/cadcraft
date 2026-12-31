@@ -2517,7 +2517,6 @@ echo	Roof frame {name}: {n} trusses, the most used section at {p} %	Charpente {n
 	Perforated boards	Lames perforées
 	Pre-weathered zinc	Zinc prépatiné
 	Roof per downpipe (m²)	Toit par descente (m²)
-	Seen from outside. Emptied, the distances are chosen again.	Vu de l'extérieur. Videz le champ pour laisser l'outil choisir.
 	Shape of the gutter	Forme de la gouttière
 	Side by side	Côté par côté
 	Side {n}: {what}, {len} m	Côté {n} : {what}, {len} m
@@ -2691,6 +2690,10 @@ echo	Roof frame {a} cannot carry its ceiling: {b}	Charpente {a} : ne peut pas po
 	Joint filler	Enduit à joint
 	Blown insulation needs a closed ceiling: take rolls over tiles.	Un isolant soufflé demande un plafond fermé : prenez des rouleaux au-dessus de dalles.
 	Blown insulation slides on a sloped ceiling: take rolls or panels.	Un isolant soufflé glisse sur un plafond en pente : prenez des rouleaux ou des panneaux.
+	No slope of the roof starts from that side: it has no pitch of its own.	Aucune pente du toit ne part de ce côté : il n'a pas de pente à lui.
+	The slopes of this roof are not the same: a roof frame has the same slope on both sides.	Les pentes de ce toit ne sont pas les mêmes : une charpente a la même pente des deux côtés.
+	Seen from outside. Emptied, a box takes back what the whole roof has.	Vu de l'extérieur. Une case vidée reprend la valeur du toit entier.
+echo	Roof frame {name}: it does not follow its roof, whose slopes are not the same	Charpente {name} : elle ne suit pas son toit, dont les pentes ne sont pas les mêmes
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit
