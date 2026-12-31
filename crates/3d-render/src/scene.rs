@@ -461,10 +461,15 @@ fn panel_lift(d: &Drawing, at: Vec2, floor: f64, looks: &Looks) -> f64 {
         point_in_polygon(&ring, at).then_some((e, r, world))
     });
     let Some((e, r, world)) = under else { return 0.0 };
-    let place = if r.pitch_deg > 6.0 { Place::Roof } else { Place::FlatRoof };
+    let place = if steepest(&r) > 6.0 { Place::Roof } else { Place::FlatRoof };
     let brush = finish::chosen_of(&e.common.xdata, &[Place::Roof, Place::FlatRoof]).unwrap_or(looks.usual(place));
     let core = crate::tiles::SHEETS.iter().find(|(name, _)| finish::of(name) == brush).map_or(0.0, |(_, s)| s.core);
     if core > 0.0 && frame_under(d, &r, &world, floor).is_some() { core + COVER_MM } else { core }
+}
+
+/// The steepest slope of roof `r`, degrees: what tells its covering from that of a flat roof.
+fn steepest(r: &cadcraft_doc::RoofParams) -> f64 {
+    (0..r.outline.len()).filter_map(|edge| r.pitch_of(edge)).reduce(f64::max).unwrap_or(r.pitch_deg)
 }
 
 /// The frame roof `r` lies on, placed by `world` on `floor`: its middle is under the roof and the planes start where its
@@ -1719,7 +1724,7 @@ impl Scene {
         let h = e.handle;
         // Lying on a frame, the covering has a thickness above its planes, which are the top of the timber.
         let thick = if frame.is_some() { r.units.to_units(COVER_MM) } else { 0.0 };
-        let place = if r.pitch_deg > 6.0 { Place::Roof } else { Place::FlatRoof };
+        let place = if steepest(r) > 6.0 { Place::Roof } else { Place::FlatRoof };
         self.brush = finish::chosen_of(&e.common.xdata, &[Place::Roof, Place::FlatRoof]).unwrap_or(looks.usual(place));
         let sheet = crate::tiles::SHEETS.iter().find(|(name, _)| finish::of(name) == self.brush).map(|(_, s)| s);
         let core = sheet.map_or(0.0, |s| s.core);
@@ -1800,7 +1805,12 @@ impl Scene {
         let square = frame.as_ref().filter(|f| f.valley != cadcraft_doc::FrameValley::None).map(|_| Vec2::from_angle(r.angle_deg.to_radians()));
         // On a frame they stand on the outer face of the walls, which the roof's outline may follow by their axis.
         let ring = match &frame {
-            Some(_) => cadcraft_doc::RoofParams { overhang_mm: looks.face_out(r, world, floor), ..r.clone() }.eaves_outline(),
+            Some(_) => {
+                let mut flush = cadcraft_doc::RoofParams { overhang_mm: looks.face_out(r, world, floor), ..r.clone() };
+                // No side keeps its own overhang there.
+                flush.own_sides.iter_mut().for_each(|side| side.overhang_mm = None);
+                flush.eaves_outline()
+            }
             None => r.outline.clone(),
         };
         let n = ring.len();
