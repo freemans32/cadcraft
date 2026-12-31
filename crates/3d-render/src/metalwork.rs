@@ -1,5 +1,5 @@
 //! Railings, walkways and stairs: the bars and plates the drawing says they are built of (`cadcraft_doc::Metalwork`, the same pieces as on the plan and in
-//! the take-off), and the timber of a roof frame. An open floor or infill is one face pierced where it is drawn, not thousands of bars.
+//! the take-off), and the timber or the steel of a roof frame. An open floor or infill is one face pierced where it is drawn, not thousands of bars.
 
 use cadcraft_doc::{FrameParams, FramePiece, HvacUnits, Metalwork, WorkBar, WorkFill, WorkFinish, WorkPlate};
 use cadcraft_geom::{Vec2, Vec3};
@@ -132,23 +132,46 @@ impl Laid<'_> {
         }
     }
 
-    /// A piece of timber: the box round its axis, its height along its own `up`.
+    /// A piece of a roof frame: its section drawn along its axis, its height along its own `up`.
     fn beam(&self, scene: &mut Scene, q: &FramePiece) {
-        let (side, up) = (q.side() * (q.size.b / 2.0), q.up * (q.size.h / 2.0));
-        let ring = [side * -1.0 - up, side - up, side + up, up - side];
-        let (a, b) = (ring.map(|c| self.at(q.a + c)), ring.map(|c| self.at(q.b + c)));
+        let side = q.side();
+        let outline = q.size.outline();
+        let at = |end: Vec3, c: Vec2| self.at(end + side * c.x + q.up * c.y);
         let rgb = self.k.face();
         let edge = Ink { rgb: darker(rgb), aci7: false };
-        for i in 0..4 {
-            let j = (i + 1) % 4;
-            let (Some(&p0), Some(&q0), Some(&q1), Some(&p1)) = (a.get(i), a.get(j), b.get(j), b.get(i)) else { continue };
-            scene.quad([p0, q0, q1, p1], rgb, self.h);
-            scene.seg(p0, p1, edge, self.h);
-            scene.seg(p0, q0, edge, self.h);
-            scene.seg(p1, q1, edge, self.h);
+        for ring in &outline {
+            // A round rod has no edges along it.
+            let sharp = ring.len() <= 12;
+            for (c, d) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                let [p0, q0, q1, p1] = [at(q.a, *c), at(q.a, *d), at(q.b, *d), at(q.b, *c)];
+                scene.quad([p0, q0, q1, p1], rgb, self.h);
+                if sharp {
+                    scene.seg(p0, p1, edge, self.h);
+                }
+                scene.seg(p0, q0, edge, self.h);
+                scene.seg(p1, q1, edge, self.h);
+            }
         }
-        scene.quad(a, rgb, self.h);
-        scene.quad(b, rgb, self.h);
+        for t in triangulate_evenodd(&outline).as_chunks::<3>().0 {
+            for end in [q.a, q.b] {
+                scene.tri(t.map(|c| at(end, c)), rgb, self.h);
+            }
+        }
+    }
+
+    /// A haunch of a portal: a flat triangle, `thick` mm along the ridge.
+    fn haunch(&self, scene: &mut Scene, t: [Vec3; 3], thick: f64) {
+        let rgb = self.k.face();
+        let edge = Ink { rgb: darker(rgb), aci7: false };
+        let half = Vec3::new(thick / 2.0, 0.0, 0.0);
+        let (a, b) = (t.map(|p| self.at(p - half)), t.map(|p| self.at(p + half)));
+        scene.tri(a, rgb, self.h);
+        scene.tri(b, rgb, self.h);
+        for ((p0, q0), (p1, q1)) in a.iter().zip(a.iter().cycle().skip(1)).zip(b.iter().zip(b.iter().cycle().skip(1))) {
+            scene.quad([*p0, *q0, *q1, *p1], rgb, self.h);
+            scene.seg(*p0, *q0, edge, self.h);
+            scene.seg(*p1, *q1, edge, self.h);
+        }
     }
 
     fn plate(&self, scene: &mut Scene, p: &WorkPlate) {
@@ -202,15 +225,23 @@ impl Laid<'_> {
 }
 
 impl Scene {
-    /// The timber of a roof frame, placed by `world`; `own`: in the colour the user gave it, not as wood.
-    pub(crate) fn timber(&mut self, p: &FrameParams, own: bool, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
+    /// The timber or the steel of a roof frame, placed by `world`; `own`: in the colour the user gave it.
+    pub(crate) fn roof_frame(&mut self, p: &FrameParams, own: bool, world: &dyn Fn(Vec2) -> Vec2, (k, h): (Ink, cadcraft_doc::Handle)) {
         let laid = Laid { units: p.units, world, k, h };
         for q in p.pieces() {
             // The grain follows the piece: along a lying one, up an upright or steep one.
             let along = q.b - q.a;
             let lying = along.z.abs() < along.x.hypot(along.y);
-            self.brush = if own { 0 } else { of(if lying { "woodLong" } else { "wood" }) };
+            self.brush = match () {
+                () if own => 0,
+                () if q.size.is_steel() => of("galvanised"),
+                () => of(if lying { "woodLong" } else { "wood" }),
+            };
             laid.beam(self, &q);
+        }
+        self.brush = if own { 0 } else { of("galvanised") };
+        for t in p.haunches() {
+            laid.haunch(self, t, p.haunch_mm());
         }
     }
 
