@@ -31,6 +31,7 @@ pub(crate) mod plumbing;
 pub(crate) use frameprops::write_note as write_frame_note;
 mod railprops;
 mod sprinklers;
+mod trimprops;
 mod walkprops;
 pub(crate) use objects::pipe_service_label;
 mod regulation;

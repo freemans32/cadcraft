@@ -22,7 +22,16 @@ pub fn specs() -> Vec<CommandSpec> {
                 "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls) | space (a room of the HVAC tab: its outline), tile? (\"600x600\", \"1200x600\"…, mm), angle? (degrees), \
                  elevation? (m, the underside of the false ceiling; else the height chosen for the room below, else 2.60. The rooms below take it), name?, labelHeight? (mm)} → {handle, tiles: {whole, cut}, areaM2}",
             )
-            .interactive(|s| Ok(Box::new(CeilingAddM::new(s)))),
+            .interactive(|s| Ok(Box::new(CeilingAddM::new(s, false)))),
+        CommandSpec::new("soffitadd", "Soffit", run_soffitadd)
+            .menu(&["Draw", "Architecture", "Soffit"])
+            .params(concat!(
+                "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls), elevation? (m: its underside, default 2.60), ",
+                super::roofedge::soffit_doc!(),
+                ", angle? (degrees: the way of the boards, default the first side), name?, labelHeight? (mm)} → {handle, areaM2}: the underside of a porch, a canopy or a balcony; \
+                 the one of a roof comes with it (roofedit)",
+            ))
+            .interactive(|s| Ok(Box::new(CeilingAddM::new(s, true)))),
         CommandSpec::new("stairadd", "Stair", run_stairadd)
             .menu(&["Draw", "Architecture", "Stair"])
             .params(
@@ -35,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|s| Ok(Box::new(StairAddM::new(s)))),
         CommandSpec::new("designedit", "Edit Design Object", run_designedit).params(
-            "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees); stair: rise?, riserMax?, going?, width?, up?, and all STAIRADD takes for its make; \
+            "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees), and for a soffit soffitKind?, soffitColour?, soffitBoard?, soffitVent? as SOFFITADD; stair: rise?, riserMax?, going?, width?, up?, and all STAIRADD takes for its make; \
              railing: height?, postSpacing?, rise? (mm), and all RAILADD takes for its make} → {changed}",
         ),
     ]
@@ -64,6 +73,9 @@ pub struct DesignLastUsed {
     pub roof_kind: cadcraft_doc::RoofKind,
     /// How far the last roof stood out beyond its walls, mm.
     pub roof_overhang_mm: f64,
+    /// The gutters, the boards and the soffit of the last roof, and the make of the last soffit drawn by itself.
+    pub roof_trim: Option<cadcraft_doc::RoofTrim>,
+    pub soffit: cadcraft_doc::SoffitFinish,
     /// Which line a curtain wall's points are (Tab): the middle of its frame or a face.
     pub curtain_justification: super::structure::RunJust,
 }
@@ -84,6 +96,8 @@ impl Default for DesignLastUsed {
             roof_pitch_deg: 30.0,
             roof_kind: cadcraft_doc::RoofKind::Gable,
             roof_overhang_mm: 0.0,
+            roof_trim: Some(cadcraft_doc::RoofTrim::usual()),
+            soffit: cadcraft_doc::SoffitFinish::default(),
             curtain_justification: super::structure::RunJust::Center,
         }
     }
@@ -151,9 +165,9 @@ fn add_ceiling(s: &mut Session, mut p: CeilingParams, typed: bool) -> Result<(Ha
     Ok((h, tiles))
 }
 
-fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "ceilingadd";
-    let outline = if let Some(h) = super::curves::handle_param(p, "space") {
+/// The outline of a ceiling or a soffit, as `p` gives it.
+fn ceiling_outline(s: &Session, cmd: &str, p: &Value) -> Result<Vec<Vec2>> {
+    Ok(if let Some(h) = super::curves::handle_param(p, "space") {
         s.doc()?.space_outline_world(h).ok_or_else(|| other("Select a room of the HVAC tab (a space)."))?
     } else if let Some(h) = super::curves::handle_param(p, "handle") {
         super::hvac::polyline_outline(s.doc()?, h)?
@@ -161,20 +175,25 @@ fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
         super::slab::room_outline_at(s, q)?
     } else if let Some(Value::Array(raw)) = p.get("points") {
         if raw.len() > MAX_POINTS + 1 {
-            return Err(bad(CMD, format!("a ceiling has at most {MAX_POINTS} points")));
+            return Err(bad(cmd, format!("a ceiling has at most {MAX_POINTS} points")));
         }
         let pts: Option<Vec<Vec2>> = raw.iter().map(super::point_value).collect();
-        let mut v = super::distinct_points(&pts.ok_or_else(|| bad(CMD, "`points` must be [x, y] points"))?);
+        let mut v = super::distinct_points(&pts.ok_or_else(|| bad(cmd, "`points` must be [x, y] points"))?);
         if v.len() > 3 && v.first().zip(v.last()).is_some_and(|(a, b)| a.near(*b, 1e-12)) {
             v.pop();
         }
         v
     } else {
         return Err(bad(
-            CMD,
+            cmd,
             "`points` (3 or more), `handle` (a closed polyline) or `space` (a room) or `inside` (a point in a room closed by walls) is required",
         ));
-    };
+    })
+}
+
+fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "ceilingadd";
+    let outline = ceiling_outline(s, CMD, p)?;
     let mut last = DesignLastUsed::default();
     if let Some(t) = tile_param(CMD, p)? {
         last.tile_mm = t;
@@ -191,6 +210,33 @@ fn run_ceilingadd(s: &mut Session, p: &Value) -> Result<Value> {
     let typed = p.get("elevation").is_some_and(|v| !v.is_null());
     let (h, tiles) = add_ceiling(s, c, typed)?;
     Ok(json!({ "handle": h.hex(), "tiles": { "whole": tiles.whole, "cut": tiles.cut }, "areaM2": tiles.area_m2 }))
+}
+
+/// A soffit over `outline`: a ceiling lined with boards that go along its first side, unless `angle` says otherwise.
+fn soffit(s: &Session, name: Option<&str>, outline: Vec<Vec2>, finish: cadcraft_doc::SoffitFinish) -> Result<CeilingParams> {
+    let name = match name {
+        Some(n) => n.to_string(),
+        None => next_name(s, "SF", |e| ceiling_of(e).is_some_and(|c| c.lining.is_some()))?,
+    };
+    let along = outline.first().zip(outline.get(1)).map_or(0.0, |(a, b)| (*b - *a).angle().to_degrees());
+    let mut c = CeilingParams::new(&name, outline, HvacUnits::of(s.doc()?));
+    c.angle_deg = along;
+    c.line_with(finish);
+    Ok(c)
+}
+
+fn run_soffitadd(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "soffitadd";
+    let outline = ceiling_outline(s, CMD, p)?;
+    let mut finish = s.last_used.design.soffit.clone();
+    super::roofedge::change_finish(CMD, p, &mut finish)?;
+    let mut c = soffit(s, str_param(p, "name"), outline, finish)?;
+    c.angle_deg = number(CMD, p, "angle")?.unwrap_or(c.angle_deg);
+    c.elevation_mm = number(CMD, p, "elevation")?.map_or(c.elevation_mm, |m| m * 1000.0);
+    c.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(c.label_height_mm);
+    let typed = p.get("elevation").is_some_and(|v| !v.is_null());
+    let (h, t) = add_ceiling(s, c, typed)?;
+    Ok(json!({ "handle": h.hex(), "areaM2": t.area_m2 }))
 }
 
 fn add_stair(s: &mut Session, p: StairParams, at: Vec2, rotation: f64) -> Result<Handle> {
@@ -249,6 +295,7 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
         Rail(RailParams),
     }
     let mut next: Vec<(Handle, Next)> = Vec::with_capacity(hs.len());
+    let mut remember = None;
     for h in &hs {
         let e = s.doc()?.entity(*h).ok_or_else(|| other("Cannot find that object."))?;
         let wrong = |what: &str| bad(CMD, format!("`{what}` does not apply to this object"));
@@ -267,6 +314,17 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some((x, y)) = tile {
                 (c.tile_x_mm, c.tile_y_mm) = (x, y);
+            }
+            let soffit_keys = ["soffitKind", "soffitColour", "soffitBoard", "soffitVent"];
+            match c.lining.take() {
+                Some(_) if tile.is_some() => return Err(wrong("tile")),
+                Some(mut f) => {
+                    super::roofedge::change_finish(CMD, p, &mut f)?;
+                    remember = Some(f.clone());
+                    c.line_with(f);
+                }
+                None if super::railing::names_any(p, &soffit_keys) => return Err(wrong("what a soffit is made of")),
+                None => {}
             }
             c.angle_deg = angle.unwrap_or(c.angle_deg);
             c.elevation_mm = elevation.unwrap_or(c.elevation_mm);
@@ -333,6 +391,9 @@ fn run_designedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         .map_err(doc_err)?;
     }
+    if let Some(f) = remember {
+        s.last_used.design.soffit = f;
+    }
     if elevation.is_some() {
         for (h, _) in next.iter().filter(|(_, n)| matches!(n, Next::Ceiling(_))) {
             super::ceilingheight::rooms_follow(s, *h)?.into_iter().for_each(|m| s.echo(m));
@@ -362,6 +423,8 @@ enum CeilingAsk {
 }
 
 struct CeilingAddM {
+    /// Whether it draws a soffit: boards in the place of tiles.
+    soffit: bool,
     last: DesignLastUsed,
     /// Whether the height was typed in this command.
     typed: bool,
@@ -372,10 +435,14 @@ struct CeilingAddM {
 }
 
 impl CeilingAddM {
-    fn new(s: &Session) -> Self {
-        CeilingAddM { last: s.last_used.design.clone(), typed: false, room_m: 0.0, pts: Vec::new(), ask: CeilingAsk::Point }
+    fn new(s: &Session, soffit: bool) -> Self {
+        CeilingAddM { soffit, last: s.last_used.design.clone(), typed: false, room_m: 0.0, pts: Vec::new(), ask: CeilingAsk::Point }
     }
     fn settings(&self, s: &mut Session) {
+        if self.soffit {
+            let (kind, at) = (self.last.soffit.kind.label(), self.last.ceiling_mm / 1000.0);
+            return s.echo(format!("Current settings: Material = {kind}, Underside = {at:.2} m"));
+        }
         s.echo(format!(
             "Current settings: Tile = {:.0} x {:.0} mm, Underside = {:.2} m",
             self.last.tile_mm.0,
@@ -384,9 +451,16 @@ impl CeilingAddM {
         ));
     }
     fn finish(&mut self, s: &mut Session, outline: Vec<Vec2>) -> Result<Step> {
-        let name = next_name(s, "FP", |e| ceiling_of(e).is_some())?;
-        let mut c = CeilingParams::new(&name, outline, HvacUnits::of(s.doc()?));
-        (c.tile_x_mm, c.tile_y_mm, c.elevation_mm) = (self.last.tile_mm.0, self.last.tile_mm.1, self.last.ceiling_mm);
+        let mut c = if self.soffit {
+            soffit(s, None, outline, self.last.soffit.clone())?
+        } else {
+            let name = next_name(s, "FP", |e| ceiling_of(e).is_some())?;
+            let mut c = CeilingParams::new(&name, outline, HvacUnits::of(s.doc()?));
+            (c.tile_x_mm, c.tile_y_mm) = self.last.tile_mm;
+            c
+        };
+        c.elevation_mm = self.last.ceiling_mm;
+        let name = c.name.clone();
         if let Err(e) = c.validate() {
             s.echo(e.to_string());
             return Ok(Step::Continue);
@@ -394,6 +468,10 @@ impl CeilingAddM {
         s.last_used.design = self.last.clone();
         let (h, t) = add_ceiling(s, c, self.typed)?;
         let at = s.doc()?.entity(h).and_then(|e| ceiling_of(e)).map_or(0.0, |c| c.elevation_mm / 1000.0);
+        if self.soffit {
+            s.echo(format!("Soffit {name}: {:.2} m², underside at {at:.2} m", t.area_m2));
+            return Ok(Step::Done);
+        }
         s.echo(format!("Ceiling {name}: {} whole tiles, {} cut, {:.2} m², underside at {at:.2} m", t.whole, t.cut, t.area_m2));
         Ok(Step::Done)
     }
@@ -401,7 +479,7 @@ impl CeilingAddM {
 
 impl Interactive for CeilingAddM {
     fn name(&self) -> &'static str {
-        "CEILINGADD"
+        if self.soffit { "SOFFITADD" } else { "CEILINGADD" }
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         self.settings(s);
@@ -412,6 +490,11 @@ impl Interactive for CeilingAddM {
             CeilingAsk::Object => return Prompt::new("Select a closed polyline", Accept::SELECT),
             CeilingAsk::Room => return Prompt::new("Select a room (a space)", Accept::SELECT),
             CeilingAsk::Walls => return Prompt::new("Click inside a room closed by walls", Accept::POINT),
+            CeilingAsk::Tile if self.soffit => {
+                return Prompt::new("Choose the material of the soffit", super::curves::KW)
+                    .kw(&["Pvc", "Wood", "Aluminium", "PAnels", "Render"])
+                    .default(self.last.soffit.kind.label());
+            }
             CeilingAsk::Tile => {
                 return Prompt::new("Enter the tile (mm, e.g. 600x600)", Accept::TEXT)
                     .default(format!("{:.0}x{:.0}", self.last.tile_mm.0, self.last.tile_mm.1));
@@ -426,6 +509,7 @@ impl Interactive for CeilingAddM {
         }
         let last = self.pts.last().copied();
         match self.pts.len() {
+            0 if self.soffit => Prompt::new("Specify first corner of the soffit", Accept::POINT).kw(&["Walls", "OBject", "Material", "Elevation"]),
             0 => Prompt::new("Specify first corner of the ceiling", Accept::POINT).kw(&["Room", "Walls", "OBject", "Tile", "Elevation"]),
             1 | 2 => Prompt::new("Specify next corner", Accept::POINT).kw(&["Undo"]).base_opt(last),
             _ => Prompt::new("Specify next corner", Accept::POINT).kw(&["Close", "Undo"]).base_opt(last),
@@ -482,6 +566,15 @@ impl Interactive for CeilingAddM {
                     }
                 };
             }
+            (CeilingAsk::Tile, _) if self.soffit => {
+                if let Some(k) = text.as_deref().and_then(cadcraft_doc::SoffitKind::parse) {
+                    let f = &mut self.last.soffit;
+                    (f.kind, f.colour) = (k, k.usual_colour().into());
+                }
+                self.ask = CeilingAsk::Point;
+                self.settings(s);
+                return Ok(Step::Continue);
+            }
             (CeilingAsk::Tile, _) => {
                 match text.as_deref().and_then(parse_tile) {
                     Some(t) => self.last.tile_mm = t,
@@ -513,7 +606,7 @@ impl Interactive for CeilingAddM {
                     "Room" => self.ask = CeilingAsk::Room,
                     "Walls" => self.ask = CeilingAsk::Walls,
                     "OBject" => self.ask = CeilingAsk::Object,
-                    "Tile" => self.ask = CeilingAsk::Tile,
+                    "Tile" | "Material" => self.ask = CeilingAsk::Tile,
                     "Elevation" => self.ask = CeilingAsk::Elevation,
                     "Undo" => {
                         self.pts.pop();

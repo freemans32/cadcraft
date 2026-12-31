@@ -318,6 +318,16 @@ fn under_roof(s: &Session, h: Handle) -> Result<(FrameParams, Place)> {
     Ok((f, place))
 }
 
+/// Whether a frame of the storey of `roof` covers `middle`.
+fn frame_there(s: &Session, roof: Handle, middle: Vec2) -> bool {
+    let Some((d, store)) = s.doc().ok().and_then(|d| Some((d, d.space(&s.space())?))) else { return false };
+    let mine = d.entity(roof).map(|e| cadcraft_doc::level_of(e));
+    store
+        .iter()
+        .filter(|e| Some(cadcraft_doc::level_of(e)) == mine)
+        .any(|e| frame_of(e).is_some_and(|f| d.block_point(e.handle, middle).is_some_and(|q| cadcraft_geom::point_in_polygon(&f.corners(), q))))
+}
+
 fn on_a_wall(s: &Session, outline: &[Vec2]) -> bool {
     super::roof::eaves_over_walls(s, outline).is_some()
 }
@@ -454,7 +464,15 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
         let over = d.block_point(e.handle, middle).is_some_and(|q| cadcraft_geom::point_in_polygon(&r.outline, q));
         let lay = before.is_none_or(|b| (r.elevation_mm - laid_mm(b, &r)).abs() < 1.0 && (r.pitch_deg - b.pitch_deg).abs() < 1e-6);
         // A roof of two slopes does not lie on a frame of one.
-        if over && lay && (r.kind == RoofKind::Shed) == (f.model == FrameModel::Mono) {
+        if over && lay && (r.kind == RoofKind::Shed) == (before.unwrap_or(&f).model == FrameModel::Mono) {
+            if let Some(b) = before {
+                r.overhang_mm = (r.overhang_mm + f.overhang_mm - b.overhang_mm).max(0.0);
+                r.kind = match f.model {
+                    FrameModel::Mono => RoofKind::Shed,
+                    _ if f.hipped => RoofKind::Hip,
+                    _ => RoofKind::Gable,
+                };
+            }
             r.pitch_deg = f.pitch_deg;
             r.elevation_mm = laid_mm(&f, &r);
             if r.kind == RoofKind::Gable && (f.valley != FrameValley::None || before.is_some_and(|b| b.valley != FrameValley::None)) {
@@ -467,7 +485,65 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
         s.doc_mut()?.regenerate_roof(*h, r).map_err(doc_err)?;
         s.echo(format!("Roof {}: laid on the rafters, its planes start at {:.2} m", r.name, r.elevation_mm / 1000.0));
     }
+    super::roofedge::fit_neighbours(s, &next.iter().map(|(h, _)| *h).collect::<Vec<_>>())?;
     Ok(next.len())
+}
+
+/// Gives the frames that roof `h` lay on, when it was `old`, the shape it has now, chooses their sections again and lays the roof back on them. A frame that
+/// cannot take that shape stays as it is, and says why.
+pub(super) fn follow_roof(s: &mut Session, h: Handle, old: &RoofParams) -> Result<()> {
+    let d = s.doc()?;
+    let Some(now) = d.entity(h).and_then(|e| roof_of(e)) else { return Ok(()) };
+    let shape = |r: &RoofParams| (r.kind, r.pitch_deg, r.angle_deg, r.elevation_mm, r.overhang_mm);
+    let Some(store) = d.space(&s.space()).filter(|_| shape(&now) != shape(old)) else { return Ok(()) };
+    let mine = d.entity(h).map(|e| cadcraft_doc::level_of(e));
+    let (mut next, mut turned) = (Vec::new(), Vec::new());
+    for e in store.iter().filter(|e| Some(cadcraft_doc::level_of(e)) == mine) {
+        let Some(f) = frame_of(e) else { continue };
+        let half = Vec2::new(f.units.to_units(f.length_mm / 2.0), f.units.to_units(f.span_mm / 2.0));
+        let middle = d.world_point(e.handle, half).and_then(|p| d.block_point(h, p));
+        let under = middle.is_some_and(|q| cadcraft_geom::point_in_polygon(&old.outline, q));
+        let laid = (old.elevation_mm - laid_mm(&f, old)).abs() < 1.0 && (old.pitch_deg - f.pitch_deg).abs() < 1e-6;
+        if !(under && laid && (old.kind == RoofKind::Shed) == (f.model == FrameModel::Mono)) {
+            continue;
+        }
+        if now.angle_deg != old.angle_deg {
+            turned.push(f.name);
+            continue;
+        }
+        let mut g = f.clone();
+        if now.kind != old.kind {
+            match now.kind {
+                RoofKind::Shed => g.take_model(FrameModel::Mono),
+                RoofKind::Hip => g.take_model(FrameModel::Traditional),
+                RoofKind::Gable if g.model == FrameModel::Mono => g.take_model(FrameModel::Traditional),
+                RoofKind::Gable => {}
+            }
+            g.hipped = now.kind == RoofKind::Hip;
+        }
+        let wider = now.overhang_mm - old.overhang_mm;
+        g.pitch_deg = now.pitch_deg;
+        (g.overhang_mm, g.gable_mm) = ((g.overhang_mm + wider).max(0.0), (g.gable_mm + wider).max(0.0));
+        g.elevation_mm += now.elevation_mm - old.elevation_mm;
+        next.push((e.handle, f, g));
+    }
+    for name in turned {
+        s.echo(format!("Roof frame {name}: the ridge has turned, draw the frame again"));
+    }
+    for (frame, before, mut g) in next {
+        let st = match g.choose_sections() {
+            Ok(st) => st,
+            Err(e) => {
+                s.echo(format!("Roof frame {} cannot follow its roof: {e}", g.name));
+                continue;
+            }
+        };
+        s.doc_mut()?.regenerate_frame(frame, &g).map_err(doc_err)?;
+        lay_roofs(s, frame, None)?;
+        tell_carrier(s, frame, Some(&before))?;
+        s.echo(format!("Roof frame {}: follows its roof, {:.0} % of its strength used", g.name, st.worst() * 100.0));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -477,7 +553,11 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
 fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "roofframeadd";
     let (mut f, place) = if let Some(h) = super::curves::handle_param(p, "roof") {
-        under_roof(s, h)?
+        let (f, place) = under_roof(s, h)?;
+        if frame_there(s, h, place.at + (place.way * place.length + place.way.perp() * place.span) * 0.5) {
+            return Err(other("A roof frame is already under this roof."));
+        }
+        (f, place)
     } else if let Some(q) = p.get("inside").and_then(super::point_value) {
         under_or_over(s, q)?
     } else if let Some(Value::Array(v)) = p.get("points") {

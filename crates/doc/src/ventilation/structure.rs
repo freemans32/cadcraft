@@ -1173,6 +1173,8 @@ impl crate::Drawing {
                 } else {
                     t.steel_kg += mass;
                 }
+            } else if let Some((c, f)) = super::ceiling_of(e).and_then(|c| c.lining.clone().map(|f| (c, f))) {
+                super::metalwork::add_quantities(&mut t.metalwork, f.quantities("Soffit", c.tiles().area_m2, 0.0));
             } else if let Some(c) = super::ceiling_of(e) {
                 let n = c.tiles();
                 t.ceilings.push(CeilingQuantity {
@@ -1204,6 +1206,7 @@ impl crate::Drawing {
                 t.roofs += 1;
                 t.roof_plan_m2 += n.plan_m2;
                 t.roof_area_m2 += n.area_m2;
+                super::metalwork::add_quantities(&mut t.metalwork, r.trim_quantities());
             } else if let Some(c) = super::curtain_of(e) {
                 let n = c.count();
                 t.curtain_walls += 1;

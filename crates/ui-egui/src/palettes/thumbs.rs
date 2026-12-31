@@ -1074,6 +1074,18 @@ pub(super) fn paint_roof(p: &Painter, r: Rect) {
     }
 }
 
+/// A soffit seen from below: the wall, the boards under the overhang and the edge with its gutter.
+pub(super) fn paint_soffit(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    t.poly(&[(3.0, 8.0), (21.0, 8.0), (18.0, 16.0), (6.0, 16.0)], true, t.base);
+    for (y, x) in [(10.7, 4.0), (13.3, 5.0)] {
+        t.l((x, y), (24.0 - x, y), t.acc);
+    }
+    t.l((3.0, 5.5), (21.0, 5.5), t.acc);
+    t.l((6.0, 16.0), (6.0, 21.0), t.base);
+    t.l((18.0, 16.0), (18.0, 21.0), t.base);
+}
+
 /// A field of modules: a grid of four by three, with its slope arrow.
 pub(super) fn paint_pv(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

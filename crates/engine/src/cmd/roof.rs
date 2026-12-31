@@ -17,16 +17,19 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("roofadd", "Roof", run_roofadd)
             .menu(&["Draw", "Architecture", "Roof"])
-            .params(
+            .params(concat!(
                 "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls), kind? (shed, gable, hip: default gable), pitch? (degrees, \
                  default 30), angle? (degrees: the direction of the ridge, default the first side), elevation? (m: the eaves, where the planes start on the outline, default the height of the walls under the roof, else 3), overhang? (mm: how far the roof stands out beyond the outline all round, 0 to 5000, default the last one used or 0; the \
-                 outline is then drawn inside the roof's edge, the roof's area is that of its edge, the ridge of a gable runs to it and the top stays where the outline gives it), name?, labelHeight? (mm)} \
-                 → {handle, planArea (m²), area (m²: the slopes), rise (m), ridge (m)}",
-            )
+                 outline is then drawn inside the roof's edge, the roof's area is that of its edge, the ridge of a gable runs to it and the top stays where the outline gives it), name?, labelHeight? (mm), and what finishes its edges, as the last roof: ",
+                super::roofedge::trim_doc!(),
+                "} → {handle, planArea (m²), area (m²: the slopes), rise (m), ridge (m)}",
+            ))
             .interactive(|s| Ok(Box::new(RoofAddM::new(s)))),
-        CommandSpec::new("roofedit", "Edit Roof", run_roofedit).params(
-            "{handle | handles: roofs, name?, kind?, pitch?, angle?, elevation? (m), overhang? (mm), showLabel?} → {changed}",
-        ),
+        CommandSpec::new("roofedit", "Edit Roof", run_roofedit).params(concat!(
+            "{handle | handles: roofs, name?, kind?, pitch?, angle?, elevation? (m), overhang? (mm), showLabel?, ",
+            super::roofedge::trim_doc!(),
+            "} → {changed}; the roof frame the roof lies on takes its new shape",
+        )),
     ]
 }
 
@@ -43,6 +46,7 @@ fn add_roof(s: &mut Session, p: RoofParams) -> Result<(Handle, cadcraft_doc::Roo
     let count = p.count();
     let (space, common) = (s.space(), s.current_common());
     let h = s.doc_mut()?.add_roof(&space, common, p).map_err(doc_err)?;
+    super::roofedge::fit_neighbours(s, &[h])?;
     Ok((h, count))
 }
 
@@ -114,6 +118,8 @@ fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     r.elevation_mm = number(CMD, p, "elevation")?.map_or(on_walls.unwrap_or(r.elevation_mm), |m| m * 1000.0);
     r.overhang_mm = number(CMD, p, "overhang")?.unwrap_or(last.roof_overhang_mm);
     r.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(r.label_height_mm);
+    r.trim = super::roofedge::new_trim(s, &last.roof_trim);
+    super::roofedge::change_trim(CMD, p, &mut r)?;
     let (h, n) = add_roof(s, r)?;
     Ok(json!({ "handle": h.hex(), "planArea": n.plan_m2, "area": n.area_m2, "rise": n.rise_m, "ridge": n.ridge_m }))
 }
@@ -129,10 +135,11 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
     let overhang = number(CMD, p, "overhang")?;
     let show = flag(CMD, p, "showLabel")?;
     let name = str_param(p, "name").map(|n| n.trim().to_string());
-    let mut next: Vec<(Handle, RoofParams)> = Vec::with_capacity(hs.len());
+    let mut next: Vec<(Handle, RoofParams, RoofParams)> = Vec::with_capacity(hs.len());
     for h in &hs {
         let e = s.doc()?.entity(*h).ok_or_else(|| other("Cannot find that object."))?;
-        let mut r = roof_of(e).ok_or_else(|| other("Select roofs only."))?;
+        let old = roof_of(e).ok_or_else(|| other("Select roofs only."))?;
+        let mut r = old.clone();
         r.kind = kind.unwrap_or(r.kind);
         r.pitch_deg = pitch.unwrap_or(r.pitch_deg);
         r.angle_deg = angle.unwrap_or(r.angle_deg);
@@ -142,12 +149,20 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(n) = &name {
             r.name = n.clone();
         }
+        super::roofedge::change_trim(CMD, p, &mut r)?;
         r.validate().map_err(doc_err)?;
-        next.push((*h, r));
+        next.push((*h, old, r));
     }
     let d = s.doc_mut()?;
-    for (h, r) in &next {
+    for (h, _, r) in &next {
         d.regenerate_roof(*h, r).map_err(doc_err)?;
+    }
+    for (h, old, _) in &next {
+        super::frame::follow_roof(s, *h, old)?;
+    }
+    super::roofedge::fit_neighbours(s, &hs)?;
+    if next.iter().any(|(_, old, r)| old.trim != r.trim) {
+        super::roofedge::remember(s, next[0].0)?;
     }
     Ok(json!({ "changed": next.len() }))
 }
@@ -182,6 +197,7 @@ impl RoofAddM {
         if let Some(h) = eaves_over_walls(s, &r.outline).or_else(|| level_height(s)) {
             r.elevation_mm = h;
         }
+        r.trim = super::roofedge::new_trim(s, &self.last.roof_trim);
         match add_roof(s, r) {
             Ok((_, n)) => {
                 s.last_used.design = self.last.clone();

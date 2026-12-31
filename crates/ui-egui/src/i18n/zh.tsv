@@ -1730,6 +1730,12 @@ menu	View	视图
 	Each section says how much of its strength it uses and what stops it. Type another one to keep it; empty it to let the tool choose.	每个截面都显示其强度利用率和控制因素。输入其他截面即可固定；清空则由工具选择。
 	Calculation note writes the assumptions, the sections, the joints and the timber or steel to order in a workbook; it is in the Structure Takeoff too.	“计算书”将假定条件、截面、节点和所需木材或钢材写入工作簿；它们也列在结构工程量中。
 	It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered or built.	此为初步估算，用于绘图和报价：订购或施工前须由工程师复核。
+	Soffit	檐底板
+	The gutters, their downpipes and the fascia boards come by themselves, sized from the area of roof they drain. With an overhang, the soffit closes it.	檐沟、落水管和封檐板会自动生成，尺寸按其排水的屋面面积确定。有挑檐时，由檐底板封闭。
+	In Properties choose their shape, their material and their colour, and side by side what each edge has and where its downpipes are.	在“特性”中选择形状、材料和颜色，并逐边设置每条边的构件和落水管位置。
+	Click the corners of what to close from below (a porch, a canopy, a balcony), then press Enter. Under the overhang of a roof it comes with the roof.	单击需要从下方封闭的区域（门廊、雨篷、阳台）的各角点，然后按 Enter。屋顶挑檐下的檐底板随屋顶一起生成。
+	Material chooses PVC, wood, aluminium, panels or render; Elevation the height of the underside.	Material 选择 PVC、木材、铝材、板材或抹灰；Elevation 设置底面高度。
+	In Properties change the colour, the width and the way of the boards, and how the air goes through. The Structure Takeoff counts the area and the boards.	在“特性”中更改颜色、板宽、板的方向和通风方式。结构算量会统计面积和板材。
 	Railing	栏杆
 	Roof	屋顶
 	Edit Roof	编辑屋顶

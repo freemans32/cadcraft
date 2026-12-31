@@ -72,21 +72,6 @@ fn control_class(k: ControlKind) -> (&'static str, &'static str) {
     }
 }
 
-/// The part of `outline` where `below(p) <= 0`, an affine function.
-fn cut_by(outline: &[Vec2], below: impl Fn(Vec2) -> f64) -> Vec<Vec2> {
-    let mut out = Vec::new();
-    for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
-        let (x, y) = (below(*a), below(*b));
-        if x <= 0.0 {
-            out.push(*a);
-        }
-        if (x < 0.0 && y > 0.0) || (x > 0.0 && y < 0.0) {
-            out.push(*a + (*b - *a) * (x / (x - y)));
-        }
-    }
-    out
-}
-
 impl Drawing {
     pub(super) fn ifc_others(&self, cx: &mut Ctx, e: &crate::Entity, h: Handle, layer: &str) -> Option<usize> {
         let EntityKind::Insert(i) = &e.kind else { return None };
@@ -206,7 +191,8 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
     } else if let Some(p) = crate::ceiling_of(e) {
         let outline: Vec<Vec2> = p.outline.iter().map(|v| mm(*v)).collect();
         let solids: Vec<usize> = cx.s.extruded_outline(&outline, &[], p.elevation_mm, CEILING_MM).into_iter().collect();
-        cx.element(("IFCCOVERING", ".CEILING.", ""), &p.name, h, layer, &solids)
+        let kind = if p.lining.is_some() { ".CLADDING." } else { ".CEILING." };
+        cx.element(("IFCCOVERING", kind, ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::roof_of(e) {
         let kind = match p.kind {
             RoofKind::Shed => ".SHED_ROOF.",
@@ -227,7 +213,7 @@ fn slopes(cx: &mut Ctx, p: &crate::RoofParams, scale: Vec2) -> Vec<usize> {
     let mut solids = Vec::new();
     for (k, t) in terms.iter().enumerate() {
         let others = terms.iter().enumerate().filter(|(j, _)| *j != k);
-        let slope = others.fold(eaves.clone(), |left, (_, o)| cut_by(&left, |v| height(t, v) - height(o, v)));
+        let slope = others.fold(eaves.clone(), |left, (_, o)| crate::ventilation::cut_by(&left, |v| height(t, v) - height(o, v)));
         let top = slope.iter().map(|v| height(t, *v)).fold(f64::MIN, f64::max);
         let outline: Vec<Vec2> = slope.iter().map(|v| Vec2::new(v.x * scale.x, v.y * scale.y)).collect();
         let fall = Vec2::new(-t.0.x / scale.x, -t.0.y / scale.y);
@@ -238,7 +224,7 @@ fn slopes(cx: &mut Ctx, p: &crate::RoofParams, scale: Vec2) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::cut_by;
+    use crate::ventilation::cut_by;
     use cadcraft_geom::{Vec2, shoelace};
 
     #[test]
