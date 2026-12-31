@@ -1941,7 +1941,6 @@
 	Isc min (A)	Icc min (A)
 	Board / breaker	Tableau / disjoncteur
 	Design	Conception
-	Ceiling Grid	Grille de plafond
 	Stair	Escalier
 	Railing Opening	Ouverture de garde-corps
 	Galvanised steel	Acier galvanisé
@@ -2558,6 +2557,140 @@ echo	Current settings: Material = {kind}, Underside = {z} m	Réglages actuels : 
 	Click the corners of what to close from below (a porch, a canopy, a balcony), then press Enter. Under the overhang of a roof it comes with the roof.	Cliquez les angles de ce qu'il faut fermer par-dessous (un porche, un auvent, un balcon), puis Entrée. Sous le débord d'un toit, elle vient avec le toit.
 	Material chooses PVC, wood, aluminium, panels or render; Elevation the height of the underside.	Material choisit PVC, bois, aluminium, panneaux ou enduit ; Elevation la hauteur du dessous.
 	In Properties change the colour, the width and the way of the boards, and how the air goes through. The Structure Takeoff counts the area and the boards.	Dans Propriétés, changez la couleur, la largeur et le sens des lames, et l'aération. Le métré de structure compte la surface et les lames.
+	Ceiling Casing	Caisson de plafond
+	Ceiling Hatch	Trappe de plafond
+	Kind of ceiling	Type de plafond
+	Tiles on a grid	Dalles sur ossature
+	Plasterboard on furring	Placo sur fourrures
+	Plasterboard without hangers	Placo sans suspentes
+	Panelling on battens	Lambris sur tasseaux
+	Plaster	Plâtre
+	Standard board	Plaque standard
+	Board for damp rooms	Plaque hydrofuge
+	Fire board	Plaque feu
+	Acoustic board	Plaque acoustique
+	Layers of board	Nombre de plaques
+	Blown cellulose	Ouate de cellulose soufflée
+	Nothing drawn above	Rien de dessiné au-dessus
+	Roof trusses	Fermes de charpente
+	Wooden joists	Solives en bois
+	Rafters	Chevrons
+	Joists and blocks	Poutrelles et hourdis
+	Steel beams	Poutres acier
+	Framework and hangers	Ossature et suspentes
+	Joints of the boards	Joints des plaques
+	Outline only	Contour seul
+	Spacing of the framework (mm)	Entraxe de l'ossature (mm)
+	Spacing by the weight of the insulation	Entraxe selon le poids de l'isolant
+	Slope of the ceiling (°)	Pente du plafond (°)
+	Goes up towards (°)	Monte vers (°)
+	Shown on the plan	Dessiné sur le plan
+	Take the casings away	Retirer les caissons
+	Take the hatches away	Retirer les trappes
+	Hangs from	Accroché à
+	Room above (mm)	Vide au-dessus (mm)
+	Weight (kg/m²)	Poids (kg/m²)
+	R (m².K/W)	R (m².K/W)
+	Load of a hanger (kg)	Charge d'une suspente (kg)
+	Between two hangers (mm)	Entre deux suspentes (mm)
+	Ceiling drawn under it (kg/m²)	Plafond dessiné dessous (kg/m²)
+	Carried by	Porté par
+	Solid slab	Dalle pleine
+	Joists and concrete blocks	Poutrelles et hourdis béton
+	Joists and clay blocks	Poutrelles et hourdis terre cuite
+	Joists and polystyrene blocks	Poutrelles et hourdis polystyrène
+	Height of the joists (mm)	Hauteur des solives (mm)
+	Height of the blocks (mm)	Hauteur des hourdis (mm)
+	Between two joists (mm)	Entraxe des poutrelles (mm)
+	Width of a joist (mm)	Largeur d'une poutrelle (mm)
+	Deck (mm)	Plancher (mm)
+	Concrete topping (mm)	Dalle de compression (mm)
+	Way of the joists (°)	Sens des poutrelles (°)
+	There is no room for it under what is above.	La place manque sous ce qu'il y a au-dessus.
+	The insulation is too heavy to lie on a ceiling: more than 15 kg/m².	L'isolant est trop lourd pour être posé sur un plafond : plus de 15 kg/m².
+	Under a roof space, a vapour barrier is missing on the warm side.	Sous un comble, il manque un pare-vapeur côté chauffé.
+	Plaster needs a slab or blocks above it.	Le plâtre demande une dalle ou des hourdis au-dessus.
+	The insulation is thicker than the room above the ceiling.	L'isolant est plus épais que le vide au-dessus du plafond.
+	The room is too wide for studs without hangers: take furring.	La pièce est trop large pour des montants sans suspentes : prenez des fourrures.
+	What carries the ceiling is more than 1.20 m apart: a main framework has to go between.	Ce qui porte le plafond est espacé de plus de 1,20 m : il faut une ossature primaire entre les deux.
+	The ceiling is too heavy for its hangers.	Le plafond est trop lourd pour ses suspentes.
+	Kind chooses how it is made: tiles on a grid, plasterboard on furring, plasterboard on studs without hangers (corridors), panelling or plaster.	Genre choisit comment il est fait : dalles sur ossature, placo sur fourrures, placo sur montants sans suspentes (couloirs), lambris ou plâtre.
+	The hangers go on what is drawn above: roof trusses, joists, a slab, beams. Move or change it and they follow; under a roof space the insulation and its vapour barrier are added.	Les suspentes se fixent à ce qui est dessiné au-dessus : fermes, solives, dalle, poutres. Déplacez-le ou changez-le, elles suivent ; sous un comble, l'isolant et son pare-vapeur sont ajoutés.
+	In Properties choose the boards, the insulation and the spacing. The load of a hanger and what is wrong are shown there; the Structure Takeoff counts everything.	Dans Propriétés, choisissez les plaques, l'isolant et l'entraxe. La charge d'une suspente et ce qui ne va pas y sont affichés ; le Métré de structure compte tout.
+	For tiles, type the tile (600x600, 600x1200…) and the height of the false ceiling.	Pour des dalles, tapez leur taille (600x600, 600x1200…) et la hauteur du faux plafond.
+	Click a duct that comes out under a ceiling of plasterboard: the casing takes its width and goes under it, with 50 mm round it.	Cliquez une gaine qui dépasse sous un plafond en placo : le caisson prend sa largeur et passe dessous, avec 50 mm autour.
+	Or choose Points, trace the lower part of the ceiling, press Enter and type how far it goes down.	Ou choisissez Points, tracez la partie basse du plafond, appuyez sur Entrée et tapez de combien elle descend.
+	The boards of its faces are counted in the Structure Takeoff. In Properties of the ceiling, a button takes the casings away.	Les plaques de ses faces sont comptées au Métré de structure. Dans les Propriétés du plafond, un bouton retire les caissons.
+	Click on a ceiling where the hatch goes, one click for each. Size changes its side, 600 mm by default.	Cliquez sur un plafond là où va la trappe, un clic pour chacune. Taille change son côté, 600 mm par défaut.
+	It is squared to the furring and counted in the Structure Takeoff.	Elle est d'équerre avec les fourrures et comptée au métré de structure.
+	In Properties of the ceiling, a button takes the hatches away.	Dans les propriétés du plafond, un bouton enlève les trappes.
+	Select the duct to box in	Sélectionnez la gaine à habiller
+	Enter how far it goes under the ceiling (mm)	Entrez de combien il descend sous le plafond (mm)
+	Specify first corner of the casing	Spécifiez le premier coin du caisson
+	Click where the hatch goes	Cliquez où va la trappe
+	Enter the size of the hatch (mm)	Entrez la taille de la trappe (mm)
+	Choose how the ceiling is made	Choisissez comment le plafond est fait
+echo	Current settings: Ceiling = {a}, Underside = {b} m	Réglages courants : Plafond = {a}, Sous-face = {b} m
+echo	Ceiling {a}: {b} m², underside at {c} m	Plafond {a} : {b} m², sous-face à {c} m
+echo	Ceiling {a}: under a roof space, {b} mm of glass wool and a vapour barrier are laid on it	Plafond {a} : sous un comble, {b} mm de laine de verre et un pare-vapeur sont posés dessus
+echo	Ceiling {a}: {b}, {c} kg/m²	Plafond {a} : {b}, {c} kg/m²
+echo	Ceiling {a}: {b}	Plafond {a} : {b}
+echo	Ceiling casing: {a} mm under the ceiling	Caisson : {a} mm sous le plafond
+echo	A ceiling could not follow what carries it.	Un plafond n'a pas pu suivre ce qui le porte.
+echo	Requires a height in millimetres.	Il faut une hauteur en millimètres.
+echo	Roof frame {a}: carries the ceiling drawn under it, {b} kg/m², {c} % of its strength used	Charpente {a} : porte le plafond dessiné dessous, {b} kg/m², {c} % de sa résistance utilisée
+echo	Roof frame {a}: counts again the ceiling it supposes, {b} % of its strength used	Charpente {a} : compte de nouveau le plafond qu'elle suppose, {b} % de sa résistance utilisée
+echo	Roof frame {a} cannot carry its ceiling: {b}	Charpente {a} : ne peut pas porter son plafond : {b}
+	A ceiling hatch is 200 to 1500 mm wide.	Une trappe de plafond fait 200 à 1500 mm de côté.
+	There is no plasterboard, panelled or plastered ceiling there.	Il n'y a pas de plafond en placo, en lambris ou en plâtre à cet endroit.
+	Select a straight duct.	Sélectionnez une gaine droite.
+	Select a ceiling.	Sélectionnez un plafond.
+	That duct does not go under the ceiling: there is nothing to box in.	Cette gaine ne passe pas sous le plafond : il n'y a rien à habiller.
+	A ceiling has one plasterboard or two.	Un plafond a une ou deux plaques de plâtre.
+	The insulation of a ceiling is 20 to 600 mm thick.	L'isolant d'un plafond fait 20 à 600 mm d'épaisseur.
+	The furring of a ceiling is 200 to 1200 mm apart.	Les fourrures d'un plafond sont espacées de 200 à 1200 mm.
+	A lower part of a ceiling has 3 to 200 points and goes down 20 to 2000 mm.	La partie basse d'un plafond a 3 à 200 points et descend de 20 à 2000 mm.
+	A ceiling slopes by 0 to 75 degrees.	La pente d'un plafond est de 0 à 75 degrés.
+	A sloping ceiling has no lower part.	Un plafond en pente n'a pas de partie basse.
+	A foundation slab has no joists.	Une dalle de fondation n'a pas de poutrelles.
+	The slab is thinner than its joists and what covers them.	La dalle est plus mince que ses poutrelles et ce qui les couvre.
+	The joists of a floor are 80 to 600 mm high and 30 to 300 mm wide, under 10 to 200 mm.	Les poutrelles d'un plancher font 80 à 600 mm de haut et 30 à 300 mm de large, sous 10 à 200 mm.
+	The joists are 250 to 750 mm apart, 1000 mm for wooden ones.	Les poutrelles sont espacées de 250 à 750 mm, 1000 mm pour des solives en bois.
+	The topping is at least 40 mm over blocks, 50 mm over polystyrene ones.	La dalle de compression fait au moins 40 mm sur des hourdis, 50 mm sur des hourdis polystyrène.
+	Furring	Fourrure
+	Stud	Montant
+	Edge track	Cornière périphérique
+	Board screw	Vis à placo
+	Jointing tape	Bande à joint
+	Panelling	Lambris
+	Panelling boards	Lames de lambris
+	Batten	Tasseau
+	Hanger	Suspente
+	Ceiling hatch	Trappe de plafond
+	Joist	Solive
+	Deck	Plancher bois
+	Concrete joist	Poutrelle béton
+	Floor block	Hourdis
+	Concrete topping	Dalle de compression
+	Welded mesh	Treillis soudé
+	Concrete floor	Dalle béton
+	Ceilings and floors	Plafonds et planchers
+	Put a room (a space) in the cold room to count the skirtings and the corner angles.	Placez un local dans la chambre froide pour compter les plinthes et les cornières d'angle.
+	A slab with a cold room ceiling panel is not a roof slab: change its kind in Properties to count its panels, Ts and hangers.	Une dalle en panneau de plafond de chambre froide n'est pas de type toiture : changez son type dans Propriétés pour compter ses panneaux, ses tés et ses suspentes.
+	Blown glass wool	Laine de verre soufflée
+	Blown rock wool	Laine de roche soufflée
+	Main runner	Porteur
+	Cross tee	Entretoise
+	Wall angle	Cornière de rive
+	Edge track fixing	Fixation de cornière
+	Hanger fixing	Fixation de suspente
+	Casing framework	Ossature de caisson
+	Corner tape	Bande d'angle armée
+	Vapour barrier tape	Adhésif de pare-vapeur
+	Bag of insulation	Sac d'isolant à souffler
+	Joint filler	Enduit à joint
+	Blown insulation needs a closed ceiling: take rolls over tiles.	Un isolant soufflé demande un plafond fermé : prenez des rouleaux au-dessus de dalles.
+	Blown insulation slides on a sloped ceiling: take rolls or panels.	Un isolant soufflé glisse sur un plafond en pente : prenez des rouleaux ou des panneaux.
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit
@@ -4258,7 +4391,7 @@ echo	Current settings: Name = {a}, Circuit = {b}, Direction = {c}	Paramètres ac
 	Choose a kind of device (socket, switch, luminaire, distribution board…), then click where it goes; each click places one. At the command line you can type Name, Circuit, Power and Height first.	Choisissez un type d'appareil (prise, interrupteur, luminaire, tableau…), puis cliquez où il va ; chaque clic en pose un. À la ligne de commande, vous pouvez d'abord saisir le nom, le circuit, la puissance et la hauteur.
 	Give each device its circuit, written board-circuit (TD1-C3): the board's name, a hyphen, the circuit's number. Devices with the same circuit name are on the same circuit.	Donnez à chaque appareil son circuit, écrit tableau-circuit (TD1-C3) : le nom du tableau, un tiret, le numéro du circuit. Les appareils qui ont le même nom de circuit sont sur le même circuit.
 	The power (W) is what the circuit carries; a luminaire's flux (lm) is what Check Lighting uses. A distribution board has a main breaker (A) and a size, and is the source of its circuits.	La puissance (W) est ce que porte le circuit ; le flux d'un luminaire (lm) sert au contrôle de l'éclairage. Un tableau a un disjoncteur général (A) et des dimensions, et il est l'origine de ses circuits.
-	A ceiling light can snap to the centre of the ceiling tile it is on (Ceiling Snap, see Ceiling Grid). The address of a KNX or DALI device is written beside it.	Un plafonnier peut se placer au centre de la dalle de faux plafond où il est (Accroche plafond, voir Grille de plafond). L'adresse d'un appareil KNX ou DALI s'écrit à côté.
+	A ceiling light can snap to the centre of the ceiling tile it is on (Ceiling Snap, see Ceiling). The address of a KNX or DALI device is written beside it.	Un plafonnier peut se placer au centre de la dalle de faux plafond où il est (Accroche plafond, voir Plafond). L'adresse d'un appareil KNX ou DALI s'écrit à côté.
 	Everything can be changed later in Properties: name, circuit, power, height, address. Several selected devices change together.	Tout se change ensuite dans Propriétés : nom, circuit, puissance, hauteur, adresse. Plusieurs appareils sélectionnés changent ensemble.
 	Choose the use (power, lighting, data, safety), then click the points of the run: one cable is drawn per segment, seen from above, in the colour of its use.	Choisissez l'usage (force, éclairage, courants faibles, sécurité), puis cliquez les points du tracé : un câble est dessiné par segment, vu de dessus, dans la couleur de son usage.
 	Name its circuit (TD1-C3): the cables of one circuit share a colour, and the check, the sizing and the quantities group them by circuit.	Nommez son circuit (TD1-C3) : les câbles d'un même circuit ont la même couleur, et le contrôle, le dimensionnement et le métré les regroupent par circuit.

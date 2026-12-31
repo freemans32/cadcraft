@@ -538,8 +538,11 @@ impl FrameParams {
         self.fire_min > 0.0 && self.model.raftered()
     }
 
-    /// The weight of the insulation and of the ceiling, kN/m².
+    /// The weight of the insulation and of the ceiling, kN/m²: those of the ceiling drawn under the frame when there is one.
     pub(super) fn inside_kn(&self) -> f64 {
+        if let Some(kg) = self.drawn_ceiling_kg_m2 {
+            return kg * 0.00981;
+        }
         self.insulation_mm * 0.0006 + if self.ceiling { 0.13 } else { 0.0 }
     }
 

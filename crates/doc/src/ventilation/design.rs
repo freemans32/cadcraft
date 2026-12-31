@@ -65,6 +65,9 @@ pub struct CeilingParams {
     /// What it is lined with when it is not a grid of tiles: the soffit of a porch or a balcony, its boards along the angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lining: Option<super::SoffitFinish>,
+    /// What it is made of when it is more than a grid of tiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<super::CeilingBuild>,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -99,6 +102,7 @@ impl CeilingParams {
             origin,
             elevation_mm: default_ceiling_height(),
             lining: None,
+            build: None,
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
@@ -129,6 +133,9 @@ impl CeilingParams {
         }
         if let Some(f) = &self.lining {
             f.validate()?;
+        }
+        if let Some(b) = &self.build {
+            b.validate()?;
         }
         let (min, max) = self.frame_bounds();
         let (nx, ny) = ((max.x - min.x) / self.tile_x(), (max.y - min.y) / self.tile_y());
@@ -173,9 +180,14 @@ impl CeilingParams {
 
     /// The pieces of the grid lines along one axis of the frame: the segments of the lines `axis = k * pitch` inside the outline.
     pub(super) fn lines(&self, vertical: bool) -> Vec<(Vec2, Vec2)> {
+        self.lines_every(if vertical { self.tile_x() } else { self.tile_y() }, vertical)
+    }
+
+    /// The same, `pitch` drawing units apart.
+    pub(super) fn lines_every(&self, pitch: f64, vertical: bool) -> Vec<(Vec2, Vec2)> {
         let poly = self.frame_outline();
         let (min, max) = self.frame_bounds();
-        let (pitch, lo, hi) = if vertical { (self.tile_x(), min.x, max.x) } else { (self.tile_y(), min.y, max.y) };
+        let (lo, hi) = if vertical { (min.x, max.x) } else { (min.y, max.y) };
         let first = (lo / pitch).ceil() as i64;
         let last = (hi / pitch).floor() as i64;
         let mut out = Vec::new();
@@ -256,7 +268,7 @@ impl CeilingParams {
 
     /// The text written in the room: its name, the tile and the height of the false ceiling.
     pub fn label_text(&self) -> String {
-        if self.lining.is_some() {
+        if !self.tiled() {
             return format!("{} {:+.2} m", self.name, self.elevation_mm / 1000.0);
         }
         format!("{} {:.0}x{:.0} {:+.2} m", self.name, self.tile_x_mm, self.tile_y_mm, self.elevation_mm / 1000.0)
@@ -272,7 +284,8 @@ impl CeilingParams {
         }];
         // Tiles have lines both ways, boards only between them, a render none.
         let ways: &[bool] = match &self.lining {
-            None => &[true, false],
+            None if self.tiled() => &[true, false],
+            None => &[],
             Some(f) if f.kind.boards() => &[false],
             Some(_) => &[],
         };
@@ -281,6 +294,7 @@ impl CeilingParams {
                 pieces.push(HvacPiece { layer: CEILING_GRID_LAYER, kind: line((a.x, a.y), (b.x, b.y)) });
             }
         }
+        pieces.extend(self.build_pieces());
         if self.show_label {
             let c = polygon_centroid(&self.outline).unwrap_or_else(|| self.outline.first().copied().unwrap_or(Vec2::ZERO));
             pieces.push(HvacPiece { layer: CEILING_LAYER, kind: label(c, self.units.to_units(self.label_height_mm), self.label_text()) });
@@ -744,6 +758,7 @@ pub(super) fn design_layer_color(name: &str) -> Option<cadcraft_color::Color> {
     use cadcraft_color::{Color, Rgb};
     match name {
         CEILING_LAYER => Some(Color::True(Rgb(0x70, 0x90, 0xb0))),
+        super::CEILING_FRAME_LAYER => Some(Color::True(Rgb(0x8a, 0x9a, 0x6a))),
         CEILING_GRID_LAYER => Some(Color::True(Rgb(0x60, 0x68, 0x78))),
         STAIR_LAYER | super::ELEVATOR_LAYER => Some(Color::True(Rgb(0xb0, 0x90, 0x60))),
         RAIL_LAYER => Some(Color::True(Rgb(0x90, 0x70, 0x50))),
@@ -767,6 +782,9 @@ impl crate::Drawing {
         for v in p.outline.iter_mut() {
             *v -= at;
         }
+        if let Some(b) = &mut p.build {
+            b.move_by(at * -1.0);
+        }
         p.origin -= at;
         let pieces = p.generate()?;
         common.xdata = xdata::replace(CEILING_APP, &common.xdata, p.to_xdata()?);
@@ -774,6 +792,9 @@ impl crate::Drawing {
         let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(CEILING_LAYER);
         self.ensure_layer(CEILING_GRID_LAYER);
+        if p.build.is_some() {
+            self.ensure_layer(super::CEILING_FRAME_LAYER);
+        }
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))
     }
@@ -786,6 +807,9 @@ impl crate::Drawing {
         self.regenerate_hvac(h, pieces, tags)?;
         self.ensure_layer(CEILING_LAYER);
         self.ensure_layer(CEILING_GRID_LAYER);
+        if p.build.is_some() {
+            self.ensure_layer(super::CEILING_FRAME_LAYER);
+        }
         Ok(())
     }
 
@@ -802,7 +826,7 @@ impl crate::Drawing {
         for e in store.iter() {
             let (EntityKind::Insert(i), Some(c)) = (&e.kind, ceiling_of(e)) else { continue };
             let Some(local) = world_to_block(i, p) else { continue };
-            if !point_in_polygon(&c.outline, local) {
+            if !c.tiled() || !point_in_polygon(&c.outline, local) {
                 continue;
             }
             if let Some(centre) = c.tile_centre(local) {

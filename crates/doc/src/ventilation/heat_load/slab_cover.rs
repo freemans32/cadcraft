@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{FloorOver, HeatLoadSettings, HeatRoof, Rooms, ValueSource};
 use crate::ventilation::slab::block_to_world;
-use crate::ventilation::{SlabKind, slab_of, slab_style_u};
-use crate::{Drawing, EntityKind, Handle, WallStyle};
+use crate::ventilation::{CeilingSupport, SlabKind, ceiling_of, middle_of, slab_of, slab_style_u};
+use crate::{ComponentFunction, Drawing, EntityKind, Handle, WallComponent, WallStyle};
 
 /// A room is looked at in this many points along each side of its box.
 const POINTS: usize = 24;
+/// The resistance of the still air on each side of a ceiling, m².K/W.
+const STILL_AIR: f64 = 0.10;
 
 /// A slab style that gave its U to the losses, and the area of rooms it was counted over.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,6 +65,40 @@ pub(crate) struct Slabs {
     levels: Vec<f64>,
 }
 
+/// Puts before the roof slabs the ceilings with an insulation of their own: under a roof space they are what the rooms lose through, under a roof slab whose
+/// layers are known the two add up. One under a floor changes nothing.
+fn insulated_ceilings(d: &Drawing, s: &HeatLoadSettings, slabs: &mut Vec<Slab>) {
+    let mut found = Vec::new();
+    for e in d.model.iter() {
+        let (EntityKind::Insert(i), Some(c)) = (&e.kind, ceiling_of(e)) else { continue };
+        let (r, Some(b)) = (c.study().r, &c.build) else { continue };
+        let outline: Vec<Vec2> = c.outline.iter().map(|q| block_to_world(i, *q)).collect();
+        let (Some(middle), true) = (middle_of(&outline), r > 0.0) else { continue };
+        let level_mm = d.level_elevation_mm(e);
+        let above = slabs
+            .iter()
+            .filter(|x| x.roof && x.level_mm >= level_mm - 1.0 && point_in_polygon(&x.outline, middle))
+            .min_by(|x, y| x.level_mm.total_cmp(&y.level_mm));
+        let under_roof = matches!(b.above.support, CeilingSupport::Trusses | CeilingSupport::Rafters) || s.roof != HeatRoof::None;
+        if above.is_none() && !under_roof {
+            continue;
+        }
+        let u = above.map_or(1.0 / (r + 2.0 * STILL_AIR), |x| 1.0 / (r + 1.0 / x.u));
+        let layer = WallComponent::new(b.insulation.label(), b.insulation_mm, ComponentFunction::Insulation);
+        let mut style = above.map_or_else(
+            || WallStyle { name: String::new(), description: String::new(), components: Vec::new(), default_height: 2500.0, glazed_above_mm: None },
+            |x| x.style.clone(),
+        );
+        style.name = c.name.clone();
+        style.components.push(layer);
+        let bounds = Bounds2::from_points(outline.iter().copied());
+        found.push(Slab { roof: true, outline, bounds, level_mm, style, u });
+    }
+    // Of two at the same level, the first is taken.
+    found.append(slabs);
+    *slabs = found;
+}
+
 impl Slabs {
     pub fn of(d: &Drawing, rooms: &Rooms, s: &HeatLoadSettings) -> Slabs {
         let mut slabs = Vec::new();
@@ -76,6 +112,7 @@ impl Slabs {
             let bounds = Bounds2::from_points(outline.iter().copied());
             slabs.push(Slab { roof, outline, bounds, level_mm: d.level_elevation_mm(e), style, u });
         }
+        insulated_ceilings(d, s, &mut slabs);
         let level = |h: Handle| d.entity(h).map_or(0.0, |e| d.level_elevation_mm(e));
         let levels: Vec<f64> = rooms.iter().map(|r| level(r.0)).collect();
         Slabs { slabs, levels }

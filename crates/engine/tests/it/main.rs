@@ -50,6 +50,7 @@ mod bsaveas_handles;
 mod bsaveas_source;
 mod burst;
 mod calibrate;
+mod ceiling;
 mod change_command;
 mod chprop_command;
 mod classic_array;

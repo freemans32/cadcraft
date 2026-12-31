@@ -53,6 +53,11 @@ fn face_mm(i: usize) -> f64 {
 }
 
 impl ColdPanel {
+    /// Whether `style` is a panel for a ceiling: one between two sheets, not one to walk on.
+    pub fn for_ceiling(style: &WallStyle) -> bool {
+        ColdPanel::of(style).is_some_and(|p| p.faces.iter().all(|f| *f < PANEL_SHEETS))
+    }
+
     /// The panel `style` is; `None` when its layers are not two faces around a foam.
     pub fn of(style: &WallStyle) -> Option<ColdPanel> {
         let [a, core, b] = style.components.as_slice() else { return None };

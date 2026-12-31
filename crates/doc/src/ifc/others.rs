@@ -190,7 +190,8 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
         cx.element(("IFCSHADINGDEVICE", ".LOUVER.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::ceiling_of(e) {
         let outline: Vec<Vec2> = p.outline.iter().map(|v| mm(*v)).collect();
-        let solids: Vec<usize> = cx.s.extruded_outline(&outline, &[], p.elevation_mm, CEILING_MM).into_iter().collect();
+        let solids: Vec<usize> =
+            cx.s.extruded_outline(&outline, &[], p.elevation_mm, p.build.as_ref().map_or(CEILING_MM, |b| b.lining_mm())).into_iter().collect();
         let kind = if p.lining.is_some() { ".CLADDING." } else { ".CEILING." };
         cx.element(("IFCCOVERING", kind, ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::roof_of(e) {

@@ -270,13 +270,34 @@ const HELPS: &[Help] = &[
         figures: &[("", corner_window)],
     },
     Help {
-        id: "Ceiling Grid",
+        id: "Ceiling",
         steps: &[
             "Click the corners of the room, then press Enter. Or choose Walls and click inside a room closed by walls, or Room or Object.",
-            "In Properties type the tile (600x600, 600x1200…) and the height of the false ceiling.",
+            "Kind chooses how it is made: tiles on a grid, plasterboard on furring, plasterboard on studs without hangers (corridors), panelling or plaster.",
+            "The hangers go on what is drawn above: roof trusses, joists, a slab, beams. Move or change it and they follow; under a roof space the insulation and its vapour barrier are added.",
+            "In Properties choose the boards, the insulation and the spacing. The load of a hanger and what is wrong are shown there; the Structure Takeoff counts everything.",
+            "For tiles, type the tile (600x600, 600x1200…) and the height of the false ceiling.",
             "The whole and cut tiles are counted in the Structure Takeoff; the tile centres are where a diffuser or a luminaire snaps.",
         ],
         figures: &[("", ceiling_grid)],
+    },
+    Help {
+        id: "Ceiling Casing",
+        steps: &[
+            "Click a duct that comes out under a ceiling of plasterboard: the casing takes its width and goes under it, with 50 mm round it.",
+            "Or choose Points, trace the lower part of the ceiling, press Enter and type how far it goes down.",
+            "The boards of its faces are counted in the Structure Takeoff. In Properties of the ceiling, a button takes the casings away.",
+        ],
+        figures: &[("", ceiling_casing)],
+    },
+    Help {
+        id: "Ceiling Hatch",
+        steps: &[
+            "Click on a ceiling where the hatch goes, one click for each. Size changes its side, 600 mm by default.",
+            "It is squared to the furring and counted in the Structure Takeoff.",
+            "In Properties of the ceiling, a button takes the hatches away.",
+        ],
+        figures: &[("", ceiling_hatch)],
     },
     Help {
         id: "Stair",
@@ -599,7 +620,7 @@ const HELPS: &[Help] = &[
             "Choose a kind of device (socket, switch, luminaire, distribution board…), then click where it goes; each click places one. At the command line you can type Name, Circuit, Power and Height first.",
             "Give each device its circuit, written board-circuit (TD1-C3): the board's name, a hyphen, the circuit's number. Devices with the same circuit name are on the same circuit.",
             "The power (W) is what the circuit carries; a luminaire's flux (lm) is what Check Lighting uses. A distribution board has a main breaker (A) and a size, and is the source of its circuits.",
-            "A ceiling light can snap to the centre of the ceiling tile it is on (Ceiling Snap, see Ceiling Grid). The address of a KNX or DALI device is written beside it.",
+            "A ceiling light can snap to the centre of the ceiling tile it is on (Ceiling Snap, see Ceiling). The address of a KNX or DALI device is written beside it.",
             "Everything can be changed later in Properties: name, circuit, power, height, address. Several selected devices change together.",
         ],
         figures: &[("", elec_device)],
@@ -1237,7 +1258,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 83);
+        assert_eq!(HELPS.len(), 85);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1507,6 +1528,29 @@ fn column_mark(p: &Painter, c: egui::Pos2, k: f32) {
         p.rect_filled(Rect::from_center_size(c + vec2(0.0, dy), vec2(2.0 * w, f)), 0.0, STEEL);
     }
     p.line_segment([c + vec2(0.0, -w), c + vec2(0.0, w)], Stroke::new(1.3, STEEL));
+}
+
+fn ceiling_casing(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let line = |pts: &[(f32, f32)], s: Stroke| p.add(egui::Shape::line(pts.iter().map(|q| at(q.0, q.1)).collect(), s));
+    p.line_segment([at(0.08, 0.16), at(0.92, 0.16)], Stroke::new(2.4, WALL));
+    line(&[(0.08, 0.42), (0.3, 0.42), (0.3, 0.8), (0.7, 0.8), (0.7, 0.42), (0.92, 0.42)], Stroke::new(2.0, Color32::WHITE));
+    for x in [0.18, 0.82] {
+        p.line_segment([at(x, 0.16), at(x, 0.4)], Stroke::new(1.0, GREY));
+    }
+    p.rect_stroke(Rect::from_min_max(at(0.38, 0.34), at(0.62, 0.7)), 0.0, Stroke::new(1.6, ZONE), egui::StrokeKind::Inside);
+}
+
+fn ceiling_hatch(p: &Painter, r: Rect) {
+    let at = fx(r);
+    p.rect_stroke(Rect::from_min_max(at(0.15, 0.12), at(0.85, 0.88)), 0.0, Stroke::new(1.4, WALL), egui::StrokeKind::Inside);
+    for i in 1..5 {
+        let y = 0.12 + 0.76 * i as f32 / 5.0;
+        p.line_segment([at(0.15, y), at(0.85, y)], Stroke::new(1.0, GREY));
+    }
+    let hatch = Rect::from_min_max(at(0.42, 0.44), at(0.56, 0.7));
+    p.rect_stroke(hatch, 0.0, Stroke::new(1.8, Color32::WHITE), egui::StrokeKind::Inside);
+    p.line_segment([hatch.left_top(), hatch.right_bottom()], Stroke::new(1.2, Color32::WHITE));
 }
 
 fn ceiling_grid(p: &Painter, r: Rect) {
@@ -2251,7 +2295,9 @@ mod coverage_tests {
             "Corner Window",
             "Distribute in a Space",
             "Points List",
-            "Ceiling Grid",
+            "Ceiling",
+            "Ceiling Casing",
+            "Ceiling Hatch",
             "Stair",
             "Lift",
             "Railing",

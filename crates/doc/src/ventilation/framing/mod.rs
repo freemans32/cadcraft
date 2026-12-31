@@ -364,6 +364,9 @@ pub struct FrameParams {
     pub cover: FrameCover,
     pub insulation_mm: f64,
     pub ceiling: bool,
+    /// The weight of the ceiling drawn under it with its insulation, kg/m²: it takes the place of the two above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_ceiling_kg_m2: Option<f64>,
     #[serde(default)]
     pub solar: bool,
     /// Ducts and units hung from the frame, kg/m².
@@ -427,6 +430,7 @@ impl FrameParams {
             ceiling: true,
             solar: false,
             hung_kg_m2: 0.0,
+            drawn_ceiling_kg_m2: None,
             fire_min: 0.0,
             seismic_zone: 2,
             soil: SoilClass::B,
@@ -521,7 +525,10 @@ impl FrameParams {
         if !(ok(self.altitude_m, 0.0, 2000.0) && ok(self.relief, 0.5, 2.0) && (1..=5).contains(&self.seismic_zone)) {
             return Err(invalid("The altitude is 0 to 2000 m, the relief 0.5 to 2 and the seismic zone 1 to 5."));
         }
-        if !(ok(self.insulation_mm, 0.0, 1000.0) && ok(self.hung_kg_m2, 0.0, 500.0) && ok(self.target, 0.3, 1.0))
+        if !(ok(self.insulation_mm, 0.0, 1000.0)
+            && ok(self.hung_kg_m2, 0.0, 500.0)
+            && self.drawn_ceiling_kg_m2.is_none_or(|kg| ok(kg, 0.0, 500.0))
+            && ok(self.target, 0.3, 1.0))
             || ![0.0, 15.0, 30.0].contains(&self.fire_min)
         {
             return Err(invalid(

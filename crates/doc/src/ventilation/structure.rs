@@ -834,6 +834,9 @@ pub struct StructTakeoff {
     /// What puts the sandwich panels of cold rooms together.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_parts: Vec<super::PanelPart>,
+    /// What keeps some of these parts from being counted, in English.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_notes: Vec<String>,
     /// The false ceilings, the stairs (how many, and how many risers they have) and the railings (how many, and how long they are, m).
     #[serde(default)]
     pub ceilings: Vec<CeilingQuantity>,
@@ -1175,7 +1178,10 @@ impl crate::Drawing {
                 }
             } else if let Some((c, f)) = super::ceiling_of(e).and_then(|c| c.lining.clone().map(|f| (c, f))) {
                 super::metalwork::add_quantities(&mut t.metalwork, f.quantities("Soffit", c.tiles().area_m2, 0.0));
+            } else if let Some(c) = super::ceiling_of(e).filter(|c| !c.tiled()) {
+                super::metalwork::add_quantities(&mut t.metalwork, c.build_quantities());
             } else if let Some(c) = super::ceiling_of(e) {
+                super::metalwork::add_quantities(&mut t.metalwork, c.build_quantities());
                 let n = c.tiles();
                 t.ceilings.push(CeilingQuantity {
                     name: c.name.clone(),
@@ -1218,7 +1224,8 @@ impl crate::Drawing {
                 t.pergolas.push(g.count());
             } else if let Some(p) = super::slab_of(e) {
                 let kind = p.kind.name().to_string();
-                let (area, volume, holes) = (p.area_m2(), p.volume_m3(), p.holes_area_m2());
+                super::metalwork::add_quantities(&mut t.metalwork, p.joist_quantities());
+                let (area, volume, holes) = (p.area_m2(), p.cast_m3(), p.holes_area_m2());
                 t.slab_area_m2 += area;
                 t.slab_volume_m3 += volume;
                 let style = p.style.as_ref().map(|s| s.name.clone()).unwrap_or_default();
@@ -1244,6 +1251,7 @@ impl crate::Drawing {
             }
         }
         t.panel_parts = self.panel_parts(space);
+        t.panel_notes = self.panel_notes(space, &t.panel_parts);
         // The sections in the order of the table, the slabs in the order of their kinds.
         let order = |q: &SectionQuantity| parse_section(&q.section).map(|s| (s.family, s.number));
         t.columns.sort_by_key(order);

@@ -1096,6 +1096,7 @@ impl Session {
         if uid.is_none_or(|u| self.state().is_ok_and(|st| st.uid == u)) {
             cmd::groups::after_command(self, before);
             cmd::arch::after_command(self, before);
+            cmd::ceiling::after_command(self, before);
             cmd::constraints::after_command(self, before, ok);
         }
         assoc::after_command_with_scale(self, before, uid, scale_xy.as_ref());

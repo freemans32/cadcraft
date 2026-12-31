@@ -7,6 +7,7 @@ use cadcraft_geom::{
 use serde::{Deserialize, Serialize};
 
 mod mline;
+pub(crate) use mline::clip_half_plane;
 pub use mline::*;
 
 /// Fields (`%<\AcVar Date>%` …) in text values.

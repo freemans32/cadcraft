@@ -16,6 +16,8 @@ pub const SLAB_ROOF_LAYER: &str = "A-ROOF-SLAB";
 pub const SLAB_FOUNDATION_LAYER: &str = "A-FNDN-SLAB";
 /// The layer of a slab's hatch.
 pub const SLAB_PATTERN_LAYER: &str = "A-SLAB-PATT";
+/// The layer of the joists of a floor.
+pub const SLAB_JOIST_LAYER: &str = "A-SLAB-JOIS";
 /// Most vertices of a slab's outline.
 pub const MAX_SLAB_VERTICES: usize = 256;
 /// Most openings (trémies) in one slab, and most vertices of one.
@@ -136,6 +138,9 @@ pub struct SlabParams {
     /// How the sandwich panels of a ceiling are laid; none for the other slabs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panels: Option<super::PanelLayout>,
+    /// The joists that carry it, and the blocks or the deck that go with them; none for a solid slab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joists: Option<super::SlabJoists>,
 }
 
 fn shown() -> bool {
@@ -178,6 +183,7 @@ impl SlabParams {
             style: None,
             overhang_mm: 0.0,
             panels: None,
+            joists: None,
         }
     }
 
@@ -229,6 +235,15 @@ impl SlabParams {
                 return Err(invalid("That ceiling has too many panels: use wider or longer ones."));
             }
         }
+        if let Some(j) = &self.joists {
+            j.validate()?;
+            if self.kind == SlabKind::Foundation {
+                return Err(invalid("A foundation slab has no joists."));
+            }
+            if self.thickness_mm < j.height_mm() - 0.5 {
+                return Err(invalid("The slab is thinner than its joists and what covers them."));
+            }
+        }
         if self.holes.len() > MAX_SLAB_HOLES {
             return Err(invalid(format!("A slab has at most {MAX_SLAB_HOLES} openings.")));
         }
@@ -250,6 +265,7 @@ impl SlabParams {
     pub fn set_style(&mut self, style: Option<crate::WallStyle>) {
         if let Some(st) = &style {
             self.thickness_mm = st.thickness();
+            self.joists = self.joists.filter(|j| j.height_mm() <= st.thickness() + 0.5);
             // A slab from before the faces shows its layers once it has some.
             if self.style.is_none() && self.pattern == super::slab_top::DIAGONAL {
                 self.pattern = super::SLAB_TOP.into();
@@ -372,6 +388,8 @@ impl SlabParams {
             pieces.extend(laid.joints.iter().copied().chain(tees).map(|(a, b)| HvacPiece { layer: SLAB_PATTERN_LAYER, kind: line_between(a, b) }));
             pieces.extend(laid.hangers.iter().map(|c| HvacPiece { layer: SLAB_PATTERN_LAYER, kind: super::part::circle((c.x, c.y), half) }));
         }
+        // The joists, seen through the floor.
+        pieces.extend(self.joist_lines().into_iter().map(|[a, b]| HvacPiece { layer: SLAB_JOIST_LAYER, kind: line_between(a, b) }));
         // The openings, with a cross through each, as they are drawn on a plan.
         for hole in &self.holes {
             let vertices: Vec<PolyVertex> = hole.iter().map(|p| PolyVertex { p: *p, bulge: 0.0, start_width: 0.0, end_width: 0.0 }).collect();
@@ -442,6 +460,7 @@ pub(super) fn slab_layer_color(name: &str) -> Option<cadcraft_color::Color> {
         SLAB_FLOOR_LAYER => Some(Color::True(Rgb(0xa0, 0xa8, 0xb4))),
         SLAB_ROOF_LAYER => Some(Color::True(Rgb(0xc0, 0x7a, 0x4a))),
         SLAB_FOUNDATION_LAYER => Some(Color::True(Rgb(0x7a, 0x70, 0x68))),
+        SLAB_JOIST_LAYER => Some(Color::True(Rgb(0x8a, 0x6a, 0x4a))),
         SLAB_PATTERN_LAYER => Some(Color::True(Rgb(0x6e, 0x76, 0x80))),
         _ => None,
     }

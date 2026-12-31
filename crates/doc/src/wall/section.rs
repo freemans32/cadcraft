@@ -270,7 +270,8 @@ impl Drawing {
                     pic.levels.push(p.elevation_mm);
                 }
                 for (x0, x1) in stretches {
-                    pic.rect(x0, x1, p.elevation_mm - p.thickness_mm, p.elevation_mm, true);
+                    pic.rect(x0, x1, p.elevation_mm - p.thickness_mm, p.elevation_mm, p.joists.is_none());
+                    section_joists(&mut pic, &cut, i, &p, (x0, x1));
                 }
             } else if let Some(s) = struct_of(e) {
                 let Some(sec) = s.profile() else { continue };
@@ -308,6 +309,10 @@ impl Drawing {
                 let stretches = cut.inside(&outline);
                 if !stretches.is_empty() {
                     pic.count.ceilings += 1;
+                }
+                if c.build.is_some() {
+                    section_ceiling(&mut pic, &cut, i, &c, &stretches);
+                    continue;
                 }
                 for (x0, x1) in stretches {
                     pic.rect(x0, x1, c.elevation_mm - 20.0, c.elevation_mm, false);
@@ -484,6 +489,71 @@ fn to_local(i: &Insert, p: Vec2) -> Vec2 {
 const SECTION_ROOF_THICKNESS_MM: f64 = 200.0;
 
 /// A roof frame: what the cut line goes through, filled, and when it goes across the building, the nearest truss, seen beyond it.
+/// The joists the cut goes across, under the topping or the deck of a floor.
+fn section_joists(pic: &mut Picture, cut: &Cut, i: &Insert, p: &crate::SlabParams, (from, to): (f64, f64)) {
+    let Some(j) = &p.joists else { return };
+    let low = p.elevation_mm - p.thickness_mm;
+    let half = pic.u(j.width_mm / 2.0);
+    // What is over the joists is solid.
+    pic.rect(from, to, low + j.depth_mm, p.elevation_mm, true);
+    for [a, b] in p.joist_lines() {
+        let (a, b) = (to_world(i, a), to_world(i, b));
+        let (da, db) = (cut.offset(a), cut.offset(b));
+        if (da > 0.0) == (db > 0.0) {
+            continue;
+        }
+        let at = cut.station(a.lerp(b, da / (da - db)));
+        // The joist of a block floor is under its blocks by the height of its heel, a wooden one goes up to the deck.
+        let top = if j.kind == crate::JoistKind::Timber { j.depth_mm } else { 50.0 };
+        if at - half >= from && at + half <= to {
+            pic.rect(at - half, at + half, low, low + top, true);
+        }
+    }
+}
+
+/// A ceiling cut through: its layers, the furring the cut goes across, the hangers near it and its lower parts.
+fn section_ceiling(pic: &mut Picture, cut: &Cut, i: &Insert, c: &crate::CeilingParams, stretches: &[(f64, f64)]) {
+    use crate::{CEILING_FRAME_LAYER, CEILING_LAYER, CeilingLayer};
+    let (w, k) = (c.works(), pic.u(1.0));
+    let lift = |x: f64| c.lift_mm(to_local(i, cut.a + cut.d * x));
+    for (from, to) in stretches {
+        let (la, lb) = (lift(*from), lift(*to));
+        for (what, z0, z1) in &w.layers {
+            let layer = if matches!(what, CeilingLayer::Boards | CeilingLayer::Vapour) { CEILING_LAYER } else { CEILING_FRAME_LAYER };
+            let at = |x: f64, z: f64| Vec2::new(x, z * k);
+            pic.line(layer, at(*from, z0 + la), at(*to, z0 + lb));
+            pic.line(layer, at(*from, z1 + la), at(*to, z1 + lb));
+        }
+    }
+    let plan = |v: cadcraft_geom::Vec3| to_world(i, v.xy() * k);
+    let within = |x: f64| stretches.iter().any(|(a, b)| x >= *a && x <= *b);
+    let (wide, high) = (w.member_mm.0 * k / 2.0, w.member_mm.1 / 2.0);
+    for (a, b) in &w.members {
+        let (da, db) = (cut.offset(plan(*a)), cut.offset(plan(*b)));
+        if (da > 0.0) == (db > 0.0) {
+            continue;
+        }
+        let t = da / (da - db);
+        let (at, z) = (cut.station(plan(*a + (*b - *a) * t)), a.z + (b.z - a.z) * t);
+        if within(at) {
+            pic.rect_on(CEILING_FRAME_LAYER, at - wide, at + wide, z - high, z + high);
+        }
+    }
+    // The hangers within half a spacing of the cut, as seen behind it.
+    for (a, b) in &w.hangers {
+        let at = cut.station(plan(*a));
+        if within(at) && cut.offset(plan(*a)).abs() <= 600.0 * k {
+            pic.line(CEILING_FRAME_LAYER, Vec2::new(at, a.z * k), Vec2::new(at, b.z * k));
+        }
+    }
+    for (ring, low, top) in &w.drops {
+        let world: Vec<Vec2> = ring.iter().map(|p| to_world(i, *p * k)).collect();
+        for (x0, x1) in cut.inside(&world) {
+            pic.rect_on(CEILING_LAYER, x0, x1, *low, *top);
+        }
+    }
+}
+
 fn section_frame(pic: &mut Picture, cut: &Cut, i: &Insert, f: &crate::FrameParams) {
     use crate::ventilation::FRAME_LAYER;
     let (k, long) = (pic.u(1.0), cut.len);

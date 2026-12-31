@@ -29,6 +29,7 @@ pub(crate) mod objects;
 mod pipesizes;
 pub(crate) mod plumbing;
 pub(crate) use frameprops::write_note as write_frame_note;
+mod ceilprops;
 mod railprops;
 mod sprinklers;
 mod trimprops;

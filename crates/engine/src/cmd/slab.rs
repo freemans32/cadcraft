@@ -1,7 +1,7 @@
 //! Slabs in plan: SLABADD draws a floor, roof or foundation slab over a closed outline (points, or a closed
 //! polyline), SLABEDIT changes slabs already drawn.
 
-use cadcraft_doc::{Handle, HvacUnits, MAX_SLAB_VERTICES, SlabKind, SlabParams, WallStyle, WallUnits, slab_of};
+use cadcraft_doc::{Handle, HvacUnits, JoistKind, MAX_SLAB_VERTICES, SlabJoists, SlabKind, SlabParams, WallStyle, WallUnits, slab_of};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -56,14 +56,14 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(
                 "{points (3 or more) | handle (closed polyline) | inside ([x, y]: a point in a room closed by walls, the slab takes the room's outline), kind?: floor|roof|foundation, name?, style? (SLABSTYLEEDIT: its layers give the thickness), thickness? (mm, without a style), \
                  overhang? (mm, a roof slab only: how far it stands out beyond the outline all round, 0 to 5000, default the last one used or 0), elevation? (m, the top), \
-                 pattern? (what it shows: TOP, the default, the face of its top layer; or TILES, BOARDS, CONCRETE, GRAVEL, STRIPS, CARPET, SHEET, a hatch name; empty for none), labelHeight? (mm), text? (a free text written on it, e.g. \"Balcony\"), details? (false: the name, thickness and elevation are not written)} → {handle, area (m²), volume (m³)}",
+                 pattern? (what it shows: TOP, the default, the face of its top layer; or TILES, BOARDS, CONCRETE, GRAVEL, STRIPS, CARPET, SHEET, a hatch name; empty for none), labelHeight? (mm), joists? (none|concrete|clay|polystyrene: joists and blocks of that kind|timber), joistDepth? (mm: the blocks, or the wooden joists), joistSpacing? (mm), joistWidth? (mm), joistTop? (mm: the topping or the deck), joistAngle? (degrees; null: the short way), text? (a free text written on it, e.g. \"Balcony\"), details? (false: the name, thickness and elevation are not written)} → {handle, area (m²), volume (m³)}",
             )
             .interactive(|s| Ok(Box::new(SlabAddM::new(s)))),
         CommandSpec::new("slabedit", "Edit Slab", run_slabedit).params(
             "{handle | handles, kind?, name?, style? (a slab style, \"\" for none), thickness? (mm, a slab without a style), overhang? (mm, a roof slab), elevation? (m), pattern? (as SLABADD), \
              panelWidth? (mm: a ceiling of sandwich panels, laid out from then on), panelLength? (mm: the longest one, Ts carry the ends of shorter ones), \
              panelAngle? (degrees: the way they run), panelShift? (mm left out of the first one), hangerSpacing? (mm between the hangers of a T), slope? (per cent, 0 for flat), slopeDirection? (degrees: where it falls), \
-             hole? ([[x, y]…], 3 or more: an opening (trémie) in the slab), riserHoles? (true: the shaft of every riser inside the slab becomes an opening), \
+             joists?, joistDepth?, joistSpacing?, joistWidth?, joistTop?, joistAngle? (as SLABADD), hole? ([[x, y]…], 3 or more: an opening (trémie) in the slab), riserHoles? (true: the shaft of every riser inside the slab becomes an opening), \
              clearHoles? (true: no opening any more), text? (a free text written on it, \"\" for none), details? (false: the name, thickness and elevation are not written)} → {changed, holes}",
         ),
         CommandSpec::new("slabhole", "Slab Opening", run_slabhole)
@@ -131,6 +131,11 @@ fn kind_param(cmd: &str, p: &Value) -> Result<Option<SlabKind>> {
     }
 }
 
+/// Whether slab style `name` is a sandwich panel for a ceiling: its slab is a roof one, whose panels are laid and counted.
+fn for_ceiling(s: &Session, name: &str) -> bool {
+    !name.is_empty() && s.doc().ok().and_then(|d| styles::named(d, name).ok()).is_some_and(|st| cadcraft_doc::ColdPanel::for_ceiling(&st))
+}
+
 /// A new slab over `outline`, with the hatch scale of the drawing's patterns.
 fn new_slab(s: &Session, last: &SlabLastUsed, outline: Vec<Vec2>) -> Result<SlabParams> {
     let d = s.doc()?;
@@ -151,7 +156,7 @@ fn new_slab(s: &Session, last: &SlabLastUsed, outline: Vec<Vec2>) -> Result<Slab
 }
 
 fn add_slab(s: &mut Session, common: cadcraft_doc::Common, p: SlabParams) -> Result<(Handle, f64, f64)> {
-    let (area, volume) = (p.area_m2(), p.volume_m3());
+    let (area, volume) = (p.area_m2(), p.cast_m3());
     let space = s.space();
     let d = s.doc_mut()?;
     let style = p.style.clone();
@@ -188,6 +193,9 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
     if !last.style.is_empty() && last.thickness_mm.is_some() {
         return Err(bad(CMD, STYLED));
     }
+    if p.get("kind").is_none() && for_ceiling(s, &last.style) {
+        last.kind = SlabKind::Roof;
+    }
     let overhang = overhang_param(CMD, p)?;
     if overhang.is_some_and(|o| o > 0.0) && last.kind != SlabKind::Roof {
         return Err(bad(CMD, ROOF_ONLY));
@@ -206,6 +214,7 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(pat) = p.get("pattern").and_then(Value::as_str) {
         slab.pattern = pat.to_string();
     }
+    change_joists(CMD, p, &mut slab)?;
     slab.label_height_mm = number(CMD, p, "labelHeight", 1.0)?.unwrap_or(slab.label_height_mm);
     let (h, area, volume) = add_slab(s, s.current_common(), slab)?;
     if last.kind == SlabKind::Roof {
@@ -277,6 +286,38 @@ fn panel_layout(p: &Value, sp: &mut SlabParams) -> Result<()> {
     Ok(())
 }
 
+/// What `p` says of the joists of slab `sp`, whose thickness follows them.
+fn change_joists(cmd: &str, p: &Value, sp: &mut SlabParams) -> Result<()> {
+    const KEYS: [&str; 5] = ["joistDepth", "joistSpacing", "joistWidth", "joistTop", "joistAngle"];
+    let mut now = match str_param(p, "joists").map(str::trim) {
+        Some("none" | "") => {
+            sp.joists = None;
+            return Ok(());
+        }
+        Some(t) => {
+            let k = JoistKind::parse(t).ok_or_else(|| bad(cmd, "`joists` is one of none, concrete, clay, polystyrene, timber"))?;
+            sp.joists.filter(|j| j.kind == k).or(Some(SlabJoists::usual(k)))
+        }
+        None => sp.joists,
+    };
+    if !KEYS.iter().any(|k| p.get(k).is_some()) && now == sp.joists {
+        return Ok(());
+    }
+    let Some(j) = &mut now else { return Err(bad(cmd, "the slab has no joists: choose them with `joists` first")) };
+    for (key, v) in
+        [("joistDepth", &mut j.depth_mm), ("joistSpacing", &mut j.spacing_mm), ("joistWidth", &mut j.width_mm), ("joistTop", &mut j.top_mm)]
+    {
+        *v = number(cmd, p, key, 0.0)?.unwrap_or(*v);
+    }
+    match p.get("joistAngle") {
+        None => {}
+        Some(Value::Null) => j.angle_deg = None,
+        Some(v) => j.angle_deg = Some(v.as_f64().filter(|a| a.is_finite()).ok_or_else(|| bad(cmd, "`joistAngle` must be a number"))?),
+    }
+    sp.set_joists(now);
+    Ok(())
+}
+
 /// Whether a slab is a ceiling of sandwich panels.
 fn is_panel_ceiling(p: &SlabParams) -> bool {
     p.kind == SlabKind::Roof && p.style.as_ref().is_some_and(|s| cadcraft_doc::ColdPanel::of(s).is_some())
@@ -325,6 +366,9 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         sp.kind = kind.unwrap_or(sp.kind);
         if let Some(st) = &style {
             sp.set_style(st.clone());
+            if kind.is_none() && st.as_ref().is_some_and(cadcraft_doc::ColdPanel::for_ceiling) {
+                sp.kind = SlabKind::Roof;
+            }
         }
         if thickness.is_some() && sp.style.is_some() {
             return Err(other(STYLED));
@@ -341,6 +385,7 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         sp.slope_pct = slope.unwrap_or(sp.slope_pct);
         sp.slope_direction_deg = slope_direction.unwrap_or(sp.slope_direction_deg);
         panel_layout(p, &mut sp)?;
+        change_joists(CMD, p, &mut sp)?;
         if clear {
             sp.holes.clear();
         }
@@ -639,7 +684,12 @@ impl SlabAddM {
                     self.last.style.clear();
                 } else {
                     match styles::named(s.doc()?, t) {
-                        Ok(st) => self.last.style = st.name,
+                        Ok(st) => {
+                            if cadcraft_doc::ColdPanel::for_ceiling(&st) {
+                                self.last.kind = SlabKind::Roof;
+                            }
+                            self.last.style = st.name;
+                        }
                         Err(_) => {
                             let names: Vec<String> = s.doc()?.available_slab_styles().into_iter().map(|st| st.name).collect();
                             s.echo(format!("Slab styles: {}", names.join(", ")));

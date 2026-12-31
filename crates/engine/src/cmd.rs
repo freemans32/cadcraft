@@ -67,6 +67,7 @@ mod riser;
 mod pv;
 mod roof;
 mod roofedge;
+pub(crate) mod ceiling;
 mod sanitary;
 pub(crate) mod scope;
 mod section;
@@ -409,6 +410,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(level::specs());
         v.extend(north::specs());
         v.extend(design::specs());
+        v.extend(ceiling::specs());
         v.extend(railing::specs());
         v.extend(walkway::specs());
         v.extend(elevator::specs());
