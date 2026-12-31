@@ -38,7 +38,7 @@ Les deux se suivent. Changer la forme, la pente, le débord ou la hauteur du toi
 
 ## Pente et débord par côté
 
-Dans Propriétés, « Côté par côté » : chaque bord d'où part une pente a la sienne, chaque bord a son débord ; une case vidée reprend la valeur du toit. En commande : `sides: [{edge, pitch, overhang}]`. Toutes les pentes partent des murs, à la même hauteur : la plus raide pousse le faîtage vers l'autre côté.
+Dans Propriétés, « Côté par côté » : chaque bord d'où part une pente a la sienne, chaque bord a son débord ; une case vidée reprend la valeur du toit. En commande : `sides: [{edge, pitch, overhang}]`. Toutes les pentes partent des murs, à la même hauteur : la plus raide pousse le faîtage vers l'autre côté. Au même débord, son bord bas est aussi plus bas : la gouttière de chaque côté reste de niveau, et Propriétés donne le débord qui remet les deux bords à la même hauteur.
 
 Une charpente a la même pente des deux côtés : elle ne se pose pas sous un toit dissymétrique, et une charpente déjà là garde sa forme (c'est dit). Un débord propre à un côté ne change pas la charpente : ses chevrons gardent le débord général.
 

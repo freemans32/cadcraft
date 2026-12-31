@@ -172,7 +172,27 @@ pub struct StructParams {
     /// section keeps that face on the line; `None`, drawn by its axis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_edge: Option<f64>,
+    /// How much higher the far end of a beam is than its start, mm (lower when negative).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rise_mm: f64,
+    /// A steel plate at each end of a beam, or at the foot and the head of a column: its thickness, mm; 0 without.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub plate_mm: f64,
+    /// The side of the triangular gussets under the ends of a beam, or round the foot of a column, mm; 0 without.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gusset_mm: f64,
 }
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// How far the plate of a column goes beyond its section on each side, that of a beam above and under it, and the thickness of a gusset, mm.
+const FOOT_PLATE_BEYOND_MM: f64 = 80.0;
+const END_PLATE_BEYOND_MM: f64 = 40.0;
+const GUSSET_THICK_MM: f64 = 10.0;
+/// The bolts of a plate.
+const PLATE_BOLTS: usize = 4;
 
 fn yes() -> bool {
     true
@@ -204,6 +224,9 @@ impl StructParams {
             label_height_mm: default_label_mm(),
             units,
             kept_edge: None,
+            rise_mm: 0.0,
+            plate_mm: 0.0,
+            gusset_mm: 0.0,
         }
     }
 
@@ -222,6 +245,9 @@ impl StructParams {
             label_height_mm: default_label_mm(),
             units,
             kept_edge: None,
+            rise_mm: 0.0,
+            plate_mm: 0.0,
+            gusset_mm: 0.0,
         }
     }
 
@@ -261,6 +287,12 @@ impl StructParams {
         if !(self.elevation_mm.is_finite() && self.elevation_mm.abs() <= MAX_STRUCT_MM) {
             return Err(invalid(format!("An elevation is within {MAX_STRUCT_MM} mm of the drawing's zero.")));
         }
+        if !(0.0..=100.0).contains(&self.plate_mm) || !(0.0..=1000.0).contains(&self.gusset_mm) {
+            return Err(invalid("A plate is 0 to 100 mm thick, and a gusset 0 to 1000 mm long."));
+        }
+        if self.concrete().is_some() && (self.plate_mm > 0.0 || self.gusset_mm > 0.0) {
+            return Err(invalid("Only a steel column or beam has plates and gussets."));
+        }
         match self.kind {
             StructKind::Column => {
                 if !(self.height_mm.is_finite() && (10.0..=MAX_STRUCT_MM).contains(&self.height_mm)) {
@@ -276,6 +308,9 @@ impl StructParams {
                 if !trims.iter().all(|t| t.is_finite() && *t >= 0.0) || trims.iter().sum::<f64>() >= mm {
                     return Err(invalid("A beam's two cut ends leave something of it."));
                 }
+                if !(self.rise_mm.is_finite() && self.rise_mm.abs() <= 3.0 * mm) {
+                    return Err(invalid("A beam rises at most three times its length in plan."));
+                }
             }
         }
         Ok(())
@@ -286,11 +321,103 @@ impl StructParams {
         self.length * self.units.mm_per_unit
     }
 
+    /// The length of a beam along its slope, mm.
+    pub fn true_length_mm(&self) -> f64 {
+        self.length_mm().hypot(self.rise_mm)
+    }
+
+    /// The underside of a beam at the share `t` of its length, mm; it is measured square to the floor.
+    pub fn low_at_mm(&self, t: f64) -> f64 {
+        self.elevation_mm + self.rise_mm * t.clamp(0.0, 1.0)
+    }
+
+    /// The height of a beam measured square to the floor: more than its section's when it slopes, mm.
+    pub fn upright_mm(&self) -> f64 {
+        let k = if self.length_mm() > 0.0 { self.true_length_mm() / self.length_mm() } else { 1.0 };
+        self.profile().map_or(0.0, |s| s.h_mm) * k
+    }
+
+    /// The plates and the gussets, in the block's own axes, millimetres, heights above the drawing's zero.
+    pub fn fittings(&self) -> super::Metalwork {
+        use super::{WorkFill, WorkFinish, WorkRole};
+        use cadcraft_geom::Vec3;
+        let mut w = super::Metalwork::default();
+        let Some(s) = self.profile().filter(|s| s.steel.is_some()) else { return w };
+        let mut add = |ring: Vec<Vec3>, thick: f64, role| w.plate(ring, thick, WorkFill::Solid, role, WorkFinish::Steel);
+        let (b, g) = (s.b_mm / 2.0, self.gusset_mm);
+        match self.kind {
+            StructKind::Column => {
+                let (x, y) = (b + FOOT_PLATE_BEYOND_MM, s.h_mm / 2.0 + FOOT_PLATE_BEYOND_MM);
+                let foot = self.elevation_mm + self.plate_mm;
+                if self.plate_mm > 0.0 {
+                    for z in [foot, self.elevation_mm + self.height_mm] {
+                        add([(-x, -y), (x, -y), (x, y), (-x, y)].map(|(i, j)| Vec3::new(i, j, z)).to_vec(), self.plate_mm, WorkRole::Foot);
+                    }
+                }
+                if g > 0.0 {
+                    // One against the middle of each flange.
+                    for way in [-1.0, 1.0] {
+                        let (face, half) = (way * s.h_mm / 2.0, GUSSET_THICK_MM / 2.0);
+                        let ring = vec![Vec3::new(half, face, foot), Vec3::new(half, face + way * g, foot), Vec3::new(half, face, foot + g)];
+                        add(ring, GUSSET_THICK_MM, WorkRole::Brace);
+                    }
+                }
+            }
+            StructKind::Beam => {
+                let long = self.length_mm();
+                let tall = self.upright_mm();
+                for (x, into) in [(self.trim_start_mm, 1.0), (long - self.trim_end_mm, -1.0)] {
+                    let low = |x: f64| self.low_at_mm(x / long);
+                    if self.plate_mm > 0.0 {
+                        let (z0, z1) = (low(x) - END_PLATE_BEYOND_MM - g, low(x) + tall + END_PLATE_BEYOND_MM);
+                        add([(-b, z0), (b, z0), (b, z1), (-b, z1)].map(|(y, z)| Vec3::new(x, y, z)).to_vec(), self.plate_mm, WorkRole::Foot);
+                    }
+                    if g > 0.0 {
+                        let (half, far) = (GUSSET_THICK_MM / 2.0, x + into * g);
+                        add(
+                            vec![Vec3::new(x, half, low(x)), Vec3::new(far, half, low(far)), Vec3::new(x, half, low(x) - g)],
+                            GUSSET_THICK_MM,
+                            WorkRole::Brace,
+                        );
+                    }
+                }
+            }
+        }
+        w
+    }
+
+    /// The plates, their bolts or anchors, and the gussets, for the takeoff.
+    pub fn fitting_quantities(&self) -> Vec<super::WorkQuantity> {
+        use super::{WorkQuantity, WorkRole};
+        let w = self.fittings();
+        let (object, bolt) = match self.kind {
+            StructKind::Column => ("Column", "Anchor or bolt of a plate"),
+            StructKind::Beam => ("Beam", "Bolt of an end plate"),
+        };
+        let mut out = Vec::new();
+        for p in &w.plates {
+            let side = |k: usize| (p.outline[k + 1] - p.outline[k]).len();
+            let (item, size, area) = if p.role == WorkRole::Foot {
+                ("Steel plate", format!("{:.0}x{:.0}x{:.0} mm", side(0), side(1), p.thick_mm), side(0) * side(1))
+            } else {
+                ("Gusset", format!("{0:.0}x{0:.0}x{1:.0} mm", self.gusset_mm, p.thick_mm), self.gusset_mm * self.gusset_mm / 2.0)
+            };
+            let mass = area / 1.0e6 * p.thick_mm * super::takeoff::STEEL_KG_PER_M2_MM;
+            let line = WorkQuantity { count: Some(1), mass_kg: Some(mass), ..WorkQuantity::new(object, item, size) };
+            super::metalwork::add_quantities(&mut out, vec![line]);
+        }
+        let plates = w.count(WorkRole::Foot);
+        if plates > 0 {
+            out.push(WorkQuantity { count: Some(plates * PLATE_BOLTS), ..WorkQuantity::new(object, bolt, "M16") });
+        }
+        out
+    }
+
     /// The top of a beam, mm (its underside and the section's height); a column's top (its foot and its height).
     pub fn top_mm(&self) -> f64 {
         match self.kind {
             StructKind::Column => self.elevation_mm + self.height_mm,
-            StructKind::Beam => self.elevation_mm + self.profile().map_or(0.0, |s| s.h_mm),
+            StructKind::Beam => self.elevation_mm.max(self.elevation_mm + self.rise_mm) + self.upright_mm(),
         }
     }
 
@@ -298,7 +425,7 @@ impl StructParams {
     pub fn mass_kg(&self) -> f64 {
         let metres = match self.kind {
             StructKind::Column => self.height_mm / 1000.0,
-            StructKind::Beam => self.length_mm() / 1000.0,
+            StructKind::Beam => self.true_length_mm() / 1000.0,
         };
         self.profile().map_or(0.0, |s| s.kg_m * metres)
     }
@@ -309,6 +436,9 @@ impl StructParams {
         let head = [self.name.trim(), section.as_str()].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" ");
         match self.kind {
             StructKind::Column => format!("{head} h={:.2} m ({:+.2} m)", self.height_mm / 1000.0, self.elevation_mm / 1000.0),
+            StructKind::Beam if self.rise_mm != 0.0 => {
+                format!("{head} ({:+.2} / {:+.2} m)", self.elevation_mm / 1000.0, (self.elevation_mm + self.rise_mm) / 1000.0)
+            }
             StructKind::Beam => format!("{head} ({:+.2} m)", self.elevation_mm / 1000.0),
         }
     }
@@ -370,6 +500,10 @@ impl StructParams {
         let text = if self.show_label { self.label_text() } else { String::new() };
         match self.kind {
             StructKind::Column => {
+                if let Some(p) = self.fittings().plates.first().filter(|_| self.plate_mm > 0.0) {
+                    let ring: Vec<(f64, f64)> = p.outline.iter().map(|v| (u(v.x), u(v.y))).collect();
+                    pieces.push(HvacPiece { layer, kind: poly(&ring, true) });
+                }
                 if let Some(c) = prof.concrete {
                     // A concrete column: its outline (a rectangle or a circle) and the two diagonals, as a plan draws it.
                     let (hx, hy) = (u(c.width_mm / 2.0), u(c.height_mm / 2.0));
@@ -402,6 +536,13 @@ impl StructParams {
                 let (x0, x1) = (u(self.trim_start_mm), self.length - u(self.trim_end_mm));
                 let half = u(prof.b_mm / 2.0);
                 pieces.push(HvacPiece { layer, kind: poly(&[(x0, -half), (x1, -half), (x1, half), (x0, half)], true) });
+                for p in &self.fittings().plates {
+                    let (a, b) = (p.outline[0], p.outline[1]);
+                    // An end plate is seen on its edge, a gusset is under the beam.
+                    if (a.y - b.y).abs() > 1.0 {
+                        pieces.push(HvacPiece { layer, kind: line((u(a.x), u(a.y) * 1.15), (u(b.x), u(b.y) * 1.15)) });
+                    }
+                }
                 // The web seen from above, two lines along the beam, when the flange is wider than it (a steel beam only).
                 let web = u(prof.steel.map_or(prof.b_mm, |s| s.tw_mm) / 2.0);
                 if prof.steel.is_some() && web < half * 0.9 {
@@ -432,7 +573,7 @@ impl StructParams {
     }
 }
 
-fn solid_hatch(pts: &[(f64, f64)]) -> Hatch {
+pub(super) fn solid_hatch(pts: &[(f64, f64)]) -> Hatch {
     Hatch {
         pattern: "SOLID".into(),
         solid: true,
@@ -1159,8 +1300,9 @@ impl crate::Drawing {
             if let Some(o) = struct_of(e) {
                 let (list, metres) = match o.kind {
                     StructKind::Column => (&mut t.columns, o.height_mm / 1000.0),
-                    StructKind::Beam => (&mut t.beams, o.length_mm() / 1000.0),
+                    StructKind::Beam => (&mut t.beams, o.true_length_mm() / 1000.0),
                 };
+                super::metalwork::add_quantities(&mut t.metalwork, o.fitting_quantities());
                 let mass = o.mass_kg();
                 // A concrete section is counted in m³ (its mass is only its volume by the density), a steel one in kg.
                 let volume = o.concrete().map_or(0.0, |c| c.area_m2() * metres);
@@ -1214,6 +1356,7 @@ impl crate::Drawing {
                 t.roof_area_m2 += n.area_m2;
                 super::metalwork::add_quantities(&mut t.metalwork, r.trim_quantities());
             } else if let Some(c) = super::curtain_of(e) {
+                super::metalwork::add_quantities(&mut t.metalwork, c.quantities());
                 let n = c.count();
                 t.curtain_walls += 1;
                 t.curtain_panels += n.panels;

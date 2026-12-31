@@ -1,6 +1,6 @@
 //! Curtain walls in plan: CURTAINADD draws a glazed façade along a path, CURTAINEDIT changes the ones already drawn.
 
-use cadcraft_doc::{CurtainParams, Handle, HvacUnits, curtain_of};
+use cadcraft_doc::{CurtainFill, CurtainGlazing, CurtainParams, Handle, HvacUnits, curtain_of};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
@@ -14,19 +14,100 @@ const MAX_POINTS: usize = cadcraft_doc::MAX_DESIGN_VERTICES;
 
 use super::structure::RunJust;
 
+/// What a curtain wall is made of, as CURTAINADD and CURTAINEDIT take it.
+macro_rules! grid_doc {
+    () => {
+        "bays? ([mm]: the width of each module from the start, the next ones even; [] for all even), \
+         transoms? (a number: so many, the first at the height of a sill; [mm]: their heights over the foot; null: one every `transom`), \
+         panels? ([{bay?, row?, fill: glazed|solid|window|door}], bay from 1 at the first point, row from 1 at the foot, all of them without it; a door takes the foot of its module), \
+         glazing? (clear|tinted|opal|mirror), colour? (\"#rrggbb\": the frame and the solid panels), outsideRight? (outside, where the doors open, is on the right of the points as they run; default the left)"
+    };
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("curtainadd", "Curtain Wall", run_curtainadd)
             .menu(&["Draw", "Architecture", "Curtain Wall"])
             .params(
-                "{points (2 or more), height? (mm, default 3000), panel? (mm: the mullions, default 1500), transom? (mm: the transoms, default 1200), depth? (mm: the frame, default 100), \
-                 elevation? (m: the foot), name?, labelHeight? (mm), justification? (center|left|right: the points are the middle of the frame, its left face or its right face as it runs)} → {handle, panels, mullions, transoms, area (m²), length (m)}",
+                concat!(
+                    "{points (2 or more), height? (mm, default 3000), panel? (mm: the widest a module is, default 1500), transom? (mm: the transoms, default 1200), depth? (mm: the frame, default 100), ",
+                    grid_doc!(),
+                    ", elevation? (m: the foot), name?, labelHeight? (mm), justification? (center|left|right: the points are the middle of the frame, its left face or its right face as it runs)} \
+                     → {handle, panels, mullions, transoms, area (m²), glazedArea, solidArea (m²), doors, windows, length (m), warnings}"
+                ),
             )
             .interactive(|s| Ok(Box::new(CurtainAddM::new(s)))),
         CommandSpec::new("curtainedit", "Edit Curtain Wall", run_curtainedit).params(
-            "{handle | handles: curtain walls, name?, height?, panel?, transom?, depth?, elevation? (m), showLabel?} → {changed}",
+            concat!("{handle | handles: curtain walls, name?, height?, panel?, transom?, depth?, ", grid_doc!(), ", elevation? (m), showLabel?} → {changed}"),
         ),
     ]
+}
+
+/// Puts what `p` says of the sizes and the grid in `c`.
+fn set_grid(cmd: &'static str, p: &Value, c: &mut CurtainParams) -> Result<()> {
+    let list = |key: &str| -> Result<Option<Vec<f64>>> {
+        let Some(v) = p.get(key).and_then(Value::as_array) else { return Ok(None) };
+        if v.len() > 5000 {
+            return Err(bad(cmd, format!("`{key}` is too long")));
+        }
+        v.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>().map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is a list of sizes in mm")))
+    };
+    c.height_mm = number(cmd, p, "height")?.unwrap_or(c.height_mm);
+    c.panel_mm = number(cmd, p, "panel")?.unwrap_or(c.panel_mm);
+    if let Some(v) = number(cmd, p, "transom")? {
+        // Their spacing typed takes the place of the heights set before.
+        (c.transom_mm, c.transoms_mm) = (v, None);
+    }
+    c.depth_mm = number(cmd, p, "depth")?.unwrap_or(c.depth_mm);
+    c.elevation_mm = number(cmd, p, "elevation")?.map_or(c.elevation_mm, |m| m * 1000.0);
+    c.outside_right = flag(cmd, p, "outsideRight")?.unwrap_or(c.outside_right);
+    c.colour = super::roofedge::colour(cmd, p, "colour")?.unwrap_or_else(|| c.colour.clone());
+    if let Some(t) = str_param(p, "glazing") {
+        c.glazing = CurtainGlazing::parse(t).ok_or_else(|| bad(cmd, "`glazing` is clear, tinted, opal or mirror"))?;
+    }
+    if let Some(w) = list("bays")? {
+        c.bays_mm = w;
+    } else if p.get("bays").is_some() {
+        return Err(bad(cmd, "`bays` is a list of widths in mm"));
+    }
+    match p.get("transoms") {
+        None => {}
+        Some(Value::Null) => c.transoms_mm = None,
+        Some(Value::Array(_)) => c.transoms_mm = list("transoms")?,
+        Some(v) => {
+            let n = v
+                .as_f64()
+                .filter(|n| (0.0..=40.0).contains(n) && n.fract() == 0.0)
+                .ok_or_else(|| bad(cmd, "`transoms` is how many there are, 0 to 40, or the list of their heights in mm"))?;
+            c.transoms_mm = Some(c.shared_transoms(n as usize));
+        }
+    }
+    c.validate().map_err(doc_err)?;
+    let Some(panels) = p.get("panels") else { return Ok(()) };
+    let panels = panels.as_array().filter(|a| a.len() <= 5000).ok_or_else(|| bad(cmd, "`panels` is a list of {bay, row, fill}"))?;
+    let (bays, rows) = (c.modules().len(), c.levels().len() + 1);
+    for one in panels {
+        let fill =
+            str_param(one, "fill").and_then(CurtainFill::parse).ok_or_else(|| bad(cmd, "the `fill` of a panel is glazed, solid, window or door"))?;
+        let place = |key: &str, most: usize| -> Result<std::ops::Range<usize>> {
+            match one.get(key) {
+                None | Some(Value::Null) => Ok(0..most),
+                Some(v) => match v.as_u64().and_then(|v| usize::try_from(v).ok()).filter(|v| (1..=most).contains(v)) {
+                    Some(v) => Ok(v - 1..v),
+                    None => Err(bad(cmd, format!("`{key}` of a panel is 1 to {most}"))),
+                },
+            }
+        };
+        let (over, up) = (place("bay", bays)?, place("row", rows)?);
+        let up = if fill == CurtainFill::Door { 0..1 } else { up };
+        if over.len() * up.len() + c.cells.len() > 10_000 {
+            return Err(bad(cmd, "too many panels are set one by one"));
+        }
+        for (bay, row) in over.flat_map(|b| up.clone().map(move |r| (b, r))) {
+            c.set_cell(bay, row, fill);
+        }
+    }
+    c.validate().map_err(doc_err)
 }
 
 /// The path of a curtain wall `depth_mm` deep whose points clicked are the line `just` says: its middle, its corners at the corners of
@@ -63,16 +144,16 @@ fn run_curtainadd(s: &mut Session, p: &Value) -> Result<Value> {
         None => next_name(s, "MR", |e| curtain_of(e).is_some())?,
     };
     let mut c = CurtainParams::new(&name, path, HvacUnits::of(s.doc()?));
-    c.height_mm = number(CMD, p, "height")?.unwrap_or(s.last_used.design.curtain_height_mm);
-    c.panel_mm = number(CMD, p, "panel")?.unwrap_or(c.panel_mm);
-    c.transom_mm = number(CMD, p, "transom")?.unwrap_or(c.transom_mm);
-    c.depth_mm = number(CMD, p, "depth")?.unwrap_or(c.depth_mm);
-    c.elevation_mm = number(CMD, p, "elevation")?.map_or(0.0, |m| m * 1000.0);
+    c.height_mm = s.last_used.design.curtain_height_mm;
     c.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(c.label_height_mm);
     let just = RunJust::param(CMD, p)?.unwrap_or_default();
-    c.path = justified(s, &c.path, just, c.depth_mm)?;
+    // The line the modules are measured on is the middle of the frame.
+    c.path = justified(s, &c.path, just, number(CMD, p, "depth")?.unwrap_or(c.depth_mm))?;
+    set_grid(CMD, p, &mut c)?;
+    let warnings = c.warnings();
     let (h, n, length) = add_curtain(s, c)?;
-    Ok(json!({ "handle": h.hex(), "panels": n.panels, "mullions": n.mullions, "transoms": n.transoms, "area": n.area_m2, "length": length }))
+    Ok(json!({ "handle": h.hex(), "panels": n.panels, "mullions": n.mullions, "transoms": n.transoms, "area": n.area_m2, "glazedArea": n.glazed_m2,
+        "solidArea": n.solid_m2, "doors": n.doors, "windows": n.windows, "length": length, "warnings": warnings }))
 }
 
 fn run_curtainedit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -81,19 +162,13 @@ fn run_curtainedit(s: &mut Session, p: &Value) -> Result<Value> {
     if hs.is_empty() || hs.len() > MAX_OBJECTS {
         return Err(bad(CMD, format!("select 1 to {MAX_OBJECTS} curtain walls")));
     }
-    let (height, panel, transom, depth) = (number(CMD, p, "height")?, number(CMD, p, "panel")?, number(CMD, p, "transom")?, number(CMD, p, "depth")?);
-    let elevation = number(CMD, p, "elevation")?.map(|m| m * 1000.0);
     let show = flag(CMD, p, "showLabel")?;
     let name = str_param(p, "name").map(|n| n.trim().to_string());
     let mut next: Vec<(Handle, CurtainParams)> = Vec::with_capacity(hs.len());
     for h in &hs {
         let e = s.doc()?.entity(*h).ok_or_else(|| other("Cannot find that object."))?;
         let mut c = curtain_of(e).ok_or_else(|| other("Select curtain walls only."))?;
-        c.height_mm = height.unwrap_or(c.height_mm);
-        c.panel_mm = panel.unwrap_or(c.panel_mm);
-        c.transom_mm = transom.unwrap_or(c.transom_mm);
-        c.depth_mm = depth.unwrap_or(c.depth_mm);
-        c.elevation_mm = elevation.unwrap_or(c.elevation_mm);
+        set_grid(CMD, p, &mut c)?;
         c.show_label = show.unwrap_or(c.show_label);
         if let Some(n) = &name {
             c.name = n.clone();

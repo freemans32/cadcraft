@@ -1748,13 +1748,23 @@ menu	View	视图
 	It is squared to the furring and counted in the Structure Takeoff.	检修口与龙骨对齐，并计入结构工程量。
 	In Properties of the ceiling, a button takes the hatches away.	在吊顶的“特性”中，一个按钮可删除检修口。
 	Ceiling	吊顶
+	Rail Support	槽钢支架
+	Edit Rail Support	编辑槽钢支架
+	Before the first point, Mount chooses rods, rails, wall brackets or a frame on the floor; Span, Levels, Height and Distance set the sizes.	在第一点之前，Mount 可选择吊杆、槽钢吊柱、墙面托臂或落地框架；Span、Levels、Height 和 Distance 设置尺寸。
+	Click the middle of the first support, on the runs it holds, then the last one: those between are set out evenly. Enter after the first point lays one alone.	单击第一个支架的中点（在其承托的管线上），再单击最后一个：中间的支架均匀布置。第一点后按 Enter 只放置一个。
+	The load of each level is read from the ducts and the pipes that lie on it, full of water, and the lightest rail that carries it is chosen. Without an altitude, a run lies on the lowest level.	每层的荷载取自其上的风管和充满水的管道，并选择能承受该荷载的最轻槽钢。没有标高的管线放在最低一层。
+	In Properties choose a rail yourself, two back to back, the slot, the end caps, the rods, the corner brackets with 2 + 2 or 1 + 1 holes, or type the load. A cable tray is not weighed: type its load.	在特性中可自行选择槽钢、双拼、开口方向、端盖、吊杆、2 + 2 孔或 1 + 1 孔角码，或输入荷载。桥架不计重量：请输入其荷载。
+	HVAC Quantities counts the metres and the weight of rail, the rods, the nuts, the washers, the brackets, the bolts, the plates, the anchors and the caps.	暖通工程量统计槽钢的长度和重量、吊杆、螺母、垫片、角码、螺栓、底板、锚栓和端盖。
+	Only the rail is checked. The rods, the plugs, the brackets and the frame are to be checked with the maker.	仅校核槽钢。吊杆、膨胀螺栓、角码和框架须与制造商核对。
+	In Properties set the widest module, or the width of the first modules one by one, and how many transoms there are or their heights.	在“特性”中设置最大分格宽度，或逐个设置前几个分格的宽度，以及横框的数量或高度。
+	Under Panel by panel, click a panel to make it glazed, solid, an opening light or a door. A mullion stands at each corner.	在“逐块面板”下，单击面板可将其设为玻璃、实心板、开启扇或门。每个转角处都有一根竖框。
+	Choose the glass (clear, tinted, milky white or mirror), the colour of the frame and the side that is outside, where the doors open.	选择玻璃（透明、着色、乳白或镜面）、框架颜色以及室外一侧，门朝该侧开启。
+	The Structure Takeoff counts everything: glass, solid panels, doors, opening lights, mullions, transoms, caps, seals, blocks and brackets. The thickness of the glass and of the frame is not checked.	结构算量统计全部构件：玻璃、实心板、门、开启扇、竖框、横框、扣盖、密封条、垫块和连接件。不校核玻璃和框架的厚度。
 	Railing	栏杆
 	Roof	屋顶
 	Edit Roof	编辑屋顶
 	Curtain Wall	幕墙
 	Edit Curtain Wall	编辑幕墙
-	Mullion spacing (mm)	竖框间距 (mm)
-	Transom spacing (mm)	横框间距 (mm)
 	Frame depth (mm)	框架厚度 (mm)
 	Panels	面板
 	Edit Design Object	编辑设计对象
@@ -2000,8 +2010,6 @@ menu	View	视图
 	In Properties type the rise from floor to floor, the largest riser, the tread and the width: the number of risers follows.	在特性中输入层高、最大踢面高、踏面宽和梯段宽度：踏步数随之得出。
 	The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).	标签会说明楼梯是否舒适：两倍踢面高加踏面宽在 600 至 650 mm 之间（Blondel 公式）。
 	Click the points of the façade, then press Enter. The Height option sets its height.	点击立面上的点，然后按 Enter。“高度”选项设置其高度。
-	In Properties type the spacing of the mullions and of the transoms, and the depth of the frame.	在特性中输入竖框和横框的间距以及框架厚度。
-	The panels, the mullions, the transoms and the area are counted in the Structure Takeoff.	面板、竖框、横框和面积计入结构统计。
 	Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.	点击屋顶的角点，然后按 Enter。或选择“墙体”并点击墙体围合的房间内部。
 	Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.	用选项选择单坡、双坡或四坡以及坡度（度）；屋脊沿第一条边。
 	The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.	标签给出屋顶顶部标高。在特性中可更改类型、坡度、屋脊方向和檐口高度。

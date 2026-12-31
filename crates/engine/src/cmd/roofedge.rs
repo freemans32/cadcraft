@@ -38,7 +38,7 @@ macro_rules! trim_doc {
 }
 pub(super) use trim_doc;
 
-fn colour(cmd: &str, p: &Value, key: &str) -> Result<Option<String>> {
+pub(super) fn colour(cmd: &str, p: &Value, key: &str) -> Result<Option<String>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v.as_str().and_then(hex_colour).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is a colour such as \"#a9b2b6\""))),

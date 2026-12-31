@@ -297,7 +297,12 @@ fn named_networks_with_their_styles_and_a_legend_survive_dxf_and_dwg() {
     let p = PipeParams {
         leg: PipeLeg::Supply,
         network: "Réseau toiture".into(),
-        supports: Some(cadcraft_doc::RunSupports { kind: cadcraft_doc::SupportKind::Clamp, spacing_mm: Some(1200.0), flip: false }),
+        supports: Some(cadcraft_doc::RunSupports {
+            kind: cadcraft_doc::SupportKind::Clamp,
+            spacing_mm: Some(1200.0),
+            flip: false,
+            rail: Some(cadcraft_doc::RailPick { size: None, double: true }),
+        }),
         ..PipeParams::new(PipeService::ChilledWater, 65.0, HvacUnits::default())
     };
     d.add_pipe(&Space::Model, Common::default(), p, Vec2::new(0.0, 0.0), Vec2::new(5000.0, 0.0)).unwrap();

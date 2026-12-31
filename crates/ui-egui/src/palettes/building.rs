@@ -1481,6 +1481,18 @@ fn tool_sections(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
 
 /// The row of the stands of the units on a roof.
 fn stand_row(ui: &mut egui::Ui) -> Option<&'static str> {
+    if row_tip(
+        ui,
+        crate::i18n::t("Rail Support"),
+        crate::i18n::t(
+            "Click the first support on the runs, then the last: a row of supports of slotted rail, hung, on the wall or on the floor, on one or more levels. The rail is chosen for what lies on it, and every piece is counted in the quantities.",
+        ),
+        Some("Rail Support"),
+        false,
+        thumbs::paint_rail_support,
+    ) {
+        return Some("railsupportadd");
+    }
     let tip = crate::i18n::t(
         "Select the outdoor units, the air handling units or the tanks laid on a roof, then Enter: each is put on a stand, on feet for a flat roof, or made for the slope of a pitched one. It follows the unit and is counted in the quantities.",
     );

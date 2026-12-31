@@ -161,6 +161,9 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
     } else if let Some(p) = crate::walk_of(e) {
         let solids = work_solids(cx, &p.metalwork(), i);
         cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::rack_of(e) {
+        let solids = work_solids(cx, &p.metalwork(), i);
+        cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::frame_of(e) {
         let (sx, sy) = (i.scale.x.signum(), i.scale.y.signum());
         let flip = |v: Vec3| Vec3::new(v.x * sx, v.y * sy, v.z);
@@ -170,10 +173,7 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
         }
         cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.TRUSS.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::curtain_of(e) {
-        let middle = p.elevation_mm + p.height_mm / 2.0;
-        let solids: Vec<usize> =
-            along(&p.path).into_iter().filter_map(|(a, b)| cx.s.run_solid(a, b, middle, None, (p.depth_mm, p.height_mm))).collect();
-        cx.element(("IFCCURTAINWALL", "$", ""), &p.name, h, layer, &solids)
+        curtain(cx, &p, h, layer, &|v| mm(v / p.units.mm_per_unit))
     } else if let Some(p) = crate::pergola_of(e) {
         // Its own coordinates are millimetres, those of the building's file; a mirrored one has its depth on the other side.
         let flip = |v: Vec2| Vec2::new(v.x * i.scale.x.signum(), v.y * i.scale.y.signum());
@@ -270,6 +270,32 @@ fn roof_edges(cx: &mut Ctx, p: &crate::RoofParams, roof: usize, i: &crate::Inser
             (("IFCCOVERING", ".CLADDING."), named("soffit"), soffits),
         ],
     );
+}
+
+/// A curtain wall: its frame, and each panel, door and opening light as a part of it. `at` places its millimetres.
+fn curtain(cx: &mut Ctx, p: &crate::CurtainParams, h: Handle, layer: &str, at: &dyn Fn(Vec2) -> Vec2) -> Option<usize> {
+    use crate::ventilation::{CURTAIN_BAR_MM, CURTAIN_GLASS_MM, CURTAIN_SOLID_MM, CurtainFill};
+    let (w, foot) = (p.build(), p.elevation_mm);
+    let mut frame: Vec<usize> = w.mullions.iter().filter_map(|m| cx.s.extruded_outline(&p.mullion_ring(m).map(at), &[], foot, p.height_mm)).collect();
+    frame.extend(w.rails.iter().filter_map(|r| cx.s.run_solid(at(r.a), at(r.b), foot + r.z_mm, None, (p.depth_mm, CURTAIN_BAR_MM))));
+    let whole = cx.element(("IFCCURTAINWALL", "$", ""), &p.name, h, layer, &frame)?;
+    let parts: Vec<_> = w
+        .panels
+        .iter()
+        .map(|q| {
+            let (class, thick) = match q.fill {
+                CurtainFill::Glazed => (("IFCPLATE", ".CURTAIN_PANEL."), CURTAIN_GLASS_MM),
+                CurtainFill::Solid => (("IFCPLATE", ".CURTAIN_PANEL."), CURTAIN_SOLID_MM),
+                CurtainFill::Window => (("IFCWINDOW", "$,$,.WINDOW.,.SINGLE_PANEL.,$"), CURTAIN_GLASS_MM),
+                CurtainFill::Door => (("IFCDOOR", "$,$,.DOOR.,.SINGLE_SWING_LEFT.,$"), CURTAIN_GLASS_MM),
+            };
+            let what = if q.fill == CurtainFill::Glazed { p.glazing.label() } else { q.fill.label() };
+            let solid = cx.s.run_solid(at(q.a), at(q.b), foot + (q.z0_mm + q.z1_mm) / 2.0, None, (thick, q.z1_mm - q.z0_mm));
+            (class, format!("{} {}.{} {what}", p.name, q.bay + 1, q.row + 1), solid.into_iter().collect())
+        })
+        .collect();
+    cx.parts_of(whole, h, layer, &parts);
+    Some(whole)
 }
 
 /// The section of a sheet `thick` mm thick bent along `line`.

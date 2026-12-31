@@ -155,6 +155,9 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if let Some(r) = rail_of(e) {
             return super::railprops::section(ui, sel, &r, bad);
         }
+        if let Some(r) = cadcraft_doc::rack_of(e) {
+            return super::rackprops::section(ui, sel, &r, bad);
+        }
         if let Some(w) = cadcraft_doc::walk_of(e) {
             return super::walkprops::section(ui, sel, &w, bad);
         }
@@ -165,7 +168,7 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
             return super::frameprops::section(ui, sel, &f, bad);
         }
         if let Some(c) = cadcraft_doc::curtain_of(e) {
-            return curtain_section(ui, sel, &c, bad);
+            return super::curtainprops::section(ui, sel, &c, bad);
         }
         if let Some(r) = cadcraft_doc::roof_of(e) {
             return roof_section(ui, sel, &r, bad);
@@ -1097,25 +1100,6 @@ fn pv_strings(ui: &mut egui::Ui, d: &Drawing, h: &str, f: &cadcraft_doc::PvArray
     });
 }
 
-/// The Properties group of a curtain wall: name, height, spacing of mullions and transoms, depth, foot, with its length, panels and area.
-fn curtain_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CurtainParams, bad: &mut Option<String>) -> Action {
-    let ids = handles(sel);
-    let mut action: Action = None;
-    group(ui, "Curtain Wall");
-    const CMD: &str = "curtainedit";
-    elec_text(ui, CMD, "Tag", "name", &ids, vec![c.name.clone()], &mut action);
-    elec_number(ui, (CMD, "Height (mm)", "height", false), &ids, vec![Some(c.height_mm)], bad, &mut action);
-    elec_number(ui, (CMD, "Mullion spacing (mm)", "panel", false), &ids, vec![Some(c.panel_mm)], bad, &mut action);
-    elec_number(ui, (CMD, "Transom spacing (mm)", "transom", false), &ids, vec![Some(c.transom_mm)], bad, &mut action);
-    elec_number(ui, (CMD, "Frame depth (mm)", "depth", false), &ids, vec![Some(c.depth_mm)], bad, &mut action);
-    elec_number(ui, (CMD, "Elevation (m)", "elevation", true), &ids, vec![Some(c.elevation_mm / 1000.0)], bad, &mut action);
-    let n = c.count();
-    lengths::shown(ui, "Length (m)", c.length_mm());
-    prop_row(ui, "Panels", |ui| read_only(ui, &n.panels.to_string()));
-    prop_row(ui, "Area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
-    action
-}
-
 /// The Properties group of a pergola: name, sizes, posts, blades and how far they are open, with its area.
 fn pergola_section(ui: &mut egui::Ui, sel: &[Handle], g: &cadcraft_doc::PergolaParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
@@ -1173,10 +1157,20 @@ fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructP
         None => ("Elevation (m)", "elevation"),
     };
     elec_number(ui, ("structedit", label, key, false), &ids, ss.iter().map(|p| Some(p.elevation_mm / 1000.0)).collect(), bad, &mut action);
+    let mut mm = |ui: &mut egui::Ui, label: &str, key: &str, value: fn(&cadcraft_doc::StructParams) -> f64, action: &mut Action| {
+        elec_number(ui, ("structedit", label, key, false), &ids, ss.iter().map(|p| Some(value(p))).collect(), bad, action);
+    };
+    if kind == Some(StructKind::Beam) {
+        mm(ui, "Rise to the far end (mm)", "rise", |p| p.rise_mm, &mut action);
+    }
+    if ss.iter().all(|p| p.concrete().is_none()) {
+        mm(ui, "Plate at each end (mm, 0 for none)", "plate", |p| p.plate_mm, &mut action);
+        mm(ui, "Gussets (mm, 0 for none)", "gusset", |p| p.gusset_mm, &mut action);
+    }
     if let [p] = ss {
         lengths::shown(ui, "Top (m)", p.top_mm());
         if p.kind == StructKind::Beam {
-            lengths::shown(ui, "Length (m)", p.length_mm());
+            lengths::shown(ui, "Length (m)", p.true_length_mm());
         }
         prop_row(ui, "Mass (kg)", |ui| read_only(ui, &format!("{:.1}", p.mass_kg())));
     } else {
@@ -1342,6 +1336,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || cadcraft_doc::iso_view_of(e).is_some()
             || rail_of(e).is_some()
             || cadcraft_doc::walk_of(e).is_some()
+            || cadcraft_doc::rack_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
             || cadcraft_doc::pergola_of(e).is_some()
             || cadcraft_doc::frame_of(e).is_some()

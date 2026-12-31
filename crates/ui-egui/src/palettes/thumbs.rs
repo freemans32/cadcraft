@@ -299,6 +299,20 @@ pub(super) fn paint_supports(p: &Painter, r: Rect) {
     }
 }
 
+/// A rail on two rods with a duct and a pipe on it, seen from the front.
+pub(super) fn paint_rail_support(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for y in [9.0, 19.0] {
+        t.rect(2.0, y, 20.0, 2.5, t.acc);
+    }
+    for x in [4.5, 19.5] {
+        t.l((x, 2.0), (x, 23.0), t.acc);
+    }
+    t.l((2.0, 2.0), (22.0, 2.0), t.base);
+    t.rect(7.0, 13.0, 9.0, 6.0, t.base);
+    t.rect(9.0, 5.5, 3.5, 3.5, t.base);
+}
+
 /// A unit on a frame with its feet.
 pub(super) fn paint_stand(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

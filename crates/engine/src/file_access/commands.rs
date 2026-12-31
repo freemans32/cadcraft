@@ -130,6 +130,8 @@ pub const NO_FILES: &[&str] = &[
     "altitudefill",
     "stand",
     "supports",
+    "railsupportadd",
+    "railsupportedit",
     "wallholes",
     "phaseexisting",
     "phasedemolish",

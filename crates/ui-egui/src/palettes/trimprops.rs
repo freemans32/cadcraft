@@ -11,7 +11,7 @@ use super::{edit_field, prop_row, read_only};
 const CMD: &str = "roofedit";
 
 /// A row with a colour: its picker and its code. The object changes once, when the pointer is let go.
-fn colour_row(ui: &mut egui::Ui, (cmd, label, key): (&'static str, &str, &str), ids: &[String], now: &str, action: &mut Action) {
+pub(super) fn colour_row(ui: &mut egui::Ui, (cmd, label, key): (&'static str, &str, &str), ids: &[String], now: &str, action: &mut Action) {
     let mut set = |c: String| *action = Some((cmd, json!({ "handles": ids, key: c })));
     prop_row(ui, label, |ui| {
         let id = ui.scope_id().with(("trim_colour", key, ids));
@@ -107,6 +107,14 @@ fn sides(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, a: &mut Action) {
     let t = &r.trim.clone().unwrap_or_default();
     egui::CollapsingHeader::new(crate::tl!("Side by side")).id_salt(("roof_sides", ids)).show(ui, |ui| {
         let works = r.works();
+        for (edge, mm) in r.uneven_edges() {
+            let text = crate::tf!(
+                "Side {n} is not level with the next one at the corner: an overhang of {mm} mm would level them.",
+                n = edge + 1,
+                mm = format!("{mm:.0}")
+            );
+            ui.colored_label(crate::theme::Tokens::get().warn, format!("⚠ {text}"));
+        }
         for (edge, kind, len) in r.sides() {
             let what = match kind {
                 RoofEdge::Low => "low edge",

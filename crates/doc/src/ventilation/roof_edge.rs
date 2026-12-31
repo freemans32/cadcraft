@@ -648,6 +648,21 @@ impl RoofParams {
         out
     }
 
+    /// The low edges that are not level with those they meet at a corner, for their own pitch or overhang, each with the overhang that would level it, mm.
+    pub fn uneven_edges(&self) -> Vec<(usize, f64)> {
+        let sides = self.roof_sides();
+        let low = |edge: usize| sides.iter().any(|s| s.edge == edge && s.kind == RoofEdge::Low);
+        let (n, usual) = (self.outline.len(), self.overhang_mm * self.pitch_deg.to_radians().tan());
+        sides
+            .iter()
+            .filter(|s| low(s.edge) && (low((s.edge + 1) % n) || low((s.edge + n - 1) % n)))
+            .filter_map(|s| {
+                let slope = self.pitch_of(s.edge)?.to_radians().tan();
+                ((self.overhang_of(s.edge) * slope - usual).abs() > 10.0).then(|| (s.edge, usual / slope))
+            })
+            .collect()
+    }
+
     /// The gutters, the downpipes, the boards and the soffit: none for a roof without trim.
     pub fn works(&self) -> RoofWorks {
         let mut w = RoofWorks::default();
@@ -781,7 +796,13 @@ impl RoofParams {
             let place = |t: f64| {
                 let p = s.a.lerp(s.b, t);
                 let on = if g.shape == GutterShape::OnSlope { p + s.out * gutter_width(g.shape, girth) } else { p + s.out * board };
-                on.to3(self.surface(&terms, if g.shape == GutterShape::OnSlope { on } else { p }).0)
+                let q = if g.shape == GutterShape::OnSlope { on } else { p };
+                // Along a low edge it is level, at the height of its own slope: a steeper one next to it goes lower at the corner.
+                let z = match terms.get(s.plane).filter(|_| s.kind == RoofEdge::Low) {
+                    Some((up, c)) => up.dot(q / self.units.mm_per_unit) + c,
+                    None => self.surface(&terms, q).0,
+                };
+                on.to3(z)
             };
             w.gutters.push(GutterRun {
                 edge: s.edge,
@@ -978,6 +999,20 @@ mod tests {
         let r = roof(RoofKind::Hip, 12000.0, 8000.0);
         let w = r.works();
         assert!((w.gutters[0].m2_per_pipe * w.pipes.len() as f64 - r.count().plan_m2).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_gutter_stays_level_beside_a_steeper_slope_and_the_overhang_that_levels_the_edges_is_given() {
+        let mut r = roof(RoofKind::Hip, 8000.0, 6000.0);
+        assert!(r.uneven_edges().is_empty());
+        r.own_sides = vec![crate::ventilation::OwnSide { edge: 1, pitch_deg: Some(60.0), overhang_mm: None }];
+        let w = r.works();
+        assert!(w.gutters.len() == 4 && w.gutters.iter().all(|g| (g.a.z - g.b.z).abs() < 1e-6), "{:?}", w.gutters);
+        let uneven = r.uneven_edges();
+        assert!(uneven.len() == 1 && uneven[0].0 == 1 && uneven[0].1 < r.overhang_mm, "{uneven:?}");
+        r.own_sides[0].overhang_mm = Some(uneven[0].1);
+        let w = r.works();
+        assert!(r.uneven_edges().is_empty() && w.gutters.iter().all(|g| (g.a.z - w.gutters[0].a.z).abs() < 1.0), "{:?}", w.gutters);
     }
 
     #[test]
