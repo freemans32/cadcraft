@@ -12,6 +12,7 @@ mod steel;
 #[cfg(test)]
 mod tests;
 mod timber;
+mod valley;
 
 use std::collections::BTreeMap;
 
@@ -30,6 +31,7 @@ pub(crate) use pieces::add_line as add_frame_line;
 pub use pieces::{FramePiece, FrameQuantity};
 use timber::Section;
 pub use timber::{Section as FrameSection, SectionForm as FrameSectionForm};
+pub use valley::FrameWing;
 
 /// The registered application name and format of a roof frame's data.
 pub const FRAME_APP: &str = "CADCRAFT_ROOFFRAME";
@@ -321,6 +323,9 @@ pub struct FrameParams {
     pub valley: FrameValley,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valley_pitch_deg: Option<f64>,
+    /// The wing that runs onto this frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wing: Option<FrameWing>,
     /// The height of a steel truss over its posts, between the axes of its chords, mm.
     #[serde(default = "default_truss_height_mm")]
     pub truss_height_mm: f64,
@@ -397,6 +402,7 @@ impl FrameParams {
             gable_mm: 400.0,
             valley: FrameValley::None,
             valley_pitch_deg: None,
+            wing: None,
             truss_height_mm: default_truss_height_mm(),
             elevation_mm: 2700.0,
             eaves_mm: 2700.0,
@@ -445,7 +451,7 @@ impl FrameParams {
         (self.hipped, self.by_hand) = (self.hipped && model == FrameModel::Traditional, Vec::new());
         self.sections.clear();
         if !model.takes_valley() {
-            self.valley = FrameValley::None;
+            (self.valley, self.wing) = (FrameValley::None, None);
         }
         if model.steel() != was_steel {
             // A shed has no ceiling under its roof, and little insulation.
@@ -492,6 +498,10 @@ impl FrameParams {
         if self.valley != FrameValley::None && (!self.model.takes_valley() || self.hipped || !self.valley_pitch_deg.is_none_or(|v| ok(v, 12.0, 60.0)))
         {
             return Err(invalid("Only a truss with purlins and two slopes runs onto another roof, whose slope is 12 to 60°."));
+        }
+        let carried = |w: &FrameWing| self.model.takes_valley() && ok(w.span_mm, 1000.0, 25_000.0) && ok(w.pitch_deg, 12.0, 60.0) && w.purlins <= 15;
+        if !self.wing.as_ref().is_none_or(carried) {
+            return Err(invalid("Only a truss with purlins and two or four slopes carries a wing, 1 to 25 m wide with a slope of 12 to 60°."));
         }
         if self.hipped && (self.model != FrameModel::Traditional || self.length_mm < self.span_mm + 1000.0) {
             return Err(invalid("Four slopes need traditional trusses and a length at least 1 m more than the span."));

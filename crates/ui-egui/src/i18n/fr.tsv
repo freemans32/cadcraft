@@ -2458,7 +2458,106 @@ echo	Roof frame {name}: {n} trusses, the most used section at {p} %	Charpente {n
 	Only steel sheet goes from purlin to purlin: another covering needs its own support.	Seul le bac acier va de panne en panne : une autre couverture demande son propre support.
 	The posts of a portal push outwards at their feet: the footings or a tie in the ground have to hold them.	Les poteaux d'un portique poussent vers l'extérieur au pied : les massifs ou un tirant au sol doivent les retenir.
 	These posts are held at their feet: the footings take their bending.	Ces poteaux sont encastrés au pied : les massifs reprennent leur flexion.
-	Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.	Là où il se prolonge sur le toit voisin, les chevrons de ce toit le portent et la neige s'accumule dans les noues : vérifiez-les à cet endroit.
+	The next roof carries the end of this one: its own frame counts it when it says which wing it carries. A roof without a frame here has to be checked apart.	Le toit voisin porte le bout de celui-ci : sa charpente en tient compte quand elle indique l'aile qu'elle porte. Un toit sans charpente à cet endroit est à vérifier à part.
+	Sized under the wing it carries, where the snow gathers: away from the wing, smaller sections may do.	Dimensionnée sous l'aile qu'elle porte, là où la neige s'accumule : loin de l'aile, des sections plus petites peuvent suffire.
+	Span of the wing it carries (mm, 0: none)	Portée de l'aile portée (mm, 0 : aucune)
+	Slope of that wing (°)	Pente de cette aile (°)
+	Purlins on each slope of that wing	Pannes par versant de cette aile
+	Only a truss with purlins and two or four slopes carries a wing, 1 to 25 m wide with a slope of 12 to 60°.	Seule une ferme avec pannes, à deux ou quatre versants, porte une aile de 1 à 25 m de large et de 12 à 60° de pente.
+	A colour is written #rrggbb.	Une couleur s'écrit #rrvvbb.
+	A covered side of a roof is not usable.	Un côté couvert du toit n'est pas utilisable.
+	A downpipe is 40 to 300 mm across.	Une descente fait de 40 à 300 mm de large.
+	A fascia board is 80 to 600 mm high.	Une planche de rive fait de 80 à 600 mm de haut.
+	A roof frame is already under this roof.	Une charpente est déjà sous ce toit.
+	A side of a roof has at most 20 downpipes, each at a distance from its left end.	Un côté de toit a au plus 20 descentes, chacune à une distance de son bout gauche.
+	A soffit board is 50 to 600 mm wide.	Une lame de sous-face fait de 50 à 600 mm de large.
+	Add a roof frame under it	Ajouter une charpente dessous
+	Air through the soffit	Aération de la sous-face
+	Along the slope	Selon la pente
+	Aluminium strips	Lames aluminium
+	Board colour	Couleur des planches
+	Board material	Matière des planches
+	Boards from the edge to the wall	Lames du bord vers le mur
+	Both ends and the middle	Aux deux bouts et au milieu
+	Cast iron foot	Dauphin en fonte
+	Choose the material of the soffit	Choisissez la matière de la sous-face
+	Continuous grille	Grille continue
+	Downpipe	Descente
+	Downpipe collar	Collier de descente
+	Downpipe elbow	Coude de descente
+	Downpipes	Descentes
+	Downpipes at (m from the left)	Descentes à (m depuis la gauche)
+	Downpipes placed	Descentes posées
+	Fascia Boards	Planches de rive
+	Fascia and verge boards	Planches de rive et de pignon
+	Fascia board	Planche de rive
+	Foot of the downpipes (m)	Pied des descentes (m)
+	Girth of the gutter (mm, 0: automatic)	Développé de la gouttière (mm, 0 : automatique)
+	Girths placed (mm)	Développés posés (mm)
+	Gutter	Gouttière
+	Gutter bracket	Crochet de gouttière
+	Gutter colour	Couleur de la gouttière
+	Gutter corner	Angle de gouttière
+	Gutter end cap	Fond de gouttière
+	Gutter material	Matière de la gouttière
+	Gutters	Gouttières
+	Gutters and Downpipes	Gouttières et descentes
+	Half-round	Demi-ronde
+	Height of the boards (mm)	Hauteur des planches (mm)
+	Lacquered aluminium	Aluminium laqué
+	Lacquered steel	Acier laqué
+	Laid on the slope	Rampante, sur le toit
+	Moulded	Moulurée
+	Natural zinc	Zinc naturel
+	One at each end	Une à chaque bout
+	One on the left	Une à gauche
+	One on the right	Une à droite
+	PVC boards	Lambris PVC
+	Painted panels	Panneaux peints
+	Painted wood	Bois à peindre
+	Perforated boards	Lames perforées
+	Pre-weathered zinc	Zinc prépatiné
+	Roof per downpipe (m²)	Toit par descente (m²)
+	Seen from outside. Emptied, the distances are chosen again.	Vu de l'extérieur. Videz le champ pour laisser l'outil choisir.
+	Shape of the gutter	Forme de la gouttière
+	Side by side	Côté par côté
+	Side {n}: {what}, {len} m	Côté {n} : {what}, {len} m
+	Size of the downpipes (mm, 0: automatic)	Taille des descentes (mm, 0 : automatique)
+	Soffit	Sous-face
+	Soffit boards	Lames de sous-face
+	Soffit colour	Couleur de la sous-face
+	Soffit material	Matière de la sous-face
+	Soffit under the Overhang	Sous-face du débord
+	Specify first corner of the soffit	Spécifiez le premier angle de la sous-face
+	Square	Carrée
+	Square downpipes	Descentes carrées
+	Stained wood	Bois lasuré
+	The foot of the downpipes is not at a usable height.	Le pied des descentes n'est pas à une hauteur utilisable.
+	The girth of a gutter is 150 to 1000 mm.	Le développé d'une gouttière est de 150 à 1000 mm.
+	The roof has no overhang: there is nothing to close.	Le toit n'a pas de débord : il n'y a rien à fermer.
+	Too small for the water it takes: a larger size, or more downpipes.	Trop petit pour l'eau reçue : prenez une taille au-dessus, ou plus de descentes.
+	Under the verges too	Sous les pignons aussi
+	Vent grille	Grille d'aération
+	Verge board	Planche de pignon
+	Way of the boards (°)	Sens des lames (°)
+	Width of the boards (mm)	Largeur des lames (mm)
+	Wood boards	Lambris bois
+	at an angle	en biais
+	high edge	bord haut
+	low edge	bas de pente
+	verge	pignon
+echo	Roof frame {name}: the ridge has turned, draw the frame again	Charpente {name} : le faîtage a tourné, redessinez la charpente
+echo	Roof frame {name} cannot follow its roof: {e}	La charpente {name} ne peut pas suivre son toit : {e}
+echo	Roof frame {name}: follows its roof, {p} % of its strength used	Charpente {name} : suit son toit, sollicitée à {p} %
+echo	Roof frame {name}: now carries the wing, {p} % of its strength used	Charpente {name} : porte maintenant l'aile, sollicitée à {p} %
+echo	Roof frame {name}: no longer carries a wing, {p} % of its strength used	Charpente {name} : ne porte plus d'aile, sollicitée à {p} %
+echo	Soffit {name}: {a} m², underside at {z} m	Sous-face {name} : {a} m², dessous à {z} m
+echo	Current settings: Material = {kind}, Underside = {z} m	Réglages actuels : Matière = {kind}, Dessous = {z} m
+	The gutters, their downpipes and the fascia boards come by themselves, sized from the area of roof they drain. With an overhang, the soffit closes it.	Les gouttières, leurs descentes et les planches de rive se posent toutes seules, à la taille de la surface de toit qu'elles reçoivent. S'il y a un débord, la sous-face le ferme.
+	In Properties choose their shape, their material and their colour, and side by side what each edge has and where its downpipes are.	Dans Propriétés, choisissez leur forme, leur matière et leur couleur et, côté par côté, ce que chaque bord reçoit et la place des descentes.
+	Click the corners of what to close from below (a porch, a canopy, a balcony), then press Enter. Under the overhang of a roof it comes with the roof.	Cliquez les angles de ce qu'il faut fermer par-dessous (un porche, un auvent, un balcon), puis Entrée. Sous le débord d'un toit, elle vient avec le toit.
+	Material chooses PVC, wood, aluminium, panels or render; Elevation the height of the underside.	Material choisit PVC, bois, aluminium, panneaux ou enduit ; Elevation la hauteur du dessous.
+	In Properties change the colour, the width and the way of the boards, and how the air goes through. The Structure Takeoff counts the area and the boards.	Dans Propriétés, changez la couleur, la largeur et le sens des lames, et l'aération. Le métré de structure compte la surface et les lames.
 	Railing	Garde-corps
 	Roof	Toit
 	Edit Roof	Modifier le toit

@@ -213,6 +213,7 @@ pub const NO_FILES: &[&str] = &[
     "slabhole",
     "slabstyleedit",
     "ceilingadd",
+    "soffitadd",
     "stairadd",
     "elevatoradd",
     "isoview",

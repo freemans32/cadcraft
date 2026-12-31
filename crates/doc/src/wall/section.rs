@@ -438,6 +438,9 @@ impl Drawing {
         for layer in [SECTION_LAYER, SECTION_DIM_LAYER, SECTION_LINE_LAYER] {
             self.ensure_layer(layer);
         }
+        if pic.pieces.iter().any(|p| p.layer == crate::ventilation::GUTTER_LAYER) {
+            self.ensure_layer(crate::ventilation::GUTTER_LAYER);
+        }
         let count = pic.count;
         common.layer = SECTION_LAYER.into();
         let block = self.hvac_block(pic.pieces, &common.layer);
@@ -532,6 +535,63 @@ fn section_frame(pic: &mut Picture, cut: &Cut, i: &Insert, f: &crate::FrameParam
     }
 }
 
+/// What finishes the edges of a roof, where the cut line crosses it: the boards, the soffit and the shape of the gutters.
+fn section_trim(pic: &mut Picture, cut: &Cut, i: &Insert, r: &crate::ventilation::RoofParams) {
+    use crate::ventilation::GUTTER_LAYER;
+    let works = r.works();
+    let place = |p: Vec2| to_world(i, p / r.units.mm_per_unit);
+    // Where the cut goes through a flat piece: from a station and a height to another.
+    let through = |outline: &[cadcraft_geom::Vec3]| {
+        let mut ends = Vec::new();
+        for (p, q) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+            let (a, b) = (place(p.xy()), place(q.xy()));
+            let (oa, ob) = (cut.offset(a), cut.offset(b));
+            if (oa <= 0.0) != (ob <= 0.0) {
+                let t = oa / (oa - ob);
+                ends.push(Vec2::new(cut.station(a.lerp(b, t)), p.z + (q.z - p.z) * t));
+            }
+        }
+        ends
+    };
+    let on_line = |x: f64| (0.0..=cut.len).contains(&x);
+    // Which way is out, along the cut.
+    let outward = |at: Vec2, out: Vec2| (cut.station(place(at + out)) - cut.station(place(at))).signum();
+    for b in &works.boards {
+        if let [p, q, ..] = through(&b.outline)[..]
+            && on_line(p.x)
+            && (p.x - q.x).abs() < 1e-6
+        {
+            let x = p.x + outward(b.outline[0].xy(), b.out) * pic.u(b.thick_mm);
+            pic.rect(p.x.min(x), p.x.max(x), p.y.min(q.y), p.y.max(q.y), true);
+        }
+    }
+    for f in &works.soffits {
+        if let [p, q, ..] = through(&f.outline)[..]
+            && on_line(p.x)
+            && on_line(q.x)
+        {
+            for d in [0.0, 12.0] {
+                pic.line(SECTION_LAYER, Vec2::new(p.x, pic.u(p.y + d)), Vec2::new(q.x, pic.u(q.y + d)));
+            }
+        }
+    }
+    let Some(shape) = r.trim.as_ref().and_then(|t| t.gutters.as_ref()).map(|g| g.shape) else { return };
+    for g in &works.gutters {
+        if let [p, ..] = through(&[g.a, g.b])[..]
+            && on_line(p.x)
+        {
+            let way = outward(g.a.xy(), g.out);
+            let shape: Vec<Vec2> = crate::ventilation::gutter_profile(shape, g.girth_mm)
+                .into_iter()
+                .map(|(x, y)| Vec2::new(p.x + way * pic.u(x), pic.u(p.y + y)))
+                .collect();
+            for w in shape.windows(2) {
+                pic.line(GUTTER_LAYER, w[0], w[1]);
+            }
+        }
+    }
+}
+
 /// A roof the cut line crosses: the line of its surface, with the slopes where the planes meet (the ridge) and where the overhang ends, and the same line
 /// a little lower, closed at both ends.
 fn section_roof(pic: &mut Picture, cut: &Cut, i: &Insert, r: &crate::ventilation::RoofParams) {
@@ -542,6 +602,7 @@ fn section_roof(pic: &mut Picture, cut: &Cut, i: &Insert, r: &crate::ventilation
         return;
     }
     pic.count.roofs += 1;
+    section_trim(pic, cut, i, r);
     for (x0, x1) in stretches {
         let (la, lb) = (to_local(i, cut.a + cut.d * x0), to_local(i, cut.a + cut.d * x1));
         // Each plane's height at the two ends of the stretch: it is a straight line between them, and the roof is the lowest plane.

@@ -109,6 +109,9 @@ pub struct RoofParams {
     /// The planes go on past the walls at the same slope, so the edge of the roof is lower than the wall plate by this times the slope.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub overhang_mm: f64,
+    /// The gutters, the boards and the soffit along its edges; none for a roof of before they came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<super::RoofTrim>,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -159,6 +162,7 @@ impl RoofParams {
             angle_deg,
             elevation_mm: 3000.0,
             overhang_mm: 0.0,
+            trim: None,
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
@@ -187,7 +191,7 @@ impl RoofParams {
         if shoelace(&self.outline).abs() * self.units.mm_per_unit * self.units.mm_per_unit <= 1.0 {
             return Err(invalid("A roof's outline encloses an area."));
         }
-        Ok(())
+        self.trim.as_ref().map_or(Ok(()), super::RoofTrim::validate)
     }
 
     /// The edge of the roof: the outline moved out by the overhang (the outline itself when there is none).
@@ -311,6 +315,7 @@ impl RoofParams {
                 arrow(&mut pieces, f.at(um, vm + size * 0.4), f.v);
             }
         }
+        pieces.extend(self.trim_pieces());
         if self.show_label {
             let h = self.units.to_units(self.label_height_mm);
             pieces.push(HvacPiece { layer: ROOF_LAYER, kind: label(f.at(um, vm) + Vec2::new(0.0, -1.5 * h), h, self.label_text()) });
@@ -338,7 +343,11 @@ pub fn roof_of(e: &crate::Entity) -> Option<RoofParams> {
 
 pub(super) fn roof_layer_color(name: &str) -> Option<cadcraft_color::Color> {
     use cadcraft_color::{Color, Rgb};
-    (name == ROOF_LAYER).then_some(Color::True(Rgb(0xc0, 0x70, 0x58)))
+    match name {
+        ROOF_LAYER => Some(Color::True(Rgb(0xc0, 0x70, 0x58))),
+        super::GUTTER_LAYER => Some(Color::True(Rgb(0x6f, 0x9f, 0xb8))),
+        _ => None,
+    }
 }
 
 impl crate::Drawing {
@@ -353,6 +362,9 @@ impl crate::Drawing {
         common.layer = ROOF_LAYER.into();
         let block = self.hvac_block(pieces, &common.layer);
         self.ensure_layer(ROOF_LAYER);
+        if p.trim.as_ref().is_some_and(|t| t.gutters.is_some()) {
+            self.ensure_layer(super::GUTTER_LAYER);
+        }
         let insert = crate::Insert { block, insert: v3(at), ..Default::default() };
         self.add(space, common, EntityKind::Insert(insert))
     }
@@ -364,6 +376,9 @@ impl crate::Drawing {
         let tags = xdata::replace(ROOF_APP, &e.common.xdata, p.to_xdata()?);
         self.regenerate_hvac(h, pieces, tags)?;
         self.ensure_layer(ROOF_LAYER);
+        if p.trim.as_ref().is_some_and(|t| t.gutters.is_some()) {
+            self.ensure_layer(super::GUTTER_LAYER);
+        }
         Ok(())
     }
 }

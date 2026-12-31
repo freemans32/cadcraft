@@ -103,6 +103,10 @@ impl Note<'_> {
         if p.valley != super::FrameValley::None {
             put("Runs onto the next roof", word(p.valley.label()), "");
         }
+        if let Some(w) = &p.wing {
+            put("Span of the wing it carries", round(w.span_mm / 1000.0, 2), "m");
+            put("Slope of that wing", round(w.pitch_deg, 1), "°");
+        }
         if p.model.steel() {
             put("Height of the posts", round(p.elevation_mm / 1000.0, 2), "m");
         }
@@ -136,6 +140,10 @@ impl Note<'_> {
         put("Snow on the ground", round(st.snow.ground, 2), "kN/m²");
         put("Snow on the roof", round(st.snow.roof, 2), "kN/m²");
         put("Exceptional snow on the roof", round(st.snow.exceptional, 2), "kN/m²");
+        if st.snow.valley > 0.0 {
+            put("Snow at the bottom of the valleys", round(st.snow.valley, 2), "kN/m²");
+            put("Exceptional snow at the bottom of the valleys", round(st.snow.valley_exceptional, 2), "kN/m²");
+        }
         put("Wind region", word(p.wind_region.label()), "");
         put("Surroundings", word(p.terrain.label()), "");
         put("Relief factor", round(p.relief, 2), "");
@@ -292,9 +300,17 @@ const FRENCH: &[(&str, &str)] = &[
         "Ces poteaux sont encastrés au pied : les massifs reprennent leur flexion.",
     ),
     (
-        "Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.",
-        "Là où il se prolonge sur le toit voisin, les chevrons de ce toit le portent et la neige s'accumule dans les noues : vérifiez-les à cet endroit.",
+        "The next roof carries the end of this one: its own frame counts it when it says which wing it carries. A roof without a frame here has to be checked apart.",
+        "Le toit voisin porte le bout de celui-ci : sa charpente en tient compte quand elle indique l'aile qu'elle porte. Un toit sans charpente à cet endroit est à vérifier à part.",
     ),
+    (
+        "Sized under the wing it carries, where the snow gathers: away from the wing, smaller sections may do.",
+        "Dimensionnée sous l'aile qu'elle porte, là où la neige s'accumule : loin de l'aile, des sections plus petites peuvent suffire.",
+    ),
+    ("Span of the wing it carries", "Portée de l'aile portée"),
+    ("Slope of that wing", "Pente de cette aile"),
+    ("Snow at the bottom of the valleys", "Neige au fond des noues"),
+    ("Exceptional snow at the bottom of the valleys", "Neige exceptionnelle au fond des noues"),
     ("Trusses", "Fermes"),
     ("Widest gap between two trusses", "Plus grand entraxe des fermes"),
     ("Purlins on each slope, between the wall and the ridge", "Pannes par versant, entre le mur et le faîtage"),

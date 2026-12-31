@@ -8,6 +8,7 @@ use cadcraft_geom::Vec2;
 use super::loads::{Snow, Wind};
 use super::solver::{Beam, Case, Solved, solve};
 use super::timber::{self, Effort, Notch, Section, Strength, Used, strength, used};
+use super::valley::{Landing, first_span};
 use super::{FrameCover, FrameModel, FrameParams, FramePart, steel};
 use crate::Result;
 
@@ -613,6 +614,10 @@ impl FrameParams {
     /// what the rafters weigh, kN/m².
     fn check_spans(&self, st: &mut FrameStudy, s: &Shape, wind: &Wind, slope_load: f64, rafters: f64) {
         let (cos, sure, snow, rafter_step) = (s.angle.cos(), self.cover.kn_m2(), st.snow, self.rafter_mm / 1000.0);
+        // Along a valley the snow gathers; the frame under a wing carries its end too.
+        let (gathers, landing) = (snow.valley > 0.0, Landing::of(self));
+        let (near, near_rare) =
+            (first_span(snow.valley, snow.roof, s.purlins + 1), first_span(snow.valley_exceptional, snow.exceptional, s.purlins + 1));
         if self.model.raftered() {
             let (pull, push) = wind.on_piece(rafter_step * s.step, 0.01, 0.01);
             st.rafter_pull = pull;
@@ -631,6 +636,17 @@ impl FrameParams {
                 rafter: true,
             };
             self.beam(st, FramePart::Rafter, &line);
+            if gathers {
+                let k = cos * cos * rafter_step;
+                let line = Line { snow: near * k, rare: near_rare * k, ..line };
+                self.beam(st, FramePart::Rafter, &line);
+                if let Some(w) = &landing {
+                    // One load in the middle bends like twice as much all along.
+                    let point = 2.0 * w.on_rafter(rafter_step) * cos / s.step;
+                    let dead = line.dead + point * (slope_load + rafters) / w.cos;
+                    self.beam(st, FramePart::Rafter, &Line { dead, snow: line.snow + point * near, rare: line.rare + point * near_rare, ..line });
+                }
+            }
         }
         if !self.model.trussed() {
             let (pull, push) = wind.on_piece(s.gap * s.step, s.step * cos, s.gap);
@@ -638,8 +654,7 @@ impl FrameParams {
             let steel = self.model.steel();
             let (k, kw, aside) = if self.upright_purlins && !steel { (1.0, cos, s.angle.tan()) } else { (cos, 1.0, 0.0) };
             let line = Line {
-                // Past the last truss, those of a valley go on to the next roof.
-                long: s.gap.max(self.valley_mm() / 1000.0),
+                long: s.gap,
                 dead: (slope_load + rafters) * s.step * k,
                 sure: (sure + rafters) * s.step * k,
                 snow: snow.roof * cos * s.step * k,
@@ -653,6 +668,20 @@ impl FrameParams {
                 rafter: false,
             };
             self.beam(st, FramePart::Purlin, &line);
+            let reach = self.valley_mm() / 1000.0;
+            if reach > 0.0 {
+                // Past the last truss, they go on to the next roof: the ridge the farthest, from the usual snow to that of the valley.
+                let k = cos * s.step * k;
+                let mean = |valley: f64, usual: f64| (valley.max(usual) + usual) / 2.0;
+                let (snow, rare) = (mean(snow.valley, snow.roof) * k, mean(snow.valley_exceptional, snow.exceptional) * k);
+                self.beam(st, FramePart::Purlin, &Line { long: reach, free: reach, snow, rare, ..line });
+            }
+            if let Some(w) = &landing {
+                let over = w.on_purlin(s) * k;
+                let own = cos * s.step * k;
+                let dead = line.dead + over * (slope_load + rafters) / w.cos;
+                self.beam(st, FramePart::Purlin, &Line { dead, snow: near * (own + over), rare: near_rare * (own + over), ..line });
+            }
             if self.gable_mm > 0.0 && !self.hipped {
                 // Past the gable, held at one end: it bends like one twice as long held at both.
                 let past = 2.0 * self.gable_mm / 1000.0;
@@ -682,6 +711,19 @@ impl FrameParams {
         self.beam(st, part, &edge);
     }
 
+    /// The length of roof a truss carries, m, and the mean snow on each of its slopes, kN/m².
+    fn truss_share(&self, s: &Shape, snow: &Snow) -> (f64, [f64; 2]) {
+        let gathered = (snow.valley.max(snow.roof) + snow.roof) / 2.0;
+        let reach = self.valley_mm() / 1000.0;
+        if reach > 0.0 {
+            // The last truss of a wing carries half of what goes on to the next roof.
+            let gap = s.gap.max((s.gap + reach) / 2.0);
+            return (gap, [snow.roof.max((snow.roof * s.gap + gathered * reach) / 2.0 / gap); 2]);
+        }
+        // Under a wing, the slope with the valleys takes more.
+        (s.gap, [if self.wing.is_some() { gathered } else { snow.roof }, snow.roof])
+    }
+
     /// The study of the frame with the sections it has. `None` when its bars do not hold together at all.
     pub(super) fn try_study(&self) -> Option<FrameStudy> {
         let s = Shape::of(self);
@@ -704,7 +746,16 @@ impl FrameParams {
         self.check_spans(&mut st, &s, &wind, slope_load, rafters);
 
         // The trusses, for a unit of each load.
-        let gap = s.gap;
+        let (gap, snow_on) = self.truss_share(&s, &snow);
+        let landing = Landing::of(self);
+        let carried = |mut at: Vec<f64>, q: f64| {
+            if let Some(w) = &landing {
+                for (n, _, part) in truss.purlins.iter().filter(|p| p.1 == 0) {
+                    at[*n] += part * q * w.on_truss(truss.nodes[*n].x, &s);
+                }
+            }
+            at
+        };
         let bars = |f: &dyn Fn(&Bar) -> f64| truss.bars.iter().map(f).collect::<Vec<f64>>();
         let at_purlins = |f: f64, only: Option<usize>| {
             let mut v = vec![0.0; truss.nodes.len()];
@@ -719,8 +770,8 @@ impl FrameParams {
         let any_slope = |b: &Bar| if b.slope.is_some() { 1.0 } else { 0.0 };
         let yes = |v: bool| if v { 1.0 } else { 0.0 };
         let snow_case = |k: usize| Case {
-            down: bars(&|b| on_slope(b, k) * snow.roof * cos * gap),
-            node_down: at_purlins(snow.roof * cos, Some(k)),
+            down: bars(&|b| on_slope(b, k) * snow_on[k] * cos * gap),
+            node_down: carried(at_purlins(snow_on[k] * cos, Some(k)), if k == 0 { snow.valley } else { 0.0 }),
             ..Case::default()
         };
         let wind_case = |k: usize| Case {
@@ -736,7 +787,7 @@ impl FrameParams {
         let units: [Case; UNITS] = [
             Case {
                 down: bars(&|b| b.size.weight(&self.strength(b.part)) + any_slope(b) * (sure + own) * gap),
-                node_down: at_purlins(sure + own, None),
+                node_down: carried(at_purlins(sure + own, None), landing.map_or(0.0, |w| (slope_load + own) / w.cos)),
                 ..Case::default()
             },
             snow_case(0),
@@ -1080,8 +1131,9 @@ impl FrameParams {
         say(self.model == FrameModel::SteelTruss, "These posts are held at their feet: the footings take their bending.");
         say(
             self.valley != super::FrameValley::None,
-            "Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.",
+            "The next roof carries the end of this one: its own frame counts it when it says which wing it carries. A roof without a frame here has to be checked apart.",
         );
+        say(self.wing.is_some(), "Sized under the wing it carries, where the snow gathers: away from the wing, smaller sections may do.");
         say(self.model == FrameModel::Collar, "A raised tie pushes on the walls: a floor or a ring beam has to hold them.");
         say(self.seismic_zone >= 3, "In this seismic zone, the bracing and the anchoring have to be studied by an engineer.");
         say(

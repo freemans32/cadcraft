@@ -42,7 +42,7 @@ Un contrôle a été fait sur des tableaux publics de portées de pannes C24 : l
 ## Ce que l'outil ne fait pas
 
 - Une charpente couvre un rectangle. Un bâtiment en L ou en T reçoit une charpente par partie ; celle de l'aile se prolonge sur le toit voisin (`valley`), avec sa noue. Les deux couvertures doivent partir de la même hauteur : si les sections diffèrent, il faut corriger la hauteur des murs de l'aile de l'écart affiché.
-- Les chevrons du toit qui porte l'aile, et la neige accumulée dans la noue, ne sont pas vérifiés.
+- Noue : la neige y suit la règle des toits à versants multiples (Codifab, p. 26) : coefficient `0,8 + 0,8 α/30`, 1,6 au plus, avec la moyenne des deux pentes, puis elle redescend vers les faîtages. La charpente voisine porte le bout de l'aile (`wing`, rempli tout seul quand l'aile est dessinée) : chevrons, pannes et fermes sont vérifiés à l'endroit le plus défavorable, avec la même couverture et le même isolant que les siens. Une seule section par type de pièce : loin de l'aile, plus petit peut suffire. De plusieurs ailes, seule la plus large compte. Si la charpente de l'aile est effacée, remettre à 0 la portée de l'aile dans les propriétés de celle qui la portait. Un toit sans charpente dessinée sous l'aile reste à vérifier à part.
 - Les pannes des pignons sont portées par les murs pignons, sauf en acier et en fermettes.
 - Au-dessus de 1000 m, les accumulations de neige et la glace en rive sont à étudier à part.
 - En fermettes, les plaques à dents sont choisies par leur fabricant.

@@ -62,6 +62,9 @@ pub struct CeilingParams {
     /// The height of the underside of the false ceiling, mm.
     #[serde(default = "default_ceiling_height")]
     pub elevation_mm: f64,
+    /// What it is lined with when it is not a grid of tiles: the soffit of a porch or a balcony, its boards along the angle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lining: Option<super::SoffitFinish>,
     #[serde(default = "yes")]
     pub show_label: bool,
     #[serde(default = "default_label_mm")]
@@ -95,6 +98,7 @@ impl CeilingParams {
             angle_deg: 0.0,
             origin,
             elevation_mm: default_ceiling_height(),
+            lining: None,
             show_label: true,
             label_height_mm: default_label_mm(),
             units,
@@ -114,11 +118,17 @@ impl CeilingParams {
         if shoelace(&self.outline).abs() <= 1e-12 {
             return Err(invalid("A ceiling's outline encloses no area."));
         }
-        if ![self.tile_x_mm, self.tile_y_mm].iter().all(|t| t.is_finite() && (100.0..=5000.0).contains(t)) {
+        if ![self.tile_x_mm, self.tile_y_mm]
+            .iter()
+            .all(|t| t.is_finite() && ((if self.lining.is_some() { 50.0 } else { 100.0 })..=5000.0).contains(t))
+        {
             return Err(invalid("A ceiling tile is 100 to 5000 mm on each side."));
         }
         if !(self.angle_deg.is_finite() && self.elevation_mm.is_finite() && self.elevation_mm.abs() <= 1.0e5) {
             return Err(invalid("A ceiling's angle and height are not usable numbers."));
+        }
+        if let Some(f) = &self.lining {
+            f.validate()?;
         }
         let (min, max) = self.frame_bounds();
         let (nx, ny) = ((max.x - min.x) / self.tile_x(), (max.y - min.y) / self.tile_y());
@@ -238,8 +248,17 @@ impl CeilingParams {
         point_in_polygon(&self.frame_outline(), c).then(|| self.out_of_frame(c))
     }
 
+    /// Lines it with `finish`: its boards take the place of the tiles.
+    pub fn line_with(&mut self, finish: super::SoffitFinish) {
+        (self.tile_x_mm, self.tile_y_mm) = (5000.0, finish.board_mm);
+        self.lining = Some(finish);
+    }
+
     /// The text written in the room: its name, the tile and the height of the false ceiling.
     pub fn label_text(&self) -> String {
+        if self.lining.is_some() {
+            return format!("{} {:+.2} m", self.name, self.elevation_mm / 1000.0);
+        }
         format!("{} {:.0}x{:.0} {:+.2} m", self.name, self.tile_x_mm, self.tile_y_mm, self.elevation_mm / 1000.0)
     }
 
@@ -251,7 +270,13 @@ impl CeilingParams {
             layer: CEILING_LAYER,
             kind: EntityKind::LwPolyline(LwPolyline { vertices, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false }),
         }];
-        for vertical in [true, false] {
+        // Tiles have lines both ways, boards only between them, a render none.
+        let ways: &[bool] = match &self.lining {
+            None => &[true, false],
+            Some(f) if f.kind.boards() => &[false],
+            Some(_) => &[],
+        };
+        for vertical in ways.iter().copied() {
             for (a, b) in self.lines(vertical) {
                 pieces.push(HvacPiece { layer: CEILING_GRID_LAYER, kind: line((a.x, a.y), (b.x, b.y)) });
             }

@@ -272,6 +272,9 @@ fn the_roof_of_a_wing_follows_its_frame_to_the_valley_and_a_section_shows_the_fr
     s.execute("roofframeadd", &json!({"roof": main, "model": "traditional", "elevation": elevation})).unwrap();
     let f = s.execute("roofframeadd", &json!({"roof": wing, "model": "traditional", "elevation": elevation, "valley": "end"})).unwrap();
     let h = Handle::parse_hex(wing.as_str().unwrap()).unwrap();
+    // The main frame knows the wing it carries, and forgets it with its valley.
+    let carried = |s: &Session| s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::frame_of(e)?.wing).map(|w| w.span_mm).collect::<Vec<_>>();
+    assert_eq!(carried(&s), [6000.0]);
     let tip = |s: &Session| {
         let d = s.doc().unwrap();
         let r = roof_of(d.entity(h).unwrap()).unwrap();
@@ -282,6 +285,7 @@ fn the_roof_of_a_wing_follows_its_frame_to_the_valley_and_a_section_shows_the_fr
     assert!((t.x - 8000.0).abs() < 1.0 && (t.y - 3000.0).abs() < 50.0, "{t:?}");
     s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "none"})).unwrap();
     assert!(tip(&s).y.abs() < 1.0, "a gable again: {:?}", tip(&s));
+    assert!(carried(&s).is_empty());
     s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "end", "valleyPitch": 30})).unwrap();
     assert!(tip(&s).y > t.y + 500.0, "a gentler slope is met farther");
     // Across the main building, the section shows its purlins cut and a truss behind them.
@@ -743,4 +747,93 @@ fn a_platform_stands_in_front_of_the_side_of_the_unit_that_is_clicked() {
     let c = s.execute("crossoveradd", &json!({"over": duct})).unwrap();
     let w = walk(&s, hd(&c["handle"]));
     assert!(w.elevation_mm == 3500.0 && w.height_mm < 1500.0, "{} {}", w.elevation_mm, w.height_mm);
+}
+
+#[test]
+fn a_roof_has_its_gutters_by_itself_and_its_neighbour_takes_none_of_them() {
+    use cadcraft_doc::{RoofEdge, roof_of};
+    let mut s = metric();
+    let main =
+        s.execute("roofadd", &json!({"points": [[0, 0], [16000, 0], [16000, 8000], [0, 8000]], "overhang": 400, "pitch": 40, "angle": 0})).unwrap();
+    let roof = |s: &Session, r: &serde_json::Value| {
+        roof_of(s.doc().unwrap().entity(Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap()).unwrap()).unwrap()
+    };
+    assert_eq!(roof(&s, &main).works().gutters.len(), 2);
+    // A wing square to it: the gutter stops on each side of it.
+    let wing = s
+        .execute("roofadd", &json!({"points": [[5000, -7000], [11000, -7000], [11000, 0], [5000, 0]], "overhang": 400, "pitch": 40, "angle": 90}))
+        .unwrap();
+    assert_eq!(roof(&s, &main).works().gutters.len(), 3);
+    // The choices go to the roof, a wrong one is refused, and the next roof takes them.
+    let edit = json!({"handle": main["handle"], "gutterMaterial": "copper", "soffitKind": "wood", "sides": [{"edge": 2, "gutter": false}]});
+    s.execute("roofedit", &edit).unwrap();
+    let r = roof(&s, &main);
+    assert_eq!(r.works().gutters.len(), 2);
+    assert_ne!(r.trim.as_ref().unwrap().gutters.as_ref().unwrap().colour, roof(&s, &wing).trim.unwrap().gutters.unwrap().colour);
+    for bad in [json!({"gutterMaterial": "gold"}), json!({"sides": [{"edge": 9}]}), json!({"boardColour": "red"})] {
+        let mut p = bad.clone();
+        p["handle"] = main["handle"].clone();
+        assert!(s.execute("roofedit", &p).is_err(), "{bad}");
+    }
+    let next = s.execute("roofadd", &json!({"points": [[40000, 0], [50000, 0], [50000, 8000], [40000, 8000]]})).unwrap();
+    let t = roof(&s, &next).trim.unwrap();
+    assert!(t.sides.is_empty() && t.gutters.unwrap().material == cadcraft_doc::GutterMaterial::Copper);
+    // Taken off, there is nothing left, and nothing to set.
+    s.execute("roofedit", &json!({"handle": next["handle"], "gutters": false, "boards": false, "soffit": false})).unwrap();
+    assert!(roof(&s, &next).trim.is_none());
+    assert!(s.execute("roofedit", &json!({"handle": next["handle"], "pipeSize": 100})).is_err());
+    assert!(roof(&s, &main).sides().iter().any(|e| e.1 == RoofEdge::Verge));
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    assert!(t["metalwork"].as_array().is_some_and(|l| l.iter().any(|q| q["item"] == "Gutter")), "{t}");
+}
+
+#[test]
+fn a_roof_and_its_frame_follow_each_other() {
+    use cadcraft_doc::{FrameModel, frame_of, roof_of};
+    let mut s = metric();
+    let handle = |v: &serde_json::Value| Handle::parse_hex(v["handle"].as_str().unwrap()).unwrap();
+    let r = s.execute("roofadd", &json!({"points": [[0, 0], [12000, 0], [12000, 8000], [0, 8000]], "pitch": 35, "overhang": 400})).unwrap();
+    let f = s.execute("roofframeadd", &json!({"roof": r["handle"]})).unwrap();
+    assert!(s.execute("roofframeadd", &json!({"roof": r["handle"]})).is_err(), "one frame is enough");
+    let roof = |s: &Session| roof_of(s.doc().unwrap().entity(handle(&r)).unwrap()).unwrap();
+    let frame = |s: &Session| frame_of(s.doc().unwrap().entity(handle(&f)).unwrap()).unwrap();
+    // The roof changes, the frame follows, and it still carries the roof.
+    s.execute("roofedit", &json!({"handle": r["handle"], "pitch": 42, "overhang": 600})).unwrap();
+    assert_eq!((frame(&s).pitch_deg, frame(&s).overhang_mm, frame(&s).gable_mm), (42.0, 600.0, 600.0));
+    s.execute("roofedit", &json!({"handle": r["handle"], "kind": "shed", "pitch": 15})).unwrap();
+    assert_eq!(frame(&s).model, FrameModel::Mono);
+    // The frame changes, the roof follows.
+    s.execute("roofframeedit", &json!({"handle": f["handle"], "model": "traditional", "pitch": 30, "overhang": 300})).unwrap();
+    assert_eq!((roof(&s).kind, roof(&s).pitch_deg, roof(&s).overhang_mm), (cadcraft_doc::RoofKind::Gable, 30.0, 300.0));
+    // What a frame cannot be leaves it as it is; the roof is still what was asked.
+    s.execute("roofedit", &json!({"handle": r["handle"], "pitch": 3})).unwrap();
+    assert_eq!((roof(&s).pitch_deg, frame(&s).pitch_deg), (3.0, 30.0));
+}
+
+#[test]
+fn a_soffit_is_drawn_by_itself_with_its_boards() {
+    let mut s = metric();
+    let r = s
+        .execute(
+            "soffitadd",
+            &json!({"points": [[0, 0], [4000, 0], [4000, 1500], [0, 1500]], "soffitKind": "wood", "soffitBoard": 100, "elevation": 2.4}),
+        )
+        .unwrap();
+    assert_eq!(r["areaM2"], 6.0);
+    let h = Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+    let lines = |c: &CeilingParams| c.generate().unwrap().iter().filter(|p| matches!(p.kind, EntityKind::Line(_))).count();
+    let boards = lines(&ceiling(&s, h));
+    s.execute("designedit", &json!({"handle": r["handle"], "soffitBoard": 300})).unwrap();
+    assert!(lines(&ceiling(&s, h)) < boards && lines(&ceiling(&s, h)) > 0, "wider boards, fewer lines");
+    s.execute("designedit", &json!({"handle": r["handle"], "soffitKind": "render"})).unwrap();
+    assert_eq!(lines(&ceiling(&s, h)), 0);
+    assert!(s.execute("designedit", &json!({"handle": r["handle"], "tile": "600x600"})).is_err());
+    let grid = s.execute("ceilingadd", &json!({"points": [[0, 5000], [3000, 5000], [3000, 7400], [0, 7400]]})).unwrap();
+    assert!(s.execute("designedit", &json!({"handle": grid["handle"], "soffitKind": "pvc"})).is_err());
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    assert_eq!(t["ceilings"].as_array().map(Vec::len), Some(1), "a soffit is not a tiled ceiling: {t}");
+    for t in ["soffitadd", "m", "wood", "0,10000", "3000,10000", "3000,12000", ""] {
+        s.cmdline(t).unwrap();
+    }
+    assert!(s.doc().unwrap().model.iter().filter_map(|e| ceiling_of(e)).any(|c| c.lining.is_some_and(|f| f.kind == cadcraft_doc::SoffitKind::Wood)));
 }

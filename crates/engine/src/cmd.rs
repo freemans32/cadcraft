@@ -66,6 +66,7 @@ mod pipe_riser;
 mod riser;
 mod pv;
 mod roof;
+mod roofedge;
 mod sanitary;
 pub(crate) mod scope;
 mod section;

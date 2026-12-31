@@ -413,9 +413,20 @@ const HELPS: &[Help] = &[
             "Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.",
             "Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.",
             "The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.",
+            "The gutters, their downpipes and the fascia boards come by themselves, sized from the area of roof they drain. With an overhang, the soffit closes it.",
+            "In Properties choose their shape, their material and their colour, and side by side what each edge has and where its downpipes are.",
             "The area in plan, the area of the slopes, the rise and the ridge are counted in the Structure Takeoff.",
         ],
         figures: &[("", roof)],
+    },
+    Help {
+        id: "Soffit",
+        steps: &[
+            "Click the corners of what to close from below (a porch, a canopy, a balcony), then press Enter. Under the overhang of a roof it comes with the roof.",
+            "Material chooses PVC, wood, aluminium, panels or render; Elevation the height of the underside.",
+            "In Properties change the colour, the width and the way of the boards, and how the air goes through. The Structure Takeoff counts the area and the boards.",
+        ],
+        figures: &[("", soffit)],
     },
     Help {
         id: "Photovoltaic Field",
@@ -1226,7 +1237,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 82);
+        assert_eq!(HELPS.len(), 83);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1697,6 +1708,20 @@ fn roof(p: &Painter, r: Rect) {
         p.line_segment([tip, tip + vec2(4.0, -dy * 6.0)], Stroke::new(1.2, Color32::WHITE));
     }
     text(p, at(0.14, 0.96), "ridge, hips and falls", GREY);
+}
+
+/// The edge of a roof seen from the side: the slope, the board and its gutter, the soffit under the overhang and the wall.
+fn soffit(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let (thin, thick) = (Stroke::new(1.2, GREY), Stroke::new(1.6, ROOF));
+    p.line_segment([at(0.22, 0.52), at(0.9, 0.12)], thick);
+    p.line_segment([at(0.22, 0.52), at(0.22, 0.74)], thick);
+    p.line_segment([at(0.22, 0.72), at(0.6, 0.72)], Stroke::new(2.4, Color32::WHITE));
+    for x in [0.6, 0.72] {
+        p.line_segment([at(x, if x < 0.7 { 0.32 } else { 0.25 }), at(x, 0.96)], thin);
+    }
+    let gutter = [(0.21, 0.55), (0.2, 0.62), (0.165, 0.65), (0.13, 0.62), (0.12, 0.54)].map(|(x, y)| at(x, y)).to_vec();
+    p.add(egui::Shape::line(gutter, Stroke::new(1.4, Color32::WHITE)));
 }
 
 const PV_BLUE: Color32 = Color32::from_rgb(0x3a, 0x5f, 0xb0);
@@ -2235,6 +2260,7 @@ mod coverage_tests {
             "Curtain Wall",
             "Pergola",
             "Roof",
+            "Soffit",
             "Roof Frame",
             "Photovoltaic Field",
             "Fill with Photovoltaic Modules",

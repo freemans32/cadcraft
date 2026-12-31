@@ -865,10 +865,15 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
 fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
-    group(ui, "Ceiling Grid");
+    group(ui, if c.lining.is_some() { "Soffit" } else { "Ceiling Grid" });
     elec_text(ui, "designedit", "Tag", "name", &ids, vec![c.name.clone()], &mut action);
-    elec_text(ui, "designedit", "Tile (mm)", "tile", &ids, vec![format!("{:.0}x{:.0}", c.tile_x_mm, c.tile_y_mm)], &mut action);
-    elec_number(ui, ("designedit", "Grid angle (degrees)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+    if let Some(f) = &c.lining {
+        super::trimprops::finish_rows(ui, "designedit", &ids, f, bad, &mut action);
+        elec_number(ui, ("designedit", "Way of the boards (°)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+    } else {
+        elec_text(ui, "designedit", "Tile (mm)", "tile", &ids, vec![format!("{:.0}x{:.0}", c.tile_x_mm, c.tile_y_mm)], &mut action);
+        elec_number(ui, ("designedit", "Grid angle (degrees)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+    }
     elec_number(
         ui,
         ("designedit", "Elevation of the underside (m)", "elevation", false),
@@ -878,7 +883,9 @@ fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingP
         &mut action,
     );
     let t = c.tiles();
-    prop_row(ui, "Tiles", |ui| read_only(ui, &format!("{} + {}", t.whole, t.cut)));
+    if c.lining.is_none() {
+        prop_row(ui, "Tiles", |ui| read_only(ui, &format!("{} + {}", t.whole, t.cut)));
+    }
     prop_row(ui, "Area", |ui| read_only(ui, &format!("{:.2} m²", t.area_m2)));
     action
 }
@@ -929,6 +936,12 @@ fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams,
     prop_row(ui, "Slope area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
     lengths::shown(ui, "Rise (m)", n.rise_m * 1000.0);
     lengths::shown(ui, "Ridge length (m)", n.ridge_m * 1000.0);
+    if let [h] = sel
+        && ui.button(crate::tl!("Add a roof frame under it")).clicked()
+    {
+        action = Some(("roofframeadd", json!({ "roof": h.hex() })));
+    }
+    super::trimprops::section(ui, &ids, r, bad, &mut action);
     action
 }
 
@@ -4125,6 +4138,33 @@ mod hvac_tests {
         type_into(&mut hn, &chosen, "65x150");
         assert_eq!(purlin(hn.state()), "65x150");
         assert!(hn.query_all_by_label_contains("too weak").next().is_some(), "it says that it does not hold");
+    }
+
+    #[test]
+    fn a_selected_roof_shows_its_edges_and_takes_a_typed_girth() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+        let r = app.run("roofadd", json!({ "points": [[0, 0], [20000, 0], [20000, 12000], [0, 12000]], "overhang": 400, "gutterGirth": 330 })).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+        app.session.set_selection(vec![h]);
+        let mut hn = palette(app);
+        for label in
+            ["Gutter material", "Downpipes placed", "Fascia and verge boards", "Soffit material", "Side by side", "Add a roof frame under it"]
+        {
+            assert!(hn.query_by_label(label).is_some(), "{label} is shown");
+        }
+        assert!(hn.query_all_by_label_contains("Too small for the water").next().is_none());
+        // Too small a girth is kept, and the panel says so.
+        type_into(&mut hn, "330", "200");
+        let t = cadcraft_doc::roof_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap().trim.unwrap();
+        assert_eq!(t.gutters.unwrap().girth_mm, Some(200.0));
+        assert!(hn.query_all_by_label_contains("Too small for the water").next().is_some());
+        // A soffit drawn by itself has the same rows, and no tiles.
+        let r = hn.state_mut().run("soffitadd", json!({ "points": [[0, 20000], [4000, 20000], [4000, 22000], [0, 22000]] })).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+        hn.state_mut().session.set_selection(vec![h]);
+        hn.run();
+        assert!(hn.query_by_label("Soffit material").is_some() && hn.query_by_label("Tiles").is_none());
     }
 
     #[test]

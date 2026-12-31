@@ -103,6 +103,13 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
             number(ui, ("Slope of that roof (°)", "valleyPitch"), f.valley_pitch_deg.unwrap_or(f.pitch_deg), a);
         }
     }
+    if f.model.takes_valley() {
+        number(ui, ("Span of the wing it carries (mm, 0: none)", "wingSpan"), f.wing.map_or(0.0, |w| w.span_mm), a);
+        if let Some(w) = f.wing {
+            number(ui, ("Slope of that wing (°)", "wingPitch"), w.pitch_deg, a);
+            number(ui, ("Purlins on each slope of that wing", "wingPurlins"), f64::from(w.purlins), a);
+        }
+    }
     number(ui, ("Largest truss spacing (mm)", "spacing"), f.spacing_mm, a);
     places_row(ui, ids, f, a);
     if !f.model.trussed() {
