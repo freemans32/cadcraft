@@ -1781,3 +1781,18 @@ fn the_edges_of_a_finished_roof_are_drawn() {
     assert!(box_of(&done).0.y < box_of(&bare).0.y);
     assert!(box_of(&done).0.z < 500.0 && box_of(&bare).0.z > 2000.0);
 }
+
+/// A floor on timber joists shows its joists under its boards, not a solid slab.
+#[test]
+fn a_floor_on_joists_shows_them() {
+    use cadcraft_doc::{HvacUnits, JoistKind, SlabJoists, SlabKind, SlabParams};
+    let wood = |joists: Option<SlabJoists>| {
+        let mut d = Drawing::new_metric();
+        let outline = vec![Vec2::ZERO, Vec2::new(5000.0, 0.0), Vec2::new(5000.0, 4000.0), Vec2::new(0.0, 4000.0)];
+        let mut s = SlabParams::new("S1", SlabKind::Floor, outline, HvacUnits::of(&d));
+        (s.elevation_mm, s.thickness_mm, s.joists) = (2600.0, 300.0, joists);
+        d.add_slab(&Space::Model, Common::default(), s).unwrap();
+        Scene::of_model(&d).tris.iter().filter(|t| t.finish == crate::finish::of("wood")).count()
+    };
+    assert!(wood(Some(SlabJoists::usual(JoistKind::Timber))) > wood(None));
+}

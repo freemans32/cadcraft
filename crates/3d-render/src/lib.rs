@@ -3,6 +3,7 @@
 
 pub mod card;
 pub mod quality;
+mod ceilings;
 mod conflicts;
 mod devices;
 mod doors;

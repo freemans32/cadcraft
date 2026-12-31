@@ -1257,8 +1257,20 @@ impl Scene {
             let top = finish::chosen_of(&e.common.xdata, &[Place::Floor, Place::ExteriorFloor, Place::FlatRoof]).or(over).or(top);
             self.brush = of("concrete");
             let (t0, s0, z0, z1) = (self.tris.len(), self.segs.len(), u(high - sl.thickness_mm), u(high));
-            self.prism(&outline, &holes, z0, z1, k, h);
-            self.paint_flat(t0, [(z1, top), (z0, under)]);
+            match &sl.joists {
+                // A floor on joists is a topping over them, not a solid slab.
+                Some(j) => {
+                    let split = (z1 - u(j.top_mm)).max(z0);
+                    self.prism(&outline, &holes, split, z1, k, h);
+                    self.paint_flat(t0, [(z1, top), (split, under)]);
+                    let lines: Vec<[Vec2; 2]> = sl.joist_lines().iter().map(|l| l.map(world)).collect();
+                    self.joist_floor(&outline, &holes, (z0, split), j, &lines, (mm, h));
+                }
+                None => {
+                    self.prism(&outline, &holes, z0, z1, k, h);
+                    self.paint_flat(t0, [(z1, top), (z0, under)]);
+                }
+            }
             self.tilt((t0, s0), &outline, sl.slope_pct / 100.0, sl.slope_direction_deg.to_radians());
         } else if let Some(st) = struct_of(e) {
             let Some(sec) = st.profile() else { return false };
@@ -1835,6 +1847,10 @@ impl Scene {
         let u = |mm: f64| c.units.to_units(mm);
         let outline: Vec<Vec2> = c.outline.iter().map(|p| world(*p)).collect();
         let (z0, z1) = (u(c.elevation_mm), u(c.elevation_mm + CEILING_MM));
+        if c.build.is_some() {
+            self.built_ceiling(&c, &outline, world, k, h);
+            return;
+        }
         let Some(lining) = &c.lining else {
             self.brush = finish::ceiling(c.tile_x_mm, c.tile_y_mm);
             self.prism(&outline, &[], z0, z1, k, h);

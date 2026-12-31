@@ -66,7 +66,7 @@ impl Scene {
     }
 
     /// Six faces between two quads, their edges drawn.
-    fn solid_of(&mut self, a: [Vec3; 4], b: [Vec3; 4], rgb: Rgb, h: Handle) {
+    pub(crate) fn solid_of(&mut self, a: [Vec3; 4], b: [Vec3; 4], rgb: Rgb, h: Handle) {
         let ink = Ink { rgb: darker(rgb), aci7: false };
         self.quad(a, rgb, h);
         self.quad(b, rgb, h);
@@ -142,7 +142,7 @@ impl Scene {
         }
     }
 
-    fn tube(&mut self, (a, b): (Vec3, Vec3), r: f64, sides: u32, at: &dyn Fn(Vec3) -> Vec3, rgb: Rgb, h: Handle) {
+    pub(crate) fn tube(&mut self, (a, b): (Vec3, Vec3), r: f64, sides: u32, at: &dyn Fn(Vec3) -> Vec3, rgb: Rgb, h: Handle) {
         let way = (b - a).normalized();
         let side = if way.z.abs() > 0.99 { Vec3::new(1.0, 0.0, 0.0) } else { way.cross(Vec3::new(0.0, 0.0, 1.0)).normalized() };
         let other = way.cross(side);
