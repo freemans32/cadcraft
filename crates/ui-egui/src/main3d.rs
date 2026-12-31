@@ -9,6 +9,7 @@
 //! on the cube orbits, the wheel zooms about the pointer. A click selects the object under the
 //! pointer, or gives it at a prompt. The command line works as in the plan view.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use cadcraft_3d_render::{Camera, Frame, PERSPECTIVE_FOV, Scene, Style, render_styled};
@@ -108,6 +109,11 @@ struct Main {
     lit: Option<u64>,
     tex: Option<egui::TextureHandle>,
     frame: Option<Frame>,
+    /// The graphics card's side of the view; the texture it last drew, when the picture is its.
+    card: crate::gpu3d::Painter,
+    card_tex: Option<egui::TextureId>,
+    /// Why the graphics card was given up.
+    card_error: Option<String>,
     /// The current drag began on the cube: it orbits.
     cube_drag: bool,
     /// A 3D visual style is chosen (`style`); false: 2D Wireframe, where the plan and the
@@ -251,6 +257,7 @@ static MAIN: LazyLock<Mutex<Main>> = LazyLock::new(Mutex::default);
 /// that side, `{"sun": {"month", "hour"}}` the sun of the 21st of that month at that solar hour, at the
 /// latitude of the cooling load's settings (`{"sun": null}`: the usual one), `{"section": {"from", "to"}}` the building cut along that plan line and seen from
 /// its right (drawn as a façade); `style`: 2dWireframe, realistic, shadedEdges, shaded, hidden or wireframe; `perspective`: bool.
+/// `engine`: gpu or cpu, what draws the realistic style (`drawnBy` in the answer tells what drew the last picture shown).
 /// `glide`: true, the drawing area shows the way to the view (what a click on the cube asks for), else it shows the view at once.
 /// Top in 2D Wireframe is the plan view; a side view in 2D Wireframe, the façade's drawing.
 pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
@@ -270,6 +277,14 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
             m.styled = true;
         }
     }
+    match params.get("engine").map(|v| v.as_str()) {
+        None => {}
+        Some(Some(k @ ("gpu" | "cpu"))) => {
+            crate::gpu3d::PROCESSOR.store(k == "cpu", Ordering::Relaxed);
+            m.card_error = None;
+        }
+        Some(_) => return Err("`engine` must be gpu or cpu.".into()),
+    }
     if let Some(v) = params.get("perspective") {
         m.perspective = v.as_bool().ok_or("`perspective` must be true or false.")?;
     }
@@ -287,8 +302,8 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         }
         (_, true, ..) => Some(HOME),
         (_, _, Some(y), Some(p)) if (-90.0..=90.0).contains(&p) => Some((y, p)),
-        (_, _, None, None) if ["style", "perspective", "sun"].iter().any(|k| params.get(k).is_some()) => None,
-        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style, perspective or sun.".into()),
+        (_, _, None, None) if ["style", "perspective", "sun", "engine"].iter().any(|k| params.get(k).is_some()) => None,
+        _ => return Err("ui.view3d.look needs plan, home, yaw and pitch (pitch from -90 to 90 degrees), section, style, perspective, sun or engine.".into()),
     };
     // A section lasts until the view changes.
     if view.is_some() {
@@ -322,6 +337,7 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
         None if facade => facade_depth(&mut m, app, yaw),
         None => 0.0,
     };
+    let drawn_by = if m.card_tex.is_some() { "gpu" } else { "cpu" };
     drop(m);
     app.session.plane_draw = true;
     if facade {
@@ -333,7 +349,7 @@ pub fn look(app: &mut CadApp, params: &Value) -> Result<Value, String> {
     } else {
         to_ground(app)?;
     }
-    Ok(json!({"view": if facade { "facade" } else { "3d" }, "yaw": yaw, "pitch": pitch}))
+    Ok(json!({"view": if facade { "facade" } else { "3d" }, "yaw": yaw, "pitch": pitch, "drawnBy": drawn_by}))
 }
 
 /// Brings the scene up to the drawing and the section; returns its stamp.
@@ -518,6 +534,7 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
     };
     let style = if m.styled && on { m.style.name() } else { "2D Wireframe" };
     let perspective = m.perspective;
+    let (processor, card_error) = (crate::gpu3d::PROCESSOR.load(Ordering::Relaxed), m.card_error.clone());
     let sun = m.sun.or_else(|| app.session.doc().ok().and_then(cadcraft_3d_render::finish::sun));
     // What a 2D drawing of this view takes: its side, or its section.
     let flat = m.cam.filter(|c| on && c.pitch.abs() < 89.9).map(|c| match m.section {
@@ -595,6 +612,21 @@ pub fn viewport_controls(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect) {
                     act = Some(json!({"style": style_key(st)}));
                     ui.close();
                 }
+            }
+            ui.separator();
+            ui.label(crate::tl!("Realistic Style Drawn By"));
+            let usable = card_error.is_none() && crate::gpu3d::available();
+            let name = if usable { crate::tl!("Graphics Card") } else { crate::tl!("Graphics Card (not available here)") };
+            let r = ui.selectable_label(!processor, name);
+            let r = match &card_error {
+                Some(why) => r.on_hover_text(why),
+                None => r,
+            };
+            if r.clicked() {
+                act = Some(json!({"engine": "gpu"}));
+            }
+            if ui.selectable_label(processor, crate::tl!("Processor")).clicked() {
+                act = Some(json!({"engine": "cpu"}));
             }
             if style == Style::Realistic.name()
                 && let Ok(doc) = app.session.doc()
@@ -781,13 +813,22 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     // ---------- picture ----------
     // A grip dragged moves no camera: the picture stays whole and its points can be snapped to.
     let moving = m.glide.is_some() || (resp.dragged() && !m.grips.held()) || (hover.is_some() && zoom != 1.0);
-    let shown_size = if moving { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
-    let shown = if moving { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
     let sel = app.session.selection();
     let sel_key = selection_key(m, &sel);
     // 2D Wireframe: a drawing, its hidden lines left out.
     let style = if m.styled { m.style } else { Style::Hidden };
-    paint(m, &ctx, (cam, shown_size, stamp, style), &shown, (&sel, sel_key));
+    let card = on_card(m, style);
+    // The processor draws a quarter of the pixels while the view moves; the card has no need to.
+    let half = moving && !card;
+    let shown_size = if half { [size[0].div_ceil(2), size[1].div_ceil(2)] } else { size };
+    let shown = if half { Camera { scale: cam.scale / 2.0, ..cam } } else { cam };
+    let busy = app.session.prompting() || m.grips.held() || resp.clicked();
+    if let Some(why) = paint(m, &ctx, (cam, shown_size, stamp, style), &shown, (&sel, sel_key), card) {
+        app.session.echo(why);
+        ctx.request_repaint();
+    }
+    // The card's picture tells no object: the processor draws the view once for what picks or snaps in it.
+    pick_picture(m, &shown, shown_size, style, busy && !moving);
     let mut u = app.session.ucs();
     // On the ground, points are on the floor of the level the plan shows.
     let floor = app
@@ -798,7 +839,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     if u.is_planar() && u.origin.z.abs() <= 1e-9 {
         u.origin.z = floor;
     }
-    picture(app, &ui.painter_at(rect), &Shown { rect, cam, size, ppp }, &u, m.tex.as_ref());
+    picture(app, &ui.painter_at(rect), &Shown { rect, cam, size, ppp }, &u, m.card_tex.or(m.tex.as_ref().map(egui::TextureHandle::id)));
     let north = app.session.doc().map_or(0.0, north_of);
     let on = with_cube.then(|| cube(ui, rect, (&cam, &goal), north)).flatten();
     let facade = !m.styled && cam.pitch.abs() < 1e-6;
@@ -944,13 +985,53 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, rect: Rect, full: Rect, resp: &
     true
 }
 
+/// Whether the graphics card draws the picture: the realistic style, unless the processor is chosen. One object shown apart, or two
+/// through what hides them, is painted by the processor.
+fn on_card(m: &Main, style: Style) -> bool {
+    style == Style::Realistic
+        && !crate::gpu3d::PROCESSOR.load(Ordering::Relaxed)
+        && m.card_error.is_none()
+        && m.element.is_none()
+        && m.marked.is_none()
+        && crate::gpu3d::available()
+}
+
+/// The processor's picture of a view the card draws, when there is none yet: it tells the object at each pixel.
+fn pick_picture(m: &mut Main, shown: &Camera, size: [u32; 2], style: Style, wanted: bool) {
+    if wanted && m.card_tex.is_some() && m.frame.is_none() {
+        let bg = Tokens::get().canvas;
+        m.frame = Some(render_styled(&m.scene, shown, size[0], size[1], Rgb(bg.r(), bg.g(), bg.b()), style));
+    }
+}
+
 /// What the picture is drawn from: camera, size, drawing, style.
 type Drawn = (Camera, [u32; 2], u64, Style);
 
-/// Brings the picture up to `key`, seen by the camera `shown`, and the selection painted on it to `sel`, told by its key.
-fn paint(m: &mut Main, ctx: &egui::Context, key: Drawn, shown: &Camera, (sel, sel_key): (&[cadcraft_doc::Handle], u64)) {
-    let (_, shown_size, _, style) = key;
+/// Brings the picture up to `key`, seen by the camera `shown`, and the selection painted on it to `sel`, told by its key; drawn by
+/// the graphics card when `card`. What is to be said when the card gives up: the processor draws from the next frame on.
+fn paint(m: &mut Main, ctx: &egui::Context, key: Drawn, shown: &Camera, (sel, sel_key): (&[cadcraft_doc::Handle], u64), card: bool) -> Option<String> {
+    let (_, shown_size, stamp, style) = key;
     let tk = Tokens::get();
+    if card {
+        if m.drawn != Some(key) || m.card_tex.is_none() {
+            m.frame = None;
+        } else if m.lit == Some(sel_key) {
+            return None;
+        }
+        return match m.card.draw(&m.scene, stamp, shown, shown_size, sel, tk.selection) {
+            Ok(id) => {
+                (m.card_tex, m.drawn, m.lit) = (Some(id), Some(key), Some(sel_key));
+                None
+            }
+            Err(e) => {
+                m.card_error = Some(e.clone());
+                Some(e)
+            }
+        };
+    }
+    if m.card_tex.take().is_some() {
+        m.drawn = None;
+    }
     if m.drawn != Some(key) {
         let bg = tk.canvas;
         let mut f = render_styled(&m.scene, shown, shown_size[0], shown_size[1], Rgb(bg.r(), bg.g(), bg.b()), style);
@@ -978,6 +1059,7 @@ fn paint(m: &mut Main, ctx: &egui::Context, key: Drawn, shown: &Camera, (sel, se
         }
         m.lit = Some(sel_key);
     }
+    None
 }
 
 /// A drawing to open and the object to select in it ([`crate::element3d::open_storey`]).
@@ -1229,11 +1311,11 @@ fn clear_background(f: &mut Frame, faces: Option<egui::Color32>) {
 }
 
 /// The ground, the model's picture over it, and the axis icon.
-fn picture(app: &CadApp, painter: &egui::Painter, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, tex: Option<&egui::TextureHandle>) {
+fn picture(app: &CadApp, painter: &egui::Painter, v: &Shown, u: &cadcraft_engine::ucs::UcsFrame, tex: Option<egui::TextureId>) {
     painter.rect_filled(v.rect, 0.0, Tokens::get().canvas);
     ground(app, painter, v, u);
     if let Some(t) = tex {
-        painter.image(t.id(), v.rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
+        painter.image(t, v.rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
     }
     if app.session.ucsicon_bits() & 1 != 0 {
         axes_icon(painter, v.rect, &v.cam);

@@ -94,6 +94,8 @@ mod grips3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod main3d;
 #[cfg(feature = "3d")]
+mod gpu3d; // perso-3d (FORK-3D.md)
+#[cfg(feature = "3d")]
 mod glide; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod element3d; // perso-3d (FORK-3D.md)
@@ -976,6 +978,8 @@ impl CadApp {
         self.canvas.gpu = Some(gpu::install(rs, &self.gpu_faults, stencil));
         self.canvas.gpu_device = Some(rs.device.clone());
         self.canvas.gpu_renderer = Some(rs.renderer.clone());
+        #[cfg(feature = "3d")]
+        crate::gpu3d::install(rs); // perso-3d (FORK-3D.md)
     }
 
     pub fn with_control(mut self, rx: Receiver<ControlRequest>) -> Self {

@@ -375,14 +375,14 @@ pub fn with_finish(xdata: &[RawTag], place: Place, name: Option<&str>) -> Vec<Ra
 // ---------- tiles ----------
 
 /// Pixels along a side of a tile, a power of two.
-const SIDE: usize = 512;
+pub(crate) const SIDE: usize = 512;
 
 /// A painted tile and its smaller copies (each half the one before), so a surface seen from afar
 /// neither shimmers nor costs more.
 pub(crate) struct Tile {
-    levels: Vec<Vec<[u8; 3]>>,
+    pub(crate) levels: Vec<Vec<[u8; 3]>>,
     /// Tiles per mm.
-    per_mm: (f32, f32),
+    pub(crate) per_mm: (f32, f32),
 }
 
 /// The tile of finish `k`, painted the first time it is asked for.

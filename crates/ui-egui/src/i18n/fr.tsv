@@ -7815,3 +7815,7 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	A pergola's elevation is not a usable number.	La cote de la pergola n’est pas un nombre utilisable.
 	Attached	Adossée
 echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b} poteaux, {c} lames
+	Realistic Style Drawn By	Rendu réaliste dessiné par
+	Graphics Card	Carte graphique
+	Graphics Card (not available here)	Carte graphique (indisponible ici)
+	Processor	Processeur

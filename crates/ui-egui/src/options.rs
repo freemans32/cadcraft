@@ -723,7 +723,8 @@ impl CadApp {
     /// interface preferences the interface prefs ([`CadApp::prefs_json`]) and the desktop
     /// workspace file (panels, command line) do not already keep.
     pub fn profile_json(&self) -> String {
-        json!({
+        #[cfg_attr(not(feature = "3d"), expect(unused_mut))]
+        let mut profile = json!({
             "version": 1,
             "sysvars": cadcraft_engine::cmd::options::profile(&self.session),
             "aliases": cadcraft_engine::cmd::file::alias_profile(),
@@ -745,8 +746,13 @@ impl CadApp {
             "FONTALT": cadcraft_fonts::ttf::font_alt(),
             "FONTFALLBACK": cadcraft_fonts::ttf::fallback_fonts(),
             "checkUpdatesAtStart": self.options.check_updates_at_start,
-        })
-        .to_string()
+        });
+        // perso-3d (FORK-3D.md): what draws the realistic 3D style.
+        #[cfg(feature = "3d")]
+        {
+            profile["render3dByProcessor"] = crate::gpu3d::PROCESSOR.load(std::sync::atomic::Ordering::Relaxed).into();
+        }
+        profile.to_string()
     }
 
     /// Restore a profile saved by [`Self::profile_json`]. Unknown, malformed or out-of-range
@@ -756,6 +762,10 @@ impl CadApp {
             return;
         }
         let Ok(v) = serde_json::from_str::<Value>(json) else { return };
+        #[cfg(feature = "3d")]
+        if let Some(by_processor) = v.get("render3dByProcessor").and_then(Value::as_bool) {
+            crate::gpu3d::PROCESSOR.store(by_processor, std::sync::atomic::Ordering::Relaxed); // perso-3d (FORK-3D.md)
+        }
         if let Some(vars) = v.get("sysvars") {
             cadcraft_engine::cmd::options::restore(&mut self.session, vars);
         }

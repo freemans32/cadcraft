@@ -1690,3 +1690,36 @@ fn the_outlines_of_a_round_thing_follow_the_view() {
     assert_eq!(wire(&s, &then), wire(&Scene::of_model(&d), &then));
     assert_ne!(wire(&s, &first), wire(&s, &then));
 }
+
+/// The graphics card's matrices put a point where the processor's camera does, nearer points deeper in the buffer.
+#[test]
+fn the_cards_view_is_the_cameras() {
+    let mut d = Drawing::default();
+    let sq: Vec<PolyVertex> = [(1000.0, 2000.0), (1020.0, 2000.0), (1020.0, 2010.0), (1000.0, 2010.0)]
+        .iter()
+        .map(|&(x, y)| PolyVertex { p: Vec2::new(x, y), ..PolyVertex::default() })
+        .collect();
+    let thick = Common { thickness: 30.0, ..Common::default() };
+    let h = add(&mut d, EntityKind::LwPolyline(LwPolyline { vertices: sq, closed: true, const_width: 0.0, elevation: 0.0, plinegen: false }), thick);
+    let s = Scene::of_model(&d);
+    let card = crate::card::Card::of(&s);
+    assert_eq!(card.total as usize, (s.tris.len() + s.floors.len()) * 3);
+    assert_eq!(card.faces.len() as u64, u64::from(card.total) * crate::card::FACE_STRIDE);
+    assert_eq!(card.lines.len() as u64, u64::from(card.ends) * crate::card::LINE_STRIDE);
+    let (faces, lines) = card.chosen(&[h]);
+    assert_eq!((faces.len() as u32, lines.len() as u32), (card.total, card.ends));
+    assert!(card.chosen(&[]).0.is_empty());
+    for fov in [0.0, crate::PERSPECTIVE_FOV] {
+        let cam = Camera { fov, ..Camera::fit(&s, -40.0, 30.0, 800, 600) };
+        let view = card.view(&s, &cam, 800, 600);
+        for t in &s.tris {
+            let p = crate::card::middle(t);
+            let (x, y, depth) = card.seen(&view, p, 800, 600);
+            let (at_x, at_y) = cam.project(p, 800, 600).unwrap();
+            assert!((x - at_x).abs() < 0.5 && (y - at_y).abs() < 0.5, "{fov}: {x} {y} against {at_x} {at_y}");
+            let (back, ..) = cam.axes();
+            let nearer = card.seen(&view, p + back * 5.0, 800, 600).2;
+            assert!(nearer > depth && (0.0..=1.0).contains(&depth), "{fov}: {depth} then {nearer}");
+        }
+    }
+}

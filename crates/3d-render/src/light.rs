@@ -12,7 +12,7 @@ use crate::{Camera, Frame, Scene, Tri};
 
 /// Where the sun is unless said ([`Scene::set_sun`]): its azimuth, clockwise from the north, and its height, degrees. South-west in the
 /// afternoon, so two sides of a building are lit unequally.
-const AFTERNOON: (f64, f64) = (213.0, 47.0);
+pub(crate) const AFTERNOON: (f64, f64) = (213.0, 47.0);
 /// Side of the picture the sun takes of the scene, to know what it reaches.
 const SHADOW_SIDE: u32 = 2048;
 
