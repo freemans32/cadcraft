@@ -3,7 +3,7 @@
 
 use super::calc::{FrameStudy, Shape};
 use super::loads::Snow;
-use super::timber::Timber;
+use super::timber::Section;
 use super::{BuildingUse, FrameModel, FrameParams, FramePart, SoilClass};
 
 /// A joint of the frame.
@@ -14,6 +14,8 @@ pub struct FrameJoint {
     pub count: Option<usize>,
     /// What each carries with the safety factors, kN.
     pub force_kn: f64,
+    /// kN, or kN·m for a bending.
+    pub unit: &'static str,
     /// How it is made, and its size, which reads the same in every language.
     pub fix: &'static str,
     pub size: String,
@@ -26,7 +28,7 @@ const BOLTS: &str = "Bolts, with a steel plate in the middle of the timber";
 const MAKER: &str = "Steel fitting, to be sized for this force";
 
 /// The bolts that carry `force` kN in timber `b` by `h` mm: how many and their diameter. `None` when five of the largest are not enough.
-fn bolts(force: f64, s: Timber) -> Option<(usize, u32)> {
+fn bolts(force: f64, s: Section) -> Option<(usize, u32)> {
     // How much of its strength each bolt adds to a row.
     const ROW: [f64; 5] = [1.0, 1.5, 2.1, 2.7, 3.4];
     for d in [12_u32, 16, 20] {
@@ -90,8 +92,8 @@ impl FrameParams {
         let mut list: Vec<FrameJoint> = Vec::new();
         let mut hardware = std::collections::BTreeMap::<u32, usize>::new();
         let cos = s.angle.cos();
-        let plain = |name, count, force_kn, fix, size: String| FrameJoint { name, count, force_kn, fix, size, rate: None, ok: true };
-        let mut bolted = |list: &mut Vec<FrameJoint>, name: &'static str, count: usize, force: f64, timber: Timber| {
+        let plain = |name, count, force_kn, fix, size: String| FrameJoint { name, count, force_kn, unit: "kN", fix, size, rate: None, ok: true };
+        let mut bolted = |list: &mut Vec<FrameJoint>, name: &'static str, count: usize, force: f64, timber: Section| {
             if force < 0.07 || count == 0 {
                 return;
             }
@@ -207,7 +209,7 @@ impl FrameParams {
         }
         if n > 0 && self.model == FrameModel::Traditional {
             let force = st.along_wind.max(st.along_quake) / 2.0 / n as f64 / std::f64::consts::FRAC_1_SQRT_2;
-            bolted(&mut list, "Ridge braces, each end", 4 * n, force, Timber::BRACE);
+            bolted(&mut list, "Ridge braces, each end", 4 * n, force, Section::BRACE);
         }
         if kept > 0 {
             *hardware.entry(12).or_default() += kept;
@@ -222,10 +224,10 @@ mod tests {
 
     #[test]
     fn a_harder_pull_takes_more_bolts_and_a_small_timber_no_large_one() {
-        let s = Timber { b: 100.0, h: 200.0 };
+        let s = Section::solid(100.0, 200.0);
         let (few, many) = (bolts(5.0, s).unwrap(), bolts(20.0, s).unwrap());
         assert!(few.0 * few.1 as usize <= many.0 * many.1 as usize);
         assert!(bolts(500.0, s).is_none());
-        assert!(bolts(1.0, Timber { b: 36.0, h: 72.0 }).is_none(), "too low for a bolt of 12 mm");
+        assert!(bolts(1.0, Section::solid(36.0, 72.0)).is_none(), "too low for a bolt of 12 mm");
     }
 }

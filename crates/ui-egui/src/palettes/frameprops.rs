@@ -2,7 +2,8 @@
 //! the walls; and the choice of the file of its calculation note.
 
 use cadcraft_doc::{
-    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameStudy, Handle, SnowZone, SoilClass, Terrain, TimberClass, WindRegion, frame_of,
+    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameStudy, FrameValley, Handle, SnowZone, SoilClass, Terrain, TimberClass,
+    WindRegion, frame_of,
 };
 use serde_json::{Value, json};
 
@@ -75,6 +76,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     let mut action: Action = None;
     let a = &mut action;
     let st = study(ui, f);
+    let steel = f.model.steel();
     let mut number =
         |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a);
 
@@ -85,14 +87,28 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     number(ui, ("Length along the ridge (mm)", "length"), f.length_mm, a);
     number(ui, ("Pitch (°)", "pitch"), f.pitch_deg, a);
     number(ui, ("Overhang (mm)", "overhang"), f.overhang_mm, a);
-    number(ui, ("Top of the walls (m)", "elevation"), f.elevation_mm / 1000.0, a);
+    if !f.hipped {
+        number(ui, ("Overhang past the gables (mm)", "gableOverhang"), f.gable_mm, a);
+    }
+    number(ui, (if steel { "Height of the posts (m)" } else { "Top of the walls (m)" }, "elevation"), f.elevation_mm / 1000.0, a);
+    if f.model == FrameModel::SteelTruss {
+        number(ui, ("Height of the truss (mm)", "trussHeight"), f.truss_height_mm, a);
+    }
     if f.model == FrameModel::Traditional {
         tick_row(ui, (CMD, "Four slopes", "hipped"), ids, f.hipped, a);
+    }
+    if f.model.takes_valley() && !f.hipped {
+        pick_row(ui, (CMD, "Runs onto the next roof", "valley"), ids, f.valley.label(), FrameValley::ALL, a);
+        if f.valley != FrameValley::None {
+            number(ui, ("Slope of that roof (°)", "valleyPitch"), f.valley_pitch_deg.unwrap_or(f.pitch_deg), a);
+        }
     }
     number(ui, ("Largest truss spacing (mm)", "spacing"), f.spacing_mm, a);
     places_row(ui, ids, f, a);
     if !f.model.trussed() {
         number(ui, ("Purlins on each slope", "purlins"), f64::from(f.purlins), a);
+    }
+    if !f.model.trussed() && !steel {
         tick_row(ui, (CMD, "Upright purlins", "uprightPurlins"), ids, f.upright_purlins, a);
         number(ui, ("Rafter spacing (mm)", "rafterSpacing"), f.rafter_mm, a);
     }
@@ -106,13 +122,20 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     lengths::shown(ui, "Top of the ridge (m)", f.ridge_mm());
 
     group(ui, "Sections of the Frame");
-    pick_row(ui, (CMD, "Timber", "timber"), ids, f.timber.label(), TimberClass::ALL, a);
+    if steel {
+        prop_row(ui, "Steel", |ui| read_only(ui, "S235"));
+    } else {
+        pick_row(ui, (CMD, "Timber", "timber"), ids, f.timber.label(), TimberClass::ALL, a);
+    }
     number(ui, ("Strength used at most (0 to 1)", "target"), f.target, a);
     for part in f.model.parts(f.hipped) {
         section_row(ui, ids, f, st.as_ref(), *part, a);
     }
     if let Some(st) = &st {
         prop_row(ui, "Bending of a truss (mm)", |ui| read_only(ui, &format!("{:.0} ({:.0} %)", st.bend_mm, st.bend_rate * 100.0)));
+        if steel {
+            prop_row(ui, "Heads of the posts moved by the wind (mm)", |ui| read_only(ui, &format!("{:.0}", st.lean_mm)));
+        }
         for w in &st.warnings {
             note(ui, format!("⚠ {}", crate::i18n::t(w)), true);
         }
@@ -157,7 +180,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
         let kn = |ui: &mut egui::Ui, label: &str, v: f64, unit: &str| prop_row(ui, label, |ui| read_only(ui, &format!("{v:.1} {unit}")));
         prop_row(ui, "Snow on the roof", |ui| read_only(ui, &format!("{:.2} kN/m²", st.snow.roof)));
         prop_row(ui, "Wind pressure", |ui| read_only(ui, &format!("{:.2} kN/m²", st.wind.peak)));
-        group(ui, "On the Walls and Joints");
+        group(ui, if steel { "On the Ground and Joints" } else { "On the Walls and Joints" });
         kn(ui, "Down on each bearing", st.bearing.down, "kN");
         kn(ui, "Pulled up by the wind", st.bearing.up_safe, "kN");
         kn(ui, "Push sideways", st.bearing.side_safe, "kN");
@@ -166,10 +189,11 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
             let used = j.rate.map_or_else(String::new, |r| format!(", {:.0} %", r * 100.0));
             let (what, fix, force) = (crate::i18n::t(j.name), crate::i18n::t(j.fix), format!("{:.1}", j.force_kn));
             let text = crate::tf!(
-                "{count}{what}: {force} kN. {fix} {size}{used}",
+                "{count}{what}: {force} {unit}. {fix} {size}{used}",
                 count = count,
                 what = what,
                 force = force,
+                unit = j.unit,
                 fix = fix,
                 size = j.size,
                 used = used

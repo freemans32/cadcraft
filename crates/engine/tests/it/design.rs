@@ -259,6 +259,38 @@ fn a_roof_frame_goes_on_the_walls_and_its_roof_on_the_rafters() {
 }
 
 #[test]
+fn the_roof_of_a_wing_follows_its_frame_to_the_valley_and_a_section_shows_the_frames() {
+    use cadcraft_doc::roof_of;
+    let mut s = metric();
+    // A building in a T: the ridge of the wing runs along y, onto the first slope of the main roof.
+    let roof = |s: &mut Session, pts: serde_json::Value, angle: f64| {
+        s.execute("roofadd", &json!({"points": pts, "pitch": 40, "overhang": 400, "angle": angle})).unwrap()["handle"].clone()
+    };
+    let main = roof(&mut s, json!([[0, 0], [16000, 0], [16000, 8000], [0, 8000]]), 0.0);
+    let wing = roof(&mut s, json!([[5000, -7000], [11000, -7000], [11000, 0], [5000, 0]]), 90.0);
+    let elevation = json!(2.6);
+    s.execute("roofframeadd", &json!({"roof": main, "model": "traditional", "elevation": elevation})).unwrap();
+    let f = s.execute("roofframeadd", &json!({"roof": wing, "model": "traditional", "elevation": elevation, "valley": "end"})).unwrap();
+    let h = Handle::parse_hex(wing.as_str().unwrap()).unwrap();
+    let tip = |s: &Session| {
+        let d = s.doc().unwrap();
+        let r = roof_of(d.entity(h).unwrap()).unwrap();
+        r.outline.iter().map(|p| d.world_point(h, *p).unwrap()).fold(Vec2::new(0.0, f64::MIN), |a, p| if p.y > a.y { p } else { a })
+    };
+    // Two roofs of the same slope: the valley goes as far as half the span of the wing, over its middle.
+    let t = tip(&s);
+    assert!((t.x - 8000.0).abs() < 1.0 && (t.y - 3000.0).abs() < 50.0, "{t:?}");
+    s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "none"})).unwrap();
+    assert!(tip(&s).y.abs() < 1.0, "a gable again: {:?}", tip(&s));
+    s.execute("roofframeedit", &json!({"handle": f["handle"], "valley": "end", "valleyPitch": 30})).unwrap();
+    assert!(tip(&s).y > t.y + 500.0, "a gentler slope is met farther");
+    // Across the main building, the section shows its purlins cut and a truss behind them.
+    let across = s.execute("sectionadd", &json!({"a": [2000, -1000], "b": [2000, 9000], "name": "A"})).unwrap();
+    assert!(across["frames"].as_u64() > Some(3), "{across}");
+    assert_eq!(s.execute("sectionadd", &json!({"a": [30000, 0], "b": [30000, 9000], "name": "B"})).unwrap()["frames"], 0);
+}
+
+#[test]
 fn a_pergola_is_drawn_counted_and_edited() {
     use cadcraft_doc::pergola_of;
     let mut s = metric();

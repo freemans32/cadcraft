@@ -5,6 +5,7 @@ use cadcraft_geom::{Vec2, Vec3};
 use super::pieces::FramePiece;
 use super::{
     FRAME_APP, FRAME_BRACE_LAYER, FRAME_ELEVATION_LAYER, FRAME_LAYER, FRAME_PURLIN_LAYER, FRAME_RAFTER_LAYER, FrameModel, FrameParams, FramePart,
+    FrameSectionForm,
 };
 use crate::ventilation::part::{line, poly};
 use crate::ventilation::{HvacPiece, invalid, label, v3, xdata};
@@ -23,10 +24,10 @@ fn seen(p: &FramePiece, flat: impl Fn(Vec3) -> Vec2) -> Option<[Vec2; 4]> {
     Some([a - d, b - d, b + d, a + d])
 }
 
-/// The end of a piece seen straight on.
-fn cut(p: &FramePiece, flat: impl Fn(Vec3) -> Vec2) -> [Vec2; 4] {
-    let (w, h) = (p.side() * (p.size.b / 2.0), p.up * (p.size.h / 2.0));
-    [p.a - w - h, p.a + w - h, p.a + w + h, p.a - w + h].map(flat)
+/// The end of a piece seen straight on: its outline, and the inside of a tube.
+fn cut(p: &FramePiece, flat: impl Fn(Vec3) -> Vec2) -> Vec<Vec<Vec2>> {
+    let at = |q: &Vec2| flat(p.a + p.side() * q.x + p.up * q.y);
+    p.size.outline().iter().map(|ring| ring.iter().map(at).collect()).collect()
 }
 
 impl FrameParams {
@@ -46,9 +47,13 @@ impl FrameParams {
         for p in self.pieces() {
             let layer = match p.part {
                 FramePart::Principal | FramePart::Hip => FRAME_LAYER,
+                FramePart::Post => {
+                    out.extend(cut(&p, Vec3::xy).iter().map(|r| HvacPiece { layer: FRAME_LAYER, kind: self.ring(r) }));
+                    continue;
+                }
                 FramePart::Purlin => FRAME_PURLIN_LAYER,
                 FramePart::Rafter => FRAME_RAFTER_LAYER,
-                FramePart::Brace => FRAME_BRACE_LAYER,
+                FramePart::Brace | FramePart::Valley => FRAME_BRACE_LAYER,
                 // Under the principal rafters.
                 _ => continue,
             };
@@ -62,7 +67,7 @@ impl FrameParams {
         Ok(out)
     }
 
-    /// A truss seen straight on, with the purlins and the rafters on it, its sections and its sizes. The origin is the top of the first wall, on its axis.
+    /// A truss seen straight on, with the purlins and the rafters on it, its sections and its sizes. The origin is the top of the first wall or post, on its axis.
     fn elevation(&self) -> Result<Vec<HvacPiece>> {
         self.validate()?;
         let trusses = self.built_trusses();
@@ -82,6 +87,12 @@ impl FrameParams {
             if own {
                 if let Some(r) = seen(&p, flat) {
                     put(self.ring(&r));
+                    if let FrameSectionForm::Beam { flange, .. } = p.size.form {
+                        // The two flanges, seen from the side.
+                        let d = (r[3] - r[0]).normalized() * flange;
+                        put(stroke(r[0] + d, r[1] + d));
+                        put(stroke(r[3] - d, r[2] - d));
+                    }
                     // Along the piece, away from its middle where others meet: in it when it is high enough, else beside it.
                     let aside = if p.size.h < 1.4 * small { p.size.h / 2.0 + small } else { 0.0 };
                     // The purlins are over the principal rafters.
@@ -90,11 +101,14 @@ impl FrameParams {
                     at = Some((r[0].lerp(r[1], part) + r[3].lerp(r[2], part)) * 0.5 + (r[3] - r[0]).normalized() * aside);
                     way = r[1] - r[0];
                 }
-            } else if p.part == FramePart::Purlin && (p.b - p.a).y.abs() < 1.0 && (p.a.x - x).abs() < 1.0 {
-                let r = cut(&p, flat);
-                put(self.ring(&r));
-                put(stroke(r[0], r[2]));
-                put(stroke(r[1], r[3]));
+            } else if p.part == FramePart::Purlin && (p.b - p.a).y.abs() < 1.0 && p.a.x < x + 1.0 && p.b.x > x + 1.0 {
+                let rings = cut(&p, flat);
+                rings.iter().for_each(|r| put(self.ring(r)));
+                let r = rings.concat();
+                if let ([a, b, c, d], false) = (&r[..], p.size.is_steel()) {
+                    put(stroke(*a, *c));
+                    put(stroke(*b, *d));
+                }
                 // The first one is over the wall: outside, under the rafters.
                 at = Some(Vec2::new(-150.0 - 3.0 * small, r.iter().map(|q| q.y).fold(f64::MAX, f64::min) - small));
             } else if p.part == FramePart::Rafter && (p.b - p.a).x.abs() < 1.0 && p.length_mm() > self.rafter_long_mm() - 1.0 {
@@ -122,27 +136,36 @@ impl FrameParams {
                 put(kind);
             }
         }
-        // The two walls, the second one higher under a single slope.
+        let steel = self.model.steel();
+        for h in self.haunches().iter().filter(|h| (h[0].x - x).abs() < 1.0) {
+            put(self.ring(&h.map(flat)));
+        }
+        // The two walls, the second one higher under a single slope; the floor under the posts of a steel frame.
         let far = if self.model == FrameModel::Mono { self.span_mm * self.pitch_deg.to_radians().tan() } else { 0.0 };
-        for (y, top) in [(0.0, 0.0), (self.span_mm, far)] {
+        let floor = if steel { -self.elevation_mm } else { -600.0 };
+        if steel {
+            put(stroke(Vec2::new(-500.0, floor), Vec2::new(self.span_mm + 500.0, floor)));
+        }
+        for (y, top) in [(0.0, 0.0), (self.span_mm, far)].into_iter().filter(|_| !steel) {
             put(self.ring(&[Vec2::new(y - 100.0, -600.0), Vec2::new(y + 100.0, -600.0), Vec2::new(y + 100.0, top), Vec2::new(y - 100.0, top)]));
         }
         // The span under it, the height beside it.
-        let low = -600.0 - 2.0 * text;
+        let low = floor - 2.0 * text;
         put(stroke(Vec2::new(0.0, low), Vec2::new(self.span_mm, low)));
         for y in [0.0, self.span_mm] {
             put(stroke(Vec2::new(y - text / 2.0, low - text / 2.0), Vec2::new(y + text / 2.0, low + text / 2.0)));
         }
         let ridge = self.ridge_mm() - self.elevation_mm;
         let side = self.span_mm + self.overhang_mm + 4.0 * text;
-        put(stroke(Vec2::new(side, 0.0), Vec2::new(side, ridge)));
-        for z in [0.0, ridge] {
+        let base = if steel { floor } else { 0.0 };
+        put(stroke(Vec2::new(side, base), Vec2::new(side, ridge)));
+        for z in [base, ridge] {
             put(stroke(Vec2::new(side - text / 2.0, z - text / 2.0), Vec2::new(side + text / 2.0, z + text / 2.0)));
         }
         let mut say = |x: f64, y: f64, t: String| put(label(Vec2::new(u(x), u(y)), u(text), t));
         let metres = |mm: f64| format!("{:.2}", mm / 1000.0);
         say(self.span_mm / 2.0, low + text, metres(self.span_mm));
-        say(side + 2.5 * text, ridge / 2.0, metres(ridge));
+        say(side + 2.5 * text, (base + ridge) / 2.0, metres(ridge - base));
         say(self.span_mm / 2.0, low - 2.0 * text, self.label_text());
         Ok(out)
     }

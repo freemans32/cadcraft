@@ -245,6 +245,19 @@ impl Step {
         self.extruded_outline(&ring, &[], z, tall).into_iter().collect()
     }
 
+    /// A straight piece of steel or of timber from `a` to `b`, the height of its section along `up`.
+    fn bar(&mut self, a: Vec3, b: Vec3, size: crate::FrameSection, up: Vec3) -> Option<usize> {
+        if size.is_steel() {
+            let (d, long) = ((b - a).normalized(), (b - a).len());
+            let place = self.axis3((a.x, a.y, a.z), Some((d.x, d.y, d.z)), Some((up.x, up.y, up.z)));
+            // The height of a section goes along the X of its place.
+            let mut rings: Vec<Vec<Vec2>> = size.outline().iter().map(|r| r.iter().map(|q| Vec2::new(q.y, -q.x)).collect()).collect();
+            let outline = rings.remove(0);
+            return self.extruded(&outline, &rings, place, (0.0, 0.0, 1.0), long);
+        }
+        self.timber(a, b, (size.b, size.h), up)
+    }
+
     /// A straight piece of timber from `a` to `b`, `wide` by `high`, its height along `up`.
     fn timber(&mut self, a: Vec3, b: Vec3, (wide, high): (f64, f64), up: Vec3) -> Option<usize> {
         let (d, long) = ((b - a).normalized(), (b - a).len());

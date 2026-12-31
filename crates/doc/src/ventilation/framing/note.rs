@@ -19,7 +19,7 @@ pub fn frame_note(p: &FrameParams, st: &FrameStudy, lang: &str) -> Result<Vec<u8
     wb.sheet(n.t("Results"), n.results())?;
     wb.sheet(n.t("Assumptions"), n.assumptions())?;
     wb.sheet(n.t("Joints"), n.joints())?;
-    wb.sheet(n.t("Timber"), n.timber())?;
+    wb.sheet(n.t(if p.model.steel() { "Steel" } else { "Timber" }), n.timber())?;
     wb.to_bytes()
 }
 
@@ -47,7 +47,7 @@ impl Note<'_> {
             vec![C::head(self.t("Roof frame")), C::text(p.name.clone())],
             vec![C::text(self.t("Sized in advance, for a drawing and a price. An engineer checks it before anything is ordered or built."))],
             vec![],
-            self.head(&["Part", "Section (mm)", "Timber", "Strength used (%)", "Stopped by", "Under"]),
+            self.head(&["Part", "Section (mm)", "Class", "Strength used (%)", "Stopped by", "Under"]),
         ];
         for c in &st.checks {
             rows.push(vec![
@@ -62,6 +62,9 @@ impl Note<'_> {
         rows.push(vec![]);
         rows.push(self.line("Bending of a truss in the end", round(st.bend_mm, 0), "mm"));
         rows.push(self.line("Share of the bending allowed", round(st.bend_rate * 100.0, 0), "%"));
+        if st.lean_mm > 0.0 {
+            rows.push(self.line("Heads of the posts moved by the wind", round(st.lean_mm, 0), "mm"));
+        }
         rows.push(vec![]);
         rows.push(self.head(&["At each bearing of a truss"]));
         let b = &st.bearing;
@@ -97,14 +100,26 @@ impl Note<'_> {
         put("Length along the ridge", round(p.length_mm / 1000.0, 2), "m");
         put("Slope", round(p.pitch_deg, 1), "°");
         put("Four slopes", yes(p.hipped), "");
+        if p.valley != super::FrameValley::None {
+            put("Runs onto the next roof", word(p.valley.label()), "");
+        }
+        if p.model.steel() {
+            put("Height of the posts", round(p.elevation_mm / 1000.0, 2), "m");
+        }
+        if p.model == super::FrameModel::SteelTruss {
+            put("Height of the truss over the posts", round(p.truss_height_mm / 1000.0, 2), "m");
+        }
         put("Trusses", C::Num(p.built_trusses().len() as f64), "");
         put("Widest gap between two trusses", round(p.gaps_m().into_iter().fold(0.0, f64::max), 2), "m");
         if !p.model.trussed() {
             put("Purlins on each slope, between the wall and the ridge", C::Num(f64::from(p.purlins)), "");
+        }
+        if p.model.raftered() {
             put("Purlins standing upright", yes(p.upright_purlins), "");
             put("Between two rafters", round(p.rafter_mm / 1000.0, 2), "m");
         }
         put("Overhang", round(p.overhang_mm / 1000.0, 2), "m");
+        put("Overhang past the gables", round(p.gable_mm / 1000.0, 2), "m");
         put("Top of the walls above the ground", round(p.eaves_mm / 1000.0, 2), "m");
         put("Covering", word(p.cover.label()), "");
         put("Insulation", round(p.insulation_mm, 0), "mm");
@@ -130,18 +145,23 @@ impl Note<'_> {
         put("Seismic zone", C::Num(f64::from(p.seismic_zone)), "");
         put("Ground", word(p.soil.label()), "");
         put("Building", word(p.building.label()), "");
-        put("Timber", word(p.timber.label()), "");
+        if p.model.steel() {
+            put("Steel", C::text("S235"), "");
+        } else {
+            put("Timber", word(p.timber.label()), "");
+        }
         put("Most strength used by a section chosen by the tool", round(p.target * 100.0, 0), "%");
         rows
     }
 
     fn joints(&self) -> Rows {
-        let mut rows = vec![self.head(&["Joint", "Count", "Force (kN)", "Made with", "Size", "Strength used (%)"])];
+        let mut rows = vec![self.head(&["Joint", "Count", "Force", "Unit", "Made with", "Size", "Strength used (%)"])];
         for j in &self.st.joints {
             rows.push(vec![
                 C::text(self.t(j.name)),
                 C::opt(j.count.map(|n| n as f64)),
                 round(j.force_kn, 1),
+                C::text(j.unit),
                 C::text(self.t(j.fix)),
                 C::text(j.size.clone()),
                 C::opt(j.rate.map(|r| (r * 100.0).round())),
@@ -151,7 +171,7 @@ impl Note<'_> {
     }
 
     fn timber(&self) -> Rows {
-        let mut rows = vec![self.head(&["Part", "Section (mm)", "Timber", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"])];
+        let mut rows = vec![self.head(&["Part", "Section (mm)", "Class", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"])];
         let list = self.p.quantities(Some(self.st));
         for q in &list {
             let some = |v: f64, d| if v > 0.0 { round(v, d) } else { C::Empty };
@@ -185,6 +205,8 @@ const FRENCH: &[(&str, &str)] = &[
     ("Assumptions", "Hypothèses"),
     ("Joints", "Assemblages"),
     ("Timber", "Bois"),
+    ("Steel", "Acier"),
+    ("Class", "Classe"),
     ("Roof frame", "Charpente"),
     (
         "Sized in advance, for a drawing and a price. An engineer checks it before anything is ordered or built.",
@@ -217,6 +239,62 @@ const FRENCH: &[(&str, &str)] = &[
     ("Length along the ridge", "Longueur dans le sens du faîtage"),
     ("Slope", "Pente"),
     ("Four slopes", "Quatre pans"),
+    ("Runs onto the next roof", "Se prolonge sur le toit voisin"),
+    ("First end", "Premier bout"),
+    ("Second end", "Second bout"),
+    ("Height of the posts", "Hauteur des poteaux"),
+    ("Height of the truss over the posts", "Hauteur du treillis sur les poteaux"),
+    ("Overhang past the gables", "Débord en pignon"),
+    ("Heads of the posts moved by the wind", "Déplacement des têtes de poteaux sous le vent"),
+    ("Steel portal", "Portique en acier"),
+    ("Steel truss on posts", "Ferme treillis en acier, sur poteaux"),
+    ("Rafter of the portal", "Traverse"),
+    ("Top chord", "Membrure haute"),
+    ("Bottom chord", "Membrure basse"),
+    ("Post", "Poteau"),
+    ("Valley board", "Planche de noue"),
+    ("Haunch", "Jarret"),
+    ("earthquake", "séisme"),
+    ("Haunch, end plate and 8.8 bolts, estimated", "Jarret, platine et boulons 8.8, estimation"),
+    ("Knee of the portal, the post and the rafter", "Angle du portique, poteau et traverse"),
+    ("Lower flange of the rafter", "Semelle basse de la traverse"),
+    ("Stay to every second purlin: the side buckling is worked out with them", "Bracon une panne sur deux : le déversement est calculé avec eux"),
+    ("Weld at the ends of the top chords", "Soudure au bout des membrures hautes"),
+    ("Weld at the ends of the bottom chords", "Soudure au bout des membrures basses"),
+    ("Weld at the ends of the webs", "Soudure au bout des fiches et diagonales"),
+    ("Weld all round, its throat", "Cordon tout autour, gorge"),
+    ("Posts, at half their height", "Poteaux, à mi-hauteur"),
+    ("Rail of the cladding that keeps them from going sideways", "Lisse de bardage qui les empêche de partir de côté"),
+    ("Foot of a post, downwards", "Pied de poteau, vers le bas"),
+    ("Base plate on its footing", "Platine sur son massif"),
+    ("Foot of a post, upwards", "Pied de poteau, vers le haut"),
+    ("Foot of a post, sideways", "Pied de poteau, horizontal"),
+    ("Anchor bolts and footing", "Tiges d'ancrage et massif"),
+    ("Foot of a post, bending", "Pied de poteau, encastrement"),
+    ("Base plate, anchor bolts and footing, to be studied", "Platine, tiges d'ancrage et massif, à étudier"),
+    ("Bolted cleat given for this force", "Échantignole boulonnée donnée pour cet effort"),
+    ("Cross braces of the walls and of the slopes", "Croix de stabilité des murs et des versants"),
+    ("Rod pulled alone, tightened", "Tirant rond, tendu, un seul travaille"),
+    (
+        "Bare steel does not stand a fire: a ceiling, a paint or boards have to protect it.",
+        "L'acier nu ne tient pas au feu : un plafond, une peinture ou des plaques doivent le protéger.",
+    ),
+    (
+        "Only steel sheet goes from purlin to purlin: another covering needs its own support.",
+        "Seul le bac acier va de panne en panne : une autre couverture demande son propre support.",
+    ),
+    (
+        "The posts of a portal push outwards at their feet: the footings or a tie in the ground have to hold them.",
+        "Les poteaux d'un portique poussent vers l'extérieur au pied : les massifs ou un tirant au sol doivent les retenir.",
+    ),
+    (
+        "These posts are held at their feet: the footings take their bending.",
+        "Ces poteaux sont encastrés au pied : les massifs reprennent leur flexion.",
+    ),
+    (
+        "Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.",
+        "Là où il se prolonge sur le toit voisin, les chevrons de ce toit le portent et la neige s'accumule dans les noues : vérifiez-les à cet endroit.",
+    ),
     ("Trusses", "Fermes"),
     ("Widest gap between two trusses", "Plus grand entraxe des fermes"),
     ("Purlins on each slope, between the wall and the ridge", "Pannes par versant, entre le mur et le faîtage"),
@@ -249,7 +327,7 @@ const FRENCH: &[(&str, &str)] = &[
     ("Most strength used by a section chosen by the tool", "Taux de travail visé par le choix automatique"),
     ("Joint", "Assemblage"),
     ("Count", "Nombre"),
-    ("Force (kN)", "Effort (kN)"),
+    ("Force", "Effort"),
     ("Made with", "Réalisation"),
     ("Size", "Dimension"),
     ("Length (m)", "Longueur (m)"),

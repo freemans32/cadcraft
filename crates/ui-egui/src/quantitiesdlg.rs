@@ -486,8 +486,8 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
             crate::ctrldlg::table(
                 ui,
                 "struct_timber",
-                "Roof frame timber",
-                &["Part", "Section", "Timber", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"],
+                "Roof frames",
+                &["Part", "Section", "Class", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"],
                 list,
             );
         }

@@ -1,9 +1,9 @@
-//! Timber roof frames: ROOFFRAMEADD puts one under a roof, over a room or between points, ROOFFRAMEEDIT changes the ones drawn, ROOFFRAMECHECK gives the
+//! Timber and steel roof frames: ROOFFRAMEADD puts one under a roof, over a room or between points, ROOFFRAMEEDIT changes the ones drawn, ROOFFRAMECHECK gives the
 //! study of one, ROOFFRAMEELEVATION draws a truss of it seen straight on, ROOFFRAMENOTE writes its calculation note, ROOFFRAMECOVER lays the roof on it.
 
 use cadcraft_doc::{
-    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameStudy, Handle, HvacUnits, RoofKind, RoofParams, SnowZone, SoilClass, Terrain,
-    Timber, TimberClass, WallJustification, WindRegion, frame_climate, frame_note, frame_of, roof_of, wall_of,
+    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameSection, FrameStudy, FrameValley, Handle, HvacUnits, RoofKind, RoofParams,
+    SnowZone, SoilClass, Terrain, TimberClass, WallJustification, WindRegion, frame_climate, frame_note, frame_of, roof_of, wall_of,
 };
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -27,17 +27,19 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|_| Ok(Box::new(FrameAddM::default()))),
         CommandSpec::new("roofframeedit", "Edit Roof Frame", run_edit).params(
-            "{handle | handles: roof frames, model? (traditional, collar, trussedW, trussedLoft, mono), span?, length? (mm: between the axes of the walls, along the ridge), pitch? (degrees), overhang? (mm, \
-     seen from above), elevation? (m: the top of the walls above the floor), wallHeight? (mm: above the ground, for the wind), hipped? (four slopes), spacing? (mm: the most between two \
+            "{handle | handles: roof frames, model? (traditional, collar, trussedW, trussedLoft, mono, portal and steelTruss in steel), span?, length? (mm: between the axes of the walls, along the ridge), pitch? (degrees), overhang? (mm, \
+     seen from above), gableOverhang? (mm: past the axis of a gable wall), valley? (none, start, end: the end that runs onto the slope of the next roof), valleyPitch? \
+     (degrees: the slope of that roof, null: the same), trussHeight? (mm: a steel truss over its posts), elevation? (m: the top of the walls or of the posts above the floor), wallHeight? (mm: above the ground, for the wind), hipped? (four slopes), spacing? (mm: the most between two \
      trusses), trussesAt? ([mm]: their places along the ridge, empty: evenly spaced), purlins? (on each slope, between the wall and the ridge), rafterSpacing? (mm), uprightPurlins?, \
      loftHeight?, loftWidth? (mm), department? (33, 2A: sets the snow and the wind; null: none), snowZone? (A1, A2, B1, B2, C1, C2, D, E), altitude? (m), snowGuards?, windRegion? (1 to 4), \
      terrain? (0, II, IIIa, IIIb, IV), relief? (1 on flat land), openDoor?, cover? (tiles, smallPlain, largePlain, barrel, slate, zinc, steel), insulation? (mm), ceiling?, solar?, \
      hung? (kg/m²), fire? (0, 15 or 30 min), seismicZone? (1 to 5), soil? (A to E), building? (1 to 4), timber? (C18, C24, C30), target? (0.3 to 1: the strength a chosen section uses at \
-     most), sections? ({part: \"75x225\", or null to let the tool choose}, the parts being principal, tie, kingPost, strut, stud, web, collar, purlin, rafter, hip), name?, showLabel?, \
+     most), sections? ({part: \"75x225\", \"IPE 200\", \"80x80x4\" or \"D20\", or null to let the tool choose}, the parts being principal, tie, kingPost, strut, stud, web, \
+     collar, purlin, rafter, hip, post, brace), name?, showLabel?, \
      labelHeight? (mm)} → {changed, study (of the first)}: the sections not chosen by hand are worked out again, and a roof laid on the frame follows it",
         ),
         CommandSpec::new("roofframecheck", "Check Roof Frame", run_check).params(
-            "{handle} → {holds, sections: [{part, section, used, by, when}], joints: [{name, count, force (kN), fix, size, used, ok}], bearing (kN), snow, wind (kN/m²), bend (mm), warnings}: sized in \
+            "{handle} → {holds, sections: [{part, section, used, by, when}], joints: [{name, count, force, unit, fix, size, used, ok}], bearing (kN), snow, wind (kN/m²), bend (mm), warnings}: sized in \
              advance, an engineer checks it before anything is ordered",
         ),
         CommandSpec::new("roofframeelevation", "Roof Frame Elevation", run_elevation)
@@ -70,6 +72,8 @@ fn change(cmd: &str, p: &Value, f: &mut FrameParams) -> Result<FrameStudy> {
         ("length", &mut f.length_mm),
         ("pitch", &mut f.pitch_deg),
         ("overhang", &mut f.overhang_mm),
+        ("gableOverhang", &mut f.gable_mm),
+        ("trussHeight", &mut f.truss_height_mm),
         ("wallHeight", &mut f.eaves_mm),
         ("spacing", &mut f.spacing_mm),
         ("rafterSpacing", &mut f.rafter_mm),
@@ -84,6 +88,10 @@ fn change(cmd: &str, p: &Value, f: &mut FrameParams) -> Result<FrameStudy> {
         ("labelHeight", &mut f.label_height_mm),
     ] {
         *v = number(cmd, p, key)?.unwrap_or(*v);
+    }
+    f.valley = word(cmd, p, "valley", FrameValley::ALL, FrameValley::parse)?.unwrap_or(f.valley);
+    if p.get("valleyPitch").is_some() {
+        f.valley_pitch_deg = number(cmd, p, "valleyPitch")?;
     }
     // Another spacing gives back evenly spaced trusses.
     if number(cmd, p, "spacing")?.is_some() {
@@ -129,8 +137,9 @@ fn change(cmd: &str, p: &Value, f: &mut FrameParams) -> Result<FrameStudy> {
                     .ok_or_else(|| bad(cmd, format!("this frame has no `{part}`")))?;
                 f.by_hand.retain(|x| *x != part);
                 if !size.is_null() {
-                    let s =
-                        size.as_str().and_then(Timber::parse).ok_or_else(|| other("A section of timber is written like 75x225, 20 to 2000 mm."))?;
+                    let s = size.as_str().and_then(FrameSection::parse).ok_or_else(|| {
+                        other("A section of timber is written like 75x225, 20 to 2000 mm; one of steel like IPE 200, or 80x80x4 for a tube, and D20 for a brace.")
+                    })?;
                     f.sections.insert(part.id().into(), s.name());
                     f.by_hand.push(part);
                 }
@@ -148,15 +157,15 @@ fn study_json(f: &FrameParams, st: &FrameStudy) -> Value {
         "holds": st.holds(),
         "used": r(st.worst()),
         "sections": st.checks.iter().map(|c| json!({
-            "part": c.part.id(), "label": f.part_label(c.part), "section": f.section(c.part).name(), "timber": f.class_of(c.part),
+            "part": c.part.id(), "label": f.part_label(c.part), "section": f.section(c.part).name(), "class": f.class_of(c.part),
             "byHand": f.by_hand.contains(&c.part), "used": r(c.rate), "by": c.by, "when": c.when
         })).collect::<Vec<_>>(),
         "joints": st.joints.iter().map(|j| json!({
-            "name": j.name, "count": j.count, "force": r(j.force_kn), "fix": j.fix, "size": j.size, "used": j.rate.map(r), "ok": j.ok
+            "name": j.name, "count": j.count, "force": r(j.force_kn), "unit": j.unit, "fix": j.fix, "size": j.size, "used": j.rate.map(r), "ok": j.ok
         })).collect::<Vec<_>>(),
         "bearing": { "down": r(b.down), "side": r(b.side), "downSafe": r(b.down_safe), "upSafe": r(b.up_safe), "sideSafe": r(b.side_safe) },
         "snow": r(st.snow.roof), "exceptionalSnow": r(st.snow.exceptional), "wind": r(st.wind.peak),
-        "bend": r(st.bend_mm), "bendUsed": r(st.bend_rate), "alongWind": r(st.along_wind), "alongQuake": r(st.along_quake),
+        "bend": r(st.bend_mm), "bendUsed": r(st.bend_rate), "lean": r(st.lean_mm), "alongWind": r(st.along_wind), "alongQuake": r(st.along_quake),
         "warnings": st.warnings,
     })
 }
@@ -261,7 +270,7 @@ fn fresh(s: &Session, place: &Place) -> Result<FrameParams> {
     let mut f = FrameParams::new(&name, place.span * k, place.length * k, units);
     if let Some(last) = &s.last_used.frame {
         f = FrameParams { name, span_mm: f.span_mm, length_mm: f.length_mm, units, trusses_at_mm: Vec::new(), by_hand: Vec::new(), ..last.clone() };
-        f.hipped = false;
+        (f.hipped, f.valley) = (false, FrameValley::None);
     } else if let Some((code, (snow, wind))) = d.heat_load.department.as_deref().and_then(|c| Some((c, frame_climate(c)?))) {
         (f.department, f.snow_zone, f.wind_region) = (Some(code.to_string()), snow, wind);
         f.altitude_m = d.heat_load.altitude_m.clamp(0.0, 2000.0);
@@ -293,6 +302,8 @@ fn under_roof(s: &Session, h: Handle) -> Result<(FrameParams, Place)> {
     };
     f.take_model(model);
     f.hipped = r.kind == RoofKind::Hip;
+    f.valley = FrameValley::None;
+    f.gable_mm = (r.overhang_mm + (edge.length - place.length) * f.units.mm_per_unit / 2.0).clamp(0.0, 1500.0);
     f.pitch_deg = r.pitch_deg;
     f.overhang_mm = (r.overhang_mm + (edge.span - place.span) * f.units.mm_per_unit / 2.0).clamp(0.0, 1500.0);
     if !on_a_wall(s, &outline) {
@@ -358,6 +369,31 @@ fn laid_mm(f: &FrameParams, r: &RoofParams) -> f64 {
     f.cover_mm() - ((hi - lo) * r.units.mm_per_unit - f.span_mm) / 2.0 * f.pitch_deg.to_radians().tan()
 }
 
+/// The outline of roof `r` over frame `f` of a wing: a rectangle, with a point where its ridge meets the slope of the next roof.
+fn wing_outline(d: &cadcraft_doc::Drawing, (h, f): (Handle, &FrameParams), (over, r): (Handle, &RoofParams)) -> Vec<Vec2> {
+    let k = f.units.mm_per_unit;
+    let local = |p: &Vec2| Some(d.block_point(h, d.world_point(over, *p)?)? * k);
+    let Some(now) = r.outline.iter().map(local).collect::<Option<Vec<_>>>() else { return r.outline.clone() };
+    let ends = |v: fn(&Vec2) -> f64| now.iter().map(v).fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v), a.1.max(v)));
+    let ((x0, x1), (y0, y1)) = (ends(|p| p.x), ends(|p| p.y));
+    // How far the outline is outside the axis of the wall at the end that stays a gable: the least of the two, the other one has a point.
+    let out = (-x0).min(x1 - f.length_mm);
+    let (from, to) = (-out, f.length_mm + out);
+    let reach = f.valley_mm();
+    // Below the axis of the walls the valley goes on, the other way.
+    let back = -y0 * reach / (f.span_mm / 2.0);
+    let middle = (y0 + y1) / 2.0;
+    let ring = match f.valley {
+        FrameValley::None => vec![Vec2::new(from, y0), Vec2::new(to, y0), Vec2::new(to, y1), Vec2::new(from, y1)],
+        FrameValley::Start => vec![Vec2::new(back, y0), Vec2::new(to, y0), Vec2::new(to, y1), Vec2::new(back, y1), Vec2::new(-reach, middle)],
+        FrameValley::End => {
+            let x = f.length_mm;
+            vec![Vec2::new(from, y0), Vec2::new(x - back, y0), Vec2::new(x + reach, middle), Vec2::new(x - back, y1), Vec2::new(from, y1)]
+        }
+    };
+    ring.iter().map(|p| d.block_point(over, d.world_point(h, *p * (1.0 / k))?)).collect::<Option<Vec<_>>>().unwrap_or_else(|| r.outline.clone())
+}
+
 /// Gives the roofs over frame `h` its slope and lays them on its rafters: every one, or those that lay on it when it was `before`.
 fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result<usize> {
     let f = frame(s, h)?;
@@ -375,6 +411,9 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
         if over && lay && (r.kind == RoofKind::Shed) == (f.model == FrameModel::Mono) {
             r.pitch_deg = f.pitch_deg;
             r.elevation_mm = laid_mm(&f, &r);
+            if r.kind == RoofKind::Gable && (f.valley != FrameValley::None || before.is_some_and(|b| b.valley != FrameValley::None)) {
+                r.outline = wing_outline(d, (h, &f), (e.handle, &r));
+            }
             next.push((e.handle, r));
         }
     }

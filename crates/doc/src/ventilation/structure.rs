@@ -851,7 +851,7 @@ pub struct StructTakeoff {
     /// What the railings, the walkways and the stairs of metal are made of, line by line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub metalwork: Vec<super::WorkQuantity>,
-    /// The timber of the roof frames, by part and section.
+    /// The timber and the steel of the roof frames, by part and section.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timber: Vec<super::FrameQuantity>,
     /// The curtain walls: how many, their panels, area (m²), and the length of mullions and transoms (m).
@@ -1098,13 +1098,13 @@ impl StructTakeoff {
             wb.sheet("Railings and metalwork", rows)?;
         }
         if !self.timber.is_empty() {
-            let mut rows = vec![head(&["Part", "Section", "Timber", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"])];
+            let mut rows = vec![head(&["Part", "Section", "Class", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"])];
             rows.extend(self.timber.iter().map(|q| {
                 let some = |v: f64| if v > 0.0 { num(v) } else { C::Empty };
                 let (part, count) = (C::text(q.part.clone()), C::Num(q.count as f64));
                 vec![part, C::text(q.section.clone()), C::text(q.class.clone()), count, some(q.length_m), some(q.volume_m3), some(q.mass_kg)]
             }));
-            wb.sheet("Roof frame timber", rows)?;
+            wb.sheet("Roof frames", rows)?;
         }
         if !self.lifts.is_empty() {
             let mut rows = vec![head(&["Lifts"])];
