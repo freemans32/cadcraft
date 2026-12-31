@@ -161,6 +161,9 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if let Some(g) = cadcraft_doc::pergola_of(e) {
             return pergola_section(ui, sel, &g, bad);
         }
+        if let Some(f) = cadcraft_doc::frame_of(e) {
+            return super::frameprops::section(ui, sel, &f, bad);
+        }
         if let Some(c) = cadcraft_doc::curtain_of(e) {
             return curtain_section(ui, sel, &c, bad);
         }
@@ -1317,6 +1320,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || cadcraft_doc::walk_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
             || cadcraft_doc::pergola_of(e).is_some()
+            || cadcraft_doc::frame_of(e).is_some()
             || cadcraft_doc::roof_of(e).is_some()
             || cadcraft_doc::pv_array_of(e).is_some()
             || part_of(e).is_some()
@@ -4101,6 +4105,26 @@ mod hvac_tests {
         type_into(&mut hn, "30 x 30", "19x19");
         let w = cadcraft_doc::walk_of(hn.state().session.doc().unwrap().entity(h).unwrap()).unwrap();
         assert_eq!((w.rail.toe_mm, w.mesh_mm, w.width_mm, w.accesses.len()), (120.0, (19.0, 19.0), 500.0, 1));
+    }
+
+    #[test]
+    fn a_selected_roof_frame_shows_its_sections_and_takes_one_typed() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+        let r = app.run("roofframeadd", json!({ "points": [[0, 0], [12000, 0], [0, 9000]] })).unwrap();
+        let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
+        let purlin = |app: &CadApp| {
+            cadcraft_doc::frame_of(app.session.doc().unwrap().entity(h).unwrap()).unwrap().section(cadcraft_doc::FramePart::Purlin).name()
+        };
+        let chosen = purlin(&app);
+        app.session.set_selection(vec![h]);
+        let mut hn = palette(app);
+        for label in ["Span between the walls (mm)", "Purlin", "Snow region", "Wind region", "Calculation note..."] {
+            assert!(hn.query_by_label(label).is_some(), "{label} is shown");
+        }
+        type_into(&mut hn, &chosen, "65x150");
+        assert_eq!(purlin(hn.state()), "65x150");
+        assert!(hn.query_all_by_label_contains("too weak").next().is_some(), "it says that it does not hold");
     }
 
     #[test]

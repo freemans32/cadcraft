@@ -199,6 +199,7 @@ const NOT_CONVERTED: &[(&str, &str)] = &[
     ("platformadd", "a platform cannot be read from lines yet: draw it with the platform tool"),
     ("walkwayaccess", "a way up is put on a walkway that is drawn"),
     ("pergolaadd", "a pergola cannot be read from lines yet: draw it with the pergola tool"),
+    ("roofframeadd", "a roof frame cannot be read from lines yet: draw it with the roof frame tool"),
     ("sectionadd", "a section view is not an element of a plan"),
     ("pvadd", "a photovoltaic field is laid on a roof once the plan is converted, with PVADD or PVFILL"),
 ];

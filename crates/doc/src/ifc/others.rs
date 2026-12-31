@@ -173,6 +173,11 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
     } else if let Some(p) = crate::walk_of(e) {
         let solids = work_solids(cx, &p.metalwork(), i);
         cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::frame_of(e) {
+        let (sx, sy) = (i.scale.x.signum(), i.scale.y.signum());
+        let flip = |v: Vec3| Vec3::new(v.x * sx, v.y * sy, v.z);
+        let solids: Vec<usize> = p.pieces().iter().filter_map(|q| cx.s.timber(flip(q.a), flip(q.b), (q.size.b, q.size.h), flip(q.up))).collect();
+        cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.TRUSS.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::curtain_of(e) {
         let middle = p.elevation_mm + p.height_mm / 2.0;
         let solids: Vec<usize> =

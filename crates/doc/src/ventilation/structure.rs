@@ -851,6 +851,9 @@ pub struct StructTakeoff {
     /// What the railings, the walkways and the stairs of metal are made of, line by line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub metalwork: Vec<super::WorkQuantity>,
+    /// The timber of the roof frames, by part and section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timber: Vec<super::FrameQuantity>,
     /// The curtain walls: how many, their panels, area (m²), and the length of mullions and transoms (m).
     #[serde(default)]
     pub curtain_walls: usize,
@@ -986,6 +989,18 @@ impl StructTakeoff {
                 String::new(),
             ]);
         }
+        for q in &self.timber {
+            let some = |v: f64| if v > 0.0 { num(v) } else { String::new() };
+            rows.push([
+                format!("Roof frame: {}", q.part),
+                format!("{} {}", q.section, q.class).trim().to_string(),
+                q.count.to_string(),
+                some(q.length_m),
+                some(q.mass_kg),
+                String::new(),
+                some(q.volume_m3),
+            ]);
+        }
         rows
     }
 
@@ -1082,6 +1097,15 @@ impl StructTakeoff {
             }));
             wb.sheet("Railings and metalwork", rows)?;
         }
+        if !self.timber.is_empty() {
+            let mut rows = vec![head(&["Part", "Section", "Timber", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"])];
+            rows.extend(self.timber.iter().map(|q| {
+                let some = |v: f64| if v > 0.0 { num(v) } else { C::Empty };
+                let (part, count) = (C::text(q.part.clone()), C::Num(q.count as f64));
+                vec![part, C::text(q.section.clone()), C::text(q.class.clone()), count, some(q.length_m), some(q.volume_m3), some(q.mass_kg)]
+            }));
+            wb.sheet("Roof frame timber", rows)?;
+        }
         if !self.lifts.is_empty() {
             let mut rows = vec![head(&["Lifts"])];
             rows.extend(self.lifts.iter().map(|l| vec![C::text(l.clone())]));
@@ -1171,6 +1195,10 @@ impl crate::Drawing {
                 super::metalwork::add_quantities(&mut t.metalwork, r.quantities());
             } else if let Some(w) = super::walk_of(e) {
                 super::metalwork::add_quantities(&mut t.metalwork, w.quantities());
+            } else if let Some(f) = super::frame_of(e) {
+                for q in f.quantities(f.study().ok().as_ref()) {
+                    super::add_frame_line(&mut t.timber, q);
+                }
             } else if let Some(r) = super::roof_of(e) {
                 let n = r.count();
                 t.roofs += 1;

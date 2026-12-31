@@ -12,6 +12,7 @@ pub mod clipboard;
 pub mod constraints;
 mod control;
 mod curtain;
+mod frame;
 mod pergola;
 mod railing;
 mod walkway;
@@ -399,6 +400,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.push(autoroute::spec());
         v.extend(curtain::specs());
         v.extend(pergola::specs());
+        v.extend(frame::specs());
         v.extend(roof::specs());
         v.extend(pv::specs());
         v.extend(section::specs());

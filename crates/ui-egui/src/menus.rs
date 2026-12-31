@@ -513,6 +513,7 @@ fn dialog_opener(id: &str) -> Option<fn(&mut CadApp)> {
         "coolload" => crate::heatloaddlg::open_cooling,
         "coldroom" => crate::coldroomdlg::open,
         "heatreport" | "gbxmlout" => crate::heatloaddlg::open,
+        "roofframenote" => crate::palettes::write_frame_note,
         "controltakeoff" => crate::ctrldlg::open,
         "electakeoff" => crate::elecdlg::open,
         "pvtakeoff" => crate::pvdlg::open,

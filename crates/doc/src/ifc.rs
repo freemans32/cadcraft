@@ -245,6 +245,20 @@ impl Step {
         self.extruded_outline(&ring, &[], z, tall).into_iter().collect()
     }
 
+    /// A straight piece of timber from `a` to `b`, `wide` by `high`, its height along `up`.
+    fn timber(&mut self, a: Vec3, b: Vec3, (wide, high): (f64, f64), up: Vec3) -> Option<usize> {
+        let (d, long) = ((b - a).normalized(), (b - a).len());
+        if !(long.is_finite() && long > 1.0 && wide > 0.0 && high > 0.0) {
+            return None;
+        }
+        let origin = self.point2(0.0, 0.0);
+        let at2 = self.add(format!("IFCAXIS2PLACEMENT2D(#{origin},$)"));
+        let profile = self.add(format!("IFCRECTANGLEPROFILEDEF(.AREA.,$,#{at2},{},{})", real(high), real(wide)));
+        let place = self.axis3((a.x, a.y, a.z), Some((d.x, d.y, d.z)), Some((up.x, up.y, up.z)));
+        let along = self.direction(0.0, 0.0, 1.0);
+        Some(self.add(format!("IFCEXTRUDEDAREASOLID(#{profile},#{place},#{along},{})", real(long))))
+    }
+
     fn run_solid(&mut self, a: Vec2, b: Vec2, z: f64, round: Option<f64>, rect: (f64, f64)) -> Option<usize> {
         self.sloped_solid((a, z), (b, z), round, rect)
     }
