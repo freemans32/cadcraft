@@ -107,8 +107,8 @@ pub struct Wind {
     /// The peak pressure and the height it is taken at, m.
     pub peak: f64,
     pub high_m: f64,
-    /// Each way it can blow: its name and what it does to each slope.
-    pub cases: Vec<(&'static str, [f64; 2])>,
+    /// Each way it can blow: its name, and what it does to each slope then to the wall under each.
+    pub cases: Vec<(&'static str, [f64; 4])>,
     /// The push on the whole roof along the ridge, kN, before any safety factor.
     pub along_kn: f64,
     /// What it does under the overhang and over it, together.
@@ -144,7 +144,9 @@ impl FrameParams {
     pub(super) fn wind(&self, half: f64, rise: f64, gap: f64) -> Wind {
         let (span, long, wall) = (self.span_mm / 1000.0, self.length_mm / 1000.0, self.eaves_mm / 1000.0);
         let (z0, least) = self.terrain.roughness();
-        let high = wall + rise;
+        // A steel truss lifts the slopes over the walls.
+        let truss = self.truss_high_m();
+        let high = wall + truss + rise;
         let turbulence = (high.max(least) / z0).ln();
         let kr = 0.19 * (z0 / 0.05_f64).powf(0.07);
         let kl = 1.0 - 2e-4 * (z0.log10() + 3.0).powi(6);
@@ -162,11 +164,15 @@ impl FrameParams {
         let gable = mean(&along[1], &along[2], f90);
         let mut cases = Vec::new();
         const FACE: &str = "wind on the face";
+        const GABLE: &str = "wind on the gable";
+        let (front, back) = ([(0.25, 0.7), (1.0, 0.8)], [(0.25, 0.3), (1.0, 0.5), (5.0, 0.7)]);
+        let (near_wall, far_wall) = (between(high / span, &front), -between(high / span, &back));
         let mut put = |name: &'static str, a: f64, b: f64, inner: f64| {
             let p = |x: f64| (x - inner) * peak;
-            cases.push((name, [p(a), p(b)]));
-            if !shed && a != b {
-                cases.push((name, [p(b), p(a)]));
+            let walls = if name == GABLE { [-0.8, -0.8] } else { [near_wall, far_wall] };
+            cases.push((name, [p(a), p(b), p(walls[0]), p(walls[1])]));
+            if !shed && name != GABLE {
+                cases.push((name, [p(b), p(a), p(walls[1]), p(walls[0])]));
             }
         };
         if shed {
@@ -179,14 +185,13 @@ impl FrameParams {
             put(FACE, near_pull, far_push, inside.0);
             put(FACE, near_push, far_pull, inside.1);
         }
-        put("wind on the gable", gable, gable, inside.0);
-        let (front, back) = ([(0.25, 0.7), (1.0, 0.8)], [(0.25, 0.3), (1.0, 0.5), (5.0, 0.7)]);
+        put(GABLE, gable, gable, inside.0);
         let push = between(high / long, &front) + between(high / long, &back);
         Wind {
             peak,
             high_m: high,
             cases,
-            along_kn: peak * push * (span * wall / 2.0 + span * rise / 2.0),
+            along_kn: peak * push * (span * wall / 2.0 + span * truss + span * rise / 2.0),
             eaves: (cpe(&PULL[1], slope, 10.0) - between(high / span, &front)) * peak,
             zones: Zones { slope, shed, edge0, edge90, inside },
         }

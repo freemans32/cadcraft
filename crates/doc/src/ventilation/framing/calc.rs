@@ -7,8 +7,8 @@ use cadcraft_geom::Vec2;
 
 use super::loads::{Snow, Wind};
 use super::solver::{Beam, Case, Solved, solve};
-use super::timber::{self, Effort, Notch, Strength, Timber, Used, strength, used};
-use super::{FrameModel, FrameParams, FramePart};
+use super::timber::{self, Effort, Notch, Section, Strength, Used, strength, used};
+use super::{FrameCover, FrameModel, FrameParams, FramePart, steel};
 use crate::Result;
 
 /// What a part uses of its strength at most.
@@ -45,6 +45,8 @@ pub struct FrameStudy {
     /// How far a truss bends in the end, mm, and how much of what is allowed.
     pub bend_mm: f64,
     pub bend_rate: f64,
+    /// How far the wind moves the heads of the posts of a steel frame, mm.
+    pub lean_mm: f64,
     pub bearing: FrameBearing,
     /// The push along the ridge of the wind and of an earthquake, kN, with their safety factors.
     pub along_wind: f64,
@@ -62,6 +64,9 @@ pub struct FrameStudy {
     /// The hardest wind on a rafter and on a purlin, kN/m².
     pub(super) rafter_pull: f64,
     pub(super) purlin_pull: f64,
+    /// The bending at the feet of the posts under a steel truss, kN·m, and the pull in a brace, kN, with their safety factors.
+    pub(super) foot_bend: f64,
+    pub(super) brace_kn: f64,
 }
 
 /// The hardest forces along the bars of a part, kN: pulled, pressed, and pressed divided by what the time leaves of the strength.
@@ -70,6 +75,8 @@ pub(super) struct Forces {
     pub pull: f64,
     pub press: f64,
     pub press_lasting: f64,
+    /// The hardest bending, kN·m.
+    pub bend: f64,
 }
 
 impl FrameStudy {
@@ -91,7 +98,7 @@ impl FrameStudy {
         self.forces.get(part.id()).copied().unwrap_or_default()
     }
 
-    fn put(&mut self, part: FramePart, u: Used, when: &'static str) {
+    pub(super) fn put(&mut self, part: FramePart, u: Used, when: &'static str) {
         match self.checks.iter_mut().find(|c| c.part == part) {
             Some(c) if u.rate > c.rate => (c.rate, c.by, c.when) = (u.rate, u.by, when),
             Some(_) => {}
@@ -110,6 +117,8 @@ pub(super) struct Shape {
     pub rise: f64,
     pub slant: f64,
     pub angle: f64,
+    /// How high the slopes start over the bearings: the height of a steel truss there.
+    pub high: f64,
     /// The widest gap between two trusses, and the step of the purlins along the slope.
     pub gap: f64,
     pub step: f64,
@@ -129,6 +138,7 @@ impl Shape {
             rise: run * angle.tan(),
             slant,
             angle,
+            high: p.truss_high_m(),
             gap: p.gaps_m().into_iter().fold(0.0, f64::max),
             step: slant / (purlins + 1) as f64,
             purlins,
@@ -142,18 +152,20 @@ pub(super) struct Bar {
     pub a: usize,
     pub b: usize,
     pub part: FramePart,
-    pub size: Timber,
+    pub size: Section,
     /// The bars of one piece of timber share this number.
     pub piece: usize,
     hinge: (bool, bool),
     cuts: usize,
-    /// Its length; the free lengths sideways, and of its upper and lower edges, m.
+    /// How far it is held upright; the free lengths sideways, and of its upper and lower edges, m.
     long: f64,
     sideways: f64,
     upper: f64,
     lower: f64,
     /// 1 when it runs to the right, -1 to the left, 0 upright.
     way: f64,
+    /// The wall it holds against the wind: a post of a portal.
+    wall: Option<usize>,
     /// The slope it carries, and whether it carries the ceiling, the floor or the ceiling of a loft.
     slope: Option<usize>,
     ceiling: bool,
@@ -177,6 +189,11 @@ struct Put {
     /// How far it is held sideways, m; its own length when not given.
     sideways: Option<f64>,
     lower: Option<f64>,
+    /// How far it is held upright, m; its own length when not given.
+    upright: Option<f64>,
+    /// Its two ends do not turn on their nodes.
+    rigid: bool,
+    wall: Option<usize>,
     cuts: usize,
     slope: Option<usize>,
     ceiling: bool,
@@ -203,7 +220,7 @@ impl Builder<'_> {
     fn chain(&mut self, nodes: &[usize], part: FramePart, put: Put) {
         let last = nodes.len().saturating_sub(2);
         for (i, w) in nodes.windows(2).enumerate() {
-            self.bar((w[0], w[1]), part, (i == 0, i == last), put);
+            self.bar((w[0], w[1]), part, (i == 0 && !put.rigid, i == last && !put.rigid), put);
         }
         self.pieces += 1;
     }
@@ -228,11 +245,12 @@ impl Builder<'_> {
             piece: self.pieces,
             hinge,
             cuts: put.cuts.max(1),
-            long,
+            long: put.upright.unwrap_or(long),
             sideways,
             upper,
             lower,
             way,
+            wall: put.wall,
             slope: put.slope,
             ceiling: put.ceiling,
             floor: put.floor,
@@ -254,7 +272,7 @@ impl Builder<'_> {
                 .iter()
                 .map(|t| {
                     let x = t * s.run;
-                    self.node(if far { s.span - x } else { x }, t * s.rise)
+                    self.node(if far { s.span - x } else { x }, s.high + t * s.rise)
                 })
                 .collect();
             // On a small frame, two of them may be the same node.
@@ -268,12 +286,20 @@ impl Builder<'_> {
             for k in 1..=s.purlins {
                 let t = k as f64 / (s.purlins + 1) as f64;
                 let x = t * s.run;
-                let n = self.node(if side == 1 { s.span - x } else { x }, t * s.rise);
+                let n = self.node(if side == 1 { s.span - x } else { x }, s.high + t * s.rise);
                 self.t.purlins.push((n, side, 1.0));
             }
         }
-        let top = self.node(s.span / 2.0, s.rise);
+        let top = self.node(s.span / 2.0, s.high + s.rise);
         self.t.purlins.extend([(top, 0, 0.5), (top, 1, 0.5)]);
+        if self.p.model.steel() {
+            // The post takes the low end of the slope through the frame, not beside it.
+            let edge = 0.5 + self.p.overhang_mm / 1000.0 / s.angle.cos() / s.step;
+            for (side, x) in [(0, 0.0), (1, s.span)] {
+                let n = self.node(x, s.high);
+                self.t.purlins.push((n, side, edge));
+            }
+        }
     }
 }
 
@@ -292,6 +318,9 @@ pub(super) fn truss(p: &FrameParams) -> Truss {
             let x = k / (s.purlins + 1) as f64 * s.run;
             b.mark_purlins(&s);
             let (low, mid) = (b.node(span / 2.0, 0.0), b.node(span / 2.0, (s.rise * 0.18).min(0.35)));
+            // Only the strut holds the principal rafter in the plane of the truss: the purlins do not.
+            let stretch = if s.purlins > 0 { x.max(s.run - x) } else { s.run } / s.angle.cos();
+            let held = Put { upright: Some(stretch), ..held };
             b.chain(&l, Principal, held);
             b.chain(&r, Principal, held);
             b.chain(&[l[0], low, r[0]], Tie, Put { sideways: Some(span / 2.0), ceiling: true, cuts: 6, ..Put::default() });
@@ -310,6 +339,8 @@ pub(super) fn truss(p: &FrameParams) -> Truss {
             let (xc, xj) = (high / tan, (high / tan * 0.6).min(1.0 / tan));
             let [l, r] = b.slopes(&s, &[xc / s.run, xj / s.run]);
             b.mark_purlins(&s);
+            // The low stud and the raised tie hold it.
+            let held = Put { upright: Some((xc - xj).max(xj).max(s.run - xc) / s.angle.cos()), ..held };
             b.chain(&l, Principal, held);
             b.chain(&r, Principal, held);
             let (c, d) = (b.node(xc, high), b.node(span - xc, high));
@@ -386,6 +417,41 @@ pub(super) fn truss(p: &FrameParams) -> Truss {
             b.chain(&line, Principal, Put { cuts: 2, ..held });
             b.t.bearings = vec![(line[0], true), (line[line.len() - 1], false)];
         }
+        FrameModel::Portal => {
+            let [l, r] = b.slopes(&s, &[]);
+            b.mark_purlins(&s);
+            // Every second purlin holds the lower flange with a stay.
+            let rafter = Put { rigid: true, cuts: 2, lower: Some(2.0 * s.step), upright: Some(s.slant), ..held };
+            b.chain(&l, Principal, rafter);
+            b.chain(&r, Principal, rafter);
+            let high = p.elevation_mm / 1000.0;
+            for (side, x, head) in [(0, 0.0, l[0]), (1, span, r[0])] {
+                let foot = b.node(x, -high);
+                let post =
+                    Put { rigid: true, cuts: 2, sideways: Some(high / 2.0), upright: Some(steel::SWAY * high), wall: Some(side), ..Put::default() };
+                b.chain(&[foot, head], Post, post);
+                b.t.bearings.push((foot, true));
+            }
+        }
+        FrameModel::SteelTruss => {
+            let [l, r] = b.slopes(&s, &[]);
+            b.mark_purlins(&s);
+            b.chain(&l, Principal, held);
+            b.chain(&r, Principal, held);
+            // The purlins are at every node of the slopes: a web under each, and one across each panel, pulled by the weight.
+            let top: Vec<usize> = l.iter().copied().chain(r.iter().rev().skip(1).copied()).collect();
+            let low: Vec<usize> = top.iter().map(|n| b.t.nodes[*n].x).collect::<Vec<f64>>().into_iter().map(|x| b.node(x, 0.0)).collect();
+            b.chain(&low, Tie, Put { sideways: Some(span / 3.0), ceiling: true, cuts: 3, ..Put::default() });
+            for (a, c) in low.iter().zip(&top) {
+                b.single(*a, *c, Web, Put::default());
+            }
+            let last = top.len() - 1;
+            for i in 0..last / 2 {
+                b.single(top[i], low[i + 1], Web, Put::default());
+                b.single(top[last - i], low[last - i - 1], Web, Put::default());
+            }
+            b.t.bearings = vec![(low[0], true), (low[last], false)];
+        }
     }
     b.t
 }
@@ -403,6 +469,7 @@ const FIRE: &str = "fire";
 const MOST: &str = "the most loaded";
 
 /// The loads of a beam on two bearings, kN/m.
+#[derive(Clone, Copy)]
 struct Line {
     long: f64,
     /// What it always carries, the part of it that cannot be taken off, the snow and the exceptional one, the wind that presses and that pulls.
@@ -416,13 +483,26 @@ struct Line {
     tilt: f64,
     /// How much of the wind bends it sideways: an upright purlin on a slope.
     aside: f64,
+    /// How much of its weight bends it down the slope: a steel purlin square to it.
+    down_slope: f64,
     /// How far its lower edge is free, m.
     free: f64,
     rafter: bool,
 }
 
-/// What unit loads the trusses are solved for: what always stays, snow on each slope, the floor, 1 kN/m² of wind on each slope, what can be taken off.
-const UNITS: usize = 7;
+/// What unit loads the trusses are solved for: what always stays, snow on each slope, the floor, 1 kN/m² of wind on each slope, what can be taken off, then
+/// 1 kN/m² of wind on each wall.
+const UNITS: usize = 9;
+
+/// Loads without wind: what always stays, the snow on each slope, the floor, what can be taken off.
+fn still([dead, near, far, floor, loose]: [f64; 5]) -> [f64; UNITS] {
+    [dead, near, far, floor, 0.0, 0.0, loose, 0.0, 0.0]
+}
+
+/// The same with `k` times the wind `w`, and the same snow on both slopes.
+fn blow(k: f64, w: &[f64; 4], dead: f64, snow: f64, floor: f64, loose: f64) -> [f64; UNITS] {
+    [dead, snow, snow, floor, k * w[0], k * w[1], loose, k * w[2], k * w[3]]
+}
 
 struct Mix {
     k: [f64; UNITS],
@@ -434,12 +514,27 @@ struct Mix {
 
 impl FrameParams {
     pub(super) fn strength(&self, part: FramePart) -> Strength {
-        strength(self.timber, self.laminated(part))
+        if self.model.steel() { timber::STEEL } else { strength(self.timber, self.laminated(part)) }
     }
 
     /// What the time the snow stays leaves of the strength: it stays longer in the mountains.
     fn snow_lasting(&self) -> f64 {
         if self.altitude_m > 1000.0 { 0.8 } else { 0.9 }
+    }
+
+    /// How much what stays bends a piece in the end: timber creeps, steel does not.
+    fn creep(&self) -> f64 {
+        if self.model.steel() { 1.0 } else { 1.8 }
+    }
+
+    /// The share of its length a piece may bend at once.
+    fn at_once(&self) -> f64 {
+        if self.model.steel() { 250.0 } else { 300.0 }
+    }
+
+    /// Whether the fire asked for is worked out: trussed rafters and steel do not stand it bare, which has its own warning.
+    fn burns(&self) -> bool {
+        self.fire_min > 0.0 && self.model.raftered()
     }
 
     /// The weight of the insulation and of the ceiling, kN/m².
@@ -449,7 +544,7 @@ impl FrameParams {
 
     /// Whether the ceiling hangs from the tie of the trusses and not from the slope.
     pub(super) fn low_ceiling(&self) -> bool {
-        matches!(self.model, FrameModel::Traditional | FrameModel::TrussedW)
+        matches!(self.model, FrameModel::Traditional | FrameModel::TrussedW | FrameModel::SteelTruss)
     }
 
     fn beam(&self, study: &mut FrameStudy, part: FramePart, l: &Line) {
@@ -482,10 +577,14 @@ impl FrameParams {
                 let s = side * long * long / 8.0 * 1e6 / (h * b * b / 6.0) / (m.bend * 1.1 / m.safety);
                 u.rate = u.rate.max(u.rate + 0.7 * s).max(0.7 * u.rate + s);
             }
+            if l.down_slope != 0.0 {
+                // A steel purlin leans down the slope: rods hold it in its middle.
+                let push = (w - blown).abs() * l.down_slope * (long / 2.0).powi(2) / 8.0;
+                u.rate += push * 1e6 / (2.0 * size.inertia_aside() / b) / m.bend;
+            }
             study.put(part, u, when);
         }
-        // Trussed rafters do not stand a fire bare, which has its own warning.
-        if self.fire_min > 0.0 && !self.model.trussed() {
+        if self.burns() {
             let w = dead + 0.2 * l.snow;
             let e = Effort { m: w * long * long / 8.0, v: w * long / 2.0, ..Effort::default() };
             study.put(part, self.after_fire(size, &m, &e, 3), FIRE);
@@ -494,42 +593,27 @@ impl FrameParams {
         let bend = |w: f64| 5.0 * w.abs() * long.powi(4) / (384.0 * stiff);
         let creep = if self.altitude_m > 1000.0 { 0.16 } else { 0.0 };
         if !l.rafter {
-            let rate = bend(l.snow.max(l.push)) / (long / 300.0).max(0.005);
+            let rate = bend(l.snow.max(l.push)) / (long / self.at_once()).max(0.005);
             study.put(part, Used { rate, by: timber::DEFLECTION }, if l.push > l.snow { WIND } else { SNOW });
         }
-        let last = bend(1.8 * dead + (l.snow * (1.0 + creep) + 0.6 * l.push).max(l.push + 0.5 * l.snow));
+        let last = bend(self.creep() * dead + (l.snow * (1.0 + creep) + 0.6 * l.push).max(l.push + 0.5 * l.snow));
         let last = if l.pull < 0.0 { last.max(bend(sure + l.pull)) } else { last };
         let rate = last / (long / if l.rafter { 150.0 } else { 200.0 }).max(0.005);
         study.put(part, Used { rate, by: timber::DEFLECTION }, SNOW_WIND);
     }
 
-    fn after_fire(&self, size: Timber, m: &Strength, e: &Effort, faces: u8) -> Used {
+    fn after_fire(&self, size: Section, m: &Strength, e: &Effort, faces: u8) -> Used {
         match timber::burnt(size, m, self.fire_min, faces) {
             Some(left) => used(left, &m.in_fire(), e, 1.0, true),
             None => Used { rate: 9.0, by: timber::BURNT },
         }
     }
 
-    /// The study of the frame with the sections it has. `None` when its bars do not hold together at all.
-    pub(super) fn try_study(&self) -> Option<FrameStudy> {
-        let s = Shape::of(self);
-        let (cos, sin) = (s.angle.cos(), s.angle.sin());
-        let snow = self.snow();
-        let wind = self.wind(s.run, s.rise, s.gap);
-        let truss = truss(self);
-        let hung = self.hung_kg_m2 / 100.0;
-        // What hangs goes to the tie when there is one, else to the slope.
-        let hooks = self.model != FrameModel::Mono;
-        let low = self.low_ceiling();
-        let sure = self.cover.kn_m2();
-        let slope_load = sure + if self.solar { 0.15 } else { 0.0 } + if low { 0.0 } else { self.inside_kn() } + if hooks { 0.0 } else { hung * cos };
-        let weight = |part: FramePart, every: f64| self.section(part).weight(&self.strength(part)) / every;
-        let rafter_step = self.rafter_mm / 1000.0;
-        let trussed = self.model.trussed();
-        let rafters = if trussed { 0.0 } else { weight(FramePart::Rafter, rafter_step) };
-        let own = if trussed { 0.0 } else { rafters + weight(FramePart::Purlin, s.step) };
-        let mut st = FrameStudy { snow, dead: slope_load + own, ..FrameStudy::default() };
-        if !trussed {
+    /// The rafters and the purlins from one support to the next, and the edges of the roof past the walls. `slope_load` is what lies on the slope, `rafters`
+    /// what the rafters weigh, kN/m².
+    fn check_spans(&self, st: &mut FrameStudy, s: &Shape, wind: &Wind, slope_load: f64, rafters: f64) {
+        let (cos, sure, snow, rafter_step) = (s.angle.cos(), self.cover.kn_m2(), st.snow, self.rafter_mm / 1000.0);
+        if self.model.raftered() {
             let (pull, push) = wind.on_piece(rafter_step * s.step, 0.01, 0.01);
             st.rafter_pull = pull;
             let line = Line {
@@ -542,15 +626,20 @@ impl FrameParams {
                 pull: pull.min(0.0) * rafter_step,
                 tilt: cos,
                 aside: 0.0,
+                down_slope: 0.0,
                 free: s.step,
                 rafter: true,
             };
-            self.beam(&mut st, FramePart::Rafter, &line);
+            self.beam(st, FramePart::Rafter, &line);
+        }
+        if !self.model.trussed() {
             let (pull, push) = wind.on_piece(s.gap * s.step, s.step * cos, s.gap);
             st.purlin_pull = pull;
-            let (k, kw, aside) = if self.upright_purlins { (1.0, cos, s.angle.tan()) } else { (cos, 1.0, 0.0) };
+            let steel = self.model.steel();
+            let (k, kw, aside) = if self.upright_purlins && !steel { (1.0, cos, s.angle.tan()) } else { (cos, 1.0, 0.0) };
             let line = Line {
-                long: s.gap,
+                // Past the last truss, those of a valley go on to the next roof.
+                long: s.gap.max(self.valley_mm() / 1000.0),
                 dead: (slope_load + rafters) * s.step * k,
                 sure: (sure + rafters) * s.step * k,
                 snow: snow.roof * cos * s.step * k,
@@ -559,15 +648,22 @@ impl FrameParams {
                 pull: pull.min(0.0) * s.step * kw,
                 tilt: k,
                 aside,
-                free: s.gap,
+                down_slope: if steel { s.angle.tan() } else { 0.0 },
+                free: if steel { s.gap / 2.0 } else { s.gap },
                 rafter: false,
             };
-            self.beam(&mut st, FramePart::Purlin, &line);
+            self.beam(st, FramePart::Purlin, &line);
+            if self.gable_mm > 0.0 && !self.hipped {
+                // Past the gable, held at one end: it bends like one twice as long held at both.
+                let past = 2.0 * self.gable_mm / 1000.0;
+                let pull = wind.eaves.min(0.0) * s.step * kw;
+                self.beam(st, FramePart::Purlin, &Line { long: past, free: past, pull: pull.min(line.pull), rafter: true, ..line });
+            }
         }
 
         // The edge of the roof past the wall. A piece held at one end bends like one twice as long held at both; someone at the edge is then shared
         // between two rafters by the board along it.
-        let (part, step) = if trussed { (FramePart::Principal, s.gap) } else { (FramePart::Rafter, rafter_step) };
+        let (part, step) = if self.model.raftered() { (FramePart::Rafter, rafter_step) } else { (FramePart::Principal, s.gap) };
         let past = 2.0 * self.overhang_mm / 1000.0 / cos;
         let edge = Line {
             long: past,
@@ -579,10 +675,33 @@ impl FrameParams {
             pull: wind.eaves.min(0.0) * step,
             tilt: cos,
             aside: 0.0,
+            down_slope: 0.0,
             free: past,
             rafter: true,
         };
-        self.beam(&mut st, part, &edge);
+        self.beam(st, part, &edge);
+    }
+
+    /// The study of the frame with the sections it has. `None` when its bars do not hold together at all.
+    pub(super) fn try_study(&self) -> Option<FrameStudy> {
+        let s = Shape::of(self);
+        let (cos, sin) = (s.angle.cos(), s.angle.sin());
+        let snow = self.snow();
+        let wind = self.wind(s.run, s.rise, s.gap);
+        let truss = truss(self);
+        let hung = self.hung_kg_m2 / 100.0;
+        // What hangs goes to the tie when there is one, else to the slope.
+        let hooks = !matches!(self.model, FrameModel::Mono | FrameModel::Portal);
+        let low = self.low_ceiling();
+        let sure = self.cover.kn_m2();
+        let slope_load = sure + if self.solar { 0.15 } else { 0.0 } + if low { 0.0 } else { self.inside_kn() } + if hooks { 0.0 } else { hung * cos };
+        let weight = |part: FramePart, every: f64| self.section(part).weight(&self.strength(part)) / every;
+        let rafter_step = self.rafter_mm / 1000.0;
+        let trussed = self.model.trussed();
+        let rafters = if !self.model.raftered() { 0.0 } else { weight(FramePart::Rafter, rafter_step) };
+        let own = if trussed { 0.0 } else { rafters + weight(FramePart::Purlin, s.step) };
+        let mut st = FrameStudy { snow, dead: slope_load + own, ..FrameStudy::default() };
+        self.check_spans(&mut st, &s, &wind, slope_load, rafters);
 
         // The trusses, for a unit of each load.
         let gap = s.gap;
@@ -610,6 +729,9 @@ impl FrameParams {
             node_right: at_purlins(if k == 1 { -sin } else { sin }, Some(k)),
             ..Case::default()
         };
+        // Posts run up: their left is the way the wind on the far wall pushes.
+        let wall_case =
+            |k: usize| Case { across: bars(&|b| if b.wall == Some(k) { if k == 0 { -gap } else { gap } } else { 0.0 }), ..Case::default() };
         let loft = self.model == FrameModel::TrussedLoft;
         let units: [Case; UNITS] = [
             Case {
@@ -635,6 +757,8 @@ impl FrameParams {
                 node_down: at_purlins(slope_load - sure, None),
                 ..Case::default()
             },
+            wall_case(0),
+            wall_case(1),
         ];
         let beams: Vec<Beam> = truss
             .bars
@@ -647,33 +771,31 @@ impl FrameParams {
         let (owner, solved) = solve(&truss.nodes, &beams, &truss.bearings, &units)?;
 
         let snow_time = self.snow_lasting();
-        // Dead, snow, floor, wind on each slope times its factor, dead that can go.
-        let blow = |k: f64, w: &[f64; 2], dead: f64, snow: f64, floor: f64, loose: f64| [dead, snow, snow, floor, k * w[0], k * w[1], loose];
         let mix = |k: [f64; UNITS], lasting: f64, when: &'static str| Mix { k, lasting, rare: false, fire: false, when };
-        let mut mixes = vec![mix([1.35, 0.0, 0.0, 0.0, 0.0, 0.0, 1.35], 0.6, WEIGHT)];
+        let mut mixes = vec![mix(still([1.35, 0.0, 0.0, 0.0, 1.35]), 0.6, WEIGHT)];
         for (a, b) in [(1.5, 1.5), (1.5, 0.75), (0.75, 1.5)] {
-            mixes.push(mix([1.35, a, b, 1.05, 0.0, 0.0, 1.35], snow_time, SNOW));
+            mixes.push(mix(still([1.35, a, b, 1.05, 1.35]), snow_time, SNOW));
         }
         if loft {
-            mixes.push(mix([1.35, 0.0, 0.0, 1.5, 0.0, 0.0, 1.35], 0.8, USE));
-            mixes.push(mix([1.35, 0.75, 0.75, 1.5, 0.0, 0.0, 1.35], snow_time, USE_SNOW));
+            mixes.push(mix(still([1.35, 0.0, 0.0, 1.5, 1.35]), 0.8, USE));
+            mixes.push(mix(still([1.35, 0.75, 0.75, 1.5, 1.35]), snow_time, USE_SNOW));
         }
         if snow.exceptional > 0.0 && snow.roof > 0.0 {
             let q = snow.exceptional / snow.roof;
-            mixes.push(Mix { rare: true, ..mix([1.0, q, q, 0.3, 0.0, 0.0, 1.0], 1.1, RARE_SNOW) });
+            mixes.push(Mix { rare: true, ..mix(still([1.0, q, q, 0.3, 1.0]), 1.1, RARE_SNOW) });
         }
         for (name, w) in &wind.cases {
             mixes.push(mix(blow(1.5, w, 1.35, 0.75, 1.05, 1.35), 1.1, name));
             if w[0] + w[1] > 0.0 {
                 mixes.push(mix(blow(0.9, w, 1.35, 1.5, 1.05, 1.35), 1.1, SNOW_WIND));
             }
-            if w[0].min(w[1]) < 0.0 {
+            if w[0].min(w[1]) < 0.0 || self.model == FrameModel::Portal {
                 mixes.push(mix(blow(1.5, w, 1.0, 0.0, 0.0, 0.0), 1.1, LIFT));
             }
         }
-        if self.fire_min > 0.0 && !trussed {
+        if self.burns() {
             let fire = |k| Mix { k, lasting: 1.0, rare: true, fire: true, when: FIRE };
-            mixes.push(fire([1.0, 0.2, 0.2, 0.5, 0.0, 0.0, 1.0]));
+            mixes.push(fire(still([1.0, 0.2, 0.2, 0.5, 1.0])));
             mixes.extend(wind.cases.iter().map(|(_, w)| fire(blow(0.2, w, 1.0, 0.0, 0.3, 1.0))));
         }
         for (j, owner) in owner.iter().enumerate() {
@@ -695,6 +817,7 @@ impl FrameParams {
                     let u = if c.fire { self.after_fire(bar.size, &m, &e, 4) } else { used(bar.size, &m, &e, c.lasting, c.rare) };
                     st.put(bar.part, u, c.when);
                     if !c.rare {
+                        most.bent(e.m);
                         most.pull = most.pull.max(e.n);
                         most.press = most.press.max(-e.n);
                         most.press_lasting = most.press_lasting.max(-e.n / c.lasting);
@@ -716,22 +839,39 @@ impl FrameParams {
         let far = |k: [f64; UNITS]| {
             (0..solved[0].moved.len()).map(|i| solved.iter().zip(&k).map(|(s, k)| k * s.moved[i].y).sum::<f64>().abs()).fold(0.0, f64::max)
         };
-        let mut now =
-            far([0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]).max(far([0.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0])).max(far([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]));
-        let mut end = far([1.8, 1.0, 1.0, 0.94, 0.0, 0.0, 1.8]).max(far([1.8, 0.5, 0.5, 1.24, 0.0, 0.0, 1.8]));
+        let mut now = far(still([0.0, 1.0, 1.0, 0.0, 0.0])).max(far(still([0.0, 1.0, 0.5, 0.0, 0.0]))).max(far(still([0.0, 0.0, 0.0, 1.0, 0.0])));
+        let creep = self.creep();
+        let mut end = far(still([creep, 1.0, 1.0, 0.94, creep])).max(far(still([creep, 0.5, 0.5, 1.24, creep])));
+        let mut lean = 0.0_f64;
         for (_, w) in &wind.cases {
             now = now.max(far(blow(1.0, w, 0.0, 0.0, 0.0, 0.0)));
-            end = end.max(far(blow(0.6, w, 1.8, 1.0, 0.7, 1.8))).max(far(blow(1.0, w, 1.8, 0.5, 0.7, 1.8)));
+            end = end.max(far(blow(0.6, w, creep, 1.0, 0.7, creep))).max(far(blow(1.0, w, creep, 0.5, 0.7, creep)));
+            if self.model == FrameModel::Portal {
+                let k = blow(1.0, w, 0.0, 0.0, 0.0, 0.0);
+                let aside = |i: usize| solved.iter().zip(&k).map(|(s, k)| k * s.moved[i].x).sum::<f64>().abs();
+                lean = (0..solved[0].moved.len()).map(aside).fold(lean, f64::max);
+            }
         }
         let free = if self.model == FrameModel::Mono { s.slant } else { s.span };
         st.bend_mm = end * 1000.0;
-        st.bend_rate = (now / (free / 300.0)).max(end / (free / 200.0));
+        st.bend_rate = (now / (free / self.at_once())).max(end / (free / 200.0)).max(self.lean_rate(lean));
+        st.lean_mm = lean * 1000.0;
 
         st.bearing = self.bearing(&truss, &solved, &wind, &s, (slope_load + own, sure + own));
         st.along_wind = 1.5 * wind.along_kn;
         st.along_quake = self.quake_kn(&s, slope_load + own, &snow);
+        if self.model.steel() {
+            if self.model == FrameModel::SteelTruss {
+                self.check_posts(&mut st, &s, &wind);
+            }
+            self.check_braces(&mut st, &s);
+        }
         st.wind = wind;
-        self.join(&mut st, &s);
+        if self.model.steel() {
+            self.steel_joints(&mut st, &s);
+        } else {
+            self.join(&mut st, &s);
+        }
         self.warn(&mut st, &s);
         Some(st)
     }
@@ -792,6 +932,15 @@ impl FrameParams {
         if self.fire_min > 0.0 {
             found.push((self.after_fire(size, &m, &effort(load(1.0, 0.2, 0.0)), 3), FIRE));
         }
+        // Past the corner, it carries a square of the edge of the roof, and someone at its tip.
+        let over = self.overhang_mm / 1000.0;
+        let corner = |g: f64, n: f64, w: f64| (g * dead / s.angle.cos() + n * st.snow.roof + w * push) * over * over;
+        let tip = |load: f64, person: f64| {
+            let out = over * std::f64::consts::SQRT_2;
+            Effort { m: load * out / 2.0 + person * out, v: load + person, edge: 2.0 * out, ..Effort::default() }
+        };
+        found.push((used(size, &m, &tip(corner(1.35, 1.5, 0.9), 0.0), 1.1, false), SNOW_WIND));
+        found.push((used(size, &m, &tip(corner(1.35, 0.0, 0.0), 2.25), 0.9, false), CARE));
         st.hip_end = Some(load(1.35, 1.5, 0.9) * flat / 3.0);
         for (u, when) in found {
             st.put(part, u, when);
@@ -802,17 +951,18 @@ impl FrameParams {
     fn bearing(&self, truss: &Truss, solved: &[Solved], wind: &Wind, s: &Shape, (dead, sure): (f64, f64)) -> FrameBearing {
         let cos = s.angle.cos();
         let over = self.overhang_mm / 1000.0 / cos;
-        let half = if self.model.trussed() { 0.0 } else { s.step / 2.0 };
-        let low = half + over;
+        let half = if self.model.raftered() { s.step / 2.0 } else { 0.0 };
+        // In a steel frame, the low end of the slope is already on its truss.
+        let steel = self.model.steel();
+        let low = if steel { 0.0 } else { half + over };
         let direct = low * (dead + self.snow().roof * cos) * s.gap;
         let sum = |k: [f64; UNITS]| -> Vec<Vec2> {
             (0..truss.bearings.len()).map(|i| solved.iter().zip(&k).fold(Vec2::ZERO, |a, (s, k)| a + s.bearing[i] * *k)).collect()
         };
-        let blow = |k: f64, w: &[f64; 2], dead: f64, snow: f64, floor: f64, loose: f64| [dead, snow, snow, floor, k * w[0], k * w[1], loose];
         // Only the two outer bearings take the low end of the slope.
         let outer = |i: usize| if i < 2 { 1.0 } else { 0.0 };
         let mut b = FrameBearing::default();
-        let everyday = wind.cases.iter().map(|(_, w)| blow(0.6, w, 1.0, 1.0, 0.7, 1.0)).chain([[1.0, 1.0, 1.0, 0.7, 0.0, 0.0, 1.0]]);
+        let everyday = wind.cases.iter().map(|(_, w)| blow(0.6, w, 1.0, 1.0, 0.7, 1.0)).chain([still([1.0, 1.0, 1.0, 0.7, 1.0])]);
         for r in everyday.map(&sum) {
             for (i, r) in r.iter().enumerate() {
                 b.down = b.down.max(r.y + outer(i) * direct);
@@ -820,13 +970,15 @@ impl FrameParams {
             }
         }
         for (_, w) in &wind.cases {
-            let held = (sure * low * cos + 1.5 * (w[0].min(0.0) * half + wind.eaves * over) * cos) * s.gap;
+            let held = (sure * low * cos
+                + 1.5 * (w[0].min(0.0) * half + if steel { (wind.eaves - w[0].min(w[1])).min(0.0) } else { wind.eaves } * over) * cos)
+                * s.gap;
             for (i, r) in sum(blow(1.5, w, 1.0, 0.0, 0.0, 0.0)).iter().enumerate() {
                 b.up_safe = b.up_safe.max(-(r.y + outer(i) * held));
                 b.side_safe = b.side_safe.max(r.x.abs());
             }
         }
-        let hard = wind.cases.iter().map(|(_, w)| blow(0.9, w, 1.35, 1.5, 1.05, 1.35)).chain([[1.35, 1.5, 1.5, 1.05, 0.0, 0.0, 1.35]]);
+        let hard = wind.cases.iter().map(|(_, w)| blow(0.9, w, 1.35, 1.5, 1.05, 1.35)).chain([still([1.35, 1.5, 1.5, 1.05, 1.35])]);
         for r in hard.map(&sum) {
             for (i, r) in r.iter().enumerate() {
                 b.down_safe = b.down_safe.max(r.y + outer(i) * 1.42 * direct);
@@ -851,7 +1003,7 @@ impl FrameParams {
             self.by_hand.iter().filter_map(|p| Some((p.id().to_string(), self.sections.get(p.id())?.clone()))).collect();
         self.by_hand.retain(|p| kept.contains_key(p.id()));
         self.sections = kept;
-        let free: Vec<(FramePart, &'static [Timber])> =
+        let free: Vec<(FramePart, &'static [Section])> =
             parts.iter().filter(|p| !self.by_hand.contains(p)).map(|p| (*p, self.catalogue(*p))).collect();
         let mut at = vec![0_usize; free.len()];
         let target = self.target;
@@ -875,7 +1027,7 @@ impl FrameParams {
             }
             if !grown && st.bend_rate > target {
                 for ((part, list), i) in free.iter().zip(at.iter_mut()) {
-                    let stiffens = matches!(part, FramePart::Principal | FramePart::Tie | FramePart::Collar);
+                    let stiffens = matches!(part, FramePart::Principal | FramePart::Tie | FramePart::Collar | FramePart::Post);
                     if stiffens && *i + 1 < list.len() {
                         *i += 1;
                         grown = true;
@@ -916,6 +1068,20 @@ impl FrameParams {
         say(!st.joints.iter().all(|j| j.ok), "A joint does not hold: take larger sections.");
         say(self.altitude_m > 1000.0, "Above 1000 m, snow drifts, the ice at the eaves and the snow guards have to be studied apart.");
         say(self.fire_min > 0.0 && self.model.trussed(), "Trussed rafters are too thin to stand a fire bare: a ceiling has to protect them.");
+        say(self.fire_min > 0.0 && self.model.steel(), "Bare steel does not stand a fire: a ceiling, a paint or boards have to protect it.");
+        say(
+            self.model.steel() && self.cover != FrameCover::Steel,
+            "Only steel sheet goes from purlin to purlin: another covering needs its own support.",
+        );
+        say(
+            self.model == FrameModel::Portal,
+            "The posts of a portal push outwards at their feet: the footings or a tie in the ground have to hold them.",
+        );
+        say(self.model == FrameModel::SteelTruss, "These posts are held at their feet: the footings take their bending.");
+        say(
+            self.valley != super::FrameValley::None,
+            "Where it runs onto the next roof, the rafters of that roof carry it and the snow gathers in the valleys: check them there.",
+        );
         say(self.model == FrameModel::Collar, "A raised tie pushes on the walls: a floor or a ring beam has to hold them.");
         say(self.seismic_zone >= 3, "In this seismic zone, the bracing and the anchoring have to be studied by an engineer.");
         say(

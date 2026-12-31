@@ -534,6 +534,7 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         ("curtainadd", json!({"points": [[40000, 0], [46000, 0], [46000, 3000]]})),
         ("pergolaadd", json!({"at": [80000, 0], "width": 6000, "depth": 3500, "angle": 30, "attached": true})),
         ("roofframeadd", json!({"points": [[90000, 0], [102000, 0], [90000, 9000]]})),
+        ("roofframeadd", json!({"points": [[110000, 0], [122000, 0], [110000, 9000]], "model": "portal", "elevation": 4})),
         ("ceilingadd", json!({"points": [[40000, 5000], [46000, 5000], [46000, 9000], [40000, 9000]], "angle": 20})),
         ("roofadd", json!({"points": [[50000, 0], [60000, 0], [60000, 7000], [50000, 7000]], "kind": "gable"})),
     ] {
@@ -571,7 +572,7 @@ fn the_networks_come_back_from_an_ifc_file_as_they_were_drawn() {
         all
     };
     let drawn = objects(s.doc().unwrap());
-    assert!(drawn.len() == 30 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
+    assert!(drawn.len() == 31 && drawn.iter().any(|o| o.contains("[315.0]")), "{drawn:#?}");
     let text = String::from_utf8(cadcraft_io::write(s.doc().unwrap(), "plan.ifc").unwrap()).unwrap();
     check_step(&text);
     let back = objects(&cadcraft_io::read(text.as_bytes(), "plan.ifc").unwrap());

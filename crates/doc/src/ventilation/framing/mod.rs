@@ -1,5 +1,5 @@
-//! The timber frame of a roof: trusses, purlins and rafters over a rectangle between two bearing walls, with the sections worked out from the snow, the wind
-//! and what covers it. It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered.
+//! The timber or steel frame of a roof: trusses, purlins and rafters over a rectangle between two bearing walls or two rows of posts, with the sections worked
+//! out from the snow, the wind and what covers it. It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered.
 
 mod calc;
 mod draw;
@@ -8,6 +8,7 @@ mod loads;
 mod note;
 mod pieces;
 mod solver;
+mod steel;
 #[cfg(test)]
 mod tests;
 mod timber;
@@ -27,7 +28,8 @@ pub use loads::{Snow as FrameSnow, Wind as FrameWind};
 pub use note::frame_note;
 pub(crate) use pieces::add_line as add_frame_line;
 pub use pieces::{FramePiece, FrameQuantity};
-pub use timber::Timber;
+use timber::Section;
+pub use timber::{Section as FrameSection, SectionForm as FrameSectionForm};
 
 /// The registered application name and format of a roof frame's data.
 pub const FRAME_APP: &str = "CADCRAFT_ROOFFRAME";
@@ -49,6 +51,8 @@ choices! {
         TrussedW = "trussedW", "Trussed rafters in a W";
         TrussedLoft = "trussedLoft", "Trussed rafters for a loft";
         Mono = "mono", "Single slope, glued laminated beams";
+        Portal = "portal", "Steel portal";
+        SteelTruss = "steelTruss", "Steel truss on posts";
     }
 }
 
@@ -66,6 +70,17 @@ choices! {
         Rafter = "rafter", "Rafter";
         Hip = "hip", "Hip rafter";
         Brace = "brace", "Brace";
+        Post = "post", "Post";
+        Valley = "valley", "Valley board";
+    }
+}
+
+choices! {
+    /// The end of the frame that runs onto the slope of another roof: a wing of a building in an L or a T.
+    FrameValley {
+        None = "none", "No";
+        Start = "start", "First end";
+        End = "end", "Second end";
     }
 }
 
@@ -149,13 +164,28 @@ impl FrameModel {
         matches!(self, FrameModel::TrussedW | FrameModel::TrussedLoft)
     }
 
+    /// Steel frames on their own posts, from the floor up, whose purlins carry the covering without rafters.
+    pub fn steel(self) -> bool {
+        matches!(self, FrameModel::Portal | FrameModel::SteelTruss)
+    }
+
+    /// Whether rafters lie on its purlins.
+    fn raftered(self) -> bool {
+        !self.trussed() && !self.steel()
+    }
+
+    /// Whether it can run onto the slope of the next roof.
+    pub fn takes_valley(self) -> bool {
+        matches!(self, FrameModel::Traditional | FrameModel::Collar)
+    }
+
     /// The least slope this shape makes sense with, degrees.
     pub fn least_slope(self) -> f64 {
         match self {
             FrameModel::Traditional | FrameModel::TrussedW => 12.0,
             FrameModel::Collar => 30.0,
             FrameModel::TrussedLoft => 35.0,
-            FrameModel::Mono => 2.0,
+            FrameModel::Mono | FrameModel::Portal | FrameModel::SteelTruss => 2.0,
         }
     }
 
@@ -169,6 +199,8 @@ impl FrameModel {
             FrameModel::TrussedW => &[Principal, Tie, Web],
             FrameModel::TrussedLoft => &[Principal, Tie, Collar, Web],
             FrameModel::Mono => &[Rafter, Purlin, Principal],
+            FrameModel::Portal => &[Purlin, Principal, Post, Brace],
+            FrameModel::SteelTruss => &[Purlin, Principal, Tie, Web, Post, Brace],
         }
     }
 }
@@ -253,6 +285,22 @@ pub fn frame_climate(department: &str) -> Option<(SnowZone, WindRegion)> {
     Some((snow, wind))
 }
 
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn no_valley() -> FrameValley {
+    FrameValley::None
+}
+
+fn is_no_valley(v: &FrameValley) -> bool {
+    *v == FrameValley::None
+}
+
+fn default_truss_height_mm() -> f64 {
+    1000.0
+}
+
 /// The frame of a roof. Its origin is on the axis of a bearing wall: the ridge goes along +x, the trusses across, along +y.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -265,7 +313,18 @@ pub struct FrameParams {
     pub pitch_deg: f64,
     /// How far the rafters go past the axis of the wall, seen from above, mm.
     pub overhang_mm: f64,
-    /// The top of the walls above the floor of its level, then above the ground outside, mm.
+    /// How far the purlins go past the axis of a gable wall, mm.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gable_mm: f64,
+    /// The end that runs onto the slope of the next roof, and that slope when it is not the same, degrees.
+    #[serde(default = "no_valley", skip_serializing_if = "is_no_valley")]
+    pub valley: FrameValley,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valley_pitch_deg: Option<f64>,
+    /// The height of a steel truss over its posts, between the axes of its chords, mm.
+    #[serde(default = "default_truss_height_mm")]
+    pub truss_height_mm: f64,
+    /// The top of the walls above the floor of its level (that of the posts of a steel frame), then above the ground outside, mm.
     pub elevation_mm: f64,
     pub eaves_mm: f64,
     /// Four slopes: traditional trusses only.
@@ -335,6 +394,10 @@ impl FrameParams {
             length_mm,
             pitch_deg: 35.0,
             overhang_mm: 400.0,
+            gable_mm: 400.0,
+            valley: FrameValley::None,
+            valley_pitch_deg: None,
+            truss_height_mm: default_truss_height_mm(),
             elevation_mm: 2700.0,
             eaves_mm: 2700.0,
             hipped: false,
@@ -377,8 +440,17 @@ impl FrameParams {
         if model == self.model {
             return;
         }
+        let was_steel = self.model.steel();
         self.model = model;
         (self.hipped, self.by_hand) = (self.hipped && model == FrameModel::Traditional, Vec::new());
+        self.sections.clear();
+        if !model.takes_valley() {
+            self.valley = FrameValley::None;
+        }
+        if model.steel() != was_steel {
+            // A shed has no ceiling under its roof, and little insulation.
+            (self.ceiling, self.insulation_mm) = if model.steel() { (false, 100.0) } else { (true, 300.0) };
+        }
         self.trusses_at_mm.clear();
         let slope = self.pitch_deg;
         (self.spacing_mm, self.purlins, self.pitch_deg) = match model {
@@ -387,8 +459,10 @@ impl FrameParams {
             FrameModel::TrussedW => (600.0, 0, slope.max(15.0)),
             FrameModel::TrussedLoft => (600.0, 0, slope.max(40.0)),
             FrameModel::Mono => (4000.0, 5, slope.min(15.0)),
+            FrameModel::Portal => (5000.0, 5, slope.min(10.0)),
+            FrameModel::SteelTruss => (5000.0, 5, slope.min(6.0)),
         };
-        if model == FrameModel::Mono && self.cover != FrameCover::Zinc {
+        if (model == FrameModel::Mono || model.steel()) && self.cover != FrameCover::Zinc {
             self.cover = FrameCover::Steel;
         }
     }
@@ -398,16 +472,26 @@ impl FrameParams {
         check_label_height(self.label_height_mm)?;
         self.units.validate()?;
         let ok = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
-        if !ok(self.span_mm, 2000.0, 25_000.0) || !ok(self.length_mm, 1000.0, 200_000.0) {
-            return Err(invalid("A roof frame spans 2 to 25 m and is 1 to 200 m long."));
+        if !ok(self.span_mm, 2000.0, if self.model.steel() { 40_000.0 } else { 25_000.0 }) || !ok(self.length_mm, 1000.0, 200_000.0) {
+            return Err(invalid("A roof frame spans 2 to 25 m, 40 m in steel, and is 1 to 200 m long."));
         }
         if !ok(self.pitch_deg, self.model.least_slope(), 60.0) {
             return Err(invalid(
-                "This frame needs another slope: 12 to 60° for a truss, 30° at least for a raised tie, 35° for a trussed loft, 2 to 60° for a single slope.",
+                "This frame needs another slope: 12 to 60° for a truss, 30° at least for a raised tie, 35° for a trussed loft, 2 to 60° for a single slope and for steel.",
             ));
         }
         if !(ok(self.overhang_mm, 0.0, 1500.0) && ok(self.elevation_mm, -1.0e5, 1.0e5) && ok(self.eaves_mm, 500.0, 50_000.0)) {
             return Err(invalid("A roof frame goes 0 to 1500 mm past the walls, whose top is 0.5 to 50 m above the ground."));
+        }
+        if !ok(self.gable_mm, 0.0, 1500.0) {
+            return Err(invalid("A roof goes 0 to 1500 mm past its gables."));
+        }
+        if self.model.steel() && !(ok(self.elevation_mm, 2000.0, 20_000.0) && ok(self.truss_height_mm, 300.0, 5000.0)) {
+            return Err(invalid("The posts of a steel frame are 2 to 20 m high, and its trusses 0.3 to 5 m."));
+        }
+        if self.valley != FrameValley::None && (!self.model.takes_valley() || self.hipped || !self.valley_pitch_deg.is_none_or(|v| ok(v, 12.0, 60.0)))
+        {
+            return Err(invalid("Only a truss with purlins and two slopes runs onto another roof, whose slope is 12 to 60°."));
         }
         if self.hipped && (self.model != FrameModel::Traditional || self.length_mm < self.span_mm + 1000.0) {
             return Err(invalid("Four slopes need traditional trusses and a length at least 1 m more than the span."));
@@ -434,10 +518,11 @@ impl FrameParams {
                 "The insulation is 1 m at most, what is hung 500 kg/m², the strength used 0.3 to 1, and the fire 0, 15 or 30 minutes.",
             ));
         }
-        if self.sections.len() > FramePart::ALL.len()
-            || self.sections.iter().any(|(k, v)| FramePart::parse(k).is_none() || Timber::parse(v).is_none())
-        {
-            return Err(invalid("A section of timber is written like 75x225, 20 to 2000 mm."));
+        let fits = |(k, v): (&String, &String)| FramePart::parse(k).zip(Section::parse(v)).is_some_and(|(part, s)| self.takes(part, &s));
+        if self.sections.len() > FramePart::ALL.len() || !self.sections.iter().all(fits) {
+            return Err(invalid(
+                "A section of timber is written like 75x225, 20 to 2000 mm; one of steel like IPE 200, or 80x80x4 for a tube, and D20 for a brace.",
+            ));
         }
         // Places given one by one still leave no gap the pieces between them cannot cross.
         if self.gaps_m().iter().any(|g| *g > 8.0) {
@@ -459,19 +544,45 @@ impl FrameParams {
         (0..=n).map(|k| from + (to - from) * k as f64 / n as f64).collect()
     }
 
-    fn gaps_m(&self) -> Vec<f64> {
+    pub(crate) fn gaps_m(&self) -> Vec<f64> {
         self.trusses().windows(2).map(|w| (w[1] - w[0]) / 1000.0).collect()
     }
 
     /// Whether the gable walls carry the purlins in place of the first and last trusses.
     fn gables_carry(&self) -> bool {
-        !self.model.trussed() && !self.hipped
+        self.model.raftered() && !self.hipped
+    }
+
+    /// Whether `part` can be made of `s`.
+    fn takes(&self, part: FramePart, s: &Section) -> bool {
+        use timber::SectionForm::{Rod, Solid};
+        match (self.model.steel(), part) {
+            (true, FramePart::Brace) => s.form == Rod,
+            (true, _) => s.form != Rod && s.form != Solid,
+            _ => s.form == Solid,
+        }
+    }
+
+    /// How far along the ridge a point `up` mm over the start of the covering goes before it meets the slope of the next roof.
+    fn valley_reach_mm(&self, up: f64) -> f64 {
+        up.max(0.0) / self.valley_pitch_deg.unwrap_or(self.pitch_deg).to_radians().tan()
+    }
+
+    /// The end of the ridge past the wall, where the roof meets the next one: from the axis of the wall, mm.
+    pub fn valley_mm(&self) -> f64 {
+        if self.valley == FrameValley::None { 0.0 } else { self.valley_reach_mm(self.ridge_mm() - self.cover_mm()) }
     }
 
     /// The trusses really built.
     pub fn built_trusses(&self) -> Vec<f64> {
         let all = self.trusses();
-        if self.gables_carry() { all[1..all.len() - 1].to_vec() } else { all }
+        if !self.gables_carry() {
+            return all;
+        }
+        // No gable where the roof runs onto the next one: a truss is there.
+        let from = usize::from(self.valley != FrameValley::Start);
+        let to = all.len() - usize::from(self.valley != FrameValley::End);
+        all[from..to].to_vec()
     }
 
     /// Whether these parts are made of glued laminated timber.
@@ -483,21 +594,24 @@ impl FrameParams {
     pub fn part_label(&self, part: FramePart) -> &'static str {
         match (self.model, part) {
             (FrameModel::Mono, FramePart::Principal) => "Main beam",
+            (FrameModel::Portal, FramePart::Principal) => "Rafter of the portal",
+            (FrameModel::SteelTruss, FramePart::Principal) => "Top chord",
+            (FrameModel::SteelTruss, FramePart::Tie) => "Bottom chord",
             _ => part.label(),
         }
     }
 
     /// The section of `part`: the one kept, else the smallest there is.
-    pub fn section(&self, part: FramePart) -> Timber {
-        self.sections.get(part.id()).and_then(|t| Timber::parse(t)).or_else(|| self.catalogue(part).first().copied()).unwrap_or(Timber::BRACE)
+    pub fn section(&self, part: FramePart) -> Section {
+        self.sections.get(part.id()).and_then(|t| Section::parse(t)).or_else(|| self.catalogue(part).first().copied()).unwrap_or(Section::BRACE)
     }
 
     /// The usual sections of `part`, from the smallest.
-    pub fn catalogue(&self, part: FramePart) -> &'static [Timber] {
+    pub fn catalogue(&self, part: FramePart) -> &'static [Section] {
         timber::catalogue(self.model, part)
     }
 
-    /// The top of the rafters over the axis of the wall, mm above the floor: where a roof laid on them starts.
+    /// The top of the rafters, or of the purlins of a steel frame, over the axis of the wall, mm above the floor: where a roof laid on them starts.
     pub fn cover_mm(&self) -> f64 {
         let cos = self.pitch_deg.to_radians().cos();
         let l = pieces::Layers::of(self);

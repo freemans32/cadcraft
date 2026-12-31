@@ -388,10 +388,11 @@ const HELPS: &[Help] = &[
         id: "Roof Frame",
         steps: &[
             "Click under a roof that is drawn, or inside a rectangular room: the frame lies on its walls, and the roof on its rafters. Points takes three points instead, for one part of a building.",
-            "In Properties choose the shape: a traditional truss, a raised tie for a loft, trussed rafters, or a single slope of glued laminated beams.",
+            "In Properties choose the shape: a traditional truss, a raised tie for a loft, trussed rafters, a single slope of glued laminated beams, or in steel a portal and a truss on posts for a shed.",
             "Give the department, the altitude, what is around the building and the covering: the snow and the wind come from them, and the sections are chosen again at each change.",
+            "For a building in an L or a T, give each wing its own roof and frame, then say at which end the frame of the wing runs onto the next roof: its rafters and its covering go on up to the valley.",
             "Each section says how much of its strength it uses and what stops it. Type another one to keep it; empty it to let the tool choose.",
-            "Calculation note writes the assumptions, the sections, the joints and the timber to order in a workbook; the timber is in the Structure Takeoff too.",
+            "Calculation note writes the assumptions, the sections, the joints and the timber or steel to order in a workbook; it is in the Structure Takeoff too.",
             "It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered or built.",
         ],
         figures: &[("", roof_frame)],

@@ -1724,10 +1724,11 @@ menu	View	视图
 	Roof Frame Calculation Note	屋架计算书
 	Lay the Roof on the Frame	将屋面铺在屋架上
 	Click under a roof that is drawn, or inside a rectangular room: the frame lies on its walls, and the roof on its rafters. Points takes three points instead, for one part of a building.	在已绘制的屋面下方或矩形房间内单击：屋架落在墙上，屋面铺在椽子上。“点”选项改为指定三个点，用于建筑的一部分。
-	In Properties choose the shape: a traditional truss, a raised tie for a loft, trussed rafters, or a single slope of glued laminated beams.	在“特性”中选择形式：传统屋架、用于阁楼的抬高拉梁屋架、轻型桁架，或胶合木梁单坡。
+	In Properties choose the shape: a traditional truss, a raised tie for a loft, trussed rafters, a single slope of glued laminated beams, or in steel a portal and a truss on posts for a shed.	在“特性”中选择形式：传统屋架、用于阁楼的抬高拉梁屋架、轻型桁架、胶合木梁单坡，或用于厂棚的钢结构：门式刚架和柱上桁架。
+	For a building in an L or a T, give each wing its own roof and frame, then say at which end the frame of the wing runs onto the next roof: its rafters and its covering go on up to the valley.	对于 L 形或 T 形建筑，为每个翼部设置各自的屋面和屋架，然后指定翼部屋架的哪一端搭到相邻屋面上：其椽子和屋面一直延伸到天沟。
 	Give the department, the altitude, what is around the building and the covering: the snow and the wind come from them, and the sections are chosen again at each change.	填写省份、海拔、建筑周围环境和屋面材料：雪荷载和风荷载由此得出，每次更改都会重新选择截面。
 	Each section says how much of its strength it uses and what stops it. Type another one to keep it; empty it to let the tool choose.	每个截面都显示其强度利用率和控制因素。输入其他截面即可固定；清空则由工具选择。
-	Calculation note writes the assumptions, the sections, the joints and the timber to order in a workbook; the timber is in the Structure Takeoff too.	“计算书”将假定条件、截面、节点和所需木材写入工作簿；木材也列在结构工程量中。
+	Calculation note writes the assumptions, the sections, the joints and the timber or steel to order in a workbook; it is in the Structure Takeoff too.	“计算书”将假定条件、截面、节点和所需木材或钢材写入工作簿；它们也列在结构工程量中。
 	It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered or built.	此为初步估算，用于绘图和报价：订购或施工前须由工程师复核。
 	Railing	栏杆
 	Roof	屋顶
