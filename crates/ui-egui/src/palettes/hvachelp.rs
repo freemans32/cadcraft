@@ -385,6 +385,18 @@ const HELPS: &[Help] = &[
         figures: &[("", pergola)],
     },
     Help {
+        id: "Roof Frame",
+        steps: &[
+            "Click under a roof that is drawn, or inside a rectangular room: the frame lies on its walls, and the roof on its rafters. Points takes three points instead, for one part of a building.",
+            "In Properties choose the shape: a traditional truss, a raised tie for a loft, trussed rafters, or a single slope of glued laminated beams.",
+            "Give the department, the altitude, what is around the building and the covering: the snow and the wind come from them, and the sections are chosen again at each change.",
+            "Each section says how much of its strength it uses and what stops it. Type another one to keep it; empty it to let the tool choose.",
+            "Calculation note writes the assumptions, the sections, the joints and the timber to order in a workbook; the timber is in the Structure Takeoff too.",
+            "It sizes in advance, for a drawing and a price: an engineer checks it before anything is ordered or built.",
+        ],
+        figures: &[("", roof_frame)],
+    },
+    Help {
         id: "Building Section",
         steps: &[
             "Click the two ends of the cut line across the plan, so that it goes through the walls, slabs, columns and beams to show.",
@@ -1213,7 +1225,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 81);
+        assert_eq!(HELPS.len(), 82);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1623,6 +1635,26 @@ fn pergola(p: &Painter, r: Rect) {
     for (x, y) in [(0.215, 0.275), (0.785, 0.275), (0.215, 0.775), (0.785, 0.775)] {
         p.circle_filled(at(x, y), 4.0, FRAME);
     }
+}
+
+fn roof_frame(p: &Painter, r: Rect) {
+    let at = fx(r);
+    let bar = |a: (f32, f32), b: (f32, f32), w: f32| {
+        p.line_segment([at(a.0, a.1), at(b.0, b.1)], Stroke::new(w, ROOF));
+    };
+    for (a, b) in [((0.1, 0.72), (0.5, 0.16)), ((0.5, 0.16), (0.9, 0.72)), ((0.14, 0.72), (0.86, 0.72))] {
+        bar(a, b, 4.0);
+    }
+    for (a, b) in [((0.5, 0.16), (0.5, 0.72)), ((0.5, 0.66), (0.32, 0.42)), ((0.5, 0.66), (0.68, 0.42))] {
+        bar(a, b, 2.5);
+    }
+    for (x, y) in [(0.3, 0.37), (0.5, 0.09), (0.7, 0.37)] {
+        p.rect_filled(Rect::from_center_size(at(x, y), vec2(7.0, 9.0)), 0.0, WALL);
+    }
+    for x in [0.14, 0.86] {
+        p.rect_filled(Rect::from_min_max(at(x - 0.02, 0.76), at(x + 0.02, 0.95)), 0.0, WALL.gamma_multiply(0.5));
+    }
+    text(p, at(0.4, 0.8), "82 %", GREY);
 }
 
 fn building_section(p: &Painter, r: Rect) {
@@ -2202,6 +2234,7 @@ mod coverage_tests {
             "Curtain Wall",
             "Pergola",
             "Roof",
+            "Roof Frame",
             "Photovoltaic Field",
             "Fill with Photovoltaic Modules",
             "Photovoltaic String",

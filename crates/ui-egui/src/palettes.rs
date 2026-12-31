@@ -17,6 +17,7 @@ mod ductsizes;
 mod electricity;
 mod fancoil;
 pub(crate) mod floorloop;
+mod frameprops;
 mod furniture;
 mod hvachelp;
 mod isoprops;
@@ -27,6 +28,7 @@ mod liftprops;
 pub(crate) mod objects;
 mod pipesizes;
 pub(crate) mod plumbing;
+pub(crate) use frameprops::write_note as write_frame_note;
 mod railprops;
 mod sprinklers;
 mod walkprops;
@@ -2243,7 +2245,12 @@ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui, sel: &[cadcraft_engin
         let _ = app.run("properties.set", p);
     }
     if let Some((c, p)) = object_action {
-        let _ = app.run(c, p);
+        // This one asks for a point.
+        if c == "roofframeelevation" {
+            app.start(c);
+        } else {
+            let _ = app.run(c, p);
+        }
     }
     // A described row the engine couldn't take (a value out of range…) says so.
     if let Some(e) = edit

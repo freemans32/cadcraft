@@ -1053,6 +1053,17 @@ fn paint_front_blowing(t: &Th) {
     t.l((9.5, 21.0), (11.5, 18.0), t.acc);
 }
 
+/// A truss seen straight on: the rafters, the tie, the king post and the struts.
+pub(super) fn paint_roof_frame(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for (a, b) in [((2.0, 17.0), (12.0, 6.0)), ((12.0, 6.0), (22.0, 17.0)), ((3.0, 17.0), (21.0, 17.0))] {
+        t.l(a, b, t.acc);
+    }
+    for (a, b) in [((12.0, 6.0), (12.0, 17.0)), ((12.0, 16.0), (7.5, 11.0)), ((12.0, 16.0), (16.5, 11.0))] {
+        t.l(a, b, t.base);
+    }
+}
+
 /// A hip roof seen in plan: the outline, the ridge and the four hips.
 pub(super) fn paint_roof(p: &Painter, r: Rect) {
     let t = Th::new(p, r);

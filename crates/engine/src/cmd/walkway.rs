@@ -74,7 +74,7 @@ fn list<'a>(cmd: &str, p: &'a Value, key: &str) -> Result<Option<&'a Vec<Value>>
     }
 }
 
-fn numbers(cmd: &str, p: &Value, key: &str) -> Result<Option<Vec<f64>>> {
+pub(super) fn numbers(cmd: &str, p: &Value, key: &str) -> Result<Option<Vec<f64>>> {
     let Some(v) = list(cmd, p, key)? else { return Ok(None) };
     let all: Option<Vec<f64>> = v.iter().map(Value::as_f64).collect();
     all.map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a list of numbers")))
