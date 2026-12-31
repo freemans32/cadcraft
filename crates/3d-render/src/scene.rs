@@ -1227,7 +1227,8 @@ impl Scene {
         if let Some(w) = wall_of(e) {
             self.wall(d, e, &w, i, k, looks);
         } else if let Some(op) = opening_of(e) {
-            self.opening(&op, &world, k, h);
+            let host = d.opening_host(e.handle).and_then(|(_, hit)| d.entity(hit.wall)).and_then(|wall| wall_of(wall));
+            self.opening(&op, host.is_some_and(|w| ColdPanel::of(&w.style).is_some()), &world, k, h);
         } else if let Some(sl) = slab_of(e) {
             // To its edge: a roof slab may stand out beyond the walls.
             let (mut outline, high): (Vec<Vec2>, f64) = (sl.edge_outline().into_iter().map(world).collect(), sl.edge_elevation_mm());

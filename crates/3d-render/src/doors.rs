@@ -54,6 +54,8 @@ struct Hole<'a> {
     /// The finishes of its frame and of a solid leaf.
     frame: &'static str,
     solid: &'static str,
+    /// An insulated door of a cold room.
+    cold: bool,
     ink: Ink,
     handle: Handle,
 }
@@ -137,6 +139,45 @@ impl Hole<'_> {
         self.piece(plate, (0.0, self.u(self.thick + 14.0)), (z - 120.0 * up, z + 80.0 * up), "chrome");
     }
 
+    /// The insulated leaf of a cold room from 0 to `len`, its hinge or back edge at 0: white between dark seals, a stainless plate at its foot
+    /// against the trolleys and a long handle each side.
+    fn cold_leaf(&mut self, len: f64, y: f64, z: Span, latch: bool) {
+        let (t, seal) = (self.u(self.thick), self.u(14.0));
+        self.piece((0.0, len), (y, t), z, "frame");
+        self.piece((-seal, len + seal), (y, t * 0.6), (z.0, z.1 + seal), "lacquer");
+        let edge = self.u(40.0).min(len / 8.0);
+        self.piece((edge, len - edge), (y, t + self.u(6.0)), (z.0 + edge, (z.0 + self.u(550.0)).min(z.1)), "steel");
+        if latch && len > self.u(400.0) && z.1 - z.0 > self.u(1300.0) {
+            let (x, w) = ((len - self.u(150.0), len - self.u(105.0)), self.u(35.0));
+            for face in [-1.0, 1.0] {
+                self.piece(x, (y + face * (t / 2.0 + self.u(60.0)), w), (z.0 + self.u(850.0), z.0 + self.u(1350.0)), "chrome");
+            }
+            for foot in [880.0, 1290.0] {
+                self.piece(x, (y, t + self.u(120.0)), (z.0 + self.u(foot), z.0 + self.u(foot + 30.0)), "chrome");
+            }
+        }
+    }
+
+    /// The strap hinges of such a leaf, over both faces.
+    fn straps(&mut self, len: f64, (z0, z1): Span) {
+        let deep = self.u(self.thick + 16.0);
+        for foot in [z0 + self.u(280.0), z1 - self.u(340.0)] {
+            self.piece((0.0, len.min(self.u(260.0))), (0.0, deep), (foot, foot + self.u(60.0)), "chrome");
+        }
+    }
+
+    /// The porthole of a door swung through, so that nobody is met behind it.
+    fn porthole(&mut self, len: f64, (z0, z1): Span) {
+        let (mid, r) = (len / 2.0, self.u(170.0).min(len / 4.0));
+        let (low, high) = (z0 + self.u(1350.0), (z0 + self.u(1350.0) + 2.0 * r).min(z1));
+        for face in [-1.0, 1.0] {
+            let y = face * (self.u(self.thick) / 2.0 + self.u(4.0));
+            let rim = self.u(30.0);
+            self.piece((mid - r - rim, mid + r + rim), (y - face * self.u(2.0), self.u(4.0)), (low - rim, high + rim), "lacquer");
+            self.glass((mid - r, y + face * self.u(2.0)), (mid + r, y + face * self.u(2.0)), (low, high));
+        }
+    }
+
     /// What shuts a fire door by itself: a box at the top of the leaf by its hinge, on the side it opens to, and its arm.
     fn closer(&mut self, top: f64) {
         let unit = self.mm;
@@ -155,13 +196,23 @@ impl Hole<'_> {
         for &(x0, x1) in leaves {
             let at_end = if two { x0 > 0.0 } else { op.flip_hand };
             self.hinged((x0, x1), at_end, side, ajar(op), |s, len| {
-                if op.thermal.door == Some(DoorKind::Glazed) {
-                    s.sash((0.0, len), 0.0, z);
+                if s.cold {
+                    let through = op.style == S::SwingBoth;
+                    s.cold_leaf(len, 0.0, z, !through);
+                    if through {
+                        s.porthole(len, z);
+                    } else {
+                        s.straps(len, z);
+                    }
                 } else {
-                    s.piece((0.0, len), (0.0, s.u(s.thick)), z, s.solid);
-                }
-                if len > s.u(400.0) && z.1 - z.0 > s.u(1300.0) {
-                    s.lever(len, -1.0, z.0);
+                    if op.thermal.door == Some(DoorKind::Glazed) {
+                        s.sash((0.0, len), 0.0, z);
+                    } else {
+                        s.piece((0.0, len), (0.0, s.u(s.thick)), z, s.solid);
+                    }
+                    if len > s.u(400.0) && z.1 - z.0 > s.u(1300.0) {
+                        s.lever(len, -1.0, z.0);
+                    }
                 }
                 if op.fire_ei.is_some() && len > s.u(400.0) {
                     s.closer(z.1);
@@ -251,9 +302,21 @@ impl Hole<'_> {
             S::SurfaceSliding => {
                 let run = to * 2.0 * hw * open;
                 let gap = self.u(10.0);
-                self.piece((wide.0 + run, wide.1 + run), on_face(gap), (z0, z1 + self.u(80.0)), self.solid);
+                if self.cold {
+                    // Its latch is at the edge it leads with when it shuts, away from the side it runs to.
+                    let (len, mid) = (wide.1 - wide.0, on_face(gap).0);
+                    let from = if op.flip_hand { wide.1 + run } else { wide.0 + run };
+                    self.leaf = Some((Vec2::new(from, 0.0), Vec2::new(-to, 0.0), Vec2::new(0.0, 1.0)));
+                    self.cold_leaf(len, mid, (z0, z1 + self.u(80.0)), true);
+                    self.leaf = None;
+                } else {
+                    self.piece((wide.0 + run, wide.1 + run), on_face(gap), (z0, z1 + self.u(80.0)), self.solid);
+                }
                 let rail = if op.flip_hand { (wide.0, wide.1 + 2.0 * hw) } else { (wide.0 - 2.0 * hw, wide.1) };
                 self.piece(rail, on_face(gap), (z1 + self.u(90.0), z1 + self.u(140.0)), "steel");
+                if self.cold {
+                    return;
+                }
                 let x = run - to * (hw - self.u(60.0));
                 self.piece((x - self.u(15.0), x + self.u(15.0)), (y(gap + t + self.u(15.0)), self.u(30.0)), (z0 + self.u(900.0), z0 + self.u(1200.0)), "chrome");
             }
@@ -262,8 +325,13 @@ impl Hole<'_> {
                 let step = (b - a) / n;
                 for k in 0..n as usize {
                     let x = a + step * k as f64;
-                    // Each strip laps over the next one.
-                    self.glass((x, -self.u(8.0)), (x + 1.15 * step, self.u(8.0)), (z0 + self.u(20.0), z1));
+                    // Each strip laps over the next one, one in front and one behind, its edges seen.
+                    let y = self.u(if k % 2 == 0 { -12.0 } else { 12.0 });
+                    let end = (x + 1.15 * step).min(b);
+                    self.glass((x, y), (end, y), (z0 + self.u(20.0), z1));
+                    for edge in [x, end - self.u(6.0)] {
+                        self.piece((edge, edge + self.u(6.0)), (y, self.u(5.0)), (z0 + self.u(20.0), z1), "pvc");
+                    }
                 }
                 self.piece((a, b), (0.0, self.u(50.0)), (z1 - self.u(60.0), z1), "steel");
             }
@@ -534,7 +602,7 @@ impl Hole<'_> {
 
 impl Scene {
     /// A door or a window in its wall; a bay is only the hole.
-    pub(crate) fn opening(&mut self, op: &OpeningParams, world: &dyn Fn(Vec2) -> Vec2, ink: Ink, handle: Handle) {
+    pub(crate) fn opening(&mut self, op: &OpeningParams, in_panels: bool, world: &dyn Fn(Vec2) -> Vec2, ink: Ink, handle: Handle) {
         let u = |mm: f64| op.units.to_units(mm);
         let door = op.kind != OpeningKind::Window;
         let (left, right) = (u(op.left_mm), u(op.right_mm));
@@ -546,7 +614,9 @@ impl Scene {
         }
         let frame = frame_finish(op);
         let solid = if op.thermal.door == Some(DoorKind::Metal) { "steel" } else { "wood" };
-        let mut hole = Hole { scene: self, world, mid: (left + right) / 2.0, mm: op.units.mm_per_unit, leaf: None, thick: if door { op.leaf_thickness_mm() } else { LEAF_MM }, frame, solid, ink, handle };
+        // A door in a wall of cold room panels, or as thick as one of theirs.
+        let cold = door && (in_panels || op.leaf_thickness_mm() >= 70.0);
+        let mut hole = Hole { scene: self, world, mid: (left + right) / 2.0, mm: op.units.mm_per_unit, leaf: None, thick: if door { op.leaf_thickness_mm() } else { LEAF_MM }, frame, solid, cold, ink, handle };
         if door && op.style == S::Revolving {
             hole.door(op, (-hw, hw), (z0, z1), (0.0, 1.0));
             return;

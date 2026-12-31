@@ -1286,6 +1286,13 @@ fn doors_and_shutters_follow_what_the_plan_says() {
     for style in [S::SurfaceSliding, S::SwingBoth, S::Strip, S::SectionalSide] {
         assert!(!drawn(OpeningKind::Door, &|p| p.style = style).tris.is_empty(), "{style:?}");
     }
+    // The thick leaf of a cold room is not one of wood, and the strips of a curtain do not lie flat in one sheet.
+    let wood = |s: &Scene| s.tris.iter().filter(|t| t.finish == crate::finish::of("wood")).count();
+    assert!(wood(&drawn(OpeningKind::Door, &|_| ())) > 0);
+    assert_eq!(wood(&drawn(OpeningKind::Door, &|p| p.leaf_mm = Some(80.0))), 0);
+    let strips = drawn(OpeningKind::Door, &|p| p.style = S::Strip);
+    let glass: Vec<f64> = strips.tris.iter().filter(|t| t.finish == crate::finish::GLASS_FINISH).map(|t| t.p[0].y).collect();
+    assert!(glass.iter().any(|y| *y > 0.0) && glass.iter().any(|y| *y < 0.0));
     let plain = drawn(OpeningKind::Window, &|p| p.style = S::Fixed).tris.len();
     for kind in ShutterKind::ALL {
         let at = |open: f64| drawn(OpeningKind::Window, &|p| (p.style, p.shutter, p.shutter_open) = (S::Fixed, Some(kind), Some(open)));
