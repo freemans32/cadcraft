@@ -6,7 +6,7 @@ use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::design::MAX_DESIGN_VERTICES;
-use super::gate::{GateBuilt, GateInfill, GatePart, GatePier, GateSpec, GateTop};
+use super::gate::{GateBuilt, GateInfill, GateParams, GatePart, GatePier, GateSpec, GateTop};
 use super::metalwork::{add_quantities, choices};
 use super::part::{line, poly};
 use super::{HvacPiece, HvacUnits, WorkQuantity, check_label_height, check_name, hex_colour, invalid, label, v3, xdata};
@@ -808,12 +808,56 @@ impl FenceParams {
 
     /// Where gate `g` starts for its middle to be `along` mm along the fence, kept with its posts on that side of it.
     pub fn gate_start(&self, along: f64, g: &FenceGate) -> f64 {
-        let (half, width) = (self.gate_post(g) / 2.0, g.spec.width_mm);
-        let at = along - width / 2.0;
+        self.gate_kept(along, along - g.spec.width_mm / 2.0, g)
+    }
+
+    /// The nearest to `at` gate `g` can start on the side of the fence `along` is on, mm.
+    fn gate_kept(&self, along: f64, at: f64, g: &FenceGate) -> f64 {
+        let half = self.gate_post(g) / 2.0;
         match self.sides().into_iter().find(|t| along <= t.s1 + 1e-6) {
-            Some(t) => at.min(t.s1 - half - width).max(t.s0 + half),
+            Some(t) => at.min(t.s1 - half - g.spec.width_mm).max(t.s0 + half),
             None => at,
         }
+    }
+
+    /// Where the way through gate `g` starts, in the block's coordinates, and the way it goes.
+    fn gate_way(&self, g: &FenceGate) -> Option<(Vec2, Vec2)> {
+        let t = self.sides().into_iter().find(|t| g.at_mm <= t.s1 + 1e-6)?;
+        Some(((t.from + t.dir * (g.at_mm - t.s0)) / self.units.mm_per_unit, t.dir))
+    }
+
+    /// Gate `g` as one that stands alone, where its way starts in the block's coordinates, and how it is turned.
+    fn gate_alone(&self, g: &FenceGate) -> Option<(GateParams, Vec2, f64)> {
+        let (at, dir) = self.gate_way(g)?;
+        Some((GateParams::new("P", self.gate_spec(g), self.units), at, dir.angle()))
+    }
+
+    /// The grips of its gates in the block's coordinates, three for each: those of a gate that stands alone.
+    pub(super) fn gate_grips(&self) -> Vec<Vec2> {
+        let of = |g: &FenceGate| {
+            let (p, at, turn) = self.gate_alone(g)?;
+            Some(p.grips().map(|v| at + v.rotate(turn)))
+        };
+        self.gates.iter().map(|g| of(g).unwrap_or([Vec2::ZERO; 3])).collect::<Vec<_>>().concat()
+    }
+
+    /// Drags grip `index` of its gates to `to`, in the block's coordinates: the start of a way slides the gate along the fence, its end sets its width,
+    /// the third the side it opens on. `false` when nothing changes.
+    pub(super) fn drag_gate(&mut self, index: usize, to: Vec2) -> bool {
+        let k = index / 3;
+        let Some((g, (from, dir))) = self.gates.get(k).and_then(|g| Some((g.clone(), self.gate_way(g)?))) else { return false };
+        let Some((_, along)) = super::design::place_along(&self.path, to) else { return false };
+        let along = along * self.units.mm_per_unit;
+        let mut next = g.clone();
+        match index % 3 {
+            0 => next.at_mm = self.gate_kept(along, along, &g),
+            1 => next.spec.width_mm = along - g.at_mm,
+            _ => next.spec.flip = dir.cross(to - from) < 0.0,
+        }
+        let changed = next != g;
+        self.gates[k] = next;
+        self.gates.sort_by(|a, b| a.at_mm.total_cmp(&b.at_mm));
+        changed
     }
 
     /// Whether a sliding gate has the room it takes, straight, on the side it goes to.
@@ -944,6 +988,17 @@ impl crate::Drawing {
         let e = self.entity(h).ok_or(crate::DocError::NoEntity(h))?;
         let tags = xdata::replace(FENCE_APP, &e.common.xdata, p.to_xdata()?);
         self.regenerate_hvac(h, pieces, tags)
+    }
+
+    /// Gate `g` as it would be in fence `h`, its middle `along` mm along it: the gate, where it stands and how it is turned; `None` when it does not fit.
+    pub fn gate_in_fence(&self, h: crate::Handle, along: f64, g: &FenceGate) -> Option<(GateParams, Vec2, f64)> {
+        let e = self.entity(h)?;
+        let (EntityKind::Insert(i), Some(mut f)) = (&e.kind, fence_of(e)) else { return None };
+        let g = FenceGate { at_mm: f.gate_start(along, g), ..g.clone() };
+        let (p, at, turn) = f.gate_alone(&g)?;
+        f.gates.push(g);
+        f.validate().ok()?;
+        Some((p, super::slab::block_to_world(i, at), i.rotation + turn))
     }
 
     /// How far `at` is from fence `h`, and how far along it the nearest point is, mm.

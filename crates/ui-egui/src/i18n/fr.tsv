@@ -9894,7 +9894,7 @@ option	unequal	Inégaux
 	Choose a ready model, then change what you like: the picture, the plan and the takeoff follow.	Choisissez un modèle prêt, puis changez ce que vous voulez : l'image, le plan et le métré suivent.
 	Alone: click one side of the way, the other side, then the side the gate opens to.	Seul : cliquez un côté du passage, l'autre côté, puis le côté où s'ouvre le portail.
 	In a fence: one click on the fence. The gate takes its look, or keeps its own if you ask for it.	Dans une clôture : un clic sur la clôture. Le portail en prend l'aspect, ou garde le sien si vous le demandez.
-	In Properties everything can be changed afterwards; the grips set the width, the direction and the side it opens on.	Tout se change ensuite dans Propriétés ; les poignées règlent la largeur, la direction et le côté d'ouverture.
+	In Properties everything can be changed afterwards; the grips move it, along its fence when it is in one, and set its width and the side it opens on.	Tout se change ensuite dans Propriétés ; les poignées le déplacent, le long de sa clôture s'il est dans une clôture, et règlent sa largeur et le côté d'ouverture.
 	The foundations, the strength of the motor and the safety of a motorised gate are not checked: see with the maker.	Les fondations, la force du moteur et la sécurité d'un portail motorisé ne sont pas vérifiées : voyez avec le fabricant.
 	Wooden gate, boards	Bois à planches
 	Choose on the map	Choisir sur la carte

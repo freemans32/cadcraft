@@ -1,5 +1,5 @@
 //! The grips of the objects drawn by an outline or a path (slabs, ceilings, roofs, zones, shafts, rooms, curtain walls, fences, railings and walkways): one
-//! at each vertex to reshape the object, and one in its middle to move it.
+//! at each vertex to reshape the object, and one in its middle to move it. The gates of a fence have theirs after those.
 
 use cadcraft_geom::Vec2;
 
@@ -86,6 +86,9 @@ impl crate::Drawing {
         };
         debug_assert_eq!(grips.len(), first);
         grips.extend(world);
+        if let Shaped::Fence(p) = &shaped {
+            grips.extend(p.gate_grips().into_iter().map(|v| block_to_world(i, v)));
+        }
         Some(grips)
     }
 
@@ -113,6 +116,11 @@ impl crate::Drawing {
             return self.move_insert_to(h, i.insert.xy() + d);
         }
         let Some(local) = world_to_block(&i, to) else { return Ok(false) };
+        if let Shaped::Fence(p) = &mut shaped
+            && let Some(k) = index.checked_sub(first + p.path.len())
+        {
+            return Ok(p.drag_gate(k, local) && self.regenerate_fence(h, p).is_ok());
+        }
         // A path that comes back to its first point stays closed: both ends move.
         let is_path = shaped.starts_at_origin();
         let (k, pts) = (index - first, shaped.points());

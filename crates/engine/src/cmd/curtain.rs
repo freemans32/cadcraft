@@ -4,7 +4,7 @@ use cadcraft_doc::{CurtainFill, CurtainGlazing, CurtainParams, Handle, HvacUnits
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::design::{DesignLastUsed, doc_err, flag, next_name, number, other, parse_number};
+use super::design::{DesignLastUsed, Growing, doc_err, flag, next_name, number, other, parse_number};
 use super::{CommandSpec, bad, str_param};
 
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
@@ -226,27 +226,39 @@ fn run_curtainedit(s: &mut Session, p: &Value) -> Result<Value> {
 struct CurtainAddM {
     last: DesignLastUsed,
     pts: Vec<Vec2>,
+    made: Growing,
     asking_height: bool,
 }
 
 impl CurtainAddM {
     fn new(s: &Session) -> Self {
-        CurtainAddM { last: s.last_used.design.clone(), pts: Vec::new(), asking_height: false }
+        CurtainAddM { last: s.last_used.design.clone(), pts: Vec::new(), made: Growing::default(), asking_height: false }
     }
-    fn finish(&mut self, s: &mut Session) -> Result<Step> {
-        let name = next_name(s, "MR", |e| curtain_of(e).is_some())?;
-        let c = made(s, &self.last, &name, &self.pts)?;
-        match add_curtain(s, c) {
-            Ok((_, n, length)) => {
-                s.last_used.design = self.last.clone();
-                s.echo(format!("Curtain wall {name}: {length:.2} m, {} panels, {:.1} m²", n.panels, n.area_m2));
-                Ok(Step::Done)
-            }
-            Err(e) => {
-                s.echo(e.to_string());
-                Ok(Step::Continue)
-            }
+    /// Makes the façade follow the points `pts`, its frame on the side chosen.
+    fn follow(&mut self, s: &mut Session, pts: &[Vec2]) -> Result<()> {
+        let mut grown = std::mem::take(&mut self.made);
+        let path = if pts.len() > 1 { justified(s, pts, self.last.curtain_justification, self.last.curtain.depth_mm) } else { Ok(pts.to_vec()) };
+        let add = |s: &mut Session, _| {
+            let c = made(s, &self.last, &next_name(s, "MR", |e| curtain_of(e).is_some())?, pts)?;
+            let (h, ..) = add_curtain(s, c)?;
+            s.last_used.design = self.last.clone();
+            Ok(h)
+        };
+        let redo = |s: &mut Session, h, path| {
+            let name = s.doc()?.entity(h).and_then(|e| curtain_of(e)).map_or_else(String::new, |c| c.name);
+            let c = CurtainParams { path, ..made(s, &self.last, &name, pts)? };
+            s.doc_mut()?.regenerate_curtain(h, &c).map_err(doc_err)
+        };
+        let done = path.and_then(|path| grown.follow(s, path, add, redo));
+        self.made = grown;
+        done
+    }
+    fn finish(&self, s: &mut Session) -> Step {
+        if let Some(c) = self.made.current(s).and_then(|h| curtain_of(s.doc().ok()?.entity(h)?)) {
+            let n = c.count();
+            s.echo(format!("Curtain wall {}: {:.2} m, {} panels, {:.1} m²", c.name, c.length_mm() / 1000.0, n.panels, n.area_m2));
         }
+        Step::Done
     }
 }
 
@@ -263,7 +275,10 @@ impl Interactive for CurtainAddM {
         }
         match self.pts.len() {
             0 => Prompt::new("Specify start point of the curtain wall", Accept::POINT).kw(&["Height"]),
-            _ => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(self.pts.last().copied()),
+            n => {
+                let words: &[&str] = if n > 2 { &["Close", "Undo"] } else { &["Undo"] };
+                Prompt::new("Specify next point", Accept::POINT).kw(words).base_opt(self.pts.last().copied())
+            }
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
@@ -281,8 +296,13 @@ impl Interactive for CurtainAddM {
             Input::Keyword(k) => {
                 match k.as_str() {
                     "Height" => self.asking_height = true,
+                    "Close" if self.pts.len() > 2 => {
+                        self.follow(s, &self.pts.iter().chain(self.pts.first()).copied().collect::<Vec<_>>())?;
+                        return Ok(self.finish(s));
+                    }
                     "Undo" => {
                         self.pts.pop();
+                        self.follow(s, &self.pts.clone())?;
                     }
                     _ => {}
                 }
@@ -290,11 +310,13 @@ impl Interactive for CurtainAddM {
             }
             Input::Point(p) => {
                 if self.pts.len() < MAX_POINTS && !self.pts.last().is_some_and(|l| l.near(p, 1e-9)) {
+                    // A side that cannot be is refused, and the point with it.
+                    self.follow(s, &self.pts.iter().copied().chain([p]).collect::<Vec<_>>())?;
                     self.pts.push(p);
                 }
                 Ok(Step::Continue)
             }
-            Input::Enter if self.pts.len() >= 2 => self.finish(s),
+            Input::Enter if self.pts.len() >= 2 => Ok(self.finish(s)),
             Input::Enter | Input::Cancel => Ok(Step::Cancel),
             _ => Ok(Step::Continue),
         }
@@ -305,6 +327,10 @@ impl Interactive for CurtainAddM {
         }
         self.last.curtain_justification = self.last.curtain_justification.next();
         s.last_used.design.curtain_justification = self.last.curtain_justification;
+        // The sides placed go to the side chosen too.
+        if let Err(e) = self.follow(s, &self.pts.clone()) {
+            s.echo(e.to_string());
+        }
         Some(format!("Justification = {}", self.last.curtain_justification.name()))
     }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
