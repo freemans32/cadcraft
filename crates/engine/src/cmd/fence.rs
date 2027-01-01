@@ -42,6 +42,11 @@ pub fn specs() -> Vec<CommandSpec> {
             make_doc!(),
             ", showLabel?} → {changed, warnings}"
         )),
+        CommandSpec::new("fencesetup", "Fence Settings", run_fencesetup).params(concat!(
+            "{",
+            make_doc!(),
+            "}: what the next fence drawn by hand is → {warnings}"
+        )),
     ]
 }
 
@@ -173,6 +178,15 @@ fn run_fenceedit(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "changed": next.len(), "warnings": warnings }))
 }
 
+fn run_fencesetup(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut f = s.last_used.design.fence.clone();
+    change("fencesetup", p, &mut f)?;
+    f.gates.clear();
+    let warnings = f.warnings();
+    s.last_used.design.fence = f;
+    Ok(json!({ "warnings": warnings }))
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Interactive forms
 // ---------------------------------------------------------------------------------------------------------------
@@ -210,9 +224,11 @@ impl FenceAddM {
         FenceAddM { last: s.last_used.design.clone(), pts: Vec::new(), made: None, ask: FenceAsk::Point }
     }
     fn params(&self, s: &Session, name: &str, path: Vec<Vec2>) -> Result<FenceParams> {
-        let mut f = FenceParams::new(name, path, HvacUnits::of(s.doc()?));
-        f.set_model(self.last.fence_model);
-        f.height_mm = self.last.fence_height_mm.unwrap_or(f.height_mm);
+        let rise = self.last.fence.rise_mm();
+        let mut f = FenceParams { name: name.into(), path, units: HvacUnits::of(s.doc()?), ground_mm: Vec::new(), ..self.last.fence.clone() };
+        if rise != 0.0 {
+            f.set_rise(rise);
+        }
         Ok(f)
     }
     /// The fence under way, when it is still in the drawing.
@@ -231,9 +247,9 @@ impl FenceAddM {
             return Ok(());
         };
         match now {
-            Some((h, mut f)) => {
+            Some((h, now)) => {
                 path.iter_mut().for_each(|p| *p -= at);
-                f.path = path;
+                let f = self.params(s, &now.name, path)?;
                 f.validate().map_err(doc_err)?;
                 s.doc_mut()?.regenerate_fence(h, &f).map_err(doc_err)?;
             }
@@ -267,11 +283,7 @@ impl Interactive for FenceAddM {
         match self.ask {
             FenceAsk::Kind => Prompt::new("Choose the fence", Accept::TEXT).kw(&MODELS.map(|m| m.0)),
             FenceAsk::Height => {
-                let p = Prompt::new("Enter the height of the fence (mm)", Accept::NUMBER);
-                match self.last.fence_height_mm {
-                    Some(h) => p.default(format!("{h:.0}")),
-                    None => p,
-                }
+                Prompt::new("Enter the height of the fence (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.fence.height_mm))
             }
             FenceAsk::Point => match self.pts.len() {
                 0 => Prompt::new("Specify start point of the fence", Accept::POINT).kw(&["Kind", "Height"]),
@@ -285,12 +297,12 @@ impl Interactive for FenceAddM {
             if let Input::Text(t) | Input::Keyword(t) = &i {
                 if self.ask == FenceAsk::Height {
                     match parse_number(t).filter(|v| (300.0..=6000.0).contains(v)) {
-                        Some(v) => self.last.fence_height_mm = Some(v),
+                        Some(v) => self.last.fence.height_mm = v,
                         None => s.echo("Requires a height of 300 to 6000 mm."),
                     }
                 } else if let Some((_, m)) = MODELS.iter().find(|m| m.0.eq_ignore_ascii_case(t.trim())) {
                     // Each model has its own height.
-                    (self.last.fence_model, self.last.fence_height_mm) = (m, None);
+                    self.last.fence.set_model(m);
                 }
             }
             self.ask = FenceAsk::Point;

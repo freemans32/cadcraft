@@ -17,7 +17,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FenceParams, bad: &
     let mut number =
         |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a);
     group(ui, "Fence");
-    elec_text(ui, CMD, "Tag", "name", ids, vec![f.name.clone()], a);
+    if !sel.is_empty() {
+        elec_text(ui, CMD, "Tag", "name", ids, vec![f.name.clone()], a);
+    }
     pick_row(ui, (CMD, "Ready model", "model"), ids, "Choose a model", &FENCE_MODELS, a);
     number(ui, ("Height (mm)", "height"), f.height_mm, a);
     number(ui, ("Elevation (m)", "elevation"), f.elevation_mm / 1000.0, a);
@@ -66,10 +68,13 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FenceParams, bad: &
     number(ui, ("Rise of the ground (mm)", "rise"), f.rise_mm(), a);
     pick_row(ui, (CMD, "On a slope", "slope"), ids, f.slope.label(), FenceSlope::ALL, a);
 
-    let w = f.build();
-    lengths::shown(ui, "Length (m)", f.length_mm());
-    prop_row(ui, "Posts", |ui| read_only(ui, &w.posts.len().to_string()));
-    prop_row(ui, "Fence bays", |ui| read_only(ui, &w.bays.to_string()));
+    // The window of the tool counts them itself.
+    if !sel.is_empty() {
+        let w = f.build();
+        lengths::shown(ui, "Length (m)", f.length_mm());
+        prop_row(ui, "Posts", |ui| read_only(ui, &w.posts.len().to_string()));
+        prop_row(ui, "Fence bays", |ui| read_only(ui, &w.bays.to_string()));
+    }
     for t in f.warnings() {
         ui.label(egui::RichText::new(format!("⚠ {}", crate::i18n::t(t))).color(ui.visuals().warn_fg_color));
     }

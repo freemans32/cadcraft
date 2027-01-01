@@ -1,103 +1,49 @@
 //! The window of the gate tool, opened by its "i": the gate seen from the front and from above as it is set, the ready models, every setting, what there is to
 //! buy, and a button to draw it. The settings are those of the next gate drawn (GATESETUP): the window keeps none of its own.
 
-use cadcraft_doc::{EntityKind, GATE_MODELS, GateBox, GateParams, GatePart, GatePiece, GatePier, GateSpec, HvacUnits};
+use cadcraft_doc::{GATE_MODELS, GateBox, GateParams, GatePart, GatePiece, GatePier, GateSpec, HvacUnits};
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
 
+use super::gateprops;
 use super::objects::{Action, group};
 use super::railprops::tick_row;
-use super::{gateprops, hvachelp};
+use super::toolwindow::{self, Tool, hex};
 use crate::CadApp;
 use crate::theme::Tokens;
 
 /// The tool whose "i" it is.
-pub(super) const TOOL: &str = "Entrance Gate";
+pub(super) const TOOL: Tool = Tool {
+    label: "Entrance Gate",
+    setup: CMD,
+    draw: "gateadd",
+    button: "Draw this gate",
+    hint: "Two clicks, one on each side of the way, then one on the side it opens to; or one click on a fence.",
+};
 const CMD: &str = "gatesetup";
-const SETTINGS: f32 = 330.0;
-/// A ready model: its picture and its card.
-const CARD: egui::Vec2 = vec2(122.0, 96.0);
 const SKY: [Color32; 2] = [Color32::from_rgb(0xbf, 0xd3, 0xe0), Color32::from_rgb(0xee, 0xf2, 0xf3)];
 const GROUND: Color32 = Color32::from_rgb(0x8c, 0x94, 0x80);
 const PERSON: Color32 = Color32::from_rgb(0x6f, 0x7d, 0x88);
-const PLAN: Color32 = Color32::from_rgb(0x6f, 0xb1, 0xff);
 
-/// Shows the window while it is open.
+/// Shows the window.
 pub(super) fn show(app: &mut CadApp, ctx: &egui::Context) {
-    if !hvachelp::asked(ctx, TOOL) {
-        return;
-    }
     let (spec, own) = (app.session.last_used.design.gate.clone(), app.session.last_used.design.gate_own_look);
-    let (mut open, mut draw) = (true, false);
-    let (mut action, mut bad): (Action, Option<String>) = (None, None);
-    let screen = ctx.content_rect().size();
-    let size = vec2((screen.x - 40.0).clamp(360.0, 1080.0), (screen.y - 90.0).clamp(300.0, 860.0));
-    egui::Window::new(crate::i18n::t(TOOL))
-        .id(egui::Id::unique("gate_window"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center())
-        .show(ctx, |ui| {
-            ui.set_width(size.x);
-            let high = size.y - 46.0;
-            let a = &mut action;
-            let wide = size.x > 2.0 * SETTINGS;
-            // Side by side, or one under the other in a narrow window.
-            if wide {
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(SETTINGS);
-                        scroll(ui, "gate_settings", high, |ui| settings(ui, &spec, own, &mut bad, a));
-                    });
-                    ui.vertical(|ui| scroll(ui, "gate_pictures", high, |ui| pictures(ui, &spec, a)));
-                });
-            } else {
-                scroll(ui, "gate_all", high, |ui| {
-                    pictures(ui, &spec, a);
-                    settings(ui, &spec, own, &mut bad, a);
-                });
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                let text = egui::RichText::new(crate::tl!("Draw this gate")).strong().size(15.0);
-                draw = ui.add(egui::Button::new(text).min_size(vec2(180.0, 30.0))).clicked();
-                ui.label(crate::tl!("Two clicks, one on each side of the way, then one on the side it opens to; or one click on a fence."));
-            });
-        });
-    if let Some(e) = bad {
-        app.session.echo(e);
-    }
-    if let Some((cmd, params)) = action
-        && let Err(e) = app.run(cmd, params)
-    {
-        app.session.echo(e);
-    }
-    if draw {
-        app.start("gateadd");
-    }
-    if draw || !open {
-        hvachelp::close(ctx);
-    }
+    toolwindow::show(app, ctx, &TOOL, |ui, bad| settings(ui, &spec, own, bad), |ui| pictures(ui, &spec));
 }
 
-fn scroll(ui: &mut egui::Ui, id: &str, high: f32, add: impl FnOnce(&mut egui::Ui)) {
-    egui::ScrollArea::vertical().id_salt(id).max_height(high).auto_shrink([false, false]).show(ui, |ui| {
-        ui.vertical(add);
-    });
-}
-
-fn settings(ui: &mut egui::Ui, g: &GateSpec, own: bool, bad: &mut Option<String>, a: &mut Action) {
+fn settings(ui: &mut egui::Ui, g: &GateSpec, own: bool, bad: &mut Option<String>) -> Action {
+    let mut action: Action = None;
+    let a = &mut action;
     group(ui, "How it opens");
     gateprops::opening_rows(ui, CMD, &[], g, bad, a);
     gateprops::look_rows(ui, CMD, &[], g, bad, a);
     group(ui, "In a fence");
     tick_row(ui, (CMD, "Its own look", "ownLook"), &[], own, a);
+    action
 }
 
-fn pictures(ui: &mut egui::Ui, g: &GateSpec, a: &mut Action) {
-    models(ui, g, a);
+fn pictures(ui: &mut egui::Ui, g: &GateSpec) -> Action {
+    let mut action = models(ui, g);
     let width = ui.available_width() - 12.0;
     let (r, resp) = ui.allocate_exact_size(vec2(width, (width * 0.42).clamp(150.0, 300.0)), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::tl!("The gate seen from the front")));
@@ -108,81 +54,31 @@ fn pictures(ui: &mut egui::Ui, g: &GateSpec, a: &mut Action) {
         let mut open = g.open_pct;
         ui.spacing_mut().slider_width = 220.0;
         if ui.add(egui::Slider::new(&mut open, 0.0..=100.0).fixed_decimals(0)).labelled_by(label.id).changed() {
-            *a = Some((CMD, json!({ "open": open })));
+            action = Some((CMD, json!({ "open": open })));
         }
     });
     let (r, resp) = ui.allocate_exact_size(vec2(width, (width * 0.3).clamp(120.0, 210.0)), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, crate::tl!("The gate seen from above")));
     ui.painter().rect_filled(r, 4.0, Tokens::get().canvas);
-    above(&ui.painter().with_clip_rect(r), r.shrink(12.0), g);
+    let mut one = GateParams::new("P", g.clone(), HvacUnits::default());
+    one.show_label = false;
+    toolwindow::above(&ui.painter().with_clip_rect(r), r.shrink(12.0), &one.generate().unwrap_or_default());
     gateprops::room_note(ui, g);
     ui.add_space(8.0);
-    takeoff(ui, g);
-    ui.add_space(8.0);
-    for (i, step) in hvachelp::steps(TOOL).iter().enumerate() {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{}.", i + 1));
-            ui.label(crate::i18n::t(step));
-        });
-    }
+    toolwindow::takeoff(ui, crate::tl!("In the takeoff"), one.quantities());
+    toolwindow::steps(ui, &TOOL);
+    action
 }
 
 /// The ready models, each with its picture.
-fn models(ui: &mut egui::Ui, g: &GateSpec, a: &mut Action) {
-    let t = Tokens::get();
-    ui.horizontal_wrapped(|ui| {
-        ui.set_max_width(ui.available_width() - 12.0);
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        for (id, name) in GATE_MODELS {
-            let Some(model) = GateSpec::model(id) else { continue };
-            let on = GateSpec { flip: g.flip, hinge_end: g.hinge_end, open_pct: g.open_pct, ..model.clone() } == *g;
-            let name = crate::i18n::t(name);
-            let (r, resp) = ui.allocate_exact_size(CARD, Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
-            let p = ui.painter();
-            let edge = if on || resp.has_focus() { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.border) };
-            p.rect(r, 6.0, if resp.hovered() { t.control_hover } else { t.control }, edge, StrokeKind::Inside);
-            let picture = Rect::from_min_size(r.min + vec2(5.0, 5.0), vec2(CARD.x - 10.0, 56.0));
-            front(&p.with_clip_rect(picture), picture, &model, false);
-            let text = p.layout(name.to_string(), egui::FontId::proportional(11.5), t.text, CARD.x - 10.0);
-            p.galley(pos2(r.left() + 6.0, picture.bottom() + 3.0), text, t.text);
-            if on {
-                // The colour of its edge is not the only sign.
-                p.circle(pos2(r.right() - 11.0, r.top() + 11.0), 5.0, t.accent, Stroke::new(1.5, Color32::WHITE));
-            }
-            if resp.clicked() {
-                *a = Some((CMD, json!({ "model": id })));
-            }
+fn models(ui: &mut egui::Ui, g: &GateSpec) -> Action {
+    let same = |id: &str| GateSpec::model(id).is_some_and(|m| GateSpec { flip: g.flip, hinge_end: g.hinge_end, open_pct: g.open_pct, ..m } == *g);
+    let chosen = toolwindow::cards(ui, &GATE_MODELS, same, |ui, r, id| {
+        if let Some(model) = GateSpec::model(id) {
+            front(&ui.painter().with_clip_rect(r), r, &model, false);
         }
     });
-    ui.add_space(8.0);
-}
-
-/// What there is to buy: each part, how many and how much.
-fn takeoff(ui: &mut egui::Ui, g: &GateSpec) {
-    let p = GateParams::new("P", g.clone(), HvacUnits::default());
-    let mut lines: Vec<(String, Option<usize>, Option<f64>, Option<f64>)> = Vec::new();
-    for q in p.quantities() {
-        let sum = |a: Option<f64>, b: Option<f64>| a.zip(b).map(|(a, b)| a + b).or(a).or(b);
-        match lines.iter_mut().find(|l| l.0 == q.item) {
-            Some(l) => *l = (q.item, l.1.zip(q.count).map(|(a, b)| a + b), sum(l.2, q.length_m), sum(l.3, q.area_m2)),
-            None => lines.push((q.item, q.count, q.length_m, q.area_m2)),
-        }
-    }
-    ui.strong(crate::tl!("In the takeoff"));
-    egui::Grid::new("gate_takeoff").num_columns(4).striped(true).spacing(vec2(24.0, 4.0)).show(ui, |ui| {
-        for (item, count, length, area) in lines {
-            ui.label(crate::i18n::t(&item));
-            ui.label(count.map_or(String::new(), |n| n.to_string()));
-            ui.label(length.map_or(String::new(), |v| format!("{v:.2} m")));
-            ui.label(area.map_or(String::new(), |v| format!("{v:.2} m²")));
-            ui.end_row();
-        }
-    });
-}
-
-fn hex(c: &str) -> Color32 {
-    Color32::from_hex(c).unwrap_or(Color32::GRAY)
+    chosen.map(|id| (CMD, json!({ "model": id })))
 }
 
 /// `c` nearer white (`by` above 0) or black.
@@ -402,52 +298,6 @@ fn sizes(p: &Painter, f: &Front, g: &GateSpec) {
     p.text(pos2((a.x + b.x) / 2.0, y + 2.0), egui::Align2::CENTER_TOP, text, egui::FontId::proportional(13.0), ink);
 }
 
-/// The gate as it will be on the plan.
-fn above(p: &Painter, r: Rect, g: &GateSpec) {
-    let mut one = GateParams::new("P", g.clone(), HvacUnits::default());
-    one.show_label = false;
-    let Ok(pieces) = one.generate() else { return };
-    let mut lines: Vec<(Vec<cadcraft_geom::Vec2>, bool, bool)> = Vec::new();
-    for q in &pieces {
-        match &q.kind {
-            EntityKind::Line(l) => lines.push((vec![l.a.xy(), l.b.xy()], false, false)),
-            EntityKind::LwPolyline(l) => {
-                let mut pts = Vec::new();
-                for (i, v) in l.vertices.iter().enumerate() {
-                    pts.push(v.p);
-                    if let Some((arc, forward)) = l.vertices.get(i + 1).and_then(|n| cadcraft_geom::bulge_to_arc(v.p, n.p, v.bulge)) {
-                        let (from, sweep) = (arc.start, arc.sweep());
-                        let mut bend: Vec<_> =
-                            (1..16).map(|k| cadcraft_geom::Vec2::polar(arc.center, arc.radius, from + sweep * f64::from(k) / 16.0)).collect();
-                        if !forward {
-                            bend.reverse();
-                        }
-                        pts.extend(bend);
-                    }
-                }
-                lines.push((pts, l.closed, false));
-            }
-            EntityKind::Hatch(h) => lines.extend(h.loops.iter().map(|l| (l.vertices.iter().map(|v| v.p).collect(), true, true))),
-            _ => {}
-        }
-    }
-    let all = || lines.iter().flat_map(|l| &l.0);
-    let (low, high) =
-        all().fold((cadcraft_geom::Vec2::new(f64::MAX, f64::MAX), cadcraft_geom::Vec2::new(f64::MIN, f64::MIN)), |(a, b), v| (a.min(*v), b.max(*v)));
-    let k = (f64::from(r.width()) / (high.x - low.x).max(1.0)).min(f64::from(r.height()) / (high.y - low.y).max(1.0));
-    let mid = low.mid(high);
-    let at = |v: &cadcraft_geom::Vec2| r.center() + vec2(((v.x - mid.x) * k) as f32, (-(v.y - mid.y) * k) as f32);
-    for (pts, closed, filled) in &lines {
-        let pts: Vec<Pos2> = pts.iter().map(at).collect();
-        let s = Stroke::new(1.5, PLAN);
-        p.add(match (filled, closed) {
-            (true, _) => Shape::convex_polygon(pts, PLAN.gamma_multiply(0.6), Stroke::NONE),
-            (_, true) => Shape::closed_line(pts, s),
-            _ => Shape::line(pts, Stroke::new(1.0, PLAN.gamma_multiply(0.7))),
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,12 +312,12 @@ mod tests {
         let app = CadApp::new(Session::new(), Services::default());
         let mut h = Harness::builder().with_size(vec2(1200.0, 900.0)).build_ui_state(
             |ui, app: &mut CadApp| {
-                show(app, ui.ctx());
+                toolwindow::show_asked(app, ui.ctx());
             },
             app,
         );
         h.state_mut().run("new", json!({})).unwrap();
-        hvachelp::request(&h.ctx, TOOL);
+        super::super::hvachelp::request(&h.ctx, TOOL.label);
         h.run_steps(4);
         for (id, name) in GATE_MODELS {
             h.get_by_role_and_label(egui::accesskit::Role::RadioButton, name).click();

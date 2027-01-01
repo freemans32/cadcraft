@@ -61,6 +61,11 @@ pub fn specs() -> Vec<CommandSpec> {
                  → {handle, openings}",
             )
             .interactive(|_| Ok(Box::new(OpeningM { width_mm: 900.0, kind: GateKind::Gate, ask: OpeningAsk::Point }))),
+        CommandSpec::new("railsetup", "Railing Settings", run_railsetup).params(concat!(
+            "{height? (mm), postSpacing? (mm), elevation? (m), rise? (mm), ",
+            make_doc!(),
+            "}: what the next railing drawn by hand is → {}"
+        )),
     ]
 }
 
@@ -169,6 +174,24 @@ fn slab_at(s: &Session, at: Vec2) -> Option<Handle> {
         .map(|(h, _)| h)
 }
 
+/// What `p` says of the sizes and the make of railing `r`.
+fn change_sizes(cmd: &str, p: &Value, r: &mut RailParams) -> Result<()> {
+    for (key, v) in [("height", &mut r.height_mm), ("postSpacing", &mut r.post_spacing_mm), ("rise", &mut r.rise_mm)] {
+        *v = number(cmd, p, key)?.unwrap_or(*v);
+    }
+    r.elevation_mm = number(cmd, p, "elevation")?.map_or(r.elevation_mm, |m| m * 1000.0);
+    change_make(cmd, p, r)
+}
+
+fn run_railsetup(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut r = s.last_used.design.rail.clone();
+    change_sizes("railsetup", p, &mut r)?;
+    r.openings.clear();
+    r.validate().map_err(doc_err)?;
+    s.last_used.design.rail = r;
+    Ok(json!({}))
+}
+
 fn run_railadd(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "railadd";
     let (path, on) = match str_param(p, "slab") {
@@ -190,12 +213,9 @@ fn run_railadd(s: &mut Session, p: &Value) -> Result<Value> {
         None => next_name(s, "G", |e| rail_of(e).is_some())?,
     };
     let mut r = RailParams::new(&name, path, HvacUnits::of(s.doc()?));
-    r.height_mm = number(CMD, p, "height")?.unwrap_or(r.height_mm);
-    r.post_spacing_mm = number(CMD, p, "postSpacing")?.unwrap_or(r.post_spacing_mm);
-    r.elevation_mm = number(CMD, p, "elevation")?.map_or(on, |m| m * 1000.0);
-    r.rise_mm = number(CMD, p, "rise")?.unwrap_or(0.0);
+    r.elevation_mm = on;
+    change_sizes(CMD, p, &mut r)?;
     r.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(r.label_height_mm);
-    change_make(CMD, p, &mut r)?;
     let (h, posts, length) = add_rail(s, r)?;
     Ok(json!({ "handle": h.hex(), "posts": posts, "length": length }))
 }
@@ -269,10 +289,11 @@ impl RailAddM {
     fn new(s: &Session) -> Self {
         RailAddM { last: s.last_used.design.clone(), pts: Vec::new(), ask: RailAsk::Point }
     }
-    fn finish(&mut self, s: &mut Session, path: Vec<Vec2>, elevation_mm: f64) -> Result<Step> {
+    /// `on` is the elevation of the slab it goes around, mm.
+    fn finish(&mut self, s: &mut Session, path: Vec<Vec2>, on: f64) -> Result<Step> {
         let name = next_name(s, "G", |e| rail_of(e).is_some())?;
-        let mut r = RailParams::new(&name, path, HvacUnits::of(s.doc()?));
-        (r.height_mm, r.style, r.elevation_mm) = (self.last.rail_height_mm, self.last.rail_style.clone(), elevation_mm);
+        let mut r = RailParams { name: name.clone(), path, units: HvacUnits::of(s.doc()?), ..self.last.rail.clone() };
+        r.elevation_mm += on;
         match add_rail(s, r) {
             Ok((_, posts, length)) => {
                 s.last_used.design = self.last.clone();
@@ -297,7 +318,7 @@ impl Interactive for RailAddM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             RailAsk::Height => {
-                Prompt::new("Enter the height of the railing (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.rail_height_mm))
+                Prompt::new("Enter the height of the railing (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.rail.height_mm))
             }
             RailAsk::Fill => Prompt::new("Choose what fills the railing", Accept::TEXT).kw(&FILLS.map(|f| f.0)),
             RailAsk::Slab => Prompt::new("Click in the slab to put the railing around", Accept::POINT),
@@ -310,7 +331,7 @@ impl Interactive for RailAddM {
             (RailAsk::Height, _) => {
                 if let Input::Text(t) | Input::Keyword(t) = &i {
                     match parse_number(t).filter(|v| (300.0..=3000.0).contains(v)) {
-                        Some(v) => self.last.rail_height_mm = v,
+                        Some(v) => self.last.rail.height_mm = v,
                         None => s.echo("Requires a height of 300 to 3000 mm."),
                     }
                 }
@@ -321,8 +342,8 @@ impl Interactive for RailAddM {
                 if let Input::Text(t) | Input::Keyword(t) = &i
                     && let Some((_, f)) = FILLS.iter().find(|f| f.0.eq_ignore_ascii_case(t.trim()))
                 {
-                    self.last.rail_style.fill = *f;
-                    self.last.rail_style.gap_mm = f.usual_gap_mm();
+                    self.last.rail.style.fill = *f;
+                    self.last.rail.style.gap_mm = f.usual_gap_mm();
                 }
                 self.ask = RailAsk::Point;
                 return Ok(Step::Continue);
@@ -332,7 +353,7 @@ impl Interactive for RailAddM {
                     s.echo("There is no slab there.");
                     return Ok(Step::Continue);
                 };
-                let inset = if self.last.rail_style.mount == RailMount::Side { 0.0 } else { INSET_MM };
+                let inset = if self.last.rail.style.mount == RailMount::Side { 0.0 } else { INSET_MM };
                 let (path, z) = around_slab(s, h, inset)?;
                 return self.finish(s, path, z);
             }

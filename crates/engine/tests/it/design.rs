@@ -1010,6 +1010,26 @@ fn a_fence_grows_side_by_side_and_closes_on_its_first_point() {
     assert_eq!(points(&s), [3]);
 }
 
+/// What the setup commands say is what is drawn next, on any path; a setting that cannot be is refused and the last one stays.
+#[test]
+fn the_next_fence_and_railing_are_what_was_set_up() {
+    let mut s = metric();
+    s.execute("fencesetup", &json!({"model": "aluminium", "height": 1500, "rise": 400, "colour": "#AA5500"})).unwrap();
+    s.execute("railsetup", &json!({"fill": "glass", "height": 1100, "post": 50, "rise": 300})).unwrap();
+    assert!(s.execute("fencesetup", &json!({"height": 1e9})).is_err() && s.execute("railsetup", &json!({"height": 1})).is_err());
+    for id in ["fenceadd", "railadd"] {
+        for t in [id, "0,0", "9000,0", "9000,4000", "3000,4000", ""] {
+            s.cmdline(t).unwrap();
+        }
+    }
+    let d = s.doc().unwrap();
+    let f = d.model.iter().find_map(|e| cadcraft_doc::fence_of(e)).unwrap();
+    assert_eq!((f.infill.id(), f.height_mm, f.colour.as_str(), f.path.len()), ("slats", 1500.0, "#aa5500", 4));
+    assert!((f.rise_mm() - 400.0).abs() < 1e-6);
+    let r = d.model.iter().find_map(|e| rail_of(e)).unwrap();
+    assert_eq!((r.style.fill.id(), r.height_mm, r.post_mm, r.rise_mm), ("glass", 1100.0, 50.0, 300.0));
+}
+
 /// The tools that make their object at the end: the sides already placed are found too, and the click back on the start closes.
 #[test]
 fn the_outline_being_drawn_is_snapped_to_and_closed_by_a_click_on_its_start() {

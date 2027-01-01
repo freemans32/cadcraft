@@ -32,3 +32,7 @@ Métré de structure, tableau « Garde-corps et métallerie » (écran, Excel, C
 ## Pour le code
 
 `crates/doc/src/ventilation/fence.rs` : `FenceParams::build()` donne toutes les pièces en mm dans le repère du bloc ; le plan, le métré, l'export IFC et la 3D lisent les mêmes. Commandes : `crates/engine/src/cmd/fence.rs`. Propriétés : `palettes/fenceprops.rs`.
+
+## Fenêtre de réglage
+
+Le « i » de Clôture, de Garde-corps ou de Pergola ouvre une fenêtre : réglages à gauche ; à droite les modèles en images, l'objet en volume (à tourner à la souris ou au curseur), son plan et son métré pour un petit exemple. « Dessiner » ferme la fenêtre et lance l'outil avec ces réglages, gardés pour les suivants. Mêmes réglages sans la fenêtre : `FENCESETUP`, `RAILSETUP`, `PERGOLASETUP`.

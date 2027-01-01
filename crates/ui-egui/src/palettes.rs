@@ -34,6 +34,8 @@ mod curtainprops;
 mod fenceprops;
 mod gateprops;
 mod gatewindow;
+mod scene;
+mod toolwindow;
 mod rackprops;
 mod railprops;
 mod sprinklers;
