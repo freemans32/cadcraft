@@ -60,28 +60,6 @@ fn test_label(x: ScheduleTest) -> &'static str {
     }
 }
 
-fn style_label(s: OpeningStyle) -> &'static str {
-    match s {
-        OpeningStyle::Standard => "Standard",
-        OpeningStyle::Sliding => "Sliding",
-        OpeningStyle::Pocket => "Pocket",
-        OpeningStyle::Folding => "Folding",
-        OpeningStyle::Tilting => "Tilting",
-        OpeningStyle::CentreParting => "Centre parting",
-        OpeningStyle::Revolving => "Revolving",
-        OpeningStyle::Casement => "Casement, one sash",
-        OpeningStyle::DoubleCasement => "Casement, two sashes",
-        OpeningStyle::Fixed => "Fixed",
-        OpeningStyle::Skylight => "Skylight",
-        OpeningStyle::SurfaceSliding => "Sliding on the wall",
-        OpeningStyle::SwingBoth => "Swinging both ways",
-        OpeningStyle::Strip => "Strip curtain",
-        OpeningStyle::Roller => "Rolling",
-        OpeningStyle::Sectional => "Sectional",
-        OpeningStyle::SectionalSide => "Side sectional",
-        OpeningStyle::TiltingFlush => "Tilting inside",
-    }
-}
 
 const PHASES: [(&str, &str); 3] = [("new", "New"), ("existing", "Existing"), ("demolish", "To demolish")];
 const AIRS: [(&str, &str); 4] = [("supply", "Supply"), ("extract", "Extract"), ("fresh", "Fresh air"), ("exhaust", "Exhaust")];
@@ -102,10 +80,10 @@ fn words(kind: ScheduleKind) -> Vec<(&'static str, &'static str)> {
     let mut w: Vec<(&'static str, &'static str)> = match kind {
         ScheduleKind::Rooms => USES.to_vec(),
         ScheduleKind::Doors | ScheduleKind::Windows => {
-            let kinds = OpeningKind::ALL.iter().zip(["Door", "Double door", "Window", "Bay"]).map(|(k, l)| (k.name(), l));
+            let kinds = OpeningKind::ALL.iter().map(|k| (k.name(), k.label()));
             let made =
                 Frame::ALL.map(Frame::material).into_iter().chain(Glazing::ALL.map(Glazing::describe)).chain(DoorKind::ALL.map(DoorKind::describe));
-            kinds.chain(OpeningStyle::ALL.iter().map(|s| (s.name(), style_label(*s)))).chain(made.map(|m| (m, m))).collect()
+            kinds.chain(OpeningStyle::ALL.iter().map(|s| (s.name(), s.label()))).chain(made.map(|m| (m, m))).collect()
         }
         ScheduleKind::Slabs => vec![("floor", "Floor slab"), ("roof", "Roof slab"), ("foundation", "Foundation slab")],
         ScheduleKind::Equipment => EquipmentKind::ALL.iter().map(|k| (k.name(), crate::palettes::building::equipment_kind_label(*k))).collect(),

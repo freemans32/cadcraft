@@ -298,6 +298,19 @@ fn s(v: &Value, k: &str) -> String {
 }
 
 /// The rows of a list of the answer, one cell for each (key, is a number) of `cols`.
+/// [`rows`] with the columns `said`, texts of the program, in the interface language.
+fn said_rows(v: &Value, list: &str, cols: &[(&str, bool)], said: &[usize]) -> Vec<Vec<String>> {
+    let mut all = rows(v, list, cols);
+    for r in &mut all {
+        for c in said {
+            if let Some(cell) = r.get_mut(*c) {
+                *cell = crate::i18n::report(cell);
+            }
+        }
+    }
+    all
+}
+
 fn rows(v: &Value, list: &str, cols: &[(&str, bool)]) -> Vec<Vec<String>> {
     v[list].as_array().map_or_else(Vec::new, |a| a.iter().map(|q| cols.iter().map(|(k, num)| if *num { n(q, k) } else { s(q, k) }).collect()).collect())
 }
@@ -305,9 +318,19 @@ fn rows(v: &Value, list: &str, cols: &[(&str, bool)]) -> Vec<Vec<String>> {
 /// The rows of the metalwork: its names in the interface language, and each part of its details that has a name.
 fn metalwork_rows(t: &Value) -> Vec<Vec<String>> {
     let cols = [("object", false), ("item", false), ("detail", false), ("count", true), ("lengthM", true), ("areaM2", true), ("massKg", true)];
-    let mut all = rows(t, "metalwork", &cols);
-    for c in all.iter_mut().flat_map(|r| r.iter_mut().take(3)) {
-        *c = c.split(", ").map(crate::i18n::t).collect::<Vec<_>>().join(", ");
+    said_rows(t, "metalwork", &cols, &[0, 1, 2])
+}
+
+/// The rows of the openings, `r`, with the words of the kinds, the styles and the shutters.
+fn opening_rows(t: &Value, r: &[Vec<String>]) -> Vec<Vec<String>> {
+    let known: Vec<cadcraft_doc::OpeningQuantity> = serde_json::from_value(t["openings"].clone()).unwrap_or_default();
+    let mut all = r.to_vec();
+    for (r, q) in all.iter_mut().zip(&known) {
+        for (i, label) in [(1, q.kind_label()), (2, q.style_label()), (9, q.shutter_label())] {
+            if let Some(cell) = r.get_mut(i) {
+                *cell = crate::i18n::t(label).to_string();
+            }
+        }
     }
     all
 }
@@ -354,14 +377,14 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             "arch_walls",
             "Walls by style",
             &["Style", "Count", "Length (m)", "Gross area (m²)", "Openings (m²)", "Net area (m²)", "Volume (m³)"],
-            rows(t, "walls", &[("style", false), ("count", true), ("lengthM", true), ("grossM2", true), ("openingsM2", true), ("netM2", true), ("volumeM3", true)]),
+            said_rows(t, "walls", &[("style", false), ("count", true), ("lengthM", true), ("grossM2", true), ("openingsM2", true), ("netM2", true), ("volumeM3", true)], &[0]),
         );
         crate::ctrldlg::table(
             ui,
             "arch_layers",
             "Wall layers",
             &["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)", "Pieces", "Pieces in posts", "Posts"],
-            rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true), ("pieces", true), ("postPieces", true), ("posts", true)]),
+            said_rows(t, "wallLayers", &[("style", false), ("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true), ("pieces", true), ("postPieces", true), ("posts", true)], &[0, 1]),
         );
         crate::ctrldlg::table(
             ui,
@@ -369,7 +392,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             "Studs of the framed walls",
             &["Style", "Role", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"],
             {
-                let mut v = rows(t, "studs", &[("style", false), ("component", false), ("component", false), ("widthMm", true), ("depthMm", true), ("lengthMm", true), ("count", true), ("totalLengthM", true)]);
+                let mut v = said_rows(t, "studs", &[("style", false), ("component", false), ("component", false), ("widthMm", true), ("depthMm", true), ("lengthMm", true), ("count", true), ("totalLengthM", true)], &[0, 2]);
                 let rail = |i: usize| t["studs"][i]["rail"].as_bool().unwrap_or(false);
                 for (i, r) in v.iter_mut().enumerate() {
                     if let Some(cell) = r.get_mut(1) {
@@ -384,7 +407,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             "arch_openings",
             "Doors and windows",
             &["Tag", "Type", "Style", "Width (mm)", "Height (mm)", "Sill (mm)", "Count", "Area (m²)", "Fire rating", "Shutter"],
-            rows(t, "openings", &[("tag", false), ("kind", false), ("style", false), ("widthMm", true), ("heightMm", true), ("sillMm", true), ("count", true), ("areaM2", true), ("fire", false), ("shutter", false)]),
+            opening_rows(t, &rows(t, "openings", &[("tag", false), ("kind", false), ("style", false), ("widthMm", true), ("heightMm", true), ("sillMm", true), ("count", true), ("areaM2", true), ("fire", false), ("shutter", false)])),
         );
         let mut sills = rows(t, "sills", &[("kind", false), ("count", true), ("lengthM", true)]);
         for kind in sills.iter_mut().filter_map(|r| r.first_mut()) {
@@ -398,7 +421,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
             &["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)", "Level"],
             rows(t, "rooms", &[("name", false), ("areaM2", true), ("perimeterM", true), ("heightM", true), ("volumeM3", true), ("wallM2", true), ("level", false)]),
         );
-        crate::ctrldlg::table(ui, "arch_furniture", "Furniture", &["Furniture", "Width (mm)", "Depth (mm)", "Count"], rows(t, "furniture", &[("name", false), ("widthMm", true), ("depthMm", true), ("count", true)]));
+        crate::ctrldlg::table(ui, "arch_furniture", "Furniture", &["Furniture", "Width (mm)", "Depth (mm)", "Count"], said_rows(t, "furniture", &[("name", false), ("widthMm", true), ("depthMm", true), ("count", true)], &[0]));
     });
     if refresh {
         refresh_arch(app);
@@ -438,11 +461,7 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
             rows(t, "slabs", &[("kind", false), ("style", false), ("count", true), ("areaM2", true), ("volumeM3", true), ("holes", true), ("holesAreaM2", true)]);
         for r in &mut slabs {
             if let [kind, style, ..] = r.as_mut_slice() {
-                let name = match kind.as_str() {
-                    "roof" => "Roof slab",
-                    "foundation" => "Foundation slab",
-                    _ => "Floor slab",
-                };
+                let name = cadcraft_doc::SlabKind::parse(kind).unwrap_or_default().label();
                 (*kind, *style) = (crate::i18n::t(name).to_string(), crate::i18n::style(style));
             }
         }
@@ -459,7 +478,7 @@ fn structure(app: &mut CadApp, ui: &mut egui::Ui) {
                 "struct_slab_layers",
                 "Slab layers",
                 &["Material", "Thickness (mm)", "Area (m²)", "Volume (m³)"],
-                rows(t, "slabLayers", &[("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)]),
+                said_rows(t, "slabLayers", &[("layer", false), ("thicknessMm", true), ("areaM2", true), ("volumeM3", true)], &[0]),
             );
         }
         let mut parts = rows(t, "panelParts", &[("part", false), ("panelMm", true), ("count", true), ("lengthM", true)]);
@@ -662,5 +681,30 @@ mod tests {
         app.quantities.all_levels = false;
         frame(&mut app);
         assert_eq!(walls(&app), one, "the current level again");
+    }
+
+    /// A cold room's walls and ceiling: the file says the program's words in French and keeps the user's.
+    #[test]
+    fn the_files_are_written_in_the_language_of_the_interface() {
+        let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+        app.run("new", json!({})).unwrap();
+        let axis = json!([[0.0, 0.0], [4000.0, 0.0], [4000.0, 3000.0], [0.0, 3000.0]]);
+        app.run("walladd", json!({ "points": axis, "closed": true, "style": "Cold room panel, polyurethane" })).unwrap();
+        app.run("slabadd", json!({ "points": axis, "style": "Cold room ceiling panel" })).unwrap();
+        let dir = std::env::temp_dir().join(format!("cadcraft-words-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = String::new();
+        crate::i18n::with_language("fr", || {
+            for command in ["archtakeoff", "structtakeoff"] {
+                let path = dir.join(format!("{command}.csv"));
+                app.run(command, json!({ "path": path.display().to_string() })).unwrap();
+                text += &std::fs::read_to_string(&path).unwrap();
+            }
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+        for word in ["Cold room", "Walls", "Slab", "Length", "Panel part", "panel"] {
+            assert!(!text.contains(word), "{word} in {text}");
+        }
+        assert!(text.contains(crate::i18n::with_language("fr", || crate::i18n::t("Slab").to_string()).as_str()), "{text}");
     }
 }

@@ -1032,30 +1032,36 @@ fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
+/// What the tables call a slab of that kind, in English.
+fn slab_label(kind: &str) -> &'static str {
+    super::SlabKind::parse(kind).unwrap_or_default().label()
+}
+
 impl StructTakeoff {
     /// The columns, then the beams, then the slabs, as the lines of a table: type, section or kind, count, length (m), mass (kg), area (m²), volume (m³).
-    pub fn rows(&self) -> Vec<[String; 7]> {
+    pub fn rows(&self, say: super::Words) -> Vec<[String; 7]> {
         let num = |v: f64| format!("{}", round2(v));
         let mut rows = Vec::new();
         for (what, list) in [("Column", &self.columns), ("Beam", &self.beams)] {
             for q in list {
                 let (mass, volume) = if q.volume_m3 > 0.0 { (String::new(), num(q.volume_m3)) } else { (num(q.mass_kg), String::new()) };
-                rows.push([what.into(), q.section.clone(), q.count.to_string(), num(q.length_m), mass, String::new(), volume]);
+                rows.push([say(what), q.section.clone(), q.count.to_string(), num(q.length_m), mass, String::new(), volume]);
             }
         }
         for q in &self.slabs {
-            let kind = if q.style.is_empty() { q.kind.clone() } else { format!("{}: {}", q.kind, q.style) };
-            rows.push(["Slab".into(), kind, q.count.to_string(), String::new(), String::new(), num(q.area_m2), num(q.volume_m3)]);
+            let kind = say(slab_label(&q.kind));
+            let kind = if q.style.is_empty() { kind } else { format!("{kind}: {}", say(&q.style)) };
+            rows.push([say("Slab"), kind, q.count.to_string(), String::new(), String::new(), num(q.area_m2), num(q.volume_m3)]);
         }
         for q in &self.panel_parts {
-            let name = q.panel_mm.map_or_else(|| q.part.clone(), |mm| format!("{}, {mm} mm", q.part));
+            let name = q.panel_mm.map_or_else(|| say(&q.part), |mm| format!("{}, {mm} mm", say(&q.part)));
             let count = q.count.map_or_else(String::new, |n| n.to_string());
-            rows.push(["Panel part".into(), name, count, q.length_m.map_or_else(String::new, num), String::new(), String::new(), String::new()]);
+            rows.push([say("Panel part"), name, count, q.length_m.map_or_else(String::new, num), String::new(), String::new(), String::new()]);
         }
         for q in &self.ceilings {
             rows.push([
-                "Ceiling".into(),
-                format!("{} {} ({}+{} tiles)", q.name, q.tile, q.whole, q.cut),
+                say("Ceiling"),
+                format!("{} {} ({}: {}, {}: {})", q.name, q.tile, say("Whole tiles"), q.whole, say("Cut tiles"), q.cut),
                 "1".into(),
                 String::new(),
                 String::new(),
@@ -1065,8 +1071,8 @@ impl StructTakeoff {
         }
         if self.stairs > 0 {
             rows.push([
-                "Stair".into(),
-                format!("{} risers", self.risers),
+                say("Stair"),
+                format!("{}: {}", say("Risers"), self.risers),
                 self.stairs.to_string(),
                 String::new(),
                 String::new(),
@@ -1075,12 +1081,20 @@ impl StructTakeoff {
             ]);
         }
         for l in &self.lifts {
-            rows.push(["Lift".into(), l.clone(), "1".into(), String::new(), String::new(), String::new(), String::new()]);
+            rows.push([say("Lift"), l.clone(), "1".into(), String::new(), String::new(), String::new(), String::new()]);
         }
         if self.curtain_walls > 0 {
             rows.push([
-                "Curtain wall".into(),
-                format!("{} panels, mullions {} m, transoms {} m", self.curtain_panels, num(self.curtain_mullion_m), num(self.curtain_transom_m)),
+                say("Curtain wall"),
+                format!(
+                    "{}: {}, {}: {}, {}: {}",
+                    say("Panels"),
+                    self.curtain_panels,
+                    say("Mullions (m)"),
+                    num(self.curtain_mullion_m),
+                    say("Transoms (m)"),
+                    num(self.curtain_transom_m)
+                ),
                 self.curtain_walls.to_string(),
                 String::new(),
                 String::new(),
@@ -1090,8 +1104,8 @@ impl StructTakeoff {
         }
         for g in &self.pergolas {
             rows.push([
-                "Pergola".into(),
-                format!("{} {:.0}x{:.0} mm, {} posts, {} blades", g.name, g.width_mm, g.depth_mm, g.posts, g.blades),
+                say("Pergola"),
+                format!("{} {:.0}x{:.0} mm, {}: {}, {}: {}", g.name, g.width_mm, g.depth_mm, say("Posts"), g.posts, say("Blades"), g.blades),
                 "1".into(),
                 String::new(),
                 num(g.beam_m + g.blade_m),
@@ -1101,8 +1115,8 @@ impl StructTakeoff {
         }
         if self.roofs > 0 {
             rows.push([
-                "Roof".into(),
-                format!("plan {} m²", num(self.roof_plan_m2)),
+                say("Roof"),
+                format!("{}: {}", say("Plan area (m²)"), num(self.roof_plan_m2)),
                 self.roofs.to_string(),
                 String::new(),
                 String::new(),
@@ -1112,7 +1126,7 @@ impl StructTakeoff {
         }
         if self.railings > 0 {
             rows.push([
-                "Railing".into(),
+                say("Railing"),
                 String::new(),
                 self.railings.to_string(),
                 num(self.railing_length_m),
@@ -1124,8 +1138,8 @@ impl StructTakeoff {
         for q in &self.metalwork {
             let text = |v: Option<f64>| v.map_or_else(String::new, num);
             rows.push([
-                q.object.clone(),
-                format!("{}: {}", q.item, q.detail),
+                say(&q.object),
+                format!("{}: {}", say(&q.item), say(&q.detail)),
                 q.count.map_or_else(String::new, |n| n.to_string()),
                 text(q.length_m),
                 text(q.mass_kg),
@@ -1136,7 +1150,7 @@ impl StructTakeoff {
         for q in &self.timber {
             let some = |v: f64| if v > 0.0 { num(v) } else { String::new() };
             rows.push([
-                format!("Roof frame: {}", q.part),
+                format!("{}: {}", say("Roof frame"), say(&q.part)),
                 format!("{} {}", q.section, q.class).trim().to_string(),
                 q.count.to_string(),
                 some(q.length_m),
@@ -1149,10 +1163,10 @@ impl StructTakeoff {
     }
 
     /// The table as a text file's lines, `;` between the columns; with `comma` the decimals are written with a comma.
-    pub fn csv(&self, comma: bool) -> String {
+    pub fn csv(&self, comma: bool, say: super::Words) -> String {
         let fix = |t: String| if comma { t.replace('.', ",") } else { t };
-        let mut out = String::from("Type;Section;Count;Length (m);Mass (kg);Area (m²);Volume (m³)\r\n");
-        for r in self.rows() {
+        let mut out = super::xlsx::said_heads("Type;Section;Count;Length (m);Mass (kg);Area (m²);Volume (m³)", say) + "\r\n";
+        for r in self.rows(say) {
             out.push_str(&r.iter().map(|c| fix(c.clone())).collect::<Vec<_>>().join(";"));
             out.push_str("\r\n");
         }
@@ -1160,11 +1174,11 @@ impl StructTakeoff {
     }
 
     /// The quantities as an Excel workbook: the summary, the steel by section and the slabs.
-    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+    pub fn to_xlsx(&self, words: super::Words) -> Result<Vec<u8>> {
         use SheetCell as C;
         let head = |cols: &[&str]| cols.iter().map(|c| C::head(*c)).collect::<Vec<_>>();
         let num = |v: f64| C::Num(round2(v));
-        let mut wb = Workbook::new();
+        let mut wb = Workbook::said_by(words);
         wb.sheet(
             "Summary",
             vec![
@@ -1193,19 +1207,19 @@ impl StructTakeoff {
         }
         let mut rows = vec![head(&["Kind", "Style", "Count", "Area (m²)", "Volume (m³)", "Openings", "Openings area (m²)"])];
         rows.extend(self.slabs.iter().map(|q| {
-            vec![C::text(q.kind.clone()), C::text(q.style.clone()), C::Num(q.count as f64), num(q.area_m2), num(q.volume_m3), C::Num(q.holes as f64), num(q.holes_area_m2)]
+            vec![C::word(slab_label(&q.kind)), C::word(q.style.clone()), C::Num(q.count as f64), num(q.area_m2), num(q.volume_m3), C::Num(q.holes as f64), num(q.holes_area_m2)]
         }));
         wb.sheet("Slabs", rows)?;
         if !self.slab_layers.is_empty() {
             let mut rows = vec![head(&["Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)"])];
-            rows.extend(self.slab_layers.iter().map(|q| vec![C::text(q.layer.clone()), num(q.thickness_mm), num(q.area_m2), num(q.volume_m3)]));
+            rows.extend(self.slab_layers.iter().map(|q| vec![C::word(q.layer.clone()), num(q.thickness_mm), num(q.area_m2), num(q.volume_m3)]));
             wb.sheet("Slab layers", rows)?;
         }
         if !self.panel_parts.is_empty() {
             let mut rows = vec![head(&["Part", "Panel (mm)", "Count", "Length (m)"])];
             let cell = |v: Option<f64>| v.map_or_else(|| C::text(""), C::Num);
             rows.extend(
-                self.panel_parts.iter().map(|q| vec![C::text(q.part.clone()), cell(q.panel_mm), cell(q.count.map(|n| n as f64)), cell(q.length_m)]),
+                self.panel_parts.iter().map(|q| vec![C::word(q.part.clone()), cell(q.panel_mm), cell(q.count.map(|n| n as f64)), cell(q.length_m)]),
             );
             wb.sheet("Panel parts", rows)?;
         }
@@ -1220,8 +1234,8 @@ impl StructTakeoff {
             "Stairs and railings",
             vec![
                 head(&["Item", "Count", "Risers", "Length (m)"]),
-                vec![C::text("Stairs"), C::Num(self.stairs as f64), C::Num(self.risers as f64), C::text("")],
-                vec![C::text("Railings"), C::Num(self.railings as f64), C::text(""), num(self.railing_length_m)],
+                vec![C::word("Stairs"), C::Num(self.stairs as f64), C::Num(self.risers as f64), C::text("")],
+                vec![C::word("Railings"), C::Num(self.railings as f64), C::text(""), num(self.railing_length_m)],
             ],
         )?;
         if !self.metalwork.is_empty() {
@@ -1230,9 +1244,9 @@ impl StructTakeoff {
             rows.extend(self.metalwork.iter().map(|q| {
                 let count = q.count.map_or_else(|| C::text(""), |n| C::Num(n as f64));
                 vec![
-                    C::text(q.object.clone()),
-                    C::text(q.item.clone()),
-                    C::text(q.detail.clone()),
+                    C::word(q.object.clone()),
+                    C::word(q.item.clone()),
+                    C::word(q.detail.clone()),
                     count,
                     cell(q.length_m),
                     cell(q.area_m2),
@@ -1245,7 +1259,7 @@ impl StructTakeoff {
             let mut rows = vec![head(&["Part", "Section", "Class", "Count", "Length (m)", "Volume (m³)", "Mass (kg)"])];
             rows.extend(self.timber.iter().map(|q| {
                 let some = |v: f64| if v > 0.0 { num(v) } else { C::Empty };
-                let (part, count) = (C::text(q.part.clone()), C::Num(q.count as f64));
+                let (part, count) = (C::word(q.part.clone()), C::Num(q.count as f64));
                 vec![part, C::text(q.section.clone()), C::text(q.class.clone()), count, some(q.length_m), some(q.volume_m3), some(q.mass_kg)]
             }));
             wb.sheet("Roof frames", rows)?;

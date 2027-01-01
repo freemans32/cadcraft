@@ -1041,7 +1041,7 @@ pub fn menu_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 for ((menu, entries), title) in tree.iter().zip(&titles) {
                     egui::Popup::menu(title).show(|ui| {
                         if menu == "File" && app.file_providers.enabled() {
-                            let resource = ui.menu_button("Open Recent — file provider", |ui| app.file_providers.recent_ui(ui)).inner.flatten();
+                            let resource = ui.menu_button(crate::tl!("Open Recent — file provider"), |ui| app.file_providers.recent_ui(ui)).inner.flatten();
                             if let Some(resource) = resource
                                 && app.run(PROVIDER_RECENT_OPEN, json!({"resource":resource})).is_ok()
                             {

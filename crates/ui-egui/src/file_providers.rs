@@ -495,9 +495,9 @@ impl Host {
         };
         let label = label.filter(|_| enabled)?;
         ui.add_space(12.0);
-        ui.strong(format!("Recent files — {label}"));
+        ui.strong(crate::tf!("Recent files — {provider}", provider = label));
         if resources.is_empty() {
-            ui.weak("No recent files from this provider");
+            ui.weak(crate::tl!("No recent files from this provider"));
         }
         let mut selected = None;
         for resource in resources {
@@ -511,7 +511,7 @@ impl Host {
     pub(crate) fn device_recent_ui(&self, ui: &mut egui::Ui) {
         if self.enabled() {
             ui.separator();
-            ui.weak("Recent files on this device");
+            ui.weak(crate::tl!("Recent files on this device"));
         }
     }
 }

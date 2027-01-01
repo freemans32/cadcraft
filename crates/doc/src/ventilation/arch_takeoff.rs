@@ -377,26 +377,39 @@ impl crate::Drawing {
     }
 }
 
+impl OpeningQuantity {
+    /// What the table says of its kind, its style and its shutter, in English; empty for no shutter.
+    pub fn kind_label(&self) -> &'static str {
+        OpeningKind::parse(&self.kind).unwrap_or_default().label()
+    }
+    pub fn style_label(&self) -> &'static str {
+        crate::OpeningStyle::parse(&self.style).unwrap_or_default().label()
+    }
+    pub fn shutter_label(&self) -> &'static str {
+        crate::ShutterKind::parse(&self.shutter).map_or("", crate::ShutterKind::label)
+    }
+}
+
 impl ArchTakeoff {
     /// The tables as text lines, `;` between the columns; with `comma` the decimals are written with a comma.
-    pub fn csv(&self, comma: bool) -> String {
+    pub fn csv(&self, comma: bool, say: super::Words) -> String {
         let fix = |t: String| if comma { t.replace('.', ",") } else { t };
         let n = |v: f64| fix(format!("{v}"));
-        let mut out = String::from("Table;Name;Detail;Count;Length (m);Area (m²);Volume (m³)\r\n");
+        let mut out = super::xlsx::said_heads("Table;Name;Detail;Count;Length (m);Area (m²);Volume (m³)", say) + "\r\n";
         let mut line = |cells: Vec<String>| {
             out.push_str(&cells.join(";"));
             out.push_str("\r\n");
         };
         for q in &self.walls {
-            line(vec!["Walls".into(), q.style.clone(), String::new(), q.count.to_string(), n(q.length_m), n(q.net_m2), n(q.volume_m3)]);
+            line(vec![say("Walls"), say(&q.style), String::new(), q.count.to_string(), n(q.length_m), n(q.net_m2), n(q.volume_m3)]);
         }
         for l in &self.wall_layers {
-            line(vec!["Wall layers".into(), l.style.clone(), format!("{} ({} mm)", l.layer, l.thickness_mm), String::new(), String::new(), n(l.area_m2), n(l.volume_m3)]);
+            line(vec![say("Wall layers"), say(&l.style), format!("{} ({} mm)", say(&l.layer), round2(l.thickness_mm)), String::new(), String::new(), n(l.area_m2), n(l.volume_m3)]);
             if l.pieces > 0 {
                 line(vec![
-                    "Pieces".into(),
-                    l.style.clone(),
-                    format!("{} ({} x {} mm, {} in {} posts)", l.layer, l.piece_length_mm, l.piece_height_mm, l.post_pieces, l.posts),
+                    say("Pieces"),
+                    say(&l.style),
+                    format!("{} ({} x {} mm, {}: {}, {}: {})", say(&l.layer), l.piece_length_mm, l.piece_height_mm, say("Pieces in posts"), l.post_pieces, say("Posts"), l.posts),
                     l.pieces.to_string(),
                     String::new(),
                     String::new(),
@@ -406,9 +419,9 @@ impl ArchTakeoff {
         }
         for q in &self.studs {
             line(vec![
-                if q.rail { "Rails" } else { "Studs" }.into(),
-                q.style.clone(),
-                format!("{} ({} x {} mm, {} mm long)", q.component, q.width_mm, q.depth_mm, q.length_mm),
+                say(if q.rail { "Rails" } else { "Studs" }),
+                say(&q.style),
+                format!("{} ({} x {} x {} mm)", say(&q.component), q.width_mm, q.depth_mm, q.length_mm),
                 q.count.to_string(),
                 n(q.total_length_m),
                 String::new(),
@@ -417,9 +430,9 @@ impl ArchTakeoff {
         }
         for o in &self.openings {
             line(vec![
-                "Openings".into(),
+                say("Openings"),
                 o.tag.clone(),
-                format!("{} {}x{}, sill {} {} {}", o.kind, o.width_mm, o.height_mm, o.sill_mm, o.fire, o.shutter).trim_end().to_string(),
+                format!("{} {}x{}, {} {} {} {}", say(o.kind_label()), o.width_mm, o.height_mm, say("Sill (mm)"), o.sill_mm, o.fire, say(o.shutter_label())).trim_end().to_string(),
                 o.count.to_string(),
                 String::new(),
                 n(o.area_m2),
@@ -427,23 +440,23 @@ impl ArchTakeoff {
             ]);
         }
         for q in &self.sills {
-            line(vec!["Outer sills".into(), q.kind.label().into(), String::new(), q.count.to_string(), n(q.length_m), String::new(), String::new()]);
+            line(vec![say("Outer sills"), say(q.kind.label()), String::new(), q.count.to_string(), n(q.length_m), String::new(), String::new()]);
         }
         for r in &self.rooms {
-            line(vec!["Rooms".into(), r.name.clone(), r.level.clone(), String::new(), n(r.perimeter_m), n(r.area_m2), r.volume_m3.map(n).unwrap_or_default()]);
+            line(vec![say("Rooms"), r.name.clone(), r.level.clone(), String::new(), n(r.perimeter_m), n(r.area_m2), r.volume_m3.map(n).unwrap_or_default()]);
         }
         for f in &self.furniture {
-            line(vec!["Furniture".into(), f.name.clone(), format!("{}x{}", f.width_mm, f.depth_mm), f.count.to_string(), String::new(), String::new(), String::new()]);
+            line(vec![say("Furniture"), say(&f.name), format!("{}x{}", f.width_mm, f.depth_mm), f.count.to_string(), String::new(), String::new(), String::new()]);
         }
         out
     }
 
     /// The quantities as an Excel workbook, one sheet per table.
-    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+    pub fn to_xlsx(&self, words: super::Words) -> Result<Vec<u8>> {
         use SheetCell as C;
         let head = |cols: &[&str]| cols.iter().map(|c| C::head(*c)).collect::<Vec<_>>();
         let num = |v: f64| C::Num(round2(v));
-        let mut wb = Workbook::new();
+        let mut wb = Workbook::said_by(words);
         let tot = &self.totals;
         wb.sheet(
             "Summary",
@@ -460,14 +473,14 @@ impl ArchTakeoff {
         )?;
         let mut rows = vec![head(&["Style", "Count", "Length (m)", "Gross area (m²)", "Openings (m²)", "Net area (m²)", "Volume (m³)"])];
         rows.extend(self.walls.iter().map(|q| {
-            vec![C::text(q.style.clone()), C::Num(q.count as f64), num(q.length_m), num(q.gross_m2), num(q.openings_m2), num(q.net_m2), num(q.volume_m3)]
+            vec![C::word(q.style.clone()), C::Num(q.count as f64), num(q.length_m), num(q.gross_m2), num(q.openings_m2), num(q.net_m2), num(q.volume_m3)]
         }));
         wb.sheet("Walls", rows)?;
         let mut rows = vec![head(&["Style", "Layer", "Thickness (mm)", "Area (m²)", "Volume (m³)", "Pieces", "Piece length (mm)", "Piece height (mm)", "Pieces in posts", "Posts"])];
         rows.extend(self.wall_layers.iter().map(|l| {
             vec![
-                C::text(l.style.clone()),
-                C::text(l.layer.clone()),
+                C::word(l.style.clone()),
+                C::word(l.layer.clone()),
                 num(l.thickness_mm),
                 num(l.area_m2),
                 num(l.volume_m3),
@@ -481,7 +494,7 @@ impl ArchTakeoff {
         wb.sheet("Wall layers", rows)?;
         let mut rows = vec![head(&["Style", "Role", "Component", "Width (mm)", "Depth (mm)", "Length (mm)", "Count", "Total length (m)"])];
         rows.extend(self.studs.iter().map(|q| {
-            vec![C::text(q.style.clone()), C::text(if q.rail { "Rails" } else { "Studs" }), C::text(q.component.clone()), num(q.width_mm), num(q.depth_mm), num(q.length_mm), C::Num(q.count as f64), num(q.total_length_m)]
+            vec![C::word(q.style.clone()), C::word(if q.rail { "Rails" } else { "Studs" }), C::word(q.component.clone()), num(q.width_mm), num(q.depth_mm), num(q.length_mm), C::Num(q.count as f64), num(q.total_length_m)]
         }));
         wb.sheet("Studs", rows)?;
         let mut rows =
@@ -489,20 +502,20 @@ impl ArchTakeoff {
         rows.extend(self.openings.iter().map(|o| {
             vec![
                 C::text(o.tag.clone()),
-                C::text(o.kind.clone()),
-                C::text(o.style.clone()),
+                C::word(o.kind_label()),
+                C::word(o.style_label()),
                 num(o.width_mm),
                 num(o.height_mm),
                 num(o.sill_mm),
                 C::Num(o.count as f64),
                 num(o.area_m2),
                 C::text(o.fire.clone()),
-                C::text(o.shutter.clone()),
+                C::word(o.shutter_label()),
             ]
         }));
         wb.sheet("Openings", rows)?;
         let mut rows = vec![head(&["Outer sill", "Count", "Length (m)"])];
-        rows.extend(self.sills.iter().map(|q| vec![C::text(q.kind.label()), C::Num(q.count as f64), num(q.length_m)]));
+        rows.extend(self.sills.iter().map(|q| vec![C::word(q.kind.label()), C::Num(q.count as f64), num(q.length_m)]));
         wb.sheet("Outer sills", rows)?;
         let mut rows = vec![head(&["Room", "Area (m²)", "Perimeter (m)", "Height (m)", "Volume (m³)", "Wall area (m²)", "Level"])];
         rows.extend(self.rooms.iter().map(|r| {
@@ -518,7 +531,7 @@ impl ArchTakeoff {
         }));
         wb.sheet("Rooms", rows)?;
         let mut rows = vec![head(&["Furniture", "Width (mm)", "Depth (mm)", "Count"])];
-        rows.extend(self.furniture.iter().map(|f| vec![C::text(f.name.clone()), num(f.width_mm), num(f.depth_mm), C::Num(f.count as f64)]));
+        rows.extend(self.furniture.iter().map(|f| vec![C::word(f.name.clone()), num(f.width_mm), num(f.depth_mm), C::Num(f.count as f64)]));
         wb.sheet("Furniture", rows)?;
         wb.to_bytes()
     }

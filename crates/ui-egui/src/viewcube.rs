@@ -263,9 +263,9 @@ impl IconPlace {
 fn ucs_label(app: &CadApp) -> String {
     let (u, name) = app.session.ucs_named();
     if u.is_world() && name.is_empty() {
-        "World Coordinate System".into()
+        crate::tl!("World Coordinate System").to_string()
     } else if name.is_empty() {
-        "Unnamed UCS".into()
+        crate::tl!("Unnamed UCS").to_string()
     } else {
         name
     }
@@ -284,7 +284,7 @@ pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, place: &IconP
     let ry = ui.interact(y, ui.scope_id().with("ucs_y"), sense);
     let mut resp = rx | ry;
     if near {
-        resp = resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("UCS icon: {}", ucs_label(app)));
+        resp = resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(crate::tf!("UCS icon: {name}", name = ucs_label(app)));
     }
     if near && resp.hovered() {
         let o = place.origin;

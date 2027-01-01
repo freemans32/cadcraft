@@ -307,6 +307,8 @@ pub struct Session {
     pub last_dim: Option<Handle>,
     /// Options remembered between invocations of interactive commands.
     pub last_used: LastUsed,
+    /// Says the headings and the names of the files of quantities in the user's language; English with no window.
+    pub words: cadcraft_doc::Words,
     /// Where `clipboard` came from and the layers, styles and blocks its objects need.
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <"): its lower-left and
@@ -434,6 +436,7 @@ impl Session {
             dim_defaults: serde_json::Map::new(),
             last_dim: None,
             last_used: LastUsed::default(),
+            words: cadcraft_doc::in_english,
             clipboard_source: None,
             plot_window: None,
             #[cfg(feature = "3d")]

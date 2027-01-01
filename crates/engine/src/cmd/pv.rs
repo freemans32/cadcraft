@@ -106,7 +106,7 @@ fn run_pvtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
         }
-        std::fs::write(path, t.to_xlsx().map_err(doc_err)?).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
+        std::fs::write(path, t.to_xlsx(s.words).map_err(doc_err)?).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
         out["path"] = json!(path.display().to_string());
     }
     if t.fields.is_empty() {

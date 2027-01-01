@@ -704,6 +704,7 @@ impl CadApp {
         // a prompt runs a slice per frame, so Esc reaches it.
         session.lisp_by_frames(true);
         session.no_file_system = services.no_file_system;
+        session.words = i18n::report;
         CadApp {
             system_languages: Vec::new(),
             system_animations: None,

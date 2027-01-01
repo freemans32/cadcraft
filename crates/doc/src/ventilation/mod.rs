@@ -221,7 +221,7 @@ pub use equipment_import::{
     CatalogueColumns, CatalogueField, CatalogueOptions, CatalogueRead, MAX_CATALOGUE_CELL, MAX_CATALOGUE_COLUMNS, MAX_CATALOGUE_ROWS, RefusedRow,
     read_equipment_catalogue,
 };
-pub use xlsx::{SheetCell, Workbook, stored_zip};
+pub use xlsx::{SheetCell, Workbook, Words, in_english, stored_zip};
 pub use run_clashes::{ClashKind, MAX_RUN_CLASHES, RunClash, RunClashes};
 pub use run_route::{Route, RouteAsk};
 pub use run_heights::{ABOVE_CEILING_MM, Hung, USUAL_ALTITUDE_MM, USUAL_DUCT_MM, drain_rises, equipment_low, hung_at, laid_ducts, section as duct_section, usual_duct_low};

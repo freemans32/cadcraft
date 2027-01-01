@@ -112,6 +112,16 @@ impl OpeningKind {
         }
     }
 
+    /// What the interface and the quantities call it, in English.
+    pub fn label(self) -> &'static str {
+        match self {
+            OpeningKind::Door => "Door",
+            OpeningKind::DoubleDoor => "Double door",
+            OpeningKind::Window => "Window",
+            OpeningKind::Bay => "Bay",
+        }
+    }
+
     /// Width, height and sill a new opening of the kind starts with, mm.
     pub fn default_size_mm(self) -> (f64, f64, f64) {
         match self {
@@ -223,6 +233,30 @@ impl OpeningStyle {
             OpeningStyle::Sectional => "sectional",
             OpeningStyle::SectionalSide => "sectionalSide",
             OpeningStyle::TiltingFlush => "tiltingFlush",
+        }
+    }
+
+    /// What the interface and the quantities call it, in English.
+    pub fn label(self) -> &'static str {
+        match self {
+            OpeningStyle::Standard => "Standard",
+            OpeningStyle::Sliding => "Sliding",
+            OpeningStyle::Pocket => "Pocket",
+            OpeningStyle::Folding => "Folding",
+            OpeningStyle::Tilting => "Tilting",
+            OpeningStyle::CentreParting => "Centre parting",
+            OpeningStyle::Revolving => "Revolving",
+            OpeningStyle::Casement => "Casement, one sash",
+            OpeningStyle::DoubleCasement => "Casement, two sashes",
+            OpeningStyle::Fixed => "Fixed",
+            OpeningStyle::Skylight => "Skylight",
+            OpeningStyle::SurfaceSliding => "Sliding on the wall",
+            OpeningStyle::SwingBoth => "Swinging both ways",
+            OpeningStyle::Strip => "Strip curtain",
+            OpeningStyle::Roller => "Rolling",
+            OpeningStyle::Sectional => "Sectional",
+            OpeningStyle::SectionalSide => "Side sectional",
+            OpeningStyle::TiltingFlush => "Tilting inside",
         }
     }
 

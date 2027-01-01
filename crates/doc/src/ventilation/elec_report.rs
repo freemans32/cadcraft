@@ -313,11 +313,11 @@ impl ElecTakeoff {
 
     /// The quantities as an Excel workbook: the summary, the cables, the devices, the circuits (the table of the verification report), the loads of the
     /// HVAC equipment and, when there is a cost, the cost.
-    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+    pub fn to_xlsx(&self, words: super::Words) -> Result<Vec<u8>> {
         use SheetCell as C;
         let head = |cols: &[&str]| cols.iter().map(|c| C::head(*c)).collect::<Vec<_>>();
         let num = |v: f64| C::Num(round2(v));
-        let mut wb = Workbook::new();
+        let mut wb = Workbook::said_by(words);
         wb.sheet(
             "Summary",
             vec![
@@ -330,7 +330,7 @@ impl ElecTakeoff {
             ],
         )?;
         let mut rows = vec![head(&["Size", "Use", "Count", "Length (m)"])];
-        rows.extend(self.cables.iter().map(|q| vec![C::text(q.size.clone()), C::text(q.usage.clone()), C::Num(q.count as f64), num(q.length_m)]));
+        rows.extend(self.cables.iter().map(|q| vec![C::text(q.size.clone()), C::word(q.usage.clone()), C::Num(q.count as f64), num(q.length_m)]));
         wb.sheet("Cables", rows)?;
         if !self.subnetworks.is_empty() {
             let mut rows = vec![head(&["Circuit", "Sub-network", "Sizes", "Count", "Length (m)"])];
@@ -348,7 +348,7 @@ impl ElecTakeoff {
         let mut rows = vec![head(&["Device", "Count", "Power (W)", "Flux (lm)", "Power outlets", "Network outlets"])];
         rows.extend(self.devices.iter().map(|q| {
             vec![
-                C::text(q.name.clone()),
+                C::word(q.name.clone()),
                 C::Num(q.count as f64),
                 num(q.power_w),
                 num(q.flux_lm),
@@ -382,8 +382,8 @@ impl ElecTakeoff {
             rows.push(vec![
                 C::text(c.name.clone()),
                 C::text(c.panel.clone()),
-                C::text(c.usage.clone()),
-                C::text(c.phases.clone()),
+                C::word(c.usage.clone()),
+                C::word(c.phases.clone()),
                 C::Num(c.devices as f64),
                 C::Num(c.hvac as f64),
                 num(c.power_w),
@@ -398,22 +398,22 @@ impl ElecTakeoff {
                 C::opt(c.ik_min_a),
                 C::opt(c.max_length_m),
                 C::opt(c.selectivity_ratio),
-                C::text(c.warnings.join("; ")),
+                C::text(c.warnings.iter().map(|w| words(w)).collect::<Vec<_>>().join("; ")),
             ]);
         }
         wb.sheet("Circuits", rows)?;
         let mut rows = vec![head(&["Equipment", "Type", "Electrical power (kW)", "Circuit"])];
         rows.extend(
-            self.hvac.iter().map(|h| vec![C::text(h.name.clone()), C::text(h.kind.clone()), C::opt(h.electric_kw), C::text(h.circuit.clone())]),
+            self.hvac.iter().map(|h| vec![C::text(h.name.clone()), C::word(h.kind.clone()), C::opt(h.electric_kw), C::text(h.circuit.clone())]),
         );
         wb.sheet("HVAC loads", rows)?;
         if let Some(c) = &self.costing {
             let mut rows = vec![head(&["Group", "Label", "Unit", "Quantity", "Unit price", "Total"])];
             rows.extend(c.lines.iter().map(|l| {
                 vec![
-                    C::text(l.group.clone()),
-                    C::text(l.label.clone()),
-                    C::text(l.unit.clone()),
+                    C::word(l.group.clone()),
+                    C::word(l.label.clone()),
+                    C::word(l.unit.clone()),
                     num(l.quantity),
                     C::opt(l.unit_price),
                     C::opt(l.total),
@@ -426,22 +426,23 @@ impl ElecTakeoff {
     }
 
     /// The circuits as a `;`-separated file.
-    pub fn circuits_csv(&self, decimal_comma: bool) -> String {
+    pub fn circuits_csv(&self, decimal_comma: bool, say: super::Words) -> String {
         let num = |v: f64| {
             let t = format!("{v}");
             if decimal_comma { t.replace('.', ",") } else { t }
         };
         let opt = |v: Option<f64>| v.map_or(String::new(), num);
         let cell = |t: &str| if t.contains([';', '"', '\n']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t.to_string() };
-        let mut out = String::from(
-            "Circuit;Board;Use;Phases;Power (W);Current (A);Breaker (A);Length (m);Section drawn (mm2);Section required (mm2);Voltage drop (%);Isc max (kA);Isc min (A);Longest cable (m);Board breaker / breaker;Remarks\n",
-        );
+        let mut out = super::xlsx::said_heads(
+            "Circuit;Board;Use;Phases;Power (W);Current (A);Breaker (A);Length (m);Section drawn (mm2);Section required (mm2);Voltage drop (%);Isc max (kA);Isc min (A);Longest cable (m);Board breaker / breaker;Remarks",
+            say,
+        ) + "\n";
         for c in &self.circuits {
             let row = [
                 cell(&c.name),
                 cell(&c.panel),
-                c.usage.clone(),
-                c.phases.clone(),
+                say(&c.usage),
+                say(&c.phases),
                 num(c.power_w),
                 num(c.current_a),
                 opt(c.rating_a),
@@ -453,7 +454,7 @@ impl ElecTakeoff {
                 opt(c.ik_min_a),
                 opt(c.max_length_m),
                 opt(c.selectivity_ratio),
-                cell(&c.warnings.join("; ")),
+                cell(&c.warnings.iter().map(|w| say(w)).collect::<Vec<_>>().join("; ")),
             ];
             out.push_str(&row.join(";"));
             out.push('\n');

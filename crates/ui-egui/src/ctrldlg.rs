@@ -126,7 +126,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                 c = t.controllers.len()
             ));
             for w in &t.warnings {
-                ui.label(RichText::new(w).small().color(warn));
+                ui.label(RichText::new(crate::i18n::report(w)).small().color(warn));
             }
             table(
                 ui,
