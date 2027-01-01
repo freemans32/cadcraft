@@ -10,6 +10,7 @@ mod doors;
 mod edges;
 mod energy;
 mod facade;
+mod fences;
 pub mod finish;
 mod fixtures;
 mod glazing;

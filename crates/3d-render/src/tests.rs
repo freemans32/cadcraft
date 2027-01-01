@@ -1810,3 +1810,15 @@ fn a_beam_that_rises_is_drawn_rising() {
     };
     assert!(top(1000.0) > top(0.0) + 800.0);
 }
+
+/// A fence stands as high as asked, on its posts.
+#[test]
+fn a_fence_stands_to_its_height() {
+    use cadcraft_doc::{FenceParams, HvacUnits};
+    let mut d = Drawing::new_metric();
+    let mut f = FenceParams::new("C1", vec![Vec2::ZERO, Vec2::new(6000.0, 0.0)], HvacUnits::of(&d));
+    f.height_mm = 1800.0;
+    d.add_fence(&Space::Model, Common::default(), f).unwrap();
+    let (low, high) = Scene::of_model(&d).bounds().unwrap();
+    assert!(high.z - low.z >= 1800.0 && high.x - low.x >= 6000.0, "{low:?} {high:?}");
+}

@@ -1306,6 +1306,8 @@ impl Scene {
             let (lie, lay) = looks.cable_course(floor, (a, b), mm);
             self.cable(&p, (a, b), (&looks.drops, &looks.units, &lie, lay), mm, (k, h));
         } else if self.whole(d, e, &world, k, mm, looks) {
+        } else if let Some(f) = cadcraft_doc::fence_of(e) {
+            self.fence(&f, &world, k, h, mm);
         } else if let Some(st) = stair_of(e) {
             self.metalwork(&st.metalwork(), st.units, &world, (k, h));
         } else if let Some(r) = cadcraft_doc::rack_of(e) {
