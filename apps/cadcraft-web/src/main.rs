@@ -126,6 +126,11 @@ mod web {
         }
     }
 
+    /// Whether a program drives the browser (`navigator.webdriver`).
+    fn driven() -> bool {
+        web_sys::window().is_some_and(|w| js_sys::Reflect::get(&w.navigator(), &"webdriver".into()).is_ok_and(|v| v.is_truthy()))
+    }
+
     fn query() -> String {
         web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
     }
@@ -327,6 +332,10 @@ mod web {
                         }
                         if query().contains("sample") {
                             let _ = app.run("ui.sample", serde_json::json!({}));
+                        }
+                        // Not in another page, which sends the drawing, nor in a browser a program drives.
+                        if app_bridge.is_none() && query().is_empty() && !driven() {
+                            cadcraft_ui_egui::options::setup::at_start(&mut app);
                         }
                         // No paths on the web: OPEN asks the browser's file picker, which reads the
                         // chosen file in the background (`upload.rs`), so the picker returns none.

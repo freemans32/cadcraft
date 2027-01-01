@@ -448,6 +448,8 @@ pub struct CadApp {
     pub saveas: Option<saveas::SaveAsState>,
     /// LISP files named at launch that wait for the drawings being read ([`Self::open_lisp_files_after_reads`]).
     launch_lisp: LaunchLisp,
+    /// What this build adds to the setup assistant.
+    pub setup: options::setup::Extra,
     /// The blank drawing standing in for files being read at launch ([`Self::mark_stand_in`]).
     stand_in: Option<stand_in::StandIn>,
     pub integrated_titlebar: bool,
@@ -705,6 +707,7 @@ impl CadApp {
             opening: opening::Opening::default(),
             saveas: None,
             launch_lisp: LaunchLisp::default(),
+            setup: options::setup::Extra::default(),
             stand_in: None,
             integrated_titlebar: false,
             title_bar: None,

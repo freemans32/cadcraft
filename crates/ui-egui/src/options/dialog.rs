@@ -104,7 +104,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
     if !changes.is_empty() {
         let _ = app.run("options", Value::Object(changes));
     }
-    crate::modelsdlg::after_options(app, ctx);
+    after_rows(app, ctx);
     let (mut settings_ok, mut interface_ok) = (true, true);
     if !ui_edits.is_empty() || !edits.is_empty() {
         let error = egui::Id::unique(super::advanced::ERROR);
@@ -190,7 +190,7 @@ pub(super) fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().color(Tokens::get().text_dim));
 }
 
-fn theme_label(t: ThemePref) -> &'static str {
+pub(super) fn theme_label(t: ThemePref) -> &'static str {
     match t {
         ThemePref::System => crate::tl!("Use System Setting"),
         ThemePref::Light => crate::tl!("Light"),
@@ -283,18 +283,7 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         }
         ui.end_row();
 
-        let scale_caption = ui.label(crate::tl!("Interface scale"));
-        let scale = app.options.interface_scale;
-        let percent = |s: f32| format!("{} %", (s * 100.0).round());
-        let scale_combo = egui::ComboBox::from_id_salt("options_interface_scale").selected_text(percent(scale)).show_ui(ui, |ui| {
-            for n in [75u16, 100, 125, 150, 175, 200, 250, 300] {
-                let s = f32::from(n) / 100.0;
-                if ui.selectable_label((scale - s).abs() < 1e-4, format!("{n} %")).clicked() && (scale - s).abs() >= 1e-4 {
-                    changes.insert("interfaceScale".into(), json!(s));
-                }
-            }
-        });
-        scale_combo.response.labelled_by(scale_caption.id);
+        scale_row(ui, app, changes);
         ui.end_row();
 
         for (i, (key, label)) in super::REFRIGERANT_KEYS
@@ -361,11 +350,7 @@ fn display(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     }
     hint(ui, crate::tl!("Turned off, it floats over the drawing. Drag its top edge to show more or fewer lines."));
     ui.add_space(6.0);
-    let mut system_cursor = app.ui.system_cursor;
-    if ui.checkbox(&mut system_cursor, crate::tl!("Keep the system cursor visible over the drawing area")).changed() {
-        changes.insert("systemCursor".into(), json!(system_cursor));
-    }
-    hint(ui, crate::tl!("Screen magnifiers, screen readers and recorders follow the system cursor."));
+    system_cursor_row(ui, app, changes);
     // Only where the framework's title bar carries the window buttons (GNOME on Wayland); elsewhere
     // the desktop draws the frame. `CADCRAFT_TITLEBAR` overrides the setting, so it isn't offered then.
     if app.system_title_bar_applies() {
@@ -415,6 +400,8 @@ fn files(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         save_version_row(ui, app, changes);
         ui.end_row();
         units_row(ui, app, changes);
+        ui.end_row();
+        drawing_unit_row(ui, app, changes);
         ui.end_row();
         autosave_row(ui, changes);
         ui.end_row();
@@ -471,7 +458,7 @@ fn proxy_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) 
     }
 }
 
-fn save_format_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
+pub(super) fn save_format_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
     ui.label(crate::tl!("Save new drawings as"));
     ui.horizontal(|ui| {
         for f in crate::SaveFormat::ALL {
@@ -505,16 +492,16 @@ fn units_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) 
     ui.label(crate::tl!("Units of new drawings"));
     ui.horizontal(|ui| {
         let metric = app.session.settings.measureinit;
-        if ui.radio(!metric, crate::tl!("Imperial (inches)")).clicked() && metric {
+        if ui.radio(!metric, crate::tl!("Imperial")).clicked() && metric {
             changes.insert("MEASUREINIT".into(), json!(0));
         }
-        if ui.radio(metric, crate::tl!("Metric (millimetres)")).clicked() && !metric {
+        if ui.radio(metric, crate::tl!("Metric")).clicked() && !metric {
             changes.insert("MEASUREINIT".into(), json!(1));
         }
     });
 }
 
-fn autosave_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
+pub(super) fn autosave_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     let minutes_caption = ui.label(crate::tl!("Automatic save every"));
     let mut minutes = cadcraft_engine::autosave::savetime();
     let max = cadcraft_engine::autosave::MAX_SAVETIME;
@@ -524,7 +511,7 @@ fn autosave_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
 }
 
 /// ISAVEBAK: keep the previous file as `<name>.bak` when saving over a drawing.
-fn backup_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
+pub(super) fn backup_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     ui.label(crate::tl!("Backup copy"));
     let mut bak = cadcraft_engine::autosave::isavebak();
     if ui.checkbox(&mut bak, crate::tl!("Create backup copy with each save")).changed() {
@@ -532,23 +519,117 @@ fn backup_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     }
 }
 
+/// The size of the interface.
+pub(super) fn scale_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
+    let scale_caption = ui.label(crate::tl!("Interface scale"));
+    let scale = app.options.interface_scale;
+    let percent = |s: f32| format!("{} %", (s * 100.0).round());
+    let scale_combo = egui::ComboBox::from_id_salt("options_interface_scale").selected_text(percent(scale)).show_ui(ui, |ui| {
+        for n in [75u16, 100, 125, 150, 175, 200, 250, 300] {
+            let s = f32::from(n) / 100.0;
+            if ui.selectable_label((scale - s).abs() < 1e-4, format!("{n} %")).clicked() && (scale - s).abs() >= 1e-4 {
+                changes.insert("interfaceScale".into(), json!(s));
+            }
+        }
+    });
+    scale_combo.response.labelled_by(scale_caption.id);
+}
+
+/// Whether the system cursor stays over the drawing.
+pub(super) fn system_cursor_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
+    let mut system_cursor = app.ui.system_cursor;
+    if ui.checkbox(&mut system_cursor, crate::tl!("Keep the system cursor visible over the drawing area")).changed() {
+        changes.insert("systemCursor".into(), json!(system_cursor));
+    }
+    hint(ui, crate::tl!("Screen magnifiers, screen readers and recorders follow the system cursor."));
+}
+
+/// The language of the interface.
+pub(super) fn language_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
+    let language_caption = ui.label(crate::tl!("Interface language"));
+    let mut lang = app.ui.interface_language;
+    let language_combo = egui::ComboBox::from_id_salt("options_language").selected_text(lang.name()).show_ui(ui, |ui| {
+        for p in crate::i18n::Preference::for_picker() {
+            ui.selectable_value(&mut lang, p, p.name());
+        }
+    });
+    language_combo.response.labelled_by(language_caption.id);
+    if lang != app.ui.interface_language {
+        changes.insert("interfaceLanguage".into(), json!(lang.code()));
+    }
+}
+
+/// Whether a newer version is looked for as the app starts.
+pub(super) fn updates_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
+    // The web build is always the latest: there is nothing to check for there.
+    if !cfg!(target_arch = "wasm32") {
+        ui.add_space(6.0);
+        let mut check = app.options.check_updates_at_start;
+        if ui.checkbox(&mut check, crate::tl!("Check for updates when CADCraft starts")).changed() {
+            changes.insert("checkUpdatesAtStart".into(), json!(check));
+        }
+        hint(ui, crate::tl!("Turned off, CADCraft never offers an update on its own; Help ▸ Check for Updates… still looks."));
+    }
+}
+
+/// The unit new drawings are made in, in English.
+pub(super) fn drawing_unit(app: &CadApp) -> &'static str {
+    let metric = app.session.settings.measureinit;
+    let unit = app.session.settings.unit_of_new_drawings(metric).unwrap_or(if metric { 4 } else { 1 });
+    DRAWING_UNITS.iter().find(|(u, _)| i64::from(*u) == unit).map_or("Millimeters", |(_, name)| *name)
+}
+
+/// The units a new drawing can be made in: imperial, then metric.
+const DRAWING_UNITS: [(u8, &str); 5] = [(1, "Inches"), (2, "Feet"), (4, "Millimeters"), (5, "Centimeters"), (6, "Meters")];
+
+/// NEWDRAWINGUNIT: what 1 is worth in a new drawing, among the units of the system chosen.
+pub(super) fn drawing_unit_row(ui: &mut egui::Ui, app: &CadApp, changes: &mut Map<String, Value>) {
+    let caption = ui.label(crate::tl!("Drawing unit"));
+    let metric = app.session.settings.measureinit;
+    let now = drawing_unit(app);
+    let combo = egui::ComboBox::from_id_salt("options_drawing_unit").selected_text(crate::i18n::t(now)).show_ui(ui, |ui| {
+        for (unit, name) in DRAWING_UNITS.into_iter().filter(|(u, _)| (*u >= 4) == metric) {
+            if ui.selectable_label(name == now, crate::i18n::t(name)).clicked() && name != now {
+                changes.insert("NEWDRAWINGUNIT".into(), json!(unit));
+            }
+        }
+    });
+    combo.response.labelled_by(caption.id);
+}
+
+/// Set by the template's row: a file is to be chosen with the system's window.
+const TEMPLATE_ASKED: &str = "cc_options_template_pick";
+
+/// Once the rows are drawn: the file or the folder one of them asked for.
+pub(super) fn after_rows(app: &mut CadApp, ctx: &egui::Context) {
+    crate::modelsdlg::after_options(app, ctx);
+    if ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(TEMPLATE_ASKED))).is_some() {
+        let _ = app.pick_then_open(crate::Pick::Open, |app, path| app.run("options", json!({ "QNEWTEMPLATE": path })));
+    }
+}
+
 /// QNEWTEMPLATE: the drawing template New and the first drawing at startup start from.
-fn template_row(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
+pub(super) fn template_row(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     let label = ui.label(crate::tl!("Default template"));
     // Edited as text; the setting changes when the field loses focus, like the autosave folder.
     let id = egui::Id::unique("cc_options_qnewtemplate");
     let current = app.session.settings.qnewtemplate.clone();
     let mut path = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| current.clone());
-    let r = ui.add(egui::TextEdit::singleline(&mut path).desired_width(330.0)).labelled_by(label.id);
-    if r.changed() {
-        ui.data_mut(|d| d.insert_temp(id, path.clone()));
-    }
-    if r.lost_focus() {
-        ui.data_mut(|d| d.remove::<String>(id));
-        if path.trim() != current {
-            changes.insert("QNEWTEMPLATE".into(), json!(path.trim()));
+    ui.horizontal(|ui| {
+        let r = ui.add(egui::TextEdit::singleline(&mut path).desired_width(240.0)).labelled_by(label.id);
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(id, path.clone()));
         }
-    }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(id));
+            if path.trim() != current {
+                changes.insert("QNEWTEMPLATE".into(), json!(path.trim()));
+            }
+        }
+        if app.services.pick_open.is_some() && ui.button(crate::tl!("Choose...")).clicked() {
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique(TEMPLATE_ASKED), true));
+        }
+    });
 }
 
 fn savefile_row(ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
@@ -836,17 +917,7 @@ fn aci_row(ui: &mut egui::Ui, current: u8, key: &str, changes: &mut Map<String, 
 fn preferences(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
     let mut right_click = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::unique(RIGHT_CLICK)).unwrap_or(false));
     grid(ui, "options_preferences", |ui| {
-        let language_caption = ui.label(crate::tl!("Interface language"));
-        let mut lang = app.ui.interface_language;
-        let language_combo = egui::ComboBox::from_id_salt("options_language").selected_text(lang.name()).show_ui(ui, |ui| {
-            for p in crate::i18n::Preference::for_picker() {
-                ui.selectable_value(&mut lang, p, p.name());
-            }
-        });
-        language_combo.response.labelled_by(language_caption.id);
-        if lang != app.ui.interface_language {
-            changes.insert("interfaceLanguage".into(), json!(lang.code()));
-        }
+        language_row(ui, app, changes);
         ui.end_row();
 
         // Shown by example, where the language has words for the options.
@@ -911,15 +982,7 @@ fn preferences(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>
     if right_click {
         right_click_window(&app.options, ui.ctx(), &mut right_click, changes);
     }
-    // The web build is always the latest: there is nothing to check for there.
-    if !cfg!(target_arch = "wasm32") {
-        ui.add_space(6.0);
-        let mut check = app.options.check_updates_at_start;
-        if ui.checkbox(&mut check, crate::tl!("Check for updates when CADCraft starts")).changed() {
-            changes.insert("checkUpdatesAtStart".into(), json!(check));
-        }
-        hint(ui, crate::tl!("Turned off, CADCraft never offers an update on its own; Help ▸ Check for Updates… still looks."));
-    }
+    updates_row(ui, app, changes);
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(RIGHT_CLICK), right_click));
 }
 

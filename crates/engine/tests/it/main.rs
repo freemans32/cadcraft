@@ -103,6 +103,7 @@ mod dimoverride_locked;
 mod dimstyle_cli;
 mod dimtedit_prompts;
 mod drafting_spacing;
+mod drawing_unit;
 mod draw_prompts;
 mod draworder;
 mod duct;

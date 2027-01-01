@@ -22,7 +22,7 @@ pub fn resume(app: &mut CadApp) {
 }
 
 /// The folder proposed: « My models » in the user's documents.
-fn proposed() -> Option<std::path::PathBuf> {
+pub fn proposed() -> Option<std::path::PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from).filter(|h| h.is_absolute())?;
     let documents = home.join("Documents");
     Some(if documents.is_dir() { documents } else { home }.join(crate::tl!("My models")))

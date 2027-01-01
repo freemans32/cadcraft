@@ -35,6 +35,9 @@ impl Session {
     pub fn new_drawing(&mut self, metric: bool) -> usize {
         self.untitled_counter += 1;
         let mut d = if metric { Drawing::new_metric() } else { Drawing::new_imperial() };
+        if let Some(unit) = self.settings.unit_of_new_drawings(metric) {
+            d.header.set_i64("INSUNITS", unit);
+        }
         crate::apply_dim_defaults(&self.dim_defaults, &mut d);
         let mut st = DocState::new(d, &format!("Drawing{}", self.untitled_counter), None);
         self.apply_default_insunits(&mut st);

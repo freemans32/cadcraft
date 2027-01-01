@@ -966,6 +966,10 @@ fn main() -> eframe::Result {
             #[cfg(target_os = "macos")]
             let launch_lisp: Vec<&std::path::Path> = launch_lisp.into_iter().chain(from_finder.iter().map(std::path::Path::new)).collect();
             first_drawing(&mut app, defaults_error.take());
+            // Not over a file the launch asked for, nor when another program drives the app.
+            if control_port.is_none() && !sample && files.is_empty() && !app.opening.busy() {
+                cadcraft_ui_egui::options::setup::at_start(&mut app);
+            }
             // With a drawing still being read they wait for it: a routine belongs to the drawing
             // that is active when it loads, and the stand-in is not the drawing the launch asked for.
             app.open_lisp_files_after_reads(launch_lisp.into_iter().map(std::path::Path::to_path_buf));
