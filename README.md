@@ -9,10 +9,9 @@
 
 ![A small office building seen in 3D with its roof off: walls, windows, air handling unit, blue supply ducts, pink extract ducts and ceiling units](docs/images-3d/building.png)
 
-<p align="center">
-  <a href="docs/video-3d/cadcraft-3d-en.mp4"><img src="docs/images-3d/video-en.jpg" width="640" alt="Watch the 90-second film: an office building from its plan to 3D"></a><br>
-  <a href="docs/video-3d/cadcraft-3d-en.mp4">Watch the film (90 s, English)</a> · <a href="docs/video-3d/cadcraft-3d-fr.mp4">en français</a>
-</p>
+**The film (90 s, English)**: an office building from its plan to 3D. [En français](#en-français).
+
+https://github.com/user-attachments/assets/b4e98e8e-ba2c-4472-9c97-bf083d75242b
 
 | | |
 |---|---|
@@ -70,7 +69,9 @@ From source, with a recent stable Rust: `cargo run --release -p cadcraft --featu
 [CADCraft](https://github.com/storytold/cadcraft), réalisé par l'équipe ArtCraft, dont le travail est la base de tout ce qui est ici. Il n'est ni réalisé, ni
 assisté, ni approuvé par elle : [signalez les problèmes de cette version ici](https://github.com/freemans32/cadcraft/issues), pas là-bas.
 
-[Voir le film (90 s, en français)](docs/video-3d/cadcraft-3d-fr.mp4).
+**Le film (90 s, en français)** :
+
+https://github.com/user-attachments/assets/7ebb0793-613b-4060-9fce-be0d2dc1f67c
 
 - **La 3D dans la fenêtre de dessin** : murs, ouvertures, dalles, toits, mobilier, appareils, gaines, tuyaux, chemins de câbles et leurs supports, à leur place.
 - **La conversion de plan (bêta)** : elle a encore une grande marge de progression, relisez et corrigez son résultat. Un DWG ou un DXF reçu, fait de simples traits, devient des murs avec leurs couches, des portes, des fenêtres, des locaux, des
