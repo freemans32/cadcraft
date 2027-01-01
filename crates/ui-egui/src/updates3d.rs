@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 /// This build: the version of CADCraft it carries, then the number of the 3D release. Raise the number with each release
 /// (the tag `3d-v0.22.1-3` is number 3 of 0.22.1; a tag with no number is number 1).
-pub(crate) const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-2");
+pub(crate) const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-3");
 
 /// The fork's newest published release, and the page a user downloads it from.
 const LATEST: &str = "https://api.github.com/repos/freemans32/cadcraft/releases/latest";
