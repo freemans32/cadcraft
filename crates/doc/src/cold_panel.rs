@@ -53,9 +53,10 @@ fn face_mm(i: usize) -> f64 {
 }
 
 impl ColdPanel {
-    /// Whether `style` is a panel for a ceiling: one between two sheets, not one to walk on.
+    /// Whether `style` is a panel for a ceiling: one between two sheets, not one to walk on, which its name says when its top is a sheet too.
     pub fn for_ceiling(style: &WallStyle) -> bool {
-        ColdPanel::of(style).is_some_and(|p| p.faces.iter().all(|f| *f < PANEL_SHEETS))
+        let floor = style.name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w == "floor" || w == "sol");
+        !floor && ColdPanel::of(style).is_some_and(|p| p.faces.iter().all(|f| *f < PANEL_SHEETS))
     }
 
     /// The panel `style` is; `None` when its layers are not two faces around a foam.

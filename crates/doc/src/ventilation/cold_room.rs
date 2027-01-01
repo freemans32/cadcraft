@@ -230,13 +230,21 @@ impl ColdRoom {
         self.inside_c < FREEZER_BELOW_C
     }
 
-    /// Takes the floor, the walls and, when it is given, the height of space `h`; `None` when it is no space.
+    /// Takes the floor, the walls and, when it is given, the height of space `h`, and the panels of the ceiling and of the floor drawn there; `None` when it is no space.
     pub fn set_space(&mut self, d: &crate::Drawing, h: crate::Handle) -> Option<()> {
         let (p, outline) = d.space_outline(h)?;
         let around: f64 = outline.iter().zip(outline.iter().cycle().skip(1)).map(|(a, b)| a.dist(*b)).sum();
         (self.area_m2, self.perimeter_m) = (p.area_m2(), around * p.units.mm_per_unit / 1000.0);
         if let Some(height) = p.options.ceiling_height_m {
             self.height_m = height;
+        }
+        let on = d.entity(h).map_or(0, |e| crate::storey_key(&e.common.xdata));
+        let drawn = |ceiling: bool| d.panel_slab_at(super::middle_of(&outline)?, on, ceiling).map(|(_, p)| p);
+        if let Some(c) = drawn(true).and_then(|p| ColdPanel::of(p.style.as_ref()?)) {
+            (self.panel_core, self.panel_mm) = (c.core, c.thickness_mm);
+        }
+        if let Some(floor) = drawn(false) {
+            self.floor_mm = Some(floor.thickness_mm);
         }
         Some(())
     }

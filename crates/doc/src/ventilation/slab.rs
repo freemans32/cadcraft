@@ -196,9 +196,29 @@ impl SlabParams {
         }
     }
 
-    /// The panels of a ceiling as they are laid, in the block's coordinates.
+    /// Whether it is a ceiling of sandwich panels: its style says it, whatever the kind of the slab.
+    pub fn is_panel_ceiling(&self) -> bool {
+        self.style.as_ref().is_some_and(|s| crate::ColdPanel::for_ceiling(s) || self.kind == SlabKind::Roof && crate::ColdPanel::of(s).is_some())
+    }
+
+    /// Whether it is a floor of sandwich panels.
+    pub fn is_panel_floor(&self) -> bool {
+        !self.is_panel_ceiling() && self.style.as_ref().is_some_and(|s| crate::ColdPanel::of(s).is_some())
+    }
+
+    /// The sandwich panels of a ceiling or of a floor as they are laid, in the block's coordinates: the usual way until it is changed. A floor lies on the
+    /// ground: no T, no hanger.
     pub fn laid_panels(&self) -> Option<super::LaidPanels> {
-        self.panels?.lay(&self.outline, self.units)
+        let floor = self.is_panel_floor();
+        if !floor && !self.is_panel_ceiling() {
+            return None;
+        }
+        let mut laid = self.panels.unwrap_or_else(|| super::PanelLayout::over(&self.outline)).lay(&self.outline, self.units)?;
+        if floor {
+            laid.joints.append(&mut laid.tees);
+            laid.hangers.clear();
+        }
+        Some(laid)
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -514,6 +534,14 @@ impl crate::Drawing {
         p.holes.push(local.ok_or_else(|| invalid("The slab is scaled to nothing."))?);
         p.validate()?;
         self.regenerate_slab(h, &p)
+    }
+
+    /// The edge of slab `h` in the drawing's coordinates; empty when it is no slab.
+    pub fn slab_outline_world(&self, h: crate::Handle) -> Vec<Vec2> {
+        match self.entity(h).map(|e| (&e.kind, slab_of(e))) {
+            Some((EntityKind::Insert(i), Some(p))) => p.outline.iter().map(|q| block_to_world(i, *q)).collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The openings of slab `h` in the drawing's coordinates.
