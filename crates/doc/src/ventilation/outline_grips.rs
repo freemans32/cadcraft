@@ -1,4 +1,4 @@
-//! The grips of the objects drawn by an outline or a path (slabs, ceilings, roofs, zones, shafts, rooms, curtain walls, railings and walkways): one
+//! The grips of the objects drawn by an outline or a path (slabs, ceilings, roofs, zones, shafts, rooms, curtain walls, fences, railings and walkways): one
 //! at each vertex to reshape the object, and one in its middle to move it.
 
 use cadcraft_geom::Vec2;
@@ -16,6 +16,7 @@ enum Shaped {
     PipeRiser(super::PipeRiserParams),
     Space(super::SpaceParams),
     Curtain(super::CurtainParams),
+    Fence(Box<super::FenceParams>),
     Rail(super::RailParams),
     Walk(Box<super::WalkParams>),
 }
@@ -34,6 +35,7 @@ impl Shaped {
             .or_else(|| super::pipe_riser_of(e).map(Shaped::PipeRiser))
             .or_else(|| super::space_of(e).map(Shaped::Space))
             .or_else(|| super::curtain_of(e).map(Shaped::Curtain))
+            .or_else(|| super::fence_of(e).map(|p| Shaped::Fence(Box::new(p))))
             .or_else(|| super::rail_of(e).map(Shaped::Rail))
             .or_else(|| super::walk_of(e).map(|p| Shaped::Walk(Box::new(p))))
     }
@@ -47,13 +49,14 @@ impl Shaped {
             Shaped::PipeRiser(p) => &mut p.outline,
             Shaped::Space(p) => &mut p.outline,
             Shaped::Curtain(p) => &mut p.path,
+            Shaped::Fence(p) => &mut p.path,
             Shaped::Rail(p) => &mut p.path,
             Shaped::Walk(p) => &mut p.path,
         }
     }
     /// A path keeps its first point at the block's origin.
     fn starts_at_origin(&self) -> bool {
-        matches!(self, Shaped::Curtain(_) | Shaped::Rail(_) | Shaped::Walk(_))
+        matches!(self, Shaped::Curtain(_) | Shaped::Fence(_) | Shaped::Rail(_) | Shaped::Walk(_))
     }
     /// A room's first two grips are its point and its label: its vertices come after.
     fn first_vertex_grip(&self) -> usize {
@@ -104,9 +107,16 @@ impl crate::Drawing {
             return self.move_insert_to(h, i.insert.xy() + d);
         }
         let Some(local) = world_to_block(&i, to) else { return Ok(false) };
-        let pts = shaped.points();
-        let Some(v) = pts.get_mut(index - first) else { return Ok(false) };
+        // A path that comes back to its first point stays closed: both ends move.
+        let is_path = shaped.starts_at_origin();
+        let (k, pts) = (index - first, shaped.points());
+        let last = pts.len().saturating_sub(1);
+        let closed = is_path && last > 2 && pts[0].near(pts[last], 1e-9);
+        let Some(v) = pts.get_mut(k) else { return Ok(false) };
         *v = local;
+        if closed && (k == 0 || k == last) {
+            (pts[0], pts[last]) = (local, local);
+        }
         // A path's first point stays at the block's origin: the reference moves to it instead.
         let mut insert = i.insert.xy();
         if shaped.starts_at_origin() {
@@ -133,6 +143,7 @@ impl crate::Drawing {
             Shaped::PipeRiser(p) => self.regenerate_pipe_riser(h, p),
             Shaped::Space(p) => self.regenerate_space(h, p),
             Shaped::Curtain(p) => self.regenerate_curtain(h, p),
+            Shaped::Fence(p) => self.regenerate_fence(h, p),
             Shaped::Rail(p) => self.regenerate_rail(h, p),
             Shaped::Walk(p) => self.regenerate_walkway(h, p),
         };

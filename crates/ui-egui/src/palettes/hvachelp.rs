@@ -412,6 +412,26 @@ const HELPS: &[Help] = &[
         figures: &[("", curtain_wall)],
     },
     Help {
+        id: "Fence",
+        steps: &[
+            "Kind chooses a ready model: mesh panels, soft mesh, aluminium slats, wooden boards, composite, or a low wall with piers. Height sets its height.",
+            "Click the corners of the fence, then press Enter; Close brings it back to the first point.",
+            "In Properties change what fills it, its material and its colours, the posts, the concrete plank or the low wall.",
+            "Rise says how much higher the ground is at the last point: the fence follows it or goes in steps.",
+            "The posts, panels, slats, rails, metres of base and gates are counted in the Structure Takeoff.",
+        ],
+        figures: &[("", fence)],
+    },
+    Help {
+        id: "Fence Gate",
+        steps: &[
+            "Click on the fence where the gate goes: its two posts are added.",
+            "Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.",
+            "In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.",
+        ],
+        figures: &[("", fence)],
+    },
+    Help {
         id: "Pergola",
         steps: &[
             "Click the two ends of its side along the building, then a point on its far side.",
@@ -1290,7 +1310,7 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_help_window_that_draws_and_closes() {
-        assert_eq!(HELPS.len(), 86);
+        assert_eq!(HELPS.len(), 88);
         for help in HELPS {
             let mut h = Harness::builder().with_size(vec2(700.0, 500.0)).build_ui(|ui| {
                 show(ui.ctx());
@@ -1710,6 +1730,21 @@ fn curtain_wall(p: &Painter, r: Rect) {
         p.line_segment([pos2(x, a.y - 9.0), pos2(x, a.y + 9.0)], Stroke::new(1.6, FRAME));
     }
     text(p, at(0.3, 0.8), "mullion every 1500 mm", GREY);
+}
+
+fn fence(p: &Painter, r: Rect) {
+    let at = fx(r);
+    for x in [0.08, 0.32, 0.56, 0.72, 0.94] {
+        p.rect_filled(Rect::from_center_size(at(x, 0.6), vec2(7.0, 7.0)), 0.0, FRAME);
+    }
+    for (a, b) in [(0.08, 0.32), (0.32, 0.56), (0.72, 0.94)] {
+        p.line_segment([at(a, 0.6), at(b, 0.6)], Stroke::new(2.5, GREY));
+    }
+    // The leaf open and its way.
+    p.line_segment([at(0.56, 0.6), at(0.56, 0.22)], Stroke::new(2.5, ZONE));
+    let way: Vec<_> =
+        (0..=8u8).map(|k| f32::from(k) * std::f32::consts::FRAC_PI_2 / 8.0).map(|t| at(0.56 + 0.16 * t.sin(), 0.6 - 0.38 * t.cos())).collect();
+    p.add(egui::Shape::line(way, Stroke::new(1.0, ZONE)));
 }
 
 fn pergola(p: &Painter, r: Rect) {
@@ -2336,6 +2371,8 @@ mod coverage_tests {
             "Railing Opening",
             "Title Block",
             "Curtain Wall",
+            "Fence",
+            "Fence Gate",
             "Pergola",
             "Roof",
             "Soffit",

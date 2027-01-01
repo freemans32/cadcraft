@@ -948,3 +948,46 @@ fn walkwayadd_draws_by_the_outline_or_by_the_middle_line_and_keeps_the_choice() 
     s.cmdline("walkwayadd").unwrap();
     assert!(s.prompt_text().contains("Outline"), "the middle line is still the way: {}", s.prompt_text());
 }
+
+#[test]
+fn a_fence_is_drawn_with_its_gate_changed_and_counted() {
+    use cadcraft_doc::fence_of;
+    let mut s = metric();
+    // Typed: the kind, the height, three corners, closed.
+    for t in ["fenceadd", "kind", "boards", "height", "1600", "0,0", "10000,0", "10000,8000", "close"] {
+        s.cmdline(t).unwrap();
+    }
+    let h = s.doc().unwrap().model.iter().find(|e| fence_of(e).is_some()).map(|e| e.handle).expect("a fence");
+    let fence = |s: &Session| fence_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
+    let f = fence(&s);
+    assert_eq!((f.infill.id(), f.height_mm, f.path.len()), ("boards", 1600.0, 4));
+    // A gate clicked near a corner keeps off it; a second one in the same place is refused, and the fence stays as it was.
+    let gate = json!({"at": [9900, 100], "kind": "double", "width": 3000});
+    assert_eq!(s.execute("fencegate", &gate).unwrap()["gates"], json!(1));
+    assert!(s.execute("fencegate", &gate).is_err());
+    assert_eq!(fence(&s).gates.len(), 1);
+    // The first corner moved by its grip: the fence stays closed.
+    assert!(s.doc_mut().unwrap().stretch_outline_grip(h, 1, Vec2::new(-1000.0, -1000.0)).unwrap());
+    let f = fence(&s);
+    assert!(f.path[0].near(f.path[3], 1e-6) && f.length_mm() > 30_000.0);
+    s.execute("fenceedit", &json!({"handle": h.hex(), "model": "wall", "rise": 800, "colour": "#AA5500"})).unwrap();
+    let f = fence(&s);
+    assert!(f.gates.len() == 1 && f.base.id() == "wall" && f.colour == "#aa5500" && (f.rise_mm() - 800.0).abs() < 1e-6);
+    for bad in [
+        json!({"infill": "gold"}),
+        json!({"colour": "red"}),
+        json!({"ground": [0]}),
+        json!({"gates": [{"at": -5000}]}),
+        json!({"height": 1e9}),
+        json!({"model": 3}),
+    ] {
+        let mut b = bad.clone();
+        b["handle"] = json!(h.hex());
+        assert!(s.execute("fenceedit", &b).is_err(), "{bad}");
+    }
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    let of = |item: &str| t["metalwork"].as_array().unwrap().iter().filter(|l| l["object"] == "Fence" && l["item"] == item).count();
+    for item in ["Masonry piers", "Post cap", "Low wall", "Horizontal slat", "Frame of a gate", "Swing gate, two leaves"] {
+        assert!(of(item) > 0, "{item}: {t}");
+    }
+}

@@ -2546,3 +2546,14 @@ menu	View	视图
 	The Height option sets its height; Attached fixes it to the building, without posts on that side.	“高度”选项设置其高度；“附着”将其固定在建筑上，该侧不设立柱。
 	In Properties type its sizes, those of the posts and blades, and how far the blades are open.	在“特性”中输入其尺寸、立柱和叶片的尺寸以及叶片的开启角度。
 	Model Library	模型库
+	Fence	围栏
+	Edit Fence	编辑围栏
+	Fence Gate	围栏门
+	Kind chooses a ready model: mesh panels, soft mesh, aluminium slats, wooden boards, composite, or a low wall with piers. Height sets its height.	“类型”选择现成样式：网片、软网、铝条、木板、复合材料或带柱矮墙。“高度”设置其高度。
+	Click the corners of the fence, then press Enter; Close brings it back to the first point.	依次单击围栏的转角，然后按 Enter；“闭合”回到第一点。
+	In Properties change what fills it, its material and its colours, the posts, the concrete plank or the low wall.	在“特性”中更改填充、材料和颜色、立柱、混凝土板或矮墙。
+	Rise says how much higher the ground is at the last point: the fence follows it or goes in steps.	“高差”表示最后一点的地面高出多少：围栏随坡或分级布置。
+	The posts, panels, slats, rails, metres of base and gates are counted in the Structure Takeoff.	立柱、网片、板条、横梁、基座长度和门均计入结构工程量。
+	Click on the fence where the gate goes: its two posts are added.	在围栏上单击门的位置：会自动添加两根立柱。
+	Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.	“类型”可选单扇、双扇平开或推拉；“宽度”设置宽度；“不透明”以实心板填充。
+	In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.	选中围栏后，可在“特性”中更改开启侧和铰链，或将门移除。

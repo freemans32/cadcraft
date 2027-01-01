@@ -766,6 +766,21 @@ pub(super) fn design_layer_color(name: &str) -> Option<cadcraft_color::Color> {
     }
 }
 
+/// How far `at` is from `path`, and how far along it the nearest point is.
+pub(super) fn place_along(path: &[Vec2], at: Vec2) -> Option<(f64, f64)> {
+    let (mut best, mut before) = (None, 0.0);
+    for w in path.windows(2) {
+        let (d, len) = (w[1] - w[0], w[0].dist(w[1]));
+        let t = if len > 1e-12 { ((at - w[0]).dot(d) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+        let away = at.dist(w[0] + d * t);
+        if best.is_none_or(|(b, _)| away < b) {
+            best = Some((away, before + len * t));
+        }
+        before += len;
+    }
+    best
+}
+
 impl crate::Drawing {
     /// The outline of space `h` (a room of the HVAC tab) in the drawing's coordinates.
     pub fn space_outline_world(&self, h: crate::Handle) -> Option<Vec<Vec2>> {
@@ -893,17 +908,7 @@ impl crate::Drawing {
         let e = self.entity(h)?;
         let (EntityKind::Insert(i), Some(p)) = (&e.kind, rail_of(e)) else { return None };
         let local = world_to_block(i, at)?;
-        let (mut best, mut before) = (None, 0.0);
-        for w in p.path.windows(2) {
-            let (d, len) = (w[1] - w[0], w[0].dist(w[1]));
-            let t = if len > 1e-12 { ((local - w[0]).dot(d) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
-            let away = local.dist(w[0] + d * t);
-            if best.is_none_or(|(b, _)| away < b) {
-                best = Some((away, before + len * t));
-            }
-            before += len;
-        }
-        best.map(|(a, s)| (a * p.units.mm_per_unit, s * p.units.mm_per_unit))
+        place_along(&p.path, local).map(|(a, s)| (a * p.units.mm_per_unit, s * p.units.mm_per_unit))
     }
 
     /// Adds a railing along `path` (drawing coordinates).

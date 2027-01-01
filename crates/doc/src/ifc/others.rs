@@ -174,6 +174,9 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
         cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.TRUSS.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::curtain_of(e) {
         curtain(cx, &p, h, layer, &|v| mm(v / p.units.mm_per_unit))
+    } else if let Some(p) = crate::fence_of(e) {
+        let solids = fence(cx, &p, i);
+        cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::pergola_of(e) {
         // Its own coordinates are millimetres, those of the building's file; a mirrored one has its depth on the other side.
         let flip = |v: Vec2| Vec2::new(v.x * i.scale.x.signum(), v.y * i.scale.y.signum());
@@ -296,6 +299,27 @@ fn curtain(cx: &mut Ctx, p: &crate::CurtainParams, h: Handle, layer: &str, at: &
         .collect();
     cx.parts_of(whole, h, layer, &parts);
     Some(whole)
+}
+
+/// The posts and the pieces of a fence; a mesh is a plate as thick as its wire, without its privacy slats one by one.
+fn fence(cx: &mut Ctx, p: &crate::FenceParams, i: &crate::Insert) -> Vec<usize> {
+    use crate::ventilation::FencePart;
+    let (sx, sy) = (i.scale.x.signum(), i.scale.y.signum());
+    let flip = |v: Vec2| Vec2::new(v.x * sx, v.y * sy);
+    let w = p.build();
+    let mut solids = Vec::new();
+    for q in &w.posts {
+        solids.extend(cx.boxed(flip(q.at), flip(q.dir).angle(), q.side_mm, q.side_mm, q.foot_mm, q.top_mm - q.foot_mm));
+    }
+    let plates = w.plates.iter().filter(|q| q.part != FencePart::PrivacySlat).map(|q| (q.a, q.b, q.low_mm, q.high_mm, q.thick_mm));
+    for (a, b, low, high, thick) in plates.chain(w.meshes.iter().map(|m| (m.a, m.b, m.low_mm, m.high_mm, m.wire_mm))) {
+        let (a, b) = (flip(a), flip(b));
+        // The face on the right of the way from `a` to `b`, the thickness behind it.
+        let out = (b - a).normalized().perp() * (-thick / 2.0);
+        let (a, b) = (a + out, b + out);
+        solids.extend(cx.s.plate_in_space(&[a.to3(low[0]), b.to3(low[1]), b.to3(high[1]), a.to3(high[0])], &[], thick));
+    }
+    solids
 }
 
 /// The section of a sheet `thick` mm thick bent along `line`.
