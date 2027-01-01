@@ -183,3 +183,45 @@ fn a_partition_between_two_cold_rooms_has_no_corner_outside() {
     assert!((of("no. 1") - 8.0 * 2.5).abs() < 0.02, "{t}");
     assert!((of("Outside") - 4.0 * 2.5).abs() < 0.02, "{t}");
 }
+
+#[test]
+fn slabs_drawn_by_hand_with_the_styles_of_a_cold_room_are_its_ceiling_and_its_floor() {
+    let mut s = Session::new();
+    *s.doc_mut().unwrap() = Drawing::new_metric();
+    let inside = json!([[0, 0], [4000, 0], [4000, 3000], [0, 3000]]);
+    let axis = json!([[-50, -50], [4050, -50], [4050, 3050], [-50, 3050]]);
+    s.execute(
+        "walladd",
+        &json!({ "points": axis, "closed": true, "height": 2700, "justification": "center", "style": "Cold room panel, polyurethane" }),
+    )
+    .unwrap();
+    // The ceiling is a plain slab first, the floor has its style from the start.
+    let ceiling = s.execute("slabadd", &json!({ "points": inside })).unwrap()["handle"].clone();
+    s.execute("slabadd", &json!({ "points": inside, "style": "Cold room floor panel" })).unwrap();
+    s.execute("slabedit", &json!({ "handle": ceiling, "style": "Cold room ceiling panel" })).unwrap();
+    let top = |s: &Session, h: &serde_json::Value| {
+        let h = cadcraft_doc::Handle::parse_hex(h.as_str().unwrap()).unwrap();
+        slab_of(s.doc().unwrap().entity(h).unwrap()).unwrap().elevation_mm
+    };
+    // It stands on the walls, and stays where it is put.
+    assert!((top(&s, &ceiling) - 2800.0).abs() < 1e-6, "{}", top(&s, &ceiling));
+    let low = s.execute("slabadd", &json!({ "points": inside, "style": "Cold room ceiling panel", "elevation": 0 })).unwrap()["handle"].clone();
+    assert_eq!(top(&s, &low), 0.0);
+    s.execute("erase", &json!({ "handles": [low] })).unwrap();
+    let room = s.execute("spaceadd", &json!({ "points": inside, "name": "CF" })).unwrap()["handle"].clone();
+    let count = |s: &mut Session, name: &str| {
+        let t = s.execute("structtakeoff", &json!({})).unwrap();
+        t["panelParts"].as_array().unwrap().iter().filter(|q| q["part"] == name).map(|q| q["count"].as_u64().unwrap()).sum::<u64>()
+    };
+    let (up, down) = (count(&mut s, "Ceiling panel"), count(&mut s, "Floor panel"));
+    assert!(up > 0 && down > 0, "{up} {down}");
+    assert_eq!(count(&mut s, "Corner shell"), 4, "the corners under the ceiling");
+    // The sizing reads the floor: less comes in than through a bare one.
+    let power = |s: &mut Session, p: serde_json::Value| s.execute("coldroom", &p).unwrap()["powerKw"].as_f64().unwrap();
+    assert!(power(&mut s, json!({ "room": room, "inside": -20 })) < power(&mut s, json!({ "room": room, "inside": -20, "floorPanel": null })));
+    // Laid by the button after that: the same two, not two more.
+    s.execute("coldroompanels", &json!({ "room": room, "floorPanel": 100 })).unwrap();
+    assert_eq!((count(&mut s, "Ceiling panel"), count(&mut s, "Floor panel")), (up, down));
+    s.execute("slabedit", &json!({ "handle": ceiling, "panelWidth": 600 })).unwrap();
+    assert!(count(&mut s, "Ceiling panel") > up);
+}

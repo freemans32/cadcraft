@@ -12,7 +12,7 @@ const PANELS: &str = "coldroompanels";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Cold Room", run).menu(&["Draw", "HVAC", "Cold Room"]).params(
-        "{room? (a space's handle: its area, its walls and, when it is given, its height) | length? + width? (m), height? (m, default 2.5), inside? (°C, default 2), \
+        "{room? (a space's handle: its area, its walls, its height when it is given, and the ceiling and floor panels drawn there) | length? + width? (m), height? (m, default 2.5), inside? (°C, default 2), \
          around? (the air around the room and at its door, °C, default 25), aroundHumidity? (%, default 60), outdoor? (the warmest air at the condensing unit, °C, default 35), \
          panel? (mm, default 100), foam?: polyurethane|polystyrene, floorPanel? (mm; none: a bare slab on the ground), goods?: meat|fish|fruitAndVegetables, \
          goodsPerDay? (kg, default 0), goodsTemp? (°C as they come in, default 10, or 3 K over a freezer's), stored? (kg kept: fruit and vegetables breathe), \
@@ -98,9 +98,13 @@ fn asked(s: &Session, p: &Value) -> Result<ColdRoom> {
         r.around_rh = x / 100.0;
     }
     r.goods_c = number(p, "goodsTemp")?.unwrap_or_else(|| r.usual_goods_c());
-    r.floor_mm = number(p, "floorPanel")?;
+    if p.get("floorPanel").is_some() {
+        r.floor_mm = number(p, "floorPanel")?;
+    }
     r.difference_k = number(p, "difference")?;
-    r.panel_core = foam(CMD, p)?;
+    if p.get("foam").is_some() {
+        r.panel_core = foam(CMD, p)?;
+    }
     if let Some(t) = str_param(p, "goods") {
         r.goods = ColdGoods::parse(t).ok_or_else(|| bad(CMD, "`goods` is meat, fish or fruitAndVegetables"))?;
     }

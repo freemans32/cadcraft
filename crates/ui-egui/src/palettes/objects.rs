@@ -1264,8 +1264,9 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
         let over = ss.iter().map(|p| Some(p.overhang_mm)).collect();
         elec_number(ui, ("slabedit", "Overhang (mm)", "overhang", false), &ids, over, bad, &mut action);
     }
-    // A ceiling of sandwich panels: how they are laid.
-    if ss.iter().all(|p| p.kind == cadcraft_doc::SlabKind::Roof && p.style.as_ref().is_some_and(|s| cadcraft_doc::ColdPanel::of(s).is_some())) {
+    // A ceiling or a floor of sandwich panels: how they are laid.
+    let ceilings = ss.iter().all(cadcraft_doc::SlabParams::is_panel_ceiling);
+    if ceilings || ss.iter().all(cadcraft_doc::SlabParams::is_panel_floor) {
         type Get = fn(cadcraft_doc::PanelLayout) -> f64;
         let numbers: [(&str, &str, Get); 5] = [
             ("Panel width (mm)", "panelWidth", |q| q.width_mm),
@@ -1274,8 +1275,10 @@ fn slab_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], ss: &[SlabParams
             ("Shift of the first panel (mm)", "panelShift", |q| q.shift_mm),
             ("Between the hangers (mm)", "hangerSpacing", |q| q.hanger_mm),
         ];
-        for (label, key, get) in numbers {
-            elec_number(ui, ("slabedit", label, key, false), &ids, ss.iter().map(|p| p.panels.map(get)).collect(), bad, &mut action);
+        // A floor has no hangers.
+        for (label, key, get) in numbers.into_iter().take(if ceilings { 5 } else { 4 }) {
+            let now = ss.iter().map(|p| Some(get(p.panels.unwrap_or_else(|| cadcraft_doc::PanelLayout::over(&p.outline)))));
+            elec_number(ui, ("slabedit", label, key, false), &ids, now.collect(), bad, &mut action);
         }
         if let [p] = ss
             && let Some(laid) = p.laid_panels()

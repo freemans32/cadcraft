@@ -207,7 +207,7 @@ fn an_insulated_ceiling_under_a_roof_is_what_the_room_loses_through() {
 }
 
 #[test]
-fn a_cold_room_ceiling_is_a_roof_slab_and_the_takeoff_says_what_it_misses() {
+fn a_cold_room_ceiling_is_a_roof_slab_and_is_counted_whatever_its_kind() {
     let mut s = session();
     let slab = |s: &mut Session, more: Value| {
         let mut p = json!({"points": rect(0.0, 0.0, 4000.0, 3000.0), "style": "Cold room ceiling panel"});
@@ -216,10 +216,14 @@ fn a_cold_room_ceiling_is_a_roof_slab_and_the_takeoff_says_what_it_misses() {
         slab_of(s.doc().unwrap().entity(at(&r)).unwrap()).unwrap().kind
     };
     assert_eq!(slab(&mut s, json!({})), cadcraft_doc::SlabKind::Roof);
-    let notes = |s: &mut Session| s.execute("structtakeoff", &json!({})).unwrap()["panelNotes"].as_array().map_or(0, Vec::len);
-    assert_eq!(notes(&mut s), 0);
+    let count = |s: &mut Session| {
+        let t = s.execute("structtakeoff", &json!({})).unwrap();
+        t["panelParts"].as_array().into_iter().flatten().find(|q| q["part"] == "Ceiling panel").map_or(0, |q| q["count"].as_u64().unwrap())
+    };
+    let one = count(&mut s);
+    assert!(one > 0);
     assert_eq!(slab(&mut s, json!({"kind": "floor"})), cadcraft_doc::SlabKind::Floor);
-    assert_eq!(notes(&mut s), 1);
+    assert_eq!(count(&mut s), 2 * one);
 }
 
 #[test]

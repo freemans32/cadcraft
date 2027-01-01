@@ -1,6 +1,6 @@
 //! What puts the sandwich panels of cold rooms together, counted from the plan: the U channels the walls stand in, the angles inside the corners with the
 //! cover clipped on them, the shells where three of them meet, the skirting, the angles outside the corners, and the panels of the ceiling with the Ts that
-//! carry them. Lengths as laid, nothing added for the cuts.
+//! carry them, and those of the floor. Lengths as laid, nothing added for the cuts.
 //!
 //! The panels of a ceiling span 6 m at the most by default, what makers' sheets give for 100 mm (5.50 m for 80 mm); no sheet read gives the distance between
 //! the hangers of a T: 1.20 m to start with. Both are changed on the ceiling.
@@ -9,7 +9,7 @@ use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
 use serde::{Deserialize, Serialize};
 
 use super::arch_takeoff::path_length;
-use super::{CeilingParams, HvacUnits, SlabKind, SlabParams, invalid, middle_of, slab_of};
+use super::{CeilingParams, HvacUnits, SlabParams, invalid, middle_of, slab_of};
 use crate::{ColdPanel, Drawing, EntityKind, OpeningKind, Result, wall_of};
 
 /// How far a room's outline may be from the face of its walls, mm.
@@ -104,7 +104,7 @@ pub struct PanelPart {
 }
 
 /// The parts, in the order they are put up.
-pub const PANEL_PARTS: [&str; 9] = [
+pub const PANEL_PARTS: [&str; 10] = [
     "Floor U channel",
     "Skirting",
     "Inside corner angle (no. 1)",
@@ -114,6 +114,7 @@ pub const PANEL_PARTS: [&str; 9] = [
     "Ceiling panel",
     "Ceiling T",
     "Hanger of a ceiling T",
+    "Floor panel",
 ];
 /// Their places in it.
 const CHANNEL: usize = 0;
@@ -125,6 +126,7 @@ const OUTSIDE: usize = 5;
 const PANEL: usize = 6;
 const TEE: usize = 7;
 const HANGER: usize = 8;
+const FLOOR: usize = 9;
 
 #[derive(Default)]
 struct Parts(std::collections::BTreeMap<(usize, u64), (usize, f64)>);
@@ -249,6 +251,32 @@ fn seen_outside(s: &Side, next: &Side, all: &[&Vec<Vec2>]) -> bool {
 }
 
 impl Drawing {
+    /// The ceiling (or the floor) of sandwich panels drawn over `middle` on `storey`.
+    pub fn panel_slab_at(&self, middle: Vec2, on: u64, ceiling: bool) -> Option<(crate::Handle, SlabParams)> {
+        self.model.iter().filter(|e| crate::storey_key(&e.common.xdata) == on).find_map(|e| {
+            let p = slab_of(e).filter(|p| if ceiling { p.is_panel_ceiling() } else { p.is_panel_floor() })?;
+            self.slab_contains(e.handle, &[middle]).then_some((e.handle, p))
+        })
+    }
+
+    /// How high the underside of a ceiling over `outline` is, mm: the height of the room it covers, else of the cold room walls it stands on.
+    pub fn panel_ceiling_height_mm(&self, outline: &[Vec2], on: u64) -> Option<f64> {
+        let middle = middle_of(outline)?;
+        let here = || self.model.iter().filter(|e| !crate::storeys_apart(crate::storey_key(&e.common.xdata), on));
+        let room = here().find_map(|e| {
+            let (p, room) = self.space_outline(e.handle)?;
+            p.options.ceiling_height_m.filter(|_| point_in_polygon(&room, middle)).map(|h| h * 1000.0)
+        });
+        let around = cadcraft_geom::Bounds2::from_points(outline.iter().copied());
+        let walls = here().filter_map(|e| {
+            let w = wall_of(e).filter(|w| ColdPanel::of(&w.style).is_some())?;
+            let reach = HvacUnits::of(self).to_units(w.style.thickness() + REACH_MM);
+            let near = crate::ifc::wall_quads(e).iter().flatten().any(|q| around.expand(reach).contains(*q));
+            near.then_some(w.height)
+        });
+        room.or_else(|| walls.max_by(f64::total_cmp))
+    }
+
     /// The parts that put together the sandwich panels of `space`: those of the walls, of the rooms most of whose walls are such panels, and of the
     /// ceilings.
     pub fn panel_parts(&self, space: &crate::Space) -> Vec<PanelPart> {
@@ -278,11 +306,12 @@ impl Drawing {
                 parts.add(CHANNEL, w.style.thickness(), 0, -p.width_mm);
             }
         }
-        let ceilings: Vec<(crate::Handle, u64, SlabParams)> = store
-            .iter()
-            .filter_map(|e| Some((e.handle, storey(e), slab_of(e)?)))
-            .filter(|(_, _, p)| p.kind == SlabKind::Roof && p.style.as_ref().is_some_and(|s| ColdPanel::of(s).is_some()))
-            .collect();
+        let panels: Vec<(crate::Handle, u64, SlabParams)> = store.iter().filter_map(|e| Some((e.handle, storey(e), slab_of(e)?))).collect();
+        let (ceilings, others): (Vec<_>, Vec<_>) = panels.into_iter().partition(|(_, _, p)| p.is_panel_ceiling());
+        for (_, _, p) in others.iter().filter(|(_, _, p)| p.is_panel_floor()) {
+            let Some(laid) = p.laid_panels() else { continue };
+            parts.add(FLOOR, p.thickness_mm, laid.count, laid.count as f64 * laid.length_mm);
+        }
         for (_, _, p) in &ceilings {
             let Some(laid) = p.laid_panels() else { continue };
             let tees: f64 = laid.tees.iter().map(|(a, b)| a.dist(*b)).sum();
@@ -309,7 +338,7 @@ impl Drawing {
         parts.list()
     }
 
-    /// Why some of `parts` are not counted: the rooms and the ceilings they are read from are not drawn as such.
+    /// Why some of `parts` are not counted: the rooms they are read from are not drawn as such.
     pub fn panel_notes(&self, space: &crate::Space, parts: &[PanelPart]) -> Vec<String> {
         let Some(store) = self.space(space) else { return Vec::new() };
         let mut out = Vec::new();
@@ -317,12 +346,6 @@ impl Drawing {
             && !parts.iter().any(|p| p.part == PANEL_PARTS[SKIRTING])
         {
             out.push("Put a room (a space) in the cold room to count the skirtings and the corner angles.".into());
-        }
-        let floor = |p: &SlabParams| p.kind != SlabKind::Roof && p.style.as_ref().is_some_and(ColdPanel::for_ceiling);
-        if store.iter().any(|e| slab_of(e).is_some_and(|p| floor(&p))) {
-            out.push(
-                "A slab with a cold room ceiling panel is not a roof slab: change its kind in Properties to count its panels, Ts and hangers.".into(),
-            );
         }
         out
     }

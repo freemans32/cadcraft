@@ -136,6 +136,15 @@ fn for_ceiling(s: &Session, name: &str) -> bool {
     !name.is_empty() && s.doc().ok().and_then(|d| styles::named(d, name).ok()).is_some_and(|st| cadcraft_doc::ColdPanel::for_ceiling(&st))
 }
 
+/// Puts a ceiling of sandwich panels over the room or the walls below it, its thickness above them.
+fn raise_ceiling(d: &cadcraft_doc::Drawing, outline: &[Vec2], on: u64, p: &mut SlabParams) {
+    if p.is_panel_ceiling()
+        && let Some(under) = d.panel_ceiling_height_mm(outline, on)
+    {
+        p.elevation_mm = under + p.thickness_mm;
+    }
+}
+
 /// A new slab over `outline`, with the hatch scale of the drawing's patterns.
 fn new_slab(s: &Session, last: &SlabLastUsed, outline: Vec<Vec2>) -> Result<SlabParams> {
     let d = s.doc()?;
@@ -146,6 +155,10 @@ fn new_slab(s: &Session, last: &SlabLastUsed, outline: Vec<Vec2>) -> Result<Slab
     p.elevation_mm = last.elevation_mm;
     if !last.style.is_empty() {
         p.set_style(Some(styles::named(d, &last.style)?));
+    }
+    if last.elevation_mm == 0.0 {
+        let on = cadcraft_doc::storey_key(&s.current_common().xdata);
+        raise_ceiling(d, &p.outline.clone(), on, &mut p);
     }
     if last.kind == SlabKind::Roof {
         p.overhang_mm = last.overhang_mm;
@@ -202,6 +215,9 @@ fn run_slabadd(s: &mut Session, p: &Value) -> Result<Value> {
     }
     last.overhang_mm = overhang.unwrap_or(s.last_used.slab.overhang_mm);
     let mut slab = new_slab(s, &last, outline)?;
+    if p.get("elevation").is_some_and(Value::is_number) {
+        slab.elevation_mm = last.elevation_mm;
+    }
     if let Some(n) = str_param(p, "name") {
         slab.name = n.to_string();
     }
@@ -235,12 +251,9 @@ pub(super) fn lay_panel(
     let d = s.doc()?;
     // The drawing's own of that name, which the user may have changed.
     let style = d.slab_style(&style.name).cloned().unwrap_or(style);
-    let storey = d.entity(room).map(|e| cadcraft_doc::storey_key(&e.common.xdata));
-    let panel = |p: &SlabParams| p.kind == kind && p.style.as_ref().is_some_and(|st| cadcraft_doc::ColdPanel::of(st).is_some());
-    let there = d.model.iter().find(|e| {
-        slab_of(e).is_some_and(|p| panel(&p)) && Some(cadcraft_doc::storey_key(&e.common.xdata)) == storey && d.slab_contains(e.handle, &[middle])
-    });
-    if let Some((h, mut p)) = there.and_then(|e| Some((e.handle, slab_of(e)?))) {
+    let storey = d.entity(room).map_or(0, |e| cadcraft_doc::storey_key(&e.common.xdata));
+    if let Some((h, mut p)) = d.panel_slab_at(middle, storey, kind == SlabKind::Roof) {
+        p.kind = kind;
         p.elevation_mm = top_mm;
         p.set_style(Some(style.clone()));
         let d = s.doc_mut()?;
@@ -259,7 +272,7 @@ pub(super) fn lay_panel(
     Ok(add_slab(s, s.common_beside(room), p)?.0)
 }
 
-/// What `p` changes to the way the panels of the ceiling `sp` are laid.
+/// What `p` changes to the way the panels of the ceiling or the floor `sp` are laid.
 fn panel_layout(p: &Value, sp: &mut SlabParams) -> Result<()> {
     const CMD: &str = "slabedit";
     let mut q = sp.panels.unwrap_or_else(|| cadcraft_doc::PanelLayout::over(&sp.outline));
@@ -275,12 +288,13 @@ fn panel_layout(p: &Value, sp: &mut SlabParams) -> Result<()> {
             (*v, asked) = (x, true);
         }
     }
-    if asked && !is_panel_ceiling(sp) {
-        return Err(other("Only a ceiling of sandwich panels is laid out: a roof slab with their style."));
+    let panels = sp.is_panel_ceiling() || sp.is_panel_floor();
+    if asked && !panels {
+        return Err(other("Only a ceiling or a floor of sandwich panels is laid out: a slab with their style."));
     }
     if asked {
         sp.panels = Some(q);
-    } else if !is_panel_ceiling(sp) {
+    } else if !panels {
         sp.panels = None;
     }
     Ok(())
@@ -316,11 +330,6 @@ fn change_joists(cmd: &str, p: &Value, sp: &mut SlabParams) -> Result<()> {
     }
     sp.set_joists(now);
     Ok(())
-}
-
-/// Whether a slab is a ceiling of sandwich panels.
-fn is_panel_ceiling(p: &SlabParams) -> bool {
-    p.kind == SlabKind::Roof && p.style.as_ref().is_some_and(|s| cadcraft_doc::ColdPanel::of(s).is_some())
 }
 
 fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -382,6 +391,14 @@ fn run_slabedit(s: &mut Session, p: &Value) -> Result<Value> {
         }
         sp.overhang_mm = overhang.unwrap_or(sp.overhang_mm);
         sp.elevation_mm = elevation.unwrap_or(sp.elevation_mm);
+        // A slab on the ground given the style of a ceiling goes up to its place.
+        if style.is_some()
+            && elevation.is_none()
+            && sp.elevation_mm == 0.0
+            && let Some(e) = d.entity(*h)
+        {
+            raise_ceiling(d, &d.slab_outline_world(*h), cadcraft_doc::storey_key(&e.common.xdata), &mut sp);
+        }
         sp.slope_pct = slope.unwrap_or(sp.slope_pct);
         sp.slope_direction_deg = slope_direction.unwrap_or(sp.slope_direction_deg);
         panel_layout(p, &mut sp)?;
