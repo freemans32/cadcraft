@@ -357,6 +357,16 @@ impl Prompt {
             " or ["
         }
     }
+    /// The letters to type for a keyword, in capitals: its own capital-letter shortcut, or more of the word where another keyword of the prompt (`H` is
+    /// Height, so Hinge takes `HI`) or a way of selecting takes them.
+    pub fn letters(&self, keyword: &str) -> String {
+        let free = |t: &String| {
+            !(self.accept.select && matches!(t.as_str(), "ALL" | "L" | "LAST" | "P" | "PREVIOUS"))
+                && self.match_keyword(t).is_some_and(|k| k == keyword)
+        };
+        let starts = keyword.char_indices().skip(1).map(|(i, _)| keyword[..i].to_ascii_uppercase());
+        std::iter::once(shortcut(keyword)).chain(starts).find(free).unwrap_or_else(|| keyword.to_string())
+    }
     /// Match typed text against keywords: full word or the capitalised shortcut, case-insensitive.
     pub fn match_keyword(&self, text: &str) -> Option<String> {
         let t = text.trim();
@@ -386,12 +396,7 @@ impl Prompt {
 
     /// [`Prompt::match_keyword`] for text in ASCII lower case: as typed, or read as Latin keys.
     fn match_latin_keyword(&self, tl: &str) -> Option<String> {
-        let keys = self.keywords.iter().map(|k| {
-            let shortcut: String = k.chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect::<String>().to_ascii_lowercase();
-            let shortcut =
-                if shortcut.is_empty() { k.chars().next().map(|c| c.to_ascii_lowercase().to_string()).unwrap_or_default() } else { shortcut };
-            (k, k.to_ascii_lowercase(), shortcut)
-        });
+        let keys = self.keywords.iter().map(|k| (k, k.to_ascii_lowercase(), shortcut(k).to_ascii_lowercase()));
         // A whole keyword or its capital-letter shortcut wins over a prefix of another keyword
         // (`M` is Multiple, not a prefix of mEthod). A prefix reaches past the keyword's last
         // capital, as in AutoCAD: `L` is none of LAyer, LType, ltScale or LWeight (AutoCAD 2024's
@@ -402,6 +407,12 @@ impl Prompt {
             .or_else(|| keys.clone().find(|(k, kl, _)| tl.len() >= past_capitals(k) && kl.starts_with(tl)))
             .map(|(k, _, _)| k.clone())
     }
+}
+
+/// The capital letters and digits of a keyword, or its first letter when it has none.
+fn shortcut(keyword: &str) -> String {
+    let capitals: String = keyword.chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect();
+    if capitals.is_empty() { keyword.chars().take(1).collect::<String>().to_ascii_uppercase() } else { capitals }
 }
 
 /// An input to the active command.

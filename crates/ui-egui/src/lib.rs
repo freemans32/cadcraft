@@ -675,6 +675,7 @@ impl CadApp {
         session.lisp_by_frames(true);
         session.no_file_system = services.no_file_system;
         session.words = i18n::report;
+        session.option_words = i18n::typed_option;
         CadApp {
             system_languages: Vec::new(),
             system_animations: None,

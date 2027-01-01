@@ -1007,14 +1007,14 @@ impl PromptLayout {
             if i > 0 {
                 add("/".into(), t.text, None);
             }
-            add(keyword.clone(), t.cmd_keyword, Some(i));
+            add(crate::i18n::option_label(&pr, keyword, app.options.option_words), t.cmd_keyword, Some(i));
         }
         let mut tail = String::new();
         if !pr.keywords.is_empty() {
             tail.push(']');
         }
-        if let Some(d) = pr.default {
-            tail.push_str(&format!(" <{d}>"));
+        if let Some(d) = &pr.default {
+            tail.push_str(&format!(" <{}>", crate::i18n::option_default(&pr, d, app.options.option_words)));
         }
         tail.push_str(": ");
         add(tail, t.text, None);
@@ -1040,8 +1040,10 @@ impl PromptLayout {
                 if resp.hovered() || resp.has_focus() {
                     ui.painter().rect_filled(rect, 2.0, t.cmd_keyword_hover);
                 }
-                if resp.clicked() {
-                    pick_option(app, g.text().to_owned());
+                if resp.clicked()
+                    && let Some(k) = app.session.current_prompt().and_then(|p| p.keywords.get(*i).cloned())
+                {
+                    pick_option(app, k);
                 }
             }
             ui.painter().galley(at, g.clone(), t.text);
@@ -1318,6 +1320,35 @@ mod tests {
     use super::*;
     use cadcraft_engine::Session;
     use egui::{Event, PointerButton};
+
+    /// The word shown is not the keyword: a click sends the keyword, and so does the word when it is typed.
+    #[test]
+    fn a_french_option_is_clicked_or_typed_as_its_keyword() {
+        use egui::accesskit::Role;
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        crate::i18n::with_language("fr", || {
+            let mut app = CadApp::new(Session::new(), crate::Services::default());
+            app.session.cmdline("WALLADD").unwrap();
+            let prompt = app.session.current_prompt().unwrap();
+            let keyword = prompt.keywords.iter().find(|k| *k == "Height").unwrap();
+            let shown = crate::i18n::option_label(&prompt, keyword, app.options.option_words);
+            assert_ne!(&shown, keyword);
+            let mut h = Harness::builder()
+                .with_context_setup(crate::framework::install_headless)
+                .with_size(vec2(1600.0, 480.0))
+                .build_ui_state(|ui, app: &mut CadApp| show(app, ui, ui.max_rect()), app);
+            h.run_steps(3);
+            h.get_by_role_and_label(Role::Button, &shown).click();
+            h.run_steps(3);
+            let clicked = h.state().session.current_prompt().unwrap().message;
+            assert_ne!(clicked, prompt.message);
+            let mut app = CadApp::new(Session::new(), crate::Services::default());
+            app.session.cmdline("WALLADD").unwrap();
+            app.session.cmdline("hauteur").unwrap();
+            assert_eq!(app.session.current_prompt().unwrap().message, clicked);
+        });
+    }
 
     #[test]
     fn purge_options_wrap_inside_the_bar_and_click_like_typed_keywords() {

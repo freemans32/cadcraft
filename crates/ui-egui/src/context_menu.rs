@@ -307,7 +307,10 @@ pub fn command_entries(app: &CadApp) -> Option<Vec<Vec<Entry>>> {
     let mut groups = vec![vec![typed("Enter", ENTER.into()), typed("Cancel", CANCEL.into())]];
     let recent: Vec<Entry> = app.cmd.recent_input.iter().rev().take(RECENT).map(|t| typed(t, format!("{TYPE}{t}"))).collect();
     push(&mut groups, sub("Recent Input", recent).into_iter().collect());
-    push(&mut groups, prompt.keywords.iter().map(|k| typed(k, format!("{KEYWORD}{k}"))).collect());
+    push(
+        &mut groups,
+        prompt.keywords.iter().map(|k| typed(&crate::i18n::option_label(&prompt, k, app.options.option_words), format!("{KEYWORD}{k}"))).collect(),
+    );
     if cadcraft_engine::pointmod::accepts(&prompt) {
         let mut snaps = Vec::new();
         for g in snap_entries(app) {

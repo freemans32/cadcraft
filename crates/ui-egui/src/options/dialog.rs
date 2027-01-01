@@ -847,6 +847,28 @@ fn preferences(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>
         }
         ui.end_row();
 
+        // Shown by example, where the language has words for the options.
+        if crate::i18n::has_options() {
+            use super::OptionWords;
+            let caption = ui.label(crate::tl!("Command options"));
+            let sample = cadcraft_engine::Prompt::new("", cadcraft_engine::Accept::TEXT).kw(&["Kind"]);
+            let label = |w: OptionWords| crate::i18n::option_label(&sample, "Kind", w);
+            let mut words = app.options.option_words;
+            let combo = egui::ComboBox::from_id_salt("options_command_options").selected_text(label(words)).show_ui(ui, |ui| {
+                for w in OptionWords::ALL {
+                    ui.selectable_value(&mut words, w, label(w));
+                }
+            });
+            combo
+                .response
+                .labelled_by(caption.id)
+                .on_hover_text(crate::tl!("How the choices of a command are shown. The letters and the English words can always be typed."));
+            if words != app.options.option_words {
+                changes.insert("commandOptions".into(), json!(words.as_str()));
+            }
+            ui.end_row();
+        }
+
         let array_caption = ui.label(crate::tl!("Largest array"));
         let mut max = app.session.settings.maxarray;
         if ui

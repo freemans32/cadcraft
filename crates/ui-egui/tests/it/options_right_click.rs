@@ -66,7 +66,7 @@ fn right_click_settings_are_checked_and_survive_a_restart() {
     let r = a
         .run(
             "options",
-            json!({"rightClickDuration": 400, "rightClickDefault": "repeat", "rightClickEdit": "Repeat", "rightClickCommand": "menuWithOptions"}),
+            json!({"rightClickDuration": 400, "rightClickDefault": "repeat", "rightClickEdit": "Repeat", "rightClickCommand": "menuWithOptions", "commandOptions": "both"}),
         )
         .unwrap();
     assert_eq!((r["rightClickDuration"].clone(), r["rightClickEdit"].clone()), (json!(400), json!("repeat")));
@@ -80,12 +80,14 @@ fn right_click_settings_are_checked_and_survive_a_restart() {
         json!({"rightClickDuration": "long"}),
         json!({"rightClickDefault": "enter"}),
         json!({"rightClickEdit": 1}),
+        json!({"commandOptions": "french"}),
         json!({"rightClickCommand": "repeat", "PICKBOX": 9}),
     ] {
         assert!(a.run("options", bad.clone()).is_err(), "{bad}");
         assert_eq!(a.run("options", json!({})).unwrap(), before, "{bad} changed nothing");
     }
 
+    assert_ne!(a.options.option_words, app().options.option_words);
     let mut b = app();
     b.load_profile(&a.profile_json());
     assert_eq!(b.options, a.options);
