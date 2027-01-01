@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CADCraft 3D : tutoriels / tutorials</title>
+<style>
+:root{--paper:#eef1f3;--card:#fff;--ink:#17212b;--soft:#51606d;--line:#d3dae0;--act:#1463bf;--act-ink:#fff}
+@media (prefers-color-scheme:dark){:root{--paper:#13181d;--card:#1b2229;--ink:#e6ebf0;--soft:#a3b0bc;--line:#2e3841;--act:#5ea8f5;--act-ink:#0b1420}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 system-ui,"Segoe UI",Roboto,"Noto Sans",sans-serif;color:var(--ink);background:var(--paper)}
+h1,h2{font-family:"Bahnschrift","DIN Alternate","Barlow Semi Condensed","Roboto Condensed","Noto Sans Display Condensed","Arial Narrow",system-ui,sans-serif;line-height:1.15;margin:0;text-wrap:balance}
+main{max-width:1180px;margin:0 auto;padding:56px 24px 40px}
+h1{font-size:clamp(34px,5vw,48px)}
+header p{margin:10px 0 0;color:var(--soft);font-size:18px}
+ul{list-style:none;margin:36px 0 28px;padding:0;display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.card{display:flex;flex-direction:column;height:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;color:inherit;text-decoration:none;transition:transform .2s,box-shadow .2s}
+.card:hover,.card:focus-visible{transform:translateY(-4px);box-shadow:0 14px 30px #0003;outline:3px solid var(--act);outline-offset:0}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;border-bottom:1px solid var(--line)}
+.card div{padding:18px 20px 20px;display:flex;flex-direction:column;gap:8px;flex:1}
+h2{font-size:24px}
+.card p{margin:0;color:var(--soft);font-size:15px}
+.en{font-size:14px}
+.go{margin-top:auto;align-self:flex-start;background:var(--act);color:var(--act-ink);border-radius:8px;padding:9px 16px;font-weight:600}
+.tag{font-size:12.5px;border:1px solid var(--line);border-radius:20px;padding:1px 10px;color:var(--soft);vertical-align:middle;white-space:nowrap}
+footer{border-top:1px solid var(--line);padding-top:18px;color:var(--soft);font-size:15px}
+footer a{color:var(--act)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>CADCraft 3D</h1>
+  <p>Apprendre en dessinant, pas à pas. <span lang="en">Learn by drawing, step by step.</span></p>
+</header>
+<ul>
+<li><a class="card" href="tuto-projet-de-zero.html"><img alt="" src="{i1}"><div><h2>Un projet de zéro</h2><p>Un petit bureau, de la page vide à l'IFC : murs, réseaux, métré, toiture technique et abords.</p><p class="en" lang="en">A project from scratch: a small office, from a blank page to IFC.</p><span class="go">Commencer / Start</span></div></a></li>
+<li><a class="card" href="tuto-convertir-un-plan.html"><img alt="" src="{i2}"><div><h2>Convertir un plan existant <span class="tag">bêta / beta</span></h2><p>Un plan reçu en DWG ou DXF, fait de simples traits, devient un vrai projet.</p><p class="en" lang="en">Converting a received drawing into a real project.</p><span class="go">Commencer / Start</span></div></a></li>
+<li><a class="card" href="tuto-autres-ouvrages.html"><img alt="" src="{i3}"><div><h2>Autres ouvrages</h2><p>La charpente, le mur-rideau et la chambre froide.</p><p class="en" lang="en">Roof frame, curtain wall and cold room.</p><span class="go">Commencer / Start</span></div></a></li>
+</ul>
+<footer>Pour la conversion : <a href="plan-a-convertir.dwg" download>plan d'exercice (DWG)</a>. <span lang="en">Practice drawing for the conversion.</span></footer>
+</main>
+</body>
+</html>

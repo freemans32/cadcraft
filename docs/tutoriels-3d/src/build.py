@@ -28,3 +28,10 @@ three=re.sub(r'const ME="t1",PH=\[.*?\]\];','const ME="t3",PH=[["Charpente","Roo
 assert 'ME="t3"' in three
 if not (here.parent/"tuto-autres-ouvrages.html").exists(): (here.parent/"tuto-autres-ouvrages.html").write_text("const IMG={};\n")
 write("tuto-autres-ouvrages.html",three,images("tuto-autres-ouvrages.html",sys.argv[1],"charpente facade froid","1285x945+20+50"))
+# la page d'accueil : une carte par tutoriel, avec une de ses vues 3D en petit
+s=(here/"index.src.html").read_text()
+for slot,page,key in (("{i1}","tuto-projet-de-zero","abords"),("{i2}","tuto-convertir-un-plan","final"),("{i3}","tuto-autres-ouvrages","charpente")):
+    data=json.loads(re.search(r"const IMG=(\{.*?\});\n",(here.parent/f"{page}.html").read_text(),re.S).group(1))[key].split(",")[1]
+    small=subprocess.run(["magick","webp:-","-resize","640x480^","-gravity","center","-extent","640x480","-quality","80","webp:-"],input=base64.b64decode(data),capture_output=True,check=True).stdout
+    s=s.replace(slot,"data:image/webp;base64,"+base64.b64encode(small).decode())
+(here.parent/"index.html").write_text(s)
