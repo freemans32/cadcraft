@@ -69,7 +69,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                 ui.horizontal_wrapped(|ui| {
                     // Its own samples first. The interior floors list every texture: a roof drawn as a floor is found there.
                     let own = FINISHES.iter().filter(|f| f.places.contains(&place));
-                    let others = FINISHES.iter().filter(|f| place == Place::Floor && !f.places.contains(&place) && f.offered(place));
+                    let others = FINISHES.iter().filter(|f| matches!(place, Place::Floor | Place::Solid) && !f.places.contains(&place) && f.offered(place));
                     for f in own.chain(others) {
                         let k = of(f.name);
                         if tile(ui, k, crate::i18n::t(f.label), k == now) {

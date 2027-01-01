@@ -12,7 +12,7 @@ const CMD: &str = "finish";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec::new(CMD, "Finishes...", run).menu(&["Format", "Finishes..."]).params(
-        "{place: exteriorWall|interiorWall|roof|flatRoof|floor|exteriorFloor, finish: a name listed for that place (empty: back to the usual one), \
+        "{place: exteriorWall|interiorWall|roof|flatRoof|floor|exteriorFloor|solid, finish: a name listed for that place (empty: back to the usual one), \
          handles?: [objects] (default: the whole drawing, whose objects then keep none of their own)} → {finishes: {place: name}, changed}; \
          {sun: {month: 1..12, hour: 0..24, solar time} or null: the usual one} → {finishes, sun, changed}; \
          {} → {finishes, sun, choices: {place: [names]}}: what the building's surfaces are made of in the `realistic` 3D style, and its sun",
@@ -54,7 +54,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({ "finishes": names(s)?, "sun": sun_json(s)?, "choices": choices }));
     };
     let place = Place::parse(place)
-        .ok_or_else(|| bad(CMD, format!("unknown place `{place}`: exteriorWall, interiorWall, roof, flatRoof, floor or exteriorFloor")))?;
+        .ok_or_else(|| bad(CMD, format!("unknown place `{place}`: exteriorWall, interiorWall, roof, flatRoof, floor, exteriorFloor or solid")))?;
     let name = str_param(p, "finish").map(str::trim).ok_or_else(|| bad(CMD, "`finish` is required (empty: back to the usual one)"))?;
     let chosen = if name.is_empty() {
         None
@@ -116,5 +116,7 @@ mod tests {
         assert_eq!((r["changed"].as_u64(), on(&s)), (Some(1), None));
         s.execute("undo", &json!({})).unwrap();
         assert_eq!(on(&s), Some(of("brick")));
+        let solid = s.execute("box", &json!({"corner": [0, 0, 0], "length": 500, "width": 300, "height": 200})).unwrap();
+        s.execute("finish", &json!({"place": "solid", "finish": "galvanised", "handles": solid["handles"]})).unwrap();
     }
 }

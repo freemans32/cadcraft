@@ -8486,3 +8486,4 @@ echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b
 	3D Realistic Rendering	Rendu réaliste 3D
 	Performance draws no shadows and leaves coverings flat; Best makes the shadows finer.	« Rapide » ne dessine pas les ombres et laisse les couvertures plates ; « Maximale » affine les ombres.
 	Rendering Engine	Moteur de rendu
+	3D solids	Volumes 3D

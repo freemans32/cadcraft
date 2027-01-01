@@ -19,10 +19,12 @@ pub enum Place {
     FlatRoof,
     Floor,
     ExteriorFloor,
+    /// A free solid (box, extrusion, sphere…): without a finish it keeps its colour.
+    Solid,
 }
 
 impl Place {
-    pub const ALL: [Place; 6] = [Place::ExteriorWall, Place::InteriorWall, Place::Roof, Place::FlatRoof, Place::Floor, Place::ExteriorFloor];
+    pub const ALL: [Place; 7] = [Place::ExteriorWall, Place::InteriorWall, Place::Roof, Place::FlatRoof, Place::Floor, Place::ExteriorFloor, Place::Solid];
 
     /// The name commands take.
     pub fn name(self) -> &'static str {
@@ -33,6 +35,7 @@ impl Place {
             Place::FlatRoof => "flatRoof",
             Place::Floor => "floor",
             Place::ExteriorFloor => "exteriorFloor",
+            Place::Solid => "solid",
         }
     }
 
@@ -45,6 +48,7 @@ impl Place {
             Place::FlatRoof => "Flat roofs",
             Place::Floor => "Interior floors",
             Place::ExteriorFloor => "Exterior floors",
+            Place::Solid => "3D solids",
         }
     }
 
@@ -61,6 +65,7 @@ impl Place {
             Place::FlatRoof => "bitumen",
             Place::Floor => "oak",
             Place::ExteriorFloor => "paving",
+            Place::Solid => "",
         })
     }
 }
@@ -80,7 +85,7 @@ pub struct Finish {
     paint: fn(f32, f32) -> Dab,
 }
 
-use Place::{ExteriorFloor, ExteriorWall, FlatRoof, Floor, InteriorWall, Roof};
+use Place::{ExteriorFloor, ExteriorWall, FlatRoof, Floor, InteriorWall, Roof, Solid};
 
 /// Number `k` of the table is finish `k + 1`; 0 is none.
 pub static FINISHES: &[Finish] = &[
@@ -166,8 +171,8 @@ pub static FINISHES: &[Finish] = &[
     f("frame", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.88, 0.89, 0.90], 0.5)),
     f("casing", "", &[], (800.0, 800.0), 0.05, |u, v| grained([0.92, 0.92, 0.90], u, v, 0.008)),
     f("dark", "", &[], (500.0, 500.0), 0.0, |_, _| ([0.13, 0.14, 0.15], 0.5)),
-    f("galvanised", "", &[], (900.0, 900.0), 0.1, spangle),
-    f("copper", "", &[], (400.0, 400.0), 0.0, |u, v| grained([0.72, 0.43, 0.29], u, v, 0.03)),
+    f("galvanised", "Galvanised steel", &[Solid], (900.0, 900.0), 0.1, spangle),
+    f("copper", "Copper", &[Solid], (400.0, 400.0), 0.0, |u, v| grained([0.72, 0.43, 0.29], u, v, 0.03)),
     f("steel", "", &[], (400.0, 400.0), 0.0, |u, v| grained([0.50, 0.53, 0.56], u, v, 0.03)),
     f("coil", "", &[], (240.0, 240.0), 1.4, |u, v| ribs(u, v, 24.0, [0.45, 0.47, 0.48])),
     f("stamped", "", &[], (500.0, 500.0), 1.6, |u, v| ribs(u, v, 10.0, [0.95, 0.95, 0.94])),
@@ -236,7 +241,7 @@ const fn f(
 impl Finish {
     /// Whether it may be chosen for `place`: a floor, indoors or out, and a flat roof take any of those offered.
     pub fn offered(&self, place: Place) -> bool {
-        self.places.contains(&place) || (matches!(place, Floor | ExteriorFloor | FlatRoof) && !self.places.is_empty())
+        self.places.contains(&place) || (matches!(place, Floor | ExteriorFloor | FlatRoof | Solid) && !self.places.is_empty())
     }
 }
 
@@ -348,7 +353,7 @@ pub(crate) fn of_face(face: &str, place: Place, usual: u8) -> Option<u8> {
 }
 
 /// The finishes of a drawing where nothing else is chosen, in the order of [`Place::ALL`].
-pub fn defaults(d: &cadcraft_doc::Drawing) -> [u8; 6] {
+pub fn defaults(d: &cadcraft_doc::Drawing) -> [u8; 7] {
     Place::ALL
         .map(|p| d.finishes.iter().find(|(k, _)| Place::parse(k) == Some(p)).map(|(_, n)| of(n)).filter(|k| *k != 0).unwrap_or(p.default_finish()))
 }
@@ -714,7 +719,9 @@ mod tests {
             assert!(across(SIDE - 1) <= most + 6.0, "{}: a seam, {} against {most}", f.name, across(SIDE - 1));
             assert!(f.places.is_empty() || l.iter().any(|c| *c != l[0]), "{}", f.name);
         }
-        for p in Place::ALL {
+        // A free solid keeps its colour until a finish is chosen for it.
+        assert_eq!(Place::Solid.default_finish(), 0);
+        for p in Place::ALL.into_iter().filter(|p| *p != Place::Solid) {
             assert!(finish(p.default_finish()).is_some_and(|f| f.places.contains(&p)), "{p:?}");
             assert!(FINISHES.iter().filter(|f| f.places.contains(&p)).count() >= 4, "several to choose from: {p:?}");
         }

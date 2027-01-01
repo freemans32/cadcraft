@@ -222,7 +222,7 @@ impl Parts {
 
 /// What the drawing's surfaces are made of where an object says nothing, and what its walls leave outside, by floor.
 pub(crate) struct Looks {
-    finishes: [u8; 6],
+    finishes: [u8; 7],
     outside: HashMap<i64, Option<Grid>>,
     /// The straight pieces of the walls, by floor: the first and the last two corners are its faces.
     walls: HashMap<i64, Vec<[Vec2; 4]>>,
@@ -1141,6 +1141,8 @@ impl Scene {
                 true
             }
             EntityKind::PolyfaceMesh(m) => {
+                let was = self.brush;
+                self.brush = finish::chosen(&e.common.xdata, Place::Solid).unwrap_or(looks.usual(Place::Solid));
                 for f in &m.faces {
                     let Some(face) = m.face3d(f) else { continue };
                     let c = face.corners;
@@ -1154,6 +1156,7 @@ impl Scene {
                         }
                     }
                 }
+                self.brush = was;
                 true
             }
             EntityKind::Insert(i) => self.heated_floor(d, h, mm) || self.building(d, e, i, k, mm, looks),
