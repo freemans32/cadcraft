@@ -47,3 +47,7 @@ Un contrôle a été fait sur des tableaux publics de portées de pannes C24 : l
 - Au-dessus de 1000 m, les accumulations de neige et la glace en rive sont à étudier à part.
 - En fermettes, les plaques à dents sont choisies par leur fabricant.
 - En acier : le feu, les platines, les jarrets, les tiges d'ancrage, les massifs, le bardage et ses lisses ne sont pas calculés. Les boulons du portique sont une estimation.
+
+## Fenêtre de réglage
+
+Le « i » de Charpente ouvre une fenêtre : réglages à gauche ; à droite les modèles en images, l'objet en volume à tourner, son plan et le métré d'un petit exemple. Le bouton du bas lance l'outil avec ces réglages, gardés pour les suivants. Sans la fenêtre : `ROOFFRAMESETUP`. Les sections et le taux affichés sont ceux de l'exemple : chaque charpente posée est recalculée pour sa portée.

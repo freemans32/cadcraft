@@ -900,20 +900,26 @@ fn part_section(ui: &mut egui::Ui, sel: &[Handle], ps: &[PartParams], library: &
 }
 
 /// The Properties group of a ceiling grid: name, tile, turn, height of the underside, and what it counts.
-fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingParams, bad: &mut Option<String>) -> Action {
+pub(super) fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     group(ui, if c.lining.is_some() { "Soffit" } else { "Ceiling" });
-    elec_text(ui, "designedit", "Tag", "name", &ids, vec![c.name.clone()], &mut action);
+    if !sel.is_empty() {
+        elec_text(ui, "designedit", "Tag", "name", &ids, vec![c.name.clone()], &mut action);
+    }
     if let Some(f) = &c.lining {
         super::trimprops::finish_rows(ui, "designedit", &ids, f, bad, &mut action);
-        elec_number(ui, ("designedit", "Way of the boards (°)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+        if !sel.is_empty() {
+            elec_number(ui, ("designedit", "Way of the boards (°)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+        }
     } else {
         super::ceilprops::kind_row(ui, &ids, c, &mut action);
     }
     if c.tiled() {
         elec_text(ui, "designedit", "Tile (mm)", "tile", &ids, vec![format!("{:.0}x{:.0}", c.tile_x_mm, c.tile_y_mm)], &mut action);
-        elec_number(ui, ("designedit", "Grid angle (degrees)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+        if !sel.is_empty() {
+            elec_number(ui, ("designedit", "Grid angle (degrees)", "angle", false), &ids, vec![Some(c.angle_deg)], bad, &mut action);
+        }
     }
     elec_number(
         ui,
@@ -925,6 +931,9 @@ fn ceiling_section(ui: &mut egui::Ui, sel: &[Handle], c: &cadcraft_doc::CeilingP
     );
     if let Some(b) = &c.build {
         super::ceilprops::rows(ui, &ids, (c, b), bad, &mut action);
+    }
+    if sel.is_empty() {
+        return action;
     }
     let t = c.tiles();
     if c.tiled() {
@@ -959,12 +968,14 @@ fn stair_section(ui: &mut egui::Ui, sel: &[Handle], st: &cadcraft_doc::StairPara
 }
 
 /// The Properties group of a roof: kind, pitch, direction of the ridge, eaves height, with its areas, rise and ridge.
-fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams, bad: &mut Option<String>) -> Action {
+pub(super) fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     group(ui, "Roof");
     const CMD: &str = "roofedit";
-    elec_text(ui, CMD, "Tag", "name", &ids, vec![r.name.clone()], &mut action);
+    if !sel.is_empty() {
+        elec_text(ui, CMD, "Tag", "name", &ids, vec![r.name.clone()], &mut action);
+    }
     prop_row(ui, "Kind", |ui| {
         let items = [("shed", "Shed"), ("gable", "Gable"), ("hip", "Hip")];
         if let Some(k) = choice(ui, r.kind.name(), &items) {
@@ -973,14 +984,19 @@ fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams,
     });
     super::railprops::pitch_row(ui, (CMD, "Pitch", "pitch"), &ids, (r.pitch_deg, r.pitch_unit), &mut action);
     super::railprops::pick_row(ui, (CMD, "Pitch given in", "pitchUnit"), &ids, r.pitch_unit.label(), cadcraft_doc::PitchUnit::ALL, &mut action);
-    elec_number(ui, (CMD, "Ridge direction (°)", "angle", true), &ids, vec![Some(r.angle_deg)], bad, &mut action);
-    elec_number(ui, (CMD, "Eaves height (m)", "elevation", true), &ids, vec![Some(r.elevation_mm / 1000.0)], bad, &mut action);
+    // Before it is drawn, its first side and its walls are not known yet.
+    if !sel.is_empty() {
+        elec_number(ui, (CMD, "Ridge direction (°)", "angle", true), &ids, vec![Some(r.angle_deg)], bad, &mut action);
+        elec_number(ui, (CMD, "Eaves height (m)", "elevation", true), &ids, vec![Some(r.elevation_mm / 1000.0)], bad, &mut action);
+    }
     elec_number(ui, (CMD, "Overhang (mm)", "overhang", false), &ids, vec![Some(r.overhang_mm)], bad, &mut action);
-    let n = r.count();
-    prop_row(ui, "Plan area (m²)", |ui| read_only(ui, &format!("{:.2}", n.plan_m2)));
-    prop_row(ui, "Slope area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
-    lengths::shown(ui, "Rise (m)", n.rise_m * 1000.0);
-    lengths::shown(ui, "Ridge length (m)", n.ridge_m * 1000.0);
+    if !sel.is_empty() {
+        let n = r.count();
+        prop_row(ui, "Plan area (m²)", |ui| read_only(ui, &format!("{:.2}", n.plan_m2)));
+        prop_row(ui, "Slope area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
+        lengths::shown(ui, "Rise (m)", n.rise_m * 1000.0);
+        lengths::shown(ui, "Ridge length (m)", n.ridge_m * 1000.0);
+    }
     if let [h] = sel
         && ui.button(crate::tl!("Add a roof frame under it")).clicked()
     {

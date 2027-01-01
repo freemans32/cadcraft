@@ -45,6 +45,16 @@ pub fn specs() -> Vec<CommandSpec> {
                  → {handle, risers, riser (mm), run (mm), comfortable (Blondel: 2 riser + going within 600 to 650 mm)}",
             )
             .interactive(|s| Ok(Box::new(StairAddM::new(s)))),
+        CommandSpec::new("ceilingsetup", "Ceiling Settings", run_ceilingsetup).params(concat!(
+            "{tile? (\"600x600\"…, mm), elevation? (m), ",
+            super::ceiling::build_doc!(),
+            "}: what the next ceiling drawn by hand is → {}",
+        )),
+        CommandSpec::new("soffitsetup", "Soffit Settings", run_soffitsetup).params(concat!(
+            "{elevation? (m), ",
+            super::roofedge::soffit_doc!(),
+            "}: what the next soffit is → {}",
+        )),
         CommandSpec::new("designedit", "Edit Design Object", run_designedit).params(concat!(
             "{handle | handles: ceiling grids, stairs or railings, name?, elevation? (m; the rooms under a ceiling take it), showLabel?; ceiling: tile? (\"600x1200\"), angle? (degrees), and for a soffit soffitKind?, soffitColour?, soffitBoard?, soffitVent? as SOFFITADD, for a ceiling ",
             super::ceiling::build_doc!(),
@@ -71,8 +81,18 @@ pub struct DesignLastUsed {
     pub rail: cadcraft_doc::RailParams,
     pub fence: cadcraft_doc::FenceParams,
     pub pergola: cadcraft_doc::PergolaParams,
-    /// A curtain wall's height, mm.
-    pub curtain_height_mm: f64,
+    /// What the next walkway, crossover, platform (WALKWAYSETUP…) and way up (WALKWAYACCESSSETUP) drawn by hand are.
+    pub walkway: cadcraft_doc::WalkParams,
+    pub crossover: cadcraft_doc::WalkParams,
+    pub platform: cadcraft_doc::WalkParams,
+    pub access: cadcraft_doc::WalkAccess,
+    /// What the next curtain wall is (CURTAINSETUP), on a short façade for its picture.
+    pub curtain: cadcraft_doc::CurtainParams,
+    /// How far a casing traced goes under its ceiling and the room left round a duct boxed in (CEILINGCASINGSETUP), and the side of a hatch
+    /// (CEILINGHATCHSETUP), mm.
+    pub casing_drop_mm: f64,
+    pub casing_gap_mm: f64,
+    pub hatch_mm: f64,
     /// What the next gate is, and whether it keeps that look in a fence.
     pub gate: cadcraft_doc::GateSpec,
     pub gate_own_look: bool,
@@ -104,7 +124,14 @@ impl Default for DesignLastUsed {
             rail: cadcraft_doc::RailParams::new("G", sample_path(3600.0, 2400.0), Default::default()),
             fence: cadcraft_doc::FenceParams::new("CL", sample_path(5000.0, 2500.0), Default::default()),
             pergola: cadcraft_doc::PergolaParams::new("PG", 4000.0, 3000.0, Default::default()),
-            curtain_height_mm: 3000.0,
+            walkway: super::walkway::sample(cadcraft_doc::WalkKind::Walkway),
+            crossover: super::walkway::sample(cadcraft_doc::WalkKind::Crossover),
+            platform: super::walkway::sample(cadcraft_doc::WalkKind::Platform),
+            access: cadcraft_doc::WalkAccess::new(cadcraft_doc::AccessKind::Stair, "side1"),
+            curtain: super::curtain::sample(),
+            casing_drop_mm: 250.0,
+            casing_gap_mm: 50.0,
+            hatch_mm: 600.0,
             gate: cadcraft_doc::GateSpec::default(),
             gate_own_look: false,
             roof_pitch_deg: 30.0,
@@ -120,7 +147,7 @@ impl Default for DesignLastUsed {
 }
 
 /// A corner, mm: the path of an object shown before it is drawn.
-fn sample_path(long: f64, back: f64) -> Vec<Vec2> {
+pub(super) fn sample_path(long: f64, back: f64) -> Vec<Vec2> {
     vec![Vec2::ZERO, Vec2::new(long, 0.0), Vec2::new(long, back)]
 }
 
@@ -278,6 +305,58 @@ fn run_soffitadd(s: &mut Session, p: &Value) -> Result<Value> {
     let typed = p.get("elevation").is_some_and(|v| !v.is_null());
     let (h, t) = add_ceiling(s, c, typed)?;
     Ok(json!({ "handle": h.hex(), "areaM2": t.area_m2 }))
+}
+
+/// The next ceiling over an invented room, under a slab: millimetres. `built`: never tiles, as for what is only put in plasterboard.
+pub fn ceiling_sample(last: &DesignLastUsed, built: bool) -> CeilingParams {
+    let mut c = CeilingParams::new("FP", sample_room(4200.0, 3000.0), HvacUnits::default());
+    (c.tile_x_mm, c.tile_y_mm) = last.tile_mm;
+    c.elevation_mm = last.ceiling_mm;
+    c.build = last.ceiling.clone().or_else(|| built.then(cadcraft_doc::CeilingBuild::default));
+    if let Some(b) = &mut c.build {
+        b.above.support = cadcraft_doc::CeilingSupport::Concrete;
+        b.above.under_mm = Some(c.elevation_mm + b.insulation_mm + 350.0);
+    }
+    c.settle();
+    c
+}
+
+/// The next soffit, under an invented porch: millimetres.
+pub fn soffit_sample(last: &DesignLastUsed) -> CeilingParams {
+    let mut c = CeilingParams::new("SF", sample_room(3600.0, 1500.0), HvacUnits::default());
+    c.elevation_mm = last.ceiling_mm;
+    c.line_with(last.soffit.clone());
+    c
+}
+
+fn sample_room(long: f64, wide: f64) -> Vec<Vec2> {
+    vec![Vec2::ZERO, Vec2::new(long, 0.0), Vec2::new(long, wide), Vec2::new(0.0, wide)]
+}
+
+fn run_ceilingsetup(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "ceilingsetup";
+    let mut last = s.last_used.design.clone();
+    last.tile_mm = tile_param(CMD, p)?.unwrap_or(last.tile_mm);
+    last.ceiling_mm = number(CMD, p, "elevation")?.map_or(last.ceiling_mm, |m| m * 1000.0);
+    let mut tiled = ceiling_sample(&last, false);
+    (tiled.build, tiled.tile_x_mm, tiled.tile_y_mm) = (None, last.tile_mm.0, last.tile_mm.1);
+    tiled.validate().map_err(doc_err)?;
+    let mut c = ceiling_sample(&last, false);
+    super::ceiling::change_build(CMD, p, &mut c)?;
+    c.validate().map_err(doc_err)?;
+    last.ceiling = c.build.as_ref().map(super::ceiling::fresh).filter(|b| b.kind != cadcraft_doc::CeilingKind::Tiles);
+    s.last_used.design = last;
+    Ok(json!({}))
+}
+
+fn run_soffitsetup(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "soffitsetup";
+    let mut last = s.last_used.design.clone();
+    super::roofedge::change_finish(CMD, p, &mut last.soffit)?;
+    last.ceiling_mm = number(CMD, p, "elevation")?.map_or(last.ceiling_mm, |m| m * 1000.0);
+    soffit_sample(&last).validate().map_err(doc_err)?;
+    s.last_used.design = last;
+    Ok(json!({}))
 }
 
 fn add_stair(s: &mut Session, p: StairParams, at: Vec2, rotation: f64) -> Result<Handle> {

@@ -30,6 +30,11 @@ pub fn specs() -> Vec<CommandSpec> {
             super::roofedge::trim_doc!(),
             "} → {changed}; the roof frame the roof lies on takes its new shape",
         )),
+        CommandSpec::new("roofsetup", "Roof Settings", run_roofsetup).params(concat!(
+            "{kind?, pitch? (degrees, or a text such as \"35%\"), pitchUnit? (degrees or percent), overhang? (mm), ",
+            super::roofedge::trim_doc!(),
+            "}: what the next roof is → {}",
+        )),
     ]
 }
 
@@ -130,15 +135,50 @@ fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "handle": h.hex(), "planArea": n.plan_m2, "area": n.area_m2, "rise": n.rise_m, "ridge": n.ridge_m }))
 }
 
+/// The next roof, over an invented building: millimetres.
+pub fn roof_sample(last: &DesignLastUsed) -> RoofParams {
+    let (long, wide) = (9000.0, 7000.0);
+    let outline = vec![Vec2::ZERO, Vec2::new(long, 0.0), Vec2::new(long, wide), Vec2::new(0.0, wide)];
+    RoofParams {
+        kind: last.roof_kind,
+        pitch_deg: last.roof_pitch_deg,
+        pitch_unit: last.roof_pitch_unit,
+        overhang_mm: last.roof_overhang_mm,
+        trim: last.roof_trim.clone(),
+        ..RoofParams::new("T", outline, HvacUnits::default())
+    }
+}
+
+fn run_roofsetup(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut r = roof_sample(&s.last_used.design);
+    change("roofsetup", p, &mut r)?;
+    r.validate().map_err(doc_err)?;
+    if let Some(t) = &mut r.trim {
+        t.sides.clear();
+    }
+    let last = &mut s.last_used.design;
+    (last.roof_kind, last.roof_pitch_deg, last.roof_pitch_unit, last.roof_overhang_mm) = (r.kind, r.pitch_deg, r.pitch_unit, r.overhang_mm);
+    last.roof_trim = r.trim;
+    Ok(json!({}))
+}
+
+/// What `p` says of the shape of `r` and of what finishes its edges, the rest as it is.
+fn change(cmd: &str, p: &Value, r: &mut RoofParams) -> Result<()> {
+    r.kind = kind_param(cmd, p)?.unwrap_or(r.kind);
+    r.pitch_deg = pitch(cmd, p, "pitch", &mut r.pitch_unit)?.unwrap_or(r.pitch_deg);
+    r.angle_deg = number(cmd, p, "angle")?.unwrap_or(r.angle_deg);
+    r.elevation_mm = number(cmd, p, "elevation")?.map_or(r.elevation_mm, |m| m * 1000.0);
+    r.overhang_mm = number(cmd, p, "overhang")?.unwrap_or(r.overhang_mm);
+    super::roofedge::change_trim(cmd, p, r)?;
+    pitch_unit(cmd, p, &mut r.pitch_unit)
+}
+
 fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "roofedit";
     let hs = super::arch::handles_param(CMD, p)?;
     if hs.is_empty() || hs.len() > MAX_OBJECTS {
         return Err(bad(CMD, format!("select 1 to {MAX_OBJECTS} roofs")));
     }
-    let (kind, angle) = (kind_param(CMD, p)?, number(CMD, p, "angle")?);
-    let elevation = number(CMD, p, "elevation")?.map(|m| m * 1000.0);
-    let overhang = number(CMD, p, "overhang")?;
     let show = flag(CMD, p, "showLabel")?;
     let name = str_param(p, "name").map(|n| n.trim().to_string());
     let mut next: Vec<(Handle, RoofParams, RoofParams)> = Vec::with_capacity(hs.len());
@@ -146,17 +186,11 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
         let e = s.doc()?.entity(*h).ok_or_else(|| other("Cannot find that object."))?;
         let old = roof_of(e).ok_or_else(|| other("Select roofs only."))?;
         let mut r = old.clone();
-        r.kind = kind.unwrap_or(r.kind);
-        r.pitch_deg = pitch(CMD, p, "pitch", &mut r.pitch_unit)?.unwrap_or(r.pitch_deg);
-        r.angle_deg = angle.unwrap_or(r.angle_deg);
-        r.elevation_mm = elevation.unwrap_or(r.elevation_mm);
-        r.overhang_mm = overhang.unwrap_or(r.overhang_mm);
+        change(CMD, p, &mut r)?;
         r.show_label = show.unwrap_or(r.show_label);
         if let Some(n) = &name {
             r.name = n.clone();
         }
-        super::roofedge::change_trim(CMD, p, &mut r)?;
-        pitch_unit(CMD, p, &mut r.pitch_unit)?;
         r.validate().map_err(doc_err)?;
         next.push((*h, old, r));
     }

@@ -58,7 +58,10 @@ pub(super) fn section(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, bad: &m
         number(ui, ("Size of the downpipes (mm, 0: automatic)", "pipeSize"), g.pipe_mm.unwrap_or(0.0), a);
         tick_row(ui, (CMD, "Square downpipes", "squarePipes"), ids, g.square_pipes, a);
         tick_row(ui, (CMD, "Cast iron foot", "castFoot"), ids, g.shoe, a);
-        number(ui, ("Foot of the downpipes (m)", "pipeFoot"), g.foot_mm / 1000.0, a);
+        // That of the next roof is the ground under its level.
+        if !ids.is_empty() {
+            number(ui, ("Foot of the downpipes (m)", "pipeFoot"), g.foot_mm / 1000.0, a);
+        }
         let sizes = |all: Vec<f64>| {
             let mut all: Vec<String> = all.iter().map(|v| format!("{v:.0}")).collect();
             all.dedup();

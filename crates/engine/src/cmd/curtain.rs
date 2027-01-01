@@ -40,6 +40,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("curtainedit", "Edit Curtain Wall", run_curtainedit).params(
             concat!("{handle | handles: curtain walls, name?, height?, panel?, transom?, depth?, ", grid_doc!(), ", elevation? (m), showLabel?} → {changed}"),
         ),
+        CommandSpec::new("curtainsetup", "Curtain Wall Settings", run_curtainsetup).params(concat!(
+            "{height?, panel?, transom?, depth?, ",
+            grid_doc!(),
+            ", elevation? (m)}: what the next curtain wall drawn by hand is; `panels` are those of a façade of 6 m then 3 m, and a longer one goes on as its last module → {warnings}",
+        )),
     ]
 }
 
@@ -123,6 +128,37 @@ fn justified(s: &Session, pts: &[Vec2], just: RunJust, depth_mm: f64) -> Result<
     Ok(out)
 }
 
+/// A façade with a corner, mm, for the picture of the next one: outside is on its left.
+pub(super) fn sample() -> CurtainParams {
+    CurtainParams::new("MR", vec![Vec2::ZERO, Vec2::new(6000.0, 0.0), Vec2::new(6000.0, -3000.0)], HvacUnits::default())
+}
+
+fn run_curtainsetup(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut c = s.last_used.design.curtain.clone();
+    set_grid("curtainsetup", p, &mut c)?;
+    let warnings = c.warnings();
+    s.last_used.design.curtain = c;
+    Ok(json!({ "warnings": warnings }))
+}
+
+/// A curtain wall made as `last` is along the points clicked: the modules past those of `last` are as its last one without a door.
+fn made(s: &Session, last: &DesignLastUsed, name: &str, pts: &[Vec2]) -> Result<CurtainParams> {
+    let (path, units) = (justified(s, pts, last.curtain_justification, last.curtain.depth_mm)?, HvacUnits::of(s.doc()?));
+    let last = &last.curtain;
+    let mut c = CurtainParams { name: name.into(), path, units, ..last.clone() };
+    if c.validate().is_err() {
+        // Said when it is added.
+        return Ok(c);
+    }
+    let (known, there) = (last.modules().len(), c.modules().len());
+    c.cells.retain(|x| x.bay < there);
+    if let Some(like) = (0..known).rev().find(|b| !last.has_door(*b)) {
+        let fills: Vec<_> = last.cells.iter().filter(|x| x.bay == like).copied().collect();
+        c.cells.extend((known..there).flat_map(|bay| fills.iter().map(move |x| cadcraft_doc::CurtainCell { bay, ..*x })));
+    }
+    Ok(c)
+}
+
 fn add_curtain(s: &mut Session, p: CurtainParams) -> Result<(Handle, cadcraft_doc::CurtainCount, f64)> {
     p.validate().map_err(doc_err)?;
     let (count, length) = (p.count(), p.length_mm() / 1000.0);
@@ -144,7 +180,7 @@ fn run_curtainadd(s: &mut Session, p: &Value) -> Result<Value> {
         None => next_name(s, "MR", |e| curtain_of(e).is_some())?,
     };
     let mut c = CurtainParams::new(&name, path, HvacUnits::of(s.doc()?));
-    c.height_mm = s.last_used.design.curtain_height_mm;
+    c.height_mm = s.last_used.design.curtain.height_mm;
     c.label_height_mm = number(CMD, p, "labelHeight")?.unwrap_or(c.label_height_mm);
     let just = RunJust::param(CMD, p)?.unwrap_or_default();
     // The line the modules are measured on is the middle of the frame.
@@ -199,9 +235,7 @@ impl CurtainAddM {
     }
     fn finish(&mut self, s: &mut Session) -> Result<Step> {
         let name = next_name(s, "MR", |e| curtain_of(e).is_some())?;
-        let mut c = CurtainParams::new(&name, self.pts.clone(), HvacUnits::of(s.doc()?));
-        c.height_mm = self.last.curtain_height_mm;
-        c.path = justified(s, &c.path, self.last.curtain_justification, c.depth_mm)?;
+        let c = made(s, &self.last, &name, &self.pts)?;
         match add_curtain(s, c) {
             Ok((_, n, length)) => {
                 s.last_used.design = self.last.clone();
@@ -225,7 +259,7 @@ impl Interactive for CurtainAddM {
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         if self.asking_height {
-            return Prompt::new("Enter the height of the curtain wall (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.curtain_height_mm));
+            return Prompt::new("Enter the height of the curtain wall (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.curtain.height_mm));
         }
         match self.pts.len() {
             0 => Prompt::new("Specify start point of the curtain wall", Accept::POINT).kw(&["Height"]),
@@ -236,7 +270,7 @@ impl Interactive for CurtainAddM {
         if self.asking_height {
             if let Input::Text(t) | Input::Keyword(t) = &i {
                 match parse_number(t).filter(|v| (300.0..=100_000.0).contains(v)) {
-                    Some(v) => self.last.curtain_height_mm = v,
+                    Some(v) => self.last.curtain.height_mm = v,
                     None => s.echo("Requires a height of 300 to 100000 mm."),
                 }
             }
@@ -280,13 +314,10 @@ impl Interactive for CurtainAddM {
             return Vec::new();
         }
         pts.push(c);
-        let Ok(d) = s.doc() else { return Vec::new() };
-        let mut p = CurtainParams::new("MR", pts, HvacUnits::of(d));
-        p.height_mm = self.last.curtain_height_mm;
+        let Ok(mut p) = made(s, &self.last, "MR", &pts) else { return Vec::new() };
         p.show_label = false;
-        let Ok(path) = justified(s, &p.path, self.last.curtain_justification, p.depth_mm) else { return Vec::new() };
-        let at = path[0];
-        p.path = path.iter().map(|v| *v - at).collect();
+        let at = p.path[0];
+        p.path.iter_mut().for_each(|v| *v -= at);
         p.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, 0.0)).unwrap_or_default()
     }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {

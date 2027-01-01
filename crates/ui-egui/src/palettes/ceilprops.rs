@@ -45,11 +45,17 @@ pub(super) fn rows(ui: &mut egui::Ui, ids: &[String], (c, b): (&CeilingParams, &
         if b.pitch_mm.is_some() && ui.button(crate::i18n::t("Spacing by the weight of the insulation")).clicked() {
             *a = Some((CMD, json!({ "handles": ids, "furringSpacing": 0 })));
         }
+    }
+    // What belongs to the one drawn: a slope, what it hangs from.
+    let there = !ids.is_empty();
+    if framed && there {
         let slope = b.slope.unwrap_or(cadcraft_doc::CeilingSlope { deg: 0.0, toward_deg: 90.0 });
         elec_number(ui, (CMD, "Slope of the ceiling (°)", "ceilingSlope", false), ids, vec![Some(slope.deg)], bad, a);
         if slope.deg > 0.0 {
             elec_number(ui, (CMD, "Goes up towards (°)", "slopeToward", false), ids, vec![Some(slope.toward_deg)], bad, a);
         }
+    }
+    if framed {
         pick_row(ui, (CMD, "Shown on the plan", "shown"), ids, b.shown.label(), CeilingShown::ALL, a);
     }
     for (label, cmd, n) in [("Take the casings away", "ceilingcasing", b.drops.len()), ("Take the hatches away", "ceilinghatch", b.hatches.len())] {
@@ -58,15 +64,17 @@ pub(super) fn rows(ui: &mut egui::Ui, ids: &[String], (c, b): (&CeilingParams, &
         }
     }
     let st = c.study();
-    prop_row(ui, "Hangs from", |ui| read_only(ui, crate::i18n::t(b.above.support.label())));
-    if let Some(v) = st.void_mm {
+    if there {
+        prop_row(ui, "Hangs from", |ui| read_only(ui, crate::i18n::t(b.above.support.label())));
+    }
+    if let Some(v) = st.void_mm.filter(|_| there) {
         super::lengths::shown(ui, "Room above (mm)", v);
     }
     prop_row(ui, "Weight (kg/m²)", |ui| read_only(ui, &format!("{:.1}", st.kg_m2)));
     if st.r > 0.0 {
         prop_row(ui, "R (m².K/W)", |ui| read_only(ui, &format!("{:.2}", st.r)));
     }
-    if st.hangers_mm > 0.0 {
+    if st.hangers_mm > 0.0 && there {
         prop_row(ui, "Load of a hanger (kg)", |ui| read_only(ui, &format!("{:.0} / {:.0}", st.hanger_kg, st.hanger_can_kg)));
         prop_row(ui, "Between two hangers (mm)", |ui| read_only(ui, &format!("{:.0}", st.hangers_mm)));
     }
@@ -76,6 +84,22 @@ pub(super) fn rows(ui: &mut egui::Ui, ids: &[String], (c, b): (&CeilingParams, &
     for w in &st.warnings {
         note(ui, format!("⚠ {}", crate::i18n::t(w)), true);
     }
+}
+
+/// The settings of the next casing and of the next hatch.
+pub(super) fn casing_rows(ui: &mut egui::Ui, (gap, drop): (f64, f64), bad: &mut Option<String>) -> Action {
+    let mut a = None;
+    super::objects::group(ui, "Ceiling Casing");
+    elec_number(ui, ("ceilingcasingsetup", "Left round the duct (mm)", "gap", false), &[], vec![Some(gap)], bad, &mut a);
+    elec_number(ui, ("ceilingcasingsetup", "Under the ceiling, when traced (mm)", "drop", false), &[], vec![Some(drop)], bad, &mut a);
+    a
+}
+
+pub(super) fn hatch_rows(ui: &mut egui::Ui, mm: f64, bad: &mut Option<String>) -> Action {
+    let mut a = None;
+    super::objects::group(ui, "Ceiling Hatch");
+    elec_number(ui, ("ceilinghatchsetup", "Side of the hatch (mm)", "size", false), &[], vec![Some(mm)], bad, &mut a);
+    a
 }
 
 /// The joists of a floor.

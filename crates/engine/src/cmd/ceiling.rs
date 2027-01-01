@@ -148,14 +148,22 @@ pub fn specs() -> Vec<CommandSpec> {
                 "{duct (its handle: the casing takes its width and goes under it), gap? (mm round it, default 50) | points (3 or more), drop (mm under the ceiling) | \
                  handle (a ceiling), clear: true (takes its lower parts away)} → {handle (the ceiling), drop (mm), casings}: lowers a part of a ceiling of plasterboard, as round a duct",
             )
-            .interactive(|_| Ok(Box::new(CasingM { pts: Vec::new(), ask: CasingAsk::Duct }))),
+            .interactive(|s| {
+                let d = &s.last_used.design;
+                Ok(Box::new(CasingM { pts: Vec::new(), ask: CasingAsk::Duct, drop_mm: d.casing_drop_mm, gap_mm: d.casing_gap_mm }))
+            }),
         CommandSpec::new("ceilinghatch", "Ceiling Hatch", run_hatch)
             .menu(&["Draw", "Architecture", "Ceiling Hatch"])
             .params(
                 "{at ([x, y]: its centre, on a ceiling), size? (mm, default 600) | handle (a ceiling), clear: true (takes its hatches away)} → {handle (the ceiling), hatches}: \
                  a hatch to get above a ceiling",
             )
-            .interactive(|_| Ok(Box::new(HatchM { size: false, mm: 600.0 }))),
+            .interactive(|s| Ok(Box::new(HatchM { size: false, mm: s.last_used.design.hatch_mm }))),
+        CommandSpec::new("ceilingcasingsetup", "Ceiling Casing Settings", run_casing_setup).params(
+            "{gap? (mm left round a duct, 0 to 1000), drop? (mm a casing traced goes under the ceiling, 20 to 2000)}: what the next casing put by hand is → {}",
+        ),
+        CommandSpec::new("ceilinghatchsetup", "Ceiling Hatch Settings", run_hatch_setup)
+            .params("{size? (mm, 200 to 1500)}: the side of the next hatch put by hand → {}"),
     ]
 }
 
@@ -219,6 +227,28 @@ fn run_casing(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "handle": h.hex(), "drop": mm, "casings": n }))
 }
 
+fn run_casing_setup(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "ceilingcasingsetup";
+    let within = |key: &str, lo: f64, hi: f64, now: f64| match number(CMD, p, key)? {
+        Some(v) if !(lo..=hi).contains(&v) => Err(bad(CMD, format!("`{key}` is {lo:.0} to {hi:.0} mm"))),
+        v => Ok(v.unwrap_or(now)),
+    };
+    let d = &mut s.last_used.design;
+    let (gap, drop) = (within("gap", 0.0, 1_000.0, d.casing_gap_mm)?, within("drop", 20.0, 2_000.0, d.casing_drop_mm)?);
+    (d.casing_gap_mm, d.casing_drop_mm) = (gap, drop);
+    Ok(json!({}))
+}
+
+fn run_hatch_setup(s: &mut Session, p: &Value) -> Result<Value> {
+    const CMD: &str = "ceilinghatchsetup";
+    let mm = number(CMD, p, "size")?.unwrap_or(s.last_used.design.hatch_mm);
+    if !(200.0..=1_500.0).contains(&mm) {
+        return Err(other("A ceiling hatch is 200 to 1500 mm wide."));
+    }
+    s.last_used.design.hatch_mm = mm;
+    Ok(json!({}))
+}
+
 fn run_hatch(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "ceilinghatch";
     if flag(CMD, p, "clear")? == Some(true) {
@@ -248,6 +278,8 @@ enum CasingAsk {
 struct CasingM {
     pts: Vec<Vec2>,
     ask: CasingAsk,
+    drop_mm: f64,
+    gap_mm: f64,
 }
 
 impl CasingM {
@@ -275,7 +307,9 @@ impl Interactive for CasingM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match (self.ask, self.pts.len()) {
             (CasingAsk::Duct, _) => Prompt::new("Select the duct to box in", Accept::SELECT).kw(&["Points"]),
-            (CasingAsk::Drop, _) => Prompt::new("Enter how far it goes under the ceiling (mm)", Accept::NUMBER).default("250"),
+            (CasingAsk::Drop, _) => {
+                Prompt::new("Enter how far it goes under the ceiling (mm)", Accept::NUMBER).default(format!("{:.0}", self.drop_mm))
+            }
             (_, 0) => Prompt::new("Specify first corner of the casing", Accept::POINT),
             (_, n) => {
                 let words: &[&str] = if n > 2 { &["Close", "Undo"] } else { &["Undo"] };
@@ -287,7 +321,7 @@ impl Interactive for CasingM {
         match (self.ask, i) {
             (CasingAsk::Duct, Input::Pick(hs)) => {
                 let Some(h) = hs.first() else { return Ok(Step::Continue) };
-                let r = run_casing(s, &json!({ "duct": h.hex() }));
+                let r = run_casing(s, &json!({ "duct": h.hex(), "gap": self.gap_mm }));
                 return Self::done(s, r);
             }
             (CasingAsk::Duct, Input::Keyword(_)) => self.ask = CasingAsk::Points,
@@ -304,7 +338,7 @@ impl Interactive for CasingM {
             (CasingAsk::Points, Input::Enter) => return Ok(Step::Cancel),
             (CasingAsk::Drop, i) => {
                 let mm = match &i {
-                    Input::Enter => Some(250.0),
+                    Input::Enter => Some(self.drop_mm),
                     Input::Text(t) | Input::Keyword(t) => parse_number(t),
                     _ => None,
                 };
@@ -314,6 +348,9 @@ impl Interactive for CasingM {
                 };
                 let pts: Vec<[f64; 2]> = self.pts.iter().map(|p| [p.x, p.y]).collect();
                 let r = run_casing(s, &json!({ "points": pts, "drop": mm }));
+                if r.is_ok() {
+                    s.last_used.design.casing_drop_mm = mm;
+                }
                 return Self::done(s, r);
             }
             _ => {}
@@ -351,7 +388,10 @@ impl Interactive for HatchM {
             Input::Enter if self.size => self.size = false,
             Input::Enter => return Ok(Step::Done),
             Input::Text(t) if self.size => match parse_number(&t).filter(|v| (200.0..=1_500.0).contains(v)) {
-                Some(v) => (self.mm, self.size) = (v, false),
+                Some(v) => {
+                    (self.mm, self.size) = (v, false);
+                    s.last_used.design.hatch_mm = v;
+                }
                 None => s.echo("A ceiling hatch is 200 to 1500 mm wide."),
             },
             Input::Keyword(_) => self.size = true,

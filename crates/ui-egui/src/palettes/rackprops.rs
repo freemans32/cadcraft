@@ -27,7 +27,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], r: &RackParams, bad: &m
     let mut number =
         |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a);
     group(ui, "Rail Support");
-    elec_text(ui, CMD, "Tag", "name", ids, vec![r.name.clone()], a);
+    if !ids.is_empty() {
+        elec_text(ui, CMD, "Tag", "name", ids, vec![r.name.clone()], a);
+    }
     pick_row(ui, (CMD, "Held by", "mount"), ids, r.mount.label(), RackMount::ALL, a);
     number(ui, ("Span of the rail (mm)", "span"), r.span_mm, a);
     number(ui, ("Levels", "levels"), f64::from(r.levels), a);
@@ -39,7 +41,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], r: &RackParams, bad: &m
     number(ui, (height, "height"), r.height_mm, a);
     let foot = if r.mount == RackMount::Floor { "Elevation of the foot (m)" } else { "Top of the lowest rail (m)" };
     number(ui, (foot, "elevation"), r.elevation_mm / 1000.0, a);
-    number(ui, ("Supports in the row", "count"), f64::from(r.count), a);
+    if !ids.is_empty() {
+        number(ui, ("Supports in the row", "count"), f64::from(r.count), a);
+    }
     number(ui, ("Distance between two (mm)", "spacing"), r.spacing_mm, a);
 
     group(ui, "Rail");
@@ -81,7 +85,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], r: &RackParams, bad: &m
     if used.carries_kg > 0.0 {
         prop_row(ui, "Share of it used (%)", |ui| read_only(ui, &format!("{:.0}", 100.0 * r.load_kg / used.carries_kg)));
     }
-    if r.count > 1 {
+    if r.count > 1 && !ids.is_empty() {
         lengths::shown(ui, "Length of the row (m)", r.length_mm());
     }
     for t in r.warnings() {

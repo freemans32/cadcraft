@@ -2800,7 +2800,7 @@ echo	Rail support {name}: {count} in the row, rail {rail}, {load} kg on a level 
 	Transoms	Traverses
 	Heights of the transoms (mm)	Hauteurs des traverses (mm)
 	Panel by panel	Panneau par panneau
-	· glazed   ■ solid   △ opening light   ∩ door	· vitré   ■ plein   △ ouvrant   ∩ porte
+	· glazed   ■ solid   ∆ opening light   Π door	· vitré   ■ plein   ∆ ouvrant   Π porte
 	Module {b}, row {r}: {what}	Module {b}, rangée {r} : {what}
 	The first {n} modules are shown.	Les {n} premiers modules sont affichés.
 	Foot row solid	Rangée basse pleine
@@ -10152,3 +10152,55 @@ option	unequal	Inégaux
 	The foundation of the low wall is not in the takeoff.	La fondation du muret n'est pas au métré.
 	Free-standing	Autoportante
 	Area covered	Surface couverte
+	Roof Settings	Réglages du toit
+	Roof Frame Settings	Réglages de la charpente
+	Draw this roof	Dessiner ce toit
+	Draw this roof frame	Dessiner cette charpente
+	Click the corners of the walls, then press Enter; or Walls, then a click in the room.	Cliquez les angles des murs, puis Entrée ; ou Murs, puis un clic dans la pièce.
+	One click under a roof, or in a rectangular room; or Points, for three points.	Un clic sous un toit ou dans une pièce rectangulaire ; ou Points, pour trois points.
+	The span and the length are an example: the frame takes those of what you click.	La portée et la longueur sont un exemple : la charpente prend celles de ce que vous cliquez.
+	Seen from above (°)	Vue de dessus (°)
+	The most used section is at {used} % of its strength.	La section la plus sollicitée est à {used} % de sa résistance.
+	Timber of this example: {volume} m³	Bois de cet exemple : {volume} m³
+	Walkway Settings	Réglages de la passerelle
+	Crossover Settings	Réglages de l'enjambeur
+	Platform Settings	Réglages de la plate-forme
+	Walkway Access Settings	Réglages de l'accès
+	Draw this walkway	Dessiner cette passerelle
+	Draw this crossover	Dessiner cet enjambeur
+	Draw this platform	Dessiner cette plate-forme
+	Put this way up	Poser cet accès
+	Click the corners of its floor, then press Enter; or Middle line, to click the points of its middle.	Cliquez les angles de son plancher, puis Entrée ; ou Axe, pour cliquer les points de son axe.
+	One click on the duct, the pipe or the cable tray to go over: its height comes from it.	Un clic sur la gaine, le tuyau ou le chemin de câbles à enjamber : sa hauteur en découle.
+	Click its corners, then press Enter; or Unit, then a click on a unit.	Cliquez ses angles, puis Entrée ; ou Unité, puis un clic sur un appareil.
+	One click on the edge of a walkway, a crossover or a platform.	Un clic sur le bord d'une passerelle, d'un enjambeur ou d'une plate-forme.
+	Ceiling Settings	Réglages du plafond
+	Soffit Settings	Réglages de la sous-face
+	Ceiling Casing Settings	Réglages du caisson de plafond
+	Ceiling Hatch Settings	Réglages de la trappe
+	Curtain Wall Settings	Réglages du mur-rideau
+	Rail Support Settings	Réglages du support en rail
+	Draw this ceiling	Dessiner ce plafond
+	Draw this soffit	Dessiner cette sous-face
+	Put this casing	Poser ce caisson
+	Put this hatch	Poser cette trappe
+	Draw this curtain wall	Dessiner ce mur-rideau
+	Draw these supports	Dessiner ces supports
+	Click the corners of the room, then press Enter; or Walls, then a click in the room.	Cliquez les angles de la pièce, puis Entrée ; ou Murs, puis un clic dans la pièce.
+	Click the corners of the part to line, then press Enter.	Cliquez les angles de la partie à habiller, puis Entrée.
+	One click on the duct to box in, its height comes from it; or Points, to trace the casing.	Un clic sur la gaine à coffrer, la hauteur en découle ; ou Points, pour tracer le caisson.
+	One click on a ceiling for each hatch, then press Enter.	Un clic sur un plafond pour chaque trappe, puis Entrée.
+	Click the points of the façade, then press Enter; Tab changes the side its frame is on.	Cliquez les points de la façade, puis Entrée ; Tab change le côté de son ossature.
+	Click the first support on the runs, then the last one; or press Enter for one alone.	Cliquez le premier support sur les réseaux, puis le dernier ; ou Entrée pour un seul.
+	Left round the duct (mm)	Jeu autour de la gaine (mm)
+	Under the ceiling, when traced (mm)	Sous le plafond, s'il est tracé (mm)
+	Side of the hatch (mm)	Côté de la trappe (mm)
+	400 x 400 mm	400 x 400 mm
+	500 x 500 mm	500 x 500 mm
+	600 x 600 mm	600 x 600 mm
+	800 x 800 mm	800 x 800 mm
+	All glazed	Tout vitré
+	Solid foot row	Allège pleine
+	With a door	Avec une porte
+	Solid foot row and a door	Allège pleine et une porte
+	Opening lights at the top	Ouvrants en haut

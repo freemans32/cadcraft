@@ -11,8 +11,10 @@ use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, pos2};
 const SKY: [Color32; 2] = [Color32::from_rgb(0xbf, 0xd3, 0xe0), Color32::from_rgb(0xee, 0xf2, 0xf3)];
 pub(super) const GRASS: Color32 = Color32::from_rgb(0x8c, 0x94, 0x80);
 const PERSON: Color32 = Color32::from_rgb(0x6f, 0x7d, 0x88);
-/// How far the eye looks down, radians.
-const DOWN: f64 = 0.3;
+/// How far the eye looks down until it is changed, degrees.
+pub(super) const DOWN: f64 = 17.0;
+/// The ground: not drawn from below, where it would hide everything.
+const GROUND: u32 = u32::MAX;
 /// Points of the picture worked out for each one shown, each way: its edges are smooth.
 const FINE: usize = 2;
 const MAX_SIDE: usize = 2400;
@@ -125,11 +127,34 @@ impl Scene {
 
     /// A flat ground, or a floor, between four points.
     pub(super) fn ground(&mut self, ring: &[Vec3], fill: Color32) {
-        let piece = self.next();
-        self.face(ring, fill, Skin::Solid, piece);
+        self.face(ring, fill, Skin::Solid, GROUND);
     }
 
-    fn bar(&mut self, b: &WorkBar) {
+    /// A folded sheet: the line of its section, and how far it goes on.
+    pub(super) fn sheet(&mut self, line: &[Vec3], by: Vec3, fill: Color32) {
+        let piece = self.next();
+        for w in line.windows(2) {
+            if let [a, b] = w {
+                self.face(&[*a, *b, *b + by, *a + by], fill, Skin::Solid, piece);
+            }
+        }
+    }
+
+    /// A piece of a roof frame, with its own section.
+    pub(super) fn framing(&mut self, p: &cadcraft_doc::FramePiece, fill: Color32) {
+        let rings: Vec<Vec<Vec3>> = p.size.outline().iter().map(|r| r.iter().map(|q| p.b + p.side() * q.x + p.up * q.y).collect()).collect();
+        if let Some((outline, holes)) = rings.split_first() {
+            self.flat(outline, holes, p.length_mm(), fill, Skin::Solid);
+        }
+    }
+
+    /// A straight tube or bar.
+    pub(super) fn tube(&mut self, a: Vec3, b: Vec3, side: f64, round: bool, fill: Color32) {
+        let (role, finish) = (cadcraft_doc::WorkRole::Rail, WorkFinish::Steel);
+        self.bar(&WorkBar { a, b, wide_mm: side, high_mm: side, round, turn: 0.0, section: None, role, finish }, fill);
+    }
+
+    fn bar(&mut self, b: &WorkBar, fill: Color32) {
         let way = unit(b.b - b.a);
         let wide = if way.z.abs() > 0.95 { Vec2::from_angle(b.turn).to3(0.0) } else { unit(Vec3::new(-way.y, way.x, 0.0)) };
         let high = way.cross(wide);
@@ -140,7 +165,7 @@ impl Scene {
         } else {
             vec![b.a - w - h, b.a + w - h, b.a + w + h, b.a - w + h]
         };
-        self.prism(&ring, b.b - b.a, finish_colour(b.finish), Skin::Solid);
+        self.prism(&ring, b.b - b.a, fill, Skin::Solid);
     }
 
     fn plate(&mut self, p: &WorkPlate) {
@@ -187,7 +212,7 @@ impl Scene {
     }
 
     pub(super) fn metalwork(&mut self, m: &Metalwork) {
-        m.bars.iter().for_each(|b| self.bar(b));
+        m.bars.iter().for_each(|b| self.bar(b, finish_colour(b.finish)));
         m.plates.iter().for_each(|p| self.plate(p));
     }
 
@@ -204,15 +229,15 @@ impl Scene {
         }
     }
 
-    /// The picture, `w` by `h` points, turned by `turn` degrees.
-    pub(super) fn render(&self, w: usize, h: usize, turn: f64) -> ColorImage {
+    /// The picture, `w` by `h` points, turned and looked down on by so many degrees.
+    pub(super) fn render(&self, w: usize, h: usize, (turn, down): (f64, f64)) -> ColorImage {
         let (w, h) = (w.clamp(2, MAX_SIDE), h.clamp(2, MAX_SIDE));
-        let eye = Eye::new(self, w * FINE, h * FINE, turn.to_radians());
+        let eye = Eye::new(self, w * FINE, h * FINE, turn.to_radians(), down.to_radians());
         let mut c = Canvas::new(w * FINE, h * FINE);
         // What lets through is laid over the rest.
         for clear in [false, true] {
             for t in &self.tris {
-                if let Some(f) = self.faces.get(t.face as usize).filter(|f| (f.skin != Skin::Solid) == clear) {
+                if let Some(f) = self.faces.get(t.face as usize).filter(|f| (f.skin != Skin::Solid) == clear && (down >= 0.0 || f.piece != GROUND)) {
                     c.lay(&eye, t, f);
                 }
             }
@@ -228,6 +253,8 @@ impl Scene {
 struct Eye {
     sin: f64,
     cos: f64,
+    /// How far it looks down: its sine and its cosine.
+    down: (f64, f64),
     k: f64,
     /// What is in the middle of the picture, and the middle.
     from: Vec2,
@@ -236,9 +263,17 @@ struct Eye {
 }
 
 impl Eye {
-    fn new(s: &Scene, w: usize, h: usize, turn: f64) -> Eye {
+    fn new(s: &Scene, w: usize, h: usize, turn: f64, down: f64) -> Eye {
         let size = Vec2::new(w as f64, h as f64);
-        let mut eye = Eye { sin: turn.sin(), cos: turn.cos(), k: 1.0, from: Vec2::ZERO, mid: Vec2::ZERO, light: unit(Vec3::new(-0.45, -0.75, 1.0)) };
+        let mut eye = Eye {
+            sin: turn.sin(),
+            cos: turn.cos(),
+            down: down.sin_cos(),
+            k: 1.0,
+            from: Vec2::ZERO,
+            mid: Vec2::ZERO,
+            light: unit(Vec3::new(-0.45, -0.75, 1.0)),
+        };
         let seen = s.tris.iter().flat_map(|t| &t.at).map(|p| eye.see(*p)).map(|p| Vec2::new(p.x, p.y));
         let (low, high) = seen.fold((Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN)), |(a, b), p| (a.min(p), b.max(p)));
         if low.x <= high.x {
@@ -255,7 +290,7 @@ impl Eye {
     /// Across, down the picture, and away from the eye.
     fn see(&self, p: Vec3) -> Vec3 {
         let q = self.turned(p);
-        let (s, c) = DOWN.sin_cos();
+        let (s, c) = self.down;
         Vec3::new((q.x - self.from.x) * self.k + self.mid.x, (-(q.z * c + q.y * s) - self.from.y) * self.k + self.mid.y, q.y * c - q.z * s)
     }
 }
@@ -293,7 +328,7 @@ impl Canvas {
         }
         let normal = eye.turned(f.normal);
         // The side that is seen is the one that is lit.
-        let (s, c) = DOWN.sin_cos();
+        let (s, c) = eye.down;
         let toward = if normal.y * c - normal.z * s > 0.0 { normal * -1.0 } else { normal };
         let ink = light(f.fill, 0.62 + 0.46 * toward.dot(eye.light).max(0.0));
         let mark = (f.piece, [toward.x, toward.y, toward.z].map(|v| (v * 3.0).round() as i8));
@@ -370,16 +405,16 @@ fn wires(at: Vec2, pitch: [f64; 2], k: f64) -> f32 {
 struct Pictures(HashMap<egui::Id, (u64, TextureHandle)>);
 
 /// Shows the scene of `of` in `r`, drawn again only when `of`, its size or the way it is turned change; `slot` is its place in the window.
-pub(super) fn show(ui: &egui::Ui, r: Rect, slot: egui::Id, of: &impl std::fmt::Debug, turn: f64, scene: impl FnOnce() -> Scene) {
+pub(super) fn show(ui: &egui::Ui, r: Rect, slot: egui::Id, of: &impl std::fmt::Debug, view: (f64, f64), scene: impl FnOnce() -> Scene) {
     let dots = r.size() * ui.ctx().pixels_per_point();
     let (w, h) = (dots.x.round() as usize, dots.y.round() as usize);
     let mut hash = DefaultHasher::new();
-    (format!("{of:?}"), turn.to_bits(), w, h).hash(&mut hash);
+    (format!("{of:?}"), view.0.to_bits(), view.1.to_bits(), w, h).hash(&mut hash);
     let key = hash.finish();
     let store = egui::Id::unique("tool_pictures");
     let kept = ui.data_mut(|d| d.get_temp_mut_or_default::<Pictures>(store).0.get(&slot).filter(|p| p.0 == key).map(|p| p.1.clone()));
     let texture = kept.unwrap_or_else(|| {
-        let t = ui.ctx().load_texture("tool_picture", scene().render(w, h, turn), TextureOptions::LINEAR);
+        let t = ui.ctx().load_texture("tool_picture", scene().render(w, h, view), TextureOptions::LINEAR);
         ui.data_mut(|d| d.get_temp_mut_or_default::<Pictures>(store).0.insert(slot, (key, t.clone())));
         t
     });
@@ -404,7 +439,7 @@ mod tests {
             for (y, c, skin) in [(0.0, red, skin), (900.0, blue, Skin::Solid)] {
                 s.upright((Vec2::new(0.0, y), Vec2::new(1000.0, y)), [0.0; 2], [1000.0; 2], 50.0, (c, skin));
             }
-            let p = s.render(60, 60, turn);
+            let p = s.render(60, 60, (turn, DOWN));
             p.pixels[30 * 60 + 30]
         };
         let front = middle(Skin::Solid, 0.0);

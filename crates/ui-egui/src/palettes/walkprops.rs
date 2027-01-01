@@ -1,8 +1,8 @@
 //! Properties of a walkway, a crossover or a platform, and the rows of the make of a stair, which serve the stairs of a building too.
 
 use cadcraft_doc::{
-    AccessKind, Handle, RailFill, StairBuild, StairParams, StairShape, StairStyle, TreadKind, WalkFloorKind, WalkKind, WalkParams, WalkSupport,
-    WorkFinish,
+    AccessKind, Handle, RailFill, StairBuild, StairParams, StairShape, StairStyle, TreadKind, WalkAccess, WalkFloorKind, WalkKind, WalkParams,
+    WalkSupport, WorkFinish,
 };
 use serde_json::{Value, json};
 
@@ -103,20 +103,26 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], w: &WalkParams, bad: &m
     let mut number =
         |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a);
     group(ui, "Walkway");
-    elec_text(ui, CMD, "Tag", "name", ids, vec![w.name.clone()], a);
-    pick_row(ui, (CMD, "Kind", "kind"), ids, w.kind.label(), WalkKind::ALL, a);
+    // Before it is drawn, it has no points of its own yet.
+    let drawn = !sel.is_empty();
+    if drawn {
+        elec_text(ui, CMD, "Tag", "name", ids, vec![w.name.clone()], a);
+        pick_row(ui, (CMD, "Kind", "kind"), ids, w.kind.label(), WalkKind::ALL, a);
+    }
     number(ui, ("Height of the floor (mm)", "height"), w.height_mm, a);
     number(ui, ("Elevation of the foot (m)", "elevation"), w.elevation_mm / 1000.0, a);
     if !w.by_outline() {
         number(ui, ("Width (mm)", "width"), w.width_mm, a);
-        if w.path.len() > 2 {
+        if drawn && w.path.len() > 2 {
             list_row(ui, ("Width of each length (mm)", "widths"), ids, &w.widths_mm, a);
         }
     }
-    list_row(ui, ("Height added at each point (mm)", "rises"), ids, &w.rises_mm, a);
-    lengths::shown(ui, "Length (m)", w.length_mm());
-    let built = w.build();
-    prop_row(ui, "Floor area (m²)", |ui| read_only(ui, &format!("{:.2}", built.floor_m2)));
+    if drawn {
+        list_row(ui, ("Height added at each point (mm)", "rises"), ids, &w.rises_mm, a);
+        lengths::shown(ui, "Length (m)", w.length_mm());
+        let built = w.build();
+        prop_row(ui, "Floor area (m²)", |ui| read_only(ui, &format!("{:.2}", built.floor_m2)));
+    }
     lengths::shown(ui, "Free under it (mm)", w.under_mm());
     for t in w.warnings() {
         ui.label(egui::RichText::new(format!("⚠ {}", crate::i18n::t(t))).color(ui.visuals().warn_fg_color));
@@ -146,7 +152,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], w: &WalkParams, bad: &m
     }
     if w.support != WalkSupport::Ends {
         number(ui, ("Support spacing (mm)", "supportSpacing"), w.support_mm, a);
-        if !w.by_outline() {
+        if drawn && !w.by_outline() {
             list_row(ui, ("Place of each support (mm)", "supportsAt"), ids, &w.supports_at_mm, a);
         }
     }
@@ -241,6 +247,35 @@ fn sides(ui: &mut egui::Ui, ids: &[String], w: &WalkParams, bad: &mut Option<Str
     action
 }
 
+/// The sizes and the make of a way up.
+fn way_rows(ui: &mut egui::Ui, ids: &[String], x: &WalkAccess, bad: &mut Option<String>, a: &mut Action) {
+    let mut number =
+        |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a);
+    number(ui, ("Width (mm)", "width"), x.width_mm, a);
+    if matches!(x.kind, AccessKind::Stair | AccessKind::Ramp) {
+        number(ui, ("Slope (°)", "slope"), x.slope_deg, a);
+    }
+    if matches!(x.kind, AccessKind::Gate | AccessKind::Sliding) {
+        tick_row(ui, (CMD, "Opens to the other side", "flip"), ids, x.flip, a);
+    } else {
+        number(ui, ("Floor it starts from (mm)", "foot"), x.foot_mm, a);
+    }
+    if x.kind == AccessKind::Stair {
+        number(ui, ("Highest riser (mm)", "riserMax"), x.riser_max_mm, a);
+        let made = inside("stair", Value::Null, |a| stair_make(ui, CMD, ids, &x.stair, bad, a));
+        *a = made.or(a.take());
+    }
+}
+
+/// The rows of the next way up, before it is on a walkway.
+pub(super) fn access_section(ui: &mut egui::Ui, x: &WalkAccess, bad: &mut Option<String>) -> Action {
+    let mut action: Action = None;
+    group(ui, "Walkway Access");
+    pick_row(ui, (CMD, "Way up", "kind"), &[], x.kind.label(), AccessKind::ALL, &mut action);
+    way_rows(ui, &[], x, bad, &mut action);
+    action
+}
+
 /// The ways onto it, each with its kind, its edge, its sizes and a button to take it away; then a button to add one.
 fn accesses(ui: &mut egui::Ui, ids: &[String], w: &WalkParams, bad: &mut Option<String>) -> Action {
     let mut action: Action = None;
@@ -262,24 +297,8 @@ fn accesses(ui: &mut egui::Ui, ids: &[String], w: &WalkParams, bad: &mut Option<
                             }
                         });
                     });
-                    let mut number = |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| {
-                        elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a)
-                    };
-                    number(ui, ("Place along the edge (0 to 1)", "at"), x.at, a);
-                    number(ui, ("Width (mm)", "width"), x.width_mm, a);
-                    if matches!(x.kind, AccessKind::Stair | AccessKind::Ramp) {
-                        number(ui, ("Slope (°)", "slope"), x.slope_deg, a);
-                    }
-                    if matches!(x.kind, AccessKind::Gate | AccessKind::Sliding) {
-                        tick_row(ui, (CMD, "Opens to the other side", "flip"), ids, x.flip, a);
-                    } else {
-                        number(ui, ("Floor it starts from (mm)", "foot"), x.foot_mm, a);
-                    }
-                    if x.kind == AccessKind::Stair {
-                        number(ui, ("Highest riser (mm)", "riserMax"), x.riser_max_mm, a);
-                        let made = inside("stair", Value::Null, |a| stair_make(ui, CMD, ids, &x.stair, bad, a));
-                        *a = made.or(a.take());
-                    }
+                    elec_number(ui, (CMD, "Place along the edge (0 to 1)", "at", false), ids, vec![Some(x.at)], bad, a);
+                    way_rows(ui, ids, x, bad, a);
                     if ui.button(crate::tl!("Take this way up away")).clicked() {
                         *a = Some((CMD, json!({ "handles": ids, "remove": true })));
                     }
@@ -322,6 +341,9 @@ fn models(ui: &mut egui::Ui, ids: &[String]) -> Action {
             }
         });
     });
+    if ids.is_empty() {
+        return action;
+    }
     let mut typed: Action = None;
     ui.push_id("walkway_model", |ui| elec_text(ui, CMD, "Keep these settings as", "name", ids, vec![String::new()], &mut typed));
     if let Some((_, said)) = typed.filter(|t| t.1["name"].as_str().is_some_and(|n| !n.is_empty())) {
