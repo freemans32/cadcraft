@@ -1155,7 +1155,6 @@
 	Deletes every layer that has no objects on it	Supprime chaque calque qui ne porte aucun objet
 	Use system title bar	Utiliser la barre de titre du système
 	Show a basic title bar for the window buttons above CADCraft's own. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme.	Affiche une barre de titre simple avec les boutons de la fenêtre au-dessus de celle de CADCraft. GNOME ne dessine pas de barre de titre pour les applications, celle-ci ne suit donc pas son thème.
-
 	3 Point	3 points
 	3D Mouse Navigation	Navigation à la souris 3D
 	3D Mouse...	Souris 3D...
@@ -1527,7 +1526,6 @@
 	{count} differences	{count} différences
 	{n} more warnings; see the command line.	{n} avertissements de plus ; voir la ligne de commande.
 	{property}: that value can't be used here.	{property} : cette valeur ne peut pas être utilisée ici.
-
 # ArtCraft feature naming
 	Additional Tools	Outils supplémentaires
 	HVAC	CVC
@@ -3272,7 +3270,6 @@ echo	Rail support {name}: {count} in the row, rail {rail}, {load} kg on a level 
 	Writes the address beside every object that has one: control devices, equipment, air handling units, electrical devices.	Écrit l'adresse à côté de chaque objet qui en a une : appareils de régulation, équipements, centrales de traitement d'air, appareillage électrique.
 	Addresses: {n} object(s) changed, {t} address(es) in the drawing	Adresses : {n} objet(s) modifié(s), {t} adresse(s) dans le dessin
 	Clip PDF Underlay	Découper le fond de plan PDF
-
 # ArtCraft feature naming
 	Click the corners of the room, then press Enter. Or choose Walls and click inside a room closed by walls, or Room or Object.	Cliquez les angles de la pièce, puis Entrée. Ou choisissez Murs et cliquez dans une pièce fermée par des murs, ou Pièce ou Objet.
 	In Properties type the tile (600x600, 600x1200…) and the height of the false ceiling.	Dans les Propriétés, tapez la dalle (600x600, 600x1200…) et la hauteur du faux plafond.
@@ -4289,9 +4286,6 @@ echo	Ceiling {a}: {b} whole tiles, {c} cut, {d} m², underside at {e} m	Faux pla
 echo	Current settings: Rise = {a} mm, Riser = {b} mm at most, Tread = {c} mm, Width = {d} mm	Paramètres actuels : Hauteur à monter = {a} mm, Contremarche = {b} mm au plus, Giron = {c} mm, Largeur = {d} mm
 echo	Stair {a}: {b} risers of {c} mm{d}	Escalier {a} : {b} contremarches de {c} mm{d}
 echo	Railing {a}: {b} m, {c} posts	Garde-corps {a} : {b} m, {c} poteaux
-echo	Current settings: Type = {a}, Name = {b}, Width = {c}, Depth = {d}	Paramètres actuels : Type = {a}, Nom = {b}, Largeur = {c}, Profondeur = {d}
-echo	Current settings: Diameter = {a}, Kind = {b}, Air = {c}, Material = {d}	Paramètres actuels : Diamètre = {a}, Type = {b}, Air = {c}, Matériau = {d}
-echo	Current settings: Type = {a}, Length = {b}	Paramètres actuels : Type = {a}, Longueur = {b}
 echo	{a} crossing(s), {b} still to draw.	{a} croisement(s), {b} restant à dessiner.
 echo	Drawn broken over {a} mm.	Dessinée interrompue sur {a} mm.
 echo	Four 45° elbows, {a} mm {b}.	Quatre coudes à 45°, {a} mm {b}.
@@ -4317,9 +4311,7 @@ echo	Current pattern: {a}  Scale: {b}  Angle: {c}	Motif actuel : {a}  Échelle :
 echo	Analyzing the selected data... {a} loop(s)	Analyse des données sélectionnées... {a} boucle(s)
 echo	{a} found	{a} trouvé(s)
 echo	BOUNDARY created {a} polyline(s)	BOUNDARY a créé {a} polyligne(s)
-echo	Current settings: Name = {a}, Use = {b}, Occupants = {c}, Flow = {d}	Paramètres actuels : Nom = {a}, Usage = {b}, Occupants = {c}, Débit = {d}
 echo	{a}: {b} m², {c} m³/h	{a} : {b} m², {c} m³/h
-echo	Current settings: Type = {a}, Size = {b}, Flow = {c} m³/h, Air = {d}	Paramètres actuels : Type = {a}, Taille = {b}, Débit = {c} m³/h, Air = {d}
 echo	{a} × {b}, {c} m³/h	{a} × {b}, {c} m³/h
 echo	Models: {a}	Modèles : {a}
 echo	{a} space(s) changed: {b}	{a} local(aux) modifié(s) : {b}
@@ -4337,20 +4329,15 @@ echo	{a} multileader(s) collected.	{a} repère(s) multiple(s) regroupé(s).
 echo	Text styles: {a}	Styles de texte : {a}
 echo	{a} block(s) found on walls: {b} door(s), {c} double door(s), {d} window(s).	{a} bloc(s) trouvé(s) sur des murs : {b} porte(s), {c} porte(s) double(s), {d} fenêtre(s).
 echo	{a} opening(s) made, {b} left as they were.	{a} ouverture(s) créée(s), {b} laissée(s) telle(s) quelle(s).
-echo	Current settings: Type = {a}, Style = {b}, Width = {c}, Height = {d}, Sill = {e}, Swing = {f}, Hinge = {g}	Paramètres actuels : Type = {a}, Style = {b}, Largeur = {c}, Hauteur = {d}, Appui = {e}, Battant = {f}, Paumelle = {g}
 echo	Current settings: Model = {a}	Paramètres actuels : Modèle = {a}
 echo	No branch box with that number of outlets: {a}.	Aucune boîte de détente avec ce nombre de sorties : {a}.
 echo	Current settings: Service = {a}, Leg = {b}, {c} = {d}{e}, Insulation = {f}	Paramètres actuels : Service = {a}, Sens = {b}, {c} = {d}{e}, Isolation = {f}
 echo	Current settings: Name = {a}, Direction = {b}, Lines = {c}, Height = {d}	Paramètres actuels : Nom = {a}, Sens = {b}, Lignes = {c}, Hauteur = {d}
 echo	Pipe riser {a}: {b} line(s)	Colonne de tuyauterie {a} : {b} ligne(s)
-echo	Current settings: Name = {a}, Air = {b}, Direction = {c}	Paramètres actuels : Nom = {a}, Air = {b}, Sens = {c}
-echo	Roof {a}: {b} m² in plan, {c} m² of slopes, rise {d} m	Toit {a} : {b} m² en plan, {c} m² de pans, hauteur {d} m
 echo	Current settings: Kind = {a}, Pitch = {b}°	Paramètres actuels : Type = {a}, Pente = {b}°
 echo	Section: {a} walls, {b} openings, {c} slabs, {d} columns, {e} beams, {f} ceilings, {g} roofs cut	Coupe : {a} murs, {b} ouvertures, {c} dalles, {d} poteaux, {e} poutres, {f} faux plafonds, {g} toits coupés
 echo	Unknown variable {a}. Type SETVAR ? to list variables.	Variable {a} inconnue. Tapez SETVAR ? pour lister les variables.
 echo	{a} = {b} (read only)	{a} = {b} (lecture seule)
-echo	Openings from the risers: {a}	Trémies des colonnes : {a}
-echo	Current settings: Kind = {a}, Thickness = {b} mm, Elevation = {c} m	Paramètres actuels : Type = {a}, Épaisseur = {b} mm, Cote = {c} m
 echo	Slab: {a} m², {b} m³	Dalle : {a} m², {b} m³
 echo	{a} object(s) converted to splines	{a} objet(s) converti(s) en splines
 echo	Object not converted: {a}.	Objet non converti : {a}.
@@ -4363,9 +4350,7 @@ echo	Requires an integer between 1 and {a}.	Un entier entre 1 et {a} est requis.
 echo	Current settings: Projection={a}, Edge={b}, Mode={c}	Paramètres actuels : Projection = {a}, Arête = {b}, Mode = {c}
 echo	Current settings: Combine= {a}, Sort top-down= {b}, Word-wrap= {c}	Paramètres actuels : Combiner = {a}, Tri de haut en bas = {b}, Retour à la ligne = {c}
 echo	Requires a page number from 1 to {a}.	Un numéro de page de 1 à {a} est requis.
-echo	Requires a number from 0 to {a}.	Un nombre de 0 à {a} est requis.
 echo	PDF underlays not shown: {a} more	Fonds de plan PDF non affichés : {a} de plus
-echo	Current settings: Name = {a}, Height = {b} mm, Altitude = {c}	Paramètres actuels : Nom = {a}, Hauteur = {b} mm, Altitude = {c}
 echo	Layer "{a}" not found.	Calque « {a} » introuvable.
 echo	Selected layers: {a}.	Calques sélectionnés : {a}.
 echo	Cannot merge into xref-dependent layer "{a}".	Impossible de fusionner dans le calque dépendant d'une xref « {a} ».
@@ -4440,7 +4425,6 @@ echo	{a} viewport(s) selected.	{a} fenêtre(s) sélectionnée(s).
 echo	{a} viewport(s) created, zoomed to the model extents.	{a} fenêtre(s) créée(s), zoomée(s) sur l'étendue de l'espace objet.
 echo	{a} viewport(s) restored from "{b}".	{a} fenêtre(s) restaurée(s) depuis « {b} ».
 echo	Layers currently frozen in viewport {a}:	Calques actuellement gelés dans la fenêtre {a} :
-echo	Calibrated {a} to {b} (scale {c}): {d} {e} scaled.	{a} étalonné à {b} (échelle {c}) : {d} {e} mis à l'échelle.
 echo	{a} lines were chamfered	{a} lignes ont été chanfreinées
 echo	{a} lines were filleted	{a} lignes ont été raccordées
 echo	Current settings: Erase source={a}  Layer={b}  OFFSETGAPTYPE={c}	Paramètres actuels : Effacer la source = {a}  Calque = {b}  OFFSETGAPTYPE = {c}
@@ -4495,7 +4479,6 @@ echo	{a} row{b} extracted.	{a} ligne{b} extraite(s).
 	Draw the shaft where a control bus goes up or down between the floors. Name the bus it carries: its vertical run (the height from floor to floor) is counted in the length of the bus, which the check compares with what the protocol allows.	Dessinez la trémie où un bus de régulation monte ou descend entre les étages. Donnez le bus qu'elle porte : sa hauteur (d'un plancher à l'autre) est comptée dans la longueur du bus, que la vérification compare à ce que le protocole permet.
 	Enter the circuit it carries	Saisissez le circuit qu'elle porte
 	Enter the bus it carries	Saisissez le bus qu'elle porte
-echo	Current settings: Name = {a}, Circuit = {b}, Direction = {c}	Paramètres actuels : Nom = {a}, Circuit = {b}, Sens = {c}
 	Line {n}: use	Ligne {n} : usage
 	Line {n}: circuit or bus	Ligne {n} : circuit ou bus
 	Line {n}: section (mm²)	Ligne {n} : section (mm²)
@@ -5292,7 +5275,7 @@ echo	Railing {name}: {length} m, {posts} posts	Garde-corps {name} : {length} m, 
 echo	Current settings: Type = {a}, Name = {b}, Width = {w}, Depth = {d}	Paramètres courants : Type = {a}, Nom = {b}, Largeur = {w}, Profondeur = {d}
 	Requires a size in millimetres.	Nécessite une dimension en millimètres.
 	Enter DoubleFlow, Vertical, Supply, Extract, Vmc, RoofFan or DuctFan.	Saisissez DoubleFlow (double flux), Vertical, Supply (soufflage), Extract (extraction), Vmc, RoofFan (tourelle) ou DuctFan (extracteur de gaine).
-echo	Current settings: Diameter = {d}, Kind = {a}, Air = {b}, Material = {material}	Paramètres courants : Diamètre = {d}, Rôle = {a}, Air = {b}, Matériau = {material}
+echo	Current settings: Diameter = {d}, Kind = {a}, Air = {b}, Material = {material}	Paramètres courants : Diamètre = {d}, Type = {a}, Air = {b}, Matériau = {material}
 	Requires a diameter in millimetres, a size such as 400x250, or Auto.	Nécessite un diamètre en millimètres, une dimension comme 400x250, ou Auto.
 	Enter Auto, Main, Branch or Connection.	Saisissez Auto, Main (principale), Branch (antenne) ou Connection (raccordement).
 	Enter Auto, Supply, Extract, Fresh or Exhaust.	Saisissez Auto, Supply (soufflage), Extract (reprise), Fresh (air neuf) ou Exhaust (rejet).
@@ -6546,11 +6529,9 @@ echo	{a} object(s) can't lie in a tilted plane yet and stay in the ground plane.
 echo	the {tag} run at ({x}, {y}) serves no fixture: end it at one, or type its flow	le tuyau {tag} en ({x}, {y}) ne dessert aucun appareil : le terminer sur un appareil, ou saisir son débit
 echo	the {tag} run at ({x}, {y}) is too small for its {q} l/s: {dn} is needed	le tuyau {tag} en ({x}, {y}) est trop petit pour ses {q} l/s : il faut {dn}
 echo	the {tag} run at ({x}, {y}) is too small for its {q} l/s, and no larger tube is known	le tuyau {tag} en ({x}, {y}) est trop petit pour ses {q} l/s, et aucun tube plus grand n’est connu
-echo	{n} fixtures only: the simultaneity formula is published for more than {m}, check the sizes near the fixtures	{n} appareils seulement : la formule de simultanéité est publiée pour plus de {m}, vérifier les diamètres près des appareils
 echo	the stack {dn} of the riser {name} is too small for its {q} l/s: {mm} is needed	la chute {dn} de la colonne {name} est trop petite pour ses {q} l/s : il faut {mm}
 echo	the stack {dn} of the riser {name} is too small for its {q} l/s, and no larger one is known	la chute {dn} de la colonne {name} est trop petite pour ses {q} l/s, et aucune plus grande n’est connue
 	the return loop of the hot water is not sized: its flow follows from the heat its pipes lose, not from the fixtures	le bouclage d’eau chaude n’est pas dimensionné : son débit dépend de la chaleur perdue par ses tuyaux, pas des appareils
-echo	the {tag} run at ({x}, {y}) belongs to no network: mark the run that starts at the source ("Starts at the source")	le tuyau {tag} en ({x}, {y}) n’est sur aucun réseau : cocher « Part de la source » sur le tuyau qui part de la source
 	Place the radiators	Poser les radiateurs
 	Place Radiators	Poser les radiateurs
 	Panel radiator	Radiateur à panneaux
@@ -6916,7 +6897,7 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	{weight}, more than {most}: take longer blocks or more of them	{weight}, plus que {most} : prenez des plots plus longs ou plus nombreux
 	Enter the length and the height of the rubber block (mm)	Entrez la longueur et la hauteur du plot en caoutchouc (mm)
 	Rubber blocks have the height of the block chosen: choose another block.	Les plots en caoutchouc ont la hauteur du plot choisi : choisissez un autre plot.
-	For rubber blocks with an aluminium rail, choose Rubber with Kind: Block gives their length and their height, 50, 95 or 215 mm. Automatic takes blocks as long as the unit is deep.	Pour des plots en caoutchouc avec rail en aluminium, choisissez Rubber (Caoutchouc) avec Kind (Type) : Block (Bloc) donne leur longueur et leur hauteur, 50, 95 ou 215 mm. Automatique prend des plots aussi longs que l'appareil est profond.
+	For rubber blocks with an aluminium rail, choose Rubber with Kind: Block gives their length and their height, 50, 95 or 215 mm. Automatic takes blocks as long as the unit is deep.	Pour des plots en caoutchouc avec rail en aluminium, choisissez Caoutchouc avec Type (K) : Bloc donne leur longueur et leur hauteur, 50, 95 ou 215 mm. Automatique prend des plots aussi longs que l'appareil est profond.
 	Slope of the roof (°)	Pente du toit (°)
 	Downhill side of the unit	Côté bas de la pente
 	Weight on each foot, evenly shared	Poids par pied, réparti également
@@ -6928,7 +6909,7 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	The height of a stand is 100 to 5000 mm.	La hauteur d'un support est de 100 à 5000 mm.
 	The slope under a stand is 0 to 60 degrees.	La pente sous un support est de 0 à 60 degrés.
 	Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.	Sélectionnez les appareils posés en toiture, puis Entrée : chacun est mis sur un châssis à pieds, et son altitude est réglée d'après le toit dessiné dessous.
-	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Pitched (Incliné) avec Kind (Type) avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
+	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Incliné avec Type (K) avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
 	Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.	Hauteur est la distance du toit au dessous de l'appareil ; Supprimer enlève le support et repose l'appareil.
 	Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.	Les Propriétés donnent le poids par pied quand le poids de l'appareil est renseigné : vérifiez-le avec le fabricant du support et avec la toiture.
 	The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.	Les gaines et les tuyaux qui ont leur propre altitude ne montent pas avec l'appareil : changez aussi la leur.
@@ -9196,3 +9177,690 @@ echo	The drawing was closed before the file dialog answered; nothing was done wi
 echo	unknown command `{a}`	commande inconnue `{a}`
 echo	A single-line attribute can't keep a line break: saving the drawing makes it a space. Attributes: {a}	Un attribut sur une ligne ne peut pas garder un retour à la ligne : l'enregistrement le change en espace. Attributs : {a}
 echo	{a} is not defined in this drawing. Load its LISP file first.	{a} n'est pas défini dans ce dessin. Chargez d'abord son fichier LISP.
+	Command options	Options des commandes
+	How the choices of a command are shown. The letters and the English words can always be typed.	Comment les choix d’une commande sont affichés. Les lettres et les mots anglais peuvent toujours être tapés.
+option	2p	2P
+option	2points	2 points
+option	3p	3P
+option	above	Au-dessus
+option	above objects	Au-dessus des objets
+option	add	Ajouter
+option	add area	Ajouter une aire
+option	add leaders	Ajouter des repères
+option	add object	Ajouter un objet
+option	add objects	Ajouter des objets
+option	add point	Ajouter un point
+option	add vertex	Ajouter un sommet
+option	add volume	Ajouter un volume
+option	adjustcolors	Adapter les couleurs
+option	advanced options	Options avancées
+option	after	Après
+option	air	Air
+option	aircurtain	Rideau d'air
+option	align	Aligner
+option	aligned	Aligné
+option	alignment	Alignement
+option	all	Tout
+option	alone	Seul
+option	altitude	Altitude
+option	aluminium	Aluminium
+option	ang	Angle
+option	angle	Angle
+option	angle between	Angle entre
+option	angular	Angulaire
+option	angularity	Inclinaison
+option	annotation	Annotation
+option	annotative	Annotatif
+option	apply	Appliquer
+option	arc	Arc
+option	arc length	Longueur d'arc
+option	area	Aire
+option	array	Réseau
+option	arrow	Flèche
+option	asdisplayed	Comme affiché
+option	associate	Associer
+option	associative	Associatif
+option	associativity	Associativité
+option	at least	Au moins
+option	attach	Attacher
+option	attached	Adossée
+option	auto	Auto
+option	automatic	Automatique
+option	axis endpoint	Extrémité de l'axe
+option	axis of rotation	Axe de rotation
+option	back	Arrière
+option	base	Base
+option	base point	Point de base
+option	baseline	Ligne de base
+option	basepoint	Point de base
+option	bathroom	Salle de bains
+option	bay	Baie
+option	before	Avant
+option	begin	Commencer
+option	below	En dessous
+option	binary	Binaire
+option	bind	Lier
+option	bisect	Bissectrice
+option	block	Bloc
+option	blocks	Blocs
+option	borders	Bordures
+option	both	Les deux
+option	bottom	Bas
+option	bottom left	Bas gauche
+option	bottom right	Bas droite
+option	boundary set	Jeu de contours
+option	box	Capture
+option	bracket	Console
+option	branch	Antenne
+option	break	Rupture
+option	build	Structure
+option	caged	Crinoline
+option	calligraphy	Calligraphie
+option	camera	Caméra
+option	cassette	Cassette
+option	ccw	Sens antihoraire
+option	ceiling	Plafond
+option	center	Centre
+option	center extents	Centre de l'étendue
+option	chain	Chaîne
+option	chamfer	Chanfrein
+option	change	Modifier
+option	changeover	Réversible
+option	chilledwater	Eau glacée
+option	chiller	Groupe d'eau glacée
+option	chord	Corde
+option	circuit	Circuit
+option	circularity	Circularité
+option	circumscribed about circle	Circonscrit au cercle
+option	clamp	Pince
+option	clear	Effacer
+option	clear overrides	Effacer les remplacements
+option	clim	Clim
+option	clip	Délimiter
+option	clipdepth	Profondeur
+option	close	Fermer
+option	coincident	Coïncident
+option	collinear	Colinéaire
+option	color	Couleur
+option	colorbook	Carnet de couleurs
+option	columnradiator	Radiateur à colonnes
+option	columns	Colonnes
+option	combine	Combiner
+option	comment	Commentaire
+option	compressedair	Air comprimé
+option	concentric	Concentrique
+option	concentricity	Concentricité
+option	condensate	Condensats
+option	condensingunit	Groupe de condensation
+option	connection	Raccordement
+option	constant	Constant
+option	content first	Contenu d'abord
+option	content type	Type de contenu
+option	continuity	Continuité
+option	continuous	Continu
+option	contrast	Contraste
+option	control	Contrôle
+option	controller	Automate
+option	convector	Convecteur
+option	convert to arc	Convertir en arc
+option	convert to block	Convertir en bloc
+option	convert to line	Convertir en ligne
+option	copy	Copier
+option	corner	Coin
+option	count	Nombre
+option	cp	Capture polygone
+option	cpolygon	Capture polygone
+option	create	Créer
+option	crossing	Capture
+option	current	Courant
+option	cv	Sommets de contrôle
+option	cw	Sens horaire
+option	cylindricity	Cylindricité
+option	damper	Registre
+option	data	Courants faibles
+option	datumpoint	Point de référence
+option	decurve	Redresser
+option	default	Par défaut
+option	degree	Degré
+option	dehumidifier	Déshumidificateur
+option	delete	Supprimer
+option	delta	Écart
+option	depth	Profondeur
+option	description	Description
+option	detach	Détacher
+option	detailviewstyles	Styles de vue de détail
+option	diameter	Diamètre
+option	dimensions	Dimensions
+option	dimstyle	Style de cote
+option	dimstyles	Styles de cote
+option	direction	Direction
+option	disassociate	Dissocier
+option	discard	Ignorer les changements
+option	displacement	Déplacement
+option	display	Affichage
+option	display but not plot	Afficher sans tracer
+option	distance	Distance
+option	distribute	Répartir
+option	done	Terminer
+option	door	Porte
+option	doubledoor	Porte double
+option	doubleflow	Double flux
+option	down	Bas
+option	duct	Gaine
+option	ducted	Gainable
+option	ductfan	Ventilateur de gaine
+option	dynamic	Dynamique
+option	edge	Arête
+option	edit	Modifier
+option	edit vertex	Modifier un sommet
+option	electric	Électrique
+option	electrictowelrail	Sèche-serviettes électrique
+option	elevate order	Élever l'ordre
+option	elevation	Élévation
+option	empty text objects	Textes vides
+option	end	Fin
+option	end tangency	Tangence de fin
+option	endpoint	Extrémité
+option	endtoend	Bout à bout
+option	equal	Égal
+option	erase	Effacer
+option	everything	Tout
+option	exactly	Exactement
+option	except current	Sauf le courant
+option	exhaust	Rejet
+option	existing	Existant
+option	exit	Quitter
+option	exit options	Quitter les options
+option	explode	Décomposer
+option	export	Exporter
+option	extend	Prolonger
+option	extension	Prolongement
+option	extents	Étendue
+option	extract	Extraction
+option	face	Face
+option	fade	Estompage
+option	feet	Pieds
+option	fence	Trajet
+option	file	Fichier
+option	fill	Remplissage
+option	fill angle	Angle à remplir
+option	fillet	Congé
+option	find&replace	Rechercher et remplacer
+option	fire	Coupe-feu
+option	first angle	Premier angle
+option	first point	Premier point
+option	fit	Ajuster
+option	fix	Fixe
+option	flatness	Planéité
+option	flex	Souple
+option	flexible	Souple
+option	flip	Retourner
+option	floor	Plancher
+option	floorrack	Baie au sol
+option	flow	Débit
+option	format	Format
+option	foundation	Fondation
+option	frames	Cadres
+option	free	Libre
+option	freeend	Fin libre
+option	freehand	Main levée
+option	freestart	Début libre
+option	freeze	Geler
+option	fresh	Air neuf
+option	front	Avant
+option	frozen	Gelé
+option	furring	Fourrure
+option	gable	Deux pans
+option	gas	Gaz
+option	gate	Portillon
+option	generate polyline	Créer une polyligne
+option	go	Aller
+option	going	Giron
+option	grille	Grille
+option	group	Groupe
+option	groups	Groupes
+option	halfwidth	Demi-largeur
+option	heatpumpmonobloc	Pompe à chaleur monobloc
+option	heatpumpsplit	Pompe à chaleur split
+option	height	Hauteur
+option	hidden	Masqué
+option	hide	Masquer
+option	hinge	Charnière
+option	hip	Quatre pans
+option	hold	Maintenir
+option	home	Vue d'accueil
+option	hood	Capot
+option	hor	Horizontal
+option	horizontal	Horizontal
+option	hotwater	Eau chaude
+option	hpgas	Gaz haute pression
+option	hydrofloor	Module hydraulique au sol
+option	hydrowall	Module hydraulique mural
+option	ignore	Ignorer
+option	import	Importer
+option	inches	Pouces
+option	inscribed in circle	Inscrit dans le cercle
+option	insert	Insérer
+option	insertion point	Point d'insertion
+option	insulation	Isolant
+option	intersection	Intersection
+option	invert clip	Inverser la délimitation
+option	invisible	Invisible
+option	island detection	Détection des îlots
+option	isocircle	Isocercle
+option	items	Éléments
+option	join	Joindre
+option	jointype	Type de jonction
+option	jpg	JPG
+option	justification	Justification
+option	justify	Justifier
+option	keep	Garder
+option	key point	Point clé
+option	kind	Type
+option	kink	Point anguleux
+option	kitchen	Cuisine
+option	knots	Nœuds
+option	label	Étiquette
+option	ladder	Échelle
+option	landscape	Paysage
+option	last	Dernier
+option	layer	Calque
+option	layer snapshot	État des calques
+option	layers	Calques
+option	layout	Présentation
+option	leader arrowhead first	Flèche d'abord
+option	leader landing	Ligne de guidage
+option	leader landing first	Ligne de guidage d'abord
+option	leader type	Type de repère
+option	leaders	Repères
+option	left	Gauche
+option	leg	Côté
+option	length	Longueur
+option	lengthen	Allonger
+option	levels	Niveaux
+option	light	Atelier léger
+option	lighting	Éclairage
+option	limits	Limites
+option	line	Ligne
+option	line spacing	Interligne
+option	linear	Linéaire
+option	lines	Lignes
+option	linetype	Type de ligne
+option	liquid	Liquide
+option	list	Liste
+option	load	Charge
+option	lock	Verrouiller
+option	lower	Inférieur
+option	ltscale	Échelle du type de ligne
+option	ltype	Type de ligne
+option	ltype gen	Génération du type de ligne
+option	ltypes	Types de ligne
+option	lweight	Épaisseur de ligne
+option	main	Principale
+option	mainroom	Pièce principale
+option	make	Créer et activer
+option	manifold	Collecteur
+option	manual	Manuel
+option	margins	Marges
+option	mark	Marque
+option	match object	Copier d'un objet
+option	material	Matériau
+option	materials	Matériaux
+option	maxpoints	Points au plus
+option	meeting	Réunion
+option	method	Méthode
+option	middle	Milieu
+option	middle line	Ligne du milieu
+option	millimeters	Millimètres
+option	mirror	Miroir
+option	mline	Multiligne
+option	mlinestyles	Styles de multiligne
+option	mode	Mode
+option	model	Objet
+option	monochrome	Monochrome
+option	most readable	Le plus lisible
+option	motorised	Motorisé
+option	mount	Fixation
+option	move	Déplacer
+option	movedown	Descendre
+option	moveup	Monter
+option	mtext	Texte multiligne
+option	multileaderstyles	Styles de repère multiple
+option	multiple	Multiple
+option	multiple points	Plusieurs points
+option	name	Nom
+option	named	Nommé
+option	naturalgas	Gaz naturel
+option	new	Nouveau
+option	new boundary	Nouveau contour
+option	newfrz	Nouveau gelé
+option	next	Suivant
+option	no	Non
+option	no extend	Sans prolonger
+option	no trim	Sans ajuster
+option	none	Aucun
+option	noorigin	Sans origine
+option	normal	Normal
+option	object	Objet
+option	object type	Type d'objet
+option	objects	Objets
+option	oblique	Oblique
+option	occupants	Occupants
+option	off	Désactivé
+option	office	Bureau
+option	offset	Décalage
+option	ok	OK
+option	on	Activé
+option	one	Un
+option	open	Ouvrir
+option	options	Options
+option	order	Ordre
+option	ordinate	Ordonnée
+option	origin	Origine
+option	orphaned data	Données orphelines
+option	orthographic	Orthographique
+option	outer	Extérieur
+option	outline	Contour
+option	over	Par-dessus
+option	overhang	Débord
+option	overlay	Superposition
+option	overwrite	Écraser
+option	pan	Panoramique
+option	panelling	Lambris
+option	panels	Panneaux
+option	paper	Papier
+option	parallel	Parallèle
+option	parallelism	Parallélisme
+option	partial	Partiel
+option	partial overlap	Chevauchement partiel
+option	path	Trajectoire
+option	pattern	Motif
+option	pdf	PDF
+option	percent	Pourcentage
+option	perforated	Perforée
+option	perpendicular	Perpendiculaire
+option	perpendicularity	Perpendicularité
+option	pick	Choisir
+option	pick internal point	Point intérieur
+option	pick points	Choisir des points
+option	pipe	Tuyauterie
+option	pitch	Pente
+option	pitched	Incliné
+option	plaster	Plâtre
+option	platform	Plateforme
+option	plines	Polylignes
+option	plot	Tracer
+option	plotstyle	Style de tracé
+option	plotstyles	Styles de tracé
+option	png	PNG
+option	point	Point
+option	points	Points
+option	polar	Polaire
+option	polygonal	Polygonal
+option	polyline	Polyligne
+option	portrait	Portrait
+option	position	Position
+option	power	Puissance
+option	precision	Précision
+option	prefix	Préfixe
+option	preview	Aperçu
+option	previous	Précédent
+option	project	Projection
+option	prompt	Invite
+option	propane	Propane
+option	properties	Propriétés
+option	protection	Protection
+option	proxies	Objets proxy
+option	purge	Purger
+option	pvc	PVC
+option	quadrant	Quadrant
+option	quick	Rapide
+option	radiantpanel	Panneau rayonnant
+option	radiator	Radiateur
+option	radius	Rayon
+option	ramp	Rampe
+option	reconcile	Réconcilier
+option	recreate boundary	Recréer le contour
+option	rectangular	Rectangulaire
+option	reference	Référence
+option	refrigerantgas	Frigorifique gaz
+option	refrigerantliquid	Frigorifique liquide
+option	refrigerantpair	Liaison frigorifique double
+option	refrigeranttriple	Liaison frigorifique triple
+option	regapps	Applications enregistrées
+option	regen	Régénérer
+option	region	Région
+option	relative	Relatif
+option	reload	Recharger
+option	remove	Retirer
+option	remove boundary	Retirer un contour
+option	remove leaders	Retirer des repères
+option	remove objects	Retirer des objets
+option	remove vertex	Retirer un sommet
+option	rename	Renommer
+option	render	Enduit
+option	rendered	Rendu
+option	renumber	Renuméroter
+option	replace	Remplacer
+option	reset	Réinitialiser
+option	restore	Restaurer
+option	retain	Conserver
+option	return	Retour
+option	reverse	Inverser
+option	right	Droite
+option	rigid	Rigide
+option	rise	Hauteur de marche
+option	risers	Colonnes
+option	roof	Toit
+option	rooffan	Tourelle d'extraction
+option	room	Local
+option	rotate	Pivoter
+option	rotate items	Pivoter les éléments
+option	rotated	Pivoté
+option	rotation	Rotation
+option	round	Rond
+option	rows	Rangées
+option	rubber	Caoutchouc
+option	runout	Battement
+option	safety	Sécurité
+option	sanitary	Sanitaires
+option	save	Enregistrer
+option	saveas	Enregistrer sous
+option	scale	Échelle
+option	scale factor	Facteur d'échelle
+option	second angle	Second angle
+option	second pt	Second point
+option	section	Section
+option	sectionviewstyles	Styles de vue en coupe
+option	select	Sélectionner
+option	select objects	Sélectionner des objets
+option	select point	Choisir un point
+option	select polyline	Sélectionner une polyligne
+option	select-order	Ordre de sélection
+option	selectable	Sélectionnable
+option	selection	Sélection
+option	sentence	Phrase
+option	separate	Séparer
+option	separate hatches	Hachures séparées
+option	servercooler	Climatiseur de salle serveur
+option	service	Service
+option	set	Définir
+option	settings	Réglages
+option	shape	Forme
+option	shapes	Formes
+option	shed	Mono-pente
+option	show	Afficher
+option	shower	Douche
+option	showertoilet	Douche avec WC
+option	side	Côté
+option	silencer	Silencieux
+option	sill	Allège
+option	single	Unique
+option	size	Taille
+option	slab	Dalle
+option	sliding	Coulissant
+option	smooth	Lisser
+option	solid	Solide
+option	source	Source
+option	source objects	Objets source
+option	spaces	Locaux
+option	spacing	Espacement
+option	span	Portée
+option	spline	Spline
+option	split	Split
+option	square	Carré
+option	square root	Racine carrée
+option	staggered	Décalé
+option	stair	Escalier
+option	standard	Standard
+option	start point	Point de départ
+option	start tangency	Tangence de départ
+option	starter	Départ
+option	state	État
+option	static	Statique
+option	status	État
+option	straight	Droit
+option	straighten	Redresser
+option	straightness	Rectitude
+option	structure	Structure
+option	studs	Montants
+option	style	Style
+option	styles	Styles
+option	subtract area	Soustraire une aire
+option	subtract volume	Soustraire un volume
+option	suffix	Suffixe
+option	supply	Soufflage
+option	surface	Surface
+option	svg	SVG
+option	swirl	Hélicoïdal
+option	symmetric	Symétrique
+option	symmetry	Symétrie
+option	sync	Synchroniser
+option	system default	Défaut du système
+option	table	Tableau
+option	tablestyles	Styles de tableau
+option	tag	Étiquette
+option	tags	Étiquettes
+option	tangent	Tangent
+option	tangents	Tangentes
+option	target	Cible
+option	template	Gabarit
+option	text	Texte
+option	textstyle	Style de texte
+option	textstyles	Styles de texte
+option	thaw	Dégeler
+option	thawed	Dégelé
+option	thickness	Épaisseur
+option	through	Par un point
+option	tile	Dalle
+option	tiles	Dalles de plafond
+option	title	Titre
+option	toggle	Basculer
+option	toilet	Toilettes
+option	tolerance	Tolérance
+option	top	Haut
+option	top left	Haut gauche
+option	top right	Haut droite
+option	total	Total
+option	towelrail	Sèche-serviettes
+option	transfer	Transfert
+option	transparency	Transparence
+option	trapeze	Trapèze
+option	trim	Ajuster
+option	truecolor	Couleurs vraies
+option	ttr	Ttr
+option	ttr (tan tan radius)	Ttr (tan tan rayon)
+option	turn	Tourner
+option	turn height	Hauteur de spire
+option	turns	Spires
+option	twist	Torsion
+option	type	Type
+option	ucs	SCU
+option	under	Par-dessous
+option	under objects	Sous les objets
+option	underlay	Calque sous-jacent
+option	undo	Annuler
+option	uniform	Uniforme
+option	unit	Appareil
+option	unit cell	Cellule
+option	unitcooler	Évaporateur
+option	unitheater	Aérotherme
+option	unload	Décharger
+option	unlock	Déverrouiller
+option	up	Haut
+option	upper	Supérieur
+option	usage	Usage
+option	use	Usage
+option	use current	Utiliser l'actuel
+option	user defined	Défini par l'utilisateur
+option	value	Valeur
+option	variables	Variables
+option	vav	VAV
+option	ver	Vertical
+option	vertical	Vertical
+option	view	Vue
+option	visualstyles	Styles visuels
+option	vmc	VMC
+option	volume	Volume
+option	vpvisdflt	Visibilité par défaut
+option	vrv	VRV
+option	walkway	Passerelle
+option	wall	Mur
+option	wallrack	Baie murale
+option	walls	Murs
+option	washbasins	Lavabos
+option	wc	WC
+option	weight	Poids
+option	wetroom	Pièce humide
+option	width	Largeur
+option	window	Fenêtre
+option	wire	Fil
+option	wireframe	Filaire
+option	wood	Bois
+option	workshop	Atelier
+option	world	Général
+option	wp	Fenêtre polygone
+option	wpolygon	Fenêtre polygone
+option	wrap	Retour à la ligne
+option	xdatum	Abscisse
+option	xy	XY
+option	xyz	XYZ
+option	ydatum	Ordonnée
+option	yes	Oui
+option	zaxis	Axe Z
+option	zero	Zéro
+option	zero-length geometry	Géométrie de longueur nulle
+option	zoom	Zoom
+option	author	Auteur
+option	bars	Barreaux
+option	brightness	Luminosité
+option	cables	Câbles
+option	comments	Commentaires
+option	concrete	Béton
+option	contents	Contenu
+option	date	Date
+option	filename	Nom du fichier
+option	glass	Verre
+option	half	Demi-tour
+option	hatch	Hachure
+option	keywords	Mots-clés
+option	lineweight	Épaisseur de ligne
+option	lock position	Verrouiller la position
+option	mesh	Grillage
+option	multiple lines	Plusieurs lignes
+option	newvpfreeze	Gelé dans les nouvelles fenêtres
+option	preset	Prédéfini
+option	quarter	Quart tournant
+option	rails	Rails
+option	rods	Tiges filetées
+option	savedate	Date d'enregistrement
+option	sides	Limons
+option	spiral	Hélicoïdal
+option	subject	Sujet
+option	tilerect	Rectangle carrelé
+option	tubes	Tubes
+option	two	Deux quarts tournants
+option	verify	Vérifier
+option	fit data	Données d’ajustement
+option	convert to polyline	Convertir en polyligne
+option	start	Début

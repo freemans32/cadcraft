@@ -20,7 +20,7 @@ fn catalog_is_valid_and_preserves_placeholders_and_ellipses() {
         let (catalog, errors) = parse(language.source);
         assert!(errors.is_empty(), "{}: {errors:?}", language.code);
         for ((context, key), value) in catalog {
-            assert!(["", "menu", "echo", "justify", "@plural"].contains(&context), "unknown context: {context}");
+            assert!(["", "menu", "echo", "justify", "option", "@plural"].contains(&context), "unknown context: {context}");
             let forms: Vec<_> = if context == "@plural" { value.split('|').collect() } else { vec![value] };
             if context == "@plural" {
                 assert_eq!(forms.len(), language.plural_forms, "{}: {key}", language.code);
@@ -268,6 +268,78 @@ fn the_files_of_quantities_have_their_french_words() {
         let said = report("Floor slab, Cold room ceiling panel 120");
         assert!(said.starts_with(t("Floor slab")) && said.ends_with(" 120") && !said.contains("panel"), "{said}");
         assert_eq!(report("Zq 12 rdc"), "Zq 12 rdc");
+    });
+}
+
+/// The line of the current settings reads like the options under it, but for the names of the user.
+#[test]
+fn the_current_settings_say_their_choices_in_french() {
+    with_language("fr", || {
+        let said = echo("Current settings: Type = door, Style = standard, Width = 900, Height = 2100, Sill = 0, Swing = left, Hinge = start");
+        assert!(said.contains("= porte,") && said.contains("= gauche,") && said.contains("= 2100,"), "{said}");
+        let said = echo("Current settings: Name = office, Height = 2500 mm, Altitude = 0");
+        assert!(said.contains("= office,") && !said.contains("Current"), "{said}");
+    });
+}
+
+/// A keyword with no French word shows in English among the others, and two keywords of a prompt that read the same could not be told apart.
+#[test]
+fn the_options_of_the_commands_have_their_french_words() {
+    let mut files = Vec::new();
+    module_files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/src"), &mut files);
+    let catalog = catalog("fr").unwrap();
+    let (mut missing, mut same) = (BTreeSet::new(), BTreeSet::new());
+    for file in files {
+        let source = std::fs::read_to_string(&file).unwrap();
+        let source = source.split("\n#[cfg(test)]").next().unwrap();
+        for list in source.split(".kw(&[").skip(1).filter_map(|rest| rest.split_once("])")).map(|(list, _)| list) {
+            let mut read = BTreeSet::new();
+            for keyword in list.split('"').skip(1).step_by(2).collect::<BTreeSet<_>>() {
+                match catalog.get(&("option", keyword.to_ascii_lowercase().as_str())) {
+                    Some(word) if !read.insert(*word) => drop(same.insert(format!("{keyword}: {word} ({})", file.display()))),
+                    Some(_) => {}
+                    // A letter, a code (TL, 3P), a unit or a sign is the same in every language.
+                    None if keyword.ends_with('²') || keyword.chars().filter(|c| c.is_lowercase()).count() < 2 => {}
+                    None => drop(missing.insert(keyword.to_string())),
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "add them to i18n/fr.tsv as option: {missing:#?}");
+    assert!(same.is_empty(), "two options with one word: {same:#?}");
+}
+
+#[test]
+fn french_words_answer_a_prompt_and_its_letters_still_do() {
+    use crate::options::OptionWords;
+    use cadcraft_engine::{Accept, Prompt};
+    let door = Prompt::new("Specify the place", Accept::POINT).kw(&["Kind", "Width", "Height", "Hinge", "Mtext", "Text"]).default("Width");
+    with_language("fr", || {
+        let label = |k, shown| option_label(&door, k, shown);
+        assert_eq!(label("Kind", OptionWords::Letters), "Type (K)");
+        assert_eq!(label("Kind", OptionWords::Word), "Type");
+        assert_eq!(label("Kind", OptionWords::Both), "Kind = Type");
+        assert_eq!(label("Kind", OptionWords::English), "Kind");
+        // The letters shown are the ones that answer with that option.
+        for k in &door.keywords {
+            let shown = label(k, OptionWords::Letters);
+            let letters = shown.rsplit_once('(').unwrap().1.trim_end_matches(')');
+            assert_eq!(door.match_keyword(letters).as_deref(), Some(k.as_str()), "{shown}");
+        }
+        assert_eq!(option_default(&door, "Width", OptionWords::Letters), "Largeur");
+        assert_eq!(option_default(&door, "900", OptionWords::Letters), "900");
+        for (typed, keyword) in
+            [("charniere", Some("Hinge")), ("CHARNIÈRE", Some("Hinge")), ("larg", Some("Width")), ("texte", Some("Text")), ("tex", None), ("l", None)]
+        {
+            assert_eq!(typed_option(&door, typed).as_deref(), keyword, "{typed}");
+        }
+        let select = Prompt::new("Select objects", Accept::SELECT).kw(&["Width"]);
+        assert_eq!(typed_option(&select, "la"), None, "a way of selecting may begin so");
+        assert_eq!(typed_option(&select, "largeur").as_deref(), Some("Width"));
+    });
+    with_language("en", || {
+        assert_eq!(option_label(&door, "Kind", OptionWords::Letters), "Kind");
+        assert_eq!(typed_option(&door, "largeur"), None);
     });
 }
 

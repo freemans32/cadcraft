@@ -309,6 +309,8 @@ pub struct Session {
     pub last_used: LastUsed,
     /// Says the headings and the names of the files of quantities in the user's language; English with no window.
     pub words: cadcraft_doc::Words,
+    /// Reads a typed word of the user's language as a keyword of the prompt, once the keywords themselves did not match; nothing with no window.
+    pub option_words: fn(&Prompt, &str) -> Option<String>,
     /// Where `clipboard` came from and the layers, styles and blocks its objects need.
     pub clipboard_source: Option<cmd::clipboard::ClipSource>,
     /// The window last picked with PLOTWINDOW (the Plot dialog's "Window <"): its lower-left and
@@ -437,6 +439,7 @@ impl Session {
             last_dim: None,
             last_used: LastUsed::default(),
             words: cadcraft_doc::in_english,
+            option_words: |_, _| None,
             clipboard_source: None,
             plot_window: None,
             #[cfg(feature = "3d")]

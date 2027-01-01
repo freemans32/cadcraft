@@ -132,7 +132,9 @@ fn options_menu(app: &mut CadApp, p: &egui::Painter, r: Rect, hover: Pos2) {
     let Some(mut menu) = app.cmd.options.clone() else { return };
     let t = Tokens::get();
     let font = crate::theme::small();
-    let rows: Vec<_> = menu.keywords.iter().map(|k| p.layout_no_wrap(k.clone(), font.clone(), t.text)).collect();
+    let Some(prompt) = app.session.current_prompt() else { return };
+    let label = |k: &String| crate::i18n::option_label(&prompt, k, app.options.option_words);
+    let rows: Vec<_> = menu.keywords.iter().map(|k| p.layout_no_wrap(label(k), font.clone(), t.text)).collect();
     let row_h = rows.iter().map(|g| g.size().y).fold(12.0, f32::max) + 6.0;
     let top = r.bottom() + 2.0;
     // Rows that fit between the tooltip and the bottom of the drawing area, above the command

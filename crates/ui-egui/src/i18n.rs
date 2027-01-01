@@ -683,8 +683,15 @@ fn echo_depth(line: &str, depth: u8) -> std::borrow::Cow<'_, str> {
         let mut out = String::with_capacity(line.len() + 16);
         for (text, value) in &t.target {
             out.push_str(text);
-            if let Some(v) = value.and_then(|i| values.get(i)) {
-                out.push_str(&echo_depth(v, depth + 1));
+            if let Some((i, v)) = value.and_then(|i| values.get(i).map(|v| (i, v))) {
+                // The settings of a command say its choices in lower case ("Type = door"); a name is the user's own.
+                let choice = line.starts_with("Current settings:")
+                    && v.chars().all(|c| c.is_ascii_lowercase())
+                    && !t.parts.get(i).is_some_and(|before| before.ends_with("Name = "));
+                match option(v).filter(|_| choice) {
+                    Some(word) => out.push_str(&word.to_lowercase()),
+                    None => out.push_str(&echo_depth(v, depth + 1)),
+                }
             }
         }
         return out.into();
@@ -752,6 +759,76 @@ pub fn prompt(p: &cadcraft_engine::Prompt) -> std::borrow::Cow<'_, str> {
         Some(tpl) => format(tpl.source, &tpl.values).into(),
         None => echo(&p.message),
     }
+}
+
+/// The word for a command's keyword in the interface language (`option` entries, keyed in lower case).
+fn option(keyword: &str) -> Option<&'static str> {
+    catalog(CURRENT.get())?.get(&("option", keyword.to_ascii_lowercase().as_str())).copied()
+}
+
+/// Whether the interface language has words for the keywords of the commands.
+pub fn has_options() -> bool {
+    option("Yes").is_some()
+}
+
+/// A keyword of a prompt as the user reads it. The keyword itself is what a click or a menu sends.
+pub fn option_label(p: &cadcraft_engine::Prompt, keyword: &str, shown: crate::options::OptionWords) -> String {
+    use crate::options::OptionWords;
+    let Some(word) = option(keyword) else { return keyword.to_string() };
+    match shown {
+        OptionWords::English => keyword.to_string(),
+        OptionWords::Word => word.to_string(),
+        OptionWords::Both if keyword.eq_ignore_ascii_case(word) => word.to_string(),
+        OptionWords::Both => format!("{keyword} = {word}"),
+        OptionWords::Letters => match p.letters(keyword) {
+            letters if letters.eq_ignore_ascii_case(word) => word.to_string(),
+            letters => format!("{word} ({letters})"),
+        },
+    }
+}
+
+/// The default of a prompt as the user reads it: a word of the interface language when it is one of the keywords.
+pub fn option_default(p: &cadcraft_engine::Prompt, default: &str, shown: crate::options::OptionWords) -> String {
+    let keyword = shown != crate::options::OptionWords::English && p.keywords.iter().any(|k| k.eq_ignore_ascii_case(default));
+    option(default).filter(|_| keyword).unwrap_or(default).to_string()
+}
+
+/// The keyword a typed word of the interface language stands for, with or without its accents: the whole word, or from two letters its beginning when a
+/// single word begins so. Where the answer may be a name or a way of selecting, only the whole word.
+pub fn typed_option(p: &cadcraft_engine::Prompt, text: &str) -> Option<String> {
+    let typed = without_accents(text.trim());
+    if typed.chars().count() < 2 {
+        return None;
+    }
+    let words: Vec<(&String, String)> = p.keywords.iter().filter_map(|k| Some((k, without_accents(option(k)?)))).collect();
+    let only = |fits: &dyn Fn(&str) -> bool| {
+        let mut found = words.iter().filter(|(_, w)| fits(w));
+        found.next().filter(|_| found.next().is_none()).map(|(k, _)| (*k).clone())
+    };
+    if words.iter().any(|(_, w)| *w == typed) {
+        return only(&|w| w == typed);
+    }
+    let names = p.accept.select || p.takes_block || p.picker.is_some() || p.quoted_names;
+    if names { None } else { only(&|w| w.starts_with(&typed)) }
+}
+
+/// In lower case and without accents, to compare what is typed.
+fn without_accents(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            'à' | 'â' | 'ä' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
+            'î' | 'ï' => out.push('i'),
+            'ô' | 'ö' => out.push('o'),
+            'ù' | 'û' | 'ü' => out.push('u'),
+            'ç' => out.push('c'),
+            'œ' => out.push_str("oe"),
+            '’' => out.push('\''),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Polish plurals: one (1), few (2–4, 22–24), many (0, 5–21, 25–31).
