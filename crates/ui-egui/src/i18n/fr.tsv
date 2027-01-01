@@ -10040,3 +10040,9 @@ echo	A fence's path has 2 to {MAX_DESIGN_VERTICES} usable points.	La clôture a 
 	millimetres, centimetres or metres	millimètres, centimètres ou mètres
 	to be chosen later	à choisir plus tard
 	Setup Assistant…	Assistant de configuration…
+	3D rendering	Rendu 3D
+	“Automatic” suits nearly every computer.	« Automatique » convient à presque tous les ordinateurs.
+	Get familiar with the tools	Se familiariser avec les outils
+	The tutorials come with CADCraft and open in your browser, without a connection.	Les tutoriels sont fournis avec CADCraft et s'ouvrent dans votre navigateur, sans connexion.
+	Start the Tutorials	Commencer les tutoriels
+	The tutorials could not be written: {e}	Les tutoriels n'ont pas pu être écrits : {e}

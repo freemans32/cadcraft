@@ -1,0 +1,49 @@
+//! perso-3d (FORK-3D.md): the 3D tutorials that come with the app. Their pages are written beside the settings and opened in
+//! the browser: no connection is needed.
+
+use std::path::{Path, PathBuf};
+
+use crate::CadApp;
+
+const PAGES: [(&str, &[u8]); 4] = [
+    ("index.html", include_bytes!("../../../docs/tutoriels-3d/index.html")),
+    ("tuto-convertir-un-plan.html", include_bytes!("../../../docs/tutoriels-3d/tuto-convertir-un-plan.html")),
+    ("tuto-projet-de-zero.html", include_bytes!("../../../docs/tutoriels-3d/tuto-projet-de-zero.html")),
+    ("plan-a-convertir.dwg", include_bytes!("../../../docs/tutoriels-3d/plan-a-convertir.dwg")),
+];
+
+/// Writes the pages into `dir` and gives the address of the first one.
+fn write(dir: &Path) -> std::io::Result<String> {
+    std::fs::create_dir_all(dir)?;
+    for (name, bytes) in PAGES {
+        std::fs::write(dir.join(name), bytes)?;
+    }
+    Ok(address(&dir.join(PAGES[0].0)))
+}
+
+/// `path` as a `file://` address: what an address cannot hold is written by its number.
+fn address(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut out = String::from(if path.starts_with('/') { "file://" } else { "file:///" });
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b':' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The button of the setup assistant's last step.
+pub(crate) fn offer(app: &mut CadApp, ui: &mut egui::Ui) {
+    ui.add_space(10.0);
+    ui.strong(crate::tl!("Get familiar with the tools"));
+    ui.weak(crate::tl!("The tutorials come with CADCraft and open in your browser, without a connection."));
+    if ui.button(crate::tl!("Start the Tutorials")).clicked() {
+        let dir: PathBuf = cadcraft_engine::settings_dir::current().unwrap_or_else(std::env::temp_dir).join("tutorials-3d");
+        match write(&dir) {
+            Ok(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+            Err(e) => app.session.echo(crate::tf!("The tutorials could not be written: {e}", e = e)),
+        }
+    }
+}

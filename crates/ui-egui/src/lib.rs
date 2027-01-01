@@ -96,6 +96,8 @@ mod grips3d; // perso-3d (FORK-3D.md)
 mod main3d;
 #[cfg(feature = "3d")]
 mod gpu3d; // perso-3d (FORK-3D.md)
+#[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+mod tutorials3d; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
 mod glide; // perso-3d (FORK-3D.md)
 #[cfg(feature = "3d")]
@@ -737,7 +739,7 @@ impl CadApp {
             opening: opening::Opening::default(),
             saveas: None,
             launch_lisp: LaunchLisp::default(),
-            setup: options::setup::Extra::default(),
+            setup: setup3d(), // perso-3d (FORK-3D.md)
             stand_in: None,
             integrated_titlebar: false,
             title_bar: None,
@@ -2718,5 +2720,21 @@ impl CadApp {
     /// A shared session needs the desktop transport, so a drawing opened on the web is never shared.
     pub fn is_shared(&self) -> bool {
         false
+    }
+}
+
+/// What the 3D build adds to the setup assistant: its rendering step, and the tutorials at the end (the desktop writes them to disk).
+fn setup3d() -> options::setup::Extra {
+    options::setup::Extra {
+        #[cfg(feature = "3d")]
+        steps: vec![options::setup::Step {
+            id: "render3d",
+            title: "3D rendering",
+            hint: "“Automatic” suits nearly every computer.",
+            draw: |_, ui, _| gpu3d::options(ui),
+        }],
+        #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+        end: Some(tutorials3d::offer),
+        ..Default::default()
     }
 }
