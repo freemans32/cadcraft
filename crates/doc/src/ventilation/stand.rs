@@ -1,4 +1,4 @@
-//! The stand of a unit laid on a roof: a frame on feet for a flat one, a frame that follows the slope for a pitched one. It is a setting of the unit, which it
+//! The stand of a unit laid on a roof: a frame on feet for a flat one, a frame that follows the slope for a pitched one, or rubber blocks. It is a setting of the unit, which it
 //! follows when the unit is moved, turned or resized. One rule says where its rails and its feet are, for the plan, the take-off and the 3D view.
 
 use cadcraft_geom::{Vec2, point_in_polygon};
@@ -31,15 +31,72 @@ pub enum StandKind {
     Feet,
     /// Two arms that make up for the slope, on two bars laid across a pitched roof.
     Pitched,
+    /// Blocks of recycled rubber laid on a flat roof or on the ground, each with an aluminium rail on top the unit is bolted to.
+    Rubber,
+}
+
+/// A block of [`StandKind::Rubber`]: a size that is sold.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RubberBlock {
+    /// Its length and its height in all, mm: how a command and a file name it.
+    pub key: &'static str,
+    pub length_mm: f64,
+    pub width_mm: f64,
+    /// The block with its rail, without what raises it.
+    pub block_mm: f64,
+    /// The plain rubber block under it, 0 for none.
+    pub raise_mm: f64,
+    /// The most it bears, kg. The sheets of four sellers were read and do not agree: these are the lowest, to be checked with the maker.
+    pub load_kg: f64,
+}
+
+/// The rail on a rubber block, mm wide and high; its top is the top of the block.
+pub const RUBBER_RAIL_MM: (f64, f64) = (40.0, 20.0);
+
+/// The rubber blocks, the low ones first.
+pub const RUBBER_BLOCKS: [RubberBlock; 9] = [
+    rubber("250x50", 250.0, (130.0, 50.0, 0.0), 82.0),
+    rubber("400x50", 400.0, (130.0, 50.0, 0.0), 128.0),
+    rubber("500x50", 500.0, (130.0, 50.0, 0.0), 134.0),
+    rubber("250x95", 250.0, (180.0, 95.0, 0.0), 82.0),
+    rubber("400x95", 400.0, (180.0, 95.0, 0.0), 128.0),
+    rubber("600x95", 600.0, (180.0, 95.0, 0.0), 224.0),
+    rubber("1000x95", 1000.0, (180.0, 95.0, 0.0), 295.0),
+    rubber("600x215", 600.0, (180.0, 95.0, 120.0), 224.0),
+    rubber("1000x215", 1000.0, (180.0, 95.0, 120.0), 295.0),
+];
+
+const fn rubber(key: &'static str, length_mm: f64, (width_mm, block_mm, raise_mm): (f64, f64, f64), load_kg: f64) -> RubberBlock {
+    RubberBlock { key, length_mm, width_mm, block_mm, raise_mm, load_kg }
+}
+
+impl RubberBlock {
+    pub fn height_mm(&self) -> f64 {
+        self.block_mm + self.raise_mm
+    }
+
+    pub fn parse(t: &str) -> Option<RubberBlock> {
+        let t: String = t.to_lowercase().replace('\u{d7}', "x").chars().filter(|c| !c.is_whitespace()).collect();
+        RUBBER_BLOCKS.into_iter().find(|b| b.key == t)
+    }
+
+    /// The block for a unit `across` deep when none is chosen: the shortest of the usual height that is as long, else the longest.
+    fn fitting(across: f64) -> RubberBlock {
+        let usual = |b: &&RubberBlock| b.block_mm == 95.0 && b.raise_mm == 0.0;
+        let longest = RUBBER_BLOCKS[6];
+        RUBBER_BLOCKS.iter().filter(usual).find(|b| b.length_mm >= across).copied().unwrap_or(longest)
+    }
 }
 
 impl StandKind {
-    pub const ALL: [StandKind; 2] = [StandKind::Feet, StandKind::Pitched];
+    pub const ALL: [StandKind; 3] = [StandKind::Feet, StandKind::Pitched, StandKind::Rubber];
 
     pub fn key(self) -> &'static str {
         match self {
             StandKind::Feet => "feet",
             StandKind::Pitched => "pitched",
+            StandKind::Rubber => "rubber",
         }
     }
 
@@ -48,6 +105,7 @@ impl StandKind {
         match self {
             StandKind::Feet => "Frame on feet",
             StandKind::Pitched => "Frame for a pitched roof",
+            StandKind::Rubber => "Rubber blocks with a rail",
         }
     }
 
@@ -55,11 +113,12 @@ impl StandKind {
         StandKind::ALL.into_iter().find(|k| k.key().eq_ignore_ascii_case(t.trim()))
     }
 
-    /// The height a stand starts with, mm.
+    /// The height a stand starts with, mm; on rubber blocks the one of the block counts ([`UnitStand::rubber_block`]).
     pub fn starting_height_mm(self) -> f64 {
         match self {
             StandKind::Feet => 400.0,
             StandKind::Pitched => 100.0,
+            StandKind::Rubber => 95.0,
         }
     }
 }
@@ -127,6 +186,9 @@ pub struct UnitStand {
     pub high_mm: Option<f64>,
     #[serde(default)]
     pub downhill: Downhill,
+    /// The length and the height of the rubber blocks, mm, one of [`RUBBER_BLOCKS`]; `None`: the one that fits the unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubber_mm: Option<(f64, f64)>,
 }
 
 /// The parts of a stand in plan, in the unit's own axes, mm from its centre.
@@ -136,6 +198,8 @@ struct Frame {
     cross: Vec<(Vec2, Vec2)>,
     /// Where it stands on the roof.
     feet: Vec<Vec2>,
+    /// Half the size of a foot, zero for none to draw.
+    foot: Vec2,
 }
 
 /// Places from `-reach` to `reach`, never further apart than `spacing`.
@@ -146,7 +210,20 @@ fn spread(reach: f64, spacing: f64) -> Vec<f64> {
 }
 
 impl UnitStand {
+    /// The rubber block chosen; `None` for the one that fits the unit.
+    pub fn chosen_block(&self) -> Option<RubberBlock> {
+        self.rubber_mm.and_then(|(l, h)| RUBBER_BLOCKS.into_iter().find(|b| (b.length_mm, b.height_mm()) == (l, h)))
+    }
+
+    /// The rubber blocks under a unit of that length and width, mm; `None` for another kind of stand.
+    pub fn rubber_block(&self, (length, width): (f64, f64)) -> Option<RubberBlock> {
+        (self.kind == StandKind::Rubber).then(|| self.chosen_block().unwrap_or_else(|| RubberBlock::fitting(length.min(width))))
+    }
+
     pub fn validate(&self) -> Result<()> {
+        if self.rubber_mm.is_some() && self.chosen_block().is_none() {
+            return Err(invalid(format!("The rubber blocks are {}.", RUBBER_BLOCKS.map(|b| b.key).join(", "))));
+        }
         if self.spacing_mm.is_some_and(|s| !(s.is_finite() && (SUPPORT_SPACING_MM.0..=SUPPORT_SPACING_MM.1).contains(&s))) {
             return Err(invalid(format!("The spacing of supports is {} to {} mm.", SUPPORT_SPACING_MM.0, SUPPORT_SPACING_MM.1)));
         }
@@ -161,14 +238,32 @@ impl UnitStand {
 
     fn frame(&self, (length, width): (f64, f64)) -> Frame {
         let both = |x: f64| [-x, x];
+        // Along the longer side and across it.
+        let (u, v, long, short) = if length >= width {
+            (Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), length, width)
+        } else {
+            (Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0), width, length)
+        };
         match self.kind {
+            StandKind::Rubber => {
+                let b = self.rubber_block((length, width)).unwrap_or(RUBBER_BLOCKS[6]);
+                let half = b.length_mm / 2.0;
+                let along = spread(
+                    (long / 2.0 - BEYOND_MM - b.width_mm / 2.0).max(b.width_mm / 2.0),
+                    self.spacing_mm.unwrap_or(STAND_SPACING_MM).max(b.width_mm),
+                );
+                // A block much shorter than the unit is deep goes under each side of it.
+                let across = if b.length_mm >= 0.7 * short { vec![0.0] } else { spread((short / 2.0 - half).max(half), f64::MAX) };
+                let feet: Vec<Vec2> = along.iter().flat_map(|x| across.iter().map(move |y| u * *x + v * *y)).collect();
+                Frame {
+                    rails: feet.iter().map(|p| (*p - v * half, *p + v * half)).collect(),
+                    cross: Vec::new(),
+                    feet,
+                    foot: if length >= width { Vec2::new(b.width_mm / 2.0, half) } else { Vec2::new(half, b.width_mm / 2.0) },
+                }
+            }
             StandKind::Feet => {
                 // The rails go along the longer side.
-                let (u, v, long, short) = if length >= width {
-                    (Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), length, width)
-                } else {
-                    (Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0), width, length)
-                };
                 let spacing = self.spacing_mm.unwrap_or(STAND_SPACING_MM).max(SUPPORT_FOOT_MM);
                 let (end, side) = (long / 2.0 + BEYOND_MM, (short / 2.0 + BEYOND_MM).max(SUPPORT_FOOT_MM / 2.0));
                 // Two feet side by side never overlap.
@@ -178,6 +273,7 @@ impl UnitStand {
                     rails: across.iter().map(|y| (v * *y - u * end, v * *y + u * end)).collect(),
                     cross: along.iter().map(|x| (u * *x - v * side, u * *x + v * side)).collect(),
                     feet: along.iter().flat_map(|x| across.iter().map(move |y| u * *x + v * *y)).collect(),
+                    foot: Vec2::new(SUPPORT_FOOT_MM / 2.0, SUPPORT_FOOT_MM / 2.0),
                 }
             }
             StandKind::Pitched => {
@@ -189,6 +285,7 @@ impl UnitStand {
                     rails: both(arm).map(|y| (t * y - s * end, t * y + s * end)).to_vec(),
                     cross: both(end).map(|x| (s * x - t * (arm + BAR_MM), s * x + t * (arm + BAR_MM))).to_vec(),
                     feet: both(end).into_iter().flat_map(|x| both(arm).map(|y| s * x + t * y)).collect(),
+                    foot: Vec2::ZERO,
                 }
             }
         }
@@ -197,9 +294,8 @@ impl UnitStand {
     /// How far the stand goes beyond the front and the back of the unit in plan, mm.
     pub(super) fn beyond_mm(&self, size: (f64, f64)) -> f64 {
         let f = self.frame(size);
-        let foot = if self.kind == StandKind::Feet { SUPPORT_FOOT_MM / 2.0 } else { 0.0 };
         let bars = f.rails.iter().chain(&f.cross).flat_map(|r| [r.0.y.abs(), r.1.y.abs()]);
-        bars.chain(f.feet.iter().map(|p| p.y.abs() + foot)).fold(0.0, f64::max) - size.1 / 2.0
+        bars.chain(f.feet.iter().map(|p| p.y.abs() + f.foot.y)).fold(0.0, f64::max) - size.1 / 2.0
     }
 
     /// The stand in plan, in the unit's own axes.
@@ -210,10 +306,10 @@ impl UnitStand {
             kind: EntityKind::Line(Line { a: v3(a * units.to_units(1.0)), b: v3(b * units.to_units(1.0)) }),
         };
         let mut out: Vec<HvacPiece> = f.rails.into_iter().chain(f.cross).map(line).collect();
-        if self.kind == StandKind::Feet {
-            let half = SUPPORT_FOOT_MM / 2.0;
+        if f.foot != Vec2::ZERO {
+            let (w, h) = (f.foot.x, f.foot.y);
             for p in f.feet {
-                let c = [(-half, -half), (half, -half), (half, half), (-half, half)].map(|(x, y)| p + Vec2::new(x, y));
+                let c = [(-w, -h), (w, -h), (w, h), (-w, h)].map(|(x, y)| p + Vec2::new(x, y));
                 out.extend((0..4).map(|k| line((c[k], c[(k + 1) % 4]))));
             }
         }
@@ -234,17 +330,21 @@ pub struct StandFoot {
 #[serde(rename_all = "camelCase")]
 pub struct StandPlace {
     pub kind: StandKind,
-    /// The bars under the unit: the rails of a frame on feet; the arms of a pitched one, from the high end to the low one.
+    /// The bars under the unit: the rails of a frame on feet; the arms of a pitched one, from the high end to the low one; the rail on each rubber block,
+    /// as long as the block.
     pub rails: Vec<(Vec2, Vec2)>,
-    /// The bars across the rails: on them for a frame on feet; laid on the roof for a pitched one, the high one first.
+    /// The bars across the rails: on them for a frame on feet; laid on the roof for a pitched one, the high one first; none on rubber blocks.
     pub cross: Vec<(Vec2, Vec2)>,
-    /// The feet; the ends of the arms of a pitched frame, the two high ones first, in the order of the arms.
+    /// The feet; the ends of the arms of a pitched frame, the two high ones first, in the order of the arms; the middle of each
+    /// rubber block, in the order of the rails.
     pub feet: Vec<StandFoot>,
     /// The underside of the unit, mm above the zero of its level, and how high it is over the highest foot.
     pub low_mm: f64,
     pub height_mm: f64,
     /// What each foot bears when the unit's weight is known and evenly shared, kg.
     pub load_kg: Option<f64>,
+    /// The blocks of [`StandKind::Rubber`].
+    pub block: Option<RubberBlock>,
 }
 
 /// What a unit can stand on: the top of a slab or a roof.
@@ -404,7 +504,7 @@ impl Drawing {
         let (floor, units) = (self.level_elevation_mm(e), HvacUnits::of(self));
         let place = |p: Vec2| block_to_world(i, p * units.to_units(1.0));
         let centre = place(Vec2::ZERO);
-        if stand.kind == StandKind::Feet {
+        if stand.kind != StandKind::Pitched {
             // A unit put at the zero of its level may be in the thickness of the roof drawn there.
             let tops = stand.frame(u.size).feet.into_iter().map(|p| self.deck_under(decks, place(p), floor, u.low_mm + IN_THE_DECK_MM));
             return Some((stand, tops.reduce(f64::max).map(|z| z + height_mm)));
@@ -433,7 +533,7 @@ impl Drawing {
         let down = s.downhill.way();
         let high = f.feet.first().map_or(0.0, |p| p.dot(down));
         let deck = |p: Vec2| match s.kind {
-            StandKind::Feet => self.deck_under(decks, place(p), floor, u.low_mm),
+            StandKind::Feet | StandKind::Rubber => self.deck_under(decks, place(p), floor, u.low_mm),
             StandKind::Pitched => u.low_mm - s.high_mm.unwrap_or(s.kind.starting_height_mm()) - (p.dot(down) - high) * s.slope_deg.to_radians().tan(),
         };
         let bars = |v: &[(Vec2, Vec2)]| v.iter().map(|(a, b)| (place(*a), place(*b))).collect();
@@ -446,6 +546,7 @@ impl Drawing {
             height_mm: u.low_mm - feet.iter().map(|f| f.deck_mm).reduce(f64::max).unwrap_or(u.low_mm),
             load_kg: u.weight_kg.map(|w| w / feet.len().max(1) as f64),
             feet,
+            block: s.rubber_block(u.size),
         })
     }
 
@@ -463,6 +564,15 @@ impl Drawing {
                 to_confirm: feet && s.spacing_mm.is_none(),
                 count,
             };
+            if let Some(b) = s.rubber_block(u.size) {
+                let count = s.frame(u.size).feet.len();
+                let size = |high: f64| format!("{:.0}x{:.0}x{high:.0}", b.length_mm, b.width_mm);
+                out.push(line("Rubber block with its rail", size(b.block_mm), count));
+                if b.raise_mm > 0.0 {
+                    out.push(line("Block under a rubber block", size(b.raise_mm), count));
+                }
+                continue;
+            }
             out.push(line(s.kind.name(), format!("{:.0}x{:.0}", u.size.0, u.size.1), 1));
             if feet {
                 out.push(line("Foot of a frame", format!("{SUPPORT_FOOT_MM:.0}x{SUPPORT_FOOT_MM:.0}"), s.frame(u.size).feet.len()));

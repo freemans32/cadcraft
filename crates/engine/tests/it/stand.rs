@@ -98,3 +98,31 @@ fn a_roof_fan_and_an_indoor_unit_take_no_stand() {
     let r = s.execute("stand", &json!({ "handles": [fan.hex(), indoor.hex()] })).unwrap();
     assert_eq!((r["changed"].as_u64(), r["skipped"].as_u64()), (Some(0), Some(2)));
 }
+
+#[test]
+fn rubber_blocks_lie_under_the_unit_on_the_slab_and_are_counted_by_size() {
+    let mut s = session();
+    let slab = json!({ "points": [[-9000, -9000], [9000, -9000], [9000, 9000], [-9000, 9000]], "kind": "roof", "elevation": 0.3 });
+    add(&mut s, "slabadd", slab);
+    let unit = add(&mut s, "ahuadd", json!({ "at": [0, 0], "type": "supplyUnit", "width": 1200, "depth": 380, "weight": 200 }));
+    let mut set = |p: Value| {
+        let mut p = p;
+        p["handles"] = json!([unit.hex()]);
+        s.execute("stand", &p).map(|_| (place(s.doc().unwrap(), unit), s.doc().unwrap().support_quantities()))
+    };
+    // Left to itself: a block under each end, as long as the unit is deep, the unit on them and they on the slab.
+    let (p, q) = set(json!({ "kind": "rubber" })).unwrap();
+    let b = p.block.unwrap();
+    assert!(p.feet.len() == 2 && b.length_mm >= 380.0 && p.feet.iter().all(|f| f.deck_mm == 300.0), "{p:?}");
+    assert!((p.low_mm - 300.0 - b.height_mm()).abs() < 1e-6);
+    assert_eq!(q.iter().map(|q| q.count).sum::<usize>(), 2, "{q:?}");
+    // A higher one lifts the unit, and what raises it is counted too; a short one goes under both sides.
+    let (high, q) = set(json!({ "block": "600 \u{d7} 215" })).unwrap();
+    assert!(high.low_mm > p.low_mm && q.len() == 2 && q.iter().all(|q| q.count == 2), "{q:?}");
+    let (short, _) = set(json!({ "block": "250x50" })).unwrap();
+    assert!(short.feet.len() == 4 && short.low_mm < p.low_mm);
+    assert!(set(json!({ "block": null })).unwrap().0 == p);
+    for wrong in [json!({ "block": "300x95" }), json!({ "height": 500 })] {
+        assert!(set(wrong.clone()).is_err(), "{wrong}");
+    }
+}

@@ -139,6 +139,7 @@ const HELPS: &[Help] = &[
         steps: &[
             "Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.",
             "On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.",
+            "For rubber blocks with an aluminium rail, choose Rubber with Kind: Block gives their length and their height, 50, 95 or 215 mm. Automatic takes blocks as long as the unit is deep.",
             "Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.",
             "Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.",
             "The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.",
