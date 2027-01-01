@@ -41,16 +41,23 @@ fn address(path: &Path) -> String {
 /// The button of the setup assistant's last step.
 pub(crate) fn offer(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
-    ui.add_space(12.0);
-    // A framed card in the accent colour, so that the offer is not read as one more line of the summary.
-    let card = egui::Frame::new().fill(t.accent.gamma_multiply(0.16)).stroke(egui::Stroke::new(1.5, t.accent)).corner_radius(10).inner_margin(16);
+    ui.add_space(4.0);
+    // A framed card in the accent colour, so that the offer is not read as one more line of the summary. The button stands beside
+    // the words: under them it would fall below the assistant's window.
+    let card = egui::Frame::new().fill(t.accent.gamma_multiply(0.16)).stroke(egui::Stroke::new(1.5, t.accent)).corner_radius(10).inner_margin(10);
     let start = card.show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.label(RichText::new(crate::tl!("Get familiar with the tools")).size(19.0).strong().color(t.text));
-        ui.label(RichText::new(crate::tl!("The tutorials come with CADCraft and open in your browser, without a connection.")).color(t.text));
-        ui.add_space(8.0);
-        let label = RichText::new(format!("▶  {}", crate::tl!("Start the Tutorials"))).size(16.0).strong().color(egui::Color32::WHITE);
-        ui.add(egui::Button::new(label).fill(t.accent).corner_radius(8).min_size(egui::vec2(260.0, 40.0))).clicked()
+        ui.horizontal(|ui| {
+            let label = RichText::new(format!("▶  {}", crate::tl!("Start the Tutorials"))).size(15.0).strong().color(egui::Color32::WHITE);
+            let clicked = ui.add(egui::Button::new(label).fill(t.accent).corner_radius(8).min_size(egui::vec2(220.0, 44.0))).clicked();
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new(crate::tl!("Get familiar with the tools")).size(17.0).strong().color(t.text));
+                ui.add(egui::Label::new(RichText::new(crate::tl!("The tutorials come with CADCraft and open in your browser, without a connection.")).small().color(t.text)).wrap());
+            });
+            clicked
+        })
+        .inner
     });
     if start.inner {
         let dir: PathBuf = cadcraft_engine::settings_dir::current().unwrap_or_else(std::env::temp_dir).join("tutorials-3d");
