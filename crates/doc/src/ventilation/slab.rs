@@ -63,6 +63,15 @@ impl SlabKind {
         }
     }
 
+    /// What the quantities call it, in English.
+    pub fn label(self) -> &'static str {
+        match self {
+            SlabKind::Floor => "Floor slab",
+            SlabKind::Roof => "Roof slab",
+            SlabKind::Foundation => "Foundation slab",
+        }
+    }
+
     pub fn parse(text: &str) -> Option<SlabKind> {
         let t: String = text.trim().to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
         match t.as_str() {

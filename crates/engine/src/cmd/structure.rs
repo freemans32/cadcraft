@@ -458,10 +458,10 @@ fn run_structtakeoff(s: &mut Session, p: &Value) -> Result<Value> {
             std::fs::create_dir_all(dir).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;
         }
         let bytes = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("xlsx")) {
-            t.to_xlsx().map_err(doc_err)?
+            t.to_xlsx(s.words).map_err(doc_err)?
         } else {
             let mut b = vec![0xEF, 0xBB, 0xBF];
-            b.extend_from_slice(t.csv(comma).as_bytes());
+            b.extend_from_slice(t.csv(comma, s.words).as_bytes());
             b
         };
         std::fs::write(path, bytes).map_err(|e| other(format!("Cannot write {}: {e}", path.display())))?;

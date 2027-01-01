@@ -245,6 +245,32 @@ fn every_marked_text_has_its_french_line() {
     assert!(missing.is_empty(), "add them to i18n/fr.tsv: {missing:#?}");
 }
 
+/// The workbooks and the text files of quantities are written in the user's language: a heading, a sheet or a word with no French line comes out in English.
+#[test]
+fn the_files_of_quantities_have_their_french_words() {
+    let doc = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../doc/src/ventilation");
+    let files: Vec<_> = ["arch_takeoff", "structure", "elec_report", "pv_report", "control_report"].map(|f| doc.join(format!("{f}.rs"))).into();
+    let mut missing = unlisted_literals("fr", files.clone(), &["C::word(", "C::head(", "say(", "wb.sheet("]);
+    let catalog = catalog("fr").unwrap();
+    for file in files {
+        let source = std::fs::read_to_string(&file).unwrap();
+        let heads = source.split("head(&[").skip(1).filter_map(|rest| rest.split_once("])")).map(|(heads, _)| heads);
+        for heading in heads.flat_map(|h| h.split('"').skip(1).step_by(2)) {
+            if !heading.is_empty() && !catalog.contains_key(&("", heading)) {
+                missing.insert(heading.to_string());
+            }
+        }
+    }
+    missing.remove("");
+    assert!(missing.is_empty(), "add them to i18n/fr.tsv: {missing:#?}");
+    // A list of names, a style with its thickness and a name of the user.
+    with_language("fr", || {
+        let said = report("Floor slab, Cold room ceiling panel 120");
+        assert!(said.starts_with(t("Floor slab")) && said.ends_with(" 120") && !said.contains("panel"), "{said}");
+        assert_eq!(report("Zq 12 rdc"), "Zq 12 rdc");
+    });
+}
+
 /// The quoted texts after the markers in the files that the catalog of the language does not have.
 fn unlisted_literals(language: &str, files: Vec<std::path::PathBuf>, markers: &[&str]) -> BTreeSet<String> {
     let catalog = catalog(language).unwrap();

@@ -76,7 +76,7 @@ pub fn rows_json(rows: &[Vec<SheetCell>]) -> Value {
     let cell = |c: &SheetCell| match c {
         SheetCell::Empty => Value::Null,
         SheetCell::Num(v) => json!(v),
-        SheetCell::Text(t) | SheetCell::Head(t) => json!(t),
+        SheetCell::Text(t) | SheetCell::Word(t) | SheetCell::Head(t) => json!(t),
     };
     rows.iter().map(|r| r.iter().map(cell).collect::<Vec<_>>()).collect()
 }

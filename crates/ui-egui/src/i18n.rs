@@ -704,6 +704,19 @@ pub fn style(name: &str) -> String {
     }
 }
 
+/// A text of a table of quantities: known as it is, as a style with its thickness, as a model of the library, or piece by piece where commas join names.
+pub fn report(text: &str) -> String {
+    let said = echo(text);
+    if said != text {
+        return said.into_owned();
+    }
+    if text.contains(", ") {
+        return text.split(", ").map(report).collect::<Vec<_>>().join(", ");
+    }
+    let said = style(text);
+    if said == text { crate::palettes::objects::model_label(text) } else { said }
+}
+
 /// Menu headings can differ from command or object labels (e.g. Czech Kótování / Kóta).
 /// Catalogs without a `menu` entry retain their ordinary translation.
 pub fn tr_menu<'a>(language: &str, source: &'a str) -> &'a str {

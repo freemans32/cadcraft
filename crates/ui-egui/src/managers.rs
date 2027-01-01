@@ -517,7 +517,7 @@ fn style_manager(ctx: &egui::Context, open: &mut bool, title: &str, cmd: &'stati
             });
             right.label(RichText::new(crate::tf!("Properties of {sel}", sel = sel)).strong());
             if let Some(err) = &err_msg {
-                right.colored_label(t.warn, err);
+                right.colored_label(t.warn, crate::i18n::echo(err));
             }
             let Some(style) = styles.iter().find(|s| s.name == sel) else { return };
             egui::ScrollArea::vertical().id_salt((cmd, "props_scroll")).max_height(200.0).auto_shrink([false, true]).show(right, |right| {

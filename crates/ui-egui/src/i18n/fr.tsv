@@ -6706,7 +6706,7 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	{weight}, more than {most}: take longer blocks or more of them	{weight}, plus que {most} : prenez des plots plus longs ou plus nombreux
 	Enter the length and the height of the rubber block (mm)	Entrez la longueur et la hauteur du plot en caoutchouc (mm)
 	Rubber blocks have the height of the block chosen: choose another block.	Les plots en caoutchouc ont la hauteur du plot choisi : choisissez un autre plot.
-	For rubber blocks with an aluminium rail, choose Rubber with Kind: Block gives their length and their height, 50, 95 or 215 mm. Automatic takes blocks as long as the unit is deep.	Pour des plots en caoutchouc avec rail en aluminium, choisissez Caoutchouc avec Type : Bloc donne leur longueur et leur hauteur, 50, 95 ou 215 mm. Automatique prend des plots aussi longs que l'appareil est profond.
+	For rubber blocks with an aluminium rail, choose Rubber with Kind: Block gives their length and their height, 50, 95 or 215 mm. Automatic takes blocks as long as the unit is deep.	Pour des plots en caoutchouc avec rail en aluminium, choisissez Rubber (Caoutchouc) avec Kind (Type) : Block (Bloc) donne leur longueur et leur hauteur, 50, 95 ou 215 mm. Automatique prend des plots aussi longs que l'appareil est profond.
 	Slope of the roof (°)	Pente du toit (°)
 	Downhill side of the unit	Côté bas de la pente
 	Front	Avant
@@ -6720,7 +6720,7 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	The height of a stand is 100 to 5000 mm.	La hauteur d'un support est de 100 à 5000 mm.
 	The slope under a stand is 0 to 60 degrees.	La pente sous un support est de 0 à 60 degrés.
 	Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.	Sélectionnez les appareils posés en toiture, puis Entrée : chacun est mis sur un châssis à pieds, et son altitude est réglée d'après le toit dessiné dessous.
-	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Incliné avec Type avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
+	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Pitched (Incliné) avec Kind (Type) avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
 	Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.	Hauteur est la distance du toit au dessous de l'appareil ; Supprimer enlève le support et repose l'appareil.
 	Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.	Les Propriétés donnent le poids par pied quand le poids de l'appareil est renseigné : vérifiez-le avec le fabricant du support et avec la toiture.
 	The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.	Les gaines et les tuyaux qui ont leur propre altitude ne montent pas avec l'appareil : changez aussi la leur.
@@ -8257,3 +8257,712 @@ echo	Only a ceiling of sandwich panels is laid out: a roof slab with their style
 	A pergola's elevation is not a usable number.	La cote de la pergola n’est pas un nombre utilisable.
 	Attached	Adossée
 echo	Pergola {name}: {a} m², {b} posts, {c} blades	Pergola {name} : {a} m², {b} poteaux, {c} lames
+	The leaf of a door is 10 to 250 mm thick.	Un vantail de porte fait de 10 à 250 mm d'épaisseur.
+	A shutter is open 0 to 100 percent.	Un volet est ouvert de 0 à 100 %.
+	The box of a shutter is 50 to 600 mm high.	Le coffre d'un volet fait de 50 à 600 mm de haut.
+	A hood's overhang is 0 to 2000 mm.	Le débord d'une hotte est de 0 à 2000 mm.
+	The flows of a box are more than 0 m³/h, the smallest no larger than the largest.	Les débits d'une boîte sont supérieurs à 0 m³/h, le plus petit ne dépassant pas le plus grand.
+	A cable type has a name and a cable as 3G1.5 or 2x0.75.	Un type de câble a un nom et un câble comme 3G1.5 ou 2x0.75.
+	What carries the ceiling is not usable.	Ce qui porte le plafond n'est pas utilisable.
+	A legend's title has at most 64 characters, without control characters.	Le titre d'une légende a au plus 64 caractères, sans caractère de contrôle.
+	A legend needs a usable position.	Une légende a besoin d'une position utilisable.
+	A controller offers at most 1000 points of each type.	Un automate offre au plus 1000 points de chaque type.
+	A control device needs a usable position.	Un appareil de régulation a besoin d'une position utilisable.
+	A diagram's title and bus have at most 64 characters, without control characters.	Le titre et le bus d'un schéma ont au plus 64 caractères, sans caractère de contrôle.
+	A diagram needs a usable position.	Un schéma a besoin d'une position utilisable.
+	A cooling setting is out of its range.	Un réglage du calcul de climatisation est hors limites.
+	A curtain wall is 300 to 100000 mm high, with mullions 300 to 10000 mm apart, transoms 300 to 10000 mm apart and a frame 20 to 1000 mm deep.	Un mur-rideau fait de 300 à 100000 mm de haut, avec des montants espacés de 300 à 10000 mm, des traverses espacées de 300 à 10000 mm et un cadre de 20 à 1000 mm de profondeur.
+	A curtain wall's elevation is not a usable number.	La cote d'un mur-rideau n'est pas un nombre utilisable.
+	A curtain wall needs a path.	Un mur-rideau a besoin d'un tracé.
+	A ceiling's outline has a point that is not a usable number.	Le contour d'un plafond a un point qui n'est pas un nombre utilisable.
+	A ceiling's outline encloses no area.	Le contour d'un plafond n'entoure aucune surface.
+	A ceiling tile is 100 to 5000 mm on each side.	Une dalle de plafond fait de 100 à 5000 mm de côté.
+	A ceiling's angle and height are not usable numbers.	L'angle et la hauteur d'un plafond ne sont pas des nombres utilisables.
+	A stair is 400 to 5000 mm wide, with treads of 100 to 600 mm, climbing 100 to 20000 mm with risers of at most 100 to 250 mm.	Un escalier fait de 400 à 5000 mm de large, avec des girons de 100 à 600 mm ; il monte de 100 à 20000 mm avec des contremarches de 100 à 250 mm au plus.
+	A stair's elevation is not a usable number.	La cote d'un escalier n'est pas un nombre utilisable.
+	A railing is 300 to 3000 mm high, with posts 200 to 5000 mm apart, 10 to 300 mm across, and a rail of 5 to 300 mm.	Un garde-corps fait de 300 à 3000 mm de haut, avec des poteaux espacés de 200 à 5000 mm, larges de 10 à 300 mm, et une lisse de 5 à 300 mm.
+	A railing's elevation is not a usable number.	La cote d'un garde-corps n'est pas un nombre utilisable.
+	A railing rises or falls 20 m at most.	Un garde-corps monte ou descend de 20 m au plus.
+	A railing has a length.	Un garde-corps a une longueur.
+	A ceiling needs an outline.	Un plafond a besoin d'un contour.
+	A stair needs a usable place.	Un escalier a besoin d'un emplacement utilisable.
+	A railing needs a path.	Un garde-corps a besoin d'un tracé.
+	The length already used of a piece of duct is 0 to 6000 mm.	La longueur déjà utilisée d'un tronçon de gaine est de 0 à 6000 mm.
+	A trimmed length is 0 or more.	Une longueur recoupée est de 0 ou plus.
+	A duct's typed flow is more than 0 and at most 10 000 000 m³/h.	Le débit tapé d'une gaine est supérieur à 0 et d'au plus 10 000 000 m³/h.
+	A duct's crossings are not usable.	Les croisements d'une gaine ne sont pas utilisables.
+	A sloping run has an altitude at both ends.	Un tronçon en pente a une altitude à ses deux bouts.
+	A duct's flow and velocity are 0 or more.	Le débit et la vitesse d'une gaine sont de 0 ou plus.
+	A coil's power is more than 0 and at most 100 000 kW.	La puissance d'une batterie est supérieure à 0 et d'au plus 100 000 kW.
+	A unit's hood goes on its fresh air or its exhaust air.	La hotte d'une centrale va sur son air neuf ou son air rejeté.
+	A unit's typed flow is more than 0 and at most 10 000 000 m³/h.	Le débit tapé d'une centrale est supérieur à 0 et d'au plus 10 000 000 m³/h.
+	A unit's connection sizes: one per connection, each a diameter or two sides.	Tailles des raccordements d'une centrale : une par raccordement, chacune un diamètre ou deux côtés.
+	A unit's connection altitudes: one per connection, each a number of at most 1000 m.	Altitudes des raccordements d'une centrale : une par raccordement, chacune un nombre d'au plus 1000 m.
+	A unit's height and weight are more than 0 (the height at most 100 000 mm).	La hauteur et le poids d'une centrale sont supérieurs à 0 (la hauteur d'au plus 100 000 mm).
+	The heat a unit recovers is 0 to 0.95.	La chaleur récupérée par une centrale est de 0 à 0,95.
+	A unit's flow and pressure are 0 or more.	Le débit et la pression d'une centrale sont de 0 ou plus.
+	A unit needs a usable position and angle.	Une centrale a besoin d'une position et d'un angle utilisables.
+	A duct needs usable end points.	Une gaine a besoin d'extrémités utilisables.
+	A cable has a usable length.	Un câble a une longueur utilisable.
+	A circuit needs a name.	Un circuit a besoin d'un nom.
+	An inverter's input takes 0 to 2000 V and 0 to 1000 A.	L'entrée d'un onduleur accepte de 0 à 2000 V et de 0 à 1000 A.
+	An inverter's tracking range is from its lower to its upper voltage, under its highest voltage.	La plage de suivi d'un onduleur va de sa tension basse à sa tension haute, sous sa tension maximale.
+	An inverter has 1 to 64 inputs.	Un onduleur a de 1 à 64 entrées.
+	A cable needs usable end points.	Un câble a besoin d'extrémités utilisables.
+	A device needs a usable position.	Un appareil a besoin d'une position utilisable.
+	A lift needs a usable place.	Un ascenseur a besoin d'un emplacement utilisable.
+	A duct connection is on the unit's side.	Un raccordement de gaine est sur le côté de l'appareil.
+	A column of the catalogue is not in the file.	Une colonne du catalogue n'est pas dans le fichier.
+	The water of a fan coil comes back warmer in summer and cooler in winter, by half a degree at least.	L'eau d'un ventilo-convecteur revient plus chaude en été et plus froide en hiver, d'au moins un demi-degré.
+	A fan coil loses 0 to 1000 kPa.	Un ventilo-convecteur perd de 0 à 1000 kPa.
+	The connections of a fan coil are 6 to 200 mm.	Les raccordements d'un ventilo-convecteur font de 6 à 200 mm.
+	The spacings of a heated floor are 100 to 350 mm, by steps of 50 mm.	Les pas d'un plancher chauffant sont de 100 à 350 mm, de 50 en 50 mm.
+	A loop is 20 to 500 m long at the most, loses 1 to 200 kPa at the most and stays 50 to 1000 mm from the walls.	Une boucle fait au plus de 20 à 500 m de long, perd au plus de 1 à 200 kPa et reste à 50 à 1000 mm des murs.
+	No wall has room for the manifold: put one with Equipment, type manifold, then start again.	Aucun mur n'a la place du collecteur : posez-en un avec Équipement, type collecteur, puis recommencez.
+	The floor is too large for one manifold: put several, or choose rooms.	Le plancher est trop grand pour un seul collecteur : posez-en plusieurs, ou choisissez des pièces.
+	The manifold and the room of a floor loop are short names.	Le collecteur et la pièce d'une boucle de plancher sont des noms courts.
+	The tubes of a heated floor are 50 to 375 mm apart and at most 2000 mm from the edge.	Les tubes d'un plancher chauffant sont espacés de 50 à 375 mm et à 2000 mm au plus du bord.
+	A floor loop has a depth, a power, a temperature drop or an angle that is not usable.	Une boucle de plancher a une profondeur, une puissance, une chute de température ou un angle qui n'est pas utilisable.
+	The outline of a floor loop is not usable.	Le contour d'une boucle de plancher n'est pas utilisable.
+	There is no room for the tubes of a heated floor here: a smaller spacing or edge, or another outline.	Il n'y a pas la place pour les tubes d'un plancher chauffant ici : prenez un pas ou un bord plus petit, ou un autre contour.
+	A floor loop needs an outline.	Une boucle de plancher a besoin d'un contour.
+	A piece of furniture's name is 40 characters at most.	Le nom d'un meuble a 40 caractères au plus.
+	A piece of furniture needs a usable position.	Un meuble a besoin d'une position utilisable.
+	A coefficient given by hand is 0 to 10 W/(m².K).	Un coefficient donné à la main est de 0 à 10 W/(m².K).
+	The emitters' water flows at 20 to 95 °C and comes back at 15 °C to its flow temperature.	L'eau des émetteurs part de 20 à 95 °C et revient entre 15 °C et sa température de départ.
+	The outdoor temperature of reference is -60 to 30 °C.	La température extérieure de base est de -60 à 30 °C.
+	The air that leaks in is 0 to 20 volumes an hour.	L'air qui s'infiltre est de 0 à 20 volumes par heure.
+	The heat recovered is 0 to 0.95.	La chaleur récupérée est de 0 à 0,95.
+	The power to warm up again is 0 to 200 W/m².	La puissance de relance est de 0 à 200 W/m².
+	The share lost to an unheated room is 0 to 1.	La part perdue vers un local non chauffé est de 0 à 1.
+	The height of the windows drawn elsewhere is 100 to 10 000 mm.	La hauteur des fenêtres dessinées autrement est de 100 à 10 000 mm.
+	The view is turned by 0 to 3 quarters.	La vue est tournée de 0 à 3 quarts de tour.
+	The isometric view shows ducts and pipes: choose at least one.	La vue isométrique montre les gaines et les tuyaux : choisissez-en au moins un.
+	An isometric view needs a usable place.	Une vue isométrique a besoin d'un emplacement utilisable.
+	A part's size, volume, power, flow, head, weight and losses are more than 0.	La taille, le volume, la puissance, le débit, la hauteur manométrique, le poids et les pertes d'un accessoire sont supérieurs à 0.
+	A part needs a usable position.	Un accessoire a besoin d'une position utilisable.
+	A pergola needs a usable place.	Une pergola a besoin d'un emplacement utilisable.
+	A pipe has a usable length.	Un tuyau a une longueur utilisable.
+	Only chilled, heating and change-over water choose what their pipes are made of; gas runs in steel or copper.	Seules l'eau glacée, l'eau chaude et l'eau réversible choisissent la matière de leurs tuyaux ; le gaz passe en acier ou en cuivre.
+	The pressure loss of a device is 0 to 10000 kPa.	La perte de charge d'un appareil est de 0 à 10000 kPa.
+	A reducer joins a size above 0.	Une réduction raccorde une taille supérieure à 0.
+	A pipe needs usable end points.	Un tuyau a besoin d'extrémités utilisables.
+	A network has a source.	Un réseau a une source.
+	A condensate drain always goes down.	Une évacuation de condensats descend toujours.
+	The object is not a riser.	L'objet n'est pas une colonne.
+	A riser is turned by a number of degrees.	Une colonne est tournée d'un nombre de degrés.
+	A riser's shaft outline has no area.	Le contour de gaine technique d'une colonne n'a pas de surface.
+	A riser's height is between 0 and 100 m.	La hauteur d'une colonne est entre 0 et 100 m.
+	A riser needs a shaft outline.	Une colonne a besoin d'un contour de gaine technique.
+	A module's sides are 200 to 4000 mm.	Les côtés d'un module font de 200 à 4000 mm.
+	A module's power is 1 to 2000 Wc and its weight 0.1 to 200 kg.	La puissance d'un module est de 1 à 2000 Wc et son poids de 0,1 à 200 kg.
+	A module's voltages and currents are positive numbers.	Les tensions et les courants d'un module sont des nombres positifs.
+	A module's temperature coefficients are within 5 % per kelvin.	Les coefficients de température d'un module sont de 5 % par kelvin au plus.
+	The gap between modules is 0 to 500 mm and the gap between rows 0 to 20000 mm.	L'écart entre modules est de 0 à 500 mm et l'écart entre rangées de 0 à 20000 mm.
+	The tilt is 0 to 90 degrees.	L'inclinaison est de 0 à 90 degrés.
+	The latitude and the directions are usable numbers.	La latitude et les directions sont des nombres utilisables.
+	The heights are within 1000 m and the ballast within 2000 kg.	Les hauteurs sont de 1000 m au plus et le lest de 2000 kg au plus.
+	A row has 0 to 8 rails.	Une rangée a de 0 à 8 rails.
+	The drawing's units are not usable.	Les unités du dessin ne sont pas utilisables.
+	A radiator's connections are 30 to 3000 mm apart and its power is more than 0 W.	Les raccordements d'un radiateur sont espacés de 30 à 3000 mm et sa puissance est supérieure à 0 W.
+	A radiator is 200 to 2500 mm high and gives 50 to 20000 W a metre.	Un radiateur fait de 200 à 2500 mm de haut et donne de 50 à 20000 W par mètre.
+	A cable riser's section is 0.5 to 2500 mm².	La section d'une colonne électrique est de 0,5 à 2500 mm².
+	A cable riser's cable has 1 to 100 conductors.	Le câble d'une colonne électrique a de 1 à 100 conducteurs.
+	A circuit name has at most 64 characters.	Un nom de circuit a au plus 64 caractères.
+	A shaft is 10 mm to 1000 m on each side.	Une gaine technique fait de 10 mm à 1000 m de côté.
+	A roof's slope is 1 to 80 degrees.	La pente d'un toit est de 1 à 80 degrés.
+	A roof has no such side.	Le toit n'a pas ce côté.
+	A roof's eaves height is not a usable number.	La hauteur d'égout d'un toit n'est pas un nombre utilisable.
+	A roof's outline encloses an area.	Le contour d'un toit entoure une surface.
+	A roof needs an outline.	Un toit a besoin d'un contour.
+	A fixture drains to waste water, soil water or rain water.	Un appareil sanitaire s'évacue en eaux usées, eaux vannes ou eaux pluviales.
+	A fixture's flows are 0 to 20 l/s.	Les débits d'un appareil sanitaire sont de 0 à 20 l/s.
+	A fixture's name is 40 characters at most.	Le nom d'un appareil sanitaire a 40 caractères au plus.
+	A fixture needs a usable position.	Un appareil sanitaire a besoin d'une position utilisable.
+	A diagram's title and board have at most 64 characters, without control characters.	Le titre et le tableau d'un schéma ont au plus 64 caractères, sans caractère de contrôle.
+	A slab's elevation is not a usable number.	La cote d'une dalle n'est pas un nombre utilisable.
+	A slab's pattern is not usable.	Le motif d'une dalle n'est pas utilisable.
+	A slab's outline has a point that is not a usable number.	Le contour d'une dalle a un point qui n'est pas un nombre utilisable.
+	A slab's outline encloses no area.	Le contour d'une dalle n'entoure aucune surface.
+	A slab needs an outline.	Une dalle a besoin d'un contour.
+	The way the joists go is not a usable number.	Le sens des solives n'est pas un nombre utilisable.
+	A dwelling's name is one line of at most 60 characters.	Le nom d'un logement est une ligne d'au plus 60 caractères.
+	A space's area is more than 0 m² and a usable number.	La surface d'un local est supérieure à 0 m² et un nombre utilisable.
+	A room's heating load is 0 to 1e9 W.	La puissance de chauffage d'une pièce est de 0 à 1e9 W.
+	A space's outline has a point that is not a usable number.	Le contour d'un local a un point qui n'est pas un nombre utilisable.
+	A space's outline encloses no area.	Le contour d'un local n'entoure aucune surface.
+	A space needs an outline.	Un local a besoin d'un contour.
+	A stair has landings of at most 10 m, a well of at most 5 m, at most 6 turning steps in a corner and 3 flights.	Un escalier a des paliers d'au plus 10 m, un jour d'au plus 5 m, au plus 6 marches tournantes par angle et 3 volées.
+	A spiral turns 90 to 1440 degrees; a tread is 2 to 300 mm thick and goes at most 200 mm over the next.	Un escalier en colimaçon tourne de 90 à 1440 degrés ; une marche fait de 2 à 300 mm d'épaisseur et recouvre la suivante d'au plus 200 mm.
+	The railing of a stair is 300 to 3000 mm high, with posts 200 to 5000 mm apart.	Le garde-corps d'un escalier fait de 300 à 3000 mm de haut, avec des poteaux espacés de 200 à 5000 mm.
+	A beam's two cut ends leave something of it.	Les deux coupes des bouts d'une poutre en laissent une partie.
+	A column needs a usable place.	Un poteau a besoin d'un emplacement utilisable.
+	A beam needs usable end points.	Une poutre a besoin d'extrémités utilisables.
+	A terminal needs a usable position and angle.	Une bouche a besoin d'une position et d'un angle utilisables.
+	A title block picture is not a usable key.	L'image du cartouche n'a pas de clé utilisable.
+	A title block picture is 1 to 16384 pixels on each side.	L'image d'un cartouche fait de 1 à 16384 pixels de côté.
+	A title block's paper is A4, A3, A2, A1 or A0.	Le papier d'un cartouche est A4, A3, A2, A1 ou A0.
+	A title block is 60 to 400 mm wide, and narrower than its sheet.	Un cartouche fait de 60 à 400 mm de large, et moins que sa feuille.
+	A title block is 100 to 3000 mm tall.	Un cartouche fait de 100 à 3000 mm de haut.
+	A trunking has a usable length.	Un chemin de câbles a une longueur utilisable.
+	A vertical trunking rises or drops by up to 100 m.	Un chemin de câbles vertical monte ou descend de 100 m au plus.
+	A vertical trunking needs a usable point.	Un chemin de câbles vertical a besoin d'un point utilisable.
+	The points of a walkway are 10 mm apart at least, and it is 1000 m long at most.	Les points d'une passerelle sont espacés d'au moins 10 mm, et elle fait 1000 m de long au plus.
+	The outline of the floor crosses itself or has no area.	Le contour du plancher se croise ou n'a pas de surface.
+	A walkway is 300 to 20000 mm wide.	Une passerelle fait de 300 à 20000 mm de large.
+	The floor of a walkway is 50 to 50000 mm above its foot.	Le plancher d'une passerelle est de 50 à 50000 mm au-dessus de son pied.
+	The floor of a walkway is 50 mm above its foot at least, all along.	Le plancher d'une passerelle est à 50 mm au moins au-dessus de son pied, sur toute sa longueur.
+	A way onto a walkway is 300 to 20000 mm wide, with risers of 100 to 350 mm at most.	Un accès de passerelle fait de 300 à 20000 mm de large, avec des contremarches de 100 à 350 mm au plus.
+	The railing of a walkway is 300 to 3000 mm high, with posts 200 to 5000 mm apart.	Le garde-corps d'une passerelle fait de 300 à 3000 mm de haut, avec des poteaux espacés de 200 à 5000 mm.
+	A grating has a mesh of 5 to 300 mm, is 3 to 200 mm thick, in panels of 200 to 10000 mm.	Un caillebotis a une maille de 5 à 300 mm, une épaisseur de 3 à 200 mm et des panneaux de 200 à 10000 mm.
+	A beam is a section of the table (IPE 120, UPN 100) or a tube like 100x50x4.	Une poutre est un profilé de la table (IPE 120, UPN 100) ou un tube comme 100x50x4.
+	The supports of a walkway are 300 to 20000 mm apart, its cross beams 200 to 10000 mm.	Les supports d'une passerelle sont espacés de 300 à 20000 mm, ses traverses de 200 à 10000 mm.
+	The places of the supports of a walkway are millimetres along it.	Les emplacements des supports d'une passerelle sont des millimètres le long de celle-ci.
+	A walkway needs a path.	Une passerelle a besoin d'un tracé.
+	The clearance is 0 to 500 mm and the label 1 to 10000 mm high.	Le jeu est de 0 à 500 mm et l'étiquette de 1 à 10000 mm de haut.
+	A workbook has at most 32 sheets.	Un classeur a au plus 32 feuilles.
+	A workbook needs a sheet.	Un classeur a besoin d'une feuille.
+	A zone needs an outline.	Une zone a besoin d'un contour.
+	A wall style needs at least one component with a thickness.	Un style de mur a besoin d'au moins un composant avec une épaisseur.
+	A wall point is not a finite coordinate.	Un point du mur n'est pas une coordonnée finie.
+	A wall has one bulge per segment at most.	Un mur a au plus un arrondi par segment.
+	A wall needs at least two points.	Un mur a besoin d'au moins deux points.
+	A wall needs at least two points (three when closed).	Un mur a besoin d'au moins deux points (trois s'il est fermé).
+	A wall point is missing.	Il manque un point au mur.
+	A wall can't have two points in the same place.	Un mur ne peut pas avoir deux points au même endroit.
+	A wall segment is too short for the wall's thickness at its corners.	Un segment de mur est trop court pour l'épaisseur du mur à ses angles.
+	A wall junction is not usable.	Une jonction de murs n'est pas utilisable.
+	A wall opening is not usable.	Une ouverture du mur n'est pas utilisable.
+	A wall junction outline is not usable.	Le contour d'une jonction de murs n'est pas utilisable.
+	A wall junction is parallel to the wall.	Une jonction est parallèle au mur.
+	A wall junction leaves a segment with no length.	Une jonction laisse un segment de mur sans longueur.
+	The current drawing can't be saved as a block from the Block Editor; use WBLOCK or BLOCK.	Le dessin courant ne peut pas être enregistré comme bloc depuis l'éditeur de blocs ; utilisez WBLOCK ou BLOCK.
+	The Block Editor is not open.	L'éditeur de blocs n'est pas ouvert.
+	no linear dimension	aucune cote linéaire
+	bad leader	ligne de repère incorrecte
+	The corner must not be level with the insertion point.	L'angle ne doit pas être au même niveau que le point d'insertion.
+	Requires the string to change.	Tapez le texte à remplacer.
+	That object is not a block reference.	Cet objet n'est pas une référence de bloc.
+	A tag must be non-empty and without spaces.	Une étiquette ne doit être ni vide ni contenir d'espaces.
+	The text height must be a positive number.	La hauteur du texte doit être un nombre positif.
+	The replacement block must be a different block.	Le bloc de remplacement doit être un autre bloc.
+	no such grip	cette poignée n'existe pas
+	a list or flip grip is clicked, not dragged	une poignée de liste ou de retournement se clique, elle ne se glisse pas
+	no such object	cet objet n'existe pas
+	the file has no usable name	le fichier n'a pas de nom utilisable
+	Requires numeric distance or second point.	Tapez une distance ou cliquez un second point.
+	Requires an angle between 0 and 89.4 degrees.	Tapez un angle entre 0 et 89,4 degrés.
+	No tangent or perpendicular from the last point.	Pas de tangente ni de perpendiculaire depuis le dernier point.
+	Requires numeric distance or point.	Tapez une distance ou cliquez un point.
+	Requires an integer between 3 and 1024.	Tapez un entier entre 3 et 1024.
+	Edge endpoints must differ.	Les extrémités du côté doivent être différentes.
+	The next line would be placed beyond the drawing's limits.	La ligne suivante serait placée hors des limites du dessin.
+	no reference objects	aucun objet de référence
+	Undo is turned off (UNDO Control None); UNDO Control All turns it on.	L'annulation est désactivée (UNDO Control None) ; UNDO Control All la réactive.
+	Requires a positive integer.	Tapez un entier positif.
+	Answer Yes or No.	Répondez Oui ou Non.
+	ATTACH is not available yet for this file: only raster images (PNG, JPEG, BMP, TIFF; see IMAGEATTACH) can be attached, PDF/DWF/DGN underlays can't be shown yet	ATTACH n'est pas encore disponible pour ce fichier : seules les images (PNG, JPEG, BMP, TIFF ; voir IMAGEATTACH) peuvent être attachées, les fonds PDF/DWF/DGN ne s'affichent pas encore
+	SHARE is not available yet: there is no online service to share through; EXPORT or PUBLISH the drawing and send the file	SHARE n'est pas encore disponible : aucun service en ligne ne permet de partager ; exportez (EXPORT) ou publiez (PUBLISH) le dessin et envoyez le fichier
+	3DORBIT is not available yet: CADCraft draws in 2D (plan view) only	3DORBIT n'est pas encore disponible : CADCraft dessine seulement en 2D (vue en plan)
+	No closed boundary objects selected.	Aucun contour fermé sélectionné.
+	Valid hatch boundary not found.	Aucun contour de hachures valide trouvé.
+	Too many objects around the point to find a hatch boundary. Select the boundary objects instead.	Trop d'objets autour du point pour trouver un contour de hachures. Sélectionnez plutôt les objets du contour.
+	CLose needs at least two points.	CLose a besoin d'au moins deux points.
+	Invalid arc endpoint.	Extrémité d'arc incorrecte.
+	Show the layers to hold first.	Affichez d'abord les calques à garder en vue.
+	Show the layers to keep first.	Affichez d'abord les calques à conserver.
+	This viewport shows the model from below. Edit the model on the Model tab.	Cette fenêtre montre le modèle par dessous. Modifiez le modèle dans l'onglet Objet.
+	Requires a scale, such as 1:50.	Tapez une échelle, comme 1:50.
+	Requires a point or option keyword.	Cliquez un point ou tapez une option.
+	Requires a layout name.	Tapez un nom de présentation.
+	Requires a file name.	Tapez un nom de fichier.
+	Arc cannot be full 360 degrees	Un arc ne peut pas faire 360 degrés
+	Cannot break that object.	Impossible de couper cet objet.
+	The objects are not in the same space.	Les objets ne sont pas dans le même espace.
+	An object is on a locked layer.	Un objet est sur un calque verrouillé.
+	Objects are not connected.	Les objets ne sont pas reliés.
+	Rounding parallel rays or xlines is not supported yet.	L'arrondi de demi-droites ou de droites parallèles n'est pas encore possible.
+	The lines are not in the same plane.	Les lignes ne sont pas dans le même plan.
+	The lines are in line: there is no gap to round.	Les lignes sont alignées : il n'y a pas d'écart à arrondir.
+	The second line would have no length left.	La seconde ligne n'aurait plus de longueur.
+	The lines are not in the same space.	Les lignes ne sont pas dans le même espace.
+	Requires a non-negative distance.	Tapez une distance positive ou nulle.
+	Requires an angle from 0 to 180 degrees.	Tapez un angle de 0 à 180 degrés.
+	The chamfer angle does not fit this corner.	L'angle du chanfrein ne convient pas à ce coin.
+	Requires a positive distance.	Tapez une distance positive.
+	Requires an angle or point.	Tapez un angle ou cliquez un point.
+	The two points must differ.	Les deux points doivent être différents.
+	Mirror line points must differ.	Les points de l'axe de symétrie doivent être différents.
+	An OLE object can only be moved, copied or scaled uniformly; other transforms (rotation, mirroring, non-uniform scale, alignment) are not supported.	Un objet OLE peut seulement être déplacé, copié ou mis à l'échelle de façon égale ; les autres transformations (rotation, symétrie, échelle inégale, alignement) ne sont pas possibles.
+	Too many segments to trim the polyline where it crosses itself.	Trop de segments pour ajuster la polyligne là où elle se croise.
+	Too many crossings to trim the polyline where it crosses itself.	Trop de croisements pour ajuster la polyligne là où elle se croise.
+	Object does not intersect an edge.	L'objet ne coupe aucune arête.
+	The opening does not fit where it is drawn.	L'ouverture ne tient pas là où elle est dessinée.
+	The opening does not fit.	L'ouverture ne tient pas.
+	Requires a name.	Tapez un nom.
+	Requires an integer value.	Tapez un entier.
+	Requires valid numeric angle or two points.	Tapez un angle valide ou cliquez deux points.
+	No objects found.	Aucun objet trouvé.
+	Those points don't define a UCS: they lie on one line.	Ces points ne définissent pas un SCU : ils sont alignés.
+	That UCS is tilted out of the XY plane (or turned over), which is not available yet.	Ce SCU est incliné hors du plan XY (ou retourné), ce qui n'est pas encore possible.
+	No such object.	Cet objet n'existe pas.
+	That object lies in a tilted plane; a UCS out of the XY plane is not available yet.	Cet objet est dans un plan incliné ; un SCU hors du plan XY n'est pas encore possible.
+	That object has no direction to line the UCS up with.	Cet objet n'a pas de direction sur laquelle aligner le SCU.
+	That polyline has no vertices.	Cette polyligne n'a pas de sommets.
+	That polyline has no length.	Cette polyligne n'a pas de longueur.
+	That face has no area to line the UCS up with.	Cette face n'a pas de surface sur laquelle aligner le SCU.
+	That face lies out of the XY plane; a UCS out of it is not available yet.	Cette face est hors du plan XY ; un SCU hors de ce plan n'est pas encore possible.
+	The UCS can't be lined up with that kind of object (lines, arcs, circles, polylines, points, text, blocks, 2D solids, 3D faces and dimensions can).	Le SCU ne peut pas s'aligner sur ce type d'objet (possible avec les lignes, arcs, cercles, polylignes, points, textes, blocs, solides 2D, faces 3D et cotes).
+	Requires a scale factor (n, nX or nXP).	Tapez un facteur d'échelle (n, nX ou nXP).
+	Requires a point, or Enter to accept the view.	Cliquez un point, ou Entrée pour accepter la vue.
+	Requires a point, scale factor or option keyword.	Cliquez un point, ou tapez un facteur d'échelle ou une option.
+	The viewport is locked.	La fenêtre est verrouillée.
+	The view is too large to show.	La vue est trop grande pour être affichée.
+	The window has no area.	La fenêtre n'a pas de surface.
+	The window is too large for a twisted view.	La fenêtre est trop grande pour une vue tournée.
+	No matching views found.	Aucune vue correspondante.
+	Requires Yes or No.	Répondez par Oui ou Non.
+	A viewport configuration needs a viewport.	Une configuration de fenêtres a besoin d'une fenêtre.
+	Tiled viewports are for the Model tab; use MVIEW in a layout.	Les fenêtres en mosaïque sont pour l'onglet Objet ; utilisez MVIEW dans une présentation.
+	The current viewport is too small to divide.	La fenêtre courante est trop petite pour être divisée.
+	There is only one viewport.	Il n'y a qu'une seule fenêtre.
+	Select a different viewport to join.	Sélectionnez une autre fenêtre à joindre.
+	The selected viewports do not form a rectangle.	Les fenêtres sélectionnées ne forment pas un rectangle.
+	No matching viewport configurations found.	Aucune configuration de fenêtres correspondante.
+	No such viewport.	Cette fenêtre n'existe pas.
+	Select a viewport.	Sélectionnez une fenêtre.
+	Requires a viewport.	Il faut une fenêtre.
+	no drawing is open: open or create one to run AutoLISP	aucun dessin n'est ouvert : ouvrez-en ou créez-en un pour lancer AutoLISP
+	a LISP routine is already running	une routine LISP est déjà en cours
+	this command has no live array parameters	cette commande n'a pas de paramètres de réseau en direct
+	No distance is asked for.	Aucune distance n'est demandée.
+	the running command could not be cancelled	la commande en cours n'a pas pu être annulée
+	a remote change cannot be applied while the Block Editor is open	une modification distante ne peut pas être appliquée tant que l'éditeur de blocs est ouvert
+	The Leader Settings dialog can't be answered by a script; the qleader.settings command sets QLEADER's settings.	Un script ne peut pas répondre à la fenêtre Paramètres de ligne de repère ; la commande qleader.settings règle QLEADER.
+	The block reference can't be exploded and was inserted whole.	La référence de bloc ne peut pas être décomposée : elle a été insérée entière.
+	1 pasted object cannot be moved: it is at its original coordinates.	1 objet collé ne peut pas être déplacé : il est à ses coordonnées d'origine.
+	The file name is too long.	Le nom de fichier est trop long.
+	This image is on a network share. Save the drawing on the same share, or the image will not load when the drawing is opened again.	Cette image est sur un partage réseau. Enregistrez le dessin sur le même partage, sinon l'image ne se chargera pas à la prochaine ouverture du dessin.
+	The image would be too small or too large to draw.	L'image serait trop petite ou trop grande pour être dessinée.
+	The file has changed: the images already attached from it show the new picture too.	Le fichier a changé : les images déjà attachées depuis ce fichier montrent aussi la nouvelle image.
+	No image selected.	Aucune image sélectionnée.
+	Every layer is held.	Tous les calques sont gardés en vue.
+	A block reference holding only references that its uneven scale skews can't be exploded.	Une référence de bloc ne contenant que des références déformées par son échelle inégale ne peut pas être décomposée.
+	An MTEXT with more text than a layout reads can't be exploded.	Un MTEXT avec plus de texte qu'une mise en page n'en lit ne peut pas être décomposé.
+	Nested block references that the uneven scale skews were kept together in unnamed blocks.	Les références de blocs imbriquées que l'échelle inégale déforme ont été gardées ensemble dans des blocs sans nom.
+	The vertices from before this command's edits are not put back: the polyline was changed outside this command.	Les sommets d'avant les modifications de cette commande ne sont pas rétablis : la polyligne a été modifiée en dehors de la commande.
+	1 object changed.	1 objet modifié.
+	1 object passed over: nothing to number in it.	1 objet ignoré : rien à numéroter dedans.
+	Requires one or two numbers, as in 1,1.	Tapez un ou deux nombres, comme 1,1.
+	Requires the text to replace.	Tapez le texte à remplacer.
+	Text in a vertical style has no width to fit.	Un texte de style vertical n'a pas de largeur à ajuster.
+	Object selected is not single-line text.	L'objet sélectionné n'est pas un texte sur une ligne.
+	Requires a point or a width.	Cliquez un point ou tapez une largeur.
+	The space changed since the last point was given; the command ended.	L'espace a changé depuis le dernier point donné ; la commande est terminée.
+	Paste cancelled: another drawing became active before the clipboard was read.	Collage annulé : un autre dessin est devenu actif avant la lecture du presse-papiers.
+	Close: no drawing to close	Fermer : aucun dessin à fermer
+	a shared session takes commands with explicit parameters; the interactive command line is not available yet	une session partagée accepte les commandes avec tous leurs paramètres ; la ligne de commande interactive n'est pas encore disponible
+	Specify second endpoint of text baseline	Spécifiez la seconde extrémité de la ligne de base du texte
+	Choose the area unit	Choisissez l'unité de surface
+	Select a closed room outline	Sélectionnez le contour fermé d'une pièce
+	Select object on destination layer	Sélectionnez un objet sur le calque de destination
+	Property to switch	Propriété à changer
+	Change ByBlock to ByLayer?	Remplacer DuBloc par DuCalque ?
+	Include blocks? (Yes: every instance of a changed block shows the change, selected or not)	Inclure les blocs ? (Oui : chaque insertion d'un bloc modifié montre le changement, sélectionnée ou non)
+	Convert Lines, Arcs and Splines to polylines	Convertir les lignes, arcs et splines en polylignes
+	no cable is drawn for this circuit	aucun câble n'est dessiné pour ce circuit
+	the circuit carries no power: type the power of its devices or equipment	le circuit ne porte aucune puissance : tapez la puissance de ses appareils ou équipements
+	the current is above the largest rating of the table	le courant dépasse le plus gros calibre du tableau
+	the insulation does not stand that ambient temperature	l'isolant ne supporte pas cette température ambiante
+	no section of the table keeps the voltage drop within its limit: shorten the circuit or use cables in parallel	aucune section du tableau ne garde la chute de tension dans sa limite : raccourcissez le circuit ou mettez des câbles en parallèle
+	no refrigerant pipe starts at this outdoor unit	aucun tuyau frigorifique ne part de ce groupe extérieur
+	no indoor unit is reached from here	aucune unité intérieure n'est reliée à partir d'ici
+	no space is drawn around the indoor units of this system	aucun local n'est dessiné autour des unités intérieures de ce système
+	Excel workbooks can't be read in this build	Cette version ne lit pas les classeurs Excel
+	Select a roof.	Sélectionnez un toit.
+	Custom module	Module personnalisé
+	Every module of the field is already in a string.	Chaque module du champ est déjà dans une chaîne.
+	No module fits in that outline.	Aucun module ne tient dans ce contour.
+	Select a photovoltaic field.	Sélectionnez un champ photovoltaïque.
+	Select photovoltaic fields only.	Sélectionnez seulement des champs photovoltaïques.
+	Too many modules left out on this outline: fill a smaller one.	Trop de modules écartés sur ce contour : remplissez-en un plus petit.
+	Two strings of the field have the same mark.	Deux chaînes du champ ont le même repère.
+	The selected walls were edited by hand or scaled (or drawn by an older version): they can't be regenerated without losing that. Use Regenerate in Properties (or `force`)	Les murs sélectionnés ont été modifiés à la main ou mis à l'échelle (ou dessinés par une version plus ancienne) : les régénérer ferait perdre ces changements. Utilisez Régénérer dans Propriétés (ou `force`)
+	Its outline is not a room's (a doorway may be open).	Son contour n'est pas celui d'une pièce (un passage est peut-être ouvert).
+	Its use is not known from its name: check it in its properties.	Son usage ne se déduit pas de son nom : vérifiez-le dans ses propriétés.
+	No closed outline around it.	Aucun contour fermé autour.
+	Occupants supposed from the area.	Nombre d'occupants supposé d'après la surface.
+	The beams have the default section: give each its own in Edit Structure.	Les poutres ont la section par défaut : donnez à chacune la sienne dans Modifier la structure.
+	Plaster block	Carreau de plâtre
+	Hidden sides of ducts	Côtés cachés des gaines
+	Summary	Résumé
+	Wall length (m)	Longueur des murs (m)
+	Wall area, net (m²)	Surface des murs, nette (m²)
+	Wall volume (m³)	Volume des murs (m³)
+	Rooms area (m²)	Surface des pièces (m²)
+	Bays	Baies
+	Steel (kg)	Acier (kg)
+	Concrete (m³)	Béton (m³)
+	Slab area (m²)	Surface des dalles (m²)
+	Slab volume (m³)	Volume des dalles (m³)
+	Panel part	Pièce de panneau
+	Panel parts	Pièces de panneaux
+	Stairs and railings	Escaliers et garde-corps
+	Curtain walls	Murs-rideaux
+	Mullions (m)	Montants (m)
+	Transoms (m)	Traverses (m)
+	Dimensions	Cotes
+	Vertex X	Sommet X
+	Vertex Y	Sommet Y
+	Vertex Z	Sommet Z
+	Insert X	Insertion X
+	Insert Y	Insertion Y
+	Insert Z	Insertion Z
+	Leader Line & Arrow	Ligne et flèche de repère
+	Attachment	Attachement
+	Annotation	Annotation
+	Copy an Object	Copier un objet
+	Expand Tool Sets	Développer les ensembles d'outils
+	Upside Down	À l'envers
+	Colours	Couleurs
+	Top of top line	Haut de la première ligne
+	Middle of top line	Milieu de la première ligne
+	Middle of multi-line text	Milieu du texte multiligne
+	Middle of bottom line	Milieu de la dernière ligne
+	Bottom of bottom line	Bas de la dernière ligne
+	Adjust Image...	Ajuster l'image...
+	Plumbing Networks	Réseaux de plomberie
+	{n} contributor	{n} contributeur
+	{n} contributors	{n} contributeurs
+	{n} commit	{n} modification
+	{n} commits	{n} modifications
+	No recent files from this provider	Aucun fichier récent chez ce fournisseur
+	Recent files on this device	Fichiers récents sur cet appareil
+	Connect a 3D mouse before calibrating	Branchez une souris 3D avant l'étalonnage
+	The document view cannot be collapsed	La vue du dessin ne peut pas être réduite
+	The document view cannot be in a dock	La vue du dessin ne peut pas aller dans un volet
+	The document view cannot float	La vue du dessin ne peut pas être flottante
+	The document view cannot share a tab group	La vue du dessin ne peut pas partager un groupe d'onglets
+	The panel layout must contain its document view	La disposition des panneaux doit contenir la vue du dessin
+	Specify first corner of vertex window	Spécifiez le premier coin de la fenêtre de sommets
+	Specify first polygon point	Spécifiez le premier point du polygone
+	Specify vertex to add or remove	Spécifiez le sommet à ajouter ou retirer
+	Select more vertices or press Enter to move them	Sélectionnez d'autres sommets, ou Entrée pour les déplacer
+	Select cutting edges ...	Sélectionnez les arêtes de coupe ...
+	Select boundary edges ...	Sélectionnez les arêtes limites ...
+	Specify the distance between columns	Spécifiez la distance entre les colonnes
+	Regenerating model.	Régénération du modèle.
+	1 object hidden	1 objet masqué
+	Select object to extend or release Shift to trim	Sélectionnez l'objet à prolonger, ou relâchez Maj pour ajuster
+echo	A duct passes under at most {a} others.	Une gaine passe sous {a} autres au plus.
+echo	A duct makes at most {a} jogs.	Une gaine fait au plus {a} dévoiements.
+echo	A curtain wall's path has 2 to {a} usable points.	Le tracé d'un mur-rideau a de 2 à {a} points utilisables.
+echo	A curtain wall has at most {a} transoms by their heights, {b} mm apart or more.	Un mur-rideau a au plus {a} traverses données par leur hauteur, espacées d'au moins {b} mm.
+echo	At most {a} panels of a curtain wall are set one by one.	Au plus {a} panneaux d'un mur-rideau se règlent un par un.
+echo	A curtain wall has a length and at most {a} mullions.	Un mur-rideau a une longueur et au plus {a} montants.
+echo	A curtain wall has at most {a} panels.	Un mur-rideau a au plus {a} panneaux.
+echo	A ceiling's outline has 3 to {a} points.	Le contour d'un plafond a de 3 à {a} points.
+echo	A stair has at most {a} risers.	Un escalier a au plus {a} contremarches.
+echo	A stair of this shape has at least {a} risers.	Un escalier de cette forme a au moins {a} contremarches.
+echo	A railing's path has 2 to {a} usable points.	Le tracé d'un garde-corps a de 2 à {a} points utilisables.
+echo	A railing has at most {a} openings, 100 to 20000 mm wide.	Un garde-corps a au plus {a} ouvertures, larges de 100 à 20000 mm.
+echo	A railing has a length and at most {a} posts.	Un garde-corps a une longueur et au plus {a} poteaux.
+echo	A grid has at least 1 row and 1 column, and at most {a} cells.	Une grille a au moins 1 ligne et 1 colonne, et au plus {a} cases.
+echo	A piece of duct is {a} to {b} mm long.	Un tronçon de gaine fait de {a} à {b} mm de long.
+echo	A duct's insulation is {a} to {b} mm thick.	Le calorifuge d'une gaine fait de {a} à {b} mm d'épaisseur.
+echo	A duct is longer than 0 and at most {a} m.	Une gaine fait plus de 0 et au plus {a} m de long.
+echo	A duct's diameter is {a} to {b} mm.	Le diamètre d'une gaine est de {a} à {b} mm.
+echo	A rectangular duct's sides are {a} to {b} mm.	Les côtés d'une gaine rectangulaire font de {a} à {b} mm.
+echo	A duct passes under at most {a} others, each over a stretch of its length.	Une gaine passe sous {a} autres au plus, chacune sur une partie de sa longueur.
+echo	A duct makes at most {a} steps, each along its length.	Une gaine fait au plus {a} changements de hauteur, chacun sur sa longueur.
+echo	A duct makes at most {a} jogs, each along its length (a rise of 20 to 5000 mm).	Une gaine fait au plus {a} dévoiements, chacun sur sa longueur (un décalage de 20 à 5000 mm).
+echo	A {a} has {b} connections.	{a} : {b} raccordements.
+echo	A unit's sizes are more than 0 and at most {a} mm.	Les dimensions d'une centrale sont supérieures à 0 et d'au plus {a} mm.
+echo	A unit's model has at most {a} characters, without control characters.	Le modèle d'une centrale a au plus {a} caractères, sans caractère de contrôle.
+echo	The noise of an object is 8 numbers, 0 to {a} dB, from 63 to 8000 Hz.	Le bruit d'un objet est donné par 8 nombres, de 0 à {a} dB, de 63 à 8000 Hz.
+echo	The mark of a duct run has at most {a} characters.	Le repère d'un tronçon de gaine a au plus {a} caractères.
+echo	A circuit's name has at most {a} characters, without control characters.	Le nom d'un circuit a au plus {a} caractères, sans caractère de contrôle.
+echo	A block has at most {a} outlets of a kind.	Un bloc a au plus {a} prises d'un même type.
+echo	The {a} of a device's box is {b} to {c} mm.	Boîtier d'un appareil, {a} : de {b} à {c} mm.
+echo	A lift stops at 2 to {a} floors.	Un ascenseur dessert de 2 à {a} étages.
+echo	A plenum is 0 to {a} mm deep.	Un plénum fait de 0 à {a} mm de profondeur.
+echo	A unit has at most {a} duct connections.	Un appareil a au plus {a} raccordements de gaine.
+echo	A drawing keeps {a} models at most.	Un dessin garde {a} modèles au plus.
+echo	A catalogue has at most {a} rows and {b} columns.	Un catalogue a au plus {a} lignes et {b} colonnes.
+echo	A drawing keeps {a} models at most, and would have {b}: import fewer rows.	Un dessin garde {a} modèles au plus, et en aurait {b} : importez moins de lignes.
+echo	A piece of furniture is 10 to {a} mm wide, deep and high.	Un meuble fait de 10 à {a} mm de large, de profondeur et de haut.
+echo	More than {a} rooms.	Plus de {a} pièces.
+echo	An isometric view shows 1 to {a} runs.	Une vue isométrique montre de 1 à {a} tronçons.
+echo	A part's sizes are 20 to {a} mm.	Les dimensions d'un accessoire sont de 20 à {a} mm.
+echo	A Y joint, a header or a manifold takes 0 to {a} mm of insulation, the other parts none.	Un raccord en Y, une nourrice ou un collecteur prend de 0 à {a} mm de calorifuge, les autres accessoires aucun.
+echo	A part has at most {a} outlets.	Un accessoire a au plus {a} sorties.
+echo	A part's texts have at most {a} characters, without control characters.	Les textes d'un accessoire ont au plus {a} caractères, sans caractère de contrôle.
+echo	A model's name has 1 to {a} characters, without control characters.	Le nom d'un modèle a de 1 à {a} caractères, sans caractère de contrôle.
+echo	A drawing keeps at most {a} models of its own.	Un dessin garde au plus {a} modèles à lui.
+echo	A pipe is {a} to {b} mm across.	Un tuyau fait de {a} à {b} mm de diamètre.
+echo	A network's name has at most {a} characters, without control characters.	Le nom d'un réseau a au plus {a} caractères, sans caractère de contrôle.
+echo	A network's name has 1 to {a} characters, letters or digits, without control characters.	Le nom d'un réseau a de 1 à {a} caractères, lettres ou chiffres, sans caractère de contrôle.
+echo	A drawing keeps the style of at most {a} networks.	Un dessin garde le style de {a} réseaux au plus.
+echo	A riser's shaft outline has 3 to {a} points.	Le contour de gaine technique d'une colonne a de 3 à {a} points.
+echo	A riser has at most {a} lines.	Une colonne a au plus {a} lignes.
+echo	A field has 1 to {a} rows and 1 to {b} columns.	Un champ a de 1 à {a} lignes et de 1 à {b} colonnes.
+echo	At most {a} modules can be taken out one by one.	Au plus {a} modules se retirent un par un.
+echo	A field has at most {a} strings of {b} modules, on inputs 1 to 64.	Un champ a au plus {a} chaînes de {b} modules, sur les entrées 1 à 64.
+echo	A micro-inverter takes 0 to {a} modules and gives 0 to 10000 W.	Un micro-onduleur prend de 0 à {a} modules et donne de 0 à 10000 W.
+echo	A refrigerant network is read {a} objects at a time at most.	Un réseau frigorifique se lit par {a} objets au plus à la fois.
+echo	A riser's size is {a} to {b} mm.	La taille d'une colonne est de {a} à {b} mm.
+echo	A riser's load is more than 0 and at most {a} kW.	La charge d'une colonne est supérieure à 0 et d'au plus {a} kW.
+echo	A riser's flow is more than 0 and at most {a} m³/h.	Le débit d'une colonne est supérieur à 0 et d'au plus {a} m³/h.
+echo	A roof's outline has 3 to {a} usable points.	Le contour d'un toit a de 3 à {a} points utilisables.
+echo	A roof's overhang is 0 to {a} mm.	Le débord d'un toit est de 0 à {a} mm.
+echo	A side of a roof has at most {a} downpipes, each at a distance from its left end.	Un côté de toit a au plus {a} descentes, chacune à une distance de son bout gauche.
+echo	A fixture's width and depth are 20 to {a} mm.	La largeur et la profondeur d'un appareil sanitaire sont de 20 à {a} mm.
+echo	A schedule has 1 to {a} columns.	Une nomenclature a de 1 à {a} colonnes.
+echo	A schedule has at most {a} filters and {b} words.	Une nomenclature a au plus {a} filtres et {b} mots.
+echo	A schedule of {a} has no field called {b}.	Une nomenclature de {a} n'a pas de champ nommé {b}.
+echo	The texts of a schedule have at most {a} characters, without control characters.	Les textes d'une nomenclature ont au plus {a} caractères, sans caractère de contrôle.
+echo	The filter on {a} needs a number.	Le filtre sur {a} a besoin d'un nombre.
+echo	A slab's text is one line of at most {a} characters.	Le texte d'une dalle est une ligne d'au plus {a} caractères.
+echo	A slab's thickness is 10 to {a} mm.	L'épaisseur d'une dalle est de 10 à {a} mm.
+echo	A slab's outline has 3 to {a} points.	Le contour d'une dalle a de 3 à {a} points.
+echo	A slab's slope is 0 to {a} per cent.	La pente d'une dalle est de 0 à {a} %.
+echo	A slab's overhang is 0 to {a} mm.	Le débord d'une dalle est de 0 à {a} mm.
+echo	A slab has at most {a} openings.	Une dalle a au plus {a} trémies.
+echo	A dwelling has 1 to {a} main rooms.	Un logement a de 1 à {a} pièces principales.
+echo	A room's height under the ceiling is {a} to {b} m.	La hauteur sous plafond d'une pièce est de {a} à {b} m.
+echo	A room is heated to {a} to {b} °C.	Une pièce est chauffée de {a} à {b} °C.
+echo	A room is cooled to {a} to {b} °C.	Une pièce est rafraîchie de {a} à {b} °C.
+echo	A space has at most {a} occupants.	Un local a au plus {a} occupants.
+echo	A space's flow is more than 0 and at most {a} m³/h.	Le débit d'un local est supérieur à 0 et d'au plus {a} m³/h.
+echo	A space's outline has 3 to {a} points.	Le contour d'un local a de 3 à {a} points.
+echo	The slope under a stand is 0 to {a} degrees.	La pente sous un support est de 0 à {a} degrés.
+echo	The height of a stand is {a} to {b} mm.	La hauteur d'un support est de {a} à {b} mm.
+echo	The spacing of supports is {a} to {b} mm.	L'espacement des supports est de {a} à {b} mm.
+echo	A column's height is 10 to {a} mm.	La hauteur d'un poteau est de 10 à {a} mm.
+echo	A beam is more than 0 and at most {a} mm long.	Une poutre fait plus de 0 et au plus {a} mm de long.
+echo	A terminal's sizes are more than 0 and at most {a} mm.	Les dimensions d'une bouche sont supérieures à 0 et d'au plus {a} mm.
+echo	A terminal's largest flow is more than 0 and at most {a} m³/h.	Le débit maximal d'une bouche est supérieur à 0 et d'au plus {a} m³/h.
+echo	A terminal's pressure drop is 0 to {a} Pa.	La perte de charge d'une bouche est de 0 à {a} Pa.
+echo	A linear diffuser has 1 to {a} slots.	Un diffuseur linéaire a de 1 à {a} fentes.
+echo	A terminal's flow is more than 0 and at most {a} m³/h.	Le débit d'une bouche est supérieur à 0 et d'au plus {a} m³/h.
+echo	A title block has at most {a} parties, {b} revisions and {c} codes.	Un cartouche a au plus {a} intervenants, {b} révisions et {c} codes.
+echo	A title block text has at most {a} characters, on one line.	Un texte de cartouche a au plus {a} caractères, sur une ligne.
+echo	A trunking is {a} to {b} mm wide.	Un chemin de câbles fait de {a} à {b} mm de large.
+echo	A trunking is {a} to {b} mm high.	Un chemin de câbles fait de {a} à {b} mm de haut.
+echo	A walkway has {a} to {b} usable points.	Une passerelle a de {a} à {b} points utilisables.
+echo	A platform has at most {a} holes of 3 points or more.	Une plate-forme a au plus {a} trémies de 3 points ou plus.
+echo	A walkway has at most {a} ways onto it.	Une passerelle a au plus {a} accès.
+echo	More than {a} holes: hide or erase what is not to be pierced.	Plus de {a} réservations : masquez ou effacez ce qui n'est pas à percer.
+echo	A zone's outline has 3 to {a} points.	Le contour d'une zone a de 3 à {a} points.
+echo	A wall style name has 1 to {a} characters.	Le nom d'un style de mur a de 1 à {a} caractères.
+echo	A wall style description has at most {a} characters.	La description d'un style de mur a au plus {a} caractères.
+echo	A wall style has 1 to {a} components.	Un style de mur a de 1 à {a} composants.
+echo	A wall component name has 1 to {a} characters.	Le nom d'un composant de mur a de 1 à {a} caractères.
+echo	Component "{a}": λ is 0.001 to 500 W/(m.K).	Composant « {a} » : λ est de 0,001 à 500 W/(m.K).
+echo	A wall has {a} to {b} points.	Un mur a de {a} à {b} points.
+echo	A wall can't turn this sharply: the angle between two segments must be at least {a} degrees.	Un mur ne peut pas tourner aussi fort : l'angle entre deux segments est d'au moins {a} degrés.
+echo	A wall meets at most {a} outlines of other walls.	Un mur rencontre au plus {a} contours d'autres murs.
+echo	Component "{a}": a piece needs a length and a height above 0, and a waste of 0 to 100 %.	Composant « {a} » : une pièce a besoin d'une longueur et d'une hauteur supérieures à 0, et d'une chute de 0 à 100 %.
+echo	Component "{a}": the height above which the studs are doubled must be above 0.	Composant « {a} » : la hauteur à partir de laquelle les montants sont doublés doit être supérieure à 0.
+echo	Component "{a}": at most 10 rows of rails, each a length above 0.	Composant « {a} » : au plus 10 rangées de rails, chacune d'une longueur supérieure à 0.
+echo	Component "{a}": the studs need a width, a spacing (at least the width) and a length above 0.	Composant « {a} » : les montants ont besoin d'une largeur, d'un entraxe (au moins la largeur) et d'une longueur supérieurs à 0.
+echo	Block "{a}" can't contain a reference to itself.	Le bloc « {a} » ne peut pas se contenir lui-même.
+echo	Image {a} would lose its locked position saving block "{b}"; the edit was not saved.	L'image {a} perdrait sa position verrouillée en enregistrant le bloc « {b} » ; la modification n'a pas été enregistrée.
+echo	The Block Editor is already open on "{a}"; close it first (BCLOSE).	L'éditeur de blocs est déjà ouvert sur « {a} » ; fermez-le d'abord (BCLOSE).
+echo	`{a}`: {b} is not an object handle (a hex string such as "1A2")	« {a} » : {b} n'est pas l'identifiant d'un objet (un texte hexadécimal comme « 1A2 »)
+echo	`handles` must be an array of object handles, got {a}	« handles » doit être une liste d'identifiants d'objets, reçu {a}
+echo	Block "{a}" has no attribute definitions.	Le bloc « {a} » n'a pas de définition d'attribut.
+echo	Block "{a}" has no attribute tagged "{b}".	Le bloc « {a} » n'a pas d'attribut d'étiquette « {b} ».
+echo	Block "{a}" already has an attribute tagged "{b}".	Le bloc « {a} » a déjà un attribut d'étiquette « {b} ».
+echo	"{a}" is listed twice.	« {a} » est cité deux fois.
+echo	The order must list each of the {a} attribute tags once.	L'ordre doit citer une fois chacune des {a} étiquettes d'attribut.
+echo	{a}: files can't be written in the browser	{a} : un navigateur ne peut pas écrire de fichiers
+echo	Too much data for a table ({a} rows, {b} columns).	Trop de données pour un tableau ({a} lignes, {b} colonnes).
+echo	`{a}` is used by `{b}`	« {a} » est utilisé par « {b} »
+echo	no parameter `{a}`	pas de paramètre « {a} »
+echo	`{a}` belongs to a dimensional constraint; delete the constraint instead	« {a} » appartient à une contrainte de cote ; supprimez plutôt la contrainte
+echo	`{a}` is not a valid parameter name: a letter or `_`, then letters, digits or `_`.	« {a} » n'est pas un nom de paramètre valide : une lettre ou « _ », puis des lettres, des chiffres ou « _ ».
+echo	`{a}` is already in use.	« {a} » est déjà utilisé.
+echo	No parameter named `{a}`.	Aucun paramètre nommé « {a} ».
+echo	No {a} line through that point; pick another point.	Pas de ligne {a} par ce point ; cliquez un autre point.
+echo	UNDO {a} needs UNDO Control All.	UNDO {a} a besoin de UNDO Control All.
+echo	nothing was published: external references are missing: {a}	rien n'a été publié : il manque des références externes : {a}
+echo	The boundary has {a} loops; a region has at most {b}.	Le contour a {a} boucles ; une région en a au plus {b}.
+echo	Viewport configuration "{a}" has no viewports to restore.	La configuration de fenêtres « {a} » n'a aucune fenêtre à restaurer.
+echo	At most {a} points.	{a} points au plus.
+echo	Could not find viewport configuration "{a}".	Configuration de fenêtres « {a} » introuvable.
+echo	The array would create {a} objects; the limit is {b}. Use fewer items or select fewer objects.	Le réseau créerait {a} objets ; la limite est {b}. Prenez moins d'éléments ou sélectionnez moins d'objets.
+echo	Plotter "{a}" not found.	Traceur « {a} » introuvable.
+echo	"{a}" is built in; create a new plotter first.	« {a} » est intégré ; créez d'abord un nouveau traceur.
+echo	Requires an integer between {a} and {b}.	Tapez un entier entre {a} et {b}.
+echo	field text: {a}	texte du champ : {a}
+echo	"{a}" is not a valid view name.	« {a} » n'est pas un nom de vue valide.
+echo	Could not find view "{a}".	Vue « {a} » introuvable.
+echo	View "{a}" has no area.	La vue « {a} » n'a pas de surface.
+echo	View "{a}" belongs to layout "{b}", which does not exist.	La vue « {a} » appartient à la présentation « {b} », qui n'existe pas.
+echo	At most {a} viewports can be shown.	{a} fenêtres au plus peuvent être affichées.
+echo	"{a}" is not a valid viewport configuration name.	« {a} » n'est pas un nom valide de configuration de fenêtres.
+echo	the active drawing changed during cancellation; {a} refused so it cannot act on another drawing	le dessin actif a changé pendant l'annulation ; {a} refusé pour ne pas agir sur un autre dessin
+echo	remote change refused: {a}	modification distante refusée : {a}
+echo	Block "{a}" not found; the leader takes the dimension style's arrowhead.	Bloc « {a} » introuvable ; la ligne de repère prend la flèche du style de cote.
+echo	Block "{a}" not found; enter the block to reuse.	Bloc « {a} » introuvable ; tapez le bloc à réutiliser.
+echo	Invisible={a}  Constant={b}  Verify={c}  Preset={d}  Lock position={e}  Annotative=N  Multiple line={f}	Invisible={a}  Constant={b}  Vérifié={c}  Prédéfini={d}  Position verrouillée={e}  Annotatif=N  Multiligne={f}
+echo	{a} pasted objects cannot be moved: they are at their original coordinates.	{a} objets collés ne peuvent pas être déplacés : ils sont à leurs coordonnées d'origine.
+echo	Roof frame {a}: {b}, {c} % of its strength used	Charpente {a} : {b}, {c} % de sa résistance utilisés
+echo	BOUNDARY created {a} {b}(s)	BOUNDARY a créé {a} {b}(s)
+echo	Base image size: Width: 1, Height: {a}, Unitless	Taille de base de l'image : largeur 1, hauteur {a}, sans unité
+echo	Current settings: Brightness = {a}  Contrast = {b}  Fade = {c}	Paramètres courants : Luminosité = {a}  Contraste = {b}  Estompage = {c}
+echo	{a} let go.	{a} : plus gardé en vue.
+echo	{a} held in view.	{a} : gardé en vue.
+echo	  {a} more layers.	  {a} autres calques.
+echo	{a} constraint(s) no longer fit and were not restored.	{a} contrainte(s) ne convenaient plus et n'ont pas été rétablies.
+echo	Join Type = {a}	Type de jonction = {a}
+echo	   {a} o'clock  =  {b}	   {a} heures  =  {b}
+echo	{a} objects changed.	{a} objets modifiés.
+echo	{a} objects passed over: nothing to number in them.	{a} objets ignorés : rien à numéroter dedans.
+echo	Current text style: {a}	Style de texte courant : {a}
+echo	CAL: {a}	CAL : {a}
+echo	QuickCalc: {a}	Calculatrice : {a}
+echo	{a} command alias(es) imported from {b}.	{a} alias de commande importés de {b}.
+echo	Import {a}: {b}	Import de {a} : {b}
+echo	Autosave failed: {a}	Échec de l'enregistrement automatique : {a}
+echo	Some block contents are not drawn: this drawing's block references expand to more than {a} objects.	Le contenu de certains blocs n'est pas dessiné : les références de blocs de ce dessin font plus de {a} objets.
+echo	shared session: wrote {a} (version {b})	session partagée : {a} écrit (version {b})
+echo	shared session: could not write {a}: {b}	session partagée : impossible d'écrire {a} : {b}
+echo	shared session: {a}	session partagée : {a}
+echo	the format did not keep: {a}	le format n'a pas gardé : {a}
+echo	shared session ended: {a}	session partagée terminée : {a}
+echo	PIPEPARTADD: no part model `{a}` in the library.	PIPEPARTADD : pas de modèle d'accessoire « {a} » dans la bibliothèque.
+echo	Layer "{a}" does not exist. Create it?	Le calque « {a} » n'existe pas. Le créer ?
+echo	a {a} has no name: the devices are wired to it by its name	{a} sans nom : les appareils y sont raccordés par son nom
+echo	{a}: {b} {c} points are wired to it and it offers {d}	{a} : {b} points {c} y sont raccordés et il en offre {d}
+echo	{a}: the controller {b} that it extends is not drawn	{a} : l'automate {b} qu'il étend n'est pas dessiné
+echo	{a}: a module extends a controller: type its name	{a} : un module étend un automate : tapez son nom
+echo	{a}: not wired to a controller	{a} : raccordé à aucun automate
+echo	{a}: the controller {b} is not drawn	{a} : l'automate {b} n'est pas dessiné
+echo	{a}: serves {b}, which is not drawn	{a} : dessert {b}, qui n'est pas dessiné
+echo	{a}: no circuit feeds it	{a} : aucun circuit ne l'alimente
+echo	bus {a}: no bus cable is drawn on a circuit of that name	bus {a} : aucun câble de bus n'est dessiné sur un circuit de ce nom
+echo	the tag {a} is on more than one device	le repère {a} est sur plusieurs appareils
+echo	bus {a}: its devices do not all say the same protocol	bus {a} : ses appareils n'indiquent pas tous le même protocole
+echo	bus {a} ({b}): {c} devices, at most {d} on a segment: add a repeater or another bus	bus {a} ({b}) : {c} appareils, au plus {d} sur un segment : ajoutez un répéteur ou un autre bus
+echo	bus {a} ({b}): {c} m of cable, at most {d} m on a segment	bus {a} ({b}) : {c} m de câble, au plus {d} m sur un segment
+echo	{a}: a three-phase electric coil is on a single-phase circuit	{a} : une batterie électrique triphasée est sur un circuit monophasé
+echo	the distribution board {a} is not drawn	le tableau {a} n'est pas dessiné
+echo	{a}: written as text, its section is not known and it is not checked	{a} : écrit en texte, sa section n'est pas connue et il n'est pas vérifié
+echo	the section drawn ({a} mm²) is below the {b} mm² of copper that a power or lighting circuit has at least (NF C 15-100, part 1; article 524 of the 2002 edition)	la section dessinée ({a} mm²) est sous les {b} mm² de cuivre qu'un circuit de puissance ou d'éclairage a au moins (NF C 15-100, partie 1 ; article 524 de l'édition 2002)
+echo	the protection ({a} A) is below the current of the circuit ({b} A)	la protection ({a} A) est sous le courant du circuit ({b} A)
+echo	the voltage drop ({a} %) is above {b} %	la chute de tension ({a} %) dépasse {b} %
+echo	the voltage drop ({a} %, {b}) is above {c} %	la chute de tension ({a} %, {b}) dépasse {c} %
+echo	the protection of this circuit ({a} A) is only {b} times the main breaker of the board {c} it feeds ({d} A): no selectivity can be expected	la protection de ce circuit ({a} A) n'est que {b} fois le disjoncteur général du tableau {c} qu'il alimente ({d} A) : pas de sélectivité à attendre
+echo	the section drawn ({a} mm²) is below the one the current needs ({b} mm²)	la section dessinée ({a} mm²) est sous celle que demande le courant ({b} mm²)
+echo	the protection ({a} A) is above what the cable carries ({b} A)	la protection ({a} A) dépasse ce que le câble supporte ({b} A)
+echo	the breaking capacity of the breakers ({a} kA) is below the short-circuit current at the board ({b} kA)	le pouvoir de coupure des disjoncteurs ({a} kA) est sous le courant de court-circuit au tableau ({b} kA)
+echo	the smallest short-circuit current at the end of the cable ({a} A) is below the magnetic trip of the protection ({b} A, curve {c}): the longest cable is {d} m, or use a larger section or a curve with a lower trip	le plus petit courant de court-circuit au bout du câble ({a} A) est sous le déclenchement magnétique de la protection ({b} A, courbe {c}) : le câble fait au plus {d} m, sinon prenez une section plus grosse ou une courbe qui déclenche plus bas
+echo	the main breaker of the board ({a} A) is only {b} times the protection of the circuit ({c} A): no selectivity can be expected (a ratio of {d} or more is a rule of thumb; the manufacturer's tables prove it)	le disjoncteur général du tableau ({a} A) n'est que {b} fois la protection du circuit ({c} A) : pas de sélectivité à attendre (un rapport de {d} ou plus est une règle de métier ; les tables du fabricant le prouvent)
+echo	{a} people: from 20, escape lighting is asked, and no emergency light or exit sign is drawn	{a} personnes : à partir de 20, l'éclairage d'évacuation est demandé, et aucun bloc de secours n'est dessiné
+echo	the run at ({a}, {b}) is too short for a change of level of {c} mm	le tronçon en ({a}, {b}) est trop court pour un changement de hauteur de {c} mm
+echo	the {a} run at ({b}, {c}) belongs to no network: mark the run that starts at the source ("Starts at the source")	le tronçon {a} en ({b}, {c}) n'appartient à aucun réseau : marquez le tronçon qui part de la source (« Part de la source »)
+echo	the {a} run ending at ({b}, {c}) serves no load: type the load of the unit it feeds	le tronçon {a} qui finit en ({b}, {c}) ne dessert aucune charge : tapez la charge de l'appareil qu'il alimente
+echo	the {a} run at ({b}, {c}) is too small for its flow: {d} m/s	le tronçon {a} en ({b}, {c}) est trop petit pour son débit : {d} m/s
+echo	{a} fixtures only: the simultaneity formula is published for more than {b}, check the sizes near the fixtures	{a} appareils seulement : la formule de simultanéité est publiée pour plus de {b}, vérifiez les tailles près des appareils
+echo	a network is named {a}: the names are kept	un réseau s'appelle {a} : les noms sont gardés
+echo	{a} indoor unit(s) are reached from no outdoor unit	{a} unité(s) intérieure(s) ne sont reliées à aucun groupe extérieur
+echo	the {a} at {b} m carries an index of {c}: use "{d}"	{a} à {b} m porte un indice de {c} : prenez « {d} »
+echo	outlet {a} of the branch box at {b} m serves {c} units: {d} at most	la sortie {a} du boîtier de dérivation à {b} m dessert {c} unités : {d} au plus
+echo	outlet {a} of the branch box at {b} m carries an index of {c}: {d} at most, even joining two outlets	la sortie {a} du boîtier de dérivation à {b} m porte un indice de {c} : {d} au plus, même en réunissant deux sorties
+echo	outlet {a} of the branch box at {b} m carries an index of {c}: {d} at most, {e} joining two outlets	la sortie {a} du boîtier de dérivation à {b} m porte un indice de {c} : {d} au plus, {e} en réunissant deux sorties
+echo	the branch box at {a} m has {b} outlets in use, {c} drawn	le boîtier de dérivation à {a} m a {b} sorties utilisées, {c} dessinées
+echo	an indoor unit ({a}) is in no space: its room cannot be checked	une unité intérieure ({a}) n'est dans aucun local : sa pièce ne peut pas être vérifiée
+echo	the charge ({a} kg of {b}) is above what {c} may hold ({d} kg for {e} m³, {f} kg/m³): the room should be at least {g} m³	la charge ({a} kg de {b}) dépasse ce que {c} peut contenir ({d} kg pour {e} m³, {f} kg/m³) : la pièce devrait faire au moins {g} m³
+echo	No level called {a}.	Aucun niveau nommé {a}.
+echo	There is already a level called {a}.	Un niveau s'appelle déjà {a}.
+echo	The field has no module at row {a}, column {b}.	Le champ n'a pas de module en ligne {a}, colonne {b}.
+echo	The field has no string {a}.	Le champ n'a pas de chaîne {a}.
+echo	There is no inverter {a} in the drawing.	Il n'y a pas d'onduleur {a} dans le dessin.
+echo	Cannot find wall style "{a}"; give `components` or `copyFrom` to create it.	Style de mur « {a} » introuvable ; donnez `components` ou `copyFrom` pour le créer.
+echo	Cannot find slab style "{a}"; give `components` or `copyFrom` to create it.	Style de dalle « {a} » introuvable ; donnez `components` ou `copyFrom` pour le créer.
+echo	The drawing has no slab style "{a}".	Le dessin n'a pas de style de dalle « {a} ».
+echo	The drawing has no slab style "{a}" (standard styles can't be deleted).	Le dessin n'a pas de style de dalle « {a} » (les styles standard ne se suppriment pas).
+echo	Recent files — {a}	Fichiers récents — {a}
+echo	Ignored invalid value for: {a}	Valeur incorrecte ignorée pour : {a}
+echo	Showing {a} of {b} layers.	{a} calques affichés sur {b}.
+echo	Distance = {a},  Angle in XY Plane = {b},  Angle from XY Plane = {c}	Distance = {a},  Angle dans le plan XY = {b},  Angle par rapport au plan XY = {c}
+echo	Delta X = {a},  Delta Y = {b},   Delta Z = {c}	Écart X = {a},  Écart Y = {b},   Écart Z = {c}
+echo	Current settings: Mode = {a}, Radius = {b}	Paramètres courants : Mode = {a}, Rayon = {b}
+echo	({a} mode) Current chamfer Dist1 = {b}, Dist2 = {c}	(mode {a}) Chanfrein courant Dist1 = {b}, Dist2 = {c}
+echo	Open cancelled: {a}	Ouverture annulée : {a}
+echo	{a} constraint(s) removed	{a} contrainte(s) supprimée(s)
+echo	{a} was not imported: close the open window first.	{a} n'a pas été importé : fermez d'abord la fenêtre ouverte.
+echo	{a} objects imported from page {b} of {c} of {d}	{a} objets importés de la page {b} sur {c} de {d}
+echo	{a} of {b} layers stay on. {c} is now the current layer.	{a} calques sur {b} restent activés. {c} est maintenant le calque courant.
+echo	Layout "{a}" added from {b} as "{c}".	Présentation « {a} » ajoutée depuis {b} sous le nom « {c} ».
+echo	The viewport of layout {a} is locked: unlock it to change its area	La fenêtre de la présentation {a} est verrouillée : déverrouillez-la pour changer sa zone
+	AI offered	AI offertes
+	AI reserve (%)	Réserve AI (%)
+	AI used	AI utilisées
+	AO offered	AO offertes
+	AO reserve (%)	Réserve AO (%)
+	AO used	AO utilisées
+	DI offered	DI offertes
+	DI reserve (%)	Réserve DI (%)
+	DI used	DI utilisées
+	DO offered	DO offertes
+	DO reserve (%)	Réserve DO (%)
+	DO used	DO utilisées
+	Bus or controller	Bus ou automate
+	Controllers	Automates
+	Cost	Coût
+	Devices	Appareils
+	Remarks	Remarques
+	To correct	À corriger
+	no	non
+	yes	oui
+	Board breaker / breaker	Disjoncteur du tableau / disjoncteur
+	Cable length (m)	Longueur des câbles (m)
+	Circuits to correct	Circuits à corriger
+	Distribution boards	Tableaux électriques
+	Installed power (W)	Puissance installée (W)
+	Isc max at the end (kA)	Icc max au bout (kA)
+	Isc min at the end (A)	Icc min au bout (A)
+	Limit (%)	Limite (%)
+	Longest cable (m)	Câble le plus long admis (m)
+	Longest cable for the trip (m)	Câble le plus long pour le déclenchement (m)
+	Section drawn (mm2)	Section dessinée (mm2)
+	Section required (mm2)	Section demandée (mm2)
+	Area in plan (m²)	Surface en plan (m²)
+	Roofs	Toits
+	{total} match(es) in {objects} object(s)	{total} résultat(s) dans {objects} objet(s)
+	{n} object(s) selected	{n} objet(s) sélectionné(s)
+	Recent files — {provider}	Fichiers récents — {provider}
+	Open Recent — file provider	Ouvrir un fichier récent — fournisseur de fichiers
+echo	The drawing was closed before the file dialog answered; nothing was done with {a}.	Le dessin a été fermé avant la réponse de la fenêtre de fichiers ; rien n'a été fait avec {a}.
+	A hidden panel cannot restore over the document view	Un panneau masqué ne peut pas revenir par-dessus la vue du dessin
+	UCS icon: {name}	Icône SCU : {name}
+	Report: {path}	Rapport : {path}
+	Top: plan view of the drawing (zoom extents)	Haut : vue en plan du dessin (zoom étendu)
+	Home: zoom to the drawing extents	Accueil : zoom sur tout le dessin
+	First segment	Premier segment
+	Second segment	Deuxième segment
+	Not loaded	Non chargée
+	Loaded	Chargée
+	Unloaded	Déchargée
+	Not Found	Introuvable
+	Unresolved	Non résolue
+	Unreferenced	Sans référence
+	Add Vertex	Ajouter un sommet
+	Remove Vertex	Retirer un sommet
+	Convert to Arc	Convertir en arc
+	Convert to Line	Convertir en ligne
+	<Ortho on>	<Ortho activé>
+	<Ortho off>	<Ortho désactivé>
+	<Grid on>	<Grille activée>
+	<Grid off>	<Grille désactivée>
+	<Snap on>	<Accrochage activé>
+	<Snap off>	<Accrochage désactivé>
+	<Quick Properties on>	<Propriétés rapides activées>
+	<Quick Properties off>	<Propriétés rapides désactivées>
+	** STRETCH ** Specify stretch point	** ÉTIRER ** Spécifiez le point d'étirement
+echo	unknown command `{a}`	commande inconnue `{a}`
+echo	A single-line attribute can't keep a line break: saving the drawing makes it a space. Attributes: {a}	Un attribut sur une ligne ne peut pas garder un retour à la ligne : l'enregistrement le change en espace. Attributs : {a}
+echo	{a} is not defined in this drawing. Load its LISP file first.	{a} n'est pas défini dans ce dessin. Chargez d'abord son fichier LISP.

@@ -18,8 +18,10 @@ const MAX_WIDTH: usize = 60;
 pub enum SheetCell {
     Empty,
     Text(String),
-    /// A heading: bold text.
+    /// A heading: bold text, in English in the code.
     Head(String),
+    /// A text of the program, not of the drawing: in English in the code, as the headings.
+    Word(String),
     Num(f64),
 }
 
@@ -29,6 +31,9 @@ impl SheetCell {
     }
     pub fn head(t: impl Into<String>) -> SheetCell {
         SheetCell::Head(t.into())
+    }
+    pub fn word(t: impl Into<String>) -> SheetCell {
+        SheetCell::Word(t.into())
     }
     /// A number, or an empty cell for none (and for a value that is not finite).
     pub fn opt(v: Option<f64>) -> SheetCell {
@@ -41,10 +46,24 @@ struct Sheet {
     rows: Vec<Vec<SheetCell>>,
 }
 
+/// Says a text of the program in the user's language.
+pub type Words = fn(&str) -> String;
+
+/// A text as it is, in English.
+pub fn in_english(t: &str) -> String {
+    t.to_string()
+}
+
+/// The headings of a text file, `;` between them, said by `say`.
+pub(super) fn said_heads(line: &str, say: Words) -> String {
+    line.split(';').map(say).collect::<Vec<_>>().join(";")
+}
+
 /// A workbook being built.
 #[derive(Default)]
 pub struct Workbook {
     sheets: Vec<Sheet>,
+    words: Option<Words>,
 }
 
 fn escape(t: &str) -> String {
@@ -179,14 +198,27 @@ impl Workbook {
         Workbook::default()
     }
 
+    /// A workbook whose headings, sheet names and [`SheetCell::Word`] are said by `words`.
+    pub fn said_by(words: Words) -> Workbook {
+        Workbook { words: Some(words), ..Workbook::default() }
+    }
+
     /// Adds a sheet; its name is made valid and unique. Rows beyond the limit are dropped.
     pub fn sheet(&mut self, name: &str, rows: Vec<Vec<SheetCell>>) -> Result<()> {
         if self.sheets.len() >= MAX_SHEETS {
             return Err(invalid("A workbook has at most 32 sheets."));
         }
-        let name = sheet_name(name, &self.sheets);
+        let say = self.words.unwrap_or(in_english);
+        let name = sheet_name(&say(name), &self.sheets);
         let mut rows = rows;
         rows.truncate(MAX_ROWS);
+        for c in rows.iter_mut().flatten() {
+            match c {
+                SheetCell::Head(t) => *t = say(t),
+                SheetCell::Word(t) => *c = SheetCell::Text(say(t)),
+                _ => {}
+            }
+        }
         self.sheets.push(Sheet { name, rows });
         Ok(())
     }
@@ -197,7 +229,7 @@ impl Workbook {
         for row in &sheet.rows {
             for (i, c) in row.iter().enumerate() {
                 let n = match c {
-                    SheetCell::Text(t) | SheetCell::Head(t) => t.chars().count(),
+                    SheetCell::Text(t) | SheetCell::Word(t) | SheetCell::Head(t) => t.chars().count(),
                     SheetCell::Num(v) => format!("{v}").len(),
                     SheetCell::Empty => 0,
                 };
@@ -223,7 +255,7 @@ impl Workbook {
                 let at = format!("{}{}", column(c), r + 1);
                 match cell {
                     SheetCell::Empty => {}
-                    SheetCell::Text(t) => {
+                    SheetCell::Text(t) | SheetCell::Word(t) => {
                         x.push_str(&format!("<c r=\"{at}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", escape(t)))
                     }
                     SheetCell::Head(t) => {

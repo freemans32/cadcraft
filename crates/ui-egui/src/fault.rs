@@ -160,7 +160,7 @@ fn details(ui: &mut egui::Ui, t: Tokens, message: &str) {
         ui.label(RichText::new(message).color(t.text_dim).monospace());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = report::last() {
-            ui.label(RichText::new(format!("Report: {}", path.display())).color(t.text_dim).monospace());
+            ui.label(RichText::new(crate::tf!("Report: {path}", path = path.display())).color(t.text_dim).monospace());
         }
     });
 }

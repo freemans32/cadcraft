@@ -224,11 +224,11 @@ impl PvTakeoff {
     }
 
     /// The quantities as an Excel workbook: the summary, the fields, the materials and, when there is a cost, the cost.
-    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+    pub fn to_xlsx(&self, words: super::Words) -> Result<Vec<u8>> {
         use SheetCell as C;
         let head = |cols: &[&str]| cols.iter().map(|c| C::head(*c)).collect::<Vec<_>>();
         let num = |v: f64| C::Num(round2(v));
-        let mut wb = Workbook::new();
+        let mut wb = Workbook::said_by(words);
         wb.sheet(
             "Summary",
             vec![
@@ -256,7 +256,7 @@ impl PvTakeoff {
         rows.extend(self.fields.iter().map(|f| {
             vec![
                 C::text(f.name.clone()),
-                C::text(f.support.clone()),
+                C::word(f.support.clone()),
                 C::text(f.model.clone()),
                 C::Num(f64::from(f.modules)),
                 num(f.kwc),
@@ -271,20 +271,20 @@ impl PvTakeoff {
         }));
         wb.sheet("Fields", rows)?;
         let mut rows = vec![head(&["Item", "Size", "Quantity", "Unit"])];
-        rows.extend(self.modules.iter().map(|m| vec![C::text(m.name.clone()), C::text(m.size.clone()), C::Num(m.count as f64), C::text("each")]));
-        rows.push(vec![C::text("Rail"), C::Empty, num(self.rails_m), C::text("m")]);
-        rows.extend(self.fixings.iter().map(|f| vec![C::text(f.name.clone()), C::text(f.size.clone()), C::Num(f.count as f64), C::text("each")]));
-        rows.push(vec![C::text("Connector pair"), C::Empty, C::Num(self.connector_pairs as f64), C::text("each")]);
-        rows.extend(self.devices.iter().map(|q| vec![C::text(q.name.clone()), C::Empty, C::Num(q.count as f64), C::text("each")]));
-        rows.extend(self.cables.iter().map(|q| vec![C::text("Solar cable"), C::text(q.size.clone()), num(q.length_m), C::text("m")]));
+        rows.extend(self.modules.iter().map(|m| vec![C::word(m.name.clone()), C::text(m.size.clone()), C::Num(m.count as f64), C::word("each")]));
+        rows.push(vec![C::word("Rail"), C::Empty, num(self.rails_m), C::text("m")]);
+        rows.extend(self.fixings.iter().map(|f| vec![C::word(f.name.clone()), C::text(f.size.clone()), C::Num(f.count as f64), C::word("each")]));
+        rows.push(vec![C::word("Connector pair"), C::Empty, C::Num(self.connector_pairs as f64), C::word("each")]);
+        rows.extend(self.devices.iter().map(|q| vec![C::word(q.name.clone()), C::Empty, C::Num(q.count as f64), C::word("each")]));
+        rows.extend(self.cables.iter().map(|q| vec![C::word("Solar cable"), C::text(q.size.clone()), num(q.length_m), C::text("m")]));
         wb.sheet("Materials", rows)?;
         if let Some(c) = &self.costing {
             let mut rows = vec![head(&["Group", "Label", "Unit", "Quantity", "Unit price", "Total"])];
             rows.extend(c.lines.iter().map(|l| {
                 vec![
-                    C::text(l.group.clone()),
-                    C::text(l.label.clone()),
-                    C::text(l.unit.clone()),
+                    C::word(l.group.clone()),
+                    C::word(l.label.clone()),
+                    C::word(l.unit.clone()),
                     num(l.quantity),
                     C::opt(l.unit_price),
                     C::opt(l.total),

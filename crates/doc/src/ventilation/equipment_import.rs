@@ -277,7 +277,7 @@ fn field_of(heading: &str) -> Option<((f64, usize), CatalogueField)> {
 
 fn text_of(c: Option<&SheetCell>) -> String {
     match c {
-        Some(SheetCell::Text(t) | SheetCell::Head(t)) => t.split_whitespace().collect::<Vec<_>>().join(" "),
+        Some(SheetCell::Text(t) | SheetCell::Word(t) | SheetCell::Head(t)) => t.split_whitespace().collect::<Vec<_>>().join(" "),
         Some(SheetCell::Num(v)) => format!("{v}"),
         Some(SheetCell::Empty) | None => String::new(),
     }

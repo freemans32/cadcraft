@@ -247,10 +247,10 @@ impl ControlTakeoff {
     }
 
     /// The workbook of the controls package: the summary, the controllers with their reserve, the list of points, the devices and, with prices, the cost.
-    pub fn to_xlsx(&self) -> Result<Vec<u8>> {
+    pub fn to_xlsx(&self, words: super::Words) -> Result<Vec<u8>> {
         use SheetCell as C;
         let head = |cols: &[&str]| cols.iter().map(|c| C::head(*c)).collect::<Vec<_>>();
-        let mut wb = Workbook::new();
+        let mut wb = Workbook::said_by(words);
         wb.sheet(
             "Summary",
             vec![
@@ -285,7 +285,7 @@ impl ControlTakeoff {
             let n = |v: u32| C::Num(f64::from(v));
             rows.push(vec![
                 C::text(c.name.clone()),
-                C::text(c.kind.clone()),
+                C::word(c.kind.clone()),
                 C::text(c.extends.clone()),
                 C::text(c.space.clone()),
                 C::text(c.bus.clone()),
@@ -310,9 +310,9 @@ impl ControlTakeoff {
             rows.push(vec![
                 C::text(p.controller.clone()),
                 C::text(p.device.clone()),
-                C::text(p.kind.clone()),
+                C::word(p.kind.clone()),
                 C::text(p.address.clone()),
-                C::text(p.description.clone()),
+                C::word(p.description.clone()),
                 C::text(p.point_type.clone()),
                 C::text(p.unit.clone()),
                 C::text(p.space.clone()),
@@ -327,22 +327,22 @@ impl ControlTakeoff {
                 C::text(a.bus.clone()),
                 C::text(a.address.clone()),
                 C::text(a.tag.clone()),
-                C::text(a.kind.clone()),
+                C::word(a.kind.clone()),
                 C::text(a.space.clone()),
-                C::text(if a.shown { "yes" } else { "no" }),
+                C::word(if a.shown { "yes" } else { "no" }),
             ]
         }));
         wb.sheet("Addresses", rows)?;
         let mut rows = vec![head(&["Device", "Count", "Points"])];
-        rows.extend(self.devices.iter().map(|d| vec![C::text(d.name.clone()), C::Num(d.count as f64), C::Num(f64::from(d.points))]));
+        rows.extend(self.devices.iter().map(|d| vec![C::word(d.name.clone()), C::Num(d.count as f64), C::Num(f64::from(d.points))]));
         wb.sheet("Devices", rows)?;
         if let Some(c) = &self.costing {
             let mut rows = vec![head(&["Group", "Label", "Unit", "Quantity", "Unit price", "Total"])];
             rows.extend(c.lines.iter().map(|l| {
                 vec![
-                    C::text(l.group.clone()),
-                    C::text(l.label.clone()),
-                    C::text(l.unit.clone()),
+                    C::word(l.group.clone()),
+                    C::word(l.label.clone()),
+                    C::word(l.unit.clone()),
                     C::Num(l.quantity),
                     C::opt(l.unit_price),
                     C::opt(l.total),
@@ -360,17 +360,17 @@ impl ControlTakeoff {
     }
 
     /// The list of points as a `;`-separated file.
-    pub fn points_csv(&self, decimal_comma: bool) -> String {
+    pub fn points_csv(&self, decimal_comma: bool, say: super::Words) -> String {
         let cell = |t: &str| if t.contains([';', '"', '\n']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t.to_string() };
         let num = |v: Option<f64>| v.map_or(String::new(), |x| if decimal_comma { format!("{x}").replace('.', ",") } else { format!("{x}") });
-        let mut out = String::from("Controller;Device;Type;Address;Description;Point type;Unit;Space;Serves;Setpoint\n");
+        let mut out = super::xlsx::said_heads("Controller;Device;Type;Address;Description;Point type;Unit;Space;Serves;Setpoint", say) + "\n";
         for p in &self.points {
             let row = [
                 cell(&p.controller),
                 cell(&p.device),
-                cell(&p.kind),
+                cell(&say(&p.kind)),
                 cell(&p.address),
-                cell(&p.description),
+                cell(&say(&p.description)),
                 p.point_type.clone(),
                 cell(&p.unit),
                 cell(&p.space),

@@ -158,7 +158,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                             ui.end_row();
                             for c in &t.circuits {
                                 let name = if c.ok() { RichText::new(&c.name) } else { RichText::new(&c.name).color(warn) };
-                                ui.label(name).on_hover_text(c.warnings.join("\n"));
+                                ui.label(name).on_hover_text(c.warnings.iter().map(|w| crate::i18n::report(w)).collect::<Vec<_>>().join("\n"));
                                 ui.label(&c.panel);
                                 for v in [
                                     num(c.power_w),
@@ -179,7 +179,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                         });
                         for c in t.circuits.iter().filter(|c| !c.ok()) {
                             for w in &c.warnings {
-                                ui.label(RichText::new(format!("{}: {w}", c.name)).small().color(warn));
+                                ui.label(RichText::new(format!("{}: {}", c.name, crate::i18n::report(w))).small().color(warn));
                             }
                         }
                     },
@@ -189,7 +189,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     "cables",
                     "Cables",
                     &["Size", "Use", "Count", "Length (m)"],
-                    t.cables.iter().map(|q| vec![q.size.clone(), q.usage.clone(), q.count.to_string(), num(q.length_m)]).collect(),
+                    t.cables.iter().map(|q| vec![q.size.clone(), crate::i18n::report(&q.usage), q.count.to_string(), num(q.length_m)]).collect(),
                 );
                 if !t.subnetworks.is_empty() {
                     table(
@@ -250,7 +250,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                     "hvac",
                     "HVAC loads",
                     &["Equipment", "Type", "Electrical power (kW)", "Circuit"],
-                    t.hvac.iter().map(|h| vec![h.name.clone(), h.kind.clone(), opt(h.electric_kw), h.circuit.clone()]).collect(),
+                    t.hvac.iter().map(|h| vec![h.name.clone(), crate::i18n::report(&h.kind), opt(h.electric_kw), h.circuit.clone()]).collect(),
                 );
                 if let Some(costing) = &t.costing {
                     egui::CollapsingHeader::new(RichText::new(crate::tl!("Prices and cost")).strong())
@@ -264,7 +264,7 @@ pub fn body(app: &mut CadApp, ui: &mut egui::Ui) {
                                 ui.end_row();
                                 for l in &costing.lines {
                                     ui.label(crate::i18n::t(&l.group));
-                                    ui.label(&l.label);
+                                    ui.label(crate::i18n::report(&l.label));
                                     ui.label(format!("{} {}", num(l.quantity), crate::i18n::t(&l.unit)));
                                     let mut price = l.unit_price.unwrap_or(0.0);
                                     if ui.add(egui::DragValue::new(&mut price).speed(0.1).range(0.0..=1.0e6).suffix(" €")).changed() {
