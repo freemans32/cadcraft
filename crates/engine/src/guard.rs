@@ -43,6 +43,13 @@ impl Guarded {
     }
 }
 
+impl Guarded {
+    /// Whether a click at `p` is back on the first point of an outline that can be closed here.
+    fn closes(&self, s: &Session, p: cadcraft_geom::Vec2) -> bool {
+        self.inner.drawn().first().is_some_and(|a| a.near(p, 1e-6)) && self.inner.prompt(s).keywords.iter().any(|k| k == "Close")
+    }
+}
+
 impl Interactive for Guarded {
     fn vertex_markers(&self, s: &Session) -> Vec<(Vec2, bool)> {
         if self.broken.get().is_some() {
@@ -110,11 +117,18 @@ impl Interactive for Guarded {
         }
         catch_unwind(AssertUnwindSafe(|| {
             self.inner.before_input(s);
+            let i = match i {
+                Input::Point(p) if self.closes(s, p) => Input::Keyword("Close".into()),
+                i => i,
+            };
             let step = self.inner.input_with_shift(s, i, shift);
             self.inner.after_input(s);
             step
         }))
         .unwrap_or_else(|p| Err(self.internal(&*p)))
+    }
+    fn drawn(&self) -> &[cadcraft_geom::Vec2] {
+        if self.broken.get().is_some() { &[] } else { self.inner.drawn() }
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         catch_unwind(AssertUnwindSafe(|| self.inner.begin(s))).unwrap_or_else(|p| Err(self.internal(&*p)))

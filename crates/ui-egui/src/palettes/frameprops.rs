@@ -2,15 +2,16 @@
 //! the walls; and the choice of the file of its calculation note.
 
 use cadcraft_doc::{
-    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameStudy, FrameValley, Handle, SnowZone, SoilClass, Terrain, TimberClass,
-    WindRegion, frame_of,
+    BuildingUse, FrameCover, FrameModel, FrameParams, FramePart, FrameStudy, FrameValley, Handle, PitchUnit, SnowZone, SoilClass, Terrain,
+    TimberClass, WindRegion, frame_of,
 };
 use serde_json::{Value, json};
 
 use super::objects::{Action, choice, elec_number, elec_text, group, handles};
-use super::railprops::{pick_row, tick_row};
+use super::railprops::{pick_row, pitch_row, tick_row};
 use super::{edit_field, lengths, prop_row, read_only};
 use crate::CadApp;
+use crate::climatemap::{Tint, list, palette_map, seen};
 
 const CMD: &str = "roofframeedit";
 const FIRE: [(&str, &str); 3] = [("0", "None"), ("15", "15 min"), ("30", "30 min")];
@@ -70,6 +71,25 @@ fn section_row(ui: &mut egui::Ui, ids: &[String], f: &FrameParams, st: Option<&F
     }
 }
 
+/// France by snow or by wind region: a click gives the frame its department, and the two regions that go with it.
+fn site_map(ui: &mut egui::Ui, ids: &[String], f: &FrameParams, a: &mut Action) {
+    egui::CollapsingHeader::new(crate::tl!("Choose on the map")).id_salt("frame_site_map").default_open(true).show(ui, |ui| {
+        ui.set_max_width(seen(ui));
+        let id = egui::Id::unique("frame_map_tint");
+        let mut wind = ui.data(|m| m.get_temp::<bool>(id)).unwrap_or(false);
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut wind, false, crate::tl!("Snow"));
+            ui.selectable_value(&mut wind, true, crate::tl!("Wind"));
+        });
+        ui.data_mut(|m| m.insert_temp(id, wind));
+        let mut now = f.department.clone();
+        if palette_map(ui, &mut now, if wind { Tint::Wind } else { Tint::Snow }) {
+            *a = Some((CMD, json!({ "handles": ids, "department": now })));
+        }
+        note(ui, crate::tl!("A department with several regions takes the hardest: choose that of the town below if it is milder.").into(), false);
+    });
+}
+
 pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let ids = ids.as_slice();
@@ -85,7 +105,8 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     pick_row(ui, (CMD, "Shape", "model"), ids, f.model.label(), FrameModel::ALL, a);
     number(ui, ("Span between the walls (mm)", "span"), f.span_mm, a);
     number(ui, ("Length along the ridge (mm)", "length"), f.length_mm, a);
-    number(ui, ("Pitch (°)", "pitch"), f.pitch_deg, a);
+    pitch_row(ui, (CMD, "Pitch", "pitch"), ids, (f.pitch_deg, f.pitch_unit), a);
+    pick_row(ui, (CMD, "Pitch given in", "pitchUnit"), ids, f.pitch_unit.label(), PitchUnit::ALL, a);
     number(ui, ("Overhang (mm)", "overhang"), f.overhang_mm, a);
     if !f.hipped {
         number(ui, ("Overhang past the gables (mm)", "gableOverhang"), f.gable_mm, a);
@@ -100,13 +121,13 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     if f.model.takes_valley() && !f.hipped {
         pick_row(ui, (CMD, "Runs onto the next roof", "valley"), ids, f.valley.label(), FrameValley::ALL, a);
         if f.valley != FrameValley::None {
-            number(ui, ("Slope of that roof (°)", "valleyPitch"), f.valley_pitch_deg.unwrap_or(f.pitch_deg), a);
+            pitch_row(ui, (CMD, "Slope of that roof", "valleyPitch"), ids, (f.valley_pitch_deg.unwrap_or(f.pitch_deg), f.pitch_unit), a);
         }
     }
     if f.model.takes_valley() {
         number(ui, ("Span of the wing it carries (mm, 0: none)", "wingSpan"), f.wing.map_or(0.0, |w| w.span_mm), a);
         if let Some(w) = f.wing {
-            number(ui, ("Slope of that wing (°)", "wingPitch"), w.pitch_deg, a);
+            pitch_row(ui, (CMD, "Slope of that wing", "wingPitch"), ids, (w.pitch_deg, f.pitch_unit), a);
             number(ui, ("Purlins on each slope of that wing", "wingPurlins"), f64::from(w.purlins), a);
         }
     }
@@ -171,12 +192,13 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
 
     group(ui, "Site of the Frame");
     prop_row(ui, "Department", |ui| {
-        let now = f.department.clone().unwrap_or_default();
-        if let Some(t) = edit_field(ui, ui.scope_id().with(("frame_department", ids)), now.clone()).filter(|t| t.trim() != now) {
-            let code = t.trim();
-            *a = Some((CMD, json!({ "handles": ids, "department": if code.is_empty() { Value::Null } else { json!(code) } })));
+        let mut now = f.department.clone();
+        list(ui, "frame_department", &mut now, Tint::Snow);
+        if now != f.department {
+            *a = Some((CMD, json!({ "handles": ids, "department": now })));
         }
     });
+    site_map(ui, ids, f, a);
     pick_row(ui, (CMD, "Snow region", "snowZone"), ids, f.snow_zone.label(), SnowZone::ALL, a);
     number(ui, ("Altitude of the site", "altitude"), f.altitude_m, a);
     tick_row(ui, (CMD, "Snow guards", "snowGuards"), ids, f.snow_guards, a);

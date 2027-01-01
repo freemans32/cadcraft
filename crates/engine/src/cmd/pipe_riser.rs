@@ -354,6 +354,9 @@ impl PipeRiserAddM {
 }
 
 impl Interactive for PipeRiserAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "PIPERISERADD"
     }

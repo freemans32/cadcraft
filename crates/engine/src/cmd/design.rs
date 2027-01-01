@@ -80,6 +80,7 @@ pub struct DesignLastUsed {
     pub gate_own_look: bool,
     /// A roof's slope, degrees, and the kind of the last one.
     pub roof_pitch_deg: f64,
+    pub roof_pitch_unit: cadcraft_doc::PitchUnit,
     pub roof_kind: cadcraft_doc::RoofKind,
     /// How far the last roof stood out beyond its walls, mm.
     pub roof_overhang_mm: f64,
@@ -110,6 +111,7 @@ impl Default for DesignLastUsed {
             gate: cadcraft_doc::GateSpec::default(),
             gate_own_look: false,
             roof_pitch_deg: 30.0,
+            roof_pitch_unit: cadcraft_doc::PitchUnit::Degrees,
             roof_kind: cadcraft_doc::RoofKind::Gable,
             roof_overhang_mm: 0.0,
             roof_trim: Some(cadcraft_doc::RoofTrim::usual()),
@@ -133,6 +135,21 @@ pub(super) fn number(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a number"))),
     }
+}
+
+/// A slope, degrees: a number of degrees, or a text such as "35%" or "30°", whose sign becomes the unit it is written in.
+pub(super) fn pitch(cmd: &str, p: &Value, key: &str, unit: &mut cadcraft_doc::PitchUnit) -> Result<Option<f64>> {
+    let Some(t) = p.get(key).and_then(Value::as_str) else { return number(cmd, p, key) };
+    let (deg, now) = unit.read(t).ok_or_else(|| bad(cmd, format!("`{key}` is a number of degrees, or a text such as \"35%\"")))?;
+    *unit = now;
+    Ok(Some(deg))
+}
+
+/// The unit `p` asks the slopes to be written in.
+pub(super) fn pitch_unit(cmd: &str, p: &Value, unit: &mut cadcraft_doc::PitchUnit) -> Result<()> {
+    use cadcraft_doc::PitchUnit;
+    *unit = super::railing::word(cmd, p, "pitchUnit", PitchUnit::ALL, PitchUnit::parse)?.unwrap_or(*unit);
+    Ok(())
 }
 
 pub(super) fn flag(cmd: &str, p: &Value, key: &str) -> Result<Option<bool>> {
@@ -523,6 +540,9 @@ impl CeilingAddM {
 }
 
 impl Interactive for CeilingAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         if self.soffit { "SOFFITADD" } else { "CEILINGADD" }
     }

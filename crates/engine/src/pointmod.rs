@@ -476,6 +476,7 @@ impl Session {
                     let base = prompt.as_ref().and_then(|q| q.base);
                     let deferred = prompt.as_ref().is_some_and(|q| q.deferred);
                     let hit = crate::snap::osnap_with_frozen(&doc, &space, p, aperture, mode | hatch, base, deferred, &frozen);
+                    let hit = self.snap_drawn(hit, p, aperture, mode | hatch, base);
                     match hit {
                         Some(h) if self.point_mods.is_empty() => return self.input_snapped(h).map(|()| Took::Nothing),
                         Some(h) => {

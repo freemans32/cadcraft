@@ -712,6 +712,7 @@ pub(crate) fn gather_in(
         if count > 2000 {
             break;
         }
+        let before = (cands.len(), near_prims.len());
         if osmode & mode::INS != 0 {
             match &e.kind {
                 EntityKind::Text(t) => cands.push((mode::INS, t.justify_point())),
@@ -767,10 +768,64 @@ pub(crate) fn gather_in(
             let f = &mut |be: &Entity, m: &Mat3, z| leaf_with_source(be, m, z, e.handle, &mut sink, &mut src);
             graphics_leaves(d, u, &e.common.layer, &Mat3::IDENTITY, Some((0.0, 1.0)), 0, &mut budget, Inside::snapped(frozen), f);
         }
+        // A fence, a railing… also snaps to the line it was drawn along. Near one of the points of that line, the corners of its posts give way.
+        let axis = if on { cadcraft_doc::drawn_path_of(e) } else { Vec::new() };
+        if !axis.is_empty() {
+            let (mut points, mut lines) = (Vec::new(), Vec::new());
+            path_snaps(&axis, osmode, aperture, probe, &mut points, &mut lines);
+            if points.iter().any(|(_, p)| p.dist(cursor) <= aperture) {
+                cands.truncate(before.0);
+                src.cands.truncate(before.0);
+                near_prims.truncate(before.1);
+                src.prims.truncate(before.1);
+            }
+            cands.append(&mut points);
+            near_prims.append(&mut lines);
+        }
         src.cands.resize(cands.len(), own);
         src.prims.resize(near_prims.len(), own);
     }
     Some((cands, near_prims, src))
+}
+
+/// The snap points and the lines of a path, near the cursor or not.
+fn path_snaps(path: &[Vec2], osmode: u32, aperture: f64, probe: Bounds2, cands: &mut Vec<(u32, Vec2)>, near: &mut Vec<Prim>) {
+    let mut sink = Sink { osmode, aperture, probe, cands, near };
+    for w in path.windows(2) {
+        if let [a, b] = w {
+            sink.object(&EntityKind::Line(cadcraft_doc::Line { a: a.to3(0.0), b: b.to3(0.0) }), None);
+        }
+    }
+}
+
+impl crate::Session {
+    /// The snap at `cursor`: `hit`, found on the drawing, or a better one on the sides already placed of the path the running command draws
+    /// ([`crate::Interactive::drawn`]), which are not in the drawing yet.
+    pub fn snap_drawn(&self, hit: Option<SnapHit>, cursor: Vec2, aperture: f64, osmode: u32, base: Option<Vec2>) -> Option<SnapHit> {
+        let path = self.running.as_ref().map_or(&[][..], |r| r.machine.drawn());
+        if path.len() < 2 || osmode & mode::OFF != 0 || !cursor.is_finite() || !(aperture.is_finite() && aperture > 0.0) {
+            return hit;
+        }
+        let probe = Bounds2::new(cursor, cursor).expand(aperture);
+        let (mut cands, mut near) = (Vec::new(), Vec::new());
+        path_snaps(path, osmode, aperture, probe, &mut cands, &mut near);
+        near.retain(|p| prim_near(p, &probe, aperture));
+        let Some((own, rank)) = finish(cands, &near, &Sources::default(), cursor, aperture, osmode, base.filter(|b| b.is_finite()), false, None)
+        else {
+            return hit;
+        };
+        let other = hit.as_ref().map(|h| Rank {
+            tier: if h.deferred.is_some() {
+                2
+            } else if h.mode == mode::NEA {
+                3
+            } else {
+                0
+            },
+            score: snap_score(h.mode, h.point, cursor, aperture),
+        });
+        if other.is_none_or(|o| !o.beats(&rank)) { Some(own) } else { hit }
+    }
 }
 
 /// Whether `k` is snapped to as an object: a PDF underlay's frame only while it is shown

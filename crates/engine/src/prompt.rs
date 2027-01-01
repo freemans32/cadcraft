@@ -525,6 +525,11 @@ pub trait Interactive: Send {
     /// Called when the command is cancelled from outside (Esc, or another command starting),
     /// before it finishes: what it records on every exit path.
     fn cancelled(&mut self, _s: &mut Session) {}
+    /// The points placed so far of the path or outline being drawn, for a tool that makes its object only at the end: object snaps find its sides
+    /// ([`Session::snap_drawn`]), and a click back on the first point answers Close where the prompt has it.
+    fn drawn(&self) -> &[cadcraft_geom::Vec2] {
+        &[]
+    }
     /// Rubber-band geometry for the cursor position.
     fn preview(&self, _s: &Session, _cursor: Vec2) -> Vec<EntityKind> {
         Vec::new()

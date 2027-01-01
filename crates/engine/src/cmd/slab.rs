@@ -525,6 +525,9 @@ struct SlabHoleM {
 }
 
 impl Interactive for SlabHoleM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "SLABHOLE"
     }
@@ -736,6 +739,9 @@ impl SlabAddM {
 }
 
 impl Interactive for SlabAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "SLABADD"
     }

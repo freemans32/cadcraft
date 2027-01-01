@@ -4,7 +4,7 @@ use cadcraft_doc::{GateKind, Handle, RailEnds, RailFill, RailFixing, RailMount, 
 use serde_json::{Value, json};
 
 use super::objects::{Action, choice, elec_number, elec_text, group, handles};
-use super::{lengths, prop_row, read_only};
+use super::{edit_field, lengths, prop_row, read_only};
 
 const CMD: &str = "designedit";
 
@@ -22,6 +22,40 @@ pub(super) fn pick_row(
             *action = Some((cmd, json!({ "handles": ids, key: k })));
         }
     });
+}
+
+/// A slope with its unit: a number typed alone is in that unit, and `35%` or `30°` chooses the other one. Emptied, it is given back.
+pub(super) fn pitch_field(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    (deg, unit): (f64, cadcraft_doc::PitchUnit),
+) -> Option<Value> {
+    let now = format!("{} {}", unit.number(deg), unit.symbol());
+    let mut typed = None;
+    prop_row(ui, label, |ui| {
+        typed = edit_field(ui, ui.scope_id().with(id), now.clone()).filter(|t| t.trim() != now);
+    });
+    let t = typed?;
+    let t = t.trim();
+    Some(match t {
+        "" => Value::Null,
+        _ if t.ends_with(['%', '°']) => json!(t),
+        _ => json!(format!("{t}{}", unit.symbol())),
+    })
+}
+
+/// A row for a slope of the object, sent as `key`.
+pub(super) fn pitch_row(
+    ui: &mut egui::Ui,
+    (cmd, label, key): (&'static str, &str, &str),
+    ids: &[String],
+    slope: (f64, cadcraft_doc::PitchUnit),
+    action: &mut Action,
+) {
+    if let Some(v) = pitch_field(ui, ("pitch_row", key, ids), label, slope).filter(|v| !v.is_null()) {
+        *action = Some((cmd, json!({ "handles": ids, key: v })));
+    }
 }
 
 /// A row with a box to tick.

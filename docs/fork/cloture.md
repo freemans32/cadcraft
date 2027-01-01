@@ -6,6 +6,7 @@ Outil **Clôture** (Dessin ▸ Architecture, palette Ensembles d'outils ▸ Bât
 
 1. « Type » choisit un modèle prêt : panneaux grillagés (avec ou sans lamelles), grillage souple, lames aluminium (jointives ou ajourées), planches de bois (régulières ou de hauteurs variées), lames composites, muret avec piliers. « Hauteur » change sa hauteur.
 2. Cliquez les angles, puis Entrée ; « Fermer » revient au premier point.
+   Chaque côté est dans le dessin dès son deuxième point : Annuler retire le dernier, Échap garde les autres, un clic sur le premier point ferme la clôture.
 3. Un portail ou un portillon : outil **Portail**, un clic sur la clôture (voir [`portail.md`](portail.md)).
 
 Tout se change ensuite dans Propriétés : remplissage, matière, couleurs, poteaux, soubassement, terrain, portails.

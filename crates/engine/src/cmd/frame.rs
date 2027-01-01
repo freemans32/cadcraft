@@ -8,7 +8,7 @@ use cadcraft_doc::{
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::design::{doc_err, flag, next_name, number, other};
+use super::design::{doc_err, flag, next_name, number, other, pitch, pitch_unit};
 use super::railing::word;
 use super::walkway::numbers;
 use super::{CommandSpec, bad, str_param};
@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             )
             .interactive(|_| Ok(Box::new(FrameAddM::default()))),
         CommandSpec::new("roofframeedit", "Edit Roof Frame", run_edit).params(
-            "{handle | handles: roof frames, model? (traditional, collar, trussedW, trussedLoft, mono, portal and steelTruss in steel), span?, length? (mm: between the axes of the walls, along the ridge), pitch? (degrees), overhang? (mm, \
+            "{handle | handles: roof frames, model? (traditional, collar, trussedW, trussedLoft, mono, portal and steelTruss in steel), span?, length? (mm: between the axes of the walls, along the ridge), pitchUnit? (degrees or percent: how the slopes are written), pitch? (degrees, or a text such as \"35%\"), overhang? (mm, \
      seen from above), gableOverhang? (mm: past the axis of a gable wall), valley? (none, start, end: the end that runs onto the slope of the next roof), valleyPitch? \
      (degrees: the slope of that roof, null: the same), wingSpan? (mm: between the walls of a wing that runs onto this frame, 0: none; set by itself when the frame of the wing is drawn), \
      wingPitch? (degrees), wingPurlins? (on each slope of the wing), trussHeight? (mm: a steel truss over its posts), elevation? (m: the top of the walls or of the posts above the floor), wallHeight? (mm: above the ground, for the wind), hipped? (four slopes), spacing? (mm: the most between two \
@@ -71,7 +71,6 @@ fn change(cmd: &str, p: &Value, f: &mut FrameParams) -> Result<FrameStudy> {
     for (key, v) in [
         ("span", &mut f.span_mm),
         ("length", &mut f.length_mm),
-        ("pitch", &mut f.pitch_deg),
         ("overhang", &mut f.overhang_mm),
         ("gableOverhang", &mut f.gable_mm),
         ("trussHeight", &mut f.truss_height_mm),
@@ -90,13 +89,15 @@ fn change(cmd: &str, p: &Value, f: &mut FrameParams) -> Result<FrameStudy> {
     ] {
         *v = number(cmd, p, key)?.unwrap_or(*v);
     }
+    f.pitch_deg = pitch(cmd, p, "pitch", &mut f.pitch_unit)?.unwrap_or(f.pitch_deg);
     f.valley = word(cmd, p, "valley", FrameValley::ALL, FrameValley::parse)?.unwrap_or(f.valley);
     if p.get("valleyPitch").is_some() {
-        f.valley_pitch_deg = number(cmd, p, "valleyPitch")?;
+        f.valley_pitch_deg = pitch(cmd, p, "valleyPitch", &mut f.pitch_unit)?;
     }
     let mut w = f.wing.unwrap_or(FrameWing { span_mm: 0.0, pitch_deg: f.pitch_deg, purlins: f.purlins });
     w.span_mm = number(cmd, p, "wingSpan")?.unwrap_or(w.span_mm);
-    w.pitch_deg = number(cmd, p, "wingPitch")?.unwrap_or(w.pitch_deg);
+    w.pitch_deg = pitch(cmd, p, "wingPitch", &mut f.pitch_unit)?.unwrap_or(w.pitch_deg);
+    pitch_unit(cmd, p, &mut f.pitch_unit)?;
     w.purlins = number(cmd, p, "wingPurlins")?.map_or(w.purlins, |n| n.round().clamp(0.0, 1000.0) as u32);
     f.wing = (w.span_mm != 0.0).then_some(w);
     // Another spacing gives back evenly spaced trusses.
@@ -315,7 +316,7 @@ fn under_roof(s: &Session, h: Handle) -> Result<(FrameParams, Place)> {
     f.hipped = r.kind == RoofKind::Hip;
     f.valley = FrameValley::None;
     f.gable_mm = (r.overhang_mm + (edge.length - place.length) * f.units.mm_per_unit / 2.0).clamp(0.0, 1500.0);
-    f.pitch_deg = r.pitch_deg;
+    (f.pitch_deg, f.pitch_unit) = (r.pitch_deg, r.pitch_unit);
     f.overhang_mm = (r.overhang_mm + (edge.span - place.span) * f.units.mm_per_unit / 2.0).clamp(0.0, 1500.0);
     if !on_a_wall(s, &outline) {
         f.elevation_mm = r.elevation_mm;
@@ -522,7 +523,7 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
                     _ => RoofKind::Gable,
                 };
             }
-            r.pitch_deg = f.pitch_deg;
+            (r.pitch_deg, r.pitch_unit) = (f.pitch_deg, f.pitch_unit);
             r.elevation_mm = laid_mm(&f, &r);
             if r.kind == RoofKind::Gable && (f.valley != FrameValley::None || before.is_some_and(|b| b.valley != FrameValley::None)) {
                 r.outline = wing_outline(d, (h, &f), (e.handle, &r));
@@ -543,7 +544,7 @@ fn lay_roofs(s: &mut Session, h: Handle, before: Option<&FrameParams>) -> Result
 pub(super) fn follow_roof(s: &mut Session, h: Handle, old: &RoofParams) -> Result<()> {
     let d = s.doc()?;
     let Some(now) = d.entity(h).and_then(|e| roof_of(e)) else { return Ok(()) };
-    let shape = |r: &RoofParams| (r.kind, r.pitch_deg, r.angle_deg, r.elevation_mm, r.overhang_mm, r.has_own_pitch());
+    let shape = |r: &RoofParams| (r.kind, r.pitch_deg, r.pitch_unit, r.angle_deg, r.elevation_mm, r.overhang_mm, r.has_own_pitch());
     let Some(store) = d.space(&s.space()).filter(|_| shape(&now) != shape(old)) else { return Ok(()) };
     let mine = d.entity(h).map(|e| cadcraft_doc::level_of(e));
     let (mut next, mut turned, mut uneven) = (Vec::new(), Vec::new(), Vec::new());
@@ -575,7 +576,7 @@ pub(super) fn follow_roof(s: &mut Session, h: Handle, old: &RoofParams) -> Resul
             g.hipped = now.kind == RoofKind::Hip;
         }
         let wider = now.overhang_mm - old.overhang_mm;
-        g.pitch_deg = now.pitch_deg;
+        (g.pitch_deg, g.pitch_unit) = (now.pitch_deg, now.pitch_unit);
         (g.overhang_mm, g.gable_mm) = ((g.overhang_mm + wider).max(0.0), (g.gable_mm + wider).max(0.0));
         g.elevation_mm += now.elevation_mm - old.elevation_mm;
         next.push((e.handle, f, g));

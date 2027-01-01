@@ -1,11 +1,11 @@
 //! Roofs in plan: ROOFADD draws a shed, gable or hip roof over an outline (points, a closed polyline, or a room closed by walls), ROOFEDIT changes the ones
 //! already drawn.
 
-use cadcraft_doc::{Handle, HvacUnits, RoofKind, RoofParams, roof_of, wall_of};
+use cadcraft_doc::{Handle, HvacUnits, PitchUnit, RoofKind, RoofParams, roof_of, wall_of};
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::design::{DesignLastUsed, doc_err, flag, next_name, number, other, parse_number};
+use super::design::{DesignLastUsed, doc_err, flag, next_name, number, other, parse_number, pitch, pitch_unit};
 use super::{CommandSpec, bad, str_param};
 
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
@@ -18,15 +18,15 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("roofadd", "Roof", run_roofadd)
             .menu(&["Draw", "Architecture", "Roof"])
             .params(concat!(
-                "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls), kind? (shed, gable, hip: default gable), pitch? (degrees, \
-                 default 30), angle? (degrees: the direction of the ridge, default the first side), elevation? (m: the eaves, where the planes start on the outline, default the height of the walls under the roof, else 3), overhang? (mm: how far the roof stands out beyond the outline all round, 0 to 5000, default the last one used or 0; the \
+                "{points (3 or more) | handle (a closed polyline) | inside ([x, y]: a point in a room closed by walls), kind? (shed, gable, hip: default gable), pitch? (degrees, or a text such as \"35%\"; \
+                 default 30), pitchUnit? (degrees or percent: how the slopes are written), angle? (degrees: the direction of the ridge, default the first side), elevation? (m: the eaves, where the planes start on the outline, default the height of the walls under the roof, else 3), overhang? (mm: how far the roof stands out beyond the outline all round, 0 to 5000, default the last one used or 0; the \
                  outline is then drawn inside the roof's edge, the roof's area is that of its edge, the ridge of a gable runs to it and the top stays where the outline gives it), name?, labelHeight? (mm), and what finishes its edges, as the last roof: ",
                 super::roofedge::trim_doc!(),
                 "} → {handle, planArea (m²), area (m²: the slopes), rise (m), ridge (m)}",
             ))
             .interactive(|s| Ok(Box::new(RoofAddM::new(s)))),
         CommandSpec::new("roofedit", "Edit Roof", run_roofedit).params(concat!(
-            "{handle | handles: roofs, name?, kind?, pitch?, angle?, elevation? (m), overhang? (mm), showLabel?, ",
+            "{handle | handles: roofs, name?, kind?, pitch? (degrees, or a text such as \"35%\"), pitchUnit? (degrees or percent), angle?, elevation? (m), overhang? (mm), showLabel?, ",
             super::roofedge::trim_doc!(),
             "} → {changed}; the roof frame the roof lies on takes its new shape",
         )),
@@ -66,14 +66,18 @@ pub(super) fn eaves_over_walls(s: &Session, outline: &[Vec2]) -> Option<f64> {
     let mut best: Option<f64> = None;
     // With a level current, only its walls count: the storey below is not the one the roof stands on.
     let current = Some(d.level_view.current.as_str()).filter(|c| !c.is_empty());
-    for w in store.iter().filter(|e| current.is_none_or(|c| cadcraft_doc::same_level(Some(c), cadcraft_doc::level_of(e).as_deref()))).filter_map(|e| wall_of(e)) {
+    for w in store
+        .iter()
+        .filter(|e| current.is_none_or(|c| cadcraft_doc::same_level(Some(c), cadcraft_doc::level_of(e).as_deref())))
+        .filter_map(|e| wall_of(e))
+    {
         let tol = w.units.to_units(w.thickness()).max(1e-9);
         let line = w.centreline();
         let mid = |a: Vec2, b: Vec2| (a + b) * 0.5;
         let along = line.windows(2).any(|seg| {
-            [seg[0], mid(seg[0], seg[1]), seg[1]].iter().all(|q| {
-                (0..outline.len()).any(|i| dist_to_segment(*q, outline[i], outline[(i + 1) % outline.len()]) <= tol)
-            })
+            [seg[0], mid(seg[0], seg[1]), seg[1]]
+                .iter()
+                .all(|q| (0..outline.len()).any(|i| dist_to_segment(*q, outline[i], outline[(i + 1) % outline.len()]) <= tol))
         });
         if along {
             best = Some(best.map_or(w.height, |b| b.max(w.height)));
@@ -112,7 +116,9 @@ fn run_roofadd(s: &mut Session, p: &Value) -> Result<Value> {
     let last = s.last_used.design.clone();
     let mut r = RoofParams::new(&name, outline, HvacUnits::of(s.doc()?));
     r.kind = kind_param(CMD, p)?.unwrap_or(last.roof_kind);
-    r.pitch_deg = number(CMD, p, "pitch")?.unwrap_or(last.roof_pitch_deg);
+    r.pitch_unit = last.roof_pitch_unit;
+    r.pitch_deg = pitch(CMD, p, "pitch", &mut r.pitch_unit)?.unwrap_or(last.roof_pitch_deg);
+    pitch_unit(CMD, p, &mut r.pitch_unit)?;
     r.angle_deg = number(CMD, p, "angle")?.unwrap_or(r.angle_deg);
     let on_walls = eaves_over_walls(s, &r.outline).or_else(|| level_height(s));
     r.elevation_mm = number(CMD, p, "elevation")?.map_or(on_walls.unwrap_or(r.elevation_mm), |m| m * 1000.0);
@@ -130,7 +136,7 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
     if hs.is_empty() || hs.len() > MAX_OBJECTS {
         return Err(bad(CMD, format!("select 1 to {MAX_OBJECTS} roofs")));
     }
-    let (kind, pitch, angle) = (kind_param(CMD, p)?, number(CMD, p, "pitch")?, number(CMD, p, "angle")?);
+    let (kind, angle) = (kind_param(CMD, p)?, number(CMD, p, "angle")?);
     let elevation = number(CMD, p, "elevation")?.map(|m| m * 1000.0);
     let overhang = number(CMD, p, "overhang")?;
     let show = flag(CMD, p, "showLabel")?;
@@ -141,7 +147,7 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
         let old = roof_of(e).ok_or_else(|| other("Select roofs only."))?;
         let mut r = old.clone();
         r.kind = kind.unwrap_or(r.kind);
-        r.pitch_deg = pitch.unwrap_or(r.pitch_deg);
+        r.pitch_deg = pitch(CMD, p, "pitch", &mut r.pitch_unit)?.unwrap_or(r.pitch_deg);
         r.angle_deg = angle.unwrap_or(r.angle_deg);
         r.elevation_mm = elevation.unwrap_or(r.elevation_mm);
         r.overhang_mm = overhang.unwrap_or(r.overhang_mm);
@@ -150,6 +156,7 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
             r.name = n.clone();
         }
         super::roofedge::change_trim(CMD, p, &mut r)?;
+        pitch_unit(CMD, p, &mut r.pitch_unit)?;
         r.validate().map_err(doc_err)?;
         next.push((*h, old, r));
     }
@@ -161,6 +168,11 @@ fn run_roofedit(s: &mut Session, p: &Value) -> Result<Value> {
         super::frame::follow_roof(s, *h, old)?;
     }
     super::roofedge::fit_neighbours(s, &hs)?;
+    if let Some((_, old, r)) = next.first()
+        && old.pitch_unit != r.pitch_unit
+    {
+        s.last_used.design.roof_pitch_unit = r.pitch_unit;
+    }
     if next.iter().any(|(_, old, r)| old.trim != r.trim) {
         super::roofedge::remember(s, next[0].0)?;
     }
@@ -193,7 +205,8 @@ impl RoofAddM {
     fn finish(&mut self, s: &mut Session, outline: Vec<Vec2>) -> Result<Step> {
         let name = next_name(s, "T", |e| roof_of(e).is_some())?;
         let mut r = RoofParams::new(&name, outline, HvacUnits::of(s.doc()?));
-        (r.kind, r.pitch_deg, r.overhang_mm) = (self.last.roof_kind, self.last.roof_pitch_deg, self.last.roof_overhang_mm);
+        (r.kind, r.overhang_mm) = (self.last.roof_kind, self.last.roof_overhang_mm);
+        (r.pitch_deg, r.pitch_unit) = (self.last.roof_pitch_deg, self.last.roof_pitch_unit);
         if let Some(h) = eaves_over_walls(s, &r.outline).or_else(|| level_height(s)) {
             r.elevation_mm = h;
         }
@@ -213,14 +226,17 @@ impl RoofAddM {
 }
 
 impl Interactive for RoofAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "ROOFADD"
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
         s.echo(format!(
-            "Current settings: Kind = {}, Pitch = {:.0}\u{b0}, Overhang = {:.0}",
+            "Current settings: Kind = {}, Pitch = {}, Overhang = {:.0}",
             self.last.roof_kind.name(),
-            self.last.roof_pitch_deg,
+            self.last.roof_pitch_unit.text(self.last.roof_pitch_deg),
             self.last.roof_overhang_mm
         ));
         Ok(Step::Continue)
@@ -229,7 +245,13 @@ impl Interactive for RoofAddM {
         match self.ask {
             Ask::Walls => Prompt::new("Click inside a room closed by walls", Accept::POINT),
             Ask::Kind => Prompt::new("Enter roof kind", super::curves::KW).kw(&["Shed", "Gable", "Hip"]).default(self.last.roof_kind.name()),
-            Ask::Pitch => Prompt::new("Enter the pitch (degrees)", Accept::NUMBER).default(format!("{:.0}", self.last.roof_pitch_deg)),
+            Ask::Pitch => {
+                let ask = match self.last.roof_pitch_unit {
+                    PitchUnit::Degrees => "Enter the pitch (degrees, or a number followed by %)",
+                    PitchUnit::Percent => "Enter the pitch (%, or a number followed by °)",
+                };
+                Prompt::new(ask, Accept::NUMBER).default(self.last.roof_pitch_unit.number(self.last.roof_pitch_deg))
+            }
             Ask::Overhang => Prompt::new("Enter the overhang (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.roof_overhang_mm)),
             Ask::Point => match self.pts.len() {
                 0 => Prompt::new("Specify first corner of the roof", Accept::POINT).kw(&["Walls", "Kind", "Pitch", "Overhang"]),
@@ -258,9 +280,9 @@ impl Interactive for RoofAddM {
                 return Ok(Step::Continue);
             }
             (Ask::Pitch, Input::Text(t) | Input::Keyword(t)) => {
-                match parse_number(t).filter(|v| (1.0..=80.0).contains(v)) {
-                    Some(v) => self.last.roof_pitch_deg = v,
-                    None => s.echo("Requires a pitch of 1 to 80 degrees."),
+                match self.last.roof_pitch_unit.read(t).filter(|v| (1.0..=80.0).contains(&v.0)) {
+                    Some(v) => (self.last.roof_pitch_deg, self.last.roof_pitch_unit) = v,
+                    None => s.echo("Requires a pitch of 1 to 80° (1.75 to 567 %)."),
                 }
                 self.ask = Ask::Point;
                 return Ok(Step::Continue);

@@ -469,8 +469,8 @@ const HELPS: &[Help] = &[
         id: "Roof",
         steps: &[
             "Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.",
-            "Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.",
-            "The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.",
+            "Choose Shed, Gable or Hip and the pitch, in degrees or in %, with the options; the ridge runs along the first side.",
+            "The label gives the top of the roof. In Properties change the kind, the pitch and its unit, the direction of the ridge and the height of the eaves.",
             "The gutters, their downpipes and the fascia boards come by themselves, sized from the area of roof they drain. With an overhang, the soffit closes it.",
             "In Properties choose their shape, their material and their colour, and side by side what each edge has and where its downpipes are.",
             "The area in plan, the area of the slopes, the rise and the ridge are counted in the Structure Takeoff.",

@@ -200,12 +200,14 @@ enum FenceAsk {
 struct FenceAddM {
     last: DesignLastUsed,
     pts: Vec<Vec2>,
+    /// The fence in the drawing, from its first side on: each point makes it longer.
+    made: Option<Handle>,
     ask: FenceAsk,
 }
 
 impl FenceAddM {
     fn new(s: &Session) -> Self {
-        FenceAddM { last: s.last_used.design.clone(), pts: Vec::new(), ask: FenceAsk::Point }
+        FenceAddM { last: s.last_used.design.clone(), pts: Vec::new(), made: None, ask: FenceAsk::Point }
     }
     fn params(&self, s: &Session, name: &str, path: Vec<Vec2>) -> Result<FenceParams> {
         let mut f = FenceParams::new(name, path, HvacUnits::of(s.doc()?));
@@ -213,25 +215,51 @@ impl FenceAddM {
         f.height_mm = self.last.fence_height_mm.unwrap_or(f.height_mm);
         Ok(f)
     }
-    fn finish(&mut self, s: &mut Session, path: Vec<Vec2>) -> Result<Step> {
-        let name = next_name(s, "CL", |e| fence_of(e).is_some())?;
-        let f = self.params(s, &name, path)?;
-        let made = f.label_text();
-        match add_fence(s, f) {
-            Ok(r) => {
-                s.last_used.design = self.last.clone();
-                s.echo(format!("Fence {made}: {:.2} m, {} posts", r["length"].as_f64().unwrap_or(0.0), r["posts"]));
-                Ok(Step::Done)
+    /// The fence under way, when it is still in the drawing.
+    fn current(&self, s: &Session) -> Option<(Handle, FenceParams)> {
+        let h = self.made?;
+        Some((h, fence_of(s.doc().ok()?.entity(h)?)?))
+    }
+    /// Makes the fence follow `path`: it appears with its first side, and goes with it.
+    fn follow(&mut self, s: &mut Session, mut path: Vec<Vec2>) -> Result<()> {
+        let now = self.current(s);
+        let Some(at) = path.first().copied().filter(|_| path.len() > 1) else {
+            if let Some((h, _)) = now {
+                s.doc_mut()?.remove_entity(h);
             }
-            Err(e) => {
-                s.echo(e.to_string());
-                Ok(Step::Continue)
+            self.made = None;
+            return Ok(());
+        };
+        match now {
+            Some((h, mut f)) => {
+                path.iter_mut().for_each(|p| *p -= at);
+                f.path = path;
+                f.validate().map_err(doc_err)?;
+                s.doc_mut()?.regenerate_fence(h, &f).map_err(doc_err)?;
+            }
+            None => {
+                let name = next_name(s, "CL", |e| fence_of(e).is_some())?;
+                let f = self.params(s, &name, path)?;
+                f.validate().map_err(doc_err)?;
+                let (space, common) = (s.space(), s.current_common());
+                self.made = Some(s.doc_mut()?.add_fence(&space, common, f).map_err(doc_err)?);
+                s.last_used.design = self.last.clone();
             }
         }
+        Ok(())
+    }
+    fn finish(&self, s: &mut Session) -> Step {
+        if let Some((_, f)) = self.current(s) {
+            s.echo(format!("Fence {}: {:.2} m, {} posts", f.label_text(), f.length_mm() / 1000.0, f.build().posts.len()));
+        }
+        Step::Done
     }
 }
 
 impl Interactive for FenceAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "FENCEADD"
     }
@@ -274,12 +302,13 @@ impl Interactive for FenceAddM {
                     "Height" => self.ask = FenceAsk::Height,
                     "Kind" => self.ask = FenceAsk::Kind,
                     "Close" if self.pts.len() >= 3 => {
-                        let mut path = self.pts.clone();
-                        path.push(path[0]);
-                        return self.finish(s, path);
+                        let path = self.pts.iter().chain(self.pts.first()).copied().collect();
+                        self.follow(s, path)?;
+                        return Ok(self.finish(s));
                     }
                     "Undo" => {
                         self.pts.pop();
+                        self.follow(s, self.pts.clone())?;
                     }
                     _ => {}
                 }
@@ -287,30 +316,25 @@ impl Interactive for FenceAddM {
             }
             Input::Point(p) => {
                 if self.pts.len() < MAX_POINTS && !self.pts.last().is_some_and(|l| l.near(p, 1e-9)) {
+                    // A side that cannot be is refused, and the point with it.
+                    self.follow(s, self.pts.iter().copied().chain([p]).collect())?;
                     self.pts.push(p);
                 }
                 Ok(Step::Continue)
             }
-            Input::Enter if self.pts.len() >= 2 => self.finish(s, self.pts.clone()),
+            Input::Enter if self.pts.len() >= 2 => Ok(self.finish(s)),
             Input::Enter | Input::Cancel => Ok(Step::Cancel),
             _ => Ok(Step::Continue),
         }
     }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
-        // The fence as it will be drawn.
-        let mut pts = self.pts.clone();
-        if self.ask != FenceAsk::Point || pts.is_empty() || pts.last().is_some_and(|l| l.near(c, 1e-9)) {
-            return Vec::new();
-        }
-        pts.push(c);
-        let at = pts[0];
-        let Ok(mut f) = self.params(s, "CL", pts.iter().map(|v| *v - at).collect()) else { return Vec::new() };
+        // The next side as it will be drawn; the others are in the drawing.
+        let Some(at) = self.pts.last().copied().filter(|l| self.ask == FenceAsk::Point && !l.near(c, 1e-9)) else { return Vec::new() };
+        let Ok(mut f) = self.params(s, "CL", vec![Vec2::ZERO, c - at]) else { return Vec::new() };
         f.show_label = false;
         f.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, 0.0)).unwrap_or_default()
     }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
-        let mut pts = self.pts.clone();
-        pts.push(c);
-        pts.windows(2).map(|w| cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: w[0].to3(0.0), b: w[1].to3(0.0) })).collect()
+        self.pts.last().map(|l| cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: l.to3(0.0), b: c.to3(0.0) })).into_iter().collect()
     }
 }

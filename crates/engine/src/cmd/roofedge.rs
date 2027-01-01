@@ -113,7 +113,7 @@ fn change_slopes(cmd: &str, p: &Value, r: &mut RoofParams) -> Result<()> {
     for q in p.get("sides").and_then(Value::as_array).into_iter().flatten() {
         let Some(edge) = q.get("edge").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()) else { continue };
         if q.get("pitch").is_some() {
-            let pitch = number(cmd, q, "pitch")?;
+            let pitch = super::design::pitch(cmd, q, "pitch", &mut r.pitch_unit)?;
             if r.pitch_of(edge).is_none() {
                 return Err(other("No slope of the roof starts from that side: it has no pitch of its own."));
             }

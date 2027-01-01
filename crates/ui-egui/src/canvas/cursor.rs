@@ -232,7 +232,10 @@ pub(super) fn override_cursor(app: &mut CadApp, raw: Vec2, xf: &Xf) {
             let cands = cadcraft_engine::pointmod::snap_candidates_with_frozen(&st.doc, &space, raw, ap, osmode, base, deferred, frozen);
             cands.get(i % cands.len().max(1)).copied()
         }
-        None => snap::osnap_with_frozen(&st.doc, &space, raw, ap, osmode, base, deferred, frozen),
+        None => {
+            let hit = snap::osnap_with_frozen(&st.doc, &space, raw, ap, osmode, base, deferred, frozen);
+            app.session.snap_drawn(hit, raw, ap, osmode, base)
+        }
     };
     let p = match (hit, app.canvas.snap) {
         (Some(h), _) => {

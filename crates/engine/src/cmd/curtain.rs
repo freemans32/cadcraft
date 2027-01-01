@@ -217,6 +217,9 @@ impl CurtainAddM {
 }
 
 impl Interactive for CurtainAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "CURTAINADD"
     }

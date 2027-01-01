@@ -218,6 +218,9 @@ impl ZoneAddM {
 }
 
 impl Interactive for ZoneAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "ZONEADD"
     }
