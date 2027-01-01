@@ -6,7 +6,7 @@ def images(name,folder,names,crop):
     old=(here.parent/name).read_text(); kept=json.loads(re.search(r"const IMG=(\{.*?\});\n",old,re.S).group(1))
     for k in names.split():
         if not (pathlib.Path(folder)/f"S_{k}.png").exists(): out[k]=kept[k]; continue  # pas de nouvelle capture : garder l'image actuelle
-        b=subprocess.run(["magick",pathlib.Path(folder)/f"S_{k}.png",*([] if k in ("terrasse","abords") else ["-crop",crop,"+repage"]),"-quality","82","webp:-"],capture_output=True,check=True).stdout
+        b=subprocess.run(["magick",pathlib.Path(folder)/f"S_{k}.png",*([] if k in ("terrasse","abords","charpente","facade","froid") else ["-crop",crop,"+repage"]),"-quality","82","webp:-"],capture_output=True,check=True).stdout
         out[k]="data:image/webp;base64,"+base64.b64encode(b).decode()
     return json.dumps(out)
 def write(name,s,pics):
@@ -22,3 +22,9 @@ a,b=one.index("const ST=["),one.index("/* ---------- construction")
 two=(one[:a]+steps+"\n"+one[b:]).replace("3804,2804,10.7,","3804,2804,10.6,").replace("Un projet de zéro</title>","Convertir un plan existant</title>").replace('const ME="t1",PH=[["Préparer","Set up"],["Bâtir","Build"],["Équiper","Equip"]','const ME="t2",PH=[["Préparer","Set up"],["Convertir","Convert"],["Compléter","Complete"]')
 assert 'ME="t2"' in two and "3804,2804,10.6," in two
 write("tuto-convertir-un-plan.html",two,images("tuto-convertir-un-plan.html",sys.argv[2],"converti relu locaux toit2 reseaux final","1285x945+20+50"))
+# le 3 : memes outils de dessin, une etape par ouvrage
+three=(one[:a]+(here/"tuto3.steps.js").read_text()+"\n"+one[b:]).replace("Un projet de zéro</title>","Autres ouvrages</title>")
+three=re.sub(r'const ME="t1",PH=\[.*?\]\];','const ME="t3",PH=[["Charpente","Roof frame"],["Façade","Façade"],["Froid","Cold"]];',three)
+assert 'ME="t3"' in three
+if not (here.parent/"tuto-autres-ouvrages.html").exists(): (here.parent/"tuto-autres-ouvrages.html").write_text("const IMG={};\n")
+write("tuto-autres-ouvrages.html",three,images("tuto-autres-ouvrages.html",sys.argv[1],"charpente facade froid","1285x945+20+50"))

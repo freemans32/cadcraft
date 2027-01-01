@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 
 use crate::CadApp;
 
-const PAGES: [(&str, &[u8]); 4] = [
+const PAGES: [(&str, &[u8]); 5] = [
     ("index.html", include_bytes!("../../../docs/tutoriels-3d/index.html")),
     ("tuto-convertir-un-plan.html", include_bytes!("../../../docs/tutoriels-3d/tuto-convertir-un-plan.html")),
     ("tuto-projet-de-zero.html", include_bytes!("../../../docs/tutoriels-3d/tuto-projet-de-zero.html")),
+    ("tuto-autres-ouvrages.html", include_bytes!("../../../docs/tutoriels-3d/tuto-autres-ouvrages.html")),
     ("plan-a-convertir.dwg", include_bytes!("../../../docs/tutoriels-3d/plan-a-convertir.dwg")),
 ];
 
