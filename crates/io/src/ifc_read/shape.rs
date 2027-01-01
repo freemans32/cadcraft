@@ -6,7 +6,7 @@ use cadcraft_geom::Vec2;
 use super::step::{Step, Val};
 
 /// Entities within entities deeper than this are not followed.
-const MAX_DEPTH: usize = 40;
+pub const MAX_DEPTH: usize = 40;
 /// The most points kept of one shape: past it, its outline is that of the first ones.
 const MAX_POINTS: usize = 200_000;
 /// How much of a plate's normal is upright, at the least, for it to be a slab and not a wall: 45 degrees.
@@ -65,6 +65,16 @@ impl Frame {
     pub fn point(&self, p: P3) -> P3 {
         let t = self.turned(p);
         std::array::from_fn(|i| t[i] + self.origin[i])
+    }
+
+    /// Whether its z axis goes straight up, so that it is only turned on the plan.
+    pub fn is_upright(&self) -> bool {
+        self.axes[2][2] > 0.999_999
+    }
+
+    /// The same, standing at the origin.
+    pub fn at_origin(&self) -> Frame {
+        Frame { origin: [0.0; 3], ..*self }
     }
 
     fn then(&self, inner: &Frame) -> Frame {
@@ -149,7 +159,7 @@ pub struct Shapes<'a> {
 }
 
 impl Shapes<'_> {
-    fn numbers(v: &Val) -> P3 {
+    pub fn numbers(v: &Val) -> P3 {
         let mut out = [0.0; 3];
         for (o, x) in out.iter_mut().zip(v.list()) {
             *o = x.num().unwrap_or(0.0);
@@ -158,7 +168,7 @@ impl Shapes<'_> {
     }
 
     /// A point or a direction.
-    fn triple(&self, v: &Val) -> Option<P3> {
+    pub fn triple(&self, v: &Val) -> Option<P3> {
         let id = v.id()?;
         matches!(self.step.kind(id), "IFCCARTESIANPOINT" | "IFCDIRECTION").then(|| Self::numbers(arg(&self.step.args(id), 0)))
     }
@@ -317,7 +327,7 @@ impl Shapes<'_> {
     }
 
     /// The pieces of a representation item standing in `frame`.
-    fn item(&self, id: u64, frame: &Frame, depth: usize, out: &mut Vec<Piece>) {
+    pub fn item(&self, id: u64, frame: &Frame, depth: usize, out: &mut Vec<Piece>) {
         if depth > MAX_DEPTH {
             return;
         }
@@ -350,26 +360,20 @@ impl Shapes<'_> {
                 } else {
                     let far = base.iter().map(|p| std::array::from_fn(|i| p[i] + way[i])).collect::<Vec<P3>>();
                     let rise = unit(way).map(|w| w[2]);
-                    out.extend(covered(&[base, far].concat()).map(|p| Piece { rise, way: Some(way), slope: slope(&own, way, &foot(&outline), holes.iter().map(|h| foot(h)).collect()), ..p }));
+                    out.extend(covered(&[base, far].concat()).map(|p| Piece {
+                        rise,
+                        way: Some(way),
+                        slope: slope(&own, way, &foot(&outline), holes.iter().map(|h| foot(h)).collect()),
+                        ..p
+                    }));
                 }
             }
             // What is cut off a wall by a roof or an opening leaves its outline as it is.
             "IFCBOOLEANCLIPPINGRESULT" | "IFCBOOLEANRESULT" => arg(&a, 1).id().into_iter().for_each(|x| self.item(x, frame, depth + 1, out)),
             "IFCMAPPEDITEM" => {
-                let (Some(map), target) =
-                    (arg(&a, 0).id().map(|m| self.step.args(m)), arg(&a, 1).id().map(|t| self.step.args(t)).unwrap_or_default())
-                else {
-                    return;
-                };
-                let scale = arg(&target, 3).num().unwrap_or(1.0);
-                let mut to = Frame::of(self.triple(arg(&target, 2)).unwrap_or_default(), self.triple(arg(&target, 4)), self.triple(arg(&target, 0)));
-                // A block seen in a mirror: its second axis is the other way.
-                if self.triple(arg(&target, 1)).is_some_and(|y| dot(y, to.axes[1]) < 0.0) {
-                    to.axes[1] = to.axes[1].map(|v| -v);
+                if let Some((own, map)) = self.mapped(&a, frame) {
+                    self.representation(map, &own, depth + 1, out);
                 }
-                to.axes = to.axes.map(|x| x.map(|v| v * scale));
-                let own = frame.then(&to).then(&self.axis(arg(&map, 0)));
-                arg(&map, 1).id().into_iter().for_each(|r| self.representation(r, &own, depth + 1, out));
             }
             _ => {
                 let mut pts = Vec::new();
@@ -377,6 +381,28 @@ impl Shapes<'_> {
                 out.extend(covered(&pts).map(|p| self.footed(p, id, frame)));
             }
         }
+    }
+
+    /// What `IfcMappedItem` `a` repeats, and the frame it stands in there.
+    pub fn mapped(&self, a: &[Val], frame: &Frame) -> Option<(Frame, u64)> {
+        let (map, target) = (self.step.args(arg(a, 0).id()?), arg(a, 1).id().map(|t| self.step.args(t)).unwrap_or_default());
+        let scale = arg(&target, 3).num().unwrap_or(1.0);
+        let mut to = Frame::of(self.triple(arg(&target, 2)).unwrap_or_default(), self.triple(arg(&target, 4)), self.triple(arg(&target, 0)));
+        // A block seen in a mirror: its second axis is the other way.
+        if self.triple(arg(&target, 1)).is_some_and(|y| dot(y, to.axes[1]) < 0.0) {
+            to.axes[1] = to.axes[1].map(|v| -v);
+        }
+        to.axes = to.axes.map(|x| x.map(|v| v * scale));
+        Some((frame.then(&to).then(&self.axis(arg(&map, 0))), arg(&map, 1).id()?))
+    }
+
+    /// The outline and the holes of the foot of extrusion `a`, and how far it is drawn out.
+    pub fn drawn_out(&self, a: &[Val], frame: &Frame, depth: usize) -> Option<(Vec<P3>, Vec<Vec<P3>>, P3)> {
+        let (outline, holes) = self.profile(arg(a, 0).id()?, depth + 1)?;
+        let own = frame.then(&self.axis(arg(a, 1)));
+        let along = self.triple(arg(a, 2)).and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
+        let foot = |l: &[Vec2]| -> Vec<P3> { l.iter().map(|p| own.point([p.x, p.y, 0.0])).collect() };
+        Some((foot(&outline), holes.iter().map(|h| foot(h)).collect(), own.turned(along).map(|v| v * arg(a, 3).num().unwrap_or(0.0))))
     }
 
     /// The flat faces of a solid made of faces: their outline and their height.
@@ -420,14 +446,18 @@ impl Shapes<'_> {
         arg(&self.step.args(id), 3).ids().into_iter().for_each(|i| self.item(i, frame, depth + 1, out));
     }
 
-    /// The pieces of a product's body: `shape` is its `IfcProductDefinitionShape`.
+    /// The representations of a product's body: `shape` is its `IfcProductDefinitionShape`.
+    pub fn bodies(&self, shape: &Val) -> Vec<u64> {
+        let mut all = shape.id().map(|s| arg(&self.step.args(s), 2).ids()).unwrap_or_default();
+        all.retain(|r| arg(&self.step.args(*r), 1).text().is_none_or(|t| t.eq_ignore_ascii_case("Body") || t.eq_ignore_ascii_case("Facetation")));
+        all
+    }
+
+    /// The pieces of a product's body.
     pub fn body(&self, shape: &Val, frame: &Frame) -> Vec<Piece> {
         let mut out = Vec::new();
-        for r in shape.id().map(|s| arg(&self.step.args(s), 2).ids()).unwrap_or_default() {
-            let a = self.step.args(r);
-            if arg(&a, 1).text().is_none_or(|t| t.eq_ignore_ascii_case("Body") || t.eq_ignore_ascii_case("Facetation")) {
-                self.representation(r, frame, 0, &mut out);
-            }
+        for r in self.bodies(shape) {
+            self.representation(r, frame, 0, &mut out);
         }
         out.retain(|p| p.outline.len() >= 3 && p.low.is_finite() && p.high.is_finite() && p.outline.iter().all(|q| q.is_finite()));
         out
@@ -460,5 +490,16 @@ fn slope(own: &Frame, way: P3, base: &[P3], holes: Vec<Vec<P3>>) -> Option<Slope
 fn covered(pts: &[P3]) -> Option<Piece> {
     let outline = hull(pts.iter().map(|p| Vec2::new(p[0], p[1])).collect());
     let (low, high) = pts.iter().fold((f64::MAX, f64::MIN), |r, p| (r.0.min(p[2]), r.1.max(p[2])));
-    (outline.len() >= 3).then_some(Piece { outline, holes: Vec::new(), low, high, upright: false, foot: None, rise: None, slope: None, cloud: pts.to_vec(), way: None })
+    (outline.len() >= 3).then_some(Piece {
+        outline,
+        holes: Vec::new(),
+        low,
+        high,
+        upright: false,
+        foot: None,
+        rise: None,
+        slope: None,
+        cloud: pts.to_vec(),
+        way: None,
+    })
 }

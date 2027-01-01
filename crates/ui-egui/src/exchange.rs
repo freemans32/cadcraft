@@ -31,7 +31,13 @@ pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
         }
         "import" | "imp" | "dxfin" => {
             let command = if id == "dxfin" { "dxfin" } else { "import" };
-            app.pick_then(Pick::Open, move |app, path| app.run(command, json!({ "path": path })))
+            app.pick_then(Pick::Open, move |app, path| {
+                let r = app.run(command, json!({ "path": path }))?;
+                if r["library"]["needsFolder"] == true {
+                    app.session.models.waiting = Some(path);
+                }
+                Ok(r)
+            })
                 .unwrap_or_else(|| no_picker(app, "IMPORT", r#"import {"path": "parts.dxf"}"#))
         }
         "dxfout" => app

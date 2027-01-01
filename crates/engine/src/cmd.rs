@@ -180,6 +180,7 @@ mod pline_opts;
 pub mod plotstyle_folder;
 pub mod plotters;
 pub(crate) mod props;
+pub use blocks::models::ModelLibrary;
 pub use blocks::library::{clear_library_cache, list_library, read_library_file};
 pub use dimstyle_cli::usable_dim_style_name;
 pub use draw2::breakline::BreaklineOptions;

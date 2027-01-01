@@ -3,6 +3,7 @@
 //! What is read and what is not: `docs/fork/import-ifc.md`.
 
 mod bent;
+mod form;
 mod layers;
 mod links;
 mod network;
@@ -146,6 +147,8 @@ struct Reader<'a> {
     outlined: HashSet<u64>,
     /// Degrees and flows in the file's units.
     measures: room::Measures,
+    /// The products placed with their true shape.
+    forms: form::Forms,
 }
 
 fn arg(a: &[Val], k: usize) -> &Val {
@@ -389,6 +392,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
         read_others: HashSet::new(),
         outlined: HashSet::new(),
         measures: room::Measures::of(&step),
+        forms: form::Forms::default(),
     };
     r.read_storeys();
     // First, so that they are drawn under the rest.
@@ -398,11 +402,12 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Drawing> {
     r.read_structure();
     r.read_rooms();
     r.read_networks();
+    r.read_forms();
     if step.exhausted() {
         return Err(IoError::Format("This IFC file refers to itself in circles.".into()));
     }
     if r.d.model.iter().next().is_none() {
-        return Err(IoError::Format("No wall, room, slab, duct or equipment could be read from this IFC file.".into()));
+        return Err(IoError::Format("No object with a shape could be read from this IFC file.".into()));
     }
     r.d.cleanup_walls(&Space::Model).map_err(|e| IoError::Format(e.to_string()))?;
     r.show_lowest();
@@ -854,11 +859,18 @@ impl Reader<'_> {
         let step = self.shapes.step;
         let others = step.kinds().filter(|(k, _)| !is_building(k)).flat_map(|(_, ids)| ids);
         let others = others.filter(|id| !self.read_others.contains(id) && !self.outlined.contains(id) && self.is_product(**id)).count();
-        if !self.read_others.is_empty() {
-            notes.push(format!("IFC: {} objects of the networks and equipment.", self.read_others.len()));
+        let networks = self.read_others.len().saturating_sub(self.forms.placed);
+        if networks > 0 {
+            notes.push(format!("IFC: {networks} objects of the networks and equipment."));
+        }
+        if self.forms.placed > 0 {
+            notes.push(format!("IFC: {} objects (furniture, fixtures, equipment, stairs…) are blocks with their true shape.", self.forms.placed));
+        }
+        if self.forms.boxed > 0 {
+            notes.push(format!("IFC: {} of these shapes are simplified: curved surfaces, or too many faces.", self.forms.boxed));
         }
         if others > 0 {
-            notes.push(format!("IFC: {others} other objects (stairs, furniture, equipment…) are not read."));
+            notes.push(format!("IFC: {others} other objects have no shape that can be read."));
         }
         if l.plain > 0 {
             notes.push(format!("IFC: {} walls have one layer, the file saying none that fit them: give their layers for their U to be worked out.", l.plain));

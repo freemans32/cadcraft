@@ -42,6 +42,7 @@ pub const FILES: &[&str] = &[
     "attout",
     "blocklibimport",
     "blocklibrary",
+    "modellibrary",
     "audit",
     "compare",
     "compareexport",

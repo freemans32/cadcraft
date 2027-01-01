@@ -100,6 +100,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "schedule" => crate::scheduledlg::dialog(app, ctx, &mut open),
         "sheetset" => crate::sheetsetdlg::dialog(app, ctx, &mut open),
         "coldroom" => crate::coldroomdlg::dialog(app, ctx, &mut open),
+        crate::modelsdlg::DIALOG => crate::modelsdlg::dialog(app, ctx, &mut open),
         "package" => crate::packagedlg::dialog(app, ctx, &mut open),
         "catalogue" => crate::cataloguedlg::dialog(app, ctx, &mut open),
         "partlib" => crate::partlibdlg::dialog(app, ctx, &mut open),

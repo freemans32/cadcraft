@@ -39,8 +39,11 @@ impl FileRef {
 
     /// Read the file and (re)define its block. Returns the block's name and how many links in the
     /// copied blocks' extension dictionaries were removed ([`define_from`]).
-    pub fn define(&self, s: &mut Session, exploded: bool) -> Result<(String, usize)> {
+    pub fn define(&self, s: &mut Session, exploded: bool, person: bool) -> Result<(String, usize)> {
         let mut src = read_drawing(&self.path)?;
+        if is_ifc(&self.path) {
+            leave_name(&mut src, &self.name);
+        }
         let notes = super::roomtag::receive(&mut src).notes();
         // Exploded, its room labels follow their outlines again, though their dynamic blocks no
         // longer know the blocks they came from. In the block they only show ####.
@@ -48,13 +51,14 @@ impl FileRef {
             super::roomtag::check_copy(&src, "insert", src.model.iter().map(AsRef::as_ref))?;
         }
         let name = define_from(s, &src, &self.name, false, None)?;
+        super::models::keep(s, &self.path, &src, person);
         notes.into_iter().for_each(|n| s.echo(n));
         Ok(name)
     }
 }
 
 /// The file `t` names at the block name prompt: `name=path` (`name=` alone: the file `name`), or a
-/// path (it has a folder separator or a .dwg/.dxf extension) that isn't the name of a block.
+/// path (it has a folder separator or a .dwg, .dxf or .ifc extension) that isn't the name of a block.
 pub(super) fn file_ref(s: &Session, t: &str) -> Option<FileRef> {
     let t = t.trim();
     // A block of this drawing is that block, whatever its name looks like: a name read from a file
@@ -68,7 +72,7 @@ pub(super) fn file_ref(s: &Session, t: &str) -> Option<FileRef> {
         return (!name.is_empty()).then(|| FileRef { name: name.to_string(), path: path.to_string(), explicit: true });
     }
     let lower = t.to_ascii_lowercase();
-    let pathlike = t.contains(['/', '\\']) || lower.ends_with(".dwg") || lower.ends_with(".dxf");
+    let pathlike = t.contains(['/', '\\']) || [".dwg", ".dxf", ".ifc"].iter().any(|e| lower.ends_with(e));
     if !pathlike {
         return None;
     }
@@ -92,11 +96,41 @@ pub(super) fn read_drawing(path: &str) -> Result<Drawing> {
     let mut last = None;
     for p in candidates {
         match read_file(&p) {
-            Ok(bytes) => return (hooks.read)(&bytes, &p).map_err(|e| bad("insert", format!("{p}: {e}"))),
+            Ok(bytes) => {
+                let mut d = (hooks.read)(&bytes, &p).map_err(|e| bad("insert", format!("{p}: {e}")))?;
+                if is_ifc(&p) {
+                    leave_name(&mut d, &stem(&p));
+                }
+                return Ok(d);
+            }
             Err(e) => last = Some(e),
         }
     }
     Err(last.unwrap_or_else(|| bad("insert", format!("{path}: file not found"))))
+}
+
+/// An IFC model, by its extension.
+pub(in crate::cmd) fn is_ifc(path: &str) -> bool {
+    path.len() > 4 && path.to_ascii_lowercase().ends_with(".ifc")
+}
+
+/// Gives another name to the block `name` of an IFC model: a maker's object is often named as its file, and the block made of the file cannot hold
+/// one of its own name.
+fn leave_name(d: &mut Drawing, name: &str) {
+    let Some(old) = super::block_entry(d, name).map(|(key, _)| key.clone()) else { return };
+    let Some(new) = (2_usize..).map(|n| format!("{old} {n}")).find(|n| d.block(n).is_none()) else { return };
+    if let Some(mut b) = d.blocks.remove(&old) {
+        Arc::make_mut(&mut b).name.clone_from(&new);
+        d.blocks.insert(new.clone(), b);
+    }
+    d.model.modify_each(
+        |e| matches!(&e.kind, EntityKind::Insert(i) if i.block == old).then_some(()),
+        |e, ()| {
+            if let EntityKind::Insert(i) = &mut e.kind {
+                i.block.clone_from(&new);
+            }
+        },
+    );
 }
 
 /// The bytes of the drawing to insert, held to the automation roots.
@@ -496,7 +530,7 @@ pub(super) fn json_params(s: &mut Session, p: &Value) -> Result<(Value, Option<u
     }
     if let Some(path) = str_param(&p, "file").map(str::to_string) {
         let n = name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| stem(&path));
-        let (n, c) = FileRef { name: n, path, explicit: true }.define(s, bool_or(&p, "explode", false))?;
+        let (n, c) = FileRef { name: n, path, explicit: true }.define(s, bool_or(&p, "explode", false), false)?;
         name = Some(n);
         cleared = Some(c);
     }

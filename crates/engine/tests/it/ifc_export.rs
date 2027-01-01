@@ -623,9 +623,9 @@ fn the_networks_of_another_program_are_read_in_their_shapes_at_their_altitude() 
     assert!(drawn.len() == 6, "{drawn:#?}");
     assert_eq!(found(&back), drawn);
     assert!(back.model.iter().filter_map(|e| cadcraft_doc::duct_of(e)).all(|p| p.air == cadcraft_doc::AirDirection::Extract));
-    // What the file does not say is said, and what is not read keeps its outline.
-    assert!(back.read_notes.iter().any(|n| n.contains("1 units and fixtures")), "{:?}", back.read_notes);
-    assert!(back.model.iter().any(|e| e.common.layer == "IFC-OUTLINES"));
+    // What the file does not say is said, and a fixture nothing here is made from keeps its true shape.
+    assert!(back.read_notes.iter().any(|n| n.contains("1 objects") && n.contains("true shape")), "{:?}", back.read_notes);
+    assert!(back.blocks.values().any(|b| b.entities.iter().any(|e| matches!(e.kind, cadcraft_doc::EntityKind::PolyfaceMesh(_)))));
     assert!(back.read_notes.iter().any(|n| n.contains("1 terminals do not say their flow")), "{:?}", back.read_notes);
 }
 

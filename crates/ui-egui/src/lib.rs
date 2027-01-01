@@ -62,6 +62,7 @@ pub mod cataloguedlg;
 pub mod scheduledlg;
 pub mod sheetsetdlg;
 pub mod packagedlg;
+pub mod modelsdlg;
 pub mod checksdlg;
 pub mod noisetab;
 pub mod circuitdlg;
@@ -367,6 +368,8 @@ pub struct Services {
     pub pick_pgp: Option<Box<dyn Fn(Option<&str>) -> Option<String>>>,
     /// Choose a table of equipment (`.csv`, `.xlsx`).
     pub pick_catalogue: Option<Box<dyn Fn() -> Option<String>>>,
+    /// Choose a folder ([`Pick::Folder`]). `None` on the web, which has none.
+    pub pick_folder: Option<Box<dyn Fn() -> Option<String>>>,
     /// Open a recent file the host keeps by its name (the web, which has no paths): `true` when it
     /// is opening it (it arrives later), `false` to open the name as a path.
     pub open_recent: Option<Box<dyn Fn(&str) -> bool>>,
@@ -398,6 +401,8 @@ pub enum Pick {
     Catalogue,
     /// A picture file (PNG, JPEG, BMP or TIFF).
     Image,
+    /// A folder.
+    Folder,
 }
 
 /// Shows a file dialog without waiting for it and calls the callback (from any thread) with the
@@ -631,6 +636,8 @@ pub struct CadApp {
     pub sheet_set: Option<sheetsetdlg::SheetSetState>,
     /// The Package Drawing window ([`packagedlg`]).
     pub package: Option<packagedlg::PackageState>,
+    /// The list of block libraries changed outside the Blocks palette, which reads it again.
+    pub libraries_changed: bool,
     /// The Cold Room window ([`coldroomdlg`]).
     pub cold_room: Option<coldroomdlg::ColdRoomState>,
     /// The Import Equipment Catalogue window ([`cataloguedlg`]).
@@ -809,6 +816,7 @@ impl CadApp {
             schedule: None,
             sheet_set: None,
             package: None,
+            libraries_changed: false,
             cold_room: None,
             catalogue: None,
             hatch_dlg: None,
@@ -872,6 +880,7 @@ impl CadApp {
             Pick::Pgp(_) => self.services.pick_pgp.is_some(),
             Pick::Catalogue => self.services.pick_catalogue.is_some(),
             Pick::Image => self.services.pick_image.is_some(),
+            Pick::Folder => self.services.pick_folder.is_some(),
         };
         if !available {
             return None;
@@ -909,6 +918,7 @@ impl CadApp {
             Pick::Pgp(dir) => self.services.pick_pgp.as_ref().and_then(|f| f(Some(dir.as_str()).filter(|d| !d.is_empty()))),
             Pick::Catalogue => self.services.pick_catalogue.as_ref().and_then(|f| f()),
             Pick::Image => self.services.pick_image.as_ref().and_then(|f| f()),
+            Pick::Folder => self.services.pick_folder.as_ref().and_then(|f| f()),
         };
         // The person at the window answered the dialog, whoever asked for it.
         self.opening.unattended = false;
@@ -1829,6 +1839,7 @@ impl CadApp {
         hatchdlg::resume(self);
         imagedlg::resume(self);
         wblock::resume(self);
+        modelsdlg::resume(self);
         // What follows is frame work, once per layout frame or hidden tick.
         if ctx.current_pass_index() != 0 {
             return;

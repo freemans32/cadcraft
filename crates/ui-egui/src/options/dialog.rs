@@ -108,6 +108,7 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, name: &str, open: &mut bool
     if !changes.is_empty() {
         let _ = app.run("options", Value::Object(changes));
     }
+    crate::modelsdlg::after_options(app, ctx);
     let (mut settings_ok, mut interface_ok) = (true, true);
     if !ui_edits.is_empty() || !edits.is_empty() {
         let error = egui::Id::unique(super::advanced::ERROR);
@@ -438,6 +439,7 @@ fn files(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) {
         if !cfg!(target_arch = "wasm32") {
             template_row(app, ui, changes);
             ui.end_row();
+            crate::modelsdlg::options_rows(app, ui, changes);
         }
     });
     if cfg!(target_arch = "wasm32") {

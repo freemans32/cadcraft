@@ -836,7 +836,7 @@ pub fn section(app: &mut CadApp, ui: &mut egui::Ui) {
     let state_id = egui::Id::unique("blocks-state");
     let mut st: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let mut act = None;
-    if st.libraries.is_none() {
+    if std::mem::take(&mut app.libraries_changed) || st.libraries.is_none() {
         st.libraries = Some(libraries(app, json!({})));
     }
 

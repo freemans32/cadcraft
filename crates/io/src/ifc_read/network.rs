@@ -167,8 +167,12 @@ impl Reader<'_> {
             self.keep(id, Self::add_light);
         }
         for id in self.of_family(Family::Unit) {
-            self.left.units += 1;
-            self.leave(id);
+            if self.add_form(id) {
+                self.read_others.insert(id);
+            } else {
+                self.left.units += 1;
+                self.leave(id);
+            }
         }
     }
 

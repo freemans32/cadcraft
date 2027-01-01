@@ -10,7 +10,7 @@
 4. **Fait** : l'usage des locaux d'après leur nom ou leur type d'occupation, leurs températures, leurs occupants et leurs débits quand le fichier les donne.
 5. **Fait** : les réseaux. Dans nos fichiers, gaines, tuyaux, colonnes, câbles, goulottes, bouches, accessoires, centrales, équipements, sanitaires, appareils électriques et mobilier reviennent tels qu'ils étaient, là où le fichier les place. Depuis le 25 décembre aussi : vannes, pompes, chaudières, ballons et autres pièces de tuyauterie, régulation, planchers chauffants, escaliers, garde-corps, murs-rideaux, faux plafonds et toits (avant, l'export les oubliait sans le dire). Un faux plafond et un toit n'ont pas d'épaisseur dans CADCraft : ils sont écrits avec 20 et 200 mm.
    Dans ceux des autres logiciels, les gaines, les tuyaux, les colonnes, les bouches et les radiateurs.
-   Leurs luminaires aussi. Leurs autres appareils (chaudières, pompes, centrales, sanitaires, tableaux) sont des contours, comptés : leur sorte, leur face avant ou leurs raccords ne sont pas assez dits.
+   Leurs luminaires aussi. Leurs autres appareils (chaudières, pompes, centrales, sanitaires, tableaux) sont des blocs avec leur vraie forme, sans données de calcul : leur sorte, leur face avant ou leurs raccords ne sont pas assez dits.
    Leurs vannes, quand le fichier dit leur sorte (isolement, anti-retour, équilibrage, réglage, détente) et qu'un tuyau dessiné les traverse ; dans le modèle public essayé, les 4 vannes d'isolement sont sur des bouts verticaux non lus et ne sont donc pas posées.
    Leurs registres, clapets coupe-feu, silencieux et boîtes à débit variable ou constant, de la même façon, sur la gaine qui les traverse (essayé sur nos fichiers sans leurs données ; aucun modèle public essayé n'en a). Un clapet anti-retour ou de désenfumage n'a pas d'équivalent ici : il n'est pas lu.
 
@@ -30,6 +30,14 @@
   - Un tronçon vertical qui traverse un plancher devient une colonne sur chaque niveau, sous un même nom. Les autres restent des contours, et leur nombre est dit.
   - **Bouches** : place, taille, altitude. Le débit est rarement écrit : il est alors supposé à 2,5 m/s dans le col, et c'est dit. **Radiateurs** : place, taille, altitude ; leur puissance n'est pas lue.
 - **Murs courbes** : un arc entre deux cercles de même centre, seul ou entre des côtés droits.
+
+## Les objets : modèles de fabricants, mobilier, sanitaires, escaliers
+
+- Un objet sans équivalent dans CADCraft garde sa **vraie forme** : un bloc fait de maillages (`PolyfaceMesh`), posé là où le fichier le place. Les objets qui répètent la même forme partagent un bloc. Un fichier qui ne contient qu'un objet s'ouvre donc aussi.
+- **Dans le dessin ouvert** : Fichier > Importer..., ou la commande `INSERT` avec le chemin du fichier. L'objet est mis à l'échelle de l'unité du dessin ; son point de base est au milieu de son pied.
+- En plan, seules les arêtes vues de dessus sont dessinées : les découpes d'une face plate sont cachées, et aussi les plis de moins de 30°.
+- **Bibliothèque** : un modèle importé (objet IFC, DWG ou DXF qui contient de la 3D) est copié dans votre dossier de modèles et se repose depuis la palette Blocs. Sans dossier, une fenêtre le demande. Rien n'est jamais remplacé : un nom déjà pris reçoit un numéro. Réglages dans Options ▸ Ouvrir et enregistrer ; sans fenêtre, commande `modellibrary`. Sur le web, rien n'est copié. Un bâtiment avec ses niveaux n'est pas un modèle : il n'est pas copié.
+- **Limites** : 500 000 faces par fichier, 2 000 points par face, 32 000 sommets par maillage (un objet plus gros en a plusieurs). Au-delà, ou pour une surface courbe (`IfcAdvancedBrep`, balayage), l'objet est la boîte de chacun de ses morceaux, et c'est dit. Un trou découpé dans une forme (`IfcBooleanResult`) n'est pas fait.
 
 ## Ce qui n'est pas lu est dit
 
