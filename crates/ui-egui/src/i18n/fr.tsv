@@ -9878,3 +9878,116 @@ echo	The model is kept in your library: {a}	Le modèle est gardé dans votre bib
 echo	The model could not be copied in your library: {a}	Le modèle n’a pas pu être copié dans votre bibliothèque : {a}
 	Model Library	Bibliothèque de modèles
 echo	{a} objects imported from {b}	{a} objets importés de {b}
+	Fence	Clôture
+	Edit Fence	Modifier la clôture
+	Fence Gate	Portail de clôture
+	Kind chooses a ready model: mesh panels, soft mesh, aluminium slats, wooden boards, composite, or a low wall with piers. Height sets its height.	Type choisit un modèle prêt : panneaux grillagés, grillage souple, lames aluminium, planches de bois, composite, ou muret avec piliers. Hauteur règle sa hauteur.
+	Click the corners of the fence, then press Enter; Close brings it back to the first point.	Cliquez les angles de la clôture, puis appuyez sur Entrée ; Fermer la ramène au premier point.
+	In Properties change what fills it, its material and its colours, the posts, the concrete plank or the low wall.	Dans Propriétés, changez son remplissage, sa matière et ses couleurs, les poteaux, la plaque de béton ou le muret.
+	Rise says how much higher the ground is at the last point: the fence follows it or goes in steps.	Dénivelé dit de combien le terrain est plus haut au dernier point : la clôture suit la pente ou descend par paliers.
+	The posts, panels, slats, rails, metres of base and gates are counted in the Structure Takeoff.	Les poteaux, panneaux, lames, lisses, mètres de soubassement et portails sont comptés dans le Métré de structure.
+	Click on the fence where the gate goes: its two posts are added.	Cliquez sur la clôture à l'endroit du portail : ses deux poteaux sont ajoutés.
+	Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.	Type le fait battant à un ou deux vantaux, ou coulissant ; Largeur règle sa largeur ; Opaque le remplit d'un panneau plein.
+	In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.	Dans Propriétés, la clôture étant sélectionnée, changez son côté d'ouverture et ses gonds, ou retirez-le.
+	Rigid mesh panels	Panneaux grillagés rigides
+	Rigid mesh panels with privacy slats	Panneaux grillagés rigides avec lamelles occultantes
+	Mesh panels with privacy slats	Panneaux grillagés avec lamelles occultantes
+	Soft wire mesh	Grillage souple
+	Horizontal slats	Lames horizontales
+	Vertical boards	Planches verticales
+	Trellis	Treillage
+	Solid panels	Panneaux pleins
+	Metal posts	Poteaux métalliques
+	Wooden posts	Poteaux en bois
+	Masonry piers	Piliers maçonnés
+	No base	Sans soubassement
+	Concrete plank	Plaque de béton
+	Low wall	Muret
+	Rendered	Enduit
+	Follows the ground	Suit le terrain
+	In steps	Par paliers
+	Swing gate, one leaf	Portail battant, un vantail
+	Swing gate, two leaves	Portail battant, deux vantaux
+	Aluminium slats	Lames aluminium
+	Open aluminium slats	Lames aluminium ajourées
+	Vertical wooden boards	Planches de bois verticales
+	Wooden boards of varied heights	Planches de bois de hauteurs variées
+	Composite slats	Lames composites
+	Low wall, piers and slats	Muret, piliers et lames
+	Post cap	Chapeau de poteau
+	Mesh of a gate	Grillage de portail
+	Tension wire	Fil de tension
+	Rigid mesh panel	Panneau grillagé rigide
+	Horizontal slat	Lame horizontale
+	Vertical board	Planche verticale
+	Trellis lath	Latte de treillage
+	Privacy slat	Lamelle occultante
+	Rail of the boards	Lisse des planches
+	Frame of a gate	Cadre de portail
+	Wicket	Portillon
+	Track and guides of a sliding gate	Rail et guides de portail coulissant
+	Hinges and lock of a gate	Gonds et serrure de portail
+	Rigid mesh panels do not follow a slope: set the fence in steps.	Les panneaux grillagés rigides ne suivent pas une pente : mettez la clôture par paliers.
+	A sliding gate has no room to slide along the fence.	Un portail coulissant n'a pas la place de coulisser le long de la clôture.
+	A fence's path has 2 to {MAX_DESIGN_VERTICES} usable points.	La clôture a de 2 à {MAX_DESIGN_VERTICES} points utilisables.
+	A fence is 300 to 6000 mm high, with posts 20 to 1000 mm wide, 500 to 6000 mm apart.	Une clôture fait de 300 à 6000 mm de haut, avec des poteaux de 20 à 1000 mm de large, espacés de 500 à 6000 mm.
+	The posts of the fence are too wide for their spacing.	Les poteaux de la clôture sont trop larges pour leur espacement.
+	The slats of a fence are 20 to 1000 mm wide and 3 to 200 mm thick, with 0 to 1000 mm between two.	Les lames d'une clôture font de 20 à 1000 mm de large et de 3 à 200 mm d'épaisseur, avec 0 à 1000 mm entre deux.
+	The mesh of a fence is 10 to 300 mm wide, of wire 1 to 10 mm thick.	La maille d'une clôture fait de 10 à 300 mm, en fil de 1 à 10 mm.
+	The base of a fence is 50 to 3000 mm high and 20 to 1000 mm thick.	Le soubassement d'une clôture fait de 50 à 3000 mm de haut et de 20 à 1000 mm d'épaisseur.
+	The base leaves no room for what fills the fence.	Le soubassement ne laisse pas de place au remplissage de la clôture.
+	The heights of the boards vary by half their height at most.	Les hauteurs des planches varient au plus de la moitié de leur hauteur.
+	A fence's elevation is not a usable number.	L'altitude de la clôture n'est pas un nombre utilisable.
+	The ground of a fence is one height for each point of its path.	Le terrain d'une clôture est une hauteur pour chacun de ses points.
+	The colours of a fence are written "#rrggbb".	Les couleurs d'une clôture s'écrivent « #rrggbb ».
+	The fence is too short.	La clôture est trop courte.
+	The fence has too many pieces: draw it in several parts.	La clôture a trop de pièces : dessinez-la en plusieurs parties.
+	A gate is 500 to 15000 mm wide.	Un portail fait de 500 à 15000 mm de large.
+	A gate and its posts stand on one straight side of the fence.	Un portail et ses poteaux tiennent sur un seul côté droit de la clôture.
+	There is already a gate there.	Il y a déjà un portail à cet endroit.
+	A fence needs a path.	Une clôture a besoin d'un tracé.
+	Select fences only.	Sélectionnez seulement des clôtures.
+	Select a fence.	Sélectionnez une clôture.
+	Choose the fence	Choisissez la clôture
+	Enter the height of the fence (mm)	Entrez la hauteur de la clôture (mm)
+	Specify start point of the fence	Spécifiez le point de départ de la clôture
+	Requires a height of 300 to 6000 mm.	Il faut une hauteur de 300 à 6000 mm.
+	Click on the fence where the gate goes	Cliquez sur la clôture à l'endroit du portail
+	Enter the width of the gate (mm)	Entrez la largeur du portail (mm)
+	Choose how the gate opens	Choisissez comment s'ouvre le portail
+	Requires a width of 500 to 15000 mm.	Il faut une largeur de 500 à 15000 mm.
+	The gate is filled by a solid panel.	Le portail est rempli d'un panneau plein.
+	The gate is filled as the fence is.	Le portail est rempli comme la clôture.
+echo	Fence {a}: {b} m, {c} posts	Clôture {a} : {b} m, {c} poteaux
+option	privacy	Occultant
+option	openwork	Ajouré
+option	boards	Planches
+option	varied	Irrégulier
+option	composite	Composite
+option	swing	Battant
+option	double	Double
+option	opaque	Opaque
+	Ready model	Modèle prêt
+	Choose a model	Choisir un modèle
+	Infill	Remplissage
+	Colour	Couleur
+	Wire (mm)	Fil (mm)
+	Width of a slat (mm)	Largeur d'une lame (mm)
+	Heights vary by (mm)	Écart de hauteur (mm)
+	Kind of posts	Type de poteaux
+	Colour of the posts	Couleur des poteaux
+	Widest spacing (mm)	Espacement maximal (mm)
+	Cap on the posts	Chapeau sur les poteaux
+	Stands on	Posée sur
+	Height of the base (mm)	Hauteur du soubassement (mm)
+	Thickness of the base (mm)	Épaisseur du soubassement (mm)
+	Face of the masonry	Parement de la maçonnerie
+	On a slope	Sur une pente
+	Opens	S'ouvre
+	Hinges at the other end	Gonds à l'autre bout
+	Take this gate away	Retirer ce portail
+echo	A fence's path has 2 to {MAX_DESIGN_VERTICES} usable points.	La clôture a de 2 à {MAX_DESIGN_VERTICES} points utilisables.
+	Foot of the fence	Soubassement
+	Ground under the fence	Terrain
+	Rise of the ground (mm)	Dénivelé du terrain (mm)
+	Fence bays	Travées

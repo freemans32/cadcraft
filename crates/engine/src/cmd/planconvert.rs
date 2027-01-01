@@ -199,6 +199,7 @@ const NOT_CONVERTED: &[(&str, &str)] = &[
     ("platformadd", "a platform cannot be read from lines yet: draw it with the platform tool"),
     ("walkwayaccess", "a way up is put on a walkway that is drawn"),
     ("railsupportadd", "a rail support is set out on the runs it holds"),
+    ("fenceadd", "a fence cannot be told from the boundary of the land on a plan: draw it with the fence tool"),
     ("pergolaadd", "a pergola cannot be read from lines yet: draw it with the pergola tool"),
     ("roofframeadd", "a roof frame cannot be read from lines yet: draw it with the roof frame tool"),
     ("ceilingcasing", "a lower part of a ceiling is drawn like any other outline on a plan: nothing says it is one"),

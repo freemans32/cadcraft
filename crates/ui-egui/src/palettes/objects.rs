@@ -170,6 +170,9 @@ pub(super) fn section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], len: &dyn 
         if let Some(c) = cadcraft_doc::curtain_of(e) {
             return super::curtainprops::section(ui, sel, &c, bad);
         }
+        if let Some(f) = cadcraft_doc::fence_of(e) {
+            return super::fenceprops::section(ui, sel, &f, bad);
+        }
         if let Some(r) = cadcraft_doc::roof_of(e) {
             return roof_section(ui, sel, &r, bad);
         }
@@ -1351,6 +1354,7 @@ pub(crate) fn is_parametric(d: &Drawing, h: Handle) -> bool {
             || cadcraft_doc::walk_of(e).is_some()
             || cadcraft_doc::rack_of(e).is_some()
             || cadcraft_doc::curtain_of(e).is_some()
+            || cadcraft_doc::fence_of(e).is_some()
             || cadcraft_doc::pergola_of(e).is_some()
             || cadcraft_doc::frame_of(e).is_some()
             || cadcraft_doc::roof_of(e).is_some()

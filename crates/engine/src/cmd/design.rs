@@ -72,6 +72,9 @@ pub struct DesignLastUsed {
     pub rail_style: cadcraft_doc::RailStyle,
     /// A curtain wall's height, mm.
     pub curtain_height_mm: f64,
+    /// The model of the last fence, and its height when it was typed, mm.
+    pub fence_model: &'static str,
+    pub fence_height_mm: Option<f64>,
     /// A roof's slope, degrees, and the kind of the last one.
     pub roof_pitch_deg: f64,
     pub roof_kind: cadcraft_doc::RoofKind,
@@ -99,6 +102,8 @@ impl Default for DesignLastUsed {
             rail_height_mm: 1000.0,
             rail_style: cadcraft_doc::RailStyle { corner_posts: true, ..Default::default() },
             curtain_height_mm: 3000.0,
+            fence_model: "panel",
+            fence_height_mm: None,
             roof_pitch_deg: 30.0,
             roof_kind: cadcraft_doc::RoofKind::Gable,
             roof_overhang_mm: 0.0,

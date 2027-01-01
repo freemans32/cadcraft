@@ -22,6 +22,7 @@ mod cold_units;
 mod cool_load;
 mod crossing;
 mod curtain;
+mod fence;
 mod pergola;
 mod ceiling_build;
 mod design;
@@ -135,6 +136,7 @@ pub use cold_room::*;
 pub use cool_load::*;
 pub use crossing::DuctCrossing;
 pub use curtain::*;
+pub use fence::*;
 pub use pergola::*;
 pub use design::*;
 pub use elevator::*;
@@ -269,6 +271,7 @@ fn hvac_layer_color(name: &str) -> Option<cadcraft_color::Color> {
             .or_else(|| design::design_layer_color(name))
             .or_else(|| titleblock::titleblock_layer_color(name))
             .or_else(|| curtain::curtain_layer_color(name))
+            .or_else(|| fence::fence_layer_color(name))
             .or_else(|| pergola::pergola_layer_color(name))
             .or_else(|| walkway::walk_layer_color(name))
             .or_else(|| rail_support::rack_layer_color(name))

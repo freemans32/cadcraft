@@ -1025,6 +1025,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
                 ("Walkway Access", "walkwayaccess", thumbs::paint_walkway_access),
                 ("Title Block", "titleblockadd", thumbs::paint_title_block),
                 ("Curtain Wall", "curtainadd", thumbs::paint_curtain_wall),
+                ("Fence", "fenceadd", thumbs::paint_fence),
+                ("Fence Gate", "fencegate", thumbs::paint_fence_gate),
                 ("Pergola", "pergolaadd", thumbs::paint_pergola),
                 ("Roof", "roofadd", thumbs::paint_roof),
                 ("Soffit", "soffitadd", thumbs::paint_soffit),

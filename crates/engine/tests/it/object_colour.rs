@@ -25,6 +25,7 @@ fn drawn() -> Session {
         ("walladd", json!({"points": [[0, 0], [6000, 0], [6000, 4000], [0, 4000], [0, 0]], "style": "Partition 72/48"})),
         ("openingadd", json!({"at": [2500, 0], "type": "door"})),
         ("curtainadd", json!({"points": [[20000, 0], [26000, 0]], "height": 3600, "panel": 1500})),
+        ("fenceadd", json!({"points": [[20000, 5000], [26000, 5000]]})),
         ("pergolaadd", json!({"at": [30000, 0], "width": 4000, "depth": 3000})),
         ("roofframeadd", json!({"points": [[300000, 0], [312000, 0], [300000, 9000]]})),
         ("ahuadd", json!({"at": [40000, 0]})),

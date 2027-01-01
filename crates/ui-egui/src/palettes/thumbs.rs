@@ -704,7 +704,9 @@ pub(super) fn paint_pipe(p: &Painter, r: Rect, service: PipeService, leg: PipeLe
     t.poly(&[(9.0, 20.0), (9.0, 13.0), (21.0, 13.0)], false, side);
     match service {
         PipeService::ChilledWater => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, t.base),
-        s if s.is_gas() => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color(cadcraft_doc::pipe_layer_of(s, PipeLeg::Supply), t.pt)),
+        s if s.is_gas() => {
+            t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color(cadcraft_doc::pipe_layer_of(s, PipeLeg::Supply), t.pt))
+        }
         PipeService::Condensate => t.poly(&[(6.0, 20.0), (6.0, 10.0), (21.0, 10.0)], false, pipe_color("M-PIPE-BAND-YELLOW", t.pt)),
         _ => {}
     }
@@ -1042,6 +1044,29 @@ pub(super) fn paint_curtain_wall(p: &Painter, r: Rect) {
     for x in [3.0, 9.0, 15.0, 21.0] {
         t.l((x, 9.5), (x, 15.5), t.base);
     }
+}
+
+/// A fence seen from the front: its posts and its slats.
+pub(super) fn paint_fence(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for x in [3.0, 11.0, 19.0] {
+        t.rect(x, 5.0, 2.0, 15.0, t.base);
+    }
+    for y in [7.0, 10.0, 13.0, 16.0] {
+        t.l((5.0, y), (11.0, y), t.acc);
+        t.l((13.0, y), (19.0, y), t.acc);
+    }
+}
+
+/// A gate in a fence seen in plan: the two posts, the leaf open and its way.
+pub(super) fn paint_fence_gate(p: &Painter, r: Rect) {
+    let t = Th::new(p, r);
+    for x in [5.0, 17.0] {
+        t.rect(x, 16.0, 2.5, 2.5, t.base);
+    }
+    t.l((1.5, 17.25), (5.0, 17.25), t.base);
+    t.l((19.5, 17.25), (22.5, 17.25), t.base);
+    t.poly(&[(7.5, 16.0), (7.5, 6.5), (11.5, 7.5), (15.0, 10.5), (17.0, 16.0)], false, t.acc);
 }
 
 /// A pergola seen in plan: its frame, a post at each corner and its blades.
