@@ -576,6 +576,10 @@ pub struct CadApp {
     pub charts_dlg: Option<chartsdlg::ChartsState>,
     /// The tool search while open ([`toolsearch`]).
     pub tool_search: Option<toolsearch::SearchState>,
+    /// What is typed in the search field over the Tool Sets.
+    pub tool_filter: toolsearch::SearchState,
+    /// The model each row of the Equipment group puts, by the row's label.
+    pub equipment_picks: std::collections::HashMap<&'static str, String>,
     /// The Electrical Quantities window while open ([`elecdlg`]).
     pub elec_dlg: Option<elecdlg::ElecDlgState>,
     /// The Title Block dialog while open ([`titleblockdlg`]).
@@ -760,6 +764,8 @@ impl CadApp {
             takeoff_store: Default::default(),
             charts_dlg: None,
             tool_search: None,
+            tool_filter: Default::default(),
+            equipment_picks: Default::default(),
             elec_dlg: None,
             title_dlg: None,
             ctrl_dlg: None,

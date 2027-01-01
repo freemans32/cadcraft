@@ -183,28 +183,98 @@ pub fn open(app: &mut CadApp) {
     app.ui.dialog = Some("toolsearch".into());
 }
 
+/// The field over the Tool Sets, in `r`: what is typed in it lists the tools found in the place of those of the tab ([`filtered`]).
+pub fn field(app: &mut CadApp, ui: &mut egui::Ui, r: egui::Rect) {
+    let st = &mut app.tool_filter;
+    let name = crate::tl!("Find a Tool");
+    let close = egui::Rect::from_min_max(egui::pos2(r.right() - r.height(), r.top()), r.max);
+    let typed = !st.query.is_empty();
+    let edit = egui::TextEdit::singleline(&mut st.query).hint_text(name).id(ui.scope_id().with("tool_filter"));
+    let field = ui.put(if typed { r.with_max_x(close.left()) } else { r }, edit);
+    let field = field.on_hover_text(crate::tl!("Type a name (\"water heater\", \"socket\") and press Enter: the element is ready to be put."));
+    let enabled = ui.is_enabled();
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, enabled, name));
+    if field.gained_focus() {
+        // The language or the library may have changed since.
+        st.entries = entries();
+    }
+    if field.changed() {
+        st.at = 0;
+    }
+    st.focus = field.has_focus() || field.lost_focus();
+    if typed {
+        let clear = ui.interact(close, ui.scope_id().with("tool_filter_clear"), egui::Sense::click());
+        crate::icons::paint(ui.painter(), egui::Rect::from_center_size(close.center(), vec2(11.0, 11.0)), crate::icons::Icon::Close, false);
+        crate::icons::describe_control(ui, &clear, "Clear", None, false);
+        if clear.on_hover_text(crate::tl!("Clear")).clicked() || st.focus && ui.input(|i| i.key_pressed(Key::Escape)) {
+            st.query.clear();
+        }
+    }
+}
+
+/// The tools the field over the Tool Sets finds, in the place of those of the tab; false when nothing is typed in it.
+pub fn filtered(app: &mut CadApp, ui: &mut egui::Ui) -> bool {
+    if app.tool_filter.query.trim().is_empty() {
+        return false;
+    }
+    let mut st = std::mem::take(&mut app.tool_filter);
+    let keys = if st.focus { move_keys(ui.ctx()) } else { Keys::default() };
+    let chosen = results(ui, &mut st, keys);
+    app.tool_filter = st;
+    if let Some(pick) = chosen {
+        app.tool_filter.query.clear();
+        run(app, &pick);
+    }
+    true
+}
+
+#[derive(Clone, Copy, Default)]
+struct Keys {
+    down: bool,
+    up: bool,
+    enter: bool,
+}
+
+/// The arrows move along the list and Enter takes the line, while the keyboard stays in the field.
+fn move_keys(ctx: &egui::Context) -> Keys {
+    ctx.input_mut(|i| {
+        let mut key = |k| i.consume_key(Modifiers::NONE, k);
+        Keys { down: key(Key::ArrowDown), up: key(Key::ArrowUp), enter: key(Key::Enter) }
+    })
+}
+
+/// The list of what is found, and what is taken in it.
+fn results(ui: &mut egui::Ui, st: &mut SearchState, keys: Keys) -> Option<Pick> {
+    let found = matches(&st.entries, &st.query);
+    let last = found.len().saturating_sub(1);
+    let at = (st.at.min(last) + usize::from(keys.down)).min(last).saturating_sub(usize::from(keys.up));
+    let mut chosen = found.get(at).filter(|_| keys.enter).map(|e| e.pick.clone());
+    if found.is_empty() && !st.query.trim().is_empty() {
+        ui.label(crate::tl!("Nothing is called that."));
+    }
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        for (i, e) in found.iter().enumerate() {
+            let line = ui.selectable_label(i == at, &e.label);
+            if i == at && (keys.down || keys.up) {
+                line.scroll_to_me(None);
+            }
+            if line.clicked() {
+                chosen = Some(e.pick.clone());
+            }
+        }
+    });
+    st.at = at;
+    chosen
+}
+
 pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
     let Some(mut st) = app.tool_search.take() else {
         *open_flag = false;
         return;
     };
-    let found = matches(&st.entries, &st.query);
-    // The arrows move along the list and Enter takes the line, while the keyboard stays in the field.
-    let (down, up, enter, escape) = ctx.input_mut(|i| {
-        let mut key = |k| i.consume_key(Modifiers::NONE, k);
-        (key(Key::ArrowDown), key(Key::ArrowUp), key(Key::Enter), key(Key::Escape))
-    });
-    let mut at = st.at.min(found.len().saturating_sub(1));
-    at = if down {
-        (at + 1).min(found.len().saturating_sub(1))
-    } else if up {
-        at.saturating_sub(1)
-    } else {
-        at
-    };
-    let mut chosen = found.get(at).filter(|_| enter).map(|e| e.pick.clone());
-    let mut keep = !escape;
-    let mut query = st.query.clone();
+    let keys = move_keys(ctx);
+    let mut keep = !ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+    let mut chosen = None;
     egui::Window::new(crate::tl!("Find a Tool"))
         .open(&mut keep)
         .collapsible(false)
@@ -212,27 +282,15 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open_flag: &mut bool) {
         .default_size(vec2(420.0, 360.0))
         .show(ctx, |ui| {
             let label = ui.label(crate::tl!("Name of the tool or element"));
-            let field = ui.add(egui::TextEdit::singleline(&mut query).desired_width(f32::INFINITY)).labelled_by(label.id);
+            let field = ui.add(egui::TextEdit::singleline(&mut st.query).desired_width(f32::INFINITY)).labelled_by(label.id);
             if std::mem::take(&mut st.focus) {
                 field.request_focus();
             }
-            if found.is_empty() && !query.trim().is_empty() {
-                ui.label(crate::tl!("Nothing is called that."));
+            if field.changed() {
+                st.at = 0;
             }
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                for (i, e) in found.iter().enumerate() {
-                    let line = ui.selectable_label(i == at, &e.label);
-                    if i == at && (down || up) {
-                        line.scroll_to_me(None);
-                    }
-                    if line.clicked() {
-                        chosen = Some(e.pick.clone());
-                    }
-                }
-            });
+            chosen = results(ui, &mut st, keys);
         });
-    st.at = if query == st.query { at } else { 0 };
-    st.query = query;
     if let Some(pick) = chosen {
         *open_flag = false;
         app.ui.dialog = None;

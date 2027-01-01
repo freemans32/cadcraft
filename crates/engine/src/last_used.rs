@@ -63,6 +63,8 @@ pub struct LastUsed {
     /// CEILINGADD, STAIRADD and RAILADD: the tile, the heights and the sizes.
     pub design: cmd::DesignLastUsed,
     /// The settings of walkways kept to use again, by name.
+    /// WALKWAYADD draws a walkway by its middle line, not by its outline.
+    pub walk_middle: bool,
     pub walk_models: Vec<(String, cadcraft_doc::WalkParams)>,
     /// The last roof frame: the next one starts from its model, its loads and its site.
     pub frame: Option<cadcraft_doc::FrameParams>,
@@ -122,6 +124,7 @@ impl Default for LastUsed {
             control: cmd::ControlLastUsed::default(),
             slab: cmd::SlabLastUsed::default(),
             design: cmd::DesignLastUsed::default(),
+            walk_middle: false,
             walk_models: Vec::new(),
             frame: None,
             rack: None,

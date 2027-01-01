@@ -2112,7 +2112,6 @@
 	End of the walkway	Fin de la passerelle
 	Left side	Côté gauche
 	Right side	Côté droit
-	Platform side	Côté
 	Railing side by side	Garde-corps côté par côté
 	Ways onto it	Accès
 	Way up	Type d'accès
@@ -2132,6 +2131,7 @@
 	There is no duct, pipe or cable tray there. Free draws the crossover by its two ends.	Il n'y a ni gaine, ni tuyau, ni chemin de câbles ici. Libre dessine l'enjambeur par ses deux extrémités.
 	Enter the height of the floor (mm)	Entrez la hauteur du plancher (mm)
 	Enter the width of the walkway (mm)	Entrez la largeur de la passerelle (mm)
+	Specify first corner of the walkway	Spécifiez le premier angle de la passerelle
 	Specify first corner of the platform	Spécifiez le premier angle de la plate-forme
 	Specify start point of the walkway	Spécifiez le point de départ de la passerelle
 	Click the unit on the side where the platform goes	Cliquez l'appareil du côté où va la plate-forme
@@ -2168,6 +2168,11 @@ echo	Walkway {name}: its floor is {height} mm high	Passerelle {name} : son planc
 	Spiral stair	Hélicoïdal
 	Solid tread	Marche pleine
 	Free	Libre
+	Middle line	Axe
+	Rolled section	Profilé
+	rev.	rév.
+	neg.	nég.
+	Outline	Contour
 	Turn	Tourner
 	Build	Structure
 	Quarter	Quart

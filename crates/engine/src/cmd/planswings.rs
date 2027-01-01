@@ -251,7 +251,7 @@ pub(super) fn doorway(s: &Swing, all: &[Swing], ends: &[WallEnd], segs: &[(Vec2,
                 let leaf = if double {
                     from + clear / 2.0
                 } else {
-                    ((s.hinge + closed) / 2.0 - e.at).dot(e.out).clamp(from + width / 2.0, face - width / 2.0)
+                    ((s.hinge + closed) / 2.0 - e.at).dot(e.out).min(face - width / 2.0).max(from + width / 2.0)
                 };
                 best = Some((cost, Doorway { wall: i, to: e.at + e.out * line, at: e.at + e.out * leaf, width, double }));
             }

@@ -2,6 +2,8 @@
 //! editing) and HVAC (spaces, air terminals). Their content comes from the drawing (its wall styles), so they are drawn here
 //! rather than from a fixed list of tools.
 
+use std::collections::HashMap;
+
 use cadcraft_color::Color;
 use cadcraft_doc::{
     AccessoryKind, AhuKind, AirDirection, ComponentFunction, OpeningKind, OpeningStyle, PipeLeg, PipeService, ShutterKind, TerminalKind,
@@ -102,7 +104,12 @@ pub(super) fn row_tip(
         p.rect_filled(r, 4.0, if selected { t.tab_active } else { t.chrome_dark });
     }
     paint(p, Rect::from_min_size(pos2(r.left() + 6.0, r.center().y - 8.0), vec2(30.0, 16.0)));
-    p.text(pos2(r.left() + 44.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(12.0), t.text);
+    // A name longer than its row is cut, and whole in the tooltip.
+    let mut job = egui::text::LayoutJob::simple_singleline(label.to_string(), egui::FontId::proportional(12.0), t.text);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - if help.is_some() { 70.0 } else { 48.0 });
+    let text = p.layout_job(job);
+    let tip = if tip.is_empty() && text.elided { label } else { tip };
+    p.galley(pos2(r.left() + 44.0, r.center().y - text.size().y / 2.0), text, t.text);
     crate::icons::describe_control(ui, &resp, label, Some(selected), false);
     let clicked = resp.clicked();
     // The "i" at the right: the tool's help window.
@@ -267,6 +274,103 @@ const FAN_COILS: [(&str, cadcraft_doc::EquipmentKind, &str); 4] = [
     ("Fan coil, floor unit", cadcraft_doc::EquipmentKind::FloorUnit, "Fan coil floor 2 pipes 3 kW"),
 ];
 
+/// A row of the Equipment group: clicked, it puts the model shown in the list at its right, and a model taken in the list is put too.
+struct ModelRow {
+    label: &'static str,
+    kind: cadcraft_doc::EquipmentKind,
+    /// The fan coils of the kind, not the units fed with refrigerant.
+    water: bool,
+    /// The model it starts with; empty for the first one of the kind.
+    first: &'static str,
+}
+
+impl ModelRow {
+    fn show(
+        &self,
+        ui: &mut egui::Ui,
+        selected: bool,
+        models: &dyn Fn() -> Vec<cadcraft_doc::EquipmentModel>,
+        picks: &mut HashMap<&'static str, String>,
+        paint: impl FnOnce(&egui::Painter, Rect),
+    ) -> Option<(cadcraft_doc::EquipmentKind, String)> {
+        // The rows of a section that is folded are not drawn.
+        if ui.data(|d| d.get_temp::<bool>(open_id())) == Some(false) {
+            return None;
+        }
+        let of_row = |all: &[cadcraft_doc::EquipmentModel]| {
+            let mut of = cadcraft_doc::equipment_models_of(all, self.kind);
+            of.retain(|m| m.water.is_some() == self.water);
+            of
+        };
+        let now = picks.entry(self.label).or_insert_with(|| match self.first {
+            "" => of_row(&cadcraft_doc::standard_equipment_models()).into_iter().next().map_or(String::new(), |m| m.name),
+            first => first.to_string(),
+        });
+        let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        // In a narrow panel the name of the row comes first: of the list only the arrow is left, the model is in the tooltip.
+        let narrow = whole.width() < 2.5 * MODEL_LIST_WIDTH;
+        let (list_width, shown) = if narrow { (MODEL_ARROW_WIDTH, String::new()) } else { (MODEL_LIST_WIDTH, short_model(now)) };
+        let split = whole.right() - list_width - 6.0;
+        let child = |ui: &mut egui::Ui, part: &str, r: Rect| ui.new_child(egui::UiBuilder::new().id_salt((part, self.label)).max_rect(r));
+        let name = crate::i18n::t(self.label);
+        let mut left = child(ui, "equipment_row", whole.with_max_x(split));
+        let mut taken = row_button(&mut left, name, selected, paint);
+        let mut right = child(ui, "equipment_model", Rect::from_min_max(pos2(split, whole.top() + 4.0), whole.max - vec2(4.0, 0.0)));
+        let list = egui::ComboBox::from_id_salt("model").width(list_width).truncate().selected_text(shown).show_ui(&mut right, |ui| {
+            let of = of_row(&models());
+            let short: Vec<String> = of.iter().map(|m| short_model(&m.name)).collect();
+            for (m, s) in of.iter().zip(&short) {
+                // Two models that would read the same keep their whole names.
+                let whole = super::objects::model_label(&m.name);
+                let text = if short.iter().filter(|x| *x == s).count() > 1 { &whole } else { s };
+                if ui.selectable_label(m.name == *now, text).on_hover_text(&whole).clicked() {
+                    now.clone_from(&m.name);
+                    taken = true;
+                }
+            }
+        });
+        let (enabled, said) = (ui.is_enabled(), format!("{}, {name}", crate::i18n::t("Model")));
+        list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, &said));
+        list.response.on_hover_text(super::objects::model_label(now));
+        taken.then(|| (self.kind, now.clone()))
+    }
+}
+
+/// The width of the list of models at the right of a row.
+const MODEL_LIST_WIDTH: f32 = 92.0;
+const MODEL_ARROW_WIDTH: f32 = 26.0;
+
+/// A model of the library by its power alone, with "c" for a compact casing and "s" for a small one; what tells two families of a kind apart goes after it.
+/// Any other model keeps its name.
+fn short_model(name: &str) -> String {
+    let words: Vec<&str> = name.split(' ').collect();
+    let whole = || super::objects::model_label(name);
+    let [.., power, unit @ ("kW" | "CV")] = words[..] else { return whole() };
+    // Only the names of the library are cut: one kept in the drawing may say more.
+    if power.parse::<f64>().is_err() || cadcraft_doc::model_name_with(name, str::to_string).is_none() {
+        return whole();
+    }
+    let has = |w: &str| words.iter().any(|x| x.eq_ignore_ascii_case(w));
+    let mut out = format!("{power} {unit}");
+    for (word, mark) in [("compact", "c"), ("narrow", "s"), ("slim", "s"), ("high-pressure", "HP"), ("multi-split", "multi")] {
+        if has(word) {
+            out = format!("{out} {mark}");
+        }
+    }
+    for (word, mark) in [("heat-pump", "rev."), ("freezer", "neg.")] {
+        if has(word) {
+            out = format!("{out} {}", crate::i18n::t(mark));
+        }
+    }
+    if let Some(i) = words.iter().position(|w| *w == "l").filter(|i| *i > 0) {
+        out = format!("{out} {} l", words[i - 1]);
+    }
+    if has("pipes") {
+        out = format!("{out} {}T", if name.contains("4 pipes") { 4 } else { 2 });
+    }
+    out
+}
+
 /// The rows of the Equipment group: a row for each kind, then the distribution of indoor units.
 fn equipment_rows(
     ui: &mut egui::Ui,
@@ -274,19 +378,19 @@ fn equipment_rows(
     chosen: &mut Option<(cadcraft_doc::EquipmentKind, String)>,
     distribute: &mut Option<Spread>,
     own: &[(cadcraft_doc::EquipmentKind, String)],
+    (models, picks): (&dyn Fn() -> Vec<cadcraft_doc::EquipmentModel>, &mut HashMap<&'static str, String>),
     import: &mut bool,
 ) {
     // The racks are in the Electricity tab, what heats a room in its own group.
     let heating = |k: cadcraft_doc::EquipmentKind| k.is_radiator() || k.is_heater() || k == cadcraft_doc::EquipmentKind::Manifold;
     for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| !k.is_rack() && !heating(*k)) {
-        if row_button(ui, crate::i18n::t(equipment_kind_label(kind)), kind == current, |p, r| thumbs::paint_equipment(p, r, kind)) {
-            *chosen = Some((kind, String::new()));
-        }
+        let row = ModelRow { label: equipment_kind_label(kind), kind, water: false, first: "" };
+        let taken = row.show(ui, kind == current, models, picks, |p, r| thumbs::paint_equipment(p, r, kind));
+        *chosen = taken.or(chosen.take());
     }
-    for (label, kind, model) in FAN_COILS {
-        if row_button(ui, crate::i18n::t(label), false, |p, r| thumbs::paint_fan_coil(p, r, kind)) {
-            *chosen = Some((kind, model.to_string()));
-        }
+    for (label, kind, first) in FAN_COILS {
+        let taken = ModelRow { label, kind, water: true, first }.show(ui, false, models, picks, |p, r| thumbs::paint_fan_coil(p, r, kind));
+        *chosen = taken.or(chosen.take());
     }
     header(ui, "Heating");
     for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(|k| heating(*k)) {
@@ -352,12 +456,7 @@ fn start_distribution(app: &mut CadApp, units: bool) {
     app.cmdline("Distribute");
 }
 
-const SEARCH_TIP: &str = "Type a name (\"water heater\", \"socket\") and press Enter: the element is ready to be put.";
-
 fn charts_row(ui: &mut egui::Ui, start: &mut Option<&'static str>) {
-    if row_tip(ui, crate::i18n::t("Find a Tool"), crate::i18n::t(SEARCH_TIP), None, false, thumbs::paint_quantities) {
-        *start = Some("ui.toolsearch");
-    }
     if row_tip(ui, crate::i18n::t("Design Charts"), crate::i18n::t(CHARTS_TIP), None, false, thumbs::paint_quantities) {
         *start = Some("ui.charts");
     }
@@ -432,6 +531,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
     let equipment = app.session.last_used.equipment.kind;
     let mut chosen_equipment: Option<(cadcraft_doc::EquipmentKind, String)> = None;
     let own_models: Vec<_> = app.session.doc().map(|d| d.equipment_models.iter().map(|m| (m.kind, m.name.clone())).collect()).unwrap_or_default();
+    let mut picks = std::mem::take(&mut app.equipment_picks);
+    // A model of another drawing is not in this one.
+    picks.retain(|_, m| cadcraft_doc::model_name_with(m, str::to_string).is_some() || own_models.iter().any(|(_, own)| own == m));
     let mut import_catalogue = false;
     let pipe_now = (app.session.last_used.pipe.service, app.session.last_used.pipe.leg);
     let mut chosen_pipe: Option<(PipeService, PipeLeg)> = None;
@@ -548,7 +650,8 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         separator(ui);
         header(ui, "Equipment");
-        equipment_rows(ui, equipment, &mut chosen_equipment, &mut distribute, &own_models, &mut import_catalogue);
+        let models = || app.session.doc().map(|d| d.available_equipment_models()).unwrap_or_default();
+        equipment_rows(ui, equipment, &mut chosen_equipment, &mut distribute, &own_models, (&models, &mut picks), &mut import_catalogue);
         ui.add_space(6.0);
         separator(ui);
         header_with(ui, "Piping", Some("Piping"));
@@ -636,6 +739,7 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
         })
         .unwrap_or_default();
     hvachelp::show(ui.ctx());
+    app.equipment_picks = picks;
     if let Some(kind) = terminal {
         // The type clicked becomes AIRTERMINALADD's, at the smallest size for the flow.
         let last = &mut app.session.last_used.air_terminal;
@@ -1174,34 +1278,39 @@ fn levels_group(ui: &mut egui::Ui, levels: &[cadcraft_doc::Level], current: &str
     action
 }
 
-/// The section chooser of the Structure group: the family and the size, as two lists. Gives the designation chosen this frame ("IPN 200").
-fn section_picker(ui: &mut egui::Ui, current: &str) -> Option<String> {
+/// The family and the size of a rolled section, as two lists. Gives the designation chosen this frame ("IPN 200").
+pub(super) fn section_lists(ui: &mut egui::Ui, current: &str) -> Option<String> {
     use cadcraft_hvac::{SectionFamily, parse_section, sections_of};
     let parsed = parse_section(current);
     let family = parsed.map_or(SectionFamily::Hea, |s| s.family);
     let mut chosen: Option<String> = None;
+    egui::ComboBox::from_id_salt("struct_family").width(70.0).selected_text(family.name()).show_ui(ui, |ui| {
+        for f in SectionFamily::ALL {
+            if ui.selectable_label(f == family, f.name()).clicked() && f != family {
+                // The size nearest to the current one in the new family.
+                let want = parsed.map_or(200, |s| s.number);
+                chosen = sections_of(f).min_by_key(|s| s.number.abs_diff(want)).map(cadcraft_hvac::SteelSection::designation);
+            }
+        }
+    });
+    let shown = parsed.map_or(String::from("-"), |s| s.number.to_string());
+    egui::ComboBox::from_id_salt("struct_size").width(70.0).selected_text(shown).show_ui(ui, |ui| {
+        for s in sections_of(family) {
+            if ui.selectable_label(parsed.is_some_and(|p| p.number == s.number), format!("{} ({:.1} kg/m)", s.number, s.kg_m)).clicked() {
+                chosen = Some(s.designation());
+            }
+        }
+    });
+    chosen
+}
+
+/// The section chooser of the Structure group: the family and the size, as two lists. Gives the designation chosen this frame ("IPN 200").
+fn section_picker(ui: &mut egui::Ui, current: &str) -> Option<String> {
+    let mut chosen: Option<String> = None;
     ui.horizontal(|ui| {
         ui.add_space(12.0);
         let name = ui.label(crate::i18n::t("Section"));
-        let family_box = egui::ComboBox::from_id_salt("struct_family").width(70.0).selected_text(family.name()).show_ui(ui, |ui| {
-            for f in SectionFamily::ALL {
-                if ui.selectable_label(f == family, f.name()).clicked() && f != family {
-                    // The size nearest to the current one in the new family.
-                    let want = parsed.map_or(200, |s| s.number);
-                    chosen = sections_of(f).min_by_key(|s| s.number.abs_diff(want)).map(cadcraft_hvac::SteelSection::designation);
-                }
-            }
-        });
-        family_box.response.labelled_by(name.id);
-        let shown = parsed.map_or(String::from("-"), |s| s.number.to_string());
-        let size_box = egui::ComboBox::from_id_salt("struct_size").width(70.0).selected_text(shown).show_ui(ui, |ui| {
-            for s in sections_of(family) {
-                if ui.selectable_label(parsed.is_some_and(|p| p.number == s.number), format!("{} ({:.1} kg/m)", s.number, s.kg_m)).clicked() {
-                    chosen = Some(s.designation());
-                }
-            }
-        });
-        size_box.response.labelled_by(name.id);
+        chosen = ui.label_inputs_by(name.id, |ui| section_lists(ui, current));
     });
     // A concrete column or beam of any size: "300x500" (width x height, mm) or "\u{d8}400", Enter to take it.
     ui.horizontal(|ui| {
@@ -1679,5 +1788,42 @@ mod tests {
             let t = tab(app(SectionsMode::Open), other);
             assert!(t.query_by_label("Design Charts").is_none(), "{other}");
         }
+    }
+
+    #[test]
+    fn a_model_is_listed_by_its_power_and_no_two_of_a_row_read_the_same() {
+        for (name, short) in
+            [("VRV compact 4 CV", "4 CV c"), ("VRV 8 CV", "8 CV"), ("Cassette 600 3.5 kW", "3.5 kW"), ("Slim ducted 2.5 kW", "2.5 kW s")]
+        {
+            assert_eq!(super::short_model(name), short);
+        }
+        assert_eq!(super::short_model("My unit 5 kW"), "My unit 5 kW", "a model of the drawing keeps its name");
+        let all = cadcraft_doc::standard_equipment_models();
+        // What heats has its own rows, without a list.
+        let listed =
+            |k: &cadcraft_doc::EquipmentKind| !(k.is_rack() || k.is_radiator() || k.is_heater() || *k == cadcraft_doc::EquipmentKind::Manifold);
+        for kind in cadcraft_doc::EquipmentKind::ALL.into_iter().filter(listed) {
+            for water in [false, true] {
+                let of: Vec<_> = all.iter().filter(|m| m.kind == kind && m.water.is_some() == water).map(|m| super::short_model(&m.name)).collect();
+                let one: std::collections::BTreeSet<_> = of.iter().collect();
+                assert_eq!(one.len(), of.len(), "{kind:?} {of:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_model_taken_in_the_list_of_a_row_is_put_and_stays_shown() {
+        let mut h = tab(app(SectionsMode::Open), "HVAC");
+        h.get_by_label("Model, Wall unit").click();
+        h.run_steps(3);
+        h.get_by_label("3.5 kW").click();
+        h.run_steps(3);
+        let last = &h.state().session.last_used.equipment;
+        assert_eq!((last.kind, last.model.as_str()), (cadcraft_doc::EquipmentKind::WallUnit, "Wall unit 3.5 kW"));
+        assert!(h.state().session.active_command_id().is_some_and(|c| c.eq_ignore_ascii_case("equipmentadd")));
+        h.state_mut().session.cancel();
+        h.get_by_label("Wall unit").click();
+        h.run_steps(3);
+        assert_eq!(h.state().session.last_used.equipment.model, "Wall unit 3.5 kW", "the row puts what its list shows");
     }
 }

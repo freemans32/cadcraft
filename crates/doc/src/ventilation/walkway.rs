@@ -148,8 +148,11 @@ pub struct WalkSide {
 pub struct WalkParams {
     pub name: String,
     pub kind: WalkKind,
-    /// The middle line, open, or the outline of a platform, anticlockwise, in the block's coordinates, the first point at the origin.
+    /// The middle line, open, or the outline of what is drawn by it ([`WalkParams::by_outline`]), anticlockwise, in the block's coordinates, the first point at the origin.
     pub path: Vec<Vec2>,
+    /// A walkway drawn by its outline, as a platform always is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outlined: bool,
     pub width_mm: f64,
     /// The width of each length when they are not all the same, mm; the last one goes on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -261,6 +264,7 @@ impl WalkParams {
             name: name.trim().to_string(),
             kind,
             path,
+            outlined: false,
             width_mm: 800.0,
             widths_mm: Vec::new(),
             height_mm: 1000.0,
@@ -297,13 +301,29 @@ impl WalkParams {
         }
     }
 
+    /// Whether its path is the outline of its floor, not its middle line.
+    pub fn by_outline(&self) -> bool {
+        self.kind == WalkKind::Platform || self.outlined
+    }
+
+    /// The same walkway, its path being the outline of its floor: its ways up go to its shortest edge, an end of it.
+    pub fn outlined(mut self) -> WalkParams {
+        self.outlined = true;
+        let (ring, names) = self.edges();
+        let long = |e: usize| ring[e].xy().dist(ring[(e + 1) % ring.len()].xy());
+        if let Some(e) = (0..ring.len()).min_by(|a, b| long(*a).total_cmp(&long(*b))) {
+            self.accesses.iter_mut().for_each(|a| a.edge.clone_from(&names[e]));
+        }
+        self
+    }
+
     pub fn validate(&self) -> Result<()> {
         check_name("walkway", &self.name)?;
         check_label_height(self.label_height_mm)?;
         self.units.validate()?;
         let ok = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
         let usable = |ring: &[Vec2]| ring.iter().all(|p| p.is_finite() && p.x.abs() < 1e12 && p.y.abs() < 1e12);
-        let least = if self.kind == WalkKind::Platform { 3 } else { 2 };
+        let least = if self.by_outline() { 3 } else { 2 };
         if self.path.len() < least || self.path.len() > MAX_WALK_POINTS || !usable(&self.path) {
             return Err(invalid(format!("A walkway has {least} to {MAX_WALK_POINTS} usable points.")));
         }
@@ -311,8 +331,8 @@ impl WalkParams {
         if self.path.windows(2).any(|w| w[0].dist(w[1]) * k < 10.0) || self.length_mm() > 1.0e6 {
             return Err(invalid("The points of a walkway are 10 mm apart at least, and it is 1000 m long at most."));
         }
-        if self.kind == WalkKind::Platform && (shoelace(&self.path).abs() * k * k < 1.0e4 || crosses_itself(&self.path)) {
-            return Err(invalid("The outline of a platform crosses itself or has no area."));
+        if self.by_outline() && (shoelace(&self.path).abs() * k * k < 1.0e4 || crosses_itself(&self.path)) {
+            return Err(invalid("The outline of the floor crosses itself or has no area."));
         }
         if !ok(self.width_mm, 300.0, 20_000.0) || self.widths_mm.len() > MAX_WALK_POINTS || !self.widths_mm.iter().all(|w| ok(*w, 300.0, 20_000.0)) {
             return Err(invalid("A walkway is 300 to 20000 mm wide."));
@@ -373,7 +393,7 @@ impl WalkParams {
 
     /// The length of the middle line, or of the outline of a platform, mm.
     pub fn length_mm(&self) -> f64 {
-        let around = if self.kind == WalkKind::Platform { self.path.first().zip(self.path.last()).map_or(0.0, |(a, b)| a.dist(*b)) } else { 0.0 };
+        let around = if self.by_outline() { self.path.first().zip(self.path.last()).map_or(0.0, |(a, b)| a.dist(*b)) } else { 0.0 };
         (self.path.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>() + around) * self.units.mm_per_unit
     }
 
@@ -423,7 +443,7 @@ impl WalkParams {
 
     /// The outline of the floor, anticlockwise, and the name of each edge.
     pub fn edges(&self) -> (Vec<Vec3>, Vec<String>) {
-        if self.kind == WalkKind::Platform {
+        if self.by_outline() {
             let mut ring: Vec<Vec3> = self.path.iter().enumerate().map(|(i, p)| self.mm(*p).to3(self.rise_at(i))).collect();
             if shoelace(&self.path) < 0.0 {
                 ring.reverse();
@@ -451,7 +471,7 @@ impl WalkParams {
             WalkFloorKind::Composite => WorkFinish::Composite,
             _ => self.finish,
         };
-        if self.kind == WalkKind::Platform {
+        if self.by_outline() {
             let holes: Vec<Vec<Vec2>> = self.holes.iter().map(|h| h.iter().map(|p| self.mm(*p)).collect()).collect();
             let flat: Vec<Vec2> = out.outline.iter().map(|p| p.xy()).collect();
             let gone: f64 = holes.iter().map(|h| shoelace(h).abs()).sum();
@@ -540,7 +560,7 @@ impl WalkParams {
             }
         };
         let low = self.floor_mm + h;
-        if self.kind == WalkKind::Platform {
+        if self.by_outline() {
             let flat: Vec<Vec2> = out.outline.iter().map(|p| p.xy()).collect();
             let holes: Vec<Vec<Vec2>> = self.holes.iter().map(|h| h.iter().map(|p| self.mm(*p)).collect()).collect();
             let inner = offset_outline(&flat, -b / 2.0);
@@ -611,9 +631,11 @@ impl WalkParams {
                 };
                 (on(right[i], right[i + 1]), on(left[i], left[i + 1]))
             };
+            // A length shorter than its beam is wide has both in its middle.
+            let end = (b / 2.0 / long).min(0.5);
             for k in usize::from(i > 0)..=n {
                 let t = k as f64 / n as f64;
-                let (r, l) = if k == 0 || k == n { at(t.clamp(b / 2.0 / long, 1.0 - b / 2.0 / long)) } else { square(long * t) };
+                let (r, l) = if k == 0 || k == n { at(t.clamp(end, 1.0 - end)) } else { square(long * t) };
                 beam(&mut out.frame, r, l);
             }
             let last = i + 2 == right.len();
@@ -891,7 +913,7 @@ impl WalkParams {
     pub fn warnings(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
         let narrow = (0..self.path.len().max(2) - 1).map(|i| self.width_of(i)).fold(f64::MAX, f64::min);
-        if self.kind != WalkKind::Platform {
+        if !self.by_outline() {
             if narrow < 600.0 {
                 out.push("The way through is less than 600 mm wide.");
             } else if narrow < 800.0 {
@@ -957,7 +979,7 @@ impl WalkParams {
             floor += ", serrated";
         }
         let panels = b.frame.plates.iter().filter(|p| matches!(p.role, WorkRole::Floor | WorkRole::Tread)).count();
-        let count = (self.kind != WalkKind::Platform).then_some(panels);
+        let count = (!self.by_outline()).then_some(panels);
         let mut list = vec![WorkQuantity { area_m2: Some(b.floor_m2), count, ..WorkQuantity::new(object, "Walking surface", floor) }];
         let weigh = |text: &str, m: f64| section(text).and_then(|s| s.2).map(|kg| kg * m);
         let beams = b.frame.length_m(WorkRole::Beam);
@@ -1000,7 +1022,7 @@ impl WalkParams {
 
     pub fn label_text(&self) -> String {
         let m = |v: f64| v / 1000.0;
-        if self.kind == WalkKind::Platform {
+        if self.by_outline() {
             let k = self.units.mm_per_unit;
             return format!("{} {:.1} m²  +{:.2} m", self.name, shoelace(&self.path).abs() * k * k / 1.0e6, m(self.height_mm));
         }
@@ -1017,7 +1039,7 @@ impl WalkParams {
         let mut add = |layer, kind| pieces.push(HvacPiece { layer, kind });
         let flat: Vec<Vec2> = b.outline.iter().map(|p| p.xy()).collect();
         add(WALK_LAYER, ring(&flat));
-        if self.kind == WalkKind::Platform {
+        if self.by_outline() {
             for h in &self.holes {
                 let h: Vec<Vec2> = h.iter().map(|p| self.mm(*p)).collect();
                 add(WALK_LAYER, ring(&h));
@@ -1071,7 +1093,7 @@ impl WalkParams {
         }
         if self.show_label {
             let h = self.units.to_units(self.label_height_mm);
-            let middle = if self.kind == WalkKind::Platform {
+            let middle = if self.by_outline() {
                 polygon_centroid(&flat).unwrap_or(flat[0])
             } else {
                 // The middle of its longest length.

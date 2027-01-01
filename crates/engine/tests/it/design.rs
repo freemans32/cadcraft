@@ -923,3 +923,28 @@ fn a_side_of_a_roof_has_its_own_slope_and_overhang() {
     s.execute("roofedit", &json!({"handle": h, "sides": [{"edge": 0, "pitch": null, "overhang": null}]})).unwrap();
     assert_eq!(roof(&s).count(), even);
 }
+
+#[test]
+fn walkwayadd_draws_by_the_outline_or_by_the_middle_line_and_keeps_the_choice() {
+    let mut s = metric();
+    let last = |s: &Session| cadcraft_doc::walk_of(s.doc().unwrap().model.last().unwrap()).unwrap();
+    s.cmdline("walkwayadd").unwrap();
+    for p in ["0,0", "6000,0", "6000,900", "0,900", ""] {
+        s.cmdline(p).unwrap();
+    }
+    let w = last(&s);
+    assert!(w.by_outline() && w.path.len() == 4);
+    // The make of a walkway, or another kind, does not change what its points are.
+    let h = s.doc().unwrap().model.last().unwrap().handle;
+    for kind in ["platform", "walkway"] {
+        s.execute("walkwayedit", &json!({"handle": h.hex(), "kind": kind})).unwrap();
+        assert!(last(&s).by_outline(), "{kind}");
+    }
+    s.cmdline("walkwayadd").unwrap();
+    for p in ["M", "0,5000", "6000,5000", ""] {
+        s.cmdline(p).unwrap();
+    }
+    assert!(!last(&s).by_outline());
+    s.cmdline("walkwayadd").unwrap();
+    assert!(s.prompt_text().contains("Outline"), "the middle line is still the way: {}", s.prompt_text());
+}

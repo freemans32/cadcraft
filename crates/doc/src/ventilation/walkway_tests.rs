@@ -170,3 +170,23 @@ fn a_walkway_in_a_drawing_keeps_its_place_and_says_its_nearest_edge() {
     assert!((at - 0.75).abs() < 0.01, "from its other end: {at}");
     assert_eq!(d.walkway_edge(h, Vec2::new(4000.0, 1000.0)).unwrap().0, "start");
 }
+
+#[test]
+fn a_length_shorter_than_its_beam_is_wide_is_still_built() {
+    for long in [10.0, 30.0, 49.0, 60.0] {
+        assert!(walk(WalkKind::Walkway, &[(0.0, 0.0), (long, 0.0)]).generate().is_ok(), "{long}");
+    }
+}
+
+#[test]
+fn a_walkway_drawn_by_its_outline_has_that_floor_and_its_stair_at_an_end() {
+    let ring = [(0.0, 0.0), (6000.0, 0.0), (6000.0, 900.0), (0.0, 900.0)];
+    let p = walk(WalkKind::Walkway, &ring).outlined();
+    let b = p.build();
+    assert!((b.floor_m2 - 5.4).abs() < 1e-6, "{}", b.floor_m2);
+    let s = &b.stairs[0];
+    let top = s.built.exit.rotate(s.angle) + s.at.xy();
+    assert!(top.dist(Vec2::new(6000.0, 450.0)) < 1.0 || top.dist(Vec2::new(0.0, 450.0)) < 1.0, "{top:?}");
+    assert!(p.quantities().iter().all(|q| q.object == WalkKind::Walkway.label()));
+    assert_eq!(WalkParams::from_xdata(&p.to_xdata().unwrap()), Some(p));
+}

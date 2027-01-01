@@ -251,8 +251,14 @@ fn paint_tab_icon(p: &egui::Painter, r: Rect, name: &str, colour: Color32) {
 pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     egui::Frame::NONE.fill(t.panel).show(ui, |ui| {
-        let r = ui.max_rect();
+        let whole = ui.max_rect();
         let p = ui.painter().clone();
+        // The strip at the top: the search, and the control that folds the panel.
+        let head_h = 30.0;
+        let head = whole.with_max_y(whole.top() + head_h);
+        p.rect_filled(head, 0.0, t.chrome);
+        crate::toolsearch::field(app, ui, Rect::from_min_max(head.min + vec2(6.0, 4.0), head.max - vec2(28.0, 4.0)));
+        let r = whole.with_min_y(head.bottom());
         // The tabs are a column on the left, each with its icon and its name; a line sets the building tabs apart from Drafting and Modeling.
         // A panel too narrow for the names keeps the icons only; the name is in the tooltip.
         let icons_only = r.width() < NARROW_PANEL_WIDTH;
@@ -288,21 +294,22 @@ pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
             let resp = resp.on_hover_text(crate::i18n::t(name));
             icons::describe_control(ui, &resp, crate::i18n::t(name), Some(active), true);
             if resp.clicked() {
+                app.tool_filter = Default::default();
                 app.ui.toolset_tab = name.into();
             }
             y += tab_h;
         }
-        // The strip over the tools holds the control that folds the panel.
-        let head_h = 22.0;
-        p.rect_filled(Rect::from_min_max(pos2(column.right(), r.top()), pos2(r.right(), r.top() + head_h)), 0.0, t.chrome);
-        let cr = Rect::from_center_size(pos2(r.right() - 14.0, r.top() + head_h / 2.0), vec2(14.0, 14.0));
+        let cr = Rect::from_center_size(pos2(head.right() - 14.0, head.center().y), vec2(14.0, 14.0));
         let cresp = ui.interact(cr, ui.scope_id().with("ts_collapse"), Sense::click());
         icons::paint(&p, cr, Icon::ChevronLeft, false);
         icons::describe_control(ui, &cresp, "Collapse Tool Sets", None, false);
         if cresp.on_hover_text(crate::tl!("Collapse Tool Sets")).clicked() {
             app.ui.show_toolsets = false;
         }
-        let body = Rect::from_min_max(pos2(column.right(), r.top() + head_h), r.max);
+        let body = Rect::from_min_max(pos2(column.right(), r.top()), r.max);
+        if ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(4.0)), |ui| crate::toolsearch::filtered(app, ui)).inner {
+            return;
+        }
         if let Some(tab) = building::TABS.iter().find(|t| app.ui.toolset_tab == **t) {
             ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| building::body(app, ui, tab));
             return;
