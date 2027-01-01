@@ -2,7 +2,8 @@
 //! the drawing's rule (`Drawing::supports_of`), the same as on the plan and in the take-off.
 
 use cadcraft_color::Rgb;
-use cadcraft_doc::{Deck, Drawing, Entity, EntityKind, InsulationSide, SUPPORT_FOOT_MM, SlabKind, StandKind, SupportKind, SupportPlace, slab_of};
+use cadcraft_doc::{Deck, Drawing, Entity, EntityKind, HvacUnits, InsulationSide, Metalwork, SUPPORT_FOOT_MM, SlabKind, StandKind, SupportKind, SupportPlace, WorkBar, WorkFinish, WorkRole, slab_of};
+use cadcraft_doc::Handle;
 use cadcraft_geom::{Vec2, point_in_polygon};
 
 use crate::scene::{DEFAULT_ALTITUDE_MM, Ink, Looks, Scene};
@@ -24,6 +25,9 @@ const STEEL: Ink = Ink { rgb: Rgb(165, 170, 175), aci7: false };
 const RUBBER: Ink = Ink { rgb: Rgb(45, 45, 48), aci7: false };
 const FOOT_EDGE_MM: f64 = 20.0;
 const FOOT_HIGH_MM: f64 = 75.0;
+/// The rail let into a rubber block, mm.
+const RUBBER_RAIL_WIDE_MM: f64 = 40.0;
+const RUBBER_RAIL_HIGH_MM: f64 = 20.0;
 
 impl Scene {
     /// The supports of a run; nothing for any other object.
@@ -74,6 +78,36 @@ impl Scene {
                     kit.foot(0.0, 0.0);
                 }
             }
+            StandKind::Rubber => {
+                let Some(b) = s.block else { return };
+                let top = s.low_mm;
+                for (foot, rail) in s.feet.iter().zip(&s.rails) {
+                    let way = (rail.1 - rail.0).normalized();
+                    self.rubber_block(foot.at, way, (b.length_mm / mm, b.width_mm / mm), (top - b.block_mm, top), mm, e.handle);
+                    if b.raise_mm > 0.0 {
+                        let (half, side) = (way * (b.length_mm / mm / 2.0), way.perp() * (b.width_mm / mm / 2.0));
+                        let ring = [foot.at - half - side, foot.at + half - side, foot.at + half + side, foot.at - half + side];
+                        let low = top - b.block_mm - b.raise_mm;
+                        self.brush = 0;
+                        self.solid_of(ring.map(|p| at(p, low)), ring.map(|p| at(p, top - b.block_mm)), RUBBER.rgb, e.handle);
+                    }
+                    // The aluminium rail let into its top, a little shorter than the block.
+                    let end = way * (2.5 / mm);
+                    let point = |p: Vec2| (p * mm).to3(top - RUBBER_RAIL_HIGH_MM / 2.0);
+                    let bar = WorkBar {
+                        a: point(rail.0 + end),
+                        b: point(rail.1 - end),
+                        wide_mm: RUBBER_RAIL_WIDE_MM,
+                        high_mm: RUBBER_RAIL_HIGH_MM,
+                        round: false,
+                        turn: 0.0,
+                        section: Some("rail".into()),
+                        role: WorkRole::Brace,
+                        finish: WorkFinish::Aluminium,
+                    };
+                    self.metalwork(&Metalwork { bars: vec![bar], plates: Vec::new() }, HvacUnits::of(d), &|p| p, (STEEL, e.handle));
+                }
+            }
             StandKind::Pitched => {
                 // The bars laid across the roof, then the arms: one along the roof, one level under the unit, a post between them at the low side.
                 let decks: Vec<f64> = s.feet.iter().map(|f| f.deck_mm).collect();
@@ -89,6 +123,25 @@ impl Scene {
                     }
                 }
             }
+        }
+    }
+}
+
+impl Scene {
+    /// A block of grained rubber from `low` to `top` (mm), its flanks leaning in, with the groove its rail sits in.
+    fn rubber_block(&mut self, at: Vec2, way: Vec2, (long, wide): (f64, f64), (low, top): (f64, f64), mm: f64, h: Handle) {
+        let (half, across) = (way * (long / 2.0), way.perp());
+        let ring = |from: f64, to: f64, z: f64| [at - half + across * from, at + half + across * from, at + half + across * to, at - half + across * to].map(|p| p.to3(z / mm));
+        let (edge, groove) = (wide / 2.0, (RUBBER_RAIL_WIDE_MM / 2.0 / mm).min(wide / 2.0));
+        let lean = (wide * 0.08).min(edge - groove);
+        let floor = top - RUBBER_RAIL_HIGH_MM;
+        // How far the flank has come in at `z`.
+        let side = |z: f64| edge - lean * ((z - low) / (top - low).max(1e-9));
+        self.brush = 0;
+        self.solid_of(ring(-edge, edge, low), ring(-side(floor), side(floor), floor), RUBBER.rgb, h);
+        for way in [-1.0, 1.0] {
+            let lip = |out: f64, z: f64| if way < 0.0 { ring(-out, -groove, z) } else { ring(groove, out, z) };
+            self.solid_of(lip(side(floor), floor), lip(side(top), top), RUBBER.rgb, h);
         }
     }
 }

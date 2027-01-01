@@ -1678,8 +1678,8 @@ fn a_unit_on_a_stand_has_steel_from_the_roof_to_its_underside() {
         let stand = UnitStand { kind, slope_deg: 20.0, ..Default::default() };
         d.set_unit_stand(h, Some(stand), Some(600.0)).unwrap();
         let stood = reach(&d);
-        // The steel goes down from the unit, and beyond its sides.
-        assert!(stood.0 < 600.0 && stood.1 > bare.1, "{kind:?}: {stood:?} {bare:?}");
+        // The stand goes down from the unit; a steel one beyond its sides too, rubber blocks stay under it.
+        assert!(stood.0 < 560.0 && (kind == StandKind::Rubber || stood.1 > bare.1), "{kind:?}: {stood:?} {bare:?}");
     }
 }
 
