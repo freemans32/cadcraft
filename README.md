@@ -7,7 +7,7 @@
   Free, in Rust, on Windows, macOS, Linux and in the browser. <a href="#en-français">En français plus bas.</a>
 </p>
 
-![A small office building seen in 3D with its roof off: walls, windows, air handling unit, blue supply ducts, pink extract ducts and ceiling units](docs/images-3d/building.png)
+![A two-storey office building in 3D with its car park, its fence and its sliding gate; the plant stands on the roof](docs/images-3d/building.png)
 
 **The film (90 s, English)**: an office building from its plan to 3D. [En français](#en-français).
 
@@ -15,9 +15,9 @@ https://github.com/user-attachments/assets/b4e98e8e-ba2c-4472-9c97-bf083d75242b
 
 | | |
 |---|---|
-| ![The whole office building in 3D, stairs and car park](docs/images-3d/building-3d.jpg) | ![The roof: air handling unit, ducts, outdoor units and solar panels](docs/images-3d/roof.jpg) |
+| ![The same building in the program's window](docs/images-3d/building-3d.jpg) | ![The roof: air handling unit, ducts, outdoor units and solar panels](docs/images-3d/roof.jpg) |
 | ![A section through both floors, with the risers](docs/images-3d/section.jpg) | ![A house with its pergola, solar panels and outdoor units](docs/images-3d/house.jpg) |
-| ![The plan of the same house](docs/images-3d/house-plan.jpg) | |
+| ![The same house with its roof off](docs/images-3d/house-plan.jpg) | ![The house from the street, with its fence and its arched gate](docs/images-3d/gate.jpg) |
 
 > [!NOTE]
 > **An independent fork.** CADCraft 3D is based on [CADCraft](https://github.com/storytold/cadcraft) by the ArtCraft team, whose work is the foundation of
