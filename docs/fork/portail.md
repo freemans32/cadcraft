@@ -11,7 +11,7 @@ Le petit « i » à côté de l'outil ouvre une fenêtre où tout se règle : ne
 - Seul : cliquez un côté du passage, l'autre côté, puis le côté où il s'ouvre.
 - Dans une clôture : un seul clic, à moins de 30 cm de la clôture. Il en prend la hauteur, le remplissage, les couleurs et les poteaux. « Aspect propre » lui donne les siens ; ses piliers remplacent alors les poteaux de la clôture. Dès que vous choisissez un modèle ou un aspect, « Aspect propre » se coche.
 
-Propriétés change tout ensuite. Poignées d'un portail seul : la première le déplace, la deuxième règle sa largeur et sa direction, la troisième choisit le côté d'ouverture.
+Propriétés change tout ensuite. Poignées d'un portail seul : la première le déplace, la deuxième règle sa largeur et sa direction, la troisième choisit le côté d'ouverture. Dans une clôture, sélectionnez la clôture : chaque portail a les trois mêmes, la première le fait glisser le long de la clôture sans dépasser ses poteaux. Avant le clic de pose, le portail se voit sur la clôture ; s'il n'y tient pas, rien ne s'affiche.
 
 ## Ce qui se règle
 

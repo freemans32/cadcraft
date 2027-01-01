@@ -7,7 +7,7 @@ use cadcraft_doc::{
 use cadcraft_geom::{Vec2, point_in_polygon, shoelace};
 use serde_json::{Value, json};
 
-use super::design::{DesignLastUsed, doc_err, flag, next_name, number, other, parse_number};
+use super::design::{DesignLastUsed, Growing, doc_err, flag, next_name, number, other, parse_number};
 use super::{CommandSpec, bad, str_param};
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
 
@@ -272,6 +272,7 @@ enum RailAsk {
 struct RailAddM {
     last: DesignLastUsed,
     pts: Vec<Vec2>,
+    made: Growing,
     ask: RailAsk,
 }
 
@@ -287,24 +288,35 @@ const FILLS: [(&str, RailFill); 6] = [
 
 impl RailAddM {
     fn new(s: &Session) -> Self {
-        RailAddM { last: s.last_used.design.clone(), pts: Vec::new(), ask: RailAsk::Point }
+        RailAddM { last: s.last_used.design.clone(), pts: Vec::new(), made: Growing::default(), ask: RailAsk::Point }
     }
-    /// `on` is the elevation of the slab it goes around, mm.
-    fn finish(&mut self, s: &mut Session, path: Vec<Vec2>, on: f64) -> Result<Step> {
-        let name = next_name(s, "G", |e| rail_of(e).is_some())?;
-        let mut r = RailParams { name: name.clone(), path, units: HvacUnits::of(s.doc()?), ..self.last.rail.clone() };
-        r.elevation_mm += on;
-        match add_rail(s, r) {
-            Ok((_, posts, length)) => {
-                s.last_used.design = self.last.clone();
-                s.echo(format!("Railing {name}: {length:.2} m, {posts} posts"));
-                Ok(Step::Done)
-            }
-            Err(e) => {
-                s.echo(e.to_string());
-                Ok(Step::Continue)
-            }
+    fn params(&self, s: &Session, name: &str, path: Vec<Vec2>) -> Result<RailParams> {
+        Ok(RailParams { name: name.into(), path, units: HvacUnits::of(s.doc()?), ..self.last.rail.clone() })
+    }
+    /// Makes the railing follow `path`, `on` the elevation of the slab it goes around, mm.
+    fn follow(&mut self, s: &mut Session, path: Vec<Vec2>, on: f64) -> Result<()> {
+        let mut made = std::mem::take(&mut self.made);
+        let add = |s: &mut Session, path| {
+            let mut r = self.params(s, &next_name(s, "G", |e| rail_of(e).is_some())?, path)?;
+            r.elevation_mm += on;
+            let (h, ..) = add_rail(s, r)?;
+            s.last_used.design = self.last.clone();
+            Ok(h)
+        };
+        let redo = |s: &mut Session, h, path| {
+            let name = s.doc()?.entity(h).and_then(|e| rail_of(e)).map_or_else(String::new, |r| r.name);
+            let r = self.params(s, &name, path)?;
+            s.doc_mut()?.regenerate_rail(h, &r).map_err(doc_err)
+        };
+        let done = made.follow(s, path, add, redo);
+        self.made = made;
+        done
+    }
+    fn finish(&self, s: &mut Session) -> Step {
+        if let Some(r) = self.made.current(s).and_then(|h| rail_of(s.doc().ok()?.entity(h)?)) {
+            s.echo(format!("Railing {}: {:.2} m, {} posts", r.name, r.handrail_mm() / 1000.0, r.posts().len()));
         }
+        Step::Done
     }
 }
 
@@ -323,7 +335,10 @@ impl Interactive for RailAddM {
             RailAsk::Fill => Prompt::new("Choose what fills the railing", Accept::TEXT).kw(&FILLS.map(|f| f.0)),
             RailAsk::Slab => Prompt::new("Click in the slab to put the railing around", Accept::POINT),
             RailAsk::Point if self.pts.is_empty() => Prompt::new("Specify start point of the railing", Accept::POINT).kw(&["Height", "Fill", "Slab"]),
-            RailAsk::Point => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(self.pts.last().copied()),
+            RailAsk::Point => {
+                let words: &[&str] = if self.pts.len() > 2 { &["Close", "Undo"] } else { &["Undo"] };
+                Prompt::new("Specify next point", Accept::POINT).kw(words).base_opt(self.pts.last().copied())
+            }
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
@@ -355,7 +370,8 @@ impl Interactive for RailAddM {
                 };
                 let inset = if self.last.rail.style.mount == RailMount::Side { 0.0 } else { INSET_MM };
                 let (path, z) = around_slab(s, h, inset)?;
-                return self.finish(s, path, z);
+                self.follow(s, path, z)?;
+                return Ok(self.finish(s));
             }
             _ => {}
         }
@@ -365,8 +381,13 @@ impl Interactive for RailAddM {
                     "Height" => self.ask = RailAsk::Height,
                     "Fill" => self.ask = RailAsk::Fill,
                     "Slab" => self.ask = RailAsk::Slab,
+                    "Close" if self.pts.len() > 2 => {
+                        self.follow(s, self.pts.iter().chain(self.pts.first()).copied().collect(), 0.0)?;
+                        return Ok(self.finish(s));
+                    }
                     "Undo" => {
                         self.pts.pop();
+                        self.follow(s, self.pts.clone(), 0.0)?;
                     }
                     _ => {}
                 }
@@ -374,19 +395,26 @@ impl Interactive for RailAddM {
             }
             Input::Point(p) => {
                 if self.pts.len() < MAX_POINTS && !self.pts.last().is_some_and(|l| l.near(p, 1e-9)) {
+                    // A side that cannot be is refused, and the point with it.
+                    self.follow(s, self.pts.iter().copied().chain([p]).collect(), 0.0)?;
                     self.pts.push(p);
                 }
                 Ok(Step::Continue)
             }
-            Input::Enter if self.pts.len() >= 2 => self.finish(s, self.pts.clone(), 0.0),
+            Input::Enter if self.pts.len() >= 2 => Ok(self.finish(s)),
             Input::Enter | Input::Cancel => Ok(Step::Cancel),
             _ => Ok(Step::Continue),
         }
     }
+    fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
+        // The next side as it will be drawn; the others are in the drawing.
+        let Some(at) = self.pts.last().copied().filter(|l| self.ask == RailAsk::Point && !l.near(c, 1e-9)) else { return Vec::new() };
+        let Ok(mut r) = self.params(s, "G", vec![Vec2::ZERO, c - at]) else { return Vec::new() };
+        r.show_label = false;
+        r.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, 0.0)).unwrap_or_default()
+    }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<cadcraft_doc::EntityKind> {
-        let mut pts = self.pts.clone();
-        pts.push(c);
-        pts.windows(2).map(|w| cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: w[0].to3(0.0), b: w[1].to3(0.0) })).collect()
+        self.pts.last().map(|l| cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: l.to3(0.0), b: c.to3(0.0) })).into_iter().collect()
     }
 }
 

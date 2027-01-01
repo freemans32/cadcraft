@@ -938,7 +938,7 @@ impl GateParams {
     }
 
     /// Its grips in its block: the start of its way, its end, and the side it opens on.
-    fn grips(&self) -> [Vec2; 3] {
+    pub(super) fn grips(&self) -> [Vec2; 3] {
         let (s, mm) = (&self.spec, self.units.mm_per_unit);
         let w = s.width_mm / mm;
         [Vec2::ZERO, Vec2::new(w, 0.0), Vec2::new(w / 2.0, s.hand() * (s.pier_side() / 2.0 + 400.0) / mm)]

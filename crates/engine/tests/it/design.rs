@@ -1030,6 +1030,87 @@ fn the_next_fence_and_railing_are_what_was_set_up() {
     assert_eq!((r.style.fill.id(), r.height_mm, r.post_mm, r.rise_mm), ("glass", 1100.0, 50.0, 300.0));
 }
 
+/// A railing and a curtain wall are in the drawing from their first side on, as a fence: a mistake takes back one side, Esc keeps those placed.
+#[test]
+fn a_railing_and_a_curtain_wall_grow_side_by_side() {
+    let points = |s: &Session| {
+        let of = |e: &cadcraft_doc::Entity| rail_of(e).map(|r| r.path.len()).or_else(|| cadcraft_doc::curtain_of(e).map(|c| c.path.len()));
+        s.doc().unwrap().model.iter().filter_map(|e| of(e)).collect::<Vec<_>>()
+    };
+    for id in ["railadd", "curtainadd"] {
+        let mut s = metric();
+        let mut seen = Vec::new();
+        for t in [id, "0,0", "6000,0", "6000,6000", "undo", "undo", "6000,0", "6000,5000", "0,5000"] {
+            s.cmdline(t).unwrap();
+            seen.push(points(&s));
+        }
+        assert_eq!(seen, [vec![], vec![], vec![2], vec![3], vec![2], vec![], vec![2], vec![3], vec![4]], "{id}");
+        s.cmdline("close").unwrap();
+        assert!(s.running.is_none() && points(&s) == [5], "{id}: {}", s.prompt_text());
+        s.execute("undo", &json!({})).unwrap();
+        assert!(points(&s).is_empty(), "{id}");
+        for t in [id, "0,0", "6000,0", "6000,6000"] {
+            s.cmdline(t).unwrap();
+        }
+        s.cancel();
+        assert_eq!(points(&s), [3], "{id}");
+    }
+    // Tab moves the sides already placed to the side chosen, and one undo takes it all back.
+    let mut s = metric();
+    for t in ["curtainadd", "0,0", "6000,0"] {
+        s.cmdline(t).unwrap();
+    }
+    let at = |s: &Session| {
+        let d = s.doc().unwrap();
+        let e = d.model.iter().find(|e| cadcraft_doc::curtain_of(e).is_some()).unwrap();
+        d.entity_grips(e)[1]
+    };
+    let middle = at(&s);
+    assert!(s.cycle_alignment());
+    assert!((at(&s).y - middle.y).abs() > 1.0);
+    s.cmdline("").unwrap();
+    s.execute("undo", &json!({})).unwrap();
+    assert!(points(&s).is_empty());
+}
+
+/// The gate is seen on the fence before the click, where the click puts it, and only where it fits; its grips then slide it, widen it and turn it.
+#[test]
+fn a_gate_is_seen_on_a_fence_before_the_click_then_moved_by_its_grips() {
+    use cadcraft_doc::fence_of;
+    let mut s = metric();
+    let f = s.execute("fenceadd", &json!({"points": [[1000, 2000], [1000, 14000], [9000, 14000]]})).unwrap();
+    let h = hd(&f["handle"]);
+    let fence = |s: &Session| fence_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
+    let grips = |s: &Session| s.doc().unwrap().entity_grips(s.doc().unwrap().entity(h).unwrap());
+    s.execute("gatesetup", &json!({"kind": "double", "width": 3000})).unwrap();
+    s.cmdline("gateadd").unwrap();
+    assert!(s.preview(Vec2::new(5000.0, 5000.0)).is_empty(), "away from the fence");
+    let ghost = s.preview(Vec2::new(1100.0, 8000.0));
+    assert!(!ghost.is_empty() && fence(&s).gates.is_empty());
+    s.cmdline("1100,8000").unwrap();
+    assert!(!s.prompting() && fence(&s).gates.len() == 1);
+    let before = grips(&s);
+    let [start, end, side] = before[4..7] else { panic!("{before:?}") };
+    assert!(start.near(Vec2::new(1000.0, 6500.0), 1e-6) && end.near(Vec2::new(1000.0, 9500.0), 1e-6) && side.x < 1000.0, "{before:?}");
+    // Along the fence, whatever the distance to it; kept off its corner.
+    s.grip_edit(h, 4, Vec2::new(1400.0, 3000.0), cadcraft_engine::grips::GripMode::Stretch).unwrap();
+    assert!(grips(&s)[4].near(Vec2::new(1000.0, 3000.0), 1e-6) && grips(&s)[5].near(Vec2::new(1000.0, 6000.0), 1e-6));
+    s.grip_edit(h, 4, Vec2::new(1000.0, 13900.0), cadcraft_engine::grips::GripMode::Stretch).unwrap();
+    assert!(grips(&s)[5].y < 14000.0 && grips(&s)[4].y > 9000.0, "{:?}", grips(&s));
+    s.grip_edit(h, 4, Vec2::new(4000.0, 14100.0), cadcraft_engine::grips::GripMode::Stretch).unwrap();
+    assert!(grips(&s)[4].near(Vec2::new(4000.0, 14000.0), 1e-6), "round the corner: {:?}", grips(&s));
+    s.grip_edit(h, 5, Vec2::new(8000.0, 14050.0), cadcraft_engine::grips::GripMode::Stretch).unwrap();
+    assert!((fence(&s).gates[0].spec.width_mm - 4000.0).abs() < 1e-6);
+    s.grip_edit(h, 6, Vec2::new(6000.0, 13000.0), cadcraft_engine::grips::GripMode::Stretch).unwrap();
+    assert!(fence(&s).gates[0].spec.flip && grips(&s)[6].y < 14000.0);
+    // No wider than its side, and no gate on a gate.
+    let was = fence(&s);
+    let _ = s.grip_edit(h, 5, Vec2::new(20000.0, 14000.0), cadcraft_engine::grips::GripMode::Stretch);
+    assert_eq!(fence(&s), was);
+    s.cmdline("gateadd").unwrap();
+    assert!(s.preview(Vec2::new(6000.0, 14000.0)).is_empty());
+}
+
 /// What a window sets is what is drawn next by hand, and what cannot be is refused and changes nothing.
 #[test]
 fn the_other_tools_draw_what_was_set_up() {

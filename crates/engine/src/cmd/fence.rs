@@ -6,7 +6,7 @@ use cadcraft_doc::{
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
 
-use super::design::{DesignLastUsed, doc_err, flag, next_name, number, other, parse_number};
+use super::design::{DesignLastUsed, Growing, doc_err, flag, next_name, number, other, parse_number};
 use super::railing::word;
 use super::{CommandSpec, bad, str_param};
 use crate::{Accept, Input, Interactive, Prompt, Result, Session, Step};
@@ -214,14 +214,13 @@ enum FenceAsk {
 struct FenceAddM {
     last: DesignLastUsed,
     pts: Vec<Vec2>,
-    /// The fence in the drawing, from its first side on: each point makes it longer.
-    made: Option<Handle>,
+    made: Growing,
     ask: FenceAsk,
 }
 
 impl FenceAddM {
     fn new(s: &Session) -> Self {
-        FenceAddM { last: s.last_used.design.clone(), pts: Vec::new(), made: None, ask: FenceAsk::Point }
+        FenceAddM { last: s.last_used.design.clone(), pts: Vec::new(), made: Growing::default(), ask: FenceAsk::Point }
     }
     fn params(&self, s: &Session, name: &str, path: Vec<Vec2>) -> Result<FenceParams> {
         let rise = self.last.fence.rise_mm();
@@ -233,36 +232,27 @@ impl FenceAddM {
     }
     /// The fence under way, when it is still in the drawing.
     fn current(&self, s: &Session) -> Option<(Handle, FenceParams)> {
-        let h = self.made?;
+        let h = self.made.current(s)?;
         Some((h, fence_of(s.doc().ok()?.entity(h)?)?))
     }
-    /// Makes the fence follow `path`: it appears with its first side, and goes with it.
-    fn follow(&mut self, s: &mut Session, mut path: Vec<Vec2>) -> Result<()> {
-        let now = self.current(s);
-        let Some(at) = path.first().copied().filter(|_| path.len() > 1) else {
-            if let Some((h, _)) = now {
-                s.doc_mut()?.remove_entity(h);
-            }
-            self.made = None;
-            return Ok(());
+    fn follow(&mut self, s: &mut Session, path: Vec<Vec2>) -> Result<()> {
+        let mut made = std::mem::take(&mut self.made);
+        let add = |s: &mut Session, path| {
+            let f = self.params(s, &next_name(s, "CL", |e| fence_of(e).is_some())?, path)?;
+            f.validate().map_err(doc_err)?;
+            let (space, common) = (s.space(), s.current_common());
+            let h = s.doc_mut()?.add_fence(&space, common, f).map_err(doc_err)?;
+            s.last_used.design = self.last.clone();
+            Ok(h)
         };
-        match now {
-            Some((h, now)) => {
-                path.iter_mut().for_each(|p| *p -= at);
-                let f = self.params(s, &now.name, path)?;
-                f.validate().map_err(doc_err)?;
-                s.doc_mut()?.regenerate_fence(h, &f).map_err(doc_err)?;
-            }
-            None => {
-                let name = next_name(s, "CL", |e| fence_of(e).is_some())?;
-                let f = self.params(s, &name, path)?;
-                f.validate().map_err(doc_err)?;
-                let (space, common) = (s.space(), s.current_common());
-                self.made = Some(s.doc_mut()?.add_fence(&space, common, f).map_err(doc_err)?);
-                s.last_used.design = self.last.clone();
-            }
-        }
-        Ok(())
+        let redo = |s: &mut Session, h, path| {
+            let name = s.doc()?.entity(h).and_then(|e| fence_of(e)).map_or_else(String::new, |f| f.name);
+            let f = self.params(s, &name, path)?;
+            s.doc_mut()?.regenerate_fence(h, &f).map_err(doc_err)
+        };
+        let done = made.follow(s, path, add, redo);
+        self.made = made;
+        done
     }
     fn finish(&self, s: &mut Session) -> Step {
         if let Some((_, f)) = self.current(s) {

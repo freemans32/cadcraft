@@ -295,6 +295,17 @@ impl GateAddM {
         Some((GateParams::new(name, spec, units), a, (b - a).angle()))
     }
 
+    /// The gate a fence takes, before it has a place in it.
+    fn for_fence(&self) -> FenceGate {
+        FenceGate { at_mm: 0.0, spec: self.last.gate.clone(), own_look: self.last.gate_own_look, solid: false }
+    }
+
+    /// The gate a click at `p` puts in a fence, when it fits there.
+    fn in_fence(&self, s: &Session, p: Vec2) -> Option<(GateParams, Vec2, f64)> {
+        let (_, along, h) = fence_near(s, p, None).ok()?.filter(|n| n.0 <= NEAR_FENCE_MM)?;
+        s.doc().ok()?.gate_in_fence(h, along, &self.for_fence())
+    }
+
     fn answer(&mut self, s: &mut Session, text: &str) {
         let g = &mut self.last.gate;
         let named = |t: &str| t.eq_ignore_ascii_case(text);
@@ -327,8 +338,7 @@ impl GateAddM {
         match self.ends[..] {
             [] => {
                 if let Some((_, along, h)) = fence_near(s, p, None)?.filter(|n| n.0 <= NEAR_FENCE_MM) {
-                    let g = FenceGate { at_mm: 0.0, spec: self.last.gate.clone(), own_look: self.last.gate_own_look, solid: false };
-                    return Ok(match put_in(s, h, along, g) {
+                    return Ok(match put_in(s, h, along, self.for_fence()) {
                         Ok(f) => {
                             s.last_used.design = self.last.clone();
                             for w in f.warnings() {
@@ -426,7 +436,8 @@ impl Interactive for GateAddM {
         if self.ask != Ask::Point {
             return Vec::new();
         }
-        let Some((mut g, at, rotation)) = self.placed(s, "P", c) else { return Vec::new() };
+        let placed = if self.ends.is_empty() { self.in_fence(s, c) } else { self.placed(s, "P", c) };
+        let Some((mut g, at, rotation)) = placed else { return Vec::new() };
         g.show_label = false;
         g.generate().map(|pieces| cadcraft_doc::preview_entities(pieces, at, rotation)).unwrap_or_default()
     }

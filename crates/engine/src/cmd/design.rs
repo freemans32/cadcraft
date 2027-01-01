@@ -215,6 +215,44 @@ pub(super) fn next_name(s: &Session, prefix: &str, count: impl Fn(&cadcraft_doc:
     Ok(format!("{prefix}{n}"))
 }
 
+/// An object drawn side by side: it is in the drawing from its first side on, and each point makes it longer.
+#[derive(Default)]
+pub(super) struct Growing(Option<Handle>);
+
+impl Growing {
+    /// The object, when it is still in the drawing.
+    pub(super) fn current(&self, s: &Session) -> Option<Handle> {
+        self.0.filter(|h| s.doc().is_ok_and(|d| d.entity(*h).is_some()))
+    }
+
+    /// Makes the object follow `path` (drawing coordinates): `add` draws it with its first side, `redo` draws it again along the path in its block's
+    /// coordinates; it goes with its last side.
+    pub(super) fn follow(
+        &mut self,
+        s: &mut Session,
+        mut path: Vec<Vec2>,
+        add: impl FnOnce(&mut Session, Vec<Vec2>) -> Result<Handle>,
+        redo: impl FnOnce(&mut Session, Handle, Vec<Vec2>) -> Result<()>,
+    ) -> Result<()> {
+        let now = self.current(s);
+        let Some(at) = path.first().copied().filter(|_| path.len() > 1) else {
+            if let Some(h) = now {
+                s.doc_mut()?.remove_entity(h);
+            }
+            self.0 = None;
+            return Ok(());
+        };
+        let Some(h) = now else {
+            self.0 = Some(add(s, path)?);
+            return Ok(());
+        };
+        path.iter_mut().for_each(|p| *p -= at);
+        redo(s, h, path)?;
+        s.doc_mut()?.move_insert_to(h, at).map_err(doc_err)?;
+        Ok(())
+    }
+}
+
 /// Adds a ceiling at the height chosen for the rooms below, unless its own was `typed`; the rooms take the ceiling's.
 fn add_ceiling(s: &mut Session, mut p: CeilingParams, typed: bool) -> Result<(Handle, cadcraft_doc::TileCount)> {
     if !typed && let Some(h) = super::ceilingheight::chosen_under(s, &p.outline)? {

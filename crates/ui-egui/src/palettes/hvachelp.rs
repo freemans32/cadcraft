@@ -428,7 +428,7 @@ const HELPS: &[Help] = &[
             "Choose a ready model, then change what you like: the picture, the plan and the takeoff follow.",
             "Alone: click one side of the way, the other side, then the side the gate opens to.",
             "In a fence: one click on the fence. The gate takes its look, or keeps its own if you ask for it.",
-            "In Properties everything can be changed afterwards; the grips set the width, the direction and the side it opens on.",
+            "In Properties everything can be changed afterwards; the grips move it, along its fence when it is in one, and set its width and the side it opens on.",
             "The foundations, the strength of the motor and the safety of a motorised gate are not checked: see with the maker.",
         ],
         figures: &[("", fence)],
