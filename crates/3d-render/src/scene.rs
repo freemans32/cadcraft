@@ -1308,6 +1308,8 @@ impl Scene {
         } else if self.whole(d, e, &world, k, mm, looks) {
         } else if let Some(f) = cadcraft_doc::fence_of(e) {
             self.fence(&f, &world, k, h, mm);
+        } else if let Some(g) = cadcraft_doc::gate_of(e) {
+            self.gate(&g.build(), &g.spec, &world, h, mm);
         } else if let Some(st) = stair_of(e) {
             self.metalwork(&st.metalwork(), st.units, &world, (k, h));
         } else if let Some(r) = cadcraft_doc::rack_of(e) {

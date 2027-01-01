@@ -1822,3 +1822,27 @@ fn a_fence_stands_to_its_height() {
     let (low, high) = Scene::of_model(&d).bounds().unwrap();
     assert!(high.z - low.z >= 1800.0 && high.x - low.x >= 6000.0, "{low:?} {high:?}");
 }
+
+#[test]
+fn a_gate_alone_stands_to_its_height() {
+    use cadcraft_doc::{GateParams, GateSpec, HvacUnits};
+    let mut d = Drawing::new_metric();
+    let spec = GateSpec { width_mm: 3500.0, height_mm: 1600.0, ..GateSpec::default() };
+    let g = GateParams::new("G1", spec, HvacUnits::of(&d));
+    d.add_gate(&Space::Model, Common::default(), &g, Vec2::ZERO, 0.0).unwrap();
+    let (low, high) = Scene::of_model(&d).bounds().unwrap();
+    assert!(high.z - low.z >= 1600.0 && high.x - low.x >= 3500.0, "{low:?} {high:?}");
+}
+
+#[test]
+fn a_raised_fence_is_raised_once() {
+    use cadcraft_doc::{FenceParams, HvacUnits};
+    let tall = |elevation: f64| {
+        let mut d = Drawing::new_metric();
+        let mut f = FenceParams::new("C1", vec![Vec2::ZERO, Vec2::new(6000.0, 0.0)], HvacUnits::of(&d));
+        f.elevation_mm = elevation;
+        d.add_fence(&Space::Model, Common::default(), f).unwrap();
+        Scene::of_model(&d).bounds().unwrap().1.z
+    };
+    assert!((tall(1000.0) - tall(0.0) - 1000.0).abs() < 1.0);
+}
