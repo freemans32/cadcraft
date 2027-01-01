@@ -375,6 +375,13 @@ impl RoofParams {
         (0..terms.len()).map(share).collect()
     }
 
+    /// Its slopes as they are in space, overhangs included: millimetres, from the origin of its block and the floor.
+    pub fn slopes(&self) -> Vec<Vec<cadcraft_geom::Vec3>> {
+        let k = self.units.mm_per_unit;
+        let shares = self.shares(&self.eaves_outline());
+        shares.iter().zip(self.height_terms()).map(|(s, t)| s.iter().map(|p| (*p * k).to3(t.0.dot(*p) + t.1)).collect()).collect()
+    }
+
     /// The ridge and the hips: the two slopes each is between, and its ends.
     fn creases(&self, outline: &[Vec2]) -> Vec<(usize, usize, Vec2, Vec2)> {
         let terms = self.height_terms();

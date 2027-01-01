@@ -17,8 +17,8 @@ const CMD: &str = "roofframeedit";
 const FIRE: [(&str, &str); 3] = [("0", "None"), ("15", "15 min"), ("30", "30 min")];
 
 /// The study of the frame shown, worked out again only when the frame changes.
-fn study(ui: &egui::Ui, f: &FrameParams) -> Option<FrameStudy> {
-    let id = egui::Id::unique("palette_frame_study");
+pub(super) fn study(ui: &egui::Ui, f: &FrameParams, example: bool) -> Option<FrameStudy> {
+    let id = egui::Id::unique(("palette_frame_study", example));
     type Kept = std::sync::Arc<(FrameParams, Option<FrameStudy>)>;
     if let Some(k) = ui.data(|m| m.get_temp::<Kept>(id)).filter(|k| k.0 == *f) {
         return k.1.clone();
@@ -46,6 +46,10 @@ fn section_row(ui: &mut egui::Ui, ids: &[String], f: &FrameParams, st: Option<&F
     let now = f.section(part).name();
     let set = |v: Value| Some((CMD, json!({ "handles": ids, "sections": { part.id(): v } })));
     prop_row(ui, f.part_label(part), |ui| {
+        // Those of the next frame are chosen for its own size.
+        if ids.is_empty() {
+            return read_only(ui, &now);
+        }
         if let Some(t) = edit_field(ui, ui.scope_id().with(("frame_section", part.id(), ids)), now.clone()) {
             let t = t.trim();
             if t.is_empty() {
@@ -95,13 +99,17 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     let ids = ids.as_slice();
     let mut action: Action = None;
     let a = &mut action;
-    let st = study(ui, f);
+    let st = study(ui, f, sel.is_empty());
     let steel = f.model.steel();
     let mut number =
         |ui: &mut egui::Ui, (label, key): (&str, &str), v: f64, a: &mut Action| elec_number(ui, (CMD, label, key, false), ids, vec![Some(v)], bad, a);
 
     group(ui, "Roof Frame");
-    elec_text(ui, CMD, "Tag", "name", ids, vec![f.name.clone()], a);
+    if sel.is_empty() {
+        note(ui, crate::tl!("The span and the length are an example: the frame takes those of what you click.").into(), false);
+    } else {
+        elec_text(ui, CMD, "Tag", "name", ids, vec![f.name.clone()], a);
+    }
     pick_row(ui, (CMD, "Shape", "model"), ids, f.model.label(), FrameModel::ALL, a);
     number(ui, ("Span between the walls (mm)", "span"), f.span_mm, a);
     number(ui, ("Length along the ridge (mm)", "length"), f.length_mm, a);
@@ -118,13 +126,13 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
     if f.model == FrameModel::Traditional {
         tick_row(ui, (CMD, "Four slopes", "hipped"), ids, f.hipped, a);
     }
-    if f.model.takes_valley() && !f.hipped {
+    if !sel.is_empty() && f.model.takes_valley() && !f.hipped {
         pick_row(ui, (CMD, "Runs onto the next roof", "valley"), ids, f.valley.label(), FrameValley::ALL, a);
         if f.valley != FrameValley::None {
             pitch_row(ui, (CMD, "Slope of that roof", "valleyPitch"), ids, (f.valley_pitch_deg.unwrap_or(f.pitch_deg), f.pitch_unit), a);
         }
     }
-    if f.model.takes_valley() {
+    if !sel.is_empty() && f.model.takes_valley() {
         number(ui, ("Span of the wing it carries (mm, 0: none)", "wingSpan"), f.wing.map_or(0.0, |w| w.span_mm), a);
         if let Some(w) = f.wing {
             pitch_row(ui, (CMD, "Slope of that wing", "wingPitch"), ids, (w.pitch_deg, f.pitch_unit), a);
@@ -132,7 +140,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
         }
     }
     number(ui, ("Largest truss spacing (mm)", "spacing"), f.spacing_mm, a);
-    places_row(ui, ids, f, a);
+    if !sel.is_empty() {
+        places_row(ui, ids, f, a);
+    }
     if !f.model.trussed() {
         number(ui, ("Purlins on each slope", "purlins"), f64::from(f.purlins), a);
     }
@@ -235,6 +245,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FrameParams, bad: &
             );
             note(ui, if j.ok { text } else { format!("⚠ {text}") }, !j.ok);
         }
+    }
+    if sel.is_empty() {
+        return action;
     }
     ui.add_space(4.0);
     if ui.button(crate::tl!("Calculation note...")).clicked() {

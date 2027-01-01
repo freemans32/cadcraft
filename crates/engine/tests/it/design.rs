@@ -1030,6 +1030,75 @@ fn the_next_fence_and_railing_are_what_was_set_up() {
     assert_eq!((r.style.fill.id(), r.height_mm, r.post_mm, r.rise_mm), ("glass", 1100.0, 50.0, 300.0));
 }
 
+/// What a window sets is what is drawn next by hand, and what cannot be is refused and changes nothing.
+#[test]
+fn the_other_tools_draw_what_was_set_up() {
+    let mut s = metric();
+    for (id, p) in [
+        ("roofsetup", json!({"kind": "hip", "pitch": "50%"})),
+        ("roofframesetup", json!({"spacing": 900})),
+        ("platformsetup", json!({"support": "ballast", "height": 1400})),
+        ("walkwaysetup", json!({"width": 1100})),
+        ("walkwayaccesssetup", json!({"kind": "ladder"})),
+        ("ceilingsetup", json!({"ceilingKind": "furring", "board": "fire", "elevation": 2.4})),
+        ("soffitsetup", json!({"soffitKind": "aluminium"})),
+        ("ceilingcasingsetup", json!({"drop": 300})),
+        ("ceilinghatchsetup", json!({"size": 500})),
+        ("curtainsetup", json!({"height": 3200, "panels": [{"row": 1, "fill": "solid"}, {"bay": 2, "fill": "door"}]})),
+        ("railsupportsetup", json!({"mount": "floor", "levels": 2})),
+    ] {
+        s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+    let was = (s.last_used.design.clone(), s.last_used.rack.clone());
+    for (id, p) in [
+        ("roofsetup", json!({"pitch": 89.9})),
+        ("roofframesetup", json!({"spacing": -5})),
+        ("platformsetup", json!({"height": 1e9})),
+        ("crossoversetup", json!({"width": 1})),
+        ("walkwayaccesssetup", json!({"width": 1e9})),
+        ("ceilingsetup", json!({"tile": "1x1"})),
+        ("ceilingsetup", json!({"insulationThickness": 1e9})),
+        ("soffitsetup", json!({"soffitBoard": 1e9})),
+        ("ceilingcasingsetup", json!({"gap": 60, "drop": 1e9})),
+        ("ceilinghatchsetup", json!({"size": 1})),
+        ("curtainsetup", json!({"height": 1})),
+        ("railsupportsetup", json!({"levels": 9})),
+    ] {
+        assert!(s.execute(id, &p).is_err(), "{id} {p}");
+    }
+    assert!((s.last_used.design.clone(), s.last_used.rack.clone()) == was);
+    for typed in [
+        &["roofadd", "0,0", "9000,0", "9000,6000", "0,6000", ""][..],
+        &["platformadd", "20000,0", "24000,0", "24000,3000", "20000,3000", ""],
+        &["ceilingadd", "0,10000", "4000,10000", "4000,13000", "0,13000", ""],
+        &["soffitadd", "0,20000", "4000,20000", "4000,21000", "0,21000", ""],
+        &["ceilinghatch", "1000,11000", ""],
+        &["ceilingcasing", "points", "2000,10000", "3000,10000", "3000,13000", "2000,13000", "", ""],
+        &["curtainadd", "0,30000", "18000,30000", ""],
+        &["railsupportadd", "0,40000", "6000,40000"],
+    ] {
+        for t in typed {
+            s.cmdline(t).unwrap();
+        }
+        assert!(s.running.is_none(), "{typed:?}: {}", s.prompt_text());
+    }
+    let d = s.doc().unwrap();
+    let roof = d.model.iter().find_map(|e| cadcraft_doc::roof_of(e)).unwrap();
+    assert!(roof.kind == cadcraft_doc::RoofKind::Hip && (roof.pitch_deg - 0.5f64.atan().to_degrees()).abs() < 1e-6);
+    let platform = d.model.iter().find_map(|e| cadcraft_doc::walk_of(e)).unwrap();
+    assert_eq!((platform.support.id(), platform.height_mm), ("ballast", 1400.0));
+    let ceilings: Vec<_> = d.model.iter().filter_map(|e| cadcraft_doc::ceiling_of(e)).collect();
+    let (ceiling, soffit) = (ceilings[0].build.as_ref().unwrap(), ceilings[1].lining.as_ref().unwrap());
+    assert_eq!((ceiling.board.id(), soffit.kind.id(), ceilings[0].elevation_mm), ("fire", "aluminium", 2400.0));
+    assert_eq!((ceiling.hatches[0].size_mm, ceiling.drops[0].drop_mm), (500.0, 300.0));
+    // A façade longer than the one of the picture goes on the same: solid at its foot, and one door only.
+    let w = d.model.iter().find_map(|e| cadcraft_doc::curtain_of(e)).unwrap();
+    let foot: Vec<_> = w.build().panels.iter().filter(|p| p.row == 0).map(|p| p.fill.id()).collect();
+    assert!(foot.len() > 6 && foot.iter().enumerate().all(|(k, f)| *f == if k == 1 { "door" } else { "solid" }), "{foot:?}");
+    let rack = d.model.iter().find_map(|e| cadcraft_doc::rack_of(e)).unwrap();
+    assert_eq!((rack.mount.id(), rack.levels, rack.elevation_mm), ("floor", 2, 0.0));
+}
+
 /// The tools that make their object at the end: the sides already placed are found too, and the click back on the start closes.
 #[test]
 fn the_outline_being_drawn_is_snapped_to_and_closed_by_a_click_on_its_start() {

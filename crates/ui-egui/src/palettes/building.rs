@@ -738,7 +738,9 @@ fn hvac(app: &mut CadApp, ui: &mut egui::Ui) {
             d.remove_temp::<crate::sections::Sections>(sections_id())
         })
         .unwrap_or_default();
-    hvachelp::show(ui.ctx());
+    if !super::toolwindow::show_asked(app, ui.ctx()) {
+        hvachelp::show(ui.ctx());
+    }
     app.equipment_picks = picks;
     if let Some(kind) = terminal {
         // The type clicked becomes AIRTERMINALADD's, at the smallest size for the flow.

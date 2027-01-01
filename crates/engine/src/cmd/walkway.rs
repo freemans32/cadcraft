@@ -46,21 +46,31 @@ pub fn specs() -> Vec<CommandSpec> {
                 settings_doc!(),
                 "} → {handle, height (mm), areaM2, warnings}",
             ))
-            .interactive(|_| Ok(Box::new(WalkAddM::new(WalkKind::Crossover)))),
+            .interactive(|s| Ok(Box::new(WalkAddM::new(s, WalkKind::Crossover)))),
         CommandSpec::new("walkwayadd", "Walkway", |s, p| run_add(s, p, "walkwayadd", WalkKind::Walkway))
             .menu(&["Draw", "Architecture", "Walkway"])
             .params(concat!("{points (2 or more: the middle line; with outline: true, 3 or more: the outline of its floor), ", settings_doc!(), "} → {handle, height (mm), areaM2, warnings}"))
-            .interactive(|s| Ok(Box::new(WalkAddM { middle: s.last_used.walk_middle, ..WalkAddM::new(WalkKind::Walkway) }))),
+            .interactive(|s| Ok(Box::new(WalkAddM { middle: s.last_used.walk_middle, ..WalkAddM::new(s, WalkKind::Walkway) }))),
         CommandSpec::new("platformadd", "Platform", |s, p| run_add(s, p, "platformadd", WalkKind::Platform))
             .menu(&["Draw", "Architecture", "Platform"])
             .params(concat!("{points (3 or more: its outline) | unit (the handle of an equipment: in front of it, on the side of at? ([x, y])), ", settings_doc!(), "} → {handle, height (mm), areaM2, warnings}"))
-            .interactive(|_| Ok(Box::new(WalkAddM::new(WalkKind::Platform)))),
+            .interactive(|s| Ok(Box::new(WalkAddM::new(s, WalkKind::Platform)))),
         CommandSpec::new("walkwayedit", "Edit Walkway", run_edit)
             .params(concat!("{handle | handles, model? (the name of one kept, or what WALKWAYMODEL gave: everything but its place, its size and its ways up), ", settings_doc!(), "} → {changed}")),
         CommandSpec::new("walkwayaccess", "Walkway Access", run_access)
             .menu(&["Draw", "Architecture", "Walkway Access"])
             .params("{at ([x, y]: near the edge), kind? (stair by default), handle? (the walkway; else the nearest), width? (mm), slope? (degrees)} → {handle, edge, accesses}")
-            .interactive(|_| Ok(Box::new(AccessM { kind: AccessKind::Stair, asking: false }))),
+            .interactive(|s| Ok(Box::new(AccessM { last: s.last_used.design.access.clone(), asking: false }))),
+        CommandSpec::new("walkwaysetup", "Walkway Settings", |s, p| run_setup(s, p, "walkwaysetup", WalkKind::Walkway))
+            .params(concat!("{model? (the name of one kept), ", settings_doc!(), "}: what the next walkway drawn by hand is → {warnings}")),
+        CommandSpec::new("crossoversetup", "Crossover Settings", |s, p| run_setup(s, p, "crossoversetup", WalkKind::Crossover))
+            .params(concat!("{model? (the name of one kept), ", settings_doc!(), "}: what the next crossover drawn by hand is; over a run, its height comes from it → {warnings}")),
+        CommandSpec::new("platformsetup", "Platform Settings", |s, p| run_setup(s, p, "platformsetup", WalkKind::Platform))
+            .params(concat!("{model? (the name of one kept), ", settings_doc!(), "}: what the next platform drawn by hand is → {warnings}")),
+        CommandSpec::new("walkwayaccesssetup", "Walkway Access Settings", run_access_setup).params(
+            "{kind? (stair|ladder|cagedLadder|ramp|gate|sliding|chain|open), width? (mm), slope? (degrees), riserMax?, foot? (mm), flip?, stair? ({what STAIRADD takes for its make})}: what the next \
+             way up put by hand is → {}",
+        ),
         CommandSpec::new("walkwaymodel", "Walkway Model", run_model).params(
             "{handle, name? (keeps them under this name for every drawing)} → {model}: its settings, to give to WALKWAYEDIT | {name, forget: true} | {list: true} → {models}",
         ),
@@ -286,18 +296,82 @@ fn add(s: &mut Session, w: WalkParams) -> Result<Handle> {
     s.doc_mut()?.add_walkway(&space, common, w).map_err(doc_err)
 }
 
-fn fresh(s: &Session, kind: WalkKind, path: Vec<Vec2>) -> Result<WalkParams> {
+/// The next walkway of `kind`, mm, over an example of its path; a crossover goes over a duct.
+pub(super) fn sample(kind: WalkKind) -> WalkParams {
+    let path = match kind {
+        WalkKind::Crossover => vec![Vec2::ZERO, Vec2::new(1100.0, 0.0)],
+        WalkKind::Walkway => super::design::sample_path(4000.0, 2500.0),
+        WalkKind::Platform => [(0.0, 0.0), (3000.0, 0.0), (3000.0, 1800.0), (0.0, 1800.0)].map(|(x, y)| Vec2::new(x, y)).to_vec(),
+    };
+    let mut w = WalkParams::new("PA", kind, path, HvacUnits::default());
+    if kind == WalkKind::Crossover {
+        w.over_mm = Some(500.0);
+        w.height_mm = w.height_over(500.0, CLEAR_OVER_MM);
+    }
+    w
+}
+
+fn setup_of(s: &mut Session, kind: WalkKind) -> &mut WalkParams {
+    let d = &mut s.last_used.design;
+    match kind {
+        WalkKind::Walkway => &mut d.walkway,
+        WalkKind::Crossover => &mut d.crossover,
+        WalkKind::Platform => &mut d.platform,
+    }
+}
+
+fn run_setup(s: &mut Session, p: &Value, cmd: &'static str, kind: WalkKind) -> Result<Value> {
+    let mut w = setup_of(s, kind).clone();
+    if let Some(n) = str_param(p, "model") {
+        w = like(&kept(s, n).ok_or_else(|| bad(cmd, "no model has that name"))?.1, w);
+    }
+    change(cmd, p, &mut w)?;
+    // Its example stays what it is.
+    (w.kind, w.outlined) = (kind, false);
+    w.validate().map_err(doc_err)?;
+    let warnings = w.warnings();
+    *setup_of(s, kind) = w;
+    Ok(json!({ "warnings": warnings }))
+}
+
+fn run_access_setup(s: &mut Session, p: &Value) -> Result<Value> {
+    let a = change_access("walkwayaccesssetup", p, s.last_used.design.access.clone())?;
+    WalkParams { accesses: vec![a.clone()], ..sample(WalkKind::Platform) }.validate().map_err(doc_err)?;
+    s.last_used.design.access = a;
+    Ok(json!({}))
+}
+
+/// A walkway along `path`, made as `last` is when it is drawn by hand.
+fn fresh(s: &Session, kind: WalkKind, path: Vec<Vec2>, last: Option<&WalkParams>) -> Result<WalkParams> {
     let name = next_name(s, "PA", |e| walk_of(e).is_some())?;
-    Ok(WalkParams::new(&name, kind, path, HvacUnits::of(s.doc()?)))
+    let w = WalkParams::new(&name, kind, path, HvacUnits::of(s.doc()?));
+    let Some(last) = last else { return Ok(w) };
+    let mut w = WalkParams {
+        name: w.name,
+        path: w.path,
+        units: w.units,
+        over_mm: None,
+        widths_mm: Vec::new(),
+        rises_mm: Vec::new(),
+        supports_at_mm: Vec::new(),
+        holes: Vec::new(),
+        ..last.clone()
+    };
+    // What was said of an edge it does not have is left out.
+    let (_, names) = w.edges();
+    let there = |edge: &str| names.iter().any(|n| n.eq_ignore_ascii_case(edge));
+    w.accesses.retain(|a| there(&a.edge));
+    w.sides.retain(|a| there(&a.edge));
+    Ok(w)
 }
 
 /// The path square over run `h` where it passes nearest `at`, and the crossover high enough for it.
-fn over_run(s: &Session, h: Handle, at: Vec2) -> Result<WalkParams> {
+fn over_run(s: &Session, h: Handle, at: Vec2, last: Option<&WalkParams>) -> Result<WalkParams> {
     let d = s.doc()?;
     let c = d.crossed_run(h, at).ok_or_else(|| other("Select a duct, a pipe or a cable tray."))?;
     let k = HvacUnits::of(d).mm_per_unit;
     let half = c.along.perp() * ((c.width_mm / 2.0 + CLEAR_SIDE_MM) / k);
-    let mut w = fresh(s, WalkKind::Crossover, vec![c.at - half, c.at + half])?;
+    let mut w = fresh(s, WalkKind::Crossover, vec![c.at - half, c.at + half], last)?;
     // A run that does not give its altitude lies on the floor.
     w.elevation_mm = c.top_mm.map_or(0.0, |t| d.floor_under(h, c.at, t - c.high_mm));
     let top = c.top_mm.map_or(c.high_mm, |t| t - w.elevation_mm);
@@ -307,7 +381,7 @@ fn over_run(s: &Session, h: Handle, at: Vec2) -> Result<WalkParams> {
 }
 
 /// The platform in front of the side of unit `h` that faces `at`, at the height of its foot; open on the side of the unit, its stair on the other.
-fn before_unit(s: &Session, h: Handle, at: Vec2) -> Result<WalkParams> {
+fn before_unit(s: &Session, h: Handle, at: Vec2, last: Option<&WalkParams>) -> Result<WalkParams> {
     let d = s.doc()?;
     let (size, low) = d.laid_unit(h).ok_or_else(|| other("Select a unit."))?;
     let k = HvacUnits::of(d).mm_per_unit;
@@ -329,9 +403,11 @@ fn before_unit(s: &Session, h: Handle, at: Vec2) -> Result<WalkParams> {
         path.swap(0, 1);
         path.swap(2, 3);
     }
-    let mut w = fresh(s, WalkKind::Platform, path)?;
-    w.sides = vec![WalkSide { edge: "side1".into(), on: false, fill: None, height_mm: None }];
-    w.accesses = vec![WalkAccess::new(AccessKind::Stair, "side3")];
+    let mut w = fresh(s, WalkKind::Platform, path, last)?;
+    w.sides.retain(|x| x.edge != "side1");
+    w.sides.push(WalkSide { edge: "side1".into(), on: false, fill: None, height_mm: None });
+    // The unit is along its first side: what goes up there goes up in front.
+    w.accesses.iter_mut().filter(|a| a.edge == "side1").for_each(|a| a.edge = "side3".into());
     w.elevation_mm = d.floor_under(h, at, low);
     w.height_mm = (low - w.elevation_mm).max(UNIT_LEAST_MM);
     Ok(w)
@@ -369,12 +445,12 @@ fn run_add(s: &mut Session, p: &Value, cmd: &'static str, kind: WalkKind) -> Res
         Some(h) => {
             let h = Handle::parse_hex(h).ok_or_else(|| bad(cmd, "`over` is not a handle"))?;
             let at = super::point_param(p, "at").or_else(|| s.doc().ok()?.crossed_run(h, Vec2::ZERO).map(|c| c.at)).unwrap_or(Vec2::ZERO);
-            over_run(s, h, at)?
+            over_run(s, h, at, None)?
         }
         None if kind == WalkKind::Platform && str_param(p, "unit").is_some() => {
             let h = str_param(p, "unit").and_then(Handle::parse_hex).ok_or_else(|| bad(cmd, "`unit` is not a handle"))?;
             let at = super::point_param(p, "at").or_else(|| s.doc().ok()?.world_point(h, Vec2::new(0.0, -1.0))).unwrap_or(Vec2::ZERO);
-            before_unit(s, h, at)?
+            before_unit(s, h, at, None)?
         }
         None => {
             let raw = list(cmd, p, "points")?.ok_or_else(|| bad(cmd, "`points` is required"))?;
@@ -384,7 +460,7 @@ fn run_add(s: &mut Session, p: &Value, cmd: &'static str, kind: WalkKind) -> Res
             if outline || kind == WalkKind::Platform {
                 open_ring(&mut path);
             }
-            drawn(s, kind, path, outline)?
+            drawn(s, kind, path, outline, None)?
         }
     };
     let mut said = p.clone();
@@ -404,9 +480,23 @@ fn run_add(s: &mut Session, p: &Value, cmd: &'static str, kind: WalkKind) -> Res
 }
 
 /// What is drawn by `path`, the outline of its floor when `outline` says so.
-fn drawn(s: &Session, kind: WalkKind, path: Vec<Vec2>, outline: bool) -> Result<WalkParams> {
-    let w = fresh(s, kind, path)?;
-    Ok(if outline && kind != WalkKind::Platform { w.outlined() } else { w })
+fn drawn(s: &Session, kind: WalkKind, path: Vec<Vec2>, outline: bool, last: Option<&WalkParams>) -> Result<WalkParams> {
+    let w = fresh(s, kind, path, last)?;
+    if !outline || kind == WalkKind::Platform {
+        return Ok(w);
+    }
+    // What went up at its other end goes to the shortest edge left.
+    let far: Vec<bool> = w.accesses.iter().map(|a| a.edge == "end").collect();
+    let mut w = w.outlined();
+    let (ring, names) = w.edges();
+    let long = |e: usize| ring[e].xy().dist(ring[(e + 1) % ring.len()].xy());
+    let near = w.accesses.first().map(|a| a.edge.clone());
+    let other = (0..ring.len()).filter(|e| Some(&names[*e]) != near.as_ref()).min_by(|a, b| long(*a).total_cmp(&long(*b)));
+    if let Some(e) = other {
+        w.accesses.iter_mut().zip(far).filter(|(_, far)| *far).for_each(|(a, _)| a.edge.clone_from(&names[e]));
+    }
+    w.sides.clear();
+    Ok(w)
 }
 
 /// An outline does not repeat its first point.
@@ -568,6 +658,7 @@ enum Ask {
 
 struct WalkAddM {
     kind: WalkKind,
+    last: WalkParams,
     pts: Vec<Vec2>,
     height_mm: Option<f64>,
     width_mm: Option<f64>,
@@ -581,8 +672,24 @@ struct WalkAddM {
 }
 
 impl WalkAddM {
-    fn new(kind: WalkKind) -> Self {
-        WalkAddM { kind, pts: Vec::new(), height_mm: None, width_mm: None, free: false, unit: false, middle: false, ask: Ask::Point }
+    fn new(s: &Session, kind: WalkKind) -> Self {
+        let d = &s.last_used.design;
+        let last = match kind {
+            WalkKind::Walkway => &d.walkway,
+            WalkKind::Crossover => &d.crossover,
+            WalkKind::Platform => &d.platform,
+        };
+        WalkAddM {
+            kind,
+            last: last.clone(),
+            pts: Vec::new(),
+            height_mm: None,
+            width_mm: None,
+            free: false,
+            unit: false,
+            middle: false,
+            ask: Ask::Point,
+        }
     }
     /// A crossover waits for the run it goes over.
     fn wants_run(&self) -> bool {
@@ -632,10 +739,12 @@ impl Interactive for WalkAddM {
     fn prompt(&self, _s: &Session) -> Prompt {
         match self.ask {
             Ask::Height => {
-                return Prompt::new("Enter the height of the floor (mm)", Accept::NUMBER).default(format!("{:.0}", self.height_mm.unwrap_or(1000.0)));
+                return Prompt::new("Enter the height of the floor (mm)", Accept::NUMBER)
+                    .default(format!("{:.0}", self.height_mm.unwrap_or(self.last.height_mm)));
             }
             Ask::Width => {
-                return Prompt::new("Enter the width of the walkway (mm)", Accept::NUMBER).default(format!("{:.0}", self.width_mm.unwrap_or(800.0)));
+                return Prompt::new("Enter the width of the walkway (mm)", Accept::NUMBER)
+                    .default(format!("{:.0}", self.width_mm.unwrap_or(self.last.width_mm)));
             }
             Ask::Point => {}
         }
@@ -694,7 +803,7 @@ impl Interactive for WalkAddM {
             }
             Input::Point(p) if self.wants_run() => match run_at(s, p) {
                 Some(h) => {
-                    let w = over_run(s, h, p)?;
+                    let w = over_run(s, h, p, Some(&self.last))?;
                     self.finish(s, w)
                 }
                 None => {
@@ -704,7 +813,7 @@ impl Interactive for WalkAddM {
             },
             Input::Point(p) if self.unit => match unit_at(s, p) {
                 Some(h) => {
-                    let w = before_unit(s, h, p)?;
+                    let w = before_unit(s, h, p, Some(&self.last))?;
                     self.finish(s, w)
                 }
                 None => {
@@ -717,7 +826,7 @@ impl Interactive for WalkAddM {
                     self.pts.push(p);
                 }
                 if self.kind == WalkKind::Crossover && self.pts.len() == 2 {
-                    let w = fresh(s, self.kind, self.pts.clone())?;
+                    let w = fresh(s, self.kind, self.pts.clone(), Some(&self.last))?;
                     return self.finish(s, w);
                 }
                 Ok(Step::Continue)
@@ -727,7 +836,7 @@ impl Interactive for WalkAddM {
                 if self.outline() {
                     open_ring(&mut path);
                 }
-                let w = drawn(s, self.kind, path, self.outline())?;
+                let w = drawn(s, self.kind, path, self.outline(), Some(&self.last))?;
                 self.finish(s, w)
             }
             Input::Enter | Input::Cancel => Ok(Step::Cancel),
@@ -739,13 +848,13 @@ impl Interactive for WalkAddM {
             return Vec::new();
         }
         let w = if self.wants_run() {
-            run_at(s, c).and_then(|h| over_run(s, h, c).ok())
+            run_at(s, c).and_then(|h| over_run(s, h, c, Some(&self.last)).ok())
         } else if self.unit {
-            unit_at(s, c).and_then(|h| before_unit(s, h, c).ok())
+            unit_at(s, c).and_then(|h| before_unit(s, h, c, Some(&self.last)).ok())
         } else {
             let mut path = self.pts.clone();
             path.push(c);
-            drawn(s, self.kind, path, self.outline()).ok()
+            drawn(s, self.kind, path, self.outline(), Some(&self.last)).ok()
         };
         let Some(mut w) = w.map(|w| self.sized(w)) else { return Vec::new() };
         w.show_label = false;
@@ -764,7 +873,7 @@ impl Interactive for WalkAddM {
 }
 
 struct AccessM {
-    kind: AccessKind,
+    last: WalkAccess,
     asking: bool,
 }
 
@@ -792,14 +901,15 @@ impl Interactive for AccessM {
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         match i {
             Input::Keyword(t) | Input::Text(t) if self.asking => {
-                if let Some((_, k)) = KINDS.iter().find(|k| k.0.eq_ignore_ascii_case(t.trim())) {
-                    self.kind = *k;
+                let said = KINDS.iter().find(|k| k.0.eq_ignore_ascii_case(t.trim()));
+                if let Some((_, k)) = said.filter(|k| k.1 != self.last.kind) {
+                    self.last = WalkAccess::new(*k, "side1");
                 }
                 self.asking = false;
             }
             Input::Enter if self.asking => self.asking = false,
             Input::Keyword(k) if k == "Kind" => self.asking = true,
-            Input::Point(p) => match access_at(s, p, None, WalkAccess::new(self.kind, "start")) {
+            Input::Point(p) => match access_at(s, p, None, self.last.clone()) {
                 Ok(_) => return Ok(Step::Done),
                 Err(e) => s.echo(e.to_string()),
             },

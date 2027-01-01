@@ -13,3 +13,7 @@ Une façade sur un tracé (`CurtainParams`). `build()` place chaque montant, tra
 Dans « Garde-corps et métallerie » du métré de la structure : vitrages, panneaux pleins, portes, ouvrants et leurs quincailleries, montants, montants d'angle, traverses, traverses basse et haute, serreurs et capots, joints, cales, pattes de fixation. Longueurs et surfaces d'axe en axe : ni chutes ni jeux retirés. Deux joints par panneau (dedans, dehors), deux cales par panneau, deux pattes par montant : règles de comptage à nous, à ajuster selon la gamme.
 
 **Non vérifié** : épaisseur du verre, section des montants, vent, sécurité aux chutes. Pas de poids. Un angle qui n'est pas droit a un montant carré, pas une section biaise.
+
+## Fenêtre de réglage
+
+Le « i » de Mur-rideau ouvre une fenêtre : réglages à gauche ; à droite les modèles en images, l'objet en volume à tourner, son plan et le métré d'un petit exemple. Le bouton du bas lance l'outil avec ces réglages, gardés pour les suivants. Sans la fenêtre : `CURTAINSETUP`. Une façade plus longue que l'exemple continue comme son dernier module sans porte.

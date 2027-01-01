@@ -51,6 +51,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{handle, path (the .xlsx file to write), lang?: fr|en} → {path}: the sections, the assumptions, the joints and the timber of the frame"),
         CommandSpec::new("roofframecover", "Lay the Roof on the Frame", run_cover)
             .params("{handle} → {roofs}: the roofs over the frame take its slope and lie on its rafters"),
+        CommandSpec::new("roofframesetup", "Roof Frame Settings", run_setup)
+            .params("{the settings of roofframeedit; span and length are those of its example}: what the next roof frame is → {study}: that of the example"),
     ]
 }
 
@@ -269,6 +271,33 @@ impl Place {
 }
 
 /// The settings a new frame starts from: those of the last one, else what the drawing knows of its site.
+/// The next frame, over an example of its size: the last one drawn or set up, else a traditional one on the site of the heat load.
+pub fn frame_sample(s: &Session) -> FrameParams {
+    s.last_used.frame.clone().unwrap_or_else(|| {
+        let mut f = FrameParams::new("CH", 8000.0, 10_000.0, HvacUnits::default());
+        on_site(s, &mut f);
+        // A frame that cannot be worked out says so in its study.
+        let _ = f.choose_sections();
+        f
+    })
+}
+
+/// Gives `f` the site of the heat load of the drawing, when it has one.
+fn on_site(s: &Session, f: &mut FrameParams) {
+    let Ok(d) = s.doc() else { return };
+    let Some((code, (snow, wind))) = d.heat_load.department.as_deref().and_then(|c| Some((c, frame_climate(c)?))) else { return };
+    (f.department, f.snow_zone, f.wind_region) = (Some(code.to_string()), snow, wind);
+    f.altitude_m = d.heat_load.altitude_m.clamp(0.0, 2000.0);
+}
+
+fn run_setup(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut f = frame_sample(s);
+    let st = change("roofframesetup", p, &mut f)?;
+    let study = study_json(&f, &st);
+    s.last_used.frame = Some(f);
+    Ok(json!({ "study": study }))
+}
+
 fn fresh(s: &Session, place: &Place) -> Result<FrameParams> {
     let d = s.doc()?;
     let units = HvacUnits::of(d);
@@ -277,10 +306,11 @@ fn fresh(s: &Session, place: &Place) -> Result<FrameParams> {
     let mut f = FrameParams::new(&name, place.span * k, place.length * k, units);
     if let Some(last) = &s.last_used.frame {
         f = FrameParams { name, span_mm: f.span_mm, length_mm: f.length_mm, units, trusses_at_mm: Vec::new(), by_hand: Vec::new(), ..last.clone() };
-        (f.hipped, f.valley, f.wing) = (false, FrameValley::None, None);
-    } else if let Some((code, (snow, wind))) = d.heat_load.department.as_deref().and_then(|c| Some((c, frame_climate(c)?))) {
-        (f.department, f.snow_zone, f.wind_region) = (Some(code.to_string()), snow, wind);
-        f.altitude_m = d.heat_load.altitude_m.clamp(0.0, 2000.0);
+        // Four slopes need a length the building may not have.
+        f.hipped = f.hipped && f.length_mm >= f.span_mm + 1000.0;
+        (f.valley, f.wing) = (FrameValley::None, None);
+    } else {
+        on_site(s, &mut f);
     }
     let corners = [place.at, place.at + place.way * place.length].into_iter().flat_map(|p| [p, p + place.way.perp() * place.span]);
     let [a, b, c, e] = corners.collect::<Vec<_>>()[..] else { return Ok(f) };

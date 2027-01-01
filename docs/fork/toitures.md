@@ -55,3 +55,7 @@ Le toit est un `IfcRoof` ; gouttières et descentes (`IfcPipeSegment`), planches
 `crates/doc/src/ventilation/roof_edge.rs` : `RoofTrim` (réglages, dans `RoofParams::trim`), `RoofParams::works()` (toutes les pièces en millimètres, lues par le plan, la coupe et le métré), `gutter_profile()`. Calque du plan : `A-ROOF-GUTR`.
 
 Pas encore fait : les lucarnes.
+
+## Fenêtre de réglage
+
+Le « i » de Toit ouvre une fenêtre : réglages à gauche ; à droite les modèles en images, l'objet en volume à tourner, son plan et le métré d'un petit exemple. Le bouton du bas lance l'outil avec ces réglages, gardés pour les suivants. Sans la fenêtre : `ROOFSETUP`.

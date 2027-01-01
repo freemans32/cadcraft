@@ -40,3 +40,7 @@ Métré CVC, tableau « Rails et équerres » : rail (coupes, mètres, kg), tige
 ## Pour la 3D
 
 `RackParams::build()` : barres et platines (`Metalwork`), `corners` (équerres : l'angle, le sens, la longueur, les trous), `caps` (capuchons). `metalwork()` donne tout en barres simples. IFC : `IfcElementAssembly`.
+
+## Fenêtre de réglage
+
+Le « i » de Support en rail ouvre une fenêtre : réglages à gauche ; à droite les modèles en images, l'objet en volume à tourner, son plan et le métré d'un petit exemple. Le bouton du bas lance l'outil avec ces réglages, gardés pour les suivants. Sans la fenêtre : `RAILSUPPORTSETUP`.

@@ -37,3 +37,7 @@ Entraxe de 60 cm par défaut, 75 au plus ; 4 cm de béton sur hourdis, 5 sur pol
 ## Dans le code
 
 `doc/ventilation/ceiling_build.rs` (`CeilingParams::works()` : toutes les pièces, lues par le plan, la coupe, le métré et la 3D ; `study()` : charges et avertissements ; `Drawing::above_ceiling`), `doc/ventilation/slab_joists.rs`, `engine/cmd/ceiling.rs` (`after_command` : relecture).
+
+## Fenêtre de réglage
+
+Le « i » de Plafond, Sous-face, Caisson ou Trappe ouvre une fenêtre : réglages à gauche ; à droite les modèles en images, l'objet en volume à tourner, son plan et le métré d'un petit exemple. Le bouton du bas lance l'outil avec ces réglages, gardés pour les suivants. Sans la fenêtre : `CEILINGSETUP`, `SOFFITSETUP`, `CEILINGCASINGSETUP`, `CEILINGHATCHSETUP`. La pente et ce qui porte le plafond se règlent une fois posé.

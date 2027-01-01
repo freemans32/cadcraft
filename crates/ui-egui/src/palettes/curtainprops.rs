@@ -34,7 +34,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], c: &CurtainParams, bad:
         });
     };
     group(ui, "Curtain Wall");
-    elec_text(ui, CMD, "Tag", "name", ids, vec![c.name.clone()], a);
+    if !ids.is_empty() {
+        elec_text(ui, CMD, "Tag", "name", ids, vec![c.name.clone()], a);
+    }
     number(ui, ("Height (mm)", "height"), c.height_mm, a);
     number(ui, ("Elevation (m)", "elevation"), c.elevation_mm / 1000.0, a);
     number(ui, ("Frame depth (mm)", "depth"), c.depth_mm, a);
@@ -50,12 +52,15 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], c: &CurtainParams, bad:
     list(ui, "Heights of the transoms (mm)", "transoms", &levels, a);
     panels(ui, ids, c, a);
 
-    let n = c.count();
-    lengths::shown(ui, "Length (m)", c.length_mm());
-    prop_row(ui, "Panels", |ui| read_only(ui, &n.panels.to_string()));
-    prop_row(ui, "Area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
-    prop_row(ui, "Glazed area (m²)", |ui| read_only(ui, &format!("{:.2}", n.glazed_m2)));
-    prop_row(ui, "Solid area (m²)", |ui| read_only(ui, &format!("{:.2}", n.solid_m2)));
+    // Before it is drawn, there is nothing to measure.
+    if !ids.is_empty() {
+        let n = c.count();
+        lengths::shown(ui, "Length (m)", c.length_mm());
+        prop_row(ui, "Panels", |ui| read_only(ui, &n.panels.to_string()));
+        prop_row(ui, "Area (m²)", |ui| read_only(ui, &format!("{:.2}", n.area_m2)));
+        prop_row(ui, "Glazed area (m²)", |ui| read_only(ui, &format!("{:.2}", n.glazed_m2)));
+        prop_row(ui, "Solid area (m²)", |ui| read_only(ui, &format!("{:.2}", n.solid_m2)));
+    }
     for t in c.warnings() {
         ui.label(egui::RichText::new(format!("⚠ {}", crate::i18n::t(t))).color(ui.visuals().warn_fg_color));
     }
@@ -67,8 +72,8 @@ fn sign(fill: CurtainFill) -> &'static str {
     match fill {
         CurtainFill::Glazed => "·",
         CurtainFill::Solid => "■",
-        CurtainFill::Window => "△",
-        CurtainFill::Door => "∩",
+        CurtainFill::Window => "∆",
+        CurtainFill::Door => "Π",
     }
 }
 
@@ -78,7 +83,7 @@ fn panels(ui: &mut egui::Ui, ids: &[String], c: &CurtainParams, a: &mut Action) 
         let built = c.build();
         let rows = c.levels().len() + 1;
         let bays = c.modules().len();
-        ui.label(crate::tl!("· glazed   ■ solid   △ opening light   ∩ door"));
+        ui.label(crate::tl!("· glazed   ■ solid   ∆ opening light   Π door"));
         egui::ScrollArea::horizontal().id_salt(("curtain_scroll", ids)).show(ui, |ui| {
             egui::Grid::new(("curtain_grid", ids)).spacing([2.0, 2.0]).show(ui, |ui| {
                 for row in (0..rows).rev() {

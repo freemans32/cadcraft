@@ -30,6 +30,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 "} → {handle, count, rail, carriesKg, loadKg, enough, unknown (runs on it whose weight is not known), warnings}",
             ))
             .interactive(|s| Ok(Box::new(RackAddM::new(s)))),
+        CommandSpec::new("railsupportsetup", "Rail Support Settings", run_setup)
+            .params(concat!("{", settings_doc!(), "}: what the next rail supports drawn by hand are → {rail, carriesKg, enough, warnings}")),
         CommandSpec::new("railsupportedit", "Edit Rail Support", run_edit)
             .params(concat!("{handle | handles, ", settings_doc!(), "} → {changed, unknown}")),
     ]
@@ -137,6 +139,30 @@ fn run_add(s: &mut Session, p: &Value) -> Result<Value> {
         "handle": h.hex(), "count": r.count, "rail": used.text(), "carriesKg": used.carries_kg, "loadKg": r.load_kg,
         "enough": used.enough, "unknown": unknown, "warnings": r.warnings(),
     }))
+}
+
+/// Three of the next rail supports, mm.
+pub fn rack_sample(s: &Session) -> RackParams {
+    let r = s.last_used.rack.clone().unwrap_or_else(|| RackParams::new("SR", HvacUnits::default()));
+    RackParams { count: 3, units: HvacUnits::default(), ..r }
+}
+
+fn run_setup(s: &mut Session, p: &Value) -> Result<Value> {
+    let mut r = rack_sample(s);
+    let was = r.mount;
+    change("railsupportsetup", p, &mut r)?;
+    if r.mount != was && p.get("elevation").is_none() {
+        r.elevation_mm = usual_elevation(&r);
+    }
+    r.validate().map_err(doc_err)?;
+    let (used, warnings) = (r.used(), r.warnings());
+    s.last_used.rack = Some(r);
+    Ok(json!({ "rail": used.text(), "carriesKg": used.carries_kg, "enough": used.enough, "warnings": warnings }))
+}
+
+/// A frame stands on the floor, the others are over the heads.
+fn usual_elevation(r: &RackParams) -> f64 {
+    if r.mount == RackMount::Floor { 0.0 } else { r.elevation_mm.max(2500.0) }
 }
 
 fn run_edit(s: &mut Session, p: &Value) -> Result<Value> {
@@ -253,8 +279,7 @@ impl Interactive for RackAddM {
                 if self.ask == Ask::Mount {
                     if let Some((_, m)) = MOUNTS.iter().find(|m| m.0.eq_ignore_ascii_case(t.trim())) {
                         self.r.mount = *m;
-                        // A frame stands on the floor, the others are over the heads.
-                        self.r.elevation_mm = if *m == RackMount::Floor { 0.0 } else { self.r.elevation_mm.max(2500.0) };
+                        self.r.elevation_mm = usual_elevation(&self.r);
                     }
                 } else {
                     let mut next = self.r.clone();
