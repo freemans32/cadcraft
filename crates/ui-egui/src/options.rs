@@ -21,6 +21,7 @@
 //! | `rightClickDuration` | how long the right button is held to open the menu while a command runs, 100–2000 ms (250) |
 //! | `rightClickDefault`, `rightClickEdit` | with the time-sensitive right-click off, a right-click with no command running and nothing (`Default`) or something (`Edit`) selected: `"menu"` (the shortcut menu, default) or `"repeat"` (enters what was typed, or repeats the last command) |
 //! | `rightClickCommand` | a right-click while a command runs, with the time-sensitive right-click off: `"menu"` (default), `"enter"`, or `"menuWithOptions"` (the menu when the prompt has options, else Enter) |
+//! | `modelLibrary`, `copyModels` | the folder the imported models are copied in (`""`: none), and whether they are |
 //! | `commandOptions` | how the options of a command are shown where the interface language has words for them: `"letters"` (the word and the letters to type, default), `"word"`, `"both"` (the English word and the other) or `"english"` |
 //! | `dockCommandLine` | the command line has a strip of its own below the drawing; `false`: it floats over the drawing (default) |
 //! | `systemCursor` | keep the system cursor visible over the drawing area |
@@ -336,6 +337,8 @@ struct UiChanges {
     hover_details: Option<bool>,
     dock_command_line: Option<bool>,
     option_words: Option<OptionWords>,
+    model_library: Option<String>,
+    copy_models: Option<bool>,
     right_click_hold_ms: Option<u32>,
     right_click_default: Option<IdleClick>,
     right_click_edit: Option<IdleClick>,
@@ -424,6 +427,8 @@ fn parse_ui(key: &str, v: &Value, c: &mut UiChanges) -> Result<bool, String> {
         "dimDefaults" => c.dim_defaults = Some(dim_map(key, v)?),
         "dockCommandLine" => c.dock_command_line = Some(v.as_bool().ok_or("dockCommandLine must be true or false")?),
         "commandOptions" => c.option_words = Some(OptionWords::parse(text()?).ok_or("commandOptions must be letters, word, both or english")?),
+        "modelLibrary" => c.model_library = Some(setting_text(key, v)?),
+        "copyModels" => c.copy_models = Some(v.as_bool().ok_or("copyModels must be true or false")?),
         "hoverDetails" => c.hover_details = Some(v.as_bool().ok_or("hoverDetails must be true or false")?),
         "rightClickDuration" => {
             let (lo, hi) = (f64::from(*RIGHT_CLICK_DURATIONS.start()), f64::from(*RIGHT_CLICK_DURATIONS.end()));
@@ -509,6 +514,8 @@ fn ui_json(app: &CadApp) -> Map<String, Value> {
     m.insert("hoverDetails".into(), json!(o.hover_details));
     m.insert("dockCommandLine".into(), json!(o.dock_command_line));
     m.insert("commandOptions".into(), json!(o.option_words.as_str()));
+    m.insert("modelLibrary".into(), json!(app.session.models.folder.as_deref().unwrap_or_default()));
+    m.insert("copyModels".into(), json!(app.session.models.copy));
     m.insert("rightClickDuration".into(), json!(o.right_click_hold_ms));
     m.insert("rightClickDefault".into(), json!(o.right_click_default.as_str()));
     m.insert("rightClickEdit".into(), json!(o.right_click_edit.as_str()));
@@ -776,6 +783,8 @@ impl CadApp {
             "hoverDetails": self.options.hover_details,
             "dockCommandLine": self.options.dock_command_line,
             "commandOptions": self.options.option_words.as_str(),
+            "modelLibrary": self.session.models.folder.as_deref().unwrap_or_default(),
+            "copyModels": self.session.models.copy,
             "rightClickDuration": self.options.right_click_hold_ms,
             "rightClickDefault": self.options.right_click_default.as_str(),
             "rightClickEdit": self.options.right_click_edit.as_str(),
@@ -821,6 +830,8 @@ impl CadApp {
             "hoverDetails",
             "dockCommandLine",
             "commandOptions",
+            "modelLibrary",
+            "copyModels",
             "rightClickDuration",
             "rightClickDefault",
             "rightClickEdit",
@@ -883,6 +894,10 @@ impl CadApp {
     /// The Files tab's settings (process-wide): the default template and the font substitutes. A
     /// font change redraws the text.
     fn apply_file_settings(&mut self, c: &UiChanges) {
+        if let Some(folder) = &c.model_library {
+            self.session.models.folder = Some(folder.clone()).filter(|f| !f.is_empty());
+        }
+        self.session.models.copy = c.copy_models.unwrap_or(self.session.models.copy);
         if let Some(name) = &c.font_alt {
             cadcraft_fonts::ttf::set_font_alt(name);
         }

@@ -152,3 +152,146 @@ fn a_wall_that_goes_round_is_a_closed_wall() {
     let w = d.model.iter().find_map(|e| wall_of(e)).expect("a wall");
     assert!(w.closed && w.path.len() == 4 && (w.style.thickness() - 400.0).abs() < 1.0, "{:?} {}", w.path, w.style.thickness());
 }
+
+/// A fixture by itself, in metres, far from the origin and turned by 90°: a tub 1.6 × 0.7 × 0.5 m made of flat faces (its rim has a hole), and a tap
+/// named by the numbers of its corners. `extra` is added to the file.
+fn object(extra: &str) -> String {
+    let mut n = 100;
+    let mut lines = String::new();
+    let mut ring = |pts: &[[f64; 3]], kind: &str| {
+        let ids: Vec<String> = pts
+            .iter()
+            .map(|p| {
+                n += 1;
+                lines.push_str(&format!("#{n}=IFCCARTESIANPOINT(({:?},{:?},{:?}));", p[0], p[1], p[2]));
+                format!("#{n}")
+            })
+            .collect();
+        n += 2;
+        lines.push_str(&format!("#{}=IFCPOLYLOOP(({}));#{n}={kind}(#{},.T.);", n - 1, ids.join(","), n - 1));
+        n
+    };
+    let (w, d, h) = (1.6, 0.7, 0.5);
+    let (o, i) = ("IFCFACEOUTERBOUND", "IFCFACEBOUND");
+    let inner = |z: f64| [[0.1, 0.1, z], [0.1, d - 0.1, z], [w - 0.1, d - 0.1, z], [w - 0.1, 0.1, z]];
+    let (a, b) = (inner(h), inner(0.1));
+    let mut faces = vec![
+        vec![ring(&[[0.0, 0.0, 0.0], [0.0, d, 0.0], [w, d, 0.0], [w, 0.0, 0.0]], o)],
+        vec![ring(&[[0.0, 0.0, h], [w, 0.0, h], [w, d, h], [0.0, d, h]], o), ring(&a, i)],
+        vec![ring(&[[0.0, 0.0, 0.0], [w, 0.0, 0.0], [w, 0.0, h], [0.0, 0.0, h]], o)],
+        vec![ring(&[[w, 0.0, 0.0], [w, d, 0.0], [w, d, h], [w, 0.0, h]], o)],
+        vec![ring(&[[w, d, 0.0], [0.0, d, 0.0], [0.0, d, h], [w, d, h]], o)],
+        vec![ring(&[[0.0, d, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, h], [0.0, d, h]], o)],
+        vec![ring(&[b[0], b[3], b[2], b[1]], o)],
+    ];
+    for k in 0..4 {
+        faces.push(vec![ring(&[a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]], o)]);
+    }
+    let named: Vec<String> = faces
+        .iter()
+        .enumerate()
+        .map(|(k, f)| format!("#{}=IFCFACE(({}));", 800 + k, f.iter().map(|b| format!("#{b}")).collect::<Vec<_>>().join(",")))
+        .collect();
+    let list: Vec<String> = (0..faces.len()).map(|k| format!("#{}", 800 + k)).collect();
+    format!(
+        "ISO-10303-21;\nDATA;\n#1=IFCPROJECT('p',$,'P',$,$,$,$,(#4),#2);#2=IFCUNITASSIGNMENT((#3));{METRE}\n{lines}{}\n\
+         #5=IFCCARTESIANPOINT((120.,-40.,7.));#6=IFCDIRECTION((0.,0.,1.));#7=IFCDIRECTION((0.,1.,0.));#8=IFCAXIS2PLACEMENT3D(#5,#6,#7);#9=IFCLOCALPLACEMENT($,#8);\n\
+         #10=IFCOPENSHELL(({}));#11=IFCSHELLBASEDSURFACEMODEL((#10));\n\
+         #12=IFCCARTESIANPOINTLIST3D(((0.7,0.,0.5),(0.9,0.,0.5),(0.8,0.1,0.5),(0.8,0.05,0.8)));#13=IFCTRIANGULATEDFACESET(#12,$,.T.,((1,3,2),(1,2,4),(2,3,4),(3,1,4)),$);\n\
+         #14=IFCSHAPEREPRESENTATION(#4,'Body','SurfaceModel',(#11,#13));#15=IFCPRODUCTDEFINITIONSHAPE($,$,(#14));\n\
+         #16=IFCFLOWTERMINAL('f',$,'Tub: 160 x 70',$,$,#9,#15,$);#17=IFCSANITARYTERMINALTYPE('t',$,'Tub',$,$,$,$,$,$,.BATH.);#18=IFCRELDEFINESBYTYPE('r',$,$,$,(#16),#17);\n\
+         {extra}\nENDSEC;\nEND-ISO-10303-21;\n",
+        named.concat(),
+        list.join(",")
+    )
+}
+
+fn meshes(d: &Drawing, block: &str) -> Vec<cadcraft_doc::PolyfaceMesh> {
+    let b = d.block(block).expect("the block of the reference");
+    b.entities.iter().map(|e| if let cadcraft_doc::EntityKind::PolyfaceMesh(m) = &e.kind { m.clone() } else { panic!("a mesh") }).collect()
+}
+
+/// A maker's file holds an object and no building: it is a block with its true shape, the middle of its foot at the origin, in millimetres.
+#[test]
+fn an_object_alone_is_a_block_with_its_true_shape() {
+    let d = read(&object(""));
+    let all: Vec<_> = d.model.iter().collect();
+    let [e] = all.as_slice() else { panic!("one object: {}", all.len()) };
+    let cadcraft_doc::EntityKind::Insert(i) = &e.kind else { panic!("a block reference") };
+    let found = meshes(&d, &i.block);
+    let placed: Vec<cadcraft_geom::Vec3> = found
+        .iter()
+        .flat_map(|m| &m.vertices)
+        .map(|v| {
+            let p = Vec2::new(v.x, v.y).rotate(i.rotation) + Vec2::new(i.insert.x, i.insert.y);
+            cadcraft_geom::Vec3::new(p.x, p.y, v.z + i.insert.z)
+        })
+        .collect();
+    let side = |of: fn(&cadcraft_geom::Vec3) -> f64| placed.iter().map(of).fold((f64::MAX, f64::MIN), |r, v| (r.0.min(v), r.1.max(v)));
+    for ((low, high), (a, b)) in [side(|p| p.x), side(|p| p.y), side(|p| p.z)].into_iter().zip([(-350.0, 350.0), (-800.0, 800.0), (0.0, 800.0)]) {
+        assert!((low - a).abs() < 0.1 && (high - b).abs() < 0.1, "{low} {high}");
+    }
+    // Every face is there, seen from above: the rim less its hole, the bottom inside it and the foot.
+    let faces: Vec<_> = found.iter().flat_map(cadcraft_doc::PolyfaceMesh::faces3d).collect();
+    let plan = |c: [cadcraft_geom::Vec3; 4]| (0..4).map(|k| c[k].xy().cross(c[(k + 1) % 4].xy())).sum::<f64>().abs() / 2.0;
+    let level = |z: f64| faces.iter().filter(|f| f.corners.iter().all(|c| (c.z - z).abs() < 0.1)).map(|f| plan(f.corners)).sum::<f64>();
+    let (out, hole, tap) = (1600.0 * 700.0, 1400.0 * 500.0, 200.0 * 100.0 / 2.0);
+    for (z, want) in [(0.0, out), (100.0, hole), (500.0, out - hole + tap)] {
+        assert!((level(z) - want).abs() < 1.0, "{z}: {} {want}", level(z));
+    }
+    // What cuts the rim into triangles is not drawn: no slanting side at its height but those of the tap.
+    let slanting =
+        faces.iter().flat_map(cadcraft_doc::Face3d::visible_edges).filter(|(a, b)| a.z == 500.0 && b.z == 500.0 && a.x != b.x && a.y != b.y);
+    assert!(slanting.clone().all(|(a, b)| a.x.min(b.x) >= 699.0 && a.x.max(b.x) <= 901.0), "{:?}", slanting.collect::<Vec<_>>());
+    // The storey it was drawn on is not a level of the drawing it goes in.
+    let on = "#20=IFCCARTESIANPOINT((0.,0.,3.));#21=IFCAXIS2PLACEMENT3D(#20,$,$);#22=IFCLOCALPLACEMENT($,#21);\
+        #23=IFCBUILDINGSTOREY('a',$,'Haut',$,$,#22,$,$,.ELEMENT.,$);#24=IFCRELCONTAINEDINSPATIALSTRUCTURE('z',$,$,$,(#16),#23);";
+    let s = read(&object(on));
+    let same = s.model.iter().next().expect("the object");
+    assert!(s.levels.is_empty() && level_of(same).is_none());
+    assert!(matches!(&same.kind, cadcraft_doc::EntityKind::Insert(j) if (j.insert.z - i.insert.z).abs() < 1e-6));
+    assert!(!d.read_notes.is_empty() && !d.read_notes.iter().any(|n| n.contains("only outlines")), "{:?}", d.read_notes);
+}
+
+/// Two products that repeat a shape share one block; in a building they stand where the file says, each above the floor of its storey.
+#[test]
+fn repeated_furniture_shares_its_block_in_a_building() {
+    let more = "#900=IFCREPRESENTATIONMAP(#901,#204);#901=IFCAXIS2PLACEMENT3D(#42,$,$);#902=IFCMAPPEDITEM(#900,#903);#903=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#42,1.,$);\
+        #904=IFCSHAPEREPRESENTATION(#4,'Body','MappedRepresentation',(#902));#905=IFCPRODUCTDEFINITIONSHAPE($,$,(#904));\
+        #906=IFCMAPPEDITEM(#900,#907);#907=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#42,1.,$);#908=IFCSHAPEREPRESENTATION(#4,'Body','MappedRepresentation',(#906));\
+        #909=IFCPRODUCTDEFINITIONSHAPE($,$,(#908));#910=IFCFURNISHINGELEMENT('x',$,'Desk:1',$,$,#14,#905,$);#911=IFCFURNISHINGELEMENT('y',$,'Desk:2',$,$,#9,#909,$);\
+        #912=IFCRELCONTAINEDINSPATIALSTRUCTURE('z',$,$,$,(#910),#11);#913=IFCRELCONTAINEDINSPATIALSTRUCTURE('zz',$,$,$,(#911),#10);ENDSEC;";
+    let d = read(&model(MM, 1.0).replacen("ENDSEC;\nEND-ISO", &format!("{more}\nEND-ISO"), 1));
+    let desks: Vec<_> = d
+        .model
+        .iter()
+        .filter_map(|e| {
+            if let cadcraft_doc::EntityKind::Insert(i) = &e.kind { i.block.starts_with("Desk").then(|| (i.clone(), level_of(e))) } else { None }
+        })
+        .collect();
+    let [(a, low), (b, high)] = desks.as_slice() else { panic!("two desks: {desks:?}") };
+    assert_eq!((a.block.as_str(), low.as_deref(), high.as_deref()), (b.block.as_str(), Some("Bas"), Some("Haut")));
+    assert!((a.insert.x - 1000.0).abs() < 0.1 && (a.insert.y - 2000.0).abs() < 0.1 && (a.rotation.to_degrees() - 30.0).abs() < 0.01);
+    // At 3 m in the file, on the floor that is at 3 m.
+    assert!(b.insert.z.abs() < 0.1);
+}
+
+/// Numbers of corners that do not exist, sizes past all bounds, shapes that hold themselves: an answer, never a crash.
+#[test]
+fn hostile_shapes_are_refused_or_read_in_part() {
+    let good = object("");
+    for cut in (0..good.len()).step_by(61) {
+        let _ = cadcraft_io::read(&good.as_bytes()[..cut], "cut.ifc");
+    }
+    for (from, to) in [
+        ("((1,3,2),", "((0,-3,1.E30),(9,9,9),(1,1,1),(2.5,1,2),"),
+        ("(0.8,0.05,0.8)", "(1.E308,1.E308,-1.E308)"),
+        ("(0.8,0.05,0.8)", "($,'a',())"),
+        ("(#11,#13)", "(#14,#15,#16,#11,#11)"),
+        ("#10=IFCOPENSHELL((", "#10=IFCOPENSHELL((#10,#11,"),
+        (",$);\n#14", ",(4,3,2,99));\n#14"),
+    ] {
+        assert!(good.contains(from), "{from}");
+        let _ = cadcraft_io::read(good.replace(from, to).as_bytes(), "bad.ifc");
+    }
+}

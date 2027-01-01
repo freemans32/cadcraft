@@ -261,6 +261,7 @@ fn services() -> Services {
             file_dialog(&Pick::Pgp(dir.unwrap_or_default().into())).pick_file().map(|p| p.to_string_lossy().to_string())
         })),
         pick_catalogue: Some(Box::new(|| file_dialog(&Pick::Catalogue).pick_file().map(|p| p.to_string_lossy().to_string()))),
+        pick_folder: Some(Box::new(|| file_dialog(&Pick::Folder).pick_folder().map(|p| p.to_string_lossy().to_string()))),
         // Recent files are paths here.
         open_recent: None,
         open_folder: Some(Box::new(|dir: &str| open_folder(dir).map_err(Into::into))),
@@ -311,6 +312,7 @@ fn filters(pick: &Pick) -> Vec<(&'static str, Vec<&'static str>)> {
         Pick::Pgp(_) => vec![(i18n::t("Alias files (PGP)"), vec!["pgp"])],
         Pick::PlotStyleOpen => vec![(i18n::t("Plot style tables (CTB, STB)"), vec!["ctb", "stb", "json"]), (i18n::t("All files"), vec!["*"])],
         Pick::Catalogue => vec![(i18n::t("Tables (CSV, Excel)"), vec!["csv", "xlsx", "txt", "tsv"]), (i18n::t("All files"), vec!["*"])],
+        Pick::Folder => Vec::new(),
         Pick::Image => {
             vec![
                 (i18n::t("Raster images (PNG, JPEG, BMP, TIFF)"), vec!["png", "jpg", "jpeg", "bmp", "tif", "tiff"]),
@@ -333,7 +335,11 @@ fn start_pick(ui: egui::Context) -> cadcraft_ui_egui::StartPick {
         let filters = filters(&pick);
         let spawned = std::thread::Builder::new().name("file-dialog".into()).spawn(move || {
             let dialog = file_dialog_with(&pick, &filters);
-            let picked = if matches!(pick, Pick::Save(_) | Pick::PlotStyleSave(_)) { dialog.save_file() } else { dialog.pick_file() };
+            let picked = match pick {
+                Pick::Save(_) | Pick::PlotStyleSave(_) => dialog.save_file(),
+                Pick::Folder => dialog.pick_folder(),
+                _ => dialog.pick_file(),
+            };
             done(picked.map(|p| p.to_string_lossy().to_string()));
             ui.request_repaint();
         });

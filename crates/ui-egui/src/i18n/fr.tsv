@@ -6391,7 +6391,9 @@ echo	{name}: the water is no warmer than the room	{name} : l’eau n’est pas p
 	Loss of the unit itself	Perte interne de la centrale
 echo	IFC: {a} levels, {b} walls, {c} doors and windows, {d} rooms and {e} slabs.	IFC : {a} niveaux, {b} murs, {c} portes et fenêtres, {d} locaux et {e} dalles.
 echo	IFC: not read as objects: {a} walls, {b} doors and windows, {c} rooms and {d} slabs.	IFC : pas lus comme objets : {a} murs, {b} portes et fenêtres, {c} locaux et {d} dalles.
-echo	IFC: {a} other objects (stairs, furniture, equipment…) are not read.	IFC : {a} autres objets (escaliers, mobilier, équipements…) ne sont pas lus.
+echo	IFC: {a} other objects have no shape that can be read.	IFC : {a} autres objets n’ont pas de forme lisible.
+echo	IFC: {a} objects (furniture, fixtures, equipment, stairs…) are blocks with their true shape.	IFC : {a} objets (mobilier, sanitaires, équipements, escaliers…) sont des blocs avec leur vraie forme.
+echo	IFC: {a} of these shapes are simplified: curved surfaces, or too many faces.	IFC : {a} de ces formes sont simplifiées : surfaces courbes, ou trop de faces.
 echo	IFC: the use of {a} rooms is not known: they are taken as offices with nobody in them, check them.	IFC : l'usage de {a} locaux n'est pas connu : ils sont pris comme des bureaux sans personne, à vérifier.
 echo	IFC: {a} rooms have a temperature, a flow or a number of people that cannot be used: it is left out.	IFC : {a} locaux ont une température, un débit ou un nombre de personnes inutilisable : il est laissé de côté.
 echo	IFC: {a} objects of the networks and equipment.	IFC : {a} objets des réseaux et équipements.
@@ -6408,7 +6410,7 @@ echo	IFC: {a} walls do not say which side their layers start from: check their o
 echo	IFC: {a} doors do not say how they open: check their hinges.	IFC : {a} portes ne disent pas comment elles s'ouvrent : vérifiez leurs gonds.
 	Building models (IFC)	Maquettes de bâtiment (IFC)
 	This file holds no IFC project.	Ce fichier ne contient aucun projet IFC.
-	No wall, room, slab, duct or equipment could be read from this IFC file.	Aucun mur, local, dalle, gaine ni équipement n'a pu être lu dans ce fichier IFC.
+	No object with a shape could be read from this IFC file.	Aucun objet avec une forme n’a pu être lu dans ce fichier IFC.
 	This IFC file refers to itself in circles.	Ce fichier IFC fait référence à lui-même en boucle.
 echo	IFC: only the level {a} is shown; choose another in the Architecture palette, Levels.	IFC : seul le niveau {a} est affiché ; choisissez-en un autre dans la palette Architecture, Niveaux.
 echo	IFC: {a} walls do not start at the floor of their level: they are drawn from it.	IFC : {a} murs ne partent pas du sol de leur niveau : ils sont dessinés à partir du sol.
@@ -9634,3 +9636,15 @@ option	verify	Vérifier
 option	fit data	Données d’ajustement
 option	convert to polyline	Convertir en polyligne
 option	start	Début
+	Keep your models	Garder vos modèles
+	The models you import can be copied in a folder, to place them again from the Blocks palette. Where do you want to keep them?	Les modèles que vous importez peuvent être copiés dans un dossier, pour les poser à nouveau depuis la palette Blocs. Où voulez-vous les garder ?
+	Create the folder "My models"	Créer le dossier « Mes modèles »
+	Choose a folder...	Choisir un dossier...
+	Not now	Pas maintenant
+	This can be changed in Options, Open and Save.	Ce choix se change dans les Options, onglet Ouvrir et enregistrer.
+	Library of your models	Bibliothèque de vos modèles
+	Copy the imported models there	Y copier les modèles importés
+echo	The model is kept in your library: {a}	Le modèle est gardé dans votre bibliothèque : {a}
+echo	The model could not be copied in your library: {a}	Le modèle n’a pas pu être copié dans votre bibliothèque : {a}
+	Model Library	Bibliothèque de modèles
+echo	{a} objects imported from {b}	{a} objets importés de {b}

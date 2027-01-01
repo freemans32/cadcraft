@@ -44,6 +44,10 @@ pub fn start_pick(window: Arc<winit::window::Window>, ui: egui::Context) -> Star
                 let picked = dialog.pick_file();
                 Box::pin(async move { picked.await.map(path) })
             }
+            Pick::Folder => {
+                let picked = dialog.pick_folder();
+                Box::pin(async move { picked.await.map(path) })
+            }
             Pick::Open | Pick::Pdf | Pick::PlotStyleOpen | Pick::Catalogue | Pick::Image => {
                 let picked = dialog.pick_file();
                 Box::pin(async move { picked.await.map(path) })

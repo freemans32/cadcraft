@@ -72,9 +72,9 @@ fn stamp(path: &str) -> Option<(u64, Option<SystemTime>)> {
 fn cached_drawing(path: &str) -> Result<Arc<Drawing>> {
     // Before the cache too: a drawing read earlier must not be handed out past the roots.
     crate::file_access::check_read(path).map_err(|e| bad("blocklibrary", e))?;
-    // The reader sniffs the bytes, so a DXF named `part.bin` would load: the contract is DWG/DXF by name.
+    // The reader sniffs the bytes, so a DXF named `part.bin` would load: the contract is DWG, DXF or IFC by name.
     if !is_drawing(Path::new(path)) {
-        return Err(bad("blocklibrary", format!("{path}: expected a DWG or DXF file")));
+        return Err(bad("blocklibrary", format!("{path}: expected a DWG, DXF or IFC file")));
     }
     let now = stamp(path);
     if let Some(now) = now
@@ -112,7 +112,7 @@ static UNSAVED: AtomicBool = AtomicBool::new(false);
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("blocklibrary", "Block Library", run_library)
-            .params("{path: a folder of DWG/DXF files, or one such file} → {kind: \"folder\", path, files: [{name, file}], truncated} | {kind: \"file\", path, blocks: [{name, description}], truncated}")
+            .params("{path: a folder of DWG, DXF or IFC files, or one such file} → {kind: \"folder\", path, files: [{name, file}], truncated} | {kind: \"file\", path, blocks: [{name, description}], truncated}")
             .enabled(always)
             .noundo(),
         CommandSpec::new("blocklibraries", "Block Libraries", run_libraries)
@@ -120,14 +120,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             .enabled(always)
             .noundo(),
         CommandSpec::new("blocklibimport", "Import Library Block", run_import)
-            .params("{path: DWG/DXF file, block?: the block to take from it (default: the whole drawing), name?: the block to define (default: `block`, else the file name; never one the drawing already has)} → {name}")
+            .params("{path: DWG, DXF or IFC file, block?: the block to take from it (default: the whole drawing), name?: the block to define (default: `block`, else the file name; never one the drawing already has)} → {name}")
             .enabled(has_doc),
     ]
 }
 
-/// A drawing file by its extension.
+/// A drawing file, or an IFC model, by its extension.
 fn is_drawing(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("dwg") || e.eq_ignore_ascii_case("dxf"))
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["dwg", "dxf", "ifc"].iter().any(|k| e.eq_ignore_ascii_case(k)))
 }
 
 /// The drawings in a folder, by name: `(block name, full path)`, and whether some were left out.
@@ -339,7 +339,7 @@ fn run_libraries(_s: &mut Session, p: &Value) -> Result<Value> {
             let path = path.ok_or_else(|| bad("blocklibraries", "`path` is required"))?;
             let drawing = is_drawing(Path::new(path)) && Path::new(path).is_file();
             if !acceptable(path) || !(is_folder(path) || drawing) {
-                return Err(bad("blocklibraries", "a library is a folder or a DWG/DXF file"));
+                return Err(bad("blocklibraries", "a library is a folder or a DWG, DXF or IFC file"));
             }
             let stored = match list.iter().find(|l| same_path(l, path)) {
                 Some(l) => l.clone(),

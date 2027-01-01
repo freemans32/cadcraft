@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("import", "Import...", run_import)
             .menu(&["File", "Import..."])
             .alias(&["imp"])
-            .params("{path | data: base64, name?: \"x.dwg\"} (DXF or DWG; PDF pages can be imported too), at?: [x,y] (default 0,0), scale?: (default 1) → {imported, handles, layers, styles, blocks, zoomed: whether the view moved to the imported objects, which it does only when none of their boxes is in view}"),
+            .params("{path | data: base64, name?: \"x.dwg\"} (DXF, DWG or IFC; PDF pages can be imported too), at?: [x,y] (default 0,0), scale?: (default 1; an IFC model is brought to the units of the drawing first) → {imported, library?: what became of the copy of a model in the library (MODELLIBRARY): {filed} | {needsFolder} | {error}, handles, layers, styles, blocks, zoomed: whether the view moved to the imported objects, which it does only when none of their boxes is in view}"),
         CommandSpec::new("pdfimport", "Import PDF...", run_pdfimport)
             .menu(&["File", "Import PDF..."])
             .alias(&["pdfi"])
@@ -346,7 +346,18 @@ fn run_import(s: &mut Session, p: &Value) -> Result<Value> {
     let hooks = io().ok_or_else(|| bad("import", "file formats are not available in this build"))?;
     let mut src = (hooks.read)(&bytes, &name).map_err(|e| bad("import", e))?;
     let notes = super::blocks::roomtag::receive(&mut src).notes();
-    let imported = import_drawing(s, &src, at, scale, &source_name(&name))?;
+    // An IFC file is read in millimetres.
+    let ifc = super::blocks::insert_file::is_ifc(&name);
+    let scale = if ifc { scale * units_per_mm(s.doc()?) } else { scale };
+    let mut imported = import_drawing(s, &src, at, scale, &source_name(&name))?;
+    if ifc {
+        src.read_notes.iter().for_each(|n| s.echo(n.clone()));
+    }
+    if let (Some(path), Some(o)) = (p.get("path").and_then(Value::as_str), imported.as_object_mut())
+        && let Some(kept) = super::blocks::models::keep(s, path, &src, false)
+    {
+        o.insert("library".into(), kept);
+    }
     notes.into_iter().for_each(|n| s.echo(n));
     Ok(imported)
 }

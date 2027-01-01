@@ -299,6 +299,8 @@ pub struct Session {
     pub untitled_counter: u32,
     /// The unit (INSUNITS) every drawing opened or made takes, when the user chose one to be used each time; `None`: each drawing keeps its own.
     pub default_insunits: Option<i64>,
+    /// Where the models brought in from files are kept for another time.
+    pub models: cmd::ModelLibrary,
     /// Dimension style values the user keeps for new drawings (the Options dialog's Dimensions
     /// tab, saved in the profile): DIM* variables or style field names, applied to the current
     /// dimension style of every drawing [`Session::new_drawing`] makes. Empty: the built-in style.
@@ -425,6 +427,7 @@ impl Session {
             select_single: false,
             untitled_counter: 0,
             default_insunits: None,
+            models: Default::default(),
             dim_defaults: serde_json::Map::new(),
             last_dim: None,
             last_used: LastUsed::default(),

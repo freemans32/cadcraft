@@ -361,7 +361,7 @@ pub fn start_pick(inbox: crate::upload::Inbox) -> cadcraft_ui_egui::StartPick {
             inbox.pick_image();
             done(None);
         }
-        cadcraft_ui_egui::Pick::Lisp(_) | cadcraft_ui_egui::Pick::Pgp(_) => done(None),
+        cadcraft_ui_egui::Pick::Lisp(_) | cadcraft_ui_egui::Pick::Pgp(_) | cadcraft_ui_egui::Pick::Folder => done(None),
     })
 }
 
