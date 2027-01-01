@@ -20,9 +20,19 @@ pub fn specs() -> Vec<CommandSpec> {
                  open? (degrees the blades are turned: 0 closed, 90 upright), attached? (true: fixed to the building, no posts on its side), elevation? (m), name?, labelHeight? (mm)} \
                  → {handle, area (m²), posts, blades}",
             )
-            .interactive(|_| Ok(Box::new(PergolaAddM::default()))),
+            .interactive(|s| Ok(Box::new(PergolaAddM { last: s.last_used.design.pergola.clone(), ends: Vec::new(), asking_height: false }))),
         CommandSpec::new("pergolaedit", "Edit Pergola", run_pergolaedit).params(
             "{handle | handles: pergolas, name?, width?, depth?, height?, beam?, post?, blade? (mm), open? (degrees), attached?, elevation? (m), showLabel?} → {changed}",
+        ),
+        CommandSpec::new("pergolasetup", "Pergola Settings", |s, p| {
+            let mut g = s.last_used.design.pergola.clone();
+            change("pergolasetup", p, &mut g)?;
+            s.last_used.design.pergola = g;
+            Ok(json!({}))
+        })
+        .params(
+            "{width?, depth? (mm: for its picture; two clicks and a third give them), height?, beam?, post?, blade? (mm), open? (degrees), attached?, elevation? (m)}: \
+             what the next pergola drawn by hand is → {}",
         ),
     ]
 }
@@ -91,11 +101,9 @@ fn run_pergolaedit(s: &mut Session, p: &Value) -> Result<Value> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// The two ends of its side along the building, then a point on its far side.
-#[derive(Default)]
 struct PergolaAddM {
+    last: PergolaParams,
     ends: Vec<Vec2>,
-    height_mm: Option<f64>,
-    attached: bool,
     asking_height: bool,
 }
 
@@ -107,9 +115,8 @@ impl PergolaAddM {
         let (from, to) = if (b - a).cross(far - a) >= 0.0 { (a, b) } else { (b, a) };
         let along = (to - from).normalized();
         let depth = along.cross(far - from);
-        let mut g = PergolaParams::new(name, from.dist(to) * units.mm_per_unit, depth * units.mm_per_unit, units);
-        g.height_mm = self.height_mm.unwrap_or(g.height_mm);
-        g.attached = self.attached;
+        let (width_mm, depth_mm) = (from.dist(to) * units.mm_per_unit, depth * units.mm_per_unit);
+        let g = PergolaParams { name: name.into(), width_mm, depth_mm, units, ..self.last.clone() };
         Some((g, from, along.angle()))
     }
 
@@ -119,6 +126,7 @@ impl PergolaAddM {
         let n = g.count();
         match add(s, &g, at, rotation) {
             Ok(_) => {
+                s.last_used.design.pergola = self.last.clone();
                 s.echo(format!("Pergola {name}: {:.1} m², {} posts, {} blades", n.area_m2, n.posts, n.blades));
                 Ok(Step::Done)
             }
@@ -136,7 +144,7 @@ impl Interactive for PergolaAddM {
     }
     fn prompt(&self, _s: &Session) -> Prompt {
         if self.asking_height {
-            return Prompt::new("Enter the height of the pergola (mm)", Accept::NUMBER).default(format!("{:.0}", self.height_mm.unwrap_or(2500.0)));
+            return Prompt::new("Enter the height of the pergola (mm)", Accept::NUMBER).default(format!("{:.0}", self.last.height_mm));
         }
         match self.ends.len() {
             0 => Prompt::new("Specify first corner of the pergola, along the building", Accept::POINT).kw(&["Height", "Attached"]),
@@ -148,7 +156,7 @@ impl Interactive for PergolaAddM {
         if self.asking_height {
             if let Input::Text(t) | Input::Keyword(t) = &i {
                 match parse_number(t).filter(|v| (1800.0..=6000.0).contains(v)) {
-                    Some(v) => self.height_mm = Some(v),
+                    Some(v) => self.last.height_mm = v,
                     None => s.echo("Requires a height of 1800 to 6000 mm."),
                 }
             }
@@ -160,8 +168,8 @@ impl Interactive for PergolaAddM {
                 match k.as_str() {
                     "Height" => self.asking_height = true,
                     "Attached" => {
-                        self.attached = !self.attached;
-                        s.echo(if self.attached { "The pergola is fixed to the building." } else { "The pergola stands free." });
+                        self.last.attached = !self.last.attached;
+                        s.echo(if self.last.attached { "The pergola is fixed to the building." } else { "The pergola stands free." });
                     }
                     "Undo" => {
                         self.ends.pop();

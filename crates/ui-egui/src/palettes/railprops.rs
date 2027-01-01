@@ -107,7 +107,9 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], r: &RailParams, bad: &m
     let ids = handles(sel);
     let mut action: Action = None;
     group(ui, "Railing");
-    elec_text(ui, CMD, "Tag", "name", &ids, vec![r.name.clone()], &mut action);
+    if !sel.is_empty() {
+        elec_text(ui, CMD, "Tag", "name", &ids, vec![r.name.clone()], &mut action);
+    }
     elec_number(ui, (CMD, "Height (mm)", "height", false), &ids, vec![Some(r.height_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Elevation of the foot (m)", "elevation", false), &ids, vec![Some(r.elevation_mm / 1000.0)], bad, &mut action);
     elec_number(ui, (CMD, "Post spacing (mm)", "postSpacing", false), &ids, vec![Some(r.post_spacing_mm)], bad, &mut action);
@@ -115,6 +117,10 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], r: &RailParams, bad: &m
     make_rows(ui, CMD, &ids, &r.style, (r.post_mm, r.rail_mm), bad, &mut action);
     tick_row(ui, (CMD, "A post at each corner", "cornerPosts"), &ids, r.style.corner_posts, &mut action);
     tick_row(ui, (CMD, "Outer side on the left", "flip"), &ids, r.style.flip, &mut action);
+    // The window of the tool counts them itself.
+    if sel.is_empty() {
+        return action;
+    }
     lengths::shown(ui, "Length (m)", r.handrail_mm());
     prop_row(ui, "Posts", |ui| read_only(ui, &r.posts().len().to_string()));
     openings(ui, &ids, &r.openings, bad).or(action)

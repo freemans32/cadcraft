@@ -1157,12 +1157,14 @@ fn pv_strings(ui: &mut egui::Ui, d: &Drawing, h: &str, f: &cadcraft_doc::PvArray
 }
 
 /// The Properties group of a pergola: name, sizes, posts, blades and how far they are open, with its area.
-fn pergola_section(ui: &mut egui::Ui, sel: &[Handle], g: &cadcraft_doc::PergolaParams, bad: &mut Option<String>) -> Action {
+pub(super) fn pergola_section(ui: &mut egui::Ui, sel: &[Handle], g: &cadcraft_doc::PergolaParams, bad: &mut Option<String>) -> Action {
     let ids = handles(sel);
     let mut action: Action = None;
     group(ui, "Pergola");
     const CMD: &str = "pergolaedit";
-    elec_text(ui, CMD, "Tag", "name", &ids, vec![g.name.clone()], &mut action);
+    if !sel.is_empty() {
+        elec_text(ui, CMD, "Tag", "name", &ids, vec![g.name.clone()], &mut action);
+    }
     for (label, key, value) in [
         ("Width (mm)", "width", g.width_mm),
         ("Depth (mm)", "depth", g.depth_mm),
@@ -1181,6 +1183,10 @@ fn pergola_section(ui: &mut egui::Ui, sel: &[Handle], g: &cadcraft_doc::PergolaP
             action = Some((CMD, json!({ "handles": ids, "attached": on })));
         }
     });
+    // The window of the tool counts them itself.
+    if sel.is_empty() {
+        return action;
+    }
     let n = g.count();
     prop_row(ui, "Posts", |ui| read_only(ui, &n.posts.to_string()));
     prop_row(ui, "Blades", |ui| read_only(ui, &n.blades.to_string()));

@@ -67,14 +67,12 @@ pub struct DesignLastUsed {
     pub width_mm: f64,
     /// What the last stair was made of.
     pub stair_style: cadcraft_doc::StairStyle,
-    /// A railing's height, mm, and its make.
-    pub rail_height_mm: f64,
-    pub rail_style: cadcraft_doc::RailStyle,
+    /// What the next railing, fence and pergola drawn by hand are (RAILSETUP, FENCESETUP, PERGOLASETUP), each on a short path for its picture.
+    pub rail: cadcraft_doc::RailParams,
+    pub fence: cadcraft_doc::FenceParams,
+    pub pergola: cadcraft_doc::PergolaParams,
     /// A curtain wall's height, mm.
     pub curtain_height_mm: f64,
-    /// The model of the last fence, and its height when it was typed, mm.
-    pub fence_model: &'static str,
-    pub fence_height_mm: Option<f64>,
     /// What the next gate is, and whether it keeps that look in a fence.
     pub gate: cadcraft_doc::GateSpec,
     pub gate_own_look: bool,
@@ -103,11 +101,10 @@ impl Default for DesignLastUsed {
             going_mm: 280.0,
             width_mm: 1000.0,
             stair_style: cadcraft_doc::StairStyle::default(),
-            rail_height_mm: 1000.0,
-            rail_style: cadcraft_doc::RailStyle { corner_posts: true, ..Default::default() },
+            rail: cadcraft_doc::RailParams::new("G", sample_path(3600.0, 2400.0), Default::default()),
+            fence: cadcraft_doc::FenceParams::new("CL", sample_path(5000.0, 2500.0), Default::default()),
+            pergola: cadcraft_doc::PergolaParams::new("PG", 4000.0, 3000.0, Default::default()),
             curtain_height_mm: 3000.0,
-            fence_model: "panel",
-            fence_height_mm: None,
             gate: cadcraft_doc::GateSpec::default(),
             gate_own_look: false,
             roof_pitch_deg: 30.0,
@@ -120,6 +117,11 @@ impl Default for DesignLastUsed {
             curtain_justification: super::structure::RunJust::Center,
         }
     }
+}
+
+/// A corner, mm: the path of an object shown before it is drawn.
+fn sample_path(long: f64, back: f64) -> Vec<Vec2> {
+    vec![Vec2::ZERO, Vec2::new(long, 0.0), Vec2::new(long, back)]
 }
 
 pub(super) fn other(m: impl Into<String>) -> EngineError {

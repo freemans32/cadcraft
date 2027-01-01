@@ -1093,10 +1093,8 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
         });
     });
     app.ui.sections = sections;
-    // The gate has a window of its own.
-    if hvachelp::asked(ui.ctx(), super::gatewindow::TOOL) {
-        super::gatewindow::show(app, ui.ctx());
-    } else {
+    // Some tools have a window of their own.
+    if !super::toolwindow::show_asked(app, ui.ctx()) {
         hvachelp::show(ui.ctx());
     }
     if let Some(a) = level_action {
