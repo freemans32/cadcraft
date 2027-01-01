@@ -52,7 +52,7 @@ Remotes : `origin` = ce fork, `upstream` = `storytold/cadcraft`. Ne pousse jamai
 
 - `cargo xtask ci` avant chaque commit sur une branche `feat/*`.
 - Polices : `CRAFT_FONTS_DIR` pointe vers un clone de `storytold/craft-fonts`. Le code doit marcher sans.
-- Le disque est souvent presque plein : `CARGO_INCREMENTAL=0`, et nettoie `target/` après usage.
+- Compile avec `CARGO_INCREMENTAL=1` : une petite correction de l'interface se recompile en 27 s au lieu de 165 s (mesuré le 1er janvier 2027). Cargo n'efface jamais les anciennes versions : après chaque envoi, ne garde dans le dossier de compilation que la version actuelle et la précédente.
 - Lance les tests en mode debug. En release, `dwg_exhausted_handles_are_preserved_or_refused` échoue à cause d'un bug upstream connu.
 
 ## Projets en cours
