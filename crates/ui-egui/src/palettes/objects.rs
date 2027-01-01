@@ -1132,6 +1132,15 @@ fn pergola_section(ui: &mut egui::Ui, sel: &[Handle], g: &cadcraft_doc::PergolaP
     action
 }
 
+/// The lists of the rolled sections, under the field where any section is typed.
+pub(super) fn section_row(ui: &mut egui::Ui, (cmd, key): (&'static str, &str), ids: &[String], now: &str, action: &mut Action) {
+    prop_row(ui, "Rolled section", |ui| {
+        if let Some(s) = ui.push_id(("section_lists", key), |ui| super::building::section_lists(ui, now)).inner {
+            *action = Some((cmd, json!({ "handles": ids, key: s })));
+        }
+    });
+}
+
 /// The Properties group of columns and beams: tag, section, height (a column), elevation, with the mass and the top.
 fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructParams], bad: &mut Option<String>) -> Action {
     use cadcraft_doc::StructKind;
@@ -1148,6 +1157,7 @@ fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructP
     );
     elec_text(ui, "structedit", "Tag", "name", &ids, ss.iter().map(|p| p.name.clone()).collect(), &mut action);
     elec_text(ui, "structedit", "Section", "section", &ids, ss.iter().map(|p| p.section.clone()).collect(), &mut action);
+    section_row(ui, ("structedit", "section"), &ids, &shared(&ss.iter().map(|p| p.section.clone()).collect::<Vec<_>>()).unwrap_or_default(), &mut action);
     if kind == Some(StructKind::Column) {
         elec_number(ui, ("structedit", "Height (mm)", "height", false), &ids, ss.iter().map(|p| Some(p.height_mm)).collect(), bad, &mut action);
     }
@@ -3819,12 +3829,17 @@ mod hvac_tests {
         h
     }
 
+    /// The field that shows `value`, not a list that does.
+    fn field<'a>(h: &'a egui_kittest::Harness<'static, CadApp>, value: &'a str) -> egui_kittest::Node<'a> {
+        h.get_all_by_value(value).find(|n| egui_kittest::kittest::NodeT::accesskit_node(n).role() == egui::accesskit::Role::TextInput).unwrap()
+    }
+
     fn type_into(h: &mut egui_kittest::Harness<'static, CadApp>, value: &str, text: &str) {
-        h.get_all_by_value(value).next().unwrap().focus();
+        field(h, value).focus();
         h.run_steps(2);
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
         h.run_steps(2);
-        h.get_all_by_value(value).next().unwrap().type_text(text);
+        field(h, value).type_text(text);
         h.run_steps(2);
         h.key_press(egui::Key::Enter);
         h.run_steps(3);

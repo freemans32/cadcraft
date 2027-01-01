@@ -6,7 +6,7 @@ use cadcraft_doc::{
 };
 use serde_json::{Value, json};
 
-use super::objects::{Action, choice, elec_number, elec_text, group, handles};
+use super::objects::{Action, choice, elec_number, elec_text, group, handles, section_row};
 use super::railprops::{make_rows, pick_row, tick_row};
 use super::{lengths, prop_row, read_only};
 
@@ -107,7 +107,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], w: &WalkParams, bad: &m
     pick_row(ui, (CMD, "Kind", "kind"), ids, w.kind.label(), WalkKind::ALL, a);
     number(ui, ("Height of the floor (mm)", "height"), w.height_mm, a);
     number(ui, ("Elevation of the foot (m)", "elevation"), w.elevation_mm / 1000.0, a);
-    if w.kind != WalkKind::Platform {
+    if !w.by_outline() {
         number(ui, ("Width (mm)", "width"), w.width_mm, a);
         if w.path.len() > 2 {
             list_row(ui, ("Width of each length (mm)", "widths"), ids, &w.widths_mm, a);
@@ -135,6 +135,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], w: &WalkParams, bad: &m
 
     group(ui, "Walkway Structure");
     elec_text(ui, CMD, "Beam section", "beam", ids, vec![w.beam.clone()], a);
+    section_row(ui, (CMD, "beam"), ids, &w.beam, a);
     number(ui, ("Cross beam spacing (mm)", "joist"), w.joist_mm, a);
     pick_row(ui, (CMD, "Held by", "support"), ids, w.support.label(), WalkSupport::ALL, a);
     if w.support == WalkSupport::Hangers {
@@ -145,7 +146,7 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], w: &WalkParams, bad: &m
     }
     if w.support != WalkSupport::Ends {
         number(ui, ("Support spacing (mm)", "supportSpacing"), w.support_mm, a);
-        if w.kind != WalkKind::Platform {
+        if !w.by_outline() {
             list_row(ui, ("Place of each support (mm)", "supportsAt"), ids, &w.supports_at_mm, a);
         }
     }
@@ -208,7 +209,7 @@ fn edge_name(edge: &str) -> String {
         "end" => "End of the walkway",
         "left" => "Left side",
         "right" => "Right side",
-        _ => "Platform side",
+        _ => "Side",
     };
     format!("{} {}", crate::i18n::t(word), &edge[cut..]).trim().to_string()
 }

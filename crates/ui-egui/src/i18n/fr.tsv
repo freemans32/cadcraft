@@ -2112,7 +2112,6 @@
 	End of the walkway	Fin de la passerelle
 	Left side	Côté gauche
 	Right side	Côté droit
-	Platform side	Côté
 	Railing side by side	Garde-corps côté par côté
 	Ways onto it	Accès
 	Way up	Type d'accès
@@ -2132,6 +2131,7 @@
 	There is no duct, pipe or cable tray there. Free draws the crossover by its two ends.	Il n'y a ni gaine, ni tuyau, ni chemin de câbles ici. Libre dessine l'enjambeur par ses deux extrémités.
 	Enter the height of the floor (mm)	Entrez la hauteur du plancher (mm)
 	Enter the width of the walkway (mm)	Entrez la largeur de la passerelle (mm)
+	Specify first corner of the walkway	Spécifiez le premier angle de la passerelle
 	Specify first corner of the platform	Spécifiez le premier angle de la plate-forme
 	Specify start point of the walkway	Spécifiez le point de départ de la passerelle
 	Click the unit on the side where the platform goes	Cliquez l'appareil du côté où va la plate-forme
@@ -2168,6 +2168,11 @@ echo	Walkway {name}: its floor is {height} mm high	Passerelle {name} : son planc
 	Spiral stair	Hélicoïdal
 	Solid tread	Marche pleine
 	Free	Libre
+	Middle line	Axe
+	Rolled section	Profilé
+	rev.	rév.
+	neg.	nég.
+	Outline	Contour
 	Turn	Tourner
 	Build	Structure
 	Quarter	Quart
@@ -4811,6 +4816,8 @@ echo	Walls are drawn as the style has them.	Les murs sont dessinés comme le sty
 	Unitless	Sans unité
 	Inches	Pouces
 	Feet	Pieds
+	Pitched	Incliné
+	Rubber	Caoutchouc
 	Miles	Miles
 	Millimeters	Millimètres
 	Centimeters	Centimètres
@@ -6899,6 +6906,18 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	Foot of a frame	Pied de châssis
 	Height of the stand (mm)	Hauteur du support (mm)
 	Greatest spacing of feet (m)	Espacement maximal des pieds (m)
+	Rubber blocks with a rail	Plots en caoutchouc avec rail
+	Rubber block with its rail	Plot en caoutchouc avec son rail
+	Block under a rubber block	Rehausse sous un plot en caoutchouc
+	Block, length x height (mm)	Plot, longueur x hauteur (mm)
+	Number of blocks	Nombre de plots
+	Greatest spacing of blocks (m)	Espacement maximal des plots (m)
+	Greatest load of a block, to be checked with the maker	Charge maximale d'un plot, à vérifier auprès du fabricant
+	Weight on each block, evenly shared	Poids par plot, réparti également
+	{weight}, more than {most}: take longer blocks or more of them	{weight}, plus que {most} : prenez des plots plus longs ou plus nombreux
+	Enter the length and the height of the rubber block (mm)	Entrez la longueur et la hauteur du plot en caoutchouc (mm)
+	Rubber blocks have the height of the block chosen: choose another block.	Les plots en caoutchouc ont la hauteur du plot choisi : choisissez un autre plot.
+	For rubber blocks with an aluminium rail, choose Rubber with Kind: Block gives their length and their height, 50, 95 or 215 mm. Automatic takes blocks as long as the unit is deep.	Pour des plots en caoutchouc avec rail en aluminium, choisissez Caoutchouc avec Type : Bloc donne leur longueur et leur hauteur, 50, 95 ou 215 mm. Automatique prend des plots aussi longs que l'appareil est profond.
 	Slope of the roof (°)	Pente du toit (°)
 	Downhill side of the unit	Côté bas de la pente
 	Weight on each foot, evenly shared	Poids par pied, réparti également
@@ -6910,10 +6929,12 @@ menu	Cable Tray Fill	Remplissage des chemins de câbles
 	The height of a stand is 100 to 5000 mm.	La hauteur d'un support est de 100 à 5000 mm.
 	The slope under a stand is 0 to 60 degrees.	La pente sous un support est de 0 à 60 degrés.
 	Select the units laid on the roof, then press Enter: each is put on a frame with feet, and its altitude is set from the roof drawn under it.	Sélectionnez les appareils posés en toiture, puis Entrée : chacun est mis sur un châssis à pieds, et son altitude est réglée d'après le toit dessiné dessous.
-	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Pitched avec Kind avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
-	Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.	Height est la distance du toit au dessous de l'appareil ; Delete enlève le support et repose l'appareil.
+	On a pitched roof, choose Pitched with Kind before Enter: the slope and its side are read from the roof drawn under the unit.	Sur un toit incliné, choisissez Incliné avec Type avant Entrée : la pente et son côté sont lus sur le toit dessiné sous l'appareil.
+	Height is the distance from the roof to the underside of the unit; Delete takes the stand away and puts the unit down.	Hauteur est la distance du toit au dessous de l'appareil ; Supprimer enlève le support et repose l'appareil.
 	Properties shows the weight on each foot when the unit's weight is given: check it with the maker of the stand and with the roof.	Les Propriétés donnent le poids par pied quand le poids de l'appareil est renseigné : vérifiez-le avec le fabricant du support et avec la toiture.
 	The ducts and the pipes that have their own altitude do not go up with the unit: change theirs too.	Les gaines et les tuyaux qui ont leur propre altitude ne montent pas avec l'appareil : changez aussi la leur.
+echo	Current settings: Kind = {a}, Block = {b}	Paramètres courants : Type = {a}, Plot = {b}
+echo	The rubber blocks are {a}.	Les plots en caoutchouc existent en {a} mm.
 echo	Current settings: Kind = {a}, Height = {b} mm	Paramètres courants : Type = {a}, Hauteur = {b} mm
 echo	{a} stand(s) changed.	{a} support(s) modifié(s).
 echo	Heaviest foot: {a} kg, the weight evenly shared.	Pied le plus chargé : {a} kg, poids réparti également.

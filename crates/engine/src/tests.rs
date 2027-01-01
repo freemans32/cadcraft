@@ -1427,6 +1427,41 @@ fn every_interactive_command_starts_and_cancels() {
     }
 }
 
+/// The cursor leaves each point it has just clicked: every preview goes through lengths shorter than what it draws is wide.
+#[test]
+fn no_preview_breaks_near_the_points_already_clicked() {
+    let mut broken = Vec::new();
+    for c in command_specs().iter().filter(|c| c.interactive.is_some()) {
+        let mut s = Session::new();
+        *s.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
+        if (c.enabled)(&s).is_err() || s.start(c.id).is_err() {
+            continue;
+        }
+        let mut last = Vec2::ZERO;
+        'clicks: for at in [(0.0, 0.0), (4000.0, 0.0), (4000.0, 3000.0), (100.0, 2900.0), (0.0, 0.0)] {
+            let at = Vec2::new(at.0, at.1);
+            for far in [0.0, 1e-6, 1.0, 12.0, 30.0, 49.0, 120.0, 400.0, 1500.0] {
+                for way in [Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0), Vec2::new(0.6, -0.8)] {
+                    let _ = s.preview(last + way * far);
+                    if s.current_prompt().is_some_and(|p| p.message.contains("Internal error")) {
+                        broken.push(format!("{} {far} away from {last:?}", c.id));
+                        break 'clicks;
+                    }
+                }
+            }
+            if let Err(EngineError::Internal(_, m)) = s.input(Input::Point(at)) {
+                broken.push(format!("{} clicked at {at:?}: {m}", c.id));
+            }
+            last = at;
+            if s.running.is_none() {
+                break;
+            }
+        }
+        s.cancel();
+    }
+    assert!(broken.is_empty(), "{broken:#?}");
+}
+
 #[test]
 fn sample_drawing_builds() {
     let d = sample::bracket();

@@ -290,3 +290,10 @@ fn snow_gathers_in_the_valley_and_the_frame_under_a_wing_takes_more_timber() {
     let sum: f64 = (1..steps_of_wing as usize).map(|k| 2.0 * l.on_truss(k as f64 * each, &fine)).sum();
     assert!(sum > 0.45 * end && sum < 1.1 * end, "{sum} of {end}");
 }
+
+#[test]
+fn a_rafter_wider_than_the_roof_is_long_is_laid_in_its_middle() {
+    let mut p = FrameParams::new("CH1", 6000.0, 1000.0, HvacUnits::default());
+    p.sections.insert(FramePart::Rafter.id().into(), "1500x1500".into());
+    assert!(p.pieces().iter().filter(|q| q.part == FramePart::Rafter).all(|q| (0.0..=1000.0).contains(&q.a.x)));
+}

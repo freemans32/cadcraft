@@ -518,3 +518,17 @@ fn enter_and_space_leave_the_drawings_menus_open() {
         assert!(drawing_menu(&h) && h.query_all_by_label("Lengthen").count() > others, "{key:?} with the grip menu open");
     }
 }
+
+#[test]
+fn the_field_over_the_tool_sets_filters_the_tools_and_enter_takes_one() {
+    let mut h = harness();
+    assert!(h.query_by_label("Polyline").is_some(), "the tools of the tab");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Find a Tool").click();
+    steps(&mut h, 3);
+    type_text(&mut h, "cumulus");
+    assert!(h.query_by_label("Water heater").is_some() && h.query_by_label("Polyline").is_none(), "only what is found");
+    tap(&mut h, Key::Enter, Modifiers::NONE);
+    steps(&mut h, 3);
+    assert!(running(&h).is_some_and(|c| c.eq_ignore_ascii_case("fixtureadd")), "{:?}", running(&h));
+    assert!(h.query_by_label("Polyline").is_some(), "the tab is back");
+}

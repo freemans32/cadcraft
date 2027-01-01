@@ -303,7 +303,8 @@ impl<'a> Yard<'a> {
         // The end of the rafters, `overhang` in plan past the wall.
         let (eaves, ridge) = (over * sin - p.overhang_mm, over * sin);
         let n = (long / p.rafter_mm - 1e-6).ceil().max(1.0) as usize;
-        let mut places: Vec<f64> = (0..=n).map(|i| (long * i as f64 / n as f64).clamp(size.b / 2.0, long - size.b / 2.0)).collect();
+        let end = (size.b / 2.0).min(long / 2.0);
+        let mut places: Vec<f64> = (0..=n).map(|i| (long * i as f64 / n as f64).clamp(end, long - end)).collect();
         // Those of the edges past the gables, the last one flush with the end of the purlins.
         let (from, to) = self.edges();
         for (wall, past, way) in [(0.0, -from, -1.0), (long, to - long, 1.0)] {
