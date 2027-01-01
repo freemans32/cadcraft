@@ -288,6 +288,9 @@ impl RailAddM {
 }
 
 impl Interactive for RailAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "RAILADD"
     }

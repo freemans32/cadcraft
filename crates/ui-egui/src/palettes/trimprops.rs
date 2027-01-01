@@ -124,18 +124,21 @@ fn sides(ui: &mut egui::Ui, ids: &[String], r: &RoofParams, a: &mut Action) {
             };
             ui.label(crate::tf!("Side {n}: {what}, {len} m", n = edge + 1, what = crate::i18n::t(what), len = format!("{:.2}", len / 1000.0)));
             let mut set = |key: &str, v: Value| *a = Some((CMD, json!({ "handles": ids, "sides": [{ "edge": edge, key: v }] })));
-            for (label, key, now) in [("Pitch (°)", "pitch", r.pitch_of(edge)), ("Overhang (mm)", "overhang", Some(r.overhang_of(edge)))] {
-                let Some(now) = now.map(|v| format!("{v}")) else { continue };
-                prop_row(ui, label, |ui| {
-                    let typed = edit_field(ui, ui.scope_id().with(("roof_side", key, edge, ids)), now.clone()).filter(|t| t.trim() != now);
-                    let Some(typed) = typed else { return };
-                    if typed.trim().is_empty() {
-                        set(key, Value::Null);
-                    } else if let Ok(v) = typed.trim().replace(',', ".").parse::<f64>() {
-                        set(key, json!(v));
-                    }
-                });
+            if let Some(deg) = r.pitch_of(edge)
+                && let Some(v) = super::railprops::pitch_field(ui, ("roof_side", "pitch", edge, ids), "Pitch", (deg, r.pitch_unit))
+            {
+                set("pitch", v);
             }
+            let now = format!("{}", r.overhang_of(edge));
+            prop_row(ui, "Overhang (mm)", |ui| {
+                let typed = edit_field(ui, ui.scope_id().with(("roof_side", "overhang", edge, ids)), now.clone()).filter(|t| t.trim() != now);
+                let Some(typed) = typed else { return };
+                if typed.trim().is_empty() {
+                    set("overhang", Value::Null);
+                } else if let Ok(v) = typed.trim().replace(',', ".").parse::<f64>() {
+                    set("overhang", json!(v));
+                }
+            });
             let gutter = works.gutters.iter().any(|g| g.edge == edge);
             ui.horizontal(|ui| {
                 for (key, label, there, on) in [

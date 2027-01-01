@@ -579,6 +579,9 @@ impl RiserAddM {
 }
 
 impl Interactive for RiserAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         match self.medium {
             RiserMedium::Air => "RISERADD",

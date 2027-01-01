@@ -32,7 +32,7 @@ fn cut(p: &FramePiece, flat: impl Fn(Vec3) -> Vec2) -> Vec<Vec<Vec2>> {
 
 impl FrameParams {
     pub fn label_text(&self) -> String {
-        format!("{} {:.2} x {:.2} m  {:.0}°", self.name, self.span_mm / 1000.0, self.length_mm / 1000.0, self.pitch_deg)
+        format!("{} {:.2} x {:.2} m  {}", self.name, self.span_mm / 1000.0, self.length_mm / 1000.0, self.pitch_unit.text(self.pitch_deg))
     }
 
     fn ring(&self, pts: &[Vec2]) -> EntityKind {

@@ -2011,8 +2011,8 @@ menu	View	视图
 	The label says whether the stair is comfortable: twice the riser plus the tread within 600 to 650 mm (Blondel).	标签会说明楼梯是否舒适：两倍踢面高加踏面宽在 600 至 650 mm 之间（Blondel 公式）。
 	Click the points of the façade, then press Enter. The Height option sets its height.	点击立面上的点，然后按 Enter。“高度”选项设置其高度。
 	Click the corners of the roof, then press Enter. Or choose Walls and click inside a room closed by walls.	点击屋顶的角点，然后按 Enter。或选择“墙体”并点击墙体围合的房间内部。
-	Choose Shed, Gable or Hip and the pitch in degrees with the options; the ridge runs along the first side.	用选项选择单坡、双坡或四坡以及坡度（度）；屋脊沿第一条边。
-	The label gives the top of the roof. In Properties change the kind, the pitch, the direction of the ridge and the height of the eaves.	标签给出屋顶顶部标高。在特性中可更改类型、坡度、屋脊方向和檐口高度。
+	Choose Shed, Gable or Hip and the pitch, in degrees or in %, with the options; the ridge runs along the first side.	用选项选择单坡、双坡或四坡以及坡度（度或 %）；屋脊沿第一条边。
+	The label gives the top of the roof. In Properties change the kind, the pitch and its unit, the direction of the ridge and the height of the eaves.	标签给出屋顶顶部标高。在特性中可更改类型、坡度及其单位、屋脊方向和檐口高度。
 	The area in plan, the area of the slopes, the rise and the ridge are counted in the Structure Takeoff.	平面面积、坡面面积、屋顶高度和屋脊长度计入结构统计。
 	Choose the section (family and size) in the list above the tools.	在工具上方的列表中选择截面（系列和尺寸）。
 	Click where the columns stand: near the corner of two walls, the end of a beam or another column, the click lands on it.	点击柱子的位置：靠近两面墙的转角、梁端或另一根柱时，点击会落在其上。
@@ -2035,7 +2035,7 @@ menu	View	视图
 	Shed	单坡
 	Gable	双坡
 	Hip	四坡
-	Pitch (°)	坡度 (°)
+	Pitch	坡度
 	Ridge direction (°)	屋脊方向 (°)
 	Eaves height (m)	檐口高度 (m)
 	Plan area (m²)	平面面积 (m²)

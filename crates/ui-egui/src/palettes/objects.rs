@@ -8,9 +8,9 @@ mod supports;
 
 use cadcraft_doc::{
     AccessoryKind, AccessoryParams, AhuKind, AhuParams, AirDirection, CableUsage, Drawing, DuctKind, DuctParams, DuctShape, Handle, HeightSource,
-    OpeningKind, OpeningParams, ShutterKind, SillKind, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, RiserWay, SlabParams, SpaceParams, TerminalKind,
-    TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of, part_of, pipe_of,
-    pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
+    OpeningKind, OpeningParams, PartParams, PipeParams, PipeRiserParams, PipeService, RiserParams, RiserWay, ShutterKind, SillKind, SlabParams,
+    SpaceParams, TerminalKind, TerminalParams, WallJustification, ZoneParams, accessory_of, ahu_of, air_terminal_of, ceiling_of, duct_of, opening_of,
+    part_of, pipe_of, pipe_riser_of, rail_of, slab_of, space_of, stair_of, struct_of, wall_of, zone_of,
 };
 use cadcraft_hvac::RoomUse;
 use egui::{Sense, pos2, vec2};
@@ -446,7 +446,14 @@ pub(super) fn elec_number(
 }
 
 /// The noise objects make themselves (`noise`) or take off (`attenuation`), typed from the maker's sheet: eight numbers, or nothing.
-fn noise_row(ui: &mut egui::Ui, (cmd, key): (&'static str, &str), ids: &[String], values: Vec<Option<[f64; 8]>>, bad: &mut Option<String>, action: &mut Action) {
+fn noise_row(
+    ui: &mut egui::Ui,
+    (cmd, key): (&'static str, &str),
+    ids: &[String],
+    values: Vec<Option<[f64; 8]>>,
+    bad: &mut Option<String>,
+    action: &mut Action,
+) {
     let label = if key == "noise" { "Own noise (dB, 63 to 8000 Hz)" } else { "Attenuation (dB, 63 to 8000 Hz)" };
     let texts: Vec<String> = values.iter().map(|v| v.map_or(String::new(), |n| n.map(|x| x.to_string()).join(" "))).collect();
     let v = shared(&texts).unwrap_or_else(|| VARIES.into());
@@ -604,8 +611,22 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
     let power = if ds.iter().any(|d| d.outlets().0 > 1) { "Power of each outlet (W)" } else { "Power (W)" };
     elec_number(ui, ("elecedit", power, "power", false), &ids, ds.iter().map(|d| Some(d.power_w)).collect(), bad, &mut action);
     if ds.iter().all(|d| d.kind.is_outlet_block()) {
-        elec_number(ui, ("elecedit", "Power outlets", "outlets", true), &ids, ds.iter().map(|d| Some(d.outlets().0.into())).collect(), bad, &mut action);
-        elec_number(ui, ("elecedit", "Network outlets", "dataOutlets", true), &ids, ds.iter().map(|d| Some(d.outlets().1.into())).collect(), bad, &mut action);
+        elec_number(
+            ui,
+            ("elecedit", "Power outlets", "outlets", true),
+            &ids,
+            ds.iter().map(|d| Some(d.outlets().0.into())).collect(),
+            bad,
+            &mut action,
+        );
+        elec_number(
+            ui,
+            ("elecedit", "Network outlets", "dataOutlets", true),
+            &ids,
+            ds.iter().map(|d| Some(d.outlets().1.into())).collect(),
+            bad,
+            &mut action,
+        );
     }
     if ds.iter().all(|d| d.kind.is_light()) {
         elec_number(ui, ("elecedit", "Flux (lm)", "flux", true), &ids, ds.iter().map(|d| d.flux_lm).collect(), bad, &mut action);
@@ -615,7 +636,11 @@ fn device_section(ui: &mut egui::Ui, sel: &[Handle], ds: &[cadcraft_doc::DeviceP
     let height = if boxed { "Underside height (mm)" } else { "Height (mm)" };
     elec_number(ui, ("elecedit", height, "height", false), &ids, ds.iter().map(|d| Some(d.height_mm)).collect(), bad, &mut action);
     if boxed {
-        let names = if board { ["Board height (mm)", "Board width (mm)", "Board depth (mm)"] } else { ["Box height (mm)", "Box width (mm)", "Box depth (mm)"] };
+        let names = if board {
+            ["Board height (mm)", "Board width (mm)", "Board depth (mm)"]
+        } else {
+            ["Box height (mm)", "Box width (mm)", "Box depth (mm)"]
+        };
         for (label, key, get) in [
             (names[0], "boardHeight", (|d: &cadcraft_doc::DeviceParams| d.board_mm().0) as fn(&cadcraft_doc::DeviceParams) -> f64),
             (names[1], "boardWidth", |d| d.board_mm().1),
@@ -753,7 +778,8 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
                         }
                     };
                     // A long list by its conductors: 3G, 4G, 5G, aluminium.
-                    let head = |t: &cadcraft_doc::CableType| t.name.split_inclusive('G').next().filter(|h| h.len() < t.name.len()).map(str::to_string);
+                    let head =
+                        |t: &cadcraft_doc::CableType| t.name.split_inclusive('G').next().filter(|h| h.len() < t.name.len()).map(str::to_string);
                     let mut heads: Vec<String> = Vec::new();
                     for h in of_use.iter().filter_map(|t| head(t)) {
                         if of_use.len() > LONG_CABLE_LIST && !heads.contains(&h) {
@@ -771,7 +797,10 @@ fn cable_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], cs: &[cadcraft_
     if let (Some(spec), Some(first)) = (written.as_deref().and_then(cadcraft_doc::parse_cable_spec), cs.first()) {
         prop_row(ui, "Save as cable type", |ui| {
             if let Some(name) = edit_field(ui, ui.scope_id().with(("cable_type_save", &ids)), String::new()).filter(|n| !n.trim().is_empty()) {
-                action = Some(("cabletypeadd", json!({ "name": name.trim(), "spec": spec.text(), "usage": first.usage.name(), "conductor": first.conductor.name() })));
+                action = Some((
+                    "cabletypeadd",
+                    json!({ "name": name.trim(), "spec": spec.text(), "usage": first.usage.name(), "conductor": first.conductor.name() }),
+                ));
             }
         });
     }
@@ -942,7 +971,8 @@ fn roof_section(ui: &mut egui::Ui, sel: &[Handle], r: &cadcraft_doc::RoofParams,
             action = Some((CMD, json!({ "handles": ids, "kind": k })));
         }
     });
-    elec_number(ui, (CMD, "Pitch (°)", "pitch", false), &ids, vec![Some(r.pitch_deg)], bad, &mut action);
+    super::railprops::pitch_row(ui, (CMD, "Pitch", "pitch"), &ids, (r.pitch_deg, r.pitch_unit), &mut action);
+    super::railprops::pick_row(ui, (CMD, "Pitch given in", "pitchUnit"), &ids, r.pitch_unit.label(), cadcraft_doc::PitchUnit::ALL, &mut action);
     elec_number(ui, (CMD, "Ridge direction (°)", "angle", true), &ids, vec![Some(r.angle_deg)], bad, &mut action);
     elec_number(ui, (CMD, "Eaves height (m)", "elevation", true), &ids, vec![Some(r.elevation_mm / 1000.0)], bad, &mut action);
     elec_number(ui, (CMD, "Overhang (mm)", "overhang", false), &ids, vec![Some(r.overhang_mm)], bad, &mut action);
@@ -998,10 +1028,29 @@ fn pv_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], f: &cadcraft_doc::
     elec_number(ui, (CMD, "Gap between modules (mm)", "gap", false), &ids, vec![Some(f.gap_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Tilt (°)", "tilt", false), &ids, vec![Some(f.tilt_deg)], bad, &mut action);
     elec_number(ui, (CMD, "Azimuth (°, 180 south)", "azimuth", false), &ids, vec![Some(f.azimuth_deg().round())], bad, &mut action);
+    if f.support.in_racks() {
+        // The rows stand as far apart as the winter sun of the site asks.
+        elec_number(ui, (CMD, "Latitude (degrees north)", "latitude", false), &ids, vec![Some(f.latitude_deg)], bad, &mut action);
+        egui::CollapsingHeader::new(crate::tl!("Choose on the map")).id_salt("pv_site_map").show(ui, |ui| {
+            let mut picked = None;
+            if crate::climatemap::palette_map(ui, &mut picked, crate::climatemap::Tint::Climate)
+                && let Some(d) = picked.as_deref().and_then(cadcraft_doc::department)
+            {
+                action = Some((CMD, json!({ "handles": ids, "latitude": d.latitude() })));
+            }
+        });
+    }
     elec_number(ui, (CMD, "Elevation (m)", "elevation", false), &ids, vec![Some(f.elevation_mm / 1000.0)], bad, &mut action);
     elec_number(ui, (CMD, "Clearance under the modules (mm)", "clearance", false), &ids, vec![Some(f.clearance_mm)], bad, &mut action);
     elec_number(ui, (CMD, "Ballast per module (kg)", "ballast", false), &ids, vec![Some(f.ballast_kg)], bad, &mut action);
-    elec_number(ui, (CMD, "Modules per micro-inverter (0: strings)", "microModules", false), &ids, vec![Some(f64::from(f.micro_modules))], bad, &mut action);
+    elec_number(
+        ui,
+        (CMD, "Modules per micro-inverter (0: strings)", "microModules", false),
+        &ids,
+        vec![Some(f64::from(f.micro_modules))],
+        bad,
+        &mut action,
+    );
     if f.micro_modules > 0 {
         elec_number(ui, (CMD, "Micro-inverter power (W)", "microPower", false), &ids, vec![Some(f.micro_power_w)], bad, &mut action);
         prop_row(ui, "Micro-inverters", |ui| read_only(ui, &f.micro_count().to_string()));
@@ -1077,7 +1126,8 @@ fn pv_strings(ui: &mut egui::Ui, d: &Drawing, h: &str, f: &cadcraft_doc::PvArray
     }
     // One string to change, then its inverter and its input.
     let id = ui.scope_id().with(("pv_string_pick", h));
-    let picked = ui.data(|x| x.get_temp::<String>(id)).filter(|n| f.strings.iter().any(|s| &s.name == n)).unwrap_or_else(|| f.strings[0].name.clone());
+    let picked =
+        ui.data(|x| x.get_temp::<String>(id)).filter(|n| f.strings.iter().any(|s| &s.name == n)).unwrap_or_else(|| f.strings[0].name.clone());
     prop_row(ui, "String to change", |ui| {
         egui::ComboBox::from_id_salt(id.with("combo")).selected_text(picked.clone()).show_ui(ui, |ui| {
             for st in &f.strings {
@@ -1163,7 +1213,13 @@ fn struct_section(ui: &mut egui::Ui, sel: &[Handle], ss: &[cadcraft_doc::StructP
     );
     elec_text(ui, "structedit", "Tag", "name", &ids, ss.iter().map(|p| p.name.clone()).collect(), &mut action);
     elec_text(ui, "structedit", "Section", "section", &ids, ss.iter().map(|p| p.section.clone()).collect(), &mut action);
-    section_row(ui, ("structedit", "section"), &ids, &shared(&ss.iter().map(|p| p.section.clone()).collect::<Vec<_>>()).unwrap_or_default(), &mut action);
+    section_row(
+        ui,
+        ("structedit", "section"),
+        &ids,
+        &shared(&ss.iter().map(|p| p.section.clone()).collect::<Vec<_>>()).unwrap_or_default(),
+        &mut action,
+    );
     if kind == Some(StructKind::Column) {
         elec_number(ui, ("structedit", "Height (mm)", "height", false), &ids, ss.iter().map(|p| Some(p.height_mm)).collect(), bad, &mut action);
     }
@@ -1849,7 +1905,9 @@ fn wall_section(
                         .components
                         .iter()
                         .enumerate()
-                        .filter_map(|(i, c)| c.studs.as_ref().map(|s| json!({ "index": i, "doubled": s.doubled, "doubleAboveMm": s.double_above_mm })))
+                        .filter_map(|(i, c)| {
+                            c.studs.as_ref().map(|s| json!({ "index": i, "doubled": s.doubled, "doubleAboveMm": s.double_above_mm }))
+                        })
                         .collect();
                     action = Some(("walledit", json!({ "handles": ids, "layers": current, "studs": studs, "applyToStyle": true })));
                 }
@@ -2520,8 +2578,7 @@ fn shutter_rows(ui: &mut egui::Ui, ids: &[String], openings: &[OpeningParams], b
     let edit = |key: &str, value: Value| Some(("openingedit", json!({ "handles": ids, key: value })));
     let shutter = shared(&openings.iter().map(|o| o.shutter).collect::<Vec<_>>());
     prop_row(ui, "Shutter", |ui| {
-        let items: Vec<(&str, &str)> =
-            std::iter::once(("none", "No shutter")).chain(ShutterKind::ALL.map(|k| (k.name(), k.label()))).collect();
+        let items: Vec<(&str, &str)> = std::iter::once(("none", "No shutter")).chain(ShutterKind::ALL.map(|k| (k.name(), k.label()))).collect();
         let shown = shutter.map_or(VARIES, |s| s.map_or("No shutter", ShutterKind::label));
         if let Some(k) = choice(ui, shown, &items) {
             action = edit("shutter", json!(k));
@@ -2723,7 +2780,14 @@ fn equipment_section(ui: &mut egui::Ui, d: &Drawing, sel: &[Handle], items: &[ca
         }
     });
     if items.iter().all(|e| e.kind == EquipmentKind::Manifold) {
-        elec_number(ui, ("equipmentedit", "Loops", "loops", false), &ids, items.iter().map(|e| Some(f64::from(e.outlets))).collect(), bad, &mut action);
+        elec_number(
+            ui,
+            ("equipmentedit", "Loops", "loops", false),
+            &ids,
+            items.iter().map(|e| Some(f64::from(e.outlets))).collect(),
+            bad,
+            &mut action,
+        );
         if let [one] = items {
             super::floorloop::settings(ui, d, &one.name);
         }
@@ -3158,7 +3222,8 @@ fn ahu_section(ui: &mut egui::Ui, sel: &[Handle], units: &[AhuParams], bad: &mut
                 }
                 ui.separator();
                 for m in cadcraft_doc::ahu_models(k) {
-                    let text = format!("{:.0} m³/h - {:.0} x {:.0} x {:.0} mm - {:.0} kg", m.flow_m3h, m.length_mm, m.width_mm, m.height_mm, m.weight_kg);
+                    let text =
+                        format!("{:.0} m³/h - {:.0} x {:.0} x {:.0} mm - {:.0} kg", m.flow_m3h, m.length_mm, m.width_mm, m.height_mm, m.weight_kg);
                     if ui.button(text).clicked() {
                         action = edit("forFlow", json!(m.flow_m3h));
                         ui.close();
@@ -3802,7 +3867,14 @@ mod tests {
         app.session.set_selection(vec![h]);
         let mut hn = palette(app);
         let thick = |hn: &egui_kittest::Harness<'static, CadApp>, w| {
-            cadcraft_doc::wall_of(hn.state().session.doc().unwrap().entity(w).unwrap()).unwrap().style.components.iter().find(|c| c.name == "Mineral wool").unwrap().thickness
+            cadcraft_doc::wall_of(hn.state().session.doc().unwrap().entity(w).unwrap())
+                .unwrap()
+                .style
+                .components
+                .iter()
+                .find(|c| c.name == "Mineral wool")
+                .unwrap()
+                .thickness
         };
         // The mineral wool, 120 mm.
         let field = hn.get_all_by_value("120").next().unwrap();
@@ -3819,7 +3891,10 @@ mod tests {
         hn.get_by_label("Apply to the whole style").click();
         hn.run_steps(3);
         assert_eq!(thick(&hn, o), 80.0);
-        assert_eq!(hn.state().session.doc().unwrap().wall_style(style).unwrap().components.iter().find(|c| c.name == "Mineral wool").unwrap().thickness, 80.0);
+        assert_eq!(
+            hn.state().session.doc().unwrap().wall_style(style).unwrap().components.iter().find(|c| c.name == "Mineral wool").unwrap().thickness,
+            80.0
+        );
     }
 }
 
@@ -4176,7 +4251,8 @@ mod hvac_tests {
     fn a_selected_roof_shows_its_edges_and_takes_a_typed_girth() {
         let mut app = CadApp::new(Session::new(), Services::default());
         *app.session.doc_mut().unwrap() = cadcraft_doc::Drawing::new_metric();
-        let r = app.run("roofadd", json!({ "points": [[0, 0], [20000, 0], [20000, 12000], [0, 12000]], "overhang": 400, "gutterGirth": 330 })).unwrap();
+        let r =
+            app.run("roofadd", json!({ "points": [[0, 0], [20000, 0], [20000, 12000], [0, 12000]], "overhang": 400, "gutterGirth": 330 })).unwrap();
         let h = cadcraft_doc::Handle::parse_hex(r["handle"].as_str().unwrap()).unwrap();
         app.session.set_selection(vec![h]);
         let mut hn = palette(app);

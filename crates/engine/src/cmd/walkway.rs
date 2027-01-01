@@ -619,6 +619,9 @@ impl WalkAddM {
 }
 
 impl Interactive for WalkAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         match self.kind {
             WalkKind::Crossover => "CROSSOVERADD",
@@ -652,7 +655,10 @@ impl Interactive for WalkAddM {
             (0, WalkKind::Platform) => Prompt::new("Specify first corner of the platform", Accept::POINT).kw(options),
             (0, _) if self.outline() => Prompt::new("Specify first corner of the walkway", Accept::POINT).kw(options),
             (0, _) => Prompt::new("Specify start point of the walkway", Accept::POINT).kw(options),
-            _ => Prompt::new("Specify next point", Accept::POINT).kw(&["Undo"]).base_opt(self.pts.last().copied()),
+            (n, _) => {
+                let words: &[&str] = if self.outline() && n > 2 { &["Close", "Undo"] } else { &["Undo"] };
+                Prompt::new("Specify next point", Accept::POINT).kw(words).base_opt(self.pts.last().copied())
+            }
         }
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
@@ -668,6 +674,7 @@ impl Interactive for WalkAddM {
             return Ok(Step::Continue);
         }
         match i {
+            Input::Keyword(k) if k == "Close" => self.input(s, Input::Enter),
             Input::Keyword(k) => {
                 match k.as_str() {
                     "Height" => self.ask = Ask::Height,

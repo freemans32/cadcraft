@@ -266,6 +266,9 @@ impl CasingM {
 }
 
 impl Interactive for CasingM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "CEILINGCASING"
     }

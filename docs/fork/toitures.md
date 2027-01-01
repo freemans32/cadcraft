@@ -36,6 +36,10 @@ Hypothèses à confirmer avec le fabricant : les gouttières carrées, moulurée
 
 Les deux se suivent. Changer la forme, la pente, le débord ou la hauteur du toit change la charpente qui le porte et rechoisit ses sections, et l'inverse. Une charpente qui ne peut pas prendre la forme demandée reste comme elle est et le dit. Si le faîtage tourne, il faut redessiner la charpente.
 
+## Pente en degrés ou en %
+
+Dans Propriétés, la pente d'un toit ou d'une charpente se tape dans l'unité choisie à « Pente exprimée en ». Un nombre suivi de `%` ou de `°` passe dans cette unité : `35%` ou `30°`. L'unité se voit aussi dans le repère du plan et dans la note de calcul ; le toit et sa charpente gardent la même, et le toit suivant la reprend. En commande : `pitch` est un nombre de degrés ou un texte comme `"35%"`, et `pitchUnit` vaut `degrees` ou `percent`. 100 % font 45°.
+
 ## Pente et débord par côté
 
 Dans Propriétés, « Côté par côté » : chaque bord d'où part une pente a la sienne, chaque bord a son débord ; une case vidée reprend la valeur du toit. En commande : `sides: [{edge, pitch, overhang}]`. Toutes les pentes partent des murs, à la même hauteur : la plus raide pousse le faîtage vers l'autre côté. Au même débord, son bord bas est aussi plus bas : la gouttière de chaque côté reste de niveau, et Propriétés donne le débord qui remet les deux bords à la même hauteur.

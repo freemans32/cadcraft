@@ -22,6 +22,12 @@ impl Department {
     pub fn climate_zone(&self) -> ClimateZone {
         ClimateZone::parse(&self.zone[..2]).unwrap_or_default()
     }
+
+    /// The latitude of its middle, degrees north, to a tenth.
+    pub fn latitude(&self) -> f64 {
+        let (low, high) = self.outline.iter().flat_map(|r| r.iter()).fold((i32::MAX, i32::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+        (f64::from(low + high) / 200.0).round() / 10.0
+    }
 }
 
 /// The 96 departments of metropolitan France, by code.
@@ -65,6 +71,13 @@ pub fn base_temperature(table: &str, code: &str, altitude_m: f64) -> Result<f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_department_further_north_has_a_higher_latitude() {
+        let of = |code| department(code).unwrap().latitude();
+        assert!(of("59") > of("75") && of("75") > of("33") && of("33") > of("2A"));
+        assert!(departments().iter().all(|d| (41.0..52.0).contains(&d.latitude())));
+    }
 
     #[test]
     fn every_department_has_an_outline_and_a_known_zone() {

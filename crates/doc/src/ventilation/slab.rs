@@ -502,6 +502,17 @@ pub(super) fn block_to_world(i: &crate::Insert, p: Vec2) -> Vec2 {
     Vec2::new(i.insert.x + x * c - y * s, i.insert.y + x * s + y * c)
 }
 
+/// The line a fence, a railing, a curtain wall or a walkway was drawn along, in the drawing's coordinates; empty for anything else.
+pub fn drawn_path_of(e: &crate::Entity) -> Vec<Vec2> {
+    let crate::EntityKind::Insert(i) = &e.kind else { return Vec::new() };
+    let path = super::fence_of(e)
+        .map(|p| p.path)
+        .or_else(|| super::rail_of(e).map(|p| p.path))
+        .or_else(|| super::curtain_of(e).map(|p| p.path))
+        .or_else(|| super::walk_of(e).map(|p| p.path));
+    path.unwrap_or_default().into_iter().map(|p| block_to_world(i, p)).collect()
+}
+
 /// A point of the drawing in a block reference's block: the inverse of [`block_to_world`]; `None` for a reference scaled to nothing.
 pub(super) fn world_to_block(i: &crate::Insert, p: Vec2) -> Option<Vec2> {
     if i.scale.x.abs() < 1e-12 || i.scale.y.abs() < 1e-12 {

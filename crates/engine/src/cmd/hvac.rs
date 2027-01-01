@@ -514,6 +514,9 @@ impl SpaceAddM {
 }
 
 impl Interactive for SpaceAddM {
+    fn drawn(&self) -> &[Vec2] {
+        &self.pts
+    }
     fn name(&self) -> &'static str {
         "SPACEADD"
     }

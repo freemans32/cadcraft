@@ -103,6 +103,69 @@ impl RoofKind {
     }
 }
 
+/// How the slope of a roof or of its frame is typed and written: it is kept in degrees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PitchUnit {
+    #[default]
+    Degrees,
+    Percent,
+}
+
+impl PitchUnit {
+    pub const ALL: &'static [(&'static str, &'static str)] = &[("degrees", "Degrees (°)"), ("percent", "Percent (%)")];
+
+    pub fn parse(t: &str) -> Option<PitchUnit> {
+        match t.trim() {
+            "degrees" => Some(PitchUnit::Degrees),
+            "percent" => Some(PitchUnit::Percent),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        Self::ALL[usize::from(self == PitchUnit::Percent)].1
+    }
+
+    pub fn symbol(self) -> &'static str {
+        if self == PitchUnit::Percent { "%" } else { "°" }
+    }
+
+    /// A slope of `deg` degrees in this unit.
+    pub fn of(self, deg: f64) -> f64 {
+        if self == PitchUnit::Percent { deg.to_radians().tan() * 100.0 } else { deg }
+    }
+
+    /// A slope of `deg` degrees as it is typed, without its unit.
+    pub fn number(self, deg: f64) -> String {
+        format!("{}", (self.of(deg) * 100.0).round() / 100.0)
+    }
+
+    /// A slope of `deg` degrees as a plan writes it.
+    pub fn text(self, deg: f64) -> String {
+        match self {
+            PitchUnit::Degrees => format!("{deg:.0}°"),
+            PitchUnit::Percent => format!("{} %", (self.of(deg) * 10.0).round() / 10.0),
+        }
+    }
+
+    /// The slope typed in `t`, degrees, and its unit: that of its sign, this one without any.
+    pub fn read(self, t: &str) -> Option<(f64, PitchUnit)> {
+        let t = t.trim();
+        let (number, unit) = match (t.strip_suffix('%'), t.strip_suffix('°')) {
+            (Some(n), _) => (n, PitchUnit::Percent),
+            (_, Some(n)) => (n, PitchUnit::Degrees),
+            _ => (t, self),
+        };
+        let v = number.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())?;
+        Some((if unit == PitchUnit::Percent { (v / 100.0).atan().to_degrees() } else { v }, unit))
+    }
+
+    pub(super) fn is_degrees(&self) -> bool {
+        *self == PitchUnit::Degrees
+    }
+}
+
 /// A roof over an outline.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,8 +174,10 @@ pub struct RoofParams {
     pub kind: RoofKind,
     /// The outline at the eaves in the block's coordinates (drawing units), the first point at the origin.
     pub outline: Vec<Vec2>,
-    /// The slope, degrees from the horizontal.
+    /// The slope, degrees from the horizontal, and how it is written.
     pub pitch_deg: f64,
+    #[serde(default, skip_serializing_if = "PitchUnit::is_degrees")]
+    pub pitch_unit: PitchUnit,
     /// The direction of the ridge, degrees from the x axis (of the fall's side for a shed: the fall goes across it).
     pub angle_deg: f64,
     /// The height of the eaves above the floor, mm: where the roof's planes start, on the line of the outline (the wall plate).
@@ -187,6 +252,7 @@ impl RoofParams {
             kind: RoofKind::Gable,
             outline,
             pitch_deg: 30.0,
+            pitch_unit: PitchUnit::Degrees,
             angle_deg,
             elevation_mm: 3000.0,
             overhang_mm: 0.0,
@@ -210,7 +276,7 @@ impl RoofParams {
         }
         let pitches = self.own_sides.iter().filter_map(|s| s.pitch_deg).chain([self.pitch_deg]);
         if pitches.into_iter().any(|p| !(1.0..=80.0).contains(&p)) || !self.angle_deg.is_finite() {
-            return Err(invalid("A roof's slope is 1 to 80 degrees."));
+            return Err(invalid("A roof's slope is 1 to 80° (1.75 to 567 %)."));
         }
         let overhangs = self.own_sides.iter().filter_map(|s| s.overhang_mm).chain([self.overhang_mm]);
         if overhangs.into_iter().any(|o| !(0.0..=MAX_OVERHANG_MM).contains(&o)) {
@@ -416,7 +482,7 @@ impl RoofParams {
 
     pub fn label_text(&self) -> String {
         let n = self.count();
-        let mut pitches: Vec<String> = self.ways().into_iter().map(|w| format!("{:.0}\u{b0}", self.pitch_along(w))).collect();
+        let mut pitches: Vec<String> = self.ways().into_iter().map(|w| self.pitch_unit.text(self.pitch_along(w))).collect();
         pitches.dedup();
         format!("{} {} {} top {:+.2} m", self.name, self.kind.name(), pitches.join(" / "), self.elevation_mm / 1000.0 + n.rise_m)
     }
@@ -552,6 +618,19 @@ mod tests {
     fn rect(w: f64, h: f64) -> RoofParams {
         let o = vec![Vec2::new(0.0, 0.0), Vec2::new(w, 0.0), Vec2::new(w, h), Vec2::new(0.0, h)];
         RoofParams::new("T1", o, HvacUnits::default())
+    }
+
+    #[test]
+    fn a_slope_is_read_and_written_in_degrees_or_in_percent() {
+        let (deg, unit) = PitchUnit::Degrees.read(" 35,5 % ").unwrap();
+        assert!(unit == PitchUnit::Percent && (deg.to_radians().tan() - 0.355).abs() < 1e-12);
+        assert_eq!(unit.number(deg), "35.5");
+        assert_eq!(PitchUnit::Percent.read("30°"), Some((30.0, PitchUnit::Degrees)));
+        assert_eq!(unit.read(&unit.number(deg)).map(|r| r.1), Some(unit), "without a sign it stays in its unit");
+        assert!(unit.read("steep").is_none() && unit.read("%").is_none());
+        let mut r = RoofParams::new("T1", vec![Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(10.0, 6.0), Vec2::new(0.0, 6.0)], HvacUnits::default());
+        (r.pitch_deg, r.pitch_unit) = (deg, unit);
+        assert!(r.label_text().contains("35.5 %"), "{}", r.label_text());
     }
 
     #[test]

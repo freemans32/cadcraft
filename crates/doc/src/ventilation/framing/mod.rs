@@ -20,7 +20,7 @@ use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::metalwork::choices;
-use super::{HvacUnits, check_label_height, check_name, invalid, xdata};
+use super::{HvacUnits, PitchUnit, check_label_height, check_name, invalid, xdata};
 use crate::{EntityKind, RawTag, Result};
 
 pub use calc::{FrameBearing, FrameCheck, FrameStudy};
@@ -312,7 +312,10 @@ pub struct FrameParams {
     /// Between the axes of the two bearing walls, and along the ridge, mm.
     pub span_mm: f64,
     pub length_mm: f64,
+    /// Its slope, degrees, and how the slopes are written.
     pub pitch_deg: f64,
+    #[serde(default, skip_serializing_if = "PitchUnit::is_degrees")]
+    pub pitch_unit: PitchUnit,
     /// How far the rafters go past the axis of the wall, seen from above, mm.
     pub overhang_mm: f64,
     /// How far the purlins go past the axis of a gable wall, mm.
@@ -401,6 +404,7 @@ impl FrameParams {
             span_mm,
             length_mm,
             pitch_deg: 35.0,
+            pitch_unit: PitchUnit::Degrees,
             overhang_mm: 400.0,
             gable_mm: 400.0,
             valley: FrameValley::None,
@@ -487,7 +491,7 @@ impl FrameParams {
         }
         if !ok(self.pitch_deg, self.model.least_slope(), 60.0) {
             return Err(invalid(
-                "This frame needs another slope: 12 to 60° for a truss, 30° at least for a raised tie, 35° for a trussed loft, 2 to 60° for a single slope and for steel.",
+                "This frame needs another slope: 12 to 60° (21.3 to 173 %) for a truss, 30° (58 %) at least for a raised tie, 35° (70.1 %) for a trussed loft, 2 to 60° (3.5 to 173 %) for a single slope and for steel.",
             ));
         }
         if !(ok(self.overhang_mm, 0.0, 1500.0) && ok(self.elevation_mm, -1.0e5, 1.0e5) && ok(self.eaves_mm, 500.0, 50_000.0)) {
@@ -501,11 +505,13 @@ impl FrameParams {
         }
         if self.valley != FrameValley::None && (!self.model.takes_valley() || self.hipped || !self.valley_pitch_deg.is_none_or(|v| ok(v, 12.0, 60.0)))
         {
-            return Err(invalid("Only a truss with purlins and two slopes runs onto another roof, whose slope is 12 to 60°."));
+            return Err(invalid("Only a truss with purlins and two slopes runs onto another roof, whose slope is 12 to 60° (21.3 to 173 %)."));
         }
         let carried = |w: &FrameWing| self.model.takes_valley() && ok(w.span_mm, 1000.0, 25_000.0) && ok(w.pitch_deg, 12.0, 60.0) && w.purlins <= 15;
         if !self.wing.as_ref().is_none_or(carried) {
-            return Err(invalid("Only a truss with purlins and two or four slopes carries a wing, 1 to 25 m wide with a slope of 12 to 60°."));
+            return Err(invalid(
+                "Only a truss with purlins and two or four slopes carries a wing, 1 to 25 m wide with a slope of 12 to 60° (21.3 to 173 %).",
+            ));
         }
         if self.hipped && (self.model != FrameModel::Traditional || self.length_mm < self.span_mm + 1000.0) {
             return Err(invalid("Four slopes need traditional trusses and a length at least 1 m more than the span."));

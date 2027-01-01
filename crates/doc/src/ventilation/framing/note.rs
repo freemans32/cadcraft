@@ -98,14 +98,14 @@ impl Note<'_> {
         put("Shape", word(p.model.label()), "");
         put("Span between the axes of the walls", round(p.span_mm / 1000.0, 2), "m");
         put("Length along the ridge", round(p.length_mm / 1000.0, 2), "m");
-        put("Slope", round(p.pitch_deg, 1), "°");
+        put("Slope", round(p.pitch_unit.of(p.pitch_deg), 1), p.pitch_unit.symbol());
         put("Four slopes", yes(p.hipped), "");
         if p.valley != super::FrameValley::None {
             put("Runs onto the next roof", word(p.valley.label()), "");
         }
         if let Some(w) = &p.wing {
             put("Span of the wing it carries", round(w.span_mm / 1000.0, 2), "m");
-            put("Slope of that wing", round(w.pitch_deg, 1), "°");
+            put("Slope of that wing", round(p.pitch_unit.of(w.pitch_deg), 1), p.pitch_unit.symbol());
         }
         if p.model.steel() {
             put("Height of the posts", round(p.elevation_mm / 1000.0, 2), "m");

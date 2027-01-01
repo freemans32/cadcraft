@@ -859,6 +859,34 @@ fn a_roof_and_its_frame_follow_each_other() {
 }
 
 #[test]
+fn a_slope_is_given_in_percent_or_in_degrees_and_the_roof_and_its_frame_keep_that_unit() {
+    use cadcraft_doc::{PitchUnit, frame_of, roof_of};
+    let mut s = metric();
+    let handle = |v: &serde_json::Value| Handle::parse_hex(v["handle"].as_str().unwrap()).unwrap();
+    let r = s.execute("roofadd", &json!({"points": [[0, 0], [12000, 0], [12000, 8000], [0, 8000]], "pitch": "50%"})).unwrap();
+    assert!((r["rise"].as_f64().unwrap() - 2.0).abs() < 1e-9, "half of 4 m: {r}");
+    let f = s.execute("roofframeadd", &json!({"roof": r["handle"]})).unwrap();
+    let roof = |s: &Session| roof_of(s.doc().unwrap().entity(handle(&r)).unwrap()).unwrap();
+    let frame = |s: &Session| frame_of(s.doc().unwrap().entity(handle(&f)).unwrap()).unwrap();
+    assert_eq!((roof(&s).pitch_unit, frame(&s).pitch_unit), (PitchUnit::Percent, PitchUnit::Percent));
+    // The unit alone changes how it is written, not the slope.
+    let before = (roof(&s).pitch_deg, frame(&s).pitch_deg);
+    s.execute("roofframeedit", &json!({"handle": f["handle"], "pitchUnit": "degrees"})).unwrap();
+    assert_eq!((roof(&s).pitch_unit, frame(&s).pitch_unit), (PitchUnit::Degrees, PitchUnit::Degrees));
+    assert_eq!((roof(&s).pitch_deg, frame(&s).pitch_deg), before);
+    s.execute("roofedit", &json!({"handle": r["handle"], "pitch": "70,5 %"})).unwrap();
+    assert!((frame(&s).pitch_deg.to_radians().tan() - 0.705).abs() < 1e-9 && frame(&s).pitch_unit == PitchUnit::Percent);
+    assert!(s.execute("roofedit", &json!({"handle": r["handle"], "pitch": "steep"})).is_err());
+    assert!(s.execute("roofedit", &json!({"handle": r["handle"], "pitchUnit": "gradians"})).is_err());
+    // At the command line, a number alone is in the unit last used.
+    for t in ["roofadd", "pitch", "40%", "pitch", "45", "0,30000", "6000,30000", "6000,34000", "0,34000", "close"] {
+        s.cmdline(t).unwrap();
+    }
+    let typed = s.doc().unwrap().model.iter().filter_map(|e| roof_of(e)).any(|r| (r.pitch_deg.to_radians().tan() - 0.45).abs() < 1e-9);
+    assert!(typed, "a roof of 45 %");
+}
+
+#[test]
 fn a_soffit_is_drawn_by_itself_with_its_boards() {
     let mut s = metric();
     let r = s
@@ -949,6 +977,56 @@ fn walkwayadd_draws_by_the_outline_or_by_the_middle_line_and_keeps_the_choice() 
     assert!(s.prompt_text().contains("Outline"), "the middle line is still the way: {}", s.prompt_text());
 }
 
+/// A fence is in the drawing from its first side on: a mistake takes back one side, Esc keeps those placed, and the click that closes it finds its start.
+#[test]
+fn a_fence_grows_side_by_side_and_closes_on_its_first_point() {
+    use cadcraft_doc::fence_of;
+    let mut s = metric();
+    let points = |s: &Session| s.doc().unwrap().model.iter().filter_map(|e| fence_of(e)).map(|f| f.path.len()).collect::<Vec<_>>();
+    let mut seen = Vec::new();
+    for t in ["fenceadd", "0,0", "6000,0", "6000,6000", "undo", "6000,5000", "0,5000"] {
+        s.cmdline(t).unwrap();
+        seen.push(points(&s));
+    }
+    assert_eq!(seen, [vec![], vec![], vec![2], vec![3], vec![2], vec![3], vec![4]]);
+    // The start of the fence, not the corner of its post.
+    let near = |s: &Session, at: Vec2, mode: u32| {
+        let hit = cadcraft_engine::snap::osnap(s.doc().unwrap(), &cadcraft_doc::Space::Model, at, 150.0, mode, None, false);
+        s.snap_drawn(hit, at, 150.0, mode, None).map(|h| h.point)
+    };
+    use cadcraft_engine::snap::mode;
+    let all = mode::END | mode::MID | mode::INT | mode::NEA;
+    assert!(near(&s, Vec2::new(25.0, 35.0), all).unwrap().near(Vec2::ZERO, 1e-6));
+    assert!(near(&s, Vec2::new(3010.0, 20.0), all).unwrap().near(Vec2::new(3000.0, 0.0), 1e-6));
+    s.input(cadcraft_engine::Input::Point(Vec2::ZERO)).unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    assert_eq!(points(&s), [5]);
+    s.execute("undo", &json!({})).unwrap();
+    assert!(points(&s).is_empty());
+    for t in ["fenceadd", "0,0", "6000,0", "6000,6000"] {
+        s.cmdline(t).unwrap();
+    }
+    s.cancel();
+    assert_eq!(points(&s), [3]);
+}
+
+/// The tools that make their object at the end: the sides already placed are found too, and the click back on the start closes.
+#[test]
+fn the_outline_being_drawn_is_snapped_to_and_closed_by_a_click_on_its_start() {
+    use cadcraft_engine::snap::mode;
+    for id in ["slabadd", "roofadd", "platformadd", "ceilingadd"] {
+        let mut s = metric();
+        for t in [id, "0,0", "6000,0", "6000,5000", "0,5000"] {
+            s.cmdline(t).unwrap();
+        }
+        let hit = s.snap_drawn(None, Vec2::new(20.0, 30.0), 100.0, mode::END, None).expect(id);
+        assert!(hit.point.near(Vec2::ZERO, 1e-9), "{id}");
+        let before = s.doc().unwrap().model.iter().count();
+        s.input(cadcraft_engine::Input::Point(hit.point)).unwrap();
+        assert!(s.running.is_none() && s.doc().unwrap().model.iter().count() > before, "{id}: {}", s.prompt_text());
+    }
+}
+
 #[test]
 fn a_fence_is_drawn_with_its_gate_changed_and_counted() {
     use cadcraft_doc::fence_of;
@@ -986,7 +1064,9 @@ fn a_fence_is_drawn_with_its_gate_changed_and_counted() {
         assert!(s.execute("fenceedit", &b).is_err(), "{bad}");
     }
     let t = s.execute("structtakeoff", &json!({})).unwrap();
-    let of = |item: &str| t["metalwork"].as_array().unwrap().iter().filter(|l| (l["object"] == "Fence" || l["object"] == "Entrance Gate") && l["item"] == item).count();
+    let of = |item: &str| {
+        t["metalwork"].as_array().unwrap().iter().filter(|l| (l["object"] == "Fence" || l["object"] == "Entrance Gate") && l["item"] == item).count()
+    };
     for item in ["Masonry piers", "Post cap", "Low wall", "Horizontal slat", "Frame of a gate", "Swing gate, two leaves"] {
         assert!(of(item) > 0, "{item}: {t}");
     }
@@ -1021,7 +1101,14 @@ fn a_gate_is_drawn_alone_or_in_a_fence_set_up_changed_and_counted() {
     assert!(gate(&s).spec.motor.id() == "none" && gate(&s).spec.slat_mm == Some(80.0));
     s.execute("gateedit", &json!({"handle": h.hex(), "slat": null})).unwrap();
     assert_eq!(gate(&s).spec.slat_mm, None);
-    for bad in [json!({"motor": "arm"}), json!({"kind": "flying"}), json!({"width": 1e9}), json!({"colour": "red"}), json!({"open": 200}), json!({"tips": 2})] {
+    for bad in [
+        json!({"motor": "arm"}),
+        json!({"kind": "flying"}),
+        json!({"width": 1e9}),
+        json!({"colour": "red"}),
+        json!({"open": 200}),
+        json!({"tips": 2}),
+    ] {
         let mut b = bad.clone();
         b["handle"] = json!(h.hex());
         assert!(s.execute("gateedit", &b).is_err(), "{bad}");
