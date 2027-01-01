@@ -61,8 +61,15 @@ pub(crate) fn of(d: &Drawing, scene: &Scene, sel: &[Handle]) -> Vec<Grip> {
         let ends = d.duct_ends(*h).map(|r| (r.1, r.2)).or_else(|| d.pipe_ends(*h).map(|r| (r.1, r.2))).or_else(|| d.trunking_ends(*h).map(|r| (r.1, r.2)));
         let run = ends.map(|(a, b)| (a, b - a, axis(a), axis(b)));
         let label = d.label_grip_index(e);
+        // A fence follows its ground: each of its grips stands at the foot of what is drawn there, its gates' grips too.
+        let sloped = cadcraft_engine::doc::fence_of(e).is_some();
+        let foot = |at: Vec2| {
+            let near = drawn.iter().map(|p| p.xy().dist(at)).fold(f64::INFINITY, f64::min) + SECTION_MM / mm;
+            drawn.iter().filter(|p| p.xy().dist(at) <= near).map(|p| p.z).reduce(f64::min).unwrap_or(low)
+        };
         for (index, p) in d.entity_grips(e).into_iter().enumerate().filter(|g| Some(g.0) != label) {
-            let z = run.map_or(low, |(a, along, za, zb)| za + (zb - za) * ((p - a).dot(along) / along.dot(along).max(1e-12)).clamp(0.0, 1.0));
+            let flat = if sloped { foot(p) } else { low };
+            let z = run.map_or(flat, |(a, along, za, zb)| za + (zb - za) * ((p - a).dot(along) / along.dot(along).max(1e-12)).clamp(0.0, 1.0));
             out.push(Grip { h: *h, index, at: p.to3(z) });
         }
     }
@@ -140,6 +147,23 @@ mod tests {
     use super::*;
     use cadcraft_engine::Session;
     use cadcraft_engine::doc::HVal;
+
+    #[test]
+    fn a_gate_up_a_slope_is_held_higher_than_one_at_the_bottom() {
+        let mut s = Session::new();
+        let mut run = |id: &str, p: Value| s.execute(id, &p).map_err(|e| e.to_string());
+        run("new", json!({"units": "metric"})).ok();
+        s.doc_mut().map(|d| d.header.set("INSUNITS", HVal::Int(4))).ok();
+        let mut run = |id: &str, p: Value| s.execute(id, &p).map_err(|e| e.to_string());
+        run("fenceadd", json!({"points": [[0, 0], [20000, 0]], "rise": 2000})).ok();
+        run("gateadd", json!({"at": [2000, 0], "model": "wicket"})).ok();
+        run("gateadd", json!({"at": [17000, 0], "model": "wicket"})).ok();
+        let Ok(d) = s.doc() else { return };
+        let all: Vec<Handle> = d.model.iter().map(|e| e.handle).collect();
+        let grips = of(d, &Scene::of_model(d), &all);
+        let z = |x: f64| grips.iter().filter(|g| (g.at.x - x).abs() < 1500.0).map(|g| g.at.z).fold(f64::NAN, f64::max);
+        assert!(z(17000.0) > z(2000.0) + 1000.0, "{} then {}", z(2000.0), z(17000.0));
+    }
 
     #[test]
     fn a_run_is_held_on_its_axis_and_a_wall_at_its_foot() {
