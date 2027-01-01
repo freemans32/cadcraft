@@ -423,11 +423,13 @@ const HELPS: &[Help] = &[
         figures: &[("", fence)],
     },
     Help {
-        id: "Fence Gate",
+        id: "Entrance Gate",
         steps: &[
-            "Click on the fence where the gate goes: its two posts are added.",
-            "Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.",
-            "In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.",
+            "Choose a ready model, then change what you like: the picture, the plan and the takeoff follow.",
+            "Alone: click one side of the way, the other side, then the side the gate opens to.",
+            "In a fence: one click on the fence. The gate takes its look, or keeps its own if you ask for it.",
+            "In Properties everything can be changed afterwards; the grips set the width, the direction and the side it opens on.",
+            "The foundations, the strength of the motor and the safety of a motorised gate are not checked: see with the maker.",
         ],
         figures: &[("", fence)],
     },
@@ -909,6 +911,20 @@ pub(super) fn request(ctx: &egui::Context, id: &'static str) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OPEN), id));
 }
 
+/// Whether the help of the tool `id` is asked for.
+pub(super) fn asked(ctx: &egui::Context, id: &str) -> bool {
+    ctx.data(|d| d.get_temp::<&'static str>(egui::Id::unique(OPEN))) == Some(id)
+}
+
+pub(super) fn close(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<&'static str>(egui::Id::unique(OPEN)));
+}
+
+/// The steps of the tool `id`.
+pub(super) fn steps(id: &str) -> &'static [&'static str] {
+    HELPS.iter().find(|h| h.id == id).map_or(&[], |h| h.steps)
+}
+
 /// Shows the window asked for, if any.
 pub(super) fn show(ctx: &egui::Context) {
     let Some(id) = ctx.data(|d| d.get_temp::<&'static str>(egui::Id::unique(OPEN))) else { return };
@@ -952,7 +968,7 @@ pub(super) fn show(ctx: &egui::Context) {
             }
         });
     if !open {
-        ctx.data_mut(|d| d.remove::<&'static str>(egui::Id::unique(OPEN)));
+        close(ctx);
     }
 }
 
@@ -2372,7 +2388,7 @@ mod coverage_tests {
             "Title Block",
             "Curtain Wall",
             "Fence",
-            "Fence Gate",
+            "Entrance Gate",
             "Pergola",
             "Roof",
             "Soffit",

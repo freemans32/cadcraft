@@ -1,9 +1,6 @@
 //! Properties of a fence: its model, its sizes, what fills it, its posts, its base, the ground and its gates.
 
-use cadcraft_doc::{
-    FENCE_MODELS, FenceBase, FenceGate, FenceGateKind, FenceInfill, FenceMasonry, FenceMaterial, FenceParams, FencePostKind, FenceSlope, Handle,
-};
-use serde_json::{Value, json};
+use cadcraft_doc::{FENCE_MODELS, FenceBase, FenceInfill, FenceMasonry, FenceMaterial, FenceParams, FencePostKind, FenceSlope, Handle};
 
 use super::objects::{Action, elec_number, elec_text, group, handles};
 use super::railprops::{pick_row, tick_row};
@@ -76,37 +73,5 @@ pub(super) fn section(ui: &mut egui::Ui, sel: &[Handle], f: &FenceParams, bad: &
     for t in f.warnings() {
         ui.label(egui::RichText::new(format!("⚠ {}", crate::i18n::t(t))).color(ui.visuals().warn_fg_color));
     }
-    gates(ui, ids, &f.gates, bad).or(action)
-}
-
-/// The gates, each with a button to take it away.
-fn gates(ui: &mut egui::Ui, ids: &[String], list: &[FenceGate], bad: &mut Option<String>) -> Action {
-    let mut next = None;
-    for (k, g) in list.iter().enumerate() {
-        ui.push_id(("fence_gate", k), |ui| {
-            let mut changed: Action = None;
-            let c = &mut changed;
-            group(ui, "Fence Gate");
-            pick_row(ui, (CMD, "Opens", "kind"), ids, g.kind.label(), FenceGateKind::ALL, c);
-            elec_number(ui, (CMD, "From the start (mm)", "at", false), ids, vec![Some(g.at_mm)], bad, c);
-            elec_number(ui, (CMD, "Width (mm)", "width", false), ids, vec![Some(g.width_mm)], bad, c);
-            tick_row(ui, (CMD, "Solid panel", "solid"), ids, g.solid, c);
-            tick_row(ui, (CMD, "Opens to the other side", "flip"), ids, g.flip, c);
-            tick_row(ui, (CMD, "Hinges at the other end", "hingeEnd"), ids, g.hinge_end, c);
-            let mut all: Vec<Value> = list.iter().map(short).collect();
-            if ui.button(crate::tl!("Take this gate away")).clicked() {
-                all.remove(k);
-                next = Some(all);
-            } else if let (Some((_, Value::Object(said))), Some(Value::Object(mine))) = (changed, all.get_mut(k)) {
-                mine.extend(said.into_iter().filter(|(key, _)| key != "handles"));
-                next = Some(all);
-            }
-        });
-    }
-    next.map(|all| (CMD, json!({ "handles": ids, "gates": all })))
-}
-
-/// A gate as the command takes it.
-fn short(g: &FenceGate) -> Value {
-    json!({ "at": g.at_mm, "width": g.width_mm, "kind": g.kind.id(), "solid": g.solid, "flip": g.flip, "hingeEnd": g.hinge_end })
+    super::gateprops::in_fence(ui, ids, &f.gates, bad).or(action)
 }

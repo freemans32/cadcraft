@@ -1026,7 +1026,7 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
                 ("Title Block", "titleblockadd", thumbs::paint_title_block),
                 ("Curtain Wall", "curtainadd", thumbs::paint_curtain_wall),
                 ("Fence", "fenceadd", thumbs::paint_fence),
-                ("Fence Gate", "fencegate", thumbs::paint_fence_gate),
+                ("Entrance Gate", "gateadd", thumbs::paint_gate),
                 ("Pergola", "pergolaadd", thumbs::paint_pergola),
                 ("Roof", "roofadd", thumbs::paint_roof),
                 ("Soffit", "soffitadd", thumbs::paint_soffit),
@@ -1093,7 +1093,12 @@ fn architecture(app: &mut CadApp, ui: &mut egui::Ui) {
         });
     });
     app.ui.sections = sections;
-    hvachelp::show(ui.ctx());
+    // The gate has a window of its own.
+    if hvachelp::asked(ui.ctx(), super::gatewindow::TOOL) {
+        super::gatewindow::show(app, ui.ctx());
+    } else {
+        hvachelp::show(ui.ctx());
+    }
     if let Some(a) = level_action {
         let (cmd, params) = a.command();
         match app.run(cmd, params) {

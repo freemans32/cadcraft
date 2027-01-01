@@ -4,7 +4,7 @@ use cadcraft_geom::Vec2;
 
 use super::{
     AccessoryParams, AhuParams, CableParams, CeilingParams, ControlParams, CurtainParams, DeviceParams, DuctParams, ElevatorParams, EquipmentParams,
-    FloorLoopParams, FenceParams, FrameParams, FurnitureParams, HvacUnits, PartParams, PergolaParams, PipeParams, PipeRiserParams, RackParams, RailParams,
+    FloorLoopParams, FenceParams, FrameParams, FurnitureParams, GateParams, HvacUnits, PartParams, PergolaParams, PipeParams, PipeRiserParams, RackParams, RailParams,
     RiserParams, RoofParams, SanitaryParams, StairParams, TerminalParams, TrunkingParams, WalkParams,
 };
 use crate::{Common, Drawing, Handle, RawTag, Space};
@@ -50,6 +50,7 @@ impl Drawing {
             StairParams => |p, _| self.add_stair(&model, common, p, at, rotation).ok(),
             ElevatorParams => |p, _| self.add_elevator(&model, common, &p, at, rotation).ok(),
             PergolaParams => |p, _| self.add_pergola(&model, common, &p, at, rotation).ok(),
+            GateParams => |p, _| self.add_gate(&model, common, &p, at, rotation).ok(),
             FrameParams => |p, _| self.add_frame(&model, common, &p, at, rotation).ok(),
             RackParams => |p, _| self.add_rack(&model, common, &p, at, rotation).ok(),
             RailParams => |mut p: RailParams, k: f64| { p.path.iter_mut().for_each(|v| *v = *v * k); let h = self.add_rail(&model, common, p).ok(); self.set_down(h, at, rotation) },

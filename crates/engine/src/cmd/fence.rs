@@ -1,8 +1,7 @@
-//! Fences: FENCEADD draws one along points, FENCEEDIT changes the ones already drawn, FENCEGATE puts a gate in one.
+//! Fences: FENCEADD draws one along points, FENCEEDIT changes the ones already drawn. GATEADD puts a gate in one.
 
 use cadcraft_doc::{
-    FENCE_MODELS, FenceBase, FenceGate, FenceGateKind, FenceInfill, FenceMasonry, FenceMaterial, FenceParams, FencePostKind, FenceSlope, Handle,
-    HvacUnits, fence_of,
+    FENCE_MODELS, FenceBase, FenceGate, FenceInfill, FenceMasonry, FenceMaterial, FenceParams, FencePostKind, FenceSlope, Handle, HvacUnits, fence_of,
 };
 use cadcraft_geom::Vec2;
 use serde_json::{Value, json};
@@ -24,7 +23,7 @@ macro_rules! make_doc {
          base? (none|plank|wall), baseHeight?, baseThickness? (mm), masonry? (render|stone: the low wall and the piers), \
          slat?, gap?, thickness? (mm: the slats, boards or laths; gap 0: they touch), vary? (mm: how much lower the lowest board is), mesh?, wire? (mm: a soft mesh), \
          slope? (raked|stepped), rise? (mm: how much higher the ground is at the last point) | ground? ([mm]: its height at each point; null: level), elevation? (m), \
-         gates? ([{at, width (mm along it), kind? (swing|double|sliding), solid?, flip? (opens on the right), hingeEnd?}])"
+         gates? ([{at (mm along it), and what GATEADD takes of a gate: width, kind?, solid?, flip?, hingeEnd?, ownLook?…}])"
     };
 }
 
@@ -38,26 +37,12 @@ pub fn specs() -> Vec<CommandSpec> {
                 ", name?, labelHeight? (mm)} → {handle, posts, bays, gates, length (m), warnings}"
             ))
             .interactive(|s| Ok(Box::new(FenceAddM::new(s)))),
-        CommandSpec::new("fenceedit", "Edit Fence", run_fenceedit)
-            .params(concat!("{handle | handles: fences, name?, ", make_doc!(), ", showLabel?} → {changed, warnings}")),
-        CommandSpec::new("fencegate", "Fence Gate", run_fencegate)
-            .menu(&["Draw", "Architecture", "Fence Gate"])
-            .params(
-                "{at ([x, y]: the middle of the gate, on the fence or near it), handle? (the fence; else the nearest), width? (mm, default 1000 for a swing gate, 3000 for two leaves, 3500 for a sliding one), \
-                 kind? (swing|double|sliding), solid? (a solid panel; else as the fence is), flip? (opens, or slides, on the right of the fence as it was drawn), hingeEnd? (hinges, or the side it slides to, at the far end)} \
-                 → {handle, gates, warnings}",
-            )
-            .interactive(|_| Ok(Box::new(GateM { kind: FenceGateKind::Swing, width_mm: usual_width(FenceGateKind::Swing), solid: false, ask: GateAsk::Point }))),
+        CommandSpec::new("fenceedit", "Edit Fence", run_fenceedit).params(concat!(
+            "{handle | handles: fences, name?, ",
+            make_doc!(),
+            ", showLabel?} → {changed, warnings}"
+        )),
     ]
-}
-
-/// The width of a gate nobody chose, mm.
-fn usual_width(k: FenceGateKind) -> f64 {
-    match k {
-        FenceGateKind::Swing => 1000.0,
-        FenceGateKind::Double => 3000.0,
-        FenceGateKind::Sliding => 3500.0,
-    }
 }
 
 /// The gates `p` lists, when it does.
@@ -72,23 +57,10 @@ fn gates(cmd: &str, p: &Value) -> Result<Option<Vec<FenceGate>>> {
     list.iter()
         .map(|g| {
             let at_mm = number(cmd, g, "at")?.ok_or_else(|| bad(cmd, "each gate needs `at` (mm)"))?;
-            gate(cmd, g, at_mm)
+            super::gate::fence_gate(cmd, g, at_mm)
         })
         .collect::<Result<Vec<_>>>()
         .map(Some)
-}
-
-/// The gate `p` describes, from `at_mm` along the fence.
-fn gate(cmd: &str, p: &Value, at_mm: f64) -> Result<FenceGate> {
-    let kind = word(cmd, p, "kind", FenceGateKind::ALL, FenceGateKind::parse)?.unwrap_or_default();
-    Ok(FenceGate {
-        at_mm,
-        width_mm: number(cmd, p, "width")?.unwrap_or_else(|| usual_width(kind)),
-        kind,
-        solid: flag(cmd, p, "solid")?.unwrap_or(false),
-        flip: flag(cmd, p, "flip")?.unwrap_or(false),
-        hinge_end: flag(cmd, p, "hingeEnd")?.unwrap_or(false),
-    })
 }
 
 /// Puts what `p` says in `f`.
@@ -199,35 +171,6 @@ fn run_fenceedit(s: &mut Session, p: &Value) -> Result<Value> {
         d.regenerate_fence(*h, f).map_err(doc_err)?;
     }
     Ok(json!({ "changed": next.len(), "warnings": warnings }))
-}
-
-/// Puts a gate in the fence nearest `at`, or in `only`, its middle there.
-fn gate_at(s: &mut Session, at: Vec2, only: Option<Handle>, g: FenceGate) -> Result<(Handle, FenceParams)> {
-    let d = s.doc()?;
-    let store = d.space(&s.space()).ok_or_else(|| other("Cannot find that object."))?;
-    let (_, along, h) = store
-        .iter()
-        .filter(|e| only.is_none_or(|h| e.handle == h))
-        .filter_map(|e| d.fence_place(e.handle, at).map(|(away, along)| (away, along, e.handle)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .ok_or_else(|| other("Select a fence."))?;
-    let mut f = d.entity(h).and_then(|e| fence_of(e)).ok_or_else(|| other("Select a fence."))?;
-    f.gates.push(FenceGate { at_mm: f.gate_start(along, g.width_mm), ..g });
-    f.gates.sort_by(|a, b| a.at_mm.total_cmp(&b.at_mm));
-    s.doc_mut()?.regenerate_fence(h, &f).map_err(doc_err)?;
-    Ok((h, f))
-}
-
-fn run_fencegate(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "fencegate";
-    let at = super::point_param(p, "at").ok_or_else(|| bad(CMD, "`at` ([x, y]) is required"))?;
-    let only = match str_param(p, "handle") {
-        Some(h) => Some(Handle::parse_hex(h).ok_or_else(|| bad(CMD, "`handle` is not a handle"))?),
-        None => None,
-    };
-    let g = gate(CMD, p, 0.0)?;
-    let (h, f) = gate_at(s, at, only, g)?;
-    Ok(json!({ "handle": h.hex(), "gates": f.gates.len(), "warnings": f.warnings() }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -369,75 +312,5 @@ impl Interactive for FenceAddM {
         let mut pts = self.pts.clone();
         pts.push(c);
         pts.windows(2).map(|w| cadcraft_doc::EntityKind::Line(cadcraft_doc::Line { a: w[0].to3(0.0), b: w[1].to3(0.0) })).collect()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum GateAsk {
-    Point,
-    Width,
-    Kind,
-}
-
-struct GateM {
-    kind: FenceGateKind,
-    width_mm: f64,
-    solid: bool,
-    ask: GateAsk,
-}
-
-impl Interactive for GateM {
-    fn name(&self) -> &'static str {
-        "FENCEGATE"
-    }
-    fn prompt(&self, _s: &Session) -> Prompt {
-        match self.ask {
-            GateAsk::Point => Prompt::new("Click on the fence where the gate goes", Accept::POINT).kw(&["Kind", "Width", "Opaque"]),
-            GateAsk::Width => Prompt::new("Enter the width of the gate (mm)", Accept::NUMBER).default(format!("{:.0}", self.width_mm)),
-            GateAsk::Kind => Prompt::new("Choose how the gate opens", Accept::TEXT).kw(&["Swing", "Double", "Sliding"]),
-        }
-    }
-    fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
-        let text = match &i {
-            Input::Text(t) | Input::Keyword(t) => Some(t.trim().to_string()),
-            _ => None,
-        };
-        match (self.ask, i) {
-            (GateAsk::Width, _) => {
-                match text.as_deref().and_then(parse_number).filter(|v| (500.0..=15_000.0).contains(v)) {
-                    Some(v) => self.width_mm = v,
-                    None if text.is_some() => s.echo("Requires a width of 500 to 15000 mm."),
-                    None => {}
-                }
-                self.ask = GateAsk::Point;
-            }
-            (GateAsk::Kind, _) => {
-                if let Some(k) = text.as_deref().and_then(FenceGateKind::parse) {
-                    (self.kind, self.width_mm) = (k, usual_width(k));
-                }
-                self.ask = GateAsk::Point;
-            }
-            (_, Input::Keyword(k)) if k == "Width" => self.ask = GateAsk::Width,
-            (_, Input::Keyword(k)) if k == "Kind" => self.ask = GateAsk::Kind,
-            (_, Input::Keyword(k)) if k == "Opaque" => {
-                self.solid = !self.solid;
-                s.echo(if self.solid { "The gate is filled by a solid panel." } else { "The gate is filled as the fence is." });
-            }
-            (_, Input::Point(p)) => {
-                let g = FenceGate { at_mm: 0.0, width_mm: self.width_mm, kind: self.kind, solid: self.solid, flip: false, hinge_end: false };
-                match gate_at(s, p, None, g) {
-                    Ok((_, f)) => {
-                        for w in f.warnings() {
-                            s.echo(w);
-                        }
-                        return Ok(Step::Done);
-                    }
-                    Err(e) => s.echo(e.to_string()),
-                }
-            }
-            (_, Input::Enter | Input::Cancel) => return Ok(Step::Cancel),
-            _ => {}
-        }
-        Ok(Step::Continue)
     }
 }
