@@ -1379,6 +1379,8 @@ impl crate::Drawing {
                 t.curtain_transom_m += n.transom_m;
             } else if let Some(f) = super::fence_of(e) {
                 super::metalwork::add_quantities(&mut t.metalwork, f.quantities());
+            } else if let Some(g) = super::gate_of(e) {
+                super::metalwork::add_quantities(&mut t.metalwork, g.quantities());
             } else if let Some(g) = super::pergola_of(e) {
                 t.pergolas.push(g.count());
             } else if let Some(p) = super::slab_of(e) {

@@ -9650,15 +9650,11 @@ echo	The model could not be copied in your library: {a}	Le modèle n’a pas pu 
 echo	{a} objects imported from {b}	{a} objets importés de {b}
 	Fence	Clôture
 	Edit Fence	Modifier la clôture
-	Fence Gate	Portail de clôture
 	Kind chooses a ready model: mesh panels, soft mesh, aluminium slats, wooden boards, composite, or a low wall with piers. Height sets its height.	Type choisit un modèle prêt : panneaux grillagés, grillage souple, lames aluminium, planches de bois, composite, ou muret avec piliers. Hauteur règle sa hauteur.
 	Click the corners of the fence, then press Enter; Close brings it back to the first point.	Cliquez les angles de la clôture, puis appuyez sur Entrée ; Fermer la ramène au premier point.
 	In Properties change what fills it, its material and its colours, the posts, the concrete plank or the low wall.	Dans Propriétés, changez son remplissage, sa matière et ses couleurs, les poteaux, la plaque de béton ou le muret.
 	Rise says how much higher the ground is at the last point: the fence follows it or goes in steps.	Dénivelé dit de combien le terrain est plus haut au dernier point : la clôture suit la pente ou descend par paliers.
 	The posts, panels, slats, rails, metres of base and gates are counted in the Structure Takeoff.	Les poteaux, panneaux, lames, lisses, mètres de soubassement et portails sont comptés dans le Métré de structure.
-	Click on the fence where the gate goes: its two posts are added.	Cliquez sur la clôture à l'endroit du portail : ses deux poteaux sont ajoutés.
-	Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.	Type le fait battant à un ou deux vantaux, ou coulissant ; Largeur règle sa largeur ; Opaque le remplit d'un panneau plein.
-	In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.	Dans Propriétés, la clôture étant sélectionnée, changez son côté d'ouverture et ses gonds, ou retirez-le.
 	Rigid mesh panels	Panneaux grillagés rigides
 	Rigid mesh panels with privacy slats	Panneaux grillagés rigides avec lamelles occultantes
 	Mesh panels with privacy slats	Panneaux grillagés avec lamelles occultantes
@@ -9695,8 +9691,6 @@ echo	{a} objects imported from {b}	{a} objets importés de {b}
 	Rail of the boards	Lisse des planches
 	Frame of a gate	Cadre de portail
 	Wicket	Portillon
-	Track and guides of a sliding gate	Rail et guides de portail coulissant
-	Hinges and lock of a gate	Gonds et serrure de portail
 	Rigid mesh panels do not follow a slope: set the fence in steps.	Les panneaux grillagés rigides ne suivent pas une pente : mettez la clôture par paliers.
 	A sliding gate has no room to slide along the fence.	Un portail coulissant n'a pas la place de coulisser le long de la clôture.
 	A fence's path has 2 to {MAX_DESIGN_VERTICES} usable points.	La clôture a de 2 à {MAX_DESIGN_VERTICES} points utilisables.
@@ -9722,12 +9716,9 @@ echo	{a} objects imported from {b}	{a} objets importés de {b}
 	Enter the height of the fence (mm)	Entrez la hauteur de la clôture (mm)
 	Specify start point of the fence	Spécifiez le point de départ de la clôture
 	Requires a height of 300 to 6000 mm.	Il faut une hauteur de 300 à 6000 mm.
-	Click on the fence where the gate goes	Cliquez sur la clôture à l'endroit du portail
 	Enter the width of the gate (mm)	Entrez la largeur du portail (mm)
 	Choose how the gate opens	Choisissez comment s'ouvre le portail
 	Requires a width of 500 to 15000 mm.	Il faut une largeur de 500 à 15000 mm.
-	The gate is filled by a solid panel.	Le portail est rempli d'un panneau plein.
-	The gate is filled as the fence is.	Le portail est rempli comme la clôture.
 echo	Fence {a}: {b} m, {c} posts	Clôture {a} : {b} m, {c} poteaux
 option	privacy	Occultant
 option	openwork	Ajouré
@@ -9810,3 +9801,95 @@ echo	A fence's path has 2 to {MAX_DESIGN_VERTICES} usable points.	La clôture a 
 	millimetres, centimetres or metres	millimètres, centimètres ou mètres
 	to be chosen later	à choisir plus tard
 	Setup Assistant…	Assistant de configuration…
+	Entrance Gate	Portail
+	Edit Entrance Gate	Modifier le portail
+	Entrance Gate Settings	Réglages du portail
+	Swing gate, two unequal leaves	Portail battant, deux vantaux inégaux
+	Sliding gate on a rail	Portail coulissant sur rail
+	Cantilever sliding gate	Portail coulissant autoportant
+	Folding gate, four leaves	Portail pliant, quatre vantaux
+	Vertical slats	Lames verticales
+	Solid below, bars above	Plein en bas, barreaux en haut
+	Flat top	Droit
+	Arched top	Bombé
+	Hollow top	Creux
+	Slanted top	En biais
+	No posts	Sans piliers
+	Rendered piers	Piliers maçonnés, enduit
+	Stone piers	Piliers maçonnés, pierre
+	No motor	Sans moteur
+	Arm motor	Moteur à bras
+	Underground motor	Moteur enterré
+	Rack motor	Moteur à crémaillère
+	Sliding, slats	Coulissant à lames
+	Two leaves, slats	Battant à lames
+	Bars and points	Barreaux et pointes
+	Half open, hollow top	Semi-ajouré creux
+	Cantilever, perforated sheet	Autoportant en tôle
+	Site gate, mesh	Grillage de chantier
+	Folding, industrial	Pliant industriel
+	Leaves of a gate	Vantaux de portail
+	Vertical slat	Lame verticale
+	Bar of a gate	Barreau de portail
+	Point of a gate	Pointe de portail
+	Ground rail	Rail au sol
+	Roller of a gate	Galet de portail
+	Cantilever carriage	Chariot autoportant
+	Top guide	Guide haut
+	Receiver of a gate	Réception de portail
+	Stop of a gate	Butée de portail
+	Hinge of a gate	Gond de portail
+	Lock and handle	Serrure et poignée
+	Rack of a gate	Crémaillère de portail
+	Photocell	Photocellule
+	Flashing light	Feu clignotant
+	A gate is 300 to 6000 mm high, 0 to 500 mm over the ground.	Un portail fait de 300 à 6000 mm de haut, à 0 à 500 mm du sol.
+	The gate is too low for the shape of its top.	Le portail est trop bas pour la forme de son haut.
+	The slats of a gate are 5 to 1000 mm wide and 1 to 200 mm thick, with 0 to 1000 mm between two.	Les lames d'un portail font de 5 à 1000 mm de large et de 1 à 200 mm d'épaisseur, avec 0 à 1000 mm entre deux.
+	The mesh of a gate is 10 mm wide at least.	La maille d'un portail fait au moins 10 mm.
+	The posts of a gate are 20 to 1500 mm wide.	Les piliers d'un portail font de 20 à 1500 mm de large.
+	A gate is drawn 0 to 100 % open.	Un portail se dessine ouvert de 0 à 100 %.
+	The colours of a gate are written "#rrggbb".	Les couleurs d'un portail s'écrivent « #rrggbb ».
+	That motor does not move a gate of this kind.	Ce moteur ne convient pas à ce type de portail.
+	A gate's elevation is not a usable number.	L'altitude du portail n'est pas un nombre utilisable.
+	The place of a gate along the fence is not a usable number.	La position du portail le long de la clôture n'est pas un nombre utilisable.
+	A gate needs a usable place.	Un portail a besoin d'un emplacement utilisable.
+	Select gates only.	Sélectionnez seulement des portails.
+	Choose the gate	Choisissez le portail
+	Enter the height of the gate (mm)	Entrez la hauteur du portail (mm)
+	Specify one side of the way through, or click on a fence	Cliquez un côté du passage, ou cliquez sur une clôture
+	Specify the other side of the way through	Cliquez l'autre côté du passage
+	Click on the side the gate opens to	Cliquez du côté où s'ouvre le portail
+	In a fence, the gate keeps its own look.	Dans une clôture, le portail garde son propre aspect.
+	In a fence, the gate takes the look of the fence.	Dans une clôture, le portail prend l'aspect de la clôture.
+echo	Gate {a}	Portail {a}
+option	look	Aspect
+option	leaves	Vantaux
+option	cantilever	Autoportant
+option	wicket	Portillon
+option	folding	Pliant
+option	unequal	Inégaux
+	Way through (mm)	Passage (mm)
+	Slides to the other end	Coulisse vers l'autre bout
+	Motor of the gate	Motorisation
+	Drawn open (%)	Ouvert à l'écran (%)
+	Leaves of the gate	Vantaux
+	Gap under the leaves (mm)	Jeu au sol (mm)
+	Width of a bar (mm)	Largeur d'un barreau (mm)
+	Shape of the top	Forme du haut
+	Points on the top	Pointes
+	Its own look	Aspect propre
+	Room to keep free on the side it slides to: {a} m	Place à garder libre du côté où il coulisse : {a} m
+	How it opens	Ouverture
+	In a fence	Dans une clôture
+	Draw this gate	Dessiner ce portail
+	Two clicks, one on each side of the way, then one on the side it opens to; or one click on a fence.	Deux clics, un de chaque côté du passage, puis un du côté où il s'ouvre ; ou un seul clic sur une clôture.
+	The gate seen from the front	Le portail vu de face
+	The gate seen from above	Le portail vu de dessus
+	In the takeoff	Au métré
+	Choose a ready model, then change what you like: the picture, the plan and the takeoff follow.	Choisissez un modèle prêt, puis changez ce que vous voulez : l'image, le plan et le métré suivent.
+	Alone: click one side of the way, the other side, then the side the gate opens to.	Seul : cliquez un côté du passage, l'autre côté, puis le côté où s'ouvre le portail.
+	In a fence: one click on the fence. The gate takes its look, or keeps its own if you ask for it.	Dans une clôture : un clic sur la clôture. Le portail en prend l'aspect, ou garde le sien si vous le demandez.
+	In Properties everything can be changed afterwards; the grips set the width, the direction and the side it opens on.	Tout se change ensuite dans Propriétés ; les poignées règlent la largeur, la direction et le côté d'ouverture.
+	The foundations, the strength of the motor and the safety of a motorised gate are not checked: see with the maker.	Les fondations, la force du moteur et la sécurité d'un portail motorisé ne sont pas vérifiées : voyez avec le fabricant.
+	Wooden gate, boards	Bois à planches

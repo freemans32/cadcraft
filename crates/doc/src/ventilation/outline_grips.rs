@@ -66,7 +66,7 @@ impl Shaped {
 
 /// Whether `e` is an object drawn by an outline or a path, with a grip at each vertex.
 pub fn outlined(e: &crate::Entity) -> bool {
-    Shaped::of(e).is_some()
+    Shaped::of(e).is_some() || super::gate_of(e).is_some()
 }
 
 impl crate::Drawing {
@@ -74,6 +74,9 @@ impl crate::Drawing {
     /// label, then the vertices). `None` for any other object.
     pub(super) fn outline_grips(&self, e: &crate::Entity) -> Option<Vec<Vec2>> {
         let EntityKind::Insert(i) = &e.kind else { return None };
+        if let Some(g) = self.gate_grips(e) {
+            return Some(g);
+        }
         let mut shaped = Shaped::of(e)?;
         let first = shaped.first_vertex_grip();
         let world: Vec<Vec2> = shaped.points().iter().map(|p| block_to_world(i, *p)).collect();
@@ -90,6 +93,9 @@ impl crate::Drawing {
     /// vertex reshapes it. `Ok(false)` when `h` is no such object, the grip does not exist or the shape would not be one.
     pub fn stretch_outline_grip(&mut self, h: crate::Handle, index: usize, to: Vec2) -> Result<bool> {
         let Some(e) = self.entity(h) else { return Ok(false) };
+        if super::gate_of(e).is_some() {
+            return if to.is_finite() { self.stretch_gate_grip(h, index, to) } else { Ok(false) };
+        }
         let (Some(mut shaped), EntityKind::Insert(i)) = (Shaped::of(e), &e.kind) else { return Ok(false) };
         if !to.is_finite() {
             return Ok(false);

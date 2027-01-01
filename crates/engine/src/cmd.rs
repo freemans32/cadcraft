@@ -13,6 +13,7 @@ pub mod constraints;
 mod control;
 mod curtain;
 mod fence;
+mod gate;
 mod frame;
 mod pergola;
 mod railing;
@@ -407,6 +408,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.push(autoroute::spec());
         v.extend(curtain::specs());
         v.extend(fence::specs());
+        v.extend(gate::specs());
         v.extend(pergola::specs());
         v.extend(frame::specs());
         v.extend(roof::specs());

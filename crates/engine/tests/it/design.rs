@@ -963,8 +963,8 @@ fn a_fence_is_drawn_with_its_gate_changed_and_counted() {
     assert_eq!((f.infill.id(), f.height_mm, f.path.len()), ("boards", 1600.0, 4));
     // A gate clicked near a corner keeps off it; a second one in the same place is refused, and the fence stays as it was.
     let gate = json!({"at": [9900, 100], "kind": "double", "width": 3000});
-    assert_eq!(s.execute("fencegate", &gate).unwrap()["gates"], json!(1));
-    assert!(s.execute("fencegate", &gate).is_err());
+    assert_eq!(s.execute("gateadd", &gate).unwrap()["gates"], json!(1));
+    assert!(s.execute("gateadd", &gate).is_err());
     assert_eq!(fence(&s).gates.len(), 1);
     // The first corner moved by its grip: the fence stays closed.
     assert!(s.doc_mut().unwrap().stretch_outline_grip(h, 1, Vec2::new(-1000.0, -1000.0)).unwrap());
@@ -986,8 +986,64 @@ fn a_fence_is_drawn_with_its_gate_changed_and_counted() {
         assert!(s.execute("fenceedit", &b).is_err(), "{bad}");
     }
     let t = s.execute("structtakeoff", &json!({})).unwrap();
-    let of = |item: &str| t["metalwork"].as_array().unwrap().iter().filter(|l| l["object"] == "Fence" && l["item"] == item).count();
+    let of = |item: &str| t["metalwork"].as_array().unwrap().iter().filter(|l| (l["object"] == "Fence" || l["object"] == "Entrance Gate") && l["item"] == item).count();
     for item in ["Masonry piers", "Post cap", "Low wall", "Horizontal slat", "Frame of a gate", "Swing gate, two leaves"] {
         assert!(of(item) > 0, "{item}: {t}");
     }
+}
+
+#[test]
+fn a_gate_is_drawn_alone_or_in_a_fence_set_up_changed_and_counted() {
+    use cadcraft_doc::{GateOpening, fence_of, gate_of};
+    let mut s = metric();
+    // What the window of the tool sets is what the next gate drawn by hand is.
+    s.execute("gatesetup", &json!({"model": "bars", "height": 1800})).unwrap();
+    assert!(s.execute("gatesetup", &json!({"motor": "rack"})).is_err(), "a rack moves a sliding gate");
+    for t in ["gateadd", "0,0", "0,4000", "-2000,1000"] {
+        s.cmdline(t).unwrap();
+    }
+    let h = s.doc().unwrap().model.iter().find(|e| gate_of(e).is_some()).map(|e| e.handle).expect("a gate");
+    let gate = |s: &Session| gate_of(s.doc().unwrap().entity(h).unwrap()).unwrap();
+    let g = gate(&s);
+    assert!(g.spec.infill.id() == "bars" && g.spec.height_mm == 1800.0 && g.spec.width_mm == 4000.0 && !g.spec.flip, "it opens on the left: {g:?}");
+    // Its grips: the far end turns it and sets its width, the third one the side it opens on, the first one moves it.
+    let grips = s.doc().unwrap().entity_grips(s.doc().unwrap().entity(h).unwrap());
+    assert!(grips.len() >= 3 && grips[1].near(Vec2::new(0.0, 4000.0), 1e-6) && grips[2].x < 0.0, "{grips:?}");
+    let d = s.doc_mut().unwrap();
+    assert!(d.stretch_outline_grip(h, 1, Vec2::new(3000.0, 0.0)).unwrap() && d.stretch_outline_grip(h, 2, Vec2::new(1500.0, -900.0)).unwrap());
+    assert!(!d.stretch_outline_grip(h, 1, Vec2::new(10.0, 0.0)).unwrap(), "too narrow");
+    let g = gate(&s);
+    assert!((g.spec.width_mm - 3000.0).abs() < 1e-6 && g.spec.flip);
+    // Another model keeps its way; another kind drops the motor it cannot have.
+    s.execute("gateedit", &json!({"handle": h.hex(), "model": "swingslats"})).unwrap();
+    assert!(gate(&s).spec.motor.id() == "arm" && (gate(&s).spec.width_mm - 3000.0).abs() < 1e-6);
+    s.execute("gateedit", &json!({"handle": h.hex(), "kind": "sliding", "slat": 80})).unwrap();
+    assert!(gate(&s).spec.motor.id() == "none" && gate(&s).spec.slat_mm == Some(80.0));
+    s.execute("gateedit", &json!({"handle": h.hex(), "slat": null})).unwrap();
+    assert_eq!(gate(&s).spec.slat_mm, None);
+    for bad in [json!({"motor": "arm"}), json!({"kind": "flying"}), json!({"width": 1e9}), json!({"colour": "red"}), json!({"open": 200}), json!({"tips": 2})] {
+        let mut b = bad.clone();
+        b["handle"] = json!(h.hex());
+        assert!(s.execute("gateedit", &b).is_err(), "{bad}");
+    }
+
+    // On a fence, one click: with the look of the fence, then its own, then out of it.
+    let f = s.execute("fenceadd", &json!({"points": [[0, 20000], [20000, 20000]], "model": "boards"})).unwrap();
+    let fh = cadcraft_doc::Handle::parse_hex(f["handle"].as_str().unwrap()).unwrap();
+    let fence = |s: &Session| fence_of(s.doc().unwrap().entity(fh).unwrap()).unwrap();
+    s.execute("gatesetup", &json!({"kind": "double", "ownLook": false})).unwrap();
+    for t in ["gateadd", "10000,20100"] {
+        s.cmdline(t).unwrap();
+    }
+    assert!(!s.prompting() && fence(&s).gates.len() == 1 && !fence(&s).gates[0].own_look);
+    s.execute("gateedit", &json!({"handle": fh.hex(), "infill": "sheet", "posts": "stone"})).unwrap();
+    let g = fence(&s).gates.remove(0);
+    assert!(g.own_look && g.spec.infill.id() == "sheet" && g.spec.kind == GateOpening::Double);
+    let t = s.execute("structtakeoff", &json!({})).unwrap();
+    let of = |item: &str| t["metalwork"].as_array().unwrap().iter().filter(|l| l["object"] == "Entrance Gate" && l["item"] == item).count();
+    for item in ["Perforated sheet", "Stone piers", "Ground rail", "Horizontal slat", "Lock and handle", "Hinge of a gate"] {
+        assert!(of(item) > 0, "{item}: {t}");
+    }
+    s.execute("gateedit", &json!({"handle": fh.hex(), "gate": 0, "remove": true})).unwrap();
+    assert!(fence(&s).gates.is_empty() && s.execute("gateedit", &json!({"handle": fh.hex(), "open": 10})).is_err());
 }

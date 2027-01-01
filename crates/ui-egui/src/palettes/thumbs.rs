@@ -1058,8 +1058,8 @@ pub(super) fn paint_fence(p: &Painter, r: Rect) {
     }
 }
 
-/// A gate in a fence seen in plan: the two posts, the leaf open and its way.
-pub(super) fn paint_fence_gate(p: &Painter, r: Rect) {
+/// A gate seen in plan: the two posts, the leaf open and its way.
+pub(super) fn paint_gate(p: &Painter, r: Rect) {
     let t = Th::new(p, r);
     for x in [5.0, 17.0] {
         t.rect(x, 16.0, 2.5, 2.5, t.base);

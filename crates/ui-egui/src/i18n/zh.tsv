@@ -2548,15 +2548,11 @@ menu	View	视图
 	Model Library	模型库
 	Fence	围栏
 	Edit Fence	编辑围栏
-	Fence Gate	围栏门
 	Kind chooses a ready model: mesh panels, soft mesh, aluminium slats, wooden boards, composite, or a low wall with piers. Height sets its height.	“类型”选择现成样式：网片、软网、铝条、木板、复合材料或带柱矮墙。“高度”设置其高度。
 	Click the corners of the fence, then press Enter; Close brings it back to the first point.	依次单击围栏的转角，然后按 Enter；“闭合”回到第一点。
 	In Properties change what fills it, its material and its colours, the posts, the concrete plank or the low wall.	在“特性”中更改填充、材料和颜色、立柱、混凝土板或矮墙。
 	Rise says how much higher the ground is at the last point: the fence follows it or goes in steps.	“高差”表示最后一点的地面高出多少：围栏随坡或分级布置。
 	The posts, panels, slats, rails, metres of base and gates are counted in the Structure Takeoff.	立柱、网片、板条、横梁、基座长度和门均计入结构工程量。
-	Click on the fence where the gate goes: its two posts are added.	在围栏上单击门的位置：会自动添加两根立柱。
-	Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.	“类型”可选单扇、双扇平开或推拉；“宽度”设置宽度；“不透明”以实心板填充。
-	In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.	选中围栏后，可在“特性”中更改开启侧和铰链，或将门移除。
 	0 minutes turns automatic save off.	0 分钟表示关闭自动保存。
 	A few settings, one at a time. Everything can be changed later in Options, and you can leave whenever you like.	逐项完成几个设置。以后都可以在“选项”中更改，您也可以随时退出。
 	A folder of your company, with its drawings and its blocks.	公司的文件夹，包含其图形和图块。
@@ -2606,3 +2602,11 @@ menu	View	视图
 	millimetres, centimetres or metres	毫米、厘米或米
 	to be chosen later	稍后选择
 	Setup Assistant…	设置助手…
+	Entrance Gate	大门
+	Edit Entrance Gate	编辑大门
+	Entrance Gate Settings	大门设置
+	Choose a ready model, then change what you like: the picture, the plan and the takeoff follow.	选择现成样式，然后按需更改：图片、平面图和工程量随之更新。
+	Alone: click one side of the way, the other side, then the side the gate opens to.	单独放置：单击通道的一侧、另一侧，然后单击大门开启的一侧。
+	In a fence: one click on the fence. The gate takes its look, or keeps its own if you ask for it.	在围栏中：在围栏上单击一次。大门采用围栏的外观，也可以保留自己的外观。
+	In Properties everything can be changed afterwards; the grips set the width, the direction and the side it opens on.	之后可在“特性”中更改所有内容；夹点设置宽度、方向和开启侧。
+	The foundations, the strength of the motor and the safety of a motorised gate are not checked: see with the maker.	不检查基础、电机的功率以及电动大门的安全性：请咨询制造商。

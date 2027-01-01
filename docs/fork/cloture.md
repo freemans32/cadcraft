@@ -6,7 +6,7 @@ Outil **Clôture** (Dessin ▸ Architecture, palette Ensembles d'outils ▸ Bât
 
 1. « Type » choisit un modèle prêt : panneaux grillagés (avec ou sans lamelles), grillage souple, lames aluminium (jointives ou ajourées), planches de bois (régulières ou de hauteurs variées), lames composites, muret avec piliers. « Hauteur » change sa hauteur.
 2. Cliquez les angles, puis Entrée ; « Fermer » revient au premier point.
-3. **Portail de clôture** : cliquez sur la clôture. Battant à un ou deux vantaux, ou coulissant ; rempli comme la clôture ou plein.
+3. Un portail ou un portillon : outil **Portail**, un clic sur la clôture (voir [`portail.md`](portail.md)).
 
 Tout se change ensuite dans Propriétés : remplissage, matière, couleurs, poteaux, soubassement, terrain, portails.
 
@@ -26,7 +26,7 @@ Métré de structure, tableau « Garde-corps et métallerie » (écran, Excel, C
 
 ## Commandes
 
-`FENCEADD`, `FENCEEDIT`, `FENCEGATE` (`{at, width, kind, solid, flip, hingeEnd}`).
+`FENCEADD`, `FENCEEDIT` ; les portails par `GATEADD` et `GATEEDIT`.
 
 ## Pour le code
 

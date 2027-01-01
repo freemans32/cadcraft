@@ -2,14 +2,15 @@
 //! and gates. [`FenceParams::build`] places every piece once; the plan, the takeoff, the building's file and the 3D view read it. Like the other plan
 //! objects it is a block reference to an anonymous block, its data travelling as extended data of its own registered application.
 
-use cadcraft_geom::{PolyVertex, Vec2};
+use cadcraft_geom::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::design::MAX_DESIGN_VERTICES;
+use super::gate::{GateBuilt, GateInfill, GatePart, GatePier, GateSpec, GateTop};
 use super::metalwork::{add_quantities, choices};
 use super::part::{line, poly};
 use super::{HvacPiece, HvacUnits, WorkQuantity, check_label_height, check_name, hex_colour, invalid, label, v3, xdata};
-use crate::{EntityKind, LwPolyline, RawTag, Result};
+use crate::{EntityKind, RawTag, Result};
 
 /// The registered application name and format of a fence's data.
 pub const FENCE_APP: &str = "CADCRAFT_FENCE";
@@ -23,17 +24,12 @@ const MAX_BAYS: usize = 4000;
 const MAX_PIECES: f64 = 200_000.0;
 /// What is left under wood, slats and solid panels that stand on no base, and under a gate, mm.
 const CLEAR_MM: f64 = 50.0;
-/// The bars of the frame of a gate: seen from the front, and across, mm.
-const FRAME_MM: f64 = 50.0;
-const FRAME_DEEP_MM: f64 = 40.0;
 /// A horizontal rail behind boards: its height and its depth, mm.
 const RAIL_MM: f64 = 70.0;
 const RAIL_DEEP_MM: f64 = 40.0;
 /// The mesh of a rigid panel (between the upright wires, between the level ones) and the wire of it, mm.
 const PANEL_MESH_MM: [f64; 2] = [50.0, 200.0];
 const PANEL_WIRE_MM: f64 = 5.0;
-/// The widest gate that is a wicket, mm.
-const WICKET_MM: f64 = 1500.0;
 /// How much lower each board is than the highest when their heights vary, as a part of the variation: always the same, so a fence is drawn twice alike.
 const VARIED: [f64; 7] = [0.0, 0.6, 0.25, 0.9, 0.4, 1.0, 0.1];
 
@@ -95,32 +91,19 @@ choices! {
     }
 }
 
-choices! {
-    /// How a gate opens.
-    FenceGateKind {
-        Swing = "swing", "Swing gate, one leaf";
-        Double = "double", "Swing gate, two leaves";
-        Sliding = "sliding", "Sliding gate";
-    }
-}
-
-/// A gate in a fence: where its way through starts along the path and how wide it is, mm.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// A gate in a fence: where its way through starts along the path, mm, and what it is. Its leaves open on the left of the path as it runs, unless flipped.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FenceGate {
     pub at_mm: f64,
-    pub width_mm: f64,
+    #[serde(flatten)]
+    pub spec: GateSpec,
+    /// It looks as `spec` says; else it takes the height, the infill, the colours and the posts of the fence.
     #[serde(default)]
-    pub kind: FenceGateKind,
-    /// Filled by a solid panel; else as the fence is.
+    pub own_look: bool,
+    /// Filled by a solid panel where it takes the look of the fence.
     #[serde(default)]
     pub solid: bool,
-    /// It opens (or slides) on the right of the path as it runs; else on the left.
-    #[serde(default)]
-    pub flip: bool,
-    /// Its hinges, or the side it slides to, are at the end of the way through; else at its start.
-    #[serde(default)]
-    pub hinge_end: bool,
 }
 
 /// What a piece is.
@@ -131,10 +114,9 @@ pub enum FencePart {
     Board,
     Lath,
     PrivacySlat,
-    /// A rail that carries boards, a solid panel, a bar of the frame of a gate.
+    /// A rail that carries boards, a solid panel.
     Rail,
     Solid,
-    Frame,
     /// A concrete plank, a low wall.
     Plank,
     Wall,
@@ -159,8 +141,6 @@ pub struct FencePlate {
     pub low_mm: [f64; 2],
     pub high_mm: [f64; 2],
     pub thick_mm: f64,
-    /// The gate it is a part of.
-    pub gate: Option<usize>,
 }
 
 /// A piece of wire mesh: its corners as those of a plate, the mesh (between the upright wires, between the level ones), the wire, and the heights over its
@@ -174,19 +154,6 @@ pub struct FenceMesh {
     pub mesh_mm: [f64; 2],
     pub wire_mm: f64,
     pub folds_mm: Vec<f64>,
-    pub gate: Option<usize>,
-}
-
-/// A leaf of a gate, shut: from its hinges (or the end it slides to) to its other end, and the way it opens or the side it slides on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FenceLeaf {
-    pub gate: usize,
-    pub kind: FenceGateKind,
-    pub a: Vec2,
-    pub b: Vec2,
-    pub low_mm: f64,
-    pub high_mm: f64,
-    pub opens: Vec2,
 }
 
 /// Every piece of a fence, millimetres, in the axes of its block; heights are over the level the fence is on.
@@ -195,7 +162,8 @@ pub struct FenceBuilt {
     pub posts: Vec<FencePostPlaced>,
     pub plates: Vec<FencePlate>,
     pub meshes: Vec<FenceMesh>,
-    pub leaves: Vec<FenceLeaf>,
+    /// Each gate as it is drawn, in the order of the fence's own; its colours are those of [`FenceParams::gate_spec`].
+    pub gates: Vec<GateBuilt>,
     /// The bays between posts, gates left out.
     pub bays: usize,
 }
@@ -301,6 +269,8 @@ struct Stretch {
     s0: f64,
     s1: f64,
     gate: Option<usize>,
+    /// Half of the post at each end.
+    half: [f64; 2],
 }
 
 /// A place to fill: its ends in plan and the heights of its foot and of its head there.
@@ -310,12 +280,11 @@ struct Bay {
     b: Vec2,
     low: [f64; 2],
     high: [f64; 2],
-    gate: Option<usize>,
 }
 
 impl Bay {
     fn plate(&self, part: FencePart, low: [f64; 2], high: [f64; 2], thick_mm: f64) -> FencePlate {
-        FencePlate { part, a: self.a, b: self.b, low_mm: low, high_mm: high, thick_mm, gate: self.gate }
+        FencePlate { part, a: self.a, b: self.b, low_mm: low, high_mm: high, thick_mm }
     }
     /// The height at part `t` of the way from `a` to `b`, between its ends' heights.
     fn at(ends: [f64; 2], t: f64) -> f64 {
@@ -473,19 +442,58 @@ impl FenceParams {
         let sides = self.sides();
         let mut taken: Vec<(f64, f64)> = Vec::new();
         for g in &self.gates {
-            if !(g.at_mm.is_finite() && g.width_mm.is_finite() && (500.0..=15_000.0).contains(&g.width_mm)) {
-                return Err(invalid("A gate is 500 to 15000 mm wide."));
+            if !g.at_mm.is_finite() {
+                return Err(invalid("The place of a gate along the fence is not a usable number."));
             }
-            let (s0, s1) = (g.at_mm - self.post_mm / 2.0, g.at_mm + g.width_mm + self.post_mm / 2.0);
+            let (spec, post) = (self.gate_spec(g), self.gate_post(g));
+            spec.validate()?;
+            let (s0, s1) = (g.at_mm - post / 2.0, g.at_mm + spec.width_mm + post / 2.0);
             if !sides.iter().any(|t| s0 >= t.s0 - 1.0 && s1 <= t.s1 + 1.0) {
                 return Err(invalid("A gate and its posts stand on one straight side of the fence."));
             }
-            if taken.iter().any(|t| s0 < t.1 - self.post_mm - 1.0 && s1 > t.0 + self.post_mm + 1.0) {
+            if taken.iter().any(|t| s0 < t.1 - post - 1.0 && s1 > t.0 + post + 1.0) {
                 return Err(invalid("There is already a gate there."));
             }
             taken.push((s0, s1));
         }
         Ok(())
+    }
+
+    /// What gate `g` of this fence is once it has taken the look of the fence, when it does.
+    pub fn gate_spec(&self, g: &FenceGate) -> GateSpec {
+        if g.own_look {
+            return g.spec.clone();
+        }
+        let (slat, gap) = (self.slat_mm, self.gap_mm);
+        let (infill, slat, gap, thick) = match self.infill {
+            _ if g.solid => (GateInfill::Solid, slat, gap, self.thick_mm),
+            FenceInfill::Panel => (GateInfill::Mesh, slat, PANEL_MESH_MM[0], PANEL_WIRE_MM),
+            FenceInfill::PanelSlats => (GateInfill::Uprights, PANEL_MESH_MM[0] - 6.0, 6.0, 2.0),
+            FenceInfill::Mesh => (GateInfill::Mesh, slat, self.mesh_mm, self.wire_mm),
+            FenceInfill::Slats => (GateInfill::Slats, slat, gap, self.thick_mm),
+            FenceInfill::Boards => (GateInfill::Boards, slat, gap, self.thick_mm),
+            FenceInfill::Trellis => (GateInfill::Trellis, slat, gap, self.thick_mm),
+            FenceInfill::Solid => (GateInfill::Solid, slat, gap, self.thick_mm),
+        };
+        GateSpec {
+            height_mm: self.height_mm,
+            clear_mm: CLEAR_MM,
+            infill,
+            slat_mm: Some(slat),
+            gap_mm: Some(gap),
+            thick_mm: Some(thick),
+            top: GateTop::Flat,
+            points: false,
+            material: self.material,
+            colour: self.colour.clone(),
+            pier: GatePier::None,
+            ..g.spec.clone()
+        }
+    }
+
+    /// The side of the posts of gate `g`: its own, or those of the fence.
+    fn gate_post(&self, g: &FenceGate) -> f64 {
+        if g.own_look && g.spec.pier != GatePier::None { g.spec.pier_side() } else { self.post_mm }
     }
 
     /// The height of the base, 0 without one.
@@ -539,7 +547,7 @@ impl FenceParams {
             let (a, b) = (w[0] * mm, w[1] * mm);
             let len = a.dist(b);
             if len > 1.0 {
-                out.push(Stretch { from: a, dir: (b - a) / len, s0: s, s1: s + len, gate: None });
+                out.push(Stretch { from: a, dir: (b - a) / len, s0: s, s1: s + len, gate: None, half: [self.post_mm / 2.0; 2] });
             }
             s += len;
         }
@@ -548,27 +556,33 @@ impl FenceParams {
 
     /// The bays and the gates one after the other, from axis to axis of their posts.
     fn stretches(&self) -> Vec<Stretch> {
-        let half = self.post_mm / 2.0;
-        let mut gates: Vec<(usize, f64, f64)> =
-            self.gates.iter().enumerate().map(|(k, g)| (k, g.at_mm - half, g.at_mm + g.width_mm + half)).collect();
+        let mut gates: Vec<(usize, f64, f64, f64)> = self
+            .gates
+            .iter()
+            .enumerate()
+            .map(|(k, g)| (k, self.gate_post(g) / 2.0, g))
+            .map(|(k, half, g)| (k, g.at_mm - half, g.at_mm + g.spec.width_mm + half, half))
+            .collect();
         gates.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut out = Vec::new();
         for side in self.sides() {
-            let mut s = side.s0;
-            let bays = |from: f64, to: f64, out: &mut Vec<Stretch>| {
+            let (mut s, post) = (side.s0, self.post_mm / 2.0);
+            let mut before = post;
+            let bays = |from: f64, to: f64, ends: [f64; 2], out: &mut Vec<Stretch>| {
                 // Less than a post leaves the post alone.
                 if to - from > self.post_mm + 1.0 {
                     let n = ((to - from) / self.spacing_mm - 1e-6).ceil().max(1.0);
                     let w = (to - from) / n;
-                    out.extend((0..n as usize).map(|k| Stretch { s0: from + w * k as f64, s1: from + w * (k + 1) as f64, ..side }));
+                    let half = |k: usize| [if k == 0 { ends[0] } else { post }, if k + 1 == n as usize { ends[1] } else { post }];
+                    out.extend((0..n as usize).map(|k| Stretch { s0: from + w * k as f64, s1: from + w * (k + 1) as f64, half: half(k), ..side }));
                 }
             };
-            for (k, s0, s1) in gates.iter().filter(|g| g.1 >= side.s0 - 1.0 && g.2 <= side.s1 + 1.0) {
-                bays(s, *s0, &mut out);
-                out.push(Stretch { s0: *s0, s1: *s1, gate: Some(*k), ..side });
-                s = *s1;
+            for (k, s0, s1, half) in gates.iter().filter(|g| g.1 >= side.s0 - 1.0 && g.2 <= side.s1 + 1.0) {
+                bays(s, *s0, [before, *half], &mut out);
+                out.push(Stretch { s0: *s0, s1: *s1, gate: Some(*k), half: [*half; 2], ..side });
+                (s, before) = (*s1, *half);
             }
-            bays(s, side.s1, &mut out);
+            bays(s, side.s1, [before, post], &mut out);
             // A side with no room for a bay is still fenced: its posts are there.
         }
         let starts: Vec<(f64, Vec2)> = self.sides().iter().map(|t| (t.s0, t.from)).collect();
@@ -582,7 +596,8 @@ impl FenceParams {
 
     pub fn build(&self) -> FenceBuilt {
         let mut out = FenceBuilt::default();
-        let (base, half) = (self.base_mm(), self.post_mm / 2.0);
+        let base = self.base_mm();
+        let mut gates: Vec<(usize, GateBuilt)> = Vec::new();
         for t in self.stretches() {
             let (a, b) = (t.from, t.from + t.dir * (t.s1 - t.s0));
             let ground = [self.ground_at(t.s0), self.ground_at(t.s1)];
@@ -591,13 +606,18 @@ impl FenceParams {
             let top = level.map(|g| g + self.height_mm);
             self.add_post(&mut out, a, t.dir, ground[0], top[0]);
             self.add_post(&mut out, b, t.dir, ground[1], top[1]);
-            let (a, b) = (a + t.dir * half, b - t.dir * half);
-            if let Some(k) = t.gate {
-                self.add_gate(&mut out, k, (a, b), t.dir, high);
+            let (a, b) = (a + t.dir * t.half[0], b - t.dir * t.half[1]);
+            if let Some(g) = t.gate.and_then(|k| self.gates.get(k)) {
+                let mut built = self.gate_spec(g).build_between(g.spec.open_pct / 100.0, 2.0 * t.half[0]).moved(a, t.dir, high);
+                // Its piers go down to the ground, each where it stands.
+                for (b, foot) in built.boxes.iter_mut().filter(|b| b.part == GatePart::Pier).zip(ground) {
+                    b.low_mm = foot;
+                }
+                gates.extend(t.gate.map(|k| (k, built)));
                 continue;
             }
             out.bays += 1;
-            let bay = Bay { a, b, low: level.map(|g| g + base), high: top, gate: None };
+            let bay = Bay { a, b, low: level.map(|g| g + base), high: top };
             match self.base {
                 FenceBase::None => {}
                 FenceBase::Plank => out.plates.push(bay.plate(FencePart::Plank, ground, bay.low, self.base_thick_mm)),
@@ -607,6 +627,11 @@ impl FenceParams {
             let clear = if base > 0.0 || wire { 0.0 } else { CLEAR_MM };
             self.fill(&mut out, &Bay { low: bay.low.map(|z| z + clear), ..bay }, self.infill);
         }
+        gates.sort_by_key(|g| g.0);
+        out.gates = gates.into_iter().map(|g| g.1).collect();
+        // A gate's own pier takes the place of the post of the fence.
+        let piers: Vec<Vec2> = out.gates.iter().flat_map(|g| &g.boxes).filter(|b| b.part == GatePart::Pier).map(|b| b.at).collect();
+        out.posts.retain(|p| piers.iter().all(|q| q.dist(p.at) > 1.0));
         out
     }
 
@@ -621,28 +646,6 @@ impl FenceParams {
                 (p.foot_mm, p.top_mm) = (p.foot_mm.min(foot_mm), p.top_mm.max(top_mm));
             }
             None => out.posts.push(FencePostPlaced { at, dir, foot_mm, top_mm, side_mm: self.post_mm }),
-        }
-    }
-
-    fn add_gate(&self, out: &mut FenceBuilt, k: usize, (a, b): (Vec2, Vec2), dir: Vec2, ground: f64) {
-        let g = self.gates[k];
-        let opens = dir.perp() * if g.flip { -1.0 } else { 1.0 };
-        let (low, high) = (ground + CLEAR_MM, ground + self.height_mm);
-        let mid = (a + b) / 2.0;
-        let ends = match g.kind {
-            FenceGateKind::Double => vec![(a, mid), (b, mid)],
-            _ if g.hinge_end => vec![(b, a)],
-            _ => vec![(a, b)],
-        };
-        for (a, b) in ends {
-            out.leaves.push(FenceLeaf { gate: k, kind: g.kind, a, b, low_mm: low, high_mm: high, opens });
-            let way = (b - a).normalized();
-            let whole = Bay { a, b, low: [low; 2], high: [high; 2], gate: Some(k) };
-            let bar = |a: Vec2, b: Vec2, low: f64, high: f64| Bay { a, b, ..whole }.plate(FencePart::Frame, [low; 2], [high; 2], FRAME_DEEP_MM);
-            let (c, d) = (a + way * FRAME_MM, b - way * FRAME_MM);
-            out.plates.extend([bar(a, c, low, high), bar(d, b, low, high), bar(c, d, low, low + FRAME_MM), bar(c, d, high - FRAME_MM, high)]);
-            let inside = Bay { a: c, b: d, low: [low + FRAME_MM; 2], high: [high - FRAME_MM; 2], gate: Some(k) };
-            self.fill(out, &inside, if g.solid { FenceInfill::Solid } else { self.infill });
         }
     }
 
@@ -662,7 +665,6 @@ impl FenceParams {
                 low_mm: [Bay::at(bay.low, t), Bay::at(bay.low, u)],
                 high_mm: [Bay::at(bay.high, t) - down, Bay::at(bay.high, u) - down],
                 thick_mm: thick,
-                gate: bay.gate,
             }
         };
         let level = |from: f64, to: f64, part: FencePart, thick: f64| bay.plate(part, bay.low.map(|z| z + from), bay.low.map(|z| z + to), thick);
@@ -679,7 +681,6 @@ impl FenceParams {
                     mesh_mm: PANEL_MESH_MM,
                     wire_mm: PANEL_WIRE_MM,
                     folds_mm,
-                    gate: bay.gate,
                 });
                 if infill == FenceInfill::PanelSlats {
                     let w = PANEL_MESH_MM[0];
@@ -698,7 +699,6 @@ impl FenceParams {
                 mesh_mm: [self.mesh_mm; 2],
                 wire_mm: self.wire_mm,
                 folds_mm: Vec::new(),
-                gate: bay.gate,
             }),
             FenceInfill::Slats => out.plates.extend(shares(tall, slat, gap).into_iter().map(|(a, b)| level(a, b, FencePart::Slat, self.thick_mm))),
             FenceInfill::Boards => {
@@ -709,19 +709,17 @@ impl FenceParams {
                         .enumerate()
                         .map(|(k, (a, b))| upright(a, b, self.vary_mm * VARIED[k % VARIED.len()], FencePart::Board, self.thick_mm)),
                 );
-                if bay.gate.is_none() {
-                    // Two rails, three for high boards, under the lowest of them.
-                    let most = tall - self.vary_mm;
-                    let n = if most > 1500.0 { 3 } else { 2 };
-                    let (first, last) = (0.12 * most, 0.88 * most);
-                    for k in 0..n {
-                        let z = first + (last - first) * k as f64 / (n - 1) as f64;
-                        let mut rail = level(z - RAIL_MM / 2.0, z + RAIL_MM / 2.0, FencePart::Rail, RAIL_DEEP_MM);
-                        // Behind the boards.
-                        let back = way.perp() * ((self.thick_mm + RAIL_DEEP_MM) / 2.0);
-                        (rail.a, rail.b) = (rail.a - back, rail.b - back);
-                        out.plates.push(rail);
-                    }
+                // Two rails, three for high boards, under the lowest of them.
+                let most = tall - self.vary_mm;
+                let n = if most > 1500.0 { 3 } else { 2 };
+                let (first, last) = (0.12 * most, 0.88 * most);
+                for k in 0..n {
+                    let z = first + (last - first) * k as f64 / (n - 1) as f64;
+                    let mut rail = level(z - RAIL_MM / 2.0, z + RAIL_MM / 2.0, FencePart::Rail, RAIL_DEEP_MM);
+                    // Behind the boards.
+                    let back = way.perp() * ((self.thick_mm + RAIL_DEEP_MM) / 2.0);
+                    (rail.a, rail.b) = (rail.a - back, rail.b - back);
+                    out.plates.push(rail);
                 }
             }
             FenceInfill::Trellis => {
@@ -736,11 +734,6 @@ impl FenceParams {
             }
             FenceInfill::Solid => out.plates.push(bay.plate(FencePart::Solid, bay.low, bay.high, self.thick_mm)),
         }
-    }
-
-    /// The colour of the frames of the gates: that of the posts, or of the infill between masonry piers.
-    pub fn metal_colour(&self) -> &str {
-        if self.post == FencePostKind::Masonry { &self.colour } else { &self.post_colour }
     }
 
     /// Every piece to buy. Each length is that of the piece in place: neither cuts nor joints are added.
@@ -768,9 +761,7 @@ impl FenceParams {
             let (long, tall) = (m.a.dist(m.b), (m.high_mm[0] - m.low_mm[0] + m.high_mm[1] - m.low_mm[1]) / 2.0);
             let area = Some(long * tall / 1.0e6);
             let mesh = format!("{:.0}x{:.0} mm, {}", m.mesh_mm[0], m.mesh_mm[1], self.colour);
-            if m.gate.is_some() {
-                add("Mesh of a gate", mesh, Some(1), None, area);
-            } else if self.infill == FenceInfill::Mesh {
+            if self.infill == FenceInfill::Mesh {
                 add("Soft wire mesh", format!("{mesh}, h {:.2} m", tall / 1000.0), None, Some(long / 1000.0), area);
                 // At the foot, at the head and between them, no more than 600 mm apart.
                 let wires = (tall / 600.0).ceil().max(1.0) + 1.0;
@@ -790,9 +781,6 @@ impl FenceParams {
                 FencePart::PrivacySlat => add("Privacy slat", format!("{long:.0} mm, {}", self.colour), Some(1), m(tall), None),
                 FencePart::Rail => add("Rail of the boards", section(tall), Some(1), m(long), None),
                 FencePart::Solid => add("Solid panel", made.clone(), Some(1), None, Some(p.area_m2())),
-                FencePart::Frame => {
-                    add("Frame of a gate", format!("{FRAME_MM:.0}x{FRAME_DEEP_MM:.0} mm, {}", self.metal_colour()), None, m(long.max(tall)), None)
-                }
                 FencePart::Plank => add("Concrete plank", format!("{tall:.0}x{:.0} mm", p.thick_mm), Some(1), m(long), None),
                 FencePart::Wall => {
                     add("Low wall", format!("{}, {tall:.0}x{:.0} mm", self.masonry.label(), p.thick_mm), None, m(long), Some(p.area_m2()))
@@ -800,18 +788,7 @@ impl FenceParams {
             }
         }
         for g in &self.gates {
-            let item = match (g.kind, g.width_mm <= WICKET_MM) {
-                (FenceGateKind::Swing, true) => "Wicket",
-                _ => g.kind.label(),
-            };
-            add(item, format!("{:.0}x{:.0} mm", g.width_mm, self.height_mm), Some(1), None, None);
-            add(
-                if g.kind == FenceGateKind::Sliding { "Track and guides of a sliding gate" } else { "Hinges and lock of a gate" },
-                String::new(),
-                Some(1),
-                None,
-                None,
-            );
+            add_quantities(&mut out, self.gate_spec(g).quantities_between(self.gate_post(g)));
         }
         out
     }
@@ -823,15 +800,15 @@ impl FenceParams {
         if rigid && self.slope == FenceSlope::Raked && self.ground_mm.windows(2).any(|g| (g[0] - g[1]).abs() > 1.0) {
             out.push("Rigid mesh panels do not follow a slope: set the fence in steps.");
         }
-        if self.gates.iter().any(|g| g.kind == FenceGateKind::Sliding && !self.slides_clear(g)) {
+        if self.gates.iter().any(|g| !self.slides_clear(g)) {
             out.push("A sliding gate has no room to slide along the fence.");
         }
         out
     }
 
-    /// Where a gate `width` mm wide starts for its middle to be `along` mm along the fence, kept with its posts on that side of it.
-    pub fn gate_start(&self, along: f64, width: f64) -> f64 {
-        let half = self.post_mm / 2.0;
+    /// Where gate `g` starts for its middle to be `along` mm along the fence, kept with its posts on that side of it.
+    pub fn gate_start(&self, along: f64, g: &FenceGate) -> f64 {
+        let (half, width) = (self.gate_post(g) / 2.0, g.spec.width_mm);
         let at = along - width / 2.0;
         match self.sides().into_iter().find(|t| along <= t.s1 + 1e-6) {
             Some(t) => at.min(t.s1 - half - width).max(t.s0 + half),
@@ -839,10 +816,12 @@ impl FenceParams {
         }
     }
 
-    /// Whether a sliding gate has its own width of straight fence on the side it goes to.
+    /// Whether a sliding gate has the room it takes, straight, on the side it goes to.
     fn slides_clear(&self, g: &FenceGate) -> bool {
-        let side = self.sides().into_iter().find(|t| g.at_mm >= t.s0 - 1.0 && g.at_mm + g.width_mm <= t.s1 + 1.0);
-        side.is_some_and(|t| if g.hinge_end { t.s1 - g.at_mm - g.width_mm } else { g.at_mm - t.s0 } + 1.0 >= g.width_mm)
+        let Some(room) = g.spec.room_mm(0.0) else { return true };
+        let (from, to) = (g.at_mm, g.at_mm + g.spec.width_mm);
+        let side = self.sides().into_iter().find(|t| from >= t.s0 - 1.0 && to <= t.s1 + 1.0);
+        side.is_some_and(|t| if g.spec.hinge_end { t.s1 - to } else { from - t.s0 } + 1.0 >= room)
     }
 
     pub fn label_text(&self) -> String {
@@ -866,7 +845,7 @@ impl FenceParams {
         }
         let half = self.post_mm / 2.0;
         for t in self.stretches().iter().filter(|t| t.gate.is_none()) {
-            let (a, b) = (t.from + t.dir * half, t.from + t.dir * (t.s1 - t.s0 - half));
+            let (a, b) = (t.from + t.dir * t.half[0], t.from + t.dir * (t.s1 - t.s0 - t.half[1]));
             match self.infill {
                 FenceInfill::Mesh | FenceInfill::Panel | FenceInfill::PanelSlats => put(FENCE_LAYER, line(at(a), at(b))),
                 _ => put(FENCE_LAYER, poly(&band(a, b, self.thick_mm), true)),
@@ -878,22 +857,12 @@ impl FenceParams {
             put(FENCE_LAYER, poly(&ring, true));
             put(FENCE_LAYER, EntityKind::Hatch(super::structure::solid_hatch(&ring)));
         }
-        for l in &w.leaves {
-            let way = l.b - l.a;
-            if l.kind == FenceGateKind::Sliding {
-                // Beside the fence, half way to where it goes.
-                let off = l.opens * (half + FRAME_DEEP_MM) - way / 2.0;
-                put(FENCE_LAYER, poly(&band(l.a + off, l.b + off, FRAME_DEEP_MM), true));
-                continue;
+        for t in self.stretches() {
+            if let Some(g) = t.gate.and_then(|k| self.gates.get(k)) {
+                pieces.extend(self.gate_spec(g).plan(2.0 * t.half[0], (t.from + t.dir * t.half[0], t.dir), mm));
             }
-            let open = l.a + l.opens * way.len();
-            put(FENCE_LAYER, poly(&band(l.a, open, FRAME_DEEP_MM), true));
-            // A quarter turn, from the leaf open to where it shuts.
-            let turn = std::f64::consts::FRAC_PI_8.tan() * if l.opens.cross(way) > 0.0 { 1.0 } else { -1.0 };
-            let vertex = |p: Vec2, bulge: f64| PolyVertex { p: p / mm, bulge, start_width: 0.0, end_width: 0.0 };
-            let vertices = vec![vertex(open, turn), vertex(l.b, 0.0)];
-            put(FENCE_LAYER, EntityKind::LwPolyline(LwPolyline { vertices, closed: false, const_width: 0.0, elevation: 0.0, plinegen: false }));
         }
+        let mut put = |layer: &'static str, kind: EntityKind| pieces.push(HvacPiece { layer, kind });
         if self.show_label {
             // Beside the middle bay, on the side the gates do not open to unless they are flipped.
             let bays: Vec<Stretch> = self.stretches().into_iter().filter(|t| t.gate.is_none()).collect();
@@ -920,7 +889,7 @@ impl FenceParams {
 
 /// Shares `room` out between pieces `wide` mm wide with about `gap` between two, the first and the last at its ends. Pieces that touch keep their width but
 /// the last one, cut to what is left.
-fn shares(room: f64, wide: f64, gap: f64) -> Vec<(f64, f64)> {
+pub(super) fn shares(room: f64, wide: f64, gap: f64) -> Vec<(f64, f64)> {
     if gap <= 0.0 {
         let n = (room / wide - 1e-6).ceil().max(1.0) as usize;
         return (0..n).map(|k| (wide * k as f64, (wide * (k + 1) as f64).min(room))).filter(|(a, b)| b - a > 1.0).collect();
@@ -988,6 +957,7 @@ impl crate::Drawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GateOpening;
 
     fn fence(model: &str, path: &[(f64, f64)]) -> FenceParams {
         let mut p = FenceParams::new("CL1", path.iter().map(|&(x, y)| Vec2::new(x, y)).collect(), HvacUnits::default());
@@ -995,12 +965,39 @@ mod tests {
         p
     }
 
+    fn gate(at_mm: f64, width_mm: f64, kind: GateOpening) -> FenceGate {
+        FenceGate { at_mm, spec: GateSpec { width_mm, kind, ..Default::default() }, own_look: false, solid: false }
+    }
+
+    /// A gate drawn before it could have a look of its own opens as it was; one with its own piers has them instead of the posts of the fence.
+    #[test]
+    fn a_gate_takes_the_look_of_the_fence_or_has_its_own() {
+        let old = r#"{"atMm":4000.0,"widthMm":3000.0,"kind":"double","solid":true,"flip":true,"hingeEnd":false}"#;
+        let g: FenceGate = serde_json::from_str(old).unwrap();
+        assert!(g.at_mm == 4000.0 && g.spec.width_mm == 3000.0 && g.spec.kind == GateOpening::Double && g.spec.flip && g.solid && !g.own_look);
+        let mut p = fence("boards", &[(0.0, 0.0), (12000.0, 0.0)]);
+        p.gates = vec![g];
+        p.validate().unwrap();
+        let taken = p.build();
+        assert!(p.gate_spec(&p.gates[0]).height_mm == p.height_mm && taken.gates.len() == 1);
+        p.gates[0].own_look = true;
+        p.validate().unwrap();
+        let own = p.build();
+        let piers: Vec<_> = own.gates[0].boxes.iter().filter(|b| b.part == GatePart::Pier).collect();
+        assert!(piers.len() == 2 && own.posts.len() < taken.posts.len());
+        for b in piers {
+            let half = b.long_mm / 2.0;
+            assert!(own.posts.iter().all(|q| q.at.dist(b.at) > half), "no post in a pier");
+            assert!(own.plates.iter().all(|q| q.a.x >= b.at.x + half - 1e-6 || q.b.x <= b.at.x - half + 1e-6), "the fence stops at the pier");
+        }
+    }
+
     /// Every model: a post at each corner and no two in one place, no bay wider than asked, every piece between its posts, and all of it in the takeoff.
     #[test]
     fn every_model_is_built_between_its_posts_and_counted() {
         for (model, _) in FENCE_MODELS {
             let mut p = fence(model, &[(0.0, 0.0), (9000.0, 0.0), (9000.0, 6000.0), (0.0, 6000.0), (0.0, 0.0)]);
-            p.gates = vec![FenceGate { at_mm: 4000.0, width_mm: 1000.0, kind: FenceGateKind::Swing, solid: false, flip: false, hinge_end: false }];
+            p.gates = vec![gate(4000.0, 1000.0, GateOpening::Swing)];
             p.validate().unwrap();
             let w = p.build();
             for (k, a) in w.posts.iter().enumerate() {
@@ -1017,13 +1014,14 @@ mod tests {
             let count = |item: &str| q.iter().filter(|l| l.item == item).filter_map(|l| l.count).sum::<usize>();
             assert_eq!(count(p.post.label()), w.posts.len(), "{model}");
             assert_eq!(count("Wicket"), 1, "{model}");
-            for (part, item) in [
-                (FencePart::Slat, "Horizontal slat"),
-                (FencePart::Board, "Vertical board"),
-                (FencePart::PrivacySlat, "Privacy slat"),
-                (FencePart::Rail, "Rail of the boards"),
+            for (part, in_gate, item) in [
+                (FencePart::Slat, Some(GatePart::Slat), "Horizontal slat"),
+                (FencePart::Board, Some(GatePart::Board), "Vertical board"),
+                (FencePart::PrivacySlat, None, "Privacy slat"),
+                (FencePart::Rail, None, "Rail of the boards"),
             ] {
-                assert_eq!(count(item), w.plates.iter().filter(|l| l.part == part).count(), "{model}: {item}");
+                let of_gate = w.gates.iter().flat_map(|g| &g.pieces).filter(|l| Some(l.part) == in_gate).count();
+                assert_eq!(count(item), w.plates.iter().filter(|l| l.part == part).count() + of_gate, "{model}: {item}");
             }
             assert_eq!(FenceParams::from_xdata(&p.to_xdata().unwrap()), Some(p));
         }
@@ -1060,7 +1058,7 @@ mod tests {
     #[test]
     fn gates_stand_on_one_side_and_hostile_fences_are_refused() {
         let good = fence("panel", &[(0.0, 0.0), (5000.0, 0.0), (5000.0, 5000.0)]);
-        let gate = |at_mm: f64, width_mm: f64| FenceGate { at_mm, width_mm, kind: FenceGateKind::Double, solid: true, flip: true, hinge_end: false };
+        let gate = |at: f64, width: f64| gate(at, width, GateOpening::Double);
         let with = |gates: Vec<FenceGate>| FenceParams { gates, ..good.clone() }.validate();
         assert!(with(vec![gate(500.0, 3000.0), gate(6000.0, 3000.0)]).is_ok());
         assert!(with(vec![gate(3500.0, 3000.0)]).is_err(), "across the corner");

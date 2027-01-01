@@ -177,6 +177,9 @@ fn finishing(cx: &mut Ctx, e: &crate::Entity, i: &crate::Insert, h: Handle, laye
     } else if let Some(p) = crate::fence_of(e) {
         let solids = fence(cx, &p, i);
         cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
+    } else if let Some(p) = crate::gate_of(e) {
+        let solids = gate(cx, &p.build(), i);
+        cx.element(("IFCELEMENTASSEMBLY", ".SITE.,.USERDEFINED.", ""), &p.name, h, layer, &solids)
     } else if let Some(p) = crate::pergola_of(e) {
         // Its own coordinates are millimetres, those of the building's file; a mirrored one has its depth on the other side.
         let flip = |v: Vec2| Vec2::new(v.x * i.scale.x.signum(), v.y * i.scale.y.signum());
@@ -318,6 +321,28 @@ fn fence(cx: &mut Ctx, p: &crate::FenceParams, i: &crate::Insert) -> Vec<usize> 
         let out = (b - a).normalized().perp() * (-thick / 2.0);
         let (a, b) = (a + out, b + out);
         solids.extend(cx.s.plate_in_space(&[a.to3(low[0]), b.to3(low[1]), b.to3(high[1]), a.to3(high[0])], &[], thick));
+    }
+    for g in &w.gates {
+        solids.extend(gate(cx, g, i));
+    }
+    solids
+}
+
+/// The pieces of a gate; a mesh is a plate as thick as its wire.
+fn gate(cx: &mut Ctx, w: &crate::GateBuilt, i: &crate::Insert) -> Vec<usize> {
+    let (sx, sy) = (i.scale.x.signum(), i.scale.y.signum());
+    let flip = |v: Vec2| Vec2::new(v.x * sx, v.y * sy);
+    let mut solids = Vec::new();
+    for b in &w.boxes {
+        solids.extend(cx.boxed(flip(b.at), flip(b.dir).angle(), b.long_mm, b.deep_mm, b.low_mm, b.high_mm - b.low_mm));
+    }
+    for p in &w.pieces {
+        let n = p.outline.len() / 2;
+        let (Some(a), Some(b)) = (p.outline.first(), p.outline.get(n.wrapping_sub(1))) else { continue };
+        // The face on the right of the leaf, the thickness behind it.
+        let out = (flip(b.xy()) - flip(a.xy())).normalized().perp() * (-p.thick_mm / 2.0);
+        let face: Vec<Vec3> = p.outline.iter().map(|v| (flip(v.xy()) + out).to3(v.z)).collect();
+        solids.extend(cx.s.plate_in_space(&face, &[], p.thick_mm));
     }
     solids
 }

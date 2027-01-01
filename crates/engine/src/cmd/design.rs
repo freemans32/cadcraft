@@ -75,6 +75,9 @@ pub struct DesignLastUsed {
     /// The model of the last fence, and its height when it was typed, mm.
     pub fence_model: &'static str,
     pub fence_height_mm: Option<f64>,
+    /// What the next gate is, and whether it keeps that look in a fence.
+    pub gate: cadcraft_doc::GateSpec,
+    pub gate_own_look: bool,
     /// A roof's slope, degrees, and the kind of the last one.
     pub roof_pitch_deg: f64,
     pub roof_kind: cadcraft_doc::RoofKind,
@@ -104,6 +107,8 @@ impl Default for DesignLastUsed {
             curtain_height_mm: 3000.0,
             fence_model: "panel",
             fence_height_mm: None,
+            gate: cadcraft_doc::GateSpec::default(),
+            gate_own_look: false,
             roof_pitch_deg: 30.0,
             roof_kind: cadcraft_doc::RoofKind::Gable,
             roof_overhang_mm: 0.0,
