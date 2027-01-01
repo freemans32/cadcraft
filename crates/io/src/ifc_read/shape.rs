@@ -446,11 +446,16 @@ impl Shapes<'_> {
         arg(&self.step.args(id), 3).ids().into_iter().for_each(|i| self.item(i, frame, depth + 1, out));
     }
 
-    /// The representations of a product's body: `shape` is its `IfcProductDefinitionShape`.
+    /// The representations of a product's body: `shape` is its `IfcProductDefinitionShape`. Without one named as the standard says, any that is a shape is
+    /// taken: some programs give theirs a name of their own ("Mesh").
     pub fn bodies(&self, shape: &Val) -> Vec<u64> {
-        let mut all = shape.id().map(|s| arg(&self.step.args(s), 2).ids()).unwrap_or_default();
-        all.retain(|r| arg(&self.step.args(*r), 1).text().is_none_or(|t| t.eq_ignore_ascii_case("Body") || t.eq_ignore_ascii_case("Facetation")));
-        all
+        const NO_SHAPE: [&str; 10] = ["Box", "Axis", "FootPrint", "Annotation", "Plan", "Profile", "Reference", "Clearance", "Lighting", "CoG"];
+        let all = shape.id().map(|s| arg(&self.step.args(s), 2).ids()).unwrap_or_default();
+        let named = |r: u64, names: &[&str], unnamed: bool| {
+            arg(&self.step.args(r), 1).text().map_or(unnamed, |t| names.iter().any(|n| t.eq_ignore_ascii_case(n)))
+        };
+        let body: Vec<u64> = all.iter().copied().filter(|r| named(*r, &["Body", "Facetation"], true)).collect();
+        if body.is_empty() { all.into_iter().filter(|r| !named(*r, &NO_SHAPE, false)).collect() } else { body }
     }
 
     /// The pieces of a product's body.

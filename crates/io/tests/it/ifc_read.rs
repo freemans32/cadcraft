@@ -253,6 +253,19 @@ fn an_object_alone_is_a_block_with_its_true_shape() {
     assert!(!d.read_notes.is_empty() && !d.read_notes.iter().any(|n| n.contains("only outlines")), "{:?}", d.read_notes);
 }
 
+/// Some programs name the shape of their object as they like, beside a box around it: the shape is read, not the box.
+#[test]
+fn a_shape_with_a_name_of_its_own_is_read() {
+    let body = "#14=IFCSHAPEREPRESENTATION(#4,'Body',";
+    let text =
+        object("#30=IFCCARTESIANPOINT((-5.,-5.,-5.));#31=IFCBOUNDINGBOX(#30,10.,10.,10.);#32=IFCSHAPEREPRESENTATION(#4,'Box','BoundingBox',(#31));");
+    let other = text.replace(body, "#14=IFCSHAPEREPRESENTATION(#4,'Mesh',").replace("($,$,(#14))", "($,$,(#32,#14))");
+    assert!(other.contains("'Mesh'") && other.contains("(#32,#14)"));
+    let shapes = |t: &str| read(t).blocks.values().flat_map(|b| b.entities.iter().map(|e| e.kind.clone())).collect::<Vec<_>>();
+    assert!(!shapes(&text).is_empty());
+    assert_eq!(shapes(&other), shapes(&text));
+}
+
 /// Two products that repeat a shape share one block; in a building they stand where the file says, each above the floor of its storey.
 #[test]
 fn repeated_furniture_shares_its_block_in_a_building() {
