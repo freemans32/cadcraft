@@ -21,10 +21,9 @@ impl Scene {
         let rgb = |hex: &str| u32::from_str_radix(hex.trim_start_matches('#'), 16).map_or(k.face(), |n| Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8));
         // A colour and its texture: wood of its usual colour shows its grain.
         let made = |hex: &str| (rgb(hex), if f.material == FenceMaterial::Wood && hex.eq_ignore_ascii_case(WOOD) { finish::of("wood") } else { 0 });
-        let masonry = match f.masonry {
-            FenceMasonry::Stone => (rgb(&f.colour), finish::of("stone")),
-            FenceMasonry::Render => (rgb(&f.colour), 0),
-        };
+        // A low wall takes the colour of its piers; between other posts it is left in plain render.
+        let wall = if f.post == FencePostKind::Masonry { rgb(&f.post_colour) } else { CONCRETE };
+        let masonry = (wall, if f.masonry == FenceMasonry::Stone { finish::of("stone") } else { 0 });
         for p in &built.posts {
             let side = p.dir * (u(p.side_mm) / 2.0);
             let ring = |grow: f64| {
@@ -33,7 +32,7 @@ impl Scene {
                 [c - a - b, c + a - b, c + a + b, c - a + b].map(world)
             };
             let (colour, brush) = match f.post {
-                FencePostKind::Masonry => (rgb(&f.post_colour), masonry.1),
+                FencePostKind::Masonry => masonry,
                 FencePostKind::Wood => made(&f.post_colour),
                 FencePostKind::Metal => (rgb(&f.post_colour), 0),
             };
