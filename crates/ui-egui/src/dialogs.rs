@@ -120,6 +120,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         "wblock" => crate::wblock::dialog(app, ctx, &mut open),
         o if o == "stylesmanager" || o.starts_with("stylesmanager:") => crate::plotstyles::dialog(app, ctx, o, &mut open),
         o if o == "options" || o.starts_with("options:") => crate::options::dialog(app, ctx, o, &mut open),
+        o if o == "setup" || o.starts_with("setup:") => crate::options::setup::dialog(app, ctx, o, &mut open),
         o if o.starts_with("textedit:") => crate::textdlg::dialog(app, ctx, o, &mut open),
         other => crate::managers::dialog(app, ctx, other, &mut open),
     }
@@ -131,7 +132,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
 }
 
 /// Drafting Settings window: snap/grid modes and spacing, isometric snap, polar tracking and object snaps, editing the session settings directly.
-fn dsettings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
+pub(crate) fn dsettings(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let settings = app.session.drafting_settings();
     let (mut snapunit, mut gridunit) = (settings.snapunit, settings.gridunit);
     let window = egui::Window::new(crate::tl!("Drafting Settings")).id(egui::Id::unique("Drafting Settings")).open(open).resizable(false);

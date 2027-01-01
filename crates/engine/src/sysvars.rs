@@ -93,6 +93,7 @@ const SESSION_VARS: &[&str] = &[
     "ZOOMWHEEL",
     "ZOOMONOPEN",
     "MEASUREINIT",
+    "NEWDRAWINGUNIT",
     "LASTPOINT",
     "AREA",
     "PERIMETER",
@@ -246,6 +247,7 @@ pub fn get(s: &Session, name: &str) -> Option<Value> {
         "ZOOMWHEEL" => json!(i32::from(st.zoomwheel)),
         "ZOOMONOPEN" => json!(i32::from(st.zoom_on_open)),
         "MEASUREINIT" => json!(i32::from(st.measureinit)),
+        "NEWDRAWINGUNIT" => json!(st.new_drawing_unit),
         "LASTPOINT" => {
             let p = s.last_point3();
             json!([p.x, p.y, p.z])
@@ -609,6 +611,7 @@ pub fn set(s: &mut Session, name: &str, v: &Value) -> Result<()> {
         "ZOOMWHEEL" => st.zoomwheel = small(v, 1).ok_or_else(bad)? == 1,
         "ZOOMONOPEN" => st.zoom_on_open = small(v, 1).ok_or_else(bad)? == 1,
         "MEASUREINIT" => st.measureinit = small(v, 1).ok_or_else(bad)? == 1,
+        "NEWDRAWINGUNIT" => st.new_drawing_unit = small(v, 6).filter(|u| *u != 3).ok_or_else(bad)?,
         "FONTALT" => cadcraft_fonts::ttf::set_font_alt(v.as_str().ok_or_else(bad)?),
         "FONTFALLBACK" => cadcraft_fonts::ttf::set_fallback_fonts(v.as_str().ok_or_else(bad)?),
         "SAVETIME" => crate::autosave::set_savetime(

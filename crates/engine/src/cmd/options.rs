@@ -61,6 +61,7 @@ pub const PROFILE_VARS: &[&str] = &[
     "ZOOMWHEEL",
     "ZOOMONOPEN",
     "MEASUREINIT",
+    "NEWDRAWINGUNIT",
     "PROXYOBJECTSIMPORT",
     "QNEWTEMPLATE",
     "DIMLAYER",
@@ -210,6 +211,7 @@ pub fn reset(s: &mut Session) {
     st.selectionareaopacity = d.selectionareaopacity;
     st.pickstyle = d.pickstyle;
     st.measureinit = d.measureinit;
+    st.new_drawing_unit = d.new_drawing_unit;
     st.proxy_objects_import = d.proxy_objects_import;
     st.qnewtemplate = d.qnewtemplate;
     st.dimlayer = d.dimlayer;

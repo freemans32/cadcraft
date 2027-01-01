@@ -93,6 +93,9 @@ pub struct Settings {
     pub pickadd: bool,
     /// COPYMODE: COPY makes one copy and ends (true, 1), or copies until Enter (false, 0).
     pub copymode: bool,
+    /// NEWDRAWINGUNIT: the INSUNITS of a new drawing made without a template, when it is one of the system MEASUREINIT chooses (1 inches, 2 feet;
+    /// 4 millimetres, 5 centimetres, 6 metres); 0, the default: inches or millimetres. CADCraft only.
+    pub new_drawing_unit: u8,
     /// PROXYOBJECTSIMPORT: what a drawing's proxies (custom objects, drawn from their proxy graphics)
     /// become as it opens: 0 they stay as read, 1 ordinary objects, 2 one block each. CADCraft only,
     /// and 0 by default: saving then writes the pictures in place of the custom objects.
@@ -183,6 +186,12 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The unit (INSUNITS) chosen for new drawings of this system; `None`: the usual one.
+    pub fn unit_of_new_drawings(&self, metric: bool) -> Option<i64> {
+        let of_system = if metric { 4..=6 } else { 1..=2 };
+        Some(self.new_drawing_unit).filter(|u| of_system.contains(u)).map(i64::from)
+    }
+
     /// The snap bits the settings add to OSMODE's: hatches found (OSNAPHATCH), PDF pages not
     /// (PDFOSNAP 0).
     pub fn snap_extras(&self) -> u32 {
@@ -209,6 +218,7 @@ impl Default for Settings {
             zoomwheel: false,
             zoom_on_open: false,
             measureinit: false,
+            new_drawing_unit: 0,
             qnewtemplate: String::new(),
             dimlayer: String::new(),
             view_layer_snapshot: true,

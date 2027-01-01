@@ -2572,3 +2572,52 @@ menu	View	视图
 	Click on the fence where the gate goes: its two posts are added.	在围栏上单击门的位置：会自动添加两根立柱。
 	Kind makes it swing with one leaf or two, or slide; Width sets its width; Opaque fills it with a solid panel.	“类型”可选单扇、双扇平开或推拉；“宽度”设置宽度；“不透明”以实心板填充。
 	In Properties, with the fence selected, change the side it opens on and its hinges, or take it away.	选中围栏后，可在“特性”中更改开启侧和铰链，或将门移除。
+	0 minutes turns automatic save off.	0 分钟表示关闭自动保存。
+	A few settings, one at a time. Everything can be changed later in Options, and you can leave whenever you like.	逐项完成几个设置。以后都可以在“选项”中更改，您也可以随时退出。
+	A folder of your company, with its drawings and its blocks.	公司的文件夹，包含其图形和图块。
+	Add a folder...	添加文件夹...
+	Always the menu	始终显示菜单
+	As set in Options	按“选项”中的设置
+	Begin	开始
+	Drawing unit	图形单位
+	Enter with the keyboard	用键盘按回车
+	Everything is ready	一切就绪
+	Finish setup	完成
+	Folder of your models	您的模型文件夹
+	For new drawings. A drawing opened from a file keeps its own units.	用于新图形。从文件打开的图形保留其自身的单位。
+	Here are your choices. Click a step on the left to change one.	以下是您的选择。单击左侧的步骤即可更改。
+	How the view and the right button behave.	视图和右键的行为方式。
+	Imperial	英制
+	Leave the assistant	退出助手
+	Look of the interface	界面外观
+	Metric	公制
+	Mouse and drawing	鼠标与绘图
+	Mouse wheel	鼠标滚轮
+	Next step	下一步
+	Other libraries	其他库
+	Previous step	上一步
+	Quick click: Enter	快速单击：回车
+	Right-click during a command	命令执行期间右键单击
+	Saving and updates	保存与更新
+	Setup Assistant	设置助手
+	Show at the next start	下次启动时显示
+	So that nothing is lost.	以免丢失任何内容。
+	The 3D models and the blocks kept here can be placed in all your drawings.	保存在此处的三维模型和图块可用于您的所有图形。
+	The IFC and 3D DWG files of the makers. Nothing is ever overwritten.	制造商的 IFC 和三维 DWG 文件。绝不会覆盖任何内容。
+	The change shows at once.	更改立即生效。
+	To see this assistant again: menu Help, Setup Assistant.	要再次查看此助手：菜单“帮助”>“设置助手”。
+	Units and template	单位与样板
+	Welcome	欢迎
+	What « 1 » is worth when you type a length.	输入长度时“1”所代表的值。
+	Wheel forward: closer	滚轮向前：放大
+	Wheel forward: farther	滚轮向前：缩小
+	You already have settings? The assistant shows them as they are, and changes only what you change.	已有设置？助手会按原样显示，只更改您修改的内容。
+	You can skip this step: CADCraft asks for the folder the first time you import a model.	您可以跳过此步骤：首次导入模型时 CADCraft 会询问文件夹。
+	Your title block and your layers, if you have one; its units then count. Empty: a blank drawing.	您的标题栏和图层（如有）；届时以其单位为准。留空：空白图形。
+	backward: closer	向后：放大
+	backward: farther	向后：缩小
+	held: the menu	按住：菜单
+	inches or feet	英寸或英尺
+	millimetres, centimetres or metres	毫米、厘米或米
+	to be chosen later	稍后选择
+	Setup Assistant…	设置助手…

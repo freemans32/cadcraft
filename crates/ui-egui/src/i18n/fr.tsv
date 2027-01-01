@@ -9991,3 +9991,52 @@ echo	A fence's path has 2 to {MAX_DESIGN_VERTICES} usable points.	La clôture a 
 	Ground under the fence	Terrain
 	Rise of the ground (mm)	Dénivelé du terrain (mm)
 	Fence bays	Travées
+	0 minutes turns automatic save off.	0 minute désactive l'enregistrement automatique.
+	A few settings, one at a time. Everything can be changed later in Options, and you can leave whenever you like.	Quelques réglages, un par un. Tout reste modifiable ensuite dans les Options, et vous pouvez quitter à tout moment.
+	A folder of your company, with its drawings and its blocks.	Un dossier de l'entreprise, avec ses dessins et ses blocs.
+	Add a folder...	Ajouter un dossier...
+	Always the menu	Toujours le menu
+	As set in Options	Comme réglé dans les Options
+	Begin	Commencer
+	Drawing unit	Unité de dessin
+	Enter with the keyboard	Entrée au clavier
+	Everything is ready	C'est prêt
+	Finish setup	Terminer
+	Folder of your models	Dossier de vos modèles
+	For new drawings. A drawing opened from a file keeps its own units.	Pour les nouveaux dessins. Un plan ouvert depuis un fichier garde les siennes.
+	Here are your choices. Click a step on the left to change one.	Voici vos choix. Cliquez sur une étape à gauche pour en changer un.
+	How the view and the right button behave.	Comment la vue et le clic droit se comportent.
+	Imperial	Impérial
+	Leave the assistant	Quitter l'assistant
+	Look of the interface	Apparence
+	Metric	Métrique
+	Mouse and drawing	Souris et dessin
+	Mouse wheel	Molette
+	Next step	Suivant
+	Other libraries	Autres bibliothèques
+	Previous step	Précédent
+	Quick click: Enter	Clic rapide : Entrée
+	Right-click during a command	Clic droit pendant une commande
+	Saving and updates	Enregistrement et mises à jour
+	Setup Assistant	Assistant de configuration
+	Show at the next start	Afficher à la prochaine ouverture
+	So that nothing is lost.	Pour ne rien perdre.
+	The 3D models and the blocks kept here can be placed in all your drawings.	Les modèles 3D et les blocs placés ici sont disponibles dans tous vos plans.
+	The IFC and 3D DWG files of the makers. Nothing is ever overwritten.	IFC et DWG 3D des fabricants. Rien n'est jamais écrasé.
+	The change shows at once.	Le changement se voit tout de suite.
+	To see this assistant again: menu Help, Setup Assistant.	Pour revoir cet assistant : menu Aide, Assistant de configuration.
+	Units and template	Unités et gabarit
+	Welcome	Bienvenue
+	What « 1 » is worth when you type a length.	Ce que vaut « 1 » quand vous tapez une cote.
+	Wheel forward: closer	Molette vers l'avant : plus près
+	Wheel forward: farther	Molette vers l'avant : plus loin
+	You already have settings? The assistant shows them as they are, and changes only what you change.	Vous avez déjà des réglages ? L'assistant les affiche tels quels et ne change que ce que vous modifiez.
+	You can skip this step: CADCraft asks for the folder the first time you import a model.	Vous pouvez passer cette étape : CADCraft vous demandera le dossier à votre premier import de modèle.
+	Your title block and your layers, if you have one; its units then count. Empty: a blank drawing.	Votre cartouche et vos calques, si vous en avez un ; ses unités comptent alors. Vide : dessin blanc.
+	backward: closer	vers l'arrière : plus près
+	backward: farther	vers l'arrière : plus loin
+	held: the menu	maintenu : le menu
+	inches or feet	pouces ou pieds
+	millimetres, centimetres or metres	millimètres, centimètres ou mètres
+	to be chosen later	à choisir plus tard
+	Setup Assistant…	Assistant de configuration…

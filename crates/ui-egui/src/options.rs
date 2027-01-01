@@ -24,6 +24,7 @@
 //! | `modelLibrary`, `copyModels` | the folder the imported models are copied in (`""`: none), and whether they are |
 //! | `commandOptions` | how the options of a command are shown where the interface language has words for them: `"letters"` (the word and the letters to type, default), `"word"`, `"both"` (the English word and the other) or `"english"` |
 //! | `dockCommandLine` | the command line has a strip of its own below the drawing; `false`: it floats over the drawing (default) |
+//! | `setupAtStart` | the setup assistant comes back at the next start (default); `false`: only from the Help menu |
 //! | `systemCursor` | keep the system cursor visible over the drawing area |
 //! | `systemTitleBar` | where the desktop leaves the window frame to the app (GNOME on Wayland), keep the desktop's frame instead of the framework's title bar with the window buttons |
 //! | `historyLines` | command-line history lines, 0–12 |
@@ -50,6 +51,7 @@ mod advanced;
 mod dialog;
 mod dimensions;
 mod locations;
+pub mod setup;
 
 pub use dialog::dialog;
 
@@ -238,6 +240,8 @@ pub struct UiOptions {
     /// Look for a newer release when the app starts and offer to install it (desktop). Off,
     /// only Help ▸ Check for Updates… looks.
     pub check_updates_at_start: bool,
+    /// The setup assistant opens when the app starts.
+    pub setup_at_start: bool,
     /// When the cursor rests on an object with no command running, show a card beside it with
     /// the object's main measurements and its layer.
     pub hover_details: bool,
@@ -262,6 +266,7 @@ impl Default for UiOptions {
             interface_scale: 1.0,
             locked_unselectable: false,
             check_updates_at_start: true,
+            setup_at_start: true,
             hover_details: true,
             dock_command_line: false,
             option_words: OptionWords::Letters,
@@ -339,6 +344,7 @@ struct UiChanges {
     option_words: Option<OptionWords>,
     model_library: Option<String>,
     copy_models: Option<bool>,
+    setup_at_start: Option<bool>,
     right_click_hold_ms: Option<u32>,
     right_click_default: Option<IdleClick>,
     right_click_edit: Option<IdleClick>,
@@ -442,6 +448,7 @@ fn parse_ui(key: &str, v: &Value, c: &mut UiChanges) -> Result<bool, String> {
             c.right_click_command = Some(CommandClick::parse(text()?).ok_or("rightClickCommand must be menu, enter or menuWithOptions")?)
         }
         "lockedLayersUnselectable" => c.locked_unselectable = Some(v.as_bool().ok_or("lockedLayersUnselectable must be true or false")?),
+        "setupAtStart" => c.setup_at_start = Some(v.as_bool().ok_or("setupAtStart must be true or false")?),
         "checkUpdatesAtStart" => c.check_updates_at_start = Some(v.as_bool().ok_or("checkUpdatesAtStart must be true or false")?),
         k if k.eq_ignore_ascii_case("SAVETIME") => {
             let max = cadcraft_engine::autosave::MAX_SAVETIME;
@@ -521,6 +528,7 @@ fn ui_json(app: &CadApp) -> Map<String, Value> {
     m.insert("rightClickEdit".into(), json!(o.right_click_edit.as_str()));
     m.insert("rightClickCommand".into(), json!(o.right_click_command.as_str()));
     m.insert("lockedLayersUnselectable".into(), json!(o.locked_unselectable));
+    m.insert("setupAtStart".into(), json!(o.setup_at_start));
     m.insert("checkUpdatesAtStart".into(), json!(o.check_updates_at_start));
     m
 }
@@ -795,6 +803,7 @@ impl CadApp {
             "dimDefaults": self.session.dim_defaults,
             "FONTALT": cadcraft_fonts::ttf::font_alt(),
             "FONTFALLBACK": cadcraft_fonts::ttf::fallback_fonts(),
+            "setupAtStart": self.options.setup_at_start,
             "checkUpdatesAtStart": self.options.check_updates_at_start,
         });
         // perso-3d (FORK-3D.md): what draws the realistic 3D style.
@@ -855,6 +864,7 @@ impl CadApp {
             "FONTALT",
             "FONTFALLBACK",
             "checkUpdatesAtStart",
+            "setupAtStart",
         ] {
             if let Some(value) = v.get(key) {
                 let _ = parse_ui(key, value, &mut c);
@@ -911,6 +921,7 @@ impl CadApp {
             self.session.models.folder = Some(folder.clone()).filter(|f| !f.is_empty());
         }
         self.session.models.copy = c.copy_models.unwrap_or(self.session.models.copy);
+        self.options.setup_at_start = c.setup_at_start.unwrap_or(self.options.setup_at_start);
         if let Some(name) = &c.font_alt {
             cadcraft_fonts::ttf::set_font_alt(name);
         }
