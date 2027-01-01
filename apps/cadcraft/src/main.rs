@@ -894,6 +894,8 @@ fn main() -> eframe::Result {
             // The user profile (Options): drafting settings, selection sizes, drawing-area colours.
             if let Some(profile) = cc.storage.and_then(|s| s.get_string(cadcraft_ui_egui::options::PROFILE_KEY)) {
                 app.load_profile(&profile);
+            } else if control_port.is_none() && !sample {
+                cadcraft_ui_egui::options::setup::new_profile(&mut app);
             }
             // `--defaults FILE`: the shared shortcut's settings win over the saved profile. A bad
             // file sets nothing, says why in the status line and the log, and the app still starts.

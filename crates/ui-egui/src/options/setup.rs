@@ -67,6 +67,13 @@ pub fn at_start(app: &mut CadApp) {
     }
 }
 
+/// The units of someone who has no settings yet: metric, except where the system's region is the United States.
+pub fn new_profile(app: &mut CadApp) {
+    let region = app.system_languages.first().and_then(|l| l.split(['.', '@']).next()?.split(['-', '_']).nth(1));
+    app.session.settings.measureinit = !region.is_some_and(|r| r.eq_ignore_ascii_case("US"));
+    renew_blank(app);
+}
+
 const WIDTH: f32 = 610.0;
 const HEIGHT: f32 = 400.0;
 
@@ -525,6 +532,18 @@ mod tests {
         assert_eq!(app.ui.dialog, None);
         assert_eq!(app.session.docs.len(), 1);
         assert_eq!(app.session.doc().unwrap().header.i64("INSUNITS", 0), 6);
+    }
+
+    /// Without settings the blank drawing is in millimetres, or in inches in the United States.
+    #[test]
+    fn a_new_profile_is_metric_but_in_the_united_states() {
+        for (tag, unit) in [("fr-FR", 4), ("en-GB", 4), ("fr", 4), ("en-US", 1), ("en_US.UTF-8", 1)] {
+            let mut app = CadApp::new(cadcraft_engine::Session::new(), Services::default());
+            app.system_languages = vec![tag.into()];
+            super::new_profile(&mut app);
+            assert_eq!(app.session.docs.len(), 1);
+            assert_eq!(app.session.doc().unwrap().header.i64("INSUNITS", 0), unit, "{tag}");
+        }
     }
 
     /// A drawing with something in it is left alone, and the assistant comes back until it is told not to.
