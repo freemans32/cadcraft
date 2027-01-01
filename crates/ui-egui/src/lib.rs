@@ -2265,6 +2265,24 @@ pub fn version_text() -> String {
     }
 }
 
+/// What the 3D build adds to the setup assistant: its rendering step, and the tutorials at the end (the desktop writes them to disk).
+fn setup3d() -> options::setup::Extra {
+    #[cfg_attr(not(feature = "3d"), expect(unused_mut))]
+    let mut extra = options::setup::Extra::default();
+    #[cfg(feature = "3d")]
+    extra.steps.push(options::setup::Step {
+        id: "render3d",
+        title: "3D rendering",
+        hint: "“Automatic” suits nearly every computer.",
+        draw: |_, ui, _| gpu3d::options(ui),
+    });
+    #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
+    {
+        extra.end = Some(tutorials3d::offer);
+    }
+    extra
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2720,21 +2738,5 @@ impl CadApp {
     /// A shared session needs the desktop transport, so a drawing opened on the web is never shared.
     pub fn is_shared(&self) -> bool {
         false
-    }
-}
-
-/// What the 3D build adds to the setup assistant: its rendering step, and the tutorials at the end (the desktop writes them to disk).
-fn setup3d() -> options::setup::Extra {
-    options::setup::Extra {
-        #[cfg(feature = "3d")]
-        steps: vec![options::setup::Step {
-            id: "render3d",
-            title: "3D rendering",
-            hint: "“Automatic” suits nearly every computer.",
-            draw: |_, ui, _| gpu3d::options(ui),
-        }],
-        #[cfg(all(feature = "3d", not(target_arch = "wasm32")))]
-        end: Some(tutorials3d::offer),
-        ..Default::default()
     }
 }
