@@ -3,7 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+use egui::RichText;
+
 use crate::CadApp;
+use crate::theme::Tokens;
 
 const PAGES: [(&str, &[u8]); 5] = [
     ("index.html", include_bytes!("../../../docs/tutoriels-3d/index.html")),
@@ -37,10 +40,19 @@ fn address(path: &Path) -> String {
 
 /// The button of the setup assistant's last step.
 pub(crate) fn offer(app: &mut CadApp, ui: &mut egui::Ui) {
-    ui.add_space(10.0);
-    ui.strong(crate::tl!("Get familiar with the tools"));
-    ui.weak(crate::tl!("The tutorials come with CADCraft and open in your browser, without a connection."));
-    if ui.button(crate::tl!("Start the Tutorials")).clicked() {
+    let t = Tokens::get();
+    ui.add_space(12.0);
+    // A framed card in the accent colour, so that the offer is not read as one more line of the summary.
+    let card = egui::Frame::new().fill(t.accent.gamma_multiply(0.16)).stroke(egui::Stroke::new(1.5, t.accent)).corner_radius(10).inner_margin(16);
+    let start = card.show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.label(RichText::new(crate::tl!("Get familiar with the tools")).size(19.0).strong().color(t.text));
+        ui.label(RichText::new(crate::tl!("The tutorials come with CADCraft and open in your browser, without a connection.")).color(t.text));
+        ui.add_space(8.0);
+        let label = RichText::new(format!("▶  {}", crate::tl!("Start the Tutorials"))).size(16.0).strong().color(egui::Color32::WHITE);
+        ui.add(egui::Button::new(label).fill(t.accent).corner_radius(8).min_size(egui::vec2(260.0, 40.0))).clicked()
+    });
+    if start.inner {
         let dir: PathBuf = cadcraft_engine::settings_dir::current().unwrap_or_else(std::env::temp_dir).join("tutorials-3d");
         match write(&dir) {
             Ok(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
