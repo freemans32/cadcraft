@@ -195,7 +195,7 @@ impl Drawing {
             }
             if let Some((p, a, b)) = self.pipe_ends(handle) {
                 let wide = p.plan_width_mm();
-                let tall = p.outer_diameter_mm().max(p.dn_mm).max(p.gas_dn_mm) + 2.0 * p.insulation_mm;
+                let tall = p.section_height_mm();
                 let (low, up) = (p.level_mm.unwrap_or(USUAL_ALTITUDE_MM), rises.get(&handle).copied().unwrap_or_default());
                 // A slope with no way it flows says no height.
                 let sure = p.level_mm.is_some() && (p.slope_pct.unwrap_or(0.0) == 0.0 || (p.service.is_gravity_drain() && p.flow_forward.is_some()));

@@ -213,7 +213,7 @@ impl SlabParams {
         if !floor && !self.is_panel_ceiling() {
             return None;
         }
-        let mut laid = self.panels.unwrap_or_else(|| super::PanelLayout::over(&self.outline)).lay(&self.outline, self.units)?;
+        let mut laid = self.panels.unwrap_or_else(|| super::PanelLayout::over(&self.outline)).lay(&self.outline, &self.holes, self.units)?;
         if floor {
             laid.joints.append(&mut laid.tees);
             laid.hangers.clear();

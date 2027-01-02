@@ -5,7 +5,7 @@
 use cadcraft_geom::{Vec2, Vec3};
 use cadcraft_hvac::{
     Air, DrainUse, FittingCoefficients, GasLimits, GasLine, Glycol, PipeCriteria, PipeGoverning, SupplyTube, Water, WaterTemperature,
-    check_water_pipe, size_condensate_drain, size_water_pipe,
+    check_condensate_drain, check_water_pipe, size_condensate_drain, size_water_pipe,
 };
 
 mod gas;
@@ -218,7 +218,11 @@ fn riser_links(risers: &[RiserShaft], run: &Run, p: Vec2, other: &Run, q: Vec2) 
     let margin = run.params.units.to_units(MEET_MM);
     let (service, leg) = group(&run.params);
     let line = |r: &PipeRiserParams| r.line_for(service, leg).is_some_and(|l| l.incoming.is_none_or(|v| v <= 0.0));
-    run.storey != other.storey && risers.iter().any(|(_, r, outline, _)| line(r) && in_shaft(outline, p, margin) && in_shaft(outline, q, margin))
+    // (Typed on the shaft of either storey.)
+    let ends_there = || riser_incoming(risers, run, p).is_some() || riser_incoming(risers, other, q).is_some();
+    run.storey != other.storey
+        && risers.iter().any(|(_, r, outline, _)| line(r) && in_shaft(outline, p, margin) && in_shaft(outline, q, margin))
+        && !ends_there()
 }
 
 /// What the line a pipe ends on carries to the other floors, when it was typed.
@@ -474,14 +478,8 @@ impl Carried {
         }
     }
 
-    /// The flow of `load`, m³/h, and the pipe for it: the one of size `imposed`, else the smallest within the criteria.
-    fn size(
-        &self,
-        load: f64,
-        imposed: Option<f64>,
-        criteria: &PipeCriteria,
-        sizing: &PipeSizingParams,
-    ) -> cadcraft_hvac::Result<(f64, cadcraft_hvac::PipeSizing)> {
+    /// The flow of `load`, m³/h, and the pipe for it: the one of size `imposed`, else the smallest within the criteria; a drain falls by `slope` %.
+    fn size(&self, load: f64, imposed: Option<f64>, criteria: &PipeCriteria, slope: f64) -> cadcraft_hvac::Result<(f64, cadcraft_hvac::PipeSizing)> {
         match self {
             Carried::Water(water, dt) => {
                 let flow = water.flow_m3h(load, *dt)?;
@@ -491,7 +489,10 @@ impl Carried {
                 let flow = gas.flow_m3h(load);
                 Ok((flow, imposed.map_or_else(|| gas.size(flow, criteria), |dn| gas.check(flow, dn, criteria.material))?))
             }
-            Carried::Drain => Ok((load / 1000.0, size_condensate_drain(load, sizing.drain_slope_percent)?)),
+            Carried::Drain => {
+                let size = imposed.map_or_else(|| size_condensate_drain(load, slope), |dn| Ok(check_condensate_drain(dn, slope)?.0))?;
+                Ok((load / 1000.0, size))
+            }
         }
     }
 
@@ -588,11 +589,18 @@ fn size_tree(
         let load = total.get(i).copied().unwrap_or(0.0);
         let mut p = r.params.clone();
         let criteria = sizing.criteria.of(p.material);
-        let (flow, size) = carried.size(load, p.imposed.then_some(p.dn_mm), &criteria, sizing).map_err(|e| invalid(e.to_string()))?;
+        // The slope the run has, when it is one a drain is worked out for.
+        let slope = p.slope_pct.filter(|s| *s >= 0.1).map_or(sizing.drain_slope_percent, |s| s.min(50.0));
+        let hvac = |e: cadcraft_hvac::HvacError| invalid(e.to_string());
+        let (flow, size) = carried.size(load, p.imposed.then_some(p.dn_mm), &criteria, slope).map_err(hvac)?;
         if !p.imposed {
             p.dn_mm = size.dn_mm;
         } else if matches!(carried, Carried::Water(..)) && size.velocity_ms > cadcraft_hvac::max_velocity_ms(p.dn_mm) {
             warnings.push(format!("the {} run at ({:.0}, {:.0}) is too small for its flow: {:.2} m/s", p.tag(), r.a.x, r.a.y, size.velocity_ms));
+        } else if matches!(carried, Carried::Drain) && check_condensate_drain(p.dn_mm, slope).map_err(hvac)?.1 < load {
+            let wanted = size_condensate_drain(load, slope).map_err(hvac)?.dn_mm;
+            let needed = if wanted > p.dn_mm { format!(": \u{d8}{wanted:.0} is needed") } else { ", and no larger tube is known".into() };
+            warnings.push(format!("the {} run at ({:.0}, {:.0}) is too small for its {:.2} l/s{needed}", p.tag(), r.a.x, r.a.y, load / 3600.0));
         }
         (p.flow_m3h, p.velocity, p.loss_pa_m) = (Some(flow), Some(size.velocity_ms), fluid.map(|_| size.gradient_pa_m));
         // Which way the fluid runs along the block's x axis: away from the source for a supply, towards it for a return and a drain.
@@ -774,29 +782,34 @@ impl crate::Drawing {
                 let here: Vec<&PipeNetworkReport> =
                     reports.iter().filter(|r| r.service == line.service && (!line.service.has_legs() || r.leg == line.leg)).collect();
                 // The networks that start in the shaft, and what goes on to other storeys of those that go through it.
-                let load_here = |r: &&PipeNetworkReport| -> Option<f64> {
+                let typed = |x: &PipeResult| x.plumbing.map_or(0.0, |p| p.typed_lph);
+                // Each with what of it runs at any time (typed on the runs), l/h.
+                let load_here = |r: &&PipeNetworkReport| -> Option<(f64, f64)> {
                     let source = runs.iter().find(|x| x.handle == r.source)?;
                     if serves(risers, shaft, source.storey, source.a, margin) {
-                        return Some(r.total_load);
+                        return Some((r.total_load, r.runs.first().map_or(0.0, typed)));
                     }
-                    let in_it: Vec<(u64, f64)> = r
+                    let in_it: Vec<(u64, f64, f64)> = r
                         .runs
                         .iter()
-                        .filter_map(|x| Some((runs.iter().find(|y| y.handle == x.handle)?, x.load)))
-                        .filter(|(y, _)| in_shaft(outline, y.a, margin) || in_shaft(outline, y.b, margin))
-                        .map(|(y, load)| (y.storey, load))
+                        .filter_map(|x| Some((runs.iter().find(|y| y.handle == x.handle)?, x.load, typed(x))))
+                        .filter(|(y, ..)| in_shaft(outline, y.a, margin) || in_shaft(outline, y.b, margin))
+                        .map(|(y, load, typed)| (y.storey, load, typed))
                         .collect();
                     // The run that comes to the shaft carries the most.
                     let from = in_it.iter().max_by(|a, b| a.1.total_cmp(&b.1))?.0;
-                    Some(in_it.iter().filter(|x| x.0 != from).map(|x| x.1).sum()).filter(|v| *v > 0.0)
+                    let on = in_it.iter().filter(|x| x.0 != from).fold((0.0, 0.0), |t, x| (t.0 + x.1, t.1 + x.2));
+                    Some(on).filter(|v| v.0 > 0.0)
                 };
-                let loads: Vec<f64> = here.iter().filter_map(load_here).collect();
-                let from_floor: f64 = loads.iter().sum();
+                let loads: Vec<(f64, f64)> = here.iter().filter_map(load_here).collect();
+                let from_floor: f64 = loads.iter().map(|l| l.0).sum();
                 let glycol = here.iter().filter(|r| load_here(r).is_some()).find_map(|r| r.glycol);
                 let mut carried = line.incoming.unwrap_or(0.0) + from_floor;
                 if matches!(line.service, PipeService::WasteWater | PipeService::SoilWater) {
-                    // Probable flows add up as the fixtures behind them do: by their squares.
-                    carried = loads.iter().copied().chain(line.incoming).map(|q| q * q).sum::<f64>().sqrt();
+                    // Probable flows add up as the fixtures behind them do: by their squares; what runs at any time adds up whole.
+                    let always: f64 = loads.iter().map(|l| l.1).sum();
+                    let probable = loads.iter().map(|l| (l.0 - l.1).max(0.0)).chain(line.incoming);
+                    carried = always + probable.map(|q| q * q).sum::<f64>().sqrt();
                 }
                 if let Some(stack) = plumbing::Stack::of(line, carried, sizing)? {
                     warnings.extend(stack.warning(&riser.name, line.dn_mm));
@@ -850,6 +863,10 @@ fn size_line(
                     .map_err(|e| invalid(e.to_string()))?;
             Ok(Some((flow, size)))
         }
-        None => Ok(Some((load / 1000.0, size_condensate_drain(load, sizing.drain_slope_percent).map_err(|e| invalid(e.to_string()))?))),
+        None => {
+            let slope = sizing.drain_slope_percent;
+            let size = if line.imposed { check_condensate_drain(line.dn_mm, slope).map(|x| x.0) } else { size_condensate_drain(load, slope) };
+            Ok(Some((load / 1000.0, size.map_err(|e| invalid(e.to_string()))?)))
+        }
     }
 }

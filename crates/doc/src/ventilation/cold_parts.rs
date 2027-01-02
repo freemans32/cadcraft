@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use super::arch_takeoff::path_length;
 use super::{CeilingParams, HvacUnits, SlabParams, invalid, middle_of, slab_of};
-use crate::{ColdPanel, Drawing, EntityKind, OpeningKind, Result, wall_of};
+use crate::{ColdPanel, Drawing, EntityKind, Result, wall_of};
 
 /// How far a room's outline may be from the face of its walls, mm.
 const REACH_MM: f64 = 100.0;
-/// A door leaves no sill higher than this, mm.
+/// An opening that goes down to the floor has no sill higher than this, mm.
 const SILL_MM: f64 = 50.0;
 
 /// How the panels of a ceiling are laid.
@@ -65,8 +65,8 @@ impl PanelLayout {
         Ok(())
     }
 
-    /// The panels over `outline`; `None` when there would be too many.
-    pub fn lay(&self, outline: &[Vec2], units: HvacUnits) -> Option<LaidPanels> {
+    /// The panels over `outline`, none where one of `holes` takes its whole place; `None` when there would be too many.
+    pub fn lay(&self, outline: &[Vec2], holes: &[Vec<Vec2>], units: HvacUnits) -> Option<LaidPanels> {
         let mut grid = CeilingParams::new("P", outline.to_vec(), units);
         (grid.angle_deg, grid.origin) = (self.angle_deg, *outline.first()?);
         let (lo, hi) = grid.frame_bounds();
@@ -75,7 +75,9 @@ impl PanelLayout {
         let along = (span / self.length_mm - 1e-6).ceil().max(1.0);
         (grid.tile_x_mm, grid.tile_y_mm) = (span / along, self.width_mm);
         grid.origin = grid.out_of_frame(Vec2::new(lo.x, lo.y - units.to_units(self.shift_mm)));
-        if along * (hi.y - lo.y) * units.mm_per_unit / self.width_mm > 10_000.0 {
+        // (Counted whole: a strip a hair wide has its row of panels too.)
+        let rows = ((hi.y - lo.y) * units.mm_per_unit / self.width_mm).ceil() + 1.0;
+        if !along.is_finite() || along * rows > 10_000.0 {
             return None;
         }
         let tees = grid.lines(true);
@@ -84,7 +86,7 @@ impl PanelLayout {
             let n = (a.dist(*b) / step - 1e-6).ceil().max(1.0) as usize;
             (1..n).map(move |k| a.lerp(*b, k as f64 / n as f64))
         });
-        let n = grid.tiles();
+        let n = grid.tiles_around(holes);
         Some(LaidPanels { joints: grid.lines(false), hangers: hangers.collect(), tees, count: n.whole + n.cut, length_mm: grid.tile_x_mm })
     }
 }
@@ -185,7 +187,8 @@ struct Side<'a> {
     n: Vec2,
     len: f64,
     on: Vec<(f64, f64)>,
-    wall: Option<&'a Wall>,
+    /// The walls it runs along, each from where to where.
+    walls: Vec<((f64, f64), &'a Wall)>,
 }
 
 impl<'a> Side<'a> {
@@ -194,14 +197,14 @@ impl<'a> Side<'a> {
         let d = (b - a) / len.max(1e-9);
         let n = -d.perp();
         let mut on: Vec<(f64, f64)> = Vec::new();
-        let mut wall = None;
+        let mut along = Vec::new();
         for w in walls {
             for (q, step) in w.quads.iter().flat_map(|q| [5.0, REACH_MM / 2.0, REACH_MM].map(|s| (q, s))) {
                 if let Some((u, v)) = through(q, a + n * step, d).map(|(u, v)| (u.max(0.0), v.min(len))).filter(|(u, v)| v - u > 1.0) {
                     // The wall it runs along, not one it meets.
                     if v - u > w.panel_mm * 1.5 || v - u > 0.9 * len {
                         on.push((u, v));
-                        wall = wall.or(Some(*w));
+                        along.push(((u, v), *w));
                     }
                 }
             }
@@ -214,7 +217,13 @@ impl<'a> Side<'a> {
                 _ => joined.push((u, v)),
             }
         }
-        Side { a, d, n, len, on: joined, wall }
+        Side { a, d, n, len, on: joined, walls: along }
+    }
+
+    /// The wall it runs along at `at` mm from its start, or the nearest to there.
+    fn wall(&self, at: f64) -> Option<&'a Wall> {
+        let off = |(u, v): (f64, f64)| (u - at).max(at - v).max(0.0);
+        self.walls.iter().min_by(|x, y| off(x.0).total_cmp(&off(y.0))).map(|x| x.1)
     }
 
     fn along(&self) -> f64 {
@@ -223,7 +232,7 @@ impl<'a> Side<'a> {
 
     /// What the doors take of it, mm.
     fn doors(&self, doors: &[(Vec2, f64, u64)]) -> f64 {
-        let reach = self.wall.map_or(0.0, |w| w.panel_mm) + REACH_MM;
+        let reach = self.walls.iter().map(|w| w.1.panel_mm).fold(0.0, f64::max) + REACH_MM;
         let mine = doors.iter().filter(|(c, _, _)| {
             let (x, y) = ((*c - self.a).dot(self.d), (*c - self.a).dot(self.n));
             (0.0..=reach).contains(&y) && self.on.iter().any(|(u, v)| (*u..=*v).contains(&x))
@@ -233,7 +242,7 @@ impl<'a> Side<'a> {
 
     /// How far out the panel's other face is at `at` mm from its start.
     fn outer(&self, at: f64) -> Option<f64> {
-        let w = self.wall?;
+        let w = self.wall(at)?;
         let cuts = w.quads.iter().filter_map(|q| through(q, self.a + self.d * at, self.n));
         cuts.filter(|(lo, hi)| *lo <= REACH_MM && *hi > 1.0).map(|c| c.1).max_by(f64::total_cmp)
     }
@@ -270,8 +279,11 @@ impl Drawing {
         let around = cadcraft_geom::Bounds2::from_points(outline.iter().copied());
         let walls = here().filter_map(|e| {
             let w = wall_of(e).filter(|w| ColdPanel::of(&w.style).is_some())?;
-            let reach = HvacUnits::of(self).to_units(w.style.thickness() + REACH_MM);
-            let near = crate::ifc::wall_quads(e).iter().flatten().any(|q| around.expand(reach).contains(*q));
+            let b = around.expand(HvacUnits::of(self).to_units(w.style.thickness() + REACH_MM));
+            // (A wall that goes past the ceiling at both ends has no corner by it.)
+            let sides: [&dyn Fn(Vec2) -> f64; 4] = [&|p| p.x - b.min.x, &|p| b.max.x - p.x, &|p| p.y - b.min.y, &|p| b.max.y - p.y];
+            let quads = crate::ifc::wall_quads(e);
+            let near = quads.iter().any(|q| !sides.iter().fold(q.to_vec(), |ring, keep| crate::entity::clip_half_plane(&ring, keep)).is_empty());
             near.then_some(w.height)
         });
         room.or_else(|| walls.max_by(f64::total_cmp))
@@ -301,7 +313,7 @@ impl Drawing {
         for e in store.iter().filter(|_| !walls.is_empty()) {
             let Some((p, hit)) = self.opening_host(e.handle).filter(|(_, hit)| handles.contains(&hit.wall)) else { continue };
             let (EntityKind::Insert(i), Some(w)) = (&e.kind, self.entity(hit.wall).and_then(|e| wall_of(e))) else { continue };
-            if p.kind != OpeningKind::Window || p.sill_mm < SILL_MM {
+            if p.sill_mm < SILL_MM {
                 doors.push((i.insert.xy() * mm, p.width_mm, storey(e)));
                 parts.add(CHANNEL, w.style.thickness(), 0, -p.width_mm);
             }
@@ -364,7 +376,7 @@ fn room_parts(parts: &mut Parts, sides: &[Side], doors: &[(Vec2, f64, u64)], all
     }
     for (s, next) in sides.iter().zip(sides.iter().cycle().skip(1)) {
         let ends = s.on.last().is_some_and(|x| x.1 > s.len - REACH_MM) && next.on.first().is_some_and(|x| x.0 < REACH_MM);
-        let (Some(a), Some(b), true) = (s.wall, next.wall, ends) else { continue };
+        let (Some(a), Some(b), true) = (s.wall(s.len), next.wall(0.0), ends) else { continue };
         let turn = s.d.cross(next.d);
         if turn.abs() < 0.1 {
             continue;

@@ -48,7 +48,7 @@ const LAYER_SUFFIX_CHARS: usize = 24;
 const MAX_INTERNED: usize = 4096;
 
 /// The layers a network gets a copy of: those of the pipes and of the parts.
-const NETWORK_BASES: [&str; 21] = [
+const NETWORK_BASES: [&str; 30] = [
     super::CABLE_BUS_LAYER,
     super::CABLE_REMOTE_LAYER,
     super::CABLE_POWER_LAYER,
@@ -67,6 +67,15 @@ const NETWORK_BASES: [&str; 21] = [
     PIPE_REFRIGERANT_PAIR_LAYER,
     PIPE_REFRIGERANT_TRIPLE_LAYER,
     PIPE_REFRIGERANT_HPLP_LAYER,
+    super::PIPE_EU_LAYER,
+    super::PIPE_EV_LAYER,
+    super::PIPE_EP_LAYER,
+    super::PIPE_EF_LAYER,
+    super::PIPE_ECS_LAYER,
+    super::PIPE_BECS_LAYER,
+    super::PIPE_NATURAL_GAS_LAYER,
+    super::PIPE_PROPANE_LAYER,
+    super::PIPE_AIR_LAYER,
     PART_LAYER,
     PART_EQUIPMENT_LAYER,
     PART_REFRIGERANT_LAYER,

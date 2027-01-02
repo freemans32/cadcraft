@@ -116,7 +116,7 @@ impl RiserLine {
     /// Whether the line goes up: the way chosen for it, else, when the pipes of the riser go up from this level (the plant below), the supply and the liquid
     /// go up to the loads and the return and the gas come down (the other way round when they go down). A drain always comes down.
     pub fn flows_up(&self, up: bool) -> bool {
-        if self.service == PipeService::Condensate {
+        if self.service.is_gravity_drain() {
             return false;
         }
         if let Some(chosen) = self.goes_up {
@@ -133,7 +133,8 @@ impl RiserLine {
     /// Whether the end of the leader that has the whole load is the upper one: the plant's side for a line that flows away from it, the other for one that
     /// flows to it (the load adds up toward the plant).
     pub fn total_above(&self, up: bool) -> bool {
-        let leaves_the_plant = !matches!(self.service, PipeService::Condensate | PipeService::RefrigerantGas)
+        let leaves_the_plant = !self.service.is_gravity_drain()
+            && self.service != PipeService::RefrigerantGas
             && (!self.service.has_legs() || self.leg == PipeLeg::Supply);
         if leaves_the_plant { !self.flows_up(up) } else { self.flows_up(up) }
     }
@@ -300,8 +301,7 @@ impl PipeRiserParams {
                 out.extend(direction_mark(layer, flows_up, c, r));
             } else {
                 // A link: one circle for each tube, side by side.
-                let total: f64 = tubes.iter().map(|(_, w)| u.to_units(*w)).sum::<f64>() + u.to_units(20.0) * (tubes.len() as f64 - 1.0);
-                let mut x = c.x - total / 2.0;
+                let mut x = c.x - self.symbol_width_units(line) / 2.0;
                 for (tube_layer, w) in &tubes {
                     let r = (u.to_units(*w) / 2.0).max(0.2 * h);
                     out.push(HvacPiece { layer: tube_layer, kind: EntityKind::Circle(Circle { center: v3(Vec2::new(x + r, c.y)), radius: r }) });
@@ -394,6 +394,7 @@ impl crate::Drawing {
         let centre = polygon_centroid(&outline).or_else(|| outline.first().copied()).unwrap_or(Vec2::ZERO);
         self.modify_entity(h, |e| {
             if let EntityKind::Insert(i) = &mut e.kind {
+                let centre = Vec2::new(centre.x * i.scale.x, centre.y * i.scale.y);
                 let turned = |a: f64| Vec2::new(centre.x * a.cos() - centre.y * a.sin(), centre.x * a.sin() + centre.y * a.cos());
                 let moved = turned(i.rotation) - turned(angle);
                 i.insert.x += moved.x;

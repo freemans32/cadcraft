@@ -313,7 +313,17 @@ impl Tree<'_> {
                 Some((f, zeta * fluid.dynamic_pressure(v) / 1000.0))
             });
             let fitting_loss = through.map_or(0.0, |x| x.1);
-            let (loss, fittings) = n.parent.and_then(|q| results.get(q)).map_or((0.0, 0.0), |(up, f)| (up.path_loss_kpa, *f));
+            // A branch that leaves a run on its way does not go through the rest of it.
+            let beyond = |up: &PipeResult| {
+                let q = self.nodes.get(n.parent.filter(|_| n.mid)?)?;
+                let u = self.runs.get(q.run)?;
+                let (from, to) = if q.at_start { (u.a, u.b) } else { (u.b, u.a) };
+                let d = to - from;
+                let at = if n.at_start { r.a } else { r.b };
+                Some(up.run_loss_kpa * (1.0 - ((at - from).dot(d) / d.dot(d).max(1e-12)).clamp(0.0, 1.0)))
+            };
+            let before = n.parent.and_then(|q| results.get(q));
+            let (loss, fittings) = before.map_or((0.0, 0.0), |(up, f)| (up.path_loss_kpa - beyond(up).unwrap_or(0.0), *f));
             let result = PipeResult {
                 handle: r.handle,
                 dn_mm: size.dn_mm,
