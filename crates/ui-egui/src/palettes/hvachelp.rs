@@ -183,6 +183,7 @@ const HELPS: &[Help] = &[
         steps: &[
             "Choose a service (chilled water, hot water, change-over, condensate, refrigerant), then click the points of the run: one pipe is drawn per segment, seen from above.",
             "At the command line: Service, Leg (supply or return), Diameter (inches for refrigerant: 3/8, 1 1/8) and Insulation. A refrigerant link draws its liquid and gas tubes as one line.",
+            "To go up or down, choose Vertical after a point: the height (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse. From a first point, type altitude 0 to start from the floor.",
             "Each service has its own colour. To size a network, mark the run that starts at the source, type the loads at the free ends, then use Size Pipes.",
             "A pipe is joined to another only where their ends meet: start a branch at the end of a run.",
         ],
@@ -598,7 +599,7 @@ const HELPS: &[Help] = &[
         steps: &[
             "Click the points along the wall: one length is drawn per segment, and the elbows, tees and end caps are drawn by themselves.",
             "At the command line, Size changes the width and the height (80×60 for air conditioning and 60×40 for cables to start with).",
-            "Vertical makes a length that rises or drops at the last point.",
+            "Vertical makes a length that goes up or down: the height where it starts, by how much (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse.",
         ],
         figures: &[("", trunking_fig)],
     },

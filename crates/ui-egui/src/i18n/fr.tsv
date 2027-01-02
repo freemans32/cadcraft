@@ -5000,6 +5000,7 @@ echo	A file could not be read: {a}	Un fichier n'a pas pu être lu : {a}
 	Couplers	Manchons
 	Tees	Tés
 	Flat elbows	Coudes plats
+	Elbows up or down	Coudes de montée ou descente
 	End caps	Embouts
 	2 m lengths	Barres de 2 m
 	Vertical lengths	Montées et descentes
@@ -5017,7 +5018,6 @@ echo	A file could not be read: {a}	Un fichier n'a pas pu être lu : {a}
 	Enter height of the vertical length (m, negative: down)	Saisissez la hauteur de la partie verticale (m, négatif : descente)
 	Specify start point of trunking	Spécifiez le point de départ de la goulotte
 	Enter Clim or Electric.	Saisissez Clim ou Electrique.
-	Requires a height in metres, not 0.	Il faut une hauteur en mètres, différente de 0.
 	A trunking needs two different points.	Une goulotte a besoin de deux points différents.
 	Select trunking only.	Ne sélectionnez que des goulottes.
 echo	Current settings: Usage = {a}, Size = {b}	Paramètres actuels : Usage = {a}, Dimensions = {b}
@@ -8037,7 +8037,6 @@ echo	{a} m² of walls give onto a closed zone without a room ({b} m²): counted 
 	To give a style to a slab, select the slab and choose its Style in Properties. The heating load then uses its layers.	Pour donner un style à une dalle, sélectionnez la dalle et choisissez son style dans les Propriétés. Le bilan thermique se sert alors de ses couches.
 	Click the points along the wall: one length is drawn per segment, and the elbows, tees and end caps are drawn by themselves.	Cliquez les points le long du mur : une longueur est dessinée par segment, et les coudes, les tés et les embouts se dessinent tout seuls.
 	At the command line, Size changes the width and the height (80×60 for air conditioning and 60×40 for cables to start with).	Dans la ligne de commande, Taille change la largeur et la hauteur (au départ 80×60 pour la climatisation, 60×40 pour les câbles).
-	Vertical makes a length that rises or drops at the last point.	Vertical fait monter ou descendre une longueur au dernier point.
 	Open a copy of the plan. The window reads its layers and its blocks: walls, doors, ducts, pipes, terminals, units…	Ouvrez une copie du plan. La fenêtre lit ses calques et ses blocs : murs, portes, gaines, tuyaux, bouches, appareils…
 	Automatic conversion: what is sure is already ticked. Look at what is listed as doubtful, tick what is right, then click Convert.	Conversion automatique : ce qui est sûr est déjà coché. Regardez ce qui est indiqué comme douteux, cochez ce qui est juste, puis cliquez sur « Convertir ».
 	Set in detail, then Runs: one by one: click a duct or a pipe on the plan to convert it alone; click others to add them, Shift+click to take one back.	« Régler en détail », puis « Tronçons : un par un » : cliquez une gaine ou un tuyau sur le plan pour le convertir seul ; cliquez-en d'autres pour les ajouter, Maj+clic pour en retirer un.
@@ -10214,3 +10213,6 @@ option	unequal	Inégaux
 	Requires a height of at least 0.10 m.	Il faut une hauteur d’au moins 0,10 m.
 	To go up or down, choose Vertical after a point: the height (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse. From a first point, type altitude 0 to start from the floor.	Pour monter ou descendre, choisissez Vertical après un point : la hauteur (négative : vers le bas), l’angle (90 va tout droit, 45 fait une pente), puis la direction à la souris. Depuis un premier point, tapez l’altitude 0 pour partir du sol.
 echo	Altitude of the underside: {a} m	Altitude du dessous : {a} m
+	A pipe that goes up or down needs the altitudes of its two ends.	Un tuyau qui monte ou descend a besoin de l’altitude de ses deux bouts.
+	A trunking that slopes needs the heights of its two ends.	Une goulotte en pente a besoin de la hauteur de ses deux bouts.
+	Vertical makes a length that goes up or down: the height where it starts, by how much (negative: down), the angle (90 goes straight up or down, 45 makes a slope), then the way with the mouse.	Vertical fait monter ou descendre une longueur : la hauteur de départ, de combien (négatif : vers le bas), l’angle (90 va tout droit, 45 fait une pente), puis la direction à la souris.

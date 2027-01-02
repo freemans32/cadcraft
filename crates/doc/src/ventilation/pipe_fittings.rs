@@ -2,7 +2,7 @@
 //! third joins, a cross where four do, a reducer where two pipes in line differ in size, and a crossover where two pipes cross in plan away
 //! from their ends. Nothing is stored: the fittings follow the geometry, as the networks do.
 
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Vec2, Vec3};
 
 use super::{PipeLeg, PipeParams, PipeService};
 use crate::Handle;
@@ -70,7 +70,19 @@ struct P {
 struct Node {
     at: Vec2,
     /// The pipes on the point, each with the direction it leaves the point.
-    members: Vec<(usize, Vec2)>,
+    members: Vec<(usize, Vec3)>,
+}
+
+impl P {
+    /// The way it goes from its start to its end, of length 1.
+    fn way(&self) -> Vec3 {
+        way3(&self.p, self.a, self.b)
+    }
+}
+
+/// The way pipe `p` goes from `a` to `b`, its rise included, of length 1.
+pub(super) fn way3(p: &PipeParams, a: Vec2, b: Vec2) -> Vec3 {
+    (b - a).to3(p.units.to_units(p.rise_mm())).normalized()
 }
 
 fn same_run(a: &PipeParams, b: &PipeParams) -> bool {
@@ -108,9 +120,8 @@ impl crate::Drawing {
         let mut nodes: Vec<Node> = Vec::new();
         // The ends: pipes of one run whose ends are on one point share a node.
         for (i, pi) in pipes.iter().enumerate() {
-            for (at, other) in [(pi.a, pi.b), (pi.b, pi.a)] {
-                let dir = (other - at).normalized();
-                if dir == Vec2::ZERO {
+            for (at, dir) in [(pi.a, pi.way()), (pi.b, -pi.way())] {
+                if dir == Vec3::ZERO {
                     continue;
                 }
                 let tol = MEET_MM / pi.mm.max(1e-9);
@@ -134,7 +145,7 @@ impl crate::Drawing {
                     let (d, t) = on_segment(at, pj.a, pj.b);
                     let len = pj.a.dist(pj.b);
                     if d <= tol && t * len > tol && (1.0 - t) * len > tol {
-                        let ways = [((pj.a - at).normalized()), ((pj.b - at).normalized())];
+                        let ways = [-pj.way(), pj.way()];
                         let node = match nodes.iter_mut().find(|n| n.at.dist(at) <= tol && n.members.iter().any(|(m, _)| *m == i)) {
                             Some(n) => n,
                             None => continue,
@@ -158,7 +169,7 @@ impl crate::Drawing {
 }
 
 /// How far a pipe that goes along `from` turns to go along `to` (unit vectors), degrees: 0 when it goes straight on.
-pub(super) fn bend_deg(from: Vec2, to: Vec2) -> f64 {
+pub(super) fn bend_deg(from: Vec3, to: Vec3) -> f64 {
     from.dot(to).clamp(-1.0, 1.0).acos().to_degrees()
 }
 
@@ -209,6 +220,9 @@ fn crossovers(pipes: &[P]) -> Vec<PipeFitting> {
     let mut out = Vec::new();
     for (i, a) in pipes.iter().enumerate() {
         for b in pipes.iter().skip(i + 1) {
+            if a.p.is_vertical() || b.p.is_vertical() {
+                continue;
+            }
             let (r, s) = (a.b - a.a, b.b - b.a);
             let denom = r.cross(s);
             if denom.abs() < 1e-12 {

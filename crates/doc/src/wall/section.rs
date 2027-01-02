@@ -7,7 +7,7 @@
 use cadcraft_geom::{PolyVertex, Vec2};
 
 use super::{WallParams, joint, wall_of};
-use crate::ventilation::{HvacPiece, HvacUnits, ahu_of, air_terminal_of, ceiling_of, duct_of, equipment_of, pipe_of, roof_of, slab_of, struct_of};
+use crate::ventilation::{HvacPiece, HvacUnits, ahu_of, air_terminal_of, ceiling_of, equipment_of, pipe_of, roof_of, slab_of, struct_of};
 use crate::{
     Common, DocError, Drawing, EntityKind, HAlign, Handle, Hatch, HatchLoop, Insert, Line, LwPolyline, OpeningKind, Result, Space, Text, VAlign,
     opening_of,
@@ -132,7 +132,12 @@ fn solid_hatch(pts: &[Vec2]) -> Hatch {
     Hatch {
         pattern: "SOLID".into(),
         solid: true,
-        loops: vec![HatchLoop { boundary_flags: None, vertices: pts.iter().map(|&p| PolyVertex::new(p)).collect(), outer: true, sources: Vec::new() }],
+        loops: vec![HatchLoop {
+            boundary_flags: None,
+            vertices: pts.iter().map(|&p| PolyVertex::new(p)).collect(),
+            outer: true,
+            sources: Vec::new(),
+        }],
         scale: 1.0,
         angle: 0.0,
         associative: false,
@@ -154,6 +159,16 @@ struct Picture {
     /// The tops of the slabs (mm), for the levels in the margin.
     levels: Vec<f64>,
     full: bool,
+}
+
+/// A duct or a pipe the cut may go through: its ends in plan, the altitude of its underside there, and its section.
+struct CutRun {
+    ends: (Vec2, Vec2),
+    lows: (f64, f64),
+    wide_mm: f64,
+    tall_mm: f64,
+    round: bool,
+    upright: bool,
 }
 
 impl Picture {
@@ -219,6 +234,38 @@ impl Picture {
         });
     }
 
+    /// Draws run `r` where the cut goes through it, and says how many times it does.
+    fn run_on(&mut self, layer: &'static str, cut: &Cut, r: &CutRun) -> usize {
+        let (a, b) = r.ends;
+        let (axis, half) = ((b - a).normalized(), self.u(r.wide_mm) / 2.0);
+        // A vertical run shows its whole section in plan.
+        let (p, q) = if r.upright { (a.mid(b) - axis * (self.u(r.tall_mm) / 2.0), a.mid(b) + axis * (self.u(r.tall_mm) / 2.0)) } else { (a, b) };
+        let side = axis.perp() * half;
+        let crossed = cut.inside(&[p + side, q + side, q - side, p - side]);
+        for (x0, x1) in &crossed {
+            let (x0, x1, mid) = (*x0, *x1, (x0 + x1) / 2.0);
+            let low = |x: f64| {
+                let t = ((cut.a + cut.d * x - a).dot(axis) / a.dist(b).max(1e-12)).clamp(0.0, 1.0);
+                r.lows.0 + (r.lows.1 - r.lows.0) * t
+            };
+            if r.upright {
+                self.rect_on(layer, x0, x1, r.lows.0.min(r.lows.1), r.lows.0.max(r.lows.1));
+            } else if r.round && (x1 - x0) * self.units.mm_per_unit <= 1.3 * r.wide_mm {
+                // A round run the line crosses squarely is a circle; one it follows, or crosses aslant, is the strip it makes.
+                self.circle_on(layer, mid, low(mid) + r.tall_mm / 2.0, r.tall_mm);
+            } else if (low(x0) - low(x1)).abs() < 1.0 {
+                self.rect_on(layer, x0, x1, low(mid), low(mid) + r.tall_mm);
+            } else {
+                let at = |x: f64, up: f64| Vec2::new(x, self.u(low(x) + up));
+                let corners = [at(x0, 0.0), at(x1, 0.0), at(x1, r.tall_mm), at(x0, r.tall_mm)];
+                for k in 0..4 {
+                    self.line(layer, corners[k], corners[(k + 1) % 4]);
+                }
+            }
+        }
+        crossed.len()
+    }
+
     /// A circle at station `x` and elevation `y_mm`, `d_mm` across, in the layer of an object of the HVAC family.
     fn circle_on(&mut self, layer: &'static str, x: f64, y_mm: f64, d_mm: f64) {
         let r = self.u(d_mm) / 2.0;
@@ -228,7 +275,9 @@ impl Picture {
     }
 
     fn text(&mut self, at: Vec2, height_mm: f64, value: String, halign: HAlign) {
-        let t = Text { backwards: false, upside_down: false,
+        let t = Text {
+            backwards: false,
+            upside_down: false,
             insert: v3(at),
             align_pt: Some(v3(at)),
             height: self.u(height_mm),
@@ -250,7 +299,8 @@ impl Drawing {
         let cut = Cut::new(a, b).ok_or_else(|| DocError::Invalid("A section needs a cut line with a length.".into()))?;
         let mut pic = Picture { units: HvacUnits::of(self), pieces: Vec::new(), count: SectionCount::default(), levels: vec![0.0], full: false };
         let Some(store) = self.space(space) else { return Ok((cut.len, pic)) };
-        let entities: Vec<&crate::Entity> = store.iter().map(|e| &**e).filter(|e| self.is_visible_on_its_level(e)).take(MAX_SECTION_OBJECTS).collect();
+        let entities: Vec<&crate::Entity> =
+            store.iter().map(|e| &**e).filter(|e| self.is_visible_on_its_level(e)).take(MAX_SECTION_OBJECTS).collect();
         // The openings, with where they stand, for the walls to look at.
         let openings: Vec<_> = entities
             .iter()
@@ -363,29 +413,24 @@ impl Drawing {
                 let (half, bottom) = (t.half(), t.bottom_mm.unwrap_or(crate::ventilation::DEFAULT_TERMINAL_BOTTOM_MM));
                 for (x0, x1) in cut.inside(&rotated(i, at, half.x, half.y)) {
                     pic.count.terminals += 1;
-                    pic.rect_on(AIR_TERMINAL_LAYER, x0, x1, bottom, bottom + if t.model.kind.is_ducted() { TERMINAL_THICKNESS_MM } else { t.model.depth_mm });
+                    pic.rect_on(
+                        AIR_TERMINAL_LAYER,
+                        x0,
+                        x1,
+                        bottom,
+                        bottom + if t.model.kind.is_ducted() { TERMINAL_THICKNESS_MM } else { t.model.depth_mm },
+                    );
                 }
-            } else if let Some(p) = duct_of(e) {
-                let (length, half) = (p.length * i.scale.x, p.units.to_units(p.plan_width_mm()) / 2.0);
-                let axis = Vec2::from_angle(i.rotation);
-                let local = [at, at + axis * length];
-                let corners =
-                    [local[0] + axis.perp() * half, local[1] + axis.perp() * half, local[1] - axis.perp() * half, local[0] - axis.perp() * half];
-                let Some(bottom) = p.altitude_mm().or_else(|| laid.get(&e.handle).copied()) else { continue };
+            } else if let Some((p, a, b)) = self.duct_ends(e.handle) {
+                let Some(low) = p.altitude_mm().or_else(|| laid.get(&e.handle).copied()) else { continue };
                 let tall = match p.shape {
                     crate::ventilation::DuctShape::Round => p.diameter_mm,
                     crate::ventilation::DuctShape::Rectangular => p.height_mm,
                 };
-                for (x0, x1) in cut.inside(&corners) {
-                    pic.count.ducts += 1;
-                    let wide = (x1 - x0) * pic.units.mm_per_unit;
-                    // A round duct the line crosses squarely is a circle; one it follows, or crosses aslant, is the strip it makes.
-                    if p.shape == crate::ventilation::DuctShape::Round && wide <= 1.3 * p.diameter_mm {
-                        pic.circle_on(p.layer(), (x0 + x1) / 2.0, bottom + tall / 2.0, tall);
-                    } else {
-                        pic.rect_on(p.layer(), x0, x1, bottom, bottom + tall);
-                    }
-                }
+                let round = p.shape == crate::ventilation::DuctShape::Round;
+                let lows = (low, p.end_level_mm.unwrap_or(low));
+                let run = CutRun { ends: (a, b), lows, wide_mm: p.plan_width_mm(), tall_mm: tall, round, upright: p.is_vertical() };
+                pic.count.ducts += pic.run_on(p.layer(), cut, &run);
             } else if let Some(a) = ahu_of(e) {
                 let half = a.half();
                 let bottom = a.bottom_mm.unwrap_or(0.0);
@@ -402,18 +447,10 @@ impl Drawing {
                 }
             } else if let Some((p, a, b)) = pipe_of(e).and_then(|p| self.pipe_ends(e.handle).map(|(_, a, b)| (p, a, b))) {
                 // A pipe is drawn where it has an altitude: as a circle across it, or a strip along it.
-                let Some(bottom) = p.level_mm else { continue };
-                let (half, axis) = (p.units.to_units(p.plan_width_mm()) / 2.0, (b - a).normalized());
-                let corners = [a + axis.perp() * half, b + axis.perp() * half, b - axis.perp() * half, a - axis.perp() * half];
-                for (x0, x1) in cut.inside(&corners) {
-                    pic.count.pipes += 1;
-                    let wide = (x1 - x0) * pic.units.mm_per_unit;
-                    if wide <= 1.3 * p.plan_width_mm() {
-                        pic.circle_on(p.layer(), (x0 + x1) / 2.0, bottom + p.plan_width_mm() / 2.0, p.plan_width_mm());
-                    } else {
-                        pic.rect_on(p.layer(), x0, x1, bottom, bottom + p.plan_width_mm());
-                    }
-                }
+                let Some(low) = p.level_mm else { continue };
+                let (lows, wide_mm) = ((low, p.end_level_mm.unwrap_or(low)), p.plan_width_mm());
+                let run = CutRun { ends: (a, b), lows, wide_mm, tall_mm: wide_mm, round: true, upright: p.is_vertical() };
+                pic.count.pipes += pic.run_on(p.layer(), cut, &run);
             }
         }
     }
@@ -467,7 +504,9 @@ impl Drawing {
         let height = HvacUnits::of(self).to_units(250.0);
         let d = (b - a) * (1.0 / a.dist(b).max(1e-12));
         for (p, away) in [(a, -d), (b, d)] {
-            let t = Text { backwards: false, upside_down: false,
+            let t = Text {
+                backwards: false,
+                upside_down: false,
                 insert: v3(p + away * (1.5 * height)),
                 align_pt: Some(v3(p + away * (1.5 * height))),
                 height,

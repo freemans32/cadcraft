@@ -31,6 +31,9 @@ pub const TRAY_HEIGHTS_MM: [f64; 3] = [30.0, 60.0, 100.0];
 /// The width and height a trunking may have, mm.
 pub const TRUNKING_WIDTH_MM: (f64, f64) = (10.0, 1000.0);
 pub const TRUNKING_HEIGHT_MM: (f64, f64) = (5.0, 500.0);
+/// Within how much of each other two ends are one point, mm, and from what change of slope an elbow turns up or down, radians.
+const MEET_MM: f64 = 10.0;
+const LEAST_CLIMB_RAD: f64 = 0.1;
 /// The most height a vertical length may have, mm.
 pub const MAX_TRUNKING_RISE_MM: f64 = 100_000.0;
 
@@ -156,6 +159,9 @@ pub struct TrunkingParams {
     /// How high the run is laid, mm above the floor, when given (written on it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_mm: Option<f64>,
+    /// The height of its far end, mm above the floor, for a run that slopes; level without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_level_mm: Option<f64>,
     /// The flat elbow where the run joins the one before it: the mitred corner, drawn by this run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elbow: Option<super::DuctElbow>,
@@ -210,6 +216,7 @@ impl TrunkingParams {
             height_mm,
             rise_mm: None,
             level_mm: None,
+            end_level_mm: None,
             elbow: None,
             trim_start_mm: 0.0,
             trim_end_mm: 0.0,
@@ -244,6 +251,9 @@ impl TrunkingParams {
         }
         if self.level_mm.is_some_and(|l| !(l.is_finite() && l.abs() <= 1e6)) {
             return Err(invalid("The height of a trunking is not usable."));
+        }
+        if self.end_level_mm.is_some_and(|l| !(l.is_finite() && l.abs() <= 1e6) || self.level_mm.is_none() || self.rise_mm.is_some()) {
+            return Err(invalid("A trunking that slopes needs the heights of its two ends."));
         }
         if let Some(e) = self.elbow
             && !(e.angle_deg.is_finite() && e.angle_deg.abs() > 0.0 && e.angle_deg.abs() < 180.0 && e.radius_mm.is_finite() && e.radius_mm > 0.0)
@@ -284,11 +294,16 @@ impl TrunkingParams {
         self.usage.layer()
     }
 
-    /// Length in metres: in plan (or the height of a vertical length), and the extra it has.
+    /// How much higher its far end is, mm, for a run that slopes.
+    pub fn slope_rise_mm(&self) -> f64 {
+        super::duct::rise_between(self.level_mm, self.end_level_mm)
+    }
+
+    /// Length in metres: in plan with its slope (or the height of a vertical length), and the extra it has.
     pub fn length_m(&self) -> f64 {
         match self.rise_mm {
             Some(r) => r.abs() / 1000.0 + self.extra_m,
-            None => self.length * self.units.mm_per_unit / 1000.0 + self.extra_m,
+            None => (self.length * self.units.mm_per_unit).hypot(self.slope_rise_mm()) / 1000.0 + self.extra_m,
         }
     }
 
@@ -305,7 +320,9 @@ impl TrunkingParams {
             return Vec::new();
         }
         let (x0, x1) = self.straight_range();
-        let bar = self.units.to_units(self.usage.bar_mm());
+        // A bar that slopes is shorter in plan.
+        let plan_mm = self.length * self.units.mm_per_unit;
+        let bar = self.units.to_units(self.usage.bar_mm()) * plan_mm / plan_mm.hypot(self.slope_rise_mm());
         // A coupler within a centimetre of the end is the fitting's joint, not one more.
         let near = self.units.to_units(10.0);
         (1..).map(|k| x0 + bar * f64::from(k)).take_while(|x| *x < x1 - near).take(10_000).collect()
@@ -326,7 +343,8 @@ impl TrunkingParams {
             Some(r) => text.push_str(&format!(" {}{} m", if r > 0.0 { "+" } else { "-" }, metres(r.abs()))),
             None => {
                 if let Some(l) = self.level_mm {
-                    text.push_str(&format!(" h={} m", metres(l)));
+                    let end = self.end_level_mm.map_or(String::new(), |e| format!("→{}", metres(e)));
+                    text.push_str(&format!(" h={}{end} m", metres(l)));
                 }
             }
         }
@@ -499,6 +517,7 @@ impl crate::Drawing {
         }
         p.length = p.units.to_units(p.width_mm);
         p.rise_mm = Some(rise_mm);
+        p.end_level_mm = None;
         (p.elbow, p.trim_start_mm, p.trim_end_mm) = (None, 0.0, 0.0);
         (p.cap_start, p.cap_end, p.tee_start, p.tee_end) = (false, false, false, false);
         self.insert_trunking(space, common, p, at, angle)
@@ -594,6 +613,9 @@ pub struct TrunkingQuantity {
     pub bars: usize,
     pub couplers: usize,
     pub elbows: usize,
+    /// The elbows that turn up or down: at the ends of a vertical length and of a slope.
+    #[serde(default)]
+    pub rise_elbows: usize,
     pub tees: usize,
     pub end_caps: usize,
     /// The vertical lengths (rising or dropping).
@@ -601,23 +623,71 @@ pub struct TrunkingQuantity {
 }
 
 /// The column headings of a trunking table, in English (the interface and the workbook translate them).
-pub const TRUNKING_COLUMNS: [&str; 8] = ["Size", "Length (m)", "2 m lengths", "Couplers", "Flat elbows", "Tees", "End caps", "Vertical lengths"];
+pub const TRUNKING_COLUMNS: [&str; 9] =
+    ["Size", "Length (m)", "2 m lengths", "Couplers", "Flat elbows", "Elbows up or down", "Tees", "End caps", "Vertical lengths"];
 
 /// The same of a cable tray, sold in longer lengths.
-pub const TRAY_COLUMNS: [&str; 8] = ["Size", "Length (m)", "3 m lengths", "Joints", "Flat elbows", "Tees", "End caps", "Vertical lengths"];
+pub const TRAY_COLUMNS: [&str; 9] =
+    ["Size", "Length (m)", "3 m lengths", "Joints", "Flat elbows", "Elbows up or down", "Tees", "End caps", "Vertical lengths"];
 
 impl TrunkingQuantity {
     /// The row of a table: the size, then the numbers in the order of [`TRUNKING_COLUMNS`].
-    pub fn numbers(&self) -> [f64; 7] {
-        [self.length_m, self.bars as f64, self.couplers as f64, self.elbows as f64, self.tees as f64, self.end_caps as f64, self.rises as f64]
+    pub fn numbers(&self) -> [f64; 8] {
+        let counts = [self.bars, self.couplers, self.elbows, self.rise_elbows, self.tees, self.end_caps, self.rises].map(|n| n as f64);
+        let [bars, couplers, elbows, rise_elbows, tees, end_caps, rises] = counts;
+        [self.length_m, bars, couplers, elbows, rise_elbows, tees, end_caps, rises]
     }
 }
 
 impl crate::Drawing {
+    /// The elbows that turn up or down, each given by the run that leaves it: where a run ends at a vertical length, and where two runs meet that do
+    /// not slope alike.
+    fn trunking_rise_elbows(&self, usage: TrunkingUsage) -> Vec<crate::Handle> {
+        // The ends of the runs: whose, where, how high, and how the run rises from there, radians.
+        struct End {
+            h: crate::Handle,
+            storey: u64,
+            at: Vec2,
+            level: Option<f64>,
+            climb: f64,
+        }
+        let (mut ends, mut uprights) = (Vec::new(), Vec::new());
+        for e in self.model.iter() {
+            let Some((p, a, b)) = self.trunking_ends(e.handle).filter(|t| t.0.usage == usage) else { continue };
+            let storey = crate::storey_key(&e.common.xdata);
+            if let Some(r) = p.rise_mm {
+                let reach = p.units.to_units(p.width_mm.max(p.height_mm) + MEET_MM);
+                uprights.push((storey, a, reach, p.level_mm.map(|l| [l, l + r])));
+                continue;
+            }
+            let climb = p.slope_rise_mm().atan2(p.length * p.units.mm_per_unit);
+            ends.push(End { h: e.handle, storey, at: a, level: p.level_mm, climb });
+            ends.push(End { h: e.handle, storey, at: b, level: p.end_level_mm.or(p.level_mm), climb: -climb });
+        }
+        let met = |e: &End| {
+            uprights.iter().any(|(storey, at, reach, levels)| {
+                let beside = levels.zip(e.level).is_none_or(|(l, z)| l.iter().any(|l| (l - z).abs() <= 2.0 * MEET_MM));
+                *storey == e.storey && at.dist(e.at) <= *reach && beside
+            })
+        };
+        let near = HvacUnits::of(self).to_units(MEET_MM);
+        let turns = |e: &End, o: &End| o.h != e.h && o.storey == e.storey && o.at.dist(e.at) <= near && (o.climb + e.climb).abs() > LEAST_CLIMB_RAD;
+        // Of two runs, the one that slopes more (the first, alike) has the elbow.
+        let has = |i: usize, e: &End| {
+            e.climb != 0.0
+                && ends.iter().enumerate().any(|(j, o)| {
+                    let more = (e.climb.abs() - o.climb.abs()).abs();
+                    turns(e, o) && if more > 1e-9 { e.climb.abs() > o.climb.abs() } else { i < j }
+                })
+        };
+        ends.iter().enumerate().filter(|(i, e)| met(e) || has(*i, e)).map(|(_, e)| e.h).collect()
+    }
+
     /// The trunking of model space laid for `usage`, by size: lengths to the centimetre.
     pub fn trunking_quantities(&self, usage: TrunkingUsage) -> Vec<TrunkingQuantity> {
         let mut out: Vec<TrunkingQuantity> = Vec::new();
-        for p in self.model.iter().filter_map(|e| trunking_of(e)).filter(|p| p.usage == usage) {
+        let bends = self.trunking_rise_elbows(usage);
+        for (h, p) in self.model.iter().filter_map(|e| Some((e.handle, trunking_of(e)?))).filter(|(_, p)| p.usage == usage) {
             let size = if usage.is_tray() { p.size_label() } else { p.size_text() };
             let i = match out.iter().position(|q| q.size == size) {
                 Some(i) => i,
@@ -630,6 +700,7 @@ impl crate::Drawing {
             q.length_m += p.length_m();
             q.couplers += p.couplers();
             q.elbows += usize::from(p.elbow.is_some());
+            q.rise_elbows += bends.iter().filter(|b| **b == h).count();
             q.tees += usize::from(p.tee_start) + usize::from(p.tee_end);
             q.end_caps += usize::from(p.cap_start) + usize::from(p.cap_end);
             q.rises += usize::from(p.rise_mm.is_some());
@@ -644,7 +715,7 @@ impl crate::Drawing {
 }
 
 /// The rows of a workbook sheet of trunking, headings in the language `t` gives.
-pub(super) fn trunking_sheet_rows(columns: &[&str; 8], list: &[TrunkingQuantity], t: impl Fn(&str) -> String) -> Vec<Vec<super::xlsx::SheetCell>> {
+pub(super) fn trunking_sheet_rows(columns: &[&str; 9], list: &[TrunkingQuantity], t: impl Fn(&str) -> String) -> Vec<Vec<super::xlsx::SheetCell>> {
     use super::xlsx::SheetCell as C;
     let mut rows = vec![columns.iter().map(|c| C::head(t(c))).collect::<Vec<_>>()];
     for q in list {

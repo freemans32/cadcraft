@@ -199,15 +199,12 @@ impl DuctParams {
 
     /// The rise of a sloping run from its start to its end, mm (negative when it falls); 0 for a level one.
     pub fn rise_mm(&self) -> f64 {
-        match (self.level_mm, self.end_level_mm) {
-            (Some(a), Some(b)) => b - a,
-            _ => 0.0,
-        }
+        super::rise_between(self.level_mm, self.end_level_mm)
     }
 
     /// Whether the run goes straight up or down: it has hardly any length in plan, which then shows its section.
     pub fn is_vertical(&self) -> bool {
-        self.length * self.units.mm_per_unit <= 1.5 * super::VERTICAL_PLAN_MM && self.rise_mm().abs() >= super::VERTICAL_MIN_MM
+        super::goes_upright(self.length * self.units.mm_per_unit, self.rise_mm())
     }
 
     /// The size of the section along the run's direction in plan, mm, for a vertical run (its width is across).

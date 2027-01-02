@@ -11,7 +11,10 @@ use super::label;
 use super::run_heights::{USUAL_ALTITUDE_MM, drain_rises, laid_ducts, section};
 use super::{DuctShape, HvacPiece, HvacUnits, invalid, v3, xdata};
 use crate::wall::Placement;
-use crate::{Drawing, Entity, EntityKind, Handle, Line, LwPolyline, RawTag, Result, Space, WallJustification, WallParams, level_of, opening_of, same_level, wall_of};
+use crate::{
+    Drawing, Entity, EntityKind, Handle, Line, LwPolyline, RawTag, Result, Space, WallJustification, WallParams, level_of, opening_of, same_level,
+    wall_of,
+};
 
 pub const WALL_HOLE_APP: &str = "CADCRAFT_WALLHOLE";
 const XDATA_FORMAT: &str = "WALLHOLE1";
@@ -196,17 +199,23 @@ impl Drawing {
                 let (low, up) = (p.level_mm.unwrap_or(USUAL_ALTITUDE_MM), rises.get(&handle).copied().unwrap_or_default());
                 // A slope with no way it flows says no height.
                 let sure = p.level_mm.is_some() && (p.slope_pct.unwrap_or(0.0) == 0.0 || (p.service.is_gravity_drain() && p.flow_forward.is_some()));
-                return Some(run((a, b), (wide, tall), wide <= tall * 1.2, (low + up.0, low + up.1), sure));
+                return Some(run((a, b), (wide, tall), wide <= tall * 1.2, (low + up.0, p.end_level_mm.unwrap_or(low) + up.1), sure));
             }
             let (p, a, b) = self.trunking_ends(handle)?;
             let low = p.level_mm.unwrap_or(USUAL_ALTITUDE_MM);
-            Some(run((a, b), (p.width_mm, p.height_mm), false, (low, low), p.level_mm.is_some()))
+            Some(run((a, b), (p.width_mm, p.height_mm), false, (low, p.end_level_mm.unwrap_or(low)), p.level_mm.is_some()))
         };
         self.model.iter().filter_map(one).filter(|r| r.ends.0.dist(r.ends.1) > 1e-9 && r.wide > 0.0 && r.tall > 0.0).collect()
     }
 
     /// The bays of a wall: segment, start and end along it (drawing units), underside and top (mm).
-    fn wall_bays(&self, w: &WallParams, path: &[Vec2], level: Option<&str>, doors: &[(Vec2, f64, f64, Option<String>)]) -> Vec<(usize, f64, f64, f64, f64)> {
+    fn wall_bays(
+        &self,
+        w: &WallParams,
+        path: &[Vec2],
+        level: Option<&str>,
+        doors: &[(Vec2, f64, f64, Option<String>)],
+    ) -> Vec<(usize, f64, f64, f64, f64)> {
         let n = path.len().max(1);
         let bay = |c: &crate::wall::OpeningCut| {
             let (a, b) = (*path.get(c.segment)?, *path.get((c.segment + 1) % n)?);
@@ -240,7 +249,11 @@ impl Drawing {
             .collect();
         for e in self.model.iter().filter(|e| crate::taken_on(ask.level.as_deref(), e)) {
             let (Some(w), EntityKind::Insert(i)) = (wall_of(e), &e.kind) else { continue };
-            let place = Placement { insert: Vec2::new(i.insert.x, i.insert.y), rotation: i.rotation, scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()) };
+            let place = Placement {
+                insert: Vec2::new(i.insert.x, i.insert.y),
+                rotation: i.rotation,
+                scale: Vec2::new(i.scale.x.signum(), i.scale.y.signum()),
+            };
             let path: Vec<Vec2> = w.centreline().iter().map(|p| place.to_world(*p)).collect();
             let level = level_of(e);
             let bays = self.wall_bays(&w, &path, level.as_deref(), &doors);
@@ -346,5 +359,11 @@ fn cut(r: &Run, piece: &Piece, bays: &[(usize, f64, f64, f64, f64)], thick: f64,
     // Askew, it takes more of the wall.
     let half = (r.wide / sin + thick * cos / sin) / 2.0 + gap;
     let at = along * mm;
-    Some(Cut { along: (at - half, at + half), up: (low - gap, low + r.tall + gap), round: r.round && cos < 0.1, runs: vec![r.handle], certain: r.certain })
+    Some(Cut {
+        along: (at - half, at + half),
+        up: (low - gap, low + r.tall + gap),
+        round: r.round && cos < 0.1,
+        runs: vec![r.handle],
+        certain: r.certain,
+    })
 }

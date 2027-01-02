@@ -64,9 +64,13 @@ fn trunkingedit_redraws_at_the_new_size_and_hides_the_couplers() {
 #[test]
 fn a_cable_tray_says_how_full_it_is_and_gives_its_cables_their_letter() {
     let mut s = metric();
-    let r = s.execute("trunkingadd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000]], "usage": "wireTray", "size": "100x30", "reserve": 45})).unwrap();
+    let r = s
+        .execute("trunkingadd", &json!({"points": [[0, 0], [6000, 0], [6000, 4000]], "usage": "wireTray", "size": "100x30", "reserve": 45}))
+        .unwrap();
     let first = r["handles"][0].clone();
-    let layings = |s: &Session| -> Vec<&'static str> { s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::cable_of(e)).map(|c| c.laying.name()).collect() };
+    let layings = |s: &Session| -> Vec<&'static str> {
+        s.doc().unwrap().model.iter().filter_map(|e| cadcraft_doc::cable_of(e)).map(|c| c.laying.name()).collect()
+    };
     // Two along it, one crossing it, one beside it, one along it with no section.
     for (points, section) in [
         (json!([[100, 20], [5000, 20]]), json!("5G50")),
@@ -96,4 +100,24 @@ fn a_cable_tray_says_how_full_it_is_and_gives_its_cables_their_letter() {
     let d = s.doc().unwrap();
     let q = d.elec_takeoff("", &Default::default()).unwrap();
     assert!(q.trunking.is_empty() && q.trays.iter().map(|t| t.elbows).sum::<usize>() == 1 && q.trays.iter().all(|t| t.size.starts_with("CDF")));
+}
+
+#[test]
+fn trunking_goes_up_at_the_angle_typed_and_the_take_off_counts_its_length_and_elbows() {
+    let mut s = metric();
+    // Along the wall, 2 m straight up, on at the top, then a slope down to the right and on again.
+    for t in ["trunkingadd", "0,0", "3000,0", "Vertical", "0.3", "2", "90", "3000,4000", "Vertical", "-1", "45", "9000,4000", "7000,4000", ""] {
+        s.cmdline(t).unwrap();
+    }
+    let d = s.doc().unwrap();
+    let runs: Vec<_> = d.model.iter().filter_map(|e| d.trunking_ends(e.handle)).collect();
+    let [(first, ..), (up, ..), (high, ..), (slope, a, b), (last, c, _)] = &runs[..] else { panic!("{}", runs.len()) };
+    assert_eq!((first.level_mm, up.level_mm, up.rise_mm), (Some(300.0), Some(300.0), Some(2000.0)));
+    assert_eq!((high.level_mm, slope.slope_rise_mm(), last.level_mm), (Some(2300.0), -1000.0, Some(1300.0)));
+    assert!((a.dist(*b) - 1000.0).abs() < 1e-6 && b.x > a.x && c.near(*b, 1e-6));
+    let q = d.trunking_quantities(TrunkingUsage::Clim).remove(0);
+    let level: f64 = [first, high, last].iter().map(|r| r.length_m()).sum();
+    assert!((q.length_m - level - 2.0 - 2.0_f64.sqrt()).abs() < 0.02, "{}", q.length_m);
+    // One at the foot and one at the head of the vertical length, one at each end of the slope.
+    assert_eq!((q.rises, q.rise_elbows), (1, 4));
 }

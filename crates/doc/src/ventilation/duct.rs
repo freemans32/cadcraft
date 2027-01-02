@@ -119,6 +119,16 @@ impl DuctJog {
 pub const VERTICAL_PLAN_MM: f64 = 20.0;
 /// The least height of a run that goes straight up or down, mm.
 pub const VERTICAL_MIN_MM: f64 = 100.0;
+
+/// The rise of a run from its start to its end, mm, from the altitudes it has there.
+pub(super) fn rise_between(low: Option<f64>, end: Option<f64>) -> f64 {
+    low.zip(end).map_or(0.0, |(a, b)| b - a)
+}
+
+/// Whether a run `plan_mm` long in plan that rises by `rise_mm` goes straight up or down.
+pub(super) fn goes_upright(plan_mm: f64, rise_mm: f64) -> bool {
+    plan_mm <= 1.5 * VERTICAL_PLAN_MM && rise_mm.abs() >= VERTICAL_MIN_MM
+}
 /// Longest duct run, metres.
 pub const MAX_DUCT_LENGTH_M: f64 = 10_000.0;
 const DUCT_FORMAT: &str = "DUCT1";

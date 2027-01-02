@@ -272,6 +272,8 @@ pub fn drain_rises(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
         down: Vec2,
         forward: bool,
         slope: f64,
+        /// It goes up or down by the altitudes of its ends.
+        steep: bool,
     }
     let runs: Vec<Drain> = d
         .model
@@ -280,13 +282,25 @@ pub fn drain_rises(d: &Drawing, mm: f64) -> HashMap<Handle, (f64, f64)> {
             let (p, a, b) = d.pipe_ends(e.handle).filter(|p| p.0.service.is_gravity_drain())?;
             let forward = p.flow_forward?;
             let (up, down) = if forward { (a, b) } else { (b, a) };
-            Some(Drain { h: e.handle, storey: crate::storey_key(&e.common.xdata), up, down, forward, slope: p.slope_pct.unwrap_or(0.0) / 100.0 })
+            Some(Drain {
+                h: e.handle,
+                storey: crate::storey_key(&e.common.xdata),
+                up,
+                down,
+                forward,
+                slope: p.slope_pct.unwrap_or(0.0) / 100.0,
+                steep: p.end_level_mm.is_some(),
+            })
         })
         .collect();
     let near = 20.0 / mm;
     // The run each one lets out into: at its upper end, or anywhere along it, but not at the outlet they share.
     // ponytail: every pair is looked at; a grid of the ends if a drawing ever has thousands of drains.
     let into = |r: &Drain| {
+        // What is above a vertical drain has its own altitude: the slopes below it are not added.
+        if r.steep || runs.iter().any(|n| n.steep && n.storey == r.storey && n.up.dist(r.down).min(n.down.dist(r.down)) <= near) {
+            return None;
+        }
         runs.iter().position(|n| {
             let (len, v) = (n.up.dist(n.down), n.down - n.up);
             let t = if len > 1e-9 { ((r.down - n.up).dot(v) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };

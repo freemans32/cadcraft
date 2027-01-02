@@ -12,6 +12,7 @@ use cadcraft_geom::Vec2;
 use cadcraft_hvac::{DesignCriteria, Governing, size_network};
 use serde_json::{Value, json};
 
+use super::slant::{Laid, Slant, SlantAsk};
 use super::{CommandSpec, bad, f64_or, str_param};
 
 use crate::{Accept, EngineError, Input, Interactive, Prompt, Result, Session, Step};
@@ -842,16 +843,9 @@ pub(super) fn ductadd_among(s: &mut Session, p: &Value, runs: &mut Runs) -> Resu
             handles.push(add_run(s, &params, *a, *b, runs)?.hex());
         }
     }
-    if let (Some(rise_mm), Some(at)) = (rise, pts.last().copied()) {
-        let slope_deg = metres(CMD, p, "slope")?.map_or(90.0, |v| v / 1000.0);
-        let before = pts.len().checked_sub(2).and_then(|i| pts.get(i));
-        let dir = match metres(CMD, p, "angle")? {
-            Some(v) => Vec2::from_angle((v / 1000.0).to_radians()),
-            None => before.map_or(Vec2::X, |a| (at - *a).normalized()),
-        };
-        let slant = Slant { low_mm: params.level_mm.unwrap_or(0.0), rise_mm, slope_deg };
-        slant.check().map_err(|e| bad(CMD, e))?;
-        handles.push(add_run(s, &slant.on(&params), at, slant.end(&params, at, dir), runs)?.hex());
+    let slant = Slant::read(CMD, p, "slope", params.level_mm.unwrap_or(0.0), &pts)?;
+    if let (Some((slant, dir)), Some(at)) = (slant, pts.last().copied()) {
+        handles.push(add_run(s, &slanted(&slant, &params), at, slant.end(params.units, at, dir), runs)?.hex());
     }
     Ok(json!({ "handles": handles }))
 }
@@ -864,63 +858,18 @@ fn metres(cmd: &str, p: &Value, key: &str) -> Result<Option<f64>> {
     }
 }
 
-/// A length of duct that goes up or down: where it starts, by how much, and how steep it is.
-#[derive(Clone, Copy)]
-struct Slant {
-    low_mm: f64,
-    rise_mm: f64,
-    slope_deg: f64,
+/// The run `p`, going up or down so.
+fn slanted(slant: &Slant, p: &DuctParams) -> DuctParams {
+    DuctParams { level_mm: Some(slant.low_mm), end_level_mm: Some(slant.high_mm()), ..p.clone() }
 }
 
-/// The angle from the horizontal at which a duct goes straight up or down, and the others it can have.
-const UPRIGHT_DEG: f64 = 90.0;
-const SLOPES_DEG: (f64, f64) = (10.0, 80.0);
-const SLOPE_ASKED: &str = "Requires an angle of 10 to 80 degrees, or 90 to go straight up or down.";
-const HEIGHT_ASKED: &str = "Requires a height of at least 0.10 m.";
-
-impl Slant {
-    fn slope_ok(deg: f64) -> bool {
-        deg == UPRIGHT_DEG || (SLOPES_DEG.0..=SLOPES_DEG.1).contains(&deg)
-    }
-    fn height_ok(mm: f64) -> bool {
-        (cadcraft_doc::VERTICAL_MIN_MM..=1.0e6).contains(&mm.abs())
-    }
-    fn check(&self) -> std::result::Result<(), &'static str> {
-        if !Slant::height_ok(self.rise_mm) {
-            return Err(HEIGHT_ASKED);
-        }
-        if Slant::slope_ok(self.slope_deg) { Ok(()) } else { Err(SLOPE_ASKED) }
-    }
-    /// Where it ends in plan, from `at` along `dir`.
-    fn end(&self, p: &DuctParams, at: Vec2, dir: Vec2) -> Vec2 {
-        let plan =
-            if self.slope_deg == UPRIGHT_DEG { cadcraft_doc::VERTICAL_PLAN_MM } else { self.rise_mm.abs() / self.slope_deg.to_radians().tan() };
-        at + dir * p.units.to_units(plan)
-    }
-    /// The run `p`, sloping so.
-    fn on(&self, p: &DuctParams) -> DuctParams {
-        DuctParams { level_mm: Some(self.low_mm), end_level_mm: Some(self.low_mm + self.rise_mm), ..p.clone() }
-    }
-}
-
-/// The end of a duct at `at` in the drawing: its altitude there, the way out of it, and whether it is a vertical one (then where the run goes on: its end
-/// no other duct is on, its far one first).
+/// The end of a duct at `at` in the drawing: its altitude there, the way out of it, and, for a vertical one, where the run goes on.
 fn duct_end_at(s: &Session, at: Vec2) -> Option<(f64, Vec2, Option<Vec2>)> {
-    let d = s.doc().ok()?;
-    let storey = storey_key(&s.common_at(&[at]).xdata);
-    let tol = HvacUnits::of(d).to_units(1.5 * cadcraft_doc::VERTICAL_PLAN_MM);
-    let runs: Vec<_> = d
-        .space(&s.space())?
-        .iter()
-        .filter(|e| storey_key(&e.common.xdata) == storey)
-        .filter_map(|e| d.duct_ends(e.handle).map(|(p, a, b)| (e.handle, p, a, b)))
-        .collect();
-    let (h, p, a, b) = runs.iter().filter(|r| r.2.dist(at) <= tol || r.3.dist(at) <= tol).max_by_key(|r| r.1.is_vertical())?;
-    let taken = |q: Vec2| runs.iter().any(|r| r.0 != *h && (r.2.dist(q) <= 0.5 * tol || r.3.dist(q) <= 0.5 * tol));
-    let at_end = if p.is_vertical() { !taken(*b) || taken(*a) } else { b.dist(at) <= a.dist(at) };
-    let low = p.altitude_at_mm(at_end).or_else(|| cadcraft_doc::laid_ducts(d).get(h).copied())?;
-    let out = if at_end { *b - *a } else { *a - *b }.normalized();
-    Some((low, out, p.is_vertical().then_some(if at_end { *b } else { *a })))
+    let e = super::slant::end_at(s, at, |d, h| {
+        d.duct_ends(h).map(|(p, a, b)| Laid { upright: p.is_vertical(), levels: [p.altitude_at_mm(false), p.altitude_at_mm(true)], ends: [a, b] })
+    })?;
+    let low = e.level.or_else(|| cadcraft_doc::laid_ducts(s.doc().ok()?).get(&e.handle).copied())?;
+    Some((low, e.out, e.head))
 }
 
 /// The duct the parameters of DUCTADD describe.
@@ -957,11 +906,8 @@ enum DuctAsk {
     Kind,
     Air,
     Material,
-    /// A length that goes up or down: from what altitude, by how much, how steep, which way in plan.
-    Low,
-    Height,
-    Slope,
-    Way,
+    /// A length that goes up or down.
+    Slant(SlantAsk),
 }
 
 /// The runs laid one after the other along one line of clicked points.
@@ -1016,7 +962,7 @@ impl DuctAddM {
             imposed: None,
             now: Chain::default(),
             before: Vec::new(),
-            slant: Slant { low_mm: 0.0, rise_mm: 3000.0, slope_deg: UPRIGHT_DEG },
+            slant: Slant::default(),
             ask: DuctAsk::Point,
         }
     }
@@ -1138,49 +1084,33 @@ impl DuctAddM {
             *l = Some((self.slant.low_mm, self.slant.low_mm));
         }
         let (slant, params) = (self.slant, self.params(s)?);
-        let levels = Some((slant.low_mm, slant.low_mm + slant.rise_mm));
-        if slant.slope_deg == UPRIGHT_DEG {
+        let levels = Some((slant.low_mm, slant.high_mm()));
+        if slant.upright() {
             // On the axis of the run before it, whichever edge that one was laid by.
             let old = std::mem::replace(&mut self.now, Chain { pts: vec![at], upright: true, centred: true, ..Chain::default() });
-            if let Err(e) = self.run_to(s, slant.end(&params, at, dir), levels) {
+            if let Err(e) = self.run_to(s, slant.end(params.units, at, dir), levels) {
                 self.now = old;
                 return Err(e);
             }
             self.before.push(old);
             self.now.centred = true;
         } else {
-            self.run_to(s, slant.end(&params, last, dir), levels)?;
+            self.run_to(s, slant.end(params.units, last, dir), levels)?;
         }
-        s.echo(format!("Altitude of the underside: {:.2} m", (slant.low_mm + slant.rise_mm) / 1000.0));
+        slant.tell(s);
         Ok(())
     }
     /// The answers about a length that goes up or down; one that will not do is asked again.
-    fn slant_answer(&mut self, s: &mut Session, text: Option<&str>) -> Result<()> {
-        let typed = text.map(|t| t.replace(',', ".").trim().parse::<f64>().ok().filter(|v| v.is_finite()));
-        let (ask, mm) = (self.ask, typed.map(|t| t.map(|m| m * 1000.0)));
-        let ok = |v: Option<Option<f64>>, now: f64, good: fn(f64) -> bool| v.unwrap_or(Some(now)).filter(|v| good(*v));
-        match ask {
-            DuctAsk::Low => match ok(mm, self.slant.low_mm, |v| v.abs() <= 1.0e5) {
-                Some(v) => (self.slant.low_mm, self.ask) = (v, DuctAsk::Height),
-                None => s.echo("Requires an altitude in metres."),
-            },
-            DuctAsk::Height => match ok(mm, self.slant.rise_mm, Slant::height_ok) {
-                Some(v) => (self.slant.rise_mm, self.ask) = (v, DuctAsk::Slope),
-                None => s.echo(HEIGHT_ASKED),
-            },
-            _ => match ok(typed, self.slant.slope_deg, Slant::slope_ok) {
-                Some(v) => {
-                    (self.slant.slope_deg, self.ask) = (v, DuctAsk::Way);
-                    // Straight up from a duct: its section is along that duct, there is no way to choose.
-                    if v == UPRIGHT_DEG
-                        && let Some((_, Some(dir))) = self.tip(s)
-                    {
-                        self.ask = DuctAsk::Point;
-                        self.go_up(s, dir)?;
-                    }
-                }
-                None => s.echo(SLOPE_ASKED),
-            },
+    fn slant_answer(&mut self, s: &mut Session, ask: SlantAsk, text: Option<&str>) -> Result<()> {
+        let next = self.slant.answer(s, ask, text);
+        self.ask = DuctAsk::Slant(next);
+        // Straight up from a duct: its section is along that duct, there is no way to choose.
+        if next == SlantAsk::Way
+            && self.slant.upright()
+            && let Some((_, Some(dir))) = self.tip(s)
+        {
+            self.ask = DuctAsk::Point;
+            self.go_up(s, dir)?;
         }
         Ok(())
     }
@@ -1202,7 +1132,7 @@ impl DuctAddM {
             "Material" => self.ask = DuctAsk::Material,
             "Vertical" if !self.now.pts.is_empty() => {
                 self.slant.low_mm = self.low_there(s);
-                self.ask = if self.now.low.is_some() { DuctAsk::Height } else { DuctAsk::Low };
+                self.ask = DuctAsk::Slant(if self.now.low.is_some() { SlantAsk::Height } else { SlantAsk::Low });
             }
             "Undo" => self.undo(s)?,
             _ => {}
@@ -1236,16 +1166,12 @@ impl DuctAddM {
             Input::Text(t) | Input::Keyword(t) => Some(t.trim().to_string()),
             _ => None,
         };
-        match self.ask {
-            DuctAsk::Way => {
-                self.way_answer(s, if let Input::Point(p) = i { Some(*p) } else { None })?;
-                return Ok(Step::Continue);
+        if let DuctAsk::Slant(ask) = self.ask {
+            match ask {
+                SlantAsk::Way => self.way_answer(s, if let Input::Point(p) = i { Some(*p) } else { None })?,
+                _ => self.slant_answer(s, ask, text.as_deref())?,
             }
-            DuctAsk::Low | DuctAsk::Height | DuctAsk::Slope => {
-                self.slant_answer(s, text.as_deref())?;
-                return Ok(Step::Continue);
-            }
-            _ => {}
+            return Ok(Step::Continue);
         }
         match (self.ask, text.as_deref()) {
             (DuctAsk::Diameter, Some(t)) if t.eq_ignore_ascii_case("auto") => self.imposed = None,
@@ -1306,14 +1232,7 @@ impl Interactive for DuctAddM {
             } else {
                 "Rigid"
             }),
-            DuctAsk::Low => {
-                Prompt::new("Enter altitude of the underside where it starts (m)", Accept::TEXT).default(format!("{:.2}", self.slant.low_mm / 1000.0))
-            }
-            DuctAsk::Height => Prompt::new("Enter height of the vertical length (m, negative: down)", Accept::TEXT)
-                .default(format!("{:.2}", self.slant.rise_mm / 1000.0)),
-            DuctAsk::Slope => Prompt::new("Enter angle with the horizontal (degrees, 90: straight up or down)", Accept::TEXT)
-                .default(format!("{}", self.slant.slope_deg)),
-            DuctAsk::Way => Prompt::new("Specify the way it goes in plan", Accept::POINT).base_opt(self.now.pts.last().copied()),
+            DuctAsk::Slant(ask) => self.slant.prompt(ask, self.now.pts.last().copied()),
             DuctAsk::Point => match self.now.pts.last().copied() {
                 None => Prompt::new("Specify start point of duct", Accept::POINT).kw(&["Diameter", "Kind", "Air", "Material"]),
                 last => Prompt::new("Specify next point", Accept::POINT).kw(&["Vertical", "Undo"]).base_opt(last),
@@ -1336,9 +1255,9 @@ impl Interactive for DuctAddM {
     }
     fn preview_objects(&self, s: &Session, c: Vec2) -> Vec<cadcraft_doc::Entity> {
         // The length that goes up or down, towards the cursor.
-        if let (DuctAsk::Way, Ok(p), Some((at, _))) = (self.ask, self.params(s), self.tip(s)) {
+        if let (DuctAsk::Slant(SlantAsk::Way), Ok(p), Some((at, _))) = (self.ask, self.params(s), self.tip(s)) {
             let dir = (c - at).normalized();
-            return if c.near(at, 1e-9) { Vec::new() } else { self.slant.on(&p).preview(at, self.slant.end(&p, at, dir)) };
+            return if c.near(at, 1e-9) { Vec::new() } else { slanted(&self.slant, &p).preview(at, self.slant.end(p.units, at, dir)) };
         }
         // The run under way, as wide as it will be, with the edge Tab chose on the line followed.
         let (DuctAsk::Point, Ok(p)) = (self.ask, self.params(s)) else { return Vec::new() };
